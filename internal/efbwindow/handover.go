@@ -17,13 +17,12 @@ import (
 
 // The query of the EFB app's hand-over: the window's challenge, see
 // Window.Challenge, an ID of the app's own, by which two tablets are told
-// apart, the number of its hand-over, one more each time, the ID of its
-// plugin, the SHA-256 of the body, in hex, and the Proof of these.
+// apart, the number of its hand-over, one more each time, the SHA-256 of
+// the body, in hex, and the Proof of these.
 const (
 	windowParam = "window"
 	idParam     = "id"
 	numberParam = "n"
-	pluginParam = "plugin"
 	bodyParam   = "body"
 	proofParam  = "by"
 )
@@ -44,7 +43,6 @@ const (
 var (
 	errNotProven = errors.New("not proven to be the EFB app's")
 	errClosed    = errors.New("no window is open for it")
-	errOther     = errors.New("the EFB app is of another version of SkyDemonConnect: restart MSFS")
 	errOld       = errors.New("handed over before, or by another tablet")
 	errTooSoon   = errors.New("handed over a moment ago")
 	errTooLarge  = errors.New("the page is too large")
@@ -53,15 +51,15 @@ var (
 
 // Proof proves a hand-over to be of the EFB app installed with token: the
 // HMAC-SHA256, in hex, of "/efb-page" and the hand-over's challenge, ID,
-// number, plugin's ID and body's SHA-256, in hex, a line each. The route
-// server proves its answers, to whoever asks, with the same token, but
-// those proofs, see routeserver.Proof, start with the request's method,
-// which can't have a slash: net/http refuses it.
-func Proof(token, challenge, id, number, plugin, body string) string {
+// number and body's SHA-256, in hex, a line each. The route server proves
+// its answers, to whoever asks, with the same token, but those proofs, see
+// routeserver.Proof, start with the request's method, which can't have a
+// slash: net/http refuses it.
+func Proof(token, challenge, id, number, body string) string {
 	mac := hmac.New(sha256.New, []byte(token))
 	// A hash doesn't fail.
 	_, _ = io.WriteString(mac,
-		strings.Join([]string{"/efb-page", challenge, id, number, plugin, body}, "\n"))
+		strings.Join([]string{"/efb-page", challenge, id, number, body}, "\n"))
 
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -109,7 +107,7 @@ func statusOf(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, errClosed):
 		return http.StatusGone
-	case errors.Is(err, errOther), errors.Is(err, errOld):
+	case errors.Is(err, errOld):
 		return http.StatusConflict
 	case errors.Is(err, errTooSoon):
 		return http.StatusTooManyRequests
@@ -127,7 +125,7 @@ func (w *Window) hand(out http.ResponseWriter, r *http.Request, token string) ([
 	query := r.URL.Query()
 
 	proof := Proof(token, query.Get(windowParam), query.Get(idParam), query.Get(numberParam),
-		query.Get(pluginParam), query.Get(bodyParam))
+		query.Get(bodyParam))
 	if token == "" || !hmac.Equal([]byte(proof), []byte(query.Get(proofParam))) {
 		return nil, errNotProven
 	}
@@ -174,10 +172,6 @@ func (w *Window) expect(query url.Values, now time.Time) error {
 	switch {
 	case !w.openLocked(now) || query.Get(windowParam) != w.challenge:
 		return errClosed
-	case query.Get(pluginParam) != w.cfg.Plugin:
-		w.other = now
-
-		return errOther
 	case err != nil || w.oldLocked(id, number, now):
 		return errOld
 	case now.Sub(w.started) < handEvery:

@@ -125,16 +125,6 @@ func (r record) add(path string, data []byte) record {
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
 }
 
-// also is r with path, holding data, as its newest file, as add has it,
-// but keeping the entry of the file at path before: the record of a file
-// about to be written, while the one there before may still stay, see
-// save.
-func (r record) also(path string, data []byte) record {
-	files := append(slices.Clone(r.Files), recorded{Path: path, SHA256: sum(data)})
-
-	return record{Files: files[max(len(files)-maxRecorded, 0):]}
-}
-
 // named is r with its newest file of the plan's name and ends, see
 // recorded, and of the plan, see planKey.
 func (r record) named(name string, ends []string, plan string) record {
@@ -161,57 +151,44 @@ func planKey(p *Plan) string {
 // p, as the record at recordPath has the plan written there last, but
 // changed since, e.g. saved in SkyDemon with another level: importing p
 // again would undo the pilot's changes. Changed is as the record's entry
-// of the file doesn't have it. A record of a write that may have failed,
-// e.g. on a file held busy, with the entry of the file before still
-// beside p's, see save, isn't: the file may still hold the plan before,
-// changed by the pilot or not, and p was never written. A file the record
-// doesn't have, or of another plan, or without a plan noted, as of an
-// earlier version, isn't either; nor is one that can't be read, nor a
-// link, which isn't followed, nor the file gone.
+// of the file doesn't have it. A file the record doesn't have, or of
+// another plan, or without a plan noted, as of an earlier version, isn't;
+// nor is one that can't be read, nor a link, which isn't followed, nor the
+// file gone.
 func Edited(dir, recordPath string, p *Plan) bool {
 	key := planKey(p)
 	if key == "" {
 		return false
 	}
 
-	path, rec := filepath.Join(dir, FileName), readRecord(recordPath)
-	if len(rec.entriesOf(path)) != 1 {
-		return false
-	}
-
-	entry, _, changed, err := changedEntry(path, rec)
+	entry, _, changed, err := changedEntry(filepath.Join(dir, FileName), readRecord(recordPath))
 
 	return err == nil && changed && entry.Plan == key
 }
 
-// entriesOf are r's entries of the file at path, oldest first: one, but
-// two or more after a save cut short, see save.
-func (r record) entriesOf(path string) []recorded {
-	var entries []recorded
-
-	for _, entry := range r.Files {
+// entryOf is r's newest entry of the file at path; ok is false without.
+func (r record) entryOf(path string) (recorded, bool) {
+	for _, entry := range slices.Backward(r.Files) {
 		if fileio.SamePath(entry.Path, path) {
-			entries = append(entries, entry)
+			return entry, true
 		}
 	}
 
-	return entries
+	return recorded{}, false
 }
 
-// changedEntry is r's newest entry of the file at path, which the import
-// wrote, and the file's data, ok if the file changed since: not without
-// an entry, nor for a file gone. Of several entries, as a save cut short
-// leaves them, see save, it is changed if it is as none of them has it:
-// which of them it was isn't known, as a rule the newest. The file is
-// read as a regular one only, never through a link, and tried again for
-// about a second while another program has it open, e.g. SkyDemon saving
-// it, see fileio.ReadRegularWhileBusy. A file of an entry that still
-// can't be read, e.g. one another program holds for longer, too large, in
-// the cloud, offline, or a link, is the error: it may well hold the
-// pilot's changes.
+// changedEntry is r's entry of the file at path, which the import wrote,
+// and the file's data, ok if the file changed since: not without an
+// entry, nor for a file gone. The file is read as a regular one only,
+// never through a link, and tried again for about a second while another
+// program has it open, e.g. SkyDemon saving it, see
+// fileio.ReadRegularWhileBusy. A file of an entry that still can't be
+// read, e.g. one another program holds for longer, too large, in the
+// cloud, offline, or a link, is the error: it may well hold the pilot's
+// changes.
 func changedEntry(path string, r record) (recorded, []byte, bool, error) {
-	entries := r.entriesOf(path)
-	if len(entries) == 0 {
+	entry, ok := r.entryOf(path)
+	if !ok {
 		return recorded{}, nil, false, nil
 	}
 
@@ -222,16 +199,11 @@ func changedEntry(path string, r record) (recorded, []byte, bool, error) {
 		return recorded{}, nil, false, nil
 	case err != nil:
 		return recorded{}, nil, false, fmt.Errorf("read %s: %w", FileName, err)
-	}
-
-	now := sum(b)
-	same := func(e recorded) bool { return e.SHA256 == now }
-
-	if slices.ContainsFunc(entries, same) {
+	case sum(b) == entry.SHA256:
 		return recorded{}, nil, false, nil
 	}
 
-	return entries[len(entries)-1], b, true, nil
+	return entry, b, true, nil
 }
 
 // maxKept is how many copies KeepChanges numbers, see keptName.
@@ -481,30 +453,23 @@ func near(pt *flightplan.Point, recorded string) bool {
 
 // has reports whether r has a file at path, as written or not.
 func (r record) has(path string) bool {
-	return slices.ContainsFunc(
-		r.Files,
-		func(e recorded) bool { return fileio.SamePath(e.Path, path) },
-	)
+	_, ok := r.entryOf(path)
+
+	return ok
 }
 
 // matches reports whether the file at path is one r has as written here,
 // as it is now, by its checksum: only a file r names is read. One that
 // can't be read, e.g. one another program holds, isn't.
 func (r record) matches(path string) bool {
-	if !r.has(path) {
+	entry, ok := r.entryOf(path)
+	if !ok {
 		return false
 	}
 
 	b, err := fileio.ReadRegularFileAtMost(path, maxOwnFile)
-	if err != nil {
-		return false
-	}
 
-	now := sum(b)
-
-	return slices.ContainsFunc(r.Files, func(e recorded) bool {
-		return fileio.SamePath(e.Path, path) && e.SHA256 == now
-	})
+	return err == nil && sum(b) == entry.SHA256
 }
 
 // write writes r to path, whole or not at all, making its folder.

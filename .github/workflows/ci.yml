@@ -53,7 +53,8 @@ defaults:
 # module is small, so a cache would mostly save compiling the standard
 # library. The Linux tests take about a minute; the Windows ones about
 # four, of which it could save the one of compiling at most: the longest
-# package, internal/update, takes some 45 seconds beside the others.
+# package, internal/update, takes some 45 seconds, so test-go starts it
+# first, beside the others.
 
 jobs:
   lint:
@@ -165,7 +166,7 @@ jobs:
       # Among them are the simulated flights against the real route server,
       # flown with the image's node: without one, SIMTEST_REQUIRED fails
       # their test, which is skipped else. Not on Windows, where it isn't
-      # run yet: test-js flies the first tier there, in make-windows.
+      # run yet: test-js flies the first tier there weekly, in make-windows.
       - env:
           CGO_ENABLED: "1"
           SIMTEST_REQUIRED: ${{ runner.os != 'Windows' && '1' || '' }}
@@ -442,8 +443,16 @@ jobs:
           go test -count=1 -timeout 5m -run '^TestRealUpdate$' -v ./cmd/skydemon-connect | tee build/test-update.log
           grep -q -- '--- PASS: TestRealUpdate' build/test-update.log
       # test-js once more with the image's node, as a contributor on
-      # Windows would run it: its find and node calls in Git Bash.
-      - run: make test-js
+      # Windows would run it: its find and node calls in Git Bash. All the
+      # simulated flights, which the js job flies and which use nothing of
+      # Windows, but take most of its time, only weekly, else the harness's
+      # own tests.
+      - run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            make test-js
+          else
+            make test-js JS_TESTS="$(echo internal/plugin/jstest/*.test.js internal/plugin/simtest/harness.test.js)"
+          fi
 
   # The workflows, with actionlint of tools/go.mod, which runs the
   # Makefile's pinned shellcheck on their run steps, not the runner's,

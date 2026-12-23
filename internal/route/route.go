@@ -269,9 +269,10 @@ type Told struct {
 	// GDL90Weather is, for the EFB app, whether SkyDemonConnect sends
 	// the sim's METARs with GDL90, which it then hands over: 0, left
 	// out, while it doesn't, e.g. with GDL90 off, else the set of those
-	// it keeps, 1 and more, one more with each session with MSFS that
-	// ends or begins, which drops them, so that the EFB app hands them
-	// over anew. The route server sets it with each answer, as Follows.
+	// it keeps, above 0: another once SkyDemonConnect starts anew, and
+	// with each session with MSFS that ends or begins, which drops them,
+	// so that the EFB app hands them over anew. The route server sets it
+	// with each answer, as Follows.
 	GDL90Weather int `json:"gdl90Weather,omitempty"`
 	// Wanted is, for the route plugin, what the pilot tapped for it on the
 	// EFB app's page, told once, nil for nothing: the route server sets it

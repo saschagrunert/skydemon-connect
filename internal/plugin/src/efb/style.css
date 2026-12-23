@@ -775,28 +775,28 @@
 }
 
 /* A point's name in full runs on over the ft, Trk and NM cells, whose second
-   line is empty, and must stay so: 2.3 times its cell's 25 % end before Over,
-   which starts at 58 %. */
+   line is empty, and must stay so: 2.4 times its cell's 24 % end before Over,
+   which starts at 60 %. */
 .skydemon-connect .sdc-legs .sdc-to .sdc-pos {
-  width: 230%;
+  width: 240%;
 }
 .skydemon-connect .sdc-point {
-  width: 25%;
+  width: 24%;
 }
 .skydemon-connect .sdc-alt {
   width: 13%;
 }
 .skydemon-connect .sdc-trk {
-  width: 12%;
+  width: 14%;
 }
 .skydemon-connect .sdc-dist {
-  width: 8%;
+  width: 9%;
 }
 .skydemon-connect .sdc-over {
-  width: 20%;
+  width: 19%;
 }
 .skydemon-connect .sdc-fuel {
-  width: 22%;
+  width: 21%;
 }
 .skydemon-connect .sdc-tag {
   font-weight: normal;

@@ -184,8 +184,8 @@ func TestToggleMSFSExposed(t *testing.T) {
 	start := &msfsStart{
 		exe:      exe,
 		installs: func() exexml.Installs { return installs },
-		save: func([]string) (savedOptions, error) {
-			return savedOptions{Saved: []string{"name=My Sim"}}, nil
+		save: func() ([]string, error) {
+			return []string{"name=My Sim"}, nil
 		},
 		exposed: func() string { return who },
 		log:     testutil.Log(t),
@@ -194,7 +194,7 @@ func TestToggleMSFSExposed(t *testing.T) {
 	told := start.toggle()
 	if told.Title != "" || !strings.HasPrefix(told.Text, exposedStartText+who) ||
 		!strings.HasSuffix(told.Text, "Saved as settings: name=My Sim.") ||
-		!told.Warns || installs.State(exe, nil) != exexml.Ours {
+		!told.Warns || installs.State(exe) != exexml.Ours {
 		t.Errorf("exposed: %+v", told)
 	}
 

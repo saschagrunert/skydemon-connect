@@ -96,9 +96,10 @@ jobs:
   # the builds run go-winres, msitools and the SDK installer's contents.
   # A job of its own, where an Authenticode signing of the exe would go
   # between it and bundle, as it did until the SignPath Foundation
-  # declined: see docs/development.md.
+  # declined: see docs/development.md. It runs beside ci: nothing is signed
+  # or published before ci passed, see sign-sums and release.
   build:
-    needs: [check, ci]
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -220,7 +221,7 @@ jobs:
   # secret: there is no repository secret of that name, and sign.yml's
   # job takes it from its environment.
   sign-sums:
-    needs: [check, bundle, simconnect-dll, run-exe]
+    needs: [check, ci, bundle, simconnect-dll, run-exe]
     if: github.event_name == 'push'
     uses: ./.github/workflows/sign.yml
     permissions:
@@ -251,12 +252,12 @@ jobs:
       sha256: ${{ needs.bundle.outputs.zip-sha256 }}
 
   # Attests and publishes what bundle made; runs no build tools. It runs as
-  # soon as bundle and the tests are done, without an approval: the
+  # soon as ci, bundle and the tests are done, without an approval: the
   # repository's "release tags" ruleset lets only admins make, move or
   # delete a v* tag, and check allows main's only. Keep that ruleset. Not
   # in a dry run.
   release:
-    needs: [check, build, bundle, simconnect-dll, run-exe, sign-sums]
+    needs: [check, ci, build, bundle, simconnect-dll, run-exe, sign-sums]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10

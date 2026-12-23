@@ -16,6 +16,7 @@ const {
   summedTanks,
   navSavedAgain,
   cockpitSender,
+  missingSender,
   comEvents,
   stable,
 } = require("./efb-cockpit-helpers.js");
@@ -277,6 +278,50 @@ test("Sender: another route from the same start that comes while a tap's set-up 
       notes.includes("Cockpit not set up anew: another route came"),
       notes.join("\n"),
     );
+  }
+});
+
+test("Sender: a set again done looking for its departure sets nothing once the aircraft taxies, the set-up is off or another route came", async () => {
+  for (const [what, since] of [
+    ["none", () => {}],
+    ["taxiing", (t) => (t.values["GROUND VELOCITY"] = 10)],
+    ["off", (t) => (t.s.setup.on = false)],
+    [
+      "another route",
+      (t) => {
+        const points = NAV_ROUTE.points.slice(1);
+        const other = { ...NAV_ROUTE, id: "o", points };
+        t.s.setup.set(other, null, [], () => true, false);
+      },
+    ],
+  ]) {
+    let release = () => {};
+    // No airport at the start, so that each looks for it: searches 1 to 3
+    // are the set-up's and its route's, 4 and 5 the saved one's, 6 the set
+    // again's.
+    const box = {
+      route: NAV_ROUTE,
+      misses: Infinity,
+      holdAt: 6,
+      release: new Promise((r) => {
+        release = r;
+      }),
+    };
+    const t = missingSender(box);
+    await poll(t.s);
+    assert.deepEqual(t.keys, [4500], what);
+    box.route = {
+      ...navSavedAgain(1, 20),
+      points: NAV_ROUTE.points.map((p, i) =>
+        i === 1 ? { ...p, levelFt: 5500 } : p,
+      ),
+    };
+    await poll(t.s);
+    assert.equal(box.searches, 6, what);
+    since(t);
+    release();
+    await settle();
+    assert.deepEqual(t.keys, what === "none" ? [4500, 5500] : [4500], what);
   }
 });
 

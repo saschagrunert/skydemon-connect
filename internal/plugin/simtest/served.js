@@ -83,6 +83,36 @@ async function pickedTheWayBack(world) {
 }
 
 /**
+ * Sets up the cockpit for a route without fuel, and with a pilot of kg, 0
+ * for a weight and balance nobody filled in in SkyDemon, which saves it as
+ * 0 throughout: the aircraft keeps its own of what isn't planned, and the
+ * page says so, by said.
+ */
+async function unfilled({ pilot, skyDemon, efb, cockpit }, kg, said) {
+  const page = efb.open();
+  const litres = cockpit.fuelLitres();
+  const pilotKg = () =>
+    Math.round(cockpit.read("PAYLOAD STATION WEIGHT:1") / 2.20462);
+  const own = pilotKg();
+  assert.ok(litres > 0 && own > 0 && own !== kg);
+  const loads = [
+    { name: "Main Tank", fuel: true, amount: 0 },
+    { name: "Pilot", fuel: false, amount: kg },
+    { name: "Front Passenger", fuel: false, amount: 0 },
+  ];
+  skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
+  await pilot.stand(30);
+  pilot.powerOn();
+  await pilot.stand(60);
+  assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
+  assert.equal(cockpit.fuelLitres(), litres);
+  assert.equal(pilotKg(), kg || own);
+  const not = page.said("setupNot");
+  assert.ok(not.endsWith(", " + said + " (none in the route)"), not);
+  return page;
+}
+
+/**
  * Flies the first of a file's two routes, with the page in the browser's
  * window too: once landed, the flight summed up, and the next route as
  * SkyDemonConnect hands it out, with what then happens as the engine
@@ -277,6 +307,18 @@ async function tappedFlight(world) {
     await does(name);
     assert.match(browser.page.said(name), /\| On/);
   }
+  // Both one after the other, which the app fetches at once.
+  for (const state of [/\| Off/, /\| On/]) {
+    const taps = ["setupSwitch", "loadsSwitch"].map((name) => ({
+      name,
+      id: browser.tap(name),
+    }));
+    await pilot.stand(5);
+    for (const { name, id } of taps) {
+      assert.equal(browser.went(id), "done", name);
+      assert.match(browser.page.said(name), state);
+    }
+  }
 
   // Another route of the file, and back.
   await does("fileRoutes", "data-route", "2");
@@ -399,7 +441,7 @@ module.exports = {
     assert.equal(g1000.loads, 3);
   },
 
-  // The four scenarios that follow restart SkyDemonConnect, each at one
+  // The five scenarios that follow restart SkyDemonConnect, each at one
   // moment, by the times its steps take: which of the two scripts asks
   // first after a restart depends on it. Each asks what that moment of
   // the flight hands out; the first tier flies a restart on the ground
@@ -468,6 +510,37 @@ module.exports = {
     g1000.mfd.told(SET_UP("348"));
     assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDCC"]);
     assert.equal(g1000.loads, 3);
+  },
+
+  // At a stop flown to twice, the avionics hold the way home already: the
+  // one flown from there before, the file's first from EDBB, isn't handed
+  // out again.
+  "four routes, restarted at a stop flown to twice": async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, avionics: g1000 } = world;
+    skyDemon.save(
+      [
+        route(EDAA, EDBB),
+        route(EDBB, EDCC),
+        route(EDCC, EDBB),
+        route(EDBB, EDAA),
+      ],
+      { file: "Tour", ago: 3600 },
+    );
+    await pilot.prepare();
+    for (const to of [EDBB, EDCC, EDBB]) {
+      await pilot.depart(to);
+      await pilot.arrive(to);
+      await pilot.shutDown();
+    }
+    assert.equal(g1000.loads, 4);
+    skyDemonConnect.restart();
+    await pilot.stand(60);
+
+    skyDemonConnect.log.told(
+      /route 4 of 4 of Tour\.flightplan, as the (G1000|EFB) holds it, at its start/,
+    );
+    assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDAA"]);
+    assert.equal(g1000.loads, 4);
   },
 
   // In the turnaround stand, the G1000 loaded the route on, with 100 L
@@ -1232,6 +1305,41 @@ module.exports = {
     await pilot.shutDown();
     assert.equal(cockpit.read("PAYLOAD STATION WEIGHT:1"), 150);
   },
+
+  // Routes whose weight and balance nobody filled in in SkyDemon, or only
+  // the seats.
+  "a route of no fuel and payload, then saved with some": async (world) => {
+    const { pilot, skyDemon } = world;
+    const page = await unfilled(world, 0, "fuel and payload");
+    const loads = [{ name: "Pilot", fuel: false, amount: 95 }];
+    skyDemon.save(route(EDAA, EDBB, { loads }));
+    await pilot.stand(30);
+    const why = "SkyDemon's fuel and payload changed since the set-up";
+    assert.equal(page.said("loadedLine"), why);
+    assert.equal(page.said("needLine"), why);
+    assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
+  },
+  "a route of no fuel, then saved with some and loaded, without a route plugin":
+    withoutRoutePlugin(async (world) => {
+      const { pilot, skyDemon, efb, cockpit } = world;
+      const page = await unfilled(world, 95, "fuel");
+      const browser = browserOf(world);
+      browser.open();
+      // By itself it loads the payload alone, as the fuel's unit isn't known.
+      efb.log.expectError(/only partly loaded again/);
+      const loads = [
+        { name: "Main Tank", fuel: true, amount: 75 },
+        { name: "Pilot", fuel: false, amount: 95 },
+      ];
+      skyDemon.save(route(EDAA, EDBB, { loads }));
+      await pilot.stand(30);
+      page.tap("load");
+      await pilot.stand(15);
+      assert.equal(Math.round(cockpit.fuelLitres()), 75);
+      assert.doesNotMatch(page.said("setupNot"), /none in the route/);
+      browser.shows(page);
+      browser.close();
+    }),
 
   // Another payload saved as the G1000 sets up the cockpit, which loads the
   // one it began with: SkyDemonConnect hands on which that was, also once it

@@ -21,6 +21,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -298,7 +299,7 @@ func TestAircraftOnce(t *testing.T) {
 
 		rec = postAircraft(t, s, http.MethodPost, coui, other, file())
 		if rec.Code != http.StatusTooManyRequests || strings.TrimSpace(rec.Body.String()) !=
-			routeserver.ErrTooSoon.Error() {
+			pace.ErrTooSoon.Error() {
 			t.Errorf("another at once: %d %s", rec.Code, rec.Body)
 		}
 

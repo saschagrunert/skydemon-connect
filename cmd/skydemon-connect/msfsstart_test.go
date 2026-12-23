@@ -29,9 +29,9 @@ func TestToggleMSFS(t *testing.T) {
 	l, logs := testutil.Logger()
 
 	var (
-		saved   bool
-		entries [][]string
-		moves   []bool
+		saved bool
+		saves int
+		moves []bool
 	)
 
 	start := &msfsStart{
@@ -39,13 +39,11 @@ func TestToggleMSFS(t *testing.T) {
 		installs: func() exexml.Installs { return installs },
 		saved:    func() bool { return saved },
 		moved:    func(moved bool) { moves = append(moves, moved) },
-		save: func(old []string) (savedOptions, error) {
-			entries = append(entries, old)
+		save: func() ([]string, error) {
+			saves++
 			saved = true
 
-			return savedOptions{
-				Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
-			}, nil
+			return []string{"name=My Sim"}, nil
 		},
 		log: l,
 	}
@@ -67,13 +65,13 @@ func TestToggleMSFS(t *testing.T) {
 	for _, want := range []exexml.State{exexml.Ours, exexml.Absent, exexml.Ours} {
 		told = click()
 
-		if got := installs.State(exe, nil); got != want {
+		if got := installs.State(exe); got != want {
 			t.Fatalf("after a click: %v, want %v", got, want)
 		}
 	}
 
-	if len(entries) != 2 || entries[0] != nil || entries[1] != nil {
-		t.Errorf("options saved with the entries %q", entries)
+	if saves != 2 {
+		t.Errorf("options saved %d times", saves)
 	}
 
 	line := func(on string) string {
@@ -83,9 +81,7 @@ func TestToggleMSFS(t *testing.T) {
 		t.Errorf("log %q, want %q", logs, want)
 	}
 
-	if want := (tray.Told{Title: addedTitle, Text: addedMessage(savedOptions{
-		Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
-	})}); told != want {
+	if want := (tray.Told{Title: addedTitle, Text: addedMessage([]string{"name=My Sim"})}); told != want {
 		t.Errorf("balloon %+v, want %+v", told, want)
 	}
 
@@ -101,22 +97,18 @@ func TestToggleMSFS(t *testing.T) {
 
 	click()
 
-	if !saved || len(entries) != 3 || installs.State(exe, nil) != exexml.Ours {
-		t.Errorf("not saved: %v, %q", saved, entries)
+	if !saved || saves != 3 || installs.State(exe) != exexml.Ours {
+		t.Errorf("not saved: %v, %d", saved, saves)
 	}
 
-	// An older version's entry with options: they go to the settings, and
-	// the entry has -auto alone.
-	_, err := installs.Set(true, exe, []string{"-udp=127.0.0.1,192.168.1.23"})
+	// Another copy's entry is replaced.
+	_, err := installs.Set(true, `D:\Old\SkyDemonConnect.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	click()
-
-	if want := []string{"-auto -udp=127.0.0.1,192.168.1.23"}; !slices.Equal(entries[3], want) ||
-		installs.State(exe, nil) != exexml.Ours {
-		t.Errorf("old entry: options %q, state %v", entries[3], installs.State(exe, nil))
+	if told := click(); installs.State(exe) != exexml.Ours {
+		t.Errorf("another copy's: %+v, state %v", told, installs.State(exe))
 	}
 
 	// Each of the four clicks that added the entry moved the options; the
@@ -137,40 +129,37 @@ func TestToggleMSFSNotSaved(t *testing.T) {
 	start := &msfsStart{
 		exe:      exe,
 		installs: func() exexml.Installs { return installs },
-		save: func([]string) (savedOptions, error) {
-			return savedOptions{}, errSettingsUnsaved
+		save: func() ([]string, error) {
+			return nil, errSettingsUnsaved
 		},
 		log: testutil.Log(t),
 	}
 
 	told := start.toggle()
 
-	if installs.State(exe, nil) != exexml.Absent || told.Title != "" ||
+	if installs.State(exe) != exexml.Absent || told.Title != "" ||
 		!strings.Contains(told.Text, errSettingsUnsaved.Error()) {
-		t.Errorf("state %v, told %+v", installs.State(exe, nil), told)
+		t.Errorf("state %v, told %+v", installs.State(exe), told)
 	}
 }
 
 // With one install's exe.xml changed and the other's not, a box says
-// which install changed, whose exe.xml couldn't be, and why, and what
-// became of the options: those of old entries left out or dropped only
-// if the file left as it is holds none, else the log names them. The log
-// names both files; no balloon says it starts with MSFS. Ticked then,
-// as the menu leaves out a file it can't change, e.g. one without
-// </SimBase.Document> or a read-only one, the options count as moved;
-// set up differently, e.g. as a copy before the change couldn't be written,
-// they don't.
+// which install changed, whose exe.xml couldn't be, and why, and which
+// options were saved. The log names both files; no balloon says it starts
+// with MSFS. Ticked then, as the menu leaves out a file it can't change,
+// e.g. one without </SimBase.Document> or a read-only one, the options
+// count as moved; set up differently, e.g. as a copy before the change
+// couldn't be written, they don't.
 func TestToggleMSFSPartly(t *testing.T) {
 	t.Parallel()
 
 	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
-	saved := savedOptions{Saved: []string{"name=My Sim"}, Dropped: []string{"-nope"}}
+	saved := []string{"name=My Sim"}
 
 	for _, tc := range []struct {
 		name  string
 		store func(t *testing.T, path string)
 		moved bool
-		tail  string
 		// windows: only Windows can't replace the file so made.
 		windows bool
 	}{
@@ -184,14 +173,14 @@ func TestToggleMSFSPartly(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			true, "Saved as settings: name=My Sim. " + addedDropped + "-nope.", false,
+			true, false,
 		},
 		{
 			"read-only, old entry",
 			func(t *testing.T, path string) {
 				t.Helper()
 
-				oldEntry(t, path, exe)
+				oldEntry(t, path)
 
 				err := os.Chmod(path, 0o400)
 				if err != nil {
@@ -200,14 +189,14 @@ func TestToggleMSFSPartly(t *testing.T) {
 
 				t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
 			},
-			true, "Saved as settings: name=My Sim. " + partlyLog, true,
+			true, true,
 		},
 		{
 			"no copy before, old entry",
 			func(t *testing.T, path string) {
 				t.Helper()
 
-				oldEntry(t, path, exe)
+				oldEntry(t, path)
 
 				// The copy before the latest change can't be written.
 				prev := path + ".prev-skydemonconnect"
@@ -221,7 +210,7 @@ func TestToggleMSFSPartly(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			false, "Saved as settings: name=My Sim. " + partlyLog, false,
+			false, false,
 		},
 	} {
 		if tc.windows && runtime.GOOS != "windows" {
@@ -248,7 +237,7 @@ func TestToggleMSFSPartly(t *testing.T) {
 
 		start := &msfsStart{
 			exe: exe, installs: func() exexml.Installs { return installs }, log: l,
-			save:  func([]string) (savedOptions, error) { return saved, nil },
+			save:  func() ([]string, error) { return saved, nil },
 			moved: func(m bool) { moved = append(moved, m) },
 		}
 
@@ -257,8 +246,8 @@ func TestToggleMSFSPartly(t *testing.T) {
 		want := "SkyDemonConnect starts with Steam's MSFS now, but the exe.xml of the " +
 			"Microsoft Store's MSFS couldn't be changed:\n\n"
 		if told.Title != "" || !strings.HasPrefix(told.Text, want) ||
-			!strings.HasSuffix(told.Text, "\n\n"+tc.tail) {
-			t.Errorf("%s: told %+v, want a box %q…%q", tc.name, told, want, tc.tail)
+			!strings.HasSuffix(told.Text, "\n\nSaved as settings: name=My Sim.") {
+			t.Errorf("%s: told %+v, want a box %q…", tc.name, told, want)
 		}
 
 		if !slices.Equal(moved, []bool{tc.moved}) {
@@ -296,8 +285,8 @@ func TestToggleMSFSNoneChanged(t *testing.T) {
 	start := &msfsStart{
 		exe: `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`, log: l,
 		installs: func() exexml.Installs { return installs },
-		save: func([]string) (savedOptions, error) {
-			return savedOptions{Saved: []string{"udp=192.168.1.5"}}, nil
+		save: func() ([]string, error) {
+			return []string{"udp=192.168.1.5"}, nil
 		},
 	}
 
@@ -315,12 +304,11 @@ func TestToggleMSFSNoneChanged(t *testing.T) {
 	}
 }
 
-// oldEntry writes an older version's entry for exe, with an option, to
-// the exe.xml at path.
-func oldEntry(t *testing.T, path, exe string) {
+// oldEntry writes another copy's entry to the exe.xml at path.
+func oldEntry(t *testing.T, path string) {
 	t.Helper()
 
-	_, err := exexml.Installs{path}.Set(true, exe, []string{"-udp=192.168.1.9"})
+	_, err := exexml.Installs{path}.Set(true, `D:\Old\SkyDemonConnect.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,98 +317,18 @@ func oldEntry(t *testing.T, path, exe string) {
 func TestAddedMessage(t *testing.T) {
 	t.Parallel()
 
-	saved := []string{"udp=127.0.0.1,192.168.1.23", "no-route=true"}
-	skipped := []string{"udp=192.168.1.9"}
-	many := make([]string, 12)
-	hundred := slices.Repeat([]string{"-nope"}, 100)
+	many := slices.Repeat([]string{`routes=D:\SkyDemon\Routes`}, 12)
 
-	for i := range many {
-		many[i] = "routes=D:\\SkyDemon\\Routes" + strings.Repeat("x", i)
-	}
-
-	for _, tc := range []struct {
-		name    string
-		options savedOptions
-		want    string
-	}{
+	for want, saved := range map[string][]string{
 		// A new entry, or options saved already, needs no settings line.
-		{"none saved", savedOptions{}, addedText},
-		{
-			"some saved",
-			savedOptions{Saved: saved},
-			"Saved as settings: udp=127.0.0.1,192.168.1.23 no-route=true. " + addedText,
+		addedText: nil,
+		"Saved as settings: udp=127.0.0.1,192.168.1.23 no-route=true. " + addedText: {
+			"udp=127.0.0.1,192.168.1.23", "no-route=true",
 		},
-		{
-			"some left out",
-			savedOptions{Saved: saved, Skipped: skipped},
-			"Saved as settings: udp=127.0.0.1,192.168.1.23 no-route=true. " +
-				"Left out, as the settings have others: udp=192.168.1.9. " + addedText,
-		},
-		{
-			"some dropped",
-			savedOptions{Dropped: []string{"-nope", "-udp"}},
-			"Dropped, as they don't work: -nope -udp. " + addedText,
-		},
-		{
-			"too many",
-			savedOptions{Saved: many, Skipped: many},
-			"Options saved as settings: 12. " +
-				"Options left out, as the settings have others: 12 (see the log). " + addedText,
-		},
-		{
-			"too many of each",
-			savedOptions{Saved: many, Skipped: many, Dropped: many},
-			"Options saved as settings: 12. " +
-				"Options left out, as the settings have others: 12 (see the log). " +
-				"Options dropped, as they don't work: 12 (see the log). " + addedText,
-		},
-		// Counted, a hundred of each leave no room for the general text.
-		{
-			"a hundred of each",
-			savedOptions{Saved: hundred, Skipped: hundred, Dropped: hundred},
-			"Options saved as settings: 100. " +
-				"Options left out, as the settings have others: 100 (see the log). " +
-				"Options dropped, as they don't work: 100 (see the log). ",
-		},
+		"Options saved as settings: 12. " + addedText: many,
 	} {
-		got := addedMessage(tc.options)
-		if got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-
-		if len(got) >= balloon.MaxText {
-			t.Errorf("%s: too long for a balloon: %q", tc.name, got)
-		}
-	}
-}
-
-// After a Start with MSFS that changed some files only, the box names the
-// options saved, and those left out or dropped only if every old entry
-// was replaced: else the log does.
-func TestPartlySaved(t *testing.T) {
-	t.Parallel()
-
-	all := savedOptions{
-		Saved: []string{"name=My Sim"}, Skipped: []string{"udp=192.168.1.9"},
-		Dropped: []string{"-nope"},
-	}
-
-	for _, tc := range []struct {
-		name  string
-		saved savedOptions
-		done  bool
-		want  string
-	}{
-		{"none", savedOptions{}, false, ""},
-		{
-			"all replaced", all, true, "Saved as settings: name=My Sim. Left out, as the " +
-				"settings have others: udp=192.168.1.9. Dropped, as they don't work: -nope.",
-		},
-		{"one left", all, false, "Saved as settings: name=My Sim. " + partlyLog},
-		{"one left, saved only", savedOptions{Saved: all.Saved}, false, "Saved as settings: name=My Sim."},
-	} {
-		if got := partlySaved(tc.saved, tc.done); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		if got := addedMessage(saved); got != want || len(got) >= balloon.MaxText {
+			t.Errorf("%q: %q, want %q", saved, got, want)
 		}
 	}
 }
@@ -475,8 +383,8 @@ func TestToggleMSFSTidied(t *testing.T) {
 	start := &msfsStart{
 		exe:      exe,
 		installs: func() exexml.Installs { return installs },
-		save: func([]string) (savedOptions, error) {
-			return savedOptions{Saved: []string{"name=My Sim"}}, nil
+		save: func() ([]string, error) {
+			return []string{"name=My Sim"}, nil
 		},
 		tidied: func() string { return "Downloads" },
 		log:    testutil.Log(t),
@@ -486,7 +394,7 @@ func TestToggleMSFSTidied(t *testing.T) {
 	if told.Title != "" || !strings.HasPrefix(told.Text, fmt.Sprintf(tidiedText, "Downloads")) ||
 		!strings.Contains(told.Text, `e.g. %LOCALAPPDATA%\Programs\SkyDemonConnect,`) ||
 		!strings.HasSuffix(told.Text, "Saved as settings: name=My Sim.") ||
-		!told.Warns || installs.State(exe, nil) != exexml.Ours {
+		!told.Warns || installs.State(exe) != exexml.Ours {
 		t.Errorf("tidied: %+v", told)
 	}
 

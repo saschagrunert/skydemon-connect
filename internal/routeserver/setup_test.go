@@ -261,9 +261,9 @@ func TestSetupLoadsSwitched(t *testing.T) {
 	}
 }
 
-// However many requests come, e.g. of another MSFS package, the switch is
-// turned once a second, and 60 times an hour, at most: the others get
-// 429, saving nothing.
+// The switch turns with each request, also one right after the other, but
+// however many come, e.g. of another MSFS package, 60 times an hour at
+// most: the others get 429, saving nothing.
 func TestSetupLimits(t *testing.T) {
 	t.Parallel()
 
@@ -271,21 +271,10 @@ func TestSetupLimits(t *testing.T) {
 	s, _ := setupServer(t, switched, false)
 
 	synctest.Test(t, func(t *testing.T) {
-		if got := postSetup(t, s, "0", file()); got.code != http.StatusOK {
-			t.Fatalf("first: %d %s", got.code, got.body)
-		}
-
-		if got := postSetup(t, s, "1", file()); got.code != http.StatusTooManyRequests ||
-			strings.TrimSpace(got.body) != routeserver.ErrTooSoon.Error() || switched.On() {
-			t.Errorf("at once: %d %s", got.code, got.body)
-		}
-
-		done := 1
+		done := 0
 
 		for i := range 80 {
-			time.Sleep(time.Second)
-
-			got := postSetup(t, s, []string{"1", "0"}[i%2], file())
+			got := postSetup(t, s, []string{"0", "1"}[i%2], file())
 			if got.code == http.StatusOK {
 				done++
 			} else if strings.TrimSpace(got.body) != routeserver.ErrTooManySetups.Error() {

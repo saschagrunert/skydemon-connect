@@ -188,10 +188,10 @@ engine stops.
 
 Where [no route counts for the flight](efb.md#a-flight-without-a-route),
 also in a turnaround back at the departure after circuits, the airport
-where the aircraft stands sets up alone, the nearest within 5 NM: the
-altimeter and the COM radios, as at a VFR departure. A route that comes to
-count at the stand later sets up at its start, and what you changed since
-stays.
+where the aircraft stands sets up alone, the nearest with a runway within
+5 NM, else the nearest: the altimeter and the COM radios, as at a VFR
+departure. A route that comes to count at the stand later sets up at its
+start, and what you changed since stays.
 
 For a fresh QNH, tap **Set up the cockpit now**, see
 [Anew with a tap](#anew-with-a-tap): it leaves the flight plan as it is.

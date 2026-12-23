@@ -38,7 +38,7 @@ func TestSetReadOnly(t *testing.T) {
 
 			start := time.Now()
 
-			_, err = (Installs{store}).Set(true, `C:\x.exe`, nil)
+			_, err = (Installs{store}).Set(true, `C:\x.exe`)
 			if !errors.Is(err, errReadOnly) || time.Since(start) >= 100*time.Millisecond {
 				t.Errorf("after %v: %v", time.Since(start), err)
 			}
@@ -47,7 +47,7 @@ func TestSetReadOnly(t *testing.T) {
 				t.Error("the read-only file was changed")
 			}
 
-			if _, _, ok := settable(store, exe{path: `C:\x.exe`, short: ""}, ""); ok {
+			if _, _, ok := settable(store, exe{path: `C:\x.exe`, short: ""}); ok {
 				t.Error("settable")
 			}
 		})
@@ -70,12 +70,12 @@ func TestStateLeavesOutReadOnly(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(steam, 0o600) })
 
-	_, err = (Installs{store}).Set(true, exe, nil)
+	_, err = (Installs{store}).Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := installs.State(exe, nil); got != Ours {
+	if got := installs.State(exe); got != Ours {
 		t.Errorf("with a read-only file: %v, want Ours", got)
 	}
 }

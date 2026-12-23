@@ -16,7 +16,8 @@ import (
 // any aircraft's, of each route of a file of several. The input is also
 // the aircraft a route refers to.
 func FuzzParse(f *testing.F) {
-	files, err := filepath.Glob("testdata/*")
+	// Not testdata/fuzz, the inputs a run found.
+	files, err := filepath.Glob("testdata/*.*")
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -34,21 +35,28 @@ func FuzzParse(f *testing.F) {
 		dir := fstest.MapFS{"Any.aircraft": {Data: b}}
 
 		routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(b), dir)
-		if err == nil && (len(routes) == 0 || routes[0].Number != 1) {
-			t.Error("no primary route")
+		if err == nil && len(routes) == 0 {
+			t.Error("no route")
 		}
 
 		if err != nil && len(routes) > 0 {
 			t.Errorf("routes %+v with %v", routes, err)
 		}
 
+		// Those that can't be read are left out, the others keep their
+		// numbers.
+		last := 0
+
 		for i := range routes {
 			checkRoute(t, &routes[i])
 
 			r := &routes[i]
-			if r.FileRoutes != len(routes)+len(skipped) || i > 0 && r.Number <= routes[i-1].Number {
-				t.Errorf("route %d of %d after %d", r.Number, r.FileRoutes, i)
+			if r.FileRoutes != len(routes)+len(skipped) || r.Number <= last ||
+				r.Number > r.FileRoutes {
+				t.Errorf("route %d of %d after %d", r.Number, r.FileRoutes, last)
 			}
+
+			last = r.Number
 		}
 	})
 }

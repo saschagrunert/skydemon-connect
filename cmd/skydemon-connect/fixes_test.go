@@ -312,7 +312,9 @@ func TestStartRoutesGTNAirports(t *testing.T) {
 
 		var got []byte
 
-		if !testutil.WaitFor(5*time.Second, func() bool {
+		// Longer than internal/gtn waits to write again, its retryAfter:
+		// on Windows this read may hold the file as it is replaced.
+		if !testutil.WaitFor(30*time.Second, func() bool {
 			got, _ = os.ReadFile(filepath.Join(fpl, gtn.Name+".gfp"))
 
 			return string(got) == want

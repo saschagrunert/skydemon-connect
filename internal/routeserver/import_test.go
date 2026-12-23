@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 )
 
 // testSavedText is what an import that saved a plan says, made up.
@@ -280,7 +281,7 @@ func TestImportLimits(t *testing.T) {
 			if rec.Code == http.StatusOK {
 				done++
 			} else if rec.Code != http.StatusTooManyRequests ||
-				strings.TrimSpace(rec.Body.String()) != routeserver.ErrTooSoon.Error() {
+				strings.TrimSpace(rec.Body.String()) != pace.ErrTooSoon.Error() {
 				t.Errorf("at once: %d %s", rec.Code, rec.Body)
 			}
 		}

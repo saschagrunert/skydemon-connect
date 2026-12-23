@@ -238,22 +238,24 @@ that tells of it, both only as you click at the tray icon; and
 [the EFB page's window](#the-efb-pages-window), from this PC, as you click
 there or, with **Open the EFB page when MSFS starts** ticked, off at
 first, as MSFS starts. The plan is in the link of VATSIM's form or
-SimBrief's page: opening it sends the plan,
-e.g. the route, the callsign, the aerodromes, the alternate and the
-off-block time, to
-the site opened, VATSIM or SimBrief (Navigraph's); SimBrief's also gets
-the registration of SkyDemon's aircraft, unless it would select another
-airframe you saved with it, or, for your airframe saved in SimBrief, its
-Internal ID in its place, which holds your SimBrief pilot ID, see
-[Planning in SimBrief](docs/simbrief.md#planning-in-simbrief), and how
-many passengers the route's weight and balance seats. Nothing is filed
-or planned until you do it there, logged in to VATSIM or signed in to
-your own SimBrief account. With SkyDemon routes off, it still listens
-there, with the same checks, but answers each request of the plugin and
-the EFB app only that the routes are off, with whether the cockpit
-set-up is on and, to the EFB app, SkyDemonConnect's notices, still logs
-the EFB app's own state and the plugins' `notes`, and serves nothing
-else but `/weather`, `/efb-page`, `/fis` and `/script-error`, see below.
+SimBrief's page: opening it sends the plan, e.g. the route, the
+callsign, the aerodromes, the alternate and the off-block time, with the
+type and registration of SkyDemon's aircraft, to the site opened, VATSIM
+or SimBrief (Navigraph's). VATSIM's also gets its equipment, speed and
+endurance, and its Mode S address where SkyDemon has one; SimBrief's the
+passengers, fuel and baggage of the route's weight and balance.
+SimBrief's gets no registration that would select another airframe you
+saved with it, and, for your airframe saved in SimBrief, its Internal ID
+in its place, which holds your SimBrief pilot ID, see
+[Planning in SimBrief](docs/simbrief.md#planning-in-simbrief). Nothing
+is filed or planned until you do it there, logged in to VATSIM or signed
+in to your own SimBrief account. With SkyDemon routes off, it still
+listens there, with the same checks, but answers each request of the
+plugin and the EFB app only that the routes are off, with whether the
+cockpit set-up is on and, to the EFB app, SkyDemonConnect's notices,
+still logs the EFB app's own state and the plugins' `notes`, and serves
+nothing else but `/weather`, `/efb-page`, `/fis` and `/script-error`,
+see below.
 
 ### The requests it takes
 

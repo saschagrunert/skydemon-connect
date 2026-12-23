@@ -39,20 +39,19 @@ func (s *Server) weatherSet() int {
 // serveForm opens VATSIM's form, for /vatsim, or SimBrief's page, for
 // /simbrief, in the PC's browser for a POST of the sim's, with FileHeader,
 // and answers the preflight before it. The form uses the newest file, see
-// RouteParam and RevisionParam, and formopen.Opener.Serve. /aircraft
-// makes an aircraft profile alike, see makeAircraft, /measured keeps the
-// cruise measured for it, see keepMeasured, /simbrief-import imports the
-// pilot's latest SimBrief plan, see importPlan,
-// /simbrief-answer answers its question, see answerPlan, /simbrief-open
-// opens it in SkyDemon, see openPlan, /cockpit-setup turns the cockpit
-// set-up on or off, see setSetup, /pick-route picks the
-// route handed out, see pickRoute, /ask-plugin has the route plugin load
-// it or set up the cockpit, see askPlugin, /weather takes the sim's
-// METARs, see weatherpost.Handler, and /efb-page the EFB app's page, see
-// Window. Any other path, or one the server
-// can't answer now, see postFor, is not found, whatever its origin; to the
-// others, a request of a foreign origin is 403, and then a POST without
-// FileHeader.
+// formopen.RouteParam and formopen.RevisionParam, and
+// formopen.Opener.Serve. /aircraft makes an aircraft profile alike, see
+// makeAircraft, /measured keeps the cruise measured for it, see
+// keepMeasured, /simbrief-import imports the pilot's latest SimBrief plan,
+// see importPlan, /simbrief-answer answers its question, see answerPlan,
+// /simbrief-open opens it in SkyDemon, see openPlan, /cockpit-setup turns
+// the cockpit set-up on or off, see setSetup, /pick-route picks the route
+// handed out, see pickRoute, /ask-plugin has the route plugin load it or
+// set up the cockpit, see askPlugin, /weather takes the sim's METARs, see
+// weatherpost.Handler, and /efb-page the EFB app's page, see Window. Any
+// other path, or one the server can't answer now, see postFor, is not
+// found, whatever its origin; to the others, a request of a foreign origin
+// is 403, and then a POST without FileHeader.
 func (s *Server) serveForm(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 

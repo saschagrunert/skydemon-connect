@@ -126,6 +126,19 @@
     );
   }
 
+  /**
+   * Whether line, of a cockpit set-up, tells that the route planned no
+   * fuel, or no payload, see loadsPlan, which loads has by now.
+   * @param {string} line
+   * @param {ServerLoad[]} loads
+   */
+  function nowPlanned(line, loads) {
+    return loads.some(
+      (l) =>
+        line === (l.fuel ? "Fuel" : "Payload") + " not set: " + NO_LOADS_WHY,
+    );
+  }
+
   // What tells that a route loaded, or handed to the avionics, isn't
   // there as planned: that points or altitudes are missing, or that points
   // went as positions, or that sending it again failed, see
@@ -1015,10 +1028,10 @@
       figures.push({ label, value, note });
     const alone = !flown.planned;
     if (alone && t.takeoff !== null) {
-      figure("Flight time", duration(secondsBetween(t.takeoff, t.landing)));
+      figure("Flight time", spanText(t.takeoff, t.landing));
     }
     if (t.offBlocks !== null && t.onBlocks !== null) {
-      figure("Block time", duration(secondsBetween(t.offBlocks, t.onBlocks)));
+      figure("Block time", spanText(t.offBlocks, t.onBlocks));
     }
     if (alone && flown.fuelGal !== null) {
       const unit = shownUnit(flown.route || NO_ROUTE);
@@ -1197,7 +1210,9 @@
         "Flight time",
         "",
         [
-          duration(sec),
+          // Beside a plan rounded as that, so that one flown as planned
+          // isn't a minute off it.
+          plan === null ? spanText(t.takeoff, t.landing) : duration(sec),
           plan === null ? "\u2013" : duration(plan),
           plan === null ? "" : signedMin(by),
         ],

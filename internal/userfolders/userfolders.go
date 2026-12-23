@@ -146,9 +146,13 @@ const BlockedHint = " Windows Security's Controlled folder access may have block
 	"Allow an app through Controlled folder access, and add SkyDemonConnect.exe."
 
 // BlockedText is BlockedHint when err denied access to dir, a folder in
-// the Documents folder docs tells, and "" otherwise.
+// the Documents folder docs tells, and "" otherwise: also where a new file
+// was written there, but couldn't take the place of the one there, an
+// *os.LinkError, which is read-only or open in another program, as
+// Controlled folder access blocks the new file already.
 func BlockedText(err error, dir string, docs func() (string, error)) string {
-	if !errors.Is(err, fs.ErrPermission) {
+	_, placing := errors.AsType[*os.LinkError](err)
+	if placing || !errors.Is(err, fs.ErrPermission) {
 		return ""
 	}
 

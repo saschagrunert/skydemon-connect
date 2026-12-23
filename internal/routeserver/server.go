@@ -48,7 +48,7 @@ const (
 	// writeTimeout bounds a whole answer to /route. One to /vatsim or
 	// /simbrief has none, see noWriteTimeout: it waits while the browser
 	// starts, which may take long on a busy PC, also with the sim
-	// running; see OpeningFor.
+	// running; see formopen.OpeningFor.
 	writeTimeout = 30 * time.Second
 	// cacheFor is how long an answer to a request that isn't the
 	// plugin's, e.g. a web page's image, is the route looked up last:
@@ -302,8 +302,13 @@ type Config struct {
 }
 
 // RoutesOffReason is why the plugins get no route while SkyDemon routes
-// are off, see Config.Off: they say it after "SkyDemonConnect: ".
-const RoutesOffReason = "SkyDemon routes are off: tick them in Settings and restart"
+// are off, see Config.Off: they say it after "SkyDemonConnect: ". A
+// reason that begins with RoutesOffHead, also an OffReason, says to them
+// that the pilot turned the routes off, see noneKind in helpers.js.
+const (
+	RoutesOffHead   = "SkyDemon routes are off"
+	RoutesOffReason = RoutesOffHead + ": tick them in Settings and restart"
+)
 
 // Server serves the newest route of a folder.
 type Server struct {

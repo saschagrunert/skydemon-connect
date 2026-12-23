@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -121,58 +120,31 @@ type State int
 const (
 	// Absent means no file has an entry for SkyDemonConnect.
 	Absent State = iota
-	// Other means an entry exists, but not for this exe and these options,
+	// Other means an entry exists, but not for this exe with -auto alone,
 	// e.g. from before the exe was moved, from another copy, or disabled,
 	// or only in some of the files. Set(true) replaces it, Set(false)
 	// removes it.
 	Other
 	// Ours means every file's entry launches SkyDemonConnect from this
-	// exe with these options.
+	// exe with -auto alone.
 	Ours
 )
 
 // State reports whether every file that can be read launches
-// SkyDemonConnect from exePath with args, as Set writes them (Ours), none
-// has an entry for it (Absent), or anything in between (Other): an entry
-// that differs, or one only in some of the files, as a Set that failed
-// for one of them leaves. A click on Other thus completes the entry rather
-// than removing it. An entry marked <Disabled>True</Disabled> counts as
-// Other, and so do two entries of ours in one file. A file that can't be
-// read, or that Set couldn't add the entry to, e.g. one without
-// </SimBase.Document> or a read-only one, is left out: otherwise a click
-// would try to add to it forever, and the entry in the others could never
-// be removed.
-func (in Installs) State(exePath string, args []string) State {
-	return in.state(exeOf(exePath, shortPath), args)
-}
-
-// Options returns the command lines of the entries of SkyDemonConnect in
-// the files that can be read that start it with options besides -auto,
-// e.g. "-auto -udp=192.168.1.23", each once: replacing them with an entry
-// without options removes those. None without.
-func (in Installs) Options() []string {
-	var out []string
-
-	for _, p := range in {
-		f, err := readXML(p)
-		if err != nil {
-			continue
-		}
-
-		for _, line := range entryOptions(f.doc) {
-			if !slices.Contains(out, line) {
-				out = append(out, line)
-			}
-		}
-	}
-
-	return out
-}
+// SkyDemonConnect from exePath, as Set writes it (Ours), none has an entry
+// for it (Absent), or anything in between (Other): an entry that differs,
+// or one only in some of the files, as a Set that failed for one of them
+// leaves. A click on Other thus completes the entry rather than removing
+// it. An entry marked <Disabled>True</Disabled> counts as Other, and so do
+// two entries of ours in one file. A file that can't be read, or that Set
+// couldn't add the entry to, e.g. one without </SimBase.Document> or a
+// read-only one, is left out: otherwise a click would try to add to it
+// forever, and the entry in the others could never be removed.
+func (in Installs) State(exePath string) State { return in.state(exeOf(exePath, shortPath)) }
 
 // Set adds (enable) or removes our entry in every file. The entry's
-// command line is -auto followed by args, each quoted for the Windows
-// command line as needed, e.g. "-name=My Sim". Enabling replaces an
-// existing entry, also one that was disabled by hand or has other args.
+// command line is -auto alone. Enabling replaces an existing entry, also
+// one that was disabled by hand or has options.
 //
 // A file that already has this entry, once, is left as it is. Before each change
 // of a file, it is copied to exe.xml.prev-skydemonconnect, and before the
@@ -190,8 +162,8 @@ func (in Installs) Options() []string {
 //
 // It returns the files set as asked, also those that were already, and
 // why the others couldn't be, joined, each error naming its file.
-func (in Installs) Set(enable bool, exePath string, args []string) ([]string, error) {
-	return in.set(enable, exeOf(exePath, shortPath), args)
+func (in Installs) Set(enable bool, exePath string) ([]string, error) {
+	return in.set(enable, exeOf(exePath, shortPath))
 }
 
 // storePackage is the Microsoft Store's MSFS 2024 package, in the path
@@ -212,20 +184,18 @@ func Name(path string) string {
 }
 
 // state is State of target.
-func (in Installs) state(target exe, args []string) State {
+func (in Installs) state(target exe) State {
 	var ours, others, read int
 
-	commandLine := commandLine(args)
-
 	for _, p := range in {
-		doc, exePath, ok := settable(p, target, commandLine)
+		doc, exePath, ok := settable(p, target)
 		if !ok {
 			continue
 		}
 
 		read++
 
-		switch entryState(doc, exePath, commandLine) {
+		switch entryState(doc, exePath) {
 		case Ours:
 			ours++
 		case Other:
@@ -245,7 +215,7 @@ func (in Installs) state(target exe, args []string) State {
 }
 
 // set is Set of target.
-func (in Installs) set(enable bool, target exe, args []string) ([]string, error) {
+func (in Installs) set(enable bool, target exe) ([]string, error) {
 	if len(in) == 0 {
 		return nil, errNoInstall
 	}
@@ -255,10 +225,8 @@ func (in Installs) set(enable bool, target exe, args []string) ([]string, error)
 		errs []error
 	)
 
-	commandLine := commandLine(args)
-
 	for _, p := range in {
-		err := update(p, enable, target, commandLine)
+		err := update(p, enable, target)
 		if err != nil {
 			errs = append(errs, inFile(p, err))
 

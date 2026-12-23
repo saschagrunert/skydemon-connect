@@ -302,7 +302,8 @@ func TestAdopt(t *testing.T) {
 		t.Errorf("a file read after the first: fresh %v, route %d", src.fresh, src.chosen+1)
 	}
 
-	// Saved anew after the position chose a route: not fresh.
+	// Saved anew in the air after the position chose a route, at whose
+	// start the server saw the aircraft: none is adopted.
 	src = fresh()
 	src.read.path = "first"
 	src.first(nil)
@@ -314,12 +315,25 @@ func TestAdopt(t *testing.T) {
 		t.Fatal("not chosen at the second route's start")
 	}
 
+	src.grounded = true
 	src.read.mod = time.Unix(1, 0)
-	src.first(nil)
+	src.first(func() (position.Flight, bool) { return inAir, true })
 
-	if src.fresh || src.adopt("2", inAir, true) || src.chosen != 0 {
+	if src.adopt("4", inAir, true) || src.fresh || src.chosen != 1 {
 		t.Errorf("saved anew after a route was chosen: fresh %v, route %d", src.fresh,
 			src.chosen+1)
+	}
+
+	// Chosen by the position after a flight the server saw: not fresh.
+	src = fresh()
+	src.read.path = "first"
+	src.first(nil)
+
+	if !src.choose(position.Flight{Sample: position.Sample{
+		Lat: airportB.Lat, Lon: airportB.Lon, OnGround: true,
+	}, AirborneAt: src.chosenAt.Add(time.Second), Stopped: stopFor, Live: true, Placed: true},
+		true) || src.fresh {
+		t.Errorf("chosen after a flight: fresh %v, route %d", src.fresh, src.chosen+1)
 	}
 
 	// The first file saved anew in the air, e.g. right after a restart in
@@ -375,9 +389,10 @@ func TestAdoptedWhere(t *testing.T) {
 // the route before where the aircraft is at that one's end. Where the
 // route held ends there, it adopts it as the one flown, from which the
 // position goes on to the next route that starts there, not back to an
-// earlier one. A plugin asking first that holds none, the route served
-// or one of another file decides nothing. Elsewhere, or faster than
-// taxiing, the position decides, see choose.
+// earlier one, but not where only an earlier one starts there. A plugin
+// asking first that holds none, the route served or one of another file
+// decides nothing. Elsewhere, or faster than taxiing, the position
+// decides, see choose.
 func TestAdoptOnGround(t *testing.T) {
 	t.Parallel()
 
@@ -432,6 +447,10 @@ func TestAdoptOnGround(t *testing.T) {
 		{
 			name: "at its end", via: []route.Point{airportA, airportB, airportC},
 			holds: "2", f: onGroundAt(airportC, 0), want: 1,
+		},
+		{
+			name: "at its end, only an earlier one there", via: []route.Point{airportA, airportB, airportA},
+			holds: "2", f: onGroundAt(airportA, 0),
 		},
 		{
 			name: "neither at its start nor at its end", via: []route.Point{airportA, airportB, airportC},

@@ -96,7 +96,7 @@ func ask(t *testing.T, w http.Handler) (string, string) {
 type handed struct {
 	token, challenge, id string
 	n                    int
-	plugin, body, sum    string
+	body, sum            string
 }
 
 // sumOf is body's SHA-256 in hex.
@@ -123,8 +123,8 @@ func answered(t *testing.T, w *efbwindow.Window, h *handed) *httptest.ResponseRe
 	}
 
 	query := url.Values{
-		"window": {h.challenge}, "id": {h.id}, "n": {n}, "plugin": {h.plugin},
-		"body": {sum}, "by": {efbwindow.Proof(h.token, h.challenge, h.id, n, h.plugin, sum)},
+		"window": {h.challenge}, "id": {h.id}, "n": {n},
+		"body": {sum}, "by": {efbwindow.Proof(h.token, h.challenge, h.id, n, sum)},
 	}
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
@@ -141,10 +141,10 @@ func TestProof(t *testing.T) {
 	t.Parallel()
 
 	mac := hmac.New(sha256.New, []byte(token))
-	_, _ = io.WriteString(mac, "/efb-page\nc1\ntablet1\n7\n"+pluginID+"\n"+sumOf("{}"))
+	_, _ = io.WriteString(mac, "/efb-page\nc1\ntablet1\n7\n"+sumOf("{}"))
 
 	want := hex.EncodeToString(mac.Sum(nil))
-	if got := efbwindow.Proof(token, "c1", tablet, "7", pluginID, sumOf("{}")); got != want {
+	if got := efbwindow.Proof(token, "c1", tablet, "7", sumOf("{}")); got != want {
 		t.Errorf("proof %s, want %s", got, want)
 	}
 }
@@ -152,8 +152,7 @@ func TestProof(t *testing.T) {
 // proven is the EFB app's n-th hand-over of body for the window open.
 func proven(w *efbwindow.Window, n int, body string) *handed {
 	return &handed{
-		token: token, challenge: w.Challenge(pluginID), id: tablet, n: n, plugin: pluginID,
-		body: body,
+		token: token, challenge: w.Challenge(pluginID), id: tablet, n: n, body: body,
 	}
 }
 
@@ -365,10 +364,10 @@ func TestShown(t *testing.T) {
 	})
 }
 
-// An EFB app of before an update asks for the route and hands over with
-// another plugin's ID, one of before there was a window only asks: either
-// way MSFS is to be restarted. One of this version that hands nothing over,
-// or asks again after a while, tells no such thing.
+// An EFB app of before an update asks for the route with another plugin's
+// ID: it isn't told of the window, so that it hands nothing over, and MSFS
+// is to be restarted. One of this version that hands nothing over, or asks
+// again after a while, tells no such thing.
 func TestOtherVersion(t *testing.T) {
 	t.Parallel()
 
@@ -376,28 +375,12 @@ func TestOtherVersion(t *testing.T) {
 		w := newWindow(t)
 		ask(t, w)
 
-		other := proven(w, 1, `{}`)
-		other.plugin = "fedcba9876543210"
-
-		if code := hand(t, w, other); code != http.StatusConflict {
-			t.Errorf("another version's: %d", code)
-		}
-
-		if news, page := ask(t, w); news != "other" || page != "" {
-			t.Errorf("another version's told as %s, %s", news, page)
-		}
-	})
-
-	synctest.Test(t, func(t *testing.T) {
-		w := newWindow(t)
-		ask(t, w)
-
-		if w.Challenge("fedcba9876543210") == "" {
-			t.Error("no window told")
+		if w.Challenge("fedcba9876543210") != "" {
+			t.Error("a window told")
 		}
 
 		if news, _ := ask(t, w); news != "other" {
-			t.Errorf("another version that only asks told as %s", news)
+			t.Errorf("another version told as %s", news)
 		}
 
 		// MSFS restarted: the right one's page takes its place at once.
@@ -561,8 +544,8 @@ func TestNoToken(t *testing.T) {
 
 	challenge, sum := w.Challenge(pluginID), sumOf("{}")
 	query := url.Values{
-		"window": {challenge}, "id": {tablet}, "n": {"1"}, "plugin": {pluginID}, "body": {sum},
-		"by": {efbwindow.Proof("", challenge, tablet, "1", pluginID, sum)},
+		"window": {challenge}, "id": {tablet}, "n": {"1"}, "body": {sum},
+		"by": {efbwindow.Proof("", challenge, tablet, "1", sum)},
 	}
 
 	rec := httptest.NewRecorder()

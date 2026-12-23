@@ -22,8 +22,10 @@
    * the route shows fuel in, is too little: "sdc-low", red, at or below
    * the unusable fuel, "sdc-warn", amber, below RESERVE_MIN on top of it
    * at the cruise burn SkyDemon plans with, each with more minutes on
-   * top, else "". Not by the flow now, which would tell less as the pilot
-   * throttles back; nothing without a planned burn.
+   * top, else "". In the sim's new fuel system left is usable already, as
+   * its total is, see the route plugin's usableFuel. Not by the flow now,
+   * which would tell less as the pilot throttles back; nothing without a
+   * planned burn.
    * @param {number} left
    * @param {ServerRoute} route
    * @param {number} [more]
@@ -34,11 +36,11 @@
     if (!cruise || !(cruise.burn > 0)) {
       return "";
     }
+    const unusable = SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")
+      ? 0
+      : unusableFuel(route);
     const least = (minutes) =>
-      shownAmount(
-        unusableFuel(route) + (cruise.burn * (minutes + more)) / 60,
-        route,
-      );
+      shownAmount(unusable + (cruise.burn * (minutes + more)) / 60, route);
     if (left <= least(0)) {
       return "sdc-low";
     }

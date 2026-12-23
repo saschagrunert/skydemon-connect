@@ -79,7 +79,8 @@
   const FETCH_MS = 10000;
   // Where SkyDemonConnect tells openAIP's FIS at an airport whose data in
   // the sim has none, see openaipFis, and how long the cockpit set-up
-  // waits for it at most: SkyDemonConnect answers within 5 s.
+  // waits for it at most: longer than SkyDemonConnect takes,
+  // routeserver.FISWait, as contract_internal_test.go checks.
   const FIS_URL = "http://127.0.0.1:49080/fis";
   const FIS_MS = 8000;
   const METERS_PER_NM = 1852;
@@ -665,7 +666,7 @@
   const NEAREST_KEEP_MS = 1800000;
   const NEAREST_KEPT = 30;
   const NEAREST_METAR_TEXT = 200;
-  // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
+  // What the 429 of a page being opened says, formopen.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.
   const BEING_OPENED = "being opened";
@@ -716,7 +717,7 @@
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
-  // routeserver.OpeningFor, as contract_internal_test.go checks.
+  // formopen.OpeningFor, as contract_internal_test.go checks.
   const OPEN_MS = 120000;
   // How long making a SkyDemon aircraft may take: SkyDemonConnect asks
   // SimBrief, within routeserver.AircraftWait, which this is longer than,
@@ -839,9 +840,10 @@
   // SAME_LEG_NM of the nearest whose track is within LEG_TRACK_DEG of the
   // aircraft's, else on the first of them, e.g. the first leg, not the
   // last, just after the takeoff of a round trip. Farther than NEAR_NM
-  // from the leg flown, e.g. after a direct-to, the aircraft joins a later
-  // leg it tracks along so, within SAME_LEG_NM, once it did for AWAY_NM:
-  // an orbit, which sweeps every track, never does.
+  // from the leg flown, e.g. after a direct-to, or turned back on it, see
+  // Tracker.turnedBack, the aircraft joins a later leg it tracks along so,
+  // within SAME_LEG_NM, once it did for AWAY_NM: an orbit, which sweeps
+  // every track, never does.
   const SAME_LEG_NM = 1;
   const LEG_TRACK_DEG = 60;
   // Farther than this from every leg, e.g. flying a SID or vectors, the
@@ -1299,9 +1301,9 @@
 
   /**
    * v, a number an answer tells, e.g. gdl90Weather, the set of the sim's
-   * METARs SkyDemonConnect keeps while it wants them, one more each time
-   * it dropped them all: 0, for none, for one that isn't a whole number
-   * above 0.
+   * METARs SkyDemonConnect keeps while it wants them, another each time it
+   * dropped them all or started anew: 0, for none, for one that isn't a
+   * whole number above 0.
    * @param {unknown} v
    */
   function countOf(v) {
@@ -2528,11 +2530,13 @@
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within; one still queued at end, by Date.now, if given, isn't
    * started, as none waits for it, see nearestAirport. fresh: in a new
-   * session, which the searches after it keep, see searchNearest.
+   * session, which the searches after it keep, and field: among the
+   * airports with a runway first, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
    * @param {number} [end]
+   * @param {boolean} [field]
    * @returns {Promise<Near | null>}
    */
   function nearestFacility(
@@ -2544,6 +2548,7 @@
     limitMs,
     fresh,
     end,
+    field,
   ) {
     const next = searchQueue.then(() => {
       const left =
@@ -2552,7 +2557,7 @@
         throw new Error("not searched, its time was up");
       }
       return within(
-        searchNearest(loader, p, searchType, facilityType, m, fresh),
+        searchNearest(loader, p, searchType, facilityType, m, fresh, field),
         left,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
@@ -2666,13 +2671,24 @@
    * one kept may answer nothing new where it should, e.g. right after
    * the sim loaded a flight. The one it replaces is never released, as
    * the framework has no way to: a fresh one is started once per attempt
-   * of the cockpit set-up at most, see airportAgain.
+   * of the cockpit set-up at most, see airportAgain. field: among the
+   * airports with a runway first, for where the aircraft is, as a
+   * heliport may lie nearer to it than the airport's own position.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {boolean} [field]
    * @returns {Promise<Near | null>}
    */
-  async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
+  async function searchNearest(
+    loader,
+    p,
+    searchType,
+    facilityType,
+    m,
+    fresh,
+    field,
+  ) {
     const started = searchGeneration;
     let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
@@ -2700,25 +2716,20 @@
       search.found.set(icaoKey(icao), icao);
     }
 
-    /** @type {Near | null} */
-    let nearest = null;
-    /** @type {Near | null} */
-    let best = null;
+    /** @type {Near[]} */
+    const near = [];
     for (const icao of search.found.values()) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
-      if (d > m) {
-        continue;
-      }
-      if (!nearest || d < nearest.m) {
-        nearest = { fac, m: d };
-      }
-      if (matchable(fac, facilityType) && (!best || d < best.m)) {
-        best = { fac, m: d };
+      if (d <= m) {
+        near.push({ fac, m: d });
       }
     }
-
-    return onAirfield(nearest, best);
+    near.sort((a, b) => a.m - b.m);
+    const fields = near.filter(
+      (n) => field && (n.fac.runways || []).length > 0,
+    );
+    return onAirfield(fields, facilityType) || onAirfield(near, facilityType);
   }
 
   // An airport's code that SkyDemonConnect takes, as position.IsIdent
@@ -2738,25 +2749,23 @@
   }
 
   /**
-   * best, the nearest facility found that may be matched, unless the
-   * nearest of all, e.g. a heliport's DE-0123, may not and best is
-   * farther than HELIPAD_M from it: a helipad on an airfield is the
-   * airfield, a hospital's pad near it isn't, as position.NearestAirport
-   * has it. Each as { fac, m }, or null.
-   * @param {Near | null} nearest
-   * @param {Near | null} best
+   * The first of near, facilities of facilityType, nearest first, that may
+   * be matched, unless the nearest of all, e.g. a heliport's DE-0123, may
+   * not and it is farther than HELIPAD_M from that: a helipad on an
+   * airfield is the airfield, a hospital's pad near it isn't, as
+   * position.NearestAirport has it. null for none.
+   * @param {Near[]} near
+   * @returns {Near | null}
    */
-  function onAirfield(nearest, best) {
-    if (
-      !best ||
-      !nearest ||
-      nearest === best ||
-      distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
-        HELIPAD_M
-    ) {
-      return best;
+  function onAirfield(near, facilityType) {
+    const best = near.find((n) => matchable(n.fac, facilityType));
+    if (!best) {
+      return null;
     }
-    return null;
+    const { lat, lon } = near[0].fac;
+    return distanceM(lat, lon, best.fac.lat, best.fac.lon) <= HELIPAD_M
+      ? best
+      : null;
   }
 
   /**
@@ -2845,11 +2854,11 @@
    * without a route, see CockpitSetup.airport: nearest to it within m,
    * NEAR_START_M by default, the start test's radius, see nearStart, of a
    * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
-   * route's start, in a new search session unless kept, which the EFB
-   * app's names of a flight without a route search in, see
-   * Sender.nameFrom; null without. Nearest to at instead, where given,
-   * e.g. where the aircraft lifted off. Fails after limitMs without an
-   * answer.
+   * route's start, but among those with a runway first, in a new search
+   * session unless kept, which the EFB app's names of a flight without a
+   * route search in, see Sender.nameFrom; null without. Nearest to at
+   * instead, where given, e.g. where the aircraft lifted off. Fails after
+   * limitMs without an answer.
    * @param {FacilityLoader} loader
    * @param {number} limitMs
    * @param {number} [m]
@@ -2871,6 +2880,8 @@
       m,
       limitMs,
       !kept,
+      undefined,
+      true,
     );
     return near ? near.fac : null;
   }
@@ -5386,14 +5397,7 @@
       // route they were last asked for, "" before, arrivalRoute that
       // route, null before, and arrivalAir whether in the air, or landed
       // on the way to its end: see arrive and arrivalOf.
-      /** @type {Set<string>} */
-      this.arrivals = new Set();
-      /** @type {Map<string, number>} */
-      this.arrivalFails = new Map();
-      this.arrivalFor = "";
-      /** @type {ServerRoute | null} */
-      this.arrivalRoute = null;
-      this.arrivalAir = false;
+      this.nextFlight();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
@@ -5714,12 +5718,16 @@
      * with the engines running, see Blocks.flightTakeoff: its
      * destination is preset anew, also one reached before in this
      * flight of the sim's. Not at a landing alone, e.g. a touch and go,
-     * after which the flight goes on.
+     * after which the flight goes on. Also as the sim's flight starts, see
+     * reset.
      */
     nextFlight() {
+      /** @type {Set<string>} */
       this.arrivals = new Set();
+      /** @type {Map<string, number>} */
       this.arrivalFails = new Map();
       this.arrivalFor = "";
+      /** @type {ServerRoute | null} */
       this.arrivalRoute = null;
       this.arrivalAir = false;
     }
@@ -6545,17 +6553,9 @@
      * @returns {SetupTold}
      */
     tellMore(base, lines, parts, failed, route) {
-      const summary = setupSummary(parts, failed, base.again);
-      const same = summary === base.summary;
-      /** @type {SetupTold} */
-      const told = Object.assign({}, base, {
-        summary,
-        lines,
-        ok: failed.length === 0,
-        route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
+      const again = setupTold(route, lines, parts, failed, base.again);
+      const same = again.summary === base.summary;
+      const told = Object.assign({}, base, again, {
         sim: same && base.sim,
         late: true,
         same,
@@ -7301,31 +7301,11 @@
     tellSetUp(d, reads, load) {
       const { steps, own } = d;
       const route = d.w.route;
-      /** @type {string[]} */
-      const lines = [];
-      /** @type {string[]} */
-      const failed = [];
-      // The lines of what the aircraft didn't take, logged as errors.
-      const bad = new Set();
-      for (const [i, s] of steps.entries()) {
-        const r = reads[i];
-        const line = readStep(s, d.now, r.got);
-        s.side = r.side;
-        if (s.result === "not") {
-          failed.push(s.label);
-          bad.add(line);
-        }
-        if (line) {
-          lines.push(line);
-        }
-      }
+      const { lines, failed, bad } = readSteps(steps, d.now, reads);
       const loads = this.loadLines(d.plan, load);
-      lines.push(...loads.lines);
-      loads.bad.forEach((line) => bad.add(line));
       if (load && !load.ok) {
         failed.push("LOAD");
       }
-      const loaded = !!load && load.ok;
       // For the airport alone, which and why first, e.g. "For EDDS,
       // without a route: your newest route starts 120 NM away". With a tap
       // of its own, that and when, which tells it from the one before.
@@ -7333,27 +7313,13 @@
         d.alone || (d.w.why || "").startsWith(SET_UP_TAPPED)
           ? [this.armedLine(d.w).slice(1)].filter(Boolean)
           : [];
-      const all = head.concat(lines, own.lines, d.skipped);
-      for (const line of all) {
-        console[bad.has(line) ? "error" : "log"](
-          "[SkyDemonConnect] cockpit set-up: " + line,
-        );
-      }
-      const parts = summaryParts(steps, loaded, route);
-      /** @type {SetupTold} */
-      const told = {
-        summary: setupSummary(parts, failed),
-        lines: all,
-        ok: failed.length === 0,
+      const told = setupTold(
         route,
-        parts,
+        head.concat(lines, loads.lines, own.lines, d.skipped),
+        summaryParts(steps, !!load && load.ok, route),
         failed,
-        later: Promise.resolve(null),
-      };
-      this.state = setupDoneText(told);
-      this.done = true;
-      this.latest = told;
-      this.toldLast = told;
+      );
+      this.tell(told, bad.concat(loads.bad));
       this.applied = {
         steps: new Map(steps.concat(own.steps).map((st) => [st.key, st])),
         departure: d.w.departure,
@@ -7368,6 +7334,24 @@
       // The aircraft's own from before it are none since.
       this.booted = new Map();
       return told;
+    }
+
+    /**
+     * Tells told, what a set-up, or a set again, did: its lines in the
+     * log, those of bad as errors, and in state.
+     * @param {SetupTold} told
+     * @param {string[]} bad
+     */
+    tell(told, bad) {
+      for (const line of told.lines) {
+        console[bad.includes(line) ? "error" : "log"](
+          "[SkyDemonConnect] cockpit set-up: " + line,
+        );
+      }
+      this.state = setupDoneText(told);
+      this.done = true;
+      this.latest = told;
+      this.toldLast = told;
     }
 
     /**
@@ -7750,46 +7734,12 @@
      * @returns {SetupTold}
      */
     tellAgain(route, steps, kept, now, reads) {
-      /** @type {string[]} */
-      const lines = [];
-      /** @type {string[]} */
-      const failed = [];
-      for (const [i, st] of steps.entries()) {
-        const line = readStep(st, now, reads[i].got);
-        // What a fresh side of a set again after this one compares
-        // with, as attempt's.
-        st.side = reads[i].side;
-        if (st.result === "not") {
-          failed.push(st.label);
-        }
-        if (line) {
-          lines.push(line);
-          console[st.result === "not" ? "error" : "log"](
-            "[SkyDemonConnect] cockpit set-up: " + line,
-          );
-        }
-      }
-      for (const line of kept) {
-        lines.push(line);
-        console.log("[SkyDemonConnect] cockpit set-up: " + line);
-      }
+      const { lines, failed, bad } = readSteps(steps, now, reads);
+      const all = lines.concat(kept);
       const parts = summaryParts(steps, false, route);
-      /** @type {SetupTold} */
-      const told = {
-        summary: setupSummary(parts, failed, true),
-        lines,
-        ok: failed.length === 0,
-        route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        again: true,
-        sim: simOnly(parts, failed, lines),
-      };
-      this.state = setupDoneText(told);
-      this.done = true;
-      this.latest = told;
-      this.toldLast = told;
+      const told = setupTold(route, all, parts, failed, true);
+      told.sim = simOnly(parts, failed, all);
+      this.tell(told, bad);
       return told;
     }
 
@@ -8088,18 +8038,8 @@
         .filter((s) => s.result === "not")
         .map((s) => s.label)
         .concat(base.failed.filter((f) => !labels.includes(f)));
-      /** @type {SetupTold} */
-      const later = {
-        summary: setupSummary(parts, failed, told.again),
-        lines,
-        ok: failed.length === 0,
-        route: base.route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        again: told.again,
-        sim: simOnly(parts, failed, lines),
-      };
+      const later = setupTold(base.route, lines, parts, failed, told.again);
+      later.sim = simOnly(parts, failed, lines);
       if (generation === this.generation && this.done) {
         this.state = setupDoneText(later);
         this.toldLast = later;
@@ -8352,18 +8292,16 @@
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const lines = new Map(
-          steps.map((s, i) => [s, readStep(s, now, reads[i].got)]),
-        );
+        const { failed } = readSteps(steps, now, reads);
         // In the arrival's order, COM1's call first.
         const parts = items.map((i) =>
-          i.step ? String(lines.get(i.step)) : String(i.tuned && i.tuned.line),
+          String(i.step ? i.step.shown : i.tuned && i.tuned.line),
         );
         if (qnh) {
           parts.push("QNH " + qnh);
         }
         // As the set-up counts them: one changed meanwhile isn't "not".
-        const ok = !steps.some((s) => s.result === "not");
+        const ok = failed.length === 0;
         const line = ARRIVAL_HEAD + name + ": " + parts.join(", ");
         console[ok ? "log" : "error"](
           "[SkyDemonConnect] cockpit set-up: " + line,
@@ -10328,6 +10266,7 @@
         );
         return undefined;
       }
+      /** @type {ServerFIS} */
       const v = JSON.parse(asked.body) || {};
       const mhz = Number(v.mhz);
       if (!(mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ)) {
@@ -11017,6 +10956,9 @@
   // Why a cockpit set-up doesn't load the fuel and payload yet, which it
   // does once the brake is set, see CockpitSetup.brakeHolds.
   const BRAKE_OFF_WHY = "the parking brake is off";
+  // Why it doesn't load them, or one of them, which the route plans none
+  // of.
+  const NO_LOADS_WHY = "none in the route";
 
   /**
    * Why a cockpit set-up doesn't load route's fuel and payload as the
@@ -11028,7 +10970,7 @@
    */
   function loadsHeldUp(route, record) {
     if ((route.loads || []).length === 0) {
-      return "none in the route";
+      return NO_LOADS_WHY;
     }
     if (!enginesOff()) {
       return "the engines run";
@@ -11048,7 +10990,10 @@
    * where nothing holds them up, see loadsHeldUp, in an aircraft with
    * tanks or seats for them, the fuel only of a known unit; with record,
    * the app's of this flight, see CockpitSetup.loads, not where the pilot
-   * changed them since, see ownWhy.
+   * changed them since, see ownWhy. Fuel alone, or payload alone, in the
+   * route, as of one SkyDemon has 0 throughout, see planned in route.go,
+   * is loaded, and skipped says that the aircraft keeps its own of the
+   * other.
    * @param {SetupFor} w
    * @param {LoadsRecord | null} record
    * @param {string[]} skipped
@@ -11071,6 +11016,17 @@
         if (!plan.fuel && plan.stations.length === 0) {
           why = assumed ? "" : "no tanks or seats for SkyDemon's";
           plan = null;
+        }
+        if (
+          !why &&
+          plannedFuel(w.route) === null &&
+          // Not of an aircraft without, e.g. a glider.
+          simTanks().some((group) => group.length > 0)
+        ) {
+          skipped.push("Fuel not set: " + NO_LOADS_WHY);
+        }
+        if (!why && (w.route.loads || []).every((l) => l.fuel)) {
+          skipped.push("Payload not set: " + NO_LOADS_WHY);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
@@ -11194,6 +11150,52 @@
       taken ||
       (s.result === "not" ? s.notTaken : meanwhileLine(s, got)) + heldNote(s);
     return s.shown;
+  }
+
+  /**
+   * Reads steps back by reads, one for each, now being what the aircraft
+   * held right before, see readStep: their lines and, of those not taken,
+   * the labels, failed, and the lines, bad. Notes the side each was read
+   * with, which a set again after this one compares a fresh one with.
+   * @param {SetupStep[]} steps
+   * @param {Record<string, number>} now
+   * @param {{ got: number, side: number | undefined }[]} reads
+   */
+  function readSteps(steps, now, reads) {
+    const lines = steps.map((s, i) => {
+      s.side = reads[i].side;
+      return readStep(s, now, reads[i].got);
+    });
+    const not = steps.filter((s) => s.result === "not");
+    return {
+      lines,
+      failed: not.map((s) => s.label),
+      bad: not.map((s) => String(s.shown)),
+    };
+  }
+
+  /**
+   * What to tell of a set-up of route, see SetupTold: its lines, its
+   * summary's parts and failed, the labels of what the aircraft didn't
+   * take; again: of a set again.
+   * @param {ServerRoute} route
+   * @param {string[]} lines
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   * @param {boolean} [again]
+   * @returns {SetupTold}
+   */
+  function setupTold(route, lines, parts, failed, again) {
+    return {
+      summary: setupSummary(parts, failed, again),
+      lines,
+      ok: failed.length === 0,
+      route,
+      parts,
+      failed,
+      later: Promise.resolve(null),
+      again,
+    };
   }
 
   /**
@@ -12933,12 +12935,9 @@
     // rear row of "Row 2". An aircraft of SkyDemon's own whose loads only
     // happen to be named as some stations, e.g. "Rear seats" of two, goes
     // by kind and row as before.
-    const tanks = [];
-    for (const group of simTanks()) {
-      for (const t of group) {
-        tanks.push(tankName(t.simvar));
-      }
-    }
+    const tanks = simTanks()
+      .reduce((all, group) => all.concat(group), [])
+      .map((t) => tankName(t.simvar));
     const points = loadingPointNames(
       tanks,
       sim.map((s) => s.name),
@@ -12957,12 +12956,11 @@
     for (const load of payloads) {
       // A number, also should the route have none.
       const amount = Number(load.amount) || 0;
-      const own = ownNames
-        ? sim.find((s) => s.from.length === 0 && s.point === load.name)
-        : null;
-      if (own) {
-        own.kg += amount;
-        own.from.push(load.name);
+      const free = sim.filter((s) => s.from.length === 0);
+      const named = free.find((s) => s.point === load.name);
+      if (ownNames && named) {
+        named.kg += amount;
+        named.from.push(load.name);
         continue;
       }
       // A row of seats, split evenly over the row's stations.
@@ -12979,29 +12977,12 @@
 
       const kind = kindOf(load.name, loadsBehind);
       const order = kind ? KIND_FALLBACK[kind] : [];
-      // A station of its own first, else one shared.
-      /** @type {(typeof sim)[number] | null | undefined} */
-      let station = null;
-      for (const k of order) {
-        station = sim.find((s) => s.kind === k && s.from.length === 0);
-        if (station) {
-          break;
-        }
-      }
-      if (!station) {
-        for (const k of order) {
-          station = sim.find((s) => s.kind === k);
-          if (station) {
-            break;
-          }
-        }
-      }
-      // Else the free station of its very name, as a SkyDemon aircraft
-      // made of the sim's has them, also one of no kind, e.g. "Station 3".
-      if (!station) {
-        station =
-          sim.find((s) => s.from.length === 0 && s.point === load.name) || null;
-      }
+      const byKind = (/** @type {typeof sim} */ of) =>
+        order.map((k) => of.find((s) => s.kind === k)).find(Boolean);
+      // A station of its own first, else one shared, else the free one of
+      // its very name, as a SkyDemon aircraft made of the sim's has them,
+      // also one of no kind, e.g. "Station 3".
+      const station = byKind(free) || byKind(sim) || named;
       if (!station) {
         if (amount > 0) {
           unplaced.push(load.name);
@@ -13358,8 +13339,10 @@
    * the route shows fuel in, is too little: "sdc-low", red, at or below
    * the unusable fuel, "sdc-warn", amber, below RESERVE_MIN on top of it
    * at the cruise burn SkyDemon plans with, each with more minutes on
-   * top, else "". Not by the flow now, which would tell less as the pilot
-   * throttles back; nothing without a planned burn.
+   * top, else "". In the sim's new fuel system left is usable already, as
+   * its total is, see the route plugin's usableFuel. Not by the flow now,
+   * which would tell less as the pilot throttles back; nothing without a
+   * planned burn.
    * @param {number} left
    * @param {ServerRoute} route
    * @param {number} [more]
@@ -13370,11 +13353,11 @@
     if (!cruise || !(cruise.burn > 0)) {
       return "";
     }
+    const unusable = SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")
+      ? 0
+      : unusableFuel(route);
     const least = (minutes) =>
-      shownAmount(
-        unusableFuel(route) + (cruise.burn * (minutes + more)) / 60,
-        route,
-      );
+      shownAmount(unusable + (cruise.burn * (minutes + more)) / 60, route);
     if (left <= least(0)) {
       return "sdc-low";
     }
@@ -14732,11 +14715,11 @@
       this.passed = [];
       // closest holds, by index, the nearest the aircraft came to each
       // point from the end of the leg flown on, since it is flown,
-      // { nm, at, zulu }, at where and when: see pastLeg. joining is the
-      // later leg the aircraft tracks along, { k, at }, k the point it
-      // goes to, at where it began to: see laterLeg. aiming is where the
-      // aircraft began to track towards the point after the leg flown's,
-      // null while it doesn't: see pastLeg. leftEnd: it was more than
+      // { nm, at, zulu }, at where and when: see pastLeg and turnedBack.
+      // joining is the later leg the aircraft tracks along, { k, at }, k
+      // the point it goes to, at where it began to: see laterLeg. aiming is
+      // where the aircraft began to track towards the point after the leg
+      // flown's, null while it doesn't: see pastLeg. leftEnd: it was more than
       // OFF_ROUTE_NM from the destination since it flew the route, so that
       // a landing near it is its ATA, not a bounce or a circuit at the
       // start of a round trip: see follow. reached: it tracked along the
@@ -14923,11 +14906,18 @@
         }
         this.lookAtFuel(on, live, onGround);
         live.low = this.low;
-        // The destination's ATA is the landing on the last leg, which
-        // the leg flown never moves past: on this route, not one of the
-        // route before, e.g. at the start of a direct route after it.
+        // The destination's ATA is the landing near it on the last leg,
+        // which the leg flown never moves past, also as the aircraft lands
+        // elsewhere: on this route, not one of the route before, e.g. at
+        // the start of a direct route after it.
         const last = route.points.length - 1;
-        if (this.legIndex === last && this.landedOn === route.id && !kept) {
+        const end = route.points[last];
+        if (
+          this.legIndex === last &&
+          this.landedOn === route.id &&
+          !kept &&
+          distanceM(ac.lat, ac.lon, end.lat, end.lon) <= NEAR_START_M
+        ) {
           this.passed[last] = t.landing;
         }
         live.passed = flown ? flown.passed : this.passed.slice();
@@ -15013,12 +15003,13 @@
      * nearestLeg. From there on it goes one leg after the other, at most
      * one a tick, see pastLeg, so that a route that comes back near one of
      * its earlier legs, e.g. a figure of eight, goes on along the route;
-     * or, off the leg flown, to a later leg it joins, see laterLeg; or to
-     * the leg to the GPS's next waypoint as that changes to a later point
-     * of the route ahead, see gpsPoints; or, landed near the destination
-     * once it left it, e.g. after a STAR and an approach off the route, to
-     * the last leg. It never goes back, nor does a route saved again in
-     * the air, see newRoute.
+     * or, off the leg flown or turned back on it, see turnedBack, to a
+     * later leg it joins, see laterLeg; or to the leg to the GPS's next
+     * waypoint as that changes to a later point of the route ahead, see
+     * gpsPoints; or, landed near the destination once it left it, e.g.
+     * after a STAR and an approach off the route, to the last leg. It
+     * never goes back, nor does a route saved again in the air, see
+     * newRoute.
      * A point is timed when the aircraft came nearest to it, if within
      * NEAR_NM, else not, as not flown: one left out by a direct-to, or the
      * start but for a takeoff near it. Where the sim has no position,
@@ -15028,7 +15019,7 @@
     follow(route, zulu, onGround, ac) {
       const pts = route.points;
       if (this.routeId !== route.id) {
-        this.newRoute(route, onGround);
+        this.newRoute(route, onGround, ac);
       }
       this.heldStart = false;
       if (this.kept) {
@@ -15126,7 +15117,7 @@
         return;
       }
 
-      if (toLeg(ac, pts[i - 1], pts[i]).nm > NEAR_NM) {
+      if (toLeg(ac, pts[i - 1], pts[i]).nm > NEAR_NM || this.turnedBack(ac)) {
         const later = laterLeg(route, ac, i, track);
         if (later === null || !this.joining || this.joining.k !== later) {
           this.joining = later === null ? null : { k: later, at: ac };
@@ -15156,11 +15147,13 @@
     /**
      * Starts to follow route, new to it, see follow. In the air, where all
      * its points are the route's before, e.g. saved again with another
-     * altitude, it goes on as that did; else the points both start with
-     * that the aircraft passed stay passed, with their times.
+     * altitude, it goes on as that did, also on the leg flown where only
+     * points after that one changed, unless the aircraft turned back on it,
+     * see turnedBack; else the points both start with that the aircraft
+     * passed stay passed, with their times.
      * @param {ServerRoute} route
      */
-    newRoute(route, onGround) {
+    newRoute(route, onGround, ac) {
       const pts = route.points;
       const holding = onGround || this.heldStart || !this.blocks.flown;
       const before = holding || this.holding ? [] : this.points;
@@ -15178,29 +15171,49 @@
         return;
       }
       const passed = this.passed;
+      this.points = pts;
+      this.passed = pts.map((_, k) => (k < same ? passed[k] : null));
+      // What tells of the points that changed starts over.
+      this.joining = null;
+      this.aiming = null;
+      this.leftEnd = false;
+      this.gpsSeen = null;
+      if (
+        this.legIndex !== null &&
+        this.legIndex < same &&
+        !this.turnedBack(ac)
+      ) {
+        this.closest = this.closest.slice(0, same);
+        return;
+      }
       this.from = Math.max(
         1,
         Math.min(this.legIndex || 1, same, pts.length - 1),
       );
-      this.points = pts;
       this.legIndex = null;
       this.closest = [];
-      this.joining = null;
-      this.aiming = null;
-      this.leftEnd = false;
       this.reached = false;
       this.alongFrom = null;
       this.untracked = false;
       this.kept = false;
-      this.gpsSeen = null;
       this.holding = holding;
-      this.passed = pts.map((_, k) => (k < same ? passed[k] : null));
       if (holding) {
         this.note =
           "on the first leg, to " +
           pointName(route, this.names, 1) +
           ", until the takeoff";
       }
+    }
+
+    /**
+     * Whether the aircraft at ac is more than AWAY_NM farther from the point
+     * of the leg flown than it was, e.g. turned back short of the
+     * destination: farther than an orbit takes it.
+     */
+    turnedBack(ac) {
+      const near = this.closest[this.legIndex];
+      const point = this.points[this.legIndex];
+      return !!near && rhumbLine(ac, point).nm > near.nm + AWAY_NM;
     }
 
     /**
@@ -18670,11 +18683,10 @@
       // flight is the app's flight the positions below are of; hard and
       // towers the searches, see nearby, the second only while extended,
       // as nearClasses set the first's extended filter, which it needs;
-      // found the airports of either, by icaoKey, each with where it
-      // lies, null until looked up; places where the airports of
-      // stations lie, by their codes, as found, see place. The SDK has no
-      // way to end a search session, each kept for good: one goes on
-      // across flights, a new one only where a search failed.
+      // places where the airports found and those of stations lie, by
+      // their codes, see locate. The SDK has no way to end a search
+      // session, each kept for good: one goes on across flights, a new one
+      // only where a search failed.
       /** @type {number | null} */
       this.flight = null;
       this.hard = newSearch("hard runways", (session) => {
@@ -18682,8 +18694,6 @@
       });
       this.towers = newSearch("towers", towersOnly);
       this.extended = false;
-      /** @type {Map<string, NearAirport>} */
-      this.found = new Map();
       /** @type {Map<string, AirportPlace>} */
       this.places = new Map();
       // kept are the METARs looked up in this flight that were placed,
@@ -18712,9 +18722,6 @@
         return;
       }
       this.flight = flight;
-      for (const a of this.found.values()) {
-        a.at = null;
-      }
       this.places.clear();
       this.kept = [];
       this.keptAt = 0;
@@ -18879,12 +18886,10 @@
 
     /**
      * Places each METAR of out where its station's airport lies, see
-     * SimMETAR: of places, by its code, else looked up, see airportPlace,
-     * all at once, in what is left of round, SEARCH_MS at most, none once
-     * it is over, and kept in places. So SkyDemonConnect sends each from a
-     * ground station there, which SkyDemon shows, and those not placed,
-     * which are logged, in one line, but where quiet, from the flight's;
-     * those are looked up again the next time.
+     * SimMETAR and locate, in what is left of round, SEARCH_MS at most,
+     * none once it is over. So SkyDemonConnect sends each from a ground
+     * station there, which SkyDemon shows, and those not placed, which are
+     * logged, in one line, but where quiet, from the flight's.
      * @param {FacilityLoader} loader
      * @param {SimMETAR[]} out
      * @param {METARRound} round
@@ -18892,17 +18897,9 @@
      */
     async place(loader, out, round, quiet) {
       const left = Math.min(SEARCH_MS, round.end - Date.now());
-      const missing = out.filter((m) => !this.places.has(m.ident));
-      if (left > 0) {
-        await Promise.all(
-          missing.map(async (m) => {
-            const at = await airportPlace(loader, airportIcao(m.ident), left);
-            if (at) {
-              this.places.set(m.ident, at);
-            }
-          }),
-        );
-      }
+      /** @type {[string, unknown][]} */
+      const icaos = out.map((m) => [m.ident, airportIcao(m.ident)]);
+      await this.locate(loader, icaos, left);
       /** @type {string[]} */
       const unplaced = [];
       for (const m of out) {
@@ -18922,6 +18919,27 @@
             ", from the flight's ground station",
         );
       }
+    }
+
+    /**
+     * Looks up where the airports of icaos, by their codes, lie, see
+     * airportPlace, into places, all at once, within ms, none without any
+     * left: those not in there yet, so also those that failed the last
+     * time.
+     * @param {FacilityLoader} loader
+     * @param {Iterable<[string, unknown]>} icaos
+     * @param {number} ms
+     */
+    async locate(loader, icaos, ms) {
+      const missing = [...icaos].filter(([code]) => !this.places.has(code));
+      await Promise.all(
+        (ms > 0 ? missing : []).map(async ([code, icao]) => {
+          const at = await airportPlace(loader, icao, ms);
+          if (at) {
+            this.places.set(code, at);
+          }
+        }),
+      );
     }
 
     /**
@@ -19134,17 +19152,17 @@
      * nearest of those nearClasses lets the sim's search find, and as many
      * with a tower, see towersOnly, by a search beside it, as the first
      * leaves out some that have a METAR, e.g. EDDP; each by where its
-     * airport lies, looked up once a flight, those whose lookup failed
-     * last, in the order found; where each lies goes to places too, by its
-     * code. The searches and the lookups each within what is left of
-     * round, SEARCH_MS at most, that of the towers within half of it, so
-     * that one without an answer leaves time for what the first found;
-     * none with less than WEATHER_NEARBY_MIN_MS left, before a search's
-     * start or after it, which keeps it for the next round. None where
-     * neither search works, those of the other where one doesn't. round
-     * notes how many they found, which have a tower within its towersM,
-     * and which were found by it only, those not located, and why a search
-     * didn't work, see roundNotes. quiet: see open.
+     * airport lies, looked up once a flight, see locate, those whose
+     * lookup failed last, in the order found. The searches and the lookups
+     * each within what is left of round, SEARCH_MS at most, that of the
+     * towers within half of it, so that one without an answer leaves time
+     * for what the first found; none with less than WEATHER_NEARBY_MIN_MS
+     * left, before a search's start or after it, which keeps it for the
+     * next round. None where neither search works, those of the other
+     * where one doesn't. round notes how many they found, which have a
+     * tower within its towersM, and which were found by it only, those not
+     * located, and why a search didn't work, see roundNotes. quiet: see
+     * open.
      * @param {FacilityLoader} loader
      * @param {METARRound} round
      * @param {boolean} [quiet]
@@ -19183,43 +19201,25 @@
       // Not those of a search for towers not run this round: the aircraft
       // may be elsewhere since its last.
       const towered = this.extended && !noTowers ? towers.found : new Map();
-      for (const key of this.found.keys()) {
-        if (!hard.found.has(key) && !towered.has(key)) {
-          this.found.delete(key);
-        }
-      }
+      /** @type {Map<string, unknown>} */
+      const icaos = new Map();
       for (const [key, icao] of [...hard.found, ...towered]) {
-        if (!this.found.has(key)) {
-          this.found.set(key, { icao, at: null });
-        }
+        const code = icaoIdent(icao);
+        icaos.set(code, icao);
         if (towered.has(key)) {
-          round.towered.add(icaoIdent(icao));
+          round.towered.add(code);
           if (!hard.found.has(key)) {
-            round.byTower.add(icaoIdent(icao));
+            round.byTower.add(code);
           }
         }
       }
-      const found = Array.from(this.found.values());
-      const ms = left();
-      if (ms > 0) {
-        await Promise.all(
-          found
-            .filter((a) => !a.at)
-            .map(async (a) => {
-              a.at = await airportPlace(loader, a.icao, ms);
-            }),
-        );
-      }
-      for (const a of found) {
-        if (a.at) {
-          this.places.set(icaoIdent(a.icao), a.at);
-        }
-      }
-      const near = found
-        .map((a) => ({
-          code: icaoIdent(a.icao),
-          m: a.at ? distanceM(p.lat, p.lon, a.at.lat, a.at.lon) : Infinity,
-        }))
+      await this.locate(loader, icaos, left());
+      const near = Array.from(icaos.keys())
+        .map((code) => {
+          const at = this.places.get(code);
+          const m = at ? distanceM(p.lat, p.lon, at.lat, at.lon) : Infinity;
+          return { code, m };
+        })
         .filter((a) => AIRPORT_IDENT.test(a.code))
         .sort((a, b) => a.m - b.m);
       round.found = near.length;
@@ -19370,12 +19370,6 @@
    * Where an airport lies, in degrees, north and east positive, and its
    * name, as the sim has it, see simText, "" for none.
    * @typedef {{ lat: number, lon: number, name: string }} AirportPlace
-   */
-
-  /**
-   * An airport the weather's search found, by its ICAO, a V1 string or an
-   * IcaoValue, and where it lies, null until looked up.
-   * @typedef {{ icao: unknown, at: AirportPlace | null }} NearAirport
    */
 
   /**
@@ -20415,6 +20409,17 @@
     return state.includes(SETUP_WAITS_TEXT) || state.includes(SETUP_RUNS_TEXT);
   }
 
+  /**
+   * text, what a cockpit set-up says, without its end that says to tap Set
+   * up the cockpit now, see SET_UP_FLOWN_TEXT, while the page can't have
+   * that button, e.g. taxiing or in flight.
+   * @param {string} text
+   * @param {boolean} can
+   */
+  function whereToTap(text, can) {
+    return can ? text : text.replace(SET_UP_FLOWN_TEXT, "");
+  }
+
   // The line of a cockpit set-up's state, or of what it did, that tells
   // that it is of an airport alone, and of which, see
   // CockpitSetup.armedLine and airportRoute.
@@ -21365,7 +21370,10 @@
       const now = {
         phase: this.phaseNow(was),
         send: this.sendNeeded(),
-        setUp: this.setUpNeeded(),
+        // The send, or load, at the route's start sets it up too.
+        setUp:
+          this.setUpNeeded() &&
+          !(this.sendNeeded() && !!this.route && atStart(this.route)),
         load: this.loadNeeded(),
         later: this.loadsLater(),
         asked: this.pilotAsked(),
@@ -22409,7 +22417,7 @@
      * and the aircraft holds other fuel or payload as it taxies out, see
      * checkTaxi, "" as their line says so, or the cockpit set-up is off,
      * or didn't load them, as its lines say, the app's own or a route
-     * plugin's, or loaded others, as the route changed since, see
+     * plugin's, or loaded others, or none, as the route changed since, see
      * setUpHolds. Not while one will, see loadsLater, nor while the app's
      * own is about to or runs, see setupPending, nor once one loaded
      * them, nor once the app loaded the route's since, see Loader.holds,
@@ -22462,7 +22470,9 @@
         }
         const landed = this.setupLanding !== this.setup.landing;
         if (not) {
-          return landed ? "" : since || not;
+          // None in the route then, but by now, see canLoad.
+          const none = not.endsWith(": " + NO_LOADS_WHY);
+          return landed ? "" : since || (none ? LOADS_CHANGED_TEXT : not);
         }
         if (this.setUpHolds(route)) {
           return null;
@@ -22656,7 +22666,7 @@
         return (
           not +
           ": " +
-          s.state
+          whereToTap(s.state, this.canSetUp.get())
             .split("\n")[0]
             .replace(/^Cockpit not set up: |^Cockpit left as it is: /, "")
             .replace(/^Cockpit set-up /, "it ")
@@ -24078,8 +24088,9 @@
           null,
           pluginSetupWarn(lines[0], lines.slice(1)),
           this.pluginEarlier,
+          null,
+          true,
         );
-        this.setupByPlugin = true;
       } else if (avionics) {
         // Still loading the routes, but without what it did: it started
         // over, e.g. in a flight of its own, and sets up anew.
@@ -24138,13 +24149,15 @@
      * app's own for the route of ID shownFor, null for none; warn: the
      * aircraft didn't take some of it; earlier, of a set again, what was
      * set before it, see setupEarlier; of, the ID of the route set up,
-     * where that is another, see setUpAlready.
+     * where that is another, see setUpAlready; byPlugin, whether it is a
+     * route plugin's: told with the rest, as the page is made of all of it.
      * @param {string} summary
      * @param {string[]} lines
      * @param {string | null} shownFor
      * @param {boolean} [warn]
      * @param {string[]} [earlier]
      * @param {string | null} [of]
+     * @param {boolean} [byPlugin]
      */
     showSetup(
       summary,
@@ -24153,9 +24166,10 @@
       warn = false,
       earlier = [],
       of = shownFor,
+      byPlugin = false,
     ) {
       this.setupShownFor = shownFor;
-      this.setupByPlugin = false;
+      this.setupByPlugin = byPlugin;
       this.setupWarn = warn;
       this.setupEarlier = earlier;
       if (summary !== "" && !summary.startsWith(ARRIVAL_HEAD)) {
@@ -25630,7 +25644,6 @@
             return;
           }
           // Also after a route plugin's, which gave this route up.
-          const byPlugin = this.setupByPlugin;
           this.showSetup(
             this.setupStatus.get(),
             withArrival(this.setupLines.get(), told.line),
@@ -25638,8 +25651,8 @@
             this.setupWarn || !told.ok,
             this.setupEarlier,
             this.setupWas ? this.setupWas.of : null,
+            this.setupByPlugin,
           );
-          this.setupByPlugin = byPlugin;
         })
         .catch((e) => {
           // A fault of the page's: logged, not left unhandled.
@@ -26256,7 +26269,7 @@
    * > & {
    *   tuner: Pick<Tuner, "tune">,
    *   files: Pick<FileOpener, "served">,
-   *   route: Pick<ServerRoute, "id"> | null,
+   *   route: Pick<ServerRoute, "id" | "loads"> | null,
    *   setUpLoads: Pick<ServerRoute, "loads"> | null,
    *   counts(route: Pick<ServerRoute, "id"> | null): boolean,
    *   setUpHolds(route: Pick<ServerRoute, "id">): boolean,
@@ -26279,8 +26292,8 @@
    * the routes the page asks for, by their IDs, what the cockpit set-up
    * will set, see Sender.setupComing, what each tap of WINDOW_TAPS is
    * drawn for, see WindowFeed.seen, and how the last ones went, see
-   * WindowFeed.doTaps. The newest route itself is its ID alone, as the page
-   * asks no more of it.
+   * WindowFeed.doTaps. The newest route itself is its ID and loads alone, as
+   * the page asks no more of it.
    * @param {Sender} s
    */
   function windowState(s) {
@@ -26297,7 +26310,7 @@
     /** @type {Record<string, any>} */
     const fields = {
       files: { served: s.files.served },
-      route: s.route ? { id: s.route.id } : null,
+      route: s.route ? { id: s.route.id, loads: s.route.loads } : null,
       setUpLoads: s.setUpLoads ? { loads: s.setUpLoads.loads } : null,
     };
     for (const name of WINDOW_FIELDS) {
@@ -26405,12 +26418,11 @@
         this.challenge,
         this.id,
         String(this.sent),
-        PLUGIN_ID,
         hex(sha256(utf8Bytes(body))),
       ];
       return (
         WINDOW_URL +
-        ["window", "id", "n", "plugin", "body"]
+        ["window", "id", "n", "body"]
           .map((name, i) => name + "=" + queryValue(of[i]))
           .concat(
             "by=" + hmacSha256(TOKEN, ["/efb-page"].concat(of).join("\n")),
@@ -26939,22 +26951,27 @@
    * empty weight, the payload and the fuel less the taxi fuel, in kg, and
    * its maximum mass, 0 without: { kg, maxKg }, null where the route has
    * no empty weight, or fuel of no known mass, as in assumed litres or
-   * without a density.
+   * without a density, or plans no payload, or no fuel for an aircraft
+   * with tanks: that aboard then is the aircraft's own.
    * @param {ServerRoute} route
    */
   function takeoffMass(route) {
     /** @type {Partial<ServerProfile>} */
     const p = route.profile || {};
     const empty = Number(p.emptyKg);
-    if (!(empty > 0)) {
+    const payload = (route.loads || []).filter((x) => !x.fuel);
+    const fuel = plannedFuel(route);
+    if (
+      !(empty > 0) ||
+      payload.length === 0 ||
+      (fuel === null && Number(p.fuelCapacity) > 0)
+    ) {
       return null;
     }
-    const loads = route.loads || [];
     let kg = empty;
-    for (const l of loads.filter((x) => !x.fuel)) {
+    for (const l of payload) {
       kg += Number(l.amount) || 0;
     }
-    const fuel = plannedFuel(route);
     if (fuel !== null) {
       const perUnit =
         fuelUnitText(route.fuelUnit) === "kg" ? 1 : Number(p.fuelKgPerL);
@@ -27107,6 +27124,15 @@
       String(min % 60).padStart(2, "0") +
       "Z"
     );
+  }
+
+  /**
+   * How long it was from one UTC time of day to another, as duration, but
+   * between their minutes, as zuluText shows them: in a logbook they add up.
+   */
+  function spanText(from, to) {
+    const sec = (from % 60) + secondsBetween(from, to);
+    return duration(sec - (sec % 60));
   }
 
   /**
@@ -27401,16 +27427,15 @@
         planned,
       );
     };
+    const passedAt = (i) => (flying ? live.passed[i] : null);
+    // The destination is of the last leg, which stays the one flown.
+    const isBehind = (i) =>
+      flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
       }
-      // The destination is of the last leg, which stays the one flown.
-      const at = flying ? live.passed[i] : null;
-      const behind =
-        flying &&
-        ((i > 0 && i < live.legIndex) || (at !== null && at !== undefined));
-      const cls = behind
+      const cls = isBehind(i)
         ? ahead
           ? "sdc-passed"
           : ""
@@ -27437,14 +27462,12 @@
       );
     };
 
-    const takeoff = flying ? live.passed[0] : null;
+    const takeoff = passedAt(0);
     let rows = row(
       0,
       pointCell(d.legs.from, d.legs.fromName, d.legs.fromInfo) +
         "<td></td>".repeat(3) +
-        (takeoff !== null && takeoff !== undefined
-          ? cell(zuluText(takeoff), "ATD")
-          : cell("", "")) +
+        (takeoff !== null ? cell(zuluText(takeoff), "ATD") : cell("", "")) +
         fuelCell(0, null),
     );
     // After how long the aircraft is over each point, from the takeoff.
@@ -27454,17 +27477,14 @@
       const i = n + 1;
       after = after !== null && leg.sec !== null ? after + leg.sec : null;
       const at = flying ? live.at[i] : null;
-      const ata = flying ? live.passed[i] : null;
+      const ata = passedAt(i);
       let over;
       if (at && at.eta !== null) {
         const text = flying && i === live.legIndex ? toGoText : timeText;
         over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
-      } else if (
-        flying &&
-        (i < live.legIndex || (ata !== null && ata !== undefined))
-      ) {
+      } else if (isBehind(i)) {
         // Not where it didn't come near it.
-        over = cell(ata !== null && ata !== undefined ? zuluText(ata) : "", "");
+        over = cell(ata !== null ? zuluText(ata) : "", "");
       } else {
         over = cell(after !== null ? "+" + timeText(after) : "", "");
       }
@@ -27987,7 +28007,7 @@
     }
     const span = (label, from, to) => {
       if (!alone && from !== null && to !== null) {
-        figures.push({ label, value: duration(secondsBetween(from, to)) });
+        figures.push({ label, value: spanText(from, to) });
       }
     };
     span("Flight time", t.takeoff, t.landing);
@@ -28453,13 +28473,13 @@
 .skydemon-connect .sdc-legs .sdc-heads td { padding: 4px 6px 6px 0; font-size: 0.9091em; }
 .skydemon-connect .sdc-legs .sdc-leg td { height: 2em; }
 .skydemon-connect .sdc-legs td:first-child { text-align: left; white-space: normal; word-wrap: break-word; padding-left: 8px; border-left: 5px solid transparent; }
-.skydemon-connect .sdc-legs .sdc-to .sdc-pos { width: 230%; }
-.skydemon-connect .sdc-point { width: 25%; }
+.skydemon-connect .sdc-legs .sdc-to .sdc-pos { width: 240%; }
+.skydemon-connect .sdc-point { width: 24%; }
 .skydemon-connect .sdc-alt { width: 13%; }
-.skydemon-connect .sdc-trk { width: 12%; }
-.skydemon-connect .sdc-dist { width: 8%; }
-.skydemon-connect .sdc-over { width: 20%; }
-.skydemon-connect .sdc-fuel { width: 22%; }
+.skydemon-connect .sdc-trk { width: 14%; }
+.skydemon-connect .sdc-dist { width: 9%; }
+.skydemon-connect .sdc-over { width: 19%; }
+.skydemon-connect .sdc-fuel { width: 21%; }
 .skydemon-connect .sdc-tag { font-weight: normal; font-size: 0.8em; }
 .skydemon-connect .sdc-to { font-weight: bold; }
 .skydemon-connect .sdc-pos { width: 100%; font-weight: normal; font-size: 0.8889em; }
@@ -28607,6 +28627,19 @@
     return (
       line.startsWith(PARTLY_LOADED) &&
       said.endsWith(line.slice(PARTLY_LOADED.length))
+    );
+  }
+
+  /**
+   * Whether line, of a cockpit set-up, tells that the route planned no
+   * fuel, or no payload, see loadsPlan, which loads has by now.
+   * @param {string} line
+   * @param {ServerLoad[]} loads
+   */
+  function nowPlanned(line, loads) {
+    return loads.some(
+      (l) =>
+        line === (l.fuel ? "Fuel" : "Payload") + " not set: " + NO_LOADS_WHY,
     );
   }
 
@@ -29499,10 +29532,10 @@
       figures.push({ label, value, note });
     const alone = !flown.planned;
     if (alone && t.takeoff !== null) {
-      figure("Flight time", duration(secondsBetween(t.takeoff, t.landing)));
+      figure("Flight time", spanText(t.takeoff, t.landing));
     }
     if (t.offBlocks !== null && t.onBlocks !== null) {
-      figure("Block time", duration(secondsBetween(t.offBlocks, t.onBlocks)));
+      figure("Block time", spanText(t.offBlocks, t.onBlocks));
     }
     if (alone && flown.fuelGal !== null) {
       const unit = shownUnit(flown.route || NO_ROUTE);
@@ -29681,7 +29714,9 @@
         "Flight time",
         "",
         [
-          duration(sec),
+          // Beside a plan rounded as that, so that one flown as planned
+          // isn't a minute off it.
+          plan === null ? spanText(t.takeoff, t.landing) : duration(sec),
           plan === null ? "\u2013" : duration(plan),
           plan === null ? "" : signedMin(by),
         ],
@@ -30946,7 +30981,8 @@
      * presets last, where that is all it did, see Sender.arrivalAlone.
      * Loaded since, the line of why it didn't load the fuel and payload is
      * what that load came to, see Sender.loadsSince, as is that of what the
-     * aircraft didn't take, where it didn't again.
+     * aircraft didn't take, where it didn't again; and what the route had
+     * none of then isn't told where that load had some, see nowPlanned.
      * @returns {SetupShown}
      */
     setupShown() {
@@ -30956,6 +30992,7 @@
       const arrival = s.arrivalAlone();
       if (said !== "" || (arrival !== "" && state === "")) {
         const since = s.loadsSince();
+        const loads = (since !== null && s.route && s.route.loads) || [];
         const told = (/** @type {string[]} */ lines) =>
           lines
             .map((l) =>
@@ -30964,7 +31001,7 @@
                 ? since
                 : l,
             )
-            .filter(Boolean);
+            .filter((l) => l && !nowPlanned(l, loads));
         return {
           summary: said || arrival,
           lines: said ? told(s.setupLines.get()) : [],
@@ -30976,7 +31013,7 @@
       }
       const lines = state !== "" ? state.split("\n") : [""];
       return {
-        summary: lines[0],
+        summary: whereToTap(lines[0], s.canSetUp.get()),
         lines: arrival ? withArrival(lines.slice(1), arrival) : lines.slice(1),
         earlier: [],
         warn: false,
@@ -31065,9 +31102,10 @@
     /**
      * The steps to a set cockpit, see stepsHtml, while the set-up waits
      * for them, and what it will set, as far as known, see comingCells,
-     * what it set before below a tap, else what it set and what not, see setupCells, or why it didn't set
-     * up; all it said below a tap; and Set up the cockpit now, filled
-     * where the page needs it.
+     * what it set before below a tap, else what it set and what not, see
+     * setupCells, or why it didn't set up; all it said below a tap; and Set
+     * up the cockpit now, filled where the page needs it, but not before the
+     * first set-up at the route's start, which a tap wouldn't have sooner.
      */
     showSetup() {
       const s = this.sender;
@@ -31157,7 +31195,8 @@
       );
       const canSetUp = s.canSetUp.get();
       const needs = !!s.page.get().setUp;
-      this.shown("setUpButtons", needs || canSetUp);
+      const coming = !!next && !next.away && !next.again;
+      this.shown("setUpButtons", needs || (canSetUp && !coming));
       this.needed("setUp", needs);
     }
 
@@ -31307,6 +31346,9 @@
       const filed = s.fileStatus.get();
       const routes = s.fileRoutes.get();
       const canUse = s.canUse.get();
+      // Not of the route flown, still shown after a turnaround.
+      const d = s.details.get();
+      const counts = !!d && s.counts(d.route);
       this.html(
         "fileLine",
         filed
@@ -31319,7 +31361,7 @@
         fileRoutesHtml(
           routes,
           s.filePicked.get(),
-          this.routeShown() ? s.files.served : 0,
+          counts ? s.files.served : 0,
           s.sent.get(),
         ),
       );

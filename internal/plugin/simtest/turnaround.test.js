@@ -187,6 +187,74 @@ test("a route answered with KEEP, or closed, at its start is asked about again a
   }
 });
 
+// What the page tells to tap where the set-up leaves a route alone.
+const TAP_SET_UP = /\. Tap Set up the cockpit now to set it up/;
+
+for (const [aircraft, avionics] of [
+  ["with a G1000", "G1000"],
+  ["with a G3000", "G3000"],
+  ["without a route plugin", null],
+]) {
+  test(
+    aircraft +
+      ", the next route from where the flight began, saved with the engine running: the page tells to tap Set up the cockpit now only while it has it",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+        const page = efb.open();
+        const loads = [{ name: "Fuel", fuel: true, amount: 100 }];
+        skyDemon.save(route(EDAA, EDAA, { loads }), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(along(EDAA, 45, 6));
+        await pilot.flyTo(along(EDAA, 45, 6));
+        await pilot.arrive(EDAA);
+        skyDemon.save(route(EDAA, EDBB, { loads }));
+        await pilot.stand(30);
+        const said = () =>
+          ["setupHead", "needLine", "loadedLine"].map((id) => page.said(id));
+        const why = / starts near where the aircraft took off/;
+        assert.match(said()[0], why);
+        assert.match(said()[0], TAP_SET_UP);
+        assert.equal(page.shown("setUpButtons"), true);
+        pilot.brake(false);
+        await pilot.taxi(30);
+        assert.equal(page.shown("setUpButtons"), false);
+        assert.match(said()[0], why);
+        assert.doesNotMatch(said().join("\n"), TAP_SET_UP);
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 6));
+        assert.doesNotMatch(said().join("\n"), TAP_SET_UP);
+      }),
+  );
+
+  test(
+    aircraft +
+      ", the next route saved in flight, landed with the engine running: the one button needed loads it and sets up the cockpit",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, efb } = world;
+        const page = efb.open();
+        await flySavingTheNext(world);
+        if (avionics) {
+          pilot.answer("KEEP");
+        }
+        await pilot.arrive(EDBB);
+        await pilot.stand(10);
+        assert.equal(page.needed("send"), true);
+        assert.equal(page.shown("setUpButtons"), true);
+        assert.equal(page.needed("setUp"), false);
+        if (avionics) {
+          pilot.tapLoad();
+        } else {
+          pilot.tapSend();
+        }
+        await pilot.stand(30);
+        assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
+        assert.equal(page.needed("send"), false);
+        assert.equal(page.needed("setUp"), false);
+      }),
+  );
+}
+
 for (const [aircraft, avionics] of [
   ["with a G1000", "G1000"],
   ["without a route plugin", null],

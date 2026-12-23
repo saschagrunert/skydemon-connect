@@ -135,31 +135,6 @@ func TestEdited(t *testing.T) {
 		t.Error("saved in SkyDemon: not edited, or edited of a newer plan")
 	}
 
-	// A write of the newer plan that failed, the file held busy, its
-	// record left beside the entry before: the file, the pilot's edit of
-	// the plan before, is no edit of the newer plan, nor, as the record
-	// can't tell, of the plan before.
-	r := readRecord(recordPath).also(path, FlightPlan(&newer, nil)).
-		named(newer.Name(), endsOf(&newer), planKey(&newer))
-
-	err = r.write(recordPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if Edited(dir, recordPath, &newer) || Edited(dir, recordPath, p) {
-		t.Error("edited after a failed write of the newer plan")
-	}
-
-	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err == nil {
-		err = os.WriteFile(path, []byte("<DivelementsFlightPlanner />"), 0o600)
-	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	noID := *p
 	noID.ID = ""
 
@@ -167,7 +142,7 @@ func TestEdited(t *testing.T) {
 		t.Error("edited of a plan without an ID, or without a record")
 	}
 
-	r = readRecord(recordPath)
+	r := readRecord(recordPath)
 	r.Files[0].Plan = ""
 
 	err = r.write(recordPath)
@@ -189,9 +164,8 @@ func TestEdited(t *testing.T) {
 	}
 }
 
-// A save whose write fails writes the record before back: the pilot's
-// edit of the plan before stays an edit of it, and isn't one of the plan
-// not written.
+// A save whose write fails leaves the record: the pilot's edit of the
+// plan before stays an edit of it, and isn't one of the plan not written.
 func TestSaveFailedKeepsRecord(t *testing.T) {
 	t.Parallel()
 
@@ -310,9 +284,8 @@ func TestKeepChanges(t *testing.T) {
 	}
 
 	r := readRecord(recordPath)
-	if !r.matches(kept) || r.matches(path) || len(r.entriesOf(kept)) != 1 ||
-		r.entriesOf(kept)[0].Name != p.Name() ||
-		!slices.Equal(r.entriesOf(kept)[0].Ends, endsOf(p)) {
+	if entry, _ := r.entryOf(kept); !r.matches(kept) || r.matches(path) ||
+		entry.Name != p.Name() || !slices.Equal(entry.Ends, endsOf(p)) {
 		t.Errorf("record %+v", r)
 	}
 }
@@ -546,6 +519,9 @@ func TestKeptPathLastName(t *testing.T) {
 	}
 }
 
+// errDiskFull is a write of the record that failed.
+var errDiskFull = errors.New("disk full")
+
 // A copy whose record can't be written is kept all the same:
 // ErrNotRecorded, its name told.
 func TestKeepChangesNotRecorded(t *testing.T) {
@@ -645,70 +621,6 @@ func TestKeepChangesLink(t *testing.T) {
 
 	if Edited(dir, recordPath, p) {
 		t.Error("link: edited")
-	}
-}
-
-// A save cut short, or whose record couldn't be written once the file
-// was, leaves the record with two entries of the file: one of them as
-// the file is, it has no changes to keep, and as neither, e.g. saved in
-// SkyDemon since, it does, and the next plan doesn't lose them.
-func TestKeepChangesSaveCutShort(t *testing.T) {
-	t.Parallel()
-
-	var writer Writer
-
-	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
-	path := filepath.Join(dir, FileName)
-
-	saveText := func(text, name string, write func(record, string) error) {
-		err := save(dir, []byte(text), name, nil, name, recordPath, testutil.Log(t), write)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	saveText("first", "EDDK-EDLN", record.write)
-
-	calls := 0
-
-	saveText("second", "EDDK-EDDP", func(r record, path string) error {
-		calls++
-		if calls > 1 {
-			return errDiskFull
-		}
-
-		return r.write(path)
-	})
-
-	if n := len(readRecord(recordPath).entriesOf(path)); n != 2 {
-		t.Fatalf("%d entries", n)
-	}
-
-	for _, text := range []string{"first", "second"} {
-		testutil.WriteFile(t, path, text)
-
-		kept, err := writer.KeepChanges(dir, recordPath)
-		if err != nil || kept != "" {
-			t.Errorf("%s as written: kept %q, %v", text, kept, err)
-		}
-	}
-
-	testutil.WriteFile(t, path, "mine")
-
-	kept, err := writer.KeepChanges(dir, recordPath)
-	if err != nil || kept != KeptName {
-		t.Fatalf("changed: kept %q, %v", kept, err)
-	}
-
-	saveText("third", "EDDK-EDDL", record.write)
-
-	if got := testutil.ReadFile(t, dir, KeptName); got != "mine" {
-		t.Errorf("kept %q", got)
-	}
-
-	copies := readRecord(recordPath).entriesOf(filepath.Join(dir, KeptName))
-	if len(copies) != 1 || copies[0].Name != "EDDK-EDDP" {
-		t.Errorf("the copy's %+v", copies)
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 const (
@@ -229,7 +230,7 @@ func BusyText(busy error) string {
 // character's start.
 func Writef(dirs []string, format string, args ...any) bool {
 	line := time.Now().AppendFormat(nil, linePrefix)
-	line = fmt.Appendf(line, format, args...)
+	line = append(line, withoutHome(fmt.Sprintf(format, args...))...)
 
 	if cut := maxOther - 1; len(line) > cut {
 		for cut > 0 && !utf8.RuneStart(line[cut]) {
@@ -321,7 +322,7 @@ func Attach(f *os.File) *File {
 // -finish-update, and those that tell how the run ended, ByeLine and
 // SessionEndLine, which Crashed looks for. A panic's stack goes to the
 // file itself, see CrashTo. Its logger writes each line at once, one at
-// a time.
+// a time. No line names the user's profile, see withoutHome.
 type capped struct {
 	w           io.Writer
 	size, limit int64
@@ -343,13 +344,14 @@ func capTo(f *os.File) *capped {
 	return c
 }
 
-func (c *capped) Write(line []byte) (int, error) {
+func (c *capped) Write(b []byte) (int, error) {
+	line := []byte(withoutHome(string(b)))
 	out := line
 
 	switch {
 	case c.full:
 		if !passes(line) {
-			return len(line), nil
+			return len(b), nil
 		}
 	case c.size+int64(len(line)) < c.limit:
 	default:
@@ -374,7 +376,19 @@ func (c *capped) Write(line []byte) (int, error) {
 		return 0, err
 	}
 
-	return len(line), nil
+	return len(b), nil
+}
+
+// withoutHome is text without the user's profile folder, and so without
+// the Windows user name it holds, see userfolders.Hide: a bug report has
+// the log, and anyone reads it.
+func withoutHome(text string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return text
+	}
+
+	return userfolders.Hide(text, "", "", home)
 }
 
 // passes reports whether line is logged past limit: the updater's, or

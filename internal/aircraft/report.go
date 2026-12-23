@@ -71,7 +71,7 @@ func (p *Profile) Report(simBrief string) *Result {
 		fmt.Sprintf("reserve: %d minutes holding, %.0f %% contingency", holdingMinutes,
 			contingency*percent),
 		fmt.Sprintf("climb at %d fpm, %d fpm at the ceiling, burning %.2f times the cruise burn; "+
-			"descent at %d fpm and the cruise speed and burn", climbFpm, climbFpmCeiling,
+			"descent at %d fpm and the cruise's indicated speed and burn", climbFpm, climbFpmCeiling,
 			climbBurnFactor, descentFpm),
 		fmt.Sprintf("service ceiling %s, default level %s", ft(p.CeilingFt), ft(defaultLevelFt)),
 	)

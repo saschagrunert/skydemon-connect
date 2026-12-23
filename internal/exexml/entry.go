@@ -2,25 +2,11 @@ package exexml
 
 import (
 	"encoding/xml"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 )
-
-// commandLine is the entry's command line for args, each quoted as
-// needed.
-func commandLine(args []string) string {
-	words := make([]string, 0, 1+len(args))
-	words = append(words, autoArg)
-
-	for _, a := range args {
-		words = append(words, QuoteArg(a))
-	}
-
-	return strings.Join(words, " ")
-}
 
 // QuoteArg quotes s for a Windows command line, as CommandLineToArgvW and
 // Go's flag parsing read it back, e.g. "-routes=D:\My Routes".
@@ -53,82 +39,6 @@ func QuoteArg(s string) string {
 	b.WriteByte('"')
 
 	return b.String()
-}
-
-// SplitArgs splits a Windows command line, e.g. an entry's, as Go's
-// runtime does for os.Args, which the app's options come from: 2n
-// backslashes before a quote are n backslashes, 2n+1 are n and a literal
-// quote, other backslashes are literal, and quotes group; two quotes
-// inside quotes are a literal quote, and end the quoted part, as
-// CommandLineToArgvW did before 2008.
-func SplitArgs(cmd string) []string {
-	var args []string
-
-	for {
-		cmd = strings.TrimLeft(cmd, " \t")
-		if cmd == "" {
-			return args
-		}
-
-		var arg string
-
-		arg, cmd = nextArg(cmd)
-		args = append(args, arg)
-	}
-}
-
-// nextArg is the argument cmd starts with, and the rest of cmd, see
-// SplitArgs.
-func nextArg(cmd string) (string, string) {
-	var arg strings.Builder
-
-	quoted := false
-
-	for cmd != "" && (quoted || cmd[0] != ' ' && cmd[0] != '\t') {
-		switch cmd[0] {
-		case '\\':
-			cmd = backslashes(cmd, &arg)
-		case '"':
-			if quoted && strings.HasPrefix(cmd, `""`) {
-				arg.WriteByte('"')
-
-				cmd = cmd[1:]
-			}
-
-			quoted = !quoted
-			cmd = cmd[1:]
-		default:
-			arg.WriteByte(cmd[0])
-
-			cmd = cmd[1:]
-		}
-	}
-
-	return arg.String(), cmd
-}
-
-// backslashes writes the backslashes cmd starts with to arg, as they read
-// before a quote or not, and returns the rest of cmd.
-func backslashes(cmd string, arg *strings.Builder) string {
-	// perQuote backslashes before a quote are one.
-	const perQuote = 2
-
-	n := len(cmd) - len(strings.TrimLeft(cmd, `\`))
-	if n == len(cmd) || cmd[n] != '"' {
-		arg.WriteString(cmd[:n])
-
-		return cmd[n:]
-	}
-
-	arg.WriteString(strings.Repeat(`\`, n/perQuote))
-
-	if n%perQuote == 1 {
-		arg.WriteByte('"')
-
-		return cmd[n+1:]
-	}
-
-	return cmd[n:]
 }
 
 // exe is the exe's path, and Windows' short name of it, see shortPath,
@@ -171,10 +81,10 @@ func (e exe) in(enc encoding) (string, error) {
 }
 
 // entryState reports what doc says about our entry: none, one for exePath
-// and commandLine and not disabled, or another. Comments inside the entry
+// with -auto alone and not disabled, or another. Comments inside the entry
 // are ignored. Two entries of ours, e.g. one left from an older version,
 // are another: Set then replaces both with one.
-func entryState(doc, exePath, commandLine string) State {
+func entryState(doc, exePath string) State {
 	plain := withoutComments(doc)
 
 	start, end := findEntry(doc, plain)
@@ -191,36 +101,11 @@ func entryState(doc, exePath, commandLine string) State {
 
 	if !disabledRE.MatchString(entry) && path != nil &&
 		fileio.SamePath(strings.TrimSpace(unescape(path[1])), exePath) && cmd != nil &&
-		strings.TrimSpace(unescape(cmd[1])) == strings.Map(xmlRune, commandLine) {
+		strings.TrimSpace(unescape(cmd[1])) == autoArg {
 		return Ours
 	}
 
 	return Other
-}
-
-// entryOptions returns the command lines of the entries of ours in doc
-// other than -auto alone, or none. Commented-out entries don't count.
-func entryOptions(doc string) []string {
-	plain := withoutComments(doc)
-
-	var out []string
-
-	for pos := 0; ; {
-		start, end := findEntry(doc[pos:], plain[pos:])
-		if start < 0 {
-			return out
-		}
-
-		cmd := cmdRE.FindStringSubmatch(plain[pos+start : pos+end])
-		if cmd != nil {
-			line := strings.TrimSpace(unescape(cmd[1]))
-			if line != "" && line != autoArg {
-				out = append(out, line)
-			}
-		}
-
-		pos += end
-	}
 }
 
 // unescape resolves XML entities and character references in s, or
@@ -338,10 +223,9 @@ func lineEnd(doc string, j int) int {
 	return j
 }
 
-// add returns doc with our entry for exePath and commandLine, replacing an
-// existing one. Characters the file's encoding can't hold are written as
-// character references.
-func add(doc, exePath, commandLine string, enc encoding) (string, error) {
+// add returns doc with our entry for exePath, which the file's encoding
+// holds, see exe.in, replacing an existing one.
+func add(doc, exePath string) (string, error) {
 	doc = remove(doc)
 
 	end := strings.LastIndex(withoutComments(doc), docClose)
@@ -358,8 +242,8 @@ func add(doc, exePath, commandLine string, enc encoding) (string, error) {
 		"\t" + addonOpen,
 		"\t\t<Name>" + entryName + "</Name>",
 		"\t\t<Disabled>False</Disabled>",
-		"\t\t<Path>" + escape(exePath, enc.holds) + "</Path>",
-		"\t\t<CommandLine>" + escape(commandLine, enc.holds) + "</CommandLine>",
+		"\t\t<Path>" + escape(exePath) + "</Path>",
+		"\t\t<CommandLine>" + autoArg + "</CommandLine>",
 		"\t" + addonClose,
 	}, newline) + newline
 
@@ -386,32 +270,10 @@ func remove(doc string) string {
 }
 
 // escape escapes s for XML text: only &, < and >, which text can't hold
-// as they are, so that quotes in options and apostrophes in paths stay
-// literal. Runes holds rejects, which the file's encoding can't hold, are
-// written as numeric character references; whether MSFS's parser resolves
-// them is not verified on a real install, so the exe's path is written so
-// only where it has no short name either, see exe.in.
-func escape(s string, holds func(rune) bool) string {
-	var out strings.Builder
-
-	for _, r := range s {
-		r = xmlRune(r)
-
-		switch {
-		case r == '&':
-			out.WriteString("&amp;")
-		case r == '<':
-			out.WriteString("&lt;")
-		case r == '>':
-			out.WriteString("&gt;")
-		case !holds(r):
-			_, _ = fmt.Fprintf(&out, "&#x%X;", r)
-		default:
-			out.WriteRune(r)
-		}
-	}
-
-	return out.String()
+// as they are, so that apostrophes in paths stay literal.
+func escape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").
+		Replace(strings.Map(xmlRune, s))
 }
 
 // xmlRune replaces a rune XML 1.0 doesn't allow in text with U+FFFD.

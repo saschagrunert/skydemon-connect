@@ -46,13 +46,20 @@
         return null;
       }
       const user = loadedUsers.get(icao);
+      // One of ours has a name of its own each time the route comes there.
+      const same = (def) => {
+        const other = loadedUsers.get(fixIcaoOf(def.leg));
+        return user && other
+          ? distanceM(other.lat, other.lon, user.lat, user.lon) <= DIRECT_TO_M
+          : fixIcaoOf(def.leg) === icao;
+      };
       return {
         icao,
         course,
         at: user ? { lat: user.lat, lon: user.lon } : null,
         again: legs
           .slice(fpl.activeLateralLeg + 1)
-          .filter((def) => !isHold(def) && fixIcaoOf(def.leg) === icao).length,
+          .filter((def) => !isHold(def) && same(def)).length,
         offRoute: planner.activePlanIndex !== PRIMARY_PLAN,
       };
     } catch (e) {

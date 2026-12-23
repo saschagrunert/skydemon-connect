@@ -284,7 +284,7 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
   r.fly(570, CRUISE);
   r.fly(5, LAND);
   r.fly(30, TAXI);
-  assert.equal(r.text()[0], "Flight time 0:10");
+  assert.equal(r.text()[0], "Flight time 0:09");
 });
 
 test("another route in the air leaves the plan of the one taken off with, but of a round trip", () => {
@@ -356,7 +356,7 @@ test("the next route's plan isn't shown beside the time of both flights", () => 
   });
   for (const [stand, first] of [
     // Too short for block times of its own: from the first takeoff on.
-    [30, ["Flight time 0:32", "Fuel used 15.8 L \u00b7 4.2 gal"]],
+    [30, ["Flight time 0:31", "Fuel used 15.8 L \u00b7 4.2 gal"]],
     // A turnaround, the engines running.
     [
       600,
@@ -444,7 +444,7 @@ test("a touch and go sums nothing up, and the last touchdown counts", () => {
   p.fly(10, { "PLANE TOUCHDOWN NORMAL VELOCITY": 1.5 });
   // From the takeoff to the last landing, as the block times: more than
   // the route planned.
-  assert.equal(p.text()[0], "Flight time 0:20");
+  assert.equal(p.text()[0], "Flight time 0:19");
   assert.deepEqual(
     plain(p.flown().landings).map((l) => [l.ago, l.fpm]),
     [

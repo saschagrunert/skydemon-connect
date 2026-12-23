@@ -481,63 +481,102 @@ func TestHoldsAtEndNamed(t *testing.T) {
 	})
 }
 
-// Restarted back at Kamenz after a round trip of two routes, to Bautzen
-// and back, the server adopts the second, which the G1000 holds, at its
-// end, as in TestHoldsAtEndNamed, for one answer only: no later route
-// starts there, and the server saw no flight of the second, so the next
-// look goes back to the first, which starts there, as without the
-// adoption.
-func TestHoldsAtEndThenFirst(t *testing.T) {
+// Restarted at Bautzen, flown to twice, at the end of the last route, from
+// Kamenz there, on to Rothenburg and back, the server serves the second at
+// once, the one that starts there: not first the third, which the G1000
+// holds, from which the next look would go back to it, so that the EFB app
+// would set up the cockpit twice.
+func TestHoldsAtLastEnd(t *testing.T) {
 	t.Parallel()
 
 	dir, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, bautzenXML)+
-		routeXML("Route", bautzenXML, kamenzXML))
+		routeXML("Route", bautzenXML, rothenburgXML)+
+		routeXML("Route", rothenburgXML, bautzenXML))
 
-	// The second route, as served at its start.
+	// The third route, as served at its start.
 	var flown fakeFlight
 
-	flown.moved(bautzenLat, bautzenLon)
+	flown.moved(rothenburgLat, rothenburgLon)
 
-	second := served(t, routeserver.New(&routeserver.Config{
+	third := served(t, routeserver.New(&routeserver.Config{
 		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flown.get,
 	}))
-	if second.RouteNumber != 2 {
-		t.Fatalf("route %d at its start", second.RouteNumber)
+	if third.RouteNumber != 3 {
+		t.Fatalf("route %d at its start", third.RouteNumber)
 	}
 
-	var (
-		flight fakeFlight
-		out    testutil.Buffer
-	)
+	var flight fakeFlight
 
-	flight.moved(kamenzLat, kamenzLon)
+	flight.moved(bautzenLat, bautzenLon)
 
 	s := routeserver.New(&routeserver.Config{
-		Dir: dir, Plugin: plugin, Log: log.New(&out, "", 0), Flight: flight.get,
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get,
 	})
 
-	holding := func() route.Route {
-		return decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
-			routeserver.HoldsParam+"="+url.QueryEscape(second.ID), coui))
-	}
-
-	if got := holding(); got.ID != second.ID {
-		t.Errorf("held at its end: route %d", got.RouteNumber)
-	}
-
-	for range 2 {
-		if got := holding(); got.RouteNumber != 1 || got.Follows != "" {
-			t.Errorf("then: route %d following %q", got.RouteNumber, got.Follows)
+	for range 3 {
+		got := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+			routeserver.HoldsParam+"="+url.QueryEscape(third.ID), coui))
+		if got.RouteNumber != 2 || got.Follows != "" {
+			t.Errorf("route %d following %q", got.RouteNumber, got.Follows)
 		}
 	}
+}
 
-	for _, want := range []string{
-		"route: route 2 of 2 of " + severalRoutes + ", as the G1000 holds it, at its end\n",
-		"route: route 1 of 2 of " + severalRoutes + ", as the aircraft is on the ground at " +
-			"its start\n",
-	} {
-		if strings.Count(out.String(), want) != 1 {
-			t.Errorf("no %q, once, in the log:\n%s", want, &out)
+// Restarted on the ground at Bautzen, a middle stop of a plan from Kamenz
+// there, on to Rothenburg, back and to Kamenz, the server adopts the route
+// the G1000 holds, the third, flown there, or already the fourth, whether
+// the sim's position or the G1000 comes first: not the second, flown
+// before, which is the file's first that starts there.
+func TestHoldsAtMiddleStop(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := writeRoutes(t, routeXML("PrimaryRoute", kamenzXML, bautzenXML)+
+		routeXML("Route", bautzenXML, rothenburgXML)+
+		routeXML("Route", rothenburgXML, bautzenXML)+routeXML("Route", bautzenXML, kamenzXML))
+
+	var flown fakeFlight
+
+	before := routeserver.New(&routeserver.Config{
+		Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flown.get,
+	})
+
+	flown.moved(rothenburgLat, rothenburgLon)
+
+	third := served(t, before)
+
+	flown.landed(bautzenLat, bautzenLon)
+
+	fourth := served(t, before)
+
+	for _, tc := range []struct {
+		held route.Route
+		want []int
+	}{{third, []int{3, 4, 4}}, {fourth, []int{4, 4, 4}}} {
+		for _, positionFirst := range []bool{true, false} {
+			var flight fakeFlight
+
+			s := routeserver.New(&routeserver.Config{
+				Dir: dir, Plugin: plugin, Log: testutil.Log(t), Flight: flight.get,
+			})
+
+			if positionFirst {
+				flight.moved(bautzenLat, bautzenLon)
+			}
+
+			got := make([]int, 0, len(tc.want))
+
+			for range tc.want {
+				r := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+"&"+
+					routeserver.HoldsParam+"="+url.QueryEscape(tc.held.ID), coui))
+				got = append(got, r.RouteNumber)
+
+				flight.moved(bautzenLat, bautzenLon)
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("route %d held, the position first %v: routes %v, want %v",
+					tc.held.RouteNumber, positionFirst, got, tc.want)
+			}
 		}
 	}
 }

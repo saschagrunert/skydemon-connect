@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -235,6 +236,49 @@ func TestRouteLoads(t *testing.T) {
 	moved := rewrite(`Level="4300"`, `Level="4500"`, now.Add(2*time.Second))
 	if moved.ID == r.ID {
 		t.Errorf("level changed, same ID: %+v", moved)
+	}
+}
+
+// A route of 0 for all its fuel, or all its payload, as SkyDemon saves one
+// whose weight and balance nobody filled in, plans none of it, so that the
+// aircraft keeps its own; a single tank or seat of 0 is planned empty.
+func TestRouteLoadsUnfilled(t *testing.T) {
+	t.Parallel()
+
+	fuel := []route.Load{
+		{Name: "Main Tank", Fuel: true, Amount: 100}, {Name: "Tip Tank", Fuel: true},
+	}
+	seats := []route.Load{{Name: "Pilot", Amount: 80}, {Name: "Passenger"}}
+	noFuel := []route.Load{{Name: "Main Tank", Fuel: true}, {Name: "Tip Tank", Fuel: true}}
+	noSeats := []route.Load{{Name: "Pilot"}, {Name: "Passenger"}}
+
+	for _, tc := range []struct {
+		name         string
+		loads, wants []route.Load
+	}{
+		{"filled", slices.Concat(fuel, seats), slices.Concat(fuel, seats)},
+		{"all 0", slices.Concat(noFuel, noSeats), []route.Load{}},
+		{"no fuel", slices.Concat(noFuel, seats), seats},
+		{"no payload", slices.Concat(fuel, noSeats), fuel},
+		{"no tanks, e.g. a glider", seats, seats},
+		{"none", nil, []route.Load{}},
+	} {
+		dir := t.TempDir()
+		testutil.WriteFile(t, filepath.Join(dir, "Unfilled.flightplan"),
+			string(flightplan.FormatRoutes(&flightplan.Route{
+				Points: []route.Point{
+					{Lat: 50, Lon: 7, Type: route.TypeAerodrome},
+					{Lat: 50, Lon: 8, Type: route.TypeAerodrome},
+				},
+				Loads: tc.loads,
+			})))
+
+		s := routeserver.New(&routeserver.Config{Dir: dir, Plugin: plugin, Log: testutil.Log(t)})
+
+		got := decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
+		if got.Loads == nil || !slices.Equal(got.Loads, tc.wants) {
+			t.Errorf("%s: loads %+v, want %+v", tc.name, got.Loads, tc.wants)
+		}
 	}
 }
 

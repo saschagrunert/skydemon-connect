@@ -56,13 +56,13 @@ func readXML(path string) (xmlFile, error) {
 	return xmlFile{path: path, doc: doc, orig: orig, exists: exists, enc: enc}, nil
 }
 
-func update(path string, enable bool, target exe, commandLine string) error {
+func update(path string, enable bool, target exe) error {
 	f, err := readXML(path)
 	if err != nil {
 		return err
 	}
 
-	b, existed, err := f.change(enable, target, commandLine)
+	b, existed, err := f.change(enable, target)
 	if err != nil || b == nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func update(path string, enable bool, target exe, commandLine string) error {
 // errNoShortName, counts as long as update could remove the entry: one
 // an older version wrote with character references, which matches the
 // path itself, reads as ours, so that unticking removes it.
-func settable(path string, target exe, commandLine string) (string, string, bool) {
+func settable(path string, target exe) (string, string, bool) {
 	f, err := readXML(path)
 	if err != nil {
 		return "", "", false
@@ -104,7 +104,7 @@ func settable(path string, target exe, commandLine string) (string, string, bool
 		exePath = target.path
 	}
 
-	b, _, err := f.change(enable, target, commandLine)
+	b, _, err := f.change(enable, target)
 	if err != nil || b != nil && f.exists && readOnly(f.path) {
 		return "", "", false
 	}
@@ -115,7 +115,7 @@ func settable(path string, target exe, commandLine string) (string, string, bool
 // change returns the file f with our entry for target added or removed,
 // nil if that changes nothing, and whether f is a file at all, not
 // missing or blank.
-func (f *xmlFile) change(enable bool, target exe, commandLine string) ([]byte, bool, error) {
+func (f *xmlFile) change(enable bool, target exe) ([]byte, bool, error) {
 	existed := f.doc != ""
 	if !existed && !enable {
 		return nil, existed, nil // nothing to remove, and no reason to create the file
@@ -131,11 +131,11 @@ func (f *xmlFile) change(enable bool, target exe, commandLine string) ([]byte, b
 		}
 	}
 
-	if enable && entryState(f.doc, exePath, commandLine) == Ours {
+	if enable && entryState(f.doc, exePath) == Ours {
 		return nil, existed, nil // already there, e.g. on a retry after another file failed
 	}
 
-	out, err := edited(f.doc, enable, exePath, commandLine, f.enc)
+	out, err := edited(f.doc, enable, exePath)
 	if err != nil || out == f.doc {
 		return nil, existed, err
 	}
@@ -214,7 +214,7 @@ func resolve(path string) (string, error) {
 
 // edited returns doc with our entry added or removed; an empty doc starts
 // as the skeleton.
-func edited(doc string, enable bool, exePath, commandLine string, enc encoding) (string, error) {
+func edited(doc string, enable bool, exePath string) (string, error) {
 	if doc == "" {
 		doc = skeleton
 	}
@@ -223,7 +223,7 @@ func edited(doc string, enable bool, exePath, commandLine string, enc encoding) 
 		return remove(doc), nil
 	}
 
-	return add(doc, exePath, commandLine, enc)
+	return add(doc, exePath)
 }
 
 // backup keeps orig, the file at path as read before a change, twice: as

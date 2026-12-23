@@ -187,68 +187,6 @@ func TestConfigure(t *testing.T) {
 	}
 }
 
-// An old exe.xml entry's options that the settings can hold: not local
-// ones, nor those at their default. Those that don't work are
-// dropped, as the line has them, with why; the others are read all the
-// same, also with a value of their own.
-func TestEntryOptions(t *testing.T) {
-	t.Parallel()
-
-	got, dropped, err := entryOptions(`-auto -udp=127.0.0.1,192.168.1.23 "-name=My Sim" ` +
-		`-console -updates=releases -no-traffic`)
-	if err != nil || dropped != nil {
-		t.Fatal(dropped, err)
-	}
-
-	want := []settingsfile.Setting{
-		{Name: "name", Value: "My Sim"},
-		{Name: "no-traffic", Value: "true"},
-		{Name: "udp", Value: "127.0.0.1,192.168.1.23"},
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("%+v, want %+v", got, want)
-	}
-
-	for _, tc := range []struct {
-		line    string
-		want    []settingsfile.Setting
-		dropped []string
-		err     error
-	}{
-		{"-auto -nope", nil, []string{"-nope"}, errUnknown},
-		{"-auto -udp", nil, []string{"-udp"}, errNoValue},
-		{
-			"-auto -nope -udp 192.168.1.9 -no-route=maybe stray -no-traffic",
-			[]settingsfile.Setting{
-				{Name: "no-traffic", Value: "true"}, {Name: "udp", Value: "192.168.1.9"},
-			},
-			[]string{"-nope", "-no-route=maybe", "stray"},
-			errNotOption,
-		},
-		// Read, but wrong by itself: a setting left out at each start.
-		{
-			"-auto -udp 192.168.1.9 -name=a,b -routes=Routes",
-			[]settingsfile.Setting{{Name: "udp", Value: "192.168.1.9"}},
-			[]string{"-name=a,b", "-routes=Routes"},
-			errRoutesPath,
-		},
-		// Of a version that sent NMEA to a COM port, with UDP off.
-		{
-			"-auto -udp= -com COM11 -baud=9600 -name X-Plane",
-			[]settingsfile.Setting{{Name: "name", Value: "X-Plane"}},
-			nil, nil,
-		},
-		// A local option isn't saved anyway, read or not.
-		{"-auto -demo-lat north", nil, nil, nil},
-	} {
-		got, dropped, err := entryOptions(tc.line)
-		if !slices.Equal(got, tc.want) || !slices.Equal(dropped, tc.dropped) ||
-			!errors.Is(err, tc.err) {
-			t.Errorf("%q: %+v, dropped %q, %v", tc.line, got, dropped, err)
-		}
-	}
-}
-
 func TestSameValue(t *testing.T) {
 	t.Parallel()
 
@@ -1481,7 +1419,7 @@ func TestSettingsOff(t *testing.T) {
 	// couldn't be changed, it still says to tick it.
 	moved := newTestSettings(t, "-auto", "-udp", "192.168.1.23")
 
-	_, err := moved.saveOptions(nil)
+	_, err := moved.saveOptions()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1563,8 +1501,8 @@ func TestLogonSavedRunKeyFails(t *testing.T) {
 
 	key := &fakeLogon{err: errTestLogon}
 	logon := key.start(t, exe)
-	logon.save = func([]string) (savedOptions, error) {
-		return savedOptions{Saved: []string{"udp=192.168.1.23"}}, nil
+	logon.save = func() ([]string, error) {
+		return []string{"udp=192.168.1.23"}, nil
 	}
 
 	_, _, err := logon.change(true)
@@ -1719,18 +1657,14 @@ func TestSettingsStartWithWindowsOptions(t *testing.T) {
 	var saveErr error
 
 	logon.saved = func() bool { return saved }
-	logon.save = func(entries []string) (savedOptions, error) {
-		if entries != nil {
-			t.Errorf("entries %q", entries)
-		}
-
+	logon.save = func() ([]string, error) {
 		if saveErr != nil {
-			return savedOptions{}, saveErr
+			return nil, saveErr
 		}
 
 		saved = true
 
-		return savedOptions{Saved: []string{"udp=192.168.1.23"}}, nil
+		return []string{"udp=192.168.1.23"}, nil
 	}
 	s.window.logon = logon
 
@@ -1818,7 +1752,7 @@ func TestSettingsStartWithMSFS(t *testing.T) {
 	}
 
 	told, err := s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = true })
-	if err != nil || told.Title != addedTitle || installs.State(exe, nil) != exexml.Ours {
+	if err != nil || told.Title != addedTitle || installs.State(exe) != exexml.Ours {
 		t.Errorf("ticked: %+v, %v", told, err)
 	}
 
@@ -1833,7 +1767,7 @@ func TestSettingsStartWithMSFS(t *testing.T) {
 
 	// Changed meanwhile, e.g. removed by another copy's window: as
 	// unticked now, unticking does nothing, rather than add the entry.
-	_, err = installs.Set(true, exe, nil)
+	_, err = installs.Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1843,20 +1777,20 @@ func TestSettingsStartWithMSFS(t *testing.T) {
 		t.Fatal("not ticked")
 	}
 
-	_, err = installs.Set(false, exe, nil)
+	_, err = installs.Set(false, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	w.Form.Field(labelMSFS).Checked = false
 
-	if told := w.Apply(w.Form); told.Text != "" || installs.State(exe, nil) != exexml.Absent {
-		t.Errorf("unticked, already so: %+v, %v", told, installs.State(exe, nil))
+	if told := w.Apply(w.Form); told.Text != "" || installs.State(exe) != exexml.Absent {
+		t.Errorf("unticked, already so: %+v, %v", told, installs.State(exe))
 	}
 
 	// One that isn't changed is an error's box.
-	s.window.msfs.save = func([]string) (savedOptions, error) {
-		return savedOptions{}, errTestLogon
+	s.window.msfs.save = func() ([]string, error) {
+		return nil, errTestLogon
 	}
 
 	told, err = s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = true })
@@ -1875,7 +1809,7 @@ func TestSettingsStartWithMSFS(t *testing.T) {
 		t.Errorf("tidied: %+v, %v", told, err)
 	}
 
-	_, err = installs.Set(false, exe, nil)
+	_, err = installs.Set(false, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1894,7 +1828,7 @@ func TestSettingsStartWithMSFS(t *testing.T) {
 		t.Errorf("tidied, with an error: %+v, %v", told, err)
 	}
 
-	_, err = installs.Set(true, `D:\Old\SkyDemonConnect.exe`, nil)
+	_, err = installs.Set(true, `D:\Old\SkyDemonConnect.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1920,24 +1854,18 @@ func testMSFS(t *testing.T, s *testSettings, exe string) exexml.Installs {
 }
 
 // Ticked with other changes, Start with MSFS goes first: an option it
-// moves from an old entry doesn't undo one the window removes. What it
-// tells comes after what else changed, in a box when too long for a
-// balloon, with all the options it moved.
+// saves doesn't undo one the window removes. What it tells comes after
+// what else changed, in a box when too long for a balloon, with all the
+// options it saved.
 func TestSettingsMSFSFirst(t *testing.T) {
 	t.Parallel()
 
 	const exe = `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
 
-	s := newTestSettings(t)
+	s := newTestSettings(t, "-name=Old Sim")
 	installs := testMSFS(t, s, exe)
 
 	err := userfolders.WriteAppFile(s.dir, settingsfile.Name, "no-traffic=true\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = installs.Set(true, `D:\Old\SkyDemonConnect.exe`,
-		[]string{"-auto", "-no-traffic", "-name=Old Sim"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1946,7 +1874,7 @@ func TestSettingsMSFSFirst(t *testing.T) {
 		f.Field(labelMSFS).Checked = true
 		f.Field(labelTraffic).Checked = true
 	})
-	if err != nil || installs.State(exe, nil) != exexml.Ours {
+	if err != nil || installs.State(exe) != exexml.Ours {
 		t.Fatalf("ticked: %+v, %v", told, err)
 	}
 
@@ -2015,8 +1943,8 @@ func TestSettingsFailuresLogged(t *testing.T) {
 	s.l, logs = testutil.Logger()
 	key := &fakeLogon{err: errTestLogon}
 	s.window.logon = key.start(t, `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`)
-	s.window.logon.save = func([]string) (savedOptions, error) {
-		return savedOptions{Saved: []string{"udp=192.168.1.23"}}, nil
+	s.window.logon.save = func() ([]string, error) {
+		return []string{"udp=192.168.1.23"}, nil
 	}
 
 	// A folder in the settings file's place: it can't be read, nor saved.
@@ -2060,9 +1988,8 @@ func TestSettingsFailuresLogged(t *testing.T) {
 	}
 }
 
-// Start with MSFS saves this copy's options, and the old entries' but for
-// those the settings have with another value, which it names; until then
-// they aren't saved.
+// Start with MSFS saves this copy's options; until then they aren't
+// saved.
 func TestSaveOptions(t *testing.T) {
 	t.Parallel()
 
@@ -2074,33 +2001,19 @@ func TestSaveOptions(t *testing.T) {
 
 	s.set(t, map[string]string{labelRoutes: "false"})
 
-	got, err := s.saveOptions([]string{
-		"-auto -udp=127.0.0.1,192.168.1.23 -name=Old -no-route=false -console",
-		"-auto -udp=192.168.1.9 -no-route -name=\"My Sim\"",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := []string{"name=My Sim", "no-traffic=true", "udp=127.0.0.1,192.168.1.23"}
-	if !slices.Equal(got.Saved, want) {
-		t.Errorf("saved %q, want %q", got.Saved, want)
-	}
-
-	if want := []string{"name=Old", "udp=192.168.1.9"}; !slices.Equal(got.Skipped, want) ||
-		got.Dropped != nil {
-		t.Errorf("left out %q, want %q; dropped %q", got.Skipped, want, got.Dropped)
+	got, err := s.saveOptions()
+	if want := []string{"name=My Sim", "no-traffic=true"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("saved %q, %v, want %q", got, err, want)
 	}
 
 	values, _, _ := readSettings(s.dir)
-	if values["no-route"] != "true" || values["udp"] != "127.0.0.1,192.168.1.23" ||
-		values["name"] != "My Sim" || !s.optionsSaved() {
+	if values["no-route"] != "true" || values["name"] != "My Sim" || !s.optionsSaved() {
 		t.Errorf("values %v", values)
 	}
 
 	// Saved already: nothing more.
-	got, err = s.saveOptions(nil)
-	if err != nil || got.Saved != nil || got.Skipped != nil {
+	got, err = s.saveOptions()
+	if err != nil || got != nil {
 		t.Errorf("again: %+v, %v", got, err)
 	}
 
@@ -2113,15 +2026,15 @@ func TestSaveOptions(t *testing.T) {
 	c := configure(flags(t, "-auto", "-name", "My Sim"), "")
 	none := newLiveSettings(&c, "", testutil.Log(t))
 
-	got, err = none.saveOptions([]string{"-auto -udp=192.168.1.9"})
-	if !errors.Is(err, errNoAppDir) || got.Saved != nil {
+	got, err = none.saveOptions()
+	if !errors.Is(err, errNoAppDir) || got != nil {
 		t.Errorf("no folder, options: %+v, %v", got, err)
 	}
 
 	plain := configure(flags(t, "-auto"), "")
 
-	got, err = newLiveSettings(&plain, "", testutil.Log(t)).saveOptions([]string{"-auto"})
-	if err != nil || got.Saved != nil {
+	got, err = newLiveSettings(&plain, "", testutil.Log(t)).saveOptions()
+	if err != nil || got != nil {
 		t.Errorf("no folder, no options: %+v, %v", got, err)
 	}
 }
@@ -2147,47 +2060,14 @@ func TestSaveOptionsAtDefault(t *testing.T) {
 		t.Error("another value in the settings: saved")
 	}
 
-	got, err := s.saveOptions(nil)
-	if err != nil || !slices.Equal(got.Saved, []string{"udp=auto (setting removed)"}) {
+	got, err := s.saveOptions()
+	if err != nil || !slices.Equal(got, []string{"udp=auto (setting removed)"}) {
 		t.Errorf("saved %+v, %v", got, err)
 	}
 
 	values, _, _ := readSettings(s.dir)
 	if _, has := values[optUDP]; has || !s.optionsSaved() {
 		t.Errorf("values %v", values)
-	}
-
-	// An old entry's other value is left out: this copy's default went
-	// first, as the settings' value would, which the log says.
-	var logs fmt.Stringer
-
-	s.l, logs = testutil.Logger()
-
-	got, err = s.saveOptions([]string{"-udp 192.168.1.5"})
-	if err != nil || len(got.Saved) != 0 ||
-		!slices.Equal(got.Skipped, []string{"udp=192.168.1.5"}) {
-		t.Errorf("old entry: saved %+v, %v", got, err)
-	}
-
-	if want := "udp=192.168.1.5 of the old entry left out: this copy was started with " +
-		"udp=auto"; !strings.Contains(logs.String(), want) {
-		t.Errorf("old entry: log %q", logs)
-	}
-
-	// Of two old entries, the first's goes first.
-	s.l, logs = testutil.Logger()
-
-	got, err = s.saveOptions([]string{"-name A", "-name B"})
-
-	want := "name=B of the old entry left out: the settings get name=A"
-	if err != nil || !slices.Equal(got.Skipped, []string{"name=B"}) ||
-		!strings.Contains(logs.String(), want) {
-		t.Errorf("two entries: %+v, %v, log %q", got, err, logs)
-	}
-
-	values, _, _ = readSettings(s.dir)
-	if _, has := values[optUDP]; has {
-		t.Errorf("old entry: values %v", values)
 	}
 }
 
@@ -2199,15 +2079,12 @@ func TestSaveOptionsSettingsUnreadable(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		args    []string
-		entries []string
-		saved   bool
-		fails   bool
+		args  []string
+		saved bool
+		fails bool
 	}{
-		{nil, []string{"-auto"}, true, false},
-		{nil, []string{"-auto -udp=192.168.1.9"}, true, true},
-		{nil, []string{"-auto -nope"}, true, true},
-		{[]string{"-name", "My Sim"}, []string{"-auto"}, true, true},
+		{nil, true, false},
+		{[]string{"-name", "My Sim"}, true, true},
 	} {
 		s := newTestSettings(t, tc.args...)
 
@@ -2227,9 +2104,9 @@ func TestSaveOptionsSettingsUnreadable(t *testing.T) {
 			t.Errorf("%q: saved %v", tc.args, saved)
 		}
 
-		got, err := s.saveOptions(tc.entries)
-		if (err != nil) != tc.fails || got.Saved != nil {
-			t.Errorf("%q %q: %+v, %v", tc.args, tc.entries, got, err)
+		got, err := s.saveOptions()
+		if (err != nil) != tc.fails || got != nil {
+			t.Errorf("%q: %+v, %v", tc.args, got, err)
 		}
 	}
 }
@@ -2249,7 +2126,7 @@ func TestSettingsStartsSettingsUnreadable(t *testing.T) {
 	s.window.logon = key.start(t, exe)
 	s.window.logon.saved, s.window.logon.save = s.optionsSaved, s.saveOptions
 
-	_, err := installs.Set(true, exe, nil)
+	_, err := installs.Set(true, exe)
 	if err == nil {
 		err = os.Mkdir(filepath.Join(s.dir, settingsfile.Name), 0o700)
 	}
@@ -2269,9 +2146,9 @@ func TestSettingsStartsSettingsUnreadable(t *testing.T) {
 	}
 
 	told, err := s.ok(t, func(f *win.Form) { f.Field(labelMSFS).Checked = false })
-	if err != nil || told.Title != removedTitle || installs.State(exe, nil) != exexml.Absent ||
+	if err != nil || told.Title != removedTitle || installs.State(exe) != exexml.Absent ||
 		key.command == "" {
-		t.Errorf("unticked: %+v, %v, %v, command %q", told, err, installs.State(exe, nil),
+		t.Errorf("unticked: %+v, %v, %v, command %q", told, err, installs.State(exe),
 			key.command)
 	}
 }
@@ -2310,35 +2187,6 @@ func TestSaveKeepsUnreadSettings(t *testing.T) {
 		if err != nil || tc.fails && string(got) != tc.text {
 			t.Errorf("%q: now %q, %v", tc.text, got, err)
 		}
-	}
-}
-
-// The options of an entry that don't work are dropped, named and
-// logged, and the others saved, so that the entry, which MSFS can't start
-// the app with, can be replaced, and then removed.
-func TestSaveOptionsDropped(t *testing.T) {
-	t.Parallel()
-
-	s := newTestSettings(t, "-name", "My Sim")
-
-	var logs *testutil.Buffer
-
-	s.l, logs = testutil.Logger()
-
-	got, err := s.saveOptions([]string{"-auto -udp=192.168.1.9", "-auto -nope -no-route -udp"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := []string{"name=My Sim", "udp=192.168.1.9", "no-route=true"}; !slices.Equal(
-		got.Saved, want) || !slices.Equal(got.Dropped, []string{"-nope", "-udp"}) {
-		t.Errorf("saved %q, want %q; dropped %q", got.Saved, want, got.Dropped)
-	}
-
-	// Why each doesn't work, on the one line.
-	if !strings.Contains(logs.String(), `the old entry "-auto -nope -no-route -udp": `+
-		"dropped what doesn't work: -nope -udp (unknown option -nope; -udp needs a value)\n") {
-		t.Errorf("log %q", logs)
 	}
 }
 

@@ -291,6 +291,34 @@ func TestWeatherNotSent(t *testing.T) {
 	}
 }
 
+// SkyDemonConnect started anew in a flight has none of the METARs the run
+// before got: it wants another set, so that the EFB app, whose answers
+// tell it, hands them over anew at once.
+func TestWeatherSetStartedAnew(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		seen := map[int]bool{}
+
+		for range 2 {
+			f, _ := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
+			f.SetTargets([]netip.AddrPort{target(1)}, nil)
+			f.SetConnected(true)
+			f.SetLive(true)
+			f.Update(flying())
+
+			set := f.WeatherSet()
+			if set <= 0 || seen[set] {
+				t.Errorf("set %d, sets before %v", set, seen)
+			}
+
+			seen[set] = true
+
+			time.Sleep(time.Minute)
+		}
+	})
+}
+
 // GDL90 turned off right after the METARs went: its heartbeat once on
 // again counts none, as none went in its last second.
 func TestWeatherCountGDL90Off(t *testing.T) {

@@ -113,11 +113,13 @@
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within; one still queued at end, by Date.now, if given, isn't
    * started, as none waits for it, see nearestAirport. fresh: in a new
-   * session, which the searches after it keep, see searchNearest.
+   * session, which the searches after it keep, and field: among the
+   * airports with a runway first, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
    * @param {number} [end]
+   * @param {boolean} [field]
    * @returns {Promise<Near | null>}
    */
   function nearestFacility(
@@ -129,6 +131,7 @@
     limitMs,
     fresh,
     end,
+    field,
   ) {
     const next = searchQueue.then(() => {
       const left =
@@ -137,7 +140,7 @@
         throw new Error("not searched, its time was up");
       }
       return within(
-        searchNearest(loader, p, searchType, facilityType, m, fresh),
+        searchNearest(loader, p, searchType, facilityType, m, fresh, field),
         left,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
@@ -251,13 +254,24 @@
    * one kept may answer nothing new where it should, e.g. right after
    * the sim loaded a flight. The one it replaces is never released, as
    * the framework has no way to: a fresh one is started once per attempt
-   * of the cockpit set-up at most, see airportAgain.
+   * of the cockpit set-up at most, see airportAgain. field: among the
+   * airports with a runway first, for where the aircraft is, as a
+   * heliport may lie nearer to it than the airport's own position.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {boolean} [field]
    * @returns {Promise<Near | null>}
    */
-  async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
+  async function searchNearest(
+    loader,
+    p,
+    searchType,
+    facilityType,
+    m,
+    fresh,
+    field,
+  ) {
     const started = searchGeneration;
     let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
@@ -285,25 +299,20 @@
       search.found.set(icaoKey(icao), icao);
     }
 
-    /** @type {Near | null} */
-    let nearest = null;
-    /** @type {Near | null} */
-    let best = null;
+    /** @type {Near[]} */
+    const near = [];
     for (const icao of search.found.values()) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
-      if (d > m) {
-        continue;
-      }
-      if (!nearest || d < nearest.m) {
-        nearest = { fac, m: d };
-      }
-      if (matchable(fac, facilityType) && (!best || d < best.m)) {
-        best = { fac, m: d };
+      if (d <= m) {
+        near.push({ fac, m: d });
       }
     }
-
-    return onAirfield(nearest, best);
+    near.sort((a, b) => a.m - b.m);
+    const fields = near.filter(
+      (n) => field && (n.fac.runways || []).length > 0,
+    );
+    return onAirfield(fields, facilityType) || onAirfield(near, facilityType);
   }
 
   // An airport's code that SkyDemonConnect takes, as position.IsIdent
@@ -323,25 +332,23 @@
   }
 
   /**
-   * best, the nearest facility found that may be matched, unless the
-   * nearest of all, e.g. a heliport's DE-0123, may not and best is
-   * farther than HELIPAD_M from it: a helipad on an airfield is the
-   * airfield, a hospital's pad near it isn't, as position.NearestAirport
-   * has it. Each as { fac, m }, or null.
-   * @param {Near | null} nearest
-   * @param {Near | null} best
+   * The first of near, facilities of facilityType, nearest first, that may
+   * be matched, unless the nearest of all, e.g. a heliport's DE-0123, may
+   * not and it is farther than HELIPAD_M from that: a helipad on an
+   * airfield is the airfield, a hospital's pad near it isn't, as
+   * position.NearestAirport has it. null for none.
+   * @param {Near[]} near
+   * @returns {Near | null}
    */
-  function onAirfield(nearest, best) {
-    if (
-      !best ||
-      !nearest ||
-      nearest === best ||
-      distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
-        HELIPAD_M
-    ) {
-      return best;
+  function onAirfield(near, facilityType) {
+    const best = near.find((n) => matchable(n.fac, facilityType));
+    if (!best) {
+      return null;
     }
-    return null;
+    const { lat, lon } = near[0].fac;
+    return distanceM(lat, lon, best.fac.lat, best.fac.lon) <= HELIPAD_M
+      ? best
+      : null;
   }
 
   /**
@@ -430,11 +437,11 @@
    * without a route, see CockpitSetup.airport: nearest to it within m,
    * NEAR_START_M by default, the start test's radius, see nearStart, of a
    * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
-   * route's start, in a new search session unless kept, which the EFB
-   * app's names of a flight without a route search in, see
-   * Sender.nameFrom; null without. Nearest to at instead, where given,
-   * e.g. where the aircraft lifted off. Fails after limitMs without an
-   * answer.
+   * route's start, but among those with a runway first, in a new search
+   * session unless kept, which the EFB app's names of a flight without a
+   * route search in, see Sender.nameFrom; null without. Nearest to at
+   * instead, where given, e.g. where the aircraft lifted off. Fails after
+   * limitMs without an answer.
    * @param {FacilityLoader} loader
    * @param {number} limitMs
    * @param {number} [m]
@@ -456,6 +463,8 @@
       m,
       limitMs,
       !kept,
+      undefined,
+      true,
     );
     return near ? near.fac : null;
   }

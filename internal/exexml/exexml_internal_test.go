@@ -32,15 +32,13 @@ const sample = "<?xml version=\"1.0\" encoding=\"Windows-1252\"?>\r\n" +
 	"\t</Launch.Addon>\r\n" +
 	"</SimBase.Document>\r\n"
 
-// enabled reports whether installs launch exe with args.
+// enabled reports whether installs launch exe with -auto alone.
 func enabled(installs Installs, exe string) bool {
-	return installs.State(exe, nil) == Ours
+	return installs.State(exe) == Ours
 }
 
-// has reports whether doc contains our entry for exePath and commandLine.
-func has(doc, exePath, commandLine string) bool {
-	return entryState(doc, exePath, commandLine) == Ours
-}
+// has reports whether doc contains our entry for exePath.
+func has(doc, exePath string) bool { return entryState(doc, exePath) == Ours }
 
 func wellFormed(t *testing.T, doc string) {
 	t.Helper()
@@ -65,12 +63,12 @@ func TestAddRemove(t *testing.T) {
 
 	path := `C:\Users\pilot\Sim Tools & Co\SkyDemonConnect.exe`
 
-	out, err := add(sample, path, autoArg, cp1252)
+	out, err := add(sample, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !has(out, path, autoArg) || !strings.Contains(out, "SPAD.neXT") {
+	if !has(out, path) || !strings.Contains(out, "SPAD.neXT") {
 		t.Fatalf("entry missing or other entry lost:\n%s", out)
 	}
 
@@ -85,7 +83,7 @@ func TestAddRemove(t *testing.T) {
 
 	wellFormed(t, out)
 
-	again, err := add(out, path, autoArg, cp1252)
+	again, err := add(out, path)
 	if err != nil || strings.Count(again, "<Name>SkyDemonConnect</Name>") != 1 {
 		t.Errorf("adding twice should keep one entry (err %v)", err)
 	}
@@ -107,14 +105,14 @@ func TestAddLayouts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			out, err := add(tc.doc, `C:\x.exe`, autoArg, cp1252)
+			out, err := add(tc.doc, `C:\x.exe`)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			wellFormed(t, out)
 
-			if !has(out, `C:\x.exe`, autoArg) {
+			if !has(out, `C:\x.exe`) {
 				t.Error("no entry")
 			}
 
@@ -124,7 +122,7 @@ func TestAddLayouts(t *testing.T) {
 		})
 	}
 
-	_, err := add("<foo/>", `C:\x.exe`, autoArg, cp1252)
+	_, err := add("<foo/>", `C:\x.exe`)
 	if err == nil {
 		t.Error("a file without </SimBase.Document> must be refused")
 	}
@@ -133,12 +131,13 @@ func TestAddLayouts(t *testing.T) {
 func TestHandEditedName(t *testing.T) {
 	t.Parallel()
 
-	doc := strings.Replace(sample, "<Name>SPAD.neXT</Name>", "<Name> SkyDemonConnect </Name>", 1)
-	if !has(doc, `C:\Program Files\SPAD.neXt\SPAD.neXt.exe`, "-m") {
+	doc := strings.NewReplacer("<Name>SPAD.neXT</Name>", "<Name> SkyDemonConnect </Name>",
+		">-m<", ">-auto<").Replace(sample)
+	if !has(doc, `C:\Program Files\SPAD.neXt\SPAD.neXt.exe`) {
 		t.Error("entry with spaces, or path in another case, not found")
 	}
 
-	if has(sample, `c:\Program Files\SPAD.neXt\SPAD.neXt.exe`, autoArg) {
+	if has(sample, `c:\Program Files\SPAD.neXt\SPAD.neXt.exe`) {
 		t.Error("found an entry that isn't there")
 	}
 }
@@ -205,7 +204,7 @@ func TestSet(t *testing.T) {
 		t.Fatalf("installs %v, enabled %v", installs, enabled(installs, exe))
 	}
 
-	_, err = installs.Set(true, exe, nil)
+	_, err = installs.Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +232,7 @@ func TestSet(t *testing.T) {
 		t.Error("an entry for the old path counts for the moved exe")
 	}
 
-	_, err = installs.Set(true, moved, nil)
+	_, err = installs.Set(true, moved)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +246,7 @@ func TestSet(t *testing.T) {
 		t.Error("backup was overwritten")
 	}
 
-	_, err = installs.Set(false, "", nil)
+	_, err = installs.Set(false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +261,7 @@ func TestSetDisableWithoutFiles(t *testing.T) {
 
 	installs, store, _ := setup(t)
 
-	_, err := installs.Set(false, "", nil)
+	_, err := installs.Set(false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +280,7 @@ func TestSetNoInstall(t *testing.T) {
 		t.Fatalf("installs without MSFS folders: %v", installs)
 	}
 
-	_, err := installs.Set(true, `C:\x.exe`, nil)
+	_, err := installs.Set(true, `C:\x.exe`)
 	if !errors.Is(err, errNoInstall) {
 		t.Errorf("expected errNoInstall without MSFS folders: %v", err)
 	}
@@ -330,27 +329,20 @@ func TestName(t *testing.T) {
 func TestSetWrites(t *testing.T) {
 	t.Parallel()
 
-	withEntry, err := add(sample, `C:\x.exe`, autoArg+" -name X", cp1252)
+	withEntry, err := add(sample, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Of an older version, or written by hand.
+	withEntry = strings.Replace(withEntry, "-auto<", "-auto -name X<", 1)
 
 	for _, tc := range []struct {
 		name, doc, exe string
 		// short is Windows' short name of exe, "" for none.
 		short string
-		args  []string
 		want  []string
 	}{
-		{
-			// A character XML doesn't allow would make the file
-			// malformed: it is replaced.
-			name: "control character",
-			doc:  sample,
-			exe:  `C:\x.exe`,
-			args: []string{"-name=a\x01b"},
-			want: []string{"<CommandLine>-auto -name=a&#xFFFD;b</CommandLine>"},
-		},
 		{
 			// Windows-1252's own characters at 0x80 to 0x9F, e.g. € and
 			// Š, are its bytes.
@@ -404,27 +396,8 @@ func TestSetWrites(t *testing.T) {
 			want: []string{`<Path>C:\Users\O'Brien &amp; Co\SkyDemonConnect.exe</Path>`},
 		},
 		{
-			// Options are passed on, quoted for the command line where
-			// they need it, the quotes as they are.
+			// An entry with options is replaced with one without.
 			name: "options",
-			doc:  sample,
-			exe:  `C:\x.exe`,
-			args: []string{"-udp=auto,192.168.1.23:49002", "-name=My Sim"},
-			want: []string{
-				`<CommandLine>-auto -udp=auto,192.168.1.23:49002 "-name=My Sim"</CommandLine>`,
-			},
-		},
-		{
-			// < and > in an option are escaped, and read back.
-			name: "angle brackets",
-			doc:  sample,
-			exe:  `C:\x.exe`,
-			args: []string{"-name=<a>"},
-			want: []string{"<CommandLine>-auto -name=&lt;a&gt;</CommandLine>"},
-		},
-		{
-			// An entry with other options is replaced with these.
-			name: "new options",
 			doc:  withEntry,
 			exe:  `C:\x.exe`,
 			want: []string{"<CommandLine>-auto</CommandLine>"},
@@ -442,7 +415,7 @@ func TestSetWrites(t *testing.T) {
 
 			target := exeOf(tc.exe, fakeShort(tc.short))
 
-			_, err = installs.set(true, target, tc.args)
+			_, err = installs.set(true, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -460,12 +433,8 @@ func TestSetWrites(t *testing.T) {
 
 			wellFormed(t, asUTF8(got))
 
-			if installs.state(target, tc.args) != Ours {
-				t.Error("the entry doesn't match its path and options")
-			}
-
-			if len(tc.args) > 0 && installs.state(target, nil) != Other {
-				t.Error("an entry with other options isn't another entry")
+			if installs.state(target) != Ours {
+				t.Error("the entry doesn't match its path")
 			}
 		})
 	}
@@ -499,7 +468,7 @@ func TestSetNoShortName(t *testing.T) {
 
 	target := exeOf(`C:\Users\Łukasz\SkyDemonConnect.exe`, fakeShort(""))
 
-	_, err = installs.set(true, target, nil)
+	_, err = installs.set(true, target)
 	if !errors.Is(err, errNoShortName) {
 		t.Errorf("set: %v, want %v", err, errNoShortName)
 	}
@@ -511,12 +480,12 @@ func TestSetNoShortName(t *testing.T) {
 	// Short names off: Windows gives the path as it is.
 	target = exeOf(target.path, fakeShort(target.path))
 
-	_, err = installs.set(true, target, nil)
+	_, err = installs.set(true, target)
 	if !errors.Is(err, errNoShortName) {
 		t.Errorf("set without short names: %v, want %v", err, errNoShortName)
 	}
 
-	withEntry, err := add(sample, `C:\x.exe`, autoArg, cp1252)
+	withEntry, err := add(sample, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +495,7 @@ func TestSetNoShortName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.set(false, target, nil)
+	_, err = installs.set(false, target)
 	if err != nil || testutil.ReadFile(t, store) != sample {
 		t.Errorf("remove: %v", err)
 	}
@@ -535,7 +504,7 @@ func TestSetNoShortName(t *testing.T) {
 func TestDisabledEntry(t *testing.T) {
 	t.Parallel()
 
-	out, err := add(sample, `C:\x.exe`, autoArg, cp1252)
+	out, err := add(sample, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,12 +515,12 @@ func TestDisabledEntry(t *testing.T) {
 		t.Fatal("test setup: entry not switched off")
 	}
 
-	if has(off, `C:\x.exe`, autoArg) {
+	if has(off, `C:\x.exe`) {
 		t.Error("a disabled entry counts as enabled")
 	}
 
-	on, err := add(off, `C:\x.exe`, autoArg, cp1252)
-	if err != nil || !has(on, `C:\x.exe`, autoArg) || strings.Count(on, entryName) != 1 {
+	on, err := add(off, `C:\x.exe`)
+	if err != nil || !has(on, `C:\x.exe`) || strings.Count(on, entryName) != 1 {
 		t.Errorf("enabling must replace the disabled entry (err %v):\n%s", err, on)
 	}
 
@@ -567,7 +536,7 @@ func TestCommentedEntry(t *testing.T) {
 		"\t</Launch.Addon>\r\n\t</SimBase.Document>\r\n\t-->\r\n"
 	doc := strings.Replace(sample, "</SimBase.Document>", comment+"</SimBase.Document>", 1)
 
-	if has(doc, `C:\x.exe`, autoArg) {
+	if has(doc, `C:\x.exe`) {
 		t.Error("a commented-out entry counts as enabled")
 	}
 
@@ -575,12 +544,12 @@ func TestCommentedEntry(t *testing.T) {
 		t.Error("remove changed a comment")
 	}
 
-	out, err := add(doc, `C:\x.exe`, autoArg, cp1252)
+	out, err := add(doc, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !has(out, `C:\x.exe`, autoArg) || !strings.Contains(out, comment) {
+	if !has(out, `C:\x.exe`) || !strings.Contains(out, comment) {
 		t.Errorf("entry not added after the comment:\n%s", out)
 	}
 
@@ -593,7 +562,7 @@ func TestCommentedEntry(t *testing.T) {
 	}
 
 	if has("<SimBase.Document><!-- <Launch.Addon><Name>SkyDemonConnect</Name>"+
-		"<Path>C:\\x.exe</Path></Launch.Addon>", `C:\x.exe`, autoArg) {
+		"<Path>C:\\x.exe</Path></Launch.Addon>", `C:\x.exe`) {
 		t.Error("an unterminated comment is not skipped")
 	}
 }
@@ -615,7 +584,7 @@ func TestSetRefusesUTF16(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if !errors.Is(err, errNotText) {
 		t.Errorf("UTF-16 exe.xml accepted: %v", err)
 	}
@@ -639,7 +608,7 @@ func TestSetRefusesNULs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if !errors.Is(err, errNotText) {
 		t.Errorf("exe.xml with NULs accepted: %v", err)
 	}
@@ -666,7 +635,7 @@ func TestSetReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if err == nil || strings.Count(err.Error(), path) != 1 ||
 		!strings.HasPrefix(err.Error(), "read "+path+": ") {
 		t.Errorf("read error not reported once, with its path: %v", err)
@@ -687,7 +656,7 @@ func TestSetLeavesNoTempFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,7 +692,7 @@ func TestSetBackupFailureAborts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if err == nil || !strings.Contains(err.Error(), "backup") {
 		t.Errorf("failed backup not reported: %v", err)
 	}
@@ -740,12 +709,12 @@ func TestMalformedOtherEntry(t *testing.T) {
 	// found on its own, and removing it must keep the other's text.
 	broken := strings.Replace(sample, "\t</Launch.Addon>\r\n", "", 1)
 
-	out, err := add(broken, `C:\x.exe`, autoArg, cp1252)
+	out, err := add(broken, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !has(out, `C:\x.exe`, autoArg) {
+	if !has(out, `C:\x.exe`) {
 		t.Fatalf("entry not found:\n%s", out)
 	}
 
@@ -757,7 +726,7 @@ func TestMalformedOtherEntry(t *testing.T) {
 func TestDisabledInComment(t *testing.T) {
 	t.Parallel()
 
-	out, err := add(sample, `C:\x.exe`, autoArg, cp1252)
+	out, err := add(sample, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +737,7 @@ func TestDisabledInComment(t *testing.T) {
 		t.Fatal("test setup: comment not inserted")
 	}
 
-	if !has(doc, `C:\x.exe`, autoArg) {
+	if !has(doc, `C:\x.exe`) {
 		t.Error("a commented-out <Disabled>True</Disabled> counts")
 	}
 }
@@ -778,12 +747,12 @@ func TestEntityInPath(t *testing.T) {
 
 	const exe = `C:\Sim Tools & Co\SkyDemonConnect.exe`
 
-	out, err := add(sample, exe, autoArg, cp1252)
+	out, err := add(sample, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !has(out, exe, autoArg) || has(out, `C:\Sim Tools &amp; Co\SkyDemonConnect.exe`, autoArg) {
+	if !has(out, exe) || has(out, `C:\Sim Tools &amp; Co\SkyDemonConnect.exe`) {
 		t.Error("the path is not compared after unescaping")
 	}
 }
@@ -802,7 +771,7 @@ func TestSetPermissionError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if err == nil || strings.Count(err.Error(), store) != 1 ||
 		!strings.HasPrefix(err.Error(), "open "+store+": ") {
 		t.Errorf("permission error not reported once, with its path: %v", err)
@@ -819,7 +788,7 @@ func TestSetOwnErrorNamesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if !errors.Is(err, errNoDocClose) || !strings.HasPrefix(err.Error(), store+": ") {
 		t.Errorf("own error without the file's path: %v", err)
 	}
@@ -830,45 +799,43 @@ func TestSetOwnErrorNamesFile(t *testing.T) {
 func TestState(t *testing.T) {
 	t.Parallel()
 
-	installs, store, _ := setup(t)
-	exe, args := `C:\x.exe`, []string{"-name=X"}
+	const exe = `C:\x.exe`
 
-	if got := installs.State(exe, args); got != Absent {
+	installs, store, _ := setup(t)
+
+	if got := installs.State(exe); got != Absent {
 		t.Errorf("no files: %v", got)
 	}
 
-	_, err := installs.Set(true, exe, args)
+	_, err := installs.Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, tc := range []struct {
-		exe  string
-		args []string
-		want State
-	}{
-		{exe, args, Ours},
-		{`C:\Moved\x.exe`, args, Other},
-		{exe, nil, Other},
-	} {
-		if got := installs.State(tc.exe, tc.args); got != tc.want {
-			t.Errorf("State(%s, %q) = %v, want %v", tc.exe, tc.args, got, tc.want)
+	for path, want := range map[string]State{exe: Ours, `C:\Moved\x.exe`: Other} {
+		if got := installs.State(path); got != want {
+			t.Errorf("State(%s) = %v, want %v", path, got, want)
 		}
 	}
 
-	// Disable our entry by hand, as MSFS's own switch does.
+	// Disable our entry by hand, as MSFS's own switch does, or give it an
+	// option, as an older version did.
 	doc := testutil.ReadFile(t, store)
 	i := strings.Index(doc, "<Name>"+entryName+"</Name>")
-	disabled := doc[:i] + strings.Replace(doc[i:], "<Disabled>False", "<Disabled>True", 1)
 
-	err = os.WriteFile(store, []byte(disabled), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, edited := range []string{
+		strings.Replace(doc[i:], "<Disabled>False", "<Disabled>True", 1),
+		strings.Replace(doc[i:], "-auto<", "-auto -name=X<", 1),
+	} {
+		err = os.WriteFile(store, []byte(doc[:i]+edited), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	// The Steam file still has the enabled entry: look at this one only.
-	if got := (Installs{store}).State(exe, args); got != Other {
-		t.Errorf("a disabled entry: %v, want Other", got)
+		// The Steam file still has the enabled entry: look at this one only.
+		if got := (Installs{store}).State(exe); got != Other {
+			t.Errorf("%v, want Other:\n%s", got, edited)
+		}
 	}
 }
 
@@ -905,7 +872,7 @@ func TestSetSymlink(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -989,7 +956,7 @@ func TestBackupFirstAndPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1003,7 +970,7 @@ func TestBackupFirstAndPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(false, `C:\x.exe`, nil)
+	_, err = installs.Set(false, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1105,7 +1072,7 @@ func TestSetBrokenSymlink(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 
-	_, err = installs.Set(true, `C:\x.exe`, nil)
+	_, err = installs.Set(true, `C:\x.exe`)
 	if !errors.Is(err, errBrokenLink) {
 		t.Errorf("Set over a broken link: %v", err)
 	}
@@ -1127,7 +1094,7 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 
 	// Store: our entry before another add-on's, so that writing it again
 	// would move it to the end.
-	ours, err := add(sample, exe, autoArg, cp1252)
+	ours, err := add(sample, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1148,13 +1115,13 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	done, err := installs.Set(true, exe, nil)
+	done, err := installs.Set(true, exe)
 	if !errors.Is(err, fileio.ErrNotRegular) || !strings.Contains(err.Error(), steam) ||
 		!slices.Equal(done, []string{store}) {
 		t.Fatalf("Set with Steam's backup a folder: done %q, %v", done, err)
 	}
 
-	if got := installs.State(exe, nil); got != Other {
+	if got := installs.State(exe); got != Other {
 		t.Fatalf("entry in one of two files: %v, want Other", got)
 	}
 
@@ -1164,7 +1131,7 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	done, err = installs.Set(true, exe, nil)
+	done, err = installs.Set(true, exe)
 	if err != nil || !slices.Equal(done, []string(installs)) {
 		t.Fatalf("done %q, %v", done, err)
 	}
@@ -1173,7 +1140,7 @@ func TestSetRetryAfterPartialFailure(t *testing.T) {
 		t.Errorf("Store's file, already ours, was written again:\n%s", got)
 	}
 
-	if got := installs.State(exe, nil); got != Ours {
+	if got := installs.State(exe); got != Ours {
 		t.Errorf("after the retry: %v, want Ours", got)
 	}
 }
@@ -1185,7 +1152,7 @@ func TestStateSkipsUnreadable(t *testing.T) {
 	installs, store, _ := setup(t)
 	exe := `C:\x.exe`
 
-	_, err := (Installs{store}).Set(true, exe, nil)
+	_, err := (Installs{store}).Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1197,15 +1164,15 @@ func TestStateSkipsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := (Installs{unreadable, store}).State(exe, nil); got != Ours {
+	if got := (Installs{unreadable, store}).State(exe); got != Ours {
 		t.Errorf("with an unreadable file: %v, want Ours", got)
 	}
 
-	if got := (Installs{unreadable}).State(exe, nil); got != Absent {
+	if got := (Installs{unreadable}).State(exe); got != Absent {
 		t.Errorf("only an unreadable file: %v, want Absent", got)
 	}
 
-	if got := installs.State(exe, nil); got != Other {
+	if got := installs.State(exe); got != Other {
 		t.Errorf("in Store only: %v, want Other", got)
 	}
 }
@@ -1219,7 +1186,7 @@ func TestBackupOfNewFile(t *testing.T) {
 	installs := Installs{store}
 
 	for _, enable := range []bool{true, false} {
-		_, err := installs.Set(enable, `C:\x.exe`, nil)
+		_, err := installs.Set(enable, `C:\x.exe`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1248,7 +1215,7 @@ func TestSetNoChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = installs.Set(false, "", nil)
+	_, err = installs.Set(false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1271,7 +1238,7 @@ func TestOldEntryWithReference(t *testing.T) {
 
 	const path = `C:\Users\Łukasz\SkyDemonConnect.exe`
 
-	withEntry, err := add(sample, `C:\x.exe`, autoArg, cp1252)
+	withEntry, err := add(sample, `C:\x.exe`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1294,26 +1261,26 @@ func TestOldEntryWithReference(t *testing.T) {
 		}
 
 		target := exeOf(path, fakeShort(tc.short))
-		if got := installs.state(target, nil); got != tc.want {
+		if got := installs.state(target); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 
 		if tc.short != "" {
-			_, err = installs.set(true, target, nil)
+			_, err = installs.set(true, target)
 
 			got := testutil.ReadFile(t, store)
 			if err != nil || strings.Count(got, "<Name>"+entryName+"</Name>") != 1 ||
 				!strings.Contains(got, "<Path>"+tc.short+"</Path>") ||
-				installs.state(target, nil) != Ours {
+				installs.state(target) != Ours {
 				t.Errorf("%s: set %v:\n%s", tc.name, err, got)
 			}
 
 			continue
 		}
 
-		_, err = installs.set(false, target, nil)
+		_, err = installs.set(false, target)
 		if err != nil || testutil.ReadFile(t, store) != sample ||
-			installs.state(target, nil) != Absent {
+			installs.state(target) != Absent {
 			t.Errorf("%s: remove %v:\n%s", tc.name, err, testutil.ReadFile(t, store))
 		}
 	}
@@ -1330,21 +1297,21 @@ func TestStateLeavesOutRefusedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = (Installs{store}).Set(true, exe, nil)
+	_, err = (Installs{store}).Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := installs.State(exe, nil); got != Ours {
+	if got := installs.State(exe); got != Ours {
 		t.Fatalf("with a file Set refuses: %v, want Ours", got)
 	}
 
-	_, err = installs.Set(false, exe, nil)
+	_, err = installs.Set(false, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := installs.State(exe, nil); got != Absent {
+	if got := installs.State(exe); got != Absent {
 		t.Errorf("after removing: %v, want Absent", got)
 	}
 }
@@ -1358,7 +1325,7 @@ func TestDuplicateEntry(t *testing.T) {
 	installs := Installs{store}
 	exe := `C:\x.exe`
 
-	ours, err := add(sample, exe, autoArg, cp1252)
+	ours, err := add(sample, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1372,78 +1339,17 @@ func TestDuplicateEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := installs.State(exe, nil); got != Other {
+	if got := installs.State(exe); got != Other {
 		t.Errorf("two entries: %v, want Other", got)
 	}
 
-	_, err = installs.Set(true, exe, nil)
+	_, err = installs.Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if got := testutil.ReadFile(t, store); got != ours {
 		t.Errorf("after Set:\n%s", got)
-	}
-}
-
-// Options tells an entry with options from one with -auto alone, also a
-// moved or disabled one, so that the tray says options are gone only when
-// there were some, and logs them.
-func TestOptions(t *testing.T) {
-	t.Parallel()
-
-	installs, store, _ := setup(t)
-
-	if got := installs.Options(); got != nil {
-		t.Errorf("no files: options %q", got)
-	}
-
-	for _, tc := range []struct {
-		name string
-		args []string
-		want []string
-	}{
-		{"-auto alone", nil, nil},
-		// The same in both files: once.
-		{"with -udp", []string{"-udp=192.168.1.23", "-name=My Sim"}, []string{`-auto -udp=192.168.1.23 "-name=My Sim"`}},
-	} {
-		_, err := installs.Set(true, `C:\Moved\x.exe`, tc.args)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if got := installs.Options(); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-	}
-
-	// An entry disabled by hand still has its options.
-	doc := testutil.ReadFile(t, store)
-	i := strings.Index(doc, "<Name>"+entryName+"</Name>")
-	disabled := doc[:i] + strings.Replace(doc[i:], "<Disabled>False", "<Disabled>True", 1)
-
-	err := os.WriteFile(store, []byte(disabled), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len((Installs{store}).Options()) != 1 {
-		t.Error("a disabled entry with options: none")
-	}
-
-	// A commented-out entry doesn't count, nor does another add-on's -m.
-	old := "<Launch.Addon><Name>" + entryName + "</Name>" +
-		"<CommandLine>-auto -name=X</CommandLine></Launch.Addon>"
-	commented := strings.Replace(sample, "\t<Launch.Addon>",
-		"\t<!--"+old+"-->\r\n\t<Launch.Addon>", 1)
-
-	err = os.WriteFile(store, []byte(commented), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := (Installs{store}).Options(); got != nil {
-		t.Errorf("a commented-out entry, or another add-on's: options %q", got)
 	}
 }
 
@@ -1484,7 +1390,7 @@ func TestReadRaw(t *testing.T) {
 		t.Errorf("large: %d bytes, %v, %v", len(b), exists, err)
 	}
 
-	_, err = (Installs{large}).Set(true, `C:\x.exe`, nil)
+	_, err = (Installs{large}).Set(true, `C:\x.exe`)
 	if !errors.Is(err, errTooBig) || strings.Count(err.Error(), large) != 1 {
 		t.Errorf("large, set: %v", err)
 	}

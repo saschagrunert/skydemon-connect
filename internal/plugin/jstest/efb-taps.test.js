@@ -591,6 +591,32 @@ test("Sender: the fuel and payload a tap left out before the turnaround, as the 
   }
 });
 
+test("Sender: the fuel and payload left out for the parking brake stay out as it is set with the set-up off, or a route from elsewhere saved since", async () => {
+  for (const [what, since] of [
+    ["neither", NAV_ROUTE],
+    ["off", { ...NAV_ROUTE, cockpitSetup: false }],
+    ["elsewhere", { ...FAR_OLD_ROUTE, savedAt: NAV_ROUTE.savedAt + 1 }],
+  ]) {
+    const box = { route: NAV_ROUTE };
+    const { s, values } = cockpitSender(box, { "BRAKE PARKING POSITION": 0 });
+    summedTanks(values, 7);
+    await poll(s);
+    await poll(s);
+    box.route = since;
+    await poll(s);
+    await poll(s);
+    assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 7, what);
+    values["BRAKE PARKING POSITION"] = 1;
+    await poll(s);
+    await settle();
+    assert.equal(
+      values["FUEL TANK LEFT MAIN QUANTITY"],
+      what === "neither" ? 10 : 7,
+      what,
+    );
+  }
+});
+
 test("Sender: a tap on Send again as the aircraft taxies in waits for the turnaround", async () => {
   const box = { route: LEVEL_ROUTE };
   const a = autopilotSender(box);

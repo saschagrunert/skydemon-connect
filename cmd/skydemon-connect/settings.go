@@ -107,7 +107,9 @@ func withSettings(c *config, values map[string]string) config {
 		if err != nil {
 			notes = append(notes, fmt.Sprintf("%s left out: %v", s, errors.Unwrap(err)))
 
-			if checkOption([]string{"-" + s.String()}) != nil {
+			// Also wrong by itself.
+			_, _, err = parseFlags([]string{"-" + s.String()})
+			if err != nil {
 				unused = append(unused, name)
 			}
 

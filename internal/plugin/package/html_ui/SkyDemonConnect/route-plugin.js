@@ -58,7 +58,8 @@
   const FETCH_MS = 10000;
   // Where SkyDemonConnect tells openAIP's FIS at an airport whose data in
   // the sim has none, see openaipFis, and how long the cockpit set-up
-  // waits for it at most: SkyDemonConnect answers within 5 s.
+  // waits for it at most: longer than SkyDemonConnect takes,
+  // routeserver.FISWait, as contract_internal_test.go checks.
   const FIS_URL = "http://127.0.0.1:49080/fis";
   const FIS_MS = 8000;
   const METERS_PER_NM = 1852;
@@ -1700,9 +1701,9 @@
 
   /**
    * v, a number an answer tells, e.g. gdl90Weather, the set of the sim's
-   * METARs SkyDemonConnect keeps while it wants them, one more each time
-   * it dropped them all: 0, for none, for one that isn't a whole number
-   * above 0.
+   * METARs SkyDemonConnect keeps while it wants them, another each time it
+   * dropped them all or started anew: 0, for none, for one that isn't a
+   * whole number above 0.
    * @param {unknown} v
    */
   function countOf(v) {
@@ -2829,11 +2830,13 @@
    * fails after limitMs, with timedOut set, so that the ones after it run:
    * see within; one still queued at end, by Date.now, if given, isn't
    * started, as none waits for it, see nearestAirport. fresh: in a new
-   * session, which the searches after it keep, see searchNearest.
+   * session, which the searches after it keep, and field: among the
+   * airports with a runway first, see searchNearest.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
    * @param {number} [end]
+   * @param {boolean} [field]
    * @returns {Promise<Near | null>}
    */
   function nearestFacility(
@@ -2845,6 +2848,7 @@
     limitMs,
     fresh,
     end,
+    field,
   ) {
     const next = searchQueue.then(() => {
       const left =
@@ -2853,7 +2857,7 @@
         throw new Error("not searched, its time was up");
       }
       return within(
-        searchNearest(loader, p, searchType, facilityType, m, fresh),
+        searchNearest(loader, p, searchType, facilityType, m, fresh, field),
         left,
       ).catch((e) => {
         // A search that failed may be off: the next one starts anew.
@@ -2967,13 +2971,24 @@
    * one kept may answer nothing new where it should, e.g. right after
    * the sim loaded a flight. The one it replaces is never released, as
    * the framework has no way to: a fresh one is started once per attempt
-   * of the cockpit set-up at most, see airportAgain.
+   * of the cockpit set-up at most, see airportAgain. field: among the
+   * airports with a runway first, for where the aircraft is, as a
+   * heliport may lie nearer to it than the airport's own position.
    * @param {FacilityLoader} loader
    * @param {{ lat: number, lon: number }} p
    * @param {boolean} [fresh]
+   * @param {boolean} [field]
    * @returns {Promise<Near | null>}
    */
-  async function searchNearest(loader, p, searchType, facilityType, m, fresh) {
+  async function searchNearest(
+    loader,
+    p,
+    searchType,
+    facilityType,
+    m,
+    fresh,
+    field,
+  ) {
     const started = searchGeneration;
     let search = fresh ? undefined : searches.get(searchType);
     if (!search || search.loader !== loader) {
@@ -3001,25 +3016,20 @@
       search.found.set(icaoKey(icao), icao);
     }
 
-    /** @type {Near | null} */
-    let nearest = null;
-    /** @type {Near | null} */
-    let best = null;
+    /** @type {Near[]} */
+    const near = [];
     for (const icao of search.found.values()) {
       const fac = await facility(loader, facilityType, icao);
       const d = fac ? distanceM(p.lat, p.lon, fac.lat, fac.lon) : Infinity;
-      if (d > m) {
-        continue;
-      }
-      if (!nearest || d < nearest.m) {
-        nearest = { fac, m: d };
-      }
-      if (matchable(fac, facilityType) && (!best || d < best.m)) {
-        best = { fac, m: d };
+      if (d <= m) {
+        near.push({ fac, m: d });
       }
     }
-
-    return onAirfield(nearest, best);
+    near.sort((a, b) => a.m - b.m);
+    const fields = near.filter(
+      (n) => field && (n.fac.runways || []).length > 0,
+    );
+    return onAirfield(fields, facilityType) || onAirfield(near, facilityType);
   }
 
   // An airport's code that SkyDemonConnect takes, as position.IsIdent
@@ -3039,25 +3049,23 @@
   }
 
   /**
-   * best, the nearest facility found that may be matched, unless the
-   * nearest of all, e.g. a heliport's DE-0123, may not and best is
-   * farther than HELIPAD_M from it: a helipad on an airfield is the
-   * airfield, a hospital's pad near it isn't, as position.NearestAirport
-   * has it. Each as { fac, m }, or null.
-   * @param {Near | null} nearest
-   * @param {Near | null} best
+   * The first of near, facilities of facilityType, nearest first, that may
+   * be matched, unless the nearest of all, e.g. a heliport's DE-0123, may
+   * not and it is farther than HELIPAD_M from that: a helipad on an
+   * airfield is the airfield, a hospital's pad near it isn't, as
+   * position.NearestAirport has it. null for none.
+   * @param {Near[]} near
+   * @returns {Near | null}
    */
-  function onAirfield(nearest, best) {
-    if (
-      !best ||
-      !nearest ||
-      nearest === best ||
-      distanceM(nearest.fac.lat, nearest.fac.lon, best.fac.lat, best.fac.lon) <=
-        HELIPAD_M
-    ) {
-      return best;
+  function onAirfield(near, facilityType) {
+    const best = near.find((n) => matchable(n.fac, facilityType));
+    if (!best) {
+      return null;
     }
-    return null;
+    const { lat, lon } = near[0].fac;
+    return distanceM(lat, lon, best.fac.lat, best.fac.lon) <= HELIPAD_M
+      ? best
+      : null;
   }
 
   /**
@@ -3146,11 +3154,11 @@
    * without a route, see CockpitSetup.airport: nearest to it within m,
    * NEAR_START_M by default, the start test's radius, see nearStart, of a
    * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
-   * route's start, in a new search session unless kept, which the EFB
-   * app's names of a flight without a route search in, see
-   * Sender.nameFrom; null without. Nearest to at instead, where given,
-   * e.g. where the aircraft lifted off. Fails after limitMs without an
-   * answer.
+   * route's start, but among those with a runway first, in a new search
+   * session unless kept, which the EFB app's names of a flight without a
+   * route search in, see Sender.nameFrom; null without. Nearest to at
+   * instead, where given, e.g. where the aircraft lifted off. Fails after
+   * limitMs without an answer.
    * @param {FacilityLoader} loader
    * @param {number} limitMs
    * @param {number} [m]
@@ -3172,6 +3180,8 @@
       m,
       limitMs,
       !kept,
+      undefined,
+      true,
     );
     return near ? near.fac : null;
   }
@@ -4343,13 +4353,20 @@
         return null;
       }
       const user = loadedUsers.get(icao);
+      // One of ours has a name of its own each time the route comes there.
+      const same = (def) => {
+        const other = loadedUsers.get(fixIcaoOf(def.leg));
+        return user && other
+          ? distanceM(other.lat, other.lon, user.lat, user.lon) <= DIRECT_TO_M
+          : fixIcaoOf(def.leg) === icao;
+      };
       return {
         icao,
         course,
         at: user ? { lat: user.lat, lon: user.lon } : null,
         again: legs
           .slice(fpl.activeLateralLeg + 1)
-          .filter((def) => !isHold(def) && fixIcaoOf(def.leg) === icao).length,
+          .filter((def) => !isHold(def) && same(def)).length,
         offRoute: planner.activePlanIndex !== PRIMARY_PLAN,
       };
     } catch (e) {
@@ -6045,12 +6062,9 @@
     // rear row of "Row 2". An aircraft of SkyDemon's own whose loads only
     // happen to be named as some stations, e.g. "Rear seats" of two, goes
     // by kind and row as before.
-    const tanks = [];
-    for (const group of simTanks()) {
-      for (const t of group) {
-        tanks.push(tankName(t.simvar));
-      }
-    }
+    const tanks = simTanks()
+      .reduce((all, group) => all.concat(group), [])
+      .map((t) => tankName(t.simvar));
     const points = loadingPointNames(
       tanks,
       sim.map((s) => s.name),
@@ -6069,12 +6083,11 @@
     for (const load of payloads) {
       // A number, also should the route have none.
       const amount = Number(load.amount) || 0;
-      const own = ownNames
-        ? sim.find((s) => s.from.length === 0 && s.point === load.name)
-        : null;
-      if (own) {
-        own.kg += amount;
-        own.from.push(load.name);
+      const free = sim.filter((s) => s.from.length === 0);
+      const named = free.find((s) => s.point === load.name);
+      if (ownNames && named) {
+        named.kg += amount;
+        named.from.push(load.name);
         continue;
       }
       // A row of seats, split evenly over the row's stations.
@@ -6091,29 +6104,12 @@
 
       const kind = kindOf(load.name, loadsBehind);
       const order = kind ? KIND_FALLBACK[kind] : [];
-      // A station of its own first, else one shared.
-      /** @type {(typeof sim)[number] | null | undefined} */
-      let station = null;
-      for (const k of order) {
-        station = sim.find((s) => s.kind === k && s.from.length === 0);
-        if (station) {
-          break;
-        }
-      }
-      if (!station) {
-        for (const k of order) {
-          station = sim.find((s) => s.kind === k);
-          if (station) {
-            break;
-          }
-        }
-      }
-      // Else the free station of its very name, as a SkyDemon aircraft
-      // made of the sim's has them, also one of no kind, e.g. "Station 3".
-      if (!station) {
-        station =
-          sim.find((s) => s.from.length === 0 && s.point === load.name) || null;
-      }
+      const byKind = (/** @type {typeof sim} */ of) =>
+        order.map((k) => of.find((s) => s.kind === k)).find(Boolean);
+      // A station of its own first, else one shared, else the free one of
+      // its very name, as a SkyDemon aircraft made of the sim's has them,
+      // also one of no kind, e.g. "Station 3".
+      const station = byKind(free) || byKind(sim) || named;
       if (!station) {
         if (amount > 0) {
           unplaced.push(load.name);
@@ -8024,14 +8020,7 @@
       // route they were last asked for, "" before, arrivalRoute that
       // route, null before, and arrivalAir whether in the air, or landed
       // on the way to its end: see arrive and arrivalOf.
-      /** @type {Set<string>} */
-      this.arrivals = new Set();
-      /** @type {Map<string, number>} */
-      this.arrivalFails = new Map();
-      this.arrivalFor = "";
-      /** @type {ServerRoute | null} */
-      this.arrivalRoute = null;
-      this.arrivalAir = false;
+      this.nextFlight();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
@@ -8352,12 +8341,16 @@
      * with the engines running, see Blocks.flightTakeoff: its
      * destination is preset anew, also one reached before in this
      * flight of the sim's. Not at a landing alone, e.g. a touch and go,
-     * after which the flight goes on.
+     * after which the flight goes on. Also as the sim's flight starts, see
+     * reset.
      */
     nextFlight() {
+      /** @type {Set<string>} */
       this.arrivals = new Set();
+      /** @type {Map<string, number>} */
       this.arrivalFails = new Map();
       this.arrivalFor = "";
+      /** @type {ServerRoute | null} */
       this.arrivalRoute = null;
       this.arrivalAir = false;
     }
@@ -9183,17 +9176,9 @@
      * @returns {SetupTold}
      */
     tellMore(base, lines, parts, failed, route) {
-      const summary = setupSummary(parts, failed, base.again);
-      const same = summary === base.summary;
-      /** @type {SetupTold} */
-      const told = Object.assign({}, base, {
-        summary,
-        lines,
-        ok: failed.length === 0,
-        route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
+      const again = setupTold(route, lines, parts, failed, base.again);
+      const same = again.summary === base.summary;
+      const told = Object.assign({}, base, again, {
         sim: same && base.sim,
         late: true,
         same,
@@ -9939,31 +9924,11 @@
     tellSetUp(d, reads, load) {
       const { steps, own } = d;
       const route = d.w.route;
-      /** @type {string[]} */
-      const lines = [];
-      /** @type {string[]} */
-      const failed = [];
-      // The lines of what the aircraft didn't take, logged as errors.
-      const bad = new Set();
-      for (const [i, s] of steps.entries()) {
-        const r = reads[i];
-        const line = readStep(s, d.now, r.got);
-        s.side = r.side;
-        if (s.result === "not") {
-          failed.push(s.label);
-          bad.add(line);
-        }
-        if (line) {
-          lines.push(line);
-        }
-      }
+      const { lines, failed, bad } = readSteps(steps, d.now, reads);
       const loads = this.loadLines(d.plan, load);
-      lines.push(...loads.lines);
-      loads.bad.forEach((line) => bad.add(line));
       if (load && !load.ok) {
         failed.push("LOAD");
       }
-      const loaded = !!load && load.ok;
       // For the airport alone, which and why first, e.g. "For EDDS,
       // without a route: your newest route starts 120 NM away". With a tap
       // of its own, that and when, which tells it from the one before.
@@ -9971,27 +9936,13 @@
         d.alone || (d.w.why || "").startsWith(SET_UP_TAPPED)
           ? [this.armedLine(d.w).slice(1)].filter(Boolean)
           : [];
-      const all = head.concat(lines, own.lines, d.skipped);
-      for (const line of all) {
-        console[bad.has(line) ? "error" : "log"](
-          "[SkyDemonConnect] cockpit set-up: " + line,
-        );
-      }
-      const parts = summaryParts(steps, loaded, route);
-      /** @type {SetupTold} */
-      const told = {
-        summary: setupSummary(parts, failed),
-        lines: all,
-        ok: failed.length === 0,
+      const told = setupTold(
         route,
-        parts,
+        head.concat(lines, loads.lines, own.lines, d.skipped),
+        summaryParts(steps, !!load && load.ok, route),
         failed,
-        later: Promise.resolve(null),
-      };
-      this.state = setupDoneText(told);
-      this.done = true;
-      this.latest = told;
-      this.toldLast = told;
+      );
+      this.tell(told, bad.concat(loads.bad));
       this.applied = {
         steps: new Map(steps.concat(own.steps).map((st) => [st.key, st])),
         departure: d.w.departure,
@@ -10006,6 +9957,24 @@
       // The aircraft's own from before it are none since.
       this.booted = new Map();
       return told;
+    }
+
+    /**
+     * Tells told, what a set-up, or a set again, did: its lines in the
+     * log, those of bad as errors, and in state.
+     * @param {SetupTold} told
+     * @param {string[]} bad
+     */
+    tell(told, bad) {
+      for (const line of told.lines) {
+        console[bad.includes(line) ? "error" : "log"](
+          "[SkyDemonConnect] cockpit set-up: " + line,
+        );
+      }
+      this.state = setupDoneText(told);
+      this.done = true;
+      this.latest = told;
+      this.toldLast = told;
     }
 
     /**
@@ -10388,46 +10357,12 @@
      * @returns {SetupTold}
      */
     tellAgain(route, steps, kept, now, reads) {
-      /** @type {string[]} */
-      const lines = [];
-      /** @type {string[]} */
-      const failed = [];
-      for (const [i, st] of steps.entries()) {
-        const line = readStep(st, now, reads[i].got);
-        // What a fresh side of a set again after this one compares
-        // with, as attempt's.
-        st.side = reads[i].side;
-        if (st.result === "not") {
-          failed.push(st.label);
-        }
-        if (line) {
-          lines.push(line);
-          console[st.result === "not" ? "error" : "log"](
-            "[SkyDemonConnect] cockpit set-up: " + line,
-          );
-        }
-      }
-      for (const line of kept) {
-        lines.push(line);
-        console.log("[SkyDemonConnect] cockpit set-up: " + line);
-      }
+      const { lines, failed, bad } = readSteps(steps, now, reads);
+      const all = lines.concat(kept);
       const parts = summaryParts(steps, false, route);
-      /** @type {SetupTold} */
-      const told = {
-        summary: setupSummary(parts, failed, true),
-        lines,
-        ok: failed.length === 0,
-        route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        again: true,
-        sim: simOnly(parts, failed, lines),
-      };
-      this.state = setupDoneText(told);
-      this.done = true;
-      this.latest = told;
-      this.toldLast = told;
+      const told = setupTold(route, all, parts, failed, true);
+      told.sim = simOnly(parts, failed, all);
+      this.tell(told, bad);
       return told;
     }
 
@@ -10726,18 +10661,8 @@
         .filter((s) => s.result === "not")
         .map((s) => s.label)
         .concat(base.failed.filter((f) => !labels.includes(f)));
-      /** @type {SetupTold} */
-      const later = {
-        summary: setupSummary(parts, failed, told.again),
-        lines,
-        ok: failed.length === 0,
-        route: base.route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        again: told.again,
-        sim: simOnly(parts, failed, lines),
-      };
+      const later = setupTold(base.route, lines, parts, failed, told.again);
+      later.sim = simOnly(parts, failed, lines);
       if (generation === this.generation && this.done) {
         this.state = setupDoneText(later);
         this.toldLast = later;
@@ -10990,18 +10915,16 @@
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const lines = new Map(
-          steps.map((s, i) => [s, readStep(s, now, reads[i].got)]),
-        );
+        const { failed } = readSteps(steps, now, reads);
         // In the arrival's order, COM1's call first.
         const parts = items.map((i) =>
-          i.step ? String(lines.get(i.step)) : String(i.tuned && i.tuned.line),
+          String(i.step ? i.step.shown : i.tuned && i.tuned.line),
         );
         if (qnh) {
           parts.push("QNH " + qnh);
         }
         // As the set-up counts them: one changed meanwhile isn't "not".
-        const ok = !steps.some((s) => s.result === "not");
+        const ok = failed.length === 0;
         const line = ARRIVAL_HEAD + name + ": " + parts.join(", ");
         console[ok ? "log" : "error"](
           "[SkyDemonConnect] cockpit set-up: " + line,
@@ -12966,6 +12889,7 @@
         );
         return undefined;
       }
+      /** @type {ServerFIS} */
       const v = JSON.parse(asked.body) || {};
       const mhz = Number(v.mhz);
       if (!(mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ)) {
@@ -13655,6 +13579,9 @@
   // Why a cockpit set-up doesn't load the fuel and payload yet, which it
   // does once the brake is set, see CockpitSetup.brakeHolds.
   const BRAKE_OFF_WHY = "the parking brake is off";
+  // Why it doesn't load them, or one of them, which the route plans none
+  // of.
+  const NO_LOADS_WHY = "none in the route";
 
   /**
    * Why a cockpit set-up doesn't load route's fuel and payload as the
@@ -13666,7 +13593,7 @@
    */
   function loadsHeldUp(route, record) {
     if ((route.loads || []).length === 0) {
-      return "none in the route";
+      return NO_LOADS_WHY;
     }
     if (!enginesOff()) {
       return "the engines run";
@@ -13686,7 +13613,10 @@
    * where nothing holds them up, see loadsHeldUp, in an aircraft with
    * tanks or seats for them, the fuel only of a known unit; with record,
    * the app's of this flight, see CockpitSetup.loads, not where the pilot
-   * changed them since, see ownWhy.
+   * changed them since, see ownWhy. Fuel alone, or payload alone, in the
+   * route, as of one SkyDemon has 0 throughout, see planned in route.go,
+   * is loaded, and skipped says that the aircraft keeps its own of the
+   * other.
    * @param {SetupFor} w
    * @param {LoadsRecord | null} record
    * @param {string[]} skipped
@@ -13709,6 +13639,17 @@
         if (!plan.fuel && plan.stations.length === 0) {
           why = assumed ? "" : "no tanks or seats for SkyDemon's";
           plan = null;
+        }
+        if (
+          !why &&
+          plannedFuel(w.route) === null &&
+          // Not of an aircraft without, e.g. a glider.
+          simTanks().some((group) => group.length > 0)
+        ) {
+          skipped.push("Fuel not set: " + NO_LOADS_WHY);
+        }
+        if (!why && (w.route.loads || []).every((l) => l.fuel)) {
+          skipped.push("Payload not set: " + NO_LOADS_WHY);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
@@ -13832,6 +13773,52 @@
       taken ||
       (s.result === "not" ? s.notTaken : meanwhileLine(s, got)) + heldNote(s);
     return s.shown;
+  }
+
+  /**
+   * Reads steps back by reads, one for each, now being what the aircraft
+   * held right before, see readStep: their lines and, of those not taken,
+   * the labels, failed, and the lines, bad. Notes the side each was read
+   * with, which a set again after this one compares a fresh one with.
+   * @param {SetupStep[]} steps
+   * @param {Record<string, number>} now
+   * @param {{ got: number, side: number | undefined }[]} reads
+   */
+  function readSteps(steps, now, reads) {
+    const lines = steps.map((s, i) => {
+      s.side = reads[i].side;
+      return readStep(s, now, reads[i].got);
+    });
+    const not = steps.filter((s) => s.result === "not");
+    return {
+      lines,
+      failed: not.map((s) => s.label),
+      bad: not.map((s) => String(s.shown)),
+    };
+  }
+
+  /**
+   * What to tell of a set-up of route, see SetupTold: its lines, its
+   * summary's parts and failed, the labels of what the aircraft didn't
+   * take; again: of a set again.
+   * @param {ServerRoute} route
+   * @param {string[]} lines
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   * @param {boolean} [again]
+   * @returns {SetupTold}
+   */
+  function setupTold(route, lines, parts, failed, again) {
+    return {
+      summary: setupSummary(parts, failed, again),
+      lines,
+      ok: failed.length === 0,
+      route,
+      parts,
+      failed,
+      later: Promise.resolve(null),
+      again,
+    };
   }
 
   /**

@@ -256,6 +256,16 @@ test("the fuel left at the destination: too little below 30 minutes at the plann
   const gal = Object.assign({}, route, { fuelShown: "USG" });
   assert.equal(lowFuel(5.82, gal), "");
   assert.equal(lowFuel(5.8, gal), "sdc-warn");
+  // The new fuel system's total has no unusable fuel: amber below 12 L.
+  const modular = app({ "NEW FUEL SYSTEM": 1 });
+  for (const [left, want] of [
+    [12.1, ""],
+    [11.9, "sdc-warn"],
+    [0.1, "sdc-warn"],
+    [0, "sdc-low"],
+  ]) {
+    assert.equal(modular.lowFuel(left, route), want, "modular " + left);
+  }
 });
 
 test("the fuel left at the destination: what is too little in its colour and said in words, there alone", () => {
@@ -609,6 +619,9 @@ test("routeHtml: six columns, with units, as wide as the page", () => {
     widths.reduce((a, b) => a + b),
     100,
   );
+  // A point's name in full, over ft, Trk and NM, ends before Over.
+  const [, name] = STYLE.match(/\.sdc-to \.sdc-pos \{ width: (\d+)%; \}/) || [];
+  assert.ok((widths[0] * Number(name)) / 100 < 100 - widths[4] - widths[5]);
 });
 
 // Coherent GT shrinks a column's items below their content, which then
@@ -621,7 +634,7 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   assert.match(STYLE, /\.skydemon-connect \.sdc-pos \{ width: 100%;/);
   has("td:not(:first-child) > .sdc-pos { text-align: right; }");
   // But a point's name in full, over the cells beside it, which have none.
-  has(".sdc-legs .sdc-to .sdc-pos { width: 230%; }");
+  has(".sdc-legs .sdc-to .sdc-pos { width: 240%; }");
   // Cells of one line, but the points' names, which wrap.
   assert.match(STYLE, /\.sdc-legs td \{[^}]* white-space: nowrap;/);
   assert.match(
@@ -1430,6 +1443,43 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   ]);
 });
 
+test("the flight and block time are those between the times shown beside them, whatever their seconds", () => {
+  const { timesHtml, landedHtml, noTimes } = app();
+  const day = 86400;
+  for (const [from, to, said] of [
+    // 00:01:55 to 00:11:20, 9.4 minutes.
+    [115, 680, ["00:01Z", "00:11Z", "0:10"]],
+    // 00:01:05 to 00:10:55, 9.8 minutes.
+    [65, 655, ["00:01Z", "00:10Z", "0:09"]],
+    // Over midnight, and to one a little before it, see secondsBetween.
+    [day - 61.5, 119.5, ["23:58Z", "00:01Z", "0:03"]],
+    [600, 598, ["00:10Z", "00:09Z", "0:00"]],
+  ]) {
+    const [out, back, long] = said;
+    const t = Object.assign(noTimes(), {
+      offBlocks: from,
+      takeoff: from,
+      landing: to,
+      onBlocks: to,
+    });
+    const text = (html) => html.replace(/<[^>]*>/g, " ").replace(/ +/g, " ");
+    const times = `Off blocks ${out} Takeoff ${out} Landing ${back} On blocks ${back}`;
+    const spans = `Flight time ${long} Block time ${long}`;
+    assert.equal(text(timesHtml(t)), ` ${times} ${spans} `);
+    assert.equal(
+      text(landedHtml(t, null, FLOWN)),
+      ` Landed ${back} ${spans} ${times} `,
+    );
+    // Also beside a plan without a time.
+    const planned = { sec: null, fuel: null, nm: null };
+    assert.ok(
+      text(landedHtml(t, null, { ...FLOWN, planned })).includes(
+        ` Flight time ${long} \u2013 `,
+      ),
+    );
+  }
+});
+
 test("splitHtml: why it took longer in whole minutes that add up to the difference, the largest first", () => {
   const { splitHtml } = app();
   const text = (wind, way, climb, speed, by) =>
@@ -1948,6 +1998,15 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   sender.sent.set(true);
   assert.equal(names(), "1 EDMK-EDNV: In the avionics\nRoute 3: Not in use");
   sender.sent.set(false);
+  // Flown, and only still shown after the turnaround: none of them.
+  sender.keptFlown = { id: ROUTE.id, takeoffs: 1 };
+  sender.elsewhere = ROUTE.id;
+  sender.details.set(routeDetails(scope, ROUTE));
+  assert.equal(sender.shows(ROUTE), true);
+  assert.equal(names(), "1 EDMK-EDNV: Not in use\nRoute 3: Not in use");
+  sender.keptFlown = sender.elsewhere = null;
+  sender.details.set(routeDetails(scope, ROUTE));
+  assert.equal(names(), "1 EDMK-EDNV: For this flight\nRoute 3: Not in use");
   assert.equal(
     line.innerHTML,
     '<span class="sdc-hint">Both open the route picked in your usual browser on the PC</span>',
@@ -3485,6 +3544,28 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   sender.loadStatus.set("Loaded at 01:10Z: " + now);
   sender.page.set(pageState({ load: "", missed: false }));
   assert.deepEqual(lines().slice(2), [""]);
+  // Loaded since, what the route had none of then goes, where it has some.
+  const none = ["fuel", "payload"].map((what) => what + " (none in the route)");
+  sender.setupLines.set([
+    "Fuel not set: none in the route",
+    "Payload not set: none in the route",
+  ]);
+  sender.loadsSince = () => "";
+  for (const [has, left] of [
+    [[], none],
+    [[true], [none[1]]],
+    [[false], [none[0]]],
+    [[false, true], []],
+  ]) {
+    const loads = has.map((fuel) => ({ name: "A", fuel, amount: 1 }));
+    sender.route = Object.assign({}, ROUTE, { loads });
+    sender.page.set(pageState());
+    assert.equal(
+      text("setupNot"),
+      left.length > 0 ? "Not set: " + left.join(", ") : "",
+    );
+  }
+  sender.route = null;
   sender.loadsSince = loadsSince;
   sender.page.set(pageState());
   sender.setupStatus.set("");
@@ -3893,14 +3974,21 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
     assert.equal(takeoffMass(r), null);
     assert.equal(line(r), fuel + "; " + seats);
   }
-  // No fuel: the payload's mass; no more taxi fuel than fuel.
+  // No tanks, e.g. a glider: the payload's mass; no more taxi fuel than fuel.
   const payload = Object.assign({}, route, { loads: route.loads.slice(1) });
   assert.equal(takeoffMass(payload).kg, 1100.4);
   assert.equal(line(payload), seats + "; Takeoff mass 1,100 kg of 1,200 kg");
   const little = Object.assign({}, route, {
-    loads: [{ name: "Fuel", fuel: true, amount: 2 }],
+    loads: [{ name: "Fuel", fuel: true, amount: 2 }, route.loads[1]],
   });
-  assert.equal(takeoffMass(little).kg, 900);
+  assert.equal(takeoffMass(little).kg, 980);
+  // No fuel, or no payload, planned: the aircraft's own is aboard.
+  const tanks = Object.assign({}, route.profile, { fuelCapacity: 200 });
+  assert.equal(line(Object.assign({}, payload, { profile: tanks })), seats);
+  assert.equal(
+    line(Object.assign({}, route, { loads: route.loads.slice(0, 1) })),
+    fuel,
+  );
   // Nothing to say: nothing.
   assert.equal(line(Object.assign({}, route, { loads: null })), "");
   assert.equal(fuelHeadHtml(null), "");

@@ -268,9 +268,11 @@ accounts. It sends only this, for the features you use:
   to look for [new plans](docs/simbrief.md#new-plans-by-themselves),
   unless **Import new SimBrief plans** in **Settings…** is off.
 - **File on VATSIM…** and **Plan in SimBrief…** open VATSIM's form or
-  SimBrief's dispatch page in your browser with the route, once clicked;
-  SimBrief's also with the aircraft's registration or your SimBrief
-  airframe's ID, passenger count, fuel and baggage.
+  SimBrief's dispatch page in your browser, once clicked, with the route
+  and the aircraft's type and registration; VATSIM's also with its
+  equipment, speed, endurance and Mode S address, SimBrief's with the
+  passenger count, fuel and baggage, and your SimBrief airframe's ID in
+  place of the registration, if it has one.
 - Unless **Channel** in **Settings…** is **Off**, as it starts and
   every six hours, to [GitHub](https://github.com), to ask for a newer
   version, which it downloads from there, see

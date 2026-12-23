@@ -886,7 +886,8 @@
      * presets last, where that is all it did, see Sender.arrivalAlone.
      * Loaded since, the line of why it didn't load the fuel and payload is
      * what that load came to, see Sender.loadsSince, as is that of what the
-     * aircraft didn't take, where it didn't again.
+     * aircraft didn't take, where it didn't again; and what the route had
+     * none of then isn't told where that load had some, see nowPlanned.
      * @returns {SetupShown}
      */
     setupShown() {
@@ -896,6 +897,7 @@
       const arrival = s.arrivalAlone();
       if (said !== "" || (arrival !== "" && state === "")) {
         const since = s.loadsSince();
+        const loads = (since !== null && s.route && s.route.loads) || [];
         const told = (/** @type {string[]} */ lines) =>
           lines
             .map((l) =>
@@ -904,7 +906,7 @@
                 ? since
                 : l,
             )
-            .filter(Boolean);
+            .filter((l) => l && !nowPlanned(l, loads));
         return {
           summary: said || arrival,
           lines: said ? told(s.setupLines.get()) : [],
@@ -916,7 +918,7 @@
       }
       const lines = state !== "" ? state.split("\n") : [""];
       return {
-        summary: lines[0],
+        summary: whereToTap(lines[0], s.canSetUp.get()),
         lines: arrival ? withArrival(lines.slice(1), arrival) : lines.slice(1),
         earlier: [],
         warn: false,
@@ -1005,9 +1007,10 @@
     /**
      * The steps to a set cockpit, see stepsHtml, while the set-up waits
      * for them, and what it will set, as far as known, see comingCells,
-     * what it set before below a tap, else what it set and what not, see setupCells, or why it didn't set
-     * up; all it said below a tap; and Set up the cockpit now, filled
-     * where the page needs it.
+     * what it set before below a tap, else what it set and what not, see
+     * setupCells, or why it didn't set up; all it said below a tap; and Set
+     * up the cockpit now, filled where the page needs it, but not before the
+     * first set-up at the route's start, which a tap wouldn't have sooner.
      */
     showSetup() {
       const s = this.sender;
@@ -1097,7 +1100,8 @@
       );
       const canSetUp = s.canSetUp.get();
       const needs = !!s.page.get().setUp;
-      this.shown("setUpButtons", needs || canSetUp);
+      const coming = !!next && !next.away && !next.again;
+      this.shown("setUpButtons", needs || (canSetUp && !coming));
       this.needed("setUp", needs);
     }
 
@@ -1247,6 +1251,9 @@
       const filed = s.fileStatus.get();
       const routes = s.fileRoutes.get();
       const canUse = s.canUse.get();
+      // Not of the route flown, still shown after a turnaround.
+      const d = s.details.get();
+      const counts = !!d && s.counts(d.route);
       this.html(
         "fileLine",
         filed
@@ -1259,7 +1266,7 @@
         fileRoutesHtml(
           routes,
           s.filePicked.get(),
-          this.routeShown() ? s.files.served : 0,
+          counts ? s.files.served : 0,
           s.sent.get(),
         ),
       );

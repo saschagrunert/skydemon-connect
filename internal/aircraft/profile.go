@@ -29,8 +29,8 @@ type Profile struct {
 	// ClimbKt and CruiseKt are 0 without the sim's; CruiseBurnL is in
 	// litres per hour, 0 without the sim's fuel flow.
 	ClimbKt, CruiseKt, CruiseBurnL float64
-	// CruiseLevelFt is the cruise profile's level, CeilingFt the service
-	// ceiling, see New.
+	// CruiseLevelFt is the level CruiseKt is flown at, CeilingFt the
+	// service ceiling, see New.
 	CruiseLevelFt, CeilingFt int
 	// cruiseAltKnown: the level is the sim's design cruise altitude.
 	cruiseAltKnown bool
@@ -318,7 +318,8 @@ func (p *Profile) attrs() [][2]string {
 }
 
 // writeProfiles writes the climb, descent and cruise profiles: see the
-// constants.
+// constants. The cruise's airspeed is true, a descent's in SkyDemon
+// indicated: that of the cruise at its level.
 func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	climbBurn := six(p.CruiseBurnL * climbBurnFactor)
 
@@ -338,7 +339,8 @@ func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	attr(b, "FuelBurnSC", climbBurn)
 	b.WriteString(" />" + crlf + "  <DescentProfile")
 	attr(b, "Fpm", six(-descentFpm))
-	attr(b, "IndicatedAirspeed", six(p.CruiseKt))
+	attr(b, "IndicatedAirspeed", six(p.CruiseKt/
+		(1+flightplan.TASPerFoot*float64(p.CruiseLevelFt))))
 	attr(b, "FuelBurn", six(p.CruiseBurnL))
 	b.WriteString(" />" + crlf + "  <CruiseProfiles>" + crlf + "    <CruiseProfile")
 	attr(b, "Name", name)

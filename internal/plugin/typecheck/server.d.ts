@@ -209,6 +209,17 @@ interface SetupResult {
   cockpitLoads: boolean;
 }
 
+// routeserver.FISAnswer: the FIS of an airport, or of the aircraft in
+// flight, as /fis answers.
+interface ServerFIS {
+  mhz?: number;
+  name?: string;
+  sector?: string;
+  edgeNm?: number;
+  limitFt?: number;
+  reason?: string;
+}
+
 // weatherpost.Post: the sim's METARs as the EFB app sends them to
 // /weather.
 interface WeatherPost {

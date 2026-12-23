@@ -47,11 +47,11 @@ type source struct {
 	pickedAt time.Time
 	landed   bool
 	// fresh is whether the file is the first read since the server
-	// started, also saved anew, and route its first or the one selected in
-	// SkyDemon, chosen neither by the aircraft's position, by a look or as
-	// such a save started the file over on the ground, see startOver, nor
-	// by a plugin since, nor flown to its end before such a save, see
-	// onGroundAgain: see adopt.
+	// started, also saved anew, and route its first, the one selected in
+	// SkyDemon or the first the aircraft's position chose, chosen neither
+	// by a position after that, or as such a save started the file over on
+	// the ground, see startOver, nor by a plugin since, nor flown to its
+	// end before such a save, see onGroundAgain: see adopt.
 	// grounded is whether the aircraft was seen on the ground meanwhile,
 	// as a plugin asked or the route was looked for, which keeps fresh
 	// there only.

@@ -581,7 +581,7 @@ func TestVATSIMBeingOpened(t *testing.T) {
 	<-started
 
 	err := s.OpenVATSIMRoute("the EFB", 0, "")
-	if !errors.Is(err, routeserver.ErrBeingOpened) {
+	if !errors.Is(err, formopen.ErrBeingOpened) {
 		t.Errorf("while opening: %v", err)
 	}
 
@@ -623,7 +623,7 @@ func TestVATSIMAnotherRoute(t *testing.T) {
 	}
 
 	err = s.OpenVATSIMRoute("the tray", 0, "")
-	if !errors.Is(err, routeserver.ErrJustOpened) {
+	if !errors.Is(err, formopen.ErrJustOpened) {
 		t.Errorf("same route: %v", err)
 	}
 
@@ -685,7 +685,7 @@ func TestVATSIMAnotherAircraft(t *testing.T) {
 	}
 
 	err = s.OpenVATSIMRoute("the EFB", 0, "")
-	if !errors.Is(err, routeserver.ErrJustOpened) {
+	if !errors.Is(err, formopen.ErrJustOpened) {
 		t.Errorf("same form: %v", err)
 	}
 }
@@ -823,7 +823,7 @@ func TestVATSIMCodes(t *testing.T) {
 		}
 
 		err = s.OpenVATSIMRoute("the tray", 0, "")
-		if !errors.Is(err, routeserver.ErrJustOpened) || browser.count() != 2 {
+		if !errors.Is(err, formopen.ErrJustOpened) || browser.count() != 2 {
 			t.Errorf("same form: %v, opened %d", err, browser.count())
 		}
 	})
@@ -945,7 +945,7 @@ func TestVATSIMNoFolder(t *testing.T) {
 	}
 }
 
-// A form being opened for longer than OpeningFor, as by a browser that
+// A form being opened for longer than formopen.OpeningFor, as by a browser that
 // never came up, holds up the next request no more; the one before, done
 // late, then leaves the state to the one opening it now.
 func TestBeingOpenedStale(t *testing.T) {
@@ -971,7 +971,7 @@ func TestBeingOpenedStale(t *testing.T) {
 		synctest.Wait()
 
 		err := s.OpenVATSIMRoute("the EFB", 0, "")
-		if !errors.Is(err, routeserver.ErrBeingOpened) {
+		if !errors.Is(err, formopen.ErrBeingOpened) {
 			t.Errorf("while it opens: %v", err)
 		}
 
@@ -994,7 +994,7 @@ func TestBeingOpenedStale(t *testing.T) {
 		}
 
 		err = s.OpenVATSIMRoute("the EFB", 0, "")
-		if !errors.Is(err, routeserver.ErrBeingOpened) {
+		if !errors.Is(err, formopen.ErrBeingOpened) {
 			t.Errorf("while the second opens: %v", err)
 		}
 
@@ -1006,7 +1006,7 @@ func TestBeingOpenedStale(t *testing.T) {
 		}
 
 		err = s.OpenVATSIMRoute("the EFB", 0, "")
-		if !errors.Is(err, routeserver.ErrJustOpened) {
+		if !errors.Is(err, formopen.ErrJustOpened) {
 			t.Errorf("just opened: %v", err)
 		}
 	})

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
-	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
 // The IFR fixture's alternate is where it is, at its own cruise altitude,
@@ -469,54 +467,4 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 	}
 
 	return routes
-}
-
-// errDiskFull is a write of the record that failed.
-var errDiskFull = errors.New("disk full")
-
-// The file saved is recorded, also should only the record written once
-// it is saved fail, as the one written before has it; should both fail,
-// it is ErrNotRecorded.
-func TestSaveRecordFails(t *testing.T) {
-	t.Parallel()
-
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	data := FlightPlan(p, nil)
-
-	for _, tc := range []struct {
-		name string
-		fail func(call int) bool
-		err  error
-	}{
-		{"none", func(int) bool { return false }, nil},
-		{"once saved", func(call int) bool { return call == 2 }, nil},
-		{"before", func(call int) bool { return call == 1 }, nil},
-		{"both", func(int) bool { return true }, ErrNotRecorded},
-	} {
-		dir := t.TempDir()
-		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-		calls := 0
-
-		err := save(dir, data, "KAAA-KBBB", endsOf(p), "", recordPath,
-			testutil.Log(t), func(r record, path string) error {
-				calls++
-				if tc.fail(calls) {
-					return errDiskFull
-				}
-
-				return r.write(path)
-			})
-		if !errors.Is(err, tc.err) || tc.err == nil && err != nil || calls != 2 {
-			t.Errorf("%s: %v, %d writes", tc.name, err, calls)
-		}
-
-		if got := readRecord(recordPath).matches(filepath.Join(dir, FileName)); got !=
-			(tc.err == nil) {
-			t.Errorf("%s: recorded %v", tc.name, got)
-		}
-	}
 }

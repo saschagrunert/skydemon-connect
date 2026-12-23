@@ -223,5 +223,6 @@ func (p *Profile) SetMeasured(levels []Level) {
 	p.measured = levels
 	p.CruiseKt = longest.Kt
 	p.CruiseBurnL = longest.GPH * litresPerGal
+	p.CruiseLevelFt = int(longest.AltFt)
 	p.CeilingFt = max(p.CeilingFt, int(levels[len(levels)-1].AltFt))
 }

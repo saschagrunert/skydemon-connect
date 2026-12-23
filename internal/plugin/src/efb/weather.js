@@ -40,11 +40,10 @@
       // flight is the app's flight the positions below are of; hard and
       // towers the searches, see nearby, the second only while extended,
       // as nearClasses set the first's extended filter, which it needs;
-      // found the airports of either, by icaoKey, each with where it
-      // lies, null until looked up; places where the airports of
-      // stations lie, by their codes, as found, see place. The SDK has no
-      // way to end a search session, each kept for good: one goes on
-      // across flights, a new one only where a search failed.
+      // places where the airports found and those of stations lie, by
+      // their codes, see locate. The SDK has no way to end a search
+      // session, each kept for good: one goes on across flights, a new one
+      // only where a search failed.
       /** @type {number | null} */
       this.flight = null;
       this.hard = newSearch("hard runways", (session) => {
@@ -52,8 +51,6 @@
       });
       this.towers = newSearch("towers", towersOnly);
       this.extended = false;
-      /** @type {Map<string, NearAirport>} */
-      this.found = new Map();
       /** @type {Map<string, AirportPlace>} */
       this.places = new Map();
       // kept are the METARs looked up in this flight that were placed,
@@ -82,9 +79,6 @@
         return;
       }
       this.flight = flight;
-      for (const a of this.found.values()) {
-        a.at = null;
-      }
       this.places.clear();
       this.kept = [];
       this.keptAt = 0;
@@ -249,12 +243,10 @@
 
     /**
      * Places each METAR of out where its station's airport lies, see
-     * SimMETAR: of places, by its code, else looked up, see airportPlace,
-     * all at once, in what is left of round, SEARCH_MS at most, none once
-     * it is over, and kept in places. So SkyDemonConnect sends each from a
-     * ground station there, which SkyDemon shows, and those not placed,
-     * which are logged, in one line, but where quiet, from the flight's;
-     * those are looked up again the next time.
+     * SimMETAR and locate, in what is left of round, SEARCH_MS at most,
+     * none once it is over. So SkyDemonConnect sends each from a ground
+     * station there, which SkyDemon shows, and those not placed, which are
+     * logged, in one line, but where quiet, from the flight's.
      * @param {FacilityLoader} loader
      * @param {SimMETAR[]} out
      * @param {METARRound} round
@@ -262,17 +254,9 @@
      */
     async place(loader, out, round, quiet) {
       const left = Math.min(SEARCH_MS, round.end - Date.now());
-      const missing = out.filter((m) => !this.places.has(m.ident));
-      if (left > 0) {
-        await Promise.all(
-          missing.map(async (m) => {
-            const at = await airportPlace(loader, airportIcao(m.ident), left);
-            if (at) {
-              this.places.set(m.ident, at);
-            }
-          }),
-        );
-      }
+      /** @type {[string, unknown][]} */
+      const icaos = out.map((m) => [m.ident, airportIcao(m.ident)]);
+      await this.locate(loader, icaos, left);
       /** @type {string[]} */
       const unplaced = [];
       for (const m of out) {
@@ -292,6 +276,27 @@
             ", from the flight's ground station",
         );
       }
+    }
+
+    /**
+     * Looks up where the airports of icaos, by their codes, lie, see
+     * airportPlace, into places, all at once, within ms, none without any
+     * left: those not in there yet, so also those that failed the last
+     * time.
+     * @param {FacilityLoader} loader
+     * @param {Iterable<[string, unknown]>} icaos
+     * @param {number} ms
+     */
+    async locate(loader, icaos, ms) {
+      const missing = [...icaos].filter(([code]) => !this.places.has(code));
+      await Promise.all(
+        (ms > 0 ? missing : []).map(async ([code, icao]) => {
+          const at = await airportPlace(loader, icao, ms);
+          if (at) {
+            this.places.set(code, at);
+          }
+        }),
+      );
     }
 
     /**
@@ -504,17 +509,17 @@
      * nearest of those nearClasses lets the sim's search find, and as many
      * with a tower, see towersOnly, by a search beside it, as the first
      * leaves out some that have a METAR, e.g. EDDP; each by where its
-     * airport lies, looked up once a flight, those whose lookup failed
-     * last, in the order found; where each lies goes to places too, by its
-     * code. The searches and the lookups each within what is left of
-     * round, SEARCH_MS at most, that of the towers within half of it, so
-     * that one without an answer leaves time for what the first found;
-     * none with less than WEATHER_NEARBY_MIN_MS left, before a search's
-     * start or after it, which keeps it for the next round. None where
-     * neither search works, those of the other where one doesn't. round
-     * notes how many they found, which have a tower within its towersM,
-     * and which were found by it only, those not located, and why a search
-     * didn't work, see roundNotes. quiet: see open.
+     * airport lies, looked up once a flight, see locate, those whose
+     * lookup failed last, in the order found. The searches and the lookups
+     * each within what is left of round, SEARCH_MS at most, that of the
+     * towers within half of it, so that one without an answer leaves time
+     * for what the first found; none with less than WEATHER_NEARBY_MIN_MS
+     * left, before a search's start or after it, which keeps it for the
+     * next round. None where neither search works, those of the other
+     * where one doesn't. round notes how many they found, which have a
+     * tower within its towersM, and which were found by it only, those not
+     * located, and why a search didn't work, see roundNotes. quiet: see
+     * open.
      * @param {FacilityLoader} loader
      * @param {METARRound} round
      * @param {boolean} [quiet]
@@ -553,43 +558,25 @@
       // Not those of a search for towers not run this round: the aircraft
       // may be elsewhere since its last.
       const towered = this.extended && !noTowers ? towers.found : new Map();
-      for (const key of this.found.keys()) {
-        if (!hard.found.has(key) && !towered.has(key)) {
-          this.found.delete(key);
-        }
-      }
+      /** @type {Map<string, unknown>} */
+      const icaos = new Map();
       for (const [key, icao] of [...hard.found, ...towered]) {
-        if (!this.found.has(key)) {
-          this.found.set(key, { icao, at: null });
-        }
+        const code = icaoIdent(icao);
+        icaos.set(code, icao);
         if (towered.has(key)) {
-          round.towered.add(icaoIdent(icao));
+          round.towered.add(code);
           if (!hard.found.has(key)) {
-            round.byTower.add(icaoIdent(icao));
+            round.byTower.add(code);
           }
         }
       }
-      const found = Array.from(this.found.values());
-      const ms = left();
-      if (ms > 0) {
-        await Promise.all(
-          found
-            .filter((a) => !a.at)
-            .map(async (a) => {
-              a.at = await airportPlace(loader, a.icao, ms);
-            }),
-        );
-      }
-      for (const a of found) {
-        if (a.at) {
-          this.places.set(icaoIdent(a.icao), a.at);
-        }
-      }
-      const near = found
-        .map((a) => ({
-          code: icaoIdent(a.icao),
-          m: a.at ? distanceM(p.lat, p.lon, a.at.lat, a.at.lon) : Infinity,
-        }))
+      await this.locate(loader, icaos, left());
+      const near = Array.from(icaos.keys())
+        .map((code) => {
+          const at = this.places.get(code);
+          const m = at ? distanceM(p.lat, p.lon, at.lat, at.lon) : Infinity;
+          return { code, m };
+        })
         .filter((a) => AIRPORT_IDENT.test(a.code))
         .sort((a, b) => a.m - b.m);
       round.found = near.length;
@@ -740,12 +727,6 @@
    * Where an airport lies, in degrees, north and east positive, and its
    * name, as the sim has it, see simText, "" for none.
    * @typedef {{ lat: number, lon: number, name: string }} AirportPlace
-   */
-
-  /**
-   * An airport the weather's search found, by its ICAO, a V1 string or an
-   * IcaoValue, and where it lies, null until looked up.
-   * @typedef {{ icao: unknown, at: AirportPlace | null }} NearAirport
    */
 
   /**

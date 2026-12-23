@@ -14,6 +14,17 @@
     return state.includes(SETUP_WAITS_TEXT) || state.includes(SETUP_RUNS_TEXT);
   }
 
+  /**
+   * text, what a cockpit set-up says, without its end that says to tap Set
+   * up the cockpit now, see SET_UP_FLOWN_TEXT, while the page can't have
+   * that button, e.g. taxiing or in flight.
+   * @param {string} text
+   * @param {boolean} can
+   */
+  function whereToTap(text, can) {
+    return can ? text : text.replace(SET_UP_FLOWN_TEXT, "");
+  }
+
   // The line of a cockpit set-up's state, or of what it did, that tells
   // that it is of an airport alone, and of which, see
   // CockpitSetup.armedLine and airportRoute.

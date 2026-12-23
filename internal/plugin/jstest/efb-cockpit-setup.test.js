@@ -957,7 +957,7 @@ test("Sender: fuel of an unknown unit isn't loaded by the set-up, the payload is
   assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
   assert.equal(s.page.get().load, null);
 
-  // Nor without payload: nothing to load.
+  // Nor without payload, which is said too: nothing to load.
   const fuel = {
     route: Object.assign({}, NAV_ROUTE, {
       fuelUnitAssumed: true,
@@ -971,6 +971,9 @@ test("Sender: fuel of an unknown unit isn't loaded by the set-up, the payload is
     t.s.setupLines
       .get()
       .some((l) => l.startsWith("Fuel not loaded: its unit unknown")),
+  );
+  assert.ok(
+    t.s.setupLines.get().includes("Payload not set: none in the route"),
   );
   assert.ok(
     !t.s.setupLines.get().some((l) => l.startsWith("Fuel and payload")),
@@ -1172,12 +1175,19 @@ test("Sender: why the cockpit set-up didn't load the fuel and payload, on their 
   s.setup.state = "Cockpit set-up waits for the avionics' power";
   assert.equal(why(), null);
   assert.equal(s.page.get().later, "Will be loaded with the cockpit set-up");
-  // Left alone, back where the flight flown began: why, and the tap.
+  // Left alone, back where the flight flown began: why, and the tap, while
+  // the page has that button.
   s.setup.state =
     "Cockpit left as it is: Aa - Bb starts near where the aircraft took off. Tap Set up the cockpit now to set it up";
+  s.canSetUpNow = () => true;
   assert.equal(
     why(),
     "Not loaded by the cockpit set-up: Aa - Bb starts near where the aircraft took off. Tap Set up the cockpit now to set it up",
+  );
+  s.canSetUpNow = () => false;
+  assert.equal(
+    why(),
+    "Not loaded by the cockpit set-up: Aa - Bb starts near where the aircraft took off",
   );
   s.setup.state = "";
   // Sent with a tap, which sets up too: nothing more to say.
