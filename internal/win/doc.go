@@ -6,6 +6,6 @@
 // or MSFS runs as administrator, watching MSFS's process, the known
 // folders and long and final paths, start at logon, who else may change
 // a file or folder by its owner and access list, the Windows session of
-// a local TCP connection's process, and opening files and URLs. It uses
-// plain Win32 calls, without cgo.
+// a local TCP connection's process, the processes' open UDP ports, and
+// opening files and URLs. It uses plain Win32 calls, without cgo.
 package win

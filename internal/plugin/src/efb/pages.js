@@ -177,10 +177,12 @@
    * when the pilot has set it by hand. next, whether the page says what to
    * do for the next route, see nextRouteHtml. status, page, steps and taxi
    * are the Sender's, sent, whether the avionics have the newest route, for
-   * this flight, failing, whether SkyDemonConnect doesn't answer, setup what
+   * this flight, counts, whether that is one for it, see Sender.counts,
+   * skyDemon, that SkyDemon isn't connected, "" for nothing,
+   * failing, whether SkyDemonConnect doesn't answer, setup what
    * the set-up did or does, see SkyDemonConnectView.setupShown, and of what
    * it is, see Sender.setupOf.
-   * @param {{ status: string, sent: boolean, failing: boolean, taxi: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
+   * @param {{ status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
    * @returns {{ mark: string, text: string, note: string, quiet?: boolean }}
    */
   function statusOf(s) {
@@ -201,6 +203,13 @@
     // same, or the avionics' question, its Route card says.
     if (steps && !steps.away) {
       return stepOf(steps, steps.short);
+    }
+    // Not over a route to send or load, whose button isn't on the page
+    // Flight, shown while taxiing; over one that is none for this flight,
+    // as the page said at the stand.
+    const { send, asked, loading } = s.page;
+    if (s.skyDemon && !asked && !loading && !(send && s.counts)) {
+      return { mark: "warn", text: s.skyDemon, note: "" };
     }
     // A route to send or load, or a tap that asked for it, or the
     // avionics' question.

@@ -183,9 +183,10 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/win`: the Windows helpers: boxes, the hidden windows, their
   timers, the notification area icon, its menu and icons, the single
   instance, the console, MSFS's process, opening files and URLs,
-  the process list, the session of a connection or a process
-  (`ConnSession`, `ProcessIDSession`), and a path's short, long and final
-  forms (`ShortPath`, `LongPath`, `FinalPath`).
+  the process list, the processes' UDP ports (`UDPProcesses`), the session
+  of a connection or a process (`ConnSession`, `ProcessIDSession`), and a
+  path's short, long and final forms (`ShortPath`, `LongPath`,
+  `FinalPath`).
 - `internal/zipfiles`: the command that writes the release zip the same
   each time.
 - `internal/zipname`: checks the names of a zip's entries for Windows.

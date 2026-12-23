@@ -142,6 +142,11 @@ class World {
       fis: (fis) => {
         this.server.fis = fis;
       },
+      // Tells text of a SkyDemon that isn't connected, "" once it is: of
+      // the scripted stand-in alone.
+      notConnected: (text) => {
+        this.server.notConnected = text;
+      },
       // The cruise measured it was handed, by the scripted stand-in alone.
       measured: () => this.server.measured,
       asked: (who) => this.asked(who),

@@ -112,6 +112,10 @@ type serverLink struct {
 	// window is the window of the EFB app's page in the PC's browser, nil
 	// for none. Set before the route server is made.
 	window *pageWindow
+	// notConnected is what the EFB app is told of a SkyDemon that isn't
+	// connected, see routeserver.Config.NotConnected, nil for nothing.
+	// Set before the route server is made.
+	notConnected func() string
 	// work is the forms being opened, and the plans being saved, for the
 	// tray.
 	work background.Work

@@ -120,13 +120,14 @@ class Scripted {
     // unreadable: its answers with the route can't be read, see garble.
     // simFlight: the flight the sim runs, as it counts them. fis: its
     // answer with openAIP's FIS where the aircraft flies, null without a
-    // key.
+    // key. notConnected: what it tells of a SkyDemon that isn't connected.
     this.up = true;
     this.route = null;
     this.reason = "";
     this.unreadable = false;
     this.simFlight = 1;
     this.fis = null;
+    this.notConnected = "";
     // The cruise measured it was handed, each aircraft.Measured's JSON.
     this.measured = [];
     // What it would log of the scripts' own errors, each once: those
@@ -233,6 +234,7 @@ class Scripted {
       cockpitSetup: true,
       simFlight: this.simFlight,
       version: "v0.0.0-sim",
+      notConnected: this.notConnected,
     };
     const route = this.route;
     if (query.get("client") !== "efb") {

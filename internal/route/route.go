@@ -287,6 +287,11 @@ type Told struct {
 	// efbwindow.Window: "", left out, without one. The route server sets
 	// it with each answer, as Follows.
 	Window string `json:"window,omitempty"`
+	// NotConnected is, for the EFB app, what its page shows as the
+	// aircraft taxies out while the SkyDemon running on this PC isn't
+	// connected: "", left out, for nothing, also where that isn't known.
+	// The route server sets it with each answer, as Follows.
+	NotConnected string `json:"notConnected,omitempty"`
 }
 
 // Route is a route as the plugin takes it.

@@ -72,6 +72,28 @@ func sharedGDL90Port(to []netip.AddrPort) []netip.AddrPort {
 	return out
 }
 
+// PortsHere are the ports of this PC that the positions go to, GDL90's
+// with them while it is on: none while they go to other devices only.
+func (f *Feed) PortsHere() []uint16 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	dests := f.targets
+	if f.gdl90 {
+		dests = slices.Concat(dests, GDL90Targets(dests))
+	}
+
+	var ports []uint16
+
+	for _, t := range dests {
+		if t.Addr().IsLoopback() && !slices.Contains(ports, t.Port()) {
+			ports = append(ports, t.Port())
+		}
+	}
+
+	return ports
+}
+
 // tellGDL90Locked returns the line for the log on GDL90, that it is off,
 // or where it goes and which targets it leaves out, or that it goes to
 // none, as each is at its port; "" without UDP, or when the log said so

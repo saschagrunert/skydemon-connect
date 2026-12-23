@@ -1570,7 +1570,8 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
    * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
-   * routeChosen, notices, simFlight, weather, wanted, version, window },
+   * routeChosen, notices, simFlight, weather, wanted, version, window,
+   * notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -1594,7 +1595,9 @@
    * what the pilot tapped for it on the EFB app's page, see wantedOf, null
    * for nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", ""
    * for none; window, for the EFB app, that a window of its page is open
-   * in the PC's browser, "" for none, see WindowFeed. A route that can't
+   * in the PC's browser, "" for none, see WindowFeed; notConnected, for
+   * the EFB app, what its page shows as the aircraft taxies out while
+   * SkyDemon isn't connected, "" for nothing. A route that can't
    * be read throws, also JSON that isn't one, of two points or more, which
    * the scripts would otherwise fail on at each answer, unsaid.
    */
@@ -1652,6 +1655,7 @@
       wanted: wantedOf(from.wanted),
       version: textOf(from.version),
       window: textOf(from.window),
+      notConnected: textOf(from.notConnected),
     };
   }
 

@@ -1169,7 +1169,8 @@
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads,
    * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
-   * routeChosen, notices, simFlight, weather, wanted, version, window },
+   * routeChosen, notices, simFlight, weather, wanted, version, window,
+   * notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
@@ -1193,7 +1194,9 @@
    * what the pilot tapped for it on the EFB app's page, see wantedOf, null
    * for nothing; version, SkyDemonConnect's, e.g. "v0.9.1-31-gbcaddc6", ""
    * for none; window, for the EFB app, that a window of its page is open
-   * in the PC's browser, "" for none, see WindowFeed. A route that can't
+   * in the PC's browser, "" for none, see WindowFeed; notConnected, for
+   * the EFB app, what its page shows as the aircraft taxies out while
+   * SkyDemon isn't connected, "" for nothing. A route that can't
    * be read throws, also JSON that isn't one, of two points or more, which
    * the scripts would otherwise fail on at each answer, unsaid.
    */
@@ -1251,6 +1254,7 @@
       wanted: wantedOf(from.wanted),
       version: textOf(from.version),
       window: textOf(from.window),
+      notConnected: textOf(from.notConnected),
     };
   }
 
@@ -3353,6 +3357,7 @@
     "formRevision",
     "version",
     "window",
+    "notConnected",
   ];
 
   /**
@@ -20468,6 +20473,15 @@
   }
 
   /**
+   * A subject of what the page shows, null until there is something.
+   * @template T
+   * @returns {Subject<T | null>}
+   */
+  function emptySubject() {
+    return /** @type {Subject<T | null>} */ (sdk.Subject.create(null));
+  }
+
+  /**
    * Asks SkyDemonConnect for routes, sends them to the avionics and loads
    * their fuel and payload. What it knows is for the app's page.
    */
@@ -20487,9 +20501,8 @@
       // sent: whether the newest route went to the avionics.
       this.sent = sdk.Subject.create(false);
       // details: the newest route as the page shows it, null without.
-      this.details = /** @type {Subject<RouteDetails | null>} */ (
-        sdk.Subject.create(null)
-      );
+      /** @type {Subject<RouteDetails | null>} */
+      this.details = emptySubject();
       this.canLoad = sdk.Subject.create(false);
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, its dot in loadMark, and what the aircraft weighs then
@@ -20555,15 +20568,13 @@
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
       );
-      this.live = /** @type {Subject<Live | null>} */ (
-        sdk.Subject.create(null)
-      );
+      /** @type {Subject<Live | null>} */
+      this.live = emptySubject();
       // log is the pilot log by the avionics' flight plan, null while that
       // is the route as loaded, see PlanLog; planTold what the route plugin
       // told of it last, and when it was last heard.
-      this.log = /** @type {Subject<RouteDetails | null>} */ (
-        sdk.Subject.create(null)
-      );
+      /** @type {Subject<RouteDetails | null>} */
+      this.log = emptySubject();
       this.planLog = new PlanLog();
       this.planTold = { text: "", at: 0 };
       this.times = sdk.Subject.create(this.tracker.times);
@@ -20712,6 +20723,11 @@
       // Load said, see dropLoadSaid.
       this.loadTurn = 0;
       this.taxiStatus = sdk.Subject.create("");
+      // notConnected: what SkyDemonConnect's answer read last says of a
+      // SkyDemon that isn't connected, "" for nothing; skyDemonStatus is
+      // that while the aircraft taxies out, for the page, see tick.
+      this.notConnected = "";
+      this.skyDemonStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
       // one, for another airport: only sent near its start. startedAt is
       // when the flight started; first, that no route was seen yet.
@@ -21033,6 +21049,15 @@
             this.timesShown = times;
             this.times.set(Object.assign({}, t.times));
           }
+          // Off blocks before the takeoff, an engine running: too late to
+          // tell of after it.
+          const { offBlocks, takeoff } = t.times;
+          const { prev } = this.tracker.blocks;
+          this.skyDemonStatus.set(
+            prev && prev.running && offBlocks !== null && takeoff === null
+              ? this.notConnected
+              : "",
+          );
           this.checkTaxi();
           this.dropLoadSaid();
           this.nameLanding();
@@ -22753,6 +22778,31 @@
       }
     }
 
+    /**
+     * Whether MSFS restarted the flight, by the number of the sim's flight
+     * in the answer, null for none. It passes no menu, loading or briefing:
+     * the flight is left, as by tick, and the next poll starts a new one,
+     * as one started through the menu, which takes the notices.
+     * @param {number | null} simFlight
+     */
+    restarted(simFlight) {
+      if (simRestarted(this.simFlight, simFlight)) {
+        console.log(
+          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
+            simFlight +
+            " after " +
+            this.simFlight +
+            ": a new flight",
+        );
+        this.leaveFlight();
+        return true;
+      }
+      if (simFlight !== null) {
+        this.simFlight = simFlight;
+      }
+      return false;
+    }
+
     /** Asks for the route once, in a flight, and returns when to ask again. */
     async pollOnce() {
       if (!inFlight()) {
@@ -22843,26 +22893,13 @@
       }
       this.unreadable = false;
       this.connectVersion.set(answer.version);
+      this.notConnected = answer.notConnected;
       // The flight was left meanwhile: the next poll says so.
       if (this.flight !== flight || !inFlight()) {
         return POLL_MS;
       }
-      // MSFS restarted the flight, which passes no menu, loading or
-      // briefing: it is left, as by tick, and the next poll starts a new
-      // one, as one started through the menu, which takes the notices.
-      if (simRestarted(this.simFlight, answer.simFlight)) {
-        console.log(
-          "[SkyDemonConnect] the sim restarted the flight, as its flight " +
-            answer.simFlight +
-            " after " +
-            this.simFlight +
-            ": a new flight",
-        );
-        this.leaveFlight();
+      if (this.restarted(answer.simFlight)) {
         return 0;
-      }
-      if (answer.simFlight !== null) {
-        this.simFlight = answer.simFlight;
       }
       // Told back at once, by a poll right after this one: shown only to
       // be told again, e.g. as the flight is left, it would show twice.
@@ -23079,6 +23116,7 @@
       this.resendId = null;
       this.setupHeld = null;
       this.taxiStatus.set("");
+      this.skyDemonStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
       // The next flight counts its failed requests anew, see startFlight,
@@ -23186,6 +23224,8 @@
         console.error("[SkyDemonConnect] unreadable route: " + errorText(e));
       }
       this.unreadable = true;
+      // Not known anymore, and it would hide that the answer can't be read.
+      this.notConnected = "";
       // Send to avionics goes, and with it the notification that says to
       // tap it, offered again once one can be read, see offerAgain.
       this.withdraw();
@@ -28372,10 +28412,12 @@
    * when the pilot has set it by hand. next, whether the page says what to
    * do for the next route, see nextRouteHtml. status, page, steps and taxi
    * are the Sender's, sent, whether the avionics have the newest route, for
-   * this flight, failing, whether SkyDemonConnect doesn't answer, setup what
+   * this flight, counts, whether that is one for it, see Sender.counts,
+   * skyDemon, that SkyDemon isn't connected, "" for nothing,
+   * failing, whether SkyDemonConnect doesn't answer, setup what
    * the set-up did or does, see SkyDemonConnectView.setupShown, and of what
    * it is, see Sender.setupOf.
-   * @param {{ status: string, sent: boolean, failing: boolean, taxi: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
+   * @param {{ status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
    * @returns {{ mark: string, text: string, note: string, quiet?: boolean }}
    */
   function statusOf(s) {
@@ -28396,6 +28438,13 @@
     // same, or the avionics' question, its Route card says.
     if (steps && !steps.away) {
       return stepOf(steps, steps.short);
+    }
+    // Not over a route to send or load, whose button isn't on the page
+    // Flight, shown while taxiing; over one that is none for this flight,
+    // as the page said at the stand.
+    const { send, asked, loading } = s.page;
+    if (s.skyDemon && !asked && !loading && !(send && s.counts)) {
+      return { mark: "warn", text: s.skyDemon, note: "" };
     }
     // A route to send or load, or a tap that asked for it, or the
     // avionics' question.
@@ -30276,6 +30325,7 @@
           sender.status,
           sender.sent,
           sender.taxiStatus,
+          sender.skyDemonStatus,
           sender.canSend,
           sender.setupStatus,
           sender.setupState,
@@ -30689,11 +30739,14 @@
       // Not the green of a route sent for the flight before.
       const sent = s.sent.get() && (!s.route || s.counts(s.route));
       const next = this.nextRoute();
+      const skyDemon = s.skyDemonStatus.get();
       const line = statusOf({
         status,
         sent,
+        counts: s.counts(s.route),
         failing: s.failing !== null,
         taxi: s.taxiStatus.get(),
+        skyDemon,
         // Checked as it taxied out, that check tells of the loads.
         page: s.taxiChecked ? Object.assign({}, page, { load: null }) : page,
         steps: s.steps.get(),
@@ -30702,9 +30755,10 @@
         next: !!next && next.text !== "",
       });
       // A triangle where the pilot has something to do on the page a tap
-      // opens.
+      // opens, not in SkyDemon.
       const more =
         this.shownPage !== "cockpit" &&
+        line.text !== skyDemon &&
         (line.mark === "warn" || line.mark === "busy");
       this.html("statusBar", statusLineHtml(line, more));
       this.refs.statusBar.instance.classList.toggle(

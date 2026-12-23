@@ -228,6 +228,7 @@ func linksOf(
 	links.server.simFlight = f.SimFlight
 	links.server.weather = f
 	links.server.window = newPageWindow(l, links.problems)
+	links.server.notConnected = newSkyDemonWatch(appDir(), f.PortsHere, f.Flight, l).notConnected
 
 	return links, func() {
 		ended.Store(true)

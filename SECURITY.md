@@ -92,6 +92,11 @@ release, so please check with the latest one.
   in your flights, by the aircraft's name in the sim, in `measured.json`,
   and when the MSFS started that the EFB page's window last opened for,
   in `efb-window.txt`.
+- In a flight, while it sends to this PC, it reads Windows' lists of the
+  processes running and of their open UDP ports, every 5 seconds at most,
+  for the EFB app to tell that SkyDemon isn't connected. It opens no
+  process, and keeps SkyDemon's port and process name alone, in
+  `skydemon-port.txt` in the same folder.
 - Only with an openAIP API key set up, it asks openAIP for the data of
   the countries the route's points are in, and for the FIS sectors of
   the countries near an airport whose FIS the cockpit set-up asks it

@@ -65,7 +65,7 @@ const (
 
 var (
 	errNoSession         = errors.New("no session")
-	errTableKeepsGrowing = errors.New("TCP table keeps growing")
+	errTableKeepsGrowing = errors.New("table keeps growing")
 )
 
 // ConnSession is the process at the other end of the TCP connection from
@@ -87,7 +87,8 @@ func ConnSession(local, remote netip.AddrPort) (uint32, uint32, error) {
 		family = syscall.AF_INET6
 	}
 
-	table, err := tcpTable(family)
+	table, err := ownerTable(procGetExtendedTCPTable, family,
+		tcpTableOwnerPIDConnections, tcp6RowLen)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -208,16 +209,17 @@ func ProcessIDSession(pid uint32) (uint32, error) {
 	return session, nil
 }
 
-// tcpTable is GetExtendedTcpTable's table of the connections of the address
-// family and their processes.
-func tcpTable(family uintptr) ([]byte, error) {
-	size := uint32(tcpCountLen + tableRows*tcp6RowLen)
+// ownerTable is the table that proc, GetExtendedTcpTable or its twin of
+// UDP, gives of the address family and their processes, of class, with
+// room at first for a few rows of rowLen, the longer of its two families'.
+func ownerTable(proc *syscall.LazyProc, family, class uintptr, rowLen uint32) ([]byte, error) {
+	size := tcpCountLen + tableRows*rowLen
 
 	for range maxTableTries {
 		buf := make([]byte, size)
 
-		r, _, _ := procGetExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])),
-			uintptr(unsafe.Pointer(&size)), 0, family, tcpTableOwnerPIDConnections, 0)
+		r, _, _ := proc.Call(uintptr(unsafe.Pointer(&buf[0])),
+			uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
 
 		errno := syscall.Errno(r)
 		if errno == 0 {
@@ -227,11 +229,11 @@ func tcpTable(family uintptr) ([]byte, error) {
 		// Else size is what it takes now, and a few rows more for those
 		// opened before the next try, e.g. on a busy PC.
 		if errno != errInsufficientBuffer {
-			return nil, fmt.Errorf("TCP table: %w", errno)
+			return nil, fmt.Errorf("%s: %w", proc.Name, errno)
 		}
 
-		size += tableSlack * tcp6RowLen
+		size += tableSlack * rowLen
 	}
 
-	return nil, errTableKeepsGrowing
+	return nil, fmt.Errorf("%s: %w", proc.Name, errTableKeepsGrowing)
 }

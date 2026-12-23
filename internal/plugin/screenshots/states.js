@@ -910,6 +910,22 @@
         sender.refreshPage();
       },
     },
+    // Taxiing out too, all as planned, but SkyDemon not connected.
+    "not-connected": {
+      widths: [1280],
+      simVars: Object.assign({}, AIRCRAFT, {
+        "FUEL TOTAL QUANTITY": 140 / LITRES_PER_GALLON,
+      }),
+      async setup(app) {
+        const { sender } = app;
+        await sentAtStart(app);
+        track(app, TAXI_OUT);
+        sender.skyDemonStatus.set(
+          "SkyDemon isn't connected: Go Flying, Connect to X-Plane",
+        );
+        sender.refreshPage();
+      },
+    },
     // At the flight's start on the ground at EDDK, the newest route,
     // saved before it, starting 5.6 NM away: no route for this flight,
     // named by EDDK in the pilot log, the cockpit set up for EDDK alone,

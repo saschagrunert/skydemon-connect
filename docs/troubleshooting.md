@@ -601,6 +601,15 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Tap **Load fuel and payload**, or change the route's.
   [Why](rules.md#before-takeoff)
 
+- `SkyDemon isn't connected: Go Flying, Connect to X-Plane`,
+  `SkyDemon isn't connected: Go Flying, GDL90 Compatible`
+
+  SkyDemon runs on this PC, but gets no position: connect it as the line
+  says, the way it was connected last, and the line goes within seconds.
+  Leave it if you fly with SkyDemon on a tablet: it goes with the takeoff
+  and stays away until you connect SkyDemon on this PC again.
+  [Why](rules.md#the-efb-apps-page)
+
 - `Fuel and payload can only be loaded on the ground`,
   `This aircraft has no tanks or seats to load SkyDemon's into`
 
@@ -1335,6 +1344,15 @@ What each line means is in
 
   Nothing to do: you changed the flight plan there, or loaded a route
   since. [Why](efb.md#the-avionics-flight-plan)
+
+- `skydemon: SkyDemon.exe listens on UDP port 49002`,
+  `skydemon: SkyDemon.exe doesn't listen on UDP port 49002 or 4000 …`,
+  `skydemon: flown without SkyDemon: not told of until it listens`,
+  `skydemon: no SkyDemon runs on this PC`
+
+  Whether the SkyDemon on this PC is connected, for the EFB app's page.
+  Report the last while SkyDemon runs, or the first while it isn't
+  connected.
 
 - `route: the EFB's cockpit set-up: …`, `gdl90: weather: lookups: …`
 

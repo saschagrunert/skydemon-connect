@@ -2782,6 +2782,13 @@ test("view: the status line, amber where something is wrong, a triangle where th
   sender.taxiStatus.set("Before takeoff: <x>");
   assert.equal(text(), "|Before takeoff: &lt;x&gt;|");
   assert.ok(more() && bar.classes.has("sdc-bad"));
+  // Nothing to do on the Cockpit page where SkyDemon isn't connected.
+  sender.taxiStatus.set("");
+  sender.skyDemonStatus.set("SkyDemon isn't connected: <x>");
+  assert.match(text(), /^\|SkyDemon isn.*t connected: &lt;x&gt;\|$/);
+  assert.ok(!more() && bar.classes.has("sdc-bad"));
+  sender.skyDemonStatus.set("");
+  sender.taxiStatus.set("Before takeoff: <x>");
   // On the page it opens, no triangle.
   bar.listeners.click();
   assert.ok(!more() && bar.classes.has("sdc-bad"));
@@ -2837,8 +2844,10 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
         {
           status: "Handed to the avionics at 14:31Z",
           sent: true,
+          counts: true,
           failing: false,
           taxi: "",
+          skyDemon: "",
           page: pageState({}),
           steps: null,
           setup: { summary: "", warn: false, waiting: true, arrival: false },
@@ -2898,6 +2907,26 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
   all.taxi = "";
   all.status = "Not sent: a new route";
   assert.equal(of(all), "busy|Turn on the battery|Step 3 of 5");
+  // SkyDemon not connected: not over a route to send, the avionics'
+  // question or what a tap does, but over a route for another flight, and
+  // over what was loaded in part.
+  all.steps = null;
+  all.skyDemon = "SkyDemon isn't connected";
+  for (const page of [{ send: true }, { asked: true }, { loading: true }]) {
+    assert.equal(
+      of(Object.assign({}, all, { page: pageState(page) })),
+      "busy|Not sent: a new route|",
+    );
+  }
+  assert.equal(
+    of(Object.assign({}, all, { counts: false })),
+    "warn|SkyDemon isn't connected|",
+  );
+  assert.equal(
+    of({ skyDemon: all.skyDemon, status: "EDKB-EDFE loaded without 2 points" }),
+    "warn|SkyDemon isn't connected|",
+  );
+  all.skyDemon = "";
   // On the way to its start, what happened to the route.
   all.steps = step(1, "At its start", "Not at the route's start");
   assert.equal(of(all), "busy|Not sent: a new route|");
