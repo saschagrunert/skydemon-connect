@@ -438,9 +438,10 @@ type roundTrip struct {
 	aircraft  route.Aircraft
 	profile   route.Profile
 	cruise    route.CruiseEntry
-	climbKt   float64
-	ceiling   int
-	seats     int
+	// climbKt and descentKt are indicated airspeeds.
+	climbKt, descentKt float64
+	ceiling            int
+	seats              int
 }
 
 // The file is SkyDemon's XML, with a byte order mark and Windows' line
@@ -463,14 +464,14 @@ func TestRoundTrip(t *testing.T) {
 				FuelKgPerL: 0.72,
 			},
 			route.CruiseEntry{LevelFt: 6000, Kt: 120, Burn: 32.18},
-			74, 10000, 4,
+			74, 107.14, 10000, 4,
 		},
 		{
 			"diesel", dieselJSON, nil,
 			route.Aircraft{Name: "Test Diesel", Registration: "DEXXY", Type: "DA40"},
 			route.Profile{EmptyKg: 816.47, MaxKg: 1149.86, FuelCapacity: 151.42, FuelKgPerL: 0.80},
 			route.CruiseEntry{LevelFt: 2000},
-			0, 10000, 0,
+			0, 0, 10000, 0,
 		},
 		{
 			"turboprop", turbineJSON, nil,
@@ -480,7 +481,7 @@ func TestRoundTrip(t *testing.T) {
 				FuelKgPerL: 0.80,
 			},
 			route.CruiseEntry{LevelFt: 25000, Kt: 260, Burn: 227.13},
-			124, 25000, 2,
+			124, 173.33, 25000, 2,
 		},
 	} {
 		p := aircraft.New(parse(t, tc.js), tc.equipment)
@@ -532,8 +533,8 @@ func (tc *roundTrip) checkProfile(t *testing.T, r *flightplan.Route) {
 	}
 }
 
-// checkPerformance checks perf against the cruise, the climb speed and
-// the defaults.
+// checkPerformance checks perf against the cruise, the climb's and the
+// descent's speeds and the defaults.
 func (tc *roundTrip) checkPerformance(t *testing.T, perf *flightplan.Performance) {
 	t.Helper()
 
@@ -547,7 +548,7 @@ func (tc *roundTrip) checkPerformance(t *testing.T, perf *flightplan.Performance
 
 	if perf.ClimbKIAS != tc.climbKt || perf.ClimbFpm != 500 || perf.ClimbFpmCeiling != 100 ||
 		!near(perf.ClimbBurn, tc.cruise.Burn*1.25) || perf.DescentFpm != 500 ||
-		perf.DescentKIAS != tc.cruise.Kt || !near(perf.DescentBurn, tc.cruise.Burn) ||
+		!near(perf.DescentKIAS, tc.descentKt) || !near(perf.DescentBurn, tc.cruise.Burn) ||
 		perf.CeilingFt != tc.ceiling || !near(perf.TaxiFuel, 7.57) {
 		t.Errorf("%s: performance %+v", tc.name, perf)
 	}

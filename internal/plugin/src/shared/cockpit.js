@@ -513,14 +513,7 @@
       // route they were last asked for, "" before, arrivalRoute that
       // route, null before, and arrivalAir whether in the air, or landed
       // on the way to its end: see arrive and arrivalOf.
-      /** @type {Set<string>} */
-      this.arrivals = new Set();
-      /** @type {Map<string, number>} */
-      this.arrivalFails = new Map();
-      this.arrivalFor = "";
-      /** @type {ServerRoute | null} */
-      this.arrivalRoute = null;
-      this.arrivalAir = false;
+      this.nextFlight();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
@@ -841,12 +834,16 @@
      * with the engines running, see Blocks.flightTakeoff: its
      * destination is preset anew, also one reached before in this
      * flight of the sim's. Not at a landing alone, e.g. a touch and go,
-     * after which the flight goes on.
+     * after which the flight goes on. Also as the sim's flight starts, see
+     * reset.
      */
     nextFlight() {
+      /** @type {Set<string>} */
       this.arrivals = new Set();
+      /** @type {Map<string, number>} */
       this.arrivalFails = new Map();
       this.arrivalFor = "";
+      /** @type {ServerRoute | null} */
       this.arrivalRoute = null;
       this.arrivalAir = false;
     }
@@ -1672,17 +1669,9 @@
      * @returns {SetupTold}
      */
     tellMore(base, lines, parts, failed, route) {
-      const summary = setupSummary(parts, failed, base.again);
-      const same = summary === base.summary;
-      /** @type {SetupTold} */
-      const told = Object.assign({}, base, {
-        summary,
-        lines,
-        ok: failed.length === 0,
-        route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
+      const again = setupTold(route, lines, parts, failed, base.again);
+      const same = again.summary === base.summary;
+      const told = Object.assign({}, base, again, {
         sim: same && base.sim,
         late: true,
         same,
@@ -2428,31 +2417,11 @@
     tellSetUp(d, reads, load) {
       const { steps, own } = d;
       const route = d.w.route;
-      /** @type {string[]} */
-      const lines = [];
-      /** @type {string[]} */
-      const failed = [];
-      // The lines of what the aircraft didn't take, logged as errors.
-      const bad = new Set();
-      for (const [i, s] of steps.entries()) {
-        const r = reads[i];
-        const line = readStep(s, d.now, r.got);
-        s.side = r.side;
-        if (s.result === "not") {
-          failed.push(s.label);
-          bad.add(line);
-        }
-        if (line) {
-          lines.push(line);
-        }
-      }
+      const { lines, failed, bad } = readSteps(steps, d.now, reads);
       const loads = this.loadLines(d.plan, load);
-      lines.push(...loads.lines);
-      loads.bad.forEach((line) => bad.add(line));
       if (load && !load.ok) {
         failed.push("LOAD");
       }
-      const loaded = !!load && load.ok;
       // For the airport alone, which and why first, e.g. "For EDDS,
       // without a route: your newest route starts 120 NM away". With a tap
       // of its own, that and when, which tells it from the one before.
@@ -2460,27 +2429,13 @@
         d.alone || (d.w.why || "").startsWith(SET_UP_TAPPED)
           ? [this.armedLine(d.w).slice(1)].filter(Boolean)
           : [];
-      const all = head.concat(lines, own.lines, d.skipped);
-      for (const line of all) {
-        console[bad.has(line) ? "error" : "log"](
-          "[SkyDemonConnect] cockpit set-up: " + line,
-        );
-      }
-      const parts = summaryParts(steps, loaded, route);
-      /** @type {SetupTold} */
-      const told = {
-        summary: setupSummary(parts, failed),
-        lines: all,
-        ok: failed.length === 0,
+      const told = setupTold(
         route,
-        parts,
+        head.concat(lines, loads.lines, own.lines, d.skipped),
+        summaryParts(steps, !!load && load.ok, route),
         failed,
-        later: Promise.resolve(null),
-      };
-      this.state = setupDoneText(told);
-      this.done = true;
-      this.latest = told;
-      this.toldLast = told;
+      );
+      this.tell(told, bad.concat(loads.bad));
       this.applied = {
         steps: new Map(steps.concat(own.steps).map((st) => [st.key, st])),
         departure: d.w.departure,
@@ -2495,6 +2450,24 @@
       // The aircraft's own from before it are none since.
       this.booted = new Map();
       return told;
+    }
+
+    /**
+     * Tells told, what a set-up, or a set again, did: its lines in the
+     * log, those of bad as errors, and in state.
+     * @param {SetupTold} told
+     * @param {string[]} bad
+     */
+    tell(told, bad) {
+      for (const line of told.lines) {
+        console[bad.includes(line) ? "error" : "log"](
+          "[SkyDemonConnect] cockpit set-up: " + line,
+        );
+      }
+      this.state = setupDoneText(told);
+      this.done = true;
+      this.latest = told;
+      this.toldLast = told;
     }
 
     /**
@@ -2877,46 +2850,12 @@
      * @returns {SetupTold}
      */
     tellAgain(route, steps, kept, now, reads) {
-      /** @type {string[]} */
-      const lines = [];
-      /** @type {string[]} */
-      const failed = [];
-      for (const [i, st] of steps.entries()) {
-        const line = readStep(st, now, reads[i].got);
-        // What a fresh side of a set again after this one compares
-        // with, as attempt's.
-        st.side = reads[i].side;
-        if (st.result === "not") {
-          failed.push(st.label);
-        }
-        if (line) {
-          lines.push(line);
-          console[st.result === "not" ? "error" : "log"](
-            "[SkyDemonConnect] cockpit set-up: " + line,
-          );
-        }
-      }
-      for (const line of kept) {
-        lines.push(line);
-        console.log("[SkyDemonConnect] cockpit set-up: " + line);
-      }
+      const { lines, failed, bad } = readSteps(steps, now, reads);
+      const all = lines.concat(kept);
       const parts = summaryParts(steps, false, route);
-      /** @type {SetupTold} */
-      const told = {
-        summary: setupSummary(parts, failed, true),
-        lines,
-        ok: failed.length === 0,
-        route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        again: true,
-        sim: simOnly(parts, failed, lines),
-      };
-      this.state = setupDoneText(told);
-      this.done = true;
-      this.latest = told;
-      this.toldLast = told;
+      const told = setupTold(route, all, parts, failed, true);
+      told.sim = simOnly(parts, failed, all);
+      this.tell(told, bad);
       return told;
     }
 
@@ -3215,18 +3154,8 @@
         .filter((s) => s.result === "not")
         .map((s) => s.label)
         .concat(base.failed.filter((f) => !labels.includes(f)));
-      /** @type {SetupTold} */
-      const later = {
-        summary: setupSummary(parts, failed, told.again),
-        lines,
-        ok: failed.length === 0,
-        route: base.route,
-        parts,
-        failed,
-        later: Promise.resolve(null),
-        again: told.again,
-        sim: simOnly(parts, failed, lines),
-      };
+      const later = setupTold(base.route, lines, parts, failed, told.again);
+      later.sim = simOnly(parts, failed, lines);
       if (generation === this.generation && this.done) {
         this.state = setupDoneText(later);
         this.toldLast = later;
@@ -3479,18 +3408,16 @@
         if (generation !== this.generation || !current()) {
           return null;
         }
-        const lines = new Map(
-          steps.map((s, i) => [s, readStep(s, now, reads[i].got)]),
-        );
+        const { failed } = readSteps(steps, now, reads);
         // In the arrival's order, COM1's call first.
         const parts = items.map((i) =>
-          i.step ? String(lines.get(i.step)) : String(i.tuned && i.tuned.line),
+          String(i.step ? i.step.shown : i.tuned && i.tuned.line),
         );
         if (qnh) {
           parts.push("QNH " + qnh);
         }
         // As the set-up counts them: one changed meanwhile isn't "not".
-        const ok = !steps.some((s) => s.result === "not");
+        const ok = failed.length === 0;
         const line = ARRIVAL_HEAD + name + ": " + parts.join(", ");
         console[ok ? "log" : "error"](
           "[SkyDemonConnect] cockpit set-up: " + line,

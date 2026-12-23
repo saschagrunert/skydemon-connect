@@ -12,9 +12,9 @@ import (
 )
 
 // PickPath is where the EFB app's POST, with FileHeader and without a
-// body, picks the route of the newest file handed out, by RouteParam and
-// RevisionParam, both needed: see PickRoute. The answer is 204, or why
-// not as text.
+// body, picks the route of the newest file handed out, by
+// formopen.RouteParam and formopen.RevisionParam, both needed: see
+// PickRoute. The answer is 204, or why not as text.
 const PickPath = "/pick-route"
 
 const (
@@ -32,9 +32,9 @@ var ErrTooManyPicks = errors.New(
 	"routes were picked too often in the last hour: pick it in the tray menu, or try again later")
 
 // PickRoute hands out the route of the newest file numbered number, from
-// 1, of the save revision names, see RevisionParam, as the pilot picked
-// it, for client, as the log says: to the avionics, the EFB app, the GTN,
-// the forms and MSFS alike, see source.pick. Or why not, as
+// 1, of the save revision names, see formopen.RevisionParam, as the pilot
+// picked it, for client, as the log says: to the avionics, the EFB app,
+// the GTN, the forms and MSFS alike, see source.pick. Or why not, as
 // OpenVATSIMRoute.
 func (s *Server) PickRoute(client string, number int, revision string) error {
 	s.look()

@@ -109,18 +109,15 @@ const (
 	setupLogWindow = time.Hour
 )
 
-const (
-	// setupEvery is how often the switches may be turned at most, and
-	// setupsPerHour how often in an hour, both together: any MSFS package
-	// can send the request, which writes a file and the log; a pilot taps
-	// far less.
-	setupEvery    = time.Second
-	setupsPerHour = 60
-)
+// setupsPerHour is how often the switches may be turned in an hour at
+// most, both together: any MSFS package can send the request, which
+// writes a file and the log; a pilot taps far less. One right after the
+// other is fine: a pilot turns both, and the EFB app sends the taps in
+// the browser's window together.
+const setupsPerHour = 60
 
 // ErrTooManySetups is why the switch wasn't turned once it was
-// setupsPerHour times in the last hour; within setupEvery of the last,
-// pace.ErrTooSoon is.
+// setupsPerHour times in the last hour.
 var ErrTooManySetups = errors.New(
 	"the cockpit set-up was switched too often in the last hour: try again later")
 
@@ -155,9 +152,8 @@ func (s *Server) setupState() SetupState {
 // setSetup turns the cockpit set-up on or off for a POST with FileHeader,
 // as its SetupParam says, "1" or "0", or, without one, the fuel and
 // payload in it, as its SetupLoadsParam does, and answers SetupState's
-// JSON, or why not as text: another value, or none, 400; within
-// setupEvery of the last, or beyond setupsPerHour, 429; the Setup's
-// error, 500.
+// JSON, or why not as text: another value, or none, 400; beyond
+// setupsPerHour, 429; the Setup's error, 500.
 func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 	setup, param, what := s.cfg.Setup, SetupParam, "the cockpit set-up"
 
@@ -179,7 +175,7 @@ func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := s.setups.Start(setupEvery, setupsPerHour, ErrTooManySetups)
+	_, err := s.setups.Start(0, setupsPerHour, ErrTooManySetups)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 

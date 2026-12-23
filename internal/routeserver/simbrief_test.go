@@ -121,7 +121,7 @@ func TestSimBriefOpens(t *testing.T) {
 		}
 
 		err := s.OpenSimBriefRoute("the tray", 0, "")
-		if !errors.Is(err, routeserver.ErrJustOpened) {
+		if !errors.Is(err, formopen.ErrJustOpened) {
 			t.Errorf("tray: %v", err)
 		}
 
@@ -175,7 +175,7 @@ func TestSimBriefUnits(t *testing.T) {
 	}
 
 	err = s.OpenSimBriefRoute("the tray", 0, "")
-	if !errors.Is(err, routeserver.ErrJustOpened) {
+	if !errors.Is(err, formopen.ErrJustOpened) {
 		t.Errorf("again: %v", err)
 	}
 }
@@ -303,7 +303,7 @@ func TestSimBriefAirframeNamed(t *testing.T) {
 	}
 
 	err = s.OpenSimBriefRoute("the tray", 0, "")
-	if !errors.Is(err, routeserver.ErrJustOpened) {
+	if !errors.Is(err, formopen.ErrJustOpened) {
 		t.Errorf("again: %v", err)
 	}
 
@@ -514,7 +514,7 @@ func TestSimBriefBeingOpened(t *testing.T) {
 		<-started
 
 		err := tc.first(s, "the EFB")
-		if !errors.Is(err, routeserver.ErrBeingOpened) {
+		if !errors.Is(err, formopen.ErrBeingOpened) {
 			t.Errorf("%s while it opens: %v", tc.name, err)
 		}
 

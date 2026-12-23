@@ -2,40 +2,12 @@ package exexml
 
 import (
 	"bytes"
-	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
 )
-
-// The command line reads back as the options it was made of.
-func FuzzCommandLine(f *testing.F) {
-	for _, seed := range [][2]string{
-		{"-udp=auto", "-name=My Sim"},
-		{"", `-name=a"b`},
-		{`-name=a\ b\`, `\\"`},
-		{"\t", `"\"`},
-	} {
-		f.Add(seed[0], seed[1])
-	}
-
-	f.Fuzz(func(t *testing.T, a, b string) {
-		// Options come from os.Args, which Windows gives as UTF-16: valid
-		// UTF-8 once Go converted them, and without NUL.
-		if !utf8.ValidString(a) || !utf8.ValidString(b) || strings.ContainsRune(a+b, 0) {
-			t.Skip("not an option Windows can pass")
-		}
-
-		args := []string{a, b}
-
-		got := SplitArgs(commandLine(args))
-		if want := append([]string{autoArg}, args...); !slices.Equal(got, want) {
-			t.Errorf("%q reads back as %q, want %q", commandLine(args), got, want)
-		}
-	})
-}
 
 // Adding our entry to any file makes it ours, and removing it gives back
 // the file without it, byte for byte.
@@ -60,12 +32,12 @@ func FuzzAddRemove(f *testing.F) {
 			t.Skip("not a path")
 		}
 
-		out, err := add(doc, exe, autoArg, utf8Plain)
+		out, err := add(doc, exe)
 		if err != nil {
 			return // e.g. no </SimBase.Document>
 		}
 
-		if got := entryState(out, exe, autoArg); got != Ours {
+		if got := entryState(out, exe); got != Ours {
 			t.Fatalf("after add: %v, want Ours:\n%s", got, out)
 		}
 

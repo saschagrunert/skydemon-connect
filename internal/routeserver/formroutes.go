@@ -11,39 +11,28 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 )
 
-// RouteParam, RevisionParam and MaxRoute are formopen's: the route of the
-// newest file a POST to VATSIMPath or SimBriefPath names, the save that
-// offered it, and the highest number it takes. OpeningFor is how long a
-// form being opened holds up the next request for it.
-const (
-	RouteParam    = formopen.RouteParam
-	RevisionParam = formopen.RevisionParam
-	MaxRoute      = formopen.MaxRoute
-	OpeningFor    = formopen.OpeningFor
-)
+// MaxRoute is formopen's, the highest number of a file's route served.
+const MaxRoute = formopen.MaxRoute
 
 // Why a form didn't open: ErrNoRoute and ErrUnreadable, of the route
 // served, which MSFSPlan gives too; ErrStopping, which is also why no
-// import runs and no aircraft is made once the app stops, see Serve; and
-// those of formopen that the plugins' texts name. formopen has the
-// others.
+// import runs and no aircraft is made once the app stops, see Serve.
+// formopen has the others.
 var (
-	ErrNoRoute     = errors.New("no route saved yet")
-	ErrUnreadable  = errors.New("the newest route can't be read")
-	ErrStopping    = errors.New("SkyDemonConnect is stopping")
-	ErrJustOpened  = formopen.ErrJustOpened
-	ErrBeingOpened = formopen.ErrBeingOpened
+	ErrNoRoute    = errors.New("no route saved yet")
+	ErrUnreadable = errors.New("the newest route can't be read")
+	ErrStopping   = errors.New("SkyDemonConnect is stopping")
 )
 
 // OpenVATSIMRoute opens VATSIM's form in the PC's browser, for client, as
 // the log says, filled in with the route of the newest file numbered
-// number, from 1, see RouteParam, 0 for the route handed out: why not,
-// formopen.ErrNoSuchRoute or formopen.ErrRouteSkipped. It doesn't open where
-// the same form opened within formopen.OpenEvery: one corrected in
-// SkyDemon meanwhile, e.g. its registration, opens, and so does another
-// route than the one that opened last. A nonempty revision must match
-// the latest save, see RevisionParam. It may block while the browser
-// starts.
+// number, from 1, see formopen.RouteParam, 0 for the route handed out:
+// why not, formopen.ErrNoSuchRoute or formopen.ErrRouteSkipped. It
+// doesn't open where the same form opened within formopen.OpenEvery: one
+// corrected in SkyDemon meanwhile, e.g. its registration, opens, and so
+// does another route than the one that opened last. A nonempty revision
+// must match the latest save, see formopen.RevisionParam. It may block
+// while the browser starts.
 func (s *Server) OpenVATSIMRoute(client string, number int, revision string) error {
 	return s.forms.Open(formopen.VATSIM, client, number, revision)
 }
@@ -128,7 +117,7 @@ func (s *Server) formRouteOf(number int, revision string) (*formopen.Route, erro
 // newest route, with the names the namer has kept for it, as the route's
 // first answer has them, so that the form has their codes at once, see
 // withKept; else that of the newest file numbered number, see
-// RouteParam, with the names the namers have kept for it, see
+// formopen.RouteParam, with the names the namers have kept for it, see
 // withKeptOf. Or why there is none: ErrNoRoute, a route that can't be
 // read, SkyDemon's folder that can't, errRoutesFolder, formopen.ErrRouteChanged
 // for a revision of an earlier save, or why numbered has none.
@@ -221,8 +210,8 @@ const minFormRoutes = 2
 // in with, see OpenVATSIMRoute, by the sim's airports, for the tray's
 // menu: nil for a file of one, and while no route is served. served is
 // the number of the route the plugins get. The revision goes back with
-// the number picked, see RevisionParam. It never waits, as Status: it
-// tells what was looked up last.
+// the number picked, see formopen.RevisionParam. It never waits, as
+// Status: it tells what was looked up last.
 func (s *Server) FormRoutes() ([]route.FormRoute, int, string) {
 	if s.cfg.Off {
 		return nil, 0, ""
@@ -242,8 +231,8 @@ func (s *Server) FormRoutes() ([]route.FormRoute, int, string) {
 // formRoutesOf are the routes of routes, a file's, the forms can be
 // filled in with, named by the sim's airports among airports at their
 // ends, see airportsName: nil for fewer than two. Those numbered beyond
-// MaxRoute, which RouteParam can't name, are left out: so a file of
-// thousands of routes still answers within MaxProven, each name being
+// MaxRoute, which formopen.RouteParam can't name, are left out: so a file
+// of thousands of routes still answers within MaxProven, each name being
 // of two of the sim's codes of position.MaxIdent at most.
 func formRoutesOf(routes []*loaded, airports []position.Airport) []route.FormRoute {
 	var out []route.FormRoute

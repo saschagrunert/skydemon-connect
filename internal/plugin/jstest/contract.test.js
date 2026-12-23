@@ -3,8 +3,7 @@
 // goes through the G1000 plugin and the EFB app as an answer of
 // SkyDemonConnect's, from the poll on, loaded, shown and sent, behind a
 // Proxy that notes each key they read. They read no key the route lacks,
-// e.g. one misspelt or dropped, and each it has, but those sent for
-// neither on purpose.
+// e.g. one misspelt or dropped, and each it has.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -12,10 +11,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { load, simVar, quietConsole, settle } = require("./load.js");
-
-// Keys sent that neither script reads, by their paths: none, as the route
-// server sends none such.
-const UNREAD = [];
 
 /** The paths of value's keys, e.g. "points.lat", also in arrays. */
 function keyPaths(value, prefix) {
@@ -415,20 +410,10 @@ test("the scripts read only keys of the route, and every one", async () => {
     assert.ok(paths.has(p), p + " is read, but no key of the route");
   }
   for (const p of paths) {
-    if (UNREAD.includes(p)) {
-      assert.ok(!reads.has(p), p + " is read: take it off UNREAD");
-      continue;
-    }
     assert.ok(
       reads.has(p),
-      p + " is read by neither script: read it, or list it in UNREAD",
+      p + " is read by neither script: read it, or don't send it",
     );
-  }
-});
-
-test("the keys left unread are sent", () => {
-  for (const p of UNREAD) {
-    assert.ok(paths.has(p), p + " is no key of the route any more");
   }
 });
 

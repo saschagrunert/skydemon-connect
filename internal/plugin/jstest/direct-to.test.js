@@ -271,6 +271,26 @@ test("keepDirectTo: a user waypoint by where it is, as each load names it anew",
   }
 });
 
+test("directToOf: a user waypoint the route comes to again, under another name, counts by where it is", () => {
+  const s = plugin();
+  // Out by VRP01 and back over it, as VRP03, VRP02 between them.
+  const [out, far, back] = ["01", "02", "03"].map((n) => "USD    VRP" + n);
+  for (const [icao, lon] of [
+    [out, 7.5],
+    [far, 7.8],
+    [back, 7.5],
+  ]) {
+    s.loadedUsers.set(icao, { icao, lat: 50, lon });
+  }
+  const again = (to, ...later) =>
+    s.directToOf(fms([[A], [leg(to), ...direct(to), ...later], [B]], 4)).again;
+  assert.equal(again(out, leg(far), leg(back)), 1);
+  assert.equal(again(back), 0);
+  assert.equal(again(far, leg(back)), 0);
+  // One of the sim's there too is another point.
+  assert.equal(again(out, leg(far), V), 0);
+});
+
 test("keepDirectTo: without the point, only one off the route", () => {
   const s = plugin();
   const f = fms([[A], [W], [B]], 1);

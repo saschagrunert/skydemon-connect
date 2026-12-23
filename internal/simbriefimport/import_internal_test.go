@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1659,6 +1660,36 @@ func TestSimBriefImportBlocked(t *testing.T) {
 	text, isErr := s.now(t.Context())
 	if !isErr || text != saveFailedText+"."+userfolders.BlockedHint {
 		t.Errorf("%q", text)
+	}
+}
+
+// A SimBrief.flightplan that can't be replaced, as it is read-only or open
+// in another program, is told as the error, not as Controlled folder
+// access, which blocks the new file already.
+func TestSimBriefImportHeld(t *testing.T) {
+	t.Parallel()
+
+	s, routes, _ := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		return testSimBriefPlan(), nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(routes, simbrief.FileName)
+	held := &os.LinkError{Op: "rename", Old: path + ".1.tmp", New: path, Err: fs.ErrPermission}
+	s.saveFile = func(
+		string, *simbrief.Plan, *flightplan.Aircraft, string, *log.Logger,
+	) error {
+		return held
+	}
+
+	text, isErr := s.now(t.Context())
+	if want := saveFailedText + " to SkyDemon's Routes folder: " + held.Error() +
+		"."; !isErr || text != want {
+		t.Errorf("%q, want %q", text, want)
 	}
 }
 

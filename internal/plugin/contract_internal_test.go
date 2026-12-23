@@ -82,6 +82,8 @@ func TestScriptsMatchServer(t *testing.T) {
 		header("ARRIVAL_HEAD", routeserver.ArrivalHead),
 		// The notes of the hooks found, which the log tells apart.
 		header("HOOKS_NOTE", routeserver.HooksNote),
+		// The reasons without a route that say that the routes are off.
+		`reason.startsWith("` + routeserver.RoutesOffHead + `")`,
 		header("ERROR_NOTE", routeserver.ErrorNote),
 		// What a script that didn't start tells, see reportStart.
 		base + routeserver.ScriptErrorPath + "?" + routeserver.ScriptParam + `=" +`,
@@ -123,14 +125,14 @@ func TestScriptsMatchServer(t *testing.T) {
 			`reportStart("` + routeserver.ScriptEFB + `", `,
 			header("FILE_HEADER", routeserver.FileHeader),
 			`"&` + routeserver.AltParam + `=" +`,
-			header("ROUTE_PARAM", routeserver.RouteParam),
-			header("REVISION_PARAM", routeserver.RevisionParam),
+			header("ROUTE_PARAM", formopen.RouteParam),
+			header("REVISION_PARAM", formopen.RevisionParam),
 			"const MAX_ROUTE = " + strconv.Itoa(routeserver.MaxRoute) + ";",
 			base + routeserver.PickPath + `"`,
 			// The 429's texts that tell a page being opened from one
 			// opened a moment ago, and both from any other 429.
-			header("BEING_OPENED", routeserver.ErrBeingOpened.Error()),
-			header("JUST_OPENED", routeserver.ErrJustOpened.Error()),
+			header("BEING_OPENED", formopen.ErrBeingOpened.Error()),
+			header("JUST_OPENED", formopen.ErrJustOpened.Error()),
 			base + routeserver.AskPluginPath + `"`,
 			header("DO_PARAM", routeserver.DoParam),
 			header("WANTED_ID_PARAM", routeserver.WantedIDParam),
@@ -324,7 +326,7 @@ func TestEFBWaitsForOpening(t *testing.T) {
 
 	efb := number(t, efbScript, "OPEN_MS")
 
-	if want := int(routeserver.OpeningFor.Milliseconds()); efb < want {
+	if want := int(formopen.OpeningFor.Milliseconds()); efb < want {
 		t.Errorf("the EFB waits %d ms for a page to open, not the route server's %d ms",
 			efb, want)
 	}
@@ -495,6 +497,21 @@ func TestEFBWaitsForImport(t *testing.T) {
 		int(routeserver.ImportWait.Milliseconds()); efb <= want {
 		t.Errorf("the EFB waits %d ms for an import, not more than the route server's %d ms",
 			efb, want)
+	}
+}
+
+// Both scripts wait for an answer with a FIS longer than the route server
+// takes.
+func TestWaitsForFIS(t *testing.T) {
+	t.Parallel()
+
+	want := int(routeserver.FISWait.Milliseconds())
+
+	for _, path := range []string{routeScript, efbScript} {
+		if got := number(t, path, "FIS_MS"); got <= want {
+			t.Errorf("%s: waits %d ms for a FIS, not more than the route server's %d ms",
+				path, got, want)
+		}
 	}
 }
 
@@ -886,6 +903,7 @@ func TestServerTypes(t *testing.T) {
 		"AircraftResult":    reflect.TypeFor[aircraft.Result](),
 		"ImportResult":      reflect.TypeFor[routeserver.Imported](),
 		"SetupResult":       reflect.TypeFor[routeserver.SetupState](),
+		"ServerFIS":         reflect.TypeFor[routeserver.FISAnswer](),
 		"WeatherPost":       reflect.TypeFor[weatherpost.Post](),
 		"SimMETAR":          reflect.TypeFor[weatherpost.PostedMETAR](),
 	}

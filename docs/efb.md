@@ -176,7 +176,8 @@ where it can. Where the G1000, the G3000 or the G3X Touch loads the
 routes, the button loads the route there instead, e.g. **Load in the
 G1000**, then **Load again in the G1000**. **Set up the cockpit now**
 sets up the cockpit anew, see
-[Anew with a tap](cockpit-setup.md#anew-with-a-tap).
+[Anew with a tap](cockpit-setup.md#anew-with-a-tap). It isn't there while
+the first set-up at the route's start waits, e.g. for the avionics' power.
 
 ### Flight
 

@@ -150,11 +150,11 @@
       this.passed = [];
       // closest holds, by index, the nearest the aircraft came to each
       // point from the end of the leg flown on, since it is flown,
-      // { nm, at, zulu }, at where and when: see pastLeg. joining is the
-      // later leg the aircraft tracks along, { k, at }, k the point it
-      // goes to, at where it began to: see laterLeg. aiming is where the
-      // aircraft began to track towards the point after the leg flown's,
-      // null while it doesn't: see pastLeg. leftEnd: it was more than
+      // { nm, at, zulu }, at where and when: see pastLeg and turnedBack.
+      // joining is the later leg the aircraft tracks along, { k, at }, k
+      // the point it goes to, at where it began to: see laterLeg. aiming is
+      // where the aircraft began to track towards the point after the leg
+      // flown's, null while it doesn't: see pastLeg. leftEnd: it was more than
       // OFF_ROUTE_NM from the destination since it flew the route, so that
       // a landing near it is its ATA, not a bounce or a circuit at the
       // start of a round trip: see follow. reached: it tracked along the
@@ -341,11 +341,18 @@
         }
         this.lookAtFuel(on, live, onGround);
         live.low = this.low;
-        // The destination's ATA is the landing on the last leg, which
-        // the leg flown never moves past: on this route, not one of the
-        // route before, e.g. at the start of a direct route after it.
+        // The destination's ATA is the landing near it on the last leg,
+        // which the leg flown never moves past, also as the aircraft lands
+        // elsewhere: on this route, not one of the route before, e.g. at
+        // the start of a direct route after it.
         const last = route.points.length - 1;
-        if (this.legIndex === last && this.landedOn === route.id && !kept) {
+        const end = route.points[last];
+        if (
+          this.legIndex === last &&
+          this.landedOn === route.id &&
+          !kept &&
+          distanceM(ac.lat, ac.lon, end.lat, end.lon) <= NEAR_START_M
+        ) {
           this.passed[last] = t.landing;
         }
         live.passed = flown ? flown.passed : this.passed.slice();
@@ -431,12 +438,13 @@
      * nearestLeg. From there on it goes one leg after the other, at most
      * one a tick, see pastLeg, so that a route that comes back near one of
      * its earlier legs, e.g. a figure of eight, goes on along the route;
-     * or, off the leg flown, to a later leg it joins, see laterLeg; or to
-     * the leg to the GPS's next waypoint as that changes to a later point
-     * of the route ahead, see gpsPoints; or, landed near the destination
-     * once it left it, e.g. after a STAR and an approach off the route, to
-     * the last leg. It never goes back, nor does a route saved again in
-     * the air, see newRoute.
+     * or, off the leg flown or turned back on it, see turnedBack, to a
+     * later leg it joins, see laterLeg; or to the leg to the GPS's next
+     * waypoint as that changes to a later point of the route ahead, see
+     * gpsPoints; or, landed near the destination once it left it, e.g.
+     * after a STAR and an approach off the route, to the last leg. It
+     * never goes back, nor does a route saved again in the air, see
+     * newRoute.
      * A point is timed when the aircraft came nearest to it, if within
      * NEAR_NM, else not, as not flown: one left out by a direct-to, or the
      * start but for a takeoff near it. Where the sim has no position,
@@ -446,7 +454,7 @@
     follow(route, zulu, onGround, ac) {
       const pts = route.points;
       if (this.routeId !== route.id) {
-        this.newRoute(route, onGround);
+        this.newRoute(route, onGround, ac);
       }
       this.heldStart = false;
       if (this.kept) {
@@ -544,7 +552,7 @@
         return;
       }
 
-      if (toLeg(ac, pts[i - 1], pts[i]).nm > NEAR_NM) {
+      if (toLeg(ac, pts[i - 1], pts[i]).nm > NEAR_NM || this.turnedBack(ac)) {
         const later = laterLeg(route, ac, i, track);
         if (later === null || !this.joining || this.joining.k !== later) {
           this.joining = later === null ? null : { k: later, at: ac };
@@ -574,11 +582,13 @@
     /**
      * Starts to follow route, new to it, see follow. In the air, where all
      * its points are the route's before, e.g. saved again with another
-     * altitude, it goes on as that did; else the points both start with
-     * that the aircraft passed stay passed, with their times.
+     * altitude, it goes on as that did, also on the leg flown where only
+     * points after that one changed, unless the aircraft turned back on it,
+     * see turnedBack; else the points both start with that the aircraft
+     * passed stay passed, with their times.
      * @param {ServerRoute} route
      */
-    newRoute(route, onGround) {
+    newRoute(route, onGround, ac) {
       const pts = route.points;
       const holding = onGround || this.heldStart || !this.blocks.flown;
       const before = holding || this.holding ? [] : this.points;
@@ -596,29 +606,49 @@
         return;
       }
       const passed = this.passed;
+      this.points = pts;
+      this.passed = pts.map((_, k) => (k < same ? passed[k] : null));
+      // What tells of the points that changed starts over.
+      this.joining = null;
+      this.aiming = null;
+      this.leftEnd = false;
+      this.gpsSeen = null;
+      if (
+        this.legIndex !== null &&
+        this.legIndex < same &&
+        !this.turnedBack(ac)
+      ) {
+        this.closest = this.closest.slice(0, same);
+        return;
+      }
       this.from = Math.max(
         1,
         Math.min(this.legIndex || 1, same, pts.length - 1),
       );
-      this.points = pts;
       this.legIndex = null;
       this.closest = [];
-      this.joining = null;
-      this.aiming = null;
-      this.leftEnd = false;
       this.reached = false;
       this.alongFrom = null;
       this.untracked = false;
       this.kept = false;
-      this.gpsSeen = null;
       this.holding = holding;
-      this.passed = pts.map((_, k) => (k < same ? passed[k] : null));
       if (holding) {
         this.note =
           "on the first leg, to " +
           pointName(route, this.names, 1) +
           ", until the takeoff";
       }
+    }
+
+    /**
+     * Whether the aircraft at ac is more than AWAY_NM farther from the point
+     * of the leg flown than it was, e.g. turned back short of the
+     * destination: farther than an orbit takes it.
+     */
+    turnedBack(ac) {
+      const near = this.closest[this.legIndex];
+      const point = this.points[this.legIndex];
+      return !!near && rhumbLine(ac, point).nm > near.nm + AWAY_NM;
     }
 
     /**

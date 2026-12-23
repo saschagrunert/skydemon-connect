@@ -48,12 +48,13 @@ body:
         in `%LOCALAPPDATA%\SkyDemonConnect` (paste that into Explorer's
         address bar), soon after the problem: the third start after it
         deletes its log. Drag the files here, or paste their text. They show
-        the names of your routes and of your aircraft in SkyDemon and MSFS,
-        with their registrations, the airports of your SimBrief plans, the
-        IP addresses and host names of your tablets, and folders of your
-        user profile, with your Windows user name: remove what you don't
-        want to share. If SkyDemonConnect doesn't start at all, leave this
-        empty and describe what you saw under What happened.
+        the names of your routes, of your user waypoints on them and of
+        your aircraft in SkyDemon and MSFS, with their registrations, the
+        airports, times, passengers and weights of your SimBrief plans, the
+        IP addresses and host names of your tablets, and folders on your
+        PC: remove what you don't want to share. If SkyDemonConnect doesn't
+        start at all, leave this empty and describe what you saw under What
+        happened.
     validations:
       required: false
   - type: input

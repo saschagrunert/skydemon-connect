@@ -709,7 +709,10 @@
       const now = {
         phase: this.phaseNow(was),
         send: this.sendNeeded(),
-        setUp: this.setUpNeeded(),
+        // The send, or load, at the route's start sets it up too.
+        setUp:
+          this.setUpNeeded() &&
+          !(this.sendNeeded() && !!this.route && atStart(this.route)),
         load: this.loadNeeded(),
         later: this.loadsLater(),
         asked: this.pilotAsked(),
@@ -1753,7 +1756,7 @@
      * and the aircraft holds other fuel or payload as it taxies out, see
      * checkTaxi, "" as their line says so, or the cockpit set-up is off,
      * or didn't load them, as its lines say, the app's own or a route
-     * plugin's, or loaded others, as the route changed since, see
+     * plugin's, or loaded others, or none, as the route changed since, see
      * setUpHolds. Not while one will, see loadsLater, nor while the app's
      * own is about to or runs, see setupPending, nor once one loaded
      * them, nor once the app loaded the route's since, see Loader.holds,
@@ -1806,7 +1809,9 @@
         }
         const landed = this.setupLanding !== this.setup.landing;
         if (not) {
-          return landed ? "" : since || not;
+          // None in the route then, but by now, see canLoad.
+          const none = not.endsWith(": " + NO_LOADS_WHY);
+          return landed ? "" : since || (none ? LOADS_CHANGED_TEXT : not);
         }
         if (this.setUpHolds(route)) {
           return null;
@@ -2000,7 +2005,7 @@
         return (
           not +
           ": " +
-          s.state
+          whereToTap(s.state, this.canSetUp.get())
             .split("\n")[0]
             .replace(/^Cockpit not set up: |^Cockpit left as it is: /, "")
             .replace(/^Cockpit set-up /, "it ")

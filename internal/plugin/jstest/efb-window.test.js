@@ -119,12 +119,10 @@ test("window: the page goes to SkyDemonConnect, proven, while one is open", asyn
       "c1",
       q.get("id"),
       String(i + 1),
-      "@SKYDEMON_CONNECT_PLUGIN_ID@",
       createHash("sha256").update(init.body).digest("hex"),
     ];
     assert.equal(q.get("n"), of[3]);
-    assert.equal(q.get("plugin"), of[4]);
-    assert.equal(q.get("body"), of[5]);
+    assert.equal(q.get("body"), of[4]);
     // As efbwindow.Proof.
     assert.equal(
       q.get("by"),

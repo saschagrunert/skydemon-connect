@@ -30,7 +30,7 @@ func TestToggleMSFSPartlyRemoved(t *testing.T) {
 	installs := exexml.Installs{store, steam}
 	exe := `C:\Tools\SkyDemonConnect\SkyDemonConnect.exe`
 
-	_, err := installs.Set(true, exe, nil)
+	_, err := installs.Set(true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}

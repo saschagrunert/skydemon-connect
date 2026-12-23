@@ -67,7 +67,7 @@ type logonStart struct {
 	// was started with go into the settings as it is ticked, so that the
 	// copy Windows starts runs as this one does.
 	saved func() bool
-	save  func(entries []string) (savedOptions, error)
+	save  func() ([]string, error)
 	// off, unless nil, is why Start with Windows can't be changed, ""
 	// when it can, see logonOff.
 	off func() string
@@ -154,12 +154,12 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 		return logonOffText, "", nil
 	}
 
-	var saved savedOptions
+	var saved []string
 
 	if ls.save != nil {
 		var err error
 
-		saved, err = ls.save(nil)
+		saved, err = ls.save()
 		if err != nil {
 			return "", "", fmt.Errorf("couldn't save the options as settings, so Start "+
 				"with Windows is left as it is: %w", err)
@@ -169,18 +169,14 @@ func (ls *logonStart) change(on bool) (string, string, error) {
 	err := ls.set(logonName, ls.command())
 	if err != nil {
 		// The options are saved already, and apply from the next start.
-		if s := partlySaved(saved, true); s != "" {
-			return "", "", fmt.Errorf("%w: %w\n\n%s", errLogon, err, s)
-		}
-
-		return "", "", fmt.Errorf("%w: %w", errLogon, err)
+		return "", "", fmt.Errorf("%w: %w%s", errLogon, err, savedPart(saved))
 	}
 
 	ls.log.Printf("settings: start with Windows: on (%s)", ls.command())
 
 	text := logonOnText
-	if len(saved.Saved) > 0 {
-		text += ", with the options saved as settings: " + strings.Join(saved.Saved, " ")
+	if len(saved) > 0 {
+		text += ", with the options saved as settings: " + strings.Join(saved, " ")
 	}
 
 	return text, startWarning(startWarnings{

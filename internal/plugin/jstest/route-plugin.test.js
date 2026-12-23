@@ -228,6 +228,27 @@ test("levelConstraints: climbs before the top, a lower one dropped", () => {
   ]);
 });
 
+test("levelConstraints: none of 0 ft, at a destination whose circuit isn't below the last leg, nor before the first level", () => {
+  const { levelConstraints } = plugin();
+  const constraints = (levels, destinationFt) =>
+    plain([
+      ...levelConstraints(
+        levels,
+        levels.map(() => false),
+        destinationFt,
+        levels.map((_, i) => i * 20000),
+      ).constraints,
+    ]);
+  // A field at 2,500 ft, its circuit at 3,500 ft, flown to at 3,000 ft.
+  assert.deepEqual(constraints([0, 3000, 3000], 2500), [
+    [1, { climb: false, feet: 3000 }],
+  ]);
+  assert.deepEqual(constraints([0, 0, 0, 3000, 3000], 0), [
+    [2, { climb: false, feet: 3000 }],
+    [4, { climb: false, feet: 1000 }],
+  ]);
+});
+
 test("pickFix: the nearest, unless one ranked before is about as near", () => {
   const { pickFix } = plugin();
   const vor = { m: 50, rank: 1, within: true };
@@ -748,6 +769,13 @@ test("a new flight asks AFTER_START_MS after it started, also where a poll waite
   await settle();
   assert.equal(asked, 4);
   assert.equal(p.failures, 1);
+  // The poll of the flight before is gone, not one more from now on: down
+  // again, the next is 30 s after the third failure.
+  for (const wait of [3000, 3000, 29999]) {
+    clock.tick(wait);
+    await settle();
+  }
+  assert.equal(asked, 6);
 });
 
 test("installed, the set-up's texts of ' ( ) ! * and beyond ASCII are proven as the sim's browser engine sends them", async () => {
@@ -12164,6 +12192,28 @@ test("cockpit set-up: the fuel and payload only with the engines off, the parkin
   });
   await pollFor(twin, NAV_ROUTE);
   assert.ok(!loaded(twin));
+
+  // The one of them that is planned alone, the other said, but for fuel of
+  // an aircraft without tanks.
+  const noTanks = {
+    "FUEL TANK LEFT MAIN CAPACITY": 0,
+    "FUEL TANK RIGHT MAIN CAPACITY": 0,
+  };
+  for (const [values, fuel, said] of [
+    [{}, true, ["Payload not set: none in the route"]],
+    [{}, false, ["Fuel not set: none in the route"]],
+    [noTanks, false, []],
+  ]) {
+    const g = await withCockpit(values);
+    const loads = NAV_ROUTE.loads.filter((l) => l.fuel === fuel);
+    await pollFor(g, Object.assign({}, NAV_ROUTE, { loads }));
+    assert.equal(loaded(g), fuel);
+    assert.match(g.scope.screen.textContent, /, LOAD$/);
+    assert.deepEqual(
+      setupLines(g).filter((l) => /none in the route/.test(l)),
+      said,
+    );
+  }
 
   // An aircraft that keeps its own fuel: said, as not taken.
   const own = await withCockpit();

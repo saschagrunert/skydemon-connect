@@ -80,7 +80,7 @@ type Config struct {
 	Log *log.Logger
 	// Plugin is the ID of the plugin whose EFB app's files Files are, by
 	// which the page draws what the EFB app hands over: that must be of
-	// the same, see plugin.ID.
+	// the same, see plugin.ID and Challenge.
 	Plugin string
 	Files  *Files
 	// Obstacle tells why the EFB app can't hand its page over, nil for
@@ -106,7 +106,7 @@ type Window struct {
 	counts map[string]uint64
 	// page is what was handed over last, nil for none, and number counts
 	// them; taken is when, and other when an EFB app of another version
-	// asked or handed one over last.
+	// asked last.
 	page         []byte
 	number       int
 	taken, other time.Time
@@ -130,7 +130,7 @@ func New(cfg Config) *Window { return &Window{cfg: cfg} }
 // Challenge is what the EFB app's hand-overs are to name, see Proof, ""
 // while no window is open: the route server asks with each of its answers
 // to the EFB app, whose plugin's ID is id. One of another version is noted,
-// also one from before there was a window, which hands nothing over.
+// and gets none, as the page couldn't draw what it hands over.
 func (w *Window) Challenge(id string) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -142,6 +142,8 @@ func (w *Window) Challenge(id string) string {
 
 	if id != w.cfg.Plugin {
 		w.other = now
+
+		return ""
 	}
 
 	return w.challenge

@@ -575,7 +575,7 @@ const (
 	noDocumentsReason = "no Documents folder: set the Routes folder, then restart"
 	// noRouteGivenReason is why the plugins get no route with -no-route
 	// on the command line, which the Settings can't turn on.
-	noRouteGivenReason = "SkyDemon routes are off: it was started with -no-route"
+	noRouteGivenReason = routeserver.RoutesOffHead + ": it was started with -no-route"
 )
 
 // tokenFailedText is what the tray tells once the plugin's token couldn't

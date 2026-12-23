@@ -256,7 +256,7 @@ func TestSetMeasured(t *testing.T) {
 			`      <Entry Level="11500" Airspeed="121.000000" FuelBurn="30.283294" />` + "\r\n" +
 			`    </CruiseProfile>`,
 		`ServiceCeiling="11500"`,
-		`<DescentProfile Fpm="-500.000000" IndicatedAirspeed="118.200000" FuelBurn="31.040377" />`,
+		`<DescentProfile Fpm="-500.000000" IndicatedAirspeed="106.486486" FuelBurn="31.040377" />`,
 	} {
 		if !strings.Contains(string(p.XML()), want) {
 			t.Errorf("no %s in %s", want, p.XML())

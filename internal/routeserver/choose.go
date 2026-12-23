@@ -202,10 +202,15 @@ func (src *source) choose(f position.Flight, ok bool) bool {
 
 	src.picked = false
 
+	// Of a file just read, not flown since, the position tells only the
+	// first route that starts there: a plugin may hold a later one, see
+	// adopt.
+	first := src.asSaved && !f.AirborneAt.After(src.chosenAt)
+
 	from := src.from(f, ok)
 	i, next := choose(src.routes, from, src.chosenAt, f, ok)
 
-	src.fresh = src.fresh && i == from
+	src.fresh = src.fresh && (first || i == from)
 	if i == src.chosen {
 		return false
 	}
@@ -290,13 +295,12 @@ func (src *source) flew(f position.Flight, i int) bool {
 // next route after it that starts there. That one follows none, as the
 // one adopted wasn't flown since it was chosen: the avionics ask before
 // they load it over a flight plan changed with procedures, see
-// route.Route.Follows. Where no later route starts there, e.g. back at
-// A after a round trip of two routes, choose goes back to the first
-// that does, as without the adoption. There a plugin that holds nothing
-// or the route served decides nothing, e.g. the EFB app asking before
-// the G1000, which holds the next flight's: fresh stays until choose
-// serves another route, a plugin asks in the air, see deciding, or a
-// save of the file ends it, see onGroundAgain.
+// route.Route.Follows. On the ground a plugin that holds nothing or the
+// route served decides nothing, e.g. the EFB app asking before the G1000,
+// which holds the next flight's: fresh stays until choose serves another
+// route, but for its first of a file not flown since it was read, a plugin
+// asks in the air, see deciding, or a save of the file ends it, see
+// onGroundAgain.
 func (src *source) adopt(holds string, f position.Flight, ok bool) bool {
 	i, decides := src.deciding(holds, f, ok)
 	if !decides {
@@ -377,9 +381,14 @@ func (src *source) heldAtStart(i int, s position.Sample) (string, bool) {
 // else, e.g. back at A the first of a plan from A to B, back to A and on
 // to C, which the avionics would load over the one flown, and never the
 // third. Adopted, it still doesn't count as flown: see adopt for the
-// route served after it.
+// route served after it. So not where only an earlier one starts there,
+// e.g. without the flight to C: choose would go back to that at once, and
+// the cockpit be set up twice.
 func (src *source) heldAtEnd(i int, s position.Sample) bool {
-	return s.GSKnots < position.TaxiKnots && atEnd(src.routes[i], s)
+	_, earlier := firstAtStart(src.routes, 0, i, s)
+	_, later := firstAtStart(src.routes, i+1, len(src.routes), s)
+
+	return s.GSKnots < position.TaxiKnots && atEnd(src.routes[i], s) && (later || !earlier)
 }
 
 // onGround reports whether the aircraft of flight f, ok if there is one,

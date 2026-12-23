@@ -281,22 +281,27 @@
    * empty weight, the payload and the fuel less the taxi fuel, in kg, and
    * its maximum mass, 0 without: { kg, maxKg }, null where the route has
    * no empty weight, or fuel of no known mass, as in assumed litres or
-   * without a density.
+   * without a density, or plans no payload, or no fuel for an aircraft
+   * with tanks: that aboard then is the aircraft's own.
    * @param {ServerRoute} route
    */
   function takeoffMass(route) {
     /** @type {Partial<ServerProfile>} */
     const p = route.profile || {};
     const empty = Number(p.emptyKg);
-    if (!(empty > 0)) {
+    const payload = (route.loads || []).filter((x) => !x.fuel);
+    const fuel = plannedFuel(route);
+    if (
+      !(empty > 0) ||
+      payload.length === 0 ||
+      (fuel === null && Number(p.fuelCapacity) > 0)
+    ) {
       return null;
     }
-    const loads = route.loads || [];
     let kg = empty;
-    for (const l of loads.filter((x) => !x.fuel)) {
+    for (const l of payload) {
       kg += Number(l.amount) || 0;
     }
-    const fuel = plannedFuel(route);
     if (fuel !== null) {
       const perUnit =
         fuelUnitText(route.fuelUnit) === "kg" ? 1 : Number(p.fuelKgPerL);
@@ -449,6 +454,15 @@
       String(min % 60).padStart(2, "0") +
       "Z"
     );
+  }
+
+  /**
+   * How long it was from one UTC time of day to another, as duration, but
+   * between their minutes, as zuluText shows them: in a logbook they add up.
+   */
+  function spanText(from, to) {
+    const sec = (from % 60) + secondsBetween(from, to);
+    return duration(sec - (sec % 60));
   }
 
   /**
@@ -743,16 +757,15 @@
         planned,
       );
     };
+    const passedAt = (i) => (flying ? live.passed[i] : null);
+    // The destination is of the last leg, which stays the one flown.
+    const isBehind = (i) =>
+      flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
       }
-      // The destination is of the last leg, which stays the one flown.
-      const at = flying ? live.passed[i] : null;
-      const behind =
-        flying &&
-        ((i > 0 && i < live.legIndex) || (at !== null && at !== undefined));
-      const cls = behind
+      const cls = isBehind(i)
         ? ahead
           ? "sdc-passed"
           : ""
@@ -779,14 +792,12 @@
       );
     };
 
-    const takeoff = flying ? live.passed[0] : null;
+    const takeoff = passedAt(0);
     let rows = row(
       0,
       pointCell(d.legs.from, d.legs.fromName, d.legs.fromInfo) +
         "<td></td>".repeat(3) +
-        (takeoff !== null && takeoff !== undefined
-          ? cell(zuluText(takeoff), "ATD")
-          : cell("", "")) +
+        (takeoff !== null ? cell(zuluText(takeoff), "ATD") : cell("", "")) +
         fuelCell(0, null),
     );
     // After how long the aircraft is over each point, from the takeoff.
@@ -796,17 +807,14 @@
       const i = n + 1;
       after = after !== null && leg.sec !== null ? after + leg.sec : null;
       const at = flying ? live.at[i] : null;
-      const ata = flying ? live.passed[i] : null;
+      const ata = passedAt(i);
       let over;
       if (at && at.eta !== null) {
         const text = flying && i === live.legIndex ? toGoText : timeText;
         over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
-      } else if (
-        flying &&
-        (i < live.legIndex || (ata !== null && ata !== undefined))
-      ) {
+      } else if (isBehind(i)) {
         // Not where it didn't come near it.
-        over = cell(ata !== null && ata !== undefined ? zuluText(ata) : "", "");
+        over = cell(ata !== null ? zuluText(ata) : "", "");
       } else {
         over = cell(after !== null ? "+" + timeText(after) : "", "");
       }
@@ -1329,7 +1337,7 @@
     }
     const span = (label, from, to) => {
       if (!alone && from !== null && to !== null) {
-        figures.push({ label, value: duration(secondsBetween(from, to)) });
+        figures.push({ label, value: spanText(from, to) });
       }
     };
     span("Flight time", t.takeoff, t.landing);

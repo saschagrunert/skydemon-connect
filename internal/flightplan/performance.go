@@ -33,10 +33,11 @@ func (p *Performance) TrueAirspeedAt(levelFt int) (float64, bool) {
 	return c.TrueAirspeedAt(levelFt)
 }
 
-// tasPerFoot is how much a true airspeed grows over the indicated one per
-// foot of altitude: the usual 2 % per 1000 ft, for VATSIM's form and the
-// SimBrief import, as the EFB app's pilot log has it, see TAS_PER_FOOT.
-const tasPerFoot = 0.02 / 1000
+// TASPerFoot is how much a true airspeed grows over the indicated one per
+// foot of altitude: the usual 2 % per 1000 ft, for VATSIM's form, the
+// SimBrief import and the aircraft made of the sim's, as the EFB app's
+// pilot log has it, see TAS_PER_FOOT.
+const TASPerFoot = 0.02 / 1000
 
 // TrueAirspeedAt is the profile's true airspeed at a level, in knots, see
 // CruiseAt, an indicated one made true by the usual 2 % per 1000 ft; ok
@@ -51,7 +52,7 @@ func (c *CruiseProfile) TrueAirspeedAt(levelFt int) (float64, bool) {
 		return entry.Kt, true
 	}
 
-	return entry.Kt * (1 + tasPerFoot*float64(max(levelFt, 0))), true
+	return entry.Kt * (1 + TASPerFoot*float64(max(levelFt, 0))), true
 }
 
 // cruiseAt is the airspeed and burn of entries, by level, at a level, see

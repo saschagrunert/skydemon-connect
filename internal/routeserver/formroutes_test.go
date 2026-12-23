@@ -556,8 +556,8 @@ func TestFormRoutes(t *testing.T) {
 	}
 }
 
-// Of a file of more routes than RouteParam names, those beyond MaxRoute
-// aren't offered: the answer stays within what the plugins read.
+// Of a file of more routes than formopen.RouteParam names, those beyond
+// MaxRoute aren't offered: the answer stays within what the plugins read.
 func TestFormRoutesCapped(t *testing.T) {
 	t.Parallel()
 

@@ -58,7 +58,8 @@ type weather struct {
 	// went, of the flight and session, but the count found, see
 	// notesLine. The ground station is at lat
 	// and lon while placed, see weatherDue. sessions counts the sessions
-	// with the sim that ended or began, see WeatherSet; seq the METARs
+	// with the sim that ended or began, on from the time SkyDemonConnect
+	// started, in Unix seconds, see WeatherSet; seq the METARs
 	// kept, see heldMETAR. freed is when each slot was last freed, by
 	// frees, which counts the slots freed, 0 for never, see slotLocked.
 	metars   map[string]heldMETAR
@@ -75,12 +76,13 @@ type weather struct {
 
 // WeatherSet is the set of the sim's METARs kept, while they are sent, see
 // SetMETARs, and so wanted: while GDL90 is, over UDP, to a target, see
-// GDL90Targets, and the sim runs a flight; 0 while not. It is 1 and more,
-// one more with each session with the sim that ends or begins, see
-// SetConnected, which drops those kept, so that the EFB app, whose
-// answers tell it, hands them over anew, also where the session's flight
-// has the number of the one before. A new flight in a session drops them
-// too, which the EFB app tells by the sim's flight, see SimFlight.
+// GDL90Targets, and the sim runs a flight; 0 while not. It is another for
+// each run of SkyDemonConnect, which starts with none, and one more with
+// each session with the sim that ends or begins, see SetConnected, which
+// drops those kept, so that the EFB app, whose answers tell it, hands them
+// over anew, also where the session's flight has the number of the one
+// before. A new flight in a session drops them too, which the EFB app
+// tells by the sim's flight, see SimFlight.
 func (f *Feed) WeatherSet() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

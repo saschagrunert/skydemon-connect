@@ -911,6 +911,11 @@ test("SimWeather: an airport the search for hard runways leaves out found by its
     await again(),
     "nearby, nearest first: EDAQ none; all looked up, of 1 found within 50 NM",
   );
+  // Back: where each lies is known still.
+  o.near = ["EDAC"];
+  o.towers = ["EDDP", "EDAC"];
+  assert.equal(await again(), both);
+  assert.equal(o.looked.length, 3);
 });
 
 test("SimWeather: a search nearby that fails leaves what the other found, is told, and starts again, in the minute's lookups five minutes later", async () => {

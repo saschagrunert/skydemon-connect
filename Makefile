@@ -392,10 +392,13 @@ test: test-js test-go ## Run test-js, then test-go
 # what none runs stands out, not what only its own package's tests miss.
 # Each package's line tells its share of all, the profile's total, as
 # go tool cover -func=build/coverage.out tells it, what all reach.
+# go test starts the packages in the order given, and tests one named twice
+# once: internal/update, the longest on Windows, first, not alone at the
+# end.
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
 	$(GO) test $(GO_TEST_BUILD) -count=1 -shuffle=on -timeout 5m \
-		-coverprofile=$(BUILD_DIR)/coverage.out ./...
+		-coverprofile=$(BUILD_DIR)/coverage.out ./internal/update ./...
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
@@ -417,8 +420,8 @@ JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js)) \
 JS_COVERAGE ?=
 # JS_TEST_TIMEOUT, in ms, ends a test file that still runs after it, e.g.
 # as a test waits for a timer it doesn't run, and names the file, not the
-# test, rather than leave it to the CI job's limit: the longest takes
-# under a minute on CI's Windows runner.
+# test, rather than leave it to the CI job's limit: the longest takes up
+# to two minutes on CI's Windows runner.
 JS_TEST_TIMEOUT = 180000
 JS_COVERAGE_FLAGS = --experimental-test-coverage \
 	--test-coverage-include='internal/plugin/package/**' \

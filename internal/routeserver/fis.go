@@ -49,14 +49,14 @@ type FISAnswer struct {
 	Reason  string  `json:"reason,omitempty"`
 }
 
-const (
-	// fisWait is how long a GET of FISPath waits for the FIS at most:
-	// the plugins' set-up waits for it. What wasn't got by then is got
-	// for the next time, see Config.FIS.
-	fisWait = 5 * time.Second
-	// maxReason bounds a Reason.
-	maxReason = 200
-)
+// FISWait is how long a GET of FISPath waits for the FIS at most: the
+// plugins' set-up waits for it, longer, as contract_internal_test.go
+// checks. What wasn't got by then is got for the next time, see
+// Config.FIS.
+const FISWait = 5 * time.Second
+
+// maxReason bounds a Reason.
+const maxReason = 200
 
 // fisPerHour is how many new places Config's FIS is asked for in an hour
 // at most, and fisAgainPerHour how often in all it is asked again for
@@ -81,7 +81,7 @@ var errTooManyFIS = errors.New("the FIS was asked for too often in the last hour
 const noFIS = "SkyDemonConnect has no FIS of openAIP's"
 
 // serveFIS answers a request of FISPath, see there, from the sim's
-// origin: Config's FIS, as askFIS limits it, within fisWait, with what
+// origin: Config's FIS, as askFIS limits it, within FISWait, with what
 // it is asked for run on to its end with the context Serve serves with,
 // also once the answer went, see Server.app.
 func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +119,7 @@ func (s *Server) serveFIS(w http.ResponseWriter, r *http.Request) {
 	s.sendJSON(w, http.StatusOK, &answer, "FIS: send")
 }
 
-// askFIS is Config's FIS at place, within fisWait, and whether it was
+// askFIS is Config's FIS at place, within FISWait, and whether it was
 // asked, else 429 went: a FIS found for place within fisFoundFor is
 // answered again without asking, a place new within the hour counts
 // against fisPerHour, and one asked again, e.g. as each save in SkyDemon
@@ -142,7 +142,7 @@ func (s *Server) askFIS(w http.ResponseWriter, r *http.Request, place fisKey) (F
 		return FISAnswer{}, false
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), fisWait)
+	ctx, cancel := context.WithTimeout(r.Context(), FISWait)
 	defer cancel()
 
 	var got FISAnswer

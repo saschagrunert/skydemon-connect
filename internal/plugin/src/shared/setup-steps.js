@@ -1182,6 +1182,7 @@
         );
         return undefined;
       }
+      /** @type {ServerFIS} */
       const v = JSON.parse(asked.body) || {};
       const mhz = Number(v.mhz);
       if (!(mhz >= COM_MIN_MHZ && mhz < COM_MAX_MHZ)) {
@@ -1871,6 +1872,9 @@
   // Why a cockpit set-up doesn't load the fuel and payload yet, which it
   // does once the brake is set, see CockpitSetup.brakeHolds.
   const BRAKE_OFF_WHY = "the parking brake is off";
+  // Why it doesn't load them, or one of them, which the route plans none
+  // of.
+  const NO_LOADS_WHY = "none in the route";
 
   /**
    * Why a cockpit set-up doesn't load route's fuel and payload as the
@@ -1882,7 +1886,7 @@
    */
   function loadsHeldUp(route, record) {
     if ((route.loads || []).length === 0) {
-      return "none in the route";
+      return NO_LOADS_WHY;
     }
     if (!enginesOff()) {
       return "the engines run";
@@ -1902,7 +1906,10 @@
    * where nothing holds them up, see loadsHeldUp, in an aircraft with
    * tanks or seats for them, the fuel only of a known unit; with record,
    * the app's of this flight, see CockpitSetup.loads, not where the pilot
-   * changed them since, see ownWhy.
+   * changed them since, see ownWhy. Fuel alone, or payload alone, in the
+   * route, as of one SkyDemon has 0 throughout, see planned in route.go,
+   * is loaded, and skipped says that the aircraft keeps its own of the
+   * other.
    * @param {SetupFor} w
    * @param {LoadsRecord | null} record
    * @param {string[]} skipped
@@ -1925,6 +1932,17 @@
         if (!plan.fuel && plan.stations.length === 0) {
           why = assumed ? "" : "no tanks or seats for SkyDemon's";
           plan = null;
+        }
+        if (
+          !why &&
+          plannedFuel(w.route) === null &&
+          // Not of an aircraft without, e.g. a glider.
+          simTanks().some((group) => group.length > 0)
+        ) {
+          skipped.push("Fuel not set: " + NO_LOADS_WHY);
+        }
+        if (!why && (w.route.loads || []).every((l) => l.fuel)) {
+          skipped.push("Payload not set: " + NO_LOADS_WHY);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
@@ -2048,6 +2066,52 @@
       taken ||
       (s.result === "not" ? s.notTaken : meanwhileLine(s, got)) + heldNote(s);
     return s.shown;
+  }
+
+  /**
+   * Reads steps back by reads, one for each, now being what the aircraft
+   * held right before, see readStep: their lines and, of those not taken,
+   * the labels, failed, and the lines, bad. Notes the side each was read
+   * with, which a set again after this one compares a fresh one with.
+   * @param {SetupStep[]} steps
+   * @param {Record<string, number>} now
+   * @param {{ got: number, side: number | undefined }[]} reads
+   */
+  function readSteps(steps, now, reads) {
+    const lines = steps.map((s, i) => {
+      s.side = reads[i].side;
+      return readStep(s, now, reads[i].got);
+    });
+    const not = steps.filter((s) => s.result === "not");
+    return {
+      lines,
+      failed: not.map((s) => s.label),
+      bad: not.map((s) => String(s.shown)),
+    };
+  }
+
+  /**
+   * What to tell of a set-up of route, see SetupTold: its lines, its
+   * summary's parts and failed, the labels of what the aircraft didn't
+   * take; again: of a set again.
+   * @param {ServerRoute} route
+   * @param {string[]} lines
+   * @param {[string, string][]} parts
+   * @param {string[]} failed
+   * @param {boolean} [again]
+   * @returns {SetupTold}
+   */
+  function setupTold(route, lines, parts, failed, again) {
+    return {
+      summary: setupSummary(parts, failed, again),
+      lines,
+      ok: failed.length === 0,
+      route,
+      parts,
+      failed,
+      later: Promise.resolve(null),
+      again,
+    };
   }
 
   /**

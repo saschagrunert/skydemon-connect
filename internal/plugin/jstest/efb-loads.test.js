@@ -2196,6 +2196,67 @@ test("loadPlan: seats by their numbers, a row's third seat emptied", () => {
   assert.deepEqual(plain(plan.others), []);
 });
 
+/**
+ * What loadPlan makes of loads, each [name, kg], in an aircraft of
+ * stations, by name, the one numbered own holding 170 lb: the kg of each
+ * station it loads, by number, and those it empties.
+ */
+function seated(stations, own, loads) {
+  const values = {
+    "PAYLOAD STATION COUNT": stations.length,
+    ["PAYLOAD STATION WEIGHT:" + own]: 170,
+  };
+  for (const [i, name] of stations.entries()) {
+    values["PAYLOAD STATION NAME:" + (i + 1)] = name;
+  }
+  const plan = app(values).loadPlan({
+    loads: loads.map(([name, amount]) => ({ name, fuel: false, amount })),
+  });
+  return plain({
+    kg: plan.stations.map((s) => [s.index, s.kg]),
+    others: plan.others.map((s) => s.index),
+  });
+}
+
+test("loadPlan: a row planned empties only its own seats", () => {
+  const rows = ["Row 2 Left", "Row 2 Right", "Row 3 Left", "Row 3 Right"];
+  const rear = ["Rear Left", "Rear Right", "Aft Passenger"];
+  for (const [seats, row] of [
+    [rows, "Row 2"],
+    [rear, "Rear seats"],
+  ]) {
+    assert.deepEqual(
+      seated(["Pilot", "Copilot", ...seats], 5, [[row, 100]]),
+      {
+        kg: [
+          [3, 50],
+          [4, 50],
+        ],
+        others: [5],
+      },
+      row,
+    );
+  }
+});
+
+test("loadPlan: seats by their numbers go by row where the stations have none", () => {
+  assert.deepEqual(
+    seated(["Pilot", "Copilot", "Rear Left", "Rear Right", "Baggage"], 5, [
+      ["Seats 1 & 2", 160],
+      ["Seats 3 & 4", 100],
+    ]),
+    {
+      kg: [
+        [1, 80],
+        [2, 80],
+        [3, 50],
+        [4, 50],
+      ],
+      others: [5],
+    },
+  );
+});
+
 test("loadPlan: passengers onto a first row's seats, the pilot's last", () => {
   const values = {
     "PAYLOAD STATION COUNT": 2,
@@ -2587,6 +2648,28 @@ test("loadedText: more fuel than the tanks hold, and a payload without a seat", 
   );
 });
 
+test("loadedText: a payload without a seat alone isn't all loaded, and assumed litres are said", () => {
+  const loaded = (route) => {
+    const values = Object.assign({}, C172, { "E:ZULU TIME": 3600 });
+    const { loadPlan, loadedText } = app(values);
+    const plan = loadPlan(route);
+    for (const t of plan.fuel.tanks) {
+      values[t.simvar] = t.gallons;
+    }
+    return plain(loadedText(plan));
+  };
+  const fuel = { name: "Fuel", fuel: true, amount: 100 };
+  const dog = { name: "Dog", fuel: false, amount: 5 };
+  assert.deepEqual(loaded({ fuelUnit: "L", loads: [fuel, dog] }), {
+    text: "Loaded at 01:00Z: fuel 100.0 L (26.4 gal); no seat for Dog",
+    ok: false,
+  });
+  assert.match(
+    loaded({ fuelUnitAssumed: true, loads: [fuel] }).text,
+    /; fuel assumed litres: /,
+  );
+});
+
 test("stationPlan: a payload's amount as a number, none for no number", () => {
   const { loadPlan } = app(Object.assign({}, C172));
   const plan = loadPlan({
@@ -2755,6 +2838,21 @@ test("taxiCheck: the fuel and payload held against SkyDemon's, as the aircraft c
     ),
     [],
   );
+});
+
+test("taxiCheck: full tanks agree with a plan of more than they hold", () => {
+  // 87 gal, of the 92 of SkyDemon's C182T.
+  const values = Object.assign({}, C172);
+  for (const side of ["LEFT", "RIGHT"]) {
+    values["FUEL TANK " + side + " MAIN CAPACITY"] = 43.5;
+    values["FUEL TANK " + side + " MAIN QUANTITY"] = 43.5;
+  }
+  const { taxiCheck, safeLoadPlan } = app(values);
+  const route = {
+    fuelUnit: "L",
+    loads: [{ name: "Fuel", fuel: true, amount: 92 * 3.785411784 }],
+  };
+  assert.deepEqual(plain(taxiCheck(route, safeLoadPlan(route))), []);
 });
 
 test("Sender: taxiing out, the fuel and payload are checked once a flight, also with the set-up off", async () => {

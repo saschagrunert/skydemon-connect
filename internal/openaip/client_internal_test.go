@@ -84,7 +84,10 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b) //nolint:gosec // testdata's JSON
 }
 
-// testClient is a client of s on a fake clock.
+// testClient is a client of s on a fake clock, with a transport of its
+// own: a test server that closes, of a test beside it, closes the idle
+// connections of the default one, and with them one whose answer without
+// a body isn't read yet.
 func testClient(t *testing.T, s *stub) (*Client, *testutil.Clock) {
 	t.Helper()
 
@@ -95,7 +98,7 @@ func testClient(t *testing.T, s *stub) (*Client, *testutil.Clock) {
 
 	c := New(testKey, "SkyDemonConnect/test")
 	c.base = srv.URL + "/api"
-	c.http.Timeout = time.Second
+	c.http.Timeout, c.http.Transport = time.Second, srv.Client().Transport
 	c.now, c.gate = clock.Now, throttle.NewGate(requestGap, clock.Now, clock.Sleep)
 
 	return c, clock

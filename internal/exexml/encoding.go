@@ -18,7 +18,7 @@ const (
 	cp1252 encoding = iota
 	// latin1 is ISO-8859-1, one byte per character, read as the character
 	// of the same value. Its bytes 0x80 to 0x9F are control characters,
-	// so they are written as character references, unlike Windows-1252's.
+	// so none is written into it, unlike Windows-1252's.
 	latin1
 	// bytewise is a file declared in another encoding, e.g. Windows-1250,
 	// or one that is not valid UTF-8: kept byte for byte, but only ASCII
@@ -28,8 +28,7 @@ const (
 	utf8WithBOM
 )
 
-// holds reports whether r can be written into the file as it is; others
-// are written as character references.
+// holds reports whether r can be written into the file, see exe.in.
 func (e encoding) holds(r rune) bool {
 	switch e {
 	case cp1252:

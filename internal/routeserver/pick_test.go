@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
+	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -42,8 +43,8 @@ func pickServer(t *testing.T, flight *fakeFlight) (*routeserver.Server, string, 
 // pickPath is the POST that picks route number of the save revision
 // names.
 func pickPath(number int, revision string) string {
-	return routeserver.PickPath + "?" + routeserver.RouteParam + "=" + strconv.Itoa(number) +
-		"&" + routeserver.RevisionParam + "=" + revision
+	return routeserver.PickPath + "?" + formopen.RouteParam + "=" + strconv.Itoa(number) +
+		"&" + formopen.RevisionParam + "=" + revision
 }
 
 // pickNow picks route number of s's newest file for the tray.
@@ -530,7 +531,7 @@ func TestPickRefused(t *testing.T) {
 		},
 		{
 			"no revision", http.MethodPost, coui,
-			routeserver.PickPath + "?" + routeserver.RouteParam + "=2", file(),
+			routeserver.PickPath + "?" + formopen.RouteParam + "=2", file(),
 			http.StatusBadRequest, formopen.ErrBadRoute.Error(),
 		},
 		{
@@ -597,7 +598,7 @@ func TestPickLimits(t *testing.T) {
 		}
 
 		if code, said := pick(3); code != http.StatusTooManyRequests ||
-			said != routeserver.ErrTooSoon.Error() {
+			said != pace.ErrTooSoon.Error() {
 			t.Errorf("at once: %d %s", code, said)
 		}
 

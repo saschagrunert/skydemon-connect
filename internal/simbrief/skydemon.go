@@ -86,21 +86,45 @@ type Writer struct {
 // plan is kept by saving it as another route in SkyDemon. The file
 // written goes into the record at recordPath, "" for none, with the
 // plan's airports, see EndCodes, so that NewestCruise tells it from the
-// pilot's routes; that failing is ErrNotRecorded: the file is saved. A
-// record there that is none, e.g. corrupt, is logged to l, and one that
-// can't be read now is ErrRecord, nothing saved, see save.
+// pilot's routes; that failing is ErrNotRecorded: the file is saved.
+//
+// A record there that is none for good, e.g. of an older version, larger
+// than maxRecordFile, is logged to l: the record written begins anew, so
+// that the files of the record before count as the pilot's. One that
+// can't be read now, ErrRecord, is the error, nothing written: the files
+// it has would be lost from it.
 func (w *Writer) Save(
 	dir string, p *Plan, a *flightplan.Aircraft, recordPath string, l *log.Logger,
 ) error {
-	data := FlightPlan(p, a)
+	rec, err := loadRecord(recordPath)
 
-	err := save(dir, data, p.Name(), endsOf(p), planKey(p), recordPath, l,
-		record.write)
-	if err == nil || errors.Is(err, ErrNotRecorded) {
-		w.path, w.checksum = filepath.Join(dir, FileName), sum(data)
+	switch {
+	case errors.Is(err, ErrRecord):
+		return fmt.Errorf("save %s: %w", FileName, err)
+	case err != nil:
+		l.Printf("simbrief: the record of the routes written can't be read, so it begins anew: %v",
+			err)
 	}
 
-	return err
+	path, data := filepath.Join(dir, FileName), FlightPlan(p, a)
+
+	err = fileio.Write(path, data)
+	if err != nil {
+		return fmt.Errorf("save %s: %w", FileName, err)
+	}
+
+	w.path, w.checksum = path, sum(data)
+
+	if recordPath == "" {
+		return nil
+	}
+
+	err = rec.add(path, data).named(p.Name(), endsOf(p), planKey(p)).write(recordPath)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
+	}
+
+	return nil
 }
 
 // endsOf are the positions of the first and the last point of p's route,
@@ -115,69 +139,6 @@ func endsOf(p *Plan) []string {
 	return []string{
 		flightplan.Position(first.Lat, first.Lon), flightplan.Position(last.Lat, last.Lon),
 	}
-}
-
-// save is Save of the file's data, its plan's name and ends, see
-// recorded, the plan, see planKey, and so on, with write writing the
-// record: a test's, to fail it.
-//
-// The record has the file before it is at its path: the route server,
-// which may read it at once, then finds its airports, see EndCodes. The
-// entry of the file there before stays until the file is replaced, see
-// record.also: should the write fail, e.g. on a file held busy, that
-// file is still the import's; the record before is then written back,
-// so that the plan not written isn't taken as the file's, see Edited.
-// Should only the record written once saved fail, the one written
-// before, of the same file, does: it is recorded.
-//
-// A record there that is none for good, e.g. of an older version, larger
-// than maxRecordFile, is logged to l: the record written begins
-// anew, so that the files of the record before count as the pilot's. One
-// that can't be read now, ErrRecord, is the error, nothing written: the
-// files it has would be lost from it.
-func save(
-	dir string,
-	data []byte,
-	name string, ends []string, plan, recordPath string,
-	l *log.Logger,
-	write func(r record, path string) error,
-) error {
-	rec, err := loadRecord(recordPath)
-
-	switch {
-	case errors.Is(err, ErrRecord):
-		return fmt.Errorf("save %s: %w", FileName, err)
-	case err != nil:
-		l.Printf("simbrief: the record of the routes written can't be read, so it begins anew: %v",
-			err)
-	}
-
-	path := filepath.Join(dir, FileName)
-	early := recordPath != "" &&
-		write(rec.also(path, data).named(name, ends, plan), recordPath) == nil
-
-	err = fileio.Write(path, data)
-	if err != nil {
-		if early {
-			// The file there is still the one before: so is the record,
-			// see Edited. Should this fail too, the entry before still
-			// stays beside it.
-			_ = write(rec, recordPath)
-		}
-
-		return fmt.Errorf("save %s: %w", FileName, err)
-	}
-
-	if recordPath == "" {
-		return nil
-	}
-
-	err = write(rec.add(path, data).named(name, ends, plan), recordPath)
-	if err != nil && !early {
-		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
-	}
-
-	return nil
 }
 
 // Matched is the aircraft of SkyDemon's that Match picked, and why.

@@ -135,6 +135,50 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       }),
   );
 
+  // Overhead the destination, or a touch and go there, or turned away
+  // from it, where the leg to it is the one flown all the same.
+  for (const [what, there] of [
+    ["after an overhead", async (pilot) => pilot.flyTo(EDBB)],
+    [
+      "after a touch and go there",
+      async (pilot) => {
+        await pilot.flyTo(EDBB);
+        await pilot.touchAndGo();
+      },
+    ],
+    [
+      "turned away from it, the next route from there saved",
+      async (pilot, skyDemon) => {
+        await pilot.flyTo(along(EDAA, 90, 9));
+        skyDemon.save(route(EDBB, EDAA));
+        await pilot.world.run(10);
+      },
+    ],
+  ]) {
+    test(
+      aircraft +
+        ", landed elsewhere than at the destination, " +
+        what +
+        ": the pilot log stays that of the route flown, with no ATA",
+      () =>
+        session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+          const page = efb.open();
+          const planned = route(EDAA, EDBB);
+          skyDemon.save(planned, { ago: 3600 });
+          await pilot.prepare();
+          await pilot.depart(EDBB);
+          await pilot.flyTo(planned.points[1]);
+          await there(pilot, skyDemon);
+          await pilot.arrive(EDCC);
+          assert.match(page.said("landed"), /^Landed at EDCC /);
+          assert.match(page.said("log"), /^Aa - Bb/);
+          const log = rows(page);
+          assert.match(log.EDAA, TIME);
+          assert.doesNotMatch(log.EDBB, TIME);
+        }),
+    );
+  }
+
   test(
     aircraft +
       ", the route saved again in flight with another altitude: the pilot log keeps its takeoff and the times passed",

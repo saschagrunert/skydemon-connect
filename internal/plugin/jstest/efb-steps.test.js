@@ -392,7 +392,7 @@ test("Sender: after a landing in a turnaround, moved or flown off elsewhere, the
   assert.match(statusLine(m.s), /^\|No route for this flight: /);
 });
 
-test("Sender: an arrival preset alone is no set cockpit: the turnaround after it shows the steps, and Set up the cockpit now is needed until then", async () => {
+test("Sender: an arrival preset alone is no set cockpit: the turnaround after it shows the steps, and until then the route at its start is to be sent, which sets it up too", async () => {
   const box = { route: LEVEL_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
   const t = autopilotSender(box);
   await poll(t.s);
@@ -418,7 +418,9 @@ test("Sender: an arrival preset alone is no set cockpit: the turnaround after it
   await poll(t.s);
   second(t);
   assert.equal(t.s.setUpSaid(), "");
-  assert.equal(t.s.page.get().setUp, true);
+  assert.equal(t.s.setUpNeeded(), true);
+  assert.equal(t.s.page.get().send, true);
+  assert.equal(t.s.page.get().setUp, false);
   assert.doesNotMatch(statusLine(t.s), /cockpit set\|/);
   t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
   await efbTurnAround(t);

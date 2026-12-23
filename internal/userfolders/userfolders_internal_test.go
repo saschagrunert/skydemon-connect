@@ -16,8 +16,9 @@ import (
 var errNoDocuments = errors.New("no Documents folder")
 
 // The hint at Controlled folder access follows an access denied in the
-// Documents folder, and nothing else: another error, a folder elsewhere,
-// e.g. the routes set with -routes, or no Documents folder.
+// Documents folder, and nothing else: another error, a file there that
+// can't be replaced, e.g. a read-only one, a folder elsewhere, e.g. the
+// routes set with -routes, or no Documents folder.
 func TestBlockedText(t *testing.T) {
 	t.Parallel()
 
@@ -25,6 +26,9 @@ func TestBlockedText(t *testing.T) {
 	plans := filepath.Join(docs, "SkyDemonConnect", "Flight plans")
 	denied := &fs.PathError{Op: "open", Path: filepath.Join(plans, "a.pln"), Err: fs.ErrPermission}
 	inDocs := func() (string, error) { return docs, nil }
+	held := &os.LinkError{
+		Op: "rename", Old: denied.Path + ".tmp", New: denied.Path, Err: fs.ErrPermission,
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -37,6 +41,7 @@ func TestBlockedText(t *testing.T) {
 		{"denied, wrapped", fmt.Errorf("save a.pln: %w", denied), plans, inDocs, BlockedHint},
 		{"Documents itself", denied, docs, inDocs, BlockedHint},
 		{"another error", fs.ErrNotExist, plans, inDocs, ""},
+		{"not replaced", fmt.Errorf("save a.pln: %w", held), plans, inDocs, ""},
 		{"elsewhere", denied, filepath.Join(filepath.Dir(docs), "Routes"), inDocs, ""},
 		{"beside Documents", denied, docs + "2", inDocs, ""},
 		{"no folder", denied, "", inDocs, ""},

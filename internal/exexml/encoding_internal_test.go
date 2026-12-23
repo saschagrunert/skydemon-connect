@@ -2,6 +2,7 @@ package exexml
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -79,7 +80,13 @@ func roundTrip(t *testing.T, input []byte, want encoding) {
 		t.Errorf("not byte-identical (err %v)", err)
 	}
 
-	added, err := edited(doc, true, `C:\Users\Jürgen\SkyDemonConnect.exe`, autoArg, enc)
+	// ü where the encoding holds it, as exe.in has it.
+	exe := `C:\Users\Jürgen\SkyDemonConnect.exe`
+	if enc == bytewise {
+		exe = `C:\Users\JURGEN~1\SkyDemonConnect.exe`
+	}
+
+	added, err := edited(doc, true, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +122,7 @@ func checkPath(t *testing.T, b []byte, enc encoding) {
 
 	want := map[encoding]string{
 		cp1252:      "J\xfcrgen",
-		bytewise:    "J&#xFC;rgen",
+		bytewise:    "JURGEN~1",
 		utf8Plain:   "J\xc3\xbcrgen",
 		utf8WithBOM: "J\xc3\xbcrgen",
 	}[enc]
@@ -157,15 +164,14 @@ func TestCP1252EntryByHand(t *testing.T) {
 		t.Fatalf("decode: %v, %v", enc, err)
 	}
 
-	if got := entryState(doc, exe, autoArg); got != Ours {
+	if got := entryState(doc, exe); got != Ours {
 		t.Errorf("entry by hand: %v, want Ours", got)
 	}
 }
 
 // A file declared ISO-8859-1 isn't Windows-1252: its bytes 0x80 to 0x9F
 // are kept as they are, and a character Windows-1252 has there, e.g. Ž,
-// is written as a reference, not as 0x8E, which ISO-8859-1 reads as a
-// control character.
+// isn't written, as 0x8E, which ISO-8859-1 reads as a control character.
 func TestLatin1IsNot1252(t *testing.T) {
 	t.Parallel()
 
@@ -177,32 +183,15 @@ func TestLatin1IsNot1252(t *testing.T) {
 		latin1,
 	)
 
-	for _, tc := range []struct {
-		decl string
-		want string
-	}{
-		{declLatin1, `<Path>C:\&#x17D;\&#x20AC;\` + "\xe9" + `\x.exe</Path>`},
-		{decl1252, `<Path>C:\` + "\x8e" + `\` + "\x80" + `\` + "\xe9" + `\x.exe</Path>`},
-	} {
-		doc, enc, err := decode([]byte(tc.decl + "<SimBase.Document>\r\n</SimBase.Document>\r\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
+	target := exeOf(`C:\Ž\é\x.exe`, fakeShort(""))
 
-		out, err := add(doc, `C:\Ž\€\é\x.exe`, autoArg, enc)
-		if err != nil {
-			t.Fatal(err)
-		}
+	_, err := target.in(latin1)
+	if !errors.Is(err, errNoShortName) {
+		t.Errorf("latin1: %v", err)
+	}
 
-		b, err := enc.encode(out)
-		if err != nil || !strings.Contains(string(b), tc.want) {
-			t.Errorf("%s: %v, no %q in:\n%s", tc.decl, err, tc.want, b)
-		}
-
-		// What was written reads back as ours.
-		back, _, err := decode(b)
-		if err != nil || entryState(back, `C:\Ž\€\é\x.exe`, autoArg) != Ours {
-			t.Errorf("%s: not ours after reading back (%v)", tc.decl, err)
-		}
+	got, err := target.in(cp1252)
+	if err != nil || got != target.path {
+		t.Errorf("cp1252: %q, %v", got, err)
 	}
 }

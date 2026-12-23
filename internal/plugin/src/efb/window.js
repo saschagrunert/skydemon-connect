@@ -170,7 +170,7 @@
    * > & {
    *   tuner: Pick<Tuner, "tune">,
    *   files: Pick<FileOpener, "served">,
-   *   route: Pick<ServerRoute, "id"> | null,
+   *   route: Pick<ServerRoute, "id" | "loads"> | null,
    *   setUpLoads: Pick<ServerRoute, "loads"> | null,
    *   counts(route: Pick<ServerRoute, "id"> | null): boolean,
    *   setUpHolds(route: Pick<ServerRoute, "id">): boolean,
@@ -193,8 +193,8 @@
    * the routes the page asks for, by their IDs, what the cockpit set-up
    * will set, see Sender.setupComing, what each tap of WINDOW_TAPS is
    * drawn for, see WindowFeed.seen, and how the last ones went, see
-   * WindowFeed.doTaps. The newest route itself is its ID alone, as the page
-   * asks no more of it.
+   * WindowFeed.doTaps. The newest route itself is its ID and loads alone, as
+   * the page asks no more of it.
    * @param {Sender} s
    */
   function windowState(s) {
@@ -211,7 +211,7 @@
     /** @type {Record<string, any>} */
     const fields = {
       files: { served: s.files.served },
-      route: s.route ? { id: s.route.id } : null,
+      route: s.route ? { id: s.route.id, loads: s.route.loads } : null,
       setUpLoads: s.setUpLoads ? { loads: s.setUpLoads.loads } : null,
     };
     for (const name of WINDOW_FIELDS) {
@@ -319,12 +319,11 @@
         this.challenge,
         this.id,
         String(this.sent),
-        PLUGIN_ID,
         hex(sha256(utf8Bytes(body))),
       ];
       return (
         WINDOW_URL +
-        ["window", "id", "n", "plugin", "body"]
+        ["window", "id", "n", "body"]
           .map((name, i) => name + "=" + queryValue(of[i]))
           .concat(
             "by=" + hmacSha256(TOKEN, ["/efb-page"].concat(of).join("\n")),

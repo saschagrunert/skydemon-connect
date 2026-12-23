@@ -264,6 +264,27 @@ for (const [aircraft, avionics] of AIRCRAFT) {
 
   test(
     aircraft +
+      ", cold and dark at the route's start the page has no Set up the cockpit now, which could only wait for the power too, but once it is set",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+        const page = efb.open();
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.stand(30);
+        assert.match(page.said("statusBar"), /^Turn on the battery \| Step /);
+        assert.equal(page.shown("setUpButtons"), false);
+        pilot.powerOn();
+        await pilot.stand(30);
+        assert.match(page.said("statusBar"), SET);
+        assert.equal(page.shown("setUpButtons"), true);
+        // Also as they are switched off again, for one more.
+        pilot.powerOff();
+        await pilot.stand(30);
+        assert.equal(page.shown("setUpButtons"), true);
+      }),
+  );
+
+  test(
+    aircraft +
       ", a route from elsewhere tapped cold and dark: the steps are the airport's, the route's card says it is there, and its loads wait for its start",
     () =>
       session({ avionics }, async ({ pilot, skyDemon, efb }) => {

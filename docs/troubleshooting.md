@@ -426,7 +426,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Not sent yet: EDDP-EDAC starts near where the aircraft took off. Tap Send to avionics to load it`,
   `Not sent: it starts 42 NM away`,
   `Not sent: the aircraft moved off first. Tap Send to avionics to load it`,
-  `Not sent: you have already flown. Tap Send to avionics to load it`
+  `Not sent: you have already flown. Tap Send to avionics to load it`,
+  `New SkyDemon route EDDP-EDAC: open SkyDemonConnect and tap Send to avionics to load it`
+  (notification)
 
   Tap **Send to avionics**, or keep the flight plan.
   [Why](rules.md#loading-and-sending)
@@ -498,7 +500,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Cockpit left as it is: Leipzig - Leipzig starts near where the aircraft took off. Tap Set up the cockpit now to set it up` (route plugin's: after `The G1000: `)
 
   Back where it took off, e.g. after circuits: tap **Set up the cockpit
-  now** to set it up.
+  now** to set it up. Taxiing and in flight, where the page can't have
+  that button, the text ends before it.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
 - `Cockpit not set up: no airport where the aircraft stands`,
@@ -563,6 +566,13 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   route you kept out of the avionics, keep the aircraft's, or let the
   set-up load them, with
   [their switch](cockpit-setup.md#the-switch) on.
+  [Why](rules.md#fuel-and-payload)
+
+- `Not set: … fuel and payload (none in the route)`, or only
+  `fuel (none in the route)` or `payload (none in the route)`
+
+  The route's weight and balance is 0 in SkyDemon, so the aircraft keeps
+  its own. Fill it in there and save the route, or set them yourself.
   [Why](rules.md#fuel-and-payload)
 
 - `Fuel and payload loaded again at 14:40Z, changed in SkyDemon: fuel 140.0 L (37.0 gal); payload on 3 stations`
@@ -962,13 +972,9 @@ The EFB app shows most of them too.
   The welcome: connect SkyDemon so once.
 
 - `From the next MSFS start, MSFS launches it and it quits when MSFS closes. …`,
-  `MSFS no longer launches SkyDemonConnect.`, with
-  `Options left out, as the settings have others: 2 (see the log).`,
-  `Options dropped, as they don't work: 1 (see the log).` or
-  `The log names the options of the old entries left out or dropped.`
+  `MSFS no longer launches SkyDemonConnect.`
 
   You ticked or unticked **Start with MSFS**: leave the exe where it is.
-  Of an option left out, the one in **Settings…** counts.
   [Why](rules.md#start-with-msfs-and-windows)
 
 - `MSFS starts SkyDemonConnect from the next start on, from Downloads. …`,
@@ -1169,7 +1175,8 @@ The EFB app shows most of them too.
 - `Couldn't save the plan to SkyDemon's Routes folder: …`,
   `Couldn't keep your changes, so SimBrief's plan isn't saved: …`
 
-  See the error and **Open log**, then import again.
+  See the error, e.g. close another program that has the file open, or
+  let it be written again where it is read-only. Then import again.
 
 - `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`
 
@@ -1226,10 +1233,11 @@ The EFB app shows most of them too.
   or, started by MSFS,
   `MSFS couldn't start SkyDemonConnect with this option of its entry in exe.xml. To mend it, start SkyDemonConnect yourself and tick Start with MSFS in Settings… of its tray menu.`
 
-  Do as it says. Ticking it keeps the entry's other options as settings.
-  The options are in [Options](reference.md#options). The options gone
-  after v0.10.0, `-com` and `-baud`, do nothing, but for a line in the
-  log; an empty `-udp` is `auto`.
+  Do as it says. Ticking it replaces the entry: set the other options it
+  had in **Settings…**. The options are in
+  [Options](reference.md#options). The options gone after v0.10.0, `-com`
+  and `-baud`, do nothing, but for a line in the log; an empty `-udp` is
+  `auto`.
   [Why](rules.md#the-tray-and-the-log)
 
 - `SkyDemonConnect is already running. Its icon is in the system tray (click ^ if it is hidden).`,

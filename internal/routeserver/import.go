@@ -112,7 +112,7 @@ var ErrTooManyOpens = errors.New(
 	"SkyDemon was opened too often in the last hour: open the plan there yourself")
 
 // errTooManyImports: importsPerHour were asked for in the last hour; one
-// asked for within importEvery of the last is ErrTooSoon.
+// asked for within importEvery of the last is pace.ErrTooSoon.
 var errTooManyImports = errors.New("too many imports asked for in the last hour")
 
 // tooManyImportsText is what a pilot is told of errTooManyImports, with

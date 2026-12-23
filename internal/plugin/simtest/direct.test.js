@@ -93,6 +93,33 @@ for (const avionics of AVIONICS) {
   test(
     "with a " +
       avionics +
+      ", a route by the same point out and back, loaded in flight on a Direct-To to it on the way out: they don't go on to the way back",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon } = world;
+        const there = (levelFt) =>
+          Object.assign(by(6, 10, 6, 11), { levelFt, name: "Out and back" });
+        skyDemon.save(there(3000), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 3));
+        world.avionics.directTo("VRP01");
+        await pilot.world.run(1);
+        const before = world.avionics.steered.length - 1;
+        skyDemon.save(there(4000));
+        await pilot.world.run(12);
+        pilot.answer("LOAD");
+        await pilot.world.run(12);
+        assert.equal(world.avionics.loads, 2);
+        assert.deepEqual(world.avionics.steered.slice(before), [
+          "direct VRP01",
+        ]);
+      }),
+  );
+
+  test(
+    "with a " +
+      avionics +
       ", a load in flight that fails half-way: tried again, on with the Direct-To",
     () =>
       session({ avionics }, async (world) => {

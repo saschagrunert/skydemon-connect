@@ -1214,7 +1214,6 @@
             return;
           }
           // Also after a route plugin's, which gave this route up.
-          const byPlugin = this.setupByPlugin;
           this.showSetup(
             this.setupStatus.get(),
             withArrival(this.setupLines.get(), told.line),
@@ -1222,8 +1221,8 @@
             this.setupWarn || !told.ok,
             this.setupEarlier,
             this.setupWas ? this.setupWas.of : null,
+            this.setupByPlugin,
           );
-          this.setupByPlugin = byPlugin;
         })
         .catch((e) => {
           // A fault of the page's: logged, not left unhandled.

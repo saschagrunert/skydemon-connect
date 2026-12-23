@@ -139,6 +139,9 @@ func New(out Outputs, l *log.Logger) *Feed {
 		errs:  report.NewSettled(l, outputSettle),
 		gdl90: !out.NoGDL90,
 		lines: report.NewLines(l),
+		// Another set than the last run's, whose METARs the EFB app handed
+		// over: see WeatherSet.
+		weather: weather{sessions: int(time.Now().Unix())},
 	}
 }
 

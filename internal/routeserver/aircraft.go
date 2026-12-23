@@ -41,11 +41,8 @@ var (
 	// now.
 	ErrJustCreated  = errors.New("just created")
 	ErrBeingCreated = errors.New("being created")
-	// ErrTooSoon, pace's: one was asked for less than makeEvery ago, an
-	// import less than importEvery, or a turn of the cockpit set-up's
-	// switch less than setupEvery; ErrTooMany: makesPerHour were asked for in
-	// the last hour.
-	ErrTooSoon = pace.ErrTooSoon
+	// ErrTooMany: makesPerHour were asked for in the last hour; within
+	// makeEvery of the last, pace.ErrTooSoon is.
 	ErrTooMany = errors.New("too many aircraft asked for in the last hour: try again later")
 )
 
@@ -169,7 +166,7 @@ type makeLimiter struct {
 
 // start notes that a profile of the request key is being made:
 // ErrBeingCreated while another is, ErrJustCreated within formopen.OpenEvery of
-// one of the same key, ErrTooSoon within makeEvery of any asked for,
+// one of the same key, pace.ErrTooSoon within makeEvery of any asked for,
 // ErrTooMany after makesPerHour in the last hour.
 func (l *makeLimiter) start(key [sha256.Size]byte) error {
 	l.mu.Lock()

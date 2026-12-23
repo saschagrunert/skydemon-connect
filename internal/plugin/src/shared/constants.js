@@ -29,7 +29,8 @@
   const FETCH_MS = 10000;
   // Where SkyDemonConnect tells openAIP's FIS at an airport whose data in
   // the sim has none, see openaipFis, and how long the cockpit set-up
-  // waits for it at most: SkyDemonConnect answers within 5 s.
+  // waits for it at most: longer than SkyDemonConnect takes,
+  // routeserver.FISWait, as contract_internal_test.go checks.
   const FIS_URL = "http://127.0.0.1:49080/fis";
   const FIS_MS = 8000;
   const METERS_PER_NM = 1852;

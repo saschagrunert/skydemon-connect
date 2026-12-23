@@ -119,7 +119,7 @@
   const NEAREST_KEEP_MS = 1800000;
   const NEAREST_KEPT = 30;
   const NEAREST_METAR_TEXT = 200;
-  // What the 429 of a page being opened says, routeserver.ErrBeingOpened's
+  // What the 429 of a page being opened says, formopen.ErrBeingOpened's
   // text, and of one opened a moment ago, ErrJustOpened's; any other 429
   // says why itself, e.g. that it was opened too often in the last hour.
   const BEING_OPENED = "being opened";
@@ -170,7 +170,7 @@
   // How long a request to open VATSIM's or SimBrief's page on the PC may
   // take: SkyDemonConnect answers once the browser started, which may take
   // long on a busy PC, and takes a form as being opened for as long, see
-  // routeserver.OpeningFor, as contract_internal_test.go checks.
+  // formopen.OpeningFor, as contract_internal_test.go checks.
   const OPEN_MS = 120000;
   // How long making a SkyDemon aircraft may take: SkyDemonConnect asks
   // SimBrief, within routeserver.AircraftWait, which this is longer than,
@@ -293,9 +293,10 @@
   // SAME_LEG_NM of the nearest whose track is within LEG_TRACK_DEG of the
   // aircraft's, else on the first of them, e.g. the first leg, not the
   // last, just after the takeoff of a round trip. Farther than NEAR_NM
-  // from the leg flown, e.g. after a direct-to, the aircraft joins a later
-  // leg it tracks along so, within SAME_LEG_NM, once it did for AWAY_NM:
-  // an orbit, which sweeps every track, never does.
+  // from the leg flown, e.g. after a direct-to, or turned back on it, see
+  // Tracker.turnedBack, the aircraft joins a later leg it tracks along so,
+  // within SAME_LEG_NM, once it did for AWAY_NM: an orbit, which sweeps
+  // every track, never does.
   const SAME_LEG_NM = 1;
   const LEG_TRACK_DEG = 60;
   // Farther than this from every leg, e.g. flying a SID or vectors, the

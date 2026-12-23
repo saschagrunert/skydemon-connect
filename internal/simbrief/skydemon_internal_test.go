@@ -630,14 +630,6 @@ func TestEndCodes(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.what, got, tc.want)
 		}
 	}
-
-	// As after a write that failed, with the entry before still there, the
-	// newest has other ends than the file.
-	r := readRecord(recordPath).also(path, nil).named("EDDK-EDDP",
-		[]string{flightplan.Position(50.87, 7.14), flightplan.Position(51.42, 12.24)}, "")
-	if got := r.endCode(path, &last); got != "EDLN" {
-		t.Errorf("after a write that failed: %q", got)
-	}
 }
 
 // The import's files are told by their names, whatever their case: its own
@@ -662,57 +654,13 @@ func TestImported(t *testing.T) {
 	}
 }
 
-// The record has the file before it is written, keeping the entry of the
-// file there before, so that the route server, which may read the file
-// at once, finds its airports, and should the write fail, the one there
-// is still the import's; once written, the record has the new file
-// alone. A folder that isn't there is an error.
-func TestSaveRecordedFirst(t *testing.T) {
+// A folder that isn't there is an error.
+func TestSaveNoFolder(t *testing.T) {
 	t.Parallel()
 
 	var writer Writer
 
-	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
-	path := filepath.Join(dir, FileName)
-	p := testPlan(t)
-
-	err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	before := FlightPlan(p, nil)
-	p.LevelFt = 4500
-	data := FlightPlan(p, nil)
-
-	var writes []record
-
-	write := func(r record, recordAt string) error {
-		b, err := os.ReadFile(path)
-		if len(writes) == 0 && (err != nil || !bytes.Equal(b, before)) {
-			t.Errorf("written before the record: %q, %v", b, err)
-		}
-
-		writes = append(writes, r)
-
-		return r.write(recordAt)
-	}
-
-	err = save(dir, data, "EDDK-EDLN", nil, "", recordPath, testutil.Log(t), write)
-	if err != nil || len(writes) != 2 {
-		t.Fatalf("%v, %d writes", err, len(writes))
-	}
-
-	if first := writes[0].Files; len(first) != 2 || first[0].SHA256 != sum(before) ||
-		first[1].SHA256 != sum(data) {
-		t.Errorf("first %+v", first)
-	}
-
-	if r := readRecord(recordPath); len(r.Files) != 1 || r.Files[0].SHA256 != sum(data) {
-		t.Errorf("record %+v", r)
-	}
-
-	err = writer.Save(filepath.Join(dir, "gone"), p, nil, "", testutil.Log(t))
+	err := writer.Save(filepath.Join(t.TempDir(), "gone"), testPlan(t), nil, "", testutil.Log(t))
 	if err == nil {
 		t.Error("no folder: no error")
 	}

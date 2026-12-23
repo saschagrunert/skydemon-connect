@@ -3,6 +3,7 @@ package routeserver
 import (
 	"encoding/json"
 	"hash/fnv"
+	"slices"
 	"strconv"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -38,7 +39,7 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 		FlightLevel:     plan.FlightLevel,
 		VFR:             plan.VFR,
 		Aircraft:        plan.Aircraft,
-		Loads:           append([]route.Load{}, plan.Loads...),
+		Loads:           planned(plan.Loads),
 		FuelUnit:        fuelLitres,
 		FuelShown:       plan.FuelShown,
 		FuelUnitAssumed: !plan.FuelUnitKnown,
@@ -55,6 +56,26 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 	out.Points = append(out.Points, plan.Points...)
 
 	out.ID = routeID(&out.Route, 1)
+
+	return out
+}
+
+// planned are a route's loads, without its fuel where all of it is 0, and
+// without its payload where all of that is: SkyDemon saves both so where
+// nobody filled in the weight and balance, and nobody plans to fly on empty
+// tanks or with nobody aboard. The aircraft then keeps its own, as without
+// loads. A single tank or seat of 0 beside one that isn't stays: it is
+// planned empty.
+func planned(loads []route.Load) []route.Load {
+	out := make([]route.Load, 0, len(loads))
+
+	for _, l := range loads {
+		if slices.ContainsFunc(loads, func(o route.Load) bool {
+			return o.Fuel == l.Fuel && o.Amount > 0
+		}) {
+			out = append(out, l)
+		}
+	}
 
 	return out
 }

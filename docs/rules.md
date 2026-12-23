@@ -128,11 +128,11 @@ Where no route counts:
 9. Nothing is loaded, sent or set up for the newest route; the cockpit
    set-up sets up the airport where the aircraft stands, by rule 23 of
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
-10. The pilot log names the flight by the nearest airports MSFS has
-    within 5 NM of where the aircraft stood as this was decided (at a
-    hot turnaround, the stand's) and, once landed, of the touchdown,
-    `no airport` for none, with the [block times](#the-block-times)
-    only.
+10. The pilot log names the flight by the nearest airports MSFS has,
+    those with a runway first, within 5 NM of where the aircraft stood as
+    this was decided (at a hot turnaround, the stand's) and, once landed,
+    of the touchdown, `no airport` for none, with the
+    [block times](#the-block-times) only.
 11. The fuel and payload are the aircraft's own, in US gallons; there is
     no **Load fuel and payload** and no check
     [before takeoff](#before-takeoff).
@@ -479,7 +479,8 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    track is, those then with an `M`. Times planned and to go are in
    minutes, from an hour on as `1:05 h`, the next point's to go with
    seconds, which follow the ground speed slowly, at once from 7 % off;
-   times flown as in a logbook, `0:42`.
+   times flown as in a logbook, `0:42`, between the minutes shown, but
+   not the flight time beside a planned one.
 2. A point keeps the name it has as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else its
    [Radio](#com-radios), else its CTAF, Unicom or Multicom, as `AFIS` or
@@ -493,7 +494,8 @@ Guide: [The pilot log](efb.md#the-pilot-log).
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
    the unusable fuel included, as in the fuel on board. The fuel left at
    the destination is in amber below 30 minutes at the cruise burn
-   planned, at the route's level, plus the unusable fuel, in red at or
+   planned, at the route's level, plus the unusable fuel, except where
+   MSFS's newer fuel system counts usable fuel alone, in red at or
    below that; only with a burn planned, in the air, without unlimited
    fuel, once it was so for a minute, which a climb of 150 ft/min or
    more counts back, until enough for 2 minutes more. Change tanks: of
@@ -508,14 +510,16 @@ How it follows the flight:
    0.5 NM, beyond it along the leg, or, after a turn within 2 NM, 3 NM on
    along the next leg; its time is when you came nearest, none where
    never within 2 NM.
-6. More than 2 NM off the leg, it goes on to a later one once tracked
-   along within 1 NM for 3 NM; before you first reached the route, e.g.
-   on a SID, it passes a point beyond it only within 5 NM.
+6. More than 2 NM off the leg, or turned back for 3 NM short of its
+   point, it goes on to a later one once tracked along within 1 NM for
+   3 NM; before you first reached the route, e.g. on a SID, it passes a
+   point beyond it only within 5 NM.
 7. The GPS's next waypoint, changed to a later point of the route, moves
    it to the leg there once that is ahead, within 90° of the track or
    2 NM; after a Direct-To only one point on.
 8. It never goes back. A route saved again in flight keeps the takeoff
-   and the times passed up to the first point changed. Landed within
+   and the times passed up to the first point changed, and the leg flown
+   where that point comes after it, unless turned back so. Landed within
    5 NM of the destination, the landing is the ATA there, and the page
    names it.
 9. Changed in the G1000, G3000 or G3X Touch, or flown by a Direct-To,
@@ -613,13 +617,14 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    payloads named as the aircraft's stations go onto those.
 6. A station the plan puts nothing on keeps the aircraft's own payload,
    e.g. a default copilot; a seat beside a row planned as one is
-   emptied.
+   emptied. 0 for all the fuel, or for all the payload, plans none: the
+   aircraft keeps its own.
 7. After a load the app reads back what the aircraft took: some, e.g.
    with their own tablet, keep theirs.
 8. The takeoff mass is SkyDemon's aircraft's empty weight, the payload
    and the fuel less the taxi fuel, in red above the maximum, left out
-   for fuel of no known mass. The endurance is at the cruise burn, after
-   the taxi fuel, without the unusable fuel.
+   with either not planned, or for fuel of no known mass. The endurance
+   is at the cruise burn, after the taxi fuel, without the unusable fuel.
 9. Changing only the fuel or payload in SkyDemon leaves the avionics'
    flight plan alone. Saved again changed after the set-up, they are
    loaded again by rules 11 and 12 where the EFB app set up the cockpit,
@@ -807,11 +812,12 @@ A turnaround:
 Without a route:
 
 23. Where no route counts, the airport where the aircraft stands, the
-    nearest MSFS has within 5 NM, sets up as a VFR route's departure: the
-    altimeter and the COM radios, set up by the route plugin where it
-    loads the routes, else the EFB app, by rules 2, 3 and 6 to 12, at a
-    flight's start, in each turnaround and after a move; never with
-    SkyDemon routes off.
+    nearest MSFS has within 5 NM, one with a runway first, also from a
+    helipad near it, sets up as a VFR route's departure: the altimeter
+    and the COM radios, set up by the route plugin where it loads the
+    routes, else the EFB app, by rules 2, 3 and 6 to 12, at a flight's
+    start, in each turnaround and after a move; never with SkyDemon
+    routes off.
 24. A route that counts later, e.g. with a tap or saved at the stand,
     sets up at its start; what you changed of the airport's set-up stays,
     as by rule 14, but not what rules 11 and 12 set again. Loaded or sent
@@ -915,8 +921,7 @@ COM2, and the rest:
 15. Each radio's receive is turned on where the audio panel shows it off,
     also of the radio you transmit on, never off; the mic stays.
 16. Values that tune the same are one frequency, e.g. 135.150 and its
-    8.33 kHz channel 135.155; one MSFS's data lists as both goes on as
-    the channel, e.g. EDAQ's Tower.
+    8.33 kHz channel 135.155.
 17. Where the route's lookup found no airport at its start, it is looked
     for again by its code, then within 1 NM, else only guard is set.
 
@@ -960,10 +965,9 @@ INHG_PREFIXES, INHG_AREAS -->
    taken, `(the altimeter is on STD)`, but where the QNH reads as
    1013 hPa or 29.92 inHg; the G3000 keeps the QNH as its first PFD's
    preselected setting then.
-4. It is read back from the first altimeter; one that took the B key but
-   not the exact value holds the sim's pressure, as its line says. A
-   second PFD's or standby altimeter gets the exact value too; the COWS
-   DA40's standby one from 28 to 31.5 inHg.
+4. It is read back from the first altimeter. A second PFD's or standby
+   altimeter gets the exact value too; the COWS DA40's standby one from
+   28 to 31.5 inHg.
 
 ## The autopilot's altitude
 
@@ -1593,7 +1597,8 @@ openaip, simfixes, userwaypoints namer.go; efb/tracker.js;
 efb/weather.js -->
 
 Guide: [Log](reference.md#log); the lines a pilot looks at are in
-[the message list](troubleshooting.md#in-the-log).
+[the message list](troubleshooting.md#in-the-log). Your Windows
+profile's folder shows as `%USERPROFILE%`.
 
 The cockpit set-up:
 
@@ -1604,16 +1609,14 @@ The cockpit set-up:
    `armed again after another route came`; `Power: …` MSFS's power
    signals, `Power after 30 s: …` still waiting.
 2. A route plugin's goes so too, e.g.
-   `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … | …`;
-   `route: the G1000's cockpit set-up, checked again: Cockpit set: … | …`
-   is its values read again.
+   `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … | …`.
 3. `route: the EFB is in its flight 2, counted since the EFB app started`.
-4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, Ground APRON 121.705, …`.
+4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, …`.
 5. Read again, a line says what changed, e.g.
    `COM1 went back to 124.850 after it was set, not set again: taxiing`.
 6. How a value was set, and what the aircraft holds of one not taken,
    goes on a line of its own, once, e.g.
-   `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, AUTOPILOT ALTITUDE LOCK VAR:1 2000 ft, …`.
+   `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, …`.
 7. `route: FIS of EDMK (47.8190, 10.3510) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, of its FIS sector "FIS MUENCHEN", GND to FL 100`,
    or `route: FIS of EDMK (…) from openAIP: none, …` and why, e.g.
    `openAIP's FIS sectors of DE aren't fetched yet`, which come for the
@@ -1672,6 +1675,6 @@ MSFS and its scripts:
 17. `simconnect: connected to "SunRise" 12.2, build 282174.999`: MSFS's
     version.
 18. `route: the G1000's error: …`: an error of the route plugin or the
-    EFB app, each once, without your user name;
+    EFB app, each once;
     `route: the EFB app didn't start in MSFS: …`, or `the route plugin`:
     it does nothing until MSFS restarts.

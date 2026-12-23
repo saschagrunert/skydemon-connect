@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +21,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
+	"github.com/saschagrunert/skydemon-connect/internal/userfolders"
 )
 
 // autoSim is an app that looks for new plans, whose sim, SimBrief and
@@ -550,6 +553,18 @@ func TestAutoMends(t *testing.T) {
 				return func() { a.Import.routes = routes }
 			},
 			saveFailedText: a.blocked,
+			// Controlled folder access: how to allow the app, without the
+			// error, which would cut that off in the notification.
+			saveFailedText + "." + userfolders.BlockedHint: func() func() {
+				save := a.saveFile
+				a.saveFile = func(
+					string, *simbrief.Plan, *flightplan.Aircraft, string, *log.Logger,
+				) error {
+					return &fs.PathError{Op: "open", Path: a.routes, Err: fs.ErrPermission}
+				}
+
+				return func() { a.saveFile = save }
+			},
 			saveFailedText + " to SkyDemon's Routes folder: " + simbrief.ErrRecord.Error(): func() func() {
 				return testutil.Hold(t, RecordFile(a.appDir))
 			},

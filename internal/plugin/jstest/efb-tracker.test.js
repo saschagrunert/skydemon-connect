@@ -1104,6 +1104,107 @@ test("follow: a route saved again in the air keeps the times of the points both 
   );
 });
 
+test("follow: a route saved again with other points after the leg flown goes on with that leg", () => {
+  // Out and back, saved half round an orbit on the way out, flying the
+  // other way, with a point added on the way back.
+  const back = nmRoute("back", [
+    [0, 0],
+    [0, 10],
+    [0, 0],
+  ]);
+  const more = nmRoute("more", [
+    [0, 0],
+    [0, 10],
+    [0, 3],
+    [0, 0],
+  ]);
+  const { tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  along(tick, back, [0, 0], [0, 0.3], { running: true, gs: 50 });
+  along(tick, back, [0, 0.3], [0, 6], { ground: false, gs: 100, agl: 1000 });
+  const k = Math.cos((50 * Math.PI) / 180);
+  const orbit = (from, to, route) => {
+    for (let a = from; a <= to; a += 5) {
+      const r = (a * Math.PI) / 180;
+      const x = 0.7 - 0.7 * Math.cos(r);
+      const y = 6 + 0.7 * Math.sin(r);
+      const at = { lat: 50 + y / 60, lon: x / (60 * k), track: a };
+      const { live } = tick(at, route);
+      assert.equal(live.legIndex, 1, "at " + a + "°");
+    }
+  };
+  orbit(0, 180, back);
+  orbit(180, 360, more);
+  let { live } = along(tick, more, [0, 6], [0, 10], { track: 0 });
+  assert.equal(live.legIndex, 2);
+  assert.ok(live.passed[0] !== null && live.passed[1] !== null);
+  ({ live } = along(tick, more, [0, 10], [0, 2.5], { track: 180 }));
+  assert.equal(live.legIndex, 3);
+});
+
+test("follow: a corner cut short has its time, also with a later point saved right after it, before it counts as passed", () => {
+  const corner = [
+    [0, 0],
+    [10, 0],
+    [16, 12],
+    [26, 12],
+  ];
+  const { tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  flownTo(tick, nmRoute("a", corner), 8);
+  // 1.7 NM past it at the nearest, now 2.4 NM away.
+  let { live } = along(tick, nmRoute("a", corner), [8, 0], [9.6, 2.4], {});
+  assert.equal(live.legIndex, 1);
+  corner.splice(3, 0, [20, 12]);
+  ({ live } = along(tick, nmRoute("b", corner), [9.6, 2.4], [12, 6], {}));
+  assert.equal(live.routeId, "b");
+  assert.equal(live.legIndex, 2);
+  assert.ok(live.passed[1] !== null);
+});
+
+test("follow: a route made a round trip just after the takeoff isn't flown as the aircraft lands there at once", () => {
+  const { tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+  flownTo(tick, halfway("a"), 1);
+  const round = halfway("b", [
+    [0, 0],
+    [10, 0],
+    [0, 0],
+  ]);
+  tick({}, round);
+  const { live } = tick({ ground: true, agl: 0, gs: 50 }, round);
+  assert.equal(live.legIndex, 1);
+  assert.deepEqual(plain(live.passed.slice(1)), [null, null]);
+});
+
+test("follow: turned back short of the destination, the way back is flown, planned from the start or saved then", () => {
+  const out = [
+    [0, 0],
+    [0, 40],
+  ];
+  const back = nmRoute("back", [...out, [0, 0]]);
+  // NM from the start where the way back is saved, 40 before the flight,
+  // and by where it is the leg flown: 3 NM after the turn, at 24 NM, it
+  // counts, at once where saved from then on, else 3 NM along it.
+  for (const [saved, by] of [
+    [40, 17.5],
+    [22, 17.5],
+    [20, 19.9],
+    [10, 9.9],
+  ]) {
+    const { tick } = tracker({ zulu: 1000, gs: 0, ground: true });
+    const first = saved === 40 ? back : nmRoute("out", out);
+    along(tick, first, [0, 0], [0, 0.3], { running: true, gs: 50 });
+    const flying = { ground: false, gs: 100, agl: 1000 };
+    along(tick, first, [0, 0.3], [0, 24], { ...flying, track: 0 });
+    const home = { track: 180 };
+    if (saved < 24) {
+      along(tick, first, [0, 24], [0, saved], home);
+    }
+    const from = Math.min(saved, 24);
+    const { live } = along(tick, back, [0, from], [0, by], home);
+    assert.equal(live.legIndex, 2, "saved at " + saved);
+    assert.deepEqual(plain(live.passed.slice(1)), [null, null]);
+  }
+});
+
 test("follow: the takeoff kept from the route before, the leg is still picked again once there is a track", () => {
   const { t, tick } = tracker({ zulu: 1000, gs: 0, ground: true });
   tick({ running: true, gs: 60, lat: 50, lon: 0 }, halfway("a"));

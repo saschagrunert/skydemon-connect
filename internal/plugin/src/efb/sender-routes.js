@@ -1080,8 +1080,9 @@
           null,
           pluginSetupWarn(lines[0], lines.slice(1)),
           this.pluginEarlier,
+          null,
+          true,
         );
-        this.setupByPlugin = true;
       } else if (avionics) {
         // Still loading the routes, but without what it did: it started
         // over, e.g. in a flight of its own, and sets up anew.
@@ -1140,13 +1141,15 @@
      * app's own for the route of ID shownFor, null for none; warn: the
      * aircraft didn't take some of it; earlier, of a set again, what was
      * set before it, see setupEarlier; of, the ID of the route set up,
-     * where that is another, see setUpAlready.
+     * where that is another, see setUpAlready; byPlugin, whether it is a
+     * route plugin's: told with the rest, as the page is made of all of it.
      * @param {string} summary
      * @param {string[]} lines
      * @param {string | null} shownFor
      * @param {boolean} [warn]
      * @param {string[]} [earlier]
      * @param {string | null} [of]
+     * @param {boolean} [byPlugin]
      */
     showSetup(
       summary,
@@ -1155,9 +1158,10 @@
       warn = false,
       earlier = [],
       of = shownFor,
+      byPlugin = false,
     ) {
       this.setupShownFor = shownFor;
-      this.setupByPlugin = false;
+      this.setupByPlugin = byPlugin;
       this.setupWarn = warn;
       this.setupEarlier = earlier;
       if (summary !== "" && !summary.startsWith(ARRIVAL_HEAD)) {

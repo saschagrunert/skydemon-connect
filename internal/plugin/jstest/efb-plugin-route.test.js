@@ -4,6 +4,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { plain } = require("./load.js");
 const { ROUTE, routeSender, poll, pollGone } = require("./efb-helpers.js");
 
 test("Sender: where a route plugin loads the routes, the page says what it did with the newest, and what to do", async () => {
@@ -104,6 +105,30 @@ test("Sender: where a route plugin loads the routes, the page says what it did w
       `The ${avionics} asks whether to load ${name}: answer LOAD or KEEP on ${on}`,
     );
   }
+});
+
+test("Sender: polls that tell nothing new of a route plugin's cockpit set-up leave the page as it is", async () => {
+  const box = {
+    route: Object.assign({}, ROUTE, {
+      routeState: "loaded",
+      cockpitSetupDone:
+        "Cockpit set: ALT 4500\nAltitude 4500 ft, the cruise level",
+      cockpitSetupRun: 1,
+    }),
+    g1000: true,
+  };
+  const { s } = routeSender(box);
+  await poll(s);
+  await poll(s);
+  assert.match(s.setupStatus.get(), /^The G1000: Cockpit set /);
+  assert.equal(s.setupByPlugin, true);
+  // Set only as it changes, see Sender.refreshPage, and each time the page
+  // makes its status line anew, on which a tap is lost at that moment.
+  const changes = [];
+  s.page.set = (now) => changes.push(now);
+  await poll(s);
+  await poll(s);
+  assert.deepEqual(plain(changes), []);
 });
 
 test("Sender: a route that is none for this flight stays said so whatever the route plugin did, but that it asks", async () => {

@@ -1092,6 +1092,33 @@ func TestCapped(t *testing.T) {
 	}
 }
 
+// No line of a log, nor the one of a copy that ends at once, holds the
+// folder of the user's profile, also one of a name with a space.
+func TestWithoutHome(t *testing.T) {
+	const home = `C:\Users\Al Smith`
+
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	const (
+		line = `-routes "` + home + `\Routes", open c:\users\al smith\x: denied`
+		want = `-routes "%USERPROFILE%\Routes", open %USERPROFILE%\x: denied` + "\n"
+	)
+
+	var out bytes.Buffer
+
+	n, err := (&capped{w: &out, size: 0, limit: maxLog, full: false}).Write([]byte(line + "\n"))
+	if err != nil || n != len(line)+1 || out.String() != want {
+		t.Errorf("%d of %d bytes, %v: %q", n, len(line)+1, err, out.String())
+	}
+
+	dir := t.TempDir()
+	if !Writef([]string{dir}, "%s", line) ||
+		!strings.HasSuffix(testutil.ReadFile(t, dir, Other), " "+want) {
+		t.Errorf("other log: %q", testutil.ReadFile(t, dir, Other))
+	}
+}
+
 // A File's log that gets full, e.g. one appended to, gets no more lines
 // but the one that tells so, the updater's, and ByeLine as it closes;
 // opened again, it isn't told so again.

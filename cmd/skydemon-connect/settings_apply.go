@@ -42,7 +42,7 @@ func (a *applied) add(what string, live bool) {
 }
 
 // fail notes err, of a change not made, for the box, and logs it, on one
-// line: an error may hold paragraphs, e.g. partlySaved's.
+// line: an error may hold paragraphs, e.g. savedPart's.
 func (a *applied) fail(err error) {
 	if a.log != nil {
 		a.log.Printf("settings: %s", prose.OneLineAll(err.Error()))

@@ -315,9 +315,9 @@
 
   /**
    * v, a number an answer tells, e.g. gdl90Weather, the set of the sim's
-   * METARs SkyDemonConnect keeps while it wants them, one more each time
-   * it dropped them all: 0, for none, for one that isn't a whole number
-   * above 0.
+   * METARs SkyDemonConnect keeps while it wants them, another each time it
+   * dropped them all or started anew: 0, for none, for one that isn't a
+   * whole number above 0.
    * @param {unknown} v
    */
   function countOf(v) {

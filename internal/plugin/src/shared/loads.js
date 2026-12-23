@@ -828,12 +828,9 @@
     // rear row of "Row 2". An aircraft of SkyDemon's own whose loads only
     // happen to be named as some stations, e.g. "Rear seats" of two, goes
     // by kind and row as before.
-    const tanks = [];
-    for (const group of simTanks()) {
-      for (const t of group) {
-        tanks.push(tankName(t.simvar));
-      }
-    }
+    const tanks = simTanks()
+      .reduce((all, group) => all.concat(group), [])
+      .map((t) => tankName(t.simvar));
     const points = loadingPointNames(
       tanks,
       sim.map((s) => s.name),
@@ -852,12 +849,11 @@
     for (const load of payloads) {
       // A number, also should the route have none.
       const amount = Number(load.amount) || 0;
-      const own = ownNames
-        ? sim.find((s) => s.from.length === 0 && s.point === load.name)
-        : null;
-      if (own) {
-        own.kg += amount;
-        own.from.push(load.name);
+      const free = sim.filter((s) => s.from.length === 0);
+      const named = free.find((s) => s.point === load.name);
+      if (ownNames && named) {
+        named.kg += amount;
+        named.from.push(load.name);
         continue;
       }
       // A row of seats, split evenly over the row's stations.
@@ -874,29 +870,12 @@
 
       const kind = kindOf(load.name, loadsBehind);
       const order = kind ? KIND_FALLBACK[kind] : [];
-      // A station of its own first, else one shared.
-      /** @type {(typeof sim)[number] | null | undefined} */
-      let station = null;
-      for (const k of order) {
-        station = sim.find((s) => s.kind === k && s.from.length === 0);
-        if (station) {
-          break;
-        }
-      }
-      if (!station) {
-        for (const k of order) {
-          station = sim.find((s) => s.kind === k);
-          if (station) {
-            break;
-          }
-        }
-      }
-      // Else the free station of its very name, as a SkyDemon aircraft
-      // made of the sim's has them, also one of no kind, e.g. "Station 3".
-      if (!station) {
-        station =
-          sim.find((s) => s.from.length === 0 && s.point === load.name) || null;
-      }
+      const byKind = (/** @type {typeof sim} */ of) =>
+        order.map((k) => of.find((s) => s.kind === k)).find(Boolean);
+      // A station of its own first, else one shared, else the free one of
+      // its very name, as a SkyDemon aircraft made of the sim's has them,
+      // also one of no kind, e.g. "Station 3".
+      const station = byKind(free) || byKind(sim) || named;
       if (!station) {
         if (amount > 0) {
           unplaced.push(load.name);

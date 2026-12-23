@@ -167,17 +167,13 @@ linters:
           - gosec
         text: G103
         path: _windows.*\.go
-# Every formatter, listed, as there is no "all". gofumpt and gci are stricter
-# than gofmt and goimports, whose rules they include; swaggo only touches
-# swag annotations, of which there are none.
+# Not gofmt and goimports, whose rules gofumpt and gci include, nor swaggo,
+# which has nothing to format here: they take most of the time.
 formatters:
   enable:
     - gci
-    - gofmt
     - gofumpt
-    - goimports
     - golines
-    - swaggo
   settings:
     gci:
       sections:
