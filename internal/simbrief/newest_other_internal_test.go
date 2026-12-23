@@ -39,7 +39,7 @@ func TestNewestCruiseReadsNoPipe(t *testing.T) {
 		t.Skip("no named pipe or link:", err)
 	}
 
-	err = record{}.add(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"), []byte("x"), nil).
+	err = record{}.add(filepath.Join(routes, "SimBrief EDDK-EDLN.flightplan"), []byte("x")).
 		write(recordPath)
 	if err != nil {
 		t.Fatal(err)

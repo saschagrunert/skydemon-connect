@@ -11,7 +11,8 @@
 // plan with several landings is several routes in one file, one for each
 // flight: the PrimaryRoute, then a Route element for each flight after
 // the first, each with its own start, level, rules, cruise profile and
-// weight and balance.
+// weight and balance. A route's alternate is an Alternate element after its
+// last leg, with a leg's attributes, straight from the destination.
 //
 // It also knows SkyDemon's folders beside its Routes folder: Aircraft and
 // Waypoints, see AircraftFolder and WaypointsFolder.
@@ -76,6 +77,9 @@ type Route struct {
 	// one, and FileRoutes how many the file holds, also those left out.
 	Number, FileRoutes int
 	Points             []Point
+	// Alternates are where to go instead of the destination, in the file's
+	// order: SkyDemon saves one, if any. Never points of the route.
+	Alternates []Point
 	// LevelFt is the planned level in feet, 0 when not given. Flight
 	// levels are given as feet, e.g. FL55 as 5500, with FlightLevel set.
 	LevelFt     int
@@ -157,17 +161,22 @@ type routeDoc struct {
 		Name   string `xml:"Name,attr"`
 		Weight string `xml:"Weight,attr"`
 	} `xml:"WeightBalance>LoadingPoint"`
-	// Legs are every element with a To, whatever the course type:
+	// Alternates are the alternate, as a leg from the destination: here,
+	// as Legs would have it else.
+	Alternates []legDoc `xml:"Alternate"`
+	// Legs are every other element with a To, whatever the course type:
 	// RhumbLineRoute and its siblings.
-	// A leg's Level is the altitude set for it, "MSL" without one:
-	// then it is the route's, which changes with it in SkyDemon.
-	Legs []struct {
-		To     string `xml:"To,attr"`
-		ToType string `xml:"ToType,attr"`
-		Level  string `xml:"Level,attr"`
-		// LevelChange is "B" or "F": see Point.LevelAtEnd.
-		LevelChange string `xml:"LevelChange,attr"`
-	} `xml:",any"`
+	Legs []legDoc `xml:",any"`
+}
+
+// legDoc is a leg of a route. Its Level is the altitude set for it, "MSL"
+// without one: then it is the route's, which changes with it in SkyDemon.
+type legDoc struct {
+	To     string `xml:"To,attr"`
+	ToType string `xml:"ToType,attr"`
+	Level  string `xml:"Level,attr"`
+	// LevelChange is "B" or "F": see Point.LevelAtEnd.
+	LevelChange string `xml:"LevelChange,attr"`
 }
 
 // aircraftDoc is an aircraft as SkyDemon saves it: in a route, or in a
@@ -446,6 +455,7 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		Number:           0,
 		FileRoutes:       0,
 		Points:           nil,
+		Alternates:       nil,
 		LevelFt:          level(rdoc.Level),
 		FlightLevel:      flightLevel(rdoc.Level),
 		VFR:              strings.EqualFold(rdoc.Rules, "Vfr"),
@@ -471,7 +481,48 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		return Route{}, err
 	}
 
+	out.Alternates = alternates(rdoc, out.LevelFt, out.FlightLevel)
+
 	return out, nil
+}
+
+// alternates are rdoc's, as points has the legs, but for one whose
+// position can't be read, which is none: the route is flown without. One
+// of no ToType, as in a file published, is an aerodrome too.
+func alternates(rdoc *routeDoc, levelFt int, atFlightLevel bool) []Point {
+	var out []Point
+
+	for i := range rdoc.Alternates {
+		leg := rdoc.Alternates[i]
+		if leg.ToType == "" {
+			leg.ToType = route.TypeAerodrome
+		}
+
+		p, err := legEnd(&leg, levelFt, atFlightLevel)
+		if err == nil {
+			out = append(out, p)
+		}
+	}
+
+	return out
+}
+
+// legEnd is the point leg goes to, at its level, else at the route's,
+// see points.
+func legEnd(leg *legDoc, levelFt int, atFlightLevel bool) (Point, error) {
+	p, err := point(leg.To, leg.ToType)
+	if err != nil {
+		return Point{}, err
+	}
+
+	p.LevelFt, p.FlightLevel = level(leg.Level), flightLevel(leg.Level)
+	if p.LevelFt == 0 {
+		p.LevelFt, p.FlightLevel = levelFt, atFlightLevel
+	}
+
+	p.LevelAtEnd = strings.EqualFold(leg.LevelChange, "F")
+
+	return p, nil
 }
 
 // points are rdoc's, the legs without a level of their own at the route's,
@@ -484,23 +535,17 @@ func points(rdoc *routeDoc, levelFt int, atFlightLevel bool) ([]Point, error) {
 
 	out := []Point{start}
 
-	for _, leg := range rdoc.Legs {
+	for i := range rdoc.Legs {
+		leg := &rdoc.Legs[i]
 		if leg.To == "" {
 			continue // the weight and balance, airfields and such
 		}
 
-		p, err := point(leg.To, leg.ToType)
+		p, err := legEnd(leg, levelFt, atFlightLevel)
 		if err != nil {
 			// The start is point 0.
 			return nil, fmt.Errorf("point %d: %w", len(out), err)
 		}
-
-		p.LevelFt, p.FlightLevel = level(leg.Level), flightLevel(leg.Level)
-		if p.LevelFt == 0 {
-			p.LevelFt, p.FlightLevel = levelFt, atFlightLevel
-		}
-
-		p.LevelAtEnd = strings.EqualFold(leg.LevelChange, "F")
 
 		out = append(out, p)
 	}

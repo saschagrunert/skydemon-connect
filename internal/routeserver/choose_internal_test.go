@@ -21,13 +21,6 @@ func routesVia(points ...route.Point) []*loaded {
 	return out
 }
 
-// withheld is r, withheld: see Config.SimBriefRecord.
-func withheld(r *loaded) *loaded {
-	r.withheld = true
-
-	return r
-}
-
 // north is p moved nm north.
 func north(p route.Point, nm float64) route.Point {
 	p.Lat += nm / 60
@@ -47,11 +40,6 @@ func TestChoose(t *testing.T) {
 	airportC, airportD := route.Point{Lat: 52, Lon: 12}, route.Point{Lat: 52.5, Lon: 12}
 	since := time.Unix(1000, 0)
 	roundTrip := routesVia(airportA, airportB, airportA)
-	// SimBrief's plan from A to B, its alternate C withheld, then a route
-	// from D back to A.
-	alternate := routesVia(airportA, airportB, airportC)
-	alternate[1].withheld = true
-	alternate = append(alternate, routesVia(airportD, airportA)...)
 
 	for _, tc := range []struct {
 		name    string
@@ -119,9 +107,6 @@ func TestChoose(t *testing.T) {
 		},
 		{name: "within 5 NM", routes: roundTrip, at: north(airportB, 4.9), flown: true, want: 1, next: true},
 		{name: "beyond 5 NM", routes: roundTrip, at: north(airportB, 5.1), flown: true, want: 0},
-		{name: "landed, withheld", routes: alternate, at: airportB, flown: true, want: 0},
-		{name: "started at a withheld", routes: alternate, at: airportB, want: 0},
-		{name: "past a withheld", routes: alternate, at: airportD, want: 2},
 	} {
 		f := position.Flight{
 			Sample: position.Sample{
@@ -196,7 +181,6 @@ func TestLike(t *testing.T) {
 		{"identical, nearer", []*loaded{routeOf(a, a), routeOf(a, a), routeOf(a, b)}, routeOf(a, a), 1, 1, true},
 		{"identical, as near", []*loaded{routeOf(a, a), routeOf(a, b), routeOf(a, a)}, routeOf(a, a), 1, 0, true},
 		{"another start", []*loaded{routeOf(c, a), routeOf(a, b)}, routeOf(b, a), 1, 0, false},
-		{"withheld", []*loaded{routeOf(a, b), withheld(routeOf(b, c))}, routeOf(b, c), 1, 0, false},
 	} {
 		got, ok := like(tc.routes, tc.flown, tc.index)
 		if got != tc.want || ok != tc.ok {
@@ -206,13 +190,13 @@ func TestLike(t *testing.T) {
 }
 
 // Started in flight, the server serves the route of the file a plugin
-// holds, once, the first that holds one deciding: also before the sim sent
-// a position, placed the aircraft, as MSFS loads the flight or pauses it
-// in the air, or with its Esc menu up. Not one withheld nor of another
-// file; not on the ground, where the position tells, nor after a route was
-// chosen by it, nor in the air once a plugin asked on the ground; and not
-// of a file read after the first, nor of one saved anew after a route was
-// chosen.
+// holds, once, the first that holds one deciding: also before the sim
+// sent a position, placed the aircraft, as MSFS loads the flight or
+// pauses it in the air, or with its Esc menu up. Not one of another
+// file; not on the ground, where the position tells, nor after a route
+// was chosen by it, nor in the air once a plugin asked on the ground;
+// and not of a file read after the first, nor of one saved anew after a
+// route was chosen.
 func TestAdopt(t *testing.T) {
 	t.Parallel()
 
@@ -236,8 +220,6 @@ func TestAdopt(t *testing.T) {
 		for i, r := range routes {
 			r.ID = string(rune('1' + i))
 		}
-
-		routes[2].withheld = true
 
 		return &source{routes: routes, route: routes[0], fresh: true}
 	}
@@ -263,8 +245,6 @@ func TestAdopt(t *testing.T) {
 		{name: "the first route held", holds: []held{{"1", paused, true}, {"2", inAir, true}}, want: 0},
 		{name: "none held", holds: []held{{"", inAir, true}}, want: 0, fresh: true},
 		{name: "another file's", holds: []held{{"other", inAir, true}}, want: 0, fresh: true},
-		{name: "withheld", holds: []held{{"3", inAir, true}}, want: 0, fresh: true},
-		{name: "withheld, then another", holds: []held{{"3", paused, true}, {"4", inAir, true}}, want: 3},
 		{name: "on the ground", holds: []held{{"2", onGround, true}, {"2", inAir, true}}, want: 0},
 		// Seen on the ground, the server didn't start in flight.
 		{name: "none held on the ground", holds: []held{{"", onGround, true}, {"2", inAir, true}}, want: 0},
@@ -390,15 +370,14 @@ func TestAdoptedWhere(t *testing.T) {
 }
 
 // Restarted on the ground where the route a plugin holds starts, the
-// server adopts it, where an earlier route starts there too: circuits at
-// A then a flight from A, or a round trip and then on. It follows the
-// route before where the aircraft is at that one's end, but for one
-// withheld. Where the route held ends there, it adopts it as the one
-// flown, from which the position goes on to the next route that starts
-// there, not back to an earlier one. A plugin asking first that holds
-// none, the route served, one of another file or one withheld decides
-// nothing. Elsewhere, or faster than taxiing, the position decides, see
-// choose.
+// server adopts it, where an earlier route starts there too: circuits
+// at A then a flight from A, or a round trip and then on. It follows
+// the route before where the aircraft is at that one's end. Where the
+// route held ends there, it adopts it as the one flown, from which the
+// position goes on to the next route that starts there, not back to an
+// earlier one. A plugin asking first that holds none, the route served
+// or one of another file decides nothing. Elsewhere, or faster than
+// taxiing, the position decides, see choose.
 func TestAdoptOnGround(t *testing.T) {
 	t.Parallel()
 
@@ -423,8 +402,6 @@ func TestAdoptOnGround(t *testing.T) {
 		// onto is the route the position chooses at the next look, 0 for
 		// none: the one adopted stays.
 		onto int
-		// withheld: the second route.
-		withheld bool
 	}{
 		{
 			name: "circuits, then on", via: []route.Point{airportA, airportA, airportB},
@@ -435,12 +412,6 @@ func TestAdoptOnGround(t *testing.T) {
 			name: "circuits, then on, asked first", via: []route.Point{airportA, airportA, airportB},
 			before: []string{"", "1", "other"}, holds: "2", f: onGroundAt(airportA, 0), want: 1,
 			follows: "1",
-		},
-		// No route follows one withheld, SimBrief's alternate, nor is that
-		// one adopted at its end.
-		{
-			name: "after a withheld", via: []route.Point{airportA, airportB, airportA, airportC},
-			before: []string{"2"}, holds: "3", f: onGroundAt(airportA, 0), want: 2, withheld: true,
 		},
 		{
 			name: "round trip, then on", via: []route.Point{airportA, airportB, airportA, airportC},
@@ -485,8 +456,6 @@ func TestAdoptOnGround(t *testing.T) {
 		for i, r := range routes {
 			r.ID = string(rune('1' + i))
 		}
-
-		routes[1].withheld = tc.withheld
 
 		src := &source{routes: routes, route: routes[0], fresh: true}
 

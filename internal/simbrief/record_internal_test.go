@@ -9,121 +9,45 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
-	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// longRecord is a record of maxRecorded files in dir, each with an
-// alternate of maxFixes points: far more than maxRecordFile.
-func longRecord(dir string) record {
-	alternate := make([]string, maxFixes)
-	for i := range alternate {
-		alternate[i] = flightplan.Position(50+float64(i)/1000, 7)
-	}
-
-	var r record
-	for i := range maxRecorded {
-		r = r.add(filepath.Join(dir, "SimBrief EDDF-EGLL "+strconv.Itoa(i)+".flightplan"),
-			[]byte(strconv.Itoa(i)), alternate)
-	}
-
-	return r
-}
-
-// A record of long alternates is written of its newest files only, as
-// many as are read back: never one too large to read, which would lose
-// them all, the import's files then counted as the pilot's, nor their
-// alternates withheld.
-func TestRecordFits(t *testing.T) {
+// The record of an earlier version, whose entries hold the points of the
+// plan's alternate's route too, is read, and written without them.
+func TestRecordOfEarlierVersion(t *testing.T) {
 	t.Parallel()
-
-	var writer Writer
 
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
-	long := longRecord(dir)
-
-	err := long.write(recordPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	info, err := os.Stat(recordPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if info.Size() > maxRecordFile {
-		t.Fatalf("record of %d bytes", info.Size())
-	}
-
-	got, err := loadRecord(recordPath)
-	if err != nil || len(got.Files) == 0 || len(got.Files) == maxRecorded ||
-		!slices.EqualFunc(got.Files, long.Files[maxRecorded-len(got.Files):], sameRecorded) {
-		t.Fatalf("read back %d files, %v", len(got.Files), err)
-	}
-
-	// The import, with an alternate, after such a record: its file is
-	// its own and its alternate withheld still.
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for range 2 {
-		err := writer.Save(dir, p, nil, recordPath, testutil.Log(t))
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	path := filepath.Join(dir, FileName)
-	if !readRecord(recordPath).matches(path) {
-		t.Error("not its own")
-	}
+	p := testPlan(t)
+	data := FlightPlan(p, nil)
+	ends := endsOf(p)
 
-	data, err := os.ReadFile(path)
+	b, err := json.Marshal(map[string]any{"files": []map[string]any{{
+		"path": path, "sha256": sum(data), "name": "SimBrief EDDK-EDLN", "ends": ends,
+		"alternate": slices.Repeat(ends, maxFixes/2), "plan": planKey(p),
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if held := heldIn(t, recordPath, path, parsed(t, data)); !slices.Equal(held, []int{2}) {
-		t.Errorf("withheld %v", held)
-	}
-}
+	testutil.WriteFile(t, recordPath, string(b))
+	testutil.WriteFile(t, path, string(data))
 
-// sameRecorded reports whether a and b are the same entry.
-func sameRecorded(a, b recorded) bool {
-	return a.Path == b.Path && a.SHA256 == b.SHA256 && slices.Equal(a.Alternate, b.Alternate)
-}
-
-// A record whose newest file alone is too large isn't written: the one
-// there stays.
-func TestRecordTooLarge(t *testing.T) {
-	t.Parallel()
-
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-	before := record{}.add(`C:\Routes\SimBrief EDDK-EDLN.flightplan`, []byte("x"), nil)
-
-	err := before.write(recordPath)
-	if err != nil {
-		t.Fatal(err)
+	r, err := loadRecord(recordPath)
+	if err != nil || !r.matches(path) ||
+		RouteName(recordPath, path, parsed(t, data)) != "SimBrief EDDK-EDLN" {
+		t.Errorf("record %+v, %v", r, err)
 	}
 
-	huge := before.add(strings.Repeat("x", maxRecordFile), []byte("y"), nil)
-
-	err = huge.write(recordPath)
-	if !errors.Is(err, errTooLarge) {
-		t.Errorf("written: %v", err)
-	}
-
-	if got := readRecord(recordPath); !slices.EqualFunc(got.Files, before.Files, sameRecorded) {
-		t.Errorf("record %+v", got)
+	err = r.write(recordPath)
+	if got := testutil.ReadFile(t, recordPath); err != nil || strings.Contains(got, "alternate") {
+		t.Errorf("written %s, %v", got, err)
 	}
 }
 
@@ -214,7 +138,7 @@ func TestEdited(t *testing.T) {
 	// record left beside the entry before: the file, the pilot's edit of
 	// the plan before, is no edit of the newer plan, nor, as the record
 	// can't tell, of the plan before.
-	r := readRecord(recordPath).also(path, FlightPlan(&newer, nil), nil).
+	r := readRecord(recordPath).also(path, FlightPlan(&newer, nil)).
 		named(routeName(&newer), endsOf(&newer), planKey(&newer))
 
 	err = r.write(recordPath)
@@ -324,17 +248,17 @@ func TestSaveFailedKeepsRecord(t *testing.T) {
 
 // KeepChanges copies FileName, as the pilot changed it since it was
 // written, to KeptName, of the plan written or another, at the time the
-// pilot saved it, recorded as written here, named after its routes, its
-// alternate withheld as FileName's: not before the first import, nor of
-// a file unchanged, nor of one that is a link, see TestKeepChangesLink.
+// pilot saved it, recorded as written here, named after its routes: not
+// before the first import, nor of a file unchanged, nor of one that is a
+// link, see TestKeepChangesLink.
 func TestKeepChanges(t *testing.T) {
 	t.Parallel()
 
 	var writer Writer
 
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil || p.Alternate == nil {
-		t.Fatalf("%v, alternate %v", err, p.Alternate)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "simbrief-written.json")
@@ -386,15 +310,9 @@ func TestKeepChanges(t *testing.T) {
 
 	r := readRecord(recordPath)
 	if !r.matches(kept) || r.matches(path) ||
-		nameIn(t, recordPath, kept, parsed(t, FlightPlan(p, nil))) !=
+		RouteName(recordPath, kept, parsed(t, FlightPlan(p, nil))) !=
 			routeName(p)+" (your changes)" {
 		t.Errorf("record %+v", r)
-	}
-
-	// Its alternate withheld, as FileName's was.
-	routes := parsed(t, FlightPlan(p, nil))
-	if got := heldIn(t, recordPath, kept, routes); !slices.Equal(got, []int{2}) {
-		t.Errorf("withheld %v", got)
 	}
 }
 
@@ -729,66 +647,6 @@ func TestKeepChangesLink(t *testing.T) {
 	}
 }
 
-// The names of the copies are told from others'; the record drops its
-// oldest files to fit, the copies after the others, the newest never.
-func TestKeptInRecord(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-		kept bool
-	}{
-		{KeptName, true},
-		{keptName(2), true},
-		{keptName(maxKept), true},
-		{"SimBrief (your changes 1).flightplan", false},
-		{"SimBrief (your changes 02).flightplan", false},
-		{"SimBrief (your changes 100).flightplan", false},
-		{"SimBrief (your changes2).flightplan", false},
-		{"SimBrief (your changes x).flightplan", false},
-		{FileName, false},
-	} {
-		if got := isKept(filepath.Join("Routes", tc.name)); got != tc.kept {
-			t.Errorf("%s: %v", tc.name, got)
-		}
-	}
-
-	// Two files of these alternates are more than the record holds, one
-	// is less.
-	pos := flightplan.Position(50, 7)
-	big := slices.Repeat([]string{pos}, maxRecordFile*2/3/(len(pos)+8))
-
-	r := record{Files: []recorded{
-		{Path: "Routes/" + KeptName, SHA256: "2"},
-		{Path: "Routes/Old.flightplan", SHA256: "1", Alternate: big},
-		{Path: "Routes/Older.flightplan", SHA256: "3", Alternate: big},
-		{Path: "Routes/" + FileName, SHA256: "4"},
-	}}
-
-	b, err := r.fitted()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var got record
-
-	err = json.Unmarshal(b, &got)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	paths := make([]string, 0, len(got.Files))
-	for _, e := range got.Files {
-		paths = append(paths, e.Path)
-	}
-
-	if !slices.Equal(paths, []string{
-		"Routes/" + KeptName, "Routes/Older.flightplan", "Routes/" + FileName,
-	}) {
-		t.Errorf("kept %q", paths)
-	}
-}
-
 // A save cut short, or whose record couldn't be written once the file
 // was, leaves the record with two entries of the file: one of them as
 // the file is, it has no changes to keep, and as neither, e.g. saved in
@@ -802,8 +660,7 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 	path := filepath.Join(dir, FileName)
 
 	saveText := func(text, name string, write func(record, string) error) {
-		err := save(dir, []byte(text), nil, name, nil, name, recordPath, testutil.Log(t),
-			write)
+		err := save(dir, []byte(text), name, nil, name, recordPath, testutil.Log(t), write)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -848,17 +705,17 @@ func TestKeepChangesSaveCutShort(t *testing.T) {
 		t.Errorf("kept %q", got)
 	}
 
-	if got := nameIn(t, recordPath, filepath.Join(dir, KeptName), nil); got !=
+	if got := RouteName(recordPath, filepath.Join(dir, KeptName), nil); got !=
 		"SimBrief EDDK-EDDP (your changes)" {
 		t.Errorf("named %q", got)
 	}
 }
 
 // While the record is there but can't be read, it isn't known whether
-// the pilot changed the file: nothing is kept, saved, nor told of its
-// routes, each ErrRecord; once it can be, all are. One that is none for
-// good, corrupt or a folder, holds up no save; the file, which may hold
-// the pilot's changes, is kept first even then.
+// the pilot changed the file: nothing is kept nor saved, each
+// ErrRecord; once it can be, both are. The route has no name meanwhile.
+// One that is none for good, corrupt or a folder, holds up no save; the
+// file, which may hold the pilot's changes, is kept first even then.
 func TestRecordHeld(t *testing.T) {
 	t.Parallel()
 
@@ -881,9 +738,8 @@ func TestRecordHeld(t *testing.T) {
 		t.Errorf("kept %q, %v", kept, err)
 	}
 
-	_, _, err = RouteInfo(recordPath, path, nil)
-	if !errors.Is(err, ErrRecord) {
-		t.Errorf("route info: %v", err)
+	if name := RouteName(recordPath, path, nil); name != "" {
+		t.Errorf("route name: %q", name)
 	}
 
 	err = writer.Save(dir, testPlan(t), nil, recordPath, testutil.Log(t))
@@ -988,31 +844,4 @@ func TestKeepChangesUnknown(t *testing.T) {
 			t.Errorf("copy %q", got)
 		}
 	}
-}
-
-// nameIn is the name RouteInfo tells of routes, those of the file at
-// path, as the record at recordPath has them.
-func nameIn(t *testing.T, recordPath, path string, routes []flightplan.Route) string {
-	t.Helper()
-
-	name, _, err := RouteInfo(recordPath, path, routes)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return name
-}
-
-// heldIn are the numbers of the routes, those of the file at path, that
-// RouteInfo withholds as its plan's alternate, as the record at
-// recordPath has it.
-func heldIn(t *testing.T, recordPath, path string, routes []flightplan.Route) []int {
-	t.Helper()
-
-	_, held, err := RouteInfo(recordPath, path, routes)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return held
 }

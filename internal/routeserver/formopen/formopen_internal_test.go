@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
@@ -37,6 +39,71 @@ func testRoute(t *testing.T) *Route {
 	}
 
 	return &Route{Plan: &plans[0], Title: "Bonn-Hangelar round", Number: 1, Count: 1}
+}
+
+// A form whose URL the alternate would make too long leaves it out, after
+// SimBrief's weights, and says so; one too long without it too fails.
+func TestFilledWithoutAlternate(t *testing.T) {
+	t.Parallel()
+
+	for _, f := range []Form{VATSIM, SimBrief} {
+		all, without := 0, 0
+
+		// Aircraft of texts of several lengths, as a point is longer than
+		// the alternate.
+		for n := range 10 {
+			r := testRoute(t)
+			r.Plan.Aircraft.Registration = "DE" + strings.Repeat("X", n%5)
+			r.Plan.Aircraft.Type = "DA40"[:n/5*4]
+			r.Plan.Alternates = r.Plan.Points[:1]
+			airports := []position.Airport{
+				{Ident: "EDDK", Lat: r.Plan.Points[0].Lat, Lon: r.Plan.Points[0].Lon},
+			}
+
+			for i := range 200 {
+				p := r.Plan.Points[1]
+				p.Lat, p.Lon = 49+float64(i)/60, 10
+				r.Plan.Points = slices.Insert(r.Plan.Points, 1, p)
+
+				u, plan, leftOut, err := f.filled(r, airports, time.Now(), simbriefFill{})
+				if err != nil {
+					if u != "" || !errors.Is(err, forms.ErrTooLong) &&
+						!errors.Is(err, forms.ErrTooLongSimBrief) {
+						t.Errorf("%s: %q, %v", f, u, err)
+					}
+
+					break
+				}
+
+				switch left := slices.Contains(leftOut, alternateLeftOut); {
+				case left != (plan.Alternate == ""), left && len(leftOut) != f.leaves():
+					t.Errorf("%s: alternate %q, left out %q", f, plan.Alternate, leftOut)
+				case left:
+					without++
+				default:
+					all++
+				}
+			}
+
+			if len(r.Plan.Alternates) != 1 {
+				t.Errorf("%s: the route lost its alternate", f)
+			}
+		}
+
+		if all == 0 || without == 0 {
+			t.Errorf("%s: %d with the alternate, %d without", f, all, without)
+		}
+	}
+}
+
+// leaves is how much a form too long leaves out: SimBrief's the weights
+// too.
+func (f Form) leaves() int {
+	if f == SimBrief {
+		return 2
+	}
+
+	return 1
 }
 
 // The form's key changes with the points' codes, which come later, but
@@ -360,7 +427,6 @@ func TestStatusOf(t *testing.T) {
 			fmt.Errorf("route 1: %w", errFolder), http.StatusServiceUnavailable,
 			"this PC's trouble",
 		},
-		{ErrAlternate, http.StatusUnprocessableEntity, ErrAlternate.Error()},
 		{errUnfit, http.StatusUnprocessableEntity, errUnfit.Error()},
 	} {
 		if status, text := opener.StatusOf(tc.err); status != tc.status || text != tc.text {

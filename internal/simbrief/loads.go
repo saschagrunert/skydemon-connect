@@ -56,24 +56,22 @@ const (
 	payloadSlack   = 0.01
 )
 
-// loadsOf notes the OFP's block fuel, its fuel on landing at the
-// destination and its payload in p, in kg: for each, only where the OFP
-// gives all of it, in units it names, which p notes as Pounds or not, or
-// as UnitsUnread where it gives any of them in others.
+// loadsOf notes the OFP's block fuel and its payload in p, in kg: for
+// each, only where the OFP gives all of it, in units it names, which p
+// notes as Pounds or not, or as UnitsUnread where it gives any of them in
+// others.
 func loadsOf(p *Plan, ofp *apiOFP) {
 	w := &ofp.Weights
 
 	perUnit, ok := unitKg(string(ofp.Params.Units))
 	if !ok {
-		p.UnitsUnread = ofp.Fuel.PlanRamp.ok || ofp.Fuel.PlanLanding.ok || w.PaxCount.ok ||
-			w.Payload.ok
+		p.UnitsUnread = ofp.Fuel.PlanRamp.ok || w.PaxCount.ok || w.Payload.ok
 
 		return
 	}
 
 	p.Pounds = perUnit != 1
 	p.Fuel = fuelOf(ofp.Fuel.PlanRamp, perUnit)
-	p.LandingFuel = fuelOf(ofp.Fuel.PlanLanding, perUnit)
 	p.Payload = payloadOf(w, perUnit)
 }
 
@@ -149,21 +147,22 @@ func passengers(n number) (int, bool) {
 	return int(n.v), true
 }
 
-// Loads are the weight and balance of p's route, see AlternateLoads for
-// its alternate's, for SkyDemon's aircraft a, each of a's loading points
-// in its order, and what to tell of them, sentences, each with a space
-// before. SimBrief's block fuel goes into the tanks, see fillTanks, and
-// its payload onto the seats and baggage points, see placePayload; the
-// part of the two that SimBrief's plan doesn't give, or that can't be
-// loaded, stays as SkyDemon's defaults, which is told, as is what
-// doesn't fit. Any other loading point keeps its default. Of an aircraft
-// without loading points there is nothing to load, nor to tell.
+// Loads are the weight and balance of p's route for SkyDemon's aircraft
+// a, each of a's loading points in its order, and what to tell of them,
+// sentences, each with a space before. SimBrief's block fuel goes into
+// the tanks, see fillTanks, and its payload onto the seats and baggage
+// points, see placePayload; the part of the two that SimBrief's plan
+// doesn't give, or that can't be loaded, stays as SkyDemon's defaults,
+// which is told, as is what doesn't fit. Any other loading point keeps
+// its default. Of an aircraft without loading points there is nothing
+// to load, nor to tell.
 func Loads(p *Plan, a *flightplan.Aircraft) ([]route.Load, string) {
 	if len(a.Defaults) == 0 {
 		return nil, ""
 	}
 
-	out, fuel, payload := load(p, p.Fuel, a)
+	out := slices.Clone(a.Defaults)
+	fuel, payload := fillTanks(p, a, out), placePayload(p, a, out)
 
 	var text string
 
@@ -180,43 +179,6 @@ func Loads(p *Plan, a *flightplan.Aircraft) ([]route.Load, string) {
 	}
 
 	return out, text + notesText(fuel.notes, payload.notes)
-}
-
-// AlternateLoads are the weight and balance of p's alternate's route,
-// for a, as Loads has the route's, of the same payload, but of the fuel
-// SimBrief plans on landing at the destination, else, without it, the
-// block fuel; and what to tell of its fuel, sentences, each with a space
-// before: "" where the fuel is SkyDemon's default, as Loads tells.
-func AlternateLoads(p *Plan, a *flightplan.Aircraft) ([]route.Load, string) {
-	if len(a.Defaults) == 0 {
-		return nil, ""
-	}
-
-	fuel := p.LandingFuel
-	if !fuel.Known {
-		fuel = p.Fuel
-	}
-
-	out, took, _ := load(p, fuel, a)
-
-	switch {
-	case took.took == "":
-		return out, ""
-	case !p.LandingFuel.Known:
-		return out, " The alternate's route has the block fuel, as SimBrief's plan gives no " +
-			"fuel at the destination." + notesText(took.notes)
-	}
-
-	return out, " The alternate's route has SimBrief's fuel at the destination: " + took.took +
-		"." + notesText(took.notes)
-}
-
-// load is the weight and balance of p's route for a, of fuel, see Loads,
-// and what to tell of the fuel and of the payload.
-func load(p *Plan, fuel Fuel, a *flightplan.Aircraft) ([]route.Load, loaded, loaded) {
-	out := slices.Clone(a.Defaults)
-
-	return out, fillTanks(p, fuel, a, out), placePayload(p, a, out)
 }
 
 // notesText is the notes of each of lists, sentences, each with a space
@@ -286,17 +248,17 @@ const (
 	unitsText     = "SimBrief's plan gives its fuel and weights in units that can't be read"
 )
 
-// fillTanks puts fuel of p into a's tanks of out, see pour, at most what
+// fillTanks puts p's fuel into a's tanks of out, see pour, at most what
 // they hold, and says how much: in SimBrief's units and, where they
 // differ, in those SkyDemon shows the aircraft's fuel in. SimBrief's
 // fuel is usable fuel, while SkyDemon's tanks hold their unusable fuel
 // too: that of a's tanks goes in on top, so that SkyDemon's endurance is
 // SimBrief's, which is told.
-func fillTanks(p *Plan, fuel Fuel, a *flightplan.Aircraft, out []route.Load) loaded {
+func fillTanks(p *Plan, a *flightplan.Aircraft, out []route.Load) loaded {
 	switch {
-	case !fuel.Known && p.UnitsUnread:
+	case !p.Fuel.Known && p.UnitsUnread:
 		return loaded{why: unitsText}
-	case !fuel.Known:
+	case !p.Fuel.Known:
 		return loaded{why: noFuelText}
 	case !slices.ContainsFunc(out, func(l route.Load) bool { return l.Fuel }):
 		return loaded{why: "SkyDemon's aircraft has no tanks", none: true}
@@ -304,12 +266,12 @@ func fillTanks(p *Plan, fuel Fuel, a *flightplan.Aircraft, out []route.Load) loa
 		return loaded{why: "the fuel of SkyDemon's aircraft has no known density"}
 	}
 
-	usable := fuel.Kg
+	usable := p.Fuel.Kg
 	if !a.FuelMass {
 		usable /= a.FuelKgPerL
 	}
 
-	l := loaded{took: fuelTook(fuel.Kg, usable, p.Pounds, a)}
+	l := loaded{took: fuelTook(p.Fuel.Kg, usable, p.Pounds, a)}
 	amount := usable + a.FuelUnusable
 
 	if left := pour(out, a.Capacities, amount); left >= unfitted {

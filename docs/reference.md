@@ -265,8 +265,8 @@ in on this PC.
 ### Weather
 
 With GDL90, MSFS's own METARs go to SkyDemon as the weather of a US
-ADS-B receiver, FIS-B: of the route's aerodromes, of SimBrief's
-alternate and of up to 10 stations near your aircraft, each from a
+ADS-B receiver, FIS-B: of the route's aerodromes and its
+alternate, and of up to 10 stations near your aircraft, each from a
 ground station at its airport, whose antenna SkyDemon shows. MSFS has
 METARs only: no TAF or radar. The [EFB app](efb.md) looks them up in
 MSFS, so they need it, and SkyDemon routes on to install it. To see

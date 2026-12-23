@@ -42,8 +42,7 @@ func FuzzDecodeOFP(f *testing.F) {
 	f.Add(ofpWith(`[]`, testDestination, `{"initial_altitude":{}}`, `{"flight_rules":7}`))
 	f.Add([]byte(`{"fetch":{"status":"Error: Unknown UserID"}}`))
 	f.Add([]byte(`[]`))
-	f.Add(ofpAlternate(`[`+testAlternate+`]`,
-		`{"fix":{"ident":"ODD","pos_lat":"51.3","pos_long":"6.6"}}`))
+	f.Add(ofpAlternate(`[` + testAlternate + `]`))
 
 	f.Fuzz(func(t *testing.T, b []byte) {
 		p, err := decodeOFP(b)
@@ -59,15 +58,12 @@ func FuzzDecodeOFP(f *testing.F) {
 
 		checkPoints(t, "point", p.Points)
 
-		// The alternate, if any, is a route from the destination.
 		if a := p.Alternate; a != nil {
-			if len(a.Points) < 2 || a.Points[0] != p.Points[len(p.Points)-1] || a.LevelFt < 1 ||
-				a.LevelFt > flightplan.MaxLevelFt || !isCode(a.Ident, maxCode) ||
-				p.AlternateErr != nil {
+			if a.LevelFt < 0 || a.LevelFt > flightplan.MaxLevelFt || p.AlternateErr != nil {
 				t.Fatalf("alternate %+v, %v", a, p.AlternateErr)
 			}
 
-			checkPoints(t, "alternate's point", a.Points)
+			checkPoints(t, "alternate", []Point{a.Point})
 		}
 
 		if len(p.Read) > maxRead {

@@ -165,11 +165,9 @@ type apiOFP struct {
 		SchedOut number `json:"sched_out"`
 		SchedOff number `json:"sched_off"`
 	} `json:"times"`
-	// Fuel's plan_ramp is the block fuel planned, and plan_landing the
-	// fuel left on landing at the destination, in Units, UNCONFIRMED.
+	// Fuel's plan_ramp is the block fuel planned, in Units, UNCONFIRMED.
 	Fuel struct {
-		PlanRamp    number `json:"plan_ramp"`
-		PlanLanding number `json:"plan_landing"`
+		PlanRamp number `json:"plan_ramp"`
 	} `json:"fuel"`
 	Weights     apiWeights `json:"weights"`
 	Origin      apiAirport `json:"origin"`
@@ -177,13 +175,9 @@ type apiOFP struct {
 	// Alternate is the destination's alternate, UNCONFIRMED: an airport
 	// as the destination is, with cruise_altitude, the cruise altitude
 	// to it, in feet; of several, as SimBrief plans up to four, the
-	// first. AlternateNavlog is the way to it, the first of several,
-	// fixes as the navlog's, the alternate the last, UNCONFIRMED.
-	Alternate       firstOf[apiAlternate] `json:"alternate"`
-	AlternateNavlog firstOf[struct {
-		Fixes fixes `json:"fix"`
-	}] `json:"alternate_navlog"`
-	General struct {
+	// first.
+	Alternate firstOf[apiAlternate] `json:"alternate"`
+	General   struct {
 		// InitialAltitude is the cruise altitude, in feet, CONFIRMED.
 		InitialAltitude number `json:"initial_altitude"`
 		// CruiseTAS is the cruise's true airspeed planned, in knots,
@@ -654,7 +648,7 @@ func departure(ofp *apiOFP) time.Time {
 var errSameAirport = errors.New("it is the destination")
 
 // AlternateError is why SimBrief's alternate of the Ident, "" without, is
-// no route.
+// none of the route's.
 type AlternateError struct {
 	Ident string
 	Err   error
@@ -664,63 +658,42 @@ func (e *AlternateError) Error() string { return "alternate " + e.Ident + ": " +
 
 func (e *AlternateError) Unwrap() error { return e.Err }
 
-// alternateOf notes the OFP's alternate in p, as a route from its
-// destination, as planOf makes the plan's: none without one, and why for
-// one that can't be a route, e.g. without a position.
+// alternateOf notes the OFP's alternate in p, whose destination it is
+// for: none without one, and why for one without a position, or at the
+// destination.
 func alternateOf(p *Plan, ofp *apiOFP, destination Point) {
-	if ofp.Alternate.ok {
-		p.Alternate, p.AlternateErr = alternateRoute(ofp, destination, p.VFR)
+	if !ofp.Alternate.ok {
+		return
 	}
-}
 
-// alternateRoute is the OFP's alternate as a route from destination, of a
-// plan that is VFR or not, or why it can't be one, naming it.
-func alternateRoute(ofp *apiOFP, destination Point, vfr bool) (*Alternate, error) {
 	alt := &ofp.Alternate.v
-	id := ident.Code(string(alt.ICAOCode), maxCode)
 
-	end, err := airport(&alt.apiAirport, "position")
+	there, err := airport(&alt.apiAirport, "position")
+
+	switch {
+	case err != nil:
+		err = errPosition
+	case samePosition(there, destination):
+		err = errSameAirport
+	}
+
 	if err != nil {
-		return nil, &AlternateError{Ident: id, Err: errPosition}
+		p.AlternateErr = &AlternateError{
+			Ident: ident.Code(string(alt.ICAOCode), maxCode), Err: err,
+		}
+
+		return
 	}
 
-	if samePosition(end, destination) {
-		return nil, &AlternateError{Ident: id, Err: errSameAirport}
+	// Without an altitude of its own, the route's.
+	levelFt, _ := cruise(alt.CruiseAltitude, 0)
+
+	p.Alternate = &Alternate{
+		Point: there, LevelFt: levelFt,
+		// Item 15 is the destination's route: the alternate's level is
+		// told by the destination's transition altitude alone.
+		FlightLevel: flightLevel(levelFt, "", ofp.Destination.TransAlt),
 	}
-
-	legs, highest, err := fixesOf(ofp.AlternateNavlog.v.Fixes, destination.Ident, end.Ident)
-	if err != nil {
-		return nil, &AlternateError{Ident: id, Err: err}
-	}
-
-	a := &Alternate{Ident: end.Ident, Points: []Point{destination}}
-
-	if !vfr {
-		legs, a.Procedures = procedures(legs)
-		// The alternate's SID leaves from the destination's runway.
-		a.Procedures.Runway = ident.Code(string(ofp.Destination.Runway), maxCode)
-	}
-
-	for _, f := range legs {
-		a.Points = appendPoint(a.Points, f.Point)
-	}
-
-	if n := len(a.Points); n > 1 && samePosition(a.Points[n-1], end) {
-		a.Points[n-1] = end
-	} else {
-		a.Points = append(a.Points, end)
-	}
-
-	a.LevelFt, err = cruise(alt.CruiseAltitude, highest)
-	if err != nil {
-		return nil, &AlternateError{Ident: id, Err: err}
-	}
-
-	// Item 15 is the destination's route: the alternate's level is told
-	// by the destination's transition altitude alone.
-	a.FlightLevel = flightLevel(a.LevelFt, "", ofp.Destination.TransAlt)
-
-	return a, nil
 }
 
 // maxRead bounds asRead's line.
@@ -749,8 +722,7 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		alternateRead(ofp, p),
 		// Last, so that the cap cuts them rather than the alternate's.
 		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
-		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + ", plan_landing " +
-			numText(ofp.Fuel.PlanLanding) + " (in units)",
+		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + " (in units)",
 		"weights oew " + numText(w.OEW) + ", pax_count " + numText(w.PaxCount) +
 			", pax_weight " + numText(w.PaxWeight) + ", cargo " + numText(w.Cargo) +
 			", payload " + numText(w.Payload) + " (in units)",
@@ -766,15 +738,9 @@ func alternateRead(ofp *apiOFP, p *Plan) string {
 	}
 
 	out := "alternate " + orNone(ident.Code(string(ofp.Alternate.v.ICAOCode), maxCode)) +
-		", cruise_altitude " + numText(ofp.Alternate.v.CruiseAltitude) + " ft, " +
-		strconv.Itoa(len(ofp.AlternateNavlog.v.Fixes)) + " fixes"
+		", cruise_altitude " + numText(ofp.Alternate.v.CruiseAltitude) + " ft"
 
-	switch a := p.Alternate; {
-	case a != nil:
-		if proc := a.Procedures.String(); proc != "" {
-			out += ", " + proc
-		}
-	case p.AlternateErr != nil:
+	if p.AlternateErr != nil {
 		out += ", left out: " + p.AlternateErr.Error()
 	}
 

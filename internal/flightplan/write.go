@@ -41,6 +41,9 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // cruise profile by its name, CruiseProfile="55 %", after the Level of
 // the PrimaryRoute; UNCONFIRMED of a Route after it, as only a fixture
 // edited by hand has it; neither yet tried in SkyDemon as written here.
+// CONFIRMED as SkyDemon writes it, of a pilot's route: the alternate, an
+// Alternate element of a leg's attributes, after the last leg and before
+// the WeightBalance; not yet tried in SkyDemon as written here.
 // CONFIRMED as SkyDemon writes it, of a pilot's route: the departure
 // time, Time, after the CruiseProfile, of the PrimaryRoute alone, see
 // toFileTime; not yet tried in SkyDemon as written here.
@@ -61,16 +64,18 @@ const (
 //	    Level="FL75" Rules="Mixed">
 //	  <RhumbLineRoute To="N504921.60 E0063811.50" ToType="RadioAid" Level="MSL" LevelChange="B" />
 //	  <RhumbLineRoute To="N503338.00 E0071029.00" ToType="Unknown" Level="4500" LevelChange="B" />
+//	  <Alternate To="N505157.30 E0070833.90" ToType="Aerodrome" Level="3000" LevelChange="B" />
 //
-// Levels are in feet, or flight levels with FlightLevel, reached by each
-// leg's start; a leg at the route's level, or at none, is at the
-// route's, "MSL". LevelAtEnd isn't written, nor anything else of a
-// route. The first is the PrimaryRoute, with a reference to its
-// aircraft if it only refers to it, AircraftReferred; each after it is a
-// Route, as SkyDemon saves a plan of several flights, see the package's
-// doc. Several are CONFIRMED as SkyDemon writes them, see testdata; not
-// yet tried in SkyDemon as written here. A route without points is left
-// out; ParseRoutes reads them back in their order, as IFR for IFR+VFR.
+// Levels are in feet, or flight levels with FlightLevel, reached by
+// each leg's start; a leg at the route's level, or at none, is at the
+// route's, "MSL", and so is one of its Alternates. LevelAtEnd isn't
+// written, nor anything else of a route. The first is the PrimaryRoute,
+// with a reference to its aircraft if it only refers to it,
+// AircraftReferred; each after it is a Route, as SkyDemon saves a plan
+// of several flights, see the package's doc. Several are CONFIRMED as
+// SkyDemon writes them, see testdata; not yet tried in SkyDemon as
+// written here. A route without points is left out; ParseRoutes reads
+// them back in their order, as IFR for IFR+VFR.
 func FormatRoutes(routes ...*Route) []byte {
 	var b bytes.Buffer
 
@@ -118,19 +123,24 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 		levelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
 		departure(r.Departure) + ` Rules="` + rules + `"` + plannedFuel(r.Loads) + ">\n")
 
-	for _, pt := range r.Points[1:] {
+	writeLegs(b, "RhumbLineRoute", r, r.Points[1:])
+	writeLegs(b, "Alternate", r, r.Alternates)
+	writeLoads(b, r.Loads)
+	b.WriteString("    <ReferencedAirfields />\n  </" + element + ">\n")
+}
+
+// writeLegs writes a leg of r to each of points, as the element.
+func writeLegs(b *bytes.Buffer, element string, r *Route, points []Point) {
+	for _, pt := range points {
 		level := levelRoute
 		if pt.LevelFt != 0 && (pt.LevelFt != r.LevelFt || pt.FlightLevel != r.FlightLevel) {
 			level = levelAttr(pt.LevelFt, pt.FlightLevel)
 		}
 
-		b.WriteString(`    <RhumbLineRoute To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
+		b.WriteString(`    <` + element + ` To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
 			Attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` +
 			"\n")
 	}
-
-	writeLoads(b, r.Loads)
-	b.WriteString("    <ReferencedAirfields />\n  </" + element + ">\n")
 }
 
 // plannedFuel is the PlannedFuel attribute of a route of loads, with its

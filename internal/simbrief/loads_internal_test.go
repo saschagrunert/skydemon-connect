@@ -1,7 +1,6 @@
 package simbrief
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -9,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -536,8 +534,7 @@ func TestLoadsCrew(t *testing.T) {
 }
 
 // SimBrief's fuel is usable fuel: the aircraft's unusable fuel goes in
-// on top, also of the alternate's fuel at the destination, at most what
-// the tanks hold, and the text says so.
+// on top, at most what the tanks hold, and the text says so.
 func TestLoadsUnusable(t *testing.T) {
 	t.Parallel()
 
@@ -591,38 +588,6 @@ func TestLoadsUnusable(t *testing.T) {
 				tail + " SimBrief's fuel is more than the tanks hold: they are full, 200 L.",
 		},
 	})
-
-	// The alternate's: its fuel at the destination plus the unusable
-	// fuel, capped and told; else the block fuel, capped and told too.
-	a := unusable("L", false, 10)
-	p := &Plan{Fuel: testFuel(36), LandingFuel: testFuel(18), Payload: none}
-
-	loads, text := AlternateLoads(p, a)
-	if got := amountsOf(loads); !slices.Equal(got, []float64{35, 85}) ||
-		text != " The alternate's route has SimBrief's fuel at the destination: 18 kg (25 L) "+
-			"plus its 10 L unusable." {
-		t.Errorf("alternate: %v, %q", got, text)
-	}
-
-	p.LandingFuel = testFuel(144)
-
-	loads, text = AlternateLoads(p, a)
-	if got := amountsOf(loads); !slices.Equal(got, []float64{200, 85}) ||
-		text != " The alternate's route has SimBrief's fuel at the destination: 144 kg (200 L) "+
-			"plus its 10 L unusable. SimBrief's fuel is more than the tanks hold: they are "+
-			"full, 200 L." {
-		t.Errorf("alternate capped: %v, %q", got, text)
-	}
-
-	p.Fuel, p.LandingFuel = testFuel(144), Fuel{}
-
-	loads, text = AlternateLoads(p, a)
-	if got := amountsOf(loads); !slices.Equal(got, []float64{200, 85}) ||
-		text != " The alternate's route has the block fuel, as SimBrief's plan gives no fuel "+
-			"at the destination. SimBrief's fuel is more than the tanks hold: they are full, "+
-			"200 L." {
-		t.Errorf("alternate of the block fuel, capped: %v, %q", got, text)
-	}
 }
 
 // What doesn't fit is told from unfitted on, and the pilot's seat from
@@ -715,15 +680,11 @@ func TestLoadsOf(t *testing.T) {
 	}
 
 	if !p.Pounds || !p.Fuel.Known || math.Abs(p.Fuel.Kg-500*kgPerLb) > 1e-9 ||
-		p.Payload != (Payload{
-			Passengers: 3, PassengerKg: 190 * kgPerLb, CargoKg: 60 * kgPerLb,
-			OEWKg: 2400 * kgPerLb, Known: true, OEWKnown: true,
-		}) {
+		p.UnitsUnread || p.Payload != (Payload{
+		Passengers: 3, PassengerKg: 190 * kgPerLb, CargoKg: 60 * kgPerLb,
+		OEWKg: 2400 * kgPerLb, Known: true, OEWKnown: true,
+	}) {
 		t.Errorf("in lb: %+v, %+v, %v", p.Fuel, p.Payload, p.Pounds)
-	}
-
-	if !p.LandingFuel.Known || math.Abs(p.LandingFuel.Kg-220*kgPerLb) > 1e-9 || p.UnitsUnread {
-		t.Errorf("landing in lb: %+v, %v", p.LandingFuel, p.UnitsUnread)
 	}
 
 	// The VFR fixture has none.
@@ -762,7 +723,6 @@ func TestLoadsOf(t *testing.T) {
 			Plan{UnitsUnread: true},
 		},
 		{"stones", `{"plan_ramp":"120"}`, `{}`, Plan{UnitsUnread: true}},
-		{"", `{"plan_landing":"40"}`, `{}`, Plan{UnitsUnread: true}},
 		{"", `{}`, `{"payload":"100"}`, Plan{UnitsUnread: true}},
 		{"", `{}`, `{"oew":"700"}`, Plan{}},
 		{
@@ -790,10 +750,6 @@ func TestLoadsOf(t *testing.T) {
 		},
 		{"", `{}`, `{"pax_count":"1"}`, Plan{UnitsUnread: true}},
 		{"", `{}`, `{}`, Plan{}},
-		{
-			"kgs", `{"plan_ramp":"120","plan_landing":"40"}`, `{}`,
-			Plan{Fuel: Fuel{Kg: 120, Known: true}, LandingFuel: Fuel{Kg: 40, Known: true}},
-		},
 		{"kgs", `{"plan_ramp":"-1"}`, `{"pax_count":"1.5","pax_weight":"80","cargo":"0"}`, Plan{}},
 		{"kgs", `{}`, `{"pax_count":"1","pax_weight":{},"cargo":"0"}`, Plan{}},
 		{
@@ -814,7 +770,7 @@ func TestLoadsOf(t *testing.T) {
 		loadsOf(&got, &ofp)
 
 		if got.Fuel != tc.want.Fuel || got.Payload != tc.want.Payload ||
-			got.LandingFuel != tc.want.LandingFuel || got.UnitsUnread != tc.want.UnitsUnread ||
+			got.UnitsUnread != tc.want.UnitsUnread ||
 			got.Pounds != tc.want.Pounds {
 			t.Errorf("%s %s %s: %+v %+v, want %+v %+v", tc.units, tc.fuel, tc.weights,
 				got.Fuel, got.Payload, tc.want.Fuel, tc.want.Payload)
@@ -888,10 +844,9 @@ func TestLoadsOfPlanned(t *testing.T) {
 	}
 }
 
-// Both routes of a plan with an alternate get SimBrief's payload, the
-// route its block fuel, the alternate its fuel at the destination, the
-// first tank's fuel as the planned fuel; its empty weight holds the
-// crew, so the passengers are besides the pilot.
+// The route gets SimBrief's payload and its block fuel, the alternate's in
+// it, the first tank's fuel as the planned fuel; the plan's empty weight
+// holds the crew, so the passengers are besides the pilot.
 func TestFlightPlanLoads(t *testing.T) {
 	t.Parallel()
 
@@ -900,41 +855,22 @@ func TestFlightPlanLoads(t *testing.T) {
 		t.Fatalf("%+v, %v", p, err)
 	}
 
-	// 500 lb of avgas, the mains first, and 220 lb at the destination; 3
-	// passengers of 190 lb and 60 lb of cargo.
+	// 500 lb of avgas, the mains first; 3 passengers of 190 lb and 60 lb
+	// of cargo.
 	a := testLoadsAircraft("USG", false, 0.72,
 		testPoint{"Pilot", false, 80, 0}, testPoint{"Mains", true, 150, 300},
 		testPoint{"Tips", true, 40, 150}, testPoint{"Seats 3 and 4", false, 0, 0},
 		testPoint{"Seats 5 and 6", false, 0, 0}, testPoint{"Baggage", false, 0, 0})
 	b := FlightPlan(p, a)
 
-	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), fstest.MapFS{})
-	if err != nil || len(routes) != 2 {
-		t.Fatalf("%+v, %v\n%s", routes, err, b)
+	routes := parsed(t, b)
+	if len(routes) != 1 || !slices.Equal(amountsOf(routes[0].Loads),
+		[]float64{80, 300, 14.99, 172.37, 86.18, 27.22}) ||
+		!strings.Contains(string(b), `Rules="Mixed" PlannedFuel="300.000000">`) {
+		t.Fatalf("%+v\n%s", routes, b)
 	}
 
-	for i, want := range [][]float64{
-		{80, 300, 14.99, 172.37, 86.18, 27.22},
-		{80, 138.6, 0, 172.37, 86.18, 27.22},
-	} {
-		if got := amountsOf(routes[i].Loads); !slices.Equal(got, want) {
-			t.Errorf("route %d: %v, want %v", i, got, want)
-		}
-	}
-
-	if !strings.Contains(string(b), `Rules="Mixed" PlannedFuel="300.000000">`) ||
-		!strings.Contains(string(b), `Rules="Mixed" PlannedFuel="138.597669">`) {
-		t.Errorf("planned fuel\n%s", b)
-	}
-
-	_, text := AlternateLoads(p, a)
-	if want := " The alternate's route has SimBrief's fuel at the destination: 220 lb " +
-		"(36.6 US gal)."; text != want {
-		t.Errorf("alternate %q, want %q", text, want)
-	}
-
-	// The route's tanks differ: PlannedFuel is the first's. The
-	// alternate's are alike.
+	// The route's tanks differ: PlannedFuel is the first's.
 	loads, _ := Loads(p, a)
 	if note := PlannedFuelNote(loads); note != "the tanks hold different amounts, so "+
 		"PlannedFuel is the first tank's, 300: how SkyDemon takes that is UNCONFIRMED" {
@@ -947,32 +883,5 @@ func TestFlightPlanLoads(t *testing.T) {
 		{Name: "Pilot", Amount: 80},
 	}); note != "" {
 		t.Errorf("alike: %q", note)
-	}
-
-	// Without the fuel at the destination, the block fuel, told.
-	p.LandingFuel = Fuel{}
-
-	loads, text = AlternateLoads(p, a)
-	if got := amountsOf(loads); !slices.Equal(got, []float64{
-		80, 300, 14.99, 172.37, 86.18,
-		27.22,
-	}) || text != " The alternate's route has the block fuel, as SimBrief's plan "+
-		"gives no fuel at the destination." {
-		t.Errorf("no landing fuel: %v, %q", got, text)
-	}
-
-	// Without either, SkyDemon's default, which Loads tells.
-	p.Fuel = Fuel{}
-
-	loads, text = AlternateLoads(p, a)
-	if got := amountsOf(loads); !slices.Equal(got, []float64{
-		80, 150, 40, 172.37, 86.18,
-		27.22,
-	}) || text != "" {
-		t.Errorf("no fuel: %v, %q", got, text)
-	}
-
-	if loads, text := AlternateLoads(p, &flightplan.Aircraft{}); loads != nil || text != "" {
-		t.Errorf("no points: %+v, %q", loads, text)
 	}
 }

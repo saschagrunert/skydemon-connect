@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -16,132 +15,89 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// The IFR fixture's alternate is a route from the destination by the
-// alternate's navlog to the alternate, at its own cruise altitude, its
-// STAR's fixes left out, as the plan's; the plan was made at
-// time_generated, to leave the blocks at sched_out.
+// The IFR fixture's alternate is where it is, at its own cruise altitude,
+// of its ICAO code; the plan was made at time_generated, to leave the
+// blocks at sched_out.
 func TestDecodeOFPAlternate(t *testing.T) {
 	t.Parallel()
 
-	b := readFixture(t, "ofp-ifr.json")
-
-	p, err := decodeOFP(b)
+	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	a := p.Alternate
-	if a == nil || p.AlternateErr != nil {
+	if a == nil || p.AlternateErr != nil || a.Ident != "KCCC" ||
+		a.Type != route.TypeAerodrome || a.LevelFt != 9000 || a.FlightLevel {
 		t.Fatalf("alternate %+v, %v", a, p.AlternateErr)
-	}
-
-	want := "KBBB:Aerodrome > GOLFF:Unknown > KCCC:Aerodrome"
-	if got := identsOf(a.Points); got != want || a.Ident != "KCCC" || a.LevelFt != 9000 ||
-		a.FlightLevel || a.Points[0] != p.Points[len(p.Points)-1] {
-		t.Errorf("alternate %s, want %s; %+v", got, want, a)
-	}
-
-	if got := a.Procedures.String(); got != "STAR HOTEL1 via GOLFF" {
-		t.Errorf("alternate's procedures %q", got)
 	}
 
 	if !p.Generated.Equal(time.Unix(1795000000, 0)) ||
 		!p.Departure.Equal(time.Unix(1795003000, 0)) {
 		t.Errorf("generated %v, departure %v", p.Generated, p.Departure)
 	}
-
-	// As VFR every fix stays, and the cruise altitude, without one, is
-	// the alternate navlog's highest.
-	vfr := bytes.Replace(b, []byte(`"flight_rules": "I"`), []byte(`"flight_rules": "V"`), 1)
-	vfr = bytes.Replace(
-		vfr,
-		[]byte(`"cruise_altitude": "9000"`),
-		[]byte(`"cruise_altitude": {}`),
-		1,
-	)
-
-	p, err = decodeOFP(vfr)
-	if err != nil || p.Alternate == nil {
-		t.Fatalf("VFR: %+v, %v", p, err)
-	}
-
-	want = "KBBB:Aerodrome > GOLFF:Unknown > HOTEL:Unknown > KCCC:Aerodrome"
-	if got := identsOf(p.Alternate.Points); got != want || p.Alternate.LevelFt != 9000 ||
-		p.Alternate.Procedures != (Procedures{}) {
-		t.Errorf("VFR alternate %s; %+v", got, p.Alternate)
-	}
 }
 
-// ofpAlternate is a small IFR OFP of the alternate and the alternate's
-// navlog given as JSON, "" for none.
-func ofpAlternate(alternate, navlog string) []byte {
+// ofpAlternate is a small IFR OFP of the alternate given as JSON, "" for
+// none.
+func ofpAlternate(alternate string) []byte {
 	b := ofpWith(`[]`, testDestination, testGeneral, testATC)
-	extra := ""
-
-	if alternate != "" {
-		extra += `,"alternate":` + alternate
+	if alternate == "" {
+		return b
 	}
 
-	if navlog != "" {
-		extra += `,"alternate_navlog":` + navlog
-	}
-
-	return append(b[:len(b)-1], []byte(extra+"}")...)
+	return append(b[:len(b)-1], []byte(`,"alternate":`+alternate+"}")...)
 }
 
 // testAlternate is an alternate near the test destination, EDLN.
 const testAlternate = `{"icao_code":"EDDL","pos_lat":"51.2895","pos_long":"6.7668",` +
 	`"cruise_altitude":"3000","plan_rwy":"23L"}`
 
-// An alternate given once, or as the first of several, without a navlog
-// is a direct route; none, {} and [] are none; one that can't be a route
-// is none, and why, naming it.
+// An alternate given once, or as the first of several, is taken, at the
+// route's level without a cruise altitude of its own; none, {} and [] are
+// none; one without a position, or at the destination, is none, and why,
+// naming it.
 func TestDecodeOFPAlternateShapes(t *testing.T) {
 	t.Parallel()
 
+	const eddl = `"icao_code":"EDDL","pos_lat":"51.2895","pos_long":"6.7668"`
+
 	for _, tc := range []struct {
-		name, alternate, navlog string
-		want                    string
-		err                     error
+		name, alternate string
+		want            string
+		levelFt         int
+		err             error
 	}{
-		{"none", "", "", "", nil},
-		{"empty", `{}`, `{}`, "", nil},
-		{"empty array", `[]`, "", "", nil},
-		{"direct", testAlternate, "", "EDLN:Aerodrome > EDDL:Aerodrome", nil},
-		{"a navlog of no fixes", testAlternate, `{"fix":7}`, "EDLN:Aerodrome > EDDL:Aerodrome", nil},
-		{"a navlog of another shape", testAlternate, `"none"`, "EDLN:Aerodrome > EDDL:Aerodrome", nil},
+		{"none", "", "", 0, nil},
+		{"empty", `{}`, "", 0, nil},
+		{"empty array", `[]`, "", 0, nil},
+		{"one", testAlternate, "EDDL", 3000, nil},
+		{"first of several", `[` + testAlternate + `,{"icao_code":"EDDK"}]`, "EDDL", 3000, nil},
+		{"no cruise altitude", `{` + eddl + `}`, "EDDL", 0, nil},
+		{"one that is none", `{` + eddl + `,"cruise_altitude":"-5"}`, "EDDL", 0, nil},
+		{"no position", `{"icao_code":"EDDL"}`, "", 0, errPosition},
 		{
-			"first of several", `[` + testAlternate + `,{"icao_code":"EDDK"}]`,
-			`[{"fix":[{"ident":"ODD","type":"wpt","pos_lat":"51.3","pos_long":"6.6"}]},{}]`,
-			"EDLN:Aerodrome > ODD:Unknown > EDDL:Aerodrome", nil,
+			"a position out of range",
+			`{"icao_code":"EDDL","pos_lat":"95","pos_long":"6.7668"}`, "", 0, errPosition,
 		},
-		{"no position", `{"icao_code":"EDDL"}`, "", "", errPosition},
 		{
 			"the destination", `{"icao_code":"EDLN","pos_lat":"51.2304","pos_long":"6.5045",` +
-				`"cruise_altitude":"3000"}`, "", "", errSameAirport,
-		},
-		{
-			"no cruise", `{"icao_code":"EDDL","pos_lat":"51.2895","pos_long":"6.7668"}`, "", "",
-			errLevel,
-		},
-		{
-			"bad fix", testAlternate, `{"fix":[{"ident":"BAD","pos_lat":"95","pos_long":"6"}]}`,
-			"", errPosition,
+				`"cruise_altitude":"3000"}`, "", 0, errSameAirport,
 		},
 	} {
-		p, err := decodeOFP(ofpAlternate(tc.alternate, tc.navlog))
+		p, err := decodeOFP(ofpAlternate(tc.alternate))
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 
-		got := ""
+		got := Alternate{}
 		if p.Alternate != nil {
-			got = identsOf(p.Alternate.Points)
+			got = *p.Alternate
 		}
 
-		if got != tc.want || !errors.Is(p.AlternateErr, tc.err) ||
-			tc.err == nil && p.AlternateErr != nil {
-			t.Errorf("%s: %q, %v, want %q, %v", tc.name, got, p.AlternateErr, tc.want, tc.err)
+		if got.Ident != tc.want || got.LevelFt != tc.levelFt || got.FlightLevel ||
+			!errors.Is(p.AlternateErr, tc.err) || tc.err == nil && p.AlternateErr != nil {
+			t.Errorf("%s: %+v, %v, want %q, %v", tc.name, got, p.AlternateErr, tc.want, tc.err)
 		}
 
 		altErr, ok := errors.AsType[*AlternateError](p.AlternateErr)
@@ -151,32 +107,71 @@ func TestDecodeOFPAlternateShapes(t *testing.T) {
 		}
 	}
 
-	// The alternate's SID leaves from the destination's runway, the
-	// alternate's level is a flight level at the destination's transition
-	// altitude.
-	body := bytes.Replace(ofpAlternate(`{"icao_code":"EDDL","pos_lat":"51.2895",`+
-		`"pos_long":"6.7668","cruise_altitude":"6000"}`,
-		`{"fix":[{"ident":"SIDFX","type":"wpt","pos_lat":"51.25","pos_long":"6.6",`+
-			`"via_airway":"SID1","is_sid_star":"1"},{"ident":"ENRTE","type":"wpt",`+
-			`"pos_lat":"51.27","pos_long":"6.7","via_airway":"DCT"}]}`),
-		[]byte(`"pos_long":"6.5045"}`),
-		[]byte(`"pos_long":"6.5045","plan_rwy":"13","trans_alt":"5000"}`), 1)
+	// The alternate's level is a flight level at the destination's
+	// transition altitude alone: the plan's ICAO level is its route's.
+	body := bytes.Replace(ofpAlternate(`{`+eddl+`,"cruise_altitude":"6000"}`),
+		[]byte(`"pos_long":"6.5045"}`), []byte(`"pos_long":"6.5045","trans_alt":"5000"}`), 1)
 
-	p, err := decodeOFP(body)
-	if err != nil || p.Alternate == nil || !p.Alternate.FlightLevel ||
-		p.Alternate.Procedures.String() != "SID SID1 (runway 13)" {
-		t.Errorf("SID: %+v, %v", p.Alternate, err)
-	}
-
-	// The plan's ICAO level is the destination's route's: the alternate's
-	// level is told by the destination's transition altitude alone.
-	for _, route := range []string{"N0110F100 DCT", "N0110A030 DCT"} {
+	for _, route := range []string{"", "N0110F100 DCT", "N0110A030 DCT"} {
 		b := bytes.Replace(body, []byte(`"flight_rules":"I"`),
 			[]byte(`"flight_rules":"I","route":"`+route+`"`), 1)
 
-		p, err = decodeOFP(b)
+		p, err := decodeOFP(b)
 		if err != nil || p.Alternate == nil || !p.Alternate.FlightLevel {
-			t.Errorf("%s: %+v, %v", route, p.Alternate, err)
+			t.Errorf("%q: %+v, %v", route, p.Alternate, err)
+		}
+	}
+}
+
+// The alternate is an element of the route, after its last leg and before
+// its weight and balance, at its own level, or the route's, "MSL"; a plan
+// without one has none. Never a point or a route of its own.
+func TestFlightPlanAlternate(t *testing.T) {
+	t.Parallel()
+
+	p, err := decodeOFP(ofpAlternate(testAlternate))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := &flightplan.Aircraft{
+		Defaults: []route.Load{{Name: "Pilot", Amount: 80}}, Capacities: []float64{0},
+	}
+
+	const element = "    <Alternate To=\"N511722.20 E0064600.48\" ToType=\"Aerodrome\" "
+
+	for _, tc := range []struct {
+		name    string
+		change  func()
+		element string
+	}{
+		{"its own level", func() {}, element + "Level=\"3000\" LevelChange=\"B\" />\n"},
+		{
+			"its own flight level",
+			func() { p.Alternate.LevelFt, p.Alternate.FlightLevel = 6000, true },
+			element + "Level=\"FL60\" LevelChange=\"B\" />\n",
+		},
+		{
+			"none of its own", func() { p.Alternate.LevelFt, p.Alternate.FlightLevel = 0, false },
+			element + "Level=\"MSL\" LevelChange=\"B\" />\n",
+		},
+		{"no alternate", func() { p.Alternate = nil }, ""},
+	} {
+		tc.change()
+
+		data := FlightPlan(p, a)
+		// The leg to the destination is the last.
+		leg, want := " LevelChange=\"B\" />\n", tc.element+"    <WeightBalance>"
+
+		if n := strings.Count(string(data), "<Alternate "); !strings.Contains(string(data),
+			leg+want) || n != min(len(tc.element), 1) {
+			t.Errorf("%s: not %q in:\n%s", tc.name, want, data)
+		}
+
+		routes := parsed(t, data)
+		if len(routes) != 1 || len(routes[0].Points) != len(p.Points) ||
+			len(routes[0].Alternates) != min(len(tc.element), 1) {
+			t.Errorf("%s: %+v", tc.name, routes)
 		}
 	}
 }
@@ -251,13 +246,13 @@ func TestAsRead(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"; units lbs; fuel plan_ramp 500, plan_landing 220 (in units); weights oew 2400, " +
+		"; units lbs; fuel plan_ramp 500 (in units); weights oew 2400, " +
 			"pax_count 3, pax_weight 190, cargo 60, payload 630 (in units)",
 		"initial_altitude 33000 ft, atc level -, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 2026-11-18 11Z; ",
 		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
 		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
-		"alternate KCCC, cruise_altitude 9000 ft, 3 fixes, STAR HOTEL1 via GOLFF",
+		"alternate KCCC, cruise_altitude 9000 ft; ",
 	} {
 		if !strings.Contains(p.Read, want) {
 			t.Errorf("no %q in %q", want, p.Read)
@@ -288,13 +283,13 @@ func TestAsRead(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"left out: alternate EDDL: no valid position; units kgs; fuel plan_ramp -, " +
-			"plan_landing - (in units); weights oew -, pax_count -, pax_weight -, cargo -, " +
+		"left out: alternate EDDL: no valid position; units kgs; fuel plan_ramp - " +
+			"(in units); weights oew -, pax_count -, pax_weight -, cargo -, " +
 			"payload - (in units)",
 		"sched_out -, sched_off -; ",
 		"initial_altitude 3500 ft, atc level A035, trans_alt - ft, cruise_tas - kt",
 		"SID - runway -, STAR - via -",
-		"alternate EDDL, cruise_altitude - ft, 0 fixes, left out: alternate EDDL: no valid position",
+		"alternate EDDL, cruise_altitude - ft, left out: alternate EDDL: no valid position",
 	} {
 		if !strings.Contains(p.Read, want) {
 			t.Errorf("VFR: no %q in %q", want, p.Read)
@@ -303,21 +298,21 @@ func TestAsRead(t *testing.T) {
 
 	// The alternate's reason why it is left out, of a long ident, isn't
 	// cut for the fuel and the weights.
-	p, err = decodeOFP(ofpAlternate(`{"icao_code":"`+strings.Repeat("B", 12)+`"}`, ""))
+	p, err = decodeOFP(ofpAlternate(`{"icao_code":"` + strings.Repeat("B", 12) + `"}`))
 	if err != nil || !strings.Contains(p.Read, "left out: alternate BBBBBBBBBBBB: no valid "+
 		"position; units") {
 		t.Errorf("alternate first: %q, %v", p.Read, err)
 	}
 
 	// Long values are cut, and noise is spaces.
-	p, err = decodeOFP(ofpAlternate(`{"icao_code":"`+strings.Repeat("A", 5000)+`"}`, ""))
+	p, err = decodeOFP(ofpAlternate(`{"icao_code":"` + strings.Repeat("A", 5000) + `"}`))
 	if err != nil || len(p.Read) > maxRead || strings.ContainsAny(p.Read, "\n\r") {
 		t.Errorf("long: %q, %v", p.Read, err)
 	}
 
 	// A line of very long numbers is cut at 800 characters, after the
 	// alternate's.
-	b := ofpAlternate(`{"icao_code":"EDDL"}`, "")
+	b := ofpAlternate(`{"icao_code":"EDDL"}`)
 	b = append(b[:len(b)-1], []byte(`,"weights":{"pax_weight":"1e300","cargo":"1e300",`+
 		`"payload":"1e300"}}`)...)
 
@@ -476,153 +471,9 @@ func parsed(t *testing.T, data []byte) []flightplan.Route {
 	return routes
 }
 
-// The record has the points of the alternate of a file written, by which
-// RouteInfo withholds a route of the file after the first that starts and
-// ends within a nautical mile of the alternate's, whatever else changed:
-// saved in SkyDemon with other attributes, an aircraft picked, another
-// weight and balance, the plan's route changed, the alternate's points
-// between moved to SkyDemon's positions of them, one added or removed.
-// Not of an alternate whose start or end moved further, of another file,
-// of a plan without an alternate, or without a record, nor a route after
-// it with its ends, the pilot's own.
-func TestRouteInfoWithheld(t *testing.T) {
-	t.Parallel()
-
-	var writer Writer
-
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dir := t.TempDir()
-	recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
-
-	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	path := filepath.Join(dir, FileName)
-	data := string(FlightPlan(p, nil))
-
-	// As SkyDemon saves it once the aircraft is picked: its reference,
-	// cruise profiles, weights, and the plan's level changed.
-	const reference = `  <AircraftReference Name="Bonanza" Registration="N123AB" />` + "\n"
-
-	resaved := strings.Replace(data, "<DivelementsFlightPlanner>\n",
-		"<DivelementsFlightPlanner>\n"+reference, 1)
-	resaved = strings.ReplaceAll(resaved, ` Rules="Mixed">`,
-		` CruiseProfile="65 %" Rules="Mixed" PlannedFuel="120.000000">`+"\n"+
-			`    <WeightBalance><LoadingPoint Name="Pilot" Weight="90.00" /></WeightBalance>`)
-	resaved = strings.Replace(resaved, `Level="FL330"`, `Level="FL310"`, 1)
-
-	alt := p.Alternate.Points
-	posOf := func(pt Point, dLat float64) string { return flightplan.Position(pt.Lat+dLat, pt.Lon) }
-	moveTo := func(text string, pt Point, dLat float64) string {
-		return strings.Replace(text, `To="`+posOf(pt, 0)+`"`, `To="`+posOf(pt, dLat)+`"`, 1)
-	}
-
-	const (
-		// snapped is how far SkyDemon moved a VOR saving the file: 0.05"
-		// of latitude.
-		snapped = 0.05 / 3600
-		// nearDeg and farDeg are 0.6 NM and 1.2 NM of latitude.
-		nearDeg, farDeg = 0.01, 0.02
-	)
-
-	// As SkyDemon saved it once the pilot picked the first route's
-	// cruise profile: the alternate's middle point moved to its position.
-	snappedMiddle := moveTo(strings.Replace(data, ` Rules="Mixed">`,
-		` CruiseProfile="Economy" Rules="Mixed">`, 1), alt[1], snapped)
-
-	// A point added between the alternate's ends.
-	middle := `<RhumbLineRoute To="` + posOf(alt[1], 0) + `"`
-	added := strings.Replace(data, middle, `<RhumbLineRoute To="`+posOf(alt[1], farDeg)+
-		`" ToType="Unknown" Level="MSL" LevelChange="B" />`+"\n    "+middle, 1)
-
-	// The point between the alternate's ends removed.
-	removed := strings.Replace(data,
-		middle+` ToType="Unknown" Level="MSL" LevelChange="B" />`+"\n    ", "", 1)
-
-	// The alternate's start, the destination, as its route has it.
-	start := ` Start="` + posOf(alt[0], 0) + `"`
-
-	for _, tc := range []struct {
-		name, record, path, data string
-		want                     []int
-	}{
-		{"as written", recordPath, path, data, []int{2}},
-		{"its name in capitals", recordPath, strings.ToUpper(path), data, []int{2}},
-		{"saved in SkyDemon", recordPath, path, resaved, []int{2}},
-		{
-			"a point snapped, the first route's profile changed", recordPath, path,
-			snappedMiddle,
-			[]int{2},
-		},
-		{"a point added between", recordPath, path, added, []int{2}},
-		{"a point between moved far", recordPath, path, moveTo(data, alt[1], 1), []int{2}},
-		{"a point removed between", recordPath, path, removed, []int{2}},
-		{"its end moved within 1 NM", recordPath, path, moveTo(data, alt[2], nearDeg), []int{2}},
-		{"its end moved beyond 1 NM", recordPath, path, moveTo(data, alt[2], farDeg), nil},
-		{
-			"its start moved beyond 1 NM", recordPath, path,
-			strings.Replace(data, start, ` Start="`+posOf(alt[0], -farDeg)+`"`, 1), nil,
-		},
-		{"another file", recordPath, path + ".old", data, nil},
-		{"no record", filepath.Join(dir, "none.json"), path, data, nil},
-		{"none", "", path, data, nil},
-	} {
-		routes := parsed(t, []byte(tc.data))
-
-		got := heldIn(t, tc.record, tc.path, routes)
-		if len(routes) != 2 || !slices.Equal(got, tc.want) {
-			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
-		}
-	}
-
-	if !strings.Contains(resaved, "CruiseProfile") || !strings.Contains(data, start) ||
-		strings.Count(snappedMiddle, "CruiseProfile") != 1 ||
-		posOf(alt[1], snapped) == posOf(alt[1], 0) ||
-		!strings.Contains(snappedMiddle, posOf(alt[1], snapped)) ||
-		len(parsed(t, []byte(added))[1].Points) != len(alt)+1 ||
-		len(parsed(t, []byte(removed))[1].Points) != len(alt)-1 {
-		t.Fatal("not changed")
-	}
-
-	// The first route is never withheld, also of the alternate's points.
-	first := parsed(t, []byte(data))[1:]
-	first[0].Number = 1
-
-	if got := heldIn(t, recordPath, path, first); got != nil {
-		t.Errorf("first: %v", got)
-	}
-
-	// The way back to an alternate, which the pilot added after it, with
-	// a point and at a level of its own.
-	back := append(parsed(t, []byte(data)), parsed(t, []byte(added))[1])
-	back[2].Number, back[2].LevelFt = 3, 4500
-
-	if got := heldIn(t, recordPath, path, back); !slices.Equal(got, []int{2}) {
-		t.Errorf("a route of the alternate's ends added: %v", got)
-	}
-
-	// Without an alternate, the file written has none.
-	p.Alternate = nil
-
-	err = writer.Save(dir, p, nil, recordPath, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := heldIn(t, recordPath, path, parsed(t, []byte(data))); got != nil {
-		t.Errorf("without: %v", got)
-	}
-}
-
 // sameEnds takes a route of two points at least, recorded as positions of
-// two at least that can be read, as the alternate within a nautical mile
-// of both ends, whatever lies between.
+// two at least that can be read, as the plan's within a nautical mile of
+// both ends, whatever lies between.
 func TestSameEnds(t *testing.T) {
 	t.Parallel()
 
@@ -682,7 +533,7 @@ var errDiskFull = errors.New("disk full")
 
 // The file saved is recorded, also should only the record written once
 // it is saved fail, as the one written before has it; should both fail,
-// it is ErrNotRecorded, and its alternate isn't withheld.
+// it is ErrNotRecorded.
 func TestSaveRecordFails(t *testing.T) {
 	t.Parallel()
 
@@ -694,22 +545,21 @@ func TestSaveRecordFails(t *testing.T) {
 	data := FlightPlan(p, nil)
 
 	for _, tc := range []struct {
-		name     string
-		fail     func(call int) bool
-		err      error
-		withheld []int
+		name string
+		fail func(call int) bool
+		err  error
 	}{
-		{"none", func(int) bool { return false }, nil, []int{2}},
-		{"once saved", func(call int) bool { return call == 2 }, nil, []int{2}},
-		{"before", func(call int) bool { return call == 1 }, nil, []int{2}},
-		{"both", func(int) bool { return true }, ErrNotRecorded, nil},
+		{"none", func(int) bool { return false }, nil},
+		{"once saved", func(call int) bool { return call == 2 }, nil},
+		{"before", func(call int) bool { return call == 1 }, nil},
+		{"both", func(int) bool { return true }, ErrNotRecorded},
 	} {
 		dir := t.TempDir()
 		recordPath := filepath.Join(t.TempDir(), "simbrief-written.json")
 		calls := 0
 
-		err := save(dir, data, alternatePositions(p.Alternate), "SimBrief KAAA-KBBB",
-			endsOf(p), "", recordPath, testutil.Log(t), func(r record, path string) error {
+		err := save(dir, data, "SimBrief KAAA-KBBB", endsOf(p), "", recordPath,
+			testutil.Log(t), func(r record, path string) error {
 				calls++
 				if tc.fail(calls) {
 					return errDiskFull
@@ -721,9 +571,9 @@ func TestSaveRecordFails(t *testing.T) {
 			t.Errorf("%s: %v, %d writes", tc.name, err, calls)
 		}
 
-		got := heldIn(t, recordPath, filepath.Join(dir, FileName), parsed(t, data))
-		if !slices.Equal(got, tc.withheld) {
-			t.Errorf("%s: withheld %v, want %v", tc.name, got, tc.withheld)
+		if got := readRecord(recordPath).matches(filepath.Join(dir, FileName)); got !=
+			(tc.err == nil) {
+			t.Errorf("%s: recorded %v", tc.name, got)
 		}
 	}
 }

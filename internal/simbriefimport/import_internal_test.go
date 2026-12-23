@@ -18,6 +18,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
@@ -393,25 +394,12 @@ func TestSimBriefImport(t *testing.T) {
 func TestSimBriefImportLoads(t *testing.T) {
 	t.Parallel()
 
-	var withAlternate atomic.Bool
-
 	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
 		p := testSimBriefPlan()
 		p.Fuel = simbrief.Fuel{Kg: 50.4, Known: true}
 		p.Payload = simbrief.Payload{
 			Passengers: 2, PassengerKg: 80, CargoKg: 15, OEWKg: 760.4, Known: true,
 			OEWKnown: true,
-		}
-
-		if withAlternate.Load() {
-			p.Alternate = &simbrief.Alternate{
-				Ident: "EDDL", LevelFt: 3000,
-				Points: []simbrief.Point{
-					p.Points[len(p.Points)-1],
-					{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
-				},
-			}
-			p.LandingFuel = simbrief.Fuel{Kg: 42, Known: true}
 		}
 
 		return p, nil
@@ -469,10 +457,7 @@ func TestSimBriefImportLoads(t *testing.T) {
 	}
 
 	// Of tanks that hold different amounts, the log says PlannedFuel is
-	// the first's, of the route and of its alternate, of 50 L; the box
-	// doesn't.
-	withAlternate.Store(true)
-
+	// the first's; the box doesn't.
 	err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
 		[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" `+
 			`FuelType="MoDiesel" FuelMeasurementType="Volume" EmptyWeight="760">`+
@@ -486,32 +471,8 @@ func TestSimBriefImportLoads(t *testing.T) {
 	text, isErr = s.now(t.Context())
 	if isErr || strings.Contains(text, "PlannedFuel") || !strings.Contains(out.String(),
 		"simbrief: the route's weight and balance: the tanks hold different amounts, so "+
-			"PlannedFuel is the first tank's, 40: how SkyDemon takes that is UNCONFIRMED\n") ||
-		!strings.Contains(out.String(), "simbrief: the alternate's weight and balance: the "+
-			"tanks hold different amounts, so PlannedFuel is the first tank's, 40: how "+
-			"SkyDemon takes that is UNCONFIRMED\n") {
+			"PlannedFuel is the first tank's, 40: how SkyDemon takes that is UNCONFIRMED\n") {
 		t.Errorf("tanks apart: %q; log %s", text, out)
-	}
-
-	// Of tanks alike, the alternate's, 25 L each, isn't logged; the
-	// route's, 25 and 35 L, is.
-	alternates := strings.Count(out.String(), "alternate's weight and balance")
-	routesLogged := strings.Count(out.String(), "route's weight and balance")
-
-	err = os.WriteFile(filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
-		[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" `+
-			`FuelType="MoDiesel" FuelMeasurementType="Volume" EmptyWeight="760">`+
-			`<LoadingPoints><FuelLoadingPoint Name="Main Tank" Capacity="25" />`+
-			`<FuelLoadingPoint Name="Aux Tank" Capacity="40" />`+
-			`<LoadingPoint Name="Pilot" DefaultValue="90" /></LoadingPoints></Aircraft>`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, _ = s.now(t.Context())
-	if strings.Count(out.String(), "alternate's weight and balance") != alternates ||
-		strings.Count(out.String(), "route's weight and balance") != routesLogged+1 {
-		t.Errorf("alternate alike: log %s", out)
 	}
 }
 
@@ -765,10 +726,9 @@ func TestSimBriefImportAircraftOtherType(t *testing.T) {
 	}
 }
 
-// An aircraft without a registration is named without one; the
-// alternate's route is of the aircraft picked; a file that can't be read
-// may be the one of the type: the box says so, and the type alone picks
-// none.
+// An aircraft without a registration is named without one; a file that
+// can't be read may be the one of the type: the box says so, and the type
+// alone picks none.
 func TestSimBriefImportAircraftTypeMore(t *testing.T) {
 	t.Parallel()
 
@@ -792,38 +752,14 @@ func TestSimBriefImportAircraftTypeMore(t *testing.T) {
 		t.Errorf("no registration of SkyDemon's: %q, want %q\n%s", text, want, out)
 	}
 
-	// The alternate's route is of the aircraft picked too.
-	plan.Registration, plan.AircraftType, plan.CruiseKt = "D-EGRU", "C182", 135
-	plan.Alternate = &simbrief.Alternate{
-		Ident: "EDDL", LevelFt: 3000,
-		Points: []simbrief.Point{
-			plan.Points[len(plan.Points)-1],
-			{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
-		},
-	}
-
-	text, isErr = imp.s.now(t.Context())
-	if want := "The alternate's cruise profile: Fast, 140 kt at 3,000 ft."; isErr ||
-		!strings.Contains(text, want) {
-		t.Errorf("alternate: %q, want %q", text, want)
-	}
-
-	if r := imp.saved(t, "alternate"); len(r) != 2 || r[1].Aircraft.Name != "Cessna 182" ||
-		r[1].CruiseProfile != "Fast" || !slices.Equal(r[1].Loads, r[0].Loads) ||
-		r[0].Aircraft.Name != "Cessna 182" {
-		t.Errorf("alternate: routes %+v", r)
-	}
-
 	// With a file that can't be read, which may be the aircraft of the
 	// type, the box says so, and the type alone picks none.
-	plan.Alternate = nil
-
 	err = os.WriteFile(filepath.Join(aircraft, "broken.aircraft"), []byte(`<Aircraft`), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plan.AircraftType = "PA28"
+	plan.Registration, plan.AircraftType, plan.CruiseKt = "D-EGRU", "PA28", 135
 
 	text, isErr = imp.s.now(t.Context())
 	if want := "the first of its 2 aircraft of D-EGRU, as none that could be read is of type " +
@@ -965,27 +901,6 @@ func TestSimBriefImportUnrecorded(t *testing.T) {
 			!slices.Equal(testutil.Files(t, routes), []string{simbrief.FileName}) {
 			t.Errorf("%q, %v, %v", text, isErr, testutil.Files(t, routes))
 		}
-	}
-
-	// An alternate is then handed out as any route: the text says so.
-	s.latest = func(context.Context, simbrief.User) (*simbrief.Plan, error) {
-		p := testSimBriefPlan()
-		p.Alternate = &simbrief.Alternate{
-			Ident: "EDDL", LevelFt: 3000,
-			Points: []simbrief.Point{
-				p.Points[len(p.Points)-1],
-				{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
-			},
-		}
-
-		return p, nil
-	}
-
-	text, isErr := s.now(t.Context())
-	want := " The alternate EDDL is its second route, from EDLN." + unrecordedText + servedText
-
-	if isErr || !strings.HasSuffix(text, want) {
-		t.Errorf("alternate: %q, want …%q", text, want)
 	}
 }
 
@@ -2354,189 +2269,119 @@ func TestPlannedAhead(t *testing.T) {
 	}
 }
 
-// The alternate is told: its route from the destination, its procedures,
-// and with SkyDemon's aircraft its cruise profile and fuel, left on
-// landing; one left out says why.
+// The alternate set as the route's is told, by its code, if it has one;
+// one left out says why.
 func TestAlternateText(t *testing.T) {
 	t.Parallel()
 
-	alt := &simbrief.Alternate{
-		Ident: "EDDL", LevelFt: 3000,
-		Procedures: simbrief.Procedures{STAR: "DOM1A", Via: "DOM"},
-	}
-
 	for _, tc := range []struct {
-		name  string
-		plan  simbrief.Plan
-		found bool
-		want  string
+		name string
+		plan simbrief.Plan
+		want string
 	}{
-		{"none", simbrief.Plan{}, true, ""},
-		{"other error", simbrief.Plan{AlternateErr: errTestOffline}, true, ""},
+		{"none", simbrief.Plan{}, ""},
+		{"other error", simbrief.Plan{AlternateErr: errTestOffline}, ""},
 		{
 			"left out", simbrief.Plan{AlternateErr: &simbrief.AlternateError{
 				Ident: "EDDL", Err: errTestPosition,
-			}}, true, " The alternate EDDL is left out: no valid position.",
+			}}, " The alternate EDDL is left out: no valid position.",
 		},
 		{
-			"no aircraft",
-			simbrief.Plan{Destination: "EDLN", Alternate: alt},
-			false,
-			" The alternate EDDL is its second route, from EDLN, STAR DOM1A via DOM.",
+			"set",
+			simbrief.Plan{Alternate: testAlternate()},
+			" SimBrief's alternate EDDL is set as the route's alternate.",
 		},
 		{
-			"cruise profile",
-			simbrief.Plan{
-				Destination: "EDLN", Alternate: &simbrief.Alternate{
-					Ident:  "EDDL",
-					Cruise: simbrief.Cruise{Profile: "65 %", Kt: 112.4, LevelFt: 2000},
-				},
-			},
-			true,
-			" The alternate EDDL is its second route, from EDLN. The alternate's cruise " +
-				"profile: 65 %, 112 kt at 2,000 ft.",
-		},
-		{
-			"cruise profile, no aircraft",
-			simbrief.Plan{
-				Destination: "EDLN", Alternate: &simbrief.Alternate{
-					Ident: "EDDL", Cruise: simbrief.Cruise{Profile: "65 %", Kt: 112, LevelFt: 2000},
-				},
-			},
-			false,
-			" The alternate EDDL is its second route, from EDLN.",
-		},
-		{
-			"aircraft, no cruise profile",
-			simbrief.Plan{
-				Destination: "EDLN", Alternate: &simbrief.Alternate{Ident: "EDDL"},
-			},
-			true,
-			" The alternate EDDL is its second route, from EDLN.",
+			"without a code",
+			simbrief.Plan{Alternate: &simbrief.Alternate{}},
+			" SimBrief's alternate ZZZZ is set as the route's alternate.",
 		},
 	} {
-		if got := alternateText(&tc.plan, tc.found); got != tc.want {
+		if got := alternateText(&tc.plan); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }
 
-// A plan with an alternate is saved with it as its second route, which
-// the text names, and the log has the OFP's fields as read once.
+// testAlternate is Duesseldorf, as SimBrief's alternate.
+func testAlternate() *simbrief.Alternate {
+	return &simbrief.Alternate{
+		Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome", LevelFt: 3000,
+	}
+}
+
+// A plan with an alternate is saved as one route with it as the route's,
+// which the text says, the block fuel, which has the alternate's, all the
+// route's; the log has the OFP's fields as read once. Planned again in
+// SimBrief, the route keeps its alternate.
 func TestSimBriefImportAlternate(t *testing.T) {
 	t.Parallel()
 
 	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
 		p := testSimBriefPlan()
-		p.Alternate = &simbrief.Alternate{
-			Ident: "EDDL", LevelFt: 3000,
-			Points: []simbrief.Point{
-				p.Points[len(p.Points)-1],
-				{Ident: "EDDL", Lat: 51.289453, Lon: 6.766775, Type: "Aerodrome"},
-			},
-		}
+		p.Alternate = testAlternate()
 		p.Read = "units kgs; alternate EDDL"
 		p.Fuel = simbrief.Fuel{Kg: 84, Known: true}
-		p.LandingFuel = simbrief.Fuel{Kg: 42, Known: true}
 
 		return p, nil
 	})
 
-	err := os.MkdirAll(routes, 0o700)
+	aircraft := filepath.Join(filepath.Dir(routes), "Aircraft")
+
+	err := os.MkdirAll(aircraft, 0o700)
+	if err == nil {
+		err = os.MkdirAll(routes, 0o700)
+	}
+
+	if err == nil {
+		err = os.WriteFile(filepath.Join(aircraft, "DA40.aircraft"),
+			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" FuelType="MoDiesel" `+
+				`FuelMeasurementType="Volume"><LoadingPoints>`+
+				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="150" DefaultValue="74" />`+
+				`<LoadingPoint Name="Pilot" DefaultValue="80" /></LoadingPoints></Aircraft>`), 0o600)
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	text, isErr := s.now(t.Context())
-	if want := " SID NVO1A (runway 14L)." + noAircraftText +
-		" The alternate EDDL is its second route, from EDLN."; isErr ||
-		!strings.Contains(text, want) {
-		t.Errorf("%q, want %q", text, want)
+	if isErr || !strings.HasSuffix(text, " Fuel from SimBrief: 84 kg (100 L). Payload: "+
+		"SkyDemon's defaults, as SimBrief's plan gives no payload. SimBrief's alternate EDDL "+
+		"is set as the route's alternate."+servedText) {
+		t.Errorf("text %q", text)
 	}
 
 	if strings.Count(out.String(), "simbrief: plan 1 as read: units kgs; alternate EDDL\n") != 1 {
 		t.Errorf("log %s", out.String())
 	}
 
-	f, err := os.Open(filepath.Join(routes, "SimBrief.flightplan"))
+	f, err := os.Open(filepath.Join(routes, simbrief.FileName))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plans, _, err := flightplan.ParseRoutes(f, nil)
+	plans, _, err := flightplan.ParseRoutes(f, os.DirFS(aircraft))
 	_ = f.Close()
 
-	// Without SkyDemon's aircraft, no cruise profile, as SkyDemon's first.
-	if err != nil || len(plans) != 2 || plans[1].LevelFt != 3000 || len(plans[1].Points) != 2 ||
-		plans[0].CruiseProfile != "" || plans[1].CruiseProfile != "" ||
-		strings.Contains(text, "ruise profile") {
-		t.Errorf("routes %+v, %v", plans, err)
+	if err != nil || len(plans) != 1 || len(plans[0].Alternates) != 1 ||
+		len(plans[0].Points) != len(testSimBriefPlan().Points) ||
+		!slices.Equal(plans[0].Loads, []route.Load{
+			{Name: "Main Fuel Tank", Fuel: true, Amount: 100}, {Name: "Pilot", Amount: 80},
+		}) {
+		t.Fatalf("routes %+v, %v", plans, err)
 	}
 
-	// With SkyDemon's aircraft, the alternate has its own cruise profile,
-	// and SimBrief's fuel at the destination; both SkyDemon's payload, as
-	// the plan gives none.
-	aircraft := filepath.Join(filepath.Dir(routes), "Aircraft")
-
-	err = os.MkdirAll(aircraft, 0o700)
-	if err == nil {
-		err = os.WriteFile(filepath.Join(aircraft, "DA40.aircraft"),
-			[]byte(`<Aircraft Name="Diamond DA40D" Registration="D-EXXX" FuelType="MoDiesel" `+
-				`FuelMeasurementType="Volume"><LoadingPoints>`+
-				`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="150" DefaultValue="74" />`+
-				`<LoadingPoint Name="Pilot" DefaultValue="80" /></LoadingPoints>`+
-				`<CruiseProfiles><CruiseProfile Name="Cruise" AirspeedType="Indicated" `+
-				`Airspeed="110" /></CruiseProfiles></Aircraft>`), 0o600)
-	}
-
+	again, err := forms.Draft(&plans[0], []position.Airport{
+		{Ident: "EDDL", Lat: 51.2894, Lon: 6.7667},
+	}, nil, testNow())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Its cruise profile at its own level: 110 KIAS at 3000 ft are 117
-	// KTAS.
-	text, isErr = s.now(t.Context())
-	if isErr || !strings.HasSuffix(text, " Fuel from SimBrief: 84 kg (100 L). Payload: "+
-		"SkyDemon's defaults, as SimBrief's plan gives no payload. The alternate EDDL is its "+
-		"second route, from EDLN. The alternate's cruise profile: Cruise, 117 kt at "+
-		"3,000 ft. The alternate's route has SimBrief's fuel at the destination: 42 kg "+
-		"(50 L)."+servedText) {
-		t.Fatalf("with the aircraft: %q", text)
-	}
-
-	f, err = os.Open(filepath.Join(routes, "SimBrief.flightplan"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	plans, _, err = flightplan.ParseRoutes(f, os.DirFS(aircraft))
-	_ = f.Close()
-
-	loads := []route.Load{
-		{Name: "Main Fuel Tank", Fuel: true, Amount: 100}, {Name: "Pilot", Amount: 80},
-	}
-	if err != nil || len(plans) != 2 || !slices.Equal(plans[0].Loads, loads) ||
-		!slices.Equal(plans[1].Loads, []route.Load{
-			{Name: "Main Fuel Tank", Fuel: true, Amount: 50}, {Name: "Pilot", Amount: 80},
-		}) || plans[0].CruiseProfile != "Cruise" ||
-		plans[1].CruiseProfile != "Cruise" {
-		t.Errorf("with the aircraft: %+v, %v", plans, err)
-	}
-
-	// The route server never hands out the alternate by itself while its
-	// points are as written, but another file's route of them.
-	path := filepath.Join(routes, "SimBrief.flightplan")
-
-	record := RecordFile(s.appDir)
-
-	name, withheld, err := simbrief.RouteInfo(record, path, plans)
-	if err != nil || name != "SimBrief EDDK-EDLN" || !slices.Equal(withheld, []int{2}) {
-		t.Errorf("name %q, withheld %v, %v", name, withheld, err)
-	}
-
-	name, withheld, err = simbrief.RouteInfo(record, path+".old", plans)
-	if err != nil || name != "" || withheld != nil {
-		t.Errorf("another file: name %q, withheld %v, %v", name, withheld, err)
+	u, err := again.SimBrief()
+	if err != nil || !strings.Contains(u, "?altn=EDDL&") {
+		t.Errorf("planned again %s, %v", u, err)
 	}
 }
 

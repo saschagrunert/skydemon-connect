@@ -281,32 +281,34 @@ func (s *Server) withKeptOf(r *loaded) *loaded {
 }
 
 // peeked is r, a route of the file read that isn't served, with the names
-// the Peekers give its points, each point's of the first that names it,
-// as namesLocked has them. The namers name only the route served, see
+// peek has for its points. The namers name only the route served, see
 // NameRoutes: another gets the names kept, as the route served does at
 // first, but without what a Keeper does for a route about to be served,
 // e.g. letting go of the other countries' items or logging the names. r
 // is a copy then, nor kept: the route served stays as it was. Without mu
-// held, as the Peekers may read their files.
+// held, see peek.
 func (s *Server) peeked(r *loaded) *loaded {
-	var peekers []route.Peeker
-
-	for _, n := range s.namings {
-		if peeker, ok := n.namer.(route.Peeker); ok {
-			peekers = append(peekers, peeker)
-		}
-	}
-
-	if len(peekers) == 0 {
+	names := s.peek(r.Points)
+	if names == nil {
 		return r
 	}
 
-	kept := make([][]route.Name, 0, len(peekers))
-	for _, peeker := range peekers {
-		kept = append(kept, peeker.Peek(r.Points))
+	return withNames(r, names)
+}
+
+// peek is the names the Peekers give points, each point's of the first
+// that names it, as namesLocked has them, nil without a Peeker. Without mu
+// held, as the Peekers may read their files.
+func (s *Server) peek(points []route.Point) []route.Name {
+	var kept [][]route.Name
+
+	for _, n := range s.namings {
+		if peeker, ok := n.namer.(route.Peeker); ok {
+			kept = append(kept, peeker.Peek(points))
+		}
 	}
 
-	return withNames(r, firstNames(kept))
+	return firstNames(kept)
 }
 
 // namedLocked reports whether every namer answered for the route of ID

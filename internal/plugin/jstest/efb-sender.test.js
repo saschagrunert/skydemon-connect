@@ -780,13 +780,13 @@ test("Sender: a route picked that SkyDemonConnect refuses is named once, not aga
     Promise.resolve(
       response(
         422,
-        "route 2: SimBrief's alternate, as imported: never planned by itself",
+        "route 2: the route has too many points for SimBrief's dispatch page",
       ),
     );
   await s.planInSimBrief();
   assert.equal(
     s.fileStatus.get(),
-    "SimBrief, route 2: not opened (SimBrief's alternate, as imported: never planned by itself)",
+    "SimBrief, route 2: not opened (the route has too many points for SimBrief's dispatch page)",
   );
   s.pickFileRoute(3);
   net.fetch = () =>

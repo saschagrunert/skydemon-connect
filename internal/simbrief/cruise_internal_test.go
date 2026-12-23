@@ -166,71 +166,6 @@ func TestPickCruise(t *testing.T) {
 	}
 }
 
-// The alternate is flown at the route's profile, at its own level, a
-// flight level or not, rather than at the one closest to SimBrief's
-// airspeed there, of more power; only where the route's has no airspeed
-// there, at the closest. None without the plan's, as before.
-func TestPickCruiseAlternate(t *testing.T) {
-	t.Parallel()
-
-	a := &flightplan.Aircraft{Cruise: testProfiles()}
-	p := &Plan{LevelFt: 6000, CruiseKt: 120, Alternate: &Alternate{LevelFt: 2000}}
-
-	// At 2000 ft 65 % would be closest, 120 kt.
-	told := PickCruise(p, a, RouteCruise{})
-	if p.Cruise.Profile != "55 % (21/2100)" || p.Alternate.Cruise != (Cruise{
-		Profile: "55 % (21/2100)", Kt: 110, LevelFt: 2000,
-	}) || told != "Cruise profile: 55 % (21/2100), 118 kt at 6,000 ft, closest to SimBrief's 120 kt." {
-		t.Errorf("%+v, %+v, %q", p.Cruise, p.Alternate.Cruise, told)
-	}
-
-	// At a flight level, below the route's in feet.
-	p.Alternate = &Alternate{LevelFt: 5500, FlightLevel: true}
-	PickCruise(p, a, RouteCruise{})
-
-	if p.Alternate.Cruise.String() != "55 % (21/2100), 117 kt at FL55" {
-		t.Errorf("at a flight level: %+v", p.Alternate.Cruise)
-	}
-
-	// The route's profile of no airspeed at the alternate's level: the
-	// closest there, the first of its name.
-	high := flightplan.CruiseProfile{
-		Name: "High", TrueAirspeed: true,
-		Entries: []route.CruiseEntry{{LevelFt: 4000}, {LevelFt: 8000, Kt: 120}},
-	}
-	b := &flightplan.Aircraft{Cruise: []flightplan.CruiseProfile{
-		high, testProfile("Low", 100, 100), testProfile("Low", 115, 115),
-		testProfile("Lower", 90, 90),
-	}}
-
-	for _, atFL := range []bool{false, true} {
-		p.LevelFt, p.FlightLevel = 8000, false
-		p.Alternate = &Alternate{LevelFt: 4000, FlightLevel: atFL}
-		PickCruise(p, b, RouteCruise{})
-
-		if p.Cruise.Profile != "High" || p.Alternate.Cruise != (Cruise{
-			Profile: "Low", Kt: 100, LevelFt: 4000, FlightLevel: atFL,
-		}) {
-			t.Errorf("no airspeed there, flight level %v: %+v, %+v", atFL, p.Cruise,
-				p.Alternate.Cruise)
-		}
-	}
-
-	p.CruiseKt = 0
-	PickCruise(p, a, RouteCruise{})
-
-	if p.Cruise.Profile != "" || p.Alternate.Cruise.Profile != "" {
-		t.Errorf("without SimBrief's: %+v, %+v", p.Cruise, p.Alternate.Cruise)
-	}
-
-	p.CruiseKt = 120
-	PickCruise(p, &flightplan.Aircraft{}, RouteCruise{})
-
-	if p.Cruise.Profile != "" || p.Alternate.Cruise.Profile != "" {
-		t.Errorf("without profiles: %+v, %+v", p.Cruise, p.Alternate.Cruise)
-	}
-}
-
 // The same profile is the first of the name; none of another name.
 func TestSameCruise(t *testing.T) {
 	t.Parallel()
@@ -245,14 +180,14 @@ func TestSameCruise(t *testing.T) {
 	}
 }
 
-// The profiles picked are the routes' CruiseProfile, as SkyDemon writes
+// The profile picked is the route's CruiseProfile, as SkyDemon writes
 // it; without, none.
 func TestFlightPlanCruise(t *testing.T) {
 	t.Parallel()
 
 	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
-	if err != nil || p.Alternate == nil {
-		t.Fatalf("%+v, %v", p, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	b := FlightPlan(p, nil)
@@ -260,12 +195,11 @@ func TestFlightPlanCruise(t *testing.T) {
 		t.Errorf("none\n%s", b)
 	}
 
-	p.Cruise.Profile, p.Alternate.Cruise.Profile = "75 % (25/2500)", "65 % (23/2300)"
+	p.Cruise.Profile = "75 % (25/2500)"
 	b = FlightPlan(p, nil)
 
 	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(b), fstest.MapFS{})
-	if err != nil || len(routes) != 2 || routes[0].CruiseProfile != "75 % (25/2500)" ||
-		routes[1].CruiseProfile != "65 % (23/2300)" ||
+	if err != nil || len(routes) != 1 || routes[0].CruiseProfile != "75 % (25/2500)" ||
 		!bytes.Contains(b, []byte(`Level="FL330" CruiseProfile="75 % (25/2500)" Time=`)) {
 		t.Errorf("%+v, %v\n%s", routes, err, b)
 	}
@@ -302,9 +236,9 @@ func TestLevelText(t *testing.T) {
 }
 
 // The profile the pilot's newest route with the aircraft names is the
-// route's, also without SimBrief's airspeed, and the alternate's, as the
-// text says; one the aircraft has no airspeed of, or none, isn't: then
-// the closest to SimBrief's.
+// route's, also without SimBrief's airspeed, as the text says; one the
+// aircraft has no airspeed of, or none, isn't: then the closest to
+// SimBrief's.
 func TestPickCruiseNewest(t *testing.T) {
 	t.Parallel()
 
@@ -316,14 +250,13 @@ func TestPickCruiseNewest(t *testing.T) {
 	}
 
 	for _, simbriefKt := range []float64{120, 0} {
-		p := &Plan{LevelFt: 6000, CruiseKt: simbriefKt, Alternate: &Alternate{LevelFt: 2000}}
+		p := &Plan{LevelFt: 6000, CruiseKt: simbriefKt}
 
 		told := PickCruise(p, a, RouteCruise{Profile: "75 % (25/2500)", File: "Trip.flightplan"})
-		if p.Cruise.Profile != "75 % (25/2500)" || p.Alternate.Cruise != (Cruise{
-			Profile: "75 % (25/2500)", Kt: 130, LevelFt: 2000,
-		}) || told != "Cruise profile: 75 % (25/2500), 142 kt at 6,000 ft, as your newest "+
-			"route with Test Single (D-EZZZ)." {
-			t.Errorf("%v kt: %+v, %+v, %q", simbriefKt, p.Cruise, p.Alternate.Cruise, told)
+		if p.Cruise.Profile != "75 % (25/2500)" ||
+			told != "Cruise profile: 75 % (25/2500), 142 kt at 6,000 ft, as your newest "+
+				"route with Test Single (D-EZZZ)." {
+			t.Errorf("%v kt: %+v, %q", simbriefKt, p.Cruise, told)
 		}
 	}
 
@@ -440,7 +373,7 @@ func TestNewestCruise(t *testing.T) {
 
 	b, err := os.ReadFile(own)
 	if err == nil {
-		err = record{}.add(own, b, nil).write(recordPath)
+		err = record{}.add(own, b).write(recordPath)
 	}
 
 	if err != nil {

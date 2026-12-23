@@ -356,17 +356,14 @@ type Route struct {
 	RouteText   string `json:"routeText,omitempty"`
 	RouteChosen bool   `json:"routeChosen,omitempty"`
 	// Alternates are, for the EFB app, the codes of the sim's airports at
-	// the aerodromes of the routes of its file never served by
-	// themselves, SimBrief's alternate as imported, e.g. its destination's
-	// alternate, whose METARs it hands over too: nil, left out, for none
-	// and without the sim's airports. The route server sets it with each
-	// answer, as Follows.
+	// the route's alternates in SkyDemon, whose METARs it hands over too:
+	// nil, left out, for none and without the sim's airports. The route
+	// server sets it with each answer, as Follows.
 	Alternates []string `json:"alternates,omitempty"`
 	// FormRoutes are, for the EFB app, the routes of its file VATSIM's
 	// form and SimBrief's page can be filled in with, in its order, each
 	// by the number a POST for the forms names: nil, left out, for a file
-	// of one besides those never served by themselves. The route server
-	// sets it with each answer, as Follows.
+	// of one. The route server sets it with each answer, as Follows.
 	FormRoutes []FormRoute `json:"formRoutes,omitempty"`
 	// FormRevision identifies the save that supplied FormRoutes. A form
 	// request echoes it so a route number can't refer to a different flight

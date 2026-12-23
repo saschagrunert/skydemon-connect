@@ -572,6 +572,62 @@ func TestAerodromeCodes(t *testing.T) {
 	}
 }
 
+// The alternate of both forms is the route's first, by its code after the
+// points', else the sim's; without either, ZZZZ with its position in item
+// 18 and the remarks for VATSIM, and none for SimBrief.
+func TestAlternate(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Bonn-Hangelar round.flightplan")
+	leipzig := flightplan.Point{Lat: 51.42, Lon: 12.24, Aerodrome: true}
+	strip := flightplan.Point{Lat: 50.5, Lon: 7.25, Aerodrome: true}
+
+	for _, tc := range []struct {
+		name                     string
+		alternates               []flightplan.Point
+		code                     string
+		want, altn, fpl, remarks string
+	}{
+		{"none", nil, "", "", "", "-EDDK0000\n", ""},
+		{"the sim's", []flightplan.Point{leipzig}, "", "EDDP", "EDDP", "-EDDK0000 EDDP\n", ""},
+		{"its code", []flightplan.Point{leipzig}, "EDKB", "EDKB", "EDKB", "-EDDK0000 EDKB\n", ""},
+		{"the first", []flightplan.Point{leipzig, strip}, "", "EDDP", "EDDP", "-EDDK0000 EDDP\n", ""},
+		{
+			"without a code",
+			[]flightplan.Point{strip, leipzig},
+			"", "ZZZZ", "",
+			"-EDDK0000 ZZZZ\n", "ALTN 5030N00715E",
+		},
+	} {
+		r.Alternates = tc.alternates
+
+		p, err := forms.New(&r, airports(), append(make([]string, len(r.Points)), tc.code), now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fpl := p.FPL()
+		other := strings.Contains(fpl, " ALTN/5030N00715E)")
+
+		if q := query(t, &p); p.Alternate != tc.want || q.Get("alternate") != tc.want ||
+			q.Get("rmk") != tc.remarks || !strings.Contains(fpl, tc.fpl) ||
+			other != (tc.remarks != "") {
+			t.Errorf("%s: %q, rmk %q, %s", tc.name, p.Alternate, q.Get("rmk"), fpl)
+		}
+
+		link, err := p.SimBrief()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		u, err := url.Parse(link)
+		if err != nil || u.Query().Get("altn") != tc.altn ||
+			u.Query().Has("altn") != (tc.altn != "") {
+			t.Errorf("%s: SimBrief %s, %v", tc.name, link, err)
+		}
+	}
+}
+
 // A route needs a departure and a destination, and its aircraft a
 // registration for the callsign, of at most 7 characters.
 func TestRefused(t *testing.T) {

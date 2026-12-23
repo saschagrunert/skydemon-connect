@@ -32,25 +32,19 @@ type Cruise struct {
 
 // PickCruise notes in p the cruise profile of SkyDemon's aircraft a as
 // the route's CruiseProfile, see Cruise, and says which, and why, a
-// sentence: newest's, the one the pilot's newest route with a names, see
-// NewestCruise, the sentence naming a, see AircraftName, unless none;
-// else the one whose true airspeed at the route's level is closest to
-// SimBrief's planned one, p.CruiseKt, of two as close the first. p's
-// alternate, if any, is flown at the same profile, rather than at the
-// one closest to SimBrief's airspeed at its level, as a rule lower,
-// which would be of more power and burn; only where that profile has no
-// airspeed at its level, at the closest. Without the pilot's and
-// SimBrief's airspeed or a profile of one, none is, as before,
-// SkyDemonConnect and the EFB app then taking the aircraft's first, as
-// SkyDemon does too, UNCONFIRMED. An indicated airspeed is made true by
-// the usual 2 % per 1000 ft, see flightplan.CruiseProfile.TrueAirspeedAt.
-// "" says nothing, also without SimBrief's airspeed for an aircraft of
-// less than two profiles to pick from.
+// sentence: newest's, the one the pilot's newest route with a names,
+// see NewestCruise, the sentence naming a, see AircraftName, unless
+// none; else the one whose true airspeed at the route's level is
+// closest to SimBrief's planned one, p.CruiseKt, of two as close the
+// first. Without the pilot's and SimBrief's airspeed or a profile of
+// one, none is, as before, SkyDemonConnect and the EFB app then taking
+// the aircraft's first, as SkyDemon does too, UNCONFIRMED. An indicated
+// airspeed is made true by the usual 2 % per 1000 ft, see
+// flightplan.CruiseProfile.TrueAirspeedAt. "" says nothing, also
+// without SimBrief's airspeed for an aircraft of less than two profiles
+// to pick from.
 func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 	p.Cruise = Cruise{}
-	if p.Alternate != nil {
-		p.Alternate.Cruise = Cruise{}
-	}
 
 	var (
 		ok  bool
@@ -80,26 +74,7 @@ func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 		why = "closest to SimBrief's " + ktText(p.CruiseKt)
 	}
 
-	alternateCruise(p, a)
-
 	return "Cruise profile: " + p.Cruise.String() + ", " + why + "."
-}
-
-// alternateCruise notes in p's alternate, if any, the cruise profile of
-// aircraft a: the route's, at the alternate's level, else, without an
-// airspeed there, the one closest to SimBrief's, see PickCruise.
-func alternateCruise(p *Plan, a *flightplan.Aircraft) {
-	alt := p.Alternate
-	if alt == nil {
-		return
-	}
-
-	var ok bool
-
-	alt.Cruise, ok = sameCruise(a.Cruise, p.Cruise.Profile, alt.LevelFt, alt.FlightLevel)
-	if !ok && p.CruiseKt > 0 {
-		alt.Cruise, _ = closest(a.Cruise, alt.LevelFt, alt.FlightLevel, p.CruiseKt)
-	}
 }
 
 // RouteCruise is the cruise profile a route of the pilot's names, see

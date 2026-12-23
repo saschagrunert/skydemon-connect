@@ -81,7 +81,8 @@ func (f Form) String() string {
 type Route struct {
 	// Plan is the route as read, Codes the official codes of its points,
 	// openAIP's or the sim's, see route.Point.Code, by index, for the
-	// form's route, and Title its name for errors, see route.Route.Title.
+	// form's route, then of its first alternate, if any, and Title its
+	// name for errors, see route.Route.Title.
 	Plan  *flightplan.Route
 	Codes []string
 	Title string
@@ -104,8 +105,8 @@ type Config struct {
 	// for number 0, else that of the newest file numbered number, see
 	// RouteParam, of the save revision names, "" for the newest, see
 	// RevisionParam; or why not: ErrRouteChanged for a revision not the
-	// newest save's, ErrNoSuchRoute, ErrRouteSkipped or ErrAlternate for
-	// a number, or an error Status answers.
+	// newest save's, ErrNoSuchRoute or ErrRouteSkipped for a number, or an
+	// error Status answers.
 	Route func(number int, revision string) (*Route, error)
 	// Airports are the sim's airports now, which may wait, that the
 	// form's aerodromes are found among.
@@ -167,14 +168,15 @@ func (f Form) URL(route *Route, airports []position.Airport, now time.Time) (str
 // filled is the form filled in with route, with its aerodromes among
 // airports, to go off blocks shortly after now, or at the route's
 // departure time, within a day of now, see forms.New, and the plan it is
-// filled in with; SimBrief's with extra, and whether it left the weights
-// out for the URL's length, see forms.Plan.SimBriefLink.
+// filled in with; SimBrief's with extra, and what it left out for the
+// URL's length, as the log says it: SimBrief's weights, see
+// forms.Plan.SimBriefLink, then the route's alternate.
 func (f Form) filled(
 	route *Route,
 	airports []position.Airport,
 	now time.Time,
 	extra simbriefFill,
-) (string, *forms.Plan, bool, error) {
+) (string, *forms.Plan, []string, error) {
 	plan, fill := forms.New, vatsimURL
 	if f == SimBrief {
 		plan, fill = forms.Draft, (*forms.Plan).SimBriefLink
@@ -184,17 +186,39 @@ func (f Form) filled(
 	// too many points.
 	p, err := plan(route.Plan, airports, route.Codes, now)
 	if err != nil {
-		return "", nil, false, fmt.Errorf("%s: %w", route.Title, err)
+		return "", nil, nil, fmt.Errorf("%s: %w", route.Title, err)
 	}
 
 	p.SimBriefPounds, p.SimBriefAirframes = extra.pounds, extra.airframes
 
-	u, leftOut, err := fill(&p)
-	if err != nil {
-		return "", nil, false, fmt.Errorf("%s: %w", route.Title, err)
+	u, noWeights, err := fill(&p)
+	tooLong := errors.Is(err, forms.ErrTooLong) || errors.Is(err, forms.ErrTooLongSimBrief)
+
+	switch {
+	case tooLong && len(route.Plan.Alternates) > 0:
+		return f.withoutAlternate(route, airports, now, extra)
+	case err != nil:
+		return "", nil, nil, fmt.Errorf("%s: %w", route.Title, err)
+	case noWeights:
+		return u, &p, []string{weightsLeftOut}, nil
 	}
 
-	return u, &p, leftOut, nil
+	return u, &p, nil, nil
+}
+
+// withoutAlternate is filled, of route without its alternate, left out.
+func (f Form) withoutAlternate(
+	route *Route,
+	airports []position.Airport,
+	now time.Time,
+	extra simbriefFill,
+) (string, *forms.Plan, []string, error) {
+	shorter, plan := *route, *route.Plan
+	shorter.Plan, plan.Alternates = &plan, nil
+
+	u, p, leftOut, err := f.filled(&shorter, airports, now, extra)
+
+	return u, p, append(leftOut, alternateLeftOut), err
 }
 
 // vatsimURL is VATSIM's form of p, as filled fills it in: it leaves nothing
@@ -231,13 +255,10 @@ var (
 	ErrRouteChanged = errors.New("the route file changed, pick the route again")
 	// ErrBadRoute: RouteParam isn't a route number; ErrNoSuchRoute: the
 	// newest file has no route of it; ErrRouteSkipped: it has one, which
-	// can't be read; ErrAlternate: it is SimBrief's alternate, as
-	// imported, which is never served by itself, so no form is filled in
-	// with it alone either.
+	// can't be read.
 	ErrBadRoute     = errors.New("not a route number")
 	ErrNoSuchRoute  = errors.New("not in the file saved last")
 	ErrRouteSkipped = errors.New("can't be read: see the log")
-	ErrAlternate    = errors.New("SimBrief's alternate, as imported: never planned by itself")
 )
 
 // key tells a form's fillings apart by what the route fills in, e.g. its
@@ -346,7 +367,7 @@ func (o *Opener) Serve(w http.ResponseWriter, r *http.Request, f Form) {
 // Config's Status answers them, e.g. no route saved, 404, the app
 // stopping, or SkyDemon's folder, or the newest route, that can't be
 // read, this PC's trouble, 503; else a route the form can't be filled in
-// with, also SimBrief's alternate, the route's, 422.
+// with, the route's, 422.
 func (o *Opener) StatusOf(err error) (int, string) {
 	switch {
 	case errors.Is(err, ErrJustOpened), errors.Is(err, ErrBeingOpened),
@@ -388,9 +409,15 @@ func RouteOf(rawQuery string) (int, string, error) {
 
 // logOpened logs that f opened for client, with which of its file's
 // routes route is, where it holds several, how SimBrief's was given the
-// aircraft, see forms.Plan.SimBriefAircraft, and that it left the
-// weights out where leftOut, see forms.Plan.SimBriefLink.
-func (o *Opener) logOpened(f Form, client string, route *Route, plan *forms.Plan, leftOut bool) {
+// aircraft, see forms.Plan.SimBriefAircraft, and what it left out, see
+// filled.
+func (o *Opener) logOpened(
+	f Form,
+	client string,
+	route *Route,
+	plan *forms.Plan,
+	leftOut []string,
+) {
 	if route.Count > 1 {
 		o.cfg.Log.Printf("route: %s opened for %s, route %d of %d (%s)", f, client,
 			route.Number, route.Count, route.Name())
@@ -402,15 +429,19 @@ func (o *Opener) logOpened(f Form, client string, route *Route, plan *forms.Plan
 		o.cfg.Log.Printf("route: %s: %s", f, plan.SimBriefAircraft())
 	}
 
-	if leftOut {
-		o.cfg.Log.Printf("route: %s: %s", f, weightsLeftOut)
+	for _, what := range leftOut {
+		o.cfg.Log.Printf("route: %s: %s", f, what)
 	}
 }
 
-// weightsLeftOut is what the log says of SimBrief's page that opened
-// without the fuel and the baggage, see forms.Plan.SimBriefLink.
-const weightsLeftOut = "the fuel and the baggage are left out, as the route has too many " +
-	"points for them as well"
+// What the log says of a form that opened without the fuel and the
+// baggage, or the alternate, see filled.
+const (
+	weightsLeftOut = "the fuel and the baggage are left out, as the route has too many " +
+		"points for them as well"
+	alternateLeftOut = "the alternate is left out, as the route has too many points for it " +
+		"as well"
+)
 
 // simbriefFillOf is what f is filled in with for route besides it, see
 // simbriefFill: the zero for VATSIM's form, which takes none of it.

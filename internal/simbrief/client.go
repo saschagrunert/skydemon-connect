@@ -90,18 +90,15 @@ type Plan struct {
 	// plans off blocks, else the takeoff, UTC, the zero time for none.
 	Generated time.Time
 	Departure time.Time
-	// Alternate is the destination's alternate, as a route from it, nil
-	// without; AlternateErr is why SimBrief's alternate is none, nil for
-	// no alternate or one.
+	// Alternate is the destination's alternate, nil without; AlternateErr
+	// is why SimBrief's alternate is none, nil for no alternate or one.
 	Alternate    *Alternate
 	AlternateErr error
-	// Fuel and Payload are the block fuel and the payload planned, see
-	// Loads, and LandingFuel the fuel on landing at the destination, the
-	// alternate's, see AlternateLoads; Pounds is whether SimBrief planned
-	// them in pounds, else in kg, as the import tells them, and
-	// UnitsUnread whether it gives them in units that can't be read.
+	// Fuel and Payload are the block fuel, the alternate's in it, and the
+	// payload planned, see Loads; Pounds is whether SimBrief planned them
+	// in pounds, else in kg, as the import tells them, and UnitsUnread
+	// whether it gives them in units that can't be read.
 	Fuel        Fuel
-	LandingFuel Fuel
 	Payload     Payload
 	Pounds      bool
 	UnitsUnread bool
@@ -111,21 +108,13 @@ type Plan struct {
 	Read string
 }
 
-// Alternate is a plan's alternate, as a route from its destination, at
-// its own cruise altitude, as the plan's route is, see Plan, and VFR or
-// not as it is.
+// Alternate is a plan's alternate: where, by its ICAO code if any, and
+// the cruise altitude to it, a flight level or not, 0 for the route's.
 type Alternate struct {
-	// Ident is the alternate's ICAO code, letters and digits only, ""
-	// without.
-	Ident string
-	// Points are the destination, the fixes and the alternate.
-	Points      []Point
+	Point
+
 	LevelFt     int
 	FlightLevel bool
-	Procedures  Procedures
-	// Cruise is the cruise profile of SkyDemon's aircraft closest to the
-	// plan's CruiseKt at LevelFt, see PickCruise, none without.
-	Cruise Cruise
 }
 
 // Name is the plan's name as the tray tells it, its departure and

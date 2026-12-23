@@ -686,10 +686,6 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   [the forms](rules.md#vatsims-form),
   [the route handed out](rules.md#routes-with-several-landings)
 
-- `SimBrief, route 2: not opened (SimBrief's alternate, as imported: never planned by itself)`
-
-  Pick another route. [Why](rules.md#vatsims-form)
-
 - `… (can't be read: see the log)`
 
   See **Open log**.
@@ -998,9 +994,8 @@ The EFB app shows most of them too.
   then what it took, e.g. `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.`,
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`,
   `Fuel and payload from SimBrief: 108 kg (150 L), 2 passengers of 80 kg, the pilot among them, 30 kg of baggage.`,
-  `The alternate EDDL is its second route, from EDLN.`,
-  `The alternate's cruise profile: …`,
-  `The alternate's route has SimBrief's fuel at the destination: 60 kg (83 L).`,
+  `SimBrief's alternate EDDL is set as the route's alternate.` or
+  `The alternate EDDL is left out: no valid position.`,
   `It is now the route the avionics and the EFB app get.`
 
   Open it in SkyDemon and check what it names.
@@ -1038,11 +1033,6 @@ The EFB app shows most of them too.
 
   Check who sits where in SkyDemon's weight and balance.
   [Why](rules.md#simbriefs-import)
-
-- `SkyDemonConnect couldn't note the file as its own, so the alternate's route is handed out as any route of several, after landing at the destination.`
-
-  Pick the right route there under **Route for the avionics**, or import
-  again; **Open log** says why. [Why](rules.md#simbriefs-files)
 
 - `SimBrief has no flight plan for your SimBrief user yet: generate one there first.`,
   `SimBrief doesn't know your SimBrief user: check the username or pilot ID in Settings… in the tray menu.`,

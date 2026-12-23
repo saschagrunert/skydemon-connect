@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,7 +23,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
-	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -66,7 +66,16 @@ func (n *peekNamer) Kept(points []route.Point) []route.Name {
 }
 
 func (*peekNamer) Peek(points []route.Point) []route.Name {
-	return coded(points, route.TypeReporting, "XYZ")
+	names := coded(points, route.TypeReporting, "XYZ")
+
+	for i, p := range points {
+		// An alternate where the sim has no airport.
+		if p.Aerodrome && math.Abs(p.Lat-vorLat) < 1e-4 {
+			names[i] = route.Name{Code: "KEPT"}
+		}
+	}
+
+	return names
 }
 
 // keptStarts are the first points of the routes Kept named.
@@ -599,65 +608,39 @@ func TestFormRoutesCapped(t *testing.T) {
 	}
 }
 
-// SimBrief's alternate, as imported, is never planned by itself: 422, and
-// a file of the plan and it offers no routes to pick.
-func TestFormOfAlternate(t *testing.T) {
+// The forms get the alternate of the route they are filled in with, the
+// one served or another of the file: by the code the namers kept, as they
+// name only a route's own points, else by the sim's.
+func TestFormOfRouteAlternate(t *testing.T) {
 	t.Parallel()
 
-	var writer simbrief.Writer
-
-	dir, app := t.TempDir(), t.TempDir()
-	record := filepath.Join(app, "simbrief-written.json")
-	plan := &simbrief.Plan{
-		Origin: "EDXK", Destination: "EDXB", LevelFt: 2500, VFR: true,
-		Points: []simbrief.Point{
-			{Ident: "EDXK", Lat: kamenzLat, Lon: kamenzLon, Type: route.TypeAerodrome},
-			{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
-		},
-		Alternate: &simbrief.Alternate{
-			Ident: "EDXR", LevelFt: 3000,
-			Points: []simbrief.Point{
-				{Ident: "EDXB", Lat: bautzenLat, Lon: bautzenLon, Type: route.TypeAerodrome},
-				{Ident: "EDXR", Lat: rothenburgLat, Lon: rothenburgLon, Type: route.TypeAerodrome},
-			},
-		},
-	}
-
-	err := writer.Save(dir, plan, nil, record, testutil.Log(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	browser := &opener{}
-	s := routeserver.New(&routeserver.Config{
-		Dir: dir, Plugin: plugin, Log: testutil.Log(t), SimBriefRecord: record,
-		Airports: severalAirports, Open: browser.open,
-	})
+	s, _, _ := formsOfSeveral(t, func(text string) string {
+		text = strings.Replace(text, "</PrimaryRoute>",
+			alternateXML(rothenburgLat, rothenburgLon)+"</PrimaryRoute>", 1)
 
-	rec := requestTo(t, s, "/simbrief?route=2", http.MethodPost, coui, file())
-	if rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) !=
-		"route 2: SimBrief's alternate, as imported: never planned by itself" ||
-		browser.count() != 0 {
-		t.Errorf("%d %q, opened %d", rec.Code, rec.Body.String(), browser.count())
+		return strings.Replace(text, "</Route>", alternateXML(vorLat, vorLon)+"</Route>", 1)
+	}, browser)
+
+	for i, tc := range []struct{ path, name, want string }{
+		{"/simbrief", "altn", "EDXR"},
+		{"/simbrief?route=2", "altn", "KEPT"},
+		{"/simbrief?route=3", "altn", ""},
+		{"/vatsim", "alternate", "EDXR"},
+		{"/vatsim?route=2", "alternate", "KEPT"},
+		{"/vatsim?route=3", "alternate", ""},
+	} {
+		if code := postForm(t, s, tc.path); code != http.StatusNoContent {
+			t.Fatalf("%s: %d", tc.path, code)
+		}
+
+		if got := formQuery(t, browser.opened[i]).Get(tc.name); got != tc.want {
+			t.Errorf("%s: %s %q, want %q", tc.path, tc.name, got, tc.want)
+		}
 	}
 
-	if got := served(t, s); got.FormRoutes != nil || got.RouteCount != 2 {
-		t.Errorf("answered %+v of %d", got.FormRoutes, got.RouteCount)
-	}
-
-	if routes, _, _ := s.FormRoutes(); routes != nil {
-		t.Errorf("for the tray %+v", routes)
-	}
-
-	// Nor handed out, picked all the same, see PickRoute.
-	err = s.PickRoute("the tray", 2, "")
-	if !errors.Is(err, formopen.ErrAlternate) || served(t, s).RouteNumber != 1 {
-		t.Errorf("picked: %v", err)
-	}
-
-	// The plan's own, by its number, opens.
-	if rec := requestTo(t, s, "/simbrief?route=1", http.MethodPost, coui, file()); rec.Code !=
-		http.StatusNoContent || browser.count() != 1 {
-		t.Errorf("route 1: %d, opened %d", rec.Code, browser.count())
+	if got := served(t, s); got.RouteNumber != 1 || got.RouteCount != 3 ||
+		len(got.FormRoutes) != 3 || !slices.Equal(got.Alternates, []string{"EDXR"}) {
+		t.Errorf("served %+v", got)
 	}
 }

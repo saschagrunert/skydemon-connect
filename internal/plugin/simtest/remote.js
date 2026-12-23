@@ -116,18 +116,18 @@ class Remote {
   }
 
   /**
-   * Imports SimBrief's plan: routes are its route and its alternate's.
+   * Imports SimBrief's plan, a route.
    */
-  importPlan(routes) {
-    this.ask("import", { routes });
+  importPlan(plan) {
+    this.ask("import", { routes: [plan] });
   }
 
   /**
-   * SimBrief's latest plan from now on, which the EFB app imports: routes
-   * are its route and its alternate's.
+   * SimBrief's latest plan from now on, a route, which the EFB app
+   * imports.
    */
-  latestPlan(routes) {
-    this.ask("plan", { routes });
+  latestPlan(plan) {
+    this.ask("plan", { routes: [plan] });
   }
 
   /**

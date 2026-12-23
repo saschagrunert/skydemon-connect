@@ -247,8 +247,8 @@ SkyDemonConnect collects no personal data, has no telemetry and no
 accounts. It sends only this, for the features you use:
 
 - The aircraft's position and attitude, the traffic and, with GDL90 on,
-  as it is by default, the sim's METARs near the aircraft, at your route's
-  aerodromes and at a SimBrief plan's alternate, to SkyDemon on this PC
+  as it is by default, the sim's METARs near the aircraft and at your route's
+  aerodromes and alternates, to SkyDemon on this PC
   and on [tablets and phones](#tablets-and-phones): by default as a
   broadcast in every network the PC is in, or to this PC and the one
   tablet you set, see

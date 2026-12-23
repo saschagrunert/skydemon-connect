@@ -24,12 +24,6 @@ type loaded struct {
 	plan flightplan.Route
 	// local are the names of Config's Locals, nil without.
 	local []route.Name
-	// withheld: it is never chosen by the aircraft's position, see
-	// Config.SimBriefRecord and choose.
-	withheld bool
-	// alternate are the points of the routes of its file withheld, nil
-	// for none: see route.Route.Alternates.
-	alternate []route.Point
 }
 
 // loadedOf is plan, a route of the given name, as the plugins take it.

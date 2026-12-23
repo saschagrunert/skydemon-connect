@@ -48,7 +48,7 @@ The values most rules go by, and what each decides.
 | 0.1 NM                           | any other point is the sim's                                                                                                                                            |
 | 0.25 NM                          | a radio aid is the sim's or openAIP's                                                                                                                                   |
 | 0.5 NM                           | the pilot log passes a point                                                                                                                                            |
-| 1 NM                             | an aerodrome is the sim's or openAIP's; a route from where the flight began; a circuit; SimBrief's alternate; the departure looked for again; the pilot log's later leg |
+| 1 NM                             | an aerodrome is the sim's or openAIP's; a route from where the flight began; a circuit; SimBrief's name kept; the departure looked for again; the pilot log's later leg |
 | 2 NM                             | the pilot log: off the leg, near a point, the GPS's waypoint ahead                                                                                                      |
 | 3 NM                             | the pilot log: on along a leg                                                                                                                                           |
 | 5 NM                             | at the route's start; which route counts; moved; the airport without a route; the route the avionics took last; the pilot log; a SimBrief plan's departure              |
@@ -188,8 +188,8 @@ Where no route counts:
 
 ## Routes with several landings
 
-<!-- routeserver/choose.go, files.go, pick.go; simbrief/record.go;
-feed/flight.go; route-plugin/plugin.js, plans.js -->
+<!-- routeserver/choose.go, files.go, pick.go; feed/flight.go;
+route-plugin/plugin.js, plans.js -->
 
 Guide: [Routes with several landings](routes.md#routes-with-several-landings).
 Here a route is flown once the aircraft was off the ground at 30 kt or
@@ -231,11 +231,8 @@ When you save the file again in SkyDemon:
 
 The rest:
 
-12. The alternate of a [SimBrief plan](simbrief.md#importing-from-simbrief),
-    the first later route that starts and ends within 1 NM of where the
-    alternate did as imported, is never handed out nor offered to pick,
-    also after a restart or a save in SkyDemon, until its start or end is
-    moved farther.
+12. A route's alternate, set in SkyDemon or by the SimBrief import, is
+    no route nor a point of one; changed alone, the route is the same.
 13. A route that can't be read, e.g. one without points yet, is left out;
     the others keep their numbers.
 14. The G1000, the G3000 and the G3X Touch load the next route by rule 4
@@ -436,8 +433,8 @@ The user waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`:
    named as for [MSFS's flight plans](#msfss-flight-plans), with the
    comment `SDC` and the point's name in capitals, cut to 25 characters,
    e.g. `SDC ECHO EDXY`.
-5. With several landings it holds every route's points but SimBrief's
-   alternate; a name used already gets another, e.g. `E2`.
+5. With several landings it holds every route's points; a name used
+   already gets another, e.g. `E2`.
 6. It is written once the names from openAIP, the sim and GeoNames came,
    or after a minute without them; then the tray says it is ready.
 7. The GTN keeps what it imported, which SkyDemonConnect can neither
@@ -1051,7 +1048,7 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
    SkyDemonConnect serves, also where the avionics kept their own, e.g.
    after **KEEP**, but for one you picked, or that starts at the
    destination of the one flown, only once loaded or sent, until then for
-   the route before; SimBrief's alternate only where it is flown.
+   the route before.
 4. COM1's standby goes to the first of the Approach, the Tower, rules 5 to
    7 of [COM radios](#com-radios), MSFS's FIS and openAIP's; of a VFR
    route to a field with neither Tower nor Ground, rules 5 to 7 go first.
@@ -1108,10 +1105,8 @@ times an hour at most.
    taking all, up to any limit SkyDemon sets. The other loading points,
    and fuel or payload the plan doesn't give in kg or lb, keep
    SkyDemon's defaults.
-7. SimBrief's first alternate is the file's second route, from the
-   destination, with the route's payload and the fuel on landing,
-   `plan_landing`; it is never handed out, by rule 12 of
-   [Routes with several landings](#routes-with-several-landings).
+7. SimBrief's first alternate is the route's in SkyDemon, at its cruise
+   altitude there, else the route's; the block fuel has its fuel.
 8. A warning comes first, the plan saved all the same, where SimBrief
    made it more than 12 hours ago, unless planned ahead: at most 36
    hours ago, with its off-block time at most 36 hours ahead or 2 hours
@@ -1134,13 +1129,13 @@ simbrief/record.go -->
 
 In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 
-| File                                                      | Holds                                                                                                                               |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                 |
-| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named e.g. `SimBrief EDDK-EDLN` until the first starts or ends 1 NM off                          |
-| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it                                                                                |
-| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum and the alternate's points: one unchanged since is its own, not your route |
-| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user          |
+| File                                                      | Holds                                                                                                                      |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                        |
+| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named e.g. `SimBrief EDDK-EDLN` until the first starts or ends 1 NM off                 |
+| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it                                                                       |
+| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not your route                   |
+| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user |
 
 ## Plan in SimBrief
 
@@ -1153,7 +1148,7 @@ What the route doesn't have is left out.
 
 | Field                  | From SkyDemon's route                                                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `orig`, `dest`         | as on [VATSIM's form](#vatsims-form), not ZZZZ                                                                               |
+| `orig`, `dest`, `altn` | as on [VATSIM's form](#vatsims-form), not ZZZZ                                                                               |
 | `type`, `reg`          | rules 1 and 2                                                                                                                |
 | `callsign`             | the registration without its dashes, of 7 characters at most                                                                 |
 | `pax`                  | everyone aboard, the pilot too, see rule 4                                                                                   |
@@ -1171,8 +1166,9 @@ What the route doesn't have is left out.
    by SimBrief's type with `reg`; else SkyDemon's type and registration.
 2. `reg` goes in capitals with its dashes, of at most 7 letters and
    digits, and not where you saved an airframe of another model with it.
-3. A link too long leaves out the fuel and the baggage; with more than
-   about 90 points no page opens.
+3. A link too long leaves out the fuel and the baggage, then the
+   alternate, as VATSIM's does; with more than about 90 points no page
+   opens.
 4. Where the airframe's empty weight, as imported before, holds the
    crew, the pilot isn't counted; a pilot alone gets one passenger.
    SimBrief likely adds its airframe's bags to the baggage: set them to
@@ -1191,6 +1187,7 @@ Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 | Equipment              | SkyDemon's, and its transponder, with S added where it lists V, O and L; PBN/, NAV/, COM/, and the Mode S address as CODE/                  |
 | Rules                  | the route's; the type of flight G                                                                                                           |
 | Departure, destination | openAIP's ICAO code of the first or last aerodrome, else that of the sim's nearest airport with four letters; else ZZZZ with DEP/ or DEST/  |
+| Alternate              | the route's first, if any, coded as the destination, with ALTN/                                                                             |
 | Off blocks             | the route's departure time if 15 minutes to a day ahead, else 15 minutes from now, rounded up to 5 minutes; in UTC, with DOF/               |
 | Speed and level        | the profile's true airspeed at the route's level, else at its highest leg's                                                                 |
 | Route                  | DCT between points named as in [Which name goes where](names.md#which-name-goes-where), else positions to the minute                        |
@@ -1520,9 +1517,9 @@ Weather:
 
 9. The EFB app looks METARs up in MSFS in a flight while GDL90 is on, to
    an address not given port 4000, also with SkyDemon routes off. It
-   hands over those of the route's aerodromes, of a SimBrief plan's
-   alternate, and of up to 10 stations at the 50 nearest airports with a
-   hard runway within 50 NM, 30 lookups at most.
+   hands over those of the route's aerodromes and alternates, and of up
+   to 10 stations at the 50 nearest airports with a hard runway within
+   50 NM, 30 lookups at most.
 10. It looks them up every 5 minutes, as the route or the flight changes,
     and a minute later where none went.
 11. SkyDemonConnect keeps each station's latest 2 hours, of that flight
