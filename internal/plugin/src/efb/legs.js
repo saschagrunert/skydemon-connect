@@ -2,7 +2,8 @@
    * The legs as the page lists them, with the time and fuel each takes in
    * still air at the profile's true airspeed, kt, null without, and the
    * totals: { from, fromName, fromPos, fromInfo, legs, nm, sec, fuel },
-   * the totals' null unless every leg has one. Each point is named by its
+   * the totals' null unless every leg has one, and runways, the
+   * destination's, see runwayEnds. Each point is named by its
    * facility, with what facilityInfo shows of it in fromInfo or toInfo,
    * else by its ident in idents, as the G1000 names its user waypoint,
    * with its position in fromPos or toPos, else by its position alone:
@@ -66,6 +67,7 @@
       nm,
       sec: legs.length > 0 ? sec : null,
       fuel: legs.length > 0 ? fuel : null,
+      runways: runwayEnds(facs[route.points.length - 1]),
     };
   }
 

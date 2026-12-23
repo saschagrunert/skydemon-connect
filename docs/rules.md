@@ -464,7 +464,7 @@ Guide: [The EFB app](efb.md).
 ## The pilot log
 
 <!-- efb/html.js, route.js, tuning.js, tracker.js, weather.js,
-constants.js -->
+runway.js, constants.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
 
@@ -512,6 +512,9 @@ How it follows the flight:
    [arrival presets](#arrival-presets) come, the one nearest the
    destination are looked up every minute from the engine start on, also
    with GDL90 off, and taken from each [hand-over](#traffic-and-gdl90).
+   Below the destination's own, from 5 kt, not variable, stands the runway
+   with most headwind, but none over a tenth shorter, past its threshold,
+   than one within 3 kt and 25%, nor closed, on water or below 150 m.
 
 ## The block times
 

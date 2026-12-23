@@ -244,6 +244,11 @@ below the FIS. As you come within 30 NM of the destination, the one nearest
 to that shows above it. Its wind is the station's, as an ATIS tells it; the
 page's **Wind** is MSFS's at the aircraft, which can differ.
 
+Below the destination's own METAR stands which runway its wind favours, with
+the headwind and the crosswind as you land there, by the same arrows, and the
+runway's length past its threshold and its surface in MSFS. The ATIS or the
+tower may have another one in use.
+
 ### The FIS where you are
 
 With an [openAIP key](names.md#names-from-openaip), the page shows in

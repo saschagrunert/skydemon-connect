@@ -759,8 +759,9 @@
   /**
    * The METAR of the station nearest the aircraft, see
    * SimWeather.nearest: its station, the name of its airport, "" for
-   * none, its text, and how far it is, in metres.
-   * @typedef {{ ident: string, name: string, text: string, m: number }} NearestMETAR
+   * none, its text, and how far it is, in metres; favours, of the
+   * destination's own, which runway its wind favours, see favourRunway.
+   * @typedef {{ ident: string, name: string, text: string, m: number, favours?: FavouredRunway | null }} NearestMETAR
    */
 
   /**

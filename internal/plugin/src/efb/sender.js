@@ -569,12 +569,14 @@
           // The nearest METAR for the Flight page, of those kept, looked
           // up again every minute meanwhile: none before the engines run,
           // as the live log. On the way in, the one nearest the
-          // destination too. And the FIS where the aircraft flies.
+          // destination too, with the runway its wind favours there. And
+          // the FIS where the aircraft flies.
           if (t.live) {
             const to = d && arriving(d.route) ? destinationOf(d) : null;
             this.weather.gather(this.flight, to ? to.code : "");
             t.live.metar = this.weather.nearest(planePosition());
             t.live.metarThere = to ? this.metarThere(to, t.live) : null;
+            favourRunway(t.live, to, d);
             t.live.fis = this.flightFis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
