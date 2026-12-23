@@ -1411,7 +1411,8 @@
       this.showTimes();
       this.part(
         "live",
-        pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")),
+        pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")) +
+          tanksHtml(live),
       );
       // Not made anew under the finger, as the log, see showDetails.
       const fis = fisHtml(live && live.fis, sender.tuned.get());

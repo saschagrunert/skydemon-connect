@@ -79,6 +79,7 @@ function app(values, globals, token) {
       "pointMoreHtml",
       "Tuner",
       "FlightFis",
+      "TankWatch",
       "fisHtml",
       "planHtml",
       "aboutHtml",

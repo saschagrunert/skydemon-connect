@@ -193,6 +193,8 @@ sets up the cockpit anew, see
   whether MSFS's unlimited fuel is on. The arrows below the wind show how
   much of it blows on you from ahead (↓), from behind (↑), from the right
   (←) or from the left (→), by your track, below 20 kt by your heading.
+  Where the engine burns from one of two tanks at a time, as in the
+  DA40-XLS, a line in amber and a notification tell when to change them.
 - **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
   an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)

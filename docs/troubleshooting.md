@@ -595,6 +595,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   assistance options for the fuel used and the cruise measured.
   [Why](rules.md#the-flight-summed-up)
 
+- `Change tanks: left 11.0, right 15.5 gal`
+
+  The tank in use holds half an hour's fuel less than the other: turn the
+  fuel selector to the fuller one. If it never comes in an aircraft
+  without a setting for both, send the [log](reference.md#log): its line
+  `… fuel: in 60 s: FUEL LEFT …` says what MSFS told of the tanks.
+  [Why](rules.md#the-pilot-log)
+
 - `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
   `… payload 160 kg, SkyDemon plans 240 kg`
 

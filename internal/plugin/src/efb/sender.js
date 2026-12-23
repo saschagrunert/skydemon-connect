@@ -140,6 +140,8 @@
       this.weather = new SimWeather(() => this.facLoader);
       // flightFis is the FIS where the aircraft flies, for the page Flight.
       this.flightFis = new FlightFis();
+      // tanks tells when to change tanks in flight.
+      this.tanks = new TankWatch((text, style) => this.notify(text, style));
       // connectVersion is SkyDemonConnect's version, as its answer read
       // last tells it, for the page, "" for none, also once it is down.
       this.connectVersion = sdk.Subject.create("");
@@ -623,6 +625,12 @@
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
               !onGround(),
               this.flight,
+            );
+            t.live.tanks = this.tanks.look(
+              this.tracker,
+              this.flight,
+              d ? shownUnit(d.route) : "L",
+              t.live.lbsPerGallon,
             );
           }
           this.log.set(t.log);
