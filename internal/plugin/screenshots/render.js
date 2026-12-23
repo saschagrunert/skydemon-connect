@@ -282,10 +282,10 @@ function opener(browser, states) {
 /**
  * Fails where a value the Flight page shows of what the aircraft does
  * now breaks, or doesn't fit its place, at any of VALUE_WIDTHS, with the
- * widest of each: a wind of three digits, the fuel and its flow in each
- * unit SkyDemon shows fuel in, and the next point's ident, altitude,
- * distance, time and heading. Fails too where the pages of WIDTH_STATES
- * are wider than their window, see opener.
+ * widest of each: a wind and its parts of three digits, the fuel and its
+ * flow in each unit SkyDemon shows fuel in, and the next point's ident,
+ * altitude, distance, time and heading. Fails too where the pages of
+ * WIDTH_STATES are wider than their window, see opener.
  */
 async function checkValues(open) {
   for (const width of VALUE_WIDTHS) {
@@ -317,6 +317,7 @@ async function checkValues(open) {
             {
               gs: 288,
               wind: { dir: 288, kt: 108 },
+              along: { head: 108, cross: 108 },
               fob: 288.8,
               flow: 88.8,
               lbsPerGallon: 6,
@@ -324,7 +325,7 @@ async function checkValues(open) {
             unit,
           ),
         );
-        now.querySelectorAll(".sdc-value").forEach(look);
+        now.querySelectorAll(".sdc-value, .sdc-wind").forEach(look);
       }
       const to = document.querySelector(".sdc-next .sdc-to");
       to.textContent = "WWWWW";

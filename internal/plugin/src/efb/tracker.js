@@ -33,13 +33,21 @@
   const LOW_FUEL = ["", "sdc-warn", "sdc-low"];
 
   /**
+   * The wind, in knots, dir true and from where, and its parts along a way:
+   * head from ahead, below 0 from behind, cross from the right, below 0
+   * from the left.
+   * @typedef {{ dir: number, kt: number }} Wind
+   * @typedef {{ head: number, cross: number }} WindAlong
+   */
+
+  /**
    * What the page shows of the flight as it goes, see Tracker.tick. low
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, metarThere the one nearest
    * the destination on the way in, see Sender.metarThere, and fis, the FIS
    * where the aircraft flies, see FlightFis.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null }} Live
    */
 
   /**
@@ -202,10 +210,12 @@
     /**
      * Looks at the aircraft: returns { live, times }. live is null before
      * the engines run, else { gs, fob, flow, low, lbsPerGallon, wind,
-     * heading, routeId, legIndex, at, passed }: the fuel in gallons, low
-     * see lookAtFuel, lbsPerGallon the fuel's weight, wind the sim's,
-     * { dir, kt }, dir true and from where, heading the one to steer on
-     * the leg flown with that wind, as magnetic gives it, null without a
+     * along, heading, routeId, legIndex, at, passed }: the fuel in
+     * gallons, low see lookAtFuel, lbsPerGallon the fuel's weight, wind
+     * the sim's, along its parts by the way over the ground, whose head
+     * the ground speed loses, or, slower than WIND_TRACK_KT, by the nose,
+     * null where the sim doesn't say, heading the one to steer on the leg
+     * flown with that wind, as magnetic gives it, null without a
      * route or too slow, routeId the route followed, null without, at how
      * far each point from the leg flown on is, and the times and fuel
      * there, see ahead, and passed see restartRoute; no way on, at, along a
@@ -270,6 +280,7 @@
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
+      const wind = simWind(read);
       /** @type {Live} */
       const live = {
         gs,
@@ -278,10 +289,13 @@
         unlimited: this.unlimited,
         low: "",
         lbsPerGallon: read("FUEL WEIGHT PER GALLON", "pounds"),
-        wind: {
-          dir: read("AMBIENT WIND DIRECTION", "degrees"),
-          kt: read("AMBIENT WIND VELOCITY", "knots"),
-        },
+        wind,
+        along: windAlong(
+          wind,
+          gs >= WIND_TRACK_KT
+            ? read("GPS GROUND TRUE TRACK", "degrees")
+            : read("PLANE HEADING DEGREES TRUE", "degrees"),
+        ),
         heading: null,
         routeId: null,
         legIndex: null,
@@ -296,7 +310,7 @@
         const from = route.points[this.legIndex - 1];
         live.heading = headingFor(
           rhumbLine(from, route.points[this.legIndex]).track,
-          live.wind,
+          wind,
           read("AIRSPEED TRUE", "knots"),
           from,
         );
@@ -1007,6 +1021,32 @@
     return String(
       point.ident || (names && names[k]) || point.name || position(point),
     );
+  }
+
+  /**
+   * The sim's wind at the aircraft, by read, see Tracker.
+   * @returns {Wind}
+   */
+  function simWind(read) {
+    return {
+      dir: read("AMBIENT WIND DIRECTION", "degrees"),
+      kt: read("AMBIENT WIND VELOCITY", "knots"),
+    };
+  }
+
+  /**
+   * The parts of wind by a way, true, in degrees, e.g. the track: null
+   * where the sim doesn't say one of them.
+   * @param {Wind} wind
+   * @param {number | null} way
+   * @returns {WindAlong | null}
+   */
+  function windAlong(wind, way) {
+    if (way === null || ![wind.dir, wind.kt, way].every(Number.isFinite)) {
+      return null;
+    }
+    const by = ((wind.dir - way) * Math.PI) / 180;
+    return { head: wind.kt * Math.cos(by), cross: wind.kt * Math.sin(by) };
   }
 
   /**

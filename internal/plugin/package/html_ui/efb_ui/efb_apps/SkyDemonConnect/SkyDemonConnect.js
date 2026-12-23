@@ -878,9 +878,10 @@
   // some time after it was nearest, see Tracker.follow.
   const LOOKS_S = 1800;
   const LOOKS_MAX = 1800;
-  // At a touchdown slower than this, e.g. a helicopter's, the way it moves
-  // isn't the runway's, so its wind isn't told as crosswind and headwind.
-  const TOUCHDOWN_WIND_KT = 20;
+  // From this ground speed on the wind is told as headwind and crosswind by
+  // the way the aircraft moves: slower, e.g. at a helicopter's touchdown or
+  // a pushback, that isn't the runway's, or the nose's.
+  const WIND_TRACK_KT = 20;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true
@@ -14175,13 +14176,21 @@
   const LOW_FUEL = ["", "sdc-warn", "sdc-low"];
 
   /**
+   * The wind, in knots, dir true and from where, and its parts along a way:
+   * head from ahead, below 0 from behind, cross from the right, below 0
+   * from the left.
+   * @typedef {{ dir: number, kt: number }} Wind
+   * @typedef {{ head: number, cross: number }} WindAlong
+   */
+
+  /**
    * What the page shows of the flight as it goes, see Tracker.tick. low
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, metarThere the one nearest
    * the destination on the way in, see Sender.metarThere, and fis, the FIS
    * where the aircraft flies, see FlightFis.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: { dir: number, kt: number }, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null }} Live
    */
 
   /**
@@ -14344,10 +14353,12 @@
     /**
      * Looks at the aircraft: returns { live, times }. live is null before
      * the engines run, else { gs, fob, flow, low, lbsPerGallon, wind,
-     * heading, routeId, legIndex, at, passed }: the fuel in gallons, low
-     * see lookAtFuel, lbsPerGallon the fuel's weight, wind the sim's,
-     * { dir, kt }, dir true and from where, heading the one to steer on
-     * the leg flown with that wind, as magnetic gives it, null without a
+     * along, heading, routeId, legIndex, at, passed }: the fuel in
+     * gallons, low see lookAtFuel, lbsPerGallon the fuel's weight, wind
+     * the sim's, along its parts by the way over the ground, whose head
+     * the ground speed loses, or, slower than WIND_TRACK_KT, by the nose,
+     * null where the sim doesn't say, heading the one to steer on the leg
+     * flown with that wind, as magnetic gives it, null without a
      * route or too slow, routeId the route followed, null without, at how
      * far each point from the leg flown on is, and the times and fuel
      * there, see ahead, and passed see restartRoute; no way on, at, along a
@@ -14412,6 +14423,7 @@
       }
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
+      const wind = simWind(read);
       /** @type {Live} */
       const live = {
         gs,
@@ -14420,10 +14432,13 @@
         unlimited: this.unlimited,
         low: "",
         lbsPerGallon: read("FUEL WEIGHT PER GALLON", "pounds"),
-        wind: {
-          dir: read("AMBIENT WIND DIRECTION", "degrees"),
-          kt: read("AMBIENT WIND VELOCITY", "knots"),
-        },
+        wind,
+        along: windAlong(
+          wind,
+          gs >= WIND_TRACK_KT
+            ? read("GPS GROUND TRUE TRACK", "degrees")
+            : read("PLANE HEADING DEGREES TRUE", "degrees"),
+        ),
         heading: null,
         routeId: null,
         legIndex: null,
@@ -14438,7 +14453,7 @@
         const from = route.points[this.legIndex - 1];
         live.heading = headingFor(
           rhumbLine(from, route.points[this.legIndex]).track,
-          live.wind,
+          wind,
           read("AIRSPEED TRUE", "knots"),
           from,
         );
@@ -15149,6 +15164,32 @@
     return String(
       point.ident || (names && names[k]) || point.name || position(point),
     );
+  }
+
+  /**
+   * The sim's wind at the aircraft, by read, see Tracker.
+   * @returns {Wind}
+   */
+  function simWind(read) {
+    return {
+      dir: read("AMBIENT WIND DIRECTION", "degrees"),
+      kt: read("AMBIENT WIND VELOCITY", "knots"),
+    };
+  }
+
+  /**
+   * The parts of wind by a way, true, in degrees, e.g. the track: null
+   * where the sim doesn't say one of them.
+   * @param {Wind} wind
+   * @param {number | null} way
+   * @returns {WindAlong | null}
+   */
+  function windAlong(wind, way) {
+    if (way === null || ![wind.dir, wind.kt, way].every(Number.isFinite)) {
+      return null;
+    }
+    const by = ((wind.dir - way) * Math.PI) / 180;
+    return { head: wind.kt * Math.cos(by), cross: wind.kt * Math.sin(by) };
   }
 
   /**
@@ -16507,20 +16548,19 @@
     /**
      * The wind across the way the aircraft rolls, from either side, and
      * from ahead, below 0 from behind, in knots: null below
-     * TOUCHDOWN_WIND_KT, or where the sim doesn't say.
+     * WIND_TRACK_KT, or where the sim doesn't say.
      * @returns {{ cross: number | null, head: number | null }}
      */
     runwayWind() {
       const read = this.read;
-      const kt = Number(read("AMBIENT WIND VELOCITY", "knots"));
-      const from = Number(read("AMBIENT WIND DIRECTION", "degrees"));
-      const track = read("GPS GROUND TRUE TRACK", "degrees");
-      const by = ((from - track) * Math.PI) / 180;
-      return read("GROUND VELOCITY", "knots") >= TOUCHDOWN_WIND_KT &&
-        typeof track === "number" &&
-        Number.isFinite(by) &&
-        Number.isFinite(kt)
-        ? { cross: Math.abs(kt * Math.sin(by)), head: kt * Math.cos(by) }
+      const along = windAlong(
+        simWind(read),
+        read("GROUND VELOCITY", "knots") >= WIND_TRACK_KT
+          ? read("GPS GROUND TRUE TRACK", "degrees")
+          : null,
+      );
+      return along
+        ? { cross: Math.abs(along.cross), head: along.head }
         : { cross: null, head: null };
     }
 
@@ -26698,8 +26738,15 @@
 .skydemon-connect .sdc-pairs > .sdc-two { flex: 1 1 13em; margin-bottom: 0; }
 .skydemon-connect .sdc-three .sdc-figure { width: 33.33%; box-sizing: border-box; margin-right: 0; padding-right: 12px; }
 .skydemon-connect .sdc-two .sdc-figure { width: 50%; box-sizing: border-box; margin-right: 0; padding-right: 8px; }
-.skydemon-connect .sdc-two .sdc-value { white-space: nowrap; }
+.skydemon-connect .sdc-two .sdc-value, .skydemon-connect .sdc-wind { white-space: nowrap; }
 .skydemon-connect .sdc-two .sdc-value + .sdc-label { color: #c3c9d4; font-size: 0.8571em; }
+.skydemon-connect .sdc-wind > * + * { margin-left: 0.4em; }
+.skydemon-connect .sdc-arrow { display: inline-block; position: relative; width: 20px; height: 20px; margin-right: 8px; vertical-align: -2px; }
+.skydemon-connect .sdc-arrow::before { content: ""; position: absolute; left: 2px; top: 0; border: 8px solid transparent; border-top: 0; border-bottom: 10px solid white; }
+.skydemon-connect .sdc-arrow::after { content: ""; position: absolute; left: 8px; top: 8px; width: 4px; height: 12px; background: white; }
+.skydemon-connect .sdc-arrow.sdc-down { transform: rotate(180deg); }
+.skydemon-connect .sdc-arrow.sdc-left { transform: rotate(-90deg); }
+.skydemon-connect .sdc-arrow.sdc-right { transform: rotate(90deg); }
 .skydemon-connect .sdc-three .sdc-value, .skydemon-connect .sdc-two .sdc-value { font-size: 1em; }
 .skydemon-connect .sdc-times .sdc-value { font-size: 0.8571em; font-weight: normal; }
 .skydemon-connect .sdc-lines { display: flex; flex-wrap: wrap; margin-bottom: -16px; }
@@ -27682,6 +27729,48 @@
     );
   }
 
+  /**
+   * The line below the wind, as HTML: its parts, along, null for none, in
+   * whole knots, each after an arrow the way it blows on the aircraft, its
+   * nose up, e.g. down for a headwind, with the words as its title. One of
+   * 0 kt is left out, and without any the line is blank, so that nothing
+   * below it moves.
+   * @param {WindAlong | null} along
+   */
+  function windNote(along) {
+    const parts = !along
+      ? []
+      : [
+          along.head < 0
+            ? { kt: -along.head, to: "up", text: "Tailwind" }
+            : { kt: along.head, to: "down", text: "Headwind" },
+          along.cross < 0
+            ? { kt: -along.cross, to: "right", text: "From left" }
+            : { kt: along.cross, to: "left", text: "From right" },
+        ];
+    const shown = parts
+      .map((p) => Object.assign(p, { kt: Math.round(p.kt) }))
+      .filter((p) => p.kt > 0);
+    return shown.length === 0
+      ? "&nbsp;"
+      : '<span class="sdc-wind">' +
+          shown
+            .map(
+              (p) =>
+                '<span title="' +
+                p.text +
+                " " +
+                p.kt +
+                ' kt"><span class="sdc-arrow sdc-' +
+                p.to +
+                '"></span>' +
+                p.kt +
+                "</span>",
+            )
+            .join(" ") +
+          " kt</span>";
+  }
+
   // Below the fuel on board, as it hardly falls then.
   const UNLIMITED_TEXT = "MSFS: unlimited fuel is on";
 
@@ -27712,13 +27801,12 @@
     const wind = live.wind;
     if (wind && Number.isFinite(wind.kt) && Number.isFinite(wind.dir)) {
       const dir = Math.round((wind.dir + 360) % 360) || 360;
-      const calm = Math.round(wind.kt) < 1;
+      const kt = Math.round(wind.kt);
       figures.push({
-        label: "Wind",
-        value: calm
-          ? "Calm"
-          : String(dir).padStart(3, "0") + "°/" + Math.round(wind.kt),
-        note: calm ? "" : "true, kt",
+        label: "Wind, true",
+        value:
+          kt > 0 ? String(dir).padStart(3, "0") + "°/" + kt + " kt" : "Calm",
+        note: windNote(kt > 0 ? live.along : null),
       });
     }
     const fob = fuel(live.fob, "");

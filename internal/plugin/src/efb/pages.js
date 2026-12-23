@@ -854,6 +854,48 @@
     );
   }
 
+  /**
+   * The line below the wind, as HTML: its parts, along, null for none, in
+   * whole knots, each after an arrow the way it blows on the aircraft, its
+   * nose up, e.g. down for a headwind, with the words as its title. One of
+   * 0 kt is left out, and without any the line is blank, so that nothing
+   * below it moves.
+   * @param {WindAlong | null} along
+   */
+  function windNote(along) {
+    const parts = !along
+      ? []
+      : [
+          along.head < 0
+            ? { kt: -along.head, to: "up", text: "Tailwind" }
+            : { kt: along.head, to: "down", text: "Headwind" },
+          along.cross < 0
+            ? { kt: -along.cross, to: "right", text: "From left" }
+            : { kt: along.cross, to: "left", text: "From right" },
+        ];
+    const shown = parts
+      .map((p) => Object.assign(p, { kt: Math.round(p.kt) }))
+      .filter((p) => p.kt > 0);
+    return shown.length === 0
+      ? "&nbsp;"
+      : '<span class="sdc-wind">' +
+          shown
+            .map(
+              (p) =>
+                '<span title="' +
+                p.text +
+                " " +
+                p.kt +
+                ' kt"><span class="sdc-arrow sdc-' +
+                p.to +
+                '"></span>' +
+                p.kt +
+                "</span>",
+            )
+            .join(" ") +
+          " kt</span>";
+  }
+
   // Below the fuel on board, as it hardly falls then.
   const UNLIMITED_TEXT = "MSFS: unlimited fuel is on";
 
@@ -884,13 +926,12 @@
     const wind = live.wind;
     if (wind && Number.isFinite(wind.kt) && Number.isFinite(wind.dir)) {
       const dir = Math.round((wind.dir + 360) % 360) || 360;
-      const calm = Math.round(wind.kt) < 1;
+      const kt = Math.round(wind.kt);
       figures.push({
-        label: "Wind",
-        value: calm
-          ? "Calm"
-          : String(dir).padStart(3, "0") + "°/" + Math.round(wind.kt),
-        note: calm ? "" : "true, kt",
+        label: "Wind, true",
+        value:
+          kt > 0 ? String(dir).padStart(3, "0") + "°/" + kt + " kt" : "Calm",
+        note: windNote(kt > 0 ? live.along : null),
       });
     }
     const fob = fuel(live.fob, "");

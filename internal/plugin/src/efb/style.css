@@ -209,13 +209,56 @@
   margin-right: 0;
   padding-right: 8px;
 }
-.skydemon-connect .sdc-two .sdc-value {
+.skydemon-connect .sdc-two .sdc-value,
+.skydemon-connect .sdc-wind {
   white-space: nowrap;
 }
 /* The gallons there are read in flight, at half the size in a window. */
 .skydemon-connect .sdc-two .sdc-value + .sdc-label {
   color: var(--pale);
   font-size: 0.8571em;
+}
+
+/* The arrows of the wind's parts, see windNote: drawn, as the EFB's font may
+   lack them, upwards, in a square, which the others turn. In even px, so that
+   they stay sharp at half the size in a window. */
+.skydemon-connect .sdc-wind > * + * {
+  margin-left: 0.4em;
+}
+.skydemon-connect .sdc-arrow {
+  display: inline-block;
+  position: relative;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  vertical-align: -2px;
+}
+.skydemon-connect .sdc-arrow::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0;
+  border: 8px solid transparent;
+  border-top: 0;
+  border-bottom: 10px solid white;
+}
+.skydemon-connect .sdc-arrow::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 4px;
+  height: 12px;
+  background: white;
+}
+.skydemon-connect .sdc-arrow.sdc-down {
+  transform: rotate(180deg);
+}
+.skydemon-connect .sdc-arrow.sdc-left {
+  transform: rotate(-90deg);
+}
+.skydemon-connect .sdc-arrow.sdc-right {
+  transform: rotate(90deg);
 }
 .skydemon-connect .sdc-three .sdc-value,
 .skydemon-connect .sdc-two .sdc-value {

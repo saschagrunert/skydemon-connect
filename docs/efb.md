@@ -53,8 +53,9 @@ alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
 the altitude planned, how far and how long it is and the heading to
 steer, with the destination, its time and the fuel left there; the ground
-speed, wind, fuel and flow; the FIS there, 123.525 Langen Information, as
-a button; the pilot log with the 3 points passed in one row, the last at
+speed, the wind, below it an arrow up with 7 and one to the left with
+12 kt, fuel and flow; the FIS there, 123.525 Langen Information, as a
+button; the pilot log with the 3 points passed in one row, the last at
 15:01Z, and the ETAs and fuel left ahead, and below the destination,
 tapped, its AFIS and ATIS as buttons and COM1 standby 126.105; the
 nearest METAR; and the block times">
@@ -181,7 +182,9 @@ sets up the cockpit anew, see
   route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs, and
-  whether MSFS's unlimited fuel is on.
+  whether MSFS's unlimited fuel is on. The arrows below the wind show how
+  much of it blows on you from ahead (↓), from behind (↑), from the right
+  (←) or from the left (→), by your track, below 20 kt by your heading.
 - **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
   an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
@@ -328,8 +331,8 @@ tablet does.
 <img src="images/efb/window-640.png" width="640"
 alt="The EFB app's page Flight in a window of the browser, 640 px wide:
 the page as on the tablet, but half as large, in two columns, with the next
-point NOVEM, the ground speed, wind, fuel and flow, and the pilot log, the
-frequencies of EDFE as buttons">
+point NOVEM, the ground speed, wind with its arrows, fuel and flow, and the
+pilot log, the frequencies of EDFE as buttons">
 
 - It is half as large as on the tablet, in two columns from 570 px of
   width on. The browser's zoom, **Ctrl** and **+**, makes it larger, and
@@ -480,7 +483,8 @@ them, or change them in SkyDemon, and the line goes.
 alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out:
 the status line in amber, Before takeoff: the aircraft holds 80.0 L of
 fuel, SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt,
-wind and fuel; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
+the wind, below it an arrow down with 11 and one to the right with 8 kt,
+and fuel; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
 the block times with the engine start and off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having

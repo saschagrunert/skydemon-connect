@@ -1038,10 +1038,15 @@ test("liveFigures: speed, wind, fuel and flow, each with its unit", () => {
     flow: 8,
     lbsPerGallon: 6,
     wind: { dir: 270, kt: 15.2 },
+    along: { head: -13.2, cross: 7.6 },
   };
   assert.deepEqual(plain(text(live, "L")), [
     "GS|101 kt",
-    "Wind|270°/15|true, kt",
+    'Wind, true|270°/15 kt|<span class="sdc-wind">' +
+      '<span title="Tailwind 13 kt">' +
+      '<span class="sdc-arrow sdc-up"></span>13</span> ' +
+      '<span title="From right 8 kt">' +
+      '<span class="sdc-arrow sdc-left"></span>8</span> kt</span>',
     "Fuel|75.7 L|20.0 gal",
     "Flow|30.3 L/h|8.0 gal/h",
   ]);
@@ -1049,11 +1054,111 @@ test("liveFigures: speed, wind, fuel and flow, each with its unit", () => {
   live.flow = 0;
   assert.deepEqual(plain(text(live, "kg")), [
     "GS|101 kt",
-    "Wind|Calm",
+    "Wind, true|Calm|&nbsp;",
     "Fuel|54.4 kg|20.0 gal",
   ]);
   live.wind = null;
   assert.deepEqual(plain(text(live, "USG")), ["GS|101 kt", "Fuel|20.0 gal"]);
+});
+
+test("the wind's parts: by the track from 20 kt on, slower by the heading, each an arrow the way it blows", () => {
+  const { STYLE, Tracker, liveFigures } = app();
+  const figure = (from, kt, more) => {
+    const values = Object.assign(
+      {
+        "NUMBER OF ENGINES": 1,
+        "ENG COMBUSTION:1": 1,
+        "GROUND VELOCITY": 100,
+        "AMBIENT WIND DIRECTION": from,
+        "AMBIENT WIND VELOCITY": kt,
+        "GPS GROUND TRUE TRACK": 350,
+        "PLANE HEADING DEGREES TRUE": 80,
+      },
+      more,
+    );
+    const read = (name) => (name in values ? values[name] : 0);
+    const { live } = new Tracker(read).tick(null);
+    return liveFigures(live, "L").find((f) => f.label === "Wind, true");
+  };
+  // The line below the wind, its arrows as signs, after their words, of
+  // which each part says the same.
+  const signs = { up: "↑", down: "↓", left: "←", right: "→" };
+  const note = (from, kt, more) => {
+    const words = [];
+    const line = figure(from, kt, more)
+      .note.replace(
+        /<span title="([^"]*)"><span class="sdc-arrow sdc-(\w+)"><\/span>(\d+)<\/span>/g,
+        (_, title, to, n) => {
+          assert.ok(title.endsWith(" " + n + " kt"), title);
+          words.push(title);
+          return signs[to] + " " + n;
+        },
+      )
+      .replace(/^<span class="sdc-wind">(.*)<\/span>$/, "$1");
+    return words.concat(line).join("|");
+  };
+  const blank = "&nbsp;";
+
+  // Every quarter, across north too, and straight along and across.
+  for (const [from, want] of [
+    [20, "Headwind 21 kt|From right 12 kt|↓ 21 ← 12 kt"],
+    [320, "Headwind 21 kt|From left 12 kt|↓ 21 → 12 kt"],
+    [140, "Tailwind 21 kt|From right 12 kt|↑ 21 ← 12 kt"],
+    [200, "Tailwind 21 kt|From left 12 kt|↑ 21 → 12 kt"],
+    [350, "Headwind 24 kt|↓ 24 kt"],
+    [170, "Tailwind 24 kt|↑ 24 kt"],
+    [80, "From right 24 kt|← 24 kt"],
+    [260, "From left 24 kt|→ 24 kt"],
+    // Less than half a knot of it is none, from either side.
+    [351, "Headwind 24 kt|↓ 24 kt"],
+    [349, "Headwind 24 kt|↓ 24 kt"],
+    [81, "From right 24 kt|← 24 kt"],
+  ]) {
+    assert.equal(note(from, 24), want, String(from));
+  }
+
+  // By the heading where the aircraft stands or taxies, whatever its track.
+  const track = "From right 9 kt|← 9 kt";
+  const nose = "Headwind 9 kt|↓ 9 kt";
+  for (const [gs, want] of [
+    [0, nose],
+    [19.9, nose],
+    [20, track],
+  ]) {
+    assert.equal(note(80, 9, { "GROUND VELOCITY": gs }), want, String(gs));
+  }
+
+  // The arrow is drawn upwards, and turned for the others.
+  assert.match(STYLE, /\.sdc-arrow::before \{[^}]* top: 0;/);
+  for (const [to, deg] of [
+    ["down", 180],
+    ["left", -90],
+    ["right", 90],
+  ]) {
+    const turned = `.sdc-arrow.sdc-${to} { transform: rotate(${deg}deg); }`;
+    assert.ok(STYLE.includes(turned), to);
+  }
+
+  // Nothing said of a calm.
+  for (const kt of [0, 0.4]) {
+    assert.equal(figure(80, kt).value, "Calm");
+    assert.equal(note(80, kt), blank);
+  }
+  assert.equal(figure(80, 0.6).value, "080°/1 kt");
+  assert.equal(note(80, 0.6), "From right 1 kt|← 1 kt");
+
+  // What the sim doesn't say isn't told, nor by the other.
+  const still = { "GROUND VELOCITY": 0 };
+  for (const none of [null, undefined, NaN]) {
+    const noTrack = { "GPS GROUND TRUE TRACK": none };
+    const noHeading = { "PLANE HEADING DEGREES TRUE": none };
+    assert.equal(note(80, 9, noTrack), blank);
+    assert.equal(note(80, 9, noHeading), track);
+    assert.equal(note(80, 9, Object.assign(noHeading, still)), blank);
+    assert.equal(note(80, 9, Object.assign(noTrack, still)), nose);
+    assert.equal(figure(none, 9), undefined);
+    assert.equal(figure(80, none), undefined);
+  }
 });
 
 test("nextHtml: the next point, how far, how long and the heading, and the destination", () => {

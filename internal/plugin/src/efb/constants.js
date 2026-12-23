@@ -332,9 +332,10 @@
   // some time after it was nearest, see Tracker.follow.
   const LOOKS_S = 1800;
   const LOOKS_MAX = 1800;
-  // At a touchdown slower than this, e.g. a helicopter's, the way it moves
-  // isn't the runway's, so its wind isn't told as crosswind and headwind.
-  const TOUCHDOWN_WIND_KT = 20;
+  // From this ground speed on the wind is told as headwind and crosswind by
+  // the way the aircraft moves: slower, e.g. at a helicopter's touchdown or
+  // a pushback, that isn't the runway's, or the nose's.
+  const WIND_TRACK_KT = 20;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true
