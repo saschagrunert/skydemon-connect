@@ -36,7 +36,7 @@ func (a *Updates) Finish(closeLog func(), reopen func() (*log.Logger, func())) b
 	// them would delay the end for nothing, past Windows' time at a
 	// session's end.
 	restart := a.installing.Load()
-	if a.ended.Load() || (!restart && (!a.auto || a.u.Staged() == nil)) {
+	if a.ended.Load() || (!restart && (!a.cfg.Auto || a.u.Staged() == nil)) {
 		a.cancelChecks()
 
 		return false
@@ -71,7 +71,7 @@ func (a *Updates) RestartAtEnd() { a.again.Store(true) }
 // RestartAtEnd: not one that ends as MSFS closed, which would wait for
 // the next MSFS.
 func (a *Updates) restarts() bool {
-	return a.again.Load() && (a.msfsClosed == nil || !a.msfsClosed())
+	return a.again.Load() && (a.cfg.MSFSClosed == nil || !a.cfg.MSFSClosed())
 }
 
 // finishAgain is Finish of a copy that starts again, see restarts. One
@@ -91,11 +91,11 @@ func (a *Updates) finishAgain(closeLog func(), reopen func() (*log.Logger, func(
 
 	a.l.Printf("update: starting again, as asked in the settings window")
 	h.Shut()
-	a.release()
+	a.cfg.Release()
 
-	if !a.startAgain(h) && a.showError != nil {
+	if !a.startAgain(h) && a.cfg.ShowError != nil {
 		h.Close()
-		a.showError(notRestartedText)
+		a.cfg.ShowError(notRestartedText)
 	}
 
 	return true
@@ -118,7 +118,7 @@ func (a *Updates) installAtEnd(stopped bool, h *update.HandOff) bool {
 		return false
 	}
 
-	msfsGone := background.Gone(a.running, a.exitWait(), a.waits.MSFSPoll, a.endedCh)
+	msfsGone := background.Gone(a.cfg.Running, a.exitWait(), a.cfg.Waits.MSFSPoll, a.endedCh)
 
 	switch {
 	case a.ended.Load():
@@ -145,7 +145,7 @@ func (a *Updates) restart(stopped bool, h *update.HandOff) {
 	why := "the update's checks didn't stop"
 
 	if stopped {
-		running := a.running()
+		running := a.cfg.Running()
 		if s := a.u.Staged(); s != nil && !running {
 			a.install(s, true, h)
 
@@ -157,7 +157,7 @@ func (a *Updates) restart(stopped bool, h *update.HandOff) {
 
 	a.l.Printf("update: %s; starting again", why)
 	h.Shut()
-	a.release()
+	a.cfg.Release()
 	a.startAgain(h)
 }
 
@@ -170,12 +170,12 @@ func (a *Updates) restart(stopped bool, h *update.HandOff) {
 // copy to end: Waits.MSFSExit, Waits.Checks and Waits.MSFSExit again,
 // and a moment to close.
 func (a *Updates) exitWait() time.Duration {
-	if a.msfsGone != nil && a.msfsGone() {
+	if a.cfg.MSFSGone != nil && a.cfg.MSFSGone() {
 		return 0
 	}
 
-	if a.msfsClosed != nil && a.msfsClosed() {
-		return a.waits.MSFSExit
+	if a.cfg.MSFSClosed != nil && a.cfg.MSFSClosed() {
+		return a.cfg.Waits.MSFSExit
 	}
 
 	return 0
@@ -184,9 +184,10 @@ func (a *Updates) exitWait() time.Duration {
 // installer installs an update over this copy, see update.Installer.
 func (a *Updates) installer() *update.Installer {
 	return &update.Installer{
-		Dir: a.dir, Exe: a.exe, Self: a.self, LogPath: a.logPath,
-		Args: a.args, Finish: a.finishArgs,
-		Start: a.start, Release: a.release, Retake: a.retake, Owner: a.owner, Swap: a.swap,
+		Dir: a.dir, Exe: a.cfg.Exe, Self: a.cfg.Version, LogPath: a.cfg.LogPath,
+		Args: a.cfg.Args, Finish: a.cfg.FinishArgs,
+		Start: a.cfg.Start, Release: a.cfg.Release, Retake: a.cfg.Retake,
+		Owner: a.cfg.Owner, Swap: a.cfg.Swap,
 		Log: a.l,
 	}
 }

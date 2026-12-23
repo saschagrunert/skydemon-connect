@@ -62,87 +62,10 @@
       // Of its own, as the framework types props as anything: what a window
       // lacks, and a name misspelled, fail make typecheck-js.
       this.sender = props.sender;
+      // The page's parts by their names, none before it is rendered: see
+      // div.
       /** @type {Record<string, NodeReference<HTMLElement>>} */
       this.refs = {};
-      for (const name of [
-        "root",
-        "main",
-        "statusBar",
-        "end",
-        // Plan
-        "planCard",
-        "planHead",
-        "fileRoutes",
-        "useButtons",
-        "use",
-        "useLine",
-        "sendRow",
-        "sendHere",
-        "buttons",
-        "file",
-        "plan",
-        "fileLine",
-        "planCredits",
-        "fuelCard",
-        "taxiLine",
-        "fuelHead",
-        "loadedLine",
-        "loadButtons",
-        "load",
-        "loadStatus",
-        "mass",
-        "importCard",
-        "import",
-        "importLine",
-        "askButtons",
-        "replace",
-        "keep",
-        // Cockpit
-        "stepsCard",
-        "routeCard",
-        "routeHead",
-        "routeLine",
-        "sendButtons",
-        "send",
-        "setupCard",
-        "setupHead",
-        "setupBad",
-        "setupValues",
-        "setupNot",
-        "setUpButtons",
-        "setUp",
-        "needCard",
-        "needLine",
-        "needButtons",
-        "loadHere",
-        "needStatus",
-        "switchCard",
-        "setupSwitch",
-        "loadsSwitch",
-        "switchLine",
-        "createCard",
-        "create",
-        "createLine",
-        "created",
-        "versionLine",
-        // Flight
-        "landedCard",
-        "landed",
-        "nextRouteCard",
-        "nextCard",
-        "live",
-        "logBox",
-        "log",
-        "fisCard",
-        "metarCard",
-        "times",
-      ]) {
-        this.refs[name] = sdk.FSComponent.createRef();
-      }
-      for (const [name] of PAGES) {
-        this.refs[name + "Tab"] = sdk.FSComponent.createRef();
-        this.refs[name + "Page"] = sdk.FSComponent.createRef();
-      }
       // The parts that show more when their line is tapped, see fold:
       // open, whether each does, of the flight openFor, see PageState,
       // each closed as a flight starts or ends; can, whether each has
@@ -159,11 +82,6 @@
       };
       /** @type {Record<string, boolean>} */
       this.can = {};
-      for (const name of Object.keys(this.open)) {
-        for (const part of ["Fold", "Line", "Chevron", "More"]) {
-          this.refs[name + part] = sdk.FSComponent.createRef();
-        }
-      }
       this.openFor = 0;
       /** @type {number | null} */
       this.openPoint = null;
@@ -220,15 +138,15 @@
     }
 
     /**
-     * A div of the class cls, with the ref of that name, each if given,
-     * and children.
+     * A div of the class cls, with a ref of that name, kept in refs, each
+     * if given, and children.
      * @returns {VNode | null}
      */
     div(ref, cls, ...children) {
       /** @type {Record<string, any>} */
       const props = {};
       if (ref) {
-        props.ref = this.refs[ref];
+        props.ref = this.refs[ref] = sdk.FSComponent.createRef();
       }
       if (cls) {
         props.class = cls;
@@ -238,9 +156,9 @@
 
     render() {
       const div = this.div.bind(this);
-      return sdk.FSComponent.buildComponent(
-        "div",
-        { ref: this.refs.root, class: "skydemon-connect" },
+      return div(
+        "root",
+        "skydemon-connect",
         sdk.FSComponent.buildComponent("style", null, STYLE),
         div(
           "main",
@@ -838,9 +756,13 @@
      * box's the EFB puts it in, the EFB's panel's, as the EFB API's
      * PanelSize tells it, and its window's that has one, as Coherent GT
      * may lay out a box without telling its size; 0 for none, e.g. as
-     * the EFB makes the page, before it shows it.
+     * the EFB makes the page, before it shows it, and before it is
+     * rendered.
      */
     areaWidth() {
+      if (!this.refs.root) {
+        return 0;
+      }
       const root = this.refs.root.instance;
       const w = typeof window !== "undefined" ? window : null;
       const doc = typeof document !== "undefined" ? document : null;
@@ -1442,7 +1364,7 @@
      * tracker goes on meanwhile. Not before the page is made.
      */
     showLive() {
-      if (this.hidden || !this.refs.live.instance) {
+      if (this.hidden || !this.refs.live) {
         return;
       }
       const sender = this.sender;

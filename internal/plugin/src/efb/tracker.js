@@ -109,20 +109,14 @@
       this.climb = 0;
     }
 
-    /** For a new flight, also one after another in the same session. */
-    restart() {
-      this.blocks.restart();
-      this.restartRoute();
-    }
-
     /** The block times of the flight, see Blocks. */
     get times() {
       return this.blocks.times;
     }
 
     /**
-     * Follows a route anew, for a new flight, see restart, also as the
-     * block times start anew for the next, see Blocks.
+     * Follows a route anew, for a new flight, also as the block times start
+     * anew for the next, see Blocks.
      */
     restartRoute() {
       this.routeId = null;
@@ -214,7 +208,7 @@
      * the leg flown with that wind, as magnetic gives it, null without a
      * route or too slow, routeId the route followed, null without, at how
      * far each point from the leg flown on is, and the times and fuel
-     * there, see ahead, and passed see restart; no way on, at, along a
+     * there, see ahead, and passed see restartRoute; no way on, at, along a
      * route just flown, see kept. Times are in seconds. names are the
      * route's points' names as the page and the avionics have them, e.g.
      * VRP01 for a user waypoint, see legsOf, null without: the GPS's

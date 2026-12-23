@@ -1452,7 +1452,7 @@ for (const [name, make] of [
       dialog.isOpen = false;
       assert.equal(p.isNew(ROUTE), true);
       p.lastId = "r";
-      await p.offer(ROUTE, false);
+      await p.offer(ROUTE);
       assert.equal(dialog.opened.length, 1);
       assert.ok(
         s.logged.log.some((l) =>

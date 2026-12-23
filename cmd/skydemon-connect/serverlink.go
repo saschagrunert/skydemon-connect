@@ -121,10 +121,9 @@ type serverLink struct {
 
 	mu  sync.Mutex
 	srv *routeserver.Server
-	// failed: the route server won't run; offLine: one that tells only
-	// why, see servesOff, runs in its place, with the tray's line of it.
-	failed  bool
-	offLine string
+	// off: the route server won't run, but one that tells only why in its
+	// place, see servesOff.
+	off bool
 }
 
 // newServerLink returns the link to the route server, which gets
@@ -228,15 +227,14 @@ func (link *serverLink) current() *routeserver.Server {
 	return link.srv
 }
 
-// servesOff notes that the route server won't run. With line, the tray's
-// line of it, a server runs in its place that tells the route plugin and
-// the EFB app why, and hands the EFB app the notices, see unanswered;
-// "" for none in its place.
-func (link *serverLink) servesOff(line string) {
+// servesOff notes that the route server won't run, without SkyDemon's
+// Routes folder, but one in its place that tells the route plugin and the
+// EFB app why, and hands the EFB app the notices, see serveNoFolder.
+func (link *serverLink) servesOff() {
 	link.mu.Lock()
 	defer link.mu.Unlock()
 
-	link.failed, link.offLine = true, line
+	link.off = true
 }
 
 // wontRun reports whether the route server won't run, see servesOff:
@@ -245,26 +243,17 @@ func (link *serverLink) wontRun() bool {
 	link.mu.Lock()
 	defer link.mu.Unlock()
 
-	return link.failed
-}
-
-// unanswered reports whether no server answers the EFB app: the route
-// server won't run, and none that tells why runs in its place, see
-// servesOff.
-func (link *serverLink) unanswered() bool {
-	link.mu.Lock()
-	defer link.mu.Unlock()
-
-	return link.failed && link.offLine == ""
+	return link.off
 }
 
 // offStatus is the tray's line of the server that tells only why, see
 // servesOff, "" for none.
 func (link *serverLink) offStatus() string {
-	link.mu.Lock()
-	defer link.mu.Unlock()
+	if link.wontRun() {
+		return noDocumentsLine
+	}
 
-	return link.offLine
+	return ""
 }
 
 // forTray is file of form for the tray, of the route of the newest file
@@ -309,11 +298,11 @@ func (link *serverLink) close() {
 // a reason after noPlan, with whether it is an error.
 func (link *serverLink) ready(noPlan string) (*routeserver.Server, string, bool) {
 	link.mu.Lock()
-	srv, failed := link.srv, link.failed
+	srv, off := link.srv, link.off
 	link.mu.Unlock()
 
 	switch {
-	case srv == nil && failed:
+	case srv == nil && off:
 		link.log.Printf("route: %s%v", noPlan, errFormsNoRoutes)
 
 		return nil, noPlan + prose.FullStop(errFormsNoRoutes), true

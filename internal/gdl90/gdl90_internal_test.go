@@ -44,7 +44,7 @@ func icdReport() Report {
 		ICAO:      0o52642511,
 		NIC:       10,
 		NACp:      9,
-		Emitter:   EmitterLight,
+		Category:  position.CategoryLight,
 		Airborne:  true,
 	}
 }
@@ -324,7 +324,7 @@ func TestReportFields(t *testing.T) {
 		{func(r *Report) { r.VSFpm = -64 }, "descent", []byte{0x07, 0xBF, 0xFF}, 14},
 		{func(r *Report) { r.VSFpm = 50000 }, "climb capped", []byte{0x07, 0xB1, 0xFE}, 14},
 		{func(r *Report) { r.VSFpm = -50000 }, "descent capped", []byte{0x07, 0xBE, 0x02}, 14},
-		{func(r *Report) { r.Emitter = EmitterRotorcraft }, "rotorcraft", []byte{7}, 18},
+		{func(r *Report) { r.Category = position.CategoryRotorcraft }, "rotorcraft", []byte{7}, 18},
 		{func(r *Report) { r.Callsign = "d-ex,1!" }, "callsign cleaned", []byte("DEX1    "), 19},
 		{func(r *Report) { r.Callsign = "LONGCALLSIGN" }, "callsign cut", []byte("LONGCALL"), 19},
 		{func(r *Report) { r.Callsign = "MSFS 2024" }, "inner space", []byte("MSFS2024"), 19},

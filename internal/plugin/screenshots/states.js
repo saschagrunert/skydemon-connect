@@ -583,7 +583,7 @@
     sender.lastId = ROUTE.id;
     sender.say(OFFERED);
     // As Sender.offer leaves it: the cockpit set-up waits for the start.
-    sender.waiting = { first: true, start: true };
+    sender.waiting = { start: true };
     sender.showCanLoad();
     sender.refreshPage();
   }
@@ -766,7 +766,7 @@
         sender.flight = 1;
         // As the sim's search would find it.
         sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR");
-        sender.update(null, false, true, false, "");
+        sender.update(null, false, false, "");
         landed(app, [
           ...circuit(240, 62),
           ...circuit(190, 60),
@@ -823,7 +823,7 @@
         sender.decidedFor = ROUTE.id;
         sender.elsewhere = ROUTE.id;
         sender.fromAirport = "EDDK";
-        sender.waiting = { first: true, start: true, savedBefore: true };
+        sender.waiting = { start: true, savedBefore: true };
         sender.say(sender.notSentText(ROUTE));
         sender.setup.tick(() => true, false);
         await sender.saySetup(
@@ -969,7 +969,6 @@
         sender.update(
           null,
           false,
-          true,
           false,
           "SkyDemon routes are off: tick them in Settings and restart",
         );

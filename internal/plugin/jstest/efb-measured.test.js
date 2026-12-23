@@ -610,6 +610,9 @@ test("a flight after a long stand, the engines running, has its own fuel", () =>
     const used = off - p.values["FUEL TOTAL QUANTITY"];
     // As the page shows it, to 0.1 L.
     assert.ok(Math.abs(p.flown().fuelGal - used) < 0.03, p.flown().fuelGal);
+    // The engines' fuel flow over the same seconds, the takeoff's too.
+    const { fuelGal, flowGal } = p.flown();
+    assert.ok(Math.abs(flowGal - fuelGal) < 1e-6, flowGal + " " + fuelGal);
     assert.equal(p.text()[0], "Flight time 0:10");
   }
 });

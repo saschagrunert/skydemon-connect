@@ -50,12 +50,6 @@ const (
 	// may never work.
 	retryAfter    = 5 * time.Second
 	maxRetryAfter = 5 * time.Minute
-	// maxPlan is far more than any plan: SkyDemon's routes are a few KiB.
-	maxPlan = 64 << 10
-	// planStart starts a plan's points, see planPoints, and pointSep parts
-	// them.
-	planStart = "FPN/RI:F:"
-	pointSep  = ":F:"
 	// maxLoggedIdents is how many of the idents of the sim's fixes the
 	// log lists of a plan, see via.
 	maxLoggedIdents = 20
@@ -185,18 +179,17 @@ type Writer struct {
 	mu       sync.Mutex
 	route    *route.Route
 	airports []position.Airport
+	// whole is whether the sim sent a whole list last, see SetAirports.
+	whole bool
 	// file are the routes of route's file the user waypoints are of, in
 	// its order, route among them, see SetFileRoute; handed are the
 	// routes of it handed over as the route, by ID, with the names they
 	// had as last handed over.
 	file   []*route.Route
 	handed map[string]*route.Route
-	// written is the plan last written, "" before the first; kept is set
-	// while it is the plan the file was kept instead of, which a whole
-	// list of airports writes all the same.
+	// written is the plan last written, "" before the first.
 	written string
-	kept    bool
-	// The files as last written or kept, also for Ready.
+	// The files as last written, also for Ready.
 	planFile, waypointsFile fs.FileInfo
 	// waypoints is the file of user waypoints last written, see
 	// FileWaypoints, "" for none, and waypointsSet whether the file is as
@@ -204,9 +197,6 @@ type Writer struct {
 	// one not SkyDemonConnect's is there.
 	waypoints    string
 	waypointsSet bool
-	// waypointsKept is set while the file is one kept instead, see
-	// writeWaypoints, which a whole list of airports writes all the same.
-	waypointsKept bool
 	// named is whether the route's names are all in, see SetFileRoute;
 	// namesWait, unless nil, writes the user waypoints without them once
 	// maxNamesWait is over, and waitedOut is set once it was, until another
@@ -383,12 +373,16 @@ func (w *Writer) SetFileRoute(r *route.Route, named bool, file []*route.Route) {
 	w.write()
 }
 
-// SetAirports hands over the sim's airports, as they come once a session.
-func (w *Writer) SetAirports(a []position.Airport) {
+// SetAirports hands over the sim's airports: those kept from a session
+// before, then as they come once a session. The files are always written
+// by the last ones: the caller leaves out a short list, as MSFS gives in
+// its main menu, after a longer one. whole is whether the sim sent a whole
+// list, rather than a short one or none yet, see FileWaypoints.
+func (w *Writer) SetAirports(a []position.Airport, whole bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	w.airports = a
+	w.airports, w.whole = a, whole
 	w.write()
 }
 
@@ -502,39 +496,15 @@ func (w *Writer) write() {
 }
 
 // writePlan writes the plan if it changed, and reports whether the file
-// holds it, or one kept instead, see below. Without the airports yet, the
-// aerodromes are written by their positions, and again with their codes
-// once the airports came.
+// holds it. Without the airports yet, the aerodromes are written by their
+// positions, and again with their codes once the airports came.
 func (w *Writer) writePlan() bool {
-	whole := position.IsWholeWorld(w.airports)
-
 	plan, idents := GFP(w.route, w.airports)
-	if w.unchanged(plan, whole) {
+	if w.unchanged(plan) {
 		return true
 	}
 
 	path := w.planPath()
-
-	// The plan the file holds may be this route's with more codes, e.g.
-	// at the start before the airports came, or from a whole list while
-	// these are a short one: kept, until a whole list came, also one that
-	// gives the same plan as the short one. Only the user's own is kept:
-	// another user of the PC may read the route from the route server
-	// and write it with codes of their choosing, to replace it later.
-	keep := !whole && moreCodes(path, w.route, len(idents))
-
-	if keep && w.trusted != nil {
-		ok, err := w.trusted(path)
-		keep = err == nil && ok
-	}
-
-	if keep {
-		w.written, w.kept, w.planFile = plan, true, writtenFile(path)
-		w.log.Printf("route: %q for the GTN kept as %s, with more airport codes than known yet",
-			w.route.Title(), Name)
-
-		return true
-	}
 
 	err := replaceFile(path, []byte(plan), w.check)
 	if err != nil {
@@ -544,7 +514,7 @@ func (w *Writer) writePlan() bool {
 		return false
 	}
 
-	w.written, w.kept, w.planFile = plan, false, writtenFile(path)
+	w.written, w.planFile = plan, writtenFile(path)
 
 	w.log.Printf("route: %q for the GTN as %s, %s", w.route.Title(), Name, via(idents, w.route))
 
@@ -673,10 +643,10 @@ const foreignText = "The GTN's flight plan %s belongs to another user of the PC,
 const FailingText = "Writing the %s keeps failing, so the GTN may not get the route: " +
 	"SkyDemonConnect tries again, less often. See Open log in the tray menu."
 
-// settled ends a failure: the files hold what they are to, written or
-// kept. A retry pending is stopped, and the next failure is logged and
-// tried again after retryAfter; a plan another user made is told again,
-// and so is a write that keeps failing.
+// settled ends a failure: the files hold what they are to. A retry
+// pending is stopped, and the next failure is logged and tried again
+// after retryAfter; a plan another user made is told again, and so is a
+// write that keeps failing.
 func (w *Writer) settled() {
 	w.failed, w.failedWaypoints = "", ""
 	w.retryIn.Reset()
@@ -688,67 +658,11 @@ func (w *Writer) settled() {
 	}
 }
 
-// unchanged reports whether plan is the one written, or kept instead of,
-// and stays so: a plan kept for a short list of airports is written once
-// a whole one came, and one whose file changed or is gone, e.g. as the pilot or a
-// new GTN cleared the folder, as the route comes again.
-func (w *Writer) unchanged(plan string, whole bool) bool {
-	return plan == w.written && (!w.kept || !whole) && stillThere(w.planPath(), w.planFile)
-}
-
-// moreCodes reports whether the plan at path is r's with more than n
-// airport codes: GFP's without airports, with a code of letters and
-// digits before the position of some of r's aerodromes. Only a file of a
-// plan's size is read, not a link: the folder is shared with the PC's
-// other users. Read once, without waiting for a file another program has
-// open, as the plan is written, see replaceFile: with the Writer locked.
-// A plan not read is written anew, which, held still, is tried again
-// later, see failedWrite.
-func moreCodes(path string, r *route.Route, n int) bool {
-	b, err := fileio.ReadRegularFileAtMostOnce(path, maxPlan)
-	if err != nil {
-		return false
-	}
-
-	plan, _ := GFP(r, nil)
-	have, want := planPoints(string(b)), planPoints(plan)
-
-	if len(have) != len(want) || len(want) != len(r.Points) {
-		return false
-	}
-
-	codes := 0
-
-	for i, point := range have {
-		switch {
-		case point == want[i]:
-		case r.Points[i].Aerodrome && codeAt(point, want[i]):
-			codes++
-		default:
-			return false
-		}
-	}
-
-	return codes > n
-}
-
-// codeAt reports whether point, of a plan GFP writes, is the position
-// pos with an airport's code before it.
-func codeAt(point, pos string) bool {
-	code, at, ok := strings.Cut(point, ",")
-
-	return ok && at == pos && position.IsIdent(code)
-}
-
-// planPoints are the points of a plan GFP writes, each without its F:,
-// nil for none or no plan.
-func planPoints(plan string) []string {
-	points, ok := strings.CutPrefix(plan, planStart)
-	if !ok {
-		return nil
-	}
-
-	return strings.Split(points, pointSep)
+// unchanged reports whether plan is the one written, and stays so: one
+// whose file changed or is gone, e.g. as the pilot or a new GTN cleared
+// the folder, is written as the route comes again.
+func (w *Writer) unchanged(plan string) bool {
+	return plan == w.written && stillThere(w.planPath(), w.planFile)
 }
 
 // failedWrite logs, once per data, that writing it, the file of what,

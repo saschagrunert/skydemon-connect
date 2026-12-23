@@ -117,11 +117,11 @@ type running struct {
 	// endSession does the same as Windows ends the session, see ending,
 	// and also cuts short a stop already waiting.
 	stop, endSession func()
-	// status is what the tray's menu lists, forms the routes' forms the
-	// tray opens, and simbriefImport its SimBrief import.
-	status         runningStatus
-	forms          runningForms
-	simbriefImport runningSimBrief
+	// links are the routes' links, for the tray's menu and, with how MSFS
+	// ended, the updates; imports is the tray's SimBrief import, also with
+	// -no-route, as it only needs the routes folder.
+	links   *routeLinks
+	imports *simbriefimport.Import
 	// notices are what the app tells unprompted, see notice.Hub: in the
 	// tray's balloons or by the EFB app. They also carry the replies to
 	// the tray's clicks. E.g. the GTN's warnings, why the routes don't
@@ -130,59 +130,6 @@ type running struct {
 	notices *notice.Hub
 	// settings are the settings while the feed runs, for the tray.
 	settings *liveSettings
-	// msfsEnd tells how MSFS ended, for the updates.
-	msfsEnd msfsEnd
-}
-
-// runningStatus is what the tray's menu lists of a running feed.
-type runningStatus struct {
-	// destinations lists where positions go.
-	destinations func() []string
-	// routeStatus lists the route handed out, the GTN's files and why the
-	// routes don't reach the avionics.
-	routeStatus func() []string
-	// pluginInstalled reports once that the plugin was installed while
-	// MSFS ran, for the tray to say to restart MSFS.
-	pluginInstalled func() bool
-}
-
-// runningForms are the forms the tray fills in with the newest route.
-type runningForms struct {
-	// vatsim opens VATSIM's flight plan form for the newest route, for the
-	// tray, which gets what to tell instead. simbrief opens SimBrief's
-	// dispatch page of the route of the newest file the tray names, 0 for
-	// the route handed out. useRoute hands that route out to the avionics.
-	// All are nil with -no-route. formRoutes are the routes the tray
-	// names, see serverLink.formRoutes.
-	vatsim, simbrief func(route int, revision string, report func(text string, isErr bool))
-	useRoute         func(route int, revision string, report func(text string, isErr bool))
-	formRoutes       func() ([]tray.FormRoute, string)
-	// msfsPlan saves the newest route as a flight plan for MSFS's World
-	// Map, for the tray. The tray gets what to tell, and the folder once
-	// saved. nil with -no-route.
-	msfsPlan func(report func(text string, isErr bool), saved func(text, folder string))
-	// window opens the EFB app's page in a window of the browser, for the
-	// tray, which gets what to tell should that fail.
-	window func(report func(text string, isErr bool))
-}
-
-// runningSimBrief is the tray's SimBrief import.
-type runningSimBrief struct {
-	// importPlan imports the pilot's latest SimBrief plan into SkyDemon's
-	// routes. It works with -no-route too, as it only needs the routes
-	// folder. It asks the tray's ask before it replaces the pilot's
-	// changes, see simbriefimport.Import.ForTray.
-	importPlan func(
-		report func(text string, isErr bool),
-		warn func(text string),
-		ask func(text string, answer func(replace, answered bool)),
-	)
-}
-
-// msfsEnd tells how MSFS ended: closed reports whether the app stops
-// because MSFS closed, and gone whether the routes' end saw MSFS gone.
-type msfsEnd struct {
-	closed, gone func() bool
 }
 
 // simFunc runs the simulator connection: simconnect.Run, or a fake in
@@ -401,23 +348,10 @@ func startFeed(parent context.Context, c *config, src input, l *log.Logger) (*ru
 
 	return &running{
 		feed: f, quit: quit.Done(), stop: stop, endSession: endSession,
-		status: runningStatus{
-			destinations:    destinationsOf(f),
-			routeStatus:     routeStatus(links.server, links.gtn, links.problems),
-			pluginInstalled: links.toldRestart,
-		},
-		forms: runningForms{
-			vatsim:     links.server.forTray(vatsimTray(), c.noRoute),
-			simbrief:   links.server.forTray(simbriefTray(), c.noRoute),
-			useRoute:   links.server.forTray(avionicsTray(), c.noRoute),
-			formRoutes: links.server.formRoutes,
-			msfsPlan:   links.server.planForTray(msfsPlansDir, c.noRoute),
-			window:     links.server.window.open,
-		},
-		simbriefImport: runningSimBrief{importPlan: imports.ForTray},
-		notices:        noticesOf(&links),
-		settings:       settings,
-		msfsEnd:        msfsEnd{closed: links.msfsClosed, gone: links.msfsGone.Load},
+		links:    &links,
+		imports:  imports,
+		notices:  noticesOf(&links),
+		settings: settings,
 	}, nil
 }
 
@@ -664,11 +598,11 @@ func hideUserFolders(text string) string {
 
 // noticesOf is links' notices, which are asked, in this order, for the
 // GTN's warnings, the aircraft profile the EFB app had made, and why
-// the routes don't reach the avionics, which tells, as no server answers
-// the EFB app, see serverLink.unanswered, whether it can't get them.
+// the routes don't reach the avionics, which tells whether the EFB app
+// can't get them.
 func noticesOf(links *routeLinks) *notice.Hub {
 	h := links.notices
-	h.Unreachable = func() bool { return links.server.unanswered() || links.problems.blocking() }
+	h.Unreachable = func() bool { return links.problems.blocking() }
 	h.AddSource(gtnWarning(links.gtn))
 	h.AddSource(links.saved.notice)
 	h.AddSource(links.problems.notice)
@@ -734,14 +668,22 @@ func startRoutes(
 
 	// SimConnect's handlers must not block, and a short list of airports
 	// must not land after a whole one. The forms need them also without
-	// the GTN, and keep them for the desk.
+	// the GTN, and keep them for the desk; the GTN gets those kept too,
+	// where they are more.
 	sinks.airports = newest(ctx, work, func(a []position.Airport) {
-		if w != nil {
-			w.SetAirports(a)
-		}
-
 		links.server.airports.set(a)
+
+		if w != nil {
+			w.SetAirports(links.server.airports.current(), position.IsWholeWorld(a))
+		}
 	})
+
+	// None yet: the GTN gets those kept, read there, as a file held for a
+	// moment mustn't hold up the start.
+	if w != nil {
+		sinks.airports(nil)
+	}
+
 	sinks.fixes, sinks.fixesEnded = sendFixes(ctx, work, links.fixes)
 
 	work.Go(func() { src.routes(ctx, c, *links, l) })

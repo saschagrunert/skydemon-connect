@@ -185,7 +185,7 @@ func (a *Updates) Started() {
 		return
 	}
 
-	j, note := confirmJournal(a.dir, a.self, a.logPath, a.l)
+	j, note := confirmJournal(a.dir, a.cfg.Version, a.cfg.LogPath, a.l)
 	a.tellNote(note)
 
 	if j != nil && j.State == update.Confirmed {

@@ -33,8 +33,8 @@ const (
 
 // Cache keeps countries' items on disk, one gzipped JSON file per
 // endpoint and country, with when they were fetched, and those the last
-// route needed in memory while their files don't change, see retain,
-// also those it couldn't write. Errors aren't kept.
+// route needed, and the FIS sectors, in memory while their files don't
+// change, see retain, also those it couldn't write. Errors aren't kept.
 type Cache struct {
 	files diskcache.Dir
 	// now is time.Now, a test's clock.
@@ -85,7 +85,7 @@ type cached struct {
 }
 
 // NewCache returns a cache in dir, which it creates when needed; "" keeps
-// no files, only those of the last route in memory, see Put.
+// no files, only what retain does in memory, see Put.
 func NewCache(dir string) *Cache {
 	return &Cache{
 		files: diskcache.New(dir, cacheExt, keepFor), now: time.Now, load: load,
@@ -330,13 +330,14 @@ func (c *Cache) forget(key need) {
 
 // retain drops the files read but those of keys, a route's needs: a
 // country flown in before, e.g. the USA's reporting points, tens of MB
-// read, isn't held for the rest of the session.
+// read, isn't held for the rest of the session. The FIS sectors stay: FIS
+// asks for them by the aircraft's place, whatever the route.
 func (c *Cache) retain(keys []need) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	for key := range c.read {
-		if !slices.Contains(keys, key) {
+		if key.ep != Airspaces && !slices.Contains(keys, key) {
 			delete(c.read, key)
 		}
 	}

@@ -75,6 +75,31 @@ test("with a G1000, ready to taxi where the newest route doesn't start: no route
 test("without a route plugin, ready to taxi where the newest route doesn't start: no route for the flight, and the airport sets up alone", () =>
   startsElsewhere(null));
 
+// A file dated ahead of the PC's clock, whose save time SkyDemonConnect
+// doesn't know, see routeserver's ahead, found by a first look at the
+// routes that takes a while.
+for (const avionics of ["G1000", null]) {
+  test(
+    (avionics ? "with a G1000" : "without a route plugin") +
+      ", a route from elsewhere of no known save time, found only after the first answers: no route for the flight",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, skyDemonConnect, server, efb } = world;
+        const reading = "SkyDemon's routes are still being read";
+        server.reason = reading;
+        if (avionics) {
+          world.avionics.log.expectError(reading);
+        }
+        await skyDemonConnect.asked("EFB");
+        skyDemon.save(route(EDBB, EDCC));
+        server.route.savedAt = 0;
+        await pilot.prepare();
+        efb.status.told(/^No route for this flight: your newest, EDBB-EDCC, /);
+        airportAlone(world);
+      }),
+  );
+}
+
 /**
  * The pilot taps Load in the G1000, or without a route plugin Send to
  * avionics, for the route that starts elsewhere before the airport's

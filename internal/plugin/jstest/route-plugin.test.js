@@ -277,12 +277,11 @@ test("altitude: a flight level as one, e.g. FL55 as 55", () => {
   assert.deepEqual(plain(highest(route)), { feet: 3000, flightLevel: true });
 });
 
-test("savedBefore: by the route's save time, else whether it is the first", () => {
+test("savedBefore: by the route's save time, also one not known", () => {
   const { savedBefore } = plugin();
-  assert.equal(savedBefore({ savedAt: 1000 }, 2000, false), true);
-  assert.equal(savedBefore({ savedAt: 3000 }, 2000, true), false);
-  assert.equal(savedBefore({}, 2000, true), true);
-  assert.equal(savedBefore({}, 2000, false), false);
+  assert.equal(savedBefore({ savedAt: 1000 }, 2000), true);
+  assert.equal(savedBefore({ savedAt: 3000 }, 2000), false);
+  assert.equal(savedBefore({ savedAt: 0 }, 2000), true);
 });
 
 test("errorText: the message only", () => {
@@ -2296,7 +2295,6 @@ test("a new flight in the same instrument starts over, the start waited for 120 
   assert.equal(p.startedAt, 9000);
   assert.equal(p.lastId, null);
   assert.equal(p.failedSave, null);
-  assert.equal(p.first, true);
   assert.equal(p.asked, asked + 2);
 });
 
@@ -3619,35 +3617,6 @@ test("a route waits for the aircraft's position, none at 0°/0°", async () => {
   await during.p.pollOnce();
   await during.p.pollOnce();
   assert.deepEqual(asked, ["r"]);
-
-  // Without savedAt, as from an older SkyDemonConnect, the first route
-  // of the flight is still taken as saved before it, a later one not.
-  const unsaved = Object.assign({}, LOAD_ROUTE);
-  delete unsaved.savedAt;
-  const old = await g1000(
-    { "SIM ON GROUND": 1, "PLANE LATITUDE": 0, "PLANE LONGITUDE": 0 },
-    { net },
-  );
-  old.p.ask = (route) => asked.push(route.id);
-  net.fetch = () => Promise.resolve(answer(unsaved));
-  await old.p.pollOnce();
-  old.sim["PLANE LATITUDE"] = 50;
-  old.sim["PLANE LONGITUDE"] = 6;
-  await old.p.pollOnce();
-  assert.deepEqual(asked, ["r"]);
-  assert.match(
-    old.scope.screen.textContent,
-    /No route for this flight: EDAA-EDBB starts 39 NM away$/,
-  );
-  const later = Object.assign({}, unsaved, { id: "later" });
-  net.fetch = () => Promise.resolve(answer(later));
-  old.sim["PLANE LATITUDE"] = 0;
-  old.sim["PLANE LONGITUDE"] = 0;
-  await old.p.pollOnce();
-  old.sim["PLANE LATITUDE"] = 50;
-  old.sim["PLANE LONGITUDE"] = 6;
-  await old.p.pollOnce();
-  assert.deepEqual(asked, ["r", "later"]);
 });
 
 test("ownSettled: notes the plan the G1000 loaded, for its flight only", async () => {
@@ -4773,7 +4742,7 @@ test("offer: the flight left during the name's lookup asks nothing", async () =>
   for (const left of [true, false]) {
     let found;
     p.lookUpName = () => new Promise((resolve) => (found = resolve));
-    const offering = p.offer(route, false);
+    const offering = p.offer(route);
     await new Promise((resolve) => setImmediate(resolve));
     if (left) {
       p.leaveFlight();

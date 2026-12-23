@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
@@ -30,29 +31,6 @@ const (
 	idTraffic         = 20
 	idForeFlight      = 0x65
 	subIDForeFlightID = 0
-)
-
-// Emitter is a target's emitter category, the kind of aircraft it is, as
-// the ICD's Traffic Report numbers them.
-type Emitter uint8
-
-// The emitter categories; those the ICD leaves unassigned or reserved are
-// left out.
-const (
-	EmitterNoInfo         Emitter = 0
-	EmitterLight          Emitter = 1 // under 15 500 lb
-	EmitterSmall          Emitter = 2 // 15 500 to 75 000 lb
-	EmitterLarge          Emitter = 3 // 75 000 to 300 000 lb
-	EmitterHighVortex     Emitter = 4 // e.g. a B757
-	EmitterHeavy          Emitter = 5 // over 300 000 lb
-	EmitterHighPerf       Emitter = 6 // over 5 g and over 400 kt
-	EmitterRotorcraft     Emitter = 7
-	EmitterGlider         Emitter = 9
-	EmitterLighterThanAir Emitter = 10
-	EmitterParachutist    Emitter = 11
-	EmitterUltralight     Emitter = 12 // also hang glider, paraglider
-	EmitterUAV            Emitter = 14
-	EmitterSpace          Emitter = 15
 )
 
 // Framing, see Frame.
@@ -225,8 +203,9 @@ type Report struct {
 	// EFB may drop a target whose categories are too low. 8 and 9 say a good GPS
 	// position.
 	NIC, NACp uint8
-	Emitter   Emitter
-	Airborne  bool
+	// Category is sent as the emitter category, which it is numbered as.
+	Category position.Category
+	Airborne bool
 }
 
 // Report fields, after the ICD's Traffic Report.
@@ -310,7 +289,7 @@ func reportMessage(id byte, r *Report) []byte {
 	msg[14] = byte(speed >> nibbleBit) //nolint:gosec // 12 bits
 	msg[15] = byte(speed&nibble)<<nibbleBit | byte(vs>>byteBits)
 	msg[16] = byte(vs & byteMask)
-	msg[18] = byte(r.Emitter)
+	msg[18] = byte(r.Category)
 	copy(msg[19:], callsign(r.Callsign))
 	// msg[27]: emergency/priority code 0, spare.
 
@@ -379,18 +358,7 @@ func verticalSpeed(fpm float64) uint16 {
 // callsign is s as the reports send it, see Report.Callsign.
 func callsign(s string) []byte {
 	out := []byte(strings.Repeat(" ", callsignLen))
-	n := 0
-
-	for _, c := range strings.ToUpper(s) {
-		if n == callsignLen {
-			break
-		}
-
-		if c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' {
-			out[n] = byte(c) //nolint:gosec // ASCII
-			n++
-		}
-	}
+	copy(out, ident.Code(s, callsignLen))
 
 	return out
 }

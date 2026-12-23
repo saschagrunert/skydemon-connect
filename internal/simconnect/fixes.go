@@ -2,7 +2,6 @@ package simconnect
 
 import (
 	"encoding/binary"
-	"fmt"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simfixes"
@@ -23,8 +22,8 @@ const (
 	recvNDBList      = 20 // SIMCONNECT_RECV_ID_NDB_LIST
 	recvWaypointList = 21 // SIMCONNECT_RECV_ID_WAYPOINT_LIST
 
-	// SIMCONNECT_FACILITY_LIST_TYPE_WAYPOINT, _NDB and _VOR; _AIRPORT is
-	// 0.
+	// SIMCONNECT_FACILITY_LIST_TYPE_AIRPORT, _WAYPOINT, _NDB and _VOR.
+	listTypeAirport  = 0
 	listTypeWaypoint = 1
 	listTypeNDB      = 2
 	listTypeVOR      = 3
@@ -54,12 +53,10 @@ const (
 	maxFixPackets = 1 << 16
 )
 
-// fixKind is the listKind of a list of fixes, which also tells its kind
-// and its SIMCONNECT_FACILITY_LIST_TYPE.
+// fixKind is the listKind of a list of fixes, which also tells its kind.
 type fixKind interface {
 	listKind[simfixes.Fix]
 	kind() simfixes.Kind
-	listType() uint32
 }
 
 // waypointKind, vorKind and ndbKind are the fixKinds of the lists.
@@ -69,6 +66,7 @@ type (
 	ndbKind      struct{}
 )
 
+func (waypointKind) name() string        { return simfixes.Waypoint.String() }
 func (waypointKind) firstID() uint32     { return waypointsRequestID }
 func (waypointKind) maxPackets() uint32  { return maxFixPackets }
 func (waypointKind) size() int           { return airportSize + waypointTail }
@@ -84,6 +82,7 @@ func (waypointKind) read(el []byte) (simfixes.Fix, bool) {
 	return readFix(el, simfixes.Waypoint, waypointTail)
 }
 
+func (vorKind) name() string        { return simfixes.VOR.String() }
 func (vorKind) firstID() uint32     { return vorsRequestID }
 func (vorKind) maxPackets() uint32  { return maxFixPackets }
 func (vorKind) size() int           { return airportSize + vorTail }
@@ -93,6 +92,7 @@ func (vorKind) listType() uint32    { return listTypeVOR }
 
 func (vorKind) whole(list []simfixes.Fix) bool { return simfixes.IsWhole(simfixes.VOR, len(list)) }
 
+func (ndbKind) name() string        { return simfixes.NDB.String() }
 func (ndbKind) firstID() uint32     { return ndbsRequestID }
 func (ndbKind) maxPackets() uint32  { return maxFixPackets }
 func (ndbKind) size() int           { return airportSize + ndbTail }
@@ -159,63 +159,12 @@ func (f *fixLists) again(now time.Time) {
 	f.ndbs.again(now)
 }
 
-// fixesTick asks for the lists of fixes as airportsTick asks for the
-// airports, each on its own: one that fails isn't asked for again in the
-// session, the others are.
-func fixesTick(c conn, d *dispatcher) {
-	if d.h.Fixes == nil || !d.connected {
-		return
-	}
-
-	askFixes(c, d, &d.fixes.waypoints)
-	askFixes(c, d, &d.fixes.vors)
-	askFixes(c, d, &d.fixes.ndbs)
-}
-
-// askFixes asks for the list of st, unless asked, see fixesTick.
-func askFixes[K fixKind](c conn, d *dispatcher, st *listState[simfixes.Fix, K]) {
-	var kind K
-
-	st.retryLost(time.Now())
-
-	if st.asked || st.failed {
-		return
-	}
-
-	err := c.requestFixes(kind.listType(), st.nextID())
-	if err != nil {
-		d.log.Printf("simconnect: no %ss: %v", kind.kind(), err)
-
-		st.failed = true
-
-		return
-	}
-
-	d.sends.record(c, fmt.Sprintf("request %ss", kind.kind()))
-	st.ask(time.Now())
-}
-
 // fixList handles a packet of st's list, and hands on the whole list to
-// Fixes once it came, see answer.
+// Fixes once it came, see takeList.
 func fixList[K fixKind](d *dispatcher, st *listState[simfixes.Fix, K], buf []byte) {
 	var kind K
 
-	all := st.add(buf, time.Now())
-
-	switch {
-	case all == nil || d.h.Fixes == nil:
-	case len(all) > 0:
-		d.log.Printf("simconnect: %d %ss", len(all), kind.kind())
+	if all := takeList(d, st, buf); all != nil && d.h.Fixes != nil {
 		d.h.Fixes(kind.kind(), all)
-	case !st.emptyLogged:
-		st.emptyLogged = true
-
-		size := "no elements"
-		if st.size > 0 {
-			size = fmt.Sprintf("element size %d", st.size)
-		}
-
-		d.log.Printf("simconnect: %s list of %d packets gave 0 %ss (%s)",
-			kind.kind(), st.outOf, kind.kind(), size)
 	}
 }

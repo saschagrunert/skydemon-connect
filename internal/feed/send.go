@@ -47,48 +47,22 @@ func (f *Feed) Run(ctx context.Context) {
 	}
 }
 
-// forgottenLocked notes keys as forgotten, at a new gen, see forgotten,
-// with f.mu held; forget forgets their errors then.
-func (f *Feed) forgottenLocked(keys []string) {
-	f.gen++
-	for _, k := range keys {
-		f.forgotten[k] = f.gen
-	}
-}
-
-// forget forgets the errors of keys, which forgottenLocked noted, without
-// f.mu held: errs.Forget may log, which mustn't hold up the senders.
+// forget forgets the errors of keys, without f.mu held: errs.Forget may
+// log, which mustn't hold up the senders.
 func (f *Feed) forget(keys []string) {
 	for _, k := range keys {
 		f.errs.Forget(k)
 	}
 }
 
-// pruneLocked drops what forgotten holds of the targets no longer sent
-// to, which would otherwise pile up over a long session of changing
-// networks: only sendUDP reports them, one call at a time, so that once
-// it begins again, no outcome of a send before is still to come.
-func (f *Feed) pruneLocked() {
-	// Besides the targets', keyUDP.
-	if len(f.forgotten) <= len(f.keys)+1 {
-		return
-	}
-
-	for k := range f.forgotten {
-		if k != keyUDP && !slices.Contains(f.keys, k) {
-			delete(f.forgotten, k)
-		}
-	}
-}
-
-// report reports err for key, of a send begun at gen. A key forgotten
-// since is forgotten again: the outcome is of before. Nothing was, while
-// gen is still the feed's, which saves looking up the key on every send.
-func (f *Feed) report(key string, gen uint64, err error) {
+// report reports err for key, of a send begun at lives. One begun before
+// the outputs were judged afresh, or of a target no longer sent to, is
+// forgotten again, so that it doesn't bring the key back as it was.
+func (f *Feed) report(key string, lives uint64, err error) {
 	f.errs.Report(key, err)
 
 	f.mu.Lock()
-	late := f.gen > gen && f.forgotten[key] > gen
+	late := f.lives != lives || key != keyUDP && !slices.Contains(f.keys, key)
 	f.mu.Unlock()
 
 	if late {
@@ -113,8 +87,7 @@ func (f *Feed) sendUDP(s position.Sample) {
 	gps, att := buf[:n], buf[n:]
 
 	f.mu.Lock()
-	dests, keys, gen := f.targets, f.keys, f.gen
-	f.pruneLocked()
+	dests, keys, lives := f.targets, f.keys, f.lives
 	f.mu.Unlock()
 
 	for i, t := range dests {
@@ -123,7 +96,7 @@ func (f *Feed) sendUDP(s position.Sample) {
 			_, err = f.out.UDP.WriteToUDPAddrPort(att, t)
 		}
 
-		f.report(keys[i], gen, err)
+		f.report(keys[i], lives, err)
 	}
 
 	var none error
@@ -131,5 +104,5 @@ func (f *Feed) sendUDP(s position.Sample) {
 		none = errNoTargets
 	}
 
-	f.report(keyUDP, gen, none)
+	f.report(keyUDP, lives, none)
 }

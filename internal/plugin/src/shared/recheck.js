@@ -178,40 +178,27 @@
      * @param {string} not
      */
     leftLate(s, got, not) {
-      const what = "[SkyDemonConnect] cockpit set-up: " + s.label;
       const text = stepText(s, got);
+      let left = "";
       if (this.flipped(s)) {
-        console.log(
-          what +
-            " at " +
-            text +
-            ", flipped after it was set: left as the pilot's",
-        );
-        return true;
-      }
-      if (!this.setup.isOwn(s.key, got)) {
+        left =
+          " at " + text + ", flipped after it was set: left as the pilot's";
+      } else if (!this.setup.isOwn(s.key, got)) {
         // Neither the aircraft's before nor one it put back: maybe the
         // pilot's, tuned since, so not set again, nor said.
-        console.log(
-          what +
-            " changed to " +
-            text +
-            " after it was set, not set again: not the aircraft's own, maybe the pilot's",
-        );
-        return true;
-      }
-      if (not) {
+        left =
+          " changed to " +
+          text +
+          " after it was set, not set again: not the aircraft's own, maybe the pilot's";
+      } else if (not) {
         // As the pilot may have changed it: not said as not taken.
-        console.log(
-          what +
-            " went back to " +
-            text +
-            " after it was set, not set again: " +
-            not,
-        );
-        return true;
+        left =
+          " went back to " + text + " after it was set, not set again: " + not;
       }
-      return false;
+      if (left) {
+        console.log("[SkyDemonConnect] cockpit set-up: " + s.label + left);
+      }
+      return !!left;
     }
 
     /**
@@ -252,22 +239,31 @@
     }
 
     /**
-     * Reads s, which went back and was set again, see readSet, once more,
-     * and says whether it is taken now.
+     * Reads s, which went back and was set again, see readSet, or missed,
+     * not taken at first, see readMissed, once more, and says whether it is
+     * taken now.
      * @param {SetupStep} s
+     * @param {boolean} missed
      */
-    readSetAgain(s) {
+    readAgain(s, missed) {
       const got = setupVar(s.key);
       const back = stepText(s, /** @type {number} */ (s.back));
       const now = takenLine(s, got);
-      if (now || stillSet(s, got)) {
+      if (now || (!missed && stillSet(s, got))) {
         // Of the last set again only, e.g. the first read again's. As the
         // aircraft took it now, e.g. rounded, see takenLine, not as shown
         // before, e.g. changed meanwhile: also in the summary.
         s.result = "set";
         s.got = got;
-        const why = " (set again after it changed to " + back + ")";
-        this.say(s, knobLine(s, now || s.line, why), false);
+        const why = missed
+          ? "the aircraft didn't take it at first"
+          : "it changed to " + back;
+        const line = knobLine(
+          s,
+          now || s.line,
+          " (set again after " + why + ")",
+        );
+        this.say(s, line, false);
         return;
       }
       if (this.keeps(s, got)) {
@@ -276,64 +272,27 @@
       const between = leftBetween(s, got);
       s.result = "not";
       s.got = got;
+      const went = missed
+        ? " not taken at first"
+        : " went back to " + back + " after it was set";
       if (between) {
+        const line = s.label + went + "; set again, " + between + heldNote(s);
+        this.say(s, line, true);
+      } else if (!missed) {
         this.say(
           s,
           s.label +
             " went back to " +
-            back +
-            " after it was set; set again, " +
-            between +
+            stepText(s, got) +
+            " after it was set, also when set again: the aircraft's " +
+            s.keeper +
+            " keeps its own" +
             heldNote(s),
           true,
         );
-        return;
-      }
-      this.say(
-        s,
-        s.label +
-          " went back to " +
-          stepText(s, got) +
-          " after it was set, also when set again: the aircraft's " +
-          s.keeper +
-          " keeps its own" +
-          heldNote(s),
-        true,
-      );
-    }
-
-    /**
-     * Reads s, not taken at first and set again, see readMissed, once
-     * more, and says whether it is taken now.
-     * @param {SetupStep} s
-     */
-    readMissedAgain(s) {
-      const got = setupVar(s.key);
-      const taken = takenLine(s, got);
-      if (taken) {
-        s.result = "set";
-        s.got = got;
-        const why = " (set again after the aircraft didn't take it at first)";
-        this.say(s, knobLine(s, taken, why), false);
-        return;
-      }
-      if (this.keeps(s, got)) {
-        return;
-      }
-      const between = leftBetween(s, got);
-      s.result = "not";
-      s.got = got;
-      if (between) {
-        this.say(
-          s,
-          s.label + " not taken at first; set again, " + between + heldNote(s),
-          true,
-        );
-        return;
-      }
-      // Said once, as at the read back, where it was not taken, with or
-      // without heldNote's after it.
-      if (!(s.shown || "").startsWith(s.notTaken)) {
+      } else if (!(s.shown || "").startsWith(s.notTaken)) {
+        // Said once, as at the read back, where it was not taken, with or
+        // without heldNote's after it.
         this.say(s, s.notTaken + heldNote(s), true);
       }
     }

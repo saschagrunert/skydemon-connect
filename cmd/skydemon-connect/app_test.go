@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/appupdate"
 	"github.com/saschagrunert/skydemon-connect/internal/background"
 	"github.com/saschagrunert/skydemon-connect/internal/balloon"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
@@ -435,7 +436,7 @@ func TestStartDemoEndToEnd(t *testing.T) {
 		t.Errorf("first packet %q, %v", buf[:n], err)
 	}
 
-	if got := r.status.destinations(); len(got) != 1 ||
+	if got := destinationsOf(r.feed)(); len(got) != 1 ||
 		got[0] != "UDP: "+conn.LocalAddr().String() {
 		t.Errorf("destinations %q", got)
 	}
@@ -812,11 +813,14 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			// The tray's File on VATSIM, Plan in SimBrief, Route for the
 			// avionics and Save route for MSFS, off with -no-route.
-			if (r.forms.vatsim == nil) != noRoute || (r.forms.simbrief == nil) != noRoute ||
-				(r.forms.useRoute == nil) != noRoute || (r.forms.msfsPlan == nil) != noRoute {
+			updates := appupdate.New(updateConfig(c, "", r.settings, notRunning, testutil.Log(t)))
+
+			opts := trayOptions(c, r, updates, "", "", testutil.Log(t))
+			if (opts.VATSIM == nil) != noRoute || (opts.SimBrief == nil) != noRoute ||
+				(opts.UseRoute == nil) != noRoute || (opts.MSFSPlan == nil) != noRoute {
 				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, avionics %v, MSFS %v", noRoute,
-					r.forms.vatsim != nil, r.forms.simbrief != nil, r.forms.useRoute != nil,
-					r.forms.msfsPlan != nil)
+					opts.VATSIM != nil, opts.SimBrief != nil, opts.UseRoute != nil,
+					opts.MSFSPlan != nil)
 			}
 
 			select {
@@ -1419,7 +1423,7 @@ func TestStartFeedImportsForEFB(t *testing.T) {
 
 	defer r.stop()
 
-	if !<-got || r.forms.window == nil || r.settings.useWindow == nil {
+	if !<-got || r.settings.useWindow == nil {
 		t.Error("no import or window for the EFB app")
 	}
 }
@@ -1444,7 +1448,7 @@ func TestKeyChangedOf(t *testing.T) {
 		t.Errorf("served: %d changes", changes.Load())
 	}
 
-	link.servesOff(noDocumentsLine)
+	link.servesOff()
 
 	if changed() || changes.Load() != 2 {
 		t.Errorf("no namer: %d changes", changes.Load())
@@ -1665,15 +1669,9 @@ func TestNoticesUnreachable(t *testing.T) {
 	}
 
 	links.problems = new(routeProblems)
-	links.server.servesOff(noDocumentsLine)
+	links.server.servesOff()
 
 	if h.Unreachable() {
 		t.Error("unreachable with a server that tells why in the route server's place")
-	}
-
-	links.server.servesOff("")
-
-	if !h.Unreachable() {
-		t.Error("reachable without a route server")
 	}
 }

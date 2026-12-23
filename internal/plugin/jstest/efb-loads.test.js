@@ -3045,7 +3045,7 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   s.setup.waiting = null;
   // The app's own, for a route that waits for the aircraft at its start,
   // with how far away that is, the aircraft's position known.
-  s.waiting = { first: false, start: true };
+  s.waiting = { start: true };
   s.lastId = "r";
   assert.equal(why(), NOT, "no position");
   values["PLANE LATITUDE"] = 50;
@@ -3063,7 +3063,7 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
     later(),
     "The cockpit set-up loads them at the route's start (19 NM away)",
   );
-  s.waiting = { first: false, start: true };
+  s.waiting = { start: true };
   values["PLANE LONGITUDE"] = 7.05;
   assert.equal(
     later(),
@@ -3072,7 +3072,7 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   s.lastId = "older";
   assert.equal(why(), NOT, "another route's wait");
   s.lastId = "r";
-  s.waiting = { first: false, position: true };
+  s.waiting = { position: true };
   assert.equal(why(), NOT, "waiting for the position only");
   s.waiting = null;
 

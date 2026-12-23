@@ -83,20 +83,13 @@ func (c *fakeConn) requestTraffic(request, objectType, radius uint32) error {
 	return c.requestErr
 }
 
-func (c *fakeConn) requestAirports(request uint32) error {
+func (c *fakeConn) requestList(listType, request uint32) error {
 	c.packets++
 
-	if c.onAirports != nil {
+	switch {
+	case listType == listTypeAirport && c.onAirports != nil:
 		return c.onAirports(c, request)
-	}
-
-	return nil
-}
-
-func (c *fakeConn) requestFixes(listType, request uint32) error {
-	c.packets++
-
-	if c.onFixes != nil {
+	case listType != listTypeAirport && c.onFixes != nil:
 		return c.onFixes(c, listType, request)
 	}
 

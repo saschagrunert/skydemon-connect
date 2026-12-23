@@ -6,7 +6,7 @@
      * start, as the position the sim had at first may be one from before
      * the flight: see recheck.
      */
-    offer(route, first) {
+    offer(route) {
       const was = this.waiting;
       this.withdraw();
       this.waiting = null;
@@ -22,7 +22,7 @@
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.
         this.decided(route, "not sent yet, no position");
-        this.waiting = { first, position: true };
+        this.waiting = { position: true };
         this.say("Not sent yet: waiting for the aircraft's position");
         return;
       }
@@ -39,17 +39,17 @@
         return;
       }
 
-      if (savedBefore(route, this.startedAt, first)) {
+      if (savedBefore(route, this.startedAt)) {
         // Saved before the flight: likely one for another day, at the
         // flight's start on the ground no route for it, see countRoute.
         this.decided(route, "saved before the flight, not sent");
-        this.waiting = { first, start: true, savedBefore: true };
+        this.waiting = { start: true, savedBefore: true };
         this.sayNotSent(route);
         return;
       }
 
       this.decided(route, "offered");
-      this.waiting = { first, start: true, notify: true };
+      this.waiting = { start: true, notify: true };
       this.say(this.offerText(route));
       return this.notifyOffer(route);
     }
@@ -124,9 +124,9 @@
       }
       if (
         w.position ||
-        (w.savedBefore && !savedBefore(route, this.startedAt, w.first))
+        (w.savedBefore && !savedBefore(route, this.startedAt))
       ) {
-        this.offer(route, w.first);
+        this.offer(route);
         return;
       }
       if (this.said === NEXT_ROUTE_TEXT && !onGround()) {
@@ -297,8 +297,7 @@
         !this.flewHere(route)
         ? {
             text: swappedText(this.nameOf(route)),
-            warn:
-              this.counts(route) && !savedBefore(route, this.startedAt, false),
+            warn: this.counts(route) && !savedBefore(route, this.startedAt),
           }
         : null;
     }
@@ -601,9 +600,11 @@
         this.counted(auto ? "sent by itself" : "sent with a tap");
         // Its own send sets it up, see sendNow: not again after a move,
         // nor is it sent again at its start, see recheck, or as a lookup
-        // that failed is done, see resend.
-        this.movedSetUp = false;
-        this.turnSetUp = false;
+        // that failed is done, see resend. One tapped away from its start
+        // before, and again now, still sets up there.
+        if (this.setUpThere !== "tap" || this.sentId !== route.id) {
+          this.setUpThere = "";
+        }
         this.waiting = null;
         if (this.resendId === route.id) {
           this.resendId = null;
@@ -754,12 +755,12 @@
         // Tapped as no route for the flight, see sendNewest, away from
         // its start on the ground before the aircraft has flown: the
         // airport was set up anew; the route's own sets up at its start,
-        // see startSetUp, keeping what the pilot changed since, see
+        // see setUpThere, keeping what the pilot changed since, see
         // CockpitSetup.keepOwn. At its start, or flown, as any tap.
         const atItsStart =
           !pending.airport || this.setupFlew() === true || atStart(route);
         if (this.setupFor === route.id && !this.avionics && !atItsStart) {
-          this.startSetUp = route.id;
+          this.setUpThere = "tap";
         }
         if (
           this.setupFor === route.id &&

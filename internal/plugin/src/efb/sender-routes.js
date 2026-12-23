@@ -177,10 +177,14 @@
         );
         // A set-up done before the move starts over, see
         // CockpitSetup.moved: the route sent before sets up at its start
-        // there, also once no longer settling, see movedSetUp, or after
-        // another move, from a place where none ran.
-        this.movedSetUp = this.setup.moved() || this.movedSetUp;
-        this.turnSetUp = false;
+        // there, also once no longer settling, see setUpThere, or after
+        // another move, from a place where none ran. One tapped keeps
+        // its "tap", which another tap that fails doesn't undo, see send.
+        if (this.setup.moved() && this.setUpThere !== "tap") {
+          this.setUpThere = "move";
+        } else if (this.setUpThere === "turnaround") {
+          this.setUpThere = "";
+        }
         this.decidedPos = planePosition();
         this.movePending = true;
         this.countedRoutes.clear();
@@ -194,7 +198,7 @@
       }
       // Not SkyDemonConnect's: a fault of the page's.
       try {
-        this.update(route, avionics, first, settling, answer.reason);
+        this.update(route, avionics, settling, answer.reason);
       } catch (e) {
         logError("route not shown", e);
         if (e && e.stack) {
@@ -240,10 +244,10 @@
             };
           }
           this.notOffered(route);
-          this.turnedElsewhere(route, first);
+          this.turnedElsewhere(route);
         } else if (route && !nearStart(route)) {
           // Sent with a tap, see chose: set up once at its start.
-          this.turnedElsewhere(route, first);
+          this.turnedElsewhere(route);
         }
         if (
           !avionics &&
@@ -331,10 +335,8 @@
       this.noneHere = false;
       this.keptFlown = null;
       this.liftPending = false;
-      this.movedSetUp = false;
-      this.turnSetUp = false;
+      this.setUpThere = "";
       this.movePending = false;
-      this.startSetUp = null;
       this.countedRoutes.clear();
       this.nameSeq++;
       this.canSend.set(false);
@@ -514,7 +516,7 @@
      * not yet offered.
      * @param {ServerRoute | null} route
      */
-    update(route, avionics, first, settling, reason) {
+    update(route, avionics, settling, reason) {
       this.route = route;
       this.setup.refreshWaiting(route);
       this.reason = route ? "" : reason || "";
@@ -527,9 +529,9 @@
       // After a move, with the first answer that tells, see decideMoved.
       if (this.movePending && (route || noneKind(this.reason) !== "wait")) {
         this.movePending = false;
-        this.decideMoved(route, first);
+        this.decideMoved(route);
       } else if (!this.movePending) {
-        this.countRoute(route, first);
+        this.countRoute(route);
       }
       if (route) {
         this.followPlugin(route);
@@ -718,7 +720,7 @@
         return;
       }
       this.lastId = route.id;
-      this.offer(route, first);
+      this.offer(route);
     }
 
     /**
@@ -734,9 +736,9 @@
      * takes Send, should the plugin have given it up.
      * @param {ServerRoute | null} route
      */
-    decideMoved(route, first) {
+    decideMoved(route) {
       if (route && !this.firstFor) {
-        this.firstFor = { id: route.id, first };
+        this.firstFor = route.id;
       }
       this.decide(route, "here");
       if (!route) {
@@ -749,11 +751,7 @@
       const had = this.pluginHad === route.id;
       if (this.sentId !== route.id && !sending && !had) {
         const w = this.waiting;
-        this.waiting = {
-          first: w ? w.first : first,
-          start: true,
-          savedBefore: !!w && !!w.savedBefore,
-        };
+        this.waiting = { start: true, savedBefore: !!w && !!w.savedBefore };
       }
     }
 
@@ -764,24 +762,14 @@
      * @param {ServerRoute} route
      */
     setsUpThere(route) {
-      if (this.sentId !== route.id) {
-        return "";
-      }
-      return this.movedSetUp
-        ? "move"
-        : this.turnSetUp
-          ? "turnaround"
-          : this.startSetUp === route.id
-            ? "tap"
-            : "";
+      return this.sentId === route.id ? this.setUpThere : "";
     }
 
     /**
-     * Sets up route, the newest, sent before the move, see movedSetUp,
-     * or before a turnaround where it didn't count, see turnSetUp, or
-     * with a tap away from its start, see startSetUp, once it counts at
-     * its start where the aircraft is now: as at a start, once, see
-     * armAtStart.
+     * Sets up route, the newest, sent before the move, or before a
+     * turnaround where it didn't count, or with a tap away from its start,
+     * see setUpThere, once it counts at its start where the aircraft is
+     * now: as at a start, once, see armAtStart.
      * @param {ServerRoute} route
      * @param {number} flight
      */
@@ -790,9 +778,7 @@
       if (!kind || !this.counts(route) || !atStart(route)) {
         return;
       }
-      this.movedSetUp = false;
-      this.turnSetUp = false;
-      this.startSetUp = null;
+      this.setUpThere = "";
       this.armAtStart(
         route,
         flight,
@@ -811,13 +797,12 @@
      * before the aircraft has flown since, see countRoute, as after a
      * move, see decideMoved: one not sent waits for its start, see
      * recheck, which sends it; one sent before sets up there, see
-     * turnSetUp. Not one that starts where the flight flown began, see
+     * setUpThere. Not one that starts where the flight flown began, see
      * CockpitSetup.flewFrom, e.g. a circuit, which only a tap sets up,
      * nor one being sent, nor one a route plugin had, which loads it.
      * @param {ServerRoute} route
-     * @param {boolean} first
      */
-    turnedElsewhere(route, first) {
+    turnedElsewhere(route) {
       const sending = !!this.pending && this.pending.id === route.id;
       if (
         sending ||
@@ -827,15 +812,11 @@
         return;
       }
       if (this.sentId === route.id) {
-        this.turnSetUp = true;
+        this.setUpThere = "turnaround";
         return;
       }
       const w = this.waiting;
-      this.waiting = {
-        first: w ? w.first : first,
-        start: true,
-        savedBefore: !!w && !!w.savedBefore,
-      };
+      this.waiting = { start: true, savedBefore: !!w && !!w.savedBefore };
     }
 
     /**
@@ -926,7 +907,7 @@
         // again since the takeoff, unchanged, counts as one saved during
         // the flight, see decide, and is said to be one.
         this.withdraw();
-        this.waiting = { first: false, start: false, notify: true };
+        this.waiting = { start: false, notify: true };
         this.say(
           this.savedSinceLift(route)
             ? OFFERED_TEXT

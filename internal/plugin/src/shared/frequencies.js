@@ -247,7 +247,7 @@
    * FREQS_MAX characters, those that don't fit counted, e.g. "and 4
    * more"; without any, e.g. "EDXY has no COM frequencies in the sim";
    * "" without airport. It tells what the set-up picks from, see
-   * departureCalls and departureAtis.
+   * departureCalls and airportAtis.
    */
   function frequencyList(airport) {
     const kinds = /** @type {Record<string, unknown>} */ (

@@ -137,15 +137,11 @@ func (s *Server) logRouteToldLocked(
 		key = told.id + "\n" + told.state + "\n" + told.text
 	}
 
-	logIt, until := s.once.changed(&s.once.pluginRoute, key, now)
-	if logIt {
-		text := RouteStates()[told.state]
-		if told.text != "" {
-			text += ": " + told.text
-		}
-
-		s.log.Printf("route: %s on %s", client, s.routeByIDLocked(told.id, text))
+	text := RouteStates()[told.state]
+	if told.text != "" {
+		text += ": " + told.text
 	}
 
-	s.logCapped("what "+client+" did with the route", maxSetupStates, until)
+	s.logChangedf(&s.once.pluginRoute, key, now, "what "+client+" did with the route",
+		"%s on %s", client, s.routeByIDLocked(told.id, text))
 }

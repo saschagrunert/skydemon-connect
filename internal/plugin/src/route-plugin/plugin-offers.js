@@ -114,8 +114,6 @@
       if (route) {
         this.noteRoute(route);
       }
-      const first = this.first;
-      this.first = false;
       // Moved on the ground far beyond a taxi, not flown: as at a start,
       // the set-up starts over, and which route counts is decided anew,
       // with this answer or the first after it that tells, see
@@ -168,7 +166,7 @@
             await this.decideMoved(route, flight, restarted);
           }
           this.loadWanted(answer.wanted, route);
-          await this.takeNewest(route, first);
+          await this.takeNewest(route);
           await this.turnaroundRearm(route, flight);
         } catch (e) {
           this.pending = null;
@@ -252,18 +250,17 @@
     }
 
     /**
-     * Takes route, the newest, as an answer brings it, first the flight's
-     * first: loads it again where the avionics emptied it, see refill,
-     * offers it if new, see isNew, else asks about it again or takes it
-     * again while it waits, see askAgain and recheck.
+     * Takes route, the newest, as an answer brings it: loads it again
+     * where the avionics emptied it, see refill, offers it if new, see
+     * isNew, else asks about it again or takes it again while it waits,
+     * see askAgain and recheck.
      * @param {ServerRoute} route
-     * @param {boolean | undefined} first
      */
-    async takeNewest(route, first) {
+    async takeNewest(route) {
       this.refill(route);
       if (this.isNew(route)) {
         this.lastId = route.id;
-        await this.offer(route, first);
+        await this.offer(route);
       } else if (!this.askAgain(route)) {
         await this.recheck(route);
       }
@@ -678,7 +675,7 @@
         );
         return;
       }
-      await this.offer(route, false);
+      await this.offer(route);
     }
 
     /**
@@ -1056,7 +1053,7 @@
      * flight: see recheck.
      * @param {ServerRoute} route
      */
-    async offer(route, first) {
+    async offer(route) {
       const flight = this.flight;
       this.waiting = null;
       this.elsewhere = null;
@@ -1137,7 +1134,7 @@
       if (!positionKnown()) {
         // E.g. as the flight is still being placed.
         this.decided(route, "not offered yet, no position");
-        this.waiting = { first, forStart: false };
+        this.waiting = { forStart: false };
         return;
       }
 
@@ -1187,7 +1184,7 @@
         return;
       }
       const name = this.nameOf(route);
-      if (savedBefore(route, this.startedAt, first)) {
+      if (savedBefore(route, this.startedAt)) {
         // Saved again, even unchanged, it is offered: see isNew.
         this.failedSave = saveOf(route);
         this.tellsNotLoaded(route, "old");
@@ -1203,11 +1200,11 @@
         // flight's start on the ground, no route for it: the airport
         // where the aircraft stands sets up instead.
         this.decided(route, "saved before the flight, not offered");
-        this.waiting = { first, forStart: true };
+        this.waiting = { forStart: true };
         const nm = nmText(distanceFromStart(route));
         if (
           route.id === this.firstRoute &&
-          startsElsewhere(route, this.startedAt, first, this.seen)
+          startsElsewhere(route, this.startedAt, this.seen)
         ) {
           this.noRoute(route, flight);
           return;
@@ -1244,7 +1241,7 @@
       }
       this.setupFor = null;
       if (onGround() && this.setupFlew() === false) {
-        this.waiting = { first: false, forStart: true, asked: true };
+        this.waiting = { forStart: true, asked: true };
       }
       this.failedSave = save;
       this.tells(route, "loaded", this.loaded.text);
@@ -1271,7 +1268,7 @@
     askOrDefer(route, why, forLoad) {
       this.askTaken();
       if (onGround() && !atStart(route)) {
-        this.waiting = { first: false, forStart: true, asked: true };
+        this.waiting = { forStart: true, asked: true };
       }
       if (this.dialogBusy()) {
         this.defer(route, forLoad);
@@ -1340,25 +1337,27 @@
      * G3X Touch ask in a dialog of their own, see dialogAsker.
      */
     dialogBusy() {
-      const views = this.binder.viewService;
-      const key = views && views.activeViewKey;
-      const active = views && views.activeView;
+      const input = this.dialogShows();
+      return input !== undefined && input !== this.dialogInput;
+    }
+
+    /**
+     * The input of the G1000's MessageDialog where it is the view shown,
+     * undefined where it isn't, or the view service doesn't tell.
+     */
+    dialogShows() {
+      const { activeViewKey: key, activeView } = this.binder.viewService || {};
       if (
-        !key ||
-        typeof key.get !== "function" ||
-        key.get() !== G1000_DIALOG ||
-        !active ||
-        typeof active.get !== "function"
+        !gettable(key) ||
+        !gettable(activeView) ||
+        key.get() !== G1000_DIALOG
       ) {
-        return false;
+        return undefined;
       }
-      const dialog = active.get();
-      const input = dialog && dialog.inputData;
-      return (
-        !!input &&
-        typeof input.get === "function" &&
-        input.get() !== this.dialogInput
-      );
+      const dialog = activeView.get();
+      return dialog && gettable(dialog.inputData)
+        ? dialog.inputData.get()
+        : undefined;
     }
 
     /**
@@ -1387,26 +1386,10 @@
         return;
       }
       const views = this.binder.viewService;
-      const key = views && views.activeViewKey;
-      const active = views && views.activeView;
       if (
         !this.dialogInput ||
-        !views ||
-        typeof views.closeActiveView !== "function" ||
-        !key ||
-        typeof key.get !== "function" ||
-        key.get() !== G1000_DIALOG ||
-        !active ||
-        typeof active.get !== "function"
-      ) {
-        return;
-      }
-      const dialog = active.get();
-      const input = dialog && dialog.inputData;
-      if (
-        !input ||
-        typeof input.get !== "function" ||
-        input.get() !== this.dialogInput
+        this.dialogShows() !== this.dialogInput ||
+        typeof views.closeActiveView !== "function"
       ) {
         return;
       }
@@ -1488,7 +1471,7 @@
         return;
       }
       if (!w.forStart) {
-        await this.offer(route, w.first);
+        await this.offer(route);
       } else if (this.setupFlew() !== false) {
         // It would load as the aircraft lands at its start.
         this.waiting = null;

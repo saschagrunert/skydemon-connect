@@ -193,25 +193,6 @@ func ReadXML(b []byte, read func(dec *xml.Decoder) error) error {
 	return err
 }
 
-// NewXMLDecoder is a decoder of the XML document r, also one declared in
-// Windows-1252 or ISO-8859-1, see xmlReader, for a caller that reads only
-// its first tokens as they come: unlike ReadXML, it doesn't read one in
-// UTF-16, or with a byte order mark, see HasXMLMark, nor one that says
-// nothing of its encoding in the ANSI code page.
-func NewXMLDecoder(r io.Reader) *xml.Decoder {
-	dec := xml.NewDecoder(r)
-	dec.CharsetReader = xmlReader
-
-	return dec
-}
-
-// HasXMLMark reports whether start, the start of an XML document, has a
-// byte order mark, or is UTF-16 without one: ReadXML reads such a one
-// rather than NewXMLDecoder.
-func HasXMLMark(start []byte) bool {
-	return bytes.HasPrefix(start, []byte(UTF8BOM)) || IsUTF16(start)
-}
-
 // readXML calls read with a decoder of b, as ReadXML does at first, and
 // reports whether b said it is in another encoding than UTF-8 or ASCII,
 // which are read as UTF-8, see passThrough. With asUTF8 b is UTF-8

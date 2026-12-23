@@ -31,15 +31,11 @@ func TestTrayOptions(t *testing.T) {
 	c := flags(t, "-auto", "-udp", "127.0.0.1:49002")
 	l := testutil.Log(t)
 	quit := make(chan struct{})
-	form := func(int, string, func(string, bool)) {}
+	links := testLinks(t, nil)
 	r := &running{
-		feed:  feed.New(feed.Outputs{}, l),
-		quit:  quit,
-		forms: runningForms{simbrief: form, useRoute: form, window: func(func(string, bool)) {}},
-		status: runningStatus{
-			destinations:    func() []string { return nil },
-			pluginInstalled: func() bool { return false },
-		},
+		feed:     feed.New(feed.Outputs{}, l),
+		quit:     quit,
+		links:    &links,
 		settings: newLiveSettings(c, t.TempDir(), l),
 	}
 
@@ -52,7 +48,7 @@ func TestTrayOptions(t *testing.T) {
 		opts.LogPath != "x.log" || opts.Help == nil || opts.Window == nil ||
 		opts.Settings == nil || opts.Destinations == nil ||
 		opts.Restart == nil ||
-		opts.PluginInstalled == nil || opts.VATSIM != nil ||
+		opts.PluginInstalled == nil || opts.VATSIM == nil ||
 		opts.SimBrief == nil || opts.UseRoute == nil ||
 		opts.CheckUpdates == nil || opts.Greeting == nil || len(opts.Balloons) != 1 ||
 		opts.Quiet == nil ||

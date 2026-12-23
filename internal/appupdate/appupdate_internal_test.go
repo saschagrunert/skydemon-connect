@@ -190,7 +190,7 @@ func testUpdate(
 			MSFSPoll: 250 * time.Millisecond,
 		},
 	})
-	a.self = "v1.0.0"
+	a.cfg.Version = "v1.0.0"
 	pub, _ := testKey().Public().(ed25519.PublicKey)
 	a.keys = &update.Keys{Stable: pub}
 
@@ -211,7 +211,7 @@ type testChannel struct {
 // before its updater is made.
 func useChannel(a *Updates) *testChannel {
 	c := new(testChannel)
-	a.readChannel = c.read
+	a.cfg.Channel = c.read
 
 	return c
 }
@@ -264,11 +264,11 @@ func TestInstallRestart(t *testing.T) {
 	// files and the journal.
 	synctest.Test(t, func(t *testing.T) {
 		started, logs := testUpdate(t, dir, s)
-		started.self = "v1.1.0"
+		started.cfg.Version = "v1.1.0"
 
 		var opened []string
 
-		started.open = func(url string) error {
+		started.cfg.Open = func(url string) error {
 			opened = append(opened, url)
 
 			return nil
@@ -385,7 +385,7 @@ func TestInstallSwapFails(t *testing.T) {
 		// swap's check of the staged files fails before it moves any, see
 		// update.SwapStaged; a swap that fails midway and puts back what
 		// it moved is the update package's test.
-		a.swap = func(dir string, staged *update.Staged, j *update.Journal) error {
+		a.cfg.Swap = func(dir string, staged *update.Staged, j *update.Journal) error {
 			err := os.Remove(filepath.Join(staged.Dir, "SkyDemonConnect.exe"))
 			if err != nil {
 				t.Fatal(err)
@@ -601,7 +601,7 @@ func TestInstallSwapUndoHeld(t *testing.T) {
 		s := &starts{dir: dir}
 		a, out := testUpdate(t, dir, s)
 
-		a.swap = func(dir string, _ *update.Staged, j *update.Journal) error {
+		a.cfg.Swap = func(dir string, _ *update.Staged, j *update.Journal) error {
 			err := os.Rename(filepath.Join(dir, "SimConnect.dll"),
 				filepath.Join(dir, "SimConnect.dll.old"))
 			if err != nil {
@@ -900,11 +900,11 @@ func (s *appSource) Fetch(_ context.Context, a update.Asset, _ int64) ([]byte, e
 func notDueWithoutOwner(t *testing.T, a *Updates, out *testutil.Buffer) {
 	t.Helper()
 
-	owner := a.owner
-	a.owner = func() (update.Owner, error) { return update.Owner{}, errNoStart }
+	owner := a.cfg.Owner
+	a.cfg.Owner = func() (update.Owner, error) { return update.Owner{}, errNoStart }
 	a.installing.Store(false)
 
-	defer func() { a.owner = owner }()
+	defer func() { a.cfg.Owner = owner }()
 
 	for range 2 {
 		if a.Due() || a.installing.Load() {
@@ -938,8 +938,8 @@ func TestUpdatesChannel(t *testing.T) {
 
 		var running, connected bool
 
-		a.running = func() bool { return running }
-		a.connected = func() bool { return connected }
+		a.cfg.Running = func() bool { return running }
+		a.cfg.Connected = func() bool { return connected }
 		channel := useChannel(a)
 		a.u = a.updater(newAppSource(t))
 
@@ -974,7 +974,7 @@ func TestUpdatesChannel(t *testing.T) {
 			{false, false, true, false},
 			{false, false, false, true},
 		} {
-			running, connected, a.auto = tc.running, tc.connected, tc.auto
+			running, connected, a.cfg.Auto = tc.running, tc.connected, tc.auto
 
 			if got := a.Due(); got != tc.want || a.installing.Load() != tc.want {
 				t.Errorf("%+v: due %v", tc, got)
@@ -1054,7 +1054,7 @@ func TestDownloadedNotice(t *testing.T) {
 	for _, running := range []bool{true, false} {
 		synctest.Test(t, func(t *testing.T) {
 			a, _ := testUpdate(t, t.TempDir(), &starts{})
-			a.running = func() bool { return running }
+			a.cfg.Running = func() bool { return running }
 			a.u = a.updater(newAppSource(t))
 
 			a.Run()
@@ -1266,9 +1266,9 @@ func TestFinishRestart(t *testing.T) {
 				stagedUpdate(t, a)
 			}
 
-			a.running = func() bool { return tc.msfs }
-			a.msfsClosed = func() bool { return tc.closed }
-			a.release = func() { order = append(order, "release") }
+			a.cfg.Running = func() bool { return tc.msfs }
+			a.cfg.MSFSClosed = func() bool { return tc.closed }
+			a.cfg.Release = func() { order = append(order, "release") }
 			a.ended.Store(tc.ends)
 
 			a.RestartAtEnd()
@@ -1302,14 +1302,14 @@ func TestFinishRestartFails(t *testing.T) {
 
 		var order []string
 
-		a.start = func(exe string, args []string) (update.Child, error) {
+		a.cfg.Start = func(exe string, args []string) (update.Child, error) {
 			if fails {
 				return nil, fs.ErrNotExist
 			}
 
 			return s.start(exe, args)
 		}
-		a.showError = func(text string) { order = append(order, text) }
+		a.cfg.ShowError = func(text string) { order = append(order, text) }
 
 		a.RestartAtEnd()
 		a.Finish(func() {}, func() (*log.Logger, func()) {
@@ -1363,7 +1363,7 @@ func TestFinishChecksStuck(t *testing.T) {
 				why = "update: the update's checks didn't stop, so v1.1.0 is installed later"
 			}
 
-			if got == auto || time.Since(start) != a.waits.Checks ||
+			if got == auto || time.Since(start) != a.cfg.Waits.Checks ||
 				testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" ||
 				!strings.Contains(out.String(), "gave up waiting for the update's checks") ||
 				!strings.Contains(out.String(), why) {
@@ -1449,8 +1449,8 @@ func TestFinishWaitsForMSFS(t *testing.T) {
 			stagedUpdate(t, a)
 
 			start := time.Now()
-			a.running = func() bool { return !tc.closes || time.Since(start) < msfsExitWait/2 }
-			a.msfsClosed = func() bool { return tc.closed }
+			a.cfg.Running = func() bool { return !tc.closes || time.Since(start) < msfsExitWait/2 }
+			a.cfg.MSFSClosed = func() bool { return tc.closed }
 
 			got := a.Finish(func() {}, reopenTo(a))
 
@@ -1481,14 +1481,14 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 		stagedUpdate(t, a)
 
 		start := time.Now()
-		a.running = func() bool {
+		a.cfg.Running = func() bool {
 			if time.Since(start) >= time.Second {
 				a.EndSession()
 			}
 
 			return time.Since(start) < 2*time.Second
 		}
-		a.msfsClosed = func() bool { return true }
+		a.cfg.MSFSClosed = func() bool { return true }
 
 		got := a.Finish(func() {}, reopenTo(a))
 
@@ -1506,9 +1506,9 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 		stagedUpdate(t, a)
 
 		start := time.Now()
-		a.running = func() bool { return true }
-		a.msfsClosed = func() bool { return true }
-		a.msfsGone = func() bool { return true }
+		a.cfg.Running = func() bool { return true }
+		a.cfg.MSFSClosed = func() bool { return true }
+		a.cfg.MSFSGone = func() bool { return true }
 
 		if got := a.Finish(func() {}, reopenTo(a)); got || time.Since(start) != 0 {
 			t.Errorf("waited again: finished %v after %v\n%s", got, time.Since(start), out)
@@ -1524,12 +1524,12 @@ func TestFinishSessionEndsInWait(t *testing.T) {
 
 		stagedUpdate(t, a)
 
-		a.running = func() bool {
+		a.cfg.Running = func() bool {
 			a.EndSession()
 
 			return false
 		}
-		a.msfsClosed = func() bool { return true }
+		a.cfg.MSFSClosed = func() bool { return true }
 
 		got := a.Finish(func() {}, reopenTo(a))
 		if got || len(s.args) != 0 || testutil.ReadFile(t, dir, "SkyDemonConnect.exe") == "MZ new" {
@@ -1655,7 +1655,7 @@ func TestFinishNoneAfterAll(t *testing.T) {
 			if msfs {
 				stagedUpdate(t, a)
 
-				a.running = func() bool { return true }
+				a.cfg.Running = func() bool { return true }
 			} else {
 				a.u = a.updater(newAppSource(t))
 			}
@@ -1690,7 +1690,7 @@ func TestReleaseBeforeStart(t *testing.T) {
 	}}
 	a, _ := testUpdate(t, dir, s)
 
-	a.release = func() { order = append(order, "release") }
+	a.cfg.Release = func() { order = append(order, "release") }
 
 	a.install(staged, true, logs(a, nil))
 
@@ -1897,8 +1897,8 @@ func TestInstallConfirmedLate(t *testing.T) {
 		}}
 		a, out := testUpdate(t, dir, s)
 
-		start := a.start
-		a.start = func(exe string, args []string) (update.Child, error) {
+		start := a.cfg.Start
+		a.cfg.Start = func(exe string, args []string) (update.Child, error) {
 			c, err := start(exe, args)
 
 			return &confirmingKill{Child: c, dir: dir}, err
@@ -1946,7 +1946,7 @@ func TestInstallNoRetake(t *testing.T) {
 			s := &starts{dir: dir, act: func(_ string, _ []string, c *fakeChild) { close(c.done) }}
 			a, out := testUpdate(t, dir, s)
 
-			a.retake = func() error { return held }
+			a.cfg.Retake = func() error { return held }
 
 			a.install(staged, true, logs(a, nil))
 
@@ -1977,8 +1977,8 @@ func TestUndoHoldsMutex(t *testing.T) {
 		}}
 		a, _ := testUpdate(t, dir, s)
 
-		a.release = func() { order = append(order, "release") }
-		a.retake = func() error {
+		a.cfg.Release = func() { order = append(order, "release") }
+		a.cfg.Retake = func() error {
 			order = append(order, "retake")
 
 			return nil
@@ -2055,7 +2055,7 @@ func TestInstallGiveWay(t *testing.T) {
 		confirmAndEnd(dir, args, c)
 	}}
 	a, installed := testUpdate(t, dir, s)
-	a.owner = func() (update.Owner, error) { return installer, nil }
+	a.cfg.Owner = func() (update.Owner, error) { return installer, nil }
 
 	a.install(staged, true, logs(a, nil))
 
@@ -2096,8 +2096,8 @@ func TestStartAgainFails(t *testing.T) {
 	t.Parallel()
 
 	a, _ := testUpdate(t, t.TempDir(), &starts{})
-	a.start = update.StartChild
-	a.exe = filepath.Join(t.TempDir(), "missing.exe")
+	a.cfg.Start = update.StartChild
+	a.cfg.Exe = filepath.Join(t.TempDir(), "missing.exe")
 
 	l, out := testutil.Logger()
 	closed := 0

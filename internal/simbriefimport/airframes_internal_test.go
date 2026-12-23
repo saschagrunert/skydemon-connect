@@ -203,7 +203,7 @@ func TestAirframesLeftAlone(t *testing.T) {
 	a.Note(airframePlan("ABCDEFGHIJK", "123456_1582090020", "C182"), pilot)
 	a.Note(&simbrief.Plan{Registration: "D-EXXX", AircraftType: "C182"}, pilot)
 
-	if got := a.file.get(dir, l).Airframes; len(got) != 0 {
+	if got := a.file.use(dir, l, nil).Airframes; len(got) != 0 {
 		t.Errorf("kept %+v", got)
 	}
 
@@ -525,37 +525,53 @@ func TestAirframesFlush(t *testing.T) {
 			t.Errorf("%s flushed: %+v, want %s", reg, got, want)
 		}
 	}
+
+	// Without any noted, the file isn't read as the app ends.
+	testutil.WriteFile(t, filepath.Join(dir, AirframesFile), "{")
+
+	quiet, buf := testutil.Logger()
+	NewAirframes(dir, quiet).Flush()
+
+	if buf.String() != "" {
+		t.Errorf("read without any noted: %s", buf)
+	}
 }
 
 // One that couldn't be written is logged, kept all the same, and written
-// at the next Note, the same as the newest too.
+// at the next Note, the same as the newest too, or the next Of.
 func TestAirframesNotWritten(t *testing.T) {
 	t.Parallel()
 
-	dir := filepath.Join(t.TempDir(), "app")
 	pilot := sbUser(t, "pilot")
+	plan := airframePlan("D-EXXX", "1_1", "")
 
-	l, buf := testutil.Logger()
-	a := NewAirframes(dir, l)
+	for name, next := range map[string]func(*Airframes){
+		"Note": func(a *Airframes) { a.Note(plan, pilot) },
+		"Of":   func(a *Airframes) { a.Of("D-EXXX", pilot) },
+	} {
+		dir := filepath.Join(t.TempDir(), "app")
+		l, buf := testutil.Logger()
+		a := NewAirframes(dir, l)
 
-	// Read as none, before a file is where the folder should be.
-	if got := a.Of("D-EXXX", pilot); got != nil {
-		t.Fatalf("before: %+v", got)
-	}
+		// Read as none, before a file is where the folder should be.
+		if got := a.Of("D-EXXX", pilot); got != nil {
+			t.Fatalf("before: %+v", got)
+		}
 
-	testutil.WriteFile(t, dir, "")
-	a.Note(airframePlan("D-EXXX", "1_1", ""), pilot)
+		testutil.WriteFile(t, dir, "")
+		a.Note(plan, pilot)
 
-	if got := newest(a, "D-EXXX", pilot); got.ID != "1_1" ||
-		!strings.Contains(buf.String(), "couldn't note the SimBrief airframe") {
-		t.Errorf("unwritable: %+v, log %q", got, buf.String())
-	}
+		if got := newest(a, "D-EXXX", pilot); got.ID != "1_1" ||
+			!strings.Contains(buf.String(), "couldn't note the SimBrief airframe") {
+			t.Errorf("unwritable: %+v, log %q", got, buf.String())
+		}
 
-	removeAll(t, dir)
-	a.Note(airframePlan("D-EXXX", "1_1", ""), pilot)
+		removeAll(t, dir)
+		next(a)
 
-	if got := newest(NewAirframes(dir, l), "D-EXXX", pilot); got.ID != "1_1" {
-		t.Errorf("written again: %+v", got)
+		if got := newest(NewAirframes(dir, l), "D-EXXX", pilot); got.ID != "1_1" {
+			t.Errorf("written by %s: %+v", name, got)
+		}
 	}
 }
 

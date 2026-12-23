@@ -28,8 +28,9 @@
       // mass: what the aircraft weighs now, see totalMass, read each
       // second while weighing: from a load read back until what loading
       // said goes, or the flight; null else.
-      /** @type {Subject<{ kg: number, maxKg: number } | null>} */
-      this.mass = sdk.Subject.create(null);
+      this.mass = /** @type {Subject<{ kg: number, maxKg: number } | null>} */ (
+        sdk.Subject.create(null)
+      );
       this.weighing = false;
       // weighFailed: a read of the mass failed while weighing, logged once.
       this.weighFailed = false;

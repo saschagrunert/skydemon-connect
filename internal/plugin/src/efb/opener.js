@@ -23,8 +23,7 @@
       // of the one they open with, the route handed out, served, until
       // the pilot picks another, chosen, null for none: see pick. file
       // tells the file they are of, see fileKey.
-      /** @type {Subject<ServerFormRoute[]>} */
-      this.routes = sdk.Subject.create([]);
+      this.routes = sdk.Subject.create(/** @type {ServerFormRoute[]} */ ([]));
       this.picked = sdk.Subject.create(0);
       this.served = 0;
       /** @type {number | null} */

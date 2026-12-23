@@ -1,6 +1,7 @@
 package simfixes
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -77,30 +78,14 @@ func pick(within []found) (found, bool) {
 		return found{}, false
 	}
 
-	nearest := slices.MinFunc(within, func(a, b found) int { return compareM(a.m, b.m) })
+	nearest := slices.MinFunc(within, func(a, b found) int { return cmp.Compare(a.m, b.m) })
 	ties := slices.DeleteFunc(slices.Clone(within), func(f found) bool {
 		return f.m > nearest.m+FixTieM
 	})
 
 	return slices.MinFunc(ties, func(a, b found) int {
-		if a.rank != b.rank {
-			return a.rank - b.rank
-		}
-
-		return compareM(a.m, b.m)
+		return cmp.Or(a.rank-b.rank, cmp.Compare(a.m, b.m))
 	}), true
-}
-
-// compareM compares two distances.
-func compareM(a, b float64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-
-	return 0
 }
 
 // match is the fix each of points is, of lists, and how far: see

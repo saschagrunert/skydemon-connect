@@ -108,41 +108,20 @@ func (s *Server) logEFB(query url.Values) {
 	}
 
 	flight := efbFlight(query.Get(FlightParam))
-
-	logIt, until := s.once.changed(&s.once.efbFlight, flight, now)
-	if logIt {
-		s.log.Printf("route: the EFB is in its flight %s, counted since the EFB app started",
-			flight)
-	}
-
-	s.logCapped("the EFB's flight", maxSetupStates, until)
+	s.logChangedf(&s.once.efbFlight, flight, now, "the EFB's flight",
+		"the EFB is in its flight %s, counted since the EFB app started", flight)
 
 	setup := setupDone(query.Get(SetupDoneParam))
-
-	logIt, until = s.once.changed(&s.once.efbSetup, flightKey(flight, setup), now)
-	if logIt {
-		s.log.Printf("route: the EFB's cockpit set-up: %s", oneLine(setup))
-	}
-
-	s.logCapped("the EFB's cockpit set-up", maxSetupStates, until)
+	s.logChangedf(&s.once.efbSetup, flightKey(flight, setup), now, "the EFB's cockpit set-up",
+		"the EFB's cockpit set-up: %s", oneLine(setup))
 
 	leg := lineOf(query.Get(LegParam), MaxLeg)
-
-	logIt, until = s.once.changed(&s.once.efbLeg, flightKey(flight, leg), now)
-	if logIt {
-		s.log.Printf("route: the EFB's pilot log: %s", leg)
-	}
-
-	s.logCapped("the EFB's pilot log", maxSetupStates, until)
+	s.logChangedf(&s.once.efbLeg, flightKey(flight, leg), now, "the EFB's pilot log",
+		"the EFB's pilot log: %s", leg)
 
 	gps := efbGPS(query)
-
-	logIt, until = s.once.changed(&s.once.efbGPS, flightKey(flight, gps), now)
-	if logIt {
-		s.log.Printf("route: the EFB reads the GPS's waypoints: %s", gps)
-	}
-
-	s.logCapped("the GPS's waypoints the EFB reads", maxSetupStates, until)
+	s.logChangedf(&s.once.efbGPS, flightKey(flight, gps), now,
+		"the GPS's waypoints the EFB reads", "the EFB reads the GPS's waypoints: %s", gps)
 }
 
 // flightKey is the key text is logged by in the EFB's flight, see
@@ -181,6 +160,19 @@ func efbGPS(query url.Values) string {
 	}
 
 	return "from " + ident(GPSPrevParam) + " to " + ident(GPSNextParam)
+}
+
+// logChangedf logs format, of args, as what told keeps changes to value,
+// see logOnce.changed, and once that what, named so, changed too often.
+func (s *Server) logChangedf(
+	told *toldLog, value string, now time.Time, what, format string, args ...any,
+) {
+	logIt, until := s.once.changed(told, value, now)
+	if logIt {
+		s.log.Printf("route: "+format, args...)
+	}
+
+	s.logCapped(what, maxSetupStates, until)
 }
 
 // logCapped logs that what changed, see logOnce.changed, n times, isn't

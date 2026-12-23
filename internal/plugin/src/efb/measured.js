@@ -149,8 +149,9 @@
     /** @param {(name: string, unit: string) => any} read */
     constructor(read) {
       this.read = read;
-      /** @type {Subject<Flown | null>} */
-      this.flown = sdk.Subject.create(null);
+      this.flown = /** @type {Subject<Flown | null>} */ (
+        sdk.Subject.create(null)
+      );
       /** @type {BlockTimes | null} */
       this.times = null;
       this.startOver();
@@ -184,11 +185,8 @@
       // fuel watches the fuel since the first look with an engine running.
       /** @type {FuelWatch | null} */
       this.fuel = null;
-      // last is the look before, null before one; minute the one being
-      // gathered; stretch the minutes before it that go together, and
-      // levels what the stretches measured.
-      /** @type {{ zulu: number, fob: number } | null} */
-      this.last = null;
+      // minute is the one being gathered; stretch the minutes before it
+      // that go together, and levels what the stretches measured.
       /** @type {CruiseMinute | null} */
       this.minute = null;
       /** @type {CruiseStretch | null} */
@@ -202,15 +200,16 @@
       // as another is saved or picked in the air, e.g. the way back.
       /** @type {RouteDetails | null} */
       this.taken = null;
-      // landings are its landings, each with zulu when, and up: it climbed
-      // away again after the last one, e.g. after a touch and go, so that
-      // the next is another; stood: those as it stood at the flight's start
-      // or landed for good, see sumUp, null once it climbed away since, as
-      // a skip on the takeoff run before that is no landing: see touchDown.
-      /** @type {(Omit<Landing, "ago"> & { zulu: number })[]} */
+      // landings are its landings, each with sec when, see Look, and up:
+      // it climbed away again after the last one, e.g. after a touch and
+      // go, so that the next is another; stood: those as it stood at the
+      // flight's start or landed for good, see sumUp, null once it climbed
+      // away since, as a skip on the takeoff run before that is no
+      // landing: see touchDown.
+      /** @type {(Omit<Landing, "ago"> & { sec: number })[]} */
       this.landings = [];
       this.up = false;
-      /** @type {(Omit<Landing, "ago"> & { zulu: number })[] | null} */
+      /** @type {(Omit<Landing, "ago"> & { sec: number })[] | null} */
       this.stood = [];
       // off and on are the looks at the takeoff and the last touchdown,
       // null before; at those at the points of the route it took off with,
@@ -249,22 +248,13 @@
       const fob = tracker.unlimited
         ? NaN
         : this.read("FUEL TOTAL QUANTITY", "gallons");
-      // As the pilot sets the sim's clock, the times noted move with it,
-      // as the block times do: only what the flight took counts.
+      // As the pilot sets the sim's clock, what is still compared with it
+      // moves with it, as the block times do: only what the flight took
+      // counts, as sec of each look has it.
       const set = blocks.clockSet;
       if (set) {
         this.nextFrom = withClock(this.nextFrom, set);
-        if (this.last) {
-          this.last.zulu = timeOfDay(this.last.zulu + set);
-        }
-        // Each once: off, on and at are among them.
-        new Set([this.off, this.on, ...(this.at || []), ...this.looks]).forEach(
-          (l) => l && (l.zulu = timeOfDay(l.zulu + set)),
-        );
-        // Also those of stood that a skip took out, the others being both's.
-        new Set(this.landings.concat(this.stood || [])).forEach(
-          (l) => (l.zulu = timeOfDay(l.zulu + set)),
-        );
+        this.looks.forEach((l) => (l.zulu = timeOfDay(l.zulu + set)));
       }
       const held = this.nextFuel;
       if (t !== this.times) {
@@ -278,7 +268,7 @@
           this.fuel = held;
         }
       }
-      const before = this.last;
+      const before = this.looks[this.looks.length - 1];
       const sec = before ? secondsBetween(before.zulu, zulu) : 0;
       if (this.fuel && t.engineStop === null) {
         this.fuel.look(fob, tracker.flowNow, sec);
@@ -314,7 +304,6 @@
       } else if (sec > 0) {
         this.gather(before.fob, fob, tracker.flowNow, sec);
       }
-      this.last = { zulu, fob };
       this.sumUp(tracker, zulu);
       this.keeper.tick();
     }
@@ -455,12 +444,7 @@
       const at = this.at;
       (this.places || []).forEach((k, i) => {
         const zulu = tracker.passed[k];
-        const was = at[i];
-        if (typeof zulu !== "number") {
-          at[i] = null;
-        } else if (!was || was.zulu !== zulu) {
-          at[i] = this.lookAt(zulu);
-        }
+        at[i] = typeof zulu === "number" ? at[i] || this.lookAt(zulu) : null;
       });
     }
 
@@ -468,8 +452,9 @@
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
      * one's; those between a stand and the next climb are of the takeoff
-     * run, and count only up to it, see stood. What the sim notes of a touchdown is read again
-     * until the aircraft climbs away, see touchdown.
+     * run, and count only up to it, see stood. What the sim notes of a
+     * touchdown is read again until the aircraft climbs away, see
+     * touchdown.
      * @param {Blocks} blocks
      * @param {Look} now
      * @param {boolean} onGround
@@ -483,7 +468,7 @@
         }
         landings.push(
           Object.assign(
-            { zulu: now.zulu, fpm: null, kias: this.kias },
+            { sec: now.sec, fpm: null, kias: this.kias },
             this.runwayWind(),
           ),
         );
@@ -579,7 +564,6 @@
       this.keeper.keep(levels);
       const d = this.arrived(tracker);
       const { off, on } = this;
-      const landed = t.landing;
       const known = !!off && !!on && off.gaps === on.gaps;
       const points = d && off && on ? this.pointsFlown(d, off, on) : null;
       this.flown.set(
@@ -587,7 +571,7 @@
           planned: d && plannedFor(d, t),
           nm: known ? on.nm - off.nm : null,
           landings: this.landings.map((l) => ({
-            ago: secondsBetween(l.zulu, landed),
+            ago: on ? on.sec - l.sec : 0,
             fpm: l.fpm,
             kias: l.kias,
             cross: l.cross,

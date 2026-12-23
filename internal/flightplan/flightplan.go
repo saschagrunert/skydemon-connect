@@ -18,8 +18,6 @@
 package flightplan
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -357,12 +355,9 @@ const MaxFile = 1 << 20
 // maxPlanned is how much of a route ReadPlanned reads at most: its
 // aircraft and the start of its PrimaryRoute come first, a few KiB.
 // docDepth is the depth of the document's own elements, below its root.
-// planMarkLen is how much of its start tells whether a route is UTF-16,
-// or has a byte order mark, see charset.HasXMLMark.
 const (
-	maxPlanned  = 64 << 10
-	docDepth    = 2
-	planMarkLen = 512
+	maxPlanned = 64 << 10
+	docDepth   = 2
 )
 
 // ReadPlanned reads what the .flightplan r is planned with, see Planned,
@@ -374,27 +369,14 @@ const (
 // nothing of its encoding in the ANSI code page. One without a PrimaryRoute
 // there is an error.
 func ReadPlanned(r io.Reader) (Planned, error) {
-	var read bytes.Buffer
-
-	limited := bufio.NewReaderSize(io.LimitReader(r, maxPlanned), planMarkLen)
-	start, _ := limited.Peek(planMarkLen) // what there is: an error comes again
-
-	// As SkyDemon writes it, read as it comes, to the PrimaryRoute only.
-	if !charset.HasXMLMark(start) {
-		out, err := readPlanned(charset.NewXMLDecoder(io.TeeReader(limited, &read)))
-		if err == nil {
-			return out, nil
-		}
-	}
-
-	_, err := io.Copy(&read, limited)
+	b, err := io.ReadAll(io.LimitReader(r, maxPlanned))
 	if err != nil {
 		return Planned{}, fmt.Errorf("read flight plan: %w", err)
 	}
 
 	var out Planned
 
-	err = charset.ReadXML(read.Bytes(), func(dec *xml.Decoder) error {
+	err = charset.ReadXML(b, func(dec *xml.Decoder) error {
 		var readErr error
 
 		out, readErr = readPlanned(dec)

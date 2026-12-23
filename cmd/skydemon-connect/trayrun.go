@@ -188,8 +188,8 @@ func (env *trayEnv) startUpdates(
 ) *appupdate.Updates {
 	cfg := updateConfig(c, exe, r.settings,
 		func() bool { return c.demo || r.feed.Status().Connected }, l)
-	cfg.MSFSClosed = r.msfsEnd.closed
-	cfg.MSFSGone = r.msfsEnd.gone
+	cfg.MSFSClosed = r.links.msfsClosed
+	cfg.MSFSGone = r.links.msfsGone.Load
 	cfg.LogPath = logPath
 
 	newUpdates := appupdate.New
@@ -500,21 +500,14 @@ func trayOptions(
 	// Without the exe's own path, there is nothing to write to exe.xml,
 	// nor to the Run key, nor to start again.
 	if filepath.IsAbs(exe) {
-		start := &msfsStart{
-			exe:      exe,
-			installs: exexml.Find,
-			saved:    r.settings.optionsSaved,
-			save:     r.settings.saveOptions,
-			moved:    r.settings.optionsMoved,
-			exposed:  func() string { return exposure(exe, systemAccess()) },
-			tidied:   func() string { return tidiedFolder(longExe(exe), tidiedDirs()) },
-			log:      l,
-		}
+		start := newMSFSStart(exe, r.settings, l)
 		window.msfs = start
 		window.logon = newLogonStart(exe, r.settings, l)
 		msfsStarts = func() bool { return start.state().state == exexml.Ours }
 		restart = updates.RestartAtEnd
 	}
+
+	link := r.links.server
 
 	return &tray.Options{
 		Feed:         r.feed,
@@ -522,15 +515,15 @@ func trayOptions(
 		MSFSStarts:   msfsStarts,
 		Settings:     window.window,
 		Restart:      restart,
-		Destinations: r.status.destinations,
-		RouteStatus:  r.status.routeStatus,
-		VATSIM:       r.forms.vatsim,
-		SimBrief:     r.forms.simbrief,
-		FormRoutes:   r.forms.formRoutes,
-		UseRoute:     r.forms.useRoute,
-		MSFSPlan:     r.forms.msfsPlan,
-		Window:       r.forms.window,
-		Import:       r.simbriefImport.importPlan,
+		Destinations: destinationsOf(r.feed),
+		RouteStatus:  routeStatus(link, r.links.gtn, r.links.problems),
+		VATSIM:       link.forTray(vatsimTray(), c.noRoute),
+		SimBrief:     link.forTray(simbriefTray(), c.noRoute),
+		FormRoutes:   link.formRoutes,
+		UseRoute:     link.forTray(avionicsTray(), c.noRoute),
+		MSFSPlan:     link.planForTray(msfsPlansDir, c.noRoute),
+		Window:       link.window.open,
+		Import:       r.imports.ForTray,
 		SessionEnd:   sessionEnder(r, updates, l),
 		Version:      version,
 		LogPath:      logPath,
@@ -538,7 +531,7 @@ func trayOptions(
 		Log:          l,
 		Auto:         c.auto || c.logon,
 
-		PluginInstalled: r.status.pluginInstalled,
+		PluginInstalled: r.links.toldRestart,
 		CheckUpdates:    updates.CheckUpdates,
 		// The notices, see notice.Hub, the updates' among them, see
 		// runTrayWith: while MSFS runs, the EFB app tells them, the feed's

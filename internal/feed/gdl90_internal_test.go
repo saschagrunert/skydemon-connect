@@ -358,7 +358,7 @@ func TestGDL90OwnReport(t *testing.T) {
 	if own.Callsign != "MSFS" || own.Lat != 51.5 || own.Lon != 12.25 ||
 		math.Abs(own.AltFt-1000) > 1e-9 || own.GSKnots != 100 || own.TrackTrue != 90 ||
 		own.VSFpm != 700 || own.IsHeading || own.ICAO != ownICAO || own.Airborne ||
-		own.Emitter != gdl90.EmitterNoInfo || own.NIC != gdl90NIC || own.NACp != gdl90NACp {
+		own.Category != position.CategoryNone || own.NIC != gdl90NIC || own.NACp != gdl90NACp {
 		t.Errorf("ownReport = %+v", own)
 	}
 
@@ -373,27 +373,6 @@ func TestGDL90OwnReport(t *testing.T) {
 	if own = ownReport(s, "MSFS"); !own.IsHeading || own.TrackTrue != 80 ||
 		!math.IsNaN(own.VSFpm) {
 		t.Errorf("ownReport parked = %+v", own)
-	}
-}
-
-// Each kind of aircraft is the GDL90 emitter category of its number, see
-// position.Category, which trafficReport sends as it is.
-func TestCategoriesAreEmitters(t *testing.T) {
-	t.Parallel()
-
-	for category, emitter := range map[position.Category]gdl90.Emitter{
-		position.CategoryNone:       gdl90.EmitterNoInfo,
-		position.CategoryLight:      gdl90.EmitterLight,
-		position.CategorySmall:      gdl90.EmitterSmall,
-		position.CategoryLarge:      gdl90.EmitterLarge,
-		position.CategoryHeavy:      gdl90.EmitterHeavy,
-		position.CategoryRotorcraft: gdl90.EmitterRotorcraft,
-		position.CategoryGlider:     gdl90.EmitterGlider,
-	} {
-		if got := trafficReport(&position.Traffic{Category: category},
-			&position.Sample{}).Emitter; got != emitter {
-			t.Errorf("category %d: emitter %d, want %d", category, got, emitter)
-		}
 	}
 }
 
@@ -413,7 +392,7 @@ func TestGDL90TrafficReport(t *testing.T) {
 	r := trafficReport(&traffic, &position.Sample{})
 	if r.Callsign != "DLH123" || r.Lat != 51 || r.Lon != 12 || math.Abs(r.AltFt-3000) > 1e-9 ||
 		r.VSFpm != -700 || r.TrackTrue != 270 || r.GSKnots != 250 || r.ICAO != 0x123456 ||
-		r.Emitter != gdl90.EmitterLarge || !r.Airborne || r.NIC != gdl90NIC ||
+		r.Category != position.CategoryLarge || !r.Airborne || r.NIC != gdl90NIC ||
 		r.NACp != gdl90NACp || !r.Extrapolated || r.IsHeading {
 		t.Errorf("trafficReport = %+v", r)
 	}
@@ -480,92 +459,35 @@ func TestGDL90PressureAltitude(t *testing.T) {
 	})
 }
 
-// Lines said under the feed's lock and logged after it come in the order
-// said: one said before another of its kind already logged is stale, and
-// dropped, one of another kind isn't.
-func TestLogLinesInOrder(t *testing.T) {
-	t.Parallel()
-
-	f, logs := newFeed(Outputs{})
-
-	f.mu.Lock()
-	stale := f.lineLocked(weatherKind, "gdl90: weather: no METARs of the sim's left to send")
-	gdl := f.lineLocked(gdl90Kind, "gdl90: GDL90 off")
-	latest := f.lineLocked(weatherKind, "gdl90: weather: 1 METAR of the sim's")
-	none := f.lineLocked(weatherKind, "")
-	f.mu.Unlock()
-
-	f.logGDL90(latest)
-	f.logGDL90(none)
-	f.logGDL90(stale)
-	f.logGDL90(gdl)
-
-	want := "gdl90: weather: 1 METAR of the sim's\ngdl90: GDL90 off\n"
-	if got := logs.String(); got != want {
-		t.Errorf("logged %q, want %q", got, want)
-	}
-}
-
-// Each call that says a line for the log says it as of its kind: one of
-// another kind would drop a newer line of that kind, or let a stale one
-// of its own through.
-func TestLogLineKinds(t *testing.T) {
+// Each call that says a line for the log writes it before it returns, not
+// only with the next one's.
+func TestLinesWritten(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		f, logs := newFeed(Outputs{UDP: &fakeUDP{}, Name: "T"})
 		f.SetLive(true)
 
-		logged := func(kind lineKind) uint64 {
-			f.logMu.Lock()
-			defer f.logMu.Unlock()
-
-			return f.logged[kind]
-		}
-		said := func() uint64 {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-
-			return f.lines
-		}
-
 		for _, tc := range []struct {
 			name string
-			kind lineKind
 			do   func()
 		}{
-			{"SetGDL90", gdl90Kind, func() { f.SetGDL90(true) }},
-			{"SetTargets", gdl90Kind, func() { f.SetTargets([]netip.AddrPort{target(1)}, nil) }},
-			{"SetMETARs", weatherKind, func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "") }},
-			{"SetMETARs's notes", lookupsKind, func() {
-				f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "nearby, nearest first: EDDP own METAR")
-			}},
-			{"weatherDue", weatherKind, func() {
+			{"SetGDL90", func() { f.SetGDL90(true) }},
+			{"SetTargets", func() { f.SetTargets([]netip.AddrPort{target(1)}, nil) }},
+			{"SetMETARs", func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "") }},
+			{"weatherDue", func() {
 				time.Sleep(3 * time.Hour)
 				f.weatherDue(51, 12, time.Now())
 			}},
+			{"SetMETARs again", func() { f.SetMETARs(f.WeatherSet(), 1, metars(t, "", "EDDP"), "") }},
+			{"SetConnected", func() { f.SetConnected(true) }},
 		} {
-			var others [lineKinds]uint64
-			for kind := range lineKinds {
-				others[kind] = logged(kind)
-			}
-
 			before := logs.String()
 
 			tc.do()
 
 			if logs.String() == before {
-				t.Fatalf("%s logged nothing", tc.name)
-			}
-
-			if logged(tc.kind) != said() {
-				t.Errorf("%s: its line not logged as of its kind", tc.name)
-			}
-
-			for kind := range lineKinds {
-				if kind != tc.kind && logged(kind) != others[kind] {
-					t.Errorf("%s: logged as of kind %d too", tc.name, kind)
-				}
+				t.Errorf("%s logged nothing", tc.name)
 			}
 		}
 	})

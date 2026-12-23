@@ -877,11 +877,11 @@ test("SimWeather: MAX_METARS at most, looked up no further", async () => {
   );
 });
 
-test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at most, those that failed logged in one line", async () => {
+test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at most, those that failed told in the notes", async () => {
   const net = {};
   answering(net, 204);
   const clock = { t: 1e12 };
-  const { logged, console } = quietConsole();
+  const { console } = quietConsole();
   const { SimWeather } = app(net, ["SimWeather"], {
     console,
     Date: class extends Date {
@@ -908,10 +908,6 @@ test("SimWeather: the METARs of a hand-over looked up for WEATHER_ROUND_MS at mo
   await w.tick(1, route, 1, 1);
   assert.deepEqual(asked, ["EC00", "EC01", "EC02", "EC03", "EC04", "EC05"]);
   assert.equal(net.bodies[0].metars.length, 3);
-  assert.deepEqual(
-    logged.log.filter((l) => l.includes("no METAR")),
-    ["[SkyDemonConnect] weather: no METAR of EC00, EC01, EC02: no weather"],
-  );
   assert.equal(
     net.notes[0],
     "route: EC00 failed (no weather), EC01 failed (no weather), " +
@@ -1258,6 +1254,7 @@ test("SimWeather: a hand-over without a METAR, or answered but not by SkyDemonCo
   assert.equal(unproven.bodies.length, 1);
   assert.deepEqual(quiet.logged.error, [
     "[SkyDemonConnect] weather: HTTP 204 without SkyDemonConnect's proof",
+    "[SkyDemonConnect] weather: another program or an older SkyDemonConnect answers",
   ]);
   assert.ok(!quiet.logged.log.some((l) => /weather: EDDP/.test(l)));
   assert.ok(u.retryAt - Date.now() > 59000 && u.retryAt - Date.now() <= 60000);

@@ -48,12 +48,9 @@ type conn interface {
 	// requestTraffic asks once for the objects of objectType within
 	// radius metres, answered with request.
 	requestTraffic(request, objectType, radius uint32) error
-	// requestAirports asks once for every airport of the world, answered
-	// with request.
-	requestAirports(request uint32) error
-	// requestFixes asks once for every fix of the world of the
+	// requestList asks once for every facility of the world of the
 	// SIMCONNECT_FACILITY_LIST_TYPE listType, answered with request.
-	requestFixes(listType, request uint32) error
+	requestList(listType, request uint32) error
 	// subscribe asks for the system event name, sent with the event ID.
 	subscribe(event uint32, name string) error
 	// requestData asks for the user's aircraft every sim frame, answered
@@ -344,33 +341,6 @@ func (s *sends) record(c conn, name string) {
 // name is what the call that sent id was, "" if not known.
 func (s *sends) name(id uint32) string { return s.names[id] }
 
-// airportsTick asks for the airports, if wanted, once the session is
-// connected, and again when a flight starts without a whole list yet.
-// Without them positions and traffic go on.
-func airportsTick(c conn, d *dispatcher) {
-	if d.h.Airports == nil || !d.connected {
-		return
-	}
-
-	d.airports.retryLost(time.Now())
-
-	if d.airports.asked {
-		return
-	}
-
-	err := c.requestAirports(d.airports.nextID())
-	if err != nil {
-		d.log.Printf("simconnect: no airports: %v", err)
-
-		d.h.Airports = nil
-
-		return
-	}
-
-	d.sends.record(c, "request airports")
-	d.airports.ask(time.Now())
-}
-
 // trafficCallSuffix ends the names of the traffic definition's calls, e.g.
 // "add VERTICAL SPEED (traffic)".
 const trafficCallSuffix = " (traffic)"
@@ -453,8 +423,7 @@ func dispatch(ctx context.Context, c conn, d *dispatcher) (bool, error) {
 		d.tick(time.Now())
 
 		trafficTick(c, d, time.Now())
-		airportsTick(c, d)
-		fixesTick(c, d)
+		listsTick(c, d)
 
 		buf := c.nextDispatch()
 		if buf == nil {

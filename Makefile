@@ -269,16 +269,15 @@ $(BUILD_DIR)/go-winres$(EXE): tools/go.mod tools/go.sum
 .PHONY: bundle
 bundle: $(BUNDLE) ## Zip the exe with SimConnect.dll from the MSFS SDK and the places (needs msiextract)
 
-# The files of the checkout that the zip ships, which ci.yml's changes job
-# takes from make bundle-files. Those in docs keep their folder, so that
-# the README's links to them work: every page there, so that a new one
-# ships too, and release.yml's notes link each, which internal/update's
-# tests check. Those git tracks, so that a page not committed yet stays
-# out; all there are outside a checkout. docs/development.md is for
-# developers and stays out: the shipped pages link it on GitHub. So do
-# the screenshots, see make screenshots, which would make each update's
-# download larger by a tenth: the shipped pages show their alt texts,
-# GitHub the images.
+# The files of the checkout that the zip ships. Those in docs keep their
+# folder, so that the README's links to them work: every page there, so
+# that a new one ships too, and release.yml's notes link each, which
+# internal/update's tests check. Those git tracks, so that a page not
+# committed yet stays out; all there are outside a checkout.
+# docs/development.md is for developers and stays out: the shipped pages
+# link it on GitHub. So do the screenshots, see make screenshots, which
+# would make each update's download larger by a tenth: the shipped pages
+# show their alt texts, GitHub the images.
 BUNDLE_DOCS := $(shell git ls-files ':(glob)docs/*.md' 2>/dev/null)
 BUNDLE_FILES = README.md \
 	$(filter-out docs/development.md,$(sort $(or $(BUNDLE_DOCS),$(wildcard docs/*.md)))) \
@@ -295,19 +294,6 @@ $(BUNDLE): $(BINARY) $(SDK_DIR)/SimConnect.dll $(PLACES) $(BUNDLE_FILES)
 		{ rm -f $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf"; exit 1; }
 	$(HOST_GO) run ./internal/zipfiles $@ "$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" \
 		$(BINARY) $(SDK_DIR)/SimConnect.dll "$(SDK_DIR)/MSFS SDK EULA.pdf" $(PLACES) \
-		$(foreach f,$(BUNDLE_FILES),$(if $(findstring /,$(f)),$(f)=$(f),$(f)))
-
-.PHONY: bundle-files
-bundle-files:
-	@printf '%s\n' $(BUNDLE_FILES)
-
-.PHONY: bundle-docs
-# The files of the checkout that the zip ships, zipped alone as make
-# bundle zips them, for ci.yml's docs job: a change to them alone needs
-# neither the SDK nor the DLL's test.
-bundle-docs:
-	@mkdir -p $(BUILD_DIR)
-	$(HOST_GO) run ./internal/zipfiles $(BUILD_DIR)/docs.zip "$${SOURCE_DATE_EPOCH:-$$(git log -1 --format=%ct)}" \
 		$(foreach f,$(BUNDLE_FILES),$(if $(findstring /,$(f)),$(f)=$(f),$(f)))
 
 # The SDK installer is an MSI with external cabinets; msiextract unpacks
@@ -390,7 +376,7 @@ last-release:
 RACE ?= -race
 # What test-go builds the tests with: the race detector, and the coverage
 # of every package, see below. test-sim builds with the same, so that
-# after test-go, as in ci.yml's test job, it compiles nothing anew.
+# after test-go it compiles nothing anew.
 GO_TEST_BUILD = $(RACE) -coverpkg=./... -covermode=atomic
 
 .PHONY: test
@@ -473,16 +459,13 @@ test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simula
 # tracker, by a node it starts: without node on the PATH that test is
 # skipped, or with one too old for it, see sim_test.go's nodeMajor, and
 # it is on Windows, where it isn't run yet. This flies the second alone,
-# and fails unless it passed: skipped, it would pass for nothing, so
-# ci.yml's test job runs this too. The test's own line above the error
-# says why it was skipped. It writes no coverage: test-go's is of all
-# the tests. As test-go, it ends a run that hangs after five minutes.
+# and fails where it would be skipped, by SIMTEST_REQUIRED, which
+# ci.yml's test job sets for test-go on Linux: skipped, it would pass for
+# nothing. It writes no coverage: test-go's is of all the tests. As
+# test-go, it ends a run that hangs after five minutes.
 .PHONY: test-sim
 test-sim: ## Fly the simulated flights against the real route server (needs node and what test-go needs, not on Windows)
-	@out=$$($(GO) test $(GO_TEST_BUILD) -count=1 -timeout 5m -run '^TestFlights$$' -v ./internal/plugin/simtest); \
-		status=$$?; printf '%s\n' "$$out"; [ "$$status" -eq 0 ] || exit "$$status"; \
-		printf '%s\n' "$$out" | grep -q -- '^--- PASS: TestFlights' || \
-			{ echo "ERROR: TestFlights didn't fly, for the reason it gives above: it needs a node on the PATH that is new enough, and isn't run on Windows" >&2; exit 1; }
+	SIMTEST_REQUIRED=1 $(GO) test $(GO_TEST_BUILD) -count=1 -timeout 5m -v ./internal/plugin/simtest
 
 .PHONY: demo
 demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)

@@ -126,18 +126,11 @@ func (f *Feed) SetMETARs(set, flight int, metars []fisb.METAR, notes string) {
 		notesText = w.notesLine(notes)
 	}
 
-	line := f.lineLocked(weatherKind, w.stationsLine(w.sortedLocked()))
-
-	// Said after the stations' line, as logged.
-	var noted logLine
-	if notesText != "" {
-		noted = f.lineLocked(lookupsKind, notesText)
-	}
-
+	f.lines.Say(w.stationsLine(w.sortedLocked()))
+	f.lines.Say(notesText)
 	f.mu.Unlock()
 
-	f.logGDL90(line)
-	f.logGDL90(noted)
+	f.lines.Write()
 }
 
 // pruneLocked drops the METARs of a flight before flight, the sim's now,
@@ -384,7 +377,7 @@ func (f *Feed) weatherDue(lat, lon float64, now time.Time) [][]byte {
 	w.pruneLocked(f.SimFlight(), now)
 
 	metars := w.sortedLocked()
-	line := f.lineLocked(weatherKind, w.stationsLine(metars))
+	f.lines.Say(w.stationsLine(metars))
 
 	if !w.placed && slices.ContainsFunc(metars, func(h heldMETAR) bool { return !h.metar.Placed }) {
 		w.lat, w.lon, w.placed = lat, lon, true
@@ -393,7 +386,7 @@ func (f *Feed) weatherDue(lat, lon float64, now time.Time) [][]byte {
 	flight := fisb.GroundStation{Lat: w.lat, Lon: w.lon, Slot: flightSlot}
 	f.mu.Unlock()
 
-	f.logGDL90(line)
+	f.lines.Write()
 
 	var (
 		unplaced []fisb.METAR

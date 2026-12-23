@@ -131,7 +131,7 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 
 		want := "O,SDC OSCAR TEST,50.8666667,12.4166667\r\n" +
 			"TWN01,SDC TWN01,50.9000000,12.4166667\r\n"
-		if got := gtn.FileWaypoints([]*route.Route{last}, nil); got != want {
+		if got := gtn.FileWaypoints([]*route.Route{last}, nil, false, ""); got != want {
 			t.Errorf("user waypoints %q, want %q", got, want)
 		}
 	})
@@ -169,7 +169,8 @@ func TestWatchFileNames(t *testing.T) {
 			t.Fatalf("%d routes", len(last))
 		}
 
-		if data := gtn.FileWaypoints(last, nil); !strings.Contains(data, "XYZ,SDC XYZ,") {
+		data := gtn.FileWaypoints(last, nil, false, "")
+		if !strings.Contains(data, "XYZ,SDC XYZ,") {
 			t.Errorf("user waypoints %q", data)
 		}
 

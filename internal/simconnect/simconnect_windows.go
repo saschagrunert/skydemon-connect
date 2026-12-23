@@ -27,11 +27,9 @@ import (
 
 // Constants from SimConnect.h.
 const (
-	// facilityListAirport is SIMCONNECT_FACILITY_LIST_TYPE_AIRPORT.
-	facilityListAirport = 0
-	periodSimFrame      = 3
-	objectUser          = 0
-	unused              = 0xFFFFFFFF
+	periodSimFrame = 3
+	objectUser     = 0
+	unused         = 0xFFFFFFFF
 )
 
 // loadLibrarySearchSystem32 is LoadLibraryEx's flag that looks for the
@@ -412,11 +410,7 @@ func (c *dllConn) requestTraffic(request, objectType, radius uint32) error {
 	return hr(r)
 }
 
-func (c *dllConn) requestAirports(request uint32) error {
-	return c.requestFixes(facilityListAirport, request)
-}
-
-func (c *dllConn) requestFixes(listType, request uint32) error {
+func (c *dllConn) requestList(listType, request uint32) error {
 	if c.a.procRequestAllFacilities == nil {
 		return errNoAllFacilities
 	}

@@ -423,8 +423,8 @@ func TestRunRoutes(t *testing.T) {
 	links.server.mu.Lock()
 	defer links.server.mu.Unlock()
 
-	if links.server.srv == nil || links.server.failed {
-		t.Errorf("the forms have no server: failed %v", links.server.failed)
+	if links.server.srv == nil || links.server.off {
+		t.Errorf("the forms have no server: off %v", links.server.off)
 	}
 }
 
@@ -1620,7 +1620,7 @@ func TestRunRoutesGTN(t *testing.T) {
 		w.SetAirports([]position.Airport{
 			{Ident: "LIPU", Lat: 45.3958, Lon: 11.8478},
 			{Ident: "LIPH", Lat: 45.6484, Lon: 12.1944},
-		})
+		}, false)
 
 		env := testEnv(nil, notRunning)
 		env.addr = taken.Addr().String()
@@ -2563,9 +2563,7 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 		t.Errorf("%d %s", answer.Status, body)
 	}
 
-	links.server.mu.Lock()
-	failed, srv := links.server.failed, links.server.srv
-	links.server.mu.Unlock()
+	failed, srv := links.server.wontRun(), links.server.current()
 
 	status := routeStatus(links.server, nil, links.problems)()
 
