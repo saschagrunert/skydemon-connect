@@ -366,6 +366,10 @@ type Route struct {
 	RouteState  string `json:"routeState,omitempty"`
 	RouteText   string `json:"routeText,omitempty"`
 	RouteChosen bool   `json:"routeChosen,omitempty"`
+	// Alternate is, for the EFB app's page, the route's alternate in
+	// SkyDemon, the first of several, as the forms have it: nil, left out,
+	// for none.
+	Alternate *Alternate `json:"alternate,omitempty"`
 	// Alternates are, for the EFB app, the codes of the sim's airports at
 	// the route's alternates in SkyDemon, whose METARs it hands over too:
 	// nil, left out, for none and without the sim's airports. The route
@@ -377,6 +381,10 @@ type Route struct {
 	// the nearest is EDST, 4.2 NM": "", left out, where it has them all,
 	// and without the whole world's list of them.
 	NoAirfield string `json:"noAirfield,omitempty"`
+	// SavedOver tells the pilot, on the EFB app's page, that the file of
+	// the SimBrief import holds the route it held before the import again,
+	// as SkyDemon saved it over the plan: "", left out, unless certain.
+	SavedOver string `json:"savedOver,omitempty"`
 	// FormRoutes are, for the EFB app, the routes of its file VATSIM's
 	// form and SimBrief's page can be filled in with, in its order, each
 	// by the number a POST for the forms names: nil, left out, for a file
@@ -387,6 +395,19 @@ type Route struct {
 	// after another save. The route server sets it with each answer that
 	// includes FormRoutes.
 	FormRevision string `json:"formRevision,omitempty"`
+}
+
+// Alternate is where to go instead of a route's destination, see
+// Route.Alternate: never a point of the route.
+type Alternate struct {
+	// Code is its aerodrome's, e.g. EDDF, "" where none is known: the page
+	// has its position then.
+	Code string  `json:"code"`
+	Lat  float64 `json:"lat"`
+	Lon  float64 `json:"lon"`
+	// LevelFt is the level planned to it, else the route's, 0 where the
+	// route has levels for its legs only.
+	LevelFt int `json:"levelFt"`
 }
 
 // Wanted is what the pilot has the route plugin do from the EFB app's

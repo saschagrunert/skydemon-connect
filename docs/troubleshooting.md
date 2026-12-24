@@ -597,7 +597,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `Less than 30 min of usable fuel left there`, `No usable fuel left there`
 
   With the wind now you reach the destination with too little: land on the
-  way for fuel, or burn less.
+  way for fuel, or burn less. On the page **Plan**, it is of the alternate
+  as planned: take more fuel.
   [Why](rules.md#the-pilot-log)
 
 - `MSFS: unlimited fuel is on`, below the fuel on board
@@ -1158,7 +1159,16 @@ The EFB app shows most of them too.
   **Settings…**.
   [Why](simbrief.md#new-plans-by-themselves)
 
-- `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`
+- `SkyDemon saved EDDK-EDLN over your SimBrief plan EDDK-EDLE. Close it in SkyDemon, then import again.`,
+  also with `an older route`, as `SimBrief plan saved over` (the title)
+
+  Also on the EFB app's page **Plan**. SkyDemon had the file of the plan
+  open with the route it held before. Do as it says; to fly the old
+  route, save it under another name (**Save As**).
+  [Why](rules.md#simbriefs-import)
+
+- `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`,
+  `SimBrief.flightplan holds an older route, which SkyDemon saved over your SimBrief plan EDDK-EDLE. Replace it with SimBrief's plan?`
 
   **Replace with SimBrief's plan** (**Yes**) or **Keep mine** (**No**).
   [Why](rules.md#simbriefs-import)
@@ -1196,7 +1206,8 @@ The EFB app shows most of them too.
   See the error, e.g. close another program that has the file open, or
   let it be written again where it is read-only. Then import again.
 
-- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`
+- `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`,
+  `SimBrief.flightplan keeps the older route: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`
 
   Nothing to do: yours is kept. Import again to be asked again.
   [Why](rules.md#simbriefs-import)

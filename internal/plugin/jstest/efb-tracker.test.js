@@ -2626,6 +2626,176 @@ test("blockTimes: in the air for a moment as the flight starts, standing, is no 
   assert.equal(a.tick({ ground: true, agl: 0, gs: 50 }).times.landing, 1003);
 });
 
+test("Tracker: the fuel left at the alternate, flown to on from the destination, until the landing", () => {
+  // Due north, 60 NM a degree, 100 kt, 10 gal/h planned and flown.
+  const route = nmRoute("r", [
+    [0, 0],
+    [0, 60],
+  ]);
+  route.performance = { entries: [{ levelFt: 0, kt: 100, burn: 37.85 }] };
+  route.fuelUnit = "L";
+  route.fuelShown = "L";
+  const end = route.points[1];
+  route.alternate = { code: "AD03", lat: end.lat + 0.5, lon: end.lon };
+  const { t, tick } = tracker({ zulu: 1000, gs: 5, ground: true, flow: 10 });
+  const start = route.points[0];
+  // Before the engine start nothing, before the takeoff no fuel.
+  assert.equal(tick(start, route).live, null);
+  const taxi = tick({ running: true }, route).live;
+  assert.deepEqual(plain(taxi.alternate), { fuel: null, low: "" });
+  assert.equal(taxi.at.length, 2);
+  // A little farther each time, by which it is seen to fly.
+  let flown = 0;
+  const on = (change) => {
+    const lat = start.lat + ++flown * 1e-5;
+    return tick(Object.assign({ lat, lon: start.lon }, change), route).live;
+  };
+  let live;
+  for (let i = 0; i < 60; i++) {
+    live = on({ ground: false, agl: 1000, gs: 100, fuel: 40 });
+  }
+  // 30 NM on from the destination, 18 min, 3 gal.
+  assert.equal(live.at.length, 2);
+  assert.ok(Math.abs(live.at[1].fuel - 34) < 0.1, String(live.at[1].fuel));
+  assert.ok(
+    Math.abs(live.at[1].fuel - live.alternate.fuel - 3) < 0.05,
+    String(live.alternate.fuel),
+  );
+  assert.equal(live.alternate.low, "");
+  // On its own leg in the wind, as every leg ahead: 40 kt from the north.
+  live = on({ wind: [360, 40], tas: 140 });
+  assert.ok(
+    Math.abs(live.at[1].fuel - live.alternate.fuel - 5) < 0.05,
+    String(live.alternate.fuel),
+  );
+  live = on({ wind: [360, 0], tas: 100 });
+  // Less than the 5 gal of 30 minutes there alone: told once it was so for
+  // a minute.
+  const lows = [];
+  for (let i = 0; i < 90; i++) {
+    live = on({ fuel: 13 });
+    lows.push(live.low + "/" + live.alternate.low);
+  }
+  assert.equal(live.low, "");
+  assert.equal(lows.indexOf("/sdc-warn"), 59, lows.join());
+  // Without one, or as the log ends there, none.
+  const without = Object.assign({}, route, { alternate: undefined });
+  assert.equal(tick(start, without).live.alternate, null);
+  const at = Object.assign({}, route, { alternate: end });
+  assert.equal(tick(start, at).live.alternate, null);
+  // Nor after the landing, but again after a touch and go.
+  const down = Object.assign({ ground: true, agl: 0, gs: 50 }, end);
+  assert.equal(tick(down, route).live.alternate, null);
+  assert.notEqual(t.times.landing, null);
+  const go = Object.assign({ ground: false, agl: 100, gs: 80 }, end);
+  assert.notEqual(tick(go, route).live.alternate, null);
+});
+
+test("Tracker: in the climb the fuel burnt to the alternate is the one planned at its own level", () => {
+  const route = nmRoute("r", [
+    [0, 0],
+    [0, 60],
+  ]);
+  route.performance = {
+    entries: [
+      { levelFt: 0, kt: 100, burn: 30 },
+      { levelFt: 6000, kt: 100, burn: 75.7 },
+    ],
+  };
+  route.fuelUnit = "L";
+  const [start, end] = route.points;
+  const lat = end.lat + 0.5;
+  route.alternate = { code: "AD03", lat, lon: end.lon, levelFt: 6000 };
+  const { tick } = tracker({ zulu: 1000, gs: 5, ground: true, running: true });
+  tick(start, route);
+  const climb = { ground: false, agl: 1000, gs: 100, fpm: 700 };
+  let live;
+  for (let i = 0; i < 120; i++) {
+    live = tick(
+      Object.assign({ lat: start.lat + i * 1e-5 }, climb),
+      route,
+    ).live;
+  }
+  // 30 NM on from the destination, 18 min, 6 gal of 20 an hour.
+  const burnt = live.at[1].fuel - live.alternate.fuel;
+  assert.ok(Math.abs(burnt - 6) < 0.05, String(burnt));
+});
+
+test("Tracker: the fuel burnt to the alternate stays the cruise's as the pilot throttles back on the way down, as does what the page warns of it", () => {
+  // 120 NM and 60 NM on, all due north; 5 gal are to be left there.
+  const route = (performance = PLANNED) => ({
+    id: "r",
+    fuelUnit: "L",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 52, lon: 8 },
+    ],
+    performance,
+    profile: { fuelUnusable: 3.785411784 },
+    alternate: { code: "AD03", lat: 53, lon: 8, levelFt: 0 },
+  });
+  const flight = (r, change) => {
+    const f = legsAhead(r, change);
+    /** What is burnt to the alternate after s seconds with change. */
+    const burnt = (s, change) => {
+      f.fly(s, change);
+      return (f.live.at[1].fuel - f.live.alternate.fuel).toFixed(1);
+    };
+    return { f, burnt };
+  };
+  const climb = Object.assign({ flow: 12 }, CLIMB);
+  const cruise = Object.assign({ flow: 11 }, LEVEL);
+  const down = { fpm: -500, flow: 3.5 };
+  const slow = { fpm: 0, flow: 4.5, gs: 80, tas: 80 };
+
+  const { f, burnt } = flight(route());
+  assert.equal(burnt(120, climb), "4.8");
+  assert.equal(burnt(400, cruise), "6.0");
+  // 12 NM to go. Amber since the cruise, all the way down.
+  f.state.lat = 51.8;
+  assert.equal(burnt(90, { fuel: 10.5 }), "6.0");
+  assert.equal(f.live.alternate.low, "sdc-warn");
+  for (const [s, change, want] of [
+    [300, down, "6.0"],
+    // Slower on the approach, and level there for minutes: not less than
+    // planned.
+    [120, { gs: 70, tas: 70 }, "6.0"],
+    [400, slow, "4.8"],
+    [60, climb, "4.8"],
+  ]) {
+    for (let i = 0; i < s; i++) {
+      const now = burnt(1, change);
+      const what = JSON.stringify(change) + ", " + i + " s";
+      assert.ok(now === "6.0" || now === want, what + ": " + now);
+      assert.equal(f.live.alternate.low, "sdc-warn", what);
+      assert.equal(f.live.low, "", what);
+    }
+    assert.equal(burnt(1, change), want);
+  }
+
+  // Without a plan as flown level, before that as now.
+  const without = flight(route(null)).burnt;
+  assert.equal(without(120, climb), "9.6");
+  assert.equal(without(400, cruise), "6.0");
+  assert.equal(without(300, down), "6.0");
+  // Into the wind, at the alternate's own track, longer.
+  const windy = flight(route(), { wind: [360, 30] }).burnt;
+  assert.equal(windy(120, climb), "6.9");
+  // Level flight far below the airspeed planned, climbed on from, is none.
+  const fast = flight(route(FAST), { fuel: 400 }).burnt;
+  assert.equal(fast(120, climb), "11.3");
+  assert.equal(
+    fast(400, { fpm: 0, gs: 190, tas: 190, flow: 45 }),
+    ((45 / 190) * 60).toFixed(1),
+  );
+  assert.equal(fast(60, climb), "11.3");
+  // None with MSFS's unlimited fuel.
+  const { f: full, burnt: none } = flight(route());
+  full.t.read = ((read) => (name, unit) =>
+    name === "UNLIMITED FUEL" ? 1 : read(name, unit))(full.t.read);
+  assert.equal(none(120, climb), "0.0");
+});
+
 test("Tracker: too little fuel at the destination is told once it was so for a minute, which a climb counts back, until there is clearly enough", () => {
   // 1 gal unusable and 8 gal/h planned: amber below 5 gal, red from 1 gal
   // down, each until 2 minutes, 0.27 gal, above.

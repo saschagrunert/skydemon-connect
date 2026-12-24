@@ -25,6 +25,9 @@ type loaded struct {
 	plan flightplan.Route
 	// local are the names of Config's Locals, nil without.
 	local []route.Name
+	// over is the name of the SimBrief plan the route was saved over, ""
+	// for none, see tellOver.
+	over string
 }
 
 // loadedOf is plan, a route of the given name, as the plugins take it.

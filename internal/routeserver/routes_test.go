@@ -3,6 +3,7 @@ package routeserver_test
 import (
 	"context"
 	"log"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -2091,8 +2092,8 @@ func TestSeveralRoutesCircuitSavedAgain(t *testing.T) {
 }
 
 // SimBrief's alternate, as imported, is the route's, no route of its own:
-// the route answered has the sim's airport there, for the EFB app's
-// weather. So has one the pilot sets in SkyDemon instead, also in flight,
+// the route answered has it, the first of several, and the sim's airports
+// at them all, for the EFB app's weather. So has one the pilot sets in SkyDemon instead, also in flight,
 // the route the same, so that no plugin takes it for another, and
 // several, each once. Extended in SkyDemon by a route from the
 // destination, the file is as any of several: that one follows there.
@@ -2147,22 +2148,37 @@ func TestSimBriefAlternate(t *testing.T) {
 
 	for i, tc := range []struct {
 		name, alternates string
+		first            *route.Alternate
 		want             []string
 	}{
-		{"as imported", imported, []string{"EDXR"}},
-		{"another, without its type", kamenz, []string{"EDXK"}},
-		{"several", kamenz + imported + kamenz, []string{"EDXK", "EDXR"}},
-		{"a broken one", `<Alternate To="?" />` + imported, []string{"EDXR"}},
-		{"where no airport is", alternateXML(vorLat, vorLon), nil},
-		{"none", "", nil},
+		{"as imported", imported, alternateAt("EDXR", rothenburgLat, rothenburgLon), []string{"EDXR"}},
+		{
+			"another, without its type", kamenz,
+			alternateAt("EDXK", kamenzLat, kamenzLon),
+			[]string{"EDXK"},
+		},
+		{
+			"several", kamenz + imported + kamenz,
+			alternateAt("EDXK", kamenzLat, kamenzLon),
+			[]string{"EDXK", "EDXR"},
+		},
+		{
+			"a broken one", `<Alternate To="?" />` + imported,
+			alternateAt("EDXR", rothenburgLat, rothenburgLon),
+			[]string{"EDXR"},
+		},
+		{"where no airport is", alternateXML(vorLat, vorLon), alternateAt("", vorLat, vorLon), nil},
+		{"none", "", nil, nil},
 	} {
 		text := string(simbrief.FlightPlan(planToBautzen(), nil))
 		text = strings.Replace(text, "</PrimaryRoute>", tc.alternates+"</PrimaryRoute>", 1)
 		testutil.WriteFileAt(t, path, text, time.Now().Add(time.Duration(i+1)*time.Second))
 
 		if got := served(t, s); got.ID != first.ID || len(got.Points) != 2 ||
-			got.RouteCount != 1 || !slices.Equal(got.Alternates, tc.want) {
-			t.Errorf("%s: %+v, want %q", tc.name, got, tc.want)
+			got.RouteCount != 1 || !slices.Equal(got.Alternates, tc.want) ||
+			!sameAlternate(got.Alternate, tc.first) {
+			t.Errorf("%s: %+v, first %+v, want %q, first %+v", tc.name, got, got.Alternate,
+				tc.want, tc.first)
 		}
 	}
 
@@ -2177,7 +2193,8 @@ func TestSimBriefAlternate(t *testing.T) {
 
 	flight.landed(bautzenLat, bautzenLon)
 
-	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 || got.Alternates != nil {
+	if got := served(t, s); got.RouteNumber != 2 || got.LevelFt != 3000 || got.Alternates != nil ||
+		got.Alternate != nil {
 		t.Errorf("after landing %+v", got)
 	}
 }
@@ -2186,6 +2203,21 @@ func TestSimBriefAlternate(t *testing.T) {
 func alternateXML(lat, lon float64) string {
 	return `<Alternate To="` + flightplan.Position(lat, lon) +
 		`" ToType="Aerodrome" Level="2500" LevelChange="B" />`
+}
+
+// alternateAt is alternateXML's, served with code.
+func alternateAt(code string, lat, lon float64) *route.Alternate {
+	return &route.Alternate{Code: code, Lat: lat, Lon: lon, LevelFt: 2500}
+}
+
+// sameAlternate reports whether got is want, as SkyDemon rounds where it is.
+func sameAlternate(got, want *route.Alternate) bool {
+	if got == nil || want == nil {
+		return got == want
+	}
+
+	return got.Code == want.Code && got.LevelFt == want.LevelFt &&
+		math.Abs(got.Lat-want.Lat) < 1e-5 && math.Abs(got.Lon-want.Lon) < 1e-5
 }
 
 // onToRothenburg is a route from Bautzen to Rothenburg, as SkyDemon saves

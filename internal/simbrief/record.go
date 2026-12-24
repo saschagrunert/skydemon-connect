@@ -62,6 +62,9 @@ type recorded struct {
 	Name string   `json:"name,omitempty"`
 	Ends []string `json:"ends,omitempty"`
 	Plan string   `json:"plan,omitempty"`
+	// Before is what the plan replaced in FileName, nil for nothing, and for
+	// the copies.
+	Before *before `json:"before,omitempty"`
 }
 
 // readRecord is the record at path; empty without one, also for one that
@@ -109,32 +112,25 @@ func sum(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// add is r with path, holding data, as its newest file, of maxRecorded
-// files at most.
+// add is r with path, holding data, as its newest file, see with.
 func (r record) add(path string, data []byte) record {
+	return r.with(recorded{Path: path, SHA256: sum(data)})
+}
+
+// with is r with written as its newest file, in place of the one at its
+// path, of maxRecorded files at most.
+func (r record) with(written recorded) record {
 	files := make([]recorded, 0, len(r.Files)+1)
 
 	for _, e := range r.Files {
-		if !fileio.SamePath(e.Path, path) {
+		if !fileio.SamePath(e.Path, written.Path) {
 			files = append(files, e)
 		}
 	}
 
-	files = append(files, recorded{Path: path, SHA256: sum(data)})
+	files = append(files, written)
 
 	return record{Files: files[max(len(files)-maxRecorded, 0):]}
-}
-
-// named is r with its newest file of the plan's name and ends, see
-// recorded, and of the plan, see planKey.
-func (r record) named(name string, ends []string, plan string) record {
-	files := slices.Clone(r.Files)
-	if len(files) > 0 {
-		f := &files[len(files)-1]
-		f.Name, f.Ends, f.Plan = name, ends, plan
-	}
-
-	return record{Files: files}
 }
 
 // planKey is what tells p from other plans in the record: SimBrief's ID
@@ -281,7 +277,7 @@ func (w *Writer) keepChanges(
 		return "", err
 	}
 
-	err = write(rec.add(kept, data).named(entry.Name, entry.Ends, ""), recordPath)
+	err = write(rec.with(entry.ofCopy(kept, data)), recordPath)
 	if err != nil {
 		return filepath.Base(kept), fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
@@ -289,10 +285,35 @@ func (w *Writer) keepChanges(
 	return filepath.Base(kept), nil
 }
 
+// ofCopy is the entry of the copy at path, holding data, of e's file: named
+// as the plan, or as a route of before it, where that is there again.
+func (e *recorded) ofCopy(path string, data []byte) recorded {
+	named := recorded{Path: path, SHA256: sum(data), Name: e.Name, Ends: e.Ends}
+
+	held := routesIn(data)
+	if len(held) == 0 || joins(&held[0], e.Ends) {
+		return named
+	}
+
+	for _, f := range e.formers() {
+		if joins(&held[0], f.ends()) {
+			named.Name, named.Ends = f.Name, f.ends()
+
+			break
+		}
+	}
+
+	return named
+}
+
 // unchanged recognises our last write even if the record is missing
 // or a failed record write left an older entry for this path.
 func (w *Writer) unchanged(path string, data []byte) bool {
-	return w.checksum != "" && fileio.SamePath(w.path, path) && w.checksum == sum(data)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.last.SHA256 != "" && fileio.SamePath(w.last.Path, path) &&
+		w.last.SHA256 == sum(data)
 }
 
 // copyTime dates the copy before the next import even on a file system
@@ -403,8 +424,9 @@ func Imported(path string) bool {
 
 // EndCodes gives the code of the airport at a point where a route of the
 // file at path starts or ends, by the plan the import wrote there last, as
-// the record at recordPath has it: "" away from the plan's ends, and for a
-// record that can't be read, as in readRecord.
+// the record at recordPath has it, else by those there before, see former:
+// "" away from the ends of them all, and for a record that can't be read,
+// as in readRecord.
 func EndCodes(recordPath, path string) func(p *flightplan.Point) string {
 	r := readRecord(recordPath)
 
@@ -414,15 +436,35 @@ func EndCodes(recordPath, path string) func(p *flightplan.Point) string {
 // endCode is EndCodes' of r.
 func (r record) endCode(path string, p *flightplan.Point) string {
 	for _, file := range slices.Backward(r.Files) {
-		codes := codesOf(file.Name)
-		if !fileio.SamePath(file.Path, path) || len(file.Ends) != len(codes) {
+		if !fileio.SamePath(file.Path, path) {
 			continue
 		}
 
-		for i, end := range file.Ends {
-			if codes[i] != noCode && near(p, end) {
-				return codes[i]
+		if code := codeAt(p, file.Name, file.Ends); code != "" {
+			return code
+		}
+
+		for _, f := range file.formers() {
+			if code := codeAt(p, f.Name, f.ends()); code != "" {
+				return code
 			}
+		}
+	}
+
+	return ""
+}
+
+// codeAt is the code of the one of ends, of the route of name, that p is
+// at, "" for none.
+func codeAt(p *flightplan.Point, name string, ends []string) string {
+	codes := codesOf(name)
+	if len(ends) != len(codes) {
+		return ""
+	}
+
+	for i, end := range ends {
+		if codes[i] != noCode && near(p, end) {
+			return codes[i]
 		}
 	}
 

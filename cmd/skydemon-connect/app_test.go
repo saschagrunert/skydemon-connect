@@ -1703,13 +1703,25 @@ func TestSimBriefNewPlansWired(t *testing.T) {
 	}
 }
 
-// The SimBrief import's Config is whole, see newSimBriefImport.
+// The SimBrief import's Config is whole, see newSimBriefImport, and the
+// route server's has all of it, see simbriefOf.
 func TestSimBriefImportWired(t *testing.T) {
 	t.Parallel()
 
 	l, links := testutil.Log(t), testLinks(t, nil)
 	if newSimBriefImport(&config{}, &links, simbrief.New("test", "test").Latest, l) == nil {
 		t.Fatal("no import")
+	}
+
+	_ = simbriefOf(&config{}, &links, simbrief.New("test", "test").Latest, l)
+
+	var cfg routeserver.Config
+
+	links.server.configure(&cfg)
+
+	if cfg.Importer == nil || cfg.Answer == nil || cfg.OpenPlan == nil ||
+		cfg.SimBriefOpened == nil || cfg.SimBriefOver == nil {
+		t.Errorf("the route server without the import's: %+v", &cfg)
 	}
 }
 

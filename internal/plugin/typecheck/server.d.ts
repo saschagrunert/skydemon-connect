@@ -41,13 +41,23 @@ interface ServerRoute {
   simFlight?: number;
   gdl90Weather?: number;
   wanted?: ServerWanted;
+  alternate?: ServerAlternate;
   alternates?: string[];
   noAirfield?: string;
+  savedOver?: string;
   formRoutes?: ServerFormRoute[];
   formRevision?: string;
   version?: string;
   window?: string;
   notConnected?: string;
+}
+
+// route.Alternate: where to go instead of the route's destination.
+interface ServerAlternate {
+  code: string;
+  lat: number;
+  lon: number;
+  levelFt: number;
 }
 
 // route.FormRoute: a route of the route's file the forms can be filled

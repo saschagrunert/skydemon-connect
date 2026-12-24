@@ -1461,7 +1461,7 @@ func TestSimBriefImportForTrayAsks(t *testing.T) {
 		imp.boxed != nil || imp.balloon() != nil || err != nil ||
 		!bytes.Equal(b, edited) || !strings.Contains(out.String(),
 		"simbrief: plan 7 EDDK-EDLN not replaced, as the pilot answered: SimBrief.flightplan "+
-			"keeps their changes") {
+			"keeps the pilot's changes") {
 		t.Fatalf("kept: asked %q, boxed %q, %q, %v\n%s", imp.asked, imp.boxed, b, err, out)
 	}
 
@@ -1946,6 +1946,161 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 	if strings.Count(out.String(), "simbrief: plan 196259292 EDDK-EDLN not saved again yet: "+
 		"SimBrief.flightplan holds it, changed since it was written") != 3 {
 		t.Errorf("log %s", out)
+	}
+}
+
+// Another plan imported while SkyDemon has the file open, the changed route
+// of the one before saved over it again isn't asked about, as its copy is
+// kept: the plan is there again, and the copy, once. Changed since, it is.
+func TestSimBriefImportOverOldRoute(t *testing.T) {
+	t.Parallel()
+
+	plan := testSimBriefPlan()
+	plan.Generated = time.Now().Add(-time.Hour)
+
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *plan
+
+		return &p, nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(routes, simbrief.FileName)
+
+	imports := func(want string, asks bool) {
+		t.Helper()
+
+		done, err := s.ForEFB(t.Context())
+		if err != nil || !strings.Contains(done.Text, want) || (done.Ask != "") != asks {
+			t.Fatalf("%+v, %v, want %q\n%s", done, err, want, out)
+		}
+	}
+
+	imports("Saved SimBrief's plan EDDK-EDLN", false)
+
+	old := strings.ReplaceAll(testutil.ReadFile(t, path), "3500", "4500")
+	testutil.WriteFile(t, path, old)
+
+	plan.ID, plan.Origin, plan.Destination = "2", "EDXA", "EDXB"
+	plan.Points = []simbrief.Point{
+		{Ident: "EDXA", Lat: 48, Lon: 11, Type: "Aerodrome"},
+		{Ident: "EDXB", Lat: 49, Lon: 12, Type: "Aerodrome"},
+	}
+
+	const kept = "Your changed route is kept as SimBrief (your changes).flightplan."
+
+	imports(kept, false)
+
+	imported := testutil.ReadFile(t, path)
+
+	if over := s.SavedOver(path); over != "" {
+		t.Errorf("as imported, saved over %q", over)
+	}
+
+	testutil.WriteFile(t, path, old)
+
+	if over := s.SavedOver(path); over != "EDXA-EDXB" {
+		t.Errorf("saved over %q", over)
+	}
+
+	imports(kept, false)
+
+	copies, err := filepath.Glob(filepath.Join(routes, "SimBrief (*"))
+	if err != nil || len(copies) != 1 || testutil.ReadFile(t, copies[0]) != old ||
+		testutil.ReadFile(t, path) != imported ||
+		!strings.Contains(out.String(), "simbrief: plan 2 EDXA-EDXB replaces the older route "+
+			"saved over it in SimBrief.flightplan, of which a copy is kept") {
+		t.Errorf("copies %q, %v\n%s", copies, err, out)
+	}
+
+	testutil.WriteFile(t, path, strings.ReplaceAll(old, "4500", "5500"))
+	imports("SimBrief.flightplan holds an older route", true)
+}
+
+// SimBrief's plan before the last, saved over the last in SkyDemon, of
+// which no copy is kept as the pilot never changed it: importing again asks
+// whether to replace it, for what it is, not as the pilot's changes, in the
+// EFB app and the tray alike, and keeping it says so too.
+func TestSimBriefImportAsksOfOldRoute(t *testing.T) {
+	t.Parallel()
+
+	plan := testSimBriefPlan()
+	plan.Generated = time.Now().Add(-time.Hour)
+
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		p := *plan
+
+		return &p, nil
+	})
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(routes, simbrief.FileName)
+
+	if text, isErr := s.now(t.Context()); isErr {
+		t.Fatal(text)
+	}
+
+	old := testutil.ReadFile(t, path)
+
+	plan.ID, plan.Origin, plan.Destination = "2", "EDXA", "EDXB"
+	plan.Points = []simbrief.Point{
+		{Ident: "EDXA", Lat: 48, Lon: 11, Type: "Aerodrome"},
+		{Ident: "EDXB", Lat: 49, Lon: 12, Type: "Aerodrome"},
+	}
+
+	if text, isErr := s.now(t.Context()); isErr {
+		t.Fatal(text)
+	}
+
+	imported := testutil.ReadFile(t, path)
+	testutil.WriteFile(t, path, old)
+
+	const question = "SimBrief.flightplan holds an older route, which SkyDemon saved over your " +
+		"SimBrief plan EDXA-EDXB. Replace it with SimBrief's plan?"
+
+	if text, _ := s.now(t.Context()); text != question {
+		t.Errorf("the tray asks %q", text)
+	}
+
+	asked, err := s.ForEFB(t.Context())
+	if err != nil || asked.Text != question || asked.Ask == "" {
+		t.Fatalf("asked %+v, %v", asked, err)
+	}
+
+	done, err := s.AnswerEFB(t.Context(), asked.Ask, false)
+	if err != nil || done.Text != "SimBrief.flightplan keeps the older route: SimBrief's plan "+
+		"EDXA-EDXB isn't imported again, only a new one you generate there." ||
+		testutil.ReadFile(t, path) != old {
+		t.Errorf("kept %+v, %v", done, err)
+	}
+
+	for _, line := range []string{
+		"simbrief: plan 2 EDXA-EDXB not saved again yet: SimBrief.flightplan holds an older " +
+			"route, saved over it in SkyDemon; the pilot is asked whether to replace it",
+		"simbrief: plan 2 EDXA-EDXB not replaced, as the pilot answered: SimBrief.flightplan " +
+			"keeps the older route",
+	} {
+		if !strings.Contains(out.String(), line+"\n") {
+			t.Errorf("not in the log: %s\n%s", line, out)
+		}
+	}
+
+	asked, err = s.ForEFB(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = s.AnswerEFB(t.Context(), asked.Ask, true)
+	if err != nil || testutil.ReadFile(t, path) != imported {
+		t.Errorf("replaced: %v\n%s", err, out)
 	}
 }
 

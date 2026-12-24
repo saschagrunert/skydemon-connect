@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/saschagrunert/skydemon-connect/internal/fileio"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -75,9 +76,13 @@ func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
 }
 
 // Writer remembers the last route this import wrote, even without a
-// writable record. Use one per importer, one import at a time.
+// writable record. Use one per importer, one import at a time; SavedOver
+// may be asked meanwhile.
 type Writer struct {
-	path, checksum string
+	// mu is held from before the file is written until it is recorded.
+	mu sync.Mutex
+	// last is the entry of the file written last, zero before one.
+	last recorded
 }
 
 // Save writes p, for aircraft a, nil for none, see FlightPlan, into
@@ -86,7 +91,8 @@ type Writer struct {
 // plan is kept by saving it as another route in SkyDemon. The file
 // written goes into the record at recordPath, "" for none, with the
 // plan's airports, see EndCodes, so that NewestCruise tells it from the
-// pilot's routes; that failing is ErrNotRecorded: the file is saved.
+// pilot's routes, and the routes the file held before, see SavedOver; that
+// failing is ErrNotRecorded: the file is saved.
 //
 // A record there that is none for good, e.g. of an older version, larger
 // than maxRecordFile, is logged to l: the record written begins anew, so
@@ -108,18 +114,26 @@ func (w *Writer) Save(
 
 	path, data := filepath.Join(dir, FileName), FlightPlan(p, a)
 
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	replaced := w.latest(rec, path).before(path, p)
+
 	err = fileio.Write(path, data)
 	if err != nil {
 		return fmt.Errorf("save %s: %w", FileName, err)
 	}
 
-	w.path, w.checksum = path, sum(data)
+	w.last = recorded{
+		Path: path, SHA256: sum(data), Name: p.Name(), Ends: endsOf(p), Plan: planKey(p),
+		Before: replaced,
+	}
 
 	if recordPath == "" {
 		return nil
 	}
 
-	err = rec.add(path, data).named(p.Name(), endsOf(p), planKey(p)).write(recordPath)
+	err = rec.with(w.last).write(recordPath)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}

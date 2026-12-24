@@ -85,7 +85,8 @@ type routeLinks struct {
 const routeCheck = 2 * time.Second
 
 // airfieldCheck is how often a newly saved route is looked for, also without
-// MSFS, to tell where it has no airfield, see routeserver.WatchAirfields.
+// MSFS, to tell where it has no airfield, see routeserver.WatchAirfields,
+// and of one saved over a SimBrief plan, see routeserver.WatchSavedOver.
 const airfieldCheck = 10 * time.Second
 
 // folderCheck is asked before each write whether a folder is safe to
@@ -438,6 +439,7 @@ func runRoutesWith(
 
 	wg.Go(func() { srv.NameRoutes(ctx) })
 	wg.Go(func() { srv.WatchAirfields(ctx, airfieldCheck, links.warnNoAirfield) })
+	wg.Go(func() { srv.WatchSavedOver(ctx, airfieldCheck, links.warnSavedOver) })
 
 	links.server.setServer(srv)
 
@@ -457,6 +459,13 @@ func runRoutesWith(
 func (links *routeLinks) warnNoAirfield(text string, stale func() bool) {
 	n := notice.Warning("airfield", text)
 	n.Stale = stale
+	links.notices.Add(n)
+}
+
+// warnSavedOver is the tell of routeserver.Server.WatchSavedOver.
+func (links *routeLinks) warnSavedOver(text string, stale func() bool) {
+	n := notice.Warning(simbriefNotice, text)
+	n.Title, n.Stale = "SimBrief plan saved over", stale
 	links.notices.Add(n)
 }
 

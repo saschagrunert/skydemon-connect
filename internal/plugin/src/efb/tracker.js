@@ -52,10 +52,12 @@
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, metarThere the one nearest
-   * the destination on the way in, see Sender.metarThere, fis, the FIS
+   * the destination on the way in, see Sender.metarThere, alternate, until
+   * the landing, the fuel left at the route's alternate, flown to on from
+   * the destination, see burnTo, null as in at, and low of it, fis, the FIS
    * where the aircraft flies, see FlightFis, and tanks, to change them, ""
    * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel } | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**
@@ -222,13 +224,13 @@
       // kept: the route followed is the one just flown, whose log stays as
       // it was flown though the block times started anew: see endKept.
       this.kept = false;
-      // low is what the page warns of the fuel left at the destination,
-      // and lowFor for how many seconds it was worse, less those of a
-      // climb: see lookAtFuel.
-      /** @type {LowFuel} */
-      this.low = "";
-      /** @type {number} */
-      this.lowFor = 0;
+      // endFuel is what the page warns of the fuel left at the destination,
+      // low, and for how many seconds it was worse, less those of a climb,
+      // worse, and alternateFuel of that at the alternate: see lookAtFuel.
+      /** @type {{ low: LowFuel, worse: number }} */
+      this.endFuel = { low: "", worse: 0 };
+      /** @type {{ low: LowFuel, worse: number }} */
+      this.alternateFuel = { low: "", worse: 0 };
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
       // gpsSeen the next one the leg flown was last looked at by, null
@@ -371,8 +373,20 @@
         if (located && !kept) {
           live.at = this.ahead(on, zulu, gs, fob, ac, leg);
         }
-        this.lookAtFuel(on, live, onGround);
-        live.low = this.low;
+        const look = (was, gallons) =>
+          this.lookAtFuel(was, gallons, on, live, onGround);
+        const there = live.at[on.points.length - 1];
+        const left = there ? there.fuel : null;
+        live.low = look(
+          this.endFuel,
+          left !== null ? Math.min(left, this.asNow) : null,
+        );
+        const landed = onGround && t.landing !== null;
+        const alternate = landed ? null : alternatePoint(on);
+        const fuel =
+          alternate && left !== null ? left - this.burnTo(on, alternate) : null;
+        const low = look(this.alternateFuel, fuel);
+        live.alternate = alternate && there ? { fuel, low } : null;
         // The destination's ATA is the landing near it on the last leg,
         // which the leg flown never moves past, also as the aircraft lands
         // elsewhere: on this route, not one of the route before, e.g. at
@@ -423,43 +437,45 @@
     }
 
     /**
-     * Notes in low what the page warns of the fuel estimated to be left at
-     * the destination of route, see lowFuel: more once that was so for
-     * LOW_FUEL_S seconds, which a climb counts back, as its fuel flow and
-     * ground speed, taken for all the way ahead, make it far too little;
-     * less only once it is so by LOW_FUEL_CLEAR_MIN too. Of that shown and
-     * asNow it goes by the less, as an aircraft slower than planned is told
-     * so before its cruise is known. Nothing on the ground, nor with
-     * unlimited fuel. Started over by a climb, it would never be told in
-     * waves or flown by hand; paused, it would be in a climb in steps, too
-     * short for the flow and the speed to settle.
+     * What the page warns of the fuel estimated to be left at the
+     * destination of route or its alternate, gallons, null for none, see
+     * lowFuel, by was, which keeps it: more once that was so for LOW_FUEL_S
+     * seconds, which a climb counts back, as its fuel flow and ground
+     * speed, taken for all the way ahead, make it far too little; less only
+     * once it is so by LOW_FUEL_CLEAR_MIN too. At the destination it goes by
+     * asNow where that is less than shown, as an aircraft slower than
+     * planned is told so before its cruise is known. Nothing on the ground,
+     * nor with unlimited fuel. Started over by a climb, it would never be
+     * told in waves or flown by hand; paused, it would be in a climb in
+     * steps, too short for the flow and the speed to settle.
+     * @param {{ low: LowFuel, worse: number }} was
+     * @param {number | null} gallons
      * @param {ServerRoute} route
      * @param {Live} live
      * @param {boolean} onGround
      */
-    lookAtFuel(route, live, onGround) {
-      const end = live.at[route.points.length - 1];
+    lookAtFuel(was, gallons, route, live, onGround) {
       const never = onGround || this.unlimited;
       if (never) {
-        this.low = "";
+        was.low = "";
       }
-      if (never || !end || end.fuel === null) {
-        this.lowFor = 0;
-        return;
+      if (never || gallons === null) {
+        was.worse = 0;
+        return was.low;
       }
-      const least = Math.min(end.fuel, this.asNow);
-      const left = fuelIn(least, shownUnit(route), live.lbsPerGallon);
+      const left = fuelIn(gallons, shownUnit(route), live.lbsPerGallon);
       const worse = (a, b) => LOW_FUEL.indexOf(a) > LOW_FUEL.indexOf(b);
       const now = lowFuel(left, route);
       const clear = lowFuel(left, route, LOW_FUEL_CLEAR_MIN);
       const step = this.climb < CLIMB_FPM ? 1 : -1;
-      this.lowFor = worse(now, this.low) ? Math.max(0, this.lowFor + step) : 0;
-      if (this.lowFor >= LOW_FUEL_S) {
-        this.low = now;
-        this.lowFor = 0;
-      } else if (worse(this.low, clear)) {
-        this.low = clear;
+      was.worse = worse(now, was.low) ? Math.max(0, was.worse + step) : 0;
+      if (was.worse >= LOW_FUEL_S) {
+        was.low = now;
+        was.worse = 0;
+      } else if (worse(was.low, clear)) {
+        was.low = clear;
       }
+      return was.low;
     }
 
     /**
@@ -954,13 +970,64 @@
      */
     cruiseTo(planned) {
       const { air, cruise, risen } = this;
-      const warned = this.low !== "";
-      const flown =
-        cruise &&
-        (warned || risen < MOVED_FT || cruise.tas >= SLOW * planned.tas);
-      const { tas, flow } = flown ? cruise : planned;
+      const { tas, flow } = this.heldCruise(planned) || planned;
+      const warned = this.endFuel.low !== "";
       const atMost = risen <= -MOVED_FT || (warned && !cruise);
       return { tas: air && atMost ? Math.min(tas, air.tas) : tas, flow };
+    }
+
+    /**
+     * The cruise as last flown level, null where the one planned counts, see
+     * cruiseTo.
+     * @param {{ tas: number, flow: number }} planned
+     */
+    heldCruise(planned) {
+      const { cruise, risen } = this;
+      const counts =
+        this.endFuel.low !== "" ||
+        risen < MOVED_FT ||
+        (!!cruise && cruise.tas >= SLOW * planned.tas);
+      return counts ? cruise : null;
+    }
+
+    /**
+     * The true airspeed and the fuel flow planned for route at a level, each
+     * 0 without.
+     * @param {ServerRoute} route
+     * @param {number} levelFt
+     */
+    plannedCruise(route, levelFt) {
+      const perf = route.performance;
+      const plan = cruiseAt(perf, levelFt);
+      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
+      return {
+        tas: trueAirspeed(perf, plan, levelFt),
+        flow: plan ? profileGallons(plan.burn, route, lbsPerGallon) : 0,
+      };
+    }
+
+    /**
+     * The fuel burnt on from route's destination to its alternate, in
+     * gallons, in the wind now: in the cruise as last flown level or as
+     * planned there, whichever takes more, without both as the aircraft
+     * flies now. By the fuel flow of the way down to the destination, or of
+     * a slow level flight before it, more would seem to be left there just
+     * as the pilot decides whether to divert.
+     * @param {ServerRoute} route
+     * @param {ServerPoint} alternate
+     */
+    burnTo(route, alternate) {
+      if (this.unlimited) {
+        return 0;
+      }
+      const end = route.points[route.points.length - 1];
+      const { nm, track } = rhumbLine(end, alternate);
+      const burnt = (/** @type {{ tas: number, flow: number }} */ by) =>
+        (by.flow * nm) / (speedOver(this.air, track, by.tas) || this.gs);
+      const planned = this.plannedCruise(route, alternate.levelFt || 0);
+      const held = this.heldCruise(planned);
+      const most = Math.max(burnt(planned), held ? burnt(held) : 0);
+      return most || burnt({ tas: 0, flow: this.flow || 0 });
     }
 
     /**
@@ -1020,8 +1087,6 @@
     ahead(route, zulu, gs, fob, ac, to = this.legIndex) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
-      const perf = route.performance;
-      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
       const climb = (this.climb - LEVEL_FPM) / (CLIMB_FPM - LEVEL_FPM);
       const climbs = Math.max(0, Math.min(1, climb));
       this.gs =
@@ -1046,11 +1111,7 @@
           kt = this.paceTo(route.points[i], leg);
         } else {
           const levelFt = route.points[i].levelFt || 0;
-          const plan = cruiseAt(perf, levelFt);
-          const cruise = this.cruiseTo({
-            tas: trueAirspeed(perf, plan, levelFt),
-            flow: plan ? profileGallons(plan.burn, route, lbsPerGallon) : 0,
-          });
+          const cruise = this.cruiseTo(this.plannedCruise(route, levelFt));
           kt = speedOver(this.air, leg.track, cruise.tas) || this.gs;
           flow += climbs * ((cruise.flow || flow) - flow);
         }

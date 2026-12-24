@@ -382,10 +382,35 @@
     " so the app can't set the cockpit: set it by hand";
 
   /**
+   * The line of a route's alternate, see alternateOf, as HTML: its name,
+   * how far on it is from the destination, as those above it are from the
+   * aircraft, and, where known, the fuel left there, in the unit of route,
+   * in the colour of low where that is too little.
+   * @param {{ name: string, nm: number }} to
+   * @param {number | null} fuel
+   * @param {ServerRoute} route
+   * @param {LowFuel} low
+   */
+  function alternateHtml(to, fuel, route, low) {
+    const parts = [
+      "Alternate " + escapeHtml(to.name),
+      aheadText(to.nm) + " NM on",
+    ];
+    if (fuel !== null) {
+      const unit = fuelUnitText(shownUnit(route));
+      parts.push(
+        fuelHtml(tenthText(fuel) + " " + unit + " left there", fuel, low),
+      );
+    }
+    return '<div class="sdc-alternate">' + listHtml(parts) + "</div>";
+  }
+
+  /**
    * The Plan page's route, as HTML: its name, its ends where the name
-   * doesn't name them, see namesEnds, and their places, its distance, its
-   * time in still air and its level, those it has, and where MSFS has no
-   * airfield for it.
+   * doesn't name them, see namesEnds, and their places, that it was saved
+   * over a SimBrief plan, its distance, its time in still air and its
+   * level, those it has, its alternate, with the fuel planned to be left
+   * there, and where MSFS has no airfield for it.
    * @param {RouteDetails} d
    */
   function planHtml(d) {
@@ -393,10 +418,10 @@
     const legs = d.legs.legs;
     const last = legs[legs.length - 1];
     const from = d.legs.from;
-    const to = last ? last.to : from;
+    const end = last ? last.to : from;
     const places = [];
-    if (!namesEnds(r.name, from, to)) {
-      places.push(escapeHtml(from) + " → " + escapeHtml(to));
+    if (!namesEnds(r.name, from, end)) {
+      places.push(escapeHtml(from) + " → " + escapeHtml(end));
     }
     const named = [d.legs.fromName, last ? last.toName : ""];
     if (named[0] && named[1]) {
@@ -416,6 +441,8 @@
         value: levelText(level, plannedFlightLevel(r)),
       });
     }
+    const to = alternateOf(d);
+    const low = to && to.fuel !== null ? lowFuel(to.fuel, r, 0, true) : "";
     return (
       '<div class="sdc-big">' +
       escapeHtml(r.name) +
@@ -423,7 +450,11 @@
       (places.length > 0
         ? '<div class="sdc-label">' + listHtml(places) + "</div>"
         : "") +
+      (r.savedOver
+        ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
+        : "") +
       figuresHtml(figures) +
+      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
         : "")
@@ -789,6 +820,13 @@
     "sdc-warn": "Less than " + RESERVE_MIN + " min of usable fuel left there",
   };
 
+  /** low in words, as HTML, "" for none. */
+  function lowFuelHtml(low) {
+    return low
+      ? '<div class="' + low + '">' + LOW_FUEL_TEXT[low] + "</div>"
+      : "";
+  }
+
   /** A distance ahead, in whole NM, below 10 to a tenth. */
   function aheadText(nm) {
     return nm.toFixed(nm < 9.95 ? 1 : 0);
@@ -801,7 +839,8 @@
    * without one, as before the takeoff, the leg's track; the destination,
    * how far, when, and the fuel left there, with SkyDemon's plan, on the
    * last leg without its name and distance again, and in words where that
-   * is too little, see Live.low. "" while live follows no leg of d's.
+   * is too little, see Live.low; below it the alternate, see alternateHtml,
+   * until the landing. "" while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
@@ -861,6 +900,25 @@
             : ""),
       );
     }
+    const alternate = live.alternate ? alternateOf(d) : null;
+    // On a last leg below 30 kt, the alternate alone.
+    const below =
+      listHtml(last) +
+      lowFuelHtml(low) +
+      (alternate && live.alternate
+        ? alternateHtml(
+            alternate,
+            live.alternate.fuel !== null
+              ? fuelIn(
+                  live.alternate.fuel,
+                  shownUnit(d.route),
+                  live.lbsPerGallon,
+                )
+              : null,
+            d.route,
+            live.alternate.low,
+          )
+        : "");
     return (
       '<div class="sdc-next"><div class="sdc-grow">' +
       '<span class="sdc-label">Next</span> <span class="sdc-to">' +
@@ -879,14 +937,7 @@
       '</div><div class="sdc-row">' +
       figures.join("") +
       "</div>" +
-      (last.length > 0
-        ? '<div class="sdc-last">' +
-          listHtml(last) +
-          (low
-            ? '<div class="' + low + '">' + LOW_FUEL_TEXT[low] + "</div>"
-            : "") +
-          "</div>"
-        : "")
+      (below ? '<div class="sdc-last">' + below + "</div>" : "")
     );
   }
 

@@ -91,6 +91,10 @@ type serverLink struct {
 	importer routeserver.Importer
 	answer   routeserver.Answerer
 	openPlan routeserver.Importer
+	// over tells of a route saved over the plan imported, see
+	// routeserver.Config.SimBriefOver, nil for never. Set before the route
+	// server is made.
+	over func(path string) string
 	// sent is told of each route SimBrief's page opened with, see
 	// routeserver.Config.SimBriefOpened, nil for none. Set before the
 	// route server is made.
@@ -156,7 +160,7 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.OpenPlan = link.openPlan
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
-	cfg.SimBriefOpened = link.sent
+	cfg.SimBriefOpened, cfg.SimBriefOver = link.sent, link.over
 }
 
 // pageWindow is the link's window for the route server, nil for none: a

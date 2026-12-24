@@ -23,6 +23,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -642,5 +643,44 @@ func TestFormOfRouteAlternate(t *testing.T) {
 	if got := served(t, s); got.RouteNumber != 1 || got.RouteCount != 3 ||
 		len(got.FormRoutes) != 3 || !slices.Equal(got.Alternates, []string{"EDXR"}) {
 		t.Errorf("served %+v", got)
+	}
+}
+
+// The EFB app's page names the alternate of the route served by the code
+// the forms have for it, also one the sim has no airport for, else by the
+// sim's own, which the forms don't take: each time by that of the route
+// saved last.
+func TestAlternateServed(t *testing.T) {
+	t.Parallel()
+
+	const ownLat, ownLon = vorLat + 0.5, vorLon
+
+	path := filepath.Join(t.TempDir(), simbrief.FileName)
+	s := routeserver.New(&routeserver.Config{
+		Dir: filepath.Dir(path), Plugin: plugin, Log: testutil.Log(t),
+		Airports: func() []position.Airport {
+			return append(severalAirports(),
+				position.Airport{Ident: "1N7", Lat: ownLat, Lon: ownLon})
+		},
+		Namers: []route.Namer{&peekNamer{}},
+	})
+
+	for i, want := range []*route.Alternate{
+		alternateAt("KEPT", vorLat, vorLon),
+		alternateAt("1N7", ownLat, ownLon),
+		alternateAt("EDXK", kamenzLat, kamenzLon),
+		alternateAt("KEPT", vorLat, vorLon),
+		alternateAt("", vorLat+1, vorLon),
+	} {
+		testutil.WriteFileAt(t, path, strings.Replace(
+			string(simbrief.FlightPlan(planToBautzen(), nil)), "</PrimaryRoute>",
+			alternateXML(want.Lat, want.Lon)+"</PrimaryRoute>", 1),
+			time.Now().Add(time.Duration(i-10)*time.Second))
+
+		for range 2 {
+			if got := served(t, s); !sameAlternate(got.Alternate, want) {
+				t.Errorf("%+v, want %+v", got.Alternate, want)
+			}
+		}
 	}
 }

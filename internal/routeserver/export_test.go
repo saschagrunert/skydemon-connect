@@ -140,3 +140,8 @@ func (s *Server) namedNow() (*loaded, bool) {
 func AirfieldLooks(s *Server, tell func(text string, stale func() bool)) func() {
 	return s.airfieldLooks(tell)
 }
+
+// OverLooks is overLooks, for its test.
+func OverLooks(s *Server, tell func(text string, stale func() bool)) func() {
+	return s.overLooks(tell)
+}

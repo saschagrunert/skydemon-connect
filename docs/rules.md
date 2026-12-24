@@ -504,9 +504,12 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    below that, as shown or with all legs flown as now; only with a burn
    planned, in the air, without unlimited fuel, once it was so for a
    minute, which a climb of 150 ft/min or more counts back, until enough
-   for 2 minutes more. Change tanks: of the two largest, alike, of one
-   engine, no DA40 NG's or TDI's, the one that fell alone for a minute
-   holds 30 minutes' average burn less.
+   for 2 minutes more. The same goes for the fuel shown for the first
+   alternate, whose way from the destination counts by the cruise held or
+   planned at its level, whichever burns more; on **Plan** as planned.
+   Change tanks: of the two largest, alike, of one engine, no DA40 NG's
+   or TDI's, the one that fell alone for a minute holds 30 minutes'
+   average burn less.
 
 How it follows the flight:
 
@@ -1105,7 +1108,12 @@ The EFB app's import runs 6 times an hour at most.
    your route is kept as `SimBrief (your changes).flightplan`, over an
    older copy of its own, else numbered; where none can be written,
    nothing is saved. The copy is no newest route until you save it in
-   SkyDemon.
+   SkyDemon. A route that was in the file before the plan, or before one
+   of 3 more imported in a row, is told once SkyDemon saves it over the
+   plan: its ends are the same, no point is the plan's alone, and, where
+   it starts or ends as the plan or is its way back, it is unchanged or
+   has all the points the plan lacks. The plan imported again replaces it
+   unasked where a copy of it is kept.
 10. Each import logs SimBrief's values as read,
     `simbrief: plan … as read: …`, never your SimBrief user.
 11. With **Import new SimBrief plans** on, SkyDemonConnect asks for the
@@ -1138,7 +1146,7 @@ In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 | `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                              |
 | `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named by their ends, e.g. `EDDK-EDLN`                                                                         |
 | `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it, named alike                                                                                |
-| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not your route                                         |
+| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not your route; and what a plan replaced               |
 | `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user                       |
 | `simbrief-seen.json`                                      | for new plans by themselves, when the latest seen was made and SimBrief was asked last, the last 20 routes Plan in SimBrief opened, and the hash |
 

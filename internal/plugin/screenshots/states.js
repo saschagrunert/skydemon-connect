@@ -129,6 +129,7 @@
         name: "FRANKFURT-EGELSBACH",
       },
     ],
+    alternate: { code: "EDFZ", lat: 49.9683, lon: 8.1472, levelFt: 3500 },
     loads: [
       { name: "Fuel", fuel: true, amount: 140 },
       { name: "Pilot", fuel: false, amount: 85 },
@@ -612,6 +613,7 @@
     routeNumber: 2,
     follows: "r",
     points: [EDFE, Object.assign({}, SGB), ROUTE.points[0]],
+    alternate: { code: "EDKV", lat: 50.4056, lon: 6.5289, levelFt: 4500 },
     loads: ROUTE.loads.map((l) =>
       l.fuel ? Object.assign({}, l, { amount: 120 }) : l,
     ),
@@ -1043,6 +1045,20 @@
           "warn",
         );
       },
+    },
+    // The route SkyDemon had open, saved over the plan imported since.
+    "saved-over": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup: (app) =>
+        offered(
+          app,
+          Object.assign({}, ROUTE, {
+            savedOver:
+              "SkyDemon saved EDKB-EDFE over your SimBrief plan EDKB-EDLN." +
+              " Close it in SkyDemon, then import again.",
+          }),
+        ),
     },
     // Load, of which an aircraft that keeps its own fuel took the payload
     // alone, its mass above the maximum, then found as it taxies out.

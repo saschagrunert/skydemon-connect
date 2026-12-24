@@ -82,6 +82,16 @@ func cruiseAt(entries []route.CruiseEntry, levelFt int) (route.CruiseEntry, bool
 	return entries[len(entries)-1], true
 }
 
+// Alternate is the route's first alternate, the one the forms and the EFB
+// app's page have, nil without one: at its own level, else the route's.
+func (r *Route) Alternate() *Point {
+	if len(r.Alternates) == 0 {
+		return nil
+	}
+
+	return &r.Alternates[0]
+}
+
 // PlannedLevelFt is the route's level, else the highest of its legs, as
 // the EFB app's pilot log takes it: 0 without either.
 func (r *Route) PlannedLevelFt() int {

@@ -676,6 +676,31 @@
     return out.map((v) => (v !== null && Number.isFinite(v) ? v : null));
   }
 
+  /**
+   * The alternate of d's route, see alternatePoint, null without one: its
+   * name, its airport's code, else its position, how far it is from the
+   * destination, nm, and what of the fuel planned is left there, in the
+   * unit the route shows fuel in, flown on from the destination as a leg
+   * is, see legsOf: null where not known.
+   * @param {RouteDetails} d
+   */
+  function alternateOf(d) {
+    const r = d.route;
+    const to = alternatePoint(r);
+    if (!to) {
+      return null;
+    }
+    const { nm } = rhumbLine(r.points[r.points.length - 1], to);
+    const cruise = cruiseAt(r.performance, to.levelFt);
+    const tas = trueAirspeed(r.performance, cruise, to.levelFt);
+    const left = plannedLeft(d)[r.points.length - 1];
+    const fuel =
+      left !== null && tas > 0 && cruise.burn > 0
+        ? left - shownAmount((cruise.burn * nm) / tas, r)
+        : null;
+    return { name: to.code || position(to), nm, fuel };
+  }
+
   // The attribute of a row of routeHtml that tells its point, by its
   // number from the start, 0, and that of the row in place of the points
   // passed.
