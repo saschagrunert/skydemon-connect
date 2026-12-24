@@ -100,6 +100,9 @@ const WINDOW_IMAGE = "window-640.png";
 const WINDOW_WIDTHS = [300, 360, 570];
 // The smallest text of it, in px, see page.js.
 const WINDOW_TEXT_PX = 10;
+// What page.js has the pin for, a window without tabs: a page here is a tab,
+// which is to have it all the same.
+const WINDOW_ALONE = "(display-mode: standalone)";
 // The EFB's background, behind the app.
 const BACKGROUND = "#1a1d24";
 
@@ -378,11 +381,17 @@ async function checkValues(open) {
  * with scroll bars, see main, of size, showing what the EFB app of efb
  * hands over, efb the page of a state of states.js as opener has it: the
  * files the server serves, as it serves them, with its policy, unless
- * anyStyle, for the image's fonts. What the pilot opened on the EFB's page
- * is opened here too. The sim is out of its reach: page.js throws where
- * the script asks it.
+ * anyStyle, for the image's fonts, and as in a window without tabs, unless
+ * tab, see WINDOW_ALONE. What the pilot opened on the EFB's page is opened
+ * here too; with news, as page.js names it, there is that instead of a page.
+ * The sim is out of its reach: page.js throws where the script asks it.
  */
-async function openWindow(browser, efb, size, anyStyle) {
+async function openWindow(
+  browser,
+  efb,
+  size,
+  { anyStyle = false, tab = false, news = "" } = {},
+) {
   const text = await efb.evaluate(() =>
     __get("windowJson")(__get("windowState")(shown.sender)),
   );
@@ -399,6 +408,12 @@ async function openWindow(browser, efb, size, anyStyle) {
     ["page.css", "text/css"],
   ]) {
     files["/" + name] = [type, fs.readFileSync(path.join(WINDOW_DIR, name))];
+  }
+  if (!tab) {
+    files["/page.js"][1] = String(files["/page.js"][1]).replace(
+      WINDOW_ALONE,
+      "all",
+    );
   }
   const context = await browser.newContext({
     viewport: size,
@@ -423,7 +438,7 @@ async function openWindow(browser, efb, size, anyStyle) {
         status: ready ? 200 : 204,
         headers: {
           "Skydemonconnect-Build": "b",
-          "Skydemonconnect-News": ready ? "page" : "waiting",
+          "Skydemonconnect-News": ready ? "page" : news || "waiting",
           "Skydemonconnect-Page": "1",
         },
         body: ready ? text : "",
@@ -439,6 +454,12 @@ async function openWindow(browser, efb, size, anyStyle) {
     });
   });
   await page.goto(WINDOW_URL);
+  if (news) {
+    await page.waitForFunction(
+      () => document.getElementById("news").textContent !== "",
+    );
+    return page;
+  }
   // Before there is a page to show: its view, for below.
   await page.evaluate(() => {
     const App = __get("SkyDemonConnect");
@@ -468,13 +489,94 @@ async function openWindow(browser, efb, size, anyStyle) {
 }
 
 /**
+ * What is wrong with the pin of a window without tabs, in the window itself:
+ * it is at the end of the row of the status line, clear of that one's box,
+ * which has a colour and a click of its own, as high as one line of it, and
+ * nothing around the two is elsewhere for it, but where a longer text now
+ * takes a line more. A long word there, e.g. a route's name by its file,
+ * leaves it in its place. Its background, its turn and its head tell on from
+ * off.
+ */
+function pinProblems() {
+  const pin = document.getElementById("pin");
+  const line = document.querySelector(".sdc-status");
+  let next = document.getElementById("line").nextElementSibling;
+  while (!next.checkVisibility()) {
+    next = next.nextElementSibling;
+  }
+  const box = (el) => el.getBoundingClientRect();
+  const tabs = () => box(document.querySelector(".sdc-nav"));
+  const near = (a, b) => Math.abs(a - b) < 0.1;
+  const middle = (el) => box(el).top + box(el).height / 2;
+  const high = parseFloat(window.getComputedStyle(line).minHeight);
+  const around = () => [
+    box(line).left - tabs().left,
+    box(line).top - tabs().bottom,
+    box(next).top - box(line).bottom,
+  ];
+  const elsewhere = () =>
+    box(pin).left < box(line).right + 4 ||
+    !near(box(pin).right, tabs().right) ||
+    !near(box(pin).height, high) ||
+    !near(middle(pin), middle(line)) ||
+    box(pin).width < 24;
+  const wrong = [];
+  const looks = {};
+  for (const on of ["true", "false"]) {
+    pin.setAttribute("aria-pressed", on);
+    looks[on] = [
+      window.getComputedStyle(pin).backgroundColor,
+      window.getComputedStyle(pin.querySelector("svg")).transform,
+      window.getComputedStyle(pin.querySelector("path")).fill,
+    ];
+    if (elsewhere()) {
+      wrong.push("the pin isn't in its place, pressed " + on);
+    }
+  }
+  const word = document.createTextNode("_".repeat(99));
+  line.querySelector(".sdc-grow").append(word);
+  if (elsewhere()) {
+    wrong.push("a long word in the status line moves the pin");
+  }
+  word.remove();
+  if (looks.true.some((look, i) => look === looks.false[i])) {
+    wrong.push("the pin looks as off when on: " + looks.true.join(", "));
+  }
+  const beside = around();
+  pin.style.display = "none";
+  if (!around().every((px, i) => near(px, beside[i]))) {
+    wrong.push("the pin moves what is around it");
+  }
+  pin.style.display = "";
+  return wrong;
+}
+
+/**
+ * What is wrong with the pin in the window itself while there is no page:
+ * there is one, as the window may be kept on top by then, beside the news.
+ */
+function newsPinProblems() {
+  const box = (id) => document.getElementById(id).getBoundingClientRect();
+  const [news, pin] = [box("news"), box("pin")];
+  const middle = ({ top, height }) => top + height / 2;
+  return document.getElementById("pin").checkVisibility() &&
+    pin.left >= news.right + 4 &&
+    Math.abs(window.innerWidth - pin.right - news.left) < 0.1 &&
+    Math.abs(middle(pin) - middle(news)) < 0.1 &&
+    pin.width >= 24 &&
+    pin.height >= 24
+    ? []
+    : ["no pin beside the news, " + window.innerWidth + " px wide"];
+}
+
+/**
  * What is wrong in page, the window of the EFB app's page as openWindow
  * has it, on each of its tabs: a hand over the status line where a click
  * does nothing, a page wider than the window, text too small to read, a
  * button's text or a figure of the pilot log that sticks out of its place,
- * a value broken over two lines, or out of its place, and what is told of
- * the taps lying over the page: it would hide a button, and a click on it
- * might tap that.
+ * a value broken over two lines, or out of its place, what pinProblems
+ * finds, and what is told of the taps lying over the page: it would hide a
+ * button, and a click on it might tap that.
  */
 async function windowProblems(page) {
   const problems = [];
@@ -550,6 +652,7 @@ async function windowProblems(page) {
       tap.textContent = before;
       return wrong;
     }, WINDOW_TEXT_PX);
+    found.push(...(await page.evaluate(pinProblems)));
     const { width } = page.viewportSize();
     const name = await tab.textContent();
     problems.push(...found.map((p) => p + " (" + name + ", " + width + " px)"));
@@ -561,18 +664,22 @@ async function windowProblems(page) {
  * Fails unless the window of the EFB app's page in the PC's browser shows
  * each state of states.js as the EFB does, element by element and text by
  * text, from what the app hands over alone: so nothing the page shows can
- * be forgotten there. Also for what windowProblems finds, and unless each
- * part of the page, of the view's refs, is to be seen in a state.
+ * be forgotten there. Also for what windowProblems and, without a page,
+ * newsPinProblems find, for a pin in a tab, and unless each part of the page,
+ * of the view's refs, is to be seen in a state.
  */
 async function checkWindow(browser, open, states) {
   const unseen = new Set();
   const seen = new Set();
   // The parts of the page, by their classes, attributes and texts, and
-  // which don't show.
+  // which don't show: of a window without what it has around the status
+  // line, for its pin.
   const parts = () => {
     const lines = [];
     const add = (el, depth) => {
-      if (el.nodeType === Node.TEXT_NODE) {
+      if (el.id === "line") {
+        add(el.firstElementChild, depth);
+      } else if (el.nodeType === Node.TEXT_NODE) {
         lines.push(" ".repeat(depth) + el.data);
       } else if (el.localName !== "style") {
         const told = Array.from(el.attributes)
@@ -596,7 +703,7 @@ async function checkWindow(browser, open, states) {
   const size = { width: SIZES[0].width / 2, height: SIZES[0].height / 2 };
   for (const state of states) {
     const efb = await open(state, SIZES[0]);
-    const page = await openWindow(browser, efb, size, false);
+    const page = await openWindow(browser, efb, size);
     const refs = await efb.evaluate(() =>
       Object.entries(shown.view.refs).map(([name, { instance }]) => [
         name,
@@ -625,6 +732,23 @@ async function checkWindow(browser, open, states) {
       throw new Error(state + " in the window: " + problems.join("; "));
     }
   }
+  const efb = await open(WINDOW_STATE, SIZES[0]);
+  const page = await openWindow(browser, efb, size, { tab: true });
+  if (await page.locator("#pin").isVisible()) {
+    throw new Error("the window: a pin in a tab, which nothing keeps on top");
+  }
+  await page.context().close();
+  const without = await openWindow(browser, efb, size, { news: "none" });
+  const problems = [];
+  for (const width of [...WINDOW_WIDTHS, size.width]) {
+    await without.setViewportSize({ width, height: size.height });
+    problems.push(...(await without.evaluate(newsPinProblems)));
+  }
+  if (problems.length > 0) {
+    throw new Error("the window: " + problems.join("; "));
+  }
+  await without.context().close();
+  await efb.context().close();
   const never = [...unseen].filter((name) => !seen.has(name));
   if (never.length > 0) {
     throw new Error("states.js: no state shows " + never.join(", "));
@@ -634,7 +758,7 @@ async function checkWindow(browser, open, states) {
 /** The image of the window of the EFB app's page, see checkWindow. */
 async function windowImage(browser, open) {
   const efb = await open(WINDOW_STATE, SIZES[0]);
-  const page = await openWindow(browser, efb, WINDOW_SIZE, true);
+  const page = await openWindow(browser, efb, WINDOW_SIZE, { anyStyle: true });
   await page.evaluate(async (faces) => {
     const sheet = new CSSStyleSheet();
     // A constructed sheet takes no font faces.

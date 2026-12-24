@@ -385,7 +385,8 @@ tablet does.
 alt="The EFB app's page Flight in a window of the browser, 640 px wide:
 the page as on the tablet, but half as large, in two columns, with the next
 point NOVEM, the ground speed, wind with its arrows, fuel and flow, and the
-pilot log, the frequencies of EDFE as buttons">
+pilot log, the frequencies of EDFE as buttons; a pin at the right end of the
+status line">
 
 - It is half as large as on the tablet, in two columns from 570 px of
   width on. The browser's zoom, **Ctrl** and **+**, makes it larger, and
@@ -415,6 +416,11 @@ pilot log, the frequencies of EDFE as buttons">
   for the gear or the flaps, and MSFS may pause its frame generation, so
   that it looks less smooth. That pause is up to MSFS and your graphics
   card.
+- Without tabs, it has a pin at the right end of the status line, or beside
+  what it says while there is no page yet: that keeps the window on top of
+  the others, until you click it again. The next window opens as you left
+  the pin. Better keep it so on another monitor than MSFS's: over MSFS, it
+  can turn off the frame generation for as long as it is there.
 
 [The exact rules](rules.md#the-efb-apps-page)
 

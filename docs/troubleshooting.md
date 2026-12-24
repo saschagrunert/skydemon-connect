@@ -780,6 +780,13 @@ name of what you clicked:
 
   Look at the page, or in the cockpit: it may have been done.
 
+- `Not done: Keep this window on top. SkyDemonConnect couldn't change this window: see Open log in its tray menu.`,
+  `Not done: No longer keep this window on top. …`
+
+  The log's `window:` lines say why. Click the pin again; if it stays,
+  close the window and open it from the tray menu.
+  [Why](rules.md#the-efb-apps-page)
+
 - `Nothing from the EFB app in MSFS yet. With a flight loaded, the page comes by itself within half a minute. …`
 
   Start MSFS and load a flight; if the page doesn't come, open the EFB tablet in the cockpit once. The

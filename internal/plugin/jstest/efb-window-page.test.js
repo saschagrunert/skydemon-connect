@@ -13,6 +13,9 @@ const { settle } = require("./load.js");
 
 const FILES = path.join(__dirname, "../../efbwindow/page");
 const PAGE = path.join(FILES, "page.js");
+const HTML = fs.readFileSync(path.join(FILES, "index.html"), "utf8");
+// What the pin is called there, also in what is said of a click on it.
+const PIN = "Keep this window on top";
 
 /**
  * An element, as page.js uses those of index.html: fire(name, e) calls its
@@ -21,14 +24,18 @@ const PAGE = path.join(FILES, "page.js");
 function element() {
   const classes = new Set();
   const listeners = {};
+  const attributes = {};
   return {
     textContent: "",
     classes,
+    getAttribute: (name) => attributes[name],
+    setAttribute: (name, value) => (attributes[name] = value),
     classList: {
       toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
       contains: (name) => classes.has(name),
     },
     replaceChildren() {},
+    replaceWith() {},
     addEventListener: (name, then) => (listeners[name] = then),
     fire: (name, e) => listeners[name](e),
   };
@@ -54,9 +61,14 @@ function control(text, hint) {
  * closed its window. saysTap is what it tells of the taps, bad whether that
  * is something gone wrong; click(tap, on) a click on on, its button without,
  * which sends tap, press(name) that of the mouse's button, and shown the
- * states shown.
+ * states shown. pin() clicks the pin, pinned is whether that is on, and
+ * there whether it is to be seen; pressPin() is a press of a mouse button on
+ * it, no click yet, tabToPin() has it get the keyboard by a key, and hasKeys
+ * is whether it has that; displays(mode) has the window in that display-mode,
+ * at first the mode given. breaks(times) has the EFB app's page fail that
+ * often as it is drawn, half way, and errors are those told in the console.
  */
-function opened(answer, search = "") {
+function opened(answer, search = "", mode = "standalone") {
   const elements = {};
   const $ = (id) => (elements[id] = elements[id] || element());
   let now = 0;
@@ -76,20 +88,29 @@ function opened(answer, search = "") {
     inWindow(state) {
       show(state);
       view = {
-        refs: {},
+        refs: { statusBar: { instance: element() } },
         props: { sender },
         render() {},
-        onAfterRender() {},
+        onAfterRender() {
+          if (breaks-- > 0) {
+            throw new Error("half way");
+          }
+        },
         onOpen() {},
       };
       return { view, show };
     },
   };
   const around = element();
+  const modes = [];
+  const errors = [];
+  const gone = new Set();
+  let breaks = 0;
+  let keys = false;
   let ids = 0;
   const setTimer = (then, ms) => timers.push({ then, at: now + ms });
   const context = vm.createContext({
-    document: { getElementById: $ },
+    document: { getElementById: (id) => (gone.has(id) ? null : $(id)) },
     CSSStyleSheet: class {
       replaceSync(css) {
         this.css = css;
@@ -97,9 +118,15 @@ function opened(answer, search = "") {
     },
     location: { search, reload: () => reloads++ },
     close: () => closes++,
-    console,
+    console: { error: (e) => errors.push(e.message) },
     Date: { now: () => now + 1 },
     addEventListener: around.addEventListener,
+    matchMedia: (query) => ({
+      get matches() {
+        return query === "(display-mode: " + mode + ")";
+      },
+      addEventListener: (name, then) => modes.push({ query, then }),
+    }),
     crypto: { randomUUID: () => "id" + ++ids },
     setTimeout: setTimer,
     AbortSignal: {
@@ -112,6 +139,13 @@ function opened(answer, search = "") {
     fetch: (url, init) => answer(init, url),
   });
   context.window = context;
+  // What page.js moved into the page is gone with it.
+  $("page").replaceChildren = () =>
+    shown.length > 1 && ["line", "pin"].forEach((id) => gone.add(id));
+  $("line").replaceChildren = () => gone.clear();
+  $("pin").title = PIN;
+  $("pin").hidden = /<button[^>]* hidden/.test(HTML.replace(/\s+/g, " "));
+  $("pin").blur = () => (keys = false);
   vm.runInContext(fs.readFileSync(PAGE, "utf8"), context, { filename: PAGE });
   context.EFB_API.use(app);
   return {
@@ -131,6 +165,25 @@ function opened(answer, search = "") {
       sender.send(tap);
     },
     press: (name) => (name === "pointerdown" ? $("page") : around).fire(name),
+    pin: () => $("pin").fire("click"),
+    pressPin() {
+      let takes = true;
+      $("pin").fire("mousedown", { preventDefault: () => (takes = false) });
+      keys = keys || takes;
+    },
+    tabToPin: () => (keys = true),
+    hasKeys: () => keys,
+    pinned: () => $("pin").getAttribute("aria-pressed") === "true",
+    there: () => !$("pin").hidden,
+    errors,
+    breaks: (times) => (breaks = times),
+    displays(now) {
+      const changed = [mode, now].map((of) => "(display-mode: " + of + ")");
+      mode = now;
+      modes
+        .filter(({ query }) => changed.includes(query))
+        .forEach(({ then }) => then());
+    },
     says: () => $("news").textContent,
     old: () => $("page").classes.has("old"),
     reloads: () => reloads,
@@ -254,12 +307,17 @@ test("window page: the EFB app's page half as large, its text 10 px at least", a
   );
 });
 
-test("window page: nothing of its own but the news, above the EFB app's page, and the taps", () => {
-  const html = fs.readFileSync(path.join(FILES, "index.html"), "utf8");
-  const body = html.slice(html.indexOf("<body>"), html.indexOf("</body>"));
+test("window page: nothing of its own but the news, above the EFB app's page, the taps and the pin", () => {
+  const body = HTML.slice(HTML.indexOf("<body>"), HTML.indexOf("</body>"));
   assert.deepEqual(body.match(/<(?!script)\w+(?: id="\w+")?/g), [
     "<body",
+    '<div id="top"',
     '<div id="news"',
+    '<div id="line"',
+    "<button",
+    "<svg",
+    "<path",
+    "<path",
     '<main id="page"',
     '<div id="tap"',
   ]);
@@ -267,10 +325,7 @@ test("window page: nothing of its own but the news, above the EFB app's page, an
 
 test("window page: a dark one, so that the browser's scroll bar is dark too", () => {
   // As window-640.png shows it.
-  assert.match(
-    fs.readFileSync(path.join(FILES, "index.html"), "utf8"),
-    /<meta name="color-scheme" content="dark" \/>/,
-  );
+  assert.match(HTML, /<meta name="color-scheme" content="dark" \/>/);
 });
 
 test("window page: it loads itself again once SkyDemonConnect was updated", async () => {
@@ -510,5 +565,189 @@ test("window page: what is shown waits while a mouse button is down, a few secon
       await page.pass(1000);
       assert.ok(page.shown.length > before);
     }
+  }
+});
+
+/**
+ * A page whose window SkyDemonConnect tells is kept on top, onTop, and
+ * whose clicks on the pin are answered as passed() promises: { page, onTop,
+ * clicks }, clicks the requests they sent.
+ */
+async function pinnable(passed) {
+  const it = { onTop: false, clicks: [] };
+  it.page = opened((init, url) => {
+    if (url !== "pin") {
+      const more = it.onTop ? { "Skydemonconnect-Pinned": "1" } : {};
+      return Promise.resolve(told("page", "b", "[]", more));
+    }
+    it.clicks.push(init);
+    return passed();
+  });
+  await it.page.pass(600);
+  return it;
+}
+
+test("window page: a page that fails half way as it is drawn is drawn anew, with the pin", async () => {
+  const page = opened(() =>
+    Promise.resolve(told("page", "b", "[]", { "Skydemonconnect-Pinned": "1" })),
+  );
+  page.breaks(3);
+  await page.pass(1200);
+  assert.match(page.says(), /^This page can't be shown\. /);
+  await page.pass(1500);
+  assert.equal(page.says(), "");
+  assert.deepEqual(page.errors, Array(3).fill("half way"));
+  assert.ok(page.pinned());
+});
+
+test("window page: the pin has a name, for the mouse and for a screen reader", () => {
+  const [pin] = /<button[^>]*>/.exec(HTML);
+  for (const attribute of ["title", "aria-label"]) {
+    assert.ok(pin.includes(` ${attribute}="${PIN}"`), attribute);
+  }
+});
+
+test("window page: a window without tabs alone has the pin, one in full screen as before that", () => {
+  const answer = () => Promise.resolve(told("none"));
+  for (const [first, there] of [
+    ["standalone", true],
+    ["browser", false],
+    // By F5 there: nothing tells what it is.
+    ["fullscreen", false],
+  ]) {
+    const page = opened(answer, "", first);
+    assert.equal(page.there(), there, first);
+    page.displays("fullscreen");
+    assert.equal(page.there(), there, first + ", in full screen");
+  }
+  const page = opened(answer);
+  for (const [mode, there] of [
+    ["fullscreen", true],
+    ["standalone", true],
+    // Its page opened in a tab, by the browser's menu.
+    ["browser", false],
+    ["fullscreen", false],
+    ["standalone", true],
+  ]) {
+    page.displays(mode);
+    assert.equal(page.there(), there, mode);
+  }
+});
+
+test("window page: a mouse button pressed on the pin, clicked or not, leaves no key to click it, a click by a key does", async () => {
+  const { page } = await pinnable(() => Promise.resolve({ ok: true }));
+  // Dragged off it, or the right one: no click follows.
+  page.pressPin();
+  assert.ok(!page.hasKeys());
+  page.tabToPin();
+  page.pin();
+  await page.pass(100);
+  assert.ok(page.hasKeys());
+  page.pressPin();
+  assert.ok(!page.hasKeys());
+});
+
+test("window page: the pin shows what SkyDemonConnect tells of the window, from the first answer on", async () => {
+  const it = await pinnable();
+  assert.ok(!it.page.pinned());
+  for (const onTop of [true, false]) {
+    it.onTop = onTop;
+    await it.page.pass(600);
+    assert.equal(it.page.pinned(), onTop);
+  }
+});
+
+test("window page: a click on the pin changes it once SkyDemonConnect did it, and one meanwhile counts for nothing", async () => {
+  let answer;
+  const it = await pinnable(() => new Promise((resolve) => (answer = resolve)));
+  const { page, clicks } = it;
+  for (const on of [true, false]) {
+    page.pin();
+    page.pin();
+    // What was told before it did.
+    await page.pass(1000);
+    assert.equal(page.pinned(), !on);
+    it.onTop = on;
+    await page.pass(1000);
+    assert.equal(page.pinned(), !on);
+    answer({ ok: true });
+    await page.pass(100);
+    assert.equal(page.pinned(), on);
+    await page.pass(1000);
+    assert.equal(page.pinned(), on);
+    assert.equal(page.saysTap(), "");
+  }
+  assert.deepEqual(
+    clicks.map(({ body }) => JSON.parse(body)),
+    [{ on: true }, { on: false }],
+  );
+  const { method, headers } = clicks[0];
+  assert.equal(method, "POST");
+  assert.equal(headers["Content-Type"], "application/json");
+  assert.equal(headers["Skydemonconnect-Window"], "1");
+});
+
+test("window page: what was asked before the pin was clicked, answered after, doesn't change it back", async () => {
+  const asked = [];
+  const page = opened((init, url) =>
+    url === "pin"
+      ? Promise.resolve({ ok: true })
+      : new Promise((resolve) => asked.push(resolve)),
+  );
+  await page.pass(100);
+  page.pin();
+  await page.pass(100);
+  assert.ok(page.pinned());
+  asked[0](told("page"));
+  await page.pass(100);
+  assert.ok(page.pinned());
+  // The next one tells what is so by then.
+  await page.pass(500);
+  asked[1](told("page"));
+  await page.pass(100);
+  assert.ok(!page.pinned());
+});
+
+test("window page: a pin that did nothing stays as it was, and what it was to do is said, until the next click", async () => {
+  const refused = () => Promise.resolve({ ok: false, status: 409 });
+  const quit = () => Promise.reject(new Error("refused"));
+  for (const [passed, onTop, text] of [
+    [
+      refused,
+      false,
+      /^Not done: Keep this window on top\. SkyDemonConnect couldn't change this window: see Open log in its tray menu\.$/,
+    ],
+    [refused, true, /^Not done: No longer keep this window on top\. SkyDemon/],
+    [
+      quit,
+      false,
+      /^Nobody told whether it was done: Keep this window on top\. /,
+    ],
+    [
+      quit,
+      true,
+      /^Nobody told whether it was done: No longer keep this window on top\. /,
+    ],
+  ]) {
+    let fails = true;
+    const it = await pinnable(() =>
+      fails ? passed() : Promise.resolve({ ok: true }),
+    );
+    const { page } = it;
+    it.onTop = onTop;
+    await page.pass(600);
+    page.pin();
+    // At once, and as the next answer tells.
+    for (const ms of [100, 600]) {
+      await page.pass(ms);
+      assert.ok(page.pinned() === onTop && page.bad());
+      assert.match(page.saysTap(), text);
+    }
+
+    fails = false;
+    page.pin();
+    await page.pass(100);
+    assert.ok(page.pinned() !== onTop && !page.bad());
+    assert.equal(page.saysTap(), "");
   }
 });

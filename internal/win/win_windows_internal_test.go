@@ -314,7 +314,8 @@ func TestProcsExist(t *testing.T) {
 		procDestroyMenu, procGetCursorPos, procCreateIconIndirect, procDestroyIcon,
 		procGetSystemMetrics, procGetDpiForWindow, procGetSystemMetricsForDpi,
 		procCreateDIBSection, procCreateBitmap, procDeleteObject, procShellNotifyIconW,
-		procAssocQueryStringW,
+		procAssocQueryStringW, procFindWindowExW, procIsWindowVisible, procGetWindowLongW,
+		procSetWindowPos,
 	} {
 		err := p.Find()
 		if err != nil {

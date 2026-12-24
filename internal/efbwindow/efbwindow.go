@@ -11,7 +11,8 @@
 //
 // A tap in the browser that acts on the sim or the PC goes the other way,
 // see Tap: by its name to the EFB app, in the answer to its next
-// hand-over, which does what the same tap on its own page does.
+// hand-over, which does what the same tap on its own page does. The pin,
+// which keeps the window on top, is the page's own, see Config.Pin.
 package efbwindow
 
 import (
@@ -86,6 +87,11 @@ type Config struct {
 	// Obstacle tells why the EFB app can't hand its page over, nil for
 	// never. It is asked as the page is, and must not ask the Window.
 	Obstacle func() Obstacle
+	// Pinned reports whether the page's window is kept on top of the
+	// others, asked each time the page asks, and Pin has it so, or no
+	// longer, or returns why not, see pinPath.
+	Pinned func() bool
+	Pin    func(on bool) error
 }
 
 // Window is what the EFB app in the sim handed over for its page's window

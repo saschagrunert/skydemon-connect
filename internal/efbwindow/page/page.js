@@ -7,8 +7,9 @@
  * see SkyDemonConnect.inWindow in it. This stands in for what that script
  * takes of the EFB, asks SkyDemonConnect again and again for what to
  * show, and says so where there is nothing. A tap that acts it sends to
- * SkyDemonConnect, for the app in the sim, and says how that went. It uses
- * nothing of the web's.
+ * SkyDemonConnect, for the app in the sim, and says how that went. The pin
+ * beside the status line, or the news before there is a page, is its own:
+ * SkyDemonConnect keeps the window on top. It uses nothing of the web's.
  */
 "use strict";
 
@@ -90,9 +91,20 @@
       "Nobody told whether it was done: " +
       of +
       ". Check it before you tap again.",
+    // The pin's, see clickPin.
+    pin: (of) =>
+      "Not done: " +
+      of +
+      ". SkyDemonConnect couldn't change this window: see Open log in its " +
+      "tray menu.",
   };
 
   const $ = (id) => document.getElementById(id);
+  // The pin and the row it is in, which moves into the page, see show.
+  const pin = $("pin");
+  const row = $("line");
+  // Whether this window has no tabs: SkyDemonConnect finds it by its title.
+  const alone = window.matchMedia("(display-mode: standalone)");
 
   /** Appends child to el: an element, text, or a list of them. */
   function append(el, child) {
@@ -179,6 +191,10 @@
   // the element last clicked there.
   let pressedAt = -Infinity;
   let clicked = null;
+  // Whether a click on the pin is on its way, and how many were answered:
+  // what SkyDemonConnect told before that of the pin is no longer so.
+  let pinning = false;
+  let pins = 0;
 
   /** Tells the news of that name, with the page before, if any, as old. */
   function tell(news) {
@@ -205,6 +221,9 @@
       ref.instance.id = "efb-" + name;
     }
     $("page").replaceChildren(root);
+    const line = made.view.refs.statusBar.instance;
+    line.replaceWith(row);
+    row.replaceChildren(line, pin);
     made.view.onAfterRender(root);
     made.view.onOpen();
     made.view.props.sender.send = send;
@@ -226,6 +245,12 @@
     $("tap").classList.toggle("bad", wrong.size > 0);
   }
 
+  /** Notes that what is named so went wrong, why as TAP names it. */
+  function wentWrong(why, name) {
+    wrong.set(why, (wrong.get(why) || new Set()).add(name));
+    wrongUntil = Date.now() + SAID_MS;
+  }
+
   /** Ends the tap of id, gone wrong as TAP names it, "" for done. */
   function ended(id, why) {
     const { el, name } = taps.get(id);
@@ -234,10 +259,22 @@
       el.classList.toggle("sent", false);
     }
     if (why) {
-      wrong.set(why, (wrong.get(why) || new Set()).add(name));
-      wrongUntil = Date.now() + SAID_MS;
+      wentWrong(why, name);
     }
     sayTaps();
+  }
+
+  /** What fetch POSTs of what, as SkyDemonConnect takes it from this page. */
+  function posted(what) {
+    return {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Skydemonconnect-Window": "1",
+      },
+      body: JSON.stringify(what),
+      signal: AbortSignal.timeout(FETCHED_MS),
+    };
   }
 
   /**
@@ -265,15 +302,7 @@
     sayTaps();
     let answer;
     try {
-      answer = await fetch("tap", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Skydemonconnect-Window": "1",
-        },
-        body: JSON.stringify({ id, ...tap }),
-        signal: AbortSignal.timeout(FETCHED_MS),
-      });
+      answer = await fetch("tap", posted({ id, ...tap }));
     } catch {
       ended(id, "unknown");
       return;
@@ -304,8 +333,52 @@
     sayTaps();
   }
 
+  /**
+   * Has the pin in a window without tabs alone. In full screen (F11) a tab
+   * is as one: that window is what it was before.
+   */
+  function showAlone() {
+    if (!window.matchMedia("(display-mode: fullscreen)").matches) {
+      pin.hidden = !alone.matches;
+    }
+  }
+
+  /** Shows whether this window is kept on top. */
+  function showPin(on) {
+    pin.setAttribute("aria-pressed", String(on));
+  }
+
+  /**
+   * Has SkyDemonConnect keep this window on top, or no longer where it is:
+   * the pin changes once it did, and what went wrong is said as of a tap.
+   */
+  async function clickPin() {
+    if (pinning) {
+      return;
+    }
+    pinning = true;
+    wrong.clear();
+    const on = pin.getAttribute("aria-pressed") !== "true";
+    let why = "unknown";
+    try {
+      const answer = await fetch("pin", posted({ on }));
+      why = answer.ok ? "" : "pin";
+    } catch {
+      // Told as such, and the next answer shows what the window is.
+    }
+    pinning = false;
+    pins++;
+    if (why) {
+      wentWrong(why, on ? pin.title : "No longer keep this window on top");
+    } else {
+      showPin(on);
+    }
+    sayTaps();
+  }
+
   /** Asks SkyDemonConnect once what to show, and shows it. */
   async function ask() {
+    const before = pins;
     let answer;
     let state;
     try {
@@ -338,6 +411,9 @@
       return;
     }
     build = now;
+    if (!pinning && pins === before) {
+      showPin(answer.headers.get("Skydemonconnect-Pinned") === "1");
+    }
     const news = answer.headers.get("Skydemonconnect-News");
     if (state !== "" && Date.now() - pressedAt < PRESS_MS) {
       // The next answer brings it.
@@ -383,6 +459,16 @@
     },
     true,
   );
+
+  // The mouse leaves the pin no keyboard, also without a click, e.g. dragged
+  // off it: the next key, e.g. one meant for the sim, is no click.
+  pin.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    pin.blur();
+  });
+  pin.addEventListener("click", clickPin);
+  alone.addEventListener("change", showAlone);
+  showAlone();
 
   window.EFB_API = {
     use(app) {

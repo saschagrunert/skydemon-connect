@@ -10,7 +10,26 @@
     <link rel="stylesheet" href="page.css" />
   </head>
   <body>
-    <div id="news" role="status"></div>
+    <div id="top">
+      <div id="news" role="status"></div>
+      <!-- Once there is a page, page.js puts this there, with its status
+           line in it. -->
+      <div id="line">
+        <button
+          id="pin"
+          type="button"
+          title="Keep this window on top"
+          aria-label="Keep this window on top"
+          aria-pressed="false"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 3.5h6l-.8 6.2 3.3 3.1v1.7h-11v-1.7l3.3-3.1z" />
+            <path d="M12 14.5v6" />
+          </svg>
+        </button>
+      </div>
+    </div>
     <main id="page"></main>
     <div id="tap" role="status"></div>
     <script src="page.js"></script>

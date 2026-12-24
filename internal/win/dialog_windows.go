@@ -90,13 +90,20 @@ func (d *Dialogs) dialogProc(hwnd uintptr, message uint32, wparam, _ uintptr) ui
 func itemText(hwnd, id uintptr) string {
 	item, _, _ := procGetDlgItem.Call(hwnd, id)
 
-	n, _, _ := procGetWindowTextLengthW.Call(item)
+	return strings.TrimSpace(WindowText(item))
+}
+
+// WindowText is the title of the window hwnd, "" for none, or the text of a
+// control of this process. Another process's window isn't asked, so that one
+// that hangs holds nothing up.
+func WindowText(hwnd uintptr) string {
+	n, _, _ := procGetWindowTextLengthW.Call(hwnd)
 	if n == 0 {
 		return ""
 	}
 
 	buf := make([]uint16, n+1)
-	got, _, _ := procGetWindowTextW.Call(item, uintptr(unsafe.Pointer(&buf[0])), n+1)
+	got, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), n+1)
 
-	return strings.TrimSpace(syscall.UTF16ToString(buf[:got]))
+	return syscall.UTF16ToString(buf[:got])
 }

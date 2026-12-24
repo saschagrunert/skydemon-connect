@@ -15,17 +15,24 @@ body {
   margin: 0;
 }
 
-/* Why there is no page, or that it is an old one. */
+/* Why there is no page, with the pin beside it, or that it is an old one. */
+#top {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+}
+
 #news {
+  flex: 1;
   margin: 12px 12px 4px;
   padding: 8px 12px;
   border-radius: 6px;
   background: #4a3c1c;
-  font-size: 12px;
   line-height: 1.4;
 }
 
-#news:empty {
+#news:empty,
+#news:empty + #line {
   display: none;
 }
 
@@ -67,6 +74,72 @@ body {
 
 #page .sdc-end {
   height: 12px;
+}
+
+/* The status line and, beside it, the pin that keeps this window on top:
+   outside the line's box, which is amber at times and has a click of its own,
+   as high as one line of it and with its margins. It is there in a window
+   without tabs alone, see showAlone in page.js. */
+#page #line {
+  display: flex;
+  align-items: center;
+}
+
+/* As wide as the pin leaves it, also with a long word in it, which breaks. */
+#page .sdc-status {
+  flex: 1;
+  min-width: 0;
+}
+
+#pin {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.3em;
+  height: 2.1em;
+  margin: 5px 0 7px 0.6em;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #9aa3b2;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Without a page, it has the news' margins. */
+#top #pin {
+  margin: 12px 12px 4px 0;
+}
+
+#pin[hidden] {
+  display: none;
+}
+
+#pin svg {
+  width: 1.35em;
+  height: 1.35em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transform: rotate(40deg);
+}
+
+/* Kept on top: upright, its head filled. */
+#pin[aria-pressed="true"] {
+  background: #1f4159;
+  color: white;
+}
+
+#pin[aria-pressed="true"] svg {
+  transform: none;
+}
+
+#pin[aria-pressed="true"] path:first-child {
+  fill: currentColor;
 }
 
 /* What a click does something on, and one still on its way. */
