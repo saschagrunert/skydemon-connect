@@ -31,7 +31,17 @@ func tap(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, own+"/tap",
+	return post(t, w, "/tap", body, change)
+}
+
+// post is the answer to the page's POST of body to path, with change made
+// to the request.
+func post(
+	t *testing.T, w http.Handler, path, body string, change func(*http.Request),
+) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, own+path,
 		strings.NewReader(body))
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	req.Header.Set("Skydemonconnect-Window", "1")
@@ -100,20 +110,22 @@ func shown(t *testing.T) *efbwindow.Window {
 	return w
 }
 
-// Only the page itself may send a tap, one of those there are.
-func TestTapRefused(t *testing.T) {
-	t.Parallel()
+// refusedPost is a POST that is refused: its body, what is changed of the
+// page's own, nil for nothing, and the answer.
+type refusedPost struct {
+	name, body string
+	change     func(*http.Request)
+	want       int
+}
 
+// refusedPosts are those of good, a body that the page itself may send, by
+// anything else, or otherwise.
+func refusedPosts(good string) []refusedPost {
 	header := func(name, value string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set(name, value) }
 	}
-	good := tapOf(tapID(1), "sendNewest")
 
-	for _, tc := range []struct {
-		name, body string
-		change     func(*http.Request)
-		want       int
-	}{
+	return []refusedPost{
 		{
 			"another host", good, func(r *http.Request) { r.Host = "example.com:49081" },
 			http.StatusForbidden,
@@ -123,12 +135,27 @@ func TestTapRefused(t *testing.T) {
 			http.StatusForbidden,
 		},
 		{"a web page", good, header("Origin", "https://example.com"), http.StatusForbidden},
-		{"another port's page", good, header("Origin", "http://localhost:8080"), http.StatusForbidden},
+		{
+			"another port's page",
+			good,
+			header("Origin", "http://localhost:8080"),
+			http.StatusForbidden,
+		},
 		{"a page without an origin", good, header("Origin", "null"), http.StatusForbidden},
-		{"no origin told", good, func(r *http.Request) { r.Header.Del("Origin") }, http.StatusForbidden},
+		{
+			"no origin told",
+			good,
+			func(r *http.Request) { r.Header.Del("Origin") },
+			http.StatusForbidden,
+		},
 		{"the sim", good, header("Origin", "coui://html_ui"), http.StatusForbidden},
 		{"another site", good, header("Sec-Fetch-Site", "cross-site"), http.StatusForbidden},
-		{"another port of the PC", good, header("Sec-Fetch-Site", "same-site"), http.StatusForbidden},
+		{
+			"another port of the PC",
+			good,
+			header("Sec-Fetch-Site", "same-site"),
+			http.StatusForbidden,
+		},
 		{"without the header", good, header("Skydemonconnect-Window", ""), http.StatusForbidden},
 		{
 			"a GET", good, func(r *http.Request) { r.Method = http.MethodGet },
@@ -148,6 +175,16 @@ func TestTapRefused(t *testing.T) {
 			"too large, untold", strings.Repeat(" ", 4096) + good,
 			func(r *http.Request) { r.ContentLength = -1 }, http.StatusBadRequest,
 		},
+	}
+}
+
+// Only the page itself may send a tap, one of those there are.
+func TestTapRefused(t *testing.T) {
+	t.Parallel()
+
+	good := tapOf(tapID(1), "sendNewest")
+
+	for _, tc := range append(refusedPosts(good), []refusedPost{
 		{"nothing", "", nil, http.StatusBadRequest},
 		{"no tap", "null", nil, http.StatusBadRequest},
 		{"two", good + good, nil, http.StatusBadRequest},
@@ -159,7 +196,7 @@ func TestTapRefused(t *testing.T) {
 			"a value of its own", `{"id":"0000-0001","do":"tune","var":"K:TOGGLE"}`, nil,
 			http.StatusBadRequest,
 		},
-	} {
+	}...) {
 		w := shown(t)
 
 		rec := tap(t, w, tc.body, tc.change)

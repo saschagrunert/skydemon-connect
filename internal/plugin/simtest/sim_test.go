@@ -322,7 +322,9 @@ func (c *connect) start(token string) error {
 		return err
 	}
 
-	c.window = efbwindow.New(efbwindow.Config{Log: c.log, Plugin: pluginID, Files: files})
+	c.window = efbwindow.New(efbwindow.Config{
+		Log: c.log, Plugin: pluginID, Files: files, Pinned: func() bool { return false },
+	})
 	c.token = token
 	c.feed = feed.New(feed.Outputs{}, c.log)
 	c.feed.SetConnected(true)

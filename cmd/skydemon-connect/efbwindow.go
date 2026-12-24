@@ -47,6 +47,8 @@ type pageWindow struct {
 	msfs     func() (int64, error)
 	warn     func(text string)
 	dir      string
+	// pin keeps the window on top.
+	pin *windowPin
 
 	mu sync.Mutex
 	// problem is why the page isn't served, "" while it is.
@@ -71,13 +73,16 @@ func newPageWindow(l *log.Logger, problems *routeProblems) *pageWindow {
 		return nil
 	}
 
+	pin := &windowPin{log: l, windowCalls: systemWindows(), dir: appDir()}
+
 	return &pageWindow{
 		Window: efbwindow.New(efbwindow.Config{
 			Log: l, Plugin: plugin.ID(), Files: files, Obstacle: problems.obstacle,
+			Pinned: pin.pinned, Pin: pin.pin,
 		}),
 		log: l, listen: routeserver.Listen, problem: windowNotYetText,
 		browser: func(page string) error { return openWindow(page, windowProfileDir()) },
-		msfs:    msfsStarted, warn: func(string) {}, dir: appDir(),
+		msfs:    msfsStarted, warn: func(string) {}, dir: appDir(), pin: pin,
 	}
 }
 
@@ -207,22 +212,33 @@ func (p *pageWindow) openAt(page string, report func(text string, isErr bool)) {
 // browser's components, downloaded anew for each profile, nor its sync or
 // extensions.
 func browserArgs(exe, page, profile string) []string {
-	name := strings.ToLower(exe[strings.LastIndexAny(exe, `\/`)+1:])
-
-	switch strings.TrimSuffix(name, ".exe") {
-	case "chrome", "msedge", "brave", "vivaldi", "opera":
-		if profile == "" {
-			return nil
-		}
-
+	switch {
+	case showsAlone(exe) && profile != "":
 		return []string{
 			"--app=" + page, "--user-data-dir=" + profile, "--no-first-run",
 			"--no-default-browser-check", "--disable-component-update",
 			"--disable-background-networking", "--disable-sync", "--disable-extensions",
 		}
-	case "firefox":
+	case exeName(exe) == "firefox":
 		return []string{"-new-window", efbwindow.URL}
 	}
 
 	return nil
+}
+
+// showsAlone reports whether the browser exe is one of Chromium's, which
+// show a page in a window without tabs.
+func showsAlone(exe string) bool {
+	switch exeName(exe) {
+	case "chrome", "msedge", "brave", "vivaldi", "opera":
+		return true
+	}
+
+	return false
+}
+
+// exeName is the name of the program exe, a path, in lower case and without
+// ".exe".
+func exeName(exe string) string {
+	return strings.TrimSuffix(strings.ToLower(exe[strings.LastIndexAny(exe, `\/`)+1:]), ".exe")
 }

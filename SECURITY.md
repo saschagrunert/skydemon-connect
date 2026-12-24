@@ -40,8 +40,8 @@ release, so please check with the latest one.
   [The route server](#the-route-server).
 - It serves the EFB app's page to a window of the browser on
   `http://localhost:49081/`, on this PC only, and hands the taps on the
-  page's buttons there to the EFB app, see
-  [The EFB page's window](#the-efb-pages-window).
+  page's buttons there to the EFB app, and keeps that window on top while
+  its pin is on, see [The EFB page's window](#the-efb-pages-window).
 - When you click **Import latest SimBrief plan**, or tap it in the EFB
   app, and by itself while **Import new SimBrief plans** in
   **Settings…** is on, as it is by default, with a SimBrief user set up,
@@ -90,8 +90,8 @@ release, so please check with the latest one.
   log. The cockpit set-up's switches are there too, in
   `cockpit-setup.txt` and `cockpit-loads.txt`, and the cruise measured
   in your flights, by the aircraft's name in the sim, in `measured.json`,
-  and when the MSFS started that the EFB page's window last opened for,
-  in `efb-window.txt`.
+  when the MSFS started that the EFB page's window last opened for, in
+  `efb-window.txt`, and whether its pin is on, in `efb-window-pin.txt`.
 - In a flight, while it sends to this PC, it reads Windows' lists of the
   processes running and of their open UDP ports, every 5 seconds at most,
   for the EFB app to tell that SkyDemon isn't connected. It opens no
@@ -474,9 +474,9 @@ the EFB app's page, with its buttons. SkyDemonConnect serves it on a port
 of its own, `http://localhost:49081/`, on `127.0.0.1` and `::1` only, from
 its start on, and only the page's own files, the EFB app's script among
 them, without the token, and what the page shows, e.g. the route, the
-aircraft's fuel and payload and where it flies. It takes one thing, a tap
-on one of the page's buttons, and does nothing itself with it but hand it
-to the EFB app in MSFS.
+aircraft's fuel and payload and where it flies. It takes two things: a tap
+on one of the page's buttons, with which it does nothing itself but hand
+it to the EFB app in MSFS, and a click on the window's pin.
 
 - **What it shows** comes from the EFB app in MSFS, as values, not as
   HTML. While a window is open, and only then, the app posts them to
@@ -505,23 +505,32 @@ to the EFB app in MSFS.
   all the app acts on, so that no other program can send it a tap this
   way. One the app doesn't fetch within 5 seconds is dropped, never done
   later. Each is a line of the log.
+- **The pin** keeps the window on top of the others: `POST /pin`, JSON that
+  says on or off and nothing else, under the checks of a tap. Which window
+  that is, SkyDemonConnect finds itself: those of Chrome, Edge, Brave,
+  Vivaldi or Opera titled `SkyDemonConnect` and no more, as the page's is
+  without tabs, not one with tabs, whose title goes on. It changes only
+  whether they stay on top, not their place or size, nor which window gets
+  the keyboard, and notes on or off in `efb-window-pin.txt`, for the next
+  one. Each click is a line of the log.
 - **A web page** gets nothing and can't tap: each request must name the
   host `localhost:49081`, so that no other name that leads to this PC
   counts, and come from the page itself, as the headers `Origin` and
-  `Sec-Fetch-Site` tell. All but a tap must be a GET without a body, and a
-  tap must name the page's `Origin` exactly and be `application/json`.
-  That and what the page shows need a header of its own too, which no
-  other page can send. No answer allows another page to read it (no CORS),
-  nor to show it in a frame, nor may another page open it, e.g. in a small
-  window or by a link: only you do, from the tray, by a bookmark or by
-  typing its address. So none can place its buttons under your click. The
-  page may load only its own files and connect only there, by
-  its Content-Security-Policy. It answers 20 requests for what it shows a
-  second at most.
+  `Sec-Fetch-Site` tell. All but a tap and a click on the pin must be a GET
+  without a body, and those two must name the page's `Origin` exactly and
+  be `application/json`. They and what the page shows need a header of
+  their own too, which no other page can send. No answer allows another
+  page to read it (no CORS), nor to show it in a frame, nor may another
+  page open it, e.g. in a small window or by a link: only you do, from the
+  tray, by a bookmark or by typing its address. So none can place its
+  buttons under your click. The page may load only its own files and
+  connect only there, by its Content-Security-Policy. It answers 20
+  requests a second at most, for what it shows and the pin together.
 - **Another program on this PC** can open the page as your browser does,
   read what it shows, as it can the route, and tap on it. It could do more
-  to the sim without, by SimConnect. Another Windows user's is refused by
-  its session, as at the route server.
+  to the sim without, by SimConnect, and to the window, as any program can.
+  Another Windows user's is refused by its session, as at the route
+  server.
 - **The network** can't reach it.
 - **Opened by itself**: with **Open the EFB page when MSFS starts**
   ticked, off at first, SkyDemonConnect opens the window once in each run

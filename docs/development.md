@@ -76,8 +76,9 @@ wiring of the packages below into the tray's run and the console's.
   there for what the app's script uses of the EFB; the page is drawn by
   the script itself, see `inWindow` in `src/efb/view.js`. What acts goes
   to the app in the sim by its name, one of `WINDOW_TAPS` in
-  `src/efb/window.js` and of `tapNames`. `make screenshots` checks that the
-  window shows each screenshot's page as the EFB does.
+  `src/efb/window.js` and of `tapNames`; a click on the page's own pin to
+  `cmd/skydemon-connect/efbwindowpin.go`. `make screenshots` checks that
+  the window shows each screenshot's page as the EFB does.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, keeps the
   sim's METARs the EFB app hands over and sends them as FIS-B, and tells

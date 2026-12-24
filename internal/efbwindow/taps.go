@@ -24,7 +24,8 @@ const (
 	// many as come within a second: a browser asks one server no more than
 	// six things at once, and the page goes on asking what it shows.
 	maxTaps = 4
-	// maxTap is how large a tap may be, in bytes: its IDs and a route's.
+	// maxTap is how large what the page POSTs may be, in bytes: a tap, with
+	// its IDs and a route's, or a click on its pin, see pinPath.
 	maxTap = 4 << 10
 	// tapSeen is how long a tap's ID is known after it came: a browser may
 	// send a request again whose connection broke.
@@ -114,22 +115,27 @@ func (w *Window) serveTap(out http.ResponseWriter, r *http.Request) {
 func readTap(out http.ResponseWriter, r *http.Request) (Tap, error) {
 	var tap Tap
 
+	if !readJSON(out, r, &tap) || !tapID.MatchString(tap.ID) ||
+		!slices.Contains(tapNames(), tap.Do) {
+		return Tap{}, errNoTap
+	}
+
+	return tap, nil
+}
+
+// readJSON reads r's body into the struct that value points to, and reports
+// whether it is that alone, with nothing unknown in it.
+func readJSON(out http.ResponseWriter, r *http.Request, value any) bool {
 	// The server gives the whole request a few seconds.
 	body, err := io.ReadAll(http.MaxBytesReader(out, r.Body, maxTap))
 	if err != nil {
-		return tap, errNoTap
+		return false
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 
-	err = dec.Decode(&tap)
-	if err != nil || dec.InputOffset() != int64(len(body)) ||
-		!tapID.MatchString(tap.ID) || !slices.Contains(tapNames(), tap.Do) {
-		return Tap{}, errNoTap
-	}
-
-	return tap, nil
+	return dec.Decode(value) == nil && dec.InputOffset() == int64(len(body))
 }
 
 // pass has the EFB app get tap, and returns once it did, or why not. One
@@ -227,9 +233,9 @@ func (w *Window) fetchLocked(now time.Time) []Tap {
 	return taps
 }
 
-// refusedTap is refusal's for a tap: only the page itself sends one, as
-// JSON, which another page's form can't.
-func refusedTap(r *http.Request) (int, string) {
+// refusedPost is refusal's for a tap or a click on the pin: only the page
+// itself sends one, as JSON, which another page's form can't.
+func refusedPost(r *http.Request) (int, string) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 
 	switch {
@@ -238,9 +244,9 @@ func refusedTap(r *http.Request) (int, string) {
 	case r.Header.Get("Origin") != "http://"+Host:
 		return http.StatusForbidden, "forbidden"
 	case err != nil || kind != "application/json":
-		return http.StatusUnsupportedMediaType, "a tap is JSON"
+		return http.StatusUnsupportedMediaType, "JSON expected"
 	case r.ContentLength > maxTap:
-		return http.StatusRequestEntityTooLarge, "too large for a tap"
+		return http.StatusRequestEntityTooLarge, "too large"
 	}
 
 	return 0, ""

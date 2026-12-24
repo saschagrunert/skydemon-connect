@@ -114,6 +114,11 @@ func openBrowser(string) error { return errNoBrowser }
 // openWindow opens nothing outside Windows either.
 func openWindow(_, _ string) error { return errNoBrowser }
 
+// systemWindows are none outside Windows, so that the rest isn't asked.
+func systemWindows() windowCalls {
+	return windowCalls{visible: func(string) []uintptr { return nil }}
+}
+
 // openFile opens nothing outside Windows either.
 func openFile(string) error { return errNoBrowser }
 

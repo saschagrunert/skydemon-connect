@@ -532,6 +532,14 @@ func openWindow(page, profile string) error {
 	return nil
 }
 
+// systemWindows are the PC's windows, for the pin of the EFB app's page.
+func systemWindows() windowCalls {
+	return windowCalls{
+		visible: win.VisibleWindows, title: win.WindowText, exe: win.WindowExe,
+		onTop: win.OnTop, setOnTop: win.SetOnTop,
+	}
+}
+
 // openFile opens a file in the program registered for its kind.
 func openFile(path string) error { return win.Open(path) }
 

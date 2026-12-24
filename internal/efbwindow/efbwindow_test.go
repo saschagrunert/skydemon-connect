@@ -33,11 +33,11 @@ const (
 func newWindow(t *testing.T) *efbwindow.Window {
 	t.Helper()
 
-	return newWindowWith(t, nil)
+	return newWindowWith(t, func(*efbwindow.Config) {})
 }
 
-// newWindowWith is newWindow, with obstacle in its Config.
-func newWindowWith(t *testing.T, obstacle func() efbwindow.Obstacle) *efbwindow.Window {
+// newWindowWith is newWindow, with change made to its Config.
+func newWindowWith(t *testing.T, change func(*efbwindow.Config)) *efbwindow.Window {
 	t.Helper()
 
 	app, err := plugin.EFBApp()
@@ -50,9 +50,13 @@ func newWindowWith(t *testing.T, obstacle func() efbwindow.Obstacle) *efbwindow.
 		t.Fatal(err)
 	}
 
-	return efbwindow.New(efbwindow.Config{
-		Log: testutil.Log(t), Plugin: pluginID, Files: files, Obstacle: obstacle,
-	})
+	cfg := efbwindow.Config{
+		Log: testutil.Log(t), Plugin: pluginID, Files: files,
+		Pinned: func() bool { return false },
+	}
+	change(&cfg)
+
+	return efbwindow.New(cfg)
 }
 
 // request is the page's GET of path, with change made to it.
@@ -434,7 +438,9 @@ func TestObstacle(t *testing.T) {
 		{efbwindow.RoutesOff, "waiting", "none", "off"},
 	} {
 		synctest.Test(t, func(t *testing.T) {
-			w := newWindowWith(t, func() efbwindow.Obstacle { return tc.obstacle })
+			w := newWindowWith(t, func(cfg *efbwindow.Config) {
+				cfg.Obstacle = func() efbwindow.Obstacle { return tc.obstacle }
+			})
 			tells := func(want string) {
 				t.Helper()
 

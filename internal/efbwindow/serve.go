@@ -57,9 +57,9 @@ const (
 )
 
 // ServeHTTP answers the page's requests: GETs of its files, and of what
-// it is to show, and POSTs of the taps on it. Anything else is refused,
-// see refusal: other hosts and methods, a body elsewhere, and pages of
-// other sites, which get no CORS header either.
+// it is to show, and POSTs of the taps on it and of its pin. Anything else
+// is refused, see refusal: other hosts and methods, a body elsewhere, and
+// pages of other sites, which get no CORS header either.
 func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	h := out.Header()
 	h.Set("Content-Security-Policy", policy)
@@ -83,6 +83,10 @@ func (w *Window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	case tapPath:
 		w.serveTap(out, r)
+
+		return
+	case pinPath:
+		w.servePin(out, r)
 
 		return
 	}
@@ -113,8 +117,8 @@ func refusal(r *http.Request) (int, string) {
 			"type " + URL + " in the address bar"
 	case !ofPage(r):
 		return http.StatusForbidden, "forbidden"
-	case r.URL.Path == tapPath:
-		return refusedTap(r)
+	case r.URL.Path == tapPath, r.URL.Path == pinPath:
+		return refusedPost(r)
 	case r.Method != http.MethodGet:
 		return http.StatusMethodNotAllowed, "method not allowed"
 	case r.ContentLength != 0:
@@ -129,7 +133,7 @@ func refusal(r *http.Request) (int, string) {
 func ofPage(r *http.Request) bool {
 	origin, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
 	opens := r.URL.Path == "/" && site == "none"
-	asks := r.URL.Path == statePath || r.URL.Path == tapPath
+	asks := r.URL.Path == statePath || r.URL.Path == tapPath || r.URL.Path == pinPath
 
 	return (origin == "" || origin == "http://"+Host) &&
 		(site == "" || site == "same-origin" || opens) &&
@@ -138,7 +142,8 @@ func ofPage(r *http.Request) bool {
 
 // serveState answers what the page is to show, see ask: the page as the
 // EFB app handed it over, unless it is the one the page has, else 204; or
-// that its window is to close, see MSFSClosed.
+// that its window is to close, see MSFSClosed. Each tells whether that
+// window is kept on top, see pinPath.
 func (w *Window) serveState(out http.ResponseWriter, r *http.Request) {
 	if w.askedTooOften(time.Now()) {
 		http.Error(out, "asked too often", http.StatusTooManyRequests)
@@ -148,6 +153,10 @@ func (w *Window) serveState(out http.ResponseWriter, r *http.Request) {
 
 	h := out.Header()
 	h.Set(buildHeader, w.cfg.Files.build)
+
+	if w.cfg.Pinned() {
+		h.Set(pinnedHeader, "1")
+	}
 
 	if w.closes(r.URL.Query().Get(withParam) == withMSFS) {
 		h.Set(closeHeader, "1")
@@ -172,8 +181,8 @@ func (w *Window) serveState(out http.ResponseWriter, r *http.Request) {
 	_, _ = out.Write(page)
 }
 
-// askedTooOften counts what the page asks at now, and reports whether it
-// is more than asksPerSecond.
+// askedTooOften counts what the page asks at now, and the clicks on its
+// pin, and reports whether these are more than asksPerSecond.
 func (w *Window) askedTooOften(now time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
