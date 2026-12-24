@@ -527,7 +527,15 @@ How it follows the flight:
    without word of it, with their next point, back a leg too. Left out:
    a missed approach, and the airports they put before an approach
    unless flown to. Past a Direct-To off the route, or with none of its
-   points but the start, the log is the route's.
+   points but the start, the log is the route's. Suspended, they stay at
+   a point: once you passed it by rule 5 and flew 0.5 NM on along the
+   next leg, or a later one where vectored to it, or 3 NM along any, the
+   log goes on by itself, not from a hold or a procedure turn. It goes
+   back once they fly to another point, you are before it again, or turn
+   round, unless you came within 2 NM of it since they fly there. One
+   they go back to is next for 3 NM, but not the fix of vectors to final
+   activated past it, on final. After an approach's points the
+   destination has no altitude.
 10. The METAR nearest the aircraft and, from where the
     [arrival presets](#arrival-presets) come, the one nearest the
     destination are looked up every minute from the engine start on, also

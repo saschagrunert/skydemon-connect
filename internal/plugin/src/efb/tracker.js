@@ -741,14 +741,7 @@
         Number.isFinite(track) &&
         distanceM(ac.lat, ac.lon, pts[0].lat, pts[0].lon) >
           OFF_ROUTE_NM * METERS_PER_NM &&
-        pts
-          .slice(i)
-          .some(
-            (p, j) =>
-              toLeg(ac, pts[i + j - 1], p).nm <= NEAR_NM &&
-              degreesApart(rhumbLine(pts[i + j - 1], p).track, track) <=
-                TRACK_DEG,
-          );
+        pts.slice(i).some((p, j) => fliesAlong(ac, track, pts[i + j - 1], p));
       if (!on) {
         this.alongFrom = null;
       } else if (!this.alongFrom) {
@@ -957,6 +950,18 @@
   }
 
   /**
+   * Whether the aircraft at p tracks along the leg from a to b on its true
+   * track, not only across it: within NEAR_NM and TRACK_DEG of it.
+   */
+  function fliesAlong(p, track, a, b) {
+    return (
+      Number.isFinite(track) &&
+      toLeg(p, a, b).nm <= NEAR_NM &&
+      degreesApart(rhumbLine(a, b).track, track) <= TRACK_DEG
+    );
+  }
+
+  /**
    * Whether p is past the end of leg i of a route, which isn't its last,
    * near the nearest it came to it, { nm, at }: beyond it along the leg
    * and within OFF_ROUTE_NM of it, or farther, far, once the aircraft
@@ -964,7 +969,7 @@
    * aimsAt, e.g. after a Direct-To to it; within PASS_NM of it; or, after
    * an early turn, gone on along the next leg from near it, or clearly
    * nearer to the next leg: see PASS_NM.
-   * @param {ServerRoute} route
+   * @param {{ points: { lat: number, lon: number }[] }} route
    */
   function pastLeg(p, route, i, near, far) {
     const pts = route.points;

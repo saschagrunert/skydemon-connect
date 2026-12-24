@@ -242,6 +242,8 @@ function avionics(
     directTo: plan.directTo,
     loadApproach: plan.loadApproach,
     remove: plan.remove,
+    activate: plan.activate,
+    suspend: plan.suspend,
     passes: plan.passes,
     failNext: plan.failNext,
     steered: plan.steered,

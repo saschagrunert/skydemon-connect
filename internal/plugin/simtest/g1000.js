@@ -93,6 +93,8 @@ const LEG_AT_AIRPORT = 15;
 // The legs of a Direct-To: a discontinuity, a leg at the aircraft and one
 // to its fix, on a course or without. Their flag is LegDefinitionFlags'.
 const LEG_GAP = 99;
+// Before the leg that vectors to final fly to.
+const LEG_VECTORS = 100;
 const LEG_ON_COURSE = 4;
 const LEG_DIRECT = 7;
 const DIRECT_TO = 1;
@@ -120,12 +122,14 @@ const FRAME_MS = 33;
  * has the next load into it fail at the route's last point.
  *
  * loadApproach(name, points) is the pilot's approach at the destination, by
- * points, each { ident, lat, lon, hold }, hold for one the avionics hold at,
- * the last the runway, e.g. RW36: the airport's leg goes to the end of the
- * enroute ones then, as the Garmin FMS puts it in flight, and avionicsUtils
- * tell name as its approach's. remove(ident) deletes a point, and
- * passes(ident) has the avionics go on after it, as the aircraft passed it:
- * here they do so only as told.
+ * points, each { ident, lat, lon, hold, vectors }, hold for one the avionics
+ * hold at, vectors for the one that vectors to final fly to, the last the
+ * runway, e.g. RW36: the airport's leg goes to the end of the enroute ones
+ * then, as the Garmin FMS puts it in flight, and avionicsUtils tell name as
+ * its approach's. remove(ident) deletes a point, activate(ident) flies to
+ * it, and passes(ident) has the avionics go on after it, as the aircraft
+ * passed it: here they do so only as told, and, as the framework's LNAV
+ * does, not from suspend(), the pilot's SUSP, until a leg is activated.
  */
 function fmsOf(world, who, alone = false) {
   const S = PLAN_FRAMEWORK.FlightPlanSegmentType;
@@ -143,6 +147,7 @@ function fmsOf(world, who, alone = false) {
     calculated: true,
     vertical: 0,
     fails: false,
+    suspended: false,
     // approach is that loaded, { name, legs }, null without.
     approach: null,
   };
@@ -177,7 +182,7 @@ function fmsOf(world, who, alone = false) {
     );
   const idents = () =>
     route()
-      .filter((def) => def.leg.type !== LEG_HOLD)
+      .filter((def) => ![LEG_HOLD, LEG_VECTORS].includes(def.leg.type))
       .map((def) => identOf(def.leg.fixIcao));
   const directLegs = (fixIcao, course) =>
     [
@@ -354,7 +359,11 @@ function fmsOf(world, who, alone = false) {
       state.approach = {
         name,
         legs: points.flatMap((p) =>
-          [calculated(LEG_TO_FIX, p)].concat(
+          [].concat(
+            p.vectors
+              ? { leg: { type: LEG_VECTORS, fixIcao: "" }, flags: 0 }
+              : [],
+            calculated(LEG_TO_FIX, p),
             p.hold ? calculated(LEG_HOLD, p) : [],
           ),
         ),
@@ -370,7 +379,19 @@ function fmsOf(world, who, alone = false) {
       world.note(who + " FMS", "flight plan: " + idents().join(" "));
       steers();
     },
+    activate: (ident) => {
+      state.suspended = false;
+      state.active = route().find((def) => identOf(def.leg.fixIcao) === ident);
+      steers();
+    },
+    suspend: () => {
+      state.suspended = true;
+      world.note(who + " FMS", "SUSP");
+    },
     passes: (ident) => {
+      if (state.suspended) {
+        return;
+      }
       const legs = route();
       const at = legs.findIndex((def) => identOf(def.leg.fixIcao) === ident);
       state.active = legs[at + 1];
@@ -650,10 +671,11 @@ function installed(world, who, timers, binder, parts, globals) {
  * loads how often a route was loaded into it, inAir of them off the
  * ground, deletePlan() has the pilot delete the flight plan,
  * addWaypoint() change it, directTo(ident, course), loadApproach(name,
- * points), remove(ident), passes(ident), steered, failNext() and
- * verticalDirectTos are fmsOf's, question() and answer(choice) its dialog's,
- * see dialogOf, and totalizer() its fuel totalizer's fuel, see busOf.
- * plugin is the plugin itself, for adapter.js alone.
+ * points), remove(ident), activate(ident), suspend(), passes(ident),
+ * steered, failNext() and verticalDirectTos are fmsOf's, question() and
+ * answer(choice) its dialog's, see dialogOf, and totalizer() its fuel
+ * totalizer's fuel, see busOf. plugin is the plugin itself, for adapter.js
+ * alone.
  */
 function g1000(world) {
   const who = "G1000";
@@ -685,6 +707,8 @@ function g1000(world) {
     directTo: plan.directTo,
     loadApproach: plan.loadApproach,
     remove: plan.remove,
+    activate: plan.activate,
+    suspend: plan.suspend,
     passes: plan.passes,
     failNext: plan.failNext,
     steered: plan.steered,

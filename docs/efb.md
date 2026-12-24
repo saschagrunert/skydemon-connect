@@ -244,7 +244,13 @@ pilot log follows it a few seconds later: a point you add, remove or fly
 to with a Direct-To, and an approach's points, below its name. A
 Direct-To to an airport off the route ends the log there. SkyDemon didn't
 plan the new points, so they have estimates only, no altitude, fuel
-planned or frequencies. Below the log are both distances.
+planned or frequencies. After an approach's points the destination has no
+altitude either. Below the log are both distances.
+
+Where the avionics stay at a point you flew past, e.g. the G1000 with
+SUSP on final, the log goes on along the next leg by itself, down to the
+destination, until they fly to another point or you come back for the
+same one.
 
 <img src="images/efb/approach-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach
