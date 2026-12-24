@@ -2531,42 +2531,6 @@ func TestSimBriefImportCheckOffBlocks(t *testing.T) {
 	}
 }
 
-// A plan more than 12 hours old is planned ahead, made within 36 hours,
-// its off-block time ahead within 36 hours, or passed within 2, each 5
-// minutes more, as SimBrief's clock may be off the PC's.
-func TestPlannedAhead(t *testing.T) {
-	t.Parallel()
-
-	s, _, _ := testImport(t, testSimBriefName, nil)
-	s.clock = testNow
-
-	for _, tc := range []struct {
-		made, off time.Duration
-		ahead     bool
-	}{
-		{maxPlannedAhead + clockSkew - time.Second, time.Hour, true},
-		{maxPlannedAhead + clockSkew + time.Second, time.Hour, false},
-		{13 * time.Hour, -departedFor - clockSkew + time.Second, true},
-		{13 * time.Hour, -departedFor - clockSkew - time.Second, false},
-		{13 * time.Hour, maxPlannedAhead + clockSkew - time.Second, true},
-		{13 * time.Hour, maxPlannedAhead + clockSkew + time.Second, false},
-	} {
-		p := testSimBriefPlan()
-		p.Generated, p.Departure = testNow().Add(-tc.made), testNow().Add(tc.off)
-
-		if got := s.plannedAhead(p); got != tc.ahead {
-			t.Errorf("made %v ago, off blocks in %v: %v", tc.made, tc.off, got)
-		}
-	}
-
-	p := testSimBriefPlan()
-	p.Generated = testNow().Add(-13 * time.Hour)
-
-	if s.plannedAhead(p) {
-		t.Error("planned ahead without an off-block time")
-	}
-}
-
 // The alternate set as the route's is told, by its code, if it has one;
 // one left out says why.
 func TestAlternateText(t *testing.T) {

@@ -1,0 +1,724 @@
+package webplan
+
+import (
+	"encoding/json/v2"
+	"fmt"
+)
+
+// The types of web/planner.d.ts, which says what each field is, each by the
+// same name and with the same keys. A field that may be null there is a
+// pointer here. A nil slice is an empty list, as encoding/json/v2 has it.
+
+// None is the argument of a call without one.
+type None struct{}
+
+// OpenArg is open's argument.
+type OpenArg struct {
+	Name string `json:"name"`
+}
+
+// FileArg names an open file.
+type FileArg struct {
+	File string `json:"file"`
+}
+
+// AircraftArg names an aircraft.
+type AircraftArg struct {
+	Aircraft string `json:"aircraft"`
+}
+
+// RestoreArg is restore's argument.
+type RestoreArg struct {
+	Name string `json:"name"`
+}
+
+// FlightArg names a flight, with what is picked of it: a pick left out, or
+// one it doesn't have, is as planned.
+type FlightArg struct {
+	Flight string `json:"flight"`
+	Picks  Picks  `json:"picks"`
+	Now    int64  `json:"now"`
+}
+
+// ChoicesArg names a question of a flight.
+type ChoicesArg struct {
+	Flight   string   `json:"flight"`
+	Question Question `json:"question"`
+	Picks    Picks    `json:"picks"`
+}
+
+// TripArg names a trip, with the picks of its flights by their IDs.
+type TripArg struct {
+	Trip  string           `json:"trip"`
+	Picks map[string]Picks `json:"picks"`
+}
+
+// SimBriefUserArg is simbriefRequest's argument.
+type SimBriefUserArg struct {
+	User string `json:"user"`
+}
+
+// SimBriefAnswerArg is simbriefAnswer's argument.
+type SimBriefAnswerArg struct {
+	Status int `json:"status"`
+}
+
+// SimBriefLinkArg is simbriefLink's argument.
+type SimBriefLinkArg struct {
+	Flight string `json:"flight"`
+	Picks  Picks  `json:"picks"`
+	Now    int64  `json:"now"`
+}
+
+// AircraftPageArg is aircraft's argument.
+type AircraftPageArg struct {
+	Aircraft string `json:"aircraft"`
+	File     string `json:"file"`
+}
+
+// Question is what a flight can be flown otherwise by.
+type Question string
+
+// The questions.
+const (
+	QuestionAltitude Question = "altitude"
+	QuestionPower    Question = "power"
+	QuestionRoute    Question = "route"
+	QuestionAircraft Question = "aircraft"
+)
+
+// AltitudePlanned is the pick of the altitudes the route has.
+const AltitudePlanned = "planned"
+
+// Picks are each question's pick, "" for none.
+type Picks struct {
+	Altitude string `json:"altitude"`
+	Power    string `json:"power"`
+	Route    string `json:"route"`
+	Aircraft string `json:"aircraft"`
+}
+
+// ProblemCode is why a call failed.
+type ProblemCode string
+
+// The problems with a file, a flight or an aircraft.
+const (
+	ProblemEmpty       ProblemCode = "empty"
+	ProblemTooLarge    ProblemCode = "too-large"
+	ProblemNotSkyDemon ProblemCode = "not-skydemon"
+	ProblemDamaged     ProblemCode = "damaged"
+	ProblemNoRoute     ProblemCode = "no-route"
+	ProblemGone        ProblemCode = "gone"
+	ProblemChanged     ProblemCode = "changed"
+)
+
+// The problems with SimBrief.
+const (
+	ProblemSimBriefUser        ProblemCode = "simbrief-user"
+	ProblemSimBriefUnknownUser ProblemCode = "simbrief-unknown-user"
+	ProblemSimBriefNoPlan      ProblemCode = "simbrief-no-plan"
+	ProblemSimBriefRefused     ProblemCode = "simbrief-refused"
+	ProblemSimBriefAnswer      ProblemCode = "simbrief-answer"
+	ProblemLinkTooLong         ProblemCode = "link-too-long"
+	ProblemNoFuelFlow          ProblemCode = "no-fuel-flow"
+)
+
+// The mistakes of ours.
+const (
+	ProblemBadCall  ProblemCode = "bad-call"
+	ProblemInternal ProblemCode = "internal"
+)
+
+// Problem is why a call failed, with the facts of it.
+type Problem struct {
+	Code   ProblemCode `json:"code"`
+	File   string      `json:"file"`
+	Max    *int        `json:"max"`
+	Detail string      `json:"detail"`
+}
+
+// Version is what this planner is.
+type Version struct {
+	Version string `json:"version"`
+}
+
+// Listing is all that is open and kept.
+type Listing struct {
+	Files    []OpenFile `json:"files"`
+	Flights  []Flight   `json:"flights"`
+	Trips    []Trip     `json:"trips"`
+	Aircraft []Aircraft `json:"aircraft"`
+}
+
+// Opened is a file opened.
+type Opened struct {
+	File  OpenFile `json:"file"`
+	Again bool     `json:"again"`
+	List  Listing  `json:"list"`
+}
+
+// FileKind is what an open file is.
+type FileKind string
+
+// The kinds of files.
+const (
+	FileRoute    FileKind = "route"
+	FileAircraft FileKind = "aircraft"
+	FileSimBrief FileKind = "simbrief"
+)
+
+// OpenFile is an open file.
+type OpenFile struct {
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Kind          FileKind  `json:"kind"`
+	Flights       []string  `json:"flights"`
+	Aircraft      *string   `json:"aircraft"`
+	Routes        int       `json:"routes"`
+	Skipped       []Skipped `json:"skipped"`
+	Generated     *int64    `json:"generated"`
+	SimulatorOnly bool      `json:"simulatorOnly"`
+}
+
+// Skipped is a route of a file that can't be flown.
+type Skipped struct {
+	Number int    `json:"number"`
+	Detail string `json:"detail"`
+}
+
+// KeptState is whether the page has an aircraft stored.
+type KeptState string
+
+// The states of an aircraft.
+const (
+	KeptNo    KeptState = "no"
+	KeptSame  KeptState = "same"
+	KeptOther KeptState = "other"
+)
+
+// Aircraft is an aircraft of a file or a kept one.
+type Aircraft struct {
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Registration  string    `json:"registration"`
+	Type          string    `json:"type"`
+	Kept          KeptState `json:"kept"`
+	File          *string   `json:"file"`
+	Flies         bool      `json:"flies"`
+	SimulatorOnly bool      `json:"simulatorOnly"`
+}
+
+// Kept is an aircraft kept, for the page to store.
+type Kept struct {
+	Aircraft Aircraft `json:"aircraft"`
+	Name     string   `json:"name"`
+	List     Listing  `json:"list"`
+}
+
+// Trip is flights that follow each other.
+type Trip struct {
+	ID      string   `json:"id"`
+	Flights []string `json:"flights"`
+}
+
+// Airfield is where a route starts or ends.
+type Airfield struct {
+	ID          string `json:"id"`
+	Coded       bool   `json:"coded"`
+	Name        string `json:"name"`
+	ElevationFt *int   `json:"elevationFt"`
+}
+
+// Source is whose a route is.
+type Source string
+
+// The sources of routes.
+const (
+	SourceSkyDemon Source = "skydemon"
+	SourceSimBrief Source = "simbrief"
+)
+
+// Rules are a route's flight rules.
+type Rules string
+
+// The flight rules.
+const (
+	RulesVFR Rules = "VFR"
+	RulesIFR Rules = "IFR"
+)
+
+// Route is a route, one of a flight's choices.
+type Route struct {
+	ID        string           `json:"id"`
+	File      string           `json:"file"`
+	Number    int              `json:"number"`
+	Source    Source           `json:"source"`
+	Via       *string          `json:"via"`
+	NM        float64          `json:"nm"`
+	Rules     Rules            `json:"rules"`
+	OffBlocks *int64           `json:"offBlocks"`
+	SimBrief  *SimBriefFigures `json:"simbrief"`
+	Alternate *Airfield        `json:"alternate"`
+	Aircraft  RouteAircraft    `json:"aircraft"`
+}
+
+// SimBriefFigures are SimBrief's own time and fuel of its plan.
+type SimBriefFigures struct {
+	Minutes *int     `json:"minutes"`
+	Trip    *float64 `json:"trip"`
+}
+
+// AircraftFrom is where the values of a route's aircraft are from.
+type AircraftFrom string
+
+// Where a route's aircraft may be from.
+const (
+	AircraftFromRoute AircraftFrom = "route"
+	AircraftFromFile  AircraftFrom = "file"
+	AircraftFromKept  AircraftFrom = "kept"
+)
+
+// RouteAircraft is the aircraft of a route, also of one that isn't here.
+type RouteAircraft struct {
+	ID           *string       `json:"id"`
+	Name         string        `json:"name"`
+	Registration string        `json:"registration"`
+	From         *AircraftFrom `json:"from"`
+}
+
+// LevelUnit is what a flight's altitudes are shown in.
+type LevelUnit string
+
+// The units of altitudes.
+const (
+	LevelFeet        LevelUnit = "ft"
+	LevelFlightLevel LevelUnit = "FL"
+)
+
+// UnknownWhy is why a flight's time and fuel aren't known.
+type UnknownWhy string
+
+// Why time and fuel may not be known.
+const (
+	UnknownMissing UnknownWhy = "missing"
+	UnknownCruise  UnknownWhy = "cruise"
+)
+
+// Flight is a flight between two airfields, in the drawing's form.
+type Flight struct {
+	ID            string      `json:"id"`
+	Title         string      `json:"title"`
+	Unit          LevelUnit   `json:"unit"`
+	FuelUnit      string      `json:"fuelUnit"`
+	Known         bool        `json:"known"`
+	Unknown       *UnknownWhy `json:"unknown"`
+	Planned       Picks       `json:"planned"`
+	Questions     []Question  `json:"questions"`
+	From          Airfield    `json:"from"`
+	To            Airfield    `json:"to"`
+	Routes        []Route     `json:"routes"`
+	SimulatorOnly bool        `json:"simulatorOnly"`
+}
+
+// Choices are a question's rows.
+type Choices struct {
+	Choices []Choice `json:"choices"`
+}
+
+// Choice is a row of a question, in the drawing's form.
+type Choice struct {
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Short      string        `json:"short"`
+	Sub        []string      `json:"sub"`
+	Note       [][]string    `json:"note"`
+	Planned    bool          `json:"planned"`
+	Plan       bool          `json:"plan"`
+	Plain      bool          `json:"plain"`
+	Points     []ChoicePoint `json:"points"`
+	Dist       float64       `json:"dist"`
+	Elev       [2]int        `json:"elev"`
+	Levels     []int         `json:"levels"`
+	LevelUnits []LevelUnit   `json:"levelUnits"`
+	Top        int           `json:"top"`
+	Reached    bool          `json:"reached"`
+	Limit      *Limit        `json:"limit"`
+	Minutes    *int          `json:"minutes"`
+	Trip       *float64      `json:"trip"`
+	Left       *float64      `json:"left"`
+	LeftMin    *int          `json:"leftMin"`
+	Usable     *float64      `json:"usable"`
+	Kt         *int          `json:"kt"`
+	TakeoffKg  *int          `json:"takeoffKg"`
+	MaxKg      *int          `json:"maxKg"`
+	ClimbEnd   *ClimbEnd     `json:"climbEnd"`
+	Descent    *DescentStart `json:"descent"`
+	Burns      *Burns        `json:"burns"`
+	Path       []PathPoint   `json:"path"`
+}
+
+// Limit is why a flight doesn't get to the highest of its altitudes.
+type Limit string
+
+// What keeps a flight below.
+const (
+	LimitCeiling  Limit = "ceiling"
+	LimitDistance Limit = "distance"
+	LimitLeg      Limit = "leg"
+)
+
+// ChoicePoint is a point of a choice's route.
+type ChoicePoint struct {
+	ID    string    `json:"id"`
+	Coded bool      `json:"coded"`
+	Kind  PointKind `json:"kind"`
+	NM    float64   `json:"nm"`
+}
+
+// PointKind is what SkyDemon has a point as, in the drawing's words.
+type PointKind string
+
+// The kinds of points.
+const (
+	PointAerodrome      PointKind = "Aerodrome"
+	PointRadioAid       PointKind = "Radio aid"
+	PointReportingPoint PointKind = "Reporting point"
+	PointWaypoint       PointKind = "Waypoint"
+	PointTown           PointKind = "Town"
+	PointUserWaypoint   PointKind = "User waypoint"
+)
+
+// ClimbEnd is where the first climb ends.
+type ClimbEnd struct {
+	Min int `json:"min"`
+}
+
+// DescentStart is where the last descent starts.
+type DescentStart struct {
+	Min  int     `json:"min"`
+	ToGo float64 `json:"toGo"`
+}
+
+// Burns are the burns an hour of the phases.
+type Burns struct {
+	Climb   float64 `json:"climb"`
+	Cruise  float64 `json:"cruise"`
+	Descent float64 `json:"descent"`
+}
+
+// Phase is a part of a flight.
+type Phase string
+
+// The phases.
+const (
+	PhaseClimb   Phase = "climb"
+	PhaseCruise  Phase = "cruise"
+	PhaseDescent Phase = "descent"
+)
+
+// PathPoint is a place on a flight's line: a list in the JSON.
+type PathPoint struct {
+	NM, Ft, Min, Fuel float64
+	Phase             Phase
+}
+
+// MarshalJSON makes p the list the drawing takes: NM, ft, minutes, fuel
+// burned and phase.
+func (p PathPoint) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal([]any{p.NM, p.Ft, p.Min, p.Fuel, p.Phase})
+	if err != nil {
+		return nil, fmt.Errorf("path: %w", err)
+	}
+
+	return b, nil
+}
+
+// Plan is a flight as picked, with all the page shows of it.
+type Plan struct {
+	Flight  string      `json:"flight"`
+	Picks   Picks       `json:"picks"`
+	Changed []Question  `json:"changed"`
+	Flown   Choice      `json:"flown"`
+	Planned *Totals     `json:"planned"`
+	Points  []PlanPoint `json:"points"`
+	Fuel    *Fuel       `json:"fuel"`
+	Weight  *Weight     `json:"weight"`
+	Notes   []Note      `json:"notes"`
+}
+
+// Totals are the figures of a flight.
+type Totals struct {
+	Minutes   int      `json:"minutes"`
+	Trip      float64  `json:"trip"`
+	Left      *float64 `json:"left"`
+	LeftMin   *int     `json:"leftMin"`
+	TakeoffKg *int     `json:"takeoffKg"`
+}
+
+// PlanPoint is a point, and the leg to it.
+type PlanPoint struct {
+	ID    string    `json:"id"`
+	Coded bool      `json:"coded"`
+	Kind  PointKind `json:"kind"`
+	Name  string    `json:"name"`
+	Lat   float64   `json:"lat"`
+	Lon   float64   `json:"lon"`
+	Leg   *Leg      `json:"leg"`
+	Ft    *int      `json:"ft"`
+	Min   *int      `json:"min"`
+	Left  *float64  `json:"left"`
+}
+
+// Leg is the line from the point before.
+type Leg struct {
+	NM          float64 `json:"nm"`
+	Track       int     `json:"track"`
+	LevelFt     int     `json:"levelFt"`
+	FlightLevel bool    `json:"flightLevel"`
+	LevelAtEnd  bool    `json:"levelAtEnd"`
+	Minutes     *int    `json:"minutes"`
+}
+
+// FuelFrom is whose amount of fuel a flight starts with.
+type FuelFrom string
+
+// Where the fuel may be from.
+const (
+	FuelFromRoute FuelFrom = "route"
+	FuelFromUsual FuelFrom = "usual"
+	FuelFromFull  FuelFrom = "full"
+)
+
+// Fuel is a flight's fuel. Its units are flightplan's, see
+// flightplan.FuelShownLitres.
+type Fuel struct {
+	Unit         string   `json:"unit"`
+	Other        string   `json:"other"`
+	OtherPerUnit float64  `json:"otherPerUnit"`
+	From         FuelFrom `json:"from"`
+	Tanks        float64  `json:"tanks"`
+	Unusable     float64  `json:"unusable"`
+	Usable       float64  `json:"usable"`
+	Taxi         float64  `json:"taxi"`
+	Trip         float64  `json:"trip"`
+	Climb        float64  `json:"climb"`
+	Cruise       float64  `json:"cruise"`
+	Descent      float64  `json:"descent"`
+	Left         float64  `json:"left"`
+	LeftMin      int      `json:"leftMin"`
+	Burn         float64  `json:"burn"`
+	Empty        *Empty   `json:"empty"`
+}
+
+// Empty is where the usable fuel ends.
+type Empty struct {
+	Min  int     `json:"min"`
+	ToGo float64 `json:"toGo"`
+}
+
+// Weight is a flight's weights, in kg.
+type Weight struct {
+	EmptyKg       int    `json:"emptyKg"`
+	Loads         []Load `json:"loads"`
+	FuelKg        int    `json:"fuelKg"`
+	TakeoffKg     int    `json:"takeoffKg"`
+	MaxKg         *int   `json:"maxKg"`
+	SimBriefMaxKg *int   `json:"simbriefMaxKg"`
+	LandingKg     int    `json:"landingKg"`
+}
+
+// Load is people or baggage.
+type Load struct {
+	Name string `json:"name"`
+	Kg   int    `json:"kg"`
+}
+
+// NoteCode is what a note is about.
+type NoteCode string
+
+// The notes.
+const (
+	NoteAircraft   NoteCode = "aircraft"
+	NoteWeight     NoteCode = "weight"
+	NoteCruise     NoteCode = "cruise"
+	NoteFuel       NoteCode = "fuel"
+	NoteProcedures NoteCode = "procedures"
+	NoteAlternate  NoteCode = "alternate"
+	NoteAge        NoteCode = "age"
+	NoteClimb      NoteCode = "climb"
+	NoteLevel      NoteCode = "level"
+	NoteElevation  NoteCode = "elevation"
+	NoteRoutes     NoteCode = "routes"
+)
+
+// Note is something to tell, in the app's words.
+type Note struct {
+	Code  NoteCode `json:"code"`
+	Text  string   `json:"text"`
+	Check bool     `json:"check"`
+}
+
+// TripTotals are the flights of a trip together.
+type TripTotals struct {
+	Trip    string       `json:"trip"`
+	Flights []TripFlight `json:"flights"`
+	Minutes *int         `json:"minutes"`
+	Taxi    *float64     `json:"taxi"`
+	Burned  *float64     `json:"burned"`
+	Left    *float64     `json:"left"`
+	LeftMin *int         `json:"leftMin"`
+	Unit    string       `json:"unit"`
+}
+
+// TripFlight is a flight of a trip.
+type TripFlight struct {
+	Flight  string   `json:"flight"`
+	Picks   Picks    `json:"picks"`
+	Minutes *int     `json:"minutes"`
+	Taxi    *float64 `json:"taxi"`
+	Burned  *float64 `json:"burned"`
+	Left    *float64 `json:"left"`
+}
+
+// SkyDemonFile is a file made for SkyDemon.
+type SkyDemonFile struct {
+	Name          string `json:"name"`
+	Same          bool   `json:"same"`
+	WholeAircraft bool   `json:"wholeAircraft"`
+	SimulatorOnly bool   `json:"simulatorOnly"`
+}
+
+// LeftOut is what SimBrief's page can't be told.
+type LeftOut string
+
+// What may be left out.
+const (
+	LeftPower     LeftOut = "power"
+	LeftWeights   LeftOut = "weights"
+	LeftAircraft  LeftOut = "aircraft"
+	LeftAlternate LeftOut = "alternate"
+	LeftAirfields LeftOut = "airfields"
+)
+
+// SimBriefLink is SimBrief's dispatch page, filled in.
+type SimBriefLink struct {
+	URL       string    `json:"url"`
+	Left      []LeftOut `json:"left"`
+	Level     string    `json:"level"`
+	Steps     bool      `json:"steps"`
+	Departure *int64    `json:"departure"`
+	Planned   bool      `json:"planned"`
+}
+
+// The units of a Value besides those of fuel, see
+// flightplan.FuelShownLitres, which have PerHour after them for a burn.
+const (
+	UnitText    = ""
+	UnitKt      = "kt"
+	UnitKg      = "kg"
+	UnitMM      = "mm"
+	UnitMinutes = "min"
+	PerHour     = "/h"
+)
+
+// Value is a value to show, a number with its unit or a text.
+type Value struct {
+	Number *float64 `json:"number"`
+	Unit   string   `json:"unit"`
+	Text   string   `json:"text"`
+}
+
+// SimBriefRequest is what to ask SimBrief for.
+type SimBriefRequest struct {
+	URL  string `json:"url"`
+	User string `json:"user"`
+}
+
+// AirportsRead is what the file of airports has.
+type AirportsRead struct {
+	Count int     `json:"count"`
+	List  Listing `json:"list"`
+}
+
+// AircraftPage is an aircraft in SkyDemon beside SimBrief's.
+type AircraftPage struct {
+	SkyDemon *Aircraft         `json:"skydemon"`
+	SimBrief *SimBriefAircraft `json:"simbrief"`
+	Rows     []AircraftRow     `json:"rows"`
+	Copy     []CopyValue       `json:"copy"`
+}
+
+// SimBriefAircraft is the airframe of a SimBrief plan.
+type SimBriefAircraft struct {
+	Type         string `json:"type"`
+	Registration string `json:"registration"`
+	Own          bool   `json:"own"`
+	File         string `json:"file"`
+	Generated    *int64 `json:"generated"`
+}
+
+// AircraftWhat is what a row of the aircraft's page is of.
+type AircraftWhat string
+
+// The rows, and what a copied value or a starter's is of.
+const (
+	WhatType          AircraftWhat = "type"
+	WhatRegistration  AircraftWhat = "registration"
+	WhatName          AircraftWhat = "name"
+	WhatEmptyWeight   AircraftWhat = "empty-weight"
+	WhatMaximumWeight AircraftWhat = "maximum-weight"
+	WhatUsableFuel    AircraftWhat = "usable-fuel"
+	WhatMaximumFuel   AircraftWhat = "maximum-fuel"
+	WhatCruise        AircraftWhat = "cruise"
+	WhatBurn          AircraftWhat = "burn"
+	WhatEquipment     AircraftWhat = "equipment"
+	WhatClimb         AircraftWhat = "climb"
+	WhatDescent       AircraftWhat = "descent"
+	WhatCeiling       AircraftWhat = "ceiling"
+	WhatSeatArms      AircraftWhat = "seat-arms"
+	WhatTankArms      AircraftWhat = "tank-arms"
+	WhatLimits        AircraftWhat = "limits"
+	WhatFuelType      AircraftWhat = "fuel-type"
+)
+
+// RowState is how the two columns of a row compare.
+type RowState string
+
+// The states of a row.
+const (
+	RowDifferent    RowState = "different"
+	RowSame         RowState = "same"
+	RowUnknown      RowState = "unknown"
+	RowOnlySkyDemon RowState = "only-skydemon"
+)
+
+// AircraftRow is a value in both columns.
+type AircraftRow struct {
+	What       AircraftWhat `json:"what"`
+	LevelFt    *int         `json:"levelFt"`
+	SkyDemon   []Value      `json:"skydemon"`
+	SimBrief   []Value      `json:"simbrief"`
+	State      RowState     `json:"state"`
+	Difference *float64     `json:"difference"`
+	Note       string       `json:"note"`
+}
+
+// CopyValue is a value to copy into SimBrief.
+type CopyValue struct {
+	What AircraftWhat `json:"what"`
+	Text string       `json:"text"`
+	Unit string       `json:"unit"`
+}
+
+// Starter is an aircraft made of a SimBrief plan.
+type Starter struct {
+	Name   string         `json:"name"`
+	Filled []StarterValue `json:"filled"`
+	Empty  []AircraftWhat `json:"empty"`
+}
+
+// StarterValue is a value of a Starter.
+type StarterValue struct {
+	What  AircraftWhat `json:"what"`
+	Value Value        `json:"value"`
+}

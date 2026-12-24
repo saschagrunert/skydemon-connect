@@ -2,9 +2,6 @@ package simbrief
 
 import (
 	"errors"
-	"fmt"
-	"net/http"
-	"strings"
 	"testing"
 )
 
@@ -14,7 +11,7 @@ import (
 func TestDecodeAirframe(t *testing.T) {
 	t.Parallel()
 
-	a, err := decodeAirframe(readFixture(t, "airframe.json"))
+	a, err := DecodeAirframe(readFixture(t, "airframe.json"))
 	if err != nil || *a != (Airframe{
 		ICAO: "C172", Registration: "D-EXXX", COMNAV: "SBDFGRY", Surveillance: "S",
 		PBN: "B2C2D2O2S1", HexCode: "3C0001",
@@ -24,7 +21,7 @@ func TestDecodeAirframe(t *testing.T) {
 
 	// SimBrief's own airframes have no data of their own: no PBN codes
 	// nor Mode S address.
-	a, err = decodeAirframe(readFixture(t, "ofp.json"))
+	a, err = DecodeAirframe(readFixture(t, "ofp.json"))
 	if err != nil ||
 		*a != (Airframe{ICAO: "DA40", Registration: "D-EXXX", COMNAV: "SDFGY", Surveillance: "S"}) {
 		t.Errorf("ofp: %+v, %v", a, err)
@@ -85,7 +82,7 @@ func TestDecodeAirframeCases(t *testing.T) {
 			Airframe{PBN: "A1B1C1D1L1O1S1S2"},
 		},
 	} {
-		a, err := decodeAirframe([]byte(tc.js))
+		a, err := DecodeAirframe([]byte(tc.js))
 		if err != nil || *a != tc.want {
 			t.Errorf("%s: %+v, %v, want %+v", tc.name, a, err, tc.want)
 		}
@@ -107,46 +104,8 @@ func TestDecodeAirframeFails(t *testing.T) {
 		{"not JSON", []byte(`{`), errAnswer},
 		{"no status", []byte(`{"aircraft":{}}`), errAnswer},
 	} {
-		_, err := decodeAirframe(tc.body)
+		_, err := DecodeAirframe(tc.body)
 		if !errors.Is(err, tc.err) {
-			t.Errorf("%s: %v, want %v", tc.name, err, tc.err)
-		}
-	}
-}
-
-// LatestAirframe asks as Latest does, and fails alike, never naming the
-// user; also a plan whose route can't be read has its airframe.
-func TestLatestAirframe(t *testing.T) {
-	t.Parallel()
-
-	f, c := serve(t, maxBody, withBody(http.StatusOK, readFixture(t, "airframe.json")))
-	u, _ := ParseUser(testUser)
-
-	a, err := c.LatestAirframe(t.Context(), u)
-	if err != nil || a.ICAO != "C172" || len(f.queries) != 1 ||
-		f.queries[0].Get("username") != testUser || f.queries[0].Get("json") != "1" {
-		t.Errorf("%+v, %v, %v", a, err, f.queries)
-	}
-
-	// No route in it: the plan isn't one, but the airframe is there.
-	_, err = decodeOFP(readFixture(t, "airframe.json"))
-	if err == nil {
-		t.Error("the fixture has a route")
-	}
-
-	for _, tc := range []struct {
-		name   string
-		answer func(http.ResponseWriter, *http.Request)
-		err    error
-	}{
-		{"unknown user", withBody(http.StatusBadRequest, readFixture(t, "unknown-user.json")), ErrUnknownUser},
-		{"down", withBody(http.StatusServiceUnavailable, []byte("down")), errStatus},
-		{"not an OFP", withBody(http.StatusOK, []byte(`{}`)), errAnswer},
-	} {
-		_, c := serve(t, maxBody, tc.answer)
-
-		_, err := c.LatestAirframe(t.Context(), u)
-		if !errors.Is(err, tc.err) || strings.Contains(fmt.Sprint(err), testUser) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.err)
 		}
 	}

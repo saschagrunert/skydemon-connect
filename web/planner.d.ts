@@ -1,0 +1,1136 @@
+// What the planner's page asks of its Go part and gets back: the types of
+// internal/webplan, which has one struct of the same name and keys for
+// each interface here. TestContract compares the two, tsc checks the
+// page's scripts against this file.
+//
+// Once cmd/web's WebAssembly has started there is one global, planner,
+// with one function, call: a name, an argument as JSON and, for some, the
+// bytes of a file go in, JSON and, for some, the bytes of a file come out,
+// at once, without a promise. Which names there are, with what each takes
+// and gives, is in Calls.
+//
+// What holds for all of it:
+//
+// - Every key is always there. What isn't known is null, never 0 or "",
+//   where the type says "| null". A list is never null, but may be empty.
+// - Numbers are numbers, in the unit the field or its type names, rounded
+//   as they are shown: minutes and kg whole, fuel to a tenth of its unit,
+//   distances to a tenth of a NM. The parts of a sum are rounded so that
+//   they add up to the rounded sum. Only a path has them finer.
+// - Altitudes are feet, also for flight levels: FL90 is 9000.
+// - A flight starts with the takeoff: its minutes, its fuel burned and its
+//   line are from there on, on the fuel that SkyDemon's taxi fuel leaves,
+//   as in the EFB app.
+// - Times of day are Unix milliseconds, as Date.now() has them. Go has no
+//   clock: a call that needs the time takes it as now.
+// - An id is made by Go for Go: give it back as it is, show the name.
+// - Text is in English and to be set as text, never as HTML: names come
+//   from the pilot's files.
+// - The page writes the sentences. The ones Go gives, a Note's text and
+//   the names of choices, are the ones SkyDemonConnect has too, or depend
+//   on more than the page is told.
+// - Go keeps the opened files and the kept aircraft in memory only: the
+//   page stores what it wants to have after a reload, see Kept.
+
+/** The one global. */
+export interface Planner {
+  /**
+   * Answers name, one of Calls: arg is its argument as JSON, "{}" for
+   * none, bytes a file's content, which is copied, not kept. It never
+   * throws: a failure is a Problem.
+   */
+  call(name: string, arg: string, bytes?: Uint8Array): RawAnswer;
+}
+
+/** What call returns, before JSON.parse. */
+export interface RawAnswer {
+  /** The call's answer, or { "error": Problem }. */
+  json: string;
+  /** The file's content, of the calls that make one, else missing. */
+  bytes?: Uint8Array;
+}
+
+/**
+ * The calls by name: what each takes and gives. "bytes in" is a third
+ * argument, "bytes out" are in the answer beside the JSON.
+ */
+export interface Calls {
+  /** What this planner is. */
+  version: { arg: None; answer: Version };
+
+  // The pilot's files.
+  /**
+   * Opens a file, bytes in: a SkyDemon route (.flightplan), a SkyDemon
+   * aircraft (.aircraft) or a SimBrief plan saved as a file (JSON or XML),
+   * told apart by the content, not by the name. The same content twice is
+   * one file, and so is a SimBrief plan asked for again. Problems: empty,
+   * too-large, not-skydemon, damaged, no-route, and simbriefAnswer's of a
+   * saved answer.
+   */
+  open: { arg: OpenArg; answer: Opened };
+  /** Closes a file, and with it its flights. Problem: gone. */
+  close: { arg: FileArg; answer: Listing };
+  /** All that is open and kept. */
+  list: { arg: None; answer: Listing };
+  /**
+   * Keeps an aircraft of an open file, bytes out: a whole .aircraft file
+   * for the page to store. One of the same name and registration kept
+   * before is replaced, see Aircraft.kept, whose "other" the page asks
+   * about first. Problem: gone.
+   */
+  keep: { arg: AircraftArg; answer: Kept };
+  /**
+   * Takes back an aircraft the page stored, bytes in, after loading and
+   * before the first open. Problems: empty, too-large, not-skydemon,
+   * damaged.
+   */
+  restore: { arg: RestoreArg; answer: Kept };
+  /** Forgets a kept aircraft: the page removes its bytes. Problem: gone. */
+  forget: { arg: AircraftArg; answer: Listing };
+  /**
+   * The flight as picked as a file for SkyDemon, bytes out. As opened,
+   * with nothing picked, it is the pilot's file byte for byte, and so it is
+   * with only another route picked that a file has alone or opens with.
+   * Else one of several routes of a file is alone in it. Problems: gone,
+   * changed.
+   */
+  skydemon: { arg: FlightArg; answer: SkyDemonFile };
+
+  // The sums.
+  /** One flight as picked, with all the page shows of it. Problem: gone. */
+  plan: { arg: FlightArg; answer: Plan };
+  /** The rows of one question, the other picks kept. Problem: gone. */
+  choices: { arg: ChoicesArg; answer: Choices };
+  /** The flights of a trip together, each as picked. Problem: gone. */
+  trip: { arg: TripArg; answer: TripTotals };
+
+  // SimBrief, the airports and the aircraft's page.
+  /**
+   * Where to ask SimBrief for a pilot's latest plan: nothing is sent.
+   * Problem: simbrief-user.
+   */
+  simbriefRequest: { arg: SimBriefUserArg; answer: SimBriefRequest };
+  /**
+   * Opens what SimBrief answered, bytes in, as open does a saved one.
+   * Problems: simbrief-unknown-user, simbrief-no-plan, simbrief-refused,
+   * simbrief-answer, too-large.
+   */
+  simbriefAnswer: { arg: SimBriefAnswerArg; answer: Opened };
+  /**
+   * The link that opens SimBrief's dispatch page with the flight as
+   * picked. Problems: gone, link-too-long.
+   */
+  simbriefLink: { arg: SimBriefLinkArg; answer: SimBriefLink };
+  /**
+   * Reads a file of airports, bytes in, see internal/webplan's
+   * airports.go: the page's own after the first drawing, or the example's
+   * with the example. It replaces the one read before. Then codes, names
+   * and elevations are known, so list, plan and choices answer anew.
+   * Problem: damaged.
+   */
+  airports: { arg: None; answer: AirportsRead };
+  /**
+   * An aircraft in SkyDemon beside the one of a SimBrief plan. Problem:
+   * gone.
+   */
+  aircraft: { arg: AircraftPageArg; answer: AircraftPage };
+  /**
+   * An aircraft for SkyDemon made of a SimBrief plan, for the simulator,
+   * bytes out: an .aircraft file. Problems: gone, no-fuel-flow.
+   */
+  starter: { arg: FileArg; answer: Starter };
+}
+
+/** No argument: {}. */
+export interface None {}
+
+export interface OpenArg {
+  /** The file's name with its extension, for the page's lists. */
+  name: string;
+}
+
+export interface FileArg {
+  /** OpenFile.id. */
+  file: string;
+}
+
+export interface AircraftArg {
+  /** Aircraft.id. */
+  aircraft: string;
+}
+
+export interface RestoreArg {
+  /** The name the page stored it under, Kept.name. */
+  name: string;
+}
+
+export interface FlightArg {
+  /** Flight.id. */
+  flight: string;
+  /** What is picked. {} is as planned. */
+  picks: PartialPicks;
+  /** The time, for plan's note that a SimBrief plan is old, "age". */
+  now: number;
+}
+
+export interface ChoicesArg {
+  /** Flight.id. */
+  flight: string;
+  question: Question;
+  /** The other picks; the one of question itself doesn't matter. */
+  picks: PartialPicks;
+}
+
+export interface TripArg {
+  /** Trip.id. */
+  trip: string;
+  /**
+   * The picks by Flight.id; a flight without is as planned. What is as
+   * Flight.planned has it is, in the trip of a file, as that file has it at
+   * that place, e.g. for a flight there twice, by two routes: see
+   * TripFlight.picks.
+   */
+  picks: Record<string, PartialPicks>;
+}
+
+export interface SimBriefUserArg {
+  /** The username or the pilot ID as typed. */
+  user: string;
+}
+
+export interface SimBriefAnswerArg {
+  /** The answer's HTTP status, e.g. 200 or 400. */
+  status: number;
+}
+
+export interface SimBriefLinkArg {
+  flight: string;
+  picks: PartialPicks;
+  /** The time: a departure in the past isn't sent, see departure. */
+  now: number;
+}
+
+export interface AircraftPageArg {
+  /** Aircraft.id, "" for only SimBrief's. */
+  aircraft: string;
+  /**
+   * OpenFile.id of the SimBrief plan to compare with, "" for the newest
+   * open one of the aircraft's registration or type, or none.
+   */
+  file: string;
+}
+
+/** What a flight can be flown otherwise by. */
+export type Question = "altitude" | "power" | "route" | "aircraft";
+
+/** Each question's pick, a Choice.id: all four, as Go counted them. */
+export interface Picks {
+  /** "planned", or the feet as text, e.g. "6500". */
+  altitude: string;
+  /** The cruise profile's name, e.g. "65 %". */
+  power: string;
+  /** Route.id. */
+  route: string;
+  /** Aircraft.id, "" for a flight without a known one. */
+  aircraft: string;
+}
+
+/**
+ * Picks to ask for. One left out is as planned, and so is one the flight
+ * doesn't have, e.g. an altitude above another aircraft's ceiling:
+ * Plan.picks tells what was taken.
+ */
+export type PartialPicks = Partial<Picks>;
+
+/**
+ * Why a call failed. The page says it in its own words. Two failures are
+ * the page's alone, as Go sends nothing: no internet, and no answer that
+ * a page of another site may read.
+ */
+export interface Problem {
+  /**
+   * - "empty": the file has nothing in it.
+   * - "too-large": more than max bytes.
+   * - "not-skydemon": no SkyDemon route or aircraft and no SimBrief plan.
+   * - "damaged": of one of these, but it can't be read, see detail.
+   * - "no-route": a SkyDemon file without a route of two points.
+   * - "gone": no such file, flight, trip or aircraft: ask list again.
+   * - "changed": the file for SkyDemon read back wasn't as picked, so
+   *   there is none: save the route in SkyDemon again and open it anew.
+   * - "simbrief-user": no username or pilot ID.
+   * - "simbrief-unknown-user": SimBrief doesn't know the user.
+   * - "simbrief-no-plan": SimBrief has no plan of the user yet.
+   * - "simbrief-refused": SimBrief said no otherwise, see detail.
+   * - "simbrief-answer": SimBrief's answer can't be read, see detail.
+   * - "link-too-long": the route is too long for SimBrief's page.
+   * - "no-fuel-flow": the SimBrief plan has no fuel flow, so no aircraft
+   *   is made of it.
+   * - "bad-call": the page asked wrongly, see detail: a mistake of ours.
+   * - "internal": a mistake of ours, see detail.
+   */
+  code:
+    | "empty"
+    | "too-large"
+    | "not-skydemon"
+    | "damaged"
+    | "no-route"
+    | "gone"
+    | "changed"
+    | "simbrief-user"
+    | "simbrief-unknown-user"
+    | "simbrief-no-plan"
+    | "simbrief-refused"
+    | "simbrief-answer"
+    | "link-too-long"
+    | "no-fuel-flow"
+    | "bad-call"
+    | "internal";
+  /** The file it is about, by its name, "" for none. */
+  file: string;
+  /** The most bytes read of such a file, for "too-large", else null. */
+  max: number | null;
+  /** What Go says of it, in English, for a bug report: "" for nothing. */
+  detail: string;
+}
+
+export interface Version {
+  /** SkyDemonConnect's version, e.g. "v0.9.0", or "dev". */
+  version: string;
+}
+
+// ---------------------------------------------------------------------
+// The pilot's files.
+
+/** All that is open and kept. */
+export interface Listing {
+  /** The open files, as opened. */
+  files: OpenFile[];
+  /**
+   * The flights to show, one for each pair of airfields: routes that
+   * start and end within 2 NM of another's are choices of one flight.
+   * In the order opened, the routes of a file in its order.
+   */
+  flights: Flight[];
+  /** Flights that follow each other, two or more, see Trip. */
+  trips: Trip[];
+  /** The aircraft of the open files and the kept ones, each once. */
+  aircraft: Aircraft[];
+}
+
+/** A file opened, see Calls.open. */
+export interface Opened {
+  file: OpenFile;
+  /** Whether it was open before: show it, nothing is new. */
+  again: boolean;
+  /** Everything open now, with this file. */
+  list: Listing;
+}
+
+export interface OpenFile {
+  id: string;
+  /** As opened, e.g. "EDKB-EDFE.flightplan"; SimBrief's answer has "". */
+  name: string;
+  /** What it is: a SkyDemon route or aircraft, or a SimBrief plan. */
+  kind: "route" | "aircraft" | "simbrief";
+  /** Flight.id of each of its routes, in its order, none for an aircraft. */
+  flights: string[];
+  /** Aircraft.id of the aircraft it holds, null without. */
+  aircraft: string | null;
+  /** How many routes it has, those left out among them. */
+  routes: number;
+  /** The routes left out, as they can't be flown, e.g. of one point. */
+  skipped: Skipped[];
+  /** When SimBrief made the plan, null for SkyDemon's files. */
+  generated: number | null;
+  /**
+   * Whether it is for the simulator only, as all of SimBrief is: a plan, a
+   * route or an aircraft made of one, told by its name, and a route with
+   * such an aircraft in it.
+   */
+  simulatorOnly: boolean;
+}
+
+/** A route of a file that can't be flown. */
+export interface Skipped {
+  /** Which of the file's routes, from 1. */
+  number: number;
+  /** Why, in English, e.g. "a route needs at least two points". */
+  detail: string;
+}
+
+/** An aircraft of a file or a kept one. */
+export interface Aircraft {
+  id: string;
+  /** As SkyDemon has it, e.g. "Diamond DA40D", "" for none. */
+  name: string;
+  /** E.g. "D-EXXX", "" for none. */
+  registration: string;
+  /** The ICAO type, e.g. "DA40", "" for none. */
+  type: string;
+  /**
+   * Whether the page has it stored: "no", "same" for just this one, or
+   * "other" where it has one of this name and registration, in any case,
+   * with other values, which keep would replace.
+   */
+  kept: "no" | "same" | "other";
+  /** OpenFile.id it is of, null for one only kept. */
+  file: string | null;
+  /** Whether it has a cruise to plan with: speeds and burns. */
+  flies: boolean;
+  /** Whether it is one made of a SimBrief plan, see Starter. */
+  simulatorOnly: boolean;
+}
+
+/** An aircraft kept, for the page to store with the bytes beside it. */
+export interface Kept {
+  /** Its new id, with kept "same". */
+  aircraft: Aircraft;
+  /**
+   * What to store the bytes under, also the file's name, e.g.
+   * "Diamond DA40D (D-EXXX).aircraft": the same for the same aircraft in
+   * another version, so that storing replaces it.
+   */
+  name: string;
+  list: Listing;
+}
+
+/** Flights that follow each other, e.g. there and back. */
+export interface Trip {
+  id: string;
+  /** Flight.id, in the order flown. One may be there twice. */
+  flights: string[];
+}
+
+/**
+ * An airfield, or where a route starts or ends without one: more than 2 NM
+ * from any. A route from another point nearer, e.g. a VOR, is from it.
+ */
+export interface Airfield {
+  /**
+   * What to call it: its code, e.g. "EDKB", else its position. Never "".
+   */
+  id: string;
+  /** Whether id is a code. */
+  coded: boolean;
+  /** E.g. "Bonn-Hangelar", "" where not known. */
+  name: string;
+  /** null until the airports are read, or for no airport of them. */
+  elevationFt: number | null;
+}
+
+/** A route, one of a flight's choices. */
+export interface Route {
+  id: string;
+  /** OpenFile.id. */
+  file: string;
+  /** Which of the file's routes, from 1. */
+  number: number;
+  /** Whose it is. */
+  source: "skydemon" | "simbrief";
+  /**
+   * What tells it from the flight's others: a point with a name it goes
+   * by, e.g. "SGB" for "via SGB", "" for one of a single leg, "direct",
+   * and null where its points have no names: then Choice.name is of the
+   * file's name.
+   */
+  via: string | null;
+  /** Its length. */
+  nm: number;
+  rules: "VFR" | "IFR";
+  /** The off-block time, null without. */
+  offBlocks: number | null;
+  /** SimBrief's own figures of its plan, null for SkyDemon's routes. */
+  simbrief: SimBriefFigures | null;
+  /** The alternate, null without. */
+  alternate: Airfield | null;
+  /** The aircraft it is planned with. */
+  aircraft: RouteAircraft;
+}
+
+/** What SimBrief itself plans, with its winds and its aircraft. */
+export interface SimBriefFigures {
+  /** From the takeoff to the landing, null where the plan has none. */
+  minutes: number | null;
+  /**
+   * The fuel burned in that time, in Flight.fuelUnit: null where the plan
+   * has none, or where that is a volume and the density isn't known, as
+   * without the route's own aircraft.
+   */
+  trip: number | null;
+}
+
+/** The aircraft of a route, also of one that isn't here. */
+export interface RouteAircraft {
+  /** Aircraft.id, null for one missing: ask for its .aircraft file. */
+  id: string | null;
+  name: string;
+  registration: string;
+  /**
+   * Where its values are from: "route", the route's file holds it,
+   * "file", an open .aircraft, or another open route's file where no other
+   * has it, "kept", a kept one, or null for none.
+   */
+  from: "route" | "file" | "kept" | null;
+}
+
+// ---------------------------------------------------------------------
+// A flight and its choices, in the form the drawing takes, see draw.js.
+
+/**
+ * A flight to show. The drawing also calls choices(question, picks) of it,
+ * which the page adds: the call choices, each answer remembered until the
+ * files, the kept aircraft or the airports change, as the drawing tells
+ * rows apart by their path.
+ */
+export interface Flight {
+  id: string;
+  /** E.g. "EDKB-EDFE", without codes the first route's file's name. */
+  title: string;
+  /**
+   * Whether its planned altitude is in feet or a flight level: for the
+   * drawing's scale, as each altitude of a choice says its own, see
+   * Choice.levelUnits.
+   */
+  unit: "ft" | "FL";
+  /**
+   * What all its fuel is in, see Fuel, also that of its choices: with its
+   * own aircraft not known, see unknown, of the first one to pick.
+   */
+  fuelUnit: FuelUnit;
+  /**
+   * Whether time and fuel are known as planned. Not so, see unknown, the
+   * choices have only their points, distances and altitudes, until another
+   * aircraft is picked: with Picks.aircraft set all is counted with that,
+   * with its usual fuel, and only Plan.planned stays null.
+   */
+  known: boolean;
+  /**
+   * Why not: "missing", the route's aircraft isn't here, or "cruise", it
+   * is, but has no cruise with a speed and a burn. null where known.
+   */
+  unknown: "missing" | "cruise" | null;
+  /** The choices as planned: those of its first route. */
+  planned: Picks;
+  /**
+   * The questions with two choices or more, in the order to show. Of a
+   * flight that isn't known "aircraft" is one as soon as a single aircraft
+   * that flies is open or kept: none of its choices has planned or plan.
+   * "power" isn't among them then, as it has no choices before an aircraft
+   * is picked, but can be asked for after that.
+   */
+  questions: Question[];
+  from: Airfield;
+  to: Airfield;
+  /** Its routes, the planned one first, then as opened. */
+  routes: Route[];
+  /**
+   * Whether it is for the simulator only, see OpenFile.simulatorOnly: its
+   * routes are never among those of a flight of the pilot's own.
+   */
+  simulatorOnly: boolean;
+}
+
+export interface Choices {
+  choices: Choice[];
+}
+
+/**
+ * A row of a question: the flight with that pick and the other picks
+ * kept. Without a known aircraft, of the flight or picked, all from minutes
+ * on is null or empty, but for top and reached.
+ */
+export interface Choice {
+  /** What to pick it by, see Picks. */
+  id: string;
+  /** E.g. "6,500 ft", "FL90", "Steps", "65 %", "via SGB", "D-EXXX". */
+  name: string;
+  /** name, shorter where there is one, e.g. "6,500". */
+  short: string;
+  /**
+   * A second line, then shorter forms of it, longest first. Here and in
+   * all of Go's texts fuel is in L, gal, imp gal, kg or lb, as the page
+   * writes it.
+   */
+  sub: string[];
+  /** Up to two facts, each as said, then shorter forms, longest first. */
+  note: string[][];
+  /** Whether it is the planned one of this question. */
+  planned: boolean;
+  /** Whether this is the flight as planned, by every question. */
+  plan: boolean;
+  /** Whether it is "Steps", several altitudes, among plain ones. */
+  plain: boolean;
+  points: ChoicePoint[];
+  /** NM from start to end, to a tenth: draw.js rounds it to write it. */
+  dist: number;
+  /** The elevations of the start and the end, ft: 0 where not known. */
+  elev: [number, number];
+  /** The altitude of each leg, ft. */
+  levels: number[];
+  /**
+   * What to show each of levels in: as the route has it, and for a picked
+   * one a flight level only from 5,000 ft up, where flight levels start.
+   */
+  levelUnits: ("ft" | "FL")[];
+  /** The highest it gets, ft. */
+  top: number;
+  /** Whether it gets to the highest of its levels. */
+  reached: boolean;
+  /**
+   * Why it doesn't, null where it does: "ceiling", the aircraft doesn't
+   * climb that high, "distance", all of the way is too short for that
+   * altitude, or "leg", only the legs at it are, between lower ones.
+   */
+  limit: "ceiling" | "distance" | "leg" | null;
+  minutes: number | null;
+  /** The fuel burned, in Flight.fuelUnit, as all fuel here. */
+  trip: number | null;
+  /**
+   * The usable fuel left after landing: below 0, that much is missing. It,
+   * leftMin and usable are null also where nobody knows what is in the
+   * tanks, see Plan.fuel.
+   */
+  left: number | null;
+  /** How long left lasts in cruise: below 0 as left is. */
+  leftMin: number | null;
+  /**
+   * The usable fuel at the takeoff: Fuel.usable less Fuel.taxi. Less what
+   * is burned up to a place of path it is what is left there. Below 0 where
+   * taxiing takes more than there is.
+   */
+  usable: number | null;
+  /**
+   * The true airspeed in cruise at the planned altitude, or at the top
+   * where it doesn't get there. Of several altitudes the planned one is the
+   * route's own where one of its legs is at it, else its highest.
+   */
+  kt: number | null;
+  takeoffKg: number | null;
+  /** The aircraft's own maximum, null without. */
+  maxKg: number | null;
+  /**
+   * The end of the first climb, null for none that ends in cruise or at the
+   * highest altitude.
+   */
+  climbEnd: ClimbEnd | null;
+  /** The start of the last descent. */
+  descent: DescentStart | null;
+  /** The burn an hour in each phase, 0 for one that isn't counted. */
+  burns: Burns | null;
+  /** The flight from start to end, for the line. */
+  path: PathPoint[];
+}
+
+export interface ChoicePoint {
+  /** What to call it, see PlanPoint.id. */
+  id: string;
+  /** Whether id is a real code or ident, see PlanPoint.coded. */
+  coded: boolean;
+  kind: PointKind;
+  /** NM from the start, to a tenth as dist, the last one's equal to it. */
+  nm: number;
+}
+
+/**
+ * What SkyDemon has a point as. The drawing has a symbol for the first
+ * four and draws the others as a waypoint.
+ */
+export type PointKind =
+  | "Aerodrome"
+  | "Radio aid"
+  | "Reporting point"
+  | "Waypoint"
+  | "Town"
+  | "User waypoint";
+
+export interface ClimbEnd {
+  /** Minutes after the start. */
+  min: number;
+}
+
+export interface DescentStart {
+  /** Minutes after the start. */
+  min: number;
+  /** NM to the end. */
+  toGo: number;
+}
+
+export interface Burns {
+  climb: number;
+  cruise: number;
+  descent: number;
+}
+
+/**
+ * [NM, ft, minutes, fuel burned, phase], each from the start on, the phase
+ * that of the part that ends here.
+ */
+export type PathPoint = [
+  number,
+  number,
+  number,
+  number,
+  "climb" | "cruise" | "descent",
+];
+
+// ---------------------------------------------------------------------
+// One flight as picked, with all the page shows of it.
+
+export interface Plan {
+  /** Flight.id. */
+  flight: string;
+  /** The picks as taken. */
+  picks: Picks;
+  /** The questions picked otherwise than planned. */
+  changed: Question[];
+  /** The flight itself, as in choices: the same path where drawn there. */
+  flown: Choice;
+  /**
+   * The flight as planned, to compare with: null for one that isn't known,
+   * see Flight.known, also with another aircraft picked.
+   */
+  planned: Totals | null;
+  /** The points, from the start on, for the table of legs. */
+  points: PlanPoint[];
+  /**
+   * null without a known aircraft, or where nobody knows what is in the
+   * tanks: neither the route has fuel nor SkyDemon the aircraft's tanks.
+   * Then weight is null too, and so where the aircraft has no empty weight,
+   * or its fuel no known density or unit.
+   */
+  fuel: Fuel | null;
+  weight: Weight | null;
+  /** What to tell beside the figures, the ones to check first. */
+  notes: Note[];
+}
+
+/** The figures of a flight, each as in Choice. */
+export interface Totals {
+  minutes: number;
+  trip: number;
+  left: number | null;
+  leftMin: number | null;
+  /** null as Plan.weight is. */
+  takeoffKg: number | null;
+}
+
+/** A point, and the leg to it. */
+export interface PlanPoint {
+  /**
+   * What to call it: an airport's code, a SimBrief plan's ident, else a
+   * short text of what is known, "Start", "End" or its number, from 1 for
+   * the first between them, as SkyDemon's files name no points. The first
+   * and the last are Flight.from and Flight.to where these are coded.
+   */
+  id: string;
+  /** Whether id is a real code or ident, rather than such a text. */
+  coded: boolean;
+  kind: PointKind;
+  /** In full, e.g. "Bonn-Hangelar", "" where not known. */
+  name: string;
+  lat: number;
+  lon: number;
+  /** The leg to it, null for the start. */
+  leg: Leg | null;
+  /**
+   * The altitude over it, ft: the start's is its field's, the end's 1,000
+   * ft above its field, where the counting ends.
+   */
+  ft: number | null;
+  /** Minutes after the start. */
+  min: number | null;
+  /** The usable fuel left there: at the start that at the takeoff. */
+  left: number | null;
+}
+
+export interface Leg {
+  nm: number;
+  /** Degrees true, 1 to 360. */
+  track: number;
+  /** Its altitude, ft, and whether to show it as a flight level. */
+  levelFt: number;
+  flightLevel: boolean;
+  /**
+   * Where the change to its altitude is done: true for SkyDemon's "Start
+   * changing level when this leg starts", false for "Change level before
+   * this leg starts", so on the leg before as far as that is long enough.
+   * The first leg's is from its start either way.
+   */
+  levelAtEnd: boolean;
+  /** Its own time; the legs' add up to the flight's. */
+  minutes: number | null;
+}
+
+/** A unit of fuel: litres, US gallons, imperial gallons, kg or pounds. */
+export type FuelUnit = "L" | "USG" | "IG" | "kg" | "lb";
+
+/**
+ * The fuel. All fuel of a flight, also in its choices, is in unit, the one
+ * SkyDemon shows the planned aircraft's in, so that rows compare: another
+ * aircraft's is made that by volume, or by its density where one of them
+ * has its fuel by mass.
+ */
+export interface Fuel {
+  unit: FuelUnit;
+  /** The other usual unit, to show beside it, and how many make 1 unit. */
+  other: FuelUnit;
+  otherPerUnit: number;
+  /**
+   * Whose amount it is: "route", as the route has it, or, where it has
+   * none or for another aircraft, "usual", what SkyDemon puts in this
+   * aircraft's tanks for a new route, or "full".
+   */
+  from: "route" | "usual" | "full";
+  /**
+   * What is in the tanks at the start: usable and unusable, which is that of
+   * all tanks together, also of an empty one.
+   */
+  tanks: number;
+  unusable: number;
+  usable: number;
+  /** SkyDemon's taxi fuel for this aircraft, 0 for none. */
+  taxi: number;
+  /** climb, cruise and descent together, from the takeoff on. */
+  trip: number;
+  climb: number;
+  cruise: number;
+  descent: number;
+  /** usable less taxi less trip: below 0, that much is missing. */
+  left: number;
+  leftMin: number;
+  /** The burn an hour in cruise, for marks of whole hours. */
+  burn: number;
+  /** Where it runs out before the end, null where it lasts. */
+  empty: Empty | null;
+}
+
+/** Where the usable fuel ends: at the start where taxiing takes it all. */
+export interface Empty {
+  /** Minutes after the start. */
+  min: number;
+  /** NM still to go. */
+  toGo: number;
+}
+
+/** The weights, in kg. Balance isn't checked: the page says so. */
+export interface Weight {
+  emptyKg: number;
+  /** The people and baggage by SkyDemon's names, those of 0 left out. */
+  loads: Load[];
+  /**
+   * All fuel in the tanks at the takeoff: Fuel.tanks less Fuel.taxi, also
+   * the unusable.
+   */
+  fuelKg: number;
+  takeoffKg: number;
+  /** The aircraft's maximum in SkyDemon, null without. */
+  maxKg: number | null;
+  /**
+   * SimBrief's maximum, of a flight of its plan that has one, null with
+   * another aircraft picked.
+   */
+  simbriefMaxKg: number | null;
+  landingKg: number;
+}
+
+export interface Load {
+  /** As the pilot named it in SkyDemon, e.g. "Front Passenger". */
+  name: string;
+  kg: number;
+}
+
+/**
+ * Something to tell, in SkyDemonConnect's words. The notes on a SimBrief
+ * plan's aircraft, weights and loads are there only with the route's own
+ * aircraft, and those on the cruise only with its own power.
+ */
+export interface Note {
+  /**
+   * What it is about, for its place on the page:
+   * - "aircraft": which aircraft a SimBrief plan was matched with, or
+   *   that SimBrief planned it for another one.
+   * - "weight": SimBrief's weights and the aircraft's differ.
+   * - "cruise": which cruise profile was taken, or that the planned one is
+   *   none of the aircraft's.
+   * - "fuel": that the route has no fuel or loads, and what was taken,
+   *   that nobody knows the fuel, or that another aircraft has too few
+   *   places for the people or the baggage.
+   * - "procedures": the SID and STAR SimBrief has, which aren't in the
+   *   file.
+   * - "alternate": the alternate and what is odd about it.
+   * - "age": that SimBrief made the plan long ago, for another day's flight
+   *   as it seems.
+   * - "climb": that the aircraft has no climb or descent, so none is
+   *   counted, or no ceiling to count the climb's rate by.
+   * - "level": that an altitude is below 1,000 ft above a field, above the
+   *   ceiling, or never flown, as the legs at it are too short.
+   * - "elevation": that a field's elevation isn't known, so the climb is
+   *   counted from sea level.
+   * - "routes": that routes of the file were left out.
+   */
+  code:
+    | "aircraft"
+    | "weight"
+    | "cruise"
+    | "fuel"
+    | "procedures"
+    | "alternate"
+    | "age"
+    | "climb"
+    | "level"
+    | "elevation"
+    | "routes";
+  /** The sentence, or two. */
+  text: string;
+  /** Whether the pilot has something to check: shown first, marked. */
+  check: boolean;
+}
+
+/** The flights of a trip together, without refuelling between them. */
+export interface TripTotals {
+  /** Trip.id. */
+  trip: string;
+  /** Each flight, in the order flown, on what the ones before left. */
+  flights: TripFlight[];
+  /** null where a flight's aircraft isn't known, and so all below. */
+  minutes: number | null;
+  /**
+   * What taxiing takes, before each flight, in unit, the first flight's, as
+   * all fuel here.
+   */
+  taxi: number | null;
+  /** What the flights burn, without taxi. */
+  burned: number | null;
+  /**
+   * The usable fuel left after the last, less taxi and burned: below 0, that
+   * much is missing. null also where the flights are in different aircraft,
+   * or where nobody knows what is in the tanks.
+   */
+  left: number | null;
+  leftMin: number | null;
+  unit: FuelUnit;
+}
+
+export interface TripFlight {
+  /** Flight.id, with the picks as taken: also by which route, see TripArg. */
+  flight: string;
+  picks: Picks;
+  minutes: number | null;
+  /** Its taxi fuel, and what it burns after that. */
+  taxi: number | null;
+  burned: number | null;
+  /** The usable fuel left after it. */
+  left: number | null;
+}
+
+// ---------------------------------------------------------------------
+// The hand-overs.
+
+/** A file for SkyDemon, its content beside it. */
+export interface SkyDemonFile {
+  /**
+   * E.g. "EDKB-EDFE 6,500 ft, 55 %.flightplan", or
+   * "EDDK-EDFM (SimBrief, sim only).flightplan": a name Windows, Android
+   * and iOS take.
+   */
+  name: string;
+  /** Whether it is the pilot's file, byte for byte. */
+  same: boolean;
+  /** Whether SkyDemon gets the aircraft with it, else its name only. */
+  wholeAircraft: boolean;
+  /** Whether it is for the simulator only, as its name says then too. */
+  simulatorOnly: boolean;
+}
+
+/** SimBrief's dispatch page, filled in with the flight. */
+export interface SimBriefLink {
+  /** An https link of SimBrief's, for the pilot to open. */
+  url: string;
+  /**
+   * What SimBrief can't be told: "power", as it plans with a cruise
+   * profile of its own, "weights", the fuel and payload, as the link
+   * would be too long, "alternate", for the same, "aircraft", as only its
+   * registration is known, and "airfields", as the departure or the
+   * destination has no ICAO code.
+   */
+  left: ("power" | "weights" | "aircraft" | "alternate" | "airfields")[];
+  /**
+   * The altitude SimBrief gets, as shown, e.g. "4,500 ft" or "FL90", ""
+   * for none.
+   */
+  level: string;
+  /**
+   * Whether the route has several altitudes: SimBrief takes only one, so
+   * it gets level and none of the others. That is the planned one, see
+   * Choice.kt, which needn't be the first leg's.
+   */
+  steps: boolean;
+  /** The off-block time sent, null for none. */
+  departure: number | null;
+  /**
+   * Whether that is the route's own: false where the route has none, or one
+   * that is past, too soon or too far ahead, so that the next that can be
+   * planned was sent.
+   */
+  planned: boolean;
+}
+
+/** A value to show: a number with its unit, or a text. */
+export interface Value {
+  /** null for a text. */
+  number: number | null;
+  /** What the number is in, kg also for a weight, and "" for a text. */
+  unit: "" | "kt" | "mm" | "min" | FuelUnit | BurnUnit;
+  /** The text, "" for a number. */
+  text: string;
+}
+
+/** A burn: fuel an hour. */
+export type BurnUnit = "L/h" | "USG/h" | "IG/h" | "kg/h" | "lb/h";
+
+// ---------------------------------------------------------------------
+// SimBrief and the airports.
+
+export interface SimBriefRequest {
+  /**
+   * What to fetch, on a tap only: SimBrief asks apps not to ask by
+   * themselves. Also the link to open and save the plan by hand where
+   * SimBrief's answer can't be read by a page of another site.
+   */
+  url: string;
+  /** The user as sent, e.g. without spaces around it: to remember. */
+  user: string;
+}
+
+export interface AirportsRead {
+  /** How many airfields there are. */
+  count: number;
+  /** Everything open, with its codes and names. */
+  list: Listing;
+}
+
+// ---------------------------------------------------------------------
+// The aircraft's page.
+
+/** An aircraft in SkyDemon's column and in SimBrief's. */
+export interface AircraftPage {
+  /** SkyDemon's, null for a plan without one. */
+  skydemon: Aircraft | null;
+  /** SimBrief's, null without an open plan. */
+  simbrief: SimBriefAircraft | null;
+  /** The rows, in the order to show, see AircraftRow.state. */
+  rows: AircraftRow[];
+  /**
+   * What to type into SimBrief's airframe, in the order of its form, empty
+   * without SkyDemon's aircraft.
+   */
+  copy: CopyValue[];
+}
+
+export interface SimBriefAircraft {
+  /** The ICAO type and the registration, "" for none. */
+  type: string;
+  registration: string;
+  /**
+   * Whether it is an airframe the pilot saved in SimBrief, else SimBrief's
+   * own of the type, whose weights aren't the pilot's.
+   */
+  own: boolean;
+  /** OpenFile.id of the plan. */
+  file: string;
+  /** When SimBrief made the plan, null where not known. */
+  generated: number | null;
+}
+
+export interface AircraftRow {
+  /** What the row is of. A level it is at is levelFt. */
+  what:
+    | "type"
+    | "registration"
+    | "empty-weight"
+    | "maximum-weight"
+    | "usable-fuel"
+    | "cruise"
+    | "burn"
+    | "equipment"
+    | "climb"
+    | "descent"
+    | "ceiling"
+    | "seat-arms"
+    | "tank-arms"
+    | "limits";
+  /** For a cruise, a burn or a climb: at or up to this altitude. */
+  levelFt: number | null;
+  /**
+   * What SkyDemon has, usually one value, two for the same in two units,
+   * for a climb's time and fuel and for a cruise's airspeed and which one
+   * it is, e.g. "true, at 65 %", several for arms. Empty: not known.
+   */
+  skydemon: Value[];
+  /** What SimBrief's plan has. Empty: not known. */
+  simbrief: Value[];
+  /**
+   * "different" and "same", also as good as the same; "unknown" where
+   * either could have it but doesn't, e.g. all of them without its
+   * aircraft; "only-skydemon" for what SimBrief has no place for.
+   */
+  state: "different" | "same" | "unknown" | "only-skydemon";
+  /** SimBrief's less SkyDemon's, in skydemon[0]'s unit, null for texts. */
+  difference: number | null;
+  /**
+   * Why it may differ, or that it means the same, e.g. "counted as the same
+   * model" of two types, "" for nothing.
+   */
+  note: string;
+}
+
+/** A value to copy into SimBrief, one tap each. */
+export interface CopyValue {
+  what:
+    | "type"
+    | "registration"
+    | "empty-weight"
+    | "maximum-weight"
+    | "maximum-fuel"
+    | "equipment"
+    | "name";
+  /** What to copy, as SimBrief's field takes it, e.g. "825". */
+  text: string;
+  /** What the field is in, "" for a text. */
+  unit: "" | "kg" | "lb";
+}
+
+/** An aircraft made of a SimBrief plan, its .aircraft file beside it. */
+export interface Starter {
+  /** E.g. "DA40 (SimBrief, sim only) (D-EXXX).aircraft". */
+  name: string;
+  /** What is in it, of the plan. */
+  filled: StarterValue[];
+  /**
+   * What the pilot fills in in SkyDemon, as the plan doesn't have it.
+   * "fuel-type" is always there, though the file has AvGas 100LL:
+   * SkyDemon has no aircraft without a kind of fuel, so it is to be changed
+   * where the aircraft takes another.
+   */
+  empty: (
+    | "climb"
+    | "descent"
+    | "seat-arms"
+    | "tank-arms"
+    | "limits"
+    | "usable-fuel"
+    | "equipment"
+    | "ceiling"
+    | "fuel-type"
+  )[];
+}
+
+export interface StarterValue {
+  what: AircraftRow["what"];
+  value: Value;
+}
+
+declare global {
+  /** Set by cmd/web once it runs. */
+  var planner: Planner;
+}

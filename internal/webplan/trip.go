@@ -1,0 +1,153 @@
+package webplan
+
+import "slices"
+
+// trip answers trip: its flights one after the other without refuelling.
+// Each aircraft starts its first of them with the fuel that has.
+func (p *Planner) trip(arg TripArg) (TripTotals, error) {
+	index := slices.IndexFunc(p.trips, func(j journey) bool { return j.Head.ID == arg.Trip })
+	if index < 0 {
+		return TripTotals{}, problem(ProblemGone, "trip "+arg.Trip)
+	}
+
+	all := make([]*sums, 0, len(p.trips[index].Stops))
+
+	for _, one := range p.trips[index].Stops {
+		s, err := sumsOf(one.pick(arg.Picks[one.Flight.Head.ID]))
+		if err != nil {
+			return TripTotals{}, err
+		}
+
+		all = append(all, s)
+	}
+
+	return tripOf(arg.Trip, all), nil
+}
+
+// pick is what want picks of the flight s. What is as the flight is planned
+// is as the route is that the trip has it by: a file may fly the same way
+// twice, by two routes, and another file's may be the flight's planned one.
+func (s *stop) pick(want Picks) *pick {
+	usual := s.Flight.Head.Planned
+
+	for _, one := range []struct {
+		want  *string
+		usual string
+	}{
+		{&want.Power, usual.Power},
+		{&want.Route, usual.Route},
+		{&want.Aircraft, usual.Aircraft},
+	} {
+		if *one.want == one.usual {
+			*one.want = ""
+		}
+	}
+
+	return s.Flight.by(s.Route).pick(want)
+}
+
+// tripOf adds up the flights all of the trip.
+func tripOf(id string, all []*sums) TripTotals {
+	out := TripTotals{Trip: id}
+	if len(all) == 0 {
+		return out
+	}
+
+	out.Unit = all[0].Pick.Flight.Head.FuelUnit
+	minutes, burned, taxied, known := 0, 0.0, 0.0, true
+
+	// What each aircraft has left, by the flight it flew first.
+	var tanks []*tripTank
+
+	for _, s := range all {
+		one := TripFlight{Flight: s.Pick.Flight.Head.ID, Picks: s.Pick.Taken}
+
+		if tank := tankOf(&tanks, s, out.Unit); tank != nil {
+			taxi, trip := tank.fly(s)
+			one.Minutes, one.Taxi, one.Burned, one.Left = &s.Minutes, &taxi, &trip, tank.shown()
+			minutes += s.Minutes
+			taxied += taxi
+			burned += trip
+		} else {
+			known = false
+		}
+
+		out.Flights = append(out.Flights, one)
+	}
+
+	if !known {
+		return out
+	}
+
+	out.Minutes, out.Taxi, out.Burned = &minutes, new(tenth(taxied)), new(tenth(burned))
+
+	if len(tanks) == 1 {
+		out.Left, out.LeftMin = tanks[0].shown(), tanks[0].lasts(all[len(all)-1])
+	}
+
+	return out
+}
+
+// tripTank is what an aircraft of a trip has left.
+type tripTank struct {
+	craft *craft
+	// fueled is whether it is known what it started with, see pick.fueled,
+	// left is in the trip's unit, and per how many of that SkyDemon's is.
+	fueled    bool
+	left, per float64
+}
+
+// fly takes the fuel of s off t, what taxiing takes and what is burned after
+// it: each flight taxies.
+func (t *tripTank) fly(s *sums) (float64, float64) {
+	taxi, trip := tenth(s.Pick.taxi()*t.per), tenth(fine(s.Flown.end().Fuel*t.per))
+	t.left = tenth(t.left - taxi - trip)
+
+	return taxi, trip
+}
+
+// shown is what t has left, nil where that isn't known, and lasts how many
+// minutes it lasts at the burn of s, the last flight.
+func (t *tripTank) shown() *float64 {
+	if !t.fueled {
+		return nil
+	}
+
+	return new(t.left)
+}
+
+func (t *tripTank) lasts(s *sums) *int {
+	if !t.fueled {
+		return nil
+	}
+
+	return new(lasting(t.left, t.left, s.Burn/s.PerSaved*t.per))
+}
+
+// tankOf is the tank of s's aircraft among tanks, one more where it isn't
+// there yet, nil for an aircraft not known, or whose fuel can't be told in
+// unit.
+func tankOf(tanks *[]*tripTank, s *sums, unit string) *tripTank {
+	if s.Flown == nil {
+		return nil
+	}
+
+	c := s.Pick.Craft
+
+	for _, t := range *tanks {
+		if same(t.craft, c) {
+			return t
+		}
+	}
+
+	per := unitsPerSaved(c.Plane, unit)
+	if per <= 0 {
+		return nil
+	}
+
+	_, usable := s.Pick.fuel()
+	t := &tripTank{craft: c, fueled: s.Fueled, left: tenth(usable * per), per: per}
+	*tanks = append(*tanks, t)
+
+	return t
+}

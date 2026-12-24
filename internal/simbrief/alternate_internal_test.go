@@ -19,7 +19,7 @@ import (
 func TestDecodeOFPAlternate(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestDecodeOFPAlternateShapes(t *testing.T) {
 				`"cruise_altitude":"3000"}`, "", 0, errSameAirport,
 		},
 	} {
-		p, err := decodeOFP(ofpAlternate(tc.alternate))
+		p, err := DecodePlan(ofpAlternate(tc.alternate))
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -114,7 +114,7 @@ func TestDecodeOFPAlternateShapes(t *testing.T) {
 		b := bytes.Replace(body, []byte(`"flight_rules":"I"`),
 			[]byte(`"flight_rules":"I","route":"`+route+`"`), 1)
 
-		p, err := decodeOFP(b)
+		p, err := DecodePlan(b)
 		if err != nil || p.Alternate == nil || !p.Alternate.FlightLevel {
 			t.Errorf("%q: %+v, %v", route, p.Alternate, err)
 		}
@@ -127,7 +127,7 @@ func TestDecodeOFPAlternateShapes(t *testing.T) {
 func TestFlightPlanAlternate(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(ofpAlternate(testAlternate))
+	p, err := DecodePlan(ofpAlternate(testAlternate))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestDeparture(t *testing.T) {
 func TestAsRead(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestAsRead(t *testing.T) {
 	millis := strings.Replace(string(readFixture(t, "ofp-ifr.json")), `"1795000000"`,
 		`"1795000000123"`, 1)
 
-	p, err = decodeOFP([]byte(millis))
+	p, err = DecodePlan([]byte(millis))
 	if err != nil || strings.Contains(p.Read, "1795000000") ||
 		!strings.Contains(p.Read, "time_generated not a time; ") {
 		t.Errorf("no time: %q, %v", p.Read, err)
@@ -275,7 +275,7 @@ func TestAsRead(t *testing.T) {
 
 	// The VFR fixture has no times, no cruise airspeed, no procedures,
 	// and an alternate without a position.
-	p, err = decodeOFP(readFixture(t, "ofp.json"))
+	p, err = DecodePlan(readFixture(t, "ofp.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,14 +296,14 @@ func TestAsRead(t *testing.T) {
 
 	// The alternate's reason why it is left out, of a long ident, isn't
 	// cut for the fuel and the weights.
-	p, err = decodeOFP(ofpAlternate(`{"icao_code":"` + strings.Repeat("B", 12) + `"}`))
+	p, err = DecodePlan(ofpAlternate(`{"icao_code":"` + strings.Repeat("B", 12) + `"}`))
 	if err != nil || !strings.Contains(p.Read, "left out: alternate BBBBBBBBBBBB: no valid "+
 		"position; units") {
 		t.Errorf("alternate first: %q, %v", p.Read, err)
 	}
 
 	// Long values are cut, and noise is spaces.
-	p, err = decodeOFP(ofpAlternate(`{"icao_code":"` + strings.Repeat("A", 5000) + `"}`))
+	p, err = DecodePlan(ofpAlternate(`{"icao_code":"` + strings.Repeat("A", 5000) + `"}`))
 	if err != nil || len(p.Read) > maxRead || strings.ContainsAny(p.Read, "\n\r") {
 		t.Errorf("long: %q, %v", p.Read, err)
 	}
@@ -314,7 +314,7 @@ func TestAsRead(t *testing.T) {
 	b = append(b[:len(b)-1], []byte(`,"weights":{"pax_weight":"1e300","cargo":"1e300",`+
 		`"payload":"1e300"}}`)...)
 
-	p, err = decodeOFP(b)
+	p, err = DecodePlan(b)
 	if err != nil || len(p.Read) != 800 || !strings.Contains(p.Read, "alternate EDDL") {
 		t.Errorf("long numbers: %d %q, %v", len(p.Read), p.Read, err)
 	}

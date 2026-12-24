@@ -10,14 +10,12 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
-	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 )
@@ -468,7 +466,7 @@ func (o *Opener) simbriefFillOf(f Form, route *Route) simbriefFill {
 	}
 
 	if !known {
-		extra.pounds = poundsLikely(route.Plan)
+		extra.pounds = forms.PoundsLikely(route.Plan)
 	}
 
 	if o.cfg.SimBriefAirframes != nil {
@@ -476,20 +474,6 @@ func (o *Opener) simbriefFillOf(f Form, route *Route) simbriefFill {
 	}
 
 	return extra
-}
-
-// usRegistration matches a registration of the US, plain, see
-// ident.PlainRegistration: an N, then a digit but 0.
-var usRegistration = regexp.MustCompile(`^N[1-9]`)
-
-// poundsLikely reports whether the pilot of r's aircraft likely plans in
-// pounds, while no SimBrief plan tells: SkyDemon shows its fuel in them,
-// or it is registered in the US. US gallons alone don't tell, as many
-// European aircraft show them. The units also become those of the plan
-// made there.
-func poundsLikely(r *flightplan.Route) bool {
-	return r.FuelShown == flightplan.FuelShownLb ||
-		usRegistration.MatchString(ident.PlainRegistration(r.Aircraft.Registration))
 }
 
 // routeNumberOf is the route number of query, see RouteParam, 0 without

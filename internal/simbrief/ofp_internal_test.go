@@ -2,11 +2,14 @@ package simbrief
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // readFixture reads a synthetic answer of testdata.
@@ -37,7 +40,7 @@ func identsOf(points []Point) string {
 func TestDecodeOFP(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp.json"))
+	p, err := DecodePlan(readFixture(t, "ofp.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +77,7 @@ func TestDecodeOFPAircraftType(t *testing.T) {
 		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
 			[]byte(`"aircraft":{"reg":{}}`), []byte(`"aircraft":`+tc.aircraft), 1)
 
-		p, err := decodeOFP(body)
+		p, err := DecodePlan(body)
 		if err != nil || p.AircraftType != tc.want {
 			t.Errorf("%s: %+v, %v, want %q", tc.aircraft, p, err, tc.want)
 		}
@@ -89,7 +92,7 @@ func TestDecodeOFPAircraftType(t *testing.T) {
 func TestDecodeOFPAirframeID(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-airframe.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-airframe.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +114,7 @@ func TestDecodeOFPAirframeID(t *testing.T) {
 		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
 			[]byte(`"aircraft":{"reg":{}}`), []byte(`"aircraft":`+tc.aircraft), 1)
 
-		p, err := decodeOFP(body)
+		p, err := DecodePlan(body)
 		if err != nil || p.AircraftType != tc.icao || p.AirframeType != tc.simbrief {
 			t.Errorf("%s: %+v, %v", tc.aircraft, p, err)
 		}
@@ -132,7 +135,7 @@ func TestDecodeOFPAirframeID(t *testing.T) {
 		body := bytes.Replace(ofpWith(`[]`, testDestination, testGeneral, testATC),
 			[]byte(`"aircraft":{"reg":{}}`), []byte(`"aircraft":`+tc.aircraft), 1)
 
-		p, err := decodeOFP(body)
+		p, err := DecodePlan(body)
 		if err != nil || p.AirframeID != tc.want {
 			t.Errorf("%s: %+v, %v, want %q", tc.aircraft, p, err, tc.want)
 		}
@@ -154,7 +157,7 @@ func TestDecodeOFPAirframeID(t *testing.T) {
 		body = bytes.Replace(body, []byte(`"params":{"request_id":"1"}`),
 			[]byte(`"params":{"request_id":"1","user_id":`+tc.userID+`}`), 1)
 
-		p, err := decodeOFP(body)
+		p, err := DecodePlan(body)
 		if err != nil || p.AirframeID != tc.want {
 			t.Errorf("user_id %s: %+v, %v, want %q", tc.userID, p, err, tc.want)
 		}
@@ -226,7 +229,7 @@ func TestDecodeOFPSIDStarMarks(t *testing.T) {
 		{`,"is_sid_star":" 1 "`, true},
 		{`,"is_sid_star":"1"`, true},
 	} {
-		p, err := decodeOFP(ofpWith(`[`+fix("AAAAA", "50.9", "PROC1", tc.mark)+`,`+
+		p, err := DecodePlan(ofpWith(`[`+fix("AAAAA", "50.9", "PROC1", tc.mark)+`,`+
 			fix("BBBBB", "51.0", "PROC1", "")+`,`+fix("CCCCC", "51.1", "J1", "")+`]`,
 			testDestination, testGeneral, testATC))
 		if err != nil {
@@ -277,7 +280,7 @@ func TestDecodeOFPOverItsEnds(t *testing.T) {
 				`","pos_long":"7.0"}`)
 		}
 
-		p, err := decodeOFP(ofpWith("["+strings.Join(fixes, ",")+"]", `{"icao_code":"`+
+		p, err := DecodePlan(ofpWith("["+strings.Join(fixes, ",")+"]", `{"icao_code":"`+
 			tc.destination+`","pos_lat":"`+lats[tc.destination]+`","pos_long":"7.0"}`,
 			testGeneral, testATC))
 		if err != nil {
@@ -321,7 +324,7 @@ func TestDecodeOFPProceduresAsPlanned(t *testing.T) {
 	body := bytes.Replace(ofpWith(navlog, testDestination, testGeneral, testATC),
 		[]byte(`"pos_long":7.1427}`), []byte(`"pos_long":7.1427,"plan_rwy":"24L"}`), 1)
 
-	p, err := decodeOFP(body)
+	p, err := DecodePlan(body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +337,7 @@ func TestDecodeOFPProceduresAsPlanned(t *testing.T) {
 	}
 
 	// A STAR's fix reached direct, unnamed, stays.
-	p, err = decodeOFP(ofpWith(`[`+fix("ENRAA", "wpt", "51.0", "J1", "0")+`,`+
+	p, err = DecodePlan(ofpWith(`[`+fix("ENRAA", "wpt", "51.0", "J1", "0")+`,`+
 		fix("STRAA", "wpt", "51.15", "DCT", "1")+`,`+fix("EDLN", "apt", "51.2304", "DCT", "0")+
 		`]`, testDestination, testGeneral, testATC))
 	if err != nil {
@@ -463,7 +466,7 @@ func TestDecodeOFPCases(t *testing.T) {
 			"", 0, false, errPosition,
 		},
 	} {
-		p, err := decodeOFP(ofpWith(tc.fixes, tc.dest, tc.general, tc.atc))
+		p, err := DecodePlan(ofpWith(tc.fixes, tc.dest, tc.general, tc.atc))
 
 		switch {
 		case tc.err != nil:
@@ -517,7 +520,7 @@ func TestDecodeOFPFlightLevel(t *testing.T) {
 			string(ofpWith(`[]`, testDestination, `{"initial_altitude":"`+tc.cruise+`"}`, atc)),
 			`"pos_long":7.1427}`, `"pos_long":7.1427,"trans_alt":`+tc.transAlt+`}`, 1)
 
-		p, err := decodeOFP([]byte(body))
+		p, err := DecodePlan([]byte(body))
 		if err != nil || p.FlightLevel != tc.want {
 			t.Errorf("%s ft, transition altitude %s, route %q: flight level %v, %v", tc.cruise,
 				tc.transAlt, tc.route, p != nil && p.FlightLevel, err)
@@ -573,19 +576,19 @@ func TestDecodeOFPCruiseTAS(t *testing.T) {
 		{`"fast"`, 0},
 		{`{}`, 0},
 	} {
-		p, err := decodeOFP(ofpWith(`[]`, testDestination,
+		p, err := DecodePlan(ofpWith(`[]`, testDestination,
 			`{"initial_altitude":"5000","cruise_tas":`+tc.tas+`}`, testATC))
 		if err != nil || p.CruiseKt != tc.want {
 			t.Errorf("%s: %v, %v", tc.tas, p, err)
 		}
 	}
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil || p.CruiseKt != 448 {
 		t.Errorf("fixture: %+v, %v", p, err)
 	}
 
-	p, err = decodeOFP(ofpWith(`[]`, testDestination, testGeneral, testATC))
+	p, err = DecodePlan(ofpWith(`[]`, testDestination, testGeneral, testATC))
 	if err != nil || p.CruiseKt != 0 {
 		t.Errorf("none: %+v, %v", p, err)
 	}
@@ -613,7 +616,7 @@ func TestDecodeRefusals(t *testing.T) {
 		{"not JSON", []byte(`<html>`), errAnswer, ""},
 		{"no status", []byte(`{"params":{}}`), errAnswer, ""},
 	} {
-		_, err := decodeOFP(tc.body)
+		_, err := DecodePlan(tc.body)
 		if !errors.Is(err, tc.err) || tc.text != "" && err.Error() != tc.text {
 			t.Errorf("%s: %v, want %v %q", tc.name, err, tc.err, tc.text)
 		}
@@ -628,14 +631,14 @@ func TestDecodeOFPTooLong(t *testing.T) {
 	fix := `{"ident":"X1","type":"wpt","pos_lat":"50.9","pos_long":"6.9"},`
 	fixes := "[" + strings.TrimSuffix(strings.Repeat(fix, maxFixes+1), ",") + "]"
 
-	_, err := decodeOFP(ofpWith(fixes, testDestination, testGeneral, testATC))
+	_, err := DecodePlan(ofpWith(fixes, testDestination, testGeneral, testATC))
 	if !errors.Is(err, errTooLong) || !errors.Is(err, errAnswer) {
 		t.Errorf("%d fixes: %v", maxFixes+1, err)
 	}
 
 	fixes = "[" + strings.TrimSuffix(strings.Repeat(fix, maxFixes), ",") + "]"
 
-	_, err = decodeOFP(ofpWith(fixes, testDestination, testGeneral, testATC))
+	_, err = DecodePlan(ofpWith(fixes, testDestination, testGeneral, testATC))
 	if err != nil {
 		t.Errorf("%d fixes: %v", maxFixes, err)
 	}
@@ -651,6 +654,106 @@ func TestToType(t *testing.T) {
 	} {
 		if got := toType(typ); got != want {
 			t.Errorf("%q: %s, want %s", typ, got, want)
+		}
+	}
+}
+
+// The second form of SimBrief's JSON, json=v2, gives the same plan as the
+// first: its fixes and its alternates are arrays, and its times text.
+func TestDecodeOFPSecondForm(t *testing.T) {
+	t.Parallel()
+
+	const times = `"times": {"sched_out": "1795003000", "sched_off": "1795004200", ` +
+		`"est_time_enroute": "2226"}, `
+
+	first := strings.Replace(string(readFixture(t, "ofp.json")), `"params": {`,
+		times+`"params": {`, 1)
+	second := strings.NewReplacer(
+		`"1795000000"`, `"2026-11-18T11:06:40Z"`,
+		`"1795003000"`, `"2026-11-18T11:56:40Z"`,
+		`"1795004200"`, `"2026-11-18T12:16:40Z"`,
+		`"2226"`, `"00:37:06"`,
+	).Replace(first)
+
+	var doc map[string]any
+
+	err := json.Unmarshal([]byte(second), &doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	log, ok := doc["navlog"].(map[string]any)
+	if !ok {
+		t.Fatalf("navlog: %v", doc["navlog"])
+	}
+
+	doc["navlog"], doc["alternate"] = log["fix"], []any{doc["alternate"]}
+
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want, err := DecodePlan([]byte(first))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want.Enroute != 37*time.Minute+6*time.Second || want.Departure.Unix() != 1795003000 ||
+		want.Generated.Unix() != 1795000000 || len(want.Points) != 4 {
+		t.Errorf("the first form: %+v", want)
+	}
+
+	got, err := DecodePlan(b)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, %v\nwant %+v", got, err, want)
+	}
+
+	for _, in := range []string{`{}`, `""`, `"DCT"`, `[]`, `{"fix": {}}`} {
+		n := apiNavlog{Fixes: fixes{apiFix{}}}
+
+		err := n.UnmarshalJSON([]byte(in))
+		if err != nil || len(n.Fixes) != 0 {
+			t.Errorf("navlog %s: %+v, %v", in, n, err)
+		}
+	}
+}
+
+// A time is a number or one of the second form's texts, a span too.
+func TestInstantAndSpan(t *testing.T) {
+	t.Parallel()
+
+	known := func(v float64) number { return number{v: v, ok: true} }
+
+	for _, tc := range []struct {
+		in       string
+		at, took number
+	}{
+		{`"1795003000"`, known(1795003000), known(1795003000)},
+		{`2226`, known(2226), known(2226)},
+		{`"2026-11-18T11:56:40Z"`, known(1795003000), number{}},
+		{`" 2026-11-18T12:56:40+01:00 "`, known(1795003000), number{}},
+		{`"2026-11-18"`, number{}, number{}},
+		{`"00:37:06"`, number{}, known(2226)},
+		{`" 102:00:01 "`, number{}, known(102*3600 + 1)},
+		{`"00:60:00"`, number{}, number{}},
+		{`"-1:00:00"`, number{}, number{}},
+		{`{}`, number{}, number{}},
+		{`""`, number{}, number{}},
+	} {
+		at, took := instant{known(7)}, span{known(7)}
+		if at.UnmarshalJSON([]byte(tc.in)) != nil || took.UnmarshalJSON([]byte(tc.in)) != nil ||
+			at.number != tc.at || took.number != tc.took {
+			t.Errorf("%s: %+v, %+v, want %+v, %+v", tc.in, at, took, tc.at, tc.took)
+		}
+	}
+
+	for in, want := range map[span]time.Duration{
+		{}: 0, {known(0)}: 0, {known(-5)}: 0, {known(90)}: 90 * time.Second,
+		{known(48 * 3600)}: 48 * time.Hour, {known(48*3600 + 1)}: 0,
+	} {
+		if got := enroute(in); got != want {
+			t.Errorf("%+v: %v, want %v", in, got, want)
 		}
 	}
 }

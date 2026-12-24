@@ -684,7 +684,7 @@ func TestLoadsThresholds(t *testing.T) {
 func TestLoadsOf(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +700,7 @@ func TestLoadsOf(t *testing.T) {
 	}
 
 	// The VFR fixture has none.
-	p, err = decodeOFP(readFixture(t, "ofp.json"))
+	p, err = DecodePlan(readFixture(t, "ofp.json"))
 	if err != nil || p.Fuel.Known || p.Payload.Known || p.Pounds {
 		t.Errorf("none: %+v, %v", p, err)
 	}
@@ -751,6 +751,10 @@ func TestLoadsOf(t *testing.T) {
 		},
 		{"kg", `{"plan_ramp":"100","taxi":"-6"}`, `{}`, Plan{Fuel: Fuel{Kg: 100, Known: true}}},
 		{"kg", `{"taxi":"6"}`, `{}`, Plan{}},
+		{"kg", `{"enroute_burn":"11"}`, `{}`, Plan{EnrouteKg: 11}},
+		{"lb", `{"enroute_burn":100}`, `{}`, Plan{EnrouteKg: 100 * kgPerLb, Pounds: true}},
+		{"stones", `{"enroute_burn":"11"}`, `{}`, Plan{}},
+		{"kg", `{"enroute_burn":"-11"}`, `{}`, Plan{}},
 		// The payload within a kg of the passengers and cargo, or 1 % of
 		// it, whichever is more.
 		{
@@ -792,7 +796,8 @@ func TestLoadsOf(t *testing.T) {
 
 		if got.Fuel != tc.want.Fuel || got.Payload != tc.want.Payload ||
 			got.UnitsUnread != tc.want.UnitsUnread ||
-			got.Pounds != tc.want.Pounds || got.MaxTakeoffKg != tc.want.MaxTakeoffKg {
+			got.Pounds != tc.want.Pounds || got.MaxTakeoffKg != tc.want.MaxTakeoffKg ||
+			got.EnrouteKg != tc.want.EnrouteKg {
 			t.Errorf("%s %s %s: %+v, want %+v", tc.units, tc.fuel, tc.weights, got, tc.want)
 		}
 	}
@@ -870,7 +875,7 @@ func TestLoadsOfPlanned(t *testing.T) {
 func TestFlightPlanLoads(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil || p.Alternate == nil {
 		t.Fatalf("%+v, %v", p, err)
 	}

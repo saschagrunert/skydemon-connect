@@ -1,0 +1,127 @@
+{
+  "fetch": {
+    "userid": "123456",
+    "static_id": {},
+    "status": "Success",
+    "time": "0.001"
+  },
+  "params": {
+    "request_id": "100001",
+    "user_id": "123456",
+    "time_generated": "1781958600",
+    "units": "kgs"
+  },
+  "general": {
+    "initial_altitude": "4500",
+    "cruise_tas": "120",
+    "route": "DCT SGB DCT"
+  },
+  "origin": {
+    "icao_code": "EDKB",
+    "name": "BONN-HANGELAR",
+    "pos_lat": "50.768764",
+    "pos_long": "7.163931",
+    "plan_rwy": "11"
+  },
+  "destination": {
+    "icao_code": "EDFE",
+    "name": "FRANKFURT-EGELSBACH",
+    "pos_lat": "49.971922",
+    "pos_long": "8.630344",
+    "plan_rwy": "08"
+  },
+  "alternate": {
+    "icao_code": "EDFM",
+    "name": "MANNHEIM",
+    "pos_lat": "49.473056",
+    "pos_long": "8.514167",
+    "cruise_altitude": "3000"
+  },
+  "navlog": {
+    "fix": [
+      {
+        "ident": "TOC",
+        "name": "TOP OF CLIMB",
+        "type": "ltlg",
+        "pos_lat": "50.700000",
+        "pos_long": "7.300000",
+        "stage": "CLB",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "4500",
+        "fuel_flow": "19"
+      },
+      {
+        "ident": "SGB",
+        "name": "SIEGBURG",
+        "type": "vor",
+        "pos_lat": "50.450889",
+        "pos_long": "7.805069",
+        "stage": "CRZ",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "4500",
+        "fuel_flow": "15"
+      },
+      {
+        "ident": "TOD",
+        "name": "TOP OF DESCENT",
+        "type": "ltlg",
+        "pos_lat": "50.050000",
+        "pos_long": "8.490000",
+        "stage": "CRZ",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "4500",
+        "fuel_flow": "14"
+      },
+      {
+        "ident": "EDFE",
+        "name": "FRANKFURT-EGELSBACH",
+        "type": "apt",
+        "pos_lat": "49.971922",
+        "pos_long": "8.630344",
+        "stage": "DSC",
+        "via_airway": "DCT",
+        "is_sid_star": "0",
+        "altitude_feet": "384",
+        "fuel_flow": "8"
+      }
+    ]
+  },
+  "atc": {
+    "flight_rules": "V",
+    "callsign": "DEXXX",
+    "initial_alt": "045",
+    "route": "N0120A045 DCT SGB DCT"
+  },
+  "aircraft": {
+    "icaocode": "DA40",
+    "icao_code": "DA40",
+    "base_type": "DA40",
+    "name": "DIAMOND DA40",
+    "reg": "DEXXX",
+    "equip": "SDFGY/S",
+    "internal_id": "123456_1582090020",
+    "is_custom": "1"
+  },
+  "fuel": {
+    "plan_ramp": "60",
+    "enroute_burn": "11",
+    "max_tanks": "124"
+  },
+  "weights": {
+    "oew": "905",
+    "max_tow_struct": "1200",
+    "max_tow": "1200",
+    "pax_count": "1",
+    "pax_weight": "80",
+    "cargo": "10",
+    "payload": "90"
+  },
+  "times": {
+    "sched_out": "1781964000",
+    "sched_off": "1781964600",
+    "est_time_enroute": "2670"
+  }
+}

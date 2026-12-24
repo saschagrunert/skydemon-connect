@@ -217,6 +217,18 @@ func Match(dir fs.FS, registration, icaoType string) (Matched, bool, error) {
 	return matched, ok, nil
 }
 
+// MatchAmong is Match's of all, SkyDemon's aircraft already read, e.g.
+// those a web page holds, in their order.
+func MatchAmong(all []flightplan.Aircraft, registration, icaoType string) (Matched, bool) {
+	want, typ := ident.PlainRegistration(registration), ident.Code(icaoType, maxCode)
+
+	if matched, ok := byRegistration(all, want, typ); ok || typ == "" {
+		return matched, ok
+	}
+
+	return onlyOfType(all, typ)
+}
+
 // byRegistration is the one of all of the registration want, plain, see
 // ident.PlainRegistration, of the type typ, see ofType, else the only one
 // of its model, see ofModel, else the first; ok is false without one of

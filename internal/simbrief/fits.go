@@ -164,7 +164,7 @@ func shortName(a *flightplan.Aircraft) string {
 // beyond a's.
 func Overweight(p *Plan, a *flightplan.Aircraft, loads []route.Load, guessed bool) string {
 	perUnit := kgPerUnit(a)
-	above := overweightKg + a.FuelUnusable*perUnit + max(p.Fuel.TaxiKg-a.TaxiFuel*perUnit, 0)
+	above := overweightKg + a.FuelUnusable*perUnit + max(p.Fuel.TaxiKg-a.Flown.TaxiFuel*perUnit, 0)
 
 	takeoff, ok := takeoffKg(a, loads)
 	if !ok || a.MaxKg <= 0 || takeoff <= a.MaxKg+above {
@@ -215,7 +215,7 @@ func takeoffKg(a *flightplan.Aircraft, loads []route.Load) (float64, bool) {
 		return 0, false
 	}
 
-	return a.EmptyKg + payload + max(fuel-a.TaxiFuel, 0)*perUnit, true
+	return a.EmptyKg + payload + max(fuel-a.Flown.TaxiFuel, 0)*perUnit, true
 }
 
 // wholeWeightText is weightText of kg to the kg or lb, as nobody weighs an

@@ -21,7 +21,7 @@ import (
 func testPlan(t *testing.T) *Plan {
 	t.Helper()
 
-	p, err := decodeOFP(readFixture(t, "ofp.json"))
+	p, err := DecodePlan(readFixture(t, "ofp.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestSave(t *testing.T) {
 	dir, recordPath := t.TempDir(), filepath.Join(t.TempDir(), "app", "simbrief-written.json")
 	path := filepath.Join(dir, FileName)
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,7 +759,7 @@ func TestSaveNotRecorded(t *testing.T) {
 func TestFlightPlanDefaults(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

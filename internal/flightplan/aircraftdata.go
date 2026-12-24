@@ -2,6 +2,7 @@ package flightplan
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,11 +30,15 @@ func aircraft(d *doc) route.Aircraft {
 // equipment is the aircraft's for a flight plan, empty without the
 // route's aircraft.
 func equipment(d *doc) Equipment {
-	a := d.Aircraft
-	if a == nil {
+	if d.Aircraft == nil {
 		return Equipment{}
 	}
 
+	return d.Aircraft.equipment()
+}
+
+// equipment is a's for a flight plan.
+func (a *aircraftDoc) equipment() Equipment {
 	return Equipment{
 		COMNAV:       strings.TrimSpace(a.Equipment1),
 		Surveillance: strings.TrimSpace(a.Equipment2),
@@ -54,21 +59,8 @@ func performance(d *doc, rdoc *routeDoc) *Performance {
 		return nil
 	}
 
-	out := &Performance{
-		Cruise:           rdoc.CruiseProfile,
-		TrueAirspeed:     false,
-		Entries:          nil,
-		ClimbFpm:         number(a.Climb.FpmSL),
-		ClimbFpmCeiling:  number(a.Climb.FpmSC),
-		ClimbKIAS:        number(a.Climb.IndicatedAirspeed),
-		ClimbBurn:        number(a.Climb.FuelBurnSL),
-		ClimbBurnCeiling: number(a.Climb.FuelBurnSC),
-		DescentFpm:       magnitude(a.Descent.Fpm),
-		DescentKIAS:      number(a.Descent.IndicatedAirspeed),
-		DescentBurn:      number(a.Descent.FuelBurn),
-		CeilingFt:        ceiling(a.ServiceCeiling),
-		TaxiFuel:         number(a.TaxiFuel),
-	}
+	out := &Performance{Performance: a.flown(), CruiseMissing: false}
+	out.Cruise = rdoc.CruiseProfile
 
 	i := slices.IndexFunc(a.Cruise, func(p cruiseDoc) bool {
 		return p.Name == rdoc.CruiseProfile
@@ -88,6 +80,25 @@ func performance(d *doc, rdoc *routeDoc) *Performance {
 	}
 
 	return out
+}
+
+// flown is a's performance without a cruise profile.
+func (a *aircraftDoc) flown() route.Performance {
+	return route.Performance{
+		Cruise:           "",
+		TrueAirspeed:     false,
+		Entries:          nil,
+		ClimbFpm:         number(a.Climb.FpmSL),
+		ClimbFpmCeiling:  number(a.Climb.FpmSC),
+		ClimbKIAS:        number(a.Climb.IndicatedAirspeed),
+		ClimbBurn:        number(a.Climb.FuelBurnSL),
+		ClimbBurnCeiling: number(a.Climb.FuelBurnSC),
+		DescentFpm:       magnitude(a.Descent.Fpm),
+		DescentKIAS:      number(a.Descent.IndicatedAirspeed),
+		DescentBurn:      number(a.Descent.FuelBurn),
+		CeilingFt:        ceiling(a.ServiceCeiling),
+		TaxiFuel:         number(a.TaxiFuel),
+	}
 }
 
 // profile is c as a CruiseProfile, its entries by level, as CruiseAt
@@ -176,24 +187,47 @@ func fuelDensity(fuel string) float64 {
 }
 
 // envelopeMax is the highest mass of an envelope of the type, 0 without
-// one. Only a DatumDistance envelope, pairs of a lever arm and a mass, is
-// known to have its masses so: another type's is none.
+// one, see corners.
 func envelopeMax(typ, envelope string) float64 {
-	if !strings.EqualFold(strings.TrimSpace(typ), "DatumDistance") {
-		return 0
-	}
-
-	values := strings.Split(envelope, ",")
-	if len(values)%2 != 0 {
-		return 0
-	}
-
 	highest := 0.0
-	for i := 1; i < len(values); i += 2 {
-		highest = max(highest, number(values[i]))
+	for _, corner := range corners(typ, envelope) {
+		highest = max(highest, number(corner[1]))
 	}
 
 	return highest
+}
+
+// limits are the corners of an envelope of the type, see corners: none
+// without one, or where one of them can't be read, as the others alone
+// would be other limits.
+func limits(typ, envelope string) []Limit {
+	all := corners(typ, envelope)
+	out := make([]Limit, 0, len(all))
+
+	for _, corner := range all {
+		arm, armOK := signed(corner[0])
+
+		kg, kgOK := nonNegative(corner[1])
+		if !armOK || !kgOK {
+			return nil
+		}
+
+		out = append(out, Limit{ArmMM: arm, Kg: kg})
+	}
+
+	return out
+}
+
+// corners are an envelope's, each a lever arm and a mass as text. Only one
+// of the type DatumDistance is known to have its masses so: another has
+// none.
+func corners(typ, envelope string) [][]string {
+	values := strings.Split(envelope, ",")
+	if !strings.EqualFold(strings.TrimSpace(typ), "DatumDistance") || len(values)%2 != 0 {
+		return nil
+	}
+
+	return slices.Collect(slices.Chunk(values, 2)) //nolint:mnd // pairs
 }
 
 // number is a non-negative number of an attribute up to maxNumber, 0 for
@@ -216,10 +250,18 @@ const maxNumber = 1e6
 // nonNegative parses a non-negative number of an attribute up to
 // maxNumber, and reports whether it is one.
 func nonNegative(s string) (float64, bool) {
+	v, ok := signed(s)
+
+	return v, ok && v >= 0
+}
+
+// signed is nonNegative for a number of either sign, as a lever arm's: a
+// place ahead of the datum has one below 0.
+func signed(s string) (float64, bool) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 
 	// NaN fails every comparison.
-	return v, err == nil && v >= 0 && v <= maxNumber
+	return v, err == nil && math.Abs(v) <= maxNumber
 }
 
 // magnitude is the size of a number of an attribute, whatever its sign, as

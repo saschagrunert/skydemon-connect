@@ -2,7 +2,6 @@ package simbrief
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"strings"
 
@@ -26,17 +25,6 @@ type Airframe struct {
 	HexCode string
 }
 
-// LatestAirframe is the aircraft of the latest OFP of u: as Latest, also
-// of a plan whose route couldn't be read. Its errors never name u.
-func (c *Client) LatestAirframe(ctx context.Context, u User) (*Airframe, error) {
-	b, err := c.latestBody(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-
-	return decodeAirframe(b)
-}
-
 const (
 	// maxEquipment bounds item 10a or 10b, longer than any.
 	maxEquipment = 40
@@ -49,9 +37,9 @@ const (
 // registrations up to 10.
 const MaxRegistration = 10
 
-// decodeAirframe is the airframe of an OFP's JSON, body: an error for a
+// DecodeAirframe is the airframe of an OFP's JSON, body: an error for a
 // refusal, as SimBrief words it, and for an answer that isn't an OFP.
-func decodeAirframe(body []byte) (*Airframe, error) {
+func DecodeAirframe(body []byte) (*Airframe, error) {
 	var ofp apiAirframe
 
 	err := json.Unmarshal(body, &ofp)

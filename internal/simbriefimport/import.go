@@ -828,7 +828,8 @@ func (s *Import) pickNewest(ctx context.Context, dir string, matched *simbrief.M
 		return
 	}
 
-	i, file, err := simbrief.NewestAircraft(ctx, dir, matched.Alike, s.clock().Add(clockSkew))
+	i, file, err := simbrief.NewestAircraft(ctx, dir, matched.Alike,
+		s.clock().Add(simbrief.ClockSkew))
 
 	switch {
 	case err != nil:
@@ -849,7 +850,7 @@ func (s *Import) newestCruise(
 	a *flightplan.Aircraft,
 ) simbrief.RouteCruise {
 	newest, err := simbrief.NewestCruise(ctx, dir, RecordFile(s.appDir), a,
-		s.clock().Add(clockSkew))
+		s.clock().Add(simbrief.ClockSkew))
 
 	switch {
 	case err != nil:

@@ -95,7 +95,8 @@ jobs:
   # with node of the image tools/node/Containerfile pins for Prettier,
   # and, but weekly, their coverage of the package's scripts. It checks
   # first, with Go of go.mod, that the scripts are what their fragments
-  # make, see the Makefile's test-js.
+  # make, see the Makefile's test-js. The tests of the planner's Go part
+  # as WebAssembly, which the page runs, are for that node too.
   js:
     runs-on: ubuntu-latest
     # Weekly, its own flights take about five minutes more, see below.
@@ -111,6 +112,8 @@ jobs:
       - run: |
           # shellcheck disable=SC2016 # $(NODE_IN_IMAGE) is make's to expand
           make test-js NODE='$(NODE_IN_IMAGE)' JS_COVERAGE=1
+          # shellcheck disable=SC2016 # as above
+          make test-wasm NODE='$(NODE_IN_IMAGE)'
         env:
           CONTAINER_RUNTIME: docker
       # Not weekly: main's head was uploaded as it was pushed, and a

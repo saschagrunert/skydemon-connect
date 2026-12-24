@@ -140,6 +140,30 @@ func DistanceM(lat1, lon1, lat2, lon2 float64) float64 {
 	return 2 * earthRadius * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
+// flatPsi is a change of latitude, in Mercator's units, below which a line
+// runs along a parallel.
+const flatPsi = 1e-12
+
+// RhumbLine is the length in metres and the true track in degrees, from 0 to
+// below 360, of the rhumb line from one position to another, the way of one
+// track all along, as SkyDemon's legs are: as rhumbLine of the EFB app's
+// geo.js has it.
+func RhumbLine(lat1, lon1, lat2, lon2 float64) (float64, float64) {
+	phi1, phi2 := lat1/DegPerRad, lat2/DegPerRad
+	dPhi := phi2 - phi1
+	// The short way round, also across 180° east.
+	dLambda := math.Remainder(lon2-lon1, FullCircle) / DegPerRad
+	dPsi := math.Log(math.Tan(math.Pi/4+phi2/2) / math.Tan(math.Pi/4+phi1/2))
+
+	q := math.Cos(phi1)
+	if math.Abs(dPsi) > flatPsi {
+		q = dPhi / dPsi
+	}
+
+	return math.Hypot(dPhi, q*dLambda) * earthRadius,
+		Norm360(math.Atan2(dLambda, dPsi) * DegPerRad)
+}
+
 // DistanceText is a distance of m metres for the log: in metres below a
 // kilometre, e.g. "640 m", else in kilometres to a tenth, e.g. "1.2 km"
 // or "5 km".

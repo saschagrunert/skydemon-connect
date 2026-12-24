@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // The kinds of seat or hold SeatKind tells, as the EFB app's kindOf: ""
@@ -92,6 +93,29 @@ func SeatKind(name string, behind bool) string {
 	}
 
 	return seatKindOfRow(n, behind)
+}
+
+// SeatKinds are the kinds of the loading points of loads, each as SeatKind
+// tells it among the others, "" for a tank.
+func SeatKinds(loads []route.Load) []string {
+	var names []string
+
+	for _, l := range loads {
+		if !l.Fuel {
+			names = append(names, l.Name)
+		}
+	}
+
+	behind := frontApart(names)
+	out := make([]string, len(loads))
+
+	for i, l := range loads {
+		if !l.Fuel {
+			out[i] = SeatKind(l.Name, behind)
+		}
+	}
+
+	return out
 }
 
 // seatKindOfRow is SeatKind of n, as seatWords has a name, by its row and
@@ -196,6 +220,17 @@ func frontApart(names []string) bool {
 
 		return kind == KindPilot || kind == KindFront
 	})
+}
+
+// Seats is how many a loading point of the name seats: one, or as many as
+// a row of them holds, see SeatRow.
+func Seats(name string) int {
+	// Which row it is doesn't matter, only that it is one.
+	if SeatRow(name, false) == "" {
+		return 1
+	}
+
+	return rowSeats(name)
 }
 
 // rowSeats is how many seats a row of the name holds: those it numbers,

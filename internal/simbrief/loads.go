@@ -58,10 +58,11 @@ const (
 	payloadSlack   = 0.01
 )
 
-// loadsOf notes the OFP's block fuel, its payload and the airframe's
-// maximum takeoff weight in p, in kg: for each, only where the OFP gives
-// all of it, in units it names, which p notes as Pounds or not, or as
-// UnitsUnread where it gives fuel or payload in others.
+// loadsOf notes the OFP's block fuel, its payload, the airframe's maximum
+// takeoff weight and tanks and what it burns in p, in kg: for each, only
+// where the OFP gives all of it, in units it names, which p notes as
+// Pounds or not, or as UnitsUnread where it gives fuel or payload in
+// others.
 func loadsOf(p *Plan, ofp *apiOFP) {
 	w := &ofp.Weights
 
@@ -79,6 +80,39 @@ func loadsOf(p *Plan, ofp *apiOFP) {
 	if kg, ok := inKg(w.MaxTOWStruct, perUnit); ok {
 		p.MaxTakeoffKg = kg
 	}
+
+	if kg, ok := inKg(ofp.Fuel.MaxTanks, perUnit); ok {
+		p.TanksKg = kg
+	}
+
+	if kg, ok := inKg(ofp.Fuel.EnrouteBurn, perUnit); ok {
+		p.EnrouteKg = kg
+	}
+
+	p.BurnKg = cruiseBurn(ofp.Navlog.Fixes, p.LevelFt, perUnit)
+}
+
+// cruiseStage is a navlog's stage of cruise.
+const cruiseStage = "CRZ"
+
+// cruiseBurn is the most an OFP's fixes in cruise at levelFt burn an hour,
+// in kg, of perUnit kg each: 0 without.
+func cruiseBurn(navlog []apiFix, levelFt int, perUnit float64) float64 {
+	burn := 0.0
+
+	for i := range navlog {
+		f := &navlog[i]
+		if !strings.EqualFold(strings.TrimSpace(string(f.Stage)), cruiseStage) ||
+			!f.AltitudeFeet.ok || int(math.Round(f.AltitudeFeet.v)) != levelFt {
+			continue
+		}
+
+		if kg, ok := inKg(f.FuelFlow, perUnit); ok {
+			burn = max(burn, kg)
+		}
+	}
+
+	return burn
 }
 
 // payloadOf is the payload of an OFP's weights w, of perUnit kg each,

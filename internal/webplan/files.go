@@ -1,0 +1,304 @@
+package webplan
+
+import (
+	"bytes"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+)
+
+// open answers open.
+func (p *Planner) open(arg OpenArg, data []byte) (Opened, error) {
+	return p.openData(arg.Name, data)
+}
+
+// openData opens the content data of a file of the name, "" for one that
+// has none: for open and simbriefAnswer.
+func (p *Planner) openData(name string, data []byte) (Opened, error) {
+	f, err := readFile(name, data)
+	if err != nil {
+		return Opened{}, about(name, err)
+	}
+
+	i := slices.IndexFunc(p.files, func(o *opened) bool { return o.Head.ID == f.Head.ID })
+
+	if i >= 0 {
+		return Opened{File: p.files[i].Head, Again: true, List: p.listing()}, nil
+	}
+
+	p.files = append(p.files, f)
+	p.regroup()
+
+	return Opened{File: f.Head, Again: false, List: p.listing()}, nil
+}
+
+// about is err with the name of the file it is about, where it is a
+// problem.
+func about(name string, err error) error {
+	e, ok := errors.AsType[*problemError](err)
+	if !ok {
+		return err
+	}
+
+	out := *e
+	out.File = name
+
+	return &out
+}
+
+// readFile is the file of the name with the content data, not matched with
+// the others yet, see regroup. An error is a problemError.
+func readFile(name string, data []byte) (*opened, error) {
+	kind, err := fileKind(data)
+	if err != nil {
+		return nil, err
+	}
+
+	f := &opened{
+		Head: OpenFile{
+			ID: "f" + digest(data), Name: name, Kind: kind,
+			Flights: nil, Aircraft: nil, Routes: 0, Skipped: nil, Generated: nil,
+			SimulatorOnly: kind == FileSimBrief || kind == FileRoute && ofSimBrief(name),
+		},
+		Data: data, Parsed: nil, ParsedWith: "", Routes: nil, Craft: nil, SimBrief: nil,
+	}
+
+	switch kind {
+	case FileAircraft:
+		f.Craft, err = readCraft(data)
+	case FileRoute:
+		err = f.readRoutes()
+	case FileSimBrief:
+		err = f.readSimBrief()
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if f.Craft != nil {
+		f.Craft.Head.File = &f.Head.ID
+		f.Head.Aircraft = &f.Craft.Head.ID
+		f.Head.SimulatorOnly = f.Head.SimulatorOnly || f.Craft.Head.SimulatorOnly
+	}
+
+	return f, nil
+}
+
+// ofSimBrief reports whether a .flightplan of the name is one made of a
+// SimBrief plan, by the page or by the app's import, which both say so in
+// the name, in every version, e.g. SimBrief.flightplan: also of a copy, or
+// one a phone or a mail named anew, e.g. "SimBrief (1).flightplan.txt".
+// Nothing in the file tells.
+func ofSimBrief(name string) bool {
+	return strings.Contains(strings.ToLower(name), "simbrief")
+}
+
+// fileKind tells what the file data is by its content, as a phone may give
+// it another name. An error is a problemError: it is nothing the planner
+// opens, or too large for that.
+func fileKind(data []byte) (FileKind, error) {
+	// A file of any size is told by its start.
+	const most = 64 << 10
+
+	head := data[:min(len(data), most)]
+
+	// What a computer that crashed left may be all NULs.
+	const nothing = "\x00 \t\r\n" + charset.UTF8BOM
+
+	text := strings.TrimLeft(charset.DecodeText(head), nothing)
+	if text == "" && len(bytes.Trim(data[len(head):], nothing)) == 0 {
+		return "", problem(ProblemEmpty, "")
+	}
+
+	kind, err := kindOfHead(head, text)
+	if err != nil {
+		return "", err
+	}
+
+	if most := mostOf(kind); len(data) > most {
+		tooLarge := problem(ProblemTooLarge, "")
+		tooLarge.Max = &most
+
+		return "", tooLarge
+	}
+
+	return kind, nil
+}
+
+// kindOfHead is fileKind's of the start of a file, and that as text.
+func kindOfHead(head []byte, text string) (FileKind, error) {
+	root, err := rootOf(head)
+
+	switch {
+	case root == flightPlanElement:
+		return FileRoute, nil
+	case root == aircraftElement:
+		return FileAircraft, nil
+	case root == answerElement, strings.HasPrefix(text, "{") && strings.Contains(text, `"fetch"`):
+		return FileSimBrief, nil
+	case root != "":
+		return "", problem(ProblemNotSkyDemon, "a file of "+root)
+	case err != nil && (strings.Contains(text, "<"+flightPlanElement) ||
+		strings.Contains(text, "<"+aircraftElement)):
+		return "", problem(ProblemDamaged, err.Error())
+	}
+
+	return "", problem(ProblemNotSkyDemon, "")
+}
+
+// mostOf is the most bytes that are read of a file of the kind.
+func mostOf(kind FileKind) int {
+	if kind == FileSimBrief {
+		return simbrief.MaxAnswer
+	}
+
+	return flightplan.MaxFile
+}
+
+// readCraft is the aircraft of data, an .aircraft file.
+func readCraft(data []byte) (*craft, error) {
+	doc, err := readDocument(data)
+	if err != nil {
+		return nil, problem(ProblemDamaged, err.Error())
+	}
+
+	c, err := doc.craft(doc.root)
+	if err != nil {
+		return nil, problem(ProblemDamaged, err.Error())
+	}
+
+	if c.Plane.Name == "" && c.Plane.Registration == "" {
+		// Another program's, e.g. a simulator's: SkyDemon's have a name.
+		return nil, problem(ProblemNotSkyDemon, "an aircraft without a name")
+	}
+
+	c.Data = data
+
+	return c, nil
+}
+
+// craft is the aircraft of e, an Aircraft element of d.
+func (d *document) craft(e *element) (*craft, error) {
+	text := d.cut(e)
+
+	plane, err := flightplan.ParseAircraft(bytes.NewReader(text))
+	if err != nil {
+		return nil, err
+	}
+
+	return &craft{
+		Head: Aircraft{
+			ID:            craftID(text),
+			Name:          plane.Name,
+			Registration:  plane.Registration,
+			Type:          plane.Type,
+			Kept:          KeptNo,
+			File:          nil,
+			Flies:         flies(plane),
+			SimulatorOnly: strings.Contains(plane.Name, simOnly),
+		},
+		Plane: plane, XML: text, Data: nil, Stored: "",
+	}, nil
+}
+
+// held is the element of the aircraft d, a .flightplan, holds, nil without.
+func (d *document) held() *element {
+	held := d.root.all(aircraftElement)
+	if len(held) == 0 {
+		return nil
+	}
+
+	return held[len(held)-1]
+}
+
+// readRoutes reads the aircraft f, a .flightplan, holds, and which of its
+// routes can't be flown.
+func (f *opened) readRoutes() error {
+	doc, err := readDocument(f.Data)
+	if err != nil {
+		return problem(ProblemDamaged, err.Error())
+	}
+
+	if held := doc.held(); held != nil {
+		f.Craft, err = doc.craft(held)
+		if err != nil {
+			return problem(ProblemDamaged, err.Error())
+		}
+	}
+
+	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(f.Data), nil)
+	if err != nil {
+		return problem(ProblemNoRoute, err.Error())
+	}
+
+	f.Head.Routes = routes[0].FileRoutes
+
+	// They are in the file's order, as the numbers left out.
+	flown := make([]int, 0, len(routes))
+	for i := range routes {
+		flown = append(flown, routes[i].Number)
+	}
+
+	for number := 1; number <= f.Head.Routes && len(skipped) > 0; number++ {
+		if slices.Contains(flown, number) {
+			continue
+		}
+
+		why := skipped[0]
+		skipped = skipped[1:]
+
+		inner := errors.Unwrap(why)
+		if inner != nil {
+			why = inner
+		}
+
+		f.Head.Skipped = append(f.Head.Skipped, Skipped{Number: number, Detail: why.Error()})
+	}
+
+	return nil
+}
+
+// readSimBrief reads the plan f is, an answer of SimBrief's.
+func (f *opened) readSimBrief() error {
+	plan, err := simbriefPlan(answerJSON(f.Data))
+	if err != nil {
+		return err
+	}
+
+	f.SimBrief = plan
+	f.Head.Routes = 1
+
+	if !plan.Generated.IsZero() {
+		made := plan.Generated.UnixMilli()
+		f.Head.Generated = &made
+
+		if plan.ID != "" {
+			// Asked again, SimBrief answers with the same plan, but with
+			// e.g. how long that took.
+			f.Head.ID = "s" + digest([]byte(plan.ID+" "+plan.Generated.String()))
+		}
+	}
+
+	return nil
+}
+
+// closeFile answers close.
+func (p *Planner) closeFile(arg FileArg) (Listing, error) {
+	f, err := p.fileOf(arg.File)
+	if err != nil {
+		return Listing{}, err
+	}
+
+	p.files = slices.DeleteFunc(p.files, func(o *opened) bool { return o == f })
+	p.regroup()
+
+	return p.listing(), nil
+}
+
+// list answers list.
+func (p *Planner) list(None) (Listing, error) { return p.listing(), nil }

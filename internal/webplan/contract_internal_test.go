@@ -1,0 +1,269 @@
+package webplan
+
+import (
+	"maps"
+	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+)
+
+// contract is web/planner.d.ts without its comments.
+func contract(t *testing.T) string {
+	t.Helper()
+
+	b, err := os.ReadFile("../../web/planner.d.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return regexp.MustCompile(`(?s)/\*\*.*?\*/|//[^\n]*`).ReplaceAllString(string(b), "")
+}
+
+// contractTypes are the structs the page gets or gives, by their names in
+// web/planner.d.ts, but for a PathPoint, which is a list there.
+func contractTypes() map[string]reflect.Type {
+	out := map[string]reflect.Type{}
+
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[None](), reflect.TypeFor[OpenArg](), reflect.TypeFor[FileArg](),
+		reflect.TypeFor[AircraftArg](), reflect.TypeFor[RestoreArg](),
+		reflect.TypeFor[FlightArg](), reflect.TypeFor[ChoicesArg](), reflect.TypeFor[TripArg](),
+		reflect.TypeFor[SimBriefUserArg](), reflect.TypeFor[SimBriefAnswerArg](),
+		reflect.TypeFor[SimBriefLinkArg](), reflect.TypeFor[AircraftPageArg](),
+		reflect.TypeFor[Picks](), reflect.TypeFor[Problem](), reflect.TypeFor[Version](),
+		reflect.TypeFor[Listing](), reflect.TypeFor[Opened](), reflect.TypeFor[OpenFile](),
+		reflect.TypeFor[Skipped](), reflect.TypeFor[Aircraft](), reflect.TypeFor[Kept](),
+		reflect.TypeFor[Trip](), reflect.TypeFor[Airfield](), reflect.TypeFor[Route](),
+		reflect.TypeFor[SimBriefFigures](),
+		reflect.TypeFor[RouteAircraft](), reflect.TypeFor[Flight](), reflect.TypeFor[Choices](),
+		reflect.TypeFor[Choice](), reflect.TypeFor[ChoicePoint](), reflect.TypeFor[ClimbEnd](),
+		reflect.TypeFor[DescentStart](), reflect.TypeFor[Burns](), reflect.TypeFor[Plan](),
+		reflect.TypeFor[Totals](), reflect.TypeFor[PlanPoint](), reflect.TypeFor[Leg](),
+		reflect.TypeFor[Fuel](), reflect.TypeFor[Empty](), reflect.TypeFor[Weight](),
+		reflect.TypeFor[Load](), reflect.TypeFor[Note](), reflect.TypeFor[TripTotals](),
+		reflect.TypeFor[TripFlight](), reflect.TypeFor[SkyDemonFile](),
+		reflect.TypeFor[SimBriefLink](), reflect.TypeFor[Value](),
+		reflect.TypeFor[SimBriefRequest](), reflect.TypeFor[AirportsRead](),
+		reflect.TypeFor[AircraftPage](), reflect.TypeFor[SimBriefAircraft](),
+		reflect.TypeFor[AircraftRow](), reflect.TypeFor[CopyValue](),
+		reflect.TypeFor[Starter](), reflect.TypeFor[StarterValue](),
+	} {
+		out[typ.Name()] = typ
+	}
+
+	return out
+}
+
+// The contract's interfaces have the keys of the structs here, of the same
+// kinds, each "| null" where it is a pointer.
+func TestContract(t *testing.T) {
+	t.Parallel()
+
+	types := contractTypes()
+	// The page's side of the call itself, and its own names for it.
+	seen := map[string]bool{"Planner": true, "RawAnswer": true, "Calls": true}
+	interfaceRE := regexp.MustCompile(`(?s)export interface (\w+) \{(.*?)\n?\}`)
+	keyRE := regexp.MustCompile(`(?s)\n {2}(\w+):\s+(.*?);`)
+
+	for _, match := range interfaceRE.FindAllStringSubmatch(contract(t), -1) {
+		name, body := match[1], match[2]
+		if seen[name] {
+			continue
+		}
+
+		seen[name] = true
+
+		typ, ok := types[name]
+		if !ok {
+			t.Errorf("%s: no such struct", name)
+
+			continue
+		}
+
+		got := map[string]string{}
+		for _, key := range keyRE.FindAllStringSubmatch(body, -1) {
+			got[key[1]] = kindIn(key[2])
+			if strings.HasSuffix(key[2], "| null") {
+				got[key[1]] += " or null"
+			}
+		}
+
+		want := map[string]string{}
+		for f := range typ.Fields() {
+			want[f.Tag.Get("json")] = kindOf(f.Type)
+			if f.Type.Kind() == reflect.Pointer {
+				want[f.Tag.Get("json")] += " or null"
+			}
+		}
+
+		if !maps.Equal(got, want) {
+			t.Errorf("%s: keys %v in planner.d.ts, %v here", name, got, want)
+		}
+	}
+
+	for name := range types {
+		if !seen[name] {
+			t.Errorf("%s: not in planner.d.ts", name)
+		}
+	}
+}
+
+// The calls of the contract are those answered.
+func TestContractCalls(t *testing.T) {
+	t.Parallel()
+
+	_, body, _ := strings.Cut(contract(t), "export interface Calls {")
+	body, _, _ = strings.Cut(body, "\n}")
+
+	got := groups(regexp.MustCompile(`(\w+): \{ arg: \w+; answer: \w+ \};`), body)
+	if want := slices.Sorted(maps.Keys(calls())); !slices.Equal(got, want) {
+		t.Errorf("calls %v in planner.d.ts, %v here", got, want)
+	}
+}
+
+// kindOf is what a field of the type is to the page: a "list", a "record", a
+// "number", a "boolean", a "string", or the name of an interface.
+func kindOf(typ reflect.Type) string {
+	if typ.Kind() == reflect.Pointer {
+		return kindOf(typ.Elem())
+	}
+
+	kinds := map[reflect.Kind]string{
+		reflect.Slice: "list", reflect.Array: "list", reflect.Map: "record",
+		reflect.Struct: typ.Name(), reflect.Bool: "boolean", reflect.String: "string",
+		reflect.Int: "number", reflect.Int64: "number", reflect.Float64: "number",
+	}
+
+	return kinds[typ.Kind()]
+}
+
+// kindIn is kindOf of a type as text of web/planner.d.ts.
+func kindIn(text string) string {
+	text = strings.TrimSuffix(strings.TrimSpace(text), " | null")
+
+	switch {
+	case strings.HasSuffix(text, "[]"), strings.HasPrefix(text, "["):
+		return "list"
+	case strings.HasPrefix(text, "Record<"):
+		return "record"
+	case strings.Contains(text, `"`), slices.Contains(
+		[]string{"Question", "PointKind", "FuelUnit"}, text):
+		return "string"
+	}
+
+	return strings.TrimPrefix(text, "Partial")
+}
+
+// The codes the page tells apart are those the calls give: all of a type's,
+// where more than one interface has some of them.
+func TestContractCodes(t *testing.T) {
+	t.Parallel()
+
+	source, err := os.ReadFile("contract.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := contract(t)
+
+	for typ, unions := range map[string][]string{
+		"Question":     {`export type Question = ([^;]*);`},
+		"ProblemCode":  {`(?s)export interface Problem \{.*?code:([^;]*);`},
+		"FileKind":     {`(?s)export interface OpenFile \{.*?kind:([^;]*);`},
+		"KeptState":    {`(?s)export interface Aircraft \{.*?kept:([^;]*);`},
+		"Source":       {`(?s)export interface Route \{.*?source:([^;]*);`},
+		"Rules":        {`(?s)export interface Route \{.*?rules:([^;]*);`},
+		"AircraftFrom": {`(?s)export interface RouteAircraft \{.*?from:([^;]*);`},
+		"UnknownWhy":   {`(?s)export interface Flight \{.*?unknown:([^;]*);`},
+		"Limit":        {`(?s)export interface Choice \{.*?limit:([^;]*);`},
+		"PointKind":    {`(?s)export type PointKind =([^;]*);`},
+		"Phase":        {`(?s)export type PathPoint = ([^;]*);`},
+		"FuelFrom":     {`(?s)export interface Fuel \{.*?from:([^;]*);`},
+		"NoteCode":     {`(?s)export interface Note \{.*?code:([^;]*);`},
+		"LeftOut":      {`(?s)export interface SimBriefLink \{.*?left:([^;]*);`},
+		"RowState":     {`(?s)export interface AircraftRow \{.*?state:([^;]*);`},
+		"LevelUnit": {
+			`(?s)export interface Flight \{.*?unit:([^;]*);`,
+			`(?s)export interface Choice \{.*?levelUnits:([^;]*);`,
+		},
+		"AircraftWhat": {
+			`(?s)export interface AircraftRow \{.*?what:([^;]*);`,
+			`(?s)export interface CopyValue \{.*?what:([^;]*);`,
+			`(?s)export interface Starter \{.*?empty:([^;]*);`,
+		},
+	} {
+		var got []string
+
+		for _, union := range unions {
+			match := regexp.MustCompile(union).FindStringSubmatch(text)
+			if match == nil {
+				t.Fatalf("%s: not in planner.d.ts", typ)
+			}
+
+			got = append(got, groups(regexp.MustCompile(`"([^"]*)"`), match[1])...)
+		}
+
+		slices.Sort(got)
+
+		want := groups(regexp.MustCompile(`(?m)^\t\w+ +`+typ+` += "([^"]*)"`), string(source))
+		if got = slices.Compact(got); len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%s: %q in planner.d.ts, %q here", typ, got, want)
+		}
+	}
+}
+
+// The units of a Value are those of the contract.
+func TestContractUnits(t *testing.T) {
+	t.Parallel()
+
+	text := contract(t)
+	quoted := regexp.MustCompile(`"([^"]*)"`)
+	unit := regexp.MustCompile(`(?s)export interface Value \{.*?unit: ([^;]*);`).
+		FindStringSubmatch(text)[1]
+
+	got := groups(quoted, unit)
+
+	for _, alias := range []string{"FuelUnit", "BurnUnit"} {
+		if !strings.Contains(unit, alias) {
+			t.Errorf("no %s in %s", alias, unit)
+		}
+
+		match := regexp.MustCompile(`export type ` + alias + ` = ([^;]*);`).FindStringSubmatch(text)
+		got = append(got, groups(quoted, match[1])...)
+	}
+
+	want := []string{UnitText, UnitKt, UnitKg, UnitMM, UnitMinutes}
+
+	for _, fuel := range []string{
+		flightplan.FuelShownLitres, flightplan.FuelShownUSGallons,
+		flightplan.FuelShownImperialGallons, flightplan.FuelShownKg, flightplan.FuelShownLb,
+	} {
+		want = append(want, fuel, fuel+PerHour)
+	}
+
+	slices.Sort(got)
+	slices.Sort(want)
+
+	if want = slices.Compact(want); !slices.Equal(got, want) {
+		t.Errorf("%q in planner.d.ts, %q here", got, want)
+	}
+}
+
+// groups are the first groups of re's matches in s, in order.
+func groups(re *regexp.Regexp, s string) []string {
+	all := re.FindAllStringSubmatch(s, -1)
+	out := make([]string, 0, len(all))
+
+	for _, match := range all {
+		out = append(out, match[1])
+	}
+
+	slices.Sort(out)
+
+	return out
+}

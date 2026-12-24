@@ -37,7 +37,7 @@ func FromSimBrief(s *Sim, a *simbrief.Airframe) (*Equipment, string) {
 	}
 
 	equipment := &Equipment{
-		COMNAV:       comnav(a.COMNAV),
+		COMNAV:       COMNAV(a.COMNAV),
 		Surveillance: a.Surveillance,
 		PBN:          a.PBN,
 		HexCode:      a.HexCode,
@@ -50,11 +50,11 @@ func FromSimBrief(s *Sim, a *simbrief.Airframe) (*Equipment, string) {
 	return equipment, ""
 }
 
-// comnav is ICAO's item 10a as SkyDemon's Equipment1 has it: its codes
+// COMNAV is ICAO's item 10a as SkyDemon's Equipment1 has it: its codes
 // in order, each once, S, the standard VHF radio, VOR and ILS, as L, O
 // and V, e.g. "BDFGLORVY" of SimBrief's "SBDFGRY". A code is a letter
 // and the digit after it, if any, e.g. J1 or E2.
-func comnav(item string) string {
+func COMNAV(item string) string {
 	var codes []string
 
 	add := func(c string) {

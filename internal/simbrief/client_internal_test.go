@@ -1,3 +1,5 @@
+//go:build !js
+
 package simbrief
 
 import (
@@ -75,7 +77,7 @@ func withBody(status int, body []byte) func(http.ResponseWriter, *http.Request) 
 func TestLatest(t *testing.T) {
 	t.Parallel()
 
-	f, c := serve(t, maxBody, withBody(http.StatusOK, readFixture(t, "ofp.json")))
+	f, c := serve(t, MaxAnswer, withBody(http.StatusOK, readFixture(t, "ofp.json")))
 
 	for _, tc := range []struct {
 		line, key string
@@ -115,19 +117,19 @@ func TestLatestFails(t *testing.T) {
 		text   string
 	}{
 		{
-			"unknown user, 200", maxBody,
+			"unknown user, 200", MaxAnswer,
 			withBody(http.StatusOK, readFixture(t, "unknown-user.json")), ErrUnknownUser, "",
 		},
 		{
-			"unknown user, 400", maxBody,
+			"unknown user, 400", MaxAnswer,
 			withBody(http.StatusBadRequest, readFixture(t, "unknown-user.json")), ErrUnknownUser, "",
 		},
-		{"no plan", maxBody, withBody(http.StatusOK, readFixture(t, "no-plan.json")), ErrNoPlan, ""},
+		{"no plan", MaxAnswer, withBody(http.StatusOK, readFixture(t, "no-plan.json")), ErrNoPlan, ""},
 		{
-			"down", maxBody, withBody(http.StatusServiceUnavailable, []byte("<html>down</html>")),
+			"down", MaxAnswer, withBody(http.StatusServiceUnavailable, []byte("<html>down</html>")),
 			errStatus, "SimBrief answered with status 503",
 		},
-		{"not an OFP", maxBody, withBody(http.StatusOK, []byte(`[]`)), errAnswer, ""},
+		{"not an OFP", MaxAnswer, withBody(http.StatusOK, []byte(`[]`)), errAnswer, ""},
 		{"too big", 100, withBody(http.StatusOK, readFixture(t, "ofp.json")), fileio.ErrTooBig, ""},
 	} {
 		_, c := serve(t, tc.limit, tc.answer)
@@ -164,7 +166,7 @@ func TestLatestHolds(t *testing.T) {
 		{http.StatusServiceUnavailable, "", "", errStatus, 0},
 		{http.StatusBadRequest, "", noUser, ErrUnknownUser, 0},
 	} {
-		_, c := serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+		_, c := serve(t, MaxAnswer, func(w http.ResponseWriter, r *http.Request) {
 			if tc.after != "" {
 				w.Header().Set("Retry-After", tc.after)
 			}
@@ -201,7 +203,7 @@ func TestLatestRedirects(t *testing.T) {
 	}))
 	t.Cleanup(elsewhere.Close)
 
-	_, c := serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+	_, c := serve(t, MaxAnswer, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/xml.fetcher.php":
 			http.Redirect(w, r, "/moved", http.StatusFound)
@@ -217,7 +219,7 @@ func TestLatestRedirects(t *testing.T) {
 		t.Errorf("within SimBrief: %+v, %v", p, err)
 	}
 
-	_, c = serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+	_, c = serve(t, MaxAnswer, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, elsewhere.URL+"/", http.StatusFound)
 	})
 
@@ -228,7 +230,7 @@ func TestLatestRedirects(t *testing.T) {
 	}
 
 	// A loop within SimBrief ends.
-	_, c = serve(t, maxBody, func(w http.ResponseWriter, r *http.Request) {
+	_, c = serve(t, MaxAnswer, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/loop", http.StatusFound)
 	})
 
@@ -247,7 +249,7 @@ func TestLatestOffline(t *testing.T) {
 	srv.Close()
 
 	c := newClient(base, "SkyDemonConnect/test", "SkyDemonConnect-test",
-		fetch.Within(allowedDomain), maxBody)
+		fetch.Within(allowedDomain), MaxAnswer)
 	u, _ := ParseUser(testUser)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -282,8 +284,46 @@ func TestNew(t *testing.T) {
 
 	u, err := url.Parse(c.base)
 	if err != nil || !fetch.Within(allowedDomain)(u) || c.http.Timeout != timeout ||
-		c.maxBody != maxBody || c.app != "SkyDemonConnect-test" {
+		c.maxBody != MaxAnswer || c.app != "SkyDemonConnect-test" {
 		t.Errorf("client %+v", c)
+	}
+}
+
+// LatestAirframe asks as Latest does, and fails alike, never naming the
+// user; also a plan whose route can't be read has its airframe.
+func TestLatestAirframe(t *testing.T) {
+	t.Parallel()
+
+	f, c := serve(t, MaxAnswer, withBody(http.StatusOK, readFixture(t, "airframe.json")))
+	u, _ := ParseUser(testUser)
+
+	a, err := c.LatestAirframe(t.Context(), u)
+	if err != nil || a.ICAO != "C172" || len(f.queries) != 1 ||
+		f.queries[0].Get("username") != testUser || f.queries[0].Get("json") != "1" {
+		t.Errorf("%+v, %v, %v", a, err, f.queries)
+	}
+
+	// No route in it: the plan isn't one, but the airframe is there.
+	_, err = DecodePlan(readFixture(t, "airframe.json"))
+	if err == nil {
+		t.Error("the fixture has a route")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		answer func(http.ResponseWriter, *http.Request)
+		err    error
+	}{
+		{"unknown user", withBody(http.StatusBadRequest, readFixture(t, "unknown-user.json")), ErrUnknownUser},
+		{"down", withBody(http.StatusServiceUnavailable, []byte("down")), errStatus},
+		{"not an OFP", withBody(http.StatusOK, []byte(`{}`)), errAnswer},
+	} {
+		_, c := serve(t, MaxAnswer, tc.answer)
+
+		_, err := c.LatestAirframe(t.Context(), u)
+		if !errors.Is(err, tc.err) || strings.Contains(fmt.Sprint(err), testUser) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.err)
+		}
 	}
 }
 
