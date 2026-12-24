@@ -1697,7 +1697,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           least = Math.min(least, left());
           assert.ok(!warned(), s + ": " + page.said("nextCard"));
         }
-        assert.ok(least < 20, String(least));
+        assert.ok(least < 22, String(least));
         // Level, with a wind that swings by 2 kt.
         const FLOW = 9;
         pilot.set({ "ENG FUEL FLOW GPH:1": FLOW });

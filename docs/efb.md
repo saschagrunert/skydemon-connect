@@ -193,7 +193,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   aircraft, the fuel on board and its flow, once an engine runs, and
   whether MSFS's unlimited fuel is on. The arrows below the wind show how
   much of it blows on you from ahead (↓), from behind (↑), from the right
-  (←) or from the left (→), by your track, below 20 kt by your heading.
+  (←) or from the left (→), by your track, below 20 kt by your heading; the
+  G1000's are always by the nose, so they differ in a crosswind.
   Where the engine burns from one of two tanks at a time, as in the
   DA40-XLS, a line in amber and a notification tell when to change them.
 - **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
@@ -221,21 +222,22 @@ point for the leg's true airspeed, time and fuel, and the point's
 position, or its elevation and its
 [frequencies to tune](#tap-a-frequency).
 
-In flight, as SkyDemon saves no winds with a route, the page fills in
-from the aircraft: for each point ahead its ETA, the time to go, e.g.
-`9:24 min` to the next one, `16 min` or `1:05 h` to those after it, and,
-above the fuel planned, the fuel left there. Two or more points passed
-fold into one row, e.g. **3 points passed, SGB 15:01Z**: tap it for
-each, with the time it was passed and the takeoff as ATD. A point you
-have open stays as you pass it, with those after it, and closes at the
-next; after the landing all show. The log goes on leg by leg as you pass
-the points, also as the avionics' GPS sequences, and never goes back,
-except by [the avionics' flight plan](#the-avionics-flight-plan). Save
-the route again in flight, e.g. with another altitude, and the times of
-the points passed stay. Save the next route in flight, and the log stays
-with the one you fly until you land, or load or send the other. After
-the landing the log stays too, until the next takeoff or route, or, at
-the route's own start, until you start the engine again.
+In flight, as SkyDemon saves no winds with a route, the page estimates
+from the aircraft, with MSFS's wind there now for all legs ahead: for
+each point ahead its ETA, the time to go, e.g. `9:24 min` to the next
+one, `16 min` or `1:05 h` to those after it, and, above the fuel
+planned, the fuel left there. Two or more points passed fold into one
+row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the
+time it was passed and the takeoff as ATD. A point you have open stays
+as you pass it, with those after it, and closes at the next; after the
+landing all show. The log goes on leg by leg as you pass the points,
+also as the avionics' GPS sequences, and never goes back, except by
+[the avionics' flight plan](#the-avionics-flight-plan). Save the route
+again in flight, e.g. with another altitude, and the times of the points
+passed stay. Save the next route in flight, and the log stays with the
+one you fly until you land, or load or send the other. After the landing
+the log stays too, until the next takeoff or route, or, at the route's
+own start, until you start the engine again.
 
 ### The avionics' flight plan
 

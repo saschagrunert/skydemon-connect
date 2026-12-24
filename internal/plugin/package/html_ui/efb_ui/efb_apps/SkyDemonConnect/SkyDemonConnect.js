@@ -811,6 +811,21 @@
   // climb-out. See Tracker.paceTo.
   const PACE_S = 5;
   const PACE_OFF = 0.07;
+  // How quickly the wind, the true airspeed and the fuel flow the legs
+  // ahead are by follow the aircraft's, per second: slower than the ground
+  // speed does, as gusts would move the time at the destination to and fro.
+  // That airspeed and flow are the cruise's once the aircraft flew level
+  // for LEVEL_S seconds, longer than on a downwind, its airspeed at most
+  // GAINS_SPEED of that smoothed one, as it gains speed for minutes after a
+  // climb: see Tracker.lookAtAir. MOVED_FT from there, more than a pilot
+  // strays from an altitude, it climbed on or descended, and the way on
+  // isn't flown at less than SLOW of the airspeed planned: see
+  // Tracker.cruiseTo.
+  const AIR_SMOOTHING = 0.02;
+  const LEVEL_S = 180;
+  const GAINS_SPEED = 1.01;
+  const MOVED_FT = 300;
+  const SLOW = 0.8;
   // The avionics count as off again on the page after this long without
   // power: a starter pulls their bus down for seconds. See SetupSteps.
   const AVIONICS_OFF_MS = 10000;
@@ -819,9 +834,11 @@
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
   // and which a climb of CLIMB_FPM or more counts back, until there is
   // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
-  // with the wind: see Tracker.lookAtFuel.
+  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it doesn't climb
+  // at all, see Tracker.ahead.
   const RESERVE_MIN = 30;
   const CLIMB_FPM = 150;
+  const LEVEL_FPM = 50;
   const LOW_FUEL_S = 60;
   const LOW_FUEL_CLEAR_MIN = 2;
   // A point counts as passed this close; after an early turn, once the
@@ -14810,6 +14827,13 @@
    */
 
   /**
+   * The wind, by its parts from the north and from the east, and the true
+   * airspeed, all in knots, and the fuel flow in gallons an hour: see
+   * Tracker.lookAtAir.
+   * @typedef {{ north: number, east: number, tas: number, flow: number }} Air
+   */
+
+  /**
    * What the page shows of the flight as it goes, see Tracker.tick. low
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
@@ -14886,11 +14910,35 @@
       /** @type {number} */
       this.climb = 0;
       // gs is the ground speed smoothed as flow, and pace the one the time
-      // to go to the next point is by, in knots, 0 before: see paceTo.
+      // to go to the next point, at pacedTo, is by, in knots: see paceTo.
       /** @type {number} */
       this.gs = 0;
       /** @type {number} */
       this.pace = 0;
+      this.pacedTo = "";
+      // asNow is the fuel left at the destination, in gallons, were all the
+      // way flown as the aircraft flies now: see ahead and lookAtFuel.
+      /** @type {number} */
+      this.asNow = 0;
+      // air is the wind, the true airspeed and the fuel flow now, smoothed,
+      // null where the sim doesn't say, and made the ground speed they make
+      // on the track now, smoothed as gs, null without, see onLeg. cruise
+      // is air as last flown level, null before, levelFor for how many
+      // seconds it flew level, less those of a climb or a descent, and
+      // risen how many feet it climbed since cruise, below 0 descended, at
+      // most twice MOVED_FT, so that it soon counts the other way: see
+      // lookAtAir. place is where the aircraft was as of the last tick.
+      /** @type {Air | null} */
+      this.air = null;
+      /** @type {number | null} */
+      this.made = null;
+      /** @type {Air | null} */
+      this.cruise = null;
+      /** @type {number} */
+      this.levelFor = 0;
+      /** @type {number} */
+      this.risen = 0;
+      this.place = "";
     }
 
     /** The block times of the flight, see Blocks. */
@@ -15066,6 +15114,7 @@
 
       const fob = read("FUEL TOTAL QUANTITY", "gallons");
       const wind = simWind(read);
+      this.lookAtAir(wind, onGround, ac);
       /** @type {Live} */
       const live = {
         gs,
@@ -15164,10 +15213,12 @@
      * the destination of route, see lowFuel: more once that was so for
      * LOW_FUEL_S seconds, which a climb counts back, as its fuel flow and
      * ground speed, taken for all the way ahead, make it far too little;
-     * less only once it is so by LOW_FUEL_CLEAR_MIN too. Nothing on the
-     * ground, nor with unlimited fuel. Started over by a climb, it would
-     * never be told in waves or flown by hand; paused, it would be in a
-     * climb in steps, too short for the flow and the speed to settle.
+     * less only once it is so by LOW_FUEL_CLEAR_MIN too. Of that shown and
+     * asNow it goes by the less, as an aircraft slower than planned is told
+     * so before its cruise is known. Nothing on the ground, nor with
+     * unlimited fuel. Started over by a climb, it would never be told in
+     * waves or flown by hand; paused, it would be in a climb in steps, too
+     * short for the flow and the speed to settle.
      * @param {ServerRoute} route
      * @param {Live} live
      * @param {boolean} onGround
@@ -15182,7 +15233,8 @@
         this.lowFor = 0;
         return;
       }
-      const left = fuelIn(end.fuel, shownUnit(route), live.lbsPerGallon);
+      const least = Math.min(end.fuel, this.asNow);
+      const left = fuelIn(least, shownUnit(route), live.lbsPerGallon);
       const worse = (a, b) => LOW_FUEL.indexOf(a) > LOW_FUEL.indexOf(b);
       const now = lowFuel(left, route);
       const clear = lowFuel(left, route, LOW_FUEL_CLEAR_MIN);
@@ -15606,16 +15658,132 @@
     }
 
     /**
-     * The speed the time to go to the next point, nm ahead, is by, each
-     * tick: it follows the smoothed ground speed, the farther the point the
-     * slower, so that the seconds don't jump back and forth with it: see
-     * PACE_S.
-     * @param {number} nm
+     * Takes the wind, the true airspeed and the fuel flow now, smoothed,
+     * for the times and the fuel ahead: as the cruise's once the aircraft
+     * flew level for LEVEL_S seconds, which a climb or a descent counts
+     * back and a pause, still at the same ac, leaves as they are. While it
+     * gains speed after a climb, they aren't yet. The cruise's stay until
+     * it lands: see cruiseTo.
+     * @param {Wind} wind
+     * @param {boolean} onGround
+     * @param {{ lat: number, lon: number }} ac
      */
-    paceTo(nm) {
-      const off = this.gs - this.pace;
+    lookAtAir(wind, onGround, ac) {
+      const from = windAlong(wind, 0);
+      const tas = this.read("AIRSPEED TRUE", "knots");
+      if (!from || !(tas >= MIN_LIVE_KT)) {
+        this.air = null;
+      } else {
+        const now = {
+          north: from.head,
+          east: from.cross,
+          tas,
+          flow: this.flow,
+        };
+        const was = this.air || now;
+        const smoothed = (/** @type {keyof Air} */ k) =>
+          was[k] + AIR_SMOOTHING * (now[k] - was[k]);
+        this.air = {
+          north: smoothed("north"),
+          east: smoothed("east"),
+          tas: smoothed("tas"),
+          flow: smoothed("flow"),
+        };
+      }
+      const track = this.read("GPS GROUND TRUE TRACK", "degrees");
+      const made = speedOver(this.air, track);
+      this.made =
+        made === null || this.made === null
+          ? made
+          : this.made + FLOW_SMOOTHING * (made - this.made);
+
+      const place = ac.lat + "," + ac.lon;
+      const paused = place === this.place;
+      this.place = place;
+      if (onGround) {
+        this.levelFor = 0;
+        this.risen = 0;
+        this.cruise = null;
+        return;
+      }
+      if (paused) {
+        return;
+      }
+      const risen = this.risen + this.climb / 60;
+      this.risen = Math.max(-2 * MOVED_FT, Math.min(2 * MOVED_FT, risen));
+      const step = Math.abs(this.climb) < CLIMB_FPM ? 1 : -1;
+      this.levelFor = Math.max(0, Math.min(LEVEL_S, this.levelFor + step));
+      const { air, cruise } = this;
+      if (this.levelFor < LEVEL_S || !air) {
+        return;
+      }
+      // Faster than before on the same level, it is the way on already.
+      const faster = !!cruise && this.risen < MOVED_FT && air.tas > cruise.tas;
+      if (faster || tas <= GAINS_SPEED * air.tas) {
+        this.cruise = air;
+        this.risen = 0;
+      }
+    }
+
+    /**
+     * What a leg after the one flown is counted by, of the true airspeed
+     * and the fuel flow planned for it, 0 without: the cruise's as last
+     * flown level, see lookAtAir, not a climb's or a circuit's, before that
+     * the ones planned. Climbed on from a level flight at less than SLOW of
+     * the airspeed planned, e.g. below an airspace or in orbits, the ones
+     * planned too, as that was no cruise; descended from the cruise, an
+     * airspeed no higher than now, as a fast aircraft stays slower. Once
+     * the page warns of too little fuel, see lookAtFuel, no planned
+     * airspeed takes the place of a slower one flown, else the fuel shown
+     * would be enough again.
+     * @param {{ tas: number, flow: number }} planned
+     */
+    cruiseTo(planned) {
+      const { air, cruise, risen } = this;
+      const warned = this.low !== "";
+      const flown =
+        cruise &&
+        (warned || risen < MOVED_FT || cruise.tas >= SLOW * planned.tas);
+      const { tas, flow } = flown ? cruise : planned;
+      const atMost = risen <= -MOVED_FT || (warned && !cruise);
+      return { tas: air && atMost ? Math.min(tas, air.tas) : tas, flow };
+    }
+
+    /**
+     * The smoothed ground speed as it will be on the leg flown, on its true
+     * track: along the leg the one now, in a turn onto it more or less by
+     * what the wind makes of the turn, so that the times are right as it
+     * begins, not some time after it.
+     * @param {number} track
+     */
+    onLeg(track) {
+      const there = speedOver(this.air, track);
+      return there === null || this.made === null
+        ? this.gs
+        : Math.max(MIN_LIVE_KT, this.gs + there - this.made);
+    }
+
+    /**
+     * The speed the time to go to the next point, nm ahead on a true track,
+     * is by, each tick: it follows the smoothed ground speed for the leg
+     * flown, see onLeg, the farther the point the slower, so that the
+     * seconds don't jump back and forth with it: see PACE_S. To another
+     * point than before it starts at the one the wind leaves on the way
+     * there, as that leg was counted by until then: from the old leg's it
+     * would take minutes.
+     * @param {{ lat: number, lon: number }} point
+     * @param {{ nm: number, track: number }} leg
+     */
+    paceTo(point, { nm, track }) {
+      const gs = this.onLeg(track);
+      const to = point.lat + "," + point.lon;
+      if (to !== this.pacedTo) {
+        this.pacedTo = to;
+        this.pace = speedOver(this.air, track) || gs;
+      }
+      const off = gs - this.pace;
       if (Math.abs(off) > PACE_OFF * this.pace) {
-        this.pace = this.gs;
+        this.pace = gs;
       } else {
         const sec = (nm / this.pace) * 3600;
         this.pace += Math.min(1, PACE_S / sec) * off;
@@ -15626,19 +15794,30 @@
     /**
      * How far each point from the one flown to, by its index to, on is, and
      * the times and fuel there, see Ahead: with unlimited fuel, all that is
-     * on board.
+     * on board. The leg flown is by the ground speed and the fuel flow now.
+     * Each after it is by its own ground speed, in the wind now, at the
+     * true airspeed of cruiseTo, without one at the one now; and by the
+     * fuel flow now, in a climb by cruiseTo's, the more so the faster it
+     * climbs from LEVEL_FPM to CLIMB_FPM, so that the fuel there doesn't
+     * jump to and fro in a shallow one. asNow counts each by the ground
+     * speed and the fuel flow now, with the wind on its track, see onLeg.
      * @param {ServerRoute} route
      */
     ahead(route, zulu, gs, fob, ac, to = this.legIndex) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
-      const burn = this.unlimited ? 0 : this.flow;
+      const perf = route.performance;
+      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
+      const climb = (this.climb - LEVEL_FPM) / (CLIMB_FPM - LEVEL_FPM);
+      const climbs = Math.max(0, Math.min(1, climb));
       this.gs =
         Math.min(gs, this.gs) < MIN_LIVE_KT
           ? gs
           : this.gs + FLOW_SMOOTHING * (gs - this.gs);
       let nm = 0;
       let ete = 0;
+      let burnt = 0;
+      let hoursAsNow = 0;
       for (let i = to; i < route.points.length; i++) {
         const next = i === to;
         const leg = rhumbLine(next ? ac : route.points[i - 1], route.points[i]);
@@ -15647,14 +15826,32 @@
           at[i] = { nm, ete: null, eta: null, fuel: null };
           continue;
         }
-        ete += (leg.nm / (next ? this.paceTo(nm) : this.gs)) * 3600;
+        let kt;
+        let flow = this.flow;
+        if (next) {
+          kt = this.paceTo(route.points[i], leg);
+        } else {
+          const levelFt = route.points[i].levelFt || 0;
+          const plan = cruiseAt(perf, levelFt);
+          const cruise = this.cruiseTo({
+            tas: trueAirspeed(perf, plan, levelFt),
+            flow: plan ? profileGallons(plan.burn, route, lbsPerGallon) : 0,
+          });
+          kt = speedOver(this.air, leg.track, cruise.tas) || this.gs;
+          flow += climbs * ((cruise.flow || flow) - flow);
+        }
+        hoursAsNow += leg.nm / (next ? kt : this.onLeg(leg.track));
+        const sec = (leg.nm / kt) * 3600;
+        ete += sec;
+        burnt += this.unlimited ? 0 : (flow * sec) / 3600;
         at[i] = {
           nm,
           ete,
           eta: (zulu + ete) % SECONDS_PER_DAY,
-          fuel: this.flow > 0 ? fob - (burn * ete) / 3600 : null,
+          fuel: this.flow > 0 ? fob - burnt : null,
         };
       }
+      this.asNow = fob - this.flow * hoursAsNow;
       return at;
     }
   }
@@ -15896,6 +16093,25 @@
     }
     const by = ((wind.dir - way) * Math.PI) / 180;
     return { head: wind.kt * Math.cos(by), cross: wind.kt * Math.sin(by) };
+  }
+
+  /**
+   * The ground speed along a true track in air's wind, at a true airspeed,
+   * air's own for 0: at least MIN_LIVE_KT, also where the wind is too
+   * strong to hold the track, null without air or a track.
+   * @param {Air | null} air
+   * @param {number} track
+   * @param {number} [tas]
+   */
+  function speedOver(air, track, tas = 0) {
+    if (!air || !Number.isFinite(track)) {
+      return null;
+    }
+    const by = (track * Math.PI) / 180;
+    const head = air.north * Math.cos(by) + air.east * Math.sin(by);
+    const cross = air.east * Math.cos(by) - air.north * Math.sin(by);
+    const along = Math.sqrt(Math.max(0, (tas || air.tas) ** 2 - cross ** 2));
+    return Math.max(MIN_LIVE_KT, along - head);
   }
 
   /**

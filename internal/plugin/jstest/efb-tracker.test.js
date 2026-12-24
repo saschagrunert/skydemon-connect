@@ -97,7 +97,8 @@ test("positionKnown: on the globe, not at 0°/0°, as position.NullIsland", () =
 
 /**
  * A Tracker, read from state, which ticks change: zulu, sim, gs, ground,
- * runway, running, agl, fpm, lat and lon, lat moving on its own in the air.
+ * runway, running, agl, fpm, tas, wind, [from, knots], lat and lon, lat
+ * moving on its own in the air.
  * scope is the script's, see app, one of its own unless given.
  */
 function tracker(state, scope) {
@@ -137,6 +138,12 @@ function tracker(state, scope) {
         return state.lon === undefined ? 8 : state.lon;
       case "VERTICAL SPEED":
         return state.fpm || 0;
+      case "AIRSPEED TRUE":
+        return state.tas || 0;
+      case "AMBIENT WIND DIRECTION":
+        return state.wind ? state.wind[0] : 0;
+      case "AMBIENT WIND VELOCITY":
+        return state.wind ? state.wind[1] : 0;
       case "GPS GROUND TRUE TRACK":
         return state.track === undefined ? NaN : state.track;
       default:
@@ -2030,6 +2037,473 @@ test("Tracker: the seconds to go to the next point run down calmly in gusts and 
     const right = (s) => (20 * 110 * 60 - 61 * was - (s - 60) * now) / now;
     const share = next[100] / right(100);
     assert.ok(Math.abs(share - 1) < 0.08, String(share));
+  }
+});
+
+// 100 kt, 8 gal/h planned, in litres.
+const PLANNED = {
+  trueAirspeed: true,
+  entries: [{ levelFt: 0, kt: 100, burn: 8 * 3.785411784 }],
+};
+
+/** Three legs, two north and one east, flown as performance plans. */
+function northAndEast(performance, levelFt = 0) {
+  return {
+    id: "r",
+    fuelUnit: "L",
+    points: [
+      { lat: 50, lon: 8 },
+      { lat: 51, lon: 8 },
+      { lat: 52, lon: 8 },
+      { lat: 52, lon: 10 },
+    ].map((p) => Object.assign({ levelFt }, p)),
+    performance,
+  };
+}
+
+const CLIMB = { ground: false, agl: 1000, fpm: 700, gs: 75, tas: 75 };
+const LEVEL = { fpm: 0, gs: 110, tas: 110 };
+
+/**
+ * A flight of route r taking off with change: state is what its tracker t
+ * reads, fly ticks it s times with change, or with what that gives for each,
+ * and tells how fast and at which fuel flow the legs after the one flown
+ * are then, live what the page shows then.
+ */
+function legsAhead(r, change) {
+  const state = { zulu: 1000, gs: 5, ground: true, running: true, track: 0 };
+  const { t, tick } = tracker(Object.assign(state, { lat: 50 }, change));
+  tick({}, r);
+  tick({}, r);
+  const flight = { t, state, live: null, fly };
+  function fly(s, change) {
+    for (let i = 0; i < s; i++) {
+      const now = typeof change === "function" ? change(i) : change;
+      flight.live = tick(now, r).live;
+    }
+    const { at } = flight.live;
+    return at.slice(2).map((to, i) => {
+      const hours = (to.ete - at[i + 1].ete) / 3600;
+      return (
+        Math.round((to.nm - at[i + 1].nm) / hours) +
+        " kt " +
+        ((at[i + 1].fuel - to.fuel) / hours).toFixed(1)
+      );
+    });
+  }
+  return flight;
+}
+
+test("Tracker: the legs after the one flown are at the true airspeed flown level, before that at the planned one, each in the wind now", () => {
+  /** What the legs are by after a minute's climb. */
+  const climbed = (change, performance = PLANNED, levelFt = 0) =>
+    legsAhead(northAndEast(performance, levelFt), change).fly(60, CLIMB);
+
+  // In the climb as planned, not by its own speed and flow, 12 gal/h; level
+  // by its flow, and once flown level for three minutes by that speed.
+  const { fly } = legsAhead(northAndEast(PLANNED));
+  const planned = ["100 kt 8.0", "100 kt 8.0"];
+  assert.deepEqual(fly(60, CLIMB), planned);
+  assert.deepEqual(fly(60, { flow: 12 }), planned);
+  const level = Object.assign({ flow: 9 }, LEVEL);
+  assert.deepEqual(fly(60, level), ["100 kt 9.0", "100 kt 9.0"]);
+  const flown = ["110 kt 9.0", "110 kt 9.0"];
+  assert.deepEqual(fly(400, level), flown);
+  // Kept as it climbs on, with the flow, and descends; slower then, e.g. in
+  // a circuit, as now, until it climbs again.
+  const climb = Object.assign({}, CLIMB, { flow: 12 });
+  fly(9, { fpm: 700 });
+  assert.deepEqual(fly(120, climb), flown);
+  fly(400, level);
+  fly(9, { fpm: -500 });
+  assert.deepEqual(fly(200, { gs: 130, tas: 130 }), flown);
+  const circuit = { fpm: 0, gs: 70, tas: 70 };
+  assert.deepEqual(fly(170, circuit), ["72 kt 9.0", "72 kt 9.0"]);
+  assert.deepEqual(fly(60, climb), flown);
+  // A new speed, held, counts. Landed, all starts over, also where the next
+  // climb starts shallow.
+  assert.equal(fly(400, { fpm: 0, gs: 90, tas: 90, flow: 9 })[0], "90 kt 9.0");
+  fly(1, { ground: true, agl: 0 });
+  fly(5, Object.assign({}, climb, { fpm: 0 }));
+  assert.deepEqual(fly(30, climb), planned);
+  fly(120, { fpm: -500 });
+  fly(1, { ground: true, agl: 0 });
+  assert.deepEqual(fly(15, climb), planned);
+
+  // Without a plan as it flies now, and by its flow without a burn planned.
+  const now = climbed({ flow: 12 }, null);
+  assert.deepEqual(now, ["75 kt 12.0", "75 kt 12.0"]);
+  const [{ kt }] = PLANNED.entries;
+  const noBurn = { trueAirspeed: true, entries: [{ levelFt: 0, kt, burn: 0 }] };
+  assert.equal(climbed({ flow: 12 }, noBurn)[0], "100 kt 12.0");
+  // As planned at the leg's altitude, an indicated airspeed made true.
+  const burn = PLANNED.entries[0].burn;
+  const indicated = {
+    trueAirspeed: false,
+    entries: [
+      { levelFt: 0, kt: 100, burn },
+      { levelFt: 10000, kt: 110, burn: burn / 2 },
+    ],
+  };
+  assert.equal(climbed({}, indicated)[0], "100 kt 8.0");
+  assert.equal(climbed({}, indicated, 8000)[0], "125 kt 4.8");
+
+  // In the wind: 30 kt from the north, and from the north-east; at least
+  // 30 kt, also where it is too strong to hold the track; by the ground
+  // speed now where the sim doesn't say the wind or the airspeed.
+  for (const [wind, tas, north, east] of [
+    [[360, 30], 75, 70, 95],
+    [[45, 30], 75, 77, 77],
+    [[360, 71], 75, 30, 70],
+    [[90, 101], 75, 30, 30],
+    [[NaN, 30], 75, 75, 75],
+    [[0, NaN], 75, 75, 75],
+    [[360, 30], 0, 75, 75],
+    [[360, 30], NaN, 75, 75],
+  ]) {
+    const f = legsAhead(northAndEast(PLANNED), { wind });
+    const said = f.fly(60, Object.assign({}, CLIMB, { tas }));
+    const what = wind + ", " + tas;
+    assert.deepEqual(said, [north + " kt 8.0", east + " kt 8.0"], what);
+  }
+
+  // The fuel stays with MSFS's unlimited fuel, also in the climb.
+  const { t, fly: goOn } = legsAhead(northAndEast(PLANNED));
+  goOn(60, CLIMB);
+  t.unlimited = true;
+  const at = t.ahead(northAndEast(PLANNED), 0, 75, 40, { lat: 50.1, lon: 8 });
+  assert.deepEqual(
+    plain(at).map((a) => a && a.fuel),
+    [null, 40, 40, 40],
+  );
+});
+
+test("Tracker: the leg flown is by the ground speed without a track, and at least at 30 kt before a turn into the wind", () => {
+  const kt = ({ nm, ete }) => Math.round((nm / ete) * 3600);
+  // At 100 kt south, to turn north.
+  for (const [track, wind, tas, want] of [
+    [NaN, [0, 0], 100, 100],
+    [180, [0, 0], 100, 100],
+    [180, [360, 20], 100, 60],
+    [180, [360, 50], 100, 30],
+  ]) {
+    const f = legsAhead(northAndEast(PLANNED), { track, wind });
+    f.fly(300, Object.assign({}, CLIMB, { gs: 100, tas }));
+    assert.equal(kt(f.live.at[1]), want, track + ", " + wind);
+  }
+  // The next one, 60 NM long, begins without the gust it begins in.
+  const r = northAndEast(PLANNED);
+  const { t, state, fly } = legsAhead(r);
+  fly(300, Object.assign({}, CLIMB, { gs: 100, tas: 100 }));
+  fly(10, { gs: 106 });
+  state.lat = 51;
+  const { live } = t.tick(r);
+  assert.equal(live.legIndex, 2);
+  assert.equal(kt(live.at[2]), 100);
+});
+
+// 320 kt, 60 gal/h planned.
+const FAST = {
+  trueAirspeed: true,
+  entries: [{ levelFt: 0, kt: 320, burn: 60 * 3.785411784 }],
+};
+
+test("Tracker: level flight far below the airspeed planned is no cruise once the aircraft climbs on, nor is a pause in it", () => {
+  const up = Object.assign({}, CLIMB, { fpm: 1200, gs: 200, tas: 200 });
+  for (const [kt, on] of [
+    [190, "320 kt 60.0"],
+    [45, "320 kt 60.0"],
+    // Not far below: the plan is off, or the aircraft slower.
+    [290, "290 kt 45.0"],
+  ]) {
+    // With fuel enough: see below.
+    const { fly } = legsAhead(northAndEast(FAST), { flow: 70, fuel: 400 });
+    assert.equal(fly(240, up)[0], "320 kt 60.0");
+    assert.equal(
+      fly(400, { fpm: 0, gs: kt, tas: kt, flow: 45 })[0],
+      kt + " kt 45.0",
+    );
+    fly(9, { fpm: 1200 });
+    fly(30, Object.assign({ flow: 70 }, up));
+    for (let i = 0; i < 10; i++) {
+      assert.equal(fly(60, up)[0], on, kt + " kt, minute " + i);
+    }
+    // Nor before it flew level again for long enough.
+    assert.match(fly(170, { fpm: 0 })[0], new RegExp("^" + on.slice(0, 6)));
+  }
+
+  const { state, fly } = legsAhead(northAndEast(FAST));
+  fly(240, up);
+  fly(100, { fpm: 0, gs: 190, tas: 190 });
+  assert.match(fly(210, () => ({ lat: state.lat }))[0], /^320 kt/);
+  assert.match(fly(60, {})[0], /^320 kt/);
+  assert.match(fly(60, {})[0], /^190 kt/);
+});
+
+test("Tracker: an airspeed still rising after a climb isn't the cruise's yet", () => {
+  const { fly } = legsAhead(northAndEast(FAST));
+  const kt = (said) => Number(said[0].split(" ")[0]);
+  // Also climbed on from a slow level flight.
+  const up = Object.assign({}, CLIMB, { fpm: 1200, gs: 210, tas: 210 });
+  fly(240, up);
+  fly(400, { fpm: 0, gs: 190, tas: 190 });
+  fly(240, up);
+  for (let i = 0; i < 800; i++) {
+    const tas = 320 - 110 * Math.exp(-i / 108);
+    const said = kt(fly(1, { fpm: 0, gs: tas, tas }));
+    assert.ok(said >= 312 && said <= 320, said + " kt after " + i + " s");
+  }
+  // Nor after a short climb out of the cruise.
+  const short = legsAhead(northAndEast(PLANNED));
+  short.fly(60, CLIMB);
+  short.fly(600, LEVEL);
+  short.fly(60, CLIMB);
+  for (let i = 0; i < 400; i++) {
+    const tas = 110 - 35 * Math.exp(-i / 20);
+    const said = kt(short.fly(1, { fpm: 0, gs: tas, tas }));
+    assert.ok(said >= 108 && said <= 110, said + " kt after " + i + " s");
+  }
+  // Flown slower on the same level, it counts at once as it goes on.
+  short.fly(400, { gs: 45, tas: 45 });
+  assert.ok(kt(short.fly(120, LEVEL)) > 100);
+});
+
+test("Tracker: descended from the cruise, the legs ahead are no faster than the aircraft now", () => {
+  const { fly } = legsAhead(northAndEast(FAST));
+  const at = (kt, fpm) => ({ ground: false, agl: 9000, fpm, gs: kt, tas: kt });
+  fly(300, at(200, 1200));
+  assert.equal(fly(700, at(320, 0))[0], "320 kt 8.0");
+  // Not yet for 200 ft, flown by hand.
+  fly(9, at(320, -400));
+  assert.equal(fly(30, at(280, -400))[0], "320 kt 8.0");
+  fly(39, at(280, 400));
+  fly(400, at(320, 0));
+  // Slowing down, level for a while, and on down.
+  assert.equal(fly(300, at(330, -1500))[0], "320 kt 8.0");
+  assert.equal(fly(300, at(200, -800))[0], "200 kt 8.0");
+  assert.equal(fly(60, at(200, 0))[0], "200 kt 8.0");
+  assert.equal(fly(300, at(150, -800))[0], "150 kt 8.0");
+  // Nor than planned, where it wasn't level for long before.
+  const short = legsAhead(northAndEast(FAST));
+  short.fly(900, at(200, 1200));
+  assert.equal(short.fly(60, at(280, 0))[0], "320 kt 8.0");
+  assert.equal(short.fly(300, at(200, -800))[0], "200 kt 8.0");
+});
+
+test("Tracker: in a shallow climb the fuel at the destination doesn't jump to and fro", () => {
+  const f = legsAhead(northAndEast(PLANNED), { flow: 12 });
+  f.fly(120, CLIMB);
+  let was = f.live.at[3].fuel;
+  for (let i = 0; i < 600; i++) {
+    f.fly(1, { fpm: 150 + 150 * Math.sin(i / 5) });
+    const { fuel } = f.live.at[3];
+    assert.ok(Math.abs(fuel - was) < 1, was + " to " + fuel + " gal");
+    was = fuel;
+  }
+});
+
+test("Tracker: too little fuel at the destination stays told in a climb out of the cruise, which burns more than planned", () => {
+  // 5 gal are to be left, with 9 gal/h 4.8 are, with the 8 planned 5.9.
+  const r = Object.assign(northAndEast(PLANNED), {
+    profile: { fuelUnusable: 3.785411784 },
+  });
+  const f = legsAhead(r, { lat: 50.9, fuel: 16.2 });
+  f.fly(120, CLIMB);
+  f.fly(400, Object.assign({ flow: 9 }, LEVEL));
+  assert.equal(f.live.low, "sdc-warn");
+  for (let i = 0; i < 300; i++) {
+    f.fly(1, Object.assign({}, CLIMB, { flow: 12 }));
+    assert.equal(f.live.low, "sdc-warn", i + " s");
+  }
+  // Nor is the way on any slower while it gains speed again.
+  assert.match(f.fly(30, { fpm: 0, gs: 90, tas: 90 })[0], /^109 kt/);
+});
+
+test("Tracker: too little fuel at the destination is told a minute after the climb to an aircraft slower than planned, and stays told as it climbs on", () => {
+  const r = Object.assign(northAndEast(PLANNED), {
+    profile: { fuelUnusable: 3.785411784 },
+  });
+  // 5 gal are to be left: at 100 kt as planned they are, not as flown, one
+  // below and one above 80 % of that.
+  for (const kt of [78, 85]) {
+    const f = legsAhead(r, { lat: 50.9, fuel: 17.4 });
+    /** What the page says each second of s with change. */
+    const told = (s, change) =>
+      Array.from({ length: s }, () => {
+        f.fly(1, change);
+        return { low: f.live.low, left: f.live.at[3].fuel };
+      });
+    const climb = Object.assign({ flow: 12 }, CLIMB);
+    const level = { fpm: 0, gs: kt, tas: kt, flow: 8 };
+    assert.ok(told(120, climb).every((x) => x.low === ""));
+    const first = told(300, level);
+    const from = first.findIndex((x) => x.low !== "");
+    assert.ok(from > 55 && from < 80, kt + " kt: told after " + from + " s");
+    // With as little fuel shown.
+    const on = first.slice(from + 1).concat(told(180, climb), told(400, level));
+    on.forEach((x, i) => {
+      assert.equal(x.low, "sdc-warn", kt + " kt, " + i + " s on");
+      assert.ok(x.left < 5, kt + " kt, " + i + " s on: " + x.left + " gal");
+    });
+  }
+  // Faster than planned, it is told as long as the fuel shown is too little.
+  const f = legsAhead(r, { lat: 50.9, fuel: 16 });
+  f.fly(120, CLIMB);
+  f.fly(100, LEVEL);
+  assert.ok(f.live.at[3].fuel < 5);
+  assert.equal(f.live.low, "sdc-warn");
+  f.fly(200, LEVEL);
+  assert.ok(f.live.at[3].fuel > 5);
+  assert.equal(f.live.low, "");
+});
+
+test("Tracker: too little fuel at a destination into the wind is told on a leg with the wind behind, a minute after the climb, and none the other way round", () => {
+  // Out for 30 NM east at 130 kt and back at 70 kt, or west at 70 kt and
+  // back at 130 kt: 40 minutes and 5.3 gal, where 5 gal, for 30 minutes,
+  // are to be left. By the speed now it would take 28 or 51 minutes.
+  for (const [lon, track, by, fuel, says] of [
+    [8.5, 90, 30, 9.8, "sdc-warn"],
+    [8.5, 90, 30, 11.5, ""],
+    [7.5, 270, -30, 9.8, "sdc-warn"],
+    [7.5, 270, -30, 11, ""],
+  ]) {
+    const route = {
+      id: "r",
+      fuelUnit: "L",
+      points: [
+        { lat: 0, lon: 8 },
+        { lat: 0, lon },
+        { lat: 0, lon: 8 },
+      ],
+      performance: PLANNED,
+      profile: { fuelUnusable: 3.785411784 },
+    };
+    const state = { zulu: 1000, gs: 5, ground: true, running: true };
+    const { tick } = tracker(
+      Object.assign(state, { track, wind: [270, 30], fuel }),
+    );
+    tick({}, route);
+    tick({}, route);
+    const fly = (seconds, change) => {
+      for (let i = 0; i < seconds; i++) {
+        const { live } = tick(change, route);
+        if (live.low !== "") {
+          return { low: live.low, after: i };
+        }
+      }
+      return { low: "", after: seconds };
+    };
+    const climb = { ground: false, agl: 1000, fpm: 700, gs: 75 + by, tas: 75 };
+    assert.equal(fly(120, Object.assign({ flow: 12 }, climb)).low, "");
+    const told = fly(400, { fpm: 0, gs: 100 + by, tas: 100, flow: 8 });
+    assert.equal(told.low, says, track + "°, " + fuel + " gal");
+    assert.ok(says === "" || told.after < 80, told.after + " s");
+  }
+});
+
+/**
+ * Flies legs, [true track, NM] each, at 100 kt as planned, in the wind,
+ * [from, knots], and in gusts: the climb at 75 kt for 7 minutes, then up to
+ * 100 kt in the next one, down for the last 10 NM, the turns at 3° a
+ * second. Returns what the page said each second, min, the minutes to the
+ * destination from the takeoff, fuel, left there, and leg, the one flown,
+ * and the seconds and the fuel it was in the end.
+ */
+function flown(legs, [from, kt]) {
+  const RAD = Math.PI / 180;
+  /** nm on from p along track. */
+  const onward = (p, track, nm) => ({
+    lat: p.lat + (nm / 60) * Math.cos(track * RAD),
+    lon: p.lon + ((nm / 60) * Math.sin(track * RAD)) / Math.cos(p.lat * RAD),
+  });
+  const points = [{ lat: 50, lon: 8 }];
+  legs.forEach(([track, nm], i) => points.push(onward(points[i], track, nm)));
+  const route = { id: "r", fuelUnit: "L", points, performance: PLANNED };
+  const { rhumbLine } = app();
+  const { tick } = tracker({ zulu: 0, gs: 5, ground: true, running: true });
+  tick({ lat: 50 }, route);
+  tick({ lat: 50 }, route);
+
+  let at = points[0];
+  let [[track]] = legs;
+  let tas = 75;
+  let fuel = 40;
+  const said = [];
+  let s = 0;
+  for (let to = 1; to < points.length; s++) {
+    const climbs = s < 420;
+    const way = rhumbLine(at, points[to]);
+    const down = to === legs.length && way.nm < 10;
+    tas = climbs ? 75 : Math.min(100, tas + 0.5);
+    const turn = ((way.track - track + 540) % 360) - 180;
+    track = (track + Math.max(-3, Math.min(3, turn)) + 360) % 360;
+    const gust = 3 * Math.sin(s * 0.83) + 3 * Math.sin(s * 0.31);
+    const by = (from - track) * RAD;
+    const gs =
+      Math.sqrt(tas * tas - (kt * Math.sin(by)) ** 2) - kt * Math.cos(by);
+    const flow = climbs ? 12 : down ? 6 : 8;
+    at = onward(at, track, gs / 3600);
+    fuel -= flow / 3600;
+    const { live } = tick(
+      Object.assign(
+        { ground: false, agl: 3000, fpm: climbs ? 600 : down ? -500 : 0 },
+        { gs: gs + gust / 2, tas: tas - gust / 2, wind: [from, kt + gust] },
+        { track, flow, fuel, lat: at.lat, lon: at.lon },
+      ),
+      route,
+    );
+    const end = live.at[legs.length];
+    said.push({ min: (s + end.ete) / 60, fuel: end.fuel, leg: live.legIndex });
+    if (way.nm < 0.3) {
+      to++;
+    }
+  }
+  return { said, s, fuel };
+}
+
+test("Tracker: the time at the destination and the fuel there are right from the climb on, whichever way the wind blows on the legs ahead, also at the turns", () => {
+  // Out with 28 kt of wind behind, back into it, and home across it.
+  const { said, s, fuel } = flown(
+    [
+      [40, 38],
+      [265, 26],
+      [140, 18],
+    ],
+    [230, 28],
+  );
+  const worst = (from, of) =>
+    Math.max(...said.slice(from).map((x, i) => Math.abs(of(x, from + i))));
+  const late = (x) => x.min - s / 60;
+  const short = (x) => x.fuel - fuel;
+  assert.ok(s > 50 * 60 && s < 60 * 60, String(s));
+  assert.equal(said[s - 1].leg, 3);
+  // In the climb, which the leg flown is counted by, within minutes, then
+  // within one, and never moved by more than that within a minute.
+  assert.ok(worst(60, late) < 6, String(worst(60, late)));
+  assert.ok(worst(60, short) < 2.5, String(worst(60, short)));
+  assert.ok(worst(480, late) < 1, String(worst(480, late)));
+  assert.ok(worst(480, short) < 0.5, String(worst(480, short)));
+  const moved = worst(540, (x, i) => x.min - said[i - 60].min);
+  assert.ok(moved < 1, String(moved));
+});
+
+test("Tracker: a small turn onto a long leg, which slows the aircraft by less than what the time to the next point takes at once, doesn't move the time at the destination", () => {
+  // From 82 kt over the ground to 77 kt.
+  const { said, s } = flown(
+    [
+      [105, 30],
+      [118, 80],
+      [105, 12],
+    ],
+    [165, 30],
+  );
+  for (const leg of [2, 3]) {
+    const turn = said.findIndex((x) => x.leg === leg);
+    for (const x of said.slice(turn - 10, turn + 300)) {
+      const off = x.min - said[turn - 10].min;
+      assert.ok(Math.abs(off) < 0.5, "leg " + leg + ": " + off + " min");
+      assert.ok(Math.abs(x.min - s / 60) < 1, x.min + " of " + s / 60);
+    }
   }
 });
 

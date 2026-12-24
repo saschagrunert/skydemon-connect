@@ -72,7 +72,10 @@ function flight(points = NORTH, { fuel = 30 } = {}) {
     "PLANE LONGITUDE": points[0].lon,
     "FUEL TOTAL QUANTITY": fuel,
     "FUEL WEIGHT PER GALLON": 6,
-    "AIRSPEED TRUE": 100,
+    // 100 kt over the ground to the north, across the wind.
+    "AIRSPEED TRUE": 100.5,
+    "AMBIENT WIND DIRECTION": 270,
+    "AMBIENT WIND VELOCITY": 10,
     "GPS GROUND TRUE TRACK": 0,
     "ENG FUEL FLOW GPH:1": 8,
     "ENG COMBUSTION:1": 1,
@@ -137,8 +140,6 @@ function flight(points = NORTH, { fuel = 30 } = {}) {
         "SIM ON GROUND": 0,
         "PLANE ALT ABOVE GROUND": 3000,
         "GROUND VELOCITY": 100,
-        "AMBIENT WIND DIRECTION": 270,
-        "AMBIENT WIND VELOCITY": 10,
       });
       for (let i = 0; i < 40; i++) {
         values["PLANE LATITUDE"] += 0.0005;
@@ -276,8 +277,15 @@ test("an approach: its points before the destination, which keeps its plan", () 
   // Estimates alone, and no altitude.
   assert.match(
     rowOf(page, "TAGIL"),
-    /TAGIL Hold: time not counted \| 0\d\d \| 10 \| 10:10Z 9 min \| [\d.]+ est/,
+    /TAGIL Hold: time not counted \| 0\d\d \| 10 \| 10:09Z 9 min \| [\d.]+ est/,
   );
+  // To TAGIL with the wind from the west behind, from there into it.
+  const { at } = f.t.live;
+  const kt = (i) =>
+    Math.round(
+      ((at[i].nm - at[i - 1].nm) / (at[i].ete - at[i - 1].ete)) * 3600,
+    );
+  assert.deepEqual([kt(3), kt(4), kt(5)], [108, 92, 92]);
   assert.doesNotMatch(rowOf(page, "TAGIL"), /plan|4,500/);
   assert.match(rowOf(page, "EDBB"), new RegExp(" est " + planned + " plan"));
   assert.match(
@@ -345,11 +353,12 @@ test("the times to go: to the next point with seconds, as its card, which run on
   assert.match(rowOf(page, "EDBB"), /\d\dZ 2:\d\d h \|/);
   fly("", 30);
   assert.equal(f.t.log, null);
-  // By a Direct-To to one of the avionics' own: right at once.
+  // By a Direct-To to one of the avionics' own: right at once, at 103 kt,
+  // as that is a little with the wind.
   f.plan(far.replace("r1~1~~", "r1~3~d~"));
   assert.equal(f.flownTo(), "TAGIL");
   const nm = f.t.live.at[3].nm;
-  assert.ok(Math.abs(next() / ((nm / 100) * 3600) - 1) < 0.02, f.next());
+  assert.ok(Math.abs(next() / ((nm / 103) * 3600) - 1) < 0.01, f.next());
 });
 
 test("points added, removed and in another order", () => {

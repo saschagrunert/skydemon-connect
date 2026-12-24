@@ -596,8 +596,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - `Less than 30 min of usable fuel left there`, `No usable fuel left there`
 
-  At this fuel flow and ground speed you reach the destination with too
-  little: land on the way for fuel, or burn less.
+  With the wind now you reach the destination with too little: land on the
+  way for fuel, or burn less.
   [Why](rules.md#the-pilot-log)
 
 - `MSFS: unlimited fuel is on`, below the fuel on board
