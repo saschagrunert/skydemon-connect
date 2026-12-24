@@ -91,6 +91,7 @@ func New(c Config) (*Import, error) {
 		latest:   c.Latest,
 		saveFile: writer.Save,
 		keepFile: writer.KeepChanges,
+		writer:   &writer,
 		docs:     c.Docs,
 		home:     c.Home,
 		program:  c.Program,

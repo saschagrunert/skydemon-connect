@@ -3500,6 +3500,32 @@
   }
 
   /**
+   * The alternate of route as one more point after its last, at its level,
+   * else the route's: null without one, as from an older SkyDemonConnect,
+   * and at the route's end itself, e.g. as the pilot log ends there after a
+   * Direct-To to it.
+   * @param {ServerRoute} route
+   */
+  function alternatePoint(route) {
+    const a = route.alternate;
+    const end = route.points[route.points.length - 1];
+    if (!a || distanceM(end.lat, end.lon, a.lat, a.lon) <= AERODROME_MATCH_M) {
+      return null;
+    }
+    const levelFt = a.levelFt || plannedLevel(route);
+    return {
+      code: a.code,
+      lat: a.lat,
+      lon: a.lon,
+      levelFt,
+      flightLevel: false,
+      levelAtEnd: false,
+      aerodrome: true,
+      type: "Aerodrome",
+    };
+  }
+
+  /**
    * The true airspeed of a cruise at a level: the profile's, or its
    * indicated one made true, see TAS_PER_FOOT. 0 without.
    */
@@ -13359,20 +13385,23 @@
    * top, else "". In the sim's new fuel system left is usable already, as
    * its total is, see the route plugin's usableFuel. Not by the flow now,
    * which would tell less as the pilot throttles back; nothing without a
-   * planned burn.
+   * planned burn. planned: left is of SkyDemon's plan, which holds the
+   * unusable fuel in every aircraft.
    * @param {number} left
    * @param {ServerRoute} route
    * @param {number} [more]
+   * @param {boolean} [planned]
    * @returns {LowFuel}
    */
-  function lowFuel(left, route, more = 0) {
+  function lowFuel(left, route, more = 0, planned = false) {
     const cruise = cruiseAt(route.performance, plannedLevel(route));
     if (!cruise || !(cruise.burn > 0)) {
       return "";
     }
-    const unusable = SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")
-      ? 0
-      : unusableFuel(route);
+    const unusable =
+      !planned && SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")
+        ? 0
+        : unusableFuel(route);
     const least = (minutes) =>
       shownAmount(unusable + (cruise.burn * (minutes + more)) / 60, route);
     if (left <= least(0)) {
@@ -14838,10 +14867,12 @@
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, metarThere the one nearest
-   * the destination on the way in, see Sender.metarThere, fis, the FIS
+   * the destination on the way in, see Sender.metarThere, alternate, until
+   * the landing, the fuel left at the route's alternate, flown to on from
+   * the destination, see burnTo, null as in at, and low of it, fis, the FIS
    * where the aircraft flies, see FlightFis, and tanks, to change them, ""
    * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel } | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**
@@ -15008,13 +15039,13 @@
       // kept: the route followed is the one just flown, whose log stays as
       // it was flown though the block times started anew: see endKept.
       this.kept = false;
-      // low is what the page warns of the fuel left at the destination,
-      // and lowFor for how many seconds it was worse, less those of a
-      // climb: see lookAtFuel.
-      /** @type {LowFuel} */
-      this.low = "";
-      /** @type {number} */
-      this.lowFor = 0;
+      // endFuel is what the page warns of the fuel left at the destination,
+      // low, and for how many seconds it was worse, less those of a climb,
+      // worse, and alternateFuel of that at the alternate: see lookAtFuel.
+      /** @type {{ low: LowFuel, worse: number }} */
+      this.endFuel = { low: "", worse: 0 };
+      /** @type {{ low: LowFuel, worse: number }} */
+      this.alternateFuel = { low: "", worse: 0 };
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
       // gpsSeen the next one the leg flown was last looked at by, null
@@ -15157,8 +15188,20 @@
         if (located && !kept) {
           live.at = this.ahead(on, zulu, gs, fob, ac, leg);
         }
-        this.lookAtFuel(on, live, onGround);
-        live.low = this.low;
+        const look = (was, gallons) =>
+          this.lookAtFuel(was, gallons, on, live, onGround);
+        const there = live.at[on.points.length - 1];
+        const left = there ? there.fuel : null;
+        live.low = look(
+          this.endFuel,
+          left !== null ? Math.min(left, this.asNow) : null,
+        );
+        const landed = onGround && t.landing !== null;
+        const alternate = landed ? null : alternatePoint(on);
+        const fuel =
+          alternate && left !== null ? left - this.burnTo(on, alternate) : null;
+        const low = look(this.alternateFuel, fuel);
+        live.alternate = alternate && there ? { fuel, low } : null;
         // The destination's ATA is the landing near it on the last leg,
         // which the leg flown never moves past, also as the aircraft lands
         // elsewhere: on this route, not one of the route before, e.g. at
@@ -15209,43 +15252,45 @@
     }
 
     /**
-     * Notes in low what the page warns of the fuel estimated to be left at
-     * the destination of route, see lowFuel: more once that was so for
-     * LOW_FUEL_S seconds, which a climb counts back, as its fuel flow and
-     * ground speed, taken for all the way ahead, make it far too little;
-     * less only once it is so by LOW_FUEL_CLEAR_MIN too. Of that shown and
-     * asNow it goes by the less, as an aircraft slower than planned is told
-     * so before its cruise is known. Nothing on the ground, nor with
-     * unlimited fuel. Started over by a climb, it would never be told in
-     * waves or flown by hand; paused, it would be in a climb in steps, too
-     * short for the flow and the speed to settle.
+     * What the page warns of the fuel estimated to be left at the
+     * destination of route or its alternate, gallons, null for none, see
+     * lowFuel, by was, which keeps it: more once that was so for LOW_FUEL_S
+     * seconds, which a climb counts back, as its fuel flow and ground
+     * speed, taken for all the way ahead, make it far too little; less only
+     * once it is so by LOW_FUEL_CLEAR_MIN too. At the destination it goes by
+     * asNow where that is less than shown, as an aircraft slower than
+     * planned is told so before its cruise is known. Nothing on the ground,
+     * nor with unlimited fuel. Started over by a climb, it would never be
+     * told in waves or flown by hand; paused, it would be in a climb in
+     * steps, too short for the flow and the speed to settle.
+     * @param {{ low: LowFuel, worse: number }} was
+     * @param {number | null} gallons
      * @param {ServerRoute} route
      * @param {Live} live
      * @param {boolean} onGround
      */
-    lookAtFuel(route, live, onGround) {
-      const end = live.at[route.points.length - 1];
+    lookAtFuel(was, gallons, route, live, onGround) {
       const never = onGround || this.unlimited;
       if (never) {
-        this.low = "";
+        was.low = "";
       }
-      if (never || !end || end.fuel === null) {
-        this.lowFor = 0;
-        return;
+      if (never || gallons === null) {
+        was.worse = 0;
+        return was.low;
       }
-      const least = Math.min(end.fuel, this.asNow);
-      const left = fuelIn(least, shownUnit(route), live.lbsPerGallon);
+      const left = fuelIn(gallons, shownUnit(route), live.lbsPerGallon);
       const worse = (a, b) => LOW_FUEL.indexOf(a) > LOW_FUEL.indexOf(b);
       const now = lowFuel(left, route);
       const clear = lowFuel(left, route, LOW_FUEL_CLEAR_MIN);
       const step = this.climb < CLIMB_FPM ? 1 : -1;
-      this.lowFor = worse(now, this.low) ? Math.max(0, this.lowFor + step) : 0;
-      if (this.lowFor >= LOW_FUEL_S) {
-        this.low = now;
-        this.lowFor = 0;
-      } else if (worse(this.low, clear)) {
-        this.low = clear;
+      was.worse = worse(now, was.low) ? Math.max(0, was.worse + step) : 0;
+      if (was.worse >= LOW_FUEL_S) {
+        was.low = now;
+        was.worse = 0;
+      } else if (worse(was.low, clear)) {
+        was.low = clear;
       }
+      return was.low;
     }
 
     /**
@@ -15740,13 +15785,64 @@
      */
     cruiseTo(planned) {
       const { air, cruise, risen } = this;
-      const warned = this.low !== "";
-      const flown =
-        cruise &&
-        (warned || risen < MOVED_FT || cruise.tas >= SLOW * planned.tas);
-      const { tas, flow } = flown ? cruise : planned;
+      const { tas, flow } = this.heldCruise(planned) || planned;
+      const warned = this.endFuel.low !== "";
       const atMost = risen <= -MOVED_FT || (warned && !cruise);
       return { tas: air && atMost ? Math.min(tas, air.tas) : tas, flow };
+    }
+
+    /**
+     * The cruise as last flown level, null where the one planned counts, see
+     * cruiseTo.
+     * @param {{ tas: number, flow: number }} planned
+     */
+    heldCruise(planned) {
+      const { cruise, risen } = this;
+      const counts =
+        this.endFuel.low !== "" ||
+        risen < MOVED_FT ||
+        (!!cruise && cruise.tas >= SLOW * planned.tas);
+      return counts ? cruise : null;
+    }
+
+    /**
+     * The true airspeed and the fuel flow planned for route at a level, each
+     * 0 without.
+     * @param {ServerRoute} route
+     * @param {number} levelFt
+     */
+    plannedCruise(route, levelFt) {
+      const perf = route.performance;
+      const plan = cruiseAt(perf, levelFt);
+      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
+      return {
+        tas: trueAirspeed(perf, plan, levelFt),
+        flow: plan ? profileGallons(plan.burn, route, lbsPerGallon) : 0,
+      };
+    }
+
+    /**
+     * The fuel burnt on from route's destination to its alternate, in
+     * gallons, in the wind now: in the cruise as last flown level or as
+     * planned there, whichever takes more, without both as the aircraft
+     * flies now. By the fuel flow of the way down to the destination, or of
+     * a slow level flight before it, more would seem to be left there just
+     * as the pilot decides whether to divert.
+     * @param {ServerRoute} route
+     * @param {ServerPoint} alternate
+     */
+    burnTo(route, alternate) {
+      if (this.unlimited) {
+        return 0;
+      }
+      const end = route.points[route.points.length - 1];
+      const { nm, track } = rhumbLine(end, alternate);
+      const burnt = (/** @type {{ tas: number, flow: number }} */ by) =>
+        (by.flow * nm) / (speedOver(this.air, track, by.tas) || this.gs);
+      const planned = this.plannedCruise(route, alternate.levelFt || 0);
+      const held = this.heldCruise(planned);
+      const most = Math.max(burnt(planned), held ? burnt(held) : 0);
+      return most || burnt({ tas: 0, flow: this.flow || 0 });
     }
 
     /**
@@ -15806,8 +15902,6 @@
     ahead(route, zulu, gs, fob, ac, to = this.legIndex) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
-      const perf = route.performance;
-      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
       const climb = (this.climb - LEVEL_FPM) / (CLIMB_FPM - LEVEL_FPM);
       const climbs = Math.max(0, Math.min(1, climb));
       this.gs =
@@ -15832,11 +15926,7 @@
           kt = this.paceTo(route.points[i], leg);
         } else {
           const levelFt = route.points[i].levelFt || 0;
-          const plan = cruiseAt(perf, levelFt);
-          const cruise = this.cruiseTo({
-            tas: trueAirspeed(perf, plan, levelFt),
-            flow: plan ? profileGallons(plan.burn, route, lbsPerGallon) : 0,
-          });
+          const cruise = this.cruiseTo(this.plannedCruise(route, levelFt));
           kt = speedOver(this.air, leg.track, cruise.tas) || this.gs;
           flow += climbs * ((cruise.flow || flow) - flow);
         }
@@ -27771,6 +27861,31 @@
     return out.map((v) => (v !== null && Number.isFinite(v) ? v : null));
   }
 
+  /**
+   * The alternate of d's route, see alternatePoint, null without one: its
+   * name, its airport's code, else its position, how far it is from the
+   * destination, nm, and what of the fuel planned is left there, in the
+   * unit the route shows fuel in, flown on from the destination as a leg
+   * is, see legsOf: null where not known.
+   * @param {RouteDetails} d
+   */
+  function alternateOf(d) {
+    const r = d.route;
+    const to = alternatePoint(r);
+    if (!to) {
+      return null;
+    }
+    const { nm } = rhumbLine(r.points[r.points.length - 1], to);
+    const cruise = cruiseAt(r.performance, to.levelFt);
+    const tas = trueAirspeed(r.performance, cruise, to.levelFt);
+    const left = plannedLeft(d)[r.points.length - 1];
+    const fuel =
+      left !== null && tas > 0 && cruise.burn > 0
+        ? left - shownAmount((cruise.burn * nm) / tas, r)
+        : null;
+    return { name: to.code || position(to), nm, fuel };
+  }
+
   // The attribute of a row of routeHtml that tells its point, by its
   // number from the start, 0, and that of the row in place of the points
   // passed.
@@ -28869,6 +28984,7 @@
 .skydemon-connect .sdc-wide .sdc-huge, .skydemon-connect .sdc-narrow .sdc-huge { font-size: 1.29em; }
 .skydemon-connect .sdc-huge span { font-size: 0.5em; font-weight: normal; }
 .skydemon-connect .sdc-last { padding-top: 14px; border-top: 1px solid #4a505c; }
+.skydemon-connect .sdc-alternate { color: #a0a8b8; font-size: 0.8571em; }
 .skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }
 .skydemon-connect table { border-collapse: collapse; }
 .skydemon-connect td { padding: 4px 24px 4px 0; }
@@ -29311,10 +29427,35 @@
     " so the app can't set the cockpit: set it by hand";
 
   /**
+   * The line of a route's alternate, see alternateOf, as HTML: its name,
+   * how far on it is from the destination, as those above it are from the
+   * aircraft, and, where known, the fuel left there, in the unit of route,
+   * in the colour of low where that is too little.
+   * @param {{ name: string, nm: number }} to
+   * @param {number | null} fuel
+   * @param {ServerRoute} route
+   * @param {LowFuel} low
+   */
+  function alternateHtml(to, fuel, route, low) {
+    const parts = [
+      "Alternate " + escapeHtml(to.name),
+      aheadText(to.nm) + " NM on",
+    ];
+    if (fuel !== null) {
+      const unit = fuelUnitText(shownUnit(route));
+      parts.push(
+        fuelHtml(tenthText(fuel) + " " + unit + " left there", fuel, low),
+      );
+    }
+    return '<div class="sdc-alternate">' + listHtml(parts) + "</div>";
+  }
+
+  /**
    * The Plan page's route, as HTML: its name, its ends where the name
-   * doesn't name them, see namesEnds, and their places, its distance, its
-   * time in still air and its level, those it has, and where MSFS has no
-   * airfield for it.
+   * doesn't name them, see namesEnds, and their places, that it was saved
+   * over a SimBrief plan, its distance, its time in still air and its
+   * level, those it has, its alternate, with the fuel planned to be left
+   * there, and where MSFS has no airfield for it.
    * @param {RouteDetails} d
    */
   function planHtml(d) {
@@ -29322,10 +29463,10 @@
     const legs = d.legs.legs;
     const last = legs[legs.length - 1];
     const from = d.legs.from;
-    const to = last ? last.to : from;
+    const end = last ? last.to : from;
     const places = [];
-    if (!namesEnds(r.name, from, to)) {
-      places.push(escapeHtml(from) + " → " + escapeHtml(to));
+    if (!namesEnds(r.name, from, end)) {
+      places.push(escapeHtml(from) + " → " + escapeHtml(end));
     }
     const named = [d.legs.fromName, last ? last.toName : ""];
     if (named[0] && named[1]) {
@@ -29345,6 +29486,8 @@
         value: levelText(level, plannedFlightLevel(r)),
       });
     }
+    const to = alternateOf(d);
+    const low = to && to.fuel !== null ? lowFuel(to.fuel, r, 0, true) : "";
     return (
       '<div class="sdc-big">' +
       escapeHtml(r.name) +
@@ -29352,7 +29495,11 @@
       (places.length > 0
         ? '<div class="sdc-label">' + listHtml(places) + "</div>"
         : "") +
+      (r.savedOver
+        ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
+        : "") +
       figuresHtml(figures) +
+      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
         : "")
@@ -29718,6 +29865,13 @@
     "sdc-warn": "Less than " + RESERVE_MIN + " min of usable fuel left there",
   };
 
+  /** low in words, as HTML, "" for none. */
+  function lowFuelHtml(low) {
+    return low
+      ? '<div class="' + low + '">' + LOW_FUEL_TEXT[low] + "</div>"
+      : "";
+  }
+
   /** A distance ahead, in whole NM, below 10 to a tenth. */
   function aheadText(nm) {
     return nm.toFixed(nm < 9.95 ? 1 : 0);
@@ -29730,7 +29884,8 @@
    * without one, as before the takeoff, the leg's track; the destination,
    * how far, when, and the fuel left there, with SkyDemon's plan, on the
    * last leg without its name and distance again, and in words where that
-   * is too little, see Live.low. "" while live follows no leg of d's.
+   * is too little, see Live.low; below it the alternate, see alternateHtml,
+   * until the landing. "" while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
@@ -29790,6 +29945,25 @@
             : ""),
       );
     }
+    const alternate = live.alternate ? alternateOf(d) : null;
+    // On a last leg below 30 kt, the alternate alone.
+    const below =
+      listHtml(last) +
+      lowFuelHtml(low) +
+      (alternate && live.alternate
+        ? alternateHtml(
+            alternate,
+            live.alternate.fuel !== null
+              ? fuelIn(
+                  live.alternate.fuel,
+                  shownUnit(d.route),
+                  live.lbsPerGallon,
+                )
+              : null,
+            d.route,
+            live.alternate.low,
+          )
+        : "");
     return (
       '<div class="sdc-next"><div class="sdc-grow">' +
       '<span class="sdc-label">Next</span> <span class="sdc-to">' +
@@ -29808,14 +29982,7 @@
       '</div><div class="sdc-row">' +
       figures.join("") +
       "</div>" +
-      (last.length > 0
-        ? '<div class="sdc-last">' +
-          listHtml(last) +
-          (low
-            ? '<div class="' + low + '">' + LOW_FUEL_TEXT[low] + "</div>"
-            : "") +
-          "</div>"
-        : "")
+      (below ? '<div class="sdc-last">' + below + "</div>" : "")
     );
   }
 

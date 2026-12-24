@@ -388,6 +388,33 @@ test("an approach at another airport: the log ends there, without a plan", () =>
   assert.equal(rowOf(f.page(), "EDBB"), "");
 });
 
+test("the alternate is counted on from where the log ends, and gone where that is it", () => {
+  const f = flight();
+  f.d.route.alternate = { code: "EDZZ", lat: 50.65, lon: 10.1, levelFt: 0 };
+  f.takeOff();
+  assert.match(f.next(), /Alternate EDZZ · 4\.8 NM on · \d+\.\d L left there/);
+  f.plan("r1~1~~3_~0-2~.EDYY_50.4500_10.1000");
+  assert.match(f.next(), /Alternate EDZZ · 12 NM on · \d+\.\d L left there/);
+  f.plan("r1~1~d~~0~.EDZZ_50.6500_10.1000");
+  assert.doesNotMatch(f.next(), /Alternate/);
+});
+
+test("the alternate is there from the taxi on, also on a route without a point between", () => {
+  for (const points of [NORTH, [NORTH[0], NORTH[3]]]) {
+    const f = flight(points);
+    f.d.route.alternate = { code: "EDZZ", lat: 50.65, lon: 10.1, levelFt: 0 };
+    for (const kt of [5, 100]) {
+      f.values["GROUND VELOCITY"] = kt;
+      f.tick();
+      assert.match(
+        f.next(),
+        /Alternate EDZZ · 4\.8 NM on /,
+        points.length + ":" + kt,
+      );
+    }
+  }
+});
+
 test("a Direct-To on the route: from the aircraft, the points left out untimed", () => {
   const f = flight().takeOff();
   f.at(50.05, 9.8);

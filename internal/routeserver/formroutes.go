@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
@@ -79,20 +80,70 @@ func (s *Server) airportsNow() []position.Airport {
 // codes are the official codes of r's points, by index, for the form's
 // route, then of its first alternate, if any: openAIP's, or the sim's,
 // see route.Point.Code. The namers name only the route's points, so the
-// alternate gets the code they kept, as peeked has them. Without mu held.
+// alternate gets the code they kept, see alternateCode. Without mu held.
 func (s *Server) codes(r *loaded) []string {
 	out := make([]string, 0, len(r.Points)+1)
 	for _, p := range r.Points {
 		out = append(out, p.Code)
 	}
 
-	if len(r.plan.Alternates) > 0 {
-		for _, name := range s.peek(r.plan.Alternates[:1]) {
-			out = append(out, name.Code)
-		}
+	if r.plan.Alternate() != nil {
+		out = append(out, s.alternateCode(r))
 	}
 
 	return out
+}
+
+// alternateCode is the official code of r's first alternate, as peeked has
+// it, "" without one. Without mu held.
+func (s *Server) alternateCode(r *loaded) string {
+	alt := r.plan.Alternate()
+	if alt == nil {
+		return ""
+	}
+
+	for _, name := range s.peek([]route.Point{*alt}) {
+		return name.Code
+	}
+
+	return ""
+}
+
+// codedAlternate is the alternateCode of a route, see keptCode.
+type codedAlternate struct {
+	of   *loaded
+	code string
+}
+
+// keptCode is alternateCode of r, the route served, looked up anew only
+// once r is another, as its file was read again or a namer answered: not
+// for each answer. Without mu held.
+func (s *Server) keptCode(r *loaded) string {
+	kept := s.alternate.Load()
+	if kept == nil || kept.of != r {
+		kept = &codedAlternate{of: r, code: s.alternateCode(r)}
+		s.alternate.Store(kept)
+	}
+
+	return kept.code
+}
+
+// alternateOf is the first alternate of r, the route served, see
+// route.Route.Alternate, nil without one: by the code the forms give it,
+// see forms.Alternate, else that of the sim's airport there, among
+// airports, as the page names the route's ends by.
+func (s *Server) alternateOf(r *loaded, airports []position.Airport) *route.Alternate {
+	alt := r.plan.Alternate()
+	if alt == nil {
+		return nil
+	}
+
+	code, at := forms.Alternate(&r.plan, s.keptCode(r), airports)
+	if at != "" {
+		code = airportAt(alt, airports)
+	}
+
+	return &route.Alternate{Code: code, Lat: alt.Lat, Lon: alt.Lon, LevelFt: alt.LevelFt}
 }
 
 // formRouteOf is formRoute's route as the forms take it, named for the

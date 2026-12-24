@@ -102,8 +102,11 @@ func fullRoute() route.Route {
 		SimFlight:    2,
 		GDL90Weather: 3,
 		Wanted:       &route.Wanted{Do: "load", Route: "3F2A"},
+		Alternate:    &route.Alternate{Code: "EDLN", Lat: 51.2303, Lon: 6.5044, LevelFt: 3500},
 		Alternates:   []string{"EDLN", "EDDL"},
 		NoAirfield:   "MSFS has no airfield at the destination, the nearest is EDLN, 4.2 NM",
+		SavedOver: "SkyDemon saved EDDK-EDLN over your SimBrief plan EDDK-EDLE. " +
+			"Close it in SkyDemon, then import again.",
 		FormRoutes: []route.FormRoute{
 			{Number: 1, Name: "EDDK-EDLN"},
 			{Number: 2, Name: "EDLN-EDDL"},

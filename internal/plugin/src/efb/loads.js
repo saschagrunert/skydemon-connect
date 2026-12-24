@@ -25,20 +25,23 @@
    * top, else "". In the sim's new fuel system left is usable already, as
    * its total is, see the route plugin's usableFuel. Not by the flow now,
    * which would tell less as the pilot throttles back; nothing without a
-   * planned burn.
+   * planned burn. planned: left is of SkyDemon's plan, which holds the
+   * unusable fuel in every aircraft.
    * @param {number} left
    * @param {ServerRoute} route
    * @param {number} [more]
+   * @param {boolean} [planned]
    * @returns {LowFuel}
    */
-  function lowFuel(left, route, more = 0) {
+  function lowFuel(left, route, more = 0, planned = false) {
     const cruise = cruiseAt(route.performance, plannedLevel(route));
     if (!cruise || !(cruise.burn > 0)) {
       return "";
     }
-    const unusable = SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")
-      ? 0
-      : unusableFuel(route);
+    const unusable =
+      !planned && SimVar.GetSimVarValue("NEW FUEL SYSTEM", "bool")
+        ? 0
+        : unusableFuel(route);
     const least = (minutes) =>
       shownAmount(unusable + (cruise.burn * (minutes + more)) / 60, route);
     if (left <= least(0)) {

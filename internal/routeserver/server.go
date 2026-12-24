@@ -230,6 +230,10 @@ type Config struct {
 	// SimBriefRecord is the file recording the imports' airports, see
 	// simbrief.EndCodes. Empty without one.
 	SimBriefRecord string
+	// SimBriefOver is the name of the SimBrief plan imported into the file
+	// at path over which SkyDemon saved a route of before, "" for none,
+	// see simbriefimport.Import.SavedOver; nil for never.
+	SimBriefOver func(path string) string
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
 	// one fetched last, gives its weights in pounds: SimBrief's dispatch
 	// page then gets the route's fuel and baggage in pounds, else in kg,
@@ -369,6 +373,9 @@ type Server struct {
 	// routes of formRouteOf; each has a lock of its own.
 	once  logOnce
 	forms *formopen.Opener
+	// alternate keeps the code of the served route's alternate, see
+	// keptCode.
+	alternate atomic.Pointer[codedAlternate]
 	// looks runs the looks for the newest route, see look, and ahead are
 	// the files they found dated ahead of the PC's clock, kept in
 	// Config's AheadFile, by now, time.Now or a test's, which only the
@@ -765,6 +772,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out := kept.Route
 	out.Told = told
 	out.Airports = airportsAt(out.Points, airports)
+	out.Alternate = s.alternateOf(kept, airports)
 	out.Alternates = alternatesAt(kept.plan.Alternates, airports)
 	out.NoAirfield = noAirfieldText(endsOf([]*loaded{kept}, airports))
 	out.FormRoutes = formRoutesOf(got.routes, airports)

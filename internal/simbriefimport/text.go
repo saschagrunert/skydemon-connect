@@ -32,6 +32,10 @@ const (
 	// file's name, which the pilot changed since, see Import.keepOrAsk.
 	askText = "SimBrief's plan %s is already imported as %s, and you changed it in " +
 		"SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?"
+	// askOlderText asks it of the file's name and the plan, where SkyDemon
+	// saved a route of before over it, see routeserver.Config.SimBriefOver.
+	askOlderText = "%s holds an older route, which SkyDemon saved over your SimBrief plan %s. " +
+		"Replace it with SimBrief's plan?"
 	// noQuestionText answers a question no longer open, see
 	// Import.takeQuestion, as routeserver.ErrNoQuestion does.
 	noQuestionText = "The question is no longer open, so nothing is replaced: import again."
@@ -53,9 +57,11 @@ const (
 	keptFailedText = "Couldn't keep your changes"
 	notSavedText   = ", so SimBrief's plan isn't saved: "
 	// keptText answers keep to an import's question, see Import.answer,
-	// of the file's name and the plan.
+	// of the file's name and the plan, and keptOlderText to askOlderText.
 	keptText = "%s keeps your changes: SimBrief's plan %s isn't imported again, only a new " +
 		"one you generate there."
+	keptOlderText = "%s keeps the older route: SimBrief's plan %s isn't imported again, only a " +
+		"new one you generate there."
 )
 
 // efbText is text, of now, for the EFB app: the Documents folder as

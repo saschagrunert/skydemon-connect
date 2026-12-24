@@ -44,22 +44,22 @@ also the next time off blocks.
 alt="The EFB app's page Plan on the tablet, 936 px wide: the tabs Plan,
 Cockpit and Flight; the status line Not sent: a new route, saved during
 the flight. Tap Send to avionics to replace the flight plan; the route
-EDKB-EDFE with its distance, time and altitude, the two routes of a round
-trip to pick, 1 EDKB-EDFE and 2 EDFE-EDKB, below them Send to avionics in
-blue, File on VATSIM and Plan in SimBrief; the fuel, payload and takeoff
-mass, with Load fuel and payload; and Another plan with Import latest
-SimBrief plan">
+EDKB-EDFE with its distance, time and altitude, its alternate, EDFZ, 19 NM
+on, with 111.2 L left there, the two routes of a round trip to pick, 1
+EDKB-EDFE and 2 EDFE-EDKB, below them Send to avionics in blue, File on
+VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with Load
+fuel and payload; and Another plan with Import latest SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
 the altitude planned, how far and how long it is and the heading to
-steer, with the destination, its time and the fuel left there; the ground
-speed, the wind, below it an arrow up with 7 and one to the left with
-12 kt, fuel and flow; the FIS there, 123.525 Langen Information, as a
-button; the pilot log with the 3 points passed in one row, the last at
-15:01Z, and the ETAs and fuel left ahead, and below the destination,
-tapped, its AFIS and ATIS as buttons and COM1 standby 126.105; the
-nearest METAR; and the block times">
+steer, with the destination, its time and the fuel left there, below it
+the alternate, alike; the ground speed, the wind, below it an arrow up
+with 7 and one to the left with 12 kt, fuel and flow; the FIS there,
+123.525 Langen Information, as a button; the pilot log with the 3 points
+passed in one row, the last at 15:01Z, and the ETAs and fuel left ahead,
+and below the destination, tapped, its AFIS and ATIS as buttons and COM1
+standby 126.105; the nearest METAR; and the block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -102,11 +102,14 @@ connected, if you flew with it here the last time.
 ### Plan
 
 - **The route:** its name and places, distance, time in still air and
-  level. The line below it says which route of its file it is, the
-  aircraft and the rules; tapped, also the cruise profile. Between them,
-  in amber, where MSFS has no airfield at its start, destination or
-  alternate, and the nearest one; a notification tells you once as you
-  save the route, also before you start MSFS.
+  level; its alternate, how far that is from the destination and the fuel
+  planned to be left there, in amber and red as on the page
+  [Flight](#flight). The line below them says which route of its file it
+  is, the aircraft and the rules; tapped, also the cruise profile. In
+  amber where MSFS has no airfield at its start, destination or alternate,
+  and the nearest one, or where SkyDemon
+  [saved an old route over a SimBrief plan](simbrief.md#importing-from-simbrief);
+  a notification tells you each once, also before you start MSFS.
 - **File on VATSIM** and **Plan in SimBrief** open their form in the PC's
   browser. Of a plan with
   [several landings](routes.md#routes-with-several-landings), tap one of
@@ -186,7 +189,9 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   the takeoff the track (**TRK**); below it the destination, its ETA and
   the fuel left there, in amber with
   `Less than 30 min of usable fuel left there`, by the burn SkyDemon
-  plans, in red with `No usable fuel left there`. After the landing,
+  plans, in red with `No usable fuel left there`; and below that the
+  route's alternate, how far on it is from there and the fuel left if you
+  fly on to it as in the cruise, in amber and red alike. After the landing,
   [the flight summed up](#the-flight-summed-up) instead and the next
   route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
@@ -465,8 +470,9 @@ plan it was and how old, and first a warning where it may not be the
 plan you want, see
 [Checking it is the right plan](simbrief.md#checking-it-is-the-right-plan).
 
-Where you changed that plan in SkyDemon since, the card asks whether to
-replace it.
+Where you changed that plan in SkyDemon since, or SkyDemon saved an older
+route over it, the card asks whether to replace it, unless a copy of that
+route is kept already.
 
 On the ground, **Open in SkyDemon** opens the plan saved in SkyDemon on
 the PC, where Windows opens `.flightplan` files with it.

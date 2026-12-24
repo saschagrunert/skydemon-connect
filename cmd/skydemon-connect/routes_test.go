@@ -33,6 +33,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 	"github.com/saschagrunert/skydemon-connect/internal/tray"
 )
@@ -1736,6 +1737,84 @@ func TestRunRoutesNoAirfield(t *testing.T) {
 			if b := links.notices.Next(); (b != nil) != again {
 				t.Errorf("saved again %t, told an hour later %+v", again, b)
 			}
+		}
+
+		cancel()
+		wg.Wait()
+	})
+}
+
+// The route SkyDemon saved over a SimBrief plan is told of in a balloon,
+// once, and no longer once the plan is back before it is shown.
+func TestRunRoutesSavedOver(t *testing.T) {
+	t.Parallel()
+
+	// As in TestRunRoutesGTN: nothing listens inside the bubble.
+	taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = taken.Close() })
+
+	routes := t.TempDir()
+
+	synctest.Test(t, func(t *testing.T) {
+		env, links := testEnv(nil, notRunning), testLinks(t, nil)
+		env.addr = taken.Addr().String()
+		ctx, cancel := context.WithCancel(t.Context())
+
+		var over atomic.Bool
+
+		links.server.over = func(path string) string {
+			if !over.Load() || filepath.Base(path) != simbrief.FileName {
+				return ""
+			}
+
+			return "EDXA-EDXB"
+		}
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() {
+			runRoutesWith(ctx, flags(t, "-routes", routes), links, testutil.Log(t), env)
+		})
+
+		saved := func(isOver bool) {
+			over.Store(isOver)
+			testutil.CopyFile(t, filepath.Join("..", "..", "internal", "flightplan", "testdata",
+				"LeipzigHalle - Holzdorf.flightplan"), filepath.Join(routes, simbrief.FileName),
+				time.Now())
+			time.Sleep(airfieldCheck)
+			synctest.Wait()
+		}
+
+		saved(false)
+
+		if b := links.notices.Next(); b != nil {
+			t.Errorf("told of the plan %+v", b)
+		}
+
+		saved(true)
+
+		if b := links.notices.Next(); b == nil || !b.Warning ||
+			b.Title != "SimBrief plan saved over" || b.Text != "SkyDemon saved an older route "+
+			"over your SimBrief plan EDXA-EDXB. Close it in SkyDemon, then import again." {
+			t.Errorf("told %+v", b)
+		}
+
+		saved(true)
+
+		if b := links.notices.Next(); b != nil {
+			t.Errorf("told again %+v", b)
+		}
+
+		saved(false)
+		saved(true)
+		saved(false)
+
+		if b := links.notices.Next(); b != nil {
+			t.Errorf("told with the plan back %+v", b)
 		}
 
 		cancel()

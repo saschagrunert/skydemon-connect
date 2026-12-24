@@ -179,10 +179,15 @@ func (s *Server) WatchAirfields(
 	every time.Duration,
 	tell func(text string, stale func() bool),
 ) {
+	lookEvery(ctx, every, s.airfieldLooks(tell))
+}
+
+// lookEvery calls look now and every interval until ctx is done.
+func lookEvery(ctx context.Context, every time.Duration, look func()) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 
-	for look := s.airfieldLooks(tell); ; {
+	for {
 		look()
 
 		select {

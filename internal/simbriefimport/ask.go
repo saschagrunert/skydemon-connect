@@ -12,9 +12,9 @@ import (
 )
 
 // An import of the pilot's, of the plan simbrief.FileName holds already
-// but changed in SkyDemon since, e.g. its fuel or payload, asks whether
-// to replace it: the tray in a box, the EFB app on its card, see
-// keepOrAsk.
+// but changed in SkyDemon since, e.g. its fuel or payload, or with a route
+// of before saved over it, asks whether to replace it: the tray in a box,
+// the EFB app on its card, see keepOrAsk.
 
 // askMode is how an import of the pilot's asks, see keepOrAsk.
 type askMode int
@@ -31,21 +31,36 @@ const (
 // question is what an import asked, see keepOrAsk: whether to replace
 // simbrief.FileName, which holds plan, of user, with SimBrief's plan. id
 // tells it from another, which the answer names: random, as any MSFS
-// package may answer as the EFB app does. until is when it may be
-// answered last, zero for any time.
+// package may answer as the EFB app does. older is whether it holds a
+// route of before instead, see simbrief.Writer.OldRoute, and until when it
+// may be answered last, zero for any time.
 type question struct {
 	id    string
 	plan  *simbrief.Plan
 	user  simbrief.User
+	older bool
 	until time.Time
 }
 
+// keeps is what of the pilot's stays unless q is answered replace, for the
+// log.
+func (q *question) keeps() string {
+	if q.older {
+		return "the older route"
+	}
+
+	return "the pilot's changes"
+}
+
 // keepOrAsk is what an import of plan, of u, which simbrief.FileName
-// holds, changed by the pilot since, tells: the question whether to
-// replace it, asked as how says, which takeQuestion takes once answered.
-// A question asked before gives way.
-func (s *Import) keepOrAsk(plan *simbrief.Plan, u simbrief.User, how askMode) outcome {
-	asked := &question{id: rand.Text(), plan: plan, user: u, until: time.Time{}}
+// holds, changed by the pilot since, or older, with a route of before saved
+// over it, tells: the question whether to replace it, asked as how says,
+// which takeQuestion takes once answered. A question asked before gives
+// way.
+func (s *Import) keepOrAsk(
+	plan *simbrief.Plan, u simbrief.User, older bool, how askMode,
+) outcome {
+	asked := &question{id: rand.Text(), plan: plan, user: u, older: older, until: time.Time{}}
 	if how == askEFB {
 		asked.until = s.clock().Add(routeserver.AnswerWait)
 	}
@@ -60,13 +75,18 @@ func (s *Import) keepOrAsk(plan *simbrief.Plan, u simbrief.User, how askMode) ou
 		time.AfterFunc(routeserver.AnswerWait, func() { s.expire(asked) })
 	}
 
-	s.log.Printf("simbrief: plan %s %s not saved again yet: %s holds it, changed since it was "+
-		"written, e.g. saved in SkyDemon; the pilot is asked whether to replace it",
-		orDash(plan.ID), plan.Name(), simbrief.FileName)
+	holds := "it, changed since it was written, e.g. saved in SkyDemon"
+	text := fmt.Sprintf(askText, plan.Name(), simbrief.FileName)
 
-	return outcome{
-		text: fmt.Sprintf(askText, plan.Name(), simbrief.FileName), isErr: false, ask: asked.id,
+	if older {
+		holds = "an older route, saved over it in SkyDemon"
+		text = fmt.Sprintf(askOlderText, simbrief.FileName, plan.Name())
 	}
+
+	s.log.Printf("simbrief: plan %s %s not saved again yet: %s holds %s; the pilot is asked "+
+		"whether to replace it", orDash(plan.ID), plan.Name(), simbrief.FileName, holds)
+
+	return outcome{text: text, isErr: false, ask: asked.id}
 }
 
 // expire forgets asked, the EFB app's question not answered within
@@ -89,7 +109,7 @@ func (s *Import) expire(asked *question) {
 // logNotAnswered logs that asked wasn't answered in time, see expire.
 func (s *Import) logNotAnswered(asked *question) {
 	s.log.Printf("simbrief: plan %s %s not replaced: the question wasn't answered in time, so %s "+
-		"keeps the pilot's changes", orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName)
+		"keeps %s", orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName, asked.keeps())
 }
 
 // dropQuestion is the question of id, see keepOrAsk, no longer open
@@ -146,11 +166,16 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (outcome, 
 	case asked == nil:
 		return outcome{}, routeserver.ErrNoQuestion
 	case !replace:
-		s.log.Printf("simbrief: plan %s %s not replaced, as the pilot answered: %s keeps their "+
-			"changes", orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName)
+		s.log.Printf("simbrief: plan %s %s not replaced, as the pilot answered: %s keeps %s",
+			orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName, asked.keeps())
+
+		text := keptText
+		if asked.older {
+			text = keptOlderText
+		}
 
 		return outcome{
-			text: fmt.Sprintf(keptText, simbrief.FileName, asked.plan.Name()),
+			text: fmt.Sprintf(text, simbrief.FileName, asked.plan.Name()),
 			box:  "", warns: false, isErr: false, ask: "",
 		}, nil
 	}
@@ -197,8 +222,8 @@ func (s *Import) answerTray(
 	case !answered:
 		if asked := s.dropQuestion(id); asked != nil {
 			s.log.Printf("simbrief: plan %s %s not replaced: the question wasn't shown, or the "+
-				"app quits, so %s keeps the pilot's changes", orDash(asked.plan.ID),
-				asked.plan.Name(), simbrief.FileName)
+				"app quits, so %s keeps %s", orDash(asked.plan.ID), asked.plan.Name(),
+				simbrief.FileName, asked.keeps())
 		}
 
 		return
@@ -222,8 +247,8 @@ func (s *Import) answerTray(
 	}, func() outcome {
 		if asked := s.dropQuestion(id); asked != nil {
 			s.log.Printf("simbrief: plan %s %s not replaced: another import ran as the pilot "+
-				"answered, so %s keeps the pilot's changes", orDash(asked.plan.ID),
-				asked.plan.Name(), simbrief.FileName)
+				"answered, so %s keeps %s", orDash(asked.plan.ID), asked.plan.Name(),
+				simbrief.FileName, asked.keeps())
 		}
 
 		return failed(answerBusyText)

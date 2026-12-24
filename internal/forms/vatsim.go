@@ -346,10 +346,8 @@ func (p *Plan) name(r *flightplan.Route, airports []position.Airport, codes []st
 	dest, destPos := aerodrome(last, codeAt(codes, len(r.Points)-1), airports)
 	p.Departure, p.Destination = dep, dest
 
-	altPos := ""
-	if len(r.Alternates) > 0 {
-		p.Alternate, altPos = aerodrome(r.Alternates[0], codeAt(codes, len(r.Points)), airports)
-	}
+	alt, altPos := Alternate(r, codeAt(codes, len(r.Points)), airports)
+	p.Alternate = alt
 
 	typ, typText := aircraftType(r.Aircraft.Type)
 	p.Type = typ
@@ -364,6 +362,20 @@ func (p *Plan) name(r *flightplan.Route, airports []position.Airport, codes []st
 	)
 
 	p.Remarks = remarks(depPos, destPos, altPos, typText)
+}
+
+// Alternate is the code of r's first alternate, as the forms have it, by
+// code, its official one, and airports, see New, and its position for
+// ALTN/ with ZZZZ, for one without a code: "" without an alternate.
+func Alternate(
+	r *flightplan.Route, code string, airports []position.Airport,
+) (string, string) {
+	alt := r.Alternate()
+	if alt == nil {
+		return "", ""
+	}
+
+	return aerodrome(*alt, code, airports)
 }
 
 // or is s, else the placeholder.

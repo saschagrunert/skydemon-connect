@@ -137,6 +137,32 @@
   }
 
   /**
+   * The alternate of route as one more point after its last, at its level,
+   * else the route's: null without one, as from an older SkyDemonConnect,
+   * and at the route's end itself, e.g. as the pilot log ends there after a
+   * Direct-To to it.
+   * @param {ServerRoute} route
+   */
+  function alternatePoint(route) {
+    const a = route.alternate;
+    const end = route.points[route.points.length - 1];
+    if (!a || distanceM(end.lat, end.lon, a.lat, a.lon) <= AERODROME_MATCH_M) {
+      return null;
+    }
+    const levelFt = a.levelFt || plannedLevel(route);
+    return {
+      code: a.code,
+      lat: a.lat,
+      lon: a.lon,
+      levelFt,
+      flightLevel: false,
+      levelAtEnd: false,
+      aerodrome: true,
+      type: "Aerodrome",
+    };
+  }
+
+  /**
    * The true airspeed of a cruise at a level: the profile's, or its
    * indicated one made true, see TAS_PER_FOOT. 0 without.
    */

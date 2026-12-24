@@ -51,6 +51,11 @@ SkyDemon, a newer plan keeps yours first as
 before it replaces yours. The EFB app's import needs SkyDemon routes on
 and runs 6 times an hour at most; the tray's always works.
 
+Close `SimBrief.flightplan` in SkyDemon before you import: left open,
+SkyDemon still has the route the file held before, and may save it over
+the plan. The EFB app's page **Plan** then says so, and once a
+notification, or without MSFS a balloon: close it, then import again.
+
 The exact rules: [SimBrief's import](rules.md#simbriefs-import) and
 [SimBrief's files](rules.md#simbriefs-files).
 

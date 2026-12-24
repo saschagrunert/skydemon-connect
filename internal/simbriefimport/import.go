@@ -116,6 +116,8 @@ type Import struct {
 	// keepFile keeps the pilot's changes to simbrief.FileName, see
 	// keepChanges: simbrief.Writer.KeepChanges, or a test's.
 	keepFile func(dir, record string) (string, error)
+	// writer tells what became of the plan saved last, see SavedOver.
+	writer *simbrief.Writer
 	// docs is the Documents folder, for userfolders.BlockedText and
 	// efbText; home the user's profile, for efbText.
 	docs func() (string, error)
@@ -249,6 +251,13 @@ func (s *Import) AnswerEFB(
 	}
 
 	return s.imported(out), nil
+}
+
+// SavedOver is the name of the plan imported last into the file at path,
+// where SkyDemon saved the route the file held before over it, see
+// simbrief.Writer.SavedOver, else "": for the route server.
+func (s *Import) SavedOver(path string) string {
+	return s.writer.SavedOver(path, RecordFile(s.appDir))
 }
 
 // Close imports nothing more, ends the import running, and returns once
@@ -484,7 +493,9 @@ type outcome struct {
 
 // nowFile imports, and returns what to tell: where simbrief.FileName
 // holds the plan, changed since it was written, it saves nothing, and
-// asks whether to replace it, as how says, see keepOrAsk.
+// asks whether to replace it, as how says, see keepOrAsk, unless it is
+// just a route of before the import again, of which a copy is kept, see
+// simbrief.Writer.OldRoute.
 func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	u, userFile, err := User(s.appDir)
 
@@ -521,8 +532,17 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	// Once for each import, to compare with SimBrief's plan.
 	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
 
-	if simbrief.Edited(dir, RecordFile(s.appDir), plan) {
-		return s.keepOrAsk(plan, u, how)
+	// A route of before the import, saved over the plan, is no change of
+	// the pilot's to ask about where a copy of it is kept.
+	record := RecordFile(s.appDir)
+	if simbrief.Edited(dir, record, plan) {
+		older, kept := s.writer.OldRoute(dir, record)
+		if !kept {
+			return s.keepOrAsk(plan, u, older, how)
+		}
+
+		s.log.Printf("simbrief: plan %s %s replaces the older route saved over it in %s, of "+
+			"which a copy is kept", orDash(plan.ID), plan.Name(), simbrief.FileName)
 	}
 
 	out := s.save(ctx, dir, plan)

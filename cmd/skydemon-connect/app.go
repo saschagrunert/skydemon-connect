@@ -383,7 +383,7 @@ func simbriefOf(
 	imports := newSimBriefImport(c, links, latestHandedTo(latest, links.server.fetched), l)
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
 	links.server.sent = imports.NoteSent
-	links.server.openPlan = imports.OpenEFB
+	links.server.openPlan, links.server.over = imports.OpenEFB, imports.SavedOver
 
 	return imports
 }
@@ -398,8 +398,8 @@ func closeImports(imports *simbriefimport.Import, link *serverLink) func() {
 	}
 }
 
-// simbriefNotice is the key of the notices of new SimBrief plans: only the
-// last one not shown yet is.
+// simbriefNotice is the key of the notices of new SimBrief plans, and of a
+// route saved over one: only the last one not shown yet is.
 const simbriefNotice = "simbrief"
 
 // newSimBriefImport imports into c's routes folder, with the user's file

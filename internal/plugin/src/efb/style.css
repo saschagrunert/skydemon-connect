@@ -639,6 +639,12 @@
   border-top: 1px solid var(--rule);
 }
 
+/* A route's alternate, on the Plan page and below the destination ahead. */
+.skydemon-connect .sdc-alternate {
+  color: var(--dim);
+  font-size: 0.8571em;
+}
+
 /* The block times below what the landing's card sums up. */
 .skydemon-connect .sdc-rule {
   border-top: 1px solid var(--rule);

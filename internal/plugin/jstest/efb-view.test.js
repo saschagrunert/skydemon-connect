@@ -441,6 +441,113 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
     page(Object.assign({}, route, { noAirfield: "MSFS has <none>" })),
     page(route) + '<div class="sdc-warn">MSFS has &lt;none&gt;</div>',
   );
+  // That it was saved over a SimBrief plan by the route, above its figures.
+  assert.equal(
+    page(Object.assign({}, route, { savedOver: "SkyDemon saved <it>" })),
+    page(route).replace(
+      '<div class="sdc-figures">',
+      '<div class="sdc-warn">SkyDemon saved &lt;it&gt;</div>$&',
+    ),
+  );
+});
+
+// The alternate's line of html and those after it in its card, as text, ""
+// without one, with what is in a colour after its class.
+const alternateText = (html) =>
+  html
+    .split('<div class="sdc-alternate">')
+    .slice(1)
+    .join()
+    .replace(/<span class="(sdc-low|sdc-warn)">(.*?)<\/span>/g, "$1($2)")
+    .replace(/<[^>]*>/g, "|")
+    .replace(/\|+( · )\|+/g, "$1")
+    .replace(/\|+/g, "|")
+    .replace(/^\||\|$/g, "");
+
+test("planHtml: the alternate, how far it is from the destination and the fuel planned to be left there", () => {
+  // 60 NM in 30 min, 15 L of 60, then 30 NM on.
+  const plan = (alternate, more, values) => {
+    const { planHtml, legsOf } = app(values);
+    const route = Object.assign(
+      {
+        id: "r",
+        name: "Test",
+        fuelUnit: "L",
+        levelFt: 5500,
+        points: [
+          { lat: 0, lon: 0 },
+          { lat: 0, lon: 1, levelFt: 5500 },
+        ],
+        loads: [{ name: "Fuel", fuel: true, amount: 60 }],
+        performance: {
+          trueAirspeed: true,
+          entries: [
+            { levelFt: 3000, kt: 120, burn: 24 },
+            { levelFt: 5500, kt: 120, burn: 30 },
+          ],
+        },
+        alternate,
+      },
+      more,
+    );
+    const legs = legsOf(route, [null, null], ["AD01", "AD02"]);
+    return alternateText(planHtml({ route, legs }));
+  };
+  const at = { code: "AD03", lat: 0, lon: 1.5, levelFt: 5500 };
+  const fuel = (amount) => ({ loads: [{ fuel: true, amount }] });
+  assert.equal(plan(at), "Alternate AD03 · 30 NM on · 37.5 L left there");
+  // By its own level, else the route's.
+  const lower = Object.assign({}, at, { levelFt: 3000 });
+  assert.equal(plan(lower), "Alternate AD03 · 30 NM on · 39.0 L left there");
+  const none = Object.assign({}, at, { levelFt: 0 });
+  assert.equal(plan(none), "Alternate AD03 · 30 NM on · 37.5 L left there");
+  // Also where only its legs have one.
+  assert.equal(
+    plan(none, { levelFt: 0 }),
+    "Alternate AD03 · 30 NM on · 37.5 L left there",
+  );
+  // A profile's indicated airspeed made true there, 133 kt.
+  const entries = [{ levelFt: 0, kt: 120, burn: 30 }];
+  assert.equal(
+    plan(at, { performance: { trueAirspeed: false, entries } }),
+    "Alternate AD03 · 30 NM on · 39.7 L left there",
+  );
+  // In the unit of the rest of the page; near by to a tenth.
+  assert.equal(
+    plan(Object.assign({}, at, { lon: 1.1 }), { fuelShown: "USG" }),
+    "Alternate AD03 · 6.0 NM on · 11.5 gal left there",
+  );
+  // Without fuel or a burn planned, how far alone; without a code, where.
+  assert.equal(plan(at, { loads: [] }), "Alternate AD03 · 30 NM on");
+  assert.equal(plan(at, { performance: null }), "Alternate AD03 · 30 NM on");
+  assert.equal(
+    plan(Object.assign({}, at, { code: "" }), { loads: [] }),
+    "Alternate N0000.0 E00130.0 · 30 NM on",
+  );
+  assert.match(plan(Object.assign({}, at, { code: "<b>" })), /&lt;b&gt;/);
+  // Less than 30 min, 15 L, on top of the unusable fuel, which SkyDemon's
+  // plan holds also in an aircraft whose tanks the sim counts without it.
+  const warn = "Less than 30 min of usable fuel left there";
+  assert.equal(
+    plan(at, fuel(37)),
+    "Alternate AD03 · 30 NM on · sdc-warn(14.5 L left there)|" + warn,
+  );
+  for (const values of [{}, { "NEW FUEL SYSTEM": 1 }]) {
+    const more = Object.assign(fuel(40), { profile: { fuelUnusable: 4 } });
+    assert.equal(
+      plan(at, more, values),
+      "Alternate AD03 · 30 NM on · sdc-warn(17.5 L left there)|" + warn,
+    );
+  }
+  assert.equal(
+    plan(at, fuel(20)),
+    "Alternate AD03 · 30 NM on · sdc-low(-2.5 L left there)|" +
+      "No usable fuel left there",
+  );
+  // None: as without one in SkyDemon or from an older SkyDemonConnect, or
+  // where it is the destination.
+  assert.equal(plan(undefined), "");
+  assert.equal(plan(Object.assign({}, at, { lon: 1.01 })), "");
 });
 
 test("view: the Plan page credits the names of the route's ends alone", () => {
@@ -1291,6 +1398,28 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     text(last),
     "|Next| |AD02|70| NM|37:00| min to go|093°M| HDG|01:20Z · 26.5 L left |(plan 30.0)|",
   );
+  // The alternate below the destination, 60 NM on, until the landing: how
+  // far, and the fuel left there as estimated now.
+  route.alternate = { code: "AD03", lat: 0, lon: 3, levelFt: 0 };
+  const there = (fuel, low) =>
+    alternateText(
+      nextHtml(d, Object.assign({ alternate: { fuel, low } }, live)),
+    );
+  assert.equal(there(3, ""), "Alternate AD03 · 60 NM on · 11.4 L left there");
+  assert.equal(
+    there(3, "sdc-warn"),
+    "Alternate AD03 · 60 NM on · sdc-warn(11.4 L left there)",
+  );
+  assert.equal(
+    there(-1, ""),
+    "Alternate AD03 · 60 NM on · sdc-low(-3.8 L left there)",
+  );
+  assert.equal(there(null, ""), "Alternate AD03 · 60 NM on");
+  // In the unit the route shows fuel in.
+  route.fuelShown = "USG";
+  assert.equal(there(3, ""), "Alternate AD03 · 60 NM on · 3.0 gal left there");
+  delete route.fuelShown;
+  assert.equal(alternateText(nextHtml(d, live)), "");
   // The leg's altitude, as planned, where it has one.
   legs.legs[0].levelFt = 3500;
   assert.match(
