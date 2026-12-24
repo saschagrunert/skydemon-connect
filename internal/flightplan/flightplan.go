@@ -209,6 +209,7 @@ type aircraftDoc struct {
 	// fromFile is whether it was read from its own file.
 	fromFile bool
 
+	XMLName             xml.Name
 	Name                string `xml:"Name,attr"`
 	Registration        string `xml:"Registration,attr"`
 	Type                string `xml:"Type,attr"`
@@ -266,6 +267,7 @@ type loadingPointDoc struct {
 	Capacity     string `xml:"Capacity,attr"`
 	Unusable     string `xml:"Unusable,attr"`
 	DefaultValue string `xml:"DefaultValue,attr"`
+	LeverArm     string `xml:"LeverArm,attr"`
 }
 
 // fuelPoint is the element of a tank among an aircraft's loading points.
@@ -618,6 +620,11 @@ func level(s string) int {
 
 	return v * scale
 }
+
+// ParseLevel is a route's or a leg's Level in feet, and whether it is a
+// flight level: 0 for none of its own, e.g. "MSL", which is a leg's at the
+// route's.
+func ParseLevel(s string) (int, bool) { return level(s), flightLevel(s) }
 
 // feet is a non-negative altitude of an attribute in whole feet; ok is
 // false for anything else: no number, e.g. empty, a number below 0 or

@@ -1,0 +1,231 @@
+package webplan
+
+import (
+	"bytes"
+	"maps"
+	"math/rand/v2"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
+)
+
+// FuzzSkyDemon opens any file, or one of the tests' with a few of its tags
+// and attributes changed by the seed, and hands over each of its flights, as
+// it is and as picked: nothing fails as a mistake of ours, and never does a
+// file come out with anything else changed than what was picked.
+func FuzzSkyDemon(f *testing.F) {
+	all := encodings()
+	names := slices.Sorted(maps.Keys(all))
+
+	for i, one := range append(testFiles(f, routeExt), testFiles(f, aircraftExt)...) {
+		f.Add([]byte(one.Text), "", uint8(0), uint64(i))
+		f.Add(all[names[i%len(names)]](decorated(one.Text)), "65 %", uint8(1), uint64(0))
+	}
+
+	f.Add(simbriefFile(f, "ofp.json"), "", uint8(2), uint64(0))
+	f.Add([]byte(asXML(f, simbriefFile(f, "ofp-ifr.json"))), "", uint8(1), uint64(0))
+	f.Add([]byte(testRoute("", 1, "ABA", "AB", "BC")), "", uint8(0), uint64(0))
+	f.Add(
+		[]byte(testRoute(`<Aircraft Name="Glider"/><AircraftReference/><Aircraft/>`, 1, "AB")),
+		"",
+		uint8(1),
+		uint64(0),
+	)
+
+	f.Fuzz(func(t *testing.T, data []byte, power string, aircraft uint8, seed uint64) {
+		if seed != 0 {
+			data = shuffled(data, seed)
+		}
+
+		p := New("dev")
+		testFleet(t, p)
+
+		before := slices.Clone(data)
+
+		_, err := p.open(OpenArg{Name: "it"}, data)
+		if err != nil {
+			notInternal(t, err)
+
+			return
+		}
+
+		opened := p.files[len(p.files)-1]
+		if opened.Craft != nil {
+			testFuzzKeep(t, p, opened)
+		}
+
+		for _, flight := range p.flights {
+			c := p.files[int(aircraft)%2].Craft
+			for _, one := range []Picks{
+				{Altitude: "", Power: "", Route: "", Aircraft: ""},
+				{Altitude: "", Power: power, Route: "", Aircraft: ""},
+				{Altitude: "", Power: "", Route: "", Aircraft: c.Head.ID},
+				testHighest(flight, Picks{Altitude: "", Power: "", Route: "", Aircraft: ""}),
+				testHighest(flight, Picks{Altitude: "", Power: power, Route: "", Aircraft: c.Head.ID}),
+			} {
+				testFuzzPick(t, p, flight.pick(one), one)
+			}
+		}
+
+		if !bytes.Equal(data, before) {
+			t.Error("the pilot's file is changed")
+		}
+	})
+}
+
+// shuffled is an XML file with a few of its tags and attributes left out,
+// doubled or changed, by the seed.
+func shuffled(data []byte, seed uint64) []byte {
+	r := rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // the same again by the seed
+	text := string(data)
+
+	for range 1 + r.IntN(8) {
+		tags := tokens.FindAllStringIndex(text, -1)
+		if len(tags) == 0 {
+			break
+		}
+
+		place := tags[r.IntN(len(tags))]
+		tag := text[place[0]:place[1]]
+		single := strings.HasSuffix(tag, "/>")
+
+		switch all := attrs.FindAllStringIndex(tag, -1); {
+		case single && r.IntN(3) == 0:
+			tag = pickOne(r, "", tag+tag)
+		case len(all) == 0 || r.IntN(5) == 0:
+			tag += pickOne(
+				r,
+				`<!-- Level="1" <Route -->`,
+				`<![CDATA[ <Route Level="1"> ]]>`,
+				"a &lt; b",
+				"<?x y?>",
+				`<Extra Level="7" To="N505157.30 E0070833.90"/>`,
+				`<Route/>`,
+				`<WeightBalance/>`,
+				`<Alternate To="N505157.30 E0070833.90"/>`,
+				`<AircraftReference Name="Cessna 172" Registration="D-EYYY"/>`,
+			)
+		default:
+			one := all[r.IntN(len(all))]
+			attr := tag[one[0]:one[1]]
+			name := attr[:strings.Index(attr, "=")+1]
+			tag = tag[:one[0]] + pickOne(
+				r,
+				"",
+				attr+attr,
+				name+`"MSL"`,
+				name+`'FL65'`,
+				name+`"4500"`,
+				name+`""`,
+				name+`"-1"`,
+				name+`"F"`,
+				name+`"NaN"`,
+				name+`"1e9"`,
+				name+`"&#x141;&lt;'"`,
+				" x:"+attr[1:],
+				" Level = '3000'"+attr,
+				name+`"Main Fuel Tank"`,
+			) + tag[one[1]:]
+		}
+
+		text = text[:place[0]] + tag + text[place[1]:]
+	}
+
+	return []byte(text)
+}
+
+// pickOne is any of all.
+func pickOne(r *rand.Rand, all ...string) string { return all[r.IntN(len(all))] }
+
+// notInternal fails for an error that is a mistake of ours.
+func notInternal(t *testing.T, err error) {
+	t.Helper()
+
+	if got := problemOf(err); got.Code == ProblemInternal || got.Code == ProblemGone {
+		t.Errorf("%+v", got)
+	}
+}
+
+// testHighest is want at the highest altitude f is compared at.
+func testHighest(f *flight, want Picks) Picks {
+	levels := plainLevels(f, f.Routes[0].Craft)
+	if len(levels) > 0 {
+		want.Altitude = strconv.Itoa(levels[len(levels)-1])
+	}
+
+	return want
+}
+
+// testFuzzKeep keeps the aircraft of f and brings it back.
+func testFuzzKeep(t *testing.T, p *Planner, f *opened) {
+	t.Helper()
+
+	kept, data, err := p.keep(AircraftArg{Aircraft: f.Craft.Head.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(data) > mostOf(FileAircraft) ||
+		kept.Aircraft.Name == "" && kept.Aircraft.Registration == "" {
+		// Too large with its head, or the route's own without a name.
+		return
+	}
+
+	back, err := New("dev").restore(RestoreArg{Name: kept.Name}, data)
+	if err != nil || back.Aircraft.ID != kept.Aircraft.ID {
+		t.Errorf("%+v isn't %+v: %v", back.Aircraft, kept.Aircraft, err)
+	}
+}
+
+// testFuzzPick hands what want picks, picked, over, and compares the file
+// with the one it is made of.
+func testFuzzPick(t *testing.T, p *Planner, picked *pick, want Picks) {
+	t.Helper()
+
+	got, out, err := p.skydemon(FlightArg{Flight: picked.Flight.Head.ID, Picks: want, Now: testNow})
+	if err != nil {
+		notInternal(t, err)
+
+		return
+	}
+
+	was := picked.Route.Data
+	if got.Same {
+		if !bytes.Equal(out, was) {
+			t.Errorf("%+v: it isn't the same", want)
+		}
+
+		return
+	}
+
+	if picked.Route.File.Head.Routes > 1 || picked.otherCraft() ||
+		bytes.Contains(was, []byte("CDATA")) {
+		// More is changed than told by the text alone: see planned.kept.
+		return
+	}
+
+	before, after := charset.DecodeText(was), charset.DecodeText(out)
+
+	if got.WholeAircraft && picked.Route.Head.Source == SourceSkyDemon &&
+		picked.Route.File.Craft == nil {
+		// All of it is as in its own file.
+		reference := regexp.MustCompile(`(?s)<AircraftReference(?:"[^"]*"|'[^']*'|[^"'>])*/>`)
+		if len(reference.FindAllString(before, -1)) != 1 {
+			return
+		}
+
+		after = strings.Replace(after, string(picked.Craft.XML), "<craft>", 1)
+		before = reference.ReplaceAllLiteralString(before, "<craft>")
+	}
+
+	anywhere := func(string) bool { return true }
+	names := []string{"Level", "LevelChange", "CruiseProfile"}
+
+	if a, b := without(before, anywhere, names...), without(after, anywhere, names...); a != b {
+		t.Errorf("%+v: more changed:\n%q\nwas\n%q", want, b, a)
+	}
+}

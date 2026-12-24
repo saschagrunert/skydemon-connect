@@ -18,7 +18,7 @@ func isCode(s string, n int) bool {
 	return len(s) <= n && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == ""
 }
 
-// decodeOFP never panics, and a plan it gives is a route: from the origin
+// DecodePlan never panics, and a plan it gives is a route: from the origin
 // to the destination, every point on the globe, at a cruise altitude up
 // to FL999, its codes, the aircraft's type too, of capitals and digits
 // only.
@@ -45,7 +45,7 @@ func FuzzDecodeOFP(f *testing.F) {
 	f.Add(ofpAlternate(`[` + testAlternate + `]`))
 
 	f.Fuzz(func(t *testing.T, b []byte) {
-		p, err := decodeOFP(b)
+		p, err := DecodePlan(b)
 		if err != nil {
 			return
 		}

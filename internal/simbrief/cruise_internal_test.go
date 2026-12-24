@@ -186,7 +186,7 @@ func TestSameCruise(t *testing.T) {
 func TestFlightPlanCruise(t *testing.T) {
 	t.Parallel()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,8 +10,9 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
   [its window](#in-the-efb-pages-window),
   [the tray icon and menu](#in-the-tray-icon-and-menu),
   [balloons and the tray's boxes](#in-balloons-and-the-trays-boxes),
-  [the settings window](#in-the-settings-window) and
-  [the log](#in-the-log)
+  [the settings window](#in-the-settings-window),
+  [the log](#in-the-log) and
+  [the planner's page](#on-the-planners-page)
 
 ## Common problems
 
@@ -1399,3 +1400,106 @@ What each line means is in
   another program holds `measured.json`, the EFB app tries again for 10
   minutes; a file changed by hand so that it doesn't read starts anew.
   [Why](rules.md#the-flight-summed-up)
+
+### On the planner's page
+
+What the planner in the browser tells beside a flight's figures.
+
+- `This aircraft has no climb and descent figures in SkyDemon, so all of the way is counted as cruise. The flight takes more time and fuel.`,
+  `This aircraft has no climb figures in SkyDemon, so its climb isn't counted. The flight takes more time and fuel.`,
+  `This aircraft has no descent figures in SkyDemon, so cruise is counted up to the destination.`
+
+  Give the aircraft its climb and descent in SkyDemon, by its handbook,
+  save the route and open it again.
+
+- `This aircraft has no ceiling in SkyDemon, so its climb rate at sea level is counted all the way up. The climb takes longer.`
+
+  Set the aircraft's service ceiling in SkyDemon, save the route and open
+  it again.
+
+- `The route has no fuel. Counted with SkyDemon's usual fuel for this aircraft, 110.0 L.`,
+  `The route has no fuel and no loads. Counted with full tanks, 148.0 L, and its usual loads.`,
+  `The route has no people or baggage. Counted with SkyDemon's usual loads for this aircraft.`
+
+  Set the fuel and the loads in the route's weight and balance in
+  SkyDemon, and open it again.
+
+- `Counted with SkyDemon's usual loads for this aircraft, not with SimBrief's.`
+
+  The aircraft SimBrief planned with isn't open here, so its people and
+  baggage have no places. Open its `.aircraft` file to count with them.
+
+- `This aircraft has no place for Row 1 Left and Row 1 Right: their weight is on Front Passenger.`
+
+  The aircraft picked has fewer seats than the route has people, or no
+  place for baggage. Their weight counts, but not everybody can fly in it.
+
+- `SkyDemon has no fuel for this aircraft, neither in the route nor in its tanks, so what is left isn't known.`
+
+  Set the fuel in the route's weight and balance in SkyDemon, or the
+  capacity of the aircraft's tanks, and open it again.
+
+- `The elevation of the departure isn't known, so the climb is counted from sea level.`,
+  `The elevation of the destination isn't known, so the descent is counted to 1,000 ft above sea level.`,
+  `The elevations of both airfields aren't known, so the climb and the descent are counted from and to sea level.`
+
+  The page has no airfield there. From a high one, the climb is shorter
+  than counted.
+
+- `The route has no altitude. Counted at 4,500 ft.`
+
+  Pick one under **Altitude**, or set it in SkyDemon.
+
+- `1,500 ft on the first leg is less than 1,000 ft above the departure.`,
+  `1,500 ft on the last leg is less than 1,000 ft above the destination.`,
+  `The way is too short to get down to 1,000 ft above the destination.`,
+  `14,500 ft is above this aircraft's ceiling of 13,900 ft in SkyDemon.`
+
+  Check the altitude, or the aircraft's ceiling in SkyDemon. The page
+  doesn't know the terrain on the way.
+
+- `The way at 9,500 ft is too short to get that high: the flight gets up to about 5,300 ft.`,
+  `The way at 2,500 ft is too short to get that low: the flight gets down to about 5,900 ft.`
+
+  The time and the fuel are of the flight as far as it gets. Plan these
+  legs at an altitude nearer to the ones beside them, or pick one for all
+  under **Altitude**.
+
+- `A route of this file is left out, as it can't be flown: …`,
+  `2 routes of this file are left out, as they can't be flown: …`
+
+  Open the file in SkyDemon, check the route named there and save it again.
+
+- `The route is planned with the power "65 %", which the aircraft doesn't have: "Normal" is taken instead.`
+
+  The cruise profile was renamed or removed: pick the one you fly under
+  **Power**. With another power or aircraft picked, the page doesn't tell
+  it.
+
+- `SimBrief planned it for D-EXXX of type DA40. Open your aircraft from SkyDemon to see time and fuel.`,
+  `SimBrief planned it for D-EXXX of type DA40, which none of your aircraft here is. Open its file to see time and fuel.`
+
+  Open the `.aircraft` file, or a route planned with that aircraft.
+
+- `Your Diamond DA40D (D-EXXX), as your only aircraft of type DA40: SimBrief planned it for D-EYYY of type DA40.`,
+  `Your Cessna 172 (D-EXXX) has SimBrief's registration, but is of type C172, not DA40.`,
+  `Your Diamond DA40D (D-EXXX), of your 2 aircraft with the registration D-EXXX the one whose maximum weight fits SimBrief's.`,
+  `…the one closest to SimBrief's type DA40.`, `…the first of 2 of type DA40.`
+
+  Which of your aircraft the plan is flown with. If it is the wrong one,
+  pick another under **Aircraft**.
+
+- `SimBrief's plan gives no cruise airspeed, so your aircraft's first cruise profile is taken.`
+
+  Pick the one you fly under **Power**.
+
+- `SimBrief's SID … isn't in the route: it has the points between.`,
+  `SimBrief's alternate EDFM is the route's alternate.`,
+  `The alternate EDFM is left out: …`
+
+  Nothing to do: the avionics add the SID and the STAR. An alternate left
+  out you can add in SkyDemon.
+
+- `SimBrief made this plan more than 12 hours ago: check that it is the one you fly.`
+
+  If not, generate a new one in SimBrief and import it again.

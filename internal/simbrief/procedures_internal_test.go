@@ -15,7 +15,7 @@ func TestDecodeOFPProcedures(t *testing.T) {
 
 	b := readFixture(t, "ofp-ifr.json")
 
-	p, err := decodeOFP(b)
+	p, err := DecodePlan(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestDecodeOFPProcedures(t *testing.T) {
 		t.Errorf("procedures %q", got)
 	}
 
-	p, err = decodeOFP(bytes.Replace(b, []byte(`"flight_rules": "I"`),
+	p, err = DecodePlan(bytes.Replace(b, []byte(`"flight_rules": "I"`),
 		[]byte(`"flight_rules": "V"`), 1))
 	if err != nil {
 		t.Fatal(err)

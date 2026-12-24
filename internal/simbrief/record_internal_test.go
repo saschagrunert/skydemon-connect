@@ -231,7 +231,7 @@ func TestKeepChanges(t *testing.T) {
 
 	var writer Writer
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ type keptEnv struct {
 func newKeptEnv(t *testing.T) *keptEnv {
 	t.Helper()
 
-	p, err := decodeOFP(readFixture(t, "ofp-ifr.json"))
+	p, err := DecodePlan(readFixture(t, "ofp-ifr.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

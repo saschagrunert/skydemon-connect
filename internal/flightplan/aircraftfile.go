@@ -3,6 +3,7 @@ package flightplan
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"strings"
@@ -140,8 +141,8 @@ func scanAircraft(
 	return nil, "", errors.Join(errs...)
 }
 
-// Aircraft is an aircraft of SkyDemon's folder, with its cruise profiles,
-// for a route made of a SimBrief plan.
+// Aircraft is an aircraft in full, of an .aircraft file, as those of
+// SkyDemon's folder for a route made of a SimBrief plan.
 type Aircraft struct {
 	route.Aircraft
 
@@ -160,19 +161,37 @@ type Aircraft struct {
 	// FuelMass is whether its fuel is measured by mass, in kg, else by
 	// volume, in litres, as SkyDemon saves them; FuelKgPerL is its
 	// fuel's density, 0 for one of no known density, see fuelDensity;
-	// and FuelShown the unit SkyDemon shows it in, see Route.FuelShown.
-	FuelMass   bool
-	FuelKgPerL float64
-	FuelShown  string
+	// and FuelUnitKnown and FuelShown are as Route's.
+	FuelMass      bool
+	FuelKgPerL    float64
+	FuelUnitKnown bool
+	FuelShown     string
 	// MaxKg is its maximum takeoff weight and EmptyKg its empty weight,
 	// in kg, 0 for none; FuelUnusable is the unusable fuel of its tanks
 	// together, in the fuel's units, each tank's no more than its
-	// capacity, as Route.Profile has it; TaxiFuel is the fuel planned for
-	// taxiing, in those units too, as Performance has it.
+	// capacity, as Route.Profile has it.
 	MaxKg        float64
 	EmptyKg      float64
 	FuelUnusable float64
-	TaxiFuel     float64
+	// ArmsMM are the lever arms along the aircraft of each of Defaults,
+	// in its order, in mm behind its datum, below 0 ahead of it: 0 for
+	// none, as SkyDemon saves one nobody filled in.
+	ArmsMM []float64
+	// Limits are the corners of its weight and balance envelope, empty
+	// without one, for one of another kind than DatumDistance, or for one
+	// that can't be read whole.
+	Limits []Limit
+	// Flown is its climb, descent, ceiling and taxi fuel, without a
+	// cruise profile: that is one of Cruise.
+	Flown route.Performance
+	// Equipment is the aircraft's for a flight plan.
+	Equipment Equipment
+}
+
+// Limit is a corner of a weight and balance envelope: a lever arm in mm
+// behind the datum, and a mass in kg.
+type Limit struct {
+	ArmMM, Kg float64
 }
 
 // CruiseProfile is one of an aircraft's cruise profiles: its airspeeds,
@@ -219,20 +238,46 @@ func AircraftIn(dir fs.FS) ([]Aircraft, error) {
 	return out, errors.Join(errs...)
 }
 
+// aircraftElement is the root element of an .aircraft file.
+const aircraftElement = "Aircraft"
+
+var errNoAircraft = errors.New("no Aircraft")
+
+// ParseAircraft reads an .aircraft file, as AircraftIn reads those of a
+// folder: an error also for one of another root element, as a
+// .flightplan, or of more than 1 MiB.
+func ParseAircraft(r io.Reader) (*Aircraft, error) {
+	a, err := decodeAircraft(r, "aircraft")
+	if err != nil {
+		return nil, err
+	}
+
+	if a.XMLName.Local != aircraftElement {
+		return nil, fmt.Errorf("%w, but %s", errNoAircraft, a.XMLName.Local)
+	}
+
+	out := a.asAircraft()
+
+	return &out, nil
+}
+
 // asAircraft is a as an Aircraft.
 func (a *aircraftDoc) asAircraft() Aircraft {
 	out := Aircraft{
-		Name:         a.Name,
-		Registration: a.Registration,
-		Type:         a.Type,
-		Cruise:       make([]CruiseProfile, 0, len(a.Cruise)),
-		FuelMass:     a.fuelMass(),
-		FuelKgPerL:   fuelDensity(a.FuelType),
-		FuelShown:    a.fuelShown(),
-		MaxKg:        number(a.MaximumWeight),
-		EmptyKg:      number(a.EmptyWeight),
-		FuelUnusable: a.fuelUnusable(),
-		TaxiFuel:     number(a.TaxiFuel),
+		Name:          a.Name,
+		Registration:  a.Registration,
+		Type:          a.Type,
+		Cruise:        make([]CruiseProfile, 0, len(a.Cruise)),
+		FuelMass:      a.fuelMass(),
+		FuelKgPerL:    fuelDensity(a.FuelType),
+		FuelUnitKnown: a.fuelUnitKnown(),
+		FuelShown:     a.fuelShown(),
+		MaxKg:         number(a.MaximumWeight),
+		EmptyKg:       number(a.EmptyWeight),
+		FuelUnusable:  a.fuelUnusable(),
+		Limits:        limits(a.EnvelopeType, a.Envelope),
+		Flown:         a.flown(),
+		Equipment:     a.equipment(),
 	}
 
 	for i := range a.Cruise {
@@ -248,7 +293,14 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		out.Defaults = append(out.Defaults, route.Load{
 			Name: p.Name, Fuel: fuel, Amount: max(number(p.DefaultValue), 0),
 		})
+
+		arm, ok := signed(p.LeverArm)
+		if !ok {
+			arm = 0
+		}
+
 		out.Capacities = append(out.Capacities, number(p.Capacity))
+		out.ArmsMM = append(out.ArmsMM, arm)
 	}
 
 	return out
@@ -277,10 +329,16 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 
 	defer func() { _ = f.Close() }()
 
+	return decodeAircraft(f, "read aircraft "+name)
+}
+
+// decodeAircraft is the aircraft of an .aircraft file's content: what, e.g.
+// "read aircraft", starts an error.
+func decodeAircraft(r io.Reader, what string) (*aircraftDoc, error) {
 	// One larger is ErrTooBig, rather than cut to broken XML.
-	b, err := fileio.ReadAtMost(f, maxAircraftFile)
+	b, err := fileio.ReadAtMost(r, maxAircraftFile)
 	if err != nil {
-		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 
 	// Also one in Windows-1252 or ISO-8859-1, declared, or in the ANSI
@@ -290,7 +348,7 @@ func readAircraft(dir fs.FS, name string) (*aircraftDoc, error) {
 
 	err = charset.DecodeXML(b, &a)
 	if err != nil {
-		return nil, fmt.Errorf("read aircraft %s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 
 	a.fromFile = true

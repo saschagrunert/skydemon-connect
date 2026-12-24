@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,9 +30,6 @@ const (
 	// defaultBaseURL is SimBrief's fetcher of a pilot's latest OFP, public,
 	// without a key, CONFIRMED: it answers an OFP with 200.
 	defaultBaseURL = "https://www.simbrief.com/api/xml.fetcher.php"
-	// allowedDomain is where the fetcher may redirect to: simbrief.com and
-	// its subdomains, over HTTPS only.
-	allowedDomain = "simbrief.com"
 	// successStatus is fetch.status of an OFP, CONFIRMED.
 	successStatus = "Success"
 	// errorPrefix starts fetch.status of a refusal, CONFIRMED, e.g.
@@ -57,6 +55,10 @@ func fetchURL(base string, u User, app string) string {
 
 	return base + "?" + query.Encode()
 }
+
+// LatestURL is where the latest OFP of u is, for app, see fetchURL: for a
+// web page, whose browser asks. It names u, so it is for no log.
+func LatestURL(u User, app string) string { return fetchURL(defaultBaseURL, u, app) }
 
 // apiStatus is the part of every answer that tells whether it holds an
 // OFP. CONFIRMED, also with fetch's userid, static_id and time, unused,
@@ -138,11 +140,10 @@ func refusedError(message string) error {
 // apiOFP is the part of an OFP that is used, of the many sections, e.g.
 // also weather and NOTAMs, which are left alone. CONFIRMED: SimBrief
 // makes its JSON from its XML, so numbers come as strings, and an empty
-// value as {}: see number and text. Unused, e.g.: general.route,
-// aircraft's name, and the fixes' stage. A SID's or STAR's
-// fixes, CONFIRMED wpts, flagged with is_sid_star "1" or reached via its
-// name, are left out of an IFR route but the SID's last, see procedures,
-// which tells them.
+// value as {}: see number and text. Unused, e.g.: general.route and
+// aircraft's name. A SID's or STAR's fixes, CONFIRMED wpts, flagged with
+// is_sid_star "1" or reached via its name, are left out of an IFR route
+// but the SID's last, see procedures, which tells them.
 type apiOFP struct {
 	apiStatus
 
@@ -156,21 +157,28 @@ type apiOFP struct {
 		Units text `json:"units"`
 		// TimeGenerated is when SimBrief made the OFP, in seconds since
 		// 1970 (Unix time), UNCONFIRMED: as SimBrief's examples have it.
-		TimeGenerated number `json:"time_generated"`
+		TimeGenerated instant `json:"time_generated"`
 	} `json:"params"`
 	// Times are the flight's times planned, in Unix time: sched_out off
 	// blocks, CONFIRMED as the Departure SimBrief's plan shows, in UTC,
-	// and sched_off the takeoff, 20 minutes later in that plan.
+	// and sched_off the takeoff, 20 minutes later in that plan; and
+	// est_time_enroute how long it is from the takeoff to the landing,
+	// UNCONFIRMED: as OFPs others published have it.
 	Times struct {
-		SchedOut number `json:"sched_out"`
-		SchedOff number `json:"sched_off"`
+		SchedOut   instant `json:"sched_out"`
+		SchedOff   instant `json:"sched_off"`
+		EstEnroute span    `json:"est_time_enroute"`
 	} `json:"times"`
-	// Fuel's plan_ramp is the block fuel planned, in Units, and taxi the
-	// part of it for taxiing, which SimBrief's takeoff weight is without,
-	// UNCONFIRMED.
+	// Fuel's plan_ramp is the block fuel planned, taxi the part of it for
+	// taxiing, which SimBrief's takeoff weight is without, enroute_burn
+	// what is burned from the takeoff to the landing, and max_tanks what
+	// the airframe's tanks hold, in Units, all UNCONFIRMED: the last two as
+	// OFPs others published have them.
 	Fuel struct {
-		PlanRamp number `json:"plan_ramp"`
-		Taxi     number `json:"taxi"`
+		PlanRamp    number `json:"plan_ramp"`
+		Taxi        number `json:"taxi"`
+		EnrouteBurn number `json:"enroute_burn"`
+		MaxTanks    number `json:"max_tanks"`
 	} `json:"fuel"`
 	Weights     apiWeights `json:"weights"`
 	Origin      apiAirport `json:"origin"`
@@ -221,9 +229,38 @@ type apiOFP struct {
 	// Navlog's fixes are CONFIRMED an array, the origin not among them,
 	// the destination the last; one fix alone, UNCONFIRMED, is taken
 	// too.
-	Navlog struct {
+	Navlog apiNavlog `json:"navlog"`
+}
+
+// apiNavlog holds the OFP's fixes: an object with them, as fix, or, in the
+// second form of SimBrief's JSON, json=v2, the array of them itself. The
+// app never asks for that one, but a pilot may have saved a plan so, as
+// OFPs others published show. It has its times as text, see instant and
+// span, and its alternates always as an array, see firstOf.
+type apiNavlog struct {
+	Fixes fixes
+}
+
+// UnmarshalJSON reads the fixes of either form; anything else has none.
+func (n *apiNavlog) UnmarshalJSON(b []byte) error {
+	*n = apiNavlog{}
+
+	if bytes.HasPrefix(bytes.TrimSpace(b), []byte("[")) {
+		return n.Fixes.UnmarshalJSON(b)
+	}
+
+	var object struct {
 		Fixes fixes `json:"fix"`
-	} `json:"navlog"`
+	}
+
+	err := json.Unmarshal(b, &object)
+	if !decodes(err) {
+		return fmt.Errorf("navlog: %w", err)
+	}
+
+	n.Fixes = object.Fixes
+
+	return nil
 }
 
 // apiWeights are the payload planned, in the OFP's units, UNCONFIRMED:
@@ -331,6 +368,12 @@ type apiFix struct {
 	Lat          number `json:"pos_lat"`
 	Lon          number `json:"pos_long"`
 	AltitudeFeet number `json:"altitude_feet"`
+	// Stage is CLB, CRZ or DSC, CONFIRMED, and FuelFlow the burn there of
+	// all engines, in the OFP's units an hour, UNCONFIRMED: as OFPs others
+	// published have it, where it is fuel_leg by time_leg, e.g. 23 kg for a
+	// C172 and 2,372 kg for an A320.
+	Stage    text   `json:"stage"`
+	FuelFlow number `json:"fuel_flow"`
 	// SIDStar is "1" for a fix of a SID or a STAR, and Via the airway
 	// it is reached by, e.g. DCT or UL984, of a procedure's fix its
 	// name, e.g. LAVAA5. CONFIRMED by a plan: the SID's fixes are
@@ -408,6 +451,50 @@ func (n *number) UnmarshalJSON(b []byte) error {
 	}
 
 	return nil
+}
+
+// instant is a time as a number, in Unix time, or as the text of json=v2,
+// see apiNavlog, e.g. "2026-06-20T14:00:00Z".
+type instant struct{ number }
+
+// UnmarshalJSON reads a time of either form; anything else is none.
+func (i *instant) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		at, err := time.Parse(time.RFC3339, strings.TrimSpace(s))
+		if err == nil {
+			i.number = number{v: float64(at.Unix()), ok: true}
+
+			return nil
+		}
+	}
+
+	return i.number.UnmarshalJSON(b)
+}
+
+// span is how long something takes, in seconds, as a number, or as the
+// text of json=v2, see apiNavlog, in hours, minutes and seconds, e.g.
+// "00:37:06".
+type span struct{ number }
+
+// clockTime matches a span's text.
+var clockTime = regexp.MustCompile(`^(\d{1,3}):([0-5]\d):([0-5]\d)$`)
+
+// UnmarshalJSON reads a span of either form; anything else is none.
+func (d *span) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		if m := clockTime.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
+			took, err := time.ParseDuration(m[1] + "h" + m[2] + "m" + m[3] + "s")
+			if err == nil {
+				d.number = number{v: took.Seconds(), ok: true}
+
+				return nil
+			}
+		}
+	}
+
+	return d.number.UnmarshalJSON(b)
 }
 
 // text is a string given as one or as a number; anything else, e.g. {}
@@ -503,10 +590,10 @@ var (
 // route of far more points than SkyDemon, or the route server, takes.
 const maxFixes = 1000
 
-// decodeOFP is the plan of an OFP's JSON, body: an error for a refusal,
+// DecodePlan is the plan of an OFP's JSON, body: an error for a refusal,
 // as SimBrief words it, for an answer that isn't an OFP, and for one
 // with a position that is missing or out of range.
-func decodeOFP(body []byte) (*Plan, error) {
+func DecodePlan(body []byte) (*Plan, error) {
 	var ofp apiOFP
 
 	// Read once, its status too: an OFP is some 300 KB.
@@ -584,8 +671,9 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 
 	p.FlightLevel = flightLevel(p.LevelFt, icaoLevel(string(ofp.ATC.Route)), ofp.Origin.TransAlt)
 	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
-	p.Generated = generated(ofp.Params.TimeGenerated)
+	p.Generated = generated(ofp.Params.TimeGenerated.number)
 	p.Departure = departure(ofp)
+	p.Enroute = enroute(ofp.Times.EstEnroute)
 	loadsOf(p, ofp)
 	alternateOf(p, ofp, destination)
 	p.Read = asRead(ofp, p)
@@ -643,11 +731,24 @@ func generated(t number) time.Time {
 // which SimBrief's plan shows as its Departure, else to take off,
 // sched_off, as generated reads them: the zero time without.
 func departure(ofp *apiOFP) time.Time {
-	if out := generated(ofp.Times.SchedOut); !out.IsZero() {
+	if out := generated(ofp.Times.SchedOut.number); !out.IsZero() {
 		return out
 	}
 
-	return generated(ofp.Times.SchedOff)
+	return generated(ofp.Times.SchedOff.number)
+}
+
+// longest is far longer than any flight.
+const longest = 48 * time.Hour
+
+// enroute is how long the flight is from takeoff to landing, of
+// est_time_enroute, d: 0 for none, or one longer than any.
+func enroute(d span) time.Duration {
+	if !d.ok || d.v <= 0 || d.v > longest.Seconds() {
+		return 0
+	}
+
+	return time.Duration(d.v) * time.Second
 }
 
 // errSameAirport is an alternate at the destination itself.
@@ -720,9 +821,9 @@ func asRead(ofp *apiOFP, p *Plan) string {
 			orNone(icaoLevel(string(ofp.ATC.Route))) + ", trans_alt " +
 			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
 			numText(ofp.General.CruiseTAS) + " kt",
-		"time_generated " + madeText(ofp.Params.TimeGenerated, p.Generated),
-		"sched_out " + numText(ofp.Times.SchedOut) + ", sched_off " +
-			numText(ofp.Times.SchedOff) + departureText(p.Departure),
+		"time_generated " + madeText(ofp.Params.TimeGenerated.number, p.Generated),
+		"sched_out " + numText(ofp.Times.SchedOut.number) + ", sched_off " +
+			numText(ofp.Times.SchedOff.number) + departureText(p.Departure),
 		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
 			orNone(proc.STAR) + " via " + orNone(proc.Via),
 		alternateRead(ofp, p),

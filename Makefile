@@ -114,15 +114,32 @@ SDK_DIR := $(BUILD_DIR)/sdk-$(SDK_VERSION)
 # places.bin.gz, which SkyDemonConnect logs, and prints it in the build's
 # log. The file is made anew when its generator or format changes: when a
 # Go file of genplaces, or of a package of the module it imports, does, as
-# go list tells, relative to the checkout. It is asked only as make looks
-# at $(PLACES), see .SECONDEXPANSION below, as it may take a moment.
+# go_sources has go list tell, relative to the checkout. It is asked only
+# as make looks at $(PLACES), see .SECONDEXPANSION below, as it may take a
+# moment.
 GEONAMES_URL = https://download.geonames.org/export/dump/cities500.zip
 GEONAMES_ZIP := $(BUILD_DIR)/cities500.zip
 PLACES := $(BUILD_DIR)/places.bin.gz
-PLACES_SOURCES = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
+PLACES_SOURCES = $(call go_sources,./internal/places/genplaces)
+go_sources = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
 	GOTOOLCHAIN=$(GOTOOLCHAIN) GOWORK=off $(HOST_GO) list -deps \
 	-f '{{if not .Standard}}{{range .GoFiles}}{{$$.ImportPath}}/{{.}} {{end}}{{end}}' \
-	./internal/places/genplaces))
+	$(1)))
+
+# The Go part of the planner's page, with Go's script to run it, see
+# web-wasm, and the airports, see web-airports.
+PLANNER_WASM := $(BUILD_DIR)/planner.wasm
+WASM_EXEC := $(BUILD_DIR)/wasm_exec.js
+WEB_AIRPORTS := $(BUILD_DIR)/airports.txt
+
+# OurAirports' lists of airfields and radio aids, in the public domain,
+# which name the points of SkyDemon's routes on the planner's page, see
+# genairports. They change each day, as GeoNames' places do, so there is no
+# checksum to pin either: genairports prints theirs.
+OURAIRPORTS_URL = https://raw.githubusercontent.com/davidmegginson/ourairports-data/main
+OURAIRPORTS_AIRPORTS := $(BUILD_DIR)/ourairports-airports.csv
+OURAIRPORTS_NAVAIDS := $(BUILD_DIR)/ourairports-navaids.csv
+WEB_AIRPORTS_SOURCES = $(call go_sources,./internal/webplan/genairports)
 
 # No build ID: it hashes the compiler's identity too, which for a release
 # is its version string, but which a distribution's build of that release
@@ -139,6 +156,8 @@ LDFLAGS := -s -w -H windowsgui -buildid= -X main.version=$(VERSION)
 # one given here doesn't override go env -w, so a build refuses either,
 # before it builds anything: see check_go_env.
 WINDOWS_GO := GOOS=windows GOARCH=amd64 GOAMD64=v1 GOFIPS140=off CGO_ENABLED=0 $(GO)
+# The Go part of the planner's page is built alike, for browsers.
+WASM_GO := GOOS=js GOARCH=wasm GOWASM= GOFIPS140=off CGO_ENABLED=0 $(GO)
 # check_go_env fails unless go $(1) sees neither GOFLAGS nor GOEXPERIMENT.
 # A toolchain built with a default GOEXPERIMENT shows it always.
 check_go_env = set="$$($(1) env GOFLAGS GOEXPERIMENT)" && \
@@ -332,6 +351,29 @@ $(PLACES): $$(PLACES_SOURCES)
 	$(HOST_GO) run ./internal/places/genplaces $(GEONAMES_ZIP) $@
 	rm -f $(GEONAMES_ZIP)
 
+# With the script of the same Go that starts it: another Go's may not fit.
+# cp -f, as Go's module cache, where it may be of, has it read-only. A
+# package that brings net/http with it would make it twice as large.
+.PHONY: web-wasm
+web-wasm: ## Build the Go part of the planner's page, build/planner.wasm
+	@$(call check_go_env,$(WASM_GO))
+	@! $(WASM_GO) list -deps ./cmd/web | grep -qx net/http || \
+		{ echo "ERROR: net/http is in the page's binary, see go list -deps of cmd/web" >&2; exit 1; }
+	@mkdir -p $(BUILD_DIR)
+	$(WASM_GO) build -trimpath -buildvcs=false \
+		-ldflags "$(filter-out -H windowsgui,$(LDFLAGS))" -o $(PLANNER_WASM) ./cmd/web
+	cp -f "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" $(WASM_EXEC)
+
+.PHONY: web-airports
+web-airports: $(WEB_AIRPORTS) ## Make the airports of the planner's page, build/airports.txt (needs curl)
+
+$(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES)
+	@command -v curl >/dev/null || { echo "ERROR: make web-airports needs curl" >&2; exit 1; }
+	@mkdir -p $(BUILD_DIR)
+	curl -sSfL --retry 3 -o $(OURAIRPORTS_AIRPORTS) "$(OURAIRPORTS_URL)/airports.csv"
+	curl -sSfL --retry 3 -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
+	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) $@
+
 .PHONY: verify-version
 # A host build with the exe's own LDFLAGS, but -H windowsgui, which only
 # a Windows binary takes: go version -m can't check the exe itself, since
@@ -379,8 +421,9 @@ RACE ?= -race
 # after test-go it compiles nothing anew.
 GO_TEST_BUILD = $(RACE) -coverpkg=./... -covermode=atomic
 
+# Without test-wasm on Windows, whose paths Go's script for node can't take.
 .PHONY: test
-test: test-js test-go ## Run test-js, then test-go
+test: test-js $(if $(filter windows,$(HOST_OS)),,test-wasm) test-go ## Run test-js, test-wasm (not on Windows), then test-go
 
 .PHONY: test-go
 # ci.yml's test jobs run it on Linux and, in Git Bash, on Windows; its js
@@ -470,17 +513,46 @@ test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simula
 test-sim: ## Fly the simulated flights against the real route server (needs node and what test-go needs, not on Windows)
 	SIMTEST_REQUIRED=1 $(GO) test $(GO_TEST_BUILD) -count=1 -timeout 5m -v ./internal/plugin/simtest
 
+# The planner's Go part as its page runs it, as WebAssembly: its tests, by
+# Go's own script for node, each in its package's folder, as go test runs
+# them. They are built into BUILD_DIR, so that NODE may be the node image's,
+# which sees only the checkout. The environment is emptied before, as Go's
+# script passes it on and takes some 12 KB of it at most. Then the scripts
+# of WASM_JS_TESTS ask planner.wasm itself what the page asks it, and
+# compare its answers with web/planner.d.ts.
+WASM_TESTS = internal/webplan cmd/web
+WASM_TEST_DIR := $(BUILD_DIR)/wasm-test
+WASM_JS_TESTS = $(sort $(wildcard cmd/web/jstest/*.test.js))
+
+.PHONY: test-wasm
+test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in node, and try what the page gets of it (not on Windows)
+	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(subst make test-js,make test-wasm,$(NO_NODE))" >&2; exit 1; }
+	@mkdir -p $(WASM_TEST_DIR)
+	cp -f "$$($(GO) env GOROOT)"/lib/wasm/wasm_exec*.js $(WASM_TEST_DIR)/
+	@set -e; for dir in $(WASM_TESTS); do \
+		echo "GOOS=js GOARCH=wasm go test ./$$dir"; \
+		$(WASM_GO) test -c -o $(WASM_TEST_DIR)/test.wasm "./$$dir"; \
+		$(NODE) --stack-size=8192 \
+			--import "data:text/javascript,process.chdir('$$dir');process.env={}" \
+			$(WASM_TEST_DIR)/wasm_exec_node.js ../../$(WASM_TEST_DIR)/test.wasm \
+			-test.shuffle=on -test.timeout=5m; \
+	done
+	$(if $(WASM_JS_TESTS),,$(error no JavaScript tests found in cmd/web/jstest))
+	$(NODE) --test --test-timeout=$(JS_TEST_TIMEOUT) $(WASM_JS_TESTS)
+
 .PHONY: demo
 demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)
 	$(HOST_GO) run ./cmd/skydemon-connect -demo -console
 
+# cmd/web is built for browsers alone, so it is linted for them, too.
 .PHONY: lint
-lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Run golangci-lint for the host and for Windows
+lint: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Run golangci-lint for the host, for Windows and, of cmd/web, for browsers
 	@set -e; for target in $(LINT_TARGETS); do \
 		goos=$${target%/*}; goarch=$${target#*/}; \
 		echo "GOOS=$$goos GOARCH=$$goarch golangci-lint run"; \
 		GOOS=$$goos GOARCH=$$goarch $(GOLANGCI_LINT) run ./...; \
 	done
+	GOOS=js GOARCH=wasm $(GOLANGCI_LINT) run ./cmd/web
 
 # The golangci-lint make lint runs, downloaded, checked and unpacked
 # unless given from outside, and its formatters' check of the checkout,
@@ -546,7 +618,7 @@ prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
 PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
 ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest \
-	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page
+	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page cmd/web
 TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
 
 .PHONY: verify-format
@@ -559,7 +631,7 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 
 # ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js
-lint-js: ## Check the plugin's JavaScript, its tests, its simulated flights and the screenshots' scripts with ESLint (needs podman or CONTAINER_RUNTIME=docker)
+lint-js: ## Check the plugin's JavaScript, its tests, its simulated flights, the screenshots' scripts and the planner's tests in node with ESLint (needs podman or CONTAINER_RUNTIME=docker)
 	$(call JS_TOOL,eslint) $(ESLINT_ARGS)
 
 # tsc checks the plugin's scripts against the typings of the MSFS SDK's

@@ -125,7 +125,7 @@ func writeRoute(b *bytes.Buffer, element string, r *Route) {
 	start := r.Points[0]
 	b.WriteString(`  <` + element + ` CourseType="` + courseType + `" Start="` +
 		Position(start.Lat, start.Lon) + `" StartType="` + Attr(start.Type) + `" Level="` +
-		levelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
+		LevelAttr(r.LevelFt, r.FlightLevel) + `"` + cruiseProfile(r.CruiseProfile) +
 		departure(r.Departure) + ` Rules="` + rules + `"` + plannedFuel(r.Loads) + ">\n")
 
 	writeLegs(b, "RhumbLineRoute", r, r.Points[1:])
@@ -139,7 +139,7 @@ func writeLegs(b *bytes.Buffer, element string, r *Route, points []Point) {
 	for _, pt := range points {
 		level := levelRoute
 		if pt.LevelFt != 0 && (pt.LevelFt != r.LevelFt || pt.FlightLevel != r.FlightLevel) {
-			level = levelAttr(pt.LevelFt, pt.FlightLevel)
+			level = LevelAttr(pt.LevelFt, pt.FlightLevel)
 		}
 
 		b.WriteString(`    <` + element + ` To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
@@ -251,10 +251,11 @@ func fromFileTime(attr string) time.Time {
 		wall.Second(), 0, fileTimeZone())
 }
 
-// levelAttr is a level of ft feet as SkyDemon writes it: in feet, e.g.
+// LevelAttr is a level of ft feet as SkyDemon writes it: in feet, e.g.
 // 2300, or with flightLevel as one, e.g. FL55 for 5500. One between
 // flight levels, e.g. 5550, stays in feet rather than be rounded.
-func levelAttr(ft int, flightLevel bool) string {
+// ParseLevel reads it.
+func LevelAttr(ft int, flightLevel bool) string {
 	if flightLevel && ft > 0 && ft%feetPerFlightLevel == 0 {
 		return "FL" + strconv.Itoa(ft/feetPerFlightLevel)
 	}

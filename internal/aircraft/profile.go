@@ -15,7 +15,14 @@ import (
 // sim doesn't know is a placeholder or a default, see the constants
 // below; the lever arms are all 0 and the envelope empty, so that weight
 // and balance shows nothing a pilot could take for the aircraft's.
+//
+// With OfPlan it is of the aircraft of a SimBrief plan instead, see
+// internal/webplan: its fuel is by mass, in kg wherever it is in litres
+// here, as SimBrief tells no density, and SkyDemon shows it in pounds with
+// Pounds. What the plan doesn't tell is 0, for the pilot to fill in.
 type Profile struct {
+	OfPlan, Pounds bool
+
 	Name, Registration, Type string
 	// FuelType is SkyDemon's, AvGas100LL or JetA, and fuelWhy why.
 	FuelType string
@@ -115,9 +122,10 @@ const (
 	// cruise altitude is often below the ceiling.
 	minCeilingFt = 10000
 	// cruiseName names the one cruise profile, measuredName one of levels
-	// measured, see SetMeasured.
+	// measured, see SetMeasured, and planName that of a SimBrief plan.
 	cruiseName   = "MSFS estimate"
 	measuredName = "MSFS measured"
+	planName     = "SimBrief"
 	// levelStepFt is what the cruise profile's level is rounded to.
 	levelStepFt = 100
 	// minCruiseFt: a design cruise altitude below is taken as none.
@@ -241,7 +249,8 @@ const crlf = "\r\n"
 // XML is p as SkyDemon's .aircraft: UTF-8 with a byte order mark, the
 // attributes in SkyDemon's order, as in its own files, fuel in litres
 // with FuelMeasurementVolumeType="USGallons", as SkyDemon stores fuel in
-// litres whichever unit it shows. Lever arms are 0, the envelope empty.
+// litres whichever unit it shows, or in kg by mass, see Profile. Lever arms
+// are 0, the envelope empty.
 func (p *Profile) XML() []byte {
 	var b bytes.Buffer
 
@@ -274,6 +283,8 @@ func (p *Profile) attrs() [][2]string {
 		hexCode = noHexCode
 	}
 
+	fuel := p.fuel()
+
 	return [][2]string{
 		{"AirframeType", "Aeroplane"},
 		{"MinimumRunwayLengthMetres", "0"},
@@ -283,11 +294,11 @@ func (p *Profile) attrs() [][2]string {
 		{"BRS", "False"},
 		{"FuelType", p.FuelType},
 		{"AlternateFuelType", "None"},
-		{"FuelMeasurementType", "Volume"},
+		{"FuelMeasurementType", fuel.measured},
 		{"FuelMeasurementVolumeType", "USGallons"},
-		{"FuelMeasurementMassType", "Kilograms"},
-		{"TaxiFuel", six(taxiGal * litresPerGal)},
-		{"LandingFuel", six(landingGal * litresPerGal)},
+		{"FuelMeasurementMassType", fuel.mass},
+		{"TaxiFuel", six(fuel.taxi)},
+		{"LandingFuel", six(fuel.landing)},
 		{"FinalReserveMinutes", "0"},
 		{"MaxFuel", six(p.fuelCapacity())},
 		{"WeightBalanceType", "Standard"},
@@ -317,32 +328,47 @@ func (p *Profile) attrs() [][2]string {
 	}
 }
 
-// writeProfiles writes the climb, descent and cruise profiles: see the
-// constants. The cruise's airspeed is true, a descent's in SkyDemon
-// indicated: that of the cruise at its level.
-func (p *Profile) writeProfiles(b *bytes.Buffer) {
-	climbBurn := six(p.CruiseBurnL * climbBurnFactor)
+// fuelAttrs is how a profile's fuel is measured, by volume or mass, and the
+// unit of that, and the fuel for taxiing and after the landing.
+type fuelAttrs struct {
+	measured, mass string
+	taxi, landing  float64
+}
 
+// fuel is p's.
+func (p *Profile) fuel() fuelAttrs {
+	out := fuelAttrs{
+		measured: "Volume", mass: "Kilograms",
+		taxi: taxiGal * litresPerGal, landing: landingGal * litresPerGal,
+	}
+	if p.OfPlan {
+		out = fuelAttrs{measured: "Mass", mass: out.mass}
+	}
+
+	if p.Pounds {
+		out.mass = "Pounds"
+	}
+
+	return out
+}
+
+// writeProfiles writes the climb, descent and cruise profiles.
+func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	name, levels := measuredName, p.measured
 	if len(levels) == 0 {
 		name = cruiseName
+		if p.OfPlan {
+			name = planName
+		}
+
 		levels = []Level{{
 			AltFt: float64(p.CruiseLevelFt), Kt: p.CruiseKt, GPH: p.CruiseBurnL / litresPerGal,
 		}}
 	}
 
-	b.WriteString("  <ClimbProfile")
-	attr(b, "FpmSL", six(climbFpm))
-	attr(b, "FpmSC", six(climbFpmCeiling))
-	attr(b, "IndicatedAirspeed", six(p.ClimbKt))
-	attr(b, "FuelBurnSL", climbBurn)
-	attr(b, "FuelBurnSC", climbBurn)
-	b.WriteString(" />" + crlf + "  <DescentProfile")
-	attr(b, "Fpm", six(-descentFpm))
-	attr(b, "IndicatedAirspeed", six(p.CruiseKt/
-		(1+flightplan.TASPerFoot*float64(p.CruiseLevelFt))))
-	attr(b, "FuelBurn", six(p.CruiseBurnL))
-	b.WriteString(" />" + crlf + "  <CruiseProfiles>" + crlf + "    <CruiseProfile")
+	p.writeSlopes(b)
+
+	b.WriteString("  <CruiseProfiles>" + crlf + "    <CruiseProfile")
 	attr(b, "Name", name)
 	attr(b, "AirspeedType", "True")
 	attr(b, "FuelBurn", six(p.CruiseBurnL))
@@ -361,8 +387,38 @@ func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	b.WriteString("    </CruiseProfile>" + crlf + "  </CruiseProfiles>" + crlf)
 }
 
-// writeLoadingPoints writes the tanks, full of usable fuel, and the
-// seats and holds, at their weights now, every lever arm 0.
+// writeSlopes writes the climb and descent profiles: see the constants, or
+// all 0, which SkyDemon counts none of. The cruise's airspeed is true, a
+// descent's in SkyDemon indicated: that of the cruise at its level.
+func (p *Profile) writeSlopes(b *bytes.Buffer) {
+	climb := [...]float64{
+		climbFpm, climbFpmCeiling, p.ClimbKt, p.CruiseBurnL * climbBurnFactor,
+	}
+	descent := [...]float64{
+		-descentFpm, p.CruiseKt / (1 + flightplan.TASPerFoot*float64(p.CruiseLevelFt)),
+		p.CruiseBurnL,
+	}
+
+	if p.OfPlan {
+		clear(climb[:])
+		clear(descent[:])
+	}
+
+	b.WriteString("  <ClimbProfile")
+	attr(b, "FpmSL", six(climb[0]))
+	attr(b, "FpmSC", six(climb[1]))
+	attr(b, "IndicatedAirspeed", six(climb[2]))
+	attr(b, "FuelBurnSL", six(climb[3]))
+	attr(b, "FuelBurnSC", six(climb[3]))
+	b.WriteString(" />" + crlf + "  <DescentProfile")
+	attr(b, "Fpm", six(descent[0]))
+	attr(b, "IndicatedAirspeed", six(descent[1]))
+	attr(b, "FuelBurn", six(descent[2]))
+	b.WriteString(" />" + crlf)
+}
+
+// writeLoadingPoints writes the tanks, full of usable fuel, or empty with
+// OfPlan, and the seats and holds, at their weights now, every lever arm 0.
 func (p *Profile) writeLoadingPoints(b *bytes.Buffer) {
 	b.WriteString("  <LoadingPoints>" + crlf)
 
@@ -374,7 +430,13 @@ func (p *Profile) writeLoadingPoints(b *bytes.Buffer) {
 		// Of the values as written, so that the default isn't 0.01 L
 		// above the usable fuel SkyDemon works out of them.
 		capacity, unusable := cents(t.CapacityL), cents(t.UnusableL)
-		attr(b, "DefaultValue", two(capacity-unusable))
+
+		usual := capacity - unusable
+		if p.OfPlan {
+			usual = 0
+		}
+
+		attr(b, "DefaultValue", two(usual))
 		attr(b, "Capacity", two(capacity))
 		attr(b, "Unusable", two(unusable))
 		b.WriteString(" />" + crlf)

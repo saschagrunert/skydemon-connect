@@ -122,13 +122,14 @@ func (r seenRecord) holding(noted seenRecord) seenRecord {
 }
 
 // made reports whether plan is likely made from the page r opened, within
-// staleAfter: an end the page got none for, e.g. a farm strip's, may be
-// any, but not both, which would be any plan.
+// simbrief.StaleAfter: an end the page got none for, e.g. a farm strip's,
+// may be any, but not both, which would be any plan.
 func (r sentRoute) made(plan *simbrief.Plan) bool {
 	after := plan.Generated.Sub(time.Unix(r.Opened, 0))
 	same := func(sent, planned string) bool { return sent == "" || strings.EqualFold(sent, planned) }
 
-	return r.Departure+r.Destination != "" && after >= -clockSkew && after <= staleAfter &&
+	return r.Departure+r.Destination != "" &&
+		after >= -simbrief.ClockSkew && after <= simbrief.StaleAfter &&
 		same(r.Departure, plan.Origin) && same(r.Destination, plan.Destination)
 }
 
@@ -339,7 +340,8 @@ func (s *Import) consider(ctx context.Context, plan *simbrief.Plan, u simbrief.U
 			return fmt.Errorf("%w (%w)", importError(noFolderText), err)
 		}
 
-		saved, err := simbrief.NewestRoute(dir, RecordFile(s.appDir), s.clock().Add(clockSkew))
+		saved, err := simbrief.NewestRoute(dir, RecordFile(s.appDir),
+			s.clock().Add(simbrief.ClockSkew))
 		if err != nil {
 			return importError(s.saveFailedText(err, dir))
 		}
@@ -363,11 +365,11 @@ func (s *Import) consider(ctx context.Context, plan *simbrief.Plan, u simbrief.U
 }
 
 // leftOut is why plan isn't imported by itself, whatever the pilot saved,
-// "" for none: made long ago, see plannedAhead, or from one of sent, the
-// pilot's own routes.
+// "" for none: made long ago, see simbrief.Plan.Stale, or it doesn't say
+// when, or from one of sent, the pilot's own routes.
 func (s *Import) leftOut(plan *simbrief.Plan, sent []sentRoute) string {
 	switch {
-	case s.clock().Sub(plan.Generated) > staleAfter && !s.plannedAhead(plan):
+	case plan.Generated.IsZero() || plan.Stale(s.clock()):
 		return "it is more than 12 hours old"
 	case slices.ContainsFunc(sent, func(r sentRoute) bool { return r.made(plan) }):
 		return ownWhy

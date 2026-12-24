@@ -1,0 +1,72 @@
+// Package webplan is what the planner's page knows and works out: it opens
+// a pilot's SkyDemon files and SimBrief plans, compares altitudes, powers,
+// routes and aircraft, and makes the files and links the page hands over.
+// cmd/web makes it the page's one function, as WebAssembly.
+//
+// It is given bytes and gives JSON, or a file's bytes: it has no network,
+// no file system and no clock, and it imports nothing of the browser's, so
+// that its tests run as any other package's. A call that needs the time
+// gets it as an argument. The page draws and stores, and works out nothing
+// itself.
+//
+// web/planner.d.ts is the contract with the page and says what each field
+// is; contract.go has the same types here, compared by TestContract. A
+// Planner holds the open files and the kept aircraft, and Planner.Call
+// answers a call by its name, see calls in call.go. session.go has what is
+// open: files, their routes and aircraft, and the flights these make.
+//
+// # Where what is
+//
+//   - Opening: files.go tells a file by its content and reads it, flights.go
+//     groups the routes to flights and trips, keep.go keeps aircraft, and
+//     hangar.go shows them to flightplan as SkyDemon's folder of them.
+//     simbrief.go asks SimBrief and takes its answer, simbriefxml.go one
+//     saved as XML, and simbriefroute.go makes the route of it. airports.go
+//     has the names of places.
+//   - The sums: pick.go says what a flight's picks are and what route they
+//     make, loads.go what is aboard, legs and names of points are in
+//     points.go, and flight.go flies it, in altitudes of levels.go and with
+//     a power of cruise.go. sums.go rounds and weighs that, in units.go's
+//     units, for plan.go, choices.go and trip.go; notes.go tells what the
+//     figures don't.
+//   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
+//     with only the picked values replaced: document.go and outline.go know
+//     where in it these are, change.go replaces them and compares what comes
+//     out, names.go names it. simbrieflink.go fills in SimBrief's page.
+//   - The aircraft's page: aircraft.go compares SkyDemon's with SimBrief's,
+//     starter.go makes one for SkyDemon of SimBrief's, and values.go has the
+//     values both tell of.
+//
+// # How it counts
+//
+// In still air. The climb's rate falls evenly from sea level to the
+// ceiling, and so does its burn, and it ends there: an altitude above is
+// flown at the ceiling. Indicated airspeeds are made true by
+// flightplan.TASPerFoot. The climb starts at the departure's elevation,
+// the descent ends 1,000 ft above the destination's, and the time from
+// there to the ground isn't counted. Between two legs the altitude changes
+// where SkyDemon's LevelChange has it: before the leg starts, or from its
+// start on, see leg. Cruise is by the profile at the altitude, as
+// flightplan has it. An aircraft without climb or descent
+// figures has none counted, and a note says so: none are made up.
+//
+// Fuel is counted as the EFB app counts it, see docs/rules.md: what the
+// tanks hold less what of all of them can't be used, also of an empty one,
+// then less what taxiing takes, which each flight of a trip does. The flight
+// itself starts with the takeoff, and so does its time.
+//
+// Distances and tracks are those of rhumb lines, as the EFB app's pilot log
+// has them: SkyDemon's legs are RhumbLineRoutes.
+//
+// # Test data and the example
+//
+// testdata/golden.json has flights with the figures worked out for the
+// page's design by another program of the same model: the same inputs must
+// give the same figures. They start with the takeoff, on what is usable
+// then, and their airspeeds are rounded half up, as the EFB app's are.
+// testdata/answers.txt is what the page's calls answer of the example and
+// of SimBrief plans: go test -update writes it anew. testdata/example has
+// made-up files of golden.json's first flights, EDKB-EDFE by three routes
+// and the way back, their aircraft and their airports. They are the page's
+// example too: make web copies them to example/ beside the page.
+package webplan

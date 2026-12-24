@@ -505,3 +505,25 @@ func TestDistanceText(t *testing.T) {
 		}
 	}
 }
+
+// A line along a parallel, one across 180° east, one due south, and one of
+// no length.
+func TestRhumbLine(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		lat1, lon1, lat2, lon2 float64
+		nm, track              float64
+	}{
+		{0, 1, 0, 0, 60.04, 270},
+		{60, 179.5, 60, -179.5, 30.02, 90},
+		{50, 8, 49, 8, 60.04, 180},
+		{50, 8, 50, 8, 0, 0},
+	} {
+		m, track := position.RhumbLine(tc.lat1, tc.lon1, tc.lat2, tc.lon2)
+		if nm := m / position.MetersPerNM; math.Abs(nm-tc.nm) > 0.005 ||
+			position.RoundAngle(track, 2) != tc.track {
+			t.Errorf("%+v: %.3f NM, %.3f°", tc, nm, track)
+		}
+	}
+}

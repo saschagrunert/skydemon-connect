@@ -178,52 +178,16 @@ func countText(n int, what string) string {
 	return strconv.Itoa(n) + " " + what + "s"
 }
 
-// staleAfter is how old a plan is warned of, see check: older than a
-// flight planned for the same day. A plan made longer ago, but within
-// maxPlannedAhead, whose off-block time is ahead within maxPlannedAhead,
-// or passed within departedFor, e.g. planned the evening before, isn't:
-// see Import.plannedAhead.
-const (
-	staleAfter      = 12 * time.Hour
-	maxPlannedAhead = 36 * time.Hour
-	departedFor     = 2 * time.Hour
-)
-
-// clockSkew is how far SimBrief's clock may be off the PC's: added to how
-// far ahead or back a plan's times count, see Import.plannedAhead, and a
-// route's, see Import.newestCruise.
-const clockSkew = 5 * time.Minute
-
-// plannedAhead reports whether plan, made more than staleAfter ago, is
-// all the same likely the one flown, as planned ahead, e.g. the evening
-// before: made within maxPlannedAhead, and its off-block time, see
-// departsSoon, still ahead, or passed within departedFor. clockSkew is
-// added to both.
-func (s *Import) plannedAhead(plan *simbrief.Plan) bool {
-	return s.clock().Sub(plan.Generated) <= maxPlannedAhead+clockSkew && s.departsSoon(plan)
-}
-
-// departsSoon reports whether plan's off-block time, see
-// simbrief.Plan.Departure, is ahead within maxPlannedAhead, or passed
-// within departedFor, each and clockSkew: not without one.
-func (s *Import) departsSoon(plan *simbrief.Plan) bool {
-	since := s.clock().Sub(plan.Departure)
-
-	return !plan.Departure.IsZero() && since <= departedFor+clockSkew &&
-		-since <= maxPlannedAhead+clockSkew
-}
-
 // check warns of a plan that may not be the one the pilot means to fly,
-// though it is saved all the same: one SimBrief made more than staleAfter
-// ago, but for one planned ahead, see plannedAhead, or one whose
-// departure is more than routeserver.NearStartNM from the sim's aircraft
-// on the ground, as the route server has it, as for a route's start; ""
-// for none.
+// though it is saved all the same: one SimBrief made more than
+// simbrief.StaleAfter ago, but for one planned ahead, see
+// simbrief.Plan.Stale, or one whose departure is more than
+// routeserver.NearStartNM from the sim's aircraft on the ground, as the
+// route server has it, as for a route's start; "" for none.
 func (s *Import) check(plan *simbrief.Plan) string {
 	var why []string
 
-	if !plan.Generated.IsZero() && s.clock().Sub(plan.Generated) > staleAfter &&
-		!s.plannedAhead(plan) {
+	if plan.Stale(s.clock()) {
 		why = append(why, "it is more than 12 hours old")
 	}
 

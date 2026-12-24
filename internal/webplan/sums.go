@@ -1,0 +1,357 @@
+package webplan
+
+import (
+	"cmp"
+	"math"
+	"slices"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
+)
+
+// pathDecimals is how fine the numbers of a path are, of a NM, a minute or
+// a unit of fuel: far finer than drawn, and short in the JSON.
+const pathDecimals = 1e4
+
+// sums are the figures of a flight as picked, as they are shown: fuel in
+// the flight's unit, to a tenth.
+type sums struct {
+	Pick *pick
+	// Levels are the altitudes of the legs, in Units, NM how far each point
+	// is from the start and Tracks those of the legs to them, see
+	// planned.lengths.
+	Levels     []int
+	Units      []LevelUnit
+	NM, Tracks []float64
+	// Flown is the flight, its fuel in the unit SkyDemon saves, PerSaved
+	// of the flight's each. It is nil without a known aircraft, and so all
+	// below is 0.
+	Flown    *flown
+	PerSaved float64
+	// Limit is why the flight doesn't get to its highest altitude, nil
+	// where it does.
+	Limit *Limit
+
+	// Fueled is whether it is known what is in the tanks, see pick.fueled:
+	// without it Tanks, Usable, Left and LeftMin are 0.
+	Fueled bool
+	// Usable less Taxi and Trip is Left, as in the EFB app: the flight
+	// starts with the takeoff, on what taxiing has left.
+	Tanks, Usable, Taxi, Trip, Left float64
+	// Climb, Cruise and Descent add up to Trip.
+	Climb, Cruise, Descent float64
+	Minutes, LeftMin       int
+	// Kt is the true airspeed in cruise at cruiseFt and Burn the burn an
+	// hour there.
+	Kt   int
+	Burn float64
+	// Weight is nil where the aircraft has no empty weight, its fuel no
+	// known density, or nobody knows how much of it there is.
+	Weight *Weight
+}
+
+// sumsOf works out the flight picked.
+func sumsOf(picked *pick) (*sums, error) {
+	s := &sums{Pick: picked}
+	s.Levels, s.Units = picked.levels()
+	s.NM, s.Tracks = picked.Route.lengths()
+
+	if picked.Cruise == nil {
+		return s, nil
+	}
+
+	legs := make([]leg, len(s.Levels))
+	for i := range legs {
+		legs[i] = leg{
+			NM:        s.NM[i+1] - s.NM[i],
+			LevelFt:   s.Levels[i],
+			FromStart: picked.Route.Route.Points[i+1].LevelAtEnd,
+		}
+	}
+
+	perf := picked.performance()
+	from, dest := elevations(picked.Flight)
+
+	var err error
+
+	s.Flown, err = flyLegs(legs, from, dest, &perf)
+	if err != nil {
+		return nil, err
+	}
+
+	if !s.Flown.Reached {
+		s.Limit, err = s.limit(from, dest, &perf)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	s.PerSaved = unitsPerSaved(picked.Craft.Plane, picked.Flight.Head.FuelUnit)
+	s.round()
+	s.weigh()
+
+	return s, nil
+}
+
+// limit is why s, which doesn't get to its highest altitude, doesn't: only
+// for its legs where a flight of one leg all the way, between the elevations
+// from and dest, gets there.
+func (s *sums) limit(from, dest int, perf *route.Performance) (*Limit, error) {
+	highest := slices.Max(s.Levels)
+	if float64(highest) > s.Flown.MostFt {
+		return new(LimitCeiling), nil
+	}
+
+	one, err := flyLegs(
+		[]leg{{NM: s.NM[len(s.NM)-1], LevelFt: highest, FromStart: true}}, from, dest, perf)
+	if err != nil {
+		return nil, err
+	}
+
+	if one.Reached {
+		return new(LimitLeg), nil
+	}
+
+	return new(LimitDistance), nil
+}
+
+// round fills in the figures of s.Flown as they are shown. Each part of a
+// sum is rounded so that they add up: what is left by what is usable, taxied
+// and burned as shown, and the cruise, else the climb, by the rest of the
+// trip.
+func (s *sums) round() {
+	picked, end := s.Pick, s.Flown.end()
+
+	cruiseFt := s.cruiseFt()
+	kt, _ := picked.Cruise.TrueAirspeedAt(cruiseFt)
+	entry, _ := picked.Cruise.CruiseAt(cruiseFt)
+	s.Kt, s.Burn = whole(kt), entry.Burn*s.PerSaved
+
+	s.Minutes = minutes(end)
+	s.Taxi, s.Trip = tenth(picked.taxi()*s.PerSaved), s.burned(end)
+	s.Climb, s.Cruise, s.Descent = split(s.path(), s.Trip)
+
+	s.Fueled = picked.fueled()
+	if !s.Fueled {
+		return
+	}
+
+	tanks, usable := picked.fuel()
+	s.Tanks, s.Usable = tenth(tanks*s.PerSaved), tenth(usable*s.PerSaved)
+	s.Left = tenth(s.Usable - s.Taxi - s.Trip)
+	s.LeftMin = lasting(s.Left, usable-picked.taxi()-end.Fuel, entry.Burn)
+}
+
+// lasting is how many minutes fuel lasts at a burn an hour, below 0 for what
+// is missing: never the other way than left, which is the fuel as shown.
+func lasting(left, fuel, burn float64) int {
+	minutes := whole(fuel / burn * minutesPerHour)
+	if left < 0 {
+		return min(minutes, 0)
+	}
+
+	return max(minutes, 0)
+}
+
+// cruiseFt is the altitude whose airspeed and burn stand for the cruise,
+// also of what is left: the planned one, as in the EFB app's endurance, see
+// planned.level, or the top of a flight that doesn't get there.
+func (s *sums) cruiseFt() int {
+	own, _ := s.Pick.Route.level()
+
+	return min(cmp.Or(s.Pick.LevelFt, own, slices.Max(s.Levels)), whole(s.Flown.TopFt))
+}
+
+// atTakeoff is the usable fuel at the takeoff, and leftAt what of it is left
+// at a place, both as shown.
+func (s *sums) atTakeoff() float64 { return tenth(s.Usable - s.Taxi) }
+
+func (s *sums) leftAt(at PathPoint) float64 { return tenth(s.Usable - s.Taxi - s.burned(at)) }
+
+// split is what of the trip fuel the climb, the cruise and the descent of a
+// path burn, as the drawing splits its line: each rounded, and the cruise
+// takes the rest, or the first of the others without any.
+func split(path []PathPoint, trip float64) (float64, float64, float64) {
+	parts := map[Phase]float64{}
+	for i := range path[1:] {
+		parts[path[i+1].Phase] += path[i+1].Fuel - path[i].Fuel
+	}
+
+	climb, cruise := tenth(parts[PhaseClimb]), tenth(parts[PhaseCruise])
+	descent := tenth(parts[PhaseDescent])
+	rest := &cruise
+
+	switch {
+	case cruise > 0:
+	case climb > 0:
+		rest = &climb
+	case descent > 0:
+		rest = &descent
+	}
+
+	*rest = tenth(*rest + trip - (climb + cruise + descent))
+
+	return climb, cruise, descent
+}
+
+// fine is a number as in a path. minutes and burned are when a place is
+// reached and what is burned until there, as shown: of the path's numbers,
+// so that both round the same way.
+func fine(v float64) float64 { return math.Round(v*pathDecimals) / pathDecimals }
+
+func minutes(at PathPoint) int { return whole(fine(at.Min)) }
+
+func (s *sums) burned(at PathPoint) float64 { return tenth(fine(at.Fuel * s.PerSaved)) }
+
+// path is the flight's line with its fuel in the flight's unit.
+func (s *sums) path() []PathPoint {
+	out := slices.Clone(s.Flown.Path)
+
+	for i := range out {
+		p := &out[i]
+		p.NM, p.Ft, p.Min = fine(p.NM), math.Round(p.Ft), fine(p.Min)
+		p.Fuel = fine(p.Fuel * s.PerSaved)
+	}
+
+	return out
+}
+
+// weigh works out the weights at the takeoff and the landing: what taxiing
+// takes is burned by then, as in the EFB app's takeoff weight.
+func (s *sums) weigh() {
+	picked := s.Pick
+	a := picked.Craft.Plane
+
+	density := kgPerSaved(a)
+	if a.EmptyKg <= 0 || density <= 0 || !s.Fueled {
+		return
+	}
+
+	tanks, _ := picked.fuel()
+	tanks = max(tanks-picked.taxi(), 0)
+
+	aboard := slices.DeleteFunc(slices.Clone(picked.Loads), func(l route.Load) bool {
+		return !isPayload(l)
+	})
+	parts, total := []float64{a.EmptyKg, tanks * density}, a.EmptyKg+tanks*density
+
+	for _, l := range aboard {
+		parts = append(parts, l.Amount)
+		total += l.Amount
+	}
+
+	rounded, takeoff := shares(parts)
+	out := &Weight{
+		EmptyKg: rounded[0], Loads: nil, FuelKg: rounded[1], TakeoffKg: takeoff,
+		MaxKg: positive(a.MaxKg), SimBriefMaxKg: nil, LandingKg: 0,
+	}
+
+	// No more is burned than there is.
+	out.LandingKg = whole(total - min(s.Flown.end().Fuel, tanks)*density)
+
+	for i := range aboard {
+		out.Loads = append(out.Loads, Load{
+			Name: aboard[i].Name, Kg: rounded[len(rounded)-len(aboard)+i],
+		})
+	}
+
+	// Another aircraft has another maximum there too.
+	if plan := picked.Route.File.SimBrief; plan != nil && picked.ownCraft() {
+		out.SimBriefMaxKg = positive(plan.MaxTakeoffKg)
+	}
+
+	s.Weight = out
+}
+
+// positive is a weight as shown, nil for none.
+func positive(kg float64) *int {
+	if kg <= 0 {
+		return nil
+	}
+
+	return new(whole(kg))
+}
+
+// empty is where the usable fuel ends before the end, nil where it lasts:
+// the start, where taxiing takes it all.
+func (s *sums) empty() *Empty {
+	if s.Left >= 0 {
+		return nil
+	}
+
+	_, usable := s.Pick.fuel()
+	usable -= s.Pick.taxi()
+	path := s.Flown.Path
+
+	i := 1
+	for i < len(path)-1 && path[i].Fuel < usable {
+		i++
+	}
+
+	at := whereBurned(path[i-1], path[i], usable)
+
+	return &Empty{Min: whole(at.Min), ToGo: tenth(s.Flown.end().NM - at.NM)}
+}
+
+// whereBurned is the place between two of a path where fuel is burned.
+func whereBurned(a, b PathPoint, fuel float64) PathPoint {
+	part := 0.0
+	if b.Fuel > a.Fuel {
+		part = min(max((fuel-a.Fuel)/(b.Fuel-a.Fuel), 0), 1)
+	}
+
+	a.NM += part * (b.NM - a.NM)
+	a.Min += part * (b.Min - a.Min)
+
+	return a
+}
+
+// fuel is the Fuel of s, nil where nobody knows what is in the tanks.
+func (s *sums) fuel() *Fuel {
+	if !s.Fueled {
+		return nil
+	}
+
+	picked := s.Pick
+	unit := picked.Flight.Head.FuelUnit
+	other := otherUnit(unit)
+	litres, kg := sizeOf(unit)
+	otherLitres, otherKg := sizeOf(other)
+
+	per := litres / otherLitres
+	if kg > 0 {
+		per = kg / otherKg
+	}
+
+	return &Fuel{
+		Unit:         unit,
+		Other:        other,
+		OtherPerUnit: per,
+		From:         picked.FuelFrom,
+		Tanks:        s.Tanks,
+		Unusable:     tenth(s.Tanks - s.Usable),
+		Usable:       s.Usable,
+		Taxi:         s.Taxi,
+		Trip:         s.Trip,
+		Climb:        s.Climb,
+		Cruise:       s.Cruise,
+		Descent:      s.Descent,
+		Left:         s.Left,
+		LeftMin:      s.LeftMin,
+		Burn:         tenth(s.Burn),
+		Empty:        s.empty(),
+	}
+}
+
+// totals are s's figures beside another flight's.
+func (s *sums) totals() *Totals {
+	out := &Totals{Minutes: s.Minutes, Trip: s.Trip, Left: nil, LeftMin: nil, TakeoffKg: nil}
+	if s.Fueled {
+		out.Left, out.LeftMin = &s.Left, &s.LeftMin
+	}
+
+	if s.Weight != nil {
+		out.TakeoffKg = &s.Weight.TakeoffKg
+	}
+
+	return out
+}

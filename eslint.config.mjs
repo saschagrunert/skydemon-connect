@@ -302,6 +302,24 @@ export default [
     rules,
   },
   {
+    // The tests of the planner's Go part, which node runs, see make
+    // test-wasm.
+    files: ["cmd/web/jstest/**/*.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "commonjs",
+      globals: readonly(
+        "TextEncoder",
+        "URL",
+        "WebAssembly",
+        "__dirname",
+        "performance",
+        "structuredClone",
+      ),
+    },
+    rules,
+  },
+  {
     files: ["eslint.config.mjs"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module" },
     rules,

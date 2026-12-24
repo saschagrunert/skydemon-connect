@@ -1,0 +1,672 @@
+// planner.wasm as the page runs it, see make test-wasm: it opens every file
+// of the tests of internal/flightplan, internal/simbrief and internal/webplan,
+// asks every question with every pick, makes every file and link, and opens
+// the files made again. Each answer is checked against web/planner.d.ts, and
+// its figures against each other and against those of the file made of it.
+// What they are to be is for the tests of internal/webplan.
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { Contract } = require("./contract.js");
+
+const ROOT = path.join(__dirname, "../../..");
+const WASM = path.join(ROOT, "build/planner.wasm");
+const WASM_EXEC = path.join(ROOT, "build/wasm_exec.js");
+const WEBPLAN = "internal/webplan/testdata/";
+const EXAMPLE = `${WEBPLAN}example/`;
+const SIMBRIEF = "internal/simbrief/testdata/";
+const AIRCRAFT = [
+  `${EXAMPLE}Diamond DA40D (D-EXXX).aircraft`,
+  `${EXAMPLE}Cessna 172 (D-EYYY).aircraft`,
+];
+
+/** What a flight is picked by, in the order of its questions. */
+const QUESTIONS = ["altitude", "power", "route", "aircraft"];
+
+/** Before the example's flights and after its plan of SimBrief's. */
+const NOW = Date.UTC(2026, 5, 20, 12, 40);
+
+const contract = new Contract();
+
+/** How long the calls took, in ms, by their names. */
+const times = new Map();
+
+/** The content of a file of the repository. */
+const read = (name) => new Uint8Array(fs.readFileSync(path.join(ROOT, name)));
+
+/** The files of a folder whose names end so. */
+const filesIn = (folder, end) =>
+  fs
+    .readdirSync(path.join(ROOT, folder))
+    .filter((name) => name.endsWith(end))
+    .map((name) => folder + name);
+
+const ROUTES = [
+  ...filesIn("internal/flightplan/testdata/", ".flightplan"),
+  ...filesIn(EXAMPLE, ".flightplan"),
+];
+const FILES = [
+  ...ROUTES,
+  ...filesIn("internal/flightplan/testdata/", ".aircraft"),
+  ...AIRCRAFT,
+];
+/** SimBrief's plans, and its answers that aren't one, by what they are. */
+const PLANS = [
+  ...filesIn(SIMBRIEF, ".json").filter((name) => /\/ofp/.test(name)),
+  `${WEBPLAN}simbrief.json`,
+];
+const REFUSED = {
+  "no-plan.json": "simbrief-no-plan",
+  "unknown-user.json": "simbrief-unknown-user",
+  // Only the airframe of one.
+  "airframe.json": "simbrief-answer",
+};
+
+/** Notes how long run took, and returns what it returns. */
+function timed(name, run) {
+  const start = performance.now();
+  const out = run();
+  times.set(name, [...(times.get(name) ?? []), performance.now() - start]);
+  return out;
+}
+
+/** The numbers finer than a tenth, but where the contract has them so. */
+function tooFine(value, at) {
+  if (typeof value === "number") {
+    return Math.abs(value * 10 - Math.round(value * 10)) < 1e-6
+      ? []
+      : [`${at}: ${value}`];
+  }
+  const fine = ["lat", "lon", "path", "otherPerUnit"];
+  return typeof value !== "object" || value === null
+    ? []
+    : Object.entries(value)
+        .filter(([key]) => !fine.includes(key))
+        .flatMap(([key, one]) => tooFine(one, `${at}.${key}`));
+}
+
+/** planner.wasm, started anew, called as the page calls it. */
+class Desk {
+  static #module;
+
+  static start() {
+    if (!Desk.#module) {
+      require(WASM_EXEC);
+      const wasm = fs.readFileSync(WASM);
+      Desk.#module = timed("compile", () => new WebAssembly.Module(wasm));
+    }
+    const desk = new Desk();
+    timed("start", () => {
+      const go = new globalThis.Go();
+      // It ends with the test: Go's main waits for calls for good.
+      void go.run(new WebAssembly.Instance(Desk.#module, go.importObject));
+    });
+    desk.planner = globalThis.planner;
+    delete globalThis.planner;
+    return desk;
+  }
+
+  /** What a call gives: its answer, checked, or its problem, and its file. */
+  call(name, arg = {}, bytes = undefined) {
+    const said = `${name} ${JSON.stringify(arg)}`;
+    const raw = timed(name, () =>
+      this.planner.call(name, JSON.stringify(arg), bytes),
+    );
+    const answer = JSON.parse(raw.json);
+    if (answer.error) {
+      const wrong = contract.wrong({ name: "Problem" }, answer.error, name);
+      assert.deepEqual(wrong, [], said);
+      assert.notEqual(answer.error.code, "internal", answer.error.detail);
+      assert.equal(raw.bytes, undefined, said);
+      return { problem: answer.error };
+    }
+    assert.deepEqual(contract.wrongIn(name, answer), [], said);
+    assert.deepEqual(tooFine(answer, name), [], said);
+    const makes = ["keep", "skydemon", "starter"].includes(name);
+    assert.equal(raw.bytes instanceof Uint8Array, makes, said);
+    return { answer, bytes: raw.bytes };
+  }
+
+  /** The answer of a call that has to give one. */
+  ask(name, arg, bytes) {
+    const { answer, problem } = this.call(name, arg, bytes);
+    assert.ok(answer, `${name} ${JSON.stringify(arg)}: ${problem?.code}`);
+    return answer;
+  }
+
+  /** The code of the problem of a call that has to have one. */
+  problem(name, arg, bytes) {
+    const { problem } = this.call(name, arg, bytes);
+    assert.ok(problem, `${name} ${JSON.stringify(arg)}: no problem`);
+    return problem.code;
+  }
+
+  open(name, bytes = read(name)) {
+    return this.ask("open", { name: path.basename(name) }, bytes);
+  }
+
+  airports() {
+    return this.ask("airports", {}, read(`${EXAMPLE}airports.txt`));
+  }
+}
+
+/** Whether a and b are the same but for what adding up tenths is off by. */
+const near = (a, b, said) =>
+  assert.ok(Math.abs(a - b) < 0.01, `${said}: ${a}, not ${b}`);
+
+const sum = (values) => values.reduce((all, one) => all + one, 0);
+
+/** A number as the drawing rounds it. */
+const whole = (value) => Math.floor(value + 0.5);
+
+/** A row's figures are those its line has, and fit each other. */
+function checkRow(row, known, said) {
+  assert.equal(row.points.length, row.levels.length + 1, said);
+  assert.equal(row.levelUnits.length, row.levels.length, said);
+  assert.equal(row.limit === null, row.reached, said);
+  assert.equal(row.points[0].nm, 0, said);
+  assert.equal(row.points.at(-1).nm, row.dist, said);
+  if (!known) {
+    const { path: line, minutes, trip, left, usable } = row;
+    const nothing = [[], null, null, null, null];
+    assert.deepEqual([line, minutes, trip, left, usable], nothing, said);
+    return;
+  }
+
+  const [nm, ft, min, fuel] = row.path.at(-1);
+  assert.deepEqual(row.path[0].slice(0, 4), [0, row.elev[0], 0, 0], said);
+  assert.ok(Math.abs(nm - row.dist) < 0.0501, `${said}: ${nm}, ${row.dist} NM`);
+  assert.ok(ft >= row.elev[1], `${said}: ends at ${ft} ft`);
+  assert.equal(whole(min), row.minutes, said);
+  near(whole(fuel * 10) / 10, row.trip, said);
+  near(row.usable - row.trip, row.left, said);
+  assert.equal(row.top, Math.max(...row.path.map((place) => place[1])), said);
+  for (let i = 1; i < row.path.length; i++) {
+    for (const one of [0, 2, 3]) {
+      assert.ok(row.path[i][one] >= row.path[i - 1][one], `${said}: goes back`);
+    }
+  }
+}
+
+/** Whether a flight is counted: with its own aircraft or with another. */
+const isKnown = (flight, picks) => flight.known || picks.aircraft !== undefined;
+
+/** The rows of a question with the other picks, one of them the planned. */
+function rowsOf(desk, flight, question, picks) {
+  const said = `${flight.title}, ${question} of ${JSON.stringify(picks)}`;
+  const arg = { flight: flight.id, question, picks };
+  const { choices } = desk.ask("choices", arg);
+  // Without its own aircraft a flight has no power until another is picked,
+  // of which none is the planned one.
+  const known = isKnown(flight, picks) || question === "aircraft";
+  const flies = flight.known || flight.questions.includes("aircraft");
+  const some = { power: known, aircraft: flies }[question] ?? true;
+  const one = question === "aircraft" ? flight.known : some;
+  const planned = choices.filter((row) => row.planned);
+  assert.equal(choices.length > 0, some, said);
+  assert.equal(planned.length, one ? 1 : 0, said);
+  for (const key of ["id", "name"]) {
+    const all = new Set(choices.map((row) => row[key]));
+    assert.equal(all.size, choices.length, `${said}: ${key} twice`);
+  }
+  for (const row of choices) {
+    checkRow(row, known, `${said}: ${row.name}`);
+    // The drawing takes the same form of all.
+    assert.equal(row.sub.length, choices[0].sub.length, said);
+    assert.deepEqual(
+      row.note.map((forms) => forms.length),
+      choices[0].note.map((forms) => forms.length),
+      said,
+    );
+  }
+  return choices;
+}
+
+/** The flight as picked, whose figures add up as they are shown. */
+function planOf(desk, flight, picks) {
+  const said = `${flight.title} ${JSON.stringify(picks)}`;
+  const plan = desk.ask("plan", { flight: flight.id, picks, now: NOW });
+  const { flown, fuel, weight, points } = plan;
+  const known = isKnown(flight, picks);
+  checkRow(flown, known, said);
+  assert.deepEqual({ ...plan.picks, ...picks }, plan.picks, said);
+  assert.deepEqual(
+    plan.changed,
+    QUESTIONS.filter((one) => plan.picks[one] !== flight.planned[one]),
+    said,
+  );
+  assert.deepEqual(
+    points.map(({ id, coded, kind }) => ({ id, coded, kind })),
+    flown.points.map(({ id, coded, kind }) => ({ id, coded, kind })),
+    said,
+  );
+  assert.deepEqual(
+    points.slice(1).map(({ leg }) => (leg.flightLevel ? "FL" : "ft")),
+    flown.levelUnits,
+    said,
+  );
+  assert.equal(plan.planned !== null, flight.known, said);
+  if (!known) {
+    assert.deepEqual([fuel, weight], [null, null], said);
+    return plan;
+  }
+
+  near(fuel.climb + fuel.cruise + fuel.descent, fuel.trip, said);
+  near(fuel.tanks - fuel.unusable, fuel.usable, said);
+  near(fuel.usable - fuel.taxi - fuel.trip, fuel.left, said);
+  near(fuel.usable - fuel.taxi, flown.usable, said);
+  assert.equal(fuel.empty !== null, fuel.left < 0, said);
+  const legs = points.slice(1).map(({ leg }) => leg);
+  assert.equal(sum(legs.map((leg) => leg.minutes)), flown.minutes, said);
+  assert.equal(points.at(-1).min, flown.minutes, said);
+  assert.equal(points[0].left, flown.usable, said);
+  assert.equal(points.at(-1).left, fuel.left, said);
+  if (weight) {
+    const { emptyKg, fuelKg, loads, takeoffKg, landingKg } = weight;
+    const kg = emptyKg + fuelKg + sum(loads.map((load) => load.kg));
+    assert.equal(kg, takeoffKg, said);
+    assert.ok(landingKg <= takeoffKg, said);
+  }
+  return plan;
+}
+
+/** All picks a flight has, each question's with those of the ones before. */
+function* everyPick(desk, flight, picks = {}, questions = QUESTIONS) {
+  const question = questions.at(-1);
+  if (!question) {
+    yield picks;
+    return;
+  }
+  const others = questions.slice(0, -1);
+  const rows = rowsOf(desk, flight, question, picks);
+  if (rows.length === 0) {
+    yield* everyPick(desk, flight, picks, others);
+  }
+  for (const { id } of rows) {
+    yield* everyPick(desk, flight, { ...picks, [question]: id }, others);
+  }
+}
+
+/** The file for SkyDemon has the flight as picked, as another desk reads it. */
+function checkMade(desk, other, flight, plan, originals) {
+  const { picks, flown } = plan;
+  const said = `${flight.title} ${JSON.stringify(picks)}, made`;
+  const arg = { flight: flight.id, picks, now: NOW };
+  const { answer: made, bytes } = desk.call("skydemon", arg);
+  assert.ok(made, said);
+  assert.match(made.name, /^[^/\\:*?"<>|]+\.flightplan$/, said);
+  const own = flight.routes.find(({ id }) => id === picks.route);
+  if (own.source === "skydemon") {
+    // Another route of the pilot's is a file of his, too, but for one of a
+    // file that opens with another.
+    const { routes } = desk
+      .ask("list")
+      .files.find((file) => file.id === own.file);
+    const as = plan.changed.every((question) => question === "route");
+    assert.ok(made.same ? as : !as || routes > 1, said);
+  }
+  if (made.same) {
+    assert.deepEqual(bytes, originals.get(own.file), said);
+  }
+
+  const back = other.open(made.name, bytes);
+  const flights = back.list.flights.filter(({ id }) =>
+    back.file.flights.includes(id),
+  );
+  const shown = (row, unit) =>
+    JSON.stringify([
+      row.levels,
+      row.levelUnits,
+      row.minutes,
+      row.kt,
+      row.top,
+      row.takeoffKg,
+      row.maxKg,
+      // In another unit the figures are others.
+      unit === flight.fuelUnit ? [row.trip, row.left] : null,
+    ]);
+  const all = flights.map((one) => ({
+    row: planOf(other, one, {}).flown,
+    unit: one.fuelUnit,
+  }));
+  const { unit } = all.find(({ row }) => row.dist === flown.dist) ?? {};
+  // A file of several routes that is the pilot's own has them all.
+  assert.ok(
+    all.some((one) => shown(one.row, one.unit) === shown(flown, unit)),
+    `${said}: ${shown(flown, unit)}, not ${all.map((one) => shown(one.row, one.unit))}`,
+  );
+  other.ask("close", { file: back.file.id });
+}
+
+/** The link to SimBrief's page: only what it says is in it, and a page. */
+function checkLink(desk, flight, picks) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, link`;
+  const arg = { flight: flight.id, picks, now: NOW };
+  const { url, left } = desk.ask("simbriefLink", arg);
+  const link = new URL(url);
+  assert.equal(link.origin, "https://dispatch.simbrief.com", said);
+  assert.equal(left.includes("power"), isKnown(flight, picks), said);
+}
+
+/** Asks and makes all there is of the flights of the files. */
+async function flyAll(t, names) {
+  const [desk, other] = [Desk.start(), Desk.start()];
+  const originals = new Map();
+  for (const one of [desk, other]) {
+    one.airports();
+    // One of the files here only names its aircraft: it is the example's.
+    AIRCRAFT.forEach((name) => one.open(name));
+  }
+  for (const name of names) {
+    originals.set(desk.open(name).file.id, read(name));
+  }
+  for (const flight of desk.ask("list").flights) {
+    await t.test(`${flight.title}, ${flight.routes[0].source}`, () => {
+      // One other aircraft is a choice where its own isn't here.
+      const own = flight.known ? 1 : 0;
+      const several = QUESTIONS.filter(
+        (one) =>
+          rowsOf(desk, flight, one, {}).length > (one === "aircraft" ? own : 1),
+      );
+      assert.deepEqual(flight.questions, several);
+      for (const picks of everyPick(desk, flight)) {
+        const plan = planOf(desk, flight, picks);
+        for (const question of new Set(["altitude", ...flight.questions])) {
+          // The question's own pick doesn't matter to its rows.
+          const { [question]: own, ...others } = picks;
+          const row = rowsOf(desk, flight, question, others).find(
+            ({ id }) => id === own,
+          );
+          assert.deepEqual(row.path, plan.flown.path, question);
+        }
+        checkMade(desk, other, flight, plan, originals);
+        checkLink(desk, flight, picks);
+      }
+    });
+  }
+}
+
+test("an answer that isn't as in planner.d.ts is seen", () => {
+  const desk = Desk.start();
+  const answer = desk.open(ROUTES[0]);
+  const wrongIn = (change) => {
+    const other = structuredClone(answer);
+    change(other.list.flights[0]);
+    return contract.wrongIn("open", other).join();
+  };
+  const at = "open.list.flights[0]";
+  assert.equal(
+    wrongIn(() => {}),
+    "",
+  );
+  for (const [change, wrong] of [
+    [(flight) => delete flight.title, "title: missing"],
+    [(flight) => (flight.name = ""), "name: not in planner.d.ts"],
+    [(flight) => (flight.title = null), "title: null is no string"],
+    [(flight) => (flight.from.name = null), "from.name: null is no string"],
+    [(flight) => (flight.unit = "m"), 'unit: "m" is no code'],
+    [(flight) => (flight.routes[0].nm = "7"), 'routes[0].nm: "7" is no number'],
+    [(flight) => (flight.questions = {}), "questions: {} is no list"],
+    [(flight) => (flight.planned = []), "planned: [] is no object"],
+  ]) {
+    assert.equal(wrongIn(change), `${at}.${wrong}`);
+  }
+  assert.throws(() => new Contract("export type A = keyof B; declare"));
+});
+
+test("every flight of SkyDemon's files, with every pick", (t) =>
+  flyAll(t, ROUTES));
+
+test("every flight of SimBrief's plans, with every pick", (t) =>
+  flyAll(t, PLANS));
+
+test("files alone, together, again and closed", () => {
+  const all = Desk.start();
+  all.airports();
+  let list;
+  for (const name of [...FILES, ...PLANS]) {
+    const alone = Desk.start().open(name);
+    assert.equal(alone.file.name, path.basename(name));
+    assert.equal(alone.again, false, name);
+    const kinds = { ".flightplan": "route", ".aircraft": "aircraft" };
+    const kind = kinds[path.extname(name)] ?? "simbrief";
+    assert.equal(alone.file.kind, kind, name);
+
+    const first = all.open(name);
+    const again = all.open(name);
+    assert.equal(first.file.id, alone.file.id, name);
+    assert.equal(again.again, true, name);
+    assert.deepEqual(again.list, first.list, name);
+    list = first.list;
+  }
+  // The same aircraft is in two folders of tests.
+  assert.equal(list.files.length, new Set(list.files.map((f) => f.id)).size);
+  assert.deepEqual(all.ask("list"), list);
+  for (const { id } of list.files) {
+    list = all.ask("close", { file: id });
+  }
+  assert.deepEqual(list, { files: [], flights: [], trips: [], aircraft: [] });
+});
+
+test("a flight of an aircraft that isn't here", () => {
+  const desk = Desk.start();
+  // Without the airports too.
+  const { list } = desk.open(ROUTES[0]);
+  const [flight] = list.flights;
+  assert.equal(flight.known, false);
+  assert.equal(flight.unknown, "missing");
+  const fly = () => {
+    for (const picks of everyPick(desk, flight)) {
+      planOf(desk, flight, picks);
+      checkLink(desk, flight, picks);
+      const arg = { flight: flight.id, picks, now: NOW };
+      const whole = picks.aircraft !== undefined;
+      assert.equal(desk.ask("skydemon", arg).wholeAircraft, whole);
+    }
+  };
+  fly();
+  assert.equal(flight.questions.includes("aircraft"), false);
+
+  // One aircraft that is no other flight's is enough to count with.
+  const other = desk.open(AIRCRAFT[1]).list.flights[0];
+  assert.equal(other.known, false);
+  assert.deepEqual(
+    other.questions,
+    QUESTIONS.filter(
+      (one) => flight.questions.includes(one) || one === "aircraft",
+    ),
+  );
+  Object.assign(flight, other);
+  fly();
+});
+
+test("trips", () => {
+  const desk = Desk.start();
+  desk.airports();
+  let count = 0;
+  for (const name of [...AIRCRAFT, ...ROUTES]) {
+    const { list } = desk.open(name);
+    for (const { id, flights } of list.trips) {
+      count++;
+      const totals = desk.ask("trip", { trip: id, picks: {} });
+      assert.deepEqual(
+        totals.flights.map(({ flight }) => flight),
+        flights,
+      );
+      assert.equal(
+        sum(totals.flights.map((flight) => flight.minutes)),
+        totals.minutes,
+      );
+      for (const key of ["taxi", "burned"]) {
+        near(sum(totals.flights.map((one) => one[key])), totals[key], id);
+      }
+
+      const [flight] = list.flights.filter((one) => one.id === flights[0]);
+      for (const { id: altitude } of rowsOf(desk, flight, "altitude", {})) {
+        const picks = { [flight.id]: { altitude } };
+        const other = desk.ask("trip", { trip: id, picks });
+        const plan = planOf(desk, flight, { altitude });
+        assert.equal(other.flights[0].minutes, plan.flown.minutes);
+      }
+    }
+  }
+  assert.ok(count > 0);
+});
+
+test("aircraft are kept, brought back, forgotten and compared", () => {
+  const desk = Desk.start();
+  const later = Desk.start();
+  desk.airports();
+  for (const name of [...FILES, ...PLANS]) {
+    desk.open(name);
+  }
+  const { aircraft, files } = desk.ask("list");
+  const plans = files.filter((file) => file.kind === "simbrief");
+
+  for (const { id } of aircraft) {
+    for (const file of ["", ...plans.map((plan) => plan.id)]) {
+      const page = desk.ask("aircraft", { aircraft: id, file });
+      assert.equal(page.skydemon.id, id);
+      assert.ok(page.simbrief?.file === file || file === "");
+      const order = ["different", "same", "unknown", "only-skydemon"];
+      const states = page.rows.map((row) => order.indexOf(row.state));
+      assert.deepEqual(
+        states,
+        states.toSorted((a, b) => a - b),
+      );
+    }
+
+    const { answer: kept, bytes } = desk.call("keep", { aircraft: id });
+    assert.equal(kept.aircraft.kept, "same");
+    const back = later.ask("restore", { name: kept.name }, bytes);
+    assert.equal(back.aircraft.id, id);
+    assert.equal(back.name, kept.name);
+  }
+  for (const { id } of later.ask("list").aircraft) {
+    later.ask("forget", { aircraft: id });
+  }
+  assert.deepEqual(later.ask("list").aircraft, []);
+
+  for (const { id } of plans) {
+    const page = desk.ask("aircraft", { aircraft: "", file: id });
+    assert.equal(page.skydemon, null);
+    assert.equal(page.simbrief.file, id);
+    const { answer, bytes, problem } = desk.call("starter", { file: id });
+    if (problem) {
+      assert.equal(problem.code, "no-fuel-flow");
+      continue;
+    }
+    const opened = later.open(answer.name, bytes);
+    const [starter] = opened.list.aircraft;
+    assert.equal(starter.flies, true);
+    assert.equal(starter.simulatorOnly, true);
+    later.ask("aircraft", { aircraft: starter.id, file: "" });
+    later.ask("close", { file: opened.file.id });
+  }
+});
+
+test("SimBrief is asked, and its answers are read", () => {
+  const desk = Desk.start();
+  const asked = desk.ask("simbriefRequest", { user: " 123456 " });
+  assert.equal(new URL(asked.url).hostname, "www.simbrief.com");
+  assert.equal(new URL(asked.url).searchParams.get("userid"), "123456");
+  assert.equal(desk.problem("simbriefRequest", { user: "" }), "simbrief-user");
+
+  for (const name of PLANS) {
+    const { file, list } = desk.ask(
+      "simbriefAnswer",
+      { status: 200 },
+      read(name),
+    );
+    assert.equal(file.simulatorOnly, true);
+    assert.equal(list.flights.at(-1).simulatorOnly, true);
+  }
+  for (const [name, code] of Object.entries(REFUSED)) {
+    const bytes = read(SIMBRIEF + name);
+    const arg = { status: 200 };
+    assert.equal(desk.problem("simbriefAnswer", arg, bytes), code, name);
+    assert.equal(desk.problem("open", { name }, bytes), code, name);
+  }
+  const arg = { status: 503 };
+  const page = new TextEncoder().encode("<html>Try later</html>");
+  assert.equal(desk.problem("simbriefAnswer", arg, page), "simbrief-refused");
+});
+
+test("every call says what is wrong with it", () => {
+  const desk = Desk.start();
+  const text = (s) => new TextEncoder().encode(s);
+  const now = NOW;
+  for (const [name, arg, bytes, code] of [
+    ["open", { name: "a" }, new Uint8Array(0), "empty"],
+    ["open", { name: "a" }, text("%PDF-1.7"), "not-skydemon"],
+    ["open", { name: "a" }, read(ROUTES[0]).slice(0, 700), "damaged"],
+    ["restore", { name: "a" }, read(ROUTES[0]), "not-skydemon"],
+    ["airports", {}, text("nothing"), "damaged"],
+    ["close", { file: "f1" }, undefined, "gone"],
+    ["keep", { aircraft: "a1" }, undefined, "gone"],
+    ["forget", { aircraft: "a1" }, undefined, "gone"],
+    ["skydemon", { flight: "t1", picks: {}, now }, undefined, "gone"],
+    ["plan", { flight: "t1", picks: {}, now }, undefined, "gone"],
+    [
+      "choices",
+      { flight: "t1", question: "power", picks: {} },
+      undefined,
+      "gone",
+    ],
+    ["trip", { trip: "j1", picks: {} }, undefined, "gone"],
+    ["simbriefLink", { flight: "t1", picks: {}, now }, undefined, "gone"],
+    ["aircraft", { aircraft: "", file: "" }, undefined, "gone"],
+    ["starter", { file: "f1" }, undefined, "gone"],
+    ["list", { all: true }, undefined, "bad-call"],
+    ["fly", {}, undefined, "bad-call"],
+  ]) {
+    assert.equal(desk.problem(name, arg, bytes), code, name);
+  }
+  assert.ok(desk.ask("version").version);
+});
+
+// What is read by calls as deep would throw, as the stack of a browser is
+// small, and end the Go program.
+test("nothing nested is too deep for it", () => {
+  const desk = Desk.start();
+  const deep = 15_000;
+  const list = "[".repeat(deep) + "]".repeat(deep);
+  const { planner } = desk;
+  const { error } = JSON.parse(planner.call("version", `{"a":${list}}`).json);
+  assert.equal(error.code, "bad-call");
+
+  const xml = (name) => `<${name}>`.repeat(deep) + `</${name}>`.repeat(deep);
+  for (const [text, code] of [
+    [`{"fetch":{"status":"Success"},"general":${list}}`, "simbrief-answer"],
+    [xml("OFP"), "simbrief-answer"],
+    [`<Aircraft Name="A">${xml("LoadingPoints")}</Aircraft>`, undefined],
+    [
+      `<DivelementsFlightPlanner>${xml("PrimaryRoute")}</DivelementsFlightPlanner>`,
+      "no-route",
+    ],
+    [xml("DivelementsFlightPlanner"), "no-route"],
+  ]) {
+    const bytes = new TextEncoder().encode(text);
+    const { problem } = desk.call("open", { name: "a" }, bytes);
+    assert.equal(problem?.code, code, text.slice(0, 80));
+  }
+  assert.ok(desk.ask("version").version);
+});
+
+test("no call is left out", (t) => {
+  assert.deepEqual(
+    contract.calls.filter((name) => !times.has(name)),
+    [],
+  );
+  for (const [name, ms] of times) {
+    const sorted = ms.toSorted((a, b) => a - b);
+    const [half, most] = [sorted[ms.length >> 1], sorted.at(-1)];
+    const often = ms.length > 1 ? `, ${half.toFixed(1)} ms mostly` : "";
+    t.diagnostic(
+      `${name}: ${ms.length}${often}, ${most.toFixed(1)} ms at most`,
+    );
+  }
+});

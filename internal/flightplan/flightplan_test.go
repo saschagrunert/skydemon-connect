@@ -670,6 +670,12 @@ func TestParseProfile(t *testing.T) {
 				` Envelope="2400.00,x,2550.00,1150.0,2500,1e9" />`,
 			want: &route.Profile{EnvelopeMaxKg: 1150},
 		},
+		{
+			name: "a bad arm, and one ahead of the datum",
+			aircraft: `<Aircraft Name="X" EnvelopeType="DatumDistance"` +
+				` Envelope="x,1200,-2550.00,1150.0" />`,
+			want: &route.Profile{EnvelopeMaxKg: 1200},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1243,10 +1249,20 @@ func checkFuel(t *testing.T, a, want *flightplan.Aircraft) {
 
 	if !slices.Equal(a.Capacities, want.Capacities) || a.FuelMass != want.FuelMass ||
 		a.FuelKgPerL != want.FuelKgPerL || a.FuelShown != want.FuelShown ||
-		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg ||
-		a.FuelUnusable != want.FuelUnusable || a.TaxiFuel != want.TaxiFuel {
-		t.Errorf("fuel: %+v, %v, %v, %q, %v, %v, %v, %v", a.Capacities, a.FuelMass, a.FuelKgPerL,
-			a.FuelShown, a.MaxKg, a.EmptyKg, a.FuelUnusable, a.TaxiFuel)
+		a.FuelUnitKnown != want.FuelUnitKnown || a.Flown.TaxiFuel != want.Flown.TaxiFuel ||
+		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg || a.FuelUnusable != want.FuelUnusable {
+		t.Errorf(
+			"fuel: %+v, %v, %v, %q, %v, %v, %v, %v, %v",
+			a.Capacities,
+			a.FuelMass,
+			a.FuelKgPerL,
+			a.FuelShown,
+			a.FuelUnitKnown,
+			a.Flown.TaxiFuel,
+			a.MaxKg,
+			a.EmptyKg,
+			a.FuelUnusable,
+		)
 	}
 }
 
@@ -1258,6 +1274,100 @@ func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 	}
 
 	return out
+}
+
+// The datum may be anywhere, so an arm may be below 0. An envelope of which
+// one corner can't be read has no limits, as those of the others are other
+// ones.
+func TestAircraftArms(t *testing.T) {
+	t.Parallel()
+
+	const (
+		points = `<LoadingPoints><LoadingPoint Name="Pilot" LeverArm="-120.5" />` +
+			`<LoadingPoint Name="Rear" LeverArm="far" /><FuelLoadingPoint Name="Tank" ` +
+			`LeverArm="-2e9" /><LoadingPoint Name="Baggage" LeverArm="800" /></LoadingPoints>`
+		first, second = "-50.5,600,", "120,1150"
+	)
+
+	for _, tc := range []struct {
+		envelope string
+		limits   []flightplan.Limit
+	}{
+		{first + second, []flightplan.Limit{{ArmMM: -50.5, Kg: 600}, {ArmMM: 120, Kg: 1150}}},
+		{first + "far," + second, nil},
+		{first + "far,700," + second, nil},
+		{first + "100,-5," + second, nil},
+		{first + "NaN,700," + second, nil},
+	} {
+		text := `<Aircraft Name="Test" EnvelopeType="DatumDistance" Envelope="` + tc.envelope +
+			`">` + points + `</Aircraft>`
+
+		a, err := flightplan.ParseAircraft(strings.NewReader(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.Equal(a.ArmsMM, []float64{-120.5, 0, 0, 800}) ||
+			!slices.Equal(a.Limits, tc.limits) {
+			t.Errorf("%s: arms %v, limits %v", tc.envelope, a.ArmsMM, a.Limits)
+		}
+	}
+}
+
+// An .aircraft file gives the whole aircraft: also the arms and limits of its
+// weight and balance, its climb and descent and its equipment. What isn't
+// one is told as that, by the file in a folder.
+func TestAircraftInFull(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile("testdata/Diamond DA40D (D-EXXX).aircraft")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := flightplan.ParseAircraft(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(a.ArmsMM, []float64{2630, 2300, 2300, 3250, 3250, 3650, 2630}) {
+		t.Errorf("arms: %v", a.ArmsMM)
+	}
+
+	if !slices.Equal(a.Limits, []flightplan.Limit{
+		{ArmMM: 2400, Kg: 780},
+		{ArmMM: 2400, Kg: 980},
+		{ArmMM: 2460, Kg: 1150},
+		{ArmMM: 2550, Kg: 1150},
+		{ArmMM: 2550, Kg: 780},
+	}) {
+		t.Errorf("limits: %v", a.Limits)
+	}
+
+	if f := a.Flown; f.ClimbFpm != 560 || f.ClimbFpmCeiling != 109 || f.DescentFpm != 700 ||
+		f.CeilingFt != 16400 || f.Entries != nil {
+		t.Errorf("flown: %+v", f)
+	}
+
+	if a.Equipment.COMNAV != "DGLOVY" || a.Equipment.Surveillance != "S" {
+		t.Errorf("equipment: %+v", a.Equipment)
+	}
+
+	for text, want := range map[string]string{
+		`<DivelementsFlightPlanner />`: "no Aircraft, but DivelementsFlightPlanner",
+		`<Aircraft`:                    "aircraft: XML syntax error on line 1: unexpected EOF",
+	} {
+		_, err = flightplan.ParseAircraft(strings.NewReader(text))
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %s", text, err, want)
+		}
+	}
+
+	_, err = flightplan.AircraftIn(fstest.MapFS{"a.aircraft": {Data: []byte("<Aircraft")}})
+	if err == nil || err.Error() !=
+		"read aircraft a.aircraft: XML syntax error on line 1: unexpected EOF" {
+		t.Errorf("in a folder: %v", err)
+	}
 }
 
 // The aircraft of SkyDemon's folder are listed by their files, other
@@ -1295,9 +1405,9 @@ func TestAircraftIn(t *testing.T) {
 	// The tanks' capacities, in litres, the diesel's density, the unit
 	// SkyDemon shows it in, the weights, the unusable and the taxi fuel.
 	checkFuel(t, &all[0], &flightplan.Aircraft{
-		Capacities: []float64{77, 0, 0, 0, 0, 0, 77}, FuelKgPerL: 0.84,
+		Capacities: []float64{77, 0, 0, 0, 0, 0, 77}, FuelKgPerL: 0.84, FuelUnitKnown: true,
 		FuelShown: flightplan.FuelShownUSGallons, MaxKg: 1150, EmptyKg: 824.6, FuelUnusable: 6,
-		TaxiFuel: 8,
+		Flown: route.Performance{TaxiFuel: 8},
 	})
 
 	all, err = flightplan.AircraftIn(fstest.MapFS{
@@ -1332,7 +1442,7 @@ func TestAircraftIn(t *testing.T) {
 
 	// Unusable fuel no more than the tank holds.
 	checkFuel(t, &all[0], &flightplan.Aircraft{
-		Capacities: []float64{100, 40}, FuelMass: true, FuelKgPerL: 0.8,
+		Capacities: []float64{100, 40}, FuelMass: true, FuelKgPerL: 0.8, FuelUnitKnown: true,
 		FuelShown: flightplan.FuelShownKg, FuelUnusable: 100,
 	})
 
@@ -1603,5 +1713,35 @@ func TestParseAlternates(t *testing.T) {
 		nil)
 	if err == nil {
 		t.Error("a route of an alternate alone")
+	}
+}
+
+// A level is read as it is written, and one that isn't SkyDemon's isn't
+// given.
+func TestParseLevel(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		ft          int
+		flightLevel bool
+		want        string
+	}{{2300, false, "2300"}, {5500, true, "FL55"}, {33000, true, "FL330"}, {400, true, "FL4"}} {
+		text := flightplan.LevelAttr(tc.ft, tc.flightLevel)
+
+		ft, isFL := flightplan.ParseLevel(text)
+		if text != tc.want || ft != tc.ft || isFL != tc.flightLevel {
+			t.Errorf("%d, %v: %s, read as %d, %v", tc.ft, tc.flightLevel, text, ft, isFL)
+		}
+	}
+
+	// One between two flight levels stays in feet.
+	if text := flightplan.LevelAttr(5550, true); text != "5550" {
+		t.Errorf("5,550 ft are %s", text)
+	}
+
+	for _, text := range []string{"", "MSL", "FL", "-100", "0", "FL1000", "5500 ft"} {
+		if ft, isFL := flightplan.ParseLevel(text); ft != 0 || isFL {
+			t.Errorf("%q is %d, %v", text, ft, isFL)
+		}
 	}
 }

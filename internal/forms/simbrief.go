@@ -3,10 +3,13 @@ package forms
 import (
 	"errors"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
@@ -394,6 +397,20 @@ const (
 	thousand         = 1000
 	thousandDecimals = 3
 )
+
+// usRegistration matches a registration of the US, plain, see
+// ident.PlainRegistration: an N, then a digit but 0.
+var usRegistration = regexp.MustCompile(`^N[1-9]`)
+
+// PoundsLikely reports whether the pilot of r's aircraft likely plans in
+// pounds, while no SimBrief plan tells: SkyDemon shows its fuel in them,
+// or it is registered in the US. US gallons alone don't tell, as many
+// European aircraft show them. The units also become those of the plan
+// made there.
+func PoundsLikely(r *flightplan.Route) bool {
+	return r.FuelShown == flightplan.FuelShownLb ||
+		usRegistration.MatchString(ident.PlainRegistration(r.Aircraft.Registration))
+}
 
 // simbriefWeights are the plan's weights as SimBrief's dispatch page
 // takes them: its units, the fuel at the start as minfob, a weight,

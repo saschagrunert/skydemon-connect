@@ -178,6 +178,17 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   in the app's folder in `%LOCALAPPDATA%`. A file there but not read
   just now isn't one missing: what would be lost with it, e.g. the note
   of your SimBrief airframes, is read again later, and not written before.
+- `internal/webplan`: what the planner's web page knows and works out: it
+  opens SkyDemon's files and SimBrief's plans, compares altitudes,
+  powers, routes and aircraft, and makes the files and links the page
+  hands over, without a network, files or a clock of its own.
+  `web/planner.d.ts` is its contract with the page, which a test compares
+  with its types: `make test-wasm` also asks `cmd/web`, which makes it
+  the page's WebAssembly, all there is to ask of the tests' files in
+  node, see `cmd/web/jstest`. `genairports` in it makes the page's
+  airports. Nothing of it may import `net/http`, which would make the
+  WebAssembly twice as large: `internal/simbrief` leaves its `Client` out
+  of a build for a browser.
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, their
@@ -203,11 +214,12 @@ such as `make version` and `make last-release`.
 | Command                  | What it does                                                                                       | Needs                                                                            |
 | ------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `make build`             | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
-| `make test`              | runs `make test-js`, then `make test-go`                                                           | what those need                                                                  |
+| `make test`              | runs `make test-js`, `make test-wasm` (not on Windows), then `make test-go`                        | what those need                                                                  |
 | `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node 20.11 or newer, or podman alone with `make test-js NODE='$(NODE_IN_IMAGE)'` |
+| `make test-wasm`         | runs the tests of the planner's Go part as WebAssembly, and asks it what the page asks             | Go and node 20.11 or newer, or podman as for `make test-js`; not on Windows      |
 | `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
-| `make lint`              | runs the pinned golangci-lint, for the host and Windows                                            | Go, curl and tar (Windows' own tar on Windows)                                   |
+| `make lint`              | runs the pinned golangci-lint, for the host, Windows and WebAssembly                               | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make format-go`         | formats the Go code with the pinned golangci-lint                                                  | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make lint-js`           | checks the plugin's JavaScript, its tests, simulated flights and screenshots' scripts with ESLint  | podman                                                                           |

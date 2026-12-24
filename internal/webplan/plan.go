@@ -1,0 +1,108 @@
+package webplan
+
+import "time"
+
+// plan answers plan.
+func (p *Planner) plan(arg FlightArg) (Plan, error) {
+	picked, err := p.pickOf(arg.Flight, arg.Picks)
+	if err != nil {
+		return Plan{}, err
+	}
+
+	s, err := sumsOf(picked)
+	if err != nil {
+		return Plan{}, err
+	}
+
+	out := Plan{
+		Flight:  picked.Flight.Head.ID,
+		Picks:   picked.Taken,
+		Changed: picked.Changed,
+		Flown:   p.choiceOf(s),
+		Planned: nil,
+		Points:  p.planPoints(s),
+		Fuel:    nil,
+		Weight:  s.Weight,
+		Notes:   notesOf(s, time.UnixMilli(arg.Now)),
+	}
+
+	rows := []Choice{out.Flown}
+	nameRows(rows, []*sums{s}, QuestionAltitude)
+
+	out.Flown = rows[0]
+	out.Flown.ID = picked.Taken.Altitude
+	out.Flown.Planned = picked.Taken.Altitude == AltitudePlanned
+
+	if s.Flown == nil {
+		return out, nil
+	}
+
+	planned, err := sumsOf(picked.Flight.pick(Picks{}))
+	if err != nil {
+		return Plan{}, err
+	}
+
+	// There is nothing to compare another aircraft with where the flight's
+	// own isn't known.
+	if planned.Flown != nil {
+		out.Planned = planned.totals()
+	}
+
+	out.Fuel = s.fuel()
+
+	return out, nil
+}
+
+// planPoints are the points of s, for the table of legs. What is left at
+// each is the usable fuel at the takeoff less what is burned, both as shown.
+func (p *Planner) planPoints(s *sums) []PlanPoint {
+	r := s.Pick.Route
+	names := p.pointsOf(r)
+	out := make([]PlanPoint, len(names))
+
+	for i, name := range names {
+		point := &r.Route.Points[i]
+		one := PlanPoint{
+			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name,
+			Lat: point.Lat, Lon: point.Lon,
+			Leg: nil, Ft: nil, Min: nil, Left: nil,
+		}
+
+		if i > 0 {
+			one.Leg = s.legTo(i)
+		}
+
+		if s.Flown != nil {
+			over := s.Flown.Over[i]
+			one.Ft, one.Min = new(whole(over.Ft)), new(minutes(over))
+
+			if s.Fueled {
+				one.Left = new(s.leftAt(over))
+			}
+		}
+
+		out[i] = one
+	}
+
+	return out
+}
+
+// legTo is the leg to the point i.
+func (s *sums) legTo(i int) *Leg {
+	point := &s.Pick.Route.Route.Points[i]
+
+	out := &Leg{
+		NM:          tenth(s.NM[i] - s.NM[i-1]),
+		Track:       trackOf(s.Tracks[i]),
+		LevelFt:     s.Levels[i-1],
+		FlightLevel: s.Units[i-1] == LevelFlightLevel,
+		LevelAtEnd:  point.LevelAtEnd,
+		Minutes:     nil,
+	}
+
+	if s.Flown != nil {
+		out.Minutes = new(minutes(s.Flown.Over[i]) - minutes(s.Flown.Over[i-1]))
+	}
+
+	return out
+}
