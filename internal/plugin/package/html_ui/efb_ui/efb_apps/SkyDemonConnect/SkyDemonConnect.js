@@ -14268,9 +14268,10 @@
    * route's points keep their names, frequencies and planned fuel, but one
    * that comes before one it was planned after has no planned fuel; the
    * avionics' own have none, nor an altitude: their time before the flight
-   * is by the level of the route's next point. Its route has an ID of its
-   * own, which changes with the points alone: the rows opened stay open as
-   * the next leg begins.
+   * is by the level of the route's next point. Nor has the destination an
+   * altitude behind an approach's points: the cruise's isn't flown there.
+   * Its route has an ID of its own, which changes with the points alone: the
+   * rows opened stay open as the next leg begins.
    * @param {RouteDetails} d
    * @param {AvionicsFlown} plan
    * @returns {RouteDetails | null}
@@ -14335,6 +14336,9 @@
         Object.assign(leg, { to, toName, toPos, toInfo });
       }
     });
+    if (plan.approach && plan.approach.at < legs.legs.length) {
+      legs.legs[legs.legs.length - 1].levelFt = 0;
+    }
     const { from, fromName, fromPos, fromInfo, nm, sec, fuel } = d.legs;
     Object.assign(legs, { from, fromName, fromPos, fromInfo });
     const same =
@@ -14364,6 +14368,9 @@
    * the route as loaded, as the route plugin tells it, see planOf. The
    * tracker follows SkyDemon's route all the same: the route's points have
    * their times from it, the others when the aircraft came nearest to them.
+   * Where the aircraft flies on past the point the avionics fly to, e.g. as
+   * they are suspended, the log goes on by itself, until they fly to another
+   * or the aircraft comes back for that point: see flownPast and backTo.
    */
   class PlanLog {
     constructor() {
@@ -14382,14 +14389,29 @@
     restart(routeId) {
       this.routeId = routeId;
       // passed holds when each point was, and closest the nearest the
-      // aircraft came to each ahead on the leg flown, { nm, zulu }, and how
-      // far it was as the leg began, from, by the points' keys; next is the
-      // one flown to.
+      // aircraft came to each ahead on the leg flown, { nm, at, zulu }, and
+      // how far it was as the leg began, from, by the points' keys; next is
+      // the one the avionics fly to, after how, see AvionicsFlown.
       /** @type {Map<string, number>} */
       this.passed = new Map();
-      /** @type {Map<string, { nm: number, zulu: number, from: number }>} */
+      /** @type {Map<string, { nm: number, at: { lat: number, lon: number }, zulu: number, from: number }>} */
       this.closest = new Map();
       this.next = "";
+      // over are the points from that one on the aircraft flew past while
+      // the avionics didn't go on, and behind those before the leg flown, by
+      // their keys. met: it was near each of over since the avionics fly to
+      // the first, else it may only have flown away from that: see backTo.
+      // along is where it began to fly on along a leg after the point flown
+      // to, null while it doesn't, and back that the avionics went back to
+      // that point meanwhile, or by a Direct-To: see flownPast.
+      /** @type {string[]} */
+      this.over = [];
+      this.met = false;
+      /** @type {string[]} */
+      this.behind = [];
+      /** @type {{ lat: number, lon: number } | null} */
+      this.along = null;
+      this.back = false;
       // left: next, a Direct-To's the avionics don't go on after, was flown
       // over and left. farOut: the aircraft was away from the log's end since
       // the takeoff, so that a landing there ends it. ended: it landed there,
@@ -14448,21 +14470,20 @@
         this.farOut = this.farOut || rhumbLine(now.ac, end).nm > OFF_ROUTE_NM;
       }
       if (!plan || !log) {
+        // What it flew past stays so, should the same text come again.
         this.closest.clear();
-        this.next = "";
         this.shown = null;
         return null;
       }
-      const legIndex = tracker.holding ? 1 : plan.to;
-      if (!tracker.holding) {
-        this.fly(plan, legIndex, log.route.points, now);
-      }
+      const legIndex = tracker.holding
+        ? 1
+        : this.fly(plan, log.route.points, tracker, now);
       this.shown = this.left
         ? null
         : {
             d: log,
             legIndex,
-            direct: plan.how !== "" && !tracker.holding,
+            direct: plan.how !== "" && legIndex === plan.to && !tracker.holding,
             passed: plan.points.map((p, i) => {
               if (i >= legIndex) {
                 return null;
@@ -14490,47 +14511,205 @@
     }
 
     /**
-     * Notes how near the aircraft comes to the points of plan, at points,
-     * from the one flown to, legIndex, on: as the avionics go on to another,
-     * those before it are timed, each within NEAR_NM; as they go back, those
-     * from it on aren't passed anymore.
+     * The leg flown of plan, whose points are at points, by the point it goes
+     * to: the one the avionics fly to, or a later one once the aircraft flew
+     * past that, see flownPast, until they fly to another, see turned, or it
+     * comes back, see backTo. As the leg changes, the points before it are
+     * timed, each within NEAR_NM.
+     * @param {AvionicsFlown} plan
+     * @param {ServerPoint[]} points
+     * @param {Tracker} tracker
+     * @param {{ zulu: number, ac: { lat: number, lon: number } | null }} now
      */
-    fly(plan, legIndex, points, { zulu, ac }) {
-      const { key } = plan.points[legIndex];
-      if (this.next !== key) {
-        plan.points.forEach((p, i) => {
-          const near = this.closest.get(p.key);
-          if (i >= legIndex) {
-            this.passed.delete(p.key);
-          } else if (near && near.nm <= NEAR_NM) {
-            this.passed.set(p.key, near.zulu);
-          }
-        });
-        this.closest.clear();
-        this.next = key;
-        this.left = false;
+    fly(plan, points, tracker, { zulu, ac }) {
+      const { to } = plan;
+      const keys = plan.points.map((p) => p.key);
+      const track = ac ? tracker.trackOf(ac) : NaN;
+      if (this.next !== plan.how + keys[to]) {
+        this.turned(plan, keys, points, ac, track);
       }
-      if (!ac) {
-        return;
+      // Another flight plan since: those still in it count, but its end.
+      const other = this.over.findIndex(
+        (key, k) => key !== keys[to + k] || to + k === points.length - 1,
+      );
+      if (other !== -1) {
+        this.over.length = other;
       }
-      for (let i = legIndex; i < points.length; i++) {
-        const nm = rhumbLine(ac, points[i]).nm;
-        const near = this.closest.get(plan.points[i].key);
+      let i = to + this.over.length;
+      if (ac) {
+        const back = this.backTo(points, to, i, ac, track);
+        if (back < i) {
+          keys.slice(back, i).forEach((key) => this.passed.delete(key));
+          this.over.length = back - to;
+          this.closest.clear();
+          i = back;
+        }
+        this.nears(keys, points, i, zulu, ac);
+        const past = this.flownPast(plan, points, i, ac, track);
+        if (past > i) {
+          // Not those it only flew away from since the avionics went back.
+          const flown = keys.slice(i, past);
+          this.timed(
+            flown.filter((key) => {
+              const near = this.closest.get(key);
+              return near && near.nm < near.from;
+            }),
+          );
+          this.met =
+            (this.met || this.over.length === 0) &&
+            flown.every((key) => this.passed.has(key));
+          this.over.push(...flown);
+          i = past;
+        }
+        this.left = this.left || this.leaves(plan, points, ac);
+      }
+      this.behind = keys.slice(0, i);
+      return i;
+    }
+
+    /**
+     * Has the log follow the avionics to the point of plan they fly to now,
+     * another than before, back too. It stays past one the aircraft flies on
+     * from, though: as they go on to one the log went past by itself, or as
+     * vectors to final are activated on final, inside their fix. The points
+     * from there on aren't passed anymore. ac is null where the aircraft's
+     * position isn't known.
+     */
+    turned(plan, keys, points, ac, track) {
+      const { to, how } = plan;
+      const vectored = plan.points[to].mark === VECTORS_MARK;
+      const on = ac && how === "" ? legAfter(ac, track, points, to) : -1;
+      const stays =
+        on !== -1 &&
+        (this.over.includes(keys[to]) ||
+          (vectored && toLeg(ac, points[on], points[on + 1]).nm <= PASS_NM));
+      const past = stays ? on + 1 : to;
+      this.timed(keys.slice(0, past));
+      keys.slice(past).forEach((key) => this.passed.delete(key));
+      this.back = how !== "" || this.behind.includes(keys[to]);
+      this.over = keys.slice(to, past);
+      this.met = false;
+      this.next = how + keys[to];
+      this.left = false;
+    }
+
+    /**
+     * The point the log goes back to from point i of points, past the one the
+     * avionics fly to, to, as the aircraft at ac, on its true track, comes
+     * back, else i: the one before once it is before the leg flown again, e.g.
+     * for another approach, of which suspended avionics tell nothing; or to
+     * once it turned round from the leg flown, not on along a later one, where
+     * it only flew away from to or one after it, e.g. on a missed approach
+     * with the next one activated already. Elsewhere that may be a circuit.
+     * @param {ServerPoint[]} points
+     * @param {number} to
+     * @param {number} i
+     * @param {{ lat: number, lon: number }} ac
+     * @param {number} track
+     */
+    backTo(points, to, i, ac, track) {
+      if (i === to) {
+        return i;
+      }
+      const [from, end] = [points[i - 1], points[i]];
+      if (
+        !this.met &&
+        degreesApart(rhumbLine(from, end).track, track) > 90 &&
+        legAfter(ac, track, points, i) === -1
+      ) {
+        return to;
+      }
+      return toLeg(ac, from, end).along < 0 ? i - 1 : i;
+    }
+
+    /**
+     * Notes how near the aircraft at ac comes to each of points from point i
+     * on, by their keys.
+     */
+    nears(keys, points, i, zulu, ac) {
+      for (let k = i; k < points.length; k++) {
+        const nm = rhumbLine(ac, points[k]).nm;
+        const near = this.closest.get(keys[k]);
         if (!near || nm < near.nm) {
           const from = near ? near.from : nm;
-          this.closest.set(plan.points[i].key, { nm, zulu, from });
+          this.closest.set(keys[k], { nm, at: ac, zulu, from });
         }
       }
-      // Flown over only where it came much nearer to it: a Direct-To may be
-      // given just past its point.
-      const to = this.closest.get(key);
-      this.left =
-        this.left ||
-        (plan.how === "o" &&
-          legIndex < points.length - 1 &&
-          !!to &&
-          to.nm <= Math.min(NEAR_NM, to.from / 2) &&
-          rhumbLine(ac, points[legIndex]).nm >= AWAY_NM);
+    }
+
+    /**
+     * Whether the aircraft at ac left the point flown to by a Direct-To the
+     * avionics don't go on after. Flown over only where it came much nearer
+     * to it: one may be given just past its point.
+     */
+    leaves(plan, points, ac) {
+      const near = this.closest.get(plan.points[plan.to].key);
+      return (
+        plan.how === "o" &&
+        plan.to < points.length - 1 &&
+        !!near &&
+        near.nm <= Math.min(NEAR_NM, near.from / 2) &&
+        rhumbLine(ac, points[plan.to]).nm >= AWAY_NM
+      );
+    }
+
+    /** Times those of the points keys flown past, as another leg begins. */
+    timed(keys) {
+      for (const key of keys) {
+        const near = this.closest.get(key);
+        if (near && near.nm <= NEAR_NM) {
+          this.passed.set(key, near.zulu);
+        }
+      }
+      this.closest.clear();
+      this.along = null;
+    }
+
+    /**
+     * The point the log goes on to as the aircraft at ac, on its true track,
+     * flew past point i of plan, whose points are at points, else i: on
+     * along a leg after it, see legAfter, since it was nearest to it. Within
+     * PASS_NM of the leg for PASS_NM, so that the avionics go on first unless
+     * suspended, and within half TRACK_DEG of its track, so that a turn into
+     * a hold there doesn't count, also one begun some seconds late: once past
+     * the point on the next leg as the tracker's route goes on, see pastLeg,
+     * or where it is vectored there, by no leg. Or for AWAY_NM, as that route
+     * joins a later leg, which it takes where they went back to the point,
+     * for the aircraft to turn back too. Not where the avionics hold or turn,
+     * nor past a Direct-To they don't go on after.
+     * @param {AvionicsFlown} plan
+     * @param {ServerPoint[]} points
+     * @param {number} i
+     * @param {{ lat: number, lon: number }} ac
+     * @param {number} track
+     */
+    flownPast(plan, points, i, ac, track) {
+      const { key, mark } = plan.points[i];
+      const vectored = mark === VECTORS_MARK;
+      const near = this.closest.get(key);
+      if (!near || plan.how === "o" || (mark && !vectored)) {
+        return i;
+      }
+      const on = legAfter(ac, track, points, i);
+      if (on === -1 || near.at === ac) {
+        this.along = null;
+        this.back = this.back && on !== -1;
+        return i;
+      }
+      this.along = this.along || ac;
+      const nm = rhumbLine(this.along, ac).nm;
+      const [from, end] = [points[on], points[on + 1]];
+      const past =
+        nm >= AWAY_NM ||
+        (!this.back &&
+          nm >= PASS_NM &&
+          toLeg(ac, from, end).nm <= PASS_NM &&
+          degreesApart(rhumbLine(from, end).track, track) <= TRACK_DEG / 2 &&
+          (vectored ||
+            (fliesAlong(ac, track, points[i], points[i + 1]) &&
+              (near.nm <= PASS_NM ||
+                pastLeg(ac, { points }, i, near, false)))));
+      return past ? on + 1 : i;
     }
 
     /**
@@ -14561,6 +14740,31 @@
       }
       return true;
     }
+  }
+
+  /**
+   * The leg after point i of points the aircraft at ac flies along on its
+   * true track, see fliesAlong, by the point it begins at, -1 without: past
+   * that, and of several in a row the last. On the route's last one only
+   * short of its end: an approach to the airport just taken off from doesn't
+   * begin beyond its runway.
+   */
+  function legAfter(ac, track, points, i) {
+    const last = points.length - 1;
+    let on = -1;
+    for (let k = i; k < last; k++) {
+      const { along } = toLeg(ac, points[k], points[k + 1]);
+      if (
+        fliesAlong(ac, track, points[k], points[k + 1]) &&
+        along > 0 &&
+        (along < 1 || k + 1 < last)
+      ) {
+        on = k;
+      } else if (on !== -1) {
+        break;
+      }
+    }
+    return on;
   }
 
   function uuid() {
@@ -15306,14 +15510,7 @@
         Number.isFinite(track) &&
         distanceM(ac.lat, ac.lon, pts[0].lat, pts[0].lon) >
           OFF_ROUTE_NM * METERS_PER_NM &&
-        pts
-          .slice(i)
-          .some(
-            (p, j) =>
-              toLeg(ac, pts[i + j - 1], p).nm <= NEAR_NM &&
-              degreesApart(rhumbLine(pts[i + j - 1], p).track, track) <=
-                TRACK_DEG,
-          );
+        pts.slice(i).some((p, j) => fliesAlong(ac, track, pts[i + j - 1], p));
       if (!on) {
         this.alongFrom = null;
       } else if (!this.alongFrom) {
@@ -15522,6 +15719,18 @@
   }
 
   /**
+   * Whether the aircraft at p tracks along the leg from a to b on its true
+   * track, not only across it: within NEAR_NM and TRACK_DEG of it.
+   */
+  function fliesAlong(p, track, a, b) {
+    return (
+      Number.isFinite(track) &&
+      toLeg(p, a, b).nm <= NEAR_NM &&
+      degreesApart(rhumbLine(a, b).track, track) <= TRACK_DEG
+    );
+  }
+
+  /**
    * Whether p is past the end of leg i of a route, which isn't its last,
    * near the nearest it came to it, { nm, at }: beyond it along the leg
    * and within OFF_ROUTE_NM of it, or farther, far, once the aircraft
@@ -15529,7 +15738,7 @@
    * aimsAt, e.g. after a Direct-To to it; within PASS_NM of it; or, after
    * an early turn, gone on along the next leg from near it, or clearly
    * nearer to the next leg: see PASS_NM.
-   * @param {ServerRoute} route
+   * @param {{ points: { lat: number, lon: number }[] }} route
    */
   function pastLeg(p, route, i, near, far) {
     const pts = route.points;

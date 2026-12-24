@@ -23,6 +23,14 @@ const APPROACH = [
   Object.assign({ ident: "OSPAK" }, OSPAK),
   Object.assign({ ident: "RW36" }, RUNWAY),
 ];
+// One from the south with vectors to final, to its final approach fix 6 NM
+// out.
+const FINAL_FIX = along(EDBB, 180, 6);
+const VECTORED = [
+  Object.assign({ ident: "TAGIL" }, along(EDBB, 170, 9)),
+  Object.assign({ ident: "OSPAK", vectors: true }, FINAL_FIX),
+  Object.assign({ ident: "RW36" }, RUNWAY),
+];
 
 /** A route from EDAA to EDBB by VRP01, VRP02 and VRP03, 4, 7 and 10 NM out. */
 function planned() {
@@ -127,6 +135,39 @@ for (const avionics of AVIONICS) {
         assert.match(
           page.said("log"),
           /TAGIL \| Hold: time not counted \| \d{3} \| \d+ \| \d\d:\d\dZ .*OSPAK \| \d{3} \| \d+ \| \d\d:\d\dZ .*EDBB \|.* \d\d:\d\dZ/,
+        );
+      }),
+  );
+
+  test(
+    as +
+      ", suspended as it flies past the final approach fix, vectored to it: the pilot log goes on to the destination, whose landing ends it",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, avionics: unit } = world;
+        const page = await departed(world, 3);
+        unit.loadApproach("ILS 36", VECTORED);
+        unit.activate("OSPAK");
+        unit.suspend();
+        await pilot.flyTo(along(EDBB, 200, 9));
+        assert.match(page.said("nextCard"), /^Next \| OSPAK \| \d/);
+        assert.match(
+          page.said("log"),
+          /OSPAK \| Vectors: counted as a straight line/,
+        );
+        await pilot.flyTo(FINAL_FIX);
+        await pilot.flyTo(along(EDBB, 180, 3.5));
+        unit.passes("OSPAK");
+        await world.run(HEARD_S);
+        // On final, the G1000 still at the fix behind.
+        assert.match(world.server.plugin.flown, /~5~~4_ILS 36~/);
+        assert.match(page.said("nextCard"), /^Next \| EDBB \| [34]\.\d \| NM/);
+        assert.match(page.said("log"), /passed, \| OSPAK \| \d\d:\d\dZ \|/);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        assert.match(
+          page.said("log"),
+          /straight line \| \d\d:\d\dZ \| EDBB \| 360 \| 6 \| \d\d:\d\dZ \|/,
         );
       }),
   );

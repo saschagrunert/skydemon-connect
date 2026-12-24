@@ -645,3 +645,645 @@ test("the log's details stay the same ones while its points do", () => {
   assert.notEqual(f.tick().log, log);
   assert.equal(f.t.log.route.id, log.route.id);
 });
+
+// NORTH, its last leg at the cruise altitude too, as SkyDemon has it.
+const LEVEL = [...NORTH.slice(0, 3), point("EDBB", 50.6, { aerodrome: true })];
+// Its approach: vectors to the final approach fix OSPAK, 6 NM short of the
+// runway, flown to.
+const VECTORED =
+  "r1~3~~2_ILS 36~0-1~.TAGIL_50.4000_10.1000~.OSPAK_50.5000_10.0000_v~3_50.6000_10.0000";
+
+/** Flies f straight to each of points, { lat, lon }, in turn, at 120 kt. */
+function flies(f, ...points) {
+  const k = Math.cos((50.5 * Math.PI) / 180);
+  for (const [lat, lon] of points) {
+    const from = f.where || [f.values["PLANE LATITUDE"], 10];
+    const [north, east] = [(lat - from[0]) * 60, (lon - from[1]) * 60 * k];
+    const steps = Math.ceil(Math.hypot(north, east) * 30);
+    f.values["GPS GROUND TRUE TRACK"] =
+      ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+    for (let s = 1; s <= steps; s++) {
+      f.at(
+        from[0] + ((lat - from[0]) * s) / steps,
+        from[1] + ((lon - from[1]) * s) / steps,
+      );
+    }
+    f.where = [lat, lon];
+  }
+  return f;
+}
+
+test("suspended over the final approach fix, the log goes on to the destination by itself", () => {
+  const f = flight(LEVEL).takeOff();
+  f.plan(VECTORED);
+  flies(f, [50.45, 9.95], [50.47, 10], [50.499, 10]);
+  assert.equal(f.flownTo(), "OSPAK");
+  const planned = rowOf(f.page(), "EDBB").match(/([\d.]+) plan/)[1];
+  flies(f, [50.52, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+  assert.match(f.next(), /Next EDBB/);
+  assert.match(f.next(), /\| 4\.8 NM \|/);
+  assert.match(rowOf(f.page(), "OSPAK"), /\| 10:\d\dZ \|/);
+  // SkyDemon's cruise altitude is none on final, its fuel is.
+  assert.doesNotMatch(f.next(), /plan 4,500/);
+  assert.match(f.next(), new RegExp("\\(plan " + planned + "\\)"));
+  assert.doesNotMatch(rowOf(f.page(), "EDBB"), /4,500/);
+  flies(f, [50.599, 10]);
+  f.land();
+  assert.equal(f.t.live.passed[4], f.tracker.times.landing);
+});
+
+test("it goes on point by point, each with its time, and tells how far the destination is", () => {
+  const f = flight(LEVEL).takeOff();
+  // Still at the initial fix, by no vectors.
+  f.plan(VECTORED.replace("r1~3", "r1~2").replace("10.1000", "10.0000"));
+  const times = [];
+  for (const [name, lat] of [
+    ["TAGIL", 50.4],
+    ["OSPAK", 50.5],
+  ]) {
+    flies(f, [lat - 0.001, 10]);
+    assert.equal(f.flownTo(), name);
+    flies(f, [lat, 10]);
+    times.push(f.values["E:ZULU TIME"]);
+    // Not before the avionics had the time to go on themselves.
+    flies(f, [lat + 0.008, 10]);
+    assert.equal(f.flownTo(), name);
+    flies(f, [lat + 0.009, 10]);
+    assert.notEqual(f.flownTo(), name);
+  }
+  assert.equal(f.flownTo(), "EDBB");
+  const { at, passed } = f.t.live;
+  assert.deepEqual(plain(passed.slice(2)), [...times, null]);
+  assert.deepEqual(plain(at.slice(0, 4)), [null, null, null, null]);
+  assert.ok(Math.abs(at[4].nm - 5.46) < 0.05, at[4].nm);
+  // Past it on their own, the avionics say the same.
+  f.plan(VECTORED.replace("r1~3", "r1~4"));
+  assert.equal(f.flownTo(), "EDBB");
+  assert.deepEqual(plain(f.t.live.passed.slice(2)), [...times, null]);
+});
+
+test("joined inside the final approach fix, it goes on too, the fix without a time", () => {
+  // From the west onto final 3 NM short of the runway, the leg to the fix
+  // counted from a point north of it: vectors fly none.
+  const f = flight(LEVEL).takeOff();
+  f.plan(VECTORED.replace("50.4000_10.1000", "50.7000_10.1000"));
+  flies(f, [50.54, 9.9], [50.55, 9.999]);
+  assert.equal(f.flownTo(), "OSPAK");
+  flies(f, [50.56, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+  assert.equal(f.t.live.passed[3], null);
+  assert.equal(
+    (rowOf(f.page(), "OSPAK").match(/\d\d:\d\dZ/) || [])[0],
+    undefined,
+  );
+});
+
+test("not vectored, it joins a leg after the fix as SkyDemon's route does, 3 NM along it", () => {
+  // Onto final 4 and 6 NM inside OSPAK, never near it, the leg to it from
+  // the north and along final.
+  for (const [tagil, lat] of [
+    ["50.7000_10.1000", 50.4667],
+    ["50.3000_10.0000", 50.5],
+  ]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan(
+      VECTORED.replace("50.4000_10.1000", tagil)
+        .replace("50.5000", "50.4000")
+        .replace("_v", ""),
+    );
+    flies(f, [50.46, 9.9], [lat, 9.999], [lat + 0.045, 10]);
+    assert.equal(f.flownTo(), "OSPAK", tagil);
+    flies(f, [lat + 0.055, 10]);
+    assert.equal(f.flownTo(), "EDBB", tagil);
+    assert.equal(f.t.live.passed[3], null);
+  }
+  // But past TAGIL 1 NM beside it, on the leg after it again: 0.5 NM.
+  const past = flight(LEVEL).takeOff();
+  past.plan(VECTORED.replace("r1~3", "r1~2").replace("10.1000", "10.0000"));
+  flies(past, [50.39, 10.026], [50.405, 10.026], [50.425, 10]);
+  assert.equal(past.flownTo(), "TAGIL");
+  flies(past, [50.427, 10]);
+  assert.equal(past.flownTo(), "OSPAK");
+  assert.equal(typeof past.t.live.passed[2], "number");
+  // The leg to KRESO comes from the west, and final is flown some metres
+  // short of its end.
+  const beside = flight(LEVEL).takeOff();
+  beside.plan(
+    "r1~2~~1_ILS 36~0~.TAGIL_50.4333_9.8000~.KRESO_50.4333_10.0000~.OSPAK_50.5000_10.0000~3_50.6000_10.0000",
+  );
+  flies(beside, [50.43, 9.9], [50.48, 9.93], [50.4833, 9.9995]);
+  flies(beside, [50.57, 9.9995]);
+  assert.equal(beside.flownTo(), "EDBB");
+});
+
+test("another flight plan after points it went on past: on from those still in it", () => {
+  const f = flight(LEVEL).takeOff();
+  const text = VECTORED.replace("r1~3", "r1~2").replace("10.1000", "10.0000");
+  f.plan(text);
+  flies(f, [50.52, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+  // OSPAK replaced by a point farther on.
+  f.plan(text.replace("OSPAK_50.5000", "KRESO_50.5500"));
+  assert.equal(f.flownTo(), "KRESO");
+  assert.equal(typeof f.t.live.passed[2], "number");
+  flies(f, [50.56, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+});
+
+test("beside the leg it goes on once along it for 3 NM, not on a way across it", () => {
+  const beside = flight(LEVEL).takeOff();
+  beside.plan(VECTORED);
+  flies(beside, [50.45, 10.02], [50.545, 10.02]);
+  assert.equal(beside.flownTo(), "OSPAK");
+  flies(beside, [50.555, 10.02]);
+  assert.equal(beside.flownTo(), "EDBB");
+  // Twice for less, off to the side in between.
+  const twice = flight(LEVEL).takeOff();
+  twice.plan(VECTORED);
+  flies(twice, [50.45, 10.03], [50.52, 10.03], [50.52, 10.1], [50.55, 10.1]);
+  flies(twice, [50.55, 10.03], [50.58, 10.03]);
+  assert.equal(twice.flownTo(), "OSPAK");
+  // Vectored: downwind, a base leg across final, and an orbit there.
+  const across = flight(LEVEL).takeOff();
+  across.plan(VECTORED);
+  const orbit = [0, 1, 2, 3, 4].map((n) => [
+    50.55 + 0.008 * Math.sin((n * Math.PI) / 2),
+    10.04 + 0.012 * Math.cos((n * Math.PI) / 2),
+  ]);
+  flies(across, [50.3, 10.3], [50.65, 10.3], [50.65, 10.05], [50.56, 10.05]);
+  flies(across, ...orbit, [50.55, 9.95]);
+  flies(across, [50.52, 10.02], [50.49, 9.98], [50.49, 10]);
+  assert.equal(across.flownTo(), "OSPAK");
+  flies(across, [50.51, 10]);
+  assert.equal(across.flownTo(), "EDBB");
+});
+
+test("where the avionics hold or turn, or a Direct-To ends, it doesn't", () => {
+  for (const [text, name] of [
+    [VECTORED.replace("_v", "_h"), "OSPAK"],
+    [VECTORED.replace("_v", "_t"), "OSPAK"],
+    [VECTORED.replace("r1~3~", "r1~3~o").replace("_v", ""), "OSPAK"],
+    // The point past which it went on by itself comes before a hold.
+    [
+      VECTORED.replace("r1~3", "r1~2")
+        .replace("10.1000", "10.0000")
+        .replace("_v", "_h"),
+      "OSPAK",
+    ],
+  ]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan(text);
+    flies(f, [50.52, 10]);
+    assert.equal(f.flownTo(), name, text);
+  }
+  // After a Direct-To on the route the avionics go on, so it does, with the
+  // heading of the leg then, not from the aircraft beside it.
+  const [direct, not] = ["d", ""].map((how) => {
+    const f = flight(LEVEL).takeOff();
+    f.plan(VECTORED.replace("r1~3~", "r1~3~" + how));
+    flies(f, [50.499, 10]);
+    assert.equal(f.flownTo(), "OSPAK");
+    flies(f, [50.52, 10], [50.55, 10.01]);
+    assert.equal(f.flownTo(), "EDBB");
+    return f.t.live.heading;
+  });
+  assert.deepEqual(plain(direct), plain(not));
+});
+
+test("the avionics' next point counts again as they fly to another, or to the same by a Direct-To", () => {
+  const past = () => {
+    const f = flight(LEVEL).takeOff();
+    f.plan(VECTORED);
+    flies(f, [50.56, 10]);
+    assert.equal(f.flownTo(), "EDBB");
+    return f;
+  };
+  for (const [text, name] of [
+    // A leg activated again, and the same point by a Direct-To, behind.
+    [VECTORED.replace("r1~3", "r1~2"), "TAGIL"],
+    [VECTORED.replace("r1~3", "r1~1"), "ALFA"],
+    [VECTORED.replace("r1~3~", "r1~3~d"), "OSPAK"],
+    [VECTORED.replace("r1~3~", "r1~3~o"), "OSPAK"],
+    // Others from there on, and the point it went on to the last one now.
+    ["r1~2~~~0-1~.KRESO_50.7000_10.0000~3", "KRESO"],
+    ["r1~3~~2_~0-1~.TAGIL_50.4000_10.1000~.OSPAK_50.5000_10.0000_v", "OSPAK"],
+  ]) {
+    const f = past();
+    f.plan(text);
+    assert.equal(f.flownTo(), name, text);
+    assert.equal(f.t.live.passed[f.t.live.legIndex], null);
+    // Also while the aircraft still flies along the leg after it.
+    flies(f, [50.58, 10]);
+    assert.equal(f.flownTo(), name, text);
+  }
+});
+
+test("vectors to final activated on final, past the fix: it stays past it, with the time it was flown over", () => {
+  // The avionics were at the runway, at the fix before, or at the airport
+  // they put before the approach, or the log went past both by itself.
+  const before = VECTORED.replace("r1~3", "r1~2");
+  for (const [text, then] of [
+    [VECTORED, VECTORED.replace("r1~3", "r1~4")],
+    [before, before],
+    [
+      VECTORED.replace("r1~3", "r1~2")
+        .replace("~2_ILS", "~3_ILS")
+        .replace("0-1~", "0-1~.EDBB_50.6100_10.0000~"),
+    ],
+    [before.replace("10.1000", "10.0000")],
+  ]) {
+    for (const nm of [0.3, 1, 1.8]) {
+      const f = flight(LEVEL).takeOff();
+      f.plan(text);
+      flies(f, [50.5, 10]);
+      const over = f.values["E:ZULU TIME"];
+      f.plan(then || text);
+      flies(f, [50.5 + nm / 60, 10]);
+      f.plan(VECTORED);
+      assert.equal(f.flownTo(), "EDBB", text + " " + nm);
+      assert.ok(Math.abs(f.t.live.passed[3] - over) <= 1, text + " " + nm);
+      flies(f, [50.599, 10]);
+      assert.equal(f.flownTo(), "EDBB");
+    }
+  }
+  // Just short of the fix it is next, on final too.
+  const short = flight(LEVEL).takeOff();
+  short.plan(before);
+  flies(short, [50.495, 10]);
+  short.plan(VECTORED);
+  assert.equal(short.flownTo(), "OSPAK");
+  // Beside final as well, for 3 NM along it.
+  const f = flight(LEVEL).takeOff();
+  f.plan(VECTORED.replace("r1~3", "r1~4"));
+  flies(f, [50.5, 10.02], [50.52, 10.02]);
+  f.plan(VECTORED);
+  flies(f, [50.565, 10.02]);
+  assert.equal(f.flownTo(), "OSPAK");
+  flies(f, [50.575, 10.02]);
+  assert.equal(f.flownTo(), "EDBB");
+});
+
+test("the leg to a fix behind activated: it stays past one it went past by itself, else that is next for 3 NM", () => {
+  const leg = VECTORED.replace("_v", "");
+  const f = flight(LEVEL).takeOff();
+  f.plan(leg.replace("r1~3", "r1~2").replace("10.1000", "10.0000"));
+  flies(f, [50.54, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+  const over = f.t.live.passed[3];
+  f.plan(leg.replace("10.1000", "10.0000"));
+  assert.equal(f.flownTo(), "EDBB");
+  assert.equal(f.t.live.passed[3], over);
+  // Turned back since, it is the one the avionics fly to.
+  const back = flight(LEVEL).takeOff();
+  back.plan(leg.replace("r1~3", "r1~2").replace("10.1000", "10.0000"));
+  flies(back, [50.58, 10], [50.58, 10.06], [50.55, 10.06]);
+  assert.equal(back.flownTo(), "EDBB");
+  back.plan(leg.replace("10.1000", "10.0000"));
+  assert.equal(back.flownTo(), "OSPAK");
+  // Neither the avionics nor the log had gone past the fix.
+  const on = flight(LEVEL).takeOff();
+  on.plan(leg.replace("r1~3", "r1~2"));
+  flies(on, [50.503, 10]);
+  on.plan(leg);
+  assert.equal(on.flownTo(), "OSPAK");
+  flies(on, [50.515, 10]);
+  assert.equal(on.flownTo(), "EDBB");
+  // The avionics back from the next leg, or a Direct-To, also to a fix they
+  // didn't fly to before: the pilot may turn back too. The fix has no time
+  // then: the aircraft only flew away from it since.
+  for (const [was, text] of [
+    ["r1~4", leg],
+    ["r1~2", leg.replace("r1~3~", "r1~3~d")],
+  ]) {
+    const again = flight(LEVEL).takeOff();
+    again.plan(leg.replace("r1~3", was));
+    flies(again, [50.505, 10]);
+    again.plan(text);
+    flies(again, [50.55, 10]);
+    assert.equal(again.flownTo(), "OSPAK", text);
+    flies(again, [50.56, 10]);
+    assert.equal(again.flownTo(), "EDBB", text);
+    assert.equal(again.t.live.passed[3], null, text);
+  }
+});
+
+test("another approach: the fix is next again once the aircraft is before it, flown past again on final", () => {
+  // Suspended all the time, broken off 1 and 3 NM short of the runway, and
+  // vectors to final activated again past the runway.
+  for (const [off, told] of [
+    [50.583, false],
+    [50.55, false],
+    [50.61, true],
+  ]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan(VECTORED);
+    flies(f, [50.59, 10]);
+    const first = f.t.live.passed[3];
+    assert.equal(typeof first, "number");
+    flies(f, [off, 10]);
+    if (told) {
+      f.plan(VECTORED.replace("r1~3", "r1~4"));
+      f.plan(VECTORED);
+      assert.equal(f.flownTo(), "OSPAK");
+    }
+    flies(f, [off, 10.08], [50.51, 10.08]);
+    assert.equal(f.flownTo(), told ? "OSPAK" : "EDBB");
+    // Abeam the fix, on the way out.
+    flies(f, [50.492, 10.08]);
+    assert.equal(f.flownTo(), "OSPAK");
+    assert.equal(f.t.live.passed[3], null);
+    flies(f, [50.492, 10], [50.5, 10]);
+    const over = f.values["E:ZULU TIME"];
+    assert.equal(f.flownTo(), "OSPAK");
+    flies(f, [50.51, 10]);
+    assert.equal(f.flownTo(), "EDBB");
+    assert.ok(Math.abs(f.t.live.passed[3] - over) <= 1);
+  }
+  // With a step-down fix, to which it had gone on.
+  const f = flight(LEVEL).takeOff();
+  f.plan(
+    "r1~2~~2_RNAV~0-1~.OSPAK_50.5000_10.0000_v~.KRESO_50.5500_10.0000~3_50.6000_10.0000",
+  );
+  flies(f, [50.53, 10]);
+  assert.equal(f.flownTo(), "KRESO");
+  flies(f, [50.53, 10.08], [50.49, 10.08]);
+  assert.equal(f.flownTo(), "OSPAK");
+  // Joined inside the fix, beside final, farther from KRESO than before:
+  // only the times of this approach count.
+  flies(f, [50.535, 10.08], [50.54, 10.04], [50.55, 10.04]);
+  const abeam = f.values["E:ZULU TIME"];
+  flies(f, [50.593, 10.04]);
+  assert.equal(f.flownTo(), "EDBB");
+  assert.equal(f.t.live.passed[2], null);
+  assert.ok(Math.abs(f.t.live.passed[3] - abeam) <= 1);
+});
+
+test("the approach activated again from a fix behind, then broken off: that is next once turned round", () => {
+  // At the initial fix beside final, south-east of the final approach fix or
+  // straight west of it, or by a Direct-To to it. Activated before and past
+  // the final approach fix, which is flown over all the same: on to the
+  // destination, flown to for a missed approach.
+  for (const [how, tagil] of [
+    ["", "50.4000_10.1000"],
+    ["d", "50.4000_10.1000"],
+    ["", "50.5000_9.9000"],
+  ]) {
+    for (const lat of [50.445, 50.47, 50.52]) {
+      const f = flight(LEVEL).takeOff();
+      const leg = VECTORED.replace("50.4000_10.1000", tagil).replace("_v", "");
+      f.plan(leg);
+      flies(f, [lat, 10]);
+      f.plan(leg.replace("r1~3~", "r1~2~" + how));
+      assert.equal(f.flownTo(), "TAGIL");
+      flies(f, [50.59, 10]);
+      assert.equal(f.flownTo(), "EDBB");
+      flies(f, [50.61, 10], [50.615, 10.08]);
+      assert.equal(f.flownTo(), "EDBB");
+      for (const [to, lon] of [
+        [50.59, 10.083],
+        [50.5, 10.095],
+        [50.42, 10.105],
+      ]) {
+        flies(f, [to, lon]);
+        assert.equal(f.flownTo(), "TAGIL", [how, tagil, lat, to].join());
+      }
+      assert.equal(f.t.live.passed[2], null);
+      assert.equal(f.t.live.passed[3], null);
+    }
+  }
+});
+
+test("vectors to final activated again on final, then broken off: their fix is next once turned round", () => {
+  // The avionics had gone on past the fix, or the log first.
+  for (const [on, lat] of [
+    [50.5, 50.533],
+    [50.52, 50.567],
+  ]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan(VECTORED);
+    flies(f, [on, 10]);
+    f.plan(VECTORED.replace("r1~3", "r1~4"));
+    flies(f, [lat, 10]);
+    f.plan(VECTORED);
+    flies(f, [50.61, 10]);
+    assert.equal(f.flownTo(), "EDBB");
+    flies(f, [50.61, 9.95], [50.605, 9.94]);
+    assert.equal(f.flownTo(), "OSPAK");
+    assert.equal(f.t.live.passed[3], null);
+    flies(f, [50.49, 9.95], [50.49, 10], [50.5, 10]);
+    assert.equal(f.flownTo(), "OSPAK");
+    const over = f.values["E:ZULU TIME"];
+    flies(f, [50.51, 10]);
+    assert.equal(f.flownTo(), "EDBB");
+    assert.ok(Math.abs(f.t.live.passed[3] - over) <= 1);
+  }
+});
+
+test("a climb out along a later leg, over the airport: turned round, the first point is next again", () => {
+  // TAGIL 9 NM south, OSPAK 11 NM north, from there south-east to KRESO.
+  const out = () => {
+    const f = flight(LEVEL).takeOff();
+    f.plan(
+      "r1~1~~~0~.TAGIL_49.8500_10.0000~.OSPAK_50.1833_10.0000~.KRESO_50.1000_10.2300~3",
+    );
+    flies(f, [50.06, 10]);
+    assert.equal(f.flownTo(), "TAGIL");
+    flies(f, [50.075, 10]);
+    assert.equal(f.flownTo(), "OSPAK");
+    return f;
+  };
+  const f = out();
+  flies(f, [50.075, 10.03], [50.07, 10.03]);
+  assert.equal(f.flownTo(), "TAGIL");
+  flies(f, [49.87, 10]);
+  assert.equal(f.flownTo(), "TAGIL");
+  // Flown on along the route, a sharp turn onto its next leg is none back.
+  const on = out();
+  flies(on, [50.1833, 10], [50.181, 10.006]);
+  assert.equal(on.flownTo(), "OSPAK");
+  flies(on, [50.1667, 10.046]);
+  assert.equal(on.flownTo(), "KRESO");
+});
+
+test("a fix twice, flown over outbound and on final: the point outbound is next in between", () => {
+  const f = flight(LEVEL).takeOff();
+  f.plan(
+    "r1~1~~1_VOR 36~0~.TAGIL_50.5333_10.0000~.KRESO_50.4500_10.0000~.TAGIL_50.5333_10.0000~3_50.6000_10.0000",
+  );
+  // Turned outbound past it, still along final.
+  flies(f, [50.5333, 10]);
+  const over = f.values["E:ZULU TIME"];
+  flies(f, [50.546, 10]);
+  assert.equal(f.t.live.legIndex, 1);
+  flies(f, [50.546, 10.02], [50.53, 10.01], [50.52, 10], [50.51, 10]);
+  assert.equal(f.flownTo(), "KRESO");
+  assert.ok(Math.abs(f.t.live.passed[1] - over) <= 1);
+  flies(f, [50.45, 10], [50.445, 10.02], [50.455, 10.01], [50.47, 10]);
+  flies(f, [50.5, 10]);
+  assert.equal(f.t.live.legIndex, 3);
+  flies(f, [50.545, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+});
+
+test("a fix come to along the leg of a later one isn't passed before it is", () => {
+  // Along final to TAGIL overhead, from where the approach goes out.
+  for (const mark of ["", "_v"]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan(
+      "r1~2~~2_VOR 36~0-1~.TAGIL_50.5500_10.0000" +
+        mark +
+        "~.KRESO_50.3000_10.1000~.OSPAK_50.4000_10.0000~3_50.6000_10.0000",
+    );
+    flies(f, [50.41, 10], [50.5, 10], [50.5499, 10]);
+    assert.equal(f.flownTo(), "TAGIL", mark);
+  }
+  // Nor are the points in between cut off where the last leg comes back over
+  // the one after ALFA.
+  const f = flight(LEVEL).takeOff();
+  f.plan(
+    "r1~1~~~0-1~.TAGIL_50.3500_10.0000~.KRESO_50.3500_10.1000~.OSPAK_50.1000_10.0000~3",
+  );
+  flies(f, [50.22, 10]);
+  assert.equal(f.flownTo(), "TAGIL");
+});
+
+test("a circuit inside the fix, or on past the airport: the destination stays next", () => {
+  const f = flight(LEVEL).takeOff();
+  f.plan(VECTORED);
+  flies(f, [50.61, 10], [50.61, 10.05], [50.53, 10.05], [50.53, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+  flies(f, [50.75, 10]);
+  assert.equal(f.flownTo(), "EDBB");
+});
+
+test("a hold flown by hand over a fix, suspended: the fix stays next", () => {
+  const f = flight(NORTH).takeOff();
+  f.plan("r1~2~~3_ILS 36~0-2~.TAGIL_50.5500_10.0000~3");
+  flies(f, [50.399, 10]);
+  for (let n = 0; n < 3; n++) {
+    for (const to of [
+      [50.4, 10],
+      [50.404, 10.004],
+      [50.406, 10.012],
+      [50.404, 10.025],
+      [50.4, 10.03],
+      [50.37, 10.03],
+      [50.365, 10.015],
+      [50.37, 10],
+      [50.399, 10],
+    ]) {
+      flies(f, to);
+      assert.equal(f.flownTo(), "BRAVO", to.join());
+    }
+  }
+  // By standard-rate turns at 120 and 150 kt, begun up to 6 s late.
+  for (const [radius, late] of [
+    [0.64, 0],
+    [0.64, 0.2],
+    [0.8, 0],
+    [0.8, 0.15],
+  ]) {
+    const turn = (lat, side) =>
+      Array.from({ length: 31 }, (_, n) => {
+        const angle = (n * 6 * Math.PI) / 180;
+        const east = radius * (1 - side * Math.cos(angle));
+        return [
+          lat + (side * radius * Math.sin(angle)) / 60,
+          10 + east / 60 / Math.cos((50.5 * Math.PI) / 180),
+        ];
+      });
+    for (let n = 0; n < 2; n++) {
+      for (const to of [
+        [50.4, 10],
+        ...turn(50.4 + late / 60, 1),
+        ...turn(50.37, -1),
+      ]) {
+        flies(f, to);
+        assert.equal(f.flownTo(), "BRAVO", [radius, late, ...to].join());
+      }
+    }
+  }
+  // Later still: on, but back at the fix as the aircraft is before it.
+  flies(f, [50.41, 10]);
+  assert.equal(f.flownTo(), "TAGIL");
+  flies(f, [50.41, 10.03], [50.39, 10.03]);
+  assert.equal(f.flownTo(), "BRAVO");
+  flies(f, [50.37, 10], [50.41, 10]);
+  assert.equal(f.flownTo(), "TAGIL");
+});
+
+test("points close together, flown past beside: on to the leg the aircraft is on", () => {
+  for (const [nm, name] of [
+    [0.3, "BRAVO"],
+    [1, "BRAVO"],
+    [1.9, "BRAVO"],
+    // Too far off to be along them, until it is on the route again.
+    [2.3, "ALFA"],
+  ]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan("r1~1~~~0-1~.TAGIL_50.2167_10.0~.OSPAK_50.2333_10.0~2-3");
+    const lon = 10 + nm / 60 / 0.64;
+    flies(f, [50.1, lon], [50.32, lon]);
+    assert.equal(f.flownTo(), name, String(nm));
+    flies(f, [50.33, 10], [50.39, 10]);
+    assert.equal(f.flownTo(), "BRAVO", String(nm));
+    // Those it came near have their times.
+    const { at, passed } = f.t.live;
+    assert.equal(
+      at[4],
+      at.find((a) => a),
+    );
+    assert.equal(typeof passed[2], nm < 2 ? "number" : "object");
+    assert.equal(typeof passed[3], nm < 2 ? "number" : "object");
+  }
+});
+
+test("the same text again after none: on from where the log was", () => {
+  for (const text of [VECTORED, VECTORED.replace("r1~3~", "r1~3~d")]) {
+    const f = flight(LEVEL).takeOff();
+    f.plan(text);
+    flies(f, [50.53, 10]);
+    const { passed } = f.t.live;
+    assert.equal(f.plan("").log, null);
+    flies(f, [50.54, 10]);
+    f.plan(text);
+    assert.equal(f.flownTo(), "EDBB", text);
+    assert.equal(f.t.live.passed[3], passed[3]);
+  }
+});
+
+test("an approach back to the airport just taken off from begins at its fix", () => {
+  // Off north, vectors to final from the south activated on the climb out.
+  const round = [
+    point("EDAA", 50.6, { aerodrome: true }),
+    point("ALFA", 50.8),
+    point("EDAA", 50.6, { aerodrome: true }),
+  ];
+  const f = flight(round);
+  f.plan("r1~2~~2_ILS 36~0-1~.OSPAK_50.5000_10.0000_v~2_50.5950_10.0000");
+  f.takeOff();
+  f.where = [f.values["PLANE LATITUDE"], 10];
+  assert.equal(f.flownTo(), "OSPAK");
+  flies(f, [50.66, 10], [50.66, 10.08], [50.48, 10.08], [50.48, 10]);
+  assert.equal(f.flownTo(), "OSPAK");
+  flies(f, [50.51, 10]);
+  assert.equal(f.t.live.legIndex, 3);
+});
+
+test("the destination keeps its altitude without an approach's points before it", () => {
+  const f = flight(LEVEL).takeOff();
+  for (const [text, altitude] of [
+    ["r1~1~~~0~2~3", true],
+    ["r1~1~~3_ILS 36~0-2~3_50.5900_10.0000", true],
+    // It begins at the route's last point, which keeps its own.
+    ["r1~1~~2_ILS 36~0-2~3_50.5900_10.0000", false],
+    [VECTORED, false],
+  ]) {
+    f.plan(text);
+    const page = f.page();
+    assert.equal(/4,500/.test(rowOf(page, "EDBB")), altitude, text);
+    assert.match(rowOf(page, text === VECTORED ? "ALFA" : "BRAVO"), /4,500/);
+    assert.match(rowOf(page, "EDBB"), /[\d.]+ plan/);
+  }
+});
