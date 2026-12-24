@@ -911,6 +911,66 @@ func TestAutoTellsAircraft(t *testing.T) {
 	}
 }
 
+// The balloon of a new plan says too that its load is too much for
+// SkyDemon's aircraft, in place of how that differs from SimBrief's, and
+// that it may be the wrong one, where it differs or is one of several alike:
+// not where it is the only one of them whose weight fits SimBrief's. Of one
+// of another type it says only that it is, also where that doesn't fit.
+func TestAutoTellsOverweight(t *testing.T) {
+	t.Parallel()
+
+	const name = "Diamond DA40D"
+
+	for _, tc := range []struct {
+		name, typ string
+		planned   float64
+		// other is the maximum of a second aircraft like it, "" for none.
+		other string
+		want  string
+	}{
+		{name, "DA40", 1150, "", overweightText},
+		{name, "DA40", 1280, "", guessedOverweightText},
+		{name, "DA40", 1150, "1150", guessedOverweightText},
+		{name, "DA40", 1150, "1310", overweightText},
+		{
+			name, "TBM9", 1280, "", " The route has SkyDemon's Diamond DA40D, its only aircraft of " +
+				"D-EXXX, of type DA40, not SimBrief's TBM9: pick yours in SkyDemon if it isn't.",
+		},
+		{strings.Repeat("Long", 12), "TBM9", 1280, "", ""},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			a := newAutoSim(t)
+			dir := flightplan.AircraftFolder(a.routes)
+
+			err := os.MkdirAll(dir, 0o700)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			own := strings.Replace(overweightAircraft, name, tc.name, 1)
+			testutil.WriteFile(t, filepath.Join(dir, "b.aircraft"), own)
+
+			if tc.other != "" {
+				testutil.WriteFile(t, filepath.Join(dir, "a.aircraft"),
+					strings.Replace(own, "1150", tc.other, 1))
+			}
+
+			a.makes("1", "EDDK", "EDLN")
+			loadPlan(a.plan, 4)
+			a.plan.AirframeID, a.plan.AircraftType = "123456_1", tc.typ
+			a.plan.MaxTakeoffKg = tc.planned
+			a.run(5 * time.Minute)
+
+			want := newTitle + ": " + fmt.Sprintf(newText, "EDDK-EDLN", simbrief.FileName) + tc.want
+			if len(a.told) != 1 || a.told[0] != want ||
+				!strings.Contains(a.out.String(), " Takeoff weight 1,340 kg, your "+tc.name) {
+				t.Errorf("%s, %s, %g kg, other %q: told %q, want %q\n%s", tc.name, tc.typ,
+					tc.planned, tc.other, a.told, want, a.out)
+			}
+		})
+	}
+}
+
 // What is told of new plans, of codes of 4 letters, fits a balloon whole.
 func TestAutoTextFits(t *testing.T) {
 	t.Parallel()
@@ -918,7 +978,8 @@ func TestAutoTextFits(t *testing.T) {
 	const kept = "SimBrief (your changes 99).flightplan"
 
 	for _, text := range []string{
-		fmt.Sprintf(newText+keptCopyText, "EDDK-EDLN", simbrief.FileName, kept),
+		fmt.Sprintf(newText+keptCopyText, "EDDK-EDLN", simbrief.FileName, kept) +
+			guessedOverweightText,
 		fmt.Sprintf(ownText, "EDDK-EDLN"),
 		noFolderText,
 	} {

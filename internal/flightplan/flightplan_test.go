@@ -1243,9 +1243,10 @@ func checkFuel(t *testing.T, a, want *flightplan.Aircraft) {
 
 	if !slices.Equal(a.Capacities, want.Capacities) || a.FuelMass != want.FuelMass ||
 		a.FuelKgPerL != want.FuelKgPerL || a.FuelShown != want.FuelShown ||
-		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg || a.FuelUnusable != want.FuelUnusable {
-		t.Errorf("fuel: %+v, %v, %v, %q, %v, %v, %v", a.Capacities, a.FuelMass, a.FuelKgPerL,
-			a.FuelShown, a.MaxKg, a.EmptyKg, a.FuelUnusable)
+		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg ||
+		a.FuelUnusable != want.FuelUnusable || a.TaxiFuel != want.TaxiFuel {
+		t.Errorf("fuel: %+v, %v, %v, %q, %v, %v, %v, %v", a.Capacities, a.FuelMass, a.FuelKgPerL,
+			a.FuelShown, a.MaxKg, a.EmptyKg, a.FuelUnusable, a.TaxiFuel)
 	}
 }
 
@@ -1292,10 +1293,11 @@ func TestAircraftIn(t *testing.T) {
 	}
 
 	// The tanks' capacities, in litres, the diesel's density, the unit
-	// SkyDemon shows it in, the weights and the unusable fuel.
+	// SkyDemon shows it in, the weights, the unusable and the taxi fuel.
 	checkFuel(t, &all[0], &flightplan.Aircraft{
 		Capacities: []float64{77, 0, 0, 0, 0, 0, 77}, FuelKgPerL: 0.84,
 		FuelShown: flightplan.FuelShownUSGallons, MaxKg: 1150, EmptyKg: 824.6, FuelUnusable: 6,
+		TaxiFuel: 8,
 	})
 
 	all, err = flightplan.AircraftIn(fstest.MapFS{

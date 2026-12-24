@@ -167,10 +167,12 @@ type Aircraft struct {
 	// MaxKg is its maximum takeoff weight and EmptyKg its empty weight,
 	// in kg, 0 for none; FuelUnusable is the unusable fuel of its tanks
 	// together, in the fuel's units, each tank's no more than its
-	// capacity, as Route.Profile has it.
+	// capacity, as Route.Profile has it; TaxiFuel is the fuel planned for
+	// taxiing, in those units too, as Performance has it.
 	MaxKg        float64
 	EmptyKg      float64
 	FuelUnusable float64
+	TaxiFuel     float64
 }
 
 // CruiseProfile is one of an aircraft's cruise profiles: its airspeeds,
@@ -230,6 +232,7 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		MaxKg:        number(a.MaximumWeight),
 		EmptyKg:      number(a.EmptyWeight),
 		FuelUnusable: a.fuelUnusable(),
+		TaxiFuel:     number(a.TaxiFuel),
 	}
 
 	for i := range a.Cruise {

@@ -479,6 +479,81 @@ func TestSimBriefImportLoads(t *testing.T) {
 	}
 }
 
+// overweightAircraft is a made-up DA40 of SkyDemon's of 1,150 kg, 800 kg
+// empty, its tank of 200 L of diesel.
+const overweightAircraft = `<Aircraft Name="Diamond DA40D" Registration="D-EXXX" Type="DA40" ` +
+	`FuelType="MoDiesel" FuelMeasurementType="Volume" EmptyWeight="800" ` +
+	`MaximumWeight="1150"><LoadingPoints>` +
+	`<FuelLoadingPoint Name="Main Fuel Tank" Capacity="200" />` +
+	`<LoadingPoint Name="Pilot" DefaultValue="90" />` +
+	`<LoadingPoint Name="Front Passenger" /><LoadingPoint Name="Row 1 Left" />` +
+	`<LoadingPoint Name="Row 1 Right" /><LoadingPoint Name="Baggage" />` +
+	`</LoadingPoints></Aircraft>`
+
+// overweightText is told of overweightAircraft with four people of 100 kg,
+// 50 kg of bags and 90 kg of fuel, see loadPlan, and guessedOverweightText
+// where it is one of several alike, or differs from SimBrief's.
+const (
+	overweightText = " Takeoff weight 1,340 kg, your Diamond DA40D may have 1,150 kg: " +
+		"change the load."
+	guessedOverweightText = " Takeoff weight 1,340 kg, your Diamond DA40D may have 1,150 kg: " +
+		"change the load or the aircraft."
+)
+
+// loadPlan has p plan n people of 100 kg, the pilot among them, 50 kg of
+// bags and 90 kg of fuel, in an aircraft of 1,280 kg of SimBrief's own.
+func loadPlan(p *simbrief.Plan, n int) {
+	p.AircraftType, p.MaxTakeoffKg = "DA40", 1280
+	p.Fuel = simbrief.Fuel{Kg: 90, Known: true}
+	p.Payload = simbrief.Payload{
+		Passengers: n, PassengerKg: 100, CargoKg: 50, OEWKg: 800, Known: true, OEWKnown: true,
+	}
+}
+
+// A plan whose load is too much for SkyDemon's aircraft is saved all the
+// same, and the tray, the EFB app and the log say so, below the load: not
+// one of two people less.
+func TestSimBriefImportOverweight(t *testing.T) {
+	t.Parallel()
+
+	plan := testSimBriefPlan()
+	s, routes, out := testImport(t, testSimBriefName, func() (*simbrief.Plan, error) {
+		return plan, nil
+	})
+
+	aircraft := flightplan.AircraftFolder(routes)
+
+	err := errors.Join(os.MkdirAll(aircraft, 0o700), os.MkdirAll(routes, 0o700))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.WriteFile(t, filepath.Join(aircraft, "Diamond DA40D (D-EXXX).aircraft"),
+		overweightAircraft)
+	loadPlan(plan, 4)
+
+	load := " 4 passengers of 100 kg, the pilot among them, 50 kg of baggage."
+
+	text, isErr := s.now(t.Context())
+	if isErr || !strings.HasSuffix(text, load+overweightText+servedText) ||
+		!strings.Contains(out.String(), load+overweightText+"\n") {
+		t.Errorf("tray: %q, %v; log %s", text, isErr, out)
+	}
+
+	done, err := s.ForEFB(t.Context())
+	if err != nil || done.Warns ||
+		!strings.HasSuffix(done.Text, load+"\n"+strings.TrimSpace(overweightText)) {
+		t.Errorf("EFB app: %+v, %v", done, err)
+	}
+
+	loadPlan(plan, 2)
+
+	text, isErr = s.now(t.Context())
+	if isErr || strings.Contains(text, "Takeoff weight") {
+		t.Errorf("two people: %q, %v", text, isErr)
+	}
+}
+
 // typeImport is an import of plan, of SkyDemon's aircraft of D-EXXA, a
 // Bonanza and a C182, and the pilot's newest route, with the Bonanza.
 type typeImport struct {

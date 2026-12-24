@@ -410,10 +410,10 @@ func (s *Import) importNew(
 	// Where the pilot's changes are is news also after another import.
 	since := s.importedSince()
 
-	// The log has how the aircraft differs also where it doesn't fit.
+	// The log has the note also where it doesn't fit.
 	text := fmt.Sprintf(newText, plan.Name(), simbrief.FileName) + out.kept
-	if len(text)+len(out.apart) < balloon.MaxText {
-		text += out.apart
+	if len(text)+len(out.urgent) < balloon.MaxText {
+		text += out.urgent
 	}
 
 	b := &balloon.Balloon{Title: newTitle, Text: text}

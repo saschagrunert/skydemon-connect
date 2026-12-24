@@ -192,3 +192,128 @@ func TestCompareLow(t *testing.T) {
 		}
 	}
 }
+
+// An aircraft that its route's fuel and payload make heavier than its own
+// maximum takeoff weight is told, with both weights, also by SkyDemon's
+// defaults, and that it may be the wrong one: not up to 5 kg above it, for
+// the rounding, and its unusable fuel, nor where the taxi fuel makes the
+// difference, SkyDemon's or SimBrief's, nor where a part of the weight isn't
+// known.
+func TestOverweight(t *testing.T) {
+	t.Parallel()
+
+	const told = " Takeoff weight 1,340 kg, your Test may have 1,150 kg: change the load."
+
+	// 700 kg empty, 4 passengers of 100 kg, 50 kg of bags and 190 kg of
+	// fuel.
+	planned := testPayload(4, 100, 50)
+	planned.OEWKg = testEmptyKg
+
+	for _, tc := range []struct {
+		name   string
+		change func(p *Plan, a *flightplan.Aircraft)
+		want   string
+	}{
+		{"190 kg too heavy", func(*Plan, *flightplan.Aircraft) {}, told},
+		{"SimBrief's own airframe of 1,280 kg", func(p *Plan, _ *flightplan.Aircraft) {
+			p.MaxTakeoffKg = 1280
+		}, told},
+		{"at its maximum", func(_ *Plan, a *flightplan.Aircraft) { a.MaxKg = 1340 }, ""},
+		{"5 kg above", func(_ *Plan, a *flightplan.Aircraft) { a.MaxKg = 1335 }, ""},
+		{
+			"6 kg above", func(_ *Plan, a *flightplan.Aircraft) { a.MaxKg = 1334 },
+			strings.Replace(told, "1,150", "1,334", 1),
+		},
+		{"the unusable fuel", func(_ *Plan, a *flightplan.Aircraft) {
+			a.FuelUnusable = 12.5
+		}, strings.Replace(told, "1,340", "1,350", 1)},
+		// 12.5 L of it, 10 kg.
+		{"5 kg and the unusable fuel above", func(_ *Plan, a *flightplan.Aircraft) {
+			a.FuelUnusable, a.MaxKg = 12.5, 1335
+		}, ""},
+		{"6 kg and the unusable fuel above", func(_ *Plan, a *flightplan.Aircraft) {
+			a.FuelUnusable, a.MaxKg = 12.5, 1334
+		}, " Takeoff weight 1,350 kg, your Test may have 1,334 kg: change the load."},
+		{"the unusable fuel by mass", func(_ *Plan, a *flightplan.Aircraft) {
+			a.FuelMass, a.FuelKgPerL, a.FuelUnusable, a.MaxKg = true, 0, 10, 1335
+		}, ""},
+		{"the taxi fuel", func(_ *Plan, a *flightplan.Aircraft) {
+			a.TaxiFuel = 12.5
+		}, strings.Replace(told, "1,340", "1,330", 1)},
+		{"lighter by the taxi fuel", func(_ *Plan, a *flightplan.Aircraft) {
+			a.TaxiFuel, a.MaxKg = 12.5, 1330
+		}, ""},
+		{"5 kg and SimBrief's taxi fuel above", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel.TaxiKg, a.MaxKg = 20, 1315
+		}, ""},
+		{"6 kg and SimBrief's taxi fuel above", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel.TaxiKg, a.MaxKg = 20, 1314
+		}, strings.Replace(told, "1,150", "1,314", 1)},
+		// 12.5 L of SkyDemon's, 10 kg.
+		{"5 kg and what SimBrief taxis more above", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel.TaxiKg, a.TaxiFuel, a.MaxKg = 20, 12.5, 1315
+		}, ""},
+		{"6 kg and what SimBrief taxis more above", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel.TaxiKg, a.TaxiFuel, a.MaxKg = 20, 12.5, 1314
+		}, " Takeoff weight 1,330 kg, your Test may have 1,314 kg: change the load."},
+		{"5 kg above, SimBrief taxis less", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel.TaxiKg, a.TaxiFuel, a.MaxKg = 5, 12.5, 1325
+		}, ""},
+		{"more taxi fuel than fuel", func(_ *Plan, a *flightplan.Aircraft) {
+			a.TaxiFuel, a.MaxKg = 300, 1000
+		}, " Takeoff weight 1,150 kg, your Test may have 1,000 kg: change the load."},
+		{"rounded", func(_ *Plan, a *flightplan.Aircraft) {
+			a.EmptyKg, a.TaxiFuel, a.MaxKg = 700.3, 8, 1150.4
+		}, strings.Replace(told, "1,340", "1,334", 1)},
+		{"by mass", func(_ *Plan, a *flightplan.Aircraft) {
+			a.FuelMass, a.FuelKgPerL = true, 0
+		}, told},
+		{"in lb", func(p *Plan, a *flightplan.Aircraft) {
+			p.Pounds, a.MaxKg = true, 2550*kgPerLb
+		}, " Takeoff weight 2,954 lb, your Test may have 2,550 lb: change the load."},
+		{"two tanks", func(_ *Plan, a *flightplan.Aircraft) {
+			a.Defaults = append(a.Defaults, route.Load{Name: "Tank 2", Fuel: true})
+			a.Capacities = append(a.Capacities, 300)
+		}, told},
+		{"without a name", func(_ *Plan, a *flightplan.Aircraft) {
+			a.Name = ""
+		}, strings.Replace(told, "Test", "D-EXYZ", 1)},
+		{"no tanks", func(_ *Plan, a *flightplan.Aircraft) {
+			a.Defaults, a.Capacities, a.MaxKg = a.Defaults[1:], a.Capacities[1:], 1100
+		}, " Takeoff weight 1,150 kg, your Test may have 1,100 kg: change the load."},
+		// 200 L of 0.8 kg/L, the pilot of 85 kg and 4 kg of bags.
+		{"SkyDemon's defaults", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel, p.Payload, a.MaxKg = Fuel{}, Payload{}, 900
+		}, " Takeoff weight 949 kg, your Test may have 900 kg: change the load."},
+
+		{"no maximum", func(_ *Plan, a *flightplan.Aircraft) { a.MaxKg = 0 }, ""},
+		{"no empty weight", func(_ *Plan, a *flightplan.Aircraft) { a.EmptyKg, a.MaxKg = 0, 600 }, ""},
+		{"fuel of no known density", func(_ *Plan, a *flightplan.Aircraft) {
+			a.FuelKgPerL, a.MaxKg = 0, 1000
+		}, ""},
+		{"no fuel planned", func(p *Plan, a *flightplan.Aircraft) {
+			p.Fuel, a.Defaults[0].Amount, a.MaxKg = Fuel{}, 0, 1000
+		}, ""},
+		{"no place for payload", func(_ *Plan, a *flightplan.Aircraft) {
+			a.Defaults, a.Capacities, a.MaxKg = a.Defaults[:1], a.Capacities[:1], 800
+		}, ""},
+		{"no loading points", func(_ *Plan, a *flightplan.Aircraft) {
+			a.Defaults, a.Capacities, a.MaxKg = nil, nil, 600
+		}, ""},
+	} {
+		p := &Plan{Fuel: testFuel(190), Payload: planned}
+		a := testLoadsAircraft(flightplan.FuelShownLitres, false, 0.8, testFourSeats()...)
+		a.MaxKg, a.Capacities[0] = 1150, 300
+		tc.change(p, a)
+
+		loads, _ := Loads(p, a)
+		if got := Overweight(p, a, loads, false); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+
+		want := strings.Replace(tc.want, "the load.", "the load or the aircraft.", 1)
+		if got := Overweight(p, a, loads, true); got != want {
+			t.Errorf("%s, guessed: %q, want %q", tc.name, got, want)
+		}
+	}
+}

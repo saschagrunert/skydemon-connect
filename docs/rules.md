@@ -1080,7 +1080,11 @@ times an hour at most.
 6. The bags and freight, `cargo`, go onto the baggage points, the first
    taking all, up to any limit SkyDemon sets. The other loading points,
    and fuel or payload the plan doesn't give in kg or lb, keep
-   SkyDemon's defaults.
+   SkyDemon's defaults. The text says where the takeoff mass, by rule 8
+   of [Fuel and payload](#fuel-and-payload), is then above the aircraft's
+   maximum by more than 5 kg, for the rounding, its unusable fuel, which
+   its empty weight may hold already, and what SimBrief's `taxi` fuel is
+   above SkyDemon's.
 7. SimBrief's first alternate is the route's in SkyDemon, at its cruise
    altitude there, else the route's; the block fuel has its fuel.
 8. A warning comes first, the plan saved all the same, where SimBrief

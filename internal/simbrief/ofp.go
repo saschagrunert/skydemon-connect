@@ -165,9 +165,12 @@ type apiOFP struct {
 		SchedOut number `json:"sched_out"`
 		SchedOff number `json:"sched_off"`
 	} `json:"times"`
-	// Fuel's plan_ramp is the block fuel planned, in Units, UNCONFIRMED.
+	// Fuel's plan_ramp is the block fuel planned, in Units, and taxi the
+	// part of it for taxiing, which SimBrief's takeoff weight is without,
+	// UNCONFIRMED.
 	Fuel struct {
 		PlanRamp number `json:"plan_ramp"`
+		Taxi     number `json:"taxi"`
 	} `json:"fuel"`
 	Weights     apiWeights `json:"weights"`
 	Origin      apiAirport `json:"origin"`
@@ -725,7 +728,8 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		alternateRead(ofp, p),
 		// Last, so that the cap cuts them rather than the alternate's.
 		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
-		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + " (in units)",
+		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + ", taxi " + numText(ofp.Fuel.Taxi) +
+			" (in units)",
 		"weights oew " + numText(w.OEW) + ", max_tow_struct " + numText(w.MaxTOWStruct) +
 			", pax_count " + numText(w.PaxCount) + ", pax_weight " + numText(w.PaxWeight) +
 			", cargo " + numText(w.Cargo) + ", payload " + numText(w.Payload) + " (in units)",
