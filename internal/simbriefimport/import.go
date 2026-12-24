@@ -467,19 +467,19 @@ func (e importError) Error() string { return string(e) }
 // outcome is what an import tells: text, an error with isErr; or, with
 // ask, the ID of the question text asks, see ask. box is the text of a
 // plan saved for the tray's box, on lines of their own, see saved, kept
-// what they say of the pilot's changes, see keepChanges, and apart of how
-// the aircraft differs from SimBrief's, see prepared, "" for none, warns
-// whether they start with check's warning, and opens whether SkyDemon can
-// open the plan, see canOpen.
+// what they say of the pilot's changes, see keepChanges, and urgent the
+// one a balloon tells, see urgentNote, "" for none, warns is whether they
+// start with check's warning, and opens whether SkyDemon can open the
+// plan, see canOpen.
 type outcome struct {
-	text  string
-	box   string
-	kept  string
-	apart string
-	warns bool
-	opens bool
-	isErr bool
-	ask   string
+	text   string
+	box    string
+	kept   string
+	urgent string
+	warns  bool
+	opens  bool
+	isErr  bool
+	ask    string
 }
 
 // nowFile imports, and returns what to tell: where simbrief.FileName
@@ -608,14 +608,13 @@ func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) outc
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
 // SkyDemon, nil for none, the notes, each with a space before it or "",
-// and the aircraft as the log names it; apart, one of the notes, is how it
-// differs from SimBrief's, see apartText, and values, for the log, what
-// simbrief.Compare compared.
+// and the aircraft as the log names it; urgent, one of the notes, is
+// urgentNote's, and values, for the log, what simbrief.Compare compared.
 type prepared struct {
-	ref           *flightplan.Aircraft
-	notes         []string
-	aircraft      string
-	apart, values string
+	ref            *flightplan.Aircraft
+	notes          []string
+	aircraft       string
+	urgent, values string
 }
 
 // prepare is what save writes plan into dir with, the cruise profile
@@ -630,8 +629,8 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 	}
 
 	var (
-		ref           *flightplan.Aircraft
-		apart, values string
+		ref            *flightplan.Aircraft
+		urgent, values string
 	)
 
 	unread := err != nil
@@ -648,15 +647,18 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		a := &matched.Aircraft
 		match := matchText(plan, &matched, unread)
 		compared, both := simbrief.Compare(plan, a)
-		apart, values = apartText(plan, &matched, match, compared), both
 
-		ref, notes = a, []string{match, compared}
+		ref, notes, values = a, []string{match, compared}, both
 		if cruise := simbrief.PickCruise(plan, a, s.newestCruise(ctx, dir, a)); cruise != "" {
 			notes = append(notes, " "+cruise)
 		}
 
 		loads, text := simbrief.Loads(plan, a)
-		notes = append(notes, text)
+		// As told to pick or to check it, the aircraft may be the one to change.
+		guessed := compared != "" || strings.HasSuffix(match, pickYoursText)
+		over := simbrief.Overweight(plan, a, loads, guessed)
+		notes = append(notes, text, over)
+		urgent = urgentNote(plan, &matched, match, compared, over)
 
 		if note := simbrief.PlannedFuelNote(loads); note != "" {
 			s.log.Printf("simbrief: the route's weight and balance: %s", note)
@@ -676,7 +678,7 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		notes = slices.Insert(notes, 0, " "+proc+".")
 	}
 
-	return prepared{ref: ref, notes: notes, aircraft: aircraft, apart: apart, values: values}
+	return prepared{ref: ref, notes: notes, aircraft: aircraft, urgent: urgent, values: values}
 }
 
 // matchedLog is what the log adds to the aircraft matched for plan,
@@ -799,7 +801,7 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) outcome {
 		filepath.Join(dir, name), p.values, strings.Join(notes, ""))
 
 	out := s.saved(plan, name, notes)
-	out.apart = p.apart
+	out.urgent = p.urgent
 
 	return out
 }

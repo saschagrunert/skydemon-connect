@@ -1096,6 +1096,16 @@ The EFB app shows most of them too.
   SkyDemon is right, correct it in the airframe you saved in SimBrief.
   [Why](rules.md#simbriefs-import)
 
+- `Takeoff weight 1,340 kg, your Diamond DA40D may have 1,150 kg: change the load.`
+  or `… change the load or the aircraft.`
+
+  The plan is saved, but too heavy for your SkyDemon aircraft: take less
+  fuel, baggage or people in SimBrief and import again, or in SkyDemon.
+  With `or the aircraft`, it may not be the one you fly, or isn't like the
+  airframe you saved in SimBrief: pick yours in SkyDemon if it isn't. If
+  the maximum or the empty weight is wrong, correct it in SkyDemon's
+  aircraft. [Why](rules.md#simbriefs-import)
+
 - `SimBrief's plan has no one aboard: the pilot's seat keeps SkyDemon's weight.`,
   `SimBrief's plan gives no empty weight: its first passenger is taken as the pilot.`
   or `SkyDemon's aircraft has no empty weight: SimBrief's first passenger is taken as the pilot.`,

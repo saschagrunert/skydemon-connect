@@ -13,10 +13,12 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
-// Fuel is fuel a plan plans, in kg, with Known.
+// Fuel is a plan's block fuel, in kg, with Known: TaxiKg of it is for
+// taxiing, 0 for none given.
 type Fuel struct {
-	Kg    float64
-	Known bool
+	Kg     float64
+	TaxiKg float64
+	Known  bool
 }
 
 // Payload is a plan's payload, with Known: Passengers, the pilot among
@@ -71,7 +73,7 @@ func loadsOf(p *Plan, ofp *apiOFP) {
 	}
 
 	p.Pounds = perUnit != 1
-	p.Fuel = fuelOf(ofp.Fuel.PlanRamp, perUnit)
+	p.Fuel = fuelOf(ofp, perUnit)
 	p.Payload = payloadOf(w, perUnit)
 
 	if kg, ok := inKg(w.MaxTOWStruct, perUnit); ok {
@@ -109,15 +111,20 @@ func payloadOf(w *apiWeights, perUnit float64) Payload {
 	return out
 }
 
-// fuelOf is the fuel of n, of perUnit kg each, none unless it is a
-// weight, see inKg.
-func fuelOf(n number, perUnit float64) Fuel {
-	kg, ok := inKg(n, perUnit)
+// fuelOf is the block fuel of ofp, of perUnit kg each, none unless it is a
+// weight, see inKg, nor its taxi fuel.
+func fuelOf(ofp *apiOFP, perUnit float64) Fuel {
+	kg, ok := inKg(ofp.Fuel.PlanRamp, perUnit)
 	if !ok {
 		return Fuel{}
 	}
 
-	return Fuel{Kg: kg, Known: true}
+	out := Fuel{Kg: kg, Known: true}
+	if taxi, ok := inKg(ofp.Fuel.Taxi, perUnit); ok {
+		out.TaxiKg = taxi
+	}
+
+	return out
 }
 
 // unitKg is how many kg an OFP's unit of units is, kgs or lbs, and
@@ -367,7 +374,9 @@ func pourKind(out []route.Load, capacities []float64, kind []int, left float64) 
 		}
 	}
 
-	left -= known * share
+	// Rounded, it may end a hair below 0, of which a kind of no known
+	// capacity would make NaN.
+	left = max(left-known*share, 0)
 	if len(unknown) == 0 {
 		return left
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // How far SkyDemon's aircraft may be off SimBrief's, as a part of
@@ -21,6 +22,12 @@ const (
 	weightDiffers = 0.05
 	cruiseDiffers = 0.20
 )
+
+// overweightKg is how much more than its maximum takeoff weight SkyDemon's
+// aircraft may weigh, besides its unusable and SimBrief's taxi fuel, before
+// the pilot is told, see Overweight: a few kg come of rounding, SimBrief's
+// of the plan's weights, and the pilot's of the aircraft's.
+const overweightKg = 5
 
 // offBy is how far v is off planned, SimBrief's, as a part of it: of none,
 // 0, infinitely far.
@@ -116,7 +123,7 @@ func OtherType(p *Plan, a *flightplan.Aircraft) bool {
 // of both, 0 for none, with a space before and a semicolon after.
 func Compare(p *Plan, a *flightplan.Aircraft) (string, string) {
 	cruise, _ := closest(a.Cruise, p.LevelFt, p.FlightLevel, p.CruiseKt)
-	name := prose.OneLineAll(cmp.Or(a.Name, a.Registration, "aircraft"))
+	name := shortName(a)
 	planned, own := weightText(p.MaxTakeoffKg, p.Pounds), weightText(a.MaxKg, p.Pounds)
 
 	values := fmt.Sprintf(" SimBrief's aircraft and SkyDemon's: maximum takeoff weight %s and "+
@@ -136,4 +143,87 @@ func Compare(p *Plan, a *flightplan.Aircraft) (string, string) {
 	}
 
 	return "", values
+}
+
+// shortName is a as a sentence on its weight or airspeed names it, on one
+// line: its name, else its registration.
+func shortName(a *flightplan.Aircraft) string {
+	return prose.OneLineAll(cmp.Or(a.Name, a.Registration, "aircraft"))
+}
+
+// Overweight is what to tell where a, SkyDemon's aircraft taken for p, is
+// above its maximum takeoff weight with loads, the route's, see Loads: a
+// sentence with a space before, in SimBrief's units, to change the load,
+// or, guessed, where a or its weights may not be the pilot's, the aircraft.
+// "" where it isn't, or where either weight isn't known, see takeoffKg.
+//
+// So that nothing is told of a plan at the maximum in SimBrief, of an
+// aircraft of the same weights, it may be above by overweightKg, by its
+// unusable fuel, which Loads puts on top of SimBrief's, but which the empty
+// weight of a weighing has already, and by the taxi fuel SimBrief takes off
+// beyond a's.
+func Overweight(p *Plan, a *flightplan.Aircraft, loads []route.Load, guessed bool) string {
+	perUnit := kgPerUnit(a)
+	above := overweightKg + a.FuelUnusable*perUnit + max(p.Fuel.TaxiKg-a.TaxiFuel*perUnit, 0)
+
+	takeoff, ok := takeoffKg(a, loads)
+	if !ok || a.MaxKg <= 0 || takeoff <= a.MaxKg+above {
+		return ""
+	}
+
+	end := "."
+	if guessed {
+		end = " or the aircraft."
+	}
+
+	return fmt.Sprintf(" Takeoff weight %s, your %s may have %s: change the load",
+		wholeWeightText(takeoff, p.Pounds), shortName(a), wholeWeightText(a.MaxKg, p.Pounds)) + end
+}
+
+// kgPerUnit is what a unit of a's fuel weighs, in kg: by mass 1, else its
+// density, 0 for none known.
+func kgPerUnit(a *flightplan.Aircraft) float64 {
+	if a.FuelMass {
+		return 1
+	}
+
+	return a.FuelKgPerL
+}
+
+// takeoffKg is what a weighs at takeoff with loads, in kg, as the EFB app
+// shows the route's takeoff mass, see its takeoffMass: the empty weight,
+// the payload and the fuel, by its density, less the taxi fuel. Not ok
+// where a part of it isn't known: without an empty weight, with 0 for all
+// the payload or for all the fuel of its tanks, which plans none, or with
+// fuel of no known density.
+func takeoffKg(a *flightplan.Aircraft, loads []route.Load) (float64, bool) {
+	var (
+		fuel, payload float64
+		tanks         bool
+	)
+
+	for _, l := range loads {
+		if l.Fuel {
+			fuel, tanks = fuel+l.Amount, true
+		} else {
+			payload += l.Amount
+		}
+	}
+
+	perUnit := kgPerUnit(a)
+	if a.EmptyKg <= 0 || payload <= 0 || tanks && (fuel <= 0 || perUnit <= 0) {
+		return 0, false
+	}
+
+	return a.EmptyKg + payload + max(fuel-a.TaxiFuel, 0)*perUnit, true
+}
+
+// wholeWeightText is weightText of kg to the kg or lb, as nobody weighs an
+// aircraft closer.
+func wholeWeightText(kg float64, lb bool) string {
+	if lb {
+		return weightText(math.Round(kg/kgPerLb)*kgPerLb, true)
+	}
+
+	return weightText(math.Round(kg), false)
 }

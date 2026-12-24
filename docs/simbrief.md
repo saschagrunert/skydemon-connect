@@ -37,7 +37,8 @@ of SimBrief's registration, with a cruise profile; SimBrief's block
 fuel, payload and off-block time. Of several aircraft of that
 registration and type, it takes the one whose maximum takeoff weight
 fits that of the airframe you saved in SimBrief. SimBrief's alternate is
-set as the route's alternate in SkyDemon.
+set as the route's alternate in SkyDemon. Where the fuel and payload are
+too heavy for your SkyDemon aircraft, the text says so: change the load.
 
 To file such a plan on VATSIM, use SimBrief's own prefile: the imported
 route has no airways, SID or STAR, so **File on VATSIM** would file DCT

@@ -216,6 +216,15 @@ func TestLoadsFuel(t *testing.T) {
 			text:    " Fuel and payload from SimBrief: 360 kg (500 L)" + tail,
 		},
 		{
+			// Rounded, the main takes a hair more than all of it.
+			name: "none left for a tank of no capacity",
+			plan: Plan{Fuel: testFuel(22), Payload: none},
+			a: testLoadsAircraft("L", false, 0.84, testPoint{"Main", true, 50, 200},
+				testPoint{"Aux", true, 50, 0}, testPoint{"Pilot", false, 85, 0}),
+			amounts: []float64{26.19, 0, 85},
+			text:    " Fuel and payload from SimBrief: 22 kg (26.2 L)" + tail,
+		},
+		{
 			// Two mains of no capacity share it alike, after none.
 			name: "mains of no capacity",
 			plan: Plan{Fuel: testFuel(108), Payload: none},
@@ -681,6 +690,7 @@ func TestLoadsOf(t *testing.T) {
 	}
 
 	if !p.Pounds || !p.Fuel.Known || math.Abs(p.Fuel.Kg-500*kgPerLb) > 1e-9 ||
+		math.Abs(p.Fuel.TaxiKg-20*kgPerLb) > 1e-9 ||
 		p.MaxTakeoffKg != 3600*kgPerLb ||
 		p.UnitsUnread || p.Payload != (Payload{
 		Passengers: 3, PassengerKg: 190 * kgPerLb, CargoKg: 60 * kgPerLb,
@@ -735,6 +745,12 @@ func TestLoadsOf(t *testing.T) {
 			Plan{Fuel: Fuel{Kg: 100 * kgPerLb, Known: true}, Pounds: true},
 		},
 		{"kg", `{"plan_ramp":"100"}`, `{}`, Plan{Fuel: Fuel{Kg: 100, Known: true}}},
+		{
+			"kg", `{"plan_ramp":"100","taxi":"6"}`, `{}`,
+			Plan{Fuel: Fuel{Kg: 100, TaxiKg: 6, Known: true}},
+		},
+		{"kg", `{"plan_ramp":"100","taxi":"-6"}`, `{}`, Plan{Fuel: Fuel{Kg: 100, Known: true}}},
+		{"kg", `{"taxi":"6"}`, `{}`, Plan{}},
 		// The payload within a kg of the passengers and cargo, or 1 % of
 		// it, whichever is more.
 		{

@@ -366,17 +366,19 @@ func alikeText(matched *simbrief.Matched, kind, why string) string {
 		prose.OneLineAll(cmp.Or(matched.Name, matched.Registration)), which) + end
 }
 
-// apartText is how SkyDemon's aircraft matched for plan differs from
-// SimBrief's, for a balloon: match, matchText's, where it is of another
-// type, else compared, simbrief.Compare's, "" for none.
-func apartText(
-	plan *simbrief.Plan, matched *simbrief.Matched, match, compared string,
+// urgentNote is the one note a balloon has room for of SkyDemon's aircraft
+// matched for plan, "" for none: match, matchText's, where it is of another
+// type, whose load isn't what to change, else over, that it is too heavy,
+// see simbrief.Overweight, else how it differs from SimBrief's, compared,
+// simbrief.Compare's.
+func urgentNote(
+	plan *simbrief.Plan, matched *simbrief.Matched, match, compared, over string,
 ) string {
 	if simbrief.OtherType(plan, &matched.Aircraft) {
 		return match
 	}
 
-	return compared
+	return cmp.Or(over, compared)
 }
 
 // otherTypeText is matchText's of SkyDemon's only aircraft of the plan's
