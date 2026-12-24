@@ -476,9 +476,16 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    still air. The track is magnetic, `°T` in the heading where not every
    track is, those then with an `M`. Times planned and to go are in
    minutes, from an hour on as `1:05 h`, the next point's to go with
-   seconds, which follow the ground speed slowly, at once from 7 % off;
-   times flown as in a logbook, `0:42`, between the minutes shown, but
-   not the flight time beside a planned one.
+   seconds, which follow the ground speed slowly, at once from 7 % off
+   and to another point; times flown as in a logbook, `0:42`, between the
+   minutes shown, but not the flight time beside a planned one. The leg
+   flown is counted by the ground speed, in a turn onto it with the wind
+   on its track, and the fuel flow now; each after it by the wind now, at
+   least at 30 kt, and the true airspeed last held level for 3 minutes,
+   else planned, else now, and in a climb by the burn so held, else
+   planned. Climbed on by 300 ft, one held below 80 % of the planned no
+   longer counts, unless too little fuel is told; descended by 300 ft, or
+   told so before one was held, none above the airspeed now does.
 2. A point keeps the name it has as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else its
    [Radio](#com-radios), else its CTAF, Unicom or Multicom, as `AFIS` or
@@ -494,11 +501,12 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    the destination is in amber below 30 minutes at the cruise burn
    planned, at the route's level, plus the unusable fuel, except where
    MSFS's newer fuel system counts usable fuel alone, in red at or
-   below that; only with a burn planned, in the air, without unlimited
-   fuel, once it was so for a minute, which a climb of 150 ft/min or
-   more counts back, until enough for 2 minutes more. Change tanks: of
-   the two largest, alike, of one engine, no DA40 NG's or TDI's, the one
-   that fell alone for a minute holds 30 minutes' average burn less.
+   below that, as shown or with all legs flown as now; only with a burn
+   planned, in the air, without unlimited fuel, once it was so for a
+   minute, which a climb of 150 ft/min or more counts back, until enough
+   for 2 minutes more. Change tanks: of the two largest, alike, of one
+   engine, no DA40 NG's or TDI's, the one that fell alone for a minute
+   holds 30 minutes' average burn less.
 
 How it follows the flight:
 

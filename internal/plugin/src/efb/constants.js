@@ -264,6 +264,21 @@
   // climb-out. See Tracker.paceTo.
   const PACE_S = 5;
   const PACE_OFF = 0.07;
+  // How quickly the wind, the true airspeed and the fuel flow the legs
+  // ahead are by follow the aircraft's, per second: slower than the ground
+  // speed does, as gusts would move the time at the destination to and fro.
+  // That airspeed and flow are the cruise's once the aircraft flew level
+  // for LEVEL_S seconds, longer than on a downwind, its airspeed at most
+  // GAINS_SPEED of that smoothed one, as it gains speed for minutes after a
+  // climb: see Tracker.lookAtAir. MOVED_FT from there, more than a pilot
+  // strays from an altitude, it climbed on or descended, and the way on
+  // isn't flown at less than SLOW of the airspeed planned: see
+  // Tracker.cruiseTo.
+  const AIR_SMOOTHING = 0.02;
+  const LEVEL_S = 180;
+  const GAINS_SPEED = 1.01;
+  const MOVED_FT = 300;
+  const SLOW = 0.8;
   // The avionics count as off again on the page after this long without
   // power: a starter pulls their bus down for seconds. See SetupSteps.
   const AVIONICS_OFF_MS = 10000;
@@ -272,9 +287,11 @@
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
   // and which a climb of CLIMB_FPM or more counts back, until there is
   // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
-  // with the wind: see Tracker.lookAtFuel.
+  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it doesn't climb
+  // at all, see Tracker.ahead.
   const RESERVE_MIN = 30;
   const CLIMB_FPM = 150;
+  const LEVEL_FPM = 50;
   const LOW_FUEL_S = 60;
   const LOW_FUEL_CLEAR_MIN = 2;
   // A point counts as passed this close; after an early turn, once the
