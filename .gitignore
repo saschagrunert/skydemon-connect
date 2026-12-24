@@ -9,3 +9,7 @@ SkyDemonConnect*.log
 go.work
 go.work.sum
 *.syso
+
+# What .claude holds but the project's settings
+**/.claude/*
+!/.claude/settings.json
