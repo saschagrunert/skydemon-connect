@@ -29,11 +29,13 @@ SimBrief and Save for SkyDemon">
 ## Open a route
 
 - **Open SkyDemon files** takes routes and aircraft, `.flightplan` and
-  `.aircraft` files, one or several.
+  `.aircraft` files, one or several, and the `.gpx` of a route for the
+  [names of its waypoints](#names-of-waypoints).
   - On a PC they are in the folder `SkyDemon` in Documents. You can also
     drop them on the page.
   - On a tablet or phone, choose **Route**, **Share** in SkyDemon, or
-    **Send by Email** on Android, save the file, and open it here.
+    **Send by Email** on Android, save the file, and open it here. An
+    aircraft shared by itself, as an `.aircraft` file, opens as well.
   - To change people, baggage, fuel or the route, do so in SkyDemon and
     open the file here again. Under the same name it takes the place of
     the one before, and what you picked stays. **Keep both** brings the
@@ -49,9 +51,27 @@ in them, the page's have yours.
 
 For time, fuel and weight the page needs your aircraft. A route shared
 from a tablet brings it along. One saved on the PC often only names it,
-and a SimBrief plan never has it: open its file from SkyDemon's folder
-`Aircraft` once, and the page keeps it. Until then you can count the
-flight with another aircraft the page has.
+and a SimBrief plan never has it: open its file once, from SkyDemon's
+folder `Aircraft` on a PC or shared from a tablet or phone, and the page
+keeps it. Until then you can count the flight with another aircraft the
+page has.
+
+### Names of waypoints
+
+A `.flightplan` has the route with its aircraft, but of its waypoints only
+the positions: the page numbers those it has no name for. To see their
+names, which is optional:
+
+1. In SkyDemon, export the route as `.flightplan`.
+2. Export the same route as GPX, too.
+3. Open both files here, together or one after the other.
+
+The `.gpx` only adds the names: it is no route to open by itself. The page
+keeps them for later routes over the same waypoints. The route's `.fpl` or
+`.gfp` does as well, but without the names of towns and of your own
+waypoints; SkyDemon's `.gpx` of your user waypoints names these alone. A
+plan imported from SimBrief brings its names itself, and later routes have
+them, too. Another program's GPX names only what has no name otherwise.
 
 ## Compare
 
@@ -112,6 +132,8 @@ account, no cookies and no statistics. It keeps in this browser, until you
 choose to forget it there:
 
 - the aircraft you opened, for the next time,
+- the names of waypoints in the files and SimBrief plans you opened, with
+  their positions, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - what is open, until you close the tab.
@@ -151,9 +173,11 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
 - Terrain, airspace and weather aren't looked at. That an altitude is in
   the list doesn't say it is allowed or safe.
 
-SkyDemon's files have positions only. The names of airfields and radio
-aids come from [OurAirports](https://ourairports.com), those of towns, of
-500 people or more, from [GeoNames](https://www.geonames.org), each as of
-the day the page was last published. Other points keep a number. The
-towns' names are © GeoNames, under
+Waypoints are called as in the files and SimBrief plans you
+[opened](#names-of-waypoints). Else the names of airfields and radio aids
+come from [OurAirports](https://ourairports.com), those of towns, of 500
+people or more, from [GeoNames](https://www.geonames.org), each as of the
+day the page was last published. Other points keep a number, with the
+nearest town beside it where the page has the towns' names. These are
+© GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

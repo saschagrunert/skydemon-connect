@@ -74,6 +74,39 @@ type SimBriefLinkArg struct {
 type AircraftPageArg struct {
 	Aircraft string `json:"aircraft"`
 	File     string `json:"file"`
+	Flight   string `json:"flight"`
+	Picks    Picks  `json:"picks"`
+}
+
+// Names are the names of points the page keeps, see NamedPoint: what names
+// answers, and remember's argument.
+type Names struct {
+	Names []NamedPoint `json:"names"`
+}
+
+// NameFrom is what a name of a point is of.
+type NameFrom string
+
+// What a name of a point is of: a file SkyDemon exports, another program's
+// GPX, a file of the pilot's user waypoints, or a SimBrief plan.
+const (
+	NameGPX      NameFrom = "gpx"
+	NameFPL      NameFrom = "fpl"
+	NameGFP      NameFrom = "gfp"
+	NameOther    NameFrom = "other"
+	NameOwn      NameFrom = "own"
+	NameSimBrief NameFrom = "simbrief"
+)
+
+// NamedPoint is a point with a name.
+type NamedPoint struct {
+	Lat   float64   `json:"lat"`
+	Lon   float64   `json:"lon"`
+	Ident string    `json:"ident"`
+	Name  string    `json:"name"`
+	Kind  PointKind `json:"kind"`
+	From  NameFrom  `json:"from"`
+	Fix   bool      `json:"fix"`
 }
 
 // Question is what a flight can be flown otherwise by.
@@ -108,6 +141,7 @@ const (
 	ProblemNotSkyDemon ProblemCode = "not-skydemon"
 	ProblemDamaged     ProblemCode = "damaged"
 	ProblemNoRoute     ProblemCode = "no-route"
+	ProblemNoNames     ProblemCode = "no-names"
 	ProblemGone        ProblemCode = "gone"
 	ProblemChanged     ProblemCode = "changed"
 )
@@ -156,7 +190,14 @@ type Opened struct {
 	File     OpenFile `json:"file"`
 	Again    bool     `json:"again"`
 	Replaced *string  `json:"replaced"`
+	Names    *Named   `json:"names"`
 	List     Listing  `json:"list"`
+}
+
+// Named is what a file of names opened did.
+type Named struct {
+	Points int      `json:"points"`
+	Routes []string `json:"routes"`
 }
 
 // FileKind is what an open file is.
@@ -167,6 +208,7 @@ const (
 	FileRoute    FileKind = "route"
 	FileAircraft FileKind = "aircraft"
 	FileSimBrief FileKind = "simbrief"
+	FileNames    FileKind = "names"
 )
 
 // OpenFile is an open file.
@@ -247,8 +289,9 @@ type Rules string
 
 // The flight rules.
 const (
-	RulesVFR Rules = "VFR"
-	RulesIFR Rules = "IFR"
+	RulesVFR   Rules = "VFR"
+	RulesIFR   Rules = "IFR"
+	RulesMixed Rules = "VFR + IFR"
 )
 
 // Route is a route, one of a flight's choices.
@@ -463,14 +506,16 @@ type Totals struct {
 
 // PlanPoint is a point, and the leg to it.
 type PlanPoint struct {
-	ID    string    `json:"id"`
-	Coded bool      `json:"coded"`
-	Kind  PointKind `json:"kind"`
-	Name  string    `json:"name"`
-	Leg   *Leg      `json:"leg"`
-	Ft    *int      `json:"ft"`
-	Min   *int      `json:"min"`
-	Left  *float64  `json:"left"`
+	ID       string    `json:"id"`
+	Coded    bool      `json:"coded"`
+	Kind     PointKind `json:"kind"`
+	Name     string    `json:"name"`
+	Near     string    `json:"near"`
+	Nameless bool      `json:"nameless"`
+	Leg      *Leg      `json:"leg"`
+	Ft       *int      `json:"ft"`
+	Min      *int      `json:"min"`
+	Left     *float64  `json:"left"`
 }
 
 // Leg is the line from the point before.

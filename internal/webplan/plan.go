@@ -62,8 +62,13 @@ func (p *Planner) planPoints(s *sums) []PlanPoint {
 
 	for i, name := range names {
 		one := PlanPoint{
-			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name,
-			Leg: nil, Ft: nil, Min: nil, Left: nil,
+			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name, Near: "",
+			Nameless: false, Leg: nil, Ft: nil, Min: nil, Left: nil,
+		}
+
+		if !name.Coded {
+			one.Near = p.near(&r.Route.Points[i])
+			one.Nameless = p.nameless(&r.Route.Points[i])
 		}
 
 		if i > 0 {

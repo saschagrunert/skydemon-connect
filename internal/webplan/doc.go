@@ -22,7 +22,8 @@
 //     hangar.go shows them to flightplan as SkyDemon's folder of them.
 //     simbrief.go asks SimBrief and takes its answer, simbriefxml.go one
 //     saved as XML, and simbriefroute.go makes the route of it. airports.go
-//     has the names of places, towns.go those of towns.
+//     has the names of places, towns.go those of towns, exports.go reads
+//     those SkyDemon's other files have of points, and known.go keeps them.
 //   - The sums: pick.go says what a flight's picks are and what route they
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with

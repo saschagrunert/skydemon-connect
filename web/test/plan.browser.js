@@ -96,7 +96,7 @@ browserTest(
     assert.equal(await page.title(), "EDKB-EDFE: SkyDemonConnect");
     assert.match(
       await textOf(page.locator(".facts")),
-      /^74 NM, VFR, off blocks .*14:00Z, Bonn-Hangelar to Frankfurt-Egelsbach$/,
+      /^74 NM, VFR, takeoff .*14:00Z, Bonn-Hangelar to Frankfurt-Egelsbach$/,
     );
     assert.equal(
       await answers(page),
@@ -523,7 +523,7 @@ browserTest(
   async ({ page, url }) => {
     await fly(page, url, await named());
     await need(page)
-      .getByText(/share any route of this aircraft from SkyDemon/)
+      .getByText(/share this aircraft or a route of it from SkyDemon/)
       .waitFor();
     // There is no folder with its file there.
     assert.equal(await page.getByText(/\.aircraft file/).count(), 0);
@@ -1099,7 +1099,8 @@ browserTest(
       await fly(page, url, ...files);
       await settled(page);
       const [bar, legs, cards] = await page.evaluate(() =>
-        [".bar", ".legs", ".cards"].map((name) => {
+        // Of the legs with what stands below their table.
+        [".bar", ".log", ".cards"].map((name) => {
           const { top, bottom } = document
             .querySelector(name)
             .getBoundingClientRect();
@@ -1144,7 +1145,10 @@ browserTest(
         await words(),
         /In SkyDemon: Route, Share, .*open it here\./,
       );
+      assert.match(await words(), /An aircraft can be shared by itself, too\./);
       assert.doesNotMatch(await words(), /Documents|drop/);
+      await goTo(page, "aircraft");
+      await page.getByText("Share a route or the aircraft itself").waitFor();
     } finally {
       await phone.close();
     }

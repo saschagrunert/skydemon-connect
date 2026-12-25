@@ -104,7 +104,12 @@ export function keepNewAircraft(app, { opened, replaced, before }) {
 export async function forgetAircraft(app, id) {
   const planner = await app.own();
   const name = app.storedName(id);
+  // First, as a reload right after the page says so must find it gone.
+  const isGone = !name || (await removeAircraft(name));
   const { files, aircraft } = app.state.list;
+  if (!aircraft.some((one) => one.id === id)) {
+    return; // Forgotten meanwhile, by a second tap.
+  }
   const its = files.filter(
     (file) =>
       file.kind === "aircraft" &&
@@ -112,11 +117,10 @@ export async function forgetAircraft(app, id) {
   );
   app.relist(planner.ask("forget", { aircraft: id }));
   app.close(its.map((file) => file.id));
-  app.draw();
-  if (name && !(await removeAircraft(name))) {
+  if (!isGone) {
     app.state.notice = notForgotten("the aircraft");
-    app.draw();
   }
+  app.draw();
 }
 
 /**

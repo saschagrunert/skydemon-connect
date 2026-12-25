@@ -11,7 +11,8 @@
 import { h } from "./dom.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { button, dot, link, nb } from "./parts.js";
-import { forgetUser, keptUser } from "./store.js";
+import { forgetUser, keepsNames, keptUser } from "./store.js";
+import { listed } from "./text.js";
 
 /**
  * Whether an aircraft is kept: in words, with what to do about it, and a
@@ -101,7 +102,7 @@ export function storedPart(app) {
     h(
       "p",
       { class: "fine" },
-      "Your aircraft, and what is open in this tab, stay in this browser. Safari clears a page's data after a week without a visit: SkyDemon has the originals.",
+      `${whatStays(app)} Safari clears a page's data after a week without a visit: SkyDemon has the originals.`,
     ),
     user &&
       h(
@@ -110,7 +111,8 @@ export function storedPart(app) {
         h(
           "span",
           null,
-          "SimBrief user name ",
+          // SimBrief is asked for digits alone as an ID.
+          /^\d+$/.test(user) ? "SimBrief pilot ID " : "SimBrief user name ",
           nb(user),
           !onDevice && ", until you close this tab",
         ),
@@ -123,12 +125,32 @@ export function storedPart(app) {
   );
 }
 
+/**
+ * What stays in this browser, and what it doesn't keep, e.g. in a private
+ * window.
+ *
+ * @param {App} app
+ */
+function whatStays({ state: { keeps } }) {
+  const all = /** @type {[string, boolean][]} */ ([
+    ["your aircraft", keeps],
+    ["the names of waypoints", keepsNames()],
+    ["what is open in this tab", true],
+  ]);
+  const [stay, go] = [true, false].map((which) =>
+    listed(all.filter(([, stays]) => stays === which).map(([what]) => what)),
+  );
+  return go
+    ? `This browser keeps ${stay}, but ${go} only until you close or reload this page.`
+    : "Your aircraft, the names of waypoints, and what is open in this tab, stay in this browser.";
+}
+
 /** @param {App} app */
 const askToForgetAll = (app) =>
   app.sheet("Forget everything", () =>
     question({
       title: "Forget everything?",
-      lead: "The aircraft kept here, your SimBrief user name and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      lead: "The aircraft and names of waypoints kept here, your SimBrief user name and what is open go from this browser. Your files in SkyDemon stay as they are.",
       yes: "Forget everything",
       nay: "Keep it all",
       act: () => void forgetAll(app),

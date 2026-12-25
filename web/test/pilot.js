@@ -94,9 +94,15 @@ export const act = (page, name) =>
 /** Taps what does name. */
 export const tap = (page, name) => act(page, name).click();
 
-/** Drops files on the page, by their names. */
-export async function drop(page, ...names) {
-  const files = await Promise.all(names.map(exampleFile));
+/** The files given, each by its name or as exampleFile has one. */
+const filesOf = (given) =>
+  Promise.all(
+    given.map((file) => (typeof file === "string" ? exampleFile(file) : file)),
+  );
+
+/** Drops files on the page, given as for open. */
+export async function drop(page, ...given) {
+  const files = await filesOf(given);
   await page.evaluate(
     (all) => {
       const data = new DataTransfer();
@@ -111,13 +117,11 @@ export async function drop(page, ...names) {
 }
 
 /** Opens files by the page's button, each a name or one as exampleFile's. */
-export async function open(page, ...files) {
-  const given = await Promise.all(
-    files.map((file) => (typeof file === "string" ? exampleFile(file) : file)),
-  );
+export async function open(page, ...given) {
+  const files = await filesOf(given);
   const chooser = page.waitForEvent("filechooser");
   await tap(page, "open");
-  await (await chooser).setFiles(given);
+  await (await chooser).setFiles(files);
 }
 
 /** Types the SimBrief user into the import's form, and sends it. */

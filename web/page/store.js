@@ -2,6 +2,7 @@
  * What the page keeps in this browser, and nowhere else:
  *
  * - the aircraft, in IndexedDB, until the pilot forgets them,
+ * - the names of points that files had, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - what is open, and who SimBrief was asked for last, in sessionStorage,
  *   so that a reload brings it back, and a tablet that threw the tab away
@@ -14,6 +15,9 @@
  * Every key begins with PREFIX, as the other pages of saschagrunert.de
  * share this one's storage.
  */
+
+/** @import { NamedPoint } from "../planner.d.ts" */
+
 const PREFIX = "skydemonconnect.planner.";
 
 /** The database of the aircraft, its version and its one table. */
@@ -148,6 +152,41 @@ export const forgetUser = () =>
     .map((storage) => put(storage, USER, null))
     .every(Boolean);
 
+// ---- The browser: the names of points
+
+const NAMES = "names";
+
+/** Whether there was room for the names last. */
+let hasRoom = true;
+
+/**
+ * Keeps the names of points, as the Go part gave them, instead of those
+ * before. It says whether they are kept.
+ *
+ * @param {NamedPoint[]} names
+ */
+export function keepNames(names) {
+  hasRoom = put(browserStorage, NAMES, names.length > 0 ? names : null);
+  return hasRoom;
+}
+
+/**
+ * Whether the names of points stay in this browser: not where it refuses
+ * that, nor where it had no room for them.
+ */
+export const keepsNames = () => hasRoom && put(browserStorage, "none", null);
+
+/**
+ * The names of points kept: of an older version of the page where that kept
+ * them, so whoever takes them checks what they are.
+ *
+ * @returns {NamedPoint[]}
+ */
+export function keptNames() {
+  const names = get(browserStorage, NAMES);
+  return Array.isArray(names) ? names : [];
+}
+
 // ---- The browser: the aircraft
 
 /**
@@ -205,8 +244,8 @@ export async function removeAircraft(name) {
 // ---- All of it
 
 /**
- * Forgets everything the page kept in this browser: the aircraft, the
- * SimBrief user and what is open. It says whether all is gone.
+ * Forgets everything the page kept in this browser: the aircraft, the names
+ * of points, the SimBrief user and what is open. It says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */

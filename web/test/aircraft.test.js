@@ -39,7 +39,7 @@ const BOTH = { skydemon: {}, simbrief: {}, rows: ROWS, copy: [] };
 test("the head says what differs, then the rest", () => {
   assert.deepEqual(titleOf(BOTH), [
     "2 values differ",
-    "1 is the same, 1 only one of them knows, 1 only SkyDemon has",
+    "1 is the same, 1 only one of them knows, 1 SimBrief has no field for",
   ]);
   const one = ROWS.filter(({ what }) => what !== "burn");
   assert.equal(titleOf({ ...BOTH, rows: one })[0], "1 value differs");
@@ -47,10 +47,10 @@ test("the head says what differs, then the rest", () => {
   assert.equal(titleOf({ ...BOTH, rows: none })[0], "Nothing differs");
 });
 
-test("what is still empty in SkyDemon isn't what only that has", () => {
+test("what is still empty in SkyDemon isn't counted twice", () => {
   assert.deepEqual(
     titleOf({ ...BOTH, rows: [...ROWS, row("limits", "only-skydemon")] })[1],
-    "1 is the same, 1 only one of them knows, 1 only SkyDemon has, " +
+    "1 is the same, 1 only one of them knows, 1 SimBrief has no field for, " +
       "1 still empty in SkyDemon",
   );
 });

@@ -3,7 +3,7 @@
  * one that can't be read.
  */
 
-/** @import { Flight, OpenFile, Problem, Route } from "../planner.d.ts" */
+/** @import { Flight, Opened, OpenFile, Problem, Route } from "../planner.d.ts" */
 /** @import { StoredFile } from "./store.js" */
 /** @import { App, Notice, Opening, Source } from "./types.d.ts" */
 
@@ -23,6 +23,13 @@ const FIELDS = "input[type=file]";
 
 /** @returns {NodeListOf<Field>} those the page has now */
 export const fileFields = () => document.querySelectorAll(FIELDS);
+
+/**
+ * What a screen reader says of the page's buttons that open any of
+ * SkyDemon's files, as index.html has it for those it holds.
+ */
+export const OPEN_FILES =
+  "Open SkyDemon files: .flightplan, .aircraft, or the .gpx of a route for the names of its waypoints";
 
 /**
  * @param {Event} event
@@ -120,7 +127,14 @@ function openPicked(app, field) {
  * @param {App} app
  */
 export function watchDrops(app) {
-  const sign = h("div", { class: "drop", id: "drop" }, "Drop them to open");
+  const sign = h("div", { class: "drop", id: "drop" }, [
+    "Drop them to open",
+    h(
+      "small",
+      null,
+      ".flightplan, .aircraft, or the .gpx with a route's names",
+    ),
+  ]);
   document.body.append(sign);
   // One enters the next element before it leaves the last.
   let inside = 0;
@@ -222,10 +236,12 @@ async function openSources(app, sources, asked) {
 
 /**
  * Shows files just opened: the flight shown, where they have a route of it,
- * else the first of them, or, of aircraft alone, their page. An aircraft
- * opened for the flight shown stays with it: it is picked there, where the
- * flight can be flown in it. So does a route opened for the aircraft it
- * brings along, and a new version of the aircraft that flies it.
+ * else the first of them, or, of aircraft alone, their page. Those that only
+ * name points leave the page where it is, but for the start page, which goes
+ * on to a flight they are for: a phone has no other way to open them. An
+ * aircraft opened for the flight shown stays with it: it is picked there,
+ * where the flight can be flown in it. So does a route opened for the aircraft
+ * it brings along, and a new version of the aircraft that flies it.
  *
  * @param {App} app
  * @param {Opening} opening
@@ -234,19 +250,26 @@ async function openSources(app, sources, asked) {
 export function showOpened(app, opening, asked = {}) {
   const { state } = app;
   const { opened, shown } = opening;
-  if (opened.length === 0) {
-    app.tell(noticeOf(app, opening, null));
+  if (opened.every(({ names }) => names)) {
+    const its = namedRoutes(app, opened).map(({ flight }) => flight.id);
+    if (state.page === "start" && its.length > 0) {
+      endImport();
+      const flight = its.includes(state.flight) ? state.flight : its[0];
+      app.go("plan", {
+        flight,
+        notice: noticeOf(app, opening, null, flight),
+      });
+      return;
+    }
+    const flight = state.page === "plan" ? state.flight : "";
+    app.tell(noticeOf(app, opening, null, flight));
     return;
   }
   // Also what is said of an import that failed before.
   endImport();
   app.closeSheet();
   const older = olderVersions(app, opening);
-  const notice = noticeOf(
-    app,
-    opening,
-    asked.isBack ? null : newVersions(app, older),
-  );
+  const versions = asked.isBack ? null : newVersions(app, older);
 
   // As they are with all of them open: a file's flight may be another's.
   const now = opened.flatMap(
@@ -255,13 +278,20 @@ export function showOpened(app, opening, asked = {}) {
   const flights = now.flatMap((file) => file.flights);
   const flight = flights.find((id) => id === state.flight) ?? flights[0];
   const aircraft = now.find((file) => file.aircraft !== null)?.aircraft ?? "";
+  const isStaying =
+    !asked.forAircraft &&
+    shown !== null &&
+    stays(app, shown, flight, aircraft, asked.forFlight);
+  const isBeside = asked.forAircraft || (isStaying && state.page !== "plan");
+  const next = isStaying ? state.flight : (flight ?? "");
+  const notice = noticeOf(app, opening, versions, isBeside ? "" : next);
   if (asked.forAircraft) {
     app.go("aircraft", {
       aircraft: "",
       flight: flight ?? state.flight,
       notice,
     });
-  } else if (shown && stays(app, shown, flight, aircraft, asked.forFlight)) {
+  } else if (isStaying) {
     if (!isFlown(app, aircraft)) {
       flyIn(app, aircraft);
     }
@@ -517,7 +547,7 @@ export function fileProblem(problem, name) {
     case "not-skydemon":
       return said(
         ["That's no SkyDemon route or aircraft: ", file],
-        "SkyDemon's end in .flightplan and .aircraft.",
+        "SkyDemon's end in .flightplan and .aircraft. The .gpx of a route can be opened too, for the names of its waypoints.",
       );
     case "damaged":
       return said([file, " is damaged, or not complete."], again);
@@ -525,6 +555,11 @@ export function fileProblem(problem, name) {
       return said(
         ["No route to fly is in ", file, "."],
         needsOfRoute(problem.detail),
+      );
+    case "no-names":
+      return said(
+        ["No names of waypoints are in ", file, "."],
+        `It has ${problem.detail}. Export the route as GPX in SkyDemon, and open that file.`,
       );
     case "simbrief-answer":
       return said(
@@ -588,9 +623,12 @@ const said = (line, more) => ({ lines: [line], more, ways: [] });
  * @param {App} app
  * @param {Opening} opening
  * @param {Notice | null} versions what to say of their versions before
+ * @param {string} flight Flight.id of the one the page shows then, "" for
+ *   none
  * @returns {Notice | null}
  */
-function noticeOf(app, { opened, wrong, nameless, lost }, versions) {
+function noticeOf(app, opening, versions, flight) {
+  const { opened, wrong, nameless, lost } = opening;
   // Without a route nobody misses the airfields' names.
   const isRoute = opened.some(({ file }) => file.flights.length > 0);
   const notices = [
@@ -598,6 +636,7 @@ function noticeOf(app, { opened, wrong, nameless, lost }, versions) {
       problem ? fileProblem(problem, name) : unreadable(name),
     ),
     ...opened.map(({ file }) => skippedRoutes(file)),
+    namesRead(app, opening, flight),
     isRoute ? app.nameless(nameless) : null,
     lost
       ? said(
@@ -616,6 +655,11 @@ function noticeOf(app, { opened, wrong, nameless, lost }, versions) {
     lines: notices.flatMap(({ lines }) => lines),
     more: more.filter(Boolean).join(" "),
     ways: notices.flatMap(({ ways }) => ways),
+    // How many points have a name is another number once the towns have.
+    ...(app.state.list.towns &&
+      opened.some(({ names }) => names) && {
+        anew: () => noticeOf(app, opening, versions, flight),
+      }),
   };
 }
 
@@ -635,6 +679,114 @@ const skippedRoutes = ({ name, skipped, routes }) =>
         needsOfRoute(skipped[0].detail),
       )
     : null;
+
+/**
+ * The routes of SkyDemon's, each with its flight, that files with only names
+ * go over: see Named.routes.
+ *
+ * @param {App} app
+ * @param {Opened[]} opened
+ */
+function namedRoutes({ state }, opened) {
+  const over = new Set(opened.flatMap(({ names }) => names?.routes ?? []));
+  return state.list.flights.flatMap((flight) =>
+    flight.routes
+      .filter(({ id, source }) => source === "skydemon" && over.has(id))
+      .map((route) => ({ flight, route })),
+  );
+}
+
+/**
+ * What to say of the files that only name points, null without one: what they
+ * did for the route shown, else for another one, and what they don't.
+ *
+ * @param {App} app
+ * @param {Opening} opening
+ * @param {string} shown Flight.id, see noticeOf
+ * @returns {Notice | null}
+ */
+function namesRead(app, { opened, keepsNames }, shown) {
+  const files = opened.flatMap(({ names }) => names ?? []);
+  if (files.length === 0) {
+    return null;
+  }
+  const until = keepsNames ? "" : ", until you close or reload this page";
+  const its = namedRoutes(app, opened);
+  const { list, flights } = app.state;
+  const picked =
+    flights[shown]?.picks.route ?? flightOf(list, shown)?.planned.route;
+  const one =
+    its.find(({ route }) => route.id === picked) ??
+    its.find(({ flight }) => flight.id === shown) ??
+    its[0];
+  if (one) {
+    const { flight, route } = one;
+    const other =
+      flight.id === shown ? " of another route" : ` of ${flight.title}`;
+    const whose = route.id === picked ? "" : other;
+    return { ...waypointsNamed(app, one, whose, until), isFine: true };
+  }
+  const [{ points }] = files;
+  // Several files may well name the same points.
+  const what =
+    files.length > 1
+      ? `Names of points in ${number(files.length)} files`
+      : `${points === 1 ? "Name" : "Names"} of ${counted(points, "point")}`;
+  // A SimBrief plan over them has its own.
+  const isOfPlan = files.some(({ routes }) => routes.length > 0);
+  const next =
+    list.flights.length === 0
+      ? "Now open the route itself, SkyDemon's .flightplan."
+      : "None is a waypoint of a route open here.";
+  return {
+    ...said(`${what} kept${until}.`, isOfPlan ? "" : next),
+    isFine: true,
+  };
+}
+
+/**
+ * How many waypoints of a route have a name now that files with names were
+ * opened that go over some, or over both ends of a direct one. A town whose
+ * name is still to come has none, see Notice.anew.
+ *
+ * @param {App} app
+ * @param {{ flight: Flight, route: Route }} one
+ * @param {string} whose what to call the route, " of EDKB-EDFE", or "" for
+ *   the one shown
+ * @param {string} until how long, "" for always
+ */
+function waypointsNamed({ planner }, { flight, route }, whose, until) {
+  const picks = { route: route.id };
+  const now = Date.now();
+  const waypoints =
+    planner
+      ?.ask("plan", { flight: flight.id, picks, now })
+      .points.slice(1, -1) ?? [];
+  if (waypoints.length === 0) {
+    return said(`The airfields${whose} have their names now${until}.`, "");
+  }
+  const without = waypoints.filter(({ coded }) => !coded);
+  const [all, named] = [waypoints.length, waypoints.length - without.length];
+  if (named === all) {
+    return said(
+      all === 1
+        ? `The waypoint${whose} has its name now${until}.`
+        : `The waypoints${whose} have their names now${until}.`,
+      "",
+    );
+  }
+  const isAll = without.every(({ nameless }) => nameless);
+  if (named === 0) {
+    return said(
+      `The waypoints${whose} have no names yet.`,
+      isAll ? "SkyDemon's file has none for them." : "",
+    );
+  }
+  return said(
+    `${named} of ${all} waypoints${whose} ${named === 1 ? "has" : "have"} a name now${until}.`,
+    isAll ? "SkyDemon's file has none for the others." : "",
+  );
+}
 
 // ---- Closing
 

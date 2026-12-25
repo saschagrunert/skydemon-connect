@@ -5,7 +5,7 @@
 
 /** @import { Flight, Plan, PlanPoint, PointKind } from "../planner.d.ts" */
 /** @import { Place } from "../draw/types.d.ts" */
-/** @import { App } from "./types.d.ts" */
+/** @import { App, State } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
 import { symbolParts } from "../draw/sky.js";
@@ -69,7 +69,8 @@ const heading = (text) => h("th", { scope: "col" }, text);
 
 /**
  * The line of a point. data-u is the figure's unit, for a screen where the
- * table's head has no room, see style.css.
+ * table's head has no room, and data-name what the second line begins with
+ * where the first cuts it, see style.css.
  *
  * @param {PlanPoint} point
  * @param {Flight} flight
@@ -84,7 +85,9 @@ function cells(point, flight, levels) {
       null,
       symbol(point.kind),
       h("b", null, point.id),
-      h("span", null, point.name || KINDS[point.kind]),
+      point.name
+        ? h("span", null, point.name)
+        : h("span", { "data-name": point.id }, kindOf(point)),
     ),
     h(
       "td",
@@ -128,7 +131,44 @@ const inFeet = (ft, levels) => (levels ? altitudeText(ft, "ft") : number(ft));
 const fuelLeft = (left) =>
   left < 0 ? [h("i", { class: "dot amber" }), "0"] : tenth(left);
 
-/** What to call a point without a name. */
+/**
+ * The points of a plan without a name. That of a town comes a while after
+ * its route, see Listing.towns, unless none came before.
+ *
+ * @param {State} state
+ * @param {PlanPoint[]} points
+ */
+export const unnamed = ({ list, townless }, points) =>
+  points.filter(
+    ({ coded, kind }) => !coded && (kind !== "Town" || !list.towns || townless),
+  );
+
+/**
+ * Has a name too long for its cell stand in full below, as those of airfields
+ * do beside their codes.
+ *
+ * @param {HTMLElement} legs
+ */
+export function fitNames(legs) {
+  const rows = [...legs.querySelectorAll("tbody tr")];
+  rows.forEach((row) => row.classList.remove("clipped"));
+  // Measured all at once, as each change has the table laid out anew.
+  const isCut = rows.map((row) => {
+    const name = row.querySelector("b");
+    return name !== null && name.scrollWidth > name.clientWidth;
+  });
+  rows.forEach((row, i) => row.classList.toggle("clipped", isCut[i]));
+}
+
+/**
+ * What to call a point without a name, e.g. "Waypoint near Limburg".
+ *
+ * @param {PlanPoint} point
+ */
+const kindOf = ({ kind, near }) =>
+  near ? `${KINDS[kind]} near ${near}` : KINDS[kind];
+
+/** @see kindOf */
 const KINDS = /** @type {Record<PointKind, string>} */ ({
   Aerodrome: "Aerodrome",
   "Radio aid": "Radio aid",

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	gazetteer "github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // testTowns are made-up places as the call towns takes them: one 550 m off
@@ -36,11 +37,22 @@ func testTowns(t *testing.T) []byte {
 // testTownRoute is testRoute of legs with the points of towns' letters as
 // SkyDemon's towns.
 func testTownRoute(towns string, legs ...string) []byte {
+	types := map[byte]string{}
+	for _, letter := range []byte(towns) {
+		types[letter] = route.TypeTown
+	}
+
+	return testTypedRoute(types, legs...)
+}
+
+// testTypedRoute is testRoute of legs with the points of the letters as those
+// of SkyDemon's types.
+func testTypedRoute(types map[byte]string, legs ...string) []byte {
 	out := testRoute("", -1, legs...)
 
-	for i := range len(towns) {
-		at := `To="N` + strconv.Itoa(40+int(towns[i]-'A')) + `0000.00 E0090000.00" ToType="`
-		out = strings.ReplaceAll(out, at+`Aerodrome"`, at+`Town"`)
+	for letter, typ := range types {
+		at := `To="N` + strconv.Itoa(40+int(letter-'A')) + `0000.00 E0090000.00" ToType="`
+		out = strings.ReplaceAll(out, at+`Aerodrome"`, at+typ+`"`)
 	}
 
 	return []byte(out)

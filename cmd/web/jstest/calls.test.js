@@ -32,6 +32,13 @@ const TOWNS = placesFile([
   ["Weiler", 50.7, 12.2],
 ]);
 
+/** What SkyDemon would export of it, with made-up names for its points. */
+const TOWNS_GPX = new TextEncoder().encode(`<?xml version="1.0"?>
+<gpx version="1.1" creator="SkyDemon"><rte><name>Plauen - Zwickau</name>
+<rtept lat="50.6216667" lon="12.3033333"><name>Mühlwiese</name><sym /></rtept>
+<rtept lat="50.6638889" lon="12.3527778"><name /><sym>ECHOX</sym></rtept>
+</rte></gpx>`);
+
 /** What a flight is picked by, in the order of its questions. */
 const QUESTIONS = ["altitude", "power", "route", "aircraft"];
 
@@ -89,7 +96,7 @@ function tooFine(value, at) {
       ? []
       : [`${at}: ${value}`];
   }
-  const fine = ["path", "otherPerUnit"];
+  const fine = ["path", "otherPerUnit", "lat", "lon"];
   return typeof value !== "object" || value === null
     ? []
     : Object.entries(value)
@@ -500,6 +507,36 @@ test("the towns have names once these are read", () => {
   assert.equal(row.points[1].id, "Mühlwiese an der Probe");
 });
 
+test("a file of SkyDemon's that names the points of a route", () => {
+  const desk = Desk.start();
+  desk.airports();
+  const { list, file } = desk.open(TOWNS_ROUTE);
+  const flight = list.flights.find(({ id }) => file.flights.includes(id));
+  const named = desk.open("Plauen - Zwickau.gpx", TOWNS_GPX);
+  assert.equal(named.file.kind, "names");
+  const routes = flight.routes.map(({ id }) => id);
+  assert.deepEqual(named.names, { points: 2, routes });
+  assert.deepEqual(named.list.files, list.files);
+  const ids = (one) =>
+    planOf(one, flight, {})
+      .points.slice(1, -1)
+      .map(({ id }) => id);
+  assert.deepEqual(ids(desk), ["Mühlwiese", "ECHOX", "3"]);
+
+  // As the page keeps them over a reload, and forgets them.
+  const { names } = desk.ask("names");
+  assert.equal(names.length, 2);
+  const later = Desk.start();
+  later.open(TOWNS_ROUTE);
+  later.ask("remember", { names });
+  assert.deepEqual(ids(later), ["Mühlwiese", "ECHOX", "3"]);
+  assert.deepEqual(later.ask("names").names, names);
+  later.ask("remember", { names: [] });
+  assert.deepEqual(ids(later), ["1", "2", "3"]);
+  // Of a store that holds something else.
+  assert.equal(later.problem("remember", { names: [1] }), "bad-call");
+});
+
 test("a flight of an aircraft that isn't here", () => {
   const desk = Desk.start();
   // Without the airports too.
@@ -577,7 +614,8 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
 
   for (const { id } of aircraft) {
     for (const file of ["", ...plans.map((plan) => plan.id)]) {
-      const page = desk.ask("aircraft", { aircraft: id, file });
+      const none = { flight: "", picks: {} };
+      const page = desk.ask("aircraft", { aircraft: id, file, ...none });
       assert.equal(page.skydemon.id, id);
       assert.ok(page.simbrief?.file === file || file === "");
       const order = ["different", "same", "unknown", "only-skydemon"];
@@ -600,7 +638,8 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
   assert.deepEqual(later.ask("list").aircraft, []);
 
   for (const { id } of plans) {
-    const page = desk.ask("aircraft", { aircraft: "", file: id });
+    const none = { flight: "", picks: {} };
+    const page = desk.ask("aircraft", { aircraft: "", file: id, ...none });
     assert.equal(page.skydemon, null);
     assert.equal(page.simbrief.file, id);
     const { answer, bytes, problem } = desk.call("starter", { file: id });
@@ -612,7 +651,11 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
     const [starter] = opened.list.aircraft;
     assert.equal(starter.simulatorOnly, true);
     // It has a cruise to plan with.
-    const its = later.ask("aircraft", { aircraft: starter.id, file: "" });
+    const its = later.ask("aircraft", {
+      aircraft: starter.id,
+      file: "",
+      ...none,
+    });
     const cruise = its.rows.find(({ what }) => what === "cruise");
     assert.ok(cruise.skydemon.length > 0);
     later.ask("close", { file: opened.file.id });
@@ -671,7 +714,12 @@ test("every call says what is wrong with it", () => {
     ],
     ["trip", { trip: "j1", picks: {} }, undefined, "gone"],
     ["simbriefLink", { flight: "t1", picks: {}, now }, undefined, "gone"],
-    ["aircraft", { aircraft: "", file: "" }, undefined, "gone"],
+    [
+      "aircraft",
+      { aircraft: "", file: "", flight: "", picks: {} },
+      undefined,
+      "gone",
+    ],
     ["starter", { file: "f1" }, undefined, "gone"],
     ["list", { all: true }, undefined, "bad-call"],
     ["fly", {}, undefined, "bad-call"],

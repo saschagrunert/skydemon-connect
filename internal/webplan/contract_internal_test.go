@@ -52,6 +52,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[AircraftPage](), reflect.TypeFor[SimBriefAircraft](),
 		reflect.TypeFor[AircraftRow](), reflect.TypeFor[CopyValue](),
 		reflect.TypeFor[Starter](), reflect.TypeFor[StarterValue](),
+		reflect.TypeFor[Named](), reflect.TypeFor[Names](), reflect.TypeFor[NamedPoint](),
 	} {
 		out[typ.Name()] = typ
 	}

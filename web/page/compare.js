@@ -56,7 +56,7 @@ export function sideBySide({ rows }, room) {
 }
 
 /**
- * What SimBrief has no place for, and what of it is still to be filled in
+ * What SimBrief has no fields for, and what of it is still to be filled in
  * in SkyDemon, as of a starter aircraft.
  *
  * @param {AircraftRow[]} rows
@@ -66,13 +66,9 @@ function skydemonsOwn(rows, shown) {
   const own = rows.filter((row) => row.state === "only-skydemon");
   const there = own.filter((row) => !isEmpty(row));
   return [
-    group("Only SkyDemon has", there.map(shown)),
+    group("Climb and balance", there.map(shown)),
     there.length > 0 &&
-      h(
-        "p",
-        { class: "fine" },
-        "SimBrief has no place for these: they stay in SkyDemon.",
-      ),
+      h("p", { class: "fine" }, "SimBrief has no fields for these."),
     group("Still empty in SkyDemon", own.filter(isEmpty).map(shown)),
   ];
 }
@@ -86,8 +82,8 @@ export const isEmpty = ({ state, skydemon }) =>
   state === "only-skydemon" && skydemon.length === 0;
 
 /**
- * One of them alone. Of a plan alone, what only SkyDemon has isn't shown:
- * nothing of it is missing.
+ * One of them alone. Of a plan alone, what SimBrief has no fields for isn't
+ * shown: nothing of it is missing.
  *
  * @param {AircraftPage} page
  * @param {"skydemon" | "simbrief"} of whose
@@ -139,7 +135,7 @@ function bothRow(row, room) {
 }
 
 /**
- * A row SimBrief has no place for.
+ * A row SimBrief has no field for.
  *
  * @param {AircraftRow} row
  */

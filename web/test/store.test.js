@@ -10,8 +10,11 @@ import {
   forgetUser,
   keepFilesInTab,
   keepInTab,
+  keepNames,
   keepUser,
+  keepsNames,
   keptInTab,
+  keptNames,
   keptUser,
   leaveTab,
   removeAircraft,
@@ -156,8 +159,34 @@ test("the SimBrief user is kept as ticked, and forgotten in the tab too", () => 
   assert.deepEqual([...Object.keys(tab), ...Object.keys(browser)], []);
 });
 
+test("the names of points are kept on the device until there are none", () => {
+  const names = [
+    { lat: 50, lon: 7, ident: "ECHOX", name: "", from: "gpx", fix: true },
+  ];
+  assert.deepEqual(keptNames(), []);
+  assert.equal(keepNames(names), true);
+  assert.deepEqual(keptNames(), names);
+  assert.deepEqual(Object.keys(tab), []);
+  assert.deepEqual(Object.keys(browser), [PREFIX + "names"]);
+  assert.equal(keepNames([]), true);
+  assert.deepEqual(Object.keys(browser), []);
+
+  browser[PREFIX + "names"] = "{}";
+  assert.deepEqual(keptNames(), []);
+  storages(tab, new FakeStorage(50));
+  assert.equal(keepsNames(), true);
+  assert.equal(keepNames(names), false);
+  // Until there is room again.
+  assert.equal(keepsNames(), false);
+  storages(tab, browser);
+  assert.equal(keepsNames(), false);
+  assert.equal(keepNames(names), true);
+  assert.equal(keepsNames(), true);
+});
+
 test("everything of the page is forgotten, nothing of another one's", async () => {
   keepUser("pilot", true);
+  keepNames([{ lat: 50, lon: 7, ident: "ECHOX", name: "", from: "gpx" }]);
   keepInTab("state", 1);
   keepFilesInTab([file("a", 1)]);
   tab.other = "1";
@@ -176,6 +205,9 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.deepEqual(filesKeptInTab(), { files: [], lost: [] });
   keepUser("pilot", true);
   assert.equal(keptUser().name, "");
+  assert.equal(keepsNames(), false);
+  assert.equal(keepNames([]), false);
+  assert.deepEqual(keptNames(), []);
   assert.equal(forgetUser(), false);
   assert.equal(await storeAircraft(file("a", 1)), false);
   assert.deepEqual(await storedAircraft(), []);

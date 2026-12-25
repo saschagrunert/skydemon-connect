@@ -151,6 +151,42 @@ func TestNameOf(t *testing.T) {
 	}
 }
 
+// Name names a user waypoint by the nearest one of the list within MatchM, and
+// no other point, as a Namer does.
+func TestName(t *testing.T) {
+	t.Parallel()
+
+	const lat, lon = 51.5, 12.1
+
+	north := testutil.MetresNorth
+	list := []userwaypoints.Waypoint{
+		{Lat: lat + north(20), Lon: lon, Name: "Mill", Identifier: ""},
+		{Lat: lat + north(4), Lon: lon, Name: "Barn", Identifier: ""},
+	}
+
+	for _, tc := range []struct {
+		typ     string
+		northOf float64
+		want    string
+	}{
+		{route.TypeUserWaypoint, 0, "Barn"},
+		{route.TypeUserWaypoint, 30, "Mill"},
+		{route.TypeUserWaypoint, 20 + userwaypoints.MatchM + 1, ""},
+		{route.TypeTown, 0, ""},
+		{"Unknown", 0, ""},
+	} {
+		point := route.Point{Lat: lat + north(tc.northOf), Lon: lon, Type: tc.typ}
+		if got := userwaypoints.Name(list, &point); got.Name != tc.want {
+			t.Errorf("%s %v m north: %+v, want %q", tc.typ, tc.northOf, got, tc.want)
+		}
+	}
+
+	point := route.Point{Lat: lat, Lon: lon, Type: route.TypeUserWaypoint}
+	if got := userwaypoints.Name(nil, &point); got != (route.Name{}) {
+		t.Errorf("of none: %+v", got)
+	}
+}
+
 // writeFile writes text to name in dir, modified at mod.
 func writeFile(t *testing.T, dir, name, text string, mod time.Time) {
 	t.Helper()

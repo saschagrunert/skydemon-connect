@@ -17,7 +17,7 @@ import (
 // How SkyDemon's and SimBrief's values of an aircraft are compared.
 const (
 	// comparedFt is the altitude the cruise and the climb are of without a
-	// plan to take one of.
+	// plan or a flight to take one of.
 	comparedFt = 4500
 	// sameKg and sameKt are what two weights and two airspeeds shown may
 	// differ by and be as good as the same.
@@ -50,7 +50,11 @@ func (p *Planner) aircraft(arg AircraftPageArg) (AircraftPage, error) {
 		return AircraftPage{}, problem(ProblemGone, "neither an aircraft nor a SimBrief plan")
 	}
 
-	both := compare(ours, theirs)
+	both, err := p.comparison(arg, ours, theirs)
+	if err != nil {
+		return AircraftPage{}, err
+	}
+
 	out := AircraftPage{SkyDemon: nil, SimBrief: nil, Rows: both.rows(), Copy: nil}
 
 	if ours != nil {
@@ -61,6 +65,28 @@ func (p *Planner) aircraft(arg AircraftPageArg) (AircraftPage, error) {
 	if theirs != nil {
 		out.SimBrief = theirs.simbriefAircraft()
 	}
+
+	return out, nil
+}
+
+// comparison is ours beside the aircraft of theirs, and without that as the
+// flight of arg has it, where it flies ours.
+func (p *Planner) comparison(
+	arg AircraftPageArg,
+	ours *craft,
+	theirs *opened,
+) (*compared, error) {
+	out := compare(ours, theirs)
+	if theirs != nil || arg.Flight == "" {
+		return out, nil
+	}
+
+	picked, err := p.pickOf(arg.Flight, arg.Picks)
+	if err != nil {
+		return nil, err
+	}
+
+	out.asFlown(picked, ours)
 
 	return out, nil
 }
@@ -135,15 +161,17 @@ type compared struct {
 	Plan  *simbrief.Plan
 	// Frame is the plan's equipment.
 	Frame simbrief.Airframe
-	// LevelFt is the altitude they are compared at: the plan's.
+	// LevelFt is the altitude they are compared at: the plan's, else that of
+	// the flight SkyDemon's flies, whose cruise profile Cruise is, "" for none.
 	LevelFt int
+	Cruise  string
 }
 
 // compare is ours beside the aircraft of theirs, either nil for none.
 func compare(ours *craft, theirs *opened) *compared {
 	out := &compared{
 		Plane: &flightplan.Aircraft{}, Plan: &simbrief.Plan{}, Frame: simbrief.Airframe{},
-		LevelFt: comparedFt,
+		LevelFt: comparedFt, Cruise: "",
 	}
 
 	if ours != nil {
@@ -161,6 +189,25 @@ func compare(ours *craft, theirs *opened) *compared {
 	}
 
 	return out
+}
+
+// asFlown takes the altitude and the cruise profile of picked where that flies
+// ours, c's aircraft: there is no plan to compare it with.
+func (c *compared) asFlown(picked *pick, ours *craft) {
+	if !same(picked.Craft, ours) {
+		return
+	}
+
+	if picked.Cruise != nil {
+		c.Cruise = picked.Cruise.Name
+	}
+
+	c.LevelFt = picked.LevelFt
+	if c.LevelFt == 0 {
+		c.LevelFt, _ = picked.Route.level()
+	}
+
+	c.LevelFt = cmp.Or(c.LevelFt, comparedFt)
 }
 
 // rows are all of both, those that differ first.
@@ -315,8 +362,8 @@ func (r AircraftRow) unlessSame() AircraftRow {
 }
 
 // cruise are the rows of the airspeed and the burn in cruise: SkyDemon's of
-// the profile closest to the plan's, as a route of it has, or of the middle
-// one without a plan.
+// the profile closest to the plan's, as a route of it has, of the flight's
+// without a plan, or of the middle one without either.
 func (c *compared) cruise() (AircraftRow, AircraftRow) {
 	all := profiles(c.Plane)
 	if len(all) == 0 {
@@ -324,6 +371,9 @@ func (c *compared) cruise() (AircraftRow, AircraftRow) {
 	}
 
 	profile := all[(len(all)-1)/2]
+	if i := indexOf(all, c.Cruise); i >= 0 && c.Cruise != "" {
+		profile = all[i]
+	}
 
 	if c.Plan.CruiseKt > 0 {
 		simbrief.PickCruise(c.Plan, c.Plane, simbrief.RouteCruise{})

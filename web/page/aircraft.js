@@ -9,9 +9,11 @@
 import { alone, isEmpty, sideBySide } from "./compare.js";
 import { copyCount, copyPanel } from "./copy.js";
 import { h } from "./dom.js";
+import { OPEN_FILES } from "./files.js";
 import { AIRCRAFT_FOLDER, craftFile } from "./handover.js";
 import { highest, knownOf, mini } from "./mini.js";
 import { button, fileButton, fileLink, link, nb } from "./parts.js";
+import { flightOf } from "./picks.js";
 import { importLatest } from "./simbrief.js";
 import { starterPanel } from "./starter.js";
 import { keepingOf, storedPart } from "./stored.js";
@@ -140,17 +142,19 @@ function shownOf({ state }, crafts) {
 }
 
 /**
- * The comparison of a craft, null before the Go part runs.
+ * The comparison of a craft, null before the Go part runs. Without a plan it
+ * is as the flight shown has it, where that flies this one.
  *
  * @param {App} app
  * @param {Craft} craft
  */
-const pageOf = ({ planner }, { id, aircraft }) =>
+const pageOf = ({ planner, state }, { id, aircraft }) =>
   planner &&
-  planner.ask(
-    "aircraft",
-    aircraft ? { aircraft: id, file: "" } : { aircraft: "", file: id },
-  );
+  planner.ask("aircraft", {
+    ...(aircraft ? { aircraft: id, file: "" } : { aircraft: "", file: id }),
+    flight: flightOf(state.list, state.flight)?.id ?? "",
+    picks: state.flights[state.flight]?.picks ?? {},
+  });
 
 // ---- The head
 
@@ -238,7 +242,7 @@ export function titleOf({ skydemon, simbrief, rows }) {
   const others = [
     same > 0 && `${same} ${same === 1 ? "is" : "are"} the same`,
     count("unknown") > 0 && `${count("unknown")} only one of them knows`,
-    own > 0 && `${own} only SkyDemon has`,
+    own > 0 && `${own} SimBrief has no ${own === 1 ? "field" : "fields"} for`,
     empty > 0 && `${empty} still empty in SkyDemon`,
   ];
   return [
@@ -426,7 +430,7 @@ const withoutFile = (app) =>
       { class: "fine" },
       "Is it in SkyDemon already? ",
       app.room.touch
-        ? "Share any route with it from SkyDemon, and open it here."
+        ? "Share it or a route of it from SkyDemon, and open that here."
         : `Open its file from ${AIRCRAFT_FOLDER}.`,
     ),
     fileLink("open-aircraft", craftFile(app)),
@@ -485,7 +489,10 @@ const waitingView = () => ({
  * @returns {View}
  */
 function nothingView(app) {
-  const open = fileButton("open", "Open SkyDemon files", { main: true });
+  const open = fileButton("open", "Open SkyDemon files", {
+    main: true,
+    label: OPEN_FILES,
+  });
   const all = { climb: 28, cruise: 17, descent: 14 };
   const cruise = { climb: null, cruise: 18, descent: null };
   return {
@@ -503,9 +510,9 @@ function nothingView(app) {
             "p",
             { class: "lead" },
             app.room.touch
-              ? "Share a route from SkyDemon, and open it here: its aircraft comes along."
+              ? "Share a route or the aircraft itself from SkyDemon, and open it here."
               : `Open an .aircraft file from ${AIRCRAFT_FOLDER}.`,
-            " With it a route has times, fuel and weights. It stays on this device.",
+            " With the aircraft a route has times, fuel and weights. It stays on this device.",
           ),
         ),
         h(

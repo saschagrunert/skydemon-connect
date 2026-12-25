@@ -7,6 +7,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	gazetteer "github.com/saschagrunert/skydemon-connect/internal/places"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // geoNames are GeoNames' places of 500 people or more, of the file the app
@@ -44,19 +45,30 @@ func (p *Planner) townOf(point *flightplan.Point) string {
 	return ident.Clean(town.Name)
 }
 
-// tells reports whether a route can be told by the point it goes over: by a
-// code, an ident or a town's name, but not by a position, see maxVia.
-func (n *pointName) tells() bool {
-	return n.Coded && (len(n.ID) <= maxVia || n.Kind == PointTown)
+// near is the place nearest to a point without a name, as far as the app looks
+// for one that might be it, "" for none and before any places are read: they
+// aren't for this alone.
+func (p *Planner) near(point *flightplan.Point) string {
+	places := p.geoNames.Within(point.Lat, point.Lon, route.NearM, nil)
+	if len(places) == 0 {
+		return ""
+	}
+
+	return ident.Clean(places[0].Name)
 }
 
-// wantsTowns reports whether a route of an open file has a town that no name
-// was looked for yet, see Listing.Towns.
+// tells reports whether a route can be told by the point it goes over: by a
+// code, an ident or a name, but not by a position.
+func (n *pointName) tells() bool { return n.Coded && !isPosition(n.ID) }
+
+// wantsTowns reports whether a route of an open file has a town without a name
+// that none was looked for yet, see Listing.Towns.
 func (p *Planner) wantsTowns() bool {
 	return p.geoNames == nil && slices.ContainsFunc(p.files, func(f *opened) bool {
 		return slices.ContainsFunc(f.Routes, func(r *planned) bool {
 			return slices.ContainsFunc(r.Route.Points, func(point flightplan.Point) bool {
-				return pointKind(&point) == PointTown
+				// Another program's name gives way to it, see pointOf.
+				return pointKind(&point) == PointTown && !p.byExport(&point, PointTown).Coded
 			})
 		})
 	})

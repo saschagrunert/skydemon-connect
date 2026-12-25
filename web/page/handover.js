@@ -73,8 +73,9 @@ export const newInFile = ({ changed }) =>
 export const AIRCRAFT_FOLDER = "Documents, SkyDemon, Aircraft";
 
 /**
- * What a button for an aircraft's file is called: a tablet has none, a route
- * shared from SkyDemon brings its aircraft along there.
+ * What a button for an aircraft's file is called: a tablet has no folder of
+ * these, and a route shared from SkyDemon brings its aircraft along there as
+ * well.
  *
  * @param {App} app
  */

@@ -22,6 +22,8 @@ type Planner struct {
 	places *places
 	// geoNames are the places towns are named by, nil before they are read.
 	geoNames *geoNames
+	// known are the names of points of files opened, also on another day.
+	known *knownNames
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -38,6 +40,7 @@ func New(version string) *Planner {
 		kept:     nil,
 		places:   nil,
 		geoNames: nil,
+		known:    &knownNames{Points: nil, Own: nil},
 		flights:  nil,
 		trips:    nil,
 		calls:    calls(),
@@ -61,6 +64,8 @@ func calls() map[string]handler {
 		"restore":  reads((*Planner).restore),
 		"forget":   plain((*Planner).forget),
 		"skydemon": writes((*Planner).skydemon),
+		"names":    plain((*Planner).names),
+		"remember": plain((*Planner).remember),
 
 		"plan":    plain((*Planner).plan),
 		"choices": plain((*Planner).choices),

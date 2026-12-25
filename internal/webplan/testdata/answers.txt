@@ -377,7 +377,7 @@ plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":
 plan.notes []
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
 plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
-plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":60,"leg":null,"min":0,"name":"Bonn-Hangelar"}
+plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":60,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 3061
 plan.points[1].id "ECHO"
@@ -386,6 +386,8 @@ plan.points[1].left 57.3
 plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":6,"nm":7,"track":128}
 plan.points[1].min 6
 plan.points[1].name ""
+plan.points[1].nameless false
+plan.points[1].near ""
 plan.points[2].coded true
 plan.points[2].ft 4500
 plan.points[2].id "SGB"
@@ -394,6 +396,8 @@ plan.points[2].left 52.9
 plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":13,"nm":24,"track":128}
 plan.points[2].min 19
 plan.points[2].name ""
+plan.points[2].nameless false
+plan.points[2].near ""
 plan.points[3].coded true
 plan.points[3].ft 3474
 plan.points[3].id "NOVEM"
@@ -402,6 +406,8 @@ plan.points[3].left 47.6
 plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":37,"track":130}
 plan.points[3].min 38
 plan.points[3].name ""
+plan.points[3].nameless false
+plan.points[3].near ""
 plan.points[4].coded true
 plan.points[4].ft 1384
 plan.points[4].id "EDFE"
@@ -410,6 +416,8 @@ plan.points[4].left 46.9
 plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":3,"nm":6,"track":146}
 plan.points[4].min 41
 plan.points[4].name "Frankfurt-Egelsbach"
+plan.points[4].nameless false
+plan.points[4].near ""
 plan.weight.emptyKg 825
 plan.weight.fuelKg 55
 plan.weight.landingKg 1039
@@ -458,7 +466,7 @@ plan.fuel {"burn":29,"climb":7.9,"cruise":10,"descent":3.8,"empty":null,"from":"
 plan.notes []
 plan.picks {"aircraft":"a#4","altitude":"6500","power":"65 %","route":"f#1.1"}
 plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
-plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":105,"leg":null,"min":0,"name":"Bonn-Hangelar"}
+plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":105,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 3647
 plan.points[1].id "ECHO"
@@ -467,6 +475,8 @@ plan.points[1].left 101.2
 plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":5,"nm":7,"track":128}
 plan.points[1].min 5
 plan.points[1].name ""
+plan.points[1].nameless false
+plan.points[1].near ""
 plan.points[2].coded true
 plan.points[2].ft 6500
 plan.points[2].id "SGB"
@@ -475,6 +485,8 @@ plan.points[2].left 92.9
 plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":15,"nm":24,"track":128}
 plan.points[2].min 20
 plan.points[2].name ""
+plan.points[2].nameless false
+plan.points[2].near ""
 plan.points[3].coded true
 plan.points[3].ft 2952
 plan.points[3].id "NOVEM"
@@ -483,6 +495,8 @@ plan.points[3].left 84.4
 plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":19,"nm":37,"track":130}
 plan.points[3].min 39
 plan.points[3].name ""
+plan.points[3].nameless false
+plan.points[3].near ""
 plan.points[4].coded true
 plan.points[4].ft 1384
 plan.points[4].id "EDFE"
@@ -491,6 +505,8 @@ plan.points[4].left 83.3
 plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":3,"nm":6,"track":146}
 plan.points[4].min 42
 plan.points[4].name "Frankfurt-Egelsbach"
+plan.points[4].nameless false
+plan.points[4].near ""
 plan.weight.emptyKg 779
 plan.weight.fuelKg 77
 plan.weight.landingKg 1011
@@ -569,7 +585,7 @@ plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrie
 plan.notes[3] {"check":false,"code":"alternate","text":"SimBrief's alternate EDFM is the route's alternate."}
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
 plan.planned {"left":49.6,"leftMin":151,"minutes":39,"takeoffKg":1053,"trip":13.8}
-plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar"}
+plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 4500
 plan.points[1].id "SGB"
@@ -578,6 +594,8 @@ plan.points[1].left 56
 plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":18,"nm":31,"track":128}
 plan.points[1].min 18
 plan.points[1].name ""
+plan.points[1].nameless false
+plan.points[1].near ""
 plan.points[2].coded true
 plan.points[2].ft 1384
 plan.points[2].id "EDFE"
@@ -586,6 +604,8 @@ plan.points[2].left 49.6
 plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":21,"nm":42.8,"track":132}
 plan.points[2].min 39
 plan.points[2].name "Frankfurt-Egelsbach"
+plan.points[2].nameless false
+plan.points[2].near ""
 plan.weight.emptyKg 825
 plan.weight.fuelKg 58
 plan.weight.landingKg 1041
@@ -766,7 +786,7 @@ plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 (
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}
 plan.picks {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
 plan.planned null
-plan.points[0] {"coded":true,"ft":null,"id":"KAAA","kind":"Aerodrome","left":null,"leg":null,"min":null,"name":""}
+plan.points[0] {"coded":true,"ft":null,"id":"KAAA","kind":"Aerodrome","left":null,"leg":null,"min":null,"name":"","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft null
 plan.points[1].id "BRAVO"
@@ -775,6 +795,8 @@ plan.points[1].left null
 plan.points[1].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":23.8,"track":120}
 plan.points[1].min null
 plan.points[1].name ""
+plan.points[1].nameless false
+plan.points[1].near ""
 plan.points[2].coded true
 plan.points[2].ft null
 plan.points[2].id "CHRLY"
@@ -783,6 +805,8 @@ plan.points[2].left null
 plan.points[2].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":44.2,"track":123}
 plan.points[2].min null
 plan.points[2].name ""
+plan.points[2].nameless false
+plan.points[2].near ""
 plan.points[3].coded true
 plan.points[3].ft null
 plan.points[3].id "DELTA"
@@ -791,6 +815,8 @@ plan.points[3].left null
 plan.points[3].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":51.3,"track":126}
 plan.points[3].min null
 plan.points[3].name ""
+plan.points[3].nameless false
+plan.points[3].near ""
 plan.points[4].coded true
 plan.points[4].ft null
 plan.points[4].id "KBBB"
@@ -799,6 +825,8 @@ plan.points[4].left null
 plan.points[4].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":86.4,"track":129}
 plan.points[4].min null
 plan.points[4].name ""
+plan.points[4].nameless false
+plan.points[4].near ""
 plan.weight null
 
 simbriefLink {"departure":1781961300000,"left":[],"level":"FL330","planned":false,"steps":false,"url":"https://dispatch.simbrief.com/options/custom?orig=KAAA&dest=KBBB&altn=KCCC&type=BE36&reg=N123AB&callsign=N123AB&pax=3&units=LBS&minfob=0.500&minfob_units=wgt&cargo=0.060&fl=33000&flightrules=i&date=20JUN26&deph=13&depm=15&route=BRAVO+DCT+CHRLY+DCT+DELTA"}

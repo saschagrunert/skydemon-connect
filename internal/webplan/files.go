@@ -24,10 +24,20 @@ func (p *Planner) openData(name string, data []byte) (Opened, error) {
 		return Opened{}, about(name, err)
 	}
 
+	if f.Head.Kind == FileNames {
+		return p.openNames(f)
+	}
+
 	i := slices.IndexFunc(p.files, func(o *opened) bool { return o.Head.ID == f.Head.ID })
 
 	if i >= 0 {
-		return Opened{File: p.files[i].Head, Again: true, Replaced: nil, List: p.listing()}, nil
+		return Opened{
+			File: p.files[i].Head, Again: true, Replaced: nil, Names: nil, List: p.listing(),
+		}, nil
+	}
+
+	if f.SimBrief != nil {
+		p.known.addPlan(f.SimBrief)
 	}
 
 	p.files = append(p.files, f)
@@ -35,7 +45,22 @@ func (p *Planner) openData(name string, data []byte) (Opened, error) {
 
 	replaced := p.replace(f)
 
-	return Opened{File: f.Head, Again: false, Replaced: replaced, List: p.listing()}, nil
+	return Opened{
+		File: f.Head, Again: false, Replaced: replaced, Names: nil, List: p.listing(),
+	}, nil
+}
+
+// openNames takes the names of points f has. It isn't open after that: what
+// it is for is done, with the routes open now and those of another day.
+func (p *Planner) openNames(f *opened) (Opened, error) {
+	p.known.merge(f.Names)
+	p.regroup()
+
+	return Opened{
+		File: f.Head, Again: false, Replaced: nil,
+		Names: &Named{Points: f.Names.len(), Routes: p.routesOver(f.Names)},
+		List:  p.listing(),
+	}, nil
 }
 
 // replace has f, the file opened last, take the place of the version of it
@@ -104,18 +129,11 @@ func readFile(name string, data []byte) (*opened, error) {
 			Flights: nil, Aircraft: nil, Routes: 0, Skipped: nil, Generated: nil,
 			SimulatorOnly: kind == FileSimBrief || kind == FileRoute && ofSimBrief(name),
 		},
-		Data: data, Parsed: nil, ParsedWith: "", Routes: nil, Craft: nil, SimBrief: nil,
+		Data: data, Parsed: nil, ParsedWith: "", Routes: nil, Craft: nil, SimBrief: nil, Mixed: nil,
+		Names: nil,
 	}
 
-	switch kind {
-	case FileAircraft:
-		f.Craft, err = readCraft(data)
-	case FileRoute:
-		err = f.readRoutes()
-	case FileSimBrief:
-		err = f.readSimBrief()
-	}
-
+	err = f.read()
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +145,24 @@ func readFile(name string, data []byte) (*opened, error) {
 	}
 
 	return f, nil
+}
+
+// read reads the content of f by its kind.
+func (f *opened) read() error {
+	var err error
+
+	switch f.Head.Kind {
+	case FileAircraft:
+		f.Craft, err = readCraft(f.Data)
+	case FileRoute:
+		err = f.readRoutes()
+	case FileSimBrief:
+		err = f.readSimBrief()
+	case FileNames:
+		f.Names, err = readNames(f.Data)
+	}
+
+	return err
 }
 
 // ofSimBrief reports whether a .flightplan of the name is one made of a
@@ -179,6 +215,9 @@ func kindOfHead(head []byte, text string) (FileKind, error) {
 		return FileRoute, nil
 	case root == aircraftElement:
 		return FileAircraft, nil
+	case root == gpxElement, root == fplElement,
+		strings.HasPrefix(strings.ToUpper(text), gfpStart):
+		return FileNames, nil
 	case root == answerElement, strings.HasPrefix(text, "{") && strings.Contains(text, `"fetch"`):
 		return FileSimBrief, nil
 	case root != "":
@@ -193,8 +232,12 @@ func kindOfHead(head []byte, text string) (FileKind, error) {
 
 // mostOf is the most bytes that are read of a file of the kind.
 func mostOf(kind FileKind) int {
-	if kind == FileSimBrief {
+	switch kind {
+	case FileSimBrief, FileNames:
+		// A pilot may have many user waypoints, and userwaypoints reads as
+		// much of them.
 		return simbrief.MaxAnswer
+	case FileRoute, FileAircraft:
 	}
 
 	return flightplan.MaxFile
@@ -290,6 +333,12 @@ func (f *opened) readRoutes() error {
 
 	f.Head.Routes = routes[0].FileRoutes
 	f.Head.Skipped = skippedOf(routes, skipped)
+
+	for i, route := range doc.routes() {
+		if strings.EqualFold(route.value("Rules"), "Mixed") {
+			f.Mixed = append(f.Mixed, i+1)
+		}
+	}
 
 	return nil
 }
