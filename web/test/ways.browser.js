@@ -81,12 +81,12 @@ browserTest(
     const { keyboard } = page;
     const at = () =>
       page.evaluate(() => {
-        const { activeElement: element } = document;
+        const { activeElement: at } = document;
+        // The field for files lies over what shows it, and isn't seen.
+        const element = at.closest(".file") ?? at;
         const { outlineStyle, strokeWidth } = getComputedStyle(element);
         return {
-          name: (
-            element.getAttribute("aria-label") ?? element.textContent
-          ).trim(),
+          name: (at.getAttribute("aria-label") ?? at.textContent).trim(),
           isSeen:
             outlineStyle !== "none" ||
             element.matches(".fd *") ||
@@ -185,8 +185,11 @@ browserTest(
  * aircraft, a plan of SimBrief, and more than fits a line.
  */
 const STAGES = {
-  start: (page) =>
-    page.locator(".demo .draw:not([inert]) svg").first().waitFor(),
+  start: async (page) => {
+    await page.locator(".demo .draw svg").first().waitFor();
+    // All that a start keeps a busy PC with is done by then.
+    await page.waitForFunction(() => "planner" in globalThis);
+  },
   flight: async (page) => {
     const long = await exampleFile(THERE);
     await open(page, NORTH, CESSNA, {

@@ -1,13 +1,15 @@
 /**
  * What is around every page: the header, the tabs, the bar at a small
- * screen's foot, and the sheet over it all. index.html holds them, so that
- * they stand before the scripts run; this shows in them what the page is.
+ * screen's foot, and the sheet over it all. index.html holds them but for
+ * the sheet, so that they stand before the scripts run; this shows in them
+ * what the page is. An extension may have taken one away: the page does
+ * without it.
  */
 
 /** @import { App, PageName, View } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
-import { fill, find } from "./dom.js";
+import { fill, h } from "./dom.js";
 import { link, nb } from "./parts.js";
 import { flightOf } from "./picks.js";
 
@@ -26,7 +28,7 @@ export function showFrame(app, view) {
   document.title = view.title
     ? `${view.title}: SkyDemonConnect`
     : "SkyDemonConnect: plan and compare";
-  fill(find(".top .from"), view.from);
+  fillAny(".top .from", view.from);
   for (const tab of document.querySelectorAll(".tab")) {
     const its = page === "aircraft" ? "aircraft" : "plan";
     if (tab.getAttribute("href") === "#" + its) {
@@ -37,22 +39,40 @@ export function showFrame(app, view) {
   }
 
   const back = page === "start" ? flightOf(list, flight) : null;
-  fill(
-    find(".top .way"),
+  // Each stands where the other did.
+  const to = (/** @type {PageName} */ page) => () => {
+    settleTaps();
+    app.go(page);
+  };
+  fillAny(
+    ".top .way",
     page === "start"
-      ? back && link("back", ["Back to ", nb(back.title)], () => app.go("plan"))
-      : link("another", "Open another", () => app.go("start")),
+      ? back && link("back", ["Back to ", nb(back.title)], to("plan"))
+      : link("another", "Open another", to("start")),
   );
-  fill(find(".bar .acts"), view.acts);
+  fillAny(".bar .acts", view.acts);
 }
 
 /**
- * Has the header's buttons and the tabs do what they are for.
+ * Fills the element a selector finds, if there is one.
+ *
+ * @param {string} selector
+ * @param {Child} child
+ */
+function fillAny(selector, child) {
+  const found = document.querySelector(selector);
+  if (found) {
+    fill(found, child);
+  }
+}
+
+/**
+ * Has the header's button for the import and the tabs do what they are for.
  *
  * @param {App} app
- * @param {Record<string, () => void>} acts by data-do
+ * @param {() => void} onImport
  */
-export function wireFrame(app, acts) {
+export function wireFrame(app, onImport) {
   /** @type {Record<string, PageName>} */
   const pages = { "#": "start", "#plan": "plan", "#aircraft": "aircraft" };
   for (const each of document.querySelectorAll(".brand, .tab")) {
@@ -65,11 +85,9 @@ export function wireFrame(app, acts) {
       app.go(pages[each.getAttribute("href") ?? "#"]);
     });
   }
-  for (const each of document.querySelectorAll(".top .wide [data-do]")) {
-    each.addEventListener("click", () => {
-      acts[each.getAttribute("data-do") ?? ""]();
-    });
-  }
+  const button = document.querySelector(".top [data-do=import]");
+  button?.addEventListener("click", onImport);
+  button?.removeAttribute("disabled");
 }
 
 // ---- Taps
@@ -80,15 +98,19 @@ const TWICE = 600;
 let settling = 0;
 
 /**
- * Has the buttons of the bar and of a sheet, which a tap changed, take none
- * for a moment, see style.css: the second of a quick two is for the button
- * that was there, not for the one that came under the finger.
+ * Has the buttons of the bar, of a sheet and of other places that a tap
+ * changed take none for a moment, see style.css: the second of a quick two is
+ * for the button that was there, not for the one that came under the finger.
  */
 export function settleTaps() {
   const { classList } = document.documentElement;
   classList.add("settling");
   clearTimeout(settling);
-  settling = setTimeout(() => classList.remove("settling"), TWICE);
+  // From when the change is made: a slow phone takes long for one, and
+  // comes to the second tap only then.
+  settling = setTimeout(() => {
+    settling = setTimeout(() => classList.remove("settling"), TWICE);
+  });
 }
 
 const isSettling = () =>
@@ -103,23 +125,28 @@ const isSettling = () =>
  */
 let open = null;
 
-/** @returns {HTMLDialogElement} */
-const dialog = () => /** @type {HTMLDialogElement} */ (find("dialog.sheet"));
+/** @type {HTMLDialogElement | null} */
+let made = null;
 
-/** Has the sheet close by Escape, and by a tap beside it. */
-export function wireSheet() {
-  const box = dialog();
-  box.addEventListener("click", (event) => {
-    if (event.target === box && !isSettling()) {
-      dismiss();
-    }
-  });
-  // Escape, or a phone's Back.
-  box.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    dismiss();
-  });
-}
+/** The sheet's element, made when it is first asked for. */
+const dialog = () =>
+  (made ??= h("dialog", {
+    // Not "sheet", as extensions take away what is called like an overlay.
+    class: "pane",
+    tabindex: -1,
+    onclick: (/** @type {Event} */ event) => {
+      if (event.target === made && !isSettling()) {
+        dismiss();
+      }
+    },
+    // Escape, or a phone's Back, but not of a picker for files in it.
+    oncancel: (/** @type {Event} */ event) => {
+      if (event.target === made) {
+        event.preventDefault();
+        dismiss();
+      }
+    },
+  }));
 
 /**
  * Opens a sheet, see App.sheet.
@@ -133,7 +160,11 @@ export function openSheet(label, make, closed = () => {}) {
   open = { make, closed };
   box.setAttribute("aria-label", label);
   drawSheet();
+  if (!box.isConnected) {
+    document.body.append(box);
+  }
   if (!box.open) {
+    settleTaps();
     box.showModal();
     // Not "Close", the first: what the sheet is comes first.
     box.scrollTop = 0;

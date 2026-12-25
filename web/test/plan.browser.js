@@ -506,7 +506,10 @@ browserTest(
     );
 
     const chooser = page.waitForEvent("filechooser");
-    await act(page, "craft-file").getByText("Open .aircraft file").click();
+    await page
+      .getByLabel("Open .aircraft file")
+      .locator("visible=true")
+      .click();
     await (await chooser).setFiles(await exampleFile(DA40));
     await page.locator(".cards").waitFor();
     assert.match(await answers(page), /^Time 41 min as planned/);
@@ -1000,6 +1003,11 @@ browserTest(
       .locator(".done")
       .getByText("Tap it in Downloads and choose SkyDemon: ")
       .waitFor();
+    // Its name can be copied, other than the words of a button for files.
+    const selects = await page
+      .locator(".done .file")
+      .evaluate((name) => getComputedStyle(name).webkitUserSelect);
+    assert.notEqual(selects, "none");
   },
 );
 

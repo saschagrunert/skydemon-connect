@@ -7,7 +7,8 @@
 /** @import { StoredFile } from "./store.js" */
 /** @import { App, Notice, Opening, Source } from "./types.d.ts" */
 
-import { find, h } from "./dom.js";
+import { h } from "./dom.js";
+import { settleTaps } from "./frame.js";
 import { keepNewAircraft } from "./keep.js";
 import { nb } from "./parts.js";
 import { flightOf, markOf } from "./picks.js";
@@ -15,36 +16,112 @@ import { sourceOf } from "./session.js";
 import { endImport } from "./simbrief.js";
 import { counted, inBrackets, listed, number } from "./text.js";
 
+/** @typedef {HTMLInputElement} Field one of fileInput's */
+
+/** The page's fields to pick files with. */
+const FIELDS = "input[type=file]";
+
+/** @returns {NodeListOf<Field>} those the page has now */
+export const fileFields = () => document.querySelectorAll(FIELDS);
+
 /**
- * Lets the pilot pick files. It asks for no endings: iOS can't pick a file
- * at all whose ending no app of the device has told it of.
+ * @param {Event} event
+ * @returns {Field | null} the one it is of, null for anything else
+ */
+const fieldOf = ({ target }) =>
+  target instanceof HTMLInputElement && target.matches(FIELDS) ? target : null;
+
+/**
+ * Opens what is picked with any field of the page, also what was before the
+ * scripts ran.
+ *
+ * A pilot may take long to pick, and the page draws itself anew meanwhile.
+ * The field then goes on beside the page: Safari may drop one that is
+ * nowhere in it before it answers.
  *
  * @param {App} app
- * @param {boolean} forFlight whether for the flight shown, see showOpened
+ * @param {Iterable<Field>} first those of index.html, which another page may
+ *   have taken the place of
  */
-export function pickFiles(app, forFlight) {
-  const input = h("input", {
-    type: "file",
-    multiple: true,
-    hidden: true,
-    onchange: () => {
-      input.remove();
-      void openFiles(app, [...(input.files ?? [])], forFlight);
-    },
-    oncancel: () => input.remove(),
+export function watchPicks(app, first) {
+  /** The field whose picker may be open. */
+  let asked = /** @type {Field | null} */ (null);
+  const aside = h("div", { class: "sr", "aria-hidden": "true" });
+  const redrawn = new MutationObserver(() => {
+    if (asked && !asked.isConnected) {
+      // Its button may come back, as the start page's does.
+      asked.parentElement?.append(asked.cloneNode());
+      asked.tabIndex = -1;
+      aside.replaceChildren(asked);
+      document.body.append(aside);
+    }
   });
-  // In the page, or Safari may drop it before it answers.
-  document.body.append(input);
-  input.click();
+  const ask = (/** @type {Field | null} */ field) => {
+    asked = field;
+    aside.remove();
+    redrawn.disconnect();
+    if (field) {
+      redrawn.observe(document.body, { childList: true, subtree: true });
+    }
+  };
+
+  document.addEventListener("click", (event) => {
+    const field = fieldOf(event);
+    if (field) {
+      ask(field);
+    }
+  });
+  document.addEventListener("cancel", (event) => fieldOf(event) && ask(null));
+  document.addEventListener("change", (event) => {
+    const field = fieldOf(event);
+    if (field) {
+      ask(null);
+      openPicked(app, field);
+    }
+  });
+
+  for (const field of first) {
+    openPicked(app, field);
+  }
+  // Its picker may be open since before the scripts ran.
+  ask(document.querySelector(`main ${FIELDS}`));
 }
 
 /**
- * Opens files dropped anywhere on the page.
+ * Opens what was picked with a field, for the flight that was shown then.
+ *
+ * @param {App} app
+ * @param {Field} field
+ */
+function openPicked(app, field) {
+  const files = [...(field.files ?? [])];
+  if (files.length === 0) {
+    return;
+  }
+  // Or the same file picked once more would be no change.
+  field.value = "";
+  const { state } = app;
+  const flight = flightOf(state.list, field.dataset.flight ?? "");
+  if (flight && (state.page !== "plan" || state.flight !== flight.id)) {
+    app.go("plan", { flight: flight.id });
+  }
+  // It may have been picked in one, which would cover what is said of it.
+  app.closeSheet();
+  if (state.page !== "start") {
+    endImport();
+  }
+  void openFiles(app, files, flight !== null);
+}
+
+/**
+ * Opens files dropped anywhere on the page, also on a button that opens
+ * files: so it hears of them before that does.
  *
  * @param {App} app
  */
 export function watchDrops(app) {
-  const sign = find("#drop");
+  const sign = h("div", { class: "drop", id: "drop" }, "Drop them to open");
+  document.body.append(sign);
   // One enters the next element before it leaves the last.
   let inside = 0;
   const show = (/** @type {number} */ count) => {
@@ -70,16 +147,20 @@ export function watchDrops(app) {
       show(Math.max(0, inside - 1));
     }
   });
-  addEventListener("drop", (event) => {
-    if (!isFiles(event)) {
-      return;
-    }
-    // Else the browser leaves the page and shows the file.
-    event.preventDefault();
-    show(0);
-    app.closeSheet();
-    void openFiles(app, [...(event.dataTransfer?.files ?? [])], false);
-  });
+  addEventListener(
+    "drop",
+    (event) => {
+      if (!isFiles(event)) {
+        return;
+      }
+      // Else the browser leaves the page and shows the file.
+      event.preventDefault();
+      show(0);
+      app.closeSheet();
+      void openFiles(app, [...(event.dataTransfer?.files ?? [])], false);
+    },
+    { capture: true },
+  );
 }
 
 /**
@@ -154,8 +235,7 @@ export function showOpened(app, opening, asked = {}) {
   const { state } = app;
   const { opened, shown } = opening;
   if (opened.length === 0) {
-    state.notice = noticeOf(app, opening, null);
-    app.draw();
+    app.tell(noticeOf(app, opening, null));
     return;
   }
   // Also what is said of an import that failed before.
@@ -185,8 +265,7 @@ export function showOpened(app, opening, asked = {}) {
     if (!isFlown(app, aircraft)) {
       flyIn(app, aircraft);
     }
-    state.notice = notice;
-    app.draw();
+    app.tell(notice);
   } else if (flight) {
     if (shown && flight === state.flight) {
       compareRoutes(app, opening, shown);
@@ -596,6 +675,7 @@ export const isAlone = ({ state }, { file }) =>
  * @param {string[]} files OpenFile.id of each
  */
 function closeFiles(app, files) {
+  settleTaps();
   const { flights } = app.close(files);
   const { page, flight } = app.state;
   if (page === "start" || flights.some(({ id }) => id === flight)) {

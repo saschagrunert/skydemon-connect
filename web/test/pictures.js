@@ -95,7 +95,7 @@ async function pictureOf(browser, url, { width, height, scale = 1, act }) {
   const page = await context.newPage();
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
-  await page.locator(".demo .draw:not([inert]) svg").waitFor();
+  await page.locator(".demo .draw svg").waitFor();
   await act(page);
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);

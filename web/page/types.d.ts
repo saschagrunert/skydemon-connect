@@ -80,7 +80,9 @@ export interface Notice {
 
 export interface Way {
   label: string;
-  act(): void;
+  /** What it does, or where it leads: that needs no script. */
+  act?: () => void;
+  href?: string;
 }
 
 /** How much room there is, and what the device can do. */
@@ -137,6 +139,12 @@ export interface App {
   /** The Go part with the pilot's own files, once it runs: an example is
    * closed, the kept aircraft are there. Before anything of theirs. */
   own(): Promise<Planner>;
+  /**
+   * The Go part with the example open, once both are loaded, null where the
+   * pilot opened something of their own meanwhile. Where it fails noExample
+   * has the words.
+   */
+  example(): Promise<Planner | null>;
 
   /**
    * Goes to a page, from its top: a step the browser's Back undoes.
@@ -168,15 +176,17 @@ export interface App {
   pick(question: Question, id: string): void;
 
   /**
-   * Lets the pilot pick files, and opens them. In a tap only. forFlight
-   * says that they are for the flight shown, e.g. its aircraft.
+   * Says something in answer to a tap, null for nothing: as draw, but with
+   * the notice in view, wherever the page is scrolled to.
    */
-  pickFiles(forFlight?: boolean): void;
+  tell(notice: Notice | null): void;
   /**
    * What to say where the names of places can't be loaded, null for no
    * error: see Opening.nameless.
    */
   nameless(error: unknown): Notice | null;
+  /** What to say where the example can't be opened, by what example threw. */
+  noExample(error: unknown): Notice;
   /** Closes files by OpenFile.id, and gives what is open then. */
   close(files: string[]): Listing;
   /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */

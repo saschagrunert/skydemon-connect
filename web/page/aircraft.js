@@ -11,7 +11,7 @@ import { copyCount, copyPanel } from "./copy.js";
 import { h } from "./dom.js";
 import { AIRCRAFT_FOLDER, craftFile } from "./handover.js";
 import { highest, knownOf, mini } from "./mini.js";
-import { button, link, nb } from "./parts.js";
+import { button, fileButton, fileLink, link, nb } from "./parts.js";
 import { importLatest } from "./simbrief.js";
 import { starterPanel } from "./starter.js";
 import { keepingOf, storedPart } from "./stored.js";
@@ -429,7 +429,7 @@ const withoutFile = (app) =>
         ? "Share any route with it from SkyDemon, and open it here."
         : `Open its file from ${AIRCRAFT_FOLDER}.`,
     ),
-    link("open-aircraft", craftFile(app), () => app.pickFiles()),
+    fileLink("open-aircraft", craftFile(app)),
   );
 
 // ---- The ways across, and nothing to show
@@ -485,9 +485,7 @@ const waitingView = () => ({
  * @returns {View}
  */
 function nothingView(app) {
-  const open = button("open", "Open SkyDemon files", () => app.pickFiles(), {
-    main: true,
-  });
+  const open = fileButton("open", "Open SkyDemon files", { main: true });
   const all = { climb: 28, cruise: 17, descent: 14 };
   const cruise = { climb: null, cruise: 18, descent: null };
   return {

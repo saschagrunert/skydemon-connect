@@ -35,22 +35,7 @@ browserTest(
     await page.goto(url);
     assert.ok(await page.getByRole("heading", { level: 1 }).isVisible());
     assert.ok(await page.locator("noscript p").isVisible());
-    assert.equal(await page.locator(".first-late").isVisible(), false);
-  },
-);
-
-browserTest(
-  "scripts that don't come are told of, but not at once",
-  { wrong: /app\.js|ERR_FAILED|Blocked by/ },
-  async ({ page, url }) => {
-    await page.route("**/app.js", (route) => route.abort());
-    await page.goto(url);
-    const late = page.getByText("This takes longer than usual");
-    assert.equal(await late.isVisible(), false);
-    await page.evaluate(() =>
-      document.getAnimations().forEach((animation) => animation.finish()),
-    );
-    assert.ok(await late.isVisible());
+    assert.equal(await page.locator(".stuck").isVisible(), false);
   },
 );
 

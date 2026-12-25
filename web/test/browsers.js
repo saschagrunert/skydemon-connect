@@ -49,11 +49,14 @@ after(async () => {
  * No request leaves the PC, so that no test asks SimBrief: one to another
  * host is answered by options.answer, given Playwright's request, with
  * what its route.fulfill takes, else refused, and counts as wrong.
- * options.wrong is a RegExp of what may go wrong in this test.
+ * options.wrong is a RegExp of what may go wrong in this test, options.only
+ * the name of the one browser for what takes too long in both.
  */
 export function browserTest(name, options, fn) {
-  const { answer = () => null, wrong = null, ...settings } = options;
-  for (const type of [chromium, webkit]) {
+  const { answer = () => null, wrong = null, only = "", ...settings } = options;
+  for (const type of [chromium, webkit].filter((one) =>
+    one.name().startsWith(only),
+  )) {
     test(`${name}, in ${type.name()}`, async () => {
       const { url } = await (served ??= serve(DIR, 0));
       const context = await (await browserOf(type)).newContext(settings);

@@ -29,7 +29,7 @@ const RHINE = "EDKB-EDFE Rhine.flightplan";
 const BACK = "EDFE-EDKB.flightplan";
 
 const facts = (page) => page.locator(".facts");
-const notice = (page) => page.locator(".notice");
+const notice = (page) => page.locator(".told");
 const pick = (page, name) => row(page, name).click();
 /** Has the drawing ask another question, e.g. "Route". */
 const ask = (page, question) =>
@@ -206,7 +206,7 @@ browserTest(
     await open(page, DA40);
     await page.locator(".air-head").waitFor();
     await page.locator(".brand").click();
-    await page.locator(".demo .draw:not([inert]) svg").first().waitFor();
+    await page.locator(".demo .draw svg").first().waitFor();
     await tap(page, "example");
     await facts(page).waitFor();
     await page.reload();
@@ -245,6 +245,8 @@ browserTest(
     // All routes of a flight together say how many go.
     await page.locator(".brand").click();
     await open(page, THERE, NORTH);
+    // Once they are open the page goes to their flight.
+    await facts(page).waitFor();
     await page.locator(".brand").click();
     const close = page.getByRole("button", { name: "Close 3 routes, EDKB" });
     assert.equal(await textOf(close), "Close 3 routes");

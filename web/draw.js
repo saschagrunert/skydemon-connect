@@ -112,14 +112,26 @@ class View {
       }
     });
     this.sizes.observe(this.stage.ruler);
-    void document.fonts.ready.then(() => {
-      forgetWidths();
-      // Not once it is taken out of the page.
-      if (this.stage.picture.isConnected) {
-        this.redraw();
-      }
-    });
+    void document.fonts.ready.then(this.#measureAnew);
+    if (document.readyState !== "complete") {
+      // The page's styles may come later than its scripts, and without them
+      // there are no fonts to wait for.
+      addEventListener(
+        "load",
+        () => void document.fonts.ready.then(this.#measureAnew),
+        { once: true },
+      );
+    }
   }
+
+  /** Draws all anew, by the fonts there are now. */
+  #measureAnew = () => {
+    forgetWidths();
+    // Not once it is taken out of the page.
+    if (this.stage.picture.isConnected) {
+      this.redraw();
+    }
+  };
 
   get height() {
     return this.#frame.height * this.#frame.scale;
@@ -143,10 +155,7 @@ class View {
   /** Listens to all of the drawing, and returns what stops its timer. */
   #listen() {
     const { ask, options, plot } = this.stage;
-    listenToControl(ask, {
-      turn: (question) => this.#turn(question),
-      add: () => this.options.onAdd?.(),
-    });
+    listenToControl(ask, (question) => this.#turn(question));
     listenToChoices(options, {
       shown: () => ({ frame: this.#frame, scene: this.#scene }),
       take: (id) => this.#take(id),
@@ -361,7 +370,7 @@ class View {
   /** Whether the control has a button to add a file, for another route. */
   #adds() {
     return (
-      this.options.onAdd !== undefined &&
+      this.options.adds !== undefined &&
       this.flight.known &&
       !this.flight.questions.includes("route")
     );
@@ -390,7 +399,7 @@ class View {
       frame,
       picks,
       this.#scene.question,
-      this.#adds(),
+      this.#adds() ? this.options.adds : undefined,
     );
     ask.replaceChildren(...elements);
     if (hadFocus) {

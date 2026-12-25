@@ -10,6 +10,9 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com; form-action 'none'; base-uri 'none'"
     />
+    <!-- It runs before app.js, if it comes in time, but holds up neither
+         that nor the page where it never does: app.js is async for it. -->
+    <script defer src="first.js" fetchpriority="high"></script>
     <meta name="referrer" content="no-referrer" />
     <meta
       name="viewport"
@@ -84,12 +87,10 @@
       type="font/woff2"
       crossorigin
     />
-    <!-- Go's own script, of the Go that built planner.wasm, then the
-         page's: both wait for the body, and run in this order. make web
-         adds a line for each script app.js imports, so that all are asked
-         for at once. planner.wasm has none: WebKit would load it twice. -->
-    <script defer src="wasm_exec.js"></script>
-    <script type="module" src="app.js"></script>
+    <!-- make web adds a line for each script that app.js imports, so that all
+         are asked for at once, as Go's own is, of the Go that built
+         planner.wasm. app.js has none: WebKit would load it twice. -->
+    <link rel="modulepreload" href="wasm_exec.js" />
   </head>
   <body>
     <!-- All that is seen before the scripts run, and without them: the
@@ -104,17 +105,48 @@
       </nav>
       <span class="way"></span>
       <div class="wide">
-        <button class="btn" type="button" data-do="open">
-          <span>Open SkyDemon files</span>
-        </button>
-        <button class="btn" type="button" data-do="import">
+        <!-- What opens files does so without a script, see fileInput in
+             page/parts.js, which the scripts then open. What needs one is
+             disabled until they run. -->
+        <div class="btn file">
+          <span aria-hidden="true">Open SkyDemon files</span>
+          <input
+            type="file"
+            multiple
+            title=" "
+            aria-label="Open SkyDemon files"
+            data-do="open"
+          />
+        </div>
+        <button class="btn" type="button" data-do="import" disabled>
           <span>Import latest SimBrief plan</span>
         </button>
       </div>
     </header>
+    <!-- Shown by the style alone, once it takes too long, or at once where
+         first.js knows that the page can't start: app.js takes it away as
+         soon as the page stands. -->
+    <div class="stuck">
+      <div class="told">
+        <!-- Without the reason, which changes as files come: a screen reader
+             would begin anew each time. -->
+        <p role="alert">
+          <i class="dot amber"></i>
+          <span
+            >The planner didn't start. An extension of your browser may stop it.
+            Open the page in another browser, or turn the extension off, then
+            reload.</span
+          >
+        </p>
+        <p class="then why">No script of this page ran.</p>
+        <div class="ways">
+          <a class="link" href=""><span>Reload the page</span></a>
+        </div>
+      </div>
+    </div>
     <main id="main">
       <!-- In place of the start page, by the address alone, while a reload
-           opens again what was open. -->
+           opens again what was open, or the scripts are on their way. -->
       <p class="opening" id="plan">Opening your files</p>
       <p class="opening" id="aircraft">Opening your files</p>
       <section class="start">
@@ -134,11 +166,20 @@
             </p>
           </noscript>
           <div class="do">
-            <button class="btn main" type="button" data-do="open">
-              <span>Open SkyDemon files</span>
-              <small>routes and aircraft, one or several</small>
-            </button>
-            <button class="btn" type="button" data-do="import">
+            <div class="btn file main">
+              <span aria-hidden="true">Open SkyDemon files</span>
+              <small aria-hidden="true"
+                >routes and aircraft, one or several</small
+              >
+              <input
+                type="file"
+                multiple
+                title=" "
+                aria-label="Open SkyDemon files, routes and aircraft, one or several"
+                data-do="open"
+              />
+            </div>
+            <button class="btn" type="button" data-do="import" disabled>
               <span>Import latest SimBrief plan</span>
             </button>
           </div>
@@ -158,16 +199,11 @@
             <span class="by-mouse">click</span
             ><span class="by-finger">tap</span>.
           </p>
-          <!-- Shown by the style alone, once it takes long. -->
-          <p class="first-late">
-            This takes longer than usual. Reload the page, or try a newer
-            browser.
-          </p>
         </div>
         <section class="demo" aria-label="An example">
           <div class="cap">
             <h2><span class="nb">EDKB-EDFE</span>, an example</h2>
-            <button class="link" type="button" data-do="example">
+            <button class="link" type="button" data-do="example" disabled>
               <span>Open it</span>
             </button>
           </div>
@@ -199,7 +235,7 @@
         <a class="tab" href="#aircraft">Aircraft</a>
       </nav>
     </div>
-    <div class="drop" id="drop">Drop them to open</div>
-    <dialog class="sheet" tabindex="-1"></dialog>
+    <!-- Last, as it takes the page as it stands. -->
+    <script async type="module" src="app.js"></script>
   </body>
 </html>

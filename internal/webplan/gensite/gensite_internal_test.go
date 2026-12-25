@@ -26,6 +26,7 @@ const head = `<head>
     <script type="module" src="app.js"></script>
   </head>
 <a href="#plan"></a>
+<a href=""></a>
 `
 
 // small are the files of a page as small as site takes them, with index's.
@@ -68,6 +69,7 @@ func TestSite(t *testing.T) {
     <link rel="modulepreload" href="FOLDER/page/a.js" />
   </head>
 <a href="#plan"></a>
+<a href=""></a>
 `, "FOLDER", folder)
 	if got := string(out["index.html"]); got != want {
 		t.Errorf("index.html:\n%s\nwant:\n%s", got, want)

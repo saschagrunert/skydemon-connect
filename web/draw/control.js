@@ -17,7 +17,8 @@ const ADD = ["Add a SkyDemon file", "to compare routes"];
  * @param {{ question: Question, pick: Choice }[]} picks what is picked for
  *   each question
  * @param {Question} asked
- * @param {boolean} adds whether a file can be added
+ * @param {((label: string) => HTMLElement)} [adds] makes the field that
+ *   opens another file, where one can be added, see Options
  */
 export function controlElements(frame, picks, asked, adds) {
   const buttons = picks.map(({ question, pick }) => {
@@ -46,11 +47,16 @@ export function controlElements(frame, picks, asked, adds) {
   }
   const [first, second] = frame.rows ? ADD : [QUESTIONS.route, "Add a file"];
   const add = html(
-    "button",
-    { type: "button", class: "fd-add", "aria-label": ADD.join(" ") },
-    html("span", {}, first),
-    " ",
-    html("span", {}, second),
+    "div",
+    { class: "fd-add" },
+    html(
+      "div",
+      { "aria-hidden": "true" },
+      html("span", {}, first),
+      " ",
+      html("span", {}, second),
+    ),
+    adds(ADD.join(" ")),
   );
   return [questions, add];
 }

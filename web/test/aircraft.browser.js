@@ -81,7 +81,7 @@ browserTest(
     const text = file.buffer.toString("latin1");
     const heavier = text.replace(/EmptyWeight="824/, 'EmptyWeight="834');
     await open(page, { ...file, buffer: Buffer.from(heavier, "latin1") });
-    await page.locator(".notice").getByText("is the new one now").waitFor();
+    await page.locator(".told").getByText("is the new one now").waitFor();
     await row(page, "Empty weight").getByText("835").waitFor();
     await page.locator(".src").getByText("Kept on this device").waitFor();
     const other = await page.context().newPage();
@@ -93,7 +93,7 @@ browserTest(
     await row(other, "Empty weight").getByText("825").waitFor();
     await tap(other, "Take the older one back");
     await row(other, "Empty weight").getByText("835").waitFor();
-    assert.equal(await other.locator(".notice").count(), 0);
+    assert.equal(await other.locator(".told").count(), 0);
     await other.reload();
     await row(other, "Empty weight").getByText("835").waitFor();
   },

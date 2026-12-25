@@ -16,9 +16,10 @@
  */
 /** @import { DrawnFlight } from "../draw/types.d.ts" */
 
-import { LoadError, loaded } from "./load.js";
+import { LoadError, addressOf, loaded } from "./load.js";
 
 const WASM = "planner.wasm";
+const GO = "wasm_exec.js";
 
 /**
  * Loads planner.wasm and starts it: it runs until the page is gone, and
@@ -28,7 +29,7 @@ const WASM = "planner.wasm";
  * @returns {Promise<Calling>}
  */
 export async function startPlanner() {
-  const response = await loaded(WASM);
+  const [response] = await Promise.all([loaded(WASM), loadGo()]);
   const go = new Go();
   try {
     const module = await compiled(response);
@@ -47,6 +48,15 @@ export async function startPlanner() {
   }
   return globalThis.planner;
 }
+
+/**
+ * Loads Go's own script, which makes the global Go. Not by index.html: the
+ * page would wait for it, and not start without it.
+ */
+const loadGo = () =>
+  import(addressOf(GO)).catch((error) => {
+    throw new LoadError(GO, "lost", error);
+  });
 
 /**
  * The file compiled as it comes, but where something on the way made
@@ -127,12 +137,8 @@ export class Planner {
    * @param {PartialPicks} picks
    */
   choices(flight, question, picks) {
-    // The question's own pick doesn't matter, nor whether one as planned
-    // is said or left out.
-    const others = QUESTIONS.map((other) =>
-      other === question ? "" : (picks[other] ?? flight.planned[other]),
-    );
-    const key = JSON.stringify([flight.id, question, ...others]);
+    const beside = picksBeside(flight, question, picks);
+    const key = JSON.stringify([flight.id, question, ...beside]);
     let list = this.#choices.get(key);
     if (!list) {
       list = this.ask("choices", {
@@ -166,6 +172,20 @@ export const QUESTIONS = /** @type {const} */ ([
   "route",
   "aircraft",
 ]);
+
+/**
+ * What is picked of the other questions, in their order, which is all the
+ * choices of one depend on: its own pick doesn't matter, nor whether one as
+ * planned is said or left out.
+ *
+ * @param {Flight} flight
+ * @param {Question} question
+ * @param {PartialPicks} picks
+ */
+export const picksBeside = ({ planned }, question, picks) =>
+  QUESTIONS.filter((other) => other !== question).map(
+    (other) => picks[other] ?? planned[other],
+  );
 
 /** The calls after which flights and choices are others. */
 const CHANGING = new Set([

@@ -104,21 +104,18 @@ function keyedChoice(frame, scene, key, at, count) {
  * Listens to the control.
  *
  * @param {HTMLElement} ask
- * @param {{ turn(question: Question): void, add(): void }} on
+ * @param {(question: Question) => void} turn
  */
-export function listenToControl(ask, { turn, add }) {
+export function listenToControl(ask, turn) {
   /** @param {Element | null} button */
   const questionOf = (button) =>
     /** @type {Question | null} */ (
       button?.getAttribute("data-question") ?? null
     );
   ask.addEventListener("click", (event) => {
-    const button = closest(event, "button");
-    const question = questionOf(button);
+    const question = questionOf(closest(event, "button"));
     if (question) {
       turn(question);
-    } else if (button) {
-      add();
     }
   });
   ask.addEventListener("keydown", (event) => {

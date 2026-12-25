@@ -194,6 +194,53 @@ simbriefTest(
 );
 
 simbriefTest(
+  "a file picked where an import failed ends that, be it a wrong one",
+  { wrong: FAILED },
+  async ({ page, url, simbrief }) => {
+    simbrief.answer = () => null;
+    await page.goto(url);
+    await goTo(page, "aircraft");
+    await headline(page).getByText("No aircraft yet").waitFor();
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await said(page).waitFor();
+    const chooser = page.waitForEvent("filechooser");
+    await tap(page, "import-file");
+    await (
+      await chooser
+    ).setFiles({ name: "a.txt", mimeType: "", buffer: Buffer.from("a") });
+    await page.locator(".told").getByText("a.txt").waitFor();
+    await page.locator(".brand").click();
+    await headline(page).getByText("Plan and compare").waitFor();
+    assert.equal(await said(page).count(), 0);
+  },
+);
+
+simbriefTest(
+  "Plan doesn't say that nothing is open while SimBrief is asked",
+  {},
+  async ({ page, url, simbrief }) => {
+    let answer;
+    simbrief.answer = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await page.goto(url);
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    const asking = page.getByText("Asking SimBrief for pilot");
+    await asking.waitFor();
+    await goTo(page, "aircraft");
+    await headline(page).getByText("No aircraft yet").waitFor();
+    await goTo(page, "plan");
+    await asking.waitFor();
+    assert.equal(await page.locator(".told").count(), 0);
+    answer(await answerOf(PLAN));
+    await page.locator(".facts").waitFor();
+  },
+);
+
+simbriefTest(
   "stopped before the Go part is there, SimBrief isn't asked",
   {},
   async ({ page, url, simbrief }) => {

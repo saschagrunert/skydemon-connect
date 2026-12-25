@@ -25,10 +25,10 @@ export interface Options {
   /** A place is read out, or none any more. */
   onProbe?(place: Place | null): void;
   /**
-   * The pilot wants to compare with another file. Without it there is no
-   * button for that.
+   * Makes the page's field that opens another file to compare with, called
+   * so: it lies over the drawing's button for that. Without it there is none.
    */
-  onAdd?(): void;
+  adds?(label: string): HTMLElement;
   /** Whether a finger points, not a mouse, else as the device says. */
   touch?: boolean;
   /** Whether nothing moves, else as the reader's system says. */

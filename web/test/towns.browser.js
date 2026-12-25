@@ -150,7 +150,7 @@ browserTest(
     await townsBy(page, { status: 404, body: "" });
     await page.goto(url);
     await open(page, OVER_TWO);
-    await page.locator(".notice").getByText("There is a new version").waitFor();
+    await page.locator(".told").getByText("There is a new version").waitFor();
     await page.getByRole("button", { name: "Reload the page" }).waitFor();
     // It is seen: the page doesn't scroll for it, as it does for a pick.
     assert.equal(await page.evaluate(() => window.scrollY), 0);
@@ -174,7 +174,7 @@ browserTest(
     await (await failed).finished();
     await page.locator(".draw svg text").first().waitFor();
     assert.equal((await points(page))[1], "1, Town");
-    assert.equal(await page.locator(".notice, .busy").count(), 0);
+    assert.equal(await page.locator(".told, .busy").count(), 0);
 
     // Not once more for the same files.
     await page.locator(".hero").getByRole("radio").last().click();
@@ -185,7 +185,7 @@ browserTest(
     await headline(page).getByText("Meerane - Altenburg").waitFor();
     await page.waitForTimeout(300);
     assert.equal(asked.times, 2);
-    assert.equal(await page.locator(".notice, .busy").count(), 0);
+    assert.equal(await page.locator(".told, .busy").count(), 0);
 
     await open(page, WITHOUT);
     await headline(page).getByText("Test Airfield - Test Field").waitFor();
