@@ -25,7 +25,8 @@ func contract(t *testing.T) string {
 }
 
 // contractTypes are the structs the page gets or gives, by their names in
-// web/planner.d.ts, but for a PathPoint, which is a list there.
+// web/planner.d.ts, but for a PathPoint and an ArmAndMass, which are lists
+// there.
 func contractTypes() map[string]reflect.Type {
 	out := map[string]reflect.Type{}
 
@@ -53,6 +54,9 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[AircraftRow](), reflect.TypeFor[CopyValue](),
 		reflect.TypeFor[Starter](), reflect.TypeFor[StarterValue](),
 		reflect.TypeFor[Named](), reflect.TypeFor[Names](), reflect.TypeFor[NamedPoint](),
+		reflect.TypeFor[Balance](), reflect.TypeFor[BalanceMissing](), reflect.TypeFor[Envelope](),
+		reflect.TypeFor[BalancePoint](), reflect.TypeFor[Breach](), reflect.TypeFor[Margin](),
+		reflect.TypeFor[AircraftBalance](),
 	} {
 		out[typ.Name()] = typ
 	}
@@ -158,7 +162,7 @@ func kindIn(text string) string {
 	case strings.HasPrefix(text, "Record<"):
 		return "record"
 	case strings.Contains(text, `"`), slices.Contains(
-		[]string{"Question", "PointKind", "FuelUnit"}, text):
+		[]string{"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit"}, text):
 		return "string"
 	}
 
@@ -193,6 +197,9 @@ func TestContractCodes(t *testing.T) {
 		"NoteCode":     {`(?s)export interface Note \{.*?code:([^;]*);`},
 		"LeftOut":      {`(?s)export interface SimBriefLink \{.*?left:([^;]*);`},
 		"RowState":     {`(?s)export interface AircraftRow \{.*?state:([^;]*);`},
+		"BalanceState": {`(?s)export type BalanceState =([^;]*);`},
+		"MissingWhat":  {`(?s)export interface BalanceMissing \{.*?what:([^;]*);`},
+		"BalanceLimit": {`(?s)export type BalanceLimit =([^;]*);`},
 		"LevelUnit": {
 			`(?s)export interface Flight \{.*?unit:([^;]*);`,
 			`(?s)export interface Choice \{.*?levelUnits:([^;]*);`,

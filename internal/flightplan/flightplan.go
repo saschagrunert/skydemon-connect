@@ -213,6 +213,7 @@ type aircraftDoc struct {
 	Name                string `xml:"Name,attr"`
 	Registration        string `xml:"Registration,attr"`
 	Type                string `xml:"Type,attr"`
+	AirframeType        string `xml:"AirframeType,attr"`
 	FuelMeasurementType string `xml:"FuelMeasurementType,attr"`
 	// FuelMeasurementVolumeType and FuelMeasurementMassType are the units
 	// SkyDemon shows its fuel in, by volume or by mass, e.g. USGallons
@@ -234,10 +235,17 @@ type aircraftDoc struct {
 	// for pairs of a lever arm in mm and a mass in kg.
 	EnvelopeType string `xml:"EnvelopeType,attr"`
 	Envelope     string `xml:"Envelope,attr"`
+	// EmptyArmLon is the empty aircraft's lever arm, and those of Lat are
+	// across the aircraft: the empty one's, and how far to either side the
+	// whole may be, as of a helicopter.
+	EmptyArmLon   string `xml:"EmptyArmLon,attr"`
+	EmptyArmLat   string `xml:"EmptyArmLat,attr"`
+	MinimumArmLat string `xml:"MinimumArmLat,attr"`
+	MaximumArmLat string `xml:"MaximumArmLat,attr"`
 	// LoadingPoints are its loading points, in its order: a
 	// FuelLoadingPoint for a tank, see tanks, else a LoadingPoint.
 	LoadingPoints struct {
-		All []loadingPointDoc `xml:",any"`
+		All []*loadingPointDoc `xml:",any"`
 	} `xml:"LoadingPoints"`
 	TaxiFuel       string `xml:"TaxiFuel,attr"`
 	ServiceCeiling string `xml:"ServiceCeiling,attr"`
@@ -268,14 +276,15 @@ type loadingPointDoc struct {
 	Unusable     string `xml:"Unusable,attr"`
 	DefaultValue string `xml:"DefaultValue,attr"`
 	LeverArm     string `xml:"LeverArm,attr"`
+	LeverArmLat  string `xml:"LeverArmLat,attr"`
 }
 
 // fuelPoint is the element of a tank among an aircraft's loading points.
 const fuelPoint = "FuelLoadingPoint"
 
 // tanks are a's loading points for fuel, in its order.
-func (a *aircraftDoc) tanks() []loadingPointDoc {
-	var out []loadingPointDoc
+func (a *aircraftDoc) tanks() []*loadingPointDoc {
+	var out []*loadingPointDoc
 
 	for _, p := range a.LoadingPoints.All {
 		if p.XMLName.Local == fuelPoint {

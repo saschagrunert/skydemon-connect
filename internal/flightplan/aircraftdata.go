@@ -162,7 +162,8 @@ func profile(d *doc) *route.Profile {
 }
 
 // fuelDensity is the usual density of a fuel of SkyDemon's in kg per
-// litre, by a word of its name, e.g. MoDiesel, JetA. A given batch may
+// litre, by a word of its name, e.g. MoDiesel, JetA: of avgas the one that
+// SkyDemon's own weight and balance page counts by. A given batch may
 // differ by a few percent, e.g. mogas at 0.74 to 0.75, Jet A at 0.775 to
 // 0.84: the EFB app's check of the fuel capacity, within 2 %, may then
 // tell apart tanks that hold the same. 0 for a fuel of no known density.
@@ -175,7 +176,7 @@ func fuelDensity(fuel string) float64 {
 	}{
 		{"diesel", 0.84},
 		{"jet", 0.80},
-		{"avgas", 0.72},
+		{"avgas", 0.7185},
 		{"mogas", 0.72},
 	} {
 		if strings.Contains(f, d.word) {
@@ -218,16 +219,61 @@ func limits(typ, envelope string) []Limit {
 	return out
 }
 
+// LimitsByArm is the kind of an envelope whose corners are lever arms and
+// masses, see Aircraft.LimitsType.
+const LimitsByArm = "DatumDistance"
+
 // corners are an envelope's, each a lever arm and a mass as text. Only one
 // of the type DatumDistance is known to have its masses so: another has
 // none.
 func corners(typ, envelope string) [][]string {
 	values := strings.Split(envelope, ",")
-	if !strings.EqualFold(strings.TrimSpace(typ), "DatumDistance") || len(values)%2 != 0 {
+	if !strings.EqualFold(strings.TrimSpace(typ), LimitsByArm) || len(values)%2 != 0 {
 		return nil
 	}
 
 	return slices.Collect(slices.Chunk(values, 2)) //nolint:mnd // pairs
+}
+
+// limitsType is the kind of an envelope, see Aircraft.LimitsType: one that
+// SkyDemon doesn't tell the kind of is "unknown".
+func limitsType(typ, envelope string) string {
+	typ = strings.TrimSpace(typ)
+
+	switch {
+	case strings.TrimSpace(envelope) == "":
+		return ""
+	case strings.EqualFold(typ, LimitsByArm):
+		return LimitsByArm
+	}
+
+	return cmp.Or(typ, "unknown")
+}
+
+// aeroplane is SkyDemon's AirframeType of one, the only one seen so far.
+const aeroplane = "Aeroplane"
+
+// lateral reports whether a has an arm across the aircraft that isn't 0, or
+// isn't an aeroplane, as a helicopter whose arms nobody filled in.
+func (a *aircraftDoc) lateral() bool {
+	typ := strings.TrimSpace(a.AirframeType)
+
+	return typ != "" && !strings.EqualFold(typ, aeroplane) ||
+		armOf(a.EmptyArmLat) != 0 || armOf(a.MinimumArmLat) != 0 ||
+		armOf(a.MaximumArmLat) != 0 ||
+		slices.ContainsFunc(a.LoadingPoints.All, func(p *loadingPointDoc) bool {
+			return armOf(p.LeverArmLat) != 0
+		})
+}
+
+// armOf is a lever arm of an attribute in mm, 0 for anything else.
+func armOf(s string) float64 {
+	v, ok := signed(s)
+	if !ok {
+		return 0
+	}
+
+	return v
 }
 
 // number is a non-negative number of an attribute up to maxNumber, 0 for

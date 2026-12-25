@@ -134,10 +134,13 @@ type seat struct {
 
 // crowd are the loads of a route that another aircraft has no place for, by
 // their names, and the place their weight is counted on, none for loads
-// that all have one.
+// that all have one. Guessed are the names of those on a place that may well
+// be for something else, see guessed: that does for their weight, but not for
+// a balance.
 type crowd struct {
-	Names []string
-	On    string
+	Names   []string
+	On      string
+	Guessed []string
 }
 
 // How well a seat takes a load of another aircraft, the lowest first: a
@@ -153,6 +156,13 @@ const (
 	fitsNot
 )
 
+// guessed reports whether a place that takes a load of the kind so well may
+// well be for something else: one that doesn't say what it is for, or one of
+// another name than a load that doesn't.
+func guessed(fit int, kind string) bool {
+	return fit == fitsPlace || fit > fitsName && kind == ""
+}
+
 // seated are the people and the baggage of loads, another aircraft's, on
 // the places of a. Those there are too few places for are on its last seat,
 // where the app's import has them too, see simbrief.Loads. In an aircraft
@@ -166,7 +176,10 @@ func seated(loads []route.Load, a *flightplan.Aircraft) ([]route.Load, crowd) {
 		seats[i] = seat{Name: l.Name, Kind: kinds[i], Fuel: l.Fuel, Taken: 0}
 	}
 
-	var left []int
+	var (
+		left []int
+		over crowd
+	)
 
 	for i := range loads {
 		if isPayload(loads[i]) {
@@ -189,12 +202,16 @@ func seated(loads []route.Load, a *flightplan.Aircraft) ([]route.Load, crowd) {
 
 			out[place].Amount += loads[who].Amount
 			seats[place].Taken++
+
+			if guessed(fit, wants[who]) {
+				over.Guessed = append(over.Guessed, loads[who].Name)
+			}
 		}
 
 		left = none
 	}
 
-	last, over := lastSeat(seats), crowd{}
+	last := lastSeat(seats)
 
 	for _, who := range left {
 		if last < 0 {

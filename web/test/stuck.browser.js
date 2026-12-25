@@ -175,7 +175,7 @@ const REASONS = {
   "scripts that never answer": {
     arrange: (page) => page.route(/\/draw\/\w+\.js$/, () => {}),
     meanwhile: async () => {},
-    says: /^No answer: draw\/altitudes\.js, draw\/blocks\.js, draw\/captions\.js and \d+ more\.$/,
+    says: /^No answer: draw\/altitudes\.js, draw\/balance\.js, draw\/blocks\.js and \d+ more\.$/,
   },
   "an extension's error": {
     arrange: (page) => page.route("**/app.js", () => {}),

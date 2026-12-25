@@ -708,7 +708,7 @@ func InHours(hours float64) time.Duration {
 // the EFB app's Load loads it, less the unusable fuel of r's aircraft,
 // in kg: SimBrief plans usable fuel, which its import tops up with the
 // unusable fuel again, see simbrief.Loads. Fuel in litres goes by the
-// density of the aircraft's fuel, e.g. 0.72 kg/L for avgas. 0 where r
+// density of the aircraft's fuel, e.g. 0.84 kg/L for diesel. 0 where r
 // doesn't tell: without fuel, for litres only assumed, see
 // flightplan.Route.FuelUnitKnown, or a fuel of no known density, as the
 // EFB app's takeoff mass has it.

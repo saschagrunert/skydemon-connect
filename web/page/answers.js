@@ -9,6 +9,7 @@
 
 import { isLittle } from "../draw/scene.js";
 import { IN_HOURS } from "../draw/words.js";
+import { balanceLine } from "./balance.js";
 import { h } from "./dom.js";
 import { dot } from "./parts.js";
 import {
@@ -28,14 +29,16 @@ import {
  * @param {string} label
  * @param {Child} figure
  * @param {Child} [more]
+ * @param {Child} [last] a second line of that, as it is
  */
-const answer = (label, figure, more) =>
+const answer = (label, figure, more, last) =>
   h(
     "div",
     { class: "num" },
     h("span", { class: "l" }, label),
     h("span", { class: "v" }, figure),
     more === undefined ? null : h("span", { class: "s" }, more),
+    last,
   );
 
 /**
@@ -83,7 +86,7 @@ export const figures = (flown, unit) => [
 
 /**
  * The figures, and what each means: against the plan, for how long, and
- * against the maximum.
+ * against the maximum, with the balance below that.
  *
  * @param {App} app
  * @param {Choice} flown
@@ -106,7 +109,12 @@ export function answers(app, flown, planned, unit, basis) {
       planned === null ? basis : againstPlan(app, flown.minutes, planned),
     ),
     answer("Left at landing", leftFigure(flown, unit), leftWords(flown, unit)),
-    answer("Takeoff weight", weightFigure(flown), weightWords(app, flown)),
+    answer(
+      "Takeoff weight",
+      weightFigure(flown),
+      weightWords(app, flown),
+      balanceLine(app, flown),
+    ),
   ];
 }
 

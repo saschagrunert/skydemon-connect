@@ -173,6 +173,7 @@ list.towns false
 list.trips[0].flights ["tf#1.1","tf#7.1"]
 list.trips[0].id "j#10"
 
+choices.choices[0].balance "inside"
 choices.choices[0].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[0].climbEnd {"min":9}
 choices.choices[0].descent {"min":37,"toGo":9}
@@ -189,6 +190,7 @@ choices.choices[0].maxKg 1150
 choices.choices[0].minutes 41
 choices.choices[0].name "via SGB"
 choices.choices[0].note []
+choices.choices[0].outside []
 choices.choices[0].path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"descent"]]
 choices.choices[0].plain false
 choices.choices[0].plan true
@@ -205,6 +207,7 @@ choices.choices[0].takeoffKg 1050
 choices.choices[0].top 4500
 choices.choices[0].trip 13.1
 choices.choices[0].usable 60
+choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[1].climbEnd {"min":2}
 choices.choices[1].descent {"min":45,"toGo":6.1}
@@ -221,6 +224,7 @@ choices.choices[1].maxKg 1150
 choices.choices[1].minutes 48
 choices.choices[1].name "via KOBLN"
 choices.choices[1].note []
+choices.choices[1].outside []
 choices.choices[1].path [30,[0,197,0,0,"climb"],[85.9999,1384,47.7288,14.4722,"descent"]]
 choices.choices[1].plain false
 choices.choices[1].plan false
@@ -238,6 +242,7 @@ choices.choices[1].takeoffKg 1050
 choices.choices[1].top 3500
 choices.choices[1].trip 14.5
 choices.choices[1].usable 60
+choices.choices[2].balance "inside"
 choices.choices[2].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[2].climbEnd {"min":7}
 choices.choices[2].descent {"min":41,"toGo":9}
@@ -254,6 +259,7 @@ choices.choices[2].maxKg 1150
 choices.choices[2].minutes 45
 choices.choices[2].name "via GIESN"
 choices.choices[2].note []
+choices.choices[2].outside []
 choices.choices[2].path [48,[0,197,0,0,"climb"],[80.9999,1384,45.4479,14.6382,"descent"]]
 choices.choices[2].plain false
 choices.choices[2].plan false
@@ -272,6 +278,7 @@ choices.choices[2].top 5500
 choices.choices[2].trip 14.6
 choices.choices[2].usable 60
 
+choices.choices[0].balance "inside"
 choices.choices[0].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[0].climbEnd {"min":9}
 choices.choices[0].descent {"min":37,"toGo":9}
@@ -289,6 +296,7 @@ choices.choices[0].minutes 41
 choices.choices[0].name "D-EXXX"
 choices.choices[0].note[0] ["46.9 L, 2 h 49 min left","46.9 L, 2 h 49 left","2 h 49 left"]
 choices.choices[0].note[1] ["100 kg below maximum","100 kg to spare"]
+choices.choices[0].outside []
 choices.choices[0].path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"descent"]]
 choices.choices[0].plain false
 choices.choices[0].plan true
@@ -305,6 +313,7 @@ choices.choices[0].takeoffKg 1050
 choices.choices[0].top 4500
 choices.choices[0].trip 13.1
 choices.choices[0].usable 60
+choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":42,"cruise":29,"descent":22}
 choices.choices[1].climbEnd {"min":7}
 choices.choices[1].descent {"min":36,"toGo":12.1}
@@ -322,6 +331,7 @@ choices.choices[1].minutes 42
 choices.choices[1].name "D-EYYY"
 choices.choices[1].note[0] ["83.8 L, 2 h 53 min left","83.8 L, 2 h 53 left","2 h 53 left"]
 choices.choices[1].note[1] ["85 kg below maximum","85 kg to spare"]
+choices.choices[1].outside []
 choices.choices[1].path [32,[0,197,0,0,"climb"],[73.9999,1384,42.199,21.1943,"descent"]]
 choices.choices[1].plain false
 choices.choices[1].plan false
@@ -339,8 +349,28 @@ choices.choices[1].top 4500
 choices.choices[1].trip 21.2
 choices.choices[1].usable 105
 
+plan.balance.envelope.corners[0] [2400,780]
+plan.balance.envelope.corners[1] [2400,980]
+plan.balance.envelope.corners[2] [2460,1150]
+plan.balance.envelope.corners[3] [2550,1150]
+plan.balance.envelope.corners[4] [2550,780]
+plan.balance.envelope.lateral false
+plan.balance.envelope.maxKg 1150
+plan.balance.landing {"kg":1039,"mm":2443}
+plan.balance.missing []
+plan.balance.noFuel {"kg":995,"mm":2435}
+plan.balance.outside []
+plan.balance.path [9,[2445.2,1050],[2443.3,1039]]
+plan.balance.rest [9,[2443.3,1039],[2434.9,994.6]]
+plan.balance.room[0] {"by":20,"limit":"forward","min":0}
+plan.balance.room[1] {"by":100,"limit":"heavy","min":0}
+plan.balance.room[2] {"by":259,"limit":"light","min":41}
+plan.balance.room[3] {"by":105,"limit":"aft","min":0}
+plan.balance.state "inside"
+plan.balance.takeoff {"kg":1050,"mm":2445}
 plan.changed []
 plan.flight "tf#1.1"
+plan.flown.balance "inside"
 plan.flown.burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 plan.flown.climbEnd {"min":9}
 plan.flown.descent {"min":37,"toGo":9}
@@ -357,6 +387,7 @@ plan.flown.maxKg 1150
 plan.flown.minutes 41
 plan.flown.name "4,500 ft"
 plan.flown.note []
+plan.flown.outside []
 plan.flown.path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"descent"]]
 plan.flown.plain false
 plan.flown.plan true
@@ -428,8 +459,28 @@ plan.weight.maxKg 1150
 plan.weight.simbriefMaxKg null
 plan.weight.takeoffKg 1050
 
+plan.balance.envelope.corners[0] [890,680]
+plan.balance.envelope.corners[1] [890,885]
+plan.balance.envelope.corners[2] [1000,1111]
+plan.balance.envelope.corners[3] [1200,1111]
+plan.balance.envelope.corners[4] [1200,680]
+plan.balance.envelope.lateral false
+plan.balance.envelope.maxKg 1111
+plan.balance.landing {"kg":1011,"mm":1028}
+plan.balance.missing []
+plan.balance.noFuel {"kg":949,"mm":1016}
+plan.balance.outside []
+plan.balance.path [9,[1031.4,1026.2],[1028.5,1010.6]]
+plan.balance.rest [9,[1028.5,1010.6],[1016,949]]
+plan.balance.room[0] {"by":85,"limit":"heavy","min":0}
+plan.balance.room[1] {"by":72,"limit":"forward","min":0}
+plan.balance.room[2] {"by":169,"limit":"aft","min":0}
+plan.balance.room[3] {"by":331,"limit":"light","min":42}
+plan.balance.state "inside"
+plan.balance.takeoff {"kg":1026,"mm":1031}
 plan.changed ["altitude","aircraft"]
 plan.flight "tf#1.1"
+plan.flown.balance "inside"
 plan.flown.burns {"climb":42,"cruise":29,"descent":22}
 plan.flown.climbEnd {"min":11}
 plan.flown.descent {"min":32,"toGo":20.2}
@@ -446,6 +497,7 @@ plan.flown.maxKg 1111
 plan.flown.minutes 42
 plan.flown.name "6,500 ft"
 plan.flown.note []
+plan.flown.outside []
 plan.flown.path [52,[0,197,0,0,"climb"],[73.9999,1384,42.4061,21.7395,"descent"]]
 plan.flown.plain false
 plan.flown.plan false
@@ -524,7 +576,7 @@ simbriefLink.left ["power"]
 simbriefLink.level "6,500 ft"
 simbriefLink.planned true
 simbriefLink.steps false
-simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=EDFE&type=C172&reg=D-EYYY&callsign=DEYYY&pax=2&units=LBS&minfob=0.175&minfob_units=wgt&cargo=0.026&fl=6500&flightrules=v&date=20JUN26&deph=14&depm=00&route=504149N0071833E+DCT+SGB+DCT+500317N0083236E"
+simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=EDFE&type=C172&reg=D-EYYY&callsign=DEYYY&pax=2&units=LBS&minfob=0.174&minfob_units=wgt&cargo=0.026&fl=6500&flightrules=v&date=20JUN26&deph=14&depm=00&route=504149N0071833E+DCT+SGB+DCT+500317N0083236E"
 
 trip.burned 26.6
 trip.flights[0].burned 13.1
@@ -546,8 +598,28 @@ trip.taxi 16
 trip.trip "j#10"
 trip.unit "L"
 
+plan.balance.envelope.corners[0] [2400,780]
+plan.balance.envelope.corners[1] [2400,980]
+plan.balance.envelope.corners[2] [2460,1150]
+plan.balance.envelope.corners[3] [2550,1150]
+plan.balance.envelope.corners[4] [2550,780]
+plan.balance.envelope.lateral false
+plan.balance.envelope.maxKg 1150
+plan.balance.landing {"kg":1041,"mm":2441}
+plan.balance.missing []
+plan.balance.noFuel {"kg":995,"mm":2432}
+plan.balance.outside []
+plan.balance.path [9,[2443.2,1052.9],[2441.1,1041.3]]
+plan.balance.rest [9,[2441.1,1041.3],[2432.2,994.6]]
+plan.balance.room[0] {"by":17,"limit":"forward","min":0}
+plan.balance.room[1] {"by":97,"limit":"heavy","min":0}
+plan.balance.room[2] {"by":261,"limit":"light","min":39}
+plan.balance.room[3] {"by":107,"limit":"aft","min":0}
+plan.balance.state "inside"
+plan.balance.takeoff {"kg":1053,"mm":2443}
 plan.changed []
 plan.flight "ts#8.1"
+plan.flown.balance "inside"
 plan.flown.burns {"climb":29.1,"cruise":19.7,"descent":13.6}
 plan.flown.climbEnd {"min":9}
 plan.flown.descent {"min":35,"toGo":9}
@@ -564,6 +636,7 @@ plan.flown.maxKg 1150
 plan.flown.minutes 39
 plan.flown.name "4,500 ft"
 plan.flown.note []
+plan.flown.outside []
 plan.flown.path [36,[0,197,0,0,"climb"],[73.8074,1384,39.3429,13.8319,"descent"]]
 plan.flown.plain false
 plan.flown.plan true
@@ -642,6 +715,15 @@ starter.filled[7].value {"number":null,"text":"DFGLOVY/S","unit":""}
 starter.filled[7].what "equipment"
 starter.name "DA40 (SimBrief, sim only) (DEXXX).aircraft"
 
+aircraft.balance.empty {"kg":825,"mm":2443}
+aircraft.balance.envelope.corners[0] [2400,780]
+aircraft.balance.envelope.corners[1] [2400,980]
+aircraft.balance.envelope.corners[2] [2460,1150]
+aircraft.balance.envelope.corners[3] [2550,1150]
+aircraft.balance.envelope.corners[4] [2550,780]
+aircraft.balance.envelope.lateral false
+aircraft.balance.envelope.maxKg 1150
+aircraft.balance.missing []
 aircraft.copy[0] {"text":"DA40","unit":"","what":"type"}
 aircraft.copy[1] {"text":"D-EXXX","unit":"","what":"registration"}
 aircraft.copy[2] {"text":"1818","unit":"lb","what":"empty-weight"}
@@ -746,8 +828,10 @@ aircraft.rows[11].what "limits"
 aircraft.simbrief {"file":"s#8","generated":1781958600000,"own":true,"registration":"DEXXX","type":"DA40"}
 aircraft.skydemon {"file":"f#1","id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
 
+plan.balance null
 plan.changed []
 plan.flight "ts#9.1"
+plan.flown.balance null
 plan.flown.burns null
 plan.flown.climbEnd null
 plan.flown.descent null
@@ -764,6 +848,7 @@ plan.flown.maxKg null
 plan.flown.minutes null
 plan.flown.name "FL330"
 plan.flown.note []
+plan.flown.outside []
 plan.flown.path []
 plan.flown.plain false
 plan.flown.plan true
@@ -833,6 +918,7 @@ simbriefLink {"departure":1781961300000,"left":[],"level":"FL330","planned":fals
 
 starter.error {"code":"no-fuel-flow","detail":"no burn or no airspeed in cruise","file":"","max":null}
 
+aircraft.balance null
 aircraft.copy []
 aircraft.rows[0].difference null
 aircraft.rows[0].levelFt null

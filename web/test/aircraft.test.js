@@ -34,7 +34,13 @@ const ROWS = [
   row("climb", "only-skydemon", [value(9, "min"), value(4.2, "l")]),
 ];
 
-const BOTH = { skydemon: {}, simbrief: {}, rows: ROWS, copy: [] };
+const BOTH = {
+  skydemon: {},
+  simbrief: {},
+  rows: ROWS,
+  copy: [],
+  balance: null,
+};
 
 test("the head says what differs, then the rest", () => {
   assert.deepEqual(titleOf(BOTH), [
@@ -53,6 +59,18 @@ test("what is still empty in SkyDemon isn't counted twice", () => {
     "1 is the same, 1 only one of them knows, 1 SimBrief has no field for, " +
       "1 still empty in SkyDemon",
   );
+});
+
+test("balance limits that can't be used here aren't empty in SkyDemon", () => {
+  const others = (what) =>
+    titleOf({
+      ...BOTH,
+      rows: [...ROWS, row("limits", "only-skydemon")],
+      balance: { missing: [{ what, places: [] }], envelope: null, empty: null },
+    })[1].split(", ")[2];
+  assert.equal(others("envelope"), "1 SimBrief has no field for");
+  assert.equal(others("envelope-type"), "2 SimBrief has no fields for");
+  assert.equal(others("corners"), "2 SimBrief has no fields for");
 });
 
 test("the head doesn't say more than the page knows of one alone", () => {

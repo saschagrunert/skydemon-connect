@@ -5,16 +5,20 @@
 
 /** @import { FuelUnit, Plan, Value } from "../planner.d.ts" */
 
-import { altitudeText, clock, fuelTail, miles, number } from "../draw/words.js";
+import {
+  MINUS,
+  altitudeText,
+  clock,
+  fuelTail,
+  miles,
+  number,
+} from "../draw/words.js";
 
 export { altitudeText, clock, miles, number };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-
-/** A minus as wide as a plus. */
-const MINUS = "−";
 
 /**
  * A figure and its unit, for the page to set them apart.
@@ -230,10 +234,11 @@ export function valueText(value) {
 export const shortOf = ({ left }, unit) => `${fuel(-(left ?? 0), unit)} short`;
 
 /** A space between a figure and its unit. */
-const BEFORE_UNIT = /(\d) (?=(?:ft|kg|lb|L|gal|imp gal|NM|kt|min|h)\b)/g;
+const BEFORE_UNIT = /(\d) (?=(?:ft|kg|lb|L|gal|imp gal|NM|kt|mm|min|h)\b)/g;
 
 /**
- * A text of the Go part's whose figures stay on a line with their units.
+ * A text whose figures stay on a line with their units, as one of the Go
+ * part's.
  *
  * @param {string} text
  */

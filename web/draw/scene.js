@@ -5,7 +5,10 @@
 /** @import { DrawnFlight, Scene, Words } from "./types.d.ts" */
 
 import { tenth } from "./geometry.js";
+import { balanceWords } from "./limits.js";
+import { formAt } from "./svg.js";
 import {
+  MINUS,
   aboutFeet,
   bold,
   clock,
@@ -148,7 +151,7 @@ export function differenceText(scene, choice, unit) {
     return "";
   }
   const more = moreFuel(scene, choice);
-  const sign = more < 0 ? "−" : more > 0 ? "+" : "±";
+  const sign = more < 0 ? MINUS : more > 0 ? "+" : "±";
   return sign + fuelText(Math.abs(more), unit);
 }
 
@@ -169,6 +172,28 @@ const overweight = (choice) =>
     ? Math.max(0, choice.takeoffKg - choice.maxKg)
     : 0;
 
+/**
+ * How a flight is outside of its balance limits, or may be, its forms,
+ * longest first: none for more than the maximum weight, which overweight
+ * tells.
+ *
+ * @param {Choice} choice
+ */
+function imbalance(choice) {
+  const words = balanceWords(choice);
+  return words ? [words.beside, words.short, words.least] : [];
+}
+
+/**
+ * Whether all of a list are out of balance alike, by the same words: routes
+ * may have other people and baggage each.
+ *
+ * @param {Choice} choice
+ * @param {Choice[]} list
+ */
+export const isAlikeInBalance = (choice, list) =>
+  list.every((other) => imbalance(other)[0] === imbalance(choice)[0]);
+
 /** Below so many minutes in the tanks at the landing is little. */
 const LITTLE_LEFT = 30;
 
@@ -182,12 +207,12 @@ export const isLittle = ({ left, leftMin }) =>
 
 /**
  * What is wrong with a choice: that its fuel doesn't last, that it hardly
- * does, and that it is too heavy, each in its forms, longest first, none
- * for what is right.
+ * does, that it is too heavy, and that it is out of balance, each in its
+ * forms, longest first, none for what is right.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
- * @returns {{ fuel: string[], little: string[], weight: string[] }}
+ * @returns {Record<"fuel" | "little" | "weight" | "balance", string[]>}
  */
 export function faultsOf(choice, unit) {
   const missing = missingFuel(choice);
@@ -199,13 +224,27 @@ export function faultsOf(choice, unit) {
       over > 0
         ? [`${number(over)} kg over maximum`, `${number(over)} kg over`, "over"]
         : [],
+    balance: imbalance(choice),
   };
 }
 
 /**
+ * Several warnings in a line.
+ *
+ * @param {string[]} words
+ * @returns {Words}
+ */
+const inOneLine = ([first, ...others]) =>
+  others.reduce(
+    (/** @type {Words} */ line, one) => rich`${line}, ${warning(one)}`,
+    warning(first),
+  );
+
+/**
  * The warnings of a choice in one line, longest first, none for a choice
  * that is right. A weight that is over by the same for all of a list isn't
- * said with each: the sentence says it.
+ * said with each: the sentence says it. Nor is a balance, where that stands
+ * alike for all. However short, it says of several that there are.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
@@ -213,24 +252,32 @@ export function faultsOf(choice, unit) {
  * @returns {Words[]}
  */
 export function warningsOf(choice, unit, list) {
-  const { fuel: short, little, weight } = faultsOf(choice, unit);
-  const fuel = [...short, ...little];
-  if (list.every((other) => overweight(other) === overweight(choice))) {
-    return fuel.map(warning);
+  const { fuel, little, weight, balance } = faultsOf(choice, unit);
+  const isAlike = list.every(
+    (other) => overweight(other) === overweight(choice),
+  );
+  const all = [
+    [...fuel, ...little],
+    isAlike ? [] : weight,
+    isAlikeInBalance(choice, list) ? [] : balance,
+  ].filter((forms) => forms.length > 0);
+  if (all.length < 2) {
+    return all.flat().map(warning);
   }
-  if (fuel.length > 0 && weight.length > 0) {
-    return [
-      rich`${warning(fuel[0])}, ${warning(weight[0])}`,
-      rich`${warning(fuel[0])}, ${warning(weight[1])}`,
-      ...fuel.map(warning),
-    ];
-  }
-  return [...fuel, ...weight].map(warning);
+  const [first, ...others] = all;
+  const shortest = [first, ...others].map((forms) => formAt(forms, Infinity));
+  return [
+    inOneLine([first[0], ...others.map((forms) => forms[0])]),
+    inOneLine([first[0], ...others.map((forms) => forms[1])]),
+    warning([first[0], ...shortest.slice(1)].join(", ")),
+    warning(shortest.join(", ")),
+    warning(`${shortest[0]}, ${others.length} more`),
+  ];
 }
 
 /**
  * The facts of a choice's note, but a warning for one that is wrong: what
- * is left, then the weight, each longest first.
+ * is left, then the weight and the balance, each longest first.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
@@ -240,12 +287,17 @@ export function factsOf(choice, unit) {
   if (choice.note.length === 0) {
     return null;
   }
-  const { fuel, little, weight } = faultsOf(choice, unit);
+  const { fuel, little, weight, balance } = faultsOf(choice, unit);
   const [left = [], mass = []] = choice.note;
+  // Each of them has three forms.
+  const loaded = [weight, balance].filter((forms) => forms.length > 0);
   const wrong = little.length > 0 ? left : fuel;
   return {
     left: wrong.length > 0 ? wrong.map(warning) : left,
-    mass: weight.length > 0 ? weight.map(warning) : mass,
+    mass:
+      loaded.length > 0
+        ? loaded[0].map((_, i) => inOneLine(loaded.map((forms) => forms[i])))
+        : mass,
   };
 }
 

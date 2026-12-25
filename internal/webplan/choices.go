@@ -218,6 +218,11 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		out.Usable = new(s.atTakeoff())
 	}
 
+	out.Balance = &s.Balance.State
+	if s.Balance.State == BalanceOutside {
+		out.Outside = s.Balance.Outside
+	}
+
 	if f.Climb != nil {
 		out.ClimbEnd = &ClimbEnd{Min: minutes(*f.Climb)}
 	}

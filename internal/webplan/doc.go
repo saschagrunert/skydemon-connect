@@ -28,9 +28,10 @@
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
 //     a power of cruise.go. sums.go rounds and weighs that, in units.go's
-//     units, for plan.go, choices.go and trip.go; notes.go tells what the
-//     figures don't. eet.go is of the exe, not of the page: the time of a
-//     flight for VATSIM's form.
+//     units, and balance.go compares it with the aircraft's envelope, for
+//     plan.go, choices.go and trip.go; notes.go tells what the figures
+//     don't. eet.go is of the exe, not of the page: the time of a flight
+//     for VATSIM's form.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
@@ -57,6 +58,11 @@
 // tanks hold less what of all of them can't be used, also of an empty one,
 // then less what taxiing takes, which each flight of a trip does. The flight
 // itself starts with the takeoff, and so does its time.
+//
+// The balance goes by the same weights, all of the fuel among them, each at
+// its lever arm in SkyDemon, along the whole flight, as an envelope may be
+// hollow. Tanks are emptied alike, see sums.balance, and what SkyDemon has
+// no arm, no place or no envelope for has no balance: none is guessed.
 //
 // Distances and tracks are those of rhumb lines, as the EFB app's pilot log
 // has them: SkyDemon's legs are RhumbLineRoutes.

@@ -1093,7 +1093,7 @@ The EFB app's import runs 6 times an hour at most.
    50 newest; else the one closest to SimBrief's cruise airspeed at the
    route's level; else the aircraft's first.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
-   e.g. 0.72 kg/L for avgas, or by mass, plus the aircraft's unusable
+   e.g. 0.84 kg/L for diesel, or by mass, plus the aircraft's unusable
    fuel, as SimBrief plans usable fuel: the main tanks first, then the
    centre, aux, tip and external ones, then the rest, each up to its
    capacity; more than all hold is left out.

@@ -211,6 +211,49 @@ function checkRow(row, known, said) {
   }
 }
 
+/**
+ * A balance is of the flight's weights, and says either what is missing or
+ * all there is to say. A row is outside of its limits as the flight is.
+ */
+function checkBalance({ balance, flown, weight }, said) {
+  const { state, missing, envelope, takeoff, landing, noFuel } = balance;
+  const { path: line, rest, outside, room } = balance;
+  const known = state !== "unknown";
+  assert.equal(missing.length === 0, known, said);
+  assert.equal(flown.balance, state, said);
+  assert.deepEqual(flown.outside, state === "outside" ? outside : [], said);
+  assert.equal(outside.length > 0, known && state !== "inside", said);
+  // Those of the way shown first, of which "outside" has one, "tanks" none.
+  const byTanks = outside.map(({ tanks }) => tanks);
+  assert.deepEqual(byTanks, byTanks.toSorted(), said);
+  assert.ok(state !== "outside" || byTanks[0] === false, said);
+  assert.ok(state !== "tanks" || byTanks[0] === true, said);
+  const between = state === "inside" || state === "later";
+  assert.equal(room.length, between ? 4 : 0, said);
+  if (!known) {
+    const nothing = [envelope, takeoff, landing, noFuel, line, rest];
+    assert.deepEqual(nothing, [null, null, null, null, [], []], said);
+    return;
+  }
+
+  assert.equal(takeoff.kg, weight.takeoffKg, said);
+  assert.equal(landing.kg, weight.landingKg, said);
+  const finer = Math.abs(envelope.maxKg - weight.maxKg);
+  assert.ok(finer <= 0.5501, `${said}: ${envelope.maxKg} kg at most`);
+  assert.ok(envelope.corners.length >= 3, said);
+  assert.deepEqual(line.at(-1), rest[0], said);
+  for (const [[, kg], point] of [
+    [line[0], takeoff],
+    [rest[0], landing],
+    [rest.at(-1), noFuel],
+  ]) {
+    assert.ok(Math.abs(kg - point.kg) <= 0.5501, `${said}: ${kg} kg`);
+  }
+  const heavy = outside.some(({ limit }) => limit === "heavy");
+  const over = weight.maxKg !== null && weight.takeoffKg > weight.maxKg;
+  assert.ok(heavy || !over, `${said}: too heavy, but not outside`);
+}
+
 /** Whether a flight is counted: with its own aircraft or with another. */
 const isKnown = (flight, picks) => flight.known || picks.aircraft !== undefined;
 
@@ -270,7 +313,8 @@ function planOf(desk, flight, picks) {
   );
   assert.equal(plan.planned !== null, flight.known, said);
   if (!known) {
-    assert.deepEqual([fuel, weight], [null, null], said);
+    assert.deepEqual([fuel, weight, plan.balance], [null, null, null], said);
+    assert.equal(plan.flown.balance, null, said);
     return plan;
   }
 
@@ -290,6 +334,7 @@ function planOf(desk, flight, picks) {
     assert.equal(kg, takeoffKg, said);
     assert.ok(landingKg <= takeoffKg, said);
   }
+  checkBalance(plan, said);
   return plan;
 }
 
@@ -617,6 +662,7 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
       const none = { flight: "", picks: {} };
       const page = desk.ask("aircraft", { aircraft: id, file, ...none });
       assert.equal(page.skydemon.id, id);
+      assert.ok(page.balance.missing.length > 0 || page.balance.empty);
       assert.ok(page.simbrief?.file === file || file === "");
       const order = ["different", "same", "unknown", "only-skydemon"];
       const states = page.rows.map((row) => order.indexOf(row.state));
@@ -641,6 +687,7 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
     const none = { flight: "", picks: {} };
     const page = desk.ask("aircraft", { aircraft: "", file: id, ...none });
     assert.equal(page.skydemon, null);
+    assert.equal(page.balance, null);
     assert.equal(page.simbrief.file, id);
     const { answer, bytes, problem } = desk.call("starter", { file: id });
     if (problem) {

@@ -160,6 +160,21 @@
   grid-column: 1 / -1;
 }
 
+/* The envelope below the balance limits, and why there is none */
+.cmp .envelope,
+.cmp .r > .fine {
+  grid-column: 1 / -1;
+}
+
+.cmp .envelope {
+  max-width: 416px;
+  margin: 10px 0 4px;
+}
+
+.cmp .r > .fine {
+  margin-top: 0;
+}
+
 .val small {
   color: var(--dim);
   font-size: var(--t6);
@@ -471,7 +486,9 @@ dialog .panel .btn.stay {
 
   .cmp.one .hd > :last-child,
   .cmp.one .val,
-  .cmp .whole .val {
+  .cmp .whole .val,
+  .cmp .envelope,
+  .cmp .r > .fine {
     grid-column: 2 / -1;
   }
 

@@ -616,7 +616,7 @@ func TestParseProfile(t *testing.T) {
 				`</LoadingPoints></Aircraft>`,
 			want: &route.Profile{
 				EmptyKg: 795.5, MaxKg: 1200, EnvelopeMaxKg: 1280, FuelCapacity: 127, FuelUnusable: 3,
-				FuelKgPerL: 0.72,
+				FuelKgPerL: 0.7185,
 			},
 		},
 		{
@@ -645,7 +645,7 @@ func TestParseProfile(t *testing.T) {
 		{
 			name:     "avgas of a grade",
 			aircraft: `<Aircraft Name="X" FuelType="AvGas100LL" />`,
-			want:     &route.Profile{FuelKgPerL: 0.72},
+			want:     &route.Profile{FuelKgPerL: 0.7185},
 		},
 		{
 			name:     "a fuel of no known density",
@@ -1289,17 +1289,28 @@ func TestAircraftArms(t *testing.T) {
 		first, second = "-50.5,600,", "120,1150"
 	)
 
+	const byArm, attr = flightplan.LimitsByArm, ` EnvelopeType="datumDistance "`
+
 	for _, tc := range []struct {
-		envelope string
-		limits   []flightplan.Limit
+		typ, envelope string
+		limits        []flightplan.Limit
+		limitsType    string
 	}{
-		{first + second, []flightplan.Limit{{ArmMM: -50.5, Kg: 600}, {ArmMM: 120, Kg: 1150}}},
-		{first + "far," + second, nil},
-		{first + "far,700," + second, nil},
-		{first + "100,-5," + second, nil},
-		{first + "NaN,700," + second, nil},
+		{
+			attr, first + second,
+			[]flightplan.Limit{{ArmMM: -50.5, Kg: 600}, {ArmMM: 120, Kg: 1150}},
+			byArm,
+		},
+		{attr, first + "far," + second, nil, byArm},
+		{attr, first + "far,700," + second, nil, byArm},
+		{attr, first + "100,-5," + second, nil, byArm},
+		{attr, first + "NaN,700," + second, nil, byArm},
+		{attr, " ", nil, ""},
+		{` EnvelopeType="Moment"`, first + second, nil, "Moment"},
+		{` EnvelopeType="Moment"`, "", nil, ""},
+		{"", first + second, nil, "unknown"},
 	} {
-		text := `<Aircraft Name="Test" EnvelopeType="DatumDistance" Envelope="` + tc.envelope +
+		text := `<Aircraft Name="Test" EmptyArmLon="-12.5"` + tc.typ + ` Envelope="` + tc.envelope +
 			`">` + points + `</Aircraft>`
 
 		a, err := flightplan.ParseAircraft(strings.NewReader(text))
@@ -1307,9 +1318,42 @@ func TestAircraftArms(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !slices.Equal(a.ArmsMM, []float64{-120.5, 0, 0, 800}) ||
-			!slices.Equal(a.Limits, tc.limits) {
-			t.Errorf("%s: arms %v, limits %v", tc.envelope, a.ArmsMM, a.Limits)
+		if !slices.Equal(a.ArmsMM, []float64{-120.5, 0, 0, 800}) || a.EmptyArmMM != -12.5 ||
+			!slices.Equal(a.Limits, tc.limits) || a.LimitsType != tc.limitsType {
+			t.Errorf("%s: arms %v, empty %v, limits %v of %q", tc.envelope, a.ArmsMM, a.EmptyArmMM,
+				a.Limits, a.LimitsType)
+		}
+	}
+}
+
+// Any arm across the aircraft is told, whatever it is of, and that it isn't
+// an aeroplane, whose arms may just not be filled in.
+func TestAircraftLateral(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		attrs, point string
+		want         bool
+	}{
+		{"", "", false},
+		{`EmptyArmLat="0.00" MinimumArmLat="0.00" MaximumArmLat="0"`, `LeverArmLat="0.00"`, false},
+		{`EmptyArmLat="far"`, `LeverArmLat="NaN"`, false},
+		{`EmptyArmLat="-1.5"`, "", true},
+		{`MinimumArmLat="-80"`, "", true},
+		{`MaximumArmLat="80"`, "", true},
+		{"", `LeverArmLat="250.00"`, true},
+		{`AirframeType="aeroplane "`, "", false},
+		{`AirframeType=" "`, "", false},
+		{`AirframeType="Helicopter" EmptyArmLat="0.00"`, `LeverArmLat="0.00"`, true},
+	} {
+		a, err := flightplan.ParseAircraft(strings.NewReader(`<Aircraft ` + tc.attrs +
+			`><LoadingPoints><LoadingPoint ` + tc.point + ` /></LoadingPoints></Aircraft>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if a.Lateral != tc.want {
+			t.Errorf("%s, %s: %t", tc.attrs, tc.point, a.Lateral)
 		}
 	}
 }
@@ -1330,8 +1374,9 @@ func TestAircraftInFull(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !slices.Equal(a.ArmsMM, []float64{2630, 2300, 2300, 3250, 3250, 3650, 2630}) {
-		t.Errorf("arms: %v", a.ArmsMM)
+	if !slices.Equal(a.ArmsMM, []float64{2630, 2300, 2300, 3250, 3250, 3650, 2630}) ||
+		a.EmptyArmMM != 2443.1 || a.Lateral {
+		t.Errorf("arms: %v, empty %v, across %t", a.ArmsMM, a.EmptyArmMM, a.Lateral)
 	}
 
 	if !slices.Equal(a.Limits, []flightplan.Limit{
@@ -1340,8 +1385,8 @@ func TestAircraftInFull(t *testing.T) {
 		{ArmMM: 2460, Kg: 1150},
 		{ArmMM: 2550, Kg: 1150},
 		{ArmMM: 2550, Kg: 780},
-	}) {
-		t.Errorf("limits: %v", a.Limits)
+	}) || a.LimitsType != flightplan.LimitsByArm {
+		t.Errorf("limits: %v of %q", a.Limits, a.LimitsType)
 	}
 
 	if f := a.Flown; f.ClimbFpm != 560 || f.ClimbFpmCeiling != 109 || f.DescentFpm != 700 ||

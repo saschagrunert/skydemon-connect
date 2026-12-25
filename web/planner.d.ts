@@ -17,6 +17,8 @@
 //   as they are shown: minutes and kg whole, fuel to a tenth of its unit,
 //   distances to a tenth of a NM. The parts of a sum are rounded so that
 //   they add up to the rounded sum. Only a path has them finer.
+// - Lever arms are mm behind SkyDemon's datum, below 0 for ahead of it, so
+//   the aircraft's nose is to the left of its tail.
 // - Altitudes are feet, also for flight levels: FL90 is 9000.
 // - A flight starts with the takeoff: its minutes, its fuel burned and its
 //   line are from there on, on the fuel that SkyDemon's taxi fuel leaves,
@@ -706,6 +708,10 @@ export interface Choice {
   takeoffKg: number | null;
   /** The aircraft's own maximum, null without. */
   maxKg: number | null;
+  /** Its Balance.state, null only without a known aircraft. */
+  balance: BalanceState | null;
+  /** Its Balance.outside where balance is "outside", else empty. */
+  outside: Breach[];
   /**
    * The end of the first climb, null for none that ends in cruise or at the
    * highest altitude.
@@ -800,6 +806,8 @@ export interface Plan {
    */
   fuel: Fuel | null;
   weight: Weight | null;
+  /** null only without a known aircraft, see its missing for the rest. */
+  balance: Balance | null;
   /** What to tell beside the figures, the ones to check first. */
   notes: Note[];
 }
@@ -921,7 +929,7 @@ export interface Empty {
   toGo: number;
 }
 
-/** The weights, in kg. Balance isn't checked: the page says so. */
+/** The weights, in kg. Where they are in the aircraft is Plan.balance. */
 export interface Weight {
   emptyKg: number;
   /** The people and baggage by SkyDemon's names, those of 0 left out. */
@@ -940,6 +948,181 @@ export interface Weight {
    */
   simbriefMaxKg: number | null;
   landingKg: number;
+}
+
+/**
+ * Whether a flight stays within its aircraft's balance limits:
+ * - "inside": within every one from the takeoff to the landing, and on until
+ *   no fuel that can be used is left, whichever tank is emptied first.
+ * - "later": within them up to the landing, whichever tank is emptied first,
+ *   but outside before no usable fuel is left: by which tank that is where
+ *   the first of Balance.outside has tanks true, and else in any case.
+ * - "outside": outside a limit somewhere up to the landing, whichever tank
+ *   is emptied first.
+ * - "tanks": within them or not up to the landing, by which tank is emptied
+ *   first.
+ * - "unknown": see Balance.missing. The rest is null or empty then.
+ */
+export type BalanceState = "inside" | "later" | "outside" | "tanks" | "unknown";
+
+/**
+ * Where the flight's center of gravity is in the aircraft's weight and
+ * balance envelope, by the weights of Plan.weight. While it taxies and flies
+ * only its fuel gets less. The way told and drawn takes it from all tanks
+ * alike, by what each holds, as SkyDemon's file doesn't say which is emptied
+ * first; state and outside also count with the front tanks or the rear ones
+ * emptied first. Arms across the aircraft aren't checked, see
+ * Envelope.lateral.
+ */
+export interface Balance {
+  state: BalanceState;
+  /** Why it isn't known, the first the one to tell, else empty. */
+  missing: BalanceMissing[];
+  envelope: Envelope | null;
+  /** On the runway, and after landing: kg as in Plan.weight. */
+  takeoff: BalancePoint | null;
+  landing: BalancePoint | null;
+  /**
+   * With empty tanks, also without what of the fuel can't be used: it may
+   * be outside of a limit that a flight can't get to, which state and
+   * outside then don't tell.
+   */
+  noFuel: BalancePoint | null;
+  /**
+   * The way from takeoff to landing, and the one from there to noFuel, each
+   * from its first place to its last, to a tenth: they bend a little.
+   */
+  path: ArmAndMass[];
+  rest: ArmAndMass[];
+  /**
+   * The limits it is outside of, each once: those of tanks false first, then
+   * the first to be passed first, and of several at once the forward or the
+   * aft one, as the weight has figures of its own: the first is the one to
+   * tell. Up to the landing, but in the state "later" after it. Empty where
+   * state is "inside".
+   */
+  outside: Breach[];
+  /**
+   * How near path comes to each of the four limits, the nearest first, by
+   * its share of the envelope's width or height: of the states "inside" and
+   * "later", else empty.
+   */
+  room: Margin[];
+}
+
+/** Something a balance can't be worked out without. */
+export interface BalanceMissing {
+  /**
+   * - "envelope": the aircraft has none in SkyDemon.
+   * - "envelope-type": it isn't one of arms and masses, but e.g. of moments.
+   * - "corners": it can't be read, has fewer than 3 corners, or has them all
+   *   on one line.
+   * - "crossing": its lines cross or touch each other.
+   * - "maximum": all of it is above the aircraft's maximum weight, or
+   *   nothing but its lowest mass isn't, as where one of them is in pounds.
+   * - "empty-weight", "empty-arm": the empty aircraft has none.
+   * - "fuel": nobody knows what is in the tanks, see Plan.fuel.
+   * - "fuel-weight": the fuel has no known density or unit.
+   * - "arms": places have no arm, those with something on them in a Balance,
+   *   any in an AircraftBalance.
+   * - "pilot": nobody sits in the aircraft, as SkyDemon has 0 kg for
+   *   everybody, or for the pilot whom a SimBrief plan doesn't count among
+   *   its passengers.
+   * - "places": it isn't known where the people or the baggage are: another
+   *   aircraft, or a SimBrief plan's, has too few places for them, or none
+   *   whose name says that it is for them. Or they are SkyDemon's usual ones
+   *   and not those of the SimBrief plan, whose own aircraft isn't here.
+   */
+  what:
+    | "envelope"
+    | "envelope-type"
+    | "corners"
+    | "crossing"
+    | "maximum"
+    | "empty-weight"
+    | "empty-arm"
+    | "fuel"
+    | "fuel-weight"
+    | "arms"
+    | "pilot"
+    | "places";
+  /**
+   * Of "arms" the places, by SkyDemon's names, and of "places" the loads
+   * without one, empty for a SimBrief plan's: those without a name left out.
+   */
+  places: string[];
+}
+
+/** A weight and balance envelope as SkyDemon has it. */
+export interface Envelope {
+  /**
+   * Its corners, at least 3, in their order around it, either way, each
+   * once: the line goes on from the last to the first.
+   */
+  corners: ArmAndMass[];
+  /**
+   * The aircraft's maximum weight as Weight.maxKg, but to a tenth, as the
+   * corners are: the same number as the highest one's where the envelope
+   * ends at it. It may be below or above that, and the lower of the two is
+   * what is too heavy.
+   */
+  maxKg: number | null;
+  /**
+   * Whether the aircraft has arms or limits across it, or isn't an aeroplane
+   * to SkyDemon, but e.g. a helicopter, which may only have none filled in.
+   * Nothing here checks them: the page says so.
+   */
+  lateral: boolean;
+}
+
+/** [arm in mm, mass in kg], to a tenth. */
+export type ArmAndMass = [number, number];
+
+/** A place in an envelope, as it is written. */
+export interface BalancePoint {
+  mm: number;
+  kg: number;
+}
+
+/**
+ * A limit of an envelope: too far forward or too far aft at its mass, too
+ * heavy or too light. On the line, by up to 0.5 mm, is inside.
+ */
+export type BalanceLimit = "forward" | "aft" | "heavy" | "light";
+
+export interface Breach {
+  limit: BalanceLimit;
+  /**
+   * By how much at most, at least 1: kg for "heavy" and "light", mm for the
+   * others.
+   */
+  by: number;
+  /**
+   * Since when, in minutes after the takeoff, 0 for from the start on, null
+   * for after the landing, in a Balance of the state "later".
+   */
+  min: number | null;
+  /** The usable fuel left then, in Flight.fuelUnit. */
+  left: number;
+  /**
+   * Whether it depends on which tank is emptied first. With true, by, min
+   * and left are those of the worst order. With false they are of the way
+   * drawn, Balance.path or rest, which is outside of it itself while no
+   * order stays within the limits: another may pass it sooner and by more.
+   * All are true in the state "tanks", and the first is false in "outside".
+   */
+  tanks: boolean;
+}
+
+export interface Margin {
+  limit: BalanceLimit;
+  /** The least there is, 0 for on the line, in the units of Breach.by. */
+  by: number;
+  /**
+   * When it is, in minutes after the takeoff: 0 also where it gets nearer
+   * later, but not in by.
+   */
+  min: number;
 }
 
 export interface Load {
@@ -1134,6 +1317,24 @@ export interface AircraftPage {
    * without SkyDemon's aircraft.
    */
   copy: CopyValue[];
+  /** SkyDemon's envelope, null without its aircraft. */
+  balance: AircraftBalance | null;
+}
+
+/** An aircraft's weight and balance envelope without a flight. */
+export interface AircraftBalance {
+  /**
+   * What no flight's balance could be worked out without, as in
+   * Balance.missing, but for "arms", which a place that stays empty doesn't
+   * need. What depends on the flight isn't among them: "fuel", "pilot" and
+   * "places". The envelope, or the empty aircraft, may be there all the
+   * same.
+   */
+  missing: BalanceMissing[];
+  /** null without one to draw, see missing. */
+  envelope: Envelope | null;
+  /** The empty aircraft, null without its weight or its arm. */
+  empty: BalancePoint | null;
 }
 
 export interface SimBriefAircraft {

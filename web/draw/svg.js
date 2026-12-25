@@ -215,7 +215,7 @@ export const firstFitting = (forms, most, size) =>
   forms[forms.length - 1];
 
 /** What stays with the word before it, and what with the one behind it. */
-const UNIT = /^(L|imp|gal|kg|lb|NM|min|ft|h|%)(?![a-z])/;
+const UNIT = /^(L|imp|gal|kg|lb|NM|mm|min|ft|h|%)(?![a-z])/;
 const HEAD = /(^|\s)(●|\d+ h)$/;
 
 /**

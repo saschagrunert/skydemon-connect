@@ -56,6 +56,9 @@ type planned struct {
 	Notes []told
 	// names are those of its points once pointsOf made them.
 	names []pointName
+	// Seatings are those of its loads in the aircraft it was counted with,
+	// see pick.seating.
+	Seatings map[*craft]seating
 }
 
 // told is a note of how a route was read and matched.

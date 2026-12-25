@@ -47,6 +47,11 @@ type sums struct {
 	// Weight is nil where the aircraft has no empty weight, its fuel no
 	// known density, or nobody knows how much of it there is.
 	Weight *Weight
+	// TakeoffKg, FuelKg of it and BurnedKg up to the landing are of Weight,
+	// before they are rounded.
+	TakeoffKg, FuelKg, BurnedKg float64
+	// Balance is nil only without a known aircraft.
+	Balance *Balance
 }
 
 // sumsOf works out the flight picked.
@@ -80,6 +85,7 @@ func sumsOf(picked *pick) (*sums, error) {
 	s.PerSaved = unitsPerSaved(picked.Craft.Plane, picked.Flight.Head.FuelUnit)
 	s.round()
 	s.weigh()
+	s.Balance = s.balance()
 
 	return s, nil
 }
@@ -224,21 +230,22 @@ func (s *sums) weigh() {
 	aboard := slices.DeleteFunc(slices.Clone(picked.Loads), func(l route.Load) bool {
 		return !isPayload(l)
 	})
-	parts, total := []float64{a.EmptyKg, tanks * density}, a.EmptyKg+tanks*density
+	// No more is burned than there is.
+	s.FuelKg, s.BurnedKg = tanks*density, min(s.Flown.end().Fuel, tanks)*density
+	s.TakeoffKg = a.EmptyKg + s.FuelKg
+	parts := []float64{a.EmptyKg, s.FuelKg}
 
 	for _, l := range aboard {
 		parts = append(parts, l.Amount)
-		total += l.Amount
+		s.TakeoffKg += l.Amount
 	}
 
 	rounded, takeoff := shares(parts)
 	out := &Weight{
 		EmptyKg: rounded[0], Loads: nil, FuelKg: rounded[1], TakeoffKg: takeoff,
-		MaxKg: positive(a.MaxKg), SimBriefMaxKg: nil, LandingKg: 0,
+		MaxKg: positive(a.MaxKg), SimBriefMaxKg: nil,
+		LandingKg: whole(s.TakeoffKg - s.BurnedKg),
 	}
-
-	// No more is burned than there is.
-	out.LandingKg = whole(total - min(s.Flown.end().Fuel, tanks)*density)
 
 	for i := range aboard {
 		out.Loads = append(out.Loads, Load{
@@ -271,17 +278,26 @@ func (s *sums) empty() *Empty {
 	}
 
 	_, usable := s.Pick.fuel()
-	usable -= s.Pick.taxi()
-	path := s.Flown.Path
+	at := s.Flown.whereBurned(usable - s.Pick.taxi())
+
+	return &Empty{Min: whole(at.Min), ToGo: tenth(s.Flown.end().NM - at.NM)}
+}
+
+// whereBurned is the place of f where fuel is burned, its end where that is
+// more than it burns: a flight between two points at the same place has only
+// one.
+func (f *flown) whereBurned(fuel float64) PathPoint {
+	path := f.Path
+	if len(path) == 1 {
+		return path[0]
+	}
 
 	i := 1
-	for i < len(path)-1 && path[i].Fuel < usable {
+	for i < len(path)-1 && path[i].Fuel < fuel {
 		i++
 	}
 
-	at := whereBurned(path[i-1], path[i], usable)
-
-	return &Empty{Min: whole(at.Min), ToGo: tenth(s.Flown.end().NM - at.NM)}
+	return whereBurned(path[i-1], path[i], fuel)
 }
 
 // whereBurned is the place between two of a path where fuel is burned.

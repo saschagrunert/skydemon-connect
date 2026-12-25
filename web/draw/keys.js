@@ -53,27 +53,30 @@ const fuelWidth = (size, unit) => (choice) =>
   widthOf(fuelText(choice.trip ?? 0, unit), size, true);
 
 /**
- * The width of what is wrong with a choice, in the shortest form.
+ * The width of what is wrong with a choice, in the shortest form, or in one
+ * of its others.
  *
- * @type {(scene: Scene, unit: FuelUnit) => Width}
+ * @type {(scene: Scene, unit: FuelUnit, form?: number) => Width}
  */
-const warningWidth = (scene, unit) => (choice) => {
-  const warnings = factsOf(choice, unit)
-    ? []
-    : warningsOf(choice, unit, scene.list);
-  return widthOf(warnings[warnings.length - 1] ?? "", SMALL);
-};
+const warningWidth =
+  (scene, unit, form = Infinity) =>
+  (choice) => {
+    const warnings = factsOf(choice, unit)
+      ? []
+      : warningsOf(choice, unit, scene.list);
+    return widthOf(formAt(warnings, form), SMALL);
+  };
 
 /**
  * The width of the last line, which says how a choice compares, or what is
- * wrong with it.
+ * wrong with it, as warningWidth.
  *
- * @type {(scene: Scene, unit: FuelUnit, tag: string) => Width}
+ * @type {(scene: Scene, unit: FuelUnit, tag: string, form?: number) => Width}
  */
-const lastWidth = (scene, unit, tag) => (choice) =>
+const lastWidth = (scene, unit, tag, form) => (choice) =>
   Math.max(
     widthOf(choice.plan ? tag : differenceText(scene, choice, unit), SMALL),
-    warningWidth(scene, unit)(choice),
+    warningWidth(scene, unit, form)(choice),
   );
 
 /**
@@ -178,7 +181,8 @@ export function keyForm(full, scene, unit, lines) {
   }
   const room = width - 2 * pad;
   const tagWidth = lastWidth(scene, unit, tag);
-  const sub = subPlace(list, columns, room, nameWidth(size), tagWidth);
+  const lasts = WARNING_FORMS.map((one) => lastWidth(scene, unit, tag, one));
+  const sub = subPlace(list, columns, room, nameWidth(size), lasts);
   const facts = factPlace(list, columns, room, unit, tagWidth);
   // Where the plan itself has a warning, every key has a line for its own.
   // Else it stands in the place of the difference.
@@ -206,6 +210,12 @@ export function keyForm(full, scene, unit, lines) {
           factLines),
   };
 }
+
+/**
+ * The forms of a warning that an altitude beside it gets shorter for, the
+ * second first, which still says all but by how much: see warningsOf.
+ */
+const WARNING_FORMS = [1, 2, 3, 4];
 
 /** How much narrower the space before a unit may be, px, see draw.css. */
 const CLOSER = 1.5;
@@ -244,10 +254,10 @@ function halves(words) {
  * @param {number} columns
  * @param {number} room
  * @param {Width} name
- * @param {Width} last
+ * @param {Width[]} lasts the last line's, longest first
  * @returns {Pick<KeyForm, "sub" | "subForm">}
  */
-function subPlace(list, columns, room, name, last) {
+function subPlace(list, columns, room, name, lasts) {
   const texts = list.map((choice) => choice.sub);
   if (texts.every((forms) => forms.length === 0)) {
     return { sub: "none", subForm: 0 };
@@ -265,13 +275,15 @@ function subPlace(list, columns, room, name, last) {
   if (columns < 3) {
     // Two routes: the miles beside the name, the altitude opposite the
     // difference.
-    /** @type {(half: string[], choice: Choice) => boolean} */
-    const splits = ([, second], choice) =>
-      choice.note.length === 0 &&
-      second !== "" &&
-      widthOf(second, SMALL) + last(choice) + 8 <= room;
-    if (allFit(form(splits), splits)) {
-      return { sub: "split", subForm: form(splits) };
+    for (const last of lasts) {
+      /** @type {(half: string[], choice: Choice) => boolean} */
+      const splits = ([, second], choice) =>
+        choice.note.length === 0 &&
+        second !== "" &&
+        widthOf(second, SMALL) + last(choice) + 8 <= room;
+      if (allFit(form(splits), splits)) {
+        return { sub: "split", subForm: form(splits) };
+      }
     }
     /** @type {(half: string[], choice: Choice) => boolean} */
     const besides = (half, choice) => whole(half) + name(choice) + 8 <= room;

@@ -118,11 +118,18 @@ function noteForm(list, unit, fits) {
   /** @type {(choice: Choice) => Words[]} */
   const forms = (choice) => {
     const facts = factsOf(choice, unit);
-    return facts
-      ? facts.left.map((left) =>
-          facts.mass.length > 0 ? rich`${left}, ${facts.mass[0]}` : left,
-        )
-      : warningsOf(choice, unit, list);
+    if (!facts) {
+      return warningsOf(choice, unit, list);
+    }
+    const { left, mass } = facts;
+    const [longest, ...shorter] = mass;
+    // The weight gets shorter once all else is as short as it can be.
+    return longest
+      ? [
+          ...left.map((words) => rich`${words}, ${longest}`),
+          ...shorter.map((words) => rich`${left[left.length - 1]}, ${words}`),
+        ]
+      : left;
   };
   const form = commonForm(list.map(forms), fits);
   return (choice) => formAt(forms(choice), form);

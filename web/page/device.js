@@ -13,6 +13,7 @@ const TABLET = matchMedia("(min-width: 45em)");
 const BIG = matchMedia("(min-width: 64em)");
 const ROOMY = matchMedia("(min-width: 85em)");
 const TOUCH = matchMedia("(pointer: coarse)");
+const PAPER = matchMedia("print");
 
 /** @type {Room} */
 export const room = {
@@ -31,13 +32,24 @@ export const room = {
 };
 
 /**
- * Calls fn when room changes, e.g. as a tablet is turned.
+ * Calls fn when room changes, e.g. as a tablet is turned, but not for the
+ * width of a sheet of paper: a page made anew while it is printed loses what
+ * has moved to a sheet the browser didn't count.
  *
  * @param {() => void} fn
  */
 export function onRoomChange(fn) {
-  for (const media of [TABLET, BIG, ROOMY, TOUCH]) {
-    media.addEventListener("change", fn);
+  const all = [TABLET, BIG, ROOMY, TOUCH];
+  const now = () => all.map(({ matches }) => matches).join();
+  let drawn = now();
+  const look = () => {
+    if (!PAPER.matches && now() !== drawn) {
+      drawn = now();
+      fn();
+    }
+  };
+  for (const media of all) {
+    media.addEventListener("change", look);
   }
 }
 

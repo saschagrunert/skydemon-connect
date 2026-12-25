@@ -42,8 +42,9 @@ export const rowName = ({ what, levelFt }) =>
  *
  * @param {AircraftPage} page with both
  * @param {Room} room
+ * @param {Child} limits what stands below the balance limits
  */
-export function sideBySide({ rows }, room) {
+export function sideBySide({ rows, balance }, room, limits) {
   const of = (/** @type {AircraftRow["state"]} */ state) =>
     rows.filter((row) => row.state === state);
   const both = (/** @type {AircraftRow} */ row) => bothRow(row, room);
@@ -51,7 +52,15 @@ export function sideBySide({ rows }, room) {
     group("Different", of("different").map(both), true),
     group("The same", of("same").map(both)),
     group("Only one of them knows", of("unknown").map(both)),
-    skydemonsOwn(rows, skydemonRow),
+    skydemonsOwn(rows, balance, (row) =>
+      h(
+        "div",
+        { class: "r whole" },
+        name(row),
+        value(row, "skydemon", false, null, noneOf(row, balance)),
+        row.what === "limits" && limits,
+      ),
+    ),
   ];
 }
 
@@ -60,16 +69,18 @@ export function sideBySide({ rows }, room) {
  * in SkyDemon, as of a starter aircraft.
  *
  * @param {AircraftRow[]} rows
+ * @param {AircraftPage["balance"]} balance
  * @param {(row: AircraftRow) => Child} shown
  */
-function skydemonsOwn(rows, shown) {
+function skydemonsOwn(rows, balance, shown) {
   const own = rows.filter((row) => row.state === "only-skydemon");
-  const there = own.filter((row) => !isEmpty(row));
+  const empty = own.filter((row) => isEmpty(row, balance));
+  const there = own.filter((row) => !empty.includes(row));
   return [
     group("Climb and balance", there.map(shown)),
     there.length > 0 &&
       h("p", { class: "fine" }, "SimBrief has no fields for these."),
-    group("Still empty in SkyDemon", own.filter(isEmpty).map(shown)),
+    group("Still empty in SkyDemon", empty.map(shown)),
   ];
 }
 
@@ -77,9 +88,34 @@ function skydemonsOwn(rows, shown) {
  * Whether SkyDemon has a place for it, but nothing in it.
  *
  * @param {AircraftRow} row
+ * @param {AircraftPage["balance"]} balance
  */
-export const isEmpty = ({ state, skydemon }) =>
-  state === "only-skydemon" && skydemon.length === 0;
+export const isEmpty = (row, balance) =>
+  row.state === "only-skydemon" &&
+  row.skydemon.length === 0 &&
+  !isUnusable(row, balance);
+
+/**
+ * Whether they are balance limits that SkyDemon has, but which no arm can be
+ * read of: why is said below them, see limitsPart.
+ *
+ * @param {AircraftRow} row
+ * @param {AircraftPage["balance"]} balance
+ */
+const isUnusable = ({ what, skydemon }, balance) =>
+  what === "limits" &&
+  skydemon.length === 0 &&
+  balance !== null &&
+  balance.missing.every((one) => one.what !== "envelope");
+
+/**
+ * What stands for a value of SkyDemon's own that isn't there.
+ *
+ * @param {AircraftRow} row
+ * @param {AircraftPage["balance"]} balance
+ */
+const noneOf = (row, balance) =>
+  isUnusable(row, balance) ? "not usable here" : "not known";
 
 /**
  * One of them alone. Of a plan alone, what SimBrief has no fields for isn't
@@ -87,14 +123,24 @@ export const isEmpty = ({ state, skydemon }) =>
  *
  * @param {AircraftPage} page
  * @param {"skydemon" | "simbrief"} of whose
+ * @param {Child} limits what stands below the balance limits
  */
-export function alone({ rows }, of) {
+export function alone({ rows, balance }, of, limits) {
   const one = (/** @type {AircraftRow} */ row) =>
-    h("div", { class: "r" }, name(row), value(row, of, false));
+    h(
+      "div",
+      { class: "r" },
+      name(row),
+      value(row, of, false, null, noneOf(row, balance)),
+      row.what === "limits" && limits,
+    );
   const shared = rows.filter((row) => row.state !== "only-skydemon");
   return of === "simbrief"
     ? group("From SimBrief", shared.map(one), true)
-    : [group("From SkyDemon", shared.map(one), true), skydemonsOwn(rows, one)];
+    : [
+        group("From SkyDemon", shared.map(one), true),
+        skydemonsOwn(rows, balance, one),
+      ];
 }
 
 /**
@@ -133,14 +179,6 @@ function bothRow(row, room) {
       ),
   );
 }
-
-/**
- * A row SimBrief has no field for.
- *
- * @param {AircraftRow} row
- */
-const skydemonRow = (row) =>
-  h("div", { class: "r whole" }, name(row), value(row, "skydemon", false));
 
 /**
  * Why a value differs, or what that means. The maximum weight matters most:
@@ -186,15 +224,16 @@ function parted(row) {
  * @param {"skydemon" | "simbrief"} of
  * @param {boolean} narrow
  * @param {Child} [beside]
+ * @param {string} [none] what stands for no value
  */
-function value(row, of, narrow, beside = null) {
+function value(row, of, narrow, beside = null, none = "not known") {
   const program = h(
     "span",
     { class: "sr" },
     of === "skydemon" ? "SkyDemon: " : "SimBrief: ",
   );
   if (row[of].length === 0) {
-    return h("div", { class: "val none" }, program, "not known");
+    return h("div", { class: "val none" }, program, none);
   }
   const [figure, small] = figures(row.what, row[of], narrow);
   const note = of === "simbrief" && row.state === "same" ? row.note : "";

@@ -620,6 +620,33 @@ browserTest(
 );
 
 browserTest(
+  "a figure and its unit stay in one line, however narrow that is",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: WIDE });
+    const starts = await page.evaluate(async () => {
+      const script = document.querySelector('link[href$="draw.css"]').href;
+      const { fittingLines } = await import(
+        new URL("draw/svg.js", script).toString()
+      );
+      const { plain } = await import(
+        new URL("draw/words.js", script).toString()
+      );
+      const words = "Too far by 1,116 mm, 28 kg over, 4.2 L short in 12 min";
+      const all = Array.from({ length: 60 }, (_, i) =>
+        fittingLines([words], 70 + i * 6, 13, 99),
+      );
+      return all.flat().map((line) => plain(line).split(/[ ,]/)[0]);
+    });
+    assert.ok(new Set(starts).size > 3, starts.join());
+    assert.deepEqual(
+      starts.filter((word) => ["mm", "kg", "L", "min"].includes(word)),
+      [],
+    );
+  },
+);
+
+browserTest(
   "the line moves to another pick, its figures don't",
   { ...PC, reducedMotion: "no-preference" },
   async ({ page, url }) => {
