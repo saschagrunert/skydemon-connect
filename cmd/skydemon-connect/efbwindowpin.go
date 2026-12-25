@@ -32,11 +32,9 @@ const (
 	directionMarks = "\u200e\u200f\u202a\u202b\u202c"
 )
 
-// Why the page's window isn't as the pin was clicked.
-var (
-	errNoPageWindow = errors.New("the EFB page's window isn't found")
-	errPinIgnored   = errors.New("the window stayed as it was")
-)
+// errNoPageWindow is why the page's window isn't as the pin was clicked, but
+// for what setOnTop says.
+var errNoPageWindow = errors.New("the EFB page's window isn't found")
 
 // windowCalls are what the pin asks of Windows, or a test's.
 type windowCalls struct {
@@ -47,7 +45,7 @@ type windowCalls struct {
 	title   func(hwnd uintptr) string
 	exe     func(hwnd uintptr) string
 	// onTop reports whether a window is kept on top, and setOnTop has it
-	// so, or no longer.
+	// so, or no longer, or returns why it isn't.
 	onTop    func(hwnd uintptr) bool
 	setOnTop func(hwnd uintptr, on bool) error
 }
@@ -140,12 +138,7 @@ func (p *windowPin) set(windows []uintptr, keep bool) error {
 	var failed error
 
 	for _, hwnd := range slices.Backward(windows) {
-		err := p.setOnTop(hwnd, keep)
-		if err == nil && p.onTop(hwnd) != keep {
-			err = errPinIgnored
-		}
-
-		failed = errors.Join(failed, err)
+		failed = errors.Join(failed, p.setOnTop(hwnd, keep))
 	}
 
 	return failed
