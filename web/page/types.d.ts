@@ -33,6 +33,8 @@ export interface State {
   flights: Record<string, FlightState>;
   /** Aircraft.id shown on the aircraft page, "" for none picked yet. */
   aircraft: string;
+  /** How each aircraft is shown there, by its ID, for as long as it is open. */
+  looks: Record<string, Look>;
   /** What there is to say of what was done, above the page until closed. */
   notice: Notice | null;
   /** What the page waits for, one quiet line, "" for nothing. */
@@ -45,6 +47,22 @@ export interface State {
   keeps: boolean;
   /** Whether the names of towns couldn't be loaded, see Listing.towns. */
   townless: boolean;
+}
+
+/** How an aircraft is shown on its page, see AircraftPageArg. */
+export interface Look {
+  /** What it is compared with, null for not picked. */
+  beside: string | null;
+  /** The flight and its picks that levelFt and power are stepped from. */
+  of: string;
+  /** The altitude stepped to, null for the first one. */
+  levelFt: number | null;
+  /** The power two aircraft are compared at, "" for the first one. */
+  power: string;
+  /** Whether all its powers are shown, not only those there is room for. */
+  all: boolean;
+  /** Whether what is the same in SimBrief is shown too. */
+  same: boolean;
 }
 
 /** What the pilot did with a flight. */
@@ -110,6 +128,10 @@ export interface Way {
 
 /** How much room there is, and what the device can do. */
 export interface Room {
+  /** Up to 17em: a phone with very large text. */
+  readonly tiny: boolean;
+  /** Up to 23em: a small phone, or one with large text. */
+  readonly narrow: boolean;
   /** From 45em on: an upright tablet. */
   readonly tablet: boolean;
   /** From 64em on: a tablet on its side, or a PC: two columns, no bar. */

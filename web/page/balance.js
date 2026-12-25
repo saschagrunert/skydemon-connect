@@ -278,17 +278,15 @@ export const some = (names) =>
     : listed(names);
 
 /**
- * What stands below an aircraft's balance limits: their envelope, and what no
- * flight's balance can be checked without. That there are no limits is said
- * by their value.
+ * What a flight's balance is checked by: the aircraft's envelope, and what no
+ * flight's can be checked without.
  *
  * @param {AircraftBalance | null} balance
  * @param {HTMLElement} picture the place of the envelope, see mountCorners
  * @returns {Child}
  */
 export function limitsPart(balance, picture) {
-  const missing =
-    balance?.missing.filter(({ what }) => what !== "envelope") ?? [];
+  const missing = balance?.missing ?? [];
   return [
     balance?.envelope && picture,
     missing.length > 0 &&

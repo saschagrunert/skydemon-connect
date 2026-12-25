@@ -9,6 +9,8 @@ import { h } from "./dom.js";
 
 // The same widths as in style.css. In em, so that a reader's large text
 // gets the page of a smaller screen.
+const TINY = matchMedia("(max-width: 17em)");
+const NARROW = matchMedia("(max-width: 23em)");
 const TABLET = matchMedia("(min-width: 45em)");
 const BIG = matchMedia("(min-width: 64em)");
 const ROOMY = matchMedia("(min-width: 85em)");
@@ -17,6 +19,12 @@ const PAPER = matchMedia("print");
 
 /** @type {Room} */
 export const room = {
+  get tiny() {
+    return TINY.matches;
+  },
+  get narrow() {
+    return NARROW.matches;
+  },
   get tablet() {
     return TABLET.matches;
   },
@@ -39,7 +47,7 @@ export const room = {
  * @param {() => void} fn
  */
 export function onRoomChange(fn) {
-  const all = [TABLET, BIG, ROOMY, TOUCH];
+  const all = [TINY, NARROW, TABLET, BIG, ROOMY, TOUCH];
   const now = () => all.map(({ matches }) => matches).join();
   let drawn = now();
   const look = () => {

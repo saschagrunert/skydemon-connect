@@ -165,19 +165,38 @@ and **To SkyDemon** or **Save file**.
 
 ## Aircraft
 
-**Aircraft** shows what SkyDemon has for an aircraft beside what SimBrief
-has, to copy the values over, and the envelope of its balance limits. For
-an aircraft SkyDemon doesn't have yet,
-a SimBrief plan makes a starter one, for the simulator, with a list of
-what you have to add. On a PC, put it into SkyDemon's folder `Aircraft`
-and start SkyDemon again. A tablet gets it from there: **Save to Cloud**
-in the aircraft library on the PC, then **Load from Cloud** on the tablet.
+**Aircraft** shows what your aircraft does, by its values in SkyDemon: a
+line for each power, with the true airspeed, the burn, what 100 NM take and
+what full tanks last for, then the climb from sea level and the descent back
+to it, the ceiling and the best glide. All of it is for one altitude: step
+it by 1,000 ft with **−** and **+**, or tap it to pick any other. What
+SkyDemon doesn't have is said where it counts, also a power left out as it
+lacks an airspeed or a burn, and full tanks that alone are too heavy.
+Below stand its fuel and reserves as they are set in SkyDemon, its weights,
+and the envelope of its balance limits. With a flight open it starts at the
+flight's altitude, or at the one you picked on Plan, and marks its power.
+
+**Compared with** puts one of two beside it:
+
+- **Another of your aircraft**, at the same altitude, with what it does
+  more or less at each value. **Power** steps both: the second one takes
+  its power of the same percentage, else the one at the same place from its
+  slowest to its fastest at sea level. One that doesn't climb as high says
+  so.
+- **SimBrief's plan**, first what differs, to copy SkyDemon's values over.
+
+For an aircraft SkyDemon doesn't have yet, a SimBrief plan makes a starter
+one, for the simulator, with a list of what you have to add. On a PC, put
+it into SkyDemon's folder `Aircraft` and start SkyDemon again. A tablet
+gets it from there: **Save to Cloud** in the aircraft library on the PC,
+then **Load from Cloud** on the tablet.
 
 <p>
 <img src="images/web/aircraft-1440.png" width="720"
 alt="The planner's page Aircraft: the values of a Diamond DA40D in SkyDemon
-beside those of a SimBrief plan, first the five that differ, then those
-that are the same; on the right each value to copy into SimBrief">
+beside those of a SimBrief plan, first the five that differ, then what it
+does at 4,500 ft with each of its three powers; on the right each value to
+copy into SimBrief">
 </p>
 
 ## What stays on your device
@@ -234,6 +253,17 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   reserve is counted: what is left at the landing has to cover it.
 - **Weight and balance** are the aircraft's with the route's loads, against
   its own limits, see [above](#weight-and-balance).
+- **The performance on Aircraft** is counted as a flight is. Full tanks
+  start at sea level with all that is usable less the taxi fuel, climb,
+  cruise until the rest is what the descent takes, and descend to sea level.
+  100 NM are flown in cruise alone. The payload is what is left to the
+  maximum weight with full tanks, for the pilot and all else aboard. The
+  fastest is the highest true airspeed of any power at a full 1,000 ft up to
+  the ceiling. Beyond the altitudes SkyDemon has for a power, the nearest of
+  them counts: one that begins at 10,000 ft is no slower below. The page
+  says so above the highest, and more than 1,000 ft below the lowest.
+  Without a ceiling the climb rate at sea level counts all the way up: the
+  climb takes longer than that.
 - Terrain, airspace and other weather aren't looked at. That an altitude is in
   the list doesn't say it is allowed or safe.
 

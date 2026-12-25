@@ -60,6 +60,13 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[Air](), reflect.TypeFor[WindsRequestArg](), reflect.TypeFor[WindsArg](),
 		reflect.TypeFor[WindsRequest](), reflect.TypeFor[Winds](), reflect.TypeFor[ChoiceWind](),
 		reflect.TypeFor[LegWind](), reflect.TypeFor[StillAir](),
+		reflect.TypeFor[Performance](),
+		reflect.TypeFor[PowerFigures](), reflect.TypeFor[PowerGap](), reflect.TypeFor[Hundred](),
+		reflect.TypeFor[FullTanks](),
+		reflect.TypeFor[ClimbFigures](), reflect.TypeFor[DescentFigures](),
+		reflect.TypeFor[Fastest](), reflect.TypeFor[AircraftTanks](),
+		reflect.TypeFor[AircraftWeights](), reflect.TypeFor[AircraftPair](),
+		reflect.TypeFor[PairAbove](), reflect.TypeFor[PairRow](), reflect.TypeFor[PairSide](),
 	} {
 		out[typ.Name()] = typ
 	}
@@ -165,7 +172,9 @@ func kindIn(text string) string {
 	case strings.HasPrefix(text, "Record<"):
 		return "record"
 	case strings.Contains(text, `"`), slices.Contains(
-		[]string{"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit"}, text):
+		[]string{
+			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
+		}, text):
 		return "string"
 	}
 
@@ -200,6 +209,12 @@ func TestContractCodes(t *testing.T) {
 		"NoteCode":     {`(?s)export interface Note \{.*?code:([^;]*);`},
 		"LeftOut":      {`(?s)export interface SimBriefLink \{.*?left:([^;]*);`},
 		"RowState":     {`(?s)export interface AircraftRow \{.*?state:([^;]*);`},
+		"Whose":        {`export type Whose =([^;]*);`},
+		"Lack":         {`export type Lack =([^;]*);`},
+		"PowerWithout": {`(?s)export interface PowerGap \{.*?without:([^;]*);`},
+		"PairOf":       {`(?s)export interface PairAbove \{.*?of:([^;]*);`},
+		"PairWhat":     {`(?s)export interface PairRow \{.*?what:([^;]*);`},
+		"PairWhy":      {`(?s)export interface PairSide \{.*?why:([^;]*);`},
 		"BalanceState": {`(?s)export type BalanceState =([^;]*);`},
 		"MissingWhat":  {`(?s)export interface BalanceMissing \{.*?what:([^;]*);`},
 		"BalanceLimit": {`(?s)export type BalanceLimit =([^;]*);`},
@@ -240,12 +255,12 @@ func TestContractUnits(t *testing.T) {
 
 	text := contract(t)
 	quoted := regexp.MustCompile(`"([^"]*)"`)
-	unit := regexp.MustCompile(`(?s)export interface Value \{.*?unit: ([^;]*);`).
+	unit := regexp.MustCompile(`(?s)export interface Value \{.*?unit:([^;]*);`).
 		FindStringSubmatch(text)[1]
 
 	got := groups(quoted, unit)
 
-	for _, alias := range []string{"FuelUnit", "BurnUnit"} {
+	for _, alias := range []string{"FuelUnit", "BurnUnit", "PerFuelUnit"} {
 		if !strings.Contains(unit, alias) {
 			t.Errorf("no %s in %s", alias, unit)
 		}
@@ -254,13 +269,13 @@ func TestContractUnits(t *testing.T) {
 		got = append(got, groups(quoted, match[1])...)
 	}
 
-	want := []string{UnitText, UnitKt, UnitKg, UnitMM, UnitMinutes}
+	want := []string{UnitText, UnitKt, UnitKg, UnitFt, UnitNM, UnitMinutes}
 
 	for _, fuel := range []string{
 		flightplan.FuelShownLitres, flightplan.FuelShownUSGallons,
 		flightplan.FuelShownImperialGallons, flightplan.FuelShownKg, flightplan.FuelShownLb,
 	} {
-		want = append(want, fuel, fuel+PerHour)
+		want = append(want, fuel, fuel+PerHour, PerNM+fuel)
 	}
 
 	slices.Sort(got)

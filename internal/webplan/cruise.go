@@ -85,6 +85,27 @@ func profiles(a *flightplan.Aircraft) []*flightplan.CruiseProfile {
 	return out
 }
 
+// gapped are a's cruise profiles that profiles leaves out, each name once, as
+// an altitude of theirs has no speed or no burn.
+func gapped(a *flightplan.Aircraft) []*flightplan.CruiseProfile {
+	names := map[string]bool{"": true}
+	for _, c := range profiles(a) {
+		names[c.Name] = true
+	}
+
+	var out []*flightplan.CruiseProfile
+
+	for i := range a.Cruise {
+		if c := &a.Cruise[i]; !names[c.Name] {
+			names[c.Name] = true
+
+			out = append(out, c)
+		}
+	}
+
+	return out
+}
+
 // powers are the cruise profiles of c to compare for f, in the aircraft's
 // order, and which of them is the planned one: the one planned with its
 // neighbours, two before and three after it, where there are more than
@@ -96,16 +117,24 @@ func powers(f *flight, c *craft) ([]*flightplan.CruiseProfile, int) {
 	}
 
 	at := plannedPower(f, c, all)
+	near, from := around(all, at)
+
+	return near, at - from
+}
+
+// around are the maxPowers of all, cruise profiles, to look at first where
+// the one at the index is flown, and the index of the first of them.
+func around(all []*flightplan.CruiseProfile, at int) ([]*flightplan.CruiseProfile, int) {
 	from := min(max(at-(maxPowers-1)/2, 0), max(len(all)-maxPowers, 0))
 
-	return all[from:min(from+maxPowers, len(all))], at - from
+	return all[from:min(from+maxPowers, len(all))], from
 }
 
 // plannedPower is which of all, the profiles of c, f is planned with: the
 // one the route names, else that taken for it, see indexOf. Another aircraft
 // without them has the one at its place, as far from its first as from its
 // last, the middle one of three for the middle one of five, and the middle
-// one where the flight's own has none to tell a place by.
+// one where the flight's own has none to tell a place by, see placeIn.
 func plannedPower(f *flight, c *craft, all []*flightplan.CruiseProfile) int {
 	taken := f.Head.Planned.Power
 	for _, name := range []string{f.Routes[0].Route.CruiseProfile, taken} {
@@ -124,14 +153,55 @@ func plannedPower(f *flight, c *craft, all []*flightplan.CruiseProfile) int {
 		theirs = profiles(f.Crafts[0].Plane)
 	}
 
-	last := len(theirs) - 1
+	return placeIn(all, theirs, max(indexOf(theirs, taken), 0))
+}
 
-	index := max(indexOf(theirs, taken), 0)
+// matching is which of all, an aircraft's cruise profiles, goes with the
+// index-th of theirs, another one's: that of its name or its percentage, see
+// indexOf, else the one at its place.
+func matching(all, theirs []*flightplan.CruiseProfile, index int) int {
+	if i := indexOf(all, theirs[index].Name); i >= 0 {
+		return i
+	}
+
+	return placeIn(all, theirs, index)
+}
+
+// placeIn is which of all is at the place of the index-th of theirs, see
+// atPlace, from the other end where one has the slowest first and the other
+// the fastest: the slowest goes with the slowest.
+func placeIn(all, theirs []*flightplan.CruiseProfile, index int) int {
+	if slowsDown(all) != slowsDown(theirs) {
+		index = len(theirs) - 1 - index
+	}
+
+	return atPlace(len(all), len(theirs), index)
+}
+
+// slowsDown reports whether all, cruise profiles, have the fastest first:
+// SkyDemon has them in the order the pilot put them in. It is told at sea
+// level, whatever the altitude shown, as a high power that ends low may be
+// the slowest one far above.
+func slowsDown(all []*flightplan.CruiseProfile) bool {
+	if len(all) == 0 {
+		return false
+	}
+
+	first, _ := all[0].TrueAirspeedAt(0)
+	last, _ := all[len(all)-1].TrueAirspeedAt(0)
+
+	return last < first
+}
+
+// atPlace is which of so many cruise profiles is at the place of the index-th
+// of theirs, as far from the first as from the last: the middle one where
+// they are one or none, as that is as good as any.
+func atPlace(count, theirs, index int) int {
+	last := theirs - 1
 	if last <= 0 {
-		// Its only one is as good as any: the middle one.
 		index, last = 1, 2
 	}
 
 	// The nearest one, the lower of two as near.
-	return (2*index*(len(all)-1) + last - 1) / (2 * last) //nolint:mnd // the half
+	return (2*index*(count-1) + last - 1) / (2 * last) //nolint:mnd // the half
 }

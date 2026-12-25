@@ -36,6 +36,7 @@ const WORDS = {
   "empty-weight": "weights",
   "maximum-weight": "weights",
   "usable-fuel": "usable fuel",
+  "taxi-fuel": "taxi fuel",
   "fuel-type": "kind of fuel",
   cruise: "cruise",
   burn: "cruise",

@@ -248,9 +248,17 @@ type aircraftDoc struct {
 	LoadingPoints struct {
 		All []*loadingPointDoc `xml:",any"`
 	} `xml:"LoadingPoints"`
-	TaxiFuel       string `xml:"TaxiFuel,attr"`
-	ServiceCeiling string `xml:"ServiceCeiling,attr"`
-	Climb          struct {
+	TaxiFuel string `xml:"TaxiFuel,attr"`
+	// LandingFuel, FuelContingency, HoldingMinutes and FinalReserveMinutes
+	// are what a flight needs beside its trip, see Reserves.
+	LandingFuel         string `xml:"LandingFuel,attr"`
+	FuelContingency     string `xml:"FuelContingency,attr"`
+	HoldingMinutes      string `xml:"HoldingMinutes,attr"`
+	FinalReserveMinutes string `xml:"FinalReserveMinutes,attr"`
+	GlideAirspeed       string `xml:"GlideAirspeed,attr"`
+	GlideRatio          string `xml:"GlideRatio,attr"`
+	ServiceCeiling      string `xml:"ServiceCeiling,attr"`
+	Climb               struct {
 		FpmSL             string `xml:"FpmSL,attr"`
 		FpmSC             string `xml:"FpmSC,attr"`
 		IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`

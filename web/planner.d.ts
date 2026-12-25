@@ -310,11 +310,25 @@ export interface AircraftPageArg {
   file: string;
   /**
    * Flight.id of the flight the pilot plans, "" for none, and its picks:
-   * without a SimBrief plan its aircraft is compared at its altitude and
-   * power, another at usual ones.
+   * where no SimBrief plan is compared its aircraft starts at its altitude
+   * and power, another at usual ones.
    */
   flight: string;
   picks: PartialPicks;
+  /**
+   * What to compare it with: "simbrief" for the plan of file, another
+   * Aircraft.id, "" for nothing, and null where the pilot hasn't picked:
+   * the plan where there is one, else nothing. What isn't there any more
+   * is as null: AircraftPage.beside tells what was taken.
+   */
+  beside: string | null;
+  /**
+   * The altitude to show the performance at, null for the first one, see
+   * Performance. One that is too high is stepped down from.
+   */
+  levelFt: number | null;
+  /** PowerFigures.name to compare two aircraft at, "" for the first one. */
+  power: string;
 }
 
 /** The names of points the page keeps, the oldest first. */
@@ -1425,13 +1439,16 @@ export interface Value {
   /** null for a text. */
   number: number | null;
   /** What the number is in, kg also for a weight, and "" for a text. */
-  unit: "" | "kt" | "mm" | "min" | FuelUnit | BurnUnit;
+  unit: "" | "kt" | "min" | "ft" | "NM" | FuelUnit | BurnUnit | PerFuelUnit;
   /** The text, "" for a number. */
   text: string;
 }
 
 /** A burn: fuel an hour. */
 export type BurnUnit = "L/h" | "USG/h" | "IG/h" | "kg/h" | "lb/h";
+
+/** How far the aircraft gets with a unit of fuel. */
+export type PerFuelUnit = "NM/L" | "NM/USG" | "NM/IG" | "NM/kg" | "NM/lb";
 
 // ---------------------------------------------------------------------
 // SimBrief, the wind and the airports.
@@ -1503,13 +1520,24 @@ export interface AirportsRead {
 // ---------------------------------------------------------------------
 // The aircraft's page.
 
-/** An aircraft in SkyDemon's column and in SimBrief's. */
+/**
+ * An aircraft of SkyDemon's: what it does, and what it is compared with,
+ * SimBrief's of a plan or another one of SkyDemon's.
+ */
 export interface AircraftPage {
   /** SkyDemon's, null for a plan without one. */
   skydemon: Aircraft | null;
-  /** SimBrief's, null without an open plan. */
+  /**
+   * SimBrief's of the plan found, also where it isn't compared, null
+   * without an open plan.
+   */
   simbrief: SimBriefAircraft | null;
-  /** The rows, in the order to show, see AircraftRow.state. */
+  /** What it is compared with, as AircraftPageArg.beside, never null. */
+  beside: string;
+  /**
+   * SkyDemon's column and SimBrief's, in the order to show, see
+   * AircraftRow.state.
+   */
   rows: AircraftRow[];
   /**
    * What to type into SimBrief's airframe, in the order of its form, empty
@@ -1518,6 +1546,264 @@ export interface AircraftPage {
   copy: CopyValue[];
   /** SkyDemon's envelope, null without its aircraft. */
   balance: AircraftBalance | null;
+  /** The next three are null without SkyDemon's aircraft. */
+  performance: Performance | null;
+  tanks: AircraftTanks | null;
+  weights: AircraftWeights | null;
+  /** The two aircraft of SkyDemon's, null unless beside is one. */
+  pair: AircraftPair | null;
+}
+
+/**
+ * Whose an altitude or a power is: "flight" as the flight's route has it,
+ * "pick" as the pilot picked it on Plan, "simbrief" of SimBrief's plan, of
+ * a power the one closest to it, and "" for nobody's.
+ */
+export type Whose = "" | "flight" | "pick" | "simbrief";
+
+/**
+ * What SkyDemon has no value for, and so the figures are without: the climb
+ * or the descent isn't counted, no taxi fuel is taken off. Without a ceiling
+ * the climb rate at sea level is counted all the way up, without a rate at
+ * the ceiling it falls to 0 there: both only of an aircraft with a climb.
+ */
+export type Lack =
+  "climb" | "descent" | "taxi-fuel" | "ceiling" | "ceiling-rate";
+
+/**
+ * What an aircraft does at an altitude by its values in SkyDemon, in still
+ * air: as a flight of it is worked out, see Plan. The first altitude is the
+ * planned one, and they go up to its ceiling, or to the higher one of two
+ * aircraft.
+ */
+export interface Performance {
+  levelFt: number;
+  /** The planned one, also above the last of levelsFt, null for none. */
+  plannedFt: number | null;
+  /** Whose that is. */
+  levelOf: Whose;
+  /** 1,000 ft down and up, null at the end. */
+  lowerFt: number | null;
+  higherFt: number | null;
+  /** All to pick from, the lowest first: every 500 ft, and levelFt. */
+  levelsFt: number[];
+  /** What all fuel here is in. */
+  unit: FuelUnit;
+  /** Its powers in its order, each name once, empty without a cruise. */
+  powers: PowerFigures[];
+  /**
+   * PowerFigures.name of those to show first, which are the ones Plan
+   * compares: six at most, around the planned one.
+   */
+  near: string[];
+  /** PowerFigures.name of the planned one, null without a flight or plan. */
+  plannedPower: string | null;
+  /** Whose that is. */
+  powerOf: Whose;
+  /** What SkyDemon has as well, but can't be planned with. */
+  gaps: PowerGap[];
+  lacks: Lack[];
+  /**
+   * null: not filled in in SkyDemon, and the planner counts none; also
+   * where the altitude is above the ceiling.
+   */
+  climb: ClimbFigures | null;
+  descent: DescentFigures | null;
+  ceilingFt: number | null;
+  /**
+   * null without a ceiling, for profiles without altitudes, and where one of
+   * gaps without an airspeed may be faster.
+   */
+  fastest: Fastest | null;
+  /** Best glide, indicated, null for what isn't filled in. */
+  glideKt: number | null;
+  glideRatio: number | null;
+}
+
+/** A power in level cruise at Performance.levelFt. */
+export interface PowerFigures {
+  /** The cruise profile's name, "" for the only one without. */
+  name: string;
+  /** True airspeed. */
+  kt: number;
+  /** The indicated airspeed it is made of, null for one saved as true. */
+  indicatedKt: number | null;
+  /** Fuel an hour. */
+  burn: number;
+  /** NM for one unit of fuel: to a tenth, below 2 to a hundredth. */
+  perUnit: number;
+  hundred: Hundred;
+  /** null without the tanks' size, or where they don't last for it. */
+  full: FullTanks | null;
+  /**
+   * The lowest and the highest altitude SkyDemon has it at: beyond them it
+   * is counted as there. null for one without altitudes, which is the same
+   * at each.
+   */
+  fromFt: number | null;
+  topFt: number | null;
+}
+
+/** A power without an airspeed or a burn somewhere: a flight needs both. */
+export interface PowerGap {
+  name: string;
+  without: "airspeed" | "burn" | "both";
+  /** The lowest altitude it is so at, null for one without altitudes. */
+  levelFt: number | null;
+}
+
+/** What 100 NM of it take. */
+export interface Hundred {
+  min: number;
+  fuel: number;
+}
+
+/**
+ * The usable fuel of full tanks less taxi fuel: a climb from sea level, the
+ * cruise, and a descent to sea level, without reserve.
+ */
+export interface FullTanks {
+  min: number;
+  nm: number;
+}
+
+/** A climb from sea level to Performance.levelFt. */
+export interface ClimbFigures {
+  min: number;
+  fuel: number;
+  nm: number;
+  /** ft/min; at the ceiling null without one. */
+  rateSeaLevel: number;
+  rateCeiling: number | null;
+  indicatedKt: number;
+  /** Fuel an hour. */
+  burnSeaLevel: number;
+  burnCeiling: number;
+}
+
+/** A descent from Performance.levelFt to sea level. */
+export interface DescentFigures {
+  min: number;
+  fuel: number;
+  nm: number;
+  /** ft/min. */
+  rate: number;
+  indicatedKt: number;
+  /** Fuel an hour. */
+  burn: number;
+}
+
+/**
+ * The highest true airspeed of all its powers up to its ceiling, at the
+ * lowest full 1,000 ft it has it at.
+ */
+export interface Fastest {
+  kt: number;
+  /** PowerFigures.name, or PowerGap.name of one that only has no burn. */
+  power: string;
+  levelFt: number;
+}
+
+/**
+ * What an aircraft's fuel is set to in SkyDemon, each in the unit SkyDemon
+ * shows it in first, then in the other usual one, and empty for none.
+ */
+export interface AircraftTanks {
+  usable: Value[];
+  capacity: Value[];
+  unusable: Value[];
+  taxi: Value[];
+  landing: Value[];
+  /** Minutes and percent of the trip fuel, 0 for none. */
+  holdingMin: number;
+  finalMin: number;
+  contingencyPercent: number;
+}
+
+/** Weights in kg, null for not known, and arms in mm. */
+export interface AircraftWeights {
+  empty: number | null;
+  maximum: number | null;
+  /** With full tanks at the takeoff, below 0 for that much too heavy. */
+  payload: number | null;
+  /** From the front to the back, each once. */
+  seatArms: number[];
+  tankArms: number[];
+}
+
+/** Two aircraft at one altitude, Performance.levelFt of the first. */
+export interface AircraftPair {
+  second: Aircraft;
+  /** As Performance.lacks. */
+  secondLacks: Lack[];
+  /** What its fuel is in: the first one's unit, or its own, see PairSide. */
+  secondUnit: FuelUnit;
+  /** As Performance.powers and gaps. */
+  secondPowers: PowerFigures[];
+  secondGaps: PowerGap[];
+  /** PowerFigures.name of the first one's power, null without a cruise. */
+  power: string | null;
+  /**
+   * The second's, of the same name or percentage, else at the same place
+   * from the slowest to the fastest of its own: the same at each altitude.
+   */
+  secondPower: string | null;
+  /** The first one's powers beside power, the slower first, null at the end. */
+  lowerPower: string | null;
+  higherPower: string | null;
+  /** Those that don't get to the altitude, the first one first. */
+  above: PairAbove[];
+  /**
+   * The highest both get to in steps down from here, null where above is
+   * empty, or for none.
+   */
+  reachableFt: number | null;
+  /**
+   * In the order to show, without the ones neither has a value for, but
+   * with a ceiling a climb is counted without.
+   */
+  rows: PairRow[];
+}
+
+/** One of two aircraft that climbs to mostFt at most. */
+export interface PairAbove {
+  of: "first" | "second";
+  mostFt: number;
+}
+
+export interface PairRow {
+  what:
+    | "airspeed"
+    | "burn"
+    | "hundred"
+    | "full"
+    | "climb"
+    | "descent"
+    | "ceiling"
+    | "usable-fuel"
+    | "payload"
+    | "empty-weight"
+    | "maximum-weight";
+  first: PairSide;
+  second: PairSide;
+  /**
+   * The second's less the first's, value by value, of the figures as shown:
+   * null for a text, for how far a unit of fuel lasts, and where one is
+   * missing or in another unit.
+   */
+  differences: (number | null)[];
+}
+
+export interface PairSide {
+  /**
+   * The figures, the one to show in large first: of a burn also how far a
+   * unit lasts, of the ways the time and the fuel, of full tanks the time
+   * and the way. The fuel is in the first one's unit, or in its own where
+   * its density isn't known. Empty: see why.
+   */
+  values: Value[];
+  /** "not-enough": the full tanks don't last for the climb and descent. */
+  why: "" | "not-filled-in" | "above-ceiling" | "not-known" | "not-enough";
 }
 
 /** An aircraft's weight and balance envelope without a flight. */
@@ -1559,31 +1845,26 @@ export interface AircraftRow {
     | "empty-weight"
     | "maximum-weight"
     | "usable-fuel"
+    | "taxi-fuel"
     | "cruise"
     | "burn"
-    | "equipment"
-    | "climb"
-    | "descent"
-    | "ceiling"
-    | "seat-arms"
-    | "tank-arms"
-    | "limits";
-  /** For a cruise, a burn or a climb: at or up to this altitude. */
+    | "equipment";
+  /** For a cruise or a burn: at this altitude. */
   levelFt: number | null;
   /**
-   * What SkyDemon has, usually one value, two for the same in two units,
-   * for a climb's time and fuel and for a cruise's airspeed and which one
-   * it is, e.g. "true, at 65 %", several for arms. Empty: not known.
+   * What SkyDemon has, usually one value, two for the same in two units
+   * and for a cruise's airspeed and which one it is, e.g. "true, at 65 %".
+   * Empty: not known.
    */
   skydemon: Value[];
   /** What SimBrief's plan has. Empty: not known. */
   simbrief: Value[];
   /**
    * "different" and "same", also as good as the same; "unknown" where
-   * either could have it but doesn't, e.g. all of them without its
-   * aircraft; "only-skydemon" for what SimBrief has no place for.
+   * either doesn't have it, e.g. all of them where nothing of SimBrief's
+   * is compared.
    */
-  state: "different" | "same" | "unknown" | "only-skydemon";
+  state: "different" | "same" | "unknown";
   /** SimBrief's less SkyDemon's, in skydemon[0]'s unit, null for texts. */
   difference: number | null;
   /**

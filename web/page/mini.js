@@ -4,7 +4,7 @@
  * What isn't known is dashed, or only an outline.
  */
 
-/** @import { AircraftRow, Value } from "../planner.d.ts" */
+/** @import { AircraftPage } from "../planner.d.ts" */
 
 import { h, s } from "./dom.js";
 
@@ -35,33 +35,21 @@ const MIDDLE = 57;
 const PHASES = /** @type {const} */ (["climb", "cruise", "descent"]);
 
 /**
- * What the comparison's rows say a program knows.
+ * What a program knows of the page's aircraft. Of SimBrief's a plan has the
+ * cruise alone.
  *
- * @param {AircraftRow[]} rows
+ * @param {Pick<AircraftPage, "rows" | "performance">} page
  * @param {"skydemon" | "simbrief"} of whose
  * @returns {Known}
  */
-export function knownOf(rows, of) {
-  const values = (/** @type {AircraftRow["what"]} */ what) =>
-    rows.find((row) => row.what === what)?.[of] ?? [];
-  const cruise = values("burn")[0]?.number ?? null;
-  const climb = burnOf(values("climb"));
+export function knownOf({ rows, performance }, of) {
+  const burn = rows.find((row) => row.what === "burn")?.[of][0];
+  const own = of === "skydemon" ? performance : null;
   return {
-    cruise,
-    climb,
-    // SkyDemon has both or, where nobody filled them in, neither. It burns
-    // less on the way down, how much less doesn't matter in a scheme.
-    descent: climb === null || cruise === null ? null : cruise * 0.8,
+    cruise: burn?.number ?? null,
+    climb: own?.climb?.burnSeaLevel ?? null,
+    descent: own?.descent?.burn ?? null,
   };
-}
-
-/**
- * The burn an hour of a time and the fuel for it.
- *
- * @param {Value[]} values
- */
-function burnOf([time, fuel]) {
-  return time?.number && fuel?.number ? (fuel.number / time.number) * 60 : null;
 }
 
 /**
@@ -112,11 +100,18 @@ function phaseParts(phase, burn, most) {
 }
 
 /** @param {Known} known */
-function wordsFor({ climb, cruise }) {
+function wordsFor({ climb, cruise, descent }) {
   if (cruise === null) {
     return "nothing yet";
   }
-  return climb === null ? "only the cruise" : "the whole flight";
+  if (climb === null && descent === null) {
+    return "only the cruise";
+  }
+  return climb === null
+    ? "no climb"
+    : descent === null
+      ? "no descent"
+      : "the whole flight";
 }
 
 /**

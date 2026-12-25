@@ -98,10 +98,13 @@ type SimBriefLinkArg struct {
 
 // AircraftPageArg is aircraft's argument.
 type AircraftPageArg struct {
-	Aircraft string `json:"aircraft"`
-	File     string `json:"file"`
-	Flight   string `json:"flight"`
-	Picks    Picks  `json:"picks"`
+	Aircraft string  `json:"aircraft"`
+	File     string  `json:"file"`
+	Flight   string  `json:"flight"`
+	Picks    Picks   `json:"picks"`
+	Beside   *string `json:"beside"`
+	LevelFt  *int    `json:"levelFt"`
+	Power    string  `json:"power"`
 }
 
 // Names are the names of points the page keeps, see NamedPoint: what names
@@ -825,14 +828,18 @@ type SimBriefLink struct {
 }
 
 // The units of a Value besides those of fuel, see
-// flightplan.FuelShownLitres, which have PerHour after them for a burn.
+// flightplan.FuelShownLitres, which have PerHour after them for a burn, and
+// PerNM before them for how far the aircraft gets with one.
 const (
 	UnitText    = ""
 	UnitKt      = "kt"
 	UnitKg      = "kg"
-	UnitMM      = "mm"
+	UnitFt      = "ft"
+	UnitNM      = "NM"
 	UnitMinutes = "min"
 	PerHour     = "/h"
+	// PerNM is before one of fuel for how far that goes.
+	PerNM = UnitNM + "/"
 )
 
 // Value is a value to show, a number with its unit or a text.
@@ -879,13 +886,236 @@ type AirportsRead struct {
 	List  Listing `json:"list"`
 }
 
-// AircraftPage is an aircraft in SkyDemon beside SimBrief's.
+// BesideSimBrief is AircraftPageArg.Beside of SimBrief's plan.
+const BesideSimBrief = "simbrief"
+
+// AircraftPage is an aircraft in SkyDemon, alone, beside SimBrief's, or
+// beside another one.
 type AircraftPage struct {
-	SkyDemon *Aircraft         `json:"skydemon"`
-	SimBrief *SimBriefAircraft `json:"simbrief"`
-	Rows     []AircraftRow     `json:"rows"`
-	Copy     []CopyValue       `json:"copy"`
-	Balance  *AircraftBalance  `json:"balance"`
+	SkyDemon    *Aircraft         `json:"skydemon"`
+	SimBrief    *SimBriefAircraft `json:"simbrief"`
+	Beside      string            `json:"beside"`
+	Rows        []AircraftRow     `json:"rows"`
+	Copy        []CopyValue       `json:"copy"`
+	Balance     *AircraftBalance  `json:"balance"`
+	Performance *Performance      `json:"performance"`
+	Tanks       *AircraftTanks    `json:"tanks"`
+	Weights     *AircraftWeights  `json:"weights"`
+	Pair        *AircraftPair     `json:"pair"`
+}
+
+// Whose is whose an altitude or a power is, "" for nobody's.
+type Whose string
+
+// Whose it may be: as the flight's route has it, as the pilot picked it on
+// Plan, or of a SimBrief plan.
+const (
+	WhoseNobodys  Whose = ""
+	WhoseFlight   Whose = "flight"
+	WhosePick     Whose = "pick"
+	WhoseSimBrief Whose = "simbrief"
+)
+
+// Lack is what SkyDemon has no value for, and the figures are without.
+type Lack string
+
+// What may be missing.
+const (
+	LackClimb       Lack = "climb"
+	LackDescent     Lack = "descent"
+	LackTaxiFuel    Lack = "taxi-fuel"
+	LackCeiling     Lack = "ceiling"
+	LackCeilingRate Lack = "ceiling-rate"
+)
+
+// Performance is what an aircraft does at an altitude.
+type Performance struct {
+	LevelFt      int             `json:"levelFt"`
+	PlannedFt    *int            `json:"plannedFt"`
+	LevelOf      Whose           `json:"levelOf"`
+	LowerFt      *int            `json:"lowerFt"`
+	HigherFt     *int            `json:"higherFt"`
+	LevelsFt     []int           `json:"levelsFt"`
+	Unit         string          `json:"unit"`
+	Powers       []PowerFigures  `json:"powers"`
+	Near         []string        `json:"near"`
+	PlannedPower *string         `json:"plannedPower"`
+	PowerOf      Whose           `json:"powerOf"`
+	Gaps         []PowerGap      `json:"gaps"`
+	Lacks        []Lack          `json:"lacks"`
+	Climb        *ClimbFigures   `json:"climb"`
+	Descent      *DescentFigures `json:"descent"`
+	CeilingFt    *int            `json:"ceilingFt"`
+	Fastest      *Fastest        `json:"fastest"`
+	GlideKt      *int            `json:"glideKt"`
+	GlideRatio   *float64        `json:"glideRatio"`
+}
+
+// PowerFigures are a power in level cruise at an altitude.
+type PowerFigures struct {
+	Name        string     `json:"name"`
+	Kt          int        `json:"kt"`
+	IndicatedKt *int       `json:"indicatedKt"`
+	Burn        float64    `json:"burn"`
+	PerUnit     float64    `json:"perUnit"`
+	Hundred     Hundred    `json:"hundred"`
+	Full        *FullTanks `json:"full"`
+	FromFt      *int       `json:"fromFt"`
+	TopFt       *int       `json:"topFt"`
+}
+
+// PowerWithout is what SkyDemon has no value of for a power.
+type PowerWithout string
+
+// What a power may be without.
+const (
+	WithoutAirspeed PowerWithout = "airspeed"
+	WithoutBurn     PowerWithout = "burn"
+	WithoutBoth     PowerWithout = "both"
+)
+
+// PowerGap is a power SkyDemon has too little of to plan with.
+type PowerGap struct {
+	Name    string       `json:"name"`
+	Without PowerWithout `json:"without"`
+	LevelFt *int         `json:"levelFt"`
+}
+
+// Hundred is what 100 NM take.
+type Hundred struct {
+	Min  int     `json:"min"`
+	Fuel float64 `json:"fuel"`
+}
+
+// FullTanks are how long and how far an aircraft flies on full tanks.
+type FullTanks struct {
+	Min int `json:"min"`
+	NM  int `json:"nm"`
+}
+
+// ClimbFigures are a climb from sea level.
+type ClimbFigures struct {
+	Min          int     `json:"min"`
+	Fuel         float64 `json:"fuel"`
+	NM           int     `json:"nm"`
+	RateSeaLevel int     `json:"rateSeaLevel"`
+	RateCeiling  *int    `json:"rateCeiling"`
+	IndicatedKt  int     `json:"indicatedKt"`
+	BurnSeaLevel float64 `json:"burnSeaLevel"`
+	BurnCeiling  float64 `json:"burnCeiling"`
+}
+
+// DescentFigures are a descent to sea level.
+type DescentFigures struct {
+	Min         int     `json:"min"`
+	Fuel        float64 `json:"fuel"`
+	NM          int     `json:"nm"`
+	Rate        int     `json:"rate"`
+	IndicatedKt int     `json:"indicatedKt"`
+	Burn        float64 `json:"burn"`
+}
+
+// Fastest is the highest true airspeed of an aircraft in cruise.
+type Fastest struct {
+	Kt      int    `json:"kt"`
+	Power   string `json:"power"`
+	LevelFt int    `json:"levelFt"`
+}
+
+// AircraftTanks are what an aircraft's fuel is set to in SkyDemon.
+type AircraftTanks struct {
+	Usable             []Value `json:"usable"`
+	Capacity           []Value `json:"capacity"`
+	Unusable           []Value `json:"unusable"`
+	Taxi               []Value `json:"taxi"`
+	Landing            []Value `json:"landing"`
+	HoldingMin         int     `json:"holdingMin"`
+	FinalMin           int     `json:"finalMin"`
+	ContingencyPercent float64 `json:"contingencyPercent"`
+}
+
+// AircraftWeights are an aircraft's weights, in kg, and its arms, in mm.
+type AircraftWeights struct {
+	Empty    *int  `json:"empty"`
+	Maximum  *int  `json:"maximum"`
+	Payload  *int  `json:"payload"`
+	SeatArms []int `json:"seatArms"`
+	TankArms []int `json:"tankArms"`
+}
+
+// AircraftPair is an aircraft beside another one, at one altitude.
+type AircraftPair struct {
+	Second       Aircraft       `json:"second"`
+	SecondLacks  []Lack         `json:"secondLacks"`
+	SecondUnit   string         `json:"secondUnit"`
+	SecondPowers []PowerFigures `json:"secondPowers"`
+	SecondGaps   []PowerGap     `json:"secondGaps"`
+	Power        *string        `json:"power"`
+	SecondPower  *string        `json:"secondPower"`
+	LowerPower   *string        `json:"lowerPower"`
+	HigherPower  *string        `json:"higherPower"`
+	Above        []PairAbove    `json:"above"`
+	ReachableFt  *int           `json:"reachableFt"`
+	Rows         []PairRow      `json:"rows"`
+}
+
+// PairOf is one of the two aircraft of a pair.
+type PairOf string
+
+// The two of a pair.
+const (
+	PairFirst  PairOf = "first"
+	PairSecond PairOf = "second"
+)
+
+// PairAbove is an aircraft of a pair that doesn't climb to the altitude.
+type PairAbove struct {
+	Of     PairOf `json:"of"`
+	MostFt int    `json:"mostFt"`
+}
+
+// PairWhat is what a row of a pair is of.
+type PairWhat string
+
+// The rows of a pair, in their order.
+const (
+	PairAirspeed      PairWhat = "airspeed"
+	PairBurn          PairWhat = "burn"
+	PairHundred       PairWhat = "hundred"
+	PairFull          PairWhat = "full"
+	PairClimb         PairWhat = "climb"
+	PairDescent       PairWhat = "descent"
+	PairCeiling       PairWhat = "ceiling"
+	PairUsableFuel    PairWhat = "usable-fuel"
+	PairPayload       PairWhat = "payload"
+	PairEmptyWeight   PairWhat = "empty-weight"
+	PairMaximumWeight PairWhat = "maximum-weight"
+)
+
+// PairRow is a value of both aircraft of a pair.
+type PairRow struct {
+	What        PairWhat   `json:"what"`
+	First       PairSide   `json:"first"`
+	Second      PairSide   `json:"second"`
+	Differences []*float64 `json:"differences"`
+}
+
+// PairWhy is why an aircraft of a pair has no value.
+type PairWhy string
+
+// Why there may be no value.
+const (
+	PairThere       PairWhy = ""
+	PairNotFilledIn PairWhy = "not-filled-in"
+	PairTooHigh     PairWhy = "above-ceiling"
+	PairNotKnown    PairWhy = "not-known"
+	PairNotEnough   PairWhy = "not-enough"
+)
+
+// PairSide is what a row of a pair has of one of them.
+type PairSide struct {
+	Values []Value `json:"values"`
+	Why    PairWhy `json:"why"`
 }
 
 // AircraftBalance is an aircraft's envelope with the empty aircraft in it.
@@ -915,6 +1145,7 @@ const (
 	WhatEmptyWeight   AircraftWhat = "empty-weight"
 	WhatMaximumWeight AircraftWhat = "maximum-weight"
 	WhatUsableFuel    AircraftWhat = "usable-fuel"
+	WhatTaxiFuel      AircraftWhat = "taxi-fuel"
 	WhatMaximumFuel   AircraftWhat = "maximum-fuel"
 	WhatCruise        AircraftWhat = "cruise"
 	WhatBurn          AircraftWhat = "burn"
@@ -933,10 +1164,9 @@ type RowState string
 
 // The states of a row.
 const (
-	RowDifferent    RowState = "different"
-	RowSame         RowState = "same"
-	RowUnknown      RowState = "unknown"
-	RowOnlySkyDemon RowState = "only-skydemon"
+	RowDifferent RowState = "different"
+	RowSame      RowState = "same"
+	RowUnknown   RowState = "unknown"
 )
 
 // AircraftRow is a value in both columns.

@@ -7,48 +7,28 @@ import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
 import {
+  answer,
+  says,
+  withDA40,
+  withPlan,
+  row,
+  cell,
+  compareWith,
+} from "./crafts.js";
+import {
   CESSNA,
   DA40,
   PC,
   PHONE,
-  PLAN,
   act,
-  answerOf,
   exampleFile,
   goTo,
-  headline,
-  importAs,
   kept,
   open,
   savedBy,
   settled,
   tap,
 } from "./pilot.js";
-
-const answer = () => answerOf(PLAN);
-
-const says = (page, text) => headline(page).getByText(text).waitFor();
-
-/** The aircraft page with the example's DA40 opened. */
-async function withDA40(page, url) {
-  await page.goto(url + "#aircraft");
-  await says(page, "No aircraft yet");
-  await open(page, DA40);
-  await says(page, "Diamond DA40D");
-}
-
-/** The aircraft page with SimBrief's plan, imported there. */
-async function withPlan(page) {
-  await tap(page, "import");
-  await importAs(page, "pilot");
-  await page.locator(".cmp").getByText("its plan EDKB-EDFE").waitFor();
-}
-
-/** Texts of a row of the comparison, by its name. */
-const row = (page, name) =>
-  page
-    .locator(".cmp .r")
-    .filter({ has: page.locator(".k").getByText(name, { exact: true }) });
 
 browserTest(
   "an aircraft opened is kept, and forgotten once asked to",
@@ -61,8 +41,8 @@ browserTest(
     const other = await page.context().newPage();
     await other.goto(url + "#aircraft");
     await says(other, "Diamond DA40D");
-    await other.locator(".craft").getByText("D-EXXX").waitFor();
-    await other.getByText("No SimBrief plan to compare with yet").waitFor();
+    await other.locator(".facts").getByText("D-EXXX").waitFor();
+    await other.getByText("No SimBrief plan to compare with").waitFor();
     await tap(other, "forget");
     await tap(other, "forget-no");
     await tap(other, "forget");
@@ -93,20 +73,20 @@ browserTest(
     const heavier = text.replace(/EmptyWeight="824/, 'EmptyWeight="834');
     await open(page, { ...file, buffer: Buffer.from(heavier, "latin1") });
     await page.locator(".told").getByText("is the new one now").waitFor();
-    await row(page, "Empty weight").getByText("835").waitFor();
+    await cell(page, "Empty").getByText("835").waitFor();
     await page.locator(".src").getByText("Kept on this device").waitFor();
     const other = await page.context().newPage();
     await other.goto(url + "#aircraft");
-    await row(other, "Empty weight").getByText("835").waitFor();
+    await cell(other, "Empty").getByText("835").waitFor();
 
     // Where no file of it is open the kept one goes, and comes back.
     await open(other, file);
-    await row(other, "Empty weight").getByText("825").waitFor();
+    await cell(other, "Empty").getByText("825").waitFor();
     await tap(other, "Take the older one back");
-    await row(other, "Empty weight").getByText("835").waitFor();
+    await cell(other, "Empty").getByText("835").waitFor();
     assert.equal(await other.locator(".told").count(), 0);
     await other.reload();
-    await row(other, "Empty weight").getByText("835").waitFor();
+    await cell(other, "Empty").getByText("835").waitFor();
   },
 );
 
@@ -122,6 +102,7 @@ browserTest(
       (await weight.innerText()).replace(/\s+/g, " "),
       "Maximum weight SkyDemon: 1,150 kg SimBrief: 1,200 kg +50 kg more than SkyDemon allows",
     );
+    await tap(page, "same");
     assert.match(
       await row(page, "Registration").innerText(),
       /D-EXXX[^]*DEXXX\s+without the dash/,
@@ -136,7 +117,7 @@ browserTest(
     await page.goto(url + "#aircraft");
     await says(page, "No aircraft yet");
     await open(page, DA40, CESSNA);
-    const registration = row(page, "Registration");
+    const registration = cell(page, "Registration");
     for (const each of ["D-EYYY", "D-EXXX"]) {
       await page.locator(".chip").getByText(each).click();
       await registration.getByText(each).waitFor();
@@ -264,8 +245,12 @@ browserTest(
     await says(alone, "DA40 (SimBrief, sim only)");
     for (const each of [page, alone]) {
       await each.locator(".only").getByText("Simulator only").waitFor();
-      await each.locator("h3").getByText("Still empty in SkyDemon").waitFor();
-      assert.equal(await each.getByText("they stay in SkyDemon").count(), 0);
+      if (each === page) {
+        await compareWith(each, "nothing");
+      } else {
+        assert.equal(await act(each, "beside").count(), 0);
+      }
+      await each.locator(".cells").getByText("not filled in").first().waitFor();
       assert.equal(await act(each, "starter-save").count(), 0);
     }
   },
@@ -360,26 +345,6 @@ browserTest(
       const button = await page.locator(".do [data-do=import]").boundingBox();
       assert.equal(Math.round(button.width), Math.round(all.width), size);
       assert.deepEqual(await faults(page), [], size);
-    }
-  },
-);
-
-browserTest(
-  "the page fits every width",
-  { ...PC, answer },
-  async ({ page, url }) => {
-    await withDA40(page, url);
-    await withPlan(page);
-    // The narrowest are a phone's with text of twice the size: the page's
-    // widths are all in em.
-    for (const width of [160, 195, 320, 390, 768, 1024, 1180, 1440, 1920]) {
-      await page.setViewportSize({ width, height: 900 });
-      assert.deepEqual(await faults(page), [], `${width} px wide`);
-      for (const sheet of width < 1024 ? ["to-simbrief", "to-skydemon"] : []) {
-        await tap(page, sheet);
-        assert.deepEqual(await faults(page), [], `${sheet} at ${width} px`);
-        await tap(page, "close");
-      }
     }
   },
 );

@@ -29,7 +29,7 @@ const (
 )
 
 // aircraft answers aircraft.
-func (p *Planner) aircraft(arg AircraftPageArg) (AircraftPage, error) {
+func (p *Planner) aircraft(arg *AircraftPageArg) (AircraftPage, error) {
 	var ours *craft
 
 	if arg.Aircraft != "" {
@@ -50,32 +50,96 @@ func (p *Planner) aircraft(arg AircraftPageArg) (AircraftPage, error) {
 		return AircraftPage{}, problem(ProblemGone, "neither an aircraft nor a SimBrief plan")
 	}
 
+	out := AircraftPage{}
+	if theirs != nil {
+		out.SimBrief = theirs.simbriefAircraft()
+	}
+
+	beside, second := p.beside(arg.Beside, ours, theirs)
+
+	out.Beside = beside
+	if out.Beside != BesideSimBrief {
+		theirs = nil
+	}
+
 	both, err := p.comparison(arg, ours, theirs)
 	if err != nil {
 		return AircraftPage{}, err
 	}
 
-	out := AircraftPage{
-		SkyDemon: nil, SimBrief: nil, Rows: both.rows(), Copy: nil, Balance: nil,
-	}
+	out.Rows = both.rows()
 
 	if ours != nil {
-		out.SkyDemon = &ours.Head
+		both.show(&out, ours, second, arg)
 		out.Copy = copied(ours.Plane, p.poundsFor(ours.Plane))
-		out.Balance = aircraftBalance(ours.Plane)
-	}
-
-	if theirs != nil {
-		out.SimBrief = theirs.simbriefAircraft()
 	}
 
 	return out, nil
 }
 
+// beside is what ours is compared with, as AircraftPage.Beside says, and the
+// aircraft where that is another one: what the pilot wants, where it is still
+// there, else the SimBrief plan found, theirs, else nothing.
+func (p *Planner) beside(want *string, ours *craft, theirs *opened) (string, *craft) {
+	first := ""
+	if theirs != nil {
+		first = BesideSimBrief
+	}
+
+	if want == nil || ours == nil || *want == BesideSimBrief {
+		return first, nil
+	}
+
+	if *want == "" {
+		return "", nil
+	}
+
+	second, err := p.craftOf(*want)
+	if err != nil || second == ours {
+		return first, nil
+	}
+
+	return second.Head.ID, second
+}
+
+// compared is an aircraft of SkyDemon's, Plane, and the one of a SimBrief
+// plan: each empty, with nothing known, where there is none.
+type compared struct {
+	Plane *flightplan.Aircraft
+	Plan  *simbrief.Plan
+	// Frame is the plan's equipment.
+	Frame simbrief.Airframe
+	// LevelFt is the altitude they are compared at: the plan's, else that of
+	// the flight SkyDemon's flies, and LevelOf which of these it is.
+	LevelFt int
+	LevelOf Whose
+	// Flown is that flight's cruise profile, nil for none, and PowerOf whose
+	// that or the plan's is.
+	Flown   *flightplan.CruiseProfile
+	PowerOf Whose
+}
+
+// show puts what ours does into out, and second beside it where there is one.
+func (c *compared) show(out *AircraftPage, ours, second *craft, arg *AircraftPageArg) {
+	a := ours.Plane
+	out.SkyDemon, out.Balance = &ours.Head, aircraftBalance(a)
+	out.Tanks, out.Weights = tanksOf(a), weightsOf(a)
+
+	if second == nil {
+		out.Performance = c.performance(ladderOf(c.LevelFt, stepTop(a, c.LevelFt)), arg.LevelFt)
+
+		return
+	}
+
+	steps, both := c.pairLadder(second.Plane)
+	out.Performance = c.performance(steps, arg.LevelFt)
+	out.Pair = c.pair(second, out.Performance.LevelFt, both, arg.Power)
+}
+
 // comparison is ours beside the aircraft of theirs, and without that as the
 // flight of arg has it, where it flies ours.
 func (p *Planner) comparison(
-	arg AircraftPageArg,
+	arg *AircraftPageArg,
 	ours *craft,
 	theirs *opened,
 ) (*compared, error) {
@@ -157,24 +221,11 @@ func (f *opened) airframe() simbrief.Airframe {
 	return *a
 }
 
-// compared is an aircraft of SkyDemon's, Plane, and the one of a SimBrief
-// plan: each empty, with nothing known, where there is none.
-type compared struct {
-	Plane *flightplan.Aircraft
-	Plan  *simbrief.Plan
-	// Frame is the plan's equipment.
-	Frame simbrief.Airframe
-	// LevelFt is the altitude they are compared at: the plan's, else that of
-	// the flight SkyDemon's flies, whose cruise profile Cruise is, "" for none.
-	LevelFt int
-	Cruise  string
-}
-
 // compare is ours beside the aircraft of theirs, either nil for none.
 func compare(ours *craft, theirs *opened) *compared {
 	out := &compared{
 		Plane: &flightplan.Aircraft{}, Plan: &simbrief.Plan{}, Frame: simbrief.Airframe{},
-		LevelFt: comparedFt, Cruise: "",
+		LevelFt: comparedFt, LevelOf: WhoseNobodys, Flown: nil, PowerOf: WhoseNobodys,
 	}
 
 	if ours != nil {
@@ -184,10 +235,10 @@ func compare(ours *craft, theirs *opened) *compared {
 	if theirs != nil {
 		// PickCruise notes the cruise in it.
 		plan := *theirs.SimBrief
-		out.Plan, out.Frame = &plan, theirs.airframe()
+		out.Plan, out.Frame, out.PowerOf = &plan, theirs.airframe(), WhoseSimBrief
 
 		if plan.LevelFt > 0 {
-			out.LevelFt = plan.LevelFt
+			out.LevelFt, out.LevelOf = plan.LevelFt, WhoseSimBrief
 		}
 	}
 
@@ -201,16 +252,18 @@ func (c *compared) asFlown(picked *pick, ours *craft) {
 		return
 	}
 
-	if picked.Cruise != nil {
-		c.Cruise = picked.Cruise.Name
+	c.Flown, c.PowerOf = picked.Cruise, WhoseFlight
+
+	list, planned := powers(picked.Flight, picked.Craft)
+	if i := slices.Index(list, picked.Cruise); i >= 0 && i != planned {
+		c.PowerOf = WhosePick
 	}
 
-	c.LevelFt = picked.LevelFt
-	if c.LevelFt == 0 {
-		c.LevelFt, _ = picked.Route.level()
+	if picked.LevelFt > 0 {
+		c.LevelFt, c.LevelOf = picked.LevelFt, WhosePick
+	} else if level, _ := picked.Route.level(); level > 0 {
+		c.LevelFt, c.LevelOf = level, WhoseFlight
 	}
-
-	c.LevelFt = cmp.Or(c.LevelFt, comparedFt)
 }
 
 // rows are all of both, those that differ first.
@@ -218,13 +271,11 @@ func (c *compared) rows() []AircraftRow {
 	cruise, burn := c.cruise()
 
 	out := []AircraftRow{
-		c.typeRow(), c.registrationRow(), c.emptyRow(), c.maximumRow(), c.fuelRow(),
+		c.typeRow(), c.registrationRow(), c.emptyRow(), c.maximumRow(), c.fuelRow(), c.taxiRow(),
 		cruise, burn, c.equipmentRow(),
-		c.climbRow(), onlySkyDemon(WhatSeatArms, arms(c.Plane, false)),
-		onlySkyDemon(WhatTankArms, arms(c.Plane, true)), onlySkyDemon(WhatLimits, limits(c.Plane)),
 	}
 
-	order := []RowState{RowDifferent, RowSame, RowUnknown, RowOnlySkyDemon}
+	order := []RowState{RowDifferent, RowSame, RowUnknown}
 
 	slices.SortStableFunc(out, func(a, b AircraftRow) int {
 		return cmp.Compare(slices.Index(order, a.State), slices.Index(order, b.State))
@@ -256,14 +307,6 @@ func row(what AircraftWhat, ours, theirs []Value, same bool, note string) Aircra
 	}
 
 	return out
-}
-
-// onlySkyDemon is a row of what SimBrief has no place for.
-func onlySkyDemon(what AircraftWhat, ours []Value) AircraftRow {
-	return AircraftRow{
-		What: what, LevelFt: nil, SkyDemon: ours, SimBrief: nil, State: RowOnlySkyDemon,
-		Difference: nil, Note: "",
-	}
 }
 
 // at is r, of a value at the altitude compared at.
@@ -355,6 +398,14 @@ func (c *compared) fuelRow() AircraftRow {
 		c.sameFuel(ours, c.Plan.TanksKg), c.generic()).unlessSame()
 }
 
+// taxiRow is of the fuel for taxiing.
+func (c *compared) taxiRow() AircraftRow {
+	ours, theirs := c.Plane.Flown.TaxiFuel, c.Plan.Fuel.TaxiKg
+
+	return row(WhatTaxiFuel, fuelOf(c.Plane, ours, ""), c.fuelOfPlan(theirs, ""),
+		c.sameFuel(ours, theirs), "")
+}
+
 // unlessSame is r without its note where both are the same.
 func (r AircraftRow) unlessSame() AircraftRow {
 	if r.State == RowSame {
@@ -373,14 +424,9 @@ func (c *compared) cruise() (AircraftRow, AircraftRow) {
 		return c.cruiseRow(nil, 0), c.burnRow(0)
 	}
 
-	profile := all[(len(all)-1)/2]
-	if i := indexOf(all, c.Cruise); i >= 0 && c.Cruise != "" {
-		profile = all[i]
-	}
-
-	if c.Plan.CruiseKt > 0 {
-		simbrief.PickCruise(c.Plan, c.Plane, simbrief.RouteCruise{})
-		profile = cruiseOf(c.Plane, c.Plan.Cruise.Profile)
+	profile := c.planned()
+	if profile == nil {
+		profile = all[middle(all)]
 	}
 
 	entry, _ := profile.CruiseAt(c.LevelFt)
@@ -392,6 +438,34 @@ func (c *compared) cruise() (AircraftRow, AircraftRow) {
 
 	return c.cruiseRow(append(wholeOf(kt, UnitKt), textValue(trueAt(profile.Name))...), kt),
 		c.burnRow(entry.Burn)
+}
+
+// planned is the cruise profile c's aircraft is planned with: that of the
+// flight, or the one closest to the plan's, as a route of it has. nil without
+// either, or where the plan tells no airspeed.
+func (c *compared) planned() *flightplan.CruiseProfile {
+	all := profiles(c.Plane)
+
+	switch {
+	case len(all) == 0:
+	case c.Plan.CruiseKt > 0:
+		simbrief.PickCruise(c.Plan, c.Plane, simbrief.RouteCruise{})
+
+		return cruiseOf(c.Plane, c.Plan.Cruise.Profile)
+	case c.Flown != nil:
+		// The flight's aircraft may be another version of it.
+		if i := indexOf(all, c.Flown.Name); i >= 0 {
+			return all[i]
+		}
+	}
+
+	return nil
+}
+
+// middle is which of all, cruise profiles, stands for the aircraft where
+// nothing says which, the lower one of two.
+func middle(all []*flightplan.CruiseProfile) int {
+	return (len(all) - 1) / 2 //nolint:mnd // the half
 }
 
 // trueAt tells that an airspeed is true, and of which cruise profile, e.g.
@@ -482,24 +556,6 @@ func fuelOf(a *flightplan.Aircraft, amount float64, per string) []Value {
 	return out
 }
 
-// usable is the fuel a's tanks hold that can be used, as SkyDemon saves it:
-// 0 where one of them has no capacity.
-func usable(a *flightplan.Aircraft) float64 {
-	sum := 0.0
-
-	for i, l := range a.Defaults {
-		switch {
-		case !l.Fuel:
-		case i >= len(a.Capacities) || a.Capacities[i] <= 0:
-			return 0
-		default:
-			sum += a.Capacities[i]
-		}
-	}
-
-	return max(sum-a.FuelUnusable, 0)
-}
-
 // equipmentRow is of the equipment for a flight plan, in which SimBrief's S
 // is SkyDemon's L, O and V together.
 func (c *compared) equipmentRow() AircraftRow {
@@ -555,27 +611,9 @@ func equipmentText(comnav, surveillance string) string {
 	return comnav + "/" + transponder(surveillance)
 }
 
-// climbRow is of SkyDemon's climb from sea level: its time and its fuel.
-func (c *compared) climbRow() AircraftRow {
-	var values []Value
-
-	top := float64(c.LevelFt)
-
-	if up := climbOf(&c.Plane.Flown, 0, top); climbs(&c.Plane.Flown) && up.top() >= top {
-		way := up.at(top)
-
-		values = wholeOf(way.Min, UnitMinutes)
-		if fuel := fuelOf(c.Plane, way.Fuel, ""); len(fuel) > 0 {
-			values = append(values, fuel[0])
-		}
-	}
-
-	return c.at(onlySkyDemon(WhatClimb, values))
-}
-
-// arms are the lever arms of a's tanks, or of its other places, each once,
-// from the front to the back: none that nobody filled in.
-func arms(a *flightplan.Aircraft, fuel bool) []Value {
+// arms are the lever arms of a's tanks, or of its other places, in mm, each
+// once, from the front to the back: none that nobody filled in.
+func arms(a *flightplan.Aircraft, fuel bool) []int {
 	var out []int
 
 	for i, l := range a.Defaults {
@@ -586,28 +624,7 @@ func arms(a *flightplan.Aircraft, fuel bool) []Value {
 
 	slices.Sort(out)
 
-	return millimetres(slices.Compact(out)...)
-}
-
-// limits are the foremost and the rearmost center of gravity a may have.
-func limits(a *flightplan.Aircraft) []Value {
-	if len(a.Limits) == 0 {
-		return nil
-	}
-
-	byArm := func(a, b flightplan.Limit) int { return cmp.Compare(a.ArmMM, b.ArmMM) }
-
-	return millimetres(whole(slices.MinFunc(a.Limits, byArm).ArmMM),
-		whole(slices.MaxFunc(a.Limits, byArm).ArmMM))
-}
-
-func millimetres(arms ...int) []Value {
-	out := make([]Value, 0, len(arms))
-	for _, n := range arms {
-		out = append(out, numberIn(float64(n), UnitMM))
-	}
-
-	return out
+	return slices.Compact(out)
 }
 
 // poundsFor is whether the pilot of a has SimBrief's weights in pounds, see

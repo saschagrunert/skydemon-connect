@@ -78,6 +78,10 @@ func TestAnswers(t *testing.T) {
 		}
 	}
 
+	ask("aircraft", AircraftPageArg{
+		Aircraft: p.flights[0].Head.Planned.Aircraft, Flight: mine, Beside: &picked.Aircraft,
+	})
+
 	compareAnswers(t, numbered(strings.Join(answers, "\n")))
 }
 

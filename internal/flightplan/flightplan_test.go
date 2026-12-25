@@ -1250,9 +1250,10 @@ func checkFuel(t *testing.T, a, want *flightplan.Aircraft) {
 	if !slices.Equal(a.Capacities, want.Capacities) || a.FuelMass != want.FuelMass ||
 		a.FuelKgPerL != want.FuelKgPerL || a.FuelShown != want.FuelShown ||
 		a.FuelUnitKnown != want.FuelUnitKnown || a.Flown.TaxiFuel != want.Flown.TaxiFuel ||
-		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg || a.FuelUnusable != want.FuelUnusable {
+		a.MaxKg != want.MaxKg || a.EmptyKg != want.EmptyKg ||
+		a.FuelUnusable != want.FuelUnusable || a.Reserves != want.Reserves {
 		t.Errorf(
-			"fuel: %+v, %v, %v, %q, %v, %v, %v, %v, %v",
+			"fuel: %+v, %v, %v, %q, %v, %v, %v, %v, %v, %+v",
 			a.Capacities,
 			a.FuelMass,
 			a.FuelKgPerL,
@@ -1262,6 +1263,7 @@ func checkFuel(t *testing.T, a, want *flightplan.Aircraft) {
 			a.MaxKg,
 			a.EmptyKg,
 			a.FuelUnusable,
+			a.Reserves,
 		)
 	}
 }
@@ -1274,6 +1276,52 @@ func plainAircraft(all []flightplan.Aircraft) []route.Aircraft {
 	}
 
 	return out
+}
+
+// The reserves are SkyDemon's, each none where it isn't there or is no real
+// value.
+func TestAircraftReserves(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		attrs string
+		want  flightplan.Reserves
+	}{
+		{"", flightplan.Reserves{}},
+		{
+			`LandingFuel="4.5" FuelContingency="0.075" HoldingMinutes="45" FinalReserveMinutes="30"`,
+			flightplan.Reserves{
+				Landing: 4.5, Contingency: 0.075, HoldingMinutes: 45, FinalMinutes: 30,
+			},
+		},
+		{
+			`LandingFuel="-4" FuelContingency="NaN" HoldingMinutes="" FinalReserveMinutes="1e9"`,
+			flightplan.Reserves{},
+		},
+		{`FuelContingency="10"`, flightplan.Reserves{Contingency: 10}},
+		{`FuelContingency="10.5"`, flightplan.Reserves{}},
+	} {
+		got, err := flightplan.ParseAircraft(strings.NewReader("<Aircraft " + tc.attrs + "/>"))
+		if err != nil || got.Reserves != tc.want {
+			t.Errorf("%s: %+v, %v", tc.attrs, got.Reserves, err)
+		}
+	}
+}
+
+// The best glide is SkyDemon's, 0 for what nobody filled in.
+func TestAircraftGlide(t *testing.T) {
+	t.Parallel()
+
+	for attrs, want := range map[string][2]float64{
+		"": {0, 0},
+		`GlideAirspeed="73.00" GlideRatio="8.80"`: {73, 8.8},
+		`GlideAirspeed="-1" GlideRatio="NaN"`:     {0, 0},
+	} {
+		got, err := flightplan.ParseAircraft(strings.NewReader("<Aircraft " + attrs + "/>"))
+		if err != nil || [2]float64{got.GlideKIAS, got.GlideRatio} != want {
+			t.Errorf("%s: %v kt, %v, %v", attrs, got.GlideKIAS, got.GlideRatio, err)
+		}
+	}
 }
 
 // The datum may be anywhere, so an arm may be below 0. An envelope of which
@@ -1448,11 +1496,13 @@ func TestAircraftIn(t *testing.T) {
 	}
 
 	// The tanks' capacities, in litres, the diesel's density, the unit
-	// SkyDemon shows it in, the weights, the unusable and the taxi fuel.
+	// SkyDemon shows it in, the weights, the unusable and the taxi fuel, and
+	// what it plans beside the trip.
 	checkFuel(t, &all[0], &flightplan.Aircraft{
 		Capacities: []float64{77, 0, 0, 0, 0, 0, 77}, FuelKgPerL: 0.84, FuelUnitKnown: true,
 		FuelShown: flightplan.FuelShownUSGallons, MaxKg: 1150, EmptyKg: 824.6, FuelUnusable: 6,
-		Flown: route.Performance{TaxiFuel: 8},
+		Flown:    route.Performance{TaxiFuel: 8},
+		Reserves: flightplan.Reserves{Landing: 5, Contingency: 0.05, HoldingMinutes: 45},
 	})
 
 	all, err = flightplan.AircraftIn(fstest.MapFS{

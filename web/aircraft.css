@@ -26,6 +26,69 @@
   margin: -10px 0;
 }
 
+/* What it is compared with: a list of the browser's own, in the frame of the
+   page's chips */
+.air-head .craft {
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 6px;
+}
+
+/* Nothing to pick: quiet, it is only why. */
+.air-head .craft .alone {
+  color: var(--dim);
+  font-size: var(--t5);
+}
+
+.with {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--dim);
+  font-size: var(--t5);
+  white-space: nowrap;
+}
+
+.pick {
+  position: relative;
+  min-width: 0;
+}
+
+.pick::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 7px;
+  height: 7px;
+  margin-top: -6px;
+  border: solid var(--pale);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.pick select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--idle);
+  border-radius: 10px;
+  appearance: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+/* The list it opens is the browser's, on its own ground. */
+.pick option {
+  background: var(--raised);
+}
+
 .keeping {
   margin-top: 4px;
   color: var(--pale);
@@ -125,7 +188,7 @@
   display: none;
 }
 
-.cmp h2,
+.cmp .hd h2,
 .cmp h3,
 .pair h2,
 .stored h2 {
@@ -154,25 +217,6 @@
   font-weight: 700;
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.cmp .whole .val {
-  grid-column: 1 / -1;
-}
-
-/* The envelope below the balance limits, and why there is none */
-.cmp .envelope,
-.cmp .r > .fine {
-  grid-column: 1 / -1;
-}
-
-.cmp .envelope {
-  max-width: 416px;
-  margin: 10px 0 4px;
-}
-
-.cmp .r > .fine {
-  margin-top: 0;
 }
 
 .val small {
@@ -222,6 +266,472 @@
 
 .cmp.one .hd > :last-child {
   grid-column: 1 / -1;
+}
+
+/* What is the same, for who wants to see it */
+.same {
+  border-top: 1px solid var(--rule);
+}
+
+.same summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--pale);
+  font-size: var(--t5);
+  list-style: none;
+  cursor: pointer;
+}
+
+.same summary::-webkit-details-marker {
+  display: none;
+}
+
+.same summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: -4px 0 0 9px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.same[open] summary::after {
+  margin-top: 4px;
+  transform: rotate(225deg);
+}
+
+/* What the aircraft does, and what of it is set in SkyDemon */
+.perf,
+.sec,
+.duo .next {
+  margin-top: 32px;
+}
+
+.air > :first-child > :first-child {
+  margin-top: 20px;
+}
+
+.ph {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* One less, one more: the shape of the page's tabs */
+.dials {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dials .step {
+  flex: 1 1 9.5rem;
+}
+
+/* A long name has the width to itself. */
+.dials.stacked .step {
+  flex-basis: 100%;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--seg);
+}
+
+.step button {
+  position: relative;
+  flex: none;
+  width: 44px;
+  min-height: 40px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 1.25rem;
+  line-height: 1;
+  text-align: center;
+}
+
+.step button::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+}
+
+.step button[aria-disabled="true"] {
+  color: var(--dim);
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .step button:not([aria-disabled="true"]):hover {
+    background: var(--hover);
+  }
+}
+
+.step button:not([aria-disabled="true"]):active {
+  background: var(--press);
+}
+
+/* All that may stand there lies there unseen, so that no step moves a button
+   or what stands below. */
+.at,
+.steady,
+.room {
+  display: grid;
+}
+
+.at {
+  position: relative;
+  flex: 1;
+  align-items: center;
+  min-width: 4.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.at > *,
+.steady > *,
+.room > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.room {
+  visibility: hidden;
+}
+
+.level .at {
+  white-space: nowrap;
+}
+
+.step output small {
+  display: block;
+  margin-top: 1px;
+  color: var(--pale);
+  font-size: var(--t6);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+/* The browser's own list of all altitudes lies over the one shown, which has
+   the sign of it. */
+.at select {
+  position: absolute;
+  inset: -2px 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.at option {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.at:has(select) {
+  border-radius: 8px;
+}
+
+.at:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+}
+
+@media (hover: hover) {
+  .at:has(select:hover) {
+    background: var(--hover);
+  }
+}
+
+.opens {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* Its powers, a line for each */
+.pw {
+  width: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pw th,
+.pw td {
+  padding: 8px 0 9px 6px;
+  border-top: 1px solid var(--rule);
+  line-height: 1.35;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.pw th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.pw thead th {
+  padding-top: 0;
+  padding-bottom: 6px;
+  border: 0;
+  color: var(--dim);
+  font-size: var(--t6);
+  font-weight: 400;
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.pw small {
+  display: block;
+  color: var(--dim);
+  font-size: var(--t6);
+  font-weight: 400;
+}
+
+.pw .on > * {
+  border-color: transparent;
+  background: var(--picked);
+}
+
+.pw .on small {
+  color: var(--pale);
+}
+
+.pw .on + tr > * {
+  border-color: transparent;
+}
+
+/* The planned one's ground goes beyond the figures, which stand in line with
+   the page. */
+.pw .on > :first-child {
+  border-radius: 8px 0 0 8px;
+  box-shadow: -10px 0 0 var(--picked);
+}
+
+.pw .on > :last-child {
+  border-radius: 0 8px 8px 0;
+  box-shadow: 10px 0 0 var(--picked);
+}
+
+.pw .bl,
+.wide-only {
+  display: none;
+}
+
+/* As long as the time, as high as the burn */
+.blk {
+  display: block;
+  border-radius: 2px;
+  background: var(--idle);
+  /* Its area says something: no contrast theme takes it away. */
+  forced-color-adjust: none;
+}
+
+.on .blk,
+.duo .k + .cv .blk {
+  background: var(--sky);
+}
+
+.perf .fine,
+.duo .fine {
+  margin-top: 8px;
+}
+
+.more {
+  margin-top: 8px;
+}
+
+/* It stands at a sentence of its own. */
+.also {
+  display: block;
+  color: var(--pale);
+}
+
+/* A sentence of what to look at, and the way out */
+.most {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  font-size: var(--t5);
+}
+
+.perf .most {
+  margin-bottom: 10px;
+}
+
+.pw ~ .most {
+  margin: 10px 0 0;
+}
+
+.duo .r + .most {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.duo .most + .most {
+  margin-top: 6px;
+}
+
+/* Of a row's own figures */
+.duo .r > .most {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+}
+
+/* A figure below its name, several beside each other */
+.cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.cells dt {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.cells dd {
+  margin: 0;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.cells small {
+  display: block;
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.35;
+}
+
+.cells .none,
+.duo .none {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.cells.two {
+  grid-template-columns: 1fr;
+}
+
+/* Several seats take two of the columns above. */
+.cells.arms > :first-child:not(:only-child) {
+  grid-column: span 2;
+}
+
+.cells.arms small {
+  display: inline;
+  margin-left: 6px;
+}
+
+.sec > h2 + .cells {
+  margin-top: 10px;
+}
+
+.sec .fine {
+  margin-top: 12px;
+}
+
+.sec .envelope {
+  max-width: 416px;
+  margin: 16px 0 4px;
+}
+
+.missing {
+  margin-top: 28px;
+}
+
+/* Two aircraft: as SkyDemon beside SimBrief, with a second line below each
+   figure and what it differs by at its right */
+.cmp.duo .hd {
+  align-items: start;
+  padding-top: 6px;
+}
+
+.cmp.duo h3 {
+  margin: 0;
+}
+
+.duo .next {
+  margin-bottom: 10px;
+}
+
+.cv {
+  min-width: 0;
+}
+
+.ln {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ln small {
+  color: var(--pale);
+  font-size: var(--t6);
+  font-weight: 400;
+}
+
+.ln.less {
+  color: var(--pale);
+  font-size: var(--t6);
+  font-weight: 400;
+}
+
+/* At the right end also where it needs a line of its own */
+.by {
+  margin-left: auto;
+  color: var(--pale);
+  font-size: var(--t6);
+  font-weight: 400;
+}
+
+/* The way to an altitude both get to stands in a line of the figures. */
+.ln .link {
+  position: relative;
+  min-height: 0;
+  font-size: inherit;
+}
+
+.ln .link::before {
+  content: "";
+  position: absolute;
+  inset: -14px 0;
+}
+
+.bx {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin: 2px 0;
+}
+
+.wd {
+  display: none;
 }
 
 /* To SimBrief: the values, one tap each */
@@ -385,16 +895,196 @@ dialog .panel .btn.stay {
   }
 }
 
+/* A phone: fixed columns, so that no step moves them. A long name stands
+   above its figures, and on the narrowest each does. */
+@media (max-width: 44.99em) {
+  .pw:not(.apart) {
+    table-layout: fixed;
+  }
+
+  .pw:not(.apart) .n {
+    width: 14%;
+  }
+
+  .pw:not(.apart) .s {
+    width: 17%;
+    padding-left: 2px;
+  }
+
+  .pw:not(.apart) .b {
+    width: 22%;
+  }
+
+  .pw:not(.apart) .f {
+    width: 29%;
+    padding-left: 2px;
+  }
+
+  .pw.dry:not(.apart) .n {
+    width: 19%;
+  }
+
+  .pw.dry:not(.apart) .s {
+    width: 25%;
+  }
+
+  .pw.dry:not(.apart) .b {
+    width: 28%;
+  }
+
+  .pw.apart,
+  .pw.apart thead,
+  .pw.apart tbody {
+    display: block;
+  }
+
+  .pw.apart tr {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 17fr) minmax(0, 26fr) minmax(0, 20fr)
+      minmax(0, 29fr);
+  }
+
+  .pw.apart thead tr {
+    align-items: end;
+  }
+
+  .pw.apart.dry tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .pw.apart .n {
+    display: none;
+  }
+
+  .pw.apart [scope="row"] {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 8px;
+    align-items: baseline;
+    padding-bottom: 0;
+    white-space: normal;
+  }
+
+  .pw.apart td {
+    padding: 2px 0 9px 3px;
+    border: 0;
+  }
+
+  .pw.apart .s {
+    padding-left: 0;
+    text-align: left;
+  }
+
+  .pw.apart .on > :first-child {
+    border-radius: 8px 8px 0 0;
+    box-shadow:
+      -10px 0 0 var(--picked),
+      10px 0 0 var(--picked);
+  }
+
+  .pw.apart .on .s {
+    border-radius: 0 0 0 8px;
+    box-shadow: -10px 0 0 var(--picked);
+  }
+
+  .pw.apart .on > :last-child {
+    border-radius: 0 0 8px;
+  }
+
+  /* The four figures in two lines: large text, or a long unit */
+  .pw.tall tr,
+  .pw.tall.dry tr {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  }
+
+  .pw.tall .h {
+    padding-left: 0;
+    text-align: left;
+  }
+
+  .pw.tall.dry .h {
+    grid-column: 1 / -1;
+  }
+
+  .pw.tall .on .s {
+    border-radius: 0;
+  }
+
+  .pw.tall .on .b {
+    box-shadow: 10px 0 0 var(--picked);
+  }
+
+  .pw.tall .on .h {
+    border-radius: 0 0 0 8px;
+    box-shadow: -10px 0 0 var(--picked);
+  }
+}
+
 @media (min-width: 45em) {
   .none-yet .do {
     max-width: 30rem;
   }
-}
 
-/* What there is to compare is no line of the plan's: it is said in full. */
-.air-head .facts {
-  overflow: visible;
-  white-space: normal;
+  .dials {
+    flex: 0 1 auto;
+  }
+
+  .dials .step,
+  .dials.stacked .step {
+    flex: 0 1 auto;
+  }
+
+  /* Each as wide as its longest figure, so that no step moves them: the
+     block has the rest. */
+  .pw th,
+  .pw td {
+    padding-left: 14px;
+  }
+
+  .pw .s,
+  .pw .h {
+    min-width: 5.75rem;
+  }
+
+  .pw .b {
+    min-width: 7.75rem;
+  }
+
+  .pw .f {
+    min-width: 7.25rem;
+  }
+
+  /* A long name breaks, and what is told of a power has its place. */
+  .pw .of {
+    display: block;
+    width: max-content;
+    max-width: 9rem;
+    white-space: normal;
+  }
+
+  .pw.ends .n {
+    min-width: 10rem;
+  }
+
+  .cells {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .cells.two {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pw .bl {
+    display: table-cell;
+    width: 100%;
+    padding-left: 28px;
+    vertical-align: middle;
+  }
+
+  .wide-only {
+    display: inline;
+  }
 }
 
 /* A big screen: the grid of the plan, the ways across in the right column */
@@ -407,11 +1097,11 @@ dialog .panel .btn.stay {
   /* However many aircraft there are, the first stand level with the title:
      what they need more than that goes below it. */
   .air-head {
-    grid-template-rows: auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto 1fr;
   }
 
   .air-head .kept {
-    grid-area: 1 / 2 / 5 / 5;
+    grid-area: 1 / 2 / 6 / 5;
     grid-template-columns: minmax(0, 1fr) var(--side);
     gap: 8px var(--gap);
     align-self: start;
@@ -422,13 +1112,77 @@ dialog .panel .btn.stay {
     grid-column: 1 / -1;
   }
 
-  .air-head .kept + .name {
+  .air-head .kept + .name,
+  .air-head .kept ~ .craft {
     grid-column: 1;
+  }
+
+  .air-head .kept + .name {
     margin: 0;
   }
 
+  .air-head .kept ~ .craft {
+    margin-right: 14px;
+  }
+
   .keeping {
-    grid-area: 4 / 1 / 5 / -1;
+    grid-area: 5 / 1 / 6 / -1;
+  }
+
+  .air > :first-child > :first-child {
+    margin-top: 0;
+  }
+
+  .perf + .sec,
+  .sec + .sec {
+    margin-top: 36px;
+  }
+
+  .cells {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .cells.few {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* The envelope to the left of what goes with it */
+  .wbs.drawn {
+    display: grid;
+    grid-template-columns: minmax(0, 416px) minmax(14rem, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 40px;
+  }
+
+  .wbs.drawn > h2 {
+    grid-column: 1 / -1;
+  }
+
+  .wbs.drawn .envelope {
+    grid-area: 2 / 1 / 5 / 2;
+  }
+
+  .wbs.drawn .cells,
+  .wbs.drawn .fine {
+    grid-column: 2;
+  }
+
+  .wbs.drawn .cells {
+    grid-template-columns: repeat(3, 1fr);
+    margin-top: 16px;
+  }
+
+  .wbs.drawn .sum {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .wbs.drawn .arms {
+    grid-template-columns: 1fr;
+  }
+
+  .wbs.drawn .arms > :first-child:not(:only-child) {
+    grid-column: auto;
   }
 
   .air {
@@ -475,6 +1229,10 @@ dialog .panel .btn.stay {
     font-size: var(--t5);
   }
 
+  .duo .r > .most {
+    grid-column: 2 / -1;
+  }
+
   .cmp .hd > .k {
     display: block;
   }
@@ -484,10 +1242,7 @@ dialog .panel .btn.stay {
   }
 
   .cmp.one .hd > :last-child,
-  .cmp.one .val,
-  .cmp .whole .val,
-  .cmp .envelope,
-  .cmp .r > .fine {
+  .cmp.one .val {
     grid-column: 2 / -1;
   }
 
@@ -558,11 +1313,23 @@ dialog .panel .btn.stay {
   }
 }
 
+/* A block stays as long as the time where the second column is wider: 1 by
+   1.4 on a tablet, 2 by 3 on a small phone. */
+@media (min-width: 64em) and (max-width: 84.99em) {
+  .duo .cv + .cv .bx {
+    width: calc(100% / 1.4);
+  }
+}
+
 /* A PC: the difference and its reason in a column of their own */
 @media (min-width: 85em) {
   .none-yet {
     grid-template-columns: minmax(0, 31.75rem) minmax(0, 1fr);
     column-gap: 52px;
+  }
+
+  .pw .of {
+    max-width: 13rem;
   }
 
   .cmp .r {
@@ -581,6 +1348,31 @@ dialog .panel .btn.stay {
     font-size: var(--t5);
     line-height: 1.7;
   }
+
+  .wbs.drawn .arms {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .wbs.drawn .arms > :first-child:not(:only-child) {
+    grid-column: span 2;
+  }
+
+  .wd {
+    display: block;
+  }
+
+  .cells.few {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .wd .ln {
+    color: var(--pale);
+    font-weight: 400;
+  }
+
+  .cv .by {
+    display: none;
+  }
 }
 
 /* Not beside the value any more: below it, not across from it */
@@ -588,10 +1380,103 @@ dialog .panel .btn.stay {
   .val .badge {
     margin-left: 0;
   }
+
+  .with .all {
+    display: none;
+  }
+
+  .ph > .step {
+    flex: 1 1 100%;
+  }
+
+  /* Room for full tanks that last 10 hours, and for a difference in hours */
+  .pw.apart b,
+  .duo .ln:not(.less) {
+    font-size: var(--t5);
+  }
+
+  .pw.apart:not(.tall, .dry) tr {
+    grid-template-columns:
+      minmax(0, 16fr) minmax(0, 24fr) minmax(0, 19fr)
+      minmax(0, 31fr);
+  }
+
+  /* Room for what the second one differs by */
+  .cmp.duo .r {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .duo .cv + .cv .bx {
+    width: calc(100% / 1.5);
+  }
+
+  .cells.arms {
+    grid-template-columns: 1fr;
+  }
+
+  .cells.arms > :first-child:not(:only-child) {
+    grid-column: auto;
+  }
 }
 
 /* Very large text on a small screen: one thing below the other */
 @media (max-width: 17em) {
+  .air-head .craft {
+    flex-wrap: wrap;
+  }
+
+  .with {
+    flex: 1 1 100%;
+  }
+
+  .pick {
+    flex: 1;
+  }
+
+  .pw.apart [scope="row"] {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .pw.apart b {
+    font-size: var(--t6);
+  }
+
+  .pw.tall:not(.dry) tr {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
+  }
+
+  .pw.tall .f {
+    padding-left: 4px;
+  }
+
+  .cmp.duo .r {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+  }
+
+  .duo .cv + .cv .bx {
+    width: auto;
+  }
+
+  .step {
+    flex: 1;
+    padding: 2px 0;
+  }
+
+  .step button {
+    width: 40px;
+  }
+
+  .dials .step {
+    flex-basis: 100%;
+  }
+
+  .at {
+    min-width: 0;
+    font-size: var(--t5);
+  }
+
   .cmp .r,
   .cmp.one .r,
   .pair {
@@ -617,6 +1502,10 @@ dialog .panel .btn.stay {
     font-size: var(--t6);
     font-weight: 400;
     clip-path: none;
+  }
+
+  .cells {
+    grid-template-columns: 1fr;
   }
 
   .copy button {
