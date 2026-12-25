@@ -454,11 +454,11 @@ windTest(
   async ({ page, sky }) => {
     const both = page.locator(".both");
     const still = await textOf(both);
-    assert.match(still, /^Both: 8\d min/);
+    assert.match(still, /^Both: 1 h 2\d min/);
     await addWind(page);
     assert.equal(sky.asked.length, 1);
     assert.notEqual(await textOf(both), still);
-    assert.match(await textOf(both), /^Both: \d+ min/);
+    assert.match(await textOf(both), /^Both: 1 h \d\d min/);
     await page.locator(".leg").nth(1).click();
     await until(page, "counted");
     const windy = await answers(page);

@@ -8,10 +8,10 @@
 /** @import { Child } from "./dom.js" */
 
 import { isBlown, isLittle, whyTooHigh } from "../draw/scene.js";
-import { IN_HOURS, plain } from "../draw/words.js";
+import { HOUR, plain } from "../draw/words.js";
 import { balanceLine } from "./balance.js";
 import { h } from "./dom.js";
-import { dot } from "./parts.js";
+import { dot, roomy } from "./parts.js";
 import {
   clock,
   fuel,
@@ -56,16 +56,17 @@ const figure = (value, unit) => [value, h("small", null, ` ${unit}`)];
  * drawing's clock: its column has no room for more.
  *
  * @param {number} minutes
+ * @param {boolean} inHours whether the flight's times are, see isInHours
  * @returns {Child}
  */
-function timeFigure(minutes) {
-  if (minutes < IN_HOURS) {
+function timeFigure(minutes, inHours) {
+  if (!inHours) {
     return figure(minutes, "min");
   }
   return [
-    Math.floor(minutes / 60),
+    Math.floor(minutes / HOUR),
     h("small", null, " h "),
-    String(minutes % 60).padStart(2, "0"),
+    String(minutes % HOUR).padStart(2, "0"),
     h("small", { class: "mins" }, " min"),
   ];
 }
@@ -86,8 +87,9 @@ const NONE = "none";
  * @param {FuelUnit} unit
  * @param {Child} basis what stands below the time of that flight, e.g. "as
  *   planned"
+ * @param {boolean} inHours as of timeFigure
  */
-export function answers(app, flown, planned, unit, basis) {
+export function answers(app, flown, planned, unit, basis, inHours) {
   const mass = answer(
     "Takeoff weight",
     weightFigure(flown),
@@ -111,7 +113,7 @@ export function answers(app, flown, planned, unit, basis) {
   return [
     answer(
       "Time",
-      timeFigure(flown.minutes),
+      timeFigure(flown.minutes, inHours),
       planned === null ? basis : againstPlan(app, flown.minutes, planned),
     ),
     answer("Left at landing", leftFigure(flown, unit), leftWords(flown, unit)),
@@ -159,7 +161,7 @@ function leftWords({ left, leftMin, trip }, unit) {
   if (left < 0) {
     return [dot(), shortOf({ left }, unit)];
   }
-  const lasts = `for ${clock(leftMin ?? 0)}`;
+  const lasts = `for ${clock(leftMin ?? 0, true)}`;
   return isLittle({ left, leftMin }) ? [dot(), "only ", lasts] : lasts;
 }
 
@@ -176,13 +178,7 @@ function weightWords({ room }, { takeoffKg, maxKg }) {
     return "no maximum known";
   }
   const over = takeoffKg - maxKg;
-  const than = room.big
-    ? "the maximum"
-    : [
-        "max",
-        h("span", { class: "mx" }, "imum"),
-        h("span", { class: "mn" }, "."),
-      ];
+  const than = room.big ? "the maximum" : ["max", roomy("imum", ".")];
   if (over > 0) {
     return [dot(), weight(over), " over ", than];
   }

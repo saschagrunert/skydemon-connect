@@ -220,7 +220,7 @@ export function measure({ number: amount, unit, text }) {
   }
   switch (unit) {
     case "min":
-      return { figure: clock(amount), unit: "" };
+      return { figure: clock(amount, true), unit: "" };
     case "kt":
     case "mm":
       return { figure: number(amount), unit };

@@ -95,7 +95,11 @@ function faultsIn({ touch = false, cuts = false }) {
     .filter((element) => {
       // What is cut on purpose may be wider than its frame, and what
       // scrolls is.
-      if (element.closest(".leg > span") || scrollerOf(element)) {
+      if (
+        element.closest(".leg > span") ||
+        scrollerOf(element) ||
+        (cuts && cutterOf(element.parentElement))
+      ) {
         return false;
       }
       const { left, right, width } = element.getBoundingClientRect();

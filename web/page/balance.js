@@ -22,7 +22,7 @@ import { extentOf } from "../draw/envelope.js";
 import { balanceWords, beyond, beyondBy, nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
 import { key, row } from "./gauge.js";
-import { dot } from "./parts.js";
+import { dot, heard, roomy } from "./parts.js";
 import { clock, fuel, listed, number, unbroken, weight } from "./text.js";
 
 /**
@@ -42,14 +42,26 @@ import { clock, fuel, listed, number, unbroken, weight } from "./text.js";
  * @param {HTMLElement} picture the place of the envelope, see mountGravity
  * @param {string} change what to do where it is outside, "" where that is
  *   said
+ * @param {boolean} inHours whether the flight's times are, see isInHours
  * @returns {Child}
  */
-export function balanceCard({ balance, flown }, unit, picture, change) {
+export function balanceCard(
+  { balance, flown },
+  unit,
+  picture,
+  change,
+  inHours,
+) {
   if (!balance) {
     return null;
   }
   const { envelope, takeoff, landing, noFuel } = balance;
-  const { mark, first, second } = verdictOf(balance, flown.minutes ?? 0, unit);
+  const { mark, first, second } = verdictOf(
+    balance,
+    flown.minutes ?? 0,
+    unit,
+    inHours,
+  );
   return h(
     "section",
     { class: "card balance" },
@@ -102,9 +114,10 @@ const place = (name, words, { mm, kg }, more) =>
  * @param {Balance} balance
  * @param {number} minutes
  * @param {FuelUnit} unit
+ * @param {boolean} inHours as of clock
  * @returns {Verdict}
  */
-export function verdictOf(balance, minutes, unit) {
+export function verdictOf(balance, minutes, unit, inHours) {
   const { state, missing, outside } = balance;
   const [worst] = outside;
   switch (state) {
@@ -120,7 +133,7 @@ export function verdictOf(balance, minutes, unit) {
       return {
         mark: "amber",
         first: `Outside, ${beyondBy(worst)}`,
-        second: [outsideWords(outside, minutes), endWords(balance)]
+        second: [outsideWords(outside, minutes, inHours), endWords(balance)]
           .filter(Boolean)
           .join(" "),
       };
@@ -131,7 +144,7 @@ export function verdictOf(balance, minutes, unit) {
     second:
       state === "later"
         ? laterWords(worst, unit)
-        : `Takeoff to landing, nearest ${whenWords(nearest(balance)?.min ?? 0, minutes)}.`,
+        : `Takeoff to landing, nearest ${whenWords(nearest(balance)?.min ?? 0, minutes, inHours)}.`,
   };
 }
 
@@ -151,12 +164,13 @@ function nearWords(balance) {
  *
  * @param {number} min
  * @param {number} minutes the flight's
+ * @param {boolean} inHours
  */
-function whenWords(min, minutes) {
+function whenWords(min, minutes, inHours) {
   if (min === 0) {
     return "at takeoff";
   }
-  return min >= minutes ? "at landing" : `after ${clock(min)}`;
+  return min >= minutes ? "at landing" : `after ${clock(min, inHours)}`;
 }
 
 /**
@@ -165,10 +179,11 @@ function whenWords(min, minutes) {
  *
  * @param {Breach[]} outside
  * @param {number} minutes
+ * @param {boolean} inHours
  */
-function outsideWords(outside, minutes) {
+function outsideWords(outside, minutes, inHours) {
   const [{ min }, ...others] = outside;
-  const since = min ? whenWords(min, minutes) : "from the start";
+  const since = min ? whenWords(min, minutes, inHours) : "from the start";
   const own = others.filter(({ tanks }) => !tanks);
   const byTanks = others.filter(({ tanks }) => tanks);
   return [
@@ -292,23 +307,13 @@ export function limitsPart(balance, picture) {
  */
 export function balanceLine({ room }, flown) {
   const { full, short, least, mark } = briefly(flown);
-  const shown =
-    least === short
-      ? short
-      : [h("span", { class: "mx" }, short), h("span", { class: "mn" }, least)];
+  const shown = least === short ? short : roomy(short, least);
   const isFine = mark !== "amber";
   return h(
     "span",
     { class: "s", "aria-live": isFine ? "off" : null },
     mark && dot(mark),
-    room.big
-      ? full
-      : short === full
-        ? shown
-        : [
-            h("span", { "aria-hidden": "true" }, shown),
-            h("span", { class: "sr" }, full),
-          ],
+    room.big ? full : short === full ? shown : heard(shown, full),
   );
 }
 

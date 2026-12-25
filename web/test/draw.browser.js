@@ -153,7 +153,8 @@ for (const { width, text } of SWEEP.sizes) {
 
 /** In the page: the faults of all flights at one width and text size. */
 async function sweep([{ width, text }, every, reads]) {
-  const { faultsOf, pointNames } = await import("./test/faults.js");
+  const { faultsOf, hasSpareLine, pointNames } =
+    await import("./test/faults.js");
   const { mount, el, flights } = window;
   document.documentElement.style.fontSize = `${text}px`;
   el.style.width = `${width}px`;
@@ -170,8 +171,12 @@ async function sweep([{ width, text }, every, reads]) {
   for (const [name, flight] of Object.entries(flights)) {
     const adds = () => document.createElement("span");
     const view = mount(el, flight, { still: true, touch, adds });
+    // Of the questions with one line of keys.
+    const alike = new Set();
+    let isSpare = false;
     for (const asked of flight.questions) {
       const heights = new Set();
+      let spares = true;
       const names = new Map();
       const all = flight.choices(asked, {});
       // Else the planned one, and those with the most and the least of all.
@@ -185,6 +190,7 @@ async function sweep([{ width, text }, every, reads]) {
         view.update({ question: asked, picks });
         look(shown, {}, where);
         heights.add(Math.round(view.height));
+        spares &&= hasSpareLine(el);
         const way = choice.points.map(({ id, nm }) => `${id} ${nm}`).join();
         const named = pointNames(el, choice).join(" ");
         if ((names.get(way) ?? named) !== named) {
@@ -203,6 +209,16 @@ async function sweep([{ width, text }, every, reads]) {
       if (heights.size > 1) {
         faults.add(`${name}, ${width} px: a pick moves the page`);
       }
+      const tops = [...el.querySelectorAll(".fd-option .fd-area")].map((area) =>
+        area.getAttribute("y"),
+      );
+      if (new Set(tops).size === 1) {
+        alike.add(Math.round(view.height));
+        isSpare ||= spares;
+      }
+    }
+    if (isSpare && alike.size > 1) {
+      faults.add(`${name}, ${width} px: a spare line, and the page moves`);
     }
     view.destroy();
   }
@@ -343,6 +359,32 @@ browserTest("keys pick and read out", PC, async ({ page, url }) => {
   assert.equal(await value(), start);
 });
 
+browserTest(
+  "keys, rows, clock and readout have their times in one form",
+  PC,
+  async ({ page, url }) => {
+    for (const width of [NARROW, WIDE]) {
+      await draw(page, url, "hours", { width });
+      for (const asked of ["altitude", "power", "aircraft"]) {
+        await page.evaluate(
+          (question) => window.view.update({ question }),
+          asked,
+        );
+        await page.locator(".fd-plot").press("End");
+        const words = await texts(page, ".fd svg text");
+        const times = words.filter((text) => /\d (min|h)\b/.test(text));
+        assert.ok(times.length > 3, String(times));
+        assert.deepEqual(
+          // Less than an hour isn't in hours, e.g. until the top of climb.
+          times.filter((text) => /(?<!h )\b([6-9]\d|\d{3}) min/.test(text)),
+          [],
+          `${asked} at ${width} px`,
+        );
+      }
+    }
+  },
+);
+
 browserTest("keys in several lines", PHONE, async ({ page, url }) => {
   await draw(page, url, "profiles", { width: NARROW, question: "power" });
   const places = await page.evaluate(() =>
@@ -446,7 +488,7 @@ browserTest("the sky says what a flight does", PC, async ({ page, url }) => {
   const { all } = await words("steps");
   assert.deepEqual(like(all, /^(Last|De|Down)/), [
     "Descend 4 NM before EDQN",
-    "Down to 3,500 ft at 70 min",
+    "Down to 3,500 ft at 1 h 10 min",
   ]);
   // Only where a descent is one.
   assert.deepEqual(like((await words("low")).all, /EDFE$/), [

@@ -19,6 +19,7 @@ import {
 import { crosses, meets, spread } from "../draw/geometry.js";
 import {
   differenceText,
+  isInHours,
   sceneOf,
   spokenChoice,
   warningsOf,
@@ -69,9 +70,11 @@ test("figures in words", () => {
   assert.equal(altitudeText(4500, "ft"), "4,500 ft");
   assert.equal(altitudeText(9000, "FL"), "FL90");
   assert.equal(aboutFeet(4099), "about 4,000 ft");
-  assert.equal(clock(99), "99 min");
-  assert.equal(clock(105), "1 h 45 min");
-  assert.equal(shortClock(604), "10 h 04");
+  assert.equal(clock(59, true), "59 min");
+  assert.equal(clock(60, true), "1 h 00 min");
+  assert.equal(clock(105, true), "1 h 45 min");
+  assert.equal(clock(98, false), "98 min");
+  assert.equal(shortClock(604, true), "10 h 04");
 });
 
 test("points without a name", () => {
@@ -167,7 +170,7 @@ test("the sentence says what follows from the figures", () => {
         "12 NM, 11.1 L and 8 min more than planned",
     ],
     [vfr, "aircraft", {}, "D-EXXX: 8.1 L and 1 min less than D-EYYY"],
-    [steps, "altitude", {}, "2,500 to 7,500 ft: 22.8 to 25.0 L, 79 min"],
+    [steps, "altitude", {}, "2,500 to 7,500 ft: 22.8 to 25.0 L, 1 h 19 min"],
     [two, "route", {}, "via SGB: 12 NM and 1.4 L less than via KOBLN"],
     [many, "aircraft", {}, "3 aircraft: 13.1 to 22.0 L, 41 to 42 min"],
     [long, "altitude", {}, "Little difference: 1.0 L and 4 min at most"],
@@ -554,6 +557,36 @@ test("a choice with two faults tells of both, however little room it has", () =>
   ]);
 });
 
+test("the times of a flight have one form", () => {
+  const { hours } = FLIGHTS;
+  /** Whether those of choices of so many minutes are in hours. */
+  const areInHours = (minutes, simbrief = null) =>
+    isInHours(
+      {
+        questions: ["altitude"],
+        choices: () => minutes.map((each) => ({ minutes: each })),
+        routes: [{ simbrief: simbrief && { minutes: simbrief } }],
+      },
+      {},
+    );
+  assert.ok(areInHours([61, 60, 104], 77));
+  assert.ok(!areInHours([58, 104]), "none is 0 h 58");
+  assert.ok(!areInHours([61, 104], 58), "nor SimBrief's");
+  assert.ok(!areInHours([null]), "of an unknown aircraft");
+
+  for (const question of hours.questions) {
+    const scene = sceneOf(hours, question, {});
+    const all = [
+      sentence(hours, question),
+      ...scene.list.map((one) => spokenChoice(scene, one, "L")),
+    ];
+    for (const words of all) {
+      assert.doesNotMatch(words, /(?<!h )\b\d\d+ min(?! more| less)/);
+    }
+  }
+  assert.match(sentence(hours, "altitude"), /, 1 h 39 to 1 h 40 min$/);
+});
+
 test("without any fuel at the takeoff, or without knowing of it", () => {
   const { taxied, untold } = EXTREMES;
   assert.equal(
@@ -636,11 +669,12 @@ test("differences are of the figures shown", () => {
 });
 
 test("the clock has few figures, however long the flight", () => {
-  for (const span of [4, 11, 41, 99, 101, 149, 260, 480]) {
-    const figures = span / clockStep({ form: "rows", span });
+  for (const span of [4, 11, 41, 62, 99, 101, 149, 260, 480]) {
+    const figures =
+      span / clockStep({ form: "rows", span, inHours: span >= 60 });
     assert.ok(figures >= 1.6 && figures <= 10, `${span} min: ${figures}`);
   }
-  assert.equal(clockStep({ form: "blank", span: 74 }), 20);
+  assert.equal(clockStep({ form: "blank", span: 74, inHours: false }), 20);
 });
 
 test("lines and boxes that touch", () => {

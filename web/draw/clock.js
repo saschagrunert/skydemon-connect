@@ -58,7 +58,7 @@ export function setClock(places, last, isBare) {
 function clockFace(places, step, every, last) {
   const { frame } = places;
   const blank = frame.form === "blank";
-  const unit = blank ? " NM" : step < 30 ? " min" : "";
+  const unit = blank ? " NM" : frame.inHours ? "" : " min";
   const y = frame.axis - 10;
   /** @type {{ at: number, words: string, box: WordBox }[]} */
   const figures = [];
@@ -132,16 +132,16 @@ const hours = (minutes) =>
 /**
  * How many minutes, or NM, lie between two figures of the clock at least.
  *
- * @param {Frame} frame
+ * @param {Pick<Frame, "form" | "span" | "inHours">} frame
  */
-export function clockStep({ form, span }) {
+export function clockStep({ form, span, inHours }) {
   if (form === "blank") {
     return [1, 2, 5, 10, 20, 50, 100].find((step) => span / step <= 6) ?? 200;
   }
   if (span <= 20) {
     return span <= 5 ? 1 : span <= 9 ? 2 : 5;
   }
-  return span <= 100 ? 10 : span <= 150 ? 30 : 60;
+  return span <= 100 && !inHours ? 10 : span <= 150 ? 30 : 60;
 }
 
 /**
@@ -158,7 +158,7 @@ function axisElements(frame, long, figures, last) {
   const step = clockStep(frame);
   // On a long flight a tick every ten minutes, as far as they stand apart.
   const tick =
-    frame.form !== "blank" && span > 100
+    frame.form !== "blank" && step > 10
       ? ([10, 30].find((minutes) => minutes * scaleX >= 5) ?? step)
       : step;
   const y = Math.round(frame.axis);

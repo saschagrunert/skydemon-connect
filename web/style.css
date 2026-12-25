@@ -239,7 +239,7 @@ h1:focus {
    widths below. */
 .mn,
 .far,
-.mid,
+.long,
 .src,
 .sl,
 .mins {
@@ -310,12 +310,6 @@ h1:focus {
 
 .btn.main small {
   color: #fff;
-}
-
-.btn.save {
-  flex: none;
-  padding: 5px 14px;
-  white-space: nowrap;
 }
 
 .btn .ok {
@@ -485,23 +479,23 @@ main {
   padding: 0 var(--pad) 32px;
 }
 
+/* One row on every page: the tabs, which never move, and beside them what
+   there is to do, one or two alike. What has no room, e.g. of a very large
+   text, and what was done stand above it. */
 .bar {
   position: sticky;
   z-index: 5;
   bottom: 0;
-  display: grid;
+  display: flex;
+  flex-wrap: wrap-reverse;
   gap: 8px;
   padding: 7px var(--pad) calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
   background: var(--raised);
 }
 
-:root:has(.bar .btn) {
-  --bar: 7.75rem;
-}
-
 :root:has(.bar .done) {
-  --bar: 13rem;
+  --bar: 9.5rem;
 }
 
 /* What the bar holds is never below it. */
@@ -510,13 +504,36 @@ main {
 }
 
 .acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: contents;
 }
 
-.acts:empty {
-  display: none;
+.bar .done {
+  order: 1;
+}
+
+.bar .tabs {
+  flex: 0 0 7.5rem;
+}
+
+.bar .tab {
+  min-height: 44px;
+}
+
+.bar .btn {
+  padding: 3px;
+}
+
+.bar .tab,
+.bar .btn {
+  font-size: var(--t5);
+}
+
+/* A name as long as the pilot likes it leaves the bar as high as it is. */
+.bar small {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The shape of the drawing's switch, see .fd-questions in draw.css: the
@@ -552,7 +569,24 @@ main {
   color: var(--ink);
 }
 
-/* What was done, in the place of its button. */
+/* A phone's tabs are as wide as their words need, and each of two buttons
+   has a short name beside the other. With a very large text each has a row
+   of its own, see below. */
+@media (min-width: 17.01em) and (max-width: 44.99em) {
+  .bar .tab {
+    flex: auto;
+  }
+
+  .bar:has(.btn + .btn) .fl {
+    display: none;
+  }
+
+  .bar:has(.btn + .btn) .sl {
+    display: inline;
+  }
+}
+
+/* What was done, above the button that comes next. */
 .done {
   flex: 1 0 100%;
   font-size: var(--t5);
@@ -565,13 +599,16 @@ main {
   gap: 8px;
 }
 
+.done .mid {
+  color: var(--pale);
+}
+
 .done .next {
   display: block;
   color: var(--pale);
 }
 
-.done .file {
-  display: inline-block;
+.done .called {
   color: var(--ink);
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -580,17 +617,6 @@ main {
 .done .again {
   justify-content: flex-end;
   margin: -13px 0 -13px auto;
-}
-
-/* Two things to do fit beside each other: the route is above anyway. */
-.acts:has(.quiet) .btn {
-  padding: 5px 4px;
-  font-size: var(--t5);
-}
-
-.acts:has(.quiet) .who,
-.acts:has(.quiet) .ac {
-  display: none;
 }
 
 /* What went wrong, and what the page waits for. */
@@ -2157,143 +2183,12 @@ noscript p {
   margin-top: 8px;
 }
 
-/* ---- A phone whose browser leaves little height, see watchHeight: the
-   tabs and the buttons in one row, so that the drawing stays free */
-@media (min-width: 17.01em) {
-  .low.at-plan .bar:not(:has(.done, [data-do="craft-file"])) {
-    display: flex;
-    align-items: center;
-  }
-
-  .low.at-plan .bar:not(:has(.done, [data-do="craft-file"])) .acts {
-    flex: 1;
-    flex-wrap: nowrap;
-    order: 1;
-  }
-
-  .low.at-plan .bar:not(:has(.done, [data-do="craft-file"])) .tabs {
-    flex: 0 0 8.25rem;
-  }
-
-  .low.at-plan .acts .btn {
-    padding: 5px 6px;
-    font-size: var(--t5);
-  }
-
-  .low .bar .tab {
-    font-size: var(--t5);
-  }
-
-  .low .acts:has(.save) .who {
-    display: none;
-  }
-
-  .low.at-plan .acts .quiet {
-    flex: 0 0 4.5rem;
-  }
-
-  .low.at-plan .acts .quiet:has(.sl) {
-    flex-basis: 5.25rem;
-  }
-
-  .low.at-plan .acts .file ~ .quiet {
-    flex: 1;
-  }
-
-  /* Where a saved file is, as wide as the button was before. */
-  .low.at-plan .acts .quiet:has(.ok) {
-    flex-basis: 4.5rem;
-    padding-inline: 2px;
-    font-size: 0.75rem;
-    font-weight: 400;
-  }
-
-  .low.at-plan .acts .quiet .fl,
-  .low.at-plan .acts .save .fl,
-  .low.at-plan .acts .quiet:has(.ok) small {
-    display: none;
-  }
-
-  .low.at-plan .acts .quiet .sl {
-    display: inline;
-  }
-}
-
-/* An altitude and an aircraft in one line, where there is room. */
-@media (min-width: 26.8em) {
-  .low.at-plan .acts .quiet:has(small .nb ~ .nb) {
-    flex-basis: auto;
-  }
-}
-
-@media (min-width: 17.01em) and (max-width: 23.7em) {
-  .low .acts .who {
-    display: none;
-  }
-
-  .low.at-plan .bar:has(.btn + .btn):not(:has(.done, [data-do="craft-file"])) {
-    gap: 8px;
-  }
-
-  .low.at-plan
-    .bar:has(.btn + .btn):not(:has(.done, [data-do="craft-file"]))
-    .tabs {
-    flex: none;
-  }
-
-  .low.at-plan
-    .bar:has(.btn + .btn):not(:has(.done, [data-do="craft-file"]))
-    .tab {
-    flex: none;
-    padding: 0 7px;
-  }
-
-  .low.at-plan .acts .btn + .btn {
-    padding: 5px 7px;
-  }
-
-  .low.at-plan .acts:not(:has(.done)) .btn.main:has(+ .btn) {
-    padding: 5px 2px;
-    white-space: nowrap;
-  }
-}
-
-@media (min-width: 17.01em) and (max-width: 22.4em) {
-  .low.at-plan .bar.bar:has(.btn + .btn) {
-    display: grid;
-  }
-
-  .low.at-plan .bar.bar:has(.btn + .btn) .acts {
-    order: 0;
-  }
-
-  .low.at-plan .bar.bar:has(.btn + .btn) .tabs {
-    flex: none;
-  }
-
-  .low.at-plan .bar.bar:has(.btn + .btn) .tab {
-    flex: 1;
-  }
-
-  .low.at-plan .acts .btn + .btn.quiet {
-    flex: 1 1 0;
-  }
-}
-
-/* ---- An upright tablet: one row for the bar, the answers beside the name */
+/* ---- An upright tablet: the answers beside the name */
 @media (min-width: 45em) {
   :root {
     --t1: 2.75rem;
     --t3: 1.25rem;
     --pad: 32px;
-  }
-
-  :root:has(.bar .btn) {
-    --bar: 4.5rem;
-  }
-
-  :root:has(.bar .done) {
-    --bar: 7.25rem;
   }
 
   .told {
@@ -2405,75 +2300,27 @@ noscript p {
   }
 
   .bar {
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    min-height: 65px;
+    gap: 8px 16px;
   }
 
   .bar .tabs {
-    flex: 0 0 12.5rem;
-    order: -1;
+    flex-basis: 12.5rem;
+    margin-right: auto;
   }
 
-  .bar .acts {
-    flex: 1;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: flex-end;
-  }
-
+  /* As wide as its words, but for the main one, or as there is room. */
   .bar .btn {
-    flex: 0 1 auto;
-    padding: 5px 16px;
+    max-width: max-content;
+    padding: 3px 16px;
   }
 
   .bar .btn.main {
-    flex: 0 1 18.75rem;
+    max-width: 18.75rem;
   }
 
-  .bar .btn:not(.main) {
-    flex-shrink: 0;
-  }
-
-  .bar .done {
-    flex: 1;
-    margin-right: 16px;
-    font-size: var(--t6);
-  }
-
-  .bar .done ~ .btn {
-    flex: 0 0 auto;
-  }
-
-  .bar .done ~ .btn small {
-    display: none;
-  }
-
-  .bar .done ~ .btn.quiet small {
-    display: block;
-  }
-
-  .long {
-    display: none;
-  }
-
-  .mid {
-    display: inline;
-  }
-
-  .done .mid {
-    color: var(--pale);
-  }
-
-  .acts:has(.quiet) .btn {
-    padding: 5px 16px;
+  .bar .tab,
+  .bar .btn {
     font-size: var(--t4);
-  }
-
-  .acts:has(.quiet) .who,
-  .acts:has(.quiet) .ac {
-    display: inline;
   }
 
   /* The ways in are a column in the middle, whose top stays where it is
@@ -2561,9 +2408,8 @@ noscript p {
   }
 }
 
-/* A narrow tablet has no room for what was done beside the buttons with
-   what they are about, and the narrowest beside none. With less between the
-   answers the way back to the plan stands beside the aircraft. */
+/* With less between the answers the way back to the plan stands beside the
+   aircraft on a narrow tablet. */
 @media (min-width: 45em) and (max-width: 50em) {
   .head {
     column-gap: 16px;
@@ -2573,49 +2419,8 @@ noscript p {
     padding-right: 18px;
   }
 
-  .acts:has(.quiet) .who,
   .craft:has([data-do="undo"]) .model {
     display: none;
-  }
-
-  .bar:has(.done) {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .bar .acts:has(.done) {
-    display: contents;
-  }
-
-  .bar:has(.done) .tabs {
-    margin-right: auto;
-  }
-
-  .bar .done {
-    flex: 1 0 100%;
-    order: -2;
-    margin-right: 0;
-  }
-}
-
-@media (min-width: 50.01em) and (max-width: 56em) {
-  .bar:has(.done):has(.quiet, [data-do="craft-file"]) {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .bar .acts:has(.done):has(.quiet, [data-do="craft-file"]) {
-    display: contents;
-  }
-
-  .bar:has(.done):has(.quiet, [data-do="craft-file"]) .tabs {
-    margin-right: auto;
-  }
-
-  .bar:has(.quiet, [data-do="craft-file"]) .done {
-    flex: 1 0 100%;
-    order: -2;
-    margin-right: 0;
   }
 }
 
@@ -3030,7 +2835,18 @@ noscript p {
   }
 }
 
-/* ---- Small phones: the two large sizes are smaller, the rest stays */
+/* ---- Small phones: fewer words */
+@media (max-width: 24.2em) {
+  .mx {
+    display: none;
+  }
+
+  .mn {
+    display: inline;
+  }
+}
+
+/* ---- Smaller ones: the two large sizes are smaller, the rest stays */
 @media (max-width: 23.7em) {
   :root {
     --t1: 2rem;
@@ -3044,14 +2860,6 @@ noscript p {
   .only {
     padding: 1px 6px;
   }
-
-  .mx {
-    display: none;
-  }
-
-  .mn {
-    display: inline;
-  }
 }
 
 @media (max-width: 21.8em) {
@@ -3063,6 +2871,23 @@ noscript p {
   .from {
     font-size: var(--t6);
     line-height: 1.25;
+  }
+
+  .bar .who {
+    display: none;
+  }
+
+  .bar .tabs {
+    flex-basis: 7.25rem;
+  }
+
+  .bar .btn {
+    padding-inline: 2px;
+  }
+
+  .bar .tab,
+  .bar .btn {
+    font-size: var(--t6);
   }
 
   .nums,
@@ -3119,6 +2944,13 @@ noscript p {
   }
 }
 
+/* A larger text: what no longer fits beside the tabs stands above them. */
+@media (max-width: 19.9em) {
+  .bar .btn {
+    flex-basis: max-content;
+  }
+}
+
 /* ---- Very large text on a small screen: one thing below the other */
 @media (max-width: 17em) {
   :root {
@@ -3136,23 +2968,30 @@ noscript p {
 
   .bar {
     position: static;
+    flex-wrap: wrap;
   }
 
-  .acts,
+  .bar .done {
+    order: 0;
+  }
+
+  .bar .tabs,
+  .bar .btn {
+    flex: 1 0 100%;
+  }
+
+  .bar .tab,
+  .bar .btn {
+    font-size: var(--t5);
+  }
+
+  .bar small {
+    white-space: normal;
+  }
+
   .name {
     flex-wrap: wrap;
     gap: 0 16px;
-  }
-
-  .acts {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .bar .btn,
-  .done {
-    flex: none;
-    width: 100%;
   }
 
   .card {

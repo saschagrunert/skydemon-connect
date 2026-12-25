@@ -10,12 +10,22 @@
 import { mountCorners } from "../draw/balance.js";
 import { limitsPart } from "./balance.js";
 import { alone, isEmpty, sideBySide } from "./compare.js";
-import { copyCount, copyPanel } from "./copy.js";
+import { copyPanel } from "./copy.js";
 import { h } from "./dom.js";
 import { OPEN_FILES } from "./files.js";
 import { AIRCRAFT_FOLDER, craftFile } from "./handover.js";
 import { highest, knownOf, mini } from "./mini.js";
-import { button, fileButton, fileLink, link, nb } from "./parts.js";
+import {
+  across,
+  button,
+  fileButton,
+  fileLink,
+  forms,
+  heard,
+  link,
+  nb,
+  roomy,
+} from "./parts.js";
 import { flightOf } from "./picks.js";
 import { importLatest } from "./simbrief.js";
 import { starterPanel } from "./starter.js";
@@ -468,20 +478,37 @@ function waysAcross(app, page) {
     const now = craft && pageOf(app, craft);
     return now ? panel(app, now) : null;
   };
+  const values = `${counted(page.copy.length, "value")} to copy`;
+  const starter = "a starter aircraft";
   return [
     page.skydemon &&
       button(
         "to-simbrief",
-        "To SimBrief",
+        forms("To SimBrief", across("SimBrief")),
         () => app.sheet("To SimBrief", again(copyPanel)),
-        { main: true, small: copyCount(page) },
+        {
+          main: true,
+          small: forms(values, heard(`${page.copy.length} to copy`, values)),
+        },
       ),
     canStart(page) &&
       button(
         "to-skydemon",
-        "To SkyDemon",
+        forms("To SkyDemon", across("SkyDemon")),
         () => app.sheet("To SkyDemon", again(starterPanel)),
-        { main: !page.skydemon, small: "a starter aircraft" },
+        {
+          main: !page.skydemon,
+          small: forms(
+            starter,
+            heard(
+              [
+                h("span", { class: "who" }, roomy("starter ", "new ")),
+                "aircraft",
+              ],
+              starter,
+            ),
+          ),
+        },
       ),
   ];
 }

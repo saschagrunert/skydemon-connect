@@ -16,15 +16,16 @@ import { clock, distance, fuel as fuelText, tenth } from "./text.js";
  * @param {Fuel} fuel
  * @param {string} craft what to call the aircraft
  * @param {string} change what to do where it is short, "" where that is said
+ * @param {boolean} inHours whether the flight's times are, see isInHours
  */
-export const fuelCard = (plan, fuel, craft, change) =>
+export const fuelCard = (plan, fuel, craft, change, inHours) =>
   h(
     "section",
     { class: "card oil" },
     h("h2", null, "Fuel"),
     bar(fuel),
     h("ul", { class: "rows three" }, rows(fuel)),
-    fuel.empty && emptyLine(plan, fuel, fuel.empty),
+    fuel.empty && emptyLine(plan, fuel, fuel.empty, inHours),
     fuel.left < 0 && change && h("p", { class: "fine" }, change),
     h("p", { class: "fine" }, tanksWords(fuel, craft)),
   );
@@ -120,15 +121,16 @@ function rows(fuel) {
  * @param {Plan} plan
  * @param {Fuel} fuel
  * @param {NonNullable<Fuel["empty"]>} empty
+ * @param {boolean} inHours
  */
-const emptyLine = ({ points }, { usable, taxi }, { min, toGo }) =>
+const emptyLine = ({ points }, { usable, taxi }, { min, toGo }, inHours) =>
   h(
     "p",
     { class: "fine look" },
     dot(),
     usable <= taxi
       ? "Empty at the takeoff."
-      : `Empty after ${clock(min)}, ${distance(toGo)} before ` +
+      : `Empty after ${clock(min, inHours)}, ${distance(toGo)} before ` +
           `${pointText(points[points.length - 1])}.`,
   );
 

@@ -265,7 +265,7 @@ browserTest(
     assert.equal(await headline(page).innerText(), "EDFE-EDKB");
     assert.match(
       await textOf(page.locator(".both")),
-      /^Both: 8\d min, 4\d\.\d L used with taxi, 2\d\.\d L left without refuelling$/,
+      /^Both: 1 h 2\d min, 4\d\.\d L used with taxi, 2\d\.\d L left without refuelling$/,
     );
     await page.locator(".leg").first().click();
     assert.equal(await headline(page).innerText(), "EDKB-EDFE");
@@ -708,6 +708,49 @@ browserTest(
 );
 
 browserTest(
+  "the time above the drawing has the form of those in it",
+  PC,
+  async ({ page, url }) => {
+    // From further west.
+    const far = (text) => text.replace("E0070950.15", "E0042000.00");
+    await fly(page, url, await changed(THERE, far));
+    const above = async () =>
+      (await textOf(page.locator(".nums .v").first())).trim();
+    const picked = page.locator('.hero [aria-checked="true"]').last();
+    for (const question of ["Altitude", "Power"]) {
+      await page.locator(".fd-questions").getByText(question).click();
+      const time = await above();
+      assert.match(time, /^1 h 3\d min$/);
+      const label = await picked.getAttribute("aria-label");
+      assert.ok(label.includes(`, ${time}, `), label);
+    }
+  },
+);
+
+// The page has 39 min for the plan as it is, and more than an hour from
+// further west.
+for (const [form, west, own, time] of [
+  ["minutes", "7.163931", "SimBrief plans 97 min", /^Time 39 min/],
+  ["hours", "4.700000", "SimBrief plans 1 h 37 min", /^Time 1 h \d\d min/],
+]) {
+  browserTest(
+    `SimBrief's own time is in ${form} where the page's are`,
+    PC,
+    async ({ page, url }) => {
+      const { body } = await answerOf(PLAN);
+      const plan = JSON.parse(body.toString().replace("7.163931", west));
+      plan.times.est_time_enroute = String(97 * 60);
+      const buffer = Buffer.from(JSON.stringify(plan));
+      await page.goto(url);
+      await open(page, { name: "plan.json", mimeType: "", buffer }, DA40);
+      await page.locator(".only").waitFor();
+      assert.match(await answers(page), time);
+      assert.ok((await textOf(page.locator(".its"))).startsWith(own), own);
+    },
+  );
+}
+
+browserTest(
   "too much weight and too little fuel are said wherever they count",
   PC,
   async ({ page, url }) => {
@@ -919,7 +962,7 @@ browserTest(
     const chooser = page.waitForEvent("filechooser");
     await tap(page, "craft-file");
     await (await chooser).setFiles(await exampleFile(DA40));
-    await save.getByText("D-EXXX").waitFor();
+    await save.getByText("D-EXXX", { exact: true }).waitFor();
     assert.equal(await page.locator(".done").count(), 0);
     const whole = await savedBy(page, () => save.click());
     assert.match(whole.text, /<Aircraft /);
@@ -996,19 +1039,19 @@ browserTest(
     await fly(page, url, THERE);
     await row(page, "6,500 ft").click();
     await savedBy(page, () => tap(page, "new-file"));
-    await act(page, "new-file").getByText("tap it in Downloads").waitFor();
+    await act(page, "new-file")
+      .getByText(/^in Downloads$/)
+      .waitFor();
 
     await tap(page, "another");
     await tap(page, "import");
     await importAs(page, "pilot");
     await savedBy(page, () => tap(page, "save-file"));
-    await page
-      .locator(".done")
-      .getByText("Tap it in Downloads and choose SkyDemon: ")
-      .waitFor();
+    await page.locator(".done").getByText("Open it in Downloads:").waitFor();
+    assert.match(await textOf(page.locator(".done .next")), /, with SkyDemon$/);
     // Its name can be copied, other than the words of a button for files.
     const selects = await page
-      .locator(".done .file")
+      .locator(".done .called")
       .evaluate((name) => getComputedStyle(name).webkitUserSelect);
     assert.notEqual(selects, "none");
   },

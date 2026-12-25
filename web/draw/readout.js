@@ -63,7 +63,9 @@ export function readingAt(frame, flight, pick, shape, x, exact) {
     y: frame.y(place.ft),
     at,
     words: [
-      name ? rich`${name} ${bold(shortClock(minutes))}` : bold(clock(minutes)),
+      name
+        ? rich`${name} ${bold(shortClock(minutes, frame.inHours))}`
+        : bold(clock(minutes, frame.inHours)),
       bold(altitude),
       fuelWords(left, place.burned, flight.fuelUnit),
       rich`${bold(`${Math.round(toGo)} NM`)} to go`,
@@ -195,7 +197,7 @@ function widestReading(frame, flight, pick) {
   );
   const [first, last] = fuels.map((words) => widthOf(words, 13));
   return [
-    rich`${name} ${bold(shortClock(Math.round(frame.span)))}`,
+    rich`${name} ${bold(shortClock(Math.round(frame.span), frame.inHours))}`,
     bold(altitudeText(frame.top, "ft")),
     fuels[last > first ? 1 : 0],
     toGo,

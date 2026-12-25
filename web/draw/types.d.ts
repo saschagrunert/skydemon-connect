@@ -122,6 +122,8 @@ export interface Scene {
   others: Choice[];
   /** See DrawnFlight.windOf. */
   windOf: string | null;
+  /** Whether the flight's times are in hours, see isInHours. */
+  inHours: boolean;
 }
 
 /**
@@ -145,6 +147,8 @@ export interface Frame {
   right: number;
   /** The minutes across, or NM where the aircraft isn't known. */
   span: number;
+  /** Scene.inHours. */
+  inHours: boolean;
   /** px a minute, or a NM. */
   scaleX: number;
   /** px a foot, above base, how high the fields stand over their clock. */

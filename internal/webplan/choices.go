@@ -393,12 +393,9 @@ func leftNote(s *sums) []string {
 	return []string{fuel + long + word, fuel + short + word, short + word}
 }
 
-// shortMinutes is up to where a time is in minutes alone.
-const shortMinutes = 100
-
-// timeTexts are a time as "95 min", twice, or as "3 h 26 min" and "3 h 26".
+// timeTexts are a time as "45 min", twice, or as "3 h 26 min" and "3 h 26".
 func timeTexts(minutes int) (string, string) {
-	if minutes < shortMinutes {
+	if minutes < minutesPerHour {
 		text := strconv.Itoa(minutes) + " min"
 
 		return text, text

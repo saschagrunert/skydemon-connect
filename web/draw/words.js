@@ -84,26 +84,29 @@ export const levelText = ({ levels, levelUnits }, ft) =>
 export const aboutFeet = (ft) =>
   `about ${number(Math.floor(ft / 100) * 100)} ft`;
 
-/** From how many minutes on a time is in hours. */
-export const IN_HOURS = 100;
+/** The minutes of an hour: less is never in hours. */
+export const HOUR = 60;
 
 /**
  * Minutes, e.g. "41 min" or "1 h 45 min".
  *
  * @param {number} minutes
+ * @param {boolean} inHours of a time of a flight, whether its times are in
+ *   hours, see isInHours, else true
  */
-export const clock = (minutes) =>
-  minutes < IN_HOURS ? `${minutes} min` : `${shortClock(minutes)} min`;
+export const clock = (minutes, inHours) =>
+  shortClock(minutes, inHours) + (inHours && minutes >= HOUR ? " min" : "");
 
 /**
  * Minutes where there is little room, e.g. "41 min" or "1 h 45".
  *
  * @param {number} minutes
+ * @param {boolean} inHours as of clock
  */
-export const shortClock = (minutes) =>
-  minutes < IN_HOURS
-    ? `${minutes} min`
-    : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+export const shortClock = (minutes, inHours) =>
+  inHours && minutes >= HOUR
+    ? `${Math.floor(minutes / HOUR)} h ${String(minutes % HOUR).padStart(2, "0")}`
+    : `${minutes} min`;
 
 /**
  * A point within a sentence, e.g. "EDFE", or, of one nobody knows a name

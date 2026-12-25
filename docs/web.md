@@ -153,6 +153,9 @@ as right as they are. It is no replacement for the aircraft's own handbook.
   what you picked, and **Save for SkyDemon** saves it as a file. It is a
   new one: your own file stays as it is.
 
+Where a phone has both ways side by side, they are called **To SimBrief**
+and **To SkyDemon** or **Save file**.
+
 ## Aircraft
 
 **Aircraft** shows what SkyDemon has for an aircraft beside what SimBrief
