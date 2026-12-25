@@ -595,14 +595,16 @@ routes on.
    folder.
 3. Open SkyDemon, and check and complete the aircraft in its aircraft
    setup, from the handbook, before you plan with it: above all the
-   lever arms and the envelope, which MSFS doesn't know, and its climb
-   and descent. Those are made up, as of a light piston aircraft, and
-   count in the time and the fuel planned: far too much for a turboprop
-   or a jet.
+   lever arms and the envelope, which MSFS doesn't know, the service
+   ceiling, above which no climb is counted, and the climb and descent.
+   Those two are made up by the kind of engine, slow and thirsty, and
+   count in the time and the fuel planned: meant to be rather too much
+   than too little.
 
 Fly the aircraft first, and its cruise is the one
 [measured in your flights](#the-flight-summed-up), as the page says,
-instead of MSFS's own estimate.
+instead of MSFS's own estimate. That is of one altitude, mostly high up:
+a turboprop or a jet flown lower burns more than planned by it.
 
 With a SimBrief user set up in **Settings…**, the equipment comes from
 your latest SimBrief plan, where that is of this aircraft. Where no file
