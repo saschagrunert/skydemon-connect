@@ -96,7 +96,7 @@ function tooFine(value, at) {
       ? []
       : [`${at}: ${value}`];
   }
-  const fine = ["path", "otherPerUnit", "lat", "lon"];
+  const fine = ["path", "at", "otherPerUnit", "lat", "lon"];
   return typeof value !== "object" || value === null
     ? []
     : Object.entries(value)
@@ -258,9 +258,9 @@ function checkBalance({ balance, flown, weight }, said) {
 const isKnown = (flight, picks) => flight.known || picks.aircraft !== undefined;
 
 /** The rows of a question with the other picks, one of them the planned. */
-function rowsOf(desk, flight, question, picks) {
+function rowsOf(desk, flight, question, picks, air = null) {
   const said = `${flight.title}, ${question} of ${JSON.stringify(picks)}`;
-  const arg = { flight: flight.id, question, picks };
+  const arg = { flight: flight.id, question, picks, air };
   const { choices } = desk.ask("choices", arg);
   // Without its own aircraft a flight has no power until another is picked,
   // of which none is the planned one.
@@ -277,6 +277,7 @@ function rowsOf(desk, flight, question, picks) {
   }
   for (const row of choices) {
     checkRow(row, known, `${said}: ${row.name}`);
+    assert.equal(row.wind !== null, known && air !== null, said);
     // The drawing takes the same form of all.
     assert.equal(row.sub.length, choices[0].sub.length, said);
     assert.deepEqual(
@@ -289,9 +290,9 @@ function rowsOf(desk, flight, question, picks) {
 }
 
 /** The flight as picked, whose figures add up as they are shown. */
-function planOf(desk, flight, picks) {
+function planOf(desk, flight, picks, air = null) {
   const said = `${flight.title} ${JSON.stringify(picks)}`;
-  const plan = desk.ask("plan", { flight: flight.id, picks, now: NOW });
+  const plan = desk.ask("plan", { flight: flight.id, picks, air, now: NOW });
   const { flown, fuel, weight, points } = plan;
   const known = isKnown(flight, picks);
   checkRow(flown, known, said);
@@ -339,19 +340,25 @@ function planOf(desk, flight, picks) {
 }
 
 /** All picks a flight has, each question's with those of the ones before. */
-function* everyPick(desk, flight, picks = {}, questions = QUESTIONS) {
+function* everyPick(
+  desk,
+  flight,
+  picks = {},
+  questions = QUESTIONS,
+  air = null,
+) {
   const question = questions.at(-1);
   if (!question) {
     yield picks;
     return;
   }
   const others = questions.slice(0, -1);
-  const rows = rowsOf(desk, flight, question, picks);
+  const rows = rowsOf(desk, flight, question, picks, air);
   if (rows.length === 0) {
-    yield* everyPick(desk, flight, picks, others);
+    yield* everyPick(desk, flight, picks, others, air);
   }
   for (const { id } of rows) {
-    yield* everyPick(desk, flight, { ...picks, [question]: id }, others);
+    yield* everyPick(desk, flight, { ...picks, [question]: id }, others, air);
   }
 }
 
@@ -359,7 +366,7 @@ function* everyPick(desk, flight, picks = {}, questions = QUESTIONS) {
 function checkMade(desk, other, flight, plan, originals) {
   const { picks, flown } = plan;
   const said = `${flight.title} ${JSON.stringify(picks)}, made`;
-  const arg = { flight: flight.id, picks, now: NOW };
+  const arg = { flight: flight.id, picks, air: null, now: NOW };
   const { answer: made, bytes } = desk.call("skydemon", arg);
   assert.ok(made, said);
   assert.match(made.name, /^[^/\\:*?"<>|]+\.flightplan$/, said);
@@ -409,7 +416,7 @@ function checkMade(desk, other, flight, plan, originals) {
 /** The link to SimBrief's page: only what it says is in it, and a page. */
 function checkLink(desk, flight, picks) {
   const said = `${flight.title} ${JSON.stringify(picks)}, link`;
-  const arg = { flight: flight.id, picks, now: NOW };
+  const arg = { flight: flight.id, picks, air: null, now: NOW };
   const { url, left } = desk.ask("simbriefLink", arg);
   const link = new URL(url);
   assert.equal(link.origin, "https://dispatch.simbrief.com", said);
@@ -479,6 +486,19 @@ test("an answer that isn't as in planner.d.ts is seen", () => {
     [(flight) => (flight.planned = []), "planned: [] is no object"],
   ]) {
     assert.equal(wrongIn(change), `${at}.${wrong}`);
+  }
+  const asked = { departures: { t1: 5 }, url: null, why: null };
+  Object.assign(asked, { places: 0, have: null });
+  assert.deepEqual(contract.wrongIn("windsRequest", asked), []);
+  for (const [departures, wrong] of [
+    [{ t1: 5, t2: "6" }, '.t2: "6" is no number'],
+    [[5], ": [5] is no object"],
+    [null, ": null is no object"],
+  ]) {
+    assert.deepEqual(
+      contract.wrongIn("windsRequest", { ...asked, departures }),
+      [`windsRequest.departures${wrong}`],
+    );
   }
   assert.throws(() => new Contract("export type A = keyof B; declare"));
 });
@@ -593,7 +613,7 @@ test("a flight of an aircraft that isn't here", () => {
     for (const picks of everyPick(desk, flight)) {
       planOf(desk, flight, picks);
       checkLink(desk, flight, picks);
-      const arg = { flight: flight.id, picks, now: NOW };
+      const arg = { flight: flight.id, picks, air: null, now: NOW };
       const whole = picks.aircraft !== undefined;
       assert.equal(desk.ask("skydemon", arg).wholeAircraft, whole);
     }
@@ -622,7 +642,7 @@ test("trips", () => {
     const { list } = desk.open(name);
     for (const { id, flights } of list.trips) {
       count++;
-      const totals = desk.ask("trip", { trip: id, picks: {} });
+      const totals = desk.ask("trip", { trip: id, picks: {}, air: {} });
       assert.deepEqual(
         totals.flights.map(({ flight }) => flight),
         flights,
@@ -638,7 +658,7 @@ test("trips", () => {
       const [flight] = list.flights.filter((one) => one.id === flights[0]);
       for (const { id: altitude } of rowsOf(desk, flight, "altitude", {})) {
         const picks = { [flight.id]: { altitude } };
-        const other = desk.ask("trip", { trip: id, picks });
+        const other = desk.ask("trip", { trip: id, picks, air: {} });
         const plan = planOf(desk, flight, { altitude });
         assert.equal(other.flights[0].minutes, plan.flown.minutes);
       }
@@ -736,10 +756,139 @@ test("SimBrief is asked, and its answers are read", () => {
   assert.equal(desk.problem("simbriefAnswer", arg, page), "simbrief-refused");
 });
 
+/** A made-up answer of Open-Meteo to its address: one wind everywhere. */
+function forecastFor(address, from, kt) {
+  const asked = new URL(address).searchParams;
+  const list = (name) => asked.get(name).split(",");
+  const [first, last] = ["start_hour", "end_hour"].map(
+    (name) => Date.parse(`${asked.get(name)}Z`) / 1000,
+  );
+  const time = [];
+  for (let at = first; at <= last; at += 3600) {
+    time.push(at);
+  }
+  const units = { wind_speed: "kn", wind_direction: "°" };
+  const hourly = { time };
+  const hourly_units = { time: "unixtime" };
+  for (const name of list("hourly")) {
+    const [, what, hPa] = /^(.*)_(\d+)hPa$/.exec(name);
+    const metres = 8000 * Math.log(1013 / hPa);
+    const value = { wind_speed: kt, wind_direction: from }[what] ?? metres;
+    hourly[name] = time.map(() => value);
+    hourly_units[name] = units[what] ?? "m";
+  }
+  const longitudes = list("longitude").map(Number);
+  const all = list("latitude").map((latitude, i) => ({
+    latitude: Number(latitude),
+    longitude: longitudes[i],
+    hourly_units,
+    hourly,
+  }));
+  return new TextEncoder().encode(
+    JSON.stringify(all.length > 1 ? all : all[0]),
+  );
+}
+
+test("flights in the wind, with every pick", () => {
+  const desk = Desk.start();
+  desk.airports();
+  for (const name of [...AIRCRAFT, ...filesIn(EXAMPLE, ".flightplan")]) {
+    desk.open(name);
+  }
+  const { flights, trips } = desk.ask("list");
+  const [flight] = flights;
+  const arg = { flight: flight.id, departures: {}, now: NOW };
+  const asked = desk.ask("windsRequest", arg);
+  assert.equal(new URL(asked.url).origin, "https://api.open-meteo.com");
+  assert.deepEqual([asked.why, asked.have], [null, null]);
+  assert.deepEqual(
+    Object.keys(asked.departures).toSorted(),
+    trips[0].flights.toSorted(),
+  );
+
+  const read = (kt, got) =>
+    desk.ask(
+      "winds",
+      { url: asked.url, status: 200, got },
+      forecastFor(asked.url, 310, kt),
+    );
+  const airOf = ({ id }) =>
+    Object.fromEntries(
+      Object.entries(asked.departures).map(([one, departure]) => [
+        one,
+        { winds: id, departure },
+      ]),
+    );
+  const fresh = read(25, NOW);
+  assert.equal(fresh.places, asked.places);
+  assert.equal(desk.ask("windsRequest", arg).have, fresh.id);
+  const air = airOf(fresh);
+  // From the north-west: with the flight there, against the one back.
+  const isWith = ({ title }) => title === "EDKB-EDFE";
+  assert.deepEqual(flights.map(isWith).toSorted(), [false, true]);
+
+  for (const one of flights) {
+    for (const picks of everyPick(desk, one, {}, QUESTIONS, air[one.id])) {
+      const plan = planOf(desk, one, picks, air[one.id]);
+      const calm = planOf(desk, one, picks);
+      const said = `${one.title} ${JSON.stringify(picks)}`;
+      const { minutes, trip } = calm.flown;
+      assert.deepEqual(plan.still, { minutes, trip }, said);
+      assert.equal(calm.still, null, said);
+      const { tail, at } = plan.flown.wind;
+      const isFaster = plan.flown.minutes < minutes;
+      assert.equal(tail > 0, isWith(one), said);
+      assert.equal(isFaster, isWith(one), said);
+      assert.ok(at.length > 0 && at.length <= 40, said);
+      for (const [nm, , from, kt] of at) {
+        assert.ok(nm > 0 && nm < plan.flown.dist, said);
+        assert.deepEqual([from, kt], [310, 25], said);
+      }
+      for (const { leg } of plan.points.slice(1)) {
+        assert.deepEqual([leg.wind.from, leg.wind.kt], [310, 25], said);
+      }
+    }
+  }
+
+  const trip = { trip: trips[0].id, picks: {} };
+  const both = desk.ask("trip", { ...trip, air });
+  assert.equal(both.wind, true);
+  assert.equal(
+    both.minutes,
+    sum(flights.map((one) => planOf(desk, one, {}, air[one.id]).flown.minutes)),
+  );
+  assert.equal(desk.ask("trip", { ...trip, air: {} }).wind, false);
+
+  // Against a storm no way is made: nothing is counted, and that is said.
+  const storm = airOf(read(150, NOW + 1));
+  for (const one of flights) {
+    const [question] = one.questions;
+    const { choices } = desk.ask("choices", {
+      flight: one.id,
+      question,
+      picks: {},
+      air: storm[one.id],
+    });
+    for (const row of choices) {
+      const isAgainst = !isWith(one);
+      assert.equal(row.limit === "wind", isAgainst, row.name);
+      assert.equal(row.minutes === null, isAgainst, row.name);
+      assert.equal(row.path.length === 0, isAgainst, row.name);
+    }
+  }
+  assert.equal(desk.ask("trip", { ...trip, air: storm }).minutes, null);
+});
+
 test("every call says what is wrong with it", () => {
   const desk = Desk.start();
   const text = (s) => new TextEncoder().encode(s);
   const now = NOW;
+  const flight = { flight: "t1", picks: {}, air: null };
+  desk.open(ROUTES[0]);
+  const known = desk.ask("list").flights[0].id;
+  const asked = { flight: known, departures: {}, now };
+  const { url } = desk.ask("windsRequest", asked);
+  const gone = { winds: "w1", departure: now };
   for (const [name, arg, bytes, code] of [
     ["open", { name: "a" }, new Uint8Array(0), "empty"],
     ["open", { name: "a" }, text("%PDF-1.7"), "not-skydemon"],
@@ -751,16 +900,22 @@ test("every call says what is wrong with it", () => {
     ["close", { file: "f1" }, undefined, "gone"],
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],
-    ["skydemon", { flight: "t1", picks: {}, now }, undefined, "gone"],
-    ["plan", { flight: "t1", picks: {}, now }, undefined, "gone"],
+    ["skydemon", { ...flight, now }, undefined, "gone"],
+    ["plan", { ...flight, now }, undefined, "gone"],
+    ["choices", { ...flight, question: "power" }, undefined, "gone"],
+    ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
+    ["simbriefLink", { ...flight, now }, undefined, "gone"],
     [
-      "choices",
-      { flight: "t1", question: "power", picks: {} },
+      "plan",
+      { flight: known, picks: {}, air: gone, now },
       undefined,
-      "gone",
+      "wind-gone",
     ],
-    ["trip", { trip: "j1", picks: {} }, undefined, "gone"],
-    ["simbriefLink", { flight: "t1", picks: {}, now }, undefined, "gone"],
+    ["windsRequest", { ...asked, flight: "t1" }, undefined, "gone"],
+    ["winds", { url, status: 429, got: now }, text("{}"), "wind-limit"],
+    ["winds", { url, status: 400, got: now }, text("<p>"), "wind-refused"],
+    ["winds", { url, status: 200, got: now }, text("[]"), "wind-answer"],
+    ["winds", { url: "", status: 200, got: now }, text("[]"), "bad-call"],
     [
       "aircraft",
       { aircraft: "", file: "", flight: "", picks: {} },

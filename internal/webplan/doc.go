@@ -24,14 +24,16 @@
 //     saved as XML, and simbriefroute.go makes the route of it. airports.go
 //     has the names of places, towns.go those of towns, exports.go reads
 //     those SkyDemon's other files have of points, and known.go keeps them.
+//     windsrequest.go says what forecast to ask Open-Meteo for, and winds.go
+//     reads and keeps it.
 //   - The sums: pick.go says what a flight's picks are and what route they
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
-//     a power of cruise.go. sums.go rounds and weighs that, in units.go's
-//     units, and balance.go compares it with the aircraft's envelope, for
-//     plan.go, choices.go and trip.go; notes.go tells what the figures
-//     don't. eet.go is of the exe, not of the page: the time of a flight
-//     for VATSIM's form.
+//     a power of cruise.go, in the wind of air.go. sums.go rounds and weighs
+//     that, in units.go's units, and balance.go compares it with the
+//     aircraft's envelope, for plan.go, choices.go and trip.go; notes.go
+//     tells what the figures don't. eet.go is of the exe, not of the page:
+//     the time of a flight for VATSIM's form.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
@@ -42,7 +44,7 @@
 //
 // # How it counts
 //
-// In still air. The climb's rate falls evenly from sea level to the
+// In still air first. The climb's rate falls evenly from sea level to the
 // ceiling, and so does its burn, and it ends there: an altitude above is
 // flown at the ceiling. Indicated airspeeds are made true by
 // flightplan.TASPerFoot. The climb starts at the departure's elevation,
@@ -53,6 +55,16 @@
 // flightplan has it. An aircraft without climb or descent
 // figures has none counted, and a note says so: none are made up. The EFB
 // app counts all this so, too, see internal/plugin/src/efb/climb.js.
+//
+// With a forecast, see Air, the same flight is worked out again in its
+// wind. That changes only what way is made over the ground: a climb takes as
+// long and burns as much, and the altitudes to choose stay those of still
+// air. The way is cut into pieces of 2 NM or less, each with the wind of the
+// nearest corner of a grid of half a degree, between two levels and two
+// hours of the forecast. When a piece is passed depends on the wind before
+// it, so the flight is worked out until its time stays the same. Outside of
+// the forecast's levels and hours the nearest one holds. Where the wind
+// leaves 10 kt or less over the ground, nothing is counted.
 //
 // Fuel is counted as the EFB app counts it, see docs/rules.md: what the
 // tanks hold less what of all of them can't be used, also of an empty one,
@@ -75,6 +87,8 @@
 // then, and their airspeeds are rounded half up, as the EFB app's are.
 // testdata/pilotlog.json has flights as this package counts them: a test of
 // the EFB app's scripts counts these and golden.json's again.
+// testdata/wind.json has flights in made-up winds, each a formula, with the
+// figures of such a program too.
 // testdata/answers.txt is what the page's calls answer of the example and
 // of SimBrief plans. go test -update writes both anew. testdata/example has
 // made-up files of golden.json's first flights, EDKB-EDFE by three routes

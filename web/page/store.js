@@ -4,9 +4,10 @@
  * - the aircraft, in IndexedDB, until the pilot forgets them,
  * - the names of points that files had, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
- * - what is open, and who SimBrief was asked for last, in sessionStorage,
- *   so that a reload brings it back, and a tablet that threw the tab away
- *   while the pilot was in SimBrief. It goes with the tab.
+ * - what is open, the forecasts got last, and who SimBrief was asked for
+ *   last, in sessionStorage, so that a reload brings it back, and a tablet
+ *   that threw the tab away while the pilot was in SimBrief. It goes with
+ *   the tab.
  *
  * A browser may refuse all of it, e.g. in a private window, or have no
  * room. Then nothing is kept, and nothing here throws: what stores says
@@ -118,6 +119,49 @@ export function filesKeptInTab() {
   }
   return { files, lost };
 }
+
+/** Under which the forecasts are, each with its place among them. */
+const WINDS = "winds.";
+
+/**
+ * A forecast as it came: what was asked, when the answer came, and that.
+ *
+ * @typedef {{ url: string, got: number, answer: string }} StoredWinds
+ */
+
+/**
+ * Keeps the forecasts for this tab, instead of those before: where there
+ * isn't room for all, those got last. The pilot's files come first, so give
+ * none before these are kept, and all again after.
+ *
+ * @param {StoredWinds[]} winds the newest last
+ */
+export function keepWindsInTab(winds) {
+  forgetKeys(tabStorage, WINDS);
+  keepInTab(ROOM, " ".repeat(ROOM_LETTERS));
+  for (let i = winds.length - 1; i >= 0; i--) {
+    if (!keepInTab(WINDS + i, winds[i])) {
+      break;
+    }
+  }
+  keepInTab(ROOM, null);
+}
+
+/**
+ * The forecasts keepWindsInTab kept, the newest last.
+ *
+ * @returns {StoredWinds[]}
+ */
+export const windsKeptInTab = () =>
+  keysOf(tabStorage, WINDS)
+    .sort()
+    .map(keptInTab)
+    .filter(
+      (kept) =>
+        typeof kept?.url === "string" &&
+        typeof kept.got === "number" &&
+        typeof kept.answer === "string",
+    );
 
 // ---- The SimBrief user, of the tab or of the browser
 

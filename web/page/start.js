@@ -319,6 +319,8 @@ class Demo {
       picks: demo.#touched ? { ...demo.#picks } : {},
       simbrief: null,
       skydemon: null,
+      air: null,
+      departure: null,
     };
     app.go("plan", { flight: id });
   }

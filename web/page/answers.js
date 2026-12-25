@@ -7,8 +7,8 @@
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
-import { isLittle } from "../draw/scene.js";
-import { IN_HOURS } from "../draw/words.js";
+import { isBlown, isLittle, whyTooHigh } from "../draw/scene.js";
+import { IN_HOURS, plain } from "../draw/words.js";
 import { balanceLine } from "./balance.js";
 import { h } from "./dom.js";
 import { dot } from "./parts.js";
@@ -29,15 +29,16 @@ import {
  * @param {string} label
  * @param {Child} figure
  * @param {Child} [more]
- * @param {Child} [last] a second line of that, as it is
+ * @param {{ of?: string, last?: Child }} [rest] the class of that, and a
+ *   second line below it, as it is
  */
-const answer = (label, figure, more, last) =>
+const answer = (label, figure, more, { of = "s", last } = {}) =>
   h(
     "div",
     { class: "num" },
     h("span", { class: "l" }, label),
     h("span", { class: "v" }, figure),
-    more === undefined ? null : h("span", { class: "s" }, more),
+    more === undefined ? null : h("span", { class: of }, more),
     last,
   );
 
@@ -71,6 +72,8 @@ function timeFigure(minutes) {
 
 /** What stands for a figure that nobody knows. */
 const UNKNOWN = "not known";
+/** And for the time of a flight that gets nowhere. */
+const NONE = "none";
 
 /**
  * The figures alone.
@@ -93,10 +96,25 @@ export const figures = (flown, unit) => [
  * @param {number | null} planned the minutes as planned, null where that
  *   is this very flight
  * @param {FuelUnit} unit
- * @param {string} basis what stands below the time of that flight, e.g. "as
+ * @param {Child} basis what stands below the time of that flight, e.g. "as
  *   planned"
  */
 export function answers(app, flown, planned, unit, basis) {
+  const mass = answer(
+    "Takeoff weight",
+    weightFigure(flown),
+    weightWords(app, flown),
+    { last: balanceLine(app, flown) },
+  );
+  if (isBlown(flown)) {
+    const why = [dot(), plain(whyTooHigh(flown))];
+    return [
+      // On a line: there is nothing below the next figure.
+      answer("Time", h("i", null, NONE), why, { of: "s whole" }),
+      answer("Left at landing", h("i", null, UNKNOWN)),
+      mass,
+    ];
+  }
   if (flown.minutes === null) {
     return ["Time", "Left at landing", "Takeoff weight"].map((label) =>
       answer(label, h("i", null, UNKNOWN)),
@@ -109,12 +127,7 @@ export function answers(app, flown, planned, unit, basis) {
       planned === null ? basis : againstPlan(app, flown.minutes, planned),
     ),
     answer("Left at landing", leftFigure(flown, unit), leftWords(flown, unit)),
-    answer(
-      "Takeoff weight",
-      weightFigure(flown),
-      weightWords(app, flown),
-      balanceLine(app, flown),
-    ),
+    mass,
   ];
 }
 

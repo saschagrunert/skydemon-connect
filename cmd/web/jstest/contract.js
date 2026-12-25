@@ -183,6 +183,13 @@ class Contract {
       const { keys } = this.types.get(type.of.name);
       return this.wrong(keys.get(type.key).type, value, at);
     }
+    if (type.generic === "Record") {
+      const keys = Object.keys(Object(value)).map((key) => [
+        key,
+        { type: type.given[1] },
+      ]);
+      return this.wrongObject(new Map(keys), value, at);
+    }
     if ("text" in type) {
       return value === type.text ? [] : [`${at}: ${shown(value)} is no code`];
     }

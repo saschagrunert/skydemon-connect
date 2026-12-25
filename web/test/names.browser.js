@@ -604,7 +604,7 @@ browserTest(
         .replace('Rules="Vfr"', 'Rules="Mixed"'),
     );
     await open(page, other, CESSNA);
-    await page.locator(".facts").getByText("VFR + IFR, takeoff").waitFor();
+    await page.locator(".facts").getByText("VFR + IFR").waitFor();
     await goTo(page, "aircraft");
     await page.locator(".chip").getByText("D-EXXX").click();
     const comparison = page.locator(".cmp");

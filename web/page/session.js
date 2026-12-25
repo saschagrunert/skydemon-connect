@@ -4,9 +4,10 @@
  * shows no aircraft of theirs, nor theirs one of the example's.
  */
 
-/** @import { Listing, NamedPoint, Opened, Problem } from "../planner.d.ts" */
+/** @import { Listing, NamedPoint, Opened, Problem, Winds } from "../planner.d.ts" */
 /** @import { FilesOpened, Source } from "./types.d.ts" */
-/** @import { StoredFile } from "./store.js" */
+/** @import { Answer } from "./fetch.js" */
+/** @import { StoredFile, StoredWinds } from "./store.js" */
 
 import { LoadError, load, loadUngzipped } from "./load.js";
 import { after, breather, drawn } from "./pace.js";
@@ -15,9 +16,11 @@ import {
   filesKeptInTab,
   keepFilesInTab,
   keepNames,
+  keepWindsInTab,
   keepsNames,
   keptNames,
   storedAircraft,
+  windsKeptInTab,
 } from "./store.js";
 
 /** The example's files, in the order opened: its flight's route first. */
@@ -44,6 +47,9 @@ const PATIENCE = 1500;
  * it.
  */
 const MOST = 8 * 2 ** 20;
+
+/** How many forecasts there are at most, as the Go part has it: see winds. */
+const FORECASTS = 4;
 
 /** The kinds of files that have names of points, see OpenFile.kind. */
 const BRINGS_NAMES = new Set(["names", "simbrief"]);
@@ -73,6 +79,11 @@ export class Session {
    * example is open in their place, for own to open them again.
    */
   #contents = /** @type {Map<string, StoredFile>} */ (new Map());
+  /**
+   * The forecasts the Go part has, the one got last at the end: of the
+   * example's flights too, as they are nobody's.
+   */
+  #winds = /** @type {{ read: Winds, kept: StoredWinds }[]} */ ([]);
   /** The names of points as kept last, null until they are read. */
   #names = /** @type {NamedPoint[] | null} */ (null);
   /** The names the kept aircraft are stored under, by Aircraft.id. */
@@ -304,6 +315,66 @@ export class Session {
     const { wrong, ...opening } = await this.open(sources, step);
     // They were fine before: a newer version of the page may say no.
     return { ...opening, lost: [...lost, ...wrong.map(({ name }) => name)] };
+  }
+
+  /**
+   * Has the Go part read what Open-Meteo answered, and keeps it for a
+   * reload. In a turn, as files being opened may change the flights it is
+   * for. It throws a CallError where that is no forecast.
+   *
+   * @param {string} url what was asked
+   * @param {Answer} answer
+   */
+  forecast(url, { status, bytes }) {
+    const got = Date.now();
+    return this.#inTurn(async () => {
+      const planner = await this.started;
+      const read = planner.ask("winds", { url, status, got }, bytes);
+      this.#know(read, { url, got, answer: new TextDecoder().decode(bytes) });
+      keepWindsInTab(this.#winds.map(({ kept }) => kept));
+      return read;
+    });
+  }
+
+  /**
+   * Has the Go part read the forecasts again that this tab had before a
+   * reload, but for one that this version of the page can't.
+   */
+  async recallWinds() {
+    const all = windsKeptInTab();
+    const planner = all.length > 0 ? await this.started : null;
+    for (const kept of planner ? all : []) {
+      const { url, got, answer } = kept;
+      const bytes = new TextEncoder().encode(answer);
+      try {
+        const read = planner?.ask("winds", { url, status: 200, got }, bytes);
+        this.#know(/** @type {Winds} */ (read), kept);
+      } catch {
+        // A flight in it goes on in still air, see checkAir in air.js.
+      }
+    }
+  }
+
+  /**
+   * Notes a forecast as the newest, and forgets the one that is too many.
+   *
+   * @param {Winds} read
+   * @param {StoredWinds} kept
+   */
+  #know(read, kept) {
+    this.#winds = [
+      ...this.#winds.filter((one) => one.read.id !== read.id),
+      { read, kept },
+    ].slice(-FORECASTS);
+  }
+
+  /**
+   * A forecast, null for one that isn't here any more.
+   *
+   * @param {string} id Winds.id
+   */
+  winds(id) {
+    return this.#winds.find(({ read }) => read.id === id)?.read ?? null;
   }
 
   /**
@@ -548,7 +619,10 @@ export class Session {
   }
 
   #keep() {
+    // No forecast takes the room of a file.
+    keepWindsInTab([]);
     keepFilesInTab([...this.#contents.values()]);
+    keepWindsInTab(this.#winds.map(({ kept }) => kept));
   }
 }
 

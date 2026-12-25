@@ -6,6 +6,7 @@
 
 import { spread } from "./geometry.js";
 import { shapeOf, spotsOf } from "./shape.js";
+import { CROWD } from "./sky.js";
 import { cut, round, sharp, svg, text, widthOf } from "./svg.js";
 import { miles } from "./words.js";
 
@@ -20,7 +21,7 @@ const WIDEST = 110;
 /**
  * The names that have room, each near its point. In a crowd the ones that
  * are closest together stay out, those of points without a name before all
- * others: the table of legs has them all.
+ * others, and among very many all of those: the table of legs has them.
  *
  * @param {Frame} frame
  * @param {Scene} scene
@@ -33,7 +34,7 @@ export function pointNames(frame, scene) {
   /** @type {(xs: number[], ids: number[]) => PointName[] | null} */
   const fitted = (xs, ids) => {
     const names = ids.map((at) => ({ at, ...words[at], x: xs[at] }));
-    spread(names, GAP, 0, rowEnd(frame));
+    spread(names, GAP, rowStart(frame), rowEnd(frame));
     const fits = names.every(({ at, x, half }, i) => {
       const before = names[i - 1];
       return (
@@ -48,7 +49,7 @@ export function pointNames(frame, scene) {
   const places = same.map((choice) => placesOf(frame, choice));
   let ids = points.map((_, i) => i);
   let crowded = places.find((xs) => !fitted(xs, ids));
-  if (crowded) {
+  if (crowded && points.length > CROWD) {
     ids = ids.filter((i) => isEnd(points, i) || points[i].coded);
     crowded = places.find((xs) => !fitted(xs, ids));
   }
@@ -84,12 +85,16 @@ function placesOf(frame, choice) {
   return spotsOf(frame, choice, shape).map((spot) => spot.x);
 }
 
+/** What a point with a name has ahead of one without, more than any room, px. */
+const NAMED = 10_000;
+
 /** @type {(points: ChoicePoint[], i: number) => boolean} */
 const isEnd = (points, i) => i === 0 || i === points.length - 1;
 
 /**
- * The point that stands closest to its neighbours among ids, a radio aid
- * after others: many a route is named by one.
+ * The point that stands closest to its neighbours among ids: one without a
+ * name before all others, and a radio aid last, as many a route is named by
+ * one.
  *
  * @param {number[]} xs
  * @param {number[]} ids
@@ -100,6 +105,7 @@ function closest(xs, ids, points) {
   for (let k = 1; k < ids.length - 1; k++) {
     const room =
       Math.min(xs[ids[k]] - xs[ids[k - 1]], xs[ids[k + 1]] - xs[ids[k]]) +
+      (points[ids[k]].coded ? NAMED : 0) +
       (points[ids[k]].kind === "Radio aid" ? 6 : 0);
     if (room < least) {
       [out, least] = [ids[k], room];
@@ -124,6 +130,13 @@ function nameOf(frame, point) {
 
 /** @param {ChoicePoint} point */
 const isBold = (point) => point.kind === "Aerodrome" && point.coded;
+
+/**
+ * Where the names may start: not below the head of the wind's column.
+ *
+ * @param {Frame} frame
+ */
+const rowStart = ({ rows }) => (rows?.wind ? rows.wind.right + 12 : 0);
 
 /**
  * Where the row ends: before the head of the first column of figures.

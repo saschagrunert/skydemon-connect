@@ -77,7 +77,7 @@ async function draw(page, url, name, { width, ...options }) {
   await page.evaluate(
     async ([scripts, flight, wide, more]) => {
       const { mount } = await import(`${scripts}draw.js`);
-      const { FLIGHTS, EXTREMES } = await import("./test/flights.js");
+      const { FLIGHTS, EXTREMES, WINDY } = await import("./test/flights.js");
       const el = document.getElementById("drawing");
       el.style.width = `${wide}px`;
       await Promise.all(
@@ -88,7 +88,7 @@ async function draw(page, url, name, { width, ...options }) {
       Object.assign(window, {
         mount,
         el,
-        flights: { ...FLIGHTS, ...EXTREMES },
+        flights: { ...FLIGHTS, ...EXTREMES, ...WINDY },
         said: [],
       });
       window.view = mount(el, window.flights[flight], {
@@ -499,6 +499,38 @@ browserTest("the sky says what a flight does", PC, async ({ page, url }) => {
 });
 
 browserTest(
+  "the words of the sentence stand as far apart before a figure as after",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: WIDE });
+    for (const fuelUnit of ["L", "USG", "IG", "lb"]) {
+      const { text, gaps } = await page.evaluate(async (unit) => {
+        const { flightOf } = await import("./test/flights.js");
+        const routes = { "via SGB": ["EDKB:A:0 SGB:V:31 EDFE:A:43", 4500] };
+        const flight = flightOf({ fuelUnit: unit, routes });
+        window.view.update({ flight, question: "altitude", picks: {} });
+        const words = document.querySelector(".fd-say");
+        const text = words.textContent;
+        // Of "7.6 to 8.3 gal", without what each letter leaves beside it.
+        const at = /[\d,.]+ to [\d,.]+ [a-z]/i.exec(text);
+        const to = at.index + at[0].indexOf(" to ");
+        const box = (i) => words.getExtentOfChar(i);
+        return {
+          text,
+          gaps: [to, to + 3].map((i) => {
+            const before = box(i - 1);
+            return box(i + 1).x - before.x - before.width;
+          }),
+        };
+      }, fuelUnit);
+      assert.doesNotMatch(text, /\s\s/);
+      assert.ok(Math.abs(gaps[0] - gaps[1]) < 1.2, `${text}: ${gaps}`);
+      assert.ok(gaps[0] < 6, `${text}: ${gaps}`);
+    }
+  },
+);
+
+browserTest(
   "a name of a pilot's file is only ever a text",
   PC,
   async ({ page, url }) => {
@@ -714,6 +746,10 @@ for (const colorScheme of ["dark", "light"]) {
         ["sky", "picked", 3],
         ["climb", "picked", 3],
         ["was", "page", 3],
+        ["tailwind", "page", 3],
+        ["headwind", "page", 3],
+        ["tailwind", "picked", 3],
+        ["headwind", "picked", 3],
         ["axis", "page", 3],
       ]);
       assert.deepEqual(faint, []);

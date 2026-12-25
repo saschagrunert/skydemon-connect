@@ -1,0 +1,1089 @@
+/**
+ * The forecast wind, with this test in Open-Meteo's place, whose weather is
+ * made up, see weather.js: when it is asked for and when not, what the page
+ * shows of it, and what it says when none comes.
+ */
+import assert from "node:assert/strict";
+import { browserTest } from "./browsers.js";
+import { faults } from "./measures.js";
+import {
+  CESSNA,
+  DA40,
+  PC,
+  PHONE,
+  PLAN,
+  act,
+  answerOf,
+  answered,
+  answers,
+  changed,
+  goTo,
+  headline,
+  importAs,
+  kept,
+  open,
+  row,
+  savedBy,
+  settled,
+  tap,
+  textOf,
+} from "./pilot.js";
+import {
+  BACK,
+  DAY,
+  FAILED,
+  HOUR,
+  NORTH,
+  NOW,
+  THERE,
+  addWind,
+  button,
+  close,
+  drawn,
+  leaveAt,
+  openSheet,
+  roomInLegs,
+  sheet,
+  until,
+  windTest,
+} from "./skies.js";
+import { EASTERLY, always, asksForWind, windOf } from "./weather.js";
+
+windTest(
+  "only a tap asks for the wind, once, plainly, and not with the file",
+  { ...PC, files: [THERE, NORTH, CESSNA] },
+  async ({ page, sky }) => {
+    await page.reload();
+    await page.locator(".facts").waitFor();
+    for (const question of ["Power", "Route", "Aircraft", "Altitude"]) {
+      await row(page, question).click();
+    }
+    await row(page, "6,500 ft").click();
+    await goTo(page, "aircraft");
+    await headline(page).waitFor();
+    await goTo(page, "plan");
+    await tap(page, "undo");
+    assert.equal(sky.asked.length, 0);
+    const still = await answers(page);
+    assert.match(still, /^Time 41 min as planned Left at landing 46\.9 L/);
+
+    await addWind(page);
+    assert.equal(sky.asked.length, 1);
+    const [request] = sky.asked;
+    assert.equal(request.method(), "GET");
+    const headers = await request.allHeaders();
+    assert.equal(headers.accept, "application/json");
+    assert.equal(headers.referer, undefined);
+    assert.equal(headers.cookie, undefined);
+    const { pathname, searchParams, search } = new URL(request.url());
+    assert.equal(pathname, "/v1/forecast");
+    // Half degrees, and nothing of who flies, from where, and in what.
+    for (const name of ["latitude", "longitude"]) {
+      for (const degrees of searchParams.get(name).split(",")) {
+        assert.equal((Number(degrees) * 2) % 1, 0, `${name} ${degrees}`);
+      }
+    }
+    assert.doesNotMatch(search, /ED[A-Z]{2}|D-E|SGB|N50/i);
+    assert.equal(searchParams.get("start_hour"), "2026-06-20T13:00");
+
+    // Quicker with it from behind, and what it is against still air.
+    assert.match(
+      await answers(page),
+      /^Time 3\d min 41 in still air Left at landing 4[789]\.\d L/,
+    );
+    assert.match(
+      await drawn(page.locator(".fd-foot").last()),
+      /^Wind forecast for 14:00Z/,
+    );
+    assert.match(await textOf(page.locator(".limits")), /Open-Meteo/);
+
+    // Nothing that is picked then asks again.
+    for (const question of ["Power", "Route", "Aircraft", "Altitude"]) {
+      await row(page, question).click();
+    }
+    await row(page, "6,500 ft").click();
+    await goTo(page, "aircraft");
+    await headline(page).waitFor();
+    assert.doesNotMatch(await textOf(page.locator("#main")), /forecast/i);
+    await goTo(page, "plan");
+    assert.equal(sky.asked.length, 1);
+  },
+);
+
+windTest(
+  "a double click asks once, and opens nothing",
+  PC,
+  async ({ page, sky }) => {
+    await button(page).dblclick();
+    await until(page, "counted");
+    await page.waitForTimeout(100);
+    assert.equal(sky.asked.length, 1);
+    assert.equal(await sheet(page).count(), 0);
+    // Nor does it select what stands beside it.
+    assert.equal(
+      await page.evaluate(() => String(document.getSelection())),
+      "",
+    );
+  },
+);
+
+windTest("a wind on its way can be stopped", PC, async ({ page, sky }) => {
+  let answer;
+  sky.answer = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  const still = await answers(page);
+  await button(page).click();
+  await until(page, "asking");
+  assert.equal(await textOf(button(page)), "Getting wind");
+  // Meanwhile the page is there as ever.
+  await row(page, "6,500 ft").click();
+  await row(page, "4,500 ft").click();
+  await page.waitForTimeout(550);
+  await button(page).click();
+  await until(page, "still");
+  answer(windOf()(sky.asked[0]));
+  await page.waitForTimeout(100);
+  assert.equal(await answers(page), still);
+  await until(page, "still");
+  assert.equal(await sheet(page).count(), 0);
+  assert.equal(await page.locator(".told").count(), 0);
+});
+
+windTest(
+  "each failure says why, and the figures stay in still air",
+  { ...PHONE, wrong: FAILED },
+  async ({ page, sky }) => {
+    const still = await answers(page);
+    const refusal = (status, reason) =>
+      answered(JSON.stringify({ error: true, reason }), status);
+    const cases = [
+      [null, /^Open-Meteo can't be reached from this page\./],
+      [refusal(429, "Limit exceeded"), /^Open-Meteo takes no more requests/],
+      [refusal(400, "No <b>such</b> hour"), /^Open-Meteo refused: No <b>such/],
+      [answered("<html>", 502), /^Open-Meteo/],
+      [answered("[]", 200), /^Open-Meteo's answer can't be read\./],
+      [answered('{"hourly":', 200), /^Open-Meteo's answer can't be read\./],
+    ];
+    let asked = 0;
+    for (const [answer, text] of cases) {
+      sky.answer = () => answer;
+      await button(page).click();
+      await sheet(page).getByText("No wind came").waitFor();
+      const words = await textOf(sheet(page).locator(".failed"));
+      assert.match(words, text);
+      assert.match(words, / The figures stay in still air\.$/);
+      assert.deepEqual(await faults(page, { touch: true }), []);
+      assert.equal(sky.asked.length, ++asked);
+      // Read, it is forgotten: the button is what it was.
+      await close(page);
+      await until(page, "still");
+      assert.equal(await answers(page), still);
+    }
+
+    // Tried again from there, on the page: it shows what goes on.
+    await button(page).click();
+    await sheet(page).getByText("No wind came").waitFor();
+    sky.answer = windOf();
+    await tap(page, "wind-get");
+    await until(page, "counted");
+    assert.equal(await sheet(page).count(), 0);
+  },
+);
+
+windTest(
+  "an answer from elsewhere isn't fetched, not even from the page's other host",
+  // Playwright can't redirect in WebKit.
+  { ...PC, wrong: FAILED, only: "chromium" },
+  async ({ page, sky }) => {
+    const others = [];
+    page.on("request", (request) => {
+      if (!asksForWind(request)) {
+        others.push(request.url());
+      }
+    });
+    sky.answer = () => ({
+      ...answered("", 302),
+      headers: {
+        "access-control-allow-origin": "*",
+        location: "https://www.simbrief.com/api/xml.fetcher.php",
+      },
+    });
+    await button(page).click();
+    await sheet(page)
+      .getByText("Open-Meteo can't be reached from this page.")
+      .waitFor();
+    assert.deepEqual(others, []);
+    assert.equal(sky.asked.length, 1);
+  },
+);
+
+windTest(
+  "without a connection nothing is asked, and the wind stays that is there",
+  { ...PC, wrong: FAILED },
+  async ({ page, sky }) => {
+    await page.context().setOffline(true);
+    await button(page).click();
+    await sheet(page).getByText("No connection.").waitFor();
+    assert.equal(sky.asked.length, 0);
+    await page.context().setOffline(false);
+    await tap(page, "wind-get");
+    await until(page, "counted");
+    const windy = await answers(page);
+
+    await openSheet(page);
+    await page.context().setOffline(true);
+    await tap(page, "wind-get");
+    await sheet(page).getByText("No connection.").waitFor();
+    await sheet(page).getByText("The wind got at 13:42Z stays.").waitFor();
+    await close(page);
+    await until(page, "counted");
+    assert.equal(await answers(page), windy);
+    await page.context().setOffline(false);
+  },
+);
+
+browserTest(
+  "an answer that takes too long is given up",
+  { ...PC, answer: () => new Promise(() => {}) },
+  async ({ page, url }) => {
+    await page.clock.install({ time: NOW });
+    await page.goto(url);
+    await open(page, THERE);
+    await page.locator(".facts").waitFor();
+    await button(page).click();
+    await until(page, "asking");
+    await page.clock.runFor(21_000);
+    await sheet(page).getByText("Open-Meteo doesn't answer.").waitFor();
+  },
+);
+
+windTest(
+  "a failure leaves alone what the pilot is at, the button says it",
+  { ...PC, wrong: FAILED },
+  async ({ page, sky }) => {
+    let answer;
+    sky.answer = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await button(page).click();
+    await until(page, "asking");
+    await tap(page, "import");
+    await page.locator("#simbrief-user").waitFor();
+    answer(answered("[]", 200));
+    await page.locator('[data-wind="failed"]').waitFor({ state: "attached" });
+    assert.equal(await page.getByText("answer can't be read").count(), 0);
+    if ((await sheet(page).count()) > 0) {
+      await close(page);
+    } else {
+      await tap(page, "close");
+    }
+    assert.equal(await textOf(button(page)), "No wind came");
+    await openSheet(page);
+    await sheet(page).getByText("answer can't be read").waitFor();
+  },
+);
+
+windTest(
+  "another departure is counted at once, or asked for by a tap",
+  PC,
+  async ({ page, sky }) => {
+    // The wind turns with the hours, from behind to against the flight.
+    sky.answer = windOf(({ hours }) => [310 + hours * 60, 30]);
+    await addWind(page);
+    const before = await answers(page);
+    await openSheet(page);
+    assert.equal(await textOf(sheet(page).locator("h2")), "Departure and wind");
+    await sheet(page).getByText("Forecast of the GFS model").waitFor();
+    await leaveAt(page, NOW + 78 * 60_000);
+    assert.equal(sky.asked.length, 1);
+    await page.locator(".facts").getByText("15:00Z").waitFor();
+    assert.notEqual(await answers(page), before);
+    await sheet(page)
+      .getByText("SkyDemon's file keeps its own departure, 14:00Z.")
+      .waitFor();
+
+    // Beyond what is here: the page stays as it is, until the tap.
+    const at15 = await answers(page);
+    await sheet(page)
+      .locator('[data-do="wind-day"]')
+      .selectOption({ label: "Tomorrow" });
+    await sheet(page)
+      .locator(".note")
+      .getByText("The forecast for then isn't here yet.")
+      .waitFor();
+    assert.equal(sky.asked.length, 1);
+    assert.equal(await answers(page), at15);
+    await page.locator(".facts").getByText("15:00Z").waitFor();
+    await tap(page, "wind-get");
+    await page.locator(".facts").getByText("Sun 15:00Z").waitFor();
+    assert.equal(sky.asked.length, 2);
+    assert.match(
+      new URL(sky.asked[1].url()).searchParams.get("start_hour"),
+      /^2026-06-21T/,
+    );
+    await close(page);
+
+    // The way to SimBrief leaves then, too.
+    const link = new URL(await act(page, "to-simbrief").getAttribute("href"));
+    assert.equal(link.searchParams.get("date"), "21JUN26");
+    assert.equal(link.searchParams.get("deph"), "15");
+  },
+);
+
+windTest(
+  "the wind stays over a reload, and goes and comes without asking",
+  PHONE,
+  async ({ page, sky }) => {
+    const still = await answers(page);
+    await addWind(page);
+    const windy = await answers(page);
+    assert.notEqual(windy, still);
+    await page.reload();
+    await until(page, "counted");
+    assert.equal(await answers(page), windy);
+
+    await openSheet(page);
+    await tap(page, "wind-off");
+    await until(page, "still");
+    assert.equal(await answers(page), still);
+    assert.equal(await sheet(page).count(), 0);
+    await addWind(page);
+    assert.equal(await answers(page), windy);
+    assert.equal(sky.asked.length, 1);
+  },
+);
+
+windTest(
+  "an old forecast says so, and a newer one is a tap away",
+  PC,
+  async ({ page, sky }) => {
+    await addWind(page);
+    await page.clock.setFixedTime(NOW + 7 * HOUR);
+    await page.reload();
+    await until(page, "old");
+    assert.equal(await textOf(button(page)), "Forecast wind, 7 h old");
+    await openSheet(page);
+    await sheet(page).getByText("got 7 h ago").waitFor();
+    // The route's own departure is past by now, and the wind still for it.
+    await page.locator(".facts").getByText("14:00Z").waitFor();
+    await tap(page, "wind-get");
+    await sheet(page).getByText("got just now").waitFor();
+    assert.equal(sky.asked.length, 2);
+    await close(page);
+    await until(page, "counted");
+  },
+);
+
+windTest(
+  "a flight a week ahead opens the sheet, and asks nothing",
+  { ...PHONE, now: NOW - 12 * DAY },
+  async ({ page, sky }) => {
+    const still = await answers(page);
+    await button(page).click();
+    await sheet(page)
+      .getByText(/^No forecast reaches Sat\s20\sJun yet: look again from/)
+      .waitFor();
+    assert.equal(sky.asked.length, 0);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+
+    // Another day it could leave on is asked for by one more tap.
+    await sheet(page)
+      .locator('[data-do="wind-day"]')
+      .selectOption({ label: "Tomorrow" });
+    assert.equal(sky.asked.length, 0);
+    await tap(page, "wind-get");
+    await until(page, "counted");
+    assert.equal(sky.asked.length, 1);
+    assert.match(await textOf(page.locator(".facts")), /^\S+ Tue \d\d:/);
+    assert.notEqual(await answers(page), still);
+  },
+);
+
+windTest(
+  "a flight that is past is counted for now, and says so",
+  { ...PC, now: NOW + 26 * HOUR },
+  async ({ page }) => {
+    await addWind(page);
+    await page.locator(".facts").getByText("16:00Z").waitFor();
+    await openSheet(page);
+    await sheet(page)
+      .getByText("The route's own departure, 20 Jun, 14:00Z, is past.")
+      .waitFor();
+  },
+);
+
+windTest(
+  "a route the wind isn't for puts the flight back to still air, and says so",
+  PC,
+  async ({ page, sky }) => {
+    const still = await answers(page);
+    await addWind(page);
+    // An aircraft flies the same way.
+    await open(page, CESSNA);
+    await page.locator(".air-head").waitFor();
+    await goTo(page, "plan");
+    await row(page, "Aircraft").waitFor();
+    await until(page, "counted");
+    assert.equal(await page.getByText("doesn't cover all").count(), 0);
+
+    await open(page, NORTH);
+    await page.locator(".src").getByText("2 SkyDemon routes").waitFor();
+    await until(page, "still");
+    assert.equal(sky.asked.length, 1);
+    const notice = page
+      .locator("#main")
+      .getByText("The wind doesn't cover all of this flight now.");
+    await notice.waitFor();
+    assert.equal(await answers(page), still);
+    await page
+      .getByRole("button", { name: "Add wind", exact: true })
+      .first()
+      .click();
+    await until(page, "counted");
+    assert.equal(sky.asked.length, 2);
+    assert.equal(await notice.count(), 0);
+  },
+);
+
+windTest(
+  "a trip flies in one air, both ways",
+  { ...PC, files: [THERE, BACK] },
+  async ({ page, sky }) => {
+    const both = page.locator(".both");
+    const still = await textOf(both);
+    assert.match(still, /^Both: 8\d min/);
+    await addWind(page);
+    assert.equal(sky.asked.length, 1);
+    assert.notEqual(await textOf(both), still);
+    assert.match(await textOf(both), /^Both: \d+ min/);
+    await page.locator(".leg").nth(1).click();
+    await until(page, "counted");
+    const windy = await answers(page);
+    assert.equal(sky.asked.length, 1);
+
+    // Off for one is off for both: no figure is of two airs.
+    await openSheet(page);
+    await tap(page, "wind-off");
+    await until(page, "still");
+    assert.notEqual(await answers(page), windy);
+    assert.equal(await textOf(both), still);
+    await page.locator(".leg").first().click();
+    await until(page, "still");
+  },
+);
+
+for (const [device, settings, widths] of [
+  ["a phone", PHONE, [320, 360, 390, 430, 744]],
+  ["a PC", PC, [1024, 1440]],
+  // Without a wind it is the route's own time, with its day, and then today's.
+  ["a phone a month later", { ...PHONE, now: NOW + 30 * DAY }, [320, 360, 390]],
+  ["a phone the days before", { ...PHONE, now: NOW - 3 * DAY }, [320, 360]],
+]) {
+  windTest(
+    `nothing moves as the wind comes and goes, on ${device}`,
+    settings,
+    async ({ page }) => {
+      const isToday = Math.abs((settings.now ?? NOW) - NOW) < DAY;
+      // The words of a day are of another length: then only what is below.
+      const places = () =>
+        page.evaluate(
+          (isToday) =>
+            Object.fromEntries(
+              ["#main h1", '[data-do="wind"]', ".fd-ask", ".fd svg", ".fd"].map(
+                (selector) => {
+                  const { left, top, bottom } = document
+                    .querySelector(selector)
+                    .getBoundingClientRect();
+                  const isWords = !isToday && selector === '[data-do="wind"]';
+                  return [
+                    selector,
+                    [
+                      isWords ? 0 : left,
+                      top,
+                      ...(selector === ".fd" && isToday ? [bottom] : []),
+                    ].map(Math.round),
+                  ];
+                },
+              ),
+            ),
+          isToday,
+        );
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 844 });
+        // WebKit tells the drawing of its new width a while later.
+        await page.waitForTimeout(400);
+        await settled(page);
+        const before = await places();
+        await addWind(page);
+        await settled(page);
+        assert.deepEqual(await places(), before, `${width} px`);
+        await openSheet(page);
+        await tap(page, "wind-off");
+        await until(page, "still");
+        await settled(page);
+        assert.deepEqual(await places(), before, `${width} px, back`);
+      }
+    },
+  );
+}
+
+windTest(
+  "too strong a wind has no figures, and says so",
+  { ...PC, files: [THERE, NORTH, CESSNA] },
+  async ({ page, sky }) => {
+    // From where the flight goes, and as fast as it flies, up there.
+    sky.answer = windOf(({ ft }) => [130, ft > 5000 ? 130 : 30]);
+    await addWind(page);
+    assert.match(
+      await drawn(page.locator(".fd-say").first()),
+      /: too strong a wind$/,
+    );
+    const high = row(page, "6,500 ft");
+    assert.match(await high.getAttribute("aria-label"), /too strong a wind$/);
+    await high.click();
+    // It weighs what it does in any air.
+    assert.match(
+      await answers(page),
+      /^Time none .*too strong a wind Left at landing not known Takeoff weight 1,0\d\d kg .* balance not checked$/,
+    );
+    const cards = page.locator(".cards");
+    assert.match(await textOf(cards), /Takeoff 1,0\d\d kg/);
+    assert.doesNotMatch(await textOf(cards), /landing|NaN|null/);
+    assert.match(
+      await textOf(page.locator("#main")),
+      /Not checked: balance, terrain, airspace\./,
+    );
+    // Why is said once, also with what an aircraft leaves in its tanks.
+    await row(page, "Aircraft").click();
+    for (const one of await page.locator(".hero [role=radio][data-id]").all()) {
+      const label = await one.getAttribute("aria-label");
+      assert.equal(label.match(/strong/g)?.length, 1, label);
+    }
+    await row(page, "Altitude").click();
+    assert.doesNotMatch(await textOf(page.locator("#main")), /too high|NaN/);
+    assert.deepEqual(await faults(page, {}), []);
+    await tap(page, "undo");
+    assert.match(await answers(page), /^Time \d\d min/);
+  },
+);
+
+windTest(
+  "the drawing says the wind to the mouse, and to who hears it",
+  PC,
+  async ({ page, sky }) => {
+    sky.answer = windOf(EASTERLY);
+    await addWind(page);
+    assert.match(
+      await row(page, "6,500 ft").getAttribute("aria-label"),
+      /^6,500 ft, \d+ kt headwind, \d+ min, \d+\.\d L, /,
+    );
+    assert.ok((await page.locator(".fd-late .fd-headwind").count()) > 20);
+    const { x, y, width, height } = await page
+      .locator(".fd-plot")
+      .boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    assert.match(
+      (await page.locator(".fd-read").allTextContents()).join(", "),
+      /1\d\d°\/\d+, \d+ kt head/,
+    );
+  },
+);
+
+windTest(
+  "with a large text and in a contrast theme it is there as well",
+  { ...PC, forcedColors: "active", only: "chromium" },
+  async ({ page }) => {
+    await addWind(page);
+    const colours = await page.evaluate(() => {
+      const probe = document.createElement("i");
+      probe.style.color = "CanvasText";
+      document.body.append(probe);
+      const words = getComputedStyle(probe).color;
+      probe.remove();
+      const arrows = [...document.querySelectorAll(".fd-late .fd-wind")];
+      return arrows
+        .map((arrow) => getComputedStyle(arrow).fill)
+        .filter((fill) => fill !== words);
+    });
+    assert.deepEqual(colours, []);
+    // Half of a width is as twice the text, as all of them are in em.
+    for (const width of [195, 410, 720]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      await until(page, "counted");
+      assert.ok(await button(page).isVisible(), `${width} px`);
+      const { scrollWidth } = await page.evaluate(
+        () => document.documentElement,
+      );
+      assert.ok(!(scrollWidth > width), `${width} px`);
+    }
+  },
+);
+
+windTest(
+  "the file for SkyDemon is the same with the wind and without",
+  PC,
+  async ({ page }) => {
+    await row(page, "6,500 ft").click();
+    const still = await savedBy(page, () => tap(page, "new-file"));
+    await addWind(page);
+    const windy = await savedBy(page, () => tap(page, "new-file"));
+    assert.equal(windy.text, still.text);
+    assert.equal(windy.name, still.name);
+  },
+);
+
+windTest(
+  "a SimBrief plan leaves off blocks, and says whose wind is whose",
+  PC,
+  async ({ page, sky }) => {
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await page.locator(".only").waitFor();
+    await page
+      .locator(".facts")
+      .getByText(/^Off blocks/)
+      .first()
+      .waitFor();
+    // It joins the flight that is open, and is asked for with it.
+    await button(page).click();
+    await until(page, "counted");
+    assert.equal(sky.asked.length, 1);
+    await openSheet(page);
+    assert.match(await textOf(sheet(page)), /winds of their own/);
+  },
+);
+
+browserTest(
+  "without the aircraft there is no time, and so no wind to add",
+  { ...PC, answer: () => answerOf(PLAN) },
+  async ({ page, url }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto(url);
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await page.locator(".facts").waitFor();
+    assert.match(await answers(page), /^Time not known/);
+    assert.equal(await button(page).count(), 0);
+    // It is there with the aircraft.
+    await open(page, DA40);
+    await button(page).waitFor();
+  },
+);
+
+windTest(
+  "Forget everything takes the forecasts, too",
+  PC,
+  async ({ page, sky }) => {
+    await addWind(page);
+    const { tab } = await kept(page);
+    assert.ok(Object.keys(tab).some((key) => /wind/i.test(key)));
+    await goTo(page, "aircraft");
+    await tap(page, "forget-all");
+    await tap(page, "forget-yes");
+    await page.locator(".demo").waitFor();
+    const { tab: after, browser } = await kept(page);
+    assert.ok(![after, browser].some((one) => /wind/i.test(Object.keys(one))));
+    await open(page, THERE);
+    await page.locator(".facts").waitFor();
+    await until(page, "still");
+    await addWind(page);
+    assert.equal(sky.asked.length, 2);
+  },
+);
+
+windTest(
+  "calm air is no wind with or against",
+  PHONE,
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(310, 0));
+    const still = await answers(page);
+    await addWind(page);
+    const time = /^Time (\d+ min)/;
+    assert.equal(time.exec(await answers(page))[1], time.exec(still)[1]);
+    assert.match(
+      await row(page, "6,500").getAttribute("aria-label"),
+      /no head or tail wind/,
+    );
+  },
+);
+
+for (const [weather, kt] of [
+  ["a headwind", 30],
+  ["a storm", 64],
+]) {
+  windTest(
+    `the figures of the legs keep apart on a phone, in ${weather}`,
+    { ...PHONE, files: [THERE, CESSNA] },
+    async ({ page, sky }) => {
+      // With more than 100 L in the tanks, and in a storm over 100 min.
+      sky.answer = windOf(always(130, kt));
+      await goTo(page, "plan");
+      await addWind(page);
+      await row(page, "Aircraft").click();
+      await row(page, "D-EYYY").click();
+      const legs = page.locator(".legs");
+      assert.match(await textOf(legs), kt > 60 ? / 101 / : / 105\.0/);
+      for (const width of [320, 360, 390, 430, 744]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        const { px, what } = await roomInLegs(page);
+        const least = width < 360 ? 4 : width < 390 ? 4.5 : 6;
+        assert.ok(px >= least, `${px} px in ${what} at ${width} px`);
+        const wide = await page.evaluate(
+          () => document.documentElement.scrollWidth,
+        );
+        assert.ok(!(wide > width), `${wide} px at ${width} px`);
+      }
+    },
+  );
+}
+
+/** The example's flight with a leg in a flight level, the others in feet. */
+const mixed = changed(THERE, (text) =>
+  text.replace(
+    'ToType="RadioAid" Level="MSL"',
+    'ToType="RadioAid" Level="FL65"',
+  ),
+);
+
+windTest(
+  "feet among flight levels have room in the legs, with their unit or without",
+  { ...PHONE, files: [mixed] },
+  async ({ page }) => {
+    const legs = page.locator(".legs tbody");
+    await legs.getByText("FL65").waitFor();
+    for (const isWindy of [false, true]) {
+      if (isWindy) {
+        await addWind(page);
+      }
+      for (const width of [320, 360, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        const { px, what } = await roomInLegs(page);
+        assert.ok(px >= 4, `${px} px in ${what} at ${width} px`);
+        const hasUnit = await legs.locator(".unit").first().isVisible();
+        assert.equal(hasUnit, width === 430);
+      }
+    }
+  },
+);
+
+windTest(
+  "the time and the day of the departure are to be read whole",
+  { ...PHONE, now: NOW - 12 * HOUR },
+  async ({ page, sky }) => {
+    await addWind(page);
+    await openSheet(page);
+    // "14:00Z, planned" is the longest.
+    for (const width of [195, 260, 320, 360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll(".windy select")].flatMap((select) => {
+          const style = getComputedStyle(select);
+          const pen = document.createElement("canvas").getContext("2d");
+          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const words = select.selectedOptions[0].text;
+          const room =
+            select.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight);
+          // Its arrow has some 20 px.
+          return pen.measureText(words).width + 20 > room ? [words] : [];
+        }),
+      );
+      assert.deepEqual(cut, [], `${width} px`);
+      const wide = await page.evaluate(
+        () => document.querySelector("dialog[open]").scrollWidth,
+      );
+      assert.ok(!(wide > width), `${width} px`);
+    }
+    assert.equal(sky.asked.length, 1);
+  },
+);
+
+windTest(
+  "a note stays beside its dot, on as many lines as it takes",
+  { ...PHONE, viewport: { width: 320, height: 844 } },
+  async ({ page }) => {
+    await addWind(page);
+    await openSheet(page);
+    await leaveAt(page, NOW + 78 * 60_000);
+    const note = sheet(page).locator(".note").first();
+    await note.waitFor();
+    const [dot, lines] = await note.evaluate((each) => {
+      const range = document.createRange();
+      const dot = each.querySelector(".dot");
+      range.setStartAfter(dot);
+      range.setEndAfter(each.lastChild);
+      return [
+        dot.getBoundingClientRect().right,
+        [...range.getClientRects()].map(({ left }) => left),
+      ];
+    });
+    assert.ok(Math.min(...lines) >= dot, `${lines} beside ${dot}`);
+  },
+);
+
+windTest(
+  "where some routes and altitudes are blown away the others are drawn",
+  {
+    ...PC,
+    files: [THERE, NORTH, "EDKB-EDFE Rhine.flightplan"],
+  },
+  async ({ page, sky }) => {
+    sky.answer = windOf(({ ft }) => [130, ft > 5000 ? 130 : 30]);
+    await addWind(page);
+    // The low one gets there alone, and one of a blown one has no line.
+    await row(page, "Route").click();
+    const labels = await page
+      .locator(".hero")
+      .getByRole("radio")
+      .evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
+    const blown = labels.filter((one) => /too strong/.test(one ?? ""));
+    assert.ok(blown.length > 0);
+    for (const label of blown) {
+      // Why is said once.
+      assert.equal(label.match(/strong/g).length, 1, label);
+    }
+    // No heading without a figure below it.
+    const heads = await page.locator(".legs th").allInnerTexts();
+    const cells = await page.locator(".legs tbody tr").last().locator("td");
+    const texts = await cells.allInnerTexts();
+    assert.equal(heads.filter(Boolean).length, texts.filter(Boolean).length);
+    for (const question of ["Altitude", "Power", "Route"]) {
+      await row(page, question).click();
+      await settled(page);
+    }
+    assert.deepEqual(await faults(page, {}), []);
+  },
+);
+
+windTest(
+  "the arrows keep off the words' gaps, and leave no crumbs of the line",
+  { ...PC, files: [THERE, NORTH, CESSNA] },
+  async ({ page }) => {
+    await goTo(page, "plan");
+    await addWind(page);
+    for (const width of [320, 360, 390, 430, 600, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(400);
+      await settled(page);
+      for (const altitude of ["7,500", "3,500", "4,500", "6,500"]) {
+        await row(page, altitude).click();
+        await settled(page);
+        const wrong = await page.evaluate(() => {
+          const boxes = (selector) =>
+            [...document.querySelectorAll(selector)].map((one) =>
+              one.getBoundingClientRect(),
+            );
+          const meets = (a, b, by) =>
+            a.left < b.right - by &&
+            a.right > b.left + by &&
+            a.top < b.bottom - by &&
+            a.bottom > b.top + by;
+          const own = boxes(".fd-own");
+          const others = boxes(".fd-wind:not(.fd-own)");
+          const gaps = boxes(".fd-gap");
+          // Those that close the line stand on it, below the symbols.
+          const closing = gaps.filter((gap) =>
+            own.some(({ top }) => Math.abs(top - gap.top) < 1),
+          );
+          const cuts = gaps.filter((gap) => !closing.includes(gap));
+          // A line one can hardly see, between an arrow and a symbol.
+          const crumbs = own.flatMap((arrow) =>
+            boxes(".fd-symbol").filter((symbol) => {
+              const px = Math.max(
+                symbol.left - arrow.right,
+                arrow.left - symbol.right,
+              );
+              return (
+                symbol.top < arrow.bottom &&
+                symbol.bottom > arrow.top &&
+                px > 3.5 &&
+                px < 6 &&
+                !closing.some((gap) => meets(gap, symbol, 0.5))
+              );
+            }),
+          );
+          return {
+            arrows: others.length,
+            cut: others.filter((arrow) =>
+              cuts.some((gap) => meets(gap, arrow, 0.5)),
+            ).length,
+            crumbs: crumbs.length,
+          };
+        });
+        assert.ok(wrong.arrows > 0);
+        assert.equal(wrong.cut, 0, `${altitude} at ${width} px`);
+        assert.equal(wrong.crumbs, 0, `${altitude} at ${width} px`);
+      }
+    }
+  },
+);
+
+/** The example's flight with its first legs at altitudes of their own. */
+const stepped = (...levels) =>
+  changed(THERE, (text) =>
+    text.replace(/Level="MSL"/g, (own) => {
+      const level = levels.shift();
+      return level ? `Level="${level}"` : own;
+    }),
+  );
+
+windTest(
+  "each level part has its arrow, also between two columns",
+  { ...PC, files: [stepped("2500", "5500", "6500")] },
+  async ({ page, sky }) => {
+    sky.answer = windOf(EASTERLY);
+    await addWind(page);
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(400);
+      await settled(page);
+      const heights = await page
+        .locator(".fd-own")
+        .evaluateAll((all) =>
+          all.map((one) => Math.round(one.getBoundingClientRect().top)),
+        );
+      // Without one it would seem calm there.
+      assert.equal(new Set(heights).size, 2, `${width} px: ${heights}`);
+    }
+  },
+);
+
+windTest(
+  "no pole of a flag goes through an arrow",
+  { ...PC, files: [stepped("2500", "6500", "4500")] },
+  async ({ page, sky }) => {
+    sky.answer = windOf(EASTERLY);
+    await addWind(page);
+    for (const width of [768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(400);
+      await settled(page);
+      const { poles, struck } = await page.evaluate(() => {
+        const boxes = (selector) =>
+          [...document.querySelectorAll(selector)].map((one) =>
+            one.getBoundingClientRect(),
+          );
+        const poles = boxes(".fd-top .fd-lead");
+        const struck = boxes(".fd-other").filter((arrow) =>
+          poles.some(
+            (pole) =>
+              arrow.left < pole.right + 1 &&
+              arrow.right > pole.left - 1 &&
+              arrow.top < pole.bottom &&
+              arrow.bottom > pole.top,
+          ),
+        );
+        return { poles: poles.length, struck: struck.length };
+      });
+      assert.ok(poles > 0);
+      assert.equal(struck, 0, `${width} px`);
+    }
+  },
+);
+
+windTest(
+  "a long flight stays where it is on a small phone, a storm or not",
+  { ...PHONE, viewport: { width: 320, height: 844 }, files: [THERE, CESSNA] },
+  async ({ page, sky }) => {
+    await goTo(page, "plan");
+    await row(page, "Aircraft").click();
+    await row(page, "D-EYYY").click();
+    /** Where the drawing and each figure stand. */
+    const places = async () => {
+      await settled(page);
+      return page.evaluate(() => {
+        const all = [...document.querySelectorAll(".nums .v, .fd")];
+        return all.map((one) => {
+          const { left, top } = one.getBoundingClientRect();
+          return [left, top].map(Math.round);
+        });
+      });
+    };
+    const still = await places();
+    // Over 100 min, whose clock is in hours and minutes.
+    sky.answer = windOf(always(130, 64));
+    await addWind(page);
+    assert.match(await answers(page), /^Time 1 h 4\d/);
+    assert.deepEqual(await places(), still);
+    await openSheet(page);
+    await tap(page, "wind-off");
+    await page.clock.setFixedTime(NOW + 7 * HOUR);
+    sky.answer = windOf(always(130, 130));
+    await addWind(page);
+    assert.match(await answers(page), /^Time none/);
+    // Why is on one line, over the place beside it.
+    const why = page.locator(".nums .s").first();
+    assert.ok((await why.boundingBox()).height < 30);
+    assert.deepEqual(await places(), still);
+  },
+);
+
+windTest(
+  "all there is to see of the button is the button's",
+  PC,
+  async ({ page }) => {
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(400);
+      await settled(page);
+      const missed = await button(page).evaluate((one) => {
+        const { left, top, right, bottom } = one
+          .querySelector("span")
+          .getBoundingClientRect();
+        const places = [0.15, 0.3, 0.5, 0.7, 0.85].map((share) => [
+          left + (right - left) * share,
+          bottom - 2,
+        ]);
+        places.push([(left + right) / 2, top + 2]);
+        return places.filter(
+          ([x, y]) => !one.contains(document.elementFromPoint(x, y)),
+        );
+      });
+      assert.deepEqual(missed, [], `${width} px`);
+    }
+  },
+);
+
+windTest(
+  "the button's ring is around what there is to see of it",
+  PC,
+  async ({ page }) => {
+    await row(page, "Altitude").focus();
+    await page.keyboard.press("Shift+Tab");
+    for (let i = 0; i < 5; i++) {
+      if (await button(page).evaluate((one) => one.matches(":focus"))) {
+        break;
+      }
+      await page.keyboard.press("Shift+Tab");
+    }
+    const [whole, seen] = await button(page).evaluate((one) =>
+      [one, one.querySelector("span")].map(
+        (each) => getComputedStyle(each).outlineStyle,
+      ),
+    );
+    assert.deepEqual([whole, seen], ["none", "solid"]);
+  },
+);
+
+windTest(
+  "in the wind a small phone still names the points there is room for",
+  { ...PHONE, viewport: { width: 320, height: 844 } },
+  async ({ page, sky }) => {
+    sky.answer = windOf(EASTERLY);
+    await addWind(page);
+    await settled(page);
+    const words = await page.locator(".fd-words text").allTextContents();
+    assert.ok(
+      words.includes("1") && words.includes("2"),
+      JSON.stringify(words),
+    );
+  },
+);

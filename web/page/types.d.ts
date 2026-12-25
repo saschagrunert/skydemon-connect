@@ -2,14 +2,17 @@
 // get of the Go part is of ../planner.d.ts.
 
 import type {
+  Air,
   Flight,
   Listing,
   Opened,
   PartialPicks,
   Problem,
   Question,
+  Winds,
 } from "../planner.d.ts";
 import type { Child } from "./dom.js";
+import type { Answer } from "./fetch.js";
 import type { Planner } from "./planner.js";
 import type { StoredFile } from "./store.js";
 
@@ -50,6 +53,18 @@ export interface FlightState {
   question: Question | null;
   /** What is picked otherwise than planned, nothing else. */
   picks: PartialPicks;
+  /** The wind it is counted in, null for still air, see air.js. */
+  air: Air | null;
+  /**
+   * When the pilot wants to leave, null where that is left to the route. In a
+   * trip it may not count, see setAside in air.js: the wind is for air's.
+   */
+  departure: number | null;
+  /**
+   * Whether its route leaves at another time since, as it was opened again:
+   * then the wind follows, see checkAir in air.js.
+   */
+  isMoved?: boolean;
   /** When it was opened in SimBrief last, null if not. */
   simbrief: Done | null;
   /** The file for SkyDemon made of it last, null for none. */
@@ -62,6 +77,8 @@ export interface Done {
   at: number;
   /** What was picked then: with other picks it is a hand-over still to do. */
   picks: PartialPicks;
+  /** The departure on the page then, null for none, as told to SimBrief. */
+  departure?: number | null;
   /** The file's name, "" for none. */
   name: string;
   /** Whether SkyDemon got the aircraft with it, true for a link. */
@@ -80,6 +97,8 @@ export interface Notice {
   ways: Way[];
   /** Says it anew once points have other names, where that changes it. */
   anew?(): Notice | null;
+  /** What it said before the wind went: that counts again once one came. */
+  before?: Notice | null;
 }
 
 export interface Way {
@@ -191,6 +210,13 @@ export interface App {
   nameless(error: unknown): Notice | null;
   /** What to say where the example can't be opened, by what example threw. */
   noExample(error: unknown): Notice;
+  /**
+   * Reads what Open-Meteo answered, and keeps it for a reload, see
+   * Session.forecast. It throws a CallError where that is no forecast.
+   */
+  readWinds(url: string, answer: Answer): Promise<Winds>;
+  /** A forecast by Winds.id, null for one that isn't here any more. */
+  winds(id: string): Winds | null;
   /** Closes files by OpenFile.id, and gives what is open then. */
   close(files: string[]): Listing;
   /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */
@@ -216,9 +242,17 @@ export interface App {
   /**
    * Opens a sheet over the page, or shows it anew: make is called again
    * with each draw while it is open. Escape, "Close" and a tap beside it
-   * close it, after which closed is called, but not after closeSheet.
+   * close it, after which closed is called, but not after closeSheet. hear is
+   * what a screen reader is told as it changes.
    */
-  sheet(label: string, make: () => Child, closed?: () => void): void;
+  sheet(
+    label: string,
+    make: () => Child,
+    closed?: () => void,
+    hear?: () => string,
+  ): void;
+  /** The label of the sheet that is open, "" for none. */
+  sheetOpen(): string;
   closeSheet(): void;
 }
 

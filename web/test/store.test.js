@@ -12,6 +12,7 @@ import {
   keepInTab,
   keepNames,
   keepUser,
+  keepWindsInTab,
   keepsNames,
   keptInTab,
   keptNames,
@@ -20,6 +21,7 @@ import {
   removeAircraft,
   storeAircraft,
   storedAircraft,
+  windsKeptInTab,
 } from "../page/store.js";
 
 const PREFIX = "skydemonconnect.planner.";
@@ -133,12 +135,42 @@ test("where not all have room, the last opened stay, and all else", () => {
   assert.equal(keepInTab("state", "x".repeat(40_000)), true);
 });
 
+/** A forecast as it came, so many letters long. */
+const winds = (got, letters = 10) => ({
+  url: `https://weather.example/?${got}`,
+  got,
+  answer: "x".repeat(letters),
+});
+
+test("forecasts come back in their order, in the tab alone", () => {
+  keepWindsInTab([winds(1), winds(2), winds(3)]);
+  assert.deepEqual(windsKeptInTab(), [winds(1), winds(2), winds(3)]);
+  assert.deepEqual(Object.keys(browser), []);
+  keepWindsInTab([winds(2)]);
+  assert.deepEqual(windsKeptInTab(), [winds(2)]);
+  keepWindsInTab([]);
+  assert.deepEqual(Object.keys(tab), []);
+});
+
+test("where not all forecasts have room, the newest stay", () => {
+  storages(new FakeStorage(60_000), browser);
+  keepInTab("state", 1);
+  keepWindsInTab([winds(1, 9000), winds(2, 9000), winds(3, 9000)]);
+  const { length } = windsKeptInTab();
+  assert.ok(length > 0 && length < 3, `${length} of 3`);
+  assert.equal(windsKeptInTab().at(-1).got, 3);
+  assert.equal(keptInTab("state"), 1);
+});
+
 test("what another version of the page kept does no harm", () => {
   tab[PREFIX + "file.0"] = "no JSON";
   tab[PREFIX + "file.1"] = '{"name":"a","content":"*"}';
   tab[PREFIX + "file.2"] = "null";
   tab[PREFIX + "file.3"] = '{"name":"b","content":"AQ=="}';
   assert.deepEqual(filesKeptInTab(), { files: [file("b", 1)], lost: ["a"] });
+  tab[PREFIX + "winds.0"] = '{"url":1}';
+  tab[PREFIX + "winds.1"] = "null";
+  assert.deepEqual(windsKeptInTab(), []);
   browser[PREFIX + "simbrief-user"] = "{}";
   assert.equal(keptUser().name, "");
 });

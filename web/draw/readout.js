@@ -6,7 +6,7 @@
 
 import { atMinute, lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
-import { spotsOf } from "./shape.js";
+import { perNM, spotsOf } from "./shape.js";
 import { round, svg, text, widthOf } from "./svg.js";
 import {
   altitudeText,
@@ -21,6 +21,7 @@ import {
   zeros,
 } from "./words.js";
 import { symbolScale } from "./sky.js";
+import { windAt } from "./wind.js";
 
 /** How near a point is meant, px, by a pointer and by the keys. */
 const NEAR = 5;
@@ -66,6 +67,7 @@ export function readingAt(frame, flight, pick, shape, x, exact) {
       bold(altitude),
       fuelWords(left, place.burned, flight.fuelUnit),
       rich`${bold(`${Math.round(toGo)} NM`)} to go`,
+      ...(hasWind(frame, pick) ? [windWords(pick, place.min)] : []),
     ],
     place: {
       nm: place.nm,
@@ -76,6 +78,36 @@ export function readingAt(frame, flight, pick, shape, x, exact) {
       point: point?.id ?? null,
     },
   };
+}
+
+/**
+ * Whether a reading has a column of the wind: only beside rows is there
+ * room for it.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ */
+const hasWind = ({ rows }, { wind }) =>
+  rows !== null && (wind?.at ?? []).length > 0;
+
+/**
+ * The wind at a place in level flight, e.g. "188°/8, 4 kt head": where it
+ * is from, how strong, and what it gives or takes. "" in a climb or descent.
+ *
+ * @param {Choice} pick
+ * @param {number} minutes
+ * @returns {Words}
+ */
+function windWords(pick, minutes) {
+  const wind = windAt(pick, minutes);
+  if (!wind) {
+    return "";
+  }
+  const by = Math.round(Math.abs(wind.tail));
+  const from = `${String(Math.round(wind.from)).padStart(3, "0")}°/${Math.round(wind.kt)}`;
+  return by === 0
+    ? `${from}, no headwind`
+    : rich`${from}, ${bold(`${by} kt`)} ${wind.tail > 0 ? "tail" : "head"}`;
 }
 
 /**
@@ -100,11 +132,12 @@ const fuelWords = (left, burned, unit) =>
  * @returns {Reading}
  */
 function blankReading(frame, pick, { at, value, name, spots }) {
-  const nm = clamp(value, 0, pick.dist);
+  const per = perNM(frame, pick);
+  const nm = clamp(value / per, 0, pick.dist);
   const next = pick.points.findIndex((point) => point.nm >= nm - 1e-6);
   const ft = pick.levels[Math.max(1, next) - 1];
   return {
-    x: frame.x(nm),
+    x: frame.x(nm * per),
     y: frame.y(at < 0 ? ft : spots[at].ft),
     at,
     words: [
@@ -151,7 +184,7 @@ function widestReading(frame, flight, pick) {
     widthOf(b, 13) > widthOf(a, 13) ? b : a,
   );
   const toGo = rich`${bold(`${Math.round(pick.dist)} NM`)} to go`;
-  if (frame.form === "blank") {
+  if (pick.path.length === 0) {
     const isInFeet = pick.levelUnits.includes("ft");
     const altitude = isInFeet ? altitudeText(frame.top, "ft") : "FL000";
     return [`${name} `, bold(altitude), toGo].map(zeros);
@@ -166,17 +199,20 @@ function widestReading(frame, flight, pick) {
     bold(altitudeText(frame.top, "ft")),
     fuels[last > first ? 1 : 0],
     toGo,
+    ...(hasWind(frame, pick) ? [rich`000°/00, ${bold("00 kt")} head`] : []),
   ].map(zeros);
 }
 
+/** The index of the wind among the columns, the last one. */
+const WIND = 4;
 /** The least gap between two columns of a reading, px, and the widest. */
 const COLUMN_GAP = 7;
 const WIDE_GAP = 28;
 
 /**
  * The columns of a reading as they fit into a room, in a smaller size where
- * they must. With a large text the miles to go give way, then the altitude,
- * which the sky shows, too, and at last the fuel.
+ * they must. With a large text the wind gives way, then the miles to go,
+ * then the altitude, which the sky shows, too, and at last the fuel.
  *
  * @param {Words[]} widest
  * @param {number} usual their usual size
@@ -184,12 +220,15 @@ const WIDE_GAP = 28;
  */
 function readingColumns(widest, usual, room) {
   const all = widest.map((_, i) => i);
-  const last = all.length - 1;
+  const calm = all.slice(0, WIND);
+  const last = calm.length - 1;
   const forms = [
     { shown: all, size: usual },
     { shown: all, size: 12 },
-    { shown: all.filter((i) => i !== last), size: 12 },
-    { shown: all.filter((i) => i !== last && i !== 1), size: 12 },
+    ...(all.length > WIND ? [{ shown: calm, size: usual }] : []),
+    { shown: calm, size: 12 },
+    { shown: calm.filter((i) => i !== last), size: 12 },
+    { shown: calm.filter((i) => i !== last && i !== 1), size: 12 },
     { shown: [0], size: 12 },
   ].map(({ shown, size }) => {
     const widths = shown.map((i) => widthOf(widest[i], size));

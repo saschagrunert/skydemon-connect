@@ -21,12 +21,17 @@ const mute = (name, ...children) =>
 export function stageOf(el) {
   const ground = mute();
   const others = mute();
+  // The wind waits until the line has moved: on the pick's own above it.
+  const wind = mute("fd-late");
+  const ownWind = mute("fd-late");
   const peek = mute();
   // Of the gaps in the hairlines and the words those that wait until the
   // line has moved.
   const lateGaps = svg("g", { class: "fd-late" });
   const stillGaps = svg("g");
   const way = mute();
+  // Between its line and its points, what closes the line beside an arrow.
+  const crumbs = svg("g", { class: "fd-late" });
   const options = svg("g", { class: "fd-options", role: "radiogroup" });
   const stillWords = svg("g");
   const lateWords = svg("g", { class: "fd-late" });
@@ -44,9 +49,11 @@ export function stageOf(el) {
     {},
     ground,
     others,
+    wind,
     peek,
     mute("", stillGaps, lateGaps),
     way,
+    ownWind,
     options,
     svg("g", { class: "fd-words" }, stillWords, lateWords),
     readout,
@@ -65,10 +72,13 @@ export function stageOf(el) {
     ruler,
     ground,
     others,
+    wind,
+    ownWind,
     peek,
     stillGaps,
     lateGaps,
     way,
+    crumbs,
     options,
     stillWords,
     lateWords,

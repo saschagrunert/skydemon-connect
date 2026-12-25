@@ -37,6 +37,7 @@ type RestoreArg struct {
 type FlightArg struct {
 	Flight string `json:"flight"`
 	Picks  Picks  `json:"picks"`
+	Air    *Air   `json:"air"`
 	Now    int64  `json:"now"`
 }
 
@@ -45,12 +46,36 @@ type ChoicesArg struct {
 	Flight   string   `json:"flight"`
 	Question Question `json:"question"`
 	Picks    Picks    `json:"picks"`
+	Air      *Air     `json:"air"`
 }
 
-// TripArg names a trip, with the picks of its flights by their IDs.
+// TripArg names a trip, with the picks and the air of its flights by their
+// IDs.
 type TripArg struct {
 	Trip  string           `json:"trip"`
 	Picks map[string]Picks `json:"picks"`
+	Air   map[string]Air   `json:"air"`
+}
+
+// Air is the forecast a flight is counted in, and when it leaves.
+type Air struct {
+	Winds     string `json:"winds"`
+	Departure int64  `json:"departure"`
+}
+
+// WindsRequestArg is windsRequest's argument: Departures are the pilot's own
+// times by the flights' IDs.
+type WindsRequestArg struct {
+	Flight     string           `json:"flight"`
+	Departures map[string]int64 `json:"departures"`
+	Now        int64            `json:"now"`
+}
+
+// WindsArg is winds' argument.
+type WindsArg struct {
+	URL    string `json:"url"`
+	Status int    `json:"status"`
+	Got    int64  `json:"got"`
 }
 
 // SimBriefUserArg is simbriefRequest's argument.
@@ -67,6 +92,7 @@ type SimBriefAnswerArg struct {
 type SimBriefLinkArg struct {
 	Flight string `json:"flight"`
 	Picks  Picks  `json:"picks"`
+	Air    *Air   `json:"air"`
 	Now    int64  `json:"now"`
 }
 
@@ -155,6 +181,14 @@ const (
 	ProblemSimBriefAnswer      ProblemCode = "simbrief-answer"
 	ProblemLinkTooLong         ProblemCode = "link-too-long"
 	ProblemNoFuelFlow          ProblemCode = "no-fuel-flow"
+)
+
+// The problems with a forecast.
+const (
+	ProblemWindLimit   ProblemCode = "wind-limit"
+	ProblemWindRefused ProblemCode = "wind-refused"
+	ProblemWindAnswer  ProblemCode = "wind-answer"
+	ProblemWindGone    ProblemCode = "wind-gone"
 )
 
 // The mistakes of ours.
@@ -405,17 +439,28 @@ type Choice struct {
 	Descent    *DescentStart `json:"descent"`
 	Burns      *Burns        `json:"burns"`
 	Path       []PathPoint   `json:"path"`
+	Wind       *ChoiceWind   `json:"wind"`
 }
 
-// Limit is why a flight doesn't get to the highest of its altitudes.
+// Limit is why a flight doesn't get to the highest of its altitudes, or
+// isn't counted.
 type Limit string
 
-// What keeps a flight below.
+// What keeps a flight below, or the ground.
 const (
 	LimitCeiling  Limit = "ceiling"
 	LimitDistance Limit = "distance"
 	LimitLeg      Limit = "leg"
+	LimitWind     Limit = "wind"
 )
+
+// ChoiceWind is the wind on the level parts of a flight. At are places of
+// it: NM from the start, what the wind there gives, where it is from and its
+// speed.
+type ChoiceWind struct {
+	Tail *int         `json:"tail"`
+	At   [][4]float64 `json:"at"`
+}
 
 // ChoicePoint is a point of a choice's route.
 type ChoicePoint struct {
@@ -471,6 +516,11 @@ const (
 type PathPoint struct {
 	NM, Ft, Min, Fuel float64
 	Phase             Phase
+	// Air is how far it is through the air, in NM: in still air as over the
+	// ground. Blown is the wind until there, each times its minutes. Neither
+	// is in the JSON.
+	Air   float64
+	Blown wind
 }
 
 // MarshalJSON makes p the list the drawing takes: NM, ft, minutes, fuel
@@ -491,6 +541,7 @@ type Plan struct {
 	Changed []Question  `json:"changed"`
 	Flown   Choice      `json:"flown"`
 	Planned *Totals     `json:"planned"`
+	Still   *StillAir   `json:"still"`
 	Points  []PlanPoint `json:"points"`
 	Fuel    *Fuel       `json:"fuel"`
 	Weight  *Weight     `json:"weight"`
@@ -505,6 +556,12 @@ type Totals struct {
 	Left      *float64 `json:"left"`
 	LeftMin   *int     `json:"leftMin"`
 	TakeoffKg *int     `json:"takeoffKg"`
+}
+
+// StillAir is what a flight in a wind takes without it.
+type StillAir struct {
+	Minutes int     `json:"minutes"`
+	Trip    float64 `json:"trip"`
 }
 
 // PlanPoint is a point, and the leg to it.
@@ -523,12 +580,20 @@ type PlanPoint struct {
 
 // Leg is the line from the point before.
 type Leg struct {
-	NM          float64 `json:"nm"`
-	Track       int     `json:"track"`
-	LevelFt     int     `json:"levelFt"`
-	FlightLevel bool    `json:"flightLevel"`
-	LevelAtEnd  bool    `json:"levelAtEnd"`
-	Minutes     *int    `json:"minutes"`
+	NM          float64  `json:"nm"`
+	Track       int      `json:"track"`
+	LevelFt     int      `json:"levelFt"`
+	FlightLevel bool     `json:"flightLevel"`
+	LevelAtEnd  bool     `json:"levelAtEnd"`
+	Minutes     *int     `json:"minutes"`
+	Wind        *LegWind `json:"wind"`
+}
+
+// LegWind is the wind on a leg, on average.
+type LegWind struct {
+	Tail int `json:"tail"`
+	From int `json:"from"`
+	Kt   int `json:"kt"`
 }
 
 // FuelFrom is whose amount of fuel a flight starts with.
@@ -576,7 +641,7 @@ type Weight struct {
 	TakeoffKg     int    `json:"takeoffKg"`
 	MaxKg         *int   `json:"maxKg"`
 	SimBriefMaxKg *int   `json:"simbriefMaxKg"`
-	LandingKg     int    `json:"landingKg"`
+	LandingKg     *int   `json:"landingKg"`
 }
 
 // Load is people or baggage.
@@ -714,6 +779,7 @@ type TripTotals struct {
 	Left    *float64     `json:"left"`
 	LeftMin *int         `json:"leftMin"`
 	Unit    string       `json:"unit"`
+	Wind    bool         `json:"wind"`
 }
 
 // TripFlight is a flight of a trip.
@@ -778,6 +844,31 @@ type Value struct {
 type SimBriefRequest struct {
 	URL  string `json:"url"`
 	User string `json:"user"`
+}
+
+// WindsRequest is what to ask Open-Meteo for.
+type WindsRequest struct {
+	Departures map[string]int64 `json:"departures"`
+	URL        *string          `json:"url"`
+	Why        *WindsWhy        `json:"why"`
+	Places     int              `json:"places"`
+	Have       *string          `json:"have"`
+}
+
+// WindsWhy is why there is nothing to ask Open-Meteo for.
+type WindsWhy string
+
+// Why not.
+const (
+	WindsAhead WindsWhy = "ahead"
+	WindsFar   WindsWhy = "far"
+)
+
+// Winds are a forecast read.
+type Winds struct {
+	ID     string `json:"id"`
+	Got    int64  `json:"got"`
+	Places int    `json:"places"`
 }
 
 // AirportsRead is what the file of airports has.

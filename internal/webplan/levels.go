@@ -134,11 +134,7 @@ func elevations(f *flight) (int, int) {
 // routes, so that one picked stays so with another route. Those of a plan
 // of several altitudes are around the one in the middle of its way.
 func plainLevels(f *flight, c *craft) []int {
-	step, high := levelStepFt, flightplan.MaxLevelFt
-	if f.Head.Unit == LevelFlightLevel {
-		step = flightLevelStepFt
-	}
-
+	step, high := f.levelStep(), flightplan.MaxLevelFt
 	if c != nil && c.Plane.Flown.CeilingFt > 0 {
 		high = c.Plane.Flown.CeilingFt
 	}
@@ -152,6 +148,15 @@ func plainLevels(f *flight, c *craft) []int {
 	}
 
 	return out
+}
+
+// levelStep is how far apart the altitudes compared for f are, in ft.
+func (f *flight) levelStep() int {
+	if f.Head.Unit == LevelFlightLevel {
+		return flightLevelStepFt
+	}
+
+	return levelStepFt
 }
 
 // middleLevel is the altitude in the middle of r: half of the way is flown

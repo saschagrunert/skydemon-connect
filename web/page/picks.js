@@ -15,6 +15,7 @@
  */
 /** @import { App } from "./types.d.ts" */
 
+import { isBlown } from "../draw/scene.js";
 import { QUESTIONS } from "./planner.js";
 
 /**
@@ -115,17 +116,21 @@ export function pickedName(app, flight, plan, question) {
     return plan.flown.name;
   }
   const id = plan.picks[question];
-  const choices = app.planner?.choices(flight, question, picksOf(plan)) ?? [];
+  const { air } = app.flightState(flight.id);
+  const choices =
+    app.planner?.choices(flight, question, picksOf(plan), air) ?? [];
   return choices.find((choice) => choice.id === id)?.name ?? id;
 }
 
 /**
- * Whether there are a time and a fuel: by the flight's own aircraft, or by
- * another one it is counted with, as its own isn't here.
+ * Whether the aircraft is known, so that there are a time and a fuel: the
+ * flight's own, or another one it is counted with, as its own isn't here.
+ * In too strong a wind there are none all the same.
  *
  * @param {Plan} plan
  */
-export const isCounted = ({ flown }) => flown.minutes !== null;
+export const isCounted = ({ flown }) =>
+  flown.minutes !== null || isBlown(flown);
 
 /**
  * What to call the aircraft a flight is flown in, its registration first,
@@ -163,3 +168,14 @@ export function craftOf(app, flight, plan) {
  */
 export const routeOf = (flight, plan) =>
   flight.routes.find(({ id }) => id === plan.picks.route) ?? flight.routes[0];
+
+/**
+ * When a flight leaves: as its wind is for, else by the route picked, null
+ * where neither says so.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const departureOf = (app, flight, plan) =>
+  app.flightState(flight.id).air?.departure ?? routeOf(flight, plan).offBlocks;

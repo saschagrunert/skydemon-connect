@@ -12,13 +12,16 @@ import {
   fuelTail,
   miles,
   number,
+  shortClock,
 } from "../draw/words.js";
 
-export { altitudeText, clock, miles, number };
+export { altitudeText, clock, miles, number, shortClock };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
  * A figure and its unit, for the page to set them apart.
@@ -91,15 +94,29 @@ export function zulu(ms) {
 }
 
 /**
- * A time of a day, which it names where that isn't today, e.g. "20 Jun,
- * 14:00Z": a route planned long ago still has the time of then.
+ * How many days a time is after today, in UTC: -1 for yesterday.
+ *
+ * @param {number} ms
+ * @param {number} now
+ */
+export const daysAhead = (ms, now) =>
+  Math.floor(ms / DAY) - Math.floor(now / DAY);
+
+/**
+ * A time of a day, which it names where that isn't today: "Sat 14:00Z"
+ * within the next days, else "20 Jun, 14:00Z", as a route planned long ago
+ * still has the time of then.
  *
  * @param {number} ms
  * @param {number} now
  */
 export function zuluOfDay(ms, now) {
-  if (Math.floor(ms / DAY) === Math.floor(now / DAY)) {
+  const days = daysAhead(ms, now);
+  if (days === 0) {
     return zulu(ms);
+  }
+  if (days > 0 && days < 7) {
+    return `${WEEKDAYS[new Date(ms).getUTCDay()]}\u00a0${zulu(ms)}`;
   }
   const day = new Date(ms).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -109,6 +126,23 @@ export function zuluOfDay(ms, now) {
   });
   return `${day.replaceAll(" ", "\u00a0")}, ${zulu(ms)}`;
 }
+
+/**
+ * A day within the next week, e.g. "Sat 20 Jun".
+ *
+ * @param {number} ms
+ */
+export const dayOf = (ms) =>
+  [
+    WEEKDAYS[new Date(ms).getUTCDay()],
+    new Date(ms).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }),
+  ]
+    .join(" ")
+    .replaceAll(" ", "\u00a0");
 
 /**
  * How old something is, e.g. "12 minutes old".

@@ -10,13 +10,13 @@ import { footElements, headElements, phaseElements } from "./captions.js";
 import { setClock } from "./clock.js";
 import { addRoom } from "./control.js";
 import { flagElements } from "./flags.js";
-import { lasts, levelsOf, lineOf } from "./flight.js";
+import { lasts, lineOf } from "./flight.js";
 import { LINE_HEIGHT } from "./frame.js";
 import { setLineNames } from "./linenames.js";
 import { nameElements } from "./names.js";
 import { Places } from "./places.js";
 import { sentenceOf } from "./sentence.js";
-import { spotsOf } from "./shape.js";
+import { levelsOn, spotsOf } from "./shape.js";
 import {
   DOT_RADIUS,
   SYMBOL_RADIUS,
@@ -69,7 +69,8 @@ export function labelsOf(frame, flight, scene, picks, around) {
   }
 
   // The clock's figures come before the altitudes, which have more places.
-  const axis = setClock(places, shape ? lasts(pick) : pick.dist);
+  const last = shape ? lasts(pick) : frame.span;
+  const axis = setClock(places, last, flight.known && !hasTime(scene));
   words.push(...places.words);
   setAltitudes(places, scene, markedSpots(spots, full), gaps);
   if (!pick.reached) {
@@ -84,13 +85,24 @@ export function labelsOf(frame, flight, scene, picks, around) {
   const sentence = sentenceElements(frame, forms, around.adds);
   words.push(...sentence.elements, ...headElements(frame));
   let note = "";
-  if (shape) {
-    const foot = footElements(frame, pick, unit);
-    words.push(...phaseElements(frame, pick, unit), ...foot.elements);
+  if (flight.known) {
+    const foot = footElements(frame, scene, unit);
+    words.push(
+      ...(shape ? phaseElements(frame, pick, unit) : []),
+      ...foot.elements,
+    );
     note = foot.note;
   }
   return { places, axis, words, note, sentenceEnd: sentence.end };
 }
+
+/**
+ * Whether any choice shown has a time, which the wind may leave none.
+ *
+ * @param {Scene} scene
+ */
+const hasTime = ({ pick, others }) =>
+  [pick, ...others].some(({ path }) => path.length > 0);
 
 /** @type {(spots: { x: number, ft: number }[], full: Set<number>) => { x: number, ft: number, full: boolean }[]} */
 const markedSpots = (spots, full) =>
@@ -169,7 +181,7 @@ function placesIn(frame, scene, spots, { full, dots }) {
     const [x, y] = whole[whole.length - 1];
     places.lines.push({ x1: x, y1: y, x2: x, y2: frame.axis });
   } else {
-    for (const level of levelsOf(pick)) {
+    for (const level of levelsOn(frame, pick)) {
       const y = frame.y(level.ft);
       const [x1, x2] = [frame.x(level.from), frame.x(level.to)];
       places.lines.push({ x1, y1: y, x2, y2: y });
@@ -184,7 +196,7 @@ function placesIn(frame, scene, spots, { full, dots }) {
  * @param {[number, number][]} row
  * @returns {Line[]}
  */
-const linesThrough = (row) =>
+export const linesThrough = (row) =>
   row.slice(1).map(([x2, y2], i) => {
     const [x1, y1] = row[i];
     return { x1, y1, x2, y2 };

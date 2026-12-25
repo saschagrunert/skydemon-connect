@@ -261,6 +261,59 @@ function thinned(path) {
   return kept;
 }
 
+/** Slower over the ground than this, kt, a flight gets nowhere. */
+const SLOWEST = 20;
+
+/**
+ * A flight as flown in a wind over the same places: each step of its path
+ * takes as long as that leaves it. null where that gets it nowhere.
+ */
+function inWind({ path, climbEnd, descent, ...flight }, wind) {
+  const at = [];
+  let [min, burned] = [0, 0];
+  const blown = [[...path[0]]];
+  for (let i = 1; i < path.length; i++) {
+    const [nm, ft, , , phase] = path[i];
+    const [before, , min0, burned0] = path[i - 1];
+    const still = path[i][2] - min0;
+    const flown = nm - before;
+    let share = 1;
+    if (flown > 0 && still > 0) {
+      const kt = (flown / still) * 60;
+      const tail = wind(ft, nm);
+      if (kt + tail < SLOWEST) {
+        return null;
+      }
+      share = kt / (kt + tail);
+      if (phase === "cruise" && (at.length === 0 || nm - last(at)[0] >= 10)) {
+        at.push([nm, tail, tail < 0 ? 130 : 310, Math.abs(tail)]);
+      }
+    }
+    min += still * share;
+    burned += (path[i][3] - burned0) * share;
+    blown.push([nm, ft, min, burned, phase]);
+  }
+  const minuteAt = (still) =>
+    Math.round(
+      (blown[path.findIndex((place) => place[2] >= still - 0.5)] ??
+        last(blown))[2],
+    );
+  const tails = at.map(([, tail]) => tail);
+  return {
+    ...flight,
+    path: blown,
+    climbEnd: climbEnd && { min: minuteAt(climbEnd.min) },
+    descent: { ...descent, min: minuteAt(descent.min) },
+    wind: {
+      tail:
+        tails.length > 0
+          ? Math.round(tails.reduce((a, b) => a + b, 0) / tails.length)
+          : null,
+      at,
+    },
+  };
+}
+
 const clock = (minutes) =>
   minutes < 100
     ? `${minutes} min`
@@ -281,6 +334,8 @@ const clock = (minutes) =>
  *             aircraft, e.g. its takeoffKg
  *   usable    the planned one's usable fuel, L
  *   unit, fuelUnit, known, title    as of Flight
+ *   wind      how many kt a wind helps at an altitude and after so many NM,
+ *             below 0 for one against the flight, none for still air
  *   lent      true where the aircraft is another than the route's own, so
  *             that none is the planned one, and nothing is as planned
  */
@@ -296,6 +351,7 @@ export function flightOf({
   unit = "ft",
   fuelUnit = "L",
   known = true,
+  wind = null,
   lent = false,
 }) {
   const all = { ...AIRCRAFT, ...hangar };
@@ -352,7 +408,12 @@ export function flightOf({
     }
     const load = loads[Object.keys(routes).indexOf(picks.route)];
     const own = { ...all[picks.aircraft], ...load };
-    const flight = fly(own, picks.power, way, elev, levels);
+    const still = fly(own, picks.power, way, elev, levels);
+    const flight = wind ? inWind(still, wind) : { ...still, wind: null };
+    if (!flight) {
+      const { top } = still;
+      return { ...UNKNOWN, ...common, top, reached: false, limit: "wind" };
+    }
     const [, , minutes, burned] = last(flight.path);
     const tank =
       picks.aircraft === aircraft[0] ? (usable ?? own.usable) : own.usable;
@@ -424,6 +485,9 @@ export function flightOf({
         id: name,
         name,
         sub({ kt, burns }) {
+          if (!burns) {
+            return [];
+          }
           const burn = `${said(burns.cruise)}/h`;
           return [`${kt} kt, ${burn}`, burn];
         },
@@ -449,7 +513,10 @@ export function flightOf({
         id: name,
         name,
         sub: () => [all[name].type, all[name].code],
-        note({ left, leftMin }) {
+        note({ left, leftMin, limit }) {
+          if (limit === "wind") {
+            return [];
+          }
           if (left === null) {
             return [
               ["fuel not known", "fuel unknown"],
@@ -519,6 +586,7 @@ export function flightOf({
     known,
     planned,
     questions,
+    windOf: wind && "14:00Z",
     choices,
   };
 }
@@ -541,6 +609,7 @@ const UNKNOWN = {
   descent: null,
   burns: null,
   path: [],
+  wind: null,
 };
 
 const VIA_SGB = ["EDKB:A:0 ECHO:R:7 SGB:V:24 NOVEM:R:37 EDFE:A:6", 4500];
@@ -625,6 +694,64 @@ export const FLIGHTS = {
     },
   }),
   missing: flightOf({ known: false, routes: { "via SGB": VIA_SGB } }),
+};
+
+/** With the flight, more so higher up and on. */
+const HELPS = (ft, nm) => Math.round(4 + ft / 300 + nm / 10);
+/** Against it, and stronger up there. */
+const HINDERS = (ft) => Math.round(-6 - ft / 250);
+
+/** The same in the wind: with it, against it, calm, and too strong. */
+export const WINDY = {
+  helped: flightOf({
+    wind: HELPS,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: {
+      "via SGB": VIA_SGB,
+      "via KOBLN": VIA_KOBLN,
+      "via GIESN": VIA_GIESN,
+    },
+  }),
+  hindered: flightOf({
+    wind: HINDERS,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { "via SGB": VIA_SGB, "via GIESN": VIA_GIESN },
+  }),
+  // It turns on the way, and is no more than a breath low down.
+  turns: flightOf({
+    wind: (ft, nm) => Math.round((ft / 250) * Math.cos(nm / 25)),
+    title: "EDDK-EDFM",
+    unit: "FL",
+    elev: [302, 309],
+    usable: 104,
+    levels: [5000, 7000, 9000, 11000],
+    routes: {
+      "via CHRLY": [
+        "EDDK:A:0 BRAVO:W:22 CHRLY:W:31 DELTA:W:30 EDFM:A:22",
+        9000,
+      ],
+    },
+  }),
+  climbing: flightOf({
+    wind: HINDERS,
+    title: "EDLN-EDQN",
+    elev: [125, 994],
+    usable: 130,
+    routes: {
+      "via MIKE": [
+        "EDLN:A:0 KILO:R:6 LIMA:R:14 MIKE:V:21 NOVA:W:28 OSCAR:V:33 " +
+          "PAPA:R:24 QUEBEC:R:12 EDQN:A:7",
+        [1500, 2500, 2500, 4500, 5500, 5500, 3500, 3500],
+      ],
+    },
+  }),
+  // Too strong for some of the altitudes, and for all of them.
+  gale: flightOf({
+    wind: (ft) => (ft > 5000 ? -130 : -35),
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+  }),
+  storm: flightOf({ wind: () => -140, routes: { "via SGB": VIA_SGB } }),
 };
 
 /** The points of a long way, each with a name by its number. */

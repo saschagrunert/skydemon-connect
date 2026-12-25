@@ -7,6 +7,7 @@
 //   draw/options.js   the choices, as rows (rows.js) or as keys (keys.js)
 //   draw/control.js   the questions, of HTML
 //   draw/sky.js       the pick's line with its points, the other lines
+//   draw/wind.js      the wind on the lines, and beside the choices
 //   draw/labels.js    all words around it, see the files it imports
 //   draw/shape.js     the line on its way from one pick to the next
 //   draw/readout.js   a place along the flight, read out
@@ -17,15 +18,28 @@
 // into the page as the text of an element, never as HTML.
 
 /** @import { PartialPicks, Question } from "./planner.d.ts" */
-/** @import { Drawing, DrawnFlight, Frame, Options, PointName, Scene, Shape } from "./draw/types.d.ts" */
+/**
+ * @import {
+ *   Box,
+ *   Drawing,
+ *   DrawnFlight,
+ *   Frame,
+ *   Options,
+ *   PointName,
+ *   Scene,
+ *   Shape,
+ *   WordBox,
+ * } from "./draw/types.d.ts"
+ */
 /** @import { Gap } from "./draw/altitudes.js" */
+/** @import { Places } from "./draw/places.js" */
 
 import { altitudeGaps } from "./draw/altitudes.js";
 import { controlElements, fitAdd } from "./draw/control.js";
 import { atDistance, lasts } from "./draw/flight.js";
 import { frameOf, textScale } from "./draw/frame.js";
-import { clamp } from "./draw/geometry.js";
-import { labelsOf, sentenceStart } from "./draw/labels.js";
+import { clamp, crosses, grown, meets } from "./draw/geometry.js";
+import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
 import { pointNames } from "./draw/names.js";
 import {
   blockNote,
@@ -34,13 +48,23 @@ import {
   optionElements,
 } from "./draw/options.js";
 import { listenToChoices, listenToControl } from "./draw/picking.js";
+import { gapElement } from "./draw/places.js";
 import { listenToPlot } from "./draw/pointing.js";
 import { pointerElements, readingAt, readoutWords } from "./draw/readout.js";
 import { QUESTIONS, pickOf, sceneOf } from "./draw/scene.js";
-import { between, shapeOf, spotsOf } from "./draw/shape.js";
-import { farFrom, hairline, otherElements, wayElements } from "./draw/sky.js";
+import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
+import {
+  SYMBOL_RADIUS,
+  farFrom,
+  hairline,
+  otherElements,
+  placesOf,
+  symbolScale,
+  wayElements,
+} from "./draw/sky.js";
 import { stageOf } from "./draw/stage.js";
 import { forgetWidths, setAttributes, svg, through } from "./draw/svg.js";
+import { isWindy, windElements } from "./draw/wind.js";
 import { plain } from "./draw/words.js";
 
 /** How long the line takes from one pick to the next, ms. */
@@ -210,7 +234,7 @@ class View {
    */
   #lineAt(x, y) {
     const { list, pick } = this.#scene;
-    if (!this.flight.known || farFrom(this.#frame, pick, x, y) < OFF_PICK) {
+    if (pick.path.length === 0 || farFrom(this.#frame, pick, x, y) < OFF_PICK) {
       return null;
     }
     let [id, least] = [/** @type {string | null} */ (null), ON_LINE];
@@ -422,7 +446,7 @@ class View {
     stage.others.replaceChildren(...others.elements);
 
     // The names come first: they decide which points have a symbol.
-    const shape = flight.known ? shapeOf(frame, pick) : null;
+    const shape = pick.path.length > 0 ? shapeOf(frame, pick) : null;
     this.#names = pointNames(frame, scene);
     this.#gaps = shape
       ? []
@@ -442,9 +466,10 @@ class View {
       adds: this.#adds(),
     });
     this.#labels = labels;
+    this.#blow(labels.places);
     stage.ground.replaceChildren(...labels.axis);
-    stage.stillGaps.replaceChildren(...labels.places.gaps);
-    stage.lateGaps.replaceChildren(...labels.places.lateGaps);
+    stage.stillGaps.replaceChildren(...labels.places.gaps.map(gapElement));
+    stage.lateGaps.replaceChildren(...labels.places.lateGaps.map(gapElement));
     stage.stillWords.replaceChildren(...labels.words);
     stage.lateWords.replaceChildren(...labels.places.late);
     const add = stage.ask.querySelector(".fd-add");
@@ -453,9 +478,79 @@ class View {
     }
     stage.plot.setAttribute(
       "aria-valuemax",
-      String(Math.round(shape ? lasts(pick) : pick.dist)),
+      String(Math.round(shape ? lasts(pick) : frame.span)),
     );
     this.#tellStart();
+  }
+
+  /**
+   * Draws the wind where nothing else is: rather no arrow than one through
+   * a word, a symbol, the pick's line or the pole of a flag.
+   *
+   * @param {Places} places where the words in the sky are, and the gaps for
+   *   them, which would cut an arrow below
+   */
+  #blow({ said, gaps, lateGaps, lines }) {
+    const { stage } = this;
+    const [frame, scene, shape] = [this.#frame, this.#scene, this.#shape];
+    const { pick, others } = scene;
+    const symbols = spotsOf(frame, pick, shape).map(({ x, ft }, i) => {
+      const y = frame.y(ft);
+      return grown({ left: x, top: y, right: x, bottom: y }, this.#ringOf(i));
+    });
+    /** @type {(taken: Box[]) => (box: Box) => boolean} */
+    const isFree = (taken) => (box) =>
+      ![...taken, ...symbols].some((other) => meets(other, box));
+    const isFreeBelow = isFree([...gaps, ...lateGaps]);
+    const line = linesThrough(placesOf(frame, shape?.line ?? []));
+    const poles = lines.filter(({ x1, x2 }) => x1 === x2);
+    /** @type {(drawn: Box[]) => (box: Box) => boolean} */
+    const apart = (drawn) => (box) => {
+      const isIt = !drawn.some((other) => meets(other, grown(box, 2)));
+      if (isIt) {
+        drawn.push(box);
+      }
+      return isIt;
+    };
+    // Two choices may fly part of the way at one altitude, and an arrow that
+    // gives way to a symbol comes close to the next one.
+    const own = /** @type {Box[]} */ ([]);
+    const [isAlone, isAloneOnLine] = [apart([]), apart(own)];
+    stage.wind.replaceChildren(
+      ...(isWindy(scene) ? others : []).flatMap((choice) =>
+        windElements(
+          frame,
+          choice,
+          (box) =>
+            isFreeBelow(box) &&
+            !line.some((part) => crosses(part, grown(box, 4))) &&
+            !poles.some((pole) => crosses(pole, grown(box, 2))) &&
+            isAlone(box),
+        ),
+      ),
+    );
+    stage.ownWind.replaceChildren(
+      ...(scene.windOf === null || !shape
+        ? []
+        : windElements(
+            frame,
+            pick,
+            (box) => isFree(said)(box) && isAloneOnLine(box),
+            true,
+          )),
+    );
+    stage.crumbs.replaceChildren(
+      ...own.flatMap((box) => crumbsBeside(box, symbols).map(gapElement)),
+    );
+  }
+
+  /**
+   * How far the symbol of a point reaches, or its dot, px.
+   *
+   * @param {number} i
+   */
+  #ringOf(i) {
+    return this.#full.has(i) ? SYMBOL_RADIUS * symbolScale(this.#frame) + 1 : 4;
   }
 
   /**
@@ -465,14 +560,14 @@ class View {
    */
   #setWay(shape) {
     this.#shape = shape;
-    const { elements, full } = wayElements(
+    const { line, points, full } = wayElements(
       this.#frame,
       this.#scene.pick,
       shape,
       { named: new Set(this.#names.map(({ at }) => at)), gaps: this.#gaps },
     );
     this.#full = full;
-    this.stage.way.replaceChildren(...elements);
+    this.stage.way.replaceChildren(...line, this.stage.crumbs, ...points);
   }
 
   /**
@@ -532,7 +627,10 @@ class View {
       this.#leave();
       return;
     }
-    const at = this.#shape ? atDistance(this.#scene.pick, nm).min : nm;
+    const { pick } = this.#scene;
+    const at = this.#shape
+      ? atDistance(pick, nm).min
+      : nm * perNM(this.#frame, pick);
     this.#point(this.#frame.x(at), false, false);
   }
 
@@ -629,6 +727,36 @@ class View {
     });
   }
 }
+
+/** The least px of the pick's line there is to see beside an arrow. */
+const LEAST_LINE = 5;
+/** How far an arrow on it keeps the line away, px, see .fd-own. */
+const AROUND = 1.25;
+
+/**
+ * What an arrow leaves of the pick's line up to a symbol, where that is only
+ * a crumb of it: to its middle, as not all of them are as wide as their box.
+ *
+ * @param {Box} arrow
+ * @param {Box[]} symbols
+ * @returns {Box[]}
+ */
+const crumbsBeside = (arrow, symbols) =>
+  symbols
+    .filter((symbol) => symbol.top < arrow.bottom && symbol.bottom > arrow.top)
+    .filter((symbol) => {
+      const between = Math.max(
+        symbol.left - arrow.right,
+        arrow.left - symbol.right,
+      );
+      return between - AROUND < LEAST_LINE;
+    })
+    .map((symbol) => {
+      const middle = (symbol.left + symbol.right) / 2;
+      return middle > arrow.right
+        ? { ...arrow, left: arrow.right, right: middle }
+        : { ...arrow, left: middle, right: arrow.left };
+    });
 
 /**
  * Whether two scenes have the same choices, but for the pick.

@@ -10,6 +10,7 @@ import { balanceWords } from "./limits.js";
 import {
   faultsOf,
   isAlikeInBalance,
+  isBlown,
   nameOfPlan,
   pickOf,
   whyTooHigh,
@@ -47,6 +48,7 @@ export function sentenceOf(flight, scene, picks) {
     whatIsWrong(flight, scene) ??
     tooHigh(scene) ??
     besidePlan(flight, scene, picks) ??
+    bestInWind(flight, scene) ??
     besideOtherAircraft(flight, scene) ??
     shortestRoute(flight, scene) ??
     littleBetween(flight, scene) ??
@@ -81,13 +83,17 @@ const bounds = (values) => [Math.min(...values), Math.max(...values)];
 /**
  * That the pick's fuel doesn't last, that it is too heavy, or that it is
  * outside of its balance limits: that this depends on the tanks only where
- * it does for all, as else the choice says it.
+ * it does for all, as else the choice says it. In too strong a wind that
+ * comes first.
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @returns {Words[] | null}
  */
 function whatIsWrong(flight, { pick, list }) {
+  if (isBlown(pick)) {
+    return null;
+  }
   const { fuel, weight } = faultsOf(pick, flight.fuelUnit);
   const balance =
     pick.balance === "outside" || isAlikeInBalance(pick, list)
@@ -135,7 +141,7 @@ function whatIsWrong(flight, { pick, list }) {
 
 /**
  * That an altitude can't be reached: the pick's, or those beside a plan
- * that is.
+ * that is. In too strong a wind nothing can.
  *
  * @param {Scene} scene
  * @returns {Words[] | null}
@@ -153,8 +159,21 @@ function tooHigh({ question, list, pick }) {
   const alike = unreached.filter(({ limit }) => limit === first.limit);
   const which = pick.reached
     ? inOneUnit(alike).join(alike.length === 2 ? " and " : ", ")
-    : levelText(pick, Math.max(...pick.levels));
+    : isBlown(pick)
+      ? nameOf(pick)
+      : levelText(pick, Math.max(...pick.levels));
   const why = whyTooHigh(first);
+  if (isBlown(first)) {
+    // Shorter, but never as if it were said of the plan.
+    const above = list.filter((choice) => !choice.plain).slice(-alike.length);
+    const isUpward =
+      alike.length > 1 && alike.every((choice, i) => choice === above[i]);
+    return [
+      rich`${which}: ${why}`,
+      ...(isUpward ? [rich`From ${nameOf(first)}: ${why}`] : []),
+      ...(pick.reached ? [] : [capital(why)]),
+    ];
+  }
   const most = bold(aboutFeet(first.top));
   return [
     rich`${which}: ${why}, ${most} at most`,
@@ -193,7 +212,7 @@ function inOneUnit(choices) {
  * @returns {Words[] | null}
  */
 function besidePlan(flight, { question, pick, plan }, picks) {
-  if (pick === plan) {
+  if (pick === plan || isBlown(plan)) {
     return null;
   }
   /** @type {Partial<Record<import("../planner.d.ts").Question, string>>} */
@@ -217,7 +236,7 @@ function besidePlan(flight, { question, pick, plan }, picks) {
     rich`${who}: ${more}`,
     ...(who === nameOf(pick) ? [] : [rich`Together: ${more}`]),
     capital(more),
-    capital(moreThan(pick, plan, than, unit, false)),
+    capital(moreThan(pick, plan, than, unit, "without miles")),
   ];
 }
 
@@ -229,11 +248,12 @@ function besidePlan(flight, { question, pick, plan }, picks) {
  * @param {Choice} other
  * @param {string} name what the other is called
  * @param {FuelUnit} unit
- * @param {boolean} [withMiles]
+ * @param {"with miles" | "without miles" | "time first"} [how] the last
+ *   without them, too
  * @returns {Words}
  */
-function moreThan(choice, other, name, unit, withMiles = true) {
-  const nm = withMiles ? miles(choice) - miles(other) : 0;
+function moreThan(choice, other, name, unit, how = "with miles") {
+  const nm = how === "with miles" ? miles(choice) - miles(other) : 0;
   const fuel = tenth((choice.trip ?? 0) - (other.trip ?? 0));
   const minutes = (choice.minutes ?? 0) - (other.minutes ?? 0);
   const figures = [
@@ -241,6 +261,9 @@ function moreThan(choice, other, name, unit, withMiles = true) {
     { by: fuel, words: bold(fuelText(Math.abs(fuel), unit)) },
     { by: minutes, words: bold(`${Math.abs(minutes)} min`) },
   ].filter((figure) => figure.by !== 0);
+  if (how === "time first") {
+    figures.reverse();
+  }
   if (figures.length === 0) {
     return `same time and fuel as ${name}`;
   }
@@ -282,6 +305,122 @@ function inWords(figures, way) {
   return rich`${row} ${way}`;
 }
 
+/** Below so many minutes a wind decides nothing. */
+const ENOUGH = 2;
+
+/** What a choice is that nothing is better than. */
+const LEAST = "is quickest and burns least";
+
+/**
+ * Which choice is the quickest in the wind and which burns the least, or
+ * that none is worth it. In nearly the same time they are told as in still
+ * air.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function bestInWind({ fuelUnit }, { question, list, plan, windOf }) {
+  const all = list
+    .filter((choice) => choice.reached)
+    .map((choice) => ({
+      choice,
+      minutes: choice.minutes ?? 0,
+      trip: tenth(choice.trip ?? 0),
+    }));
+  if (windOf === null || all.length < 2 || isBlown(plan)) {
+    return null;
+  }
+  /** @typedef {(typeof all)[number]} One */
+  /** @type {(a: One) => number} */
+  const isOther = ({ choice }) => Number(choice !== plan);
+  const [quick] = [...all].sort(
+    (a, b) =>
+      a.minutes - b.minutes || a.trip - b.trip || isOther(a) - isOther(b),
+  );
+  const [thrifty] = [...all].sort(
+    (a, b) =>
+      a.trip - b.trip || a.minutes - b.minutes || isOther(a) - isOther(b),
+  );
+  const [, slowest] = bounds(all.map(({ minutes }) => minutes));
+  if (slowest - quick.minutes < ENOUGH) {
+    return null;
+  }
+  const trip = tenth(plan.trip ?? 0);
+  const little = trip * LITTLE_FUEL;
+  const over = tenth(quick.trip - thrifty.trip);
+  const names = [quick, thrifty].map(({ choice }) => nameOf(choice));
+  if (over > 0 && over >= little) {
+    const time = bold(clock(quick.minutes));
+    const fuel = bold(fuelText(thrifty.trip, fuelUnit));
+    return [
+      rich`Quickest: ${names[0]}, ${time}. Least fuel: ${names[1]}, ${fuel}`,
+      rich`Quickest: ${names[0]}. Least fuel: ${names[1]}`,
+      rich`${names[0]}, ${time}, or ${names[1]}, ${fuel}`,
+    ];
+  }
+  const best = over === 0 ? LEAST : "is quickest";
+  if (quick.choice === plan) {
+    return [
+      ...(plan.plan ? [rich`${names[0]}, as planned, ${best}`] : []),
+      rich`${names[0]} ${best}`,
+      rich`${names[0]} is quickest`,
+    ];
+  }
+  const minutes = (plan.minutes ?? 0) - quick.minutes;
+  const saved = tenth(trip - thrifty.trip);
+  if (minutes < ENOUGH && saved < little) {
+    const most = [
+      minutes > 0 ? bold(`${minutes} min`) : null,
+      saved > 0 ? bold(fuelText(saved, fuelUnit)) : null,
+    ].filter((words) => words !== null);
+    const words = most.length > 1 ? rich`${most[0]} or ${most[1]}` : most[0];
+    return words
+      ? [
+          rich`No other ${question} saves more than ${words}`,
+          rich`No other saves more than ${words}`,
+        ]
+      : [`No other ${question} saves time or fuel`];
+  }
+  return savedBy(quick.choice, plan, best, fuelUnit);
+}
+
+/**
+ * What the choice that is quickest in the wind saves of the plan. That is
+ * only fuel where that one is as quick.
+ *
+ * @param {Choice} choice
+ * @param {Choice} plan
+ * @param {string} best what else it is
+ * @param {FuelUnit} unit
+ * @returns {Words[]}
+ */
+function savedBy(choice, plan, best, unit) {
+  const name = nameOf(choice);
+  const minutes = (plan.minutes ?? 0) - (choice.minutes ?? 0);
+  const less = tenth((plan.trip ?? 0) - (choice.trip ?? 0));
+  const than = nameOfPlan(plan);
+  if (minutes === 0 && best === LEAST) {
+    const fuel = bold(fuelText(less, unit));
+    return [
+      rich`${name} burns least: ${fuel} less than ${than}, same time`,
+      rich`${name} burns least: ${fuel} less`,
+      rich`${name} burns least`,
+    ];
+  }
+  const more = moreThan(choice, plan, than, unit, "time first");
+  return [
+    rich`${name} ${best}: ${more}`,
+    ...(minutes > 0 && less > 0
+      ? [
+          rich`${name} ${best}: ${bold(`${minutes} min`)}, ${bold(fuelText(less, unit))} less`,
+        ]
+      : []),
+    rich`${name} ${best}`,
+    rich`${name} is quickest`,
+  ];
+}
+
 /**
  * The planned aircraft beside the other one, where there are two.
  *
@@ -290,7 +429,11 @@ function inWords(figures, way) {
  * @returns {Words[] | null}
  */
 function besideOtherAircraft(flight, { question, list, pick }) {
-  if (question !== "aircraft" || list.length !== 2) {
+  if (
+    question !== "aircraft" ||
+    list.length !== 2 ||
+    list.some((choice) => isBlown(choice))
+  ) {
     return null;
   }
   const other = list[0] === pick ? list[1] : list[0];
@@ -308,7 +451,11 @@ function besideOtherAircraft(flight, { question, list, pick }) {
 function shortestRoute({ fuelUnit }, { question, list }) {
   const near = list.reduce((a, b) => (miles(b) < miles(a) ? b : a));
   const far = list.reduce((a, b) => (miles(b) > miles(a) ? b : a));
-  if (question !== "route" || miles(far) === miles(near)) {
+  if (
+    question !== "route" ||
+    miles(far) === miles(near) ||
+    list.some((choice) => isBlown(choice))
+  ) {
     return null;
   }
   const rest = list.filter((choice) => choice !== near);
@@ -410,8 +557,12 @@ function fromTo({ fuelUnit }, { question, list }) {
     (value) => fuelText(value, fuelUnit),
     fuelTail(fuelUnit),
   );
+  const minutes = real.map((choice) => choice.minutes ?? 0);
+  const [fast, slow] = bounds(minutes);
+  // A minute less from the first to the last says nothing, and reads as if
+  // it were the wrong way round.
   const time = range(
-    real.map((choice) => choice.minutes ?? 0),
+    slow - fast < ENOUGH ? [fast, slow] : minutes,
     clock,
     " min",
   );

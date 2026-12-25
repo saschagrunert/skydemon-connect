@@ -24,9 +24,14 @@ type sums struct {
 	NM, Tracks []float64
 	// Flown is the flight, its fuel in the unit SkyDemon saves, PerSaved
 	// of the flight's each. It is nil without a known aircraft, and so all
-	// below is 0.
+	// below is 0. It is nil as well where the wind is too strong: then Limit
+	// says so, and only Kt, Burn and Weight count of the rest.
 	Flown    *flown
 	PerSaved float64
+	// Air is the wind it is in, and Still the flight without it, both nil in
+	// still air.
+	Air   *air
+	Still *flown
 	// Limit is why the flight doesn't get to its highest altitude, nil
 	// where it does.
 	Limit *Limit
@@ -50,7 +55,7 @@ type sums struct {
 	// TakeoffKg, FuelKg of it and BurnedKg up to the landing are of Weight,
 	// before they are rounded.
 	TakeoffKg, FuelKg, BurnedKg float64
-	// Balance is nil only without a known aircraft.
+	// Balance is nil without a known aircraft, and in too strong a wind.
 	Balance *Balance
 }
 
@@ -68,18 +73,19 @@ func sumsOf(picked *pick) (*sums, error) {
 	perf := picked.performance()
 	from, dest := elevations(picked.Flight)
 
-	var err error
-
-	s.Flown, err = flyLegs(legs, from, dest, &perf)
+	flight, err := startOf(legs, from, dest, &perf)
 	if err != nil {
 		return nil, err
 	}
 
+	s.Flown = flight.fly(legs, nil)
+	if in := picked.Air; in != nil {
+		s.Still, s.Air = s.Flown, in.airOf(picked.Route)
+		s.Flown = in.fly(flight, legs, s.Air, s.Still)
+	}
+
 	if !s.Flown.Reached {
-		s.Limit, err = s.limit(from, dest, &perf)
-		if err != nil {
-			return nil, err
-		}
+		s.Limit = s.limit(flight, legs)
 	}
 
 	s.PerSaved = unitsPerSaved(picked.Craft.Plane, picked.Flight.Head.FuelUnit)
@@ -87,29 +93,38 @@ func sumsOf(picked *pick) (*sums, error) {
 	s.weigh()
 	s.Balance = s.balance()
 
+	if s.Flown.Slow {
+		s.Flown, s.Limit = nil, new(LimitWind)
+
+		if s.Weight != nil {
+			s.Weight.LandingKg = nil
+		}
+
+		// Its fuel and its landing are those of a flight that gets nowhere.
+		s.Balance = nil
+	}
+
 	return s, nil
 }
 
 // limit is why s, which doesn't get to its highest altitude, doesn't: only
-// for its legs where a flight of one leg all the way, between the elevations
-// from and dest, gets there.
-func (s *sums) limit(from, dest int, perf *route.Performance) (*Limit, error) {
+// for its legs where the flight gets there with all of them at that.
+func (s *sums) limit(flight *flying, legs []leg) *Limit {
 	highest := slices.Max(s.Levels)
 	if float64(highest) > s.Flown.MostFt {
-		return new(LimitCeiling), nil
+		return new(LimitCeiling)
 	}
 
-	one, err := flyLegs(
-		[]leg{{NM: s.NM[len(s.NM)-1], LevelFt: highest, FromStart: true}}, from, dest, perf)
-	if err != nil {
-		return nil, err
+	alike := make([]leg, len(legs))
+	for i, one := range legs {
+		alike[i] = leg{NM: one.NM, LevelFt: highest, FromStart: true}
 	}
 
-	if one.Reached {
-		return new(LimitLeg), nil
+	if flight.fly(alike, s.Air).Reached {
+		return new(LimitLeg)
 	}
 
-	return new(LimitDistance), nil
+	return new(LimitDistance)
 }
 
 // round fills in the figures of s.Flown as they are shown. Each part of a
@@ -244,7 +259,7 @@ func (s *sums) weigh() {
 	out := &Weight{
 		EmptyKg: rounded[0], Loads: nil, FuelKg: rounded[1], TakeoffKg: takeoff,
 		MaxKg: positive(a.MaxKg), SimBriefMaxKg: nil,
-		LandingKg: whole(s.TakeoffKg - s.BurnedKg),
+		LandingKg: new(whole(s.TakeoffKg - s.BurnedKg)),
 	}
 
 	for i := range aboard {
@@ -348,6 +363,95 @@ func (s *sums) fuel() *Fuel {
 		Burn:         tenth(s.Burn),
 		Empty:        s.empty(),
 	}
+}
+
+// still are s's figures without the wind, nil where it is in none.
+func (s *sums) still() *StillAir {
+	if s.Still == nil {
+		return nil
+	}
+
+	return &StillAir{Minutes: minutes(s.Still.end()), Trip: s.burned(s.Still.end())}
+}
+
+// gives is what the wind gives over the ground, in kt: by how much a way is
+// faster there than through the air.
+func gives(nm, air, minutes float64) int { return whole((nm - air) / minutes * minutesPerHour) }
+
+// wind is the wind on the level parts of s, nil in still air.
+func (s *sums) wind() *ChoiceWind {
+	if s.Air == nil {
+		return nil
+	}
+
+	level, through := s.Flown.Parts[PhaseCruise], 0.0
+	if level.Min <= 0 {
+		return &ChoiceWind{Tail: nil, At: nil}
+	}
+
+	var parts [][][4]float64
+
+	for i, next := range s.Flown.Path {
+		if next.Phase != PhaseCruise {
+			continue
+		}
+
+		// Between a climb and a descent it is one part, over any points.
+		before := s.Flown.Path[i-1]
+		if before.Phase != PhaseCruise {
+			parts = append(parts, nil)
+		}
+
+		airspeed, _ := s.Pick.Cruise.TrueAirspeedAt(whole(next.Ft))
+		part := &parts[len(parts)-1]
+		*part = append(*part, s.Air.places(before, next, airspeed)...)
+		through += next.Air - before.Air
+	}
+
+	return &ChoiceWind{Tail: new(gives(level.NM, through, level.Min)), At: someOf(parts)}
+}
+
+// mostPlaces is how many places of a flight ChoiceWind has at most: more
+// than the drawing has room for arrows.
+const mostPlaces = 40
+
+// someOf are the places of the parts, mostPlaces at most: with more the
+// middle one of every few of a part, so that each has one. Where there are
+// more parts than that they count as one.
+func someOf(parts [][][4]float64) [][4]float64 {
+	if len(parts) > mostPlaces {
+		parts = [][][4]float64{slices.Concat(parts...)}
+	}
+
+	for few := 1; ; few++ {
+		var out [][4]float64
+
+		for _, part := range parts {
+			for some := range slices.Chunk(part, few) {
+				out = append(out, some[len(some)/2])
+			}
+		}
+
+		if len(out) <= mostPlaces {
+			return out
+		}
+	}
+}
+
+// legWind is the wind on the leg to the point i, nil in still air, and for a
+// leg that takes no time.
+func (s *sums) legWind(i int) *LegWind {
+	from, end := s.Flown.Over[i-1], s.Flown.Over[i]
+
+	// One of no length may still take a part of tinyNM.
+	minutes := end.Min - from.Min
+	if s.Air == nil || fine(minutes) <= 0 {
+		return nil
+	}
+
+	deg, kt := wind{}.plus(end.Blown.plus(from.Blown, -1), 1/minutes).shown()
+
+	return &LegWind{Tail: gives(end.NM-from.NM, end.Air-from.Air, minutes), From: deg, Kt: kt}
 }
 
 // totals are s's figures beside another flight's.

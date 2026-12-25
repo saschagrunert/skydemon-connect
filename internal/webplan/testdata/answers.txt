@@ -207,6 +207,7 @@ choices.choices[0].takeoffKg 1050
 choices.choices[0].top 4500
 choices.choices[0].trip 13.1
 choices.choices[0].usable 60
+choices.choices[0].wind null
 choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[1].climbEnd {"min":2}
@@ -242,6 +243,7 @@ choices.choices[1].takeoffKg 1050
 choices.choices[1].top 3500
 choices.choices[1].trip 14.5
 choices.choices[1].usable 60
+choices.choices[1].wind null
 choices.choices[2].balance "inside"
 choices.choices[2].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[2].climbEnd {"min":7}
@@ -277,6 +279,7 @@ choices.choices[2].takeoffKg 1050
 choices.choices[2].top 5500
 choices.choices[2].trip 14.6
 choices.choices[2].usable 60
+choices.choices[2].wind null
 
 choices.choices[0].balance "inside"
 choices.choices[0].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
@@ -313,6 +316,7 @@ choices.choices[0].takeoffKg 1050
 choices.choices[0].top 4500
 choices.choices[0].trip 13.1
 choices.choices[0].usable 60
+choices.choices[0].wind null
 choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":42,"cruise":29,"descent":22}
 choices.choices[1].climbEnd {"min":7}
@@ -348,6 +352,7 @@ choices.choices[1].takeoffKg 1026
 choices.choices[1].top 4500
 choices.choices[1].trip 21.2
 choices.choices[1].usable 105
+choices.choices[1].wind null
 
 plan.balance.envelope.corners[0] [2400,780]
 plan.balance.envelope.corners[1] [2400,980]
@@ -404,6 +409,7 @@ plan.flown.takeoffKg 1050
 plan.flown.top 4500
 plan.flown.trip 13.1
 plan.flown.usable 60
+plan.flown.wind null
 plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":"route","left":46.9,"leftMin":169,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":74,"taxi":8,"trip":13.1,"unit":"L","unusable":6,"usable":68}
 plan.notes []
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
@@ -414,7 +420,7 @@ plan.points[1].ft 3061
 plan.points[1].id "ECHO"
 plan.points[1].kind "Reporting point"
 plan.points[1].left 57.3
-plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":6,"nm":7,"track":128}
+plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":6,"nm":7,"track":128,"wind":null}
 plan.points[1].min 6
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -424,7 +430,7 @@ plan.points[2].ft 4500
 plan.points[2].id "SGB"
 plan.points[2].kind "Radio aid"
 plan.points[2].left 52.9
-plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":13,"nm":24,"track":128}
+plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":13,"nm":24,"track":128,"wind":null}
 plan.points[2].min 19
 plan.points[2].name ""
 plan.points[2].nameless false
@@ -434,7 +440,7 @@ plan.points[3].ft 3474
 plan.points[3].id "NOVEM"
 plan.points[3].kind "Reporting point"
 plan.points[3].left 47.6
-plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":37,"track":130}
+plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":37,"track":130,"wind":null}
 plan.points[3].min 38
 plan.points[3].name ""
 plan.points[3].nameless false
@@ -444,11 +450,12 @@ plan.points[4].ft 1384
 plan.points[4].id "EDFE"
 plan.points[4].kind "Aerodrome"
 plan.points[4].left 46.9
-plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":3,"nm":6,"track":146}
+plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":3,"nm":6,"track":146,"wind":null}
 plan.points[4].min 41
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.points[4].nameless false
 plan.points[4].near ""
+plan.still null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 55
 plan.weight.landingKg 1039
@@ -514,6 +521,7 @@ plan.flown.takeoffKg 1026
 plan.flown.top 6500
 plan.flown.trip 21.7
 plan.flown.usable 105
+plan.flown.wind null
 plan.fuel {"burn":29,"climb":7.9,"cruise":10,"descent":3.8,"empty":null,"from":"usual","left":83.3,"leftMin":172,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":112.5,"taxi":5,"trip":21.7,"unit":"L","unusable":2.5,"usable":110}
 plan.notes []
 plan.picks {"aircraft":"a#4","altitude":"6500","power":"65 %","route":"f#1.1"}
@@ -524,7 +532,7 @@ plan.points[1].ft 3647
 plan.points[1].id "ECHO"
 plan.points[1].kind "Reporting point"
 plan.points[1].left 101.2
-plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":5,"nm":7,"track":128}
+plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":5,"nm":7,"track":128,"wind":null}
 plan.points[1].min 5
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -534,7 +542,7 @@ plan.points[2].ft 6500
 plan.points[2].id "SGB"
 plan.points[2].kind "Radio aid"
 plan.points[2].left 92.9
-plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":15,"nm":24,"track":128}
+plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":15,"nm":24,"track":128,"wind":null}
 plan.points[2].min 20
 plan.points[2].name ""
 plan.points[2].nameless false
@@ -544,7 +552,7 @@ plan.points[3].ft 2952
 plan.points[3].id "NOVEM"
 plan.points[3].kind "Reporting point"
 plan.points[3].left 84.4
-plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":19,"nm":37,"track":130}
+plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":19,"nm":37,"track":130,"wind":null}
 plan.points[3].min 39
 plan.points[3].name ""
 plan.points[3].nameless false
@@ -554,11 +562,12 @@ plan.points[4].ft 1384
 plan.points[4].id "EDFE"
 plan.points[4].kind "Aerodrome"
 plan.points[4].left 83.3
-plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":3,"nm":6,"track":146}
+plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":3,"nm":6,"track":146,"wind":null}
 plan.points[4].min 42
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.points[4].nameless false
 plan.points[4].near ""
+plan.still null
 plan.weight.emptyKg 779
 plan.weight.fuelKg 77
 plan.weight.landingKg 1011
@@ -597,6 +606,7 @@ trip.minutes 83
 trip.taxi 16
 trip.trip "j#10"
 trip.unit "L"
+trip.wind false
 
 plan.balance.envelope.corners[0] [2400,780]
 plan.balance.envelope.corners[1] [2400,980]
@@ -651,6 +661,7 @@ plan.flown.takeoffKg 1053
 plan.flown.top 4500
 plan.flown.trip 13.8
 plan.flown.usable 63.4
+plan.flown.wind null
 plan.fuel {"burn":19.7,"climb":4.2,"cruise":8.6,"descent":1,"empty":null,"from":"route","left":49.6,"leftMin":151,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":77.4,"taxi":8,"trip":13.8,"unit":"L","unusable":6,"usable":71.4}
 plan.notes[0] {"check":false,"code":"aircraft","text":"Your Diamond DA40D (D-EXXX), by SimBrief's registration."}
 plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 75 %, 123 kt at 4,500 ft, closest to SimBrief's 120 kt."}
@@ -664,7 +675,7 @@ plan.points[1].ft 4500
 plan.points[1].id "SGB"
 plan.points[1].kind "Radio aid"
 plan.points[1].left 56
-plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":18,"nm":31,"track":128}
+plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":18,"nm":31,"track":128,"wind":null}
 plan.points[1].min 18
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -674,11 +685,12 @@ plan.points[2].ft 1384
 plan.points[2].id "EDFE"
 plan.points[2].kind "Aerodrome"
 plan.points[2].left 49.6
-plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":21,"nm":42.8,"track":132}
+plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":21,"nm":42.8,"track":132,"wind":null}
 plan.points[2].min 39
 plan.points[2].name "Frankfurt-Egelsbach"
 plan.points[2].nameless false
 plan.points[2].near ""
+plan.still null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 58
 plan.weight.landingKg 1041
@@ -865,6 +877,7 @@ plan.flown.takeoffKg null
 plan.flown.top 33000
 plan.flown.trip null
 plan.flown.usable null
+plan.flown.wind null
 plan.fuel null
 plan.notes[0] {"check":true,"code":"aircraft","text":"SimBrief planned it for N123AB of type BE36, which none of your aircraft here is. Open its file to see time and fuel."}
 plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 (runway 16R), STAR DELTA3 via DELTA isn't in the route: it has the points between."}
@@ -877,7 +890,7 @@ plan.points[1].ft null
 plan.points[1].id "BRAVO"
 plan.points[1].kind "Waypoint"
 plan.points[1].left null
-plan.points[1].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":23.8,"track":120}
+plan.points[1].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":23.8,"track":120,"wind":null}
 plan.points[1].min null
 plan.points[1].name ""
 plan.points[1].nameless false
@@ -887,7 +900,7 @@ plan.points[2].ft null
 plan.points[2].id "CHRLY"
 plan.points[2].kind "Radio aid"
 plan.points[2].left null
-plan.points[2].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":44.2,"track":123}
+plan.points[2].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":44.2,"track":123,"wind":null}
 plan.points[2].min null
 plan.points[2].name ""
 plan.points[2].nameless false
@@ -897,7 +910,7 @@ plan.points[3].ft null
 plan.points[3].id "DELTA"
 plan.points[3].kind "Waypoint"
 plan.points[3].left null
-plan.points[3].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":51.3,"track":126}
+plan.points[3].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":51.3,"track":126,"wind":null}
 plan.points[3].min null
 plan.points[3].name ""
 plan.points[3].nameless false
@@ -907,11 +920,12 @@ plan.points[4].ft null
 plan.points[4].id "KBBB"
 plan.points[4].kind "Aerodrome"
 plan.points[4].left null
-plan.points[4].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":86.4,"track":129}
+plan.points[4].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":86.4,"track":129,"wind":null}
 plan.points[4].min null
 plan.points[4].name ""
 plan.points[4].nameless false
 plan.points[4].near ""
+plan.still null
 plan.weight null
 
 simbriefLink {"departure":1781961300000,"left":[],"level":"FL330","planned":false,"steps":false,"url":"https://dispatch.simbrief.com/options/custom?orig=KAAA&dest=KBBB&altn=KCCC&type=BE36&reg=N123AB&callsign=N123AB&pax=3&units=LBS&minfob=0.500&minfob_units=wgt&cargo=0.060&fl=33000&flightrules=i&date=20JUN26&deph=13&depm=15&route=BRAVO+DCT+CHRLY+DCT+DELTA"}

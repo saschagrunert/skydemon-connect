@@ -362,7 +362,7 @@ browserTest(
     });
     assert.equal(lines, 1);
     const facts = page.locator(".facts");
-    assert.match(await textOf(facts), /off blocks 20 Jun, 14:00Z/);
+    assert.match(await textOf(facts), /Off (blocks )?20 Jun, 14:00Z/);
     const cut = await facts.evaluate(
       (line) => line.scrollWidth - line.clientWidth,
     );

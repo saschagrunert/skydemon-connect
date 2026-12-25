@@ -31,8 +31,9 @@
 // - The page writes the sentences. The ones Go gives, a Note's text and
 //   the names of choices, are the ones SkyDemonConnect has too, or depend
 //   on more than the page is told.
-// - Go keeps the opened files and the kept aircraft in memory only: the
-//   page stores what it wants to have after a reload, see Kept.
+// - Go keeps the opened files, the kept aircraft and the forecasts in
+//   memory only: the page stores what it wants to have after a reload, see
+//   Kept and Winds.
 
 /** The one global. */
 export interface Planner {
@@ -106,18 +107,37 @@ export interface Calls {
    * The flight as picked as a file for SkyDemon, bytes out. As opened,
    * with nothing picked, it is the pilot's file byte for byte, and so it is
    * with only another route picked that a file has alone or opens with.
-   * Else one of several routes of a file is alone in it. Problems: gone,
-   * changed.
+   * Else one of several routes of a file is alone in it. The air makes no
+   * difference to it. Problems: gone, changed.
    */
   skydemon: { arg: FlightArg; answer: SkyDemonFile };
 
   // The sums.
-  /** One flight as picked, with all the page shows of it. Problem: gone. */
+  /**
+   * One flight as picked, with all the page shows of it. Problems: gone,
+   * wind-gone.
+   */
   plan: { arg: FlightArg; answer: Plan };
-  /** The rows of one question, the other picks kept. Problem: gone. */
+  /**
+   * The rows of one question, the other picks kept, all in one air.
+   * Problems: gone, wind-gone.
+   */
   choices: { arg: ChoicesArg; answer: Choices };
   /** The flights of a trip together, each as picked. Problem: gone. */
   trip: { arg: TripArg; answer: TripTotals };
+
+  // The forecast wind.
+  /**
+   * What to ask Open-Meteo for, for a flight and the others of its trip:
+   * nothing is sent. Problem: gone.
+   */
+  windsRequest: { arg: WindsRequestArg; answer: WindsRequest };
+  /**
+   * Reads what Open-Meteo answered, bytes in, and keeps it, with the three
+   * got last before it, whatever files are open. Problems: wind-limit,
+   * wind-refused, wind-answer, too-large.
+   */
+  winds: { arg: WindsArg; answer: Winds };
 
   // SimBrief, the airports and the aircraft's page.
   /**
@@ -133,7 +153,7 @@ export interface Calls {
   simbriefAnswer: { arg: SimBriefAnswerArg; answer: Opened };
   /**
    * The link that opens SimBrief's dispatch page with the flight as
-   * picked. Problems: gone, link-too-long.
+   * picked. Problems: gone, wind-gone, link-too-long.
    */
   simbriefLink: { arg: SimBriefLinkArg; answer: SimBriefLink };
   /**
@@ -191,8 +211,22 @@ export interface FlightArg {
   flight: string;
   /** What is picked. {} is as planned. */
   picks: PartialPicks;
+  /** The wind it is counted in, null for still air. */
+  air: Air | null;
   /** The time, for plan's note that a SimBrief plan is old, "age". */
   now: number;
+}
+
+/**
+ * The air of a flight: a forecast, and when the flight leaves. It has to be
+ * for all of the flight, whatever is picked, from its departure on, else
+ * the problem is wind-gone: windsRequest says which one is.
+ */
+export interface Air {
+  /** Winds.id. */
+  winds: string;
+  /** The off-block time, also taken as that of the takeoff. */
+  departure: number;
 }
 
 export interface ChoicesArg {
@@ -201,6 +235,8 @@ export interface ChoicesArg {
   question: Question;
   /** The other picks; the one of question itself doesn't matter. */
   picks: PartialPicks;
+  /** As in FlightArg. */
+  air: Air | null;
 }
 
 export interface TripArg {
@@ -213,6 +249,33 @@ export interface TripArg {
    * TripFlight.picks.
    */
   picks: Record<string, PartialPicks>;
+  /**
+   * The air by Flight.id. All flights are counted in still air where one
+   * has none, or one that is gone: see TripTotals.wind.
+   */
+  air: Record<string, Air>;
+}
+
+export interface WindsRequestArg {
+  /** Flight.id. */
+  flight: string;
+  /**
+   * The departures the pilot has set, by Flight.id: {} for none. One that
+   * is past doesn't count, nor one of another flight of the trip that isn't
+   * in the order flown with this flight's, where the trip is without it.
+   */
+  departures: Record<string, number>;
+  /** The time. */
+  now: number;
+}
+
+export interface WindsArg {
+  /** WindsRequest.url, as asked. */
+  url: string;
+  /** The answer's HTTP status, e.g. 200 or 429. */
+  status: number;
+  /** When it came. */
+  got: number;
 }
 
 export interface SimBriefUserArg {
@@ -228,6 +291,11 @@ export interface SimBriefAnswerArg {
 export interface SimBriefLinkArg {
   flight: string;
   picks: PartialPicks;
+  /**
+   * As in FlightArg: its departure is sent in place of the route's.
+   * SimBrief counts with a wind of its own.
+   */
+  air: Air | null;
   /** The time: a departure in the past isn't sent, see departure. */
   now: number;
 }
@@ -326,6 +394,13 @@ export interface Problem {
    * - "link-too-long": the route is too long for SimBrief's page.
    * - "no-fuel-flow": the SimBrief plan has no fuel flow, so no aircraft
    *   is made of it.
+   * - "wind-limit": Open-Meteo was asked too often from this connection.
+   * - "wind-refused": Open-Meteo said no otherwise, see detail, which has
+   *   its own words, 200 letters at most, or the status.
+   * - "wind-answer": Open-Meteo's answer isn't what was asked for, see
+   *   detail.
+   * - "wind-gone": the forecast isn't here any more, or not for all of the
+   *   flight: count it in still air, or ask windsRequest again.
    * - "bad-call": the page asked wrongly, see detail: a mistake of ours.
    * - "internal": a mistake of ours, see detail.
    */
@@ -345,6 +420,10 @@ export interface Problem {
     | "simbrief-answer"
     | "link-too-long"
     | "no-fuel-flow"
+    | "wind-limit"
+    | "wind-refused"
+    | "wind-answer"
+    | "wind-gone"
     | "bad-call"
     | "internal";
   /** The file it is about, by its name, "" for none. */
@@ -637,7 +716,8 @@ export interface Choices {
 /**
  * A row of a question: the flight with that pick and the other picks
  * kept. Without a known aircraft, of the flight or picked, all from minutes
- * on is null or empty, but for top and reached.
+ * on is null or empty, but for top and reached. So it is with limit "wind",
+ * but for takeoffKg and maxKg, which no wind changes.
  */
 export interface Choice {
   /** What to pick it by, see Picks. */
@@ -679,9 +759,11 @@ export interface Choice {
   /**
    * Why it doesn't, null where it does: "ceiling", the aircraft doesn't
    * climb that high, "distance", all of the way is too short for that
-   * altitude, or "leg", only the legs at it are, between lower ones.
+   * altitude, "leg", only the legs at it are, between lower ones, or
+   * "wind", which leaves it 10 kt over the ground or less on a part of its
+   * way, so that nothing is counted.
    */
-  limit: "ceiling" | "distance" | "leg" | null;
+  limit: "ceiling" | "distance" | "leg" | "wind" | null;
   minutes: number | null;
   /** The fuel burned, in Flight.fuelUnit, as all fuel here. */
   trip: number | null;
@@ -708,7 +790,7 @@ export interface Choice {
   takeoffKg: number | null;
   /** The aircraft's own maximum, null without. */
   maxKg: number | null;
-  /** Its Balance.state, null only without a known aircraft. */
+  /** Its Balance.state, null without a known aircraft or with limit "wind". */
   balance: BalanceState | null;
   /** Its Balance.outside where balance is "outside", else empty. */
   outside: Breach[];
@@ -723,6 +805,25 @@ export interface Choice {
   burns: Burns | null;
   /** The flight from start to end, for the line. */
   path: PathPoint[];
+  /** The wind in level flight, null in still air. */
+  wind: ChoiceWind | null;
+}
+
+/**
+ * The wind on the level parts of a flight. What it gives over the ground is
+ * how much faster the flight is there than through the air, in kt, below 0
+ * slower: so one from the side costs a little, too.
+ */
+export interface ChoiceWind {
+  /** What it gives on average, null without level flight. */
+  tail: number | null;
+  /**
+   * Places along them, 40 at most: the NM from the start, what it gives
+   * there, where it is from, 1 to 360 degrees true, and its speed in kt.
+   * Each level part has one, unless there are more than 40 of these: what
+   * holds in one says nothing of the next, at another altitude.
+   */
+  at: [number, number, number, number][];
 }
 
 export interface ChoicePoint {
@@ -792,21 +893,31 @@ export interface Plan {
   /** The flight itself, as in choices: the same path where drawn there. */
   flown: Choice;
   /**
-   * The flight as planned, to compare with: null for one that isn't known,
-   * see Flight.known, also with another aircraft picked.
+   * The flight as planned, in the same air, to compare with: null for one
+   * that isn't known, see Flight.known, also with another aircraft picked,
+   * and where the wind is too strong for it or for flown.
    */
   planned: Totals | null;
+  /** flown without the wind, null in still air. */
+  still: StillAir | null;
   /** The points, from the start on, for the table of legs. */
   points: PlanPoint[];
   /**
-   * null without a known aircraft, or where nobody knows what is in the
-   * tanks: neither the route has fuel nor SkyDemon the aircraft's tanks.
-   * Then weight is null too, and so where the aircraft has no empty weight,
-   * or its fuel no known density or unit.
+   * null without a known aircraft, with flown.limit "wind", or where nobody
+   * knows what is in the tanks: neither the route has fuel nor SkyDemon the
+   * aircraft's tanks.
    */
   fuel: Fuel | null;
+  /**
+   * null without a known aircraft, or where nobody knows what is in the
+   * tanks, or the aircraft has no empty weight, or its fuel no known density
+   * or unit.
+   */
   weight: Weight | null;
-  /** null only without a known aircraft, see its missing for the rest. */
+  /**
+   * null without a known aircraft, or with flown.limit "wind", see its
+   * missing for the rest.
+   */
   balance: Balance | null;
   /** What to tell beside the figures, the ones to check first. */
   notes: Note[];
@@ -820,6 +931,12 @@ export interface Totals {
   leftMin: number | null;
   /** null as Plan.weight is. */
   takeoffKg: number | null;
+}
+
+/** What a flight takes without its wind, as in Choice. */
+export interface StillAir {
+  minutes: number;
+  trip: number;
 }
 
 /** A point, and the leg to it. */
@@ -876,6 +993,23 @@ export interface Leg {
   levelAtEnd: boolean;
   /** Its own time; the legs' add up to the flight's. */
   minutes: number | null;
+  /**
+   * The wind on it, also in a climb or a descent, null in still air, where
+   * minutes is, and for one that takes no time.
+   */
+  wind: LegWind | null;
+}
+
+/** The wind on a leg, on average by time. */
+export interface LegWind {
+  /**
+   * What it gives over the ground, see ChoiceWind. Where it turns on the way
+   * that may be more than kt, which is of the mean of all of it.
+   */
+  tail: number;
+  /** Where it is from, 1 to 360 degrees true, and its speed in kt. */
+  from: number;
+  kt: number;
 }
 
 /** A unit of fuel: litres, US gallons, imperial gallons, kg or pounds. */
@@ -947,7 +1081,8 @@ export interface Weight {
    * another aircraft picked.
    */
   simbriefMaxKg: number | null;
-  landingKg: number;
+  /** null with flown.limit "wind". */
+  landingKg: number | null;
 }
 
 /**
@@ -1184,7 +1319,10 @@ export interface TripTotals {
   trip: string;
   /** Each flight, in the order flown, on what the ones before left. */
   flights: TripFlight[];
-  /** null where a flight's aircraft isn't known, and so all below. */
+  /**
+   * null where a flight's aircraft isn't known, or the wind is too strong
+   * for one, and so all below, but for unit and wind.
+   */
   minutes: number | null;
   /**
    * What taxiing takes, before each flight, in unit, the first flight's, as
@@ -1201,6 +1339,8 @@ export interface TripTotals {
   left: number | null;
   leftMin: number | null;
   unit: FuelUnit;
+  /** Whether all flights are in their wind, else all are in still air. */
+  wind: boolean;
 }
 
 export interface TripFlight {
@@ -1211,7 +1351,10 @@ export interface TripFlight {
   /** Its taxi fuel, and what it burns after that. */
   taxi: number | null;
   burned: number | null;
-  /** The usable fuel left after it. */
+  /**
+   * The usable fuel left after it, null where nobody knows: also for each
+   * flight after one in too strong a wind in the same aircraft.
+   */
   left: number | null;
 }
 
@@ -1262,7 +1405,7 @@ export interface SimBriefLink {
   /**
    * Whether that is the route's own: false where the route has none, or one
    * that is past, too soon or too far ahead, so that the next that can be
-   * planned was sent.
+   * planned was sent, and for another one of an Air.
    */
   planned: boolean;
 }
@@ -1281,7 +1424,7 @@ export interface Value {
 export type BurnUnit = "L/h" | "USG/h" | "IG/h" | "kg/h" | "lb/h";
 
 // ---------------------------------------------------------------------
-// SimBrief and the airports.
+// SimBrief, the wind and the airports.
 
 export interface SimBriefRequest {
   /**
@@ -1292,6 +1435,52 @@ export interface SimBriefRequest {
   url: string;
   /** The user as sent, e.g. without spaces around it: to remember. */
   user: string;
+}
+
+/** What to ask Open-Meteo for. */
+export interface WindsRequest {
+  /**
+   * When each flight asked for leaves, by Flight.id, for Air.departure: as
+   * the pilot has set it, as far as that counts, else by its route, each as
+   * long as it is ahead, else in some 15 minutes. A later one of a trip that
+   * the pilot has set none for leaves half an hour after the one before has
+   * landed in still air, or later. Where the pilot has moved one of a trip, a
+   * route's time that no forecast reaches yet doesn't count either. One the
+   * trip has twice is here with its first time.
+   */
+  departures: Record<string, number>;
+  /**
+   * What to fetch, on a tap only. It names places near all routes, to half
+   * a degree, altitudes and hours, but nothing else of the flights. null
+   * where why says so.
+   */
+  url: string | null;
+  /**
+   * Why there is nothing to ask for: "ahead", the flight leaves in more than
+   * 7 days, or "far", its way is longer than may be asked for at once. Of a
+   * trip for which that is so only the flight itself is asked for.
+   */
+  why: "ahead" | "far" | null;
+  /** How many places url names. */
+  places: number;
+  /**
+   * Winds.id of the forecast got last that is for all of these flights, null
+   * without one. With it nothing needs to be asked for, but a newer one.
+   */
+  have: string | null;
+}
+
+/** A forecast read. */
+export interface Winds {
+  /**
+   * Made of the address and of when it came: the same for the same answer
+   * read again after a reload.
+   */
+  id: string;
+  /** When it came, WindsArg.got. */
+  got: number;
+  /** How many places it is for. */
+  places: number;
 }
 
 export interface AirportsRead {

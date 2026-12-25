@@ -642,23 +642,31 @@ ask it for anything.
   built as WebAssembly, and not uploaded. As you tap **Import latest
   SimBrief plan**, and only then, the page asks SimBrief
   (`www.simbrief.com`) for your latest plan, with your SimBrief username
-  or pilot ID and SkyDemonConnect's name and version as `client=`; the
-  browser adds the site it is on, `https://saschagrunert.de`. **Plan in
-  SimBrief** opens SimBrief's page with the flight in its address: the
+  or pilot ID and SkyDemonConnect's name and version as `client=`. **Plan
+  in SimBrief** opens SimBrief's page with the flight in its address: the
   route, its times, the aircraft and its load, or your SimBrief airframe's
-  Internal ID, which holds your pilot ID. GitHub sees the requests for the
-  page's files, as for any site, and SimBrief those two, each with your IP
-  address.
+  Internal ID, which holds your pilot ID. As you tap **Add wind**, or, in
+  its sheet, **Get this wind**, **Get the newest** or **Try again**, the
+  page asks Open-Meteo (`api.open-meteo.com`) for the wind: at places on a
+  grid of half a degree near your routes, for the altitudes and the hours
+  of the flights, and nothing else of them. No other tap, nor opening a
+  file or the page, asks it. To the requests to SimBrief and to Open-Meteo
+  the browser adds the site it is on, `https://saschagrunert.de`. GitHub
+  sees the requests for the page's files, as for any site, and SimBrief
+  and Open-Meteo those to them, each with your IP address.
 - **What may run in it.** The page's policy (Content-Security-Policy)
   lets it run only script files of its own site, none written into the
-  page, and load from nowhere but that site and `www.simbrief.com`. So
-  text in a file, e.g. a route's name, that got into the page as markup
-  could neither run a script nor load anything from elsewhere. The page
-  uses no code of others but Go's.
+  page, and load from nowhere but that site, `www.simbrief.com` and
+  `api.open-meteo.com`. Of a forecast only numbers are read, up to a size;
+  why Open-Meteo refused one is shown as plain text, 200 letters of it at
+  most; and no redirect is followed. So text in a file, e.g. a route's
+  name, that got into the page as markup could neither run a script nor
+  load anything from elsewhere. The page uses no code of others but Go's.
 - **What it keeps.** The aircraft you opened, in the browser's IndexedDB;
   the names and positions of the waypoints in the files and SimBrief plans
-  you opened, in its localStorage; your SimBrief user and what is open, in
-  its sessionStorage, until the tab is closed; and that user in its
+  you opened, in its localStorage; your SimBrief user, what is open, and
+  the last four answers of Open-Meteo's, with those places, in its
+  sessionStorage, until the tab is closed; and that user in its
   localStorage, too, while **Remember it on this device** is ticked, as it
   is at first; all of it unencrypted. A browser keeps these per site, not
   per folder: the other pages on `saschagrunert.de`, the repository

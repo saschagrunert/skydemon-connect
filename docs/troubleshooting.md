@@ -1493,6 +1493,19 @@ figures. How they are made is in
   It needs a browser of 2024 or newer, on an iPhone or iPad iOS 16 or
   iPadOS 16.
 
+- `Open-Meteo can't be reached from this page. It may be down, or a blocker in this browser keeps the page from it.`,
+  `Open-Meteo doesn't answer.`,
+  `Open-Meteo takes no more requests from this connection for now. Try again later.`
+
+  No wind came, and the figures stay as they are. Allow
+  `api.open-meteo.com` in an ad blocker, or tap **Try again** later:
+  others in your network may have used up what it gives away in an hour or
+  a day.
+
+- `The wind doesn't cover all of this flight now. The figures are in still air.`
+
+  A route opened later goes elsewhere. Tap **Add wind** again.
+
 - `The route has no altitude. Counted at 4,500 ft.`
 
   Pick one under **Altitude**, or set it in SkyDemon.

@@ -27,7 +27,7 @@ export const isTooHeavy = (weight) =>
  * @returns {Child}
  */
 export function weightCard({ weight, fuel: tanks }, change) {
-  if (!weight || !tanks) {
+  if (!weight) {
     return h(
       "section",
       { class: "card kg" },
@@ -41,8 +41,10 @@ export function weightCard({ weight, fuel: tanks }, change) {
   }
   const { emptyKg, loads, fuelKg, takeoffKg, maxKg, landingKg } = weight;
   const over = maxKg === null ? 0 : takeoffKg - maxKg;
-  // What taxiing takes is gone by the takeoff.
-  const atTakeoff = Math.max(0, tanks.tanks - tanks.taxi);
+  // What taxiing takes is gone by the takeoff. In too strong a wind the fuel
+  // is only a part of the weight.
+  const atTakeoff =
+    tanks && fuel(Math.max(0, tanks.tanks - tanks.taxi), tanks.unit);
   return h(
     "section",
     { class: "card kg" },
@@ -56,12 +58,16 @@ export function weightCard({ weight, fuel: tanks }, change) {
         row([key(grey(i)), name], [weightText(kg)]),
       ),
       row(
-        [key("mixed"), "Fuel, ", fuel(atTakeoff, tanks.unit)],
+        // Its colours in the bar: without a landing there is but one.
+        [
+          key(landingKg === null ? "rest" : "mixed"),
+          atTakeoff ? `Fuel, ${atTakeoff}` : "Fuel",
+        ],
         [weightText(fuelKg)],
       ),
       row("Takeoff", [weightText(takeoffKg)], "sum"),
       over > 0 && row([dot(), "Over the maximum"], [weightText(over)]),
-      row("At landing", [weightText(landingKg)], "soft"),
+      landingKg !== null && row("At landing", [weightText(landingKg)], "soft"),
     ),
     over > 0 && h("p", { class: "fine" }, change),
   );
@@ -93,7 +99,7 @@ function bar({
   const simbrief = otherMaximum({ maxKg, simbriefMaxKg });
   const whole = Math.max(takeoffKg, maxKg ?? 0, simbrief ?? 0);
   // With more fuel used than there is, all of it.
-  const trip = Math.min(fuelKg, takeoffKg - landingKg);
+  const trip = Math.min(fuelKg, takeoffKg - (landingKg ?? takeoffKg));
   return gauge({
     label:
       maxKg === null

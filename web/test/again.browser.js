@@ -140,7 +140,7 @@ browserTest(
     await open(page, RHINE);
     await notice(page).getByText("is the new one now.").waitFor();
     assert.match(await answers(page), /1,05\d kg/);
-    assert.match(await textOf(facts(page)), /^86 NM, VFR, .*, route Rhine/);
+    assert.match(await textOf(facts(page)), / 86 NM, VFR, route Rhine/);
     assert.deepEqual(await files(page), [THERE, RHINE]);
   },
 );

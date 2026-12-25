@@ -50,11 +50,13 @@ function once(choice, what, make) {
 export const endOf = (choice) => choice.path[choice.path.length - 1];
 
 /**
- * How long a flight takes, to the second.
+ * How long a flight takes, to the second, 0 where nothing is counted, as in
+ * too strong a wind.
  *
  * @param {Choice} choice
  */
-export const lasts = (choice) => endOf(choice)[MIN];
+export const lasts = (choice) =>
+  choice.path.length > 0 ? endOf(choice)[MIN] : 0;
 
 /**
  * Where a flight is once a column of its path has a value. A climb at the

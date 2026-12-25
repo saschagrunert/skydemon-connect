@@ -5,6 +5,7 @@
 
 /**
  * @import {
+ *   Air,
  *   Airfield,
  *   Choice,
  *   Flight,
@@ -21,6 +22,9 @@
 import { mount } from "../draw.js";
 import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
+import { isBlown } from "../draw/scene.js";
+import { IN_HOURS } from "../draw/words.js";
+import { windStatus } from "./air.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
 import { fill, h, refill } from "./dom.js";
@@ -40,10 +44,12 @@ import {
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
 import { classes, dot, fileInput, link, nb } from "./parts.js";
+import { OPEN_METEO, away, windButton } from "./windsheet.js";
 import {
   aircraftOf,
   craftName,
   craftOf,
+  departureOf,
   flightOf,
   isCounted,
   pickedName,
@@ -57,6 +63,7 @@ import {
   cut,
   distance,
   fuel as fuelText,
+  shortClock,
   unbroken,
   weight as weightText,
   zuluOfDay,
@@ -94,6 +101,8 @@ class PlanPage {
   #drawn = "";
   /** The flight in its aircraft's envelope, once there is one to draw. */
   #gravity = /** @type {ReturnType<typeof mountGravity> | null} */ (null);
+  /** The wind it has. */
+  #air = /** @type {Air | null} */ (null);
   /** Sees the page change its width, e.g. as a tablet is turned. */
   #sizes = /** @type {ResizeObserver | null} */ (null);
   /** Whether all notes are shown on a small screen. */
@@ -107,6 +116,8 @@ class PlanPage {
     this.big = app.room.big;
 
     this.head = h("section", { class: "head" });
+    // Kept, too: it says what became of the wind.
+    this.said = h("p", { class: "sr", "aria-live": "polite" });
     // Kept, so that a screen reader says what a pick changes.
     this.answers = h("div", { class: "nums", "aria-live": "polite" });
     this.draw = h("div", { class: "draw" });
@@ -119,6 +130,7 @@ class PlanPage {
     this.element = h(
       "div",
       { class: "plan" },
+      this.said,
       this.head,
       h(
         "section",
@@ -157,6 +169,7 @@ class PlanPage {
     return planner.ask("plan", {
       flight: this.flight.id,
       picks: this.did.picks,
+      air: this.did.air,
       now: Date.now(),
     });
   }
@@ -227,7 +240,9 @@ class PlanPage {
    */
   #drawnFlight(planner) {
     const { flight } = this;
-    const drawn = planner.drawn(flight);
+    const { air } = this.did;
+    this.#air = air;
+    const drawn = planner.drawn(flight, air);
     if (flight.known) {
       return drawn;
     }
@@ -236,7 +251,8 @@ class PlanPage {
       return { ...drawn, questions };
     }
     const { aircraft } = this.plan.picks;
-    const hasPower = planner.choices(flight, "power", { aircraft }).length > 1;
+    const hasPower =
+      planner.choices(flight, "power", { aircraft }, air).length > 1;
     return {
       ...drawn,
       known: true,
@@ -247,7 +263,7 @@ class PlanPage {
       choices: (question, picks) => {
         // The drawing also asks without picks, for what to compare with.
         const all = { aircraft: this.plan.picks.aircraft, ...picks };
-        const list = planner.choices(flight, question, all);
+        const list = planner.choices(flight, question, all, air);
         const isPlan = QUESTIONS.every(
           (one) =>
             one === question ||
@@ -263,7 +279,7 @@ class PlanPage {
   update() {
     const { app } = this;
     const flight = this.#open();
-    const isOther = flight !== this.flight;
+    const isOther = flight !== this.flight || this.did.air !== this.#air;
     const wasCounted = isCounted(this.plan);
     this.flight = flight;
     this.plan = this.#ask();
@@ -287,13 +303,14 @@ class PlanPage {
 
   /** What the drawing shows of the flight. */
   #key() {
-    const { question, picks } = this.did;
-    return JSON.stringify([question, picks]);
+    const { question, picks, air } = this.did;
+    return JSON.stringify([question, picks, air]);
   }
 
   /** Writes all but the drawing. */
   #write() {
     const { app, flight, plan, big } = this;
+    refill(this.said, windStatus(flight.id));
     refill(
       this.answers,
       (isCounted(plan) || big) &&
@@ -336,19 +353,14 @@ class PlanPage {
       flight.simulatorOnly &&
       h("span", { class: "only" }, tablet ? "Simulator only" : "Sim only");
     return [
-      h("div", { class: "src" }, sourceOf(app, flight)),
+      h("div", { class: "src" }, sourceOf(app, flight), namesOf(flight)),
       h(
         "div",
         { class: "name" },
         h("h1", { class: "route" }, breaking(flight)),
         tablet ? only : isCounted(plan) && undo(app, flight, plan),
       ),
-      h(
-        "p",
-        { class: "facts" },
-        !tablet && only && [only, " "],
-        factsWords(app, flight, plan),
-      ),
+      factsPart(app, flight, plan, !tablet && only),
       isCounted(plan)
         ? craftLine(app, flight, plan)
         : needBox(app, flight, plan),
@@ -416,7 +428,7 @@ class PlanPage {
             .filter(Boolean)
             .join(" "),
         ),
-      plan.fuel &&
+      (plan.fuel || plan.weight) &&
         h(
           "div",
           { class: "cards" },
@@ -427,12 +439,13 @@ class PlanPage {
             this.envelope,
             isHeavy ? "" : change,
           ),
-          fuelCard(
-            plan,
-            plan.fuel,
-            craftName(app, flight, plan),
-            isHeavy || isOut ? "" : change,
-          ),
+          plan.fuel &&
+            fuelCard(
+              plan,
+              plan.fuel,
+              craftName(app, flight, plan),
+              isHeavy || isOut ? "" : change,
+            ),
         ),
     ];
   }
@@ -452,6 +465,7 @@ class PlanPage {
       return;
     }
     fitTitle(this.head);
+    fitDeparture(this.head, this.big);
     fitFlights(this.head);
     fitNames(this.legs);
     followDrawing(this.draw, this.limits);
@@ -502,37 +516,82 @@ function breaking({ title, from, to }) {
 }
 
 /**
- * E.g. "74 NM, VFR, takeoff 14:00Z, via GIESN", and what SimBrief itself has
- * for a plan of its own, whose time is the one off blocks. A line has room for
- * the first of it at least: the drawing names the route, too.
+ * Where the flight goes, by the names of its airfields, behind what it is
+ * from: "" where one has none.
+ *
+ * @param {Flight} flight
+ */
+const namesOf = ({ from, to }) =>
+  from.name && to.name && h("span", { class: "far" }, `, ${fromTo(from, to)}`);
+
+/**
+ * E.g. "Takeoff 14:00Z", the button of the wind for then, and "74 NM, VFR,
+ * via GIESN", and below what SimBrief itself has for a plan of its own.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
- * @returns {Child}
+ * @param {Child} only what stands before it on a phone
  */
-function factsWords(app, flight, plan) {
-  const { from, to } = flight;
+function factsPart(app, flight, plan, only) {
   const route = routeOf(flight, plan);
   const own = simbriefFigures(flight, plan);
-  const start = isOfSimBrief(flight, plan) ? "off blocks" : "takeoff";
-  return [
-    distance(plan.flown.dist),
-    `, ${route.rules}`,
-    route.offBlocks !== null &&
-      `, ${start} ${zuluOfDay(route.offBlocks, Date.now())}`,
-    plan.changed.includes("route") &&
-      `, ${viaWords(pickedName(app, flight, plan, "route"))}`,
-    from.name &&
-      to.name &&
-      h("span", { class: "far" }, `, ${fromTo(from, to)}`),
+  const departure = departureWords(app, flight, plan);
+  const button = isCounted(plan) && windButton(app, flight);
+  return h(
+    "div",
+    { class: "facts" },
+    h(
+      "div",
+      { class: "line" },
+      only,
+      // A route without a time gets one with the wind: behind the button,
+      // which stays where it is.
+      route.offBlocks === null ? [button, departure] : [departure, button],
+      h(
+        "p",
+        { class: "trail" },
+        distance(plan.flown.dist),
+        h("span", { class: "rules" }, `, ${route.rules}`),
+        plan.changed.includes("route") &&
+          app.room.big &&
+          `, ${viaWords(pickedName(app, flight, plan, "route"))}`,
+      ),
+    ),
     own.length > 0 &&
       h(
-        "span",
+        "p",
         { class: "its" },
         `SimBrief plans ${own.join(" and ")}, with its wind`,
       ),
-  ];
+  );
+}
+
+/**
+ * When the flight leaves: a SkyDemon route has its takeoff, a SimBrief plan
+ * the time off blocks. With a wind it is the time that is for.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function departureWords(app, flight, plan) {
+  const at = departureOf(app, flight, plan);
+  const [when, hour] = at === null ? [] : zuluOfDay(at, Date.now()).split(", ");
+  const what = isOfSimBrief(flight, plan) ? "Off blocks" : "Takeoff";
+  return (
+    at !== null &&
+    h(
+      "p",
+      { class: "leaves" },
+      h("span", { class: "called" }, what),
+      // Where there is no room for that, see fitDeparture.
+      h("span", { class: "off", "aria-hidden": "true" }, "Off"),
+      "\u00a0",
+      when,
+      hour && h("span", { class: "hour" }, `, ${hour}`),
+    )
+  );
 }
 
 /**
@@ -572,12 +631,20 @@ const fromTo = (from, to) =>
 /**
  * What the time of a flight as planned is: SkyDemon's own, but not that of a
  * SimBrief plan, nor of another aircraft or power than the route's, which is
- * only this page's.
+ * only this page's. In the wind it is what it would be without.
  *
  * @param {Flight} flight
  * @param {Plan} plan
+ * @returns {Child}
  */
 function basisWords(flight, plan) {
+  if (plan.still) {
+    const still = shortClock(plan.still.minutes).replace(/ min$/, "");
+    // A phone has no room for all of it behind hours, nor a small one ever.
+    const isLong = plan.still.minutes >= IN_HOURS;
+    const inside = h("span", { class: isLong ? "mins" : "ample" }, " in");
+    return [still, inside, " still air"];
+  }
   if (!flight.known || isOfSimBrief(flight, plan)) {
     return "in still air";
   }
@@ -920,9 +987,11 @@ function limitsWords(app, flight, plan) {
     balance && [balance, ", "],
     "terrain, airspace.",
   ];
+  const isWindy = app.flightState(flight.id).air !== null;
   const checks = isCounted(plan)
     ? [
-        "Not counted: reserve, circuit",
+        // What the drawing's last line has no room for in the wind.
+        `Not counted: reserve, ${isWindy ? "the last 1,000\u00a0ft" : "circuit"}`,
         alternate && [", alternate ", nb(alternate.id)],
         ". ",
         unchecked,
@@ -931,7 +1000,16 @@ function limitsWords(app, flight, plan) {
     : unchecked;
   // A big screen has it at the button.
   const others = app.room.big ? "" : forSimBrief(app, flight, plan);
-  return [checks, others && [h("br"), others]];
+  const credit = isWindy && [
+    " ",
+    h(
+      "span",
+      { class: "nb" },
+      "Weather data by ",
+      away(OPEN_METEO, "Open-Meteo.com"),
+    ),
+  ];
+  return [checks, credit, others && [h("br"), others]];
 }
 
 /**
@@ -946,7 +1024,7 @@ function limitsWords(app, flight, plan) {
  */
 function uncheckedBalance(app, flight, plan) {
   const { planner } = app;
-  if (plan.balance?.state === "unknown") {
+  if (plan.balance?.state === "unknown" || isBlown(plan.flown)) {
     return "balance";
   }
   // As the drawing has it, see sceneOf.
@@ -1060,6 +1138,41 @@ function followDrawing(draw, limits) {
   const room =
     limits.getBoundingClientRect().top - foot.getBoundingClientRect().bottom;
   limits.style.marginTop = `${Math.min(1, 3 - Math.round(room))}px`;
+}
+
+/**
+ * Has the time of departure say what it is of in a word, where that leaves
+ * the line's rest beside it: else "Off" alone, for both, and on a phone the
+ * line without its rules, then without the hour of another week's day, so
+ * that the drawing begins at one height for any departure. A large text may
+ * have it below all the same, and then in full, as may a SimBrief plan,
+ * whose line says more: its hour stays.
+ *
+ * @param {HTMLElement} head
+ * @param {boolean} big
+ */
+function fitDeparture(head, big) {
+  const line = head.querySelector(".line");
+  const last = line?.lastElementChild;
+  if (!line || !last) {
+    return;
+  }
+  const isWrapped = () =>
+    last.scrollWidth > last.clientWidth + 1 ||
+    last.getBoundingClientRect().top >
+      (line.firstElementChild ?? last).getBoundingClientRect().bottom - 1;
+  const forms = big ? 1 : line.querySelector(".only") ? 2 : 3;
+  const all = ["short", "ruleless", "hourless"].slice(0, forms);
+  line.classList.remove(...all);
+  for (const less of all) {
+    if (!isWrapped()) {
+      return;
+    }
+    line.classList.add(less);
+  }
+  if (isWrapped()) {
+    line.classList.remove(...all);
+  }
 }
 
 /** What starts below a small screen's bar rather than being cut by it. */

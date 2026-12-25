@@ -9,7 +9,7 @@
 /** @import { Aircraft, Flight, Listing, PartialPicks } from "../planner.d.ts" */
 /** @import { App, FilesOpened, FlightState } from "./types.d.ts" */
 
-import { aircraftOf, picksOf } from "./picks.js";
+import { aircraftOf, picksOf, routeOf } from "./picks.js";
 
 /**
  * Puts what is open now into the state, with the pilot's picks, the flight
@@ -38,7 +38,8 @@ export function carryOver({ state, planner }, now, versions) {
       state.flight = to.id;
     }
     if (planner && to && did[flight.id] && !carried[to.id]) {
-      const { picks, question, simbrief, skydemon } = did[flight.id];
+      const { picks, question, air, departure, simbrief, skydemon } =
+        did[flight.id];
       // Those that mean nothing any more are gone by asking, and those that
       // are as planned now.
       const wanted = {
@@ -55,6 +56,7 @@ export function carryOver({ state, planner }, now, versions) {
         picks: /** @type {PartialPicks} */ (
           Object.fromEntries(Object.entries(wanted).filter(([, id]) => id))
         ),
+        air: null,
         now: Date.now(),
       });
       // What was handed over was of the route and the aircraft as they were.
@@ -62,9 +64,15 @@ export function carryOver({ state, planner }, now, versions) {
         to.id === flight.id &&
         wanted.route === picks.route &&
         ["", to.planned.aircraft].includes(flight.planned.aircraft);
+      const { route = flight.planned.route } = picks;
+      const own = flight.routes.find(({ id }) => id === route)?.offBlocks;
       carried[to.id] = {
         question,
         picks: picksOf(plan),
+        // Where that wind isn't for all of it, checkAir in air.js says so.
+        air,
+        departure,
+        isMoved: own !== routeOf(to, plan).offBlocks,
         simbrief: isSame ? simbrief : null,
         skydemon: isSame ? skydemon : null,
       };

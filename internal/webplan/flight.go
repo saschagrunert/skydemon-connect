@@ -3,13 +3,15 @@ package webplan
 import (
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
-// The model of a flight, in still air. testdata/golden.json has figures of
-// it, worked out by the program of the page's design.
+// The model of a flight, in still air or in a wind, see air.go.
+// testdata/golden.json has figures of it in still air, worked out by the
+// program of the page's design.
 const (
 	// stepFt is the altitude a climb or a descent is worked out in steps
 	// of, each at the rate and the airspeed of its start.
@@ -60,6 +62,9 @@ type flown struct {
 	Path []PathPoint
 	// Over are the places over the start and the end of each leg.
 	Over []PathPoint
+	// Passed are when it is where, in a wind: between two of Path in level
+	// flight that isn't even. nil in still air, where it is.
+	Passed []moment
 	// Climb and Descent are where the first climb ends and the last
 	// descent starts: Climb is nil for none, or one that goes over into a
 	// descent, Descent the end for none.
@@ -72,6 +77,9 @@ type flown struct {
 	Reached bool
 	// MostFt is the highest the aircraft climbs, on any way.
 	MostFt float64
+	// Slow is whether the wind is too strong for a part of its way, see
+	// against.over: then its figures aren't to be shown.
+	Slow bool
 }
 
 // end is where the flight ends.
@@ -92,6 +100,17 @@ func (w way) times(n float64) way {
 type slope struct {
 	Base, MostFt float64
 	Sums         []way
+	// Slow is which of the steps the wind makes too slow, see against.over,
+	// nil for none, and Blown the winds of them, each times its minutes,
+	// added up as Sums are, nil in still air.
+	Slow  []bool
+	Blown []wind
+}
+
+// steps is how many steps of s an altitude is above its base, as far as s
+// goes.
+func (s *slope) steps(altitude float64) float64 {
+	return min(max((altitude-s.Base)/stepFt, 0), float64(max(len(s.Sums)-1, 0)))
 }
 
 // at is the way between s.Base and an altitude.
@@ -101,19 +120,50 @@ func (s *slope) at(altitude float64) way {
 		return way{}
 	}
 
-	steps := min(max((altitude-s.Base)/stepFt, 0), float64(last))
+	steps := s.steps(altitude)
 	i := min(int(steps), last-1)
 
 	return s.Sums[i].plus(s.Sums[i+1].minus(s.Sums[i]).times(steps - float64(i)))
 }
 
-// top is the highest altitude of s, where the aircraft climbs no more.
+// slow reports whether the wind makes a step of s between two altitudes too
+// slow.
+func (s *slope) slow(from, to float64) bool {
+	return s.Slow != nil && slices.Contains(
+		s.Slow[int(s.steps(min(from, to))):int(math.Ceil(s.steps(max(from, to))))], true)
+}
+
+// between is the way from one altitude to another, up or down, and blown the
+// wind on it times its minutes.
+func (s *slope) between(from, to float64) way {
+	return s.at(max(from, to)).minus(s.at(min(from, to)))
+}
+
+func (s *slope) blown(from, next float64) wind {
+	if s.Blown == nil {
+		return wind{}
+	}
+
+	until := func(altitude float64) wind {
+		steps := s.steps(altitude)
+		i := min(int(steps), len(s.Blown)-2) //nolint:mnd // the last step's start
+
+		return s.Blown[i].mix(s.Blown[i+1], steps-float64(i))
+	}
+
+	return until(max(from, next)).plus(until(min(from, next)), -1)
+}
+
+// highest is the altitude s is added up to, and top the highest the aircraft
+// climbs to by it.
+func (s *slope) highest() float64 { return s.Base + stepFt*float64(max(len(s.Sums)-1, 0)) }
+
 func (s *slope) top() float64 {
 	if len(s.Sums) == 0 {
 		return s.MostFt
 	}
 
-	return min(s.Base+float64(stepFt*(len(s.Sums)-1)), s.MostFt)
+	return min(s.highest(), s.MostFt)
 }
 
 // mostFt is the highest perf's aircraft flies, its ceiling in SkyDemon where
@@ -170,7 +220,7 @@ func tasFactor(ft float64) float64 { return 1 + flightplan.TASPerFoot*ft }
 
 // climbOf is perf's climb from base to top, or as high as it gets.
 func climbOf(perf *route.Performance, base, top float64) slope {
-	out := slope{Base: base, MostFt: mostFt(perf), Sums: nil}
+	out := slope{Base: base, MostFt: mostFt(perf), Sums: nil, Slow: nil, Blown: nil}
 	if !climbs(perf) {
 		return out
 	}
@@ -198,7 +248,7 @@ func climbOf(perf *route.Performance, base, top float64) slope {
 
 // descentOf is perf's descent from top to base.
 func descentOf(perf *route.Performance, base, top float64) slope {
-	out := slope{Base: base, MostFt: mostFt(perf), Sums: nil}
+	out := slope{Base: base, MostFt: mostFt(perf), Sums: nil, Slow: nil, Blown: nil}
 	if !descends(perf) {
 		return out
 	}
@@ -221,30 +271,34 @@ func descentOf(perf *route.Performance, base, top float64) slope {
 
 // flying is a flight while it is worked out.
 type flying struct {
-	cruise   *flightplan.CruiseProfile
+	cruise *flightplan.CruiseProfile
+	// up and down are its climb and its descent in still air.
 	up, down slope
-	// dist is where the route ends and finalFt where the counting does,
-	// at is where the flight is.
+	// start is where it starts, dist where the route ends and finalFt where
+	// the counting does.
+	start         PathPoint
 	dist, finalFt float64
-	at            PathPoint
+
+	// air is the wind it is in, nil for still air, and last its last descent
+	// in that, whose way ends with the route.
+	air  *air
+	last *slope
+	// at is where the flight is.
+	at PathPoint
 	// climbFt is where the climb it is in started, legNM where the leg.
 	climbFt, legNM float64
 	// landing is whether it is on the last descent, which goes on through
-	// all legs still to come, whatever their altitudes.
-	landing bool
-	path    []PathPoint
+	// all legs still to come, whatever their altitudes, and slow what
+	// flown.Slow is.
+	landing, slow bool
+	path          []PathPoint
+	passed        []moment
 }
 
-// flyLegs works out a flight of the legs between fields of the elevations
-// from and dest, ft, by the aircraft's performance with its cruise profile
-// put in. An error is of a performance without a cruise.
-//
-// It climbs from the start's elevation, changes its altitude as the legs
-// say, and leaves the last one in time to be clearFt above the end's. Where
-// the way is too short for its altitude it climbs until it has to go down
-// again. A climb or a descent perf has no figures of takes neither time
-// nor fuel nor way.
-func flyLegs(legs []leg, from, dest int, perf *route.Performance) (*flown, error) {
+// startOf is a flight of the legs between fields of the elevations from and
+// dest, ft, by the aircraft's performance with its cruise profile put in,
+// for fly. An error is of a performance without a cruise.
+func startOf(legs []leg, from, dest int, perf *route.Performance) (*flying, error) {
 	cruise := &flightplan.CruiseProfile{
 		Name: perf.Cruise, TrueAirspeed: perf.TrueAirspeed, Entries: perf.Entries,
 	}
@@ -252,7 +306,45 @@ func flyLegs(legs []leg, from, dest int, perf *route.Performance) (*flown, error
 		return nil, errNoCruise
 	}
 
-	s := startOf(legs, from, dest, perf, cruise)
+	field := func(ft int) float64 {
+		return float64(min(max(ft, lowestFt), flightplan.MaxLevelFt))
+	}
+
+	start, final := field(from), field(dest)+clearFt
+	low, high, dist := min(start, final), max(start, final), 0.0
+
+	for _, one := range legs {
+		low, high = min(low, float64(one.LevelFt)), max(high, float64(one.LevelFt))
+		dist += one.NM
+	}
+
+	// In whole steps from the start, whose climb is then in whole ones.
+	base := start - stepFt*math.Ceil((start-low)/stepFt)
+
+	return &flying{
+		cruise:  cruise,
+		up:      climbOf(perf, base, high),
+		down:    descentOf(perf, base, high),
+		start:   PathPoint{NM: 0, Ft: start, Min: 0, Fuel: 0, Phase: PhaseClimb, Air: 0},
+		dist:    dist,
+		finalFt: final,
+	}, nil
+}
+
+// fly flies the legs in a wind, nil for still air: those startOf had, or
+// others of the same lengths at some of their altitudes.
+//
+// It climbs from the start's elevation, changes its altitude as the legs
+// say, and leaves the last one in time to be clearFt above the end's. Where
+// the way is too short for its altitude it climbs until it has to go down
+// again. A climb or a descent the aircraft has no figures of takes neither
+// time nor fuel nor way.
+func (s *flying) fly(legs []leg, wind *air) *flown {
+	s.at, s.path, s.passed = s.start, []PathPoint{s.start}, nil
+	s.climbFt, s.legNM, s.landing, s.slow = s.start.Ft, 0, false, false
+	s.air = wind
+	s.last = s.air.back(&s.down, s.dist, s.finalFt, s.down.highest())
+
 	out := &flown{Over: append(make([]PathPoint, 0, len(legs)+1), s.at), MostFt: s.up.top()}
 	end := 0.0
 
@@ -273,48 +365,14 @@ func flyLegs(legs []leg, from, dest int, perf *route.Performance) (*flown, error
 
 	// Without a descent's figures it is still up there.
 	if s.at.Ft > s.finalFt {
-		s.change(s.finalFt, s.dist)
+		s.change(s.last, s.finalFt, s.dist)
 		out.Over[len(legs)] = s.at
 	}
 
-	out.Path = s.path
+	out.Path, out.Passed, out.Slow = s.path, s.passed, s.slow
 	out.finish(legs)
 
-	return out, nil
-}
-
-// startOf is a flight at its start, see flyLegs.
-func startOf(
-	legs []leg, from, dest int, perf *route.Performance, cruise *flightplan.CruiseProfile,
-) *flying {
-	field := func(ft int) float64 {
-		return float64(min(max(ft, lowestFt), flightplan.MaxLevelFt))
-	}
-
-	start, final := field(from), field(dest)+clearFt
-	low, high, dist := min(start, final), max(start, final), 0.0
-
-	for _, one := range legs {
-		low, high = min(low, float64(one.LevelFt)), max(high, float64(one.LevelFt))
-		dist += one.NM
-	}
-
-	// In whole steps from the start, whose climb is then in whole ones.
-	base := start - stepFt*math.Ceil((start-low)/stepFt)
-	here := PathPoint{NM: 0, Ft: start, Min: 0, Fuel: 0, Phase: PhaseClimb}
-
-	return &flying{
-		cruise:  cruise,
-		up:      climbOf(perf, base, high),
-		down:    descentOf(perf, base, high),
-		dist:    dist,
-		finalFt: final,
-		at:      here,
-		climbFt: start,
-		legNM:   0,
-		landing: false,
-		path:    []PathPoint{here},
-	}
+	return out
 }
 
 // finish works out all of f but its Path and Over.
@@ -369,17 +427,23 @@ func (f *flown) climbEnd(highest float64) *PathPoint {
 	return nil
 }
 
-// between is the way it takes from one altitude to another.
-func (s *flying) between(from, to float64) way {
+// slope is the climb or the descent from one altitude to another, in still
+// air.
+func (s *flying) slope(from, to float64) *slope {
 	if to > from {
-		return s.up.at(to).minus(s.up.at(from))
+		return &s.up
 	}
 
-	return s.down.at(from).minus(s.down.at(to))
+	return &s.down
+}
+
+// ahead is the climb or the descent to an altitude from where the flight is.
+func (s *flying) ahead(goal float64) *slope {
+	return s.air.ahead(s.slope(s.at.Ft, goal), s.at.NM, s.at.Ft, goal)
 }
 
 // out is the way down from an altitude at the end, none from below it.
-func (s *flying) out(ft float64) way { return s.between(max(ft, s.finalFt), s.finalFt) }
+func (s *flying) out(ft float64) way { return s.last.between(max(ft, s.finalFt), s.finalFt) }
 
 // halvings are enough to find an altitude to far less than a foot.
 const halvings = 40
@@ -408,20 +472,23 @@ func farthest(from, goal float64, ok func(ft float64) bool) float64 {
 // it ends: it leaves level in time, or before it got there, or goes to next
 // at once.
 func (s *flying) flyBefore(end, level, next float64) {
-	here := s.at.Ft
+	here := s.at
 	level, next = s.reachable(level), s.reachable(next)
+	there, onward := s.ahead(level), s.air.back(s.slope(level, next), end, next, level)
 	fits := func(ft float64) bool {
-		return s.at.NM+s.between(here, ft).NM+s.between(ft, next).NM <= end+tinyNM
+		return here.NM+there.between(here.Ft, ft).NM+onward.between(ft, next).NM <= end+tinyNM
 	}
 
 	// On the way to next, or as near to it as level lets.
-	near := min(max(level, min(here, next)), max(here, next))
+	near := min(max(level, min(here.Ft, next)), max(here.Ft, next))
 	if fits(near) {
-		s.toward(farthest(near, level, fits), end)
-		s.hold(end - s.between(s.at.Ft, next).NM)
+		s.along(there, farthest(near, level, fits), end)
+		s.hold(end - onward.between(s.at.Ft, next).NM)
+		s.along(onward, next, end)
+	} else {
+		s.toward(next, end)
 	}
 
-	s.toward(next, end)
 	s.hold(end)
 }
 
@@ -429,8 +496,12 @@ func (s *flying) flyBefore(end, level, next float64) {
 func (s *flying) reachable(ft float64) float64 { return min(ft, max(s.at.Ft, s.up.top())) }
 
 // toward climbs or descends to an altitude, or as far as it gets before
-// end. A climb it has no way down from any more ends in the last descent.
-func (s *flying) toward(goal, end float64) {
+// end.
+func (s *flying) toward(goal, end float64) { s.along(s.ahead(goal), goal, end) }
+
+// along is toward on a climb or a descent. A climb it has no way down from
+// any more ends in the last descent.
+func (s *flying) along(way *slope, goal, end float64) {
 	if s.landing {
 		return
 	}
@@ -444,25 +515,26 @@ func (s *flying) toward(goal, end float64) {
 		}
 
 		top := farthest(here.Ft, goal, func(ft float64) bool {
-			return here.NM+s.between(here.Ft, ft).NM+s.out(ft).NM <= s.dist+tinyNM
+			return here.NM+way.between(here.Ft, ft).NM+s.out(ft).NM <= s.dist+tinyNM
 		})
 
 		if top < goal {
-			s.landing = s.change(s.whole(top), end)
+			s.landing = s.change(way, s.whole(way, top), end)
 
 			return
 		}
 	}
 
-	s.change(goal, end)
+	s.change(way, goal, end)
 }
 
-// whole is the top of a climb that has to end there, down to a whole step:
-// a figure not finer than the climb is worked out in. What that leaves of
-// the way isn't counted, see land, so top stays where a step is a long way.
-func (s *flying) whole(top float64) float64 {
+// whole is the top of the climb by, which has to end there, down to a whole
+// step: a figure not finer than the climb is worked out in. What that leaves
+// of the way isn't counted, see land, so top stays where a step is a long
+// way.
+func (s *flying) whole(by *slope, top float64) float64 {
 	below := s.climbFt + stepFt*math.Floor((top-s.climbFt)/stepFt)
-	left := s.between(below, below+stepFt).NM + s.between(below+stepFt, below).NM
+	left := by.between(below, below+stepFt).NM + s.last.between(below+stepFt, below).NM
 
 	if below <= s.at.Ft || left > lostNM {
 		return top
@@ -487,9 +559,14 @@ func (s *flying) hold(end float64) {
 	}
 
 	level := int(math.Round(s.at.Ft))
-	kt, _ := s.cruise.TrueAirspeedAt(level)
+	airspeed, _ := s.cruise.TrueAirspeedAt(level)
 	entry, _ := s.cruise.CruiseAt(level)
-	hours := dist / kt
+
+	hours, air, blown := dist/airspeed, dist, wind{}
+	if s.air != nil {
+		hours, blown = s.level(airspeed, end)
+		air = hours * airspeed
+	}
 
 	s.put(PathPoint{
 		NM:    end,
@@ -497,13 +574,33 @@ func (s *flying) hold(end float64) {
 		Min:   s.at.Min + hours*minutesPerHour,
 		Fuel:  s.at.Fuel + hours*entry.Burn,
 		Phase: PhaseCruise,
+		Air:   s.at.Air + air,
+		Blown: s.at.Blown.plus(blown, 1),
 	})
+}
+
+// level is how many hours level flight up to end takes in the wind, and the
+// wind on it, each times its minutes.
+func (s *flying) level(airspeed, end float64) (float64, wind) {
+	hours, place, blown := 0.0, s.at.NM, wind{}
+
+	for p, nm := range s.air.parts(place, end) {
+		blows := p.at(s.at.Ft)
+		over, slow := p.on(blows).over(airspeed)
+		hours += nm / over
+		place += nm
+		blown = blown.plus(blows, nm/over*minutesPerHour)
+		s.slow = s.slow || slow
+		s.passed = append(s.passed, moment{NM: place, Min: s.at.Min + hours*minutesPerHour})
+	}
+
+	return hours, blown
 }
 
 // land goes on with the last descent up to end, if it is on it. Once down
 // the rest of the way, less than lostNM, isn't counted.
 func (s *flying) land(end float64) {
-	if !s.landing || s.at.Ft > s.finalFt && !s.change(s.finalFt, end) || s.at.NM == end {
+	if !s.landing || s.at.Ft > s.finalFt && !s.change(s.last, s.finalFt, end) || s.at.NM == end {
 		return
 	}
 
@@ -512,15 +609,16 @@ func (s *flying) land(end float64) {
 		s.put(s.at)
 	}
 
+	s.at.Air += end - s.at.NM
 	s.at.NM = end
-	s.path[len(s.path)-1].NM = end
+	s.path[len(s.path)-1] = s.at
 }
 
-// change climbs or descends to an altitude, or as far as it gets before
-// end, and reports whether it got there.
-func (s *flying) change(goal, end float64) bool {
-	from := s.at
-	fits := func(ft float64) bool { return from.NM+s.between(from.Ft, ft).NM <= end+tinyNM }
+// change climbs or descends by a slope to an altitude, or as far as it gets
+// before end, and reports whether it got there.
+func (s *flying) change(way *slope, goal, end float64) bool {
+	from, still := s.at, s.slope(s.at.Ft, goal)
+	fits := func(ft float64) bool { return from.NM+way.between(from.Ft, ft).NM <= end+tinyNM }
 
 	reached := farthest(from.Ft, goal, fits)
 	if reached == from.Ft {
@@ -532,12 +630,13 @@ func (s *flying) change(goal, end float64) bool {
 		phase, sign = PhaseDescent, -1
 	}
 
-	place := func(ft float64) PathPoint {
-		w := s.between(from.Ft, ft)
+	place := func(altitude float64) PathPoint {
+		w := way.between(from.Ft, altitude)
 
 		return PathPoint{
-			NM: from.NM + w.NM, Ft: ft, Min: from.Min + w.Min, Fuel: from.Fuel + w.Fuel,
-			Phase: phase,
+			NM: from.NM + w.NM, Ft: altitude, Min: from.Min + w.Min, Fuel: from.Fuel + w.Fuel,
+			Phase: phase, Air: from.Air + still.between(from.Ft, altitude).NM,
+			Blown: from.Blown.plus(way.blown(from.Ft, altitude), 1),
 		}
 	}
 
@@ -553,6 +652,7 @@ func (s *flying) change(goal, end float64) bool {
 	}
 
 	s.put(last)
+	s.slow = s.slow || way.slow(from.Ft, reached)
 
 	return reached == goal
 }
@@ -561,4 +661,8 @@ func (s *flying) change(goal, end float64) bool {
 func (s *flying) put(p PathPoint) {
 	s.at = p
 	s.path = append(s.path, p)
+
+	if s.air != nil {
+		s.passed = append(s.passed, moment{NM: p.NM, Min: p.Min})
+	}
 }

@@ -24,6 +24,8 @@ type Planner struct {
 	geoNames *geoNames
 	// known are the names of points of files opened, also on another day.
 	known *knownNames
+	// forecasts are the answers of Open-Meteo kept, the newest first.
+	forecasts []*winds
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -35,15 +37,16 @@ type Planner struct {
 // with nothing open.
 func New(version string) *Planner {
 	return &Planner{
-		version:  version,
-		files:    nil,
-		kept:     nil,
-		places:   nil,
-		geoNames: nil,
-		known:    &knownNames{Points: nil, Own: nil},
-		flights:  nil,
-		trips:    nil,
-		calls:    calls(),
+		version:   version,
+		files:     nil,
+		kept:      nil,
+		places:    nil,
+		geoNames:  nil,
+		known:     &knownNames{Points: nil, Own: nil},
+		forecasts: nil,
+		flights:   nil,
+		trips:     nil,
+		calls:     calls(),
 	}
 }
 
@@ -70,6 +73,9 @@ func calls() map[string]handler {
 		"plan":    plain((*Planner).plan),
 		"choices": plain((*Planner).choices),
 		"trip":    plain((*Planner).trip),
+
+		"windsRequest": plain((*Planner).windsRequest),
+		"winds":        reads((*Planner).winds),
 
 		"simbriefRequest": plain((*Planner).simbriefRequest),
 		"simbriefAnswer":  reads((*Planner).simbriefAnswer),

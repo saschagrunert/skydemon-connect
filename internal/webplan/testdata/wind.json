@@ -1,0 +1,254 @@
+{
+  "winds": {
+    "west with height": {
+      "kt": [8, 3, 0, 0, 0],
+      "deg": [260, 2, 0, 0, 0]
+    },
+    "front": {
+      "kt": [20, 2.5, 4, -3, 2],
+      "deg": [200, 4, 25, 0, -10]
+    },
+    "over north": {
+      "kt": [15, 1, 1, 0, 0],
+      "deg": [340, 5, 6, 0, 3]
+    },
+    "low jet": {
+      "kt": [45, -3, -2, 0, 0],
+      "deg": [130, 6, 0, 0, 0]
+    }
+  },
+  "flights": [
+    {
+      "wind": "west with height",
+      "hours": 0,
+      "points": [
+        [50.7688, 7.1633],
+        [50.7, 7.32],
+        [50.46, 7.85],
+        [50.05, 8.6],
+        [49.96, 8.6458]
+      ],
+      "elevations": [197, 384],
+      "levels": [4500, 4500, 4500, 4500],
+      "fromStart": [false, false, false, false],
+      "aircraft": "D-EXXX",
+      "power": "65 %",
+      "still": 42.24,
+      "minutes": 37.76,
+      "trip": 12.08,
+      "top": 4500,
+      "leave": 66.1,
+      "over": [0.0, 5.16, 17.57, 34.98, 37.76]
+    },
+    {
+      "wind": "west with height",
+      "hours": 0,
+      "points": [
+        [49.96, 8.6458],
+        [50.05, 8.6],
+        [50.46, 7.85],
+        [50.7, 7.32],
+        [50.7688, 7.1633]
+      ],
+      "elevations": [384, 197],
+      "levels": [4500, 4500, 4500, 4500],
+      "fromStart": [false, false, false, false],
+      "aircraft": "D-EXXX",
+      "power": "65 %",
+      "still": 42.11,
+      "minutes": 48.7,
+      "trip": 15.05,
+      "top": 4500,
+      "leave": 67.1,
+      "over": [0.0, 4.76, 29.34, 44.69, 48.7]
+    },
+    {
+      "wind": "front",
+      "hours": 0.5,
+      "points": [
+        [50.7688, 7.1633],
+        [50.7, 7.32],
+        [50.46, 7.85],
+        [50.05, 8.6],
+        [49.96, 8.6458]
+      ],
+      "elevations": [197, 384],
+      "levels": [7500, 7500, 7500, 7500],
+      "fromStart": [false, false, false, false],
+      "aircraft": "D-EYYY",
+      "power": "75 %",
+      "still": 42.27,
+      "minutes": 39.15,
+      "trip": 21.46,
+      "top": 7500,
+      "leave": 50.7,
+      "over": [0.0, 5.43, 18.78, 35.77, 39.15]
+    },
+    {
+      "wind": "front",
+      "hours": 0,
+      "points": [
+        [50.7688, 7.1633],
+        [50.7, 7.32],
+        [50.46, 7.85],
+        [50.05, 8.6],
+        [49.96, 8.6458]
+      ],
+      "elevations": [197, 384],
+      "levels": [2500, 4500, 6500, 3500],
+      "fromStart": [false, false, true, false],
+      "aircraft": "D-EXXX",
+      "power": "75 %",
+      "still": 41.58,
+      "minutes": 41.47,
+      "trip": 15.01,
+      "top": 6500,
+      "leave": 70.4,
+      "over": [0.0, 5.94, 18.82, 38.17, 41.47]
+    },
+    {
+      "wind": "over north",
+      "hours": 0.75,
+      "points": [
+        [49.96, 8.6458],
+        [50.05, 8.6],
+        [50.46, 7.85],
+        [50.7, 7.32],
+        [50.7688, 7.1633]
+      ],
+      "elevations": [384, 197],
+      "levels": [6500, 6500, 3500, 2500],
+      "fromStart": [false, true, false, false],
+      "aircraft": "D-EXXX",
+      "power": "55 %",
+      "still": 44.2,
+      "minutes": 49.57,
+      "trip": 14.76,
+      "top": 6500,
+      "leave": 72.3,
+      "over": [0.0, 5.83, 30.09, 45.25, 49.57]
+    },
+    {
+      "wind": "front",
+      "hours": 1.25,
+      "points": [
+        [54.4, 9.5],
+        [53.1, 9.35],
+        [51.9, 10.2],
+        [50.6, 9.1],
+        [49.5, 10.95],
+        [48.35, 11.8]
+      ],
+      "elevations": [140, 1486],
+      "levels": [9500, 9500, 9500, 9500, 9500],
+      "fromStart": [false, false, false, false, false],
+      "aircraft": "D-EXXX",
+      "power": "65 %",
+      "still": 216.92,
+      "minutes": 193.53,
+      "trip": 58.02,
+      "top": 9500,
+      "leave": 389.9,
+      "over": [0.0, 52.55, 86.19, 135.34, 167.52, 193.53]
+    },
+    {
+      "wind": "low jet",
+      "hours": 0,
+      "points": [
+        [48.35, 11.8],
+        [49.5, 10.95],
+        [50.6, 9.1],
+        [51.9, 10.2],
+        [53.1, 9.35],
+        [54.4, 9.5]
+      ],
+      "elevations": [1486, 140],
+      "levels": [5500, 5500, 8500, 8500, 3500],
+      "fromStart": [false, false, false, false, false],
+      "aircraft": "D-EYYY",
+      "power": "65 %",
+      "still": 228.5,
+      "minutes": 193.16,
+      "trip": 94.8,
+      "top": 8500,
+      "leave": 408.2,
+      "over": [0.0, 34.7, 80.46, 121.99, 157.67, 193.16]
+    },
+    {
+      "wind": "over north",
+      "hours": 2.5,
+      "points": [
+        [50.0, 6.0],
+        [50.0, 9.0]
+      ],
+      "elevations": [1100, 300],
+      "levels": [12500],
+      "fromStart": [false],
+      "aircraft": "D-EXXX",
+      "power": "65 %",
+      "still": 65.81,
+      "minutes": 79.21,
+      "trip": 27.95,
+      "top": 12500,
+      "leave": 85.5,
+      "over": [0.0, 79.21]
+    },
+    {
+      "wind": "low jet",
+      "hours": 0.25,
+      "points": [
+        [50.0, 9.0],
+        [50.0, 6.0]
+      ],
+      "elevations": [300, 1100],
+      "levels": [3000],
+      "fromStart": [false],
+      "aircraft": "D-EXXX",
+      "power": "55 %",
+      "still": 65.75,
+      "minutes": 57.85,
+      "trip": 14.64,
+      "top": 3000,
+      "leave": 112.8,
+      "over": [0.0, 57.85]
+    },
+    {
+      "wind": "west with height",
+      "hours": 0,
+      "points": [
+        [50.76, 7.16],
+        [50.6, 7.5]
+      ],
+      "elevations": [197, 600],
+      "levels": [9500],
+      "fromStart": [false],
+      "aircraft": "D-EXXX",
+      "power": "65 %",
+      "still": 10.73,
+      "minutes": 9.7,
+      "trip": 3.95,
+      "top": 3635,
+      "leave": 9.7,
+      "over": [0.0, 9.7]
+    },
+    {
+      "wind": "low jet",
+      "hours": 0,
+      "points": [
+        [50.6, 7.5],
+        [50.76, 7.16]
+      ],
+      "elevations": [600, 197],
+      "levels": [9500],
+      "fromStart": [false],
+      "aircraft": "D-EYYY",
+      "power": "75 %",
+      "still": 10.03,
+      "minutes": 7.31,
+      "trip": 3.92,
+      "top": 2985,
+      "leave": 7.1,
+      "over": [0.0, 7.31]
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import "time"
 
 // plan answers plan.
 func (p *Planner) plan(arg FlightArg) (Plan, error) {
-	picked, err := p.pickOf(arg.Flight, arg.Picks)
+	picked, err := p.pickOf(arg.Flight, arg.Picks, arg.Air)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -20,6 +20,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Changed: picked.Changed,
 		Flown:   p.choiceOf(s),
 		Planned: nil,
+		Still:   s.still(),
 		Points:  p.planPoints(s),
 		Fuel:    nil,
 		Weight:  s.Weight,
@@ -38,7 +39,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		return out, nil
 	}
 
-	planned, err := sumsOf(picked.Flight.pick(Picks{}))
+	planned, err := sumsOf(picked.Flight.pick(Picks{}).in(picked.Air))
 	if err != nil {
 		return Plan{}, err
 	}
@@ -103,10 +104,12 @@ func (s *sums) legTo(i int) *Leg {
 		// Another altitude picked is one for the whole flight.
 		LevelAtEnd: point.LevelAtEnd && s.Pick.LevelFt == 0,
 		Minutes:    nil,
+		Wind:       nil,
 	}
 
 	if s.Flown != nil {
 		out.Minutes = new(minutes(s.Flown.Over[i]) - minutes(s.Flown.Over[i-1]))
+		out.Wind = s.legWind(i)
 	}
 
 	return out

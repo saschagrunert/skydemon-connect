@@ -4,7 +4,14 @@
 /** @import { Choice } from "../planner.d.ts" */
 /** @import { Block, Frame, Shape } from "./types.d.ts" */
 
-import { atDistance, blocks, emptyAt, lasts, samples } from "./flight.js";
+import {
+  atDistance,
+  blocks,
+  emptyAt,
+  lasts,
+  levelsOf,
+  samples,
+} from "./flight.js";
 import { clamp, lerp } from "./geometry.js";
 
 /**
@@ -18,6 +25,7 @@ export function shapeOf(frame, choice) {
   const end = lasts(choice);
   return {
     scaleX: frame.scaleX,
+    left: frame.left,
     line: samples(choice),
     strip: blocks(choice),
     dry: emptyAt(choice) ?? end,
@@ -26,7 +34,8 @@ export function shapeOf(frame, choice) {
 }
 
 /**
- * The shape between two, at a share of the way, in the second one's scale.
+ * The shape between two, at a share of the way, in the second one's scale:
+ * it begins where the first one stands, also where the clock moves.
  *
  * @param {Shape} from
  * @param {Shape} to
@@ -34,9 +43,11 @@ export function shapeOf(frame, choice) {
  * @returns {Shape}
  */
 export function between(from, to, share) {
+  /** @type {(minutes: number) => number} */
+  const moved = (minutes) =>
+    (from.left + minutes * from.scaleX - to.left) / to.scaleX;
   /** @type {(a: number, b: number) => number} */
-  const minute = (a, b) =>
-    lerp(a * from.scaleX, b * to.scaleX, share) / to.scaleX;
+  const minute = (a, b) => lerp(moved(a), b, share);
   /** @type {(a: Block, b: Block) => Block} */
   const block = (a, b) => ({
     ...b,
@@ -53,12 +64,13 @@ export function between(from, to, share) {
     : share < 0.5
       ? from.strip.map((one) => ({
           ...one,
-          from: (one.from * from.scaleX) / to.scaleX,
-          to: (one.to * from.scaleX) / to.scaleX,
+          from: moved(one.from),
+          to: moved(one.to),
         }))
       : to.strip;
   return {
     scaleX: to.scaleX,
+    left: to.left,
     line: from.line.map(([minutes, ft], i) => [
       minute(minutes, to.line[i][0]),
       lerp(ft, to.line[i][1], share),
@@ -67,6 +79,32 @@ export function between(from, to, share) {
     dry: minute(from.dry, to.dry),
     end: minute(from.end, to.end),
   };
+}
+
+/**
+ * How much of the clock a NM of a flight without minutes is: one of its NM
+ * where the aircraft isn't known, else, of a flight the wind is too strong
+ * for, so much that it goes from end to end of the others' clock.
+ *
+ * @param {Frame} frame
+ * @param {Choice} choice
+ */
+export const perNM = (frame, { dist }) =>
+  frame.form === "blank" ? 1 : frame.span / (dist || 1);
+
+/**
+ * The parts of a flight at one altitude, by the clock.
+ *
+ * @param {Frame} frame
+ * @param {Choice} choice
+ */
+export function levelsOn(frame, choice) {
+  const per = choice.path.length > 0 ? 1 : perNM(frame, choice);
+  return levelsOf(choice).map(({ ft, from, to }) => ({
+    ft,
+    from: from * per,
+    to: to * per,
+  }));
 }
 
 /**
@@ -80,8 +118,9 @@ export function between(from, to, share) {
 export function spotsOf(frame, choice, shape) {
   const last = choice.points.length - 1;
   if (!shape) {
+    const per = perNM(frame, choice);
     return choice.points.map((point, i) => ({
-      x: frame.x(point.nm),
+      x: frame.x(point.nm * per),
       ft:
         i === 0 || i === last
           ? choice.elev[i === 0 ? 0 : 1]

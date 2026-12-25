@@ -21,6 +21,7 @@ import { button, fileButton, link, nb, tick } from "./parts.js";
 import {
   craftName,
   craftOf,
+  departureOf,
   flightOf,
   isCounted,
   pickedName,
@@ -94,7 +95,8 @@ export const openCraft = (app, flight, main) =>
 
 /**
  * Whether the flight as picked was handed over. A file without the aircraft
- * isn't it any more once that is here.
+ * isn't it any more once that is here, and SimBrief has another time once the
+ * wind is counted for that.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -102,10 +104,12 @@ export const openCraft = (app, flight, main) =>
  */
 export function isDone(app, flight, plan) {
   const did = app.flightState(flight.id);
-  const done = isOfSimBrief(flight, plan) ? did.skydemon : did.simbrief;
+  const isBack = isOfSimBrief(flight, plan);
+  const done = isBack ? did.skydemon : did.simbrief;
   return (
     done !== null &&
     samePicks(done.picks, picksOf(plan)) &&
+    (isBack || (done.departure ?? null) === departureOf(app, flight, plan)) &&
     (done.whole || !isCounted(plan))
   );
 }
@@ -180,6 +184,7 @@ function simbriefLink(app, flight, plan) {
       app.planner?.ask("simbriefLink", {
         flight: flight.id,
         picks: picksOf(plan),
+        air: app.flightState(flight.id).air,
         now: Date.now(),
       }) ?? null
     );
@@ -210,6 +215,7 @@ const opens = (app, flight, plan) => (/** @type {Event} */ event) => {
     picks: picksOf(plan),
     name: "",
     whole: true,
+    departure: departureOf(app, flight, plan),
   };
   // After the browser followed the link, which this takes away.
   setTimeout(() => showDone(app, "import"));
@@ -251,9 +257,10 @@ export function forSimBrief(app, flight, plan) {
   if (!to) {
     return "";
   }
-  const { offBlocks, aircraft } = routeOf(flight, plan);
+  const { aircraft } = routeOf(flight, plan);
   const now = Date.now();
-  const past = notSent(to, offBlocks);
+  const past = notSent(to, departureOf(app, flight, plan));
+  const isWindy = app.flightState(flight.id).air !== null;
   return [
     to.steps && `gets only one altitude: ${to.level}`,
     past !== null &&
@@ -264,8 +271,8 @@ export function forSimBrief(app, flight, plan) {
         : "gets no aircraft and no fuel"),
     isCounted(plan) &&
       (plan.changed.includes("power")
-        ? "doesn't get the cruise power: it plans with its own"
-        : `plans with its own ${craftOf(app, flight, plan).type || "aircraft"}, so its time and fuel differ`),
+        ? `doesn't get the cruise power: it plans with its own${isWindy ? ", and in its own wind" : ""}`
+        : `plans with its own ${craftOf(app, flight, plan).type || "aircraft"}${isWindy ? " and wind" : ""}, so its time and fuel differ`),
   ]
     .filter(Boolean)
     .map((what, i) => `${i === 0 ? "SimBrief" : "It"} ${what}.`)
@@ -273,13 +280,13 @@ export function forSimBrief(app, flight, plan) {
 }
 
 /**
- * The route's own departure where SimBrief gets another one, as that is past.
+ * The flight's departure where SimBrief gets another one, as that is past.
  *
  * @param {SimBriefLink} to
- * @param {number | null} offBlocks
+ * @param {number | null} leaves
  */
-const notSent = ({ departure, planned }, offBlocks) =>
-  departure === null || planned ? null : offBlocks;
+const notSent = ({ departure, planned }, leaves) =>
+  departure === null || planned || departure === leaves ? null : leaves;
 
 /** What SimBrief wasn't told, and so what to do there. */
 const LEFT = /** @type {Record<SimBriefLink["left"][number], string>} */ ({
@@ -302,8 +309,8 @@ const LEFT = /** @type {Record<SimBriefLink["left"][number], string>} */ ({
  */
 function whatNext(app, flight, plan, to) {
   const craft = craftName(app, flight, plan);
-  const { offBlocks } = routeOf(flight, plan);
-  const time = notSent(to, offBlocks) === null ? "" : "departure, ";
+  const past = notSent(to, departureOf(app, flight, plan));
+  const time = past === null ? "" : "departure, ";
   return [
     `Check altitude, ${time}people and fuel there.`,
     craft &&
@@ -468,6 +475,7 @@ function handFile(app, flight, plan, how) {
     made = app.planner?.make("skydemon", {
       flight: flight.id,
       picks,
+      air: null,
       now: Date.now(),
     });
   } catch (error) {

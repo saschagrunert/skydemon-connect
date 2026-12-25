@@ -42,6 +42,7 @@ export function faultsOf(el, shown, { touch = false, reads = false } = {}) {
     ...picture.badWords(),
     ...picture.coveredWords(),
     ...picture.badSymbols(),
+    ...picture.badWind(),
     ...(reads ? [] : [...picture.cutLines(), ...picture.strayNames(shown)]),
     ...picture.badChoices(list, touch),
     ...(reads || !shown.flight.known ? [] : picture.badClock()),
@@ -222,6 +223,48 @@ class Picture {
     return faults;
   }
 
+  /**
+   * Arrows of the wind that touch a word, a symbol or each other, or, but
+   * for its own, the pick's line.
+   */
+  badWind() {
+    const arrows = this.all(".fd-late .fd-wind").filter((arrow) =>
+      isSeen(arrow, this.el),
+    );
+    const boxOf = (arrow) => {
+      const { x, y, width, height } = arrow.getBBox();
+      return box(x, y, x + width, y + height);
+    };
+    const touches = (a, b) =>
+      a.left < b.right &&
+      a.right > b.left &&
+      a.top < b.bottom &&
+      a.bottom > b.top;
+    const symbols = this.symbols();
+    const line = this.all(".fd-line").flatMap((path) => this.along(path));
+    const words = this.words.filter(({ element }) => element.closest("svg"));
+    return arrows.flatMap((arrow, i) => {
+      const own = boxOf(arrow);
+      const at = `${Math.round(own.left)} ${Math.round(own.top)}`;
+      const faults = words
+        .filter((word) => touches(own, word))
+        .map(({ text }) => `an arrow at ${at} on ${text}`);
+      if (symbols.some(({ x, y }) => holds(grown(own, 5), [x, y]))) {
+        faults.push(`an arrow at ${at} on a symbol`);
+      }
+      if (arrows.slice(i + 1).some((other) => touches(own, boxOf(other)))) {
+        faults.push(`an arrow at ${at} on another`);
+      }
+      if (
+        !arrow.matches(".fd-own") &&
+        line.some((place) => holds(own, place))
+      ) {
+        faults.push(`an arrow at ${at} on the line`);
+      }
+      return faults;
+    });
+  }
+
   /** The words among the lines: not the flags above, nor the row below. */
   wordsOfSky() {
     const plot = this.svg.querySelector(".fd-plot");
@@ -381,6 +424,10 @@ class Picture {
     for (const option of this.all(".fd-option")) {
       const choice = list.find((one) => one.id === option.dataset.id);
       const bars = [...option.querySelectorAll(".fd-fuel")];
+      // In a tile the wind stands in its place.
+      if (bars.length === 0 && choice.wind) {
+        continue;
+      }
       // With what the tanks don't hold only outlined there are more parts.
       if (bars.some((bar) => bar.matches(".fd-missing")) || !choice.trip) {
         continue;

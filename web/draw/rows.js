@@ -5,14 +5,25 @@
 
 import { blockElements } from "./blocks.js";
 import { blocks, emptyAt } from "./flight.js";
-import { differenceText, factsOf, isTooHigh, warningsOf } from "./scene.js";
+import {
+  differenceText,
+  factsOf,
+  isBlown,
+  isTooHigh,
+  warningsOf,
+} from "./scene.js";
 import { commonForm, cut, formAt, svg, text, widthOf } from "./svg.js";
+import { markWidth, windMark } from "./wind.js";
 import { clock, fuelText, rich, zeros } from "./words.js";
 
 /** How far the words of a row stand from its edge, px. */
 const PAD = 12;
 /** The space between two columns of figures. */
 const COLUMN_GAP = 20;
+/** The space between the wind and the flight's clock, px. */
+const WIND_GAP = 28;
+/** The least width of the wind, so that it stands below its head, px. */
+const LEAST_MARK = 46;
 /** The least width of the flight's clock beside a note of the choices. */
 const CLOCK_WIDTH = 300;
 /**
@@ -59,7 +70,12 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
     ]),
   );
   const name = Math.min(width * 0.22, widest(names));
-  const left = Math.round(PAD + name + 18) + 0.5;
+  const mark =
+    scene.windOf === null
+      ? 0
+      : widest([...all.map((choice) => markWidth(choice, size)), LEAST_MARK]);
+  const wind = mark && { left: PAD + name + 14, right: PAD + name + 14 + mark };
+  const left = Math.round(wind ? wind.right + WIND_GAP : PAD + name + 18) + 0.5;
 
   const last = widest([
     widthOf("planned", small),
@@ -96,6 +112,7 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
       slab: 0,
       sub: subForm(list),
       name,
+      wind: wind || null,
       time: difference - beside,
       trip: difference - last - COLUMN_GAP,
       difference,
@@ -223,11 +240,17 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
         note,
         { class: "fd-d", ...(isBelow ? end : {}), "font-size": small },
       ),
+    ...(columns.wind
+      ? windMark(choice, columns.wind.left, columns.wind.right, middle + 5, {
+          size: frame.size,
+          of: "fd-main",
+        })
+      : []),
     ...blockElements(frame, all, middle, emptyAt(choice) ?? Infinity),
     svg("g", { class: "fd-in" }, ...blockTexts(frame, choice, unit, middle)),
-    figure(columns.time, timeText(choice)),
-    figure(columns.trip, tripText(choice, unit)),
-    choice.plan
+    !isBlown(choice) && figure(columns.time, timeText(choice)),
+    !isBlown(choice) && figure(columns.trip, tripText(choice, unit)),
+    choice.plan && !isBlown(choice)
       ? last("planned", "fd-tag", small)
       : last(
           differenceText(scene, choice, unit),

@@ -380,7 +380,7 @@ func TestSimBriefLinkLong(t *testing.T) {
 	p := New("v0.9.0")
 	exampleOpen(t, p, exampleFile)
 
-	picked, err := p.pickOf(p.flights[0].Head.ID, Picks{})
+	picked, err := p.pickOf(p.flights[0].Head.ID, Picks{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

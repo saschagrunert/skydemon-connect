@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CESSNA, DA40, PLAN, answerOf, importAs, open, tap } from "./pilot.js";
 import { serve } from "./serve.js";
+import { windOf } from "./weather.js";
 
 // Of tools/js, by NODE_PATH, which import doesn't look at.
 const { resolve } = createRequire(import.meta.url);
@@ -42,6 +43,16 @@ const PICTURES = {
     height: 930,
     act: async (page) => {
       await openExample(page);
+      await pick(page, /^6,500 ft/);
+    },
+  },
+  [DOCS + "wind-1440.png"]: {
+    width: 1440,
+    height: 930,
+    act: async (page) => {
+      await openExample(page);
+      await tap(page, "wind");
+      await page.locator('[data-wind="counted"]').waitFor();
       await pick(page, /^6,500 ft/);
     },
   },
@@ -77,7 +88,10 @@ async function optimiser() {
     codec.optimise(new Uint8Array(png), OXIPNG_LEVEL, false, false);
 }
 
-/** The page as it is after act, without a request but to its server. */
+/**
+ * The page as it is after act, without a request but to its server: the
+ * weather is made up.
+ */
 async function pictureOf(browser, url, { width, height, scale = 1, act }) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -90,7 +104,10 @@ async function pictureOf(browser, url, { width, height, scale = 1, act }) {
   });
   await context.route(
     (to) => !to.href.startsWith(url),
-    async (route) => route.fulfill(await answerOf(PLAN)),
+    async (route) =>
+      route.fulfill(
+        (await windOf()(route.request())) ?? (await answerOf(PLAN)),
+      ),
   );
   const page = await context.newPage();
   await page.clock.setFixedTime(NOW);

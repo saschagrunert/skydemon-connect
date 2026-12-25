@@ -168,7 +168,7 @@ func TestTooFewSeats(t *testing.T) {
 	}
 
 	// One is in the singular.
-	picked, err := p.pickOf(p.flights[0].Head.ID, picks)
+	picked, err := p.pickOf(p.flights[0].Head.ID, picks, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

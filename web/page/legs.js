@@ -3,7 +3,7 @@
  * and its place in the drawing point at each other.
  */
 
-/** @import { Flight, Plan, PlanPoint, PointKind } from "../planner.d.ts" */
+/** @import { Flight, LegWind, Plan, PlanPoint, PointKind } from "../planner.d.ts" */
 /** @import { Place } from "../draw/types.d.ts" */
 /** @import { App, State } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
@@ -11,7 +11,6 @@
 import { symbolParts } from "../draw/sky.js";
 import { h, s } from "./dom.js";
 import { classes } from "./parts.js";
-import { isCounted } from "./picks.js";
 import { altitudeText, fuelUnit, miles, number, tenth } from "./text.js";
 
 /**
@@ -26,19 +25,35 @@ import { altitudeText, fuelUnit, miles, number, tenth } from "./text.js";
 export function legsTable(app, flight, plan, probe) {
   const { points } = plan;
   const levels = points.some(({ leg }) => leg?.flightLevel);
+  const isWindy = points.some(({ leg }) => leg?.wind);
+  // Neither without an aircraft nor in too strong a wind.
+  const isTimed = points.some(({ min }) => min !== null);
+  const isLong = points.some(
+    ({ leg, min, left }) => Math.max(leg?.nm ?? 0, min ?? 0, left ?? 0) >= 99.5,
+  );
   // Nobody may know what is in the tanks.
   const isFueled = points.some(({ left }) => left !== null);
   const table = h(
     "table",
-    { class: isFueled ? "legs full" : "legs" },
+    {
+      // What of it needs room: figures of three digits, and the wind.
+      class: classes(
+        "legs",
+        isFueled && "full",
+        isWindy && "windy",
+        isLong && "hundreds",
+      ),
+    },
     h(
       "thead",
       null,
       h(
         "tr",
         null,
-        ["Point", levels ? "Level" : "ft", "°T", "NM"].map(heading),
-        isCounted(plan) && heading("min"),
+        ["Point", levels ? "Level" : "ft"].map(heading),
+        isWindy && heading("Wind"),
+        ["°T", "NM"].map(heading),
+        isTimed && heading("min"),
         isFueled && heading(`${fuelUnit(flight.fuelUnit)} left`),
       ),
     ),
@@ -55,7 +70,7 @@ export function legsTable(app, flight, plan, probe) {
               point.leg?.levelAtEnd && "late",
             ),
           },
-          cells(point, flight, levels),
+          cells(point, flight, levels, isWindy),
         ),
       ),
     ),
@@ -75,9 +90,10 @@ const heading = (text) => h("th", { scope: "col" }, text);
  * @param {PlanPoint} point
  * @param {Flight} flight
  * @param {boolean} levels whether the column has flight levels
+ * @param {boolean} isWindy whether there is a column of the wind
  * @returns {Child}
  */
-function cells(point, flight, levels) {
+function cells(point, flight, levels, isWindy) {
   const { leg, min, left } = point;
   return [
     h(
@@ -98,6 +114,8 @@ function cells(point, flight, levels) {
           : inFeet(leg.levelFt, levels)),
       leg?.levelAtEnd && h("span", null, "by its end"),
     ),
+    isWindy &&
+      h("td", { class: "blows", "data-u": "" }, leg?.wind && windOf(leg.wind)),
     h(
       "td",
       { "data-u": "°T" },
@@ -115,12 +133,45 @@ function cells(point, flight, levels) {
 }
 
 /**
- * An altitude in feet, with its unit among flight levels.
+ * The wind along a leg: how many knots it gives, to the right, or takes, to
+ * the left, and below that where it is from and how strong.
+ *
+ * @param {LegWind} wind
+ * @returns {Child}
+ */
+const windOf = ({ tail, from, kt }) => [
+  Math.abs(tail) > 1 &&
+    s(
+      "svg",
+      {
+        class: tail > 0 ? "tail" : "against",
+        width: 7,
+        height: 9,
+        viewBox: "0 0 7 9",
+        "aria-hidden": "true",
+      },
+      s("path", { d: tail > 0 ? "M7 4.5 0 0V9Z" : "M0 4.5 7 0V9Z" }),
+    ),
+  number(Math.abs(tail)),
+  h(
+    "span",
+    { class: "sr" },
+    tail > 0 ? " kt tail" : tail < 0 ? " kt head" : " kt",
+  ),
+  h("span", null, `${String(from).padStart(3, "0")}/${number(kt)}`),
+];
+
+/**
+ * An altitude in feet, with its unit among flight levels where there is room.
  *
  * @param {number} ft
  * @param {boolean} levels
+ * @returns {Child}
  */
-const inFeet = (ft, levels) => (levels ? altitudeText(ft, "ft") : number(ft));
+const inFeet = (ft, levels) => [
+  number(ft),
+  levels && h("small", { class: "unit" }, " ft"),
+];
 
 /**
  * What is left over a point, in amber where there is nothing any more.
