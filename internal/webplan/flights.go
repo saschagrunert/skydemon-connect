@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
@@ -190,6 +191,7 @@ func (r *planned) head() Route {
 		OffBlocks: nil,
 		SimBrief:  nil,
 		Alternate: nil,
+		Onward:    nil,
 		Aircraft: RouteAircraft{
 			ID: nil, Name: r.Route.Aircraft.Name, Registration: r.Route.Aircraft.Registration,
 			From: nil,
@@ -230,9 +232,17 @@ func (r *planned) craftFrom() AircraftFrom {
 
 // notes are what to tell of how r, a route of SkyDemon's, was read.
 func (r *planned) notes() []told {
+	var out []told
+
+	// What the plan had, nothing in its file tells: only a VFR one has none.
+	if ofSimBrief(r.File.Head.Name) && r.Head.Rules != RulesVFR {
+		out = noted("", NoteProcedures, "This route was made of a SimBrief plan: if that had a "+
+			"SID or a STAR, their way isn't in it.", false)
+	}
+
 	n := len(r.File.Head.Skipped)
 	if n == 0 {
-		return nil
+		return out
 	}
 
 	text := "A route of this file is left out, as it can't be flown: "
@@ -240,7 +250,8 @@ func (r *planned) notes() []told {
 		text = strconv.Itoa(n) + " routes of this file are left out, as they can't be flown: "
 	}
 
-	return noted("", NoteRoutes, text+r.File.Head.Skipped[0].Detail+".", true)
+	return append(out,
+		noted("", NoteRoutes, text+r.File.Head.Skipped[0].Detail+".", true)...)
 }
 
 // simulatorOnly reports whether r is for the simulator only, by its file or
@@ -310,7 +321,8 @@ func (p *Planner) finish(f *flight, crafts []*craft) {
 				alternate.code(plan.Alternate.Ident)
 			}
 
-			r.Head.Alternate = &alternate
+			along, _ := r.diversion().lengths()
+			r.Head.Alternate, r.Head.Onward = &alternate, new(tenth(along[1]))
 		}
 	}
 
@@ -389,24 +401,13 @@ func (f *flight) plannedBy(r *planned) {
 	f.Head.OtherPower = name != "" && indexOf(profiles(r.Craft.Plane), name) < 0
 }
 
-// simbriefFigures are SimBrief's own way, time and trip fuel of r, that in
-// the unit, nil for a route of SkyDemon's.
+// simbriefFigures are SimBrief's own way, time and fuel of r, and the time and
+// fuel of the way on to its alternate, the fuel in the unit, nil for a route of
+// SkyDemon's.
 func (r *planned) simbriefFigures(unit string) *SimBriefFigures {
 	plan := r.File.SimBrief
 	if plan == nil {
 		return nil
-	}
-
-	out := &SimBriefFigures{
-		NM: nil, Minutes: nil, Trip: nil, Procedures: plan.Procedures.Names(),
-	}
-
-	if way, _ := plan.Longer(); way > 0 {
-		out.NM = new(way)
-	}
-
-	if plan.Enroute > 0 {
-		out.Minutes = new(whole(plan.Enroute.Minutes()))
 	}
 
 	plane := &flightplan.Aircraft{}
@@ -414,11 +415,42 @@ func (r *planned) simbriefFigures(unit string) *SimBriefFigures {
 		plane = r.Craft.Plane
 	}
 
-	if per := kgPerUnit(plane, unit); per > 0 && plan.EnrouteKg > 0 {
-		out.Trip = new(tenth(plan.EnrouteKg / per))
+	per := kgPerUnit(plane, unit)
+	out := &SimBriefFigures{
+		NM: nil, Procedures: plan.Procedures.Names(),
+		Minutes: minutesOf(plan.Enroute), Trip: fuelIn(plan.EnrouteKg, per),
+		AlternateMinutes: nil, Diversion: nil,
+	}
+
+	if way, _ := plan.Longer(); way > 0 {
+		out.NM = new(way)
+	}
+
+	if plan.Alternate != nil {
+		out.AlternateMinutes = minutesOf(plan.AlternateTime)
+		out.Diversion = fuelIn(plan.AlternateKg, per)
 	}
 
 	return out
+}
+
+// minutesOf is a time of SimBrief's in whole minutes, nil for none.
+func minutesOf(took time.Duration) *int {
+	if took <= 0 {
+		return nil
+	}
+
+	return new(whole(took.Minutes()))
+}
+
+// fuelIn is a fuel of SimBrief's in a unit of so many kg, to a tenth: nil for
+// none, or where nobody knows how much one weighs.
+func fuelIn(kg, per float64) *float64 {
+	if kg <= 0 || per <= 0 {
+		return nil
+	}
+
+	return new(tenth(kg / per))
 }
 
 // by is f as another route of it plans it, r, which a trip has it by. The

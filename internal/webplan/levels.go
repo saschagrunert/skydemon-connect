@@ -117,15 +117,16 @@ func lowest(f *flight) int {
 
 // elevations are those of f's fields, 0 where not known.
 func elevations(f *flight) (int, int) {
-	feet := func(a *Airfield) int {
-		if a.ElevationFt == nil {
-			return 0
-		}
+	return f.Head.From.elevation(), f.Head.To.elevation()
+}
 
-		return min(max(*a.ElevationFt, lowestFt), flightplan.MaxLevelFt)
+// elevation is a's in ft, 0 where not known.
+func (a *Airfield) elevation() int {
+	if a.ElevationFt == nil {
+		return 0
 	}
 
-	return feet(&f.Head.From), feet(&f.Head.To)
+	return min(max(*a.ElevationFt, lowestFt), flightplan.MaxLevelFt)
 }
 
 // plainLevels are the altitudes compared for f in the aircraft c, nil for

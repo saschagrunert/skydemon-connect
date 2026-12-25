@@ -57,6 +57,10 @@ type sums struct {
 	TakeoffKg, FuelKg, BurnedKg float64
 	// Balance is nil without a known aircraft, and in too strong a wind.
 	Balance *Balance
+	// Onward is the flight on to the alternate, nil without one, and Needed
+	// the fuel all of it needs, see need.
+	Onward *onward
+	Needed *Needed
 }
 
 // sumsOf works out the flight picked.
@@ -102,6 +106,13 @@ func sumsOf(picked *pick) (*sums, error) {
 
 		// Its fuel and its landing are those of a flight that gets nowhere.
 		s.Balance = nil
+
+		return s, nil
+	}
+
+	err = s.need(&perf)
+	if err != nil {
+		return nil, err
 	}
 
 	return s, nil

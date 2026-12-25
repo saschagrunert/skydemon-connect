@@ -708,7 +708,7 @@ browserTest(
     ]);
     const all = (await page.locator(".cards").innerText()).replace(/\s+/g, " ");
     assert.match(all, /too far aft/);
-    assert.match(all, /Short \d/);
+    assert.match(all, /\d L short for the trip Empty after/);
     assert.equal(all.split(HELP).length - 1, 1, all);
   },
 );

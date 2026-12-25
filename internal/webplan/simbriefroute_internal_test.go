@@ -328,3 +328,39 @@ func TestSimBriefNotes(t *testing.T) {
 		}
 	}
 }
+
+// The page reads the file it made of a plan as any other of SkyDemon's: it
+// counts the fuel needed, but says that the way of the plan's SID and STAR
+// may be missing. A VFR one has none.
+func TestSimBriefFileNotes(t *testing.T) {
+	t.Parallel()
+
+	const note = "This route was made of a SimBrief plan: if that had a SID or a STAR, their " +
+		"way isn't in it."
+
+	for _, tc := range []struct {
+		name, rules string
+		want        bool
+	}{
+		{"EDKB-EDFE (SimBrief, sim only).flightplan", "Ifr", true},
+		{"SimBrief.flightplan", "Ifr", true},
+		{"SimBrief.flightplan", "Vfr", false},
+		{exampleFile, "Ifr", false},
+	} {
+		data, err := os.ReadFile(exampleDir + exampleFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p := New("test")
+		testOpen(t, p, tc.name, bytes.Replace(data, []byte(`Rules="Vfr"`),
+			[]byte(`Rules="`+tc.rules+`"`), 1))
+
+		got := planOf(t, p, 0, Picks{})
+		has := slices.Contains(got.Notes, Note{Code: NoteProcedures, Text: note, Check: false})
+
+		if has != tc.want || got.Flown.Needed == nil {
+			t.Errorf("%s, %s: %+v", tc.name, tc.rules, got.Notes)
+		}
+	}
+}

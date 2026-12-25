@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -55,6 +56,8 @@ func checkPlan(tb testing.TB, got *Plan) {
 	checkBalance(tb, fmt.Sprintf("%+v", got.Picks), got.Balance)
 
 	if got.Fuel == nil {
+		checkNeeded(tb, c, 0)
+
 		if c.Left != nil || c.LeftMin != nil || c.Usable != nil || got.Weight != nil ||
 			got.Points[last].Left != nil {
 			tb.Errorf("%+v: something is left of fuel not known: %+v", got.Picks, c)
@@ -87,6 +90,8 @@ func checkPlan(tb testing.TB, got *Plan) {
 			tb.Errorf("%+v: %s %v, want %v", got.Picks, one.what, one.got, one.want)
 		}
 	}
+
+	checkNeeded(tb, c, fuel.Taxi)
 
 	if (fuel.Empty != nil) != (fuel.Left < 0) || min(fuel.Climb, fuel.Cruise, fuel.Descent) < 0 {
 		tb.Errorf("%+v: fuel %+v", got.Picks, fuel)
@@ -1136,8 +1141,91 @@ func TestTripUnits(t *testing.T) {
 	}
 
 	if unit := p.flights[1].Head.FuelUnit; unit != "USG" || got.Unit != "L" ||
-		*got.Left != 25.4 || *got.LeftMin != 91 {
+		*got.Left != 25.4 || *got.LeftMin != 91 || *got.Flights[1].Spare != 9.4 ||
+		got.Flights[0].After != nil || *got.Flights[1].After != p.flights[0].Head.ID {
 		t.Errorf("back in %s: %+v", unit, got)
+	}
+}
+
+// A flight that has enough for its reserves by its own file may lack them
+// after the one before, without refuelling: its trip tells up to which.
+func TestTripShort(t *testing.T) {
+	t.Parallel()
+
+	// 6 L can't be used, the way there takes 21.1 L with its taxiing, and the
+	// one back needs 37.5: 8, 13.5, 10.3 to hold, 5 and 0.7.
+	for _, tc := range []struct {
+		tank  string
+		spare float64
+		short NeededPart
+	}{
+		{"64.60", 0, ""},
+		{"64.50", -0.1, NeededContingency},
+		{"55.00", -9.6, NeededHolding},
+		{"40.00", -24.6, NeededTrip},
+		{"30.00", -34.6, NeededTaxi},
+	} {
+		with := []string{`Weight="74.00"`, `Weight="` + tc.tank + `"`}
+		p := openedPlanner(t, opening{Name: exampleFile, With: with},
+			opening{Name: exampleBack, With: with})
+
+		got, err := p.trip(TripArg{Trip: p.trips[0].Head.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The first one starts with the fuel of its own file.
+		first := planOf(t, p, 0, Picks{}).Flown.Needed
+		if !reflect.DeepEqual(got.Flights[0].Spare, first.Spare) ||
+			!reflect.DeepEqual(got.Flights[0].Short, first.Short) {
+			t.Errorf("%s L: %v to spare at first", tc.tank, *got.Flights[0].Spare)
+		}
+
+		short := NeededPart("")
+		if got.Flights[1].Short != nil {
+			short = *got.Flights[1].Short
+		}
+
+		if own := planOf(t, p, 1, Picks{}).Flown.Needed; *got.Flights[1].Spare != tc.spare ||
+			short != tc.short || *own.Spare != tenth(tc.spare+21.1) {
+			t.Errorf("%s L twice: %v to spare, short of %q", tc.tank, *got.Flights[1].Spare, short)
+		}
+	}
+}
+
+// A flight goes on with what the last one before it in the same aircraft
+// leaves, whatever flies between them: with that of none in another one.
+func TestTripAfter(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleBack},
+		opening{Name: exampleC172})
+	id, there, back := p.trips[0].Head.ID, p.flights[0].Head.ID, p.flights[1].Head.ID
+
+	other := Picks{Aircraft: p.files[2].Craft.Head.ID}
+
+	for _, tc := range []struct {
+		name  string
+		picks map[string]Picks
+		after string
+	}{
+		{"both in the route's own", nil, there},
+		{"both in another", map[string]Picks{there: other, back: other}, there},
+		{"back in another", map[string]Picks{back: other}, ""},
+	} {
+		got, err := p.trip(TripArg{Trip: id, Picks: tc.picks})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		after := ""
+		if got.Flights[1].After != nil {
+			after = *got.Flights[1].After
+		}
+
+		if after != tc.after || got.Flights[0].After != nil {
+			t.Errorf("%s: after %q, want %q", tc.name, after, tc.after)
+		}
 	}
 }
 

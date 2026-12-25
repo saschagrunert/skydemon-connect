@@ -81,10 +81,11 @@ export type Words = string | Span[];
 export interface Span {
   text: string;
   /**
-   * "warning" is the amber dot before what is wrong, "clear" its words, in
-   * the text's own colour, "" as the words around.
+   * "warning" is the amber dot before what is wrong, "open" the ring before
+   * what is only to know, "clear" the words of either, in the text's own
+   * colour, "" as the words around.
    */
-  as: "" | "bold" | "warning" | "clear";
+  as: "" | "bold" | "warning" | "open" | "clear";
 }
 
 export type Phase = "climb" | "cruise" | "descent";

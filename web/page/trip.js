@@ -3,7 +3,18 @@
  * that follow each other take together.
  */
 
-/** @import { Air, Flight, PartialPicks, Trip } from "../planner.d.ts" */
+/**
+ * @import {
+ *   Air,
+ *   Flight,
+ *   FuelUnit,
+ *   PartialPicks,
+ *   Plan,
+ *   Trip,
+ *   TripFlight,
+ *   TripTotals,
+ * } from "../planner.d.ts"
+ */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
@@ -12,7 +23,7 @@ import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
 import { dot, link, nb } from "./parts.js";
 import { flightOf, markOf, tripOf } from "./picks.js";
-import { age, clock, counted, fuel } from "./text.js";
+import { age, clock, counted, fuel, listed } from "./text.js";
 
 /**
  * Where a flight is from, e.g. "3 SkyDemon routes".
@@ -60,8 +71,9 @@ function flightsWith({ state: { list } }, flight) {
  *
  * @param {App} app
  * @param {Flight} flight the one shown
+ * @param {TripTotals | null} totals its trip's
  */
-export function flightsPart(app, flight) {
+export function flightsPart(app, flight, totals) {
   const { list, example } = app.state;
   if (list.flights.length < 2) {
     return null;
@@ -82,7 +94,7 @@ export function flightsPart(app, flight) {
     "div",
     { class: "trip" },
     h("div", { class: "flights" }, chips, onward(chips, -1), onward(chips, 1)),
-    trip && h("p", { class: "both" }, tripWords(app, trip)),
+    trip && h("p", { class: "both" }, tripWords(app, trip, totals)),
     !example &&
       link(
         "close-flight",
@@ -253,7 +265,7 @@ function showFlight(app, from, to) {
 const MINUTE = 60_000;
 
 /**
- * The sums of a trip as picked, and the wind its flights have.
+ * The figures of a trip as picked, null before there is a planner.
  *
  * @param {App} app
  * @param {Trip} trip
@@ -270,10 +282,19 @@ function totalsOf(app, trip) {
       air[id] = did.air;
     }
   }
-  return {
-    totals: app.planner?.ask("trip", { trip: trip.id, picks, air }),
-    air,
-  };
+  return app.planner?.ask("trip", { trip: trip.id, picks, air }) ?? null;
+}
+
+/**
+ * The figures of a flight's trip, null for a flight alone, and before there
+ * is a planner.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ */
+export function tripTotals(app, flight) {
+  const trip = tripOf(app.state.list, flight.id);
+  return trip ? totalsOf(app, trip) : null;
 }
 
 /**
@@ -289,20 +310,21 @@ export function outOfOrder(app, flight) {
   return trip ? tooEarly(app, totalsOf(app, trip)) : [];
 }
 
-/** @type {(app: App, of: ReturnType<typeof totalsOf>) => string[]} */
-function tooEarly(app, { totals, air }) {
+/** @type {(app: App, totals: TripTotals | null) => string[]} */
+function tooEarly(app, totals) {
   const flown = totals?.wind ? totals.flights : [];
   const ids = flown.map((one) => one.flight);
   const nameOf = (/** @type {string} */ id) =>
     flightOf(app.state.list, id)?.title ?? "";
+  const leaves = (/** @type {string} */ id) =>
+    app.flightState(id).air?.departure ?? 0;
   return flown.flatMap(({ flight: id }, i) => {
     const before = flown[i - 1];
     // One that is there twice has the departure of its first time.
     const isFirst =
       before && [i, i - 1].every((k) => ids.indexOf(ids[k]) === k);
     return isFirst &&
-      air[id].departure <
-        air[before.flight].departure + (before.minutes ?? 0) * MINUTE
+      leaves(id) < leaves(before.flight) + (before.minutes ?? 0) * MINUTE
       ? [`${nameOf(id)} leaves before ${nameOf(before.flight)} lands.`]
       : [];
   });
@@ -314,11 +336,10 @@ function tooEarly(app, { totals, air }) {
  *
  * @param {App} app
  * @param {Trip} trip
+ * @param {TripTotals | null} totals
  * @returns {Child}
  */
-function tripWords(app, trip) {
-  const sums = totalsOf(app, trip);
-  const { totals, air } = sums;
+function tripWords(app, trip, totals) {
   if (!totals || totals.minutes === null || totals.burned === null) {
     return null;
   }
@@ -326,8 +347,9 @@ function tripWords(app, trip) {
   const taxi = totals.taxi ?? 0;
   const count = trip.flights.length;
   // One without a wind has all of them counted without.
-  const isStill = Object.keys(air).length > 0 && !totals.wind;
-  const all = [
+  const isStill =
+    !totals.wind && trip.flights.some((id) => app.flightState(id).air);
+  const taken = [
     count === 2 ? "Both" : `All ${count}`,
     isStill ? ", in still air: " : ": ",
     clock(minutes, true),
@@ -336,17 +358,92 @@ function tripWords(app, trip) {
     " used",
     taxi > 0 && " with taxi",
   ];
-  const early = tooEarly(app, sums).map((words) => [". ", dot(), nb(words)]);
-  if (left === null) {
-    return [all, early];
-  }
-  return [
-    all,
-    ", ",
-    (left < 0 || isLittle(totals)) && dot(),
-    fuel(Math.abs(left), unit),
-    left < 0 ? " short" : " left",
-    " without refuelling",
-    early,
+  const early = tooEarly(app, totals).map((words) => [". ", dot(), nb(words)]);
+  /** @type {(isMarked: boolean, by: number, isShort: boolean) => Child[]} */
+  const all = (isMarked, by, isShort) => [
+    taken,
+    left !== null && [
+      ", ",
+      isMarked && dot(),
+      fuel(by, unit),
+      isShort ? " short" : " left",
+      " without refuelling",
+    ],
   ];
+  const isShort = (left ?? 0) < 0;
+  const said = all(isShort || isLittle(totals), Math.abs(left ?? 0), isShort);
+  const short = shortFlights(totals);
+  return totals.flights.some(({ spare }) => spare !== null)
+    ? [
+        h("span", null, said, short && [", ", dot(), short], early),
+        // Its room, so that no pick that has it come or go moves the page.
+        h(
+          "span",
+          { class: "longest", "aria-hidden": "true" },
+          all(true, 100, true),
+          [", ", dot()],
+          shortOf(count, 100, unit),
+        ),
+      ]
+    : [said, early];
+}
+
+/**
+ * Which flights of a trip lack fuel for their reserves without refuelling,
+ * one with by how much, "" for none.
+ *
+ * @param {TripTotals} totals
+ */
+function shortFlights({ flights, unit }) {
+  const short = flights.flatMap(({ spare }, i) =>
+    (spare ?? 0) < 0 ? { number: i + 1, by: -(spare ?? 0) } : [],
+  );
+  return short.length > 1
+    ? `flights ${listed(short.map(({ number }) => String(number)))} below minimum`
+    : short.map(({ number, by }) => shortOf(number, by, unit)).join("");
+}
+
+/** @type {(number: number, by: number, unit: FuelUnit) => string} */
+const shortOf = (number, by, unit) =>
+  `flight\u00a0${number}: ${fuel(by, unit)} below minimum`;
+
+/**
+ * How a flight later in a trip is without refuelling.
+ *
+ * @typedef {object} GoingOn
+ * @property {string} after the title of the flight whose fuel it goes on with
+ * @property {number} spare TripFlight.spare
+ * @property {TripFlight["short"]} short
+ * @property {number} left TripFlight.left
+ * @property {FuelUnit} unit
+ */
+
+/**
+ * A flight with what the one before it in its trip leaves, null for any
+ * other, and where nobody knows. A file may fly the same way twice, by two
+ * routes: so also where the trip has it by another one than is shown.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @param {TripTotals | null} totals its trip's
+ * @returns {GoingOn | null}
+ */
+export function goingOn(app, flight, { picks }, totals) {
+  const one = totals?.flights.find(
+    (each) =>
+      each.flight === flight.id &&
+      each.after !== null &&
+      each.picks.route === picks.route,
+  );
+  const before = one?.after && flightOf(app.state.list, one.after);
+  return totals && before && one.spare !== null
+    ? {
+        after: before.title,
+        spare: one.spare,
+        short: one.short,
+        left: one.left ?? 0,
+        unit: totals.unit,
+      }
+    : null;
 }

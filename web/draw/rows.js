@@ -14,7 +14,7 @@ import {
 } from "./scene.js";
 import { commonForm, cut, formAt, svg, text, widthOf } from "./svg.js";
 import { markWidth, windMark } from "./wind.js";
-import { clock, fuelText, rich, zeros } from "./words.js";
+import { clock, fuelText, plain, rich, zeros } from "./words.js";
 
 /** How far the words of a row stand from its edge, px. */
 const PAD = 12;
@@ -95,11 +95,8 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
   const { list } = scene;
   const isApart = list.every((choice) => choice.note.length === 0);
   const beyond = isApart ? figures + COLUMN_GAP : 30;
-  const note = noteForm(
-    list,
-    unit,
-    (words) => width - left - quiet(words) - beyond >= CLOCK_WIDTH,
-  );
+  const room = width - left - beyond - CLOCK_WIDTH;
+  const note = noteForm(list, unit, quiet, room);
   const widestNote = widest(list.map((choice) => quiet(note(choice))));
   const warnings = isApart && widestNote > 0 ? widestNote + COLUMN_GAP : 0;
   const difference = width - PAD - warnings;
@@ -124,17 +121,21 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
 
 /**
  * What a row says beside its figures, or in its second line: what is wrong
- * with the choice, or its facts, as long as fits for all of them.
+ * with the choice, or its facts. Those that say the same but for the figure
+ * are alike, as long as fits for all of them: so a row with two faults has
+ * none of the others say less. Where one needs more than there is room for,
+ * the others have as much.
  *
  * @param {Choice[]} list
  * @param {FuelUnit} unit
- * @param {(words: Words) => boolean} fits
+ * @param {(words: Words) => number} width of the words, px
+ * @param {number} room px
  * @returns {(choice: Choice) => Words}
  */
-function noteForm(list, unit, fits) {
+function noteForm(list, unit, width, room) {
   /** @type {(choice: Choice) => Words[]} */
   const forms = (choice) => {
-    const facts = factsOf(choice, unit);
+    const facts = factsOf(choice, unit, list);
     if (!facts) {
       return warningsOf(choice, unit, list);
     }
@@ -148,8 +149,19 @@ function noteForm(list, unit, fits) {
         ]
       : left;
   };
-  const form = commonForm(list.map(forms), fits);
-  return (choice) => formAt(forms(choice), form);
+  /** @type {(choice: Choice) => string} */
+  const kindOf = (choice) =>
+    factsOf(choice, unit, list)
+      ? ""
+      : plain(forms(choice)[0] ?? "").replace(/[\d.,]+/g, "");
+  /** @type {(choice: Choice, most: number) => Words} */
+  const within = (choice, most) => {
+    const alike = list.filter((other) => kindOf(other) === kindOf(choice));
+    const fits = (/** @type {Words} */ words) => width(words) <= most;
+    return formAt(forms(choice), commonForm(alike.map(forms), fits));
+  };
+  const widest = Math.max(...list.map((choice) => width(within(choice, room))));
+  return (choice) => within(choice, widest);
 }
 
 /** @type {(scene: Scene, choice: Choice) => string} */

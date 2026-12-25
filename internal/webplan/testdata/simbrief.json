@@ -35,7 +35,8 @@
     "name": "MANNHEIM",
     "pos_lat": "49.473056",
     "pos_long": "8.514167",
-    "cruise_altitude": "3000"
+    "cruise_altitude": "3000",
+    "ete": "1020"
   },
   "navlog": {
     "fix": [
@@ -108,6 +109,7 @@
   "fuel": {
     "plan_ramp": "60",
     "enroute_burn": "11",
+    "alternate_burn": "5",
     "max_tanks": "124"
   },
   "weights": {

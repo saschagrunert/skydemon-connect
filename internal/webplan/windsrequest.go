@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-// What to ask Open-Meteo for: the wind near all routes of a flight, and of
-// the others of its trip, so that nothing picked needs another request.
+// What to ask Open-Meteo for: the wind near all routes of a flight and the
+// ways on to their alternates, and those of the others of its trip, so that
+// nothing picked needs another request.
 const (
 	windsHost = "https://api.open-meteo.com/v1/forecast?"
 	// hourLayout is an hour in a request, always in UTC, and a whole one.
@@ -158,18 +159,53 @@ func (f *flight) area() *area {
 	out := &area{Corners: nil, HighestFt: f.MiddleFt + levelsAbove*f.levelStep(), NM: 0}
 
 	for _, r := range f.Routes {
-		pieces := r.pieces()
-		out.NM = max(out.NM, pieces[len(pieces)-1].End)
-
-		for i := range pieces {
-			out.Corners = append(out.Corners, pieces[i].At)
-		}
-
 		levels, _ := legLevels(f, r)
-		out.HighestFt = max(out.HighestFt, slices.Max(levels))
+		one := r.area(slices.Max(levels))
+		out.Corners = append(out.Corners, one.Corners...)
+		out.HighestFt, out.NM = max(out.HighestFt, one.HighestFt), max(out.NM, one.NM)
 	}
 
 	out.Corners = inOrder(out.Corners)
+
+	return out
+}
+
+// asks is the area to ask for: f's, and with onward the ways from its routes
+// on to their alternates too, each flown after its route. A forecast without
+// these does for f all the same, see winds.covers: they are in still air then.
+func (f *flight) asks(onward bool) *area {
+	out := f.area()
+
+	for _, r := range f.Routes {
+		// Of SimBrief's plans no alternate is counted, see sums.need.
+		way := r.diversion()
+		if !onward || way == nil || r.File.SimBrief != nil {
+			continue
+		}
+
+		// One at the route's altitude is at a picked one with that.
+		one := way.area(cmp.Or(way.end().LevelFt, r.Route.LevelFt))
+
+		out.Corners = append(out.Corners, one.Corners...)
+		out.HighestFt = max(out.HighestFt, one.HighestFt)
+		out.NM = max(out.NM, r.area(0).NM+one.NM)
+	}
+
+	out.Corners = inOrder(out.Corners)
+
+	return out
+}
+
+// area is that of r alone, up to an altitude, a corner for each piece.
+func (r *planned) area(highestFt int) *area {
+	pieces := r.pieces()
+	out := &area{
+		Corners: make([]corner, len(pieces)), HighestFt: highestFt, NM: pieces[len(pieces)-1].End,
+	}
+
+	for i := range pieces {
+		out.Corners[i] = pieces[i].At
+	}
 
 	return out
 }
@@ -244,19 +280,26 @@ func (p *Planner) windsRequest(arg WindsRequestArg) (WindsRequest, error) {
 		return WindsRequest{}, err
 	}
 
-	out := p.asking(all, now)
-	if out.Why == nil {
-		return out, nil
+	shown := slices.IndexFunc(all, func(g going) bool { return g.Flight == f })
+	out := WindsRequest{}
+
+	// Without the ways to the alternates it may do, or without the others of
+	// its trip.
+	for _, flights := range [][]going{all, all[shown : shown+1]} {
+		for _, onward := range []bool{true, false} {
+			out = p.asking(flights, onward, now)
+			if out.Why == nil {
+				return out, nil
+			}
+		}
 	}
 
-	// Without the others of its trip it may do.
-	shown := slices.IndexFunc(all, func(g going) bool { return g.Flight == f })
-
-	return p.asking(all[shown:shown+1], now), nil
+	return out, nil
 }
 
-// asking is what to ask for of flights at the time now.
-func (p *Planner) asking(all []going, now time.Time) WindsRequest {
+// asking is what to ask for of flights at the time now, with onward also for
+// the ways to their alternates.
+func (p *Planner) asking(all []going, onward bool, now time.Time) WindsRequest {
 	out := WindsRequest{Departures: map[string]int64{}, URL: nil, Why: nil, Places: 0, Have: nil}
 
 	var corners []corner
@@ -269,7 +312,7 @@ func (p *Planner) asking(all []going, now time.Time) WindsRequest {
 			out.Why = new(WindsAhead)
 		}
 
-		a := one.Flight.area()
+		a := one.Flight.asks(onward)
 		corners, least = append(corners, a.Corners...), min(least, a.pressure())
 		end := one.Off.Add(behind + a.longest())
 

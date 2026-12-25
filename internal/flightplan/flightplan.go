@@ -84,7 +84,9 @@ type Route struct {
 	Points   []Point
 	// Alternates are where to go instead of the destination, in the file's
 	// order: SkyDemon saves one, if any. Never points of the route.
-	Alternates []Point
+	// AlternatesLost is how many more go to a position that can't be read.
+	Alternates     []Point
+	AlternatesLost int
 	// LevelFt is the planned level in feet, 0 when not given. Flight
 	// levels are given as feet, e.g. FL55 as 5500, with FlightLevel set.
 	LevelFt     int
@@ -499,6 +501,7 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		Selected:         false,
 		Points:           nil,
 		Alternates:       nil,
+		AlternatesLost:   0,
 		LevelFt:          level(rdoc.Level),
 		FlightLevel:      flightLevel(rdoc.Level),
 		VFR:              strings.EqualFold(rdoc.Rules, "Vfr"),
@@ -524,16 +527,19 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		return Route{}, err
 	}
 
-	out.Alternates = alternates(rdoc, out.LevelFt, out.FlightLevel)
+	out.Alternates, out.AlternatesLost = alternates(rdoc, out.LevelFt, out.FlightLevel)
 
 	return out, nil
 }
 
-// alternates are rdoc's, as points has the legs, but for one whose
-// position can't be read, which is none: the route is flown without. One
-// of no ToType, as in a file published, is an aerodrome too.
-func alternates(rdoc *routeDoc, levelFt int, atFlightLevel bool) []Point {
+// alternates are rdoc's, as points has the legs, but for those whose
+// position can't be read, and how many these are: the route is flown
+// without. One to nowhere is none. One of no ToType, as in a file published,
+// is an aerodrome too.
+func alternates(rdoc *routeDoc, levelFt int, atFlightLevel bool) ([]Point, int) {
 	var out []Point
+
+	lost := 0
 
 	for i := range rdoc.Alternates {
 		leg := rdoc.Alternates[i]
@@ -542,12 +548,16 @@ func alternates(rdoc *routeDoc, levelFt int, atFlightLevel bool) []Point {
 		}
 
 		p, err := legEnd(&leg, levelFt, atFlightLevel)
-		if err == nil {
+
+		switch {
+		case err == nil:
 			out = append(out, p)
+		case leg.To != "":
+			lost++
 		}
 	}
 
-	return out
+	return out, lost
 }
 
 // legEnd is the point leg goes to, at its level, else at the route's,

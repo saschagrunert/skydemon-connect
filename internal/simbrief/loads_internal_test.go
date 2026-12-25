@@ -819,6 +819,8 @@ func TestLoadsOf(t *testing.T) {
 		{"lb", `{"enroute_burn":100}`, `{}`, Plan{EnrouteKg: 100 * kgPerLb, Pounds: true}},
 		{"stones", `{"enroute_burn":"11"}`, `{}`, Plan{}},
 		{"kg", `{"enroute_burn":"-11"}`, `{}`, Plan{}},
+		{"lb", `{"alternate_burn":"100"}`, `{}`, Plan{AlternateKg: 100 * kgPerLb, Pounds: true}},
+		{"kg", `{"alternate_burn":{}}`, `{}`, Plan{}},
 		// The payload within a kg of the passengers and cargo, or 1 % of
 		// it, whichever is more.
 		{
@@ -861,7 +863,7 @@ func TestLoadsOf(t *testing.T) {
 		if got.Fuel != tc.want.Fuel || got.Payload != tc.want.Payload ||
 			got.UnitsUnread != tc.want.UnitsUnread ||
 			got.Pounds != tc.want.Pounds || got.MaxTakeoffKg != tc.want.MaxTakeoffKg ||
-			got.EnrouteKg != tc.want.EnrouteKg {
+			got.EnrouteKg != tc.want.EnrouteKg || got.AlternateKg != tc.want.AlternateKg {
 			t.Errorf("%s %s %s: %+v, want %+v", tc.units, tc.fuel, tc.weights, got, tc.want)
 		}
 	}

@@ -69,6 +69,7 @@ list.flights[0].routes[0].id "f#1.1"
 list.flights[0].routes[0].nm 74
 list.flights[0].routes[0].number 1
 list.flights[0].routes[0].offBlocks 1781964000000
+list.flights[0].routes[0].onward null
 list.flights[0].routes[0].rules "VFR"
 list.flights[0].routes[0].simbrief null
 list.flights[0].routes[0].source "skydemon"
@@ -80,6 +81,7 @@ list.flights[0].routes[1].id "f#5.1"
 list.flights[0].routes[1].nm 86
 list.flights[0].routes[1].number 1
 list.flights[0].routes[1].offBlocks 1781964000000
+list.flights[0].routes[1].onward null
 list.flights[0].routes[1].rules "VFR"
 list.flights[0].routes[1].simbrief null
 list.flights[0].routes[1].source "skydemon"
@@ -91,6 +93,7 @@ list.flights[0].routes[2].id "f#6.1"
 list.flights[0].routes[2].nm 81
 list.flights[0].routes[2].number 1
 list.flights[0].routes[2].offBlocks 1781964000000
+list.flights[0].routes[2].onward null
 list.flights[0].routes[2].rules "VFR"
 list.flights[0].routes[2].simbrief null
 list.flights[0].routes[2].source "skydemon"
@@ -114,6 +117,7 @@ list.flights[1].routes[0].id "f#7.1"
 list.flights[1].routes[0].nm 74
 list.flights[1].routes[0].number 1
 list.flights[1].routes[0].offBlocks 1781973000000
+list.flights[1].routes[0].onward null
 list.flights[1].routes[0].rules "VFR"
 list.flights[1].routes[0].simbrief null
 list.flights[1].routes[0].source "skydemon"
@@ -137,8 +141,9 @@ list.flights[2].routes[0].id "s#8.1"
 list.flights[2].routes[0].nm 73.8
 list.flights[2].routes[0].number 1
 list.flights[2].routes[0].offBlocks 1781964000000
+list.flights[2].routes[0].onward 30.3
 list.flights[2].routes[0].rules "VFR"
-list.flights[2].routes[0].simbrief {"minutes":45,"nm":null,"procedures":[],"trip":13.1}
+list.flights[2].routes[0].simbrief {"alternateMinutes":17,"diversion":6,"minutes":45,"nm":null,"procedures":[],"trip":13.1}
 list.flights[2].routes[0].source "simbrief"
 list.flights[2].routes[0].via "SGB"
 list.flights[2].simulatorOnly true
@@ -160,7 +165,10 @@ list.flights[3].routes[0].id "s#9.1"
 list.flights[3].routes[0].nm 205.7
 list.flights[3].routes[0].number 1
 list.flights[3].routes[0].offBlocks 1795003000000
+list.flights[3].routes[0].onward 52.1
 list.flights[3].routes[0].rules "IFR"
+list.flights[3].routes[0].simbrief.alternateMinutes null
+list.flights[3].routes[0].simbrief.diversion null
 list.flights[3].routes[0].simbrief.minutes 120
 list.flights[3].routes[0].simbrief.nm null
 list.flights[3].routes[0].simbrief.procedures ["SID","STAR"]
@@ -192,6 +200,7 @@ choices.choices[0].limit null
 choices.choices[0].maxKg 1150
 choices.choices[0].minutes 41
 choices.choices[0].name "via SGB"
+choices.choices[0].needed {"alternate":null,"contingency":0.7,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":10.3,"holdingMin":45,"landing":5,"reserve":true,"short":null,"spare":30.9,"taxi":8,"total":37.1,"trip":13.1}
 choices.choices[0].note []
 choices.choices[0].outside []
 choices.choices[0].path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"descent"]]
@@ -209,6 +218,7 @@ choices.choices[0].sub ["74 NM, at 4,500 ft","74 NM, at 4,500 ft","74 NM, 4,500 
 choices.choices[0].takeoffKg 1050
 choices.choices[0].top 4500
 choices.choices[0].trip 13.1
+choices.choices[0].uncounted []
 choices.choices[0].usable 60
 choices.choices[0].wind null
 choices.choices[1].balance "inside"
@@ -227,6 +237,7 @@ choices.choices[1].limit null
 choices.choices[1].maxKg 1150
 choices.choices[1].minutes 48
 choices.choices[1].name "via KOBLN"
+choices.choices[1].needed {"alternate":null,"contingency":0.7,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":10.3,"holdingMin":45,"landing":5,"reserve":true,"short":null,"spare":29.5,"taxi":8,"total":38.5,"trip":14.5}
 choices.choices[1].note []
 choices.choices[1].outside []
 choices.choices[1].path [30,[0,197,0,0,"climb"],[85.9999,1384,47.7288,14.4722,"descent"]]
@@ -245,6 +256,7 @@ choices.choices[1].sub ["86 NM, up to 3,500 ft","86 NM, to 3,500 ft","86 NM, 3,5
 choices.choices[1].takeoffKg 1050
 choices.choices[1].top 3500
 choices.choices[1].trip 14.5
+choices.choices[1].uncounted []
 choices.choices[1].usable 60
 choices.choices[1].wind null
 choices.choices[2].balance "inside"
@@ -263,6 +275,7 @@ choices.choices[2].limit null
 choices.choices[2].maxKg 1150
 choices.choices[2].minutes 45
 choices.choices[2].name "via GIESN"
+choices.choices[2].needed {"alternate":null,"contingency":0.7,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":10.4,"holdingMin":45,"landing":5,"reserve":true,"short":null,"spare":29.3,"taxi":8,"total":38.7,"trip":14.6}
 choices.choices[2].note []
 choices.choices[2].outside []
 choices.choices[2].path [48,[0,197,0,0,"climb"],[80.9999,1384,45.4479,14.6382,"descent"]]
@@ -281,6 +294,7 @@ choices.choices[2].sub ["81 NM, up to 5,500 ft","81 NM, to 5,500 ft","81 NM, 5,5
 choices.choices[2].takeoffKg 1050
 choices.choices[2].top 5500
 choices.choices[2].trip 14.6
+choices.choices[2].uncounted []
 choices.choices[2].usable 60
 choices.choices[2].wind null
 
@@ -300,6 +314,7 @@ choices.choices[0].limit null
 choices.choices[0].maxKg 1150
 choices.choices[0].minutes 41
 choices.choices[0].name "D-EXXX"
+choices.choices[0].needed {"alternate":null,"contingency":0.7,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":10.3,"holdingMin":45,"landing":5,"reserve":true,"short":null,"spare":30.9,"taxi":8,"total":37.1,"trip":13.1}
 choices.choices[0].note[0] ["46.9 L, 2 h 49 min left","46.9 L, 2 h 49 left","2 h 49 left"]
 choices.choices[0].note[1] ["100 kg below maximum","100 kg to spare"]
 choices.choices[0].outside []
@@ -318,6 +333,7 @@ choices.choices[0].sub ["Diamond DA40D","DA40"]
 choices.choices[0].takeoffKg 1050
 choices.choices[0].top 4500
 choices.choices[0].trip 13.1
+choices.choices[0].uncounted []
 choices.choices[0].usable 60
 choices.choices[0].wind null
 choices.choices[1].balance "inside"
@@ -336,6 +352,7 @@ choices.choices[1].limit null
 choices.choices[1].maxKg 1111
 choices.choices[1].minutes 42
 choices.choices[1].name "D-EYYY"
+choices.choices[1].needed {"alternate":null,"contingency":1.1,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":18.7,"holdingMin":45,"landing":4,"reserve":true,"short":null,"spare":60,"taxi":5,"total":50,"trip":21.2}
 choices.choices[1].note[0] ["83.8 L, 2 h 53 min left","83.8 L, 2 h 53 left","2 h 53 left"]
 choices.choices[1].note[1] ["85 kg below maximum","85 kg to spare"]
 choices.choices[1].outside []
@@ -354,6 +371,7 @@ choices.choices[1].sub ["Cessna 172","C172"]
 choices.choices[1].takeoffKg 1026
 choices.choices[1].top 4500
 choices.choices[1].trip 21.2
+choices.choices[1].uncounted []
 choices.choices[1].usable 105
 choices.choices[1].wind null
 
@@ -394,6 +412,7 @@ plan.flown.limit null
 plan.flown.maxKg 1150
 plan.flown.minutes 41
 plan.flown.name "4,500 ft"
+plan.flown.needed {"alternate":null,"contingency":0.7,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":10.3,"holdingMin":45,"landing":5,"reserve":true,"short":null,"spare":30.9,"taxi":8,"total":37.1,"trip":13.1}
 plan.flown.note []
 plan.flown.outside []
 plan.flown.path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"descent"]]
@@ -411,6 +430,7 @@ plan.flown.sub []
 plan.flown.takeoffKg 1050
 plan.flown.top 4500
 plan.flown.trip 13.1
+plan.flown.uncounted []
 plan.flown.usable 60
 plan.flown.wind null
 plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":"route","left":46.9,"leftMin":169,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":74,"taxi":8,"trip":13.1,"unit":"L","unusable":6,"usable":68}
@@ -506,6 +526,7 @@ plan.flown.limit null
 plan.flown.maxKg 1111
 plan.flown.minutes 42
 plan.flown.name "6,500 ft"
+plan.flown.needed {"alternate":null,"contingency":1.1,"contingencyPercent":5,"diversion":0,"final":0,"finalMin":0,"holding":18.8,"holdingMin":45,"landing":4,"reserve":true,"short":null,"spare":59.4,"taxi":5,"total":50.6,"trip":21.7}
 plan.flown.note []
 plan.flown.outside []
 plan.flown.path [52,[0,197,0,0,"climb"],[73.9999,1384,42.4061,21.7395,"descent"]]
@@ -523,6 +544,7 @@ plan.flown.sub []
 plan.flown.takeoffKg 1026
 plan.flown.top 6500
 plan.flown.trip 21.7
+plan.flown.uncounted []
 plan.flown.usable 105
 plan.flown.wind null
 plan.fuel {"burn":29,"climb":7.9,"cruise":10,"descent":3.8,"empty":null,"from":"usual","left":83.3,"leftMin":172,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":112.5,"taxi":5,"trip":21.7,"unit":"L","unusable":2.5,"usable":110}
@@ -591,17 +613,23 @@ simbriefLink.steps false
 simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=EDFE&type=C172&reg=D-EYYY&callsign=DEYYY&pax=2&units=LBS&minfob=0.174&minfob_units=wgt&cargo=0.026&fl=6500&flightrules=v&date=20JUN26&deph=14&depm=00&route=504149N0071833E+DCT+SGB+DCT+500317N0083236E"
 
 trip.burned 26.6
+trip.flights[0].after null
 trip.flights[0].burned 13.1
 trip.flights[0].flight "tf#1.1"
 trip.flights[0].left 46.9
 trip.flights[0].minutes 41
 trip.flights[0].picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
+trip.flights[0].short null
+trip.flights[0].spare 30.9
 trip.flights[0].taxi 8
+trip.flights[1].after "tf#1.1"
 trip.flights[1].burned 13.5
 trip.flights[1].flight "tf#7.1"
 trip.flights[1].left 25.4
 trip.flights[1].minutes 42
 trip.flights[1].picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#7.1"}
+trip.flights[1].short null
+trip.flights[1].spare 9.4
 trip.flights[1].taxi 8
 trip.left 25.4
 trip.leftMin 91
@@ -648,6 +676,7 @@ plan.flown.limit null
 plan.flown.maxKg 1150
 plan.flown.minutes 39
 plan.flown.name "4,500 ft"
+plan.flown.needed null
 plan.flown.note []
 plan.flown.outside []
 plan.flown.path [36,[0,197,0,0,"climb"],[73.8074,1384,39.3429,13.8319,"descent"]]
@@ -663,6 +692,7 @@ plan.flown.sub []
 plan.flown.takeoffKg 1053
 plan.flown.top 4500
 plan.flown.trip 13.8
+plan.flown.uncounted []
 plan.flown.usable 63.4
 plan.flown.wind null
 plan.fuel {"burn":19.7,"climb":4.2,"cruise":8.6,"descent":1,"empty":null,"from":"route","left":49.6,"leftMin":151,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":77.4,"taxi":8,"trip":13.8,"unit":"L","unusable":6,"usable":71.4}
@@ -903,6 +933,7 @@ plan.flown.limit null
 plan.flown.maxKg null
 plan.flown.minutes null
 plan.flown.name "FL330"
+plan.flown.needed null
 plan.flown.note []
 plan.flown.outside []
 plan.flown.path []
@@ -920,6 +951,7 @@ plan.flown.sub []
 plan.flown.takeoffKg null
 plan.flown.top 33000
 plan.flown.trip null
+plan.flown.uncounted []
 plan.flown.usable null
 plan.flown.wind null
 plan.fuel null

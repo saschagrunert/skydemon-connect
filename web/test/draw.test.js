@@ -19,6 +19,7 @@ import {
 import { crosses, meets, spread } from "../draw/geometry.js";
 import {
   differenceText,
+  factsOf,
   isInHours,
   sceneOf,
   spokenChoice,
@@ -59,6 +60,15 @@ const near = (a, b, by = 1e-6) => Math.abs(a - b) <= by;
 /** The longest form of the sentence of a flight. */
 const sentence = (flight, question, picks = {}) =>
   plain(sentenceOf(flight, sceneOf(flight, question, picks), picks)[0]);
+
+/** The longest warning of each choice of a question, "" for none. */
+const warned = (flight, question) => {
+  const { list } = sceneOf(flight, question, {});
+  return list.map((one) => {
+    const [words] = warningsOf(one, flight.fuelUnit, list);
+    return words ? plain(words) : "";
+  });
+};
 
 test("figures in words", () => {
   assert.equal(number(-1150), "\u22121,150");
@@ -464,6 +474,98 @@ test("less than half an hour left is marked, in a choice as in a note", () => {
   );
 });
 
+test("fuel that lasts, but not with the reserves, is below the minimum", () => {
+  const { lacking, lackingAndHeavy } = EXTREMES;
+  assert.deepEqual(warned(lacking, "altitude"), [
+    "",
+    "",
+    "",
+    "0.2 L below minimum",
+    "0.8 L below minimum",
+    "1.4 L below minimum",
+  ]);
+  // It says so rather than for how long it lasts, however short that is.
+  const forms = (flight, question) =>
+    sceneOf(flight, question, {}).list.map((one, _, list) =>
+      warningsOf(one, flight.fuelUnit, list).map((words) => plain(words)),
+    );
+  assert.deepEqual(forms(lacking, "altitude")[5], [
+    "1.4 L below minimum",
+    "1.4 L below min.",
+    "below min.",
+    "below",
+  ]);
+  assert.equal(
+    sentence(lacking, "altitude", { altitude: "7500" }),
+    "1.4 L below minimum: not enough for all of the holding",
+  );
+  const scene = sceneOf(lackingAndHeavy, "altitude", {});
+  assert.deepEqual(
+    sentenceOf(lackingAndHeavy, scene, {}).map((words) => plain(words)),
+    [
+      "13.1 L below minimum, 12 kg over maximum",
+      "13.1 L below min., 12 kg over",
+      "13.1 L below minimum: not enough for all of the holding",
+      "13.1 L below minimum",
+    ],
+  );
+});
+
+test("a choice less is known of says so beside others", () => {
+  const { unread, unset, lacking } = EXTREMES;
+  assert.deepEqual(warned(unread, "route"), [
+    "1.1 L below minimum",
+    "without alternate",
+    "no reserve set",
+  ]);
+  const forms = (flight, question) => {
+    const { list } = sceneOf(flight, question, {});
+    return list.map((one) => {
+      const facts = factsOf(one, flight.fuelUnit, list);
+      return facts?.left ?? warningsOf(one, flight.fuelUnit, list);
+    });
+  };
+  const [, lost] = forms(unread, "route");
+  assert.deepEqual(lost.map(plain), [
+    "without alternate",
+    "without alternate",
+    "unclear",
+  ]);
+  // Its ring only tells: nothing is wrong.
+  assert.equal(lost[0][0].as, "open");
+  assert.deepEqual(
+    forms(unset, "aircraft").map(([words]) => plain(words)),
+    ["46.9 L, 2 h 49 min left", "no reserve set"],
+  );
+  const scene = sceneOf(unread, "route", {});
+  assert.match(
+    spokenChoice(scene, scene.list[1], "L"),
+    /more than planned, without alternate$/,
+  );
+  // Said of all alike it would tell none apart.
+  for (const question of ["altitude", "power"]) {
+    const picks = { route: "via KOBLN" };
+    const { list } = sceneOf(unread, question, picks);
+    assert.deepEqual(
+      list.flatMap((one) => warningsOf(one, "L", list).map(plain)),
+      [],
+    );
+  }
+  assert.ok(!warned(lacking, "altitude").includes("without alternate"));
+
+  // Beside a fault it comes last, and is counted.
+  const list = sceneOf(unread, "route", {}).list.map((one, i) =>
+    i === 1 ? { ...one, takeoffKg: 1162, maxKg: 1150 } : one,
+  );
+  assert.deepEqual(warningsOf(list[1], "L", list).map(plain), [
+    "12 kg over maximum, without alternate",
+    "12 kg over maximum, without alternate",
+    "12 kg over maximum, unclear",
+    "over, unclear",
+    "over, 1 more",
+  ]);
+});
+
 test("a flight outside of its balance limits is marked as one too heavy", () => {
   const { aft, aftOne, aftAndHeavy, byTanks } = EXTREMES;
   const spoken = (flight, question) => {
@@ -501,15 +603,6 @@ test("a flight outside of its balance limits is marked as one too heavy", () => 
   );
   assert.match(sentence(byTanks, "aircraft"), /^D-EXXX: 8\.1 L and 1 min less/);
 });
-
-/** The longest warning of each choice of a question, "" for none. */
-const warned = (flight, question) => {
-  const { list } = sceneOf(flight, question, {});
-  return list.map((one) => {
-    const [words] = warningsOf(one, flight.fuelUnit, list);
-    return words ? plain(words) : "";
-  });
-};
 
 test("routes with other loads each tell how they are out of balance", () => {
   const { apart, aftBoth, aftAlike, tanksBoth } = EXTREMES;

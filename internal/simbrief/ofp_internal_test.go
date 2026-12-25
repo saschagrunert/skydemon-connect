@@ -666,13 +666,17 @@ func TestDecodeOFPSecondForm(t *testing.T) {
 	const times = `"times": {"sched_out": "1795003000", "sched_off": "1795004200", ` +
 		`"est_time_enroute": "2226"}, `
 
-	first := strings.Replace(string(readFixture(t, "ofp.json")), `"params": {`,
-		times+`"params": {`, 1)
+	first := strings.NewReplacer(
+		`"params": {`, times+`"params": {`,
+		`"alternate": { "icao_code": "EDDL" }`, `"alternate": { "icao_code": "EDDL", `+
+			`"pos_lat": "51.2809", "pos_long": "6.7573", "ete": "1140" }`,
+	).Replace(string(readFixture(t, "ofp.json")))
 	second := strings.NewReplacer(
 		`"1795000000"`, `"2026-11-18T11:06:40Z"`,
 		`"1795003000"`, `"2026-11-18T11:56:40Z"`,
 		`"1795004200"`, `"2026-11-18T12:16:40Z"`,
 		`"2226"`, `"00:37:06"`,
+		`"1140"`, `"00:19:00"`,
 	).Replace(first)
 
 	var doc map[string]any
@@ -699,7 +703,8 @@ func TestDecodeOFPSecondForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want.Enroute != 37*time.Minute+6*time.Second || want.Departure.Unix() != 1795003000 ||
+	if want.Enroute != 37*time.Minute+6*time.Second || want.AlternateTime != 19*time.Minute ||
+		want.Departure.Unix() != 1795003000 ||
 		want.Generated.Unix() != 1795000000 || len(want.Points) != 4 {
 		t.Errorf("the first form: %+v", want)
 	}

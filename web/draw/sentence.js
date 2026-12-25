@@ -1,7 +1,7 @@
 // The one sentence beside the drawing: what follows from the figures
 // shown, never advice.
 
-/** @import { Choice, FuelUnit } from "../planner.d.ts" */
+/** @import { Choice, FuelUnit, Needed } from "../planner.d.ts" */
 /** @import { DrawnFlight, Scene, Words } from "./types.d.ts" */
 
 import { tenth } from "./geometry.js";
@@ -81,10 +81,25 @@ const nameOf = ({ name }) =>
 const bounds = (values) => [Math.min(...values), Math.max(...values)];
 
 /**
- * That the pick's fuel doesn't last, that it is too heavy, or that it is
- * outside of its balance limits: that this depends on the tanks only where
- * it does for all, as else the choice says it. In too strong a wind that
- * comes first.
+ * What the fuel isn't enough for, by the first line it doesn't cover.
+ *
+ * @type {Record<NonNullable<Needed["short"]>, string>}
+ */
+const NOT_FOR = {
+  taxi: "to taxi",
+  trip: "for the trip",
+  diversion: "to get to the alternate",
+  holding: "for all of the holding",
+  landing: "for the landing fuel",
+  contingency: "for the contingency",
+  final: "for all of the final reserve",
+};
+
+/**
+ * That the pick's fuel doesn't last, or not for its reserves, that it is
+ * too heavy, or that it is outside of its balance limits: that this depends
+ * on the tanks only where it does for all, as else the choice says it. In too
+ * strong a wind that comes first.
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
@@ -94,7 +109,7 @@ function whatIsWrong(flight, { pick, list, inHours }) {
   if (isBlown(pick)) {
     return null;
   }
-  const { fuel, weight } = faultsOf(pick, flight.fuelUnit);
+  const { fuel, reserve, weight } = faultsOf(pick, flight.fuelUnit);
   const balance =
     pick.balance === "outside" || isAlikeInBalance(pick, list)
       ? balanceWords(pick)
@@ -111,6 +126,17 @@ function whatIsWrong(flight, { pick, list, inHours }) {
       : [weight[0], balance?.beside].flatMap((one) =>
           one ? [warning(one)] : [],
         );
+  if (reserve.length > 0) {
+    const [below, less] = reserve.map(warning);
+    const isFor = NOT_FOR[pick.needed?.short ?? "trip"];
+    const least = weight[1] ?? balance?.short;
+    return [
+      ...loaded.map((words) => rich`${below}, ${words}`),
+      ...(least ? [rich`${less}, ${warning(least)}`] : []),
+      rich`${below}: not enough ${isFor}`,
+      below,
+    ];
+  }
   if (fuel.length === 0) {
     if (weight.length > 0 && !balance) {
       return [rich`${warning(weight[0])} weight`, ...loaded];

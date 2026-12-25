@@ -30,10 +30,11 @@
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
 //     a power of cruise.go, in the wind of air.go. sums.go rounds and weighs
-//     that, in units.go's units, and balance.go compares it with the
-//     aircraft's envelope, for plan.go, choices.go and trip.go; notes.go
-//     tells what the figures don't. eet.go is of the exe, not of the page:
-//     the time of a flight for VATSIM's form.
+//     that, in units.go's units, balance.go compares it with the aircraft's
+//     envelope, and needed.go adds up the fuel it needs with its reserves,
+//     for plan.go, choices.go and trip.go; notes.go tells what the figures
+//     don't. eet.go is of the exe, not of the page: the time of a flight for
+//     VATSIM's form.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
@@ -75,6 +76,14 @@
 // its lever arm in SkyDemon, along the whole flight, as an envelope may be
 // hollow. Tanks are emptied alike, see sums.balance, and what SkyDemon has
 // no arm, no place or no envelope for has no balance: none is guessed.
+//
+// What a flight needs is added up as SkyDemon's page Fuel does, of what the
+// aircraft has there: the taxi fuel, the trip, the way on to the alternate,
+// the holding, the landing, a part of the trip and the final reserve, see
+// needed.go. The way to the alternate is a flight of its own, from the ground
+// of the destination up to the alternate's altitude and down again, in the
+// forecast where that has all of it: SkyDemon counts it without the climb and
+// the descent, so with an alternate mostly more fuel is needed here.
 //
 // Distances and tracks are those of rhumb lines, as the EFB app's pilot log
 // has them: SkyDemon's legs are RhumbLineRoutes.

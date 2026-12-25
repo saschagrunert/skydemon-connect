@@ -42,6 +42,17 @@ const TOWNS_GPX = new TextEncoder().encode(`<?xml version="1.0"?>
 /** What a flight is picked by, in the order of its questions. */
 const QUESTIONS = ["altitude", "power", "route", "aircraft"];
 
+/** The lines of the fuel a flight needs, in SkyDemon's order. */
+const NEEDED = [
+  "taxi",
+  "trip",
+  "diversion",
+  "holding",
+  "landing",
+  "contingency",
+  "final",
+];
+
 /** Before the example's flights and after its plan of SimBrief's. */
 const NOW = Date.UTC(2026, 5, 20, 12, 40);
 
@@ -182,6 +193,27 @@ const sum = (values) => values.reduce((all, one) => all + one, 0);
 /** A number as the drawing rounds it. */
 const whole = (value) => Math.floor(value + 0.5);
 
+/** The fuel a row needs adds up, and is covered up to the line it names. */
+function checkNeeded(row, said) {
+  const { needed } = row;
+  const lines = NEEDED.map((key) => needed[key]);
+  near(sum(lines), needed.total, said);
+  near(needed.trip, row.trip, said);
+  assert.ok(Math.min(...lines) >= 0, `${said}: ${lines}`);
+  assert.equal(needed.alternate !== null || needed.diversion === 0, true, said);
+  assert.equal(needed.spare === null, row.usable === null, said);
+  if (needed.spare === null) {
+    assert.equal(needed.short, null, said);
+    return;
+  }
+  const usable = row.usable + needed.taxi;
+  near(usable - needed.total, needed.spare, said);
+  const short = lines.findIndex(
+    (_, i) => sum(lines.slice(0, i + 1)) > usable + 0.01,
+  );
+  assert.equal(needed.short, NEEDED[short] ?? null, said);
+}
+
 /** A row's figures are those its line has, and fit each other. */
 function checkRow(row, known, said) {
   assert.equal(row.points.length, row.levels.length + 1, said);
@@ -190,10 +222,14 @@ function checkRow(row, known, said) {
   assert.equal(row.points[0].nm, 0, said);
   assert.equal(row.points.at(-1).nm, row.dist, said);
   if (!known) {
-    const { path: line, minutes, trip, left, usable } = row;
-    const nothing = [[], null, null, null, null];
-    assert.deepEqual([line, minutes, trip, left, usable], nothing, said);
+    const { path: line, minutes, trip, left, usable, needed } = row;
+    const nothing = [[], null, null, null, null, null];
+    const all = [line, minutes, trip, left, usable, needed];
+    assert.deepEqual(all, nothing, said);
     return;
+  }
+  if (row.needed) {
+    checkNeeded(row, said);
   }
 
   const [nm, ft, min, fuel] = row.path.at(-1);
@@ -319,6 +355,14 @@ function planOf(desk, flight, picks, air = null) {
     return plan;
   }
 
+  const own = flight.routes.find(({ id }) => id === plan.picks.route);
+  assert.equal(flown.needed !== null, own.source === "skydemon", said);
+  if (flown.needed) {
+    const { taxi, alternate } = flown.needed;
+    near(taxi, fuel.taxi, said);
+    assert.equal(alternate !== null, own.alternate !== null, said);
+    assert.equal(alternate?.nm ?? null, own.onward, said);
+  }
   near(fuel.climb + fuel.cruise + fuel.descent, fuel.trip, said);
   near(fuel.tanks - fuel.unusable, fuel.usable, said);
   near(fuel.usable - fuel.taxi - fuel.trip, fuel.left, said);
@@ -399,6 +443,8 @@ function checkMade(desk, other, flight, plan, originals) {
       row.maxKg,
       // In another unit the figures are others.
       unit === flight.fuelUnit ? [row.trip, row.left] : null,
+      // A plan of SimBrief's has reserves of its own, its file has not.
+      unit === flight.fuelUnit && own.source === "skydemon" ? row.needed : null,
     ]);
   const all = flights.map((one) => ({
     row: planOf(other, one, {}).flown,
@@ -424,7 +470,7 @@ function checkLink(desk, flight, picks) {
 }
 
 /** Asks and makes all there is of the flights of the files. */
-async function flyAll(t, names) {
+async function flyAll(t, names, contentOf = read) {
   const [desk, other] = [Desk.start(), Desk.start()];
   const originals = new Map();
   for (const one of [desk, other]) {
@@ -434,7 +480,8 @@ async function flyAll(t, names) {
     AIRCRAFT.forEach((name) => one.open(name));
   }
   for (const name of names) {
-    originals.set(desk.open(name).file.id, read(name));
+    const bytes = contentOf(name);
+    originals.set(desk.open(name, bytes).file.id, bytes);
   }
   for (const flight of desk.ask("list").flights) {
     await t.test(`${flight.title}, ${flight.routes[0].source}`, () => {
@@ -508,6 +555,18 @@ test("every flight of SkyDemon's files, with every pick", (t) =>
 
 test("every flight of SimBrief's plans, with every pick", (t) =>
   flyAll(t, PLANS));
+
+test("a flight with an alternate, with every pick", async (t) => {
+  const route = `${EXAMPLE}EDKB-EDFE.flightplan`;
+  const text = fs.readFileSync(path.join(ROOT, route), "utf8");
+  const end = "</PrimaryRoute>";
+  assert.ok(text.includes(end));
+  for (const level of ["", ' Level="2500"']) {
+    const alternate = `<Alternate To="N500000.00 E0075600.00"${level} />`;
+    const bytes = new TextEncoder().encode(text.replace(end, alternate + end));
+    await flyAll(t, [route], () => bytes);
+  }
+});
 
 test("files alone, together, again and closed", () => {
   const all = Desk.start();
@@ -661,6 +720,9 @@ test("trips", () => {
         const other = desk.ask("trip", { trip: id, picks, air: {} });
         const plan = planOf(desk, flight, { altitude });
         assert.equal(other.flights[0].minutes, plan.flown.minutes);
+        const { spare, short } = plan.flown.needed;
+        const { spare: before, short: until } = other.flights[0];
+        assert.deepEqual([before, until], [spare, short]);
       }
     }
   }

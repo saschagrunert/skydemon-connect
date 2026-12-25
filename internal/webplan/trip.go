@@ -97,8 +97,18 @@ func tripOf(id string, all []*sums) TripTotals {
 			// next one.
 			known, tank.fueled = false, false
 		default:
+			before, id := tank.shown(), one.Flight
+			one.After, tank.flown = tank.flown, &id
 			taxi, trip := tank.fly(s)
 			one.Minutes, one.Taxi, one.Burned, one.Left = &s.Minutes, &taxi, &trip, tank.shown()
+
+			// Its own file's fuel isn't there any more, so its reserves have to
+			// come from what is.
+			if s.Needed != nil {
+				needed := s.needed(taxi, trip, tank.per, before)
+				one.Spare, one.Short = needed.Spare, needed.Short
+			}
+
 			minutes += s.Minutes
 			taxied += taxi
 			burned += trip
@@ -123,6 +133,8 @@ func tripOf(id string, all []*sums) TripTotals {
 // tripTank is what an aircraft of a trip has left.
 type tripTank struct {
 	craft *craft
+	// flown is the flight it flew last, nil before its first.
+	flown *string
 	// fueled is whether it is known what it started with, see pick.fueled,
 	// and what all its flights burned, left is in the trip's unit, and per
 	// how many of that SkyDemon's is.

@@ -62,6 +62,9 @@ type planned struct {
 	// Pieces are its way, cut for the wind the first time they are asked
 	// for, see pieces.
 	Pieces []piece
+	// Diversion is the way from its end to its alternate, made the first time
+	// it is asked for, see diversion.
+	Diversion *planned
 }
 
 // told is a note of how a route was read and matched.

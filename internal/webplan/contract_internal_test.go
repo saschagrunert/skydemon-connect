@@ -67,6 +67,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[Fastest](), reflect.TypeFor[AircraftTanks](),
 		reflect.TypeFor[AircraftWeights](), reflect.TypeFor[AircraftPair](),
 		reflect.TypeFor[PairAbove](), reflect.TypeFor[PairRow](), reflect.TypeFor[PairSide](),
+		reflect.TypeFor[Needed](), reflect.TypeFor[Diversion](),
 	} {
 		out[typ.Name()] = typ
 	}
@@ -203,6 +204,8 @@ func TestContractCodes(t *testing.T) {
 		"AircraftFrom": {`(?s)export interface RouteAircraft \{.*?from:([^;]*);`},
 		"UnknownWhy":   {`(?s)export interface Flight \{.*?unknown:([^;]*);`},
 		"Limit":        {`(?s)export interface Choice \{.*?limit:([^;]*);`},
+		"Uncounted":    {`(?s)export interface Choice \{.*?uncounted:([^;]*);`},
+		"NeededPart":   {`(?s)export interface Needed \{.*?short:([^;]*);`},
 		"PointKind":    {`(?s)export type PointKind =([^;]*);`},
 		"Phase":        {`(?s)export type PathPoint = ([^;]*);`},
 		"FuelFrom":     {`(?s)export interface Fuel \{.*?from:([^;]*);`},

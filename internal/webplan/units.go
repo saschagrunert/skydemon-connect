@@ -12,7 +12,8 @@ const (
 	litresPerImperialGallon = 4.54609
 	kgPerPound              = 0.45359237
 
-	tenths = 10
+	tenths   = 10
+	percents = 100
 )
 
 // sizeOf is how many litres a unit of fuel by volume is, and how many kg
@@ -115,27 +116,47 @@ func tenth(v float64) float64 { return float64(whole(v*tenths)) / tenths }
 // shares rounds parts to whole numbers that add up to their rounded sum:
 // those cut most go up.
 func shares(parts []float64) ([]int, int) {
-	out, sum, rounded := make([]int, len(parts)), 0.0, 0
-
-	for i, v := range parts {
-		out[i] = int(math.Floor(v))
-		rounded += out[i]
+	sum := 0.0
+	for _, v := range parts {
 		sum += v
 	}
 
 	total := whole(sum)
 
-	for ; rounded < total; rounded++ {
-		most := 0
+	return addUp(parts, total), total
+}
+
+// addUp rounds parts to whole numbers that add up to a total: each down, then
+// those cut most go up, or, for a total lower still, those cut least down.
+// One of 0 stays that, and so all do where there are no others.
+func addUp(parts []float64, total int) []int {
+	out := make([]int, len(parts))
+	for i, v := range parts {
+		out[i] = int(v)
+		total -= out[i]
+	}
+
+	step := 1
+	if total < 0 {
+		step = -1
+	}
+
+	for ; total != 0; total -= step {
+		next, most := -1, 0.0
 
 		for i, v := range parts {
-			if v-float64(out[i]) > parts[most]-float64(out[most]) {
-				most = i
+			cut := float64(step) * (v - float64(out[i]))
+			if v > 0 && out[i]+step >= 0 && (next < 0 || cut > most) {
+				next, most = i, cut
 			}
 		}
 
-		out[most]++
+		if next < 0 {
+			break
+		}
+
+		out[next] += step
 	}
 
-	return out, total
+	return out
 }

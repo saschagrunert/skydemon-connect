@@ -424,14 +424,21 @@ func (r *planned) alternates(want *flightplan.Route) []flightplan.Point {
 	out := slices.Clone(r.Route.Alternates)
 
 	for i := range out {
-		was := r.Route
-		if out[i].LevelFt == was.LevelFt && out[i].FlightLevel == was.FlightLevel &&
-			!r.ownAlternate(i) {
+		if r.goesAlong(i) {
 			out[i].LevelFt, out[i].FlightLevel = want.LevelFt, want.FlightLevel
 		}
 	}
 
 	return out
+}
+
+// goesAlong reports whether r's i-th alternate is at the route's altitude,
+// whatever that is, as it has none of its own.
+func (r *planned) goesAlong(i int) bool {
+	was, alternate := r.Route, &r.Route.Alternates[i]
+
+	return alternate.LevelFt == was.LevelFt && alternate.FlightLevel == was.FlightLevel &&
+		!r.ownAlternate(i)
 }
 
 // ownAlternate reports whether r's i-th alternate has an altitude of its

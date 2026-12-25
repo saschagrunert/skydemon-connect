@@ -343,15 +343,19 @@ type Route struct {
 	OffBlocks *int64           `json:"offBlocks"`
 	SimBrief  *SimBriefFigures `json:"simbrief"`
 	Alternate *Airfield        `json:"alternate"`
+	Onward    *float64         `json:"onward"`
 	Aircraft  RouteAircraft    `json:"aircraft"`
 }
 
-// SimBriefFigures are SimBrief's own way, time and fuel of its plan.
+// SimBriefFigures are SimBrief's own way, time and fuel of its plan, and the
+// time and the fuel of the way on to its alternate.
 type SimBriefFigures struct {
-	NM         *int     `json:"nm"`
-	Procedures []string `json:"procedures"`
-	Minutes    *int     `json:"minutes"`
-	Trip       *float64 `json:"trip"`
+	NM               *int     `json:"nm"`
+	Procedures       []string `json:"procedures"`
+	Minutes          *int     `json:"minutes"`
+	Trip             *float64 `json:"trip"`
+	AlternateMinutes *int     `json:"alternateMinutes"`
+	Diversion        *float64 `json:"diversion"`
 }
 
 // AircraftFrom is where the values of a route's aircraft are from.
@@ -445,6 +449,62 @@ type Choice struct {
 	Burns      *Burns        `json:"burns"`
 	Path       []PathPoint   `json:"path"`
 	Wind       *ChoiceWind   `json:"wind"`
+	Uncounted  []Uncounted   `json:"uncounted"`
+	Needed     *Needed       `json:"needed"`
+}
+
+// Uncounted is a part of a flight that is known to be missing in its figures.
+type Uncounted string
+
+// The parts, in the order they are told.
+const (
+	UncountedProcedures Uncounted = "procedures"
+	UncountedClimb      Uncounted = "climb"
+	UncountedAlternate  Uncounted = "alternate"
+)
+
+// Needed is the fuel a flight needs, as SkyDemon's "Minimum Fuel" adds it up.
+type Needed struct {
+	Total              float64     `json:"total"`
+	Taxi               float64     `json:"taxi"`
+	Trip               float64     `json:"trip"`
+	Diversion          float64     `json:"diversion"`
+	Holding            float64     `json:"holding"`
+	Landing            float64     `json:"landing"`
+	Contingency        float64     `json:"contingency"`
+	Final              float64     `json:"final"`
+	HoldingMin         int         `json:"holdingMin"`
+	FinalMin           int         `json:"finalMin"`
+	ContingencyPercent float64     `json:"contingencyPercent"`
+	Reserve            bool        `json:"reserve"`
+	Spare              *float64    `json:"spare"`
+	Short              *NeededPart `json:"short"`
+	Alternate          *Diversion  `json:"alternate"`
+}
+
+// NeededPart is a line of Needed, by its key.
+type NeededPart string
+
+// The lines, in SkyDemon's order.
+const (
+	NeededTaxi        NeededPart = "taxi"
+	NeededTrip        NeededPart = "trip"
+	NeededDiversion   NeededPart = "diversion"
+	NeededHolding     NeededPart = "holding"
+	NeededLanding     NeededPart = "landing"
+	NeededContingency NeededPart = "contingency"
+	NeededFinal       NeededPart = "final"
+)
+
+// Diversion is the way from the destination to the alternate.
+type Diversion struct {
+	NM          float64 `json:"nm"`
+	Track       int     `json:"track"`
+	LevelFt     int     `json:"levelFt"`
+	FlightLevel bool    `json:"flightLevel"`
+	Top         int     `json:"top"`
+	Minutes     int     `json:"minutes"`
+	Wind        bool    `json:"wind"`
 }
 
 // Limit is why a flight doesn't get to the highest of its altitudes, or
@@ -789,12 +849,15 @@ type TripTotals struct {
 
 // TripFlight is a flight of a trip.
 type TripFlight struct {
-	Flight  string   `json:"flight"`
-	Picks   Picks    `json:"picks"`
-	Minutes *int     `json:"minutes"`
-	Taxi    *float64 `json:"taxi"`
-	Burned  *float64 `json:"burned"`
-	Left    *float64 `json:"left"`
+	Flight  string      `json:"flight"`
+	Picks   Picks       `json:"picks"`
+	Minutes *int        `json:"minutes"`
+	Taxi    *float64    `json:"taxi"`
+	Burned  *float64    `json:"burned"`
+	Left    *float64    `json:"left"`
+	After   *string     `json:"after"`
+	Spare   *float64    `json:"spare"`
+	Short   *NeededPart `json:"short"`
 }
 
 // SkyDemonFile is a file made for SkyDemon.

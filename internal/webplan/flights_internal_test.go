@@ -461,33 +461,47 @@ func TestVia(t *testing.T) {
 }
 
 // figuresOf are SimBrief's of a plan whose way is the route's.
-func figuresOf(minutes *int, trip *float64) SimBriefFigures {
-	return SimBriefFigures{NM: nil, Procedures: []string{}, Minutes: minutes, Trip: trip}
+func figuresOf(minutes *int, trip *float64, onward *int, diversion *float64) SimBriefFigures {
+	return SimBriefFigures{
+		NM: nil, Procedures: []string{}, Minutes: minutes, Trip: trip,
+		AlternateMinutes: onward, Diversion: diversion,
+	}
 }
 
 // A SimBrief plan's route has SimBrief's time and burn from takeoff to
-// landing, the burn in the flight's unit by the density of its fuel.
+// landing, and on to the alternate, the burn in the flight's unit by the
+// density of its fuel.
 func TestSimBriefFigures(t *testing.T) {
 	t.Parallel()
 
 	const density = `FuelType="MoDiesel"`
 
+	figures := func(trip, diversion float64) SimBriefFigures {
+		return figuresOf(new(45), &trip, new(17), &diversion)
+	}
+
 	for name, tc := range map[string]struct {
 		craft, with []string
 		want        SimBriefFigures
 	}{
-		"litres": {nil, nil, figuresOf(new(45), new(13.1))},
-		"US gallons": {
-			inGallons(), nil, figuresOf(new(45), new(3.5)),
-		},
-		"pounds": {inPounds(), nil, figuresOf(new(45), new(24.3))},
+		"litres":     {nil, nil, figures(13.1, 6)},
+		"US gallons": {inGallons(), nil, figures(3.5, 1.6)},
+		"pounds":     {inPounds(), nil, figures(24.3, 11)},
 		"no density": {
-			[]string{density, `FuelType="Electric"`}, nil, figuresOf(new(45), nil),
+			[]string{density, `FuelType="Electric"`}, nil, figuresOf(new(45), nil, new(17), nil),
 		},
-		"neither": {
+		"none": {
 			nil,
-			[]string{`"2670"`, `{}`, `"enroute_burn": "11"`, `"enroute_burn": "0"`},
-			figuresOf(nil, nil),
+			[]string{
+				`"2670"`, `{}`, `"enroute_burn": "11"`, `"enroute_burn": "0"`,
+				`"1020"`, `{}`, `"alternate_burn": "5"`, `"alternate_burn": "0"`,
+			},
+			figuresOf(nil, nil, nil, nil),
+		},
+		"no alternate": {
+			nil,
+			[]string{`"pos_lat": "49.473056"`, `"pos_lat": {}`},
+			figuresOf(new(45), new(13.1), nil, nil),
 		},
 	} {
 		p := New("test")

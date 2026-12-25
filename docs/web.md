@@ -13,16 +13,18 @@ newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough.
 <p>
 <img src="images/web/compare-1440.png" width="720"
 alt="The planner on a PC, 1440 px wide: the route EDKB-EDFE at 6,500 ft in
-place of 4,500 ft, with its time, the fuel left at landing and the takeoff
-weight; the flight drawn over time with its climb, cruise and descent,
-below it a row for each altitude from 2,500 to 7,500 ft with its time, its
-fuel and how much more or less that is; on the right the buttons Plan in
-SimBrief and Save for SkyDemon, what the takeoff weight is made of, and the
-balance in the aircraft's envelope">
+place of 4,500 ft, with its time, the fuel left at landing, how much of it
+is above the minimum, and the takeoff weight; the flight drawn over time
+with its climb, cruise and descent, below it a row for each altitude from
+2,500 to 7,500 ft with its time, its fuel and how much more or less that
+is; on the right the buttons Plan in SimBrief and Save for SkyDemon, what
+the takeoff weight is made of, and the balance in the aircraft's
+envelope">
 </p>
 
 - [Open a route](#open-a-route)
 - [Compare](#compare)
+- [Fuel and reserves](#fuel-and-reserves)
 - [Weight and balance](#weight-and-balance)
 - [Take it along](#take-it-along)
 - [Aircraft](#aircraft)
@@ -108,9 +110,10 @@ the tailwind at each altitude, more of it higher up, and each row says how
 many knots it is, with its time and fuel">
 </p>
 
-Amber marks what to check first: fuel that doesn't last, or lasts less
-than 30 minutes after the landing, a weight over the maximum, and a
-balance outside of its limits, or one that depends on the tanks.
+Amber marks what to check first: fuel that doesn't last, that is
+[below the minimum](#fuel-and-reserves), or that lasts less than 30
+minutes after the landing, a weight over the maximum, and a balance
+outside of its limits, or one that depends on the tanks.
 
 To compare routes, open several between the same two airfields. Routes
 that follow each other are added up as a trip. **Close this route**, at
@@ -122,6 +125,48 @@ alt="The planner on a phone: three routes from EDKB to EDFE compared, via
 SGB, via KOBLN and via GIESN, each with its distance, time and fuel, and
 the way back as the second flight of a trip">
 </p>
+
+## Fuel and reserves
+
+Below what is left at the landing stands how far that is above or below
+the minimum: the fuel the flight needs with its reserves. The card
+**Fuel** says what it covers, and has the lines of SkyDemon's "Minimum
+Fuel", from the taxi fuel to the final reserve.
+
+- Fuel that doesn't last to the destination is **short** first, with how
+  far it gets. What the reserves lack stands below that.
+- The reserves are those your aircraft has in SkyDemon. Where it has
+  neither a holding time nor a final reserve there, the page says **no
+  reserve set** instead of calling the fuel enough.
+- The alternate is the first of the route in SkyDemon. It stands above the
+  aircraft, with how far on from the destination it is and the time and
+  fuel to it. The flight there counts with its climb, which SkyDemon
+  leaves out: so with an alternate the page mostly wants more fuel than
+  SkyDemon does. **without alternate** tells that its place can't be read,
+  so the way there isn't counted.
+- A later flight of a trip is counted with the fuel its own file has
+  aboard, as if you refuel to that. The card says how it is **without
+  refuelling**, with what the flight before leaves, and the trip's line
+  names every flight that is below the minimum that way. Where that fuel
+  doesn't even last to the destination, the card says **short for the trip**.
+- A SimBrief plan has reserves of its own, so nothing is said of them for
+  it. Its alternate has SimBrief's own time and fuel, unless you pick
+  another aircraft than the plan's.
+- **without SID/STAR** tells that the way of these isn't counted, as the
+  route here lacks it: with a SimBrief plan that has one, and with a file
+  the page made of a plan for IFR, where nobody can tell any more.
+- **without climb** tells that the aircraft has no climb figures in
+  SkyDemon. Its flight, and the way to the alternate, take more fuel than the
+  page counts.
+- Where the route has no fuel, nobody has said what is aboard. The page
+  counts with the aircraft's usual fuel, or, without that, with full tanks,
+  and says so: **with usual fuel**, **with full tanks**.
+- Where the wind is too strong to reach the alternate, nothing is said of
+  the reserves either.
+- In **Compare** an amber dot marks a choice below the minimum. A ring
+  marks one the page knows less of than of the others, so that it isn't
+  taken for the better one, e.g. a route **without alternate**. Where there
+  is no room for that, it is **unclear**.
 
 ## Weight and balance
 
@@ -225,10 +270,10 @@ It sends something only as you tap, to SimBrief and to Open-Meteo:
   saved in SimBrief, by its ID there, which holds your pilot ID.
 - **Add wind**, and in its sheet **Get this wind**, **Get the newest** and
   **Try again**, ask [Open-Meteo](https://open-meteo.com) for the wind: it
-  gets places near your routes, to half a degree (up to 20 NM off), the
-  altitudes and the hours. Not your file, airfields, points or aircraft.
-  It sees your IP address and may keep such requests in its logs for 90
-  days.
+  gets places near your routes and their alternates, to half a degree (up
+  to 20 NM off), the altitudes and the hours. Not your file, airfields,
+  points or aircraft. It sees your IP address and may keep such requests
+  in its logs for 90 days.
 
 GitHub serves the page and so sees your IP address, as every website
 does, and SimBrief sees it as you tap one of its two. See also the
@@ -247,10 +292,20 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   speeds and burns, and its cruise profile at the altitude. An aircraft
   without climb figures is flown without a climb, and the page says so.
 - The flight ends 1,000 ft above the destination: the circuit isn't
-  counted, nor is the way to the alternate.
+  counted.
 - **Fuel** is what is usable of the route's fuel, less SkyDemon's taxi fuel
-  for the aircraft. The flight starts at the takeoff with the rest. No
-  reserve is counted: what is left at the landing has to cover it.
+  for the aircraft. The flight starts at the takeoff with the rest.
+- **The minimum** is the sum of these, to compare with the usable fuel:
+  - **Taxi** and **Landing** are the aircraft's amounts, **Trip** is the
+    flight as above, and **Contingency** the aircraft's part of the trip
+    alone.
+  - **Diversion** is a flight of its own to 1,000 ft above the alternate,
+    at the alternate's altitude in SkyDemon or else the one you picked.
+    SkyDemon counts all of it as cruise. It is in the forecast wind where
+    that has all of it, else in still air, and the page says so.
+  - **Holding** and **Final reserve** are the aircraft's minutes at the
+    burn of its first power, as in SkyDemon, with the most that burns up
+    to the altitudes flown.
 - **Weight and balance** are the aircraft's with the route's loads, against
   its own limits, see [above](#weight-and-balance).
 - **The performance on Aircraft** is counted as a flight is. Full tanks

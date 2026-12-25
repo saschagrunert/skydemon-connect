@@ -13,7 +13,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 /** Whose places Open-Meteo gets: docs/web.md and index.html say the same. */
-const WHOSE = "near your routes";
+const WHOSE = "near your routes and their alternates";
 
 /** What Open-Meteo got, behind how many places. */
 export const SENT = `${WHOSE}, to half a degree, the altitudes and the hours. Not your file.`;
