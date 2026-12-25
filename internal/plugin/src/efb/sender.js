@@ -602,6 +602,7 @@
               ? (now) =>
                   this.planLog.look(d, this.planText(), this.tracker, now)
               : undefined,
+            d && d.legs ? d.legs : undefined,
           );
           this.setup.lookPower(this.tracker.blocks);
           // Taken off after a long stand on blocks with the engines

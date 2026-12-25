@@ -394,20 +394,27 @@ func TestChoicesGolden(t *testing.T) {
 	}
 }
 
+// madePoints are the points of a route of legs, due north.
+func madePoints(legs []leg) []flightplan.Point {
+	points := make([]flightplan.Point, 1, 1+len(legs))
+	points[0] = flightplan.Point{Lat: 50, Lon: 8, Aerodrome: true}
+
+	for i, l := range legs {
+		points = append(points, flightplan.Point{
+			Lat: points[i].Lat + l.NM*position.MetersPerNM/position.LatDistanceM(0, 1),
+			Lon: 8, LevelFt: l.LevelFt, LevelAtEnd: l.FromStart,
+		})
+	}
+
+	return points
+}
+
 // madeRoute is a route due north of legs, from 50° north, for the aircraft
 // c, with 90 kg of people or baggage on each of its places for them and
 // so much in its tanks that usable fuel is left at the takeoff.
 func madeRoute(c *craft, legs []leg, usable float64) *planned {
 	r := &flightplan.Route{Number: 1, VFR: true, CruiseProfile: cruiseOf(c.Plane, "").Name}
-	r.Points = []flightplan.Point{{Lat: 50, Lon: 8, Aerodrome: true}}
-	lat := 50.0
-
-	for _, l := range legs {
-		lat += l.NM * position.MetersPerNM / position.LatDistanceM(0, 1)
-		r.Points = append(r.Points, flightplan.Point{
-			Lat: lat, Lon: 8, LevelFt: l.LevelFt, LevelAtEnd: l.FromStart,
-		})
-	}
+	r.Points = madePoints(legs)
 
 	a := c.Plane
 	fuel := usable + a.FuelUnusable + a.Flown.TaxiFuel

@@ -52,6 +52,7 @@
     "climbFpmCeiling": 200,
     "climbKias": 75,
     "climbBurn": 20,
+    "climbBurnCeiling": 15,
     "descentFpm": 500,
     "descentKias": 110,
     "descentBurn": 10,

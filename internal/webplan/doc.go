@@ -28,7 +28,8 @@
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
 //     a power of cruise.go. sums.go rounds and weighs that, in units.go's
 //     units, for plan.go, choices.go and trip.go; notes.go tells what the
-//     figures don't.
+//     figures don't. eet.go is of the exe, not of the page: the time of a
+//     flight for VATSIM's form.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
@@ -48,7 +49,8 @@
 // where SkyDemon's LevelChange has it: before the leg starts, or from its
 // start on, see leg. Cruise is by the profile at the altitude, as
 // flightplan has it. An aircraft without climb or descent
-// figures has none counted, and a note says so: none are made up.
+// figures has none counted, and a note says so: none are made up. The EFB
+// app counts all this so, too, see internal/plugin/src/efb/climb.js.
 //
 // Fuel is counted as the EFB app counts it, see docs/rules.md: what the
 // tanks hold less what of all of them can't be used, also of an empty one,
@@ -64,8 +66,10 @@
 // page's design by another program of the same model: the same inputs must
 // give the same figures. They start with the takeoff, on what is usable
 // then, and their airspeeds are rounded half up, as the EFB app's are.
+// testdata/pilotlog.json has flights as this package counts them: a test of
+// the EFB app's scripts counts these and golden.json's again.
 // testdata/answers.txt is what the page's calls answer of the example and
-// of SimBrief plans: go test -update writes it anew. testdata/example has
+// of SimBrief plans. go test -update writes both anew. testdata/example has
 // made-up files of golden.json's first flights, EDKB-EDFE by three routes
 // and the way back, their aircraft and their airports. They are the page's
 // example too: make web copies them to example/ beside the page.

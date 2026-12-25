@@ -12,11 +12,12 @@ import (
 	"testing"
 )
 
-// update writes the answers anew: go test ./internal/webplan -update. The
-// figures of golden.json stay: they are another program's, to check these.
+// update writes the answers and pilotlog.json anew: go test
+// ./internal/webplan -update. The figures of golden.json stay: they are
+// another program's, to check these.
 //
 //nolint:gochecknoglobals // a test's flag
-var update = flag.Bool("update", false, "write the answers anew")
+var update = flag.Bool("update", false, "write the answers and pilotlog.json anew")
 
 // answersFile has the answers of TestAnswers as text, see answerLines.
 const answersFile = "testdata/answers.txt"

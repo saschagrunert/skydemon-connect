@@ -59,9 +59,10 @@ const textOf = (html) =>
  * 30 gallons, burning 8 an hour, with a wind from the west: at(lat, lon)
  * moves the aircraft there, a second later, plan(text) is what the plugin
  * tells from then on, both returning the tracker's tick, and land() lands
- * there. page() is the pilot log's rows, next() the card Next.
+ * there. page() is the pilot log's rows, next() the card Next. performance
+ * is more of the route's, and fields the elevations of its ends, see legsOf.
  */
-function flight(points = NORTH, { fuel = 30 } = {}) {
+function flight(points = NORTH, { fuel = 30, performance, fields } = {}) {
   const values = {
     "E:ZULU TIME": START,
     "E:SIMULATION TIME": 100,
@@ -91,14 +92,17 @@ function flight(points = NORTH, { fuel = 30 } = {}) {
     points,
     airports: points.map((p) => (p.aerodrome ? p.ident : "")),
     loads: [{ name: "Fuel", fuel: true, amount: 20 }],
-    performance: {
-      cruise: "65%",
-      trueAirspeed: true,
-      entries: [
-        { levelFt: 0, kt: 100, burn: 8 },
-        { levelFt: 10000, kt: 100, burn: 8 },
-      ],
-    },
+    performance: Object.assign(
+      {
+        cruise: "65%",
+        trueAirspeed: true,
+        entries: [
+          { levelFt: 0, kt: 100, burn: 8 },
+          { levelFt: 10000, kt: 100, burn: 8 },
+        ],
+      },
+      performance,
+    ),
   };
   const names = points.map((p) => p.ident);
   const d = {
@@ -107,6 +111,7 @@ function flight(points = NORTH, { fuel = 30 } = {}) {
       route,
       points.map(() => null),
       names,
+      fields,
     ),
     plan: null,
   };
@@ -116,8 +121,11 @@ function flight(points = NORTH, { fuel = 30 } = {}) {
   const tick = () => {
     values["E:ZULU TIME"]++;
     values["E:SIMULATION TIME"]++;
-    f.t = tracker.tick(f.d.route, names, (now) =>
-      log.look(f.d, f.text, tracker, now),
+    f.t = tracker.tick(
+      f.d.route,
+      names,
+      (now) => log.look(f.d, f.text, tracker, now),
+      fields,
     );
     return f.t;
   };
@@ -378,6 +386,47 @@ test("points added, removed and in another order", () => {
   assert.equal(planOf(page, "BRAVO"), "");
   assert.equal(planOf(page, "ALFA"), planOf(today, "ALFA"));
   assert.equal(planOf(page, "EDBB"), planOf(today, "EDBB"));
+});
+
+test("a climb is planned where SkyDemon has it, also with a point added on its leg, from and to the elevations of the route's own ends", () => {
+  const performance = {
+    climbFpm: 500,
+    climbKias: 60,
+    climbBurn: 12,
+    descentFpm: 500,
+    descentKias: 90,
+    descentBurn: 5,
+  };
+  const fields = { fromFt: 1200, toFt: 1400 };
+  const minutes = (legs) => legs.legs.map((l) => (l.sec / 60).toFixed(1));
+  // Up to 4,500 ft before BRAVO's leg, or from its start on.
+  for (const [levelAtEnd, toAlfa] of [
+    [false, "9.6"],
+    [true, "8.2"],
+  ]) {
+    const points = NORTH.slice();
+    points[1] = point("ALFA", 50.2, { levelFt: 2500 });
+    points[2] = point("BRAVO", 50.4, { levelAtEnd });
+    const f = flight(points, { performance, fields }).takeOff();
+    const planned = minutes(f.d.legs);
+    assert.equal(planned[0], toAlfa);
+    f.plan("r1~1~~~0~1~.KRESO_50.3000_10.0000~2~3");
+    const { legs } = f.t.log;
+    assert.deepEqual([legs.fromFt, legs.toFt], [1200, 1400]);
+    assert.equal(minutes(legs)[0], toAlfa);
+    assert.ok(Math.abs(legs.sec - f.d.legs.sec) < 1, String(legs.sec));
+    // Another airport's elevation isn't known, so the estimate there is
+    // the same whatever the destination's.
+    const elsewhere = "r1~1~~3_~0-2~.EDZZ_50.6500_10.1000";
+    f.plan(elsewhere);
+    const { fromFt, toFt } = f.t.log.legs;
+    assert.deepEqual([fromFt, toFt], [1200, 0]);
+    const low = { performance, fields: { fromFt: 1200, toFt: 0 } };
+    const other = flight(points, low).takeOff();
+    other.plan("r1~1~~~0~1~.KRESO_50.3000_10.0000~2~3");
+    other.plan(elsewhere);
+    assert.equal(f.t.live.at[3].ete, other.t.live.at[3].ete);
+  }
 });
 
 test("an approach at another airport: the log ends there, without a plan", () => {

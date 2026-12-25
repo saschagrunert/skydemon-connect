@@ -126,6 +126,7 @@ interface ServerPerformance {
   climbFpmCeiling: number;
   climbKias: number;
   climbBurn: number;
+  climbBurnCeiling: number;
   descentFpm: number;
   descentKias: number;
   descentBurn: number;

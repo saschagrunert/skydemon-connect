@@ -13,10 +13,10 @@
 //
 // SkyDemon saves no names of points, no winds and no airport codes: the
 // points go as coordinates, or by the official codes openAIP gave, the
-// times are still air, and the aerodromes go by openAIP's codes, else by
-// the sim's airports at their positions. What a route doesn't say, e.g.
-// an aircraft only referred to and not found, is left out, for the pilot
-// to fill in.
+// flight's time is in still air, see webplan.EET, and the aerodromes go by
+// openAIP's codes, else by the sim's airports at their positions. What a
+// route doesn't say, e.g. an aircraft only referred to and not found, is
+// left out, for the pilot to fill in.
 package forms
 
 import (
@@ -102,8 +102,9 @@ type Plan struct {
 	// PreciseRoute is Route with its coordinates to the second, e.g.
 	// 503338N0071029E, as SimBrief takes them.
 	PreciseRoute string
-	// EET is the total estimated elapsed time, still air, and Endurance
-	// the time the fuel on board lasts at the cruise burn.
+	// EET is the total estimated elapsed time, for VATSIM, which New
+	// leaves to the caller, see webplan.EET, and Endurance the time the
+	// fuel on board lasts at the cruise burn.
 	EET, Endurance time.Duration
 	// Other is item 18, e.g. DOF/261128 REG/DEXXX.
 	Other []string
@@ -206,7 +207,6 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		FlightLevel:  flightLevel && !r.VFR,
 		Route:        "",
 		PreciseRoute: "",
-		EET:          eet(r),
 		Endurance:    endurance(r, level),
 		Other:        nil,
 		Remarks:      "",
@@ -695,39 +695,12 @@ func tas(perf *flightplan.Performance, levelFt int) int {
 	return int(math.Round(kt))
 }
 
-// eet is the time the legs take in still air, each at the profile's true
-// airspeed at its altitude, to the minute, at most maxHHMM: 0 without the
-// profile.
-func eet(r *flightplan.Route) time.Duration {
-	hours := 0.0
-
-	for i := 1; i < len(r.Points); i++ {
-		from, next := r.Points[i-1], r.Points[i]
-
-		level := next.LevelFt
-		if level == 0 {
-			level = r.PlannedLevelFt()
-		}
-
-		legNM := position.DistanceM(from.Lat, from.Lon, next.Lat, next.Lon) / position.MetersPerNM
-
-		kt, ok := r.Performance.TrueAirspeedAt(level)
-		if !ok {
-			return 0
-		}
-
-		hours += legNM / kt
-	}
-
-	return max(time.Minute, inHours(hours))
-}
-
 // maxHHMM is the longest time hhmm shows, 99:59.
 const maxHHMM = 99*time.Hour + 59*time.Minute
 
-// inHours is a time of hours to the minute, at most maxHHMM: a speed or
+// InHours is a time of hours to the minute, at most maxHHMM: a speed or
 // burn of almost 0 gives one too long for a Duration, even infinite.
-func inHours(hours float64) time.Duration {
+func InHours(hours float64) time.Duration {
 	return time.Duration(min(hours, maxHHMM.Hours()) * float64(time.Hour)).Round(time.Minute)
 }
 
@@ -777,7 +750,7 @@ func endurance(r *flightplan.Route, levelFt int) time.Duration {
 		return 0
 	}
 
-	return inHours(fuel / c.Burn)
+	return InHours(fuel / c.Burn)
 }
 
 // hhmm is a duration as hours and minutes, 0130.

@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
+	"github.com/saschagrunert/skydemon-connect/internal/webplan"
 )
 
 // RouteParam names, in a POST for a form, the route of the newest file
@@ -192,6 +193,10 @@ func (f Form) filled(
 	}
 
 	p.SimBriefPounds, p.SimBriefAirframes = extra.pounds, extra.airframes
+
+	if f == VATSIM {
+		p.EET = webplan.EET(route.Plan)
+	}
 
 	u, noWeights, err := fill(&p)
 	tooLong := errors.Is(err, forms.ErrTooLong) || errors.Is(err, forms.ErrTooLongSimBrief)

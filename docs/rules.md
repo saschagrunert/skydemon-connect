@@ -1,9 +1,8 @@
 # The exact rules
 
-For the curious and support: the guide pages say what to do, the
-[message list](troubleshooting.md#the-message-list) what each text
-means. Each rule is one numbered line or table row, in the words of
-[the words table](#words-used-on-this-page); a comment names its code.
+For the curious and support, in the words of
+[the words table](#words-used-on-this-page). The
+[message list](troubleshooting.md#the-message-list) explains each text.
 
 - [Thresholds](#thresholds), [words used on this page](#words-used-on-this-page)
 - Flight and routes: [which route counts](#which-route-counts),
@@ -40,7 +39,7 @@ means. Each rule is one numbered line or table row, in the words of
 
 ## Thresholds
 
-The values several rules go by, or that no rule below tells.
+Values several rules go by, or none below tells.
 
 | Value                            | Decides                                                                                                                                                                 |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -466,47 +465,58 @@ Guide: [The EFB app](efb.md).
 
 ## The pilot log
 
-<!-- efb/html.js, route.js, tuning.js, tracker.js, plan-log.js, weather.js,
-runway.js, tanks.js, constants.js; route-plugin/avionics-plan.js -->
+<!-- efb/html.js, route.js, tuning.js, tracker.js, climb.js, plan-log.js,
+weather.js, runway.js, tanks.js, constants.js;
+route-plugin/avionics-plan.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
 
 1. A leg's true airspeed is the cruise profile's at its altitude, an
    indicated one made true by 2 % per 1000 ft; its time and fuel are in
-   still air. The track is magnetic, `°T` in the heading where not every
-   track is, those then with an `M`. Times planned and to go are in
-   minutes, from an hour on as `1:05 h`, the next point's to go with
-   seconds, which follow the ground speed slowly, at once from 7 % off
-   and to another point; times flown as in a logbook, `0:42`, between the
-   minutes shown, but not the flight time beside a planned one. The leg
-   flown is counted by the ground speed, in a turn onto it with the wind
-   on its track, and the fuel flow now; each after it by the wind now, at
-   least at 30 kt, and the true airspeed last held level for 3 minutes,
-   else planned, else now, and in a climb by the burn so held, else
-   planned. Climbed on by 300 ft, one held below 80 % of the planned no
-   longer counts, unless too little fuel is told; descended by 300 ft, or
-   told so before one was held, none above the airspeed now does.
-2. A point keeps the name it has as loaded in the G1000.
+   still air, with the aircraft's climb from the departure's elevation,
+   descent to 1000 ft above the destination's and changes of altitude,
+   an elevation MSFS lacks as 0: each as cruise where SkyDemon lacks its
+   rate, speed or burn. With them, a leg without an altitude keeps the
+   one before. The track is magnetic, `°T` in the heading where not
+   every track is, those with an `M`. The next point's time to go
+   follows the ground speed slowly, at once from 7 % off and to another
+   point; times flown are between the minutes shown, not the flight time
+   beside a planned one. The leg flown is by the ground speed, in a turn
+   onto it with the wind on its track, and the fuel flow now; each after
+   by the wind now, at least at 30 kt, and the true airspeed last held
+   level for 3 minutes, else planned, else now, and in a climb by the
+   burn so held, else planned. Climbed on by 300 ft, one held below 80 %
+   of the planned no longer counts, unless too little fuel is told;
+   descended by 300 ft, or told so before one was held, none above the
+   airspeed now does.
+   Climbs, to the ceiling, and descents SkyDemon has count as planned,
+   from the altitude now. With a climb, the rest is by the airspeed and
+   burn now, but the more it climbs or descends, the more by the cruise
+   planned, times the share last flown, one below 80 % of the airspeed
+   from 3 minutes without a climb to one of 300 ft. The more it climbs,
+   on balance too, or at first where planned higher, the more this leg
+   and those after at its altitude climb to it: from none at 50 ft/min
+   to all at 150, gained speed as height, over 30 seconds, back over 2
+   minutes. Down 300 ft from the cruise, nothing is faster than now.
+2. A point keeps its name as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else its
    [Radio](#com-radios), else its CTAF, Unicom or Multicom, as `AFIS` or
    `RADIO` where its name says so; then its ATIS, else AWOS, else ASOS,
    and elevation. A frequency listed twice shows by its
-   [8.33 kHz channel](#com-radios). Tapped, a COM one goes on COM1's
-   standby, a VOR's on NAV1's, read back after 2 seconds. Also
-   flip-flopped, only a set-up anew or the
-   [arrival presets](#arrival-presets) set over it: not its reads again,
-   another route, nor a route's after the airport's alone.
+   [8.33 kHz channel](#com-radios). Only a set-up anew or the
+   [arrival presets](#arrival-presets) set over one tapped, also
+   flip-flopped.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
    the unusable fuel included, as in the fuel on board. The fuel left at
    the destination is in amber below 30 minutes at the cruise burn
    planned, at the route's level, plus the unusable fuel, except where
    MSFS's newer fuel system counts usable fuel alone, in red at or
-   below that, as shown or with all legs flown as now; only with a burn
-   planned, in the air, without unlimited fuel, once it was so for a
-   minute, which a climb of 150 ft/min or more counts back, until enough
-   for 2 minutes more. The same goes for the fuel shown for the first
-   alternate, whose way from the destination counts by the cruise held or
-   planned at its level, whichever burns more; on **Plan** as planned.
+   below that, as shown, all in cruise or flown as now; only with a burn
+   planned, in the air, without unlimited fuel, once so for a minute,
+   which a climb of 150 ft/min or more counts back, until enough for 2
+   minutes more. The same goes for the first alternate, as shown or in
+   cruise; the way there has the climb to its level, the descent and the
+   cruise held or planned, whichever burns more; on **Plan** as planned.
    Change tanks: of the two largest, alike, of one engine, no DA40 NG's
    or TDI's, the one that fell alone for a minute holds 30 minutes'
    average burn less.
@@ -584,8 +594,8 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    touch and go.
 3. The difference in time, from 2 minutes on, is split into whole minutes
    that add up: wind, by true airspeed and ground speed; the way, against
-   the plan's distance; climb, at 150 ft/min or more; an active pause; the
-   rest is speed.
+   the plan's distance; climb, at 150 ft/min or more, against the plan's;
+   an active pause; the rest is speed.
 4. The fuel used is from the engine start, after a hot turnaround from
    moving off, to the engine stop; none where fuel was added or taken out.
 5. The cruise's fuel is what the tanks lost; none is measured where that
@@ -1192,22 +1202,22 @@ the route doesn't have is left out.
 
 ## VATSIM's form
 
-<!-- forms/vatsim.go; routeserver/formopen -->
+<!-- forms/vatsim.go; webplan/eet.go; routeserver/formopen -->
 
 Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 
-| Field                  | From SkyDemon's route and aircraft                                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Callsign               | the registration without its dashes, e.g. DEXXX, also as REG/                                                                               |
-| Aircraft               | the type, ZZZZ with TYP/ for one that is no ICAO designator; the wake category L up to 7,000 kg maximum takeoff mass, M below 136,000 kg, H |
-| Equipment              | SkyDemon's, and its transponder, with S added where it lists V, O and L; PBN/, NAV/, COM/, and the Mode S address as CODE/                  |
-| Rules                  | the route's; the type of flight G                                                                                                           |
-| Departure, destination | openAIP's ICAO code of the first or last aerodrome, else that of the sim's nearest airport with four letters; else ZZZZ with DEP/ or DEST/  |
-| Alternate              | the route's first, if any, coded as the destination, with ALTN/                                                                             |
-| Off blocks             | the route's departure time if 15 minutes to a day ahead, else 15 minutes from now, rounded up to 5 minutes; in UTC, with DOF/               |
-| Speed and level        | the profile's true airspeed at the route's level, else at its highest leg's                                                                 |
-| Route                  | DCT between points named as in [Which name goes where](names.md#which-name-goes-where), else positions to the minute                        |
-| EET and endurance      | the legs' times in still air; the fuel planned less the taxi and the unusable fuel, at the cruise burn                                      |
+| Field                  | From SkyDemon's route and aircraft                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Callsign               | the registration without its dashes, e.g. DEXXX, also as REG/                                                                                                |
+| Aircraft               | the type, ZZZZ with TYP/ for one that is no ICAO designator; the wake category L up to 7,000 kg maximum takeoff mass, M below 136,000 kg, H                  |
+| Equipment              | SkyDemon's, and its transponder, with S added where it lists V, O and L; PBN/, NAV/, COM/, and the Mode S address as CODE/                                   |
+| Rules                  | the route's; the type of flight G                                                                                                                            |
+| Departure, destination | openAIP's ICAO code of the first or last aerodrome, else that of the sim's nearest airport with four letters; else ZZZZ with DEP/ or DEST/                   |
+| Alternate              | the route's first, if any, coded as the destination, with ALTN/                                                                                              |
+| Off blocks             | the route's departure time if 15 minutes to a day ahead, else 15 minutes from now, rounded up to 5 minutes; in UTC, with DOF/                                |
+| Speed and level        | the profile's true airspeed at the route's level, else at its highest leg's                                                                                  |
+| Route                  | DCT between points named as in [Which name goes where](names.md#which-name-goes-where), else positions to the minute                                         |
+| EET and endurance      | the pilot log's time, elevations as 0, a leg without an altitude as the one before; the fuel planned less the taxi and the unusable fuel, at the cruise burn |
 
 1. It doesn't open without a registration, for a callsign over 7
    characters, nor for more than about 100 points.
@@ -1420,8 +1430,8 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
 2. The icon turns red when sending fails to every address, or to every
    one you named but `127.0.0.1`, or whose name isn't found for 30
    seconds; not for `auto`'s broadcasts alone.
-3. The route is named as the MFD names it, as looked up last: one saved
-   a moment ago shows the next time the menu opens.
+3. The menu names the route as the MFD, one just saved the next time it
+   opens.
 4. A line why the routes don't reach the avionics stays while that
    lasts; a balloon tells it once as it starts.
 5. Greyed out: **File on VATSIM…**, **Plan in SimBrief…** and **Save
@@ -1529,8 +1539,7 @@ Weather:
    nearest with a tower, 30 lookups at most.
 9. It looks them up every 5 minutes, and as the route or the flight
    changes.
-10. SkyDemonConnect keeps each station's latest 2 hours, 30 at most, the
-    oldest going first.
+10. SkyDemonConnect keeps each station's latest 2 hours, the newest 30.
 11. Each goes as a FIS-B text report, from a ground station at its
     airport, where the EFB app found it in MSFS, else from one station
     for the flight, where the aircraft was as the first such went; one
@@ -1607,51 +1616,48 @@ Guide: [Updates](reference.md#updates).
 openaip, simfixes, userwaypoints namer.go; efb/tracker.js;
 efb/weather.js -->
 
-Guide: [Log](reference.md#log); the lines a pilot looks at are in
+Guide: [Log](reference.md#log) and
 [the message list](troubleshooting.md#in-the-log). Your Windows
 profile's folder shows as `%USERPROFILE%`.
 
 The cockpit set-up:
 
-1. What the EFB app's set-up shows goes to the log with its next request
-   for the route, as it changes, its lines between bars (`|`), e.g.
-   `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: …`:
+1. What the EFB app's set-up shows, as it changes, its lines between bars
+   (`|`), e.g.
+   `route: the EFB's cockpit set-up: … | For EDSB-EDDS: sent by itself at its start | Power: …`:
    `For …:` is the route waiting and why, e.g.
    `armed again after another route came`; `Power: …` MSFS's power
    signals, `Power after 30 s: …` still waiting;
    `nothing set after the landing, …` why it waits for the next flight.
-2. A route plugin's goes so too, e.g.
-   `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … | …`.
+2. A route plugin's: `route: the G1000 set up the cockpit; …`.
 3. `route: the EFB is in its flight 2, counted since the EFB app started`.
 4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, …`.
-5. Read again, a line says what changed, e.g.
+5. Read again, what changed, e.g.
    `COM1 went back to 124.850 after it was set, not set again: taxiing`.
-6. How a value was set, and what the aircraft holds of one not taken,
-   goes on a line of its own, once, e.g.
+6. How a value was set, or what the aircraft holds instead, once, e.g.
    `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, …`.
 7. `route: FIS of EDMK (…) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, …`,
-   or `route: FIS of EDMK (…) from openAIP: none, …` and why, e.g.
+   or `… from openAIP: none, …` and why, e.g.
    `openAIP's FIS sectors of DE aren't fetched yet`; in flight
    `FIS of the aircraft in flight`.
 
 The EFB app's requests:
 
 8. `route: the EFB hasn't asked for the route for 30s`,
-   `route: the EFB asks again, after 1m36s without`: between flights, or
-   the flight taken for left; `after 30s without` again and again: it
-   counts SkyDemonConnect as down.
+   then `asks again, after 1m36s without`: between flights, or the flight
+   taken for left; `after 30s without` again and again: it counts
+   SkyDemonConnect as down.
 9. `route: "EDSB-EDDS", 12 points, for the EFB`, new to it, or
    `route: no route for the EFB: …` and why; so for a route plugin,
-   whose `route: the G1000 on "EDSB-EDDS": …` says what it did with it.
+   whose `route: the G1000 on "EDSB-EDDS": …` says what it did.
 
 The pilot log:
 
 10. Each change of the leg flown, with why, e.g.
     `route: the EFB's pilot log: on the leg to OSMOX (passed LOMED at 08:02Z)`,
-    `untimed` for a point never within 2 NM; else `took off`,
-    `joined it` (along a later leg), `by the GPS's next waypoint`,
-    `picked anew in the air, 0.4 NM off it, track 199° true` (a route new
-    to it in the air) or `landed near it`.
+    `untimed` for a point never within 2 NM; else `took off`, `joined it`
+    (along a later leg), `by the GPS's next waypoint`,
+    `picked anew in the air, …` (a new route) or `landed near it`.
 11. `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`:
     `from none to none` throughout, the avionics don't give them, e.g.
     the TDS GTNXi. `route: the G1000's flight plan differs from the route: …`:
@@ -1659,24 +1665,22 @@ The pilot log:
 
 The METARs near the aircraft:
 
-12. `gdl90: weather: lookups: route: EDAQ none; nearby, nearest first: EDDP EDAC's METAR, EDBM none, …; stopped: time up, of 42 found within 50 NM`.
-    Of each airport: `own METAR`; `EDAC's METAR`, sent as EDAC's, as MSFS
-    answers with a station nearby; `none`; `unusable METAR`;
-    `failed (…)`; `(by its tower)`, not found by its runways;
-    `(not located)`.
-    `route:` names the route's aerodromes without one of their own; the
-    end says why the lookups stopped, and which search failed.
+12. `gdl90: weather: lookups: route: EDAQ none; nearby, nearest first: EDDP EDAC's METAR, …; stopped: time up, of 42 found within 50 NM`.
+    Of each airport: `own METAR`; `EDAC's METAR`, MSFS's answer from
+    nearby, sent as EDAC's; `none`; `unusable METAR`; `failed (…)`;
+    `(by its tower)`, not found by its runways; `(not located)`.
+    `route:` names the route's aerodromes without their own; the end why
+    they stopped and which search failed.
 
 SimBrief:
 
-13. What the import did with a plan, and why, e.g.
+13. What the import did, and why, e.g.
     `simbrief: plan … not replaced, as the pilot answered: …`.
 
 <a id="names-in-the-log"></a>The names of the route's points:
 
-14. As SkyDemonConnect starts, each source says whether it is on, or why
-    not.
-15. Each point named, with how far it was from SkyDemon's, e.g.
+14. At the start, whether each source is on, or why not.
+15. Each point named and how far from SkyDemon's, e.g.
     `route: point 8 (ReportingPoint) is the sim's waypoint "UMVEG" (LO), 12 m away`.
 16. Once every source answered, once a route, each point left without a
     name gets the nearest of openAIP's data kept and of the sim's within
@@ -1684,8 +1688,7 @@ SimBrief:
 
 MSFS and its scripts:
 
-17. `simconnect: connected to "SunRise" 12.2, build 282174.999`: MSFS's
-    version.
+17. `simconnect: connected to "SunRise" …`: MSFS's version.
 18. `route: the G1000's error: …`: an error of the route plugin or the
     EFB app, each once;
     `route: the EFB app didn't start in MSFS: …`, or `the route plugin`:

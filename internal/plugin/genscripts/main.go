@@ -104,6 +104,7 @@ func efbParts() []string {
 		"shared/recheck.js",
 		"shared/setup-steps.js",
 		"shared/arrival.js",
+		"efb/climb.js",
 		"efb/legs.js",
 		"shared/loads.js",
 		"efb/loads.js",

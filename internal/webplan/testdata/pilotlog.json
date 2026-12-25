@@ -1,94 +1,571 @@
-[
-  {
-    "route": "EDKB-EDFE.flightplan",
-    "aircraft": "D-EXXX",
-    "power": "65 %",
-    "legs": [
-      [7.0, 3.6681, 1.021],
-      [24.0, 12.5764, 3.5004],
-      [36.9999, 19.3886, 5.3965],
-      [6.0, 3.1441, 0.8751]
-    ]
+{
+  "performances": {
+    "D-EXXX 55 %": {
+      "cruise": "55 %",
+      "trueAirspeed": true,
+      "entries": [
+        { "levelFt": 1000, "kt": 107, "burn": 13.8 },
+        { "levelFt": 2000, "kt": 108, "burn": 13.8 },
+        { "levelFt": 3000, "kt": 108, "burn": 13.8 },
+        { "levelFt": 4000, "kt": 109, "burn": 13.8 },
+        { "levelFt": 5000, "kt": 110, "burn": 13.8 },
+        { "levelFt": 6000, "kt": 111, "burn": 13.8 },
+        { "levelFt": 7000, "kt": 112, "burn": 13.8 },
+        { "levelFt": 8000, "kt": 113, "burn": 13.8 },
+        { "levelFt": 9000, "kt": 114, "burn": 13.8 },
+        { "levelFt": 10000, "kt": 114, "burn": 13.8 },
+        { "levelFt": 11000, "kt": 115, "burn": 13.8 },
+        { "levelFt": 12000, "kt": 116, "burn": 13.8 },
+        { "levelFt": 13000, "kt": 117, "burn": 13.8 },
+        { "levelFt": 14000, "kt": 118, "burn": 13.8 },
+        { "levelFt": 15000, "kt": 119, "burn": 13.8 },
+        { "levelFt": 16000, "kt": 119, "burn": 13.8 },
+        { "levelFt": 16400, "kt": 119, "burn": 13.8 }
+      ],
+      "climbFpm": 560,
+      "climbFpmCeiling": 109,
+      "climbKias": 73,
+      "climbBurn": 29.1,
+      "climbBurnCeiling": 29.1,
+      "descentFpm": 700,
+      "descentKias": 115,
+      "descentBurn": 13.6,
+      "ceilingFt": 16400,
+      "taxiFuel": 8
+    },
+    "D-EXXX 65 %": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [
+        { "levelFt": 1000, "kt": 111, "burn": 16.7 },
+        { "levelFt": 2000, "kt": 112, "burn": 16.7 },
+        { "levelFt": 3000, "kt": 113, "burn": 16.7 },
+        { "levelFt": 4000, "kt": 114, "burn": 16.7 },
+        { "levelFt": 5000, "kt": 115, "burn": 16.7 },
+        { "levelFt": 6000, "kt": 116, "burn": 16.7 },
+        { "levelFt": 7000, "kt": 117, "burn": 16.7 },
+        { "levelFt": 8000, "kt": 118, "burn": 16.7 },
+        { "levelFt": 9000, "kt": 119, "burn": 16.7 },
+        { "levelFt": 10000, "kt": 120, "burn": 16.7 },
+        { "levelFt": 11000, "kt": 121, "burn": 16.7 },
+        { "levelFt": 12000, "kt": 122, "burn": 16.7 },
+        { "levelFt": 13000, "kt": 123, "burn": 16.7 },
+        { "levelFt": 14000, "kt": 124, "burn": 16.7 },
+        { "levelFt": 15000, "kt": 124, "burn": 16.7 },
+        { "levelFt": 16000, "kt": 125, "burn": 16.7 },
+        { "levelFt": 16400, "kt": 125, "burn": 16.7 }
+      ],
+      "climbFpm": 560,
+      "climbFpmCeiling": 109,
+      "climbKias": 73,
+      "climbBurn": 29.1,
+      "climbBurnCeiling": 29.1,
+      "descentFpm": 700,
+      "descentKias": 115,
+      "descentBurn": 13.6,
+      "ceilingFt": 16400,
+      "taxiFuel": 8
+    },
+    "D-EXXX 75 %": {
+      "cruise": "75 %",
+      "trueAirspeed": true,
+      "entries": [
+        { "levelFt": 1000, "kt": 119, "burn": 19.7 },
+        { "levelFt": 2000, "kt": 120, "burn": 19.7 },
+        { "levelFt": 3000, "kt": 121, "burn": 19.7 },
+        { "levelFt": 4000, "kt": 122, "burn": 19.7 },
+        { "levelFt": 5000, "kt": 124, "burn": 19.7 },
+        { "levelFt": 6000, "kt": 125, "burn": 19.7 },
+        { "levelFt": 7000, "kt": 126, "burn": 19.7 },
+        { "levelFt": 8000, "kt": 127, "burn": 19.7 },
+        { "levelFt": 9000, "kt": 128, "burn": 19.7 },
+        { "levelFt": 10000, "kt": 129, "burn": 19.7 },
+        { "levelFt": 11000, "kt": 129, "burn": 19.7 },
+        { "levelFt": 12000, "kt": 130, "burn": 19.7 },
+        { "levelFt": 13000, "kt": 130, "burn": 19.7 },
+        { "levelFt": 14000, "kt": 131, "burn": 19.7 },
+        { "levelFt": 15000, "kt": 132, "burn": 19.7 },
+        { "levelFt": 16000, "kt": 133, "burn": 19.7 },
+        { "levelFt": 16400, "kt": 133, "burn": 19.7 }
+      ],
+      "climbFpm": 560,
+      "climbFpmCeiling": 109,
+      "climbKias": 73,
+      "climbBurn": 29.1,
+      "climbBurnCeiling": 29.1,
+      "descentFpm": 700,
+      "descentKias": 115,
+      "descentBurn": 13.6,
+      "ceilingFt": 16400,
+      "taxiFuel": 8
+    },
+    "D-EYYY 65 %": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [
+        { "levelFt": 1000, "kt": 106, "burn": 29 },
+        { "levelFt": 2000, "kt": 107, "burn": 29 },
+        { "levelFt": 3000, "kt": 108, "burn": 29 },
+        { "levelFt": 4000, "kt": 109, "burn": 29 },
+        { "levelFt": 5000, "kt": 110, "burn": 29 },
+        { "levelFt": 6000, "kt": 111, "burn": 29 },
+        { "levelFt": 7000, "kt": 112, "burn": 29 },
+        { "levelFt": 8000, "kt": 113, "burn": 29 },
+        { "levelFt": 9000, "kt": 114, "burn": 29 },
+        { "levelFt": 10000, "kt": 115, "burn": 29 },
+        { "levelFt": 11000, "kt": 116, "burn": 29 },
+        { "levelFt": 12000, "kt": 117, "burn": 29 },
+        { "levelFt": 13000, "kt": 118, "burn": 29 },
+        { "levelFt": 14000, "kt": 119, "burn": 29 }
+      ],
+      "climbFpm": 720,
+      "climbFpmCeiling": 100,
+      "climbKias": 74,
+      "climbBurn": 42,
+      "climbBurnCeiling": 42,
+      "descentFpm": 500,
+      "descentKias": 110,
+      "descentBurn": 22,
+      "ceilingFt": 14000,
+      "taxiFuel": 5
+    },
+    "climbs less and less": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 500,
+      "climbFpmCeiling": 0,
+      "climbKias": 60,
+      "climbBurn": 30,
+      "climbBurnCeiling": 24,
+      "descentFpm": 600,
+      "descentKias": 120,
+      "descentBurn": 12,
+      "ceilingFt": 10000,
+      "taxiFuel": 0
+    },
+    "one burn": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 500,
+      "climbFpmCeiling": 100,
+      "climbKias": 60,
+      "climbBurn": 0,
+      "climbBurnCeiling": 24,
+      "descentFpm": 600,
+      "descentKias": 120,
+      "descentBurn": 12,
+      "ceilingFt": 10000,
+      "taxiFuel": 0
+    },
+    "plain": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 500,
+      "climbFpmCeiling": 100,
+      "climbKias": 60,
+      "climbBurn": 30,
+      "climbBurnCeiling": 24,
+      "descentFpm": 600,
+      "descentKias": 120,
+      "descentBurn": 12,
+      "ceilingFt": 10000,
+      "taxiFuel": 0
+    },
+    "without a ceiling": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 500,
+      "climbFpmCeiling": 100,
+      "climbKias": 60,
+      "climbBurn": 30,
+      "climbBurnCeiling": 24,
+      "descentFpm": 600,
+      "descentKias": 120,
+      "descentBurn": 12,
+      "ceilingFt": 0,
+      "taxiFuel": 0
+    },
+    "without a climb": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 500,
+      "climbFpmCeiling": 100,
+      "climbKias": 0,
+      "climbBurn": 30,
+      "climbBurnCeiling": 24,
+      "descentFpm": 600,
+      "descentKias": 120,
+      "descentBurn": 12,
+      "ceilingFt": 10000,
+      "taxiFuel": 0
+    },
+    "without a descent": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 500,
+      "climbFpmCeiling": 100,
+      "climbKias": 60,
+      "climbBurn": 30,
+      "climbBurnCeiling": 24,
+      "descentFpm": 600,
+      "descentKias": 120,
+      "descentBurn": 0,
+      "ceilingFt": 10000,
+      "taxiFuel": 0
+    },
+    "without either": {
+      "cruise": "65 %",
+      "trueAirspeed": true,
+      "entries": [{ "levelFt": 0, "kt": 100, "burn": 20 }],
+      "climbFpm": 0,
+      "climbFpmCeiling": 100,
+      "climbKias": 60,
+      "climbBurn": 30,
+      "climbBurnCeiling": 24,
+      "descentFpm": 0,
+      "descentKias": 120,
+      "descentBurn": 12,
+      "ceilingFt": 10000,
+      "taxiFuel": 0
+    }
   },
-  {
-    "route": "EDKB-EDFE.flightplan",
-    "aircraft": "D-EYYY",
-    "power": "65 %",
-    "legs": [
-      [7.0, 3.8356, 1.8539],
-      [24.0, 13.1507, 6.3562],
-      [36.9999, 20.2739, 9.7991],
-      [6.0, 3.2877, 1.589]
-    ]
-  },
-  {
-    "route": "EDKB-EDFE Rhine.flightplan",
-    "aircraft": "D-EXXX",
-    "power": "65 %",
-    "legs": [
-      [8.9999, 4.843, 1.348],
-      [22.0001, 11.7334, 3.2658],
-      [31.0, 16.5333, 4.6018],
-      [17.9999, 9.5154, 2.6484],
-      [6.0, 3.1718, 0.8828]
-    ]
-  },
-  {
-    "route": "EDKB-EDFE Rhine.flightplan",
-    "aircraft": "D-EYYY",
-    "power": "65 %",
-    "legs": [
-      [8.9999, 5.0704, 2.4507],
-      [22.0001, 12.2791, 5.9349],
-      [31.0, 17.3023, 8.3628],
-      [17.9999, 9.9539, 4.811],
-      [6.0, 3.318, 1.6037]
-    ]
-  },
-  {
-    "route": "EDKB-EDFE north.flightplan",
-    "aircraft": "D-EXXX",
-    "power": "65 %",
-    "legs": [
-      [12.0, 6.3436, 1.7656],
-      [25.0001, 12.987, 3.6147],
-      [21.0, 10.9091, 3.0364],
-      [16.0, 8.3843, 2.3336],
-      [6.9999, 3.6681, 1.0209]
-    ]
-  },
-  {
-    "route": "EDKB-EDFE north.flightplan",
-    "aircraft": "D-EYYY",
-    "power": "65 %",
-    "legs": [
-      [12.0, 6.6359, 3.2074],
-      [25.0001, 13.5747, 6.5611],
-      [21.0, 11.4027, 5.5113],
-      [16.0, 8.7671, 4.2374],
-      [6.9999, 3.8356, 1.8539]
-    ]
-  },
-  {
-    "route": "EDFE-EDKB.flightplan",
-    "aircraft": "D-EXXX",
-    "power": "65 %",
-    "legs": [
-      [6.0, 3.1169, 0.8675],
-      [36.9999, 19.2207, 5.3498],
-      [24.0, 12.4676, 3.4701],
-      [7.0, 3.6363, 1.0121]
-    ]
-  },
-  {
-    "route": "EDFE-EDKB.flightplan",
-    "aircraft": "D-EYYY",
-    "power": "65 %",
-    "legs": [
-      [6.0, 3.2579, 1.5747],
-      [36.9999, 20.0905, 9.7104],
-      [24.0, 13.0317, 6.2987],
-      [7.0, 3.8009, 1.8371]
-    ]
-  }
-]
+  "flights": [
+    {
+      "name": "EDKB-EDFE",
+      "performance": "D-EXXX 65 %",
+      "elevations": [197, 384],
+      "points": [
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.697, "lon": 7.3091, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 50.4509, "lon": 7.8051, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 50.0548, "lon": 8.5434, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 5.5702, 19.1379, 38.4021, 41.3878],
+      "fuel": [0, 2.7015, 7.1299, 12.416, 13.0928]
+    },
+    {
+      "name": "EDKB-EDFE",
+      "performance": "D-EYYY 65 %",
+      "elevations": [197, 384],
+      "points": [
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.697, "lon": 7.3091, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 50.4509, "lon": 7.8051, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 50.0548, "lon": 8.5434, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 5.4605, 19.0363, 39.0636, 42.2006],
+      "fuel": [0, 3.8223, 10.7261, 20.0448, 21.1951]
+    },
+    {
+      "name": "EDKB-EDFE Rhine",
+      "performance": "D-EXXX 65 %",
+      "elevations": [197, 384],
+      "points": [
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.6209, "lon": 7.2024, "levelFt": 1500, "levelAtEnd": false },
+        { "lat": 50.3068, "lon": 7.499, "levelFt": 2500, "levelAtEnd": true },
+        { "lat": 49.9627, "lon": 8.0995, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.0548, "lon": 8.5434, "levelFt": 3500, "levelAtEnd": true },
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 3500, "levelAtEnd": false }
+      ],
+      "min": [0, 5.6544, 18.0335, 34.566, 44.7443, 47.73],
+      "fuel": [0, 2.0756, 5.9304, 10.5319, 13.7958, 14.4725]
+    },
+    {
+      "name": "EDKB-EDFE Rhine",
+      "performance": "D-EYYY 65 %",
+      "elevations": [197, 384],
+      "points": [
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.6209, "lon": 7.2024, "levelFt": 1500, "levelAtEnd": false },
+        { "lat": 50.3068, "lon": 7.499, "levelFt": 2500, "levelAtEnd": true },
+        { "lat": 49.9627, "lon": 8.0995, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.0548, "lon": 8.5434, "levelFt": 3500, "levelAtEnd": true },
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 3500, "levelAtEnd": false }
+      ],
+      "min": [0, 5.6306, 18.3615, 35.6631, 46.0014, 49.1385],
+      "fuel": [0, 3.1353, 9.6317, 17.9941, 23.2323, 24.3826]
+    },
+    {
+      "name": "EDKB-EDFE north",
+      "performance": "D-EXXX 65 %",
+      "elevations": [197, 384],
+      "points": [
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.7153, "lon": 7.4683, "levelFt": 3500, "levelAtEnd": false },
+        { "lat": 50.5204, "lon": 8.0482, "levelFt": 5500, "levelAtEnd": true },
+        { "lat": 50.34, "lon": 8.5186, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.0876, "lon": 8.6524, "levelFt": 4500, "levelAtEnd": true },
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 8.5073, 22.9206, 33.8298, 41.9792, 45.45],
+      "fuel": [0, 3.7117, 8.6719, 11.7083, 13.852, 14.6387]
+    },
+    {
+      "name": "EDKB-EDFE north",
+      "performance": "D-EYYY 65 %",
+      "elevations": [197, 384],
+      "points": [
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.7153, "lon": 7.4683, "levelFt": 3500, "levelAtEnd": false },
+        { "lat": 50.5204, "lon": 8.0482, "levelFt": 5500, "levelAtEnd": true },
+        { "lat": 50.34, "lon": 8.5186, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.0876, "lon": 8.6524, "levelFt": 4500, "levelAtEnd": true },
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 8.1551, 22.7674, 34.1702, 42.5164, 46.1659],
+      "fuel": [0, 5.0677, 12.9641, 18.4755, 21.9748, 23.313]
+    },
+    {
+      "name": "EDFE-EDKB",
+      "performance": "D-EXXX 65 %",
+      "elevations": [384, 197],
+      "points": [
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.0548, "lon": 8.5434, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.4509, "lon": 7.8051, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.697, "lon": 7.3091, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 5500, "levelAtEnd": false }
+      ],
+      "min": [0, 4.7763, 25.8782, 38.115, 41.5996],
+      "fuel": [0, 2.3165, 9.4251, 12.6934, 13.4832]
+    },
+    {
+      "name": "EDFE-EDKB",
+      "performance": "D-EYYY 65 %",
+      "elevations": [384, 197],
+      "points": [
+        { "lat": 49.9719, "lon": 8.6303, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.0548, "lon": 8.5434, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.4509, "lon": 7.8051, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.697, "lon": 7.3091, "levelFt": 5500, "levelAtEnd": false },
+        { "lat": 50.7688, "lon": 7.1639, "levelFt": 5500, "levelAtEnd": false }
+      ],
+      "min": [0, 4.6861, 25.8842, 38.5184, 42.1826],
+      "fuel": [0, 3.2803, 14.4133, 19.9433, 21.2868]
+    },
+    {
+      "name": "changes before the legs",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.8328, "lon": 8, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 51.3324, "lon": 8, "levelFt": 3000, "levelAtEnd": false }
+      ],
+      "min": [0, 15.9768, 33.2529, 50.5762],
+      "fuel": [0, 6.8485, 12.2738, 17.6927]
+    },
+    {
+      "name": "changes from the legs' starts",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.8328, "lon": 8, "levelFt": 4500, "levelAtEnd": true },
+        { "lat": 51.3324, "lon": 8, "levelFt": 3000, "levelAtEnd": true }
+      ],
+      "min": [0, 13.983, 33.9782, 50.5762],
+      "fuel": [0, 5.4515, 12.8489, 17.6927]
+    },
+    {
+      "name": "goes on after a point too near",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.0333, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.6995, "lon": 8, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 1.973, 27.7764],
+      "fuel": [0, 0.9733, 10.0928]
+    },
+    {
+      "name": "too short to go down and up again",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.4997, "lon": 8, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 50.6329, "lon": 8, "levelFt": 1500, "levelAtEnd": true },
+        { "lat": 51.1326, "lon": 8, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 21.9785, 27.4161, 44.0177],
+      "fuel": [0, 8.849, 10.8386, 15.6836]
+    },
+    {
+      "name": "doesn't get to its altitude",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.1666, "lon": 8, "levelFt": 6500, "levelAtEnd": false }
+      ],
+      "min": [0, 7.592],
+      "fuel": [0, 3.0953]
+    },
+    {
+      "name": "doesn't get to a circuit's",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.0167, "lon": 8, "levelFt": 6500, "levelAtEnd": false }
+      ],
+      "min": [0, 0.9736],
+      "fuel": [0, 0.4826]
+    },
+    {
+      "name": "starts its last descent before the last leg",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.6662, "lon": 8, "levelFt": 6500, "levelAtEnd": false },
+        { "lat": 50.7495, "lon": 8, "levelFt": 6500, "levelAtEnd": false }
+      ],
+      "min": [0, 28.4685, 30.8672],
+      "fuel": [0, 10.9983, 11.4781]
+    },
+    {
+      "name": "from above",
+      "performance": "plain",
+      "elevations": [6000, 3000],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.9993, "lon": 8, "levelFt": 3500, "levelAtEnd": false }
+      ],
+      "min": [0, 34.6903],
+      "fuel": [0, 11.0079]
+    },
+    {
+      "name": "above the ceiling",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 54.9966, "lon": 8, "levelFt": 12500, "levelAtEnd": false }
+      ],
+      "min": [0, 188.0582],
+      "fuel": [0, 64.883]
+    },
+    {
+      "name": "higher than it climbs",
+      "performance": "climbs less and less",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 54.9966, "lon": 8, "levelFt": 12500, "levelAtEnd": false }
+      ],
+      "min": [0, 199.5532],
+      "fuel": [0, 71.7942]
+    },
+    {
+      "name": "without a ceiling",
+      "performance": "without a ceiling",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 54.9966, "lon": 8, "levelFt": 12500, "levelAtEnd": false }
+      ],
+      "min": [0, 181.1781],
+      "fuel": [0, 62.026]
+    },
+    {
+      "name": "legs without an altitude",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.6662, "lon": 8, "levelFt": 4500, "levelAtEnd": true },
+        { "lat": 50.9993, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 51.3324, "lon": 8, "levelFt": 0, "levelAtEnd": false }
+      ],
+      "min": [0, 15.9768, 27.9765, 39.9762, 50.5762],
+      "fuel": [0, 6.8485, 10.8484, 14.8483, 17.6927]
+    },
+    {
+      "name": "a leg without an altitude after a change",
+      "performance": "plain",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.8328, "lon": 8, "levelFt": 4500, "levelAtEnd": false },
+        { "lat": 51.3324, "lon": 8, "levelFt": 0, "levelAtEnd": false }
+      ],
+      "min": [0, 15.9768, 33.9782, 50.5762],
+      "fuel": [0, 6.8485, 12.8489, 17.6927]
+    },
+    {
+      "name": "no altitude at all",
+      "performance": "plain",
+      "elevations": [1600, 700],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.6662, "lon": 8, "levelFt": 0, "levelAtEnd": false }
+      ],
+      "min": [0, 13.2785, 24.7224],
+      "fuel": [0, 4.9193, 8.445]
+    },
+    {
+      "name": "no climb",
+      "performance": "without a climb",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.8328, "lon": 8, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 11.9997, 28.6013],
+      "fuel": [0, 3.9999, 8.8449]
+    },
+    {
+      "name": "no descent",
+      "performance": "without a descent",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.8328, "lon": 8, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 15.9768, 33.9782],
+      "fuel": [0, 6.8485, 12.8489]
+    },
+    {
+      "name": "neither",
+      "performance": "without either",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.3331, "lon": 8, "levelFt": 2500, "levelAtEnd": false },
+        { "lat": 50.8328, "lon": 8, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 11.9997, 30.0011],
+      "fuel": [0, 3.9999, 10.0004]
+    },
+    {
+      "name": "one burn of the climb's",
+      "performance": "one burn",
+      "elevations": [200, 400],
+      "points": [
+        { "lat": 50, "lon": 8, "levelFt": 0, "levelAtEnd": false },
+        { "lat": 50.4997, "lon": 8, "levelFt": 4500, "levelAtEnd": false }
+      ],
+      "min": [0, 20.5787],
+      "fuel": [0, 6.8873]
+    }
+  ]
+}
