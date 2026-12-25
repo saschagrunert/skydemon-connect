@@ -1,0 +1,29 @@
+name: probe
+on:
+  push:
+    branches: [fix/on-top-test]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          go test -c -o win.test.exe ./internal/win
+          for i in $(seq 1 200); do ./win.test.exe -test.v -test.shuffle on > one.log 2>&1 || true; grep -hE "PROBE|^--- FAIL" one.log | sed 's/.*PROBE/PROBE/; s/ (.*//' || true; done > many.log
+          sort many.log | uniq -c
