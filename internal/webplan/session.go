@@ -69,7 +69,8 @@ type told struct {
 	Note
 
 	// Of is QuestionAircraft for one that is about the route's own aircraft,
-	// and QuestionPower for one about that with the route's own power: with
+	// QuestionPower for one about that with the route's own power, and
+	// QuestionAltitude for one about the route's own altitudes: with
 	// another picked it isn't true any more. "" always is.
 	Of Question
 }

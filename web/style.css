@@ -1722,6 +1722,14 @@ noscript p {
   text-overflow: ellipsis;
 }
 
+.legs td > .tenths {
+  display: inline;
+}
+
+.legs td > .whole {
+  display: none;
+}
+
 .legs td > span {
   display: block;
   color: var(--dim);
@@ -1731,7 +1739,7 @@ noscript p {
 
 /* A long name goes on below the figures of its line, unless there is
    something, too. */
-.legs td:first-child > span {
+.legs td:first-child > span:not(.sr) {
   overflow: hidden;
   width: max-content;
   max-width: 300%;
@@ -1802,7 +1810,7 @@ noscript p {
 }
 
 .legs.windy th:nth-child(2) {
-  width: 13%;
+  width: 14%;
 }
 
 .legs.windy th:nth-child(3) {
@@ -1843,21 +1851,41 @@ noscript p {
     width: calc(var(--fig) * 2.05);
   }
 
+  .legs.windy.low-levels th:nth-child(2) {
+    width: calc(var(--fig) * 2.75);
+  }
+
   .legs.windy th:nth-child(7) {
     width: calc(var(--fig) * 2.9);
   }
 
   /* Room for a code, of which the altitude beside it needs none. */
-  .legs.windy td > b {
+  .legs.windy td:first-child > b {
     margin-right: -4px;
   }
 
-  .legs.windy.hundreds th:nth-child(n + 5) {
+  .legs.windy.long-nm th:nth-child(5),
+  .legs.windy.long-min th:nth-child(6) {
     width: calc(var(--fig) * 2.3);
   }
 
-  .legs.windy.hundreds th:nth-child(7) {
+  .legs.windy.long-left th:nth-child(7) {
     width: calc(var(--fig) * 3.45);
+  }
+}
+
+@media (max-width: 23.7em) {
+  /* A code of five letters needs the room of three digits' tenths. */
+  .legs.windy.long-left th:nth-child(7) {
+    width: calc(var(--fig) * 2.55);
+  }
+
+  .legs.windy.long-left .tenths {
+    display: none;
+  }
+
+  .legs.windy.long-left .whole {
+    display: inline;
   }
 }
 
@@ -1897,6 +1925,15 @@ noscript p {
 
 .legs .blows .tail {
   fill: var(--green);
+}
+
+/* A change of the altitude stands out from those above it. */
+.legs .steps td:nth-child(2) {
+  font-weight: 700;
+}
+
+.legs .steps td:nth-child(2) > span {
+  font-weight: 400;
 }
 
 .legs tbody tr {

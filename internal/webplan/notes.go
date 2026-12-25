@@ -52,12 +52,26 @@ func (k *pick) told() []Note {
 	var out []Note
 
 	for _, one := range k.Route.Notes {
-		if one.Of == "" || k.ownCraft() && (one.Of != QuestionPower || k.ownPower()) {
+		if k.has(one.Of) {
 			out = append(out, one.Note)
 		}
 	}
 
 	return out
+}
+
+// has reports whether k has what a note of its route is of as the route
+// has it, see told.Of.
+func (k *pick) has(what Question) bool {
+	if what == "" {
+		return true
+	}
+
+	if what == QuestionAltitude {
+		return k.LevelFt == 0
+	}
+
+	return k.ownCraft() && (what != QuestionPower || k.ownPower())
 }
 
 // ownPower reports whether k, in the route's own aircraft, flies with the

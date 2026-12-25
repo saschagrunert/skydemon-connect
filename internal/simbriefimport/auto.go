@@ -412,13 +412,7 @@ func (s *Import) importNew(
 	// Where the pilot's changes are is news also after another import.
 	since := s.importedSince()
 
-	// The log has the note also where it doesn't fit.
-	text := fmt.Sprintf(newText, plan.Name(), simbrief.FileName) + out.kept
-	if len(text)+len(out.urgent) < balloon.MaxText {
-		text += out.urgent
-	}
-
-	b := &balloon.Balloon{Title: newTitle, Text: text}
+	b := &balloon.Balloon{Title: newTitle, Text: newPlanText(plan, out.kept, out.urgent)}
 	if out.opens {
 		b.Show = s.Open
 	}
@@ -426,6 +420,19 @@ func (s *Import) importNew(
 	s.tell(b, func() bool { return out.kept == "" && since() })
 
 	return nil
+}
+
+// newPlanText is a balloon's of plan, imported by itself, with kept, see
+// outcome, and as many of notes as fit, which the log all has.
+func newPlanText(plan *simbrief.Plan, kept string, notes urgent) string {
+	text := fmt.Sprintf(newText, plan.Name(), simbrief.FileName) + kept
+	for _, note := range notes {
+		if len(text)+len(note) < balloon.MaxText {
+			text += note
+		}
+	}
+
+	return text
 }
 
 // importedSince reports whether a plan was imported since now: what is

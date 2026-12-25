@@ -209,7 +209,7 @@ func TestOpenLimits(t *testing.T) {
 func TestAnswerXML(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"ofp.json", "ofp-ifr.json", "ofp-airframe.json"} {
+	for _, name := range []string{"ofp.json", "ofp-ifr.json", "ofp-airframe.json", "ofp-steps.json"} {
 		data := simbriefFile(t, name)
 
 		want, err := savedPlan(data)

@@ -28,20 +28,24 @@ export function legsTable(app, flight, plan, probe) {
   const isWindy = points.some(({ leg }) => leg?.wind);
   // Neither without an aircraft nor in too strong a wind.
   const isTimed = points.some(({ min }) => min !== null);
-  const isLong = points.some(
-    ({ leg, min, left }) => Math.max(leg?.nm ?? 0, min ?? 0, left ?? 0) >= 99.5,
+  const isLow = points.every(
+    ({ leg }) => !leg || (leg.flightLevel && leg.levelFt < 10_000),
   );
   // Nobody may know what is in the tanks.
   const isFueled = points.some(({ left }) => left !== null);
   const table = h(
     "table",
     {
-      // What of it needs room: figures of three digits, and the wind.
+      // What of it needs room: figures of three digits, and the wind, but
+      // not a flight level of two.
       class: classes(
         "legs",
         isFueled && "full",
         isWindy && "windy",
-        isLong && "hundreds",
+        isLow && "low-levels",
+        isLong(points.map(({ leg }) => leg?.nm)) && "long-nm",
+        isLong(points.map(({ min }) => min)) && "long-min",
+        isLong(points.map(({ left }) => left)) && "long-left",
       ),
     },
     h(
@@ -68,6 +72,7 @@ export function legsTable(app, flight, plan, probe) {
             class: classes(
               i === points.length - 1 && "end",
               point.leg?.levelAtEnd && "late",
+              isChange(points[i - 1], point) && "steps",
             ),
           },
           cells(point, flight, levels, isWindy),
@@ -79,13 +84,32 @@ export function legsTable(app, flight, plan, probe) {
   return table;
 }
 
+/**
+ * Whether a column has a figure of three digits.
+ *
+ * @param {(number | null | undefined)[]} figures
+ */
+const isLong = (figures) => figures.some((figure) => (figure ?? 0) >= 99.5);
+
+/**
+ * Whether the leg to a point is at another altitude than the one before it.
+ *
+ * @param {PlanPoint | undefined} before
+ * @param {PlanPoint} point
+ */
+const isChange = (before, { leg }) =>
+  Boolean(before?.leg && leg) &&
+  (before?.leg?.levelFt !== leg?.levelFt ||
+    before?.leg?.flightLevel !== leg?.flightLevel);
+
 /** @param {string} text */
 const heading = (text) => h("th", { scope: "col" }, text);
 
 /**
  * The line of a point. data-u is the figure's unit, for a screen where the
  * table's head has no room, and data-name what the second line begins with
- * where the first cuts it, see style.css.
+ * where the first cuts it, see style.css. What a point with a code is stands
+ * there only for a screen reader: its symbol tells the others.
  *
  * @param {PlanPoint} point
  * @param {Flight} flight
@@ -103,7 +127,14 @@ function cells(point, flight, levels, isWindy) {
       h("b", null, point.id),
       point.name
         ? h("span", null, point.name)
-        : h("span", { "data-name": point.id }, kindOf(point)),
+        : h(
+            "span",
+            {
+              "data-name": point.id,
+              class: isCode(point) && "known sr",
+            },
+            kindOf(point),
+          ),
     ),
     h(
       "td",
@@ -112,7 +143,7 @@ function cells(point, flight, levels, isWindy) {
         (leg.flightLevel
           ? altitudeText(leg.levelFt, "FL")
           : inFeet(leg.levelFt, levels)),
-      leg?.levelAtEnd && h("span", null, "by its end"),
+      leg?.levelAtEnd && h("span", null, "from its start"),
     ),
     isWindy &&
       h("td", { class: "blows", "data-u": "" }, leg?.wind && windOf(leg.wind)),
@@ -174,13 +205,19 @@ const inFeet = (ft, levels) => [
 ];
 
 /**
- * What is left over a point, in amber where there is nothing any more.
+ * What is left over a point, in amber where there is nothing any more, and
+ * without its tenths where there is no room for them, see style.css.
  *
  * @param {number} left
  * @returns {Child}
  */
 const fuelLeft = (left) =>
-  left < 0 ? [h("i", { class: "dot amber" }), "0"] : tenth(left);
+  left < 0
+    ? [h("i", { class: "dot amber" }), "0"]
+    : [
+        h("b", { class: "tenths" }, tenth(left)),
+        h("b", { class: "whole" }, number(Math.round(left))),
+      ];
 
 /**
  * The points of a plan without a name. That of a town comes a while after
@@ -208,8 +245,20 @@ export function fitNames(legs) {
     const name = row.querySelector("b");
     return name !== null && name.scrollWidth > name.clientWidth;
   });
-  rows.forEach((row, i) => row.classList.toggle("clipped", isCut[i]));
+  rows.forEach((row, i) => {
+    row.classList.toggle("clipped", isCut[i]);
+    row.querySelector(".known")?.classList.toggle("sr", !isCut[i]);
+  });
 }
+
+/**
+ * Whether a point is called by a code, whose symbol tells what it is, and not
+ * by a name of a town's or the pilot's own.
+ *
+ * @param {PlanPoint} point
+ */
+const isCode = ({ coded, id, kind }) =>
+  coded && kind !== "Town" && kind !== "User waypoint" && /^[A-Z\d]+$/.test(id);
 
 /**
  * What to call a point without a name, e.g. "Waypoint near Limburg".

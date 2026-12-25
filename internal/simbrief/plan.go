@@ -46,12 +46,17 @@ type Plan struct {
 	// Points are the origin, the fixes and the destination, in the order
 	// flown.
 	Points []Point
-	// LevelFt is the cruise altitude, in feet, a flight level with
+	// LevelFt is the first cruise altitude, in feet, a flight level with
 	// FlightLevel, e.g. 7500 for FL75: as the plan's ICAO route says,
 	// else above the origin's transition altitude, or at or above
 	// 18,000 ft.
 	LevelFt     int
 	FlightLevel bool
+	// Steps are the changes of the altitude after that, in the order flown,
+	// see stepsOf, none for LevelFt all the way; StepsErr is why SimBrief's
+	// are left out, nil for none or all taken.
+	Steps    []Step
+	StepsErr error
 	// CruiseKt is the cruise's true airspeed planned, in knots, 0
 	// without; Cruise is the cruise profile of SkyDemon's aircraft
 	// closest to it at LevelFt, see PickCruise, none without.
@@ -92,6 +97,9 @@ type Plan struct {
 	// 0 without.
 	Enroute   time.Duration
 	EnrouteKg float64
+	// WayNM is the way SimBrief plans that for, in NM, the SID's and the
+	// STAR's in it, 0 without: see Longer.
+	WayNM float64
 	// Alternate is the destination's alternate, nil without; AlternateErr
 	// is why SimBrief's alternate is none, nil for no alternate or one.
 	Alternate    *Alternate
@@ -104,7 +112,7 @@ type Plan struct {
 	Payload     Payload
 	Pounds      bool
 	UnitsUnread bool
-	// Read is what of the OFP its fuel, payload, procedures, cruise, age,
+	// Read is what of the OFP its fuel, payload, procedures, altitudes, age,
 	// departure and alternate were made of, by the OFP's names, on one
 	// line for the log: never the SimBrief user.
 	Read string
@@ -139,6 +147,20 @@ type Procedures struct {
 	STAR          string `json:"star,omitempty"`
 	Via           string `json:"via,omitempty"`
 	ArrivalRunway string `json:"arrivalRunway,omitempty"`
+}
+
+// Names are the procedures there are, by their kind: "SID", "STAR".
+func (p Procedures) Names() []string {
+	names := []string{}
+	if p.SID != "" {
+		names = append(names, "SID")
+	}
+
+	if p.STAR != "" {
+		names = append(names, "STAR")
+	}
+
+	return names
 }
 
 // String is the procedures as the tray tells them, e.g. "SID LAVAA5

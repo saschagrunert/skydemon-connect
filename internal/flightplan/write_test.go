@@ -45,7 +45,10 @@ func testRoute() flightplan.Route {
 			{Lat: 50.865917, Lon: 7.142744, Type: "Aerodrome"},
 			{Lat: 50.560556, Lon: 7.174722, LevelFt: 3500, Type: "Unknown"},
 			{Lat: -50.822667, Lon: -6.636528, LevelFt: 3500, Type: "RadioAid"},
-			{Lat: 51.230361, Lon: 6.504500, LevelFt: 4500, Type: "Aerodrome"},
+			{
+				Lat: 51.230361, Lon: 6.504500, LevelFt: 4500, LevelAtEnd: true,
+				Type: "Aerodrome",
+			},
 		},
 		LevelFt: 3500,
 	}
@@ -66,9 +69,10 @@ func testAircraftDir() fstest.MapFS {
 	}
 }
 
-// A route written reads back as its points, types and levels, IFR or
-// VFR, with the aircraft it refers to found in SkyDemon's folder, as
-// ParseRoutes finds a route's aircraft.
+// A route written reads back as its points, types and levels, one that
+// only changes from the leg's start too, IFR or VFR, with the aircraft it
+// refers to found in SkyDemon's folder, as ParseRoutes finds a route's
+// aircraft.
 func TestFormatRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -103,7 +107,8 @@ func TestFormatRoundTrip(t *testing.T) {
 			w := want.Points[i]
 			// SkyDemon's hundredth of a second.
 			if math.Abs(pt.Lat-w.Lat) > 1.0/360000 || math.Abs(pt.Lon-w.Lon) > 1.0/360000 ||
-				pt.Type != w.Type || pt.LevelFt != w.LevelFt || pt.LevelAtEnd {
+				pt.Type != w.Type || pt.LevelFt != w.LevelFt ||
+				pt.LevelAtEnd != w.LevelAtEnd {
 				t.Errorf("%s: point %d %+v, want %+v", tc.name, i, pt, w)
 			}
 		}
@@ -199,7 +204,7 @@ func TestFormatAlternates(t *testing.T) {
 
 	b := flightplan.FormatRoutes(&r)
 
-	const want = `LevelChange="B" />
+	const want = `LevelChange="F" />
     <Alternate To="N511722.03 E0064600.39" ToType="Aerodrome" Level="3000" LevelChange="B" />
     <Alternate To="N513000.00 E0070000.00" ToType="Aerodrome" Level="FL55" LevelChange="B" />
     <ReferencedAirfields />

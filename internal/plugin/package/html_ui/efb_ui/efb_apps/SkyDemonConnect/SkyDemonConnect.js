@@ -3522,6 +3522,26 @@
   }
 
   /**
+   * What the levels of the route's legs are, from the lowest to the highest,
+   * e.g. "FL60 to FL80", or the one they have, also where the route's own is
+   * another; without any the route's planned level, "" for none.
+   * @param {ServerRoute} route
+   */
+  function levelsText(route) {
+    const legs = route.points
+      .slice(1)
+      .filter((p) => p.levelFt > 0)
+      .sort((a, b) => a.levelFt - b.levelFt)
+      .map((p) => levelText(p.levelFt, !!p.flightLevel));
+    const top = legs[legs.length - 1];
+    if (top) {
+      return top === legs[0] ? top : legs[0] + " to " + top;
+    }
+    const level = plannedLevel(route);
+    return level > 0 ? levelText(level, plannedFlightLevel(route)) : "";
+  }
+
+  /**
    * Whether the route's planned level is a flight level.
    * @param {ServerRoute} route
    */
@@ -30440,7 +30460,7 @@
    * The Plan page's route, as HTML: its name, its ends where the name
    * doesn't name them, see namesEnds, and their places, that it was saved
    * over a SimBrief plan, its distance, its time in still air and its
-   * level, those it has, the SID and the STAR SimBrief planned, see
+   * levels, those it has, the SID and the STAR SimBrief planned, see
    * proceduresHtml, its alternate, with the fuel planned to be left there,
    * and where MSFS has no airfield for it.
    * @param {RouteDetails} d
@@ -30466,12 +30486,9 @@
     if (d.legs.sec !== null) {
       figures.push({ label: "Time", value: timeText(d.legs.sec) });
     }
-    const level = plannedLevel(r);
-    if (level > 0) {
-      figures.push({
-        label: "Altitude",
-        value: levelText(level, plannedFlightLevel(r)),
-      });
+    const levels = levelsText(r);
+    if (levels) {
+      figures.push({ label: "Altitude", value: levels });
     }
     const to = alternateOf(d);
     const low = to && to.fuel !== null ? lowFuel(to.fuel, r, 0, true) : "";

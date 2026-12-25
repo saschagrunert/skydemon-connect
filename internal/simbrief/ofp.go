@@ -16,6 +16,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,13 +196,27 @@ type apiOFP struct {
 		// UNCONFIRMED: as third-party clients read it, not in the OFPs
 		// tried here.
 		CruiseTAS number `json:"cruise_tas"`
+		// StepClimbs are the departure and InitialAltitude, then each
+		// point the altitude changes at, also down, and the altitude
+		// from there on, in hundreds of feet of four digits, CONFIRMED
+		// without changes, e.g. "EDKB/0055"; with them UNCONFIRMED, as
+		// OFPs others published have it, "EDKB/0060/NVO/0070", the same
+		// ones as atc's route there, see climbSteps.
+		StepClimbs text `json:"stepclimb_string"`
+		// RouteDistance is the way along the navlog, with the SID's and the
+		// STAR's fixes, in NM, CONFIRMED.
+		RouteDistance number `json:"route_distance"`
 	} `json:"general"`
 	ATC struct {
 		// FlightRules is ICAO's item 8: I or V, CONFIRMED, Y or Z
 		// UNCONFIRMED.
 		FlightRules text `json:"flight_rules"`
 		// Route is ICAO's item 15, which starts with the cruise speed and
-		// level, CONFIRMED, e.g. N0120A035 for 3,500 ft: see icaoLevel.
+		// level, CONFIRMED, e.g. N0120A035 for 3,500 ft or N0137F055 for
+		// FL55: see icaoLevel. A change on the way is at a point of it,
+		// e.g. NVO/N0135F070, UNCONFIRMED: as OFPs others published have
+		// it, some with the SID's and the STAR's names, see routeMarks.
+		// route_ifps, unused, is the same but for those names.
 		Route text `json:"route"`
 	} `json:"atc"`
 	Aircraft struct {
@@ -638,20 +653,24 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 
 	aircraftOf(p, ofp)
 
-	legs, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)
+	navlog, highest, err := fixesOf(ofp.Navlog.Fixes, origin.Ident, destination.Ident)
 	if err != nil {
 		return nil, err
 	}
 
-	// A VFR plan has none: its fixes stay as they are.
+	legs := navlog
+
+	// A VFR plan has no procedures: its fixes stay as they are.
 	if !p.VFR {
-		legs, p.Procedures = procedures(legs)
+		legs, p.Procedures = procedures(navlog)
 		p.Procedures.Runway = ident.Code(string(ofp.Origin.Runway), maxCode)
 		p.Procedures.ArrivalRunway = ident.Code(string(ofp.Destination.Runway), maxCode)
 	}
 
-	for _, f := range legs {
-		p.Points = appendPoint(p.Points, f.Point)
+	for i := range legs {
+		p.Points = appendPoint(p.Points, legs[i].Point)
+		// legs are of navlog, which stepsOf looks at.
+		legs[i].point = len(p.Points) - 1
 	}
 
 	// The route ends at the destination, also one back at the origin: a
@@ -668,15 +687,22 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	}
 
 	p.FlightLevel = flightLevel(p.LevelFt, icaoLevel(string(ofp.ATC.Route)), ofp.Origin.TransAlt)
-	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
-	p.Generated = generated(ofp.Params.TimeGenerated.number)
-	p.Departure = departure(ofp)
-	p.Enroute = enroute(ofp.Times.EstEnroute)
+	p.Steps, p.StepsErr = stepsOf(ofp, p, navlog)
+	figuresOf(p, ofp)
 	loadsOf(p, ofp)
 	alternateOf(p, ofp, destination)
 	p.Read = asRead(ofp, p)
 
 	return p, nil
+}
+
+// figuresOf sets p's cruise airspeed, its times and its way.
+func figuresOf(p *Plan, ofp *apiOFP) {
+	p.CruiseKt = cruiseKt(ofp.General.CruiseTAS)
+	p.Generated = generated(ofp.Params.TimeGenerated.number)
+	p.Departure = departure(ofp)
+	p.Enroute = enroute(ofp.Times.EstEnroute)
+	p.WayNM = ofp.General.RouteDistance.v
 }
 
 // aircraftOf sets p's aircraft as the OFP has it: its registration, its
@@ -801,10 +827,14 @@ func alternateOf(p *Plan, ofp *apiOFP, destination Point) {
 	}
 }
 
-// maxRead bounds asRead's line.
-const maxRead = 800
+// maxRead bounds asRead's line, and maxChanges each source of its changes of
+// altitude.
+const (
+	maxRead    = 1000
+	maxChanges = 120
+)
 
-// asRead is what the fuel, payload, procedures, cruise, age, departure
+// asRead is what the fuel, payload, procedures, altitudes, age, departure
 // and alternate of p were made of, the OFP's fields as read, by their
 // names, "-" for one not given, for the log, so that the pilot can
 // compare them with SimBrief's plan: on one line, at most maxRead
@@ -819,6 +849,9 @@ func asRead(ofp *apiOFP, p *Plan) string {
 			orNone(icaoLevel(string(ofp.ATC.Route))) + ", trans_alt " +
 			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
 			numText(ofp.General.CruiseTAS) + " kt",
+		"atc changes " + orNone(oneLine(changeWords(string(ofp.ATC.Route)), maxChanges)) +
+			", stepclimb_string " + orNone(oneLine(string(ofp.General.StepClimbs), maxChanges)) +
+			stepsRead(p),
 		"time_generated " + madeText(ofp.Params.TimeGenerated.number, p.Generated),
 		"sched_out " + numText(ofp.Times.SchedOut.number) + ", sched_off " +
 			numText(ofp.Times.SchedOff.number) + departureText(p.Departure),
@@ -836,6 +869,24 @@ func asRead(ofp *apiOFP, p *Plan) string {
 	}
 
 	return oneLine(strings.Join(parts, "; "), maxRead)
+}
+
+// changeWords are the words of ICAO's item 15 that change something
+// at a point.
+func changeWords(item15 string) string {
+	return strings.Join(slices.DeleteFunc(strings.Fields(item15), func(word string) bool {
+		return !strings.Contains(word, "/")
+	}), " ")
+}
+
+// stepsRead is asRead's part of why p's changes of altitude are left out, ""
+// where none is.
+func stepsRead(p *Plan) string {
+	if p.StepsErr == nil {
+		return ""
+	}
+
+	return ", left out: " + p.StepsErr.Error()
 }
 
 // alternateRead is asRead's part of the alternate.
@@ -899,12 +950,16 @@ func orNone(s string) string {
 }
 
 // navFix is a point of the navlog, with whether it is a SID's or a
-// STAR's, and the airway, or procedure, it is reached by.
+// STAR's, the airway, or procedure, it is reached by, its altitude in
+// cruise, in feet, 0 for none, and which of the plan's points it is, by its
+// index, -1 for one left out.
 type navFix struct {
 	Point
 
-	sidStar bool
-	via     string
+	sidStar  bool
+	via      string
+	cruiseFt int
+	point    int
 }
 
 // fixesOf are the points of the navlog's fixes but the pseudo ones, the
@@ -940,11 +995,22 @@ func fixesOf(navlog []apiFix, origin, destination string) ([]navFix, int, error)
 
 		out = append(out, navFix{
 			Point: pt, sidStar: strings.TrimSpace(string(f.SIDStar)) == "1",
-			via: ident.Code(string(f.Via), maxCode),
+			via: ident.Code(string(f.Via), maxCode), cruiseFt: cruiseFt(f), point: -1,
 		})
 	}
 
 	return out, highest, nil
+}
+
+// cruiseFt is the altitude of f in cruise, in feet, 0 for none, or for a
+// fix in the climb or the descent.
+func cruiseFt(f *apiFix) int {
+	if !strings.EqualFold(strings.TrimSpace(string(f.Stage)), cruiseStage) ||
+		!f.AltitudeFeet.ok || f.AltitudeFeet.v < 1 || f.AltitudeFeet.v > flightplan.MaxLevelFt {
+		return 0
+	}
+
+	return int(math.Round(f.AltitudeFeet.v))
 }
 
 // beforeEnd are the fixes of navlog before the destination it ends with,
@@ -1159,8 +1225,11 @@ const highestTransitionFt = 18000
 // says, F or S, else at or above highestTransitionFt. A cruise at the
 // transition altitude itself is an altitude, as ICAO has it, but at
 // 18,000 ft, which is FL180. icao's F or S decides only without transAlt,
-// e.g. FL100 in Europe, which would be taken as an altitude, as SimBrief
-// writing F is UNCONFIRMED, see icaoLevel.
+// e.g. FL100 in Europe, which would be taken as an altitude: SimBrief seems
+// to write F for any IFR cruise, UNCONFIRMED, as in OFPs others published,
+// e.g. N0111F040 from EDDM, whose transition altitude is 5,000 ft. So it is
+// with a change on the way, see stepsAt, for which only the origin's is
+// known too.
 func flightLevel(levelFt int, icao string, transAlt number) bool {
 	if icao != "" && (icao[0] == 'A' || icao[0] == 'M') {
 		return false
@@ -1177,38 +1246,58 @@ func flightLevel(levelFt int, icao string, transAlt number) bool {
 	return levelFt >= highestTransitionFt
 }
 
-// icaoLevel is the cruise level of ICAO's item 15, item15: of its first
-// word, the cruise speed, N or K and four digits or M and three, then
-// the level, F and three digits for a flight level, A and three for an
-// altitude in hundreds of feet, S and four for a metric flight level or M
-// and four for an altitude in tens of metres, e.g. "A035" of
-// "N0120A035 DCT NVO". CONFIRMED: A, as SimBrief's VFR OFP has it.
-// UNCONFIRMED: F, as ICAO has it, and that SimBrief writes S or M. ""
-// for anything else, e.g. a VFR plan's "N0100VFR", or none.
+// icaoLevel is the cruise level of ICAO's item 15, item15: that of its
+// first word, see speedLevel, e.g. "A035" of "N0120A035 DCT NVO"; of its
+// second where the first is the departure with its runway, e.g. EDKB/29, as
+// SimBrief shows the route, UNCONFIRMED that an OFP has it so. "" for
+// anything else, e.g. a VFR plan's "N0100VFR", or none.
 func icaoLevel(item15 string) string {
 	words := strings.Fields(strings.ToUpper(item15))
+	if len(words) > 1 && strings.Contains(words[0], "/") {
+		words = words[1:]
+	}
+
 	if len(words) == 0 {
 		return ""
 	}
 
-	level, ok := icaoGroup(words[0], "NK", speedDigits)
-	if !ok {
-		level, ok = icaoGroup(words[0], "M", machDigits)
-	}
+	return speedLevel(words[0])
+}
 
-	if !ok {
+// speedLevel is the level of ICAO's speed and level, word: the speed, N or
+// K and four digits or M and three, then the level, F and three digits for
+// a flight level, A and three for an altitude in hundreds of feet, S and
+// four for a metric flight level or M and four for an altitude in tens of
+// metres. CONFIRMED: A, as SimBrief's VFR OFP has it, and F of an IFR one;
+// UNCONFIRMED that SimBrief writes S or M. "" for anything else.
+func speedLevel(word string) string {
+	level, _ := speedRest(word)
+	if !isLevel(level) {
 		return ""
 	}
 
-	if rest, ok := icaoGroup(level, "FA", feetDigits); ok && rest == "" {
-		return level
+	return level
+}
+
+// speedRest is what follows the speed word starts with, ok is false without
+// one.
+func speedRest(word string) (string, bool) {
+	rest, ok := icaoGroup(word, "NK", speedDigits)
+	if !ok {
+		rest, ok = icaoGroup(word, "M", machDigits)
 	}
 
-	if rest, ok := icaoGroup(level, "SM", metresDigits); ok && rest == "" {
-		return level
+	return rest, ok
+}
+
+// isLevel reports whether s is ICAO's level, see speedLevel.
+func isLevel(s string) bool {
+	rest, ok := icaoGroup(s, "FA", feetDigits)
+	if !ok {
+		rest, ok = icaoGroup(s, "SM", metresDigits)
 	}
 
-	return ""
+	return ok && rest == ""
 }
 
 // The digits of item 15's groups: a speed in knots or km/h, N or K, a

@@ -971,6 +971,87 @@ func TestAutoTellsOverweight(t *testing.T) {
 	}
 }
 
+// The balloon of a new plan says too that its changes of altitude are left
+// out, the log also why, and those that aren't only the log has.
+func TestAutoTellsSteps(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ route, want, logged string }{
+		{"NVO/N0115F060", "", "3 points at 3,500 ft, FL60 from NVO, no aircraft"},
+		{
+			"NVO/N0115F06", stepsLeftText, " SimBrief's changes of altitude are left out, as one " +
+				"can't be read (NVO/N0115F06): set them in SkyDemon.",
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			a := newAutoSim(t)
+			a.makes("1", "EDDK", "EDLN")
+
+			p, err := simbrief.DecodePlan(stepsAnswer("DCT " + tc.route + " DCT"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			a.plan.Steps, a.plan.StepsErr = p.Steps, p.StepsErr
+			a.run(5 * time.Minute)
+
+			want := newTitle + ": " + fmt.Sprintf(newText, "EDDK-EDLN", simbrief.FileName) + tc.want
+			if len(a.told) != 1 || a.told[0] != want ||
+				!strings.Contains(a.out.String(), tc.logged) {
+				t.Errorf("%s: told %q, want %q\n%s", tc.route, a.told, want, a.out)
+			}
+		})
+	}
+}
+
+// errUnread is why a plan's changes of altitude are left out.
+var errUnread = errors.New("one can't be read")
+
+// That changes of altitude are left out is told also where the pilot's own
+// route was kept, and before what else there is of the aircraft, but that it
+// is too heavy, as far as each fits.
+func TestAutoTellsStepsFirst(t *testing.T) {
+	t.Parallel()
+
+	const (
+		kept     = " Your changed route is kept as SimBrief (your changes 99).flightplan."
+		match    = " The route has another aircraft."
+		compared = " SimBrief plans with 1,300 kg, yours has 1,200 kg."
+	)
+
+	plan := &simbrief.Plan{
+		Origin: "EDDK", Destination: "EDLN", AircraftType: "TBM9",
+		StepsErr: errUnread,
+	}
+	base := newPlanText(plan, "", urgent{})
+	other := &simbrief.Matched{}
+	other.Type = "DA40"
+
+	for name, tc := range map[string]struct {
+		matched          *simbrief.Matched
+		over, kept, want string
+	}{
+		"no aircraft":    {nil, "", "", stepsLeftText},
+		"your route":     {nil, "", kept, kept + stepsLeftText},
+		"another weight": {&simbrief.Matched{}, "", "", stepsLeftText + compared},
+		"both":           {&simbrief.Matched{}, "", kept, kept + stepsLeftText},
+		"too heavy": {
+			&simbrief.Matched{}, overweightText, "", overweightText + stepsLeftText,
+		},
+		"another type": {other, overweightText, "", stepsLeftText + match},
+	} {
+		notes := urgentNotes(plan, tc.matched, match, compared, tc.over)
+		if tc.matched == nil {
+			notes = urgentNotes(plan, nil, "", "", "")
+		}
+
+		got := newPlanText(plan, tc.kept, notes)
+		if got != base+tc.want || len(got) >= balloon.MaxText {
+			t.Errorf("%s: %d bytes %q", name, len(got), got)
+		}
+	}
+}
+
 // What is told of new plans, of codes of 4 letters, fits a balloon whole.
 func TestAutoTextFits(t *testing.T) {
 	t.Parallel()
@@ -980,6 +1061,7 @@ func TestAutoTextFits(t *testing.T) {
 	for _, text := range []string{
 		fmt.Sprintf(newText+keptCopyText, "EDDK-EDLN", simbrief.FileName, kept) +
 			guessedOverweightText,
+		fmt.Sprintf(newText+keptCopyText, "EDDK-EDLN", simbrief.FileName, kept) + stepsLeftText,
 		fmt.Sprintf(ownText, "EDDK-EDLN"),
 		noFolderText,
 	} {

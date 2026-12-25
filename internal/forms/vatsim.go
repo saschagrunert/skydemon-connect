@@ -102,6 +102,10 @@ type Plan struct {
 	// PreciseRoute is Route with its coordinates to the second, e.g.
 	// 503338N0071029E, as SimBrief takes them.
 	PreciseRoute string
+	// StepRoute is PreciseRoute with the changes of the altitude after
+	// LevelFt, for SimBrief, see stepRoute: "" for none, or where they can't
+	// be given.
+	StepRoute string
 	// EET is the total estimated elapsed time, for VATSIM, which New
 	// leaves to the caller, see webplan.EET, and Endurance the time the
 	// fuel on board lasts at the cruise burn.
@@ -207,6 +211,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		FlightLevel:  flightLevel && !r.VFR,
 		Route:        "",
 		PreciseRoute: "",
+		StepRoute:    "",
 		Endurance:    endurance(r, level),
 		Other:        nil,
 		Remarks:      "",
@@ -221,6 +226,11 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 
 	p.Route = route(r.Points, codes, coordinates)
 	p.PreciseRoute = route(r.Points, codes, preciseCoordinates)
+	// A lower first leg is mostly part of the climb, in which SimBrief
+	// ignores a change: it would plan all of the flight at that leg's.
+	if r.Points[1].LevelFt == level {
+		p.StepRoute = stepRoute(r.Points, codes)
+	}
 
 	p.name(r, airports, codes)
 
@@ -574,7 +584,31 @@ func (p *Plan) seat(r *flightplan.Route) {
 func route(points []flightplan.Point, codes []string,
 	coords func(lat, lon float64) string,
 ) string {
-	parts := []string{"DCT"}
+	return direct(routePoints(points, codes, coords))
+}
+
+// direct is item 15 of points, each from the one before on DCT.
+func direct(points []routePoint) string {
+	names := make([]string, len(points))
+	for i, pt := range points {
+		names[i] = pt.name
+	}
+
+	return strings.TrimSpace("DCT " + strings.Join(names, " DCT "))
+}
+
+// routePoint is a point as item 15 names it, and which of the route's it
+// is, by its index.
+type routePoint struct {
+	index int
+	name  string
+}
+
+// routePoints are the points route names, see there.
+func routePoints(points []flightplan.Point, codes []string,
+	coords func(lat, lon float64) string,
+) []routePoint {
+	var parts []routePoint
 
 	// A point that rounds to the one before it is left out, as is one of
 	// the same code as the one before, or one next to the departure or the
@@ -612,14 +646,10 @@ func route(points []flightplan.Point, codes []string,
 		}
 
 		previous, previousName = c, name
-		parts = append(parts, name, "DCT")
+		parts = append(parts, routePoint{index: i, name: name})
 	}
 
-	if len(parts) > 1 {
-		parts = parts[:len(parts)-1]
-	}
-
-	return strings.Join(parts, " ")
+	return parts
 }
 
 // pointName is the route's name of the point of index i, at coordinates

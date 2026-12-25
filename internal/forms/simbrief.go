@@ -2,6 +2,7 @@ package forms
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -39,12 +40,14 @@ func (p *Plan) SimBrief() (string, error) {
 // simbriefAircraft, the callsign, the passengers, the fuel at the start
 // and the baggage, the cruising altitude in feet, also of a flight
 // level, the rules, the off-block date and time in UTC, and the route
-// with its coordinates to the second. What the plan doesn't know, or
-// SimBrief wouldn't take, e.g. ZZZZ, is left out, for the pilot to fill
-// in there. Where the URL would be longer than maxURL with the fuel and
-// the baggage, they are left out, their units with them, so that the
-// page opens with the route, which is reported; ErrTooLongSimBrief
-// where it would be without them too.
+// with its coordinates to the second and its changes of altitude, see
+// stepRoute. What the plan doesn't know, or SimBrief wouldn't take,
+// e.g. ZZZZ, is left out, for the pilot to fill in there. Where the URL
+// would be longer than maxURL with the fuel and the baggage, they are
+// left out, their units with them, so that the page opens with the
+// route, which is reported; ErrTooLongSimBrief where it would be
+// without them too. The changes of altitude are left out first, the
+// altitude then the route's as a whole.
 //
 // altn, "Alternate", an ICAO code, is as SimBrief's API documentation
 // names it; without it SimBrief picks the alternate itself. That the
@@ -76,12 +79,19 @@ func (p *Plan) SimBrief() (string, error) {
 func (p *Plan) SimBriefLink() (string, bool, error) {
 	w := p.simbriefWeights()
 
-	u, err := p.simbriefURL(w)
+	if p.StepRoute != "" {
+		u, err := p.simbriefURL(w, p.StepRoute, p.LevelFt)
+		if !errors.Is(err, ErrTooLongSimBrief) {
+			return u, false, err
+		}
+	}
+
+	u, err := p.simbriefURL(w, p.PreciseRoute, p.LevelFt)
 	if !errors.Is(err, ErrTooLongSimBrief) || w == (simbriefWeights{}) {
 		return u, false, err
 	}
 
-	u, err = p.simbriefURL(simbriefWeights{})
+	u, err = p.simbriefURL(simbriefWeights{}, p.PreciseRoute, p.LevelFt)
 	if err != nil {
 		return "", false, err
 	}
@@ -89,8 +99,55 @@ func (p *Plan) SimBriefLink() (string, bool, error) {
 	return u, true, nil
 }
 
-// simbriefURL is SimBriefLink's URL, with the weights w.
-func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
+// stepRoute is route's of points, their codes and preciseCoordinates, with
+// each change of the altitude at the point it is at. CONFIRMED by SimBrief's
+// staff on Navigraph's forum: the route takes such a change as a point, a
+// slash and the flight level, the speed left out, thread 22887, e.g.
+// NVO/F070, also at a position to the second, thread 7665, and wants the
+// first altitude as its own, fl. It ignores a change in its climb to that,
+// thread 12920, or after its top of descent, thread 7665. One SkyDemon plans
+// before the point begins there too, as SimBrief knows no other.
+//
+// "" without a change, where one is to an altitude rather than a flight
+// level, which isn't known to be taken, where a leg has none, or where the
+// point of one isn't in the route, see routePoints: SimBrief then gets one
+// altitude for all of it. So it does where the first leg isn't at the route's
+// own, see Draft.
+func stepRoute(points []flightplan.Point, codes []string) string {
+	named := routePoints(points, codes, preciseCoordinates)
+	steps, written := 0, 0
+
+	for i := 1; i+1 < len(points); i++ {
+		leg, next := &points[i], &points[i+1]
+
+		switch {
+		case leg.LevelFt <= 0 || next.LevelFt <= 0:
+			return ""
+		case leg.LevelFt == next.LevelFt:
+			continue
+		case !next.FlightLevel || next.LevelFt%feetPerLevel != 0:
+			return ""
+		}
+
+		steps++
+
+		at := slices.IndexFunc(named, func(pt routePoint) bool { return pt.index == i })
+		if at >= 0 {
+			named[at].name += fmt.Sprintf("/F%03d", levelOf(next.LevelFt))
+			written++
+		}
+	}
+
+	if steps == 0 || written < steps {
+		return ""
+	}
+
+	return direct(named)
+}
+
+// simbriefURL is SimBriefLink's URL, with the weights w, the route and its
+// altitude.
+func (p *Plan) simbriefURL(w simbriefWeights, route string, levelFt int) (string, error) {
 	rules := "i"
 	if p.VFR {
 		rules = "v"
@@ -110,7 +167,7 @@ func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
 		{"minfob", w.fuel},
 		{"minfob_units", w.fuelUnits},
 		{"cargo", w.cargo},
-		{"fl", positive(p.LevelFt)},
+		{"fl", positive(levelFt)},
 		// No public SimBrief documentation, neither its Dispatch Redirect
 		// Guide nor developers.navigraph.com, lists flightrules, but the
 		// page takes it, CONFIRMED, of i, v, y and z, unless reg selects
@@ -122,7 +179,7 @@ func (p *Plan) simbriefURL(w simbriefWeights) (string, error) {
 		{"depm", clock(p, "04")},
 		// The route is what lies between orig and dest, without item 15's
 		// leading DCT; a direct flight's is DCT.
-		{"route", or(strings.TrimPrefix(p.PreciseRoute, "DCT "), "DCT")},
+		{"route", or(strings.TrimPrefix(route, "DCT "), "DCT")},
 	}
 
 	// Only those the plan has: the pilot fills in the others there.

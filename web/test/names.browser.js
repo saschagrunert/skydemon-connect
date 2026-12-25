@@ -316,7 +316,7 @@ browserTest(
             more.scrollWidth <= more.clientWidth,
           ];
         });
-        const name = await one.locator("b").innerText();
+        const name = await one.locator("td:first-child > b").innerText();
         assert.equal(text, isCut ? name : "", `${name} at ${width} px`);
         assert.ok(isWhole, `below ${name} at ${width} px`);
         below += isCut ? 1 : 0;

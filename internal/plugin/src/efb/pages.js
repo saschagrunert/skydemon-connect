@@ -449,7 +449,7 @@
    * The Plan page's route, as HTML: its name, its ends where the name
    * doesn't name them, see namesEnds, and their places, that it was saved
    * over a SimBrief plan, its distance, its time in still air and its
-   * level, those it has, the SID and the STAR SimBrief planned, see
+   * levels, those it has, the SID and the STAR SimBrief planned, see
    * proceduresHtml, its alternate, with the fuel planned to be left there,
    * and where MSFS has no airfield for it.
    * @param {RouteDetails} d
@@ -475,12 +475,9 @@
     if (d.legs.sec !== null) {
       figures.push({ label: "Time", value: timeText(d.legs.sec) });
     }
-    const level = plannedLevel(r);
-    if (level > 0) {
-      figures.push({
-        label: "Altitude",
-        value: levelText(level, plannedFlightLevel(r)),
-      });
+    const levels = levelsText(r);
+    if (levels) {
+      figures.push({ label: "Altitude", value: levels });
     }
     const to = alternateOf(d);
     const low = to && to.fuel !== null ? lowFuel(to.fuel, r, 0, true) : "";

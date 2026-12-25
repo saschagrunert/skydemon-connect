@@ -190,14 +190,15 @@ func (k *pick) asRoute() *flightplan.Route {
 	return &out
 }
 
-// atLevel puts r at k's altitude.
+// atLevel puts r at k's altitude, all the way, so with no change on it.
 func (k *pick) atLevel(r *flightplan.Route) {
 	atFlightLevel := pickedUnit(k.Flight, k.LevelFt) == LevelFlightLevel
 
 	r.LevelFt, r.FlightLevel = k.LevelFt, atFlightLevel
 
 	for i := range r.Points[1:] {
-		r.Points[i+1].LevelFt, r.Points[i+1].FlightLevel = k.LevelFt, atFlightLevel
+		p := &r.Points[i+1]
+		p.LevelFt, p.FlightLevel, p.LevelAtEnd = k.LevelFt, atFlightLevel, false
 	}
 }
 

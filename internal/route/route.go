@@ -33,8 +33,8 @@ type Point struct {
 	// FlightLevel is whether LevelFt is a flight level, e.g. FL55 as
 	// 5500: the avionics take it as one, not as an altitude on QNH.
 	FlightLevel bool `json:"flightLevel"`
-	// LevelAtEnd is whether the leg reaches it only by its end, not by
-	// its start.
+	// LevelAtEnd is whether the change to it only begins at the leg's
+	// start, rather than being done by then.
 	LevelAtEnd bool `json:"levelAtEnd"`
 	// Aerodrome is whether SkyDemon has the point as an aerodrome.
 	Aerodrome bool `json:"aerodrome"`

@@ -1069,57 +1069,56 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
 Guide: [Importing from SimBrief](simbrief.md#importing-from-simbrief).
 The EFB app's import runs 6 times an hour at most.
 
-| Part           | From SimBrief's plan                                                                                                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Points         | the navlog's between departure and destination, without the tops of climb and descent. An IFR plan leaves out the SID's but its last and all the STAR's, where the navlog names them; a VFR plan keeps all |
-| Level          | the cruise altitude, in feet where the ICAO route says so, e.g. `N0100A045`, else a flight level above the departure's transition altitude, and from FL180                                                 |
-| Rules          | IFR as SkyDemon's IFR+VFR, which keeps its VFR charts; the forms and MSFS's flight plans take that as IFR                                                                                                  |
-| Departure time | the off-block time, `sched_out`, else the takeoff time, in UTC                                                                                                                                             |
+| Part           | From SimBrief's plan                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Points         | the navlog's between departure and destination, without the tops of climb and descent. An IFR plan leaves out the SID's but its last and the STAR's, where the navlog names them; a VFR plan keeps all |
+| Level          | the cruise altitude, in feet where the ICAO route says so, e.g. `N0100A045`, else a flight level above the departure's transition altitude, and from FL180; changes by rule 14                         |
+| Rules          | IFR as SkyDemon's IFR+VFR, which keeps its VFR charts; the forms and MSFS's plans take that as IFR                                                                                                     |
+| Departure time | the off-block time, `sched_out`, else the takeoff time, in UTC                                                                                                                                         |
 
 1. The aircraft is the one in SkyDemon's `Aircraft` folder with
-   SimBrief's registration, whatever its dashes; of several, that of
-   the plan's ICAO type, else the only one of its model; then those
-   within 3 % of your saved SimBrief airframe's maximum takeoff weight,
-   if the others' are 3 % further off; then your newest route's, of your
-   50 newest, else the first by file name; of none, e.g. SimBrief's own
+   SimBrief's registration, whatever its dashes; of several, that of the
+   plan's ICAO type, else the only one of its model; then those within
+   3 % of your saved SimBrief airframe's maximum takeoff weight, if the
+   others' are 3 % further off; then your newest route's, of your 50
+   newest, else the first by file name; of none, e.g. SimBrief's own
    airframes, the only one of the plan's type. The text says where it
    may not be yours, or is 5 % off that weight or, not below its
    profile's levels, 20 % off that airframe's cruise airspeed.
 2. One model has the same three digits or more, e.g. T182 and C182, or
-   one maker and two digits or more of one within the other's, e.g.
+   one maker and two or more of one within the other's, e.g.
    `Beechcraft Bonanza G36` and BE36; a name's avionics or engine power
    make none.
-3. The cruise profile is your newest route's with that aircraft, of your
+3. The cruise profile is the newest route's with that aircraft, of your
    50 newest; else that closest to SimBrief's cruise airspeed at the
-   route's level; else the aircraft's first.
+   route's level; else the first.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
    e.g. 0.84 kg/L for diesel, or by mass, plus the aircraft's unusable
-   fuel, as SimBrief plans usable fuel: main tanks first, then centre,
-   aux, tip and external ones, then the rest, each to capacity; more than
-   all hold is left out.
+   fuel, as SimBrief plans usable fuel: main tanks first, then centre, aux,
+   tip and external ones, then the rest, each to capacity; more is left
+   out.
 5. Passengers, `pax_count` of `pax_weight`, sit front first. Where
    SimBrief's empty weight, `oew`, is 50 kg or more above SkyDemon's, it
    holds the crew, and they sit besides the pilot; else the first is the
    pilot. Without passengers the pilot keeps SkyDemon's weight. Those
    beyond the seats sit on the last.
 6. Bags and freight, `cargo`, go onto the baggage points, the first
-   taking all, up to any limit SkyDemon sets. Other loading points,
-   and fuel or payload the plan doesn't give in kg or lb, keep
-   SkyDemon's defaults. The text says where the takeoff mass, by rule 8
-   of [Fuel and payload](#fuel-and-payload), is then over 5 kg above the
-   aircraft's maximum, for the rounding, its unusable fuel, which its
-   empty weight may hold already, and what SimBrief's `taxi` fuel is
-   above SkyDemon's.
-7. SimBrief's first alternate is the route's in SkyDemon, at its cruise
-   altitude there, else the route's; the block fuel has its fuel. The EFB
-   app's page **Plan** has the SID and STAR, each with its `plan_rwy`, on
-   the file's first IFR route with the plan's ends, within 1 NM, unless
-   it has one of an older plan's own points and none of this one's, or,
-   if this one has none, all and no others.
-8. A warning comes first, the plan still saved, where SimBrief made it
-   over 12 hours ago, unless planned ahead: at most 36 hours ago, off
-   blocks at most 36 hours ahead or 2 hours past; or where the aircraft
-   stands in MSFS over 5 NM from the departure.
+   taking all, up to any limit. Other loading points, and fuel or
+   payload not in kg or lb, keep SkyDemon's defaults. The text says
+   where the takeoff mass, by rule 8 of [Fuel and
+   payload](#fuel-and-payload), is then above the aircraft's maximum by
+   over 5 kg, for the rounding, its unusable fuel, which its empty
+   weight may hold, and what SimBrief's `taxi` fuel is above SkyDemon's.
+7. SimBrief's first alternate is the route's, at its cruise altitude
+   there, else the route's; the block fuel has its fuel. The EFB app's
+   page **Plan** has the SID and STAR, each with its `plan_rwy`, on the
+   file's first IFR route with the plan's ends, within 1 NM, unless it
+   has one of an older plan's own points and none of this one's, or, if
+   this one has none, all and no others.
+8. A warning comes first, the plan still saved, where SimBrief
+   made it over 12 hours ago, unless planned ahead: at most 36 hours ago, off
+   blocks at most 36 ahead or 2 past; or where the
+   aircraft stands in MSFS over 5 NM from the departure.
 9. Where you changed `SimBrief.flightplan`, the same plan again, by
    SimBrief's ID and time, makes it ask: the EFB app's card keeps yours
    after about 2 minutes. A newer plan replaces it, once yours is kept
@@ -1132,23 +1131,27 @@ The EFB app's import runs 6 times an hour at most.
    way back, it is unchanged or has all the points the plan lacks.
    Importing again replaces it unasked where a copy is kept.
 10. Each import logs SimBrief's values, `simbrief: plan … as read: …`,
-    never your SimBrief user.
+    never your user.
 11. With **Import new SimBrief plans** on, SkyDemonConnect asks for the
-    latest plan every minute while MSFS runs, but not in flight nor from
-    30 kt on the ground, and every 5 minutes without MSFS; starting 30
-    seconds after it or MSFS started or you landed; never twice within a
-    minute, also over a restart. Your import goes first.
-12. After a failure it waits a minute, each further one twice as long, an
-    hour at most, or 5 minutes for a plan that can't be saved; an hour
-    after a refusal, also of your import, i.e. a 401, 403, 429, unknown
-    user or other error SimBrief gives; and as long as its `Retry-After`
-    says, a day at most.
-13. It imports a plan SimBrief made after the latest seen, unless that is
-    too old by rule 8, you saved a route in SkyDemon since, or it has the
-    departure and destination of a route **Plan in SimBrief** opened in
-    the 12 hours before, one end without an ICAO code being any, until
-    you import such a plan. One left out counts as seen; one from over
-    5 NM from where the aircraft stands in MSFS waits.
+    latest plan every minute while MSFS runs, but not in flight
+    nor from 30 kt on the ground, every 5 minutes without; from 30
+    seconds after it or MSFS started or you landed; never twice
+    within a minute, also over a restart. Your import goes first.
+12. After a failure it waits a minute, each further one twice as long, at
+    most an hour, or 5 minutes for a plan that can't be saved;
+    an hour
+    after a refusal, a 401, 403, 429, unknown user or other error, also of
+    your import, or as its `Retry-After` says, a day at most.
+13. It imports a plan made after the latest seen, unless too old by rule
+    8, you saved a route in SkyDemon since, or it has the ends of a
+    route **Plan in SimBrief** opened in the 12 hours before, an end
+    without an ICAO code being any, until you import one. One left out
+    counts as seen; one from over 5 NM from the aircraft in MSFS waits.
+14. Changes of altitude are the ICAO route's, e.g. `NVO/N0135F070`, and
+    `stepclimb_string`'s, which must agree; where not both have any, the
+    navlog must fit. Each begins at its point; one on the SID at its
+    last fix, none on the STAR. If any can't be read or placed, all are
+    left out, and the text says so.
 
 ## SimBrief's files
 
@@ -1157,14 +1160,14 @@ simbrief/record.go -->
 
 In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 
-| File                                                      | Holds                                                                                                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                              |
-| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named by their ends, e.g. `EDDK-EDLN`                                                                         |
-| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it, named alike                                                                                |
-| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not yours; a plan's SID and STAR, and what it replaced |
-| `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user                       |
-| `simbrief-seen.json`                                      | for new plans by themselves, when the latest seen was made and SimBrief was asked last, the last 20 routes Plan in SimBrief opened, and the hash |
+| File                                                      | Holds                                                                                                                         |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                           |
+| `SimBrief.flightplan`, in SkyDemon's Routes folder        | the last plan, its routes named by their ends, e.g. `EDDK-EDLN`                                                               |
+| `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it, named alike                                                             |
+| `simbrief-written.json`                                   | the last 20 files written, with a checksum: one unchanged since isn't your route; a plan's SID and STAR, and what it replaced |
+| `simbrief-airframes.json`                                 | your SimBrief airframes, 20 at most, your latest plan's units, and a hash of your SimBrief user                               |
+| `simbrief-seen.json`                                      | when the latest plan seen was made and SimBrief asked last, the last 20 routes Plan in SimBrief opened, and the hash          |
 
 ## Plan in SimBrief
 
@@ -1174,32 +1177,33 @@ simbriefimport/airframes.go -->
 Guide: [Planning in SimBrief](simbrief.md#planning-in-simbrief). What
 the route doesn't have is left out.
 
-| Field                  | From SkyDemon's route                                                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `orig`, `dest`, `altn` | as on [VATSIM's form](#vatsims-form), not ZZZZ                                                                               |
-| `type`, `reg`          | rules 1 and 2                                                                                                                |
-| `callsign`             | the registration without its dashes, of 7 characters at most                                                                 |
-| `pax`                  | everyone aboard, the pilot too, see rule 4                                                                                   |
-| `minfob`               | the usable fuel the tanks hold, as a weight; SimBrief adds up to it                                                          |
-| `cargo`                | what the baggage points hold                                                                                                 |
-| `units`                | as your latest SimBrief plan, else `LBS` for fuel shown in pounds or an N registration, else `KGS`; the weights in thousands |
-| `fl`, `flightrules`    | the cruising altitude in feet; VFR or IFR                                                                                    |
-| `date`, `deph`, `depm` | the off-block time, as on VATSIM's form                                                                                      |
-| `route`                | VATSIM's form's route, the positions to the second                                                                           |
+| Field                  | From SkyDemon's route                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `orig`, `dest`, `altn` | as on [VATSIM's form](#vatsims-form), not ZZZZ                                                                     |
+| `type`, `reg`          | rules 1 and 2                                                                                                      |
+| `callsign`             | the registration without dashes, 7 characters at most                                                              |
+| `pax`                  | everyone aboard, the pilot too, see rule 4                                                                         |
+| `minfob`               | the tanks' usable fuel, as a weight; SimBrief adds up to it                                                        |
+| `cargo`                | what the baggage points hold                                                                                       |
+| `units`                | as your latest SimBrief plan, else `LBS` for fuel in pounds or an N registration, else `KGS`; weights in thousands |
+| `fl`, `flightrules`    | the cruising altitude in feet; VFR or IFR                                                                          |
+| `date`, `deph`, `depm` | the off-block time, as on VATSIM's form                                                                            |
+| `route`                | VATSIM's form's route, positions to the second                                                                     |
 
-1. Your SimBrief airframe of SkyDemon's registration and model, the
-   newest of the plans fetched, goes by its Internal ID as `type`,
-   without `reg`; one of SimBrief's own airframes by SimBrief's type
-   with `reg`; else SkyDemon's type and registration.
-2. `reg` goes in capitals with its dashes, of at most 7 letters and
-   digits, and not where you saved an airframe of another model with it.
-3. A link too long leaves out the fuel and the baggage, then the
-   alternate, as VATSIM's does; with more than about 90 points no page
-   opens.
-4. Where the airframe's empty weight, as imported before, holds the
-   crew, the pilot isn't counted; a pilot alone gets one passenger.
-   SimBrief likely adds its airframe's bags to the baggage: set them to
-   0 there.
+1. Your newest SimBrief airframe of SkyDemon's registration and model
+   goes by its Internal ID as `type`, without `reg`; one
+   of SimBrief's own airframes by SimBrief's type with `reg`; else
+   SkyDemon's type and registration.
+2. `reg` goes in capitals with its dashes, at most 7 letters and
+   digits, not where you saved an airframe of another model with it.
+3. A link too long leaves out the changes of altitude, then fuel and
+   baggage, then the alternate; beyond about 90 points no page opens.
+4. Where the airframe's empty weight, as imported, holds the crew, the
+   pilot isn't counted; a pilot alone gets one passenger.
+   SimBrief likely adds its airframe's bags: set them to 0.
+5. The route has its changes of altitude, e.g. `NVO/F070`, all to flight
+   levels at points it names, where the first leg is at the route's own
+   altitude; else SimBrief gets that alone.
 
 ## VATSIM's form
 
@@ -1207,28 +1211,28 @@ the route doesn't have is left out.
 
 Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 
-| Field                  | From SkyDemon's route and aircraft                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Callsign               | the registration without its dashes, e.g. DEXXX, also as REG/                                                                                                |
-| Aircraft               | the type, ZZZZ with TYP/ for one that is no ICAO designator; the wake category L up to 7,000 kg maximum takeoff mass, M below 136,000 kg, H                  |
-| Equipment              | SkyDemon's, and its transponder, with S added where it lists V, O and L; PBN/, NAV/, COM/, and the Mode S address as CODE/                                   |
-| Rules                  | the route's; the type of flight G                                                                                                                            |
-| Departure, destination | openAIP's ICAO code of the first or last aerodrome, else that of the sim's nearest airport with four letters; else ZZZZ with DEP/ or DEST/                   |
-| Alternate              | the route's first, if any, coded as the destination, with ALTN/                                                                                              |
-| Off blocks             | the route's departure time if 15 minutes to a day ahead, else 15 minutes from now, rounded up to 5 minutes; in UTC, with DOF/                                |
-| Speed and level        | the profile's true airspeed at the route's level, else at its highest leg's                                                                                  |
-| Route                  | DCT between points named as in [Which name goes where](names.md#which-name-goes-where), else positions to the minute                                         |
-| EET and endurance      | the pilot log's time, elevations as 0, a leg without an altitude as the one before; the fuel planned less the taxi and the unusable fuel, at the cruise burn |
+| Field                  | From SkyDemon's route and aircraft                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Callsign               | the registration without dashes, e.g. DEXXX, also as REG/                                                                                        |
+| Aircraft               | the type, ZZZZ with TYP/ for one that is no ICAO designator; the wake category L up to 7,000 kg maximum takeoff mass, M below 136,000 kg, H      |
+| Equipment              | SkyDemon's, and its transponder, with S added where it lists V, O and L; PBN/, NAV/, COM/, and the Mode S address as CODE/                       |
+| Rules                  | the route's; the type of flight G                                                                                                                |
+| Departure, destination | openAIP's ICAO code of the first or last aerodrome, else the sim's nearest airport's of four letters; else ZZZZ with DEP/ or DEST/               |
+| Alternate              | the route's first, if any, coded as the destination, with ALTN/                                                                                  |
+| Off blocks             | the route's departure if 15 minutes to a day ahead, else in 15 minutes, rounded up to 5; in UTC, with DOF/                                       |
+| Speed and level        | the profile's true airspeed at the route's level, else at its highest leg's                                                                      |
+| Route                  | DCT between points named as in [Which name goes where](names.md#which-name-goes-where), else positions to the minute                             |
+| EET and endurance      | the pilot log's time, elevations as 0, legs without altitude as the one before; the fuel planned less taxi and unusable fuel, at the cruise burn |
 
 1. It doesn't open without a registration, for a callsign over 7
-   characters, nor for more than about 100 points.
+   characters, nor beyond about 100 points.
 2. An aircraft neither in the route nor in SkyDemon's `Aircraft` folder
-   leaves the type, the equipment, the speed and the times empty.
+   leaves type, equipment, speed and times empty.
 3. A plan filed with MSFS closed has the last session's airport codes.
 4. A second tap within 5 seconds, or while it still opens, 2 minutes at
-   most, doesn't open the same form again, nor SimBrief's page; one
-   corrected in SkyDemon, for another route of the file, or once the
-   points' codes came, does.
+   most, doesn't open the same form or SimBrief's page again; one
+   corrected in SkyDemon, for another route, or once the points' codes
+   came, does.
 
 ## MSFS's flight plans
 
@@ -1242,15 +1246,13 @@ Guide: [Flight plans for MSFS](flight-plans.md#flight-plans-for-msfs).
    file of several, never over another plan, but as `… (2).pln` and on;
    the same plan again is the file that holds it.
 2. It has the route's rules and level, else its highest leg's, in feet,
-   each point at the altitude of the leg to it, the departure and the
+   each point at the altitude of the leg to it, departure and
    destination at 0 ft.
 3. An aerodrome is the sim's airport by its code, once MSFS gave its
    airports; until then a user waypoint.
-4. Every other point is a user waypoint, also a navaid or waypoint of
-   the sim's, as MSFS 2024 fails a plan with one it can't find, named
+4. Every other point is one, also a navaid or waypoint of the sim's, as MSFS 2024 fails a plan with one it can't find, named
    as in [Which name goes where](names.md#which-name-goes-where).
-5. The names are those of the click, before openAIP's came `VRP01` and
-   the like.
+5. Names are those of the click, before openAIP's came e.g. `VRP01`.
 
 ## Names of the route's points
 

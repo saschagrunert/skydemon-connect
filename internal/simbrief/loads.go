@@ -102,8 +102,7 @@ func cruiseBurn(navlog []apiFix, levelFt int, perUnit float64) float64 {
 
 	for i := range navlog {
 		f := &navlog[i]
-		if !strings.EqualFold(strings.TrimSpace(string(f.Stage)), cruiseStage) ||
-			!f.AltitudeFeet.ok || int(math.Round(f.AltitudeFeet.v)) != levelFt {
+		if cruiseFt(f) != levelFt {
 			continue
 		}
 

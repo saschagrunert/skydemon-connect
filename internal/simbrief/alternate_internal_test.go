@@ -315,7 +315,7 @@ func TestAsRead(t *testing.T) {
 		`"payload":"1e300"}}`)...)
 
 	p, err = DecodePlan(b)
-	if err != nil || len(p.Read) != 800 || !strings.Contains(p.Read, "alternate EDDL") {
+	if err != nil || len(p.Read) != maxRead || !strings.Contains(p.Read, "alternate EDDL") {
 		t.Errorf("long numbers: %d %q, %v", len(p.Read), p.Read, err)
 	}
 
