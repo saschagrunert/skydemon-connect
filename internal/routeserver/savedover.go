@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
 // savedOverText tells the pilot of the route SkyDemon saved over their
@@ -33,6 +35,30 @@ func (s *Server) tellOver(routes []*loaded, path string) {
 
 	for _, r := range routes {
 		r.over, r.SavedOver = plan, fmt.Sprintf(savedOverText, name, plan)
+	}
+}
+
+// tellPlanned has the first of routes, those of the import's file at path,
+// that is the plan's flight tell the SID and the STAR SimBrief planned, see
+// Config.SimBriefPlanned: none of a file saved over the plan, see tellOver.
+func (s *Server) tellPlanned(routes []*loaded, path string) {
+	if s.cfg.SimBriefPlanned == nil {
+		return
+	}
+
+	planned := s.cfg.SimBriefPlanned(path)
+
+	for _, r := range routes {
+		if r.over != "" {
+			return
+		}
+
+		if p := planned(&r.plan); p.SID != "" || p.STAR != "" {
+			procedures := route.Procedures(p)
+			r.Procedures = &procedures
+
+			return
+		}
 	}
 }
 

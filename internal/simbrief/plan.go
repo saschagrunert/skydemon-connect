@@ -131,15 +131,19 @@ func (p *Plan) Name() string {
 const noCode = "ZZZZ"
 
 // Procedures are an IFR plan's SID, with the Runway it starts from, and
-// STAR, with the fix it is joined at, Via: "" for those the plan doesn't
-// tell. A Runway or Via without its procedure is told of none.
+// STAR, with the fix it is joined at, Via, and the ArrivalRunway after it:
+// "" for those the plan doesn't tell. The record keeps them, see recorded.
 type Procedures struct {
-	SID, Runway string
-	STAR, Via   string
+	SID           string `json:"sid,omitempty"`
+	Runway        string `json:"runway,omitempty"`
+	STAR          string `json:"star,omitempty"`
+	Via           string `json:"via,omitempty"`
+	ArrivalRunway string `json:"arrivalRunway,omitempty"`
 }
 
 // String is the procedures as the tray tells them, e.g. "SID LAVAA5
-// (runway 10R), STAR HELNS5 via SEA": "" for none.
+// (runway 10R), STAR HELNS5 via SEA": "" for none. The runway of the arrival
+// is on the EFB app's page only, see Writer.Planned.
 func (p Procedures) String() string {
 	var parts []string
 

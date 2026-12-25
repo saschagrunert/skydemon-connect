@@ -657,6 +657,21 @@
     sender.refreshPage();
   }
 
+  // ROUTE as SimBrief's plan for IFR, imported, of which it is all of the
+  // file.
+  const IMPORTED = Object.assign({}, ROUTE, {
+    routeCount: 1,
+    formRoutes: undefined,
+    vfr: false,
+    procedures: {
+      sid: "TESTA1N",
+      runway: "29",
+      star: "TESTO2B",
+      via: "TESTO",
+      arrivalRunway: "26",
+    },
+  });
+
   // A file of several routes with names as long as they get, and MSFS's
   // airfield missing where one ends.
   const LONG_ROUTES = [
@@ -1012,21 +1027,23 @@
         await sender.importSimBrief();
       },
     },
-    // The plan imported, opened in SkyDemon.
+    // The plan imported, for IFR with a SID and a STAR, opened in SkyDemon.
     "import-saved": {
       widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       async setup(app) {
         const { sender } = app;
-        offered(app);
+        offered(app, IMPORTED);
         const answers = [
           {
             text:
               "Saved SimBrief's plan EDKB-EDFE, made 5 minutes ago, as" +
               " SimBrief.flightplan in SkyDemon's Routes folder: open it in" +
               " SkyDemon. It is now the route the avionics and the EFB app" +
-              " get.\n\nNo aircraft of its registration in SkyDemon: pick the" +
-              " aircraft in SkyDemon.",
+              " get.\n\nSID TESTA1N (runway 29), STAR TESTO2B via TESTO.\nNo" +
+              " aircraft of its registration in SkyDemon: pick the aircraft in" +
+              " SkyDemon.",
+            procedures: "SID TESTA1N (runway 29), STAR TESTO2B via TESTO.",
             opens: true,
           },
           {

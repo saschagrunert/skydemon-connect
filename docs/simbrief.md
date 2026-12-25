@@ -7,6 +7,7 @@ SimBrief, and when, in
 [What SkyDemonConnect exposes](https://github.com/saschagrunert/skydemon-connect/blob/main/SECURITY.md#what-skydemonconnect-exposes).
 
 - [Importing from SimBrief](#importing-from-simbrief), with
+  [the SID and the STAR](#the-sid-and-the-star),
   [new plans by themselves](#new-plans-by-themselves) and
   [checking it is the right plan](#checking-it-is-the-right-plan)
 - [Planning in SimBrief](#planning-in-simbrief)
@@ -31,14 +32,15 @@ IFR, to fly with SkyDemon.
 with SkyDemon: if it isn't, right-click one in Explorer, choose **Open
 with** and SkyDemon, for always, then import again.
 
-The route has SimBrief's points, without those of the SID and the STAR,
-which the avionics add; its altitude and rules; your SkyDemon aircraft
-of SimBrief's registration, with a cruise profile; SimBrief's block
-fuel, payload and off-block time. Of several aircraft of that
-registration and type, it takes the one whose maximum takeoff weight
-fits that of the airframe you saved in SimBrief. SimBrief's alternate is
-set as the route's alternate in SkyDemon. Where the fuel and payload are
-too heavy for your SkyDemon aircraft, the text says so: change the load.
+The route has SimBrief's points, without those of the
+[SID and the STAR](#the-sid-and-the-star), which the avionics add; its
+altitude and rules; your SkyDemon aircraft of SimBrief's registration,
+with a cruise profile; SimBrief's block fuel, payload and off-block
+time. Of several aircraft of that registration and type, it takes the
+one whose maximum takeoff weight fits that of the airframe you saved in
+SimBrief. SimBrief's alternate is set as the route's alternate in
+SkyDemon. Where the fuel and payload are too heavy for your SkyDemon
+aircraft, the text says so: change the load.
 
 To file such a plan on VATSIM, use SimBrief's own prefile: the imported
 route has no airways, SID or STAR, so **File on VATSIM** would file DCT
@@ -58,6 +60,30 @@ notification, or without MSFS a balloon: close it, then import again.
 
 The exact rules: [SimBrief's import](rules.md#simbriefs-import) and
 [SimBrief's files](rules.md#simbriefs-files).
+
+### The SID and the STAR
+
+You load the SID and the STAR in the avionics. Those SimBrief planned for
+an IFR flight are on the EFB app's page **Plan**, below the route's
+distance and time, each with its runway, under `SimBrief planned`, e.g.
+`SID LAVAA5 · runway 10R` and `STAR HELNS5 via SEA · runway 16L`: SEA is
+where the STAR starts. Where the plan names only one of the two, the
+other's line is its runway, e.g. `Arrival runway 16L`.
+
+They are SimBrief's plan, not a clearance: ATC or the ATIS may give you
+others. They stay as you change the route in SkyDemon, as long as it
+flies IFR from the same start to the same destination, also after
+SkyDemonConnect starts anew; a plan saved under another name doesn't have
+them. A plan imported with an earlier version shows them once you import
+it again.
+
+If you plan the flight anew and SkyDemon saves the older plan, still
+open, over the new one, the page shows none: import again. It tells the
+older plan by the points only one of the two has, so it also shows none
+once you swap the new plan's own points for one only the older one has,
+or, where the new plan only leaves points out, put all of them back.
+Where the new plan only adds points to the older one's, or has the same,
+it shows the new plan's.
 
 ### New plans by themselves
 

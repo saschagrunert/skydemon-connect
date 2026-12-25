@@ -64,7 +64,12 @@ const DONE = fs.readFileSync(
   path.join(__dirname, "testdata", "import.golden.json"),
   "utf8",
 );
-const DONE_TEXT = JSON.parse(DONE).text;
+// What the page says of it: without the SID and the STAR, which it has with
+// the route.
+const DONE_TEXT = JSON.parse(DONE).text.replace(
+  "SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.\n",
+  "",
+);
 
 /** A Sender asking net, whose polls asked for at once count in polled. */
 function sender(net, token) {
@@ -101,7 +106,10 @@ test("Import latest SimBrief plan: says it imports, then what SkyDemonConnect sa
   assert.equal(init.method, "POST");
   assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
   assert.equal(init.body, undefined);
-  // The tray's text, as SkyDemonConnect says it.
+  // The tray's text, as SkyDemonConnect says it, but for the SID and the
+  // STAR.
+  assert.match(JSON.parse(DONE).text, /\n\nSID .*\n/);
+  assert.doesNotMatch(DONE_TEXT, /SID/);
   assert.equal(s.importStatus.get(), DONE_TEXT);
   // A warning first, on a line of its own.
   assert.equal(s.importMark.get(), "warn");
@@ -604,6 +612,16 @@ test("view: a plan imported on a line for each thing: that it may not be the one
     line.innerHTML,
     sdcItem("ok", "Saved") + dim("Fuel &lt;a&gt;") + dim("Cruise"),
   );
+  // The SID alone below it: nothing is left there.
+  net.fetch = () =>
+    Promise.resolve(
+      response(
+        200,
+        JSON.stringify({ text: "Saved\n\nSID A1B.", procedures: "SID A1B." }),
+      ),
+    );
+  await s.importSimBrief();
+  assert.equal(line.innerHTML, sdcItem("ok", "Saved"));
 });
 
 test("Open in SkyDemon: offered with a plan saved that SkyDemonConnect can open, on the ground only, opens it, and says so below its button", async () => {

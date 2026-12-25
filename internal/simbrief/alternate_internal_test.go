@@ -249,7 +249,7 @@ func TestAsRead(t *testing.T) {
 		"initial_altitude 33000 ft, atc level -, trans_alt 18000 ft, cruise_tas 448 kt; ",
 		"time_generated 2026-11-18 11Z; ",
 		"sched_out 1795003000, sched_off 1795003600 (2026-11-18 11:56Z); ",
-		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA; ",
+		"SID ALPHA2 runway 16R, STAR DELTA3 via DELTA runway 21; ",
 		"alternate KCCC, cruise_altitude 9000 ft; ",
 	} {
 		if !strings.Contains(p.Read, want) {
@@ -286,7 +286,7 @@ func TestAsRead(t *testing.T) {
 			"payload - (in units)",
 		"sched_out -, sched_off -; ",
 		"initial_altitude 3500 ft, atc level A035, trans_alt - ft, cruise_tas - kt",
-		"SID - runway -, STAR - via -",
+		"SID - runway -, STAR - via - runway -",
 		"alternate EDDL, cruise_altitude - ft, left out: alternate EDDL: no valid position",
 	} {
 		if !strings.Contains(p.Read, want) {

@@ -1083,8 +1083,9 @@ The EFB app shows most of them too.
   `The alternate EDDL is left out: no valid position.`,
   `It is now the route the avionics and the EFB app get.`
 
-  Open it in SkyDemon and check what it names.
-  [Why](rules.md#simbriefs-import)
+  Open it in SkyDemon and check what it names. The SID and the STAR are
+  [with the route](simbrief.md#the-sid-and-the-star) on the EFB app's page
+  **Plan**, not in this text there. [Why](rules.md#simbriefs-import)
 
 - `Check it is the plan you want: …`, e.g.
   `the aircraft is on the ground 42 NM from EDDK, its departure`

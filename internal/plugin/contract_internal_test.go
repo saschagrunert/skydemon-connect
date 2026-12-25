@@ -895,6 +895,7 @@ func TestServerTypes(t *testing.T) {
 		"ServerWanted":      reflect.TypeFor[route.Wanted](),
 		"ServerNotice":      reflect.TypeFor[route.Notice](),
 		"ServerAlternate":   reflect.TypeFor[route.Alternate](),
+		"ServerProcedures":  reflect.TypeFor[route.Procedures](),
 		"ServerFormRoute":   reflect.TypeFor[route.FormRoute](),
 		"SimAircraft":       reflect.TypeFor[aircraft.Sim](),
 		"SimTank":           reflect.TypeFor[aircraft.SimTank](),

@@ -30,6 +30,10 @@ func TestDecodeOFPProcedures(t *testing.T) {
 		t.Errorf("procedures %q", got)
 	}
 
+	if got := p.Procedures.ArrivalRunway; got != "21" {
+		t.Errorf("the arrival's runway %q", got)
+	}
+
 	p, err = DecodePlan(bytes.Replace(b, []byte(`"flight_rules": "I"`),
 		[]byte(`"flight_rules": "V"`), 1))
 	if err != nil {

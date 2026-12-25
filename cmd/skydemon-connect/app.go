@@ -384,6 +384,7 @@ func simbriefOf(
 	links.server.importer, links.server.answer = imports.ForEFB, imports.AnswerEFB
 	links.server.sent = imports.NoteSent
 	links.server.openPlan, links.server.over = imports.OpenEFB, imports.SavedOver
+	links.server.planned = imports.Planned
 
 	return imports
 }

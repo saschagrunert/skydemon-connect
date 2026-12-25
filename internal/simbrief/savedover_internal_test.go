@@ -259,6 +259,31 @@ func TestSavedOverInARow(t *testing.T) {
 	check("too many plans since", "")
 }
 
+// A flight planned anew by the same way, however often, leaves the routes of
+// before it told of: only other routes take their places in the record.
+func TestSavedOverPlannedAnew(t *testing.T) {
+	t.Parallel()
+
+	env := newOverEnv(t)
+	env.saves(fileOf("AB"))
+
+	for i := range maxFormers + 1 {
+		p := overPlan("CED")
+		p.Generated = p.Generated.Add(time.Duration(i) * time.Hour)
+
+		err := env.writer.Save(env.dir, p, nil, env.record, testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	env.saves(saved(fileOf("AB")))
+
+	if got := env.writer.SavedOver(env.path, env.record); got != "EDXC-EDXD" {
+		t.Errorf("told of %q", got)
+	}
+}
+
 // placeAt is the aerodrome of overPlan at place.
 func placeAt(place string) *flightplan.Point {
 	pt := overPlan(place).Points[0]

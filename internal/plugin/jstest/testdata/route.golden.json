@@ -95,6 +95,13 @@
   "alternates": ["EDLN", "EDDL"],
   "noAirfield": "MSFS has no airfield at the destination, the nearest is EDLN, 4.2 NM",
   "savedOver": "SkyDemon saved EDDK-EDLN over your SimBrief plan EDDK-EDLE. Close it in SkyDemon, then import again.",
+  "procedures": {
+    "sid": "LAVAA5",
+    "runway": "10R",
+    "star": "HELNS5",
+    "via": "SEA",
+    "arrivalRunway": "16L"
+  },
   "formRoutes": [
     {
       "number": 1,

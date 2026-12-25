@@ -28,6 +28,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/weatherpost"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // Addr is where the plugin asks: the loopback only, never the network.
@@ -234,6 +235,11 @@ type Config struct {
 	// at path over which SkyDemon saved a route of before, "" for none,
 	// see simbriefimport.Import.SavedOver; nil for never.
 	SimBriefOver func(path string) string
+	// SimBriefPlanned gives the SID and the STAR of the SimBrief plan
+	// imported into the file at path for a route of it, none for one that
+	// isn't the plan's flight, see simbriefimport.Import.Planned; nil for
+	// never.
+	SimBriefPlanned func(path string) func(r *flightplan.Route) simbrief.Procedures
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
 	// one fetched last, gives its weights in pounds: SimBrief's dispatch
 	// page then gets the route's fuel and baggage in pounds, else in kg,

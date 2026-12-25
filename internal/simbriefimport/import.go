@@ -260,6 +260,12 @@ func (s *Import) SavedOver(path string) string {
 	return s.writer.SavedOver(path, RecordFile(s.appDir))
 }
 
+// Planned gives the SID and the STAR SimBrief planned for a route of the
+// file at path, see simbrief.Writer.Planned: for the route server.
+func (s *Import) Planned(path string) func(r *flightplan.Route) simbrief.Procedures {
+	return s.writer.Planned(path, RecordFile(s.appDir))
+}
+
 // Close imports nothing more, ends the import running, and returns once
 // it ended.
 func (s *Import) Close() {
@@ -280,8 +286,8 @@ func (s *Import) Close() {
 // folders, see efbText.
 func (s *Import) imported(out outcome) routeserver.Imported {
 	return routeserver.Imported{
-		Text: s.efbText(cmp.Or(out.box, out.text)), Ask: out.ask, Warns: out.warns,
-		Opens: out.opens,
+		Text: s.efbText(cmp.Or(out.box, out.text)), Procedures: out.procedures,
+		Ask: out.ask, Warns: out.warns, Opens: out.opens,
 	}
 }
 
@@ -475,20 +481,22 @@ func (e importError) Error() string { return string(e) }
 
 // outcome is what an import tells: text, an error with isErr; or, with
 // ask, the ID of the question text asks, see ask. box is the text of a
-// plan saved for the tray's box, on lines of their own, see saved, kept
-// what they say of the pilot's changes, see keepChanges, and urgent the
-// one a balloon tells, see urgentNote, "" for none, warns is whether they
-// start with check's warning, and opens whether SkyDemon can open the
-// plan, see canOpen.
+// plan saved for the tray's box, on lines of their own, see saved,
+// procedures its line of the SID and the STAR, "" for none, kept what they
+// say of the pilot's changes, see keepChanges, and urgent the one a balloon
+// tells, see urgentNote, "" for none, warns is whether they start with
+// check's warning, and opens whether SkyDemon can open the plan, see
+// canOpen.
 type outcome struct {
-	text   string
-	box    string
-	kept   string
-	urgent string
-	warns  bool
-	opens  bool
-	isErr  bool
-	ask    string
+	text       string
+	box        string
+	procedures string
+	kept       string
+	urgent     string
+	warns      bool
+	opens      bool
+	isErr      bool
+	ask        string
 }
 
 // nowFile imports, and returns what to tell: where simbrief.FileName
@@ -694,11 +702,21 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 
 	notes = append(notes, alternateText(plan))
 
-	if proc := plan.Procedures.String(); proc != "" {
-		notes = slices.Insert(notes, 0, " "+proc+".")
+	if text := proceduresText(plan); text != "" {
+		notes = slices.Insert(notes, 0, " "+text)
 	}
 
 	return prepared{ref: ref, notes: notes, aircraft: aircraft, urgent: urgent, values: values}
+}
+
+// proceduresText is the note of plan's SID and STAR, "" for none.
+func proceduresText(plan *simbrief.Plan) string {
+	text := plan.Procedures.String()
+	if text == "" {
+		return ""
+	}
+
+	return text + "."
 }
 
 // matchedLog is what the log adds to the aircraft matched for plan,
@@ -821,7 +839,7 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) outcome {
 		filepath.Join(dir, name), p.values, strings.Join(notes, ""))
 
 	out := s.saved(plan, name, notes)
-	out.urgent = p.urgent
+	out.procedures, out.urgent = proceduresText(plan), p.urgent
 
 	return out
 }
