@@ -777,6 +777,56 @@ test("why a flight took longer or shorter: each cause alone, and together as man
   }
 });
 
+test("why a flight with its climb planned took longer or shorter: climbing only by what it took more or less than that", () => {
+  // To 5,500 ft in 11 minutes, for which the cruise needs less than 7.5.
+  const climbing = Object.assign({}, BY, {
+    performance: Object.assign({}, BY.performance, {
+      climbFpm: 500,
+      climbFpmCeiling: 500,
+      climbKias: 70,
+      climbBurn: 30,
+      climbBurnCeiling: 30,
+      ceilingFt: 15000,
+    }),
+  });
+  const CLIMB = at(73.8, 73.8, { "VERTICAL SPEED": 500 });
+  const climbed = (sec, kt) => (p) => {
+    p.fly(sec, CLIMB);
+    flyTo(p, 8, at(kt, kt));
+  };
+  for (const [way, differs, why, before] of [
+    [climbed(660, 110), "0", "", "climb +4 min"],
+    [
+      climbed(660, 95),
+      "+2 min",
+      "slower +2 min",
+      "climb +4 min · slower +2 min",
+    ],
+    [climbed(1100, 110), "+2 min", "climb +2 min", "climb +6 min"],
+    [climbed(0, 110), "\u22124 min", "climb \u22124 min", ""],
+  ]) {
+    const p = split(way, climbing);
+    const [time, cause] = p.text();
+    assert.equal(time.split(" | ")[3], differs);
+    assert.equal(/ min/.test(cause) ? cause : "", why);
+    // As without a climb in the plan.
+    const [, then] = split(way).text();
+    assert.equal(/ min/.test(then) ? then : "", before);
+    const { parts, planned } = p.flown();
+    const { takeoff, landing } = p.tracker.times;
+    const off = landing - takeoff - planned.sec;
+    const sum = parts.wind + parts.way + parts.climb + parts.speed;
+    assert.ok(Math.abs(sum - off) < 1e-6, sum + " s of " + off);
+  }
+  // The same at each point: all of the climb is on the way to the first.
+  const p = split((q) => {
+    q.fly(1100, at(55, 55, { "VERTICAL SPEED": 500 }));
+    flyTo(q, 8, at(110, 110));
+  }, climbing);
+  assert.match(p.largest(), / largest \+5 min, to /);
+  assert.equal(p.points()[2], "climb +5 min");
+});
+
 test("an active pause in the air is told as that: no way flown, whatever the speeds say", () => {
   const run = (sec, set) =>
     split((p) => {

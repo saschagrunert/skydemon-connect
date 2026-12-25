@@ -18,6 +18,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
@@ -106,6 +107,68 @@ func (f Form) leaves() int {
 	return 1
 }
 
+// VATSIM's form has the time of the flight with its climb and descent, also
+// without an alternate it is too long for, and tells its fillings apart by
+// it. SimBrief works out its own.
+func TestFilledEET(t *testing.T) {
+	t.Parallel()
+
+	r := testRoute(t)
+	perf := route.Performance{
+		TrueAirspeed: true, Entries: []route.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}},
+	}
+	r.Plan.Performance = &flightplan.Performance{Performance: perf}
+
+	eet := func(form Form) string {
+		u, plan, _, err := form.filled(r, nil, time.Now(), simbriefFill{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if form == SimBrief && plan.EET != 0 {
+			t.Errorf("SimBrief's: %v", plan.EET)
+		}
+
+		_, value, _ := strings.Cut(u, "&enroute_time=")
+		value, _, _ = strings.Cut(value, "&")
+
+		return value
+	}
+
+	cruise, key := eet(VATSIM), VATSIM.key(r, nil, simbriefFill{})
+	eet(SimBrief)
+
+	perf.ClimbFpm, perf.ClimbKIAS, perf.ClimbBurn = 200, 60, 30
+	r.Plan.Performance.Performance = perf
+
+	if got := eet(VATSIM); cruise != "0048" || got != "0052" ||
+		VATSIM.key(r, nil, simbriefFill{}) == key {
+		t.Errorf("in cruise %s, with a climb %s", cruise, got)
+	}
+
+	// Points on the way until the alternate no longer fits.
+	r.Plan.Alternates = r.Plan.Points[:1]
+
+	for {
+		_, plan, leftOut, err := VATSIM.filled(r, nil, time.Now(), simbriefFill{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(leftOut) > 0 {
+			if plan.Alternate != "" || plan.EET <= 52*time.Minute {
+				t.Errorf("without the alternate %q: %v", plan.Alternate, plan.EET)
+			}
+
+			break
+		}
+
+		p := r.Plan.Points[1]
+		p.Lat += float64(len(r.Plan.Points)) / 60
+		r.Plan.Points = slices.Insert(r.Plan.Points, 1, p)
+	}
+}
+
 // The form's key changes with the points' codes, which come later, but
 // not with names and idents without codes, which the form leaves out:
 // the codes of those are "".
@@ -179,7 +242,7 @@ type testOpener struct {
 func newTestOpener(t *testing.T) *testOpener {
 	t.Helper()
 
-	route := testRoute(t)
+	r := testRoute(t)
 	opener := &testOpener{}
 	opener.Opener = New(&Config{
 		Log: testutil.Log(t),
@@ -204,11 +267,11 @@ func newTestOpener(t *testing.T) *testOpener {
 			case revision == "old":
 				return nil, ErrRouteChanged
 			case number == 0:
-				return route, nil
+				return r, nil
 			case number == 5:
 				opener.stopping.Store(true)
 
-				return route, nil
+				return r, nil
 			case number == 2:
 				return nil, ErrRouteSkipped
 			case number == 3:

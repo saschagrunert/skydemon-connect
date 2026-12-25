@@ -59,15 +59,7 @@ func sumsOf(picked *pick) (*sums, error) {
 		return s, nil
 	}
 
-	legs := make([]leg, len(s.Levels))
-	for i := range legs {
-		legs[i] = leg{
-			NM:        s.NM[i+1] - s.NM[i],
-			LevelFt:   s.Levels[i],
-			FromStart: picked.Route.Route.Points[i+1].LevelAtEnd,
-		}
-	}
-
+	legs := picked.Route.legs(s.Levels)
 	perf := picked.performance()
 	from, dest := elevations(picked.Flight)
 

@@ -113,6 +113,22 @@ func (r *planned) lengths() ([]float64, []float64) {
 	return along, tracks
 }
 
+// legs are the legs of r to fly at levels, see legLevels.
+func (r *planned) legs(levels []int) []leg {
+	along, _ := r.lengths()
+	out := make([]leg, len(levels))
+
+	for i := range out {
+		out[i] = leg{
+			NM:        along[i+1] - along[i],
+			LevelFt:   levels[i],
+			FromStart: r.Route.Points[i+1].LevelAtEnd,
+		}
+	}
+
+	return out
+}
+
 // trackOf is a track as it is shown, from 1 to 360.
 func trackOf(track float64) int {
 	if deg := whole(track); deg > 0 && deg <= position.FullCircle {

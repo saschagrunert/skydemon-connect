@@ -592,7 +592,7 @@
               ? null
               : points
                 ? addedUp(points.map((p) => p.parts))
-                : timeParts(off, on, d.legs.nm, d.legs.sec),
+                : timeParts(off, on, d.legs.legs),
           points,
           route: (d || this.details || { route: null }).route,
           lbsPerGallon: this.read("FUEL WEIGHT PER GALLON", "pounds"),
@@ -644,19 +644,16 @@
       const last = d.legs.legs.length;
       let from = off;
       let plan = 0;
-      let nm = 0;
-      let sec = 0;
+      let legs = [];
       d.legs.legs.forEach((leg, j) => {
         plan += leg.sec;
-        nm += leg.nm;
-        sec += leg.sec;
+        legs.push(leg);
         const look = j + 1 === last ? on : at[j + 1] || null;
-        const parts = look && known ? timeParts(from, look, nm, sec) : null;
+        const parts = look && known ? timeParts(from, look, legs) : null;
         out.push(point(leg.to, leg.toName, look, plan, j + 1, parts));
         if (look) {
           from = look;
-          nm = 0;
-          sec = 0;
+          legs = [];
         }
       });
       return out;
@@ -787,34 +784,38 @@
   }
 
   /**
-   * Why the way from a to b, planned as nm in sec seconds, took longer or
-   * shorter, see TimeParts: in still air, on the way planned and at its
-   * speed, the plan has no climb in it either. wind is what the wind cost
-   * on the way flown, way what that is longer, climb what climbing at less
-   * than the speed planned cost, paused the time in an active pause, and
-   * speed what that at any other time did: together they are the
-   * difference. null for a way of no length or time.
+   * Why the way from a to b, planned as legs, see legsOf, took longer or
+   * shorter, see TimeParts: wind is what the wind cost on the way flown, way
+   * what that is longer, both at the speed of the cruise planned, climb what
+   * climbing cost over that speed, less what it was planned to, paused the
+   * time in an active pause, and speed what the rest did: together they are
+   * the difference. null for a way of no length or time.
    * @param {Look} a
    * @param {Look} b
-   * @param {number} nm
-   * @param {number | null} sec
+   * @param {RouteDetails["legs"]["legs"]} legs
    * @returns {TimeParts | null}
    */
-  function timeParts(a, b, nm, sec) {
-    if (sec === null || !(sec > 0) || !(nm > 0)) {
+  function timeParts(a, b, legs) {
+    const sum = (/** @type {"nm" | "sec" | "cruiseSec" | "climbSec"} */ k) =>
+      legs.reduce((all, leg) => all + (leg[k] || 0), 0);
+    const nm = sum("nm");
+    const cruise = sum("cruiseSec");
+    if (legs.some((l) => l.sec === null) || !(cruise > 0) || !(nm > 0)) {
       return null;
     }
-    const each = sec / nm;
+    const each = cruise / nm;
     const way = b.nm - a.nm;
     const air = b.air - a.air;
     const climbSec = b.climbSec - a.climbSec;
     const climbAir = b.climbAir - a.climbAir;
     const paused = b.pausedSec - a.pausedSec;
+    const climb = climbSec - climbAir * each - sum("climbSec");
+    const rest = b.sec - a.sec - paused - (air - nm) * each - climb;
     return {
       wind: (air - way) * each,
       way: (way - nm) * each,
-      climb: climbSec - climbAir * each,
-      speed: b.sec - a.sec - climbSec - paused - (air - climbAir) * each,
+      climb,
+      speed: rest - sum("sec"),
       paused,
     };
   }

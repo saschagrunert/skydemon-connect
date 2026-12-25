@@ -45,7 +45,7 @@ alt="The EFB app's page Plan on the tablet, 936 px wide: the tabs Plan,
 Cockpit and Flight; the status line Not sent: a new route, saved during
 the flight. Tap Send to avionics to replace the flight plan; the route
 EDKB-EDFE with its distance, time and altitude, its alternate, EDFZ, 19 NM
-on, with 111.2 L left there, the two routes of a round trip to pick, 1
+on, with 109.0 L left there, the two routes of a round trip to pick, 1
 EDKB-EDFE and 2 EDFE-EDKB, below them Send to avionics in blue, File on
 VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with Load
 fuel and payload; and Another plan with Import latest SimBrief plan">
@@ -101,13 +101,14 @@ connected, if you flew with it here the last time.
 
 ### Plan
 
-- **The route:** its name and places, distance, time in still air and
-  level; its alternate, how far that is from the destination and the fuel
-  planned to be left there, in amber and red as on the page
-  [Flight](#flight). The line below them says which route of its file it
-  is, the aircraft and the rules; tapped, also the cruise profile. In
-  amber where MSFS has no airfield at its start, destination or alternate,
-  and the nearest one, or where SkyDemon
+- **The route:** its name and places, distance, time in still air with
+  climb and descent, and level; its alternate, how far that is from the
+  destination and the fuel planned to be left there if you climb again
+  and fly on to it, in amber and red as on the page [Flight](#flight).
+  The line below them says which route of its file it is, the aircraft
+  and the rules; tapped, also the cruise, climb and descent planned
+  with. In amber where MSFS has no airfield at its start, destination or
+  alternate, and the nearest one, or where SkyDemon
   [saved an old route over a SimBrief plan](simbrief.md#importing-from-simbrief);
   a notification tells you each once, also before you start MSFS.
 - **File on VATSIM** and **Plan in SimBrief** open their form in the PC's
@@ -126,8 +127,8 @@ connected, if you flew with it here the last time.
 
 <img src="images/efb/plan-expanded-936.png" width="420"
 alt="The page Plan with two lines tapped: below the route's line the
-cruise profile; below the fuel and payload each load with the station it
-goes onto, and the endurance">
+cruise, climb and descent planned with; below the fuel and payload each
+load with the station it goes onto, and the endurance">
 
 The route's line and **Tanks and seats** tapped.
 
@@ -191,7 +192,7 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   `Less than 30 min of usable fuel left there`, by the burn SkyDemon
   plans, in red with `No usable fuel left there`; and below that the
   route's alternate, how far on it is from there and the fuel left if you
-  fly on to it as in the cruise, in amber and red alike. After the landing,
+  climb again and fly on to it, in amber and red alike. After the landing,
   [the flight summed up](#the-flight-summed-up) instead and the next
   route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
@@ -210,8 +211,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 <img src="images/efb/landed-936.png" width="420"
 alt="The page Flight after the landing: Landed at EDFE, 15:34Z; a table
 of the flight time, fuel used, distance, cruise and fuel burn, flown,
-planned and their difference, 9 minutes more for the headwind, a longer
-way and the climb; the block time and the touchdown; the block times;
+planned and their difference, 8 minutes more for the headwind, a longer
+way and a slower airspeed; the block time and the touchdown; the block times;
 Next: EDFE-EDKB, route 2 of 2, with its distance, time and fuel, and to
 set the parking brake and stop the engine; its pilot log">
 
@@ -225,14 +226,28 @@ fuel planned to remain. **ft** is the leg's altitude, not the one the
 G1000 crosses the point at, see [Altitudes](rules.md#altitudes). Tap a
 point for the leg's true airspeed, time and fuel, and the point's
 position, or its elevation and its
-[frequencies to tune](#tap-a-frequency).
+[frequencies to tune](#tap-a-frequency). Times planned and to go are in
+minutes, from an hour on as `1:05 h`, times flown as in a logbook,
+`0:42`.
+
+The time and the fuel planned are of the climb from the departure's
+elevation, the cruise, and the descent to 1,000 ft above the destination,
+as your aircraft in SkyDemon does them. So check its climb and descent
+there, not only its cruise: the fuel left hangs on them. Each counts only
+with a rate, a speed and a burn. Without one of these, that way is
+counted as cruise: without the climb's, the flight takes more time and
+fuel. The page [Plan](#plan) says below the route's line, tapped, which
+speed or burn is missing. A minute or two more than planned at the end is
+normal: the last 1,000 ft and the landing aren't in the plan.
 
 In flight, as SkyDemon saves no winds with a route, the page estimates
 from the aircraft, with MSFS's wind there now for all legs ahead: for
 each point ahead its ETA, the time to go, e.g. `9:24 min` to the next
 one, `16 min` or `1:05 h` to those after it, and, above the fuel
-planned, the fuel left there. Two or more points passed fold into one
-row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the
+planned, the fuel left there. Level off below the altitude planned, e.g.
+below an airspace, and the climb to it counts ever less, for about 5
+minutes: the ETAs change by as much. Two or more points passed fold into
+one row, e.g. **3 points passed, SGB 15:01Z**: tap it for each, with the
 time it was passed and the takeoff as ATD. A point you have open stays
 as you pass it, with those after it, and closes at the next; after the
 landing all show. The log goes on leg by leg as you pass the points,
@@ -328,12 +343,13 @@ by the route from its start to its destination, it compares:
 
 - **Flight time**, flown and planned, and below it what made the
   difference, from 2 minutes on, e.g. `headwind +4 min · longer way +3 min`.
-  The plan is in still air, without a climb, and straight from point to
-  point. So `headwind` is what the wind cost you, `tailwind` what it
-  gave, `longer way` the miles you flew beside the plan's, `climb` the
-  slower speed as you climbed, `paused` an active pause, in which the
-  sim's clock runs on, and `slower` or `faster` your airspeed against the
-  plan's for the rest.
+  The plan is in still air and straight from point to point, with
+  [the climb and the descent](#the-pilot-log) in it.
+  So `headwind` is what the wind cost you, `tailwind` what it gave,
+  `longer way` the miles you flew beside the plan's, `climb` what
+  climbing took more or less than planned, `paused` an active pause, in
+  which the sim's clock runs on, and `slower` or `faster` your airspeed
+  against the plan's for the rest, with the last 1,000 ft.
 - **Fuel used**, from the engine start on, still counting until the
   engines stop. The fuel planned has the taxi fuel in it, which the pilot
   log's total hasn't. There is none where you added fuel in between.
@@ -579,7 +595,10 @@ routes on.
    folder.
 3. Open SkyDemon, and check and complete the aircraft in its aircraft
    setup, from the handbook, before you plan with it: above all the
-   lever arms and the envelope, which MSFS doesn't know.
+   lever arms and the envelope, which MSFS doesn't know, and its climb
+   and descent. Those are made up, as of a light piston aircraft, and
+   count in the time and the fuel planned: far too much for a turboprop
+   or a jet.
 
 Fly the aircraft first, and its cruise is the one
 [measured in your flights](#the-flight-summed-up), as the page says,

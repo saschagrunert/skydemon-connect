@@ -267,18 +267,29 @@
   // How quickly the wind, the true airspeed and the fuel flow the legs
   // ahead are by follow the aircraft's, per second: slower than the ground
   // speed does, as gusts would move the time at the destination to and fro.
-  // That airspeed and flow are the cruise's once the aircraft flew level
-  // for LEVEL_S seconds, longer than on a downwind, its airspeed at most
-  // GAINS_SPEED of that smoothed one, as it gains speed for minutes after a
-  // climb: see Tracker.lookAtAir. MOVED_FT from there, more than a pilot
-  // strays from an altitude, it climbed on or descended, and the way on
-  // isn't flown at less than SLOW of the airspeed planned: see
-  // Tracker.cruiseTo.
+  // For the times all in cruise, that airspeed and flow are the cruise's
+  // once the aircraft flew level for LEVEL_S seconds, longer than on a
+  // downwind, its airspeed at most GAINS_SPEED of that smoothed one, as it
+  // gains speed for minutes after a climb: see Tracker.lookAtAir. MOVED_FT
+  // from there, more than a pilot strays from an altitude, it climbed on or
+  // descended, and the way on isn't flown at less than SLOW of the airspeed
+  // planned: see Tracker.cruiseTo, and lookAtCruise, which takes such a one
+  // for the cruise after LEVEL_S seconds, until the next climb.
   const AIR_SMOOTHING = 0.02;
   const LEVEL_S = 180;
   const GAINS_SPEED = 1.01;
   const MOVED_FT = 300;
   const SLOW = 0.8;
+  // How quickly, in seconds, the way ahead is counted as by an aircraft that
+  // climbs or descends, longer than most bumps take, and after that as by
+  // one in level flight, which has its cruise's airspeed and fuel flow only
+  // minutes after a climb. For a knot of airspeed gained a second it could
+  // climb GAINED_FT feet a minute instead, for each knot it flies at: a knot
+  // squared is 1.688 ft/s squared, by the earth's 32.17 ft/s2, times 60. See
+  // Tracker.lookAtSlopes.
+  const RISES_S = 30;
+  const FALLS_S = 120;
+  const GAINED_FT = 5.3;
   // The avionics count as off again on the page after this long without
   // power: a starter pulls their bus down for seconds. See SetupSteps.
   const AVIONICS_OFF_MS = 10000;
@@ -292,8 +303,9 @@
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
   // and which a climb of CLIMB_FPM or more counts back, until there is
   // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
-  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it doesn't climb
-  // at all, see Tracker.ahead.
+  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it neither climbs
+  // nor descends, from CLIMB_FPM on it does, and between the two in part:
+  // see climbShare.
   const RESERVE_MIN = 30;
   const CLIMB_FPM = 150;
   const LEVEL_FPM = 50;
@@ -345,6 +357,12 @@
   // the usual 2 % per 1000 ft, as for VATSIM's form, which
   // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
+  // A flight is counted down to CLEAR_FT above its destination, and
+  // climbs no more below LEAST_FPM. A burn below LEAST_BURN is none: see
+  // climb.js, and internal/webplan's flight.go, which has the same.
+  const CLEAR_FT = 1000;
+  const LEAST_FPM = 10;
+  const LEAST_BURN = 0.01;
   // What the EFB app measures of a flight, see Measured. Fuel on board that
   // falls at once by more than FUEL_DROP_GAL and FUEL_DROP_FLOW times what
   // the engines burn meanwhile was taken out, not burnt.

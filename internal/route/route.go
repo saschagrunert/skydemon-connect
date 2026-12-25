@@ -195,13 +195,12 @@ type Performance struct {
 	// file; the profile's own airspeed and burn alone without any.
 	Entries []CruiseEntry `json:"entries"`
 	// ClimbFpm is the rate of climb at sea level, ClimbFpmCeiling at the
-	// ceiling, and so the climb's burns: the plugins don't read the one
-	// at the ceiling.
+	// ceiling, and so the climb's burns.
 	ClimbFpm         float64 `json:"climbFpm"`
 	ClimbFpmCeiling  float64 `json:"climbFpmCeiling"`
 	ClimbKIAS        float64 `json:"climbKias"`
 	ClimbBurn        float64 `json:"climbBurn"`
-	ClimbBurnCeiling float64 `json:"-"`
+	ClimbBurnCeiling float64 `json:"climbBurnCeiling"`
 	// DescentFpm is the rate of descent, positive.
 	DescentFpm  float64 `json:"descentFpm"`
 	DescentKIAS float64 `json:"descentKias"`

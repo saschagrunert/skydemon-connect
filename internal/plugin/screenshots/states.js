@@ -45,6 +45,7 @@
     "PAYLOAD STATION NAME:3": "Rear Passengers",
     "PAYLOAD STATION NAME:4": "Baggage",
     "PAYLOAD STATION WEIGHT:1": 170,
+    "PLANE ALTITUDE": 200,
     "EMPTY WEIGHT": 767 * LBS_PER_KG,
     "MAX GROSS WEIGHT": 1111 * LBS_PER_KG,
     "NUMBER OF ENGINES": 1,
@@ -146,7 +147,10 @@
       ],
       climbFpm: 700,
       climbKias: 75,
+      climbBurn: 44,
       descentFpm: 500,
+      descentKias: 105,
+      descentBurn: 24,
     },
     profile: {
       emptyKg: 767,
@@ -297,6 +301,7 @@
         null,
         (now) =>
           d && sender.planLog.look(d, sender.planText(), sender.tracker, now),
+        d && d.legs,
       );
       sender.measured.tick(sender.tracker, d);
     }
@@ -365,9 +370,9 @@
    * The flight's ticks from the takeoff at the start at 14:45Z at 112 kt
    * on: a minute after it, still near the start, as the app notes the
    * start's time once the aircraft flies; at each point, a second after
-   * it, and each second of the minute up to two thirds of the third leg,
-   * with the fuel burnt at 8.4 gal/h, the track the leg's, as true as the
-   * sim has it.
+   * it, and each second of the 4 minutes up to two thirds of the third leg,
+   * at the leg's altitude, with the fuel burnt at 8.4 gal/h, the track the
+   * leg's, as true as the sim has it.
    */
   function flightSteps(get) {
     const pts = ROUTE.points;
@@ -388,6 +393,7 @@
       "GROUND VELOCITY": kt,
       "AIRSPEED TRUE": 115,
       "PLANE ALT ABOVE GROUND": 3000,
+      "PLANE ALTITUDE": pts[i].levelFt,
       "ENG FUEL FLOW GPH:1": 8.4,
       "FUEL TOTAL QUANTITY": 36.2 - (8.4 * s) / 3600,
     });
@@ -409,7 +415,7 @@
       steps.push(at(between(pts[i], pts[i + 1], 0.01), s + 1, i + 1));
     }
     const leg = (nm(3) / kt) * 3600;
-    for (let t = 60; t >= 0; t--) {
+    for (let t = 240; t >= 0; t--) {
       const f = 2 / 3 - t / leg;
       steps.push(at(between(pts[2], pts[3], f), s + (2 / 3) * leg - t, 3));
     }
@@ -507,6 +513,7 @@
           "VERTICAL SPEED": fpm,
           "PLANE ALT ABOVE GROUND": Math.max(60, alt - 200),
           "INDICATED ALTITUDE": alt,
+          "PLANE ALTITUDE": alt,
         });
       }
     }

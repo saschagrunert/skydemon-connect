@@ -1,10 +1,8 @@
 package webplan
 
 import (
-	"encoding/json/v2"
 	"fmt"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -514,67 +512,5 @@ func TestFlyFromAbove(t *testing.T) {
 
 	if got.Path[1].Phase != PhaseDescent || got.TopFt != 6000 || got.end().Ft != 3500 {
 		t.Errorf("%+v, top %v, end %+v", got.Path[1], got.TopFt, got.end())
-	}
-}
-
-// The legs of a flight in cruise all the way are those of the EFB app's
-// pilot log: testdata/pilotlog.json has the NM, the minutes and the litres
-// that legsOf in internal/plugin/src/efb/legs.js gives for the example's
-// routes, in still air as here. With a climb and a descent they differ.
-func TestFlyPilotLog(t *testing.T) {
-	t.Parallel()
-
-	b, err := os.ReadFile("testdata/pilotlog.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var logs []struct {
-		Route    string       `json:"route"`
-		Aircraft string       `json:"aircraft"`
-		Power    string       `json:"power"`
-		Legs     [][3]float64 `json:"legs"`
-	}
-
-	err = json.Unmarshal(b, &logs)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	planes := goldenPlanes(t)
-
-	for _, log := range logs {
-		r := &planned{Route: exampleRoute(t, log.Route)}
-		along, _ := r.lengths()
-		perf := goldenPerf(planes[log.Aircraft], log.Power)
-		perf.ClimbFpm, perf.DescentFpm = 0, 0
-
-		legs := make([]leg, len(log.Legs))
-		for i := range legs {
-			p := &r.Route.Points[i+1]
-			legs[i] = leg{NM: along[i+1] - along[i], LevelFt: p.LevelFt, FromStart: p.LevelAtEnd}
-		}
-
-		got, err := flyLegs(legs, 197, 384, perf)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		for i, want := range log.Legs {
-			a, b := got.Over[i], got.Over[i+1]
-			for j, v := range []float64{b.NM - a.NM, b.Min - a.Min, b.Fuel - a.Fuel} {
-				if math.Abs(v-want[j]) > 0.0002 {
-					t.Errorf(
-						"%s, %s at %s, leg %d: %v; the pilot log has %v",
-						log.Route,
-						log.Aircraft,
-						log.Power,
-						i+1,
-						v,
-						want[j],
-					)
-				}
-			}
-		}
 	}
 }

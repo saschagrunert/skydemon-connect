@@ -512,7 +512,9 @@
   }
 
   /**
-   * The aircraft's performance planned with, as lines of HTML: "" without.
+   * The aircraft's performance planned with, as lines of HTML, with what
+   * SkyDemon lacks for a climb or a descent to count, see slopeLacks: ""
+   * without.
    * @param {ServerRoute} route
    */
   function profileHtml(route) {
@@ -521,6 +523,10 @@
       return "";
     }
     const lines = [];
+    const lacks = (kias, ...burns) => {
+      const none = slopeLacks(kias, ...burns).join(" and ");
+      return none && ", not counted without " + none;
+    };
 
     const level = plannedLevel(route);
     const cruise = cruiseAt(p, level);
@@ -550,7 +556,8 @@
               " ft)"
             : "") +
           (p.climbKias > 0 ? " at " + Math.round(p.climbKias) + " KIAS" : "") +
-          (p.climbBurn > 0 ? ", " + burnText(p.climbBurn, route) : ""),
+          (p.climbBurn > 0 ? ", " + burnText(p.climbBurn, route) : "") +
+          lacks(p.climbKias, p.climbBurn, p.climbBurnCeiling),
       );
     }
     if (p.descentFpm > 0) {
@@ -561,7 +568,8 @@
           (p.descentKias > 0
             ? " at " + Math.round(p.descentKias) + " KIAS"
             : "") +
-          (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, route) : ""),
+          (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, route) : "") +
+          lacks(p.descentKias, p.descentBurn),
       );
     }
 
@@ -680,8 +688,8 @@
    * The alternate of d's route, see alternatePoint, null without one: its
    * name, its airport's code, else its position, how far it is from the
    * destination, nm, and what of the fuel planned is left there, in the
-   * unit the route shows fuel in, flown on from the destination as a leg
-   * is, see legsOf: null where not known.
+   * unit the route shows fuel in, flown on from the destination in still
+   * air, after a climb, see wayOn: null where not known.
    * @param {RouteDetails} d
    */
   function alternateOf(d) {
@@ -690,13 +698,15 @@
     if (!to) {
       return null;
     }
+    const perf = r.performance;
     const { nm } = rhumbLine(r.points[r.points.length - 1], to);
-    const cruise = cruiseAt(r.performance, to.levelFt);
-    const tas = trueAirspeed(r.performance, cruise, to.levelFt);
+    const way = wayOn(perf, { nm, levelFt: to.levelFt }, d.legs.toFt);
+    const cruise = cruiseAt(perf, way.levelFt);
+    const tas = trueAirspeed(perf, cruise, way.levelFt);
     const left = plannedLeft(d)[r.points.length - 1];
     const fuel =
       left !== null && tas > 0 && cruise.burn > 0
-        ? left - shownAmount((cruise.burn * nm) / tas, r)
+        ? left - shownAmount(way.fuel + (cruise.burn * way.nm) / tas, r)
         : null;
     return { name: to.code || position(to), nm, fuel };
   }

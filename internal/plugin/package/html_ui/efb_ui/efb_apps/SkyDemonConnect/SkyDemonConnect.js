@@ -821,18 +821,29 @@
   // How quickly the wind, the true airspeed and the fuel flow the legs
   // ahead are by follow the aircraft's, per second: slower than the ground
   // speed does, as gusts would move the time at the destination to and fro.
-  // That airspeed and flow are the cruise's once the aircraft flew level
-  // for LEVEL_S seconds, longer than on a downwind, its airspeed at most
-  // GAINS_SPEED of that smoothed one, as it gains speed for minutes after a
-  // climb: see Tracker.lookAtAir. MOVED_FT from there, more than a pilot
-  // strays from an altitude, it climbed on or descended, and the way on
-  // isn't flown at less than SLOW of the airspeed planned: see
-  // Tracker.cruiseTo.
+  // For the times all in cruise, that airspeed and flow are the cruise's
+  // once the aircraft flew level for LEVEL_S seconds, longer than on a
+  // downwind, its airspeed at most GAINS_SPEED of that smoothed one, as it
+  // gains speed for minutes after a climb: see Tracker.lookAtAir. MOVED_FT
+  // from there, more than a pilot strays from an altitude, it climbed on or
+  // descended, and the way on isn't flown at less than SLOW of the airspeed
+  // planned: see Tracker.cruiseTo, and lookAtCruise, which takes such a one
+  // for the cruise after LEVEL_S seconds, until the next climb.
   const AIR_SMOOTHING = 0.02;
   const LEVEL_S = 180;
   const GAINS_SPEED = 1.01;
   const MOVED_FT = 300;
   const SLOW = 0.8;
+  // How quickly, in seconds, the way ahead is counted as by an aircraft that
+  // climbs or descends, longer than most bumps take, and after that as by
+  // one in level flight, which has its cruise's airspeed and fuel flow only
+  // minutes after a climb. For a knot of airspeed gained a second it could
+  // climb GAINED_FT feet a minute instead, for each knot it flies at: a knot
+  // squared is 1.688 ft/s squared, by the earth's 32.17 ft/s2, times 60. See
+  // Tracker.lookAtSlopes.
+  const RISES_S = 30;
+  const FALLS_S = 120;
+  const GAINED_FT = 5.3;
   // The avionics count as off again on the page after this long without
   // power: a starter pulls their bus down for seconds. See SetupSteps.
   const AVIONICS_OFF_MS = 10000;
@@ -846,8 +857,9 @@
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
   // and which a climb of CLIMB_FPM or more counts back, until there is
   // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
-  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it doesn't climb
-  // at all, see Tracker.ahead.
+  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it neither climbs
+  // nor descends, from CLIMB_FPM on it does, and between the two in part:
+  // see climbShare.
   const RESERVE_MIN = 30;
   const CLIMB_FPM = 150;
   const LEVEL_FPM = 50;
@@ -899,6 +911,12 @@
   // the usual 2 % per 1000 ft, as for VATSIM's form, which
   // contract.test.js checks.
   const TAS_PER_FOOT = 0.02 / 1000;
+  // A flight is counted down to CLEAR_FT above its destination, and
+  // climbs no more below LEAST_FPM. A burn below LEAST_BURN is none: see
+  // climb.js, and internal/webplan's flight.go, which has the same.
+  const CLEAR_FT = 1000;
+  const LEAST_FPM = 10;
+  const LEAST_BURN = 0.01;
   // What the EFB app measures of a flight, see Measured. Fuel on board that
   // falls at once by more than FUEL_DROP_GAL and FUEL_DROP_FLOW times what
   // the engines burn meanwhile was taken out, not burnt.
@@ -12284,11 +12302,286 @@
   }
   // ---- end shared: arrival ----
 
+  // The climb and the descent, counted here for all the page plans and
+  // estimates, as internal/webplan's flight.go counts them for the planner's
+  // page: its testdata/pilotlog.json holds both to each other. One
+  // difference stays, up to about 4 minutes and 4 L in a small aircraft:
+  // before a leg planned higher than it can be there and still get down in
+  // time, the planner climbs earlier and turns down before the leg.
+
+  /**
+   * What changing the altitude takes: the way over ground, nm, seconds and
+   * fuel, in the route's unit.
+   * @typedef {{ nm: number, sec: number, fuel: number }} Change
+   */
+
+  /** @type {Change} */
+  const NO_CHANGE = { nm: 0, sec: 0, fuel: 0 };
+
+  /**
+   * An aircraft's climb and descent: up and down say what they take between
+   * a lower altitude and a higher one through the air, nothing where SkyDemon
+   * has no figures of it, and climbs whether it has any of the climb. topFt
+   * is the highest it climbs to: flown higher all the same, the climb from
+   * there on takes nothing, as SkyDemon has no rate of it.
+   * @typedef {{ climbs: boolean, topFt: number, up: (lowFt: number, highFt: number) => Change, down: (lowFt: number, highFt: number) => Change }} Slopes
+   */
+
+  /**
+   * A climb or a descent, see Slopes: rate and burn, each at sea level and
+   * what it gains a foot, change evenly, so both are, on average, those of
+   * the altitude of the average rate.
+   * @param {number[]} rate
+   * @param {number} kias
+   * @param {number[]} burn
+   * @returns {Slopes["up"]}
+   */
+  function slope([fpm, fpmGain], kias, [burn, burnGain]) {
+    return (lowFt, highFt) => {
+      const low = fpm + fpmGain * lowFt;
+      const high = fpm + fpmGain * highFt;
+      const feet = highFt - lowFt;
+      // The logarithm tells nothing of rates that are as good as one.
+      const even = Math.abs(high - low) < 1e-6 * low;
+      const min = even ? feet / low : Math.log(high / low) / fpmGain;
+      const ft = even ? (lowFt + highFt) / 2 : (feet / min - fpm) / fpmGain;
+      return {
+        nm: (kias * (1 + TAS_PER_FOOT * ft) * min) / 60,
+        sec: min * 60,
+        fuel: ((burn + burnGain * ft) * min) / 60,
+      };
+    };
+  }
+
+  /**
+   * What a climb or a descent with a rate still lacks to count, in words:
+   * its speed, kias, and its burn, one of burns.
+   * @param {number} kias
+   * @param {number[]} burns
+   */
+  function slopeLacks(kias, ...burns) {
+    return [
+      ...(kias >= 1 ? [] : ["a speed"]),
+      ...(burns.some((burn) => burn >= LEAST_BURN) ? [] : ["a burn"]),
+    ];
+  }
+
+  /**
+   * The Slopes of a route's performance, null without figures of a climb or
+   * a descent: a rate and what slopeLacks names. Of the climb's burns at sea
+   * level and at the ceiling one alone counts for both.
+   * @param {ServerPerformance | null | undefined} perf
+   * @returns {Slopes | null}
+   */
+  function slopesOf(perf) {
+    if (!perf) {
+      return null;
+    }
+    const { ceilingFt, climbFpm, climbBurn, climbBurnCeiling } = perf;
+    const { climbKias, descentFpm, descentKias, descentBurn } = perf;
+    const counts = (fpm, kias, ...burns) =>
+      fpm >= LEAST_FPM && slopeLacks(kias, ...burns).length === 0;
+    const by = (atSea, atCeiling) => [
+      atSea,
+      ceilingFt > 0 ? (atCeiling - atSea) / ceilingFt : 0,
+    ];
+    const some = (a, b) => (a >= LEAST_BURN ? a : b);
+    const rate = by(climbFpm, perf.climbFpmCeiling || 0);
+    const burn = by(
+      some(climbBurn, climbBurnCeiling),
+      some(climbBurnCeiling, climbBurn),
+    );
+    const climb = slope(rate, climbKias, burn);
+    const climbs = counts(climbFpm, climbKias, climbBurn, climbBurnCeiling);
+    const descends = counts(descentFpm, descentKias, descentBurn);
+    if (!climbs && !descends) {
+      return null;
+    }
+    const topFt = Math.min(
+      ceilingFt > 0 ? ceilingFt : Infinity,
+      climbs && rate[1] < 0 ? (LEAST_FPM - climbFpm) / rate[1] : Infinity,
+    );
+    return {
+      climbs,
+      topFt,
+      up: (low, high) =>
+        climbs && low < topFt ? climb(low, Math.min(high, topFt)) : NO_CHANGE,
+      down: descends
+        ? slope([descentFpm, 0], descentKias, [descentBurn, 0])
+        : () => NO_CHANGE,
+    };
+  }
+
+  /**
+   * The elevations of a route's ends in feet, 0 where not known.
+   * @typedef {{ fromFt: number, toFt: number }} Fields
+   */
+
+  /** @type {Fields} */
+  const SEA_LEVEL = { fromFt: 0, toFt: 0 };
+
+  /**
+   * The altitudes the legs to a route's points are counted at: one without
+   * keeps the one before, as in the avionics, the first ones have the first
+   * there is, and a route without any has 1,000 ft above the higher field,
+   * rounded up to 500. Without slopes, which would climb to it, one without
+   * is at 0.
+   * @param {Slopes | null} slopes
+   * @param {ServerPoint[]} points
+   * @param {Fields} fields
+   */
+  function levelsOf(slopes, points, { fromFt, toFt }) {
+    const legs = points.slice(1);
+    if (!slopes) {
+      return legs.map((p) => p.levelFt || 0);
+    }
+    const lowest = Math.max(fromFt, toFt, 0) + CLEAR_FT;
+    const first = legs.find((p) => p.levelFt > 0);
+    let level = first ? first.levelFt : Math.ceil(lowest / 500) * 500;
+    return legs.map((p) => (level = p.levelFt || level));
+  }
+
+  /**
+   * The altitude nearest to goal, on the way there from one, that ok holds
+   * for, as it holds for all before it.
+   * @param {number} from
+   * @param {number} goal
+   * @param {(ft: number) => boolean} ok
+   */
+  function farthest(from, goal, ok) {
+    if (ok(goal)) {
+      return goal;
+    }
+    // To less than a foot.
+    for (let i = 0; i < 20; i++) {
+      const middle = (from + goal) / 2;
+      if (ok(middle)) {
+        from = middle;
+      } else {
+        goal = middle;
+      }
+    }
+    return from;
+  }
+
+  /**
+   * What climbing and descending takes on each of legs, up and down, from
+   * the altitude fromFt to finalFt, and the altitude heldFt the rest of the
+   * leg is flown at. A leg is flown at levelFt, at most as high as the
+   * aircraft gets and as lets it get down in time. The change to it begins
+   * at its start with atStart, as SkyDemon says so, see Point.LevelAtEnd,
+   * else it is done before, as far as the leg before is long enough. over is
+   * the ground speed on the leg at a true airspeed: without it, in still
+   * air. A change keeps its time and its fuel in the wind, not its way.
+   * Without slopes nothing changes.
+   * @param {Slopes | null} slopes
+   * @param {{ nm: number, levelFt: number, atStart?: boolean, over?: (kt: number) => number }[]} legs
+   * @param {number} fromFt
+   * @param {number} finalFt
+   */
+  function levelChanges(slopes, legs, fromFt, finalFt) {
+    if (!slopes) {
+      return legs.map((leg) => ({
+        heldFt: leg.levelFt,
+        up: NO_CHANGE,
+        down: NO_CHANGE,
+      }));
+    }
+    const change = (/** @type {typeof legs[number]} */ leg, from, to) => {
+      const c = to > from ? slopes.up(from, to) : slopes.down(to, from);
+      return !leg.over || !(c.sec > 0)
+        ? c
+        : Object.assign({}, c, {
+            nm: (leg.over((c.nm / c.sec) * 3600) * c.sec) / 3600,
+          });
+    };
+    const reached = (levelFt, ft) =>
+      Math.min(levelFt, Math.max(ft, slopes.topFt));
+
+    // How high the flight may be at each leg's end, to still get down.
+    const highest = Math.max(fromFt, ...legs.map((l) => l.levelFt));
+    const most = [finalFt];
+    for (const leg of legs.slice(1).reverse()) {
+      const end = most[0];
+      const down = (ft) => change(leg, ft, end).nm <= leg.nm;
+      most.unshift(end < highest ? farthest(end, highest, down) : end);
+    }
+
+    let ft = fromFt;
+    return legs.map((leg, i) => {
+      const from = ft;
+      const next = legs[i + 1] && !legs[i + 1].atStart ? legs[i + 1] : leg;
+      const level = reached(leg.levelFt, from);
+      const end = Math.min(reached(next.levelFt, from), most[i]);
+      const fits = (held) =>
+        change(leg, from, held).nm + change(leg, held, end).nm <= leg.nm;
+      // On the way to the end, or as near to it as the leg's altitude lets.
+      const near = Math.max(
+        Math.min(from, end),
+        Math.min(level, Math.max(from, end)),
+      );
+      const done = fits(near);
+      const held = done
+        ? farthest(near, level, fits)
+        : farthest(from, end, (to) => change(leg, from, to).nm <= leg.nm);
+      ft = done ? end : held;
+      const steps = [
+        [from, held],
+        [held, ft],
+      ];
+      const sum = (/** @type {boolean} */ up) =>
+        steps
+          .filter(([a, b]) => (up ? b > a : b < a))
+          .map(([a, b]) => change(leg, a, b))
+          .reduce(
+            (a, b) => ({
+              nm: a.nm + b.nm,
+              sec: a.sec + b.sec,
+              fuel: a.fuel + b.fuel,
+            }),
+            NO_CHANGE,
+          );
+      return { heldFt: held, up: sum(true), down: sum(false) };
+    });
+  }
+
+  /**
+   * The way on from the 1,000 ft above a destination the descent ends at to
+   * an alternate, nm away: a climb to the alternate's altitude, the cruise
+   * and the descent to where it began, as the alternate's elevation isn't
+   * known, or cruise all the way for one at no higher altitude. nm is the
+   * way in cruise, levelFt its altitude and fuel what the climb and the
+   * descent burn. Without figures of a climb it is cruise all the way too.
+   * @param {ServerPerformance | null | undefined} perf
+   * @param {{ nm: number, levelFt: number, over?: (kt: number) => number }} leg
+   * @param {number} toFt the destination's elevation
+   */
+  function wayOn(perf, leg, toFt) {
+    const slopes = slopesOf(perf);
+    if (!slopes || !slopes.climbs) {
+      return { nm: leg.nm, levelFt: leg.levelFt, fuel: 0 };
+    }
+    const fromFt = toFt + CLEAR_FT;
+    const to = Object.assign({}, leg, {
+      levelFt: Math.max(leg.levelFt, fromFt),
+    });
+    const [{ heldFt, up, down }] = levelChanges(slopes, [to], fromFt, fromFt);
+    return {
+      nm: Math.max(0, leg.nm - up.nm - down.nm),
+      levelFt: heldFt,
+      fuel: up.fuel + down.fuel,
+    };
+  }
+
   /**
    * The legs as the page lists them, with the time and fuel each takes in
-   * still air at the profile's true airspeed, kt, null without, and the
-   * totals: { from, fromName, fromPos, fromInfo, legs, nm, sec, fuel },
-   * the totals' null unless every leg has one, and runways, the
+   * still air, null without: in cruise at the profile's true airspeed, kt,
+   * and in the climb and the descent as far as SkyDemon has figures of
+   * them, see levelChanges. cruiseSec is what all of it would take in
+   * cruise, and climbSec what climbing takes more.
+   * The totals are { from, fromName, fromPos, fromInfo, legs, nm, sec,
+   * fuel }, their time and fuel null unless every leg has one, with the
+   * fields' elevations counted with, see Fields, and runways, the
    * destination's, see runwayEnds. Each point is named by its
    * facility, with what facilityInfo shows of it in fromInfo or toInfo,
    * else by its ident in idents, as the G1000 names its user waypoint,
@@ -12301,32 +12594,56 @@
    * @param {ServerRoute} route
    * @param {any[]} facs
    * @param {(string | null)[] | null} [idents]
+   * @param {Fields} [fields] those of facs without
    */
-  function legsOf(route, facs, idents) {
+  function legsOf(route, facs, idents, fields) {
     const user = (i) => (!facs[i] && idents && idents[i]) || null;
     const name = (i) =>
       facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
     const pos = (i) => (user(i) ? position(route.points[i]) : "");
     const info = (i) => (facs[i] ? facilityInfo(facs[i]) : "");
     const full = (i) => fullName(route.points[i], facs[i]);
+    const { points, performance: perf } = route;
+    const elevation = (i) => (facs[i] && elevationFt(facs[i])) || 0;
+    const { fromFt, toFt } = fields || {
+      fromFt: elevation(0),
+      toFt: elevation(points.length - 1),
+    };
+    const lines = points.slice(1).map((to, i) => rhumbLine(points[i], to));
+    const slopes = slopesOf(perf);
+    const levels = levelsOf(slopes, points, { fromFt, toFt });
+    const changes = levelChanges(
+      slopes,
+      lines.map(({ nm }, i) => ({
+        nm,
+        levelFt: levels[i],
+        atStart: points[i + 1].levelAtEnd,
+      })),
+      fromFt,
+      toFt + CLEAR_FT,
+    );
     const legs = [];
     let nm = 0;
     /** @type {number | null} */
     let sec = 0;
     /** @type {number | null} */
     let fuel = 0;
-    for (let i = 1; i < route.points.length; i++) {
-      const from = route.points[i - 1];
-      const to = route.points[i];
-      const line = rhumbLine(from, to);
+    for (let i = 1; i < points.length; i++) {
+      const from = points[i - 1];
+      const to = points[i];
+      const line = lines[i - 1];
       nm += line.nm;
-      const levelFt = to.levelFt || 0;
-      const cruise = cruiseAt(route.performance, levelFt);
-      const tas = trueAirspeed(route.performance, cruise, levelFt);
-      const legSec = tas > 0 ? (line.nm / tas) * 3600 : null;
+      const tasAt = (levelFt) =>
+        trueAirspeed(perf, cruiseAt(perf, levelFt), levelFt);
+      const { heldFt, up, down } = changes[i - 1];
+      const cruise = cruiseAt(perf, heldFt);
+      const tas = tasAt(heldFt);
+      const inCruise = (way) => (tas > 0 ? (way / tas) * 3600 : null);
+      const level = inCruise(Math.max(0, line.nm - up.nm - down.nm));
+      const legSec = level !== null ? level + up.sec + down.sec : null;
       const legFuel =
-        legSec !== null && cruise.burn > 0
-          ? (cruise.burn * legSec) / 3600
+        level !== null && cruise.burn > 0
+          ? (cruise.burn * level) / 3600 + up.fuel + down.fuel
           : null;
       sec = sec !== null && legSec !== null ? sec + legSec : null;
       fuel = fuel !== null && legFuel !== null ? fuel + legFuel : null;
@@ -12335,13 +12652,15 @@
         toName: full(i),
         toPos: pos(i),
         toInfo: info(i),
-        levelFt,
+        levelFt: to.levelFt || 0,
         flightLevel: !!to.flightLevel,
         track: magnetic(line.track, from.lat, from.lon),
         nm: line.nm,
-        kt: tas,
+        kt: tasAt(levels[i - 1]),
         sec: legSec,
         fuel: legFuel,
+        cruiseSec: inCruise(line.nm),
+        climbSec: up.sec - (inCruise(up.nm) || 0),
       });
     }
     return {
@@ -12353,6 +12672,8 @@
       nm,
       sec: legs.length > 0 ? sec : null,
       fuel: legs.length > 0 ? fuel : null,
+      fromFt,
+      toFt,
       runways: runwayEnds(facs[route.points.length - 1]),
     };
   }
@@ -14554,8 +14875,9 @@
    * route's points keep their names, frequencies and planned fuel, but one
    * that comes before one it was planned after has no planned fuel; the
    * avionics' own have none, nor an altitude: their time before the flight
-   * is by the level of the route's next point. Nor has the destination an
-   * altitude behind an approach's points: the cruise's isn't flown there.
+   * is by the level of the route's next point, changed to where that is. Nor
+   * has the destination an altitude behind an approach's points: the cruise's
+   * isn't flown there.
    * Its route has an ID of its own, which changes with the points alone: the
    * rows opened stay open as the next leg begins.
    * @param {RouteDetails} d
@@ -14597,6 +14919,7 @@
           Object.assign({}, p.at, {
             levelFt: pts[next].levelFt,
             flightLevel: pts[next].flightLevel,
+            levelAtEnd: pts[next].levelAtEnd,
           })
         ),
       );
@@ -14608,10 +14931,17 @@
       points,
       airports,
     });
+    const last = plan.points[plan.points.length - 1];
     const legs = legsOf(
       route,
       points.map(() => null),
       plan.points.map((p) => p.name || null),
+      // It starts at the route's start, see planOf; of another end than the
+      // route's the elevation isn't known.
+      {
+        fromFt: d.legs.fromFt,
+        toFt: last.index === pts.length - 1 ? d.legs.toFt : 0,
+      },
     );
     plan.points.forEach((p, i) => {
       const leg = legs.legs[i - 1];
@@ -15073,6 +15403,13 @@
    */
 
   /**
+   * A leg ahead, see Tracker.ahead: the point it goes to, how far, nm, on
+   * which true track, and over, its ground speed in the wind now at a true
+   * airspeed, 0 for the one now, all in knots.
+   * @typedef {{ point: ServerPoint, nm: number, track: number, over: (tas: number) => number }} LegAhead
+   */
+
+  /**
    * The FIS of openAIP's sector around the aircraft: its frequency, MHz,
    * and its name, e.g. "MUENCHEN INFORMATION", "" without.
    * @typedef {{ mhz: number, name: string }} AreaFis
@@ -15187,8 +15524,11 @@
       /** @type {number} */
       this.pace = 0;
       this.pacedTo = "";
-      // asNow is the fuel left at the destination, in gallons, were all the
-      // way flown as the aircraft flies now: see ahead and lookAtFuel.
+      // asCruise is the fuel left at the destination, in gallons, were all
+      // the way cruise, and asNow were it flown as the aircraft flies now:
+      // see ahead and lookAtFuel.
+      /** @type {number} */
+      this.asCruise = 0;
       /** @type {number} */
       this.asNow = 0;
       // air is the wind, the true airspeed and the fuel flow now, smoothed,
@@ -15198,7 +15538,8 @@
       // seconds it flew level, less those of a climb or a descent, and
       // risen how many feet it climbed since cruise, below 0 descended, at
       // most twice MOVED_FT, so that it soon counts the other way: see
-      // lookAtAir. place is where the aircraft was as of the last tick.
+      // lookAtAir. place is where the aircraft was as of the last tick, and
+      // paused that it is there still.
       /** @type {Air | null} */
       this.air = null;
       /** @type {number | null} */
@@ -15210,6 +15551,33 @@
       /** @type {number} */
       this.risen = 0;
       this.place = "";
+      this.paused = false;
+      // up and down are how much it climbs and descends, from 0 to 1, net how
+      // fast it climbs on balance, in feet a minute, and sunk how much it is
+      // down from the cruise, from 0 to 1: see lookAtSlopes. legFt is the
+      // altitude the leg flown was planned at as of the last tick, see
+      // withFigures. fast and thirst are its true airspeed and its fuel flow
+      // in cruise as a share of those planned, slowFor for how many seconds
+      // it was slower than in one, and forgets for how many more a climb
+      // takes such ones back, see lookAtCruise.
+      /** @type {number} */
+      this.up = 0;
+      /** @type {number} */
+      this.down = 0;
+      /** @type {number} */
+      this.net = 0;
+      /** @type {number} */
+      this.sunk = 0;
+      /** @type {number} */
+      this.legFt = Infinity;
+      /** @type {number} */
+      this.fast = 1;
+      /** @type {number} */
+      this.thirst = 1;
+      /** @type {number} */
+      this.slowFor = 0;
+      /** @type {number} */
+      this.forgets = 0;
     }
 
     /** The block times of the flight, see Blocks. */
@@ -15281,11 +15649,17 @@
       this.kept = false;
       // endFuel is what the page warns of the fuel left at the destination,
       // low, and for how many seconds it was worse, less those of a climb,
-      // worse, and alternateFuel of that at the alternate: see lookAtFuel.
+      // worse, and alternateFuel of that at the alternate, were all the way
+      // cruise; endLeft and alternateLeft are those with the climb and the
+      // descent too: see lookAtFuel.
       /** @type {{ low: LowFuel, worse: number }} */
       this.endFuel = { low: "", worse: 0 };
       /** @type {{ low: LowFuel, worse: number }} */
       this.alternateFuel = { low: "", worse: 0 };
+      /** @type {{ low: LowFuel, worse: number }} */
+      this.endLeft = { low: "", worse: 0 };
+      /** @type {{ low: LowFuel, worse: number }} */
+      this.alternateLeft = { low: "", worse: 0 };
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
       // gpsSeen the next one the leg flown was last looked at by, null
@@ -15321,12 +15695,14 @@
      * moment whether the pilot log is by the avionics' flight plan, see
      * PlanLog.look: log is its details then, null without, and what live
      * tells of the way is of that. The route is followed all the same.
+     * fields are the elevations of the route's ends, see legsOf.
      * @param {ServerRoute | null} route
      * @param {string[] | null} [names]
      * @param {(now: Parameters<PlanLog["look"]>[3]) => FlownLog | null} [look]
+     * @param {Fields} [fields]
      * @returns {{ live: Live | null, times: BlockTimes, log: RouteDetails | null }}
      */
-    tick(route, names, look) {
+    tick(route, names, look, fields = SEA_LEVEL) {
       const read = this.read;
       const zulu = read("E:ZULU TIME", "seconds");
       const gs = read("GROUND VELOCITY", "knots");
@@ -15411,6 +15787,7 @@
       // position, see follow.
       if (following && this.routeId === route.id && this.legIndex !== null) {
         const on = flown ? flown.d.route : route;
+        const ends = flown ? flown.d.legs : fields;
         const leg = flown ? flown.legIndex : this.legIndex;
         live.routeId = on.id;
         live.legIndex = leg;
@@ -15426,21 +15803,29 @@
           );
         }
         if (located && !kept) {
-          live.at = this.ahead(on, zulu, gs, fob, ac, leg);
+          live.at = this.ahead(on, zulu, gs, fob, ac, leg, ends);
         }
         const look = (was, gallons) =>
           this.lookAtFuel(was, gallons, on, live, onGround);
         const there = live.at[on.points.length - 1];
         const left = there ? there.fuel : null;
-        live.low = look(
-          this.endFuel,
-          left !== null ? Math.min(left, this.asNow) : null,
-        );
+        const { asNow, asCruise } = this;
+        const endFuel = left !== null ? Math.min(asCruise, asNow) : null;
+        live.low = worst(look(this.endFuel, endFuel), look(this.endLeft, left));
         const landed = onGround && t.landing !== null;
         const alternate = landed ? null : alternatePoint(on);
         const fuel =
-          alternate && left !== null ? left - this.burnTo(on, alternate) : null;
-        const low = look(this.alternateFuel, fuel);
+          alternate && left !== null
+            ? left - this.burnTo(on, alternate, ends)
+            : null;
+        const alternateFuel =
+          alternate && left !== null
+            ? asCruise - this.burnTo(on, alternate)
+            : null;
+        const low = worst(
+          look(this.alternateFuel, alternateFuel),
+          look(this.alternateLeft, fuel),
+        );
         live.alternate = alternate && there ? { fuel, low } : null;
         // The destination's ATA is the landing near it on the last leg,
         // which the leg flown never moves past, also as the aircraft lands
@@ -15497,12 +15882,14 @@
      * lowFuel, by was, which keeps it: more once that was so for LOW_FUEL_S
      * seconds, which a climb counts back, as its fuel flow and ground
      * speed, taken for all the way ahead, make it far too little; less only
-     * once it is so by LOW_FUEL_CLEAR_MIN too. At the destination it goes by
-     * asNow where that is less than shown, as an aircraft slower than
-     * planned is told so before its cruise is known. Nothing on the ground,
-     * nor with unlimited fuel. Started over by a climb, it would never be
-     * told in waves or flown by hand; paused, it would be in a climb in
-     * steps, too short for the flow and the speed to settle.
+     * once it is so by LOW_FUEL_CLEAR_MIN too. The page shows the worse of
+     * two, see tick: one by asCruise, as the figures of the climb and the
+     * descent are not to make it warn later, and one by the fuel shown. At
+     * the destination the first goes by asNow too, as an aircraft slower
+     * than planned is told so before its cruise is known. Nothing on the
+     * ground, nor with unlimited fuel. Started over by a climb, it would
+     * never be told in waves or flown by hand; paused, it would be in a
+     * climb in steps, too short for the flow and the speed to settle.
      * @param {{ low: LowFuel, worse: number }} was
      * @param {number | null} gallons
      * @param {ServerRoute} route
@@ -15944,11 +16331,11 @@
 
     /**
      * Takes the wind, the true airspeed and the fuel flow now, smoothed,
-     * for the times and the fuel ahead: as the cruise's once the aircraft
-     * flew level for LEVEL_S seconds, which a climb or a descent counts
-     * back and a pause, still at the same ac, leaves as they are. While it
-     * gains speed after a climb, they aren't yet. The cruise's stay until
-     * it lands: see cruiseTo.
+     * for the times and the fuel ahead, and, for those all in cruise, as the
+     * cruise's once the aircraft flew level for LEVEL_S seconds, which a
+     * climb or a descent counts back and a pause, still at the same ac,
+     * leaves as they are. While it gains speed after a climb, they aren't
+     * yet. The cruise's stay until it lands: see cruiseTo.
      * @param {Wind} wind
      * @param {boolean} onGround
      * @param {{ lat: number, lon: number }} ac
@@ -15983,17 +16370,27 @@
           : this.made + FLOW_SMOOTHING * (made - this.made);
 
       const place = ac.lat + "," + ac.lon;
-      const paused = place === this.place;
+      const first = this.place === "";
+      this.paused = place === this.place;
       this.place = place;
       if (onGround) {
         this.levelFor = 0;
         this.risen = 0;
         this.cruise = null;
+        this.up = 1;
+        this.down = 0;
+        this.net = CLIMB_FPM;
+        this.sunk = 0;
+        this.fast = 1;
+        this.thirst = 1;
+        this.slowFor = 0;
+        this.forgets = 0;
         return;
       }
-      if (paused) {
+      if (this.paused) {
         return;
       }
+      this.lookAtSlopes(tas, first);
       const risen = this.risen + this.climb / 60;
       this.risen = Math.max(-2 * MOVED_FT, Math.min(2 * MOVED_FT, risen));
       const step = Math.abs(this.climb) < CLIMB_FPM ? 1 : -1;
@@ -16011,16 +16408,93 @@
     }
 
     /**
-     * What a leg after the one flown is counted by, of the true airspeed
-     * and the fuel flow planned for it, 0 without: the cruise's as last
-     * flown level, see lookAtAir, not a climb's or a circuit's, before that
-     * the ones planned. Climbed on from a level flight at less than SLOW of
-     * the airspeed planned, e.g. below an airspace or in orbits, the ones
-     * planned too, as that was no cruise; descended from the cruise, an
-     * airspeed no higher than now, as a fast aircraft stays slower. Once
-     * the page warns of too little fuel, see lookAtFuel, no planned
-     * airspeed takes the place of a slower one flown, else the fuel shown
-     * would be enough again.
+     * Follows how much the aircraft climbs and descends, up and down: a climb
+     * or a descent counts within RISES_S seconds or so, level flight after it
+     * over FALLS_S. The speed it gains counts as the height it could have
+     * gained instead, as after a climb it isn't in cruise before it has its
+     * airspeed, tas now. Flown by hand, up and down, it does some of both all
+     * the time, but climbs little on balance: net is over FALLS_S. sunk is by
+     * the height it lost since the cruise, 1 from MOVED_FT on, and goes over
+     * FALLS_S too once it is in cruise there, so that nothing jumps. Where
+     * the page starts in the air, first, it is all by the climb or the
+     * descent now.
+     * @param {number} tas
+     * @param {boolean} first
+     */
+    lookAtSlopes(tas, first) {
+      if (first) {
+        this.net = this.read("VERTICAL SPEED", "feet per minute");
+        this.up = climbShare(this.net);
+        this.down = climbShare(-this.net);
+        return;
+      }
+      const { air } = this;
+      const height = air
+        ? GAINED_FT * air.tas * AIR_SMOOTHING * Math.max(0, tas - air.tas)
+        : 0;
+      const follow = (/** @type {number} */ was, /** @type {number} */ fpm) => {
+        const now = climbShare(fpm);
+        return was + (now - was) / (now > was ? RISES_S : FALLS_S);
+      };
+      this.up = follow(this.up, this.climb + height);
+      this.down = follow(this.down, -this.climb);
+      this.net += (this.climb - this.net) / FALLS_S;
+      const sunk = Math.min(1, -this.risen / MOVED_FT);
+      this.sunk = Math.max(0, sunk, this.sunk - this.sunk / FALLS_S);
+    }
+
+    /**
+     * Follows what the aircraft's cruise is of the one planned for route at
+     * ft, where it is, fast and thirst: the less so the more it climbs or
+     * descends, moves, from 0 to 1, and not in a pause. An airspeed below
+     * SLOW of the one planned counts only after LEVEL_S seconds, by net, also
+     * in waves, as half of the way ahead is by fast there. Climbed on by
+     * MOVED_FT from it, also within LEVEL_S seconds of flying faster, it was
+     * no cruise, e.g. orbits, and the ones planned count again, within
+     * RISES_S or so. The fuel flow is the lesser of the smoothed one and the
+     * one now, as the former has the climb's for a while after it.
+     * @param {ServerRoute} route
+     * @param {number} ft
+     * @param {number} moves
+     */
+    lookAtCruise(route, ft, moves) {
+      const { tas, flow } = this.plannedCruise(route, ft);
+      const { air } = this;
+      if (this.paused || !air || !(tas > 0 && flow > 0)) {
+        return;
+      }
+      const slow = air.tas < SLOW * tas;
+      const climbs = climbShare(this.net) > 0.5;
+      const climbed = climbs && this.risen >= MOVED_FT;
+      if (climbed && this.forgets > 0) {
+        this.fast += (1 - this.fast) / RISES_S;
+        this.thirst += (1 - this.thirst) / RISES_S;
+      }
+      if (climbed || !slow) {
+        this.forgets = Math.max(0, this.forgets - 1);
+      }
+      this.slowFor = slow && !climbs ? this.slowFor + 1 : 0;
+      this.forgets = this.slowFor >= LEVEL_S ? LEVEL_S : this.forgets;
+      if (!slow || this.slowFor >= LEVEL_S) {
+        const off = slow ? climbShare(Math.abs(this.net)) : moves;
+        const share = (1 - off) / FALLS_S;
+        this.fast += share * (air.tas / tas - this.fast);
+        const burn = Math.min(this.flow, air.flow);
+        this.thirst += share * (burn / flow - this.thirst);
+      }
+    }
+
+    /**
+     * What a leg after the one flown is counted by where all is cruise, see
+     * inCruise, of the true airspeed and the fuel flow planned for it, 0
+     * without: the cruise's as last flown level, see lookAtAir, not a
+     * climb's or a circuit's, before that the ones planned. Climbed on from
+     * a level flight at less than SLOW of the airspeed planned, e.g. below
+     * an airspace or in orbits, the ones planned too, as that was no cruise;
+     * descended from the cruise, an airspeed no higher than now, as a fast
+     * aircraft stays slower. Once the page warns of too little fuel, see
+     * lookAtFuel, no planned airspeed takes the place of a slower one flown,
+     * else that fuel would be enough again.
      * @param {{ tas: number, flow: number }} planned
      */
     cruiseTo(planned) {
@@ -16054,35 +16528,62 @@
     plannedCruise(route, levelFt) {
       const perf = route.performance;
       const plan = cruiseAt(perf, levelFt);
-      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
       return {
         tas: trueAirspeed(perf, plan, levelFt),
-        flow: plan ? profileGallons(plan.burn, route, lbsPerGallon) : 0,
+        flow: plan ? this.gallons(plan.burn, route) : 0,
       };
     }
 
     /**
+     * The ground speeds along a true track by the true airspeed, see
+     * speedsOver: without the aircraft's, always the one now.
+     * @param {number} track
+     */
+    speedsOn(track) {
+      const over = speedsOver(this.air, track);
+      return (/** @type {number} */ tas) => (over && over(tas)) || this.gs;
+    }
+
+    /**
      * The fuel burnt on from route's destination to its alternate, in
-     * gallons, in the wind now: in the cruise as last flown level or as
-     * planned there, whichever takes more, without both as the aircraft
-     * flies now. By the fuel flow of the way down to the destination, or of
-     * a slow level flight before it, more would seem to be left there just
-     * as the pilot decides whether to divert.
+     * gallons, in the wind now: with fields, the elevations of its ends, in
+     * the climb to its altitude and the descent, see wayOn, and in the cruise
+     * as last flown level or as planned there, whichever takes more, without
+     * both as the aircraft flies now. By the fuel flow of the way down to the
+     * destination, or of a slow level flight before it, more would seem to be
+     * left there just as the pilot decides whether to divert.
      * @param {ServerRoute} route
      * @param {ServerPoint} alternate
+     * @param {Fields} [fields]
      */
-    burnTo(route, alternate) {
+    burnTo(route, alternate, fields) {
       if (this.unlimited) {
         return 0;
       }
       const end = route.points[route.points.length - 1];
       const { nm, track } = rhumbLine(end, alternate);
+      const over = this.speedsOn(track);
+      const levelFt = alternate.levelFt || 0;
+      const way = fields
+        ? wayOn(route.performance, { nm, levelFt, over }, fields.toFt)
+        : { nm, levelFt, fuel: 0 };
       const burnt = (/** @type {{ tas: number, flow: number }} */ by) =>
-        (by.flow * nm) / (speedOver(this.air, track, by.tas) || this.gs);
-      const planned = this.plannedCruise(route, alternate.levelFt || 0);
+        (by.flow * way.nm) / over(by.tas);
+      const planned = this.plannedCruise(route, way.levelFt);
       const held = this.heldCruise(planned);
       const most = Math.max(burnt(planned), held ? burnt(held) : 0);
-      return most || burnt({ tas: 0, flow: this.flow || 0 });
+      const cruise = most || burnt({ tas: 0, flow: this.flow || 0 });
+      return cruise + this.gallons(way.fuel, route);
+    }
+
+    /**
+     * An amount of route's fuel in gallons, see profileGallons.
+     * @param {number} amount
+     * @param {ServerRoute} route
+     */
+    gallons(amount, route) {
+      const lbsPerGallon = this.read("FUEL WEIGHT PER GALLON", "pounds");
+      return profileGallons(amount, route, lbsPerGallon);
     }
 
     /**
@@ -16130,60 +16631,178 @@
     /**
      * How far each point from the one flown to, by its index to, on is, and
      * the times and fuel there, see Ahead: with unlimited fuel, all that is
-     * on board. The leg flown is by the ground speed and the fuel flow now.
-     * Each after it is by its own ground speed, in the wind now, at the
-     * true airspeed of cruiseTo, without one at the one now; and by the
-     * fuel flow now, in a climb by cruiseTo's, the more so the faster it
-     * climbs from LEVEL_FPM to CLIMB_FPM, so that the fuel there doesn't
-     * jump to and fro in a shallow one. asNow counts each by the ground
-     * speed and the fuel flow now, with the wind on its track, see onLeg.
+     * on board. They are withFigures of the climb or the descent, as far as
+     * SkyDemon has any, else inCruise. asCruise is by the latter with any
+     * too, and asNow counts each leg by the ground speed and the fuel flow
+     * now, with the wind on its track, see onLeg.
      * @param {ServerRoute} route
+     * @param {Fields} [fields] the elevations of its ends
      */
-    ahead(route, zulu, gs, fob, ac, to = this.legIndex) {
+    ahead(route, zulu, gs, fob, ac, to = this.legIndex, fields = SEA_LEVEL) {
       /** @type {(Ahead | null)[]} */
       const at = route.points.map(() => null);
-      const climb = (this.climb - LEVEL_FPM) / (CLIMB_FPM - LEVEL_FPM);
-      const climbs = Math.max(0, Math.min(1, climb));
       this.gs =
         Math.min(gs, this.gs) < MIN_LIVE_KT
           ? gs
           : this.gs + FLOW_SMOOTHING * (gs - this.gs);
+      /** @type {LegAhead[]} */
+      const legs = route.points.slice(to).map((point, j) => {
+        const from = j === 0 ? ac : route.points[to + j - 1];
+        const { nm, track } = rhumbLine(from, point);
+        return { point, nm, track, over: this.speedsOn(track) };
+      });
+      const timed = gs >= MIN_LIVE_KT;
+      const cruise = timed ? this.inCruise(route, legs) : [];
+      const ways = timed ? this.withFigures(route, legs, cruise, fields) : [];
+
       let nm = 0;
       let ete = 0;
       let burnt = 0;
+      let burntInCruise = 0;
       let hoursAsNow = 0;
-      for (let i = to; i < route.points.length; i++) {
-        const next = i === to;
-        const leg = rhumbLine(next ? ac : route.points[i - 1], route.points[i]);
+      legs.forEach((leg, j) => {
         nm += leg.nm;
-        if (gs < MIN_LIVE_KT) {
-          at[i] = { nm, ete: null, eta: null, fuel: null };
-          continue;
+        if (!timed) {
+          at[to + j] = { nm, ete: null, eta: null, fuel: null };
+          return;
         }
-        let kt;
-        let flow = this.flow;
-        if (next) {
-          kt = this.paceTo(route.points[i], leg);
-        } else {
-          const levelFt = route.points[i].levelFt || 0;
-          const cruise = this.cruiseTo(this.plannedCruise(route, levelFt));
-          kt = speedOver(this.air, leg.track, cruise.tas) || this.gs;
-          flow += climbs * ((cruise.flow || flow) - flow);
-        }
-        hoursAsNow += leg.nm / (next ? kt : this.onLeg(leg.track));
-        const sec = (leg.nm / kt) * 3600;
-        ete += sec;
-        burnt += this.unlimited ? 0 : (flow * sec) / 3600;
-        at[i] = {
+        hoursAsNow += leg.nm / (j === 0 ? cruise[j].kt : this.onLeg(leg.track));
+        ete += ways[j].sec;
+        burnt += this.unlimited ? 0 : ways[j].fuel;
+        burntInCruise += this.unlimited ? 0 : cruise[j].fuel;
+        at[to + j] = {
           nm,
           ete,
           eta: (zulu + ete) % SECONDS_PER_DAY,
           fuel: this.flow > 0 ? fob - burnt : null,
         };
-      }
+      });
+      this.asCruise = fob - burntInCruise;
       this.asNow = fob - this.flow * hoursAsNow;
       return at;
     }
+
+    /**
+     * The seconds and the gallons each of legs takes, all in cruise, by the
+     * ground speed kt and the fuel flow. The leg flown is by those now. Each
+     * after it is by its own ground speed, in the wind now, at the true
+     * airspeed of cruiseTo, without one at the one now; and by the fuel flow
+     * now, in a climb by cruiseTo's, the more so the faster it climbs, see
+     * climbShare.
+     * @param {ServerRoute} route
+     * @param {LegAhead[]} legs
+     */
+    inCruise(route, legs) {
+      return legs.map((leg, j) => {
+        let kt;
+        let { flow } = this;
+        if (j === 0) {
+          kt = this.paceTo(leg.point, leg);
+        } else {
+          const levelFt = leg.point.levelFt || 0;
+          const cruise = this.cruiseTo(this.plannedCruise(route, levelFt));
+          kt = leg.over(cruise.tas);
+          flow += climbShare(this.climb) * ((cruise.flow || flow) - flow);
+        }
+        const sec = (leg.nm / kt) * 3600;
+        return { sec, fuel: (flow * sec) / 3600, kt, flow };
+      });
+    }
+
+    /**
+     * The seconds and the gallons each of legs takes, with the climbs and
+     * descents from the altitude now on by SkyDemon's figures of them, see
+     * levelChanges: cruise, see inCruise, where it has none. The more the
+     * aircraft climbs, now and on balance, see lookAtSlopes, the more the leg
+     * flown, with those right after it planned at its altitude, is still to
+     * get to that altitude, not to stay at the one now. At first it climbs on
+     * a leg planned higher than the one before and than it flies, else that
+     * climb would be gone from the point on until it is seen. The rest of each
+     * leg is level: without figures of a climb as in cruise, else as the
+     * aircraft flies now, but the more it climbs or descends, moves, the more
+     * by its cruise as planned there, see lookAtCruise. On the way down, by
+     * sunk, it flies nothing ahead faster than now, as it may have slowed down
+     * for the approach.
+     * @param {ServerRoute} route
+     * @param {LegAhead[]} legs
+     * @param {ReturnType<Tracker["inCruise"]>} cruise
+     * @param {Fields} fields
+     */
+    withFigures(route, legs, cruise, fields) {
+      const ft = this.read("PLANE ALTITUDE", "feet");
+      const slopes = Number.isFinite(ft) ? slopesOf(route.performance) : null;
+      if (!slopes) {
+        return cruise;
+      }
+      const levels = levelsOf(slopes, route.points, fields).slice(-legs.length);
+      if (levels[0] > Math.max(this.legFt, ft)) {
+        this.up = 1;
+        this.net = Math.max(this.net, CLIMB_FPM);
+      }
+      this.legFt = levels[0];
+      const { up, down } = this;
+      const moves = Math.max(up, down);
+      this.lookAtCruise(route, ft, moves);
+
+      const now = this.air || { tas: Infinity, flow: this.flow };
+      // A climb's flow comes as slowly as up, and goes at once.
+      const flowNow = Math.min(this.flow, now.flow);
+      const slows = down * (1 - up) * this.sunk;
+      const atMost = (/** @type {number} */ tas) =>
+        tas - slows * Math.max(0, tas - now.tas);
+
+      const other = levels.findIndex((level) => level !== levels[0]);
+      const rises = Math.min(up, climbShare(this.net));
+      const nowFt = ft + rises * Math.max(0, levels[0] - ft);
+      const changes = levelChanges(
+        slopes,
+        legs.map(({ point, nm, over }, j) => ({
+          nm,
+          levelFt: other < 0 || j < other ? nowFt : levels[j],
+          atStart: point.levelAtEnd,
+          over: (/** @type {number} */ tas) => over(atMost(tas)),
+        })),
+        ft,
+        fields.toFt + CLEAR_FT,
+      );
+      return legs.map((leg, j) => {
+        const { heldFt, up: climb, down: descent } = changes[j];
+        let { kt, flow } = cruise[j];
+        if (slopes.climbs) {
+          const planned = this.plannedCruise(route, heldFt);
+          kt = j === 0 ? kt : leg.over(0);
+          kt += moves * (leg.over(atMost(planned.tas * this.fast)) - kt);
+          const burn = planned.flow * this.thirst || flowNow;
+          flow = flowNow + moves * (burn - flowNow);
+        }
+        const level = Math.max(0, leg.nm - climb.nm - descent.nm);
+        const sec = (level / kt) * 3600;
+        const burnt = this.gallons(climb.fuel + descent.fuel, route);
+        return {
+          sec: sec + climb.sec + descent.sec,
+          fuel: (flow * sec) / 3600 + burnt,
+        };
+      });
+    }
+  }
+
+  /**
+   * The worse of two warnings, see Tracker.lookAtFuel.
+   * @param {LowFuel} a
+   * @param {LowFuel} b
+   */
+  function worst(a, b) {
+    return LOW_FUEL.indexOf(b) > LOW_FUEL.indexOf(a) ? b : a;
+  }
+
+  /**
+   * How much fpm, in feet a minute, is a climb: from 0 up to LEVEL_FPM to 1
+   * from CLIMB_FPM on, so that nothing jumps to and fro in a shallow one.
+   * @param {number} fpm
+   */
+  function climbShare(fpm) {
+    const share = (fpm - LEVEL_FPM) / (CLIMB_FPM - LEVEL_FPM);
+    return Math.max(0, Math.min(1, share));
   }
 
   /** The difference of two directions in degrees, 0 to 180. */
@@ -16426,22 +17045,34 @@
   }
 
   /**
-   * The ground speed along a true track in air's wind, at a true airspeed,
-   * air's own for 0: at least MIN_LIVE_KT, also where the wind is too
-   * strong to hold the track, null without air or a track.
+   * The ground speeds along a true track in air's wind, by the true
+   * airspeed, air's own for 0: at least MIN_LIVE_KT, also where the wind is
+   * too strong to hold the track, null without air or a track. The wind
+   * along the track is taken once, as levelChanges asks for many.
    * @param {Air | null} air
    * @param {number} track
-   * @param {number} [tas]
    */
-  function speedOver(air, track, tas = 0) {
+  function speedsOver(air, track) {
     if (!air || !Number.isFinite(track)) {
       return null;
     }
     const by = (track * Math.PI) / 180;
     const head = air.north * Math.cos(by) + air.east * Math.sin(by);
     const cross = air.east * Math.cos(by) - air.north * Math.sin(by);
-    const along = Math.sqrt(Math.max(0, (tas || air.tas) ** 2 - cross ** 2));
-    return Math.max(MIN_LIVE_KT, along - head);
+    return (/** @type {number} */ tas) => {
+      const along = Math.sqrt(Math.max(0, (tas || air.tas) ** 2 - cross ** 2));
+      return Math.max(MIN_LIVE_KT, along - head);
+    };
+  }
+
+  /**
+   * The ground speed along a true track in air's wind, see speedsOver.
+   * @param {Air | null} air
+   * @param {number} track
+   */
+  function speedOver(air, track) {
+    const over = speedsOver(air, track);
+    return over ? over(0) : null;
   }
 
   /**
@@ -18079,7 +18710,7 @@
               ? null
               : points
                 ? addedUp(points.map((p) => p.parts))
-                : timeParts(off, on, d.legs.nm, d.legs.sec),
+                : timeParts(off, on, d.legs.legs),
           points,
           route: (d || this.details || { route: null }).route,
           lbsPerGallon: this.read("FUEL WEIGHT PER GALLON", "pounds"),
@@ -18131,19 +18762,16 @@
       const last = d.legs.legs.length;
       let from = off;
       let plan = 0;
-      let nm = 0;
-      let sec = 0;
+      let legs = [];
       d.legs.legs.forEach((leg, j) => {
         plan += leg.sec;
-        nm += leg.nm;
-        sec += leg.sec;
+        legs.push(leg);
         const look = j + 1 === last ? on : at[j + 1] || null;
-        const parts = look && known ? timeParts(from, look, nm, sec) : null;
+        const parts = look && known ? timeParts(from, look, legs) : null;
         out.push(point(leg.to, leg.toName, look, plan, j + 1, parts));
         if (look) {
           from = look;
-          nm = 0;
-          sec = 0;
+          legs = [];
         }
       });
       return out;
@@ -18274,34 +18902,38 @@
   }
 
   /**
-   * Why the way from a to b, planned as nm in sec seconds, took longer or
-   * shorter, see TimeParts: in still air, on the way planned and at its
-   * speed, the plan has no climb in it either. wind is what the wind cost
-   * on the way flown, way what that is longer, climb what climbing at less
-   * than the speed planned cost, paused the time in an active pause, and
-   * speed what that at any other time did: together they are the
-   * difference. null for a way of no length or time.
+   * Why the way from a to b, planned as legs, see legsOf, took longer or
+   * shorter, see TimeParts: wind is what the wind cost on the way flown, way
+   * what that is longer, both at the speed of the cruise planned, climb what
+   * climbing cost over that speed, less what it was planned to, paused the
+   * time in an active pause, and speed what the rest did: together they are
+   * the difference. null for a way of no length or time.
    * @param {Look} a
    * @param {Look} b
-   * @param {number} nm
-   * @param {number | null} sec
+   * @param {RouteDetails["legs"]["legs"]} legs
    * @returns {TimeParts | null}
    */
-  function timeParts(a, b, nm, sec) {
-    if (sec === null || !(sec > 0) || !(nm > 0)) {
+  function timeParts(a, b, legs) {
+    const sum = (/** @type {"nm" | "sec" | "cruiseSec" | "climbSec"} */ k) =>
+      legs.reduce((all, leg) => all + (leg[k] || 0), 0);
+    const nm = sum("nm");
+    const cruise = sum("cruiseSec");
+    if (legs.some((l) => l.sec === null) || !(cruise > 0) || !(nm > 0)) {
       return null;
     }
-    const each = sec / nm;
+    const each = cruise / nm;
     const way = b.nm - a.nm;
     const air = b.air - a.air;
     const climbSec = b.climbSec - a.climbSec;
     const climbAir = b.climbAir - a.climbAir;
     const paused = b.pausedSec - a.pausedSec;
+    const climb = climbSec - climbAir * each - sum("climbSec");
+    const rest = b.sec - a.sec - paused - (air - nm) * each - climb;
     return {
       wind: (air - way) * each,
       way: (way - nm) * each,
-      climb: climbSec - climbAir * each,
-      speed: b.sec - a.sec - climbSec - paused - (air - climbAir) * each,
+      climb,
+      speed: rest - sum("sec"),
       paused,
     };
   }
@@ -22040,6 +22672,7 @@
               ? (now) =>
                   this.planLog.look(d, this.planText(), this.tracker, now)
               : undefined,
+            d && d.legs ? d.legs : undefined,
           );
           this.setup.lookPower(this.tracker.blocks);
           // Taken off after a long stand on blocks with the engines
@@ -27983,7 +28616,9 @@
   }
 
   /**
-   * The aircraft's performance planned with, as lines of HTML: "" without.
+   * The aircraft's performance planned with, as lines of HTML, with what
+   * SkyDemon lacks for a climb or a descent to count, see slopeLacks: ""
+   * without.
    * @param {ServerRoute} route
    */
   function profileHtml(route) {
@@ -27992,6 +28627,10 @@
       return "";
     }
     const lines = [];
+    const lacks = (kias, ...burns) => {
+      const none = slopeLacks(kias, ...burns).join(" and ");
+      return none && ", not counted without " + none;
+    };
 
     const level = plannedLevel(route);
     const cruise = cruiseAt(p, level);
@@ -28021,7 +28660,8 @@
               " ft)"
             : "") +
           (p.climbKias > 0 ? " at " + Math.round(p.climbKias) + " KIAS" : "") +
-          (p.climbBurn > 0 ? ", " + burnText(p.climbBurn, route) : ""),
+          (p.climbBurn > 0 ? ", " + burnText(p.climbBurn, route) : "") +
+          lacks(p.climbKias, p.climbBurn, p.climbBurnCeiling),
       );
     }
     if (p.descentFpm > 0) {
@@ -28032,7 +28672,8 @@
           (p.descentKias > 0
             ? " at " + Math.round(p.descentKias) + " KIAS"
             : "") +
-          (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, route) : ""),
+          (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, route) : "") +
+          lacks(p.descentKias, p.descentBurn),
       );
     }
 
@@ -28151,8 +28792,8 @@
    * The alternate of d's route, see alternatePoint, null without one: its
    * name, its airport's code, else its position, how far it is from the
    * destination, nm, and what of the fuel planned is left there, in the
-   * unit the route shows fuel in, flown on from the destination as a leg
-   * is, see legsOf: null where not known.
+   * unit the route shows fuel in, flown on from the destination in still
+   * air, after a climb, see wayOn: null where not known.
    * @param {RouteDetails} d
    */
   function alternateOf(d) {
@@ -28161,13 +28802,15 @@
     if (!to) {
       return null;
     }
+    const perf = r.performance;
     const { nm } = rhumbLine(r.points[r.points.length - 1], to);
-    const cruise = cruiseAt(r.performance, to.levelFt);
-    const tas = trueAirspeed(r.performance, cruise, to.levelFt);
+    const way = wayOn(perf, { nm, levelFt: to.levelFt }, d.legs.toFt);
+    const cruise = cruiseAt(perf, way.levelFt);
+    const tas = trueAirspeed(perf, cruise, way.levelFt);
     const left = plannedLeft(d)[r.points.length - 1];
     const fuel =
       left !== null && tas > 0 && cruise.burn > 0
-        ? left - shownAmount((cruise.burn * nm) / tas, r)
+        ? left - shownAmount(way.fuel + (cruise.burn * way.nm) / tas, r)
         : null;
     return { name: to.code || position(to), nm, fuel };
   }

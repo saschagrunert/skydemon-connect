@@ -125,6 +125,7 @@ func TestFixtures(t *testing.T) {
 	for _, tc := range []struct {
 		file     string
 		airports []position.Airport
+		eet      time.Duration
 		fpl      string
 		query    url.Values
 	}{
@@ -133,6 +134,7 @@ func TestFixtures(t *testing.T) {
 			// alternate. 140 L after the taxi fuel at 13.8 L/h.
 			file:     "LeipzigHalle - Karlovy Vary.flightplan",
 			airports: airports(),
+			eet:      57 * time.Minute,
 			fpl: "(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDDP1225\n-N0108VFR " + kvRoute + "\n" +
 				"-LKKV0057\n-DOF/261128 REG/DEXXX)",
 			query: form(append(da40, "fuel_time", "0943", "enroute_time", "0057",
@@ -143,6 +145,7 @@ func TestFixtures(t *testing.T) {
 			// remarks, as the form has no DEP/ and DEST/.
 			file:     "LeipzigHalle - Karlovy Vary.flightplan",
 			airports: nil,
+			eet:      57 * time.Minute,
 			fpl: "(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-ZZZZ1225\n-N0108VFR " + kvRoute + "\n" +
 				"-ZZZZ0057\n-DEP/5125N01214E DEST/5012N01255E DOF/261128 REG/DEXXX)",
 			query: form(append(da40, "fuel_time", "0943", "enroute_time", "0057",
@@ -173,6 +176,7 @@ func TestFixtures(t *testing.T) {
 
 			r := parseFile(t, tc.file)
 			p := newPlan(t, &r, tc.airports, now())
+			p.EET = tc.eet
 
 			if got := p.FPL(); got != tc.fpl {
 				t.Errorf("FPL\n%s\nwant\n%s", got, tc.fpl)
@@ -200,6 +204,7 @@ func TestURL(t *testing.T) {
 
 	r := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
 	p := newPlan(t, &r, airports(), now())
+	p.EET = 57 * time.Minute
 
 	want := "https://my.vatsim.net/pilots/flightplan?aircraft=DA40&wake_category=L" +
 		"&equipment=SDGLOVY&transponder=S&altitude=2000&speed=108&enroute_time=0057" +
@@ -677,6 +682,7 @@ func TestAircraft(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, aircraft, level string
+		eet                   time.Duration
 		// item9 to item15 are the FPL's lines, without the dash.
 		item9, item15, item16 string
 		other                 []string
@@ -685,7 +691,7 @@ func TestAircraft(t *testing.T) {
 		endurance             string
 	}{
 		{
-			// 60 NM at 120 kt; 300 kg less 20, and 10 unusable, at 40 an hour.
+			// 300 kg less 20, and 10 unusable, at 40 an hour.
 			name: "IFR, flight level, Mode S, PBN",
 			aircraft: `<Aircraft Registration="n-172sb" Type="c172" MaximumWeight="1111" Equipment1="SDFGRY"` +
 				` Equipment2="EB1" PbnEquipment="B2 D2" OtherCommsEquipment="" OtherNavEquipment="RNVD1E2A1"` +
@@ -695,6 +701,7 @@ func TestAircraft(t *testing.T) {
 				`<LoadingPoints><FuelLoadingPoint Name="Fuel" Capacity="400" Unusable="10" />` +
 				`</LoadingPoints></Aircraft>`,
 			level:  "FL60",
+			eet:    30 * time.Minute,
 			item9:  "C172/L-SDFGRY/EB1",
 			item15: "N0120F060 DCT",
 			item16: "ZZZZ0030",
@@ -715,6 +722,7 @@ func TestAircraft(t *testing.T) {
 				` HexCode="000000"><CruiseProfiles><CruiseProfile Name="Cruise" AirspeedType="Indicated"` +
 				` Airspeed="100" FuelBurn="0" /></CruiseProfiles></Aircraft>`,
 			level:    "5000",
+			eet:      33 * time.Minute,
 			item9:    "ZZZZ/M-SLOVDG/N",
 			item15:   "N0110A050 DCT",
 			item16:   "ZZZZ0033",
@@ -724,12 +732,13 @@ func TestAircraft(t *testing.T) {
 			altitude: 5000,
 		},
 		{
-			// A speed and a burn of almost 0: the longest times shown.
+			// A speed and a burn of almost 0: the longest time shown.
 			name: "almost no speed, no burn",
 			aircraft: `<Aircraft Registration="D-EXXX" Type="DA40" FuelMeasurementType="Mass"><CruiseProfiles>` +
 				`<CruiseProfile Name="Cruise" AirspeedType="True" Airspeed="1e-300" FuelBurn="1e-300" />` +
 				`</CruiseProfiles><LoadingPoints><FuelLoadingPoint Name="Fuel" /></LoadingPoints></Aircraft>`,
 			level:     "FL60",
+			eet:       99*time.Hour + 59*time.Minute,
 			item9:     "DA40/L-N/N",
 			item15:    "N0000F060 DCT",
 			item16:    "ZZZZ9959",
@@ -755,6 +764,7 @@ func TestAircraft(t *testing.T) {
 
 			r := parse(t, tc.aircraft, ifr(tc.level))
 			p := newPlan(t, &r, nil, now())
+			p.EET = tc.eet
 			lines := strings.Split(p.FPL(), "\n-")
 
 			if len(lines) != 6 || lines[1] != tc.item9 || lines[3] != tc.item15 ||

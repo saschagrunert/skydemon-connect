@@ -24,7 +24,8 @@ VATSIM takes flight plans on its website only.
 
 The form has the callsign, the aircraft and its equipment from your
 SkyDemon aircraft, the route's rules, aerodromes, alternate, points and
-level, the cruise speed and times from its cruise profile, and its
+level, the cruise speed from its cruise profile, the time by that and by
+its climb and descent, the endurance by the cruise's burn, and its
 departure time. The route has DCT between its points, no airways,
 SID or STAR: file
 [a plan imported from SimBrief](simbrief.md#importing-from-simbrief) with

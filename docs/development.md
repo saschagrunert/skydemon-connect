@@ -184,7 +184,8 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/webplan`: what the planner's web page knows and works out: it
   opens SkyDemon's files and SimBrief's plans, compares altitudes,
   powers, routes and aircraft, and makes the files and links the page
-  hands over, without a network, files or a clock of its own.
+  hands over, without a network, files or a clock of its own. The exe has
+  the flight's time on VATSIM's form, `EET`, from it.
   `web/planner.d.ts` is its contract with the page, which a test compares
   with its types. `genairports` in it makes the page's airports, and
   `gensite` the folder that is published, see
@@ -282,9 +283,12 @@ then lays it out as Prettier wants, as `make verify-format` checks. A
 JavaScript test checks that the scripts read each of its keys, but those
 it lists as sent for neither. Next to it, `cruise.golden.json` keeps the
 true airspeed and the endurance VATSIM's form gets of a few routes, which
-the EFB app's pilot log is checked against. The rules both Go and
-the scripts have, e.g. which airport codes are taken, how far off an
-aerodrome may be or which names are tanks', are checked by
+the EFB app's pilot log is checked against. Its climb and descent are
+checked against those of the planner's web page, by the flights of
+`golden.json` and `pilotlog.json` in `internal/webplan/testdata`:
+`go test ./internal/webplan -update` writes the second of them anew. The
+rules both Go and the scripts have, e.g. which airport codes are taken,
+how far off an aerodrome may be or which names are tanks', are checked by
 `internal/plugin/contract_internal_test.go`.
 
 ### The screenshots

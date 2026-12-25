@@ -115,8 +115,9 @@
    * route's points keep their names, frequencies and planned fuel, but one
    * that comes before one it was planned after has no planned fuel; the
    * avionics' own have none, nor an altitude: their time before the flight
-   * is by the level of the route's next point. Nor has the destination an
-   * altitude behind an approach's points: the cruise's isn't flown there.
+   * is by the level of the route's next point, changed to where that is. Nor
+   * has the destination an altitude behind an approach's points: the cruise's
+   * isn't flown there.
    * Its route has an ID of its own, which changes with the points alone: the
    * rows opened stay open as the next leg begins.
    * @param {RouteDetails} d
@@ -158,6 +159,7 @@
           Object.assign({}, p.at, {
             levelFt: pts[next].levelFt,
             flightLevel: pts[next].flightLevel,
+            levelAtEnd: pts[next].levelAtEnd,
           })
         ),
       );
@@ -169,10 +171,17 @@
       points,
       airports,
     });
+    const last = plan.points[plan.points.length - 1];
     const legs = legsOf(
       route,
       points.map(() => null),
       plan.points.map((p) => p.name || null),
+      // It starts at the route's start, see planOf; of another end than the
+      // route's the elevation isn't known.
+      {
+        fromFt: d.legs.fromFt,
+        toFt: last.index === pts.length - 1 ? d.legs.toFt : 0,
+      },
     );
     plan.points.forEach((p, i) => {
       const leg = legs.legs[i - 1];

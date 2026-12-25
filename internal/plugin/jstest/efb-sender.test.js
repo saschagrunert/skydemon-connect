@@ -234,6 +234,21 @@ test("Sender: the tracker knows the route's points as the page and the avionics 
   assert.equal(s.tracker.names, null);
 });
 
+test("Sender: the tracker counts from and to the elevations the page plans with", () => {
+  const { s, old } = sender();
+  const legs = { from: "AA", legs: [{ to: "BB" }], fromFt: 300, toFt: 400 };
+  s.details.set({ route: old, legs, plan: null });
+  const { tracker } = s;
+  const tick = tracker.tick.bind(tracker);
+  let fields = null;
+  tracker.tick = (route, names, look, ends) => {
+    fields = ends;
+    return tick(route, names, look, ends);
+  };
+  s.tick();
+  assert.deepEqual([fields.fromFt, fields.toFt], [300, 400]);
+});
+
 test("Sender: the nearest METAR goes with the live line each tick, looked up by the weather's, none before the engines run", () => {
   const { s, values } = sender();
   const gathered = [];

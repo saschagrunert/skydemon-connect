@@ -367,7 +367,37 @@ test("aboutHtml and profileHtml: which route of its file's several, the aircraft
     performance: { cruise: "<i>", climbFpm: 700, entries: [] },
   });
   assert.equal(about(perf), sdcList("&lt;b&gt;", "IFR"));
-  assert.equal(profileHtml(perf), '<div class="sdc-dim">Climb 700 fpm</div>');
+  // What SkyDemon lacks for a climb or a descent to count in the plan.
+  for (const [figures, want] of [
+    [{}, "Climb 700 fpm, not counted without a speed and a burn"],
+    [{ climbKias: 76 }, "Climb 700 fpm at 76 KIAS, not counted without a burn"],
+    [
+      { climbBurn: 30 },
+      /^Climb 700 fpm, 30.0 L\/h .*, not counted without a speed$/,
+    ],
+    [{ climbKias: 76, climbBurnCeiling: 30 }, "Climb 700 fpm at 76 KIAS"],
+    [
+      { climbKias: 76, climbBurn: 30 },
+      /^Climb 700 fpm at 76 KIAS, 30.0 L\/h \([^,]*$/,
+    ],
+    [
+      { climbFpm: 0, descentFpm: 500 },
+      "Descent 500 fpm, not counted without a speed and a burn",
+    ],
+    [
+      { climbFpm: 0, descentFpm: 500, descentKias: 90, descentBurn: 20 },
+      /^Descent 500 fpm at 90 KIAS, 20.0 L\/h \([^,]*$/,
+    ],
+  ]) {
+    const performance = Object.assign({}, perf.performance, figures);
+    const html = profileHtml(Object.assign({}, perf, { performance }));
+    const [, line] = /^<div class="sdc-dim">([^<]*)<\/div>$/.exec(html);
+    if (typeof want === "string") {
+      assert.equal(line, want);
+    } else {
+      assert.match(line, want);
+    }
+  }
 });
 
 test("planHtml: the route's name, its ends and their places, its distance, time and level", () => {
