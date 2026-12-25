@@ -22,6 +22,8 @@ const opaque = 255
 // each of them leaves.
 func icons() files {
 	made := files{}
+	// Each size once, as drawing takes longest.
+	drawn := map[int]*image.NRGBA{}
 
 	for _, kind := range []struct {
 		name  string
@@ -33,17 +35,19 @@ func icons() files {
 		{"touch", true, []int{152, 167, 180}},
 	} {
 		for _, size := range kind.sizes {
-			made[fmt.Sprintf("icons/%s-%d.png", kind.name, size)] = iconPNG(size, kind.whole)
+			if drawn[size] == nil {
+				drawn[size] = icon.Render(size, icon.Green, icon.Arrow)
+			}
+
+			made[fmt.Sprintf("icons/%s-%d.png", kind.name, size)] = iconPNG(drawn[size], kind.whole)
 		}
 	}
 
 	return made
 }
 
-// iconPNG is the icon at size, whole for one without transparent corners.
-func iconPNG(size int, whole bool) []byte {
-	img := icon.Render(size, icon.Green, icon.Arrow)
-
+// iconPNG is the icon img, whole for one without transparent corners.
+func iconPNG(img *image.NRGBA, whole bool) []byte {
 	if whole {
 		c := color.NRGBA{R: icon.Green.R(), G: icon.Green.G(), B: icon.Green.B(), A: opaque}
 		filled := image.NewNRGBA(img.Bounds())
