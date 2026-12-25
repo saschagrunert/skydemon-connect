@@ -52,6 +52,7 @@ function drawnOf({ flight, rows, flown, choices }) {
   const lists = new Map();
   return {
     ...flight,
+    windOf: null,
     choices(question, picks) {
       const beside = picksBeside(flight, question, picks).join("|");
       const key = question + " " + beside;

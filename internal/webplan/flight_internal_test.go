@@ -12,6 +12,16 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
 
+// flyLegs works out a flight of the legs in still air, see startOf and fly.
+func flyLegs(legs []leg, from, dest int, perf *route.Performance) (*flown, error) {
+	s, err := startOf(legs, from, dest, perf)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.fly(legs, nil), nil
+}
+
 // goldenPlanes are the aircraft of the golden figures by registration.
 func goldenPlanes(t *testing.T) map[string]*flightplan.Aircraft {
 	t.Helper()

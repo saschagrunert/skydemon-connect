@@ -84,7 +84,7 @@ func (p *Planner) comparison(
 		return out, nil
 	}
 
-	picked, err := p.pickOf(arg.Flight, arg.Picks)
+	picked, err := p.pickOf(arg.Flight, arg.Picks, nil)
 	if err != nil {
 		return nil, err
 	}

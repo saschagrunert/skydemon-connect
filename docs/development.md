@@ -432,14 +432,14 @@ for a route with a town, the Inter of the screenshots, and what
 - `example.json` has all that `internal/webplan` answers for the example,
   whatever is picked, so that it is alive before `planner.wasm` is there.
 
-The policy in `index.html`'s head refuses inline scripts and styles, also
-a `style="…"` in markup that a script inserts, and any other site but
-SimBrief: set a style by the element's `style` in the script. `TestPolicy`
-holds it as it is. The page is for Safari and iPadOS 16 or newer, as older
-ones refuse WebAssembly under that policy, and for other browsers of 2024
-or newer, for the styles' `:has()`. The scripts are of ES2022:
-`web/tsconfig.json` refuses newer functions, but nothing checks the
-styles.
+The policy in `index.html`'s head refuses inline scripts and styles,
+also a `style="…"` in markup that a script inserts, and any other site
+but SimBrief and Open-Meteo: set a style by the element's `style` in the
+script. `TestPolicy` holds it as it is. The page is for Safari and
+iPadOS 16 or newer, as older ones refuse WebAssembly under that policy,
+and for other browsers of 2024 or newer, for the styles' `:has()`. The
+scripts are of ES2022: `web/tsconfig.json` refuses newer functions, but
+nothing checks the styles.
 
 `cmd/web` alone uses `syscall/js`: `internal/webplan` is plain Go, whose
 tests `make test-go` runs, and `make test-wasm` once more as WebAssembly.
@@ -454,7 +454,8 @@ a browser, where the page itself asks SimBrief.
 `web/test/*.browser.js` with `browserTest` of `browsers.js`, each in the
 Chromium and the WebKit of [the screenshots'](#the-screenshots) image: it
 fails for each error or warning in the console, a refusal of the policy
-among them, and lets no request out: a test answers in SimBrief's place.
+among them, and lets no request out: a test answers in SimBrief's place,
+and in Open-Meteo's with a made-up wind, see `weather.js`.
 In its container the example's airfields lie over the day's, which anybody
 may edit at OurAirports. Of those it checks one large airport, and
 `gensite` that the page can read them.

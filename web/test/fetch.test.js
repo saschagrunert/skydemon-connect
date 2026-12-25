@@ -1,10 +1,11 @@
 /**
- * The one request to SimBrief, with a stand-in for the browser's fetch: no
- * test asks SimBrief itself. What the page shows is in simbrief.browser.js.
+ * The requests to SimBrief and to Open-Meteo, with a stand-in for the
+ * browser's fetch: no test asks them. What the page shows is in
+ * simbrief.browser.js and wind.browser.js.
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { FetchFailure, answerOf } from "../page/simbrief.js";
+import { FetchFailure, answerOf } from "../page/fetch.js";
 
 const URL_OF_PLAN = "https://simbrief.example/plan";
 
@@ -37,7 +38,7 @@ const neverAnswers = (_, { signal }) =>
     signal.addEventListener("abort", () => reject(signal.reason));
   });
 
-/** An answer of SimBrief's, as fetch gives it. */
+/** An answer, as fetch gives it. */
 const answered = (status, text) => ({
   status,
   arrayBuffer: async () => new Uint8Array(Buffer.from(text)).buffer,
@@ -64,6 +65,17 @@ test("asks plainly, so that the browser asks nothing before", async () => {
   assert.equal(method, undefined);
   assert.deepEqual(headers, { Accept: "application/json" });
   assert.equal(credentials, "omit");
+});
+
+test("follows an answer elsewhere, but for one that may be nowhere else", async () => {
+  const how = [];
+  globalThis.fetch = async (_, { redirect }) => {
+    how.push(redirect);
+    return answered(200, "{}");
+  };
+  await answerOf(URL_OF_PLAN, new AbortController());
+  await answerOf(URL_OF_PLAN, new AbortController(), { redirect: "error" });
+  assert.deepEqual(how, ["follow", "error"]);
 });
 
 test("gives an answer of any status: its text says why", async () => {
@@ -103,7 +115,7 @@ test("tells a connection that went from a server that can't be reached", async (
 test("gives up after a while", async () => {
   globalThis.fetch = neverAnswers;
   await assert.rejects(
-    answerOf(URL_OF_PLAN, new AbortController(), 1),
+    answerOf(URL_OF_PLAN, new AbortController(), { patience: 1 }),
     failsAs("late"),
   );
 });
@@ -114,7 +126,7 @@ test("gives up on an answer that never ends", async () => {
     arrayBuffer: () => neverAnswers(url, options),
   });
   await assert.rejects(
-    answerOf(URL_OF_PLAN, new AbortController(), 1),
+    answerOf(URL_OF_PLAN, new AbortController(), { patience: 1 }),
     failsAs("late"),
   );
 });

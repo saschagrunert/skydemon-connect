@@ -292,9 +292,6 @@ export function limitsPart(balance, picture) {
  */
 export function balanceLine({ room }, flown) {
   const { full, short, least, mark } = briefly(flown);
-  if (!full) {
-    return null;
-  }
   const shown =
     least === short
       ? short
@@ -330,8 +327,8 @@ function briefly(flown) {
     mark: null,
   });
   switch (flown.balance) {
+    // In too strong a wind: without an aircraft there is no line.
     case null:
-      return alike("");
     case "unknown":
       return { ...alike("balance not checked"), least: "balance unknown" };
     case "inside":

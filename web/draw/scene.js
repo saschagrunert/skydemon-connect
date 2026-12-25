@@ -71,7 +71,7 @@ export function sceneOf(flight, asked, picks) {
   if (!list.includes(plan)) {
     others.push(plan);
   }
-  return { question, list, pick, plan, others };
+  return { question, list, pick, plan, others, windOf: flight.windOf };
 }
 
 /**
@@ -99,15 +99,24 @@ export function everyList(flight, picks) {
 }
 
 /**
- * Whether it is this choice that keeps the flight below its altitude: with
- * another power it would get no higher.
+ * Whether the wind is too strong to get anywhere with a choice, so that it
+ * has neither figures nor a line.
+ *
+ * @param {Pick<Choice, "limit">} choice
+ */
+export const isBlown = ({ limit }) => limit === "wind";
+
+/**
+ * Whether it is this choice that keeps the flight below its altitude, or
+ * from getting there at all: with another power it would get no higher.
  *
  * @param {Scene} scene
  * @param {Choice} choice
  */
 export const isTooHigh = ({ question, list }, choice) =>
   !choice.reached &&
-  (question === "altitude" ||
+  (isBlown(choice) ||
+    question === "altitude" ||
     (question !== "power" && list.some((other) => other.reached)));
 
 /**
@@ -122,6 +131,8 @@ export function whyTooHigh({ limit, dist }) {
       return "above the aircraft's ceiling";
     case "leg":
       return "too high for such a short leg";
+    case "wind":
+      return "too strong a wind";
     default:
       return rich`too high for ${bold(`${Math.round(dist)} NM`)}`;
   }
@@ -137,7 +148,8 @@ const moreFuel = ({ plan }, choice) =>
   tenth((choice.trip ?? 0) - (plan.trip ?? 0));
 
 /**
- * A choice beside the plan, e.g. "+1.1 L" or "too high", "" for that itself.
+ * A choice beside the plan, e.g. "+1.1 L" or "too high", "" for that itself,
+ * and where the plan has no figures to compare it with.
  *
  * @param {Scene} scene
  * @param {Choice} choice
@@ -145,9 +157,9 @@ const moreFuel = ({ plan }, choice) =>
  */
 export function differenceText(scene, choice, unit) {
   if (isTooHigh(scene, choice)) {
-    return "too high";
+    return isBlown(choice) ? "wind too strong" : "too high";
   }
-  if (choice === scene.plan) {
+  if (choice === scene.plan || isBlown(scene.plan)) {
     return "";
   }
   const more = moreFuel(scene, choice);
@@ -318,12 +330,24 @@ export const nameOfPlan = (plan) => (plan.plan ? "planned" : plan.name);
 export function spokenChoice(scene, choice, unit) {
   /** @type {(Words | undefined)[]} */
   const parts = [choice.name + (choice.plan ? ", planned" : ""), choice.sub[0]];
+  const tail = choice.wind?.tail ?? null;
+  if (isBlown(choice)) {
+    parts.push(whyTooHigh(choice));
+  } else if (tail !== null) {
+    parts.push(
+      tail === 0
+        ? "no head or tail wind"
+        : `${Math.abs(tail)} kt ${tail > 0 ? "tailwind" : "headwind"}`,
+    );
+  }
   if (choice.minutes !== null && choice.trip !== null) {
     parts.push(clock(choice.minutes), fuelText(choice.trip, unit));
     const { plan } = scene;
     const other = nameOfPlan(plan);
     const more = moreFuel(scene, choice);
-    if (isTooHigh(scene, choice)) {
+    if (isBlown(plan)) {
+      // Nothing to compare it with.
+    } else if (isTooHigh(scene, choice)) {
       parts.push(whyTooHigh(choice), `${aboutFeet(choice.top)} at most`);
     } else if (choice !== plan && more === 0) {
       parts.push(`the same fuel as ${other}`);
@@ -334,8 +358,9 @@ export function spokenChoice(scene, choice, unit) {
   }
   const facts = factsOf(choice, unit);
   parts.push(
+    // In too strong a wind it isn't known what is left, and why is said.
     ...(facts
-      ? [facts.left[0], facts.mass[0]]
+      ? [isBlown(choice) ? "" : facts.left[0], facts.mass[0]]
       : warningsOf(choice, unit, scene.list).slice(0, 1)),
   );
   return parts

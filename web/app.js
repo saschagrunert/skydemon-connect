@@ -6,9 +6,10 @@
  * files and the sums, see page/session.js.
  */
 
-/** @import { Listing } from "./planner.d.ts" */
+/** @import { Air, Listing } from "./planner.d.ts" */
 /** @import { App, FlightState, Notice, PageName, State, View } from "./page/types.d.ts" */
 
+import { checkAir } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
 import { carryOver } from "./page/carry.js";
 import {
@@ -28,6 +29,7 @@ import {
   closeSheet,
   drawSheet,
   openSheet,
+  sheetOpen,
   showFrame,
   wireFrame,
 } from "./page/frame.js";
@@ -41,6 +43,7 @@ import { importLatest, isImporting } from "./page/simbrief.js";
 import { exampleOpening, startView } from "./page/start.js";
 import { keepInTab, keptInTab } from "./page/store.js";
 import { number } from "./page/text.js";
+import { addWind } from "./page/windsheet.js";
 
 /** @type {Listing} */
 const NOTHING_OPEN = {
@@ -210,6 +213,8 @@ const app = {
     return (state.flights[flight] ??= {
       question: null,
       picks: {},
+      air: null,
+      departure: null,
       simbrief: null,
       skydemon: null,
     });
@@ -236,6 +241,9 @@ const app = {
       ? notStarted()
       : notLoaded("The example couldn't be loaded.", error),
 
+  readWinds: (url, answer) => session.forecast(url, answer),
+  winds: (id) => session.winds(id),
+
   close(files) {
     session.close(files);
     app.relist(session.planner?.ask("list", {}) ?? state.list);
@@ -247,6 +255,7 @@ const app = {
   hand,
   shares,
   sheet: openSheet,
+  sheetOpen,
   closeSheet,
 };
 
@@ -276,6 +285,7 @@ function settle() {
       state.busy !== "" || isImporting() || exampleOpening() !== null;
     state.notice ??= isWaiting ? null : nothingOpen(list.files.length > 0);
   }
+  checkAir(app, () => addWind(app));
 }
 
 /**
@@ -499,17 +509,30 @@ function takeState(kept) {
   state.example = example === true;
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
-    const { question, picks, simbrief, skydemon } = did;
+    const { question, picks, air, departure, simbrief, skydemon } = did;
     if (typeof picks === "object" && picks !== null) {
       state.flights[id] = {
         question: question ?? null,
         picks,
+        air: isAir(air) ? air : null,
+        departure: typeof departure === "number" ? departure : null,
         simbrief: simbrief ?? null,
         skydemon: skydemon ?? null,
       };
     }
   }
 }
+
+/**
+ * @param {unknown} air
+ * @returns {air is Air}
+ */
+const isAir = (air) =>
+  typeof air === "object" &&
+  air !== null &&
+  "winds" in air &&
+  "departure" in air &&
+  typeof air.departure === "number";
 
 const OPENING = "Opening your files";
 
@@ -519,6 +542,7 @@ const OPENING = "Opening your files";
  */
 async function reopen() {
   try {
+    await session.recallWinds();
     if (state.example) {
       session.keepOpen();
       const planner = await session.example();
@@ -634,6 +658,14 @@ function warn(notice) {
   seeNotice();
 }
 
+/** Says how old the forecast is by now, once the page is looked at again. */
+function showAge() {
+  const { page, flight } = state;
+  if (!document.hidden && page === "plan" && state.flights[flight]?.air) {
+    app.draw();
+  }
+}
+
 /** Shows the page, first what stands without the Go part. */
 async function start() {
   takeState(keptInTab(KEPT));
@@ -657,6 +689,7 @@ async function start() {
     () => watchDrops(app),
     () => onRoomChange(() => app.draw()),
     () => addEventListener("popstate", showStep),
+    () => document.addEventListener("visibilitychange", showAge),
     // Safari shows a finger that a button is pressed only where a page
     // listens.
     () => document.addEventListener("touchstart", () => {}, { passive: true }),

@@ -15,7 +15,7 @@ import (
 
 // simbriefLink answers simbriefLink.
 func (p *Planner) simbriefLink(arg SimBriefLinkArg) (SimBriefLink, error) {
-	picked, err := p.pickOf(arg.Flight, arg.Picks)
+	picked, err := p.pickOf(arg.Flight, arg.Picks, arg.Air)
 	if err != nil {
 		return SimBriefLink{}, err
 	}
@@ -30,6 +30,11 @@ func (p *Planner) linkOf(picked *pick, now time.Time) (SimBriefLink, error) {
 	r := picked.asRoute()
 	// As counted here, also where the route itself has none.
 	r.Loads = picked.Loads
+
+	// SimBrief plans for the time the wind here is of.
+	if picked.Air != nil {
+		r.Departure = picked.Air.Off.UTC()
+	}
 
 	if picked.LevelFt == 0 {
 		var unit LevelUnit
@@ -81,6 +86,12 @@ func (p *Planner) linkOfRoute(
 		asPlanned(&plan, own, picked.Craft != nil)
 	}
 
+	// The pilot picked the time the wind is of, so it is this flight's
+	// however far ahead: a route's own a day away may be a past flight's.
+	if air := picked.Air; air != nil && air.Off.After(plan.OffBlock) {
+		plan.OffBlock = air.Off.UTC().Truncate(time.Minute)
+	}
+
 	plan.SimBriefPounds = p.pounds(r)
 	plan.SimBriefAirframes = p.airframesOf(r.Aircraft.Registration)
 
@@ -97,7 +108,7 @@ func (p *Planner) linkOfRoute(
 	levels, _ := picked.levels()
 	sent, out := u.Query(), SimBriefLink{
 		URL: link, Left: nil, Level: "", Steps: !even(levels), Departure: nil,
-		Planned: plan.OffBlock.Equal(r.Departure.Truncate(time.Minute)),
+		Planned: plan.OffBlock.Equal(picked.Route.Route.Departure.Truncate(time.Minute)),
 	}
 	out.Left = leftOut(sent, picked.Cruise != nil, noWeights)
 

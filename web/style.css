@@ -40,6 +40,8 @@
   --sky: #3aa0e0;
   --picked: #1f4159;
   --green: #30c060;
+  /* The wind against a flight, as the drawing has it; with it it is green. */
+  --against: #e58fa6;
   --amber: #ffc040;
   --need: #3f3520;
   --rest: #3b75a1;
@@ -92,6 +94,7 @@
     --tab: #fff;
     --sky: #1a74b2;
     --picked: #d8ecf9;
+    --against: #b84265;
     --green: #15803d;
     --amber: #b86e00;
     --need: #fff1cc;
@@ -134,7 +137,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   color: inherit;
   font: inherit;
 }
@@ -151,6 +155,7 @@ button {
 a,
 button,
 input,
+select,
 label {
   touch-action: manipulation;
 }
@@ -780,6 +785,83 @@ main {
   margin-top: 12px;
 }
 
+/* Its sheet: when the flight leaves, and whose forecast it is. */
+.windy .when {
+  display: flex;
+  /* Below each other where one hasn't room for its words. */
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.windy .when > * {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.windy .when > :last-child {
+  flex: 1.4 1 10.8rem;
+}
+
+.windy .when span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.windy select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.windy .failed,
+.windy .of,
+.windy .note {
+  margin: 0 0 14px;
+  font-size: var(--t5);
+  line-height: 1.5;
+}
+
+.windy .note,
+.windy .failed p:first-child {
+  display: flex;
+  gap: 2px;
+}
+
+.windy .note .dot,
+.windy .failed .dot {
+  margin-top: 0.5em;
+}
+
+.windy .failed {
+  margin-top: 10px;
+}
+
+.windy .failed p + p {
+  margin-top: 6px;
+}
+
+.windy .two {
+  display: flex;
+  gap: 10px;
+}
+
+.windy .two .btn {
+  flex: 1;
+}
+
+.windy a,
+.limits a {
+  color: inherit;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
 .link.save {
   justify-content: center;
   width: 100%;
@@ -1110,27 +1192,122 @@ noscript p {
   font-size: var(--t6);
 }
 
-/* One line, whatever is picked: the drawing below begins at one height. */
 .facts {
-  overflow: hidden;
   margin-top: 4px;
   color: var(--pale);
   font-size: var(--t5);
   line-height: 1.43;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.facts .its {
-  display: block;
-  white-space: normal;
+/* One line, whatever is picked, and in the wind: the drawing below begins at
+   one height. Only a large text needs another. */
+.facts .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  /* What the button is higher than the words. */
+  padding-block: 2px 4px;
 }
 
 /* On a phone, where the title has no room beside it. */
 .facts .only {
-  margin-right: 4px;
   padding-block: 0;
   color: var(--ink);
+}
+
+.leaves {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.leaves .off,
+.short .leaves .called {
+  display: none;
+}
+
+.short .leaves .off {
+  display: inline;
+}
+
+.ruleless .rules,
+.hourless .hour {
+  display: none;
+}
+
+.facts .trail {
+  overflow: hidden;
+  flex: 1 0 auto;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The button of the wind: a finger has more of it than there is to see, and
+   whatever it says, what stands beside it stays. */
+.wind {
+  flex: none;
+  min-height: 44px;
+  margin: -12px 0;
+  color: var(--ink);
+  font-size: var(--t6);
+}
+
+.wind > span {
+  position: relative;
+  /* All that is seen is the button's: "Change" below it is higher than its
+     word, too. */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 6.5rem;
+  min-height: 28px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid var(--outline);
+  border-radius: 99px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.wind.on > span {
+  border-color: transparent;
+  background: var(--picked);
+}
+
+/* Of the size of the words, as large as they are. */
+.wind svg {
+  width: 1.24em;
+  height: 0.93em;
+}
+
+.wind path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+@media (hover: hover) {
+  .wind:hover > span {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+.wind:active > span {
+  background-image: linear-gradient(var(--press), var(--press));
+}
+
+/* Around what there is to see: the rest lies on the lines beside it. */
+.wind:focus-visible {
+  outline: none;
+}
+
+.wind:focus-visible > span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .craft {
@@ -1390,6 +1567,13 @@ noscript p {
   display: none;
 }
 
+/* Hours need more room, in still air as in the wind. */
+@media (max-width: 44.99em) {
+  .nums:has(.v .mins) {
+    grid-template-columns: 6.25rem 6.25rem 1fr;
+  }
+}
+
 .num {
   display: grid;
   align-content: start;
@@ -1503,6 +1687,9 @@ noscript p {
 }
 
 .legs {
+  /* The size of its figures, for the widths of their columns. */
+  --fig: 1rem;
+
   width: 100%;
   margin-top: 8px;
   border-collapse: collapse;
@@ -1631,6 +1818,109 @@ noscript p {
 
 .legs.full td:last-child {
   font-weight: 700;
+}
+
+/* In the wind: how much of it a leg has, and an arrow the way that goes. */
+.legs.windy th:first-child {
+  width: auto;
+}
+
+.legs.windy th:nth-child(2) {
+  width: 13%;
+}
+
+.legs.windy th:nth-child(3) {
+  width: 12%;
+}
+
+.legs.windy th:nth-child(n + 4) {
+  width: 10%;
+}
+
+.legs.windy th:nth-child(7) {
+  width: 14%;
+}
+
+/* On a phone each figure has what it takes, and the points have the rest. */
+@media (max-width: 26.79em) {
+  .legs .unit {
+    display: none;
+  }
+
+  .legs.windy {
+    --fig: max(1rem, 4.4vw);
+  }
+
+  .legs.windy th:nth-child(2) {
+    width: calc(var(--fig) * 3.2);
+  }
+
+  .legs.windy th:nth-child(3) {
+    width: calc(var(--fig) * 2.55);
+  }
+
+  .legs.windy th:nth-child(4) {
+    width: calc(var(--fig) * 2.4);
+  }
+
+  .legs.windy th:nth-child(n + 5) {
+    width: calc(var(--fig) * 2.05);
+  }
+
+  .legs.windy th:nth-child(7) {
+    width: calc(var(--fig) * 2.9);
+  }
+
+  /* Room for a code, of which the altitude beside it needs none. */
+  .legs.windy td > b {
+    margin-right: -4px;
+  }
+
+  .legs.windy.hundreds th:nth-child(n + 5) {
+    width: calc(var(--fig) * 2.3);
+  }
+
+  .legs.windy.hundreds th:nth-child(7) {
+    width: calc(var(--fig) * 3.45);
+  }
+}
+
+/* What is below the wind goes on to its left. */
+.legs .blows > span:not(.sr) {
+  margin-left: -1.5em;
+}
+
+/* A long name goes on up to the wind alone, then below itself. */
+.legs.windy td:first-child > span {
+  max-width: calc(100% + var(--fig) * 2.5);
+  white-space: normal;
+}
+
+/* There is no wind at the first point. */
+.legs.windy tbody tr:first-child td:first-child > span {
+  max-width: calc(100% + var(--fig) * 9);
+}
+
+/* Where the altitude has a word, too, that stands below both on a phone. */
+.legs.windy .late td:first-child > span {
+  white-space: nowrap;
+}
+
+.legs.windy td:nth-child(2) > span {
+  margin: 1.35em 0 0 -32px;
+}
+
+.legs .blows svg {
+  width: 0.46em;
+  height: 0.59em;
+  margin-right: 0.25em;
+  /* In the middle of the figures, which are 0.73em high. */
+  vertical-align: 0.07em;
+  fill: var(--against);
+}
+
+.legs .blows .tail {
+  fill: var(--green);
 }
 
 .legs tbody tr {
@@ -2259,6 +2549,15 @@ noscript p {
   .trio {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  /* Beside the name. */
+  .legs.windy tbody td:first-child > span {
+    max-width: 150%;
+  }
+
+  .legs.windy td:nth-child(2) > span {
+    margin: 0 0 0 -32px;
+  }
 }
 
 /* An upright tablet has no room for a trip's flights, their sum and what
@@ -2387,9 +2686,25 @@ noscript p {
 
   .src {
     display: block;
-    padding-bottom: 2px;
+    overflow: hidden;
+    padding: 0 24px 2px 0;
     color: var(--dim);
     font-size: var(--t5);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facts .line {
+    flex-wrap: nowrap;
+    padding-block: 0;
+  }
+
+  .facts .trail {
+    flex: 0 1 auto;
+  }
+
+  .wind > span {
+    min-width: 7.9rem;
   }
 
   .top,
@@ -2478,6 +2793,7 @@ noscript p {
   .head .facts {
     grid-area: 3 / 1;
     margin-top: 6px;
+    padding-right: 16px;
   }
 
   .head .craft {
@@ -2769,7 +3085,7 @@ noscript p {
   }
 
   .head .facts {
-    padding-right: 10px;
+    padding-right: 24px;
   }
 }
 
@@ -2831,11 +3147,6 @@ noscript p {
     padding: 1px 6px;
   }
 
-  /* Or the time off blocks is cut, where that has a date, too. */
-  .facts:has(.only) {
-    white-space: normal;
-  }
-
   .mx {
     display: none;
   }
@@ -2857,6 +3168,7 @@ noscript p {
   }
 
   .nums,
+  .nums:has(.v .mins),
   .trio {
     grid-template-columns: 4.75rem 6.125rem 1fr;
   }
@@ -2865,12 +3177,24 @@ noscript p {
     font-size: var(--t5);
   }
 
-  .nums .s {
+  .nums .s:not(.whole) {
     white-space: normal;
+  }
+
+  .ample {
+    display: none;
   }
 
   .legs {
     font-size: var(--t5);
+  }
+
+  .legs.windy {
+    --fig: var(--t5);
+  }
+
+  .legs.windy th {
+    font-size: 0.75rem;
   }
 
   .legs td:first-child,
@@ -2902,6 +3226,10 @@ noscript p {
 @media (max-width: 17em) {
   :root {
     --pad: 12px;
+  }
+
+  .windy select {
+    padding: 0 4px;
   }
 
   .top {
@@ -2965,7 +3293,9 @@ noscript p {
     grid-template-columns: 1fr;
   }
 
-  .facts,
+  .facts .trail,
+  .limits a,
+  .limits .nb,
   .leg > span,
   .told .nb,
   .panel .nb {
@@ -3025,6 +3355,15 @@ noscript p {
     font-size: var(--t6);
     font-weight: 400;
     content: attr(data-u);
+  }
+
+  .legs .blows > span:not(.sr) {
+    display: inline;
+    margin-left: 6px;
+  }
+
+  .legs.windy td:nth-child(2) > span {
+    margin: 0;
   }
 
   .legs td:first-child::after {
@@ -3154,6 +3493,7 @@ noscript p {
   .top .wide,
   .top .way,
   .link,
+  .wind[data-wind="still"],
   .need .or,
   .go,
   .slot,

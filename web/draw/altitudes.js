@@ -7,6 +7,7 @@
 
 import { atMinute, highestAt, lasts, levelsOf } from "./flight.js";
 import { clamp, crosses, isLevel, shared } from "./geometry.js";
+import { levelsOn } from "./shape.js";
 import { SYMBOL_RADIUS, symbolScale } from "./sky.js";
 import { sharp, text, widthOf } from "./svg.js";
 import { aboutFeet, levelText } from "./words.js";
@@ -37,7 +38,7 @@ const partText = (choice, { ft }) =>
  * @returns {Gap[]}
  */
 export const altitudeGaps = (frame, pick, xs) =>
-  levelsOf(pick).map((level) => {
+  levelsOn(frame, pick).map((level) => {
     const width = widthOf(partText(pick, level), frame.size, true);
     const [from, to] = [frame.x(level.from), frame.x(level.to)];
     const inner = xs.filter((x) => x > from + 1 && x < to - 1);
@@ -61,7 +62,7 @@ export const altitudeGaps = (frame, pick, xs) =>
  */
 export function setAltitudes(places, scene, spots, gaps) {
   const { frame } = places;
-  const levels = levelsOf(scene.pick);
+  const levels = levelsOn(frame, scene.pick);
   const texts = levels.map((level) => partText(scene.pick, level));
   const start = places.mark();
   /** @type {(withUnit: boolean) => number} what they cost, 1000 without */
@@ -74,7 +75,8 @@ export function setAltitudes(places, scene, spots, gaps) {
         return true;
       }
       const words = withUnit ? texts[i] : texts[i].replace(FEET, "");
-      const candidates = altitudePlaces(places, levels, i, words);
+      const isWindy = scene.windOf !== null;
+      const candidates = altitudePlaces(places, levels, i, words, isWindy);
       for (const candidate of candidates) {
         candidate.cost += misplaced(places, scene, levels, i, spots, candidate);
       }
@@ -112,7 +114,7 @@ function setInLine(places, words, gap, ft) {
   places.taken.push(box);
   places.said.push(box);
   places.late.push(text(x, y, words, { class: "fd-bold" }));
-  places.lateGaps.push(places.gapElement(box));
+  places.lateGaps.push(places.gapOf(box));
 }
 
 /**
@@ -123,9 +125,11 @@ function setInLine(places, words, gap, ft) {
  * @param {Level[]} levels
  * @param {number} i the part
  * @param {string} words
+ * @param {boolean} isWindy whether the wind's arrows are on the part, and
+ *   around it: rather than among them the word stands before the first
  * @returns {Candidate[]}
  */
-function altitudePlaces({ frame, hairlines }, levels, i, words) {
+function altitudePlaces({ frame, hairlines }, levels, i, words, isWindy) {
   const { size } = frame;
   const width = widthOf(words, size, true);
   const y = frame.y(levels[i].ft);
@@ -146,8 +150,9 @@ function altitudePlaces({ frame, hairlines }, levels, i, words) {
   for (let x = a - 2; x <= to; x += 4) {
     along.push(x);
   }
+  const among = isWindy && i === 0 ? 3 : 0;
   for (const [at, cost] of [
-    [y - 6, 0],
+    [y - (isWindy ? 8 : 6), 0],
     [y - 9, 0.5],
     [y - symbol - size * 0.22, 0.9],
     [y + size + 3, 2],
@@ -156,7 +161,7 @@ function altitudePlaces({ frame, hairlines }, levels, i, words) {
   ]) {
     for (const x of along) {
       const beyond = x + width > b ? 1.5 : 0;
-      add(cost + Math.abs(x - a - 8) * 0.012 + beyond, x, at);
+      add(among + cost + Math.abs(x - a - 8) * 0.012 + beyond, x, at);
     }
     for (let x = a - width - 6; b - width < a && x < a - 2; x += 3) {
       add(cost + (x < b - width ? 3 : 1.5), x, at);
@@ -178,7 +183,8 @@ function altitudePlaces({ frame, hairlines }, levels, i, words) {
         });
       }
       if (i === levels.length - 1) {
-        add(2.6 + cost, b + px, at);
+        // In the wind it stays where it was in still air, at the climb.
+        add((isWindy && i === 0 ? 4.6 : 2.6) + cost, b + px, at);
       }
     }
   }
@@ -318,7 +324,10 @@ function isBeyond({ frame, hairlines }, scene, x, from, to, width) {
  * @param {Choice} pick
  */
 export function setTop(places, pick) {
-  if (levelsOf(pick).some(({ ft }) => ft >= pick.top)) {
+  if (
+    pick.path.length === 0 ||
+    levelsOf(pick).some(({ ft }) => ft >= pick.top)
+  ) {
     return;
   }
   const { frame } = places;

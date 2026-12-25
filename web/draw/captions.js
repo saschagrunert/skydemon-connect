@@ -2,7 +2,7 @@
 // columns, and how to read the figures.
 
 /** @import { Choice, FuelUnit } from "../planner.d.ts" */
-/** @import { Frame, Phase, Span, Words } from "./types.d.ts" */
+/** @import { Frame, Phase, Scene, Span, Words } from "./types.d.ts" */
 
 import { blocks, endOf, lasts, longestOf, phases } from "./flight.js";
 import { clamp } from "./geometry.js";
@@ -114,6 +114,7 @@ export function headElements({ rows, names, options, small }) {
   };
   return rows
     ? [
+        ...(rows.wind ? [text(rows.wind.right, y, "Wind", attributes)] : []),
         text(rows.time, y, "Time", attributes),
         text(rows.trip, y, "Trip fuel", attributes),
       ]
@@ -125,10 +126,11 @@ export function headElements({ rows, names, options, small }) {
  * where a block is too small for its own.
  *
  * @param {Frame} frame
- * @param {Choice} pick
+ * @param {Scene} scene
  * @param {FuelUnit} unit
  */
-export function footElements(frame, pick, unit) {
+export function footElements(frame, { pick, others, windOf }, unit) {
+  const isBlown = [pick, ...others].every(({ path }) => path.length === 0);
   const { small, width, lines } = frame;
   /** @type {string} */
   let sums = "";
@@ -141,7 +143,12 @@ export function footElements(frame, pick, unit) {
       .join(", ");
   }
   const room = width - (sums ? widthOf(sums, small) + 24 : 0);
-  const notes = fittingLines(footForms(pick), room, small, lines);
+  const notes = fittingLines(
+    isBlown ? [`Wind forecast for ${windOf}.`] : footForms(pick, windOf),
+    room,
+    small,
+    lines,
+  );
   // As large as the page's words, which go on below it, where it fits.
   const isLarge = !frame.rows && widthOf(notes[0], frame.size) <= room;
   const elements = notes.map((line, i) =>
@@ -168,12 +175,28 @@ export function footElements(frame, pick, unit) {
  * or above the sea where the field's elevation isn't known, so 0.
  *
  * @param {Choice} pick
+ * @param {string | null} windOf see Scene
  */
-function footForms(pick) {
+function footForms(pick, windOf) {
+  const arrows = "Arrows to the left: headwind.";
+  const short = [
+    `Wind forecast for ${windOf}. ${arrows}`,
+    `Wind for ${windOf}. ${arrows}`,
+    `Wind for ${windOf}. Left: headwind.`,
+  ];
+  if (pick.path.length === 0) {
+    return short;
+  }
   const above = Math.round((endOf(pick)[1] - pick.elev[1]) / 10) * 10;
   const last = pick.points[pick.points.length - 1];
   const field = last.coded ? last.id : "the last field";
   const over = `${number(above)} ft above ${pick.elev[1] ? field : "sea level"}`;
+  if (windOf !== null) {
+    return [
+      `Wind forecast for ${windOf}, to ${over}. ${arrows} Area of a block: its fuel.`,
+      ...short,
+    ];
+  }
   return [
     `Time in still air, down to ${over}. The area of a block is its fuel.`,
     `Still air, to ${over}. Area of a block: its fuel.`,

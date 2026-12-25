@@ -2,13 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- What the page may load and ask: its own files, and SimBrief once
-         tapped. GitHub Pages sends no headers of ours, so it stands here,
-         before all it holds for. A style="…" in HTML is refused too: set
-         element.style instead. SECURITY.md has the why. -->
+    <!-- What the page may load and ask: its own files, and SimBrief and
+         Open-Meteo once tapped. GitHub Pages sends no headers of ours, so it
+         stands here, before all it holds for. A style="…" in HTML is refused
+         too: set element.style instead. SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com; form-action 'none'; base-uri 'none'"
     />
     <!-- It runs before app.js, if it comes in time, but holds up neither
          that nor the page where it never does: app.js is async for it. -->
@@ -200,10 +200,11 @@
             >
           </p>
           <p class="priv">
-            Files stay on this device. SimBrief gets your user name, or the
-            flight with its aircraft, load and time, only when you
+            Files stay on this device. Only when you
             <span class="by-mouse">click</span
-            ><span class="by-finger">tap</span>.
+            ><span class="by-finger">tap</span>, SimBrief gets your user name,
+            or the flight with its aircraft, load and time, and Open-Meteo
+            places near the route and the time.
           </p>
         </div>
         <section class="demo" aria-label="An example">

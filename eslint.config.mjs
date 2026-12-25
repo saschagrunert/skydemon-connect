@@ -193,6 +193,8 @@ const pageGlobals = readonly(
   "ResizeObserver",
   "Response",
   "SVGElement",
+  "TextDecoder",
+  "TextEncoder",
   "URL",
   "URLSearchParams",
   "WebAssembly",

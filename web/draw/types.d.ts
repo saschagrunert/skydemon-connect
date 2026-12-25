@@ -5,6 +5,8 @@ import type { Choice, Flight, PartialPicks, Question } from "../planner.d.ts";
 
 /** A flight with its choices: the page adds the call, see Flight. */
 export interface DrawnFlight extends Flight {
+  /** The hour whose wind the choices are in, null for still air. */
+  windOf: string | null;
   /**
    * The rows of a question, the other picks kept. The same picks give the
    * same choices, with the same paths, until the flight itself changes.
@@ -118,6 +120,8 @@ export interface Scene {
   plan: Choice;
   /** The lines beside the pick's: the choices not picked, and the plan. */
   others: Choice[];
+  /** See DrawnFlight.windOf. */
+  windOf: string | null;
 }
 
 /**
@@ -193,6 +197,8 @@ export interface RowsFrame {
   sub: number;
   /** The width of the names' column. */
   name: number;
+  /** The column of the wind, null in still air. */
+  wind: { left: number; right: number } | null;
   /** The right edges of the columns. */
   time: number;
   trip: number;
@@ -239,13 +245,16 @@ export interface KeyForm {
   tag: string;
   /** Whether a warning has a line of its own. */
   warned: boolean;
+  /** Whether there is room for "kt" behind the wind. */
+  windUnit: boolean;
   height: number;
 }
 
 /** The flight's line and blocks as drawn, also on their way to others. */
 export interface Shape {
-  /** The px a minute they are for. */
+  /** The px a minute they are for, and where the first one is, px. */
   scaleX: number;
+  left: number;
   /** Minutes and feet. */
   line: [number, number][];
   strip: Block[];

@@ -28,10 +28,10 @@ export class Places {
     this.figures = /** @type {Box[]} */ ([]);
     /** The words that stay while the line moves, and the gaps for them. */
     this.words = /** @type {Element[]} */ ([]);
-    this.gaps = /** @type {Element[]} */ ([]);
+    this.gaps = /** @type {Box[]} */ ([]);
     /** The words that wait until it is there, and theirs. */
     this.late = /** @type {Element[]} */ ([]);
-    this.lateGaps = /** @type {Element[]} */ ([]);
+    this.lateGaps = /** @type {Box[]} */ ([]);
     /** What the late ones cost together. */
     this.spent = 0;
   }
@@ -102,15 +102,6 @@ export class Places {
       }
     }
     return gap;
-  }
-
-  /**
-   * The element that makes the gap for a word, of the page's colour.
-   *
-   * @param {WordBox} box
-   */
-  gapElement(box) {
-    return gapRect(this.gapOf(box));
   }
 
   /**
@@ -304,7 +295,7 @@ export class Places {
         "font-size": size === this.frame.size ? null : size,
       }),
     );
-    this.lateGaps.push(this.gapElement(box));
+    this.lateGaps.push(this.gapOf(box));
     this.taken.push(grown(box, 1));
     this.said.push({ ...box, names });
   }
@@ -347,7 +338,7 @@ export class Places {
         };
         const width = crumb.right - crumb.left;
         if (width > 10 && width < 28 && crumb.bottom > crumb.top) {
-          this.lateGaps.push(gapRect(crumb));
+          this.lateGaps.push(crumb);
         }
       }
     });
@@ -372,8 +363,12 @@ const widened = (box, x, y) => ({
   bottom: box.bottom + y,
 });
 
-/** @param {Box} box */
-const gapRect = ({ left, top, right, bottom }) =>
+/**
+ * The element that makes a gap in the lines, of the page's colour.
+ *
+ * @param {Box} box
+ */
+export const gapElement = ({ left, top, right, bottom }) =>
   svg("rect", {
     class: "fd-gap",
     x: left,

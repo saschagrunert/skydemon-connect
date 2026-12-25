@@ -59,6 +59,9 @@ type planned struct {
 	// Seatings are those of its loads in the aircraft it was counted with,
 	// see pick.seating.
 	Seatings map[*craft]seating
+	// Pieces are its way, cut for the wind the first time they are asked
+	// for, see pieces.
+	Pieces []piece
 }
 
 // told is a note of how a route was read and matched.
@@ -136,6 +139,9 @@ type pick struct {
 	Loads    []route.Load
 	FuelFrom FuelFrom
 	Crowd    crowd
+	// Air is the forecast it is counted in, nil for still air: no pick, as
+	// neither SkyDemon's file nor what there is to choose changes with it.
+	Air *aloft
 }
 
 // place is a place with a name: an airfield, or a point of the example's.

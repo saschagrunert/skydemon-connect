@@ -5,6 +5,7 @@
 
 /**
  * @import {
+ *   Air,
  *   Calls,
  *   Flight,
  *   PartialPicks,
@@ -17,6 +18,7 @@
 /** @import { DrawnFlight } from "../draw/types.d.ts" */
 
 import { LoadError, addressOf, loaded } from "./load.js";
+import { zulu } from "./text.js";
 
 const WASM = "planner.wasm";
 const GO = "wasm_exec.js";
@@ -135,16 +137,24 @@ export class Planner {
    * @param {Flight} flight
    * @param {Question} question
    * @param {PartialPicks} picks
+   * @param {Air | null} [air] the wind, null for still air
    */
-  choices(flight, question, picks) {
+  choices(flight, question, picks, air = null) {
     const beside = picksBeside(flight, question, picks);
-    const key = JSON.stringify([flight.id, question, ...beside]);
+    const key = JSON.stringify([
+      flight.id,
+      question,
+      ...beside,
+      air?.winds,
+      air?.departure,
+    ]);
     let list = this.#choices.get(key);
     if (!list) {
       list = this.ask("choices", {
         flight: flight.id,
         question,
         picks,
+        air,
       }).choices;
       this.#choices.set(key, list);
     }
@@ -155,12 +165,14 @@ export class Planner {
    * A flight as the drawing takes it: with its choices.
    *
    * @param {Flight} flight
+   * @param {Air | null} air
    * @returns {DrawnFlight}
    */
-  drawn(flight) {
+  drawn(flight, air) {
     return {
       ...flight,
-      choices: (question, picks) => this.choices(flight, question, picks),
+      windOf: air && zulu(air.departure),
+      choices: (question, picks) => this.choices(flight, question, picks, air),
     };
   }
 }
@@ -198,4 +210,5 @@ const CHANGING = new Set([
   "airports",
   "towns",
   "simbriefAnswer",
+  "winds",
 ]);

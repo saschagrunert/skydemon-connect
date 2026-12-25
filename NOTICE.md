@@ -97,6 +97,12 @@ their codes, names, positions and elevations. OurAirports put them into
 the public domain, with no warranty of their accuracy. The source
 contains none of them: the test data is made up.
 
+On a tap the planner shows weather data by
+[Open-Meteo.com](https://open-meteo.com/), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), of NOAA's GFS
+model, which the page interpolates. Neither the page nor the source
+contains any of it.
+
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
-(SimBrief), VATSIM, openAIP, GeoNames or OurAirports.
+(SimBrief), VATSIM, openAIP, GeoNames, OurAirports or Open-Meteo.

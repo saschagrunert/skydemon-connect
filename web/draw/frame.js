@@ -73,7 +73,9 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
     left: 9.5,
     right: 9.5,
     // The scales are those of the plan and the choices, not of the pick.
-    span: Math.max(...drawn.map(flight.known ? lasts : ({ dist }) => dist)),
+    // Where the wind is too strong for all of them, no clock is shown.
+    span:
+      Math.max(...drawn.map(flight.known ? lasts : ({ dist }) => dist)) || 60,
     scaleX: 1,
     scaleY: 1,
     base: baseOf(drawn),

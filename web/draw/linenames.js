@@ -47,6 +47,9 @@ const LINE_NAME = 120;
  * @returns {Candidate[]}
  */
 function namePlaces({ frame }, scene, choice) {
+  if (choice.path.length === 0) {
+    return [];
+  }
   const { small } = frame;
   const levels = levelsOf(choice);
   /** @type {Candidate[]} */
@@ -127,7 +130,7 @@ function shares(frame, scene, choice, x, y) {
   const isNear = (other) =>
     x <= frame.x(lasts(other)) && farFrom(frame, other, x, y) < 5;
   let cost = 8;
-  if (!isNear(pick)) {
+  if (pick.path.length > 0 && !isNear(pick)) {
     const at = clamp((x - frame.left) / frame.scaleX, 0, lasts(pick));
     const away = Math.abs(frame.y(atMinute(pick, at).ft) - y);
     cost = -Math.min(20, away) * 0.03;

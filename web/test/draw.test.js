@@ -36,17 +36,19 @@ import {
   pointText,
   shortClock,
 } from "../draw/words.js";
-import { EXTREMES, FLIGHTS, flightOf } from "./flights.js";
+import { EXTREMES, FLIGHTS, WINDY, flightOf } from "./flights.js";
 
-const ALL = { ...FLIGHTS, ...EXTREMES };
+const ALL = { ...FLIGHTS, ...EXTREMES, ...WINDY };
 const { vfr } = FLIGHTS;
 
-/** Every choice of every question of the flights whose aircraft is known. */
+/** Every choice of the flights whose aircraft is known, but for one that
+ * gets nowhere in its wind. */
 const choices = Object.entries(ALL)
   .filter(([, flight]) => flight.known)
   .flatMap(([name, flight]) =>
     flight.questions
       .flatMap((question) => flight.choices(question, {}))
+      .filter(({ limit }) => limit !== "wind")
       .map((choice) => [`${name}, ${choice.name}`, choice]),
   );
 
@@ -180,6 +182,171 @@ test("the sentence says what follows from the figures", () => {
   for (const [flight, question, picks, words] of cases) {
     assert.equal(sentence(flight, question, picks), words);
   }
+});
+
+test("in the wind the sentence says what is quickest and burns least", () => {
+  const { helped, hindered, gale, storm } = WINDY;
+  /** A long flight by its wind, kt with it at an altitude. */
+  const blown = (wind) =>
+    flightOf({
+      wind,
+      usable: 300,
+      routes: { direct: ["EDKB:A:0 EDFE:A:300", 4500] },
+    });
+  const only = (winds) => blown((ft) => winds[ft] ?? 0);
+  const cases = [
+    // Each is best at one of the two.
+    [
+      helped,
+      "altitude",
+      {},
+      "Quickest: 6,500 ft, 34 min. Least fuel: 2,500 ft, 10.7 L",
+    ],
+    [hindered, "power", {}, "Quickest: 75 %, 49 min. Least fuel: 55 %, 15.3 L"],
+    // One is best at both: another than the plan's, and the plan's.
+    [
+      hindered,
+      "altitude",
+      {},
+      "2,500 ft is quickest and burns least: " +
+        "4 min and 2.2 L less than planned",
+    ],
+    [
+      only({ 4500: 25 }),
+      "altitude",
+      {},
+      "4,500 ft, as planned, is quickest and burns least",
+    ],
+    // The quickest burns hardly more than the least.
+    [
+      only({ 2500: 24, 3500: 25 }),
+      "altitude",
+      {},
+      "3,500 ft is quickest: 27 min and 7.8 L less than planned",
+    ],
+    // Nothing is worth it.
+    [
+      only({ 2500: 5, 3500: 17, 4500: 20, 5500: 21 }),
+      "altitude",
+      {},
+      "No other altitude saves more than 1 min",
+    ],
+    // In the same time all is told as in still air.
+    [helped, "aircraft", {}, "D-EXXX: 6.8 L less than D-EYYY, same time"],
+    // A pick is told beside the plan, as ever.
+    [
+      hindered,
+      "altitude",
+      { altitude: "2500" },
+      "2,500 ft: 2.2 L and 4 min less than planned",
+    ],
+    // Too strong for some, or for the pick.
+    [gale, "altitude", {}, "5,500, 6,500, 7,500 ft: too strong a wind"],
+    [gale, "altitude", { altitude: "6500" }, "6,500 ft: too strong a wind"],
+    [storm, "altitude", {}, "4,500 ft: too strong a wind"],
+    [storm, "power", {}, "65 %: too strong a wind"],
+  ];
+  for (const [flight, question, picks, words] of cases) {
+    assert.equal(sentence(flight, question, picks), words);
+  }
+});
+
+test("each form of the sentence in the wind is true by the figures", () => {
+  // Winds of many kinds, so that each of its branches is come by.
+  const winds = [-30, -12, 0, 9, 24, 45].flatMap((low) =>
+    [-20, -6, 0, 5, 18, 40].map(
+      (more) => (ft) => Math.round(low + (more * (ft - 2500)) / 3000),
+    ),
+  );
+  let count = 0;
+  for (const wind of winds) {
+    for (const nm of [60, 260]) {
+      const flight = flightOf({
+        wind,
+        usable: 300,
+        aircraft: ["D-EXXX", "D-EYYY"],
+        routes: {
+          direct: [`EDKB:A:0 EDFE:A:${nm}`, 4500],
+          "via SGB": [`EDKB:A:0 SGB:V:31 EDFE:A:${nm - 25}`, 3500],
+        },
+      });
+      for (const question of flight.questions) {
+        const scene = sceneOf(flight, question, {});
+        const reached = scene.list.filter((one) => one.reached);
+        const least = (what) => Math.min(...reached.map((one) => one[what]));
+        const named = (name) => scene.list.find((one) => one.name === name);
+        for (const form of sentenceOf(flight, scene, {})) {
+          const words = plain(form);
+          assert.doesNotMatch(words, /object|undefined|null|NaN| {2}|[−-]\d/);
+          const quickest =
+            /^Quickest: ([^,.]+(?:,\d+ ft)?)[,.]/.exec(words)?.[1] ??
+            /^(.+?)(?:, as planned,)? is quickest/.exec(words)?.[1];
+          if (quickest) {
+            count++;
+            assert.equal(named(quickest).minutes, least("minutes"), words);
+          }
+          const thriftiest =
+            /Least fuel: ([^,.]+(?:,\d+ ft)?)(?:,|$)/.exec(words)?.[1] ??
+            /^(.+?)(?:, as planned,)? is quickest and burns least/.exec(
+              words,
+            )?.[1];
+          if (thriftiest) {
+            assert.ok(near(named(thriftiest).trip, least("trip")), words);
+          }
+          const saves = /saves more than (\d+) min/.exec(words)?.[1];
+          if (saves) {
+            const { plan } = scene;
+            assert.equal(plan.minutes - least("minutes"), Number(saves), words);
+          }
+          const alone = /^([^:]+(?: ft| %)) burns least/.exec(words)?.[1];
+          if (alone) {
+            assert.ok(near(named(alone).trip, least("trip")), words);
+            assert.equal(named(alone).minutes, scene.plan.minutes, words);
+          }
+          // No range runs backwards by a minute, which says nothing.
+          const range = /(\d+) to (\d+) min/.exec(words);
+          assert.ok(!range || range[1] - range[2] !== 1, words);
+        }
+      }
+    }
+  }
+  assert.ok(count > 200, `only ${count} sentences`);
+});
+
+test("in the wind a shorter sentence is no less true", () => {
+  /** @type {(wind: (ft: number) => number) => any} */
+  const sceneIn = (wind) => {
+    const flight = flightOf({
+      wind,
+      routes: { direct: ["EDKB:A:0 EDFE:A:74", 4500] },
+    });
+    return [flight, sceneOf(flight, "altitude", {})];
+  };
+  const forms = (flight, scene) => sentenceOf(flight, scene, {}).map(plain);
+  // It is too strong up there, not for the plan.
+  const [flight, scene] = sceneIn((ft) => (ft > 5000 ? -130 : -35));
+  assert.deepEqual(forms(flight, scene), [
+    "5,500, 6,500, 7,500 ft: too strong a wind",
+    "From 5,500 ft: too strong a wind",
+  ]);
+  const list = [...scene.list.slice(0, -1), scene.list[0]];
+  assert.deepEqual(forms(flight, { ...scene, list }), [
+    "5,500 and 6,500 ft: too strong a wind",
+  ]);
+  // As quick as planned.
+  assert.deepEqual(
+    forms(...sceneIn((ft) => ({ 2500: -20, 3500: 1.5 })[ft] ?? 0)),
+    [
+      "3,500 ft burns least: 0.6 L less than planned, same time",
+      "3,500 ft burns least: 0.6 L less",
+      "3,500 ft burns least",
+    ],
+  );
+  // A minute less at the top is none the wrong way round.
+  assert.match(
+    forms(...sceneIn((ft) => (ft - 2500) / 500)).join(),
+    /^2,500 to 7,500 ft: \S+ to \S+ L, 40 to 41 min/,
+  );
 });
 
 test("altitudes with hardly a difference", () => {
@@ -424,6 +591,27 @@ test("a screen reader hears a choice whole", () => {
   assert.equal(spoken(FLIGHTS.missing, "altitude")[2], "4,500 ft, planned");
 });
 
+test("a screen reader hears the wind of a choice", () => {
+  const spoken = (flight) => {
+    const scene = sceneOf(flight, "altitude", {});
+    return scene.list.map((one) => spokenChoice(scene, one, "L"));
+  };
+  assert.equal(
+    spoken(WINDY.helped)[4],
+    "6,500 ft, 30 kt tailwind, 34 min, 11.6 L, 0.6 L more than planned",
+  );
+  assert.equal(
+    spoken(WINDY.hindered)[2],
+    "4,500 ft, planned, 24 kt headwind, 52 min, 16.5 L",
+  );
+  const calm = flightOf({
+    wind: () => 0,
+    routes: { direct: ["EDKB:A:0 EDFE:A:74", 4500] },
+  });
+  assert.match(spoken(calm)[0], /^2,500 ft, no head or tail wind, 41 min, /);
+  assert.equal(spoken(WINDY.gale)[5], "7,500 ft, too strong a wind");
+});
+
 test("differences are of the figures shown", () => {
   for (const [name, flight] of Object.entries(ALL)) {
     for (const question of flight.known ? flight.questions : []) {
@@ -482,18 +670,26 @@ test("names spread along the clock keep apart and within it", () => {
 test("half the way to another pick a line is halfway there in all", () => {
   const { barely } = EXTREMES;
   const all = barely.choices("altitude", {});
-  // The clock of the second one is twice as wide.
-  const from = shapeOf({ scaleX: 10 }, all[0]);
-  const to = shapeOf({ scaleX: 20 }, all[all.length - 1]);
+  // The clock of the second one is twice as wide, and begins elsewhere.
+  const from = shapeOf({ scaleX: 10, left: 60 }, all[0]);
+  const to = shapeOf({ scaleX: 20, left: 40 }, all[all.length - 1]);
   const half = between(from, to, 0.5);
   /** @type {(a: number, b: number) => number} */
-  const middle = (a, b) => (a * 10 + b * 20) / 2 / 20;
-  assert.equal(half.end, middle(from.end, to.end));
-  assert.equal(half.dry, middle(from.dry, to.dry));
+  const middle = (a, b) => ((60 + a * 10 + 40 + b * 20) / 2 - 40) / 20;
+  assert.ok(near(half.end, middle(from.end, to.end)));
+  assert.ok(near(half.dry, middle(from.dry, to.dry)));
   assert.notEqual(half.dry, half.end);
-  assert.deepEqual(half.line.at(-1), [
-    middle(from.line.at(-1)[0], to.line.at(-1)[0]),
-    (from.line.at(-1)[1] + to.line.at(-1)[1]) / 2,
-  ]);
-  assert.equal(half.strip[0].to, middle(from.strip[0].to, to.strip[0].to));
+  const [minutes, ft] = half.line.at(-1);
+  const [was, will] = [from.line.at(-1), to.line.at(-1)];
+  assert.ok(near(minutes, middle(was[0], will[0])));
+  assert.equal(ft, (was[1] + will[1]) / 2);
+  assert.ok(near(half.strip[0].to, middle(from.strip[0].to, to.strip[0].to)));
+  // At once it stands where the first one did, to the px.
+  const start = between(from, to, 0);
+  /** @type {(minutes: number, of: { scaleX: number, left: number }) => number} */
+  const px = (minutes, { scaleX, left }) => left + minutes * scaleX;
+  for (const [i, [minutes]] of start.line.entries()) {
+    const was = px(from.line[i][0], from);
+    assert.ok(Math.abs(px(minutes, start) - was) < 1e-9, `${i}: ${was} px`);
+  }
 });

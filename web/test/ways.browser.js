@@ -20,11 +20,13 @@ import {
   open,
   tap,
 } from "./pilot.js";
+import { windOf } from "./weather.js";
 
 const THERE = "EDKB-EDFE.flightplan";
 const NORTH = "EDKB-EDFE north.flightplan";
 
-const answer = () => answerOf(PLAN);
+/** Stands in for SimBrief and Open-Meteo. */
+const answer = (request) => windOf()(request) ?? answerOf(PLAN);
 
 /** The page's answers, in one line. */
 const answers = async (page) =>
@@ -204,6 +206,12 @@ const STAGES = {
     });
     await flight(page);
   },
+  "flight in the wind": async (page) => {
+    await tap(page, "wind");
+    await page.locator('[data-wind="counted"]').waitFor();
+    // A tap at once would be the second of a double click.
+    await page.waitForTimeout(550);
+  },
   "SimBrief's plan": async (page) => {
     await tap(page, "another");
     await tap(page, "import");
@@ -219,6 +227,7 @@ const STAGES = {
 /** The sheets of a page, opened by what does their name, where it is. */
 const SHEETS = {
   flight: ["change"],
+  "flight in the wind": ["wind"],
   aircraft: ["to-simbrief", "to-skydemon"],
 };
 
@@ -254,7 +263,15 @@ for (const [kind, widths] of Object.entries(WIDTHS)) {
             height: width > 900 ? 820 : 844,
           });
           await page.emulateMedia({ colorScheme: i % 2 ? "dark" : "light" });
-          // The drawing follows its width with the next frame.
+          // The drawing follows its width with the next frame, which a busy
+          // machine is late with.
+          await page.waitForFunction((to) => innerWidth === to, width);
+          await page.evaluate(
+            () =>
+              new Promise((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(done)),
+              ),
+          );
           await page.waitForTimeout(80);
           await look(stage, width);
           for (const sheet of SHEETS[stage] ?? []) {

@@ -9,7 +9,7 @@
 /** @import { App, PageName, View } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
-import { fill, h } from "./dom.js";
+import { fill, h, refill } from "./dom.js";
 import { link, nb } from "./parts.js";
 import { flightOf } from "./picks.js";
 
@@ -121,32 +121,52 @@ const isSettling = () =>
 /**
  * The sheet that is open.
  *
- * @type {{ make: () => Child, closed: () => void } | null}
+ * @type {{
+ *   label: string,
+ *   make: () => Child,
+ *   closed: () => void,
+ *   hear: () => string,
+ * } | null}
  */
 let open = null;
 
-/** @type {HTMLDialogElement | null} */
+/** @type {ReturnType<typeof makeSheet> | null} */
 let made = null;
 
-/** The sheet's element, made when it is first asked for. */
-const dialog = () =>
-  (made ??= h("dialog", {
-    // Not "sheet", as extensions take away what is called like an overlay.
-    class: "pane",
-    tabindex: -1,
-    onclick: (/** @type {Event} */ event) => {
-      if (event.target === made && !isSettling()) {
-        dismiss();
-      }
+/** The sheet's elements, made when they are first asked for. */
+const parts = () => (made ??= makeSheet());
+
+/**
+ * The sheet: what a screen reader is told in it, and all else of it. The
+ * first stays while the other is drawn anew, or nobody would hear a change.
+ */
+function makeSheet() {
+  const heard = h("p", { class: "sr", role: "status" });
+  const held = h("div");
+  const box = h(
+    "dialog",
+    {
+      // Not "sheet", as extensions take away what is called like an overlay.
+      class: "pane",
+      tabindex: -1,
+      onclick: (/** @type {Event} */ event) => {
+        if (event.target === box && !isSettling()) {
+          dismiss();
+        }
+      },
+      // Escape, or a phone's Back, but not of a picker for files in it.
+      oncancel: (/** @type {Event} */ event) => {
+        if (event.target === box) {
+          event.preventDefault();
+          dismiss();
+        }
+      },
     },
-    // Escape, or a phone's Back, but not of a picker for files in it.
-    oncancel: (/** @type {Event} */ event) => {
-      if (event.target === made) {
-        event.preventDefault();
-        dismiss();
-      }
-    },
-  }));
+    heard,
+    held,
+  );
+  return { box, heard, held };
+}
 
 /**
  * Opens a sheet, see App.sheet.
@@ -154,10 +174,11 @@ const dialog = () =>
  * @param {string} label
  * @param {() => Child} make
  * @param {() => void} [closed]
+ * @param {() => string} [hear]
  */
-export function openSheet(label, make, closed = () => {}) {
-  const box = dialog();
-  open = { make, closed };
+export function openSheet(label, make, closed = () => {}, hear = () => "") {
+  const { box } = parts();
+  open = { label, make, closed, hear };
   box.setAttribute("aria-label", label);
   drawSheet();
   if (!box.isConnected) {
@@ -175,18 +196,24 @@ export function openSheet(label, make, closed = () => {}) {
 /** Makes what the open sheet holds anew. */
 export function drawSheet() {
   if (open) {
-    fill(dialog(), link("close", "Close", dismiss, "x"), open.make());
+    const { heard, held } = parts();
+    fill(held, link("close", "Close", dismiss, "x"), open.make());
+    refill(heard, open.hear());
   }
 }
+
+/** The label of the sheet that is open, "" for none. */
+export const sheetOpen = () => open?.label ?? "";
 
 /** Closes the sheet, as the page itself does. */
 export function closeSheet() {
   open = null;
-  const box = dialog();
+  const { box, heard, held } = parts();
   if (box.open) {
     box.close();
   }
-  fill(box);
+  fill(held);
+  refill(heard);
 }
 
 /** Closes the sheet, as the pilot does. */

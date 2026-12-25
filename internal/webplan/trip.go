@@ -3,17 +3,19 @@ package webplan
 import "slices"
 
 // trip answers trip: its flights one after the other without refuelling.
-// Each aircraft starts its first of them with the fuel that has.
+// Each aircraft starts its first of them with the fuel that has. They are in
+// the wind only where all of them are, as two airs don't add up.
 func (p *Planner) trip(arg TripArg) (TripTotals, error) {
 	index := slices.IndexFunc(p.trips, func(j journey) bool { return j.Head.ID == arg.Trip })
 	if index < 0 {
 		return TripTotals{}, problem(ProblemGone, "trip "+arg.Trip)
 	}
 
-	all := make([]*sums, 0, len(p.trips[index].Stops))
+	stops := p.trips[index].Stops
+	all, airs := make([]*sums, 0, len(stops)), p.airsOf(stops, arg.Air)
 
-	for _, one := range p.trips[index].Stops {
-		s, err := sumsOf(one.pick(arg.Picks[one.Flight.Head.ID]))
+	for i, one := range stops {
+		s, err := sumsOf(one.pick(arg.Picks[one.Flight.Head.ID]).in(airs[i]))
 		if err != nil {
 			return TripTotals{}, err
 		}
@@ -21,7 +23,32 @@ func (p *Planner) trip(arg TripArg) (TripTotals, error) {
 		all = append(all, s)
 	}
 
-	return tripOf(arg.Trip, all), nil
+	out := tripOf(arg.Trip, all)
+	out.Wind = airs[0] != nil
+
+	return out, nil
+}
+
+// airsOf is the air of each of stops, by its flight's ID: still air for all
+// where one has none, or its forecast isn't here any more.
+func (p *Planner) airsOf(stops []stop, by map[string]Air) []*aloft {
+	out := make([]*aloft, len(stops))
+
+	for i, one := range stops {
+		air, ok := by[one.Flight.Head.ID]
+		if !ok {
+			return make([]*aloft, len(stops))
+		}
+
+		in, err := p.aloft(one.Flight, &air)
+		if err != nil {
+			return make([]*aloft, len(stops))
+		}
+
+		out[i] = in
+	}
+
+	return out
 }
 
 // pick is what want picks of the flight s. What is as the flight is planned
@@ -62,14 +89,19 @@ func tripOf(id string, all []*sums) TripTotals {
 	for _, s := range all {
 		one := TripFlight{Flight: s.Pick.Flight.Head.ID, Picks: s.Pick.Taken}
 
-		if tank := tankOf(&tanks, s, out.Unit); tank != nil {
+		switch tank := tankOf(&tanks, s, out.Unit); {
+		case tank == nil:
+			known = false
+		case s.Flown == nil:
+			// E.g. in too strong a wind: nobody knows what it leaves for the
+			// next one.
+			known, tank.fueled = false, false
+		default:
 			taxi, trip := tank.fly(s)
 			one.Minutes, one.Taxi, one.Burned, one.Left = &s.Minutes, &taxi, &trip, tank.shown()
 			minutes += s.Minutes
 			taxied += taxi
 			burned += trip
-		} else {
-			known = false
 		}
 
 		out.Flights = append(out.Flights, one)
@@ -92,7 +124,8 @@ func tripOf(id string, all []*sums) TripTotals {
 type tripTank struct {
 	craft *craft
 	// fueled is whether it is known what it started with, see pick.fueled,
-	// left is in the trip's unit, and per how many of that SkyDemon's is.
+	// and what all its flights burned, left is in the trip's unit, and per
+	// how many of that SkyDemon's is.
 	fueled    bool
 	left, per float64
 }
@@ -128,11 +161,10 @@ func (t *tripTank) lasts(s *sums) *int {
 // there yet, nil for an aircraft not known, or whose fuel can't be told in
 // unit.
 func tankOf(tanks *[]*tripTank, s *sums, unit string) *tripTank {
-	if s.Flown == nil {
+	c := s.Pick.Craft
+	if c == nil {
 		return nil
 	}
-
-	c := s.Pick.Craft
 
 	for _, t := range *tanks {
 		if same(t.craft, c) {

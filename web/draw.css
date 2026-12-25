@@ -30,6 +30,9 @@
   --fd-asked: rgb(255 255 255 / 17%);
   /* What is wrong: fuel that doesn't last, too much weight. */
   --fd-warning: #ffc040;
+  /* The wind with the flight, and against it: the arrows' way says it, too. */
+  --fd-tailwind: #30c060;
+  --fd-headwind: #e58fa6;
 
   position: relative;
   color: var(--fd-text);
@@ -60,6 +63,8 @@
     --fd-questions: #e4e8ed;
     --fd-asked: #fff;
     --fd-warning: #b86e00;
+    --fd-tailwind: #15803d;
+    --fd-headwind: #b84265;
   }
 }
 
@@ -165,6 +170,32 @@ path.fd-was {
 /* From where the tanks are empty. */
 .fd-line.fd-missing {
   stroke-dasharray: 0.1 6.5;
+}
+/* The wind: which way an arrow points says what its colour repeats. */
+.fd-wind {
+  stroke: none;
+}
+.fd-wind.fd-tail {
+  fill: var(--fd-tailwind);
+}
+.fd-wind.fd-headwind {
+  fill: var(--fd-headwind);
+}
+.fd-wind.fd-calm {
+  fill: var(--fd-low);
+}
+/* Those of the others may be on the plan's line, which ends beside them. */
+.fd-wind.fd-other {
+  stroke: var(--fd-page);
+  stroke-width: 4;
+  paint-order: stroke;
+}
+/* On the pick's line, whose blue is too close to its colours. */
+.fd-wind.fd-own {
+  stroke: var(--fd-page);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 /* Down to the field from 1,000 ft above it. */
 .fd-circuit {
@@ -721,6 +752,9 @@ path.fd-was {
     --fd-dim: CanvasText;
     --fd-axis: CanvasText;
     --fd-was: CanvasText;
+    --fd-tailwind: CanvasText;
+    --fd-headwind: CanvasText;
+    --fd-low: CanvasText;
     --fd-picked: Canvas;
     --fd-key: Canvas;
   }

@@ -250,7 +250,7 @@ browserTest(
     await (await names).finished();
     await page.route(AIRPORTS, gone);
     await open(page, THERE);
-    await page.locator(".facts .far").getByText("Bonn-Hangelar").waitFor();
+    await page.locator(".src .far").getByText("Bonn-Hangelar").waitFor();
     assert.equal(await notice(page).count(), 0);
   },
 );
@@ -273,7 +273,7 @@ browserTest(
       page.waitForEvent("load"),
       box.getByRole("button", { name: "Reload the page" }).click(),
     ]);
-    await page.locator(".facts .far").getByText("Bonn-Hangelar").waitFor();
+    await page.locator(".src .far").getByText("Bonn-Hangelar").waitFor();
     assert.equal(await time(page), picked);
     assert.equal(await notice(page).count(), 0);
   },
@@ -286,7 +286,7 @@ browserTest(
     await page.route(AIRPORTS, (route) => route.abort());
     await page.goto(url);
     await open(page, THERE);
-    const far = page.locator(".facts .far").getByText("Bonn-Hangelar");
+    const far = page.locator(".src .far").getByText("Bonn-Hangelar");
     const foot = page.locator(".fd-foot");
     await notice(page).getByText("elevations of airfields").waitFor();
     assert.equal(await far.count(), 0);
@@ -325,7 +325,7 @@ browserTest(
     await missing.waitFor();
     await page.unroute(AIRPORTS);
     await page.getByRole("button", { name: "Load them again" }).click();
-    await page.locator(".facts .far").getByText("Bonn-Hangelar").waitFor();
+    await page.locator(".src .far").getByText("Bonn-Hangelar").waitFor();
     assert.equal(await notice(page).count(), 0);
   },
 );
@@ -345,7 +345,7 @@ browserTest(
     await pick(page, "6,500 ft");
     const picked = await time(page);
     release();
-    await page.locator(".facts .far").getByText("Bonn-Hangelar").waitFor();
+    await page.locator(".src .far").getByText("Bonn-Hangelar").waitFor();
     assert.match(picked, /min/);
     assert.equal(await act(page, "undo").count(), 1);
     assert.equal(asked, 1);

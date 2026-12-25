@@ -20,7 +20,7 @@ function faultsIn({ touch = false, cuts = false }) {
   /** What a finger hits, in px, as Apple and Google have it. */
   const TARGET = 44;
   const TARGETS =
-    "a[href], button, .file, label:has(input), input, [role=radio]";
+    "a[href], button, .file, label:has(input), input, select, [role=radio]";
   const { clientWidth, scrollWidth } = document.documentElement;
   const root = document.querySelector("dialog[open]") ?? document.body;
   const seen = (element) =>

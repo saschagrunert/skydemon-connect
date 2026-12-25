@@ -164,7 +164,7 @@ func testKeepsTheRest(t *testing.T, p *Planner, id, encoding string, data []byte
 	}
 
 	for _, want := range picks {
-		picked, err := p.pickOf(id, want)
+		picked, err := p.pickOf(id, want, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

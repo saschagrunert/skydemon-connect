@@ -109,12 +109,14 @@ const RAISED = { warning: "-0.09em", clear: "0.068em" };
 const DOT_SIZE = 0.76;
 
 /**
- * The path through places, each x and y.
+ * The path through places, each x and y, "" for none.
  *
  * @param {[number, number][]} places
  */
 export const through = (places) =>
-  "M" + places.map(([x, y]) => `${round(x)} ${round(y)}`).join("L");
+  places
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${round(x)} ${round(y)}`)
+    .join("");
 
 /**
  * The px between lines that are sharp: the middle of the px x is in.

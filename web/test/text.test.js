@@ -58,7 +58,11 @@ test("differences have a sign as wide as a figure", () => {
 test("a time has its day where that isn't today, and its year long ago", () => {
   assert.equal(zulu(NOW), "13:05Z");
   assert.equal(zuluOfDay(NOW + HOUR, NOW), "14:05Z");
-  assert.equal(zuluOfDay(NOW + 24 * HOUR, NOW), "21\u00a0Jun, 13:05Z");
+  assert.equal(plain(zuluOfDay(NOW + 24 * HOUR, NOW)), "Sun 13:05Z");
+  assert.equal(plain(zuluOfDay(NOW + 6 * 24 * HOUR, NOW)), "Fri 13:05Z");
+  // A week on the day's name alone would be today's.
+  assert.equal(plain(zuluOfDay(NOW + 7 * 24 * HOUR, NOW)), "27 Jun, 13:05Z");
+  assert.equal(plain(zuluOfDay(NOW - 24 * HOUR, NOW)), "19 Jun, 13:05Z");
   assert.equal(
     plain(zuluOfDay(Date.UTC(2024, 0, 2, 6, 30), NOW)),
     "2 Jan 2024, 06:30Z",

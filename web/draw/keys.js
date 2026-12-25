@@ -6,7 +6,13 @@
 
 import { emptyAt, phases } from "./flight.js";
 import { clamp } from "./geometry.js";
-import { differenceText, factsOf, isTooHigh, warningsOf } from "./scene.js";
+import {
+  differenceText,
+  factsOf,
+  isBlown,
+  isTooHigh,
+  warningsOf,
+} from "./scene.js";
 import {
   commonForm,
   cut,
@@ -16,6 +22,7 @@ import {
   text,
   widthOf,
 } from "./svg.js";
+import { markWidth, windMark } from "./wind.js";
 import { fuelText, shortClock } from "./words.js";
 
 /** The size of the quiet words, px, and the height of a line of words. */
@@ -27,6 +34,8 @@ const LEAST_WIDTH = 44;
 const NAME_WIDTH = 90;
 /** The bar's height. */
 const BAR = 8;
+/** What a key says in the place of its figures, a word each. */
+const BLOWN = ["wind", "too", "strong"];
 
 /** @typedef {(choice: Choice) => number} Width */
 
@@ -74,10 +83,12 @@ const warningWidth =
  * @type {(scene: Scene, unit: FuelUnit, tag: string, form?: number) => Width}
  */
 const lastWidth = (scene, unit, tag, form) => (choice) =>
-  Math.max(
-    widthOf(choice.plan ? tag : differenceText(scene, choice, unit), SMALL),
-    warningWidth(scene, unit, form)(choice),
-  );
+  isBlown(choice)
+    ? widthOf(BLOWN[2], SMALL)
+    : Math.max(
+        widthOf(choice.plan ? tag : differenceText(scene, choice, unit), SMALL),
+        warningWidth(scene, unit, form)(choice),
+      );
 
 /**
  * The width of a choice's facts below each other, in their shortest form.
@@ -201,6 +212,7 @@ export function keyForm(full, scene, unit, lines) {
     ...facts,
     tag,
     warned,
+    windUnit: widest(list, (choice) => markWidth(choice, size)) <= room,
     height:
       74 +
       LINE *
@@ -374,7 +386,27 @@ export function keyElements(form, scene, choice, unit, left, top) {
   }
 
   y += 9;
-  elements.push(...barElements(scene, choice, x, y, room));
+  if (isBlown(choice)) {
+    // In place of its figures: like them below each other in a narrow key.
+    const words = BLOWN.join(" ");
+    const isWide = widthOf(words, SMALL) <= room;
+    y += isWide ? BAR + 17 : BAR;
+    for (const line of isWide ? [words] : BLOWN) {
+      elements.push(start(line, SMALL, "fd-d"));
+      y += LINE;
+    }
+    return elements;
+  }
+  // In the wind its number stands where the bar does, so that no key grows.
+  elements.push(
+    ...(scene.windOf === null
+      ? barElements(scene, choice, x, y, room)
+      : windMark(choice, x, null, y + BAR, {
+          size: form.size,
+          of: main,
+          hasUnit: form.windUnit,
+        })),
+  );
   y += BAR + 17;
   elements.push(start(shortClock(choice.minutes ?? 0), form.size, main));
   y += form.stacked ? LINE : 0;

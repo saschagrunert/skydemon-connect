@@ -57,6 +57,9 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[Balance](), reflect.TypeFor[BalanceMissing](), reflect.TypeFor[Envelope](),
 		reflect.TypeFor[BalancePoint](), reflect.TypeFor[Breach](), reflect.TypeFor[Margin](),
 		reflect.TypeFor[AircraftBalance](),
+		reflect.TypeFor[Air](), reflect.TypeFor[WindsRequestArg](), reflect.TypeFor[WindsArg](),
+		reflect.TypeFor[WindsRequest](), reflect.TypeFor[Winds](), reflect.TypeFor[ChoiceWind](),
+		reflect.TypeFor[LegWind](), reflect.TypeFor[StillAir](),
 	} {
 		out[typ.Name()] = typ
 	}
@@ -200,6 +203,7 @@ func TestContractCodes(t *testing.T) {
 		"BalanceState": {`(?s)export type BalanceState =([^;]*);`},
 		"MissingWhat":  {`(?s)export interface BalanceMissing \{.*?what:([^;]*);`},
 		"BalanceLimit": {`(?s)export type BalanceLimit =([^;]*);`},
+		"WindsWhy":     {`(?s)export interface WindsRequest \{.*?why:([^;]*);`},
 		"LevelUnit": {
 			`(?s)export interface Flight \{.*?unit:([^;]*);`,
 			`(?s)export interface Choice \{.*?levelUnits:([^;]*);`,

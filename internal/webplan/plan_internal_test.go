@@ -102,13 +102,13 @@ func checkPlan(tb testing.TB, got *Plan) {
 		sum += l.Kg
 	}
 
-	if sum != w.TakeoffKg || w.LandingKg > w.TakeoffKg || *c.TakeoffKg != w.TakeoffKg {
+	if sum != w.TakeoffKg || *w.LandingKg > w.TakeoffKg || *c.TakeoffKg != w.TakeoffKg {
 		tb.Errorf("%+v: weights %+v add up to %d", got.Picks, w, sum)
 	}
 
 	// They are where the balance is.
 	b := got.Balance
-	if b.State != BalanceUnknown && (b.Takeoff.Kg != w.TakeoffKg || b.Landing.Kg != w.LandingKg) {
+	if b.State != BalanceUnknown && (b.Takeoff.Kg != w.TakeoffKg || b.Landing.Kg != *w.LandingKg) {
 		tb.Errorf("%+v: weights %+v, balance %+v, %+v", got.Picks, w, *b.Takeoff, *b.Landing)
 	}
 }
@@ -209,7 +209,7 @@ func TestPlan(t *testing.T) {
 	}
 
 	w := got.Weight
-	if w.EmptyKg != 825 || w.FuelKg != 55 || *w.MaxKg != 1150 || w.LandingKg != 1039 ||
+	if w.EmptyKg != 825 || w.FuelKg != 55 || *w.MaxKg != 1150 || *w.LandingKg != 1039 ||
 		w.SimBriefMaxKg != nil || !slices.Equal(w.Loads, []Load{
 		{"Pilot", 80}, {"Front Passenger", 78}, {"Baggage", 12},
 	}) {
@@ -556,7 +556,7 @@ func TestPlanFuel(t *testing.T) {
 
 		// It lands without the 7 kg of fuel it had, not without the 17 kg that
 		// it takes.
-		if w := got.Weight; tc.left < 0 && w.LandingKg != 995 {
+		if w := got.Weight; tc.left < 0 && *w.LandingKg != 995 {
 			t.Errorf("%s: lands at %+v", tc.name, w)
 		}
 	}

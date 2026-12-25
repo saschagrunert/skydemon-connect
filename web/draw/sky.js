@@ -5,9 +5,11 @@
 /** @import { Frame, Level, Scene, Shape } from "./types.d.ts" */
 
 import { blockElements } from "./blocks.js";
-import { atDistance, atMinute, levelsOf, lineOf } from "./flight.js";
-import { splitLine, spotsOf } from "./shape.js";
+import { atDistance, atMinute, lasts, levelsOf, lineOf } from "./flight.js";
+import { isBlown } from "./scene.js";
+import { levelsOn, splitLine, spotsOf } from "./shape.js";
 import { round, sharp, svg, through } from "./svg.js";
+import { isWindy } from "./wind.js";
 
 /**
  * How many times as large as drawn a symbol is.
@@ -73,8 +75,8 @@ const symbol = (kind, x, y, scale) =>
  * @param {{ named: Set<number>, gaps: ({ x: number, width: number } | null)[] }} words
  *   the points with a name, and the room for the altitudes that stand in
  *   their own line
- * @returns {{ elements: SVGElement[], full: Set<number> }} full are the
- *   points with a symbol, not only a dot
+ * @returns {{ line: SVGElement[], points: SVGElement[], full: Set<number> }}
+ *   full are the points with a symbol, not only a dot
  */
 export function wayElements(frame, pick, shape, { named, gaps }) {
   const spots = spotsOf(frame, pick, shape);
@@ -107,8 +109,8 @@ export function wayElements(frame, pick, shape, { named, gaps }) {
   });
   const line = shape
     ? lineElements(frame, pick, shape)
-    : guessElements(frame, levelsOf(pick), gaps);
-  return { elements: [...line, ...poles, ...points], full };
+    : guessElements(frame, levelsOn(frame, pick), gaps);
+  return { line: [...line, ...poles], points, full };
 }
 
 /**
@@ -194,7 +196,7 @@ const distance = (frame, a, b) =>
 /** The px between two symbols, at least. */
 const SYMBOL_GAP = 17;
 /** From so many points on, those without a name below are dots. */
-const CROWD = 20;
+export const CROWD = 20;
 
 /**
  * The points with room for their symbol, those with a name below the clock
@@ -224,7 +226,8 @@ function withSymbol(frame, spots, points, named) {
 
 /**
  * The line of a choice that isn't picked, px. One of another altitude ends
- * where it starts down: the ways down are a tangle.
+ * where it starts down: the ways down are a tangle. One the wind is too
+ * strong for has none.
  *
  * @param {Frame} frame
  * @param {Scene} scene
@@ -232,6 +235,9 @@ function withSymbol(frame, spots, points, named) {
  * @returns {[number, number][]}
  */
 export function hairline(frame, scene, choice) {
+  if (isBlown(choice)) {
+    return [];
+  }
   if (choice.path.length === 0) {
     return levelsOf(choice).flatMap((level) => {
       const y = frame.y(level.ft);
@@ -265,7 +271,8 @@ export const isWhole = (scene, choice) =>
 
 /**
  * The hairlines of the choices not picked, the plan above them. The points
- * of a route are dots.
+ * of a route are dots. In the wind the others' level parts are its arrows,
+ * see windElements: only their climb is a line.
  *
  * @param {Frame} frame
  * @param {Scene} scene
@@ -276,13 +283,17 @@ export function otherElements(frame, scene) {
   /** @type {[number, number][]} */
   const dots = [];
   const kind = question === "altitude" ? "fd-hair" : "fd-hair fd-few";
-  const elements = [...others]
+  const elements = others
+    .filter((choice) => !isBlown(choice))
     .sort((a, b) => Number(a.plan) - Number(b.plan))
     .flatMap((choice) => {
       const line = svg("path", {
         class: choice.plan ? "fd-was" : kind,
         "data-id": choice.id,
-        d: through(hairline(frame, scene, choice)),
+        d:
+          isWindy(scene) && !choice.plan
+            ? slopesThrough(hairline(frame, scene, choice))
+            : through(hairline(frame, scene, choice)),
       });
       const points = isDotted(frame, scene, choice)
         ? choice.points.slice(1, -1)
@@ -304,6 +315,23 @@ export function otherElements(frame, scene) {
     });
   return { elements, dots };
 }
+
+/**
+ * The path through places without its level parts.
+ *
+ * @param {[number, number][]} places
+ */
+const slopesThrough = (places) =>
+  places
+    .slice(1)
+    .map((to, i) => [places[i], to])
+    .filter(([from, to]) => Math.abs(from[1] - to[1]) > 0.05)
+    .map(([from, to], i, all) =>
+      i > 0 && all[i - 1][1] === from
+        ? `L${through([to]).slice(1)}`
+        : through([from, to]),
+    )
+    .join("");
 
 /** Up to so many routes all have their points. */
 const DOTTED = 4;
@@ -330,7 +358,8 @@ function isDotted({ form }, { question, list }, choice) {
 export const DOT_RADIUS = 2.2;
 
 /**
- * How far a choice's line is above or below a place, px, 99 beside it.
+ * How far a choice's line is above or below a place, px, 99 beside it, and
+ * for one without a line, as in too strong a wind.
  *
  * @param {Frame} frame
  * @param {Choice} choice
@@ -339,7 +368,7 @@ export const DOT_RADIUS = 2.2;
  */
 export function farFrom(frame, choice, x, y) {
   const minutes = (x - frame.left) / frame.scaleX;
-  if (minutes < 0 || minutes > choice.path[choice.path.length - 1][2]) {
+  if (choice.path.length === 0 || minutes < 0 || minutes > lasts(choice)) {
     return 99;
   }
   return Math.abs(frame.y(atMinute(choice, minutes).ft) - y);

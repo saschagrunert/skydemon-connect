@@ -11,7 +11,8 @@ import (
 // what is picked otherwise put into it, see planned.rewrite; one of several
 // routes is alone in it then, as SkyDemon opens the one it was saved with.
 func (p *Planner) skydemon(arg FlightArg) (SkyDemonFile, []byte, error) {
-	picked, err := p.pickOf(arg.Flight, arg.Picks)
+	// The same file in any air: what that changes isn't in it.
+	picked, err := p.pickOf(arg.Flight, arg.Picks, nil)
 	if err != nil {
 		return SkyDemonFile{}, nil, err
 	}

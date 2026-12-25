@@ -3,7 +3,7 @@
  * that follow each other take together.
  */
 
-/** @import { Flight, Trip } from "../planner.d.ts" */
+/** @import { Air, Flight, PartialPicks, Trip } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
@@ -250,6 +250,64 @@ function showFlight(app, from, to) {
   }
 }
 
+const MINUTE = 60_000;
+
+/**
+ * The sums of a trip as picked, and the wind its flights have.
+ *
+ * @param {App} app
+ * @param {Trip} trip
+ */
+function totalsOf(app, trip) {
+  /** @type {Record<string, PartialPicks>} */
+  const picks = {};
+  /** @type {Record<string, Air>} */
+  const air = {};
+  for (const id of trip.flights) {
+    const did = app.flightState(id);
+    picks[id] = did.picks;
+    if (did.air) {
+      air[id] = did.air;
+    }
+  }
+  return {
+    totals: app.planner?.ask("trip", { trip: trip.id, picks, air }),
+    air,
+  };
+}
+
+/**
+ * What to say of a flight's trip where one of its flights leaves, by the
+ * departures its wind is for, before the one before it has landed.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ * @returns {string[]}
+ */
+export function outOfOrder(app, flight) {
+  const trip = tripOf(app.state.list, flight);
+  return trip ? tooEarly(app, totalsOf(app, trip)) : [];
+}
+
+/** @type {(app: App, of: ReturnType<typeof totalsOf>) => string[]} */
+function tooEarly(app, { totals, air }) {
+  const flown = totals?.wind ? totals.flights : [];
+  const ids = flown.map((one) => one.flight);
+  const nameOf = (/** @type {string} */ id) =>
+    flightOf(app.state.list, id)?.title ?? "";
+  return flown.flatMap(({ flight: id }, i) => {
+    const before = flown[i - 1];
+    // One that is there twice has the departure of its first time.
+    const isFirst =
+      before && [i, i - 1].every((k) => ids.indexOf(ids[k]) === k);
+    return isFirst &&
+      air[id].departure <
+        air[before.flight].departure + (before.minutes ?? 0) * MINUTE
+      ? [`${nameOf(id)} leaves before ${nameOf(before.flight)} lands.`]
+      : [];
+  });
+}
+
 /**
  * What the flights of a trip take together, on one filling, with what each
  * takes for taxiing.
@@ -259,28 +317,28 @@ function showFlight(app, from, to) {
  * @returns {Child}
  */
 function tripWords(app, trip) {
-  const totals = app.planner?.ask("trip", {
-    trip: trip.id,
-    picks: Object.fromEntries(
-      trip.flights.map((id) => [id, app.flightState(id).picks]),
-    ),
-  });
+  const sums = totalsOf(app, trip);
+  const { totals, air } = sums;
   if (!totals || totals.minutes === null || totals.burned === null) {
     return null;
   }
   const { minutes, burned, left, unit } = totals;
   const taxi = totals.taxi ?? 0;
   const count = trip.flights.length;
+  // One without a wind has all of them counted without.
+  const isStill = Object.keys(air).length > 0 && !totals.wind;
   const all = [
-    count === 2 ? "Both: " : `All ${count}: `,
+    count === 2 ? "Both" : `All ${count}`,
+    isStill ? ", in still air: " : ": ",
     clock(minutes),
     ", ",
     fuel(burned + taxi, unit),
     " used",
     taxi > 0 && " with taxi",
   ];
+  const early = tooEarly(app, sums).map((words) => [". ", dot(), nb(words)]);
   if (left === null) {
-    return all;
+    return [all, early];
   }
   return [
     all,
@@ -289,5 +347,6 @@ function tripWords(app, trip) {
     fuel(Math.abs(left), unit),
     left < 0 ? " short" : " left",
     " without refuelling",
+    early,
   ];
 }

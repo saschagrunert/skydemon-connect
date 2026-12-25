@@ -11,9 +11,11 @@
 /** @import { App } from "./types.d.ts" */
 /** @import { Planner } from "./planner.js" */
 /** @import { Child } from "./dom.js" */
+/** @import { FetchCode } from "./fetch.js" */
 /** @import { Problem } from "../planner.d.ts" */
 
 import { h } from "./dom.js";
+import { FetchFailure, STOPPED, answerOf } from "./fetch.js";
 import { showOpened } from "./files.js";
 import { settleTaps } from "./frame.js";
 import { LoadError } from "./load.js";
@@ -22,31 +24,16 @@ import { CallError } from "./planner.js";
 import { keepUser, keptUser } from "./store.js";
 import { inBrackets } from "./text.js";
 
-/** SimBrief may take a while to put a plan together, but not longer. */
-const PATIENCE = 20_000;
-
 /** SimBrief's page where a plan is made. */
 const SIMBRIEF = "https://dispatch.simbrief.com/";
 
 /**
- * Why there is no plan: a Problem's code, or one of the page's own.
+ * Why there is no plan.
  *
- * - "offline": the device has no connection.
- * - "late": no answer within PATIENCE.
- * - "unreachable": none the page can read: SimBrief is down, or something
- *   between keeps the page from it, which a browser doesn't tell apart.
- *
- * @typedef {Problem["code"] | "offline" | "late" | "unreachable"} FailureCode
- */
-
-/**
  * @typedef {object} Failure
- * @property {FailureCode} code
+ * @property {Problem["code"] | FetchCode} code
  * @property {string} detail what else is known of it, "" for nothing
  */
-
-/** The request was given up by the pilot. */
-const STOPPED = Symbol("stopped");
 
 /** Where the import is, for as long as the page is open. */
 const importing = {
@@ -226,64 +213,6 @@ function fail(app, failure) {
   importing.stage = "failed";
   importing.failure = failure;
   show(app);
-}
-
-// ---- The request
-
-/**
- * An answer, whatever its status: SimBrief says in its body why it has no
- * plan.
- *
- * @typedef {{ status: number, bytes: Uint8Array }} Answer
- */
-
-/**
- * SimBrief's answer. It throws a FetchFailure for none, and STOPPED where
- * stop was aborted with that.
- *
- * @param {string} url
- * @param {AbortController} stop
- * @param {number} [patience] ms
- * @returns {Promise<Answer>}
- */
-export async function answerOf(url, stop, patience = PATIENCE) {
-  if (offline()) {
-    throw new FetchFailure("offline");
-  }
-  // Until the last byte, so not a limit for the answer's start alone.
-  const late = setTimeout(() => stop.abort(new FetchFailure("late")), patience);
-  try {
-    const response = await fetch(url, {
-      signal: stop.signal,
-      // Nothing more: any other header makes the browser ask SimBrief
-      // first whether it may send it.
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      credentials: "omit",
-    });
-    const body = await response.arrayBuffer();
-    return { status: response.status, bytes: new Uint8Array(body) };
-  } catch {
-    if (stop.signal.aborted) {
-      throw stop.signal.reason;
-    }
-    throw new FetchFailure(offline() ? "offline" : "unreachable");
-  } finally {
-    clearTimeout(late);
-  }
-}
-
-/** Whether the device knows that it has no connection. */
-const offline = () => !navigator.onLine;
-
-/** No answer: code says why. */
-export class FetchFailure extends Error {
-  /** @param {FailureCode} code */
-  constructor(code) {
-    super(code);
-    this.name = "FetchFailure";
-    this.code = code;
-  }
 }
 
 /**

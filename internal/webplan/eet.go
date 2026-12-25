@@ -19,7 +19,7 @@ func EET(r *flightplan.Route) time.Duration {
 		return 0
 	}
 
-	// flyLegs wants a speed and a burn at each of the cruise's levels: one
+	// startOf wants a speed and a burn at each of the cruise's levels: one
 	// without a speed is left out, and the time doesn't depend on the burn.
 	perf := r.Performance.Performance
 	perf.Entries = slices.DeleteFunc(slices.Clone(perf.Entries),
@@ -32,10 +32,14 @@ func EET(r *flightplan.Route) time.Duration {
 	own := &planned{Route: r}
 	levels, _ := legLevels(&flight{}, own)
 
-	f, err := flyLegs(own.legs(levels), 0, 0, &perf)
+	legs := own.legs(levels)
+
+	s, err := startOf(legs, 0, 0, &perf)
 	if err != nil {
 		return 0
 	}
+
+	f := s.fly(legs, nil)
 
 	return max(time.Minute, forms.InHours(f.end().Min/minutesPerHour))
 }

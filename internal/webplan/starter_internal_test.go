@@ -109,7 +109,7 @@ func TestStarterOpened(t *testing.T) {
 		t.Errorf("%+v", c.Head)
 	}
 
-	picked, err := p.pickOf(p.flights[0].Head.ID, Picks{})
+	picked, err := p.pickOf(p.flights[0].Head.ID, Picks{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestStarterSeats(t *testing.T) {
 
 		testOpen(t, p, started.Name, data)
 
-		picked, err := p.pickOf(p.flights[0].Head.ID, Picks{})
+		picked, err := p.pickOf(p.flights[0].Head.ID, Picks{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

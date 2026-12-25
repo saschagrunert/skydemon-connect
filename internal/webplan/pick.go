@@ -15,17 +15,29 @@ import (
 // altitude the route has on all its legs is the planned one. Another
 // aircraft than the route's gets the route's people and baggage and its own
 // usual fuel. A flight whose own aircraft isn't here, or has no cruise, has
-// no Cruise until another one is picked.
-func (p *Planner) pickOf(id string, want Picks) (*pick, error) {
+// no Cruise until another one is picked. It is in the air air, see aloft.
+func (p *Planner) pickOf(id string, want Picks, air *Air) (*pick, error) {
 	f, err := p.flightOf(id)
 	if err != nil {
 		return nil, err
 	}
 
-	return f.pick(want), nil
+	in, err := p.aloft(f, air)
+	if err != nil {
+		return nil, err
+	}
+
+	return f.pick(want).in(in), nil
 }
 
-// pick is what want picks of f, see pickOf.
+// in is k in the air a, nil for still air.
+func (k *pick) in(a *aloft) *pick {
+	k.Air = a
+
+	return k
+}
+
+// pick is what want picks of f, see pickOf, in still air.
 func (f *flight) pick(want Picks) *pick {
 	picked := &pick{
 		Flight:   f,
@@ -37,6 +49,7 @@ func (f *flight) pick(want Picks) *pick {
 		LevelFt:  0,
 		Loads:    nil,
 		FuelFrom: FuelFromRoute,
+		Air:      nil,
 	}
 
 	for _, r := range f.Routes {

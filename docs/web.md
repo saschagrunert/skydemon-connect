@@ -85,6 +85,22 @@ and the page says how much that is. A power the route names and its
 aircraft doesn't have is taken as the one of the same percentage, else as
 the aircraft's usual one, and then the page says so.
 
+**Add wind** counts the flight in the wind that is forecast for its
+departure: a headwind costs time and fuel, a tailwind saves both, and
+another altitude may have another wind. Each row then says how much of
+it is with the flight or against it, on average in level flight, and the
+drawing has arrows, to the left for a headwind. A tap on **Forecast wind**
+takes another departure, the newest forecast, or goes back to still air.
+The forecasts reach a week ahead. The flights of a trip get their wind
+together.
+
+<p>
+<img src="images/web/wind-1440.png" width="720"
+alt="The planner in the forecast wind: arrows beside the flight's line show
+the tailwind at each altitude, more of it higher up, and each row says how
+many knots it is, with its time and fuel">
+</p>
+
 Amber marks what to check first: fuel that doesn't last, or lasts less
 than 30 minutes after the landing, a weight over the maximum, and a
 balance outside of its limits, or one that depends on the tanks.
@@ -164,30 +180,39 @@ choose to forget it there:
   their positions, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
-- what is open, until you close the tab.
+- what is open, and the forecasts you got for it, until you close the tab.
 
 Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again
 brings its aircraft along.
 
-It sends something only as you tap, to SimBrief:
+It sends something only as you tap, to SimBrief and to Open-Meteo:
 
 - **Import latest SimBrief plan** sends your SimBrief user.
 - **Plan in SimBrief** opens SimBrief's page with the flight in its
   address: the route, its altitude and departure, the callsign, people,
   baggage and fuel, and the aircraft with its registration or, for one you
   saved in SimBrief, by its ID there, which holds your pilot ID.
+- **Add wind**, and in its sheet **Get this wind**, **Get the newest** and
+  **Try again**, ask [Open-Meteo](https://open-meteo.com) for the wind: it
+  gets places near your routes, to half a degree (up to 20 NM off), the
+  altitudes and the hours. Not your file, airfields, points or aircraft.
+  It sees your IP address and may keep such requests in its logs for 90
+  days.
 
 GitHub serves the page and so sees your IP address, as every website
-does, and SimBrief sees it as you tap one of the two. See also the
+does, and SimBrief sees it as you tap one of its two. See also the
 [privacy policy](../README.md#privacy-policy).
 
 ## How the figures are made
 
 They are for comparing, not for flying: SkyDemon's own figures decide.
 
-- **Still air.** No wind is counted, so compare the times with each other
-  rather than with SkyDemon's, which have the wind.
+- **Wind.** At first none is counted, so compare the times with each other
+  rather than with SkyDemon's. With **Add wind** they have the forecast of
+  the American GFS model for the departure, at the nearest half degree. A
+  wind from the side costs a little, too. SkyDemon, SimBrief and MSFS have
+  winds of their own.
 - **Climb, cruise and descent** are your SkyDemon aircraft's: its rates,
   speeds and burns, and its cruise profile at the altitude. An aircraft
   without climb figures is flown without a climb, and the page says so.
@@ -198,7 +223,7 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   reserve is counted: what is left at the landing has to cover it.
 - **Weight and balance** are the aircraft's with the route's loads, against
   its own limits, see [above](#weight-and-balance).
-- Terrain, airspace and weather aren't looked at. That an altitude is in
+- Terrain, airspace and other weather aren't looked at. That an altitude is in
   the list doesn't say it is allowed or safe.
 
 Waypoints are called as in the files and SimBrief plans you
@@ -208,4 +233,6 @@ people or more, from [GeoNames](https://www.geonames.org), each as of the
 day the page was last published. Other points keep a number, with the
 nearest town beside it where the page has the towns' names. These are
 © GeoNames, under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind is
+[weather data by Open-Meteo.com](https://open-meteo.com/), under the same
+licence.

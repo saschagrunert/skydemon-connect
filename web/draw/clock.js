@@ -16,14 +16,15 @@ import { round, svg, text, widthOf } from "./svg.js";
  *
  * @param {Places} places
  * @param {number} last where the pick ends, minutes or NM
+ * @param {boolean} isBare whether there are no figures, as nobody knows any
  * @returns {SVGElement[]} the axis
  */
-export function setClock(places, last) {
+export function setClock(places, last, isBare) {
   const { frame } = places;
   const step = clockStep(frame);
   /** @type {ReturnType<typeof clockFace> | null} */
   let face = null;
-  for (let every = 1; every <= 6 && !face; every++) {
+  for (let every = 1; every <= 6 && !face && !isBare; every++) {
     face = clockFace(places, step, every, last);
   }
   if (!face) {
@@ -36,7 +37,7 @@ export function setClock(places, last) {
         "font-size": frame.small,
       }),
     );
-    places.gaps.push(places.gapElement(box));
+    places.gaps.push(places.gapOf(box));
     places.taken.push(grown(box, 1));
     places.said.push(box);
     places.figures.push(box);

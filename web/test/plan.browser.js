@@ -96,7 +96,7 @@ browserTest(
     assert.equal(await page.title(), "EDKB-EDFE: SkyDemonConnect");
     assert.match(
       await textOf(page.locator(".facts")),
-      /^74 NM, VFR, takeoff .*14:00Z, Bonn-Hangelar to Frankfurt-Egelsbach$/,
+      /^Takeoff .*14:00Z Add wind 74 NM, VFR$/,
     );
     assert.equal(
       await answers(page),
@@ -256,7 +256,7 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await fly(page, url, THERE, RHINE);
-    assert.equal(await textOf(page.locator(".src")), "2 SkyDemon routes");
+    assert.match(await textOf(page.locator(".src")), /^2 SkyDemon routes/);
     assert.equal(await page.locator(".trip").count(), 0);
 
     await tap(page, "another");
@@ -422,8 +422,8 @@ browserTest(
     await fly(page, url, route);
     assert.equal(await headline(page).innerText(), "EDKB-EDKB");
     assert.match(
-      await textOf(page.locator(".facts")),
-      /^\d+ NM, VFR, .*, round flight from Bonn-Hangelar$/,
+      await textOf(page.locator(".src")),
+      /^SkyDemon route, round flight from Bonn-Hangelar$/,
     );
   },
 );
@@ -1119,7 +1119,7 @@ browserTest(
 );
 
 browserTest(
-  "the start page says where the files are, and what goes to SimBrief",
+  "the start page says where the files are, and what goes to whom",
   PC,
   async ({ page, url }) => {
     await page.goto(url);
@@ -1130,7 +1130,7 @@ browserTest(
     assert.match(await words(), /Your files are in Documents, SkyDemon\./);
     assert.match(
       await words(),
-      /its aircraft, load and time, only when you click\./,
+      /Only when you click, SimBrief gets .* its aircraft, load and time, and Open-Meteo places near the route and the time\./,
     );
     assert.doesNotMatch(await words(), /Share/);
     assert.equal(

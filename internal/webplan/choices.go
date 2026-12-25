@@ -18,7 +18,12 @@ func (p *Planner) choices(arg ChoicesArg) (Choices, error) {
 		return Choices{}, err
 	}
 
-	rows, err := p.rowsOf(f, arg.Picks, arg.Question)
+	air, err := p.aloft(f, arg.Air)
+	if err != nil {
+		return Choices{}, err
+	}
+
+	rows, err := p.rowsOf(f, arg.Picks, arg.Question, air)
 	if err != nil {
 		return Choices{}, err
 	}
@@ -129,11 +134,16 @@ func (want Picks) with(q Question, id string) Picks {
 	return out
 }
 
-// rowsOf are the rows of a question of f with the other picks of want: as
-// asked for, not as taken, as an altitude that is one route's own is still
-// a pick for the others. An error is a mistake of ours, or a question there
-// is none of.
-func (p *Planner) rowsOf(f *flight, want Picks, question Question) ([]Choice, error) {
+// rowsOf are the rows of a question of f, all in one air, with the other
+// picks of want: as asked for, not as taken, as an altitude that is one
+// route's own is still a pick for the others. An error is a mistake of ours,
+// or a question there is none of.
+func (p *Planner) rowsOf(
+	f *flight,
+	want Picks,
+	question Question,
+	air *aloft,
+) ([]Choice, error) {
 	// What the question is taken as without a pick, which another aircraft
 	// may have another power for.
 	usual := f.pick(want.with(question, ""))
@@ -147,7 +157,7 @@ func (p *Planner) rowsOf(f *flight, want Picks, question Question) ([]Choice, er
 	rows := make([]*sums, 0, len(ids))
 
 	for _, id := range ids {
-		s, err := sumsOf(f.pick(want.with(question, id)))
+		s, err := sumsOf(f.pick(want.with(question, id)).in(air))
 		if err != nil {
 			return nil, err
 		}
@@ -202,20 +212,26 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		})
 	}
 
+	if s.Weight != nil {
+		out.TakeoffKg = &s.Weight.TakeoffKg
+	}
+
+	if picked.Cruise != nil {
+		out.MaxKg = positive(picked.Craft.Plane.MaxKg)
+	}
+
 	if s.Flown == nil {
+		out.Reached = s.Limit == nil
+
 		return out
 	}
 
 	f := s.Flown
 	out.Top, out.Reached = int(math.Round(f.TopFt)), f.Reached
 	out.Minutes, out.Trip, out.Kt = &s.Minutes, &s.Trip, &s.Kt
-	out.MaxKg = positive(picked.Craft.Plane.MaxKg)
-
-	totals := s.totals()
-	out.Left, out.LeftMin, out.TakeoffKg = totals.Left, totals.LeftMin, totals.TakeoffKg
 
 	if s.Fueled {
-		out.Usable = new(s.atTakeoff())
+		out.Left, out.LeftMin, out.Usable = &s.Left, &s.LeftMin, new(s.atTakeoff())
 	}
 
 	out.Balance = &s.Balance.State
@@ -231,7 +247,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		Min: minutes(f.Descent), ToGo: tenth(f.end().NM - f.Descent.NM),
 	}
 	out.Burns = s.burns()
-	out.Path = s.path()
+	out.Path, out.Wind = s.path(), s.wind()
 
 	return out
 }
@@ -358,6 +374,10 @@ func (s *sums) highest() (int, LevelUnit) {
 
 // leftNote is e.g. "57.3 L, 3 h 26 min left", then shorter.
 func leftNote(s *sums) []string {
+	if s.Limit != nil && *s.Limit == LimitWind {
+		return slices.Repeat([]string{"wind too strong"}, 3) //nolint:mnd // as below
+	}
+
 	if !s.Fueled {
 		return []string{"fuel not known", "fuel not known", "fuel unknown"}
 	}
