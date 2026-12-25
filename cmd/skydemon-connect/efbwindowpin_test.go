@@ -19,16 +19,17 @@ const (
 	testFirefox = `C:\Program Files\Mozilla Firefox\firefox.exe`
 )
 
-var errSetWindowPos = errors.New("SetWindowPos: Access is denied")
+var (
+	errSetWindowPos = errors.New("SetWindowPos: Access is denied")
+	errWindowStayed = errors.New("the window stayed as it was")
+)
 
 // testWindow is a window of testWindows: its class, title and process's
-// exe, whether it is kept on top, and what having it so does: fails, or
-// nothing, with stays.
+// exe, whether it is kept on top, and why it can't be told.
 type testWindow struct {
 	class, title, exe string
 	onTop             bool
 	err               error
-	stays             bool
 }
 
 // pageAt is a window of the page of the browser exe.
@@ -60,13 +61,12 @@ func (w *testWindows) calls() windowCalls {
 		exe:   func(hwnd uintptr) string { return numbered(hwnd).exe },
 		onTop: func(hwnd uintptr) bool { return numbered(hwnd).onTop },
 		setOnTop: func(hwnd uintptr, on bool) error {
-			if of := numbered(hwnd); of.err != nil || of.stays {
-				return of.err
+			of := numbered(hwnd)
+			if of.err == nil {
+				of.onTop = on
 			}
 
-			numbered(hwnd).onTop = on
-
-			return nil
+			return of.err
 		},
 	}
 }
@@ -293,13 +293,13 @@ func TestWindowPinRemembered(t *testing.T) {
 }
 
 // A click that does nothing says so, is logged with why, and isn't
-// remembered: without a window, where Windows refuses it, or leaves the
+// remembered: without a window, or where Windows refuses it or leaves the
 // window as it was.
 func TestWindowPinNotDone(t *testing.T) {
 	t.Parallel()
 
 	refused, stays := pageAt(testEdge), pageAt(testEdge)
-	refused.err, stays.stays = errSetWindowPos, true
+	refused.err, stays.err = errSetWindowPos, errWindowStayed
 
 	for _, tc := range []struct {
 		name    string
@@ -310,7 +310,6 @@ func TestWindowPinNotDone(t *testing.T) {
 		{"refused", testWindows{refused}, "SetWindowPos: Access is denied"},
 		{"the first of two", testWindows{refused, pageAt(testEdge)}, "SetWindowPos: Access is denied"},
 		{"the second of two", testWindows{pageAt(testEdge), refused}, "SetWindowPos: Access is denied"},
-		{"left as it was", testWindows{stays}, "the window stayed as it was"},
 		{
 			"both, on one line",
 			testWindows{stays, refused},

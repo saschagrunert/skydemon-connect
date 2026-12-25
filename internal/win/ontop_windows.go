@@ -75,18 +75,21 @@ func OnTop(hwnd uintptr) bool {
 	return style&wsExTopmost != 0
 }
 
-// SetOnTop keeps the window hwnd on top of the others, or no longer. It
-// waits for the window's process to take that.
+// SetOnTop keeps the window hwnd on top of the others, or no longer, see
+// keepOnTop, or returns why it isn't so. It waits for the window's process to
+// take that.
 func SetOnTop(hwnd uintptr, on bool) error {
-	where := hwndNoTopmost
-	if on {
-		where = hwndTopmost
-	}
+	return keepOnTop(on, func(on bool) error {
+		where := hwndNoTopmost
+		if on {
+			where = hwndTopmost
+		}
 
-	r, _, err := procSetWindowPos.Call(hwnd, where, 0, 0, 0, 0, onlyOrder)
-	if r == 0 {
-		return fmt.Errorf("SetWindowPos: %w", err)
-	}
+		r, _, err := procSetWindowPos.Call(hwnd, where, 0, 0, 0, 0, onlyOrder)
+		if r == 0 {
+			return fmt.Errorf("SetWindowPos: %w", err)
+		}
 
-	return nil
+		return nil
+	}, func() bool { return OnTop(hwnd) })
 }
