@@ -9,6 +9,7 @@ phone. Other simulator bridges usually send one a second, so the aircraft
 jumps.
 
 **[Download](https://github.com/saschagrunert/skydemon-connect/releases/latest)** ·
+**[Planner in the browser](https://saschagrunert.de/skydemon-connect/)** ·
 [Install](#install) · [Your first route](#your-first-route) ·
 [Troubleshooting](#troubleshooting)
 
