@@ -232,7 +232,7 @@ func TestWatchGivesUp(t *testing.T) {
 		t.Fatal("not watched")
 	}
 
-	if !testutil.WaitFor(10*time.Second, p.GaveUp) {
+	if !testutil.WaitFor(p.GaveUp) {
 		t.Fatal("still watching a process it can't check")
 	}
 

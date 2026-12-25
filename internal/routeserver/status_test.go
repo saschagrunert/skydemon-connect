@@ -21,7 +21,7 @@ func status(t *testing.T, s *routeserver.Server) string {
 
 	got := ""
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		got = s.Status()
 
 		return got != ""
@@ -187,7 +187,7 @@ func TestStatusLooksAgain(t *testing.T) {
 
 	copyRoute(t, dir, "Plauen - Zwickau.flightplan", time.Now().Add(-time.Minute))
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		return s.Status() == "Route: Plauen - Zwickau"
 	}) {
 		t.Errorf("not looked again: %q", s.Status())

@@ -401,16 +401,11 @@ func TestRunRoutes(t *testing.T) {
 		close(done)
 	}()
 
-	select {
-	case addr := <-addrs:
-		// It answers: none saved yet, with this copy's version.
-		if _, answer := proofFrom(t, addr); answer.Status !=
-			http.StatusNotFound || !strings.Contains(string(answer.Body),
-			`"version":"`+version+`"`) {
-			t.Errorf("%d %s", answer.Status, answer.Body)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatalf("not serving:\n%s", out.String())
+	// It answers: none saved yet, with this copy's version.
+	if _, answer := proofFrom(t, servedAt(t, addrs, out)); answer.Status !=
+		http.StatusNotFound || !strings.Contains(string(answer.Body),
+		`"version":"`+version+`"`) {
+		t.Errorf("%d %s", answer.Status, answer.Body)
 	}
 
 	cancel()
@@ -459,7 +454,7 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 		<-done
 	})
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		return strings.Contains(out.String(),
 			"go to the route plugin (G1000, G3000, G3X Touch) and the EFB")
 	}) {
@@ -477,7 +472,7 @@ func TestRunRoutesUpdatesLater(t *testing.T) {
 
 	running.Store(false)
 
-	if !testutil.WaitFor(5*time.Second, func() bool { return updated(script) }) {
+	if !testutil.WaitFor(func() bool { return updated(script) }) {
 		t.Fatalf("not updated once MSFS closed:\n%s", out.String())
 	}
 }
@@ -543,7 +538,7 @@ func (m *lateMSFS) set(t *testing.T, running bool) {
 
 	seen := m.asked.Load()
 
-	if !testutil.WaitFor(5*time.Second, func() bool { return m.asked.Load() > seen+2 }) {
+	if !testutil.WaitFor(func() bool { return m.asked.Load() > seen+2 }) {
 		t.Fatal("MSFS isn't looked at")
 	}
 }
@@ -600,7 +595,7 @@ func TestRunRoutesInstallsLate(t *testing.T) {
 			lists := func(want ...string) {
 				t.Helper()
 
-				if !testutil.WaitFor(5*time.Second, func() bool {
+				if !testutil.WaitFor(func() bool {
 					return slices.Equal(links.problems.lines(), want)
 				}) {
 					t.Fatalf("lines %q, want %q", links.problems.lines(), want)
@@ -625,7 +620,7 @@ func TestRunRoutesInstallsLate(t *testing.T) {
 			lists(tc.then...)
 
 			// Set right after the menu's line.
-			told := testutil.WaitFor(5*time.Second, func() bool {
+			told := testutil.WaitFor(func() bool {
 				return links.installed.Load() == tc.again
 			})
 
@@ -766,7 +761,7 @@ func TestRestartListed(t *testing.T) {
 				proofFromQuery(t, addr, tc.asks)
 			}
 
-			if !testutil.WaitFor(5*time.Second, func() bool {
+			if !testutil.WaitFor(func() bool {
 				return len(problems.lines()) == 0 && !problems.blocking()
 			}) {
 				t.Errorf("still listed: %q", problems.lines())
@@ -831,14 +826,28 @@ func serveTestRoutes(
 		<-done
 	})
 
-	select {
-	case addr := <-addrs:
-		return addr, out, done, cancel
-	case <-time.After(5 * time.Second):
+	return servedAt(t, addrs, out), out, done, cancel
+}
+
+// servedAt is the address of addrs routes are served at, once they are: the
+// plugin is installed first, which takes a busy Windows runner a while.
+func servedAt(t *testing.T, addrs <-chan string, out *testutil.Buffer) string {
+	t.Helper()
+
+	addr := ""
+
+	if !testutil.WaitFor(func() bool {
+		select {
+		case addr = <-addrs:
+		default:
+		}
+
+		return addr != ""
+	}) {
 		t.Fatalf("not serving:\n%s", out.String())
 	}
 
-	return "", nil, nil, nil
+	return addr
 }
 
 // testNonce is the nonce of proofFrom's requests.
@@ -996,13 +1005,7 @@ func testRunRoutesOff(t *testing.T, reason, want string) {
 		<-done
 	}()
 
-	var addr string
-
-	select {
-	case addr = <-addrs:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("not serving:\n%s", out.String())
-	}
+	addr := servedAt(t, addrs, out)
 
 	proof, answer := proofFrom(t, addr)
 
@@ -1094,7 +1097,7 @@ func TestRunRoutesTokenLater(t *testing.T) {
 
 	running.Store(false)
 
-	if !testutil.WaitFor(5*time.Second, func() bool { return updated(script) }) {
+	if !testutil.WaitFor(func() bool { return updated(script) }) {
 		t.Fatalf("not updated once MSFS closed:\n%s", out.String())
 	}
 
@@ -1335,7 +1338,7 @@ func TestRunRoutesPortTaken(t *testing.T) {
 
 	first := ""
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		first = told(links.problems)
 
 		return first != ""
@@ -2694,13 +2697,7 @@ func TestRunRoutesNoDocuments(t *testing.T) {
 		<-done
 	}()
 
-	var addr string
-
-	select {
-	case addr = <-addrs:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("not serving:\n%s", out.String())
-	}
+	addr := servedAt(t, addrs, out)
 
 	_, answer := proofFromQuery(t, addr,
 		"&"+routeserver.PluginParam+"=efb&"+routeserver.ClientParam+"="+routeserver.ClientEFB)
