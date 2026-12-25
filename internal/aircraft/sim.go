@@ -33,7 +33,7 @@ type Sim struct {
 	// EmptyLbs is the EMPTY WEIGHT, MaxGrossLbs the MAX GROSS WEIGHT.
 	EmptyLbs    float64 `json:"emptyLbs"`
 	MaxGrossLbs float64 `json:"maxGrossLbs"`
-	// EngineType is the ENGINE TYPE, see fuelType.
+	// EngineType is the ENGINE TYPE, see fuelType and slopesOf.
 	EngineType int `json:"engineType"`
 	// FuelLbsPerGal is the FUEL WEIGHT PER GALLON, UnusableGal the
 	// UNUSABLE FUEL TOTAL QUANTITY.

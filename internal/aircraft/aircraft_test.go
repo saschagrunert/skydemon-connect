@@ -534,7 +534,7 @@ func (tc *roundTrip) checkProfile(t *testing.T, r *flightplan.Route) {
 }
 
 // checkPerformance checks perf against the cruise, the climb's and the
-// descent's speeds and the defaults.
+// descent's speeds and the defaults, but for the rates, see TestSlopes.
 func (tc *roundTrip) checkPerformance(t *testing.T, perf *flightplan.Performance) {
 	t.Helper()
 
@@ -546,8 +546,7 @@ func (tc *roundTrip) checkPerformance(t *testing.T, perf *flightplan.Performance
 		return
 	}
 
-	if perf.ClimbKIAS != tc.climbKt || perf.ClimbFpm != 500 || perf.ClimbFpmCeiling != 100 ||
-		!near(perf.ClimbBurn, tc.cruise.Burn*1.25) || perf.DescentFpm != 500 ||
+	if perf.ClimbKIAS != tc.climbKt || !near(perf.ClimbBurn, tc.cruise.Burn*1.25) ||
 		!near(perf.DescentKIAS, tc.descentKt) || !near(perf.DescentBurn, tc.cruise.Burn) ||
 		perf.CeilingFt != tc.ceiling || !near(perf.TaxiFuel, 7.57) {
 		t.Errorf("%s: performance %+v", tc.name, perf)
@@ -879,7 +878,8 @@ func TestReport(t *testing.T) {
 	r = aircraft.New(parse(t, bare), nil).Report("no SimBrief user set up")
 
 	for _, want := range []string{
-		"the ICAO type", "the cruise speed", "the fuel burn", "the climb speed", "the equipment",
+		"the ICAO type", "the cruise speed", "the fuel burn",
+		"the climb speed, without which no climb is counted", "the equipment",
 	} {
 		if !strings.Contains(strings.Join(r.Handbook, "\n"), want) {
 			t.Errorf("no %q in %q", want, r.Handbook)
@@ -902,6 +902,62 @@ func TestReport(t *testing.T) {
 	if s := strings.Join(r.FromSim, "\n"); !strings.Contains(s, "1 tank holding") ||
 		!strings.Contains(s, "1 seat or hold at") {
 		t.Errorf("one: %q", r.FromSim)
+	}
+}
+
+// The climb and the descent are made up by the engine type: a turboprop, a
+// helicopter's turbine with it, and a jet have their own, all others those
+// of a light piston aircraft. The file has what the report says.
+func TestSlopes(t *testing.T) {
+	t.Parallel()
+
+	type slopes struct {
+		fpm, fpmCeiling, burning float64
+		report                   string
+	}
+
+	light := slopes{
+		500, 100, 1.25,
+		"climb at 500 fpm, 100 fpm at the ceiling, burning 1.25 times the cruise burn; " +
+			"descent at 500 fpm and the cruise's indicated speed and burn",
+	}
+	turboprop := slopes{
+		1000, 500, 1.25,
+		"climb at 1000 fpm, 500 fpm at the ceiling, burning 1.25 times the cruise burn; " +
+			"descent at 1000 fpm and the cruise's indicated speed and burn",
+	}
+	jet := slopes{
+		1500, 1000, 2,
+		"climb at 1500 fpm, 1000 fpm at the ceiling, burning 2 times the cruise burn; " +
+			"descent at 1500 fpm and the cruise's indicated speed and burn",
+	}
+
+	for _, tc := range []struct {
+		name   string
+		engine int
+		want   slopes
+	}{
+		{"piston", 0, light},
+		{"jet", 1, jet},
+		{"none", 2, light},
+		{"helicopter's turbine", 3, turboprop},
+		{"unsupported", 4, light},
+		{"turboprop", 5, turboprop},
+		{"electric", 6, light},
+	} {
+		p := aircraft.New(parse(t, withField(t, turbineJSON, "engineType", tc.engine)), nil)
+
+		perf := readBack(t, p, p.XML()).Performance
+		if perf.ClimbFpm != tc.want.fpm || perf.ClimbFpmCeiling != tc.want.fpmCeiling ||
+			!near(perf.ClimbBurn, p.CruiseBurnL*tc.want.burning) ||
+			perf.ClimbBurnCeiling != perf.ClimbBurn || perf.DescentFpm != tc.want.fpm ||
+			!near(perf.DescentBurn, p.CruiseBurnL) {
+			t.Errorf("%s: %+v", tc.name, perf)
+		}
+
+		if got := reportOf(p).Defaults; !slices.Contains(got, tc.want.report) {
+			t.Errorf("%s: no %q in %q", tc.name, tc.want.report, got)
+		}
 	}
 }
 

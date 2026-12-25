@@ -70,9 +70,7 @@ func (p *Profile) Report(simBrief string) *Result {
 		fmt.Sprintf("taxi fuel %d gal, landing fuel %d gal", taxiGal, landingGal),
 		fmt.Sprintf("reserve: %d minutes holding, %.0f %% contingency", holdingMinutes,
 			contingency*percent),
-		fmt.Sprintf("climb at %d fpm, %d fpm at the ceiling, burning %.2f times the cruise burn; "+
-			"descent at %d fpm and the cruise's indicated speed and burn", climbFpm, climbFpmCeiling,
-			climbBurnFactor, descentFpm),
+		p.slopes.text(),
 		fmt.Sprintf("service ceiling %s, default level %s", ft(p.CeilingFt), ft(defaultLevelFt)),
 	)
 
@@ -111,7 +109,8 @@ func (p *Profile) speedsReport(r *Result) {
 	if p.ClimbKt > 0 {
 		r.FromSim = append(r.FromSim, "climb speed "+kt(p.ClimbKt))
 	} else {
-		r.Handbook = append(r.Handbook, "the climb speed: the sim gives none")
+		r.Handbook = append(r.Handbook,
+			"the climb speed, without which no climb is counted: the sim gives none")
 	}
 }
 
@@ -138,6 +137,13 @@ func (p *Profile) designCruiseReport(r *Result) {
 	} else {
 		r.Handbook = append(r.Handbook, "the fuel burn: the sim gives no fuel flow")
 	}
+}
+
+// text says what s makes of the climb and the descent.
+func (s slopes) text() string {
+	return fmt.Sprintf("climb at %.0f fpm, %.0f fpm at the ceiling, burning %g times the "+
+		"cruise burn; descent at %.0f fpm and the cruise's indicated speed and burn",
+		s.fpm, s.fpmCeiling, s.burnFactor, s.fpm)
 }
 
 // tanksText says what the tanks hold.

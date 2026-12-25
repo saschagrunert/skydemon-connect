@@ -41,6 +41,8 @@ type Profile struct {
 	CruiseLevelFt, CeilingFt int
 	// cruiseAltKnown: the level is the sim's design cruise altitude.
 	cruiseAltKnown bool
+	// slopes are the climb's and the descent's figures, none with OfPlan.
+	slopes slopes
 	// measured are the levels of the cruise profile measured in flights,
 	// from the lowest up, see SetMeasured: none for the sim's design
 	// cruise.
@@ -106,15 +108,21 @@ const (
 	// holding and 5 % of the trip fuel.
 	holdingMinutes = 45
 	contingency    = 0.05
-	// climbFpm and climbFpmCeiling are the climb's rates at sea level and
-	// at the ceiling, descentFpm the descent's: slow, so that the climb
-	// takes long rather than short.
-	climbFpm        = 500
-	climbFpmCeiling = 100
-	descentFpm      = 500
-	// climbBurnFactor makes the climb's burn the cruise's and more, as a
-	// climb at full power burns more.
+	// lightFpm, turbopropFpm and jetFpm are the rates of the climb at sea
+	// level and of the descent, lightFpmCeiling and so on those of the
+	// climb at the ceiling, a turboprop's also a turbine helicopter's, see
+	// slopesOf.
+	lightFpm            = 500
+	turbopropFpm        = 1000
+	jetFpm              = 1500
+	lightFpmCeiling     = 100
+	turbopropFpmCeiling = 500
+	jetFpmCeiling       = 1000
+	// climbBurnFactor and jetBurnFactor make the climb's burn the
+	// cruise's and more, as a climb at full power burns more, a jet's by
+	// far, whose cruise burns little high up.
 	climbBurnFactor = 1.25
+	jetBurnFactor   = 2
 	// defaultLevelFt is SkyDemon's default level, and the cruise
 	// profile's without the sim's design cruise altitude.
 	defaultLevelFt = 2000
@@ -151,6 +159,7 @@ func New(s *Sim, equipment *Equipment) *Profile {
 		CruiseKt:      s.CruiseKt,
 		CruiseLevelFt: defaultLevelFt,
 		Equipment:     equipment,
+		slopes:        slopesOf(s.EngineType),
 	}
 
 	if p.Name == "" {
@@ -189,6 +198,29 @@ func New(s *Sim, equipment *Equipment) *Profile {
 	}
 
 	return p
+}
+
+// slopes are what a climb and a descent are made up of: fpm is the rate of
+// the climb at sea level and of the descent, fpmCeiling the climb's at the
+// ceiling, and burnFactor how many times the cruise's burn the climb's is.
+type slopes struct{ fpm, fpmCeiling, burnFactor float64 }
+
+// slopesOf are those of an aircraft of the sim's ENGINE TYPE: at the slow
+// and thirsty end of what is told of its kind, as they are meant to give
+// the plan too much time and fuel rather than too little. A turboprop's
+// are as of a loaded Caravan low down and a loaded King Air 350 high up, a
+// jet's slower than a Vision Jet's and about as thirsty as an airliner's.
+// A helicopter's turbine has a turboprop's, still slow for it: an H125 or
+// an H145 climbs at some 1600 ft/min and more.
+func slopesOf(engine int) slopes {
+	switch engine {
+	case engineTurboprop, engineHelicopterTurbine:
+		return slopes{turbopropFpm, turbopropFpmCeiling, climbBurnFactor}
+	case engineJet:
+		return slopes{jetFpm, jetFpmCeiling, jetBurnFactor}
+	}
+
+	return slopes{lightFpm, lightFpmCeiling, climbBurnFactor}
 }
 
 // fuelOf is SkyDemon's fuel of s, why, and its weight per gallon: the
@@ -387,15 +419,15 @@ func (p *Profile) writeProfiles(b *bytes.Buffer) {
 	b.WriteString("    </CruiseProfile>" + crlf + "  </CruiseProfiles>" + crlf)
 }
 
-// writeSlopes writes the climb and descent profiles: see the constants, or
+// writeSlopes writes the climb and descent profiles: see slopesOf, or
 // all 0, which SkyDemon counts none of. The cruise's airspeed is true, a
 // descent's in SkyDemon indicated: that of the cruise at its level.
 func (p *Profile) writeSlopes(b *bytes.Buffer) {
 	climb := [...]float64{
-		climbFpm, climbFpmCeiling, p.ClimbKt, p.CruiseBurnL * climbBurnFactor,
+		p.slopes.fpm, p.slopes.fpmCeiling, p.ClimbKt, p.CruiseBurnL * p.slopes.burnFactor,
 	}
 	descent := [...]float64{
-		-descentFpm, p.CruiseKt / (1 + flightplan.TASPerFoot*float64(p.CruiseLevelFt)),
+		-p.slopes.fpm, p.CruiseKt / (1 + flightplan.TASPerFoot*float64(p.CruiseLevelFt)),
 		p.CruiseBurnL,
 	}
 
