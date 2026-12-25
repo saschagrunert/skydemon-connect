@@ -71,6 +71,11 @@ func (p *Planner) pointOf(point *flightplan.Point) pointName {
 		out.ID, out.Coded, out.Name = known.Code, true, known.Name
 	}
 
+	if out.Kind == PointTown {
+		out.ID = p.townOf(point)
+		out.Coded = out.ID != ""
+	}
+
 	return out
 }
 

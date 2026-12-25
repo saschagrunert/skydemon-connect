@@ -1,0 +1,346 @@
+// The sky: the clock's axis, the pick's line with its points, and the
+// hairlines of the other choices.
+
+/** @import { Choice, ChoicePoint, PointKind } from "../planner.d.ts" */
+/** @import { Frame, Level, Scene, Shape } from "./types.d.ts" */
+
+import { blockElements } from "./blocks.js";
+import { atDistance, atMinute, levelsOf, lineOf } from "./flight.js";
+import { splitLine, spotsOf } from "./shape.js";
+import { round, sharp, svg, through } from "./svg.js";
+
+/**
+ * How many times as large as drawn a symbol is.
+ *
+ * @param {Frame} frame
+ */
+export const symbolScale = (frame) => (frame.form === "rows" ? 1 : 0.86);
+
+/** Half a symbol's height, px. */
+export const SYMBOL_RADIUS = 8;
+
+/**
+ * The elements of a point's symbol, as on a chart, about 0,0 and 14 px
+ * wide.
+ *
+ * @param {PointKind} kind
+ */
+export function symbolParts(kind) {
+  switch (kind) {
+    case "Aerodrome":
+      return [svg("path", { d: "M0-8V8M-8 0H8" }), svg("circle", { r: 4.8 })];
+    case "Radio aid":
+      return [
+        svg("path", { d: "M-3.5-6h7L7 0 3.5 6h-7L-7 0Z" }),
+        svg("circle", { r: 1.5, class: "fd-full" }),
+      ];
+    case "Reporting point":
+      return [svg("path", { d: "M0-6.6 6.4 4.8H-6.4Z" })];
+    default:
+      return [
+        svg("path", {
+          d: "M0-7.4 2.2-2.2 7.4 0 2.2 2.2 0 7.4-2.2 2.2-7.4 0-2.2-2.2Z",
+        }),
+      ];
+  }
+}
+
+/**
+ * A symbol, with a ring of the page's colour around it.
+ *
+ * @param {PointKind} kind
+ * @param {number} x
+ * @param {number} y
+ * @param {number} scale
+ */
+const symbol = (kind, x, y, scale) =>
+  svg(
+    "g",
+    {
+      class: "fd-symbol",
+      transform: `translate(${round(x)} ${round(y)}) scale(${scale})`,
+    },
+    svg("g", { class: "fd-ring" }, ...symbolParts(kind)),
+    ...symbolParts(kind),
+  );
+
+/**
+ * The pick's line, blocks and points, as they stand in shape.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ * @param {Shape | null} shape null where the aircraft isn't known
+ * @param {{ named: Set<number>, gaps: ({ x: number, width: number } | null)[] }} words
+ *   the points with a name, and the room for the altitudes that stand in
+ *   their own line
+ * @returns {{ elements: SVGElement[], full: Set<number> }} full are the
+ *   points with a symbol, not only a dot
+ */
+export function wayElements(frame, pick, shape, { named, gaps }) {
+  const spots = spotsOf(frame, pick, shape);
+  const scale = symbolScale(frame);
+  const full = withSymbol(frame, spots, pick.points, named);
+  /** @type {(i: number) => boolean} */
+  const isField = (i) => pick.points[i].kind === "Aerodrome";
+  const poles = spots
+    .filter((_, i) => isField(i))
+    .map(({ x, ft }) =>
+      svg("path", {
+        class: "fd-axis",
+        d: `M${sharp(x)} ${Math.round(frame.axis)}V${round(frame.y(ft))}`,
+      }),
+    );
+  /** @type {(i: number, px: number) => boolean} */
+  const isFree = (i, px) =>
+    [...full].every((j) => distance(frame, spots[i], spots[j]) >= px);
+  const points = spots.flatMap(({ x, ft }, i) => {
+    const y = frame.y(ft);
+    if (full.has(i)) {
+      return [symbol(pick.points[i].kind, isField(i) ? sharp(x) : x, y, scale)];
+    }
+    if (!isFree(i, 14 * scale)) {
+      return [];
+    }
+    return spots.length > CROWD
+      ? [svg("circle", { class: "fd-speck", cx: x, cy: y, r: 1.6 * scale })]
+      : [svg("circle", { class: "fd-dot", cx: x, cy: y, r: 3 })];
+  });
+  const line = shape
+    ? lineElements(frame, pick, shape)
+    : guessElements(frame, levelsOf(pick), gaps);
+  return { elements: [...line, ...poles, ...points], full };
+}
+
+/**
+ * The line of a flight and its strip. It ends 1,000 ft above the field: a
+ * thin line goes down from there, and one up to where it begins, for an
+ * aircraft without a climb.
+ *
+ * @param {Frame} frame
+ * @param {Choice} pick
+ * @param {Shape} shape
+ */
+function lineElements(frame, pick, shape) {
+  const { before, after } =
+    shape.dry < shape.end
+      ? splitLine(shape.line, shape.dry)
+      : { before: shape.line, after: [] };
+  const parts = [before, after]
+    .filter((part) => part.length > 0)
+    .map((part) => placesOf(frame, part));
+  const last = parts[parts.length - 1];
+  const end = last[last.length - 1];
+  end[0] = sharp(end[0]);
+  const start = parts[0][0];
+  const from = frame.y(pick.elev[0]);
+  return [
+    from - start[1] > 1 &&
+      svg("path", {
+        class: "fd-circuit",
+        d: `M${sharp(start[0])} ${round(from)}V${round(start[1])}`,
+      }),
+    svg("path", {
+      class: "fd-circuit",
+      d: `M${end[0]} ${round(end[1])}V${round(frame.y(pick.elev[1]))}`,
+    }),
+    ...parts.map((part, i) =>
+      svg("path", {
+        class: i === 0 ? "fd-line" : "fd-line fd-missing",
+        d: through(part),
+      }),
+    ),
+    ...(frame.strip
+      ? blockElements(
+          frame,
+          shape.strip,
+          frame.strip.y + frame.strip.height / 2,
+          shape.dry < shape.end ? shape.dry : Infinity,
+        )
+      : []),
+  ].filter((element) => element !== false);
+}
+
+/**
+ * The altitudes alone, dashed, as neither climb nor descent is known, with
+ * a gap for the words of each.
+ *
+ * @param {Frame} frame
+ * @param {Level[]} levels
+ * @param {({ x: number, width: number } | null)[]} gaps
+ */
+const guessElements = (frame, levels, gaps) =>
+  levels.map((level, i) => {
+    const y = round(frame.y(level.ft));
+    const [from, to] = [frame.x(level.from), frame.x(level.to)];
+    const gap = gaps[i];
+    const half = gap ? gap.width / 2 + 7 : 0;
+    const d = gap
+      ? `M${round(gap.x - half)} ${y}H${round(from)}` +
+        `M${round(gap.x + half)} ${y}H${round(to)}`
+      : `M${round(from)} ${y}H${round(to)}`;
+    return svg("path", { class: "fd-guess", d });
+  });
+
+/** @typedef {{ x: number, ft: number }} Spot */
+
+/**
+ * @param {Frame} frame
+ * @param {Spot} a
+ * @param {Spot} b
+ */
+const distance = (frame, a, b) =>
+  Math.hypot(a.x - b.x, frame.y(a.ft) - frame.y(b.ft));
+
+/** The px between two symbols, at least. */
+const SYMBOL_GAP = 17;
+/** From so many points on, those without a name below are dots. */
+const CROWD = 20;
+
+/**
+ * The points with room for their symbol, those with a name below the clock
+ * first. Among very many the others have none, or they would hide the line.
+ *
+ * @param {Frame} frame
+ * @param {Spot[]} spots
+ * @param {ChoicePoint[]} points
+ * @param {Set<number>} named
+ */
+function withSymbol(frame, spots, points, named) {
+  const px = SYMBOL_GAP * symbolScale(frame);
+  /** @type {Set<number>} */
+  const full = new Set();
+  for (const first of points.length > CROWD ? [true] : [true, false]) {
+    spots.forEach((spot, i) => {
+      if (
+        named.has(i) === first &&
+        [...full].every((j) => distance(frame, spots[j], spot) >= px)
+      ) {
+        full.add(i);
+      }
+    });
+  }
+  return full;
+}
+
+/**
+ * The line of a choice that isn't picked, px. One of another altitude ends
+ * where it starts down: the ways down are a tangle.
+ *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @returns {[number, number][]}
+ */
+export function hairline(frame, scene, choice) {
+  if (choice.path.length === 0) {
+    return levelsOf(choice).flatMap((level) => {
+      const y = frame.y(level.ft);
+      return /** @type {[number, number][]} */ ([
+        [frame.x(level.from), y],
+        [frame.x(level.to), y],
+      ]);
+    });
+  }
+  return placesOf(frame, lineOf(choice, !isWhole(scene, choice)));
+}
+
+/**
+ * Where a line of minutes and feet stands, px.
+ *
+ * @param {Frame} frame
+ * @param {[number, number][]} line
+ * @returns {[number, number][]}
+ */
+export const placesOf = (frame, line) =>
+  line.map(([minutes, ft]) => [frame.x(minutes), frame.y(ft)]);
+
+/**
+ * Whether the way down of a choice that isn't picked is drawn too.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ */
+export const isWhole = (scene, choice) =>
+  choice.plan || scene.question !== "altitude";
+
+/**
+ * The hairlines of the choices not picked, the plan above them. The points
+ * of a route are dots.
+ *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ * @returns {{ elements: SVGElement[], dots: [number, number][] }}
+ */
+export function otherElements(frame, scene) {
+  const { question, others } = scene;
+  /** @type {[number, number][]} */
+  const dots = [];
+  const kind = question === "altitude" ? "fd-hair" : "fd-hair fd-few";
+  const elements = [...others]
+    .sort((a, b) => Number(a.plan) - Number(b.plan))
+    .flatMap((choice) => {
+      const line = svg("path", {
+        class: choice.plan ? "fd-was" : kind,
+        "data-id": choice.id,
+        d: through(hairline(frame, scene, choice)),
+      });
+      const points = isDotted(frame, scene, choice)
+        ? choice.points.slice(1, -1)
+        : [];
+      return [
+        line,
+        ...points.map((point) => {
+          const place = atDistance(choice, point.nm);
+          const [x, y] = [frame.x(place.min), frame.y(place.ft)];
+          dots.push([x, y]);
+          return svg("circle", {
+            class: choice.plan ? "fd-point fd-was" : "fd-point",
+            cx: x,
+            cy: y,
+            r: DOT_RADIUS,
+          });
+        }),
+      ];
+    });
+  return { elements, dots };
+}
+
+/** Up to so many routes all have their points. */
+const DOTTED = 4;
+
+/**
+ * Whether another choice has its points as dots, where routes are compared:
+ * on a phone or among many routes only the plan, as more are a tangle, and
+ * beside rows none that isn't one of them.
+ *
+ * @param {Frame} frame
+ * @param {Scene} scene
+ * @param {Choice} choice
+ */
+function isDotted({ form }, { question, list }, choice) {
+  if (question !== "route" || choice.path.length === 0) {
+    return false;
+  }
+  return form === "rows"
+    ? list.includes(choice) && (choice.plan || list.length <= DOTTED)
+    : choice.plan;
+}
+
+/** The radius of another route's point, px. */
+export const DOT_RADIUS = 2.2;
+
+/**
+ * How far a choice's line is above or below a place, px, 99 beside it.
+ *
+ * @param {Frame} frame
+ * @param {Choice} choice
+ * @param {number} x
+ * @param {number} y
+ */
+export function farFrom(frame, choice, x, y) {
+  const minutes = (x - frame.left) / frame.scaleX;
+  if (minutes < 0 || minutes > choice.path[choice.path.length - 1][2]) {
+    return 99;
+  }
+  return Math.abs(frame.y(atMinute(choice, minutes).ft) - y);
+}

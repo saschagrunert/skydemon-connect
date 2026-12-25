@@ -1,0 +1,243 @@
+/**
+ * Figures, units and times in the page's words. Those of the drawing are
+ * the same, so they are its own, see draw/words.js.
+ */
+
+/** @import { FuelUnit, Plan, Value } from "../planner.d.ts" */
+
+import { altitudeText, clock, fuelTail, miles, number } from "../draw/words.js";
+
+export { altitudeText, clock, miles, number };
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** A minus as wide as a plus. */
+const MINUS = "−";
+
+/**
+ * A figure and its unit, for the page to set them apart.
+ *
+ * @typedef {{ figure: string, unit: string }} Measure
+ */
+
+/**
+ * The name of a unit of fuel, e.g. "L" or "gal".
+ *
+ * @param {FuelUnit} unit
+ */
+export const fuelUnit = (unit) => fuelTail(unit).trim();
+
+/**
+ * A number to a tenth, e.g. "1,204.5".
+ *
+ * @param {number} value
+ */
+export const tenth = (value) =>
+  value.toLocaleString("en-US", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+
+/**
+ * Fuel, e.g. "57.9 L", its unit kept on the line.
+ *
+ * @param {number} value
+ * @param {FuelUnit} unit
+ */
+export const fuel = (value, unit) => `${tenth(value)}\u00a0${fuelUnit(unit)}`;
+
+/**
+ * A weight, e.g. "1,057 kg".
+ *
+ * @param {number} kg
+ */
+export const weight = (kg) => `${number(kg)}\u00a0kg`;
+
+/**
+ * A distance within the page's text, e.g. "74 NM".
+ *
+ * @param {number} nm
+ */
+export const distance = (nm) => `${miles(nm)}\u00a0NM`;
+
+/**
+ * A difference with its sign, e.g. "+1" or "−0.5".
+ *
+ * @param {number} value
+ * @param {(value: number) => string} [text] how the number is written
+ */
+export function signed(value, text = number) {
+  const size = text(Math.abs(value));
+  if (value === 0) {
+    return "±" + size;
+  }
+  return (value > 0 ? "+" : MINUS) + size;
+}
+
+/**
+ * A time of day, e.g. "13:42Z".
+ *
+ * @param {number} ms
+ */
+export function zulu(ms) {
+  const at = new Date(ms);
+  return `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}Z`;
+}
+
+/**
+ * A time of a day, which it names where that isn't today, e.g. "20 Jun,
+ * 14:00Z": a route planned long ago still has the time of then.
+ *
+ * @param {number} ms
+ * @param {number} now
+ */
+export function zuluOfDay(ms, now) {
+  if (Math.floor(ms / DAY) === Math.floor(now / DAY)) {
+    return zulu(ms);
+  }
+  const day = new Date(ms).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+    ...(Math.abs(ms - now) > 300 * DAY ? { year: "numeric" } : {}),
+  });
+  return `${day.replaceAll(" ", "\u00a0")}, ${zulu(ms)}`;
+}
+
+/**
+ * How old something is, e.g. "12 minutes old".
+ *
+ * @param {number} ms when it was made
+ * @param {number} now
+ */
+export function age(ms, now) {
+  const past = Math.max(0, now - ms);
+  const [size, name] =
+    past < HOUR
+      ? [MINUTE, "minute"]
+      : past < 2 * DAY
+        ? [HOUR, "hour"]
+        : [DAY, "day"];
+  return `${counted(Math.max(1, Math.floor(past / size)), name)} old`;
+}
+
+/**
+ * A number of things, e.g. "3 routes" or "1 route".
+ *
+ * @param {number} count
+ * @param {string} name of one
+ */
+export const counted = (count, name) =>
+  `${number(count)} ${name}${count === 1 ? "" : "s"}`;
+
+/**
+ * Names in a sentence, e.g. "A, B and C".
+ *
+ * @param {string[]} names
+ */
+export function listed(names) {
+  if (names.length < 2) {
+    return names.join("");
+  }
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * What else is known of a failure, behind the sentence that tells of it:
+ * for whoever helps the pilot with it.
+ *
+ * @param {string} detail
+ */
+export const inBrackets = (detail) => (detail ? ` (${detail})` : "");
+
+/** How many characters of a name a button has room for. */
+const SHORT = 24;
+
+/**
+ * Whether a name fits into a button: a pilot's own may be any length.
+ *
+ * @param {string} name
+ */
+export const isShort = (name) => name.length <= SHORT;
+
+/**
+ * A name cut to what fits into a button.
+ *
+ * @param {string} name
+ */
+export const cut = (name) =>
+  isShort(name) ? name : name.slice(0, SHORT - 1).trimEnd() + "…";
+
+/**
+ * A value of the Go part's as a figure and its unit, see Value.
+ *
+ * @param {Value} value
+ * @returns {Measure}
+ */
+export function measure({ number: amount, unit, text }) {
+  if (amount === null) {
+    return { figure: text, unit: "" };
+  }
+  switch (unit) {
+    case "min":
+      return { figure: clock(amount), unit: "" };
+    case "kt":
+    case "mm":
+      return { figure: number(amount), unit };
+    case "":
+      return { figure: number(amount), unit: "" };
+    default:
+      return amountOfFuel(amount, unit);
+  }
+}
+
+/**
+ * Fuel, a burn, or a weight, which has no unit of its own: whole where it
+ * is, as weights are, else to a tenth.
+ *
+ * @param {number} amount
+ * @param {Exclude<Value["unit"], "" | "kt" | "mm" | "min">} unit
+ */
+function amountOfFuel(amount, unit) {
+  const [of, per] = /** @type {[FuelUnit, string | undefined]} */ (
+    unit.split("/")
+  );
+  const mass = of === "kg" || of === "lb";
+  return {
+    figure: mass && Number.isInteger(amount) ? number(amount) : tenth(amount),
+    unit: fuelUnit(of) + (per ? "/" + per : ""),
+  };
+}
+
+/**
+ * A value of the Go part's in one text, e.g. "119 kt".
+ *
+ * @param {Value} value
+ */
+export function valueText(value) {
+  const { figure, unit } = measure(value);
+  return unit ? `${figure}\u00a0${unit}` : figure;
+}
+
+/**
+ * What is short of fuel, or left of it, e.g. "3.0 L short".
+ *
+ * @param {Pick<Plan["flown"], "left">} flown
+ * @param {FuelUnit} unit
+ */
+export const shortOf = ({ left }, unit) => `${fuel(-(left ?? 0), unit)} short`;
+
+/** A space between a figure and its unit. */
+const BEFORE_UNIT = /(\d) (?=(?:ft|kg|lb|L|gal|imp gal|NM|kt|min|h)\b)/g;
+
+/**
+ * A text of the Go part's whose figures stay on a line with their units.
+ *
+ * @param {string} text
+ */
+export const unbroken = (text) => text.replace(BEFORE_UNIT, "$1\u00a0");
+
+/** @param {number} value */
+const two = (value) => String(value).padStart(2, "0");

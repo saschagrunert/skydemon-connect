@@ -1,0 +1,181 @@
+/**
+ * Takes what the pilot did along to what is open now. A file opened again
+ * with other contents has another ID, and so have its routes and its
+ * aircraft, and a flight has the ID of its first route: without this a
+ * route put right, or the first of several closed, would be a flight the
+ * pilot has done nothing with.
+ */
+
+/** @import { Aircraft, Flight, Listing, PartialPicks } from "../planner.d.ts" */
+/** @import { App, FilesOpened, FlightState } from "./types.d.ts" */
+
+import { aircraftOf, picksOf } from "./picks.js";
+
+/**
+ * Puts what is open now into the state, with the pilot's picks, the flight
+ * shown and the aircraft shown of what was open before.
+ *
+ * @param {App} app
+ * @param {Listing} now
+ * @param {FilesOpened["replaced"]} versions the files that are gone, and
+ *   those in their places
+ * @returns {string} the aircraft picked for the flight shown, where that
+ *   can't fly it any more, "" where nothing is lost
+ */
+export function carryOver({ state, planner }, now, versions) {
+  const replaced = placesOf(versions);
+  const { list: before, flights: did } = state;
+  const { flight: shown, aircraft } = state;
+  let lost = "";
+  state.list = now;
+  // A SimBrief plan's aircraft has the plan's ID, and none of its own.
+  state.aircraft = sameCraft(before, now, aircraft)?.id ?? aircraft;
+  /** @type {Record<string, FlightState>} */
+  const carried = {};
+  for (const flight of before.flights) {
+    const to = nowOf(flight, now, replaced);
+    if (to && flight.id === shown) {
+      state.flight = to.id;
+    }
+    if (planner && to && did[flight.id] && !carried[to.id]) {
+      const { picks, question, simbrief, skydemon } = did[flight.id];
+      // Those that mean nothing any more are gone by asking, and those that
+      // are as planned now.
+      const wanted = {
+        ...picks,
+        route: picks.route && routeNow(picks.route, replaced),
+        aircraft: craftNow(before, now, planner, to, picks),
+      };
+      if (picks.aircraft && !wanted.aircraft && flight.id === shown) {
+        const craft = aircraftOf(before, picks.aircraft);
+        lost = craft?.registration || craft?.name || "";
+      }
+      const plan = planner.ask("plan", {
+        flight: to.id,
+        picks: /** @type {PartialPicks} */ (
+          Object.fromEntries(Object.entries(wanted).filter(([, id]) => id))
+        ),
+        now: Date.now(),
+      });
+      // What was handed over was of the route and the aircraft as they were.
+      const isSame =
+        to.id === flight.id &&
+        wanted.route === picks.route &&
+        ["", to.planned.aircraft].includes(flight.planned.aircraft);
+      carried[to.id] = {
+        question,
+        picks: picksOf(plan),
+        simbrief: isSame ? simbrief : null,
+        skydemon: isSame ? skydemon : null,
+      };
+    }
+    // One opened again is as planned.
+    delete did[flight.id];
+  }
+  Object.assign(did, carried);
+  return lost;
+}
+
+/**
+ * OpenFile.id of each file that is gone, and of the one that is in its place
+ * at last: of several of a name opened at once each takes that of the one
+ * before it, which may be the one it began with.
+ *
+ * @param {FilesOpened["replaced"]} versions
+ */
+function placesOf(versions) {
+  /** @type {Map<string, string>} */
+  const places = new Map();
+  for (const { was, now } of versions) {
+    for (const [file, last] of places) {
+      if (last === was) {
+        places.set(file, now);
+      }
+    }
+    places.set(was, now);
+  }
+  return places;
+}
+
+/**
+ * The flight that has a route of one before, its first if that is there,
+ * null for none.
+ *
+ * @param {Flight} flight
+ * @param {Listing} now
+ * @param {Map<string, string>} replaced
+ */
+function nowOf(flight, now, replaced) {
+  for (const { id } of flight.routes) {
+    const route = routeNow(id, replaced);
+    const found = now.flights.find(({ routes }) =>
+      routes.some((one) => one.id === route),
+    );
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * The ID a route has now: its number in the file that is in the place of
+ * its own.
+ *
+ * @param {string} id Route.id
+ * @param {Map<string, string>} replaced
+ */
+function routeNow(id, replaced) {
+  const at = id.lastIndexOf(".");
+  const file = id.slice(0, at);
+  return (replaced.get(file) ?? file) + id.slice(at);
+}
+
+/**
+ * The aircraft picked for a flight, by the ID it has now: the version of it
+ * the flight can be flown in.
+ *
+ * @param {Listing} before
+ * @param {Listing} now
+ * @param {NonNullable<App["planner"]>} planner
+ * @param {Flight} flight
+ * @param {PartialPicks} picks
+ */
+function craftNow(before, now, planner, flight, { aircraft }) {
+  if (!aircraft) {
+    return undefined;
+  }
+  const choices = planner.choices(flight, "aircraft", {}).map(({ id }) => id);
+  return choices.includes(aircraft)
+    ? aircraft
+    : sameCraft(before, now, aircraft, choices)?.id;
+}
+
+/**
+ * The aircraft of an ID, or the version of it that is there now.
+ *
+ * @param {Listing} before
+ * @param {Listing} now
+ * @param {string} id Aircraft.id
+ * @param {string[]} [among] those to look among, all where not said
+ */
+function sameCraft(before, now, id, among) {
+  const craft = aircraftOf(before, id);
+  const there = now.aircraft.filter((one) => among?.includes(one.id) ?? true);
+  return (
+    there.find((one) => one.id === id) ??
+    there.find((one) => craft !== null && isSameCraft(one, craft))
+  );
+}
+
+/**
+ * Whether two are one aircraft, also in two versions, as the Go part tells:
+ * of the same name and registration.
+ *
+ * @param {Pick<Aircraft, "name" | "registration">} a
+ * @param {Pick<Aircraft, "name" | "registration">} b
+ */
+export const isSameCraft = (a, b) =>
+  a.name + a.registration !== "" &&
+  a.name === b.name &&
+  a.registration.toUpperCase() === b.registration.toUpperCase();

@@ -1,0 +1,473 @@
+// The choices as keys, where there is no width for rows, as on a phone:
+// each with a bar of its fuel from zero.
+
+/** @import { Choice, FuelUnit } from "../planner.d.ts" */
+/** @import { KeyForm, Scene, Words } from "./types.d.ts" */
+
+import { emptyAt, phases } from "./flight.js";
+import { clamp } from "./geometry.js";
+import { differenceText, factsOf, isTooHigh, warningsOf } from "./scene.js";
+import {
+  commonForm,
+  cut,
+  firstFitting,
+  formAt,
+  svg,
+  text,
+  widthOf,
+} from "./svg.js";
+import { fuelText, shortClock } from "./words.js";
+
+/** The size of the quiet words, px, and the height of a line of words. */
+const SMALL = 12;
+const LINE = 16;
+/** The narrowest key a finger hits. */
+const LEAST_WIDTH = 44;
+/** The widest a name counts, px: a longer one is cut. */
+const NAME_WIDTH = 90;
+/** The bar's height. */
+const BAR = 8;
+
+/** @typedef {(choice: Choice) => number} Width */
+
+/**
+ * The widest of a list's choices by a width.
+ *
+ * @param {Choice[]} list
+ * @param {Width} width
+ */
+const widest = (list, width) => Math.max(...list.map(width));
+
+/** @type {(size: number, most?: number) => Width} */
+const nameWidth =
+  (size, most = NAME_WIDTH) =>
+  (choice) =>
+    Math.min(most, widthOf(choice.short, size, true));
+
+/** @type {(size: number) => Width} */
+const timeWidth = (size) => (choice) =>
+  widthOf(shortClock(choice.minutes ?? 0), size, true);
+
+/** @type {(size: number, unit: FuelUnit) => Width} */
+const fuelWidth = (size, unit) => (choice) =>
+  widthOf(fuelText(choice.trip ?? 0, unit), size, true);
+
+/**
+ * The width of what is wrong with a choice, in the shortest form.
+ *
+ * @type {(scene: Scene, unit: FuelUnit) => Width}
+ */
+const warningWidth = (scene, unit) => (choice) => {
+  const warnings = factsOf(choice, unit)
+    ? []
+    : warningsOf(choice, unit, scene.list);
+  return widthOf(warnings[warnings.length - 1] ?? "", SMALL);
+};
+
+/**
+ * The width of the last line, which says how a choice compares, or what is
+ * wrong with it.
+ *
+ * @type {(scene: Scene, unit: FuelUnit, tag: string) => Width}
+ */
+const lastWidth = (scene, unit, tag) => (choice) =>
+  Math.max(
+    widthOf(choice.plan ? tag : differenceText(scene, choice, unit), SMALL),
+    warningWidth(scene, unit)(choice),
+  );
+
+/**
+ * The width of a choice's facts below each other, in their shortest form.
+ *
+ * @type {(unit: FuelUnit) => Width}
+ */
+const factsWidth = (unit) => (choice) => {
+  const facts = factsOf(choice, unit);
+  return Math.max(
+    ...[facts?.left ?? [], facts?.mass ?? []].map((forms) =>
+      widthOf(forms[forms.length - 1] ?? "", SMALL),
+    ),
+  );
+};
+
+/**
+ * How many lines of keys a question's choices need: one, unless the keys
+ * would be too narrow for a finger or for their words.
+ *
+ * @param {number} width the drawing's
+ * @param {Scene} scene
+ * @param {FuelUnit} unit
+ */
+export function keyLines(width, scene, unit) {
+  const { list } = scene;
+  for (let lines = 1; lines < list.length; lines++) {
+    const form = keyForm(width, scene, unit, lines);
+    // The facts are a sentence each: they stand clear of the edge.
+    const words = Math.max(
+      widest(list, narrowWidth(scene, unit, form.size, form.tag)),
+      widest(list, factsWidth(unit)) + 3,
+      widest(list, warningWidth(scene, unit)) + CLOSER,
+    );
+    // On the smallest phone seven keys have only so much.
+    if (form.width >= LEAST_WIDTH && words <= form.width - CLOSER) {
+      return lines;
+    }
+  }
+  return list.length;
+}
+
+/**
+ * The width of a key's words where each has a line of its own, a name's at
+ * most named.
+ *
+ * @type {(scene: Scene, unit: FuelUnit, size: number, tag: string, named?: number) => Width}
+ */
+const narrowWidth = (scene, unit, size, tag, named) => (choice) =>
+  Math.max(
+    lastWidth(scene, unit, tag)(choice),
+    nameWidth(size, named)(choice),
+    timeWidth(size)(choice),
+    fuelWidth(size, unit)(choice),
+  );
+
+/**
+ * How the keys of a question look, by what has to fit into them: all as wide,
+ * their words and the bar from the same edge. Up to three side by side
+ * say more about each.
+ *
+ * @param {number} full the drawing's width
+ * @param {Scene} scene
+ * @param {FuelUnit} unit
+ * @param {number} lines
+ * @returns {KeyForm}
+ */
+export function keyForm(full, scene, unit, lines) {
+  const { list } = scene;
+  const columns = Math.ceil(list.length / lines);
+  const gap = gapOf(columns, full < 350);
+  const width = (full - gap * (columns - 1)) / columns;
+  const planned = widest(list, lastWidth(scene, unit, "planned"));
+  const tag = columns > 5 && width - planned < 6 ? "plan" : "planned";
+  // In a wide key a long name is cut, rather than standing at its edges.
+  const named = width < 80 ? NAME_WIDTH : width - 16;
+  /** @type {(size: number) => number} */
+  const stackedWidth = (size) =>
+    Math.max(
+      widest(list, narrowWidth(scene, unit, size, tag, named)),
+      widest(list, factsWidth(unit)),
+    );
+  /** @type {(size: number) => number} */
+  const besideWidth = (size) =>
+    widest(
+      list,
+      (choice) => timeWidth(size)(choice) + fuelWidth(size, unit)(choice),
+    ) + 10;
+
+  let pad = width < 112 ? 8 : 10;
+  let size = besideWidth(13) > width - 2 * pad ? 12 : 13;
+  const stacked = columns > 3 || besideWidth(size) > width - 2 * pad;
+  let close = false;
+  if (stacked) {
+    size = width - stackedWidth(13) < 7 ? 12 : 13;
+    const free = width - stackedWidth(size);
+    close = free < 5;
+    // What is wrong with a choice has no unit that comes closer.
+    const most = width - widest(list, warningWidth(scene, unit)) - 2;
+    const even = Math.floor(free + (close ? CLOSER : 0)) / 2;
+    pad = clamp(Math.min(even, most), CLOSER, 8);
+  }
+  const room = width - 2 * pad;
+  const tagWidth = lastWidth(scene, unit, tag);
+  const sub = subPlace(list, columns, room, nameWidth(size), tagWidth);
+  const facts = factPlace(list, columns, room, unit, tagWidth);
+  // Where the plan itself has a warning, every key has a line for its own.
+  // Else it stands in the place of the difference.
+  const warned =
+    facts.facts === "none" && warningsOf(scene.plan, unit, list).length > 0;
+  const factLines = { none: 0, beside: 1, below: 2 }[facts.facts];
+  return {
+    columns,
+    width,
+    gap,
+    pad,
+    size,
+    stacked,
+    close,
+    ...sub,
+    ...facts,
+    tag,
+    warned,
+    height:
+      74 +
+      LINE *
+        (Number(stacked) +
+          Number(sub.sub === "below") +
+          Number(warned) +
+          factLines),
+  };
+}
+
+/** How much narrower the space before a unit may be, px, see draw.css. */
+const CLOSER = 1.5;
+
+/**
+ * The gap between keys, px: less where there are many.
+ *
+ * @param {number} columns
+ * @param {boolean} small whether it is a small phone
+ */
+function gapOf(columns, small) {
+  if (columns <= 3) {
+    return 4;
+  }
+  if (columns > 6 && small) {
+    return 1.5;
+  }
+  return columns > 6 || small ? 2 : 4;
+}
+
+/**
+ * The halves of a second line that stand apart, e.g. of "74 NM, at 4,500
+ * ft", the other one "" for one that is whole.
+ *
+ * @param {string} words
+ */
+function halves(words) {
+  const [first, ...rest] = words.split(", ");
+  return [first, rest.join(", ")];
+}
+
+/**
+ * Where the choices' second lines stand and which of their forms fits.
+ *
+ * @param {Choice[]} list
+ * @param {number} columns
+ * @param {number} room
+ * @param {Width} name
+ * @param {Width} last
+ * @returns {Pick<KeyForm, "sub" | "subForm">}
+ */
+function subPlace(list, columns, room, name, last) {
+  const texts = list.map((choice) => choice.sub);
+  if (texts.every((forms) => forms.length === 0)) {
+    return { sub: "none", subForm: 0 };
+  }
+  /** @type {(fits: (half: string[], choice: Choice) => boolean) => number} */
+  const form = (fits) =>
+    commonForm(texts, (words, i) => fits(halves(String(words)), list[i]));
+  /** @type {(form: number, fits: (half: string[], choice: Choice) => boolean) => boolean} */
+  const allFit = (at, fits) =>
+    list.every((choice) => fits(halves(formAt(choice.sub, at)), choice));
+  /** @type {(half: string[]) => number} */
+  const whole = ([first, second]) =>
+    widthOf(first + second, SMALL) + (second ? 6 : 0);
+
+  if (columns < 3) {
+    // Two routes: the miles beside the name, the altitude opposite the
+    // difference.
+    /** @type {(half: string[], choice: Choice) => boolean} */
+    const splits = ([, second], choice) =>
+      choice.note.length === 0 &&
+      second !== "" &&
+      widthOf(second, SMALL) + last(choice) + 8 <= room;
+    if (allFit(form(splits), splits)) {
+      return { sub: "split", subForm: form(splits) };
+    }
+    /** @type {(half: string[], choice: Choice) => boolean} */
+    const besides = (half, choice) => whole(half) + name(choice) + 8 <= room;
+    if (allFit(form(besides), besides)) {
+      return { sub: "beside", subForm: form(besides) };
+    }
+  }
+  return { sub: "below", subForm: form((half) => whole(half) <= room) };
+}
+
+/**
+ * Where the facts of the choices' notes stand and which form of each fits.
+ *
+ * @param {Choice[]} list
+ * @param {number} columns
+ * @param {number} room
+ * @param {FuelUnit} unit
+ * @param {Width} last
+ * @returns {Pick<KeyForm, "facts" | "leftForm" | "massForm">}
+ */
+function factPlace(list, columns, room, unit, last) {
+  const all = list.map((choice) => factsOf(choice, unit));
+  if (all.every((facts) => facts === null)) {
+    return { facts: "none", leftForm: 0, massForm: 0 };
+  }
+  const lefts = all.map((facts) => facts?.left ?? []);
+  /** @type {(words: Words, i: number) => boolean} */
+  const besides = (words, i) =>
+    widthOf(words, SMALL) + last(list[i]) + 8 <= room;
+  const beside =
+    columns < 3 &&
+    lefts.every((forms, i) => besides(forms[forms.length - 1] ?? "", i));
+  return {
+    facts: beside ? "beside" : "below",
+    leftForm: commonForm(
+      lefts,
+      beside ? besides : (words) => widthOf(words, SMALL) <= room,
+    ),
+    massForm: commonForm(
+      all.map((facts) => facts?.mass ?? []),
+      (words) => widthOf(words, SMALL) <= room,
+    ),
+  };
+}
+
+/**
+ * What a key shows, from its left and top edge.
+ *
+ * @param {KeyForm} form
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {number} left
+ * @param {number} top
+ */
+export function keyElements(form, scene, choice, unit, left, top) {
+  const main = isTooHigh(scene, choice) ? "fd-main fd-off" : "fd-main";
+  const x = left + form.pad;
+  const right = left + form.width - form.pad;
+  const room = right - x;
+  let y = top + 17;
+  /** @type {(words: Words, size: number, of: string) => SVGElement} */
+  const start = (words, size, of) =>
+    text(x, y, words, { class: of, "font-size": size });
+  /** @type {(words: Words, size: number, of: string) => SVGElement} */
+  const end = (words, size, of) =>
+    text(right, y, words, {
+      class: of,
+      "text-anchor": "end",
+      "font-size": size,
+    });
+
+  const sub = formAt(choice.sub, form.subForm);
+  const [first, second] = halves(sub);
+  const opposite = { split: first, beside: sub, below: "", none: "" }[form.sub];
+  const beside = opposite ? widthOf(opposite, SMALL) + 8 : 0;
+  const name = cut(choice.short, room - beside, form.size, true);
+  /** @type {(SVGElement | false | "")[]} */
+  const elements = [start(name, form.size, main)];
+  if (opposite) {
+    elements.push(end(opposite, SMALL, "fd-d"));
+  } else if (form.sub === "below") {
+    y += LINE;
+    elements.push(
+      start(cut(first, room, SMALL), SMALL, "fd-d"),
+      second && end(second, SMALL, "fd-d"),
+    );
+  }
+
+  y += 9;
+  elements.push(...barElements(scene, choice, x, y, room));
+  y += BAR + 17;
+  elements.push(start(shortClock(choice.minutes ?? 0), form.size, main));
+  y += form.stacked ? LINE : 0;
+  elements.push(
+    (form.stacked ? start : end)(
+      fuelText(choice.trip ?? 0, unit),
+      form.size,
+      main,
+    ),
+  );
+
+  y += LINE;
+  const apart = form.sub === "split" ? widthOf(second, SMALL) + 8 : 0;
+  elements.push(
+    ...lastLines(form, scene, choice, unit, room - apart).map((line) => {
+      y += line.below ? LINE : 0;
+      return (line.right ? end : start)(line.words, SMALL, line.of);
+    }),
+    form.sub === "split" && end(second, SMALL, "fd-d"),
+  );
+  return elements;
+}
+
+/**
+ * What a key says below its figures: how it compares, what is wrong, and
+ * its facts.
+ *
+ * @param {KeyForm} form
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {number} room
+ * @returns {{ words: Words, of: string, below?: boolean, right?: boolean }[]}
+ */
+function lastLines(form, scene, choice, unit, room) {
+  const compared = choice.plan
+    ? { words: form.tag, of: "fd-tag" }
+    : { words: differenceText(scene, choice, unit), of: "fd-d" };
+  const facts = factsOf(choice, unit);
+  if (facts) {
+    const left = formAt(facts.left, form.leftForm);
+    const mass = formAt(facts.mass, form.massForm);
+    const beside = form.facts === "beside";
+    return [
+      compared,
+      { words: left, of: "fd-d", right: beside, below: !beside },
+      { words: mass, of: "fd-d", below: true },
+    ];
+  }
+  const warnings = warningsOf(choice, unit, scene.list);
+  if (warnings.length === 0) {
+    return [compared];
+  }
+  const words = firstFitting(warnings, room, SMALL);
+  return form.warned
+    ? [compared, { words, of: "fd-d", below: true }]
+    : [{ words, of: "fd-d" }];
+}
+
+/**
+ * The bar of a choice's fuel: the climb its own part, a mark at the plan,
+ * and only outlined what the tanks don't hold.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {number} x
+ * @param {number} y
+ * @param {number} room
+ */
+function barElements(scene, choice, x, y, room) {
+  const { plan, list } = scene;
+  /** @type {(choice: Choice) => number} */
+  const trip = ({ trip: fuel }) => Math.max(fuel ?? 0, 0.1);
+  const px = room / Math.max(...[...list, plan].map(trip));
+  const climb = phases(choice).find((part) => part.phase === "climb");
+  const climbed = (climb?.fuel ?? 0) * px;
+  const end = trip(choice) * px;
+  /** @type {(from: number, to: number, of: string) => SVGElement} */
+  const part = (from, to, of) => {
+    const missing = of.endsWith("missing");
+    const inset = missing ? 0.75 : 0;
+    const width = Math.max(1, to - from - 2 * inset);
+    return svg("rect", {
+      class: `fd-fuel ${of}`,
+      x: x + from + inset,
+      y: y + inset,
+      width,
+      height: BAR - 2 * inset,
+      rx: Math.min(2, width / 3),
+    });
+  };
+  // The parts between their ends, but for a gap of 2 px where the cruise
+  // begins, and what of them the tanks hold.
+  const held =
+    emptyAt(choice) === null ? Infinity : Math.max(0, choice.usable ?? 0) * px;
+  const parts = [
+    { from: 0, to: climbed - 1, of: "fd-climb" },
+    { from: climbed > 0 ? climbed + 1 : 0, to: end, of: "fd-cruise" },
+  ].filter((of) => of.of === "fd-cruise" || climbed > 0);
+  const mark = Math.round(x + trip(plan) * px) + 0.5;
+  return [
+    ...parts.flatMap(({ from, to, of }) => [
+      from < held && part(from, Math.min(to, held), of),
+      to > held && part(Math.max(from, held), to, `${of} fd-missing`),
+    ]),
+    svg("path", { class: "fd-mark", d: `M${mark} ${y - 3}v14` }),
+  ];
+}

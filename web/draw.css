@@ -1,0 +1,598 @@
+/* The flight by the clock, see draw.js. Its colours are variables, for the
+   dark look and the light one: the page may set them on .fd. The drawing
+   sets the font size of .fd to 16 px, or as many times that as the reader's
+   text is larger: em is that, in the control, which is HTML. */
+.fd {
+  --fd-page: #1a1d24;
+  --fd-text: #fff;
+  --fd-pale: #c3c9d4;
+  --fd-dim: #a2aaba;
+  /* The clock's axis, the fields' poles, and lines to a word. */
+  --fd-axis: #6b7586;
+  /* The other choices in the sky, and the plan while another is picked. */
+  --fd-hair: #414856;
+  --fd-was: #98a2b3;
+  /* The minutes behind the rows. */
+  --fd-grid: #2c313b;
+  /* The flight picked: its line, cruise and descent, its climb, and words
+     on those. */
+  --fd-sky: #3aa0e0;
+  --fd-climb: #86c8f2;
+  --fd-on: #10141b;
+  /* The fuel of the choices not picked, in a row and on a key. */
+  --fd-rest: #5f6979;
+  --fd-low: #6b7586;
+  /* Behind the pick, and behind a key. */
+  --fd-picked: #1f4159;
+  --fd-key: rgb(255 255 255 / 5%);
+  /* The control, and the question asked. */
+  --fd-questions: rgb(255 255 255 / 8%);
+  --fd-asked: rgb(255 255 255 / 17%);
+  /* What is wrong: fuel that doesn't last, too much weight. */
+  --fd-warning: #ffc040;
+
+  position: relative;
+  color: var(--fd-text);
+  font-family: Inter, system-ui, sans-serif;
+  /* As wide as measured, see spanWidth in svg.js: Chrome on Linux otherwise
+     moves each letter to a whole px. */
+  text-rendering: geometricPrecision;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-color-scheme: light) {
+  .fd {
+    --fd-page: #fff;
+    --fd-text: #14181f;
+    --fd-pale: #3d4654;
+    --fd-dim: #586171;
+    --fd-axis: #7b8595;
+    --fd-hair: #c9cfd8;
+    --fd-was: #6d7685;
+    --fd-grid: #e6e9ee;
+    --fd-sky: #1a74b2;
+    --fd-climb: #135f94;
+    --fd-on: #fff;
+    --fd-rest: #8c95a3;
+    --fd-low: #7b8595;
+    --fd-picked: #d8ecf9;
+    --fd-key: #f2f4f7;
+    --fd-questions: #e4e8ed;
+    --fd-asked: #fff;
+    --fd-warning: #b86e00;
+  }
+}
+
+.fd svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* As wide as the drawing and as high as the reader's text: its size alone
+   says when to draw anew. */
+.fd-ruler {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1rem;
+  visibility: hidden;
+}
+
+/* Words. */
+
+.fd text {
+  fill: var(--fd-pale);
+}
+.fd .fd-bold {
+  fill: var(--fd-text);
+  font-weight: 700;
+}
+/* Bold figures among other words stand close to their unit, as widthOf in
+   svg.js measures them. */
+.fd tspan.fd-bold {
+  word-spacing: 0.06em;
+}
+.fd .fd-d {
+  fill: var(--fd-dim);
+}
+.fd .fd-quiet,
+.fd .fd-quiet .fd-bold {
+  fill: var(--fd-dim);
+  font-weight: 400;
+}
+/* Its dot alone is amber, as on the page: the words are to be read. */
+.fd .fd-warning {
+  fill: var(--fd-warning);
+  font-size: 0.76em;
+}
+.fd .fd-gap {
+  fill: var(--fd-page);
+}
+
+/* The sky. */
+
+.fd-axis,
+.fd-lead {
+  fill: none;
+  stroke: var(--fd-axis);
+  stroke-width: 1;
+}
+.fd-axis {
+  shape-rendering: crispedges;
+}
+.fd-grid {
+  fill: none;
+  stroke: var(--fd-grid);
+  stroke-width: 1;
+  shape-rendering: crispedges;
+}
+.fd-hair {
+  fill: none;
+  stroke: var(--fd-hair);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+/* The other routes and aircraft, which have a name. */
+.fd-hair.fd-few {
+  stroke: var(--fd-rest);
+}
+path.fd-was {
+  fill: none;
+  stroke: var(--fd-was);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.fd-point {
+  fill: var(--fd-rest);
+}
+.fd-point.fd-was {
+  fill: var(--fd-was);
+}
+.fd-line {
+  fill: none;
+  stroke: var(--fd-sky);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fd-rows .fd-line {
+  stroke-width: 3.5;
+}
+/* From where the tanks are empty. */
+.fd-line.fd-missing {
+  stroke-dasharray: 0.1 6.5;
+}
+/* Down to the field from 1,000 ft above it. */
+.fd-circuit {
+  fill: none;
+  stroke: var(--fd-sky);
+  stroke-width: 1.5;
+}
+/* The altitudes where the aircraft isn't known. */
+.fd-guess {
+  fill: none;
+  stroke: var(--fd-pale);
+  stroke-width: 2;
+  stroke-dasharray: 7 6;
+}
+
+/* A point, with a ring around it that keeps the line off. */
+.fd-symbol path,
+.fd-symbol circle {
+  fill: var(--fd-page);
+  stroke: var(--fd-text);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.fd-symbol .fd-full {
+  fill: var(--fd-text);
+  stroke: none;
+}
+.fd-symbol .fd-ring * {
+  fill: var(--fd-page);
+  stroke: var(--fd-page);
+  stroke-width: 5.7;
+}
+.fd-dot {
+  fill: var(--fd-text);
+  stroke: var(--fd-page);
+  stroke-width: 2;
+}
+/* One of very many points. */
+.fd-speck {
+  fill: var(--fd-text);
+}
+
+/* The fuel. */
+
+.fd-fuel {
+  --fuel: var(--fd-sky);
+  fill: var(--fuel);
+  stroke: none;
+  stroke-width: 1.5;
+}
+.fd-fuel.fd-climb {
+  --fuel: var(--fd-climb);
+}
+.fd-option .fd-fuel,
+.fd-option .fd-fuel.fd-climb {
+  --fuel: var(--fd-low);
+  transition:
+    fill 0.2s,
+    stroke 0.2s;
+}
+.fd-rows .fd-option .fd-fuel {
+  --fuel: var(--fd-rest);
+}
+.fd .fd-option[aria-checked="true"] .fd-fuel {
+  --fuel: var(--fd-sky);
+}
+.fd .fd-option[aria-checked="true"] .fd-fuel.fd-climb {
+  --fuel: var(--fd-climb);
+}
+/* What the tanks don't hold. */
+.fd .fd-fuel.fd-missing {
+  fill: none;
+  stroke: var(--fuel);
+}
+
+/* The choices. */
+
+.fd-option {
+  outline: none;
+  cursor: pointer;
+}
+.fd-rows .fd-option {
+  font-variant-numeric: tabular-nums;
+}
+/* A registration has a short hyphen. */
+.fd-rows .fd-option .fd-id {
+  font-variant-numeric: normal;
+}
+.fd-area,
+.fd-hit {
+  fill: transparent;
+}
+.fd-hit {
+  transition: fill 0.2s;
+}
+.fd:not(.fd-rows) .fd-hit,
+.fd-peeked .fd-hit {
+  fill: var(--fd-key);
+}
+@media (hover: hover) {
+  .fd-option:hover .fd-hit {
+    fill: var(--fd-key);
+  }
+  .fd:not(.fd-rows) .fd-option:hover .fd-hit {
+    fill: var(--fd-questions);
+  }
+}
+/* A finger sees at once what it pressed. */
+.fd .fd-option:active .fd-hit {
+  fill: var(--fd-questions);
+  transition: none;
+}
+.fd.fd .fd-option[aria-checked="true"] .fd-hit {
+  fill: var(--fd-picked);
+}
+.fd .fd-option .fd-off {
+  fill: var(--fd-dim);
+}
+.fd .fd-option[aria-checked="true"] text {
+  fill: var(--fd-text);
+}
+.fd .fd-option[aria-checked="true"] .fd-main {
+  font-weight: 700;
+}
+.fd-option .fd-in {
+  visibility: hidden;
+  /* The mouse is on the block. */
+  pointer-events: none;
+}
+.fd-option[aria-checked="true"] .fd-in {
+  visibility: visible;
+}
+.fd .fd-option .fd-in text {
+  fill: var(--fd-on);
+  font-weight: 700;
+}
+.fd .fd-option .fd-in .fd-missing {
+  fill: var(--fd-text);
+}
+/* The plan's fuel on a key's bar. */
+.fd-mark {
+  stroke: var(--fd-pale);
+  stroke-width: 1;
+  shape-rendering: crispedges;
+}
+.fd-option[aria-checked="true"] .fd-mark {
+  stroke: var(--fd-text);
+}
+.fd-option:focus-visible .fd-hit {
+  stroke: var(--fd-text);
+  stroke-width: 2;
+}
+/* Seven keys on the smallest phone: a narrower space before the unit. */
+.fd-options.fd-close {
+  word-spacing: -1.5px;
+}
+.fd-options.fd-fresh {
+  animation: fd-appear 0.25s;
+}
+@keyframes fd-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The control. */
+
+.fd-ask {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  gap: 1.25em;
+  align-items: center;
+  pointer-events: none;
+}
+.fd-ask[hidden],
+.fd-ask [hidden] {
+  display: none;
+}
+.fd-ask > * {
+  pointer-events: auto;
+}
+.fd-questions {
+  display: flex;
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--fd-questions);
+}
+.fd-ask button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fd-pale);
+  font-size: 0.8125em;
+  font-family: inherit;
+  line-height: 1.231;
+  text-align: center;
+  cursor: pointer;
+}
+.fd-questions button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: max-content;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+/* Names that don't fit are cut, each in as much room. */
+.fd-questions.fd-tight button {
+  min-width: 0;
+}
+/* The frame belongs to the button: 44 px for a finger. */
+.fd-questions button::before {
+  position: absolute;
+  inset: -2px;
+  content: "";
+}
+.fd-questions span,
+.fd-questions i {
+  display: block;
+  font-style: normal;
+  white-space: nowrap;
+}
+.fd-questions span {
+  color: var(--fd-dim);
+  font-size: 0.923em;
+  line-height: 1.333;
+}
+.fd-questions i {
+  overflow: hidden;
+  max-width: 11em;
+  margin: 0 auto;
+  color: var(--fd-pale);
+  text-overflow: ellipsis;
+}
+/* Not as planned. */
+.fd-questions .fd-new {
+  color: var(--fd-text);
+  font-weight: 700;
+}
+.fd-questions [aria-checked="true"] {
+  background: var(--fd-asked);
+}
+.fd-questions [aria-checked="true"] span,
+.fd-questions [aria-checked="true"] i {
+  color: var(--fd-text);
+}
+.fd-ask button:focus-visible {
+  outline: 2px solid var(--fd-text);
+  outline-offset: 1px;
+}
+.fd-ask .fd-add {
+  flex: none;
+  min-height: 3.385em;
+  margin-left: auto;
+  text-align: left;
+  white-space: nowrap;
+  transition: opacity 0.15s;
+}
+.fd-add.fd-two span {
+  display: block;
+}
+
+.fd-rows .fd-questions {
+  flex: none;
+}
+.fd-rows .fd-questions button {
+  flex: 1 0 auto;
+  min-width: 7.077em;
+  padding: 0 12px;
+}
+.fd-rows .fd-add,
+.fd-rows .fd-add.fd-two span {
+  text-decoration: underline;
+  text-decoration-color: var(--fd-axis);
+  text-underline-offset: 3px;
+}
+.fd-rows .fd-add.fd-two {
+  line-height: 1.4615;
+  text-decoration: none;
+}
+.fd-probing .fd-away .fd-add {
+  opacity: 0;
+}
+
+.fd-ask button:active span,
+.fd-ask button:active i {
+  color: var(--fd-text);
+}
+
+/* On a phone the way to another route is one more part of the control, still
+   open. */
+.fd:not(.fd-rows) .fd-ask {
+  gap: 4px;
+}
+.fd:not(.fd-rows) .fd-add {
+  flex: 0 0 30%;
+  height: 100%;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--fd-axis);
+  text-align: center;
+}
+.fd:not(.fd-rows) .fd-questions[hidden] + .fd-add {
+  flex: 1;
+}
+.fd:not(.fd-rows) .fd-add span:first-child {
+  color: var(--fd-dim);
+  font-size: 0.923em;
+}
+/* With a large text, two and two. */
+.fd-ask.fd-wraps,
+.fd-wraps .fd-questions {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+.fd:not(.fd-rows) .fd-wraps {
+  gap: 0;
+}
+.fd-wraps .fd-questions {
+  flex: 0 0 100%;
+  height: auto;
+}
+.fd-wraps .fd-questions button {
+  flex-basis: 40%;
+  min-width: 0;
+  height: calc(3.385em - 2px);
+}
+.fd:not(.fd-rows) .fd-wraps .fd-add {
+  flex: 0 0 100%;
+  height: 3.385em;
+}
+
+/* One place, read out. */
+
+.fd-plot {
+  fill: transparent;
+  outline: none;
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+}
+.fd-plot.fd-over {
+  cursor: pointer;
+}
+.fd-plot:focus-visible {
+  stroke: var(--fd-text);
+  stroke-width: 2;
+}
+.fd-readout {
+  pointer-events: none;
+}
+.fd-readout path {
+  stroke: var(--fd-text);
+  stroke-width: 1;
+  shape-rendering: crispedges;
+}
+.fd-readout .fd-notch {
+  fill: var(--fd-text);
+  stroke: none;
+  shape-rendering: auto;
+}
+.fd-read {
+  font-variant-numeric: tabular-nums;
+}
+/* What makes room for its words, and an altitude it says itself. */
+.fd-late,
+.fd-top,
+.fd-say {
+  transition: opacity 0.15s;
+}
+.fd-probing .fd-top,
+.fd-probing.fd-rows .fd-say,
+.fd-probing.fd-unknown .fd-say,
+.fd-probing.fd-covered .fd-words .fd-late {
+  opacity: 0;
+}
+.fd-moving .fd-late {
+  opacity: 0;
+  transition: none;
+}
+
+/* Contrast themes, e.g. of Windows: the words, and what is picked, in the
+   theme's colours, the lines and the fuel in the drawing's own. */
+@media (forced-colors: active) {
+  .fd {
+    --fd-page: Canvas;
+    --fd-text: CanvasText;
+    --fd-pale: CanvasText;
+    --fd-dim: CanvasText;
+    --fd-axis: CanvasText;
+    --fd-was: CanvasText;
+    --fd-picked: Canvas;
+    --fd-key: Canvas;
+  }
+  .fd.fd .fd-option[aria-checked="true"] .fd-hit {
+    stroke: Highlight;
+    stroke-width: 2;
+  }
+  .fd-questions,
+  .fd:not(.fd-rows) .fd-add {
+    border: 1px solid CanvasText;
+    padding: 1px;
+  }
+  .fd-questions [aria-checked="true"] {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .fd-questions [aria-checked="true"] span,
+  .fd-questions [aria-checked="true"] i {
+    color: HighlightText;
+  }
+}
+
+/* On paper there is nothing to press. */
+@media print {
+  .fd-ask .fd-add {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd *,
+  .fd .fd-options {
+    transition: none !important;
+    animation: none !important;
+  }
+}

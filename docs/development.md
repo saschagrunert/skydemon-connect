@@ -12,6 +12,7 @@ pages its [More](../README.md#more) lists.
   [the screenshots](#the-screenshots),
   [the plugin's scripts](#the-plugins-scripts),
   [the type check](#the-type-check),
+  [the planner's page](#the-planners-page),
   [after an update of MSFS](#after-an-update-of-msfs),
   [CI's artifacts](#cis-artifacts),
   [the fuzz tests](#the-fuzz-tests), [newer tools](#newer-tools),
@@ -124,7 +125,8 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
 - `internal/openaip`: names the route's points from openAIP, and tells an
   airport's FIS, or an aircraft's in flight, from its FIS sectors.
 - `internal/places`: the places near a position, from the file built
-  from GeoNames.
+  from GeoNames, and which of them a town is, for the app and the
+  planner's page alike.
 - `internal/pln`: writes the route as an MSFS `.pln` flight plan.
 - `internal/plugin`: installs the MSFS plugin into the Community
   folders, keeps it current over a run, an update waiting for MSFS to
@@ -184,12 +186,9 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   powers, routes and aircraft, and makes the files and links the page
   hands over, without a network, files or a clock of its own.
   `web/planner.d.ts` is its contract with the page, which a test compares
-  with its types: `make test-wasm` also asks `cmd/web`, which makes it
-  the page's WebAssembly, all there is to ask of the tests' files in
-  node, see `cmd/web/jstest`. `genairports` in it makes the page's
-  airports. Nothing of it may import `net/http`, which would make the
-  WebAssembly twice as large: `internal/simbrief` leaves its `Client` out
-  of a build for a browser.
+  with its types. `genairports` in it makes the page's airports, and
+  `gensite` the folder that is published, see
+  [The planner's page](#the-planners-page).
 - `internal/userwaypoints`: names the pilot's user waypoints from
   SkyDemon's GPX files.
 - `internal/win`: the Windows helpers: boxes, the hidden windows, their
@@ -219,12 +218,13 @@ such as `make version` and `make last-release`.
 | `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node 20.11 or newer, or podman alone with `make test-js NODE='$(NODE_IN_IMAGE)'` |
 | `make test-wasm`         | runs the tests of the planner's Go part as WebAssembly, and asks it what the page asks             | Go and node 20.11 or newer, or podman as for `make test-js`; not on Windows      |
+| `make test-webplan`      | runs the Go tests of the planner's figures alone, a part of `make test-go`                         | as `make test-go`                                                                |
 | `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
 | `make lint`              | runs the pinned golangci-lint, for the host, Windows and WebAssembly                               | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make format-go`         | formats the Go code with the pinned golangci-lint                                                  | Go, curl and tar (Windows' own tar on Windows)                                   |
-| `make lint-js`           | checks the plugin's JavaScript, its tests, simulated flights and screenshots' scripts with ESLint  | podman                                                                           |
-| `make typecheck-js`      | checks the plugin's scripts against the MSFS SDK's typings, tsc                                    | podman                                                                           |
+| `make lint-js`           | checks the JavaScript of the plugin, its tests and the planner's page with ESLint                  | podman                                                                           |
+| `make typecheck-js`      | checks the plugin's scripts against the MSFS SDK's typings, and the planner's page's, tsc          | podman                                                                           |
 | `make actionlint`        | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make verify-format`     | checks the Markdown, YAML, JSON and JavaScript with Prettier                                       | podman                                                                           |
 | `make verify-js`         | runs `verify-format`, `lint-js` and `typecheck-js` at once                                         | podman                                                                           |
@@ -238,6 +238,10 @@ such as `make version` and `make last-release`.
 | `make demo`              | flies the demo circle in a console, without MSFS                                                   | Go                                                                               |
 | `make bundle`            | builds the release zip, with `SimConnect.dll` and `places.bin.gz`                                  | curl, unzip and `msiextract` from msitools                                       |
 | `make places`            | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
+| `make web`               | builds [the planner's page](#the-planners-page) into `build/web`                                   | Go and curl                                                                      |
+| `make web-serve`         | builds it and shows it on this PC, `http://127.0.0.1:8080/skydemon-connect/`                       | Go, curl and node 20.11 or newer                                                 |
+| `make test-web`          | builds it and tests it in Chromium and WebKit                                                      | Go, curl and podman                                                              |
+| `make web-pictures`      | builds it and takes its pictures, `docs/images/web` and `web/social.png`                           | Go, curl and podman                                                              |
 
 Where podman is needed, `CONTAINER_RUNTIME=docker` uses docker instead.
 ESLint follows `eslint.config.mjs`. `make bundle` downloads the 650 MB
@@ -396,6 +400,102 @@ that other fragments call, and a field set outside a constructor, as
 `this.x = null` is typed null. The packages may lag the sim by months, so
 a pass says nothing of the MSFS that pilots fly; a Dependabot bump that
 fails it tells of a change in the framework the scripts call.
+
+### The planner's page
+
+[The planner in the browser](web.md) is a static page of
+`web/`, native modules without a framework or a bundler, over Go built as
+WebAssembly, `cmd/web`, with all that is worked out in `internal/webplan`.
+`make web` builds it into `build/web`: `planner.wasm` with Go's own
+`wasm_exec.js` of the same Go (`make web-wasm` alone), the airports of
+OurAirports' newest lists (`make web-airports` alone, which
+`internal/webplan/genairports` makes smaller), the towns' `places.bin.gz`
+as the release zip has it (`make places` alone), which the page loads only
+for a route with a town, the Inter of the screenshots, and what
+`internal/webplan/gensite` makes of them with `web/`:
+
+- `index.html`, the manifest, `social.png` and the icons, made of
+  `internal/icon`, keep their addresses, as others have them.
+- All else goes into `app-<hash>/`, named by its content, as GitHub Pages
+  lets a browser keep each file for 10 minutes: two versions never mix. So
+  a script finds a file from its own address, see `addressOf` in
+  `web/page/load.js`, never from the page's. Its `SHA256SUMS` lists the
+  files, and the folder is named by the hash of that list. The folder of
+  the version before stays online, see below: a page still open loads some
+  files late, e.g. the airports, and an `index.html` of a cache all of them.
+- `index.html` gets the version, and a `modulepreload` for each script
+  that `app.js` imports; one that isn't there fails the build.
+- `example.json`, the example as `internal/webplan` answers it, is drawn
+  before `planner.wasm` is there.
+
+The policy in `index.html`'s head refuses inline scripts and styles, also
+a `style="…"` in markup that a script inserts, and any other site but
+SimBrief: set a style by the element's `style` in the script. `TestPolicy`
+holds it as it is. The page is for Safari and iPadOS 16 or newer, as older
+ones refuse WebAssembly under that policy, and for other browsers of 2024
+or newer, for the styles' `:has()`. The scripts are of ES2022:
+`web/tsconfig.json` refuses newer functions, but nothing checks the
+styles.
+
+`cmd/web` alone uses `syscall/js`: `internal/webplan` is plain Go, whose
+tests `make test-go` runs, and `make test-wasm` once more as WebAssembly.
+That then loads `planner.wasm` in node as the page does, see
+`cmd/web/jstest`, asks it all there is to ask of the files of the tests,
+and compares each answer with `web/planner.d.ts`.
+Nothing of the page's Go part may import `net/http`, which would make it
+twice as large: `internal/simbrief` leaves its `Client` out of a build for
+a browser, where the page itself asks SimBrief.
+
+`make test-web` runs `web/test/*.test.js` in node and then
+`web/test/*.browser.js` with `browserTest` of `browsers.js`, each in the
+Chromium and the WebKit of [the screenshots'](#the-screenshots) image: it
+fails for each error or warning in the console, a refusal of the policy
+among them, and lets no request out: a test answers in SimBrief's place.
+In its container the example's airfields lie over the day's, which anybody
+may edit at OurAirports. Of those it checks one large airport, and
+`gensite` that the page can read them.
+`measures.js` finds words that touch, are cut or faint, and buttons too
+small for a finger, by the page's elements. CI's `web` job runs it when an
+input of the page changed, and always on `main`.
+
+The pictures in `docs/images/web`, which `docs/web.md` shows, and
+`social.png`, which links to the page show, are taken by
+`web/test/pictures.js`, of the example's files. No check compares them:
+run `make web-pictures` once the page looks otherwise, and commit those it
+changes.
+
+The drawing of a flight, `web/draw.js` with `web/draw`, stands on its own:
+it takes a flight and what is picked, and tells the page what the pilot
+picks. After a change of how it looks, let `web/test/faults.js` look at
+all the flights of `web/test/flights.js` with every pick, at many widths
+and text sizes, where the test alone takes a few: no word may touch
+another, or the line. That takes about 10 minutes:
+
+```sh
+make test-web WEB_TESTS=web/test/draw.browser.js DRAW_SWEEP=full
+```
+
+`pages.yml` publishes the page from `main` to GitHub Pages when an input
+of it changed since the version that is published, which the page tells in
+its head, or on demand (`gh workflow run pages`), e.g. for newer airports
+and towns. It doesn't wait for `ci`, so it runs `make test-webplan`,
+`make test-wasm` and `make test-web` itself, and publishes only `main`'s
+newest commit. What it asks of the page's address is in `tools/ci/page.sh`:
+
+- `keep` puts the folder of the version published so far beside the new
+  one, each file checked by its `SHA256SUMS`, as Pages serves only what was
+  published last. If it can't, as the first time, the run warns and goes
+  on: a page still open then has to be reloaded.
+- `check` waits, once the page is published, until its `index.html` starts
+  the new folder, also where it is of the same version as the one before,
+  and compares each file. It prints how `planner.wasm` comes: compressed,
+  or the page starts slowly.
+
+`TestKeep` and `TestCheck` of `gensite` run it against a server of their
+own, on Linux. The repository's Settings → Pages → Source has to be
+**GitHub Actions**, once. To take a version back, revert its commit on
+`main`: its folder stays online, which nothing links any more, until the
+page is published once more.
 
 ### After an update of MSFS
 

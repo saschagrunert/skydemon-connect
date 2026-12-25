@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- What the page may load and ask: its own files, and SimBrief once
+         tapped. GitHub Pages sends no headers of ours, so it stands here,
+         before all it holds for. A style="…" in HTML is refused too: set
+         element.style instead. SECURITY.md has the why. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>SkyDemonConnect: plan and compare</title>
+    <meta
+      name="description"
+      content="Compare altitude, power, route and aircraft of your SkyDemon routes: time, fuel, weight and legs. Your files stay on your device."
+    />
+    <!-- make web puts the version here, which pages.yml looks for once the
+         page is published. -->
+    <meta name="version" content="dev" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#ffffff"
+    />
+    <meta name="theme-color" content="#1a1d24" />
+    <!-- iOS makes links of what it takes for telephone numbers. -->
+    <meta name="format-detection" content="telephone=no" />
+    <!-- What a link to the page shows, e.g. in a forum, which takes whole
+         addresses only. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SkyDemonConnect" />
+    <meta property="og:title" content="Plan and compare SkyDemon routes" />
+    <meta
+      property="og:description"
+      content="Try another altitude, power, route or aircraft and see time, fuel and weight. Your files stay on your device."
+    />
+    <meta
+      property="og:url"
+      content="https://saschagrunert.de/skydemon-connect/"
+    />
+    <meta
+      property="og:image"
+      content="https://saschagrunert.de/skydemon-connect/social.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="A route from EDKB to EDFE drawn from the side, with its time, fuel and weight at six altitudes"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon-32.png" sizes="32x32" type="image/png" />
+    <link
+      rel="icon"
+      href="icons/icon-192.png"
+      sizes="192x192"
+      type="image/png"
+    />
+    <link rel="apple-touch-icon" href="icons/touch-180.png" sizes="180x180" />
+    <link rel="apple-touch-icon" href="icons/touch-167.png" sizes="167x167" />
+    <link rel="apple-touch-icon" href="icons/touch-152.png" sizes="152x152" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="draw.css" />
+    <link rel="stylesheet" href="aircraft.css" />
+    <link
+      rel="preload"
+      href="fonts/Inter-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="fonts/Inter-Bold.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <!-- Go's own script, of the Go that built planner.wasm, then the
+         page's: both wait for the body, and run in this order. make web
+         adds a line for each script app.js imports, so that all are asked
+         for at once. planner.wasm has none: WebKit would load it twice. -->
+    <script defer src="wasm_exec.js"></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <!-- All that is seen before the scripts run, and without them: the
+         frame, which page/frame.js fills, and the start page, which
+         page/start.js wires. -->
+    <header class="top">
+      <a class="brand" href="#">SkyDemonConnect</a>
+      <span class="from"></span>
+      <nav class="tabs" aria-label="Pages">
+        <a class="tab" href="#plan" aria-current="page">Plan</a>
+        <a class="tab" href="#aircraft">Aircraft</a>
+      </nav>
+      <span class="way"></span>
+      <div class="wide">
+        <button class="btn" type="button" data-do="open">
+          <span>Open SkyDemon files</span>
+        </button>
+        <button class="btn" type="button" data-do="import">
+          <span>Import latest SimBrief plan</span>
+        </button>
+      </div>
+    </header>
+    <main id="main">
+      <!-- In place of the start page, by the address alone, while a reload
+           opens again what was open. -->
+      <p class="opening" id="plan">Opening your files</p>
+      <p class="opening" id="aircraft">Opening your files</p>
+      <section class="start">
+        <div class="intro">
+          <h1>Plan and compare SkyDemon routes</h1>
+          <p class="lead">
+            Try another altitude, power, route or aircraft and see time, fuel
+            and weight. Then go on to SimBrief, or back to SkyDemon.
+          </p>
+        </div>
+        <div class="todo">
+          <div class="heard"></div>
+          <noscript>
+            <p>
+              The planner works out everything on your device, with JavaScript,
+              which is off here. Turn it on for this page to open your files.
+            </p>
+          </noscript>
+          <div class="do">
+            <button class="btn main" type="button" data-do="open">
+              <span>Open SkyDemon files</span>
+              <small>routes and aircraft, one or several</small>
+            </button>
+            <button class="btn" type="button" data-do="import">
+              <span>Import latest SimBrief plan</span>
+            </button>
+          </div>
+          <p class="priv">
+            <span class="by-mouse"
+              >Your files are in Documents, SkyDemon. You can also drop them
+              anywhere on this page.</span
+            >
+            <span class="by-finger"
+              >In SkyDemon: Route, Share, or Send by Email on Android. Save the
+              file, then open it here.</span
+            >
+          </p>
+          <p class="priv">
+            Files stay on this device. SimBrief gets your user name, or the
+            flight with its aircraft, load and time, only when you
+            <span class="by-mouse">click</span
+            ><span class="by-finger">tap</span>.
+          </p>
+          <!-- Shown by the style alone, once it takes long. -->
+          <p class="first-late">
+            This takes longer than usual. Reload the page, or try a newer
+            browser.
+          </p>
+        </div>
+        <section class="demo" aria-label="An example">
+          <div class="cap">
+            <h2><span class="nb">EDKB-EDFE</span>, an example</h2>
+            <button class="link" type="button" data-do="example">
+              <span>Open it</span>
+            </button>
+          </div>
+          <div class="trio"></div>
+          <div class="draw"></div>
+        </section>
+        <p class="about">
+          Free and open source, not affiliated with SkyDemon or SimBrief.
+          <a
+            href="https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md"
+            target="_blank"
+            rel="noopener"
+            >How it works</a
+          >
+          <a
+            href="https://github.com/saschagrunert/skydemon-connect"
+            target="_blank"
+            rel="noopener"
+            >SkyDemonConnect on GitHub</a
+          >
+          <a href="notice.txt" target="_blank">Licences</a>
+        </p>
+      </section>
+    </main>
+    <div class="bar">
+      <div class="acts"></div>
+      <nav class="tabs" aria-label="Pages">
+        <a class="tab" href="#plan" aria-current="page">Plan</a>
+        <a class="tab" href="#aircraft">Aircraft</a>
+      </nav>
+    </div>
+    <div class="drop" id="drop">Drop them to open</div>
+    <dialog class="sheet" tabindex="-1"></dialog>
+  </body>
+</html>

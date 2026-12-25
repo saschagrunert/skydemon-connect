@@ -1,0 +1,165 @@
+/**
+ * What is picked: of which flight, of which trip, and in which names.
+ */
+
+/**
+ * @import {
+ *   Aircraft,
+ *   Flight,
+ *   Listing,
+ *   PartialPicks,
+ *   Plan,
+ *   Question,
+ *   Trip,
+ * } from "../planner.d.ts"
+ */
+/** @import { App } from "./types.d.ts" */
+
+import { QUESTIONS } from "./planner.js";
+
+/**
+ * The flight of an ID, null for one that isn't open any more.
+ *
+ * @param {Listing} list
+ * @param {string} id Flight.id
+ * @returns {Flight | null}
+ */
+export const flightOf = (list, id) =>
+  list.flights.find((flight) => flight.id === id) ?? null;
+
+/**
+ * What stands behind the title of a flight for the simulator only, which may
+ * be another's too: that of a SimBrief plan, or of a file made of one.
+ *
+ * @param {Flight} flight
+ */
+export const markOf = ({ simulatorOnly, routes }) =>
+  simulatorOnly
+    ? routes[0].source === "simbrief"
+      ? " SimBrief"
+      : " sim only"
+    : "";
+
+/**
+ * The trip a flight is of, null for none.
+ *
+ * @param {Listing} list
+ * @param {string} id Flight.id
+ * @returns {Trip | null}
+ */
+export const tripOf = (list, id) =>
+  list.trips.find(({ flights }) => flights.includes(id)) ?? null;
+
+/**
+ * The aircraft of an ID, null for one that isn't here.
+ *
+ * @param {Listing} list
+ * @param {string} id Aircraft.id
+ * @returns {Aircraft | null}
+ */
+export const aircraftOf = (list, id) =>
+  list.aircraft.find((aircraft) => aircraft.id === id) ?? null;
+
+/**
+ * Picks an answer of a question for a flight. Another aircraft is picked
+ * for its whole trip: nobody changes it on the way.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ * @param {Question} question
+ * @param {string} id Choice.id
+ */
+export function pickFor(app, flight, question, id) {
+  const { list } = app.state;
+  const all =
+    question === "aircraft" ? (tripOf(list, flight)?.flights ?? []) : [];
+  for (const each of new Set([flight, ...all])) {
+    const { picks } = app.flightState(each);
+    if (flightOf(list, each)?.planned[question] === id) {
+      delete picks[question];
+    } else {
+      picks[question] = id;
+    }
+  }
+}
+
+/**
+ * Whether the same is picked in both, whichever way it is said.
+ *
+ * @param {PartialPicks} a
+ * @param {PartialPicks} b
+ */
+export const samePicks = (a, b) =>
+  QUESTIONS.every((question) => a[question] === b[question]);
+
+/**
+ * The picks of a plan as taken, without those that are as planned.
+ *
+ * @param {Plan} plan
+ * @returns {PartialPicks}
+ */
+export const picksOf = ({ changed, picks }) =>
+  Object.fromEntries(changed.map((question) => [question, picks[question]]));
+
+/**
+ * What is picked of a question, as the drawing names it, e.g. "6,500 ft"
+ * or "via GIESN".
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @param {Question} question
+ */
+export function pickedName(app, flight, plan, question) {
+  if (question === "altitude") {
+    return plan.flown.name;
+  }
+  const id = plan.picks[question];
+  const choices = app.planner?.choices(flight, question, picksOf(plan)) ?? [];
+  return choices.find((choice) => choice.id === id)?.name ?? id;
+}
+
+/**
+ * Whether there are a time and a fuel: by the flight's own aircraft, or by
+ * another one it is counted with, as its own isn't here.
+ *
+ * @param {Plan} plan
+ */
+export const isCounted = ({ flown }) => flown.minutes !== null;
+
+/**
+ * What to call the aircraft a flight is flown in, its registration first,
+ * "" where nothing is known of it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export function craftName(app, flight, plan) {
+  const { name, registration } = craftOf(app, flight, plan);
+  return registration || name;
+}
+
+/**
+ * The aircraft a flight is flown in, or what its route calls it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Pick<Aircraft, "name" | "registration" | "type" | "kept"> &
+ *   { id: string }}
+ */
+export function craftOf(app, flight, plan) {
+  const found = aircraftOf(app.state.list, plan.picks.aircraft);
+  const named = routeOf(flight, plan).aircraft;
+  return found ?? { ...named, id: "", type: "", kept: "no" };
+}
+
+/**
+ * The route picked.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const routeOf = (flight, plan) =>
+  flight.routes.find(({ id }) => id === plan.picks.route) ?? flight.routes[0];

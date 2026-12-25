@@ -18,36 +18,31 @@ const answerElement = "OFP"
 // answerJSON is data, an answer of SimBrief's, as its JSON, in UTF-8: as it
 // is but for its encoding, or made of its XML. SimBrief makes its JSON of
 // the same XML: an element with nothing in it is {}, one of text a string,
-// several of a name are a list. XML that can't be read, and JSON that is
-// tooDeep, is JSON that can't be.
-func answerJSON(data []byte) []byte {
-	name, err := rootOf(data)
-	if err != nil || name != answerElement {
-		text := []byte(charset.DecodeText(data))
-		if tooDeep(text) {
-			return []byte(errTooDeep.Error())
-		}
-
-		return text
+// several of a name are a list. An error is of XML that can't be read.
+func answerJSON(data []byte) ([]byte, error) {
+	if name, _ := rootOf(data); name != answerElement {
+		return []byte(charset.DecodeText(data)), nil
 	}
 
 	var root *answerNode
 
-	err = charset.ReadXML(data, func(dec *xml.Decoder) error {
+	err := charset.ReadXML(data, func(dec *xml.Decoder) error {
+		var err error
+
 		root, err = readAnswer(dec)
 
 		return err
 	})
 	if err != nil {
-		return []byte(err.Error())
+		return nil, err
 	}
 
 	out, err := json.Marshal(root.value())
 	if err != nil {
-		return []byte(err.Error())
+		return nil, fmt.Errorf("as JSON: %w", err)
 	}
 
-	return out
+	return out, nil
 }
 
 // answerNode is an element of SimBrief's XML.

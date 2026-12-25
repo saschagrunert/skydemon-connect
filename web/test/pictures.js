@@ -1,0 +1,120 @@
+/**
+ * Takes the pictures of the page, each of build/web in Chromium, of the
+ * example's files and at the same time of day, so that one that looks as
+ * before stays the same file: those in docs/images/web, which docs/web.md
+ * shows, and web/social.png, which links to the page show, e.g. in a forum
+ * or a chat, see index.html. make web-pictures runs it in Playwright's
+ * image.
+ */
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { CESSNA, DA40, PLAN, answerOf, importAs, open, tap } from "./pilot.js";
+import { serve } from "./serve.js";
+
+// Of tools/js, by NODE_PATH, which import doesn't look at.
+const { resolve } = createRequire(import.meta.url);
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const fileOf = (name) =>
+  fileURLToPath(new URL("../../" + name, import.meta.url));
+
+const DOCS = "docs/images/web/";
+const NOW = new Date("2026-06-20T13:42:00Z");
+/** A few seconds each, for a third less than Chromium's own. */
+const OXIPNG_LEVEL = 4;
+
+/** The example: three routes there, one back, and two aircraft. */
+async function openExample(page) {
+  await tap(page, "example");
+  await page.locator(".facts").waitFor();
+}
+
+const pick = (page, name) =>
+  page.locator(".hero").getByRole("radio", { name }).click();
+
+/** By their files: the size, and what a pilot does before. */
+const PICTURES = {
+  // As those that show links want it.
+  "web/social.png": { width: 1200, height: 630, act: async () => {} },
+  [DOCS + "compare-1440.png"]: {
+    width: 1440,
+    height: 930,
+    act: async (page) => {
+      await openExample(page);
+      await pick(page, /^6,500 ft/);
+    },
+  },
+  [DOCS + "phone-390.png"]: {
+    width: 390,
+    height: 844,
+    scale: 2,
+    act: async (page) => {
+      await openExample(page);
+      await pick(page, /^Route/);
+    },
+  },
+  [DOCS + "aircraft-1440.png"]: {
+    width: 1440,
+    height: 900,
+    act: async (page) => {
+      // The example's aircraft are the pilot's only once opened as files.
+      await open(page, DA40, CESSNA);
+      await page.locator(".air-head").waitFor();
+      await tap(page, "import");
+      await importAs(page, "pilot");
+      await page.locator(".cmp").waitFor();
+    },
+  },
+};
+
+/** Has a PNG lose what its pixels don't need. */
+async function optimiser() {
+  const dir = "@jsquash/oxipng/codec/pkg/squoosh_oxipng";
+  const codec = await import(pathToFileURL(resolve(dir + ".js")).href);
+  await codec.default(await readFile(resolve(dir + "_bg.wasm")));
+  return (png) =>
+    codec.optimise(new Uint8Array(png), OXIPNG_LEVEL, false, false);
+}
+
+/** The page as it is after act, without a request but to its server. */
+async function pictureOf(browser, url, { width, height, scale = 1, act }) {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: scale,
+    hasTouch: scale > 1,
+    isMobile: scale > 1,
+    colorScheme: "dark",
+    // Nothing moves: the example stays as planned.
+    reducedMotion: "reduce",
+  });
+  await context.route(
+    (to) => !to.href.startsWith(url),
+    async (route) => route.fulfill(await answerOf(PLAN)),
+  );
+  const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
+  await page.locator(".demo .draw:not([inert]) svg").waitFor();
+  await act(page);
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => document.fonts.ready);
+  const png = await page.screenshot({ animations: "disabled" });
+  await context.close();
+  return png;
+}
+
+const optimise = await optimiser();
+const server = await serve(fileOf("build/web"), 0);
+// No hinting, which moves each letter to a whole px.
+const browser = await chromium.launch({
+  args: ["--font-render-hinting=none"],
+});
+await mkdir(fileOf(DOCS), { recursive: true });
+for (const [name, picture] of Object.entries(PICTURES)) {
+  const png = optimise(await pictureOf(browser, server.url, picture));
+  await writeFile(fileOf(name), png);
+  console.log(`${name}: ${Math.round(png.length / 1024)} kB`);
+}
+await browser.close();
+server.stop();

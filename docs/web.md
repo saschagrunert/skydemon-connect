@@ -1,0 +1,159 @@
+# The planner in the browser
+
+**[saschagrunert.de/skydemon-connect](https://saschagrunert.de/skydemon-connect/)**
+compares your SkyDemon routes: what another altitude, power, route or
+aircraft costs in time and fuel. It runs in the browser of a PC, a tablet
+or a phone, needs neither SkyDemonConnect nor MSFS, and there is nothing
+to install. It opens with an example.
+
+You need a connection each time you open it, and a browser of 2024 or
+newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough.
+
+<p>
+<img src="images/web/compare-1440.png" width="720"
+alt="The planner on a PC, 1440 px wide: the route EDKB-EDFE at 6,500 ft in
+place of 4,500 ft, with its time, the fuel left at landing and the takeoff
+weight; the flight drawn over time with its climb, cruise and descent,
+below it a row for each altitude from 2,500 to 7,500 ft with its time, its
+fuel and how much more or less that is; on the right the buttons Plan in
+SimBrief and Save for SkyDemon">
+</p>
+
+- [Open a route](#open-a-route)
+- [Compare](#compare)
+- [Take it along](#take-it-along)
+- [Aircraft](#aircraft)
+- [What stays on your device](#what-stays-on-your-device)
+- [How the figures are made](#how-the-figures-are-made)
+
+## Open a route
+
+- **Open SkyDemon files** takes routes and aircraft, `.flightplan` and
+  `.aircraft` files, one or several.
+  - On a PC they are in the folder `SkyDemon` in Documents. You can also
+    drop them on the page.
+  - On a tablet or phone, choose **Route**, **Share** in SkyDemon, or
+    **Send by Email** on Android, save the file, and open it here.
+  - To change people, baggage, fuel or the route, do so in SkyDemon and
+    open the file here again. Under the same name it takes the place of
+    the one before, and what you picked stays. **Keep both** brings the
+    older one back, to compare them.
+- **Import latest SimBrief plan** asks SimBrief for the plan you
+  generated last, by your username or pilot ID. If that fails, the page
+  has a link to the plan, to save it and open it as a file.
+
+A SimBrief plan is for the simulator only, as SimBrief itself is. The
+page says so with the plan and with every file made of it. SimBrief's own
+time and fuel stand above the drawing: they have its wind and its aircraft
+in them, the page's have yours.
+
+For time, fuel and weight the page needs your aircraft. A route shared
+from a tablet brings it along. One saved on the PC often only names it,
+and a SimBrief plan never has it: open its file from SkyDemon's folder
+`Aircraft` once, and the page keeps it. Until then you can count the
+flight with another aircraft the page has.
+
+## Compare
+
+Pick **Altitude**, **Power**, **Route** or **Aircraft** above the
+drawing: each row is the flight with that choice, with its time, its fuel
+and how they differ from the plan. Tap a row to take it. The legs, the
+fuel and the weight follow. Another aircraft flies with its own usual fuel,
+and the page says how much that is. A power the route names and its
+aircraft doesn't have is taken as the one of the same percentage, else as
+the aircraft's usual one, and then the page says so.
+
+Amber marks what to check first: fuel that doesn't last, or lasts less
+than 30 minutes after the landing, and a weight over the maximum.
+
+To compare routes, open several between the same two airfields. Routes
+that follow each other are added up as a trip. **Close this route**, at
+the legs, takes one of several away.
+
+<p>
+<img src="images/web/phone-390.png" width="300"
+alt="The planner on a phone: three routes from EDKB to EDFE compared, via
+SGB, via KOBLN and via GIESN, each with its distance, time and fuel, and
+the way back as the second flight of a trip">
+</p>
+
+## Take it along
+
+- **Plan in SimBrief** opens SimBrief's page with the route, the altitude
+  and the aircraft you picked, as
+  [the app does](simbrief.md#planning-in-simbrief). Nothing is planned
+  until you generate it there. SimBrief takes one altitude for all of a
+  route, and no departure in the past: where that isn't as you planned,
+  the page says what SimBrief gets.
+- **Open in SkyDemon** on a tablet or phone hands SkyDemon the route with
+  what you picked, and **Save for SkyDemon** saves it as a file. It is a
+  new one: your own file stays as it is.
+
+## Aircraft
+
+**Aircraft** shows what SkyDemon has for an aircraft beside what SimBrief
+has, to copy the values over. For an aircraft SkyDemon doesn't have yet,
+a SimBrief plan makes a starter one, for the simulator, with a list of
+what you have to add. On a PC, put it into SkyDemon's folder `Aircraft`
+and start SkyDemon again. A tablet gets it from there: **Save to Cloud**
+in the aircraft library on the PC, then **Load from Cloud** on the tablet.
+
+<p>
+<img src="images/web/aircraft-1440.png" width="720"
+alt="The planner's page Aircraft: the values of a Diamond DA40D in SkyDemon
+beside those of a SimBrief plan, first the five that differ, then those
+that are the same; on the right each value to copy into SimBrief">
+</p>
+
+## What stays on your device
+
+Your files are read in the browser and not uploaded. The page has no
+account, no cookies and no statistics. It keeps in this browser, until you
+choose to forget it there:
+
+- the aircraft you opened, for the next time,
+- your SimBrief user, while **Remember it on this device** is ticked, as
+  it is at first; else only until you close the tab,
+- what is open, until you close the tab.
+
+Safari, the browser of iPhones and iPads, clears this after a week without
+a visit. SkyDemon still has your aircraft, and a route you share again
+brings its aircraft along.
+
+It sends something only as you tap, to SimBrief:
+
+- **Import latest SimBrief plan** sends your SimBrief user.
+- **Plan in SimBrief** opens SimBrief's page with the flight in its
+  address: the route, its altitude and departure, the callsign, people,
+  baggage and fuel, and the aircraft with its registration or, for one you
+  saved in SimBrief, by its ID there, which holds your pilot ID.
+
+GitHub serves the page and so sees your IP address, as every website
+does, and SimBrief sees it as you tap one of the two. See also the
+[privacy policy](../README.md#privacy-policy).
+
+## How the figures are made
+
+They are for comparing, not for flying: SkyDemon's own figures decide.
+
+- **Still air.** No wind is counted, so compare the times with each other
+  rather than with SkyDemon's, which have the wind.
+- **Climb, cruise and descent** are your SkyDemon aircraft's: its rates,
+  speeds and burns, and its cruise profile at the altitude. An aircraft
+  without climb figures is flown without a climb, and the page says so.
+- The flight ends 1,000 ft above the destination: the circuit isn't
+  counted, nor is the way to the alternate.
+- **Fuel** is what is usable of the route's fuel, less SkyDemon's taxi fuel
+  for the aircraft. The flight starts at the takeoff with the rest. No
+  reserve is counted: what is left at the landing has to cover it.
+- **Weight** is the aircraft's, with the route's loads, against its
+  maximum. The balance isn't checked.
+- Terrain, airspace and weather aren't looked at. That an altitude is in
+  the list doesn't say it is allowed or safe.
+
+SkyDemon's files have positions only. The names of airfields and radio
+aids come from [OurAirports](https://ourairports.com), those of towns, of
+500 people or more, from [GeoNames](https://www.geonames.org), each as of
+the day the page was last published. Other points keep a number. The
+towns' names are © GeoNames, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

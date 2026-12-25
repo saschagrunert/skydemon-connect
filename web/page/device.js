@@ -1,0 +1,150 @@
+/**
+ * The device the page is on: how much room there is, whether a finger
+ * points, and how a file leaves the page.
+ */
+
+/** @import { Room } from "./types.d.ts" */
+
+import { h } from "./dom.js";
+
+// The same widths as in style.css. In em, so that a reader's large text
+// gets the page of a smaller screen.
+const TABLET = matchMedia("(min-width: 45em)");
+const BIG = matchMedia("(min-width: 64em)");
+const ROOMY = matchMedia("(min-width: 85em)");
+const TOUCH = matchMedia("(pointer: coarse)");
+
+/** @type {Room} */
+export const room = {
+  get tablet() {
+    return TABLET.matches;
+  },
+  get big() {
+    return BIG.matches;
+  },
+  get roomy() {
+    return ROOMY.matches;
+  },
+  get touch() {
+    return TOUCH.matches;
+  },
+};
+
+/**
+ * Calls fn when room changes, e.g. as a tablet is turned.
+ *
+ * @param {() => void} fn
+ */
+export function onRoomChange(fn) {
+  for (const media of [TABLET, BIG, ROOMY, TOUCH]) {
+    media.addEventListener("change", fn);
+  }
+}
+
+/** The height a phone's browser leaves below which the page is dense, px. */
+const LOW = 780;
+
+/**
+ * Marks a low window for style.css: the bar is one row there, so that the
+ * drawing stays free. It is asked again only when the width changes, as a
+ * phone's browser changes the height while it is scrolled.
+ */
+export function watchHeight() {
+  let width = 0;
+  const look = () => {
+    if (innerWidth === width) {
+      return;
+    }
+    width = innerWidth;
+    document.documentElement.classList.toggle(
+      "low",
+      !room.tablet && innerHeight <= LOW,
+    );
+  };
+  look();
+  addEventListener("resize", look);
+}
+
+/**
+ * Hands a file over by a download.
+ *
+ * @param {string} name
+ * @param {Uint8Array} bytes
+ */
+function save(name, bytes) {
+  const url = URL.createObjectURL(blobOf(bytes));
+  h("a", { href: url, download: name }).click();
+  // The browser reads it after the click: some only once the pilot said
+  // where to.
+  setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+}
+
+/**
+ * Whether the device's share sheet takes a file of the name, and a finger
+ * is there for it. Chrome's takes none of SkyDemon's: it knows a few
+ * endings only.
+ *
+ * @param {string} name
+ */
+export function shares(name) {
+  try {
+    const file = fileOf(name, new Uint8Array([32]));
+    return room.touch && navigator.canShare?.({ files: [file] }) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hands a file over, see App.hand.
+ *
+ * @param {string} name
+ * @param {Uint8Array} bytes
+ * @param {"shared" | "saved"} how
+ * @returns {Promise<"shared" | "saved" | "">}
+ */
+export async function hand(name, bytes, how) {
+  if (how === "shared") {
+    try {
+      await navigator.share({ files: [fileOf(name, bytes)] });
+      return "shared";
+    } catch (error) {
+      if (error instanceof DOMException && NOTHING.has(error.name)) {
+        return "";
+      }
+      // It said it could and then didn't: a download works everywhere.
+    }
+  }
+  save(name, bytes);
+  return "saved";
+}
+
+/** The browser's words for a share that is none, but no failure either. */
+const NOTHING = new Set([
+  // The pilot closed the sheet.
+  "AbortError",
+  // It is still open, of a tap before.
+  "InvalidStateError",
+]);
+
+/**
+ * Of no type in particular, so that no browser adds an ending of its own
+ * to SkyDemon's.
+ */
+const TYPE = "application/octet-stream";
+
+/** @param {Uint8Array} bytes */
+const blobOf = (bytes) => new Blob([plain(bytes)], { type: TYPE });
+
+/**
+ * @param {string} name
+ * @param {Uint8Array} bytes
+ */
+const fileOf = (name, bytes) => new File([plain(bytes)], name, { type: TYPE });
+
+/**
+ * bytes as a Blob takes them: never of memory that is shared.
+ *
+ * @param {Uint8Array} bytes
+ */
+const plain = (bytes) => /** @type {Uint8Array<ArrayBuffer>} */ (bytes);

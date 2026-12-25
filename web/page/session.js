@@ -1,0 +1,546 @@
+/**
+ * What is open in the Go part: the pilot's own files with the aircraft
+ * kept on this device, or the example, never both, so that the example
+ * shows no aircraft of theirs, nor theirs one of the example's.
+ */
+
+/** @import { Listing, Opened, Problem } from "../planner.d.ts" */
+/** @import { FilesOpened, Source } from "./types.d.ts" */
+/** @import { StoredFile } from "./store.js" */
+
+import { LoadError, load, loadUngzipped } from "./load.js";
+import { after, breather, drawn } from "./pace.js";
+import { CallError, Planner, startPlanner } from "./planner.js";
+import { filesKeptInTab, keepFilesInTab, storedAircraft } from "./store.js";
+
+/** The example's files, in the order opened: its flight's route first. */
+const EXAMPLE = [
+  "EDKB-EDFE.flightplan",
+  "EDKB-EDFE Rhine.flightplan",
+  "EDKB-EDFE north.flightplan",
+  "EDFE-EDKB.flightplan",
+  "Cessna 172 (D-EYYY).aircraft",
+];
+
+/** The airfields and radio aids, and a list of none, in place of others. */
+const AIRPORTS = "airports.txt";
+const NO_AIRPORTS = Uint8Array.from("airports\t2000-01-01\n", (letter) =>
+  letter.charCodeAt(0),
+);
+
+/** How long a first drawing waits for the airports' names, ms. */
+const PATIENCE = 1500;
+
+/**
+ * The most bytes the Go part reads of any file, a SimBrief plan: a larger
+ * one, e.g. a video, isn't even read, as a tablet may give up the page for
+ * it.
+ */
+const MOST = 8 * 2 ** 20;
+
+/**
+ * What a session tells the page by itself, not as an answer.
+ *
+ * @typedef {object} Told
+ * @property {(list: Listing) => void} changed what is open has other names
+ * @property {() => void} left the example was closed for the pilot's own
+ *   files, or they for the example: nothing on the page is open any more
+ * @property {(error: unknown) => void} nameless the names of places can't
+ *   be loaded
+ */
+
+export class Session {
+  /** The Go part, null until it runs. */
+  planner = /** @type {Planner | null} */ (null);
+
+  /** Whose files are open: "" for none's yet. */
+  #whose = /** @type {"" | "own" | "example"} */ ("");
+  /** How often own was, for example to know that it was meanwhile. */
+  #ownAsked = 0;
+  /**
+   * The contents of the pilot's open files, by OpenFile.id: also while the
+   * example is open in their place, for own to open them again.
+   */
+  #contents = /** @type {Map<string, StoredFile>} */ (new Map());
+  /** The names the kept aircraft are stored under, by Aircraft.id. */
+  #stored = /** @type {Map<string, string>} */ (new Map());
+  /** The contents of the example's files, null until they are asked for. */
+  #example = /** @type {Promise<Uint8Array[]> | null} */ (null);
+  /** Done once the airports came or didn't, null where nobody asks. */
+  #asking = /** @type {Promise<void> | null} */ (null);
+  /** The airports, null until they are there. */
+  #airports = /** @type {Uint8Array | null} */ (null);
+  /** Why they aren't, null for no reason yet. */
+  #nameless = /** @type {unknown} */ (null);
+  /** Whether the Go part has them. */
+  #named = false;
+  /** Whether files were opened without them, for they took too long. */
+  #isWaited = false;
+  /** Whether the towns' names are on their way, see nameTowns. */
+  #isNaming = false;
+  /** What was open as they were asked for last. */
+  #townsFor = "";
+  /** Done once what was asked for last is: one thing after the other. */
+  #turn = /** @type {Promise<unknown>} */ (Promise.resolve());
+
+  /** @param {Told} told */
+  constructor(told) {
+    this.told = told;
+    this.started = startPlanner().then((go) => {
+      this.planner = new Planner(go);
+      return this.planner;
+    });
+    // Whoever needs it is told: this only keeps the browser from saying
+    // that nobody listened.
+    this.started.catch(() => {});
+  }
+
+  /** Whether the example is what is open. */
+  get isExample() {
+    return this.#whose === "example";
+  }
+
+  /** Whether the pilot's own files and aircraft are, be it none. */
+  get isOwn() {
+    return this.#whose === "own";
+  }
+
+  /**
+   * The Go part with the pilot's own: the example is closed, and the
+   * aircraft kept on this device are there.
+   */
+  own() {
+    this.#ownAsked++;
+    return this.#inTurn(async () => this.#own(await this.started));
+  }
+
+  /**
+   * Opens files beside the pilot's own, one after the other, and remembers
+   * them for a reload, each in the place of the version of it that was open
+   * before. All in one turn, as the example asked for meanwhile would close
+   * those opened so far.
+   *
+   * @param {Source[]} sources
+   * @param {(done: number) => void} step called now and then, once the
+   *   page may show how many are done
+   * @returns {Promise<FilesOpened>}
+   */
+  open(sources, step) {
+    return this.#inTurn(async () => {
+      const planner = await this.started;
+      await this.#waitForNames();
+      await this.#own(planner);
+      const before = planner.ask("list", {});
+      /** @type {Opened[]} */
+      const opened = [];
+      /** @type {FilesOpened["replaced"]} */
+      const replaced = [];
+      /** @type {FilesOpened["wrong"]} */
+      const wrong = [];
+      const breathe = breather();
+      for (const source of sources) {
+        const { name } = source;
+        const one = await openOne(planner, source);
+        if (one.answer) {
+          opened.push(one.answer);
+          const before = this.#put(one.answer, { name, bytes: one.bytes });
+          if (before) {
+            replaced.push(before);
+          }
+        } else {
+          wrong.push({ name, problem: one.problem });
+        }
+        await breathe(() => step(opened.length + wrong.length));
+      }
+      this.#keep();
+      const nameless = this.#named ? null : this.#nameless;
+      const list = planner.ask("list", {});
+      return { opened, replaced, wrong, nameless, before, list };
+    });
+  }
+
+  /**
+   * Notes the content of a file that is open now, and gives that of the
+   * version it took the place of, null for none.
+   *
+   * @param {Opened} opened
+   * @param {StoredFile} file
+   */
+  #put({ file: { id }, replaced }, file) {
+    const before = replaced === null ? null : this.#contents.get(replaced);
+    if (replaced === null || !before) {
+      this.#contents.set(id, file);
+      return null;
+    }
+    this.#contents = new Map(
+      [...this.#contents].map(([other, content]) =>
+        other === replaced ? [id, file] : [other, content],
+      ),
+    );
+    return { was: replaced, now: id, file: before };
+  }
+
+  /**
+   * The Go part with the example, or null while the pilot has a flight open,
+   * or where own was asked for before the example's files came. It fails
+   * where these can't be loaded. An aircraft alone gives way to it, and is
+   * there again with own.
+   */
+  async example() {
+    if (this.#hasFlight()) {
+      return null;
+    }
+    const asked = this.#ownAsked;
+    // Not in a turn: the pilot's own files don't wait for the example's.
+    this.#example ??= Promise.all(
+      [AIRPORTS, ...EXAMPLE].map((name) => load("example/" + name)),
+    );
+    const [airports, ...files] = await this.#example.catch((error) => {
+      this.#example = null;
+      throw error;
+    });
+    return this.#inTurn(async () => {
+      const planner = await this.started;
+      if (this.#whose === "example") {
+        return planner;
+      }
+      if (this.#hasFlight() || this.#ownAsked !== asked) {
+        return null;
+      }
+      this.#clear(planner);
+      planner.ask("airports", {}, airports);
+      // Or a slow phone doesn't hear the first tap on the page, which
+      // stands there by now.
+      const breathe = breather();
+      for (const [i, bytes] of files.entries()) {
+        await breathe();
+        planner.ask("open", { name: EXAMPLE[i] }, bytes);
+      }
+      this.#whose = "example";
+      return planner;
+    });
+  }
+
+  /** Whether the pilot has a flight open, which the example would close. */
+  #hasFlight() {
+    return this.isOwn && this.planner?.ask("list", {}).flights.length !== 0;
+  }
+
+  /**
+   * Takes what this tab had open before a reload for own to open, where the
+   * example is what it shows.
+   */
+  keepOpen() {
+    for (const [i, file] of filesKeptInTab().files.entries()) {
+      this.#contents.set(String(i), file);
+    }
+  }
+
+  /**
+   * Opens again what this tab had open before a reload, null for nothing.
+   * lost are the names of files that aren't open any more.
+   *
+   * @param {(done: number) => void} step as open's
+   */
+  async reopen(step) {
+    const { files, lost } = filesKeptInTab();
+    if (files.length + lost.length === 0) {
+      return null;
+    }
+    const sources = files.map(({ name, bytes }) => sourceOf(name, bytes));
+    const { wrong, ...opening } = await this.open(sources, step);
+    // They were fine before: a newer version of the page may say no.
+    return { ...opening, lost: [...lost, ...wrong.map(({ name }) => name)] };
+  }
+
+  /**
+   * Begins to load the airports' names, as the Go part knows only positions
+   * of a pilot's file without them. It doesn't hold up what the page needs
+   * first.
+   */
+  fetchNames() {
+    this.#asking ??= load(AIRPORTS, { priority: "low" }).then(
+      (bytes) => {
+        this.#airports = bytes;
+        this.#nameless = null;
+        void this.#toldLate(() => {
+          if (this.planner && this.#name(this.planner)) {
+            this.told.changed(this.planner.ask("list", {}));
+          } else if (this.#nameless) {
+            this.told.nameless(this.#nameless);
+          }
+        });
+      },
+      (error) => {
+        // The next file asks again.
+        this.#asking = null;
+        this.#nameless = error;
+        void this.#toldLate(() => this.told.nameless(error));
+      },
+    );
+  }
+
+  /** Loads the names once more, for files that are open without them. */
+  retryNames() {
+    this.#isWaited = true;
+    this.fetchNames();
+  }
+
+  /** Waits for the airports' names, but not long. */
+  async #waitForNames() {
+    if (this.#airports) {
+      return;
+    }
+    this.#nameless = null;
+    this.fetchNames();
+    await Promise.race([this.#asking, after(PATIENCE)]);
+    this.#isWaited = !this.#airports && !this.#nameless;
+  }
+
+  /**
+   * Tells of the names where files were opened without waiting for them any
+   * longer: for others, open does.
+   *
+   * @param {() => void} tell
+   */
+  #toldLate(tell) {
+    return this.#inTurn(async () => {
+      if (this.#isWaited && this.isOwn) {
+        this.#isWaited = false;
+        tell();
+      }
+    });
+  }
+
+  /**
+   * Has the towns of the open routes named, where there are any: by a file
+   * of 3 MB that most routes don't need, so only once the browser has drawn
+   * the page. Where that fails a town keeps its number, and the page asks
+   * again once other files are open.
+   *
+   * @param {Listing} list what is open
+   */
+  async nameTowns(list) {
+    const files = list.files.map(({ id }) => id).join(" ");
+    if (!list.towns || this.#isNaming || files === this.#townsFor) {
+      return;
+    }
+    this.#isNaming = true;
+    this.#townsFor = files;
+    try {
+      await drawn();
+      const bytes = await loadUngzipped("places.bin.gz");
+      // Not while a finger's tap or a pick's movement waits for it.
+      await drawn();
+      await this.#inTurn(async () => {
+        if (this.planner?.ask("list", {}).towns) {
+          this.told.changed(this.planner.ask("towns", {}, bytes));
+        }
+      });
+    } catch (error) {
+      // Otherwise the towns keep their numbers without a word.
+      if (error instanceof LoadError && error.why === "gone") {
+        this.told.nameless(error);
+      }
+    } finally {
+      this.#isNaming = false;
+    }
+  }
+
+  /**
+   * Closes files.
+   *
+   * @param {string[]} ids OpenFile.id of each
+   */
+  close(ids) {
+    for (const id of ids) {
+      this.planner?.ask("close", { file: id });
+      this.#contents.delete(id);
+    }
+    this.#keep();
+  }
+
+  /**
+   * Remembers what an aircraft kept on this device is stored under.
+   *
+   * @param {string} id Aircraft.id
+   * @param {string} name Kept.name
+   */
+  setStored(id, name) {
+    for (const [other, stored] of this.#stored) {
+      if (stored === name) {
+        this.#stored.delete(other);
+      }
+    }
+    this.#stored.set(id, name);
+  }
+
+  /**
+   * What an aircraft kept on this device is stored under, "" for none.
+   *
+   * @param {string} id Aircraft.id
+   */
+  storedName(id) {
+    return this.#stored.get(id) ?? "";
+  }
+
+  /**
+   * Does something once all before it is done, as the calls of one change
+   * of what is open must not come between those of another.
+   *
+   * @template T
+   * @param {() => Promise<T>} act
+   * @returns {Promise<T>}
+   */
+  #inTurn(act) {
+    const turn = this.#turn.then(act);
+    this.#turn = turn.catch(() => {});
+    return turn;
+  }
+
+  /**
+   * own, within a turn.
+   *
+   * @param {Planner} planner
+   */
+  async #own(planner) {
+    if (this.#whose !== "own") {
+      const stored = await storedAircraft();
+      this.#clear(planner);
+      for (const { name, bytes } of stored) {
+        this.#restore(planner, name, bytes);
+      }
+      const files = [...this.#contents.values()];
+      this.#contents.clear();
+      for (const file of files) {
+        // They were open before, but maybe in an older version of the page.
+        const { answer } = await openOne(
+          planner,
+          sourceOf(file.name, file.bytes),
+        );
+        if (answer) {
+          this.#put(answer, file);
+        }
+      }
+      this.#whose = "own";
+    }
+    this.#name(planner);
+    return planner;
+  }
+
+  /**
+   * Closes and forgets all in the Go part, which is nobody's then.
+   *
+   * @param {Planner} planner
+   */
+  #clear(planner) {
+    const list = planner.ask("list", {});
+    for (const { id } of list.files) {
+      planner.ask("close", { file: id });
+    }
+    for (const { id, kept } of list.aircraft) {
+      if (kept === "same") {
+        planner.ask("forget", { aircraft: id });
+      }
+    }
+    // The example's names of places are its own.
+    planner.ask("airports", {}, NO_AIRPORTS);
+    this.#named = false;
+    this.#stored.clear();
+    if (this.#whose) {
+      this.#whose = "";
+      this.told.left();
+    }
+  }
+
+  /**
+   * @param {Planner} planner
+   * @param {string} name
+   * @param {Uint8Array} bytes
+   */
+  #restore(planner, name, bytes) {
+    try {
+      const { aircraft } = planner.ask("restore", { name }, bytes);
+      this.setStored(aircraft.id, name);
+    } catch {
+      // Of another version of the page: it stays, for that one.
+    }
+  }
+
+  /**
+   * Gives the Go part the airports for the pilot's own files, once they
+   * are there. It says whether it did.
+   *
+   * @param {Planner} planner
+   */
+  #name(planner) {
+    if (!this.#airports || this.#named || !this.isOwn) {
+      return false;
+    }
+    try {
+      planner.ask("airports", {}, this.#airports);
+      this.#named = true;
+    } catch (error) {
+      // E.g. a hotel's sign-in page in their place: the files open without
+      // them, and the next one asks again.
+      this.#airports = null;
+      this.#asking = null;
+      this.#nameless = error;
+    }
+    return this.#named;
+  }
+
+  #keep() {
+    keepFilesInTab([...this.#contents.values()]);
+  }
+}
+
+/**
+ * A file whose content is there already.
+ *
+ * @param {string} name
+ * @param {Uint8Array} bytes
+ * @returns {Source}
+ */
+export const sourceOf = (name, bytes) => ({
+  name,
+  size: bytes.length,
+  read: async () => bytes,
+});
+
+/**
+ * Has the Go part open a file. It gives a problem for one that can't be,
+ * null for one whose content the device doesn't give, e.g. of a folder, or
+ * of a file in a cloud without a connection.
+ *
+ * @param {Planner} planner
+ * @param {Source} source
+ * @returns {Promise<
+ *   | { answer: Opened, bytes: Uint8Array }
+ *   | { answer: null, problem: Problem | null }
+ * >}
+ */
+async function openOne(planner, { name, size, read, open = openFile }) {
+  /** @param {Problem["code"]} code */
+  const problem = (code, detail = "") => ({
+    answer: null,
+    problem: { code, detail, file: name, max: null },
+  });
+  if (size > MOST) {
+    return problem("too-large");
+  }
+  const bytes = await read().catch(() => null);
+  if (!bytes) {
+    return { answer: null, problem: null };
+  }
+  try {
+    return { answer: open(planner, bytes, name), bytes };
+  } catch (error) {
+    return error instanceof CallError
+      ? { answer: null, problem: error.problem }
+      : problem("internal", String(error));
+  }
+}
+
+/** @type {NonNullable<Source["open"]>} */
+const openFile = (planner, bytes, name) => planner.ask("open", { name }, bytes);

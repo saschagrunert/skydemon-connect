@@ -1,0 +1,177 @@
+/**
+ * What a pilot does in the tests of the page: taps, opens files of the
+ * example and imports a SimBrief plan, which the test answers itself, as
+ * no test asks SimBrief.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+const repo = new URL("../../", import.meta.url);
+
+/**
+ * The devices of most tests, as Playwright's newContext takes them. Nothing
+ * moves on them, so that a test sees at once what stays: MOVING is for one
+ * about that.
+ */
+export const PC = {
+  viewport: { width: 1440, height: 900 },
+  reducedMotion: "reduce",
+};
+export const PHONE = {
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+  reducedMotion: "reduce",
+};
+export const MOVING = { reducedMotion: "no-preference" };
+
+/** Holds back a file of the page until the returned function is called. */
+export async function hold(page, name) {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/" + name, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+/** A file of the example, by its name, for open. */
+export const exampleFile = async (name) => ({
+  name,
+  mimeType: "application/octet-stream",
+  buffer: await readFile(
+    new URL(
+      "internal/webplan/testdata/example/" + encodeURIComponent(name),
+      repo,
+    ),
+  ),
+});
+
+export const DA40 = "Diamond DA40D (D-EXXX).aircraft";
+export const CESSNA = "Cessna 172 (D-EYYY).aircraft";
+
+/**
+ * What SimBrief would answer, of a file of the repository, for route.fulfill
+ * and options.answer of browserTest. A page may read it from any site, as
+ * SimBrief's.
+ */
+export const answerOf = async (file, status = 200) =>
+  answered(await readFile(new URL(file, repo)), status);
+
+/** The same of any text. */
+export const answered = (body, status) => ({
+  status,
+  body,
+  contentType: "application/json",
+  headers: { "access-control-allow-origin": "*" },
+});
+
+/** The plan of the example's flight, in its DA40. */
+export const PLAN = "internal/webplan/testdata/simbrief.json";
+
+/** The one element shown of a data-do: the bar's or the right column's. */
+export const act = (page, name) =>
+  page.locator(`[data-do="${name}"]`).locator("visible=true").first();
+
+/** Taps what does name. */
+export const tap = (page, name) => act(page, name).click();
+
+/** Drops files on the page, by their names. */
+export async function drop(page, ...names) {
+  const files = await Promise.all(names.map(exampleFile));
+  await page.evaluate(
+    (all) => {
+      const data = new DataTransfer();
+      for (const [name, text] of all) {
+        data.items.add(new File([text], name));
+      }
+      const event = { dataTransfer: data, bubbles: true, cancelable: true };
+      document.body.dispatchEvent(new DragEvent("drop", event));
+    },
+    files.map(({ name, buffer }) => [name, buffer.toString()]),
+  );
+}
+
+/** Opens files by the page's button, each a name or one as exampleFile's. */
+export async function open(page, ...files) {
+  const given = await Promise.all(
+    files.map((file) => (typeof file === "string" ? exampleFile(file) : file)),
+  );
+  const chooser = page.waitForEvent("filechooser");
+  await tap(page, "open");
+  await (await chooser).setFiles(given);
+}
+
+/** Types the SimBrief user into the import's form, and sends it. */
+export async function importAs(page, user) {
+  await page.locator("#simbrief-user").fill(user);
+  await tap(page, "import-go");
+}
+
+/** Goes to a page by its tab, "plan" or "aircraft". */
+export const goTo = (page, name) =>
+  page.locator(`.tab[href="#${name}"]`).locator("visible=true").click();
+
+/** The page's headline. */
+export const headline = (page) => page.locator("#main h1");
+
+/**
+ * Done once the page stands as it stays: its fonts are there, and it has
+ * drawn itself anew for them and for its size, which takes it a frame to
+ * hear of, one to fit, and one to show, however long a busy PC needs for
+ * each.
+ */
+export const settled = (page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready;
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+  });
+
+/** The content of a file the page saves in act, with its name. */
+export async function savedBy(page, act) {
+  const [download] = await Promise.all([page.waitForEvent("download"), act()]);
+  return {
+    name: path.basename(download.suggestedFilename()),
+    text: await readFile(await download.path(), "utf8"),
+  };
+}
+
+/** A text of the page with its fixed spaces as plain ones, in one line. */
+export const textOf = async (locator) =>
+  (await locator.innerText()).replace(/\s+/g, " ").trim();
+
+/** The page's three answers and what is said below them. */
+export const answers = (page) => textOf(page.locator(".nums"));
+
+/** A row of the drawing, or a tile of it, by how its name begins. */
+export const row = (page, name) =>
+  page.locator(".hero").getByRole("radio", { name: new RegExp("^" + name) });
+
+/** A file of the example with something else in it. */
+export async function changed(name, change) {
+  const file = await exampleFile(name);
+  const text = file.buffer.toString();
+  const other = change(text);
+  assert.notEqual(other, text);
+  return { ...file, buffer: Buffer.from(other) };
+}
+
+/** As a loading point of the route has it. */
+export const load = (point, kg) => (text) =>
+  text.replace(
+    new RegExp(`(LoadingPoint Name="${point}" Weight=")[^"]*`),
+    "$1" + kg,
+  );
+
+/** Everything the page has in the browser's two storages, by its key. */
+export const kept = (page) =>
+  page.evaluate(() => ({
+    tab: { ...sessionStorage },
+    browser: { ...localStorage },
+  }));

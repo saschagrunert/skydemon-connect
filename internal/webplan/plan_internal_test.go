@@ -545,6 +545,64 @@ func TestPlanFuel(t *testing.T) {
 		if tc.left < 0 && (*fuel.Empty != Empty{4, 68.9} || fuel.LeftMin != -40) {
 			t.Errorf("%s: empty %+v, %d min left", tc.name, fuel.Empty, fuel.LeftMin)
 		}
+
+		// It lands without the 7 kg of fuel it had, not without the 17 kg that
+		// it takes.
+		if w := got.Weight; tc.left < 0 && w.LandingKg != 995 {
+			t.Errorf("%s: lands at %+v", tc.name, w)
+		}
+	}
+}
+
+// How long fuel lasts, never the other way than what is left as shown.
+func TestLasting(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		left, fuel float64
+		want       int
+	}{
+		{"half an hour", 10, 10, 30},
+		{"none", 0, 0, 0},
+		{"a little missing, shown as none", 0, -0.4, 0},
+		{"some missing", -5, -5, -15},
+		{"shown as missing, but there", -0.1, 0.4, 0},
+	} {
+		if got := lasting(tc.left, tc.fuel, 20); got != tc.want {
+			t.Errorf("%s: %d min", tc.name, got)
+		}
+	}
+}
+
+// A route in steps is counted in cruise at its own altitude, not at its
+// highest leg's, and at the one picked for all of it: then no leg reaches
+// its altitude only by its end.
+func TestPlanSteps(t *testing.T) {
+	t.Parallel()
+
+	c := exampleCraft(t, exampleDA40)
+	made := madeRoute(c, []leg{{40, 4500, false}, {60, 9500, true}, {40, 4500, false}}, 60)
+	made.Route.LevelFt = 4500
+	f := madeFlight([2]int{200, 400}, []*craft{c}, made)
+
+	for _, tc := range []struct {
+		pick   string
+		cruise int
+		atEnd  []bool
+	}{
+		{AltitudePlanned, 4500, []bool{false, true, false}},
+		{"6500", 6500, []bool{false, false, false}},
+	} {
+		s, err := sumsOf(f.pick(Picks{Altitude: tc.pick}))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		atEnd := []bool{s.legTo(1).LevelAtEnd, s.legTo(2).LevelAtEnd, s.legTo(3).LevelAtEnd}
+		if s.cruiseFt() != tc.cruise || !slices.Equal(atEnd, tc.atEnd) {
+			t.Errorf("%s: cruise at %d ft, by the end %v", tc.pick, s.cruiseFt(), atEnd)
+		}
 	}
 }
 
@@ -1056,6 +1114,25 @@ func TestTrip(t *testing.T) {
 	}
 }
 
+// What is left lasts as long whatever unit the flight back is shown in.
+func TestTripUnits(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleBack, With: []string{
+		`FuelMeasurementVolumeType="Litres"`, `FuelMeasurementVolumeType="USGallons"`,
+	}})
+
+	got, err := p.trip(TripArg{Trip: p.trips[0].Head.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if unit := p.flights[1].Head.FuelUnit; unit != "USG" || got.Unit != "L" ||
+		*got.Left != 25.4 || *got.LeftMin != 91 {
+		t.Errorf("back in %s: %+v", unit, got)
+	}
+}
+
 // A file that flies the same way twice, by two routes, has each as it is at
 // its place, and what is picked for the flight for both.
 func TestTripByRoutes(t *testing.T) {
@@ -1188,18 +1265,34 @@ func TestRouteNames(t *testing.T) {
 
 		return r
 	}
+	imported := func(via *string) *planned {
+		r := made("", via)
+		r.Head.Source = SourceSimBrief
+
+		return r
+	}
 
 	for _, tc := range []struct {
 		routes []*planned
 		want   string
 	}{
 		{[]*planned{made("a", via("SGB")), made("b", via(""))}, "via SGB, direct"},
-		{[]*planned{made("a", via("SGB")), made("b", via("SGB"))}, "via SGB, via SGB (2)"},
+		{
+			[]*planned{
+				made("EDKB-EDFE.flightplan", via("SGB")), made("EDKB-EDFE older.flightplan", via("SGB")),
+			},
+			"via SGB, via SGB, older",
+		},
+		{[]*planned{made("Ways north", via("SGB")), made("Ways", via("SGB"))}, "via SGB, via SGB (2)"},
 		{
 			[]*planned{made("To the coast.flightplan", nil), made("To the coast north.flightplan", nil)},
 			"To the coast, north",
 		},
 		{[]*planned{made("", nil), made("", nil)}, "Route, Route (2)"},
+		{
+			[]*planned{imported(via("SGB")), imported(via("SGB")), imported(via("SGB"))},
+			"via SGB, via SGB, older, via SGB, older (2)",
+		},
 		{
 			[]*planned{several(made("Ways.flightplan", nil), 1), several(made("Ways.flightplan", nil), 2)},
 			"route 1, route 2",
@@ -1307,6 +1400,7 @@ func TestPowers(t *testing.T) {
 		{"the only one", "5", "5", made("b", "a"), "a*"},
 		{"only the other has the route's", "x", "1", made("b", "1", "a", "x"), "1 a x*"},
 		{"neither has the route's", "x", "1", made("b", "a", "b", "1"), "a b 1*"},
+		{"of the same percentage", "55 %", "5", made("b", "65%", "55% power", "55 % lean"), "65% 55% power* 55 % lean"},
 		{"two of a name, and one without values", "5", "5", &craft{
 			Head: Aircraft{ID: "b"}, Plane: &flightplan.Aircraft{Cruise: slices.Concat(
 				made("", "a", "a").Plane.Cruise, []flightplan.CruiseProfile{{Name: "b"}},

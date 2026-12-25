@@ -37,6 +37,10 @@ brings:
   and your new SimBrief plans as SkyDemon routes, by themselves.
 - [**MSFS's World Map:**](docs/flight-plans.md#flight-plans-for-msfs) the
   route as a flight plan for MSFS.
+- [**A planner in the browser:**](docs/web.md) your SkyDemon routes
+  compared by altitude, power, route and aircraft, also on a tablet or
+  phone and without the app:
+  [saschagrunert.de/skydemon-connect](https://saschagrunert.de/skydemon-connect/).
 
 <p align="center">
 <img src="docs/images/efb/flight-936.png" width="420"
@@ -211,6 +215,8 @@ NDBs; and from [GeoNames](https://www.geonames.org), the towns. See
 - [SimBrief](docs/simbrief.md),
   [Flight plans for VATSIM and MSFS](docs/flight-plans.md) and
   [Names of the route's points](docs/names.md).
+- [The planner in the browser](docs/web.md): comparing routes, and what
+  stays on your device.
 - [Settings, tray and options](docs/reference.md): the tray, the log,
   starting with MSFS or Windows, the demo, traffic, GDL90, updates, the
   settings and the options.
@@ -288,6 +294,12 @@ may ask its maker's servers as it starts, as it does in any window.
 Each request to openAIP, GeoNames, SimBrief and GitHub names
 SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the
 user agent. Those services' own privacy policies apply to what they get.
+
+[The planner in the browser](docs/web.md) is a page GitHub serves, which
+sees your IP address. Your files stay in the browser: only as you tap
+does the page send your SimBrief username or pilot ID to SimBrief, or
+open SimBrief's page with the flight, see
+[What stays on your device](docs/web.md#what-stays-on-your-device).
 
 ## License
 

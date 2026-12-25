@@ -27,13 +27,53 @@ func (p *Planner) openData(name string, data []byte) (Opened, error) {
 	i := slices.IndexFunc(p.files, func(o *opened) bool { return o.Head.ID == f.Head.ID })
 
 	if i >= 0 {
-		return Opened{File: p.files[i].Head, Again: true, List: p.listing()}, nil
+		return Opened{File: p.files[i].Head, Again: true, Replaced: nil, List: p.listing()}, nil
 	}
 
 	p.files = append(p.files, f)
 	p.regroup()
 
-	return Opened{File: f.Head, Again: false, List: p.listing()}, nil
+	replaced := p.replace(f)
+
+	return Opened{File: f.Head, Again: false, Replaced: replaced, List: p.listing()}, nil
+}
+
+// replace has f, the file opened last, take the place of the version of it
+// open before, which it closes and gives the ID of, nil without one: SkyDemon
+// saves a route that was put right under the name it had.
+func (p *Planner) replace(f *opened) *string {
+	last := len(p.files) - 1
+
+	i := slices.IndexFunc(p.files[:last], f.replaces)
+	if i < 0 {
+		return nil
+	}
+
+	id := p.files[i].Head.ID
+	p.files[i] = f
+	p.files = p.files[:last]
+	p.regroup()
+
+	return &id
+}
+
+// replaces reports whether f is another version of an older open file: of the
+// same aircraft, or a file of routes of the same name that has a flight of
+// its still. One without is another file, as a phone may give each the same
+// name.
+func (f *opened) replaces(older *opened) bool {
+	if f.Head.Kind != older.Head.Kind {
+		return false
+	}
+
+	if f.Head.Kind == FileAircraft {
+		return same(f.Craft, older.Craft)
+	}
+
+	return f.Head.Name != "" && f.Head.Name == older.Head.Name &&
+		slices.ContainsFunc(f.Head.Flights, func(id string) bool {
+			return slices.Contains(older.Head.Flights, id)
+		})
 }
 
 // about is err with the name of the file it is about, where it is a
@@ -199,8 +239,8 @@ func (d *document) craft(e *element) (*craft, error) {
 			Type:          plane.Type,
 			Kept:          KeptNo,
 			File:          nil,
-			Flies:         flies(plane),
 			SimulatorOnly: strings.Contains(plane.Name, simOnly),
+			Flies:         flies(plane),
 		},
 		Plane: plane, XML: text, Data: nil, Stored: "",
 	}, nil
@@ -215,6 +255,14 @@ func (d *document) held() *element {
 
 	return held[len(held)-1]
 }
+
+// maxRoutes and maxPoints are the most routes of a .flightplan, and the
+// most points of one: far more than a pilot's file has, but with more the
+// page would stand still for many seconds, at each tap.
+const (
+	maxRoutes = 100
+	maxPoints = 1000
+)
 
 // readRoutes reads the aircraft f, a .flightplan, holds, and which of its
 // routes can't be flown.
@@ -236,36 +284,61 @@ func (f *opened) readRoutes() error {
 		return problem(ProblemNoRoute, err.Error())
 	}
 
-	f.Head.Routes = routes[0].FileRoutes
+	if tooMany(routes) {
+		return problem(ProblemTooLarge, "")
+	}
 
-	// They are in the file's order, as the numbers left out.
+	f.Head.Routes = routes[0].FileRoutes
+	f.Head.Skipped = skippedOf(routes, skipped)
+
+	return nil
+}
+
+// tooMany reports whether routes, those of a file, are more than maxRoutes
+// or one has more than maxPoints.
+func tooMany(routes []flightplan.Route) bool {
+	return routes[0].FileRoutes > maxRoutes ||
+		slices.ContainsFunc(routes, func(r flightplan.Route) bool {
+			return len(r.Points) > maxPoints
+		})
+}
+
+// skippedOf are the routes of a file that can't be flown, by their numbers:
+// those that aren't among routes, the others. why says it of each of them,
+// in the file's order.
+func skippedOf(routes []flightplan.Route, why []error) []Skipped {
+	if len(why) == 0 {
+		return nil
+	}
+
 	flown := make([]int, 0, len(routes))
 	for i := range routes {
 		flown = append(flown, routes[i].Number)
 	}
 
-	for number := 1; number <= f.Head.Routes && len(skipped) > 0; number++ {
+	out := make([]Skipped, 0, len(why))
+
+	for number := 1; number <= routes[0].FileRoutes && len(out) < len(why); number++ {
 		if slices.Contains(flown, number) {
 			continue
 		}
 
-		why := skipped[0]
-		skipped = skipped[1:]
+		reason := why[len(out)]
 
-		inner := errors.Unwrap(why)
+		inner := errors.Unwrap(reason)
 		if inner != nil {
-			why = inner
+			reason = inner
 		}
 
-		f.Head.Skipped = append(f.Head.Skipped, Skipped{Number: number, Detail: why.Error()})
+		out = append(out, Skipped{Number: number, Detail: reason.Error()})
 	}
 
-	return nil
+	return out
 }
 
 // readSimBrief reads the plan f is, an answer of SimBrief's.
 func (f *opened) readSimBrief() error {
-	plan, err := simbriefPlan(answerJSON(f.Data))
+	plan, err := savedPlan(f.Data)
 	if err != nil {
 		return err
 	}

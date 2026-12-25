@@ -39,7 +39,7 @@ func TestCall(t *testing.T) {
 		t.Errorf("version: %s", got)
 	}
 
-	want := `{"files":[],"flights":[],"trips":[],"aircraft":[]}`
+	want := `{"files":[],"flights":[],"trips":[],"aircraft":[],"towns":false}`
 	if got, _ := p.Call("list", []byte(`{}`), nil); string(got) != want {
 		t.Errorf("list: %s, want %s", got, want)
 	}

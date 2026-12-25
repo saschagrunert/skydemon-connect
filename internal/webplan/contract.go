@@ -148,13 +148,15 @@ type Listing struct {
 	Flights  []Flight   `json:"flights"`
 	Trips    []Trip     `json:"trips"`
 	Aircraft []Aircraft `json:"aircraft"`
+	Towns    bool       `json:"towns"`
 }
 
 // Opened is a file opened.
 type Opened struct {
-	File  OpenFile `json:"file"`
-	Again bool     `json:"again"`
-	List  Listing  `json:"list"`
+	File     OpenFile `json:"file"`
+	Again    bool     `json:"again"`
+	Replaced *string  `json:"replaced"`
+	List     Listing  `json:"list"`
 }
 
 // FileKind is what an open file is.
@@ -204,8 +206,9 @@ type Aircraft struct {
 	Type          string    `json:"type"`
 	Kept          KeptState `json:"kept"`
 	File          *string   `json:"file"`
-	Flies         bool      `json:"flies"`
 	SimulatorOnly bool      `json:"simulatorOnly"`
+	// Flies is whether it has a cruise to plan with: speeds and burns.
+	Flies bool `json:"-"`
 }
 
 // Kept is an aircraft kept, for the page to store.
@@ -223,10 +226,11 @@ type Trip struct {
 
 // Airfield is where a route starts or ends.
 type Airfield struct {
-	ID          string `json:"id"`
-	Coded       bool   `json:"coded"`
-	Name        string `json:"name"`
-	ElevationFt *int   `json:"elevationFt"`
+	ID    string `json:"id"`
+	Coded bool   `json:"coded"`
+	Name  string `json:"name"`
+	// ElevationFt is nil where it isn't known.
+	ElevationFt *int `json:"-"`
 }
 
 // Source is whose a route is.
@@ -313,6 +317,7 @@ type Flight struct {
 	Known         bool        `json:"known"`
 	Unknown       *UnknownWhy `json:"unknown"`
 	Planned       Picks       `json:"planned"`
+	OtherPower    bool        `json:"otherPower"`
 	Questions     []Question  `json:"questions"`
 	From          Airfield    `json:"from"`
 	To            Airfield    `json:"to"`
@@ -373,6 +378,7 @@ type ChoicePoint struct {
 	Coded bool      `json:"coded"`
 	Kind  PointKind `json:"kind"`
 	NM    float64   `json:"nm"`
+	Leg   float64   `json:"leg"`
 }
 
 // PointKind is what SkyDemon has a point as, in the drawing's words.
@@ -461,8 +467,6 @@ type PlanPoint struct {
 	Coded bool      `json:"coded"`
 	Kind  PointKind `json:"kind"`
 	Name  string    `json:"name"`
-	Lat   float64   `json:"lat"`
-	Lon   float64   `json:"lon"`
 	Leg   *Leg      `json:"leg"`
 	Ft    *int      `json:"ft"`
 	Min   *int      `json:"min"`

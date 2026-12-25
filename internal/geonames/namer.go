@@ -21,10 +21,6 @@ import (
 )
 
 const (
-	// townM is how far GeoNames' place may be from SkyDemon's town: a
-	// town's centre, which SkyDemon and GeoNames may put a few hundred
-	// metres apart, but less than the next village.
-	townM = 1000
 	// borderM bounds how much farther than the nearest place one of
 	// another country is, less, for a town to be taken as in both, as near
 	// a border: about as near, not merely the next country over.
@@ -471,30 +467,26 @@ func (n *Namer) read(country string) {
 	}
 }
 
-// town is the foundTown at lat, lon, see places.Best, of the places within
-// townM: of a country's places where they are read, else the bundled.
+// town is the foundTown at lat, lon, see places.Town: of a country's
+// places where they are read, else the bundled.
 func (n *Namer) town(lists map[string]list, lat, lon float64) foundTown {
-	near := n.bundled.Within(lat, lon, townM, func(country string) bool {
+	sources := make([]places.Source, 0, 1+len(lists))
+	sources = append(sources, places.Source{Places: n.bundled, Keep: func(country string) bool {
 		_, read := lists[country]
 
 		return !read
-	})
-
-	from := slices.Repeat([]string{n.bundled.Source}, len(near))
+	}})
 
 	for _, country := range slices.Sorted(maps.Keys(lists)) {
-		p := lists[country].places
-		more := p.Within(lat, lon, townM, nil)
-		near = append(near, more...)
-		from = append(from, slices.Repeat([]string{p.Source}, len(more))...)
+		sources = append(sources, places.Source{Places: lists[country].places, Keep: nil})
 	}
 
-	i := places.Best(near)
+	found, i := places.Town(lat, lon, sources...)
 	if i < 0 {
 		return foundTown{}
 	}
 
-	return foundTown{Name: near[i].Name, M: near[i].M, From: from[i]}
+	return foundTown{Name: found.Name, M: found.M, From: sources[i].Places.Source}
 }
 
 // countriesOf are the countries of points' towns, see countriesAt, in

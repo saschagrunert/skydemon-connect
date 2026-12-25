@@ -1,5 +1,9 @@
 # Third-party files
 
+[The planner in the browser](docs/web.md) links this page as its
+**Licences**. Of what follows it contains parts of Go, the font Inter, and
+data of GeoNames and of OurAirports.
+
 The release zip contains `SimConnect.dll`, unmodified, from the
 Microsoft Flight Simulator 2024 SDK. It is Microsoft's, under the SDK
 license in `MSFS SDK EULA.pdf`, and is not covered by SkyDemonConnect's
@@ -22,9 +26,10 @@ what it fetched in `%LOCALAPPDATA%\SkyDemonConnect\openaip` on that PC:
 the same data, under the same licence. Neither the release zip nor the
 source contains any of it: the test data is made up.
 
-The release zip also contains `places.bin.gz`, made from the `cities500`
-data of [GeoNames](https://www.geonames.org) when the release is built,
-which names the towns of SkyDemon's routes, see
+The release zip and [the planner in the browser](docs/web.md) also contain
+`places.bin.gz`, made from the `cities500` data of
+[GeoNames](https://www.geonames.org) when the release is built or the page
+is published, which names the towns of SkyDemon's routes, see
 [Town names from GeoNames](docs/names.md#town-names-from-geonames). That
 data is © GeoNames, [www.geonames.org](https://www.geonames.org), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and is not
@@ -39,8 +44,10 @@ licence. The source contains none of it: the test data is made up.
 GeoNames provides its data "as is", without warranty or any
 representation of accuracy, timeliness or completeness.
 
-`SkyDemonConnect.exe` contains the runtime and standard library of
-[Go](https://go.dev), which it is built with, under Go's BSD-style
+`SkyDemonConnect.exe`, and `planner.wasm` of
+[the planner in the browser](docs/web.md), contain the runtime and
+standard library of [Go](https://go.dev), which they are built with, and
+the planner's `wasm_exec.js` is Go's, unmodified, under Go's BSD-style
 licence:
 
 ```text
@@ -75,12 +82,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The source contains the font [Inter](https://rsms.me/inter/), version
 4.1, unmodified, in `internal/plugin/screenshots/fonts`, with which the
-screenshots of the EFB app in `docs/images/efb` are made. It is © The
-Inter Project Authors, under the
+pictures in `docs/images` are made. It is © The Inter Project Authors,
+under the
 [SIL Open Font License 1.1](https://openfontlicense.org), in `OFL.txt`
 there, and is not covered by SkyDemonConnect's Apache License 2.0. The
-release zip contains neither the font nor the screenshots.
+planner in the browser shows its text in it too, and is published with
+the font's files and that licence, `fonts/OFL.txt` beside its
+`notice.txt`. The release zip contains neither the font nor the pictures.
+
+The planner in the browser is published with `airports.txt`, made of the
+lists of airports and radio aids of
+[OurAirports](https://ourairports.com/data/) as it is built, reduced to
+their codes, names, positions and elevations. OurAirports put them into
+the public domain, with no warranty of their accuracy. The source
+contains none of them: the test data is made up.
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
-(SimBrief), VATSIM, openAIP or GeoNames.
+(SimBrief), VATSIM, openAIP, GeoNames or OurAirports.

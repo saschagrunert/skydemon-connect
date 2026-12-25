@@ -1,0 +1,138 @@
+name: pages
+# Publishes the planner's page, make web's build/web, from main to GitHub
+# Pages: once a push changed what goes into it, and by hand, e.g. for the
+# newest airports and towns. The repository's Pages have to be set to be
+# deployed by GitHub Actions once, by hand, see docs/development.md.
+# Not as a job of ci: release.yml's call of ci, which grants read-only
+# permissions, would fail at once, see unstable.yml. So what works out the
+# page's figures, and the page itself, are tested here too.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PAGE: https://saschagrunert.de/skydemon-connect/
+
+jobs:
+  # Whether what goes into the page changed since the version that is
+  # published, not since the commit before the push: so a push whose run
+  # failed, or was dropped for a newer one, is published with the next.
+  # Without a page, e.g. before the first time, it is published.
+  # Not of a fork, whose Pages would be another address.
+  changes:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.changed.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the published commit, to compare with
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: changed
+        run: BEFORE=$(tools/ci/page.sh commit "$PAGE") tools/ci/changes.sh
+
+  # Read-only, as it runs the packages of tools/js: in a container that
+  # can't write to the checkout, so not to what is published either.
+  build:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      folder: ${{ steps.keep.outputs.folder }}
+      # Of this attempt: deploy-pages refuses two artifacts of a name, which
+      # Re-run all jobs would make.
+      artifact: github-pages-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # git describe for the version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # No cache, as in ci's bundle: what is built is for people to run.
+      - run: make test-webplan test-wasm test-web
+        env:
+          CONTAINER_RUNTIME: docker
+          NODE: $(NODE_IN_IMAGE) # the Makefile's
+      - id: keep
+        run: tools/ci/page.sh keep "$PAGE" build/web
+      # Three days rather than one, for a deployment run again.
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: build/web
+          retention-days: 3
+
+  # One at a time, and none cancelled half way. Only main's newest commit,
+  # also when run again: an older one would take the place of a newer. The
+  # newer one's own run publishes what this one had.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read # main's newest commit
+      pages: write
+      id-token: write # proves to Pages which workflow this is
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo newest=true >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main moved on from $GITHUB_SHA to $head since: its own run publishes the page"
+          fi
+      - id: deployment
+        if: steps.head.outputs.newest == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
+
+  # What a pilot's browser gets, asked from outside, as Pages' servers may
+  # answer otherwise than make web-serve.
+  published:
+    needs: [build, deploy]
+    if: needs.deploy.outputs.page != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/page.sh check "$DEPLOYED" "$FOLDER"
+        env:
+          DEPLOYED: ${{ needs.deploy.outputs.page }}
+          FOLDER: ${{ needs.build.outputs.folder }}

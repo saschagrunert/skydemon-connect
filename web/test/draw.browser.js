@@ -1,0 +1,714 @@
+/**
+ * The drawing alone, on a page of its own with the policy, the fonts and
+ * the scripts of the real one: how it looks, by faults.js, for the flights
+ * of flights.js, and how it is used. What it says, draw.test.js tests.
+ *
+ * DRAW_SWEEP=full looks at every pick, at many widths and text sizes, see
+ * docs/development.md.
+ */
+import assert from "node:assert/strict";
+import { env } from "node:process";
+import { fileURLToPath } from "node:url";
+import { browserTest } from "./browsers.js";
+
+const PC = { viewport: { width: 1000, height: 900 }, reducedMotion: "reduce" };
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  reducedMotion: "reduce",
+};
+/** The width of the drawing on them. */
+const WIDE = 980;
+const NARROW = 358;
+
+/** What DRAW_SWEEP=full looks at, and what each run does. */
+const SWEEP =
+  env.DRAW_SWEEP === "full"
+    ? {
+        sizes: [16, 20, 24, 32].flatMap((text) =>
+          [288, 320, 358, 430, 560, 699, 700, 760, 980, 1296].map((width) => ({
+            width,
+            text,
+          })),
+        ),
+        every: true,
+        // The widest words are those at the ends.
+        reads: [0, 0.5, 1],
+      }
+    : {
+        sizes: [
+          { width: 288, text: 16 },
+          { width: NARROW, text: 16 },
+          { width: NARROW, text: 32 },
+          { width: WIDE, text: 16 },
+        ],
+        every: false,
+        reads: [0.5],
+      };
+
+/**
+ * Opens a page with nothing but an element for the drawing, and draws one
+ * of flights.js by its name in it. In the page view is the drawing then,
+ * and said what it told the page.
+ */
+async function draw(page, url, name, { width, ...options }) {
+  const real = await (await fetch(url)).text();
+  const [app] = real.match(/app-[0-9a-f]+\//);
+  const [policy] = real.match(/<meta\s+http-equiv="Content-Security[^>]*>/);
+  await page.route(url + "drawing.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body:
+        `<!doctype html><html lang="en"><head><meta charset="utf-8">${policy}` +
+        '<meta name="viewport" content="width=device-width">' +
+        `<title>Drawing</title><link rel="stylesheet" href="${app}style.css">` +
+        `<link rel="stylesheet" href="${app}draw.css"></head>` +
+        '<body><div id="drawing"></div></body></html>',
+    }),
+  );
+  await page.route(url + "test/*.js", (route) =>
+    route.fulfill({
+      path: fileURLToPath(
+        new URL(route.request().url().split("/").pop(), import.meta.url),
+      ),
+    }),
+  );
+  await page.goto(url + "drawing.html");
+  await page.evaluate(
+    async ([scripts, flight, wide, more]) => {
+      const { mount } = await import(`${scripts}draw.js`);
+      const { FLIGHTS, EXTREMES } = await import("./test/flights.js");
+      const el = document.getElementById("drawing");
+      el.style.width = `${wide}px`;
+      await Promise.all(
+        ["13px Inter", "700 13px Inter"].map((font) =>
+          document.fonts.load(font),
+        ),
+      );
+      Object.assign(window, {
+        mount,
+        el,
+        flights: { ...FLIGHTS, ...EXTREMES },
+        said: [],
+      });
+      window.view = mount(el, window.flights[flight], {
+        ...more,
+        onPick: (question, id) => window.said.push(`${question} ${id}`),
+        onQuestion: (question) => window.said.push(`asks ${question}`),
+        onProbe: (place) => window.said.push(place ? "reads" : "read"),
+        onAdd: () => window.said.push("adds"),
+      });
+      // It draws once more then.
+      await document.fonts.ready;
+    },
+    [`${url}${app}`, name, width, options],
+  );
+}
+
+const option = (page, id) => page.locator(`.fd-option[data-id="${id}"]`);
+const question = (page, name) => page.locator(`[data-question="${name}"]`);
+const texts = (page, selector) =>
+  page.evaluate(
+    (which) => [...document.querySelectorAll(which)].map((e) => e.textContent),
+    selector,
+  );
+/** The name of what is picked, the sentence, and what is read out. */
+const picked = async (page) =>
+  (await texts(page, ".fd-option[aria-checked=true] .fd-main"))[0];
+const sentence = async (page) => (await texts(page, ".fd-say")).join(" ");
+const read = async (page) => (await texts(page, ".fd-read")).join(", ");
+const said = (page) => page.evaluate(() => window.said.splice(0));
+
+/** Where a minute of the flight is on the page, in the sky. */
+const placeAt = (page, share) =>
+  page.evaluate((along) => {
+    const { left, top, width, height } = document
+      .querySelector(".fd-way .fd-line, .fd-line")
+      .getBoundingClientRect();
+    return { x: left + width * along, y: top + height * 0.7 };
+  }, share);
+
+// Each on its own, as they take the most time of all.
+for (const { width, text } of SWEEP.sizes) {
+  browserTest(
+    `no word touches another, at ${width} px and a text of ${text} px`,
+    { viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" },
+    async ({ page, url }) => {
+      await draw(page, url, "vfr", { width: WIDE });
+      const { faults, count } = await page.evaluate(sweep, [
+        { width, text },
+        SWEEP.every,
+        SWEEP.reads,
+      ]);
+      assert.ok(count > 100, `only ${count} pictures`);
+      assert.deepEqual(faults, []);
+    },
+  );
+}
+
+/** In the page: the faults of all flights at one width and text size. */
+async function sweep([{ width, text }, every, reads]) {
+  const { faultsOf, pointNames } = await import("./test/faults.js");
+  const { mount, el, flights } = window;
+  document.documentElement.style.fontSize = `${text}px`;
+  el.style.width = `${width}px`;
+  window.view.destroy();
+  const faults = new Set();
+  let count = 0;
+  const touch = width < 700;
+  const look = (shown, how, where) => {
+    count++;
+    for (const fault of faultsOf(el, shown, { touch, ...how })) {
+      faults.add(`${where}, ${width} px, text of ${text} px: ${fault}`);
+    }
+  };
+  for (const [name, flight] of Object.entries(flights)) {
+    const view = mount(el, flight, { still: true, touch, onAdd() {} });
+    for (const asked of flight.questions) {
+      const heights = new Set();
+      const names = new Map();
+      const all = flight.choices(asked, {});
+      // Else the planned one, and those with the most and the least of all.
+      const some = all.filter(
+        (one, i) => every || one.planned || i === 0 || i === all.length - 1,
+      );
+      for (const choice of some) {
+        const picks = { ...flight.planned, [asked]: choice.id };
+        const shown = { flight, question: asked, picks };
+        const where = `${name}, ${choice.name}`;
+        view.update({ question: asked, picks });
+        look(shown, {}, where);
+        heights.add(Math.round(view.height));
+        const way = choice.points.map(({ id, nm }) => `${id} ${nm}`).join();
+        const named = pointNames(el, choice).join(" ");
+        if ((names.get(way) ?? named) !== named) {
+          faults.add(`${where}, ${width} px: names of points come or go`);
+        }
+        names.set(way, named);
+        for (const share of reads) {
+          view.probe(choice.dist * share);
+          look(shown, { reads: true }, `${where} at ${share}`);
+        }
+        view.probe(null);
+        if (el.scrollWidth > width + 1) {
+          faults.add(`${where}, ${width} px: wider than its place`);
+        }
+      }
+      if (heights.size > 1) {
+        faults.add(`${name}, ${width} px: a pick moves the page`);
+      }
+    }
+    view.destroy();
+  }
+  window.view = mount(el, flights.vfr, { still: true });
+  return { faults: [...faults], count };
+}
+
+browserTest("a mouse picks and compares", PC, async ({ page, url }) => {
+  await draw(page, url, "vfr", { width: WIDE });
+  await option(page, "6500").click();
+  assert.equal(await picked(page), "6,500 ft");
+  assert.equal(
+    await sentence(page),
+    "6,500 ft: 1.1 L and 1 min more than planned",
+  );
+  assert.deepEqual(await said(page), ["altitude 6500"]);
+
+  // The line of another altitude: shown as the plan's, then picked.
+  const line = await page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".fd-hair")]
+      .map((path) => path.getBoundingClientRect())
+      .sort((a, b) => a.top - b.top);
+    return { x: lines[0].left + lines[0].width * 0.6, y: lines[0].top + 0.5 };
+  });
+  await page.mouse.move(line.x, line.y);
+  assert.equal(await page.locator(".fd-peeked").count(), 1);
+  await page.mouse.click(line.x, line.y);
+  assert.equal(await picked(page), "7,500 ft");
+
+  // Each question keeps its own pick.
+  await question(page, "power").click();
+  await option(page, "75 %").click();
+  await question(page, "altitude").click();
+  assert.equal(await picked(page), "7,500 ft");
+  assert.equal(
+    await question(page, "power").locator("i").textContent(),
+    "75 %",
+  );
+  assert.equal(
+    await sentence(page),
+    "7,500 ft at 75 %: 2.1 L more than planned, same time",
+  );
+  const told = (await said(page)).filter((words) => !words.startsWith("read"));
+  assert.deepEqual(told, [
+    "altitude 7500",
+    "asks power",
+    "power 75 %",
+    "asks altitude",
+  ]);
+
+  // A block says its burn while the mouse is on it.
+  await page.evaluate(() => window.view.update({ picks: { power: "65 %" } }));
+  await option(page, "planned").click();
+  await page.locator('[aria-checked="true"] .fd-climb').hover();
+  assert.deepEqual(await texts(page, ".fd-foot"), [
+    "4,500 ft: climb 4.2 L in 9 min, at 29.1 L/h",
+  ]);
+  await page.mouse.move(5, 890);
+  assert.match((await texts(page, ".fd-foot"))[0], /^Time in still air/);
+});
+
+browserTest("a flight alone asks for another", PC, async ({ page, url }) => {
+  // Beside the sentence, which says less for it where there is little room.
+  await draw(page, url, "steps", { width: 720 });
+  const add = page.locator(".fd-add");
+  for (const altitude of ["2500", "7500", "planned"]) {
+    await page.evaluate(
+      (picked) =>
+        window.view.update({ picks: { altitude: picked, power: "75 %" } }),
+      altitude,
+    );
+    assert.ok(await add.isVisible(), altitude);
+  }
+  await add.click();
+  assert.deepEqual(await said(page), ["adds"]);
+});
+
+browserTest("keys pick and read out", PC, async ({ page, url }) => {
+  await draw(page, url, "vfr", { width: WIDE });
+  const focused = () =>
+    page.evaluate(() => {
+      const { dataset, classList } = document.activeElement;
+      return dataset.question ?? dataset.id ?? classList[0];
+    });
+  const press = async (...keys) => {
+    for (const key of keys) {
+      await page.keyboard.press(key);
+    }
+  };
+  const first = page.locator('.fd-option[tabindex="0"]');
+
+  // Up and right are higher, and the focus goes along.
+  await first.focus();
+  await press("ArrowUp", "ArrowRight");
+  assert.equal(await picked(page), "6,500 ft");
+  await press("ArrowUp", "ArrowUp", "ArrowUp", "ArrowDown");
+  assert.equal(await picked(page), "6,500 ft");
+  assert.equal(await focused(), "6500");
+  // Among rows Home is the topmost one, as Down is the next below.
+  await press("Home");
+  assert.equal(await picked(page), "7,500 ft");
+  await press("End", "ArrowUp");
+  assert.equal(await picked(page), "3,500 ft");
+  await question(page, "altitude").focus();
+  await press("ArrowRight");
+  assert.equal(await focused(), "power");
+  await page.evaluate(() =>
+    window.view.update({
+      question: "altitude",
+      picks: { altitude: "planned" },
+    }),
+  );
+
+  // The sky is a slider, by the minute and from point to point.
+  const plot = page.locator(".fd-plot");
+  const value = () => plot.getAttribute("aria-valuetext");
+  const start = "EDKB 0 min, 200 ft, 71.0 L left, 74 NM to go";
+  assert.equal(await value(), start);
+  await plot.focus();
+  await press("ArrowRight", "ArrowUp");
+  assert.match(await read(page), /^2 min, /);
+  await press("ArrowLeft");
+  assert.match(await read(page), /^1 min, /);
+  await press("PageUp", "PageUp");
+  assert.equal(
+    await read(page),
+    "SGB 19 min, 4,500 ft, 63.9 L left, 43 NM to go",
+  );
+  await press("End");
+  assert.equal(await plot.getAttribute("aria-valuenow"), "41");
+  assert.equal(await plot.getAttribute("aria-valuemax"), "41");
+  assert.match(await value(), /^EDFE 41 min, .*57\.9 L left, 0 NM to go$/);
+  await press("Escape");
+  assert.equal(await read(page), "");
+  assert.equal(await value(), start);
+});
+
+browserTest("keys in several lines", PHONE, async ({ page, url }) => {
+  await draw(page, url, "profiles", { width: NARROW, question: "power" });
+  const places = await page.evaluate(() =>
+    [...document.querySelectorAll(".fd-option")].map(
+      (one) => one.getBoundingClientRect().top,
+    ),
+  );
+  const columns = places.filter((top) => top === places[0]).length;
+  assert.ok(columns < places.length, "they are in one line");
+  const at = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".fd-option")].findIndex((one) =>
+        one.matches('[aria-checked="true"]'),
+      ),
+    );
+  // Up from the first line, and down from the last one, there is none.
+  await page.locator('.fd-option[tabindex="0"]').focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await at(), 1);
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await at(), 1 + columns);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await at(), 1);
+});
+
+browserTest("a finger picks and reads out", PHONE, async ({ page, url }) => {
+  await draw(page, url, "vfr", { width: NARROW, touch: true });
+  await option(page, "6500").tap();
+  assert.equal(await picked(page), "6,500");
+  await question(page, "route").tap();
+  await option(page, "via KOBLN").tap();
+  assert.equal(
+    await sentence(page),
+    "Together: 12 NM, 2.8 L and 7 min more than planned",
+  );
+  await said(page);
+
+  const { x, y } = await placeAt(page, 0.5);
+  await page.touchscreen.tap(x, y);
+  assert.match(await read(page), /min.* ft.* L left.* NM to go$/);
+  await page.touchscreen.tap(200, 800);
+  assert.equal(await read(page), "", "a tap elsewhere ends it");
+  assert.deepEqual(await said(page), ["reads", "read"]);
+
+  // One that slides along reads out, one that scrolls doesn't.
+  const swipe = (dx, dy, end) =>
+    page.locator(".fd-plot").evaluate(
+      (plot, [left, top, right, down, last]) => {
+        const event = (type, share) =>
+          plot.dispatchEvent(
+            new window.PointerEvent(type, {
+              bubbles: true,
+              pointerId: 7,
+              pointerType: "touch",
+              clientX: left + right * share,
+              clientY: top + down * share,
+            }),
+          );
+        // Only a real finger can be held on to.
+        plot.setPointerCapture = () => {};
+        event("pointerdown", 0);
+        [0.2, 0.4, 0.6, 0.8, 1].forEach((at) => event("pointermove", at));
+        event(last, 1);
+      },
+      [x, y, dx, dy, end],
+    );
+  await swipe(60, 2, "pointerup");
+  assert.match(await read(page), /min/);
+  assert.ok((await said(page)).length >= 4);
+  await page.touchscreen.tap(200, 800);
+  await swipe(2, 60, "pointercancel");
+  assert.equal(await read(page), "");
+});
+
+browserTest("the sky says what a flight does", PC, async ({ page, url }) => {
+  await draw(page, url, "vfr", { width: WIDE });
+  /** The words of a drawing, those of its choices, and its line's height. */
+  const words = (name, { width = WIDE, ...shown } = {}) =>
+    page.evaluate(
+      ([which, wide, options]) => {
+        const { el, flights, mount } = window;
+        window.view.destroy();
+        el.style.width = `${wide}px`;
+        window.view = mount(el, flights[which], { still: true, ...options });
+        const of = (selector) =>
+          [...el.querySelectorAll(selector)].map((one) => one.textContent);
+        return {
+          all: of(".fd-words text"),
+          choices: of(".fd-option text"),
+          line: el.querySelector(".fd-line").getBBox().height,
+        };
+      },
+      [name, width, shown],
+    );
+  const spaced = (text) => text.replace(/\s/g, " ");
+  const like = (list, pattern) => list.filter((text) => pattern.test(text));
+
+  // The last way down says less where the first one has a flag then, too.
+  const { all } = await words("steps");
+  assert.deepEqual(like(all, /^(Last|De|Down)/), [
+    "Descend 4 NM before EDQN",
+    "Down to 3,500 ft at 70 min",
+  ]);
+  // Only where a descent is one.
+  assert.deepEqual(like((await words("low")).all, /EDFE$/), [
+    "EDFE",
+    "Level until EDFE",
+  ]);
+
+  // Of altitudes either all have their unit or none.
+  const feet = /^[\d,]+( ft)?$/;
+  const narrow = like((await words("steps", { width: NARROW })).all, feet);
+  assert.ok(narrow.length > 3 && narrow.every((text) => !/ft/.test(text)));
+
+  // Where not every point has room for its name, the radio aids keep theirs.
+  assert.deepEqual(
+    like((await words("long", { width: 288 })).all, /^(BB02|EE05|HH08|KK11)$/),
+    ["BB02", "EE05", "HH08", "KK11"],
+  );
+
+  // A block too small for its words has them at the foot.
+  assert.ok(
+    (await words("short")).all.includes(
+      "Climb 4.2 L, cruise 7.9 L, descent 1.0 L",
+    ),
+  );
+  // An altitude stands at its own climb, not beyond that of the others.
+  await words("transition", { width: 680, picks: { altitude: "7000" } });
+  const [end, up] = await page.evaluate(() => {
+    const { el } = window;
+    const name = [...el.querySelectorAll(".fd-words text")]
+      .find((word) => word.textContent === "FL70")
+      .getBBox();
+    const line = el.querySelector(".fd-line");
+    const places = Array.from({ length: line.getTotalLength() }, (_, at) =>
+      line.getPointAtLength(at),
+    );
+    const top = Math.min(...places.map(({ y }) => y));
+    return [name.x + name.width, places.find(({ y }) => y < top + 0.1).x];
+  });
+  assert.ok(end < up, `FL70 ends at ${end} px, the climb at ${up} px`);
+
+  // Between high fields the sky begins below them, not at the sea.
+  assert.ok((await words("alps")).line > 70);
+
+  // What is too heavy whichever is picked, the sentence alone says.
+  const heavy = await words("loaded");
+  assert.deepEqual(like(heavy.all, /over/).map(spaced), [
+    "● 12 kg over maximum weight",
+  ]);
+  assert.deepEqual(like(heavy.choices, /over/), []);
+});
+
+browserTest(
+  "a name of a pilot's file is only ever a text",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: WIDE });
+    const found = await page.evaluate(async () => {
+      const { flightOf, AIRCRAFT } = await import("./test/flights.js");
+      const bad = '<img src=x onerror="window.bad=1"></text><script>';
+      const flight = flightOf({
+        title: bad,
+        routes: {
+          [`${bad}1`]: [`EDKB:A:0 <b>SGB</b>:V:31 EDFE:A:43`, 4500],
+          [`${bad}2`]: ["EDKB:A:0 &lt;:V:41 EDFE:A:43", 3500],
+        },
+        aircraft: ["D-EXXX", bad],
+        hangar: { [bad]: { ...AIRCRAFT["D-EYYY"], type: bad, code: "<i>" } },
+      });
+      const { view, el } = window;
+      const texts = [];
+      for (const width of [980, 358]) {
+        el.style.width = `${width}px`;
+        for (const question of ["route", "aircraft"]) {
+          view.update({ flight, question, picks: { route: `${bad}2` } });
+          view.probe(31);
+          texts.push(el.textContent);
+        }
+      }
+      return {
+        elements: el.querySelectorAll("img, script, b, foreignObject").length,
+        ran: window.bad ?? 0,
+        texts,
+      };
+    });
+    assert.equal(found.elements, 0);
+    assert.equal(found.ran, 0);
+    for (const text of found.texts) {
+      assert.match(text, /<img src/);
+      assert.match(text, /&lt;/);
+    }
+  },
+);
+
+browserTest(
+  "it follows its width and the reader's text size",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: WIDE });
+    const shown = () =>
+      page.evaluate(async () => {
+        // Its observer is called before the second frame.
+        await new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        );
+        const { el, view } = window;
+        const { height, width, right } = el
+          .querySelector("svg")
+          .getBoundingClientRect();
+        const lines = [...el.querySelectorAll("path.fd-was, path.fd-hair")];
+        return {
+          rows: el.matches(".fd-rows"),
+          width,
+          fits:
+            Math.abs(height - view.height) < 1 &&
+            lines.every((line) => line.getBoundingClientRect().right <= right),
+        };
+      });
+    const set = (width, size) =>
+      page.evaluate(
+        ([wide, text]) => {
+          window.el.style.width = `${wide}px`;
+          document.documentElement.style.fontSize = text;
+        },
+        [width, size],
+      );
+    assert.deepEqual(await shown(), { rows: true, width: WIDE, fits: true });
+    // The line of a choice the mouse is at isn't left behind. Told by an
+    // event, as some browsers move a mouse on by themselves, others late.
+    await page.getByRole("radio", { name: /^7,500/ }).evaluate((option) => {
+      const how = { bubbles: true, pointerType: "mouse" };
+      option.dispatchEvent(new window.PointerEvent("pointerover", how));
+    });
+    assert.equal(await page.locator(".fd-peeked").count(), 1);
+    await set(NARROW, "");
+    assert.deepEqual(await shown(), { rows: false, width: NARROW, fits: true });
+    await set(WIDE, "200%");
+    assert.deepEqual(await shown(), { rows: false, width: WIDE, fits: true });
+    const size = await page.evaluate(
+      () => document.querySelector(".fd-say").getBoundingClientRect().height,
+    );
+    assert.ok(size > 24, `the sentence is ${size} px high`);
+    await set(WIDE, "");
+    assert.deepEqual(await shown(), { rows: true, width: WIDE, fits: true });
+
+    // Six choices side by side with larger text, each with a warning.
+    await set(NARROW, "125%");
+    const faults = await page.evaluate(async () => {
+      const { faultsOf } = await import("./test/faults.js");
+      const { el, view, flights } = window;
+      const flight = flights.heavy;
+      const picks = flight.planned;
+      view.update({ flight, question: "altitude", picks });
+      return faultsOf(el, { flight, question: "altitude", picks }, {});
+    });
+    assert.deepEqual(faults, []);
+    await set(WIDE, "");
+
+    // Another flight, then none: nothing is left behind.
+    const left = await page.evaluate(() => {
+      const { el, view, flights } = window;
+      view.update({ flight: flights.missing });
+      const unknown = el.matches(".fd-unknown");
+      view.update({ flight: flights.long, question: "power" });
+      const known = !el.matches(".fd-unknown");
+      view.probe(100);
+      view.destroy();
+      return { unknown, known, html: el.innerHTML, name: el.className };
+    });
+    assert.deepEqual(left, { unknown: true, known: true, html: "", name: "" });
+  },
+);
+
+browserTest(
+  "the line moves to another pick, its figures don't",
+  { ...PC, reducedMotion: "no-preference" },
+  async ({ page, url }) => {
+    // The page's time goes on only where the test says so.
+    await page.clock.install({ time: 0 });
+    await draw(page, url, "vfr", { width: WIDE });
+    await page.clock.pauseAt(60_000);
+    const shown = () =>
+      page.evaluate(() => ({
+        line: document.querySelector(".fd-line").getAttribute("d"),
+        moves: window.el.matches(".fd-moving"),
+        figures: document.querySelector(".fd-options").textContent,
+      }));
+    const update = (change) =>
+      page.evaluate((what) => window.view.update(what), change);
+
+    const start = await shown();
+    await update({ picks: { altitude: "7500" } });
+    await page.clock.runFor(100);
+    const half = await shown();
+    await page.clock.runFor(200);
+    const end = await shown();
+    assert.deepEqual([half.moves, end.moves], [true, false]);
+    assert.equal(new Set([start.line, half.line, end.line]).size, 3);
+    assert.equal(half.figures, start.figures);
+    assert.equal(end.figures, start.figures);
+
+    // Picks while it moves end at the last one.
+    await update({ picks: { altitude: "2500" } });
+    await page.clock.runFor(60);
+    await update({ question: "route" });
+    await page.clock.runFor(60);
+    await update({ picks: { route: "via GIESN" } });
+    await page.clock.runFor(300);
+    const last = await shown();
+    await update({});
+    assert.equal(last.line, (await shown()).line);
+  },
+);
+
+for (const colorScheme of ["dark", "light"]) {
+  browserTest(
+    `what is written stands out, ${colorScheme}`,
+    { ...PC, colorScheme },
+    async ({ page, url }) => {
+      await draw(page, url, "short", { width: WIDE });
+      const faint = await page.evaluate(contrast, [
+        ["text", "page", 4.5],
+        ["pale", "page", 4.5],
+        ["dim", "page", 4.5],
+        // Only the dot of a warning has its colour.
+        ["warning", "page", 3],
+        ["text", "picked", 4.5],
+        ["warning", "picked", 3],
+        ["pale", "key", 4.5],
+        ["dim", "key", 4.5],
+        ["warning", "key", 3],
+        ["dim", "questions", 4.5],
+        ["pale", "questions", 4.5],
+        ["text", "asked", 4.5],
+        ["on", "sky", 4.5],
+        ["on", "climb", 4.5],
+        ["sky", "page", 3],
+        ["climb", "page", 3],
+        ["sky", "picked", 3],
+        ["climb", "picked", 3],
+        ["was", "page", 3],
+        ["axis", "page", 3],
+      ]);
+      assert.deepEqual(faint, []);
+    },
+  );
+}
+
+/** In the page: which pairs of the drawing's colours are too much alike. */
+function contrast(pairs) {
+  const style = getComputedStyle(window.el);
+  const pen = document
+    .createElement("canvas")
+    .getContext("2d", { willReadFrequently: true });
+  const light = (name) => {
+    const colour = style.getPropertyValue(`--fd-${name}`).trim();
+    if (!colour) {
+      throw new Error(`no colour --fd-${name}`);
+    }
+    pen.fillStyle = style.getPropertyValue("--fd-page");
+    pen.fillRect(0, 0, 1, 1);
+    pen.fillStyle = colour;
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((value) => {
+      const part = value / 255;
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  return pairs.flatMap(([on, below, least]) => {
+    const [a, b] = [light(on), light(below)].sort((x, y) => y - x);
+    const ratio = (a + 0.05) / (b + 0.05);
+    return ratio < least ? [`${on} on ${below}: ${ratio.toFixed(2)}`] : [];
+  });
+}

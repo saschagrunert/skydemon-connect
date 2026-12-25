@@ -121,14 +121,15 @@ func TestKeepVersions(t *testing.T) {
 	first := testOpen(t, p, "1", named("C172/A", "1000"))
 	kept, _ := testKeep(t, p, first.Craft.Head.ID)
 
+	// The file before is closed by it, the one kept isn't.
 	second := testOpen(t, p, "2", named("C172/A", "1100"))
-	if second.Craft.Head.Kept != KeptOther || first.Craft.Head.Kept != KeptSame {
-		t.Errorf("the second is %s, the first %s", second.Craft.Head.Kept, first.Craft.Head.Kept)
+	if second.Craft.Head.Kept != KeptOther || len(p.files) != 1 || p.kept[0].Plane.MaxKg != 1000 {
+		t.Errorf("the second is %s, %v is kept", second.Craft.Head.Kept, p.kept[0].Plane.MaxKg)
 	}
 
 	newer, _ := testKeep(t, p, second.Craft.Head.ID)
 	if newer.Name != kept.Name || len(p.kept) != 1 || p.kept[0].Plane.MaxKg != 1100 ||
-		first.Craft.Head.Kept != KeptOther || second.Craft.Head.Kept != KeptSame {
+		second.Craft.Head.Kept != KeptSame {
 		t.Errorf("%+v, then %+v", kept, newer)
 	}
 
@@ -143,7 +144,7 @@ func TestKeepVersions(t *testing.T) {
 
 	list, err := p.forget(AircraftArg{Aircraft: second.Craft.Head.ID})
 	if err != nil || second.Craft.Head.Kept != KeptNo || len(p.kept) != 1 ||
-		len(list.Aircraft) != 3 {
+		len(list.Aircraft) != 2 {
 		t.Errorf("%+v, %v", list.Aircraft, err)
 	}
 

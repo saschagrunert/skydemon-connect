@@ -11,6 +11,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { Contract } = require("./contract.js");
+const { placesFile } = require("./places.js");
 
 const ROOT = path.join(__dirname, "../../..");
 const WASM = path.join(ROOT, "build/planner.wasm");
@@ -22,6 +23,14 @@ const AIRCRAFT = [
   `${EXAMPLE}Diamond DA40D (D-EXXX).aircraft`,
   `${EXAMPLE}Cessna 172 (D-EYYY).aircraft`,
 ];
+
+/** A route over two towns, and made-up names a few hundred metres off them. */
+const TOWNS_ROUTE = "internal/flightplan/testdata/Plauen - Zwickau.flightplan";
+const TOWNS = placesFile([
+  ["Mühlwiese an der Probe", 50.624, 12.301],
+  ["Neuau", 50.728, 12.376],
+  ["Weiler", 50.7, 12.2],
+]);
 
 /** What a flight is picked by, in the order of its questions. */
 const QUESTIONS = ["altitude", "power", "route", "aircraft"];
@@ -80,7 +89,7 @@ function tooFine(value, at) {
       ? []
       : [`${at}: ${value}`];
   }
-  const fine = ["lat", "lon", "path", "otherPerUnit"];
+  const fine = ["path", "otherPerUnit"];
   return typeof value !== "object" || value === null
     ? []
     : Object.entries(value)
@@ -150,6 +159,10 @@ class Desk {
 
   airports() {
     return this.ask("airports", {}, read(`${EXAMPLE}airports.txt`));
+  }
+
+  towns() {
+    return this.ask("towns", {}, TOWNS);
   }
 }
 
@@ -357,6 +370,7 @@ async function flyAll(t, names) {
   const originals = new Map();
   for (const one of [desk, other]) {
     one.airports();
+    one.towns();
     // One of the files here only names its aircraft: it is the example's.
     AIRCRAFT.forEach((name) => one.open(name));
   }
@@ -448,7 +462,42 @@ test("files alone, together, again and closed", () => {
   for (const { id } of list.files) {
     list = all.ask("close", { file: id });
   }
-  assert.deepEqual(list, { files: [], flights: [], trips: [], aircraft: [] });
+  const none = {
+    files: [],
+    flights: [],
+    trips: [],
+    aircraft: [],
+    towns: false,
+  };
+  assert.deepEqual(list, none);
+});
+
+test("the towns have names once these are read", () => {
+  const desk = Desk.start();
+  assert.equal(desk.open(ROUTES.at(-1)).list.towns, false);
+  const { list, file } = desk.open(TOWNS_ROUTE);
+  assert.equal(list.towns, true);
+  const flight = list.flights.find(({ id }) => file.flights.includes(id));
+  const names = () =>
+    planOf(desk, flight, {}).points.map(({ id, coded }) => [id, coded]);
+  const nameless = [
+    ["Start", false],
+    ["1", false],
+    ["2", false],
+    ["3", false],
+    ["End", false],
+  ];
+  assert.deepEqual(names(), nameless);
+
+  const named = desk.towns();
+  assert.equal(named.towns, false);
+  assert.deepEqual(desk.ask("list"), named);
+  const [start, , point, , end] = nameless;
+  const first = ["Mühlwiese an der Probe", true];
+  assert.deepEqual(names(), [start, first, point, ["Neuau", true], end]);
+  // The rows of a question have them, too.
+  const [row] = rowsOf(desk, flight, "altitude", {});
+  assert.equal(row.points[1].id, "Mühlwiese an der Probe");
 });
 
 test("a flight of an aircraft that isn't here", () => {
@@ -561,9 +610,11 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
     }
     const opened = later.open(answer.name, bytes);
     const [starter] = opened.list.aircraft;
-    assert.equal(starter.flies, true);
     assert.equal(starter.simulatorOnly, true);
-    later.ask("aircraft", { aircraft: starter.id, file: "" });
+    // It has a cruise to plan with.
+    const its = later.ask("aircraft", { aircraft: starter.id, file: "" });
+    const cruise = its.rows.find(({ what }) => what === "cruise");
+    assert.ok(cruise.skydemon.length > 0);
     later.ask("close", { file: opened.file.id });
   }
 });
@@ -605,6 +656,8 @@ test("every call says what is wrong with it", () => {
     ["open", { name: "a" }, read(ROUTES[0]).slice(0, 700), "damaged"],
     ["restore", { name: "a" }, read(ROUTES[0]), "not-skydemon"],
     ["airports", {}, text("nothing"), "damaged"],
+    ["towns", {}, text("nothing"), "damaged"],
+    ["towns", {}, TOWNS.subarray(0, -20), "damaged"],
     ["close", { file: "f1" }, undefined, "gone"],
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],

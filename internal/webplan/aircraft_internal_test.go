@@ -220,7 +220,7 @@ func TestAircraftPage(t *testing.T) {
 				`"905"`, "{}", `"1200"`, "{}", `"124"`, "{}", `"120"`, "{}", "fuel_flow", "other",
 				`"SDFGY/S"`, `"SDGY/N"`,
 			},
-			"different | equipment | DGLOVY/S | SDGY/N |  | S is L, O and V\n" +
+			"different | equipment | DGLOVY/S | SDGY/N |  | S stands for L, O and V\n" +
 				"same | type | DA40 | DA40 |  | \n" +
 				"same | registration | D-EXXX | DEXXX |  | without the dash\n" +
 				"unknown | empty-weight | 825 kg |  |  | \n" +

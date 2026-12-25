@@ -1,0 +1,1176 @@
+/**
+ * The plan page: a pilot's flight with its figures, what a pick does to
+ * them, several flights, what a file lacks, and the ways on to SimBrief
+ * and to SkyDemon.
+ */
+import assert from "node:assert/strict";
+import { browserTest } from "./browsers.js";
+import { faults } from "./measures.js";
+import {
+  CESSNA,
+  DA40,
+  PC,
+  PHONE,
+  PLAN,
+  act,
+  answerOf,
+  answered,
+  answers,
+  changed,
+  exampleFile,
+  goTo,
+  headline,
+  importAs,
+  load,
+  open,
+  row,
+  savedBy,
+  settled,
+  tap,
+  textOf,
+} from "./pilot.js";
+
+const THERE = "EDKB-EDFE.flightplan";
+const RHINE = "EDKB-EDFE Rhine.flightplan";
+const BACK = "EDFE-EDKB.flightplan";
+
+/**
+ * Opens files, and waits until the flight is there: without those of a call
+ * before, which a reload brings back.
+ */
+async function fly(page, url, ...files) {
+  if (page.url().startsWith(url)) {
+    await page.evaluate(() => sessionStorage.clear());
+  }
+  await page.goto(url);
+  await open(page, ...files);
+  await page.locator(".facts").waitFor();
+}
+
+/** The aircraft's own fuel for taxiing. */
+const taxi = (litres) => (text) =>
+  text.replace(/TaxiFuel="[^"]*"/, `TaxiFuel="${litres}"`);
+
+/** The rows of the fuel's card, each with its figures of both units. */
+const fuelRows = (page) =>
+  page.locator(".card.oil .rows li").evaluateAll((rows) =>
+    rows.map((row) => {
+      const [name, ...figures] = Array.from(row.children, (cell) =>
+        cell.textContent.trim(),
+      );
+      const tenths = figures.map((figure) =>
+        Math.round(Number.parseFloat(figure.replace("−", "")) * 10),
+      );
+      return { name, tenths };
+    }),
+  );
+
+/** Stands in for SimBrief: its latest plan. */
+const answer = () => answerOf(PLAN);
+
+/** The same with SimBrief's own time, 45 min, and its trip fuel. */
+const answerWithTimes = async () => {
+  const { body, status } = await answerOf(PLAN);
+  const plan = JSON.parse(body.toString());
+  plan.times.est_time_enroute = "2700";
+  plan.fuel.enroute_burn = "23";
+  return answered(JSON.stringify(plan), status);
+};
+
+/** Has no tap on a link leave the page, see SimBrief's below. */
+const holdLinks = (page) =>
+  page.evaluate(() => {
+    document.addEventListener("click", (event) => {
+      if (event.target.closest("a")) {
+        event.preventDefault();
+      }
+    });
+  });
+
+browserTest(
+  "a route has its figures, its legs, its fuel and its weight",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    assert.equal(await headline(page).innerText(), "EDKB-EDFE");
+    assert.equal(await page.title(), "EDKB-EDFE: SkyDemonConnect");
+    assert.match(
+      await textOf(page.locator(".facts")),
+      /^74 NM, VFR, off blocks .*14:00Z, Bonn-Hangelar to Frankfurt-Egelsbach$/,
+    );
+    assert.equal(
+      await answers(page),
+      "Time 41 min as planned Left at landing 46.9 L for 2 h 49 min " +
+        "Takeoff weight 1,050 kg 100 kg below the maximum",
+    );
+    const legs = page.locator(".legs tbody tr");
+    assert.equal(await legs.count(), 5);
+    assert.equal(await textOf(legs.nth(2)), "2 Radio aid 4,500 128 24 19 52.9");
+    assert.match(
+      await textOf(page.locator(".card.fuel, .card").last()),
+      new RegExp(
+        "At start 68\\.0 L 18\\.0 gal Taxi −8\\.0 L −2\\.1 gal " +
+          "Trip −13\\.1 L −3\\.5 gal At landing 46\\.9 L 12\\.4 gal",
+      ),
+    );
+    // What the figures leave out is said.
+    assert.match(
+      await textOf(page.locator(".limits")),
+      /Not counted: reserve, circuit\. Not checked: balance, terrain, airspace\./,
+    );
+  },
+);
+
+browserTest(
+  "what is used and what is left are what was there, in both units",
+  PC,
+  async ({ page, url }) => {
+    const adds = async (what) => {
+      const rows = await fuelRows(page);
+      const [start, ...less] = rows;
+      const last = less.pop();
+      const sign = last.name === "Short" ? -1 : 1;
+      for (const unit of [0, 1]) {
+        const used = less.reduce((sum, { tenths }) => sum + tenths[unit], 0);
+        assert.equal(
+          start.tenths[unit] - used,
+          sign * last.tenths[unit],
+          `${what}: ${JSON.stringify(rows)}`,
+        );
+      }
+      return less.map(({ name }) => name);
+    };
+    await fly(page, url, THERE);
+    const altitudes = page.locator(".hero").getByRole("radio", { name: / ft/ });
+    const count = await altitudes.count();
+    assert.ok(count > 3);
+    for (let i = 0; i < count; i++) {
+      await altitudes.nth(i).click();
+      assert.deepEqual(await adds(String(i)), ["Taxi", "Trip"]);
+    }
+    // Short, with nothing left, and with nothing to taxi with.
+    for (const litres of [24.1, 27.1, 6]) {
+      const filled = load("Main Fuel Tank", litres);
+      await fly(page, url, await changed(THERE, filled));
+      await adds(`${litres} L`);
+    }
+    await page.getByText("6.0 L in the tanks, all of it unusable.").waitFor();
+    // An aircraft without any has no row of it.
+    await fly(page, url, await changed(THERE, taxi(0)));
+    assert.deepEqual(await adds("no taxi fuel"), ["Trip"]);
+  },
+);
+
+browserTest(
+  "what is in the tanks may be known to nobody",
+  PHONE,
+  async ({ page, url }) => {
+    const route = await changed(THERE, (text) =>
+      load(
+        "Main Fuel Tank",
+        0,
+      )(text)
+        .replaceAll(/ DefaultValue="[^"]*" Capacity="[^"]*"/g, "")
+        .replace(/ PlannedFuel="[^"]*"/, ""),
+    );
+    await fly(page, url, route);
+    assert.equal(
+      await answers(page),
+      "Time 41 min as planned Left at landing not known burns 13.1 L " +
+        "Takeoff weight not known not in SkyDemon",
+    );
+    await page.getByText("SkyDemon has no fuel for this aircraft").waitFor();
+    assert.equal(await page.locator(".cards").count(), 0);
+    assert.match(
+      await textOf(page.locator(".legs tbody tr").last()),
+      /4,500 \d+ \d+ 41$/,
+    );
+    for (const width of [320, 390, 744, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: true }), [], String(width));
+    }
+  },
+);
+
+browserTest(
+  "each leg's altitude is in the unit it was planned in",
+  PC,
+  async ({ page, url }) => {
+    const route = await changed(THERE, (text) =>
+      text.replace(
+        'ToType="RadioAid" Level="MSL"',
+        'ToType="RadioAid" Level="FL65"',
+      ),
+    );
+    await fly(page, url, route);
+    const legs = page.locator(".legs tbody tr");
+    assert.deepEqual(
+      (await legs.locator("td:nth-of-type(2)").allInnerTexts()).slice(1),
+      ["4,500 ft", "FL65", "4,500 ft", "4,500 ft"],
+    );
+    const drawn = await page.locator(".hero .fd-words").textContent();
+    assert.match(drawn, /4,500 ft/);
+    assert.match(drawn, /FL65/);
+    assert.deepEqual(await faults(page), []);
+  },
+);
+
+browserTest(
+  "a pick changes every figure, and is taken back at once",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await row(page, "6,500 ft").click();
+    assert.match(
+      await answers(page),
+      /^Time 42 min \+1 min Left at landing 45\.8 L for 2 h 45 min/,
+    );
+    const last = page.locator(".legs tbody tr").last();
+    assert.match(await textOf(last), /6,500 146 6 42 45\.8$/);
+    await page.getByText("−14.2 L").waitFor();
+
+    await tap(page, "undo");
+    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.equal(await act(page, "undo").count(), 0);
+  },
+);
+
+browserTest(
+  "a leg of the table shows its place in the drawing",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    const leg = page.locator(".legs tbody tr").nth(2);
+    await leg.hover();
+    await page.locator(".legs tr.on").waitFor();
+    assert.equal(
+      await leg.evaluate((element) => element.classList.contains("on")),
+      true,
+    );
+  },
+);
+
+browserTest(
+  "routes between the same airfields are compared, there and back are a trip",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, RHINE);
+    assert.equal(await textOf(page.locator(".src")), "2 SkyDemon routes");
+    assert.equal(await page.locator(".trip").count(), 0);
+
+    await tap(page, "another");
+    await open(page, BACK);
+    await page.locator(".trip").waitFor();
+    assert.equal(await headline(page).innerText(), "EDFE-EDKB");
+    assert.match(
+      await textOf(page.locator(".both")),
+      /^Both: 8\d min, 4\d\.\d L used with taxi, 2\d\.\d L left without refuelling$/,
+    );
+    await page.locator(".leg").first().click();
+    assert.equal(await headline(page).innerText(), "EDKB-EDFE");
+
+    // Closed on the start page, where all that is open stands.
+    await tap(page, "another");
+    const now = page.locator(".now li");
+    assert.equal(await now.count(), 2);
+    await now
+      .nth(1)
+      .getByRole("button", { name: /^Close/ })
+      .click();
+    assert.equal(await now.count(), 1);
+    await now.first().locator(".flight").click();
+    assert.equal(await headline(page).innerText(), "EDKB-EDFE");
+    assert.equal(await page.locator(".trip").count(), 0);
+  },
+);
+
+/** Flights to places of their own, 5 NM apart, each named by its file. */
+const flightsTo = (sea, count) =>
+  Promise.all(
+    Array.from({ length: count }, async (_, i) => ({
+      ...(await changed(THERE, (text) =>
+        text.replace(
+          "N495818.92 E0083749.24",
+          `N52${String(i * 5).padStart(2, "0")}00.00 E0040000.00`,
+        ),
+      )),
+      name: `${sea} ${i + 1}.flightplan`,
+    })),
+  );
+
+/** Whether all of the picked flight is seen in its row, below no button. */
+const isPickedSeen = (page) =>
+  page.evaluate(() => {
+    const [row, picked, back, on] = [
+      ".chips",
+      ".leg:has(:checked)",
+      ".onward.back",
+      ".onward:not(.back)",
+    ].map((selector) =>
+      document.querySelector(selector).getBoundingClientRect(),
+    );
+    return (
+      picked.left >= (back.width ? back.right : row.left - 1) &&
+      picked.right <= (on.width ? on.left : row.right + 1)
+    );
+  });
+
+// As many as fit two rows, and as don't, however wide a browser's letters
+// are: Chromium's are wider by a tenth where it rounds each to full pixels.
+for (const [device, settings, sea, few, many] of [
+  ["a phone", PHONE, "North Sea", 4, 9],
+  ["a PC", PC, "Along the coast of the North Sea", 8, 12],
+]) {
+  browserTest(
+    `many flights take two rows on ${device}, more than that one that scrolls`,
+    settings,
+    async ({ page, url }) => {
+      const files = await flightsTo(sea, many);
+      const touch = settings.hasTouch ?? false;
+      const chips = page.locator(".chips");
+      await fly(page, url, ...files.slice(0, few));
+      await settled(page);
+      assert.equal(await page.locator(".flights.row").count(), 0);
+      const { height } = await chips.boundingBox();
+      assert.ok(height > 60 && height < 100, `two rows: ${height} px`);
+      assert.equal(await page.locator(".onward:visible").count(), 0);
+
+      // Then there is less above the flight than before.
+      if (touch) {
+        await tap(page, "another");
+      }
+      await open(page, ...files.slice(few));
+      await page.locator(".flights.row").waitFor();
+      assert.ok((await chips.boundingBox()).height < 60);
+      assert.equal(await isPickedSeen(page), true);
+      assert.deepEqual(await faults(page, { touch, cuts: true }), []);
+
+      // To the very end and back, by the button at each end.
+      const [back, on] = [".onward.back", ".onward:not(.back)"].map((name) =>
+        page.locator(name),
+      );
+      const toEnd = async (button) => {
+        while (await button.isVisible()) {
+          await button.click();
+          await page.waitForTimeout(100);
+        }
+      };
+      await toEnd(back);
+      assert.equal(await on.isVisible(), true);
+      await toEnd(on);
+      assert.equal(await back.isVisible(), true);
+      const last = page.locator(".leg").last();
+      const { x } = await last.boundingBox();
+      await last.click();
+      await headline(page).getByText(`${sea} ${many}`).waitFor();
+      // Nothing moves away from the finger, nor with what is picked next.
+      assert.equal((await last.boundingBox()).x, x);
+      await row(page, "3,500 ft").click();
+      assert.equal((await last.boundingBox()).x, x);
+
+      // The keys go through them, and see where they are.
+      await page.locator(".leg input:checked").focus();
+      for (let i = 1; i < 6; i++) {
+        await page.keyboard.press("ArrowLeft");
+        await headline(page)
+          .getByText(`${sea} ${many - i}`)
+          .waitFor();
+        assert.equal(await isPickedSeen(page), true);
+      }
+
+      await page.reload();
+      await headline(page)
+        .getByText(`${sea} ${many - 5}`)
+        .waitFor();
+      assert.equal(await isPickedSeen(page), true);
+
+      // Nor is it cut on a screen that has little more room than it takes.
+      await page.setViewportSize({ width: 320, height: 640 });
+      await settled(page);
+      assert.equal(await isPickedSeen(page), true);
+      assert.deepEqual(await faults(page, { touch, cuts: true }), []);
+    },
+  );
+}
+
+browserTest(
+  "a long flight's time has room beside the others",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, ...(await flightsTo("North Sea", 1)));
+    for (const [width, time] of [
+      [320, /^Time \d h \d\d as planned/],
+      [390, /^Time \d h \d\d as planned/],
+      [744, /^Time \d h \d\d min as planned/],
+    ]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      assert.match(await answers(page), time);
+      assert.deepEqual(await faults(page, { touch: true }), [], String(width));
+    }
+  },
+);
+
+browserTest(
+  "a flight that ends where it starts is a round flight",
+  PC,
+  async ({ page, url }) => {
+    const route = await changed(THERE, (text) =>
+      text.replace("N495818.92 E0083749.24", "N504607.55 E0070950.15"),
+    );
+    await fly(page, url, route);
+    assert.equal(await headline(page).innerText(), "EDKB-EDKB");
+    assert.match(
+      await textOf(page.locator(".facts")),
+      /^\d+ NM, VFR, .*, round flight from Bonn-Hangelar$/,
+    );
+  },
+);
+
+browserTest(
+  "a reload brings back the files, the flight and what was picked",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, BACK);
+    await page.locator(".leg").nth(1).click();
+    // The lowest of its altitudes, which isn't the planned one.
+    await page
+      .locator(".hero")
+      .getByRole("radio", { name: / ft/ })
+      .last()
+      .click();
+    const before = await answers(page);
+    await page.reload();
+    await page.locator(".facts").waitFor();
+    assert.equal(await headline(page).innerText(), "EDFE-EDKB");
+    assert.equal(await answers(page), before);
+    await act(page, "undo").waitFor();
+
+    // Another tab has nothing of it.
+    const other = await page.context().newPage();
+    await other.goto(url + "#plan");
+    await headline(other).getByText("Plan and compare").waitFor();
+    assert.equal(await other.locator(".now").count(), 0);
+  },
+);
+
+browserTest(
+  "the browser's Back goes through the pages and the flights",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, BACK);
+    await page.locator(".leg").nth(1).click();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await goTo(page, "aircraft");
+    await page.locator(".air-head").waitFor();
+    await page.goBack();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await page.goBack();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    await page.goBack();
+    await page.locator(".now").waitFor();
+    await page.goForward();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+  },
+);
+
+/** The example's route as a PC saves it: it only names its aircraft. */
+const named = (name = "Diamond DA40D", registration = "D-EXXX") =>
+  changed(THERE, (text) =>
+    text.replace(
+      /<Aircraft [\s\S]*?<\/Aircraft>/,
+      name &&
+        `<AircraftReference Name="${name}" Registration="${registration}" />`,
+    ),
+  );
+
+/** The box that says what is missing. */
+const need = (page) => page.locator(".need");
+
+browserTest(
+  "a route without its aircraft says where a PC has its file, and takes it",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, await named());
+    assert.equal(
+      await textOf(need(page).locator("p").first()),
+      "The route is for D-EXXX, Diamond DA40D, which isn't here yet. For " +
+        "time, fuel and weight, open its file from Documents, SkyDemon, Aircraft.",
+    );
+    assert.match(await answers(page), /^Time not known/);
+    assert.equal(await page.locator(".cards").count(), 0);
+    assert.match(
+      await textOf(page.locator(".limits")),
+      /^Not checked: terrain, airspace\.$/,
+    );
+
+    const chooser = page.waitForEvent("filechooser");
+    await act(page, "craft-file").getByText("Open .aircraft file").click();
+    await (await chooser).setFiles(await exampleFile(DA40));
+    await page.locator(".cards").waitFor();
+    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.equal(await need(page).count(), 0);
+  },
+);
+
+browserTest(
+  "on a phone the aircraft comes with any route that has it",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, await named());
+    await need(page)
+      .getByText(/share any route of this aircraft from SkyDemon/)
+      .waitFor();
+    // There is no folder with its file there.
+    assert.equal(await page.getByText(/\.aircraft file/).count(), 0);
+    assert.equal(await page.getByText(/Documents/).count(), 0);
+    assert.equal(await page.locator(".nums").count(), 0);
+
+    const chooser = page.waitForEvent("filechooser");
+    await tap(page, "craft-file");
+    await (await chooser).setFiles(await exampleFile(BACK));
+    await page.locator(".nums").waitFor();
+    assert.equal(await headline(page).innerText(), "EDKB-EDFE");
+    assert.match(await answers(page), /^Time 41 min as planned/);
+  },
+);
+
+browserTest(
+  "a route that names no aircraft asks for the pilot's own",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, await named(""));
+    assert.match(
+      await textOf(need(page)),
+      /^The route doesn't say which aircraft it is for\. .*open your aircraft's file/,
+    );
+  },
+);
+
+browserTest(
+  "a flight whose aircraft isn't here is counted with one that is",
+  PHONE,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await open(page, DA40, CESSNA);
+    await page.locator(".air-head").waitFor();
+    await goTo(page, "plan");
+    await open(page, await named("Robin DR400", "D-EZYX"));
+    await need(page).getByText("Or count it with").waitFor();
+    const count = (name) => need(page).getByRole("button", { name });
+    assert.equal(await count("D-EXXX").count(), 1);
+    // The box has the aircraft, so the drawing doesn't ask for it, too.
+    assert.equal(await row(page, "D-E").count(), 0);
+
+    await count("D-EYYY").click();
+    assert.match(await answers(page), /^Time 4\d min in still air/);
+    assert.equal(
+      await textOf(page.locator(".craft .other")),
+      "Planned for D-EZYX, Robin DR400, which isn't here.",
+    );
+    // Its filling isn't the route's, which the figures would hide.
+    await page.locator(".craft").getByText("D-EYYY, usual fuel").waitFor();
+    // Its altitudes are compared with the planned one, in the same aircraft.
+    await row(page, "4,500 ft").getByText("planned").waitFor();
+    await row(page, "6,500 ft").click();
+    await page.getByText(/more than planned/).waitFor();
+    for (const width of [1440, 744, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: true }), [], String(width));
+    }
+
+    // What nobody planned isn't said to be: the two only differ.
+    await page
+      .locator(".fd-questions")
+      .getByText("Aircraft", { exact: true })
+      .click();
+    assert.equal(await row(page, "D-E").count(), 2);
+    assert.equal(await row(page, "D-E").getByText("planned").count(), 0);
+
+    // Back to the altitude as planned, then to the plan without aircraft.
+    await tap(page, "undo");
+    await page.locator(".craft").getByText("D-EYYY").first().waitFor();
+    assert.equal(await act(page, "new-file").count(), 1);
+    await tap(page, "undo");
+    await need(page).waitFor();
+    assert.equal(await page.locator(".nums").count(), 0);
+  },
+);
+
+browserTest(
+  "SimBrief gets the flight in the aircraft it is counted with",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await open(page, CESSNA, await named("Robin DR400", "D-EZYX"));
+    await need(page).getByRole("button", { name: "D-EYYY" }).click();
+    const link = act(page, "to-simbrief");
+    assert.match(await textOf(link), /4,500 ft, D-EYYY$/);
+    const to = new URL(await link.getAttribute("href"));
+    assert.match(to.searchParams.get("reg"), /^D-?EYYY$/);
+    const { text } = await savedBy(page, () => tap(page, "new-file"));
+    assert.match(text, /Registration="D-EYYY"/);
+
+    await page.reload();
+    await page.locator(".craft").getByText("D-EYYY").first().waitFor();
+    assert.match(await answers(page), /in still air/);
+  },
+);
+
+browserTest(
+  "an aircraft opened for a flight flies it",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await tap(page, "change");
+    const chooser = page.waitForEvent("filechooser");
+    await tap(page, "craft-file");
+    await (await chooser).setFiles(await exampleFile(CESSNA));
+    // Its filling isn't the route's, which the figures would hide.
+    await page.locator(".craft").getByText("D-EYYY, usual fuel").waitFor();
+    await page
+      .locator(".cards")
+      .getByText("D-EYYY's usual fuel in SkyDemon. 112.5 L in the tanks")
+      .waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 0);
+    assert.equal(await row(page, "D-E").count(), 2);
+    assert.match(await answers(page), /^Time 4\d min/);
+  },
+);
+
+browserTest(
+  "a route in a power the aircraft doesn't have isn't said to be as planned",
+  PC,
+  async ({ page, url }) => {
+    const power = (name) => (text) =>
+      text.replace('CruiseProfile="65 %"', `CruiseProfile="${name}"`);
+    await fly(page, url, await changed(THERE, power("Long range")));
+    assert.match(await answers(page), /^Time 4\d min at 55 % /);
+    await page.locator(".notes").getByText("“Long range”").waitFor();
+    // One of the same percentage is the same.
+    await fly(page, url, await changed(THERE, power("65% rich")));
+    assert.match(await answers(page), /^Time 41 min as planned /);
+    assert.equal(await page.locator(".notes").count(), 0);
+  },
+);
+
+/** The parts of a card's bar in percent, each by its colour's name. */
+const partsOf = (page, card) =>
+  page
+    .locator(`${card} .segs i`)
+    .evaluateAll((parts) =>
+      parts.map((part) => [
+        part.className,
+        Number.parseFloat(part.style.width),
+      ]),
+    );
+
+browserTest(
+  "the bars of the fuel and the weight are as long as their figures",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    const near = (parts, whole, figures) => {
+      assert.deepEqual(
+        parts.map(([name]) => name),
+        figures.map(([name]) => name),
+      );
+      for (const [i, [name, figure]] of figures.entries()) {
+        // The figures are rounded, the bars aren't.
+        const off = (parts[i][1] / 100) * whole - figure;
+        assert.ok(Math.abs(off) < 1, `${name}: ${off} off`);
+      }
+    };
+    near(await partsOf(page, ".oil"), 68, [
+      ["rest", 46.9],
+      ["used", 13.1],
+      ["taxi", 8],
+    ]);
+    near(await partsOf(page, ".kg"), 1150, [
+      ["w1", 825],
+      ["w2", 80],
+      ["w3", 78],
+      ["w4", 12],
+      ["rest", 1039 - 825 - 80 - 78 - 12],
+      ["used", 1050 - 1039],
+    ]);
+    // Two hours and 49 minutes are left, of which two are marked.
+    assert.deepEqual(await page.locator(".oil .gauge em").allInnerTexts(), [
+      "1 h",
+      "2 h",
+    ]);
+  },
+);
+
+browserTest(
+  "too much weight and too little fuel are said wherever they count",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, await changed(THERE, load("Row 1 Left", 120)));
+    assert.match(await answers(page), /1,170 kg 20 kg over the maximum$/);
+    await page.locator(".cards").getByText("Over the maximum").waitFor();
+    const change = page
+      .locator(".cards")
+      .getByText(/^Change people, baggage or fuel in SkyDemon, then open/);
+    await change.waitFor();
+
+    // Less than half an hour is less than any reserve.
+    const mark = page.locator(".nums .dot.amber");
+    await fly(page, url, await changed(THERE, load("Main Fuel Tank", 28.5)));
+    assert.match(await answers(page), /landing 1\.4 L only for 5 min/);
+    assert.equal(await mark.count(), 1);
+    await fly(page, url, await changed(THERE, load("Main Fuel Tank", 38)));
+    assert.match(await answers(page), /landing 10\.9 L for 39 min/);
+    assert.equal(await mark.count(), 0);
+
+    await fly(page, url, await changed(THERE, load("Main Fuel Tank", 24.1)));
+    assert.match(await answers(page), /Left at landing 0 L 3\.0 L short/);
+    await page
+      .locator(".cards")
+      .getByText(/Empty after 30 min, 23.NM before EDFE/)
+      .waitFor();
+    assert.equal(await change.count(), 1);
+
+    await fly(page, url, await changed(THERE, load("Main Fuel Tank", 12)));
+    await page.locator(".cards").getByText("Empty at the takeoff.").waitFor();
+    assert.match(
+      await page.locator(".hero .fd-say").first().textContent(),
+      /short: empty at the takeoff/,
+    );
+  },
+);
+
+browserTest(
+  "what a file says is shown as it is, and does nothing",
+  PC,
+  async ({ page, url }) => {
+    const name = '<img src=x onerror="hit=1"> & Co';
+    const written = name
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll('"', "&quot;");
+    const route = await changed(THERE, (text) =>
+      text
+        .replace('Name="Diamond DA40D"', `Name="${written}"`)
+        .replaceAll('Name="Pilot"', `Name="${written}"`),
+    );
+    await fly(page, url, { ...route, name: "<b>a</b>.flightplan" });
+    await page.locator(".craft").getByText(name).waitFor();
+    await page.locator(".cards").getByText(name).waitFor();
+    await goTo(page, "aircraft");
+    await page.locator(".air-head").getByText(name).first().waitFor();
+    assert.equal(await page.locator("img").count(), 0);
+    assert.equal(await page.evaluate(() => "hit" in globalThis), false);
+  },
+);
+
+browserTest(
+  "a flight goes to SimBrief as picked, and its plan comes back beside it",
+  { ...PC, answer },
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await row(page, "6,500 ft").click();
+    const link = act(page, "to-simbrief");
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+    const to = new URL(await link.getAttribute("href"));
+    assert.equal(to.host, "dispatch.simbrief.com");
+    assert.equal(to.searchParams.get("orig"), "EDKB");
+    assert.equal(to.searchParams.get("dest"), "EDFE");
+    assert.equal(to.searchParams.get("fl"), "6500");
+    // Not a real tap: with one the browser connects to SimBrief by itself,
+    // before the test can answer in its place.
+    await holdLinks(page);
+    await link.dispatchEvent("click");
+
+    await page.getByText(/^Opened in SimBrief \d\d:\d\dZ$/).waitFor();
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await page.locator(".only").getByText("Simulator only").waitFor();
+    assert.match(await textOf(page.locator(".src")), /^SimBrief plan, /);
+    await page
+      .getByText(/SimBrief's maximum is 1,200.kg, yours 1,150.kg/)
+      .waitFor();
+    assert.match(await answers(page), /^Time 39 min in still air/);
+    // The pilot's own flight is as it was left.
+    await page.locator(".leg").first().click();
+    assert.equal(await page.locator(".only").count(), 0);
+    assert.match(await answers(page), /^Time 42 min/);
+  },
+);
+
+browserTest(
+  "SimBrief's own time and fuel stand above the page's, with their wind",
+  { ...PC, answer: answerWithTimes },
+  async ({ page, url }) => {
+    const facts = page.locator(".facts");
+    await page.goto(url);
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    // Its fuel is a weight, which takes the aircraft's fuel to be litres.
+    await facts.getByText("SimBrief plans 45 min, with its wind").waitFor();
+    assert.match(await answers(page), /^Time not known/);
+
+    const chooser = page.waitForEvent("filechooser");
+    await tap(page, "craft-file");
+    await (await chooser).setFiles(await exampleFile(DA40));
+    await facts
+      .getByText(/SimBrief plans 45\smin and 27\.4\sL, with its wind/)
+      .waitFor();
+    assert.match(await answers(page), /^Time 39 min in still air/);
+    // The way to its alternate isn't in them.
+    assert.match(
+      await textOf(page.locator(".limits")),
+      /^Not counted: reserve, circuit, alternate EDFM\. Not checked/,
+    );
+  },
+);
+
+for (const [device, settings] of [
+  ["a phone", PHONE],
+  ["a PC", PC],
+]) {
+  browserTest(
+    `what SimBrief gets otherwise than planned is said on ${device}`,
+    settings,
+    async ({ page, url }) => {
+      const said = page.locator(settings.isMobile ? ".limits" : ".slot");
+      const link = act(page, "to-simbrief");
+      // Each of its legs has an altitude of its own.
+      await fly(page, url, RHINE);
+      const to = new URL(await link.getAttribute("href"));
+      const level = Number(to.searchParams.get("fl")).toLocaleString("en");
+      const [hour, minute] = ["deph", "depm"].map((name) =>
+        to.searchParams.get(name).padStart(2, "0"),
+      );
+      assert.match(await textOf(link), new RegExp(`only ${level} ft, D-EXXX$`));
+      const words = await textOf(said);
+      assert.ok(
+        words.includes(
+          `SimBrief gets only one altitude: ${level} ft. ` +
+            `It gets ${hour}:${minute}Z as departure, not `,
+        ),
+        words,
+      );
+      assert.match(words, /not .*14:00Z\. It plans with its own DA40, so /);
+
+      // As much later as the page was left open, SimBrief gets a later one.
+      const then = Date.parse("2030-01-02T10:00:00Z");
+      await page.clock.setFixedTime(then);
+      await holdLinks(page);
+      await link.dispatchEvent("click");
+      await page
+        .getByText(/^Check altitude, departure, people and fuel there\./)
+        .waitFor();
+      const again = new URL(await link.getAttribute("href"));
+      assert.equal(again.searchParams.get("date"), "02JAN30");
+    },
+  );
+}
+
+browserTest(
+  "a route too long for SimBrief's link says so, and can still be saved",
+  PC,
+  async ({ page, url }) => {
+    const leg = /\s*<RhumbLineRoute [^>]*ToType="RadioAid"[^>]*>/;
+    const route = await changed(THERE, (text) =>
+      text.replace(leg, (one) =>
+        Array.from({ length: 600 }, (_, i) =>
+          one.replace(/N50\d\d/, `N50${10 + (i % 50)}`),
+        ).join(""),
+      ),
+    );
+    await fly(page, url, route);
+    await page
+      .getByText("This route is too long for a link to SimBrief.")
+      .waitFor();
+    assert.equal(await act(page, "to-simbrief").count(), 0);
+    await row(page, "6,500 ft").click();
+    const { text } = await savedBy(page, () => tap(page, "new-file"));
+    assert.match(text, /<PrimaryRoute /);
+  },
+);
+
+browserTest(
+  "a file for SkyDemon without the aircraft says so, until that is here",
+  { ...PC, answer },
+  async ({ page, url }) => {
+    await page.goto(url);
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    const save = act(page, "save-file");
+    await save.getByText("without aircraft, fuel and people").waitFor();
+    const { text } = await savedBy(page, () => save.click());
+    assert.doesNotMatch(text, /<Aircraft /);
+    await page
+      .locator(".done")
+      .getByText("Without aircraft, fuel and people: set them in SkyDemon.")
+      .waitFor();
+
+    // With the aircraft that file isn't the one any more.
+    const chooser = page.waitForEvent("filechooser");
+    await tap(page, "craft-file");
+    await (await chooser).setFiles(await exampleFile(DA40));
+    await save.getByText("D-EXXX").waitFor();
+    assert.equal(await page.locator(".done").count(), 0);
+    const whole = await savedBy(page, () => save.click());
+    assert.match(whole.text, /<Aircraft /);
+    const done = page.locator(".done");
+    await done.getByText("In SkyDemon, open it from Downloads:").waitFor();
+    assert.doesNotMatch(await textOf(done), /[Ww]ithout/);
+  },
+);
+
+browserTest(
+  "what is picked is saved as a new file, the pilot's own stays as it is",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    // As planned there is nothing to save.
+    assert.equal(await act(page, "new-file").count(), 0);
+    await row(page, "6,500 ft").click();
+    const { name, text } = await savedBy(page, () => tap(page, "new-file"));
+    assert.match(name, /6,?500.*\.flightplan$/);
+    assert.match(text, /<PrimaryRoute [^>]*Level="6500"/);
+    await act(page, "new-file")
+      .getByText(/Saved \d\d:\d\dZ/)
+      .waitFor();
+    await page
+      .locator(".slot")
+      .getByText("In SkyDemon, open it from Downloads.")
+      .waitFor();
+
+    // It opens as another route of the same flight would.
+    await open(page, {
+      name,
+      mimeType: "",
+      buffer: Buffer.from(text),
+    });
+    await page.locator(".src").getByText("2 SkyDemon routes").waitFor();
+  },
+);
+
+browserTest(
+  "a device that shares files hands a SimBrief plan to SkyDemon that way",
+  { ...PHONE, answer },
+  async ({ page, url }) => {
+    await page.addInitScript(() => {
+      navigator.canShare = () => true;
+      navigator.share = async ({ files: [file] }) => {
+        globalThis.shared = file.name;
+      };
+    });
+    await page.goto(url);
+    // With its aircraft here, so that no button asks for that one.
+    await open(page, DA40);
+    await page.locator(".air-head").waitFor();
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await goTo(page, "plan");
+    await tap(page, "to-skydemon");
+    await page.getByText(/^Shared.*\d\d:\d\dZ/).waitFor();
+    assert.match(
+      await page.evaluate(() => globalThis.shared),
+      /^EDKB-EDFE.*\.flightplan$/,
+    );
+    const { text } = await savedBy(page, () => tap(page, "save-file"));
+    assert.match(text, /<PrimaryRoute /);
+  },
+);
+
+browserTest(
+  "a phone that shares no files says how a saved one gets into SkyDemon",
+  { ...PHONE, answer },
+  async ({ page, url }) => {
+    await page.addInitScript(() => {
+      navigator.canShare = () => false;
+    });
+    await fly(page, url, THERE);
+    await row(page, "6,500 ft").click();
+    await savedBy(page, () => tap(page, "new-file"));
+    await act(page, "new-file").getByText("tap it in Downloads").waitFor();
+
+    await tap(page, "another");
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await savedBy(page, () => tap(page, "save-file"));
+    await page
+      .locator(".done")
+      .getByText("Tap it in Downloads and choose SkyDemon: ")
+      .waitFor();
+  },
+);
+
+browserTest(
+  "a tap more while a file is shared does nothing, a share refused saves it",
+  PHONE,
+  async ({ page, url }) => {
+    await page.addInitScript(() => {
+      navigator.canShare = () => true;
+      globalThis.shares = [];
+      navigator.share = () =>
+        new Promise((resolve, reject) => {
+          if (globalThis.shares.length > 0 && !globalThis.refuse) {
+            reject(new DOMException("", "InvalidStateError"));
+            return;
+          }
+          globalThis.shares.push(resolve);
+          if (globalThis.refuse) {
+            reject(new DOMException("", "NotAllowedError"));
+          }
+        });
+    });
+    let saved = 0;
+    page.on("download", () => saved++);
+    await fly(page, url, THERE);
+    await row(page, "6,500 ft").click();
+    const send = act(page, "new-file");
+    await send.click();
+    await send.click();
+    await settled(page);
+    assert.equal(await page.evaluate(() => globalThis.shares.length), 1);
+    assert.equal(await send.getByText("Shared").count(), 0);
+    await page.evaluate(() => globalThis.shares[0]());
+    await send.getByText(/^Shared \d\d:\d\dZ$/).waitFor();
+    assert.equal(saved, 0);
+
+    await page.evaluate(() => (globalThis.refuse = true));
+    await savedBy(page, () => send.click());
+    await send.getByText(/^Saved \d\d:\d\dZ$/).waitFor();
+  },
+);
+
+browserTest(
+  "a long name takes the smaller letters of the headline",
+  PHONE,
+  async ({ page, url }) => {
+    const size = () =>
+      headline(page).evaluate((title) =>
+        Number.parseFloat(getComputedStyle(title).fontSize),
+      );
+    const [there, long] = await flightsTo("Along the coast of the sea", 2);
+    await fly(page, url, THERE);
+    const large = await size();
+    await tap(page, "another");
+    await open(page, there, long);
+    await page.locator(".facts").waitFor();
+    await headline(page).getByText("Along the coast").waitFor();
+    assert.ok((await size()) < large);
+    await page.locator(".leg").first().click();
+    assert.equal(await size(), large);
+  },
+);
+
+browserTest(
+  "what the figures leave out stands right below the drawing",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    // However high the window is: the bar at its foot may cut the words.
+    for (let height = 560; height <= 900; height += 34) {
+      await page.setViewportSize({ width: 390, height });
+      await settled(page);
+      const gap = await page.evaluate(() => {
+        const [foot, words] = [".fd-foot", ".limits"].map((name) =>
+          document.querySelector(name).getBoundingClientRect(),
+        );
+        return words.top - foot.bottom;
+      });
+      assert.ok(gap >= 0 && gap < 10, `${height}: ${gap} px`);
+    }
+  },
+);
+
+browserTest(
+  "an upright tablet shows that the cards follow the legs, without a hole",
+  { ...PHONE, viewport: { width: 744, height: 1133 } },
+  async ({ page, url }) => {
+    for (const files of [[THERE], [THERE, BACK]]) {
+      await fly(page, url, ...files);
+      await settled(page);
+      const [bar, legs, cards] = await page.evaluate(() =>
+        [".bar", ".legs", ".cards"].map((name) => {
+          const { top, bottom } = document
+            .querySelector(name)
+            .getBoundingClientRect();
+          return { top, bottom };
+        }),
+      );
+      const hole = cards.top - legs.bottom;
+      assert.ok(hole < 110, `${hole} px after the legs`);
+      const seen = bar.top - cards.top;
+      assert.ok(seen <= 0 || seen > 60, `a strip of ${seen} px of the cards`);
+    }
+  },
+);
+
+browserTest(
+  "the start page says where the files are, and what goes to SimBrief",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    const words = async () =>
+      (await page.locator(".priv").allInnerTexts())
+        .join(" ")
+        .replace(/\s+/g, " ");
+    assert.match(await words(), /Your files are in Documents, SkyDemon\./);
+    assert.match(
+      await words(),
+      /its aircraft, load and time, only when you click\./,
+    );
+    assert.doesNotMatch(await words(), /Share/);
+    assert.equal(
+      await page
+        .getByRole("link", { name: "How it works" })
+        .getAttribute("href"),
+      "https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md",
+    );
+
+    const phone = await page.context().browser().newContext(PHONE);
+    try {
+      page = await phone.newPage();
+      await page.goto(url);
+      assert.match(
+        await words(),
+        /In SkyDemon: Route, Share, .*open it here\./,
+      );
+      assert.doesNotMatch(await words(), /Documents|drop/);
+    } finally {
+      await phone.close();
+    }
+  },
+);
+
+browserTest(
+  "long names of the pilot's own push nothing away",
+  PHONE,
+  async ({ page, url }) => {
+    const route = await changed(THERE, (text) =>
+      text
+        // An airfield nobody has a code for, so that the file names it.
+        .replace("N495818.92 E0083749.24", "N494318.92 E0083149.24")
+        .replace(
+          'Name="Diamond DA40D"',
+          'Name="Diamond DA40D of the flying club, the white one"',
+        ),
+    );
+    const title = "Our Sunday trip along the river to the grass strip";
+    await fly(page, url, { ...route, name: title + ".flightplan" }, BACK);
+    await headline(page).getByText(title).waitFor();
+    await row(page, "6,500 ft").click();
+    await savedBy(page, () => tap(page, "new-file"));
+    for (const width of [320, 390, 744, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 664 });
+      await page.waitForTimeout(100);
+      assert.deepEqual(
+        await faults(page, { touch: true, cuts: true }),
+        [],
+        String(width),
+      );
+      const box = await act(page, "to-simbrief").boundingBox();
+      assert.ok(box.height < 80, `${width}: a button ${box.height} px high`);
+    }
+  },
+);

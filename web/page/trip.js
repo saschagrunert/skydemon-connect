@@ -1,0 +1,293 @@
+/**
+ * The flights that are open: to go from one to the other, and what those
+ * that follow each other take together.
+ */
+
+/** @import { Flight, Trip } from "../planner.d.ts" */
+/** @import { App } from "./types.d.ts" */
+/** @import { Child } from "./dom.js" */
+
+import { isLittle } from "../draw/scene.js";
+import { find, h, s } from "./dom.js";
+import { closedWith, closeFlight } from "./files.js";
+import { dot, link, nb } from "./parts.js";
+import { flightOf, markOf, tripOf } from "./picks.js";
+import { age, clock, counted, fuel } from "./text.js";
+
+/**
+ * Where a flight is from, e.g. "3 SkyDemon routes".
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Flight[]} [together] whose routes to count: those of all its
+ *   trip, which stand together in the head
+ */
+export function sourceOf(app, flight, together = flightsWith(app, flight)) {
+  const { list, example } = app.state;
+  if (example) {
+    return "An example";
+  }
+  const [first] = flight.routes;
+  if (first.source === "simbrief") {
+    const file = list.files.find(({ id }) => id === first.file);
+    return file?.generated
+      ? `SimBrief plan, ${age(file.generated, Date.now())}`
+      : "SimBrief plan";
+  }
+  const routes = together
+    .flatMap((each) => each.routes)
+    .filter(({ source }) => source === "skydemon").length;
+  return routes === 1 ? "SkyDemon route" : counted(routes, "SkyDemon route");
+}
+
+/**
+ * The flights of a flight's trip, each once, in the order flown, or itself
+ * alone.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ */
+function flightsWith({ state: { list } }, flight) {
+  const trip = tripOf(list, flight.id);
+  if (!trip) {
+    return [flight];
+  }
+  return [...new Set(trip.flights)].flatMap((id) => flightOf(list, id) ?? []);
+}
+
+/**
+ * The open flights, one shown, null for a flight alone.
+ *
+ * @param {App} app
+ * @param {Flight} flight the one shown
+ */
+export function flightsPart(app, flight) {
+  const { list, example } = app.state;
+  if (list.flights.length < 2) {
+    return null;
+  }
+  const trip = tripOf(list, flight.id);
+  const { what, name } = closedWith(app, flight);
+  const chips = h(
+    "div",
+    {
+      class: "chips",
+      role: "radiogroup",
+      "aria-label": "Open flights",
+      onscroll: () => markEnds(chips),
+    },
+    inOrder(app).map((each) => chip(app, flight, trip, each)),
+  );
+  return h(
+    "div",
+    { class: "trip" },
+    h("div", { class: "flights" }, chips, onward(chips, -1), onward(chips, 1)),
+    trip && h("p", { class: "both" }, tripWords(app, trip)),
+    !example &&
+      link(
+        "close-flight",
+        ["Close ", nb(what || name)],
+        () => closeFlight(app, flight.id),
+        "shut",
+      ),
+  );
+}
+
+/**
+ * All flights in the order they were opened, but those of a trip together,
+ * in the order flown: the same whichever is shown, so that none moves away
+ * as it is picked.
+ *
+ * @param {App} app
+ */
+function inOrder(app) {
+  const { flights } = app.state.list;
+  return [...new Set(flights.flatMap((flight) => flightsWith(app, flight)))];
+}
+
+/**
+ * A button to what a row of many flights has further on, or before, for a
+ * mouse, which can't push the row, and as the sign that there is more. The
+ * keys go through the flights without it.
+ *
+ * @param {HTMLElement} chips
+ * @param {-1 | 1} way
+ */
+const onward = (chips, way) =>
+  h(
+    "button",
+    {
+      class: way < 0 ? "onward back" : "onward",
+      type: "button",
+      tabindex: -1,
+      "aria-hidden": "true",
+      onclick: () => {
+        const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        chips.scrollBy({
+          left: way * (chips.clientWidth - 2 * EDGE),
+          behavior: still ? "auto" : "smooth",
+        });
+      },
+    },
+    s(
+      "svg",
+      { width: 20, height: 20, viewBox: "0 0 20 20" },
+      s("path", { d: "M7.5 4 13.5 10 7.5 16" }),
+    ),
+  );
+
+/** The width of onward's button, and a little of the flight beside it, px. */
+const EDGE = 70;
+
+/** The most rows of flights: more would push the flight itself away. */
+const ROWS = 2;
+
+/** Where the row of flights was scrolled to, and for which flight at which
+ * width, as each draw makes it anew. */
+let scrolled = { to: 0, for: "" };
+
+/**
+ * Has the flights stand in two rows at most: more are in one that scrolls
+ * to its sides, the flight shown in view.
+ *
+ * @param {HTMLElement} head what flightsPart is in
+ */
+export function fitFlights(head) {
+  const chips = head.querySelector(".chips");
+  if (!(chips instanceof HTMLElement)) {
+    return;
+  }
+  const row = find(".flights", head);
+  row.classList.remove("row");
+  const tops = [...chips.children].map(
+    (one) => one.getBoundingClientRect().top,
+  );
+  if (new Set(tops.map(Math.round)).size <= ROWS) {
+    scrolled = { to: 0, for: "" };
+    return;
+  }
+  row.classList.add("row");
+  chips.scrollLeft = scrolled.to;
+  const input = /** @type {HTMLInputElement} */ (find("input:checked", chips));
+  const shown = `${input.value} ${chips.clientWidth}`;
+  if (shown !== scrolled.for) {
+    const { left, right, width } = chips.getBoundingClientRect();
+    const chosen = (input.parentElement ?? input).getBoundingClientRect();
+    // With a little of the others beside it, where there is room for that.
+    const beside = Math.min(EDGE, (width - chosen.width) / 2);
+    chips.scrollLeft += Math.min(
+      Math.max(0, chosen.right - right + beside),
+      chosen.left - left - beside,
+    );
+  }
+  scrolled.for = shown;
+  markEnds(chips);
+}
+
+/**
+ * Notes where the row of flights is scrolled to, and which of its ends have
+ * more beyond.
+ *
+ * @param {HTMLElement} chips
+ */
+function markEnds(chips) {
+  const { scrollLeft, scrollWidth, clientWidth, parentElement } = chips;
+  if (!parentElement?.classList.contains("row")) {
+    return;
+  }
+  scrolled.to = scrollLeft;
+  parentElement.classList.toggle("before", scrollLeft > 1);
+  parentElement.classList.toggle(
+    "after",
+    scrollLeft < scrollWidth - clientWidth - 1,
+  );
+}
+
+/**
+ * A flight to go to, with its number in the trip.
+ *
+ * @param {App} app
+ * @param {Flight} shown
+ * @param {Trip | null} trip that of shown
+ * @param {Flight} flight
+ */
+function chip(app, shown, trip, flight) {
+  const place = trip?.flights.indexOf(flight.id) ?? -1;
+  return h(
+    "label",
+    { class: "leg" },
+    h("input", {
+      type: "radio",
+      name: "flight",
+      value: flight.id,
+      checked: flight.id === shown.id,
+      onchange: () => showFlight(app, shown.id, flight.id),
+    }),
+    h(
+      "span",
+      null,
+      place >= 0 && h("span", { class: "nr" }, `${place + 1} `),
+      h("b", null, flight.title),
+      flight.simulatorOnly && h("span", { class: "sim" }, markOf(flight)),
+    ),
+  );
+}
+
+/**
+ * Goes to another flight, with the question of the one before, so that
+ * there and back are compared alike.
+ *
+ * @param {App} app
+ * @param {string} from Flight.id
+ * @param {string} to alike
+ */
+function showFlight(app, from, to) {
+  app.flightState(to).question ??= app.flightState(from).question;
+  app.go("plan", { flight: to });
+  const chosen = document.querySelector('[name="flight"]:checked');
+  if (chosen instanceof HTMLElement) {
+    chosen.focus({ preventScroll: true });
+  }
+}
+
+/**
+ * What the flights of a trip take together, on one filling, with what each
+ * takes for taxiing.
+ *
+ * @param {App} app
+ * @param {Trip} trip
+ * @returns {Child}
+ */
+function tripWords(app, trip) {
+  const totals = app.planner?.ask("trip", {
+    trip: trip.id,
+    picks: Object.fromEntries(
+      trip.flights.map((id) => [id, app.flightState(id).picks]),
+    ),
+  });
+  if (!totals || totals.minutes === null || totals.burned === null) {
+    return null;
+  }
+  const { minutes, burned, left, unit } = totals;
+  const taxi = totals.taxi ?? 0;
+  const count = trip.flights.length;
+  const all = [
+    count === 2 ? "Both: " : `All ${count}: `,
+    clock(minutes),
+    ", ",
+    fuel(burned + taxi, unit),
+    " used",
+    taxi > 0 && " with taxi",
+  ];
+  if (left === null) {
+    return all;
+  }
+  return [
+    all,
+    ", ",
+    (left < 0 || isLittle(totals)) && dot(),
+    fuel(Math.abs(left), unit),
+    left < 0 ? " short" : " left",
+    " without refuelling",
+  ];
+}

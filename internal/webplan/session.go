@@ -215,6 +215,8 @@ func (p *Planner) listing() Listing {
 		add(c)
 	}
 
+	out.Towns = p.wantsTowns()
+
 	for _, f := range p.flights {
 		out.Flights = append(out.Flights, f.Head)
 	}

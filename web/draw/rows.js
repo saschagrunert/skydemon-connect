@@ -1,0 +1,253 @@
+// The choices as rows, each on the flight's own clock, on a PC or a tablet.
+
+/** @import { Choice, FuelUnit } from "../planner.d.ts" */
+/** @import { Frame, RowsFrame, Scene, Words } from "./types.d.ts" */
+
+import { blockElements } from "./blocks.js";
+import { blocks, emptyAt } from "./flight.js";
+import { differenceText, factsOf, isTooHigh, warningsOf } from "./scene.js";
+import { commonForm, cut, formAt, svg, text, widthOf } from "./svg.js";
+import { clock, fuelText, rich, zeros } from "./words.js";
+
+/** How far the words of a row stand from its edge, px. */
+const PAD = 12;
+/** The space between two columns of figures. */
+const COLUMN_GAP = 20;
+/** The least width of the flight's clock beside a note of the choices. */
+const CLOCK_WIDTH = 300;
+/**
+ * The size of the words within a block, and the least height for them, in
+ * one that is only outlined, too.
+ */
+const BLOCK_SIZE = 12;
+const BLOCK_HEIGHT = 11;
+const OUTLINE_HEIGHT = 15;
+export const PHASES = { climb: "Climb", cruise: "Cruise", descent: "Descent" };
+
+/**
+ * The columns left and right of the rows, by what stands in them for any
+ * pick, and the space they take on both sides of the clock.
+ *
+ * @param {number} width the drawing's
+ * @param {{ size: number, small: number }} sizes of the words
+ * @param {FuelUnit} unit
+ * @param {Scene} scene
+ * @param {Choice[][]} lists the choices of every question
+ * @returns {{ left: number, right: number, columns: RowsFrame }}
+ */
+export function rowColumns(width, { size, small }, unit, scene, lists) {
+  const all = lists.flat();
+  /** @type {(words: Words, bold?: boolean) => number} */
+  const large = (words, bold) => widthOf(zeros(words), size, bold);
+  /** @type {(words: Words) => number} */
+  const quiet = (words) => widthOf(zeros(words), small);
+  /** @type {(widths: number[]) => number} */
+  const widest = (widths) => Math.max(0, ...widths);
+
+  // A name's second line says as much as its column has room for.
+  const subRoom = Math.min(132, width * 0.13);
+  /** @type {(list: Choice[]) => number} */
+  const subForm = (list) =>
+    commonForm(
+      list.map((choice) => choice.sub),
+      (words) => quiet(words) <= subRoom,
+    );
+  const names = lists.flatMap((list) =>
+    list.flatMap((choice) => [
+      large(choice.name, true),
+      quiet(formAt(choice.sub, subForm(list))),
+    ]),
+  );
+  const name = Math.min(width * 0.22, widest(names));
+  const left = Math.round(PAD + name + 18) + 0.5;
+
+  const last = widest([
+    widthOf("planned", small),
+    large(`+${fuelText(10, unit)}`),
+    ...all.map((choice) =>
+      isTooHigh(scene, choice) ? 0 : large(differenceText(scene, choice, unit)),
+    ),
+  ]);
+  const trips = all.map((choice) => large(tripText(choice, unit), true));
+  const times = all.map((choice) => large(timeText(choice), true));
+  const beside =
+    last + widest([...trips, widthOf("Trip fuel", small)]) + 2 * COLUMN_GAP;
+  const figures = widest(times) + beside + PAD + 24;
+
+  // Facts are a second line below the figures. A warning has a column of
+  // its own beside them, so that each row stays one line to compare.
+  const { list } = scene;
+  const isApart = list.every((choice) => choice.note.length === 0);
+  const beyond = isApart ? figures + COLUMN_GAP : 30;
+  const note = noteForm(
+    list,
+    unit,
+    (words) => width - left - quiet(words) - beyond >= CLOCK_WIDTH,
+  );
+  const widestNote = widest(list.map((choice) => quiet(note(choice))));
+  const warnings = isApart && widestNote > 0 ? widestNote + COLUMN_GAP : 0;
+  const difference = width - PAD - warnings;
+  return {
+    left,
+    right: Math.max(figures + warnings, isApart ? 0 : widestNote + 30),
+    columns: {
+      field: { y: 0, height: 0 },
+      pitch: 0,
+      slab: 0,
+      sub: subForm(list),
+      name,
+      time: difference - beside,
+      trip: difference - last - COLUMN_GAP,
+      difference,
+      warning: warnings > 0 ? difference + COLUMN_GAP : null,
+      note,
+    },
+  };
+}
+
+/**
+ * What a row says beside its figures, or in its second line: what is wrong
+ * with the choice, or its facts, as long as fits for all of them.
+ *
+ * @param {Choice[]} list
+ * @param {FuelUnit} unit
+ * @param {(words: Words) => boolean} fits
+ * @returns {(choice: Choice) => Words}
+ */
+function noteForm(list, unit, fits) {
+  /** @type {(choice: Choice) => Words[]} */
+  const forms = (choice) => {
+    const facts = factsOf(choice, unit);
+    return facts
+      ? facts.left.map((left) =>
+          facts.mass.length > 0 ? rich`${left}, ${facts.mass[0]}` : left,
+        )
+      : warningsOf(choice, unit, list);
+  };
+  const form = commonForm(list.map(forms), fits);
+  return (choice) => formAt(forms(choice), form);
+}
+
+/** @param {Choice} choice */
+const timeText = (choice) => clock(choice.minutes ?? 0);
+/** @type {(choice: Choice, unit: FuelUnit) => string} */
+const tripText = (choice, unit) => fuelText(choice.trip ?? 0, unit);
+
+/**
+ * The words of each of a flight's blocks, as far as they fit into it, and
+ * their middle, null where none do. A block within which the tanks empty has
+ * none: what is held is less than its figure.
+ *
+ * @param {Frame} frame
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ */
+export function blockWords(frame, choice, unit) {
+  const all = blocks(choice);
+  const dry = emptyAt(choice) ?? Infinity;
+  return all.map((block) => {
+    const isMissing = dry <= block.from;
+    const isCut = !isMissing && dry < block.to;
+    const from = frame.x(block.from);
+    const width = frame.x(block.to) - from - 2;
+    const least = isMissing ? OUTLINE_HEIGHT : BLOCK_HEIGHT;
+    if (isCut || block.burn * frame.thick < least) {
+      return null;
+    }
+    const fuel = fuelText(block.fuel, unit);
+    const alone =
+      all.filter((other) => other.phase === block.phase).length === 1;
+    const forms = alone ? [`${PHASES[block.phase]} ${fuel}`, fuel] : [fuel];
+    const words = forms.find(
+      (form) => widthOf(form, BLOCK_SIZE, true) <= width - 10,
+    );
+    return words ? { words, middle: from + width / 2, isMissing } : null;
+  });
+}
+
+/**
+ * What a row shows, around its middle.
+ *
+ * @param {Frame} frame
+ * @param {RowsFrame} columns
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {number} middle
+ */
+export function rowElements(frame, columns, scene, choice, unit, middle) {
+  const { small } = frame;
+  const all = blocks(choice);
+  const off = isTooHigh(scene, choice);
+  const main = off ? "fd-main fd-off" : "fd-main";
+  // A name has a short hyphen, unlike a figure's minus.
+  const noted = choice.note.length > 0;
+  const named = noted || scene.question === "route";
+  const sub = formAt(choice.sub, columns.sub);
+  const note = columns.note(choice);
+  const isBelow = note.length > 0 && columns.warning === null;
+  const figures = middle + (isBelow ? -4 : 5);
+  const end = { "text-anchor": "end" };
+  /** @type {(x: number, words: string) => SVGElement} */
+  const figure = (x, words) => text(x, figures, words, { class: main, ...end });
+  /** @type {(words: string, of: string, size?: number) => SVGElement} */
+  const last = (words, of, size) =>
+    text(columns.difference, figures, words, {
+      class: of,
+      ...end,
+      "font-size": size,
+    });
+  return [
+    text(
+      PAD,
+      middle + (sub ? -4 : 5),
+      cut(choice.name, columns.name + 6, frame.size, true),
+      { class: named ? `${main} fd-id` : main },
+    ),
+    sub &&
+      text(PAD, middle + 13, cut(sub, columns.name + 6, small), {
+        class: noted ? "fd-d fd-id" : "fd-d",
+        "font-size": small,
+      }),
+    note.length > 0 &&
+      text(
+        columns.warning ?? columns.difference,
+        middle + (isBelow ? 13 : 5),
+        note,
+        { class: "fd-d", ...(isBelow ? end : {}), "font-size": small },
+      ),
+    ...blockElements(frame, all, middle, emptyAt(choice) ?? Infinity),
+    svg("g", { class: "fd-in" }, ...blockTexts(frame, choice, unit, middle)),
+    figure(columns.time, timeText(choice)),
+    figure(columns.trip, tripText(choice, unit)),
+    choice.plan
+      ? last("planned", "fd-tag", small)
+      : last(
+          differenceText(scene, choice, unit),
+          "fd-d",
+          off ? small : undefined,
+        ),
+  ];
+}
+
+/**
+ * The words in the blocks, which are seen where the row is picked.
+ *
+ * @param {Frame} frame
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {number} middle
+ */
+function blockTexts(frame, choice, unit, middle) {
+  const all = blocks(choice);
+  return blockWords(frame, choice, unit).map(
+    (inside, i) =>
+      inside &&
+      all[i].fuel > 0 &&
+      text(inside.middle, middle + BLOCK_SIZE * 0.36, inside.words, {
+        class: inside.isMissing && "fd-missing",
+        "text-anchor": "middle",
+        "font-size": BLOCK_SIZE,
+      }),
+  );
+}

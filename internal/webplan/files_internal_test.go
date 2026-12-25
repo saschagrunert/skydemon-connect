@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -182,6 +183,27 @@ func TestOpenProblems(t *testing.T) {
 	}
 }
 
+// A file of more than any pilot's has isn't opened: it would take long to
+// count.
+func TestOpenLimits(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		routes []string
+		want   ProblemCode
+	}{
+		"as many points as can be": {[]string{strings.Repeat("AB", maxPoints/2)}, ""},
+		"a route of more points":   {[]string{"AB", strings.Repeat("AB", maxPoints/2) + "A"}, ProblemTooLarge},
+		"as many routes as can be": {slices.Repeat([]string{"AB"}, maxRoutes), ""},
+		"more routes":              {slices.Repeat([]string{"AB"}, maxRoutes+1), ProblemTooLarge},
+	} {
+		_, err := New("dev").open(OpenArg{Name: "x"}, []byte(testRoute("", 0, tc.routes...)))
+		if err == nil && tc.want != "" || err != nil && problemOf(err).Code != tc.want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // SimBrief's XML gives the same plan as its JSON.
 func TestAnswerXML(t *testing.T) {
 	t.Parallel()
@@ -189,13 +211,13 @@ func TestAnswerXML(t *testing.T) {
 	for _, name := range []string{"ofp.json", "ofp-ifr.json", "ofp-airframe.json"} {
 		data := simbriefFile(t, name)
 
-		want, err := simbriefPlan(answerJSON(data))
+		want, err := savedPlan(data)
 		if err != nil {
 			t.Fatal(name, err)
 		}
 
 		for encoding, encode := range encodings() {
-			got, err := simbriefPlan(answerJSON(encode(asXML(t, data))))
+			got, err := savedPlan(encode(asXML(t, data)))
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("%s in %s: %+v, %v\nwant %+v", name, encoding, got, err, want)
 			}
@@ -205,8 +227,9 @@ func TestAnswerXML(t *testing.T) {
 	// As deep as no answer is.
 	deep := strings.Repeat("<a>", maxDepth+1)
 
-	_, err := simbriefPlan(answerJSON([]byte("<OFP>" + deep)))
-	if problemOf(err).Code != ProblemSimBriefAnswer {
+	_, err := savedPlan([]byte("<OFP>" + deep))
+	if got := problemOf(err); got.Code != ProblemSimBriefAnswer ||
+		!strings.HasSuffix(got.Detail, errTooDeep.Error()) {
 		t.Errorf("a deep one: %v", err)
 	}
 }
@@ -238,10 +261,20 @@ func TestTooDeep(t *testing.T) {
 	plan := string(simbriefFile(t, "ofp.json"))
 
 	for deep, want := range map[int]ProblemCode{maxDepth - 2: "", maxDepth: ProblemSimBriefAnswer} {
-		_, err := simbriefPlan(answerJSON([]byte(
-			strings.Replace(plan, "{", `{"more": `+nested(deep)+`,`, 1))))
-		if err != nil && problemOf(err).Code != want || err == nil && want != "" {
-			t.Errorf("%d deep: %v", deep, err)
+		data := []byte(strings.Replace(plan, "{", `{"more": `+nested(deep)+`,`, 1))
+
+		_, answered := New("dev").simbriefAnswer(SimBriefAnswerArg{Status: 200}, data)
+		_, saved := savedPlan(data)
+
+		for how, err := range map[string]error{"answered": answered, "saved": saved} {
+			if want == "" && err == nil {
+				continue
+			}
+
+			if err == nil || problemOf(err).Code != want ||
+				!strings.HasSuffix(problemOf(err).Detail, errTooDeep.Error()) {
+				t.Errorf("%d deep, %s: %v", deep, how, err)
+			}
 		}
 	}
 
@@ -284,6 +317,75 @@ func TestOpenSkipped(t *testing.T) {
 	if notes := f.Routes[0].Notes; len(notes) != 1 || notes[0].Code != NoteRoutes ||
 		notes[0].Text != "2 routes of this file are left out, as they can't be flown: "+want[0].Detail+"." {
 		t.Errorf("%+v", notes)
+	}
+}
+
+// A file opened again with other contents takes the place of the one before:
+// a route's by its name, an aircraft's by the aircraft. A route of another
+// flight is another file, and so is one of another name.
+func TestOpenReplaces(t *testing.T) {
+	t.Parallel()
+
+	route := func(hours int, legs ...string) string { return testRoute("", hours, legs...) }
+	craft := func(empty string) string {
+		return `<Aircraft Name="Cessna" Registration="D-EYYY" EmptyWeight="` + empty + `"/>`
+	}
+
+	for name, tc := range map[string]struct {
+		// files are opened one after the other, each a name and its content.
+		files [][2]string
+		// want are the names and the numbers of those open at the end, by
+		// the order opened, and replaced the number of the one the last
+		// took the place of, 0 for none.
+		want     string
+		replaced int
+	}{
+		"put right": {
+			[][2]string{{"a", route(0, "AB")}, {"b", route(0, "ACB")}, {"a", route(1, "AB")}},
+			"a3 b2", 1,
+		},
+		"with a flight more": {
+			[][2]string{{"a", route(0, "AB")}, {"a", route(0, "AB", "BA")}}, "a2", 1,
+		},
+		"of another flight": {[][2]string{{"a", route(0, "AB")}, {"a", route(0, "CD")}}, "a1 a2", 0},
+		"of another name":   {[][2]string{{"a", route(0, "AB")}, {"b", route(1, "AB")}}, "a1 b2", 0},
+		"without a name":    {[][2]string{{"", route(0, "AB")}, {"", route(1, "AB")}}, "1 2", 0},
+		"an aircraft of any name": {
+			[][2]string{{"a", craft("700")}, {"a", route(0, "AB")}, {"b", craft("710")}}, "b3 a2", 1,
+		},
+	} {
+		p := New("dev")
+
+		var (
+			ids  []string
+			last Opened
+		)
+
+		for _, f := range tc.files {
+			var err error
+
+			last, err = p.open(OpenArg{Name: f[0]}, []byte(f[1]))
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+
+			ids = append(ids, last.File.ID)
+		}
+
+		got := make([]string, 0, len(last.List.Files))
+		for _, f := range last.List.Files {
+			got = append(got, f.Name+strconv.Itoa(slices.Index(ids, f.ID)+1))
+		}
+
+		replaced := 0
+		if last.Replaced != nil {
+			replaced = slices.Index(ids, *last.Replaced) + 1
+		}
+
+		if text := strings.Join(got, " "); text != tc.want || replaced != tc.replaced {
+			t.Errorf("%s: %s with %d replaced, want %s with %d",
+				name, text, replaced, tc.want, tc.replaced)
+		}
 	}
 }
 

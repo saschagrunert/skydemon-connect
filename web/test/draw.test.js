@@ -1,0 +1,403 @@
+/**
+ * What the drawing says and works out of a flight, without a browser: how
+ * it looks, draw.browser.js tests.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { clockStep } from "../draw/clock.js";
+import {
+  atDistance,
+  atMinute,
+  blocks,
+  emptyAt,
+  lasts,
+  levelsOf,
+  lineOf,
+  phases,
+  samples,
+} from "../draw/flight.js";
+import { crosses, meets, spread } from "../draw/geometry.js";
+import {
+  differenceText,
+  sceneOf,
+  spokenChoice,
+  warningsOf,
+} from "../draw/scene.js";
+import { sentenceOf } from "../draw/sentence.js";
+import { between, shapeOf } from "../draw/shape.js";
+import {
+  aboutFeet,
+  altitudeText,
+  clock,
+  fuelText,
+  levelText,
+  plain,
+  pointText,
+  shortClock,
+} from "../draw/words.js";
+import { EXTREMES, FLIGHTS, flightOf } from "./flights.js";
+
+const ALL = { ...FLIGHTS, ...EXTREMES };
+const { vfr } = FLIGHTS;
+
+/** Every choice of every question of the flights whose aircraft is known. */
+const choices = Object.entries(ALL)
+  .filter(([, flight]) => flight.known)
+  .flatMap(([name, flight]) =>
+    flight.questions
+      .flatMap((question) => flight.choices(question, {}))
+      .map((choice) => [`${name}, ${choice.name}`, choice]),
+  );
+
+const sum = (list) => list.reduce((total, { fuel }) => total + fuel, 0);
+const near = (a, b, by = 1e-6) => Math.abs(a - b) <= by;
+
+/** The longest form of the sentence of a flight. */
+const sentence = (flight, question, picks = {}) =>
+  plain(sentenceOf(flight, sceneOf(flight, question, picks), picks)[0]);
+
+test("figures in words", () => {
+  assert.equal(fuelText(13.06, "L"), "13.1 L");
+  assert.equal(fuelText(1234, "lb"), "1,234.0 lb");
+  assert.equal(fuelText(3, "USG"), "3.0 gal");
+  assert.equal(fuelText(3, "IG"), "3.0 imp gal");
+  assert.equal(altitudeText(4500, "ft"), "4,500 ft");
+  assert.equal(altitudeText(9000, "FL"), "FL90");
+  assert.equal(aboutFeet(4099), "about 4,000 ft");
+  assert.equal(clock(99), "99 min");
+  assert.equal(clock(105), "1 h 45 min");
+  assert.equal(shortClock(604), "10 h 04");
+});
+
+test("points without a name", () => {
+  const said = (id) => pointText({ id, coded: false });
+  assert.deepEqual(["3", "Start", "End"].map(said), [
+    "point 3",
+    "the start",
+    "the end",
+  ]);
+  // One may really be called so.
+  assert.equal(pointText({ id: "3", coded: true }), "3");
+  assert.equal(pointText({ id: "End", coded: true }), "End");
+});
+
+test("each altitude is in the unit of its own leg", () => {
+  const { pick } = sceneOf(EXTREMES.mixed, "altitude", {});
+  assert.deepEqual(
+    [3500, 6500, 4500, 5000].map((ft) => levelText(pick, ft)),
+    ["3,500 ft", "FL65", "4,500 ft", "5,000 ft"],
+  );
+});
+
+test("the parts of a flight add up to what is shown", () => {
+  for (const [name, choice] of choices) {
+    assert.ok(near(sum(blocks(choice)), choice.trip), `${name}: the blocks`);
+    assert.ok(near(sum(phases(choice)), choice.trip), `${name}: the phases`);
+    const all = blocks(choice);
+    assert.equal(all[0].from, 0, name);
+    // One of a second or so is left out.
+    assert.ok(near(all[all.length - 1].to, lasts(choice), 0.03), name);
+  }
+  assert.deepEqual(phases(sceneOf(vfr, "altitude", {}).plan), [
+    { phase: "climb", fuel: 4.2 },
+    { phase: "cruise", fuel: 7.9 },
+    { phase: "descent", fuel: 1 },
+  ]);
+});
+
+test("a flight has a place at every minute and mile", () => {
+  for (const [name, choice] of choices) {
+    const end = lasts(choice);
+    const { nm, burned, ft } = atMinute(choice, end);
+    assert.ok(near(nm, choice.dist, 0.05), name);
+    assert.ok(near(burned, choice.trip, 0.051), name);
+    // Down to 1,000 ft above the field, but for an aircraft without a descent.
+    assert.ok(ft <= choice.elev[1] + 1010 || !choice.burns.descent, name);
+    assert.ok(near(atDistance(choice, choice.dist).min, end), name);
+    const line = lineOf(choice);
+    assert.ok(line.length <= choice.path.length, name);
+    assert.deepEqual(line[line.length - 1], [end, choice.path.at(-1)[1]]);
+    // As many places for each, or one couldn't move into the other.
+    assert.equal(samples(choice).length, 123, name);
+  }
+});
+
+test("the minute the tanks are empty", () => {
+  assert.equal(emptyAt(sceneOf(vfr, "altitude", {}).pick), null);
+  const { pick } = sceneOf(EXTREMES.short, "altitude", {});
+  assert.ok(near(emptyAt(pick), 29.45, 0.01));
+  assert.ok(near(atMinute(pick, emptyAt(pick)).burned, pick.usable));
+});
+
+test("the altitudes a flight stays at", () => {
+  const altitudes = (flight, picks = {}) =>
+    levelsOf(sceneOf(flight, "altitude", picks).pick).map(({ ft }) => ft);
+  assert.deepEqual(altitudes(vfr), [4500]);
+  assert.deepEqual(altitudes(FLIGHTS.steps), [1500, 2500, 4500, 5500, 3500]);
+  assert.deepEqual(altitudes(FLIGHTS.missing), [4500]);
+  assert.deepEqual(altitudes(FLIGHTS.short, { altitude: "5500" }), []);
+});
+
+test("the sentence says what follows from the figures", () => {
+  const { steps, long, short, two, many, missing } = FLIGHTS;
+  const cases = [
+    [vfr, "altitude", {}, "2,500 to 7,500 ft: 12.2 to 14.8 L, 41 to 43 min"],
+    [
+      vfr,
+      "altitude",
+      { altitude: "7500", power: "75 %" },
+      "7,500 ft at 75 %: 2.1 L more than planned, same time",
+    ],
+    [
+      vfr,
+      "route",
+      {},
+      "via SGB: 7 to 12 NM and 1.4 to 1.5 L less than the others",
+    ],
+    [
+      vfr,
+      "aircraft",
+      { aircraft: "D-EYYY", route: "via KOBLN", altitude: "3500" },
+      "D-EYYY via KOBLN at 3,500 ft: " +
+        "12 NM, 11.1 L and 8 min more than planned",
+    ],
+    [vfr, "aircraft", {}, "D-EXXX: 8.1 L and 1 min less than D-EYYY"],
+    [steps, "altitude", {}, "2,500 to 7,500 ft: 22.8 to 25.0 L, 79 min"],
+    [two, "route", {}, "via SGB: 12 NM and 1.4 L less than via KOBLN"],
+    [many, "aircraft", {}, "3 aircraft: 13.1 to 22.0 L, 41 to 42 min"],
+    [long, "altitude", {}, "Little difference: 1.0 L and 4 min at most"],
+    [
+      short,
+      "altitude",
+      {},
+      "4,500 and 5,500 ft: too high for 18 NM, about 4,000 ft at most",
+    ],
+    [missing, "altitude", {}, "Without its aircraft: no climb, times or fuel"],
+  ];
+  for (const [flight, question, picks, words] of cases) {
+    assert.equal(sentence(flight, question, picks), words);
+  }
+});
+
+test("altitudes with hardly a difference", () => {
+  const between = (levels, fuelUnit) => {
+    const routes = { direct: ["EDKB:A:0 EDFE:A:74", levels[0]] };
+    return sentence(flightOf({ levels, fuelUnit, routes }), "altitude");
+  };
+  assert.equal(between([4400, 4600]), "Little difference: 0.1 L, same time");
+  assert.equal(between([4500, 4600]), "No difference in time or fuel");
+  assert.equal(
+    between([9000, 9300], "USG"),
+    "Little difference: 1 min, same fuel",
+  );
+});
+
+test("a flight that can't be flown says so before all else", () => {
+  const { short, heavy, never } = EXTREMES;
+  assert.equal(
+    sentence(short, "altitude"),
+    "3.1 L short: empty after 29 min, 23 NM before EDFE",
+  );
+  // One that can be flown is compared again.
+  assert.match(
+    sentence(short, "aircraft", { aircraft: "D-EYYY" }),
+    /^D-EYYY: 8\.1 L and 1 min more than planned$/,
+  );
+  assert.equal(
+    sentence(heavy, "altitude"),
+    "11.1 L short: empty after 4 min, 12 kg over maximum",
+  );
+  assert.equal(
+    sentence(never, "altitude"),
+    "6,500 ft: too high for 18 NM, about 4,100 ft at most",
+  );
+});
+
+test("an altitude the flight doesn't get to is told with its reason", () => {
+  const { ceiling, hop } = EXTREMES;
+  assert.equal(
+    sentence(ceiling, "altitude"),
+    "5,500 and 6,500 ft: above the aircraft's ceiling, " +
+      "about 5,200 ft at most",
+  );
+  assert.equal(
+    sentence(ceiling, "altitude", { altitude: "6500" }),
+    "6,500 ft: above the aircraft's ceiling, about 5,200 ft at most",
+  );
+  assert.match(
+    sentence(hop, "altitude"),
+    /^9,500 ft: too high for such a short leg, about [\d,]+ ft at most$/,
+  );
+  // One with a reason of its own isn't told by another's.
+  const { list } = sceneOf(hop, "altitude", {});
+  assert.deepEqual(
+    list.map(({ limit }) => limit),
+    list.map(({ name }) => (name === "Steps" ? "leg" : null)),
+  );
+});
+
+test("a unit stands once behind altitudes of one unit alone", () => {
+  assert.match(sentence(FLIGHTS.ifr, "altitude"), /^FL50 to FL110: /);
+  assert.match(
+    sentence(EXTREMES.transition, "altitude"),
+    /^3,000 ft to FL90: /,
+  );
+});
+
+test("a flight with a lent aircraft is as planned by nobody", () => {
+  const { lent, lentOne } = EXTREMES;
+  assert.equal(
+    sentence(lent, "aircraft"),
+    "D-EXXX: 8.1 L and 1 min less than D-EYYY",
+  );
+  assert.equal(sentence(lentOne, "aircraft"), "D-EXXX: 13.1 L, 41 min");
+  const scene = sceneOf(lent, "aircraft", { aircraft: "D-EYYY" });
+  assert.deepEqual(
+    scene.list.map((one) => differenceText(scene, one, "L")),
+    ["", "+8.1 L"],
+  );
+  const [own, other] = scene.list.map((one) => spokenChoice(scene, one, "L"));
+  assert.doesNotMatch(own, /than|same|planned/);
+  assert.match(other, /, 21\.2 L, 8\.1 L more than D-EXXX, /);
+  assert.equal(
+    sentence(lent, "altitude", { altitude: "6500" }),
+    "6,500 ft: 1.1 L and 1 min more than 4,500 ft",
+  );
+});
+
+test("less than half an hour left is marked, in a choice as in a note", () => {
+  const spoken = (flight, question) => {
+    const scene = sceneOf(flight, question, {});
+    return scene.list.map((one) => spokenChoice(scene, one, flight.fuelUnit));
+  };
+  const marked = (flight, question) => {
+    const { list } = sceneOf(flight, question, {});
+    return list.map((one) => warningsOf(one, flight.fuelUnit, list)[0]);
+  };
+  const { barely, scarce } = EXTREMES;
+  assert.match(spoken(barely, "altitude")[2], /, planned, .*, 1 min left$/);
+  assert.deepEqual(marked(FLIGHTS.vfr, "altitude").filter(Boolean), []);
+  // The one that lasts for just that isn't.
+  assert.deepEqual(
+    marked(scarce, "altitude").map((words) => words && plain(words)),
+    [
+      undefined,
+      undefined,
+      "28 min left",
+      "27 min left",
+      "25 min left",
+      "22 min left",
+    ],
+  );
+});
+
+test("without any fuel at the takeoff, or without knowing of it", () => {
+  const { taxied, untold } = EXTREMES;
+  assert.equal(
+    sentence(taxied, "altitude"),
+    "15.1 L short: empty at the takeoff",
+  );
+  assert.equal(emptyAt(sceneOf(taxied, "altitude", {}).pick), 0);
+  const { pick } = sceneOf(untold, "altitude", {});
+  assert.equal(emptyAt(pick), null);
+  assert.equal(
+    sentence(untold, "altitude"),
+    "2,500 to 7,500 ft: 12.2 to 14.8 L, 41 to 43 min",
+  );
+});
+
+test("a screen reader hears a choice whole", () => {
+  const spoken = (flight, question) => {
+    const scene = sceneOf(flight, question, {});
+    return scene.list.map((one) => spokenChoice(scene, one, flight.fuelUnit));
+  };
+  assert.equal(
+    spoken(vfr, "altitude")[0],
+    "2,500 ft, 41 min, 12.2 L, 0.9 L less than planned",
+  );
+  assert.deepEqual(spoken(EXTREMES.heavy, "aircraft").slice(0, 2), [
+    "D-EXXX, planned, Diamond DA40D, 41 min, 13.1 L, 11.1 L short, " +
+      "12 kg over maximum",
+    "D-EYYY, Cessna 172, 42 min, 21.2 L, 8.1 L more than planned, " +
+      "88.8 L, 3 h 04 min left, 81 kg below maximum",
+  ]);
+  assert.equal(
+    spoken(FLIGHTS.short, "altitude")[4],
+    "5,500 ft, 12 min, 4.7 L, too high for 18 NM, about 4,000 ft at most",
+  );
+  assert.equal(spoken(FLIGHTS.missing, "altitude")[2], "4,500 ft, planned");
+});
+
+test("differences are of the figures shown", () => {
+  for (const [name, flight] of Object.entries(ALL)) {
+    for (const question of flight.known ? flight.questions : []) {
+      const scene = sceneOf(flight, question, {});
+      if (scene.plan.reached) {
+        assert.equal(differenceText(scene, scene.plan, flight.fuelUnit), "");
+      }
+      const others = scene.list.filter(
+        (one) => one.reached && one !== scene.plan,
+      );
+      for (const choice of others) {
+        const [, sign, figure] = differenceText(
+          scene,
+          choice,
+          flight.fuelUnit,
+        ).match(/^([+−±])([\d.]+) /);
+        const more = Number(figure) * (sign === "−" ? -1 : 1);
+        assert.ok(near(scene.plan.trip + more, choice.trip), name);
+      }
+    }
+  }
+});
+
+test("the clock has few figures, however long the flight", () => {
+  for (const span of [4, 11, 41, 99, 101, 149, 260, 480]) {
+    const figures = span / clockStep({ form: "rows", span });
+    assert.ok(figures >= 1.6 && figures <= 10, `${span} min: ${figures}`);
+  }
+  assert.equal(clockStep({ form: "blank", span: 74 }), 20);
+});
+
+test("lines and boxes that touch", () => {
+  const box = { left: 10, top: 10, right: 20, bottom: 20 };
+  const line = (x1, y1, x2, y2) => crosses({ x1, y1, x2, y2 }, box);
+  assert.ok(line(0, 15, 30, 15));
+  assert.ok(line(0, 0, 30, 30));
+  assert.ok(line(12, 12, 13, 13), "within it");
+  assert.ok(!line(0, 5, 30, 5));
+  assert.ok(!line(0, 12, 12, 0), "past its corner");
+  assert.ok(meets(box, { left: 19, top: 19, right: 30, bottom: 30 }));
+  assert.ok(!meets(box, { left: 21, top: 10, right: 30, bottom: 20 }));
+});
+
+test("names spread along the clock keep apart and within it", () => {
+  const names = [
+    { x: 5, half: 10 },
+    { x: 8, half: 10 },
+    { x: 95, half: 10 },
+  ];
+  spread(names, 4, 0, 100);
+  const [a, b, c] = names;
+  assert.ok(a.x - a.half >= -1e-6 && c.x + c.half <= 100 + 1e-6);
+  assert.ok(b.x - a.x >= 23.9 && c.x - b.x >= 23.9);
+});
+
+test("half the way to another pick a line is halfway there in all", () => {
+  const { barely } = EXTREMES;
+  const all = barely.choices("altitude", {});
+  // The clock of the second one is twice as wide.
+  const from = shapeOf({ scaleX: 10 }, all[0]);
+  const to = shapeOf({ scaleX: 20 }, all[all.length - 1]);
+  const half = between(from, to, 0.5);
+  /** @type {(a: number, b: number) => number} */
+  const middle = (a, b) => (a * 10 + b * 20) / 2 / 20;
+  assert.equal(half.end, middle(from.end, to.end));
+  assert.equal(half.dry, middle(from.dry, to.dry));
+  assert.notEqual(half.dry, half.end);
+  assert.deepEqual(half.line.at(-1), [
+    middle(from.line.at(-1)[0], to.line.at(-1)[0]),
+    (from.line.at(-1)[1] + to.line.at(-1)[1]) / 2,
+  ]);
+  assert.equal(half.strip[0].to, middle(from.strip[0].to, to.strip[0].to));
+});

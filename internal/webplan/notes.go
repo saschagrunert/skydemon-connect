@@ -80,10 +80,12 @@ func ageNote(plan *simbrief.Plan, now time.Time, add adder) {
 }
 
 // powerNote tells of a route planned with a power its own aircraft doesn't
-// have, as long as it is flown with the one taken for that.
+// have, nor one of the same percentage, as long as it is flown with the one
+// taken for that.
 func powerNote(picked *pick, add adder) {
 	profile, taken := picked.Route.Route.CruiseProfile, picked.Cruise.Name
-	if profile == "" || profile == taken || !picked.ownCraft() || !picked.ownPower() {
+	if profile == "" || indexOf(profiles(picked.Craft.Plane), profile) >= 0 ||
+		!picked.ownCraft() || !picked.ownPower() {
 		return
 	}
 

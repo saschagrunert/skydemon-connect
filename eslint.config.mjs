@@ -1,8 +1,8 @@
 // ESLint's configuration for the plugin's JavaScript, its tests and its
-// simulated flights, see make lint-js. ESLint, of tools/js, is installed
-// outside the checkout, where this can't import its packages, so it
-// imports nothing: the rules are those of eslint:recommended, by name,
-// and a few more the code follows.
+// simulated flights, and for the planner's page, see make lint-js. ESLint,
+// of tools/js, is installed outside the checkout, where this can't import
+// its packages, so it imports nothing: the rules are those of
+// eslint:recommended, by name, and a few more the code follows.
 const rules = {
   // eslint:recommended
   "constructor-super": "error",
@@ -174,6 +174,51 @@ const es2017 = {
 const readonly = (...names) =>
   Object.fromEntries(names.map((name) => [name, "readonly"]));
 
+/** What the planner's page uses of a browser, and Go's part of it. */
+const pageGlobals = readonly(
+  "AbortController",
+  "AbortSignal",
+  "Blob",
+  "CSS",
+  "CSSMediaRule",
+  "DOMException",
+  "DecompressionStream",
+  "Element",
+  "File",
+  "Go",
+  "HTMLElement",
+  "IntersectionObserver",
+  "ResizeObserver",
+  "Response",
+  "SVGElement",
+  "URL",
+  "URLSearchParams",
+  "WebAssembly",
+  "addEventListener",
+  "atob",
+  "btoa",
+  "cancelAnimationFrame",
+  "clearTimeout",
+  "console",
+  "document",
+  "fetch",
+  "getComputedStyle",
+  "history",
+  "indexedDB",
+  "innerHeight",
+  "innerWidth",
+  "localStorage",
+  "location",
+  "matchMedia",
+  "navigator",
+  "performance",
+  "removeEventListener",
+  "requestAnimationFrame",
+  "sessionStorage",
+  "setTimeout",
+  "window",
+);
+
 export default [
   {
     // The fragments the scripts are made of, see
@@ -302,6 +347,38 @@ export default [
     rules,
   },
   {
+    // The planner's page, modules of any browser of the last years: of
+    // ES2022, whose newer functions tsc refuses, see web/tsconfig.json.
+    files: ["web/**/*.js"],
+    ignores: ["web/test/**"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: pageGlobals,
+    },
+    rules: {
+      ...rules,
+      // Just above the longest.
+      "max-lines-per-function": [
+        "error",
+        { max: 80, skipBlankLines: true, skipComments: true },
+      ],
+    },
+  },
+  {
+    // Its tests, which node runs, and the functions they run in the page.
+    files: ["web/test/**/*.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: {
+        ...pageGlobals,
+        ...readonly("Buffer", "DataTransfer", "DragEvent", "process"),
+      },
+    },
+    rules,
+  },
+  {
     // The tests of the planner's Go part, which node runs, see make
     // test-wasm.
     files: ["cmd/web/jstest/**/*.js"],
@@ -309,6 +386,7 @@ export default [
       ecmaVersion: "latest",
       sourceType: "commonjs",
       globals: readonly(
+        "Buffer",
         "TextEncoder",
         "URL",
         "WebAssembly",

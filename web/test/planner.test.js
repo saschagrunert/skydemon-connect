@@ -1,0 +1,129 @@
+/**
+ * The Go part's calls, see page/planner.js, and what is made of picks, see
+ * page/picks.js: with a stand-in for the Go part.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { markOf, pickFor, picksOf, samePicks } from "../page/picks.js";
+import { CallError, Planner } from "../page/planner.js";
+
+const PLANNED = { altitude: "4500", power: "65", route: "r1", aircraft: "a1" };
+const flight = (id, planned = PLANNED) => ({ id, planned, title: id });
+
+/** A Go part that answers each call by give, and notes what it was asked. */
+function goPart(give = () => ({ choices: [] })) {
+  const asked = [];
+  return {
+    asked,
+    call(name, arg, bytes) {
+      asked.push([name, JSON.parse(arg), bytes]);
+      const { file, ...answer } = give(name, JSON.parse(arg));
+      return { json: JSON.stringify(answer), bytes: file };
+    },
+  };
+}
+
+test("a call has its argument and its file, and so has the answer", () => {
+  const go = goPart(() => ({
+    name: "a.flightplan",
+    file: new Uint8Array([7]),
+  }));
+  const planner = new Planner(go);
+  const bytes = new Uint8Array([1, 2]);
+  const made = planner.make("open", { name: "x" }, bytes);
+  assert.deepEqual(go.asked, [["open", { name: "x" }, bytes]]);
+  assert.deepEqual(made.answer, { name: "a.flightplan" });
+  assert.deepEqual([...made.bytes], [7]);
+});
+
+test("a call that fails says why", () => {
+  const error = { code: "damaged", detail: "no end", max: null };
+  const planner = new Planner(goPart(() => ({ error })));
+  assert.throws(
+    () => planner.ask("list", {}),
+    (thrown) =>
+      thrown instanceof CallError &&
+      thrown.problem.code === "damaged" &&
+      thrown.message === "damaged: no end",
+  );
+});
+
+test("the choices of the same picks are asked for once", () => {
+  const go = goPart(() => ({ choices: [{ id: "4500" }] }));
+  const planner = new Planner(go);
+  const first = planner.choices(flight("f"), "altitude", {});
+  // Its own pick doesn't matter, nor whether what is planned is said.
+  for (const picks of [{ altitude: "6500" }, { power: "65" }]) {
+    assert.equal(planner.choices(flight("f"), "altitude", picks), first);
+  }
+  assert.equal(go.asked.length, 1);
+
+  planner.choices(flight("f"), "altitude", { power: "75" });
+  planner.choices(flight("f"), "power", {});
+  planner.choices(flight("g"), "altitude", {});
+  assert.equal(go.asked.length, 4);
+});
+
+test("choices are asked for anew once other files are open", () => {
+  const go = goPart(() => ({ choices: [] }));
+  const planner = new Planner(go);
+  planner.choices(flight("f"), "altitude", {});
+  planner.ask("list", {});
+  planner.choices(flight("f"), "altitude", {});
+  assert.equal(go.asked.length, 2);
+  planner.ask("open", { name: "x" }, new Uint8Array());
+  planner.choices(flight("f"), "altitude", {});
+  assert.equal(go.asked.length, 4);
+});
+
+/** What pickFor needs of the page. */
+function pageOf(flights, trips = []) {
+  const states = {};
+  return {
+    state: { list: { flights, trips } },
+    flightState: (id) => (states[id] ??= { picks: {} }),
+  };
+}
+
+test("what is as planned is no pick", () => {
+  const app = pageOf([flight("f")]);
+  pickFor(app, "f", "altitude", "6500");
+  assert.deepEqual(app.flightState("f").picks, { altitude: "6500" });
+  pickFor(app, "f", "altitude", "4500");
+  assert.deepEqual(app.flightState("f").picks, {});
+});
+
+test("another aircraft flies the whole trip, another altitude one flight", () => {
+  const app = pageOf(
+    [flight("f"), flight("g", { ...PLANNED, aircraft: "a2" }), flight("h")],
+    [{ flights: ["f", "g"] }],
+  );
+  pickFor(app, "f", "aircraft", "a2");
+  pickFor(app, "f", "altitude", "6500");
+  assert.deepEqual(app.flightState("f").picks, {
+    aircraft: "a2",
+    altitude: "6500",
+  });
+  // It is planned in that one anyway.
+  assert.deepEqual(app.flightState("g").picks, {});
+  assert.deepEqual(app.flightState("h").picks, {});
+});
+
+test("a flight for the simulator only is told from the pilot's own", () => {
+  const mark = (simulatorOnly, source) =>
+    markOf({ simulatorOnly, routes: [{ source }] });
+  assert.equal(mark(false, "skydemon"), "");
+  assert.equal(mark(true, "simbrief"), " SimBrief");
+  // SkyDemon's file of such a plan, opened again.
+  assert.equal(mark(true, "skydemon"), " sim only");
+});
+
+test("picks are the same whichever way they are said", () => {
+  const picks = picksOf({
+    changed: ["altitude"],
+    picks: { ...PLANNED, altitude: "6500" },
+  });
+  assert.deepEqual(picks, { altitude: "6500" });
+  assert.ok(samePicks(picks, { altitude: "6500", power: undefined }));
+  assert.ok(!samePicks(picks, {}));
+});

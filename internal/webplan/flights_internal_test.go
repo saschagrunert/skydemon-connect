@@ -319,7 +319,7 @@ func TestAircraftOfRoute(t *testing.T) {
 
 	expect("kept", AircraftFromKept, "1")
 
-	file := testOpen(t, p, "a.aircraft", []byte(version("3")))
+	testOpen(t, p, "a.aircraft", []byte(version("3")))
 
 	expect("of its file", AircraftFromFile, "3")
 
@@ -327,16 +327,15 @@ func TestAircraftOfRoute(t *testing.T) {
 
 	expect("of its newer file", AircraftFromFile, "4")
 
-	// Each version is in the list, but the flight has one of them.
-	if n := len(p.listing().Aircraft); n != 4 || len(p.flights[0].Crafts) != 1 {
+	// Each version still open or kept is in the list, but the flight has one of
+	// them.
+	if n := len(p.listing().Aircraft); n != 3 || len(p.flights[0].Crafts) != 1 {
 		t.Errorf("%d aircraft, %d of the flight", n, len(p.flights[0].Crafts))
 	}
 
-	for _, f := range []*opened{newer, file} {
-		_, err = p.closeFile(FileArg{File: f.Head.ID})
-		if err != nil {
-			t.Fatal(err)
-		}
+	_, err = p.closeFile(FileArg{File: newer.Head.ID})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	expect("kept", AircraftFromKept, "1")

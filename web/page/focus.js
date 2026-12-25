@@ -1,0 +1,126 @@
+/**
+ * Keeps the reader's place while the page makes its elements anew.
+ */
+
+/**
+ * Has change make elements anew, with the page scrolled to where it was
+ * and the focus back on the element that stands in the same one's place,
+ * or else on what comes next. A drawing that stays, as with every pick,
+ * stays under the finger too, however many lines come or go above it, but
+ * for a notice: that is to be seen.
+ *
+ * @param {() => void} change
+ */
+export function keepingPlace(change) {
+  const { scrollX, scrollY } = window;
+  const { activeElement: before } = document;
+  const drawing = document.querySelector(".hero");
+  const [above, notice] = [topOf(drawing), noticeHeight()];
+  change();
+  const stays = drawing?.isConnected && noticeHeight() === notice;
+  const moved = stays ? topOf(drawing) - above : 0;
+  if (moved !== 0 || window.scrollY !== scrollY) {
+    window.scrollTo(scrollX, scrollY + moved);
+  }
+  if (!before || before === document.body || !isLost()) {
+    return;
+  }
+  for (const selector of [placeOf(before), nextOf(before), "dialog[open]"]) {
+    if (focusOn(selector)) {
+      return;
+    }
+  }
+  focusTitle();
+}
+
+/**
+ * Has a page that was gone to start at its headline, as one that is loaded
+ * starts at its top: a screen reader reads it, and the keys go on from it.
+ */
+export function focusTitle() {
+  const title = document.querySelector("#main h1");
+  if (title instanceof HTMLElement) {
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+  }
+}
+
+/**
+ * Has what the keys come to stand clear of the bar at the foot: Safari
+ * heeds scroll-padding, see style.css, only where it is told to scroll.
+ */
+export function watchKeys() {
+  document.addEventListener("focusin", ({ target }) => {
+    // Not for a finger, or the page moves under it before its click, nor
+    // for a page's headline, see focusTitle: go and Back scroll by themselves.
+    if (target instanceof Element && target.matches(":focus-visible:not(h1)")) {
+      target.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+/**
+ * How far down the page an element begins, px.
+ *
+ * @param {Element | null} element
+ */
+const topOf = (element) =>
+  element ? element.getBoundingClientRect().top + window.scrollY : 0;
+
+const noticeHeight = () =>
+  document.querySelector("#main .heard")?.clientHeight ?? 0;
+
+/** Whether nothing has the focus. */
+const isLost = () =>
+  document.activeElement === null || document.activeElement === document.body;
+
+/**
+ * Gives the focus to the one element of a selector that is shown: the bar
+ * and the right column have the same buttons. It says whether there is one.
+ *
+ * @param {string} selector "" for none
+ */
+function focusOn(selector) {
+  const all = selector ? document.querySelectorAll(selector) : [];
+  for (const found of all) {
+    if (found.getClientRects().length > 0) {
+      /** @type {HTMLElement | SVGElement} */ (found).focus({
+        preventScroll: true,
+      });
+      return !isLost();
+    }
+  }
+  return false;
+}
+
+/**
+ * The selector of what takes the place of an element: that of the same
+ * data-do, id, or name and value.
+ *
+ * @param {Element} element
+ */
+function placeOf(element) {
+  const act = element.getAttribute("data-do");
+  if (act) {
+    return `[data-do="${CSS.escape(act)}"]`;
+  }
+  if (element.id) {
+    return "#" + CSS.escape(element.id);
+  }
+  const name = element.getAttribute("name");
+  const value = element.getAttribute("value");
+  return name && value !== null
+    ? `[name="${CSS.escape(name)}"][value="${CSS.escape(value)}"]`
+    : "";
+}
+
+/**
+ * The selector of what to go on with after what a button did that is gone
+ * by that, where it isn't the page's headline.
+ *
+ * @param {Element} button
+ */
+const nextOf = (button) =>
+  button.getAttribute("data-do") === "undo"
+    ? '.hero .fd-option[aria-checked="true"]'
+    : "";

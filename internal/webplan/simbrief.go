@@ -50,14 +50,28 @@ func (p *Planner) simbriefAnswer(arg SimBriefAnswerArg, data []byte) (Opened, er
 // bring all of it into the page's binary.
 const http200 = 200
 
-// simbriefPlan is the plan of SimBrief's JSON, as answered or saved as a
-// file: for openData too. An error is a problemError.
+// savedPlan is the plan of an answer of SimBrief's in any of the forms a
+// file may have it, see answerJSON. An error is a problemError.
+func savedPlan(data []byte) (*simbrief.Plan, error) {
+	text, err := answerJSON(data)
+	if err != nil {
+		return nil, problem(ProblemSimBriefAnswer, err.Error())
+	}
+
+	return simbriefPlan(text)
+}
+
+// simbriefPlan is the plan of SimBrief's JSON. An error is a problemError.
 func simbriefPlan(data []byte) (*simbrief.Plan, error) {
 	if len(data) > simbrief.MaxAnswer {
 		err, most := problem(ProblemTooLarge, "a SimBrief plan"), simbrief.MaxAnswer
 		err.Max = &most
 
 		return nil, err
+	}
+
+	if tooDeep(data) {
+		return nil, problem(ProblemSimBriefAnswer, errTooDeep.Error())
 	}
 
 	plan, err := simbrief.DecodePlan(data)

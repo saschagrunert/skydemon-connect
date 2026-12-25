@@ -1,0 +1,253 @@
+// What the modules of the page hand each other, see ../app.js. What they
+// get of the Go part is of ../planner.d.ts.
+
+import type {
+  Flight,
+  Listing,
+  Opened,
+  PartialPicks,
+  Problem,
+  Question,
+} from "../planner.d.ts";
+import type { Child } from "./dom.js";
+import type { Planner } from "./planner.js";
+import type { StoredFile } from "./store.js";
+
+/** The pages, each with its address: "", "#plan" and "#aircraft". */
+export type PageName = "start" | "plan" | "aircraft";
+
+/**
+ * The page's state: what is shown is made of it alone. Change it by the
+ * functions of App, or here and call draw.
+ */
+export interface State {
+  page: PageName;
+  /** All that is open and kept, as the Go part said last. */
+  list: Listing;
+  /** Flight.id of the flight on the plan page, "" for none. */
+  flight: string;
+  /** What the pilot did with a flight, by Flight.id, see App.flightState. */
+  flights: Record<string, FlightState>;
+  /** Aircraft.id shown on the aircraft page, "" for none picked yet. */
+  aircraft: string;
+  /** What there is to say of what was done, above the page until closed. */
+  notice: Notice | null;
+  /** What the page waits for, one quiet line, "" for nothing. */
+  busy: string;
+  /** How many of it are done, e.g. files opened, 0 for not said. */
+  done: number;
+  /** Whether the example is open, instead of the pilot's own files. */
+  example: boolean;
+  /** Whether this browser keeps aircraft: false once it refused one. */
+  keeps: boolean;
+}
+
+/** What the pilot did with a flight. */
+export interface FlightState {
+  /** The question the drawing shows, null for its first. */
+  question: Question | null;
+  /** What is picked otherwise than planned, nothing else. */
+  picks: PartialPicks;
+  /** When it was opened in SimBrief last, null if not. */
+  simbrief: Done | null;
+  /** The file for SkyDemon made of it last, null for none. */
+  skydemon: Done | null;
+}
+
+/** A hand-over, for the button's place to say it. */
+export interface Done {
+  how: "opened" | "shared" | "saved";
+  at: number;
+  /** What was picked then: with other picks it is a hand-over still to do. */
+  picks: PartialPicks;
+  /** The file's name, "" for none. */
+  name: string;
+  /** Whether SkyDemon got the aircraft with it, true for a link. */
+  whole: boolean;
+}
+
+/** What went wrong, or what to know, and the ways on. */
+export interface Notice {
+  /** Whether nothing went wrong: then it isn't marked in amber. */
+  isFine?: boolean;
+  /** One line for each, e.g. of a file that can't be read. */
+  lines: Child[];
+  /** What to do about it, "" for nothing. */
+  more: string;
+  /** Beside "Close". */
+  ways: Way[];
+}
+
+export interface Way {
+  label: string;
+  act(): void;
+}
+
+/** How much room there is, and what the device can do. */
+export interface Room {
+  /** From 45em on: an upright tablet. */
+  readonly tablet: boolean;
+  /** From 64em on: a tablet on its side, or a PC: two columns, no bar. */
+  readonly big: boolean;
+  /** From 85em on: a PC with room for one more column of words. */
+  readonly roomy: boolean;
+  /** Whether a finger points: then it is "tap", not "click". */
+  readonly touch: boolean;
+}
+
+/** A page as its module makes it, for app.js to show. */
+export interface View {
+  /** For the browser's tab, "" for the page's own title. */
+  title: string;
+  /**
+   * Where what is shown is from, e.g. "3 SkyDemon routes": in the header
+   * of a small screen, beside "Open another". "" for the page's name.
+   */
+  from: string;
+  /** What the main part holds. */
+  readonly main: Child[];
+  /**
+   * The buttons at the foot of a small screen, above the tabs. A big one
+   * has no bar: there the page has them in its right column itself. It is
+   * read with each draw, so make them there where they change.
+   */
+  readonly acts: Child[];
+  /** Called once it stands in the page, e.g. to measure. */
+  shown?(): void;
+  /**
+   * Shows what changed in the state without making all anew. It returns
+   * false where it can't, then the page is made again.
+   */
+  update?(): boolean;
+  /** Called before it goes. */
+  gone?(): void;
+}
+
+/** What each module gets: the state, and what it can do with it. */
+export interface App {
+  readonly state: State;
+  readonly room: Room;
+  /** The Go part, null until it runs. */
+  readonly planner: Planner | null;
+  /**
+   * The Go part once it runs, with all open again that this tab had. It
+   * fails where that can't be loaded, which the page then says itself.
+   */
+  ready(): Promise<Planner>;
+  /** The Go part with the pilot's own files, once it runs: an example is
+   * closed, the kept aircraft are there. Before anything of theirs. */
+  own(): Promise<Planner>;
+
+  /**
+   * Goes to a page, from its top: a step the browser's Back undoes.
+   * Without a flight the plan is the start page.
+   */
+  go(page: PageName, change?: Partial<State>): void;
+  /**
+   * Shows the state after a change, where the page is scrolled to and with
+   * the focus where it was. It also remembers the state for a reload.
+   */
+  draw(): void;
+  /** Takes what the Go part said is open and kept, and draws. */
+  take(list: Listing): void;
+  /**
+   * The same without drawing: what was picked goes along, see carry.js,
+   * which says what it returns.
+   */
+  relist(list: Listing, replaced?: FilesOpened["replaced"]): string;
+  /**
+   * Opens files beside the pilot's own, also SimBrief's answer, see
+   * Session.open: showOpened of files.js then shows what they are.
+   */
+  open(sources: Source[], step?: (done: number) => void): Promise<Opening>;
+  /** Shows what the page waits for, and how much is done: see State. */
+  wait(busy: string, done?: number): void;
+  /** What the pilot did with a flight, made if new. */
+  flightState(flight: string): FlightState;
+  /** Picks an answer of a question for the flight shown, see pickFor. */
+  pick(question: Question, id: string): void;
+
+  /**
+   * Lets the pilot pick files, and opens them. In a tap only. forFlight
+   * says that they are for the flight shown, e.g. its aircraft.
+   */
+  pickFiles(forFlight?: boolean): void;
+  /**
+   * What to say where the names of places can't be loaded, null for no
+   * error: see Opening.nameless.
+   */
+  nameless(error: unknown): Notice | null;
+  /** Closes files by OpenFile.id, and gives what is open then. */
+  close(files: string[]): Listing;
+  /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */
+  storedName(id: string): string;
+  setStored(id: string, name: string): void;
+  /**
+   * Hands a file over, in a tap only: to the share sheet, or by a download,
+   * also where the browser said it could share it and then doesn't. It
+   * returns how it went, "" for not at all: the pilot closed the sheet, or
+   * it is still open of a tap before.
+   */
+  hand(
+    name: string,
+    bytes: Uint8Array,
+    how: "shared" | "saved",
+  ): Promise<"shared" | "saved" | "">;
+  /**
+   * Whether this device has a share sheet that takes a file of the name,
+   * and a finger for it: only then "Open in SkyDemon" is offered.
+   */
+  shares(name: string): boolean;
+
+  /**
+   * Opens a sheet over the page, or shows it anew: make is called again
+   * with each draw while it is open. Escape, "Close" and a tap beside it
+   * close it, after which closed is called, but not after closeSheet.
+   */
+  sheet(label: string, make: () => Child, closed?: () => void): void;
+  closeSheet(): void;
+}
+
+/** A file to open, see Session.open. */
+export interface Source {
+  /** Its name, "" for SimBrief's answer. */
+  name: string;
+  size: number;
+  /** Gives the content, and fails where the device doesn't have it. */
+  read(): Promise<Uint8Array>;
+  /** How the Go part opens it, as a file if not said. */
+  open?(planner: Planner, bytes: Uint8Array, name: string): Opened;
+}
+
+/** What became of files opened, see Session.open. */
+export interface FilesOpened {
+  opened: Opened[];
+  /**
+   * The versions of them that were open before, whose place they took, by
+   * OpenFile.id, each with its content.
+   */
+  replaced: { was: string; now: string; file: StoredFile }[];
+  /**
+   * Those that can't be, by their names: problem is null where the device
+   * doesn't give the content.
+   */
+  wrong: { name: string; problem: Problem | null }[];
+  /**
+   * Why the airports' names and elevations aren't there, null where they
+   * are, or may still come.
+   */
+  nameless: unknown;
+  /** What the pilot had open and kept before, and has now. */
+  before: Listing;
+  list: Listing;
+}
+
+/** The same for the page, see App.open. */
+export interface Opening extends FilesOpened {
+  /** The flight shown before, as it was, null for none. */
+  shown: Flight | null;
+  /**
+   * The aircraft picked for it, where that can't fly it any more, else "".
+   */
+  lost: string;
+}

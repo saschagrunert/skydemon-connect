@@ -1,5 +1,5 @@
-list.aircraft[0] {"file":"f#1","flies":true,"id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
-list.aircraft[1] {"file":"f#3","flies":true,"id":"a#4","kept":"no","name":"Cessna 172","registration":"D-EYYY","simulatorOnly":false,"type":"C172"}
+list.aircraft[0] {"file":"f#1","id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
+list.aircraft[1] {"file":"f#3","id":"a#4","kept":"no","name":"Cessna 172","registration":"D-EYYY","simulatorOnly":false,"type":"C172"}
 list.files[0].aircraft "a#2"
 list.files[0].flights ["tf#1.1"]
 list.files[0].generated null
@@ -55,10 +55,11 @@ list.files[6].name ""
 list.files[6].routes 1
 list.files[6].simulatorOnly true
 list.files[6].skipped []
-list.flights[0].from {"coded":true,"elevationFt":197,"id":"EDKB","name":"Bonn-Hangelar"}
+list.flights[0].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar"}
 list.flights[0].fuelUnit "L"
 list.flights[0].id "tf#1.1"
 list.flights[0].known true
+list.flights[0].otherPower false
 list.flights[0].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
 list.flights[0].questions ["altitude","power","route","aircraft"]
 list.flights[0].routes[0].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
@@ -96,13 +97,14 @@ list.flights[0].routes[2].source "skydemon"
 list.flights[0].routes[2].via "GIESN"
 list.flights[0].simulatorOnly false
 list.flights[0].title "EDKB-EDFE"
-list.flights[0].to {"coded":true,"elevationFt":384,"id":"EDFE","name":"Frankfurt-Egelsbach"}
+list.flights[0].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach"}
 list.flights[0].unit "ft"
 list.flights[0].unknown null
-list.flights[1].from {"coded":true,"elevationFt":384,"id":"EDFE","name":"Frankfurt-Egelsbach"}
+list.flights[1].from {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach"}
 list.flights[1].fuelUnit "L"
 list.flights[1].id "tf#7.1"
 list.flights[1].known true
+list.flights[1].otherPower false
 list.flights[1].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#7.1"}
 list.flights[1].questions ["altitude","power","aircraft"]
 list.flights[1].routes[0].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
@@ -118,17 +120,18 @@ list.flights[1].routes[0].source "skydemon"
 list.flights[1].routes[0].via "SGB"
 list.flights[1].simulatorOnly false
 list.flights[1].title "EDFE-EDKB"
-list.flights[1].to {"coded":true,"elevationFt":197,"id":"EDKB","name":"Bonn-Hangelar"}
+list.flights[1].to {"coded":true,"id":"EDKB","name":"Bonn-Hangelar"}
 list.flights[1].unit "ft"
 list.flights[1].unknown null
-list.flights[2].from {"coded":true,"elevationFt":197,"id":"EDKB","name":"Bonn-Hangelar"}
+list.flights[2].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar"}
 list.flights[2].fuelUnit "L"
 list.flights[2].id "ts#8.1"
 list.flights[2].known true
+list.flights[2].otherPower false
 list.flights[2].planned {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
 list.flights[2].questions ["altitude","power","aircraft"]
 list.flights[2].routes[0].aircraft {"from":"file","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
-list.flights[2].routes[0].alternate {"coded":true,"elevationFt":null,"id":"EDFM","name":""}
+list.flights[2].routes[0].alternate {"coded":true,"id":"EDFM","name":""}
 list.flights[2].routes[0].file "s#8"
 list.flights[2].routes[0].id "s#8.1"
 list.flights[2].routes[0].nm 73.8
@@ -140,17 +143,18 @@ list.flights[2].routes[0].source "simbrief"
 list.flights[2].routes[0].via "SGB"
 list.flights[2].simulatorOnly true
 list.flights[2].title "EDKB-EDFE"
-list.flights[2].to {"coded":true,"elevationFt":384,"id":"EDFE","name":"Frankfurt-Egelsbach"}
+list.flights[2].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach"}
 list.flights[2].unit "ft"
 list.flights[2].unknown null
-list.flights[3].from {"coded":true,"elevationFt":null,"id":"KAAA","name":""}
+list.flights[3].from {"coded":true,"id":"KAAA","name":""}
 list.flights[3].fuelUnit "L"
 list.flights[3].id "ts#9.1"
 list.flights[3].known false
+list.flights[3].otherPower false
 list.flights[3].planned {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
 list.flights[3].questions ["altitude","aircraft"]
 list.flights[3].routes[0].aircraft {"from":null,"id":null,"name":"","registration":"N123AB"}
-list.flights[3].routes[0].alternate {"coded":true,"elevationFt":null,"id":"KCCC","name":""}
+list.flights[3].routes[0].alternate {"coded":true,"id":"KCCC","name":""}
 list.flights[3].routes[0].file "s#9"
 list.flights[3].routes[0].id "s#9.1"
 list.flights[3].routes[0].nm 205.7
@@ -162,9 +166,10 @@ list.flights[3].routes[0].source "simbrief"
 list.flights[3].routes[0].via "CHRLY"
 list.flights[3].simulatorOnly true
 list.flights[3].title "KAAA-KBBB"
-list.flights[3].to {"coded":true,"elevationFt":null,"id":"KBBB","name":""}
+list.flights[3].to {"coded":true,"id":"KBBB","name":""}
 list.flights[3].unit "FL"
 list.flights[3].unknown "missing"
+list.towns false
 list.trips[0].flights ["tf#1.1","tf#7.1"]
 list.trips[0].id "j#10"
 
@@ -188,11 +193,11 @@ choices.choices[0].path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"d
 choices.choices[0].plain false
 choices.choices[0].plan true
 choices.choices[0].planned true
-choices.choices[0].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-choices.choices[0].points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","nm":7}
-choices.choices[0].points[2] {"coded":true,"id":"SGB","kind":"Radio aid","nm":31}
-choices.choices[0].points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","nm":68}
-choices.choices[0].points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":74}
+choices.choices[0].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+choices.choices[0].points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","leg":7,"nm":7}
+choices.choices[0].points[2] {"coded":true,"id":"SGB","kind":"Radio aid","leg":24,"nm":31}
+choices.choices[0].points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68}
+choices.choices[0].points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74}
 choices.choices[0].reached true
 choices.choices[0].short "via SGB"
 choices.choices[0].sub ["74 NM, at 4,500 ft","74 NM, at 4,500 ft","74 NM, 4,500 ft","74 NM"]
@@ -220,12 +225,12 @@ choices.choices[1].path [30,[0,197,0,0,"climb"],[85.9999,1384,47.7288,14.4722,"d
 choices.choices[1].plain false
 choices.choices[1].plan false
 choices.choices[1].planned false
-choices.choices[1].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-choices.choices[1].points[1] {"coded":true,"id":"RHEIN","kind":"Reporting point","nm":9}
-choices.choices[1].points[2] {"coded":true,"id":"KOBLN","kind":"Radio aid","nm":31}
-choices.choices[1].points[3] {"coded":true,"id":"BINGN","kind":"Reporting point","nm":62}
-choices.choices[1].points[4] {"coded":true,"id":"NOVEM","kind":"Reporting point","nm":80}
-choices.choices[1].points[5] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":86}
+choices.choices[1].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+choices.choices[1].points[1] {"coded":true,"id":"RHEIN","kind":"Reporting point","leg":9,"nm":9}
+choices.choices[1].points[2] {"coded":true,"id":"KOBLN","kind":"Radio aid","leg":22,"nm":31}
+choices.choices[1].points[3] {"coded":true,"id":"BINGN","kind":"Reporting point","leg":31,"nm":62}
+choices.choices[1].points[4] {"coded":true,"id":"NOVEM","kind":"Reporting point","leg":18,"nm":80}
+choices.choices[1].points[5] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":86}
 choices.choices[1].reached true
 choices.choices[1].short "via KOBLN"
 choices.choices[1].sub ["86 NM, up to 3,500 ft","86 NM, to 3,500 ft","86 NM, 3,500 ft","86 NM"]
@@ -253,12 +258,12 @@ choices.choices[2].path [48,[0,197,0,0,"climb"],[80.9999,1384,45.4479,14.6382,"d
 choices.choices[2].plain false
 choices.choices[2].plan false
 choices.choices[2].planned false
-choices.choices[2].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-choices.choices[2].points[1] {"coded":true,"id":"SIEGN","kind":"Reporting point","nm":12}
-choices.choices[2].points[2] {"coded":true,"id":"WESTR","kind":"Waypoint","nm":37}
-choices.choices[2].points[3] {"coded":true,"id":"GIESN","kind":"Radio aid","nm":58}
-choices.choices[2].points[4] {"coded":true,"id":"SIERR","kind":"Reporting point","nm":74}
-choices.choices[2].points[5] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":81}
+choices.choices[2].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+choices.choices[2].points[1] {"coded":true,"id":"SIEGN","kind":"Reporting point","leg":12,"nm":12}
+choices.choices[2].points[2] {"coded":true,"id":"WESTR","kind":"Waypoint","leg":25,"nm":37}
+choices.choices[2].points[3] {"coded":true,"id":"GIESN","kind":"Radio aid","leg":21,"nm":58}
+choices.choices[2].points[4] {"coded":true,"id":"SIERR","kind":"Reporting point","leg":16,"nm":74}
+choices.choices[2].points[5] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":7,"nm":81}
 choices.choices[2].reached true
 choices.choices[2].short "via GIESN"
 choices.choices[2].sub ["81 NM, up to 5,500 ft","81 NM, to 5,500 ft","81 NM, 5,500 ft","81 NM"]
@@ -288,11 +293,11 @@ choices.choices[0].path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"d
 choices.choices[0].plain false
 choices.choices[0].plan true
 choices.choices[0].planned true
-choices.choices[0].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-choices.choices[0].points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","nm":7}
-choices.choices[0].points[2] {"coded":true,"id":"SGB","kind":"Radio aid","nm":31}
-choices.choices[0].points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","nm":68}
-choices.choices[0].points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":74}
+choices.choices[0].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+choices.choices[0].points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","leg":7,"nm":7}
+choices.choices[0].points[2] {"coded":true,"id":"SGB","kind":"Radio aid","leg":24,"nm":31}
+choices.choices[0].points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68}
+choices.choices[0].points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74}
 choices.choices[0].reached true
 choices.choices[0].short "D-EXXX"
 choices.choices[0].sub ["Diamond DA40D","DA40"]
@@ -321,11 +326,11 @@ choices.choices[1].path [32,[0,197,0,0,"climb"],[73.9999,1384,42.199,21.1943,"de
 choices.choices[1].plain false
 choices.choices[1].plan false
 choices.choices[1].planned false
-choices.choices[1].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-choices.choices[1].points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","nm":7}
-choices.choices[1].points[2] {"coded":true,"id":"SGB","kind":"Radio aid","nm":31}
-choices.choices[1].points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","nm":68}
-choices.choices[1].points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":74}
+choices.choices[1].points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+choices.choices[1].points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","leg":7,"nm":7}
+choices.choices[1].points[2] {"coded":true,"id":"SGB","kind":"Radio aid","leg":24,"nm":31}
+choices.choices[1].points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68}
+choices.choices[1].points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74}
 choices.choices[1].reached true
 choices.choices[1].short "D-EYYY"
 choices.choices[1].sub ["Cessna 172","C172"]
@@ -356,11 +361,11 @@ plan.flown.path [36,[0,197,0,0,"climb"],[73.9999,1384,41.3863,13.0923,"descent"]
 plan.flown.plain false
 plan.flown.plan true
 plan.flown.planned true
-plan.flown.points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-plan.flown.points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","nm":7}
-plan.flown.points[2] {"coded":true,"id":"SGB","kind":"Radio aid","nm":31}
-plan.flown.points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","nm":68}
-plan.flown.points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":74}
+plan.flown.points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+plan.flown.points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","leg":7,"nm":7}
+plan.flown.points[2] {"coded":true,"id":"SGB","kind":"Radio aid","leg":24,"nm":31}
+plan.flown.points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68}
+plan.flown.points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74}
 plan.flown.reached true
 plan.flown.short "4,500"
 plan.flown.sub []
@@ -372,45 +377,37 @@ plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":
 plan.notes []
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
 plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
-plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","lat":50.76876388888889,"left":60,"leg":null,"lon":7.163930555555556,"min":0,"name":"Bonn-Hangelar"}
+plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":60,"leg":null,"min":0,"name":"Bonn-Hangelar"}
 plan.points[1].coded true
 plan.points[1].ft 3061
 plan.points[1].id "ECHO"
 plan.points[1].kind "Reporting point"
-plan.points[1].lat 50.69698611111111
 plan.points[1].left 57.3
 plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":6,"nm":7,"track":128}
-plan.points[1].lon 7.309083333333334
 plan.points[1].min 6
 plan.points[1].name ""
 plan.points[2].coded true
 plan.points[2].ft 4500
 plan.points[2].id "SGB"
 plan.points[2].kind "Radio aid"
-plan.points[2].lat 50.45088611111112
 plan.points[2].left 52.9
 plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":13,"nm":24,"track":128}
-plan.points[2].lon 7.805069444444444
 plan.points[2].min 19
 plan.points[2].name ""
 plan.points[3].coded true
 plan.points[3].ft 3474
 plan.points[3].id "NOVEM"
 plan.points[3].kind "Reporting point"
-plan.points[3].lat 50.05476944444444
 plan.points[3].left 47.6
 plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":37,"track":130}
-plan.points[3].lon 8.543383333333333
 plan.points[3].min 38
 plan.points[3].name ""
 plan.points[4].coded true
 plan.points[4].ft 1384
 plan.points[4].id "EDFE"
 plan.points[4].kind "Aerodrome"
-plan.points[4].lat 49.971922222222226
 plan.points[4].left 46.9
 plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":3,"nm":6,"track":146}
-plan.points[4].lon 8.630344444444445
 plan.points[4].min 41
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.weight.emptyKg 825
@@ -445,11 +442,11 @@ plan.flown.path [52,[0,197,0,0,"climb"],[73.9999,1384,42.4061,21.7395,"descent"]
 plan.flown.plain false
 plan.flown.plan false
 plan.flown.planned false
-plan.flown.points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-plan.flown.points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","nm":7}
-plan.flown.points[2] {"coded":true,"id":"SGB","kind":"Radio aid","nm":31}
-plan.flown.points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","nm":68}
-plan.flown.points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":74}
+plan.flown.points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+plan.flown.points[1] {"coded":true,"id":"ECHO","kind":"Reporting point","leg":7,"nm":7}
+plan.flown.points[2] {"coded":true,"id":"SGB","kind":"Radio aid","leg":24,"nm":31}
+plan.flown.points[3] {"coded":true,"id":"NOVEM","kind":"Reporting point","leg":37,"nm":68}
+plan.flown.points[4] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":6,"nm":74}
 plan.flown.reached true
 plan.flown.short "6,500"
 plan.flown.sub []
@@ -461,45 +458,37 @@ plan.fuel {"burn":29,"climb":7.9,"cruise":10,"descent":3.8,"empty":null,"from":"
 plan.notes []
 plan.picks {"aircraft":"a#4","altitude":"6500","power":"65 %","route":"f#1.1"}
 plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
-plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","lat":50.76876388888889,"left":105,"leg":null,"lon":7.163930555555556,"min":0,"name":"Bonn-Hangelar"}
+plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":105,"leg":null,"min":0,"name":"Bonn-Hangelar"}
 plan.points[1].coded true
 plan.points[1].ft 3647
 plan.points[1].id "ECHO"
 plan.points[1].kind "Reporting point"
-plan.points[1].lat 50.69698611111111
 plan.points[1].left 101.2
 plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":5,"nm":7,"track":128}
-plan.points[1].lon 7.309083333333334
 plan.points[1].min 5
 plan.points[1].name ""
 plan.points[2].coded true
 plan.points[2].ft 6500
 plan.points[2].id "SGB"
 plan.points[2].kind "Radio aid"
-plan.points[2].lat 50.45088611111112
 plan.points[2].left 92.9
 plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":15,"nm":24,"track":128}
-plan.points[2].lon 7.805069444444444
 plan.points[2].min 20
 plan.points[2].name ""
 plan.points[3].coded true
 plan.points[3].ft 2952
 plan.points[3].id "NOVEM"
 plan.points[3].kind "Reporting point"
-plan.points[3].lat 50.05476944444444
 plan.points[3].left 84.4
 plan.points[3].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":19,"nm":37,"track":130}
-plan.points[3].lon 8.543383333333333
 plan.points[3].min 39
 plan.points[3].name ""
 plan.points[4].coded true
 plan.points[4].ft 1384
 plan.points[4].id "EDFE"
 plan.points[4].kind "Aerodrome"
-plan.points[4].lat 49.971922222222226
 plan.points[4].left 83.3
 plan.points[4].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":6500,"minutes":3,"nm":6,"track":146}
-plan.points[4].lon 8.630344444444445
 plan.points[4].min 42
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.weight.emptyKg 779
@@ -563,9 +552,9 @@ plan.flown.path [36,[0,197,0,0,"climb"],[73.8074,1384,39.3429,13.8319,"descent"]
 plan.flown.plain false
 plan.flown.plan true
 plan.flown.planned true
-plan.flown.points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","nm":0}
-plan.flown.points[1] {"coded":true,"id":"SGB","kind":"Radio aid","nm":31}
-plan.flown.points[2] {"coded":true,"id":"EDFE","kind":"Aerodrome","nm":73.8}
+plan.flown.points[0] {"coded":true,"id":"EDKB","kind":"Aerodrome","leg":0,"nm":0}
+plan.flown.points[1] {"coded":true,"id":"SGB","kind":"Radio aid","leg":31,"nm":31}
+plan.flown.points[2] {"coded":true,"id":"EDFE","kind":"Aerodrome","leg":42.8,"nm":73.8}
 plan.flown.reached true
 plan.flown.short "4,500"
 plan.flown.sub []
@@ -580,25 +569,21 @@ plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrie
 plan.notes[3] {"check":false,"code":"alternate","text":"SimBrief's alternate EDFM is the route's alternate."}
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
 plan.planned {"left":49.6,"leftMin":151,"minutes":39,"takeoffKg":1053,"trip":13.8}
-plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","lat":50.76876388888889,"left":63.4,"leg":null,"lon":7.163930555555556,"min":0,"name":"Bonn-Hangelar"}
+plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar"}
 plan.points[1].coded true
 plan.points[1].ft 4500
 plan.points[1].id "SGB"
 plan.points[1].kind "Radio aid"
-plan.points[1].lat 50.45088888888889
 plan.points[1].left 56
 plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":18,"nm":31,"track":128}
-plan.points[1].lon 7.805069444444444
 plan.points[1].min 18
 plan.points[1].name ""
 plan.points[2].coded true
 plan.points[2].ft 1384
 plan.points[2].id "EDFE"
 plan.points[2].kind "Aerodrome"
-plan.points[2].lat 49.971922222222226
 plan.points[2].left 49.6
 plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":21,"nm":42.8,"track":132}
-plan.points[2].lon 8.630344444444445
 plan.points[2].min 39
 plan.points[2].name "Frankfurt-Egelsbach"
 plan.weight.emptyKg 825
@@ -739,7 +724,7 @@ aircraft.rows[11].skydemon[1] {"number":2550,"text":"","unit":"mm"}
 aircraft.rows[11].state "only-skydemon"
 aircraft.rows[11].what "limits"
 aircraft.simbrief {"file":"s#8","generated":1781958600000,"own":true,"registration":"DEXXX","type":"DA40"}
-aircraft.skydemon {"file":"f#1","flies":true,"id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
+aircraft.skydemon {"file":"f#1","id":"a#2","kept":"no","name":"Diamond DA40D","registration":"D-EXXX","simulatorOnly":false,"type":"DA40"}
 
 plan.changed []
 plan.flight "ts#9.1"
@@ -763,11 +748,11 @@ plan.flown.path []
 plan.flown.plain false
 plan.flown.plan true
 plan.flown.planned true
-plan.flown.points[0] {"coded":true,"id":"KAAA","kind":"Aerodrome","nm":0}
-plan.flown.points[1] {"coded":true,"id":"BRAVO","kind":"Waypoint","nm":23.8}
-plan.flown.points[2] {"coded":true,"id":"CHRLY","kind":"Radio aid","nm":68}
-plan.flown.points[3] {"coded":true,"id":"DELTA","kind":"Waypoint","nm":119.3}
-plan.flown.points[4] {"coded":true,"id":"KBBB","kind":"Aerodrome","nm":205.7}
+plan.flown.points[0] {"coded":true,"id":"KAAA","kind":"Aerodrome","leg":0,"nm":0}
+plan.flown.points[1] {"coded":true,"id":"BRAVO","kind":"Waypoint","leg":23.8,"nm":23.8}
+plan.flown.points[2] {"coded":true,"id":"CHRLY","kind":"Radio aid","leg":44.2,"nm":68}
+plan.flown.points[3] {"coded":true,"id":"DELTA","kind":"Waypoint","leg":51.3,"nm":119.3}
+plan.flown.points[4] {"coded":true,"id":"KBBB","kind":"Aerodrome","leg":86.4,"nm":205.7}
 plan.flown.reached true
 plan.flown.short "FL330"
 plan.flown.sub []
@@ -781,45 +766,37 @@ plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 (
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}
 plan.picks {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
 plan.planned null
-plan.points[0] {"coded":true,"ft":null,"id":"KAAA","kind":"Aerodrome","lat":47,"left":null,"leg":null,"lon":-122,"min":null,"name":""}
+plan.points[0] {"coded":true,"ft":null,"id":"KAAA","kind":"Aerodrome","left":null,"leg":null,"min":null,"name":""}
 plan.points[1].coded true
 plan.points[1].ft null
 plan.points[1].id "BRAVO"
 plan.points[1].kind "Waypoint"
-plan.points[1].lat 46.8
 plan.points[1].left null
 plan.points[1].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":23.8,"track":120}
-plan.points[1].lon -121.5
 plan.points[1].min null
 plan.points[1].name ""
 plan.points[2].coded true
 plan.points[2].ft null
 plan.points[2].id "CHRLY"
 plan.points[2].kind "Radio aid"
-plan.points[2].lat 46.4
 plan.points[2].left null
 plan.points[2].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":44.2,"track":123}
-plan.points[2].lon -120.6
 plan.points[2].min null
 plan.points[2].name ""
 plan.points[3].coded true
 plan.points[3].ft null
 plan.points[3].id "DELTA"
 plan.points[3].kind "Waypoint"
-plan.points[3].lat 45.9
 plan.points[3].left null
 plan.points[3].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":51.3,"track":126}
-plan.points[3].lon -119.6
 plan.points[3].min null
 plan.points[3].name ""
 plan.points[4].coded true
 plan.points[4].ft null
 plan.points[4].id "KBBB"
 plan.points[4].kind "Aerodrome"
-plan.points[4].lat 45
 plan.points[4].left null
 plan.points[4].leg {"flightLevel":true,"levelAtEnd":false,"levelFt":33000,"minutes":null,"nm":86.4,"track":129}
-plan.points[4].lon -118
 plan.points[4].min null
 plan.points[4].name ""
 plan.weight null
