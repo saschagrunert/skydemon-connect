@@ -56,6 +56,9 @@ const (
 	keptCopyText   = " Your changed route is kept as %s."
 	keptFailedText = "Couldn't keep your changes"
 	notSavedText   = ", so SimBrief's plan isn't saved: "
+	// stepsLeftText is a balloon's of changes of altitude left out, short of
+	// why, which Plan.StepsText has, to fit behind keptCopyText.
+	stepsLeftText = " SimBrief's changes of altitude are left out: set them in SkyDemon."
 	// keptText answers keep to an import's question, see Import.answer,
 	// of the file's name and the plan, and keptOlderText to askOlderText.
 	keptText = "%s keeps your changes: SimBrief's plan %s isn't imported again, only a new " +
@@ -336,19 +339,34 @@ func alikeText(matched *simbrief.Matched, kind, why string) string {
 		prose.OneLineAll(cmp.Or(matched.Name, matched.Registration)), which) + end
 }
 
-// urgentNote is the one note a balloon has room for of SkyDemon's aircraft
-// matched for plan, "" for none: match, matchText's, where it is of another
-// type, whose load isn't what to change, else over, that it is too heavy,
-// see simbrief.Overweight, else how it differs from SimBrief's, compared,
-// simbrief.Compare's.
-func urgentNote(
+// urgent are the notes a balloon has room for one or two of, see
+// urgentNotes.
+type urgent [3]string
+
+// urgentNotes are what a balloon tells of plan as far as it has room, the
+// first first, each "" for none: of SkyDemon's aircraft matched, nil for
+// none, over, that it is too heavy, see simbrief.Overweight; that the plan's
+// changes of altitude are left out, stepsLeftText; then match, matchText's,
+// where the aircraft is of another type, whose load isn't what to change,
+// else, where it isn't too heavy, compared, simbrief.Compare's, how it
+// differs from SimBrief's.
+func urgentNotes(
 	plan *simbrief.Plan, matched *simbrief.Matched, match, compared, over string,
-) string {
-	if simbrief.OtherType(plan, &matched.Aircraft) {
-		return match
+) urgent {
+	steps := ""
+	if plan.StepsErr != nil {
+		steps = stepsLeftText
 	}
 
-	return cmp.Or(over, compared)
+	if matched != nil && simbrief.OtherType(plan, &matched.Aircraft) {
+		return urgent{steps, match}
+	}
+
+	if over != "" {
+		compared = ""
+	}
+
+	return urgent{over, steps, compared}
 }
 
 // otherTypeText is matchText's of SkyDemon's only aircraft of the plan's

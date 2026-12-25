@@ -129,6 +129,26 @@
   }
 
   /**
+   * What the levels of the route's legs are, from the lowest to the highest,
+   * e.g. "FL60 to FL80", or the one they have, also where the route's own is
+   * another; without any the route's planned level, "" for none.
+   * @param {ServerRoute} route
+   */
+  function levelsText(route) {
+    const legs = route.points
+      .slice(1)
+      .filter((p) => p.levelFt > 0)
+      .sort((a, b) => a.levelFt - b.levelFt)
+      .map((p) => levelText(p.levelFt, !!p.flightLevel));
+    const top = legs[legs.length - 1];
+    if (top) {
+      return top === legs[0] ? top : legs[0] + " to " + top;
+    }
+    const level = plannedLevel(route);
+    return level > 0 ? levelText(level, plannedFlightLevel(route)) : "";
+  }
+
+  /**
    * Whether the route's planned level is a flight level.
    * @param {ServerRoute} route
    */

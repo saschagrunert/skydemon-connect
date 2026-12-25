@@ -50,7 +50,13 @@ balance in the aircraft's envelope">
 A SimBrief plan is for the simulator only, as SimBrief itself is. The
 page says so with the plan and with every file made of it. SimBrief's own
 time and fuel stand above the drawing: they have its wind and its aircraft
-in them, the page's have yours.
+in them, the page's have yours. The route leaves out the points of the SID
+and the STAR, so the page's way, time and fuel are without them: where
+that makes the way clearly shorter, SimBrief's stands there too, e.g.
+`SimBrief plans 176 NM, 1 h 20 min and 11.2 gal, with its SID, STAR and wind`.
+
+Where SimBrief changes the altitude on the way, so does the route: the
+table **Legs** has each new one in bold.
 
 For time, fuel and weight the page needs your aircraft. A route shared
 from a tablet brings it along. One saved on the PC often only names it,
@@ -146,9 +152,10 @@ as right as they are. It is no replacement for the aircraft's own handbook.
 - **Plan in SimBrief** opens SimBrief's page with the route, the altitude
   and the aircraft you picked, as
   [the app does](simbrief.md#planning-in-simbrief). Nothing is planned
-  until you generate it there. SimBrief takes one altitude for all of a
-  route, and no departure in the past: where that isn't as you planned,
-  the page says what SimBrief gets.
+  until you generate it there. SimBrief gets the changes of altitude where
+  all are to flight levels and the first leg is at the route's own, else
+  one altitude for all of the route, and no departure in the past: where
+  that isn't as you planned, the page says what SimBrief gets.
 - **Open in SkyDemon** on a tablet or phone hands SkyDemon the route with
   what you picked, and **Save for SkyDemon** saves it as a file. It is a
   new one: your own file stays as it is.

@@ -221,7 +221,7 @@ func (s *Import) ForEFB(ctx context.Context) (routeserver.Imported, error) {
 		return routeserver.Imported{}, importError(s.efbText(out.text))
 	}
 
-	return s.imported(out), nil
+	return s.imported(&out), nil
 }
 
 // AnswerEFB is the EFB app's answer to the question ask of ForEFB, see
@@ -250,7 +250,7 @@ func (s *Import) AnswerEFB(
 		return routeserver.Imported{}, importError(s.efbText(err.Error()))
 	}
 
-	return s.imported(out), nil
+	return s.imported(&out), nil
 }
 
 // SavedOver is the name of the plan imported last into the file at path,
@@ -284,7 +284,7 @@ func (s *Import) Close() {
 // imported is out, which isn't an error, for the EFB app: of a plan
 // saved, the lines of the tray's box, without the paths of the user's
 // folders, see efbText.
-func (s *Import) imported(out outcome) routeserver.Imported {
+func (s *Import) imported(out *outcome) routeserver.Imported {
 	return routeserver.Imported{
 		Text: s.efbText(cmp.Or(out.box, out.text)), Procedures: out.procedures,
 		Ask: out.ask, Warns: out.warns, Opens: out.opens,
@@ -483,16 +483,15 @@ func (e importError) Error() string { return string(e) }
 // ask, the ID of the question text asks, see ask. box is the text of a
 // plan saved for the tray's box, on lines of their own, see saved,
 // procedures its line of the SID and the STAR, "" for none, kept what they
-// say of the pilot's changes, see keepChanges, and urgent the one a balloon
-// tells, see urgentNote, "" for none, warns is whether they start with
-// check's warning, and opens whether SkyDemon can open the plan, see
-// canOpen.
+// say of the pilot's changes, see keepChanges, and urgent those a balloon
+// tells, see prepared, warns is whether they start with check's warning,
+// and opens whether SkyDemon can open the plan, see canOpen.
 type outcome struct {
 	text       string
 	box        string
 	procedures string
 	kept       string
-	urgent     string
+	urgent     urgent
 	warns      bool
 	opens      bool
 	isErr      bool
@@ -600,11 +599,11 @@ func (s *Import) routesFolder() (string, error) {
 // of the pilot's newest route with it, looked for within ctx, else the
 // one closest to SimBrief's, SimBrief's fuel and payload, see
 // simbrief.Loads, and its alternate, and returns what to tell: the plan
-// and the file, the SID and STAR left out, the cruise profile, the fuel
-// and payload, and the alternate; or why it saved nothing. The
-// pilot's changes it replaces are kept first, see keepChanges, which it
-// tells too: right before, not before the cruise profile is looked for,
-// as the pilot may save the route meanwhile.
+// and the file, the SID and STAR left out, the changes of altitude, the
+// cruise profile, the fuel and payload, and the alternate; or why it
+// saved nothing. The pilot's changes it replaces are kept first, see
+// keepChanges, which it tells too: right before, not before the cruise
+// profile is looked for, as the pilot may save the route meanwhile.
 func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) outcome {
 	p := s.prepare(ctx, dir, plan)
 
@@ -636,13 +635,13 @@ func (s *Import) save(ctx context.Context, dir string, plan *simbrief.Plan) outc
 
 // prepared is what save writes a plan with, see prepare: the aircraft in
 // SkyDemon, nil for none, the notes, each with a space before it or "",
-// and the aircraft as the log names it; urgent, one of the notes, is
-// urgentNote's, and values, for the log, what simbrief.Compare compared.
+// and the aircraft as the log names it; urgent are urgentNotes', and values,
+// for the log, what simbrief.Compare compared.
 type prepared struct {
-	ref            *flightplan.Aircraft
-	notes          []string
-	aircraft       string
-	urgent, values string
+	ref              *flightplan.Aircraft
+	notes            []string
+	urgent           urgent
+	aircraft, values string
 }
 
 // prepare is what save writes plan into dir with, the cruise profile
@@ -657,11 +656,12 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 	}
 
 	var (
-		ref            *flightplan.Aircraft
-		urgent, values string
+		ref    *flightplan.Aircraft
+		values string
 	)
 
 	unread := err != nil
+	urgents := urgentNotes(plan, nil, "", "", "")
 	notes := []string{noAircraftText}
 	aircraft := "no aircraft of its registration in " + aircraftDir + noneOfType(plan, unread)
 
@@ -686,7 +686,7 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		guessed := compared != "" || strings.HasSuffix(match, pickYoursText)
 		over := simbrief.Overweight(plan, a, loads, guessed)
 		notes = append(notes, text, over)
-		urgent = urgentNote(plan, &matched, match, compared, over)
+		urgents = urgentNotes(plan, &matched, match, compared, over)
 
 		if note := simbrief.PlannedFuelNote(loads); note != "" {
 			s.log.Printf("simbrief: the route's weight and balance: %s", note)
@@ -700,13 +700,24 @@ func (s *Import) prepare(ctx context.Context, dir string, plan *simbrief.Plan) p
 		aircraft += matchedLog(plan, &matched, unread)
 	}
 
-	notes = append(notes, alternateText(plan))
+	notes = slices.Concat(wayNotes(plan), notes, []string{alternateText(plan)})
 
-	if text := proceduresText(plan); text != "" {
-		notes = slices.Insert(notes, 0, " "+text)
+	return prepared{ref: ref, notes: notes, aircraft: aircraft, urgent: urgents, values: values}
+}
+
+// wayNotes tell what of plan's way isn't in the route, or is, each with a
+// space before it, "" for nothing: its SID and STAR, how much longer they
+// make it, and its changes of altitude. The way is a note of its own, as
+// the EFB app shows the SID and STAR elsewhere, see routeserver.Imported.
+func wayNotes(plan *simbrief.Plan) []string {
+	notes := []string{proceduresText(plan), plan.WayText(), plan.StepsText()}
+	for i, note := range notes {
+		if note != "" {
+			notes[i] = " " + note
+		}
 	}
 
-	return prepared{ref: ref, notes: notes, aircraft: aircraft, urgent: urgent, values: values}
+	return notes
 }
 
 // proceduresText is the note of plan's SID and STAR, "" for none.
@@ -834,8 +845,8 @@ func (s *Import) write(dir string, plan *simbrief.Plan, p prepared) outcome {
 		return failed(s.saveFailedText(err, dir))
 	}
 
-	s.log.Printf("simbrief: plan %s %s-%s, %d points at %d ft, %s, saved as %s;%s%s",
-		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.LevelFt, p.aircraft,
+	s.log.Printf("simbrief: plan %s %s-%s, %d points at %s, %s, saved as %s;%s%s",
+		plan.ID, plan.Origin, plan.Destination, len(plan.Points), plan.Altitudes(), p.aircraft,
 		filepath.Join(dir, name), p.values, strings.Join(notes, ""))
 
 	out := s.saved(plan, name, notes)

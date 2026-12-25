@@ -34,13 +34,27 @@ with** and SkyDemon, for always, then import again.
 
 The route has SimBrief's points, without those of the
 [SID and the STAR](#the-sid-and-the-star), which the avionics add; its
-altitude and rules; your SkyDemon aircraft of SimBrief's registration,
-with a cruise profile; SimBrief's block fuel, payload and off-block
-time. Of several aircraft of that registration and type, it takes the
-one whose maximum takeoff weight fits that of the airframe you saved in
-SimBrief. SimBrief's alternate is set as the route's alternate in
-SkyDemon. Where the fuel and payload are too heavy for your SkyDemon
-aircraft, the text says so: change the load.
+altitude, with the changes on the way; its rules; your SkyDemon aircraft
+of SimBrief's registration, with a cruise profile; SimBrief's block fuel,
+payload and off-block time. Of several aircraft of that registration and
+type, it takes the one whose maximum takeoff weight fits that of the
+airframe you saved in SimBrief. SimBrief's alternate is set as the
+route's alternate in SkyDemon. Where the fuel and payload are too heavy
+for your SkyDemon aircraft, the text says so: change the load.
+
+The text names the changes of altitude, e.g.
+`Altitudes: FL60, FL70 from NVO, FL80 from SGB.` SkyDemon begins each at
+its point, as SimBrief's route `… NVO/N0135F070 …` has it. Where the plan
+contradicts itself, or a change can't be placed on the route, none is
+taken, and the text says why: set them in SkyDemon.
+
+In the G1000 and the G3000 the point is crossed at the altitude before.
+Start the climb or the descent there yourself: VNAV flies no climb, and
+begins a descent only so as to be down at the next point.
+
+Without the points of the SID and the STAR, SkyDemon counts a shorter way
+than SimBrief. Where it clearly is, the text has both, e.g.
+`SimBrief plans 176 NM with the SID and STAR, the route has 151 NM.`
 
 To file such a plan on VATSIM, use SimBrief's own prefile: the imported
 route has no airways, SID or STAR, so **File on VATSIM** would file DCT
@@ -136,6 +150,12 @@ one the avionics get. To fly SimBrief's plan instead, use **Import
 latest SimBrief plan**. But where you change the departure or destination
 on SimBrief's page, or it opened with neither, the plan
 [comes in by itself](#new-plans-by-themselves).
+
+Where the altitude changes on the way, the page gets the changes in the
+route, e.g. `NVO/F070`, but only if all are to flight levels, and the
+first leg is at the route's own altitude: else SimBrief gets that one for
+the whole route. SimBrief ignores a change during its climb or after its
+top of descent.
 
 SimBrief plans the rest, e.g. the reserves, or an alternate where the
 route has none, and may change the altitude: check the page. Import a

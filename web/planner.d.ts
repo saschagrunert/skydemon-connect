@@ -622,6 +622,13 @@ export interface Route {
 
 /** What SimBrief itself plans, with its winds and its aircraft. */
 export interface SimBriefFigures {
+  /**
+   * Its whole way, where it is clearly longer than the route's, which has no
+   * SID and no STAR, else null.
+   */
+  nm: number | null;
+  /** The procedures these figures have and the route doesn't. */
+  procedures: ("SID" | "STAR")[];
   /** From the takeoff to the landing, null where the plan has none. */
   minutes: number | null;
   /**
@@ -1269,7 +1276,8 @@ export interface Load {
 /**
  * Something to tell, in SkyDemonConnect's words. The notes on a SimBrief
  * plan's aircraft, weights and loads are there only with the route's own
- * aircraft, and those on the cruise only with its own power.
+ * aircraft, those on the cruise only with its own power, and those on its
+ * changes of altitude only with its own altitudes.
  */
 export interface Note {
   /**
@@ -1289,8 +1297,9 @@ export interface Note {
    *   as it seems.
    * - "climb": that the aircraft has no climb or descent, so none is
    *   counted, or no ceiling to count the climb's rate by.
-   * - "level": that an altitude is below 1,000 ft above a field, above the
-   *   ceiling, or never flown, as the legs at it are too short.
+   * - "level": the changes of altitude a SimBrief plan has, or why they
+   *   are left out, or that an altitude is below 1,000 ft above a field,
+   *   above the ceiling, or never flown, as the legs at it are too short.
    * - "elevation": that a field's elevation isn't known, so the climb is
    *   counted from sea level.
    * - "routes": that routes of the file were left out.
@@ -1390,14 +1399,15 @@ export interface SimBriefLink {
    */
   left: ("power" | "weights" | "aircraft" | "alternate" | "airfields")[];
   /**
-   * The altitude SimBrief gets, as shown, e.g. "4,500 ft" or "FL90", ""
-   * for none.
+   * The altitude SimBrief gets, which any changes it gets begin from, as
+   * shown, e.g. "4,500 ft" or "FL90", "" for none.
    */
   level: string;
   /**
-   * Whether the route has several altitudes: SimBrief takes only one, so
-   * it gets level and none of the others. That is the planned one, see
-   * Choice.kt, which needn't be the first leg's.
+   * Whether the route has several altitudes and SimBrief gets only one,
+   * level: the planned one, see Choice.kt, which needn't be the first
+   * leg's. It gets all where the first leg has that one and they change to
+   * flight levels only.
    */
   steps: boolean;
   /** The off-block time sent, null for none. */

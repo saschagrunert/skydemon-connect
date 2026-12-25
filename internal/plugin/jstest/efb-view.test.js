@@ -451,6 +451,26 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
       figure("Altitude", "5,500 ft"),
     ),
   );
+  // Those of its legs, where they change on the way, up or down.
+  const levels = (...legs) =>
+    page(
+      Object.assign({}, route, {
+        points: route.points.map((p, i) =>
+          i > 0 ? Object.assign({}, p, legs[i - 1]) : p,
+        ),
+      }),
+    );
+  const fl80 = { levelFt: 8000, flightLevel: true };
+  const ft4500 = { levelFt: 4500, flightLevel: false };
+  assert.ok(
+    levels({ levelFt: 6000, flightLevel: true }, fl80).includes(
+      figure("Altitude", "FL60 to FL80"),
+    ),
+  );
+  assert.ok(
+    levels(fl80, ft4500).includes(figure("Altitude", "4,500 ft to FL80")),
+  );
+  assert.ok(levels(ft4500, ft4500).includes(figure("Altitude", "4,500 ft")));
   assert.equal(
     page(Object.assign({}, route, { levelFt: 0, performance: null })),
     name +

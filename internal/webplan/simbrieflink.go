@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -106,14 +107,17 @@ func (p *Planner) linkOfRoute(
 	}
 
 	levels, _ := picked.levels()
+	// No point is called so: it is a change of altitude, see
+	// forms.Plan.StepRoute.
+	oneLevel := !strings.Contains(u.Query().Get("route"), "/F")
 	sent, out := u.Query(), SimBriefLink{
-		URL: link, Left: nil, Level: "", Steps: !even(levels), Departure: nil,
+		URL: link, Left: nil, Level: "", Steps: !even(levels) && oneLevel, Departure: nil,
 		Planned: plan.OffBlock.Equal(picked.Route.Route.Departure.Truncate(time.Minute)),
 	}
 	out.Left = leftOut(sent, picked.Cruise != nil, noWeights)
 
-	if ft, atFlightLevel := r.PlannedLevel(); ft > 0 {
-		out.Level = levelText(ft, levelUnit(atFlightLevel))
+	if level, atFlightLevel := r.PlannedLevel(); level > 0 {
+		out.Level = levelText(level, levelUnit(atFlightLevel))
 	}
 
 	if sent.Get("date") != "" {

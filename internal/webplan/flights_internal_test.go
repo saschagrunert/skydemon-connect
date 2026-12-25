@@ -460,6 +460,11 @@ func TestVia(t *testing.T) {
 	}
 }
 
+// figuresOf are SimBrief's of a plan whose way is the route's.
+func figuresOf(minutes *int, trip *float64) SimBriefFigures {
+	return SimBriefFigures{NM: nil, Procedures: []string{}, Minutes: minutes, Trip: trip}
+}
+
 // A SimBrief plan's route has SimBrief's time and burn from takeoff to
 // landing, the burn in the flight's unit by the density of its fuel.
 func TestSimBriefFigures(t *testing.T) {
@@ -471,18 +476,18 @@ func TestSimBriefFigures(t *testing.T) {
 		craft, with []string
 		want        SimBriefFigures
 	}{
-		"litres": {nil, nil, SimBriefFigures{Minutes: new(45), Trip: new(13.1)}},
+		"litres": {nil, nil, figuresOf(new(45), new(13.1))},
 		"US gallons": {
-			inGallons(), nil, SimBriefFigures{Minutes: new(45), Trip: new(3.5)},
+			inGallons(), nil, figuresOf(new(45), new(3.5)),
 		},
-		"pounds": {inPounds(), nil, SimBriefFigures{Minutes: new(45), Trip: new(24.3)}},
+		"pounds": {inPounds(), nil, figuresOf(new(45), new(24.3))},
 		"no density": {
-			[]string{density, `FuelType="Electric"`}, nil, SimBriefFigures{Minutes: new(45), Trip: nil},
+			[]string{density, `FuelType="Electric"`}, nil, figuresOf(new(45), nil),
 		},
 		"neither": {
 			nil,
 			[]string{`"2670"`, `{}`, `"enroute_burn": "11"`, `"enroute_burn": "0"`},
-			SimBriefFigures{Minutes: nil, Trip: nil},
+			figuresOf(nil, nil),
 		},
 	} {
 		p := New("test")

@@ -29,6 +29,8 @@ import {
   tap,
   textOf,
 } from "./pilot.js";
+import { addWind } from "./skies.js";
+import { windOf } from "./weather.js";
 
 const THERE = "EDKB-EDFE.flightplan";
 const RHINE = "EDKB-EDFE Rhine.flightplan";
@@ -877,10 +879,115 @@ browserTest(
   },
 );
 
+/** SimBrief's plan of a flight that climbs on the way, twice. */
+const answerWithSteps = async () => {
+  const { body, status } = await answerOf(
+    "internal/simbrief/testdata/ofp-steps.json",
+  );
+  const plan = JSON.parse(body.toString());
+  plan.times = { est_time_enroute: "4800" };
+  return answered(JSON.stringify(plan), status);
+};
+
+browserTest(
+  "a phone has room for a point's five letters beside its wind",
+  {
+    ...PHONE,
+    answer: (request) => windOf()(request) ?? answerWithSteps(),
+  },
+  async ({ page, url }) => {
+    await page.goto(url);
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    const chooser = page.waitForEvent("filechooser");
+    await tap(page, "craft-file");
+    await (await chooser).setFiles(await exampleFile(DA40));
+    await page.locator(".legs.full").waitFor();
+    await addWind(page);
+    await page.locator(".legs.windy.low-levels.long-left").waitFor();
+    for (const width of [320, 360, 390, 402, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      const cut = page.locator(".legs .clipped td:first-child > b");
+      assert.deepEqual(await cut.allTextContents(), [], `${width} px`);
+      assert.deepEqual(await faults(page, { touch: true }), [], `${width} px`);
+    }
+  },
+);
+
 for (const [device, settings] of [
   ["a phone", PHONE],
   ["a PC", PC],
 ]) {
+  browserTest(
+    `a plan of SimBrief's climbs where it does on ${device}`,
+    { ...settings, answer: answerWithSteps },
+    async ({ page, url }) => {
+      await page.goto(url);
+      await tap(page, "import");
+      await importAs(page, "pilot");
+      assert.match(
+        await textOf(page.locator(".facts")),
+        /\b151\sNM, .*SimBrief plans 176\sNM and 1\sh\s20\smin, with its SID, STAR and wind$/,
+      );
+
+      // SimBrief has no aircraft of the pilot's, for the figures.
+      const chooser = page.waitForEvent("filechooser");
+      await tap(page, "craft-file");
+      await (await chooser).setFiles(await exampleFile(DA40));
+      await page.locator(".legs.full").waitFor();
+
+      // A new altitude stands out by its weight, not by its color alone.
+      const legs = page.locator(".legs tbody tr");
+      const levels = await legs
+        .locator("td:nth-of-type(2)")
+        .evaluateAll((cells) =>
+          cells.slice(1).map((cell) => {
+            const isBold = getComputedStyle(cell).fontWeight === "700";
+            return cell.innerText.replace(/\s+/g, " ") + (isBold ? "!" : "");
+          }),
+        );
+      assert.deepEqual(levels, [
+        "FL60",
+        "FL60",
+        "FL70 from its start!",
+        "FL70",
+        "FL80 from its start!",
+        "FL80",
+      ]);
+
+      // What a point with a code is only a screen reader says beside its
+      // symbol, and all lines are in line with those that have two.
+      const kinds = page.locator(".legs td:first-child > span");
+      assert.deepEqual(
+        await kinds.evaluateAll((all) =>
+          all.map((one) => `${one.textContent} ${one.offsetHeight > 1}`),
+        ),
+        [
+          "Aerodrome false",
+          ...Array.from({ length: 5 }, () => "Waypoint false"),
+          "Aerodrome false",
+        ],
+      );
+      assert.match(
+        await page.locator(".legs").ariaSnapshot(),
+        /FGHIJ Waypoint/,
+      );
+      const offsets = await legs.evaluateAll((rows) =>
+        rows.map((row) => {
+          const top = row.getBoundingClientRect().top;
+          return ["b", ".ic", "td:last-child"].map((part) => {
+            const at = row.querySelector(part).getBoundingClientRect().top;
+            return Math.round(at - top);
+          });
+        }),
+      );
+      assert.equal(new Set(offsets.map(String)).size, 1, String(offsets));
+
+      assert.deepEqual(await faults(page, { touch: settings.isMobile }), []);
+    },
+  );
+
   browserTest(
     `what SimBrief gets otherwise than planned is said on ${device}`,
     settings,

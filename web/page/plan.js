@@ -62,6 +62,7 @@ import {
   cut,
   distance,
   fuel as fuelText,
+  listed,
   shortClock,
   unbroken,
   weight as weightText,
@@ -570,7 +571,7 @@ function factsPart(app, flight, plan, only, inHours) {
       h(
         "p",
         { class: "its" },
-        `SimBrief plans ${own.join(" and ")}, with its wind`,
+        `SimBrief plans ${listed(own)}, with its ${withWords(flight, plan)}`,
       ),
   );
 }
@@ -612,15 +613,29 @@ const viaWords = (name) =>
   /^(via |direct\b|route )/.test(name) ? name : `route ${name}`;
 
 /**
- * SimBrief's own time and fuel of a plan of its own, as far as it has them.
+ * What SimBrief's figures have and the page's don't: with its own way also the
+ * procedures that make it longer.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function withWords(flight, plan) {
+  const { nm, procedures } = routeOf(flight, plan).simbrief ?? {};
+  return listed([...((nm && procedures) || []), "wind"]);
+}
+
+/**
+ * SimBrief's own way, time and fuel of a plan of its own, as far as it has
+ * them, and the way only where it isn't the route's.
  *
  * @param {Flight} flight
  * @param {Plan} plan
  * @param {boolean} inHours
  */
 function simbriefFigures(flight, plan, inHours) {
-  const { minutes, trip } = routeOf(flight, plan).simbrief ?? {};
+  const { nm, minutes, trip } = routeOf(flight, plan).simbrief ?? {};
   return [
+    nm ? distance(nm) : "",
     typeof minutes === "number" ? clock(minutes, inHours) : "",
     typeof trip === "number" ? fuelText(trip, flight.fuelUnit) : "",
   ].filter(Boolean);

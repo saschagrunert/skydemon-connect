@@ -214,6 +214,22 @@ test("levelConstraints: one descent from the top", () => {
   ]);
 });
 
+test("levelConstraints: a change begun at its point is crossed at the altitude before, up and down", () => {
+  const { levelConstraints } = plugin();
+  const levels = [0, 6000, 8000, 6000, 6000];
+  const atEnd = [false, false, true, true, false];
+  const along = levels.map((_, i) => i * 40000);
+  // The way down is done by the next point, no earlier.
+  assert.deepEqual(
+    plain([...levelConstraints(levels, atEnd, NaN, along).constraints]),
+    [
+      [1, { climb: true, feet: 6000 }],
+      [2, { climb: false, feet: 8000 }],
+      [3, { climb: false, feet: 6000 }],
+    ],
+  );
+});
+
 test("levelConstraints: climbs before the top, a lower one dropped", () => {
   const { levelConstraints } = plugin();
   // Crossed at 2000, 1500 twice, then 4000.

@@ -389,15 +389,22 @@ func (f *flight) plannedBy(r *planned) {
 	f.Head.OtherPower = name != "" && indexOf(profiles(r.Craft.Plane), name) < 0
 }
 
-// simbriefFigures are SimBrief's own time and trip fuel of r, that in the
-// unit, nil for a route of SkyDemon's.
+// simbriefFigures are SimBrief's own way, time and trip fuel of r, that in
+// the unit, nil for a route of SkyDemon's.
 func (r *planned) simbriefFigures(unit string) *SimBriefFigures {
 	plan := r.File.SimBrief
 	if plan == nil {
 		return nil
 	}
 
-	out := &SimBriefFigures{Minutes: nil, Trip: nil}
+	out := &SimBriefFigures{
+		NM: nil, Minutes: nil, Trip: nil, Procedures: plan.Procedures.Names(),
+	}
+
+	if way, _ := plan.Longer(); way > 0 {
+		out.NM = new(way)
+	}
+
 	if plan.Enroute > 0 {
 		out.Minutes = new(whole(plan.Enroute.Minutes()))
 	}

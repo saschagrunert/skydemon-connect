@@ -1,6 +1,7 @@
 package simbrief
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"os"
@@ -41,6 +42,8 @@ func FuzzDecodeOFP(f *testing.F) {
 		testDestination, testGeneral, testATC))
 	f.Add(ofpWith(`[]`, testDestination, `{"initial_altitude":{}}`, `{"flight_rules":7}`))
 	f.Add([]byte(`{"fetch":{"status":"Error: Unknown UserID"}}`))
+	f.Add(stepsOFP("6000", "5000", "N0135F060 AAAAA DCT BBBBB/N0135F070 DCT AAAAA/N0135A045",
+		"EDKB/0060/BBBBB/0070/AAAAA/0045", "AAAAA T1 0", "BBBBB T1 0", "AAAAA T2 0", "CCCCC T2 0"))
 	f.Add([]byte(`[]`))
 	f.Add(ofpAlternate(`[` + testAlternate + `]`))
 
@@ -66,10 +69,38 @@ func FuzzDecodeOFP(f *testing.F) {
 			checkPoints(t, "alternate", []Point{a.Point})
 		}
 
+		checkSteps(t, p)
+
 		if len(p.Read) > maxRead {
 			t.Errorf("read %q", p.Read)
 		}
 	})
+}
+
+// checkSteps checks that p's changes of altitude are each to another level
+// that there is, from a point after the one before on the way.
+func checkSteps(t *testing.T, p *Plan) {
+	t.Helper()
+
+	point, levelFt := 0, p.LevelFt
+
+	for _, s := range p.Steps {
+		if s.At <= point || s.At >= len(p.Points)-1 || s.LevelFt == levelFt || s.LevelFt < 1 ||
+			s.LevelFt > flightplan.MaxLevelFt {
+			t.Fatalf("steps %+v of %d points from %d ft", p.Steps, len(p.Points), p.LevelFt)
+		}
+
+		point, levelFt = s.At, s.LevelFt
+	}
+
+	if p.StepsErr != nil && len(p.Steps) > 0 {
+		t.Errorf("steps %+v and %v", p.Steps, p.StepsErr)
+	}
+
+	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(FlightPlan(p, nil)), nil)
+	if err != nil || len(routes) != 1 {
+		t.Errorf("file: %d routes, %v", len(routes), err)
+	}
 }
 
 // checkPoints checks that points, what, are on the globe, of a code of

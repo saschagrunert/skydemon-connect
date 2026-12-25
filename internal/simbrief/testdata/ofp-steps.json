@@ -1,0 +1,145 @@
+{
+  "fetch": { "userid": "", "static_id": {}, "status": "Success" },
+  "params": { "request_id": "100003", "units": "kgs" },
+  "general": {
+    "initial_altitude": "6000",
+    "stepclimb_string": "EDXX/0060/FGHIJ/0070/PQRST/0080",
+    "cruise_tas": "135",
+    "route_distance": "176",
+    "route": "ABCDE3N ABCDE T202 FGHIJ T703 KLMNO T105 UVWXY UVWXY2B"
+  },
+  "origin": {
+    "icao_code": "EDXX",
+    "pos_lat": "51.000000",
+    "pos_long": "12.000000",
+    "plan_rwy": "26R",
+    "trans_alt": "5000"
+  },
+  "destination": {
+    "icao_code": "EDYY",
+    "pos_lat": "48.500000",
+    "pos_long": "11.800000",
+    "plan_rwy": "26R",
+    "trans_alt": "5000"
+  },
+  "aircraft": { "icao_code": "DA40", "reg": "DEXXX" },
+  "atc": {
+    "flight_rules": "I",
+    "route": "N0135F060 ABCDE3N ABCDE T202 FGHIJ/N0135F070 T703 KLMNO T105 PQRST/N0135F080 T105 UVWXY UVWXY2B",
+    "route_ifps": "N0135F060 ABCDE3N ABCDE T202 FGHIJ/N0135F070 T703 KLMNO T105 PQRST/N0135F080 T105 UVWXY UVWXY2B"
+  },
+  "navlog": {
+    "fix": [
+      {
+        "ident": "XX261",
+        "name": "XX261",
+        "type": "wpt",
+        "pos_lat": "51.000000",
+        "pos_long": "11.900000",
+        "stage": "CLB",
+        "via_airway": "ABCDE3N",
+        "is_sid_star": "1",
+        "altitude_feet": "2600"
+      },
+      {
+        "ident": "ABCDE",
+        "name": "ABCDE",
+        "type": "wpt",
+        "pos_lat": "50.800000",
+        "pos_long": "11.900000",
+        "stage": "CLB",
+        "via_airway": "ABCDE3N",
+        "is_sid_star": "0",
+        "altitude_feet": "5400"
+      },
+      {
+        "ident": "TOC",
+        "name": "TOP OF CLIMB",
+        "type": "ltlg",
+        "pos_lat": "50.750000",
+        "pos_long": "11.900000",
+        "stage": "CLB",
+        "via_airway": "T202",
+        "is_sid_star": "0",
+        "altitude_feet": "6000"
+      },
+      {
+        "ident": "FGHIJ",
+        "name": "FGHIJ",
+        "type": "wpt",
+        "pos_lat": "50.300000",
+        "pos_long": "11.900000",
+        "stage": "CRZ",
+        "via_airway": "T202",
+        "is_sid_star": "0",
+        "altitude_feet": "6000"
+      },
+      {
+        "ident": "KLMNO",
+        "name": "KLMNO",
+        "type": "wpt",
+        "pos_lat": "49.900000",
+        "pos_long": "11.900000",
+        "stage": "CRZ",
+        "via_airway": "T703",
+        "is_sid_star": "0",
+        "altitude_feet": "7000"
+      },
+      {
+        "ident": "PQRST",
+        "name": "PQRST",
+        "type": "wpt",
+        "pos_lat": "49.500000",
+        "pos_long": "11.900000",
+        "stage": "CRZ",
+        "via_airway": "T105",
+        "is_sid_star": "0",
+        "altitude_feet": "7000"
+      },
+      {
+        "ident": "UVWXY",
+        "name": "UVWXY",
+        "type": "wpt",
+        "pos_lat": "49.100000",
+        "pos_long": "11.900000",
+        "stage": "CRZ",
+        "via_airway": "T105",
+        "is_sid_star": "0",
+        "altitude_feet": "8000"
+      },
+      {
+        "ident": "TOD",
+        "name": "TOP OF DESCENT",
+        "type": "ltlg",
+        "pos_lat": "49.000000",
+        "pos_long": "11.900000",
+        "stage": "CRZ",
+        "via_airway": "UVWXY2B",
+        "is_sid_star": "0",
+        "altitude_feet": "8000"
+      },
+      {
+        "ident": "YY401",
+        "name": "YY401",
+        "type": "wpt",
+        "pos_lat": "48.700000",
+        "pos_long": "11.900000",
+        "stage": "DSC",
+        "via_airway": "UVWXY2B",
+        "is_sid_star": "1",
+        "altitude_feet": "4000"
+      },
+      {
+        "ident": "EDYY",
+        "name": "TEST DESTINATION",
+        "type": "apt",
+        "pos_lat": "48.500000",
+        "pos_long": "11.800000",
+        "stage": "DSC",
+        "via_airway": "UVWXY2B",
+        "is_sid_star": "0",
+        "altitude_feet": "1500"
+      }
+    ]
+  }
+}

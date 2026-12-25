@@ -41,7 +41,8 @@ import (
 // level, 0 also when neither is given. LevelAtEnd is SkyDemon's
 // LevelChange "F" rather than "B": SkyDemon sets it by itself, as its
 // profile shows, it seems where airspace above the leg before allows the
-// climb only after the leg's start. Type is UserWaypoint for one of the
+// climb only after the leg's start, and SimBrief's import for a change
+// planned to begin at a point. Type is UserWaypoint for one of the
 // pilot's user waypoints in SkyDemon, which the file has no name of.
 type Point = route.Point
 

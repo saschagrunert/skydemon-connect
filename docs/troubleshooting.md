@@ -1077,6 +1077,8 @@ The EFB app shows most of them too.
 
 - `Saved SimBrief's plan EDDK-EDLN, made 3 hours ago, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.`,
   then what it took, e.g. `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.`,
+  `SimBrief plans 176 NM with the SID and STAR, the route has 151 NM.`,
+  `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`,
   `Fuel and payload from SimBrief: 108 kg (150 L), 2 passengers of 80 kg, the pilot among them, 30 kg of baggage.`,
   `SimBrief's alternate EDDL is set as the route's alternate.` or
@@ -1086,6 +1088,20 @@ The EFB app shows most of them too.
   Open it in SkyDemon and check what it names. The SID and the STAR are
   [with the route](simbrief.md#the-sid-and-the-star) on the EFB app's page
   **Plan**, not in this text there. [Why](rules.md#simbriefs-import)
+
+- `SimBrief's changes of altitude are left out, as it isn't clear where on the way one is (NVO): set them in SkyDemon.`,
+  or as `one can't be read (…)`,
+  `they begin at another altitude than the plan`,
+  `its route and its step climbs have different ones` or
+  `its navlog is at other altitudes`
+
+  The route is at the plan's first altitude all the way: set the others
+  on its legs in SkyDemon. Also on the web planner. The balloon of a plan
+  that came in by itself leaves out why:
+  `SimBrief's changes of altitude are left out: set them in SkyDemon.` If SimBrief's own
+  plan has them right, please report it with the log's line
+  `simbrief: plan … as read: …`.
+  [Why](rules.md#simbriefs-import)
 
 - `Check it is the plan you want: …`, e.g.
   `the aircraft is on the ground 42 NM from EDDK, its departure`
@@ -1553,7 +1569,9 @@ figures. How they are made is in
 
   Pick the one you fly under **Power**.
 
-- `SimBrief's SID … isn't in the route: it has the points between.`,
+- `SimBrief's SID … isn't in the route: it has the points between.`, or
+  `SimBrief's SID …, STAR … aren't in the route: …`,
+  `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
   `SimBrief's alternate EDFM is the route's alternate.`,
   `The alternate EDFM is left out: …`
 

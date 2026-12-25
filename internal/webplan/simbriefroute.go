@@ -201,9 +201,16 @@ func planNotes(p *simbrief.Plan) []told {
 	var out []told
 
 	if proc := p.Procedures.String(); proc != "" {
-		out = noted("", NoteProcedures, "SimBrief's "+proc+" isn't in the route: "+
+		isnt := " isn't"
+		if len(p.Procedures.Names()) > 1 {
+			isnt = " aren't"
+		}
+
+		out = noted("", NoteProcedures, "SimBrief's "+proc+isnt+" in the route: "+
 			"it has the points between.", false)
 	}
+
+	out = append(out, noted(QuestionAltitude, NoteLevel, p.StepsText(), p.StepsErr != nil)...)
 
 	if alt := p.Alternate; alt != nil {
 		out = append(out, noted("", NoteAlternate, "SimBrief's alternate "+

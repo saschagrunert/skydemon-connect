@@ -343,10 +343,12 @@ type Route struct {
 	Aircraft  RouteAircraft    `json:"aircraft"`
 }
 
-// SimBriefFigures are SimBrief's own time and fuel of its plan.
+// SimBriefFigures are SimBrief's own way, time and fuel of its plan.
 type SimBriefFigures struct {
-	Minutes *int     `json:"minutes"`
-	Trip    *float64 `json:"trip"`
+	NM         *int     `json:"nm"`
+	Procedures []string `json:"procedures"`
+	Minutes    *int     `json:"minutes"`
+	Trip       *float64 `json:"trip"`
 }
 
 // AircraftFrom is where the values of a route's aircraft are from.

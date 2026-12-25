@@ -30,16 +30,19 @@ const (
 	maxOwnFile = flightplan.MaxFile
 )
 
-// FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for
-// none, from p's first point at its cruise altitude, a flight level or
-// not, each leg at it too, an IFR plan as SkyDemon's IFR+VFR, with p's
-// cruise profile, if any, see PickCruise, and its departure time. Its
-// weight and balance and planned fuel are SimBrief's block fuel and
-// payload, in a's tanks and on its seats and baggage points, else a's
-// defaults, see Loads; without a, none is written. p's alternate, if any,
-// is the route's alternate in SkyDemon, at its own level. See
-// flightplan.FormatRoutes for what of it is CONFIRMED to open in
-// SkyDemon.
+// FlightPlan is p as SkyDemon's .flightplan, for aircraft a, nil for none,
+// from p's first point at its cruise altitude, a flight level or not, each
+// leg at it too, or from a change of p's on at that, see Step: the leg
+// from there says that it begins there, not before, as ATC and SimBrief
+// have it, also down: before, the aircraft would leave the altitude
+// planned for the leg it is on. An IFR plan is written as SkyDemon's
+// IFR+VFR, with p's cruise profile, if any, see PickCruise, and its
+// departure time. Its weight and balance and planned fuel are SimBrief's
+// block fuel and payload, in a's tanks and on its seats and baggage
+// points, else a's defaults, see Loads; without a, none is written. p's
+// alternate, if any, is the route's alternate in SkyDemon, at its own
+// level. See flightplan.FormatRoutes for what of it is CONFIRMED to open
+// in SkyDemon.
 func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
 	r := flightplan.Route{
 		Points:           make([]flightplan.Point, 0, len(p.Points)),
@@ -56,10 +59,19 @@ func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
 		r.Loads, _ = Loads(p, a)
 	}
 
+	steps := p.Steps
+	levelFt, atFlightLevel := p.LevelFt, p.FlightLevel
+
 	for i, pt := range p.Points {
 		leg := flightplan.Point{Lat: pt.Lat, Lon: pt.Lon, Type: pt.Type}
+
+		if len(steps) > 0 && steps[0].At == i-1 {
+			levelFt, atFlightLevel = steps[0].LevelFt, steps[0].FlightLevel
+			leg.LevelAtEnd, steps = true, steps[1:]
+		}
+
 		if i > 0 {
-			leg.LevelFt, leg.FlightLevel = p.LevelFt, p.FlightLevel
+			leg.LevelFt, leg.FlightLevel = levelFt, atFlightLevel
 		}
 
 		r.Points = append(r.Points, leg)

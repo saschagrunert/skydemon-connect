@@ -48,9 +48,13 @@ const declaration = `<?xml version="1.0" encoding="utf-8"?>` + "\n"
 // CONFIRMED as SkyDemon writes it, of a pilot's route: the departure
 // time, Time, after the CruiseProfile, of the PrimaryRoute alone, see
 // toFileTime; not yet tried in SkyDemon as written here.
+// CONFIRMED as SkyDemon writes it, see testdata: LevelChange="F" of a leg
+// that only starts to change to its level where it begins; not yet tried
+// in SkyDemon as written here.
 const (
 	courseType  = "GreatCircle"
-	levelChange = "B"
+	levelBefore = "B"
+	levelAtLeg  = "F"
 	levelRoute  = "MSL"
 	rulesMixed  = "Mixed"
 	rulesVFR    = "Vfr"
@@ -68,13 +72,14 @@ const (
 //	  <Alternate To="N505157.30 E0070833.90" ToType="Aerodrome" Level="3000" LevelChange="B" />
 //
 // Levels are in feet, or flight levels with FlightLevel, reached by
-// each leg's start; a leg at the route's level, or at none, is at the
-// route's, "MSL", and so is one of its Alternates. LevelAtEnd isn't
-// written, nor anything else of a route. The first Selected, else the
-// first, is the PrimaryRoute, with a reference to its aircraft if it only
-// refers to it, AircraftReferred; each other is a Route, as SkyDemon saves
-// a plan of several flights, see the package's doc. Several are CONFIRMED
-// as SkyDemon writes them, see testdata; not yet tried in SkyDemon as
+// each leg's start, or with LevelAtEnd, LevelChange="F", only climbed or
+// descended to from there; a leg at the route's level, or at none, is at the
+// route's, "MSL", and so is one of its Alternates. Nothing else of a
+// route is written. The first Selected, else the first, is the
+// PrimaryRoute, with a reference to its aircraft if it only refers to
+// it, AircraftReferred; each other is a Route, as SkyDemon saves a plan
+// of several flights, see the package's doc. Several are CONFIRMED as
+// SkyDemon writes them, see testdata; not yet tried in SkyDemon as
 // written here. A route without points is left out; ParseRoutes reads
 // them back in their order, as IFR for IFR+VFR.
 func FormatRoutes(routes ...*Route) []byte {
@@ -142,8 +147,13 @@ func writeLegs(b *bytes.Buffer, element string, r *Route, points []Point) {
 			level = LevelAttr(pt.LevelFt, pt.FlightLevel)
 		}
 
+		change := levelBefore
+		if pt.LevelAtEnd {
+			change = levelAtLeg
+		}
+
 		b.WriteString(`    <` + element + ` To="` + Position(pt.Lat, pt.Lon) + `" ToType="` +
-			Attr(pt.Type) + `" Level="` + level + `" LevelChange="` + levelChange + `" />` +
+			Attr(pt.Type) + `" Level="` + level + `" LevelChange="` + change + `" />` +
 			"\n")
 	}
 }
