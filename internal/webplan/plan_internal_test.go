@@ -52,6 +52,8 @@ func checkPlan(tb testing.TB, got *Plan) {
 
 	checkPath(tb, c)
 
+	checkBalance(tb, fmt.Sprintf("%+v", got.Picks), got.Balance)
+
 	if got.Fuel == nil {
 		if c.Left != nil || c.LeftMin != nil || c.Usable != nil || got.Weight != nil ||
 			got.Points[last].Left != nil {
@@ -102,6 +104,12 @@ func checkPlan(tb testing.TB, got *Plan) {
 
 	if sum != w.TakeoffKg || w.LandingKg > w.TakeoffKg || *c.TakeoffKg != w.TakeoffKg {
 		tb.Errorf("%+v: weights %+v add up to %d", got.Picks, w, sum)
+	}
+
+	// They are where the balance is.
+	b := got.Balance
+	if b.State != BalanceUnknown && (b.Takeoff.Kg != w.TakeoffKg || b.Landing.Kg != w.LandingKg) {
+		tb.Errorf("%+v: weights %+v, balance %+v, %+v", got.Picks, w, *b.Takeoff, *b.Landing)
 	}
 }
 
@@ -455,10 +463,10 @@ func TestPlanUnits(t *testing.T) {
 		{"imperial gallons", imperial, nil, "IG", 15, 23.1, 55, "18.4 imp gal, 2 h 53 min left"},
 		// The figures of the file are then kg: 74 in all, 68 usable, 66 at the
 		// takeoff.
-		{"kg", mass, nil, "kg", 68, 75.6, 66, "60.3 kg, 2 h 53 min left"},
-		{"litres and pounds", nil, inPounds(), "L", 68, 145.9, 55, "116.5 L, 2 h 53 min left"},
-		{"pounds", inPounds(), nil, "lb", 149.9, 166.7, 66, "133.1 lb, 2 h 53 min left"},
-		{"kg of no known density", slices.Concat(mass, unknown), nil, "kg", 68, 75.6, 66, "60.3 kg, 2 h 53 min left"},
+		{"kg", mass, nil, "kg", 68, 75.4, 66, "60.2 kg, 2 h 53 min left"},
+		{"litres and pounds", nil, inPounds(), "L", 68, 146.1, 55, "116.6 L, 2 h 53 min left"},
+		{"pounds", inPounds(), nil, "lb", 149.9, 166.3, 66, "132.7 lb, 2 h 53 min left"},
+		{"kg of no known density", slices.Concat(mass, unknown), nil, "kg", 68, 75.4, 66, "60.2 kg, 2 h 53 min left"},
 		{"litres of no known density", unknown, nil, "L", 68, 105, -1, "83.8 L, 2 h 53 min left"},
 		{
 			"another aircraft of no known density", mass,

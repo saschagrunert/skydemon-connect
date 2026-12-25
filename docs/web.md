@@ -16,11 +16,13 @@ place of 4,500 ft, with its time, the fuel left at landing and the takeoff
 weight; the flight drawn over time with its climb, cruise and descent,
 below it a row for each altitude from 2,500 to 7,500 ft with its time, its
 fuel and how much more or less that is; on the right the buttons Plan in
-SimBrief and Save for SkyDemon">
+SimBrief and Save for SkyDemon, what the takeoff weight is made of, and the
+balance in the aircraft's envelope">
 </p>
 
 - [Open a route](#open-a-route)
 - [Compare](#compare)
+- [Weight and balance](#weight-and-balance)
 - [Take it along](#take-it-along)
 - [Aircraft](#aircraft)
 - [What stays on your device](#what-stays-on-your-device)
@@ -84,7 +86,8 @@ aircraft doesn't have is taken as the one of the same percentage, else as
 the aircraft's usual one, and then the page says so.
 
 Amber marks what to check first: fuel that doesn't last, or lasts less
-than 30 minutes after the landing, and a weight over the maximum.
+than 30 minutes after the landing, a weight over the maximum, and a
+balance outside of its limits, or one that depends on the tanks.
 
 To compare routes, open several between the same two airfields. Routes
 that follow each other are added up as a trip. **Close this route**, at
@@ -96,6 +99,30 @@ alt="The planner on a phone: three routes from EDKB to EDFE compared, via
 SGB, via KOBLN and via GIESN, each with its distance, time and fuel, and
 the way back as the second flight of a trip">
 </p>
+
+## Weight and balance
+
+Below the takeoff weight stands whether the flight is within the balance
+limits of the aircraft. The card **Balance** shows it in their envelope:
+where the takeoff and the landing are, and how far it is to the nearer
+limit, or how far beyond it.
+
+- **Checked** are the forward and the aft limit and the weight, from the
+  takeoff to the landing. Past that, the page tells with how much fuel left
+  the flight would get outside: think of it before you fly on to another
+  airfield.
+- **Not checked** are arms across the aircraft, and other loads than those
+  saved in SkyDemon. To try others, change people, baggage or fuel there and
+  open the route here again.
+- All tanks are counted as used alike. Where it matters which one you use
+  first, the page says so.
+- Where SkyDemon lacks something for it, as the limits or an arm, the page
+  says **Not checked**, and what is missing.
+- Limits that end below the aircraft's maximum weight count as well: the
+  page then says at which weight they do.
+
+It goes by the limits and the arms your aircraft has in SkyDemon, so it is
+as right as they are. It is no replacement for the aircraft's own handbook.
 
 ## Take it along
 
@@ -112,7 +139,8 @@ the way back as the second flight of a trip">
 ## Aircraft
 
 **Aircraft** shows what SkyDemon has for an aircraft beside what SimBrief
-has, to copy the values over. For an aircraft SkyDemon doesn't have yet,
+has, to copy the values over, and the envelope of its balance limits. For
+an aircraft SkyDemon doesn't have yet,
 a SimBrief plan makes a starter one, for the simulator, with a list of
 what you have to add. On a PC, put it into SkyDemon's folder `Aircraft`
 and start SkyDemon again. A tablet gets it from there: **Save to Cloud**
@@ -168,8 +196,8 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
 - **Fuel** is what is usable of the route's fuel, less SkyDemon's taxi fuel
   for the aircraft. The flight starts at the takeoff with the rest. No
   reserve is counted: what is left at the landing has to cover it.
-- **Weight** is the aircraft's, with the route's loads, against its
-  maximum. The balance isn't checked.
+- **Weight and balance** are the aircraft's with the route's loads, against
+  its own limits, see [above](#weight-and-balance).
 - Terrain, airspace and weather aren't looked at. That an altitude is in
   the list doesn't say it is allowed or safe.
 

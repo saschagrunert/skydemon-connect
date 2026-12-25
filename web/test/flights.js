@@ -277,6 +277,8 @@ const clock = (minutes) =>
  *   levels    the altitudes to choose from
  *   aircraft  the names of those of AIRCRAFT, the planned one first
  *   hangar    more aircraft by name, as in AIRCRAFT
+ *   loads     what those of each route, in their order, have otherwise of an
+ *             aircraft, e.g. its takeoffKg
  *   usable    the planned one's usable fuel, L
  *   unit, fuelUnit, known, title    as of Flight
  *   lent      true where the aircraft is another than the route's own, so
@@ -289,6 +291,7 @@ export function flightOf({
   levels: offered = [2500, 3500, 4500, 5500, 6500, 7500],
   aircraft = ["D-EXXX"],
   hangar = {},
+  loads = [],
   usable = null,
   unit = "ft",
   fuelUnit = "L",
@@ -347,7 +350,8 @@ export function flightOf({
     if (!known) {
       return { ...UNKNOWN, ...common, top: highest };
     }
-    const own = all[picks.aircraft];
+    const load = loads[Object.keys(routes).indexOf(picks.route)];
+    const own = { ...all[picks.aircraft], ...load };
     const flight = fly(own, picks.power, way, elev, levels);
     const [, , minutes, burned] = last(flight.path);
     const tank =
@@ -381,6 +385,8 @@ export function flightOf({
       kt: Math.round(speedAt(own, picks.power, flight.top)),
       takeoffKg: isKnown ? own.takeoffKg : null,
       maxKg: own.maxKg,
+      balance: isKnown ? (own.balance ?? "inside") : "unknown",
+      outside: isKnown ? (own.outside ?? []) : [],
     };
   }
 
@@ -529,6 +535,8 @@ const UNKNOWN = {
   kt: null,
   takeoffKg: null,
   maxKg: null,
+  balance: null,
+  outside: [],
   climbEnd: null,
   descent: null,
   burns: null,
@@ -638,6 +646,22 @@ const manyPoints = (
 
 const { "D-EXXX": DA40, "D-EYYY": C172 } = AIRCRAFT;
 const viaSGB = { "via SGB": VIA_SGB };
+
+/** What an aircraft has that is so far beyond a limit from the start on. */
+const beyond = (limit, by) => ({
+  balance: "outside",
+  outside: [{ limit, by, min: 0, left: 60, tanks: false }],
+});
+const tooFarAft = (by) => beyond("aft", by);
+const TOO_FAR_AFT = tooFarAft(116);
+const HEAVY = { ...beyond("heavy", 17), takeoffKg: 1167 };
+
+/** A flight of two routes, each with what its loads do to the aircraft. */
+const loadedApart = (loads) =>
+  flightOf({
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+    loads,
+  });
 
 /** What a pilot's own files may have, too: each is hard to draw. */
 export const EXTREMES = {
@@ -822,6 +846,38 @@ export const EXTREMES = {
     hangar: { "D-EXXX": { ...DA40, takeoffKg: 1162 } },
     routes: viaSGB,
   }),
+  // Out of balance, with too much weight, too, and maybe, by the tanks.
+  aft: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: { "D-EXXX": { ...DA40, ...TOO_FAR_AFT } },
+    routes: viaSGB,
+  }),
+  aftOne: flightOf({
+    hangar: { "D-EXXX": { ...DA40, ...TOO_FAR_AFT } },
+    routes: viaSGB,
+  }),
+  aftAndHeavy: flightOf({
+    usable: 2,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: { "D-EXXX": { ...DA40, ...TOO_FAR_AFT, takeoffKg: 1162 } },
+    routes: viaSGB,
+  }),
+  byTanks: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: { "D-EXXX": { ...DA40, balance: "tanks" } },
+    routes: viaSGB,
+  }),
+  // The same aircraft along two routes, each with other loads: too heavy on
+  // one and too far aft on the other, a little and far too far aft, and with
+  // tanks whose order decides on both.
+  apart: loadedApart([HEAVY, tooFarAft(29)]),
+  aftBoth: loadedApart([tooFarAft(2), tooFarAft(29)]),
+  aftAndOver: loadedApart([
+    { ...tooFarAft(32), takeoffKg: 1205 },
+    { ...tooFarAft(32), takeoffKg: 1205 },
+  ]),
+  aftAlike: loadedApart([tooFarAft(2), tooFarAft(2)]),
+  tanksBoth: loadedApart([{ balance: "tanks" }, { balance: "tanks" }]),
   // So low that there is nothing to descend.
   low: flightOf({ routes: { direct: ["EDKB:A:0 EDFE:A:73", 1400] } }),
   unknown: flightOf({

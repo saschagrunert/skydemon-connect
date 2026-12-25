@@ -226,6 +226,22 @@ func Loads(p *Plan, a *flightplan.Aircraft) ([]route.Load, string) {
 	return out, text + notesText(fuel.notes, payload.notes)
 }
 
+// Placed reports whether SkyDemon's aircraft a has a seat for each of p's
+// passengers and a baggage point for its cargo: where it hasn't, Loads has
+// their weight on another seat, or leaves it out, so that a balance of it
+// says nothing. What stays as SkyDemon's defaults has its place.
+func Placed(p *Plan, a *flightplan.Aircraft) bool {
+	return len(a.Defaults) == 0 || !placePayload(p, a, slices.Clone(a.Defaults)).unplaced
+}
+
+// Piloted reports whether p's payload in SkyDemon's aircraft a has the
+// pilot: not where the pilot's seat keeps SkyDemon's weight, as SimBrief's
+// empty weight holds the crew or its plan has no one aboard, and that is
+// nobody's.
+func Piloted(p *Plan, a *flightplan.Aircraft) bool {
+	return !placePayload(p, a, slices.Clone(a.Defaults)).pilotless
+}
+
 // notesText is the notes of each of lists, sentences, each with a space
 // before.
 func notesText(lists ...[]string) string {
@@ -266,8 +282,10 @@ type loaded struct {
 	took, why string
 	notes     []string
 	// none is whether there is nothing to load it into, rather than
-	// SkyDemon's defaults staying.
-	none bool
+	// SkyDemon's defaults staying, unplaced whether a part of what was
+	// taken has no place of its own, see Placed, and pilotless whether the
+	// pilot has no weight, see Piloted.
+	none, unplaced, pilotless bool
 }
 
 // sentence is l as a sentence of its own, of what, e.g. Fuel, with a
@@ -533,7 +551,9 @@ func placePayload(p *Plan, a *flightplan.Aircraft, out []route.Load) loaded {
 	kinds := sortSeats(out)
 	seats, pilot := payloadPoints(out)
 	l.notes = append(l.notes, crewNotes(planned.Passengers, crew, why, pilot)...)
-	l.notes = append(l.notes, pilotNotes(out, kinds.pilot, pilot, seats, !aboard)...)
+
+	notes, pilotless := pilotNotes(out, kinds.pilot, pilot, seats, !aboard)
+	l.notes, l.pilotless = append(l.notes, notes...), pilotless
 
 	left := planned.Passengers
 	if aboard {
@@ -550,6 +570,7 @@ func placePayload(p *Plan, a *flightplan.Aircraft, out []route.Load) loaded {
 		}
 	}
 
+	l.unplaced = left > 0 || homeless(planned.CargoKg, kinds.holds)
 	l.notes = append(l.notes, seatRest(out, seats, pilot, left, planned.PassengerKg)...)
 	l.notes = append(l.notes, stow(out, a.Capacities, kinds.holds, planned.CargoKg, pounds)...)
 
@@ -639,10 +660,15 @@ func seatRest(out []route.Load, seats []seatSlot, pilot, left int, each float64)
 // seats: one taken as the pilot's, not named so, nor a front row the
 // pilot sits in, and, where it keeps SkyDemon's weight, kept, one that
 // holds no one, e.g. of an aircraft Create SkyDemon aircraft made of an
-// empty sim.
-func pilotNotes(out []route.Load, named, pilot int, seats []seatSlot, kept bool) []string {
+// empty sim; and whether it is the latter.
+func pilotNotes(
+	out []route.Load,
+	named, pilot int,
+	seats []seatSlot,
+	kept bool,
+) ([]string, bool) {
 	if pilot < 0 {
-		return nil
+		return nil, false
 	}
 
 	var notes []string
@@ -653,8 +679,10 @@ func pilotNotes(out []route.Load, named, pilot int, seats []seatSlot, kept bool)
 			out[pilot].Name+" is taken as the pilot's.")
 	}
 
+	pilotless := kept && out[pilot].Amount < emptySeatKg
+
 	switch {
-	case !kept || out[pilot].Amount >= emptySeatKg:
+	case !pilotless:
 	case row:
 		notes = append(notes, "SkyDemon's default has no pilot in "+out[pilot].Name+
 			": set your weight in SkyDemon.")
@@ -663,8 +691,12 @@ func pilotNotes(out []route.Load, named, pilot int, seats []seatSlot, kept bool)
 			amountText(out[pilot].Amount)+" kg: set your weight in SkyDemon.")
 	}
 
-	return notes
+	return notes, pilotless
 }
+
+// homeless reports whether there is cargo of so many kg, but none of holds,
+// the baggage points, to put it on.
+func homeless(cargo float64, holds []int) bool { return len(holds) == 0 && cargo >= unfitted }
 
 // stow puts cargo kg onto the baggage points holds of out, of
 // capacities, see placePayload, and says what didn't fit, in pounds or
@@ -676,13 +708,12 @@ func stow(
 	cargo float64,
 	pounds bool,
 ) []string {
-	if len(holds) == 0 {
-		if cargo < unfitted {
-			return nil
-		}
-
+	switch {
+	case homeless(cargo, holds):
 		return []string{"SkyDemon's aircraft has no baggage loading point: the baggage is " +
 			"left out."}
+	case len(holds) == 0:
+		return nil
 	}
 
 	left := cargo

@@ -51,6 +51,15 @@ export interface Drawing {
   destroy(): void;
 }
 
+/** A picture of a weight and balance envelope, before it is in the page. */
+export interface Picture {
+  /** What a screen reader says of it. */
+  label: string;
+  elements: Element[];
+  /** By the width it was drawn for. */
+  height: number;
+}
+
 /** A place along the flight, read out. */
 export interface Place {
   nm: number;

@@ -461,7 +461,7 @@ func TestRoundTrip(t *testing.T) {
 			route.Aircraft{Name: "Test Trainer 172", Registration: "D-EXXX", Type: "C172"},
 			route.Profile{
 				EmptyKg: 762.04, MaxKg: 1156.67, FuelCapacity: 211.98, FuelUnusable: 11.36,
-				FuelKgPerL: 0.72,
+				FuelKgPerL: 0.7185,
 			},
 			route.CruiseEntry{LevelFt: 6000, Kt: 120, Burn: 32.18},
 			74, 107.14, 10000, 4,

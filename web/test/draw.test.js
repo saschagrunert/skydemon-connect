@@ -31,6 +31,7 @@ import {
   clock,
   fuelText,
   levelText,
+  number,
   plain,
   pointText,
   shortClock,
@@ -57,6 +58,8 @@ const sentence = (flight, question, picks = {}) =>
   plain(sentenceOf(flight, sceneOf(flight, question, picks), picks)[0]);
 
 test("figures in words", () => {
+  assert.equal(number(-1150), "\u22121,150");
+  assert.equal(number(-0.4), "0");
   assert.equal(fuelText(13.06, "L"), "13.1 L");
   assert.equal(fuelText(1234, "lb"), "1,234.0 lb");
   assert.equal(fuelText(3, "USG"), "3.0 gal");
@@ -289,6 +292,99 @@ test("less than half an hour left is marked, in a choice as in a note", () => {
       "22 min left",
     ],
   );
+});
+
+test("a flight outside of its balance limits is marked as one too heavy", () => {
+  const { aft, aftOne, aftAndHeavy, byTanks } = EXTREMES;
+  const spoken = (flight, question) => {
+    const scene = sceneOf(flight, question, {});
+    return scene.list.map((one) => spokenChoice(scene, one, flight.fuelUnit));
+  };
+  const marked = (flight, question) => {
+    const { list } = sceneOf(flight, question, {});
+    return list.flatMap((one) =>
+      warningsOf(one, flight.fuelUnit, list).slice(0, 1).map(plain),
+    );
+  };
+  assert.equal(sentence(aft, "aircraft"), "balance 116 mm too far aft");
+  assert.match(
+    spoken(aft, "aircraft")[0],
+    /3 h 28 min left, 116 mm too far aft$/,
+  );
+  assert.match(spoken(aft, "aircraft")[1], /left, 81 kg below maximum$/);
+  assert.match(
+    spoken(aftAndHeavy, "aircraft")[0],
+    /11\.1 L short, 12 kg over maximum, 116 mm too far aft$/,
+  );
+  assert.equal(
+    sentence(aftAndHeavy, "altitude"),
+    "11.1 L short: empty after 4 min, 12 kg over maximum, " +
+      "116 mm too far aft",
+  );
+  // What stands for all of them the sentence says once.
+  assert.equal(sentence(aftOne, "altitude"), "balance 116 mm too far aft");
+  assert.deepEqual(marked(aftOne, "altitude"), []);
+  // Nobody knows it, so it isn't what the sentence is about.
+  assert.match(
+    spoken(byTanks, "aircraft")[0],
+    /3 h 28 min left, balance depends on the tanks$/,
+  );
+  assert.match(sentence(byTanks, "aircraft"), /^D-EXXX: 8\.1 L and 1 min less/);
+});
+
+/** The longest warning of each choice of a question, "" for none. */
+const warned = (flight, question) => {
+  const { list } = sceneOf(flight, question, {});
+  return list.map((one) => {
+    const [words] = warningsOf(one, flight.fuelUnit, list);
+    return words ? plain(words) : "";
+  });
+};
+
+test("routes with other loads each tell how they are out of balance", () => {
+  const { apart, aftBoth, aftAlike, tanksBoth } = EXTREMES;
+  assert.deepEqual(warned(apart, "route"), [
+    "17 kg over maximum",
+    "29 mm too far aft",
+  ]);
+  // The sentence is about the one that is picked.
+  assert.equal(sentence(apart, "altitude"), "17 kg over maximum weight");
+  assert.deepEqual(warned(aftBoth, "route"), [
+    "2 mm too far aft",
+    "29 mm too far aft",
+  ]);
+  assert.deepEqual(warned(aftAlike, "route"), ["", ""]);
+  assert.equal(sentence(aftAlike, "route"), "balance 2 mm too far aft");
+  assert.deepEqual(warned(tanksBoth, "route"), ["", ""]);
+  assert.equal(sentence(tanksBoth, "route"), "balance depends on the tanks");
+});
+
+test("the sentence tells of both faults, too, however little room it has", () => {
+  const scene = sceneOf(EXTREMES.aftAndOver, "altitude", {});
+  assert.ok(warned(EXTREMES.aftAndOver, "altitude").every((one) => !one));
+  assert.deepEqual(
+    sentenceOf(EXTREMES.aftAndOver, scene, {}).map((words) => plain(words)),
+    [
+      "55 kg over maximum, 32 mm too far aft",
+      "55 kg over, 32 mm too far aft",
+      "55 kg over, too far aft",
+    ],
+  );
+});
+
+test("a choice with two faults tells of both, however little room it has", () => {
+  const { list } = sceneOf(EXTREMES.aftAndHeavy, "aircraft", {});
+  const [short, fine] = list.map((one) =>
+    warningsOf(one, "L", list).map((words) => plain(words)),
+  );
+  assert.deepEqual(fine, []);
+  assert.deepEqual(short, [
+    "11.1 L short, 12 kg over maximum, 116 mm too far aft",
+    "11.1 L short, 12 kg over, too far aft",
+    "11.1 L short, over, aft",
+    "short, over, aft",
+    "short, 2 more",
+  ]);
 });
 
 test("without any fuel at the takeoff, or without knowing of it", () => {

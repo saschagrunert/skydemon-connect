@@ -415,6 +415,70 @@ func TestLoadsPayload(t *testing.T) {
 	})
 }
 
+// Whether everybody and the baggage have a place of their own is told apart
+// from what stays as SkyDemon's defaults.
+func TestPlaced(t *testing.T) {
+	t.Parallel()
+
+	four := testLoadsAircraft("L", false, 0.72, testFourSeats()...)
+	seats := testLoadsAircraft("L", false, 0.72, testPoint{"Pilot", false, 90, 0},
+		testPoint{"Rear seats", false, 0, 0})
+	hold := testLoadsAircraft("L", false, 0.72, testPoint{"Hold", false, 0, 0})
+
+	for name, tc := range map[string]struct {
+		payload Payload
+		a       *flightplan.Aircraft
+		want    bool
+	}{
+		"all fit":                {testPayload(3, 80, 10), four, true},
+		"two more than seats":    {testPayload(5, 80, 0), four, false},
+		"a row":                  {testPayload(2, 80, 0), seats, true},
+		"more than a row":        {testPayload(3, 80, 0), seats, false},
+		"baggage without a hold": {testPayload(1, 80, 10), seats, false},
+		"nobody but the pilot":   {testPayload(0, 80, 10), hold, true},
+		"no seats":               {testPayload(1, 80, 10), hold, false},
+		"no payload":             {Payload{}, seats, true},
+		"no places at all":       {testPayload(1, 80, 10), &flightplan.Aircraft{}, true},
+	} {
+		if got := Placed(&Plan{Payload: tc.payload}, tc.a); got != tc.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}
+
+// A plan has its pilot, but where SkyDemon's weight of the pilot stays, and
+// is nobody's.
+func TestPiloted(t *testing.T) {
+	t.Parallel()
+
+	seats := func(pilot string, kg float64) *flightplan.Aircraft {
+		return testLoadsAircraft("L", false, 0.72, testPoint{pilot, false, kg, 0},
+			testPoint{"Rear Seats", false, 0, 0})
+	}
+
+	crewless := testPayload(1, 80, 10)
+	crewless.OEWKg = testEmptyKg
+
+	for name, tc := range map[string]struct {
+		payload Payload
+		a       *flightplan.Aircraft
+		want    bool
+	}{
+		"the first passenger":        {crewless, seats("Pilot", 0), true},
+		"nobody, SkyDemon's pilot":   {testPayload(0, 80, 10), seats("Pilot", 80), true},
+		"nobody, no pilot":           {testPayload(0, 80, 10), seats("Pilot", 0), false},
+		"besides, SkyDemon's pilot":  {testPayload(1, 80, 10), seats("Pilot", 80), true},
+		"besides, no pilot":          {testPayload(1, 80, 10), seats("Pilot", 0), false},
+		"besides, no pilot in a row": {testPayload(1, 80, 10), seats("Front Seats", 0), false},
+		"no payload":                 {Payload{}, seats("Pilot", 0), true},
+		"no places at all":           {testPayload(0, 80, 10), &flightplan.Aircraft{}, true},
+	} {
+		if got := Piloted(&Plan{Payload: tc.payload}, tc.a); got != tc.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}
+
 // Where SimBrief's empty weight is SkyDemon's, without the crew, or not
 // given, its first passenger is the pilot, on the pilot's seat at its
 // weight, so that the seats and baggage hold SimBrief's payload; without

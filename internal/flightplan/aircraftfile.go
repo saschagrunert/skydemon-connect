@@ -175,12 +175,20 @@ type Aircraft struct {
 	FuelUnusable float64
 	// ArmsMM are the lever arms along the aircraft of each of Defaults,
 	// in its order, in mm behind its datum, below 0 ahead of it: 0 for
-	// none, as SkyDemon saves one nobody filled in.
-	ArmsMM []float64
+	// none, as SkyDemon saves one nobody filled in. EmptyArmMM is the
+	// empty aircraft's, alike.
+	ArmsMM     []float64
+	EmptyArmMM float64
+	// Lateral is whether it has any arm across the aircraft, or limits of
+	// one, or isn't an aeroplane to SkyDemon, but e.g. a helicopter.
+	Lateral bool
 	// Limits are the corners of its weight and balance envelope, empty
 	// without one, for one of another kind than DatumDistance, or for one
-	// that can't be read whole.
-	Limits []Limit
+	// that can't be read whole: LimitsType is its kind as SkyDemon has it,
+	// e.g. "DatumDistance" or "Moment", also with Limits empty, and "" only
+	// without an envelope.
+	Limits     []Limit
+	LimitsType string
 	// Flown is its climb, descent, ceiling and taxi fuel, without a
 	// cruise profile: that is one of Cruise.
 	Flown route.Performance
@@ -275,7 +283,10 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		MaxKg:         number(a.MaximumWeight),
 		EmptyKg:       number(a.EmptyWeight),
 		FuelUnusable:  a.fuelUnusable(),
+		EmptyArmMM:    armOf(a.EmptyArmLon),
+		Lateral:       a.lateral(),
 		Limits:        limits(a.EnvelopeType, a.Envelope),
+		LimitsType:    limitsType(a.EnvelopeType, a.Envelope),
 		Flown:         a.flown(),
 		Equipment:     a.equipment(),
 	}
@@ -294,13 +305,8 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 			Name: p.Name, Fuel: fuel, Amount: max(number(p.DefaultValue), 0),
 		})
 
-		arm, ok := signed(p.LeverArm)
-		if !ok {
-			arm = 0
-		}
-
 		out.Capacities = append(out.Capacities, number(p.Capacity))
-		out.ArmsMM = append(out.ArmsMM, arm)
+		out.ArmsMM = append(out.ArmsMM, armOf(p.LeverArm))
 	}
 
 	return out

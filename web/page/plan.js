@@ -19,8 +19,10 @@
 /** @import { Planner } from "./planner.js" */
 
 import { mount } from "../draw.js";
+import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
 import { answers } from "./answers.js";
+import { balanceCard, isLookedAt, some } from "./balance.js";
 import { fill, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
 import { fuelCard } from "./fuel.js";
@@ -90,6 +92,8 @@ class PlanPage {
   #drawing = /** @type {Drawing | null} */ (null);
   /** The flight, the question and the picks the drawing has. */
   #drawn = "";
+  /** The flight in its aircraft's envelope, once there is one to draw. */
+  #gravity = /** @type {ReturnType<typeof mountGravity> | null} */ (null);
   /** Sees the page change its width, e.g. as a tablet is turned. */
   #sizes = /** @type {ResizeObserver | null} */ (null);
   /** Whether all notes are shown on a small screen. */
@@ -110,6 +114,8 @@ class PlanPage {
     this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
     this.legs = h("section", { class: "log" });
     this.side = h("aside", { class: "side" });
+    // Kept, so that a pick moves the flight in it.
+    this.envelope = h("div");
     this.element = h(
       "div",
       { class: "plan" },
@@ -181,6 +187,7 @@ class PlanPage {
         : (label) => fileInput("add-file", label, this.flight.id),
     });
     this.#drawn = this.#key();
+    this.#showBalance();
     this.#fit();
     // Of the ruler, not of the drawing: that changes its own height as it
     // hears of a width, which a browser takes for a loop. In the next frame,
@@ -196,6 +203,17 @@ class PlanPage {
     this.#sizes?.disconnect();
     this.#drawing?.destroy();
     this.#drawing = null;
+    this.#gravity?.destroy();
+    this.#gravity = null;
+  }
+
+  /** Draws the flight's balance, where that is known. */
+  #showBalance() {
+    const { balance } = this.plan;
+    if (balance?.envelope) {
+      this.#gravity ??= mountGravity(this.envelope);
+      this.#gravity.show({ ...balance, envelope: balance.envelope });
+    }
   }
 
   /**
@@ -262,6 +280,7 @@ class PlanPage {
         picks: this.plan.picks,
       });
     }
+    this.#showBalance();
     this.#fit();
     return true;
   }
@@ -380,6 +399,9 @@ class PlanPage {
   #sideParts() {
     const { app, flight, plan, big } = this;
     const change = changeWords(flight, plan);
+    // Once, on the first card that asks for it.
+    const isHeavy = isTooHeavy(plan.weight);
+    const isOut = isLookedAt(plan.balance);
     return [
       big && h("div", { class: "go" }, handover(app, flight, plan)),
       big &&
@@ -399,11 +421,17 @@ class PlanPage {
           "div",
           { class: "cards" },
           weightCard(plan, change),
+          balanceCard(
+            plan,
+            flight.fuelUnit,
+            this.envelope,
+            isHeavy ? "" : change,
+          ),
           fuelCard(
             plan,
             plan.fuel,
             craftName(app, flight, plan),
-            isTooHeavy(plan.weight) ? "" : change,
+            isHeavy || isOut ? "" : change,
           ),
         ),
     ];
@@ -886,16 +914,52 @@ const lacksNames = ({ state }, flight, plan) =>
  */
 function limitsWords(app, flight, plan) {
   const { alternate } = routeOf(flight, plan);
+  const balance = uncheckedBalance(app, flight, plan);
+  const unchecked = [
+    "Not checked: ",
+    balance && [balance, ", "],
+    "terrain, airspace.",
+  ];
   const checks = isCounted(plan)
     ? [
         "Not counted: reserve, circuit",
         alternate && [", alternate ", nb(alternate.id)],
-        ". Not checked: balance, terrain, airspace. SkyDemon's own figures decide.",
+        ". ",
+        unchecked,
+        " SkyDemon's own figures decide.",
       ]
-    : "Not checked: terrain, airspace.";
+    : unchecked;
   // A big screen has it at the button.
   const others = app.room.big ? "" : forSimBrief(app, flight, plan);
   return [checks, others && [h("br"), others]];
+}
+
+/**
+ * Whose balance isn't checked: "balance" for the flight's own, or, of the
+ * choices beside it, e.g. "balance of D-EYYY", as their rows don't tell it.
+ * Null where all are.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+function uncheckedBalance(app, flight, plan) {
+  const { planner } = app;
+  if (plan.balance?.state === "unknown") {
+    return "balance";
+  }
+  // As the drawing has it, see sceneOf.
+  const question =
+    app.flightState(flight.id).question ?? flight.questions[0] ?? null;
+  if (!planner || !question || !isCounted(plan)) {
+    return null;
+  }
+  const names = planner
+    .choices(flight, question, picksOf(plan))
+    .filter(({ balance }) => balance === "unknown")
+    .map(({ name }) => cut(name));
+  return names.length > 0 ? ["balance of ", nb(some(names))] : null;
 }
 
 /**

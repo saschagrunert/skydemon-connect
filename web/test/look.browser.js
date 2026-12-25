@@ -101,6 +101,32 @@ browserTest(
   },
 );
 
+// Only Chromium prints for a test.
+browserTest(
+  "a flight goes on one sheet, and is printed as it stands",
+  { ...PC, only: "chromium" },
+  async ({ page, url }) => {
+    const margin = Object.fromEntries(
+      ["top", "right", "bottom", "left"].map((side) => [side, "10mm"]),
+    );
+    await page.addInitScript(() => sessionStorage.clear());
+    for (const width of [390, 800, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(url);
+      await open(page, "EDKB-EDFE.flightplan");
+      await page.locator(".plan .facts").waitFor();
+      await settled(page);
+      // Made anew for the width of the sheet, it would lose what has moved to
+      // one the browser didn't count.
+      const cards = await page.locator(".cards").elementHandle();
+      const pdf = await page.pdf({ format: "A4", margin });
+      const sheets = pdf.toString("latin1").match(/\/Type \/Page\b/g);
+      assert.equal(sheets.length, 1, `${width} px`);
+      assert.ok(await cards.evaluate((one) => one.isConnected), `${width} px`);
+    }
+  },
+);
+
 browserTest(
   "a contrast theme shows what is picked, and the parts of a bar",
   { ...PC, forcedColors: "active" },

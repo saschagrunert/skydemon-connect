@@ -18,12 +18,18 @@ const FUEL_UNITS = {
   lb: "lb",
 };
 
+/** A minus as wide as a plus. */
+export const MINUS = "−";
+
 /**
- * A whole number, e.g. "4,500".
+ * A whole number, e.g. "4,500", or "−60" of an arm ahead of the datum.
  *
  * @param {number} value
  */
-export const number = (value) => whole.format(value);
+export const number = (value) => {
+  const text = whole.format(value);
+  return text === "-0" ? "0" : text.replace("-", MINUS);
+};
 
 /**
  * A distance's number: whole, as on a chart, but for one below a mile,

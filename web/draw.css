@@ -561,6 +561,156 @@ path.fd-was {
   transition: none;
 }
 
+/* The balance's envelope, see draw/balance.js, in the page's own colours. */
+.wb {
+  position: relative;
+  font-family: Inter, system-ui, sans-serif;
+  text-rendering: geometricPrecision;
+}
+.wb svg {
+  display: block;
+  /* Until it is drawn for a narrower page. */
+  max-width: 100%;
+  overflow: visible;
+}
+/* As .fd-ruler. */
+.wb-size {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1rem;
+  visibility: hidden;
+}
+.wb text {
+  fill: var(--pale);
+}
+.wb .wb-pale {
+  fill: var(--pale);
+}
+.wb .wb-dim {
+  fill: var(--dim);
+}
+.wb .wb-name,
+.wb .wb-big {
+  fill: var(--ink);
+}
+.wb .wb-big {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+/* Words across a line of the envelope, or outside of it. */
+.wb .wb-over,
+.wb .wb-off,
+.wb .wb-halo {
+  stroke: var(--wb-in);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.wb path {
+  fill: none;
+  stroke: var(--outline);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wb .wb-in {
+  fill: var(--wb-in);
+  stroke-width: 1.5;
+}
+/* Of the corners of more than the maximum weight. */
+.wb .wb-rest {
+  stroke-dasharray: 3 3;
+  stroke-linecap: butt;
+}
+.wb .wb-side {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.wb .wb-ruler {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linecap: butt;
+}
+.wb .wb-ruler.wb-bad {
+  stroke: var(--amber);
+  stroke-width: 2.5;
+}
+.wb .wb-look {
+  fill: var(--amber);
+}
+.wb .wb-way {
+  stroke: var(--sky);
+  stroke-width: 3;
+}
+.wb .wb-on {
+  stroke: var(--sky);
+  stroke-width: 1.5;
+}
+/* Beyond a limit. */
+.wb .wb-way.wb-out {
+  stroke-dasharray: 0.1 6;
+}
+.wb .wb-on.wb-out {
+  stroke-dasharray: 0.1 3.5;
+}
+.wb .wb-dry {
+  fill: var(--sky);
+}
+.wb .wb-dot {
+  fill: var(--ink);
+  stroke: var(--wb-in);
+  stroke-width: 2;
+}
+.wb .wb-small {
+  stroke: none;
+}
+.wb .wb-ring {
+  fill: var(--wb-in);
+  stroke: var(--ink);
+  stroke-width: 2.25;
+}
+/* A takeoff and a landing close to each other, of three lines. */
+.wb .wb-gap,
+.wb .wb-hole {
+  stroke: var(--wb-in);
+}
+.wb .wb-gap {
+  stroke-width: 18;
+}
+.wb .wb-pill {
+  stroke: var(--ink);
+  stroke-width: 14;
+}
+.wb .wb-hole {
+  stroke-width: 10;
+}
+.wb .wb-dot.wb-bad {
+  fill: var(--amber);
+}
+.wb .wb-ring.wb-bad,
+.wb .wb-pill.wb-bad {
+  stroke: var(--amber);
+}
+/* An aircraft's alone: calmer, with the figures of its corners. */
+.wb .wb-fill {
+  fill: var(--card);
+  stroke: none;
+}
+.wb .wb-line {
+  stroke-width: 1.5;
+}
+.wb .wb-grid {
+  stroke: var(--rule);
+}
+.wb .wb-off,
+.wb .wb-halo {
+  stroke: var(--card);
+}
+.wb .wb-halo {
+  stroke-width: 4px;
+}
+
 /* Contrast themes, e.g. of Windows: the words, and what is picked, in the
    theme's colours, the lines and the fuel in the drawing's own. */
 @media (forced-colors: active) {
@@ -590,6 +740,10 @@ path.fd-was {
   .fd-questions [aria-checked="true"] span,
   .fd-questions [aria-checked="true"] i {
     color: HighlightText;
+  }
+  .wb circle,
+  .wb path {
+    forced-color-adjust: none;
   }
 }
 

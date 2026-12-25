@@ -55,11 +55,14 @@ func (p *Planner) aircraft(arg AircraftPageArg) (AircraftPage, error) {
 		return AircraftPage{}, err
 	}
 
-	out := AircraftPage{SkyDemon: nil, SimBrief: nil, Rows: both.rows(), Copy: nil}
+	out := AircraftPage{
+		SkyDemon: nil, SimBrief: nil, Rows: both.rows(), Copy: nil, Balance: nil,
+	}
 
 	if ours != nil {
 		out.SkyDemon = &ours.Head
 		out.Copy = copied(ours.Plane, p.poundsFor(ours.Plane))
+		out.Balance = aircraftBalance(ours.Plane)
 	}
 
 	if theirs != nil {

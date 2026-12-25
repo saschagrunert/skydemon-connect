@@ -23,6 +23,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Points:  p.planPoints(s),
 		Fuel:    nil,
 		Weight:  s.Weight,
+		Balance: s.Balance,
 		Notes:   notesOf(s, time.UnixMilli(arg.Now)),
 	}
 

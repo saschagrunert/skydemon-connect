@@ -140,8 +140,8 @@ func compareAnswers(t *testing.T, got string) {
 }
 
 // answerLines is an answer as text, a line for each object or list that has
-// no other in it, by where it is. Of a path only the ends are in it, as
-// golden.json has the flights.
+// no other in it, by where it is. Of a path, or the rest of one,
+// only the ends are in it, as golden.json has the flights.
 func answerLines(t *testing.T, name string, answer []byte) string {
 	t.Helper()
 
@@ -177,7 +177,7 @@ func linesOf(t *testing.T, name string, value any) []string {
 			break
 		}
 
-		if strings.HasSuffix(name, ".path") {
+		if strings.HasSuffix(name, ".path") || strings.HasSuffix(name, ".rest") {
 			value = []any{len(all), all[0], all[len(all)-1]}
 
 			break

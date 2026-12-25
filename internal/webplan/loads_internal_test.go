@@ -66,57 +66,65 @@ func TestSeated(t *testing.T) {
 		want                string
 		// over are those without a place, and on where they are.
 		over, on string
+		// guessed are those on a place that may not be for them.
+		guessed string
 	}{
 		{
 			"the same places in another order", da40,
 			"Baggage 9, Row 1 Right 9, Row 1 Left 9, Front Passenger 9, Pilot 9, Main Tank* 9",
-			"Baggage 12, Row 1 Right 50, Row 1 Left 60, Front Passenger 78, Pilot 80", "", "",
+			"Baggage 12, Row 1 Right 50, Row 1 Left 60, Front Passenger 78, Pilot 80", "", "", "",
 		},
 		{
 			"the sides behind", da40,
 			"Tank* 0, Pilot 0, Front Passenger 0, Rear Right 0, Rear Left 0, Baggage 0",
-			"Pilot 80, Front Passenger 78, Rear Right 50, Rear Left 60, Baggage 12", "", "",
+			"Pilot 80, Front Passenger 78, Rear Right 50, Rear Left 60, Baggage 12", "", "", "",
 		},
 		{
 			"rows", da40, "Front Seats 0, Rear Seats 0, Baggage 0",
-			"Front Seats 158, Rear Seats 110, Baggage 12", "", "",
+			"Front Seats 158, Rear Seats 110, Baggage 12", "", "", "",
 		},
 		{
 			"two seats", da40, "Pilot 0, Passenger 0, Hold 0",
-			"Pilot 80, Passenger 188, Hold 12", "Row 1 Left, Row 1 Right", "Passenger",
+			"Pilot 80, Passenger 188, Hold 12", "Row 1 Left, Row 1 Right", "Passenger", "",
 		},
 		{
 			"one seat", da40, "Pilot 0, Hold 0",
-			"Pilot 268, Hold 12", "Front Passenger, Row 1 Left, Row 1 Right", "Pilot",
+			"Pilot 268, Hold 12", "Front Passenger, Row 1 Left, Row 1 Right", "Pilot", "",
 		},
 		{
 			"no hold", "Pilot 80, Baggage 12", "Pilot 0, Passenger 0",
-			"Pilot 80, Passenger 12", "Baggage", "Passenger",
+			"Pilot 80, Passenger 12", "Baggage", "Passenger", "",
 		},
 		{
 			"two holds", "Pilot 80, Baggage 12, Baggage aft 5", "Pilot 0, Baggage aft 0, Hold 0",
-			"Pilot 80, Baggage aft 5, Hold 12", "", "",
+			"Pilot 80, Baggage aft 5, Hold 12", "", "", "",
 		},
 		{
 			"more baggage than holds", "Pilot 80, Baggage 12, Baggage aft 5", "Pilot 0, Hold 0",
-			"Pilot 80, Hold 17", "", "",
+			"Pilot 80, Hold 17", "", "", "",
 		},
 		{
 			"places of names that say nothing", "Pilot 80, Passenger 78, Rear 60", "A 0, Pilot 0, B 0",
-			"A 78, Pilot 80, B 60", "", "",
+			"A 78, Pilot 80, B 60", "", "", "Passenger, Rear",
 		},
 		{
 			"only one of those left", "Pilot 80, Passenger 78, Rear 60", "A 0, Tank* 5",
-			"A 218", "Passenger, Rear", "A",
+			"A 218", "Passenger, Rear", "A", "Pilot",
 		},
-		{"no places", "Pilot 80, Baggage 12", "Tank* 5", "Pilot 80, Baggage 12", "", ""},
+		{
+			"loads of names that say nothing", "Pilot 80, Oxygen 12, Oil 5",
+			"Pilot 0, Rear Left 0, Oxygen 0", "Pilot 80, Rear Left 5, Oxygen 12", "", "", "Oil",
+		},
+		{"no places", "Pilot 80, Baggage 12", "Tank* 5", "Pilot 80, Baggage 12", "", "", ""},
 	} {
 		plane := &flightplan.Aircraft{Defaults: madeLoads(t, tc.places)}
 
 		got, over := seated(madeLoads(t, tc.loads), plane)
 		if text := loadsText(got); text != tc.want ||
-			strings.Join(over.Names, ", ") != tc.over || over.On != tc.on {
-			t.Errorf("%s: %s, %+v, want %s, %s on %s", tc.name, text, over, tc.want, tc.over, tc.on)
+			strings.Join(over.Names, ", ") != tc.over || over.On != tc.on ||
+			strings.Join(over.Guessed, ", ") != tc.guessed {
+			t.Errorf("%s: %s, %+v, want %s, %s on %s, guessed %s",
+				tc.name, text, over, tc.want, tc.over, tc.on, tc.guessed)
 		}
 	}
 }

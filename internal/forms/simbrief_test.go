@@ -90,7 +90,7 @@ func TestSimBriefFuel(t *testing.T) {
 	t.Parallel()
 
 	// 231.75 L and 52.40 L of avgas less 10 L unusable, 274.15 L at
-	// 0.72 kg/L, 197.388 kg or 435 lb; 12 kg of baggage, or 26 lb.
+	// 0.7185 kg/L, 196.977 kg or 434 lb; 12 kg of baggage, or 26 lb.
 	base := parseFile(t, "Test Airfield - Test Field.flightplan")
 
 	for _, tc := range []struct {
@@ -100,7 +100,7 @@ func TestSimBriefFuel(t *testing.T) {
 		want   string
 	}{
 		{"avgas", nil, false, "units=KGS&minfob=0.197&minfob_units=wgt&cargo=0.012"},
-		{"avgas in pounds", nil, true, "units=LBS&minfob=0.435&minfob_units=wgt&cargo=0.026"},
+		{"avgas in pounds", nil, true, "units=LBS&minfob=0.434&minfob_units=wgt&cargo=0.026"},
 		{
 			"jet A", func(r *flightplan.Route) { r.Profile.FuelKgPerL = 0.8 }, false,
 			"units=KGS&minfob=0.219&minfob_units=wgt&cargo=0.012",
@@ -146,7 +146,7 @@ func TestSimBriefFuel(t *testing.T) {
 		},
 		{
 			"no baggage", func(r *flightplan.Route) { r.Loads[3].Amount = 0 }, true,
-			"units=LBS&minfob=0.435&minfob_units=wgt",
+			"units=LBS&minfob=0.434&minfob_units=wgt",
 		},
 		{
 			"half a kg of baggage", func(r *flightplan.Route) { r.Loads[3].Amount = 0.5 }, false,
@@ -158,7 +158,7 @@ func TestSimBriefFuel(t *testing.T) {
 		},
 		{
 			"less than half a pound", func(r *flightplan.Route) { r.Loads[3].Amount = 0.2 }, true,
-			"units=LBS&minfob=0.435&minfob_units=wgt",
+			"units=LBS&minfob=0.434&minfob_units=wgt",
 		},
 		{
 			"negative", func(r *flightplan.Route) { r.Loads[3].Amount = -5 }, false,

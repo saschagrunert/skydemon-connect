@@ -101,7 +101,7 @@ browserTest(
     assert.equal(
       await answers(page),
       "Time 41 min as planned Left at landing 46.9 L for 2 h 49 min " +
-        "Takeoff weight 1,050 kg 100 kg below the maximum",
+        "Takeoff weight 1,050 kg 100 kg below the maximum balance inside",
     );
     const legs = page.locator(".legs tbody tr");
     assert.equal(await legs.count(), 5);
@@ -116,7 +116,7 @@ browserTest(
     // What the figures leave out is said.
     assert.match(
       await textOf(page.locator(".limits")),
-      /Not counted: reserve, circuit\. Not checked: balance, terrain, airspace\./,
+      /Not counted: reserve, circuit\. Not checked: terrain, airspace\./,
     );
   },
 );
@@ -177,7 +177,7 @@ browserTest(
     assert.equal(
       await answers(page),
       "Time 41 min as planned Left at landing not known burns 13.1 L " +
-        "Takeoff weight not known not in SkyDemon",
+        "Takeoff weight not known not in SkyDemon balance not checked",
     );
     await page.getByText("SkyDemon has no fuel for this aircraft").waitFor();
     assert.equal(await page.locator(".cards").count(), 0);
@@ -712,7 +712,10 @@ browserTest(
   PC,
   async ({ page, url }) => {
     await fly(page, url, await changed(THERE, load("Row 1 Left", 120)));
-    assert.match(await answers(page), /1,170 kg 20 kg over the maximum$/);
+    assert.match(
+      await answers(page),
+      /1,170 kg 20 kg over the maximum balance outside$/,
+    );
     await page.locator(".cards").getByText("Over the maximum").waitFor();
     const change = page
       .locator(".cards")

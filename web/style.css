@@ -29,6 +29,7 @@
   --idle: #606a7a;
   --rule: #3a404c;
   --card: #23262e;
+  --wb-in: #323741;
   --raised: #262a32;
   /* A switch and its picked part, alike on the page, a card and the bar. */
   --seg: rgb(255 255 255 / 8%);
@@ -85,6 +86,7 @@
     --idle: #8b95a3;
     --rule: #dce0e6;
     --card: #f4f6f8;
+    --wb-in: #fff;
     --raised: #f7f8fa;
     --seg: #e4e8ed;
     --tab: #fff;
@@ -1673,6 +1675,29 @@ noscript p {
   order: -1;
 }
 
+/* The balance in words, above its envelope. */
+.verdict {
+  margin-top: 4px;
+}
+
+.verdict b,
+.verdict span {
+  display: block;
+}
+
+.verdict b {
+  font-size: 0.9375rem;
+}
+
+.verdict span {
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.card .wb {
+  margin: 12px 0 8px;
+}
+
 .gauge {
   position: relative;
   margin: 12px 0 calc(10px + 1.125rem);
@@ -1815,6 +1840,28 @@ noscript p {
   height: 0.625rem;
   margin-right: 8px;
   border-radius: 2px;
+}
+
+/* The marks of the balance's envelope. */
+.key.at-takeoff,
+.key.at-landing,
+.key.dry {
+  border-radius: 50%;
+}
+
+.key.at-takeoff {
+  background: var(--ink);
+}
+
+.key.at-landing {
+  border: 2px solid var(--ink);
+}
+
+.key.dry {
+  width: 0.375rem;
+  height: 0.375rem;
+  margin: 0 calc(8px + 0.125rem) 0.125rem 0.125rem;
+  background: var(--sky);
 }
 
 .rows {
@@ -2222,6 +2269,34 @@ noscript p {
     flex-basis: 100%;
     order: 1;
   }
+
+  /* As wide as the fuel's and the weight's together, the envelope beside
+     its words. */
+  .balance {
+    grid-column: 1 / -1;
+  }
+
+  .balance:has(.wb) {
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    grid-template-columns: minmax(0, 1fr) 18.125rem;
+    column-gap: 40px;
+  }
+
+  .balance > * {
+    grid-column: 1;
+  }
+
+  .balance > .wb {
+    grid-row: 1 / span 6;
+    grid-column: 2;
+    margin: 6px 0 0;
+  }
+
+  .balance > .rows {
+    align-self: end;
+    margin-top: 16px;
+  }
 }
 
 /* A narrow tablet has no room for what was done beside the buttons with
@@ -2406,7 +2481,7 @@ noscript p {
   }
 
   .head .craft {
-    grid-area: 4 / 1 / 5 / -1;
+    grid-area: 4 / 1 / 5 / 4;
     justify-content: flex-start;
     margin-top: 2px;
     font-size: var(--t5);
@@ -2442,6 +2517,12 @@ noscript p {
     line-height: 1.43;
   }
 
+  /* The balance, in the line of the aircraft, and no higher. */
+  .nums .s + .s {
+    grid-row: 4;
+    line-height: 1.4;
+  }
+
   .nums .num:nth-child(1) > * {
     grid-column: 2;
   }
@@ -2470,6 +2551,7 @@ noscript p {
   }
 
   .head:has(.less) .nums .num > * {
+    grid-row: auto;
     grid-column: 1;
   }
 
@@ -2478,7 +2560,7 @@ noscript p {
     margin-top: 2px;
   }
 
-  .head:has(.less) .nums .s {
+  .head:has(.less) .nums .v + .s {
     margin-top: 6px;
   }
 
@@ -2801,6 +2883,21 @@ noscript p {
   }
 }
 
+/* In the narrowest cards an arm and a mass still stand side by side. */
+@media (max-width: 19em), (min-width: 64em) and (max-width: 73.74em) {
+  .balance .rows.three li {
+    grid-template-columns: 1fr auto 3.5rem;
+    column-gap: 8px;
+  }
+}
+
+@media (max-width: 19em) {
+  .balance .rows.three li {
+    column-gap: 4px;
+    font-size: var(--t5);
+  }
+}
+
 /* ---- Very large text on a small screen: one thing below the other */
 @media (max-width: 17em) {
   :root {
@@ -2995,6 +3092,7 @@ noscript p {
   :root {
     --page: Canvas;
     --card: Canvas;
+    --wb-in: Canvas;
     --raised: Canvas;
     --ink: CanvasText;
     --pale: CanvasText;
@@ -3076,5 +3174,58 @@ noscript p {
   .cmp h2,
   .cmp h3 {
     break-after: avoid;
+  }
+
+  /* Drawn for the card on the screen. */
+  .card .wb svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  main {
+    padding-bottom: 0;
+  }
+}
+
+/* A flight on one sheet: smaller than on the screen, as a browser makes a
+   page that is too wide for the paper, with the three cards beside each
+   other. */
+@media print and (min-width: 45em) {
+  body {
+    zoom: 0.7;
+  }
+
+  .log {
+    margin-top: 20px;
+  }
+
+  .side {
+    margin-top: 16px;
+  }
+
+  .cards {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .card {
+    padding: 12px 14px;
+  }
+
+  .balance:has(.wb) {
+    display: block;
+    grid-column: auto;
+  }
+
+  .balance > .wb {
+    margin: 12px 0 8px;
+  }
+
+  .balance > .rows {
+    margin-top: 0;
+  }
+
+  .balance .rows.three li {
+    grid-template-columns: 1fr auto 3.5rem;
+    column-gap: 8px;
   }
 }

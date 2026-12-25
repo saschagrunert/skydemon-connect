@@ -4,8 +4,11 @@
  */
 
 /** @import { Aircraft, AircraftPage, SimBriefAircraft } from "../planner.d.ts" */
+/** @import { Child } from "./dom.js" */
 /** @import { App, View } from "./types.d.ts" */
 
+import { mountCorners } from "../draw/balance.js";
+import { limitsPart } from "./balance.js";
 import { alone, isEmpty, sideBySide } from "./compare.js";
 import { copyCount, copyPanel } from "./copy.js";
 import { h } from "./dom.js";
@@ -47,6 +50,8 @@ export function aircraftView(app) {
   }
   const keeping = keepingOf(app, craft.aircraft);
   const { big } = app.room;
+  const envelope = h("div", { class: "envelope" });
+  let drawing = /** @type {ReturnType<typeof mountCorners> | null} */ (null);
   return {
     title: "Aircraft",
     from: keeping.text,
@@ -55,7 +60,7 @@ export function aircraftView(app) {
       h(
         "div",
         { class: "air" },
-        comparison(app, craft, page),
+        comparison(app, craft, page, limitsPart(page.balance, envelope)),
         big &&
           h(
             "aside",
@@ -67,6 +72,16 @@ export function aircraftView(app) {
       storedPart(app),
     ],
     acts: big ? [] : waysAcross(app, page),
+    shown() {
+      const { balance } = page;
+      if (balance?.envelope) {
+        drawing = mountCorners(envelope, {
+          ...balance,
+          envelope: balance.envelope,
+        });
+      }
+    },
+    gone: () => drawing?.destroy(),
   };
 }
 
@@ -220,7 +235,7 @@ const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
  * @param {AircraftPage} page
  * @returns {[string, string]}
  */
-export function titleOf({ skydemon, simbrief, rows }) {
+export function titleOf({ skydemon, simbrief, rows, balance }) {
   const count = (/** @type {string} */ state) =>
     rows.filter((row) => row.state === state).length;
   if (skydemon && !simbrief) {
@@ -237,7 +252,7 @@ export function titleOf({ skydemon, simbrief, rows }) {
     ];
   }
   const [different, same] = [count("different"), count("same")];
-  const empty = rows.filter(isEmpty).length;
+  const empty = rows.filter((row) => isEmpty(row, balance)).length;
   const own = count("only-skydemon") - empty;
   const others = [
     same > 0 && `${same} ${same === 1 ? "is" : "are"} the same`,
@@ -315,8 +330,9 @@ function secondLine(craft, crafts) {
  * @param {App} app
  * @param {Craft} craft
  * @param {AircraftPage} page
+ * @param {Child} limits what stands below the balance limits
  */
-function comparison(app, craft, page) {
+function comparison(app, craft, page, limits) {
   const { skydemon, simbrief, rows } = page;
   const known = {
     skydemon: knownOf(rows, "skydemon"),
@@ -337,8 +353,8 @@ function comparison(app, craft, page) {
         columnHead("SimBrief", planOf(app, simbrief), known.simbrief, most),
     ),
     both
-      ? sideBySide(page, app.room)
-      : alone(page, skydemon ? "skydemon" : "simbrief"),
+      ? sideBySide(page, app.room, limits)
+      : alone(page, skydemon ? "skydemon" : "simbrief", limits),
     !simbrief && withoutPlan(app, craft),
     !skydemon && withoutFile(app),
   );

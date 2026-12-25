@@ -6,7 +6,14 @@
 
 import { tenth } from "./geometry.js";
 import { atMinute, emptyAt } from "./flight.js";
-import { faultsOf, nameOfPlan, pickOf, whyTooHigh } from "./scene.js";
+import { balanceWords } from "./limits.js";
+import {
+  faultsOf,
+  isAlikeInBalance,
+  nameOfPlan,
+  pickOf,
+  whyTooHigh,
+} from "./scene.js";
 import {
   aboutFeet,
   bold,
@@ -72,37 +79,54 @@ const nameOf = ({ name }) =>
 const bounds = (values) => [Math.min(...values), Math.max(...values)];
 
 /**
- * That the pick's fuel doesn't last, or that it is too heavy.
+ * That the pick's fuel doesn't last, that it is too heavy, or that it is
+ * outside of its balance limits: that this depends on the tanks only where
+ * it does for all, as else the choice says it.
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @returns {Words[] | null}
  */
-function whatIsWrong(flight, { pick }) {
+function whatIsWrong(flight, { pick, list }) {
   const { fuel, weight } = faultsOf(pick, flight.fuelUnit);
-  const heavy = weight.length > 0 ? warning(weight[0]) : null;
+  const balance =
+    pick.balance === "outside" || isAlikeInBalance(pick, list)
+      ? balanceWords(pick)
+      : null;
+  // Of both the shorter forms, too, before one of them would go: the rows
+  // leave out what the sentence says.
+  const loaded =
+    weight.length > 0 && balance
+      ? [
+          rich`${warning(weight[0])}, ${warning(balance.beside)}`,
+          rich`${warning(weight[1])}, ${warning(balance.beside)}`,
+          rich`${warning(weight[1])}, ${warning(balance.short)}`,
+        ]
+      : [weight[0], balance?.beside].flatMap((one) =>
+          one ? [warning(one)] : [],
+        );
   if (fuel.length === 0) {
-    return heavy && [rich`${heavy} weight`, heavy];
+    if (weight.length > 0 && !balance) {
+      return [rich`${warning(weight[0])} weight`, ...loaded];
+    }
+    return weight.length > 0
+      ? loaded
+      : balance && [warning(balance.alone), ...loaded];
   }
   const short = warning(fuel[0]);
+  const all = loaded.map((words) => rich`${short}, ${words}`);
   if ((pick.usable ?? 0) <= 0) {
-    return [
-      ...(heavy ? [rich`${short}, ${heavy}`] : []),
-      rich`${short}: empty at the takeoff`,
-      short,
-    ];
+    return [...all, rich`${short}: empty at the takeoff`, short];
   }
   const minutes = emptyAt(pick) ?? 0;
   const toGo = bold(`${Math.round(pick.dist - atMinute(pick, minutes).nm)} NM`);
   const after = bold(clock(Math.round(minutes)));
   const end = pointText(pick.points[pick.points.length - 1]);
   return [
-    ...(heavy
-      ? [
-          rich`${short}: empty after ${after}, ${heavy}`,
-          rich`${short}, ${heavy}`,
-        ]
-      : []),
+    ...loaded
+      .slice(0, 1)
+      .map((words) => rich`${short}: empty after ${after}, ${words}`),
+    ...all,
     rich`${short}: empty after ${after}, ${toGo} before ${end}`,
     rich`${short}: empty after ${after}`,
     short,
