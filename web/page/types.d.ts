@@ -154,6 +154,8 @@ export interface App {
   readonly room: Room;
   /** The Go part, null until it runs. */
   readonly planner: Planner | null;
+  /** Whether flights of the pilot's are being opened again after a reload. */
+  readonly isReopening: boolean;
   /**
    * The Go part once it runs, with all open again that this tab had. It
    * fails where that can't be loaded, which the page then says itself.

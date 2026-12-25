@@ -211,7 +211,6 @@ func TestPage(t *testing.T) {
 	for _, name := range []string{
 		"app.js", "planner.wasm", "wasm_exec.js", "airports.txt", "places.bin.gz", "notice.txt",
 		"fonts/Inter-Regular.woff2", "fonts/OFL.txt", "example/EDKB-EDFE.flightplan",
-		"example.json",
 	} {
 		_, err := os.Stat(filepath.Join(folder, filepath.FromSlash(name)))
 		if err != nil {
@@ -324,7 +323,7 @@ func TestPolicy(t *testing.T) {
 }
 
 // Arguments that aren't a file and a name in the page's folder fail, as do
-// two files of a name.
+// two files of a name, and a page without airports it can read.
 func TestRunErrors(t *testing.T) {
 	t.Parallel()
 
@@ -339,8 +338,8 @@ func TestRunErrors(t *testing.T) {
 		{"main.go=.", errName},
 		{"main.go=app.js", errTwo},
 		{"gone=gone", os.ErrNotExist},
-		{"main.go=example/airports.txt", errPlanner},
-		{"main.go=example/main.go", errNoFile},
+		{"main.go=airports.txt", errPlanner},
+		{"main.go=main.go", errNoFile},
 	} {
 		_, err := run(filepath.Join(t.TempDir(), "web"), "v1", web, []string{tc.arg})
 		if !errors.Is(err, tc.want) {

@@ -6,7 +6,17 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
-import { PHONE, act, early, goTo, open, row, tap, textOf } from "./pilot.js";
+import {
+  PHONE,
+  act,
+  awake,
+  early,
+  goTo,
+  open,
+  row,
+  tap,
+  textOf,
+} from "./pilot.js";
 
 const ROUTE = "EDKB-EDFE.flightplan";
 const SMALL = { ...PHONE, viewport: { width: 360, height: 640 } };
@@ -49,7 +59,7 @@ browserTest(
 
     // They were only slow.
     release();
-    await page.locator(".demo .draw svg").waitFor();
+    await awake(page);
     assert.equal(await stuck(page).count(), 0);
   },
 );
@@ -92,7 +102,7 @@ for (const name of ["first.js", "wasm_exec.js"]) {
     PHONE,
     async ({ page, url }) => {
       const release = await early(page, url, name);
-      await page.locator(".demo .draw svg").waitFor();
+      await awake(page);
       assert.equal(await stuck(page).count(), 0);
       assert.ok(await act(page, "import").isEnabled());
       // Nor does it matter how late that comes.
@@ -111,7 +121,7 @@ browserTest(
     await stuck(page).waitFor();
     await page.unroute("**/app.js");
     await page.getByRole("link", { name: "Reload the page" }).click();
-    await page.locator(".demo .draw svg").waitFor();
+    await awake(page);
     assert.equal(await stuck(page).count(), 0);
   },
 );
@@ -219,7 +229,7 @@ browserTest(
  * in its flight a button of the page, the sheet and the drawing.
  */
 async function works(page) {
-  await page.locator(".demo .draw svg").waitFor();
+  await awake(page);
   assert.equal(await stuck(page).count(), 0);
   await tap(page, "import");
   await page.locator("#simbrief-user").waitFor();
@@ -360,7 +370,7 @@ browserTest(
       const other = await page.context().newPage();
       await other.addInitScript(arrange);
       await other.goto(url);
-      await other.locator(".demo .draw svg").waitFor();
+      await awake(other);
       const said = other.getByRole("alert");
       for (let i = 0; i < taps; i++) {
         assert.equal(await said.count(), 0, name);
@@ -383,7 +393,7 @@ browserTest(
   async ({ page, url }) => {
     await page.addInitScript(STOPS["a click stopped at the document"].arrange);
     await page.goto(url);
-    await page.locator(".demo .draw svg").waitFor();
+    await awake(page);
     await tap(page, "import");
     const said = page.getByRole("alert");
     await Promise.all([
@@ -399,7 +409,7 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await page.goto(url);
-    await page.locator(".demo .draw svg").waitFor();
+    await awake(page);
     /** A press as the browser tells of it, without its click. */
     const press = (name, { lasts = 50, button = 0, scrolls = false } = {}) =>
       act(page, name).evaluate(
@@ -491,7 +501,7 @@ browserTest(
       look();
     });
     const sees = async () => {
-      await page.locator(".demo .draw svg").waitFor();
+      await awake(page);
       const { frames, stuck } = await page.evaluate(() => window.saw);
       assert.ok(frames > 0);
       assert.equal(stuck, 0);
@@ -502,7 +512,7 @@ browserTest(
     await sees();
 
     // As long as a slow 4G takes for each.
-    await page.route(/\.(js|json|css)$/, async (route) => {
+    await page.route(/\.(js|css)$/, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await route.continue();
     });

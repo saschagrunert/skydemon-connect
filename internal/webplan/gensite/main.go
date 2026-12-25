@@ -5,10 +5,9 @@
 //
 // It takes the page's own files of the folder web, but those only the
 // checks need, and each file or folder given beside them, e.g.
-// build/planner.wasm=planner.wasm, under that name. The example's files,
-// under example/, have to be among them: example.json, what the page draws
-// first, is made of them. So has airports.txt, which the planner must be
-// able to read. It removes nothing of a build before from out.
+// build/planner.wasm=planner.wasm, under that name. airports.txt has to be
+// among them, and the planner able to read it. It removes nothing of a build
+// before from out.
 //
 // The scripts, the styles and all they load go to a folder named by the
 // hash of what is in it, app-<hash>, and index.html, whose links are led
@@ -75,20 +74,12 @@ func run(out, version, web string, more []string) (string, error) {
 		return "", err
 	}
 
-	drawn, err := given.example(version)
-	if err != nil {
-		return "", err
-	}
-
 	err = given.readable(version)
 	if err != nil {
 		return "", err
 	}
 
-	made := icons()
-	made[exampleOf] = drawn
-
-	for name, data := range made {
+	for name, data := range icons() {
 		err = given.add(name, data)
 		if err != nil {
 			return "", err

@@ -387,7 +387,6 @@ dialog .panel .btn.stay {
 
 @media (min-width: 45em) {
   .none-yet .do {
-    grid-template-columns: 1fr;
     max-width: 30rem;
   }
 }

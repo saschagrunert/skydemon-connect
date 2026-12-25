@@ -13,11 +13,13 @@ import {
   PHONE,
   PLAN,
   act,
+  awake,
   answerOf,
   exampleFile,
   goTo,
   importAs,
   open,
+  settled,
   tap,
 } from "./pilot.js";
 import { windOf } from "./weather.js";
@@ -188,7 +190,7 @@ browserTest(
  */
 const STAGES = {
   start: async (page) => {
-    await page.locator(".demo .draw svg").first().waitFor();
+    await awake(page);
     // All that a start keeps a busy PC with is done by then.
     await page.waitForFunction(() => "planner" in globalThis);
   },
@@ -263,16 +265,8 @@ for (const [kind, widths] of Object.entries(WIDTHS)) {
             height: width > 900 ? 820 : 844,
           });
           await page.emulateMedia({ colorScheme: i % 2 ? "dark" : "light" });
-          // The drawing follows its width with the next frame, which a busy
-          // machine is late with.
-          await page.waitForFunction((to) => innerWidth === to, width);
-          await page.evaluate(
-            () =>
-              new Promise((done) =>
-                requestAnimationFrame(() => requestAnimationFrame(done)),
-              ),
-          );
-          await page.waitForTimeout(80);
+          // The drawing follows its width, on a busy PC not at once.
+          await settled(page);
           await look(stage, width);
           for (const sheet of SHEETS[stage] ?? []) {
             if (await act(page, sheet).isVisible()) {

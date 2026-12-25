@@ -1,81 +1,116 @@
 /**
- * The start page: its example, alive before the Go part is there and opened
- * with it, files that are opened too early or are none, and what is said
- * where the Go part doesn't come.
+ * The start page: the link to its example, which waits for the Go part and
+ * says why it can't be opened, files that are opened too early or are none,
+ * and what is said where the Go part doesn't come.
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { faults } from "./measures.js";
 import {
   CESSNA,
-  MOVING,
   PC,
   PHONE,
   act,
+  answers,
+  awake,
   exampleFile,
   goTo,
   headline,
   hold,
   open,
+  row,
   settled,
   tap,
+  textOf,
 } from "./pilot.js";
 
 const ROUTE = "EDKB-EDFE.flightplan";
-
-const demo = (page) => page.locator(".demo");
-/** The example's three answers, e.g. "42 min", without what they are of. */
-const answers = async (page) =>
-  (await demo(page).locator(".v").allTextContents()).map((text) =>
-    text.replaceAll("\u00a0", " ").trim(),
-  );
-
-/** Waits until the example is drawn, from when on it answers for picks. */
-const awake = (page) => demo(page).locator(".draw svg").waitFor();
+/** The words of the example's link. */
+const TRY = "Try it with an example";
 
 browserTest(
-  "the example answers for picks without the Go part, and is opened with it",
-  PHONE,
+  "nothing of the example is there before a tap, then it is a flight as planned",
+  PC,
   async ({ page, url }) => {
-    const release = await hold(page, "planner.wasm");
+    const asked = [];
+    page.on("request", (request) => asked.push(request.url()));
     await page.goto(url);
     await awake(page);
-    assert.deepEqual(await answers(page), ["41 min", "46.9 L", "1,050 kg"]);
-    const pick = async (question, name) => {
-      await demo(page)
-        .locator(".fd-questions")
-        .getByText(question, { exact: true })
-        .click();
-      await demo(page).getByRole("radio", { name }).click();
-    };
-    await pick("Altitude", /^7,500 ft/);
-    assert.equal((await answers(page))[0], "43 min");
-    await pick("Power", /^75 %/);
-    assert.equal((await answers(page))[0], "41 min");
-    await pick("Aircraft", /^D-EYYY/);
-    const picked = await answers(page);
-    assert.notEqual(picked[2], "1,050 kg");
-
-    // Then it waits for the Go part, and says so where it was tapped.
-    await tap(page, "example");
-    await act(page, "example").getByText("Loading").waitFor();
-    await tap(page, "example");
-    release();
-    await page.locator(".facts").waitFor();
-    const nums = (await page.locator(".nums .v").allTextContents()).map(
-      (text) => text.replaceAll("\u00a0", " ").trim(),
+    await settled(page);
+    assert.equal(await page.locator("#main svg").count(), 0);
+    assert.deepEqual(
+      asked.filter((address) => address.includes("example")),
+      [],
     );
-    assert.deepEqual(nums, picked);
+    await tap(page, "example");
+    await page.locator(".src").getByText("An example").waitFor();
+    assert.equal(await headline(page).textContent(), "EDKB-EDFE");
+    assert.match(await answers(page), /41 min.*46\.9 L.*1,050 kg/);
+    assert.equal(await page.getByText("Back to the plan").count(), 0);
+
+    // What was picked is there again after a look at the start page.
+    await row(page, "7,500 ft").click();
+    await act(page, "undo").waitFor();
+    await page.locator(".brand").click();
+    await tap(page, "example");
+    await act(page, "undo").waitFor();
+    assert.match(await answers(page), /43 min/);
   },
 );
 
+for (const late of ["planner.wasm", "example/airports.txt"]) {
+  browserTest(
+    `the example waits for ${late}, and says so, and where it takes long`,
+    { ...PHONE, viewport: { width: 320, height: 640 } },
+    async ({ page, url }) => {
+      await page.clock.install();
+      const release = await hold(page, late);
+      await page.goto(url);
+      await awake(page);
+      const example = act(page, "example");
+      const status = page.getByRole("status");
+      const line = await status.elementHandle();
+      assert.equal(await textOf(status), "");
+      await example.click();
+      await example.getByText("Loading", { exact: true }).waitFor();
+      // A screen reader hears it, from an element that was there before.
+      assert.equal(await textOf(status), "Loading");
+      assert.equal(await example.getAttribute("aria-busy"), null);
+      // A second tap changes nothing.
+      await example.click();
+      await page.clock.runFor(10_100);
+      await example.getByText("Still loading, longer than usual").waitFor();
+      assert.equal(await textOf(status), "Still loading, longer than usual");
+      assert.ok(await line.evaluate((one) => one.isConnected));
+      assert.deepEqual(await faults(page, { touch: true }), []);
+      release();
+      await page.locator(".facts").waitFor();
+      assert.equal(await headline(page).textContent(), "EDKB-EDFE");
+
+      // It says so no more once it is there.
+      await page.clock.runFor(10_100);
+      await tap(page, "another");
+      await example.getByText(TRY).waitFor();
+      assert.equal(await textOf(status), "");
+    },
+  );
+}
+
 browserTest(
-  "an example whose figures don't come leaves no empty place",
-  { ...PHONE, wrong: /ERR_FAILED|Blocked by/ },
+  "an example that was there soon isn't said to take long later",
+  PHONE,
   async ({ page, url }) => {
-    await page.route("**/example.json", (route) => route.abort());
+    await page.clock.install();
     await page.goto(url);
-    await demo(page).waitFor({ state: "hidden" });
-    assert.ok(await act(page, "import").isEnabled());
+    await awake(page);
+    await tap(page, "example");
+    await page.locator(".facts").waitFor();
+    await tap(page, "another");
+    const example = act(page, "example");
+    await example.getByText(TRY).waitFor();
+    await page.clock.runFor(10_100);
+    assert.equal(await textOf(example), TRY);
+    assert.equal(await textOf(page.getByRole("status")), "");
   },
 );
 
@@ -93,7 +128,7 @@ browserTest(
     await goTo(page, "aircraft");
     await page.locator("#main").getByText("Loading").waitFor();
     await goTo(page, "plan");
-    await example.getByText("Open it").waitFor();
+    await example.getByText(TRY).waitFor();
     await example.click();
     await example.getByText("Loading").waitFor();
     release();
@@ -109,35 +144,34 @@ browserTest(
     const release = await hold(page, "planner.wasm");
     await page.goto(url);
     await awake(page);
-    await demo(page)
-      .getByRole("radio", { name: /^7,500 ft/ })
-      .click();
-    const picked = await answers(page);
     await tap(page, "example");
     for (const again of ['.tab[href="#plan"]', ".brand"]) {
       await page.locator(again).locator("visible=true").click();
-      // The button that says it is further down on a phone.
-      await page.getByRole("status").getByText("Opening the example").waitFor();
-      assert.equal(await page.locator(".told").count(), 0);
       await act(page, "example").getByText("Loading").waitFor();
-      await awake(page);
-      assert.deepEqual(await answers(page), picked);
+      assert.equal(await page.locator(".told").count(), 0);
     }
     release();
     await page.locator(".facts").waitFor();
-    assert.match(await page.locator(".nums").innerText(), /43\s*min/);
     assert.equal(await page.getByRole("status").count(), 0);
   },
 );
 
 browserTest(
   "an example isn't opened over what the pilot goes on to",
-  { ...PC, wrong: /ERR_FAILED|Blocked by|example\/airports\.txt/ },
+  {
+    ...PC,
+    // SimBrief is still being asked once the example's files are there.
+    answer: () => new Promise(() => {}),
+    wrong: /ERR_FAILED|Blocked by|example\/airports\.txt/,
+  },
   async ({ page, url }) => {
     const example = act(page, "example");
     const alert = page.getByRole("alert");
-    /** Taps "Open it", does something else, and has its files come or fail. */
-    const goOn = async (act, end) => {
+    /**
+     * Taps the link, after what before does, then does something else, and
+     * has its files come or fail.
+     */
+    const goOn = async (act, end, before = () => {}) => {
       let release;
       const held = new Promise((resolve) => {
         release = resolve;
@@ -148,6 +182,7 @@ browserTest(
       });
       await page.goto(url);
       await awake(page);
+      await before();
       await example.click();
       await example.getByText("Loading").waitFor();
       await act();
@@ -169,7 +204,7 @@ browserTest(
     assert.equal(await alert.count(), 0);
     // Nor once there is room for it.
     await page.locator(".brand").click();
-    await example.getByText("Open it").waitFor();
+    await example.getByText(TRY).waitFor();
     assert.equal(await alert.count(), 0);
 
     await goOn(async () => {
@@ -177,7 +212,19 @@ browserTest(
       await page.locator("#simbrief-user").fill("pil");
     }, "continue");
     assert.equal(await page.locator("#simbrief-user").inputValue(), "pil");
-    await example.getByText("Open it").waitFor();
+    await example.getByText(TRY).waitFor();
+
+    // Nor over what SimBrief is asked for in a form that was there before.
+    await goOn(
+      () => tap(page, "import-go"),
+      "continue",
+      async () => {
+        await tap(page, "import");
+        await page.locator("#simbrief-user").fill("pilot");
+      },
+    );
+    await page.getByText("Asking SimBrief for pilot").waitFor();
+    await example.getByText(TRY).waitFor();
 
     await goOn(async () => {
       await open(page, ROUTE);
@@ -197,15 +244,13 @@ browserTest(
     await page.route(names, (route) => route.abort());
     await page.goto(url);
     await awake(page);
-    await act(page, "example").scrollIntoViewIfNeeded();
     await tap(page, "example");
     const notice = page.getByRole("alert");
     await notice.getByText("The example couldn't be loaded.").waitFor();
     const { y } = await notice.boundingBox();
     assert.ok(y >= 0 && y < 700, `at ${y} px`);
-    await awake(page);
     await page.unroute(names);
-    await act(page, "example").getByText("Open it").waitFor();
+    await act(page, "example").getByText(TRY).waitFor();
     await tap(page, "example");
     await page.locator(".facts").waitFor();
     assert.equal(await notice.count(), 0);
@@ -213,58 +258,223 @@ browserTest(
 );
 
 browserTest(
-  "the page keeps the example's room until its figures come",
-  { reducedMotion: "reduce" },
+  "an example that a reload can't bring back says why",
+  { ...PHONE, wrong: /ERR_FAILED|Blocked by|airports\.txt/ },
   async ({ page, url }) => {
-    const heightOf = () =>
-      demo(page).evaluate((element) => element.getBoundingClientRect().height);
-    for (const width of [320, 390, 600, 820, 1180, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      let release;
-      const held = new Promise((resolve) => {
-        release = resolve;
-      });
-      await page.route("**/example.json", async (route) => {
-        await held;
-        await route.continue();
-      });
+    const names = "**/example/airports.txt";
+    const notice = page.getByRole("alert");
+    for (const at of ["plan", "aircraft"]) {
       await page.goto(url);
-      const before = await heightOf();
-      release();
       await awake(page);
-      const after = await heightOf();
-      assert.ok(Math.abs(after - before) < 1, `${width}: ${before}, ${after}`);
-      await page.unroute("**/example.json");
+      await tap(page, "example");
+      await page.locator(".facts").waitFor();
+      await goTo(page, at);
+      await page.route(names, (route) => route.abort());
+      await page.reload();
+      await notice.getByText("The example couldn't be loaded.").waitFor();
+      assert.equal(await page.getByText("Nothing is open yet.").count(), 0);
+      await page.unroute(names);
+    }
+    // It is the pilot's own page then.
+    await headline(page).getByText("No aircraft yet").waitFor();
+    await goTo(page, "plan");
+    await tap(page, "example");
+    await page.locator(".facts").waitFor();
+    assert.equal(await notice.count(), 0);
+
+    // Who comes to the start page didn't ask for it.
+    await goTo(page, "aircraft");
+    await page.locator(".chip").getByText("D-EYYY").waitFor();
+    await page.route(names, (route) => route.abort());
+    const failed = page.waitForEvent("requestfailed");
+    await page.goto(url);
+    await failed;
+    await awake(page);
+    // It would be said by then.
+    await page.waitForTimeout(500);
+    assert.equal(await notice.count(), 0);
+  },
+);
+
+browserTest(
+  "on a phone on its side all ways in are in sight",
+  PHONE,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await awake(page);
+    for (const [width, height] of [
+      [720, 320],
+      [740, 320],
+      [844, 340],
+      [932, 380],
+      [1024, 480],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      const size = `${width}x${height}`;
+      const { y } = await act(page, "open").boundingBox();
+      const beside = await act(page, "import").boundingBox();
+      assert.equal(Math.round(beside.y), Math.round(y), size);
+      const link = await act(page, "example").boundingBox();
+      assert.ok(link.y + link.height <= height, `${size}: ${link.y} px`);
+      assert.deepEqual(await faults(page, { touch: true }), [], size);
     }
   },
 );
 
-for (const late of ["style.css", "draw.css"]) {
+browserTest(
+  "what the page does is said in two lines, also where letters run wider",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    // As a browser has them that fits each letter to the screen's pixels.
+    const lead = page.locator(".start .lead");
+    await lead.evaluate(({ style }) => {
+      style.letterSpacing = "0.02em";
+    });
+    for (const [width, height] of [
+      [768, 1024],
+      [1440, 900],
+      [844, 340],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      const lines = await lead.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set([...range.getClientRects()].map(({ y }) => y)).size;
+      });
+      assert.equal(lines, 2, `${width}x${height}`);
+    }
+  },
+);
+
+browserTest(
+  "flights that are being opened again have their place on the start page",
+  { ...PHONE, wrong: /planner\.wasm|ERR_FAILED|Blocked by/ },
+  async ({ page, url }) => {
+    const example = act(page, "example");
+    const coming = page.locator(".now").getByRole("status");
+    const notes = async () => {
+      await settled(page);
+      return (await page.locator(".fine-print").boundingBox()).y;
+    };
+    /** Comes to the start page with the Go part held back. */
+    const comeBack = async () => {
+      const release = await hold(page, "planner.wasm");
+      await page.goto(url);
+      return release;
+    };
+    await page.goto(url);
+    await open(page, ROUTE);
+    await page.locator(".facts").waitFor();
+
+    let release = await comeBack();
+    await coming.getByText("Opening your files").waitFor();
+    assert.equal(await example.count(), 0);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    const before = await notes();
+    release();
+    await page.locator(".now li").first().waitFor();
+    assert.equal(await coming.count(), 0);
+    assert.ok(Math.abs((await notes()) - before) <= 4);
+
+    // They are there once more, too, after the Go part didn't come.
+    await page.route("**/planner.wasm", (route) => route.abort());
+    await page.goto(url);
+    await page.getByRole("alert").waitFor();
+    await example.waitFor();
+    assert.equal(await page.locator(".now").count(), 0);
+    await page.unroute("**/planner.wasm");
+    release = await comeBack();
+    await coming.waitFor();
+    release();
+
+    // The example's own flight isn't the pilot's.
+    await page.locator(".now li").first().waitFor();
+    await page.locator('.now [data-do^="close "]').click();
+    await tap(page, "example");
+    await page.locator(".facts").waitFor();
+    await tap(page, "another");
+    await awake(page);
+    release = await comeBack();
+    await awake(page);
+    assert.equal(await page.locator(".now").count(), 0);
+    release();
+  },
+);
+
+for (const [where, device] of [
+  ["phone", PHONE],
+  ["tablet", { ...PHONE, viewport: { width: 768, height: 1024 } }],
+  ["PC", PC],
+]) {
   browserTest(
-    `the example is drawn as ever where ${late} comes after the scripts`,
-    PC,
+    `on a ${where} the ways in stay where they are, whatever comes below them`,
+    device,
     async ({ page, url }) => {
-      /** Its words, each with its place. */
-      const words = async () => {
-        await page.waitForLoadState();
+      const places = async () => {
         await settled(page);
-        return demo(page)
-          .locator(".draw svg text")
-          .evaluateAll((all) =>
-            all.map((one) => {
-              const { x, y, width } = one.getBoundingClientRect();
-              return [one.textContent, ...[x, y, width].map(Math.round)];
-            }),
-          );
+        return page.evaluate(() =>
+          ["#main h1", ".do .file"].map((one) =>
+            Math.round(
+              document.querySelector(one).getBoundingClientRect().top +
+                window.scrollY,
+            ),
+          ),
+        );
       };
       await page.goto(url);
       await awake(page);
+      const usual = await places();
+      // What a pilot can do is in sight without scrolling.
+      const { y, height } = await act(page, "example").boundingBox();
+      assert.ok(y + height < 700, `the link at ${y} px`);
+      await tap(page, "import");
+      await page.locator("#simbrief-user").waitFor();
+      assert.deepEqual(await places(), usual);
+
+      await open(page, ROUTE, "EDFE-EDKB.flightplan");
+      await page.locator(".facts").waitFor();
+      await page.evaluate(() => document.querySelector(".brand").click());
+      await page.locator(".now li").nth(1).waitFor();
+      assert.deepEqual(await places(), usual);
+      assert.equal(await act(page, "example").count(), 0);
+      const now = await page.locator(".now").boundingBox();
+      assert.ok(now.y + now.height < 700, `what is open at ${now.y} px`);
+    },
+  );
+}
+
+for (const late of ["style.css", "draw.css"]) {
+  browserTest(
+    `a flight is drawn as ever where ${late} comes after the scripts`,
+    PC,
+    async ({ page, url }) => {
+      const texts = page.locator(".hero svg text");
+      /** The drawing's words, each with its place. */
+      const words = async () => {
+        await page.waitForLoadState();
+        await settled(page);
+        return texts.evaluateAll((all) =>
+          all.map((one) => {
+            const { x, y, width } = one.getBoundingClientRect();
+            return [one.textContent, ...[x, y, width].map(Math.round)];
+          }),
+        );
+      };
+      await page.goto(url);
+      await open(page, ROUTE);
+      await page.locator(".facts").waitFor();
+      // As a reload has it, where nothing was pressed.
+      await page.reload();
+      await texts.first().waitFor();
       const usual = await words();
       assert.ok(usual.length > 10, String(usual));
 
       const release = await hold(page, late);
-      await page.goto(url, { waitUntil: "commit" });
-      await demo(page).locator(".draw svg").waitFor({ state: "attached" });
+      await page.reload({ waitUntil: "commit" });
+      await texts.first().waitFor({ state: "attached" });
       release();
       assert.deepEqual(await words(), usual);
     },
@@ -302,58 +512,6 @@ browserTest(
 );
 
 browserTest(
-  "left alone the example shows a pick, and is opened as planned",
-  { ...PC, ...MOVING },
-  async ({ page, url }) => {
-    await page.goto(url);
-    await demo(page).locator(".v").getByText("42").waitFor();
-    assert.deepEqual(await answers(page), ["42 min", "45.8 L", "1,050 kg"]);
-    await tap(page, "example");
-    await page.locator(".src").getByText("An example").waitFor();
-    assert.equal(await headline(page).textContent(), "EDKB-EDFE");
-    assert.equal(await page.getByText("Back to the plan").count(), 0);
-  },
-);
-
-browserTest(
-  "the example shows no pick while something of it is pressed",
-  { ...PC, ...MOVING },
-  async ({ page, url }) => {
-    await page.goto(url);
-    await awake(page);
-    const power = demo(page).getByRole("radio", { name: /^Power/ });
-    const { x, y, width, height } = await power.boundingBox();
-    await page.mouse.move(x + width / 2, y + height / 2);
-    await page.mouse.down();
-    // It would by then, and the click would be lost.
-    await page.waitForTimeout(1600);
-    await page.mouse.up();
-    await demo(page).getByRole("radio", { name: /^75 %/ }).waitFor();
-    // Nor does it afterwards, as the pilot has it now.
-    await page.waitForTimeout(500);
-    assert.equal((await answers(page))[0], "41 min");
-  },
-);
-
-browserTest(
-  "what the pilot picked in the example stays as it is opened",
-  PC,
-  async ({ page, url }) => {
-    await page.goto(url);
-    await awake(page);
-    await demo(page)
-      .getByRole("radio", { name: /^7,500 ft/ })
-      .click();
-    const [time] = await answers(page);
-    assert.equal(time, "43 min");
-    await tap(page, "example");
-    await page.locator(".hero ~ *, .head").first().waitFor();
-    await act(page, "undo").waitFor();
-    assert.match(await page.locator(".nums").innerText(), /43\s*min/);
-  },
-);
-
-browserTest(
   "the example's aircraft aren't the pilot's",
   PC,
   async ({ page, url }) => {
@@ -364,7 +522,6 @@ browserTest(
 
     // Back on the start page the example is there again.
     await page.goBack();
-    await awake(page);
     await tap(page, "example");
     await page.locator(".src").getByText("An example").waitFor();
     await goTo(page, "aircraft");
@@ -384,6 +541,8 @@ browserTest(
       .getByRole("status")
       .getByText("Opening " + ROUTE)
       .waitFor();
+    // The example would take its place.
+    assert.equal(await act(page, "example").count(), 0);
     // So Plan doesn't say that there is none.
     await goTo(page, "plan");
     assert.equal(await page.locator(".told").count(), 0);
@@ -395,7 +554,7 @@ browserTest(
 );
 
 browserTest(
-  "a file that is none says so, and the example goes on",
+  "a file that is none says so, and the link to the example is there again",
   PC,
   async ({ page, url }) => {
     await page.goto(url);
@@ -409,11 +568,7 @@ browserTest(
     await notice
       .getByText("That's no SkyDemon route or aircraft: holiday.pdf")
       .waitFor();
-    await awake(page);
-    await demo(page)
-      .getByRole("radio", { name: /^2,500 ft/ })
-      .click();
-    assert.equal((await answers(page))[1], "47.8 L");
+    await act(page, "example").getByText(TRY).waitFor();
 
     // The good one of two files is opened, the other still told of.
     await open(page, ROUTE, {
@@ -474,7 +629,7 @@ browserTest(
   async ({ page, url }) => {
     const release = await hold(page, "planner.wasm");
     await page.goto(url);
-    await demo(page).locator(".draw svg").first().waitFor();
+    await awake(page);
     // Nothing is open, so there is no plan to wait for.
     await goTo(page, "plan");
     await page.getByText("Nothing is open yet.").waitFor();
@@ -513,9 +668,16 @@ browserTest(
       .getByRole("alert")
       .getByText("The planner couldn't be loaded.")
       .waitFor();
-    // The page can still be read, its example too.
+    // The page can still be read, and the example says why it can't be opened,
+    // also once that was closed.
     assert.ok(await headline(page).isVisible());
-    await demo(page).locator(".draw svg").first().waitFor();
+    await tap(page, "close-notice");
+    await tap(page, "example");
+    await page
+      .getByRole("alert")
+      .getByText("The planner couldn't be loaded.")
+      .waitFor();
+    await act(page, "example").getByText(TRY).waitFor();
     // Nor is another page an empty one.
     await goTo(page, "aircraft");
     await page.getByRole("alert").waitFor();

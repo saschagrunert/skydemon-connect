@@ -140,7 +140,7 @@ simbriefTest(
       simbrief.asked.at(-1).url(),
     );
 
-    // The example is still there for one who gives up, and their files.
+    // One who gives up can still open their files.
     await open(page, "EDKB-EDFE.flightplan");
     await headline(page).getByText("EDKB").waitFor();
   },

@@ -403,7 +403,7 @@ button:enabled {
   visibility: hidden;
 }
 
-.link[aria-busy] span {
+.link.waits span {
   text-decoration: none;
 }
 
@@ -715,7 +715,7 @@ main {
 .settling .ask > *,
 .settling .way > *,
 .settling .now,
-.settling .demo,
+.settling .try,
 .settling [data-do^="close-"] {
   pointer-events: none;
 }
@@ -897,11 +897,30 @@ main {
   min-height: 52px;
 }
 
-.priv,
+.try {
+  display: flex;
+  justify-content: center;
+  margin: 8px auto 0;
+}
+
+.fine-print {
+  display: grid;
+  gap: 14px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.fine-print,
 .about {
-  margin-top: 12px;
   color: var(--dim);
   font-size: var(--t6);
+}
+
+.fine-print h2 {
+  margin-bottom: 2px;
+  color: var(--pale);
+  font-size: inherit;
+  letter-spacing: 0;
 }
 
 /* A sentence, and its links in a line of their own. */
@@ -910,7 +929,6 @@ main {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 14px;
-  margin-top: 0;
 }
 
 .about::before {
@@ -959,7 +977,7 @@ noscript p {
 @media (scripting: none) {
   .top .wide,
   .do,
-  .demo,
+  .try,
   .opening,
   .stuck {
     display: none;
@@ -970,86 +988,18 @@ noscript p {
   }
 }
 
-.demo {
-  margin: 4px calc(var(--pad) * -1) 0;
-  padding: 4px 16px 14px;
+.now {
+  margin-top: 16px;
+  padding: 14px 16px 6px;
   border-radius: 14px;
   background: var(--card);
 }
 
-.demo .fd {
-  --fd-page: var(--card);
-}
-
-@media (prefers-color-scheme: light) {
-  .demo .fd {
-    --fd-key: #fff;
-  }
-}
-
-.cap {
+/* As high as the one flight most have. */
+.now .coming {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0 16px;
-  min-height: 44px;
-}
-
-.cap h2 {
-  color: var(--pale);
-  font-size: var(--t5);
-  font-weight: 400;
-}
-
-.cap h2 .nb {
-  color: var(--ink);
-  font-size: var(--t3);
-  font-weight: 700;
-}
-
-.trio {
-  display: grid;
-  grid-template-columns: 5.5rem 7.5rem 1fr;
-  min-height: 3.3rem;
-  margin: 2px 0 14px;
-}
-
-/* As high as the drawing will be, so that nothing jumps: measured, for
-   its narrow, its usual and its wide form. The wide one has rows, higher
-   for a finger. */
-.demo .draw:empty {
-  height: 30.5rem;
-}
-
-@media (min-width: 22em) {
-  .demo .draw:empty {
-    height: 24.625rem;
-  }
-}
-
-@media (min-width: 51em) and (max-width: 63.99em), (min-width: 80em) {
-  .demo .draw:empty {
-    height: 32.75rem;
-  }
-}
-
-@media (min-width: 80em) and (max-width: 87.99em) and (pointer: coarse) {
-  .demo .draw:empty {
-    height: 24.625rem;
-  }
-}
-
-@media (min-width: 51em) and (max-width: 63.99em) and (pointer: coarse),
-  (min-width: 88em) and (pointer: coarse) {
-  .demo .draw:empty {
-    height: 38rem;
-  }
-}
-
-.now {
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--card);
+  min-height: 56px;
 }
 
 .now li {
@@ -2526,28 +2476,41 @@ noscript p {
     display: inline;
   }
 
+  /* The ways in are a column in the middle, whose top stays where it is
+     whatever comes below it. */
   .start {
-    gap: 24px;
-    padding-top: 24px;
+    gap: 32px;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding-top: clamp(24px, 11vh, 130px);
   }
 
-  .demo,
-  .now {
+  .start h1 {
     margin: 0;
-    padding: 12px 28px 20px;
+    font-size: 3.25rem;
   }
 
-  .demo .fd {
-    margin-top: 8px;
+  .start .intro {
+    text-align: center;
   }
 
-  .do {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
+  .start .lead {
+    max-width: 34rem;
+    margin: 12px auto 0;
+    text-wrap: balance;
   }
 
-  .trio {
+  .todo {
+    align-self: center;
+    width: 100%;
+    max-width: 30rem;
+  }
+
+  .fine-print {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+    margin-top: 32px;
+    padding-top: 24px;
   }
 
   /* Beside the name. */
@@ -2987,59 +2950,16 @@ noscript p {
     line-height: 1.64;
   }
 
-  .start {
-    display: grid;
-    grid-template-rows: auto auto auto;
-    grid-template-columns: minmax(0, 21.25rem) minmax(0, 1fr);
-    align-content: center;
-    gap: 28px 48px;
-    min-height: calc(100vh - 58px - 68px);
-    min-height: calc(100dvh - 58px - 68px);
-    padding: 0;
-  }
-
   .start h1 {
-    margin: 0;
-    font-size: 2.5rem;
-  }
-
-  .start .lead {
-    margin-top: 16px;
-  }
-
-  .intro {
-    align-self: end;
-  }
-
-  .todo {
-    align-self: start;
-  }
-
-  .demo,
-  .now {
-    grid-area: 1 / 2 / 3 / 3;
-    align-self: center;
-    padding: 12px 28px 20px;
-  }
-
-  .about {
-    grid-area: 3 / 1 / 4 / 3;
+    font-size: 3.5rem;
   }
 
   .about::before {
     display: none;
   }
 
-  .do {
-    grid-template-columns: 1fr;
-  }
-
   .do .btn {
     min-height: 56px;
-  }
-
-  .trio {
-    margin: 4px 0 16px;
   }
 
   .pane {
@@ -3072,18 +2992,6 @@ noscript p {
     font-size: var(--t3);
   }
 
-  .start {
-    grid-template-columns: minmax(0, 25rem) minmax(0, 1fr);
-  }
-
-  .start h1 {
-    font-size: 2.75rem;
-  }
-
-  .trio {
-    min-height: 4.4375rem;
-  }
-
   .head .facts {
     padding-right: 24px;
   }
@@ -3103,15 +3011,6 @@ noscript p {
   .facts,
   .head .craft {
     font-size: var(--t4);
-  }
-
-  .start {
-    grid-template-columns: minmax(0, 31.75rem) minmax(0, 1fr);
-    column-gap: 52px;
-  }
-
-  .start h1 {
-    font-size: var(--t1);
   }
 }
 
@@ -3138,8 +3037,7 @@ noscript p {
     --t2: 1.5rem;
   }
 
-  .nums,
-  .trio {
+  .nums {
     grid-template-columns: 5.25rem 7.25rem 1fr;
   }
 
@@ -3168,8 +3066,7 @@ noscript p {
   }
 
   .nums,
-  .nums:has(.v .mins),
-  .trio {
+  .nums:has(.v .mins) {
     grid-template-columns: 4.75rem 6.125rem 1fr;
   }
 
@@ -3242,7 +3139,6 @@ noscript p {
   }
 
   .acts,
-  .cap,
   .name {
     flex-wrap: wrap;
     gap: 0 16px;
@@ -3267,8 +3163,7 @@ noscript p {
     display: none;
   }
 
-  .nums,
-  .trio {
+  .nums {
     grid-template-columns: 1fr;
     gap: 4px;
   }
@@ -3412,6 +3307,36 @@ noscript p {
   }
 }
 
+/* There the ways in are side by side, to be in sight with their link. The
+   title keeps to one line. */
+@media (min-width: 45em) and (max-height: 30em) {
+  .start {
+    gap: 20px;
+    padding-top: 0;
+  }
+
+  .start h1 {
+    font-size: min(var(--t1), 5vw);
+  }
+
+  .start .lead {
+    margin-top: 8px;
+  }
+
+  .todo {
+    max-width: 44rem;
+  }
+
+  .start .do {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .try {
+    margin-top: 4px;
+  }
+}
+
 @media (max-height: 30em), (min-width: 64em) {
   :root:root:root {
     --bar: 0px;
@@ -3457,7 +3382,6 @@ noscript p {
 
   .tabs,
   .card,
-  .demo,
   .now,
   .need,
   .told,
@@ -3499,8 +3423,7 @@ noscript p {
   .slot,
   .aside,
   .onward,
-  .log .fine,
-  .demo {
+  .log .fine {
     display: none !important;
   }
 

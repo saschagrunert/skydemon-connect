@@ -429,8 +429,6 @@ for a route with a town, the Inter of the screenshots, and what
   files late, e.g. the airports, and an `index.html` of a cache all of them.
 - `index.html` gets the version, and a `modulepreload` for each script
   that `app.js` imports; one that isn't there fails the build.
-- `example.json` has all that `internal/webplan` answers for the example,
-  whatever is picked, so that it is alive before `planner.wasm` is there.
 
 The policy in `index.html`'s head refuses inline scripts and styles,
 also a `style="…"` in markup that a script inserts, and any other site

@@ -9,7 +9,16 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CESSNA, DA40, PLAN, answerOf, importAs, open, tap } from "./pilot.js";
+import {
+  CESSNA,
+  DA40,
+  PLAN,
+  answerOf,
+  awake,
+  importAs,
+  open,
+  tap,
+} from "./pilot.js";
 import { serve } from "./serve.js";
 import { windOf } from "./weather.js";
 
@@ -36,8 +45,8 @@ const pick = (page, name) =>
 
 /** By their files: the size, and what a pilot does before. */
 const PICTURES = {
-  // As those that show links want it.
-  "web/social.png": { width: 1200, height: 630, act: async () => {} },
+  // 1200 x 630 px, as those that show links want it, with all altitudes.
+  "web/social.png": { width: 1600, height: 840, scale: 0.75, act: openExample },
   [DOCS + "compare-1440.png"]: {
     width: 1440,
     height: 930,
@@ -99,7 +108,7 @@ async function pictureOf(browser, url, { width, height, scale = 1, act }) {
     hasTouch: scale > 1,
     isMobile: scale > 1,
     colorScheme: "dark",
-    // Nothing moves: the example stays as planned.
+    // Nothing moves.
     reducedMotion: "reduce",
   });
   await context.route(
@@ -112,7 +121,7 @@ async function pictureOf(browser, url, { width, height, scale = 1, act }) {
   const page = await context.newPage();
   await page.clock.setFixedTime(NOW);
   await page.goto(url);
-  await page.locator(".demo .draw svg").waitFor();
+  await awake(page);
   await act(page);
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);

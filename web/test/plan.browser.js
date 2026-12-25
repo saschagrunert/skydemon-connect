@@ -1124,7 +1124,7 @@ browserTest(
   async ({ page, url }) => {
     await page.goto(url);
     const words = async () =>
-      (await page.locator(".priv").allInnerTexts())
+      (await page.locator(".fine-print p").allInnerTexts())
         .join(" ")
         .replace(/\s+/g, " ");
     assert.match(await words(), /Your files are in Documents, SkyDemon\./);
