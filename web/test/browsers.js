@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { env } from "node:process";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.js";
@@ -20,6 +21,16 @@ const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
  * itself, e.g. the tab of a link, doesn't leave the PC either.
  */
 const NOWHERE = { server: "http://127.0.0.1:9", bypass: "127.0.0.1" };
+
+/**
+ * WEB_PART=2/4 has each file run every fourth of its tests here, a browser's
+ * each, from the second on: the four parts together run each once.
+ */
+const [PART, PARTS] = (env.WEB_PART || "1/1").split("/").map(Number);
+if (!(PART >= 1 && PART <= PARTS)) {
+  throw new Error(`WEB_PART=${env.WEB_PART} isn't as 2/4`);
+}
+let told = 0;
 
 /** One browser of each type and one server for all tests of a file. */
 const browsers = new Map();
@@ -57,6 +68,9 @@ export function browserTest(name, options, fn) {
   for (const type of [chromium, webkit].filter((one) =>
     one.name().startsWith(only),
   )) {
+    if (told++ % PARTS !== PART - 1) {
+      continue;
+    }
     test(`${name}, in ${type.name()}`, async () => {
       const { url } = await (served ??= serve(DIR, 0));
       const context = await (await browserOf(type)).newContext(settings);

@@ -49,12 +49,19 @@ defaults:
 # library with known vulnerabilities. Dependabot doesn't bump it; a
 # failing weekly govulncheck is the signal to bump it and release, and
 # the weekly pins workflow warns of a newer one.
-# Caching is off: the main module has no dependencies and the tools
-# module is small, so a cache would mostly save compiling the standard
-# library. The Linux tests take about a minute; the Windows ones about
-# four, of which it could save the one of compiling at most: the longest
-# package, internal/update, takes some 45 seconds, so test-go starts it
-# first, beside the others.
+# Only the Go tests start from what was compiled before, a minute of their
+# three on Linux and up to 100 seconds on Windows: a pull request's take
+# the cache of main's newest push, which saves two thirds of that, less the
+# 90 MB to fetch and 350 MB to unpack. Main's compile all anew, so that a
+# cache never grows from one before, and each push to main saves its own:
+# after a day or two of changes, an old one saves less than half.
+# setup-go's own cache would be such an old one, as it is saved but once
+# for each go.mod.
+# golangci-lint's would make lint shorter, which isn't the job others wait
+# for. What is built for people to run has none, as any job with the token
+# can write one, nor has any job of a release's run.
+# What saves more is what runs beside what: see test-go, which starts the
+# slowest packages first, js and web-part.
 
 jobs:
   lint:
@@ -97,7 +104,9 @@ jobs:
   # and, but weekly, their coverage of the package's scripts. It checks
   # first, with Go of go.mod, that the scripts are what their fragments
   # make, see the Makefile's test-js. The tests of the planner's Go part
-  # as WebAssembly, which the page runs, are for that node too.
+  # as WebAssembly, which the page runs, are for that node too: beside the
+  # others, on the one of the runner's four CPUs that node --test leaves
+  # free, each with its output in one piece once it is done.
   js:
     runs-on: ubuntu-latest
     # Weekly, its own flights take about five minutes more, see below.
@@ -112,9 +121,7 @@ jobs:
           cache: false
       - run: |
           # shellcheck disable=SC2016 # $(NODE_IN_IMAGE) is make's to expand
-          make test-js NODE='$(NODE_IN_IMAGE)' JS_COVERAGE=1
-          # shellcheck disable=SC2016 # as above
-          make test-wasm NODE='$(NODE_IN_IMAGE)'
+          make -j2 -Otarget test-js test-wasm NODE='$(NODE_IN_IMAGE)' JS_COVERAGE=1
         env:
           CONTAINER_RUNTIME: docker
       # Not weekly: main's head was uploaded as it was pushed, and a
@@ -160,6 +167,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # What main's newest push compiled, see above: the key is no cache's,
+      # so that the newest one of go.mod's Go is taken.
+      - id: go-cache
+        run: echo "dir=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.dir }}
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ github.sha }}
+          restore-keys: go-test-${{ runner.os }}-${{ hashFiles('go.mod') }}-
       # The race detector needs cgo and a C compiler: the MinGW gcc of the
       # Windows image. Fail here, clearly, should the image drop it.
       - if: runner.os == 'Windows'
@@ -175,6 +192,11 @@ jobs:
           CGO_ENABLED: "1"
           SIMTEST_REQUIRED: ${{ runner.os != 'Windows' && '1' || '' }}
         run: make test-go
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.dir }}
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ github.sha }}
       # Not weekly, nor for a release, as in js.
       - if: github.event_name != 'schedule' && !inputs.release
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -409,14 +431,23 @@ jobs:
   # changes fail, and always on main, so weekly too, as the airports' and
   # the towns' lists change without us. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
-  web:
+  # In parts beside each other, as all tests take 10 to 14 minutes: every
+  # test's browsers go to the parts in turn, so that these take about as
+  # long as each other, whatever is added, five minutes at most now. Each
+  # builds the page itself, in less time than a job before them would take
+  # to start and hand it over.
+  web-part:
     needs: changes
     if: >-
       !cancelled() && !inputs.release &&
       (github.ref == 'refs/heads/main' || needs.changes.result != 'success' ||
       needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -426,9 +457,35 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: make test-web
+      # -j builds the page's files, and gets the image, at once.
+      - run: make -j test-web
         env:
           CONTAINER_RUNTIME: docker
+          WEB_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The one check to require for the page's tests, always there but for a
+  # release: it fails unless each part passed, or all were skipped as no
+  # input of the page changed.
+  web:
+    needs: [changes, web-part]
+    if: always() && !inputs.release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CHANGED: ${{ needs.changes.outputs.web }}
+          PARTS: ${{ needs.web-part.result }}
+        run: |
+          echo "changes: $CHANGES, an input changed: ${CHANGED:-false}, the parts: $PARTS"
+          [[ "$PARTS" != success ]] || exit 0
+          if [[ "$PARTS" == skipped && "$CHANGES" == success && "$CHANGED" != true &&
+            "$GITHUB_REF" != refs/heads/main ]]; then
+            exit 0
+          fi
+          echo "::error::the tests of the planner's page didn't pass, or didn't run"
+          exit 1
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # Windows' own tar), in Git Bash as a contributor on Windows would run

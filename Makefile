@@ -459,12 +459,13 @@ test: test-js $(if $(filter windows,$(HOST_OS)),,test-wasm) test-go ## Run test-
 # Each package's line tells its share of all, the profile's total, as
 # go tool cover -func=build/coverage.out tells it, what all reach.
 # go test starts the packages in the order given, and tests one named twice
-# once: internal/update, the longest on Windows, first, not alone at the
-# end.
+# once: those that take longest first, internal/update on Windows, the
+# others on Linux, not alone at the end.
+SLOW_PACKAGES = ./internal/update ./internal/webplan ./internal/plugin/simtest ./internal/routeserver/formopen
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
 	$(GO) test $(GO_TEST_BUILD) -count=1 -shuffle=on -timeout 5m \
-		-coverprofile=$(BUILD_DIR)/coverage.out ./internal/update ./...
+		-coverprofile=$(BUILD_DIR)/coverage.out $(SLOW_PACKAGES) ./...
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
@@ -576,9 +577,14 @@ test-webplan: ## Run the Go tests of the planner's figures alone, a part of test
 # scripts in that image's node, *.test.js there.
 # WEB_TOOL is node there, which finds Playwright, of tools/js, by NODE_PATH.
 # DRAW_SWEEP=full, given to make, has it look at every drawing, see
-# web/test/draw.browser.js.
-WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
-WEB_TESTS = $(sort $(wildcard web/test/*.test.js)) $(sort $(wildcard web/test/*.browser.js))
+# web/test/draw.browser.js. WEB_PART=2/4 has it run the second of four
+# parts of the tests, as each of CI's jobs runs one, see
+# web/test/browsers.js: those of the scripts, a second in all, are in the
+# first.
+WEB_PART ?=
+WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP -e WEB_PART $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
+WEB_TESTS = $(if $(filter-out 1/%,$(WEB_PART)),,$(sort $(wildcard web/test/*.test.js))) \
+	$(sort $(wildcard web/test/*.browser.js))
 
 # In the container alone, the example's airfields lie over the day's list in
 # the folder index.html starts: anybody may edit that, and a name changed
@@ -590,8 +596,15 @@ WEB_TEST_AIRPORTS := $(BUILD_DIR)/test-airports.txt
 WEB_TEST_MOUNT = -v "$(CURDIR)/$(WEB_TEST_AIRPORTS):/w/$(WEB_DIR)/$$(sed -nE \
 	's|.* src="(app-[0-9a-f]+)/app\.js".*|\1|p' $(WEB_DIR)/index.html)/airports.txt:ro,z"
 
+# The run would get the image too, but only once the page is built: with
+# make -j, as in CI, this gets it meanwhile. What fails here the run says.
+.PHONY: web-image
+web-image:
+	@$(CONTAINER_RUNTIME) image inspect $(PLAYWRIGHT_IMAGE_CHECKED) >/dev/null 2>&1 || \
+		$(CONTAINER_RUNTIME) pull -q $(PLAYWRIGHT_IMAGE_CHECKED) || true
+
 .PHONY: test-web
-test-web: web ## Build the planner's page and test it in Chromium and WebKit (needs curl, and podman or CONTAINER_RUNTIME=docker)
+test-web: web web-image ## Build the planner's page and test it in Chromium and WebKit (needs curl, and podman or CONTAINER_RUNTIME=docker)
 	$(if $(filter %.browser.js,$(WEB_TESTS)),,$(error no tests of the page found in web/test))
 	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
 		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position or the elevation of EDDF" >&2; exit 1; }

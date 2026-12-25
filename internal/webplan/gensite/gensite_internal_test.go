@@ -183,12 +183,17 @@ func made(t *testing.T) (string, string) {
 		root + "/NOTICE.md=notice.txt",
 	}
 
-	// Twice: a build goes over the one before.
-	for range 2 {
-		_, err = run(out, "v1.2.0", filepath.Join(root, "web"), args)
-		if err != nil {
-			t.Fatal(err)
-		}
+	_, err = run(out, "v1.2.0", filepath.Join(root, "web"), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Once more: a build goes over the one before. Only written, as the
+	// icons take long to draw with the race detector and the coverage: that
+	// what is the same gets the same folder, TestSiteFolder checks.
+	err = tree(t, out).write(out)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	folders, err := filepath.Glob(filepath.Join(out, "app-*"))

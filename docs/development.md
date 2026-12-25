@@ -458,8 +458,14 @@ In its container the example's airfields lie over the day's, which anybody
 may edit at OurAirports. Of those it checks one large airport, and
 `gensite` that the page can read them.
 `measures.js` finds words that touch, are cut or faint, and buttons too
-small for a finger, by the page's elements. CI's `web` job runs it when an
-input of the page changed, and always on `main`.
+small for a finger, by the page's elements.
+
+CI runs it when an input of the page changed, and always on `main`, in
+four jobs beside each other, `web-part (1)` to `web-part (4)`, each with a
+part of the tests: `make test-web WEB_PART=2/4` runs the second of four,
+every fourth test of each file, where a test counts once for each browser.
+The check to require is `web`: it is there in every run, and passes when
+all parts did or weren't needed.
 
 The pictures in `docs/images/web`, which `docs/web.md` shows, and
 `social.png`, which links to the page show, are taken by

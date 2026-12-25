@@ -70,10 +70,18 @@ jobs:
           go-version-file: go.mod
           cache: false
       # No cache, as in ci's bundle: what is built is for people to run.
-      - run: make test-webplan test-wasm test-web
+      - run: make test-webplan test-wasm
         env:
           CONTAINER_RUNTIME: docker
           NODE: $(NODE_IN_IMAGE) # the Makefile's
+      # All in this job, not in parts as in ci: each part would build a page
+      # of its own, with the airports and towns of its moment, and the one
+      # published would be tested by none. Nobody waits for this but the
+      # page, and one job leaves more of the account's 20 to ci's runs. -j
+      # as in ci.
+      - run: make -j test-web
+        env:
+          CONTAINER_RUNTIME: docker
       - id: keep
         run: tools/ci/page.sh keep "$PAGE" build/web
       # Three days rather than one, for a deployment run again.

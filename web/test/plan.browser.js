@@ -352,7 +352,10 @@ for (const [device, settings, sea, few, many] of [
       );
       const toEnd = async (button) => {
         while (await button.isVisible()) {
-          await button.click();
+          // The scroll of the click before may end only now, and hide it.
+          await button.click({ timeout: 5000 }).catch(async (error) => {
+            assert.equal(await button.isVisible(), false, error.message);
+          });
           await page.waitForTimeout(100);
         }
       };
