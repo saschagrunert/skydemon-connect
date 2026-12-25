@@ -78,6 +78,50 @@ export const link = (name, text, act, more) =>
   );
 
 /**
+ * The words of a button in full, and those for where it is one of two on a
+ * phone, see .fl in style.css.
+ *
+ * @param {Child} full
+ * @param {Child} short
+ */
+export const forms = (full, short) => [
+  h("span", { class: "fl" }, full),
+  h("span", { class: "sl" }, short),
+];
+
+/**
+ * Words that a small phone has no room for, and what it has in their place,
+ * see .mx in style.css.
+ *
+ * @param {string} words
+ * @param {string} [less]
+ */
+export const roomy = (words, less = "") => [
+  h("span", { class: "mx" }, words),
+  less && h("span", { class: "mn" }, less),
+];
+
+/**
+ * Words with less room than they need, and what a screen reader says in
+ * their place.
+ *
+ * @param {Child} shown
+ * @param {string} said
+ */
+export const heard = (shown, said) => [
+  h("span", { "aria-hidden": "true" }, shown),
+  h("span", { class: "sr" }, said),
+];
+
+/**
+ * What a button to SimBrief or SkyDemon is called where it is one of two on
+ * a phone, on each page.
+ *
+ * @param {"SimBrief" | "SkyDemon"} name
+ */
+export const across = (name) => heard([roomy("To "), name], `To ${name}`);
+
+/**
  * The browser's own field to pick files with. It lies over a button's words,
  * see .file in style.css, and so is what a finger touches: it opens without
  * a script, as those of index.html do before one has run. A hidden one that

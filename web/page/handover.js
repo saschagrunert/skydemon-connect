@@ -1,7 +1,7 @@
 /**
  * The way on from a flight: to SimBrief by a link, to SkyDemon by a file.
- * One button is the one to press; once it was, its place says what was
- * done, and what comes next.
+ * One button is the one to press; once it was, what was done stands above
+ * the one that comes next.
  */
 
 /**
@@ -17,7 +17,17 @@
 
 import { h } from "./dom.js";
 import { settleTaps } from "./frame.js";
-import { button, fileButton, link, nb, tick } from "./parts.js";
+import {
+  across,
+  button,
+  fileButton,
+  forms,
+  heard,
+  link,
+  nb,
+  roomy,
+  tick,
+} from "./parts.js";
 import {
   craftName,
   craftOf,
@@ -150,23 +160,37 @@ function toSimBrief(app, flight, plan, missing) {
         again(app, flight, plan, to),
       ),
       missing,
-      button("import", "Import latest SimBrief plan", () => importLatest(app), {
-        main: isCounted(plan) || !big,
-        small: big || missing || quiet ? null : "after you generate it there",
-      }),
+      button(
+        "import",
+        forms(
+          ["Import ", roomy("latest "), "SimBrief plan"],
+          heard(["Import", roomy(" plan")], "Import plan"),
+        ),
+        () => importLatest(app),
+        {
+          main: isCounted(plan) || !big,
+          small:
+            !big &&
+            forms(
+              missing || quiet ? "" : "after you generate it",
+              heard([roomy("from "), "SimBrief"], "from SimBrief"),
+            ),
+        },
+      ),
       more,
     ];
   }
-  const small = isCounted(plan)
-    ? shortOfFlight(app, flight, plan, to.steps ? `only ${to.level}` : "")
-    : big && "the route and its altitude";
+  const about = isCounted(plan)
+    ? aboutFlight(app, flight, plan, to)
+    : { small: big && "the route and its altitude" };
   return [
     missing,
-    button("to-simbrief", "Plan in SimBrief", opens(app, flight, plan), {
-      main: isCounted(plan),
-      small,
-      href: to.url,
-    }),
+    button(
+      "to-simbrief",
+      forms("Plan in SimBrief", across("SimBrief")),
+      opens(app, flight, plan),
+      { main: isCounted(plan), href: to.url, ...about },
+    ),
     more,
   ];
 }
@@ -314,13 +338,7 @@ function whatNext(app, flight, plan, to) {
   return [
     `Check altitude, ${time}people and fuel there.`,
     craft &&
-      h(
-        "span",
-        { class: "long" },
-        " If you saved ",
-        nb(craft),
-        " there, SimBrief takes its values.",
-      ),
+      h("span", null, " If you saved ", nb(craft), " there, its values count."),
     to.left.map((what) => LEFT[what]),
     app.room.big && " Generate the plan, then take it back here.",
   ];
@@ -339,15 +357,12 @@ function toSkyDemon(app, flight, plan, missing) {
   const canShare = app.shares("a.flightplan");
   const hand = (/** @type {"shared" | "saved"} */ how) => () =>
     handFile(app, flight, plan, how);
-  /** @param {Child} text */
-  const saveToo = (text) =>
-    big
-      ? link("save-file", "Save the file instead", hand("saved"))
-      : !missing &&
-        button("save-file", text, hand("saved"), {
-          class: "save",
-          label: "Save the file instead",
-        });
+  const saveToo = big
+    ? link("save-file", "Save the file instead", hand("saved"))
+    : !missing &&
+      button("save-file", "Save file", hand("saved"), {
+        label: "Save file instead",
+      });
 
   const { skydemon } = app.flightState(flight.id);
   if (skydemon && isDone(app, flight, plan)) {
@@ -361,51 +376,41 @@ function toSkyDemon(app, flight, plan, missing) {
               big ? "Open in SkyDemon again" : "Once more",
               hand("shared"),
             ),
-            saveToo("Save file"),
+            saveToo,
           ]
         : button("save-file", "Save again", hand("saved")),
     ];
   }
   const options = {
     main: isCounted(plan),
-    // Beside the button for the aircraft it has half a phone's width.
-    class: missing ? "quiet" : "",
-    small: isCounted(plan)
-      ? shortOfFlight(app, flight, plan)
-      : big
-        ? "without aircraft, fuel and people"
-        : "without aircraft",
+    ...(isCounted(plan)
+      ? aboutFlight(app, flight, plan)
+      : {
+          small: big
+            ? "without aircraft, fuel and people"
+            : forms(
+                "without aircraft",
+                heard(
+                  [roomy("without", "no"), " aircraft"],
+                  "without aircraft",
+                ),
+              ),
+        }),
   };
   return [
     missing,
     canShare
-      ? [
-          button(
-            "to-skydemon",
-            missing ? openIn() : "Open in SkyDemon",
-            hand("shared"),
-            options,
-          ),
-          saveToo(["Save", h("span", { class: "fl" }, " file")]),
-        ]
-      : button(
-          "save-file",
-          missing ? saveFor() : "Save for SkyDemon",
-          hand("saved"),
-          options,
-        ),
+      ? [button("to-skydemon", openIn(), hand("shared"), options), saveToo]
+      : button("save-file", saveFor(), hand("saved"), options),
   ];
 }
 
-/** The two ways' names, with a short one for where there is little room. */
-const openIn = () => [
-  h("span", { class: "fl" }, "Open in SkyDemon"),
-  h("span", { class: "sl" }, "SkyDemon"),
-];
-const saveFor = () => ["Save", h("span", { class: "fl" }, " for SkyDemon")];
+const openIn = () => forms("Open in SkyDemon", across("SkyDemon"));
+const saveFor = () =>
+  forms("Save for SkyDemon", heard("Save file", "Save file for SkyDemon"));
 
 /**
- * A quiet button below SimBrief's: what is picked is a new file for
+ * A quiet button beside SimBrief's: what is picked is a new file for
  * SkyDemon, too.
  *
  * @param {App} app
@@ -430,31 +435,29 @@ function newFile(app, flight, plan) {
         : isShort(file)
           ? file
           : `with ${listed(names)}`;
-    const did = [DID[skydemon.how], " ", h("b", null, zulu(skydemon.at))];
+    const time = zulu(skydemon.at);
     return button(
       "new-file",
-      [
-        tick(),
-        isThere ? h("span", { class: "fl" }, did) : did,
-        isThere && h("span", { class: "sl" }, "In Downloads"),
-      ],
+      [tick(), DID[skydemon.how], forms([" ", h("b", null, time)], "")],
       act,
       {
         class: "quiet",
-        small: name,
+        small: forms(name, isThere ? [roomy("in "), "Downloads"] : time),
         label: `${DID[skydemon.how]}: ${skydemon.name}. Once more`,
       },
     );
   }
-  const verb = how === "shared" ? "Open in SkyDemon" : "Save for SkyDemon";
+  const asNew = ", as a new file";
   return button("new-file", how === "shared" ? openIn() : saveFor(), act, {
     class: "quiet",
-    small: [
-      h("span", { class: "fl" }, "with "),
-      names.flatMap((name, i) => [i > 0 ? ", " : "", nb(name)]),
-      app.room.big && ", as a new file",
-    ],
-    label: `${verb}, with ${names.join(", ")}, as a new file`,
+    small: forms(
+      [
+        "with ",
+        names.flatMap((name, i) => [i > 0 ? ", " : "", nb(name)]),
+        h("span", { class: app.room.big ? null : "sr" }, asNew),
+      ],
+      heard(brief(names, "as picked"), `with ${names.join(", ")}${asNew}`),
+    ),
   });
 }
 
@@ -529,6 +532,8 @@ function notMade(error) {
  */
 function fileSaid(app, { how, at, name, whole }) {
   const saved = how === "saved";
+  const { big, touch } = app.room;
+  const isTold = saved && touch && !big;
   return said(
     DID[how],
     at,
@@ -538,12 +543,14 @@ function fileSaid(app, { how, at, name, whole }) {
         { class: "long" },
         saved ? `${openSaved(app)}: ` : "In SkyDemon it is called ",
       ),
-      h("span", { class: "file" }, bare(name)),
-      !whole && ". Without aircraft, fuel and people: set them in SkyDemon.",
+      h("span", { class: "called" }, bare(name)),
+      isTold && ", with SkyDemon",
+      !whole &&
+        `. Without aircraft, fuel and people: set them ${isTold ? "there" : "in SkyDemon"}.`,
     ],
     saved
-      ? app.room.touch
-        ? "Tap it in Downloads:"
+      ? touch
+        ? "Open it in Downloads:"
         : "In SkyDemon, open"
       : "In SkyDemon:",
   );
@@ -577,8 +584,8 @@ const bare = (name) => name.replace(/\.flightplan$/, "");
  * @param {string} text
  * @param {number} at
  * @param {Child} next
- * @param {string | null} [mid] what leads to next where it stands beside
- *   the text, on a tablet
+ * @param {string | null} [mid] what leads to next beside the text, but on a
+ *   big screen
  * @param {Child} [way]
  */
 const said = (text, at, next, mid = null, way = null) =>
@@ -597,42 +604,76 @@ const said = (text, at, next, mid = null, way = null) =>
   );
 
 /**
- * What the button is about, e.g. "EDKB-EDFE, 6,500 ft, D-EXXX", without a
- * long title: that is the page's headline anyway. What a small phone has no
- * room for has a class of its own, see style.css.
+ * What a button does with the flight, e.g. "EDKB-EDFE, 6,500 ft, D-EXXX",
+ * without a long title or one beside a route's name: that is the page's
+ * headline anyway. One of two on a phone says what was picked alone, as the
+ * other one does, or, of several, what SimBrief doesn't get of them, and the
+ * rest to a screen reader.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
- * @param {string} [steps] what to say of a route of several altitudes
- * @returns {Child}
+ * @param {SimBriefLink | null} [to] the link, for SimBrief
+ * @returns {{ small: Child }}
  */
-function shortOfFlight(app, flight, plan, steps = "") {
+function aboutFlight(app, flight, plan, to = null) {
   const via = plan.changed.includes("route")
     ? cut(pickedName(app, flight, plan, "route"))
     : "";
-  // A route named by its file has the flight's name in its own.
-  const isNamed = isShort(flight.title) && !via.startsWith(flight.title);
+  const steps = to?.steps ? `only ${to.level}` : "";
   const isPlain = new Set(plan.flown.levels).size < 2;
   const level =
     isPlain || plan.changed.includes("altitude") ? plan.flown.name : steps;
   const craft = cut(craftName(app, flight, plan));
-  return [
-    isNamed && h("span", { class: "who" }, nb(flight.title), via ? " " : ""),
-    via && nb(via),
-    level && [
-      (isNamed || via) && h("span", { class: via ? "" : "who" }, ", "),
-      level,
-    ],
-    craft &&
+  // Of what is too long for the button the end is cut: never the altitude
+  // that is the only one.
+  const isLast = steps && via.length > TINY;
+  const parts = [...(isLast ? [level, via] : [via, level]), craft].filter(
+    Boolean,
+  );
+  // Beside both of them the smallest phones have no room for the aircraft.
+  const isLess = via && steps;
+  const title = isShort(flight.title) && !via ? flight.title : "";
+  const full = [
+    title && h("span", { class: "who" }, nb(title), ", "),
+    parts.map((part, i) =>
       h(
         "span",
-        { class: via ? "ac" : "" },
-        (isNamed || via || level) && ", ",
-        nb(craft),
+        { class: isLess && part === craft ? "who" : null },
+        i > 0 && ", ",
+        nb(part),
       ),
+    ),
   ];
+
+  // SimBrief plans with a power of its own.
+  const isOwn = to !== null && plan.changed.includes("power");
+  const less = isOwn && `not ${pickedName(app, flight, plan, "power")}`;
+  const sent = plan.changed.filter((one) => !isOwn || one !== "power");
+  const short =
+    steps && String(sent) !== "aircraft"
+      ? [roomy("only "), to?.level]
+      : sent.length > 0
+        ? brief(
+            sent.map((one) => cut(pickedName(app, flight, plan, one))),
+            less ? (less.length <= TINY ? less : "own power") : "as picked",
+          )
+        : level || craft;
+  const said = [title, ...parts, less].filter(Boolean).join(", ");
+  return { small: forms(full, heard(short, said)) };
 }
+
+/** How many characters one of two buttons of a phone has room for. */
+const TINY = 10;
+
+/**
+ * What is picked, for one of two buttons of a phone.
+ *
+ * @param {string[]} names at least one
+ * @param {string} several what it says in place of several, or a long one
+ */
+const brief = ([name, ...others], several) =>
+  others.length === 0 && name.length <= TINY ? name : several;
 
 /**
  * Shows what was done, with the focus on the button that comes next, and

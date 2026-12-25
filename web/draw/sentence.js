@@ -90,7 +90,7 @@ const bounds = (values) => [Math.min(...values), Math.max(...values)];
  * @param {Scene} scene
  * @returns {Words[] | null}
  */
-function whatIsWrong(flight, { pick, list }) {
+function whatIsWrong(flight, { pick, list, inHours }) {
   if (isBlown(pick)) {
     return null;
   }
@@ -126,7 +126,7 @@ function whatIsWrong(flight, { pick, list }) {
   }
   const minutes = emptyAt(pick) ?? 0;
   const toGo = bold(`${Math.round(pick.dist - atMinute(pick, minutes).nm)} NM`);
-  const after = bold(clock(Math.round(minutes)));
+  const after = bold(clock(Math.round(minutes), inHours));
   const end = pointText(pick.points[pick.points.length - 1]);
   return [
     ...loaded
@@ -320,7 +320,7 @@ const LEAST = "is quickest and burns least";
  * @param {Scene} scene
  * @returns {Words[] | null}
  */
-function bestInWind({ fuelUnit }, { question, list, plan, windOf }) {
+function bestInWind({ fuelUnit }, { question, list, plan, windOf, inHours }) {
   const all = list
     .filter((choice) => choice.reached)
     .map((choice) => ({
@@ -351,7 +351,7 @@ function bestInWind({ fuelUnit }, { question, list, plan, windOf }) {
   const over = tenth(quick.trip - thrifty.trip);
   const names = [quick, thrifty].map(({ choice }) => nameOf(choice));
   if (over > 0 && over >= little) {
-    const time = bold(clock(quick.minutes));
+    const time = bold(clock(quick.minutes, inHours));
     const fuel = bold(fuelText(thrifty.trip, fuelUnit));
     return [
       rich`Quickest: ${names[0]}, ${time}. Least fuel: ${names[1]}, ${fuel}`,
@@ -540,7 +540,7 @@ function littleBetween({ fuelUnit }, { list, plan }) {
  * @param {Scene} scene
  * @returns {Words[]}
  */
-function fromTo({ fuelUnit }, { question, list }) {
+function fromTo({ fuelUnit }, { question, list, inHours }) {
   const reached = list.filter((choice) => choice.reached);
   // Not "Steps", which has no place among the altitudes, unless alone.
   const plain = reached.filter((choice) => !choice.plain);
@@ -563,7 +563,7 @@ function fromTo({ fuelUnit }, { question, list }) {
   // it were the wrong way round.
   const time = range(
     slow - fast < ENOUGH ? [fast, slow] : minutes,
-    clock,
+    (value) => clock(value, inHours),
     " min",
   );
   return [rich`${which}: ${fuel}, ${time}`, rich`${fuel}, ${time}`];

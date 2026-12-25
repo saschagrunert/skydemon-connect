@@ -27,7 +27,7 @@ import { fuelText, shortClock } from "./words.js";
 
 /** The size of the quiet words, px, and the height of a line of words. */
 const SMALL = 12;
-const LINE = 16;
+export const KEY_LINE = 16;
 /** The narrowest key a finger hits. */
 const LEAST_WIDTH = 44;
 /** The widest a name counts, px: a longer one is cut. */
@@ -53,9 +53,11 @@ const nameWidth =
   (choice) =>
     Math.min(most, widthOf(choice.short, size, true));
 
-/** @type {(size: number) => Width} */
-const timeWidth = (size) => (choice) =>
-  widthOf(shortClock(choice.minutes ?? 0), size, true);
+/** @type {(scene: Scene, size: number) => Width} */
+const timeWidth =
+  ({ inHours }, size) =>
+  (choice) =>
+    widthOf(shortClock(choice.minutes ?? 0, inHours), size, true);
 
 /** @type {(size: number, unit: FuelUnit) => Width} */
 const fuelWidth = (size, unit) => (choice) =>
@@ -140,7 +142,7 @@ const narrowWidth = (scene, unit, size, tag, named) => (choice) =>
   Math.max(
     lastWidth(scene, unit, tag)(choice),
     nameWidth(size, named)(choice),
-    timeWidth(size)(choice),
+    timeWidth(scene, size)(choice),
     fuelWidth(size, unit)(choice),
   );
 
@@ -174,7 +176,8 @@ export function keyForm(full, scene, unit, lines) {
   const besideWidth = (size) =>
     widest(
       list,
-      (choice) => timeWidth(size)(choice) + fuelWidth(size, unit)(choice),
+      (choice) =>
+        timeWidth(scene, size)(choice) + fuelWidth(size, unit)(choice),
     ) + 10;
 
   let pad = width < 112 ? 8 : 10;
@@ -215,7 +218,7 @@ export function keyForm(full, scene, unit, lines) {
     windUnit: widest(list, (choice) => markWidth(choice, size)) <= room,
     height:
       74 +
-      LINE *
+      KEY_LINE *
         (Number(stacked) +
           Number(sub.sub === "below") +
           Number(warned) +
@@ -378,7 +381,7 @@ export function keyElements(form, scene, choice, unit, left, top) {
   if (opposite) {
     elements.push(end(opposite, SMALL, "fd-d"));
   } else if (form.sub === "below") {
-    y += LINE;
+    y += KEY_LINE;
     elements.push(
       start(cut(first, room, SMALL), SMALL, "fd-d"),
       second && end(second, SMALL, "fd-d"),
@@ -393,7 +396,7 @@ export function keyElements(form, scene, choice, unit, left, top) {
     y += isWide ? BAR + 17 : BAR;
     for (const line of isWide ? [words] : BLOWN) {
       elements.push(start(line, SMALL, "fd-d"));
-      y += LINE;
+      y += KEY_LINE;
     }
     return elements;
   }
@@ -408,8 +411,9 @@ export function keyElements(form, scene, choice, unit, left, top) {
         })),
   );
   y += BAR + 17;
-  elements.push(start(shortClock(choice.minutes ?? 0), form.size, main));
-  y += form.stacked ? LINE : 0;
+  const time = shortClock(choice.minutes ?? 0, scene.inHours);
+  elements.push(start(time, form.size, main));
+  y += form.stacked ? KEY_LINE : 0;
   elements.push(
     (form.stacked ? start : end)(
       fuelText(choice.trip ?? 0, unit),
@@ -418,11 +422,11 @@ export function keyElements(form, scene, choice, unit, left, top) {
     ),
   );
 
-  y += LINE;
+  y += KEY_LINE;
   const apart = form.sub === "split" ? widthOf(second, SMALL) + 8 : 0;
   elements.push(
     ...lastLines(form, scene, choice, unit, room - apart).map((line) => {
-      y += line.below ? LINE : 0;
+      y += line.below ? KEY_LINE : 0;
       return (line.right ? end : start)(line.words, SMALL, line.of);
     }),
     form.sub === "split" && end(second, SMALL, "fd-d"),

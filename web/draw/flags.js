@@ -47,7 +47,7 @@ export function flagElements(sky) {
     elements.push(...quietFlag(sky, downs[0].from, words, box));
   }
   if (frame.rows && climbs.length === 1 && pick.reached && pick.climbEnd) {
-    const words = rich`Top of climb ${bold(clock(pick.climbEnd.min))}`;
+    const words = rich`Top of climb ${bold(clock(pick.climbEnd.min, frame.inHours))}`;
     elements.push(...quietFlag(sky, climbs[0].to, words, box));
   }
   return svg("g", { class: "fd-top" }, ...elements);
@@ -59,9 +59,9 @@ export function flagElements(sky) {
  * @param {Sky} sky
  * @param {Block[]} downs
  */
-function firstDown({ pick }, downs) {
+function firstDown({ frame, pick }, downs) {
   const { ft } = atMinute(pick, downs[0].to);
-  const at = bold(clock(Math.round(downs[0].from)));
+  const at = bold(clock(Math.round(downs[0].from), frame.inHours));
   return rich`Down to ${levelText(pick, Math.round(ft))} at ${at}`;
 }
 
@@ -120,7 +120,7 @@ function descentWords(sky, downs, x) {
   if (toGo < 0.1 || down < HARDLY) {
     return [`Level until ${end}`];
   }
-  const at = bold(clock(min));
+  const at = bold(clock(min, frame.inHours));
   const nm = toGo < 1 ? toGo.toFixed(1) : String(Math.round(toGo));
   const before = rich`${bold(`${nm} NM`)} before ${end}`;
   const several = downs.length > 1;

@@ -50,6 +50,9 @@ export function faultsOf(el, shown, { touch = false, reads = false } = {}) {
   ];
 }
 
+/** Whether all keys have a line of words more than they need. */
+export const hasSpareLine = (el) => new Picture(el).spare() > 16;
+
 /** The names in the row of a choice's points, from left to right. */
 export function pointNames(el, { points }) {
   const words = [...el.querySelectorAll("svg text")];
@@ -383,12 +386,35 @@ class Picture {
         }
       }
     }
+    // A key ends below its words, or a line of 16 px further down, but for
+    // those in too strong a wind: they stay as high as with their figures.
+    const isBlown = list.some(({ limit }) => limit === "wind");
+    if (!isBlown && this.spare() > 24) {
+      faults.push(`empty below the words: ${this.spare()} px`);
+    }
     const on = options.filter(
       (option) => option.getAttribute("aria-checked") === "true",
     );
     return options.length > 0 && on.length !== 1
       ? [...faults, `${on.length} are picked`]
       : faults;
+  }
+
+  /** The least there is of any key below its last word, 0 without keys. */
+  spare() {
+    if (this.el.matches(".fd-rows, .fd-unknown")) {
+      return 0;
+    }
+    const ends = this.all(".fd-option").map((option) => {
+      const area = option.querySelector(".fd-area");
+      const own = this.words.filter(({ element }) => option.contains(element));
+      return (
+        attribute(area, "y") +
+        attribute(area, "height") -
+        Math.max(...own.map((word) => word.base))
+      );
+    });
+    return Math.min(...ends);
   }
 
   /** The figures of the clock: even steps, and one unit. */

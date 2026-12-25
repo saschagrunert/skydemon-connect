@@ -32,7 +32,7 @@ const balanceOf = (state, more) => ({
 
 /** The dot and the two lines of a flight of 41 min. */
 function said(balance, unit = "L") {
-  const { mark, first, second } = verdictOf(balance, 41, unit);
+  const { mark, first, second } = verdictOf(balance, 41, unit, false);
   return [mark, plain(first), plain(second)];
 }
 
@@ -101,6 +101,13 @@ test("a flight outside is told by how much, of what and since when", () => {
     "Outside, 1,204 mm too far forward",
     "Past the limit after 12 min.",
   ]);
+  // The time has the form of the flight's.
+  const late = balanceOf("outside", {
+    outside: [breach("aft", 6, { min: 72, left: 5 })],
+  });
+  const since = (inHours) => plain(verdictOf(late, 97, "L", inHours).second);
+  assert.equal(since(true), "Past the limit after 1 h 12 min.");
+  assert.equal(since(false), "Past the limit after 72 min.");
   assert.equal(
     outside(breach("light", 4, { min: 41, left: 46 }))[2],
     "Past the limit at landing.",

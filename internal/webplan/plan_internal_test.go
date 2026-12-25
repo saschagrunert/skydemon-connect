@@ -1347,17 +1347,17 @@ func TestAircraftNotes(t *testing.T) {
 		},
 		{
 			row(5, 95, 3057, new(1150)),
-			"5.0 gal, 95 min left | 5.0 gal, 95 min left | 95 min left | " +
+			"5.0 gal, 1 h 35 min left | 5.0 gal, 1 h 35 left | 1 h 35 left | " +
 				"1,907 kg above maximum | 1,907 kg too much",
 		},
 		{
 			crowded(row(5, 95, 1057, new(1150))),
-			"5.0 gal, 95 min left | 5.0 gal, 95 min left | 95 min left | " +
+			"5.0 gal, 1 h 35 min left | 5.0 gal, 1 h 35 left | 1 h 35 left | " +
 				"too few places | too few places",
 		},
 		{
 			crowded(row(5, 95, 1157, new(1150))),
-			"5.0 gal, 95 min left | 5.0 gal, 95 min left | 95 min left | " +
+			"5.0 gal, 1 h 35 min left | 5.0 gal, 1 h 35 left | 1 h 35 left | " +
 				"7 kg above maximum | 7 kg too much",
 		},
 		{

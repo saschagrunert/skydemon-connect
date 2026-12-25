@@ -24,7 +24,6 @@ export function showFrame(app, view) {
   const { classList } = document.documentElement;
   // As index.html has it, it is the start page.
   classList.toggle("within", page !== "start");
-  classList.toggle("at-plan", page === "plan");
   document.title = view.title
     ? `${view.title}: SkyDemonConnect`
     : "SkyDemonConnect: plan and compare";

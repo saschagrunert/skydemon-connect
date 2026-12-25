@@ -8,6 +8,7 @@ import { tenth } from "./geometry.js";
 import { balanceWords } from "./limits.js";
 import { formAt } from "./svg.js";
 import {
+  HOUR,
   MINUS,
   aboutFeet,
   bold,
@@ -71,7 +72,9 @@ export function sceneOf(flight, asked, picks) {
   if (!list.includes(plan)) {
     others.push(plan);
   }
-  return { question, list, pick, plan, others, windOf: flight.windOf };
+  const inHours = isInHours(flight, picks);
+  const { windOf } = flight;
+  return { question, list, pick, plan, others, windOf, inHours };
 }
 
 /**
@@ -96,6 +99,23 @@ export function everyList(flight, picks) {
     lists.push({ question, list: flight.choices(question, others) });
   }
   return lists;
+}
+
+/**
+ * Whether the times of a flight are in hours: all of them or none, as two
+ * forms beside each other can't be compared at a glance. One of less than an
+ * hour among them keeps all in minutes.
+ *
+ * @param {DrawnFlight} flight
+ * @param {PartialPicks} picks
+ */
+export function isInHours(flight, picks) {
+  const lists = [...everyList(flight, {}), ...everyList(flight, picks)];
+  const times = [
+    ...lists.flatMap(({ list }) => list.map((choice) => choice.minutes)),
+    ...flight.routes.map(({ simbrief }) => simbrief?.minutes ?? null),
+  ].filter((minutes) => minutes !== null);
+  return times.length > 0 && Math.min(...times) >= HOUR;
 }
 
 /**
@@ -341,7 +361,10 @@ export function spokenChoice(scene, choice, unit) {
     );
   }
   if (choice.minutes !== null && choice.trip !== null) {
-    parts.push(clock(choice.minutes), fuelText(choice.trip, unit));
+    parts.push(
+      clock(choice.minutes, scene.inHours),
+      fuelText(choice.trip, unit),
+    );
     const { plan } = scene;
     const other = nameOfPlan(plan);
     const more = moreFuel(scene, choice);

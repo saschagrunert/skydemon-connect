@@ -10,7 +10,7 @@
 import { h } from "./dom.js";
 import { button, classes, dot, tick } from "./parts.js";
 import { keepInTab, keptInTab } from "./store.js";
-import { counted, number, zulu } from "./text.js";
+import { number, zulu } from "./text.js";
 
 /** SimBrief's page with the aircraft the pilot saved there. */
 const AIRFRAMES = "https://dispatch.simbrief.com/airframes";
@@ -64,10 +64,6 @@ function setCopied(copied) {
   progress.copied = copied;
   keepInTab(COPIED, { aircraft: progress.aircraft, copied });
 }
-
-/** How many values there are to copy, for the button that leads here. */
-export const copyCount = (/** @type {AircraftPage} */ { copy }) =>
-  `${counted(copy.length, "value")} to copy`;
 
 /**
  * The values, and one large button for the next.

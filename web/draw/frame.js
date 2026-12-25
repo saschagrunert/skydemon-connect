@@ -6,7 +6,7 @@
 
 import { lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
-import { keyForm, keyLines } from "./keys.js";
+import { KEY_LINE, keyForm, keyLines } from "./keys.js";
 import { rowColumns } from "./rows.js";
 import { everyList } from "./scene.js";
 import { widthOf } from "./svg.js";
@@ -76,6 +76,7 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
     // Where the wind is too strong for all of them, no clock is shown.
     span:
       Math.max(...drawn.map(flight.known ? lasts : ({ dist }) => dist)) || 60,
+    inHours: scene.inHours,
     scaleX: 1,
     scaleY: 1,
     base: baseOf(drawn),
@@ -224,9 +225,10 @@ function placeKeys(frame, flight, scene, lists, adds) {
   const further = (frame.lines - 1) * LINE_HEIGHT;
   frame.options = frame.say + further + 10;
 
-  // One height for the keys of all questions: only one with more keys than
-  // stand side by side needs more, for its further lines, each as high as
-  // its own words need.
+  // The keys of the questions with one line of them are all as high where
+  // that takes no more than a line of words, so that the page stays as it is
+  // from one question to the other. Else they end below their own last line:
+  // more room there would look like something missing.
   const unit = flight.fuelUnit;
   /** @type {(question: Question) => number} */
   const linesOf = (question) =>
@@ -241,11 +243,19 @@ function placeKeys(frame, flight, scene, lists, adds) {
     return keyForm(frame.width, { ...scene, ...asked }, unit, lines);
   };
   const lines = linesOf(scene.question);
-  const height = Math.max(
-    ...lists
-      .filter(({ question }) => lines === 1 || question === scene.question)
-      .map((asked) => formOf(asked).height),
-  );
+  /** @type {(question: Question) => number} */
+  const heightOf = (question) =>
+    Math.max(
+      ...lists
+        .filter((asked) => asked.question === question)
+        .map((asked) => formOf(asked).height),
+    );
+  const alike = [...new Set(lists.map(({ question }) => question))]
+    .filter((question) => linesOf(question) === 1)
+    .map(heightOf);
+  const highest = Math.max(...alike);
+  const isSame = lines === 1 && highest - Math.min(...alike) <= KEY_LINE;
+  const height = isSame ? highest : heightOf(scene.question);
   const form = formOf(scene);
   frame.keys = { form, height, lines };
   frame.foot = frame.options + lines * (height + form.gap) - form.gap + 18;

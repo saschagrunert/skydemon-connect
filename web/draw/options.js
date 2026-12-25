@@ -152,14 +152,15 @@ export function markPick(group, scene, unit) {
  * @param {Choice} choice
  * @param {number} i the block's
  * @param {FuelUnit} unit
+ * @param {boolean} inHours see Scene
  */
-export function blockNote(choice, i, unit) {
+export function blockNote(choice, i, unit, inHours) {
   const block = blocks(choice)[i];
   if (!block) {
     return null;
   }
   const phase = PHASES[block.phase].toLowerCase();
-  const time = clock(Math.round(block.to - block.from));
+  const time = clock(Math.round(block.to - block.from), inHours);
   const fuel = fuelText(block.fuel, unit);
   const burn = fuelText(block.burn, unit);
   return `${choice.name}: ${phase} ${fuel} in ${time}, at ${burn}/h`;

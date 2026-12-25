@@ -525,8 +525,8 @@ export function flightOf({
           }
           const { takeoffKg, maxKg } = all[name];
           const kg = `${number(maxKg - takeoffKg)} kg`;
-          const time = clock(leftMin);
-          const whole = leftMin < 100 ? time : `${time} min`;
+          const time = clock(leftMin, true);
+          const whole = leftMin < 60 ? time : `${time} min`;
           return [
             [
               `${said(left)}, ${whole} left`,
@@ -588,6 +588,7 @@ export function flightOf({
     questions,
     windOf: wind && "14:00Z",
     choices,
+    routes: Object.keys(routes).map(() => ({ simbrief: null })),
   };
 }
 
@@ -670,6 +671,13 @@ export const FLIGHTS = {
         6500,
       ],
     },
+  }),
+  // Its times are from 94 to 103 minutes.
+  hours: flightOf({
+    title: "EDKB-EDDC",
+    usable: 120,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { "via FULDA": ["EDKB:A:0 FULDA:V:80 EDDC:A:105", 4500] },
   }),
   short: flightOf({
     title: "EDKB-EDKX",

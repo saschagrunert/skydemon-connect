@@ -330,7 +330,7 @@ function tripWords(app, trip) {
   const all = [
     count === 2 ? "Both" : `All ${count}`,
     isStill ? ", in still air: " : ": ",
-    clock(minutes),
+    clock(minutes, true),
     ", ",
     fuel(burned + taxi, unit),
     " used",

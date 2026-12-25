@@ -22,8 +22,7 @@
 import { mount } from "../draw.js";
 import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
-import { isBlown } from "../draw/scene.js";
-import { IN_HOURS } from "../draw/words.js";
+import { isBlown, isInHours } from "../draw/scene.js";
 import { windStatus } from "./air.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
@@ -107,6 +106,8 @@ class PlanPage {
   #sizes = /** @type {ResizeObserver | null} */ (null);
   /** Whether all notes are shown on a small screen. */
   #allNotes = false;
+  /** Whether the flight's times are in hours, as in the drawing. */
+  #inHours = false;
 
   /** @param {App} app */
   constructor(app) {
@@ -311,6 +312,9 @@ class PlanPage {
   #write() {
     const { app, flight, plan, big } = this;
     refill(this.said, windStatus(flight.id));
+    this.#inHours = Boolean(
+      app.planner && isInHours(this.#drawnFlight(app.planner), plan.picks),
+    );
     refill(
       this.answers,
       (isCounted(plan) || big) &&
@@ -319,7 +323,8 @@ class PlanPage {
           plan.flown,
           plan.changed.length > 0 ? (plan.planned?.minutes ?? null) : null,
           flight.fuelUnit,
-          basisWords(flight, plan),
+          basisWords(flight, plan, this.#inHours),
+          this.#inHours,
         ),
     );
     fill(this.head, this.#headParts());
@@ -360,7 +365,7 @@ class PlanPage {
         h("h1", { class: "route" }, breaking(flight)),
         tablet ? only : isCounted(plan) && undo(app, flight, plan),
       ),
-      factsPart(app, flight, plan, !tablet && only),
+      factsPart(app, flight, plan, !tablet && only, this.#inHours),
       isCounted(plan)
         ? craftLine(app, flight, plan)
         : needBox(app, flight, plan),
@@ -438,6 +443,7 @@ class PlanPage {
             flight.fuelUnit,
             this.envelope,
             isHeavy ? "" : change,
+            this.#inHours,
           ),
           plan.fuel &&
             fuelCard(
@@ -445,6 +451,7 @@ class PlanPage {
               plan.fuel,
               craftName(app, flight, plan),
               isHeavy || isOut ? "" : change,
+              this.#inHours,
             ),
         ),
     ];
@@ -532,10 +539,11 @@ const namesOf = ({ from, to }) =>
  * @param {Flight} flight
  * @param {Plan} plan
  * @param {Child} only what stands before it on a phone
+ * @param {boolean} inHours see isInHours
  */
-function factsPart(app, flight, plan, only) {
+function factsPart(app, flight, plan, only, inHours) {
   const route = routeOf(flight, plan);
-  const own = simbriefFigures(flight, plan);
+  const own = simbriefFigures(flight, plan, inHours);
   const departure = departureWords(app, flight, plan);
   const button = isCounted(plan) && windButton(app, flight);
   return h(
@@ -608,11 +616,12 @@ const viaWords = (name) =>
  *
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {boolean} inHours
  */
-function simbriefFigures(flight, plan) {
+function simbriefFigures(flight, plan, inHours) {
   const { minutes, trip } = routeOf(flight, plan).simbrief ?? {};
   return [
-    typeof minutes === "number" ? clock(minutes) : "",
+    typeof minutes === "number" ? clock(minutes, inHours) : "",
     typeof trip === "number" ? fuelText(trip, flight.fuelUnit) : "",
   ].filter(Boolean);
 }
@@ -635,14 +644,16 @@ const fromTo = (from, to) =>
  *
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {boolean} inHours see isInHours
  * @returns {Child}
  */
-function basisWords(flight, plan) {
+function basisWords(flight, plan, inHours) {
   if (plan.still) {
-    const still = shortClock(plan.still.minutes).replace(/ min$/, "");
+    const time = shortClock(plan.still.minutes, inHours);
+    // Less than an hour beside a time in hours keeps its unit.
+    const still = inHours ? time : time.replace(/ min$/, "");
     // A phone has no room for all of it behind hours, nor a small one ever.
-    const isLong = plan.still.minutes >= IN_HOURS;
-    const inside = h("span", { class: isLong ? "mins" : "ample" }, " in");
+    const inside = h("span", { class: inHours ? "mins" : "ample" }, " in");
     return [still, inside, " still air"];
   }
   if (!flight.known || isOfSimBrief(flight, plan)) {

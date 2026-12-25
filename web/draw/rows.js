@@ -85,7 +85,7 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
     ),
   ]);
   const trips = all.map((choice) => large(tripText(choice, unit), true));
-  const times = all.map((choice) => large(timeText(choice), true));
+  const times = all.map((choice) => large(timeText(scene, choice), true));
   const beside =
     last + widest([...trips, widthOf("Trip fuel", small)]) + 2 * COLUMN_GAP;
   const figures = widest(times) + beside + PAD + 24;
@@ -152,8 +152,8 @@ function noteForm(list, unit, fits) {
   return (choice) => formAt(forms(choice), form);
 }
 
-/** @param {Choice} choice */
-const timeText = (choice) => clock(choice.minutes ?? 0);
+/** @type {(scene: Scene, choice: Choice) => string} */
+const timeText = ({ inHours }, choice) => clock(choice.minutes ?? 0, inHours);
 /** @type {(choice: Choice, unit: FuelUnit) => string} */
 const tripText = (choice, unit) => fuelText(choice.trip ?? 0, unit);
 
@@ -248,7 +248,7 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
       : []),
     ...blockElements(frame, all, middle, emptyAt(choice) ?? Infinity),
     svg("g", { class: "fd-in" }, ...blockTexts(frame, choice, unit, middle)),
-    !isBlown(choice) && figure(columns.time, timeText(choice)),
+    !isBlown(choice) && figure(columns.time, timeText(scene, choice)),
     !isBlown(choice) && figure(columns.trip, tripText(choice, unit)),
     choice.plan && !isBlown(choice)
       ? last("planned", "fd-tag", small)

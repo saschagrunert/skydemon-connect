@@ -18,7 +18,6 @@ import {
   room,
   shares,
   unpressed,
-  watchHeight,
   watchPresses,
 } from "./page/device.js";
 import { fill, find, h, hold, refill } from "./page/dom.js";
@@ -697,7 +696,6 @@ async function start() {
   for (const act of [
     () => watchErrors(warn),
     () => watchTaps(warn),
-    watchHeight,
     watchKeys,
     watchPresses,
     () => watchDrops(app),

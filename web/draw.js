@@ -608,7 +608,7 @@ class View {
     if (foot && this.#frame.rows) {
       foot.textContent =
         (choice && block !== null
-          ? blockNote(choice, block, this.flight.fuelUnit)
+          ? blockNote(choice, block, this.flight.fuelUnit, this.#scene.inHours)
           : null) ??
         this.#labels?.note ??
         "";

@@ -53,30 +53,6 @@ export function onRoomChange(fn) {
   }
 }
 
-/** The height a phone's browser leaves below which the page is dense, px. */
-const LOW = 780;
-
-/**
- * Marks a low window for style.css: the bar is one row there, so that the
- * drawing stays free. It is asked again only when the width changes, as a
- * phone's browser changes the height while it is scrolled.
- */
-export function watchHeight() {
-  let width = 0;
-  const look = () => {
-    if (innerWidth === width) {
-      return;
-    }
-    width = innerWidth;
-    document.documentElement.classList.toggle(
-      "low",
-      !room.tablet && innerHeight <= LOW,
-    );
-  };
-  look();
-  addEventListener("resize", look);
-}
-
 /** How long after a press its click may come, ms. */
 const CLICKS = 100;
 /** How long a press may last that is to be a click, ms. */
