@@ -100,12 +100,12 @@ export const text = (x, y, words, attributes = {}) =>
   );
 
 /**
- * The dot of a warning is as large as the page's, and in the middle of the
+ * The dot of a warning, or its ring, is as large as the page's, and in the middle of the
  * figures behind it: raised, and they are set down again.
  *
  * @type {Partial<Record<string, string>>}
  */
-const RAISED = { warning: "-0.09em", clear: "0.068em" };
+const RAISED = { warning: "-0.09em", open: "-0.09em", clear: "0.068em" };
 const DOT_SIZE = 0.76;
 
 /**
@@ -150,8 +150,9 @@ export const forgetWidths = () => measured.clear();
 export function widthOf(words, size, allBold = false) {
   let width = 0;
   for (const span of spans(words)) {
+    const isDot = span.as === "warning" || span.as === "open";
     const weight = allBold || span.as === "bold" ? 700 : 400;
-    const px = span.as === "warning" ? size * DOT_SIZE : size;
+    const px = isDot ? size * DOT_SIZE : size;
     const font = `${weight} ${px}px ${FAMILY}`;
     const spaces = span.as === "bold" ? span.text.split(" ").length - 1 : 0;
     width += spanWidth(span.text, font) + spaces * size * BOLD_SPACE;
@@ -218,7 +219,7 @@ export const firstFitting = (forms, most, size) =>
 
 /** What stays with the word before it, and what with the one behind it. */
 const UNIT = /^(L|imp|gal|kg|lb|NM|mm|min|ft|h|%)(?![a-z])/;
-const HEAD = /(^|\s)(●|\d+ h)$/;
+const HEAD = /(^|\s)([●○]|\d+ h)$/;
 
 /**
  * Words in as many lines as they need, broken at a space, but not between

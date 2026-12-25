@@ -29,6 +29,7 @@ func notesOf(s *sums, now time.Time) []Note {
 		crowdNote(&picked.Crowd, add)
 		loadNote(s, add)
 		elevationNotes(picked.Flight, add)
+		alternateNotes(s, add)
 	}
 
 	levelNotes(s, add)
@@ -225,6 +226,85 @@ func elevationNotes(f *flight, add adder) {
 	case dest:
 		add(NoteElevation, true, "The elevation of the destination isn't known, so the descent"+
 			" is counted to 1,000 ft above sea level.")
+	}
+}
+
+// alternateNotes tell what of the way to the alternate can't be counted, or
+// isn't as it may be. A plan of SimBrief's has notes of its own on that, and
+// needs no fuel here for it, see sums.need.
+func alternateNotes(s *sums, add adder) {
+	r := s.Pick.Route
+	if r.File.SimBrief != nil {
+		return
+	}
+
+	switch n := len(r.Route.Alternates); {
+	case r.Route.AlternatesLost == 0:
+	case n == 0:
+		add(NoteAlternate, true, "The alternate of the route can't be read, so the way to it isn't"+
+			" counted.")
+	default:
+		add(NoteAlternate, true, "Another alternate of the route can't be read, so the way to it"+
+			" isn't counted.")
+	}
+
+	if n := len(r.Route.Alternates); n > 1 {
+		add(NoteAlternate, true, "The route has %d alternates, but only the way to %s, the first,"+
+			" is counted.", n, r.Head.Alternate.ID)
+	}
+
+	switch {
+	case s.Onward == nil:
+	case s.Onward.Flown.Slow:
+		add(NoteAlternate, true, "The wind on the way to the alternate is too strong, so the"+
+			" fuel the flight needs isn't counted.")
+	case near(r.end(), &r.Route.Alternates[0]):
+		add(
+			NoteAlternate,
+			true,
+			"The alternate is the destination itself, so no fuel is counted to"+
+				" fly to another airfield.",
+		)
+	default:
+		onwardNotes(s, add)
+	}
+}
+
+// onwardNotes tell of altitudes on the way to the alternate as levelNotes and
+// elevationNotes do of the flight's: where it can't get up or down to where
+// the counting ends, the fuel for that is missing.
+func onwardNotes(s *sums, add adder) {
+	field, way := s.Pick.Route.Head.Alternate, s.Onward
+	_, dest := elevations(s.Pick.Flight)
+	level, final := levelText(way.LevelFt, way.Unit), field.elevation()+clearFt
+
+	if field.ElevationFt == nil {
+		add(NoteElevation, true, "The elevation of the alternate isn't known, so the descent"+
+			" there is counted to 1,000 ft above sea level.")
+	}
+
+	if way.LevelFt < dest+clearFt {
+		add(NoteLevel, true, "%s on the way to the alternate is less than %s above the"+
+			" destination.", level, feetText(clearFt))
+	}
+
+	switch end := way.Flown.end().Ft; {
+	case end > float64(final):
+		add(NoteLevel, true, "The way to the alternate is too short to get down to %s above it.",
+			feetText(clearFt))
+	case way.LevelFt < final:
+		add(NoteLevel, true, "%s on the way to the alternate is less than %s above it.",
+			level, feetText(clearFt))
+	case end < float64(final-stepFt):
+		add(NoteLevel, true, "The flight to the alternate doesn't get up to %s above it.",
+			feetText(clearFt))
+	}
+
+	// The flight's own altitudes are told by levelNotes.
+	ceiling := s.Pick.Craft.Plane.Flown.CeilingFt
+	if ceiling > 0 && way.LevelFt > ceiling && slices.Max(s.Levels) <= ceiling {
+		add(NoteLevel, true, "%s on the way to the alternate is above this aircraft's ceiling of"+
+			" %s in SkyDemon.", level, feetText(ceiling))
 	}
 }
 

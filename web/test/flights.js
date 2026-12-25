@@ -331,8 +331,10 @@ const clock = (minutes) =>
  *   aircraft  the names of those of AIRCRAFT, the planned one first
  *   hangar    more aircraft by name, as in AIRCRAFT
  *   loads     what those of each route, in their order, have otherwise of an
- *             aircraft, e.g. its takeoffKg
+ *             aircraft, e.g. its takeoffKg, or what isn't counted, uncounted
  *   usable    the planned one's usable fuel, L
+ *   keeps     what it needs beyond the trip, with its reserves, L, none for
+ *             what nobody knows, see Choice.needed
  *   unit, fuelUnit, known, title    as of Flight
  *   wind      how many kt a wind helps at an altitude and after so many NM,
  *             below 0 for one against the flight, none for still air
@@ -348,6 +350,7 @@ export function flightOf({
   hangar = {},
   loads = [],
   usable = null,
+  keeps = null,
   unit = "ft",
   fuelUnit = "L",
   known = true,
@@ -443,11 +446,38 @@ export function flightOf({
       left: isKnown ? fuel(left) : null,
       leftMin: isKnown ? Math.round((left / flight.burns.cruise) * 60) : null,
       usable: isKnown ? fuel(tank) : null,
+      uncounted: own.uncounted ?? [],
+      needed: neededOf(burned, isKnown ? left : null, own.reserve ?? true),
       kt: Math.round(speedAt(own, picks.power, flight.top)),
       takeoffKg: isKnown ? own.takeoffKg : null,
       maxKg: own.maxKg,
       balance: isKnown ? (own.balance ?? "inside") : "unknown",
       outside: isKnown ? (own.outside ?? []) : [],
+    };
+  }
+
+  /** The fuel needed with the reserves, all of them holding. */
+  function neededOf(burned, left, reserve) {
+    if (keeps === null) {
+      return null;
+    }
+    const spare = left === null ? null : fuel(left - keeps);
+    return {
+      total: fuel(burned + keeps),
+      taxi: 0,
+      trip: fuel(burned),
+      diversion: 0,
+      holding: fuel(keeps),
+      landing: 0,
+      contingency: 0,
+      final: 0,
+      holdingMin: 45,
+      finalMin: 0,
+      contingencyPercent: 0,
+      reserve,
+      spare,
+      short: (spare ?? 0) < 0 ? (left < 0 ? "trip" : "holding") : null,
+      alternate: null,
     };
   }
 
@@ -601,6 +631,8 @@ const UNKNOWN = {
   left: null,
   leftMin: null,
   usable: null,
+  uncounted: [],
+  needed: null,
   kt: null,
   takeoffKg: null,
   maxKg: null,
@@ -957,6 +989,43 @@ export const EXTREMES = {
   }),
   barely: flightOf({ usable: 13.4, routes: viaSGB }),
   scarce: flightOf({ usable: 21, routes: viaSGB }),
+  // Lasts, but not with its reserves: from an altitude on, for a weight over
+  // the maximum, too, and in a unit with a long name.
+  lacking: flightOf({ usable: 24.4, keeps: 11, routes: viaSGB }),
+  lackingAndHeavy: flightOf({
+    usable: 40,
+    keeps: 40,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: { "D-EXXX": { ...DA40, takeoffKg: 1162 } },
+    routes: viaSGB,
+  }),
+  lackingGallons: flightOf({
+    usable: 40,
+    keeps: 38,
+    fuelUnit: "IG",
+    routes: { ...viaSGB, "via KOBLN": VIA_KOBLN, "via GIESN": VIA_GIESN },
+  }),
+  // Beside one below the minimum: one whose alternate can't be read, and an
+  // aircraft without a reserve, and without its climb.
+  unread: flightOf({
+    keeps: 14,
+    routes: { ...viaSGB, "via KOBLN": VIA_KOBLN, "via GIESN": VIA_GIESN },
+    loads: [
+      { usable: 26 },
+      { usable: 40, uncounted: ["alternate"] },
+      { usable: 40, reserve: false },
+    ],
+  }),
+  unset: flightOf({
+    usable: 60,
+    keeps: 11,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: {
+      "D-EXXX": DA40,
+      "D-EYYY": { ...C172, reserve: false, uncounted: ["climb"] },
+    },
+    routes: viaSGB,
+  }),
   // Nothing left by the takeoff, and nobody knows what there is.
   taxied: flightOf({ usable: -2, routes: viaSGB }),
   untold: flightOf({

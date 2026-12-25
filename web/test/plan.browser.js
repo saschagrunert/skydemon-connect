@@ -49,24 +49,6 @@ async function fly(page, url, ...files) {
   await page.locator(".facts").waitFor();
 }
 
-/** The aircraft's own fuel for taxiing. */
-const taxi = (litres) => (text) =>
-  text.replace(/TaxiFuel="[^"]*"/, `TaxiFuel="${litres}"`);
-
-/** The rows of the fuel's card, each with its figures of both units. */
-const fuelRows = (page) =>
-  page.locator(".card.oil .rows li").evaluateAll((rows) =>
-    rows.map((row) => {
-      const [name, ...figures] = Array.from(row.children, (cell) =>
-        cell.textContent.trim(),
-      );
-      const tenths = figures.map((figure) =>
-        Math.round(Number.parseFloat(figure.replace("−", "")) * 10),
-      );
-      return { name, tenths };
-    }),
-  );
-
 /** Stands in for SimBrief: its latest plan. */
 const answer = () => answerOf(PLAN);
 
@@ -103,63 +85,20 @@ browserTest(
     assert.equal(
       await answers(page),
       "Time 41 min as planned Left at landing 46.9 L for 2 h 49 min " +
-        "Takeoff weight 1,050 kg 100 kg below the maximum balance inside",
+        "30.9 L above minimum Takeoff weight 1,050 kg 100 kg below the maximum balance inside",
     );
     const legs = page.locator(".legs tbody tr");
     assert.equal(await legs.count(), 5);
     assert.equal(await textOf(legs.nth(2)), "2 Radio aid 4,500 128 24 19 52.9");
     assert.match(
       await textOf(page.locator(".card.fuel, .card").last()),
-      new RegExp(
-        "At start 68\\.0 L 18\\.0 gal Taxi −8\\.0 L −2\\.1 gal " +
-          "Trip −13\\.1 L −3\\.5 gal At landing 46\\.9 L 12\\.4 gal",
-      ),
+      /Taxi 8\.0 L Trip 41 min 13\.1 L .* Minimum 9\.8 gal 37\.1 L Usable 18\.0 gal 68\.0 L/,
     );
     // What the figures leave out is said.
     assert.match(
       await textOf(page.locator(".limits")),
-      /Not counted: reserve, circuit\. Not checked: terrain, airspace\./,
+      /Not counted: circuit\. Not checked: terrain, airspace\./,
     );
-  },
-);
-
-browserTest(
-  "what is used and what is left are what was there, in both units",
-  PC,
-  async ({ page, url }) => {
-    const adds = async (what) => {
-      const rows = await fuelRows(page);
-      const [start, ...less] = rows;
-      const last = less.pop();
-      const sign = last.name === "Short" ? -1 : 1;
-      for (const unit of [0, 1]) {
-        const used = less.reduce((sum, { tenths }) => sum + tenths[unit], 0);
-        assert.equal(
-          start.tenths[unit] - used,
-          sign * last.tenths[unit],
-          `${what}: ${JSON.stringify(rows)}`,
-        );
-      }
-      return less.map(({ name }) => name);
-    };
-    await fly(page, url, THERE);
-    const altitudes = page.locator(".hero").getByRole("radio", { name: / ft/ });
-    const count = await altitudes.count();
-    assert.ok(count > 3);
-    for (let i = 0; i < count; i++) {
-      await altitudes.nth(i).click();
-      assert.deepEqual(await adds(String(i)), ["Taxi", "Trip"]);
-    }
-    // Short, with nothing left, and with nothing to taxi with.
-    for (const litres of [24.1, 27.1, 6]) {
-      const filled = load("Main Fuel Tank", litres);
-      await fly(page, url, await changed(THERE, filled));
-      await adds(`${litres} L`);
-    }
-    await page.getByText("6.0 L in the tanks, all of it unusable.").waitFor();
-    // An aircraft without any has no row of it.
-    await fly(page, url, await changed(THERE, taxi(0)));
-    assert.deepEqual(await adds("no taxi fuel"), ["Trip"]);
   },
 );
 
@@ -179,10 +118,14 @@ browserTest(
     assert.equal(
       await answers(page),
       "Time 41 min as planned Left at landing not known burns 13.1 L " +
-        "Takeoff weight not known not in SkyDemon balance not checked",
+        "minimum 37.1 L Takeoff weight not known not in SkyDemon balance not checked",
     );
     await page.getByText("SkyDemon has no fuel for this aircraft").waitFor();
-    assert.equal(await page.locator(".cards").count(), 0);
+    // What it needs is known all the same.
+    assert.match(
+      await textOf(page.locator(".card")),
+      /^Fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L$/,
+    );
     assert.match(
       await textOf(page.locator(".legs tbody tr").last()),
       /4,500 \d+ \d+ 41$/,
@@ -230,7 +173,7 @@ browserTest(
     );
     const last = page.locator(".legs tbody tr").last();
     assert.match(await textOf(last), /6,500 146 6 42 45\.8$/);
-    await page.getByText("−14.2 L").waitFor();
+    await page.locator(".oil").getByText("14.2 L", { exact: true }).waitFor();
 
     await tap(page, "undo");
     assert.match(await answers(page), /^Time 41 min as planned/);
@@ -692,9 +635,11 @@ browserTest(
       }
     };
     near(await partsOf(page, ".oil"), 68, [
-      ["rest", 46.9],
-      ["used", 13.1],
       ["taxi", 8],
+      ["used", 13.1],
+      ["rest", 10.3],
+      ["rest", 5],
+      ["rest", 0.7],
     ]);
     near(await partsOf(page, ".kg"), 1150, [
       ["w1", 825],
@@ -704,10 +649,9 @@ browserTest(
       ["rest", 1039 - 825 - 80 - 78 - 12],
       ["used", 1050 - 1039],
     ]);
-    // Two hours and 49 minutes are left, of which two are marked.
+    // Where the minimum ends is marked.
     assert.deepEqual(await page.locator(".oil .gauge em").allInnerTexts(), [
-      "1 h",
-      "2 h",
+      "minimum 37.1",
     ]);
   },
 );
@@ -770,20 +714,29 @@ browserTest(
       .getByText(/^Change people, baggage or fuel in SkyDemon, then open/);
     await change.waitFor();
 
-    // Less than half an hour is less than any reserve.
+    // The reserves say more than for how long it lasts.
     const mark = page.locator(".nums .dot.amber");
     await fly(page, url, await changed(THERE, load("Main Fuel Tank", 28.5)));
-    assert.match(await answers(page), /landing 1\.4 L only for 5 min/);
+    assert.match(
+      await answers(page),
+      /landing 1\.4 L only for 5 min 14\.6 L below minimum/,
+    );
     assert.equal(await mark.count(), 1);
-    await fly(page, url, await changed(THERE, load("Main Fuel Tank", 38)));
-    assert.match(await answers(page), /landing 10\.9 L for 39 min/);
+    await fly(page, url, await changed(THERE, load("Main Fuel Tank", 43.1)));
+    assert.match(
+      await answers(page),
+      /landing 16\.0 L for 58 min at the minimum/,
+    );
     assert.equal(await mark.count(), 0);
 
     await fly(page, url, await changed(THERE, load("Main Fuel Tank", 24.1)));
-    assert.match(await answers(page), /Left at landing 0 L 3\.0 L short/);
+    assert.match(
+      await answers(page),
+      /Left at landing 0 L 3\.0 L short 19\.0 L below minimum/,
+    );
     await page
       .locator(".cards")
-      .getByText(/Empty after 30 min, 23.NM before EDFE/)
+      .getByText(/Empty after 30\smin, 23\sNM before EDFE/)
       .waitFor();
     assert.equal(await change.count(), 1);
 
@@ -1283,7 +1236,7 @@ browserTest(
     assert.match(await words(), /Your files are in Documents, SkyDemon\./);
     assert.match(
       await words(),
-      /Only when you click, SimBrief gets .* its aircraft, load and time, and Open-Meteo places near the route and the time\./,
+      /Only when you click, SimBrief gets .* its aircraft, load and time, and Open-Meteo places near the route and its alternate, and the time\./,
     );
     assert.doesNotMatch(await words(), /Share/);
     assert.equal(

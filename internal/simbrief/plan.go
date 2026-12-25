@@ -104,6 +104,11 @@ type Plan struct {
 	// is why SimBrief's alternate is none, nil for no alternate or one.
 	Alternate    *Alternate
 	AlternateErr error
+	// AlternateTime is how long SimBrief plans it from the destination on to
+	// the alternate, and AlternateKg the fuel burned in that time, in kg, each
+	// 0 without.
+	AlternateTime time.Duration
+	AlternateKg   float64
 	// Fuel and Payload are the block fuel, the alternate's in it, and the
 	// payload planned, see Loads; Pounds is whether SimBrief planned them
 	// in pounds, else in kg, as the import tells them, and UnitsUnread

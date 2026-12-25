@@ -122,7 +122,7 @@ test("it is said what the figures are in after none came", () => {
 test("what Open-Meteo gets is said in one sentence, and what not", () => {
   assert.match(
     SENT,
-    /^near your routes, .*altitudes.*hours\. Not your file\.$/,
+    /^near your routes and their alternates, .*altitudes.*hours\. Not your file\.$/,
   );
 });
 

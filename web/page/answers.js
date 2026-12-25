@@ -7,7 +7,7 @@
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
-import { isBlown, isLittle, whyTooHigh } from "../draw/scene.js";
+import { belowMinimum, isBlown, isLittle, whyTooHigh } from "../draw/scene.js";
 import { HOUR, plain } from "../draw/words.js";
 import { balanceLine } from "./balance.js";
 import { h } from "./dom.js";
@@ -77,8 +77,9 @@ const UNKNOWN = "not known";
 const NONE = "none";
 
 /**
- * The figures, and what each means: against the plan, for how long, and
- * against the maximum, with the balance below that.
+ * The figures, and what each means: against the plan, for how long and
+ * against the minimum with the reserves, and against the maximum, with the
+ * balance below that.
  *
  * @param {App} app
  * @param {Choice} flown
@@ -88,8 +89,9 @@ const NONE = "none";
  * @param {Child} basis what stands below the time of that flight, e.g. "as
  *   planned"
  * @param {boolean} inHours as of timeFigure
+ * @param {Child} minimum see minimumLine
  */
-export function answers(app, flown, planned, unit, basis, inHours) {
+export function answers(app, flown, planned, unit, basis, inHours, minimum) {
   const mass = answer(
     "Takeoff weight",
     weightFigure(flown),
@@ -116,7 +118,9 @@ export function answers(app, flown, planned, unit, basis, inHours) {
       timeFigure(flown.minutes, inHours),
       planned === null ? basis : againstPlan(app, flown.minutes, planned),
     ),
-    answer("Left at landing", leftFigure(flown, unit), leftWords(flown, unit)),
+    answer("Left at landing", leftFigure(flown, unit), leftWords(flown, unit), {
+      last: minimum,
+    }),
     mass,
   ];
 }
@@ -147,14 +151,16 @@ function againstPlan({ room }, minutes, planned) {
 }
 
 /**
- * How long what is left lasts, marked where that is less than any reserve,
- * or, where nobody knows what is in the tanks, what the flight burns.
+ * How long what is left lasts, marked where that is little, but for one that
+ * minimumLine marks, or, where nobody knows what is in the tanks, what the
+ * flight burns.
  *
  * @param {Choice} flown
  * @param {FuelUnit} unit
  * @returns {Child}
  */
-function leftWords({ left, leftMin, trip }, unit) {
+function leftWords(flown, unit) {
+  const { left, leftMin, trip } = flown;
   if (left === null) {
     return `burns ${fuel(trip ?? 0, unit)}`;
   }
@@ -162,7 +168,9 @@ function leftWords({ left, leftMin, trip }, unit) {
     return [dot(), shortOf({ left }, unit)];
   }
   const lasts = `for ${clock(leftMin ?? 0, true)}`;
-  return isLittle({ left, leftMin }) ? [dot(), "only ", lasts] : lasts;
+  return isLittle(flown)
+    ? [belowMinimum(flown) === 0 && dot(), "only ", lasts]
+    : lasts;
 }
 
 /**
@@ -179,8 +187,16 @@ function weightWords({ room }, { takeoffKg, maxKg }) {
   }
   const over = takeoffKg - maxKg;
   const than = room.big ? "the maximum" : ["max", roomy("imum", ".")];
+  // The narrowest have no room for the unit, which stands right above it.
+  const by = room.big
+    ? weight(Math.abs(over))
+    : [
+        number(Math.abs(over)),
+        h("span", { class: "kg" }, "\u00a0kg"),
+        h("span", { class: "sr unit" }, "\u00a0kg"),
+      ];
   if (over > 0) {
-    return [dot(), weight(over), " over ", than];
+    return [dot(), by, " over ", than];
   }
-  return over === 0 ? ["at ", than] : [weight(-over), " below ", than];
+  return over === 0 ? ["at ", than] : [by, " below ", than];
 }

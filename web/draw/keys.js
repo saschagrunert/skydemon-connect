@@ -72,7 +72,7 @@ const fuelWidth = (size, unit) => (choice) =>
 const warningWidth =
   (scene, unit, form = Infinity) =>
   (choice) => {
-    const warnings = factsOf(choice, unit)
+    const warnings = factsOf(choice, unit, scene.list)
       ? []
       : warningsOf(choice, unit, scene.list);
     return widthOf(formAt(warnings, form), SMALL);
@@ -95,10 +95,10 @@ const lastWidth = (scene, unit, tag, form) => (choice) =>
 /**
  * The width of a choice's facts below each other, in their shortest form.
  *
- * @type {(unit: FuelUnit) => Width}
+ * @type {(unit: FuelUnit, list: Choice[]) => Width}
  */
-const factsWidth = (unit) => (choice) => {
-  const facts = factsOf(choice, unit);
+const factsWidth = (unit, list) => (choice) => {
+  const facts = factsOf(choice, unit, list);
   return Math.max(
     ...[facts?.left ?? [], facts?.mass ?? []].map((forms) =>
       widthOf(forms[forms.length - 1] ?? "", SMALL),
@@ -121,7 +121,7 @@ export function keyLines(width, scene, unit) {
     // The facts are a sentence each: they stand clear of the edge.
     const words = Math.max(
       widest(list, narrowWidth(scene, unit, form.size, form.tag)),
-      widest(list, factsWidth(unit)) + 3,
+      widest(list, factsWidth(unit, list)) + 3,
       widest(list, warningWidth(scene, unit)) + CLOSER,
     );
     // On the smallest phone seven keys have only so much.
@@ -170,7 +170,7 @@ export function keyForm(full, scene, unit, lines) {
   const stackedWidth = (size) =>
     Math.max(
       widest(list, narrowWidth(scene, unit, size, tag, named)),
-      widest(list, factsWidth(unit)),
+      widest(list, factsWidth(unit, list)),
     );
   /** @type {(size: number) => number} */
   const besideWidth = (size) =>
@@ -320,7 +320,7 @@ function subPlace(list, columns, room, name, lasts) {
  * @returns {Pick<KeyForm, "facts" | "leftForm" | "massForm">}
  */
 function factPlace(list, columns, room, unit, last) {
-  const all = list.map((choice) => factsOf(choice, unit));
+  const all = list.map((choice) => factsOf(choice, unit, list));
   if (all.every((facts) => facts === null)) {
     return { facts: "none", leftForm: 0, massForm: 0 };
   }
@@ -449,7 +449,7 @@ function lastLines(form, scene, choice, unit, room) {
   const compared = choice.plan
     ? { words: form.tag, of: "fd-tag" }
     : { words: differenceText(scene, choice, unit), of: "fd-d" };
-  const facts = factsOf(choice, unit);
+  const facts = factsOf(choice, unit, scene.list);
   if (facts) {
     const left = formAt(facts.left, form.leftForm);
     const mass = formAt(facts.mass, form.massForm);

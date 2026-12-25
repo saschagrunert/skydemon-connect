@@ -628,8 +628,17 @@ export interface Route {
   offBlocks: number | null;
   /** SimBrief's own figures of its plan, null for SkyDemon's routes. */
   simbrief: SimBriefFigures | null;
-  /** The alternate, null without. */
+  /**
+   * The alternate, null without one that can be read. Of several, which
+   * SkyDemon isn't known to save, it is the first: see Note, "alternate".
+   */
   alternate: Airfield | null;
+  /**
+   * How far on it is from the destination, in NM, to a tenth, null without
+   * one. It is there for every route, the time and the fuel only as
+   * Needed.alternate and SimBriefFigures tell.
+   */
+  onward: number | null;
   /** The aircraft it is planned with. */
   aircraft: RouteAircraft;
 }
@@ -651,6 +660,12 @@ export interface SimBriefFigures {
    * without the route's own aircraft.
    */
   trip: number | null;
+  /**
+   * The same for the way from the destination on to the alternate: null too
+   * where the route has none.
+   */
+  alternateMinutes: number | null;
+  diversion: number | null;
 }
 
 /** The aircraft of a route, also of one that isn't here. */
@@ -828,6 +843,123 @@ export interface Choice {
   path: PathPoint[];
   /** The wind in level flight, null in still air. */
   wind: ChoiceWind | null;
+  /**
+   * What belongs to the flight, but isn't in its figures, so that enough fuel
+   * isn't enough without saying so: "procedures", the way of a SID or a STAR,
+   * see Note, "climb", that of the flight and of the way to the alternate, for
+   * an aircraft without figures for it, and "alternate", the way to one that
+   * can't be read. Empty where nothing is counted.
+   */
+  uncounted: ("procedures" | "climb" | "alternate")[];
+  /**
+   * The fuel it needs with its reserves, null where nobody knows: where
+   * nothing is counted, see limit and Flight.known, where the wind is too
+   * strong on the way to the alternate, which a note tells, and for a route
+   * of SimBrief's. That has reserves of its own, which aren't here, so there
+   * neither a reserve nor the alternate is counted: say so, as before.
+   */
+  needed: Needed | null;
+}
+
+/**
+ * The fuel a flight needs, in Flight.fuelUnit, as SkyDemon adds up its
+ * "Minimum Fuel": its lines, from taxi to final, are in SkyDemon's order and
+ * add up to total. With another aircraft or power picked they are of that.
+ * With an alternate total isn't SkyDemon's, but mostly above it, see
+ * Diversion: say so. Both trip and diversion end 1,000 ft above the field, so
+ * the circuit stays among what isn't counted.
+ */
+export interface Needed {
+  total: number;
+  /** SkyDemon's taxi fuel, as Fuel.taxi, and the trip, as Choice.trip. */
+  taxi: number;
+  trip: number;
+  /** The way on to the alternate, 0 without one, see alternate. */
+  diversion: number;
+  /**
+   * holdingMin at the burn of the aircraft's first power, whatever is
+   * picked, as SkyDemon has it: the most of it at the altitudes flown.
+   * SkyDemon leaves out this line for a time of 0.
+   */
+  holding: number;
+  /** SkyDemon's landing fuel for this aircraft. */
+  landing: number;
+  /** contingencyPercent of trip, but not of diversion. */
+  contingency: number;
+  /**
+   * finalMin at the same burn as holding. SkyDemon shows this line for a time
+   * of 0 too, with 0.0.
+   */
+  final: number;
+  /**
+   * What the aircraft has in SkyDemon for these lines, 0 for none, to show
+   * with them. The page works out nothing from it.
+   */
+  holdingMin: number;
+  finalMin: number;
+  contingencyPercent: number;
+  /**
+   * Whether it has any time to hold or as a final reserve there: without,
+   * enough fuel is only enough to get there, so say that no reserve is set.
+   */
+  reserve: boolean;
+  /**
+   * The usable fuel in the tanks, Fuel.usable, less total: below 0, that much
+   * is missing. null where nobody knows what is in the tanks. SkyDemon shows
+   * all of the fuel beside its total, also what can't be used, so say that
+   * this is of the usable. It is of what the flight's own file has aboard,
+   * also for a later flight of a trip: see TripFlight.spare for what the ones
+   * before it leave.
+   */
+  spare: number | null;
+  /**
+   * The first line that the usable fuel doesn't cover, all before it are:
+   * "holding" where it lasts to the alternate, but not for all of the
+   * holding. null where it covers all, and with spare.
+   */
+  short:
+    | "taxi"
+    | "trip"
+    | "diversion"
+    | "holding"
+    | "landing"
+    | "contingency"
+    | "final"
+    | null;
+  /** The way to the alternate, null without one: see Route.alternate. */
+  alternate: Diversion | null;
+}
+
+/**
+ * The way from the destination to the alternate, a flight of its own with
+ * its climb from the ground and its descent, with the picked power. SkyDemon
+ * leaves both out and counts all of the way as cruise at levelFt: so this
+ * mostly takes longer, and Needed.diversion is more than SkyDemon's, on
+ * purpose.
+ */
+export interface Diversion {
+  /** NM, to a tenth, and the true track, 1 to 360. */
+  nm: number;
+  track: number;
+  /**
+   * The altitude SkyDemon has for it, in ft, and whether to show it as a
+   * flight level: its own, or the route's, which goes with a picked one.
+   */
+  levelFt: number;
+  flightLevel: boolean;
+  /**
+   * The highest it gets: below levelFt where the way is too short for it, or
+   * where the aircraft doesn't climb that high, which a note tells.
+   */
+  top: number;
+  minutes: number;
+  /**
+   * Whether it is counted in the forecast: false in still air, and with a
+   * forecast that has no winds for all of this way, so say so there. That is
+   * one got before the alternate was there, or for a way too long to ask for
+   * with the rest, see WindsRequest.url.
+   */
+  wind: boolean;
 }
 
 /**
@@ -1305,15 +1437,21 @@ export interface Note {
    *   that nobody knows the fuel, or that another aircraft has too few
    *   places for the people or the baggage.
    * - "procedures": the SID and STAR SimBrief has, which aren't in the
-   *   file.
-   * - "alternate": the alternate and what is odd about it.
+   *   file, or that a file made of a SimBrief plan has none, should that have
+   *   had one: of both, enough fuel isn't enough without saying so.
+   * - "alternate": the alternate and what is odd about it: that it is the
+   *   destination itself, that the route has others, which aren't counted, or
+   *   one that can't be read, or that the wind there is too strong.
    * - "age": that SimBrief made the plan long ago, for another day's flight
    *   as it seems.
    * - "climb": that the aircraft has no climb or descent, so none is
    *   counted, or no ceiling to count the climb's rate by.
    * - "level": the changes of altitude a SimBrief plan has, or why they
    *   are left out, or that an altitude is below 1,000 ft above a field,
-   *   above the ceiling, or never flown, as the legs at it are too short.
+   *   above the ceiling, or never flown, as the legs at it are too short,
+   *   also on the way to the alternate, or that this is too short to get up
+   *   or down to it: then the fuel for the rest of the climb or descent
+   *   isn't counted.
    * - "elevation": that a field's elevation isn't known, so the climb is
    *   counted from sea level.
    * - "routes": that routes of the file were left out.
@@ -1379,6 +1517,20 @@ export interface TripFlight {
    * flight after one in too strong a wind in the same aircraft.
    */
   left: number | null;
+  /**
+   * The flight before it in the same aircraft, by Flight.id, whose left it
+   * goes on with: null for the aircraft's first, and where nothing is
+   * counted.
+   */
+  after: string | null;
+  /**
+   * As Needed.spare and Needed.short of this flight, but of what the ones
+   * before it leave in the tanks: below 0, that much is missing for it with
+   * its reserves, though its own file may have enough. spare is null where
+   * nobody knows what they leave, or what it needs, see Choice.needed.
+   */
+  spare: number | null;
+  short: Needed["short"] | null;
 }
 
 // ---------------------------------------------------------------------
@@ -1477,9 +1629,10 @@ export interface WindsRequest {
    */
   departures: Record<string, number>;
   /**
-   * What to fetch, on a tap only. It names places near all routes, to half
-   * a degree, altitudes and hours, but nothing else of the flights. null
-   * where why says so.
+   * What to fetch, on a tap only. It names places near all routes and the
+   * ways to their alternates, to half a degree, altitudes and hours, but
+   * nothing else of the flights. The alternates are left out where that
+   * would be more than may be asked for at once. null where why says so.
    */
   url: string | null;
   /**
@@ -1492,7 +1645,8 @@ export interface WindsRequest {
   places: number;
   /**
    * Winds.id of the forecast got last that is for all of these flights, null
-   * without one. With it nothing needs to be asked for, but a newer one.
+   * without one. With it nothing needs to be asked for, but a newer one. It
+   * may lack the way to an alternate, see Diversion.wind.
    */
   have: string | null;
 }

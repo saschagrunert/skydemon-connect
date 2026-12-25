@@ -58,7 +58,7 @@ export function legsTable(app, flight, plan, probe) {
         isWindy && heading("Wind"),
         ["°T", "NM"].map(heading),
         isTimed && heading("min"),
-        isFueled && heading(`${fuelUnit(flight.fuelUnit)} left`),
+        isFueled && heading(`${fuelUnit(flight.fuelUnit)}\u00a0left`),
       ),
     ),
     h(

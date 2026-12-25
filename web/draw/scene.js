@@ -14,6 +14,7 @@ import {
   bold,
   clock,
   fuelText,
+  known,
   number,
   plain,
   rich,
@@ -238,20 +239,83 @@ export const isLittle = ({ left, leftMin }) =>
   left !== null && left >= 0 && leftMin !== null && leftMin < LITTLE_LEFT;
 
 /**
- * What is wrong with a choice: that its fuel doesn't last, that it hardly
- * does, that it is too heavy, and that it is out of balance, each in its
- * forms, longest first, none for what is right.
+ * How much fuel a choice lacks to have its reserves, too, 0 where it has
+ * them, or where nobody knows.
+ *
+ * @param {Pick<Choice, "needed">} choice
+ */
+export const belowMinimum = ({ needed }) => Math.max(0, -(needed?.spare ?? 0));
+
+/** What Choice.uncounted is called, in the fewest words. */
+export const UNCOUNTED = {
+  procedures: "SID/STAR",
+  climb: "climb",
+  alternate: "alternate",
+};
+
+/**
+ * What to know of a choice's fuel before it is called enough: that it has no
+ * reserve, or what isn't counted of its flight, its forms, longest first.
+ *
+ * @param {Choice} choice
+ * @returns {string[]}
+ */
+function doubtsOf({ trip, left, needed, uncounted }) {
+  if (trip === null || left === null) {
+    return [];
+  }
+  const lacks = [
+    needed ? "" : "reserve",
+    ...uncounted.map((one) => UNCOUNTED[one]),
+  ].filter(Boolean);
+  if (needed && !needed.reserve) {
+    return ["no reserve set", "no reserve", "unclear"];
+  }
+  return lacks.length > 0
+    ? [`without ${lacks.join(" and ")}`, `without ${lacks[0]}`, "unclear"]
+    : [];
+}
+
+/**
+ * What to know of a choice's fuel where it is none that is wrong, and where
+ * others of the list know more: said of all alike it would tell none apart.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
- * @returns {Record<"fuel" | "little" | "weight" | "balance", string[]>}
+ * @param {Choice[]} list
+ */
+function doubtsBeside(choice, unit, list) {
+  const { fuel, reserve, little } = faultsOf(choice, unit);
+  const doubts = doubtsOf(choice);
+  const isRight = [fuel, reserve, little].every((forms) => forms.length === 0);
+  return isRight && list.some((other) => doubtsOf(other)[0] !== doubts[0])
+    ? doubts
+    : [];
+}
+
+/**
+ * What is wrong with a choice: that its fuel doesn't last, that it lasts but
+ * is less than with the reserves, or that it hardly lasts, that it is too
+ * heavy, and that it is out of balance, each in its forms, longest first,
+ * none for what is right. Of the first three it is the first that goes.
+ *
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @returns {Record<"fuel" | "reserve" | "little" | "weight" | "balance", string[]>}
  */
 export function faultsOf(choice, unit) {
   const missing = missingFuel(choice);
   const over = overweight(choice);
+  const below = missing > 0 ? 0 : belowMinimum(choice);
+  const less = `${fuelText(below, unit)} below min`;
   return {
     fuel: missing > 0 ? [`${fuelText(missing, unit)} short`, "short"] : [],
-    little: isLittle(choice) ? [`${choice.leftMin} min left`, "little"] : [],
+    reserve:
+      below > 0 ? [`${less}imum`, `${less}.`, "below min.", "below"] : [],
+    little:
+      isLittle(choice) && below === 0
+        ? [`${choice.leftMin} min left`, "little"]
+        : [],
     weight:
       over > 0
         ? [`${number(over)} kg over maximum`, `${number(over)} kg over`, "over"]
@@ -263,20 +327,17 @@ export function faultsOf(choice, unit) {
 /**
  * Several warnings in a line.
  *
- * @param {string[]} words
+ * @param {Words[]} words
  * @returns {Words}
  */
-const inOneLine = ([first, ...others]) =>
-  others.reduce(
-    (/** @type {Words} */ line, one) => rich`${line}, ${warning(one)}`,
-    warning(first),
-  );
+const inOneLine = (words) => words.reduce((line, one) => rich`${line}, ${one}`);
 
 /**
  * The warnings of a choice in one line, longest first, none for a choice
  * that is right. A weight that is over by the same for all of a list isn't
  * said with each: the sentence says it. Nor is a balance, where that stands
- * alike for all. However short, it says of several that there are.
+ * alike for all. What is only to know of the fuel comes last. However short,
+ * it says of several that there are.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
@@ -284,23 +345,35 @@ const inOneLine = ([first, ...others]) =>
  * @returns {Words[]}
  */
 export function warningsOf(choice, unit, list) {
-  const { fuel, little, weight, balance } = faultsOf(choice, unit);
+  const { fuel, reserve, little, weight, balance } = faultsOf(choice, unit);
   const isAlike = list.every(
     (other) => overweight(other) === overweight(choice),
   );
   const all = [
-    [...fuel, ...little],
+    [...fuel, ...reserve, ...little],
     isAlike ? [] : weight,
     isAlikeInBalance(choice, list) ? [] : balance,
   ].filter((forms) => forms.length > 0);
+  const doubts = doubtsBeside(choice, unit, list);
+  if (all.length === 0) {
+    return doubts.map(known);
+  }
+  if (doubts.length > 0) {
+    all.push(doubts);
+  }
   if (all.length < 2) {
     return all.flat().map(warning);
   }
   const [first, ...others] = all;
-  const shortest = [first, ...others].map((forms) => formAt(forms, Infinity));
+  const shortest = all.map((forms) => formAt(forms, Infinity));
+  /** @type {(forms: string[]) => (text: string) => Words} */
+  const markOf = (forms) => (forms === doubts ? known : warning);
   return [
-    inOneLine([first[0], ...others.map((forms) => forms[0])]),
-    inOneLine([first[0], ...others.map((forms) => forms[1])]),
+    inOneLine(all.map((forms) => markOf(forms)(forms[0]))),
+    inOneLine([
+      warning(first[0]),
+      ...others.map((forms) => markOf(forms)(forms[1])),
+    ]),
     warning([first[0], ...shortest.slice(1)].join(", ")),
     warning(shortest.join(", ")),
     warning(`${shortest[0]}, ${others.length} more`),
@@ -308,27 +381,37 @@ export function warningsOf(choice, unit, list) {
 }
 
 /**
- * The facts of a choice's note, but a warning for one that is wrong: what
- * is left, then the weight and the balance, each longest first.
+ * The facts of a choice's note, but a warning for one that is wrong, and
+ * what to know of the fuel as warningsOf has it: what is left, then the weight
+ * and the balance, each longest first.
  *
  * @param {Choice} choice
  * @param {FuelUnit} unit
+ * @param {Choice[]} list
  * @returns {{ left: Words[], mass: Words[] } | null} null without a note
  */
-export function factsOf(choice, unit) {
+export function factsOf(choice, unit, list) {
   if (choice.note.length === 0) {
     return null;
   }
-  const { fuel, little, weight, balance } = faultsOf(choice, unit);
+  const { fuel, reserve, little, weight, balance } = faultsOf(choice, unit);
   const [left = [], mass = []] = choice.note;
   // Each of them has three forms.
   const loaded = [weight, balance].filter((forms) => forms.length > 0);
-  const wrong = little.length > 0 ? left : fuel;
+  const wrong = little.length > 0 ? left : [...fuel, ...reserve];
+  const doubts = doubtsBeside(choice, unit, list);
   return {
-    left: wrong.length > 0 ? wrong.map(warning) : left,
+    left:
+      wrong.length > 0
+        ? wrong.map(warning)
+        : doubts.length > 0
+          ? doubts.map(known)
+          : left,
     mass:
       loaded.length > 0
-        ? loaded[0].map((_, i) => inOneLine(loaded.map((forms) => forms[i])))
+        ? loaded[0].map((_, i) =>
+            inOneLine(loaded.map((forms) => warning(forms[i]))),
+          )
         : mass,
   };
 }
@@ -379,7 +462,7 @@ export function spokenChoice(scene, choice, unit) {
       parts.push(`${fuelText(Math.abs(more), unit)} ${way} than ${other}`);
     }
   }
-  const facts = factsOf(choice, unit);
+  const facts = factsOf(choice, unit, scene.list);
   parts.push(
     // In too strong a wind it isn't known what is left, and why is said.
     ...(facts

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -199,6 +200,86 @@ func TestWindsRequest(t *testing.T) {
 	_, err = p.windsRequest(WindsRequestArg{Flight: "x"})
 	if problemOf(err).Code != ProblemGone {
 		t.Errorf("no flight: %v", err)
+	}
+}
+
+// The places near the ways to the alternates are asked for too, up to their
+// altitudes and for as long as they take, so that all that can be picked has
+// that way in the wind, whenever the forecast lets the flight leave: but only
+// as long as not too much is asked for, as the flight does without.
+func TestWindsForAlternate(t *testing.T) {
+	t.Parallel()
+
+	const last = `ToType="Aerodrome" Level="MSL" LevelChange="B" />`
+
+	now, off := exampleAt(10, 42), exampleAt(14, 0)
+
+	for name, tc := range map[string]struct {
+		alternate string
+		inWind    bool
+		levels    string
+	}{
+		"at the route's altitude": {eastAlternate, true, "675hPa&"},
+		"at one of its own": {
+			strings.Replace(eastAlternate, "MSL", "14500", 1), true, "500hPa&",
+		},
+		"another way round the Earth": {
+			`<Alternate To="S300000.00 E1700000.00" />`, false, "675hPa&",
+		},
+		"none": {"", false, "675hPa&"},
+	} {
+		p := openedPlanner(t, opening{Name: exampleFile, With: []string{last, last + tc.alternate}},
+			opening{Name: exampleNorth}, opening{Name: exampleBack}, opening{Name: exampleC172})
+		f := p.flights[0]
+
+		got := askedFor(t, p, 1, nil, now)
+		if got.URL == nil || len(got.Departures) != 2 || !strings.Contains(*got.URL, tc.levels) ||
+			strings.Contains(*got.URL, "&longitude=8,8.5,9,9.5,") != tc.inWind {
+			t.Errorf("%s: %+v", name, got)
+		}
+
+		air := airIn(t, p, off, now, fresh)
+
+		for _, q := range f.Head.Questions {
+			rows, err := p.choices(ChoicesArg{Flight: f.Head.ID, Question: q, Air: &air})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, row := range rows.Choices {
+				one := row.Needed.Alternate
+				if row.Wind == nil || one != nil && one.Wind != tc.inWind {
+					t.Errorf("%s, %s: %+v", name, row.Name, one)
+				}
+			}
+		}
+	}
+
+	// Also a far one after a short flight, 18 h later than asked for.
+	long := New("test")
+	long.flights = []*flight{flightOfLegs(t, [2]int{}, plainPerf(), leg{20, 3000, true})}
+	diverting(long.flights[0].Routes[0], 150, 0, 0)
+
+	air := airIn(t, long, off, now, fresh)
+	air.Departure = off.Add(behind).UnixMilli()
+
+	plan, err := long.plan(FlightArg{Flight: "f", Air: &air})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if one := plan.Flown.Needed.Alternate; !one.Wind {
+		t.Errorf("after 18 h: %+v", one)
+	}
+
+	// Of SimBrief's plan none is counted, so none is asked for.
+	p := New("test")
+	exampleOpen(t, p, exampleDA40)
+	openAnswer(t, p)
+
+	if f := p.flights[0]; f.Routes[0].diversion() == nil ||
+		!reflect.DeepEqual(f.asks(true), f.asks(false)) {
+		t.Errorf("SimBrief's: %+v", f.asks(true))
 	}
 }
 
@@ -1084,7 +1165,7 @@ func TestWindStopsTrip(t *testing.T) {
 		}
 
 		for i, one := range got.Flights {
-			if (one.Left != nil) != tc.left[i] {
+			if (one.Left != nil) != tc.left[i] || (one.Spare != nil) != tc.left[i] {
 				t.Errorf("%s: it is known what flight %d leaves: %t", tc.name, i+1, one.Left != nil)
 			}
 		}

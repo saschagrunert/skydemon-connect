@@ -648,12 +648,13 @@ ask it for anything.
   Internal ID, which holds your pilot ID. As you tap **Add wind**, or, in
   its sheet, **Get this wind**, **Get the newest** or **Try again**, the
   page asks Open-Meteo (`api.open-meteo.com`) for the wind: at places on a
-  grid of half a degree near your routes, for the altitudes and the hours
-  of the flights, and nothing else of them. No other tap, nor opening a
-  file or the page, asks it. To the requests to SimBrief and to Open-Meteo
-  the browser adds the site it is on, `https://saschagrunert.de`. GitHub
-  sees the requests for the page's files, as for any site, and SimBrief
-  and Open-Meteo those to them, each with your IP address.
+  grid of half a degree near your routes and their alternates, for the
+  altitudes and the hours of the flights, and nothing else of them. No
+  other tap, nor opening a file or the page, asks it. To the requests to
+  SimBrief and to Open-Meteo the browser adds the site it is on,
+  `https://saschagrunert.de`. GitHub sees the requests for the page's
+  files, as for any site, and SimBrief and Open-Meteo those to them, each
+  with your IP address.
 - **What may run in it.** The page's policy (Content-Security-Policy)
   lets it run only script files of its own site, none written into the
   page, and load from nowhere but that site, `www.simbrief.com` and

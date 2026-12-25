@@ -10,8 +10,10 @@
  *   Choice,
  *   Flight,
  *   Note,
+ *   PartialPicks,
  *   Plan,
  *   Question,
+ *   TripTotals,
  * } from "../planner.d.ts"
  */
 /** @import { Drawing, DrawnFlight, Place } from "../draw/types.d.ts" */
@@ -24,11 +26,12 @@ import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
 import { isBlown, isInHours } from "../draw/scene.js";
 import { windStatus } from "./air.js";
+import { alternateFact, fitAlternate, uncounted } from "./alternate.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
 import { fill, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
-import { fuelCard } from "./fuel.js";
+import { fuelCard, minimumLine } from "./fuel.js";
 import { focusTitle } from "./focus.js";
 import {
   AIRCRAFT_FOLDER,
@@ -68,7 +71,13 @@ import {
   weight as weightText,
   zuluOfDay,
 } from "./text.js";
-import { fitFlights, flightsPart, sourceOf } from "./trip.js";
+import {
+  fitFlights,
+  flightsPart,
+  goingOn,
+  sourceOf,
+  tripTotals,
+} from "./trip.js";
 import { isTooHeavy, otherMaximum, weightCard } from "./weight.js";
 
 /**
@@ -103,6 +112,8 @@ class PlanPage {
   #gravity = /** @type {ReturnType<typeof mountGravity> | null} */ (null);
   /** The wind it has. */
   #air = /** @type {Air | null} */ (null);
+  /** The figures of its trip, null for a flight alone. */
+  #totals = /** @type {TripTotals | null} */ (null);
   /** Sees the page change its width, e.g. as a tablet is turned. */
   #sizes = /** @type {ResizeObserver | null} */ (null);
   /** Whether all notes are shown on a small screen. */
@@ -312,6 +323,8 @@ class PlanPage {
   /** Writes all but the drawing. */
   #write() {
     const { app, flight, plan, big } = this;
+    // Asked once for all that tells of it.
+    this.#totals = tripTotals(app, flight);
     refill(this.said, windStatus(flight.id));
     this.#inHours = Boolean(
       app.planner && isInHours(this.#drawnFlight(app.planner), plan.picks),
@@ -326,6 +339,7 @@ class PlanPage {
           flight.fuelUnit,
           basisWords(flight, plan, this.#inHours),
           this.#inHours,
+          minimumLine(app, plan, flight.fuelUnit),
         ),
     );
     fill(this.head, this.#headParts());
@@ -367,10 +381,12 @@ class PlanPage {
         tablet ? only : isCounted(plan) && undo(app, flight, plan),
       ),
       factsPart(app, flight, plan, !tablet && only, this.#inHours),
+      // Below the time, too, where the answers stand in the same lines.
+      big && alternateFact(plan, routeOf(flight, plan), flight.fuelUnit),
       isCounted(plan)
         ? craftLine(app, flight, plan)
         : needBox(app, flight, plan),
-      flightsPart(app, flight),
+      flightsPart(app, flight, this.#totals),
       this.#notes(notesOf(flight, plan)),
       (isCounted(plan) || big) && this.answers,
     ];
@@ -434,26 +450,29 @@ class PlanPage {
             .filter(Boolean)
             .join(" "),
         ),
-      (plan.fuel || plan.weight) &&
+      (plan.fuel || plan.weight || plan.flown.needed) &&
         h(
           "div",
           { class: "cards" },
-          weightCard(plan, change),
-          balanceCard(
-            plan,
-            flight.fuelUnit,
-            this.envelope,
-            isHeavy ? "" : change,
-            this.#inHours,
-          ),
-          plan.fuel &&
-            fuelCard(
+          (plan.fuel || plan.weight) && [
+            weightCard(plan, change),
+            balanceCard(
               plan,
-              plan.fuel,
-              craftName(app, flight, plan),
-              isHeavy || isOut ? "" : change,
+              flight.fuelUnit,
+              this.envelope,
+              isHeavy ? "" : change,
               this.#inHours,
             ),
+          ],
+          fuelCard(plan, {
+            unit: flight.fuelUnit,
+            craft: craftName(app, flight, plan),
+            change: isHeavy || isOut ? "" : change,
+            route: routeOf(flight, plan),
+            inHours: this.#inHours,
+            isWindy: this.did.air !== null,
+            goingOn: goingOn(app, flight, plan, this.#totals),
+          }),
         ),
     ];
   }
@@ -474,6 +493,7 @@ class PlanPage {
     }
     fitTitle(this.head);
     fitDeparture(this.head, this.big);
+    fitAlternate(this.head);
     fitFlights(this.head);
     fitNames(this.legs);
     followDrawing(this.draw, this.limits);
@@ -534,7 +554,8 @@ const namesOf = ({ from, to }) =>
 
 /**
  * E.g. "Takeoff 14:00Z", the button of the wind for then, and "74 NM, VFR,
- * via GIESN", and below what SimBrief itself has for a plan of its own.
+ * via GIESN", and below what SimBrief itself has for a plan of its own, and
+ * the alternate, which a big screen has beside this.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -573,6 +594,7 @@ function factsPart(app, flight, plan, only, inHours) {
         { class: "its" },
         `SimBrief plans ${listed(own)}, with its ${withWords(flight, plan)}`,
       ),
+    !app.room.big && alternateFact(plan, route, flight.fuelUnit),
   );
 }
 
@@ -669,7 +691,8 @@ function basisWords(flight, plan, inHours) {
     const still = inHours ? time : time.replace(/ min$/, "");
     // A phone has no room for all of it behind hours, nor a small one ever.
     const inside = h("span", { class: inHours ? "mins" : "ample" }, " in");
-    return [still, inside, " still air"];
+    // The narrowest has it in two lines, not in one for each word.
+    return [nb(still), inside, " still\u00a0air"];
   }
   if (!flight.known || isOfSimBrief(flight, plan)) {
     return "in still air";
@@ -729,8 +752,9 @@ function craftLine(app, flight, plan) {
     !canPick &&
       !example &&
       link("change", "Change", () => changeSheet(app), "change"),
-    // On a big screen the line has room for all, and what follows is beside.
-    (app.room.big ? plan.changed.length > 0 : app.room.tablet) &&
+    // On a big screen the line has room for all, and nothing is behind it but
+    // what the device keeps, which it would push into the next one.
+    (app.room.big ? plan.changed.length > 0 || isOther : app.room.tablet) &&
       undo(app, flight, plan),
     own &&
       h(
@@ -1006,7 +1030,10 @@ const lacksNames = ({ state }, flight, plan) =>
  * @returns {Child}
  */
 function limitsWords(app, flight, plan) {
-  const { alternate } = routeOf(flight, plan);
+  // With the reserves the alternate is counted, too, or a note tells of it.
+  const isNeeded = plan.flown.needed !== null;
+  const route = routeOf(flight, plan);
+  const { alternate } = route;
   const balance = uncheckedBalance(app, flight, plan);
   const unchecked = [
     "Not checked: ",
@@ -1014,11 +1041,16 @@ function limitsWords(app, flight, plan) {
     "terrain, airspace.",
   ];
   const isWindy = app.flightState(flight.id).air !== null;
+  const left = [
+    !isNeeded && "reserve",
+    ...uncounted(plan.flown).map(({ brief }) => brief),
+    // What the drawing's last line has no room for in the wind.
+    isWindy ? "the last 1,000\u00a0ft" : "circuit",
+  ];
   const checks = isCounted(plan)
     ? [
-        // What the drawing's last line has no room for in the wind.
-        `Not counted: reserve, ${isWindy ? "the last 1,000\u00a0ft" : "circuit"}`,
-        alternate && [", alternate ", nb(alternate.id)],
+        `Not counted: ${left.filter(Boolean).join(", ")}`,
+        !isNeeded && alternate && [", alternate ", nb(alternate.id)],
         ". ",
         unchecked,
         " SkyDemon's own figures decide.",

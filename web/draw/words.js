@@ -134,6 +134,8 @@ export const bold = (text) => [{ text, as: "bold" }];
  * a space that doesn't break.
  */
 const DOT = "●\u2002";
+/** And before what is only to know, as the page's open dot. */
+const RING = "○\u2002";
 
 /**
  * A warning, for a template of rich: only its dot is amber.
@@ -143,6 +145,17 @@ const DOT = "●\u2002";
  */
 export const warning = (text) => [
   { text: DOT, as: "warning" },
+  { text, as: "clear" },
+];
+
+/**
+ * What is to know of a figure that is right, for a template of rich.
+ *
+ * @param {string} text
+ * @returns {Span[]}
+ */
+export const known = (text) => [
+  { text: RING, as: "open" },
   { text, as: "clear" },
 ];
 
@@ -179,7 +192,8 @@ export const plain = (words) =>
   spans(words)
     .map((span) => span.text)
     .join("")
-    .replaceAll(DOT, "");
+    .replaceAll(DOT, "")
+    .replaceAll(RING, "");
 
 /**
  * words with the texts of its spans changed.

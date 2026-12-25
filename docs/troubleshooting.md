@@ -1541,6 +1541,37 @@ figures. How they are made is in
   legs at an altitude nearer to the ones beside them, or pick one for all
   under **Altitude**.
 
+- `The elevation of the alternate isn't known, so the descent there is counted to 1,000 ft above sea level.`
+
+  The page has no airfield there. To a high one, the descent is shorter
+  than counted.
+
+- `1,500 ft on the way to the alternate is less than 1,000 ft above the destination.`,
+  `1,500 ft on the way to the alternate is less than 1,000 ft above it.`,
+  `The way to the alternate is too short to get down to 1,000 ft above it.`,
+  `The flight to the alternate doesn't get up to 1,000 ft above it.`,
+  `14,500 ft on the way to the alternate is above this aircraft's ceiling of 13,900 ft in SkyDemon.`
+
+  Check the alternate's altitude, or the aircraft's ceiling in SkyDemon.
+  An alternate without an altitude of its own goes with the one under
+  **Altitude**. The page doesn't know the terrain on the way.
+
+- `The alternate is the destination itself, so no fuel is counted to fly to another airfield.`
+
+  Pick another alternate in SkyDemon, save the route and open it again.
+
+- `The route has 2 alternates, but only the way to EDFM, the first, is counted.`,
+  `The alternate of the route can't be read, so the way to it isn't counted.`,
+  `Another alternate of the route can't be read, so the way to it isn't counted.`
+
+  Set the alternate you mean in SkyDemon, as the only one, save the route
+  and open it again.
+
+- `The wind on the way to the alternate is too strong, so the fuel the flight needs isn't counted.`
+
+  It leaves 10 kt or less over the ground. Pick another altitude or
+  alternate.
+
 - `A route of this file is left out, as it can't be flown: …`,
   `2 routes of this file are left out, as they can't be flown: …`
 
@@ -1577,6 +1608,11 @@ figures. How they are made is in
 
   Nothing to do: the avionics add the SID and the STAR. An alternate left
   out you can add in SkyDemon.
+
+- `This route was made of a SimBrief plan: if that had a SID or a STAR, their way isn't in it.`
+
+  So the time and the fuel, and the fuel left at the landing, are without
+  that way. Import the plan itself to see which SID and STAR it has.
 
 - `SimBrief made this plan more than 12 hours ago: check that it is the one you fly.`
 

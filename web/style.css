@@ -45,6 +45,7 @@
   --amber: #ffc040;
   --need: #3f3520;
   --rest: #3b75a1;
+  --way: #86c8f2;
   --hover: rgb(255 255 255 / 5%);
   --press: rgb(255 255 255 / 10%);
   --focus: #fff;
@@ -99,6 +100,7 @@
     --amber: #b86e00;
     --need: #fff1cc;
     --rest: #5b92bb;
+    --way: #135f94;
     --hover: rgb(20 24 31 / 4.5%);
     --press: rgb(20 24 31 / 8%);
     --focus: #14181f;
@@ -242,6 +244,7 @@ h1:focus {
 .long,
 .src,
 .sl,
+.nums .unit,
 .mins {
   display: none;
 }
@@ -1220,6 +1223,24 @@ noscript p {
   white-space: nowrap;
 }
 
+/* The alternate, in one line: without its name where that is too long. */
+.alternate {
+  white-space: nowrap;
+}
+
+.alternate .nb {
+  color: var(--ink);
+}
+
+.alternate.least {
+  white-space: normal;
+}
+
+.alternate.short .field,
+.alternate.least .takes {
+  display: none;
+}
+
 /* The button of the wind: a finger has more of it than there is to see, and
    whatever it says, what stands beside it stays. */
 .wind {
@@ -1490,6 +1511,20 @@ noscript p {
   font-size: var(--t6);
 }
 
+/* As high as with the longest words a pick may bring, whatever its digits. */
+.both:has(.longest) {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.both:has(.longest) > span {
+  grid-area: 1 / 1;
+}
+
+.both .longest {
+  visibility: hidden;
+}
+
 /* A phone has it behind "Open another", with all that is open. */
 .shut {
   display: none;
@@ -1535,7 +1570,7 @@ noscript p {
 /* The three answers in fixed columns, so that they don't move. */
 .nums {
   display: grid;
-  grid-template-columns: 5.5rem 7.5rem 1fr;
+  grid-template-columns: 5.25rem 7.75rem 1fr;
   margin-top: 12px;
 }
 
@@ -1545,8 +1580,19 @@ noscript p {
 
 /* Hours need more room, in still air as in the wind. */
 @media (max-width: 44.99em) {
-  .nums:has(.v .mins) {
-    grid-template-columns: 6.25rem 6.25rem 1fr;
+  .nums:has(.mins) {
+    grid-template-columns: 6.25rem 7.75rem 1fr;
+  }
+}
+
+/* And leave the weight less of it. */
+@media (max-width: 25.4em) {
+  .nums:has(.mins) .mx {
+    display: none;
+  }
+
+  .nums:has(.mins) .mn {
+    display: inline;
   }
 }
 
@@ -1585,6 +1631,10 @@ noscript p {
   color: var(--pale);
   font-size: var(--t6);
   white-space: nowrap;
+}
+
+.num .s .dot {
+  margin-right: 5px;
 }
 
 .notes {
@@ -1697,8 +1747,11 @@ noscript p {
   width: 12%;
 }
 
+/* Below each other only where the unit is two words. */
 .legs th:nth-child(6) {
   width: 15%;
+  vertical-align: bottom;
+  white-space: normal;
 }
 
 .legs td {
@@ -1983,16 +2036,16 @@ noscript p {
   margin-top: 4px;
 }
 
-.verdict b,
-.verdict span {
+.verdict > b,
+.verdict > span {
   display: block;
 }
 
-.verdict b {
+.verdict > b {
   font-size: 0.9375rem;
 }
 
-.verdict span {
+.verdict > span {
   color: var(--pale);
   font-size: var(--t6);
 }
@@ -2066,6 +2119,12 @@ noscript p {
   transform: none;
 }
 
+/* What is near the left edge has its words behind it. */
+.gauge .max.early em {
+  right: auto;
+  left: 0;
+}
+
 /* SimBrief's maximum beside SkyDemon's, its words a line lower. */
 .gauge.both {
   margin: 12px 0 calc(14px + 2.25rem);
@@ -2103,6 +2162,10 @@ noscript p {
 
 .used {
   background: var(--sky);
+}
+
+.onto {
+  background: var(--way);
 }
 
 .rest {
@@ -2216,6 +2279,66 @@ noscript p {
   margin: 0 9px 0 1px;
 }
 
+/* The fuel's lines: a name, how long, how much. The columns are the same for
+   all of them. */
+.rows.parts {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+}
+
+.rows.parts li {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+/* A name that takes two lines goes on below itself. */
+.rows.parts li > :first-child {
+  line-height: 1.3;
+}
+
+.rows.parts li > :first-child:has(.key) {
+  padding-left: calc(0.625rem + 8px);
+  text-indent: calc(-0.625rem - 8px);
+}
+
+.rows.parts li > :nth-child(2) {
+  color: var(--dim);
+  font-size: var(--t6);
+  font-weight: 400;
+}
+
+.rows.parts li > :nth-child(3) {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.rows.parts .how {
+  display: block;
+  margin: -2px 0 4px calc(0.625rem + 8px);
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+/* What the route has none of has no figures, and so its words no say in how
+   wide those are: as high as the lines beside it. */
+.rows.parts .none {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  line-height: 1.75em;
+}
+
+/* The line within which the fuel ends, and nothing of a part that is 0. */
+.partly .key {
+  border-right: 0.3125rem solid var(--amber);
+}
+
+.rows.parts .soft .key {
+  visibility: hidden;
+}
+
 .rows ~ .fine {
   margin-top: 8px;
 }
@@ -2291,6 +2414,16 @@ noscript p {
     padding-right: 24px;
   }
 
+  /* Room for "41 in still air" and "30.9 above min.", so that neither the
+     wind nor a pick moves anything beside them. */
+  .nums .num:first-child {
+    min-width: 6.125rem;
+  }
+
+  .nums .num:nth-child(2) {
+    min-width: 7.75rem;
+  }
+
   .nums .num:last-child {
     padding-right: 0;
   }
@@ -2310,9 +2443,16 @@ noscript p {
     flex: 1 1 100%;
   }
 
+  /* Behind what closes a flight: below that where a line has no room for
+     both, so that its words push nothing else away. */
   .both {
+    order: 1;
     margin-top: 0;
     font-size: var(--t5);
+  }
+
+  .both:has(.longest) > span {
+    align-self: center;
   }
 
   .shut {
@@ -2407,15 +2547,7 @@ noscript p {
   }
 }
 
-/* An upright tablet has no room for a trip's flights, their sum and what
-   closes one in a line: the sum goes below, unless the flights have a line
-   of their own. */
 @media (min-width: 45em) and (max-width: 63.99em) {
-  .flights:not(.row) ~ .both:has(~ .shut) {
-    flex-basis: 100%;
-    order: 1;
-  }
-
   /* As wide as the fuel's and the weight's together, the envelope beside
      its words. */
   .balance {
@@ -2445,6 +2577,32 @@ noscript p {
   }
 }
 
+/* The fuel with its reserves is as high as the two others below each other.
+   Paper has all three beside each other. */
+@media screen and (min-width: 45em) and (max-width: 63.99em) {
+  .cards:has(.parts) {
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+
+  .cards:has(.parts) > .oil {
+    grid-row: 1 / span 2;
+  }
+
+  .cards:has(.parts) > .balance {
+    display: block;
+    grid-column: 2;
+  }
+
+  .cards:has(.parts) > .balance > .wb {
+    margin: 12px 0 8px;
+  }
+
+  .cards:has(.parts) > .balance > .rows {
+    margin-top: 0;
+  }
+}
+
 /* With less between the answers the way back to the plan stands beside the
    aircraft on a narrow tablet. */
 @media (min-width: 45em) and (max-width: 50em) {
@@ -2453,7 +2611,15 @@ noscript p {
   }
 
   .nums .num:not(:last-child) {
-    padding-right: 18px;
+    padding-right: 16px;
+  }
+
+  .nums .num:first-child {
+    min-width: 5.625rem;
+  }
+
+  .nums .num:nth-child(2) {
+    min-width: 7.25rem;
   }
 
   .craft:has([data-do="undo"]) .model {
@@ -2602,14 +2768,30 @@ noscript p {
   }
 
   .head .craft {
-    grid-area: 4 / 1 / 5 / 4;
+    grid-area: 4 / 1 / 5 / 3;
     justify-content: flex-start;
     margin-top: 2px;
+    padding-right: 16px;
     font-size: var(--t5);
   }
 
+  .head .alternate {
+    grid-area: 4 / 1 / 5 / 3;
+    margin-top: 3px;
+    padding-right: 16px;
+    color: var(--pale);
+    font-size: var(--t5);
+  }
+
+  .head .alternate ~ .craft {
+    grid-row: 5;
+  }
+
+  /* In a line of its own it is as far below the links above it as a finger
+     needs. */
   .craft .other {
     flex: none;
+    line-height: 2.1;
   }
 
   .head:has(.trip) ~ .hero,
@@ -2642,6 +2824,18 @@ noscript p {
   .nums .s + .s {
     grid-row: 4;
     line-height: 1.4;
+  }
+
+  /* Clear of the button of the wind above it. */
+  .facts .its {
+    margin-top: 4px;
+  }
+
+  /* SimBrief's own figures are above that line: beside those it is, too. */
+  .head:has(.its):not(:has(.less)) .nums .s + .s {
+    grid-row: 3;
+    align-self: end;
+    margin-bottom: 4px;
   }
 
   .nums .num:nth-child(1) > * {
@@ -2792,6 +2986,10 @@ noscript p {
     line-height: 1.64;
   }
 
+  .rows.parts.parts .none {
+    line-height: 1.64em;
+  }
+
   .start h1 {
     font-size: 3.5rem;
   }
@@ -2851,6 +3049,7 @@ noscript p {
   }
 
   .facts,
+  .head .alternate,
   .head .craft {
     font-size: var(--t4);
   }
@@ -2890,12 +3089,20 @@ noscript p {
     --t2: 1.5rem;
   }
 
-  .nums {
-    grid-template-columns: 5.25rem 7.25rem 1fr;
-  }
-
   .only {
     padding: 1px 6px;
+  }
+
+  .nums:has(.mins) {
+    grid-template-columns: 5.75rem 7.75rem 1fr;
+  }
+
+  .nums:has(.mins) .kg {
+    display: none;
+  }
+
+  .nums:has(.mins) .unit {
+    display: inline;
   }
 }
 
@@ -2928,8 +3135,25 @@ noscript p {
   }
 
   .nums,
-  .nums:has(.v .mins) {
-    grid-template-columns: 4.75rem 6.125rem 1fr;
+  .nums:has(.mins) {
+    grid-template-columns: 4.375rem 7.1875rem 1fr;
+  }
+
+  /* Three lines of words beside each other, each in one. */
+  .nums .s {
+    font-size: 0.75rem;
+  }
+
+  .num .s .dot {
+    margin-right: 2px;
+  }
+
+  .nums .kg {
+    display: none;
+  }
+
+  .nums .unit {
+    display: inline;
   }
 
   .v small {
@@ -2963,6 +3187,38 @@ noscript p {
 
   .legs td:first-child::before {
     left: 25px;
+  }
+}
+
+/* Beside a unit of two words, or in hours, how long a part takes stands below
+   its name in the narrowest cards. */
+@media (max-width: 23.7em), (min-width: 64em) and (max-width: 73.74em) {
+  .rows.parts.long li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .rows.parts.long li > :nth-child(2) {
+    grid-area: 2 / 1;
+    padding-left: calc(0.625rem + 8px);
+    line-height: 1.3;
+    text-align: left;
+  }
+
+  .rows.parts.long li > :nth-child(2):empty {
+    display: none;
+  }
+
+  .rows.parts.long li > :nth-child(3) {
+    grid-area: 1 / 2;
+  }
+
+  .rows.parts.long li > :not(:has(.key)) + :nth-child(2),
+  .rows.parts.long .none > :nth-child(2) {
+    padding-left: 0;
+  }
+
+  .rows.parts.long .none > :nth-child(2) {
+    line-height: inherit;
   }
 }
 
@@ -3039,7 +3295,8 @@ noscript p {
     display: none;
   }
 
-  .nums {
+  .nums,
+  .nums:has(.mins) {
     grid-template-columns: 1fr;
     gap: 4px;
   }
@@ -3065,6 +3322,7 @@ noscript p {
   }
 
   .facts .trail,
+  .alternate .nb,
   .limits a,
   .limits .nb,
   .leg > span,
@@ -3159,6 +3417,34 @@ noscript p {
 
   .rows.three li > :nth-child(3) {
     flex: 0 0 100%;
+  }
+
+  /* How long a part takes stands below it. */
+  .rows.parts {
+    display: block;
+  }
+
+  .rows.parts li + li {
+    margin-top: 3px;
+  }
+
+  .rows.parts li > :nth-child(2) {
+    flex: 0 0 100%;
+    order: 1;
+    line-height: 1.3;
+    text-align: left;
+  }
+
+  .rows.parts li > :nth-child(2):empty {
+    display: none;
+  }
+
+  .rows.parts li > :nth-child(3) {
+    margin-left: auto;
+  }
+
+  .rows.parts li > :has(.key) + :nth-child(2) {
+    padding-left: calc(0.625rem + 8px);
   }
 
   .pane .x {

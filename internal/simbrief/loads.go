@@ -89,6 +89,10 @@ func loadsOf(p *Plan, ofp *apiOFP) {
 		p.EnrouteKg = kg
 	}
 
+	if kg, ok := inKg(ofp.Fuel.AlternateBurn, perUnit); ok {
+		p.AlternateKg = kg
+	}
+
 	p.BurnKg = cruiseBurn(ofp.Navlog.Fixes, p.LevelFt, perUnit)
 }
 

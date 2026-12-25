@@ -300,8 +300,9 @@ user agent. Those services' own privacy policies apply to what they get.
 sees your IP address. Your files stay in the browser: only as you tap
 does the page send your SimBrief username or pilot ID to SimBrief, open
 SimBrief's page with the flight, or ask
-[Open-Meteo](https://open-meteo.com) for the wind near your routes, see
-[What stays on your device](docs/web.md#what-stays-on-your-device).
+[Open-Meteo](https://open-meteo.com) for the wind near your routes and
+their alternates, see [What stays on your
+device](docs/web.md#what-stays-on-your-device).
 
 ## License
 

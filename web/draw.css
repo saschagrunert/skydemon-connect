@@ -109,10 +109,14 @@
   fill: var(--fd-dim);
   font-weight: 400;
 }
-/* Its dot alone is amber, as on the page: the words are to be read. */
+/* Its dot alone is amber, as on the page: the words are to be read. A ring
+   only tells. */
+.fd .fd-warning,
+.fd .fd-open {
+  font-size: 0.76em;
+}
 .fd .fd-warning {
   fill: var(--fd-warning);
-  font-size: 0.76em;
 }
 .fd .fd-gap {
   fill: var(--fd-page);

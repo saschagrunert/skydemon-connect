@@ -1758,7 +1758,8 @@ func TestParseRoutesLeftOut(t *testing.T) {
 
 // A route's alternates are no points of it, wherever they are: with
 // SkyDemon's ToType or without, as in a file published. One without a
-// valid position is left out, and a route of one alone is none.
+// valid position is left out and counted, but for one to nowhere, and a route
+// of one alone is none.
 func TestParseAlternates(t *testing.T) {
 	t.Parallel()
 
@@ -1774,13 +1775,15 @@ func TestParseAlternates(t *testing.T) {
 	for _, tc := range []struct {
 		name, legs string
 		want       []float64
+		lost       int
 	}{
-		{"none", leg, nil},
-		{"SkyDemon's", leg + skyDemon, []float64{51 + 20.0/60}},
-		{"without its type", leg + bare, []float64{51.5}},
-		{"several", leg + bare + skyDemon, []float64{51.5, 51 + 20.0/60}},
-		{"before a leg", bare + leg, []float64{51.5}},
-		{"broken", leg + `<Alternate /><Alternate To="x" />` + bare, []float64{51.5}},
+		{"none", leg, nil, 0},
+		{"SkyDemon's", leg + skyDemon, []float64{51 + 20.0/60}, 0},
+		{"without its type", leg + bare, []float64{51.5}, 0},
+		{"several", leg + bare + skyDemon, []float64{51.5, 51 + 20.0/60}, 0},
+		{"before a leg", bare + leg, []float64{51.5}, 0},
+		{"broken", leg + `<Alternate /><Alternate To="x" />` + bare, []float64{51.5}, 1},
+		{"to nowhere", leg + `<Alternate /><Alternate To="" />`, nil, 0},
 	} {
 		routes, skipped, err := flightplan.ParseRoutes(strings.NewReader(
 			`<DivelementsFlightPlanner>`+start+tc.legs+`</PrimaryRoute>`+
@@ -1790,7 +1793,7 @@ func TestParseAlternates(t *testing.T) {
 		}
 
 		r := routes[0]
-		if len(r.Points) != 2 || len(r.Alternates) != len(tc.want) {
+		if len(r.Points) != 2 || len(r.Alternates) != len(tc.want) || r.AlternatesLost != tc.lost {
 			t.Errorf("%s: %+v", tc.name, r)
 
 			continue

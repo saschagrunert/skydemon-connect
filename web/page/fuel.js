@@ -1,34 +1,521 @@
 /**
- * The fuel's card: what is used, what is left, and for how long.
+ * The fuel's card: whether what is aboard is enough with the reserves, and
+ * what it is needed for. Where nobody knows that, e.g. for a plan of
+ * SimBrief's, what is used and left alone.
  */
 
-/** @import { Fuel, Plan } from "../planner.d.ts" */
+/**
+ * @import {
+ *   Airfield,
+ *   Diversion,
+ *   Fuel,
+ *   FuelUnit,
+ *   Needed,
+ *   Plan,
+ *   Route,
+ * } from "../planner.d.ts"
+ */
+/** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
+/** @import { Uncounted } from "./alternate.js" */
+/** @import { GoingOn } from "./trip.js" */
 
-import { pointText } from "../draw/words.js";
+import { altitudeText, aboutFeet, pointText } from "../draw/words.js";
 import { h } from "./dom.js";
-import { gauge, key, mark, row } from "./gauge.js";
-import { dot } from "./parts.js";
-import { clock, distance, fuel as fuelText, tenth } from "./text.js";
+import { gauge, key, mark, percent, row } from "./gauge.js";
+import {
+  alternateWords,
+  isWithout,
+  uncounted,
+  uncountedWords,
+} from "./alternate.js";
+import { classes, dot, nb } from "./parts.js";
+import {
+  clock,
+  distance,
+  fuel as fuelText,
+  fuelUnit,
+  listed,
+  tenth,
+  unbroken,
+} from "./text.js";
+
+/**
+ * What the card has to know beside the plan.
+ *
+ * @typedef {object} About
+ * @property {FuelUnit} unit
+ * @property {string} craft what to call the aircraft
+ * @property {string} change what to do where it isn't enough, "" where that
+ *   is said
+ * @property {Route} route
+ * @property {boolean} inHours whether the flight's times are, see isInHours
+ * @property {boolean} isWindy
+ * @property {GoingOn | null} goingOn how it is without refuelling, where the
+ *   flight is later in a trip
+ */
+
+/**
+ * The card, null where nothing is known.
+ *
+ * @param {Plan} plan
+ * @param {About} about
+ * @returns {Child}
+ */
+export function fuelCard(plan, about) {
+  const { fuel, flown } = plan;
+  const { needed } = flown;
+  if (needed) {
+    return neededCard(plan, needed, about);
+  }
+  return fuel && usedCard(plan, fuel, about);
+}
+
+// ---- With the reserves
+
+/**
+ * A line of what is needed, in SkyDemon's order.
+ *
+ * @typedef {object} NeededLine
+ * @property {NonNullable<Needed["short"]>} part
+ * @property {string} name
+ * @property {string} detail how long, or how much of the trip
+ * @property {number} fuel
+ */
+
+/** The colour of each line in the bar: what is flown, and what is kept. */
+const COLOURS = {
+  taxi: "taxi",
+  trip: "used",
+  diversion: "onto",
+  holding: "rest",
+  landing: "rest",
+  contingency: "rest",
+  final: "rest",
+};
+
+/**
+ * The lines SkyDemon has, too: without a time to hold it leaves that out,
+ * but shows the final reserve in any case.
+ *
+ * @param {Needed} needed
+ * @param {number | null} minutes the flight's
+ * @param {Airfield | null} alternate
+ * @param {boolean} inHours see About
+ * @returns {NeededLine[]}
+ */
+export function linesOf(needed, minutes, alternate, inHours) {
+  const { holdingMin, finalMin, contingencyPercent, alternate: way } = needed;
+  /** @type {[NeededLine["part"], string, string, boolean][]} */
+  const all = [
+    ["taxi", "Taxi", "", needed.taxi > 0],
+    ["trip", "Trip", clock(minutes ?? 0, inHours), true],
+    [
+      "diversion",
+      alternate?.coded ? `Diversion to ${alternate.id}` : "Diversion",
+      clock(way?.minutes ?? 0, true),
+      way !== null,
+    ],
+    ["holding", "Holding", clock(holdingMin, true), holdingMin > 0],
+    ["landing", "Landing", "", needed.landing > 0],
+    [
+      "contingency",
+      "Contingency",
+      `${contingencyPercent.toLocaleString("en-US")}\u00a0%`,
+      contingencyPercent > 0,
+    ],
+    ["final", "Final reserve", clock(finalMin, true), true],
+  ];
+  return all
+    .filter(([, , , isThere]) => isThere)
+    .map(([part, name, detail]) => ({
+      part,
+      name,
+      detail,
+      fuel: needed[part],
+    }));
+}
+
+/**
+ * @param {Plan} plan
+ * @param {Needed} needed
+ * @param {About} about
+ */
+function neededCard(plan, needed, about) {
+  const { flown, fuel } = plan;
+  const { unit, route, change, craft, inHours, goingOn } = about;
+  const { alternate } = route;
+  const { total, spare } = needed;
+  const lines = linesOf(needed, flown.minutes, alternate, inHours);
+  const usable = spare === null ? null : total + spare;
+  const {
+    mark: sign,
+    first,
+    second,
+  } = enoughOf(needed, {
+    unit,
+    way: wayWords(alternate),
+    empty: fuel?.empty ? emptyWords(plan, fuel, fuel.empty, inHours) : "",
+    filling: fuel ? FILLINGS[fuel.from] : "",
+    without: uncounted(flown),
+  });
+  const other = (/** @type {number} */ value) =>
+    fuel ? fuelText(value * fuel.otherPerUnit, fuel.other) : "";
+  return h(
+    "section",
+    { class: "card oil" },
+    h("h2", null, "Fuel"),
+    h(
+      "p",
+      { class: "verdict" },
+      h("b", null, sign && dot(sign), unbroken(first)),
+      h("span", null, unbroken(second)),
+      goingOn && h("span", null, goingOnWords(goingOn)),
+    ),
+    usable !== null && neededBar(lines, total, usable),
+    h(
+      "ul",
+      { class: classes("rows parts", areLong(lines, unit) && "long") },
+      partRows(plan, needed, lines, about),
+      row("Minimum", [other(total), fuelText(total, unit)], "sum"),
+      usable !== null &&
+        row("Usable", [other(usable), fuelText(usable, unit)], "soft"),
+    ),
+    (spare ?? 0) < 0 && change && h("p", { class: "fine" }, change),
+    fuel && h("p", { class: "fine" }, tanksWords(fuel, craft)),
+  );
+}
+
+/** What is in the tanks where the route doesn't say it: see Fuel.from. */
+const FILLINGS = { route: "", usual: "its usual fuel", full: "full tanks" };
+
+/**
+ * The rows of the lines, and what there is to say of the way to the
+ * alternate: also that there is none.
+ *
+ * @param {Plan} plan
+ * @param {Needed} needed
+ * @param {NeededLine[]} lines
+ * @param {About} about
+ * @returns {Child[]}
+ */
+function partRows(plan, { short, alternate: way }, lines, about) {
+  const { unit, route } = about;
+  const last = lines.findIndex(({ part }) => part === short);
+  return lines.map((line, i) => [
+    row(
+      [key(short && i > last ? "lack" : COLOURS[line.part]), line.name],
+      [line.detail, fuelText(line.fuel, unit)],
+      [
+        line.part === short && "partly",
+        line.fuel === 0 && line.part !== "trip" && "soft",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    ),
+    line.part === "diversion" &&
+      way &&
+      line.fuel > 0 &&
+      h(
+        "li",
+        { class: "how" },
+        route.alternate?.name && [h("bdi", null, route.alternate.name), ", "],
+        unbroken(
+          diversionWords(way, about, !plan.flown.uncounted.includes("climb")),
+        ),
+      ),
+    // Where a pilot looks for the way there.
+    line.part === "trip" &&
+      !way &&
+      h(
+        "li",
+        { class: "soft none" },
+        h("span", null, key("onto"), "Diversion"),
+        h(
+          "span",
+          null,
+          isWithout(plan, route) ? "no alternate planned" : "not counted",
+        ),
+      ),
+  ]);
+}
+
+/**
+ * What to call the way to the alternate within a sentence, "" without one.
+ *
+ * @param {Airfield | null} alternate
+ */
+const wayWords = (alternate) =>
+  alternate && `the way to ${alternate.coded ? alternate.id : "the alternate"}`;
+
+/**
+ * Whether the fuel is enough, and for what: the dot before it, the verdict,
+ * and what it covers. It is never just enough where something is known to be
+ * missing: a reserve, or a part that isn't counted, nor where nobody has said
+ * what is in the tanks.
+ *
+ * @param {Needed} needed
+ * @param {object} about
+ * @param {FuelUnit} about.unit
+ * @param {string | null} about.way see wayWords
+ * @param {string} about.empty where the tanks are, "" where they last
+ * @param {string} about.filling see FILLINGS
+ * @param {Uncounted[]} about.without
+ * @returns {{ mark: "amber" | "open" | null, first: string, second: string }}
+ */
+export function enoughOf(needed, { unit, way, empty, filling, without }) {
+  const { total, spare, short, reserve, diversion, holding, final } = needed;
+  const flown = ["the trip", diversion > 0 ? way : ""].filter((one) => !!one);
+  const names = /** @type {string[]} */ (flown);
+  const none =
+    "SkyDemon has no holding time and no final reserve for this aircraft.";
+  const missing = uncountedWords(without);
+  if (spare === null) {
+    return {
+      mark: "open",
+      first: `${fuelText(total, unit)} needed`,
+      second: "Nobody knows what is in the tanks.",
+    };
+  }
+  /** @type {(...words: string[]) => string} */
+  const all = (...words) =>
+    [...words, !reserve && none, capital(missing)].filter(Boolean).join(" ");
+  if (short === "taxi" || short === "trip") {
+    // That it doesn't get there comes before what is left out of the reserves.
+    const lack = needed.taxi + needed.trip - total - spare;
+    return {
+      mark: "amber",
+      first: `${fuelText(lack, unit)} short for the trip`,
+      second: all(
+        empty || (short === "taxi" ? "Not enough to taxi." : ""),
+        `${fuelText(-spare, unit)} below the minimum.`,
+      ),
+    };
+  }
+  if (short) {
+    return {
+      mark: "amber",
+      first: `${fuelText(-spare, unit)} below the minimum`,
+      second: all(
+        {
+          diversion: `Covers the trip, but not ${way}.`,
+          holding: `Covers ${listed(names)}, but not all of the holding.`,
+          landing: `Covers ${listed(holding > 0 ? [...names, "the holding"] : names)}, but not the landing fuel.`,
+          contingency: `Covers all but the contingency${final > 0 ? " and the final reserve" : ""}.`,
+          final: `Covers all but ${-spare < final ? "part of " : ""}the final reserve.`,
+        }[short],
+      ),
+    };
+  }
+  if (!reserve) {
+    return {
+      mark: "open",
+      first: "No reserve is set",
+      second: all(`Covers ${listed(names)}.`),
+    };
+  }
+  const covers = `Covers ${listed([...names, "the reserves"])}`;
+  if (filling || missing) {
+    const names = listed(without.map((one) => one.name));
+    const how = [filling && `with ${filling}`, names && `without ${names}`];
+    return {
+      mark: "open",
+      first: `Enough ${how.filter(Boolean).join(", ")}, ${fuelText(spare, unit)} above`,
+      second: missing ? `${covers}, but ${missing}` : `${covers}.`,
+    };
+  }
+  return {
+    mark: null,
+    first:
+      spare > 0
+        ? `Enough, ${fuelText(spare, unit)} above the minimum`
+        : "Just enough, at the minimum",
+    second: `${covers}.`,
+  };
+}
+
+/** @param {string} words */
+const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
+
+/**
+ * Whether what the flight before leaves is enough, too: all else on the page
+ * is of the fuel in the flight's own file.
+ *
+ * @param {GoingOn} goingOn
+ * @returns {Child}
+ */
+function goingOnWords({ after, spare, short, left, unit }) {
+  const by = fuelText(Math.abs(spare), unit);
+  const words =
+    short === "taxi" || short === "trip"
+      ? `${fuelText(-left, unit)} short for the trip.`
+      : `${by} ${spare < 0 ? "below" : "above"} the minimum.`;
+  return [
+    spare < 0 && dot(),
+    "Without refuelling after ",
+    nb(after),
+    ": ",
+    spare === 0 ? "at the minimum." : unbroken(words),
+  ];
+}
+
+/**
+ * How the way to the alternate is counted, and why it isn't as in SkyDemon.
+ *
+ * @param {Diversion} way
+ * @param {About} about
+ * @param {boolean} climbs whether that is counted
+ */
+function diversionWords(way, { isWindy }, climbs) {
+  const { nm, levelFt, flightLevel, top } = way;
+  const level = altitudeText(levelFt, flightLevel ? "FL" : "ft");
+  return [
+    distance(nm),
+    top < levelFt ? `, up to ${aboutFeet(top)}` : ` at ${level}`,
+    isWindy && !way.wind && ", in still air",
+    climbs && ", with its climb, which SkyDemon leaves out",
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+/**
+ * What is needed, part by part, on the usable fuel: the mark is where the
+ * minimum ends, or, where that is more, the usable fuel.
+ *
+ * @param {NeededLine[]} lines
+ * @param {number} total
+ * @param {number} usable
+ */
+function neededBar(lines, total, usable) {
+  const isShort = usable < total;
+  const whole = Math.max(total, usable);
+  const [at, name] = isShort ? [usable, "usable "] : [total, "minimum "];
+  let ahead = 0;
+  const parts = lines.map(({ part, fuel }) => {
+    const size = Math.min(fuel, usable - ahead);
+    ahead += fuel;
+    return { class: COLOURS[part], size };
+  });
+  return gauge({
+    label: isShort
+      ? `Usable ${tenth(usable)} of ${tenth(total)} needed`
+      : `Minimum ${tenth(total)} of ${tenth(usable)} usable`,
+    class: "w",
+    whole,
+    parts,
+    marks: [
+      isShort &&
+        h("i", {
+          class: "lack",
+          style: {
+            left: percent(usable, whole),
+            width: percent(total - usable, whole),
+          },
+        }),
+      mark(at, whole, at < whole / 2 ? "max early" : "max", name, tenth(at)),
+    ],
+  });
+}
+
+/**
+ * The most letters of a time in minutes. One in hours has no room beside a name
+ * where a card is narrow, and nor has it beside a unit of two words, as the
+ * imperial gallon.
+ */
+const SHORT_TIME = "59 min".length;
+
+/** @type {(lines: NeededLine[], unit: FuelUnit) => boolean} */
+const areLong = (lines, unit) =>
+  fuelUnit(unit).length > 3 ||
+  lines.some(({ detail }) => detail.length > SHORT_TIME);
+
+/**
+ * How far above or below the minimum the fuel is, in the few words below
+ * what is left at the landing, fewer where that has a narrow column: its
+ * unit stands right above it. Where nobody knows, what isn't in that at all,
+ * or null.
+ *
+ * @param {App} app
+ * @param {Plan} plan
+ * @param {FuelUnit} unit
+ * @returns {Child}
+ */
+export function minimumLine({ room }, { flown, fuel, changed }, unit) {
+  const { needed, left } = flown;
+  const [without] = uncounted(flown);
+  /** @type {(...words: Child[]) => Child} */
+  const line = (...words) => h("span", { class: "s" }, words);
+  if (!needed) {
+    return left !== null && without && line(`without ${without.brief}`);
+  }
+  const { total, spare, reserve } = needed;
+  if (spare === null) {
+    return line(`minimum ${fuelText(total, unit)}`);
+  }
+  if (spare >= 0 && !reserve) {
+    return line(dot("open"), "no reserve set");
+  }
+  if (spare >= 0 && without) {
+    return line(`without ${without.brief}`);
+  }
+  // Of another aircraft the line of its name says it, and the card.
+  if (spare >= 0 && fuel?.from !== "route" && !changed.includes("aircraft")) {
+    return line(fuel?.from === "full" ? "with full tanks" : "with usual fuel");
+  }
+  if (spare === 0) {
+    return h("span", { class: "s", "aria-live": "off" }, "at the minimum");
+  }
+  const way = spare < 0 ? "below" : "above";
+  const size = fuelText(Math.abs(spare), unit);
+  const figure = tenth(Math.abs(spare));
+  return h(
+    "span",
+    { class: "s", "aria-live": spare < 0 ? null : "off" },
+    // Below fuel that doesn't last, which has it, it says no more than how much.
+    spare < 0 && (left ?? 0) >= 0 && dot(),
+    // Its column has room for the unit, which stands above it, in one letter.
+    room.big && fuelUnit(unit).length === 1
+      ? `${size} ${way} minimum`
+      : [
+          h(
+            "span",
+            { "aria-hidden": "true" },
+            `${figure} ${way} ${room.big ? "minimum" : "min."}`,
+          ),
+          h("span", { class: "sr" }, `${size} ${way} minimum`),
+        ],
+  );
+}
+
+// ---- What is used and left alone
 
 /**
  * @param {Plan} plan
  * @param {Fuel} fuel
- * @param {string} craft what to call the aircraft
- * @param {string} change what to do where it is short, "" where that is said
- * @param {boolean} inHours whether the flight's times are, see isInHours
+ * @param {About} about
  */
-export const fuelCard = (plan, fuel, craft, change, inHours) =>
-  h(
+function usedCard(plan, fuel, { craft, change, route, inHours }) {
+  const missing = capital(uncountedWords(uncounted(plan.flown)));
+  return h(
     "section",
     { class: "card oil" },
     h("h2", null, "Fuel"),
     bar(fuel),
     h("ul", { class: "rows three" }, rows(fuel)),
-    fuel.empty && emptyLine(plan, fuel, fuel.empty, inHours),
+    missing && h("p", { class: "fine look" }, dot("open"), missing),
+    alternateWords(plan, route, fuel.unit),
+    fuel.empty &&
+      h(
+        "p",
+        { class: "fine look" },
+        dot(),
+        emptyWords(plan, fuel, fuel.empty, inHours),
+      ),
     fuel.left < 0 && change && h("p", { class: "fine" }, change),
     h("p", { class: "fine" }, tanksWords(fuel, craft)),
   );
+}
 
 /** @param {Fuel} fuel */
 function bar(fuel) {
@@ -123,16 +610,11 @@ function rows(fuel) {
  * @param {NonNullable<Fuel["empty"]>} empty
  * @param {boolean} inHours
  */
-const emptyLine = ({ points }, { usable, taxi }, { min, toGo }, inHours) =>
-  h(
-    "p",
-    { class: "fine look" },
-    dot(),
-    usable <= taxi
-      ? "Empty at the takeoff."
-      : `Empty after ${clock(min, inHours)}, ${distance(toGo)} before ` +
-          `${pointText(points[points.length - 1])}.`,
-  );
+const emptyWords = ({ points }, { usable, taxi }, { min, toGo }, inHours) =>
+  usable <= taxi
+    ? "Empty at the takeoff."
+    : `Empty after ${clock(min, inHours)}, ${distance(toGo)} before ` +
+      `${pointText(points[points.length - 1])}.`;
 
 /**
  * What is in the tanks, and what of it nobody can use.

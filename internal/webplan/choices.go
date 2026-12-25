@@ -246,8 +246,35 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	out.Descent = &DescentStart{
 		Min: minutes(f.Descent), ToGo: tenth(f.end().NM - f.Descent.NM),
 	}
-	out.Burns = s.burns()
-	out.Path, out.Wind = s.path(), s.wind()
+	out.Burns, out.Path, out.Wind = s.burns(), s.path(), s.wind()
+	out.Uncounted, out.Needed = s.uncounted(), s.Needed
+
+	return out
+}
+
+// uncounted is what belongs to s's flight, but isn't in its figures, each of
+// which a note tells, too: without it, fuel isn't just enough.
+func (s *sums) uncounted() []Uncounted {
+	var out []Uncounted
+
+	r, perf := s.Pick.Route, s.Pick.performance()
+	tells := func(code NoteCode) bool {
+		return slices.ContainsFunc(r.Notes, func(one told) bool { return one.Code == code })
+	}
+
+	if tells(NoteProcedures) {
+		out = append(out, UncountedProcedures)
+	}
+
+	if !climbs(&perf) {
+		out = append(out, UncountedClimb)
+	}
+
+	// Of others that can't be read the first is counted all the same. One of
+	// SimBrief's that can't be is only in a note.
+	if len(r.Route.Alternates) == 0 && (r.Route.AlternatesLost > 0 || tells(NoteAlternate)) {
+		out = append(out, UncountedAlternate)
+	}
 
 	return out
 }

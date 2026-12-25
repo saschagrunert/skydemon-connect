@@ -172,14 +172,16 @@ type apiOFP struct {
 	} `json:"times"`
 	// Fuel's plan_ramp is the block fuel planned, taxi the part of it for
 	// taxiing, which SimBrief's takeoff weight is without, enroute_burn
-	// what is burned from the takeoff to the landing, and max_tanks what
-	// the airframe's tanks hold, in Units, all UNCONFIRMED: the last two as
-	// OFPs others published have them.
+	// what is burned from the takeoff to the landing, alternate_burn what
+	// on the way on to the alternate, and max_tanks what the airframe's
+	// tanks hold, in Units, all UNCONFIRMED: the last three as OFPs others
+	// published have them.
 	Fuel struct {
-		PlanRamp    number `json:"plan_ramp"`
-		Taxi        number `json:"taxi"`
-		EnrouteBurn number `json:"enroute_burn"`
-		MaxTanks    number `json:"max_tanks"`
+		PlanRamp      number `json:"plan_ramp"`
+		Taxi          number `json:"taxi"`
+		EnrouteBurn   number `json:"enroute_burn"`
+		AlternateBurn number `json:"alternate_burn"`
+		MaxTanks      number `json:"max_tanks"`
 	} `json:"fuel"`
 	Weights     apiWeights `json:"weights"`
 	Origin      apiAirport `json:"origin"`
@@ -307,12 +309,14 @@ type apiAirport struct {
 	Runway   text   `json:"plan_rwy"`
 }
 
-// apiAlternate is the alternate: an airport, and the cruise altitude to
-// it, in feet.
+// apiAlternate is the alternate: an airport, the cruise altitude to it, in
+// feet, and ete, how long it is there from the destination, UNCONFIRMED: as
+// OFPs others published have it.
 type apiAlternate struct {
 	apiAirport
 
 	CruiseAltitude number `json:"cruise_altitude"`
+	ETE            span   `json:"ete"`
 }
 
 // firstOf is a value given as itself, or as an array of them, as
@@ -765,8 +769,8 @@ func departure(ofp *apiOFP) time.Time {
 // longest is far longer than any flight.
 const longest = 48 * time.Hour
 
-// enroute is how long the flight is from takeoff to landing, of
-// est_time_enroute, d: 0 for none, or one longer than any.
+// enroute is how long a flight is, of est_time_enroute or the alternate's
+// ete, d: 0 for none, or one longer than any.
 func enroute(d span) time.Duration {
 	if !d.ok || d.v <= 0 || d.v > longest.Seconds() {
 		return 0
@@ -819,6 +823,7 @@ func alternateOf(p *Plan, ofp *apiOFP, destination Point) {
 	// Without an altitude of its own, the route's.
 	levelFt, _ := cruise(alt.CruiseAltitude, 0)
 
+	p.AlternateTime = enroute(alt.ETE)
 	p.Alternate = &Alternate{
 		Point: there, LevelFt: levelFt,
 		// Item 15 is the destination's route: the alternate's level is
