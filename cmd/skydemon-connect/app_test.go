@@ -1591,7 +1591,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	imports.ForTray(func(string, bool) {}, func(string) {}, func(string, func(bool, bool)) {})
 
-	if !testutil.WaitFor(10*time.Second, func() bool { return pounds(&cfg) == "lb" }) ||
+	if !testutil.WaitFor(func() bool { return pounds(&cfg) == "lb" }) ||
 		fetches.Load() != 1 {
 		t.Errorf("%d fetches, %s", fetches.Load(), pounds(&cfg))
 	}
@@ -1599,7 +1599,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	// The tray's import replies in a balloon, through the notices.
 	var b *balloon.Balloon
 
-	if !testutil.WaitFor(10*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		b = links.notices.Next()
 
 		return b != nil
@@ -1621,7 +1621,7 @@ func TestSimBriefUnitsWired(t *testing.T) {
 
 	// Kept for the next start, but not for another SimBrief user: written
 	// once noted, which the units, kept there too, may tell first.
-	if !testutil.WaitFor(10*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		_, err := os.Stat(filepath.Join(dir, simbriefimport.AirframesFile))
 
 		return err == nil

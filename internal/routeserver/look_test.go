@@ -225,12 +225,12 @@ func answered(t *testing.T, what string, answer <-chan *httptest.ResponseRecorde
 	return route.Route{}
 }
 
-// waitLog waits up to 10 seconds for out to hold want.
+// waitLog waits for out to hold want.
 func waitLog(t *testing.T, out *testutil.Buffer, want string) {
 	t.Helper()
 
 	logged := func() bool { return strings.Contains(out.String(), want) }
-	if !testutil.WaitFor(10*time.Second, logged) {
+	if !testutil.WaitFor(logged) {
 		t.Fatalf("log without %q:\n%s", want, out)
 	}
 }
@@ -277,7 +277,7 @@ func TestReadHangs(t *testing.T) {
 		h.let()
 
 		var got route.Route
-		if !testutil.WaitFor(10*time.Second, func() bool {
+		if !testutil.WaitFor(func() bool {
 			got = answered(t, "after the read", askAsync(t, s))
 
 			return got.Name == "Padova - TrevisoS.Angelo"
@@ -379,7 +379,7 @@ func TestFirstLook(t *testing.T) {
 		<-h.hung
 		h.let()
 
-		if !testutil.WaitFor(10*time.Second, func() bool {
+		if !testutil.WaitFor(func() bool {
 			rec = get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui)
 
 			return rec.Code == http.StatusOK
@@ -401,7 +401,7 @@ func TestFirstLook(t *testing.T) {
 		h.let()
 
 		// The look ended, before the test does.
-		if !testutil.WaitFor(10*time.Second, func() bool {
+		if !testutil.WaitFor(func() bool {
 			got = decode(t, get(t, s, routeserver.Addr, "/route?client=efb&plugin="+plugin, coui))
 
 			return got.Name == "Padova - TrevisoS.Angelo"

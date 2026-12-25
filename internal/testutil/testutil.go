@@ -70,13 +70,17 @@ func ListenUDP(tb testing.TB) *net.UDPConn {
 	return conn
 }
 
-// waitEvery is how often WaitFor asks.
-const waitEvery = 5 * time.Millisecond
+// waitEvery is how often WaitFor asks, waitMost for how long: a busy Windows
+// runner once took over 5 seconds to install the plugin.
+const (
+	waitEvery = 5 * time.Millisecond
+	waitMost  = 30 * time.Second
+)
 
-// WaitFor reports whether cond holds within timeout, asking it every
-// waitEvery.
-func WaitFor(timeout time.Duration, cond func() bool) bool {
-	for deadline := time.Now().Add(timeout); !cond(); {
+// WaitFor reports whether cond, which is to hold sooner or later, does within
+// waitMost, asking it every waitEvery.
+func WaitFor(cond func() bool) bool {
+	for deadline := time.Now().Add(waitMost); !cond(); {
 		if time.Now().After(deadline) {
 			return false
 		}

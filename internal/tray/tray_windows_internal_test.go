@@ -104,7 +104,7 @@ func TestRun(t *testing.T) {
 
 	var hwnd uintptr
 
-	if !testutil.WaitFor(10*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		select {
 		case err := <-done:
 			t.Fatalf("Run returned early: %v", err)

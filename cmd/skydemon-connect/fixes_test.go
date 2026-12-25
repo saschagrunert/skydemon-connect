@@ -162,7 +162,7 @@ func TestSendFixes(t *testing.T) {
 
 	send(simfixes.Kinds, nil)
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		_, _, sims := store.Lists()
 
 		return sims
@@ -185,7 +185,7 @@ func TestSendFixes(t *testing.T) {
 
 	ended()
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		_, whole, _ := late.Lists()
 
 		return whole
@@ -207,7 +207,7 @@ func TestSendFixes(t *testing.T) {
 		send(simfixes.Kind(kind), fixes)
 	}
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		_, _, sims := later.Lists()
 
 		return sims
@@ -312,9 +312,9 @@ func TestStartRoutesGTNAirports(t *testing.T) {
 
 		var got []byte
 
-		// Longer than internal/gtn waits to write again, its retryAfter:
-		// on Windows this read may hold the file as it is replaced.
-		if !testutil.WaitFor(30*time.Second, func() bool {
+		// On Windows this read may hold the file as it is replaced, and
+		// internal/gtn writes it again after a while.
+		if !testutil.WaitFor(func() bool {
 			got, _ = os.ReadFile(filepath.Join(fpl, gtn.Name+".gfp"))
 
 			return string(got) == want

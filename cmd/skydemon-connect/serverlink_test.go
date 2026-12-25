@@ -227,7 +227,7 @@ func TestVATSIMAirportsKept(t *testing.T) {
 		t.Errorf("known before the read: %d airports", len(a))
 	}
 
-	if !testutil.WaitFor(5*time.Second, func() bool {
+	if !testutil.WaitFor(func() bool {
 		return len(known.airports.known()) == position.WholeWorld
 	}) {
 		t.Errorf("kept airports not read in the background, log:\n%s", out.String())
@@ -550,7 +550,7 @@ func TestRouteStatus(t *testing.T) {
 	// up, which the menu doesn't wait for.
 	var got []string
 
-	testutil.WaitFor(5*time.Second, func() bool {
+	testutil.WaitFor(func() bool {
 		got = status()
 
 		return len(got) > 0
