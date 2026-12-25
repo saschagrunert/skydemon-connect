@@ -1,0 +1,586 @@
+/**
+ * The planner's page: its state, its addresses and which page is shown.
+ *
+ * What a pilot does changes the state, then draw shows it. The pages are
+ * modules of page/, each making a View of the state; the Go part has the
+ * files and the sums, see page/session.js.
+ */
+
+/** @import { Listing } from "./planner.d.ts" */
+/** @import { App, FlightState, Notice, PageName, State, View } from "./page/types.d.ts" */
+
+import { aircraftView } from "./page/aircraft.js";
+import { carryOver } from "./page/carry.js";
+import {
+  hand,
+  onRoomChange,
+  room,
+  shares,
+  watchHeight,
+} from "./page/device.js";
+import { fill, find, h, hold, refill } from "./page/dom.js";
+import { pickFiles, watchDrops } from "./page/files.js";
+import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
+import {
+  closeSheet,
+  drawSheet,
+  openSheet,
+  showFrame,
+  wireFrame,
+  wireSheet,
+} from "./page/frame.js";
+import { LoadError, notLoaded } from "./page/load.js";
+import { drawn } from "./page/pace.js";
+import { nb, noticeBox } from "./page/parts.js";
+import { flightOf, pickFor } from "./page/picks.js";
+import { planView } from "./page/plan.js";
+import { Session } from "./page/session.js";
+import { importLatest } from "./page/simbrief.js";
+import { startView } from "./page/start.js";
+import { keepInTab, keptInTab } from "./page/store.js";
+import { number } from "./page/text.js";
+
+/** @type {Listing} */
+const NOTHING_OPEN = {
+  files: [],
+  flights: [],
+  trips: [],
+  aircraft: [],
+  towns: false,
+};
+
+/** @type {State} */
+const state = {
+  page: "start",
+  list: NOTHING_OPEN,
+  flight: "",
+  flights: {},
+  aircraft: "",
+  notice: null,
+  busy: "",
+  done: 0,
+  example: false,
+  keeps: true,
+};
+
+const session = new Session({
+  changed: (list) => app.take(list),
+  left() {
+    state.list = NOTHING_OPEN;
+    state.flights = {};
+    if (state.page !== "start") {
+      // Until it is made anew: it is of flights that aren't open any more.
+      for (const element of find("#main").children) {
+        element.toggleAttribute("inert", true);
+      }
+    }
+  },
+  nameless(error) {
+    state.notice ??= app.nameless(error);
+    app.draw();
+  },
+});
+
+/** The page shown, null before the first. */
+let view = /** @type {View | null} */ (null);
+/** Which page view is, and of what: with another one all is made anew. */
+let shown = "";
+
+/** Done once all is open again that this tab had. */
+let reopened = /** @type {Promise<void>} */ (Promise.resolve());
+/** Whether it isn't yet: until then the list has less than the state. */
+let isReopening = true;
+
+/** How the start of the Go part goes, and why it failed. */
+let startup = /** @type {"runs" | "slow" | "failed" | "done"} */ ("runs");
+let failure = /** @type {unknown} */ (null);
+
+/** @type {App} */
+const app = {
+  state,
+  room,
+  get planner() {
+    return session.planner;
+  },
+
+  async ready() {
+    await reopened;
+    return session.started.catch(tellNotStarted);
+  },
+
+  async own() {
+    await reopened;
+    const planner = await session.own().catch(tellNotStarted);
+    state.example = false;
+    app.relist(planner.ask("list", {}));
+    return planner;
+  },
+
+  async open(sources, step = () => {}) {
+    await reopened;
+    const files = await session.open(sources, step).catch(tellNotStarted);
+    state.example = false;
+    const shown = flightOf(files.before, state.flight);
+    return { ...files, shown, lost: app.relist(files.list, files.replaced) };
+  },
+
+  wait(busy, done = 0) {
+    Object.assign(state, { busy, done });
+    showNotice();
+  },
+
+  go(page, change = {}) {
+    state.notice = null;
+    Object.assign(state, change, { page });
+    settle();
+    closeSheet();
+    remember(true);
+    show();
+    focusTitle();
+    window.scrollTo(0, 0);
+  },
+
+  draw() {
+    settle();
+    remember(false);
+    keepState();
+    if (shown === subject() && view?.update) {
+      const same = view;
+      let fits = true;
+      keepingPlace(() => {
+        fits = same.update?.() === true;
+        if (fits) {
+          showFrame(app, same);
+          showNotice();
+          nameTowns();
+        }
+      });
+      if (!fits) {
+        keepingPlace(show);
+      }
+    } else {
+      keepingPlace(show);
+    }
+    keepingPlace(drawSheet);
+  },
+
+  take(list) {
+    app.relist(list);
+    app.draw();
+  },
+
+  relist(list, replaced = []) {
+    const { flight } = state;
+    const lost = carryOver(app, list, replaced);
+    if (state.flight !== flight) {
+      // No step of its own: it is the flight it was.
+      remember(false);
+    }
+    return lost;
+  },
+
+  flightState(flight) {
+    return (state.flights[flight] ??= {
+      question: null,
+      picks: {},
+      simbrief: null,
+      skydemon: null,
+    });
+  },
+
+  pick(question, id) {
+    pickFor(app, state.flight, question, id);
+  },
+
+  pickFiles(forFlight = false) {
+    session.fetchNames();
+    pickFiles(app, forFlight);
+  },
+
+  nameless: (error) =>
+    error
+      ? notLoaded("The names and elevations of airfields are missing.", error, {
+          label: "Load them again",
+          act() {
+            state.notice = null;
+            app.draw();
+            session.retryNames();
+          },
+        })
+      : null,
+
+  close(files) {
+    session.close(files);
+    app.relist(session.planner?.ask("list", {}) ?? state.list);
+    return state.list;
+  },
+
+  storedName: (id) => session.storedName(id),
+  setStored: (id, name) => session.setStored(id, name),
+  hand,
+  shares,
+  sheet: openSheet,
+  closeSheet,
+};
+
+// ---- What is shown
+
+/** Puts right what the state can't be, e.g. a flight that was closed. */
+function settle() {
+  const { list } = state;
+  if (startup === "failed" && state.page !== "start") {
+    state.page = "start";
+    state.notice = notStarted();
+  }
+  if (isReopening) {
+    return;
+  }
+  // The start page shows the example, but hasn't opened it.
+  if (session.planner && state.page !== "aircraft") {
+    state.example = state.page === "plan" && session.isExample;
+  }
+  if (!flightOf(list, state.flight)) {
+    state.flight = list.flights[0]?.id ?? "";
+  }
+  if (state.page === "plan" && state.flight === "") {
+    state.page = "start";
+  }
+}
+
+/** What the page is of: with another subject it is made anew. */
+const subject = () =>
+  state.page === "plan" ? "plan " + state.flight : state.page;
+
+/** Makes the page anew. */
+function show() {
+  keepState();
+  view?.gone?.();
+  shown = subject();
+  view = viewOf(state.page);
+  fill(find("#main"), view.main);
+  showFrame(app, view);
+  showNotice();
+  view.shown?.();
+  nameTowns();
+}
+
+/** Has the towns of the routes named, whose flight is drawn by now. */
+function nameTowns() {
+  if (state.page === "plan" && view !== NOTHING) {
+    void session.nameTowns(state.list);
+  }
+}
+
+/**
+ * While the page waits, which showNotice says.
+ *
+ * @type {View}
+ */
+const NOTHING = { title: "", from: "", main: [], acts: [] };
+
+/**
+ * @param {PageName} page
+ * @returns {View}
+ */
+function viewOf(page) {
+  if (page === "start") {
+    return startView(app, session);
+  }
+  // Where the Go part fails, watchStart says so.
+  if (!session.planner || isReopening) {
+    app.ready().then(app.draw, () => {});
+    return NOTHING;
+  }
+  if (page === "aircraft" && !state.example && !session.isOwn) {
+    // The start page's example is closed first.
+    app.own().then(app.draw, () => {});
+    return NOTHING;
+  }
+  return page === "aircraft" ? aircraftView(app) : planView(app);
+}
+
+/** What the page waits for, "" for nothing. */
+function waitsFor() {
+  const { busy } = state;
+  if (session.planner || (!busy && view !== NOTHING)) {
+    return busy;
+  }
+  return startup === "slow"
+    ? "This takes longer than usual"
+    : busy || "Loading";
+}
+
+/** The box of the notice shown last, and the line of what the page waits for. */
+const said = {
+  notice: /** @type {Notice | null} */ (null),
+  box: /** @type {HTMLElement | null} */ (null),
+  busy: h("p", { class: "busy", role: "status" }),
+};
+
+/**
+ * Shows what went wrong, and what the page waits for, above the page. The
+ * elements stay as long as they say the same, as a screen reader reads a
+ * new one out, in the middle of what the pilot is doing.
+ */
+function showNotice() {
+  const { notice, done } = state;
+  if (notice !== said.notice) {
+    said.notice = notice;
+    said.box =
+      notice &&
+      noticeBox(notice, () => {
+        state.notice = null;
+        app.draw();
+      });
+  }
+  const busy = waitsFor();
+  refill(
+    said.busy,
+    busy,
+    // Too often for a screen reader.
+    done > 0 && h("span", { "aria-hidden": "true" }, `, ${number(done)} done`),
+  );
+  // The start page has its place for it, beside the buttons.
+  const place =
+    document.querySelector("#main .heard") ??
+    find("#main").insertBefore(
+      h("div", { class: "heard" }),
+      find("#main").firstChild,
+    );
+  hold(place, [said.box, busy ? said.busy : null]);
+}
+
+// ---- The addresses
+
+const PAGES = /** @type {Record<string, PageName>} */ ({
+  "#plan": "plan",
+  "#aircraft": "aircraft",
+});
+
+/** The page of the address, the start page for any that is none. */
+const pageOfAddress = () => PAGES[location.hash] ?? "start";
+
+const addressNow = () => location.pathname + location.search + location.hash;
+
+const addressOfPage = () =>
+  location.pathname +
+  location.search +
+  (state.page === "start" ? "" : "#" + state.page);
+
+/** How many steps the page has made: the number of the one shown. */
+let step = Number(history.state?.step ?? 0);
+
+/**
+ * Has the browser's history tell the page, by its address, and the flight:
+ * by a new step where that is another page or plan. Not where nothing is
+ * new: Back would seem to do nothing, and Safari allows 100 calls in 10 s.
+ *
+ * @param {boolean} isStep
+ */
+function remember(isStep) {
+  const { page, flight } = state;
+  const isOther = addressNow() !== addressOfPage();
+  if (isOther || history.state?.flight !== flight) {
+    const isNew = isStep && (isOther || page === "plan");
+    step += isNew ? 1 : 0;
+    const how = isNew ? "pushState" : "replaceState";
+    history[how]({ flight, step }, "", addressOfPage());
+  }
+}
+
+addEventListener("popstate", (event) => {
+  const flight = event.state?.flight;
+  const to = Number(event.state?.step ?? step + 1);
+  const way = Math.sign(to - step);
+  const before = subject();
+  step = to;
+  state.page = pageOfAddress();
+  if (typeof flight === "string" && flightOf(state.list, flight)) {
+    state.flight = flight;
+  }
+  state.notice = null;
+  settle();
+  closeSheet();
+  remember(false);
+  // The browser itself scrolls to where that page was.
+  show();
+  focusTitle();
+  if (event.state && way !== 0 && step > 0 && subject() === before) {
+    // The step was to a flight that is closed: Back would seem to do nothing.
+    history.go(way);
+  }
+});
+
+// ---- What a reload brings back
+
+/** Under which the state is kept in the tab, see store.js. */
+const KEPT = "state";
+
+function keepState() {
+  const { flight, flights, aircraft, example } = state;
+  if (!isReopening) {
+    keepInTab(KEPT, { flight, flights, aircraft, example });
+  }
+}
+
+/**
+ * Takes back what keepState kept, but for what a tab with an older version
+ * of the page had otherwise.
+ *
+ * @param {unknown} kept
+ */
+function takeState(kept) {
+  if (typeof kept !== "object" || kept === null) {
+    return;
+  }
+  const { flight, flights, aircraft, example } = /** @type {Partial<State>} */ (
+    kept
+  );
+  state.flight = typeof flight === "string" ? flight : "";
+  state.aircraft = typeof aircraft === "string" ? aircraft : "";
+  state.example = example === true;
+  for (const [id, did] of Object.entries(flights ?? {})) {
+    /** @type {FlightState} */
+    const { question, picks, simbrief, skydemon } = did;
+    if (typeof picks === "object" && picks !== null) {
+      state.flights[id] = {
+        question: question ?? null,
+        picks,
+        simbrief: simbrief ?? null,
+        skydemon: skydemon ?? null,
+      };
+    }
+  }
+}
+
+const OPENING = "Opening your files";
+
+/**
+ * Opens again what the tab had open, the example too, and then shows the
+ * page of the address.
+ */
+async function reopen() {
+  try {
+    if (state.example) {
+      session.keepOpen();
+      const planner = await session.example();
+      state.list = planner?.ask("list", {}) ?? state.list;
+    } else {
+      await reopenOwn();
+    }
+  } catch {
+    // Said by watchStart, or, for the example's files, by the start page.
+    state.example = false;
+  }
+  isReopening = false;
+  // Not where files are waiting that were opened meanwhile.
+  if (state.busy === OPENING) {
+    app.wait("");
+  }
+}
+
+/** Opens the pilot's own files again, if there are any. */
+async function reopenOwn() {
+  // Not where the busy line is of files opened meanwhile.
+  const kept = await session.reopen(
+    (done) => state.busy === OPENING && app.wait(OPENING, done),
+  );
+  if (!kept) {
+    if (pageOfAddress() === "aircraft") {
+      state.list = (await session.own()).ask("list", {});
+    }
+    return;
+  }
+  const { list, lost, nameless } = kept;
+  state.list = list;
+  state.notice =
+    lost.length > 0 ? notKept(lost) : (app.nameless(nameless) ?? state.notice);
+}
+
+/**
+ * What to say of files a reload didn't bring back.
+ *
+ * @param {string[]} names "" for a SimBrief plan
+ * @returns {Notice}
+ */
+const notKept = (names) => ({
+  lines: names.map((name) => [
+    nb(name || "A SimBrief plan"),
+    " isn't open any more.",
+  ]),
+  more: "This browser had no room to keep it through the reload. Open it again.",
+  ways: [],
+});
+
+/** Says so where the Go part can't be loaded or started. */
+async function watchStart() {
+  const slow = setTimeout(() => {
+    startup = "slow";
+    if (waitsFor()) {
+      showNotice();
+    }
+  }, 10_000);
+  try {
+    await session.started;
+    startup = "done";
+  } catch (error) {
+    startup = "failed";
+    failure = error;
+    state.busy = "";
+    state.notice = notStarted();
+    state.page = "start";
+    keepingPlace(show);
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
+const notStarted = () =>
+  notLoaded(
+    failure instanceof LoadError && failure.why === "unusable"
+      ? "This browser can't run the planner."
+      : "The planner couldn't be loaded.",
+    failure,
+  );
+
+/**
+ * Says so once more, after a tap for which it was closed.
+ *
+ * @param {unknown} error
+ * @returns {never}
+ */
+function tellNotStarted(error) {
+  state.notice = notStarted();
+  throw error;
+}
+
+// ---- The start
+
+/** Shows the page, first what stands without the Go part. */
+async function start() {
+  watchHeight();
+  watchKeys();
+  wireSheet();
+  wireFrame(app, {
+    open: () => app.pickFiles(),
+    import: () => importLatest(app),
+  });
+  watchDrops(app);
+  onRoomChange(() => app.draw());
+  // Safari shows a finger that a button is pressed only where a page listens.
+  document.addEventListener("touchstart", () => {}, { passive: true });
+  takeState(keptInTab(KEPT));
+
+  const wanted = pageOfAddress();
+  state.page = wanted;
+  state.busy = wanted === "start" ? "" : OPENING;
+  show();
+
+  void watchStart();
+  void drawn().then(() => session.fetchNames());
+  reopened = reopen();
+  await reopened;
+  app.draw();
+}
+
+void start();

@@ -12,7 +12,7 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte("not gzip"))
 
 	f.Fuzz(func(t *testing.T, b []byte) {
-		p, err := decode(b)
+		p, err := Decode(b)
 		if err != nil {
 			return
 		}

@@ -1,0 +1,1015 @@
+/**
+ * The plan page: a flight, its answers, the drawing to compare its choices
+ * in, its legs, its fuel and weight, and the way on.
+ */
+
+/**
+ * @import {
+ *   Airfield,
+ *   Choice,
+ *   Flight,
+ *   Note,
+ *   Plan,
+ *   Question,
+ * } from "../planner.d.ts"
+ */
+/** @import { Drawing, DrawnFlight, Place } from "../draw/types.d.ts" */
+/** @import { App, View } from "./types.d.ts" */
+/** @import { Child } from "./dom.js" */
+/** @import { Planner } from "./planner.js" */
+
+import { mount } from "../draw.js";
+import { clamp } from "../draw/geometry.js";
+import { answers } from "./answers.js";
+import { fill, h, refill } from "./dom.js";
+import { closeRoute, isAlone } from "./files.js";
+import { fuelCard } from "./fuel.js";
+import { focusTitle } from "./focus.js";
+import {
+  AIRCRAFT_FOLDER,
+  craftFile,
+  forSimBrief,
+  handover,
+  isDone,
+  isOfSimBrief,
+  newInFile,
+  openCraft,
+  openSaved,
+} from "./handover.js";
+import { keepAircraft } from "./keep.js";
+import { legAt, legsTable, markLeg } from "./legs.js";
+import { button, classes, dot, link, nb } from "./parts.js";
+import {
+  aircraftOf,
+  craftName,
+  craftOf,
+  flightOf,
+  isCounted,
+  pickedName,
+  routeOf,
+  samePicks,
+  picksOf,
+} from "./picks.js";
+import { QUESTIONS } from "./planner.js";
+import {
+  clock,
+  cut,
+  distance,
+  fuel as fuelText,
+  unbroken,
+  weight as weightText,
+  zuluOfDay,
+} from "./text.js";
+import { fitFlights, flightsPart, sourceOf } from "./trip.js";
+import { isTooHeavy, otherMaximum, weightCard } from "./weight.js";
+
+/**
+ * The page of the flight in the state, which must be open.
+ *
+ * @param {App} app
+ * @returns {View}
+ */
+export function planView(app) {
+  const page = new PlanPage(app);
+  return {
+    title: page.flight.title,
+    get from() {
+      return sourceOf(app, page.flight);
+    },
+    main: [page.element],
+    get acts() {
+      return app.room.big ? [] : handover(app, page.flight, page.plan);
+    },
+    shown: () => page.shown(),
+    update: () => page.update(),
+    gone: () => page.gone(),
+  };
+}
+
+class PlanPage {
+  /** The drawing, null until the page is there to draw in. */
+  #drawing = /** @type {Drawing | null} */ (null);
+  /** The flight, the question and the picks the drawing has. */
+  #drawn = "";
+  /** Sees the page change its width, e.g. as a tablet is turned. */
+  #sizes = /** @type {ResizeObserver | null} */ (null);
+  /** Whether all notes are shown on a small screen. */
+  #allNotes = false;
+
+  /** @param {App} app */
+  constructor(app) {
+    this.app = app;
+    this.flight = this.#open();
+    this.plan = this.#ask();
+    this.big = app.room.big;
+
+    this.head = h("section", { class: "head" });
+    // Kept, so that a screen reader says what a pick changes.
+    this.answers = h("div", { class: "nums", "aria-live": "polite" });
+    this.draw = h("div", { class: "draw" });
+    this.limits = h("p", { class: "limits" });
+    this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
+    this.legs = h("section", { class: "log" });
+    this.side = h("aside", { class: "side" });
+    this.element = h(
+      "div",
+      { class: "plan" },
+      this.head,
+      h(
+        "section",
+        { class: "hero", "aria-label": "The flight" },
+        this.draw,
+        this.limits,
+        this.ruler,
+      ),
+      this.legs,
+      this.side,
+    );
+    this.#write();
+  }
+
+  /** The flight in the state. */
+  #open() {
+    const { list, flight } = this.app.state;
+    const found = flightOf(list, flight);
+    if (!found) {
+      throw new Error("no flight " + flight);
+    }
+    return found;
+  }
+
+  /** What the pilot did with the flight. */
+  get did() {
+    return this.app.flightState(this.flight.id);
+  }
+
+  /** @returns {Plan} */
+  #ask() {
+    const { planner } = this.app;
+    if (!planner) {
+      throw new Error("no planner yet");
+    }
+    return planner.ask("plan", {
+      flight: this.flight.id,
+      picks: this.did.picks,
+      now: Date.now(),
+    });
+  }
+
+  /** Draws the flight, once there is a place to draw in. */
+  shown() {
+    const { planner } = this.app;
+    if (!planner) {
+      return;
+    }
+    this.#drawing = mount(this.draw, this.#drawnFlight(planner), {
+      question: this.did.question ?? undefined,
+      picks: this.plan.picks,
+      onPick: (question, id) => {
+        this.app.pick(question, id);
+        this.#drawn = this.#key();
+        this.app.draw();
+      },
+      onQuestion: (question) => {
+        this.did.question = question;
+        this.#drawn = this.#key();
+        this.app.draw();
+      },
+      onProbe: (place) => this.#point(place),
+      // Not in the example, which the pilot's own files would close.
+      onAdd: this.app.state.example
+        ? undefined
+        : () => this.app.pickFiles(true),
+    });
+    this.#drawn = this.#key();
+    this.#fit();
+    // Of the ruler, not of the drawing: that changes its own height as it
+    // hears of a width, which a browser takes for a loop. In the next frame,
+    // when the drawing is done with it.
+    this.#sizes = new ResizeObserver(() =>
+      requestAnimationFrame(() => this.#fit()),
+    );
+    this.#sizes.observe(this.ruler);
+    void document.fonts.ready.then(() => this.#fit());
+  }
+
+  gone() {
+    this.#sizes?.disconnect();
+    this.#drawing?.destroy();
+    this.#drawing = null;
+  }
+
+  /**
+   * The flight as the drawing takes it. One whose own aircraft isn't here
+   * is drawn by its miles alone, as the box above has the aircraft to count
+   * it with. Counted, it is as any other, but for what it is compared with:
+   * the same aircraft with all else as planned.
+   *
+   * @param {Planner} planner
+   * @returns {DrawnFlight}
+   */
+  #drawnFlight(planner) {
+    const { flight } = this;
+    const drawn = planner.drawn(flight);
+    if (flight.known) {
+      return drawn;
+    }
+    const questions = flight.questions.filter((one) => one !== "aircraft");
+    if (!isCounted(this.plan)) {
+      return { ...drawn, questions };
+    }
+    const { aircraft } = this.plan.picks;
+    const hasPower = planner.choices(flight, "power", { aircraft }).length > 1;
+    return {
+      ...drawn,
+      known: true,
+      questions: QUESTIONS.filter(
+        (one) =>
+          flight.questions.includes(one) || (one === "power" && hasPower),
+      ),
+      choices: (question, picks) => {
+        // The drawing also asks without picks, for what to compare with.
+        const all = { aircraft: this.plan.picks.aircraft, ...picks };
+        const list = planner.choices(flight, question, all);
+        const isPlan = QUESTIONS.every(
+          (one) =>
+            one === question ||
+            one === "aircraft" ||
+            (all[one] ?? flight.planned[one]) === flight.planned[one],
+        );
+        return isPlan && question !== "aircraft" ? withPlan(list) : list;
+      },
+    };
+  }
+
+  /** Shows what changed, or returns false where all is to be made anew. */
+  update() {
+    const { app } = this;
+    const flight = this.#open();
+    const isOther = flight !== this.flight;
+    const wasCounted = isCounted(this.plan);
+    this.flight = flight;
+    this.plan = this.#ask();
+    if (app.room.big !== this.big || isCounted(this.plan) !== wasCounted) {
+      return false;
+    }
+    this.#write();
+    const key = this.#key();
+    if (this.#drawing && app.planner && (isOther || key !== this.#drawn)) {
+      this.#drawn = key;
+      this.#drawing.update({
+        flight: isOther ? this.#drawnFlight(app.planner) : undefined,
+        question: this.did.question ?? undefined,
+        picks: this.plan.picks,
+      });
+    }
+    this.#fit();
+    return true;
+  }
+
+  /** What the drawing shows of the flight. */
+  #key() {
+    const { question, picks } = this.did;
+    return JSON.stringify([question, picks]);
+  }
+
+  /** Writes all but the drawing. */
+  #write() {
+    const { app, flight, plan, big } = this;
+    refill(
+      this.answers,
+      (isCounted(plan) || big) &&
+        answers(
+          app,
+          plan.flown,
+          plan.changed.length > 0 ? (plan.planned?.minutes ?? null) : null,
+          flight.fuelUnit,
+          basisWords(flight, plan),
+        ),
+    );
+    fill(this.head, this.#headParts());
+    fill(this.limits, limitsWords(app, flight, plan));
+    fill(
+      this.legs,
+      h(
+        "div",
+        { class: "over" },
+        h("h2", null, "Legs"),
+        routeClose(app, flight, plan),
+      ),
+      legsTable(app, flight, plan, (nm) => this.#drawing?.probe(nm)),
+    );
+    fill(this.side, this.#sideParts());
+  }
+
+  /** @returns {Child[]} */
+  #headParts() {
+    const { app, flight, plan, big } = this;
+    const { tablet } = app.room;
+    // A phone has the way back to the plan beside the title, see undo, and
+    // this before the facts, short enough for them to stay on one line.
+    const only =
+      flight.simulatorOnly &&
+      h("span", { class: "only" }, tablet ? "Simulator only" : "Sim only");
+    return [
+      h("div", { class: "src" }, sourceOf(app, flight)),
+      h(
+        "div",
+        { class: "name" },
+        h("h1", { class: "route" }, breaking(flight)),
+        tablet ? only : isCounted(plan) && undo(app, flight, plan),
+      ),
+      h(
+        "p",
+        { class: "facts" },
+        !tablet && only && [only, " "],
+        factsWords(app, flight, plan),
+      ),
+      isCounted(plan)
+        ? craftLine(app, flight, plan)
+        : needBox(app, flight, plan),
+      flightsPart(app, flight),
+      this.#notes(notesOf(flight, plan)),
+      (isCounted(plan) || big) && this.answers,
+    ];
+  }
+
+  /**
+   * What to tell beside the figures: of many few at first, so that the
+   * drawing isn't pushed away. A phone has those to check, or one.
+   *
+   * @param {Note[]} notes
+   */
+  #notes(notes) {
+    if (notes.length === 0) {
+      return null;
+    }
+    const checks = notes.filter(({ check }) => check).length;
+    const few = this.app.room.tablet ? FEW : clamp(checks, 1, FEW);
+    const isAll = this.#allNotes || notes.length <= FEW;
+    const some = isAll ? notes : notes.slice(0, few);
+    const more = link("more-notes", `${notes.length - few} more`, () => {
+      this.#allNotes = true;
+      this.app.draw();
+    });
+    return h(
+      "div",
+      { class: "notes" },
+      some.map(({ text, check }, i) =>
+        h(
+          "p",
+          null,
+          dot(check ? "amber" : "open"),
+          h(
+            "span",
+            null,
+            unbroken(text),
+            !isAll && i === few - 1 && [" ", more],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** @returns {Child[]} */
+  #sideParts() {
+    const { app, flight, plan, big } = this;
+    const change = changeWords(flight, plan);
+    return [
+      big && h("div", { class: "go" }, handover(app, flight, plan)),
+      big &&
+        h(
+          "p",
+          { class: "slot" },
+          [
+            afterSaving(app, flight, plan),
+            forSimBrief(app, flight, plan),
+            hint(app, flight, plan),
+          ]
+            .filter(Boolean)
+            .join(" "),
+        ),
+      plan.fuel &&
+        h(
+          "div",
+          { class: "cards" },
+          weightCard(plan, change),
+          fuelCard(
+            plan,
+            plan.fuel,
+            craftName(app, flight, plan),
+            isTooHeavy(plan.weight) ? "" : change,
+          ),
+        ),
+    ];
+  }
+
+  /**
+   * Marks the leg of the place the drawing reads out.
+   *
+   * @param {Place | null} place
+   */
+  #point(place) {
+    markLeg(this.legs, legAt(this.plan, place));
+  }
+
+  /** Sets what depends on how much room the words take. */
+  #fit() {
+    if (!this.element.isConnected) {
+      return;
+    }
+    fitTitle(this.head);
+    fitFlights(this.head);
+    followDrawing(this.draw, this.limits);
+    keepBlocksWhole(this.app, this.element);
+  }
+}
+
+/** Lists with the planned choice marked, by the list, see withPlan. */
+const marked = /** @type {WeakMap<Choice[], Choice[]>} */ (new WeakMap());
+
+/**
+ * A list whose planned choice is what the others are compared with: the
+ * same one each time, as the drawing tells rows apart by what they are.
+ *
+ * @param {Choice[]} list
+ */
+function withPlan(list) {
+  const known = marked.get(list);
+  if (known) {
+    return known;
+  }
+  const all = list.map((choice) =>
+    choice.planned ? { ...choice, plan: true } : choice,
+  );
+  marked.set(list, all);
+  return all;
+}
+
+/** How many notes are shown of many. */
+const FEW = 2;
+
+/** What a note tells that the page shows, too: which aircraft was taken,
+ * its power, and its loads. */
+const SHOWN = new Set(["aircraft", "cruise", "fuel"]);
+
+// ---- The head
+
+/**
+ * The title, which may break after the first airfield.
+ *
+ * @param {Flight} flight
+ * @returns {Child}
+ */
+function breaking({ title, from, to }) {
+  return from.coded && to.coded && title === `${from.id}-${to.id}`
+    ? [`${from.id}-`, h("wbr"), to.id]
+    : title;
+}
+
+/**
+ * E.g. "74 NM, VFR, off blocks 14:00Z, via GIESN", and what SimBrief itself
+ * has for a plan of its own. A line has room for the first of it at least:
+ * the drawing names the route, too.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+function factsWords(app, flight, plan) {
+  const { from, to } = flight;
+  const route = routeOf(flight, plan);
+  const own = simbriefFigures(flight, plan);
+  return [
+    distance(plan.flown.dist),
+    `, ${route.rules}`,
+    route.offBlocks !== null &&
+      `, off blocks ${zuluOfDay(route.offBlocks, Date.now())}`,
+    plan.changed.includes("route") &&
+      `, ${viaWords(pickedName(app, flight, plan, "route"))}`,
+    from.name &&
+      to.name &&
+      h("span", { class: "far" }, `, ${fromTo(from, to)}`),
+    own.length > 0 &&
+      h(
+        "span",
+        { class: "its" },
+        `SimBrief plans ${own.join(" and ")}, with its wind`,
+      ),
+  ];
+}
+
+/**
+ * The name of a route within a sentence: "via GIESN", "direct", or that of
+ * its file, which may be any word.
+ *
+ * @param {string} name
+ */
+const viaWords = (name) =>
+  /^(via |direct\b|route )/.test(name) ? name : `route ${name}`;
+
+/**
+ * SimBrief's own time and fuel of a plan of its own, as far as it has them.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function simbriefFigures(flight, plan) {
+  const { minutes, trip } = routeOf(flight, plan).simbrief ?? {};
+  return [
+    typeof minutes === "number" ? clock(minutes) : "",
+    typeof trip === "number" ? fuelText(trip, flight.fuelUnit) : "",
+  ].filter(Boolean);
+}
+
+/**
+ * Where a flight goes, both of whose airfields have a name.
+ *
+ * @param {Airfield} from
+ * @param {Airfield} to
+ */
+const fromTo = (from, to) =>
+  from.id === to.id
+    ? `round flight from ${from.name}`
+    : `${from.name} to ${to.name}`;
+
+/**
+ * What the time of a flight as planned is: SkyDemon's own, but not that of a
+ * SimBrief plan, nor of another aircraft or power than the route's, which is
+ * only this page's.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function basisWords(flight, plan) {
+  if (!flight.known || isOfSimBrief(flight, plan)) {
+    return "in still air";
+  }
+  return flight.otherPower ? `at ${cut(plan.picks.power)}` : "as planned";
+}
+
+/**
+ * The way back to the plan: of a flight counted with another aircraft than
+ * its own first to that one as planned, then to none. Its place is kept
+ * while nothing is picked, or a pick would move the drawing: on a phone
+ * beside the title, as the line of the aircraft has no room for it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+const undo = (app, flight, plan) =>
+  link(
+    "undo",
+    "Back to the plan",
+    () => {
+      const isMore = !flight.known && plan.changed.length > 1;
+      app.flightState(flight.id).picks = isMore
+        ? { aircraft: plan.picks.aircraft }
+        : {};
+      app.draw();
+    },
+    plan.changed.length > 0 ? "" : "unseen",
+  );
+
+/**
+ * The aircraft, and how to change it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function craftLine(app, flight, plan) {
+  const { id, name, registration } = craftOf(app, flight, plan);
+  const { list, example } = app.state;
+  const canPick = flight.questions.includes("aircraft");
+  const own = flight.known ? null : namedCraft(flight, plan);
+  const isOther = aircraftOf(list, flight.planned.aircraft)?.kept === "other";
+  const filling = fillingWords(plan);
+  return h(
+    "div",
+    { class: "craft" },
+    h(
+      "p",
+      null,
+      // The first to go where a line has no room for all.
+      h("bdi", { class: classes(registration && filling && "model") }, name),
+      name && registration && " ",
+      nb(registration, filling),
+    ),
+    !canPick &&
+      !example &&
+      link("change", "Change", () => changeSheet(app), "change"),
+    // On a big screen the line has room for all, and what follows is beside.
+    (app.room.big ? plan.changed.length > 0 : app.room.tablet) &&
+      undo(app, flight, plan),
+    own &&
+      h(
+        "p",
+        { class: "other" },
+        "Planned for ",
+        own,
+        flight.unknown === "cruise"
+          ? ", which has no cruise in SkyDemon."
+          : ", which isn't here.",
+      ),
+    isOther &&
+      !example &&
+      h(
+        "p",
+        {
+          // Its place is kept, or picking another one would move the page.
+          class: classes("other", id !== flight.planned.aircraft && "unseen"),
+        },
+        "This device keeps it with other values. ",
+        link("keep-these", "Keep these values instead", () => {
+          void keepAircraft(app, id);
+        }),
+      ),
+  );
+}
+
+/**
+ * What is in the tanks where that isn't the route's fuel, as in another
+ * aircraft: the figures are of that. The fuel's card says how much.
+ *
+ * @param {Plan} plan
+ */
+const fillingWords = ({ changed, fuel }) =>
+  changed.includes("aircraft") && fuel && fuel.from !== "route"
+    ? fuel.from === "usual"
+      ? ", usual fuel"
+      : ", full tanks"
+    : "";
+
+/**
+ * What to tell of a flight, what to check first and what the page shows
+ * anyway last, without what the box for its missing aircraft says.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Note[]}
+ */
+function notesOf(flight, plan) {
+  const said = isCounted(plan) ? null : missingNote(flight, plan);
+  const notes = [...maximumNote(plan), ...plan.notes].filter(
+    (note) => note !== said,
+  );
+  const rank = (/** @type {Note} */ { code, check }) =>
+    check ? 0 : SHOWN.has(code) ? 2 : 1;
+  return notes.sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * Which aircraft SimBrief planned with, where none here is it.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+const missingNote = ({ unknown }, { notes }) =>
+  unknown === "cruise" ? null : notes.find(({ code }) => code === "aircraft");
+
+/**
+ * What to check where SimBrief's aircraft may weigh more, or less. The Go
+ * part has a longer note of its own where they are far apart.
+ *
+ * @param {Plan} plan
+ * @returns {Note[]}
+ */
+function maximumNote({ weight, notes }) {
+  if (notes.some(({ code }) => code === "weight")) {
+    return [];
+  }
+  const other = weight && otherMaximum(weight);
+  return weight?.maxKg && other
+    ? [
+        {
+          code: "weight",
+          text: `SimBrief's maximum is ${weightText(other)}, yours ${weightText(weight.maxKg)}`,
+          check: true,
+        },
+      ]
+    : [];
+}
+
+/**
+ * The aircraft of the flight, where there is only one: another comes with
+ * its file.
+ *
+ * @param {App} app
+ */
+function changeSheet(app) {
+  app.sheet("Aircraft for this flight", () => {
+    const flight = flightOf(app.state.list, app.state.flight);
+    const picked = flight
+      ? (app.flightState(flight.id).picks.aircraft ?? flight.planned.aircraft)
+      : "";
+    const craft = aircraftOf(app.state.list, picked);
+    return h(
+      "div",
+      { class: "panel" },
+      h("h2", null, "Aircraft for this flight"),
+      h(
+        "p",
+        { class: "lead" },
+        app.room.touch
+          ? "It is the only one here. To compare it with another, share a route with that one from SkyDemon, and open it here."
+          : `It is the only one here. To compare it with another, open that one's file from ${AIRCRAFT_FOLDER}.`,
+      ),
+      craft &&
+        h(
+          "p",
+          { class: "what one" },
+          h("b", null, craft.registration || craft.name),
+          h("span", null, craft.registration && craft.name),
+        ),
+      button("craft-file", craftFile(app), () => {
+        app.closeSheet();
+        app.pickFiles(true);
+      }),
+    );
+  });
+}
+
+/**
+ * What is missing for time and fuel, what brings it, and which aircraft
+ * here can stand in for it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function needBox(app, flight, plan) {
+  const others = flight.questions.includes("aircraft")
+    ? (app.planner?.choices(flight, "aircraft", picksOf(plan)) ?? [])
+    : [];
+  return h(
+    "div",
+    { class: "need" },
+    h(
+      "div",
+      null,
+      h("p", null, dot(), h("span", null, needWords(app, flight, plan))),
+      others.length > 0 &&
+        h(
+          "p",
+          { class: "or" },
+          h("span", null, "Or count it with"),
+          others.map(({ id, name }) =>
+            link("count-" + id, nameBeside(app, flight, plan, id, name), () => {
+              app.pick("aircraft", id);
+              app.draw();
+              focusTitle();
+            }),
+          ),
+        ),
+    ),
+    app.room.big && openCraft(app, !isDone(app, flight, plan)),
+  );
+}
+
+/**
+ * What to call an aircraft that can stand in for the missing one: one of the
+ * same registration but another type by that, as it isn't the missing one.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @param {string} id Aircraft.id
+ * @param {string} name Choice.name
+ */
+function nameBeside({ state }, flight, plan, id, name) {
+  const { registration } = routeOf(flight, plan).aircraft;
+  const other = aircraftOf(state.list, id);
+  return registration !== "" &&
+    other?.registration.toUpperCase() === registration.toUpperCase()
+    ? other.name || name
+    : name;
+}
+
+/**
+ * Which aircraft is missing, and where the pilot finds it: on a PC in its
+ * file, on a tablet in any route SkyDemon shares.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+function needWords({ room }, flight, plan) {
+  const craft = namedCraft(flight, plan);
+  if (flight.unknown === "cruise") {
+    return [
+      craft || "The aircraft",
+      " has no cruise speed and burn in SkyDemon. Fill them in there, then ",
+      room.touch
+        ? "share the route again and open it here."
+        : `open its file from ${AIRCRAFT_FOLDER}.`,
+    ];
+  }
+  const who = !craft
+    ? "The route doesn't say which aircraft it is for."
+    : isOfSimBrief(flight, plan)
+      ? ["SimBrief planned it for ", craft, "."]
+      : ["The route is for ", craft, ", which isn't here yet."];
+  return [
+    who,
+    " For time, fuel and weight, ",
+    room.touch
+      ? `share any route of ${craft ? "this" : "your"} aircraft from SkyDemon, and open it here.`
+      : `open ${craft ? "its" : "your aircraft's"} file from ${AIRCRAFT_FOLDER}.`,
+  ];
+}
+
+/**
+ * What the route calls its aircraft, "" for nothing.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+function namedCraft(flight, plan) {
+  const { name, registration } = routeOf(flight, plan).aircraft;
+  return registration
+    ? [nb(registration), name && [", ", h("bdi", null, name)]]
+    : name && h("bdi", null, name);
+}
+
+// ---- Below the drawing, and beside it
+
+/**
+ * Closes the route picked of several, above its legs: null for a flight of
+ * one, and for one of a file with others.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function routeClose(app, flight, plan) {
+  const route = routeOf(flight, plan);
+  return (
+    flight.routes.length > 1 &&
+    !app.state.example &&
+    isAlone(app, route) &&
+    link("close-route", "Close this route", () => closeRoute(app, route))
+  );
+}
+
+/**
+ * What the figures don't have in them, and what nobody has checked.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+function limitsWords(app, flight, plan) {
+  const { alternate } = routeOf(flight, plan);
+  const checks = isCounted(plan)
+    ? [
+        "Not counted: reserve, circuit",
+        alternate && [", alternate ", nb(alternate.id)],
+        ". Not checked: balance, terrain, airspace. SkyDemon's own figures decide.",
+      ]
+    : "Not checked: terrain, airspace.";
+  // A big screen has it at the button.
+  const others = app.room.big ? "" : forSimBrief(app, flight, plan);
+  return [checks, others && [h("br"), others]];
+}
+
+/**
+ * What to do about too much weight or too little fuel: the page changes
+ * neither.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+const changeWords = (flight, plan) =>
+  isOfSimBrief(flight, plan)
+    ? "Change people, cargo or fuel in SimBrief, then import the plan again."
+    : "Change people, baggage or fuel in SkyDemon, then open the route here again.";
+
+/**
+ * What comes next once what is picked was saved beside the way to SimBrief,
+ * "" where nothing was.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function afterSaving(app, flight, plan) {
+  const { skydemon } = app.flightState(flight.id);
+  const isSaved =
+    skydemon?.how === "saved" && samePicks(skydemon.picks, picksOf(plan));
+  return isSaved && !isOfSimBrief(flight, plan) && newInFile(plan).length > 0
+    ? `${openSaved(app)}.`
+    : "";
+}
+
+/**
+ * What else a pick is good for, "" where it is said already.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function hint(app, flight, plan) {
+  if (
+    !isCounted(plan) ||
+    isOfSimBrief(flight, plan) ||
+    newInFile(plan).length > 0 ||
+    isDone(app, flight, plan)
+  ) {
+    return "";
+  }
+  const names = /** @type {Partial<Record<Question, string>>} */ ({
+    altitude: "altitude",
+    power: "power",
+    aircraft: "aircraft",
+  });
+  const some = flight.questions.flatMap((question) => names[question] ?? []);
+  if (some.length === 0) {
+    return "";
+  }
+  const last = some.pop();
+  const list = some.length > 0 ? `${some.join(", ")} or ${last}` : last;
+  return `Pick another ${list}, and it can be saved here as a new file for SkyDemon.`;
+}
+
+// ---- What depends on the room
+
+/**
+ * Has the title in the largest of its two sizes that has room for it.
+ *
+ * @param {HTMLElement} head
+ */
+function fitTitle(head) {
+  const title = head.querySelector("h1");
+  if (!title) {
+    return;
+  }
+  title.classList.remove("less");
+  const line = parseFloat(getComputedStyle(title).lineHeight);
+  if (
+    title.offsetHeight > line * 1.5 ||
+    title.scrollWidth > title.clientWidth + 1
+  ) {
+    title.classList.add("less");
+  }
+}
+
+/**
+ * Has the words below the drawing follow its last line, which moves with
+ * the number of its choices, though the drawing's height doesn't.
+ *
+ * @param {HTMLElement} draw
+ * @param {HTMLElement} limits
+ */
+function followDrawing(draw, limits) {
+  limits.style.marginTop = "";
+  const foot = draw.querySelector(".fd-foot");
+  if (!foot) {
+    limits.style.marginTop = "8px";
+    return;
+  }
+  const room =
+    limits.getBoundingClientRect().top - foot.getBoundingClientRect().bottom;
+  limits.style.marginTop = `${Math.min(1, 3 - Math.round(room))}px`;
+}
+
+/** What starts below a small screen's bar rather than being cut by it. */
+const BLOCKS = [".log", ".side"];
+/** Of how much of one there is to see it stays, cut, px: a card's title. */
+const PEEK = 64;
+
+/**
+ * Has the bar at a small screen's foot leave no strip of a block, as long
+ * as the page isn't scrolled: such a block starts below it. One of which
+ * more is seen stays where it is, and shows that the page goes on.
+ *
+ * @param {App} app
+ * @param {HTMLElement} page
+ */
+function keepBlocksWhole({ room }, page) {
+  const bar = document.querySelector(".bar");
+  const blocks = BLOCKS.flatMap(
+    (name) =>
+      /** @type {HTMLElement | null} */ (page.querySelector(name)) ?? [],
+  );
+  if (room.big || !bar || window.scrollY > 8) {
+    return;
+  }
+  const line = bar.getBoundingClientRect().top;
+  for (const block of blocks) {
+    block.style.marginTop = "";
+    // Of the legs only their head: the table may well be cut.
+    const words = block.matches(".log") ? block.querySelector("h2") : block;
+    const { top, bottom } = (words ?? block).getBoundingClientRect();
+    if (top < line && top > line - PEEK && bottom > line - 6) {
+      const margin = parseFloat(getComputedStyle(block).marginTop);
+      const down = line + 14 - block.getBoundingClientRect().top;
+      block.style.marginTop = `${margin + down}px`;
+    }
+  }
+}

@@ -130,6 +130,13 @@ export interface Calls {
    */
   airports: { arg: None; answer: AirportsRead };
   /**
+   * Reads GeoNames' places, bytes in: places.bin.gz beside the page, 3 MB,
+   * which only a list with towns needs, or what is in it, which takes half
+   * the time. Then the towns near one have its name, so list, plan and
+   * choices answer anew. Problem: damaged.
+   */
+  towns: { arg: None; answer: Listing };
+  /**
    * An aircraft in SkyDemon beside the one of a SimBrief plan. Problem:
    * gone.
    */
@@ -250,7 +257,8 @@ export type PartialPicks = Partial<Picks>;
 export interface Problem {
   /**
    * - "empty": the file has nothing in it.
-   * - "too-large": more than max bytes.
+   * - "too-large": more than max bytes, or, where that is null, more
+   *   routes or points than any pilot's file has.
    * - "not-skydemon": no SkyDemon route or aircraft and no SimBrief plan.
    * - "damaged": of one of these, but it can't be read, see detail.
    * - "no-route": a SkyDemon file without a route of two points.
@@ -315,6 +323,11 @@ export interface Listing {
   trips: Trip[];
   /** The aircraft of the open files and the kept ones, each once. */
   aircraft: Aircraft[];
+  /**
+   * Whether a route has a town, and the names of towns aren't read yet:
+   * then load them for the call towns, once the drawing stands.
+   */
+  towns: boolean;
 }
 
 /** A file opened, see Calls.open. */
@@ -322,6 +335,13 @@ export interface Opened {
   file: OpenFile;
   /** Whether it was open before: show it, nothing is new. */
   again: boolean;
+  /**
+   * OpenFile.id of the version of it that was open before, null for none:
+   * an aircraft's of the same name and registration, or a route's of the
+   * same file name, where both have the same flight. It is closed, and this
+   * one is in its place: open it once more under another name to have both.
+   */
+  replaced: string | null;
   /** Everything open now, with this file. */
   list: Listing;
 }
@@ -375,8 +395,6 @@ export interface Aircraft {
   kept: "no" | "same" | "other";
   /** OpenFile.id it is of, null for one only kept. */
   file: string | null;
-  /** Whether it has a cruise to plan with: speeds and burns. */
-  flies: boolean;
   /** Whether it is one made of a SimBrief plan, see Starter. */
   simulatorOnly: boolean;
 }
@@ -414,8 +432,6 @@ export interface Airfield {
   coded: boolean;
   /** E.g. "Bonn-Hangelar", "" where not known. */
   name: string;
-  /** null until the airports are read, or for no airport of them. */
-  elevationFt: number | null;
 }
 
 /** A route, one of a flight's choices. */
@@ -429,9 +445,9 @@ export interface Route {
   source: "skydemon" | "simbrief";
   /**
    * What tells it from the flight's others: a point with a name it goes
-   * by, e.g. "SGB" for "via SGB", "" for one of a single leg, "direct",
-   * and null where its points have no names: then Choice.name is of the
-   * file's name.
+   * by, e.g. "SGB" for "via SGB", or a town, "" for one of a single leg,
+   * "direct", and null where its points have no names: then Choice.name is
+   * of the file's name.
    */
   via: string | null;
   /** Its length. */
@@ -511,6 +527,12 @@ export interface Flight {
   unknown: "missing" | "cruise" | null;
   /** The choices as planned: those of its first route. */
   planned: Picks;
+  /**
+   * Whether the route names a power its aircraft has neither by that name
+   * nor by the same percentage. planned.power is the aircraft's first one
+   * then, which nobody planned: no choice has plan.
+   */
+  otherPower: boolean;
   /**
    * The questions with two choices or more, in the order to show. Of a
    * flight that isn't known "aircraft" is one as soon as a single aircraft
@@ -629,6 +651,8 @@ export interface ChoicePoint {
   kind: PointKind;
   /** NM from the start, to a tenth as dist, the last one's equal to it. */
   nm: number;
+  /** NM of the leg to it, as Leg.nm, 0 for the start. */
+  leg: number;
 }
 
 /**
@@ -717,19 +741,18 @@ export interface Totals {
 /** A point, and the leg to it. */
 export interface PlanPoint {
   /**
-   * What to call it: an airport's code, a SimBrief plan's ident, else a
-   * short text of what is known, "Start", "End" or its number, from 1 for
-   * the first between them, as SkyDemon's files name no points. The first
-   * and the last are Flight.from and Flight.to where these are coded.
+   * What to call it: an airport's code, a SimBrief plan's ident, a town's
+   * name, else a short text of what is known, "Start", "End" or its
+   * number, from 1 for the first between them, as SkyDemon's files name no
+   * points. The first and the last are Flight.from and Flight.to where
+   * these are coded.
    */
   id: string;
-  /** Whether id is a real code or ident, rather than such a text. */
+  /** Whether id is a real code, ident or name, rather than such a text. */
   coded: boolean;
   kind: PointKind;
   /** In full, e.g. "Bonn-Hangelar", "" where not known. */
   name: string;
-  lat: number;
-  lon: number;
   /** The leg to it, null for the start. */
   leg: Leg | null;
   /**

@@ -37,7 +37,10 @@ it writes are checked by `make verify-format`. A change to
 the EFB app's page, its HTML, styles or texts, also needs
 `make screenshots` (with podman, or `CONTAINER_RUNTIME=docker`), which
 renders the images in `docs/images/efb` anew: commit those it changes,
-as CI fails on any difference.
+as CI fails on any difference. A change to
+[the planner's page](docs/development.md#the-planners-page), `web/`, or
+to what it is built of, also needs `make lint-js typecheck-js` and
+`make test-web`, with podman too.
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
 no dependencies; please keep it that way. CI also checks spelling with

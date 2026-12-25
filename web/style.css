@@ -1,0 +1,2944 @@
+/* The planner's page, small screens first: a phone, from 45em on an upright
+   tablet, from 64em on two columns without a bar, from 85em on a wide PC.
+   All widths are in em, so that a reader's large text gets the page of a
+   smaller screen. draw.css has the drawing, aircraft.css the aircraft page. */
+
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/Inter-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: Inter;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/Inter-Bold.woff2") format("woff2");
+}
+
+/* The colours: blue is the action, sky what is picked and the fuel, green
+   what was really done, amber what to look at. */
+:root {
+  color-scheme: dark;
+  --page: #1a1d24;
+  --ink: #fff;
+  --pale: #c3c9d4;
+  --dim: #a2aaba;
+  --outline: #8b95a6;
+  --idle: #606a7a;
+  --rule: #3a404c;
+  --card: #23262e;
+  --raised: #262a32;
+  /* A switch and its picked part, alike on the page, a card and the bar. */
+  --seg: rgb(255 255 255 / 8%);
+  --tab: rgb(255 255 255 / 17%);
+  --blue: #0078c0;
+  --blue-hover: #0a6cab;
+  --blue-press: #08568a;
+  --sky: #3aa0e0;
+  --picked: #1f4159;
+  --green: #30c060;
+  --amber: #ffc040;
+  --need: #3f3520;
+  --rest: #3b75a1;
+  --hover: rgb(255 255 255 / 5%);
+  --press: rgb(255 255 255 / 10%);
+  --focus: #fff;
+
+  /* What a weight is made of. */
+  --w1: #687284;
+  --w2: #7d8798;
+  --w3: #b5bdca;
+  --w4: #99a3b3;
+  --w5: #6e7889;
+
+  /* Six sizes and two weights, in rem: they follow the reader's own size. */
+  --t1: 2.25rem;
+  --t2: 1.75rem;
+  --t3: 1.125rem;
+  --t4: 1rem;
+  --t5: 0.875rem;
+  --t6: 0.8125rem;
+  --pad: 16px;
+
+  /* As high as the bar at the foot is, and a little more. */
+  --bar: 4.5rem;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --page: #fff;
+    --ink: #14181f;
+    --pale: #3d4654;
+    --dim: #586171;
+    --outline: #7b8595;
+    --idle: #8b95a3;
+    --rule: #dce0e6;
+    --card: #f4f6f8;
+    --raised: #f7f8fa;
+    --seg: #e4e8ed;
+    --tab: #fff;
+    --sky: #1a74b2;
+    --picked: #d8ecf9;
+    --green: #15803d;
+    --amber: #b86e00;
+    --need: #fff1cc;
+    --rest: #5b92bb;
+    --hover: rgb(20 24 31 / 4.5%);
+    --press: rgb(20 24 31 / 8%);
+    --focus: #14181f;
+    --w1: #878f9d;
+    --w2: #6b7584;
+    --w3: #3f4855;
+    --w4: #59626f;
+    --w5: #7d8694;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  background: var(--page);
+  color: var(--ink);
+  font-family: Inter, system-ui, sans-serif;
+  line-height: 1.4;
+  /* What the keys focus stays clear of the bar at the foot. */
+  scroll-padding-bottom: var(--bar);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: flex;
+  overflow-x: hidden;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  /* No last line of a word alone. */
+  text-wrap: pretty;
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: var(--t3);
+  letter-spacing: -0.01em;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+small {
+  font-size: inherit;
+}
+
+:focus-visible {
+  border-radius: 8px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Only where the page starts, see focusTitle: nothing to press. */
+h1:focus {
+  outline: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---- Words */
+
+/* A name keeps the direction of its own letters to itself, or a Hebrew one
+   would take the first digit of what follows along. */
+.nb {
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+/* A long one may be wider than a phone, see nb in page/parts.js. */
+.nb.own {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* For a screen reader only. */
+.sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.lead {
+  color: var(--pale);
+}
+
+.fine {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.fine.look {
+  color: var(--ink);
+}
+
+/* What only a larger screen, or only a smaller one, has room for: see the
+   widths below. */
+.mn,
+.far,
+.mid,
+.src,
+.sl,
+.mins {
+  display: none;
+}
+
+/* Amber says look, an open dot only tells. */
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 0.06em;
+}
+
+.dot.amber {
+  background: var(--amber);
+}
+
+.dot.open {
+  border: 2px solid var(--outline);
+}
+
+.ok {
+  flex: none;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Buttons and links */
+
+.btn {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 5px 12px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  color: inherit;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+}
+
+.btn small {
+  color: var(--pale);
+  font-size: var(--t6);
+  font-weight: 400;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.btn.main {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
+.btn.main small {
+  color: #fff;
+}
+
+.btn.save {
+  flex: none;
+  padding: 5px 14px;
+  white-space: nowrap;
+}
+
+.btn .ok {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--pale);
+  font-size: var(--t5);
+  text-align: left;
+  text-decoration: none;
+}
+
+.link span {
+  text-decoration: underline;
+  text-decoration-color: var(--idle);
+  text-underline-offset: 4px;
+}
+
+/* A part of a link's text is underlined with it, not once more. */
+.link span span {
+  text-decoration: none;
+}
+
+/* A finger leaves what it only touched hovered: the mouse alone. */
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--hover);
+  }
+
+  .btn.main:hover {
+    border-color: var(--blue-hover);
+    background: var(--blue-hover);
+  }
+
+  .link:hover,
+  .tab:hover {
+    color: var(--ink);
+  }
+
+  .link:hover span {
+    text-decoration-color: currentcolor;
+  }
+}
+
+/* What is pressed says so at once: the browser's own sign of it is off. */
+.btn:active {
+  background: var(--press);
+}
+
+.btn.main:active {
+  border-color: var(--blue-press);
+  background: var(--blue-press);
+}
+
+.link:active,
+.tab:active {
+  color: var(--ink);
+}
+
+.link:active span {
+  text-decoration-color: currentcolor;
+}
+
+/* ---- The frame */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 0 var(--pad);
+  padding-top: env(safe-area-inset-top);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.within .brand,
+.top .tabs,
+.top .wide {
+  display: none;
+}
+
+.from {
+  color: var(--dim);
+  font-size: var(--t5);
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  padding: 0 var(--pad) 32px;
+}
+
+.bar {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  padding: 7px var(--pad) calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: var(--raised);
+}
+
+:root:has(.bar .btn) {
+  --bar: 7.75rem;
+}
+
+:root:has(.bar .done) {
+  --bar: 13rem;
+}
+
+/* What the bar holds is never below it. */
+.bar * {
+  scroll-margin-bottom: calc(var(--bar) * -1);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.acts:empty {
+  display: none;
+}
+
+/* The shape of the drawing's switch, see .fd-questions in draw.css: the
+   frame belongs to the tab, 44 px for a finger. */
+.tabs {
+  display: flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--seg);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border-radius: 8px;
+  color: var(--pale);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.tab::before {
+  position: absolute;
+  inset: -2px;
+  content: "";
+}
+
+.tab[aria-current] {
+  background: var(--tab);
+  color: var(--ink);
+}
+
+/* What was done, in the place of its button. */
+.done {
+  flex: 1 0 100%;
+  font-size: var(--t5);
+  line-height: 1.36;
+}
+
+.done p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.done .next {
+  display: block;
+  color: var(--pale);
+}
+
+.done .file {
+  display: inline-block;
+  color: var(--ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.done .again {
+  justify-content: flex-end;
+  margin: -13px 0 -13px auto;
+}
+
+/* Two things to do fit beside each other: the route is above anyway. */
+.acts:has(.quiet) .btn {
+  padding: 5px 4px;
+  font-size: var(--t5);
+}
+
+.acts:has(.quiet) .who,
+.acts:has(.quiet) .ac {
+  display: none;
+}
+
+/* What went wrong, and what the page waits for. */
+.heard:empty {
+  display: none;
+}
+
+.notice {
+  margin: 4px 0 12px;
+  padding: 12px 14px 2px;
+  border-radius: 10px;
+  background: var(--need);
+}
+
+.notice p,
+.need p,
+.notes p,
+.said p {
+  display: flex;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.notice .dot,
+.need .dot,
+.notes .dot,
+.said .dot {
+  margin-top: 0.42em;
+}
+
+.notice p.then,
+.said p.then {
+  display: block;
+  padding-left: 17px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding-left: 17px;
+}
+
+.notice:not(:has(.amber)) {
+  background: var(--card);
+}
+
+.busy,
+.opening {
+  padding: 8px 0;
+  color: var(--pale);
+  overflow-wrap: anywhere;
+}
+
+/* See index.html: an address of a page inside shows its line instead of
+   the start page, which app.js then draws over. */
+.opening:not(:target),
+.opening:target ~ .start {
+  display: none;
+}
+
+.drop {
+  position: fixed;
+  z-index: 20;
+  inset: 14px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 3px dashed var(--sky);
+  border-radius: 18px;
+  background: var(--page);
+  font-size: var(--t2);
+  font-weight: 700;
+  opacity: 0.96;
+  pointer-events: none;
+}
+
+.drop.on {
+  display: flex;
+}
+
+/* A second tap isn't for what came under the finger, see settleTaps. */
+.settling .bar > *,
+.settling .sheet > *,
+.settling .ask > * {
+  pointer-events: none;
+}
+
+/* A sheet over the page: at the foot of a small screen, else in the
+   middle. */
+.sheet {
+  --page: var(--raised);
+  width: 100%;
+  max-width: 35rem;
+  max-height: 94vh;
+  max-height: 94dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.sheet:focus {
+  outline: 0;
+}
+
+/* Not every browser hands a variable on to a backdrop. */
+.sheet::backdrop {
+  background: rgb(10 12 16 / 72%);
+}
+
+@media (prefers-color-scheme: light) {
+  .sheet::backdrop {
+    background: rgb(20 24 31 / 45%);
+  }
+}
+
+.sheet .panel {
+  padding: 20px 16px calc(18px + env(safe-area-inset-bottom));
+}
+
+.sheet .x {
+  position: absolute;
+  z-index: 1;
+  top: 9px;
+  right: 16px;
+  justify-content: flex-end;
+}
+
+.sheet h2 {
+  padding-right: 4rem;
+}
+
+.panel .lead {
+  margin: 6px 0 14px;
+  font-size: var(--t5);
+}
+
+.panel .btn {
+  width: 100%;
+  min-height: 52px;
+}
+
+.panel .done {
+  margin: 12px 0;
+}
+
+.panel .fine {
+  margin-top: 12px;
+}
+
+.link.save {
+  justify-content: center;
+  width: 100%;
+}
+
+/* ---- The start page */
+
+.start {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.start h1 {
+  margin-top: 4px;
+  font-size: var(--t1);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.start .lead {
+  margin-top: 8px;
+}
+
+.do {
+  display: grid;
+  gap: 8px;
+}
+
+.do .btn {
+  width: 100%;
+  min-height: 52px;
+}
+
+.priv,
+.about {
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+/* A sentence, and its links in a line of their own. */
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+  margin-top: 0;
+}
+
+.about::before {
+  content: "";
+  flex-basis: 100%;
+  order: 1;
+}
+
+.about a {
+  order: 1;
+  padding: 6px 0;
+  color: var(--pale);
+  text-decoration-color: var(--idle);
+  text-underline-offset: 3px;
+}
+
+.by-finger {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .by-mouse {
+    display: none;
+  }
+
+  .by-finger {
+    display: inline;
+  }
+}
+
+noscript p {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--need);
+}
+
+@media (scripting: none) {
+  .do,
+  .demo,
+  .opening,
+  .first-late {
+    display: none;
+  }
+
+  .opening:target ~ .start {
+    display: flex;
+  }
+}
+
+/* Only once it takes long, without a script, as those may be what fails.
+   app.js takes it away. */
+.first-late {
+  visibility: hidden;
+  overflow: hidden;
+  height: 0;
+  color: var(--ink);
+  animation: first-late 0s 10s forwards;
+}
+
+@keyframes first-late {
+  to {
+    visibility: visible;
+    height: auto;
+    margin-top: 12px;
+  }
+}
+
+.demo {
+  margin: 4px calc(var(--pad) * -1) 0;
+  padding: 4px 16px 14px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.demo .fd {
+  --fd-page: var(--card);
+}
+
+@media (prefers-color-scheme: light) {
+  .demo .fd {
+    --fd-key: #fff;
+  }
+}
+
+.cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 44px;
+}
+
+.cap h2 {
+  color: var(--pale);
+  font-size: var(--t5);
+  font-weight: 400;
+}
+
+.cap h2 .nb {
+  color: var(--ink);
+  font-size: var(--t3);
+  font-weight: 700;
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: 5.5rem 7.5rem 1fr;
+  min-height: 3.3rem;
+  margin: 2px 0 14px;
+}
+
+/* As high as the drawing will be, so that nothing jumps: measured, for
+   its narrow, its usual and its wide form. The wide one has rows, higher
+   for a finger. */
+.demo .draw:empty {
+  height: 30.5rem;
+}
+
+@media (min-width: 22em) {
+  .demo .draw:empty {
+    height: 24.625rem;
+  }
+}
+
+@media (min-width: 51em) and (max-width: 63.99em), (min-width: 80em) {
+  .demo .draw:empty {
+    height: 32.75rem;
+  }
+}
+
+@media (min-width: 80em) and (max-width: 87.99em) and (pointer: coarse) {
+  .demo .draw:empty {
+    height: 24.625rem;
+  }
+}
+
+@media (min-width: 51em) and (max-width: 63.99em) and (pointer: coarse),
+  (min-width: 88em) and (pointer: coarse) {
+  .demo .draw:empty {
+    height: 38rem;
+  }
+}
+
+.now {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.now li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.now li:first-child {
+  border-top: 0;
+}
+
+.now .flight {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  padding: 7px 0;
+}
+
+.now li .link {
+  justify-content: flex-end;
+}
+
+.now .flight:hover b,
+.now .flight:active b {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.now .flight b,
+.now .flight span {
+  display: block;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.now .flight span {
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+/* The import's form, in the place of its button or in a sheet. */
+.ask {
+  --page: var(--card);
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--card);
+  scroll-margin-bottom: 16px;
+}
+
+.panel .ask {
+  --page: var(--raised);
+  padding: 12px 0 0;
+  background: none;
+}
+
+.said {
+  margin-bottom: 4px;
+}
+
+.ask input[type="text"] {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--page);
+}
+
+.ask .chk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.ask .chk input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--blue);
+}
+
+/* ---- The head of a page: which flight, and its answers */
+
+.route {
+  font-size: var(--t1);
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+
+.route.less {
+  font-size: var(--t2);
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.name h1 {
+  min-width: 0;
+}
+
+/* No taller than the line it stands in: the page below stays as it comes. */
+.name .link,
+.craft .link,
+.over .link {
+  margin: -13px 0;
+}
+
+/* Its place is kept. */
+.unseen {
+  visibility: hidden;
+}
+
+/* A headline, and what to do with what is below it. */
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+
+.only {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  font-size: var(--t6);
+}
+
+/* One line, whatever is picked: the drawing below begins at one height. */
+.facts {
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--pale);
+  font-size: var(--t5);
+  line-height: 1.43;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts .its {
+  display: block;
+  white-space: normal;
+}
+
+/* On a phone, where the title has no room beside it. */
+.facts .only {
+  margin-right: 4px;
+  padding-block: 0;
+  color: var(--ink);
+}
+
+.craft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  line-height: 1.5;
+}
+
+.craft p {
+  flex: 1 1 60%;
+  overflow-wrap: anywhere;
+}
+
+.craft .other {
+  flex: 0 0 100%;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.craft .other .link {
+  font-size: inherit;
+}
+
+.need {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--need);
+}
+
+/* The aircraft of this device, one of which will do too. */
+.need .or {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin: 4px 0 -8px calc(0.5rem + 9px);
+}
+
+/* A choice of one: a flight, an aircraft. */
+.leg,
+.chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--idle);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.leg input,
+.chip input {
+  position: absolute;
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .leg:hover,
+  .chip:hover {
+    border-color: var(--outline);
+    background: var(--hover);
+  }
+}
+
+.leg:active,
+.chip:active {
+  background: var(--press);
+}
+
+.leg:has(:checked),
+.chip:has(:checked) {
+  border-color: var(--sky);
+  background: var(--picked);
+  color: var(--ink);
+}
+
+.chip:has(:checked) {
+  box-shadow: inset 0 0 0 0.5px var(--sky);
+}
+
+.leg:has(:focus-visible),
+.chip:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.trip {
+  margin-top: 8px;
+}
+
+.trip .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Too many flights for two rows: one that scrolls to its sides, and fades
+   out where there is more, below the button to it. The room around it is
+   for the ring of the focus, which it would cut. */
+.flights {
+  position: relative;
+  display: flow-root;
+  min-width: 0;
+}
+
+.onward {
+  display: none;
+}
+
+.row .chips {
+  --before: 0px;
+  --after: 0px;
+  --fade: linear-gradient(
+    to right,
+    transparent var(--before),
+    #000 calc(var(--before) * 1.6),
+    #000 calc(100% - var(--after) * 1.6),
+    transparent calc(100% - var(--after))
+  );
+
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin: -6px;
+  padding: 6px;
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+  scrollbar-width: none;
+}
+
+.row .chips::-webkit-scrollbar {
+  display: none;
+}
+
+.row.before .chips {
+  --before: 40px;
+}
+
+.row.after .chips {
+  --after: 40px;
+}
+
+/* No wider than is seen between the two buttons. */
+.row .leg {
+  flex: none;
+  max-width: calc(100% - 100px);
+}
+
+.row.after .onward:not(.back),
+.row.before .back {
+  position: absolute;
+  top: 0;
+  right: -10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.row.before .back {
+  right: auto;
+  left: -10px;
+  transform: scaleX(-1);
+}
+
+.onward svg {
+  fill: none;
+  stroke: var(--pale);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.onward:hover svg {
+  stroke: var(--ink);
+}
+
+.leg {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 12px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.leg > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nr {
+  margin-right: 4px;
+}
+
+.both {
+  margin-top: 6px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+/* A phone has it behind "Open another", with all that is open. */
+.shut {
+  display: none;
+}
+
+.kept {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.panel .kept {
+  grid-template-columns: 1fr;
+  margin: 14px 0;
+}
+
+.chip {
+  gap: 14px;
+  min-height: 56px;
+  padding: 7px 12px;
+}
+
+.what {
+  min-width: 0;
+}
+
+.what b,
+.what span {
+  display: block;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.what span {
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.what.one {
+  margin: 14px 0;
+}
+
+/* The three answers in fixed columns, so that they don't move. */
+.nums {
+  display: grid;
+  grid-template-columns: 5.5rem 7.5rem 1fr;
+  margin-top: 12px;
+}
+
+.nums:empty {
+  display: none;
+}
+
+.num {
+  display: grid;
+  align-content: start;
+}
+
+.num .l {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.v {
+  font-size: var(--t2);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.v small,
+.v i {
+  color: var(--pale);
+  font-size: var(--t4);
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.v i {
+  color: var(--dim);
+}
+
+.num .s {
+  color: var(--pale);
+  font-size: var(--t6);
+  white-space: nowrap;
+}
+
+.notes {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+/* In the line of the last one, with room for a finger around it. */
+.notes .link {
+  margin: -13px 0 -13px 3px;
+  font-size: inherit;
+}
+
+/* ---- The drawing, and what it doesn't say */
+
+.hero {
+  position: relative;
+  margin-top: 12px;
+}
+
+/* As wide as the drawing and as high as the reader's text: its size alone
+   says when the page is to be fitted anew. */
+.ruler {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1rem;
+  visibility: hidden;
+}
+
+/* The box above says what is missing, so the drawing needn't. Its line stays
+   free for the place it reads out. */
+.plan .fd-unknown {
+  margin-top: -12px;
+}
+
+.plan .fd-unknown .fd-say {
+  display: none;
+}
+
+.limits {
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+/* ---- The legs: a strip with the drawing's symbols */
+
+.log {
+  margin-top: 32px;
+}
+
+.ic {
+  display: block;
+  overflow: visible;
+}
+
+.ic * {
+  fill: var(--page);
+  stroke: var(--ink);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.ic .fd-full {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.legs {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+.legs th {
+  width: 11%;
+  padding: 4px 0;
+  color: var(--dim);
+  font-size: var(--t6);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.legs th:first-child {
+  width: 36%;
+  padding-left: 28px;
+  text-align: left;
+}
+
+.legs th:nth-child(2) {
+  width: 15%;
+}
+
+.legs th:nth-child(3) {
+  width: 12%;
+}
+
+.legs th:nth-child(6) {
+  width: 15%;
+}
+
+.legs td {
+  position: relative;
+  padding: 6px 0;
+  line-height: 1.25;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.legs td:first-child {
+  padding-left: 28px;
+  font-variant-numeric: normal;
+  text-align: left;
+}
+
+.legs td > b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.legs td > span {
+  display: block;
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.35;
+}
+
+/* A long name goes on below the figures of its line, unless there is
+   something, too. */
+.legs td:first-child > span {
+  overflow: hidden;
+  width: max-content;
+  max-width: 300%;
+  text-overflow: ellipsis;
+}
+
+.legs .late td:first-child > span {
+  max-width: 100%;
+}
+
+.legs .ic {
+  position: absolute;
+  z-index: 1;
+  top: calc(0.625em - 3px);
+  left: 1px;
+}
+
+/* From symbol to symbol. */
+.legs td:first-child::after {
+  position: absolute;
+  top: calc(16px + 0.625em);
+  bottom: calc(3px - 0.625em);
+  left: 9.25px;
+  width: 1.5px;
+  background: var(--idle);
+  content: "";
+}
+
+.legs .end td:first-child::after {
+  display: none;
+}
+
+.legs td::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--rule);
+  content: "";
+}
+
+.legs td:first-child::before {
+  left: 28px;
+}
+
+.legs.full td:last-child {
+  font-weight: 700;
+}
+
+.legs tbody tr {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .legs tbody tr:hover {
+    background: var(--hover);
+  }
+}
+
+.legs tbody tr.on {
+  background: var(--picked);
+}
+
+.legs tr.on .ic {
+  --page: var(--picked);
+}
+
+/* ---- The cards: fuel and weight */
+
+.side {
+  margin-top: 28px;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  --page: var(--card);
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--card);
+}
+
+/* First on a phone, where one is below the other. */
+.oil {
+  order: -1;
+}
+
+.gauge {
+  position: relative;
+  margin: 12px 0 calc(10px + 1.125rem);
+}
+
+.gauge.bare {
+  margin-bottom: 12px;
+}
+
+.segs {
+  display: flex;
+  overflow: hidden;
+  height: 16px;
+  border-radius: 4px;
+}
+
+/* The gap is of the part behind it, so that all end where they should. */
+.segs i {
+  display: block;
+  height: 100%;
+}
+
+.segs i + i {
+  border-left: 1px solid var(--page);
+}
+
+.gauge.w .segs {
+  background: var(--hover);
+}
+
+.gauge > i {
+  position: absolute;
+  top: 16px;
+  width: 1px;
+  height: 5px;
+  background: var(--outline);
+}
+
+.gauge em {
+  position: absolute;
+  top: 5px;
+  left: 0;
+  color: var(--dim);
+  font-size: var(--t6);
+  font-style: normal;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.gauge > .max {
+  top: -3px;
+  width: 2px;
+  height: 24px;
+  margin-left: -2px;
+  background: var(--ink);
+}
+
+.gauge .max em {
+  top: 23px;
+  right: 0;
+  left: auto;
+  color: var(--pale);
+  transform: none;
+}
+
+/* SimBrief's maximum beside SkyDemon's, its words a line lower. */
+.gauge.both {
+  margin: 12px 0 calc(14px + 2.25rem);
+}
+
+.gauge > .max.sim {
+  height: calc(42px + 1.25rem);
+  background: var(--amber);
+}
+
+.gauge .max.sim em {
+  top: calc(23px + 1.25rem);
+  right: 9px;
+  color: var(--ink);
+}
+
+.max.sim .badge {
+  margin-left: 4px;
+  font-size: var(--t6);
+}
+
+.lack,
+.gauge > i.lack {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--amber) 0 3px,
+    var(--page) 3px 6px
+  );
+}
+
+.gauge > i.lack {
+  top: 0;
+  height: 16px;
+}
+
+.used {
+  background: var(--sky);
+}
+
+.rest {
+  background: var(--rest);
+}
+
+.taxi {
+  background: var(--w4);
+}
+
+.mixed {
+  background: linear-gradient(90deg, var(--rest) 50%, var(--sky) 50%);
+}
+
+.w1 {
+  background: var(--w1);
+}
+
+.w2 {
+  background: var(--w2);
+}
+
+.w3 {
+  background: var(--w3);
+}
+
+.w4 {
+  background: var(--w4);
+}
+
+.w5 {
+  background: var(--w5);
+}
+
+.key {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 8px;
+  border-radius: 2px;
+}
+
+.rows {
+  font-variant-numeric: tabular-nums;
+}
+
+.rows li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 0 12px;
+  line-height: 1.75;
+}
+
+.rows.three li {
+  grid-template-columns: 1fr auto 4rem;
+}
+
+.rows li > :first-child {
+  overflow-wrap: anywhere;
+}
+
+.rows li > :nth-child(n + 2) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rows li > :nth-child(3) {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.rows .sum {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid var(--outline);
+  font-weight: 700;
+}
+
+.rows .sum > :nth-child(3) {
+  font-weight: 400;
+}
+
+.rows .soft {
+  color: var(--pale);
+}
+
+.rows .dot {
+  margin: 0 9px 0 1px;
+}
+
+.rows ~ .fine {
+  margin-top: 8px;
+}
+
+/* ---- A phone whose browser leaves little height, see watchHeight: the
+   tabs and the buttons in one row, so that the drawing stays free */
+@media (min-width: 17.01em) {
+  .low.at-plan .bar:not(:has(.done, [data-do="craft-file"])) {
+    display: flex;
+    align-items: center;
+  }
+
+  .low.at-plan .bar:not(:has(.done, [data-do="craft-file"])) .acts {
+    flex: 1;
+    flex-wrap: nowrap;
+    order: 1;
+  }
+
+  .low.at-plan .bar:not(:has(.done, [data-do="craft-file"])) .tabs {
+    flex: 0 0 8.25rem;
+  }
+
+  .low.at-plan .acts .btn {
+    padding: 5px 6px;
+    font-size: var(--t5);
+  }
+
+  .low .bar .tab {
+    font-size: var(--t5);
+  }
+
+  .low .acts:has(.save) .who {
+    display: none;
+  }
+
+  .low.at-plan .acts .quiet {
+    flex: 0 0 4.5rem;
+  }
+
+  .low.at-plan .acts .quiet:has(.sl) {
+    flex-basis: 5.25rem;
+  }
+
+  .low.at-plan .acts [data-do="craft-file"] ~ .quiet {
+    flex: 1;
+  }
+
+  /* Where a saved file is, as wide as the button was before. */
+  .low.at-plan .acts .quiet:has(.ok) {
+    flex-basis: 4.5rem;
+    padding-inline: 2px;
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  .low.at-plan .acts .quiet .fl,
+  .low.at-plan .acts .save .fl,
+  .low.at-plan .acts .quiet:has(.ok) small {
+    display: none;
+  }
+
+  .low.at-plan .acts .quiet .sl {
+    display: inline;
+  }
+}
+
+/* An altitude and an aircraft in one line, where there is room. */
+@media (min-width: 26.8em) {
+  .low.at-plan .acts .quiet:has(small .nb ~ .nb) {
+    flex-basis: auto;
+  }
+}
+
+@media (min-width: 17.01em) and (max-width: 23.7em) {
+  .low .acts .who {
+    display: none;
+  }
+
+  .low.at-plan .bar:has(.btn + .btn):not(:has(.done, [data-do="craft-file"])) {
+    gap: 8px;
+  }
+
+  .low.at-plan
+    .bar:has(.btn + .btn):not(:has(.done, [data-do="craft-file"]))
+    .tabs {
+    flex: none;
+  }
+
+  .low.at-plan
+    .bar:has(.btn + .btn):not(:has(.done, [data-do="craft-file"]))
+    .tab {
+    flex: none;
+    padding: 0 7px;
+  }
+
+  .low.at-plan .acts .btn + .btn {
+    padding: 5px 7px;
+  }
+
+  .low.at-plan .acts:not(:has(.done)) .btn.main:has(+ .btn) {
+    padding: 5px 2px;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 17.01em) and (max-width: 22.4em) {
+  .low.at-plan .bar.bar:has(.btn + .btn) {
+    display: grid;
+  }
+
+  .low.at-plan .bar.bar:has(.btn + .btn) .acts {
+    order: 0;
+  }
+
+  .low.at-plan .bar.bar:has(.btn + .btn) .tabs {
+    flex: none;
+  }
+
+  .low.at-plan .bar.bar:has(.btn + .btn) .tab {
+    flex: 1;
+  }
+
+  .low.at-plan .acts .btn + .btn.quiet {
+    flex: 1 1 0;
+  }
+}
+
+/* ---- An upright tablet: one row for the bar, the answers beside the name */
+@media (min-width: 45em) {
+  :root {
+    --t1: 2.75rem;
+    --t3: 1.25rem;
+    --pad: 32px;
+  }
+
+  :root:has(.bar .btn) {
+    --bar: 4.5rem;
+  }
+
+  :root:has(.bar .done) {
+    --bar: 7.25rem;
+  }
+
+  .notice {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 12px 16px 12px 14px;
+  }
+
+  .notice > p {
+    grid-column: 1;
+  }
+
+  .notice .ways {
+    grid-row: 1 / span 9;
+    grid-column: 2;
+    align-self: center;
+    margin: -8px 0;
+  }
+
+  .head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0 24px;
+  }
+
+  .head > * {
+    grid-column: 1 / -1;
+  }
+
+  .head .name,
+  .head .facts,
+  .head .craft {
+    grid-column: 1;
+  }
+
+  .head .name,
+  .head .craft {
+    justify-content: flex-start;
+  }
+
+  .head .craft p:not(.other) {
+    flex: 0 1 auto;
+    max-width: calc(100% - 5.5rem);
+  }
+
+  .head .nums {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+    align-self: end;
+  }
+
+  .nums {
+    grid-template-columns: repeat(3, auto);
+    margin: 0;
+  }
+
+  .mins {
+    display: inline;
+  }
+
+  .nums .num {
+    padding-right: 24px;
+  }
+
+  .nums .num:last-child {
+    padding-right: 0;
+  }
+
+  .trip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+  }
+
+  .leg {
+    flex: none;
+  }
+
+  .row {
+    flex: 1 1 100%;
+  }
+
+  .both {
+    margin-top: 0;
+    font-size: var(--t5);
+  }
+
+  .shut {
+    display: inline-flex;
+  }
+
+  .hero {
+    margin-top: 20px;
+  }
+
+  .limits {
+    text-wrap: balance;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .card {
+    padding: 20px;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-height: 65px;
+  }
+
+  .bar .tabs {
+    flex: 0 0 12.5rem;
+    order: -1;
+  }
+
+  .bar .acts {
+    flex: 1;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .bar .btn {
+    flex: 0 1 auto;
+    padding: 5px 16px;
+  }
+
+  .bar .btn.main {
+    flex: 0 1 18.75rem;
+  }
+
+  .bar .btn:not(.main) {
+    flex-shrink: 0;
+  }
+
+  .bar .done {
+    flex: 1;
+    margin-right: 16px;
+    font-size: var(--t6);
+  }
+
+  .bar .done ~ .btn {
+    flex: 0 0 auto;
+  }
+
+  .bar .done ~ .btn small {
+    display: none;
+  }
+
+  .bar .done ~ .btn.quiet small {
+    display: block;
+  }
+
+  .long {
+    display: none;
+  }
+
+  .mid {
+    display: inline;
+  }
+
+  .done .mid {
+    color: var(--pale);
+  }
+
+  .acts:has(.quiet) .btn {
+    padding: 5px 16px;
+    font-size: var(--t4);
+  }
+
+  .acts:has(.quiet) .who,
+  .acts:has(.quiet) .ac {
+    display: inline;
+  }
+
+  .start {
+    gap: 24px;
+    padding-top: 24px;
+  }
+
+  .demo,
+  .now {
+    margin: 0;
+    padding: 12px 28px 20px;
+  }
+
+  .demo .fd {
+    margin-top: 8px;
+  }
+
+  .do {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .trio {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* An upright tablet has no room for a trip's flights, their sum and what
+   closes one in a line: the sum goes below, unless the flights have a line
+   of their own. */
+@media (min-width: 45em) and (max-width: 63.99em) {
+  .flights:not(.row) ~ .both:has(~ .shut) {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
+/* A narrow tablet has no room for what was done beside the buttons with
+   what they are about, and the narrowest beside none. With less between the
+   answers the way back to the plan stands beside the aircraft. */
+@media (min-width: 45em) and (max-width: 50em) {
+  .head {
+    column-gap: 16px;
+  }
+
+  .nums .num:not(:last-child) {
+    padding-right: 18px;
+  }
+
+  .acts:has(.quiet) .who,
+  .craft:has([data-do="undo"]) .model {
+    display: none;
+  }
+
+  .bar:has(.done) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .bar .acts:has(.done) {
+    display: contents;
+  }
+
+  .bar:has(.done) .tabs {
+    margin-right: auto;
+  }
+
+  .bar .done {
+    flex: 1 0 100%;
+    order: -2;
+    margin-right: 0;
+  }
+}
+
+@media (min-width: 50.01em) and (max-width: 56em) {
+  .bar:has(.done):has(.quiet, [data-do="craft-file"]) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .bar .acts:has(.done):has(.quiet, [data-do="craft-file"]) {
+    display: contents;
+  }
+
+  .bar:has(.done):has(.quiet, [data-do="craft-file"]) .tabs {
+    margin-right: auto;
+  }
+
+  .bar:has(.quiet, [data-do="craft-file"]) .done {
+    flex: 1 0 100%;
+    order: -2;
+    margin-right: 0;
+  }
+}
+
+/* ---- A big screen: left the drawing and the legs, right what goes with
+   them, and no bar */
+@media (min-width: 64em) {
+  :root {
+    --side: 16.75rem;
+    --gap: 28px;
+    --num: 9.25rem;
+  }
+
+  .from,
+  .bar,
+  .within .way {
+    display: none;
+  }
+
+  .long {
+    display: inline;
+  }
+
+  .mid {
+    display: none;
+  }
+
+  .src {
+    display: block;
+    padding-bottom: 2px;
+    color: var(--dim);
+    font-size: var(--t5);
+  }
+
+  .top,
+  main {
+    width: 100%;
+    max-width: 1560px;
+    margin: 0 auto;
+  }
+
+  .top {
+    justify-content: flex-start;
+    gap: 24px;
+    padding: 14px var(--pad) 0;
+  }
+
+  .within .brand {
+    display: flex;
+  }
+
+  .top .tabs {
+    display: flex;
+    width: 14.5rem;
+  }
+
+  .top .way {
+    margin-left: auto;
+  }
+
+  .within .wide {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .top .wide .btn {
+    flex: none;
+    min-height: 44px;
+    padding: 4px 16px;
+    font-size: var(--t5);
+    font-weight: 400;
+  }
+
+  main {
+    padding-top: 20px;
+    padding-bottom: 48px;
+  }
+
+  .plan {
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    grid-template-columns: minmax(0, 1fr) var(--side);
+    column-gap: var(--gap);
+  }
+
+  .plan .hero {
+    grid-area: 2 / 1;
+  }
+
+  .plan .log {
+    grid-area: 3 / 1;
+  }
+
+  .plan .side {
+    grid-area: 2 / 2 / 4 / 3;
+    margin-top: 24px;
+  }
+
+  .head {
+    grid-column: 1 / -1;
+    grid-template-columns:
+      minmax(0, 1fr) var(--num) calc(var(--num) + var(--gap))
+      var(--side);
+    align-items: baseline;
+    gap: 0;
+  }
+
+  .head .src {
+    grid-area: 1 / 1;
+  }
+
+  .head .name {
+    grid-area: 2 / 1;
+    padding-right: 24px;
+  }
+
+  .head .facts {
+    grid-area: 3 / 1;
+    margin-top: 6px;
+  }
+
+  .head .craft {
+    grid-area: 4 / 1 / 5 / -1;
+    justify-content: flex-start;
+    margin-top: 2px;
+    font-size: var(--t5);
+  }
+
+  .craft .other {
+    flex: none;
+  }
+
+  .head:has(.trip) ~ .hero,
+  .head:has(.trip) ~ .side {
+    margin-top: 16px;
+  }
+
+  /* Each answer above the column it belongs to. */
+  .nums,
+  .nums .num {
+    display: contents;
+  }
+
+  .nums .l {
+    grid-row: 1;
+    font-size: var(--t5);
+  }
+
+  .nums .v {
+    grid-row: 2;
+  }
+
+  .nums .s {
+    grid-row: 3;
+    font-size: var(--t5);
+    line-height: 1.43;
+  }
+
+  .nums .num:nth-child(1) > * {
+    grid-column: 2;
+  }
+
+  .nums .num:nth-child(2) > * {
+    grid-column: 3;
+  }
+
+  .nums .num:nth-child(3) > * {
+    grid-column: 4;
+  }
+
+  /* Beside a long title, which may have two lines, they stay together. */
+  .head:has(.less) .nums .num {
+    display: grid;
+    grid-row: 1 / span 3;
+    grid-column: 2;
+  }
+
+  .head:has(.less) .nums .num:nth-child(2) {
+    grid-column: 3;
+  }
+
+  .head:has(.less) .nums .num:nth-child(3) {
+    grid-column: 4;
+  }
+
+  .head:has(.less) .nums .num > * {
+    grid-column: 1;
+  }
+
+  /* Level with such a title of one line, and the line below it. */
+  .head:has(.less) .nums .v {
+    margin-top: 2px;
+  }
+
+  .head:has(.less) .nums .s {
+    margin-top: 6px;
+  }
+
+  .notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 32px;
+    margin-top: 8px;
+    font-size: var(--t5);
+  }
+
+  .need {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 14px 16px;
+  }
+
+  .need .btn {
+    flex: none;
+    width: calc(var(--side) - 16px);
+    margin-left: auto;
+  }
+
+  .hero {
+    margin-top: 24px;
+  }
+
+  .log {
+    margin-top: 28px;
+  }
+
+  .legs th:first-child {
+    width: 40%;
+  }
+
+  .legs th:nth-child(6) {
+    width: 11%;
+  }
+
+  .side .btn {
+    width: 100%;
+    min-height: 56px;
+  }
+
+  .go .done {
+    margin-bottom: 8px;
+  }
+
+  .go .done ~ .btn {
+    min-height: 44px;
+  }
+
+  .go .quiet {
+    min-height: 48px;
+    margin-top: 8px;
+  }
+
+  .go .link:not(.again) {
+    justify-content: center;
+    width: 100%;
+  }
+
+  /* For two lines, or the three of a departure that is past. */
+  .slot {
+    min-height: 54px;
+    margin-top: 10px;
+    color: var(--dim);
+    font-size: var(--t6);
+    line-height: 1.38;
+  }
+
+  .slot:empty {
+    display: none;
+  }
+
+  /* As high as with a second button, which comes with the first pick, or
+     the cards would move down by it. */
+  .side .go:not(:has(.btn ~ .btn)) + .slot {
+    min-height: 110px;
+  }
+
+  .cards {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .card {
+    padding: 14px 20px 11px;
+  }
+
+  .oil {
+    order: 0;
+  }
+
+  .card h2 {
+    font-size: var(--t4);
+  }
+
+  .card .rows {
+    font-size: var(--t5);
+    line-height: 1.4;
+  }
+
+  .card .rows li {
+    line-height: 1.64;
+  }
+
+  .start {
+    display: grid;
+    grid-template-rows: auto auto auto;
+    grid-template-columns: minmax(0, 21.25rem) minmax(0, 1fr);
+    align-content: center;
+    gap: 28px 48px;
+    min-height: calc(100vh - 58px - 68px);
+    min-height: calc(100dvh - 58px - 68px);
+    padding: 0;
+  }
+
+  .start h1 {
+    margin: 0;
+    font-size: 2.5rem;
+  }
+
+  .start .lead {
+    margin-top: 16px;
+  }
+
+  .intro {
+    align-self: end;
+  }
+
+  .todo {
+    align-self: start;
+  }
+
+  .demo,
+  .now {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+    padding: 12px 28px 20px;
+  }
+
+  .about {
+    grid-area: 3 / 1 / 4 / 3;
+  }
+
+  .about::before {
+    display: none;
+  }
+
+  .do {
+    grid-template-columns: 1fr;
+  }
+
+  .do .btn {
+    min-height: 56px;
+  }
+
+  .trio {
+    margin: 4px 0 16px;
+  }
+
+  .sheet {
+    margin: auto;
+    border-radius: 16px;
+  }
+
+  .sheet .panel {
+    padding: 24px;
+  }
+}
+
+/* What a button is about fits below its name in the narrower column. */
+@media (min-width: 64em) and (max-width: 73.74em) {
+  .side .btn.main {
+    padding-inline: 6px;
+  }
+}
+
+@media (min-width: 73.75em) {
+  :root {
+    --side: 18.75rem;
+    --gap: 32px;
+    --t1: 3.75rem;
+    --t2: 2.75rem;
+    --num: 11rem;
+  }
+
+  .v small {
+    font-size: var(--t3);
+  }
+
+  .start {
+    grid-template-columns: minmax(0, 25rem) minmax(0, 1fr);
+  }
+
+  .start h1 {
+    font-size: 2.75rem;
+  }
+
+  .trio {
+    min-height: 4.4375rem;
+  }
+
+  .head .facts {
+    padding-right: 10px;
+  }
+}
+
+@media (min-width: 85em) {
+  :root {
+    --pad: 40px;
+    --side: 20.625rem;
+    --gap: 40px;
+  }
+
+  .far {
+    display: inline;
+  }
+
+  .facts,
+  .head .craft {
+    font-size: var(--t4);
+  }
+
+  .start {
+    grid-template-columns: minmax(0, 31.75rem) minmax(0, 1fr);
+    column-gap: 52px;
+  }
+
+  .start h1 {
+    font-size: var(--t1);
+  }
+}
+
+/* A low window of a PC. */
+@media (min-width: 64em) and (max-height: 52em) {
+  main {
+    padding-top: 10px;
+  }
+
+  .hero,
+  .plan .side {
+    margin-top: 10px;
+  }
+
+  .facts {
+    margin-top: 4px;
+  }
+}
+
+/* ---- Small phones: the two large sizes are smaller, the rest stays */
+@media (max-width: 23.7em) {
+  :root {
+    --t1: 2rem;
+    --t2: 1.5rem;
+  }
+
+  .nums,
+  .trio {
+    grid-template-columns: 5.25rem 7.25rem 1fr;
+  }
+
+  .only {
+    padding: 1px 6px;
+  }
+
+  /* Or the time off blocks is cut, where that has a date, too. */
+  .facts:has(.only) {
+    white-space: normal;
+  }
+
+  .mx {
+    display: none;
+  }
+
+  .mn {
+    display: inline;
+  }
+}
+
+@media (max-width: 21.8em) {
+  :root {
+    --t1: 1.75rem;
+    --t2: 1.25rem;
+  }
+
+  .from {
+    font-size: var(--t6);
+    line-height: 1.25;
+  }
+
+  .nums,
+  .trio {
+    grid-template-columns: 4.75rem 6.125rem 1fr;
+  }
+
+  .v small {
+    font-size: var(--t5);
+  }
+
+  .nums .s {
+    white-space: normal;
+  }
+
+  .legs {
+    font-size: var(--t5);
+  }
+
+  .legs td:first-child,
+  .legs th:first-child {
+    padding-left: 25px;
+  }
+
+  .legs td:first-child::before {
+    left: 25px;
+  }
+}
+
+/* ---- Very large text on a small screen: one thing below the other */
+@media (max-width: 17em) {
+  :root {
+    --pad: 12px;
+  }
+
+  .top {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
+  .bar {
+    position: static;
+  }
+
+  .acts,
+  .cap,
+  .name {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
+  .acts {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bar .btn,
+  .done {
+    flex: none;
+    width: 100%;
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  .max.sim .badge {
+    display: none;
+  }
+
+  .nums,
+  .trio {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .num {
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    column-gap: 8px;
+  }
+
+  .num + .num {
+    padding-top: 4px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .num .s {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+
+  .kept {
+    grid-template-columns: 1fr;
+  }
+
+  .facts,
+  .leg > span,
+  .notice .nb,
+  .panel .nb {
+    white-space: normal;
+  }
+
+  .legs,
+  .legs tbody {
+    display: block;
+  }
+
+  .legs thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .legs tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 6px 0 6px 28px;
+  }
+
+  .legs td {
+    position: static;
+    display: block;
+    padding: 0;
+    text-align: left;
+  }
+
+  .legs td:first-child {
+    flex: 0 0 100%;
+    padding: 0;
+  }
+
+  .legs td:empty,
+  .legs td::before {
+    display: none;
+  }
+
+  .legs .ic {
+    top: calc(0.625em - 3px);
+    left: 1px;
+  }
+
+  .legs td:nth-child(n + 2)::after {
+    color: var(--dim);
+    font-size: var(--t6);
+    font-weight: 400;
+    content: attr(data-u);
+  }
+
+  .legs td:first-child::after {
+    top: calc(16px + 0.625em);
+    bottom: calc(3px - 0.625em);
+  }
+
+  .rows li,
+  .rows.three li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .rows li > :first-child {
+    line-height: 1.3;
+  }
+
+  .rows li > :nth-child(2) {
+    margin-left: auto;
+  }
+
+  .rows.three li > :nth-child(3) {
+    flex: 0 0 100%;
+  }
+
+  .sheet .x {
+    position: static;
+    margin: 8px 16px 0;
+  }
+
+  .sheet .panel {
+    padding-top: 4px;
+  }
+
+  .sheet h2 {
+    padding: 0;
+  }
+}
+
+/* A low window, e.g. of a phone on its side or a page made four times as
+   large, needs all its height for the page. */
+@media (max-height: 30em) {
+  .bar {
+    position: static;
+  }
+}
+
+@media (max-height: 30em), (min-width: 64em) {
+  :root:root:root {
+    --bar: 0px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* ---- Contrast themes, e.g. of Windows: they take every background, so
+   what is picked has the theme's own colour for it, and what only a colour
+   tells keeps its own. */
+@media (forced-colors: active) {
+  :root {
+    --page: Canvas;
+    --card: Canvas;
+    --raised: Canvas;
+    --ink: CanvasText;
+    --pale: CanvasText;
+    --dim: CanvasText;
+    --outline: CanvasText;
+    --idle: CanvasText;
+    --picked: Canvas;
+  }
+
+  .tab[aria-current],
+  .leg:has(:checked),
+  .chip:has(:checked) {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .leg:has(:checked) *,
+  .chip:has(:checked) * {
+    color: inherit;
+  }
+
+  .tabs,
+  .card,
+  .demo,
+  .now,
+  .need,
+  .notice,
+  .sheet {
+    border: 1px solid CanvasText;
+  }
+
+  .legs tbody tr.on {
+    outline: 2px solid Highlight;
+  }
+
+  .segs,
+  .gauge > i,
+  .key,
+  .dot {
+    forced-color-adjust: none;
+  }
+
+  .gauge em {
+    forced-color-adjust: auto;
+  }
+}
+
+/* ---- On paper: the figures without what is only there to press */
+@media print {
+  html {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .bar,
+  .top .tabs,
+  .top .wide,
+  .top .way,
+  .link,
+  .need .or,
+  .go,
+  .slot,
+  .aside,
+  .onward,
+  .demo {
+    display: none !important;
+  }
+
+  .hero,
+  .card,
+  .legs tr {
+    break-inside: avoid;
+  }
+
+  .over,
+  .cmp h2,
+  .cmp h3 {
+    break-after: avoid;
+  }
+}

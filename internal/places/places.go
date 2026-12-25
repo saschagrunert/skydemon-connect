@@ -1,8 +1,8 @@
 // Package places looks up the places near a position, and the one a
 // town is, from a file of names and positions made at build time from
 // GeoNames' cities500 by internal/places/genplaces, which ships beside
-// the exe, or of a country's places from GeoNames, see internal/geonames:
-// see docs/names.md.
+// the exe and the planner's page, or of a country's places from GeoNames,
+// see internal/geonames: see docs/names.md.
 //
 // The file is gzip of: the magic "SDCPLACE", the version (uint16), the
 // source, the date and the SHA-256 of the download it was made of (each a
@@ -151,7 +151,7 @@ func Load(path string) (*Places, error) {
 		return nil, err
 	}
 
-	p, err := decode(b)
+	p, err := Decode(b)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -159,8 +159,8 @@ func Load(path string) (*Places, error) {
 	return p, nil
 }
 
-// decode is Load of the file's bytes, b.
-func decode(b []byte) (*Places, error) {
+// Decode is Load of the file's bytes, b.
+func Decode(b []byte) (*Places, error) {
 	z, err := gzip.NewReader(bytes.NewReader(b))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errBad, err)
@@ -171,6 +171,12 @@ func decode(b []byte) (*Places, error) {
 		return nil, fmt.Errorf("%w: %w", errBad, err)
 	}
 
+	return DecodeUngzipped(data)
+}
+
+// DecodeUngzipped is Decode of the bytes once ungzipped, e.g. by a browser,
+// which does so quicker than Go in it.
+func DecodeUngzipped(data []byte) (*Places, error) {
 	p, err := parse(data)
 	if err != nil {
 		return nil, err
@@ -530,23 +536,24 @@ func rank(k Kind) int {
 	return 0
 }
 
-// index sorts the places by cell.
+// index sorts the places by cell, those of one in their order: as numbers
+// of both, the cell first, which takes a third of the time that sorting
+// them by a function does.
 func (p *Places) index() {
-	p.order = make([]uint32, len(p.lat))
-	cells := make([]uint32, len(p.lat))
+	const half = 32
 
-	for i := range p.order {
-		p.order[i] = uint32(i)
-		cells[i] = cellOf(p.lat[i], p.lon[i])
+	both := make([]uint64, len(p.lat))
+	for i := range both {
+		both[i] = uint64(cellOf(p.lat[i], p.lon[i]))<<half | uint64(i)
 	}
 
-	slices.SortStableFunc(p.order, func(a, b uint32) int {
-		return int(cells[a]) - int(cells[b])
-	})
+	slices.Sort(both)
 
-	p.keys = make([]uint32, len(p.order))
-	for i, at := range p.order {
-		p.keys[i] = cells[at]
+	p.order = make([]uint32, len(both))
+	p.keys = make([]uint32, len(both))
+
+	for i, one := range both {
+		p.order[i], p.keys[i] = uint32(one), uint32(one>>half) //nolint:gosec // its halves
 	}
 }
 

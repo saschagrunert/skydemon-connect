@@ -1,0 +1,193 @@
+/**
+ * What the page keeps in the browser, with a stand-in for its storages.
+ * The aircraft, in IndexedDB, are tested in browsers: store.browser.js.
+ */
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import {
+  filesKeptInTab,
+  forgetEverything,
+  forgetUser,
+  keepFilesInTab,
+  keepInTab,
+  keepUser,
+  keptInTab,
+  keptUser,
+  leaveTab,
+  removeAircraft,
+  storeAircraft,
+  storedAircraft,
+} from "../page/store.js";
+
+const PREFIX = "skydemonconnect.planner.";
+
+/** A storage as a browser has it: its keys are properties of its own. */
+class FakeStorage {
+  /** How many characters have room, as a browser's 5 MB. */
+  #room;
+
+  constructor(room = Infinity) {
+    this.#room = room;
+  }
+
+  getItem(key) {
+    return Object.hasOwn(this, key) ? this[key] : null;
+  }
+
+  setItem(key, value) {
+    const taken = Object.entries(this)
+      .filter(([other]) => other !== key)
+      .reduce((sum, [other, text]) => sum + other.length + text.length, 0);
+    if (taken + key.length + value.length > this.#room) {
+      throw new Error("QuotaExceededError");
+    }
+    this[key] = value;
+  }
+
+  removeItem(key) {
+    delete this[key];
+  }
+}
+
+/** Gives the page's storages, or the getters of a browser that refuses. */
+function storages(tab, browser) {
+  for (const [name, storage] of [
+    ["sessionStorage", tab],
+    ["localStorage", browser],
+  ]) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      get: () => {
+        if (!storage) {
+          throw new Error("SecurityError");
+        }
+        return storage;
+      },
+    });
+  }
+}
+
+let tab;
+let browser;
+
+beforeEach(() => {
+  tab = new FakeStorage();
+  browser = new FakeStorage();
+  storages(tab, browser);
+});
+
+afterEach(() => {
+  delete globalThis.sessionStorage;
+  delete globalThis.localStorage;
+});
+
+const file = (name, ...bytes) => ({ name, bytes: new Uint8Array(bytes) });
+
+test("a value of the page is kept in the tab until it is null", () => {
+  assert.equal(keptInTab("state"), null);
+  assert.equal(keepInTab("state", { flight: "a" }), true);
+  assert.deepEqual(keptInTab("state"), { flight: "a" });
+  assert.deepEqual(Object.keys(tab), [PREFIX + "state"]);
+  keepInTab("state", null);
+  assert.equal(keptInTab("state"), null);
+  assert.deepEqual(Object.keys(tab), []);
+});
+
+test("open files come back as they were, in their order", () => {
+  // Every byte there is, and more than are turned into text at once.
+  const all = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
+  const files = [
+    { name: "EDKB-EDFE.flightplan", bytes: all },
+    ...Array.from({ length: 11 }, (_, i) => file(`${i}.aircraft`, i)),
+    file("empty.aircraft"),
+  ];
+  assert.equal(keepFilesInTab(files), true);
+  assert.deepEqual(filesKeptInTab(), { files, lost: [] });
+});
+
+test("open files take the place of those before", () => {
+  keepInTab("state", 1);
+  keepFilesInTab([file("a", 1), file("b", 2), file("c", 3)]);
+  keepFilesInTab([file("d", 4)]);
+  assert.deepEqual(filesKeptInTab(), { files: [file("d", 4)], lost: [] });
+  assert.equal(keptInTab("state"), 1);
+});
+
+test("where not all have room, the last opened stay, and all else", () => {
+  storages(new FakeStorage(53_000), browser);
+  const files = ["a", "b", "c", "d"].map((name) => ({
+    name,
+    bytes: new Uint8Array(1000),
+  }));
+  const large = { name: "large", bytes: new Uint8Array(10_000) };
+  assert.equal(keepFilesInTab([...files, large]), false);
+  // One that has no room by itself doesn't take the others along.
+  assert.deepEqual(filesKeptInTab(), {
+    files: files.slice(2),
+    lost: ["a", "b", "large"],
+  });
+  // Nor do they fill it up: what is picked is written after them.
+  assert.equal(keepInTab("state", "x".repeat(40_000)), true);
+});
+
+test("what another version of the page kept does no harm", () => {
+  tab[PREFIX + "file.0"] = "no JSON";
+  tab[PREFIX + "file.1"] = '{"name":"a","content":"*"}';
+  tab[PREFIX + "file.2"] = "null";
+  tab[PREFIX + "file.3"] = '{"name":"b","content":"AQ=="}';
+  assert.deepEqual(filesKeptInTab(), { files: [file("b", 1)], lost: ["a"] });
+  browser[PREFIX + "simbrief-user"] = "{}";
+  assert.equal(keptUser().name, "");
+});
+
+test("the SimBrief user is kept as ticked, and forgotten in the tab too", () => {
+  const nobody = { name: "", onDevice: false };
+  assert.deepEqual(keptUser(), nobody);
+  keepUser("pilot", false);
+  assert.deepEqual(keptUser(), { name: "pilot", onDevice: false });
+  assert.deepEqual(Object.keys(browser), []);
+  assert.equal(forgetUser(), true);
+  assert.deepEqual(keptUser(), nobody);
+
+  keepUser("pilot", true);
+  assert.deepEqual(keptUser(), { name: "pilot", onDevice: true });
+  assert.equal(forgetUser(), true);
+  assert.deepEqual(keptUser(), nobody);
+  assert.deepEqual([...Object.keys(tab), ...Object.keys(browser)], []);
+});
+
+test("everything of the page is forgotten, nothing of another one's", async () => {
+  keepUser("pilot", true);
+  keepInTab("state", 1);
+  keepFilesInTab([file("a", 1)]);
+  tab.other = "1";
+  browser["skydemonconnect.other"] = "1";
+  // Node has no IndexedDB, so no aircraft are kept in it.
+  assert.equal(await forgetEverything(), true);
+  assert.deepEqual(Object.keys(tab), ["other"]);
+  assert.deepEqual(Object.keys(browser), ["skydemonconnect.other"]);
+});
+
+test("a browser that refuses all of it throws nothing", async () => {
+  storages(null, null);
+  assert.equal(keepInTab("state", 1), false);
+  assert.equal(keptInTab("state"), null);
+  assert.equal(keepFilesInTab([file("a", 1)]), false);
+  assert.deepEqual(filesKeptInTab(), { files: [], lost: [] });
+  keepUser("pilot", true);
+  assert.equal(keptUser().name, "");
+  assert.equal(forgetUser(), false);
+  assert.equal(await storeAircraft(file("a", 1)), false);
+  assert.deepEqual(await storedAircraft(), []);
+  assert.equal(await removeAircraft("a"), true);
+  assert.equal(await forgetEverything(), true);
+});
+
+// The last one: the page is gone after it.
+test("a page that forgets everything keeps nothing until it is gone", () => {
+  keepInTab("state", 1);
+  leaveTab();
+  keepInTab("state", 1);
+  keepFilesInTab([file("a", 1)]);
+  assert.deepEqual(Object.keys(tab), []);
+});

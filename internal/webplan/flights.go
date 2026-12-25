@@ -323,6 +323,7 @@ func (p *Planner) finish(f *flight, crafts []*craft) {
 			Route:    "",
 			Aircraft: "",
 		},
+		OtherPower:    false,
 		Questions:     nil,
 		From:          p.airfield(first.start()),
 		To:            p.airfield(first.end()),
@@ -356,7 +357,7 @@ func (p *Planner) finish(f *flight, crafts []*craft) {
 func (f *flight) plannedBy(r *planned) {
 	f.Head.Planned.Route, f.Head.Planned.Aircraft = r.Head.ID, ""
 	f.Head.Planned.Power = r.Route.CruiseProfile
-	f.Head.Known, f.Head.Unknown = false, nil
+	f.Head.Known, f.Head.Unknown, f.Head.OtherPower = false, nil, false
 
 	why := UnknownMissing
 
@@ -379,7 +380,9 @@ func (f *flight) plannedBy(r *planned) {
 		return
 	}
 
-	f.Head.Planned.Power = cruiseOf(r.Craft.Plane, r.Route.CruiseProfile).Name
+	name := r.Route.CruiseProfile
+	f.Head.Planned.Power = cruiseOf(r.Craft.Plane, name).Name
+	f.Head.OtherPower = name != "" && indexOf(profiles(r.Craft.Plane), name) < 0
 }
 
 // simbriefFigures are SimBrief's own time and trip fuel of r, that in the
@@ -504,9 +507,9 @@ func (f *flight) via(p *Planner) {
 }
 
 // via is what tells r from its flight's other routes: of its points between
-// the ends, of the names, with a short name the one nearest to its middle, a
-// radio aid before another, and one that is in no other of the routes, which
-// has how many of them are by each name, before one they share.
+// the ends, of the names, that tell it, see tells, the one nearest to its
+// middle, a radio aid before another, and one that is in no other of the
+// routes, which has how many of them are by each name, before one they share.
 func (r *planned) via(names []pointName, routes map[string]int) *string {
 	if len(names) <= minPoints {
 		return new("")
@@ -525,7 +528,7 @@ func (r *planned) via(names []pointName, routes map[string]int) *string {
 
 	for j := range names {
 		name := &names[j]
-		if !name.Coded || len(name.ID) > maxVia || slices.Contains(ends, name.ID) {
+		if !name.tells() || slices.Contains(ends, name.ID) {
 			continue
 		}
 

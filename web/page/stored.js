@@ -1,0 +1,152 @@
+/**
+ * What the page keeps on this device, said where it stands: of an aircraft
+ * whether it is kept, with the way to change that, and at the foot of the
+ * aircraft page the one place that forgets everything.
+ */
+
+/** @import { Aircraft } from "../planner.d.ts" */
+/** @import { Child } from "./dom.js" */
+/** @import { App } from "./types.d.ts" */
+
+import { h } from "./dom.js";
+import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
+import { button, dot, link, nb } from "./parts.js";
+import { forgetUser, keptUser } from "./store.js";
+
+/**
+ * Whether an aircraft is kept: in words, with what to do about it, and a
+ * line more where another version of it is kept.
+ *
+ * @typedef {{ text: string, act: Child, more: Child }} Keeping
+ */
+
+/**
+ * @param {App} app
+ * @param {Aircraft | null} aircraft null for one only SimBrief has
+ * @returns {Keeping}
+ */
+export function keepingOf(app, aircraft) {
+  const { example, keeps } = app.state;
+  if (example) {
+    return { text: "Of the example", act: null, more: null };
+  }
+  if (!aircraft) {
+    return { text: "From SimBrief, simulator only", act: null, more: null };
+  }
+  const keep = (/** @type {string} */ words) =>
+    link("keep", words, () => void keepAircraft(app, aircraft.id));
+  switch (aircraft.kept) {
+    case "same":
+      return {
+        // The browser may refuse, e.g. in a private window.
+        text: keeps ? "Kept on this device" : "Kept until you close this page",
+        act: link("forget", "Forget", () => askToForget(app, aircraft)),
+        more: null,
+      };
+    case "other":
+      return {
+        text: "As opened",
+        act: null,
+        more: [
+          dot("open"),
+          h("span", null, "Kept on this device with other values. "),
+          keep("Keep these values instead"),
+        ],
+      };
+    default:
+      return {
+        text: "Not kept on this device",
+        act: keep("Keep it"),
+        more: null,
+      };
+  }
+}
+
+/**
+ * Asks whether to forget an aircraft.
+ *
+ * @param {App} app
+ * @param {Aircraft} aircraft
+ */
+function askToForget(app, { id, name, registration }) {
+  const isOfRoute = app.state.list.files.some(
+    ({ kind, aircraft }) => kind !== "aircraft" && aircraft === id,
+  );
+  app.sheet("Forget this aircraft", () =>
+    question({
+      title: ["Forget ", nb(registration || name), "?"],
+      lead: `${isOfRoute ? "The next time it is here only with a route that has it." : "This page can't plan with it any more."} In SkyDemon it stays as it is.`,
+      yes: "Forget it",
+      nay: "Keep it",
+      act: () => {
+        app.closeSheet();
+        void forgetAircraft(app, id);
+      },
+      no: () => app.closeSheet(),
+    }),
+  );
+}
+
+/**
+ * The foot of the aircraft page.
+ *
+ * @param {App} app
+ */
+export function storedPart(app) {
+  const { name: user, onDevice } = keptUser();
+  return h(
+    "section",
+    { class: "stored" },
+    h("h2", null, "On this device"),
+    h(
+      "p",
+      { class: "fine" },
+      "Your aircraft, and what is open in this tab, stay in this browser. Safari clears a page's data after a week without a visit: SkyDemon has the originals.",
+    ),
+    user &&
+      h(
+        "p",
+        { class: "who" },
+        h(
+          "span",
+          null,
+          "SimBrief user name ",
+          nb(user),
+          !onDevice && ", until you close this tab",
+        ),
+        link("forget-user", "Forget", () => {
+          forgetUser();
+          app.draw();
+        }),
+      ),
+    link("forget-all", "Forget everything", () => askToForgetAll(app)),
+  );
+}
+
+/** @param {App} app */
+const askToForgetAll = (app) =>
+  app.sheet("Forget everything", () =>
+    question({
+      title: "Forget everything?",
+      lead: "The aircraft kept here, your SimBrief user name and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      yes: "Forget everything",
+      nay: "Keep it all",
+      act: () => void forgetAll(app),
+      no: () => app.closeSheet(),
+    }),
+  );
+
+/**
+ * A question before something is gone.
+ *
+ * @param {{ title: Child, lead: string, yes: string, nay: string, act: () => void, no: () => void }} words
+ */
+const question = ({ title, lead, yes, nay, act, no }) =>
+  h(
+    "div",
+    { class: "panel question" },
+    h("h2", null, title),
+    h("p", { class: "lead" }, lead),
+    button("forget-yes", yes, act, { main: true }),
+    button("forget-no", nay, no),
+  );

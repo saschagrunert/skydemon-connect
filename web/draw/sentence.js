@@ -1,0 +1,414 @@
+// The one sentence beside the drawing: what follows from the figures
+// shown, never advice.
+
+/** @import { Choice, FuelUnit } from "../planner.d.ts" */
+/** @import { DrawnFlight, Scene, Words } from "./types.d.ts" */
+
+import { tenth } from "./geometry.js";
+import { atMinute, emptyAt } from "./flight.js";
+import { faultsOf, nameOfPlan, pickOf, whyTooHigh } from "./scene.js";
+import {
+  aboutFeet,
+  bold,
+  capital,
+  clock,
+  fuelTail,
+  fuelText,
+  levelText,
+  pointText,
+  rich,
+  warning,
+} from "./words.js";
+
+/**
+ * What the sentence says of a flight as it is shown, its forms, the
+ * longest first.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @param {import("../planner.d.ts").PartialPicks} picks
+ * @returns {Words[]}
+ */
+export function sentenceOf(flight, scene, picks) {
+  if (!flight.known) {
+    return [
+      "Without its aircraft: no climb, times or fuel",
+      "No aircraft: no times or fuel",
+    ];
+  }
+  return (
+    whatIsWrong(flight, scene) ??
+    tooHigh(scene) ??
+    besidePlan(flight, scene, picks) ??
+    besideOtherAircraft(flight, scene) ??
+    shortestRoute(flight, scene) ??
+    littleBetween(flight, scene) ??
+    fromTo(flight, scene)
+  );
+}
+
+/**
+ * How long a route is, as it is written everywhere: differences are of
+ * these, so that they fit the figures.
+ *
+ * @param {Choice} choice
+ */
+const miles = (choice) => Math.round(choice.dist);
+
+/** The most letters of a name within the sentence. */
+const NAME_LETTERS = 24;
+
+/**
+ * A choice's name, its beginning only of a long one, e.g. of a file.
+ *
+ * @param {Choice} choice
+ */
+const nameOf = ({ name }) =>
+  name.length > NAME_LETTERS
+    ? name.slice(0, NAME_LETTERS - 1).trimEnd() + "…"
+    : name;
+
+/** @type {(values: number[]) => [number, number]} */
+const bounds = (values) => [Math.min(...values), Math.max(...values)];
+
+/**
+ * That the pick's fuel doesn't last, or that it is too heavy.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function whatIsWrong(flight, { pick }) {
+  const { fuel, weight } = faultsOf(pick, flight.fuelUnit);
+  const heavy = weight.length > 0 ? warning(weight[0]) : null;
+  if (fuel.length === 0) {
+    return heavy && [rich`${heavy} weight`, heavy];
+  }
+  const short = warning(fuel[0]);
+  if ((pick.usable ?? 0) <= 0) {
+    return [
+      ...(heavy ? [rich`${short}, ${heavy}`] : []),
+      rich`${short}: empty at the takeoff`,
+      short,
+    ];
+  }
+  const minutes = emptyAt(pick) ?? 0;
+  const toGo = bold(`${Math.round(pick.dist - atMinute(pick, minutes).nm)} NM`);
+  const after = bold(clock(Math.round(minutes)));
+  const end = pointText(pick.points[pick.points.length - 1]);
+  return [
+    ...(heavy
+      ? [
+          rich`${short}: empty after ${after}, ${heavy}`,
+          rich`${short}, ${heavy}`,
+        ]
+      : []),
+    rich`${short}: empty after ${after}, ${toGo} before ${end}`,
+    rich`${short}: empty after ${after}`,
+    short,
+  ];
+}
+
+/**
+ * That an altitude can't be reached: the pick's, or those beside a plan
+ * that is.
+ *
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function tooHigh({ question, list, pick }) {
+  const unreached = list.filter((choice) => !choice.reached);
+  if (
+    pick.reached &&
+    (question !== "altitude" || !pick.plan || unreached.length === 0)
+  ) {
+    return null;
+  }
+  const first = pick.reached ? unreached[0] : pick;
+  // What goes for the first may not for one with another reason.
+  const alike = unreached.filter(({ limit }) => limit === first.limit);
+  const which = pick.reached
+    ? inOneUnit(alike).join(alike.length === 2 ? " and " : ", ")
+    : levelText(pick, Math.max(...pick.levels));
+  const why = whyTooHigh(first);
+  const most = bold(aboutFeet(first.top));
+  return [
+    rich`${which}: ${why}, ${most} at most`,
+    rich`${capital(why)}: ${most} at most`,
+    capital(rich`${most} at most`),
+  ];
+}
+
+/** The unit behind a choice's name. */
+const TAIL = / (ft|%)$/;
+
+/**
+ * The names of choices in a row, whose unit stands once, behind the last:
+ * but for one of another unit, as an altitude in feet before a flight level.
+ *
+ * @param {Choice[]} choices
+ */
+function inOneUnit(choices) {
+  /** @type {(choice: Choice) => string | undefined} */
+  const tailOf = ({ name }) => TAIL.exec(name)?.[0];
+  const last = choices[choices.length - 1];
+  return choices.map((choice) =>
+    choice !== last && tailOf(choice) === tailOf(last)
+      ? choice.name.replace(TAIL, "")
+      : choice.name,
+  );
+}
+
+/**
+ * A pick that isn't as planned beside the plan, with the picks of the
+ * other questions, whose figures are in it too.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @param {import("../planner.d.ts").PartialPicks} picks
+ * @returns {Words[] | null}
+ */
+function besidePlan(flight, { question, pick, plan }, picks) {
+  if (pick === plan) {
+    return null;
+  }
+  /** @type {Partial<Record<import("../planner.d.ts").Question, string>>} */
+  const too = {};
+  for (const other of flight.questions) {
+    const all = other === question ? [] : flight.choices(other, picks);
+    // Where none is the planned one, the aircraft goes without saying.
+    if (all.some((choice) => choice.planned)) {
+      const choice = pickOf(all, picks[other]);
+      too[other] = choice.planned ? "" : nameOf(choice);
+    }
+  }
+  const how = [too.altitude, too.power].filter(Boolean).join(" and ");
+  const who =
+    [nameOf(pick), too.route, how && `at ${how}`].filter(Boolean).join(" ") +
+    (too.aircraft ? `, ${too.aircraft}` : "");
+  const unit = flight.fuelUnit;
+  const than = nameOfPlan(plan);
+  const more = moreThan(pick, plan, than, unit);
+  return [
+    rich`${who}: ${more}`,
+    ...(who === nameOf(pick) ? [] : [rich`Together: ${more}`]),
+    capital(more),
+    capital(moreThan(pick, plan, than, unit, false)),
+  ];
+}
+
+/**
+ * What a flight needs more or less than another: what goes the same way
+ * stands together, e.g. "12 NM and 8 min more, 0.1 L less than planned".
+ *
+ * @param {Choice} choice
+ * @param {Choice} other
+ * @param {string} name what the other is called
+ * @param {FuelUnit} unit
+ * @param {boolean} [withMiles]
+ * @returns {Words}
+ */
+function moreThan(choice, other, name, unit, withMiles = true) {
+  const nm = withMiles ? miles(choice) - miles(other) : 0;
+  const fuel = tenth((choice.trip ?? 0) - (other.trip ?? 0));
+  const minutes = (choice.minutes ?? 0) - (other.minutes ?? 0);
+  const figures = [
+    { by: nm, words: bold(`${Math.abs(nm)} NM`) },
+    { by: fuel, words: bold(fuelText(Math.abs(fuel), unit)) },
+    { by: minutes, words: bold(`${Math.abs(minutes)} min`) },
+  ].filter((figure) => figure.by !== 0);
+  if (figures.length === 0) {
+    return `same time and fuel as ${name}`;
+  }
+  const more = figures[0].by > 0;
+  const ways = [
+    inWords(
+      figures.filter((figure) => figure.by > 0 === more),
+      more ? "more" : "less",
+    ),
+    inWords(
+      figures.filter((figure) => figure.by > 0 !== more),
+      more ? "less" : "more",
+    ),
+  ].filter((words) => words !== null);
+  const both = ways.length > 1 ? rich`${ways[0]}, ${ways[1]}` : ways[0];
+  const same = minutes === 0 ? ", same time" : fuel === 0 ? ", same fuel" : "";
+  return rich`${both} than ${name}${same}`;
+}
+
+/**
+ * Figures in a row, e.g. "12 NM, 1.4 L and 7 min more".
+ *
+ * @param {{ words: Words }[]} figures
+ * @param {string} way
+ * @returns {Words | null}
+ */
+function inWords(figures, way) {
+  const [first, ...rest] = figures.map((figure) => figure.words);
+  if (!first) {
+    return null;
+  }
+  const row = rest.reduce(
+    (words, next, i) =>
+      i < rest.length - 1
+        ? rich`${words}, ${next}`
+        : rich`${words} and ${next}`,
+    first,
+  );
+  return rich`${row} ${way}`;
+}
+
+/**
+ * The planned aircraft beside the other one, where there are two.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function besideOtherAircraft(flight, { question, list, pick }) {
+  if (question !== "aircraft" || list.length !== 2) {
+    return null;
+  }
+  const other = list[0] === pick ? list[1] : list[0];
+  const more = moreThan(pick, other, nameOf(other), flight.fuelUnit);
+  return [rich`${nameOf(pick)}: ${more}`, capital(more)];
+}
+
+/**
+ * The shortest route, and whether it burns the least.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function shortestRoute({ fuelUnit }, { question, list }) {
+  const near = list.reduce((a, b) => (miles(b) < miles(a) ? b : a));
+  const far = list.reduce((a, b) => (miles(b) > miles(a) ? b : a));
+  if (question !== "route" || miles(far) === miles(near)) {
+    return null;
+  }
+  const rest = list.filter((choice) => choice !== near);
+  /** @type {(choice: Choice) => number} */
+  const trip = (choice) => choice.trip ?? 0;
+  const thrifty = list.reduce((a, b) => (trip(b) < trip(a) ? b : a), near);
+  const [lessNM, mostNM] = bounds(rest.map((c) => miles(c) - miles(near)));
+  const [lessFuel, mostFuel] = bounds(
+    rest.map((choice) => tenth(trip(choice) - trip(near))),
+  );
+  /** @type {Words[]} */
+  const forms = [];
+  if (thrifty !== near) {
+    const saved = fuelText(tenth(trip(near) - trip(thrifty)), fuelUnit);
+    forms.push(
+      rich`${nameOf(near)} is the shortest, ${nameOf(thrifty)} burns least: ${bold(saved)} less`,
+    );
+  } else if (lessNM > 0 && lessFuel > 0) {
+    const nm = `${lessNM === mostNM ? "" : `${lessNM} to `}${mostNM} NM`;
+    const tail = fuelTail(fuelUnit);
+    const fuel =
+      (lessFuel === mostFuel
+        ? ""
+        : `${fuelText(lessFuel, fuelUnit).slice(0, -tail.length)} to `) +
+      fuelText(mostFuel, fuelUnit);
+    const than = rest.length > 1 ? "the others" : nameOf(rest[0]);
+    forms.push(
+      rich`${nameOf(near)}: ${bold(nm)} and ${bold(fuel)} less than ${than}`,
+    );
+  }
+  const shorter = bold(`${miles(far) - miles(near)} NM`);
+  const upTo = rest.length > 1 ? "up to " : "";
+  return [
+    ...forms,
+    rich`${nameOf(near)} is the shortest: ${shorter} less than ${nameOf(far)}`,
+    rich`${nameOf(near)} is the shortest, by ${upTo}${shorter}`,
+    bold(`${miles(near)} to ${miles(far)} NM`),
+  ];
+}
+
+/** Below these shares of the plan's fuel and time a choice hardly matters. */
+const LITTLE_FUEL = 0.03;
+const LITTLE_TIME = 0.04;
+
+/**
+ * That the choices are nearly the same.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @returns {Words[] | null}
+ */
+function littleBetween({ fuelUnit }, { list, plan }) {
+  const reached = list.filter((choice) => choice.reached);
+  if (reached.length < 2) {
+    return null;
+  }
+  const [low, high] = bounds(reached.map((choice) => choice.trip ?? 0));
+  const [fast, slow] = bounds(reached.map((choice) => choice.minutes ?? 0));
+  if (
+    high - low >= (plan.trip ?? 0) * LITTLE_FUEL ||
+    slow - fast >= (plan.minutes ?? 0) * LITTLE_TIME
+  ) {
+    return null;
+  }
+  const fuel = bold(fuelText(high - low, fuelUnit));
+  const time = bold(`${slow - fast} min`);
+  if (tenth(high - low) === 0) {
+    return slow === fast
+      ? ["No difference in time or fuel"]
+      : [rich`Little difference: ${time}, same fuel`];
+  }
+  return slow === fast
+    ? [rich`Little difference: ${fuel}, same time`]
+    : [rich`Little difference: ${fuel} and ${time} at most`];
+}
+
+/**
+ * The fuel and the time from the first choice to the last, so that what
+ * goes together stands together.
+ *
+ * @param {DrawnFlight} flight
+ * @param {Scene} scene
+ * @returns {Words[]}
+ */
+function fromTo({ fuelUnit }, { question, list }) {
+  const reached = list.filter((choice) => choice.reached);
+  // Not "Steps", which has no place among the altitudes, unless alone.
+  const plain = reached.filter((choice) => !choice.plain);
+  const real = plain.length > 0 ? plain : reached;
+  const [first, last] = [real[0], real[real.length - 1]];
+  let which = nameOf(last);
+  if (real.length > 1 && (question === "route" || question === "aircraft")) {
+    which = `${real.length} ${question === "route" ? "routes" : "aircraft"}`;
+  } else if (first !== last) {
+    which = inOneUnit([first, last]).join(" to ");
+  }
+  const fuel = range(
+    real.map((choice) => choice.trip ?? 0),
+    (value) => fuelText(value, fuelUnit),
+    fuelTail(fuelUnit),
+  );
+  const time = range(
+    real.map((choice) => choice.minutes ?? 0),
+    clock,
+    " min",
+  );
+  return [rich`${which}: ${fuel}, ${time}`, rich`${fuel}, ${time}`];
+}
+
+/**
+ * The first and the last value where they only rise or only fall, else
+ * the least and the most, e.g. "12.2 to 14.8 L".
+ *
+ * @param {number[]} values
+ * @param {(value: number) => string} say
+ * @param {string} unit
+ */
+function range(values, say, unit) {
+  const rises = values.every((value, i) => i === 0 || value >= values[i - 1]);
+  const falls = values.every((value, i) => i === 0 || value <= values[i - 1]);
+  const [from, to] =
+    rises || falls ? [values[0], values[values.length - 1]] : bounds(values);
+  const start = say(from).endsWith(unit)
+    ? say(from).slice(0, -unit.length)
+    : say(from);
+  return bold(from === to ? say(from) : `${start} to ${say(to)}`);
+}

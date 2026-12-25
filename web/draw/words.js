@@ -1,0 +1,202 @@
+// Figures and names in words, and what is bold or a warning among them.
+
+/** @import { Choice, ChoicePoint, FuelUnit } from "../planner.d.ts" */
+/** @import { Span, Words } from "./types.d.ts" */
+
+const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const tenths = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+/** @type {Record<FuelUnit, string>} */
+const FUEL_UNITS = {
+  L: "L",
+  USG: "gal",
+  IG: "imp gal",
+  kg: "kg",
+  lb: "lb",
+};
+
+/**
+ * A whole number, e.g. "4,500".
+ *
+ * @param {number} value
+ */
+export const number = (value) => whole.format(value);
+
+/**
+ * A distance's number: whole, as on a chart, but for one below a mile,
+ * e.g. "0.4".
+ *
+ * @param {number} nm
+ */
+export const miles = (nm) =>
+  nm > 0 && nm < 1 ? tenths.format(nm) : number(nm);
+
+/**
+ * Fuel, e.g. "13.1 L".
+ *
+ * @param {number} value
+ * @param {FuelUnit} unit
+ */
+export const fuelText = (value, unit) =>
+  `${tenths.format(value)} ${FUEL_UNITS[unit]}`;
+
+/**
+ * What stands behind the number in fuelText, e.g. " L".
+ *
+ * @param {FuelUnit} unit
+ */
+export const fuelTail = (unit) => ` ${FUEL_UNITS[unit]}`;
+
+/**
+ * An altitude, e.g. "4,500 ft" or "FL90".
+ *
+ * @param {number} ft
+ * @param {"ft" | "FL"} unit
+ */
+export const altitudeText = (ft, unit) =>
+  unit === "FL" ? `FL${Math.round(ft / 100)}` : `${number(ft)} ft`;
+
+/**
+ * An altitude of a flight as the first leg at it has it, in feet where none
+ * is planned at it, e.g. the aircraft's ceiling.
+ *
+ * @param {Choice} choice
+ * @param {number} ft
+ */
+export const levelText = ({ levels, levelUnits }, ft) =>
+  altitudeText(ft, levelUnits[levels.indexOf(ft)] ?? "ft");
+
+/**
+ * An altitude that is the highest a flight gets, down to a hundred: it is
+ * nothing to fly by the foot.
+ *
+ * @param {number} ft
+ */
+export const aboutFeet = (ft) =>
+  `about ${number(Math.floor(ft / 100) * 100)} ft`;
+
+/** From how many minutes on a time is in hours. */
+export const IN_HOURS = 100;
+
+/**
+ * Minutes, e.g. "41 min" or "1 h 45 min".
+ *
+ * @param {number} minutes
+ */
+export const clock = (minutes) =>
+  minutes < IN_HOURS ? `${minutes} min` : `${shortClock(minutes)} min`;
+
+/**
+ * Minutes where there is little room, e.g. "41 min" or "1 h 45".
+ *
+ * @param {number} minutes
+ */
+export const shortClock = (minutes) =>
+  minutes < IN_HOURS
+    ? `${minutes} min`
+    : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+
+/**
+ * A point within a sentence, e.g. "EDFE", or, of one nobody knows a name
+ * of, "point 3" or "the end": see PlanPoint.id.
+ *
+ * @param {Pick<ChoicePoint, "id" | "coded">} point
+ */
+export function pointText({ id, coded }) {
+  if (coded) {
+    return id;
+  }
+  return /^\d/.test(id) ? `point ${id}` : `the ${id.toLowerCase()}`;
+}
+
+/**
+ * Bold words, for a template of rich.
+ *
+ * @param {string} text
+ * @returns {Span[]}
+ */
+export const bold = (text) => [{ text, as: "bold" }];
+
+/**
+ * What stands before a warning, so that it isn't told by its colour, with
+ * a space that doesn't break.
+ */
+const DOT = "●\u2002";
+
+/**
+ * A warning, for a template of rich: only its dot is amber.
+ *
+ * @param {string} text
+ * @returns {Span[]}
+ */
+export const warning = (text) => [
+  { text: DOT, as: "warning" },
+  { text, as: "clear" },
+];
+
+/**
+ * A template of words of which some are bold: rich`at ${bold("37 min")}`.
+ *
+ * @param {TemplateStringsArray} strings
+ * @param {Words[]} values
+ * @returns {Span[]}
+ */
+export const rich = (strings, ...values) =>
+  strings
+    .flatMap((text, i) => [
+      ...spans(text),
+      ...(i < values.length ? spans(values[i]) : []),
+    ])
+    .filter((span) => span.text !== "");
+
+/**
+ * The spans of words, one for a plain text.
+ *
+ * @param {Words} words
+ * @returns {Span[]}
+ */
+export const spans = (words) =>
+  typeof words === "string" ? [{ text: words, as: "" }] : words;
+
+/**
+ * Words as a plain text, e.g. for a screen reader.
+ *
+ * @param {Words} words
+ */
+export const plain = (words) =>
+  spans(words)
+    .map((span) => span.text)
+    .join("")
+    .replaceAll(DOT, "");
+
+/**
+ * words with the texts of its spans changed.
+ *
+ * @param {Words} words
+ * @param {(text: string, i: number) => string} change
+ * @returns {Span[]}
+ */
+const changed = (words, change) =>
+  spans(words).map((span, i) => ({ ...span, text: change(span.text, i) }));
+
+/**
+ * words that begin a sentence.
+ *
+ * @param {Words} words
+ */
+export const capital = (words) =>
+  changed(words, (text, i) =>
+    i === 0 ? text.replace(/^[a-z]/, (letter) => letter.toUpperCase()) : text,
+  );
+
+/**
+ * words with every digit a 0, which are as wide as all of them: figures
+ * that change with a pick keep their place.
+ *
+ * @param {Words} words
+ */
+export const zeros = (words) =>
+  changed(words, (text) => text.replace(/\d/g, "0"));

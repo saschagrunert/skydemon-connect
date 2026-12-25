@@ -119,6 +119,36 @@ func TestNoteOfPower(t *testing.T) {
 	if row := rowOf(t, rows, "Normal"); !row.Planned {
 		t.Error("the route's own power isn't the planned one")
 	}
+
+	// Nobody planned the one that is taken.
+	if rows = rowsFor(t, p, 0, QuestionPower, Picks{}); !p.flights[0].Head.OtherPower ||
+		slices.ContainsFunc(rows, func(c Choice) bool { return c.Plan }) {
+		t.Errorf("%s is the plan", namesOf(rows))
+	}
+}
+
+// A power written otherwise is the one of the same percentage, and as
+// planned.
+func TestPowerByPercentage(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile, With: []string{
+		`CruiseProfile="65 %"`, `CruiseProfile="65% power"`,
+	}})
+
+	got := planOf(t, p, 0, Picks{})
+	if text := textOf(got.Notes, "“"); got.Picks.Power != "65 %" || text != "" ||
+		!got.Flown.Plan || p.flights[0].Head.OtherPower {
+		t.Errorf("%s, %q, %t", got.Picks.Power, text, got.Flown.Plan)
+	}
+
+	for name, want := range map[string]string{
+		"75%": "75", "65 % power": "65", "Eco 62.5 %": "62.5", "57,5%": "57,5", "Normal": "",
+	} {
+		if got := percentOf(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
 }
 
 // Another aircraft than a SimBrief plan's has the payload of the plan, as

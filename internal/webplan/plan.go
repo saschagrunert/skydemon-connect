@@ -61,10 +61,8 @@ func (p *Planner) planPoints(s *sums) []PlanPoint {
 	out := make([]PlanPoint, len(names))
 
 	for i, name := range names {
-		point := &r.Route.Points[i]
 		one := PlanPoint{
 			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name,
-			Lat: point.Lat, Lon: point.Lon,
 			Leg: nil, Ft: nil, Min: nil, Left: nil,
 		}
 
@@ -96,8 +94,9 @@ func (s *sums) legTo(i int) *Leg {
 		Track:       trackOf(s.Tracks[i]),
 		LevelFt:     s.Levels[i-1],
 		FlightLevel: s.Units[i-1] == LevelFlightLevel,
-		LevelAtEnd:  point.LevelAtEnd,
-		Minutes:     nil,
+		// Another altitude picked is one for the whole flight.
+		LevelAtEnd: point.LevelAtEnd && s.Pick.LevelFt == 0,
+		Minutes:    nil,
 	}
 
 	if s.Flown != nil {

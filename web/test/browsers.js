@@ -1,0 +1,98 @@
+/**
+ * What the tests of the page in a browser share, each a *.browser.js here:
+ * make test-web runs them in Playwright's image, on build/web as make web
+ * built it, in Chromium and in WebKit, which is the nearest to Safari on
+ * an iPhone or iPad there is outside one.
+ */
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { serve } from "./serve.js";
+
+// Of tools/js, by NODE_PATH, which import doesn't look at.
+const { chromium, webkit } = createRequire(import.meta.url)("playwright");
+
+const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
+
+/**
+ * Where nobody listens, for all but the page: what a browser opens by
+ * itself, e.g. the tab of a link, doesn't leave the PC either.
+ */
+const NOWHERE = { server: "http://127.0.0.1:9", bypass: "127.0.0.1" };
+
+/** One browser of each type and one server for all tests of a file. */
+const browsers = new Map();
+let served = null;
+
+const browserOf = (type) => {
+  if (!browsers.has(type)) {
+    browsers.set(type, type.launch({ proxy: NOWHERE }));
+  }
+  return browsers.get(type);
+};
+
+after(async () => {
+  for (const browser of browsers.values()) {
+    await (await browser).close();
+  }
+  (await served)?.stop();
+});
+
+/**
+ * Tests the page in each browser, as name: fn gets a page of a new
+ * context of the options, those of Playwright's newContext, not opened
+ * yet, and url, the page's address. After it, the test fails for all that
+ * went wrong meanwhile: an error in the page or in its console, e.g. what
+ * the page's policy refused, and a file that didn't come.
+ *
+ * No request leaves the PC, so that no test asks SimBrief: one to another
+ * host is answered by options.answer, given Playwright's request, with
+ * what its route.fulfill takes, else refused, and counts as wrong.
+ * options.wrong is a RegExp of what may go wrong in this test.
+ */
+export function browserTest(name, options, fn) {
+  const { answer = () => null, wrong = null, ...settings } = options;
+  for (const type of [chromium, webkit]) {
+    test(`${name}, in ${type.name()}`, async () => {
+      const { url } = await (served ??= serve(DIR, 0));
+      const context = await (await browserOf(type)).newContext(settings);
+      const problems = [];
+      const page = await context.newPage();
+      await context.route(
+        (to) => !to.href.startsWith(url),
+        async (route) => {
+          const given = await answer(route.request());
+          if (given) {
+            await route.fulfill(given);
+            return;
+          }
+          problems.push("asked " + route.request().url());
+          await route.abort();
+        },
+      );
+      page.on("pageerror", (e) => problems.push(String(e)));
+      page.on("console", (message) => {
+        if (["error", "warning"].includes(message.type())) {
+          problems.push(message.text());
+        }
+      });
+      page.on("response", (response) => {
+        if (!response.ok()) {
+          problems.push(response.status() + " for " + response.url());
+        }
+      });
+      const others = () => problems.filter((text) => !wrong?.test(text));
+      try {
+        await fn({ page, url });
+      } catch (error) {
+        // What it waited for in vain says less than what the page threw.
+        const [first] = others();
+        throw first ? new Error(others().join("\n"), { cause: error }) : error;
+      } finally {
+        await context.close();
+      }
+      assert.deepEqual(others(), []);
+    });
+  }
+}

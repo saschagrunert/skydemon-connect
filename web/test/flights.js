@@ -1,0 +1,843 @@
+/**
+ * Made-up flights for the tests of the drawing, as the page gives them to
+ * web/draw.js, see DrawnFlight. A small model flies them, in place of
+ * internal/webplan, whose sums have tests of their own: here it only has
+ * to fit together, for all picks at once.
+ */
+
+/** The altitudes a table of cruise speeds has. */
+const thousands = (first, step) =>
+  Array.from({ length: 16 }, (_, i) => first + i * step);
+
+/**
+ * The aircraft: the climb's rate falls from the first to the second one at
+ * the altitude of the third, ft/min and ft. Speeds are kt, burns litres an
+ * hour; a cruise is its burn and its speeds at 1,000 ft, 2,000 ft and on.
+ * One with a ceiling, ft, climbs no higher, and one without usable, null,
+ * is one nobody knows the fuel of.
+ */
+export const AIRCRAFT = {
+  "D-EXXX": {
+    type: "Diamond DA40D",
+    code: "DA40",
+    usable: 71,
+    takeoffKg: 1057,
+    maxKg: 1150,
+    climb: { rate: [560, 109, 16400], kt: 73, burn: 29.1 },
+    descent: { rate: 700, kt: 115, burn: 13.6 },
+    cruise: {
+      "55 %": [
+        13.8,
+        [
+          107, 108, 108, 109, 110, 111, 112, 113, 114, 114, 115, 116, 117, 118,
+          119, 119,
+        ],
+      ],
+      "65 %": [
+        16.7,
+        [
+          111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124,
+          124, 125,
+        ],
+      ],
+      "75 %": [
+        19.7,
+        [
+          119, 120, 121, 122, 124, 125, 126, 127, 128, 129, 129, 130, 130, 131,
+          132, 133,
+        ],
+      ],
+    },
+  },
+  "D-EYYY": {
+    type: "Cessna 172",
+    code: "C172",
+    usable: 110,
+    takeoffKg: 1030,
+    maxKg: 1111,
+    climb: { rate: [720, 100, 14000], kt: 74, burn: 42 },
+    descent: { rate: 500, kt: 110, burn: 22 },
+    cruise: {
+      "55 %": [25, thousands(99, 0.8)],
+      "65 %": [29, thousands(106, 1)],
+      "75 %": [33.5, thousands(113, 1.2)],
+    },
+  },
+  "D-EZZZ": {
+    type: "Piper PA-28",
+    code: "P28A",
+    usable: 136,
+    takeoffKg: 1010,
+    maxKg: 1157,
+    climb: { rate: [660, 90, 14000], kt: 76, burn: 44 },
+    descent: { rate: 500, kt: 115, burn: 23 },
+    cruise: {
+      "55 %": [27, thousands(103, 0.8)],
+      "65 %": [31, thousands(110, 1)],
+      "75 %": [36, thousands(117, 1.2)],
+    },
+  },
+};
+
+/** Litres, or what weighs as much, in one of a unit. */
+const PER_UNIT = { L: 1, USG: 3.785, IG: 4.546, kg: 1.39, lb: 0.63 };
+const TAIL = { L: "L", USG: "gal", IG: "imp gal", kg: "kg", lb: "lb" };
+
+const KINDS = {
+  A: "Aerodrome",
+  R: "Reporting point",
+  V: "Radio aid",
+  W: "Waypoint",
+  T: "Town",
+};
+
+const number = (value) => value.toLocaleString("en-US");
+const tenth = (value) => Number(value.toFixed(1));
+const last = (list) => list[list.length - 1];
+
+/** What the Go part calls a point nobody knows a name of. */
+const NAMELESS = /^(Start|End|\d+)$/;
+
+/**
+ * The points of a way, e.g. "EDKB:A:0 ECHO:R:7": each its name, the letter
+ * of its kind and the NM from the one before. "=3" is a point whose name is
+ * a number.
+ */
+function pointsOf(way) {
+  let nm = 0;
+  return way.split(" ").map((point) => {
+    const [id, kind, leg] = point.split(":");
+    nm += Number(leg);
+    return {
+      id: id.replace("=", ""),
+      coded: !NAMELESS.test(id),
+      kind: KINDS[kind],
+      nm: tenth(nm),
+      leg: Number(leg),
+    };
+  });
+}
+
+/** An aircraft's cruise speed at an altitude. */
+function speedAt(aircraft, power, ft) {
+  const speeds = aircraft.cruise[power][1];
+  const at = Math.min(Math.max(ft / 1000 - 1, 0), speeds.length - 1);
+  const below = Math.floor(at);
+  const next = speeds[below + 1] ?? speeds[below];
+  return speeds[below] + (next - speeds[below]) * (at - below);
+}
+
+/**
+ * The way from one altitude to another, [NM, ft, min, L] every 10 ft. An
+ * aircraft without figures for it is there at once, as in webplan.
+ */
+function slope(aircraft, from, to) {
+  const up = to > from;
+  const figures = up ? aircraft.climb : aircraft.descent;
+  if (!figures) {
+    return [0, 1].map((at) => [0, at ? to : from, 0, 0]);
+  }
+  const { rate, kt, burn } = figures;
+  const places = [[0, from, 0, 0]];
+  let [nm, ft, min] = [0, from, 0];
+  while (up ? ft < to : ft > to) {
+    const step = Math.min(10, Math.abs(to - ft));
+    const feet = up ? rate[0] + ((rate[1] - rate[0]) * ft) / rate[2] : rate;
+    min += step / feet;
+    nm += ((kt * (1 + (0.02 * ft) / 1000)) / 60) * (step / feet);
+    ft += up ? step : -step;
+    places.push([nm, ft, min, (min / 60) * burn]);
+  }
+  return places;
+}
+
+/**
+ * Flies a way at the altitudes of its legs, down to 1,000 ft above the last
+ * field, as webplan does: each climb and descent begins at a point, and the
+ * last descent as late as it may.
+ */
+function fly(aircraft, power, points, elev, planned) {
+  const levels = planned.map((ft) => Math.min(ft, aircraft.ceiling ?? ft));
+  const { dist, final } = { dist: last(points).nm, final: elev[1] + 1000 };
+  const burn = aircraft.cruise[power][0];
+  const path = [[0, elev[0], 0, 0, "climb"]];
+  const down = (ft) =>
+    ft > final ? slope(aircraft, ft, final) : [[0, ft, 0, 0]];
+  const needs = new Map();
+  const toLand = (ft) => {
+    if (!needs.has(ft)) {
+      needs.set(ft, last(down(ft))[0]);
+    }
+    return needs.get(ft);
+  };
+  // Adds a climb or a descent as far as limit, and says whether it is time
+  // to go down to the field.
+  const add = (places, phase, limit) => {
+    const [nm0, , min0, burned0] = last(path);
+    for (const [nm, ft, min, burned] of places.slice(1)) {
+      if (nm0 + nm > dist - toLand(ft) + 1e-9) {
+        return true;
+      }
+      if (nm0 + nm > limit) {
+        return false;
+      }
+      path.push([nm0 + nm, ft, min0 + min, burned0 + burned, phase]);
+    }
+    return false;
+  };
+
+  let climbEnd = null;
+  for (let i = 0; i < levels.length; i++) {
+    const [level, end] = [levels[i], points[i + 1].nm];
+    const now = last(path)[1];
+    if (now !== level) {
+      const phase = level > now ? "climb" : "descent";
+      if (add(slope(aircraft, Math.round(now), level), phase, end)) {
+        break;
+      }
+    }
+    const [nm, ft, min, burned] = last(path);
+    if (ft === level) {
+      climbEnd ??= { min: Math.round(min) };
+    }
+    const stop = Math.min(end, dist - toLand(ft));
+    if (ft === level && stop > nm) {
+      const steps = Math.max(1, Math.trunc(stop - nm));
+      const hours = (stop - nm) / speedAt(aircraft, power, ft);
+      for (let k = 1; k <= steps; k++) {
+        const share = k / steps;
+        path.push([
+          nm + (stop - nm) * share,
+          ft,
+          min + hours * 60 * share,
+          burned + hours * burn * share,
+          "cruise",
+        ]);
+      }
+    }
+    if (stop < end) {
+      break;
+    }
+  }
+
+  let start = path.length - 1;
+  while (start > 0 && path[start][4] === "descent") {
+    start--;
+  }
+  const [toGo, begins] = [dist - path[start][0], path[start][2]];
+  const from = last(path);
+  for (const [nm, ft, min, burned] of down(Math.round(from[1])).slice(1)) {
+    path.push([from[0] + nm, ft, from[2] + min, from[3] + burned, "descent"]);
+  }
+  last(path)[0] = dist;
+  return {
+    path: thinned(path),
+    top: Math.round(Math.max(...path.map((place) => place[1]))),
+    climbEnd,
+    descent: { min: Math.round(begins), toGo: tenth(toGo) },
+    burns: {
+      climb: aircraft.climb?.burn ?? 0,
+      cruise: burn,
+      descent: aircraft.descent?.burn ?? 0,
+    },
+  };
+}
+
+/** A path with a place every half NM, and wherever its phase changes. */
+function thinned(path) {
+  const kept = [path[0]];
+  path.slice(1).forEach((place, i) => {
+    const next = path[i + 2];
+    const [before, , , , phase] = place;
+    if (
+      !next ||
+      phase !== next[4] ||
+      (place[1] !== next[1] && place[1] === last(kept)[1]) ||
+      before - last(kept)[0] >= 0.5
+    ) {
+      kept.push(place);
+    }
+  });
+  return kept;
+}
+
+const clock = (minutes) =>
+  minutes < 100
+    ? `${minutes} min`
+    : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+
+/**
+ * A flight of a few words, each of them left out as in the first of
+ * FLIGHTS:
+ *
+ *   routes    its routes by name, the planned one first: its points, see
+ *             pointsOf, and its altitude, or one for each leg, each in feet
+ *             or, as a text, a flight level, e.g. "FL65"
+ *   elev      the elevations of the two fields
+ *   levels    the altitudes to choose from
+ *   aircraft  the names of those of AIRCRAFT, the planned one first
+ *   hangar    more aircraft by name, as in AIRCRAFT
+ *   usable    the planned one's usable fuel, L
+ *   unit, fuelUnit, known, title    as of Flight
+ *   lent      true where the aircraft is another than the route's own, so
+ *             that none is the planned one, and nothing is as planned
+ */
+export function flightOf({
+  routes,
+  title = "EDKB-EDFE",
+  elev = [197, 384],
+  levels: offered = [2500, 3500, 4500, 5500, 6500, 7500],
+  aircraft = ["D-EXXX"],
+  hangar = {},
+  usable = null,
+  unit = "ft",
+  fuelUnit = "L",
+  known = true,
+  lent = false,
+}) {
+  const all = { ...AIRCRAFT, ...hangar };
+  const planned = {
+    altitude: "planned",
+    power: "65 %",
+    route: Object.keys(routes)[0],
+    aircraft: aircraft[0],
+  };
+  const altitude = (ft, of) =>
+    of === "FL" ? `FL${ft / 100}` : `${number(ft)} ft`;
+  // Flight levels to pick start at 5,000 ft, as webplan has them.
+  const pickedUnit = (ft) => (unit === "FL" && ft >= 5000 ? "FL" : "ft");
+  const ownLevels = (route) =>
+    [routes[route][1]]
+      .flat()
+      .map((one) =>
+        typeof one === "string"
+          ? { ft: Number(one.slice(2)) * 100, unit: "FL" }
+          : { ft: one, unit },
+      );
+  const fuel = (litres) => tenth(litres / PER_UNIT[fuelUnit]);
+  const said = (value) => `${value.toFixed(1)} ${TAIL[fuelUnit]}`;
+  const points = Object.fromEntries(
+    Object.entries(routes).map(([name, [way]]) => [name, pointsOf(way)]),
+  );
+  const made = new Map();
+
+  /** The flight of a pick for each question, the same one each time. */
+  function flown(picks) {
+    const own = ownLevels(picks.route);
+    const ft = Number(picks.altitude);
+    const isOwn =
+      picks.altitude === "planned" || (own.length === 1 && own[0].ft === ft);
+    const key = [isOwn ? "" : picks.altitude, ...Object.values(picks).slice(1)];
+    if (!made.has(key.join())) {
+      const flown = isOwn ? own : [{ ft, unit: pickedUnit(ft) }];
+      made.set(key.join(), make(picks, flown));
+    }
+    return made.get(key.join());
+  }
+
+  /** The flight of picks, at an altitude for each leg, or one for all. */
+  function make(picks, altitudes) {
+    const way = points[picks.route];
+    const legs = way.slice(1).map((_, i) => altitudes[i] ?? altitudes[0]);
+    const levels = legs.map(({ ft }) => ft);
+    const levelUnits = legs.map((leg) => leg.unit);
+    const dist = last(way).nm;
+    const common = { points: way, dist, elev, levels, levelUnits };
+    const highest = Math.max(...levels);
+    if (!known) {
+      return { ...UNKNOWN, ...common, top: highest };
+    }
+    const own = all[picks.aircraft];
+    const flight = fly(own, picks.power, way, elev, levels);
+    const [, , minutes, burned] = last(flight.path);
+    const tank =
+      picks.aircraft === aircraft[0] ? (usable ?? own.usable) : own.usable;
+    const isKnown = tank !== null;
+    const left = tank - burned;
+    const reached = flight.top >= highest;
+    return {
+      ...flight,
+      ...common,
+      path: flight.path.map(([nm, ft, min, litres, phase]) => [
+        nm,
+        ft,
+        min,
+        litres / PER_UNIT[fuelUnit],
+        phase,
+      ]),
+      burns: Object.fromEntries(
+        Object.entries(flight.burns).map(([phase, burn]) => [
+          phase,
+          burn / PER_UNIT[fuelUnit],
+        ]),
+      ),
+      reached,
+      limit: reached ? null : limitOf(own, picks.power, way, highest),
+      minutes: Math.round(minutes),
+      trip: fuel(burned),
+      left: isKnown ? fuel(left) : null,
+      leftMin: isKnown ? Math.round((left / flight.burns.cruise) * 60) : null,
+      usable: isKnown ? fuel(tank) : null,
+      kt: Math.round(speedAt(own, picks.power, flight.top)),
+      takeoffKg: isKnown ? own.takeoffKg : null,
+      maxKg: own.maxKg,
+    };
+  }
+
+  /** Why an aircraft doesn't get to the highest altitude of its way. */
+  function limitOf(own, power, way, highest) {
+    if (highest > (own.ceiling ?? highest)) {
+      return "ceiling";
+    }
+    const whole = [way[0], last(way)];
+    const { top } = fly(own, power, whole, elev, [highest]);
+    return top >= highest ? "leg" : "distance";
+  }
+
+  /** The rows of each question: what each is called, by its flight. */
+  const rows = {
+    altitude(picks) {
+      const own = flown({ ...picks, altitude: "planned" }).levels;
+      const steps = new Set(own).size > 1;
+      const list = offered
+        .filter((ft) => steps || ft !== own[0])
+        .map((ft) => ({
+          ft,
+          id: String(ft),
+          name: altitude(ft, pickedUnit(ft)),
+        }));
+      const [planned] = ownLevels(picks.route);
+      const name = steps ? "Steps" : altitude(planned.ft, planned.unit);
+      list.push({ ft: steps ? -1 : own[0], id: "planned", name, plain: steps });
+      return list
+        .sort((a, b) => a.ft - b.ft)
+        .map((row) => ({ ...row, short: row.name.replace(" ft", "") }));
+    },
+    power: (picks) =>
+      Object.keys(all[picks.aircraft].cruise).map((name) => ({
+        id: name,
+        name,
+        sub({ kt, burns }) {
+          const burn = `${said(burns.cruise)}/h`;
+          return [`${kt} kt, ${burn}`, burn];
+        },
+      })),
+    route: () =>
+      Object.keys(routes).map((name) => ({
+        id: name,
+        name,
+        sub({ dist, levels, levelUnits }) {
+          const [nm, ft] = [`${Math.round(dist)} NM`, Math.max(...levels)];
+          const highest = altitude(ft, levelUnits[levels.indexOf(ft)]);
+          const steps = new Set(levels).size > 1;
+          return [
+            `${nm}, ${steps ? "up to" : "at"} ${highest}`,
+            `${nm}, ${steps ? "to" : "at"} ${highest}`,
+            `${nm}, ${highest}`,
+            nm,
+          ];
+        },
+      })),
+    aircraft: () =>
+      aircraft.map((name) => ({
+        id: name,
+        name,
+        sub: () => [all[name].type, all[name].code],
+        note({ left, leftMin }) {
+          if (left === null) {
+            return [
+              ["fuel not known", "fuel unknown"],
+              ["weight not known", "no weight"],
+            ];
+          }
+          const { takeoffKg, maxKg } = all[name];
+          const kg = `${number(maxKg - takeoffKg)} kg`;
+          const time = clock(leftMin);
+          const whole = leftMin < 100 ? time : `${time} min`;
+          return [
+            [
+              `${said(left)}, ${whole} left`,
+              `${said(left)}, ${time} left`,
+            ].concat(`${time} left`),
+            [`${kg} below maximum`, `${kg} to spare`],
+          ];
+        },
+      })),
+  };
+
+  /** Whether a pick is one of this flight's, else the planned one counts. */
+  const isPick = {
+    altitude: (id) => offered.includes(Number(id)),
+    power: (id, picks) => id in all[picks.aircraft].cruise,
+    route: (id) => id in routes,
+    aircraft: (id) => aircraft.includes(id),
+  };
+
+  function choices(question, given = {}) {
+    const picks = { ...planned };
+    for (const one of ["altitude", "aircraft", "power", "route"]) {
+      if (given[one] && isPick[one](given[one], picks)) {
+        picks[one] = given[one];
+      }
+    }
+    if (!known && (question === "power" || question === "aircraft")) {
+      return [];
+    }
+    return rows[question](picks).map(
+      ({ id, name, short, plain, sub, note }) => {
+        const flight = flown({ ...picks, [question]: id });
+        return {
+          ...flight,
+          id,
+          name,
+          short: short ?? name,
+          sub: sub?.(flight) ?? [],
+          note: note?.(flight) ?? [],
+          planned:
+            id === planned[question] && !(lent && question === "aircraft"),
+          plan: flight === flown(planned) && !lent,
+          plain: plain ?? false,
+        };
+      },
+    );
+  }
+
+  const questions = Object.keys(rows).filter(
+    (one) => choices(one).length > 1 || (lent && one === "aircraft"),
+  );
+  return {
+    id: title,
+    title,
+    unit,
+    fuelUnit,
+    known,
+    planned,
+    questions,
+    choices,
+  };
+}
+
+/** What isn't known without the aircraft. */
+const UNKNOWN = {
+  reached: true,
+  limit: null,
+  minutes: null,
+  trip: null,
+  left: null,
+  leftMin: null,
+  usable: null,
+  kt: null,
+  takeoffKg: null,
+  maxKg: null,
+  climbEnd: null,
+  descent: null,
+  burns: null,
+  path: [],
+};
+
+const VIA_SGB = ["EDKB:A:0 ECHO:R:7 SGB:V:24 NOVEM:R:37 EDFE:A:6", 4500];
+const VIA_KOBLN = [
+  "EDKB:A:0 RHEIN:R:9 KOBLN:V:22 BINGN:R:31 NOVEM:R:18 EDFE:A:6",
+  [1500, 2500, 2500, 3500, 3500],
+];
+const VIA_GIESN = [
+  "EDKB:A:0 SIEGN:R:12 WESTR:W:25 GIESN:V:21 SIERR:R:16 EDFE:A:7",
+  [3500, 5500, 5500, 4500, 4500],
+];
+
+/** Flights of every kind the drawing was designed for. */
+export const FLIGHTS = {
+  vfr: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: {
+      "via SGB": VIA_SGB,
+      "via KOBLN": VIA_KOBLN,
+      "via GIESN": VIA_GIESN,
+    },
+  }),
+  ifr: flightOf({
+    title: "EDDK-EDFM",
+    unit: "FL",
+    elev: [302, 309],
+    usable: 104,
+    levels: [5000, 7000, 9000, 11000],
+    routes: {
+      "via CHRLY": [
+        "EDDK:A:0 BRAVO:W:22 CHRLY:W:31 DELTA:W:30 EDFM:A:22",
+        9000,
+      ],
+    },
+  }),
+  steps: flightOf({
+    title: "EDLN-EDQN",
+    elev: [125, 994],
+    usable: 110,
+    routes: {
+      "via MIKE": [
+        "EDLN:A:0 KILO:R:6 LIMA:R:14 MIKE:V:21 NOVA:W:28 OSCAR:V:33 " +
+          "PAPA:R:24 QUEBEC:R:12 EDQN:A:7",
+        [1500, 2500, 2500, 4500, 5500, 5500, 3500, 3500],
+      ],
+    },
+  }),
+  long: flightOf({
+    title: "EDXA-LOWZ",
+    elev: [82, 2470],
+    usable: 142,
+    levels: [3500, 4500, 5500, 6500, 7500, 8500],
+    routes: {
+      "via GG07": [
+        "EDXA:A:0 AA01:W:18 BB02:V:41 CC03:W:33 DD04:W:12 EE05:V:38 " +
+          "FF06:R:9 GG07:W:44 HH08:V:27 II09:W:36 JJ10:R:14 KK11:V:40 " +
+          "LL12:W:31 LOWZ:A:22",
+        6500,
+      ],
+    },
+  }),
+  short: flightOf({
+    title: "EDKB-EDKX",
+    elev: [197, 210],
+    levels: [1500, 2500, 3500, 4500, 5500],
+    routes: { "via ECHO": ["EDKB:A:0 ECHO:R:7 EDKX:A:11", 2500] },
+  }),
+  direct: flightOf({
+    title: "EDKB-EDLP",
+    elev: [197, 699],
+    levels: [2500, 3500, 4500, 5500, 6500],
+    routes: { direct: ["EDKB:A:0 EDLP:A:73", 3500] },
+  }),
+  two: flightOf({ routes: { "via KOBLN": VIA_KOBLN, "via SGB": VIA_SGB } }),
+  many: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY", "D-EZZZ"],
+    routes: {
+      "via SGB": VIA_SGB,
+      "via KOBLN": VIA_KOBLN,
+      "via GIESN": VIA_GIESN,
+      direct: ["EDKB:A:0 EDFE:A:73", 3500],
+    },
+  }),
+  missing: flightOf({ known: false, routes: { "via SGB": VIA_SGB } }),
+};
+
+/** The points of a long way, each with a name by its number. */
+const manyPoints = (
+  count,
+  nm,
+  name = (i) => `P${String(i).padStart(2, "0")}`,
+) =>
+  Array.from({ length: count }, (_, i) => {
+    if (i === 0) {
+      return "EDKB:A:0";
+    }
+    // Legs of many lengths, 0.6 to 1.4 of the usual one.
+    const leg = ((nm / (count - 1)) * (1 + 0.4 * Math.sin(i * 2.3))).toFixed(1);
+    return i === count - 1
+      ? `EDFE:A:${leg}`
+      : `${name(i)}:${"RVWT"[i % 4]}:${leg}`;
+  }).join(" ");
+
+const { "D-EXXX": DA40, "D-EYYY": C172 } = AIRCRAFT;
+const viaSGB = { "via SGB": VIA_SGB };
+
+/** What a pilot's own files may have, too: each is hard to draw. */
+export const EXTREMES = {
+  // Points: very many, some at their own altitudes, or without a name.
+  points: flightOf({
+    usable: 120,
+    routes: {
+      "via P20": [manyPoints(40, 220), 4500],
+      steps: [
+        manyPoints(40, 220),
+        Array.from({ length: 39 }, (_, i) => 2500 + ((i >> 2) % 4) * 1000),
+      ],
+    },
+  }),
+  numbers: flightOf({
+    usable: 120,
+    routes: { "via 20": [manyPoints(40, 220, (i) => String(i + 1)), 4500] },
+  }),
+  nameless: flightOf({
+    routes: { "My flight": ["Start:W:0 2:W:14 3:W:21 4:W:9 End:W:22", 3500] },
+  }),
+  numbered: flightOf({
+    routes: { "via 3": ["EDKB:A:0 1:W:31 =3:R:6 EDFE:A:37", 4500] },
+  }),
+  // Lengths: a circuit's, one that only climbs and descends, a long one.
+  near: flightOf({
+    levels: [1000, 1500, 2000],
+    routes: { direct: ["EDKB:A:0 EDKX:A:5", 1500] },
+  }),
+  never: flightOf({
+    levels: [4500, 5500, 6500, 7500],
+    routes: { "via ECHO": ["EDKB:A:0 ECHO:R:7 EDKX:A:11", 6500] },
+  }),
+  far: flightOf({
+    usable: 240,
+    levels: [4500, 6500, 8500],
+    routes: { "via P05": [manyPoints(12, 900), 6500] },
+  }),
+  // Altitudes: high fields, and up where a level has three figures.
+  alps: flightOf({
+    elev: [5600, 5050],
+    levels: [8500, 9500, 10500, 11500],
+    routes: { "via P01": [manyPoints(5, 66), 9500] },
+  }),
+  airway: flightOf({
+    unit: "FL",
+    elev: [197, 2470],
+    levels: [13000, 17000, 21000, 25000],
+    hangar: {
+      "D-EXXX": {
+        ...DA40,
+        usable: 320,
+        climb: { rate: [1100, 200, 26000], kt: 100, burn: 60 },
+        descent: { rate: 900, kt: 170, burn: 30 },
+        cruise: { "65 %": [55, thousands(150, 3)] },
+      },
+    },
+    routes: { "via P01": [manyPoints(6, 290), 25000] },
+  }),
+  // One route in feet and in flight levels, and a choice of both.
+  mixed: flightOf({
+    routes: { "via SGB": [VIA_SGB[0], [3500, "FL65", "FL65", 4500]] },
+  }),
+  transition: flightOf({
+    unit: "FL",
+    levels: [3000, 5000, 7000, 9000],
+    routes: { "via SGB": [VIA_SGB[0], 5000] },
+  }),
+  // Up where the aircraft doesn't get, or only not on a leg so short.
+  ceiling: flightOf({
+    hangar: { "D-EXXX": { ...DA40, ceiling: 5280 } },
+    levels: [2500, 3500, 4500, 5500, 6500],
+    routes: { ...viaSGB, high: [VIA_SGB[0], 6500] },
+  }),
+  hop: flightOf({
+    routes: {
+      "via SGB": [VIA_SGB[0], [2500, 9500, 2500, 2500]],
+      "via KOBLN": VIA_KOBLN,
+    },
+  }),
+  // Choices: many of them, and with names of a sentence.
+  profiles: flightOf({
+    hangar: {
+      "D-EXXX": {
+        ...DA40,
+        cruise: Object.fromEntries(
+          [
+            "Economy cruise low RPM",
+            "2300 RPM 45 %",
+            "50 %",
+            "55 %",
+            "2400 RPM",
+            "60 %",
+            "65 %",
+            "Normal",
+            "70 %",
+            "75 %",
+            "Best power",
+            "Max continuous power",
+          ].map((name, i) => [name, [11 + i * 1.2, thousands(95 + i * 3, 1)]]),
+        ),
+      },
+    },
+    routes: viaSGB,
+  }),
+  hangar: flightOf({
+    aircraft: [
+      "D-EXXX",
+      "D-EYYY",
+      "Club Cessna 172 N Skyhawk II long range",
+      "D-EZZZ",
+      "Piper Archer TX of a friend",
+      "The other one",
+    ],
+    hangar: {
+      "Club Cessna 172 N Skyhawk II long range": {
+        ...C172,
+        type: "Cessna 172N Skyhawk II with long range tanks",
+      },
+      "Piper Archer TX of a friend": C172,
+      "The other one": DA40,
+    },
+    routes: viaSGB,
+  }),
+  routes: flightOf({
+    routes: Object.fromEntries(
+      [
+        "EDKB-EDFE via Siegerland and Dillenburg",
+        "via KOBLN",
+        "via GIESN",
+        "direct",
+        "EDKB-EDFE Rhine",
+        "north of the hills, for bad weather 2025",
+        "via NOVEM",
+        "copy (2)",
+      ].map((name, i) => [
+        name,
+        [manyPoints(5 + (i % 3), 70 + i * 4), 4500 - (i % 3) * 1000],
+      ]),
+    ),
+  }),
+  one: flightOf({
+    levels: [4500],
+    hangar: { "D-EXXX": { ...DA40, cruise: { "65 %": DA40.cruise["65 %"] } } },
+    routes: viaSGB,
+  }),
+  // Aircraft: without figures for climb and descent, without fuel enough,
+  // too heavy, both, and unknown.
+  bare: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: { "D-EXXX": { ...DA40, climb: null, descent: null } },
+    routes: { ...viaSGB, "via KOBLN": VIA_KOBLN },
+  }),
+  short: flightOf({
+    usable: 10,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { ...viaSGB, "via KOBLN": VIA_KOBLN },
+  }),
+  barely: flightOf({ usable: 13.4, routes: viaSGB }),
+  scarce: flightOf({ usable: 21, routes: viaSGB }),
+  // Nothing left by the takeoff, and nobody knows what there is.
+  taxied: flightOf({ usable: -2, routes: viaSGB }),
+  untold: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    hangar: { "D-EXXX": { ...DA40, usable: null } },
+    routes: viaSGB,
+  }),
+  heavy: flightOf({
+    usable: 2,
+    aircraft: ["D-EXXX", "D-EYYY", "D-EZZZ"],
+    hangar: { "D-EXXX": { ...DA40, takeoffKg: 1162 } },
+    routes: viaSGB,
+  }),
+  // Counted with an aircraft that isn't the route's own.
+  lent: flightOf({
+    lent: true,
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: viaSGB,
+  }),
+  lentOne: flightOf({ lent: true, routes: viaSGB }),
+  loaded: flightOf({
+    hangar: { "D-EXXX": { ...DA40, takeoffKg: 1162 } },
+    routes: viaSGB,
+  }),
+  // So low that there is nothing to descend.
+  low: flightOf({ routes: { direct: ["EDKB:A:0 EDFE:A:73", 1400] } }),
+  unknown: flightOf({
+    known: false,
+    routes: { ...viaSGB, "via KOBLN": VIA_KOBLN },
+  }),
+  unknownOne: flightOf({ known: false, levels: [4500], routes: viaSGB }),
+  // The units of the fuel.
+  ...Object.fromEntries(
+    ["USG", "IG", "kg", "lb"].map((fuelUnit) => [
+      fuelUnit,
+      flightOf({
+        fuelUnit,
+        aircraft: ["D-EXXX", "D-EYYY"],
+        routes: viaSGB,
+      }),
+    ]),
+  ),
+};

@@ -115,7 +115,12 @@ func (f *opened) simbriefAircraft() *SimBriefAircraft {
 // airframe is the equipment of f, a SimBrief plan: none where it can't be
 // read, as an airframe without any.
 func (f *opened) airframe() simbrief.Airframe {
-	a, err := simbrief.DecodeAirframe(answerJSON(f.Data))
+	text, err := answerJSON(f.Data)
+	if err != nil {
+		return simbrief.Airframe{}
+	}
+
+	a, err := simbrief.DecodeAirframe(text)
 	if err != nil {
 		return simbrief.Airframe{}
 	}
@@ -451,7 +456,7 @@ func (c *compared) equipmentRow() AircraftRow {
 	var notes []string
 
 	if one == other && strings.Contains(theirs.COMNAV, "S") && !strings.Contains(ours.COMNAV, "S") {
-		notes = append(notes, "S is L, O and V")
+		notes = append(notes, "S stands for L, O and V")
 	}
 
 	if more := lacking(one, other); more != "" {

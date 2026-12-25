@@ -1,0 +1,306 @@
+// What the parts of the drawing hand each other, see ../draw.js. What it
+// draws, a flight and its choices, is of ../planner.d.ts.
+
+import type { Choice, Flight, PartialPicks, Question } from "../planner.d.ts";
+
+/** A flight with its choices: the page adds the call, see Flight. */
+export interface DrawnFlight extends Flight {
+  /**
+   * The rows of a question, the other picks kept. The same picks give the
+   * same choices, with the same paths, until the flight itself changes.
+   */
+  choices(question: Question, picks: PartialPicks): Choice[];
+}
+
+/** What the page may want of the drawing, see mount. */
+export interface Options {
+  /** The question to begin with, else the flight's first. */
+  question?: Question;
+  /** What is picked, else all as planned. */
+  picks?: PartialPicks;
+  /** Another choice was picked. */
+  onPick?(question: Question, id: string): void;
+  /** Another question was asked. */
+  onQuestion?(question: Question): void;
+  /** A place is read out, or none any more. */
+  onProbe?(place: Place | null): void;
+  /**
+   * The pilot wants to compare with another file. Without it there is no
+   * button for that.
+   */
+  onAdd?(): void;
+  /** Whether a finger points, not a mouse, else as the device says. */
+  touch?: boolean;
+  /** Whether nothing moves, else as the reader's system says. */
+  still?: boolean;
+}
+
+/** What mount gives the page. */
+export interface Drawing {
+  /** Shows another flight, question or pick. Picks not given stay. */
+  update(change: {
+    flight?: DrawnFlight;
+    question?: Question;
+    picks?: PartialPicks;
+  }): void;
+  /** Reads out the place so many NM after the start, null for none. */
+  probe(nm: number | null): void;
+  /** How high it is, in px. */
+  readonly height: number;
+  /** Takes it out of the page. */
+  destroy(): void;
+}
+
+/** A place along the flight, read out. */
+export interface Place {
+  nm: number;
+  ft: number;
+  /** Minutes after the start, null where the aircraft isn't known. */
+  min: number | null;
+  /** The usable fuel left, null also where nobody knows what there was. */
+  left: number | null;
+  toGo: number;
+  /** The id of the point it is at, null for none. */
+  point: string | null;
+}
+
+/** Words, of which some may be bold or a warning. */
+export type Words = string | Span[];
+
+export interface Span {
+  text: string;
+  /**
+   * "warning" is the amber dot before what is wrong, "clear" its words, in
+   * the text's own colour, "" as the words around.
+   */
+  as: "" | "bold" | "warning" | "clear";
+}
+
+export type Phase = "climb" | "cruise" | "descent";
+
+/** A part of the flight in one phase, a block of the drawing. */
+export interface Block {
+  phase: Phase;
+  /** Minutes after the start. */
+  from: number;
+  to: number;
+  /** The fuel it burns, and how much that is an hour. */
+  fuel: number;
+  burn: number;
+}
+
+/** A part of the flight at one altitude. */
+export interface Level {
+  ft: number;
+  /** Minutes after the start, or NM where the aircraft isn't known. */
+  from: number;
+  to: number;
+}
+
+/** What is shown: a question's choices, the pick and the plan. */
+export interface Scene {
+  question: Question;
+  list: Choice[];
+  pick: Choice;
+  /**
+   * The flight with all questions as planned, which every difference is
+   * measured by. With another question's pick it is none of list.
+   */
+  plan: Choice;
+  /** The lines beside the pick's: the choices not picked, and the plan. */
+  others: Choice[];
+}
+
+/**
+ * Where everything stands. All lengths are for a text size of 16 px: the
+ * drawing is as many times larger as the reader's text is, see textScale.
+ */
+export interface Frame {
+  /**
+   * "rows", one for each choice on the flight's clock, "keys" where there
+   * is no width for them, "blank" where the aircraft isn't known.
+   */
+  form: "rows" | "keys" | "blank";
+  scale: number;
+  width: number;
+  height: number;
+  /** The size of the words, and of the quiet ones. */
+  size: number;
+  small: number;
+  /** The start and the space right of the longest flight, px. */
+  left: number;
+  right: number;
+  /** The minutes across, or NM where the aircraft isn't known. */
+  span: number;
+  /** px a minute, or a NM. */
+  scaleX: number;
+  /** px a foot, above base, how high the fields stand over their clock. */
+  scaleY: number;
+  base: number;
+  clear: number;
+  /** The highest altitude drawn, ft. */
+  top: number;
+  /** The clock's axis, the names below it, the flags' words above. */
+  axis: number;
+  names: number;
+  flag: number;
+  /** Where the sky begins, below the flags or the control. */
+  sky: number;
+  /**
+   * The control, the width of its questions, once it is there, and whether
+   * they stand below each other, two and two.
+   */
+  ask: { y: number; height: number; width: number; wraps: boolean };
+  /**
+   * The baseline of the sentence, and of the words at the foot, and how
+   * many lines each of them may have.
+   */
+  say: number;
+  foot: number;
+  lines: number;
+  /** The choices: their top, and what the form has of them. */
+  options: number;
+  rows: RowsFrame | null;
+  keys: KeysFrame | null;
+  /** Null also where there is only one choice. */
+  blank: { columns: number; width: number; gap: number; height: number } | null;
+  /** The strip with the pick's blocks, above the keys. */
+  strip: { y: number; height: number; words: number } | null;
+  /** px of a block's height for 1 of its burn. */
+  thick: number;
+  /** The place of a minute, or a NM. */
+  x(minutes: number): number;
+  /** The place of an altitude. */
+  y(ft: number): number;
+}
+
+export interface RowsFrame {
+  /** The field the rows stand in, as high whatever is asked. */
+  field: { y: number; height: number };
+  /** The height of a row, and of what marks the pick in it. */
+  pitch: number;
+  slab: number;
+  /** Which of the forms of the second line has room. */
+  sub: number;
+  /** The width of the names' column. */
+  name: number;
+  /** The right edges of the columns. */
+  time: number;
+  trip: number;
+  difference: number;
+  /** The left edge of the warnings, null where a note is a second line. */
+  warning: number | null;
+  /** What stands there, or in the second line on the right, "" for nothing. */
+  note(choice: Choice): Words;
+}
+
+export interface KeysFrame {
+  form: KeyForm;
+  /** The height of a key. */
+  height: number;
+  /** The lines of keys, 1 where all stand side by side. */
+  lines: number;
+}
+
+/** How a key looks, by what has to fit into it, see keyForm. */
+export interface KeyForm {
+  columns: number;
+  width: number;
+  /** The space between two keys, and that left and right of the words. */
+  gap: number;
+  pad: number;
+  size: number;
+  /** Whether time and fuel stand below each other. */
+  stacked: boolean;
+  /** Whether the space before a unit is narrower, for the smallest keys. */
+  close: boolean;
+  /**
+   * Where the second line stands: beside the name, below it, or "split",
+   * its first half beside the name, the other in the last line.
+   */
+  sub: "beside" | "below" | "split" | "none";
+  /** Which of its forms has room. */
+  subForm: number;
+  /** Where the facts stand: the first one beside the difference, or below. */
+  facts: "beside" | "below" | "none";
+  /** Which of the forms of each has room. */
+  leftForm: number;
+  massForm: number;
+  /** What the planned one is called: "plan" where there is little room. */
+  tag: string;
+  /** Whether a warning has a line of its own. */
+  warned: boolean;
+  height: number;
+}
+
+/** The flight's line and blocks as drawn, also on their way to others. */
+export interface Shape {
+  /** The px a minute they are for. */
+  scaleX: number;
+  /** Minutes and feet. */
+  line: [number, number][];
+  strip: Block[];
+  /** The minute the fuel ends, that of the end where it lasts. */
+  dry: number;
+  end: number;
+}
+
+/** What is read out: the place, and the words for it. */
+export interface Reading {
+  x: number;
+  y: number;
+  /** The index of the point it is at, -1 for none. */
+  at: number;
+  words: Words[];
+  place: Place;
+}
+
+/** The edges of a word, a symbol or a room. */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** The box of a word, with its baseline. */
+export interface WordBox extends Box {
+  base: number;
+  /** Whether it is the name of another choice's line. */
+  names?: boolean;
+}
+
+export interface Line {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** A line of another choice: a word may cut it, at a cost. */
+export interface Hairline extends Line {
+  cost: number;
+  choice: Choice;
+}
+
+/** A place for a word in the sky, and what is against it. */
+export interface Candidate {
+  cost: number;
+  x: number;
+  y: number;
+  words: string;
+  anchor: "start" | "middle" | "end";
+  /** The line from the word to what it is of, where it stands away. */
+  leader?: Line;
+}
+
+/** The name of a point below the clock. */
+export interface PointName {
+  /** The point's index. */
+  at: number;
+  words: string;
+  quiet: boolean;
+  /** Its middle and half its width, px. */
+  x: number;
+  half: number;
+}

@@ -20,6 +20,8 @@ type Planner struct {
 	kept  []*craft
 	// places are the airports read last, nil before.
 	places *places
+	// geoNames are the places towns are named by, nil before they are read.
+	geoNames *geoNames
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -31,13 +33,14 @@ type Planner struct {
 // with nothing open.
 func New(version string) *Planner {
 	return &Planner{
-		version: version,
-		files:   nil,
-		kept:    nil,
-		places:  nil,
-		flights: nil,
-		trips:   nil,
-		calls:   calls(),
+		version:  version,
+		files:    nil,
+		kept:     nil,
+		places:   nil,
+		geoNames: nil,
+		flights:  nil,
+		trips:    nil,
+		calls:    calls(),
 	}
 }
 
@@ -67,6 +70,7 @@ func calls() map[string]handler {
 		"simbriefAnswer":  reads((*Planner).simbriefAnswer),
 		"simbriefLink":    plain((*Planner).simbriefLink),
 		"airports":        reads((*Planner).airports),
+		"towns":           reads((*Planner).towns),
 		"aircraft":        plain((*Planner).aircraft),
 		"starter":         writes((*Planner).starter),
 	}

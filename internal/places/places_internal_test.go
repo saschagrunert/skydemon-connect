@@ -53,7 +53,7 @@ func written(tb testing.TB, list []Place) []byte {
 func loaded(t *testing.T, list []Place) *Places {
 	t.Helper()
 
-	p, err := decode(written(t, list))
+	p, err := Decode(written(t, list))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestDecodeBad(t *testing.T) {
 
 	good := file(magic, version, 2, 5_000_000, 800_000, "Ort")
 
-	_, err := decode(testutil.Gzip(t, good))
+	_, err := Decode(testutil.Gzip(t, good))
 	if err != nil {
 		t.Fatalf("good: %v", err)
 	}
@@ -202,23 +202,34 @@ func TestDecodeBad(t *testing.T) {
 		"too many": file(magic, version, MaxPlaces+1, 0, 0, "O"),
 		"empty":    nil,
 	} {
-		_, err := decode(testutil.Gzip(t, b))
+		_, err := Decode(testutil.Gzip(t, b))
 		if !errors.Is(err, errBad) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 
 	for n := range good {
-		_, err := decode(testutil.Gzip(t, good[:n]))
+		_, err := Decode(testutil.Gzip(t, good[:n]))
 		if !errors.Is(err, errBad) {
 			t.Errorf("cut to %d bytes: %v", n, err)
 		}
 	}
 
+	// A file ungzipped before is one for DecodeUngzipped alone.
+	p, err := DecodeUngzipped(good)
+	if err != nil || p.Len() != 2 || len(p.Within(50, 8, 1, nil)) != 2 {
+		t.Errorf("ungzipped: %v", err)
+	}
+
+	_, err = DecodeUngzipped(testutil.Gzip(t, good))
+	if !errors.Is(err, errBad) {
+		t.Errorf("gzipped, taken as not: %v", err)
+	}
+
 	// Not gzip at all, or broken gzip.
 	z := testutil.Gzip(t, good)
 	for name, b := range map[string][]byte{"plain": good, "cut": z[:len(z)-4]} {
-		_, err := decode(b)
+		_, err := Decode(b)
 		if !errors.Is(err, errBad) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -430,7 +441,7 @@ func TestEncode(t *testing.T) {
 		t.Errorf("%+v, want %+v, %v", p, want, err)
 	}
 
-	read, err := decode(zipped)
+	read, err := Decode(zipped)
 	if err != nil || !reflect.DeepEqual(read, want) {
 		t.Errorf("read back %+v, want %+v, %v", read, want, err)
 	}

@@ -94,7 +94,12 @@ func TestContract(t *testing.T) {
 		}
 
 		want := map[string]string{}
+
 		for f := range typ.Fields() {
+			if f.Tag.Get("json") == "-" {
+				continue
+			}
+
 			want[f.Tag.Get("json")] = kindOf(f.Type)
 			if f.Type.Kind() == reflect.Pointer {
 				want[f.Tag.Get("json")] += " or null"

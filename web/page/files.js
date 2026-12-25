@@ -1,0 +1,634 @@
+/**
+ * The pilot's files: picked, dropped, opened, closed, and what is said of
+ * one that can't be read.
+ */
+
+/** @import { Flight, OpenFile, Problem, Route } from "../planner.d.ts" */
+/** @import { StoredFile } from "./store.js" */
+/** @import { App, Notice, Opening, Source } from "./types.d.ts" */
+
+import { find, h } from "./dom.js";
+import { keepNewAircraft } from "./keep.js";
+import { nb } from "./parts.js";
+import { flightOf, markOf } from "./picks.js";
+import { sourceOf } from "./session.js";
+import { endImport } from "./simbrief.js";
+import { counted, inBrackets, listed, number } from "./text.js";
+
+/**
+ * Lets the pilot pick files. It asks for no endings: iOS can't pick a file
+ * at all whose ending no app of the device has told it of.
+ *
+ * @param {App} app
+ * @param {boolean} forFlight whether for the flight shown, see showOpened
+ */
+export function pickFiles(app, forFlight) {
+  const input = h("input", {
+    type: "file",
+    multiple: true,
+    hidden: true,
+    onchange: () => {
+      input.remove();
+      void openFiles(app, [...(input.files ?? [])], forFlight);
+    },
+    oncancel: () => input.remove(),
+  });
+  // In the page, or Safari may drop it before it answers.
+  document.body.append(input);
+  input.click();
+}
+
+/**
+ * Opens files dropped anywhere on the page.
+ *
+ * @param {App} app
+ */
+export function watchDrops(app) {
+  const sign = find("#drop");
+  // One enters the next element before it leaves the last.
+  let inside = 0;
+  const show = (/** @type {number} */ count) => {
+    inside = count;
+    sign.classList.toggle("on", count > 0);
+  };
+  const isFiles = (/** @type {DragEvent} */ event) =>
+    event.dataTransfer?.types.includes("Files") === true;
+
+  addEventListener("dragenter", (event) => {
+    if (isFiles(event)) {
+      event.preventDefault();
+      show(inside + 1);
+    }
+  });
+  addEventListener("dragover", (event) => {
+    if (isFiles(event)) {
+      event.preventDefault();
+    }
+  });
+  addEventListener("dragleave", (event) => {
+    if (isFiles(event)) {
+      show(Math.max(0, inside - 1));
+    }
+  });
+  addEventListener("drop", (event) => {
+    if (!isFiles(event)) {
+      return;
+    }
+    // Else the browser leaves the page and shows the file.
+    event.preventDefault();
+    show(0);
+    app.closeSheet();
+    void openFiles(app, [...(event.dataTransfer?.files ?? [])], false);
+  });
+}
+
+/**
+ * How the page goes on with files opened, see showOpened.
+ *
+ * @typedef {object} Asked
+ * @property {boolean} [forFlight] whether they are for the flight shown
+ * @property {boolean} [forAircraft] whether they are for the aircraft
+ *   page, for the aircraft of a SimBrief plan
+ * @property {boolean} [isBack] whether they were here before, and the pilot
+ *   takes them back
+ */
+
+/**
+ * Opens files, one after the other, and shows what was in them.
+ *
+ * @param {App} app
+ * @param {File[]} files
+ * @param {boolean} forFlight
+ */
+async function openFiles(app, files, forFlight) {
+  const sources = files.map((file) => ({
+    name: file.name,
+    size: file.size,
+    read: async () => new Uint8Array(await file.arrayBuffer()),
+  }));
+  if (sources.length > 0) {
+    await openSources(app, sources, { forFlight });
+  }
+}
+
+/**
+ * @param {App} app
+ * @param {Source[]} sources
+ * @param {Asked} asked
+ */
+async function openSources(app, sources, asked) {
+  const busy =
+    sources.length === 1
+      ? `Opening ${sources[0].name}`
+      : `Opening ${counted(sources.length, "file")}`;
+  app.state.notice = null;
+  app.wait(busy);
+  app.draw();
+  const opening = await app
+    .open(sources, (done) => app.wait(busy, done))
+    // The Go part didn't start, which app.js says.
+    .catch(() => null);
+  // Not what is said of others, which were opened meanwhile.
+  if (app.state.busy === busy) {
+    app.wait("");
+  }
+  if (opening) {
+    showOpened(app, opening, asked);
+  } else {
+    app.draw();
+  }
+}
+
+/**
+ * Shows files just opened: the flight shown, where they have a route of it,
+ * else the first of them, or, of aircraft alone, their page. An aircraft
+ * opened for the flight shown stays with it: it is picked there, where the
+ * flight can be flown in it. So does a route opened for the aircraft it
+ * brings along, and a new version of the aircraft that flies it.
+ *
+ * @param {App} app
+ * @param {Opening} opening
+ * @param {Asked} [asked]
+ */
+export function showOpened(app, opening, asked = {}) {
+  const { state } = app;
+  const { opened, shown } = opening;
+  if (opened.length === 0) {
+    state.notice = noticeOf(app, opening, null);
+    app.draw();
+    return;
+  }
+  // Also what is said of an import that failed before.
+  endImport();
+  app.closeSheet();
+  const older = olderVersions(app, opening);
+  const notice = noticeOf(
+    app,
+    opening,
+    asked.isBack ? null : newVersions(app, older),
+  );
+
+  // As they are with all of them open: a file's flight may be another's.
+  const now = opened.flatMap(
+    ({ file }) => state.list.files.find(({ id }) => id === file.id) ?? [],
+  );
+  const flights = now.flatMap((file) => file.flights);
+  const flight = flights.find((id) => id === state.flight) ?? flights[0];
+  const aircraft = now.find((file) => file.aircraft !== null)?.aircraft ?? "";
+  if (asked.forAircraft) {
+    app.go("aircraft", {
+      aircraft: "",
+      flight: flight ?? state.flight,
+      notice,
+    });
+  } else if (shown && stays(app, shown, flight, aircraft, asked.forFlight)) {
+    if (!isFlown(app, aircraft)) {
+      flyIn(app, aircraft);
+    }
+    state.notice = notice;
+    app.draw();
+  } else if (flight) {
+    if (shown && flight === state.flight) {
+      compareRoutes(app, opening, shown);
+    }
+    app.go("plan", { flight, notice });
+  } else {
+    app.go("aircraft", { aircraft, notice });
+  }
+}
+
+/**
+ * Whether the page stays with the flight shown, as what was opened is for
+ * that: it lacked its aircraft, or the pilot opened it there, or it is a new
+ * version of the one that flies it.
+ *
+ * @param {App} app
+ * @param {Flight} shown as it was before
+ * @param {string | undefined} flight the first of those opened
+ * @param {string} aircraft Aircraft.id of the first of those opened
+ * @param {boolean} [forFlight]
+ */
+function stays(app, shown, flight, aircraft, forFlight = false) {
+  const { page, list, flight: now } = app.state;
+  if (flight === undefined) {
+    const isOnPage = page === "plan" && isFlown(app, aircraft);
+    return forFlight || !shown.known || isOnPage;
+  }
+  return forFlight && !shown.known && flightOf(list, now)?.known === true;
+}
+
+/**
+ * The picks of the flight shown, also those that are as planned.
+ *
+ * @param {App} app
+ */
+const picksShown = ({ state: { flight, flights }, planner }) =>
+  planner?.ask("plan", {
+    flight,
+    picks: flights[flight]?.picks ?? {},
+    now: Date.now(),
+  }).picks;
+
+/**
+ * Whether the flight shown is counted with an aircraft.
+ *
+ * @param {App} app
+ * @param {string} aircraft Aircraft.id
+ */
+const isFlown = (app, aircraft) =>
+  aircraft !== "" && picksShown(app)?.aircraft === aircraft;
+
+/**
+ * Goes on to the routes where another one of the flight shown was opened:
+ * that is what it was opened for. So too for a new version of one that isn't
+ * the one picked, which is seen there alone.
+ *
+ * @param {App} app
+ * @param {Opening} opening
+ * @param {Flight} shown as it was before
+ */
+function compareRoutes(app, { replaced }, shown) {
+  const { list, flight } = app.state;
+  const routes = flightOf(list, flight)?.routes ?? [];
+  const picked = picksShown(app)?.route;
+  const isBeside = routes.some(
+    ({ id, file }) => id !== picked && replaced.some(({ now }) => now === file),
+  );
+  if (routes.length > shown.routes.length || isBeside) {
+    app.flightState(flight).question = "route";
+  }
+}
+
+/**
+ * Picks an aircraft for the flight shown, where it is one of its choices.
+ *
+ * @param {App} app
+ * @param {string} aircraft Aircraft.id
+ */
+function flyIn(app, aircraft) {
+  const { state, planner } = app;
+  const flight = flightOf(state.list, state.flight);
+  if (!flight || !planner || !flight.questions.includes("aircraft")) {
+    return;
+  }
+  const did = app.flightState(flight.id);
+  const choices = planner.choices(flight, "aircraft", did.picks);
+  if (choices.some(({ id }) => id === aircraft)) {
+    app.pick("aircraft", aircraft);
+    did.question = "aircraft";
+  }
+}
+
+// ---- A file opened again with other contents
+
+/**
+ * The version of a file that was here before: name is that of the new one.
+ *
+ * @typedef {{ name: string, isCraft: boolean, file: StoredFile }} Older
+ */
+
+/**
+ * The versions whose place the files opened took, those of aircraft kept on
+ * this device too, where the new ones are kept instead.
+ *
+ * @param {App} app
+ * @param {Opening} opening
+ * @returns {Older[]}
+ */
+function olderVersions(app, opening) {
+  const { opened, replaced } = opening;
+  return [
+    ...replaced.map(({ now, file }) => {
+      const as = opened.find((one) => one.file.id === now)?.file;
+      return {
+        name: as?.name ?? file.name,
+        isCraft: as?.kind === "aircraft",
+        file,
+      };
+    }),
+    ...keepNewAircraft(app, opening).map((file) => ({
+      name: file.name,
+      isCraft: true,
+      file,
+    })),
+  ];
+}
+
+/** Of how many files opened again each is named. */
+const NAMED = 2;
+
+/**
+ * Says which files are new versions, with the way back: a route's version
+ * before is another route to compare, but an aircraft has one at a time.
+ *
+ * @param {App} app
+ * @param {Older[]} older
+ * @returns {Notice | null}
+ */
+function newVersions(app, older) {
+  if (older.length === 0) {
+    return null;
+  }
+  const [crafts, routes] = [true, false].map((which) =>
+    older.filter(({ isCraft }) => isCraft === which),
+  );
+  /** @type {(files: Older[], one: string, more: string) => string} */
+  const label = (files, one, more) => (files.length > 1 ? more : one);
+  const names = [...new Set(older.map(({ name }) => name))];
+  return {
+    isFine: true,
+    lines:
+      names.length > NAMED
+        ? [`${number(names.length)} files are the new ones now.`]
+        : names.map((name) => [nb(name), " is the new one now."]),
+    more: "",
+    ways: [
+      routes.length > 0 && {
+        label: label(routes, "Keep both", "Keep the older ones too"),
+        act: () => {
+          const taken = new Set(app.state.list.files.map((file) => file.name));
+          const sources = routes.map(({ file: { name, bytes } }) =>
+            sourceOf(olderName(name, taken), bytes),
+          );
+          void openSources(app, sources, {});
+        },
+      },
+      crafts.length > 0 && {
+        label: label(
+          crafts,
+          "Take the older one back",
+          "Take the older ones back",
+        ),
+        act: () =>
+          void openSources(
+            app,
+            crafts.map(({ file: { name, bytes } }) => sourceOf(name, bytes)),
+            { isBack: true },
+          ),
+      },
+    ].filter((way) => way !== false),
+  };
+}
+
+/** The endings of a route's file, also of one a phone or a mail named. */
+const ENDINGS = /(\.(flightplan|json|xml|txt))*$/i;
+
+/**
+ * The name for the version of a file before, e.g. "EDKB-EDFE older.flightplan",
+ * which no other file has: with the one of another it would take that one's
+ * place.
+ *
+ * @param {string} name
+ * @param {Set<string>} taken the names of the others, which gets it, too
+ */
+function olderName(name, taken) {
+  const [ending] = ENDINGS.exec(name) ?? [""];
+  const base = name.slice(0, name.length - ending.length);
+  let free = `${base} older${ending}`;
+  for (let n = 2; taken.has(free); n++) {
+    free = `${base} older ${n}${ending}`;
+  }
+  taken.add(free);
+  return free;
+}
+
+/**
+ * The open files a flight is of.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ * @returns {OpenFile[]}
+ */
+function filesOf(app, flight) {
+  return app.state.list.files.filter(({ flights }) => flights.includes(flight));
+}
+
+/**
+ * What no file has wrong, only a call for something else, or this page.
+ *
+ * @typedef {"gone"
+ *   | "changed"
+ *   | "simbrief-user"
+ *   | "link-too-long"
+ *   | "no-fuel-flow"
+ *   | "bad-call"
+ *   | "internal"} NoFile
+ */
+
+/**
+ * What to say of a file that can't be opened.
+ *
+ * @param {Problem} problem
+ * @param {string} name the file's
+ * @returns {Notice}
+ */
+export function fileProblem(problem, name) {
+  const file = nb(name);
+  const again = "Save it in SkyDemon again, and open that one.";
+  switch (problem.code) {
+    case "empty":
+      return said(["Nothing is in ", file, "."], again);
+    case "too-large":
+      return said(
+        [file, " is too large for a route or an aircraft."],
+        problem.max === null
+          ? ""
+          : `Files of up to ${number(Math.floor(problem.max / 2 ** 20))} MB can be opened.`,
+      );
+    case "not-skydemon":
+      return said(
+        ["That's no SkyDemon route or aircraft: ", file],
+        "SkyDemon's end in .flightplan and .aircraft.",
+      );
+    case "damaged":
+      return said([file, " is damaged, or not complete."], again);
+    case "no-route":
+      return said(
+        ["No route to fly is in ", file, "."],
+        needsOfRoute(problem.detail),
+      );
+    case "simbrief-answer":
+      return said(
+        ["The SimBrief plan in ", file, " can't be read."],
+        "Save the whole page of it as a file, or import the plan here.",
+      );
+    case "simbrief-no-plan":
+      return said(
+        ["No plan is in ", file, ": SimBrief had none."],
+        "Generate one there, then import it here.",
+      );
+    case "simbrief-unknown-user":
+      return said(
+        ["No plan is in ", file, ": SimBrief didn't know the user."],
+        "Import the plan here, by your user name or pilot ID.",
+      );
+    case "simbrief-refused":
+      return said(
+        ["No plan is in ", file, ": SimBrief refused."],
+        "Wait some minutes, then import it here.",
+      );
+    default: {
+      // tsc sees by it that all others have their case.
+      const code = /** @satisfies {NoFile} */ (problem.code);
+      return said(
+        [file, " can't be opened."],
+        `That is a mistake of this page (${code}).`,
+      );
+    }
+  }
+}
+
+/**
+ * What a route needs to be flown.
+ *
+ * @param {string} detail what one lacks, as the Go part says it
+ */
+const needsOfRoute = (detail) =>
+  detail.includes("two points")
+    ? "A route needs two points or more."
+    : `A route needs two points or more, each with its position${inBrackets(detail)}.`;
+
+/** @param {string} name */
+const unreadable = (name) =>
+  said(
+    [nb(name), " can't be read on this device."],
+    "One kept in a cloud needs a connection. A folder can't be opened.",
+  );
+
+/**
+ * @param {Notice["lines"][number]} line
+ * @param {string} more
+ * @returns {Notice}
+ */
+const said = (line, more) => ({ lines: [line], more, ways: [] });
+
+/**
+ * What there is to say of files opened, null for nothing: what to do is said
+ * once.
+ *
+ * @param {App} app
+ * @param {Opening} opening
+ * @param {Notice | null} versions what to say of their versions before
+ * @returns {Notice | null}
+ */
+function noticeOf(app, { opened, wrong, nameless, lost }, versions) {
+  // Without a route nobody misses the airfields' names.
+  const isRoute = opened.some(({ file }) => file.flights.length > 0);
+  const notices = [
+    ...wrong.map(({ name, problem }) =>
+      problem ? fileProblem(problem, name) : unreadable(name),
+    ),
+    ...opened.map(({ file }) => skippedRoutes(file)),
+    isRoute ? app.nameless(nameless) : null,
+    lost
+      ? said(
+          ["The flight can't be counted with ", nb(lost), " any more."],
+          "Its new file has no cruise speed and burn, or no kind of fuel.",
+        )
+      : null,
+    versions,
+  ].filter((notice) => notice !== null);
+  if (notices.length === 0) {
+    return null;
+  }
+  const more = [...new Set(notices.map((notice) => notice.more))];
+  return {
+    isFine: notices.every(({ isFine }) => isFine),
+    lines: notices.flatMap(({ lines }) => lines),
+    more: more.filter(Boolean).join(" "),
+    ways: notices.flatMap(({ ways }) => ways),
+  };
+}
+
+/**
+ * What to say of a file whose routes aren't all here, null for nothing.
+ *
+ * @param {OpenFile} file
+ */
+const skippedRoutes = ({ name, skipped, routes }) =>
+  skipped.length > 0
+    ? said(
+        [
+          `${number(skipped.length)} of the ${counted(routes, "route")} in `,
+          nb(name),
+          " can't be flown.",
+        ],
+        needsOfRoute(skipped[0].detail),
+      )
+    : null;
+
+// ---- Closing
+
+/**
+ * Closes a flight, and with it the files it is of.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ */
+export const closeFlight = (app, flight) =>
+  closeFiles(
+    app,
+    filesOf(app, flight).map(({ id }) => id),
+  );
+
+/**
+ * Closes one route of several of a flight.
+ *
+ * @param {App} app
+ * @param {Route} route of a file of its own, see isAlone
+ */
+export const closeRoute = (app, route) => closeFiles(app, [route.file]);
+
+/**
+ * Whether a file has just the one route, so that it can be closed by itself.
+ *
+ * @param {App} app
+ * @param {Route} route
+ */
+export const isAlone = ({ state }, { file }) =>
+  state.list.files.find(({ id }) => id === file)?.flights.length === 1;
+
+/**
+ * Closes files. Then the page shows another flight that is open, or begins
+ * anew.
+ *
+ * @param {App} app
+ * @param {string[]} files OpenFile.id of each
+ */
+function closeFiles(app, files) {
+  const { flights } = app.close(files);
+  const { page, flight } = app.state;
+  if (page === "start" || flights.some(({ id }) => id === flight)) {
+    app.draw();
+  } else {
+    app.go("plan", { flight: flights[0]?.id ?? "" });
+  }
+}
+
+/**
+ * What closing a flight closes: its routes, and with them each flight that
+ * no other file has a route of, as a file may have routes of several.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @returns {{ what: string, name: string }} for a button, "" for the flight
+ *   alone, and in full, for who doesn't see where that stands
+ */
+export function closedWith(app, flight) {
+  const files = new Set(filesOf(app, flight.id).map(({ id }) => id));
+  const gone = app.state.list.flights.filter(({ routes }) =>
+    routes.every(({ file }) => files.has(file)),
+  );
+  const { routes } = flight;
+  const name = listed(gone.map((each) => each.title + markOf(each)));
+  if (gone.length > 1) {
+    const all = gone.length === 2 ? "both" : `all ${gone.length}`;
+    return { what: `${all} flights`, name };
+  }
+  if (routes.length === 1) {
+    return { what: "", name };
+  }
+  const one = routes[0].source === "simbrief" ? "plan" : "route";
+  const what = counted(routes.length, one);
+  return { what, name: `${what}, ${name}` };
+}

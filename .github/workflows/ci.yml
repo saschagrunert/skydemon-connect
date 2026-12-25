@@ -82,8 +82,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Prettier, the pinned ESLint on the plugin's JavaScript and its
-      # tests, and tsc on its scripts against the MSFS SDK's typings: make
+      # Prettier, the pinned ESLint on the JavaScript of the plugin, its
+      # tests and the planner's page, and tsc on the plugin's scripts
+      # against the MSFS SDK's typings, and on the page's: make
       # verify-format, lint-js and typecheck-js, in one container, which
       # installs tools/js once.
       - run: make verify-js
@@ -234,7 +235,7 @@ jobs:
   # Not for a release, which tests the DLL of its bundle itself, and for
   # which bundle doesn't run. The pages the zip ships aren't inputs of the
   # DLL's test. Whether the screenshots of the EFB app are to be checked,
-  # too: see screenshots.
+  # and the planner's page tested, too: see screenshots and web.
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
@@ -242,6 +243,7 @@ jobs:
     outputs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
       screenshots: ${{ steps.changed.outputs.screenshots }}
+      web: ${{ steps.changed.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -399,6 +401,34 @@ jobs:
           path: build/screenshots/
           if-no-files-found: ignore
           retention-days: 7
+
+  # The planner's web page, built as pages.yml publishes it, with the
+  # newest airports and towns, and tried in the Chromium and the WebKit of
+  # Playwright's image: its policy, its files and its scripts, which no Go
+  # test sees. When changes says an input of it changed, also should
+  # changes fail, and always on main, so weekly too, as the airports' and
+  # the towns' lists change without us. It uploads no coverage, as
+  # codecov.yml waits for three. Not for a release, which has no page.
+  web:
+    needs: changes
+    if: >-
+      !cancelled() && !inputs.release &&
+      (github.ref == 'refs/heads/main' || needs.changes.result != 'success' ||
+      needs.changes.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # git describe for the version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make test-web
+        env:
+          CONTAINER_RUNTIME: docker
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # Windows' own tar), in Git Bash as a contributor on Windows would run

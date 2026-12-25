@@ -362,7 +362,7 @@ jobs:
           - [Install](${docs}/README.md#install), [checking the download](${docs}/docs/install.md#checking-the-download) and [updating by hand and uninstalling](${docs}/docs/install.md#update-and-uninstall)
           - [Questions](${docs}/README.md#questions): MSFS 2020, Store or Steam, SkyDemon devices, aircraft
           - [Settings, tray and options](${docs}/docs/reference.md) and [SkyDemon routes](${docs}/docs/routes.md), with [their points' names](${docs}/docs/names.md), and [the exact rules](${docs}/docs/rules.md)
-          - [The avionics](${docs}/docs/avionics.md), [the EFB app](${docs}/docs/efb.md), [the cockpit set-up](${docs}/docs/cockpit-setup.md), [SimBrief](${docs}/docs/simbrief.md), [flight plans for VATSIM and MSFS](${docs}/docs/flight-plans.md) and [troubleshooting](${docs}/docs/troubleshooting.md)
+          - [The avionics](${docs}/docs/avionics.md), [the EFB app](${docs}/docs/efb.md), [the cockpit set-up](${docs}/docs/cockpit-setup.md), [SimBrief](${docs}/docs/simbrief.md), [flight plans for VATSIM and MSFS](${docs}/docs/flight-plans.md), [the planner in the browser](${docs}/docs/web.md) and [troubleshooting](${docs}/docs/troubleshooting.md)
           - [Code signing policy](${docs}/README.md#code-signing-policy) and [privacy policy](${docs}/README.md#privacy-policy)"
           geonames="The towns' names in \`places.bin.gz\` come from GeoNames' \`cities500.zip\` with the SHA-256 \`$GEONAMES_SHA256\`."
           notes+="

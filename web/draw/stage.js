@@ -1,0 +1,80 @@
+// The page's element for the drawing, with a layer for each part of it, in
+// the order they cover each other.
+
+import { html, svg } from "./svg.js";
+
+/**
+ * A layer a screen reader leaves out: what it shows, the slider and the
+ * choices say.
+ *
+ * @param {string} [name] its class
+ * @param {Element[]} children
+ */
+const mute = (name, ...children) =>
+  svg("g", { class: name, "aria-hidden": "true" }, ...children);
+
+/**
+ * The layers of the drawing.
+ *
+ * @param {HTMLElement} el
+ */
+export function stageOf(el) {
+  const ground = mute();
+  const others = mute();
+  const peek = mute();
+  // Of the gaps in the hairlines and the words those that wait until the
+  // line has moved.
+  const lateGaps = svg("g", { class: "fd-late" });
+  const stillGaps = svg("g");
+  const way = mute();
+  const options = svg("g", { class: "fd-options", role: "radiogroup" });
+  const stillWords = svg("g");
+  const lateWords = svg("g", { class: "fd-late" });
+  const readout = mute("fd-readout");
+  const plot = svg("rect", {
+    class: "fd-plot",
+    rx: 6,
+    role: "slider",
+    tabindex: "0",
+    "aria-label": "A place along the flight",
+    "aria-valuemin": "0",
+  });
+  const picture = svg(
+    "svg",
+    {},
+    ground,
+    others,
+    peek,
+    mute("", stillGaps, lateGaps),
+    way,
+    options,
+    svg("g", { class: "fd-words" }, stillWords, lateWords),
+    readout,
+    plot,
+  );
+  const ask = html("div", { class: "fd-ask" });
+  // It changes with the drawing's width and the reader's text size, but,
+  // unlike el, not with what is drawn.
+  const ruler = html("span", { class: "fd-ruler", "aria-hidden": "true" });
+  el.classList.add("fd");
+  el.replaceChildren(ask, picture, ruler);
+  return {
+    el,
+    ask,
+    picture,
+    ruler,
+    ground,
+    others,
+    peek,
+    stillGaps,
+    lateGaps,
+    way,
+    options,
+    stillWords,
+    lateWords,
+    readout,
+    plot,
+  };
+}
+
+/** @typedef {ReturnType<typeof stageOf>} Stage */

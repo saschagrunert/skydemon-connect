@@ -1,0 +1,180 @@
+/**
+ * Go's part of the page: planner.wasm, which make web builds of cmd/web,
+ * loaded once, and its calls. planner.d.ts says what each takes and gives.
+ */
+
+/**
+ * @import {
+ *   Calls,
+ *   Flight,
+ *   PartialPicks,
+ *   Planner as Calling,
+ *   Problem,
+ *   Question,
+ *   Choice,
+ * } from "../planner.d.ts"
+ */
+/** @import { DrawnFlight } from "../draw/types.d.ts" */
+
+import { LoadError, loaded } from "./load.js";
+
+const WASM = "planner.wasm";
+
+/**
+ * Loads planner.wasm and starts it: it runs until the page is gone, and
+ * its global, planner, is there from then on. It throws a LoadError where
+ * the file doesn't come, or the browser can't run it.
+ *
+ * @returns {Promise<Calling>}
+ */
+export async function startPlanner() {
+  const response = await loaded(WASM);
+  const go = new Go();
+  try {
+    const module = await compiled(response);
+    const instance = await WebAssembly.instantiate(module, go.importObject);
+    // It returns only once Go's main does, which waits for good.
+    void go.run(instance);
+  } catch (error) {
+    // A browser too old for the file, or one that refuses all of its kind,
+    // as Safari 15 does under the page's policy. A TypeError is fetch's, of
+    // a connection that ended on the way.
+    throw new LoadError(
+      WASM,
+      error instanceof TypeError ? "lost" : "unusable",
+      error,
+    );
+  }
+  return globalThis.planner;
+}
+
+/**
+ * The file compiled as it comes, but where something on the way made
+ * another type of it, which a browser refuses to.
+ *
+ * @param {Response} response
+ */
+const compiled = async (response) =>
+  response.headers.get("Content-Type") === "application/wasm"
+    ? WebAssembly.compileStreaming(response)
+    : WebAssembly.compile(await response.arrayBuffer());
+
+/** A call that failed: problem says why, for the page to tell. */
+export class CallError extends Error {
+  /** @param {Problem} problem */
+  constructor(problem) {
+    super(problem.code + (problem.detail && ": " + problem.detail));
+    this.name = "CallError";
+    this.problem = problem;
+  }
+}
+
+/**
+ * Go's calls with their JSON read and written, and the choices of each
+ * flight remembered.
+ */
+export class Planner {
+  /** The choices by flight, question and the other picks, see choices. */
+  #choices = /** @type {Map<string, Choice[]>} */ (new Map());
+
+  /** @param {Pick<Calling, "call">} go */
+  constructor(go) {
+    this.go = go;
+  }
+
+  /**
+   * Answers a call, one of Calls, with bytes for one that reads a file. It
+   * throws a CallError where that fails.
+   *
+   * @template {keyof Calls} N
+   * @param {N} name
+   * @param {Calls[N]["arg"]} arg
+   * @param {Uint8Array} [bytes]
+   * @returns {Calls[N]["answer"]}
+   */
+  ask(name, arg, bytes) {
+    return this.make(name, arg, bytes).answer;
+  }
+
+  /**
+   * As ask, of a call that also makes a file: its content is bytes.
+   *
+   * @template {keyof Calls} N
+   * @param {N} name
+   * @param {Calls[N]["arg"]} arg
+   * @param {Uint8Array} [bytes]
+   * @returns {{ answer: Calls[N]["answer"], bytes: Uint8Array }}
+   */
+  make(name, arg, bytes) {
+    const raw = this.go.call(name, JSON.stringify(arg), bytes);
+    const answer = JSON.parse(raw.json);
+    if (answer.error) {
+      throw new CallError(answer.error);
+    }
+    if (CHANGING.has(name)) {
+      this.#choices.clear();
+    }
+    return { answer, bytes: raw.bytes ?? new Uint8Array() };
+  }
+
+  /**
+   * The rows of a question of a flight, the other picks kept: the same
+   * list for the same picks until what is open changes, as the drawing
+   * tells rows apart by what they are, not by what is in them.
+   *
+   * @param {Flight} flight
+   * @param {Question} question
+   * @param {PartialPicks} picks
+   */
+  choices(flight, question, picks) {
+    // The question's own pick doesn't matter, nor whether one as planned
+    // is said or left out.
+    const others = QUESTIONS.map((other) =>
+      other === question ? "" : (picks[other] ?? flight.planned[other]),
+    );
+    const key = JSON.stringify([flight.id, question, ...others]);
+    let list = this.#choices.get(key);
+    if (!list) {
+      list = this.ask("choices", {
+        flight: flight.id,
+        question,
+        picks,
+      }).choices;
+      this.#choices.set(key, list);
+    }
+    return list;
+  }
+
+  /**
+   * A flight as the drawing takes it: with its choices.
+   *
+   * @param {Flight} flight
+   * @returns {DrawnFlight}
+   */
+  drawn(flight) {
+    return {
+      ...flight,
+      choices: (question, picks) => this.choices(flight, question, picks),
+    };
+  }
+}
+
+/** The questions, in the order of the drawing. */
+export const QUESTIONS = /** @type {const} */ ([
+  "altitude",
+  "power",
+  "route",
+  "aircraft",
+]);
+
+/** The calls after which flights and choices are others. */
+const CHANGING = new Set([
+  "open",
+  "close",
+  "keep",
+  "restore",
+  "forget",
+  "airports",
+  "towns",
+  "simbriefAnswer",
+]);

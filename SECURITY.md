@@ -8,6 +8,7 @@
   [who can ask](#who-can-ask)
 - [The EFB page's window](#the-efb-pages-window)
 - [Updates](#updates)
+- [The planner's page](#the-planners-page)
 
 ## Reporting a vulnerability
 
@@ -629,3 +630,46 @@ through a folder in the exe's that is a link.
 
 How to check that a download is the one this repository built is in
 [Checking the download](docs/install.md#checking-the-download).
+
+## The planner's page
+
+[The planner in the browser](docs/web.md) is a static page on GitHub
+Pages, `https://saschagrunert.de/skydemon-connect/`, with no server of
+its own. It shares nothing with SkyDemonConnect on your PC, and doesn't
+ask it for anything.
+
+- **What it sends.** A file you open is read in the browser, by Go code
+  built as WebAssembly, and not uploaded. As you tap **Import latest
+  SimBrief plan**, and only then, the page asks SimBrief
+  (`www.simbrief.com`) for your latest plan, with your SimBrief username
+  or pilot ID and SkyDemonConnect's name and version as `client=`; the
+  browser adds the site it is on, `https://saschagrunert.de`. **Plan in
+  SimBrief** opens SimBrief's page with the flight in its address: the
+  route, its times, the aircraft and its load, or your SimBrief airframe's
+  Internal ID, which holds your pilot ID. GitHub sees the requests for the
+  page's files, as for any site, and SimBrief those two, each with your IP
+  address.
+- **What may run in it.** The page's policy (Content-Security-Policy)
+  lets it run only script files of its own site, none written into the
+  page, and load from nowhere but that site and `www.simbrief.com`. So
+  text in a file, e.g. a route's name, that got into the page as markup
+  could neither run a script nor load anything from elsewhere. The page
+  uses no code of others but Go's.
+- **What it keeps.** The aircraft you opened, in the browser's IndexedDB;
+  your SimBrief user and what is open, in its sessionStorage, until the
+  tab is closed; and that user in its localStorage, too, while **Remember
+  it on this device** is ticked, as it is at first; all of it
+  unencrypted. A browser keeps these per site, not per folder: the other
+  pages on `saschagrunert.de`, the repository owner's, could read them.
+- **What a policy in the page can't do.** GitHub Pages lets a page send
+  no headers of its own, so the page can't keep another site from showing
+  it in a frame. The most a click led there could do is what a tap does:
+  it can't send a file or read one.
+- **How it is published.** By `pages.yml`, from `main` alone, built and
+  tested with read-only rights: only the job that hands the finished files
+  to GitHub Pages may write there. Each of the page's files but
+  `index.html`, the manifest and the pictures is in a folder named by the
+  hash of them all, so that no two versions mix. The folder of the version
+  before stays online for pages still open. It is taken from the page as
+  published, not built again, and only if all its files have the hashes
+  the folder is named by.

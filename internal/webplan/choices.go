@@ -185,7 +185,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	from, to := elevations(picked.Flight)
 
 	out := Choice{
-		Plan:       len(picked.Changed) == 0,
+		Plan:       len(picked.Changed) == 0 && !picked.Flight.Head.OtherPower,
 		Dist:       tenth(s.NM[last]),
 		Elev:       [2]int{from, to},
 		Levels:     s.Levels,
@@ -198,6 +198,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	for i, one := range p.pointsOf(picked.Route) {
 		out.Points = append(out.Points, ChoicePoint{
 			ID: one.ID, Coded: one.Coded, Kind: one.Kind, NM: tenth(s.NM[i]),
+			Leg: tenth(s.NM[i] - s.NM[max(i-1, 0)]),
 		})
 	}
 
@@ -409,20 +410,32 @@ func spareNote(s *sums) []string {
 
 // routeNames are what tells routes apart: "via SGB" by the point each goes
 // by, "direct" for one of a single leg, and by its file where its points
-// have none, see fileNames. Two alike are numbered.
+// have none. Two alike have what tells their files apart, too, see fileWords,
+// or are numbered. Of alike SimBrief plans all but the first are older, see
+// group.
 func routeNames(routes []*planned) []string {
-	files := fileNames(routes)
+	files := fileWords(routes)
 	out := make([]string, len(routes))
 	seen := map[string]int{}
 
 	for i, r := range routes {
 		switch via := r.Head.Via; {
 		case via == nil:
-			out[i] = files[i]
+			out[i] = cmp.Or(
+				files[i], strings.Join(strings.Fields(baseName(r.File.Head.Name)), " "), "Route")
 		case *via == "":
 			out[i] = "direct"
 		default:
 			out[i] = "via " + *via
+		}
+
+		if seen[out[i]] > 0 {
+			switch {
+			case files[i] != "" && out[i] != files[i]:
+				out[i] += ", " + files[i]
+			case r.Head.Source == SourceSimBrief:
+				out[i] += ", older"
+			}
 		}
 
 		seen[out[i]]++
@@ -434,10 +447,11 @@ func routeNames(routes []*planned) []string {
 	return out
 }
 
-// fileNames tell routes apart by their files: by the names of these, without
+// fileWords tell routes apart by their files: by the names of these, without
 // their extension and the words they all start with, and by its number, e.g.
-// "route 2", one of a file of several.
-func fileNames(routes []*planned) []string {
+// "route 2", one of a file of several. The shortest may have nothing else,
+// "".
+func fileWords(routes []*planned) []string {
 	words := make([][]string, len(routes))
 	for i, r := range routes {
 		words[i] = strings.Fields(baseName(r.File.Head.Name))
@@ -458,8 +472,7 @@ func fileNames(routes []*planned) []string {
 			rest = strings.TrimSpace(rest + " route " + strconv.Itoa(routes[i].Head.Number))
 		}
 
-		// The shortest may have nothing else, and so has its whole name.
-		out[i] = cmp.Or(rest, strings.Join(w, " "), "Route")
+		out[i] = rest
 	}
 
 	return out

@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # Tells ci.yml's changes job whether an input of the screenshots of the
-# EFB app, or one of the bundle but the pages the zip ships, changed
-# since the commit compared with: the base of a pull request, BASE, or
-# the commit before a push, BEFORE. It sets screenshots=true and
-# test-dll=true in GITHUB_OUTPUT then, or when it can't tell, and says
-# why. Run in the checkout, with all its commits, and go.mod's go.
+# EFB app, one of the planner's page, or one of the bundle but the pages
+# the zip ships, changed since the commit compared with: the base of a
+# pull request, BASE, or the commit before a push, BEFORE, for which
+# pages.yml's gives the one whose page is published. It sets
+# screenshots=true, web=true and test-dll=true in GITHUB_OUTPUT then, or
+# when it can't tell, and says why. Run in the checkout, with all its
+# commits, and go.mod's go.
 set -eo pipefail
 
 # check_screenshots says why, and sets the output.
 check_screenshots() {
   echo "$1: the screenshots are checked"
   echo screenshots=true >> "$GITHUB_OUTPUT"
+}
+
+# test_web says why, and sets the output.
+test_web() {
+  echo "$1: the planner's page is built and tested"
+  echo web=true >> "$GITHUB_OUTPUT"
 }
 
 # test_dll says why, sets the output and ends the script.
@@ -20,9 +28,10 @@ test_dll() {
   exit 0
 }
 
-# all says why for both, and ends the script.
+# all says why for all, and ends the script.
 all() {
   check_screenshots "$1"
+  test_web "$1"
   test_dll "$1"
 }
 
@@ -68,7 +77,38 @@ else
   echo "No input of the screenshots changed: they aren't checked"
 fi
 
-module=$(go list -m) || test_dll "::warning::go list -m failed"
+module=$(go list -m) || {
+  test_web "::warning::go list -m failed"
+  test_dll "::warning::go list -m failed"
+}
+
+# The inputs of the planner's page: the page itself with its tests, the
+# packages of its Go part, as built for browsers, and of what makes its
+# airports, its towns' places and its folder, with the example's files among
+# them, its font, its licences, what tests it, the workflows and scripts
+# that build and publish it, and the Makefile's lines of them and of the
+# containers.
+if web_packages=$(
+  GOOS=js GOARCH=wasm go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/web &&
+    go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' \
+      ./internal/webplan/... ./internal/places/genplaces
+); then
+  web=$(
+    while read -r p; do echo "${p#"$module"/}/"; done <<<"$web_packages"
+    printf '%s\n' web/ internal/plugin/screenshots/fonts/ NOTICE.md go.mod tools/playwright/ \
+      tools/js/package.json tools/js/package-lock.json .github/workflows/ci.yml \
+      .github/workflows/pages.yml tools/ci/changes.sh tools/ci/page.sh
+  )
+  web_pins='^([-+]|@@.*@@).*(WEB|web|WASM|wasm|AIRPORTS|airports|PLACES|GEONAMES|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
+  if changed "$web" "$files" || grep -qE "$web_pins" <<<"$makefile"; then
+    test_web "an input of the planner's page changed"
+  else
+    echo "No input of the planner's page changed: it isn't tested"
+  fi
+else
+  test_web "::warning::go list -deps failed"
+fi
+
 packages=$(for goos in linux windows; do
   GOOS=$goos go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' \
     ./internal/places/genplaces ./internal/zipfiles ./internal/simconnect || exit

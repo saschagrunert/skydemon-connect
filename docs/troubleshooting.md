@@ -1432,7 +1432,9 @@ What each line means is in
 
 ### On the planner's page
 
-What the planner in the browser tells beside a flight's figures.
+What [the planner in the browser](web.md) tells beside a flight's
+figures. How they are made is in
+[How the figures are made](web.md#how-the-figures-are-made).
 
 - `This aircraft has no climb and descent figures in SkyDemon, so all of the way is counted as cruise. The flight takes more time and fuel.`,
   `This aircraft has no climb figures in SkyDemon, so its climb isn't counted. The flight takes more time and fuel.`,
@@ -1474,6 +1476,21 @@ What the planner in the browser tells beside a flight's figures.
 
   The page has no airfield there. From a high one, the climb is shorter
   than counted.
+
+- `The names and elevations of airfields are missing.`
+
+  The page couldn't load its list of airfields. Tap **Load them again**:
+  until then climb and descent are counted from and to sea level.
+
+- `There is a new version of this page.`
+
+  A file of the version you have open isn't online any more. Tap **Reload
+  the page**: what you have open stays open.
+
+- `This browser can't run the planner.`
+
+  It needs a browser of 2024 or newer, on an iPhone or iPad iOS 16 or
+  iPadOS 16.
 
 - `The route has no altitude. Counted at 4,500 ft.`
 

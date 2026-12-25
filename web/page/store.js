@@ -1,0 +1,389 @@
+/**
+ * What the page keeps in this browser, and nowhere else:
+ *
+ * - the aircraft, in IndexedDB, until the pilot forgets them,
+ * - the SimBrief user, in localStorage, only where the pilot ticked it,
+ * - what is open, and who SimBrief was asked for last, in sessionStorage,
+ *   so that a reload brings it back, and a tablet that threw the tab away
+ *   while the pilot was in SimBrief. It goes with the tab.
+ *
+ * A browser may refuse all of it, e.g. in a private window, or have no
+ * room. Then nothing is kept, and nothing here throws: what stores says
+ * whether it did, so that the page doesn't promise more.
+ *
+ * Every key begins with PREFIX, as the other pages of saschagrunert.de
+ * share this one's storage.
+ */
+const PREFIX = "skydemonconnect.planner.";
+
+/** The database of the aircraft, its version and its one table. */
+const DATABASE = PREFIX + "hangar";
+const VERSION = 1;
+const AIRCRAFT = "aircraft";
+
+/**
+ * A file with its content, e.g. an aircraft under Kept.name.
+ *
+ * @typedef {{ name: string, bytes: Uint8Array }} StoredFile
+ */
+
+// ---- The tab: what is open
+
+/** Whether the page goes, with all it kept. */
+let isLeaving = false;
+
+/**
+ * Keeps a value of the page for this tab, as JSON, under key, null for
+ * none any more. It says whether it is kept.
+ *
+ * @param {string} key
+ * @param {unknown} value
+ */
+export function keepInTab(key, value) {
+  return (value === null || !isLeaving) && put(tabStorage, key, value);
+}
+
+/**
+ * Forgets what is open, for good: a page that goes may be drawn once more
+ * before it is gone, which keeps nothing then.
+ */
+export function leaveTab() {
+  isLeaving = true;
+  forgetKeys(tabStorage, "");
+}
+
+/**
+ * What keepInTab kept under key, null for nothing. It is of an older
+ * version of the page where that was open in this tab, so what takes it
+ * checks what it has.
+ *
+ * @param {string} key
+ * @returns {any}
+ */
+export function keptInTab(key) {
+  return get(tabStorage, key);
+}
+
+/** Under which the open files are, each with its place in the list. */
+const FILE = "file.";
+/** Holds room for all else of the tab, e.g. the picks, among the files. */
+const ROOM = "room";
+const ROOM_LETTERS = 50_000;
+
+/**
+ * Keeps the open files for this tab, instead of those before. A browser
+ * gives a page some 5 MB for this. Where that is too little, those opened
+ * last are kept: of the others only their names stay, for the page to say
+ * so after a reload, see filesKeptInTab. It says whether all are kept.
+ *
+ * @param {StoredFile[]} files in the order they were opened
+ */
+export function keepFilesInTab(files) {
+  forgetKeys(tabStorage, FILE);
+  keepInTab(ROOM, " ".repeat(ROOM_LETTERS));
+  files.forEach(({ name }, i) => keepInTab(FILE + i, { name }));
+  let all = true;
+  for (let i = files.length - 1; i >= 0; i--) {
+    const { name, bytes } = files[i];
+    all = keepInTab(FILE + i, { name, content: toBase64(bytes) }) && all;
+  }
+  keepInTab(ROOM, null);
+  return all;
+}
+
+/**
+ * The files keepFilesInTab kept, in their order, and the names of those
+ * that had no room.
+ */
+export function filesKeptInTab() {
+  /** @type {StoredFile[]} */
+  const files = [];
+  /** @type {string[]} */
+  const lost = [];
+  const places = keysOf(tabStorage, FILE).map((key) =>
+    Number(key.slice(FILE.length)),
+  );
+  for (const i of places.sort((a, b) => a - b)) {
+    const file = keptInTab(FILE + i);
+    const bytes = fromBase64(file?.content);
+    if (bytes) {
+      files.push({ name: String(file.name), bytes });
+    } else if (typeof file?.name === "string") {
+      lost.push(file.name);
+    }
+  }
+  return { files, lost };
+}
+
+// ---- The SimBrief user, of the tab or of the browser
+
+const USER = "simbrief-user";
+
+/**
+ * Keeps the SimBrief user: on this device where the pilot ticked that,
+ * else as long as the tab is open.
+ *
+ * @param {string} user
+ * @param {boolean} onDevice
+ */
+export function keepUser(user, onDevice) {
+  put(tabStorage, USER, user);
+  put(browserStorage, USER, onDevice ? user : null);
+}
+
+/** The SimBrief user kept, "" for none, and whether on this device. */
+export function keptUser() {
+  for (const storage of [browserStorage, tabStorage]) {
+    const name = get(storage, USER);
+    if (typeof name === "string" && name !== "") {
+      return { name, onDevice: storage === browserStorage };
+    }
+  }
+  return { name: "", onDevice: false };
+}
+
+/** Forgets the SimBrief user, in this tab too. It says whether it did. */
+export const forgetUser = () =>
+  [tabStorage, browserStorage]
+    .map((storage) => put(storage, USER, null))
+    .every(Boolean);
+
+// ---- The browser: the aircraft
+
+/**
+ * Keeps an aircraft under its name, Kept.name, instead of the one of that
+ * name before. It says whether it is kept.
+ *
+ * @param {StoredFile} aircraft
+ * @returns {Promise<boolean>}
+ */
+export function storeAircraft({ name, bytes }) {
+  return quietly(
+    () =>
+      inHangar("readwrite", (table) =>
+        // The bytes alone: a view would bring all of its buffer along.
+        table.put({ name, content: bytes.slice().buffer }),
+      ),
+    false,
+    () => true,
+  );
+}
+
+/**
+ * The aircraft kept, by name.
+ *
+ * @returns {Promise<StoredFile[]>}
+ */
+export function storedAircraft() {
+  return quietly(
+    () => inHangar("readonly", (table) => table.getAll()),
+    [],
+    (rows) =>
+      rows.map((/** @type {{ name: string, content: ArrayBuffer }} */ row) => ({
+        name: row.name,
+        bytes: new Uint8Array(row.content),
+      })),
+  );
+}
+
+/**
+ * Removes a kept aircraft by its name. It says whether it is gone, as it
+ * is where the browser never kept it.
+ *
+ * @param {string} name
+ * @returns {Promise<boolean>}
+ */
+export async function removeAircraft(name) {
+  const isDone = await quietly(
+    () => inHangar("readwrite", (table) => table.delete(name)),
+    false,
+    () => true,
+  );
+  return isDone || !(await storedAircraft()).some((row) => row.name === name);
+}
+
+// ---- All of it
+
+/**
+ * Forgets everything the page kept in this browser: the aircraft, the
+ * SimBrief user and what is open. It says whether all is gone.
+ *
+ * @returns {Promise<boolean>}
+ */
+export async function forgetEverything() {
+  const storages = [tabStorage, browserStorage].map((storage) =>
+    forgetKeys(storage, ""),
+  );
+  const isDone = await quietly(
+    () => done(indexedDB.deleteDatabase(DATABASE)),
+    false,
+    () => true,
+  );
+  const hangar = isDone || (await storedAircraft()).length === 0;
+  return hangar && storages.every(Boolean);
+}
+
+// ---- The browser's side
+
+/** The storages, as functions: a browser may refuse even to name them. */
+const tabStorage = () => sessionStorage;
+const browserStorage = () => localStorage;
+
+/**
+ * Puts a value into a storage, or takes it out for null. It says whether
+ * that is done.
+ *
+ * @param {() => Storage} storage
+ * @param {string} key
+ * @param {unknown} value
+ */
+function put(storage, key, value) {
+  try {
+    if (value === null) {
+      storage().removeItem(PREFIX + key);
+    } else {
+      storage().setItem(PREFIX + key, JSON.stringify(value));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The value put into a storage, null for none.
+ *
+ * @param {() => Storage} storage
+ * @param {string} key
+ * @returns {any}
+ */
+function get(storage, key) {
+  try {
+    return JSON.parse(storage().getItem(PREFIX + key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The keys in a storage that begin with start, without PREFIX.
+ *
+ * @param {() => Storage} storage
+ * @param {string} start
+ */
+function keysOf(storage, start) {
+  try {
+    return Object.keys(storage())
+      .filter((key) => key.startsWith(PREFIX + start))
+      .map((key) => key.slice(PREFIX.length));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Takes all out of a storage whose key begins with start.
+ *
+ * @param {() => Storage} storage
+ * @param {string} start
+ */
+function forgetKeys(storage, start) {
+  return keysOf(storage, start)
+    .map((key) => put(storage, key, null))
+    .every(Boolean);
+}
+
+/**
+ * Does something with the table of the aircraft and gives its result once
+ * that is written. The database is opened for each: Safari loses one that
+ * stays open while the page is in the background, and one open in another
+ * tab would hold up forgetEverything.
+ *
+ * @template T
+ * @param {IDBTransactionMode} mode
+ * @param {(table: IDBObjectStore) => IDBRequest<T>} act
+ * @returns {Promise<T>}
+ */
+async function inHangar(mode, act) {
+  const opening = indexedDB.open(DATABASE, VERSION);
+  opening.onupgradeneeded = () => {
+    opening.result.createObjectStore(AIRCRAFT, { keyPath: "name" });
+  };
+  const database = await done(opening);
+  try {
+    const transaction = database.transaction(AIRCRAFT, mode);
+    const request = act(transaction.objectStore(AIRCRAFT));
+    await new Promise((resolve, reject) => {
+      transaction.oncomplete = resolve;
+      // Without room for it: the request was fine, its end isn't.
+      transaction.onabort = () => reject(transaction.error);
+    });
+    return request.result;
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * The result of a request to IndexedDB, once it is there.
+ *
+ * @template T
+ * @param {IDBRequest<T>} request
+ * @returns {Promise<T>}
+ */
+function done(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/**
+ * What then makes of act's result, or otherwise where the browser refuses
+ * it.
+ *
+ * @template T, R
+ * @param {() => Promise<T>} act
+ * @param {R} otherwise
+ * @param {(result: T) => R} then
+ * @returns {Promise<R>}
+ */
+async function quietly(act, otherwise, then) {
+  try {
+    return then(await act());
+  } catch {
+    return otherwise;
+  }
+}
+
+/** How many bytes toBase64 takes at once: a call takes so many arguments. */
+const CHUNK = 0x8000;
+
+/**
+ * Bytes as text, for a storage that takes only that.
+ *
+ * @param {Uint8Array} bytes
+ */
+function toBase64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    text += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(text);
+}
+
+/**
+ * The bytes of toBase64's text, null for anything else.
+ *
+ * @param {unknown} text
+ */
+function fromBase64(text) {
+  if (typeof text !== "string") {
+    return null;
+  }
+  try {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}

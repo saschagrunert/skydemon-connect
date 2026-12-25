@@ -1368,16 +1368,17 @@ Guide: [Names from the sim's navigation data](names.md#names-from-the-sims-navig
 
 ## GeoNames' towns
 
-<!-- geonames/namer.go, client.go, cache.go; places/places.go;
-cmd/skydemon-connect/towns.go -->
+<!-- places/town.go, places.go; geonames/namer.go, client.go, cache.go;
+cmd/skydemon-connect/towns.go; webplan/towns.go -->
 
 Guide: [Town names from GeoNames](names.md#town-names-from-geonames).
 
 1. A town gets the name of a GeoNames populated place within 1 km, from
-   its country's list where that is kept, else from `places.bin.gz`.
-2. The nearest place is taken, but an administrative seat within 50 m
-   of it, or a capital's, a state's or a district's seat at most 150 m
-   farther, is the town; of a part of a place, such a seat within 1 km.
+   its country's list where that is kept, else, and
+   [in the web planner](web.md) always, from `places.bin.gz`.
+2. The nearest one counts, but an administrative seat within 50 m of it,
+   or a capital's, state's or district's at most 150 m farther, is the
+   town; of a part of a place, such a seat within 1 km.
 3. The ident is made as by rule 2 of
    [Names of the route's points](#names-of-the-routes-points), without
    spelled letters. VATSIM's form and SimBrief's page keep the town's
@@ -1385,9 +1386,8 @@ Guide: [Town names from GeoNames](names.md#town-names-from-geonames).
 4. A town's country is that of the nearest bundled place within 50 km;
    where one of another country is less than 3 km farther, both. Of at
    most 10 countries, those of the most towns, GeoNames' list is
-   fetched and kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames` as
-   openAIP's answers are, see rule 5 of
-   [openAIP's names](#openaips-names).
+   fetched and kept in `%LOCALAPPDATA%\SkyDemonConnect\geonames` as by
+   rule 5 of [openAIP's names](#openaips-names).
 
 ## Your user waypoints' names
 

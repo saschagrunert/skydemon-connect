@@ -109,14 +109,14 @@ EULA_SHA256 = 8856e6201705a2e7b0097e9ab891f1e36c7944d52af1f5bcd4ceee6a3e69386c
 SDK_DIR := $(BUILD_DIR)/sdk-$(SDK_VERSION)
 
 # GeoNames' places of 500 people or more, which name SkyDemon's towns, see
-# internal/places. GeoNames makes cities500.zip anew each day, so there is
-# no checksum to pin: genplaces writes the SHA-256 of the one it got into
-# places.bin.gz, which SkyDemonConnect logs, and prints it in the build's
-# log. The file is made anew when its generator or format changes: when a
-# Go file of genplaces, or of a package of the module it imports, does, as
-# go_sources has go list tell, relative to the checkout. It is asked only
-# as make looks at $(PLACES), see .SECONDEXPANSION below, as it may take a
-# moment.
+# internal/places, in the app and on the planner's page. GeoNames makes
+# cities500.zip anew each day, so there is no checksum to pin: genplaces
+# writes the SHA-256 of the one it got into places.bin.gz, which
+# SkyDemonConnect logs, and prints it in the build's log. The file is made
+# anew when its generator or format changes: when a Go file of genplaces, or
+# of a package of the module it imports, does, as go_sources has go list
+# tell, relative to the checkout. It is asked only as make looks at
+# $(PLACES), see .SECONDEXPANSION below, as it may take a moment.
 GEONAMES_URL = https://download.geonames.org/export/dump/cities500.zip
 GEONAMES_ZIP := $(BUILD_DIR)/cities500.zip
 PLACES := $(BUILD_DIR)/places.bin.gz
@@ -126,11 +126,17 @@ go_sources = $(patsubst $(shell sed -n 's/^module //p' go.mod)/%,%,$(shell \
 	-f '{{if not .Standard}}{{range .GoFiles}}{{$$.ImportPath}}/{{.}} {{end}}{{end}}' \
 	$(1)))
 
-# The Go part of the planner's page, with Go's script to run it, see
-# web-wasm, and the airports, see web-airports.
+# The planner's page, see make web: WEB_DIR is what is published, made of
+# web/, of what web-wasm and web-airports write, Go's part of the page
+# with Go's script to run it, and the airports, of PLACES, which name its
+# towns, too, of the font the screenshots have, and of the example the page
+# can show.
+WEB_DIR := $(BUILD_DIR)/web
 PLANNER_WASM := $(BUILD_DIR)/planner.wasm
 WASM_EXEC := $(BUILD_DIR)/wasm_exec.js
 WEB_AIRPORTS := $(BUILD_DIR)/airports.txt
+WEB_FONTS = internal/plugin/screenshots/fonts
+WEB_EXAMPLE = internal/webplan/testdata/example
 
 # OurAirports' lists of airfields and radio aids, in the public domain,
 # which name the points of SkyDemon's routes on the planner's page, see
@@ -374,6 +380,23 @@ $(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES)
 	curl -sSfL --retry 3 -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
 	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) $@
 
+# NOTICE.md goes with it, as it has the licences of the font and of what
+# planner.wasm contains. A build before leaves its app-<hash> folder in
+# WEB_DIR, which nothing links any more, until make clean. pages.yml builds
+# in a new checkout, and adds the one folder of what is published.
+.PHONY: web
+web: web-wasm web-airports places ## Build the planner's page into build/web (needs curl)
+	$(HOST_GO) run ./internal/webplan/gensite $(WEB_DIR) '$(VERSION)' web \
+		$(PLANNER_WASM)=planner.wasm $(WASM_EXEC)=wasm_exec.js $(WEB_AIRPORTS)=airports.txt \
+		$(PLACES)=places.bin.gz $(WEB_FONTS)=fonts $(WEB_EXAMPLE)=example NOTICE.md=notice.txt
+
+# On this PC only, with the types and in the folder GitHub Pages has it.
+WEB_PORT ?= 8080
+.PHONY: web-serve
+web-serve: web ## Build the planner's page and show it on this PC, at WEB_PORT (needs curl and node)
+	@command -v $(firstword $(NODE)) >/dev/null || { echo "ERROR: $(firstword $(NODE)) not found: install Node.js" >&2; exit 1; }
+	$(NODE) web/test/serve.js $(WEB_DIR) $(WEB_PORT)
+
 .PHONY: verify-version
 # A host build with the exe's own LDFLAGS, but -H windowsgui, which only
 # a Windows binary takes: go version -m can't check the exe itself, since
@@ -540,6 +563,48 @@ test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in 
 	$(if $(WASM_JS_TESTS),,$(error no JavaScript tests found in cmd/web/jstest))
 	$(NODE) --test --test-timeout=$(JS_TEST_TIMEOUT) $(WASM_JS_TESTS)
 
+# What works out the figures of the planner's page: its Go part and the
+# packages of the module it uses, as test-go tests them among all others.
+# For pages.yml, which publishes the page without waiting for ci.
+.PHONY: test-webplan
+test-webplan: ## Run the Go tests of the planner's figures alone, a part of test-go
+	$(GO) test $(RACE) -count=1 -shuffle=on -timeout 5m \
+		$$($(GO) list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/webplan/...)
+
+# The planner's page as it is published, in the Chromium and the WebKit of
+# Playwright's image, see web/test/browsers.js, after the tests of its
+# scripts in that image's node, *.test.js there.
+# WEB_TOOL is node there, which finds Playwright, of tools/js, by NODE_PATH.
+# DRAW_SWEEP=full, given to make, has it look at every drawing, see
+# web/test/draw.browser.js.
+WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
+WEB_TESTS = $(sort $(wildcard web/test/*.test.js)) $(sort $(wildcard web/test/*.browser.js))
+
+# In the container alone, the example's airfields lie over the day's list in
+# the folder index.html starts: anybody may edit that, and a name changed
+# there mustn't fail a test. The example's other points are made up, so the
+# tests see them numbered, as a pilot does. That the page can read the day's
+# own list gensite checks, and test-web, that a large airport has what the
+# page needs of it.
+WEB_TEST_AIRPORTS := $(BUILD_DIR)/test-airports.txt
+WEB_TEST_MOUNT = -v "$(CURDIR)/$(WEB_TEST_AIRPORTS):/w/$(WEB_DIR)/$$(sed -nE \
+	's|.* src="(app-[0-9a-f]+)/app\.js".*|\1|p' $(WEB_DIR)/index.html)/airports.txt:ro,z"
+
+.PHONY: test-web
+test-web: web ## Build the planner's page and test it in Chromium and WebKit (needs curl, and podman or CONTAINER_RUNTIME=docker)
+	$(if $(filter %.browser.js,$(WEB_TESTS)),,$(error no tests of the page found in web/test))
+	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
+		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position or the elevation of EDDF" >&2; exit 1; }
+	grep -E '^(airports|A)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
+	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT)) --test --test-timeout=$(JS_TEST_TIMEOUT) $(WEB_TESTS)
+
+# The committed pictures of the page, docs/images/web, which docs/web.md
+# shows, and web/social.png, which links to the page show: to be taken
+# anew by hand once the page looks otherwise.
+.PHONY: web-pictures
+web-pictures: web ## Take the pictures of the planner's page anew, docs/images/web and web/social.png (needs curl, and podman or CONTAINER_RUNTIME=docker)
+	$(call WEB_TOOL,rw) web/test/pictures.js
+
 .PHONY: demo
 demo: ## Fly the demo circle in a console (sends to this PC and the local networks, ports 49002 and 4000, GDL90)
 	$(HOST_GO) run ./cmd/skydemon-connect -demo -console
@@ -618,8 +683,9 @@ prettier_files = git rev-parse --git-dir >/dev/null && git ls-files -z | \
 	xargs -0 $(call JS_TOOL,prettier,$(1)) $(PRETTIER_FLAGS)
 PRETTIER_FLAGS = --ignore-unknown --no-error-on-unmatched-pattern
 ESLINT_ARGS = --max-warnings 0 eslint.config.mjs internal/plugin/package internal/plugin/jstest \
-	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page cmd/web
+	internal/plugin/simtest internal/plugin/screenshots internal/efbwindow/page web cmd/web
 TSC_ARGS = -p internal/plugin/typecheck/tsconfig.json
+TSC_WEB_ARGS = -p web/tsconfig.json
 
 .PHONY: verify-format
 verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (needs podman or CONTAINER_RUNTIME=docker)
@@ -631,17 +697,18 @@ format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs p
 
 # ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js
-lint-js: ## Check the plugin's JavaScript, its tests, its simulated flights, the screenshots' scripts and the planner's tests in node with ESLint (needs podman or CONTAINER_RUNTIME=docker)
+lint-js: ## Check the plugin's JavaScript, its tests, its simulated flights, the screenshots' scripts and the planner's page with ESLint (needs podman or CONTAINER_RUNTIME=docker)
 	$(call JS_TOOL,eslint) $(ESLINT_ARGS)
 
 # tsc checks the plugin's scripts against the typings of the MSFS SDK's
 # packages that tools/js pins, see internal/plugin/typecheck: their calls
 # into the avionics framework, e.g. of a member renamed or with arguments
 # of the wrong kind. Its tsconfig.json finds the packages where JS_TOOL
-# installs them, /tmp/js.
+# installs them, /tmp/js. It checks the scripts of the planner's page too,
+# against web/planner.d.ts, what Go's part of the page takes and gives.
 .PHONY: typecheck-js
-typecheck-js: ## Check the plugin's scripts against the MSFS SDK's typings with tsc (needs podman or CONTAINER_RUNTIME=docker)
-	$(call JS_TOOL,tsc) $(TSC_ARGS)
+typecheck-js: ## Check the plugin's scripts against the MSFS SDK's typings, and the planner's page, with tsc (needs podman or CONTAINER_RUNTIME=docker)
+	$(call JS_TOOL,sh) -c 'tsc $(TSC_ARGS); t=$$?; tsc $(TSC_WEB_ARGS); w=$$?; [ "$$t$$w" = 00 ]'
 
 # verify-format, lint-js and typecheck-js in one container, which installs
 # tools/js once, as CI's format job runs them: each runs, also after one
@@ -651,7 +718,7 @@ typecheck-js: ## Check the plugin's scripts against the MSFS SDK's typings with 
 verify-js: ## Run verify-format, lint-js and typecheck-js in one container (needs podman or CONTAINER_RUNTIME=docker)
 	git rev-parse --git-dir >/dev/null && git ls-files -z | $(call JS_TOOL,sh,ro,-i) -c \
 		'xargs -0 prettier $(PRETTIER_FLAGS) --check; p=$$?; eslint $(ESLINT_ARGS); e=$$?; \
-		tsc $(TSC_ARGS); t=$$?; [ "$$p$$e$$t" = 000 ]'
+		tsc $(TSC_ARGS); t=$$?; tsc $(TSC_WEB_ARGS); w=$$?; [ "$$p$$e$$t$$w" = 0000 ]'
 
 # The screenshots of the EFB app's page in docs/images/efb, which the docs
 # show: internal/plugin/screenshots/render.js renders each state of its
