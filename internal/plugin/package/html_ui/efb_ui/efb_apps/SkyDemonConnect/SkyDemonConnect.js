@@ -31669,7 +31669,6 @@
    * see Sender.phaseNow, until the pilot picks one. Lines with a triangle
    * at their end show more below them when tapped, each until the flight
    * ends.
-   * @extends {DisplayComponent<{ sender: PageSender }>}
    */
   class SkyDemonConnectView extends sdk.DisplayComponent {
     /** @param {ComponentProps & { sender: PageSender }} props */
