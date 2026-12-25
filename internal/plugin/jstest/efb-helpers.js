@@ -118,6 +118,7 @@ function app(values, globals, token) {
       "nearestFix",
       "Sender",
       "enginesOff",
+      "avionicsOff",
       "loadsHtml",
       "timesHtml",
       "Measured",

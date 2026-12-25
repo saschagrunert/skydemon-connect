@@ -435,9 +435,9 @@ Guide: [The EFB app](efb.md).
 3. Each of SkyDemonConnect's notices is shown once, also should the app
    load anew.
 4. The status line is amber where something is wrong, of values not
-   taken only its dot from the takeoff until the turnaround's set-up. It
-   says `avionics off` before the flight once they had power and lost it
-   for 10 seconds, sooner where they no longer have the route. From off
+   taken only its dot from the takeoff until the turnaround. It says
+   `avionics off` before the flight once they had power and lost it for
+   10 seconds, sooner where they no longer have the route. From off
    blocks to the takeoff it tells of a SkyDemon on this PC that hasn't
    listened for a minute on the UDP port it last did; a flight without
    it forgets that port.
@@ -734,14 +734,13 @@ Who sets up, and when:
    reads the routes or can't read them. It is forgotten once another
    route is the newest, none is saved any more, SkyDemon routes are off
    or the flight is left; the newest again in that flight, it waits
-   again, unless another route was set up meanwhile,
-   `armed again after …` in [the log](#the-log-line-by-line); after
-   another route, a route plugin loads it anew instead. Once a route
-   plugin loads the routes, the EFB app forgets it.
+   again, unless another route was set up meanwhile; after another route,
+   a route plugin loads it anew instead. Once a route plugin loads the
+   routes, the EFB app forgets it.
 5. A route loaded or sent before MSFS found all its points is loaded or
-   sent again once it has, at its start on the ground, unless its flight
-   plan was changed, and sets up with its VORs and NDBs; never found, it
-   sets up without them.
+   sent again once it has, at its start, unless its flight plan was
+   changed, and sets up with its VORs and NDBs; never found, it sets up
+   without them.
 
 What stays yours:
 
@@ -751,7 +750,7 @@ What stays yours:
    [Fuel and payload](#fuel-and-payload).
 7. After it nothing is set again in the flight, also when the route is
    loaded or sent again or one from elsewhere comes, but by rules 8 to
-   24 and the [arrival presets](#arrival-presets).
+   25 and the [arrival presets](#arrival-presets).
 8. After a move, where a set-up ran more than 5 NM away, the new place
    sets up once, as at a start, also for a route that starts where the
    flight flown began or one saved in flight, not sent yet. Where none
@@ -828,17 +827,23 @@ A turnaround:
 
 Without a route:
 
-23. Where no route counts, the airport where the aircraft stands, the
-    nearest MSFS has within 5 NM, one with a runway first, also from a
-    helipad near it, sets up as a VFR route's departure: the altimeter
-    and the COM radios, set up by the route plugin where it loads the
-    routes, else the EFB app, by rules 2, 3 and 6 to 12, at a flight's
-    start, in each turnaround and after a move; never with SkyDemon
-    routes off.
+23. Where no route counts, the nearest airport MSFS has within 5 NM of
+    the aircraft, one with a runway first, sets up as a VFR route's
+    departure, the altimeter and the COM radios alone, by rules 2, 3 and
+    6 to 12: at a flight's start, after a move and, by rule 25, once a
+    turnaround. The route plugin does it where it loads the routes, else
+    the EFB app; never with SkyDemon routes off.
 24. A route that counts later, e.g. with a tap or saved at the stand,
     sets up at its start; what you changed of the airport's set-up stays,
     as by rule 14, but not what rules 11 and 12 set again. Loaded or sent
     with a tap elsewhere, the airport still sets up first.
+25. In a turnaround the airport is looked up and set up only with: a tap;
+    a route loaded or sent there; one rule 21 leaves alone, saved or
+    picked since the landing, or new since the takeoff, not taken by the
+    avionics and ending elsewhere; or the avionics' power, by rule 3,
+    after they were off there, also from before it on: their bus below
+    1 V and their circuit off, but not with the main bus at 1 to 10 V and
+    their master switch on, as while cranking.
 
 ## What the cockpit set-up sets
 
@@ -1613,7 +1618,8 @@ The cockpit set-up:
    `route: the EFB's cockpit set-up: Cockpit set-up waits for the avionics' power | For EDSB-EDDS: sent by itself at its start | Power: …`:
    `For …:` is the route waiting and why, e.g.
    `armed again after another route came`; `Power: …` MSFS's power
-   signals, `Power after 30 s: …` still waiting.
+   signals, `Power after 30 s: …` still waiting;
+   `nothing set after the landing, …` why it waits for the next flight.
 2. A route plugin's goes so too, e.g.
    `route: the G1000 set up the cockpit; the EFB app shows what it did: Cockpit set: … | …`.
 3. `route: the EFB is in its flight 2, counted since the EFB app started`.

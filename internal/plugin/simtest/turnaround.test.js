@@ -143,7 +143,7 @@ test("without a route plugin, the airport's set-up keeps its reason though a rou
     assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB"]);
     assert.equal(
       efb.setupLines()[0],
-      "For EDAA, without a route: after the landing, parked with the engine stopped",
+      "For EDAA, without a route: after the landing, your newest route starts where the aircraft took off",
     );
   }));
 

@@ -122,6 +122,22 @@ async function efbTurnAround(t) {
 }
 
 /**
+ * Turns the avionics of t's aircraft, of box and autopilotSender, off, a
+ * poll later on again, and has their power last: after a landing without a
+ * next route, the airport where it stands sets up then.
+ */
+async function efbAvionicsAgain(t, box) {
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
+  await poll(t.s);
+  t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  if (!box.timers.includes(5000)) {
+    box.timers.push(5000);
+  }
+  await poll(t.s);
+  await poll(t.s);
+}
+
+/**
  * Has t's aircraft, of efbLandedAtEnd, fly off again along lons, at 50°
  * N, a tick and a poll each.
  */
@@ -370,6 +386,7 @@ module.exports = {
   TURN_ROUTE,
   efbLandedAtEnd,
   efbTurnAround,
+  efbAvionicsAgain,
   efbFlyAlong,
   ARMED,
   stable,

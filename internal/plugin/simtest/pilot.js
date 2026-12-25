@@ -271,6 +271,18 @@ class Pilot {
     await this.stand(30);
   }
 
+  /**
+   * Turns the avionics off for half a minute and on again, as a pilot who
+   * shut down does by the next flight, and gives the cockpit set-up, which
+   * waits for it without a next route, another half minute.
+   */
+  async powerAgain() {
+    this.powerOff();
+    await this.stand(30);
+    this.powerOn();
+    await this.stand(30);
+  }
+
   /** Stands on the stand for 20 s with the parking brake set. */
   async park() {
     this.set({ "GROUND VELOCITY": 0 });

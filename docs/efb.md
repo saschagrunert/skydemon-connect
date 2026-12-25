@@ -148,7 +148,7 @@ The route's line and **Tanks and seats** tapped.
   where it came from.
   Set again for a changed route, it marks what changed. From
   [the turnaround](cockpit-setup.md#a-turnaround) after a landing on, it
-  is of the next set-up.
+  is of the next set-up, or says what that waits for.
 - **Fuel and payload:** above the others, only where no set-up loaded them
   or will, or [before takeoff](#before-takeoff) where they differ.
 - [The cockpit set-up's switches](cockpit-setup.md#the-switch),
@@ -491,8 +491,9 @@ at your stand, they say to reverse it in SkyDemon instead: in amber where
 you saved it for this flight, as start and destination may be swapped.
 
 Then nothing is loaded, sent or set up for that route. The cockpit
-set-up sets up the airport you stand at instead, the flight is named
-after its airports, and the fuel and payload show what the aircraft
+set-up sets up the airport you stand at instead, after a landing only
+[for the next flight](cockpit-setup.md#without-a-route), the flight is
+named after its airports, and the fuel and payload show what the aircraft
 holds.
 
 To use the route anyway, tap **Send to avionics**, or **Load in the

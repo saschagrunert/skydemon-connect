@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { session } = require("./world.js");
 const { EDAA, EDBB, EDCC, route } = require("./places.js");
 
-test("with a G1000, the route loads by itself at its start, and the airport sets up alone at its destination", () =>
+test("with a G1000, the route loads by itself at its start, and the airport sets up alone at its destination as the avionics are on again", () =>
   session({ avionics: "G1000" }, async (world) => {
     const { pilot, skyDemon, avionics: g1000, efb, cockpit } = world;
     skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
@@ -53,8 +53,9 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     assert.ok(Math.abs(flown.fuelGal - used) < 0.03, flown.fuelGal);
 
     // At EDBB the route just flown is no route for the next flight. Both
-    // say what is next, not to load it again, and the airport sets up alone, as the route starts
-    // elsewhere.
+    // say what is next, not to load it again. As the route starts
+    // elsewhere, nothing sets up, until the avionics are on again: the
+    // airport alone.
     g1000.mfd.told("EDAA-EDBB flown. Next: save a route in SkyDemon");
     efb.status.told(
       "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
@@ -62,14 +63,19 @@ test("with a G1000, the route loads by itself at its start, and the airport sets
     g1000.mfd.never(/No route for this flight/);
     efb.status.never(/^No route for this flight/);
     g1000.log.told(
-      "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",
+      /^cockpit set-up: nothing set after the landing, your newest route starts 14 NM away; /,
+    );
+    assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
+    await pilot.powerAgain();
+    g1000.log.told(
+      "cockpit set-up for EDBB, without a route: after the landing, the avionics on again",
     );
     g1000.mfd.told("Cockpit set: QNH 1013, COM UNICOM/GUARD");
     assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 122.5);
     assert.equal(g1000.loads, 1);
     assert.deepEqual(efb.sent, []);
-    // The page tells it at its own time, ten minutes after the first.
-    efb.setup.told("The G1000: Cockpit set 00:10Z: QNH 1013, COM UNICOM/GUARD");
+    // The page tells it at its own time, twelve minutes after the first.
+    efb.setup.told("The G1000: Cockpit set 00:12Z: QNH 1013, COM UNICOM/GUARD");
   }));
 
 // A radio that puts back a frequency of its own right after the cockpit
@@ -104,10 +110,10 @@ test("with a G1000, a frequency the radio put back is set again: the page keeps 
   }));
 
 // An aircraft whose COM2 never takes a frequency: each cockpit set-up
-// says so. At the destination, the airport sets up alone, and the route
-// on, saved right after the engine stop, sets up soon after, within the
-// two minutes in which the first may be read again: the page tells it
-// at its own time.
+// says so. At the destination, the airport sets up alone as the avionics
+// are on again, and the route on, saved right after, sets up soon after,
+// within the two minutes in which the first may be read again: the page
+// tells it at its own time.
 test("with a G1000 whose COM2 takes no frequency, a route saved after the landing is set up at its own time", () =>
   session({ avionics: "G1000" }, async (world) => {
     const { pilot, skyDemon, avionics: g1000, efb } = world;
@@ -127,9 +133,10 @@ test("with a G1000 whose COM2 takes no frequency, a route saved after the landin
     await pilot.depart(EDBB);
     await pilot.arrive(EDBB);
     await pilot.shutDown();
+    await pilot.powerAgain();
     g1000.mfd.told("Cockpit set: QNH 1013, COM UNICOM; not taken: COM2");
     efb.setup.told(
-      "The G1000: Cockpit set 00:10Z: QNH 1013, COM UNICOM; not taken: COM2",
+      "The G1000: Cockpit set 00:12Z: QNH 1013, COM UNICOM; not taken: COM2",
     );
 
     await pilot.stand(5);
@@ -139,11 +146,11 @@ test("with a G1000 whose COM2 takes no frequency, a route saved after the landin
       "Cockpit set: ALT 3000, HDG/CRS 303, QNH 1013, COM UNICOM; not taken: COM2",
     );
     efb.setup.told(
-      "The G1000: Cockpit set 00:12Z: ALT 3000, HDG/CRS 303, QNH 1013, COM UNICOM; not taken: COM2",
+      "The G1000: Cockpit set 00:13Z: ALT 3000, HDG/CRS 303, QNH 1013, COM UNICOM; not taken: COM2",
     );
   }));
 
-test("without a route plugin, the EFB app sends the route at its start, and the airport sets up alone at its destination", () =>
+test("without a route plugin, the EFB app sends the route at its start, and the airport sets up alone at its destination as the avionics are on again", () =>
   session({ avionics: null }, async (world) => {
     const { pilot, skyDemon, efb, cockpit } = world;
     skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
@@ -175,7 +182,12 @@ test("without a route plugin, the EFB app sends the route at its start, and the 
       "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
     );
     efb.log.told(
-      "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",
+      /^cockpit set-up: nothing set after the landing, your newest route starts 14 NM away; /,
+    );
+    assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
+    await pilot.powerAgain();
+    efb.log.told(
+      "cockpit set-up for EDBB, without a route: after the landing, the avionics on again",
     );
     efb.log.never("starts where the aircraft took off");
     efb.setup.told(/^Cockpit set \d\d:\d\dZ: QNH 1013, COM UNICOM\/GUARD$/);

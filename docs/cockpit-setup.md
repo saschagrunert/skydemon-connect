@@ -182,7 +182,8 @@ e.g. a glider, needs 30 seconds on blocks with the parking brake set, or
 5 minutes. The route just flown, back at its departure, e.g. after
 circuits, is left as it is: tap **Set up the cockpit now**. At a stop
 with an engine running, tap it too: by itself the set-up waits until the
-engine stops.
+engine stops. With no next route at the stand, nothing is set yet, see
+[Without a route](#without-a-route).
 
 ### Without a route
 
@@ -192,6 +193,15 @@ where the aircraft stands sets up alone, the nearest with a runway within
 5 NM, else the nearest: the altimeter and the COM radios, as at a VFR
 departure. A route that comes to count at the stand later sets up at its
 start, and what you changed since stays.
+
+After a landing that waits for the next flight: as the engine stops, your
+radios and the altimeter stay as they are. Turn the avionics off and on
+again after it, also hours later, and they are set, with the QNH as it is
+then. Off already as the engine stops, on again is enough; the starter
+pulling their power down doesn't count. A route saved or picked there sets
+up at once, or, where it starts where you took off, e.g. another circuit,
+the airport alone. So does a tap on **Set up the cockpit now**. Where the
+avionics always have power, only a route or a tap does it.
 
 For a fresh QNH, tap **Set up the cockpit now**, see
 [Anew with a tap](#anew-with-a-tap): it leaves the flight plan as it is.

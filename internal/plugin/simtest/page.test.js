@@ -58,6 +58,28 @@ function waitsForPower(page, next) {
   assert.ok(!page.amber("needLine") && !page.amber("statusBar"));
 }
 
+/**
+ * The page tells that the set-up waits for the next flight, with the
+ * avionics off, not to turn anything on now, nor of the set-up before.
+ */
+function waitsForNext(page) {
+  assert.match(
+    page.said("setupHead"),
+    /^(The G1000: )?Cockpit set-up waits for the next flight$/,
+  );
+  assert.equal(
+    page.said("setupNot"),
+    "Save its route in SkyDemon, or turn the avionics on",
+  );
+  assert.equal(page.said("stepsCard"), "");
+  assert.equal(page.said("setupBad"), "");
+  assert.doesNotMatch(page.said("statusBar"), SET);
+  assert.doesNotMatch(page.said("loadedLine"), WITH_SETUP);
+  for (const line of ["statusBar", "loadedLine", "needLine"]) {
+    assert.ok(!page.amber(line), line);
+  }
+}
+
 for (const [where, to] of [
   ["elsewhere", EDCC],
   ["from the airport it left", null],
@@ -128,14 +150,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.arrive(to);
           assert.match(page.said("statusBar"), SET);
           await coldAndDark(pilot, page);
-          waitsForPower(page, "Will be set for " + to.code);
+          waitsForNext(page);
           if (to === EDBB) {
             assert.equal(
               page.said("routeLine"),
               "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
             );
           }
-          // The airport's own set-up then.
+          // The airport's own set-up, once they are on again.
           pilot.powerOn();
           await pilot.stand(30);
           assert.match(
@@ -226,7 +248,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.match(page.said("loadStatus"), /^Loaded at /);
         await coldAndDark(pilot, page);
         assert.equal(page.said("loadStatus"), "");
-        waitsForPower(page, "Will be set for EDBB");
+        waitsForNext(page);
       }),
   );
 
@@ -768,6 +790,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             await pilot.depart(EDBB);
             await pilot.arrive(EDBB);
             await pilot.shutDown();
+            await pilot.powerAgain();
             next = route(EDBB, EDCC, { loads: changed });
           }
           assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
@@ -1280,6 +1303,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
               assert.ok(!page.shown("fisCard"));
               await pilot.park();
               await pilot.shutDown();
+              assert.ok(!page.shown("fisCard"));
+              await pilot.powerAgain();
               assert.ok(!page.shown("fisCard"));
               pilot.startEngine();
               await pilot.taxi(30);

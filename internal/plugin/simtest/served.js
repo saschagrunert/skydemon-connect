@@ -1022,8 +1022,9 @@ module.exports = {
 
   // The newest file's route is the one handed out: a route saved at the
   // stand, where it starts, loads by itself, and the cockpit is set up
-  // for it. Each set-up, the airport's alone before it too, is one in
-  // SkyDemonConnect's log, and on the EFB app's page at its own time.
+  // for it. Each set-up, the airport's alone before it too, as the avionics
+  // are on again, is one in SkyDemonConnect's log, and on the EFB app's
+  // page at its own time; that it waited for that is in the log too.
   "a route saved at the stand": async (world) => {
     const { pilot, skyDemon, skyDemonConnect, avionics: g1000, efb } = world;
     const setUp = (summary) =>
@@ -1037,8 +1038,13 @@ module.exports = {
     await pilot.arrive(EDBB);
     await pilot.shutDown();
     g1000.mfd.told("EDAA-EDBB flown. Next: save a route in SkyDemon");
+    skyDemonConnect.log.told(
+      /the G1000's cockpit set-up: nothing set after the landing, your newest route starts 14 NM away; /,
+    );
+    skyDemonConnect.log.never("Cockpit set: QNH 1013, COM UNICOM/GUARD");
+    await pilot.powerAgain();
     skyDemonConnect.log.told(setUp("Cockpit set: QNH 1013, COM UNICOM/GUARD"));
-    efb.setup.told("The G1000: Cockpit set 00:10Z: QNH 1013, COM UNICOM/GUARD");
+    efb.setup.told("The G1000: Cockpit set 00:12Z: QNH 1013, COM UNICOM/GUARD");
 
     skyDemon.save(route(EDBB, EDCC));
     await pilot.stand(30);
@@ -1047,7 +1053,7 @@ module.exports = {
     g1000.mfd.told("EDBB-EDCC loaded");
     g1000.mfd.told(SET_UP("303"));
     skyDemonConnect.log.told(setUp("Cockpit set: ALT 3000, HDG/CRS 303"));
-    efb.setup.told(/^The G1000: Cockpit set 00:11Z: ALT 3000, HDG\/CRS 303\b/);
+    efb.setup.told(/^The G1000: Cockpit set 00:12Z: ALT 3000, HDG\/CRS 303\b/);
     assert.deepEqual(g1000.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
   },
 
@@ -1157,8 +1163,9 @@ module.exports = {
   },
 
   // Without a route plugin, the EFB app alone asks SkyDemonConnect: it
-  // sends the route by itself at its start, and at the destination the
-  // airport sets up alone, as the route starts elsewhere.
+  // sends the route by itself at its start, and at the destination, as the
+  // route starts elsewhere, the airport sets up alone once the avionics are
+  // on again.
   "without a route plugin, a flight with one route": withoutRoutePlugin(
     async (world) => {
       const { pilot, skyDemon, skyDemonConnect, efb, cockpit } = world;
@@ -1174,8 +1181,13 @@ module.exports = {
       efb.status.told(
         "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
       );
+      skyDemonConnect.log.told(
+        /the EFB's cockpit set-up: nothing set after the landing, your newest route starts 14 NM away; /,
+      );
+      assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
+      await pilot.powerAgain();
       efb.log.told(
-        "cockpit set-up for EDBB, without a route: your newest route starts 14 NM away",
+        "cockpit set-up for EDBB, without a route: after the landing, the avionics on again",
       );
       assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 122.5);
       assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB"]);

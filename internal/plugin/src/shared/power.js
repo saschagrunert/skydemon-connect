@@ -52,6 +52,20 @@
   }
 
   /**
+   * Whether the avionics are off where they have no power, see
+   * avionicsPowered: not where it only dropped, e.g. as the starter draws
+   * on a weak battery, their bus still at 1 V or more, or the main bus
+   * pulled down below AP_POWER_V with the avionics master switch on. With
+   * the main bus up, they are off by a switch or breaker of their own.
+   */
+  function avionicsOff() {
+    const main = powerSignal("main bus");
+    const pulled =
+      main >= 1 && main < AP_POWER_V && !!powerSignal("avionics master");
+    return !avionicsBusSeen() && !pulled;
+  }
+
+  /**
    * The SimVar of POWER_SIGNALS named label there, in its unit, now: a
    * switch or circuit 1 while on. NaN where the sim gives none.
    * @param {string} label

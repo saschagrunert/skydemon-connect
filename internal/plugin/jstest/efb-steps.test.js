@@ -17,6 +17,7 @@ const {
   cockpitSender,
   efbLandedAtEnd,
   efbTurnAround,
+  efbAvionicsAgain,
   stable,
 } = require("./efb-cockpit-helpers.js");
 
@@ -355,10 +356,82 @@ test("Sender: of an aircraft that never told its avionics' power, the status lin
   assert.equal(steps.offFor(0), false);
 });
 
+test("SetupSteps: avionics turned off and on again while the set-up waits for the next flight show their start at once, not for a drop of their power nor long", () => {
+  const BUS = "ELECTRICAL AVIONICS BUS VOLTAGE";
+  const clock = { t: Date.UTC(2026, 5, 1) };
+  const values = Object.assign({}, C172, { [BUS]: 28 });
+  const { SetupSteps } = app(values, { Date: { now: () => clock.t } });
+  const steps = new SetupSteps();
+  const waits =
+    "Cockpit set-up waits for the next flight\nSave its route in SkyDemon, or turn the avionics off and on";
+  /** The title a second on, with the bus at volts, whether it says back. */
+  const look = (volts, state = waits, turned = true) => {
+    values[BUS] = volts;
+    clock.t += 1000;
+    steps.lookPower(turned);
+    const s = steps.look({
+      state,
+      route: true,
+      from: "",
+      atStart: true,
+      moving: false,
+      noLoads: "",
+    });
+    return s && [s.title, s.steps.length, !!s.back];
+  };
+  assert.equal(look(28), null);
+  // The starter draws on the battery.
+  assert.equal(look(7), null);
+  assert.equal(look(28), null);
+  assert.equal(look(0), null);
+  for (let s = 0; s < 15; s++) {
+    assert.deepEqual(
+      plain(look(28)),
+      [s < 5 ? "Avionics are starting" : "Setting the cockpit", 3, true],
+      s + " s",
+    );
+  }
+  assert.equal(look(28), null);
+  // On again before the engine stopped: that sets nothing up.
+  assert.equal(look(0, waits, false), null);
+  assert.equal(look(28, waits, false), null);
+  assert.equal(look(28), null);
+  // Once the set-up tells of it, as ever.
+  assert.equal(look(0), null);
+  const power = "Cockpit set-up waits for the avionics' power";
+  assert.deepEqual(
+    plain(look(28, power + "\nFor EDBB, without a route: after the landing")),
+    ["Avionics are starting", 3, false],
+  );
+});
+
+test("avionicsOff: without power, but not where it only dropped", () => {
+  const BUS = "ELECTRICAL AVIONICS BUS VOLTAGE";
+  const MAIN = "ELECTRICAL MAIN BUS VOLTAGE";
+  const MASTER = "AVIONICS MASTER SWITCH:1";
+  const CIRCUIT = "CIRCUIT AVIONICS ON";
+  for (const [values, want] of [
+    [{}, true],
+    [{ [BUS]: 7 }, false],
+    [{ [BUS]: 0.5 }, true],
+    [{ [CIRCUIT]: 1 }, false],
+    // The main bus pulled down, the avionics master switch still on, also
+    // where the avionics' bus or their circuit had power before.
+    [{ [MAIN]: 7, [MASTER]: 1 }, false],
+    [{ [MAIN]: 7, [MASTER]: 0 }, true],
+    [{ [MAIN]: 0.5, [MASTER]: 1 }, true],
+    [{ [MAIN]: 24, [MASTER]: 0 }, true],
+    // The main bus up: by a switch or breaker of their own.
+    [{ [MAIN]: 24, [MASTER]: 1 }, true],
+  ]) {
+    assert.equal(app(values).avionicsOff(), want, JSON.stringify(values));
+  }
+});
+
 test("Sender: after a landing in a turnaround, moved or flown off elsewhere, the page never says the route flown is loaded and the cockpit set", async () => {
   const GREEN = /Route loaded, cockpit set/;
   // A turnaround where the route flown doesn't start: only the airport is
-  // set up.
+  // set up, once the avionics are on again.
   const box = { route: LEVEL_ROUTE, facilities: NAV_FACILITIES };
   const t = cockpitSender(box);
   await poll(t.s);
@@ -368,6 +441,10 @@ test("Sender: after a landing in a turnaround, moved or flown off elsewhere, the
   await efbLandedAtEnd(t);
   await efbTurnAround(t);
   await poll(t.s);
+  second(t);
+  assert.equal(t.s.setupOf(), "flown");
+  assert.match(statusLine(t.s), /^\|EDAA-EDBB flown\. /);
+  await efbAvionicsAgain(t, box);
   second(t);
   assert.equal(t.s.setupOf(), "airport");
   assert.match(statusLine(t.s), /^\|EDAA-EDBB flown\. /);

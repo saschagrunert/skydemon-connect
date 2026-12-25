@@ -1027,6 +1027,7 @@
       );
       let figures = cells.figures;
       let hint = cells.not.length > 0 ? "Not set: " + cells.not.join(", ") : "";
+      let lines = setup.lines;
       let line;
       if (next) {
         const coming = s.setupComing(next);
@@ -1038,6 +1039,9 @@
             (done || next.again ? " again" : "") +
             (next.airport ? " for " + next.airport : ""),
         );
+        if (next.back) {
+          lines = [];
+        }
       } else if (done) {
         // Its time and why; the values are below, in full.
         const at = SET_AT.exec(setup.summary);
@@ -1052,6 +1056,12 @@
             : head,
         );
       } else {
+        // After a landing without a next route, what has it set: in full,
+        // not below a tap.
+        if (setup.summary.includes(SETUP_NEXT_TEXT)) {
+          hint = lines[0] || "";
+          lines = lines.slice(1);
+        }
         line = markedHtml(
           "",
           setup.summary ||
@@ -1066,6 +1076,10 @@
       // What a tap on its button asked for, see PageState.
       const asks = s.page.get().asks;
       this.html("setupHead", asks ? markedHtml("busy", asks) : line);
+      if (asks && !done && !next) {
+        // Nor what else would have it set.
+        hint = "";
+      }
       // Not what the card of the fuel and payload says of them, see showFuel.
       const need = s.page.get().load;
       const loaded = s.loadStatus.get();
@@ -1084,8 +1098,10 @@
         ),
       );
       this.part("setupNot", escapeHtml(hint));
-      const all = (next && setup.summary ? [setup.summary] : []).concat(
-        setup.lines,
+      const all = (
+        next && !next.back && setup.summary ? [setup.summary] : []
+      ).concat(
+        lines,
         setup.earlier.length > 0 ? ["Set before:"] : [],
         setup.earlier,
       );

@@ -261,6 +261,7 @@
         } else if (route && !nearStart(route)) {
           // Sent with a tap, see chose: set up once at its start.
           this.turnedElsewhere(route);
+          this.setup.nextCame();
         }
         if (
           !avionics &&
@@ -584,16 +585,25 @@
       // destination, the route flown starts where the flight flown
       // began too, and still counts as this runs. The turnaround
       // decides right after that it doesn't, see pollOnce, and sets up
-      // the airport as the route starts elsewhere.
+      // the airport as the route starts elsewhere, or has it wait for the
+      // next flight, see CockpitSetup.waitsForNext, which one that counts
+      // at its start here then is.
+      // Looked for again after a landing, see CockpitSetup.airportRetry, it
+      // does so also as the route flown was deleted, or one from elsewhere
+      // came, meanwhile.
+      const here = !!route && nearStart(route);
+      const own = here && !this.setup.flewFrom(route);
+      const again = this.setup.landing > 0 && !!this.setup.airportRetry();
       if (
         !avionics &&
         !settling &&
         (route
-          ? !this.counts(route) ||
-            (nearStart(route) && this.setup.flewFrom(route))
-          : this.noneHere && noneKind(this.reason) === "none")
+          ? !this.counts(route) || (here ? !own : again)
+          : (this.noneHere || again) && noneKind(this.reason) === "none")
       ) {
         this.setUpAirport(this.noRouteWhy(route));
+      } else if (own && this.counts(route)) {
+        this.setup.dropNext();
       }
 
       if (avionics) {
