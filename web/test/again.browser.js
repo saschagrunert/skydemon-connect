@@ -11,6 +11,7 @@ import {
   PC,
   PHONE,
   act,
+  awake,
   answers,
   changed,
   exampleFile,
@@ -199,14 +200,14 @@ browserTest(
 );
 
 browserTest(
-  "an aircraft alone leaves the example alive, and is there again after it",
+  "an aircraft alone leaves the link to the example, and is there again after it",
   PC,
   async ({ page, url }) => {
     await page.goto(url);
     await open(page, DA40);
     await page.locator(".air-head").waitFor();
     await page.locator(".brand").click();
-    await page.locator(".demo .draw svg").first().waitFor();
+    await awake(page);
     await tap(page, "example");
     await facts(page).waitFor();
     await page.reload();
@@ -251,7 +252,7 @@ browserTest(
     const close = page.getByRole("button", { name: "Close 3 routes, EDKB" });
     assert.equal(await textOf(close), "Close 3 routes");
     await close.click();
-    await page.locator(".demo").waitFor();
+    await act(page, "example").waitFor();
   },
 );
 

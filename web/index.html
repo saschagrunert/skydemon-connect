@@ -183,40 +183,47 @@
               <span>Import latest SimBrief plan</span>
             </button>
           </div>
-          <p class="priv">
-            A route with its aircraft is a .flightplan, an aircraft alone an
-            .aircraft. The .gpx of the same route is optional: it adds the names
-            of its waypoints.
-          </p>
-          <p class="priv">
-            <span class="by-mouse"
-              >Your files are in Documents, SkyDemon. You can also drop them
-              anywhere on this page.</span
-            >
-            <span class="by-finger"
-              >In SkyDemon: Route, Share, or Send by Email on Android. An
-              aircraft can be shared by itself, too. Save the file, then open it
-              here.</span
-            >
-          </p>
-          <p class="priv">
-            Files stay on this device. Only when you
-            <span class="by-mouse">click</span
-            ><span class="by-finger">tap</span>, SimBrief gets your user name,
-            or the flight with its aircraft, load and time, and Open-Meteo
-            places near the route and the time.
-          </p>
+          <button class="link try" type="button" data-do="example" disabled>
+            <span>Try it with an example</span>
+          </button>
+          <!-- What the link says while it waits, for a screen reader, which
+               reads out only what was there before it changed. -->
+          <p class="sr" role="status"></p>
         </div>
-        <section class="demo" aria-label="An example">
-          <div class="cap">
-            <h2><span class="nb">EDKB-EDFE</span>, an example</h2>
-            <button class="link" type="button" data-do="example" disabled>
-              <span>Open it</span>
-            </button>
+        <div class="fine-print">
+          <div>
+            <h2>Which files</h2>
+            <p>
+              A route with its aircraft is a .flightplan, an aircraft alone an
+              .aircraft. The .gpx of the same route is optional: it adds the
+              names of its waypoints.
+            </p>
           </div>
-          <div class="trio"></div>
-          <div class="draw"></div>
-        </section>
+          <div>
+            <h2>Where to get them</h2>
+            <p>
+              <span class="by-mouse"
+                >Your files are in Documents, SkyDemon. You can also drop them
+                anywhere on this page.</span
+              >
+              <span class="by-finger"
+                >In SkyDemon: Route, Share, or Send by Email on Android. An
+                aircraft can be shared by itself, too. Save the file, then open
+                it here.</span
+              >
+            </p>
+          </div>
+          <div>
+            <h2>Who sees them</h2>
+            <p>
+              Files stay on this device. Only when you
+              <span class="by-mouse">click</span
+              ><span class="by-finger">tap</span>, SimBrief gets your user name,
+              or the flight with its aircraft, load and time, and Open-Meteo
+              places near the route and the time.
+            </p>
+          </div>
+        </div>
         <p class="about">
           Free and open source, not affiliated with SkyDemon or SimBrief.
           <a

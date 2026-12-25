@@ -1,23 +1,22 @@
 /**
- * The start page: what the planner does, the ways in, and an example to
- * try. Its words stand in index.html, so that it is there before any
- * script has run. In the example's place stands what is open, once the
- * pilot has opened something.
+ * The start page: what the planner does, the ways in, and a link to an
+ * example for a pilot without a file at hand. Its words stand in index.html,
+ * so that it is there before any script has run. In the link's place stands
+ * what is open, once the pilot has opened something.
  */
 
-/** @import { PartialPicks, Question } from "../planner.d.ts" */
-/** @import { Drawing, DrawnFlight } from "../draw/types.d.ts" */
 /** @import { App, View } from "./types.d.ts" */
 /** @import { Session } from "./session.js" */
 
-import { mount } from "../draw.js";
-import { pickOf } from "../draw/scene.js";
-import { figures } from "./answers.js";
-import { room, unpressed } from "./device.js";
-import { fill, find, h, hold } from "./dom.js";
-import { loadExample } from "./example.js";
+import { fill, find, h, hold, refill } from "./dom.js";
 import { closeFlight, closedWith } from "./files.js";
-import { endImport, importAsks, importLatest, importPart } from "./simbrief.js";
+import {
+  endImport,
+  importAsks,
+  importLatest,
+  importPart,
+  isImporting,
+} from "./simbrief.js";
 import { distance } from "./text.js";
 import { sourceOf } from "./trip.js";
 
@@ -28,13 +27,15 @@ const places = {
   // It stays, as its picker may be open since before the scripts ran.
   files: find(".do .file", section),
   import: find(".do [data-do=import]", section),
-  demo: find(".demo", section),
-  answers: find(".demo .trio", section),
-  draw: find(".demo .draw", section),
-  open: find(".demo [data-do=example]", section),
+  example: find("[data-do=example]", section),
+  waits: find(".todo > [role=status]", section),
 };
-/** Stands in the demo's place while the pilot has flights open. */
+/** What the example's link says while nobody has pressed it. */
+const TRY = find("span", places.example).textContent;
+/** Stands in the link's place while the pilot has flights open. */
 const now = h("section", { class: "now" });
+/** What it holds before they are open again, with app.js's line of it. */
+const coming = [h("h2", null, "Open now"), h("div", { class: "coming" })];
 
 /**
  * @param {App} app
@@ -43,29 +44,35 @@ const now = h("section", { class: "now" });
  */
 export function startView(app, session) {
   places.import.onclick = () => importLatest(app);
-  places.import.removeAttribute("disabled");
-  /** @type {Demo | null} */
-  let demo = null;
+  places.example.onclick = () => void openExample(app);
+  for (const button of [places.import, places.example]) {
+    button.removeAttribute("disabled");
+  }
   let wasAsking = importAsks();
+  let wasImporting = isImporting();
   const update = () => {
     const isAsking = importAsks();
     places.files.classList.toggle("main", !isAsking);
     hold(places.ways, [places.files, importPart(app) ?? places.import]);
-    // Files that are being opened take the example's place.
+    // Not while files are being opened, which would take its place.
     const isBusy = app.state.busy !== "";
-    places.open.hidden = isBusy;
+    places.example.hidden = isBusy;
     const isOpen = app.state.list.flights.length > 0 && !session.isExample;
-    if (isBusy || isOpen || (isAsking && !wasAsking)) {
+    const hasGoneOn =
+      (isAsking && !wasAsking) || (isImporting() && !wasImporting);
+    if (isBusy || isOpen || hasGoneOn) {
       endOpening();
     }
     wasAsking = isAsking;
+    wasImporting = isImporting();
     if (isOpen) {
-      demo?.end();
-      demo = null;
       fill(now, openNow(app));
-      places.demo.replaceWith(now);
+      places.example.replaceWith(now);
+    } else if (app.isReopening) {
+      hold(now, coming);
+      places.example.replaceWith(now);
     } else {
-      now.replaceWith(places.demo);
+      now.replaceWith(places.example);
     }
     return true;
   };
@@ -75,25 +82,12 @@ export function startView(app, session) {
     from: "",
     main: [section],
     acts: [],
-    shown: () => {
-      if (places.demo.isConnected) {
-        demo = new Demo(app);
-      }
-    },
-    update: () => {
-      update();
-      if (places.demo.isConnected) {
-        demo ??= new Demo(app);
-      }
-      return true;
-    },
+    update,
     gone: () => {
       endImport();
-      demo?.end();
+      // It is made anew by a tap on Plan, which ends nothing.
       if (app.state.page !== "start") {
         endOpening();
-      } else if (opening) {
-        opening.isAgain = true;
       }
     },
   };
@@ -146,182 +140,65 @@ const openNow = (app) => [
 
 // ---- The example
 
-/** How long the example stands as planned before it shows a pick, ms. */
-const PAUSE = 1200;
-
-/** Whether it has shown that already: once is enough. */
-let hasShown = false;
+/** How long its link says only that it loads, ms. */
+const PATIENCE = 10_000;
 
 /**
- * The example as it is being opened, null if it isn't: demo is the drawing
- * that has what is picked. The start page may be made anew meanwhile, as by
- * a tap on Plan, then isAgain is true and demo the new one.
- *
- * @type {{ demo: Demo, isAgain: boolean } | null}
+ * The example's flight as it is being opened, by the timer that says so where
+ * it takes long, 0 if it isn't.
  */
-let opening = null;
+let opening = 0;
 
-/** For the page to wait for it, see opening. */
-export const exampleOpening = () => opening;
+/** For the page to wait for it. */
+export const isOpeningExample = () => opening !== 0;
 
 /** Once it is open, or can't be, or the pilot went on to something else. */
 function endOpening() {
+  clearTimeout(opening);
+  opening = 0;
+  say("");
+}
+
+/**
+ * Has the example's link say what it waits for, for a screen reader, too.
+ *
+ * @param {string} words "" once it doesn't wait
+ */
+function say(words) {
+  places.example.classList.toggle("waits", words !== "");
+  fill(find("span", places.example), words || TRY);
+  refill(places.waits, words || null);
+}
+
+/**
+ * Opens the example as a pilot's own flight, once the Go part is there.
+ *
+ * @param {App} app
+ */
+async function openExample(app) {
   if (opening) {
-    opening = null;
-    sayOpening();
+    return;
   }
-}
-
-/** Has the example's button say whether it is being opened. */
-function sayOpening() {
-  places.open.ariaBusy = opening ? "true" : null;
-  find("span", places.open).textContent = opening ? "Loading" : "Open it";
-}
-
-/** The example's drawing, as long as the start page is shown. */
-class Demo {
-  #drawing = /** @type {Drawing | null} */ (null);
-  #flight = /** @type {DrawnFlight | null} */ (null);
-  #question = /** @type {Question | null} */ (null);
-  #picks = /** @type {PartialPicks} */ ({});
-  /** Whether the pilot has touched it: then it does nothing by itself. */
-  #touched = false;
-  #ended = false;
-  #sight = /** @type {IntersectionObserver | null} */ (null);
-
-  /** @param {App} app */
-  constructor(app) {
-    this.app = app;
-    places.open.onclick = () => void this.#open();
-    places.open.removeAttribute("disabled");
-    if (opening) {
-      // As the pilot left it.
-      this.#question = opening.demo.#question;
-      this.#picks = opening.demo.#picks;
-      this.#touched = opening.demo.#touched;
-      opening.demo = this;
+  const mine = setTimeout(
+    () => say("Still loading, longer than usual"),
+    PATIENCE,
+  );
+  opening = mine;
+  say("Loading");
+  const planner = await app.example().catch((error) => {
+    if (opening === mine) {
+      endOpening();
+      app.tell(app.noExample(error));
     }
-    void this.#begin();
+    return null;
+  });
+  // Not once the pilot went on to something else.
+  if (!planner || opening !== mine) {
+    return;
   }
-
-  end() {
-    this.#ended = true;
-    this.#sight?.disconnect();
-    this.#drawing?.destroy();
-    this.#drawing = null;
-  }
-
-  async #begin() {
-    const flight = await loadExample();
-    if (this.#ended) {
-      return;
-    }
-    // Without its figures there is nothing to try.
-    places.demo.hidden = flight === null;
-    if (flight) {
-      this.#show(flight);
-    }
-  }
-
-  /** @param {DrawnFlight} flight */
-  #show(flight) {
-    this.#flight = flight;
-    this.#drawing = mount(places.draw, flight, {
-      question: this.#question ?? undefined,
-      picks: this.#picks,
-      onPick: (question, id) => {
-        this.#touched = true;
-        this.#picks[question] = id;
-        this.#write();
-      },
-      onQuestion: (question) => {
-        this.#touched = true;
-        this.#question = question;
-      },
-    });
-    this.#write();
-    this.#watch();
-  }
-
-  /** Writes the answers for what is picked. */
-  #write() {
-    const flight = this.#flight;
-    if (flight) {
-      const list = flight.choices("altitude", this.#picks);
-      const flown = pickOf(list, this.#picks.altitude);
-      fill(places.answers, figures(flown, flight.fuelUnit));
-    }
-  }
-
-  /** Has it show what a pick does, once it is seen and left alone. */
-  #watch() {
-    const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (hasShown || isStill || importAsks() || this.app.state.notice) {
-      return;
-    }
-    this.#sight = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          this.#sight?.disconnect();
-          setTimeout(() => unpressed(() => this.#pickHigher()), PAUSE);
-        }
-      },
-      { threshold: room.tablet ? 0.5 : 0.25 },
-    );
-    this.#sight.observe(places.draw);
-  }
-
-  /** Picks an altitude two above the planned one. */
-  #pickHigher() {
-    if (this.#ended || this.#touched || !this.#flight) {
-      return;
-    }
-    const list = this.#flight.choices("altitude", {});
-    const higher = list[list.findIndex(({ planned }) => planned) + 2];
-    if (higher) {
-      hasShown = true;
-      this.#picks = { altitude: higher.id };
-      this.#drawing?.update({ picks: this.#picks });
-      this.#write();
-    }
-  }
-
-  /**
-   * Opens it as a pilot's own flight, as they left it, once the Go part is
-   * there.
-   */
-  async #open() {
-    const { app } = this;
-    if (opening) {
-      return;
-    }
-    const mine = { demo: /** @type {Demo} */ (this), isAgain: false };
-    opening = mine;
-    sayOpening();
-    const planner = await app.example().catch((error) => {
-      if (opening === mine) {
-        endOpening();
-        app.tell(app.noExample(error));
-      }
-      return null;
-    });
-    // Not once the pilot went on to something else.
-    if (!planner || opening !== mine) {
-      return;
-    }
-    endOpening();
-    const { demo } = mine;
-    app.state.list = planner.ask("list", {});
-    app.state.example = true;
-    const [{ id }] = app.state.list.flights;
-    app.state.flights[id] = {
-      question: demo.#question,
-      picks: demo.#touched ? { ...demo.#picks } : {},
-      simbrief: null,
-      skydemon: null,
-      air: null,
-      departure: null,
-    };
-    app.go("plan", { flight: id });
-  }
+  endOpening();
+  app.state.list = planner.ask("list", {});
+  app.state.example = true;
+  const [{ id }] = app.state.list.flights;
+  app.go("plan", { flight: id });
 }

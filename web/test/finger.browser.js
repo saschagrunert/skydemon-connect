@@ -12,6 +12,7 @@ import {
   PHONE,
   PLAN,
   act,
+  awake,
   answerOf,
   answers,
   changed,
@@ -117,12 +118,10 @@ for (const device of [PHONE, PC]) {
         assert.ok(!isAlive && Number(opacity) < 0.6, `${name}: ${opacity}`);
       }
       release();
-      await page.locator(".demo .draw svg").first().waitFor();
+      await awake(page);
       await settled(page);
-      // The drawing has buttons of its own.
-      const after = (await look()).filter(([name]) => name);
       assert.deepEqual(
-        after,
+        await look(),
         before.map(([name, , , ...box]) => [name, true, "1", ...box]),
       );
       await tap(page, "import");
@@ -323,7 +322,7 @@ browserTest(
     const close = page.getByRole("button", { name: /^Close/ });
     await twice(close.first());
     assert.equal(await flights.count(), 1);
-    // In the last one's place comes the example.
+    // In the last one's place comes the link to the example.
     await twice(close.first());
     assert.equal(await flights.count(), 0);
     await isAt("");
@@ -434,10 +433,10 @@ browserTest(
 
 browserTest(
   "Plan with nothing open says so, at the top of the start page",
-  PHONE,
+  { ...PHONE, viewport: { width: 390, height: 520 } },
   async ({ page, url }) => {
     await page.goto(url);
-    await page.locator(".demo .draw svg").first().waitFor();
+    await awake(page);
     const isSaid = async (words) => {
       await notice(page).getByText(words).waitFor();
       await notice(page)

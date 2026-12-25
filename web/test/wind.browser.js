@@ -684,7 +684,7 @@ windTest(
     await goTo(page, "aircraft");
     await tap(page, "forget-all");
     await tap(page, "forget-yes");
-    await page.locator(".demo").waitFor();
+    await page.locator(".try").waitFor();
     const { tab: after, browser } = await kept(page);
     assert.ok(![after, browser].some((one) => /wind/i.test(Object.keys(one))));
     await open(page, THERE);

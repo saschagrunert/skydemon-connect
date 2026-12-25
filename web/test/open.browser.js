@@ -10,6 +10,7 @@ import {
   PC,
   PHONE,
   act,
+  awake,
   drop,
   exampleFile,
   goTo,
@@ -35,7 +36,6 @@ const pick = (page, name) =>
     .locator(".hero")
     .getByRole("radio", { name: new RegExp("^" + name) })
     .click();
-const demo = (page) => page.locator(".demo .draw svg").first();
 
 /** The example's route with other places, so that it is another flight. */
 async function elsewhere(i) {
@@ -57,10 +57,10 @@ for (const late of ["planner.wasm", "airports.txt"]) {
     async ({ page, url }) => {
       const release = await hold(page, late);
       await page.goto(url);
-      await page.locator(".demo .draw svg").first().waitFor();
+      await awake(page);
       await open(page, THERE, BACK);
       await page.getByRole("status").getByText("Opening 2 files").waitFor();
-      // There is no plan yet, and the start page would show its example.
+      // There is no plan yet: it is the start page.
       await goTo(page, "plan");
       await headline(page).getByText("Plan and compare").waitFor();
       await page.locator(".brand").click();
@@ -80,7 +80,7 @@ browserTest(
   async ({ page, url }) => {
     const release = await hold(page, "example/airports.txt");
     await page.goto(url);
-    await demo(page).waitFor();
+    await awake(page);
     await tap(page, "example");
     await act(page, "example").getByText("Loading").waitFor();
     await goTo(page, "aircraft");
@@ -91,24 +91,11 @@ browserTest(
     // Its files would be open by then.
     await page.waitForTimeout(500);
     assert.equal(await page.locator("#main [inert]").count(), 0);
-    // Once there is room for it again, it is there.
+    // Once back on the start page, it can be opened again.
     await page.locator(".brand").click();
-    await demo(page).waitFor();
+    await awake(page);
     await tap(page, "example");
     await page.locator(".src").getByText("An example").waitFor();
-  },
-);
-
-browserTest(
-  "an example that comes later than a wrong file is there all the same",
-  PC,
-  async ({ page, url }) => {
-    const release = await hold(page, "example.json");
-    await page.goto(url);
-    await open(page, { name: "a.txt", mimeType: "", buffer: Buffer.from("a") });
-    await notice(page).getByText("a.txt").waitFor();
-    release();
-    await demo(page).waitFor();
   },
 );
 
@@ -124,7 +111,7 @@ browserTest(
       });
     });
     await page.goto(url);
-    await demo(page).waitFor();
+    await awake(page);
     await drop(page, THERE);
     await drop(page, BACK);
     await flights(page).nth(1).waitFor();
@@ -140,7 +127,7 @@ browserTest(
   PC,
   async ({ page, url }) => {
     await page.goto(url);
-    await demo(page).waitFor();
+    await awake(page);
     const files = await Promise.all(
       Array.from({ length: 30 }, (_, i) => i).map(elsewhere),
     );

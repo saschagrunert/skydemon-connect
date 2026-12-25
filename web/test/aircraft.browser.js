@@ -21,6 +21,7 @@ import {
   kept,
   open,
   savedBy,
+  settled,
   tap,
 } from "./pilot.js";
 
@@ -338,6 +339,28 @@ browserTest(
     assert.deepEqual(browser, {});
     await goTo(page, "aircraft");
     await says(page, "No aircraft yet");
+  },
+);
+
+browserTest(
+  "in a low window the ways to an aircraft keep their width",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url + "#aircraft");
+    await says(page, "No aircraft yet");
+    for (const [width, height] of [
+      [844, 340],
+      [1024, 480],
+      [1100, 470],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      const size = `${width}x${height}`;
+      const all = await page.locator(".none-yet .do").boundingBox();
+      const button = await page.locator(".do [data-do=import]").boundingBox();
+      assert.equal(Math.round(button.width), Math.round(all.width), size);
+      assert.deepEqual(await faults(page), [], size);
+    }
   },
 );
 

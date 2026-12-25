@@ -194,7 +194,7 @@ export const QUESTIONS = /** @type {const} */ ([
  * @param {Question} question
  * @param {PartialPicks} picks
  */
-export const picksBeside = ({ planned }, question, picks) =>
+const picksBeside = ({ planned }, question, picks) =>
   QUESTIONS.filter((other) => other !== question).map(
     (other) => picks[other] ?? planned[other],
   );

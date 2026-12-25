@@ -40,7 +40,7 @@ import { flightOf, pickFor } from "./page/picks.js";
 import { planView } from "./page/plan.js";
 import { Session } from "./page/session.js";
 import { importLatest, isImporting } from "./page/simbrief.js";
-import { exampleOpening, startView } from "./page/start.js";
+import { isOpeningExample, startView } from "./page/start.js";
 import { keepInTab, keptInTab } from "./page/store.js";
 import { number } from "./page/text.js";
 import { addWind } from "./page/windsheet.js";
@@ -119,6 +119,9 @@ const app = {
   room,
   get planner() {
     return session.planner;
+  },
+  get isReopening() {
+    return isReopening && state.flight !== "" && !state.example;
   },
 
   async ready() {
@@ -271,7 +274,7 @@ function settle() {
   if (isReopening) {
     return;
   }
-  // The start page shows the example, but hasn't opened it.
+  // The start page is the pilot's own, also while it is open behind that.
   if (session.planner && state.page !== "aircraft") {
     state.example = state.page === "plan" && session.isExample;
   }
@@ -281,8 +284,7 @@ function settle() {
   if (state.page === "plan" && state.flight === "") {
     state.page = "start";
     // Not while something is on its way, which the page says.
-    const isWaiting =
-      state.busy !== "" || isImporting() || exampleOpening() !== null;
+    const isWaiting = state.busy !== "" || isImporting() || isOpeningExample();
     state.notice ??= isWaiting ? null : nothingOpen(list.files.length > 0);
   }
   checkAir(app, () => addWind(app));
@@ -346,7 +348,7 @@ function viewOf(page) {
     return NOTHING;
   }
   if (page === "aircraft" && !state.example && !session.isOwn) {
-    // The start page's example is closed first.
+    // The example is closed first.
     app.own().then(app.draw, () => {});
     return NOTHING;
   }
@@ -355,9 +357,7 @@ function viewOf(page) {
 
 /** What the page waits for, "" for nothing. */
 function waitsFor() {
-  // Its button says so, which is further down once the page is made anew.
-  const busy =
-    state.busy || (exampleOpening()?.isAgain ? "Opening the example" : "");
+  const { busy } = state;
   if (session.planner || (!busy && view !== NOTHING)) {
     return busy;
   }
@@ -403,7 +403,13 @@ function showNotice() {
       h("div", { class: "heard" }),
       find("#main").firstChild,
     );
-  hold(place, [said.box, busy ? said.busy : null]);
+  const line = busy ? said.busy : null;
+  // And another where the pilot's flights will be, which moves nothing.
+  const coming = document.querySelector("#main .coming");
+  hold(place, coming ? [said.box] : [said.box, line]);
+  if (coming) {
+    hold(coming, [line]);
+  }
 }
 
 /** Has the notice in view, as the page may be scrolled away from it. */
@@ -485,8 +491,11 @@ function showStep(event) {
 const KEPT = "state";
 
 function keepState() {
-  const { flight, flights, aircraft, example } = state;
-  if (!isReopening) {
+  const { flights, aircraft, example } = state;
+  // The example's isn't open again after a reload of the start page.
+  const flight = session.isExample && !example ? "" : state.flight;
+  // Without the Go part nothing is open, but may be after a reload.
+  if (!isReopening && startup !== "failed") {
     keepInTab(KEPT, { flight, flights, aircraft, example });
   }
 }
@@ -550,8 +559,12 @@ async function reopen() {
     } else {
       await reopenOwn();
     }
-  } catch {
-    // Said by watchStart, or, for the example's files, by the start page.
+  } catch (error) {
+    // Where the Go part fails, watchStart says so. Nothing is to be said on
+    // the start page, nor where other files are being opened meanwhile.
+    if (state.example && startup !== "failed" && state.busy === OPENING) {
+      state.notice ??= app.noExample(error);
+    }
     state.example = false;
   }
   isReopening = false;
@@ -672,7 +685,8 @@ async function start() {
 
   const wanted = pageOfAddress();
   state.page = wanted;
-  state.busy = wanted === "start" ? "" : OPENING;
+  // The start page says so only of the pilot's own flights, in their place.
+  state.busy = wanted === "start" && !app.isReopening ? "" : OPENING;
   // Also those of the start page, before another takes its place.
   const fields = fileFields();
   show();

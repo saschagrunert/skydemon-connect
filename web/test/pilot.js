@@ -130,6 +130,10 @@ export async function importAs(page, user) {
   await tap(page, "import-go");
 }
 
+/** Waits until the start page answers, from when on its link does. */
+export const awake = (page) =>
+  page.locator("[data-do=example]:enabled").waitFor();
+
 /** Goes to a page by its tab, "plan" or "aircraft". */
 export const goTo = (page, name) =>
   page.locator(`.tab[href="#${name}"]`).locator("visible=true").click();

@@ -1,6 +1,6 @@
 /**
  * The three answers a pilot looks for first: how long, how much fuel is
- * left, how heavy. On the plan page as on the start page's example.
+ * left, how heavy.
  */
 
 /** @import { Choice, FuelUnit } from "../planner.d.ts" */
@@ -74,18 +74,6 @@ function timeFigure(minutes) {
 const UNKNOWN = "not known";
 /** And for the time of a flight that gets nowhere. */
 const NONE = "none";
-
-/**
- * The figures alone.
- *
- * @param {Choice} flown
- * @param {FuelUnit} unit
- */
-export const figures = (flown, unit) => [
-  answer("Time", timeFigure(flown.minutes ?? 0)),
-  answer("Left at landing", leftFigure(flown, unit)),
-  answer("Takeoff weight", weightFigure(flown)),
-];
 
 /**
  * The figures, and what each means: against the plan, for how long, and

@@ -4,7 +4,8 @@
 compares your SkyDemon routes: what another altitude, power, route or
 aircraft costs in time and fuel. It runs in the browser of a PC, a tablet
 or a phone, needs neither SkyDemonConnect nor MSFS, and there is nothing
-to install. It opens with an example.
+to install. Without a file at hand, **Try it with an example** shows what
+it does.
 
 You need a connection each time you open it, and a browser of 2024 or
 newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough.

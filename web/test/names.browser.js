@@ -14,6 +14,7 @@ import {
   PC,
   PHONE,
   PLAN,
+  act,
   answerOf,
   changed,
   drop,
@@ -137,8 +138,8 @@ browserTest(
       /^Names of 3 points kept\. Now open the route itself, SkyDemon's \.flightplan\./,
     );
     assert.deepEqual(await faults(page, { touch: true }), []);
-    // The page is where it was, with its example.
-    assert.equal(await page.locator(".demo").count(), 1);
+    // The page is where it was.
+    assert.equal(await act(page, "example").count(), 1);
     assert.deepEqual(Object.keys((await kept(page)).browser), [
       "skydemonconnect.planner.names",
     ]);
@@ -564,7 +565,9 @@ browserTest(
   PC,
   async ({ page, url }) => {
     await page.goto(url);
-    const about = page.locator(".priv").getByText(".gpx of the same route");
+    const about = page
+      .locator(".fine-print p")
+      .getByText(".gpx of the same route");
     assert.match(await textOf(about), /\.flightplan.*\.aircraft.*optional/);
     const button = page.getByRole("button", {
       name: /^Open SkyDemon files: \.flightplan, \.aircraft, .*\.gpx/,
