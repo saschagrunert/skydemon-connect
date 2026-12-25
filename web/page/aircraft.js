@@ -1,20 +1,20 @@
 /**
- * The aircraft page: each aircraft in SkyDemon beside the one in SimBrief,
- * what differs between them, and the ways across.
+ * The aircraft page: what each aircraft in SkyDemon does, beside the one in
+ * SimBrief or another of the pilot's, and the ways across.
  */
 
 /** @import { Aircraft, AircraftPage, SimBriefAircraft } from "../planner.d.ts" */
-/** @import { Child } from "./dom.js" */
-/** @import { App, View } from "./types.d.ts" */
+/** @import { App, Look, View } from "./types.d.ts" */
 
 import { mountCorners } from "../draw/balance.js";
-import { limitsPart } from "./balance.js";
-import { alone, isEmpty, sideBySide } from "./compare.js";
+import { flightPlanPart, fuelPart, weightsPart } from "./cells.js";
+import { alone, sideBySide } from "./compare.js";
 import { copyPanel } from "./copy.js";
 import { h } from "./dom.js";
 import { OPEN_FILES } from "./files.js";
 import { AIRCRAFT_FOLDER, craftFile } from "./handover.js";
 import { highest, knownOf, mini } from "./mini.js";
+import { pairPart } from "./pair.js";
 import {
   across,
   button,
@@ -26,6 +26,7 @@ import {
   nb,
   roomy,
 } from "./parts.js";
+import { performancePart } from "./performance.js";
 import { flightOf } from "./picks.js";
 import { importLatest } from "./simbrief.js";
 import { starterPanel } from "./starter.js";
@@ -43,6 +44,9 @@ import { counted } from "./text.js";
  * @property {string} registration
  * @property {Aircraft | null} aircraft
  */
+
+/** What SimBrief's plan is as AircraftPageArg.beside. */
+const SIMBRIEF = "simbrief";
 
 /**
  * The page.
@@ -62,6 +66,16 @@ export function aircraftView(app) {
   const { big } = app.room;
   const envelope = h("div", { class: "envelope" });
   let drawing = /** @type {ReturnType<typeof mountCorners> | null} */ (null);
+  // Set by a step alone, which changes nothing else, see update.
+  let stepped = false;
+  const step = () => {
+    stepped = true;
+    app.draw();
+  };
+  const look = lookOf(app, craft);
+  const performance =
+    page.skydemon && (page.pair ? pairPart : performancePart)(app, look, step);
+  performance?.show(page);
   return {
     title: "Aircraft",
     from: keeping.text,
@@ -70,7 +84,19 @@ export function aircraftView(app) {
       h(
         "div",
         { class: "air" },
-        comparison(app, craft, page, limitsPart(page.balance, envelope)),
+        h(
+          "div",
+          null,
+          page.beside === SIMBRIEF && comparison(app, page, look),
+          performance?.element,
+          !page.pair && [
+            page.tanks && fuelPart(page.tanks),
+            page.weights && weightsPart(page.weights, page.balance, envelope),
+            page.skydemon && page.beside === "" && flightPlanPart(page),
+          ],
+          !page.simbrief && withoutPlan(app, craft),
+          !page.skydemon && withoutFile(app),
+        ),
         big &&
           h(
             "aside",
@@ -84,24 +110,56 @@ export function aircraftView(app) {
     acts: big ? [] : waysAcross(app, page),
     shown() {
       const { balance } = page;
-      if (balance?.envelope) {
+      if (balance?.envelope && !page.pair) {
         drawing = mountCorners(envelope, {
           ...balance,
           envelope: balance.envelope,
         });
       }
     },
+    update() {
+      const next = stepped ? pageOf(app, craft) : null;
+      stepped = false;
+      if (!next) {
+        return false;
+      }
+      performance?.show(next);
+      return true;
+    },
     gone: () => drawing?.destroy(),
   };
 }
 
 /**
- * Whether a starter aircraft can come of the plan: not beside one.
+ * How a craft is shown, made if new: a pilot who comes back to one finds it
+ * as it was, but at what is planned once that is another flight or picked
+ * otherwise.
+ *
+ * @param {App} app
+ * @param {Craft} craft
+ * @returns {Look}
+ */
+function lookOf({ state }, { id }) {
+  const { altitude, power, route, aircraft } =
+    state.flights[state.flight]?.picks ?? {};
+  const of = JSON.stringify([state.flight, altitude, power, route, aircraft]);
+  const look = (state.looks[id] ??= {
+    ...{ beside: null, of, levelFt: null, power: "" },
+    ...{ all: false, same: false },
+  });
+  if (look.of !== of) {
+    Object.assign(look, { of, levelFt: null, power: "" });
+  }
+  return look;
+}
+
+/**
+ * Whether a starter aircraft can come of the plan shown: not beside one.
  *
  * @param {AircraftPage} page
  */
-const canStart = ({ skydemon, simbrief }) =>
-  simbrief !== null && !skydemon?.simulatorOnly;
+const canStart = ({ skydemon, beside }) =>
+  beside === SIMBRIEF && !skydemon?.simulatorOnly;
 
 /**
  * Which aircraft there are: those of SkyDemon's that are open or kept, then
@@ -167,19 +225,28 @@ function shownOf({ state }, crafts) {
 }
 
 /**
- * The comparison of a craft, null before the Go part runs. Without a plan it
+ * What there is of a craft, null before the Go part runs. Without a plan it
  * is as the flight shown has it, where that flies this one.
  *
  * @param {App} app
  * @param {Craft} craft
  */
-const pageOf = ({ planner, state }, { id, aircraft }) =>
-  planner &&
-  planner.ask("aircraft", {
-    ...(aircraft ? { aircraft: id, file: "" } : { aircraft: "", file: id }),
-    flight: flightOf(state.list, state.flight)?.id ?? "",
-    picks: state.flights[state.flight]?.picks ?? {},
-  });
+function pageOf(app, craft) {
+  const { planner, state } = app;
+  const { id, aircraft } = craft;
+  const { beside, levelFt, power } = lookOf(app, craft);
+  return (
+    planner &&
+    planner.ask("aircraft", {
+      ...(aircraft ? { aircraft: id, file: "" } : { aircraft: "", file: id }),
+      flight: flightOf(state.list, state.flight)?.id ?? "",
+      picks: state.flights[state.flight]?.picks ?? {},
+      beside,
+      levelFt,
+      power,
+    })
+  );
+}
 
 // ---- The head
 
@@ -193,15 +260,10 @@ function headPart(app, crafts, craft, page) {
   const { text, act, more } = keepingOf(app, craft.aircraft);
   const { big } = app.room;
   const several = crafts.length > 1;
-  const [title, facts] = titleOf(page);
+  const title = titleOf(page);
   // A plan has no name for it, and alone it has the headline.
   const name = craft.name || (page.simbrief?.type ?? "");
   const model = name === title && craft.registration ? "" : name;
-  const who = [
-    model && h("bdi", null, model),
-    model && " ",
-    nb(craft.registration),
-  ];
   return h(
     "section",
     { class: "head air-head" },
@@ -214,70 +276,105 @@ function headPart(app, crafts, craft, page) {
       craft.aircraft?.simulatorOnly &&
         h("span", { class: "only" }, "Simulator only"),
     ),
-    !big &&
-      h(
-        "div",
-        { class: "craft" },
-        several
-          ? h("p", { class: "facts" }, capital(facts))
-          : h("p", null, who),
-        act,
-      ),
-    (big || !several) &&
+    // Of several, the chips say which one it is.
+    !several &&
       h(
         "p",
         { class: "facts" },
-        // Of several, the chips say which one it is.
-        big && !several ? [who, ": ", facts] : capital(facts),
+        model && h("bdi", null, model),
+        model && " ",
+        nb(craft.registration),
       ),
+    h(
+      "div",
+      { class: "craft" },
+      besidePart(app, crafts, craft, page),
+      !big && act,
+    ),
     more && h("p", { class: "keeping" }, more),
   );
 }
 
-/** @param {string} text */
-const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+/**
+ * What to compare it with, picked in the browser's own list.
+ *
+ * @param {App} app
+ * @param {Craft[]} crafts
+ * @param {Craft} craft
+ * @param {AircraftPage} page
+ */
+function besidePart(app, crafts, craft, page) {
+  if (!page.skydemon) {
+    return h(
+      "p",
+      null,
+      counted(
+        page.rows.filter(({ simbrief }) => simbrief.length).length,
+        "value",
+      ),
+      " of its plan",
+    );
+  }
+  const others = crafts.filter(
+    (other) => other.aircraft !== null && other !== craft,
+  );
+  if (others.length === 0 && !page.simbrief) {
+    return h("p", { class: "alone" }, "No SimBrief plan to compare with");
+  }
+  const options = [
+    ["", "nothing"],
+    ...(page.simbrief ? [[SIMBRIEF, "SimBrief's plan"]] : []),
+    ...others.map((other) => [
+      other.id,
+      [other.registration, secondLine(other, crafts) || other.name]
+        .filter(Boolean)
+        .join(" "),
+    ]),
+  ];
+  const list = h(
+    "select",
+    {
+      "data-do": "beside",
+      onchange: () => {
+        lookOf(app, craft).beside = list.value;
+        app.draw();
+      },
+    },
+    options.map(([value, text]) =>
+      h("option", { value, selected: value === page.beside }, text),
+    ),
+  );
+  return h(
+    "label",
+    { class: "with" },
+    h("span", null, h("span", { class: "all" }, "Compared "), "with"),
+    h("span", { class: "pick" }, list),
+  );
+}
 
 /**
- * What there is to say of the comparison: in large, and beside it. With
- * nothing to compare it is the aircraft's name: a pilot may well have it in
- * SimBrief without a plan of it here.
+ * The headline: how much differs from SimBrief's plan, else the aircraft's
+ * name.
  *
- * @param {AircraftPage} page
- * @returns {[string, string]}
+ * @param {Pick<AircraftPage, "skydemon" | "beside" | "rows">} page
  */
-export function titleOf({ skydemon, simbrief, rows, balance }) {
-  const count = (/** @type {string} */ state) =>
-    rows.filter((row) => row.state === state).length;
-  if (skydemon && !simbrief) {
-    const { name, type, registration } = skydemon;
-    return [
-      name || type || registration,
-      "no SimBrief plan to compare with yet",
-    ];
-  }
+export function titleOf({ skydemon, beside, rows }) {
   if (!skydemon) {
-    return [
-      "Only from SimBrief",
-      `${counted(rows.filter((row) => row.simbrief.length > 0).length, "value")} of its plan`,
-    ];
+    return "Only from SimBrief";
   }
-  const [different, same] = [count("different"), count("same")];
-  const empty = rows.filter((row) => isEmpty(row, balance)).length;
-  const own = count("only-skydemon") - empty;
-  const others = [
-    same > 0 && `${same} ${same === 1 ? "is" : "are"} the same`,
-    count("unknown") > 0 && `${count("unknown")} only one of them knows`,
-    own > 0 && `${own} SimBrief has no ${own === 1 ? "field" : "fields"} for`,
-    empty > 0 && `${empty} still empty in SkyDemon`,
-  ];
-  return [
-    different === 0
-      ? "Nothing differs"
-      : different === 1
-        ? "1 value differs"
-        : `${different} values differ`,
-    others.filter(Boolean).join(", "),
-  ];
+  if (beside !== SIMBRIEF) {
+    const { name, type, registration } = skydemon;
+    return name || type || registration;
+  }
+  const count = rows.filter(({ state }) => state === "different").length;
+  switch (count) {
+    case 0:
+      return "Nothing differs";
+    case 1:
+      return "1 value differs";
+    default:
+      return `${count} values differ`;
+  }
 }
 
 /**
@@ -337,22 +434,22 @@ function secondLine(craft, crafts) {
 // ---- The two columns
 
 /**
+ * SimBrief's plan beside SkyDemon's aircraft, or alone.
+ *
  * @param {App} app
- * @param {Craft} craft
  * @param {AircraftPage} page
- * @param {Child} limits what stands below the balance limits
+ * @param {Look} look
  */
-function comparison(app, craft, page, limits) {
-  const { skydemon, simbrief, rows } = page;
+function comparison(app, page, look) {
+  const { skydemon, simbrief } = page;
   const known = {
-    skydemon: knownOf(rows, "skydemon"),
-    simbrief: knownOf(rows, "simbrief"),
+    skydemon: knownOf(page, "skydemon"),
+    simbrief: knownOf(page, "simbrief"),
   };
   const most = highest(known.skydemon, known.simbrief);
-  const both = skydemon && simbrief;
   return h(
     "section",
-    { class: both ? "cmp" : "cmp one" },
+    { class: skydemon ? "cmp" : "cmp one" },
     h(
       "div",
       { class: "r hd" },
@@ -362,11 +459,7 @@ function comparison(app, craft, page, limits) {
       simbrief &&
         columnHead("SimBrief", planOf(app, simbrief), known.simbrief, most),
     ),
-    both
-      ? sideBySide(page, app.room, limits)
-      : alone(page, skydemon ? "skydemon" : "simbrief", limits),
-    !simbrief && withoutPlan(app, craft),
-    !skydemon && withoutFile(app),
+    skydemon ? sideBySide(page, app.room, look) : alone(page),
   );
 }
 

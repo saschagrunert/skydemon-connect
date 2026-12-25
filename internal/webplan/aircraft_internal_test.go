@@ -153,7 +153,7 @@ func TestAircraftRowNotes(t *testing.T) {
 		exampleOpen(t, p, exampleDA40)
 		openAnswer(t, p, tc.with...)
 
-		got, err := p.aircraft(AircraftPageArg{Aircraft: craftNamed(t, p, "D-EXXX").Head.ID})
+		got, err := p.aircraft(&AircraftPageArg{Aircraft: craftNamed(t, p, "D-EXXX").Head.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,14 +168,9 @@ func TestAircraftRowNotes(t *testing.T) {
 }
 
 // The aircraft's page has what differs first, each with why it may, then
-// what is the same, then what only SkyDemon has, and nothing unknown as 0.
+// what is the same, and nothing unknown as 0.
 func TestAircraftPage(t *testing.T) {
 	t.Parallel()
-
-	const onlySkyDemon = "only-skydemon | climb@4500 | 9 min, 4.4 L |  |  | \n" +
-		"only-skydemon | seat-arms | 2300 mm, 3250 mm, 3650 mm |  |  | \n" +
-		"only-skydemon | tank-arms | 2630 mm |  |  | \n" +
-		"only-skydemon | limits | 2400 mm, 2550 mm |  |  | \n"
 
 	for _, tc := range []struct {
 		why  string
@@ -183,9 +178,11 @@ func TestAircraftPage(t *testing.T) {
 		want string
 	}{
 		{
-			"the pilot's own airframe", nil,
+			"the pilot's own airframe",
+			[]string{`"plan_ramp"`, `"taxi": "5", "plan_ramp"`},
 			"different | empty-weight | 825 kg | 905 kg | 80 | likely with the pilot\n" +
 				"different | maximum-weight | 1150 kg | 1200 kg | 50 | \n" +
+				"different | taxi-fuel | 8 L, 2.1 USG | 6 L, 1.6 USG | -2 | \n" +
 				"different | cruise@4500 | 123 kt, true, at 75 % | 120 kt, true | -3 | " +
 				"SimBrief's DA40 is slower\n" +
 				"different | burn@4500 | 19.7 L/h, 5.2 USG/h | 17.9 L/h, 4.7 USG/h | -1.8 | " +
@@ -193,15 +190,14 @@ func TestAircraftPage(t *testing.T) {
 				"different | equipment | DGLOVY/S | SDFGY/S |  | only SimBrief has F\n" +
 				"same | type | DA40 | DA40 |  | \n" +
 				"same | registration | D-EXXX | DEXXX |  | without the dash\n" +
-				"same | usable-fuel | 148 L, 39.1 USG | 147.6 L, 39 USG | -0.4 | \n" +
-				onlySkyDemon,
+				"same | usable-fuel | 148 L, 39.1 USG | 147.6 L, 39 USG | -0.4 | \n",
 		},
 		{
 			"SimBrief's own, in pounds, nearly the pilot's",
 			[]string{
 				`"kgs"`, `"lbs"`, "123456_1582090020", "", `"905"`, `"1820"`, `"1200"`, `"2700"`,
 				`"124"`, `"300"`, `"120"`, `"122"`, `"15"`, `"37"`, `"14"`, `"36"`,
-				`"SDFGY/S"`, `"SDGRY/S"`,
+				`"SDFGY/S"`, `"SDGRY/S"`, `"plan_ramp"`, `"taxi": "15", "plan_ramp"`,
 			},
 			"different | maximum-weight | 1150 kg | 1225 kg | 75 | SimBrief's own DA40\n" +
 				"different | usable-fuel | 148 L, 39.1 USG | 162 L, 42.8 USG | 14 | " +
@@ -212,8 +208,8 @@ func TestAircraftPage(t *testing.T) {
 				"same | type | DA40 | DA40 |  | \n" +
 				"same | registration | D-EXXX | DEXXX |  | without the dash\n" +
 				"same | empty-weight | 825 kg | 826 kg | 1 | \n" +
-				"same | cruise@4500 | 123 kt, true, at 75 % | 122 kt, true | -1 | \n" +
-				onlySkyDemon,
+				"same | taxi-fuel | 8 L, 2.1 USG | 8.1 L, 2.1 USG | 0.1 | \n" +
+				"same | cruise@4500 | 123 kt, true, at 75 % | 122 kt, true | -1 | \n",
 		},
 		{
 			"a plan that tells little",
@@ -227,9 +223,9 @@ func TestAircraftPage(t *testing.T) {
 				"unknown | empty-weight | 825 kg |  |  | \n" +
 				"unknown | maximum-weight | 1150 kg |  |  | \n" +
 				"unknown | usable-fuel | 148 L, 39.1 USG |  |  | \n" +
+				"unknown | taxi-fuel | 8 L, 2.1 USG |  |  | \n" +
 				"unknown | cruise@4500 | 115 kt, true, at 65 % |  |  | \n" +
-				"unknown | burn@4500 | 16.7 L/h, 4.4 USG/h |  |  | \n" +
-				onlySkyDemon,
+				"unknown | burn@4500 | 16.7 L/h, 4.4 USG/h |  |  | \n",
 		},
 	} {
 		t.Run(tc.why, func(t *testing.T) {
@@ -240,7 +236,7 @@ func TestAircraftPage(t *testing.T) {
 			f := openAnswer(t, p, tc.with...)
 			c := craftNamed(t, p, "D-EXXX")
 
-			got, err := p.aircraft(AircraftPageArg{Aircraft: c.Head.ID, File: ""})
+			got, err := p.aircraft(&AircraftPageArg{Aircraft: c.Head.ID, File: ""})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -269,7 +265,7 @@ func TestAircraftPageAlone(t *testing.T) {
 	p := New("v0.9.0")
 	exampleOpen(t, p, exampleC172)
 
-	got, err := p.aircraft(AircraftPageArg{Aircraft: craftNamed(t, p, "D-EYYY").Head.ID, File: ""})
+	got, err := p.aircraft(&AircraftPageArg{Aircraft: craftNamed(t, p, "D-EYYY").Head.ID, File: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,20 +275,17 @@ func TestAircraftPageAlone(t *testing.T) {
 		"unknown | empty-weight | 779 kg |  |  | \n" +
 		"unknown | maximum-weight | 1111 kg |  |  | \n" +
 		"unknown | usable-fuel | 152 L, 40.2 USG |  |  | \n" +
+		"unknown | taxi-fuel | 5 L, 1.3 USG |  |  | \n" +
 		"unknown | cruise@4500 | 110 kt, true, at 65 % |  |  | \n" +
 		"unknown | burn@4500 | 29 L/h, 7.7 USG/h |  |  | \n" +
-		"unknown | equipment | DGLOVY/S |  |  | \n" +
-		"only-skydemon | climb@4500 | 7 min, 5.1 L |  |  | \n" +
-		"only-skydemon | seat-arms | 940 mm, 1850 mm, 2410 mm |  |  | \n" +
-		"only-skydemon | tank-arms | 1220 mm |  |  | \n" +
-		"only-skydemon | limits | 890 mm, 1200 mm |  |  | \n"
+		"unknown | equipment | DGLOVY/S |  |  | \n"
 	if rows := rowsText(got.Rows); rows != want || got.SimBrief != nil {
 		t.Errorf("only SkyDemon's, %+v:\n%s", got.SimBrief, rows)
 	}
 
 	openAnswer(t, p)
 
-	got, err = p.aircraft(AircraftPageArg{Aircraft: "", File: ""})
+	got, err = p.aircraft(&AircraftPageArg{Aircraft: "", File: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,13 +295,10 @@ func TestAircraftPageAlone(t *testing.T) {
 		"unknown | empty-weight |  | 905 kg |  | \n" +
 		"unknown | maximum-weight |  | 1200 kg |  | \n" +
 		"unknown | usable-fuel |  | 124 kg, 273.4 lb |  | \n" +
+		"unknown | taxi-fuel |  |  |  | \n" +
 		"unknown | cruise@4500 |  | 120 kt, true |  | \n" +
 		"unknown | burn@4500 |  | 15 kg/h, 33.1 lb/h |  | \n" +
-		"unknown | equipment |  | SDFGY/S |  | \n" +
-		"only-skydemon | climb@4500 |  |  |  | \n" +
-		"only-skydemon | seat-arms |  |  |  | \n" +
-		"only-skydemon | tank-arms |  |  |  | \n" +
-		"only-skydemon | limits |  |  |  | \n"
+		"unknown | equipment |  | SDFGY/S |  | \n"
 	if rows := rowsText(got.Rows); rows != want || got.SkyDemon != nil || len(got.Copy) != 0 {
 		t.Errorf("only SimBrief's, %+v, %v:\n%s", got.SkyDemon, got.Copy, rows)
 	}
@@ -333,32 +323,32 @@ func TestAircraftPageFlown(t *testing.T) {
 		{
 			"as planned",
 			AircraftPageArg{Aircraft: da40, Flight: id},
-			"cruise@5000 | 124 kt, true, at 75 % burn@5000 | 19.7 L/h climb@5000 | 10 min, 5 L",
+			"cruise@5000 | 124 kt, true, at 75 % burn@5000 | 19.7 L/h",
 		},
 		{
 			"as picked",
 			AircraftPageArg{
 				Aircraft: da40, Flight: id, Picks: Picks{Altitude: "8000", Power: "55 %"},
 			},
-			"cruise@8000 | 113 kt, true, at 55 % burn@8000 | 13.8 L/h climb@8000 | 18 min, 8.8 L",
+			"cruise@8000 | 113 kt, true, at 55 % burn@8000 | 13.8 L/h",
 		},
 		{
 			"another aircraft",
 			AircraftPageArg{Aircraft: c172, Flight: id},
-			"cruise@4500 | 110 kt, true, at 65 % burn@4500 | 29 L/h climb@4500 | 7 min, 5.1 L",
+			"cruise@4500 | 110 kt, true, at 65 % burn@4500 | 29 L/h",
 		},
 		{
 			"another aircraft, picked",
 			AircraftPageArg{Aircraft: c172, Flight: id, Picks: Picks{Aircraft: c172, Altitude: "6000"}},
-			"cruise@6000 | 119 kt, true, at 75 % burn@6000 | 33.5 L/h climb@6000 | 10 min, 7.3 L",
+			"cruise@6000 | 119 kt, true, at 75 % burn@6000 | 33.5 L/h",
 		},
 		{
 			"no flight",
 			AircraftPageArg{Aircraft: da40},
-			"cruise@4500 | 115 kt, true, at 65 % burn@4500 | 16.7 L/h climb@4500 | 9 min, 4.4 L",
+			"cruise@4500 | 115 kt, true, at 65 % burn@4500 | 16.7 L/h",
 		},
 	} {
-		got, err := p.aircraft(tc.arg)
+		got, err := p.aircraft(&tc.arg)
 		if err != nil {
 			t.Errorf("%s: %v", tc.why, err)
 
@@ -386,7 +376,7 @@ func TestAircraftPageFlown(t *testing.T) {
 		}
 	}
 
-	_, err := p.aircraft(AircraftPageArg{Aircraft: da40, Flight: "gone"})
+	_, err := p.aircraft(&AircraftPageArg{Aircraft: da40, Flight: "gone"})
 	if got := problemOf(err); err == nil || got.Code != ProblemGone {
 		t.Errorf("a flight not open: %v", err)
 	}
@@ -395,7 +385,7 @@ func TestAircraftPageFlown(t *testing.T) {
 	openAnswer(t, p)
 
 	got, err := p.aircraft(
-		AircraftPageArg{Aircraft: da40, Flight: id, Picks: Picks{Altitude: "8000"}},
+		&AircraftPageArg{Aircraft: da40, Flight: id, Picks: Picks{Altitude: "8000"}},
 	)
 	if err != nil || !strings.Contains(rowsText(got.Rows), "cruise@4500") {
 		t.Errorf("with a plan, %v:\n%s", err, rowsText(got.Rows))
@@ -425,7 +415,7 @@ func TestAircraftPagePlan(t *testing.T) {
 		{"asked for", AircraftPageArg{Aircraft: c172, File: older.Head.ID}, older},
 		{"no aircraft", AircraftPageArg{Aircraft: "", File: ""}, newer},
 	} {
-		got, err := p.aircraft(tc.arg)
+		got, err := p.aircraft(&tc.arg)
 		if err != nil {
 			t.Errorf("%s: %v", tc.why, err)
 		} else if id := fileOfPage(&got); (tc.want == nil && id != "") ||
@@ -439,7 +429,7 @@ func TestAircraftPagePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := p.aircraft(AircraftPageArg{Aircraft: da40, File: ""})
+	got, err := p.aircraft(&AircraftPageArg{Aircraft: da40, File: ""})
 	if err != nil || fileOfPage(&got) != newer.Head.ID {
 		t.Errorf("its type: with %q, %v", fileOfPage(&got), err)
 	}
@@ -447,13 +437,13 @@ func TestAircraftPagePlan(t *testing.T) {
 	for _, arg := range []AircraftPageArg{
 		{Aircraft: "a"}, {Aircraft: da40, File: own.Head.ID}, {File: p.files[0].Head.ID},
 	} {
-		_, err := p.aircraft(arg)
+		_, err := p.aircraft(&arg)
 		if got := problemOf(err); err == nil || got.Code != ProblemGone {
 			t.Errorf("%+v: %v", arg, err)
 		}
 	}
 
-	_, err = New("").aircraft(AircraftPageArg{Aircraft: "", File: ""})
+	_, err = New("").aircraft(&AircraftPageArg{Aircraft: "", File: ""})
 	if got := problemOf(err); err == nil || got.Code != ProblemGone {
 		t.Errorf("with nothing open: %v", err)
 	}

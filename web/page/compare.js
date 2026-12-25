@@ -5,11 +5,11 @@
 
 /** @import { AircraftPage, AircraftRow, Value } from "../planner.d.ts" */
 /** @import { Child } from "./dom.js" */
-/** @import { Room } from "./types.d.ts" */
+/** @import { Look, Room } from "./types.d.ts" */
 
 import { h } from "./dom.js";
 import { classes, dot } from "./parts.js";
-import { altitudeText, listed, measure, signed, valueText } from "./text.js";
+import { altitudeText, signed, valueText } from "./text.js";
 
 /**
  * What the rows are called: those of an altitude with it.
@@ -22,15 +22,10 @@ const NAMES = {
   "empty-weight": () => "Empty weight",
   "maximum-weight": () => "Maximum weight",
   "usable-fuel": () => "Usable fuel",
+  "taxi-fuel": () => "Taxi fuel",
   cruise: (altitude) => "Cruise" + (altitude && ` at ${altitude}`),
   burn: () => "Burn in cruise",
   equipment: () => "Equipment",
-  climb: (altitude) => "Climb" + (altitude && ` from sea level to ${altitude}`),
-  descent: (altitude) => "Descent" + (altitude && ` from ${altitude}`),
-  ceiling: () => "Ceiling",
-  "seat-arms": () => "Seat arms",
-  "tank-arms": () => "Tank arms",
-  limits: () => "Balance limits",
 };
 
 /** @param {AircraftRow} row */
@@ -38,110 +33,62 @@ export const rowName = ({ what, levelFt }) =>
   NAMES[what](levelFt === null ? "" : altitudeText(levelFt, "ft"));
 
 /**
- * Both side by side.
+ * Both side by side. What is the same stands folded: that it is, says enough.
  *
  * @param {AircraftPage} page with both
  * @param {Room} room
- * @param {Child} limits what stands below the balance limits
+ * @param {Look} look
  */
-export function sideBySide({ rows, balance }, room, limits) {
+export function sideBySide({ rows }, room, look) {
   const of = (/** @type {AircraftRow["state"]} */ state) =>
-    rows.filter((row) => row.state === state);
-  const both = (/** @type {AircraftRow} */ row) => bothRow(row, room);
+    rows.filter((row) => row.state === state).map((row) => bothRow(row, room));
   return [
-    group("Different", of("different").map(both), true),
-    group("The same", of("same").map(both)),
-    group("Only one of them knows", of("unknown").map(both)),
-    skydemonsOwn(rows, balance, (row) =>
-      h(
-        "div",
-        { class: "r whole" },
-        name(row),
-        value(row, "skydemon", false, null, noneOf(row, balance)),
-        row.what === "limits" && limits,
-      ),
+    group("Different", of("different"), true),
+    samePart(of("same"), look),
+    group("Only one of them knows", of("unknown")),
+  ];
+}
+
+/**
+ * @param {Child[]} rows
+ * @param {Look} look
+ */
+function samePart(rows, look) {
+  if (rows.length === 0) {
+    return null;
+  }
+  const part = h(
+    "details",
+    {
+      class: "same",
+      open: look.same,
+      ontoggle: () => {
+        look.same = part.open;
+      },
+    },
+    h(
+      "summary",
+      { "data-do": "same" },
+      rows.length === 1 ? "1 is the same" : `${rows.length} are the same`,
     ),
-  ];
+    rows,
+  );
+  return part;
 }
 
 /**
- * What SimBrief has no fields for, and what of it is still to be filled in
- * in SkyDemon, as of a starter aircraft.
- *
- * @param {AircraftRow[]} rows
- * @param {AircraftPage["balance"]} balance
- * @param {(row: AircraftRow) => Child} shown
- */
-function skydemonsOwn(rows, balance, shown) {
-  const own = rows.filter((row) => row.state === "only-skydemon");
-  const empty = own.filter((row) => isEmpty(row, balance));
-  const there = own.filter((row) => !empty.includes(row));
-  return [
-    group("Climb and balance", there.map(shown)),
-    there.length > 0 &&
-      h("p", { class: "fine" }, "SimBrief has no fields for these."),
-    group("Still empty in SkyDemon", empty.map(shown)),
-  ];
-}
-
-/**
- * Whether SkyDemon has a place for it, but nothing in it.
- *
- * @param {AircraftRow} row
- * @param {AircraftPage["balance"]} balance
- */
-export const isEmpty = (row, balance) =>
-  row.state === "only-skydemon" &&
-  row.skydemon.length === 0 &&
-  !isUnusable(row, balance);
-
-/**
- * Whether they are balance limits that SkyDemon has, but which no arm can be
- * read of: why is said below them, see limitsPart.
- *
- * @param {AircraftRow} row
- * @param {AircraftPage["balance"]} balance
- */
-const isUnusable = ({ what, skydemon }, balance) =>
-  what === "limits" &&
-  skydemon.length === 0 &&
-  balance !== null &&
-  balance.missing.every((one) => one.what !== "envelope");
-
-/**
- * What stands for a value of SkyDemon's own that isn't there.
- *
- * @param {AircraftRow} row
- * @param {AircraftPage["balance"]} balance
- */
-const noneOf = (row, balance) =>
-  isUnusable(row, balance) ? "not usable here" : "not known";
-
-/**
- * One of them alone. Of a plan alone, what SimBrief has no fields for isn't
- * shown: nothing of it is missing.
+ * SimBrief's alone.
  *
  * @param {AircraftPage} page
- * @param {"skydemon" | "simbrief"} of whose
- * @param {Child} limits what stands below the balance limits
  */
-export function alone({ rows, balance }, of, limits) {
-  const one = (/** @type {AircraftRow} */ row) =>
-    h(
-      "div",
-      { class: "r" },
-      name(row),
-      value(row, of, false, null, noneOf(row, balance)),
-      row.what === "limits" && limits,
-    );
-  const shared = rows.filter((row) => row.state !== "only-skydemon");
-  return of === "simbrief"
-    ? group("From SimBrief", shared.map(one), true)
-    : [
-        group("From SkyDemon", shared.map(one), true),
-        skydemonsOwn(rows, balance, one),
-      ];
-}
+export const alone = ({ rows }) =>
+  group(
+    "From SimBrief",
+    rows.map((row) =>
+      h("div", { class: "r" }, name(row), value(row, "simbrief", false)),
+    ),
+    true,
+  );
 
 /**
  * Rows below a head, nothing for none. The first ones' head is for a
@@ -210,7 +157,7 @@ const name = (row) => h("div", { class: "k" }, rowName(row));
  */
 function parted(row) {
   const [first, ...rest] = row.simbrief;
-  if (rest.length === 0 || row.what === "climb") {
+  if (rest.length === 0) {
     return [row, ""];
   }
   const more = row.what === "cruise" ? "" : rest.map(valueText).join(", ");
@@ -224,18 +171,17 @@ function parted(row) {
  * @param {"skydemon" | "simbrief"} of
  * @param {boolean} narrow
  * @param {Child} [beside]
- * @param {string} [none] what stands for no value
  */
-function value(row, of, narrow, beside = null, none = "not known") {
+function value(row, of, narrow, beside = null) {
   const program = h(
     "span",
     { class: "sr" },
     of === "skydemon" ? "SkyDemon: " : "SimBrief: ",
   );
   if (row[of].length === 0) {
-    return h("div", { class: "val none" }, program, none);
+    return h("div", { class: "val none" }, program, "not known");
   }
-  const [figure, small] = figures(row.what, row[of], narrow);
+  const [figure, small] = figures(row[of], narrow);
   const note = of === "simbrief" && row.state === "same" ? row.note : "";
   return h(
     "div",
@@ -250,32 +196,16 @@ function value(row, of, narrow, beside = null, none = "not known") {
 /**
  * Values in two texts: the figure, and what stands small beside it.
  *
- * @param {AircraftRow["what"]} what
  * @param {Value[]} values
  * @param {boolean} narrow
  * @returns {[string, string]}
  */
-export function figures(what, values, narrow) {
-  switch (what) {
-    case "seat-arms":
-    case "tank-arms":
-      return [listed(values.map(figureOf)), measure(values[0]).unit];
-    case "limits":
-      return [values.map(figureOf).join(" to "), measure(values[0]).unit];
-    case "climb":
-    case "descent":
-      return [values.map(valueText).join(", "), ""];
-    default: {
-      const [first, ...rest] = values.map(valueText);
-      const small = rest.join(", ");
-      // "true" is said by SkyDemon's column where there is room for it.
-      return [first, narrow ? small.replace(/^true(, )?/, "") : small];
-    }
-  }
+export function figures(values, narrow) {
+  const [first, ...rest] = values.map(valueText);
+  const small = rest.join(", ");
+  // "true" is said by SkyDemon's column where there is room for it.
+  return [first, narrow ? small.replace(/^true(, )?/, "") : small];
 }
-
-/** @param {Value} value */
-const figureOf = (value) => measure(value).figure;
 
 /**
  * By how much SimBrief's value differs.

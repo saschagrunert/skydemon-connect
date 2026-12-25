@@ -82,7 +82,7 @@ func calls() map[string]handler {
 		"simbriefLink":    plain((*Planner).simbriefLink),
 		"airports":        reads((*Planner).airports),
 		"towns":           reads((*Planner).towns),
-		"aircraft":        plain((*Planner).aircraft),
+		"aircraft":        plain(large((*Planner).aircraft)),
 		"starter":         writes((*Planner).starter),
 	}
 }
@@ -101,6 +101,12 @@ func plain[A, R any](method func(*Planner, A) (R, error)) handler {
 
 		return out, nil, err
 	}
+}
+
+// large is method as plain takes it, for an argument that is too large to
+// pass on as a copy.
+func large[A, R any](method func(*Planner, *A) (R, error)) func(*Planner, A) (R, error) {
+	return func(p *Planner, a A) (R, error) { return method(p, &a) }
 }
 
 // reads is a call that takes a file's bytes, answered by method.

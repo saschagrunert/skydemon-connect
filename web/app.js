@@ -60,6 +60,7 @@ const state = {
   flight: "",
   flights: {},
   aircraft: "",
+  looks: {},
   notice: null,
   busy: "",
   done: 0,

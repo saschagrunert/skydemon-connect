@@ -534,10 +534,8 @@ browserTest(
       await open(page, file);
       await page.locator(".air-head").waitFor();
       await settled(page);
-      const limits = page.locator(".cmp .r", { hasText: "Balance limits" });
+      const limits = page.locator(".wbs");
       return {
-        // Not every browser has a space between the two.
-        text: (await textOf(limits.locator(".val"))).replace(/: ?/, ": "),
         why: await limits.locator(".fine").allInnerTexts(),
         labels: await limits
           .locator("svg")
@@ -547,7 +545,6 @@ browserTest(
       };
     };
     assert.deepEqual(await shown(DA40), {
-      text: "SkyDemon: 2,400 to 2,550 mm",
       why: [],
       labels: [
         "The envelope: its corners are 2,400 mm at 780 kg, " +
@@ -557,7 +554,7 @@ browserTest(
     });
     // The figures are at their corners, and the empty aircraft is where its
     // arm and its mass put it.
-    const words = await page.locator(".cmp .wb svg").evaluate((picture) => {
+    const words = await page.locator(".wbs .wb svg").evaluate((picture) => {
       const box = picture.querySelector(".wb-fill").getBBox();
       return [...picture.querySelectorAll("text")].map((one) => {
         const { x, y, width, height } = one.getBBox();
@@ -586,7 +583,7 @@ browserTest(
       }
     }
     const [across, down] = await page
-      .locator(".cmp .wb svg")
+      .locator(".wbs .wb svg")
       .evaluate((picture) => {
         const box = picture.querySelector(".wb-fill").getBBox();
         const dot = picture.querySelector(".wb-dot");
@@ -601,31 +598,25 @@ browserTest(
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       assert.deepEqual(await faults(page), [], `${width} px`);
-      const { width: wide } = await page.locator(".cmp .wb svg").boundingBox();
+      const { width: wide } = await page.locator(".wbs .wb svg").boundingBox();
       assert.ok(wide <= 416 && wide > 250, `${wide} of ${width} px`);
     }
     await page.setViewportSize(PC.viewport);
     const crossed = "2400,780,2550,1150,2400,1150,2550,780";
     assert.deepEqual(await shown(await changed(DA40, envelope(crossed))), {
-      text: "SkyDemon: 2,400 to 2,550 mm",
       why: ["The lines of its balance limits cross in SkyDemon."],
       labels: [],
     });
-    const heads = () => page.locator(".cmp h3").allInnerTexts();
     const moments = (text) =>
       text.replace(/ EnvelopeType="[^"]*"/, ' EnvelopeType="Moment"');
     assert.deepEqual(await shown(await changed(DA40, moments)), {
-      text: "SkyDemon: not usable here",
       why: ["Its balance limits aren't set by arm and weight in SkyDemon."],
       labels: [],
     });
-    assert.ok(!(await heads()).includes("Still empty in SkyDemon"));
     assert.deepEqual(await shown(await changed(DA40, envelope(""))), {
-      text: "SkyDemon: not known",
-      why: [],
+      why: ["The aircraft has no balance limits in SkyDemon."],
       labels: [],
     });
-    assert.ok((await heads()).includes("Still empty in SkyDemon"));
   },
 );
 
@@ -796,7 +787,7 @@ browserTest(
     const corners = "2400,780,2400,980,2460,1100,2520,1150,2550,1150,2550,780";
     await page.goto(url);
     await open(page, await changed(DA40, envelope(corners)));
-    const picture = page.locator(".cmp .wb svg");
+    const picture = page.locator(".wbs .wb svg");
     await picture.waitFor();
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -838,7 +829,7 @@ browserTest(
       await page.evaluate(() => localStorage.clear());
       await page.reload();
       await open(page, await changed(DA40, envelope(corners)));
-      const picture = page.locator(".cmp .wb svg");
+      const picture = page.locator(".wbs .wb svg");
       await picture.waitFor();
       for (const width of [320, 360, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });

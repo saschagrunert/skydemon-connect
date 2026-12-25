@@ -58,6 +58,9 @@ func FuzzSkyDemon(f *testing.F) {
 			testFuzzKeep(t, p, opened)
 		}
 
+		level := int(seed % 100_000)
+		testFuzzPage(t, p, &AircraftPageArg{LevelFt: &level})
+
 		for _, flight := range p.flights {
 			c := p.files[int(aircraft)%2].Craft
 			for _, one := range []Picks{
@@ -69,6 +72,8 @@ func FuzzSkyDemon(f *testing.F) {
 			} {
 				testFuzzPick(t, p, flight.pick(one), one)
 			}
+
+			testFuzzPage(t, p, &AircraftPageArg{Flight: flight.Head.ID, Power: power})
 		}
 
 		if !bytes.Equal(data, before) {

@@ -596,7 +596,7 @@ browserTest(
 );
 
 browserTest(
-  "an aircraft is compared as the flight shown has it",
+  "an aircraft performs as the flight shown has it",
   PC,
   async ({ page, url }) => {
     await page.goto(url);
@@ -610,15 +610,16 @@ browserTest(
     await page.locator(".facts").getByText("VFR + IFR").waitFor();
     await goTo(page, "aircraft");
     await page.locator(".chip").getByText("D-EXXX").click();
-    const comparison = page.locator(".cmp");
-    await comparison.getByText("at 6,500 ft").first().waitFor();
-    assert.match(await textOf(comparison), /at 55 %/);
-    await comparison
-      .getByRole("heading", { name: "Climb and balance" })
-      .waitFor();
-    await comparison.getByText("SimBrief has no fields for these.").waitFor();
+    const altitude = page
+      .getByRole("group", { name: "Altitude" })
+      .locator("output");
+    await altitude.getByText("6,500 ft").waitFor();
+    await altitude.getByText("planned").waitFor();
+    assert.match(await textOf(page.locator(".pw .on")), /^55 % planned/);
 
+    // Of one it doesn't fly nothing is planned.
     await page.locator(".chip").getByText("D-EYYY").click();
-    await comparison.getByText("at 4,500 ft").first().waitFor();
+    await altitude.getByText("4,500 ft").waitFor();
+    assert.equal(await page.locator(".perf").getByText("planned").count(), 0);
   },
 );

@@ -192,9 +192,33 @@ type Aircraft struct {
 	// Flown is its climb, descent, ceiling and taxi fuel, without a
 	// cruise profile: that is one of Cruise.
 	Flown route.Performance
+	// Reserves are what SkyDemon has a flight in it need beside the taxi
+	// fuel and the trip.
+	Reserves Reserves
+	// GlideKIAS is its indicated airspeed of the best glide, and GlideRatio
+	// how far that goes for its height, 0 for none.
+	GlideKIAS, GlideRatio float64
 	// Equipment is the aircraft's for a flight plan.
 	Equipment Equipment
 }
+
+// Reserves are an aircraft's of SkyDemon, 0 for none: what its "Minimum
+// Fuel" of a flight adds to the taxi fuel, the trip and the way to the
+// alternate.
+type Reserves struct {
+	// Landing is the fuel for the landing, in the aircraft's fuel units.
+	Landing float64
+	// Contingency is the part of the trip fuel added to it, 0.05 for 5 %,
+	// up to maxContingency.
+	Contingency float64
+	// HoldingMinutes and FinalMinutes are times to fly longer.
+	HoldingMinutes, FinalMinutes float64
+}
+
+// maxContingency is 1,000 %, above any there is: a larger one is no real
+// value, as one above maxNumber, and of a long trip it is more fuel than a
+// whole number holds.
+const maxContingency = 10
 
 // Limit is a corner of a weight and balance envelope: a lever arm in mm
 // behind the datum, and a mass in kg.
@@ -288,7 +312,19 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 		Limits:        limits(a.EnvelopeType, a.Envelope),
 		LimitsType:    limitsType(a.EnvelopeType, a.Envelope),
 		Flown:         a.flown(),
-		Equipment:     a.equipment(),
+		Reserves: Reserves{
+			Landing:        number(a.LandingFuel),
+			Contingency:    number(a.FuelContingency),
+			HoldingMinutes: number(a.HoldingMinutes),
+			FinalMinutes:   number(a.FinalReserveMinutes),
+		},
+		GlideKIAS:  number(a.GlideAirspeed),
+		GlideRatio: number(a.GlideRatio),
+		Equipment:  a.equipment(),
+	}
+
+	if out.Reserves.Contingency > maxContingency {
+		out.Reserves.Contingency = 0
 	}
 
 	for i := range a.Cruise {

@@ -127,13 +127,14 @@ func TestStarterOpened(t *testing.T) {
 		t.Errorf("in %+v with %v", picked.Craft, loads)
 	}
 
-	page, err := p.aircraft(AircraftPageArg{Aircraft: c.Head.ID, File: ""})
+	page, err := p.aircraft(&AircraftPageArg{Aircraft: c.Head.ID, File: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	// The plan's taxi fuel is none of the aircraft's.
 	for _, r := range page.Rows {
-		if r.State != RowSame && r.State != RowOnlySkyDemon {
+		if r.State != RowSame && r.What != WhatTaxiFuel {
 			t.Errorf("differs from the plan it is of: %s", rowsText([]AircraftRow{r}))
 		}
 	}

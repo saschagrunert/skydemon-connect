@@ -86,7 +86,9 @@ test("things are counted, and listed as in a sentence", () => {
 });
 
 test("a value of the Go part's is a figure and its unit", () => {
-  assert.deepEqual(measure(value(1190, "mm")), { figure: "1,190", unit: "mm" });
+  assert.deepEqual(measure(value(1089, "NM")), { figure: "1,089", unit: "NM" });
+  assert.equal(plain(valueText(value(16400, "ft"))), "16,400 ft");
+  assert.equal(plain(valueText(value(6.9, "NM/L"))), "6.9 NM/L");
   const min = (number) => plain(measure(value(number, "min")).figure);
   assert.equal(min(55), "55 min");
   assert.equal(min(105), "1 h 45 min");

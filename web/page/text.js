@@ -3,7 +3,7 @@
  * the same, so they are its own, see draw/words.js.
  */
 
-/** @import { FuelUnit, Plan, Value } from "../planner.d.ts" */
+/** @import { BurnUnit, FuelUnit, PerFuelUnit, Plan, Value } from "../planner.d.ts" */
 
 import {
   MINUS,
@@ -61,6 +61,14 @@ export const fuel = (value, unit) => `${tenth(value)}\u00a0${fuelUnit(unit)}`;
  * @param {number} kg
  */
 export const weight = (kg) => `${number(kg)}\u00a0kg`;
+
+/**
+ * An altitude within the page's text, e.g. "4,500 ft", its unit kept on the
+ * line.
+ *
+ * @param {number} ft
+ */
+export const feet = (ft) => `${number(ft)}\u00a0ft`;
 
 /**
  * A distance within the page's text, e.g. "74 NM".
@@ -222,13 +230,35 @@ export function measure({ number: amount, unit, text }) {
     case "min":
       return { figure: clock(amount, true), unit: "" };
     case "kt":
-    case "mm":
+    case "ft":
+    case "NM":
       return { figure: number(amount), unit };
     case "":
       return { figure: number(amount), unit: "" };
+    case "NM/L":
+    case "NM/USG":
+    case "NM/IG":
+    case "NM/kg":
+    case "NM/lb":
+      return milesPerFuel(amount, unit);
     default:
       return amountOfFuel(amount, unit);
   }
+}
+
+/**
+ * How far the aircraft gets with a unit of fuel: a hundredth where a tenth
+ * says little, see PowerFigures.perUnit.
+ *
+ * @param {number} amount
+ * @param {PerFuelUnit} unit
+ */
+function milesPerFuel(amount, unit) {
+  const [miles, of] = /** @type {[string, FuelUnit]} */ (unit.split("/"));
+  return {
+    figure: amount < 2 ? amount.toFixed(2) : tenth(amount),
+    unit: `${miles}/${fuelUnit(of)}`,
+  };
 }
 
 /**
@@ -236,7 +266,7 @@ export function measure({ number: amount, unit, text }) {
  * is, as weights are, else to a tenth.
  *
  * @param {number} amount
- * @param {Exclude<Value["unit"], "" | "kt" | "mm" | "min">} unit
+ * @param {FuelUnit | BurnUnit} unit
  */
 function amountOfFuel(amount, unit) {
   const [of, per] = /** @type {[FuelUnit, string | undefined]} */ (

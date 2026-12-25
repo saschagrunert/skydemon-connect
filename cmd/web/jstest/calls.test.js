@@ -676,20 +676,47 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
   }
   const { aircraft, files } = desk.ask("list");
   const plans = files.filter((file) => file.kind === "simbrief");
+  const none = {
+    ...{ flight: "", picks: {} },
+    ...{ beside: null, levelFt: null, power: "" },
+  };
 
   for (const { id } of aircraft) {
     for (const file of ["", ...plans.map((plan) => plan.id)]) {
-      const none = { flight: "", picks: {} };
       const page = desk.ask("aircraft", { aircraft: id, file, ...none });
       assert.equal(page.skydemon.id, id);
       assert.ok(page.balance.missing.length > 0 || page.balance.empty);
       assert.ok(page.simbrief?.file === file || file === "");
-      const order = ["different", "same", "unknown", "only-skydemon"];
+      assert.equal(page.beside, page.simbrief ? "simbrief" : "");
+      const order = ["different", "same", "unknown"];
       const states = page.rows.map((row) => order.indexOf(row.state));
       assert.deepEqual(
         states,
         states.toSorted((a, b) => a - b),
       );
+    }
+    // Each step it offers leads to one that has the way back.
+    for (const { id: other } of aircraft) {
+      const arg = { aircraft: id, file: "", ...none, beside: other };
+      const page = desk.ask("aircraft", arg);
+      // Beside itself it is as not picked.
+      const first = page.simbrief ? "simbrief" : "";
+      assert.equal(page.beside, other === id ? first : other);
+      assert.equal(page.pair === null, other === id);
+      const { levelFt, higherFt } = page.performance;
+      if (higherFt !== null) {
+        const above = desk.ask("aircraft", { ...arg, levelFt: higherFt });
+        assert.equal(above.performance.levelFt, higherFt);
+        assert.equal(above.performance.lowerFt, levelFt);
+      }
+      const more = page.pair?.higherPower;
+      if (more) {
+        const { pair } = desk.ask("aircraft", { ...arg, power: more });
+        assert.deepEqual(
+          [pair.power, pair.lowerPower],
+          [more, page.pair.power],
+        );
+      }
     }
 
     const { answer: kept, bytes } = desk.call("keep", { aircraft: id });
@@ -704,9 +731,9 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
   assert.deepEqual(later.ask("list").aircraft, []);
 
   for (const { id } of plans) {
-    const none = { flight: "", picks: {} };
     const page = desk.ask("aircraft", { aircraft: "", file: id, ...none });
     assert.equal(page.skydemon, null);
+    assert.equal(page.performance, null);
     assert.equal(page.balance, null);
     assert.equal(page.simbrief.file, id);
     const { answer, bytes, problem } = desk.call("starter", { file: id });
@@ -918,7 +945,10 @@ test("every call says what is wrong with it", () => {
     ["winds", { url: "", status: 200, got: now }, text("[]"), "bad-call"],
     [
       "aircraft",
-      { aircraft: "", file: "", flight: "", picks: {} },
+      {
+        ...{ aircraft: "", file: "", flight: "", picks: {} },
+        ...{ beside: null, levelFt: null, power: "" },
+      },
       undefined,
       "gone",
     ],

@@ -578,6 +578,7 @@ browserTest(
       [390, ["To SimBrief", "7 to copy"], ["To SkyDemon", "starter aircraft"]],
     ]) {
       await page.setViewportSize({ width, height: 664 });
+      await settled(page);
       assert.deepEqual(await words(page), seen);
       await assertHeard(
         page,

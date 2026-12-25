@@ -1390,6 +1390,12 @@ func TestPowers(t *testing.T) {
 	}
 	nine := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
+	// The fastest first, of others that have it last.
+	slower := made("b", "a", "b", "c")
+	for i := range slower.Plane.Cruise {
+		slower.Plane.Cruise[i].Entries[0].Kt -= 10 * float64(i)
+	}
+
 	for _, tc := range []struct {
 		name string
 		// route is the power the route names, and planned the one of its own
@@ -1405,6 +1411,7 @@ func TestPowers(t *testing.T) {
 		{"of the same name", "5", "5", made("b", "a", "5"), "a 5*"},
 		{"the middle one", "5", "5", made("b", "a", "b", "c"), "a b* c"},
 		{"the last one", "9", "9", made("b", "a", "b", "c"), "a b c*"},
+		{"the last one of the slowest last", "9", "9", slower, "a* b c"},
 		{"the only one", "5", "5", made("b", "a"), "a*"},
 		{"only the other has the route's", "x", "1", made("b", "1", "a", "x"), "1 a x*"},
 		{"neither has the route's", "x", "1", made("b", "a", "b", "1"), "a b 1*"},
