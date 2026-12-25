@@ -19,7 +19,8 @@ export const faults = (page, how = {}) => page.evaluate(faultsIn, how);
 function faultsIn({ touch = false, cuts = false }) {
   /** What a finger hits, in px, as Apple and Google have it. */
   const TARGET = 44;
-  const TARGETS = "a[href], button, label:has(input), input, [role=radio]";
+  const TARGETS =
+    "a[href], button, .file, label:has(input), input, [role=radio]";
   const { clientWidth, scrollWidth } = document.documentElement;
   const root = document.querySelector("dialog[open]") ?? document.body;
   const seen = (element) =>
@@ -130,7 +131,7 @@ function faultsIn({ touch = false, cuts = false }) {
     [...texts.slice(i + 1), ...drawn].flatMap((other) => {
       // The bar covers what scrolls below it.
       const inBar = [one, other].filter(({ element }) =>
-        element.closest(".bar, .sheet .stay"),
+        element.closest(".bar, .pane .stay"),
       );
       const isOver =
         inBar.length !== 1 &&
@@ -151,7 +152,7 @@ function faultsIn({ touch = false, cuts = false }) {
         const inLabel = element.matches("input") && element.closest("label");
         // A link in a sentence is as high as its line.
         const inSentence =
-          element.matches("a:not(.btn, .link, .tab, .brand)") &&
+          element.matches("a:not(.btn, .link, .tab, .brand, .about a)") &&
           element.closest("p");
         if (inLabel || inSentence || !seen(element) || element.closest(".fd")) {
           return [];

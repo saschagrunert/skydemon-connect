@@ -9,6 +9,7 @@ import { faults } from "./measures.js";
 import {
   CESSNA,
   DA40,
+  answerOf,
   changed,
   exampleFile,
   goTo,
@@ -185,7 +186,7 @@ browserTest(
       photo("EDKB-EDFE_flightplan.jpg"),
       photo("Screenshot_20261225-101112_Some_Flight_Planner.jpg"),
     );
-    await page.locator(".notice").waitFor();
+    await page.locator(".told").waitFor();
     await fits("a notice");
 
     const called = (name, registration) => (text) =>
@@ -226,6 +227,40 @@ browserTest(
         all.map((one) => Math.round(one.getBoundingClientRect().height)),
       );
     assert.deepEqual(heights, [48, 48]);
+  },
+);
+
+browserTest(
+  "a phone's bar has equal buttons for a SimBrief plan without its aircraft",
+  { ...PHONE, viewport: { width: 390, height: 664 } },
+  async ({ page, url }) => {
+    // As on an iPhone, which shares SkyDemon's files.
+    await page.addInitScript(() => {
+      navigator.canShare = () => true;
+    });
+    const { body: buffer } = await answerOf(PLAN);
+    await page.goto(url);
+    await open(page, { name: "plan.json", mimeType: "", buffer });
+    await page.locator(".plan .facts").waitFor();
+    for (const width of [390, 412, 430]) {
+      await page.setViewportSize({ width, height: 664 });
+      await settled(page);
+      const boxes = await page.locator(".bar .btn").evaluateAll((all) =>
+        all.map((one) => {
+          const { width, height } = one.getBoundingClientRect();
+          return [Math.round(width), Math.round(height)];
+        }),
+      );
+      const [[wide]] = boxes;
+      assert.deepEqual(
+        boxes,
+        [
+          [wide, 48],
+          [wide, 48],
+        ],
+        `at ${width} px`,
+      );
+    }
   },
 );
 

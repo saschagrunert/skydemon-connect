@@ -78,6 +78,61 @@ export const link = (name, text, act, more) =>
   );
 
 /**
+ * The browser's own field to pick files with. It lies over a button's words,
+ * see .file in style.css, and so is what a finger touches: it opens without
+ * a script, as those of index.html do before one has run. A hidden one that
+ * a script clicks may open nothing on an iPhone. watchPicks of files.js
+ * opens what is picked.
+ *
+ * It asks for no endings: iOS can't pick a file at all whose ending no app
+ * of the device has told it of.
+ *
+ * @param {string} name as button's
+ * @param {string} label the button's words, for a screen reader
+ * @param {string} [flight] Flight.id of the one the file is for
+ */
+export const fileInput = (name, label, flight) =>
+  h("input", {
+    type: "file",
+    multiple: true,
+    // Or the browser says beside the mouse that no file is chosen.
+    title: " ",
+    "aria-label": label,
+    "data-do": name,
+    "data-flight": flight,
+  });
+
+/**
+ * A button that opens files.
+ *
+ * @param {string} name
+ * @param {string} text
+ * @param {{ main?: boolean, flight?: string }} [options] as button's and
+ *   fileInput's
+ */
+export const fileButton = (name, text, { main, flight } = {}) =>
+  h(
+    "div",
+    { class: classes("btn file", main && "main") },
+    h("span", { "aria-hidden": "true" }, text),
+    fileInput(name, text, flight),
+  );
+
+/**
+ * The same, looking like a link.
+ *
+ * @param {string} name
+ * @param {string} text
+ */
+export const fileLink = (name, text) =>
+  h(
+    "div",
+    { class: "link file" },
+    h("span", { "aria-hidden": "true" }, text),
+    fileInput(name, text),
+  );
+
+/**
  * A text that stays on one line, e.g. a registration. A longer one breaks
  * where it must: a file's name may be wider than a phone.
  *
@@ -116,7 +171,8 @@ export const tick = () =>
 export const noticeBox = (notice, close) =>
   h(
     "div",
-    { class: "notice", role: notice.isFine ? "status" : "alert" },
+    // Not "notice", as extensions take away what is called so.
+    { class: "told", role: notice.isFine ? "status" : "alert" },
     notice.lines.map((line) =>
       h(
         "p",
@@ -129,7 +185,11 @@ export const noticeBox = (notice, close) =>
     h(
       "div",
       { class: "ways" },
-      notice.ways.map(({ label, act }) => link(label, label, act)),
+      notice.ways.map(({ label, act, href }) =>
+        act
+          ? link(label, label, act)
+          : h("a", { class: "link", href }, h("span", null, label)),
+      ),
       link("close-notice", "Close", close),
     ),
   );

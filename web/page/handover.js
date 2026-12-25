@@ -15,9 +15,9 @@
 /** @import { App, Done } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
-import { find, h } from "./dom.js";
+import { h } from "./dom.js";
 import { settleTaps } from "./frame.js";
-import { button, link, nb, tick } from "./parts.js";
+import { button, fileButton, link, nb, tick } from "./parts.js";
 import {
   craftName,
   craftOf,
@@ -45,7 +45,7 @@ export function handover(app, flight, plan) {
   const missing =
     !isCounted(plan) &&
     !app.room.big &&
-    openCraft(app, !isDone(app, flight, plan));
+    openCraft(app, flight, !isDone(app, flight, plan));
   return isOfSimBrief(flight, plan)
     ? toSkyDemon(app, flight, plan, missing)
     : toSimBrief(app, flight, plan, missing);
@@ -82,13 +82,14 @@ export const craftFile = ({ room }) =>
   room.touch ? "Open a file" : "Open .aircraft file";
 
 /**
- * The button that asks for the aircraft a flight lacks.
+ * The button that opens the aircraft a flight lacks, or another one for it.
  *
  * @param {App} app
- * @param {boolean} main
+ * @param {Flight} flight
+ * @param {boolean} [main]
  */
-export const openCraft = (app, main) =>
-  button("craft-file", craftFile(app), () => app.pickFiles(true), { main });
+export const openCraft = (app, flight, main) =>
+  fileButton("craft-file", craftFile(app), { main, flight: flight.id });
 
 /**
  * Whether the flight as picked was handed over. A file without the aircraft
@@ -469,8 +470,7 @@ function handFile(app, flight, plan, how) {
       now: Date.now(),
     });
   } catch (error) {
-    app.state.notice = notMade(error);
-    app.draw();
+    app.tell(notMade(error));
     return;
   }
   if (!made) {
@@ -635,8 +635,8 @@ function shortOfFlight(app, flight, plan, steps = "") {
 function showDone(app, next) {
   settleTaps();
   app.draw();
-  const bar = find(".bar");
-  if (getComputedStyle(bar).position === "static") {
+  const bar = document.querySelector(".bar");
+  if (bar && getComputedStyle(bar).position === "static") {
     bar.scrollIntoView({ block: "end" });
   }
   if (document.activeElement === document.body) {

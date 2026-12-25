@@ -64,6 +64,14 @@
 
   /* As high as the bar at the foot is, and a little more. */
   --bar: 4.5rem;
+
+  /* When a page that didn't start says so, see .stuck: a slow line needs a
+     third of that from the first sight of the page on. */
+  --late: 8s;
+}
+
+:root:has(.stuck.at-once) {
+  --late: 0s;
 }
 
 @media (prefers-color-scheme: light) {
@@ -137,6 +145,14 @@ button {
   cursor: pointer;
 }
 
+/* No wait for a second tap, which would zoom the page. */
+a,
+button,
+input,
+label {
+  touch-action: manipulation;
+}
+
 h1,
 h2,
 h3 {
@@ -158,7 +174,8 @@ small {
   font-size: inherit;
 }
 
-:focus-visible {
+:focus-visible,
+:where(.file):has(:focus-visible) {
   border-radius: 8px;
   outline: 3px solid var(--focus);
   outline-offset: 2px;
@@ -320,6 +337,66 @@ h1:focus {
 
 /* A part of a link's text is underlined with it, not once more. */
 .link span span {
+  text-decoration: none;
+}
+
+/* What opens files: over the button's words, and over its border, lies the
+   browser's own field, not to be seen but to be touched. */
+.btn.file,
+.link.file {
+  position: relative;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.btn.file {
+  --edge: 1px;
+}
+
+input[type="file"] {
+  position: absolute;
+  inset: calc(-1 * var(--edge, 0px));
+  width: calc(100% + 2 * var(--edge, 0px));
+  height: calc(100% + 2 * var(--edge, 0px));
+  border-radius: inherit;
+  font-size: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+::file-selector-button {
+  cursor: inherit;
+}
+
+/* The buttons of index.html that wait for the scripts say so, but not where
+   these are there at once. */
+button:disabled {
+  cursor: default;
+  animation: waits 0s 0.3s forwards;
+}
+
+/* Chrome keeps it faint for good where it is busy as that time ends. */
+button:enabled {
+  opacity: 1 !important;
+}
+
+@keyframes waits {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* Nor is one for files alive once no script can come to open them. */
+:root:has(.stuck.at-once) .file {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+:root:has(.stuck.at-once) input[type="file"] {
+  visibility: hidden;
+}
+
+.link[aria-busy] span {
   text-decoration: none;
 }
 
@@ -514,14 +591,14 @@ main {
   display: none;
 }
 
-.notice {
+.told {
   margin: 4px 0 12px;
   padding: 12px 14px 2px;
   border-radius: 10px;
   background: var(--need);
 }
 
-.notice p,
+.told p,
 .need p,
 .notes p,
 .said p {
@@ -530,14 +607,14 @@ main {
   overflow-wrap: anywhere;
 }
 
-.notice .dot,
+.told .dot,
 .need .dot,
 .notes .dot,
 .said .dot {
   margin-top: 0.42em;
 }
 
-.notice p.then,
+.told p.then,
 .said p.then {
   display: block;
   padding-left: 17px;
@@ -552,7 +629,7 @@ main {
   padding-left: 17px;
 }
 
-.notice:not(:has(.amber)) {
+.told:not(:has(.amber)) {
   background: var(--card);
 }
 
@@ -561,6 +638,34 @@ main {
   padding: 8px 0;
   color: var(--pale);
   overflow-wrap: anywhere;
+}
+
+/* What index.html says of a page that didn't start comes without a script,
+   as those are what fails, and app.js takes it away. */
+.stuck {
+  visibility: hidden;
+  overflow: hidden;
+  height: 0;
+  padding: 0 var(--pad);
+  animation: stuck 0s var(--late) forwards;
+}
+
+@keyframes stuck {
+  to {
+    visibility: visible;
+    height: auto;
+  }
+}
+
+/* Nor is anything being opened any more. */
+.opening {
+  animation: over 0s var(--late) forwards;
+}
+
+@keyframes over {
+  to {
+    visibility: hidden;
+  }
 }
 
 /* See index.html: an address of a page inside shows its line instead of
@@ -592,14 +697,18 @@ main {
 
 /* A second tap isn't for what came under the finger, see settleTaps. */
 .settling .bar > *,
-.settling .sheet > *,
-.settling .ask > * {
+.settling .pane > *,
+.settling .ask > *,
+.settling .way > *,
+.settling .now,
+.settling .demo,
+.settling [data-do^="close-"] {
   pointer-events: none;
 }
 
 /* A sheet over the page: at the foot of a small screen, else in the
    middle. */
-.sheet {
+.pane {
   --page: var(--raised);
   width: 100%;
   max-width: 35rem;
@@ -613,26 +722,26 @@ main {
   color: var(--ink);
 }
 
-.sheet:focus {
+.pane:focus {
   outline: 0;
 }
 
 /* Not every browser hands a variable on to a backdrop. */
-.sheet::backdrop {
+.pane::backdrop {
   background: rgb(10 12 16 / 72%);
 }
 
 @media (prefers-color-scheme: light) {
-  .sheet::backdrop {
+  .pane::backdrop {
     background: rgb(20 24 31 / 45%);
   }
 }
 
-.sheet .panel {
+.pane .panel {
   padding: 20px 16px calc(18px + env(safe-area-inset-bottom));
 }
 
-.sheet .x {
+.pane .x {
   position: absolute;
   z-index: 1;
   top: 9px;
@@ -640,7 +749,7 @@ main {
   justify-content: flex-end;
 }
 
-.sheet h2 {
+.pane h2 {
   padding-right: 4rem;
 }
 
@@ -720,11 +829,19 @@ main {
 }
 
 .about a {
+  position: relative;
   order: 1;
   padding: 6px 0;
   color: var(--pale);
   text-decoration-color: var(--idle);
   text-underline-offset: 3px;
+}
+
+/* A finger may be beside their small words. */
+.about a::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
 }
 
 .by-finger {
@@ -749,33 +866,16 @@ noscript p {
 }
 
 @media (scripting: none) {
+  .top .wide,
   .do,
   .demo,
   .opening,
-  .first-late {
+  .stuck {
     display: none;
   }
 
   .opening:target ~ .start {
     display: flex;
-  }
-}
-
-/* Only once it takes long, without a script, as those may be what fails.
-   app.js takes it away. */
-.first-late {
-  visibility: hidden;
-  overflow: hidden;
-  height: 0;
-  color: var(--ink);
-  animation: first-late 0s 10s forwards;
-}
-
-@keyframes first-late {
-  to {
-    visibility: visible;
-    height: auto;
-    margin-top: 12px;
   }
 }
 
@@ -1784,7 +1884,7 @@ noscript p {
     flex-basis: 5.25rem;
   }
 
-  .low.at-plan .acts [data-do="craft-file"] ~ .quiet {
+  .low.at-plan .acts .file ~ .quiet {
     flex: 1;
   }
 
@@ -1884,17 +1984,17 @@ noscript p {
     --bar: 7.25rem;
   }
 
-  .notice {
+  .told {
     display: grid;
     grid-template-columns: 1fr auto;
     padding: 12px 16px 12px 14px;
   }
 
-  .notice > p {
+  .told > p {
     grid-column: 1;
   }
 
-  .notice .ways {
+  .told .ways {
     grid-row: 1 / span 9;
     grid-column: 2;
     align-self: center;
@@ -2178,6 +2278,11 @@ noscript p {
 
   .mid {
     display: none;
+  }
+
+  /* The tabs are right above it. */
+  .stuck .told {
+    margin-top: 12px;
   }
 
   .src {
@@ -2514,12 +2619,12 @@ noscript p {
     margin: 4px 0 16px;
   }
 
-  .sheet {
+  .pane {
     margin: auto;
     border-radius: 16px;
   }
 
-  .sheet .panel {
+  .pane .panel {
     padding: 24px;
   }
 }
@@ -2740,7 +2845,7 @@ noscript p {
 
   .facts,
   .leg > span,
-  .notice .nb,
+  .told .nb,
   .panel .nb {
     white-space: normal;
   }
@@ -2819,16 +2924,16 @@ noscript p {
     flex: 0 0 100%;
   }
 
-  .sheet .x {
+  .pane .x {
     position: static;
     margin: 8px 16px 0;
   }
 
-  .sheet .panel {
+  .pane .panel {
     padding-top: 4px;
   }
 
-  .sheet h2 {
+  .pane h2 {
     padding: 0;
   }
 }
@@ -2888,8 +2993,8 @@ noscript p {
   .demo,
   .now,
   .need,
-  .notice,
-  .sheet {
+  .told,
+  .pane {
     border: 1px solid CanvasText;
   }
 

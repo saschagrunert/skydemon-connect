@@ -5,27 +5,29 @@
  * pilot has opened something.
  */
 
-/** @import { Choice, Flight, PartialPicks, Question } from "../planner.d.ts" */
+/** @import { PartialPicks, Question } from "../planner.d.ts" */
 /** @import { Drawing, DrawnFlight } from "../draw/types.d.ts" */
 /** @import { App, View } from "./types.d.ts" */
 /** @import { Session } from "./session.js" */
 
 import { mount } from "../draw.js";
+import { pickOf } from "../draw/scene.js";
 import { figures } from "./answers.js";
-import { room } from "./device.js";
-import { fill, find, h } from "./dom.js";
+import { room, unpressed } from "./device.js";
+import { fill, find, h, hold } from "./dom.js";
+import { loadExample } from "./example.js";
 import { closeFlight, closedWith } from "./files.js";
-import { button } from "./parts.js";
-import { addressOf, notLoaded } from "./load.js";
-import { endImport, importAsks, importPart } from "./simbrief.js";
+import { endImport, importAsks, importLatest, importPart } from "./simbrief.js";
 import { distance } from "./text.js";
 import { sourceOf } from "./trip.js";
 
 /** The page as index.html has it: taken out of the page and put back. */
 const section = find("#main .start");
 const places = {
-  todo: find(".todo", section),
   ways: find(".do", section),
+  // It stays, as its picker may be open since before the scripts ran.
+  files: find(".do .file", section),
+  import: find(".do [data-do=import]", section),
   demo: find(".demo", section),
   answers: find(".demo .trio", section),
   draw: find(".demo .draw", section),
@@ -40,22 +42,23 @@ const now = h("section", { class: "now" });
  * @returns {View}
  */
 export function startView(app, session) {
-  // The scripts came, so nothing is late.
-  section.querySelector(".first-late")?.remove();
+  places.import.onclick = () => importLatest(app);
+  places.import.removeAttribute("disabled");
   /** @type {Demo | null} */
   let demo = null;
+  let wasAsking = importAsks();
   const update = () => {
-    fill(
-      places.ways,
-      button("open", "Open SkyDemon files", () => app.pickFiles(), {
-        main: !importAsks(),
-        small: "routes and aircraft, one or several",
-      }),
-      importPart(app),
-    );
+    const isAsking = importAsks();
+    places.files.classList.toggle("main", !isAsking);
+    hold(places.ways, [places.files, importPart(app) ?? places.import]);
     // Files that are being opened take the example's place.
-    places.open.hidden = app.state.busy !== "";
+    const isBusy = app.state.busy !== "";
+    places.open.hidden = isBusy;
     const isOpen = app.state.list.flights.length > 0 && !session.isExample;
+    if (isBusy || isOpen || (isAsking && !wasAsking)) {
+      endOpening();
+    }
+    wasAsking = isAsking;
     if (isOpen) {
       demo?.end();
       demo = null;
@@ -74,20 +77,24 @@ export function startView(app, session) {
     acts: [],
     shown: () => {
       if (places.demo.isConnected) {
-        demo = new Demo(app, session);
+        demo = new Demo(app);
       }
     },
     update: () => {
       update();
       if (places.demo.isConnected) {
-        demo ??= new Demo(app, session);
-        demo.update();
+        demo ??= new Demo(app);
       }
       return true;
     },
     gone: () => {
       endImport();
       demo?.end();
+      if (app.state.page !== "start") {
+        endOpening();
+      } else if (opening) {
+        opening.isAgain = true;
+      }
     },
   };
 }
@@ -139,39 +146,42 @@ const openNow = (app) => [
 
 // ---- The example
 
-/**
- * The example as made with the page, see gensite: its flight, the choices
- * of each question with all others as planned, and the altitudes of each
- * route, for the most of which the drawing keeps room.
- *
- * @typedef {{
- *   flight: Flight,
- *   choices: Record<Question, Choice[]>,
- *   altitudes: Record<string, Choice[]>,
- * }} Sample
- */
-
-/** @type {Promise<Sample | null> | null} */
-let sample = null;
-
-/** Loads the example's figures, null where they don't come. */
-const loadSample = () =>
-  (sample ??= fetch(addressOf("example.json"))
-    .then((response) => (response.ok ? response.json() : null))
-    .catch(() => null));
-
 /** How long the example stands as planned before it shows a pick, ms. */
 const PAUSE = 1200;
 
 /** Whether it has shown that already: once is enough. */
 let hasShown = false;
 
+/**
+ * The example as it is being opened, null if it isn't: demo is the drawing
+ * that has what is picked. The start page may be made anew meanwhile, as by
+ * a tap on Plan, then isAgain is true and demo the new one.
+ *
+ * @type {{ demo: Demo, isAgain: boolean } | null}
+ */
+let opening = null;
+
+/** For the page to wait for it, see opening. */
+export const exampleOpening = () => opening;
+
+/** Once it is open, or can't be, or the pilot went on to something else. */
+function endOpening() {
+  if (opening) {
+    opening = null;
+    sayOpening();
+  }
+}
+
+/** Has the example's button say whether it is being opened. */
+function sayOpening() {
+  places.open.ariaBusy = opening ? "true" : null;
+  find("span", places.open).textContent = opening ? "Loading" : "Open it";
+}
+
 /** The example's drawing, as long as the start page is shown. */
 class Demo {
   #drawing = /** @type {Drawing | null} */ (null);
   #flight = /** @type {DrawnFlight | null} */ (null);
-  /** The choices of each question as shown last. */
-  #choices = /** @type {Partial<Record<Question, Choice[]>>} */ ({});
   #question = /** @type {Question | null} */ (null);
   #picks = /** @type {PartialPicks} */ ({});
   /** Whether the pilot has touched it: then it does nothing by itself. */
@@ -179,25 +189,19 @@ class Demo {
   #ended = false;
   #sight = /** @type {IntersectionObserver | null} */ (null);
 
-  /**
-   * @param {App} app
-   * @param {Session} session
-   */
-  constructor(app, session) {
+  /** @param {App} app */
+  constructor(app) {
     this.app = app;
-    this.session = session;
     places.open.onclick = () => void this.#open();
-    void this.#begin();
-  }
-
-  /**
-   * Has the example again, where the page closed it for a file that then
-   * couldn't be opened.
-   */
-  update() {
-    if (!this.app.state.busy && !places.draw.inert && !this.session.isExample) {
-      void this.#begin();
+    places.open.removeAttribute("disabled");
+    if (opening) {
+      // As the pilot left it.
+      this.#question = opening.demo.#question;
+      this.#picks = opening.demo.#picks;
+      this.#touched = opening.demo.#touched;
+      opening.demo = this;
     }
+    void this.#begin();
   }
 
   end() {
@@ -207,77 +211,46 @@ class Demo {
     this.#drawing = null;
   }
 
-  /** Shows it, first as a picture, until the Go part answers for picks. */
   async #begin() {
-    places.draw.inert = true;
-    const made = await loadSample();
+    const flight = await loadExample();
     if (this.#ended) {
       return;
     }
-    if (made && !this.#drawing) {
-      this.#choices = { ...made.choices };
-      this.#show({
-        ...made.flight,
-        choices: (question, { route = "" }) =>
-          (question === "altitude" && made.altitudes[route]) ||
-          made.choices[question],
-      });
-    }
-    try {
-      const planner = await this.session.example();
-      const flight = planner?.ask("list", {}).flights[0];
-      if (this.#ended || !planner || !flight) {
-        return;
-      }
-      const { choices } = planner.drawn(flight);
-      this.#show({
-        ...flight,
-        choices: (question, picks) => {
-          // Not once the pilot's own files took its place.
-          if (this.session.isExample) {
-            this.#choices[question] = choices(question, picks);
-          }
-          return this.#choices[question] ?? [];
-        },
-      });
-      places.draw.inert = false;
-    } catch {
-      // It stays a picture. "Open it" says what is wrong.
+    // Without its figures there is nothing to try.
+    places.demo.hidden = flight === null;
+    if (flight) {
+      this.#show(flight);
     }
   }
 
   /** @param {DrawnFlight} flight */
   #show(flight) {
     this.#flight = flight;
-    if (this.#drawing) {
-      this.#drawing.update({ flight });
-    } else {
-      this.#drawing = mount(places.draw, flight, {
-        onPick: (question, id) => {
-          this.#touched = true;
-          this.#picks[question] = id;
-          this.#write();
-        },
-        onQuestion: (question) => {
-          this.#touched = true;
-          this.#question = question;
-        },
-      });
-      this.#watch();
-    }
+    this.#drawing = mount(places.draw, flight, {
+      question: this.#question ?? undefined,
+      picks: this.#picks,
+      onPick: (question, id) => {
+        this.#touched = true;
+        this.#picks[question] = id;
+        this.#write();
+      },
+      onQuestion: (question) => {
+        this.#touched = true;
+        this.#question = question;
+      },
+    });
     this.#write();
+    this.#watch();
   }
 
   /** Writes the answers for what is picked. */
   #write() {
     const flight = this.#flight;
-    if (!flight) {
-      return;
+    if (flight) {
+      const list = flight.choices("altitude", this.#picks);
+      const flown = pickOf(list, this.#picks.altitude);
+      fill(places.answers, figures(flown, flight.fuelUnit));
     }
-    const list = flight.choices("altitude", this.#picks);
-    const id = this.#picks.altitude ?? flight.planned.altitude;
-    const flown = list.find((choice) => choice.id === id) ?? list[0];
-    fill(places.answers, figures(flown, flight.fuelUnit));
   }
 
   /** Has it show what a pick does, once it is seen and left alone. */
@@ -290,7 +263,7 @@ class Demo {
       ([entry]) => {
         if (entry.isIntersecting) {
           this.#sight?.disconnect();
-          setTimeout(() => this.#pickHigher(), PAUSE);
+          setTimeout(() => unpressed(() => this.#pickHigher()), PAUSE);
         }
       },
       { threshold: room.tablet ? 0.5 : 0.25 },
@@ -313,30 +286,40 @@ class Demo {
     }
   }
 
-  /** Opens it as a pilot's own flight, as they left it. */
+  /**
+   * Opens it as a pilot's own flight, as they left it, once the Go part is
+   * there.
+   */
   async #open() {
-    const { app, session } = this;
-    places.open.setAttribute("aria-busy", "true");
-    try {
-      const planner = await session.example();
-      if (!planner) {
-        return;
-      }
-      app.state.list = planner.ask("list", {});
-      app.state.example = true;
-      const [{ id }] = app.state.list.flights;
-      app.state.flights[id] = {
-        question: this.#question,
-        picks: this.#touched ? { ...this.#picks } : {},
-        simbrief: null,
-        skydemon: null,
-      };
-      app.go("plan", { flight: id });
-    } catch (error) {
-      app.state.notice = notLoaded("The example couldn't be loaded.", error);
-      app.draw();
-    } finally {
-      places.open.removeAttribute("aria-busy");
+    const { app } = this;
+    if (opening) {
+      return;
     }
+    const mine = { demo: /** @type {Demo} */ (this), isAgain: false };
+    opening = mine;
+    sayOpening();
+    const planner = await app.example().catch((error) => {
+      if (opening === mine) {
+        endOpening();
+        app.tell(app.noExample(error));
+      }
+      return null;
+    });
+    // Not once the pilot went on to something else.
+    if (!planner || opening !== mine) {
+      return;
+    }
+    endOpening();
+    const { demo } = mine;
+    app.state.list = planner.ask("list", {});
+    app.state.example = true;
+    const [{ id }] = app.state.list.flights;
+    app.state.flights[id] = {
+      question: demo.#question,
+      picks: demo.#touched ? { ...demo.#picks } : {},
+      simbrief: null,
+      skydemon: null,
+    };
+    app.go("plan", { flight: id });
   }
 }

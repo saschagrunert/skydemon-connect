@@ -96,7 +96,12 @@ async function draw(page, url, name, { width, ...options }) {
         onPick: (question, id) => window.said.push(`${question} ${id}`),
         onQuestion: (question) => window.said.push(`asks ${question}`),
         onProbe: (place) => window.said.push(place ? "reads" : "read"),
-        onAdd: () => window.said.push("adds"),
+        adds: (label) => {
+          const field = document.createElement("button");
+          Object.assign(field, { className: "adds", ariaLabel: label });
+          field.addEventListener("click", () => window.said.push("adds"));
+          return field;
+        },
       });
       // It draws once more then.
       await document.fonts.ready;
@@ -163,7 +168,8 @@ async function sweep([{ width, text }, every, reads]) {
     }
   };
   for (const [name, flight] of Object.entries(flights)) {
-    const view = mount(el, flight, { still: true, touch, onAdd() {} });
+    const adds = () => document.createElement("span");
+    const view = mount(el, flight, { still: true, touch, adds });
     for (const asked of flight.questions) {
       const heights = new Set();
       const names = new Map();
@@ -270,7 +276,10 @@ browserTest("a flight alone asks for another", PC, async ({ page, url }) => {
     );
     assert.ok(await add.isVisible(), altitude);
   }
-  await add.click();
+  // By what the page has there, called as it says.
+  await add
+    .getByRole("button", { name: "Add a SkyDemon file to compare routes" })
+    .press("Enter");
   assert.deepEqual(await said(page), ["adds"]);
 });
 

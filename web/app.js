@@ -16,10 +16,13 @@ import {
   onRoomChange,
   room,
   shares,
+  unpressed,
   watchHeight,
+  watchPresses,
 } from "./page/device.js";
 import { fill, find, h, hold, refill } from "./page/dom.js";
-import { pickFiles, watchDrops } from "./page/files.js";
+import { watchErrors, watchTaps } from "./page/errors.js";
+import { fileFields, watchDrops, watchPicks } from "./page/files.js";
 import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
 import {
   closeSheet,
@@ -27,7 +30,6 @@ import {
   openSheet,
   showFrame,
   wireFrame,
-  wireSheet,
 } from "./page/frame.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn } from "./page/pace.js";
@@ -35,8 +37,8 @@ import { nb, noticeBox } from "./page/parts.js";
 import { flightOf, pickFor } from "./page/picks.js";
 import { planView } from "./page/plan.js";
 import { Session } from "./page/session.js";
-import { importLatest } from "./page/simbrief.js";
-import { startView } from "./page/start.js";
+import { importLatest, isImporting } from "./page/simbrief.js";
+import { exampleOpening, startView } from "./page/start.js";
 import { keepInTab, keptInTab } from "./page/store.js";
 import { number } from "./page/text.js";
 
@@ -64,7 +66,8 @@ const state = {
 };
 
 const session = new Session({
-  changed: (list) => app.take(list),
+  changed: () =>
+    unpressed(() => app.take(session.planner?.ask("list", {}) ?? state.list)),
   left() {
     state.list = NOTHING_OPEN;
     state.flights = {};
@@ -75,10 +78,11 @@ const session = new Session({
       }
     }
   },
-  nameless(error) {
-    state.notice ??= app.nameless(error);
-    app.draw();
-  },
+  nameless: (error) =>
+    unpressed(() => {
+      state.notice ??= app.nameless(error);
+      app.draw();
+    }),
 });
 
 /** The page shown, null before the first. */
@@ -86,8 +90,13 @@ let view = /** @type {View | null} */ (null);
 /** Which page view is, and of what: with another one all is made anew. */
 let shown = "";
 
-/** Done once all is open again that this tab had. */
-let reopened = /** @type {Promise<void>} */ (Promise.resolve());
+/** Done once all is open again that this tab had: start calls haveReopened. */
+let haveReopened = () => {};
+const reopened = /** @type {Promise<void>} */ (
+  new Promise((resolve) => {
+    haveReopened = resolve;
+  })
+);
 /** Whether it isn't yet: until then the list has less than the state. */
 let isReopening = true;
 
@@ -114,6 +123,11 @@ const app = {
     state.example = false;
     app.relist(planner.ask("list", {}));
     return planner;
+  },
+
+  async example() {
+    await reopened;
+    return session.example();
   },
 
   async open(sources, step = () => {}) {
@@ -164,6 +178,12 @@ const app = {
     keepingPlace(drawSheet);
   },
 
+  tell(notice) {
+    state.notice = notice;
+    app.draw();
+    seeNotice();
+  },
+
   take(list) {
     app.relist(list);
     app.draw();
@@ -192,11 +212,6 @@ const app = {
     pickFor(app, state.flight, question, id);
   },
 
-  pickFiles(forFlight = false) {
-    session.fetchNames();
-    pickFiles(app, forFlight);
-  },
-
   nameless: (error) =>
     error
       ? notLoaded("The names and elevations of airfields are missing.", error, {
@@ -208,6 +223,11 @@ const app = {
           },
         })
       : null,
+
+  noExample: (error) =>
+    startup === "failed"
+      ? notStarted()
+      : notLoaded("The example couldn't be loaded.", error),
 
   close(files) {
     session.close(files);
@@ -244,8 +264,25 @@ function settle() {
   }
   if (state.page === "plan" && state.flight === "") {
     state.page = "start";
+    // Not while something is on its way, which the page says.
+    const isWaiting =
+      state.busy !== "" || isImporting() || exampleOpening() !== null;
+    state.notice ??= isWaiting ? null : nothingOpen(list.files.length > 0);
   }
 }
+
+/**
+ * What to say where the plan was asked for and there is none.
+ *
+ * @param {boolean} hasFile whether an aircraft's file is open
+ * @returns {Notice}
+ */
+const nothingOpen = (hasFile) => ({
+  isFine: true,
+  lines: [hasFile ? "No route is open yet." : "Nothing is open yet."],
+  more: "Open a SkyDemon file or import your SimBrief plan.",
+  ways: [],
+});
 
 /** What the page is of: with another subject it is made anew. */
 const subject = () =>
@@ -301,7 +338,9 @@ function viewOf(page) {
 
 /** What the page waits for, "" for nothing. */
 function waitsFor() {
-  const { busy } = state;
+  // Its button says so, which is further down once the page is made anew.
+  const busy =
+    state.busy || (exampleOpening()?.isAgain ? "Opening the example" : "");
   if (session.planner || (!busy && view !== NOTHING)) {
     return busy;
   }
@@ -350,6 +389,9 @@ function showNotice() {
   hold(place, [said.box, busy ? said.busy : null]);
 }
 
+/** Has the notice in view, as the page may be scrolled away from it. */
+const seeNotice = () => said.box?.scrollIntoView({ block: "nearest" });
+
 // ---- The addresses
 
 const PAGES = /** @type {Record<string, PageName>} */ ({
@@ -384,11 +426,20 @@ function remember(isStep) {
     const isNew = isStep && (isOther || page === "plan");
     step += isNew ? 1 : 0;
     const how = isNew ? "pushState" : "replaceState";
-    history[how]({ flight, step }, "", addressOfPage());
+    try {
+      history[how]({ flight, step }, "", addressOfPage());
+    } catch {
+      // Refused: then the page goes on without its address.
+    }
   }
 }
 
-addEventListener("popstate", (event) => {
+/**
+ * Shows the page of a step back or forward.
+ *
+ * @param {PopStateEvent} event
+ */
+function showStep(event) {
   const flight = event.state?.flight;
   const to = Number(event.state?.step ?? step + 1);
   const way = Math.sign(to - step);
@@ -409,7 +460,7 @@ addEventListener("popstate", (event) => {
     // The step was to a flight that is closed: Back would seem to do nothing.
     history.go(way);
   }
-});
+}
 
 // ---- What a reload brings back
 
@@ -556,30 +607,63 @@ function tellNotStarted(error) {
 
 // ---- The start
 
+/**
+ * Does what the page stands without: where that fails, the rest goes on, and
+ * watchErrors tells of it, as of any promise that nobody waits for.
+ *
+ * @param {() => void} act
+ */
+const apart = async (act) => act();
+
+/**
+ * Says what went wrong. Nothing is made anew: that may be what fails.
+ *
+ * @param {Notice} notice
+ */
+function warn(notice) {
+  state.notice = notice;
+  closeSheet();
+  showNotice();
+  seeNotice();
+}
+
 /** Shows the page, first what stands without the Go part. */
 async function start() {
-  watchHeight();
-  watchKeys();
-  wireSheet();
-  wireFrame(app, {
-    open: () => app.pickFiles(),
-    import: () => importLatest(app),
-  });
-  watchDrops(app);
-  onRoomChange(() => app.draw());
-  // Safari shows a finger that a button is pressed only where a page listens.
-  document.addEventListener("touchstart", () => {}, { passive: true });
   takeState(keptInTab(KEPT));
 
   const wanted = pageOfAddress();
   state.page = wanted;
   state.busy = wanted === "start" ? "" : OPENING;
+  // Also those of the start page, before another takes its place.
+  const fields = fileFields();
   show();
+  wireFrame(app, () => importLatest(app));
+  // The page stands, so index.html needn't say that it doesn't: what goes
+  // wrong from here on it says itself.
+  document.querySelector(".stuck")?.remove();
+  for (const act of [
+    () => watchErrors(warn),
+    () => watchTaps(warn),
+    watchHeight,
+    watchKeys,
+    watchPresses,
+    () => watchDrops(app),
+    () => onRoomChange(() => app.draw()),
+    () => addEventListener("popstate", showStep),
+    // Safari shows a finger that a button is pressed only where a page
+    // listens.
+    () => document.addEventListener("touchstart", () => {}, { passive: true }),
+  ]) {
+    void apart(act);
+  }
 
   void watchStart();
   void drawn().then(() => session.fetchNames());
-  reopened = reopen();
-  await reopened;
+  const reopening = reopen();
+  // What was picked so far waits for what is opened again.
+  void apart(() => watchPicks(app, fields));
+  await reopening;
+  haveReopened();
   app.draw();
 }
 

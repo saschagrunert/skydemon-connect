@@ -26,7 +26,7 @@ const BACK = "EDFE-EDKB.flightplan";
 /** The flights the pilot can choose from, by their names. */
 const flights = (page) => page.locator(".leg");
 const facts = (page) => page.locator(".facts").waitFor();
-const notice = (page) => page.locator(".notice");
+const notice = (page) => page.locator(".told");
 /** The flight's time, e.g. "42 min". */
 const time = async (page) =>
   (await page.locator(".nums .v").first().innerText()).replace(/\s+/g, " ");
@@ -35,7 +35,7 @@ const pick = (page, name) =>
     .locator(".hero")
     .getByRole("radio", { name: new RegExp("^" + name) })
     .click();
-const demo = (page) => page.locator(".demo .draw:not([inert]) svg").first();
+const demo = (page) => page.locator(".demo .draw svg").first();
 
 /** The example's route with other places, so that it is another flight. */
 async function elsewhere(i) {
@@ -80,6 +80,9 @@ browserTest(
   async ({ page, url }) => {
     const release = await hold(page, "example/airports.txt");
     await page.goto(url);
+    await demo(page).waitFor();
+    await tap(page, "example");
+    await act(page, "example").getByText("Loading").waitFor();
     await goTo(page, "aircraft");
     await headline(page).getByText("No aircraft yet").waitFor();
     const came = page.waitForResponse("**/example/airports.txt");
@@ -91,6 +94,8 @@ browserTest(
     // Once there is room for it again, it is there.
     await page.locator(".brand").click();
     await demo(page).waitFor();
+    await tap(page, "example");
+    await page.locator(".src").getByText("An example").waitFor();
   },
 );
 
@@ -98,7 +103,7 @@ browserTest(
   "an example that comes later than a wrong file is there all the same",
   PC,
   async ({ page, url }) => {
-    const release = await hold(page, "example/airports.txt");
+    const release = await hold(page, "example.json");
     await page.goto(url);
     await open(page, { name: "a.txt", mimeType: "", buffer: Buffer.from("a") });
     await notice(page).getByText("a.txt").waitFor();

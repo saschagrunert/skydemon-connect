@@ -89,7 +89,10 @@ const bytesOf = async (response) =>
   new Uint8Array(await response.arrayBuffer());
 
 /** @type {Way} */
-const RELOAD = { label: "Reload the page", act: () => location.reload() };
+export const RELOAD = {
+  label: "Reload the page",
+  act: () => location.reload(),
+};
 
 /**
  * What to say of a file that didn't come.

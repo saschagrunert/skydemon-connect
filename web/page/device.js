@@ -65,6 +65,47 @@ export function watchHeight() {
   addEventListener("resize", look);
 }
 
+/** How long after a press its click may come, ms. */
+const CLICKS = 100;
+/** How long a press may last that is to be a click, ms. */
+const LASTS = 2000;
+
+/** What waits for the end of a press, and its timer, 0 without one. */
+const waiting = /** @type {(() => void)[]} */ ([]);
+let press = 0;
+
+/** Hears of what the pilot presses, for unpressed. */
+export function watchPresses() {
+  const waits = (/** @type {number} */ ms) => () => {
+    clearTimeout(press);
+    press = setTimeout(() => {
+      press = 0;
+      for (const act of waiting.splice(0)) {
+        act();
+      }
+    }, ms);
+  };
+  addEventListener("pointerdown", waits(LASTS), { capture: true });
+  for (const end of ["pointerup", "pointercancel"]) {
+    addEventListener(end, waits(CLICKS), { capture: true });
+  }
+}
+
+/**
+ * Draws something the pilot didn't ask for just now, e.g. names that came
+ * late, but not while they press a button: made anew it would lose the
+ * click.
+ *
+ * @param {() => void} draw
+ */
+export function unpressed(draw) {
+  if (press === 0) {
+    draw();
+  } else {
+    waiting.push(draw);
+  }
+}
+
 /**
  * Hands a file over by a download.
  *

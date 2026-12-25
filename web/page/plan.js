@@ -27,7 +27,6 @@ import { fuelCard } from "./fuel.js";
 import { focusTitle } from "./focus.js";
 import {
   AIRCRAFT_FOLDER,
-  craftFile,
   forSimBrief,
   handover,
   isDone,
@@ -38,7 +37,7 @@ import {
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
 import { legAt, legsTable, markLeg } from "./legs.js";
-import { button, classes, dot, link, nb } from "./parts.js";
+import { classes, dot, fileInput, link, nb } from "./parts.js";
 import {
   aircraftOf,
   craftName,
@@ -177,9 +176,9 @@ class PlanPage {
       },
       onProbe: (place) => this.#point(place),
       // Not in the example, which the pilot's own files would close.
-      onAdd: this.app.state.example
+      adds: this.app.state.example
         ? undefined
-        : () => this.app.pickFiles(true),
+        : (label) => fileInput("add-file", label, this.flight.id),
     });
     this.#drawn = this.#key();
     this.#fit();
@@ -724,10 +723,7 @@ function changeSheet(app) {
           h("b", null, craft.registration || craft.name),
           h("span", null, craft.registration && craft.name),
         ),
-      button("craft-file", craftFile(app), () => {
-        app.closeSheet();
-        app.pickFiles(true);
-      }),
+      flight && openCraft(app, flight),
     );
   });
 }
@@ -765,7 +761,7 @@ function needBox(app, flight, plan) {
           ),
         ),
     ),
-    app.room.big && openCraft(app, !isDone(app, flight, plan)),
+    app.room.big && openCraft(app, flight, !isDone(app, flight, plan)),
   );
 }
 

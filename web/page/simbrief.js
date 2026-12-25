@@ -17,7 +17,7 @@ import { h } from "./dom.js";
 import { showOpened } from "./files.js";
 import { settleTaps } from "./frame.js";
 import { LoadError } from "./load.js";
-import { button, dot, link, nb } from "./parts.js";
+import { button, dot, fileLink, link, nb } from "./parts.js";
 import { CallError } from "./planner.js";
 import { keepUser, keptUser } from "./store.js";
 import { inBrackets } from "./text.js";
@@ -67,6 +67,9 @@ const importing = {
 /** Whether there is more to show than the button: the form, or a failure. */
 export const importAsks = () => importing.stage !== "idle";
 
+/** Whether SimBrief is being asked. */
+export const isImporting = () => importing.stage === "busy";
+
 /**
  * Imports the latest plan, in a tap: asks who the pilot is where that isn't
  * known, else SimBrief at once. It does nothing while one is on its way.
@@ -91,19 +94,11 @@ export function importLatest(app) {
 }
 
 /**
- * The import on the start page: its button, or what importLatest shows.
+ * What importLatest shows on the start page, null for its button.
  *
  * @param {App} app
- * @returns {Child}
  */
-export function importPart(app) {
-  if (importing.stage === "idle") {
-    return button("import", "Import latest SimBrief plan", () =>
-      importLatest(app),
-    );
-  }
-  return panel(app);
-}
+export const importPart = (app) => (importAsks() ? panel(app) : null);
 
 /**
  * Shows the import where the pilot is: the start page has its place for it,
@@ -134,7 +129,8 @@ function show(app) {
   // What to do next, also for a screen reader and the phone's keyboard.
   const next = document.querySelector("#simbrief-user, .ask [data-do]");
   if (next instanceof HTMLElement) {
-    next.focus({ preventScroll: true });
+    // Safari leaves a field behind the keyboard that it mustn't scroll to.
+    next.focus({ preventScroll: next.matches("[data-do]") });
     next.closest(".ask")?.scrollIntoView({ block: "nearest" });
   }
 }
@@ -441,7 +437,7 @@ function panel(app) {
         small: "in a new tab",
         href: SIMBRIEF,
       }),
-    words && !words.none && asFile(app, words),
+    words && !words.none && asFile(words),
   );
 }
 
@@ -492,14 +488,12 @@ const whoFields = () => [
 /**
  * The way without the page's own request: the plan as a file.
  *
- * @param {App} app
  * @param {Words} words
  */
-function asFile(app, { file }) {
-  const pick = () =>
-    link("import-file", "Open the plan as a file", () => app.pickFiles());
+function asFile({ file }) {
+  const pick = fileLink("import-file", "Open the plan as a file");
   if (!file || !importing.url) {
-    return h("div", { class: "by-file" }, pick());
+    return h("div", { class: "by-file" }, pick);
   }
   return h(
     "div",
@@ -520,6 +514,6 @@ function asFile(app, { file }) {
       ),
       " in a new tab, save that page, then open it here.",
     ),
-    pick(),
+    pick,
   );
 }

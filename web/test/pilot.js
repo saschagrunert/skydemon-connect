@@ -39,6 +39,20 @@ export async function hold(page, name) {
   return release;
 }
 
+/**
+ * Opens the page with its scripts held back, or other files of it, until
+ * the returned is called.
+ */
+export async function early(page, url, name = "app.js") {
+  const release = await hold(page, name);
+  // It has loaded only once the scripts have.
+  await page.goto(url, { waitUntil: "commit" });
+  await headline(page).waitFor();
+  // Chromium has the words before it has the style.
+  await page.locator(".stuck").waitFor({ state: "hidden" });
+  return release;
+}
+
 /** A file of the example, by its name, for open. */
 export const exampleFile = async (name) => ({
   name,

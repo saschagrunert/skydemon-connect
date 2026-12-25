@@ -42,7 +42,7 @@ const MOST = 8 * 2 ** 20;
  * What a session tells the page by itself, not as an answer.
  *
  * @typedef {object} Told
- * @property {(list: Listing) => void} changed what is open has other names
+ * @property {() => void} changed what is open has other names
  * @property {() => void} left the example was closed for the pilot's own
  *   files, or they for the example: nothing on the page is open any more
  * @property {(error: unknown) => void} nameless the names of places can't
@@ -209,11 +209,7 @@ export class Session {
       }
       this.#clear(planner);
       planner.ask("airports", {}, airports);
-      // Or a slow phone doesn't hear the first tap on the page, which
-      // stands there by now.
-      const breathe = breather();
       for (const [i, bytes] of files.entries()) {
-        await breathe();
         planner.ask("open", { name: EXAMPLE[i] }, bytes);
       }
       this.#whose = "example";
@@ -265,7 +261,7 @@ export class Session {
         this.#nameless = null;
         void this.#toldLate(() => {
           if (this.planner && this.#name(this.planner)) {
-            this.told.changed(this.planner.ask("list", {}));
+            this.told.changed();
           } else if (this.#nameless) {
             this.told.nameless(this.#nameless);
           }
@@ -334,7 +330,8 @@ export class Session {
       await drawn();
       await this.#inTurn(async () => {
         if (this.planner?.ask("list", {}).towns) {
-          this.told.changed(this.planner.ask("towns", {}, bytes));
+          this.planner.ask("towns", {}, bytes);
+          this.told.changed();
         }
       });
     } catch (error) {

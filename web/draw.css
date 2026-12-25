@@ -358,7 +358,8 @@ path.fd-was {
   border-radius: 10px;
   background: var(--fd-questions);
 }
-.fd-ask button {
+.fd-ask button,
+.fd-ask .fd-add {
   margin: 0;
   padding: 0;
   border: 0;
@@ -417,16 +418,25 @@ path.fd-was {
 .fd-questions [aria-checked="true"] i {
   color: var(--fd-text);
 }
-.fd-ask button:focus-visible {
+.fd-ask button:focus-visible,
+.fd-ask .fd-add:has(:focus-visible) {
+  border-radius: 8px;
   outline: 2px solid var(--fd-text);
   outline-offset: 1px;
 }
+/* The page's field for files lies over its words, which are drawn as the
+   buttons' beside it are. */
 .fd-ask .fd-add {
+  position: relative;
+  display: flex;
   flex: none;
+  flex-direction: column;
+  justify-content: center;
   min-height: 3.385em;
   margin-left: auto;
   text-align: left;
   white-space: nowrap;
+  text-rendering: auto;
   transition: opacity 0.15s;
 }
 .fd-add.fd-two span {
@@ -456,7 +466,8 @@ path.fd-was {
 }
 
 .fd-ask button:active span,
-.fd-ask button:active i {
+.fd-ask button:active i,
+.fd-ask .fd-add:active span {
   color: var(--fd-text);
 }
 

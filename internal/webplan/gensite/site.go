@@ -29,8 +29,9 @@ const (
 )
 
 var (
-	// linkRE is a link of index.html to a file, with its name.
-	linkRE = regexp.MustCompile(`\b(href|src)="([^"]*)"`)
+	// linkRE is a link of index.html to a file, with its name: an empty
+	// one leads to the page itself.
+	linkRE = regexp.MustCompile(`\b(href|src)="([^"]+)"`)
 	// importRE is a script's import of another, by its path from there.
 	importRE = regexp.MustCompile(`(?m)^(?:import|export)\b(?:[^;"]*\bfrom)? "(\.[^"]+)"`)
 	// versionRE is where index.html has the version.
