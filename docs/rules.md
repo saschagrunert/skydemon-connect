@@ -1069,85 +1069,86 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
 Guide: [Importing from SimBrief](simbrief.md#importing-from-simbrief).
 The EFB app's import runs 6 times an hour at most.
 
-| Part           | From SimBrief's plan                                                                                                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Points         | the navlog's, between the departure and the destination, without the top of climb and of descent. An IFR plan leaves out the SID's but its last and all the STAR's, where the navlog names them; a VFR plan keeps all |
-| Level          | the cruise altitude, in feet where the ICAO route says so, e.g. `N0100A045`, else a flight level above the departure's transition altitude, and from FL180                                                            |
-| Rules          | IFR as SkyDemon's IFR+VFR, which keeps its VFR charts; the forms and MSFS's flight plans take that as IFR                                                                                                             |
-| Departure time | the off-block time, `sched_out`, else the takeoff time, in UTC                                                                                                                                                        |
+| Part           | From SimBrief's plan                                                                                                                                                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Points         | the navlog's between departure and destination, without the tops of climb and descent. An IFR plan leaves out the SID's but its last and all the STAR's, where the navlog names them; a VFR plan keeps all |
+| Level          | the cruise altitude, in feet where the ICAO route says so, e.g. `N0100A045`, else a flight level above the departure's transition altitude, and from FL180                                                 |
+| Rules          | IFR as SkyDemon's IFR+VFR, which keeps its VFR charts; the forms and MSFS's flight plans take that as IFR                                                                                                  |
+| Departure time | the off-block time, `sched_out`, else the takeoff time, in UTC                                                                                                                                             |
 
 1. The aircraft is the one in SkyDemon's `Aircraft` folder with
-   SimBrief's registration, whatever its dashes; of several, the one of
+   SimBrief's registration, whatever its dashes; of several, that of
    the plan's ICAO type, else the only one of its model; then those
    within 3 % of your saved SimBrief airframe's maximum takeoff weight,
    if the others' are 3 % further off; then your newest route's, of your
-   50 newest, else the first by file name; of none, e.g. for SimBrief's
-   own airframes, the only one of the plan's type. The text says where it
+   50 newest, else the first by file name; of none, e.g. SimBrief's own
+   airframes, the only one of the plan's type. The text says where it
    may not be yours, or is 5 % off that weight or, not below its
    profile's levels, 20 % off that airframe's cruise airspeed.
-2. One model has the same three digits or more, e.g. a T182 and a C182,
-   or one maker and two digits or more of one within the other's, e.g.
-   a `Beechcraft Bonanza G36` and a BE36; a name's avionics or engine
-   power make none.
+2. One model has the same three digits or more, e.g. T182 and C182, or
+   one maker and two digits or more of one within the other's, e.g.
+   `Beechcraft Bonanza G36` and BE36; a name's avionics or engine power
+   make none.
 3. The cruise profile is your newest route's with that aircraft, of your
-   50 newest; else the one closest to SimBrief's cruise airspeed at the
+   50 newest; else that closest to SimBrief's cruise airspeed at the
    route's level; else the aircraft's first.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
    e.g. 0.84 kg/L for diesel, or by mass, plus the aircraft's unusable
-   fuel, as SimBrief plans usable fuel: the main tanks first, then the
-   centre, aux, tip and external ones, then the rest, each up to its
-   capacity; more than all hold is left out.
-5. The passengers, `pax_count` of `pax_weight`, sit front first. Where
-   SimBrief's empty weight, `oew`, is 50 kg or more above SkyDemon's,
-   it holds the crew, and they sit besides the pilot; else the first is
-   the pilot. Without passengers the pilot keeps SkyDemon's weight.
-   Those beyond the seats sit on the last one.
-6. The bags and freight, `cargo`, go onto the baggage points, the first
-   taking all, up to any limit SkyDemon sets. The other loading points,
+   fuel, as SimBrief plans usable fuel: main tanks first, then centre,
+   aux, tip and external ones, then the rest, each to capacity; more than
+   all hold is left out.
+5. Passengers, `pax_count` of `pax_weight`, sit front first. Where
+   SimBrief's empty weight, `oew`, is 50 kg or more above SkyDemon's, it
+   holds the crew, and they sit besides the pilot; else the first is the
+   pilot. Without passengers the pilot keeps SkyDemon's weight. Those
+   beyond the seats sit on the last.
+6. Bags and freight, `cargo`, go onto the baggage points, the first
+   taking all, up to any limit SkyDemon sets. Other loading points,
    and fuel or payload the plan doesn't give in kg or lb, keep
    SkyDemon's defaults. The text says where the takeoff mass, by rule 8
-   of [Fuel and payload](#fuel-and-payload), is then above the aircraft's
-   maximum by more than 5 kg, for the rounding, its unusable fuel, which
-   its empty weight may hold already, and what SimBrief's `taxi` fuel is
+   of [Fuel and payload](#fuel-and-payload), is then over 5 kg above the
+   aircraft's maximum, for the rounding, its unusable fuel, which its
+   empty weight may hold already, and what SimBrief's `taxi` fuel is
    above SkyDemon's.
 7. SimBrief's first alternate is the route's in SkyDemon, at its cruise
-   altitude there, else the route's; the block fuel has its fuel.
-8. A warning comes first, the plan saved all the same, where SimBrief
-   made it more than 12 hours ago, unless planned ahead: at most 36
-   hours ago, with its off-block time at most 36 hours ahead or 2 hours
-   past; or where the aircraft stands in MSFS more than 5 NM from the
-   departure.
-9. Where you changed `SimBrief.flightplan` in SkyDemon, the same plan
-   again, by SimBrief's ID and time, makes it ask: the EFB app's card
-   keeps yours after about 2 minutes. A newer plan replaces it, once
-   your route is kept as `SimBrief (your changes).flightplan`, over an
-   older copy of its own, else numbered; where none can be written,
-   nothing is saved. The copy is no newest route until you save it in
-   SkyDemon. A route that was in the file before the plan, or before one
-   of 3 more imported in a row, is told once SkyDemon saves it over the
-   plan: its ends are the same, no point is the plan's alone, and, where
-   it starts or ends as the plan or is its way back, it is unchanged or
-   has all the points the plan lacks. The plan imported again replaces it
-   unasked where a copy of it is kept.
-10. Each import logs SimBrief's values as read,
-    `simbrief: plan … as read: …`, never your SimBrief user.
+   altitude there, else the route's; the block fuel has its fuel. The EFB
+   app's page **Plan** has the SID and STAR, each with its `plan_rwy`, on
+   the file's first IFR route with the plan's ends, within 1 NM, unless
+   it has one of an older plan's own points and none of this one's, or,
+   if this one has none, all and no others.
+8. A warning comes first, the plan still saved, where SimBrief made it
+   over 12 hours ago, unless planned ahead: at most 36 hours ago, off
+   blocks at most 36 hours ahead or 2 hours past; or where the aircraft
+   stands in MSFS over 5 NM from the departure.
+9. Where you changed `SimBrief.flightplan`, the same plan again, by
+   SimBrief's ID and time, makes it ask: the EFB app's card keeps yours
+   after about 2 minutes. A newer plan replaces it, once yours is kept
+   as `SimBrief (your changes).flightplan`, over an older copy of its
+   own, else numbered; where none can be written, nothing is saved. The
+   copy is no newest route until you save it. A route in the file before
+   the plan, or before one of 3 more imported in a row, is told once
+   SkyDemon saves it over the plan: its ends are the same, no point is
+   the plan's alone, and, where it starts or ends as the plan or is its
+   way back, it is unchanged or has all the points the plan lacks.
+   Importing again replaces it unasked where a copy is kept.
+10. Each import logs SimBrief's values, `simbrief: plan … as read: …`,
+    never your SimBrief user.
 11. With **Import new SimBrief plans** on, SkyDemonConnect asks for the
-    latest plan by itself: every minute while MSFS runs, but not in
-    flight nor from 30 kt on the ground, and every 5 minutes without
-    MSFS; the first time 30 seconds after it or MSFS started or you
-    landed. It never does so twice within a minute, also over a restart,
-    and an import of yours goes first.
-12. After a failure it waits a minute, after each further one twice as
-    long, an hour at most, or 5 minutes for a plan that can't be saved;
-    an hour after a refusal, also of your import, i.e. a 401, 403 or
-    429, a user SimBrief doesn't know or another error it gives; and as
-    long as its `Retry-After` says, a day at most.
+    latest plan every minute while MSFS runs, but not in flight nor from
+    30 kt on the ground, and every 5 minutes without MSFS; starting 30
+    seconds after it or MSFS started or you landed; never twice within a
+    minute, also over a restart. Your import goes first.
+12. After a failure it waits a minute, each further one twice as long, an
+    hour at most, or 5 minutes for a plan that can't be saved; an hour
+    after a refusal, also of your import, i.e. a 401, 403, 429, unknown
+    user or other error SimBrief gives; and as long as its `Retry-After`
+    says, a day at most.
 13. It imports a plan SimBrief made after the latest seen, unless that is
     too old by rule 8, you saved a route in SkyDemon since, or it has the
     departure and destination of a route **Plan in SimBrief** opened in
     the 12 hours before, one end without an ICAO code being any, until
-    you import such a plan. One left out counts as seen; one from more
-    than 5 NM from where the aircraft stands in MSFS waits.
+    you import such a plan. One left out counts as seen; one from over
+    5 NM from where the aircraft stands in MSFS waits.
 
 ## SimBrief's files
 
@@ -1161,7 +1162,7 @@ In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 | `simbrief-user.txt`                                       | your SimBrief username or pilot ID, see [Settings](reference.md#settings); a change applies at once                                              |
 | `SimBrief.flightplan`, in SkyDemon's Routes folder        | the plan imported last, its routes named by their ends, e.g. `EDDK-EDLN`                                                                         |
 | `SimBrief (your changes).flightplan`, numbered, there too | your changed route, kept as a newer plan replaced it, named alike                                                                                |
-| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not your route; and what a plan replaced               |
+| `simbrief-written.json`                                   | the last 20 files SkyDemonConnect wrote, with a checksum: one unchanged since is its own, not yours; a plan's SID and STAR, and what it replaced |
 | `simbrief-airframes.json`                                 | for Plan in SimBrief, your SimBrief airframes, 20 at most, and your latest plan's units, with a hash of your SimBrief user                       |
 | `simbrief-seen.json`                                      | for new plans by themselves, when the latest seen was made and SimBrief was asked last, the last 20 routes Plan in SimBrief opened, and the hash |
 

@@ -152,9 +152,12 @@ const testDefaultsText = " Fuel and payload: SkyDemon's defaults, as SimBrief's 
 const testNoAircraftText = " SID NVO1A (runway 14L)." + noAircraftText
 
 // testNoAircraftLines is testNoAircraftText as the tray's box and the EFB
-// app have it, a line for each.
-const testNoAircraftLines = "\n\nSID NVO1A (runway 14L).\nNo aircraft of its registration in " +
+// app have it, a line for each, the first testProceduresLine.
+const testNoAircraftLines = "\n\n" + testProceduresLine + "\nNo aircraft of its registration in " +
 	"SkyDemon: pick the aircraft in SkyDemon."
+
+// testProceduresLine is the line of testSimBriefPlan's SID.
+const testProceduresLine = "SID NVO1A (runway 14L)."
 
 // What the tray tells, in plain words: where the user's file goes,
 // SkyDemon's routes folder missing, SimBrief's refusals and a network
@@ -1769,7 +1772,9 @@ func TestSimBriefImportHeld(t *testing.T) {
 }
 
 // The EFB app's import saves as the tray's does, and says the same, as
-// its answer, a line for each note, as the tray's box has it; why not is the error, as the tray says it.
+// its answer, a line for each note, as the tray's box has it, with which of
+// them is the SID's, for the page to leave out; why not is the error, as the
+// tray says it.
 func TestSimBriefImportForEFB(t *testing.T) {
 	t.Parallel()
 
@@ -1795,7 +1800,7 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	done, err = s.ForEFB(t.Context())
 	if err != nil || done.Ask != "" || done.Text != fmt.Sprintf(savedText, "EDDK-EDLN",
 		"SimBrief.flightplan")+servedText+testNoAircraftLines ||
-		done.Warns {
+		done.Procedures != testProceduresLine || done.Warns {
 		t.Errorf("saved: %+v, %v", done, err)
 	}
 
@@ -1891,7 +1896,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		"imported again, only a new one you generate there."
 
 	done, err := s.AnswerEFB(t.Context(), id, false)
-	if err != nil || done.Warns || done.Text != keptText {
+	if err != nil || done.Warns || done.Text != keptText || done.Procedures != "" {
 		t.Errorf("keep: %+v, %v", done, err)
 	}
 
@@ -1932,6 +1937,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		"EDDK-EDLN, made 1 hour ago,", "SimBrief.flightplan")+servedText+
 		testNoAircraftLines+
 		"\nYour changed route is kept as SimBrief (your changes).flightplan." ||
+		done.Procedures != testProceduresLine ||
 		testutil.ReadFile(t, routes, simbrief.KeptName) != string(edited) ||
 		!strings.Contains(out.String(), "simbrief: plan 196259292 EDDK-EDLN replaced "+
 			"SimBrief.flightplan, as the pilot answered") {
@@ -2019,6 +2025,48 @@ func TestSimBriefImportOverOldRoute(t *testing.T) {
 
 	testutil.WriteFile(t, path, strings.ReplaceAll(old, "4500", "5500"))
 	imports("SimBrief.flightplan holds an older route", true)
+}
+
+// The route server gets the SID and the STAR SimBrief planned from the
+// import, and from the one of the next run of the app, by the record in its
+// folder.
+func TestSimBriefImportPlanned(t *testing.T) {
+	t.Parallel()
+
+	plan := testSimBriefPlan()
+	plan.Procedures = simbrief.Procedures{
+		SID: "NVO1A", Runway: "14L", STAR: "UVWXY2B", Via: "UVWXY", ArrivalRunway: "31",
+	}
+
+	latest := func() (*simbrief.Plan, error) { return plan, nil }
+	s, routes, out := testImport(t, testSimBriefName, latest)
+
+	err := os.MkdirAll(routes, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := s.now(t.Context())
+	if isErr {
+		t.Fatalf("%q\n%s", text, out)
+	}
+
+	next, _, _ := testImport(t, testSimBriefName, latest)
+	next.appDir = s.appDir
+
+	path := filepath.Join(routes, simbrief.FileName)
+	file := testutil.ReadFile(t, path)
+
+	imported, _, err := flightplan.ParseRoutes(strings.NewReader(file), nil)
+	if err != nil || len(imported) != 1 {
+		t.Fatalf("%d routes, %v", len(imported), err)
+	}
+
+	for run, s := range map[string]*Import{"this": s, "the next": next} {
+		if got := s.Planned(path)(&imported[0]); got != plan.Procedures {
+			t.Errorf("in %s run: %+v, want %+v", run, got, plan.Procedures)
+		}
+	}
 }
 
 // SimBrief's plan before the last, saved over the last in SkyDemon, of

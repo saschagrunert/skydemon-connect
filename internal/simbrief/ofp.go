@@ -645,11 +645,9 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 
 	// A VFR plan has none: its fixes stay as they are.
 	if !p.VFR {
-		var proc Procedures
-
-		legs, proc = procedures(legs)
-		proc.Runway = ident.Code(string(ofp.Origin.Runway), maxCode)
-		p.Procedures = proc
+		legs, p.Procedures = procedures(legs)
+		p.Procedures.Runway = ident.Code(string(ofp.Origin.Runway), maxCode)
+		p.Procedures.ArrivalRunway = ident.Code(string(ofp.Destination.Runway), maxCode)
 	}
 
 	for _, f := range legs {
@@ -825,7 +823,8 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		"sched_out " + numText(ofp.Times.SchedOut.number) + ", sched_off " +
 			numText(ofp.Times.SchedOff.number) + departureText(p.Departure),
 		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
-			orNone(proc.STAR) + " via " + orNone(proc.Via),
+			orNone(proc.STAR) + " via " + orNone(proc.Via) + " runway " +
+			orNone(proc.ArrivalRunway),
 		alternateRead(ofp, p),
 		// Last, so that the cap cuts them rather than the alternate's.
 		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),

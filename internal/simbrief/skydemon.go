@@ -77,7 +77,7 @@ func FlightPlan(p *Plan, a *flightplan.Aircraft) []byte {
 
 // Writer remembers the last route this import wrote, even without a
 // writable record. Use one per importer, one import at a time; SavedOver
-// may be asked meanwhile.
+// and Planned may be asked meanwhile.
 type Writer struct {
 	// mu is held from before the file is written until it is recorded.
 	mu sync.Mutex
@@ -126,7 +126,7 @@ func (w *Writer) Save(
 
 	w.last = recorded{
 		Path: path, SHA256: sum(data), Name: p.Name(), Ends: endsOf(p), Plan: planKey(p),
-		Before: replaced,
+		Before: replaced, Procedures: plannedOf(p),
 	}
 
 	if recordPath == "" {

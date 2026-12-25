@@ -102,7 +102,9 @@ connected, if you flew with it here the last time.
 ### Plan
 
 - **The route:** its name and places, distance, time in still air with
-  climb and descent, and level; its alternate, how far that is from the
+  climb and descent, and level; of a SimBrief plan, the
+  [SID and STAR it has](simbrief.md#the-sid-and-the-star), which the
+  route leaves out; its alternate, how far that is from the
   destination and the fuel planned to be left there if you climb again
   and fly on to it, in amber and red as on the page [Flight](#flight).
   The line below them says which route of its file it is, the aircraft

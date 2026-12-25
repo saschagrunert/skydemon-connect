@@ -639,7 +639,8 @@
   border-top: 1px solid var(--rule);
 }
 
-/* A route's alternate, on the Plan page and below the destination ahead. */
+/* A route's alternate, on the Plan page and below the destination ahead, and
+   SimBrief's SID and STAR on the Plan page. */
 .skydemon-connect .sdc-alternate {
   color: var(--dim);
   font-size: 0.8571em;

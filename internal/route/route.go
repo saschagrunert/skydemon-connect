@@ -384,6 +384,10 @@ type Route struct {
 	// the SimBrief import holds the route it held before the import again,
 	// as SkyDemon saved it over the plan: "", left out, unless certain.
 	SavedOver string `json:"savedOver,omitempty"`
+	// Procedures are, for the EFB app's page, the SID and the STAR SimBrief
+	// planned for the route, which the route leaves out: nil, left out, for
+	// none, and for a route that isn't of a SimBrief plan.
+	Procedures *Procedures `json:"procedures,omitempty"`
 	// FormRoutes are, for the EFB app, the routes of its file VATSIM's
 	// form and SimBrief's page can be filled in with, in its order, each
 	// by the number a POST for the forms names: nil, left out, for a file
@@ -407,6 +411,19 @@ type Alternate struct {
 	// LevelFt is the level planned to it, else the route's, 0 where the
 	// route has levels for its legs only.
 	LevelFt int `json:"levelFt"`
+}
+
+// Procedures are the SID and the STAR planned for a route, never a
+// clearance, see Route.Procedures: "" for each not known.
+type Procedures struct {
+	// SID is e.g. LAVAA5, and Runway the one it is planned from, e.g. 10R.
+	SID    string `json:"sid,omitempty"`
+	Runway string `json:"runway,omitempty"`
+	// STAR is e.g. HELNS5, Via the fix it is planned to be joined at, and
+	// ArrivalRunway the one planned to land on.
+	STAR          string `json:"star,omitempty"`
+	Via           string `json:"via,omitempty"`
+	ArrivalRunway string `json:"arrivalRunway,omitempty"`
 }
 
 // Wanted is what the pilot has the route plugin do from the EFB app's

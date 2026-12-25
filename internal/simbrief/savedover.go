@@ -17,7 +17,8 @@ import (
 // before is what FileName held before an import wrote a plan there.
 type before struct {
 	// Points are the positions of the plan's points, as recorded.Ends, see
-	// shortened, and Routes the routes of before, newest first.
+	// shortened, and Routes the routes of before, newest first, also those
+	// of another plan between the plan's own ends, see recorded.older.
 	Points []string `json:"points"`
 	Routes []former `json:"routes"`
 }
@@ -49,13 +50,29 @@ func (r record) before(path string, p *Plan) *before {
 		return nil
 	}
 
+	return &before{Points: pointsOf(p), Routes: routes}
+}
+
+// pointsOf are the positions of p's points, see before.Points.
+func pointsOf(p *Plan) []string {
 	points := make([]string, 0, len(p.Points))
 
 	for _, pt := range p.Points {
 		points = append(points, flightplan.Position(pt.Lat, pt.Lon))
 	}
 
-	return &before{Points: shortened(points), Routes: routes}
+	return shortened(points)
+}
+
+// positionsOf are the positions of route's points, see before.Points.
+func positionsOf(route *flightplan.Route) []string {
+	positions := make([]string, 0, len(route.Points))
+
+	for _, pt := range route.Points {
+		positions = append(positions, flightplan.Position(pt.Lat, pt.Lon))
+	}
+
+	return shortened(positions)
 }
 
 // formers are the routes of before e's plan, see before.Routes.
@@ -68,9 +85,9 @@ func (e *recorded) formers() []former {
 }
 
 // formersOf are before's routes: the one in the file now, but where it is
-// p's own already, as the plan is imported again, then those of before that
-// one, which SkyDemon may still have open only while the file is as the
-// import wrote it.
+// p's own already, as the plan is imported again, see owns, then those of
+// before that one, which SkyDemon may still have open only while the file
+// is as the import wrote it.
 func (r record) formersOf(path string, p *Plan) []former {
 	b, err := fileio.ReadRegularFileAtMost(path, maxOwnFile)
 	if err != nil {
@@ -79,23 +96,22 @@ func (r record) formersOf(path string, p *Plan) []former {
 
 	var earlier []former
 
-	if entry, _ := r.entryOf(path); entry.SHA256 == sum(b) {
+	entry, _ := r.entryOf(path)
+	if entry.SHA256 == sum(b) {
 		earlier = entry.formers()
 	}
 
 	routes := routesIn(b)
-	if len(routes) == 0 || joins(&routes[0], endsOf(p)) {
+	if len(routes) == 0 {
 		return earlier
 	}
 
 	points := routes[0].Points
-	now := former{SHA256: sum(b), Points: make([]string, 0, len(points))}
+	now := former{SHA256: sum(b), Points: positionsOf(&routes[0])}
 
-	for _, pt := range points {
-		now.Points = append(now.Points, flightplan.Position(pt.Lat, pt.Lon))
+	if entry.owns(&routes[0], now.Points, p) {
+		return earlier
 	}
-
-	now.Points = shortened(now.Points)
 
 	from, dest := r.endCode(path, &points[0]), r.endCode(path, &points[len(points)-1])
 	if from != "" && dest != "" {
@@ -105,6 +121,19 @@ func (r record) formersOf(path string, p *Plan) []former {
 	all := append([]former{now}, earlier...)
 
 	return all[:min(len(all), maxFormers)]
+}
+
+// owns reports whether route, by points as recorded, in the file of e, is
+// p's own: between its ends, and by no other points, or p itself, changed
+// by the pilot, not a plan of before it, see older.
+func (e *recorded) owns(route *flightplan.Route, points []string, p *Plan) bool {
+	if !joins(route, endsOf(p)) {
+		return false
+	}
+
+	same := e.Plan != "" && e.Plan == planKey(p) && !e.older(route)
+
+	return same || len(without(points, pointsOf(p))) == 0
 }
 
 // shortened is the first of a route's positions and its last, maxPoints at

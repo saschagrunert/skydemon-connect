@@ -1720,7 +1720,7 @@ func TestSimBriefImportWired(t *testing.T) {
 	links.server.configure(&cfg)
 
 	if cfg.Importer == nil || cfg.Answer == nil || cfg.OpenPlan == nil ||
-		cfg.SimBriefOpened == nil || cfg.SimBriefOver == nil {
+		cfg.SimBriefOpened == nil || cfg.SimBriefOver == nil || cfg.SimBriefPlanned == nil {
 		t.Errorf("the route server without the import's: %+v", &cfg)
 	}
 }

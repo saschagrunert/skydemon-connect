@@ -1,5 +1,6 @@
 {
-  "text": "Check it is the plan you want: it is more than 12 hours old.\n\nSaved SimBrief's plan EDDK-EDLN, made 3 days ago, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon. It is now the route the avionics and the EFB app get.\n\nSimBrief's alternate EDDL is set as the route's alternate.",
+  "text": "Check it is the plan you want: it is more than 12 hours old.\n\nSaved SimBrief's plan EDDK-EDLN, made 3 days ago, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon. It is now the route the avionics and the EFB app get.\n\nSID LAVAA5 (runway 10R), STAR HELNS5 via SEA.\nSimBrief's alternate EDDL is set as the route's alternate.",
+  "procedures": "SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.",
   "warns": true,
   "opens": true
 }

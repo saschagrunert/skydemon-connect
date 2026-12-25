@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/saschagrunert/skydemon-connect/internal/background"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver"
@@ -95,6 +96,10 @@ type serverLink struct {
 	// routeserver.Config.SimBriefOver, nil for never. Set before the route
 	// server is made.
 	over func(path string) string
+	// planned gives the SID and the STAR SimBrief planned, see
+	// routeserver.Config.SimBriefPlanned, nil for never. Set before the
+	// route server is made.
+	planned func(path string) func(r *flightplan.Route) simbrief.Procedures
 	// sent is told of each route SimBrief's page opened with, see
 	// routeserver.Config.SimBriefOpened, nil for none. Set before the
 	// route server is made.
@@ -161,6 +166,7 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
 	cfg.SimBriefOpened, cfg.SimBriefOver = link.sent, link.over
+	cfg.SimBriefPlanned = link.planned
 }
 
 // pageWindow is the link's window for the route server, nil for none: a

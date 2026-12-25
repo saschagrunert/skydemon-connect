@@ -46,15 +46,15 @@ release, so please check with the latest one.
 - When you click **Import latest SimBrief plan**, or tap it in the EFB
   app, and by itself while **Import new SimBrief plans** in
   **Settings…** is on, as it is by default, with a SimBrief user set up,
-  it sends your SimBrief username or pilot ID, from
-  `simbrief-user.txt`, to SimBrief (`www.simbrief.com`), with
-  SkyDemonConnect's version as the user agent and its name and version
-  as `client=`, e.g. `SkyDemonConnect-1.2.0`, as SimBrief asks, gets
-  your latest plan back and saves it in SkyDemon's Routes folder as
-  `SimBrief.flightplan`, replacing that file, and notes the files it
-  wrote in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`, and
-  the plan's airframe, its registration, Internal ID, types and empty
-  weight, and whether it is in pounds or kg, with a hash of your
+  it sends your SimBrief username or pilot ID, from `simbrief-user.txt`,
+  to SimBrief (`www.simbrief.com`), with SkyDemonConnect's version as
+  the user agent and its name and version as `client=`, e.g.
+  `SkyDemonConnect-1.2.0`, as SimBrief asks, gets your latest plan back
+  and saves it in SkyDemon's Routes folder as `SimBrief.flightplan`,
+  replacing that file, and notes the files it wrote, with the plan's SID
+  and STAR, in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`,
+  and the plan's airframe, its registration, Internal ID, types and
+  empty weight, and whether it is in pounds or kg, with a hash of your
   SimBrief user, in `simbrief-airframes.json` there, for Plan in
   SimBrief. The hash only tells users apart: an Internal ID starts with
   your SimBrief pilot ID, which the file so holds in clear. Any MSFS
@@ -62,8 +62,8 @@ release, so please check with the latest one.
   tray's or the EFB app's, one is asked for every 5 seconds and 6 an
   hour at most from the EFB app, and its answer, the tray's text, names
   no folder by a path that holds your user name. By itself it asks every
-  minute while MSFS runs but you don't fly, every 5 minutes without MSFS,
-  and less often after an error: from that SimBrief can tell when
+  minute while MSFS runs but you don't fly, every 5 minutes without
+  MSFS, and less often after an error: from that SimBrief can tell when
   SkyDemonConnect runs. It notes in `simbrief-seen.json` there when the
   latest plan was made and SimBrief was asked, the same hash, and the
   departure and destination of the last 20 routes you opened SimBrief's

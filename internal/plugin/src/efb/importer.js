@@ -14,6 +14,20 @@
   const NOT_ANSWERED_TEXT = "Not answered in time: yours is kept.";
 
   /**
+   * What the card says of done: SkyDemonConnect's text without its line of
+   * the SID and the STAR, which the page has with the route, see
+   * proceduresHtml.
+   * @param {ImportResult} done
+   */
+  function importedText(done) {
+    return done.text
+      .split("\n")
+      .filter((line) => line !== done.procedures)
+      .join("\n")
+      .trim();
+  }
+
+  /**
    * Asks SkyDemonConnect to import the pilot's latest SimBrief plan into
    * SkyDemon's routes on the PC, as its tray's Import latest SimBrief plan
    * does, and says how it went in status: what SkyDemonConnect says, the
@@ -141,7 +155,10 @@
         // Open in SkyDemon stays: the plan saved before is still there.
         return;
       }
-      this.say(done.text, done.ask ? "busy" : done.warns ? "warn" : "ok");
+      this.say(
+        importedText(done),
+        done.ask ? "busy" : done.warns ? "warn" : "ok",
+      );
       this.openedAt = 0;
       this.openStatus.set("");
       this.offerOpen(!!done.opens);
@@ -200,7 +217,7 @@
       if (!done) {
         return;
       }
-      this.say(done.text, done.warns ? "warn" : "ok");
+      this.say(importedText(done), done.warns ? "warn" : "ok");
       this.offerOpen(!!done.opens);
       if (replace) {
         this.imported();

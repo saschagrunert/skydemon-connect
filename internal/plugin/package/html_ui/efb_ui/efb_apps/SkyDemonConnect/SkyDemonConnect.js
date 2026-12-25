@@ -19125,6 +19125,20 @@
   const NOT_ANSWERED_TEXT = "Not answered in time: yours is kept.";
 
   /**
+   * What the card says of done: SkyDemonConnect's text without its line of
+   * the SID and the STAR, which the page has with the route, see
+   * proceduresHtml.
+   * @param {ImportResult} done
+   */
+  function importedText(done) {
+    return done.text
+      .split("\n")
+      .filter((line) => line !== done.procedures)
+      .join("\n")
+      .trim();
+  }
+
+  /**
    * Asks SkyDemonConnect to import the pilot's latest SimBrief plan into
    * SkyDemon's routes on the PC, as its tray's Import latest SimBrief plan
    * does, and says how it went in status: what SkyDemonConnect says, the
@@ -19252,7 +19266,10 @@
         // Open in SkyDemon stays: the plan saved before is still there.
         return;
       }
-      this.say(done.text, done.ask ? "busy" : done.warns ? "warn" : "ok");
+      this.say(
+        importedText(done),
+        done.ask ? "busy" : done.warns ? "warn" : "ok",
+      );
       this.openedAt = 0;
       this.openStatus.set("");
       this.offerOpen(!!done.opens);
@@ -19311,7 +19328,7 @@
       if (!done) {
         return;
       }
-      this.say(done.text, done.warns ? "warn" : "ok");
+      this.say(importedText(done), done.warns ? "warn" : "ok");
       this.offerOpen(!!done.opens);
       if (replace) {
         this.imported();
@@ -30380,11 +30397,52 @@
   }
 
   /**
+   * The SID and the STAR SimBrief planned for route, which leaves them out,
+   * as HTML, "" without any: below the words that they are SimBrief's plan,
+   * as ATC may clear others, a line each, its name, the fix the STAR is
+   * joined at and its runway, those known. In place of one of the two that
+   * isn't known, its runway alone: not that there is none, as the plan may
+   * have it without its name.
+   * @param {ServerRoute} route
+   */
+  function proceduresHtml(route) {
+    const p = route.procedures || {};
+    if (!p.sid && !p.star) {
+      return "";
+    }
+    const line = (end, kind, name, via, runway) => {
+      const parts = [];
+      if (name) {
+        parts.push(
+          kind +
+            ' <span class="sdc-name">' +
+            escapeHtml(name) +
+            "</span>" +
+            (via ? " via " + escapeHtml(via) : ""),
+        );
+      }
+      if (runway) {
+        parts.push((name ? "" : end + " ") + "runway " + escapeHtml(runway));
+      }
+      return parts.length > 0
+        ? '<div class="sdc-alternate">' + listHtml(parts) + "</div>"
+        : "";
+    };
+    return (
+      '<div><div class="sdc-label">SimBrief planned</div>' +
+      line("Departure", "SID", p.sid, "", p.runway) +
+      line("Arrival", "STAR", p.star, p.via, p.arrivalRunway) +
+      "</div>"
+    );
+  }
+
+  /**
    * The Plan page's route, as HTML: its name, its ends where the name
    * doesn't name them, see namesEnds, and their places, that it was saved
    * over a SimBrief plan, its distance, its time in still air and its
-   * level, those it has, its alternate, with the fuel planned to be left
-   * there, and where MSFS has no airfield for it.
+   * level, those it has, the SID and the STAR SimBrief planned, see
+   * proceduresHtml, its alternate, with the fuel planned to be left there,
+   * and where MSFS has no airfield for it.
    * @param {RouteDetails} d
    */
   function planHtml(d) {
@@ -30428,6 +30486,7 @@
         ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
         : "") +
       figuresHtml(figures) +
+      proceduresHtml(r) +
       (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"

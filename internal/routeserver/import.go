@@ -35,12 +35,16 @@ type Importer func(ctx context.Context) (Imported, error)
 // not be the plan wanted, then what was saved; or, with Ask, the ID of the
 // question it asks instead, whether to replace the pilot's changes to the
 // plan imported before, see AnswerPath. Opens says that SkyDemon can open
-// the plan saved, see OpenPath.
+// the plan saved, see OpenPath. Procedures is Text's line of the SID and the
+// STAR, "" for none, which the page leaves out, as it has them with the
+// route: an older EFB app, which MSFS runs until its next start after an
+// update, doesn't, and shows Text whole.
 type Imported struct {
-	Text  string `json:"text"`
-	Ask   string `json:"ask,omitempty"`
-	Warns bool   `json:"warns,omitempty"`
-	Opens bool   `json:"opens,omitempty"`
+	Text       string `json:"text"`
+	Procedures string `json:"procedures,omitempty"`
+	Ask        string `json:"ask,omitempty"`
+	Warns      bool   `json:"warns,omitempty"`
+	Opens      bool   `json:"opens,omitempty"`
 }
 
 // OpenPath is where the EFB app's POST, with FileHeader and without a

@@ -471,6 +471,60 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
     page(Object.assign({}, route, { noAirfield: "MSFS has <none>" })),
     page(route) + '<div class="sdc-warn">MSFS has &lt;none&gt;</div>',
   );
+  // The SID and the STAR SimBrief planned below its figures, a line each,
+  // with what is known of them, escaped; of one of them alone, the other's
+  // runway too, and without both nothing.
+  const line = (...parts) =>
+    '<div class="sdc-alternate">' + sdcList(...parts) + "</div>";
+  const bold = (text) => '<span class="sdc-name">' + text + "</span>";
+  for (const [procedures, ...want] of [
+    [
+      {
+        sid: "ABCDE3N",
+        runway: "26R",
+        star: "UVWXY2B",
+        via: "UVWXY",
+        arrivalRunway: "08L",
+      },
+      line("SID " + bold("ABCDE3N"), "runway 26R"),
+      line("STAR " + bold("UVWXY2B") + " via UVWXY", "runway 08L"),
+    ],
+    [
+      { sid: "<S>", runway: "<R>", arrivalRunway: "08L" },
+      line("SID " + bold("&lt;S&gt;"), "runway &lt;R&gt;"),
+      line("Arrival runway 08L"),
+    ],
+    [
+      { runway: "<D>", star: "<S>", via: "<V>", arrivalRunway: "<R>" },
+      line("Departure runway &lt;D&gt;"),
+      line("STAR " + bold("&lt;S&gt;") + " via &lt;V&gt;", "runway &lt;R&gt;"),
+    ],
+    [{ sid: "ABCDE3N" }, line("SID " + bold("ABCDE3N"))],
+    [{ star: "UVWXY2B" }, line("STAR " + bold("UVWXY2B"))],
+    [{ sid: "ABCDE3N", via: "UVWXY" }, line("SID " + bold("ABCDE3N"))],
+    [{ runway: "26R", via: "UVWXY", arrivalRunway: "08L" }],
+    [{}],
+  ]) {
+    assert.equal(
+      page(Object.assign({}, route, { procedures })),
+      page(route) +
+        (want.length > 0
+          ? '<div><div class="sdc-label">SimBrief planned</div>' +
+            want.join("") +
+            "</div>"
+          : ""),
+    );
+  }
+  // Above the alternate.
+  assert.match(
+    page(
+      Object.assign({}, route, {
+        procedures: { star: "UVWXY2B" },
+        alternate: { code: "AD03", lat: 0, lon: 2, levelFt: 0 },
+      }),
+    ),
+    /STAR .*UVWXY2B.*Alternate AD03/,
+  );
   // That it was saved over a SimBrief plan by the route, above its figures.
   assert.equal(
     page(Object.assign({}, route, { savedOver: "SkyDemon saved <it>" })),
