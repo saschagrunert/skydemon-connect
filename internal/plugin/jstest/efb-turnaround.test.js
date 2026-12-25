@@ -21,6 +21,7 @@ const {
   TURN_ROUTE,
   efbLandedAtEnd,
   efbTurnAround,
+  efbAvionicsAgain,
   efbFlyAlong,
 } = require("./efb-cockpit-helpers.js");
 
@@ -295,10 +296,13 @@ test("Sender: cockpit set-up in a turnaround: a circuit sent with a tap in fligh
   assert.equal(t.s.setupFlew(), false);
   assert.deepEqual(t.keys, [3500]);
   assert.equal(box.sent.length, 2);
-  // Another circuit from there: said as left alone on purpose, with the
-  // tap that sets it up.
+  // Another circuit from there: the airport's set up for it, then the
+  // circuit itself said as left alone on purpose, with the tap that sets
+  // it up.
   box.route = Object.assign({}, EFB_CIRCUIT, { id: "c2", name: "Aa - Aa 2" });
   await poll(t.s);
+  await poll(t.s);
+  assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
   await poll(t.s);
   assert.equal(
     t.s.setup.state,
@@ -316,6 +320,9 @@ test("Sender: cockpit set-up in a turnaround: with the set-up off, a circuit bac
   t.look();
   await poll(t.s);
   await poll(t.s);
+  // The airport's set up first, as it would be before the circuit.
+  await efbAvionicsAgain(t, box);
+  assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
   box.route = Object.assign({}, EFB_CIRCUIT, {
     id: "c2",
     name: "Aa - Aa 2",
@@ -324,7 +331,10 @@ test("Sender: cockpit set-up in a turnaround: with the set-up off, a circuit bac
   await poll(t.s);
   await poll(t.s);
   assert.equal(t.s.setup.on, false);
-  assert.match(t.s.setup.state, /^Cockpit not set up: the set-up is off(\n|$)/);
+  assert.match(
+    t.s.setup.state,
+    /^Cockpit not set up: the set-up is off\nFor Aa - Aa 2: /,
+  );
   t.s.sendNewest();
   await settle();
   assert.deepEqual(t.keys, [3500]);

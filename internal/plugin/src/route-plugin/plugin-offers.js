@@ -234,16 +234,24 @@
       }
       // A search for the airport where the aircraft stands that the sim
       // didn't answer, or whose set-up went as SkyDemon routes were off,
-      // is asked again, while still no route counts for the flight, see
-      // CockpitSetup.airportRetry.
+      // or waited for the next flight, is asked again, while still no
+      // route counts at the stand, see CockpitSetup.airportRetry, also as
+      // the pilot keeps out the one that does, see leftOut.
       const retry = this.setup.airportRetry();
-      if (
-        retry &&
-        (route
-          ? this.elsewhere === route.id
-          : noneKind(answer.reason) === "none")
-      ) {
+      const none = route
+        ? this.elsewhere === route.id ||
+          (this.setup.landing > 0 &&
+            (nearStart(route)
+              ? this.leftOut(route)
+              : this.setup.held || !!retry))
+        : noneKind(answer.reason) === "none";
+      if (retry && none) {
         this.setUpAirport(flight, retry);
+      }
+      // One does: said no longer to wait for it, also while the avionics
+      // ask about it.
+      if (route && !none && !this.setup.flewFrom(route)) {
+        this.setup.dropNext();
       }
       this.setUpWanted(answer, flight);
       return POLL_MS;
@@ -480,6 +488,21 @@
     }
 
     /**
+     * Whether route, the newest, is left out of the avionics, so that it
+     * sets nothing up: answered with KEEP, its question closed, or of too
+     * many points, see tells.
+     * @param {ServerRoute} route
+     */
+    leftOut(route) {
+      const told = this.routeTold;
+      return (
+        !!told &&
+        told.id === route.id &&
+        ["kept", "closed", "tooMany"].includes(told.state)
+      );
+    }
+
+    /**
      * Has route, the newest, null for none, be no route for this flight,
      * see elsewhere, the MFD saying so, and the airport where the
      * aircraft stands set up instead, see setUpAirport; without a route,
@@ -506,6 +529,7 @@
       }
       if (this.chose(route.id)) {
         this.elsewhere = null;
+        this.setup.nextCame();
         this.setUpAirport(
           flight,
           "your newest route starts " + startNm(route) + " NM away",

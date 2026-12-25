@@ -89,6 +89,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.depart(EDCC);
         await pilot.arrive(EDCC);
         await pilot.shutDown();
+        await pilot.powerAgain();
         assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
       }),
   );

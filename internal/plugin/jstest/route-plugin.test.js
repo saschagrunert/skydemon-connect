@@ -4924,17 +4924,18 @@ async function withAutopilot(values, opts) {
   const o = opts || {};
   const net = {};
   const { dialog, views } = messageDialog();
+  const timers = o.timers || (o.clock && o.clock.timers) || [2000, 500];
   const g = await g1000(
     Object.assign(
       { "AUTOPILOT AVAILABLE": 1, "ELECTRICAL AVIONICS BUS VOLTAGE": 28 },
       AT_START,
       values,
     ),
-    Object.assign({ net, views, timers: [2000, 500] }, o),
+    Object.assign({ net, views }, o, { timers }),
   );
   return Object.assign(
     g,
-    { net, dialog },
+    { net, dialog, timers },
     cockpitKeys(g.sim, o.ignores === true ? [ALT_KEY] : o.ignores || []),
   );
 }
@@ -5271,6 +5272,36 @@ async function engineOff(g, route) {
   await pollFor(g, route);
 }
 
+// What the set-up says after a landing without a next route, see
+// CockpitSetup.waitsForNext.
+const WAITS_NEXT =
+  "Cockpit set-up waits for the next flight\nSave its route in SkyDemon, or turn the avionics off and on";
+
+/** The reasons g's plugin logged that it set nothing up as it landed. */
+function notSetAfterLanding(g) {
+  return g.scope.logged.log
+    .map((l) => /: nothing set after the landing, (.*); waits for /.exec(l))
+    .filter(Boolean)
+    .map((m) => m[1]);
+}
+
+/**
+ * Turns the avionics of g's aircraft, of withAutopilot, off, a poll later
+ * on again, and has their power last, SkyDemonConnect answering with
+ * route: after a landing without a next route, the airport where it stands
+ * sets up then.
+ */
+async function avionicsAgain(g, route) {
+  for (const volts of [0, 28, 28]) {
+    g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = volts;
+    if (!g.timers.includes(5000)) {
+      g.timers.push(5000);
+    }
+    g.later(3);
+    await pollFor(g, route);
+  }
+}
+
 // What the plugin logs as it sets up TURN_ROUTE in a turnaround.
 const TURN_LOG =
   "[SkyDemonConnect] cockpit set-up for Aa - Bb: after the landing at EDBB, parked with the engine stopped";
@@ -5336,7 +5367,7 @@ test("cockpit set-up in a turnaround: the next route at its start sets up once o
   assert.deepEqual(g.keys.slice(g.before), [5500]);
 });
 
-test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, isn't set up, the airport where the aircraft stands is; one that comes while the engine runs waits until it stops", async () => {
+test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, isn't set up, the airport where the aircraft stands is, once the avionics are on again; one that comes while the engine runs waits until it stops", async () => {
   const g = await landedAtEnd();
   await standOnBlocks(g, VFR_ROUTE);
   // On blocks, the engine running: the next route comes, and waits.
@@ -5348,8 +5379,8 @@ test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, 
   assert.equal(g.keys.length, g.before);
   // Gone again, for the route just flown: on blocks with the engine
   // stopped, it is no route for the next flight, as it doesn't start
-  // here, and the airport where the aircraft stands sets up, nothing of
-  // a route's.
+  // here: nothing sets up, and once the avionics are on again the airport
+  // where the aircraft stands, nothing of a route's.
   g.later(3);
   await pollFor(g, VFR_ROUTE);
   await engineOff(g, VFR_ROUTE);
@@ -5361,10 +5392,20 @@ test("cockpit set-up in a turnaround: the route just flown, starting elsewhere, 
   assert.equal(g.p.setupFlew(), false);
   assert.equal(g.keys.length, g.before);
   assert.equal(g.p.elsewhere, VFR_ROUTE.id);
+  assert.equal(g.p.setup.setupRoute, null);
+  assert.equal(g.p.setup.state, WAITS_NEXT);
+  assert.deepEqual(notSetAfterLanding(g), [
+    "your newest route starts 39 NM away",
+  ]);
+  // Which the EFB app is told, not what the flight before set up.
+  assert.equal(g.p.setupDone, "");
+  assert.match(g.p.pollUrl(), /&setupState=Cockpit%20set-up%20waits%20for/);
+  await avionicsAgain(g, VFR_ROUTE);
+  assert.equal(g.keys.length, g.before);
   assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
   assert.match(
     g.p.setupDone,
-    /\nFor EDBB, without a route: after the landing, parked with the engine stopped\n/,
+    /\nFor EDBB, without a route: after the landing, the avionics on again\n/,
   );
   assert.ok(
     shown.has(
@@ -5473,8 +5514,13 @@ test("cockpit set-up in a turnaround: the route just flown, starting where it la
   assert.equal(g.keys.length, before);
   // Nor another route from there, from where the leg began.
   g.later(3);
-  await pollFor(g, Object.assign({}, VFR_ROUTE, { id: "r9" }));
+  const other = Object.assign({}, VFR_ROUTE, { id: "r9" });
+  await pollFor(g, other);
   assert.deepEqual(g.keys, [2000]);
+  // The airport's, at once, then it.
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDAA");
+  g.later(3);
+  await pollFor(g, other);
   // Said as left alone, and which tap sets it up.
   assert.equal(
     g.p.setup.state,
@@ -5840,10 +5886,13 @@ test("a takeoff after a stand on blocks with the engine running decides anew whi
 /**
  * Timers as withAutopilot's, which fire the read backs on their own, but
  * keep the block times' timers, of BLOCKS_MS, in looks, until fired: see
- * secondsOn.
+ * secondsOn. timers has the delays that fire so. avionicsAgain adds that
+ * of the avionics' power lasting, not before, as NAME_MS is as long and
+ * would end a poll's wait for the airports of a route's name.
  */
 function blocksClock() {
   const k = {
+    timers: [500, 2000],
     /** @type {(() => void)[]} */
     looks: [],
     setTimeout: (fn, ms) => {
@@ -5851,7 +5900,7 @@ function blocksClock() {
         k.looks.push(fn);
         return null;
       }
-      return ms === 2000 || ms === 500 ? setImmediate(fn) : null;
+      return k.timers.includes(ms) ? setImmediate(fn) : null;
     },
     clearTimeout: (t) => t && clearImmediate(t),
   };
@@ -7003,6 +7052,11 @@ test("cockpit set-up in a turnaround: the next leg begins where it took off afte
   const other = Object.assign({}, TURN_ROUTE, { id: "r5", name: "Bb - Dd" });
   await pollFor(g, other);
   assert.deepEqual(g.keys.slice(g.before), [5500]);
+  // The airport's, at once, then it.
+  assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
+  g.later(3);
+  await pollFor(g, other);
+  assert.deepEqual(g.keys.slice(g.before), [5500]);
   assert.equal(
     g.p.setup.state,
     "Cockpit left as it is: Bb - Dd starts near where the aircraft took off. Tap Set up the cockpit now to set it up",
@@ -7497,14 +7551,24 @@ test("cockpit set-up: in a turnaround with none saved, the airport alone waiting
   g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
   await pollFor(g, null);
   await engineOff(g, null);
-  await pollFor(g, null);
+  const off = "SkyDemon routes are off: tick them in Settings and restart";
+  // It waits for the next flight first: not with SkyDemon routes off.
+  for (let i = 0; i < 2; i++) {
+    await pollWithout(g, "");
+    assert.equal(g.p.setup.waiting, null);
+    assert.equal(g.p.setup.state, WAITS_NEXT);
+    // Which the app is told, no longer the set-up before the flight.
+    assert.equal(g.p.setupDone, "");
+    await pollWithout(g, off);
+    await pollWithout(g, off);
+    assert.equal(g.p.setup.state, "");
+  }
+  // On again, for their power to last.
+  g.sim["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
+  await pollWithout(g, "");
   assert.equal(g.p.setup.waiting.route.id, "airport:EDAA");
-  // Which the app is told, no longer the set-up before the flight.
-  assert.equal(g.p.setupDone, "");
-  await pollWithout(
-    g,
-    "SkyDemon routes are off: tick them in Settings and restart",
-  );
+  await pollWithout(g, off);
+  await pollWithout(g, off);
   assert.equal(g.p.setup.waiting, null);
   await pollWithout(g, "");
   assert.equal(g.p.setup.waiting.route.id, "airport:EDAA");
@@ -16959,6 +17023,13 @@ test("no route for the flight: after a landing, the search for the airport there
     await pollFor(g, FAR_NAV_ROUTE);
   }
   assert.equal(g.p.setupFlew(), false);
+  // Looked for only as it sets, not as the engine stopped.
+  assert.equal(asked.n, 3);
+  await avionicsAgain(g, FAR_NAV_ROUTE);
+  for (let i = 0; i < 4; i++) {
+    g.later(3);
+    await pollFor(g, FAR_NAV_ROUTE);
+  }
   assert.equal(asked.n, 6);
 });
 
@@ -17158,7 +17229,7 @@ test("no route for the flight: reached at its start before flying, the route loa
   assert.deepEqual(arrivals, ["near"]);
 });
 
-test("no route for the flight: back at its departure after circuits, the airport there sets up once in the turnaround, also with no route saved since", async () => {
+test("no route for the flight: back at its departure after circuits, the airport there sets up once in the turnaround, as the avionics are on again, also with no route saved since", async () => {
   for (const deleted of [false, true]) {
     const g = await withCockpit();
     await pollFor(g, FAR_NAV_ROUTE);
@@ -17178,11 +17249,15 @@ test("no route for the flight: back at its departure after circuits, the airport
       await pollFor(g, route);
     }
     assert.equal(g.p.setupFlew(), false);
+    assert.deepEqual(g.all, []);
+    assert.equal(g.p.setup.state, WAITS_NEXT);
+    await avionicsAgain(g, route);
+    await avionicsAgain(g, route);
     assert.equal(g.p.setup.setupRoute.id, "airport:EDAA");
     assert.deepEqual(g.all, EDAA_ALONE.slice(0, 4));
     assert.equal(
       setupLines(g)[0],
-      "For EDAA, without a route: after the landing, parked with the engine stopped",
+      "For EDAA, without a route: after the landing, the avionics on again",
     );
   }
 });
@@ -17193,7 +17268,7 @@ const NAV_CIRCUIT = Object.assign({}, NAV_ROUTE, {
   points: [NAV_ROUTE.points[0], NAV_ROUTE.points[1], NAV_ROUTE.points[0]],
 });
 
-test("no route for the flight: back at the departure of the route just flown, a circuit that still counts, the airport there sets up alone in the turnaround, once", async () => {
+test("no route for the flight: back at the departure of the route just flown, a circuit that still counts, the airport there sets up alone in the turnaround, once, as the avionics are on again", async () => {
   const g = await withCockpit();
   await pollFor(g, NAV_CIRCUIT);
   assert.equal(g.p.setup.setupRoute.id, NAV_CIRCUIT.id);
@@ -17211,22 +17286,23 @@ test("no route for the flight: back at the departure of the route just flown, a 
   }
   assert.equal(g.p.setupFlew(), false);
   assert.equal(g.p.elsewhere, null);
+  assert.deepEqual(g.all, []);
+  assert.equal(g.p.setup.state, WAITS_NEXT);
+  assert.deepEqual(notSetAfterLanding(g), [
+    "your newest route starts where the aircraft took off",
+  ]);
+  await avionicsAgain(g, NAV_CIRCUIT);
   assert.equal(g.p.setup.setupRoute.id, "airport:EDAA");
   assert.deepEqual(g.all, EDAA_ALONE.slice(0, 4));
   assert.deepEqual(setupLines(g).slice(0, 1), [
-    "For EDAA, without a route: after the landing, parked with the engine stopped",
+    "For EDAA, without a route: after the landing, the avionics on again",
   ]);
-  assert.ok(
-    g.scope.logged.log.includes(
-      "[SkyDemonConnect] cockpit set-up for EDAA, without a route: your newest route starts where the aircraft took off",
-    ),
-  );
   g.later(3);
   await pollFor(g, NAV_CIRCUIT);
   assert.equal(g.all.length, 4);
 });
 
-test("no route for the flight: back at the departure of the route just flown, lifted off 1.7 NM from its start, as at a large airport, the airport sets up alone, the route's fuel and payload not loaded again", async () => {
+test("no route for the flight: back at the departure of the route just flown, lifted off 1.7 NM from its start, as at a large airport, the airport sets up alone as the avionics are on again, the route's fuel and payload not loaded again", async () => {
   const g = await withTotalizer(15, {}, { timers: [2000, 10000, 50000] });
   await pollFor(g, NAV_CIRCUIT);
   assert.equal(g.p.setup.setupRoute.id, NAV_CIRCUIT.id);
@@ -17248,6 +17324,8 @@ test("no route for the flight: back at the departure of the route just flown, li
     g.later(3);
     await pollFor(g, NAV_CIRCUIT);
   }
+  assert.deepEqual(g.all, []);
+  await avionicsAgain(g, NAV_CIRCUIT);
   assert.equal(g.p.setupFlew(), false);
   const from = g.p.setup.legFrom;
   assert.equal(from.length, 1);
@@ -17257,7 +17335,7 @@ test("no route for the flight: back at the departure of the route just flown, li
   assert.equal(g.p.setup.setupRoute.id, "airport:EDAA");
   assert.deepEqual(g.all, EDAA_ALONE.slice(0, 4));
   assert.deepEqual(setupLines(g).slice(0, 1), [
-    "For EDAA, without a route: after the landing, parked with the engine stopped",
+    "For EDAA, without a route: after the landing, the avionics on again",
   ]);
   assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 7);
   assert.equal(g.sim["FUEL TANK RIGHT MAIN QUANTITY"], 7);
@@ -17277,6 +17355,7 @@ test("no route for the flight: in the turnaround, the route just flown, which st
   const kinds = ["fail"];
   const asked = airportSearches(g, () => kinds.shift());
   await engineOff(g, VFR_ROUTE);
+  await avionicsAgain(g, VFR_ROUTE);
   for (let i = 0; i < 3; i++) {
     g.later(3);
     await pollFor(g, VFR_ROUTE);
@@ -17284,10 +17363,12 @@ test("no route for the flight: in the turnaround, the route just flown, which st
   assert.equal(asked.n, 2);
   assert.equal(g.p.elsewhere, VFR_ROUTE.id);
   assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
-  // The search asked again is for the same why as the first.
+  assert.deepEqual(notSetAfterLanding(g), [
+    "your newest route starts 39 NM away",
+  ]);
   assert.ok(
     g.scope.logged.log.includes(
-      "[SkyDemonConnect] cockpit set-up for EDBB, without a route: your newest route starts 39 NM away",
+      "[SkyDemonConnect] cockpit set-up for EDBB, without a route: after the landing, the avionics on again",
     ),
   );
   assert.doesNotMatch(
@@ -17296,7 +17377,7 @@ test("no route for the flight: in the turnaround, the route just flown, which st
   );
 });
 
-test("no route for the flight: a turnaround told while a poll waits, at the destination, with a newer route from where the aircraft took off, sets up the airport with the next poll, as that route starts elsewhere", async () => {
+test("no route for the flight: a turnaround told while a poll waits, at the destination, with a newer route from where the aircraft took off, is decided with the next poll: that route starts elsewhere, and the airport sets up as the avionics are on again", async () => {
   const k = blocksClock();
   const g = await landedAtEnd({ clock: k });
   await standOnBlocks(g, VFR_ROUTE);
@@ -17324,19 +17405,18 @@ test("no route for the flight: a turnaround told while a poll waits, at the dest
   }
   assert.equal(g.p.elsewhere, null);
   assert.equal(g.p.setup.setupRoute, null);
-  // The next poll decides it: no route for the flight from EDBB, whose
-  // airport sets up, as the route starts elsewhere.
+  // The next poll decides it: no route for the flight from EDBB, as the
+  // route starts elsewhere.
   for (let i = 0; i < 2; i++) {
     g.later(3);
     await pollFor(g, again);
   }
   assert.equal(g.p.elsewhere, "again");
+  assert.deepEqual(notSetAfterLanding(g), [
+    "your newest route starts 39 NM away",
+  ]);
+  await avionicsAgain(g, again);
   assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
-  assert.ok(
-    g.scope.logged.log.includes(
-      "[SkyDemonConnect] cockpit set-up for EDBB, without a route: your newest route starts 39 NM away",
-    ),
-  );
   assert.doesNotMatch(
     g.scope.logged.log.join("\n"),
     /starts where the aircraft took off/,
@@ -17362,6 +17442,9 @@ test("no route for the flight: the set-up's state after a landing is the turnaro
   }
   assert.equal(g.p.setupFlew(), false);
   assert.equal(g.p.setup.done, false);
+  assert.equal(g.p.setup.state, WAITS_NEXT);
+  await avionicsAgain(g, NAV_ROUTE);
+  assert.equal(g.p.setup.done, false);
   assert.match(
     g.p.setup.state,
     /^Cockpit not set up: no airport where the aircraft stands\nWithout a route: /,
@@ -17382,12 +17465,13 @@ test("no route for the flight: a turnaround is decided with the first answer tha
     g.later(3);
     await pollWithout(g, wait);
   }
-  // Nothing decided nor set up yet.
+  // Nothing decided yet, nor said.
+  assert.equal(g.p.setup.state, "");
   assert.equal(g.p.setupFlew(), false);
   assert.equal(g.p.elsewhere, null);
   assert.equal(g.p.setup.setupRoute, null);
   // The route flown comes: no route for the next flight, the airport
-  // where the aircraft stands set up instead.
+  // where the aircraft stands set up instead, as the avionics are on again.
   await pollFor(g, VFR_ROUTE);
   assert.equal(g.p.elsewhere, VFR_ROUTE.id);
   assert.ok(
@@ -17397,6 +17481,8 @@ test("no route for the flight: a turnaround is decided with the first answer tha
         "[SkyDemonConnect] EDAA-EDBB flown. Next: save a route in SkyDemon",
       ),
   );
+  assert.equal(g.p.setup.state, WAITS_NEXT);
+  await avionicsAgain(g, VFR_ROUTE);
   assert.equal(g.p.setup.setupRoute.id, "airport:EDBB");
 });
 

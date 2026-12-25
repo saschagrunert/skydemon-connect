@@ -353,6 +353,13 @@
   const SETUP_RUNS_TEXT = "Cockpit set-up started";
   const AGAIN_YET_TEXT = "to set again what the route changed";
   const LOADS_YET_TEXT = "to load the fuel and payload";
+  // What it says after a landing without a next route, once the engine
+  // stopped, see CockpitSetup.waitsForNext, and what has it set then: the
+  // EFB app's page says the last of it as the avionics are, see
+  // Sender.showSetupState.
+  const SETUP_NEXT_TEXT = "Cockpit set-up waits for the next flight";
+  const SETUP_NEXT_TOGGLE = "turn the avionics off and on";
+  const SETUP_NEXT_HOW = "Save its route in SkyDemon, or " + SETUP_NEXT_TOGGLE;
   // How the line of the fuel and payload loaded starts, see loadedLine,
   // by which the EFB app's page tells them.
   const LOADED_LINE_START = "Fuel and payload, SkyDemon's: ";

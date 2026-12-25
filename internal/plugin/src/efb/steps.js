@@ -46,8 +46,10 @@
    * fuel and payload are all that is left to do, see
    * CockpitSetup.loadLate; code, the
    * transponder's now, by which it would set that or not, and coded,
-   * whether it won't, whatever that is, see CockpitSetup.transponderDone.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, code: number, coded: boolean }} StepsShown
+   * whether it won't, whatever that is, see CockpitSetup.transponderDone;
+   * back, that the avionics are on again after a landing, for the airport's
+   * set-up alone, which has yet to tell so, see SETUP_BACK_MS.
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, code: number, coded: boolean, back?: boolean }} StepsShown
    */
 
   /**
@@ -84,23 +86,35 @@
       // offFor.
       /** @type {number} */
       this.offSince = 0;
+      // went is whether they were off since they last had power, not only
+      // short of it, see avionicsOff, and back whether they were before
+      // the power they have, which came in a turnaround.
+      this.went = false;
+      this.back = false;
       // waits is the step waited for, and waitsSince since when.
       this.waits = "";
       /** @type {number} */
       this.waitsSince = 0;
     }
 
-    /** Looks at the avionics' power, each second of a flight. */
-    lookPower() {
+    /**
+     * Looks at the avionics' power, each second of a flight, turned
+     * whether the aircraft stands in a turnaround, see Blocks.ground.
+     * @param {boolean} [turned]
+     */
+    lookPower(turned) {
       this.busSeen = this.busSeen || avionicsBusSeen();
       if (!avionicsPowered(this.busSeen)) {
         if (this.since > 0) {
           this.offSince = Date.now();
         }
         this.since = 0;
+        this.went = this.went || avionicsOff();
       } else if (this.since === 0) {
         this.since = this.looked ? Date.now() : Date.now() - SETUP_POWER_MS;
         this.offSince = 0;
+        this.back = this.looked && this.went && !!turned;
+        this.went = false;
       }
       this.looked = true;
     }
@@ -117,18 +131,25 @@
     /**
      * The steps of w, null where the set-up waits for none of them: it
      * has another reason, which its state says, or no route and no
-     * airport to set up for. After lookPower.
+     * airport to set up for, or it waits for the next flight, but as the
+     * avionics are turned on again. After lookPower.
      * @param {StepsOf} w
      * @returns {StepsShown | null}
      */
     look(w) {
-      const waits = w.state.includes(SETUP_WAITS_TEXT);
+      const nextFlight = w.state.includes(SETUP_NEXT_TEXT);
+      const back =
+        nextFlight &&
+        this.back &&
+        this.since > 0 &&
+        Date.now() - this.since < SETUP_BACK_MS;
+      const waits = back || w.state.includes(SETUP_WAITS_TEXT);
       const runs = w.state.includes(SETUP_RUNS_TEXT);
       const again = w.state.includes(AGAIN_YET_TEXT);
       const loads = w.state.includes(LOADS_YET_TEXT);
       const state = w.state.replace(/^The .*?: (?=Cockpit )/, "");
       const alone = AIRPORT_ALONE.exec(w.state);
-      const route = w.route && !alone;
+      const route = w.route && !alone && !nextFlight;
       const none = !route && !waits && !runs;
       if (
         none ||
@@ -192,6 +213,7 @@
           code: w.code,
           coded: w.coded,
         },
+        back && { back },
         whatToDo(label, w.from, away, lasted, runs, loads && !again),
       );
     }

@@ -486,6 +486,16 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   no power isn't set up: set it yourself, and report it.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
+- `Cockpit set-up waits for the next flight`, below it
+  `Save its route in SkyDemon, or turn the avionics off and on`, with them
+  off `Save its route in SkyDemon, or turn the avionics on`
+
+  You landed and shut down, and no next route starts there: your radios
+  and the altimeter stay as they are until you do either or tap **Set up
+  the cockpit now**, see
+  [Without a route](cockpit-setup.md#without-a-route).
+  [Why](rules.md#when-the-cockpit-is-set-up)
+
 - `Cockpit not set up: …`, `Not loaded by the cockpit set-up: …`, e.g.
   `the set-up is off`, `not at the route's start`, `the aircraft is rolling`,
   `taxiing`,
@@ -515,6 +525,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `Cockpit set 14:32Z`, and below **All it set, and why**
   `For EDDS, without a route: your newest route starts 120 NM away`,
   `For EDDS, without a route: no SkyDemon route on this PC`,
+  `For EDDS, without a route: after the landing, the avionics on again`,
   `For EDDS, without a route: set up anew with a tap` or, with a route too,
   `… set up with a tap at 14:32:10Z`
 

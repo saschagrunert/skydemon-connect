@@ -1,7 +1,7 @@
 // Circuits at a large airport: the runway lies more than a mile from the
 // aerodrome's position, where the route starts. Back on blocks, the route
-// just flown isn't set up again: the airport sets up alone, and the fuel
-// on board stays as flown.
+// just flown isn't set up again: the airport sets up alone, as the avionics
+// are on again, and the fuel on board stays as flown.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -25,7 +25,8 @@ const RUNWAY = along(EDAA, 270, 1.8);
 /**
  * The scenario in an aircraft with avionics, "G1000" or null for none
  * with a route plugin: two circuits from RUNWAY, a touch and go between
- * them, then back to the stand at EDAA, where the engine is stopped.
+ * them, then back to the stand at EDAA, where the engine is stopped, and
+ * the avionics off and on again.
  */
 function circuits(avionics) {
   return session({ avionics }, async (world) => {
@@ -68,7 +69,11 @@ function circuits(avionics) {
     // The route counts, but it is the one just flown: nothing sets it up
     // again, and nothing loads its fuel again.
     log.told(
-      "cockpit set-up for EDAA, without a route: your newest route starts where the aircraft took off",
+      /^cockpit set-up: nothing set after the landing, your newest route starts where the aircraft took off; /,
+    );
+    await pilot.powerAgain();
+    log.told(
+      "cockpit set-up for EDAA, without a route: after the landing, the avionics on again",
     );
     log.never("set up in the turnaround");
     log.toldNoMore("Fuel and payload, SkyDemon's");
@@ -77,15 +82,16 @@ function circuits(avionics) {
   });
 }
 
-test("with a G1000, after circuits from a runway 1.7 NM out, the airport sets up alone and the fuel stays", () =>
+test("with a G1000, after circuits from a runway 1.7 NM out, the airport sets up alone as the avionics are on again, and the fuel stays", () =>
   circuits("G1000"));
 
-test("without a route plugin, after circuits from a runway 1.7 NM out, the airport sets up alone and the fuel stays", () =>
+test("without a route plugin, after circuits from a runway 1.7 NM out, the airport sets up alone as the avionics are on again, and the fuel stays", () =>
   circuits(null));
 
 // Without a route, the airport alone sets up at the start and again in the
-// turnaround, both by the same line on the MFD: each is a set-up of its own,
-// by its number, on the page at its own time.
+// turnaround, as the avionics are on again, both by the same line on the
+// MFD: each is a set-up of its own, by its number, on the page at its own
+// time.
 for (const avionics of ["G1000", "G3000"]) {
   test(
     "with a " +
@@ -112,8 +118,9 @@ for (const avionics of ["G1000", "G3000"]) {
         await pilot.taxiTo(EDAA);
         await pilot.park();
         await pilot.shutDown(90);
+        await pilot.powerAgain();
 
-        efb.setup.told(setAt("00:23"));
+        efb.setup.told(setAt("00:25"));
       }),
   );
 }

@@ -282,6 +282,11 @@
   // The avionics count as off again on the page after this long without
   // power: a starter pulls their bus down for seconds. See SetupSteps.
   const AVIONICS_OFF_MS = 10000;
+  // Turned on again where the cockpit set-up waits for the next flight,
+  // see CockpitSetup.waitsForNext, the page shows their start at once, for
+  // this long at most, as the set-up tells of it only some polls later, a
+  // route plugin's by way of SkyDemonConnect.
+  const SETUP_BACK_MS = 15000;
   // Too little fuel at the destination: less than for RESERVE_MIN minutes
   // on top of the unusable fuel, see lowFuel. Told once it was so for
   // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle

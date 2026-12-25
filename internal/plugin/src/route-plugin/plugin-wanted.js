@@ -48,6 +48,7 @@
       const away = flew === false && positionKnown() && !nearStart(route);
       this.dropSetup(away);
       if (away) {
+        this.setup.nextCame();
         this.setUpAirport(
           this.flight,
           "your newest route starts " + startNm(route) + " NM away",

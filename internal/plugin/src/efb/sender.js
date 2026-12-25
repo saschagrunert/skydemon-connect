@@ -603,6 +603,7 @@
                   this.planLog.look(d, this.planText(), this.tracker, now)
               : undefined,
           );
+          this.setup.lookPower(this.tracker.blocks);
           // Taken off after a long stand on blocks with the engines
           // running: the next flight, whose route is decided anew.
           if (this.tracker.heldRestarts !== this.heldSeen) {
@@ -997,11 +998,14 @@
      * What the set-up that steps wait for sets up, as far as the page
      * knows: the newest route with the facilities looked up for it, or,
      * of the airport alone, what the app's own waits with; null for a
-     * route plugin's, or without a route just then.
+     * route plugin's, or before it does, or without a route just then.
      * @param {StepsShown} steps
      * @returns {SetupFor | null}
      */
     setupNext(steps) {
+      if (steps.back) {
+        return null;
+      }
       if (steps.airport) {
         const w = this.setup.waiting;
         if (w && airportOnly(w.route)) {
@@ -1038,7 +1042,7 @@
      */
     alsoComing(next, steps) {
       if (!next) {
-        return steps.airport ? "The QNH and the COM radios" : "";
+        return steps.airport || steps.back ? "The QNH and the COM radios" : "";
       }
       const r = next.route;
       const also = [];
@@ -1935,7 +1939,11 @@
       }
       const steps = this.steps.get();
       if (
-        (steps && !steps.airport && !steps.away && !steps.again) ||
+        (steps &&
+          !steps.airport &&
+          !steps.back &&
+          !steps.away &&
+          !steps.again) ||
         this.loadsYet()
       ) {
         const not = steps ? steps.noLoads : this.noLoads(route);
@@ -2030,7 +2038,9 @@
      * Shows what a cockpit set-up does, see setupState: the route
      * plugin's, after its avionics' name, while it loads the routes, else
      * the app's own: until it set up, see CockpitSetup.done, and what it
-     * is yet to do after that, see CockpitSetup.pending.
+     * is yet to do after that, see CockpitSetup.pending. One that waits
+     * for the next flight says what to do as the avionics are now: off,
+     * they are only to be turned on.
      */
     showSetupState() {
       let text = "";
@@ -2049,6 +2059,9 @@
         text = this.setup.pending();
       } else {
         text = this.setup.state;
+      }
+      if (text.includes(SETUP_NEXT_TEXT) && this.setupSteps.offFor(0)) {
+        text = text.replace(SETUP_NEXT_TOGGLE, "turn the avionics on");
       }
       if (text !== this.setupState.get()) {
         this.setupState.set(text);
@@ -2077,7 +2090,8 @@
       if (this.away) {
         this.setupSteps.restart();
       } else if (inFlight()) {
-        this.setupSteps.lookPower();
+        const g = this.tracker.blocks.ground;
+        this.setupSteps.lookPower(!!g && g.turned);
         // Not one that starts where the flight flown began, which no
         // turnaround sets up, but the airport alone.
         const newest = this.route;

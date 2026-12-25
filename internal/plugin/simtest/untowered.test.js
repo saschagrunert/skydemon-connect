@@ -66,7 +66,9 @@ for (const avionics of ["G1000", null]) {
             await pilot.taxi(40);
             await pilot.park();
             await pilot.shutDown();
-            // The airport alone, as a VFR departure.
+            // The airport alone, as a VFR departure, for the next flight.
+            holds([122.8, 122.9, 119.275, 118.325]);
+            await pilot.powerAgain();
             holds([122.9, 125.1, 118.325, 121.5]);
           }),
       ),

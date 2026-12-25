@@ -354,13 +354,15 @@
 
     /**
      * Looks at the aircraft for its block times, see Blocks.lookNow, in
-     * a flight. A takeoff after a long stand on blocks with the engines
-     * running is so told between two polls, and decided with the next
-     * answer that tells, see liftPending.
+     * a flight, and at the avionics' power after a landing, see
+     * CockpitSetup.lookPower. A takeoff after a long stand on blocks with
+     * the engines running is so told between two polls, and decided with
+     * the next answer that tells, see liftPending.
      */
     lookBlocks() {
       if (inFlight()) {
         this.blocks.lookNow();
+        this.setup.lookPower(this.blocks);
       }
     }
 

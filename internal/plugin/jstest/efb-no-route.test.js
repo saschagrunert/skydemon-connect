@@ -35,6 +35,7 @@ const {
   TURN_ROUTE,
   efbLandedAtEnd,
   efbTurnAround,
+  efbAvionicsAgain,
   efbFlyAlong,
   NAV_FACILITIES,
   NAV_ROUTE,
@@ -780,7 +781,12 @@ function comActives(all) {
   );
 }
 
-test("Sender: in a turnaround where the newest route doesn't start, the airport where the aircraft stands sets up without a route, once", async () => {
+// What the set-up says after a landing without a next route, see
+// CockpitSetup.waitsForNext.
+const WAITS_NEXT =
+  "Cockpit set-up waits for the next flight\nSave its route in SkyDemon, or turn the avionics off and on";
+
+test("Sender: in a turnaround where the newest route doesn't start, the airport where the aircraft stands sets up without a route once the avionics are on again, once", async () => {
   const box = {
     route: LEVEL_ROUTE,
     facilities: [NAV_FACILITIES[0], EDBB_TOWER],
@@ -799,11 +805,20 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   await efbTurnAround(t);
   // LEVEL_ROUTE starts at EDAA: no route for the next flight.
   assert.equal(t.s.counts(t.s.route), false);
+  // Nothing as the engine stops: what the pilot tuned stays, and so does
+  // the altimeter.
+  await poll(t.s);
+  assert.deepEqual(t.all, []);
+  assert.equal(t.s.setupState.get(), WAITS_NEXT);
+  assert.deepEqual(saying(t.logged.log, "nothing set after"), [
+    "[SkyDemonConnect] cockpit set-up: nothing set after the landing, your newest route starts 39 NM away; waits for a route from here, or the avionics on again",
+  ]);
+  await efbAvionicsAgain(t, box);
   assert.deepEqual(t.keys, [3500]);
   assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDBB, without a route: after the landing, parked with the engine stopped",
+    "For EDBB, without a route: after the landing, the avionics on again",
   );
   assert.equal(
     t.s.status.get(),
@@ -814,8 +829,7 @@ test("Sender: in a turnaround where the newest route doesn't start, the airport 
   assert.equal(t.s.noRoute.get(), "");
   assert.equal(t.s.shows(t.s.route), true);
   // Once a turnaround.
-  await poll(t.s);
-  await poll(t.s);
+  await efbAvionicsAgain(t, box);
   assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
   // Taken off again: a flight without a route, named by EDBB.
   await efbFlyAlong(t, [8.2, 8.5]);
@@ -860,13 +874,17 @@ test("Sender: at the destination of the route just flown, the airport sets up as
   await poll(t.s);
   assert.deepEqual(plain(t.s.setup.legFrom), [{ lat: 50, lon: 7.005 }]);
   assert.equal(t.s.counts(t.s.route), false);
+  // Why not yet, in the log: how far away the route flown starts, as the
+  // route plugin says it. That it starts where the aircraft took off is
+  // why back at its departure, where it still counts.
+  assert.deepEqual(
+    saying(t.logged.log, "nothing set after").map((l) =>
+      l.replace(/.*the landing, (.*); waits.*/, "$1"),
+    ),
+    ["your newest route starts 39 NM away"],
+  );
+  await efbAvionicsAgain(t, box);
   assert.equal(t.s.setup.setupRoute.id, "airport:EDBB");
-  // Why, in the log: how far away the route flown starts, as the route
-  // plugin says it. That it starts where the aircraft took off is why
-  // back at its departure, where it still counts.
-  assert.deepEqual(saying(t.logged.log, ", without a route: your newest"), [
-    "[SkyDemonConnect] cockpit set-up for EDBB, without a route: your newest route starts 39 NM away",
-  ]);
 });
 
 /**
@@ -909,7 +927,7 @@ async function circuitsBack(t, liftOff = 7.005, aloft = () => {}) {
   await efbTurnAround(t);
 }
 
-test("Sender: a flight without a route, back at its departure, sets up the airport there once in the turnaround, as anywhere", async () => {
+test("Sender: a flight without a route, back at its departure, sets up the airport there once in the turnaround, as the avionics are on again, as anywhere", async () => {
   // The newest route starting elsewhere, or none saved since it was
   // deleted in flight.
   for (const deleted of [false, true]) {
@@ -922,22 +940,25 @@ test("Sender: a flight without a route, back at its departure, sets up the airpo
       noRouteWith(box);
     }
     await circuitsBack(t);
+    await poll(t.s);
+    assert.deepEqual(t.all, []);
+    assert.equal(t.s.setupState.get(), WAITS_NEXT);
     // Once.
-    await poll(t.s);
-    await poll(t.s);
+    await efbAvionicsAgain(t, box);
+    await efbAvionicsAgain(t, box);
     assert.deepEqual(comActives(t.all), [
       ["K:COM2_RADIO_SET_HZ", 123130000],
       ["K:COM_RADIO_SET_HZ", 121855000],
     ]);
     assert.equal(
       t.s.setupLines.get()[0],
-      "For EDAA, without a route: after the landing, parked with the engine stopped",
+      "For EDAA, without a route: after the landing, the avionics on again",
     );
     assert.doesNotMatch(t.s.setupState.get(), /took off/);
   }
 });
 
-test("Sender: back at the departure of the route just flown, a circuit that still counts, the airport there sets up alone in the turnaround, once; a tap sets up the route", async () => {
+test("Sender: back at the departure of the route just flown, a circuit that still counts, the airport there sets up alone in the turnaround, once, as the avionics are on again; a tap sets up the route", async () => {
   // A circuit from EDAA back to EDAA, by INN.
   const circuit = Object.assign({}, NAV_ROUTE, {
     id: "circ",
@@ -953,6 +974,17 @@ test("Sender: back at the departure of the route just flown, a circuit that stil
   await poll(t.s);
   assert.equal(t.s.setupFlew(), false);
   assert.equal(t.s.counts(t.s.route), true);
+  assert.deepEqual(t.all, []);
+  assert.equal(t.s.setupState.get(), WAITS_NEXT);
+  assert.equal(
+    saying(
+      t.logged.log,
+      "nothing set after the landing, your newest route starts where the aircraft took off; ",
+    ).length,
+    1,
+  );
+  await efbAvionicsAgain(t, box);
+  await efbAvionicsAgain(t, box);
   assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
   assert.deepEqual(comActives(t.all), [
     ["K:COM2_RADIO_SET_HZ", 123130000],
@@ -960,12 +992,7 @@ test("Sender: back at the departure of the route just flown, a circuit that stil
   ]);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDAA, without a route: after the landing, parked with the engine stopped",
-  );
-  assert.ok(
-    t.logged.log.includes(
-      "[SkyDemonConnect] cockpit set-up for EDAA, without a route: your newest route starts where the aircraft took off",
-    ),
+    "For EDAA, without a route: after the landing, the avionics on again",
   );
   // A tap: the circuit itself, after the airport.
   t.s.sendNewest();
@@ -973,7 +1000,7 @@ test("Sender: back at the departure of the route just flown, a circuit that stil
   assert.equal(t.s.setup.setupRoute.id, "circ");
 });
 
-test("Sender: back at the departure of the route just flown, lifted off 1.7 NM from its start, as at a large airport, the airport sets up alone, the route's fuel and payload not loaded again", async () => {
+test("Sender: back at the departure of the route just flown, lifted off 1.7 NM from its start, as at a large airport, the airport sets up alone as the avionics are on again, the route's fuel and payload not loaded again", async () => {
   const circuit = Object.assign({}, NAV_ROUTE, {
     id: "circ",
     points: [NAV_ROUTE.points[0], NAV_ROUTE.points[1], NAV_ROUTE.points[0]],
@@ -991,7 +1018,8 @@ test("Sender: back at the departure of the route just flown, lifted off 1.7 NM f
     t.values["FUEL TANK RIGHT MAIN QUANTITY"] = 7;
   });
   await poll(t.s);
-  await poll(t.s);
+  assert.deepEqual(comActives(t.all), []);
+  await efbAvionicsAgain(t, box);
   assert.equal(t.s.setupFlew(), false);
   assert.deepEqual(plain(t.s.setup.legFrom), [{ lat: 50, lon: 7.044 }]);
   assert.equal(t.s.counts(t.s.route), true);
@@ -999,7 +1027,7 @@ test("Sender: back at the departure of the route just flown, lifted off 1.7 NM f
   assert.equal(t.s.setup.setupRoute.id, "airport:EDAA");
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDAA, without a route: after the landing, parked with the engine stopped",
+    "For EDAA, without a route: after the landing, the avionics on again",
   );
   assert.equal(box.sent.length, 1);
   assert.equal(t.values["FUEL TANK LEFT MAIN QUANTITY"], 7);
@@ -1051,6 +1079,9 @@ test("Sender: the set-up's state after a landing is the turnaround's, not hidden
   await poll(t.s);
   assert.equal(t.s.setupFlew(), false);
   assert.equal(t.s.setup.done, false);
+  assert.equal(t.s.setup.state, WAITS_NEXT);
+  await efbAvionicsAgain(t, box);
+  assert.equal(t.s.setup.done, false);
   assert.match(
     t.s.setup.state,
     /^Cockpit not set up: no airport where the aircraft stands\nWithout a route: /,
@@ -1079,19 +1110,22 @@ test("Sender: a turnaround is decided with the first answer that tells, not one 
     });
   await efbTurnAround(t);
   await poll(t.s);
-  // Nothing decided nor set up yet.
+  // Nothing decided yet, nor said.
   assert.deepEqual(comActives(t.all), []);
+  assert.equal(t.s.setupState.get(), "");
   assert.doesNotMatch(t.s.status.get(), /No route for this flight/);
   // The route flown comes: no route for the next flight, which starts
-  // at EDBB, set up for it.
+  // at EDBB, set up for it as the avionics are on again.
   delete box.fetch;
   await poll(t.s);
   assert.equal(t.s.counts(t.s.route), false);
   assert.equal(t.s.status.get(), noRoute(39));
+  assert.equal(t.s.setupState.get(), WAITS_NEXT);
+  await efbAvionicsAgain(t, box);
   assert.deepEqual(comActives(t.all), EDBB_ACTIVES);
   assert.equal(
     t.s.setupLines.get()[0],
-    "For EDBB, without a route: after the landing, parked with the engine stopped",
+    "For EDBB, without a route: after the landing, the avionics on again",
   );
 });
 
@@ -1608,6 +1642,7 @@ test("Sender: after a landing, a move on the ground is a start: the route from w
   await poll(t.s);
   // EDBB, where the route flown doesn't start, alone.
   assert.match(t.s.status.get(), /^EDAA-EDBB flown\. /);
+  await efbAvionicsAgain(t, box);
   assert.match(t.s.setupLines.get()[0], /^For EDBB, without a route: /);
   // Back to EDAA, e.g. with MSFS's airport selection.
   const logged = t.logged.log.length;
