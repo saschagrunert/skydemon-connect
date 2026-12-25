@@ -40,6 +40,8 @@ export interface State {
   example: boolean;
   /** Whether this browser keeps aircraft: false once it refused one. */
   keeps: boolean;
+  /** Whether the names of towns couldn't be loaded, see Listing.towns. */
+  townless: boolean;
 }
 
 /** What the pilot did with a flight. */
@@ -76,6 +78,8 @@ export interface Notice {
   more: string;
   /** Beside "Close". */
   ways: Way[];
+  /** Says it anew once points have other names, where that changes it. */
+  anew?(): Notice | null;
 }
 
 export interface Way {
@@ -231,6 +235,7 @@ export interface Source {
 
 /** What became of files opened, see Session.open. */
 export interface FilesOpened {
+  /** Also those that only name points, which aren't open after that. */
   opened: Opened[];
   /**
    * The versions of them that were open before, whose place they took, by
@@ -247,6 +252,8 @@ export interface FilesOpened {
    * are, or may still come.
    */
   nameless: unknown;
+  /** Whether this browser keeps the names of points, see Opened.names. */
+  keepsNames: boolean;
   /** What the pilot had open and kept before, and has now. */
   before: Listing;
   list: Listing;

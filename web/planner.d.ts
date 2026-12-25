@@ -63,9 +63,11 @@ export interface Calls {
    * Opens a file, bytes in: a SkyDemon route (.flightplan), a SkyDemon
    * aircraft (.aircraft) or a SimBrief plan saved as a file (JSON or XML),
    * told apart by the content, not by the name. The same content twice is
-   * one file, and so is a SimBrief plan asked for again. Problems: empty,
-   * too-large, not-skydemon, damaged, no-route, and simbriefAnswer's of a
-   * saved answer.
+   * one file, and so is a SimBrief plan asked for again. A file that only
+   * names points, SkyDemon's .gpx, .fpl and .gfp of a route and its user
+   * waypoints, isn't open after it, see Opened.names. Problems: empty,
+   * too-large, not-skydemon, damaged, no-route, no-names, and
+   * simbriefAnswer's of a saved answer.
    */
   open: { arg: OpenArg; answer: Opened };
   /** Closes a file, and with it its flights. Problem: gone. */
@@ -87,6 +89,17 @@ export interface Calls {
   restore: { arg: RestoreArg; answer: Kept };
   /** Forgets a kept aircraft: the page removes its bytes. Problem: gone. */
   forget: { arg: AircraftArg; answer: Listing };
+  /**
+   * The names of points known, of the files that name some and of the idents
+   * of SimBrief plans, for the page to store: some hundred, the newest, and
+   * the pilot's own waypoints.
+   */
+  names: { arg: None; answer: Names };
+  /**
+   * Knows these names, as names gave them, instead of all others: after
+   * loading, and none for the example.
+   */
+  remember: { arg: Names; answer: Listing };
   /**
    * The flight as picked as a file for SkyDemon, bytes out. As opened,
    * with nothing picked, it is the pilot's file byte for byte, and so it is
@@ -225,6 +238,42 @@ export interface AircraftPageArg {
    * open one of the aircraft's registration or type, or none.
    */
   file: string;
+  /**
+   * Flight.id of the flight the pilot plans, "" for none, and its picks:
+   * without a SimBrief plan its aircraft is compared at its altitude and
+   * power, another at usual ones.
+   */
+  flight: string;
+  picks: PartialPicks;
+}
+
+/** The names of points the page keeps, the oldest first. */
+export interface Names {
+  names: NamedPoint[];
+}
+
+/** A point with a name. */
+export interface NamedPoint {
+  /** Its position, in degrees. */
+  lat: number;
+  lon: number;
+  /**
+   * Its code or ident, "" without. One without a name too is of SkyDemon's
+   * .gpx, which has none for it.
+   */
+  ident: string;
+  /** Its name in full, "" without. */
+  name: string;
+  /** What it is, "" where the file doesn't say. */
+  kind: PointKind | "";
+  /**
+   * What the name is of: a file SkyDemon exported, another program's GPX,
+   * whose own waypoints are of the kind "User waypoint", the pilot's own
+   * waypoints in SkyDemon, or a SimBrief plan.
+   */
+  from: "gpx" | "fpl" | "gfp" | "other" | "own" | "simbrief";
+  /** Whether ident is one of a fix that SimBrief knows it by. */
+  fix: boolean;
 }
 
 /** What a flight can be flown otherwise by. */
@@ -262,6 +311,8 @@ export interface Problem {
    * - "not-skydemon": no SkyDemon route or aircraft and no SimBrief plan.
    * - "damaged": of one of these, but it can't be read, see detail.
    * - "no-route": a SkyDemon file without a route of two points.
+   * - "no-names": a file that only could name points and names none, see
+   *   detail, which goes on after "it has".
    * - "gone": no such file, flight, trip or aircraft: ask list again.
    * - "changed": the file for SkyDemon read back wasn't as picked, so
    *   there is none: save the route in SkyDemon again and open it anew.
@@ -282,6 +333,7 @@ export interface Problem {
     | "not-skydemon"
     | "damaged"
     | "no-route"
+    | "no-names"
     | "gone"
     | "changed"
     | "simbrief-user"
@@ -324,8 +376,9 @@ export interface Listing {
   /** The aircraft of the open files and the kept ones, each once. */
   aircraft: Aircraft[];
   /**
-   * Whether a route has a town, and the names of towns aren't read yet:
-   * then load them for the call towns, once the drawing stands.
+   * Whether a route has a town without a name, and the names of towns
+   * aren't read yet: then load them for the call towns, once the drawing
+   * stands.
    */
   towns: boolean;
 }
@@ -342,16 +395,36 @@ export interface Opened {
    * one is in its place: open it once more under another name to have both.
    */
   replaced: string | null;
+  /** What it did where it only names points, null for any other file. */
+  names: Named | null;
   /** Everything open now, with this file. */
   list: Listing;
+}
+
+/**
+ * What a file that names points did: file is not in Listing.files then, and
+ * names has what to store.
+ */
+export interface Named {
+  /** How many points it names. */
+  points: number;
+  /**
+   * Route.id of each route open now that goes over one of its points
+   * between start and end, or, direct, from one to another, also where it
+   * has no name for that, and of a SimBrief plan, which has its own.
+   */
+  routes: string[];
 }
 
 export interface OpenFile {
   id: string;
   /** As opened, e.g. "EDKB-EDFE.flightplan"; SimBrief's answer has "". */
   name: string;
-  /** What it is: a SkyDemon route or aircraft, or a SimBrief plan. */
-  kind: "route" | "aircraft" | "simbrief";
+  /**
+   * What it is: a SkyDemon route or aircraft, a SimBrief plan, or one with
+   * only the names of points.
+   */
+  kind: "route" | "aircraft" | "simbrief" | "names";
   /** Flight.id of each of its routes, in its order, none for an aircraft. */
   flights: string[];
   /** Aircraft.id of the aircraft it holds, null without. */
@@ -452,8 +525,11 @@ export interface Route {
   via: string | null;
   /** Its length. */
   nm: number;
-  rules: "VFR" | "IFR";
-  /** The off-block time, null without. */
+  rules: "VFR" | "IFR" | "VFR + IFR";
+  /**
+   * When it is to depart, null without: the takeoff of a SkyDemon route,
+   * the off-block time of a SimBrief plan.
+   */
   offBlocks: number | null;
   /** SimBrief's own figures of its plan, null for SkyDemon's routes. */
   simbrief: SimBriefFigures | null;
@@ -741,11 +817,11 @@ export interface Totals {
 /** A point, and the leg to it. */
 export interface PlanPoint {
   /**
-   * What to call it: an airport's code, a SimBrief plan's ident, a town's
-   * name, else a short text of what is known, "Start", "End" or its
-   * number, from 1 for the first between them, as SkyDemon's files name no
-   * points. The first and the last are Flight.from and Flight.to where
-   * these are coded.
+   * What to call it: an airport's code, an ident, a town's name or one of
+   * SkyDemon's own, else a short text of what is known, "Start", "End" or
+   * its number, from 1 for the first between them, as SkyDemon's routes
+   * have no names of points. The first and the last are Flight.from and
+   * Flight.to where these are coded.
    */
   id: string;
   /** Whether id is a real code, ident or name, rather than such a text. */
@@ -753,6 +829,16 @@ export interface PlanPoint {
   kind: PointKind;
   /** In full, e.g. "Bonn-Hangelar", "" where not known. */
   name: string;
+  /**
+   * The nearest town or village of a point that isn't coded, "" for none
+   * near, or before the towns are read.
+   */
+  near: string;
+  /**
+   * Whether SkyDemon's .gpx was opened and has no name for it either: then
+   * there is none to get.
+   */
+  nameless: boolean;
   /** The leg to it, null for the start. */
   leg: Leg | null;
   /**

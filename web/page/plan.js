@@ -36,7 +36,7 @@ import {
   openSaved,
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
-import { legAt, legsTable, markLeg } from "./legs.js";
+import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
 import { classes, dot, fileInput, link, nb } from "./parts.js";
 import {
   aircraftOf,
@@ -297,6 +297,12 @@ class PlanPage {
         routeClose(app, flight, plan),
       ),
       legsTable(app, flight, plan, (nm) => this.#drawing?.probe(nm)),
+      lacksNames(app, flight, plan) &&
+        h(
+          "p",
+          { class: "fine" },
+          "SkyDemon's .flightplan has no names for its waypoints. Export the route as GPX in SkyDemon too, and open that here.",
+        ),
     );
     fill(this.side, this.#sideParts());
   }
@@ -419,6 +425,7 @@ class PlanPage {
     }
     fitTitle(this.head);
     fitFlights(this.head);
+    fitNames(this.legs);
     followDrawing(this.draw, this.limits);
     keepBlocksWhole(this.app, this.element);
   }
@@ -467,9 +474,9 @@ function breaking({ title, from, to }) {
 }
 
 /**
- * E.g. "74 NM, VFR, off blocks 14:00Z, via GIESN", and what SimBrief itself
- * has for a plan of its own. A line has room for the first of it at least:
- * the drawing names the route, too.
+ * E.g. "74 NM, VFR, takeoff 14:00Z, via GIESN", and what SimBrief itself has
+ * for a plan of its own, whose time is the one off blocks. A line has room for
+ * the first of it at least: the drawing names the route, too.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -480,11 +487,12 @@ function factsWords(app, flight, plan) {
   const { from, to } = flight;
   const route = routeOf(flight, plan);
   const own = simbriefFigures(flight, plan);
+  const start = isOfSimBrief(flight, plan) ? "off blocks" : "takeoff";
   return [
     distance(plan.flown.dist),
     `, ${route.rules}`,
     route.offBlocks !== null &&
-      `, off blocks ${zuluOfDay(route.offBlocks, Date.now())}`,
+      `, ${start} ${zuluOfDay(route.offBlocks, Date.now())}`,
     plan.changed.includes("route") &&
       `, ${viaWords(pickedName(app, flight, plan, "route"))}`,
     from.name &&
@@ -713,7 +721,7 @@ function changeSheet(app) {
         "p",
         { class: "lead" },
         app.room.touch
-          ? "It is the only one here. To compare it with another, share a route with that one from SkyDemon, and open it here."
+          ? "It is the only one here. To compare it with another, share that one or a route of it from SkyDemon, and open it here."
           : `It is the only one here. To compare it with another, open that one's file from ${AIRCRAFT_FOLDER}.`,
       ),
       craft &&
@@ -786,7 +794,7 @@ function nameBeside({ state }, flight, plan, id, name) {
 
 /**
  * Which aircraft is missing, and where the pilot finds it: on a PC in its
- * file, on a tablet in any route SkyDemon shares.
+ * file, on a tablet by sharing it or any route of it.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -800,7 +808,7 @@ function needWords({ room }, flight, plan) {
       craft || "The aircraft",
       " has no cruise speed and burn in SkyDemon. Fill them in there, then ",
       room.touch
-        ? "share the route again and open it here."
+        ? "share the route or the aircraft again, and open it here."
         : `open its file from ${AIRCRAFT_FOLDER}.`,
     ];
   }
@@ -813,7 +821,7 @@ function needWords({ room }, flight, plan) {
     who,
     " For time, fuel and weight, ",
     room.touch
-      ? `share any route of ${craft ? "this" : "your"} aircraft from SkyDemon, and open it here.`
+      ? `share ${craft ? "this" : "your"} aircraft or a route of it from SkyDemon, and open it here.`
       : `open ${craft ? "its" : "your aircraft's"} file from ${AIRCRAFT_FOLDER}.`,
   ];
 }
@@ -851,6 +859,22 @@ function routeClose(app, flight, plan) {
     link("close-route", "Close this route", () => closeRoute(app, route))
   );
 }
+
+/**
+ * Whether a route of the pilot's from SkyDemon has waypoints without a name
+ * that its .gpx may have: not where that was opened and has none either.
+ * Airfields come from the places the page loads.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+const lacksNames = ({ state }, flight, plan) =>
+  !state.example &&
+  !isOfSimBrief(flight, plan) &&
+  unnamed(state, plan.points).some(
+    ({ kind, nameless }) => kind !== "Aerodrome" && !nameless,
+  );
 
 /**
  * What the figures don't have in them, and what nobody has checked.

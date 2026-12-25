@@ -30,6 +30,11 @@ type opened struct {
 	Craft *craft
 	// SimBrief is the SimBrief plan it is, nil for SkyDemon's files.
 	SimBrief *simbrief.Plan
+	// Mixed are the numbers of its routes that SkyDemon has as VFR and IFR,
+	// which flightplan has as IFR.
+	Mixed []int
+	// Names are those it has of points, nil for any other file.
+	Names *knownNames
 }
 
 // planned is a route of an open file.
@@ -49,6 +54,8 @@ type planned struct {
 	Craft *craft
 	// Notes are what to tell of how it was read and matched.
 	Notes []told
+	// names are those of its points once pointsOf made them.
+	names []pointName
 }
 
 // told is a note of how a route was read and matched.

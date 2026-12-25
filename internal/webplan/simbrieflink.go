@@ -10,7 +10,6 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
-	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
@@ -159,9 +158,10 @@ func asPlanned(plan *forms.Plan, own *simbrief.Plan, known bool) {
 // codesOf are the codes SimBrief knows the points of r by, r being from a
 // pick of the route from, and after them its first alternate's, as
 // forms.Draft takes them. A SimBrief plan has SimBrief's own; SkyDemon's
-// files have none, so its airfields and radio aids are looked up. Its other
-// points go by their coordinates, as a reporting point's name is nothing
-// SimBrief would know.
+// files have none, so its airfields and radio aids are looked up, and its
+// fixes for IFR are those of names kept, see fixAt. Its other points go by
+// their coordinates, as a reporting point's name is nothing SimBrief would
+// know, or worse, another point's.
 func (p *Planner) codesOf(from *planned, r *flightplan.Route) []string {
 	codes := make([]string, 0, len(r.Points)+1)
 
@@ -178,11 +178,12 @@ func (p *Planner) codesOf(from *planned, r *flightplan.Route) []string {
 	}
 
 	for i := range r.Points {
-		codes = append(codes, p.codeOf(&r.Points[i]))
+		// As SkyDemon has it, which r may have as an airfield, see linkOf.
+		codes = append(codes, p.codeOf(&from.Route.Points[i], r.Points[i].Aerodrome))
 	}
 
 	if len(r.Alternates) > 0 {
-		codes = append(codes, p.codeOf(&r.Alternates[0]))
+		codes = append(codes, p.codeOf(&r.Alternates[0], r.Alternates[0].Aerodrome))
 	}
 
 	return codes
@@ -191,20 +192,32 @@ func (p *Planner) codesOf(from *planned, r *flightplan.Route) []string {
 // icaoCode matches an ICAO code: SimBrief knows no airfield by another one.
 var icaoCode = regexp.MustCompile(`^[A-Z]{4}$`)
 
-// codeOf is the code of an airfield or a radio aid of SkyDemon's, "" for
+// codeOf is the code of an airfield, a radio aid or a fix of SkyDemon's, or of
+// the airfield beside a point that is taken for it, asField. It is "" for
 // another point, or one not known, also for a field of a code that is its
-// country's own, e.g. a glider site's.
-func (p *Planner) codeOf(point *flightplan.Point) string {
-	var known *place
+// country's own, e.g. a glider site's, and one that SkyDemon's own files have
+// another code for than the places read: these have another field then.
+func (p *Planner) codeOf(point *flightplan.Point, asField bool) string {
+	kind := pointKind(point)
 
-	switch {
-	case point.Aerodrome:
-		known = p.places.at(point.Lat, point.Lon, PointAerodrome)
-	case point.Is(route.TypeRadioAid):
-		known = p.places.at(point.Lat, point.Lon, PointRadioAid)
+	if asField {
+		kind = PointAerodrome
+	} else if fix := p.fixAt(point); fix != "" {
+		return fix
 	}
 
-	if known == nil || point.Aerodrome && !icaoCode.MatchString(known.Code) {
+	known := p.places.at(point.Lat, point.Lon, kind)
+
+	switch {
+	case known == nil, !isPlace(kind),
+		kind == PointAerodrome && !icaoCode.MatchString(known.Code):
+		return ""
+	case kind != pointKind(point):
+		// What SkyDemon's files have is of the point itself.
+		return known.Code
+	}
+
+	if one := p.exported(point, kind); one != nil && one.Ident != known.Code {
 		return ""
 	}
 

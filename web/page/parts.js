@@ -107,15 +107,15 @@ export const fileInput = (name, label, flight) =>
  *
  * @param {string} name
  * @param {string} text
- * @param {{ main?: boolean, flight?: string }} [options] as button's and
- *   fileInput's
+ * @param {{ main?: boolean, label?: string, flight?: string }} [options] as
+ *   button's and fileInput's
  */
-export const fileButton = (name, text, { main, flight } = {}) =>
+export const fileButton = (name, text, { main, label, flight } = {}) =>
   h(
     "div",
     { class: classes("btn file", main && "main") },
     h("span", { "aria-hidden": "true" }, text),
-    fileInput(name, text, flight),
+    fileInput(name, label ?? text, flight),
   );
 
 /**

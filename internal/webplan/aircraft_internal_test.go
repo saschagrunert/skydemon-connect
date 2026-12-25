@@ -1,6 +1,7 @@
 package webplan
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"strconv"
@@ -313,6 +314,94 @@ func TestAircraftPageAlone(t *testing.T) {
 	}
 }
 
+// Without a plan an aircraft is compared at the altitude and the power of the
+// flight picked, where that flies it, else as without a flight.
+func TestAircraftPageFlown(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile, With: []string{
+		`Level="4500"`, `Level="5000"`, `CruiseProfile="65 %"`, `CruiseProfile="75 %"`,
+	}}, opening{Name: exampleC172, With: nil})
+	id := p.flights[0].Head.ID
+	da40, c172 := craftNamed(t, p, "D-EXXX").Head.ID, craftNamed(t, p, "D-EYYY").Head.ID
+
+	for _, tc := range []struct {
+		why  string
+		arg  AircraftPageArg
+		want string
+	}{
+		{
+			"as planned",
+			AircraftPageArg{Aircraft: da40, Flight: id},
+			"cruise@5000 | 124 kt, true, at 75 % burn@5000 | 19.7 L/h climb@5000 | 10 min, 5 L",
+		},
+		{
+			"as picked",
+			AircraftPageArg{
+				Aircraft: da40, Flight: id, Picks: Picks{Altitude: "8000", Power: "55 %"},
+			},
+			"cruise@8000 | 113 kt, true, at 55 % burn@8000 | 13.8 L/h climb@8000 | 18 min, 8.8 L",
+		},
+		{
+			"another aircraft",
+			AircraftPageArg{Aircraft: c172, Flight: id},
+			"cruise@4500 | 110 kt, true, at 65 % burn@4500 | 29 L/h climb@4500 | 7 min, 5.1 L",
+		},
+		{
+			"another aircraft, picked",
+			AircraftPageArg{Aircraft: c172, Flight: id, Picks: Picks{Aircraft: c172, Altitude: "6000"}},
+			"cruise@6000 | 119 kt, true, at 75 % burn@6000 | 33.5 L/h climb@6000 | 10 min, 7.3 L",
+		},
+		{
+			"no flight",
+			AircraftPageArg{Aircraft: da40},
+			"cruise@4500 | 115 kt, true, at 65 % burn@4500 | 16.7 L/h climb@4500 | 9 min, 4.4 L",
+		},
+	} {
+		got, err := p.aircraft(tc.arg)
+		if err != nil {
+			t.Errorf("%s: %v", tc.why, err)
+
+			continue
+		}
+
+		var rows []string
+
+		for _, row := range got.Rows {
+			if row.LevelFt != nil {
+				values := row.SkyDemon
+				if row.What == WhatBurn {
+					values = values[:1]
+				}
+
+				rows = append(
+					rows,
+					fmt.Sprintf("%s@%d | %s", row.What, *row.LevelFt, valuesText(values)),
+				)
+			}
+		}
+
+		if text := strings.Join(rows, " "); text != tc.want {
+			t.Errorf("%s:\n%s\nwant\n%s", tc.why, text, tc.want)
+		}
+	}
+
+	_, err := p.aircraft(AircraftPageArg{Aircraft: da40, Flight: "gone"})
+	if got := problemOf(err); err == nil || got.Code != ProblemGone {
+		t.Errorf("a flight not open: %v", err)
+	}
+
+	// The plan's altitude stands before the flight's.
+	openAnswer(t, p)
+
+	got, err := p.aircraft(
+		AircraftPageArg{Aircraft: da40, Flight: id, Picks: Picks{Altitude: "8000"}},
+	)
+	if err != nil || !strings.Contains(rowsText(got.Rows), "cruise@4500") {
+		t.Errorf("with a plan, %v:\n%s", err, rowsText(got.Rows))
+	}
+}
+
 // An aircraft is compared with the newest plan of its registration, else
 // with the newest of its type, or with the one asked for.
 func TestAircraftPagePlan(t *testing.T) {
@@ -331,10 +420,10 @@ func TestAircraftPagePlan(t *testing.T) {
 		arg  AircraftPageArg
 		want *opened
 	}{
-		{"its registration", AircraftPageArg{da40, ""}, own},
-		{"neither", AircraftPageArg{c172, ""}, nil},
-		{"asked for", AircraftPageArg{c172, older.Head.ID}, older},
-		{"no aircraft", AircraftPageArg{"", ""}, newer},
+		{"its registration", AircraftPageArg{Aircraft: da40, File: ""}, own},
+		{"neither", AircraftPageArg{Aircraft: c172, File: ""}, nil},
+		{"asked for", AircraftPageArg{Aircraft: c172, File: older.Head.ID}, older},
+		{"no aircraft", AircraftPageArg{Aircraft: "", File: ""}, newer},
 	} {
 		got, err := p.aircraft(tc.arg)
 		if err != nil {
@@ -350,13 +439,13 @@ func TestAircraftPagePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := p.aircraft(AircraftPageArg{da40, ""})
+	got, err := p.aircraft(AircraftPageArg{Aircraft: da40, File: ""})
 	if err != nil || fileOfPage(&got) != newer.Head.ID {
 		t.Errorf("its type: with %q, %v", fileOfPage(&got), err)
 	}
 
 	for _, arg := range []AircraftPageArg{
-		{"a", ""}, {da40, own.Head.ID}, {"", p.files[0].Head.ID},
+		{Aircraft: "a"}, {Aircraft: da40, File: own.Head.ID}, {File: p.files[0].Head.ID},
 	} {
 		_, err := p.aircraft(arg)
 		if got := problemOf(err); err == nil || got.Code != ProblemGone {
@@ -364,7 +453,7 @@ func TestAircraftPagePlan(t *testing.T) {
 		}
 	}
 
-	_, err = New("").aircraft(AircraftPageArg{"", ""})
+	_, err = New("").aircraft(AircraftPageArg{Aircraft: "", File: ""})
 	if got := problemOf(err); err == nil || got.Code != ProblemGone {
 		t.Errorf("with nothing open: %v", err)
 	}

@@ -101,6 +101,7 @@ func (f *opened) routes(all []*craft) []*planned {
 	for i := range f.Parsed {
 		r := &planned{
 			Head: Route{}, File: f, Data: f.Data, Route: &f.Parsed[i], Craft: f.Craft, Notes: nil,
+			names: nil,
 		}
 		if r.Craft == nil {
 			r.Craft = hangar(all).craft(r.Route.AircraftFile)
@@ -155,7 +156,7 @@ func (f *opened) simbriefRoutes(crafts []*craft) []*planned {
 
 	r := &planned{
 		Head: Route{}, File: f, Data: made.Data, Route: made.Route, Craft: made.Craft,
-		Notes: made.Notes,
+		Notes: made.Notes, names: nil,
 	}
 
 	r.Head = r.head()
@@ -195,8 +196,11 @@ func (r *planned) head() Route {
 		},
 	}
 
-	if r.Route.VFR {
+	switch {
+	case r.Route.VFR:
 		out.Rules = RulesVFR
+	case slices.Contains(r.File.Mixed, r.Route.Number):
+		out.Rules = RulesMixed
 	}
 
 	if at := r.Route.Departure; !at.IsZero() {
@@ -460,26 +464,56 @@ func (a *Airfield) code(code string) {
 
 // airfield is what the page is told of a point that is a route's start, its
 // end or its alternate: the airfield there, also of a point that is none
-// itself, e.g. a radio aid beside it.
+// itself, e.g. a radio aid beside it. An airfield has the code and the name of
+// SkyDemon's own files where there are any, see exported.
 func (p *Planner) airfield(point *flightplan.Point) Airfield {
+	known := p.places.at(point.Lat, point.Lon, PointAerodrome)
+	one := p.fieldNamed(point, known)
+
+	if known != nil && one != nil && one.Ident != known.Code && !known.isAt(point) {
+		// It is the next one, so its elevation isn't this one's.
+		known = nil
+	}
+
 	out := Airfield{
 		ID:          flightplan.Position(point.Lat, point.Lon),
 		Coded:       false,
 		Name:        "",
 		ElevationFt: nil,
 	}
-
-	if known := p.places.at(point.Lat, point.Lon, PointAerodrome); known != nil {
+	if known != nil {
 		out.ID, out.Coded, out.Name = known.Code, true, known.Name
 		out.ElevationFt = known.ElevationFt
+	}
+
+	switch {
+	case one == nil:
+	case one.Ident != "":
+		out.ID, out.Coded = one.Ident, true
+		out.Name = p.called(point, PointAerodrome, one).Name
+	default:
+		// The places read have none there.
+		out.Name = one.Name
 	}
 
 	return out
 }
 
-// maxVia is how long the ident of a fix is, as of a point with a name: a
-// longer one is a position.
-const maxVia = 5
+// fieldNamed is what the files of names have for an airfield, nil for nothing
+// and for any other point: another program's only where the places read have
+// none, known.
+func (p *Planner) fieldNamed(point *flightplan.Point, known *place) *NamedPoint {
+	if !point.Aerodrome {
+		return nil
+	}
+
+	one := p.exported(point, PointAerodrome)
+	if one == nil && known == nil {
+		one = p.other(point, PointAerodrome)
+	}
+
+	return one
+}
 
 // via notes in the heads of f's routes what tells each from the others, see
 // Route.Via.

@@ -366,7 +366,7 @@ func TestSimBriefCodes(t *testing.T) {
 		"":     {Lat: 41, Lon: 9, Aerodrome: true, Type: route.TypeAerodrome},
 		"COL":  {Lat: 42, Lon: 9, Type: route.TypeRadioAid},
 	} {
-		if got := p.codeOf(&point); got != want {
+		if got := p.codeOf(&point, point.Aerodrome); got != want {
 			t.Errorf("%v: %q, want %q", point.Lat, got, want)
 		}
 	}

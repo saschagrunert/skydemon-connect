@@ -1,3 +1,5 @@
+//go:build !js
+
 package userwaypoints
 
 import (
@@ -370,5 +372,5 @@ func readFile(path string) ([]Waypoint, error) {
 
 	defer func() { _ = f.Close() }()
 
-	return parse(f)
+	return Parse(f)
 }

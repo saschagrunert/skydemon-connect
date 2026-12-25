@@ -63,6 +63,7 @@ const state = {
   done: 0,
   example: false,
   keeps: true,
+  townless: false,
 };
 
 const session = new Session({
@@ -81,6 +82,11 @@ const session = new Session({
   nameless: (error) =>
     unpressed(() => {
       state.notice ??= app.nameless(error);
+      app.draw();
+    }),
+  townless: () =>
+    unpressed(() => {
+      state.townless = true;
       app.draw();
     }),
 });
@@ -186,6 +192,7 @@ const app = {
 
   take(list) {
     app.relist(list);
+    state.notice = state.notice?.anew?.() ?? state.notice;
     app.draw();
   },
 

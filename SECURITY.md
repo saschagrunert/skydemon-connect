@@ -656,11 +656,13 @@ ask it for anything.
   could neither run a script nor load anything from elsewhere. The page
   uses no code of others but Go's.
 - **What it keeps.** The aircraft you opened, in the browser's IndexedDB;
-  your SimBrief user and what is open, in its sessionStorage, until the
-  tab is closed; and that user in its localStorage, too, while **Remember
-  it on this device** is ticked, as it is at first; all of it
-  unencrypted. A browser keeps these per site, not per folder: the other
-  pages on `saschagrunert.de`, the repository owner's, could read them.
+  the names and positions of the waypoints in the files and SimBrief plans
+  you opened, in its localStorage; your SimBrief user and what is open, in
+  its sessionStorage, until the tab is closed; and that user in its
+  localStorage, too, while **Remember it on this device** is ticked, as it
+  is at first; all of it unencrypted. A browser keeps these per site, not
+  per folder: the other pages on `saschagrunert.de`, the repository
+  owner's, could read them.
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:

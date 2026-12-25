@@ -1,7 +1,8 @@
 // Package userwaypoints names the pilot's own user waypoints in a
 // SkyDemon route: the route file has their positions only, but SkyDemon
-// keeps their names in GPX files in its Waypoints folder, which this
-// reads.
+// keeps their names in GPX files in its Waypoints folder, which a Namer
+// reads. The planner's page has no such folder: it takes a file the pilot
+// opens, see Parse and Name, and none of the Namer.
 package userwaypoints
 
 import (
@@ -67,10 +68,10 @@ type wpt struct {
 	Identifier string `xml:"extensions>identifier"`
 }
 
-// parse reads the user waypoints of a GPX file from r, at most maxFile
+// Parse reads the user waypoints of a GPX file from r, at most maxFile
 // bytes of it. A waypoint without a valid position is left out, the
 // others kept.
-func parse(r io.Reader) ([]Waypoint, error) {
+func Parse(r io.Reader) ([]Waypoint, error) {
 	b, err := fileio.ReadAtMost(r, maxFile)
 	if errors.Is(err, fileio.ErrTooBig) {
 		return nil, errTooBig
@@ -114,6 +115,21 @@ func decode(b []byte) (gpx, error) {
 	}
 
 	return doc, nil
+}
+
+// Name is the name of p, a point of a route, by the waypoint of list it
+// is: by the Namer's rules, empty for a point that is none.
+func Name(list []Waypoint, p *route.Point) route.Name {
+	if !isUserWaypoint(p) {
+		return route.Name{}
+	}
+
+	i, metres := nearest(list, p.Lat, p.Lon)
+	if i < 0 || metres > matchM {
+		return route.Name{}
+	}
+
+	return nameOf(&list[i])
 }
 
 // nameOf is w's name for the avionics: the name in full, made one line of

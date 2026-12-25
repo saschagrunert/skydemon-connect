@@ -4,14 +4,21 @@
  * shows no aircraft of theirs, nor theirs one of the example's.
  */
 
-/** @import { Listing, Opened, Problem } from "../planner.d.ts" */
+/** @import { Listing, NamedPoint, Opened, Problem } from "../planner.d.ts" */
 /** @import { FilesOpened, Source } from "./types.d.ts" */
 /** @import { StoredFile } from "./store.js" */
 
 import { LoadError, load, loadUngzipped } from "./load.js";
 import { after, breather, drawn } from "./pace.js";
 import { CallError, Planner, startPlanner } from "./planner.js";
-import { filesKeptInTab, keepFilesInTab, storedAircraft } from "./store.js";
+import {
+  filesKeptInTab,
+  keepFilesInTab,
+  keepNames,
+  keepsNames,
+  keptNames,
+  storedAircraft,
+} from "./store.js";
 
 /** The example's files, in the order opened: its flight's route first. */
 const EXAMPLE = [
@@ -38,6 +45,9 @@ const PATIENCE = 1500;
  */
 const MOST = 8 * 2 ** 20;
 
+/** The kinds of files that have names of points, see OpenFile.kind. */
+const BRINGS_NAMES = new Set(["names", "simbrief"]);
+
 /**
  * What a session tells the page by itself, not as an answer.
  *
@@ -47,6 +57,7 @@ const MOST = 8 * 2 ** 20;
  *   files, or they for the example: nothing on the page is open any more
  * @property {(error: unknown) => void} nameless the names of places can't
  *   be loaded
+ * @property {() => void} townless those of towns can't be loaded
  */
 
 export class Session {
@@ -62,6 +73,8 @@ export class Session {
    * example is open in their place, for own to open them again.
    */
   #contents = /** @type {Map<string, StoredFile>} */ (new Map());
+  /** The names of points as kept last, null until they are read. */
+  #names = /** @type {NamedPoint[] | null} */ (null);
   /** The names the kept aircraft are stored under, by Aircraft.id. */
   #stored = /** @type {Map<string, string>} */ (new Map());
   /** The contents of the example's files, null until they are asked for. */
@@ -129,7 +142,12 @@ export class Session {
     return this.#inTurn(async () => {
       const planner = await this.started;
       await this.#waitForNames();
+      const wasOwn = this.isOwn;
       await this.#own(planner);
+      if (wasOwn) {
+        // Another tab may have kept more names since, or forgotten all.
+        this.#recall(planner);
+      }
       const before = planner.ask("list", {});
       /** @type {Opened[]} */
       const opened = [];
@@ -137,11 +155,16 @@ export class Session {
       const replaced = [];
       /** @type {FilesOpened["wrong"]} */
       const wrong = [];
+      /** @type {Map<Opened, StoredFile>} */
+      const named = new Map();
       const breathe = breather();
       for (const source of sources) {
         const { name } = source;
         const one = await openOne(planner, source);
-        if (one.answer) {
+        if (one.answer?.names) {
+          opened.push(one.answer);
+          named.set(one.answer, { name, bytes: one.bytes });
+        } else if (one.answer) {
           opened.push(one.answer);
           const before = this.#put(one.answer, { name, bytes: one.bytes });
           if (before) {
@@ -152,11 +175,45 @@ export class Session {
         }
         await breathe(() => step(opened.length + wrong.length));
       }
+      if (sources.length > 1) {
+        // The routes the names are for may have been opened after them.
+        for (const [answer, { name, bytes }] of named) {
+          Object.assign(answer, planner.ask("open", { name }, bytes));
+        }
+      }
       this.#keep();
-      const nameless = this.#named ? null : this.#nameless;
-      const list = planner.ask("list", {});
-      return { opened, replaced, wrong, nameless, before, list };
+      if (opened.some(({ file }) => BRINGS_NAMES.has(file.kind))) {
+        this.#names = planner.ask("names", {}).names;
+        keepNames(this.#names);
+      }
+      return {
+        opened,
+        replaced,
+        wrong,
+        nameless: this.#named ? null : this.#nameless,
+        keepsNames: keepsNames(),
+        before,
+        list: planner.ask("list", {}),
+      };
     });
+  }
+
+  /**
+   * Has the Go part know the names of points kept on this device, as far as
+   * this version of the page can read them, or this tab's where the browser
+   * doesn't keep them.
+   *
+   * @param {Planner} planner
+   */
+  #recall(planner) {
+    if (this.#names === null || keepsNames()) {
+      this.#names = keptNames();
+    }
+    try {
+      planner.ask("remember", { names: this.#names });
+    } catch {
+      this.#names = [];
+    }
   }
 
   /**
@@ -335,7 +392,8 @@ export class Session {
         }
       });
     } catch (error) {
-      // Otherwise the towns keep their numbers without a word.
+      // The towns keep their numbers, without a word of why.
+      this.told.townless();
       if (error instanceof LoadError && error.why === "gone") {
         this.told.nameless(error);
       }
@@ -404,6 +462,7 @@ export class Session {
     if (this.#whose !== "own") {
       const stored = await storedAircraft();
       this.#clear(planner);
+      this.#recall(planner);
       for (const { name, bytes } of stored) {
         this.#restore(planner, name, bytes);
       }
@@ -440,8 +499,9 @@ export class Session {
         planner.ask("forget", { aircraft: id });
       }
     }
-    // The example's names of places are its own.
+    // The example's names of places are its own, and it needs no others.
     planner.ask("airports", {}, NO_AIRPORTS);
+    planner.ask("remember", { names: [] });
     this.#named = false;
     this.#stored.clear();
     if (this.#whose) {

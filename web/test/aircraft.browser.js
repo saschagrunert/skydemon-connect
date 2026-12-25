@@ -65,8 +65,18 @@ browserTest(
     await tap(other, "forget");
     await tap(other, "forget-no");
     await tap(other, "forget");
+    // It says so only once it is gone: a reload would have it back.
+    await other.evaluate(() => {
+      const { prototype } = globalThis.IDBObjectStore;
+      const { delete: remove } = prototype;
+      prototype.delete = function (key) {
+        globalThis.said = document.querySelector("#main h1").textContent;
+        return remove.call(this, key);
+      };
+    });
     await tap(other, "forget-yes");
     await says(other, "No aircraft yet");
+    assert.match(await other.evaluate(() => globalThis.said), /DA40D/);
     await other.reload();
     await says(other, "No aircraft yet");
   },
