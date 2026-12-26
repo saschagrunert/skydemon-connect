@@ -13,10 +13,9 @@ import { checkAir } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
 import { carryOver, flightBefore, isGone } from "./page/carry.js";
 import {
-  hand,
   onRoomChange,
   room,
-  shares,
+  save,
   unpressed,
   watchPresses,
 } from "./page/device.js";
@@ -266,8 +265,7 @@ const app = {
 
   storedName: (id) => session.storedName(id),
   setStored: (id, name) => session.setStored(id, name),
-  hand,
-  shares,
+  save,
   sheet: openSheet,
   sheetOpen,
   closeSheet,

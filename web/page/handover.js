@@ -23,7 +23,6 @@ import {
   fileButton,
   forms,
   heard,
-  link,
   nb,
   roomy,
   tick,
@@ -32,7 +31,6 @@ import {
   craftName,
   craftOf,
   departureOf,
-  flightOf,
   isCounted,
   pickedName,
   picksOf,
@@ -136,9 +134,14 @@ function toSimBrief(app, flight, plan, missing) {
   const { big } = app.room;
   const quiet = isCounted(plan) && newInFile(plan).length > 0;
   const more = quiet ? newFile(app, flight, plan) : null;
+  const { simbrief } = app.flightState(flight.id);
+  // A big screen says it below the buttons. What was done last leads on.
+  const saved = !big && quiet ? savedAs(app, flight, plan) : null;
+  const file = saved && saved.at > (simbrief?.at ?? 0) && fileSaid(app, saved);
   const to = simbriefLink(app, flight, plan);
   if (to === null) {
     return [
+      file,
       h(
         "div",
         { class: "done" },
@@ -149,14 +152,13 @@ function toSimBrief(app, flight, plan, missing) {
     ];
   }
 
-  const { simbrief } = app.flightState(flight.id);
   if (simbrief && isDone(app, flight, plan)) {
     return [
+      file,
       said(
         "Opened in SimBrief",
         simbrief.at,
-        whatNext(app, flight, plan, to),
-        null,
+        !file && whatNext(app, flight, plan, to),
         again(app, flight, plan, to),
       ),
       missing,
@@ -184,6 +186,7 @@ function toSimBrief(app, flight, plan, missing) {
     ? aboutFlight(app, flight, plan, to)
     : { small: big && "the route and its altitude" };
   return [
+    file,
     missing,
     button(
       "to-simbrief",
@@ -234,7 +237,6 @@ const opens = (app, flight, plan) => (/** @type {Event} */ event) => {
     event.currentTarget.setAttribute("href", to.url);
   }
   app.flightState(flight.id).simbrief = {
-    how: "opened",
     at: Date.now(),
     picks: picksOf(plan),
     name: "",
@@ -354,31 +356,13 @@ function whatNext(app, flight, plan, to) {
  */
 function toSkyDemon(app, flight, plan, missing) {
   const { big } = app.room;
-  const canShare = app.shares("a.flightplan");
-  const hand = (/** @type {"shared" | "saved"} */ how) => () =>
-    handFile(app, flight, plan, how);
-  const saveToo = big
-    ? link("save-file", "Save the file instead", hand("saved"))
-    : !missing &&
-      button("save-file", "Save file", hand("saved"), {
-        label: "Save file instead",
-      });
-
+  const save = () => saveFile(app, flight, plan);
   const { skydemon } = app.flightState(flight.id);
   if (skydemon && isDone(app, flight, plan)) {
     return [
       fileSaid(app, skydemon),
       missing,
-      canShare
-        ? [
-            button(
-              "to-skydemon",
-              big ? "Open in SkyDemon again" : "Once more",
-              hand("shared"),
-            ),
-            saveToo,
-          ]
-        : button("save-file", "Save again", hand("saved")),
+      button("save-file", "Save again", save),
     ];
   }
   const options = {
@@ -397,15 +381,9 @@ function toSkyDemon(app, flight, plan, missing) {
               ),
         }),
   };
-  return [
-    missing,
-    canShare
-      ? [button("to-skydemon", openIn(), hand("shared"), options), saveToo]
-      : button("save-file", saveFor(), hand("saved"), options),
-  ];
+  return [missing, button("save-file", saveFor(), save, options)];
 }
 
-const openIn = () => forms("Open in SkyDemon", across("SkyDemon"));
 const saveFor = () =>
   forms("Save for SkyDemon", heard("Save file", "Save file for SkyDemon"));
 
@@ -418,37 +396,32 @@ const saveFor = () =>
  * @param {Plan} plan
  */
 function newFile(app, flight, plan) {
-  const how = app.shares("a.flightplan") ? "shared" : "saved";
-  const act = () => handFile(app, flight, plan, how);
-  const { skydemon } = app.flightState(flight.id);
+  const save = () => saveFile(app, flight, plan);
+  const saved = savedAs(app, flight, plan);
   const names = newInFile(plan).map((question) =>
     cut(pickedName(app, flight, plan, question)),
   );
-  if (skydemon && samePicks(skydemon.picks, picksOf(plan))) {
-    const file = bare(skydemon.name);
-    // A phone doesn't show where it went, and it has to be tapped there.
-    const isThere = !app.room.big && app.room.touch && skydemon.how === "saved";
+  if (saved) {
+    const file = bare(saved.name);
     const name = app.room.big
-      ? skydemon.name
-      : isThere
-        ? "tap it in Downloads"
-        : isShort(file)
-          ? file
-          : `with ${listed(names)}`;
-    const time = zulu(skydemon.at);
+      ? saved.name
+      : isShort(file)
+        ? file
+        : `with ${listed(names)}`;
+    const time = zulu(saved.at);
     return button(
       "new-file",
-      [tick(), DID[skydemon.how], forms([" ", h("b", null, time)], "")],
-      act,
+      [tick(), "Saved", forms([" ", h("b", null, time)], "")],
+      save,
       {
         class: "quiet",
-        small: forms(name, isThere ? [roomy("in "), "Downloads"] : time),
-        label: `${DID[skydemon.how]}: ${skydemon.name}. Once more`,
+        small: forms(name, time),
+        label: `Saved: ${saved.name}. Once more`,
       },
     );
   }
   const asNew = ", as a new file";
-  return button("new-file", how === "shared" ? openIn() : saveFor(), act, {
+  return button("new-file", saveFor(), save, {
     class: "quiet",
     small: forms(
       [
@@ -462,15 +435,25 @@ function newFile(app, flight, plan) {
 }
 
 /**
- * Makes the file for SkyDemon and hands it over. All of it in the tap, as
- * a browser opens its share sheet for nothing else.
+ * The file saved of the flight as picked, null for none.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
- * @param {"shared" | "saved"} how
  */
-function handFile(app, flight, plan, how) {
+export function savedAs(app, flight, plan) {
+  const { skydemon } = app.flightState(flight.id);
+  return skydemon && samePicks(skydemon.picks, picksOf(plan)) ? skydemon : null;
+}
+
+/**
+ * Makes the file for SkyDemon and saves it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function saveFile(app, flight, plan) {
   const picks = picksOf(plan);
   /** @type {{ answer: SkyDemonFile, bytes: Uint8Array } | undefined} */
   let made;
@@ -489,18 +472,14 @@ function handFile(app, flight, plan, how) {
     return;
   }
   const { answer, bytes } = made;
-  void app.hand(answer.name, bytes, how).then((done) => {
-    if (done && flightOf(app.state.list, flight.id)) {
-      app.flightState(flight.id).skydemon = {
-        how: done,
-        at: Date.now(),
-        picks,
-        name: answer.name,
-        whole: answer.wholeAircraft,
-      };
-      showDone(app, done === "shared" ? "to-skydemon" : "save-file");
-    }
-  });
+  app.save(answer.name, bytes);
+  app.flightState(flight.id).skydemon = {
+    at: Date.now(),
+    picks,
+    name: answer.name,
+    whole: answer.wholeAircraft,
+  };
+  showDone(app, "save-file");
 }
 
 /**
@@ -525,53 +504,46 @@ function notMade(error) {
 }
 
 /**
- * Where the file handed over is now.
+ * What was saved, and how it gets into SkyDemon.
  *
  * @param {App} app
  * @param {Done} done
  */
-function fileSaid(app, { how, at, name, whole }) {
-  const saved = how === "saved";
-  const { big, touch } = app.room;
-  const isTold = saved && touch && !big;
-  return said(
-    DID[how],
-    at,
-    [
-      h(
-        "span",
-        { class: "long" },
-        saved ? `${openSaved(app)}: ` : "In SkyDemon it is called ",
-      ),
-      h("span", { class: "called" }, bare(name)),
-      isTold && ", with SkyDemon",
-      !whole &&
-        `. Without aircraft, fuel and people: set them ${isTold ? "there" : "in SkyDemon"}.`,
-    ],
-    saved
-      ? touch
-        ? "Open it in Downloads:"
-        : "In SkyDemon, open"
-      : "In SkyDemon:",
-  );
+const fileSaid = (app, { at, name, whole }) =>
+  said("Saved", at, [
+    openSaved(app, h("span", { class: "called" }, bare(name))),
+    !whole && ". Without aircraft, fuel and people: set them in SkyDemon.",
+  ]);
+
+/**
+ * How a file that was saved gets into SkyDemon: a tablet or phone has no
+ * folder in SkyDemon to open it from, and on an iPhone or iPad a tap alone
+ * doesn't open it there.
+ *
+ * @param {App} app
+ * @param {Child} [file] what it is called
+ * @returns {Child[]}
+ */
+export function openSaved(app, file = "it") {
+  if (!app.room.touch) {
+    return ["In SkyDemon, open ", file, " from Downloads"];
+  }
+  return [
+    `${whereSaved(app)}, tap `,
+    file,
+    app.room.apple
+      ? ", then the share icon, and choose SkyDemon"
+      : " to open it in SkyDemon",
+  ];
 }
 
 /**
- * How a file that was saved gets into SkyDemon: a tablet opens it with the
- * app that is chosen for it.
+ * Where a tablet or phone has what was saved, to begin a sentence.
  *
  * @param {App} app
  */
-export const openSaved = ({ room }) =>
-  room.touch
-    ? "Tap it in Downloads and choose SkyDemon"
-    : "In SkyDemon, open it from Downloads";
-
-const DID = /** @type {Record<Done["how"], string>} */ ({
-  opened: "Opened",
-  shared: "Shared",
-  saved: "Saved",
-});
+export const whereSaved = ({ room }) =>
+  room.apple && !room.safari ? "Where it was saved" : "In Downloads";
 
 /** @param {string} name a file's, without its ending as SkyDemon has it */
 const bare = (name) => name.replace(/\.flightplan$/, "");
@@ -584,11 +556,9 @@ const bare = (name) => name.replace(/\.flightplan$/, "");
  * @param {string} text
  * @param {number} at
  * @param {Child} next
- * @param {string | null} [mid] what leads to next beside the text, but on a
- *   big screen
  * @param {Child} [way]
  */
-const said = (text, at, next, mid = null, way = null) =>
+const said = (text, at, next, way = null) =>
   h(
     "div",
     { class: "done", role: "status" },
@@ -597,10 +567,9 @@ const said = (text, at, next, mid = null, way = null) =>
       null,
       tick(),
       h("span", null, text, " ", h("b", null, zulu(at))),
-      mid && h("span", { class: "mid" }, mid),
       way,
     ),
-    h("p", { class: "next" }, next),
+    next && h("p", { class: "next" }, next),
   );
 
 /**

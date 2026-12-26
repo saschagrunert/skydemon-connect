@@ -206,12 +206,15 @@ as right as they are. It is no replacement for the aircraft's own handbook.
   the highest where no leg is at the route's own, else that one altitude
   for all of the route, and no departure in the past: where that isn't as
   you planned, the page says what SimBrief gets.
-- **Open in SkyDemon** on a tablet or phone hands SkyDemon the route with
-  what you picked, and **Save for SkyDemon** saves it as a file. It is a
-  new one: your own file stays as it is.
+- **Save for SkyDemon** saves the route with what you picked as a file. It
+  is a new one: your own file stays as it is. On a PC, open it from
+  Downloads in SkyDemon. On an iPhone or iPad, tap it in Downloads, then the
+  share icon, and choose SkyDemon: Safari's Downloads are in the app Files,
+  another browser may save it elsewhere. On an Android tablet or phone, tap
+  it in Downloads.
 
 Where a phone has both ways side by side, they are called **To SimBrief**
-and **To SkyDemon** or **Save file**.
+and **Save file**.
 
 ## Aircraft
 

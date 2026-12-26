@@ -91,7 +91,6 @@ export interface FlightState {
 
 /** A hand-over, for the button's place to say it. */
 export interface Done {
-  how: "opened" | "shared" | "saved";
   at: number;
   /** What was picked then: with other picks it is a hand-over still to do. */
   picks: PartialPicks;
@@ -143,6 +142,10 @@ export interface Room {
   readonly roomy: boolean;
   /** Whether a finger points: then it is "tap", not "click". */
   readonly touch: boolean;
+  /** Whether that is on an iPhone or iPad. */
+  readonly apple: boolean;
+  /** Whether it is in Safari there. */
+  readonly safari: boolean;
 }
 
 /** A page as its module makes it, for app.js to show. */
@@ -249,22 +252,8 @@ export interface App {
   /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */
   storedName(id: string): string;
   setStored(id: string, name: string): void;
-  /**
-   * Hands a file over, in a tap only: to the share sheet, or by a download,
-   * also where the browser said it could share it and then doesn't. It
-   * returns how it went, "" for not at all: the pilot closed the sheet, or
-   * it is still open of a tap before.
-   */
-  hand(
-    name: string,
-    bytes: Uint8Array,
-    how: "shared" | "saved",
-  ): Promise<"shared" | "saved" | "">;
-  /**
-   * Whether this device has a share sheet that takes a file of the name,
-   * and a finger for it: only then "Open in SkyDemon" is offered.
-   */
-  shares(name: string): boolean;
+  /** Saves a file to the browser's downloads. */
+  save(name: string, bytes: Uint8Array): void;
 
   /**
    * Opens a sheet over the page, or shows it anew: make is called again

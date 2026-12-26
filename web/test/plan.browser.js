@@ -1119,8 +1119,10 @@ browserTest(
     const whole = await savedBy(page, () => save.click());
     assert.match(whole.text, /<Aircraft /);
     const done = page.locator(".done");
-    await done.getByText("In SkyDemon, open it from Downloads:").waitFor();
-    assert.doesNotMatch(await textOf(done), /[Ww]ithout/);
+    assert.match(
+      await textOf(done),
+      /In SkyDemon, open EDKB-EDFE.* from Downloads$/,
+    );
   },
 );
 
@@ -1154,53 +1156,40 @@ browserTest(
 );
 
 browserTest(
-  "a device that shares files hands a SimBrief plan to SkyDemon that way",
+  "a phone says how a saved file gets into SkyDemon",
   { ...PHONE, answer },
   async ({ page, url }) => {
-    await page.addInitScript(() => {
-      navigator.canShare = () => true;
-      navigator.share = async ({ files: [file] }) => {
-        globalThis.shared = file.name;
-      };
-    });
-    await page.goto(url);
-    // With its aircraft here, so that no button asks for that one.
-    await open(page, DA40);
-    await page.locator(".air-head").waitFor();
-    await tap(page, "import");
-    await importAs(page, "pilot");
-    await goTo(page, "plan");
-    await tap(page, "to-skydemon");
-    await page.getByText(/^Shared.*\d\d:\d\dZ/).waitFor();
-    assert.match(
-      await page.evaluate(() => globalThis.shared),
-      /^EDKB-EDFE.*\.flightplan$/,
-    );
-    const { text } = await savedBy(page, () => tap(page, "save-file"));
-    assert.match(text, /<PrimaryRoute /);
-  },
-);
-
-browserTest(
-  "a phone that shares no files says how a saved one gets into SkyDemon",
-  { ...PHONE, answer },
-  async ({ page, url }) => {
-    await page.addInitScript(() => {
-      navigator.canShare = () => false;
-    });
+    // As Playwright's WebKit is Safari, and its Chromium none of Apple's.
+    const isSafari = page.context().browser().browserType().name() === "webkit";
+    const then = isSafari
+      ? ", then the share icon, and choose SkyDemon"
+      : " to open it in SkyDemon";
+    const done = page.locator(".bar .done");
+    const next = done.locator(".next");
     await fly(page, url, THERE);
     await row(page, "6,500 ft").click();
+    const { name } = await savedBy(page, () => tap(page, "new-file"));
+    const file = name.replace(".flightplan", "");
+    const words = `In Downloads, tap ${file}${then}`;
+    assert.equal(await textOf(next), words);
+
+    // What was done last leads on, and the other stays said.
+    await holdLinks(page);
+    await act(page, "to-simbrief").click();
+    await act(page, "import").waitFor();
+    assert.match(await textOf(next), /^Check altitude, /);
     await savedBy(page, () => tap(page, "new-file"));
-    await act(page, "new-file")
-      .getByText(/^in Downloads$/)
-      .waitFor();
+    assert.equal(await textOf(next), words);
+    assert.equal(await done.count(), 2);
+    await done.getByText("Opened in SimBrief").waitFor();
 
     await tap(page, "another");
     await tap(page, "import");
     await importAs(page, "pilot");
     await savedBy(page, () => tap(page, "save-file"));
-    await page.locator(".done").getByText("Open it in Downloads:").waitFor();
-    assert.match(await textOf(page.locator(".done .next")), /, with SkyDemon$/);
+    const said = await textOf(next);
+    assert.ok(said.startsWith("In Downloads, tap ") && said.endsWith(then));
+    assert.equal(await act(page, "save-file").count(), 1);
     // Its name can be copied, other than the words of a button for files.
     const selects = await page
       .locator(".done .called")
@@ -1209,44 +1198,62 @@ browserTest(
   },
 );
 
-browserTest(
-  "a tap more while a file is shared does nothing, a share refused saves it",
-  PHONE,
-  async ({ page, url }) => {
-    await page.addInitScript(() => {
-      navigator.canShare = () => true;
-      globalThis.shares = [];
-      navigator.share = () =>
-        new Promise((resolve, reject) => {
-          if (globalThis.shares.length > 0 && !globalThis.refuse) {
-            reject(new DOMException("", "InvalidStateError"));
-            return;
-          }
-          globalThis.shares.push(resolve);
-          if (globalThis.refuse) {
-            reject(new DOMException("", "NotAllowedError"));
-          }
-        });
-    });
-    let saved = 0;
-    page.on("download", () => saved++);
-    await fly(page, url, THERE);
-    await row(page, "6,500 ft").click();
-    const send = act(page, "new-file");
-    await send.click();
-    await send.click();
-    await settled(page);
-    assert.equal(await page.evaluate(() => globalThis.shares.length), 1);
-    assert.equal(await send.getByText("Shared").count(), 0);
-    await page.evaluate(() => globalThis.shares[0]());
-    await send.getByText(/^Shared \d\d:\d\dZ$/).waitFor();
-    assert.equal(saved, 0);
-
-    await page.evaluate(() => (globalThis.refuse = true));
-    await savedBy(page, () => send.click());
-    await send.getByText(/^Saved \d\d:\d\dZ$/).waitFor();
-  },
-);
+// What each says of itself, with a finger on it.
+const ON_IPHONE = "(iPhone; CPU iPhone OS 18_7 like Mac OS X)";
+const AS_PC = "(Macintosh; Intel Mac OS X 10_15_7)";
+const WEBKIT = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+const SHARED = "tap it, then the share icon, and choose SkyDemon.";
+const IN_SAFARI = `In Downloads, ${SHARED}`;
+const ELSEWHERE = `Where it was saved, ${SHARED}`;
+for (const [name, agent, words] of [
+  [
+    "Safari on an iPhone",
+    `${ON_IPHONE} ${WEBKIT} Version/26.1 Mobile/15E148 Safari/604.1`,
+    IN_SAFARI,
+  ],
+  [
+    "Safari on an iPad",
+    `${AS_PC} ${WEBKIT} Version/18.1 Safari/605.1.15`,
+    IN_SAFARI,
+  ],
+  [
+    "Chrome on an iPhone",
+    `${ON_IPHONE} ${WEBKIT} CriOS/140.0 Mobile/15E148 Safari/604.1`,
+    ELSEWHERE,
+  ],
+  [
+    "Chrome on an iPad that asks for a PC's page",
+    `${AS_PC} ${WEBKIT} CriOS/140 Version/11.1.1 Safari/605.1.15`,
+    ELSEWHERE,
+  ],
+  [
+    "the page on an iPhone's Home Screen",
+    `${ON_IPHONE} ${WEBKIT} Mobile/15E148`,
+    ELSEWHERE,
+  ],
+  [
+    "Chrome on Android",
+    "(Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+    "In Downloads, tap it to open it in SkyDemon.",
+  ],
+]) {
+  browserTest(
+    `${name} says where a saved file is only as far as it is certain`,
+    {
+      ...PHONE,
+      viewport: { width: 1180, height: 820 },
+      userAgent: `Mozilla/5.0 ${agent}`,
+      only: "chromium",
+    },
+    async ({ page, url }) => {
+      await fly(page, url, THERE);
+      await row(page, "6,500 ft").click();
+      await savedBy(page, () => tap(page, "new-file"));
+      const said = await textOf(page.locator(".slot"));
+      assert.ok(said.startsWith(words), said);
+    },
+  );
+}
 
 browserTest(
   "a long name takes the smaller letters of the headline",

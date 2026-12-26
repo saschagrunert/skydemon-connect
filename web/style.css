@@ -241,7 +241,6 @@ h1:focus {
    widths below. */
 .mn,
 .far,
-.long,
 .src,
 .sl,
 .nums .unit,
@@ -498,7 +497,7 @@ main {
 }
 
 :root:has(.bar .done) {
-  --bar: 9.5rem;
+  --bar: 12rem;
 }
 
 /* What the bar holds is never below it. */
@@ -600,10 +599,6 @@ main {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.done .mid {
-  color: var(--pale);
 }
 
 .done .next {
@@ -889,11 +884,6 @@ main {
   color: inherit;
   text-underline-offset: 3px;
   white-space: nowrap;
-}
-
-.link.save {
-  justify-content: center;
-  width: 100%;
 }
 
 /* ---- The start page */
@@ -2683,14 +2673,6 @@ noscript p {
     display: none;
   }
 
-  .long {
-    display: inline;
-  }
-
-  .mid {
-    display: none;
-  }
-
   /* The tabs are right above it. */
   .stuck .told {
     margin-top: 12px;
@@ -2975,11 +2957,6 @@ noscript p {
     margin-top: 8px;
   }
 
-  .go .link:not(.again) {
-    justify-content: center;
-    width: 100%;
-  }
-
   /* For two lines, or the three of a departure that is past. */
   .slot {
     min-height: 54px;
@@ -2997,6 +2974,17 @@ noscript p {
      the cards would move down by it. */
   .side .go:not(:has(.btn ~ .btn)) + .slot {
     min-height: 110px;
+  }
+
+  /* And two more for how a saved file is opened. */
+  @media (pointer: coarse) {
+    .slot {
+      min-height: 90px;
+    }
+
+    .side .go:not(:has(.btn ~ .btn)) + .slot {
+      min-height: 146px;
+    }
   }
 
   .cards {

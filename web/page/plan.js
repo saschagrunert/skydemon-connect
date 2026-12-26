@@ -47,6 +47,7 @@ import {
   newInFile,
   openCraft,
   openSaved,
+  savedAs,
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
@@ -61,7 +62,6 @@ import {
   isCounted,
   pickedName,
   routeOf,
-  samePicks,
   picksOf,
   unpick,
 } from "./picks.js";
@@ -448,11 +448,8 @@ class PlanPage {
         h(
           "p",
           { class: "slot" },
-          [
-            afterSaving(app, flight, plan),
-            forSimBrief(app, flight, plan),
-            hint(app, flight, plan),
-          ]
+          afterSaving(app, flight, plan),
+          [forSimBrief(app, flight, plan), hint(app, flight, plan)]
             .filter(Boolean)
             .join(" "),
         ),
@@ -1122,19 +1119,19 @@ const changeWords = (flight, plan) =>
 
 /**
  * What comes next once what is picked was saved beside the way to SimBrief,
- * "" where nothing was.
+ * null where nothing was.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @returns {Child}
  */
 function afterSaving(app, flight, plan) {
-  const { skydemon } = app.flightState(flight.id);
-  const isSaved =
-    skydemon?.how === "saved" && samePicks(skydemon.picks, picksOf(plan));
-  return isSaved && !isOfSimBrief(flight, plan) && newInFile(plan).length > 0
-    ? `${openSaved(app)}.`
-    : "";
+  return savedAs(app, flight, plan) &&
+    !isOfSimBrief(flight, plan) &&
+    newInFile(plan).length > 0
+    ? [openSaved(app), ". "]
+    : null;
 }
 
 /**

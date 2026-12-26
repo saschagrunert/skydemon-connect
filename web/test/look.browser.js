@@ -19,6 +19,7 @@ import {
   PC,
   PHONE,
   PLAN,
+  savedBy,
   settled,
   tap,
   textOf,
@@ -291,7 +292,8 @@ const isStopAtName = (page) =>
   page.evaluate(() => {
     const name = document.querySelector(".bar .done .called");
     const next = name?.nextSibling;
-    if (!next) {
+    // A word behind it may well begin the next line.
+    if (!next || next.data.startsWith(" ")) {
       return true;
     }
     const stop = document.createRange();
@@ -355,8 +357,8 @@ const STATES = {
     await open(page, await planFile());
     await page.locator(".only").waitFor();
   },
-  "that in SkyDemon": async (page, way) => {
-    await tap(page, way);
+  "that in SkyDemon": async (page) => {
+    await tap(page, "save-file");
     await page.locator(".bar .done").waitFor();
   },
   "SimBrief's aircraft": async (page) => {
@@ -387,15 +389,15 @@ const STATES = {
     await page.locator(".chip").getByText("D-EXXX").click();
     await act(page, "to-skydemon").waitFor();
   },
-  "a SimBrief plan": async (page, way) => {
+  "a SimBrief plan": async (page) => {
     await goTo(page, "plan");
     await tap(page, "another");
     await open(page, await planFile());
     await page.locator(".only").waitFor();
-    await act(page, way).waitFor();
+    await act(page, "save-file").waitFor();
   },
-  "that plan in SkyDemon": async (page, way) => {
-    await tap(page, way);
+  "that plan in SkyDemon": async (page) => {
+    await tap(page, "save-file");
     await page.locator(".bar .done").waitFor();
   },
   "a route picked": async (page) => {
@@ -420,60 +422,57 @@ const STATES = {
     await ask(page, "Route");
     await pick(page, "over");
   },
+  "a route with a long name, saved": async (page) => {
+    await ask(page, "Altitude");
+    await pick(page, "6,500");
+    await tap(page, "new-file");
+    await page.locator(".bar .done").waitFor();
+  },
 };
 
-for (const [device, shares, way] of [
-  ["a phone that shares files", true, "to-skydemon"],
-  ["one that saves them", false, "save-file"],
-]) {
-  browserTest(
-    `the tabs and the buttons have one place in the bar of ${device}`,
-    PHONE,
-    async ({ page, url }) => {
-      await page.addInitScript((can) => {
-        navigator.canShare = () => can;
-        navigator.share = async () => {};
-      }, shares);
-      await page.goto(url);
-      await awake(page);
-      const first = new Map();
-      for (const [state, go] of Object.entries(STATES)) {
-        await go(page, way);
-        // It takes no tap at once, see settleTaps.
-        await page.locator("html:not(.settling)").waitFor();
-        for (const width of [320, 360, 380, 384, 390, 430, 720, 820]) {
-          // Low as in a phone's browser, and high.
-          for (const height of width === 390 ? [664, 844] : [664]) {
-            await page.setViewportSize({ width, height });
-            await settled(page);
-            const where = `${state} at ${width} px`;
-            const { halves, widths, end, isClear, cut, ...bar } =
-              await footer(page);
-            first.set(width, first.get(width) ?? bar);
-            assert.deepEqual(bar, first.get(width), where);
-            assert.deepEqual(bar.row, ["0,48"], where);
-            assert.equal(bar.sizes.length, 1, where);
-            assert.equal(bar.height, 64, where);
-            assert.ok(isClear, where);
-            assert.ok(await isStopAtName(page), where);
-            // Two are alike on a phone, and stand at the end on a tablet.
-            const [one = 0, two = one] = widths;
-            assert.ok(width >= 720 || Math.abs(one - two) <= 1, where);
-            assert.ok(width < 720 || halves[0] === halves[1], where);
-            assert.ok(widths.length === 0 || end === (width < 720 ? 16 : 32));
-            // A route's name is the pilot's own, and above the drawing.
-            const isLong = state === "a route with a long name";
-            assert.ok(isLong || cut === 0, `${where}: ${cut} px cut`);
-            const cuts = /^a route (picked|and|with a) /.test(`${state} `);
-            const how = { touch: true, cuts };
-            assert.deepEqual(await faults(page, how), [], where);
-            assert.equal(await covered(page), 0, where);
-          }
+browserTest(
+  "the tabs and the buttons have one place in the bar",
+  PHONE,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await awake(page);
+    const first = new Map();
+    for (const [state, go] of Object.entries(STATES)) {
+      await go(page);
+      // It takes no tap at once, see settleTaps.
+      await page.locator("html:not(.settling)").waitFor();
+      for (const width of [320, 360, 380, 384, 390, 430, 720, 820]) {
+        // Low as in a phone's browser, and high.
+        for (const height of width === 390 ? [664, 844] : [664]) {
+          await page.setViewportSize({ width, height });
+          await settled(page);
+          const where = `${state} at ${width} px`;
+          const { halves, widths, end, isClear, cut, ...bar } =
+            await footer(page);
+          first.set(width, first.get(width) ?? bar);
+          assert.deepEqual(bar, first.get(width), where);
+          assert.deepEqual(bar.row, ["0,48"], where);
+          assert.equal(bar.sizes.length, 1, where);
+          assert.equal(bar.height, 64, where);
+          assert.ok(isClear, where);
+          assert.ok(await isStopAtName(page), where);
+          // Two are alike on a phone, and stand at the end on a tablet.
+          const [one = 0, two = one] = widths;
+          assert.ok(width >= 720 || Math.abs(one - two) <= 1, where);
+          assert.ok(width < 720 || halves[0] === halves[1], where);
+          assert.ok(widths.length === 0 || end === (width < 720 ? 16 : 32));
+          // A route's name is the pilot's own, and above the drawing.
+          const isLong = state.startsWith("a route with a long name");
+          assert.ok(isLong || cut === 0, `${where}: ${cut} px cut`);
+          const cuts = /^a route (picked|and|with a) /.test(`${state} `);
+          const how = { touch: true, cuts };
+          assert.deepEqual(await faults(page, how), [], where);
+          assert.equal(await covered(page), 0, where);
         }
       }
-    },
-  );
-}
+    }
+  },
+);
 
 /** The lines of each button of the bar as they are seen, from above. */
 const words = (page) =>
@@ -506,15 +505,12 @@ browserTest(
   "each of two buttons says what was picked that goes there",
   PHONE,
   async ({ page, url }) => {
-    await page.addInitScript(() => {
-      navigator.canShare = () => true;
-    });
     await plan(page, url);
     const says = async (toSimBrief, toSkyDemon, heard, file) => {
       await settled(page);
       assert.deepEqual(await words(page), [
         ["To SimBrief", toSimBrief],
-        ["To SkyDemon", toSkyDemon],
+        ["Save file", toSkyDemon],
       ]);
       // On a smaller phone, too, whose buttons have fewer words.
       for (const width of [360, 390]) {
@@ -522,7 +518,7 @@ browserTest(
         await assertHeard(
           page,
           `To SimBrief ${heard}`,
-          `To SkyDemon with ${file}, as a new file`,
+          `Save file for SkyDemon with ${file}, as a new file`,
         );
       }
     };
@@ -559,15 +555,12 @@ browserTest(
   "each of two buttons says what a tap does, on the smallest phone in full",
   PHONE,
   async ({ page, url }) => {
-    await page.addInitScript(() => {
-      navigator.canShare = () => true;
-    });
     await page.goto(url);
     await open(page, await planFile());
     await page.locator(".only").waitFor();
     for (const width of [360, 390]) {
       await page.setViewportSize({ width, height: 664 });
-      await assertHeard(page, "To SkyDemon without aircraft");
+      await assertHeard(page, "Save file for SkyDemon without aircraft");
     }
     await tap(page, "another");
     await open(page, DA40);
@@ -682,20 +675,29 @@ const topsOf = (page) =>
 const option = (page, name) =>
   page.locator(".hero").getByRole("radio", { name: new RegExp("^" + name) });
 
+// Before the departure, and after it, as one that is past is told, too.
+const [BEFORE, AFTER] = ["2026-06-20T12:00:00Z", "2026-06-28T12:00:00Z"];
+const LYING = { ...PHONE, viewport: { width: 1180, height: 820 } };
+const SMALL = { ...PHONE, viewport: { width: 1024, height: 768 } };
+
 // The first pick brings the way back to the plan, and on a PC a second button
-// above the cards: both have their place before.
-for (const [where, device, craft] of [
+// above the cards: both have their place before, as has what is said there of
+// a pick that was saved.
+for (const [where, device, craft, now = BEFORE] of [
   ["PC", { ...PC, viewport: { width: 1180, height: 820 } }, [DA40, CESSNA]],
   ["phone", PHONE, [DA40]],
   ["narrow phone", { ...PHONE, viewport: { width: 360, height: 640 } }, [DA40]],
   ["tablet", { ...PHONE, viewport: { width: 744, height: 1133 } }, [DA40]],
+  ["tablet lying down", LYING, [DA40, CESSNA]],
+  ["tablet lying down, too late", LYING, [DA40, CESSNA], AFTER],
+  ["small tablet lying down", SMALL, [DA40, CESSNA]],
+  ["small tablet lying down, too late", SMALL, [DA40, CESSNA], AFTER],
 ]) {
   browserTest(
     `on a ${where} the page stays as it is with every pick`,
     device,
     async ({ page, url }) => {
-      // Before the departure, as one that is past is told, too.
-      await page.clock.setFixedTime(new Date("2026-06-20T12:00:00Z"));
+      await page.clock.setFixedTime(new Date(now));
       await page.goto(url);
       await open(page, ROUTES[0], ...craft);
       await page.locator(".plan .facts").waitFor();
@@ -715,6 +717,16 @@ for (const [where, device, craft] of [
         await settled(page);
       }
       assert.ok((await page.evaluate(() => window.scrollY)) <= 30);
+      if (tops.beside === null) {
+        return;
+      }
+      await option(page, "6,500").dispatchEvent("click");
+      await savedBy(page, () => tap(page, "new-file"));
+      for (const altitude of ["6,500", "5,500", "6,500"]) {
+        await option(page, altitude).dispatchEvent("click");
+        await settled(page);
+        assert.deepEqual(await topsOf(page), tops, `${altitude} ft, saved`);
+      }
     },
   );
 }
