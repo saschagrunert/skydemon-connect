@@ -23,14 +23,23 @@ const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
 const NOWHERE = { server: "http://127.0.0.1:9", bypass: "127.0.0.1" };
 
 /**
- * WEB_PART=2/4 has each file run every fourth of its tests here, a browser's
- * each, from the second on: the four parts together run each once.
+ * WEB_PART=2/4 has each file run one of every four of its tests here, a
+ * browser's each: the four parts together run each once. The first four go
+ * to the parts from the first on, the next four from the second on, and so
+ * on: as the browsers take turns, a part would else get nearly one alone,
+ * and WebKit takes longer.
  */
 const [PART, PARTS] = (env.WEB_PART || "1/1").split("/").map(Number);
 if (!(PART >= 1 && PART <= PARTS)) {
   throw new Error(`WEB_PART=${env.WEB_PART} isn't as 2/4`);
 }
 let told = 0;
+
+/** Whether the next test, of one browser, is in the part to run. */
+const inPart = () => {
+  const at = told++;
+  return (at + Math.floor(at / PARTS)) % PARTS === PART - 1;
+};
 
 /** One browser of each type and one server for all tests of a file. */
 const browsers = new Map();
@@ -68,7 +77,7 @@ export function browserTest(name, options, fn) {
   for (const type of [chromium, webkit].filter((one) =>
     one.name().startsWith(only),
   )) {
-    if (told++ % PARTS !== PART - 1) {
+    if (!inPart()) {
       continue;
     }
     test(`${name}, in ${type.name()}`, async () => {

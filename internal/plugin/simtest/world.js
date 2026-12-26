@@ -85,7 +85,8 @@ class World {
    * its chance comes of. efbAfter and pluginAfter are when the EFB and
    * the avionics load their scripts, in seconds of the session, both
    * before FLIGHT_STARTS_S. begunInAir says that the scenario puts the
-   * aircraft into the air itself, without a takeoff.
+   * aircraft into the air itself, without a takeoff. noDialog is for a
+   * G3000 or a G3X Touch that can't ask, see garmin.js.
    */
   constructor(options) {
     const o = Object.assign(
@@ -96,6 +97,7 @@ class World {
         efbAfter: 0.3,
         pluginAfter: 0.7,
         begunInAir: false,
+        noDialog: false,
       },
       options,
     );

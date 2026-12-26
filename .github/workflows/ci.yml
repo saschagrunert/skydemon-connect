@@ -431,9 +431,10 @@ jobs:
   # changes fail, and always on main, so weekly too, as the airports' and
   # the towns' lists change without us. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
-  # In parts beside each other, as all tests take 10 to 14 minutes: every
-  # test's browsers go to the parts in turn, so that these take about as
-  # long as each other, whatever is added, five minutes at most now. Each
+  # In parts beside each other, as all tests take 12 to 19 minutes: every
+  # test's browsers go to the parts in turn, and each part gets about as
+  # many of WebKit, which takes longer, so that these take about as long as
+  # each other, whatever is added, some four to six minutes now. Each
   # builds the page itself, in less time than a job before them would take
   # to start and hand it over.
   web-part:

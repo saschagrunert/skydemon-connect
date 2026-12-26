@@ -51,9 +51,13 @@ release, so please check with the latest one.
   the user agent and its name and version as `client=`, e.g.
   `SkyDemonConnect-1.2.0`, as SimBrief asks, gets your latest plan back
   and saves it in SkyDemon's Routes folder as `SimBrief.flightplan`,
-  replacing that file, and notes the files it wrote, with the plan's SID
-  and STAR, in `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`,
-  and the plan's airframe, its registration, Internal ID, types and
+  replacing that file, and notes the last 20 files it wrote, each with
+  its plan's name, start and end, SID and STAR, in
+  `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Where the plan
+  replaced another route, also one of your own, that file holds the
+  positions of up to 30 of the plan's points too, and the names of the
+  last four routes before it, with as many positions of each. It also
+  notes the plan's airframe, its registration, Internal ID, types and
   empty weight, and whether it is in pounds or kg, with a hash of your
   SimBrief user, in `simbrief-airframes.json` there, for Plan in
   SimBrief. The hash only tells users apart: an Internal ID starts with
@@ -84,15 +88,20 @@ release, so please check with the latest one.
   holds your user name. See
   [Create SkyDemon aircraft](docs/efb.md#create-skydemon-aircraft).
 - It changes MSFS's `exe.xml` for **Start with MSFS**, keeping backups,
-  with `-auto` alone, and installs its package in MSFS 2024's Community
-  folder. Its settings, the SimBrief user and the openAIP key are in
-  `%LOCALAPPDATA%\SkyDemonConnect`, in plain text, which programs
-  running as you can read; the key is never in the settings file or the
-  log. The cockpit set-up's switches are there too, in
-  `cockpit-setup.txt` and `cockpit-loads.txt`, and the cruise measured
-  in your flights, by the aircraft's name in the sim, in `measured.json`,
-  when the MSFS started that the EFB page's window last opened for, in
-  `efb-window.txt`, and whether its pin is on, in `efb-window-pin.txt`.
+  with `-auto` alone, and the `Run` key of your user in Windows'
+  registry for **Start with Windows**, with `-logon` alone, where it
+  also clears that Task Manager had turned it off, and installs its
+  package in MSFS 2024's Community folder. Its settings, the SimBrief
+  user and the openAIP key are in `%LOCALAPPDATA%\SkyDemonConnect`, in
+  plain text, which programs running as you can read; the key is never
+  in the settings file or the log. The cockpit set-up's switches are
+  there too, in `cockpit-setup.txt` and `cockpit-loads.txt`, and the
+  cruise measured in your flights, by the aircraft's name in the sim, in
+  `measured.json`, when the MSFS started that the EFB page's window last
+  opened for, in `efb-window.txt`, and whether its pin is on, in
+  `efb-window-pin.txt`. So are the paths of routes dated ahead of the
+  PC's clock, in `routes-dated-ahead.json`, and what it couldn't tell
+  you before it quit, in `notices-kept.json`.
 - In a flight, while it sends to this PC, it reads Windows' lists of the
   processes running and of their open UDP ports, every 5 seconds at most,
   for the EFB app to tell that SkyDemon isn't connected. It opens no
@@ -224,8 +233,8 @@ administrator, or one that can't tell, also turns its updates off for
 that run, writes its log only to `%LOCALAPPDATA%\SkyDemonConnect`, not
 through a link they could put next to the exe, leaves the update
 journal there alone, also one that would end it for an install said to
-run, and says so; **Start with MSFS** warns when ticked in such a
-folder.
+run, and says so; **Start with MSFS** and **Start with Windows** warn
+when ticked in such a folder.
 
 ## The route server
 
@@ -276,7 +285,7 @@ are refused.
 | `/simbrief-import` | nothing                                   | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
 | `/simbrief-answer` | a question's ID, `replace=1` or `=0`      | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
 | `/simbrief-open`   | nothing                                   | opens `SimBrief.flightplan` in SkyDemon           | every 5 s, 20 an hour                               |
-| `/cockpit-setup`   | `on=1` or `=0`, or `loads=1` or `=0`      | writes `cockpit-setup.txt` or `cockpit-loads.txt` | every second, 60 an hour                            |
+| `/cockpit-setup`   | `on=1` or `=0`, or `loads=1` or `=0`      | writes `cockpit-setup.txt` or `cockpit-loads.txt` | 60 an hour                                          |
 | `/pick-route`      | the route's number and the save it is of  | hands out that route of the newest file           | every second, 60 an hour                            |
 | `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
 | `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |

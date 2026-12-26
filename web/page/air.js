@@ -26,7 +26,7 @@ import { CallError } from "./planner.js";
 const MINUTE = 60_000;
 
 /** From when on a forecast is old, ms: the GFS model runs every 6 hours. */
-export const OLD = 6 * 60 * MINUTE;
+const OLD = 6 * 60 * MINUTE;
 
 /** How far ahead a departure is asked for, ms, as the Go part has it. */
 export const REACH = 7 * 24 * 60 * MINUTE;
@@ -477,7 +477,8 @@ export function checkAir(app, getAgain) {
     }
   }
   const lack = uncovered.get(shown);
-  if (page === "plan" && lack) {
+  // What is said once files are opened would take the place of it.
+  if (page === "plan" && lack && state.busy === "") {
     uncovered.delete(shown);
     state.notice = withLack(state.notice, lack, getAgain);
   }

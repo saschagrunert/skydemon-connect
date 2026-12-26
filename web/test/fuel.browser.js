@@ -5,6 +5,7 @@
  * facts and on the card. What the card says of each line, fuel.test.js tests.
  */
 import assert from "node:assert/strict";
+import places from "../../cmd/web/jstest/places.js";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
 import {
@@ -32,8 +33,11 @@ const THERE = "EDKB-EDFE.flightplan";
 const BACK = "EDFE-EDKB.flightplan";
 const NOW = new Date("2026-06-20T13:42:00Z");
 
-/** A flight with changes of its file, and others beside it. */
+/** A flight with changes of its file, and others beside it, near no place. */
 async function fly(page, url, changes = [], ...others) {
+  await page.route("**/places.bin.gz", (request) =>
+    request.fulfill({ body: places.placesFile([]) }),
+  );
   if (page.url().startsWith(url)) {
     await page.evaluate(() => sessionStorage.clear());
   }
@@ -66,6 +70,12 @@ const tank = (litres) => load("Main Fuel Tank", litres);
 
 /** Its fuel shown in another unit than litres. */
 const shownIn = (unit) => has("FuelMeasurementVolumeType", unit);
+
+/** Its fuel measured and shown in pounds. */
+const IN_POUNDS = [
+  has("FuelMeasurementType", "Mass"),
+  has("FuelMeasurementMassType", "Pounds"),
+];
 
 /** Asks another question of the drawing. */
 const ask = (page, question) =>
@@ -255,6 +265,28 @@ browserTest(
 );
 
 browserTest(
+  "a name beside figures has the hyphen it has elsewhere",
+  PC,
+  async ({ page, url }) => {
+    const other = (text) => text.replaceAll('"Front Passenger"', '"Co-Pilot"');
+    await fly(page, url, [alternate(), other]);
+    const names = page.getByText(/^(Bonn-Hangelar|Co-Pilot)$/);
+    const wide = await names
+      .locator("visible=true")
+      .evaluateAll((all) =>
+        all.map((one) => [
+          one.textContent,
+          getComputedStyle(one).fontVariantNumeric,
+        ]),
+      );
+    assert.deepEqual([...new Set(wide.map(String))].sort(), [
+      "Bonn-Hangelar,normal",
+      "Co-Pilot,normal",
+    ]);
+  },
+);
+
+browserTest(
   "little stands only for fuel that lasts for some minutes",
   PHONE,
   async ({ page, url }) => {
@@ -321,21 +353,42 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await fly(page, url, [alternate(), FINAL, tank(60.3)]);
+    const heard = async () => {
+      await settled(page);
+      const all = await page.locator(".nums .sr:visible").allInnerTexts();
+      return all.map((words) => words.replace(/\s+/g, " ").trim());
+    };
     // The narrowest have no room for the weight's either.
-    for (const [width, ...heard] of [
+    for (const [width, ...words] of [
       [390, "2.6 L below minimum"],
       [320, "2.6 L below minimum", "kg"],
     ]) {
       await page.setViewportSize({ width, height: 844 });
-      await settled(page);
-      const all = await page.locator(".nums .sr:visible").allInnerTexts();
-      assert.deepEqual(
-        all.map((words) => words.replace(/\s+/g, " ").trim()),
-        heard,
-      );
+      assert.deepEqual(await heard(), words);
     }
+    // Nor for the tenths of much, or for the longest unit.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fly(page, url, STATES["far below the minimum"]);
+    assert.match(await seen(page), /^for 2 h 49 min 1\d\d below min\.$/);
+    assert.match((await heard()).join(), /^1\d\d\.\d L below minimum$/);
+    await fly(page, url, STATES["far short of the trip in imperial gallons"]);
+    assert.match(await seen(page), /^1\d\.\d short 1\d\.\d below min\.$/);
+    assert.match(
+      (await heard()).join(),
+      /^1\d\.\d imp gal short,1\d\.\d imp gal below minimum$/,
+    );
   },
 );
+
+/** What stands below the fuel left on a phone, as it is seen. */
+const seen = (page) =>
+  page.locator(".nums .num:nth-child(2) .s").evaluateAll((all) =>
+    all
+      .map((line) => (line.querySelector("[aria-hidden]") ?? line).textContent)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
 
 const alternateFact = (page) => textOf(page.locator(".head .alternate"));
 
@@ -615,10 +668,20 @@ const STATES = {
     tank(43),
   ],
   "far short": [alternate("N430000.00 E0020000.00"), tank(40)],
+  "far below the minimum": [has("HoldingMinutes", 800)],
+  "far below the minimum in pounds": [has("HoldingMinutes", 800), ...IN_POUNDS],
   "a flight of hours": [
     alternate(),
     FINAL,
     tank(60),
+    (text) => text.replace(/( Airspeed=")\d+/g, "$125"),
+  ],
+  "with a figure of three digits": [alternate(), FINAL, tank(116)],
+  "in pounds": [alternate(), FINAL, ...IN_POUNDS],
+  "a flight of hours in imperial gallons": [
+    alternate(),
+    FINAL,
+    shownIn("ImperialGallons"),
     (text) => text.replace(/( Airspeed=")\d+/g, "$125"),
   ],
   "short in imperial gallons": [
@@ -629,6 +692,11 @@ const STATES = {
   ],
   "short of the trip in imperial gallons": [
     shownIn("ImperialGallons"),
+    tank(20),
+  ],
+  "far short of the trip in imperial gallons": [
+    shownIn("ImperialGallons"),
+    has("TaxiFuel", 60),
     tank(20),
   ],
 };
@@ -668,12 +736,21 @@ for (const [device, settings, widths] of [
 
 /**
  * How far the words below what is left stand from those below the weight, px:
- * closer, or in lines that wrap on a phone, they would read on in them.
+ * closer, or in lines that wrap on a phone, they would read on in them. All
+ * digits are the widest meanwhile, as another flight's may be.
  */
 const gapOf = (page, isPhone) =>
   page
     .locator(".nums .num:nth-child(n + 2)")
     .evaluateAll(([left, weight], oneLine) => {
+      const texts = [];
+      const walker = document.createTreeWalker(left.parentElement, 4);
+      while (walker.nextNode()) {
+        texts.push([walker.currentNode, walker.currentNode.data]);
+      }
+      for (const [text, was] of texts) {
+        text.data = was.replace(/\d/g, "8");
+      }
       const boxes = (answer) =>
         [...answer.querySelectorAll(".s")].map((one) => {
           const range = document.createRange();
@@ -686,6 +763,9 @@ const gapOf = (page, isPhone) =>
           return isWrapped && oneLine ? null : range.getBoundingClientRect();
         });
       const [mine, others] = [boxes(left), boxes(weight)];
+      for (const [text, was] of texts) {
+        text.data = was;
+      }
       return [...mine, ...others].includes(null)
         ? -1
         : Math.min(...others.map((box) => box.left)) -
@@ -871,21 +951,33 @@ browserTest(
   },
 );
 
+const NORTH = "EDKB-EDFE north.flightplan";
+
+/** A change of a file that adds the routes of others to it. */
+async function withRoutesOf(...names) {
+  const end = "</PrimaryRoute>";
+  const others = await Promise.all(
+    names.map(async (name) => {
+      const { buffer } = await fileWith(name);
+      const [route] = /<PrimaryRoute[^]*<\/PrimaryRoute>/.exec(buffer);
+      return route.replaceAll("PrimaryRoute", "Route");
+    }),
+  );
+  return (text) => text.replace(end, end + others.join(""));
+}
+
+/** The numbers of the flights that are open. */
+const numbers = async (page) =>
+  (await page.locator(".leg .nr").allTextContents()).map((nr) => nr.trim());
+
 browserTest(
   "a flight by another route than its trip's says nothing of refuelling",
   PC,
   async ({ page, url }) => {
     // A day there, back, and there again by another route, in one file.
-    const routeOf = async (name) => {
-      const { buffer } = await fileWith(name);
-      const [route] = /<PrimaryRoute[^]*<\/PrimaryRoute>/.exec(buffer);
-      return route.replaceAll("PrimaryRoute", "Route");
-    };
-    const others =
-      (await routeOf(BACK)) + (await routeOf("EDKB-EDFE north.flightplan"));
-    const end = "</PrimaryRoute>";
-    await fly(page, url, [(text) => text.replace(end, end + others)]);
-    assert.match(await both(page), /^All 3: /);
+    await fly(page, url, [await withRoutesOf(BACK, NORTH)]);
+    assert.match(await both(page), /^All 3: .*, flight 3: \d+\.\d L below min/);
+    assert.deepEqual(await numbers(page), ["1, 3", "2"]);
     assert.doesNotMatch(await verdict(page), /refuelling/);
     await ask(page, "route");
     await page.locator(".fd-option[aria-checked=false]").click();
@@ -893,6 +985,27 @@ browserTest(
       await verdict(page),
       /Without refuelling after EDFE-EDKB: \d+\.\d L /,
     );
+  },
+);
+
+browserTest(
+  "two routes there and one back in a file are flown once each way",
+  PC,
+  async ({ page, url }) => {
+    // The line as planned, and with the other route there.
+    const said = async () => {
+      assert.deepEqual(await numbers(page), ["1", "2"]);
+      const planned = await both(page);
+      await ask(page, "route");
+      await page.locator(".fd-option[aria-checked=false]").click();
+      return [planned, await both(page)];
+    };
+    await fly(page, url, [await withRoutesOf(NORTH, BACK)]);
+    const inOne = await said();
+    assert.match(inOne[0], /^Both: 1 h 2\d min, /);
+    assert.notEqual(inOne[1], inOne[0]);
+    await fly(page, url, [], await fileWith(NORTH), await fileWith(BACK));
+    assert.deepEqual(await said(), inOne);
   },
 );
 

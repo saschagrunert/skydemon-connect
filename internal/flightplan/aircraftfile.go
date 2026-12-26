@@ -169,7 +169,7 @@ type Aircraft struct {
 	// MaxKg is its maximum takeoff weight and EmptyKg its empty weight,
 	// in kg, 0 for none; FuelUnusable is the unusable fuel of its tanks
 	// together, in the fuel's units, each tank's no more than its
-	// capacity, as Route.Profile has it.
+	// capacity, where it has one, as Route.Profile has it.
 	MaxKg        float64
 	EmptyKg      float64
 	FuelUnusable float64

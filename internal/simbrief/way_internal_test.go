@@ -28,6 +28,7 @@ func TestLonger(t *testing.T) {
 			"SimBrief plans 157 NM with the SID, the route has 151 NM.",
 		},
 		{"no procedure", 176, Procedures{}, 0, 0, ""},
+		{"only runways", 176, Procedures{Runway: "26R", ArrivalRunway: "08"}, 0, 0, ""},
 		{"none", 0, Procedures{SID: "ABCDE3N"}, 0, 0, ""},
 		{"the same but for the rounding", 151, Procedures{SID: "ABCDE3N"}, 0, 0, ""},
 		{"shorter", 100, Procedures{SID: "ABCDE3N"}, 0, 0, ""},

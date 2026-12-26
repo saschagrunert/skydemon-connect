@@ -78,10 +78,13 @@
      * landing, where the set-up still waits for the turnaround: not in
      * flight, nor a route answered with KEEP, one whose load failed for
      * good, or the route just flown back at its start, see
-     * CockpitSetup.flewFrom. The cockpit isn't set up again, see
-     * CockpitSetup.set. Elsewhere it is no longer told as loaded, and loads
-     * once the aircraft is at its start before it has flown, see recheck, or
-     * in the turnaround, see turnaroundRearm.
+     * CockpitSetup.flewFrom; but one that only couldn't be asked about, see
+     * notOffered, as nothing is left to ask about, also where the EFB app
+     * sent it since, with a tap. The cockpit isn't set up again, see
+     * CockpitSetup.set, but after the EFB app's set-up. Elsewhere it is no
+     * longer told as loaded, and loads once the aircraft is at its start
+     * before it has flown, see recheck, or in the turnaround, see
+     * turnaroundRearm.
      * @param {ServerRoute} route
      */
     refill(route) {
@@ -98,7 +101,10 @@
         return;
       }
       const failed = this.failedSave;
-      if (failed && (failed.loadFailed || failed.tooMany)) {
+      if (
+        failed &&
+        ((failed.loadFailed && !failed.cantAsk) || failed.tooMany)
+      ) {
         return;
       }
       const told = this.routeTold;

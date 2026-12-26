@@ -49,7 +49,8 @@ function goldenFlight() {
       lon: 7 + east,
       aerodrome: i !== 1,
       type: i === 1 ? "ReportingPoint" : "Aerodrome",
-      levelFt: i === 0 ? 0 : p.levelFt,
+      // The last leg at the route's level.
+      levelFt: [0, p.levelFt, route.levelFt][i],
     }),
   );
   // Its fuel unit known, so that the capacity is compared.
@@ -440,7 +441,7 @@ test("the EFB's pilot log has the cruise of VATSIM's form", () => {
   );
   assert.ok(cruiseGolden.length > 0, "no routes in the golden file");
   for (const [i, c] of cruiseGolden.entries()) {
-    const level = plannedLevel(c.route);
+    const level = plannedLevel(c.route).feet;
     const kt = trueAirspeed(
       c.route.performance,
       cruiseAt(c.route.performance, level),

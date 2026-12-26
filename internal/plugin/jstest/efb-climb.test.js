@@ -271,7 +271,8 @@ test("alternateOf: the fuel planned to be left there has the climb and the desce
  * altitude from which it climbs, more of the sim's values, an approach: by
  * the NM to go the altitude and the airspeed it is flown at, null before,
  * anew, the second the page starts anew at, and paused, the one the sim is
- * paused at and for how many. Returns what the page said each
+ * paused at and for how many, and follows, the route the page follows where
+ * the aircraft flies another. Returns what the page said each
  * second: min, the minutes from the takeoff to the destination, left, the
  * litres there, next, the seconds to go to the next point, of index leg,
  * beyond, the litres at the alternate, asNow, those at the destination if
@@ -285,6 +286,7 @@ function flown(route, goal, change) {
     change,
   );
   const { waves, approach, anew, paused = [NaN, 0] } = how;
+  const { follows = route } = how;
   const RAD = Math.PI / 180;
   const { points } = route;
   const endFt = FIELDS[1] + 1000;
@@ -310,7 +312,7 @@ function flown(route, goal, change) {
   const fields = { fromFt: FIELDS[0], toFt: FIELDS[1] };
   const tick = () => {
     state["E:ZULU TIME"]++;
-    return tracker.tick(route, null, undefined, fields).live;
+    return tracker.tick(follows, null, undefined, fields).live;
   };
   tick();
   tick();
@@ -384,7 +386,7 @@ function flown(route, goal, change) {
     for (let i = 0; s === paused[0] && i < paused[1]; i++) {
       tick();
     }
-    const end = live.at[points.length - 1];
+    const end = live.at[live.at.length - 1];
     said.push({
       min: (s + end.ete) / 60,
       left: end.fuel * L,
@@ -394,6 +396,7 @@ function flown(route, goal, change) {
       asNow: tracker.asNow * L,
       low: live.low,
       there: live.alternate ? live.alternate.low : "",
+      diverts: !!live.alternate && live.alternate.nm !== undefined,
     });
     if (way.nm < 0.3) {
       leg++;
@@ -967,6 +970,38 @@ test("Tracker: the climb's fuel is the route's, in kg too, and none with unlimit
   assert.ok(litres[0].left < 96, String(litres[0].left));
   const unlimited = said(routeOf(short, DA40), { "UNLIMITED FUEL": 1 });
   assert.ok(unlimited[0].left > 99.9, String(unlimited[0].left));
+});
+
+test("Tracker: on a diversion the fuel left at the alternate is what is left there in the end, also climbing and descending, in the wind", () => {
+  for (const wind of [
+    [0, 0],
+    [90, 25],
+    [330, 30],
+  ]) {
+    // The alternate's altitude, the one from the start on, and the one there.
+    for (const [levelFt, ft, onFt] of [
+      [4500, 4500, 4500],
+      [4500, 4500, 3000],
+      [2500, 4500, 4500],
+      [9500, 4500, 6500],
+      [4500, 1800, 4500],
+    ]) {
+      const route = routeOf([[40, 4500]], DA40);
+      const [, end] = route.points;
+      const alternate = Object.assign(onward(end, 60, 22), { levelFt });
+      const follows = Object.assign({}, route, { alternate });
+      route.points = route.points.concat(alternate);
+      const goal = (done, rest, leg) => (leg === 0 ? ft : onFt);
+      const f = flown(route, goal, { wind, follows });
+      const told = f.said.filter((s) => s.diverts);
+      const what = [wind, levelFt, ft, onFt].join();
+      assert.ok(told.length > 400, what + ": " + told.length);
+      for (const { beyond } of told) {
+        const off = beyond - f.left;
+        assert.ok(Math.abs(off) < 0.8, what + ": " + off);
+      }
+    }
+  }
 });
 
 /** More of a route of legs: an alternate, and 4 litres that aren't usable. */

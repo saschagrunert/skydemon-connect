@@ -45,14 +45,10 @@
       this.closeDialog("the question still open");
       dropMessage(tapText(this.nameOf(route)));
       const flew = this.setupFlew();
-      const away = flew === false && positionKnown() && !nearStart(route);
+      const away = this.startsAway(route);
       this.dropSetup(away);
       if (away) {
-        this.setup.nextCame();
-        this.setUpAirport(
-          this.flight,
-          "your newest route starts " + startNm(route) + " NM away",
-        );
+        this.airportBefore(route, this.flight);
       }
       // As LOAD: not flown, it sets up the cockpit at its start, also
       // once the aircraft gets there; before a turnaround, only there.
@@ -61,6 +57,30 @@
       }
       this.tapped = key;
       this.load(route);
+    }
+
+    /**
+     * Whether the aircraft, not flown yet, see setupFlew, stands elsewhere
+     * than where route starts.
+     * @param {ServerRoute} route
+     */
+    startsAway(route) {
+      return this.setupFlew() === false && positionKnown() && !nearStart(route);
+    }
+
+    /**
+     * Sets up the airport the aircraft stands at before route, which the
+     * pilot had loaded though it starts elsewhere, see startsAway, and
+     * whose own set-up waits for its start, see CockpitSetup.airportFirst.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    airportBefore(route, flight) {
+      this.setup.nextCame();
+      this.setUpAirport(
+        flight,
+        "your newest route starts " + startNm(route) + " NM away",
+      );
     }
 
     /**

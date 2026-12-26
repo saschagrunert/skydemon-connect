@@ -137,7 +137,8 @@ func (c *cruiseDoc) profile() CruiseProfile {
 	return out
 }
 
-// profile is the aircraft's masses and fuel capacity: nil without the
+// profile is the aircraft's masses and fuel capacity, 0 where one of its
+// tanks has none, as the others' alone isn't all it holds: nil without the
 // route's aircraft.
 func profile(d *doc) *route.Profile {
 	a := d.Aircraft
@@ -155,7 +156,14 @@ func profile(d *doc) *route.Profile {
 	}
 
 	for _, t := range a.tanks() {
-		out.FuelCapacity += number(t.Capacity)
+		capacity := number(t.Capacity)
+		if capacity <= 0 {
+			out.FuelCapacity = 0
+
+			break
+		}
+
+		out.FuelCapacity += capacity
 	}
 
 	return out
@@ -383,51 +391,56 @@ func (a *aircraftDoc) fuelShown() string {
 
 // loads is rdoc's weight and balance. A tank is a loading point the
 // aircraft has for fuel, or, without the aircraft's, one named so, see
-// fuelName, unless the aircraft has it for payload, e.g. a TKS tank.
+// fuelName, unless the aircraft has it for payload, e.g. a TKS tank. Of a
+// tank and a seat of one name, the route has them in the aircraft's order.
 func loads(d *doc, rdoc *routeDoc) []route.Load {
-	tanks, payload := map[string]bool{}, map[string]bool{}
+	var kinds map[string][]bool
+
+	byName := true
 
 	if d.Aircraft != nil {
-		tanks, payload = d.Aircraft.loadNames()
+		kinds = d.Aircraft.loadKinds()
+
+		// An aircraft's own file may be newer than the route, its tanks
+		// renamed since: an entry of none of its loading points is told by
+		// its name.
+		byName = d.Aircraft.fromFile || len(d.Aircraft.tanks()) == 0
 	}
 
 	out := make([]route.Load, 0, len(rdoc.WeightBalance))
 
 	for _, entry := range rdoc.WeightBalance {
-		amount, ok := nonNegative(entry.Weight)
-		if !ok {
-			continue
+		var fuel bool
+
+		switch left := kinds[entry.Name]; len(left) {
+		case 0:
+			fuel = byName && fuelName(entry.Name)
+		case 1:
+			fuel = left[0]
+		default:
+			fuel, kinds[entry.Name] = left[0], left[1:]
 		}
 
-		// An aircraft's own file may be newer than the route, its tanks
-		// renamed since: an entry of none of them, nor of its payload, is
-		// told by its name.
-		fuel := tanks[entry.Name]
-		if !fuel && !payload[entry.Name] && (len(tanks) == 0 || d.Aircraft.fromFile) {
-			fuel = fuelName(entry.Name)
+		if amount, ok := nonNegative(entry.Weight); ok {
+			out = append(out, route.Load{Name: entry.Name, Fuel: fuel, Amount: amount})
 		}
-
-		out = append(out, route.Load{Name: entry.Name, Fuel: fuel, Amount: amount})
 	}
 
 	return out
 }
 
-// loadNames are the names of a's tanks, and of its places for payload.
-func (a *aircraftDoc) loadNames() (map[string]bool, map[string]bool) {
-	tanks, payload := map[string]bool{}, map[string]bool{}
-
-	for _, t := range a.tanks() {
-		tanks[t.Name] = true
-	}
+// loadKinds are whether each of a's loading points of a name, in their
+// order, is a tank, or else a place for payload.
+func (a *aircraftDoc) loadKinds() map[string][]bool {
+	out := map[string][]bool{}
 
 	for _, p := range a.LoadingPoints.All {
-		if p.XMLName.Local == payloadPoint {
-			payload[p.Name] = true
+		if kind := p.XMLName.Local; kind == fuelPoint || kind == payloadPoint {
+			out[p.Name] = append(out[p.Name], kind == fuelPoint)
 		}
 	}
 
-	return tanks, payload
+	return out
 }
 
 // fuelName is whether a loading point's name is a tank's. The names are

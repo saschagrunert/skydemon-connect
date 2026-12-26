@@ -809,6 +809,8 @@ func TestCruiseAsVATSIM(t *testing.T) {
 
 	routes := []flightplan.Route{
 		// Indicated, between the entries, at the route's level.
+		cruiseRoute(4500, 4500, false, two, 100, 5, 10),
+		// At the leg's, as none is at the route's.
 		cruiseRoute(4500, 3000, false, two, 100, 5, 10),
 		// True, above the highest entry, at the highest leg's.
 		cruiseRoute(0, 7500, true, two, 50, 0, 0),

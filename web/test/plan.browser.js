@@ -230,6 +230,95 @@ browserTest(
   },
 );
 
+browserTest(
+  "an aircraft picked for a trip is taken back for all of it",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, BACK, CESSNA);
+    const both = page.locator(".both");
+    const planned = await textOf(both);
+    await page.locator('.fd-ask [data-question="aircraft"]').click();
+    await row(page, "D-EYYY").click();
+    assert.notEqual(await textOf(both), planned);
+    await tap(page, "undo");
+    assert.equal(await textOf(both), planned);
+
+    // Back to the aircraft of the flight there, what else is picked for the
+    // one back stays.
+    await row(page, "D-EYYY").click();
+    await page.locator(".leg").nth(1).click();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await page.locator('.fd-ask [data-question="altitude"]').click();
+    await row(page, "6,500 ft").click();
+    await page.locator(".leg").first().click();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    await tap(page, "undo");
+    await page.locator(".leg").nth(1).click();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await page.locator(".craft").getByText("D-EXXX").waitFor();
+    await row(page, "6,500 ft")
+      .and(page.locator('[aria-checked="true"]'))
+      .waitFor();
+  },
+);
+
+browserTest(
+  "a flight without an aircraft stays in its trip's as another is taken back",
+  PC,
+  async ({ page, url }) => {
+    const bare = await changed(BACK, (text) =>
+      text.replace(/<Aircraft [\s\S]*?<\/Aircraft>/, ""),
+    );
+    await fly(page, url, THERE, bare, CESSNA);
+    const both = page.locator(".both");
+    // Back to the plan by the button, and by the planned aircraft's row.
+    for (const back of [
+      () => tap(page, "undo"),
+      () => row(page, "D-EXXX").click(),
+    ]) {
+      await page.locator('.fd-ask [data-question="aircraft"]').click();
+      await row(page, "D-EYYY").click();
+      assert.match(await textOf(both), /^Both: /);
+      await back();
+      assert.match(await textOf(both), /^Both: 1 h 23 min, 42\.6 L/);
+    }
+  },
+);
+
+browserTest(
+  "a page left open overnight tells the day and the age as it is looked at",
+  PC,
+  async ({ page, url }) => {
+    const look = async (at) => {
+      await page.clock.setFixedTime(new Date(at));
+      await page.evaluate(() =>
+        document.dispatchEvent(new globalThis.Event("visibilitychange")),
+      );
+    };
+    const facts = page.locator(".facts");
+    await page.clock.setFixedTime(new Date("2026-06-20T12:40:00Z"));
+    await fly(page, url, THERE);
+    assert.match(await textOf(facts), /Takeoff 14:00Z/);
+    await look("2026-06-21T08:00:00Z");
+    assert.match(await textOf(facts), /Takeoff 20 Jun, 14:00Z/);
+    await page.getByText("departure, not 20 Jun, 14:00Z").waitFor();
+
+    // A SimBrief plan, made at 12:30Z, also on the start page.
+    await page.clock.setFixedTime(new Date("2026-06-20T12:40:00Z"));
+    const { body } = await answerOf(PLAN);
+    await open(page, { name: "plan.json", mimeType: "", buffer: body });
+    const old = page.getByText("more than 12 hours ago");
+    await page.locator(".src").getByText("SimBrief plan, 10 min").waitFor();
+    assert.equal(await old.count(), 0);
+    await look("2026-06-21T08:00:00Z");
+    await page.locator(".src").getByText("SimBrief plan, 19 h").waitFor();
+    await old.waitFor();
+    await page.locator(".brand").click();
+    await look("2026-06-21T09:00:00Z");
+    await page.locator(".now").getByText("SimBrief plan, 20 h").waitFor();
+  },
+);
+
 /** Flights to places of their own, 5 NM apart, each named by its file. */
 const flightsTo = (sea, count) =>
   Promise.all(
@@ -1236,7 +1325,7 @@ browserTest(
     assert.match(await words(), /Your files are in Documents, SkyDemon\./);
     assert.match(
       await words(),
-      /Only when you click, SimBrief gets .* its aircraft, load and time, and Open-Meteo places near the route and its alternate, and the time\./,
+      /Only when you click, SimBrief gets .* its aircraft, load and time, and Open-Meteo places near the route and its alternate, the altitudes and the time\./,
     );
     assert.doesNotMatch(await words(), /Share/);
     assert.equal(

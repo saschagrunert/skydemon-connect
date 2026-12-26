@@ -46,8 +46,8 @@ func (p *Planner) townOf(point *flightplan.Point) string {
 }
 
 // near is the place nearest to a point without a name, as far as the app looks
-// for one that might be it, "" for none and before any places are read: they
-// aren't for this alone.
+// for one that might be it, "" for none and before any places are read: of
+// these points only an alternate has them read, see wantsTowns.
 func (p *Planner) near(point *flightplan.Point) string {
 	places := p.geoNames.Within(point.Lat, point.Lon, route.NearM, nil)
 	if len(places) == 0 {
@@ -61,11 +61,19 @@ func (p *Planner) near(point *flightplan.Point) string {
 // code, an ident or a name, but not by a position.
 func (n *pointName) tells() bool { return n.Coded && !isPosition(n.ID) }
 
-// wantsTowns reports whether a route of an open file has a town without a name
-// that none was looked for yet, see Listing.Towns.
+// wantsTowns reports whether a route of an open file has a town, or an
+// alternate, without a name that none was looked for yet, see Listing.Towns.
 func (p *Planner) wantsTowns() bool {
+	// Before the airfields are read, which the page has none of at first, most
+	// alternates have none.
+	named := p.places != nil && len(p.places.All) > 0
+
 	return p.geoNames == nil && slices.ContainsFunc(p.files, func(f *opened) bool {
 		return slices.ContainsFunc(f.Routes, func(r *planned) bool {
+			if named && r.Head.Alternate.isNameless() {
+				return true
+			}
+
 			return slices.ContainsFunc(r.Route.Points, func(point flightplan.Point) bool {
 				// Another program's name gives way to it, see pointOf.
 				return pointKind(&point) == PointTown && !p.byExport(&point, PointTown).Coded

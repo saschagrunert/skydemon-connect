@@ -26,12 +26,17 @@ import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
 import { isBlown, isInHours } from "../draw/scene.js";
 import { windStatus } from "./air.js";
-import { alternateFact, fitAlternate, uncounted } from "./alternate.js";
+import {
+  alternateFact,
+  alternateName,
+  fitAlternate,
+  uncounted,
+} from "./alternate.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
 import { fill, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
-import { fuelCard, minimumLine } from "./fuel.js";
+import { fitParts, fuelCard, minimumLine } from "./fuel.js";
 import { focusTitle } from "./focus.js";
 import {
   AIRCRAFT_FOLDER,
@@ -58,6 +63,7 @@ import {
   routeOf,
   samePicks,
   picksOf,
+  unpick,
 } from "./picks.js";
 import { QUESTIONS } from "./planner.js";
 import {
@@ -496,6 +502,7 @@ class PlanPage {
     fitAlternate(this.head);
     fitFlights(this.head);
     fitNames(this.legs);
+    fitParts(this.side);
     followDrawing(this.draw, this.limits);
     keepBlocksWhole(this.app, this.element);
   }
@@ -715,10 +722,12 @@ const undo = (app, flight, plan) =>
     "undo",
     "Back to the plan",
     () => {
-      const isMore = !flight.known && plan.changed.length > 1;
-      app.flightState(flight.id).picks = isMore
-        ? { aircraft: plan.picks.aircraft }
-        : {};
+      if (!flight.known && plan.changed.length > 1) {
+        const { aircraft } = plan.picks;
+        app.flightState(flight.id).picks = { aircraft };
+      } else {
+        unpick(app, flight.id);
+      }
       app.draw();
     },
     plan.changed.length > 0 ? "" : "unseen",
@@ -1050,7 +1059,8 @@ function limitsWords(app, flight, plan) {
   const checks = isCounted(plan)
     ? [
         `Not counted: ${left.filter(Boolean).join(", ")}`,
-        !isNeeded && alternate && [", alternate ", nb(alternate.id)],
+        !isNeeded &&
+          alternate && [", alternate ", nb(alternateName(alternate))],
         ". ",
         unchecked,
         " SkyDemon's own figures decide.",

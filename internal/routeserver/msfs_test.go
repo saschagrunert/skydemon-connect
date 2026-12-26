@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,32 +79,38 @@ func TestMSFSPlan(t *testing.T) {
 	}
 }
 
-// A route without a level cruises at its highest leg's.
+// A route without a level, or at one none of its legs is at, cruises at its
+// highest leg's.
 func TestMSFSPlanHighestLeg(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
+	for name, with := range map[string][]string{
+		"without a level": {`StartType="Aerodrome" Level="2000"`, `StartType="Aerodrome"`},
+		"at none of its legs'": {
+			`StartType="Aerodrome" Level="2000"`, `StartType="Aerodrome" Level="4500"`,
+			`Level="MSL"`, `Level="2000"`,
+		},
+	} {
+		dir := t.TempDir()
+		path := copyRoute(t, dir, "Bonn-Hangelar round.flightplan", time.Now())
 
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	b = bytes.Replace(b, []byte(`StartType="Aerodrome" Level="2000"`),
-		[]byte(`StartType="Aerodrome"`), 1)
+		err = os.WriteFile(path, []byte(strings.NewReplacer(with...).Replace(string(b))), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	err = os.WriteFile(path, b, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+		s := routeserver.New(
+			&routeserver.Config{Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0)},
+		)
 
-	s := routeserver.New(
-		&routeserver.Config{Dir: dir, Plugin: plugin, Log: log.New(&testutil.Buffer{}, "", 0)},
-	)
-
-	plan, err := s.MSFSPlan()
-	if err != nil || !bytes.Contains(plan.Data, []byte("<CruisingAlt>2300</CruisingAlt>")) {
-		t.Errorf("%v, %s", err, plan.Data)
+		plan, err := s.MSFSPlan()
+		if err != nil || !bytes.Contains(plan.Data, []byte("<CruisingAlt>2300</CruisingAlt>")) {
+			t.Errorf("%s: %v, %+v", name, err, plan)
+		}
 	}
 }

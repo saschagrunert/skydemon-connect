@@ -463,7 +463,8 @@ small for a finger, by the page's elements.
 CI runs it when an input of the page changed, and always on `main`, in
 four jobs beside each other, `web-part (1)` to `web-part (4)`, each with a
 part of the tests: `make test-web WEB_PART=2/4` runs the second of four,
-every fourth test of each file, where a test counts once for each browser.
+a quarter of each file's tests, where a test counts once for each browser,
+and about as many of each browser.
 The check to require is `web`: it is there in every run, and passes when
 all parts did or weren't needed.
 
@@ -486,10 +487,11 @@ make test-web WEB_TESTS=web/test/draw.browser.js DRAW_SWEEP=full
 
 `pages.yml` publishes the page from `main` to GitHub Pages when an input
 of it changed since the version that is published, which the page tells in
-its head, or on demand (`gh workflow run pages`), e.g. for newer airports
-and towns. It doesn't wait for `ci`, so it runs `make test-webplan`,
-`make test-wasm` and `make test-web` itself, and publishes only `main`'s
-newest commit. What it asks of the page's address is in `tools/ci/page.sh`:
+its head. Weekly, on Wednesday, and on demand (`gh workflow run pages`) it
+does so whatever changed, for the newest airports and towns. It doesn't
+wait for `ci`, so it runs `make test-webplan`, `make test-wasm` and
+`make test-web` itself, and publishes only `main`'s newest commit. What it
+asks of the page's address is in `tools/ci/page.sh`:
 
 - `keep` puts the folder of the version published so far beside the new
   one, each file checked by its `SHA256SUMS`, as Pages serves only what was
@@ -581,8 +583,8 @@ but for Playwright, and go-winres, govulncheck and actionlint in
 `tools/go.mod`, with the dependencies they require. A Prettier bump may
 format some files anew: run `make format` and push that to Dependabot's
 pull request. GitHub turns off scheduled workflows after 60 days without
-activity in the repository; re-enable the weekly `ci` and `pins` runs in
-the Actions tab if they were.
+activity in the repository; re-enable the weekly `ci`, `pins` and `pages`
+runs in the Actions tab if they were.
 
 ### Simulated flights
 
@@ -769,8 +771,12 @@ SIMTEST_WALKS=300 node --test internal/plugin/simtest/walks.test.js
 SIMTEST_WALKS=300 node --test internal/plugin/simtest/flights.test.js
 ```
 
-`make test-js` ends a test file that still runs after three minutes, so
-with it that many need a longer limit, in milliseconds:
+`make test-js`, `make test-wasm` and `make test-web` end a test that still
+runs after three minutes, but for an endless loop that never waits, and,
+by `jstest/leftover.js`, fail a test file that runs on after its tests,
+e.g. by a timer or a browser they left behind, and say what it was.
+A node before 24 ends the test's whole file instead, so there that many
+flights need a longer limit, in milliseconds:
 `SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=600000`.
 `SIMTEST_PACKAGE` names another package folder whose scripts the
 sessions run, e.g. another checkout's `internal/plugin/package`, to see

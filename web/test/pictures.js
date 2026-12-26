@@ -76,7 +76,8 @@ const PICTURES = {
   },
   [DOCS + "aircraft-1440.png"]: {
     width: 1440,
-    height: 900,
+    // With each power's row, and what they say.
+    height: 1064,
     act: async (page) => {
       // The example's aircraft are the pilot's only once opened as files.
       await open(page, DA40, CESSNA);

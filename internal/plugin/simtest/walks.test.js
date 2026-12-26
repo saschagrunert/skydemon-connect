@@ -14,9 +14,10 @@
 //
 //   SIMTEST_WALKS=300 node --test internal/plugin/simtest/walks.test.js
 //
-// make test-js ends a test file that still runs after three minutes, see
-// its JS_TEST_TIMEOUT, in milliseconds: with it, that many walks need
-// more, e.g. SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=600000.
+// make test-js with a node before 24 ends a test file that still runs
+// after three minutes, see its JS_TEST_TIMEOUT, in milliseconds: with it,
+// that many walks and flights need more, e.g.
+// SIMTEST_WALKS=300 make test-js JS_TEST_TIMEOUT=600000.
 //
 // What the walks leave out, as the two scripts still look at the
 // aircraft each by its own timer, once a second, not at the same moment:

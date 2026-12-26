@@ -198,7 +198,8 @@ After a landing that waits for the next flight: as the engine stops, your
 radios and the altimeter stay as they are. Turn the avionics off and on
 again after it, also hours later, and they are set, with the QNH as it is
 then. Off already as the engine stops, on again is enough; the starter
-pulling their power down doesn't count. A route saved or picked there sets
+pulling their power down doesn't count. It is the same with a next route
+you answered with **KEEP**. A route saved or picked there sets
 up at once, or, where it starts where you took off, e.g. another circuit,
 the airport alone. So does a tap on **Set up the cockpit now**. Where the
 avionics always have power, only a route or a tap does it.

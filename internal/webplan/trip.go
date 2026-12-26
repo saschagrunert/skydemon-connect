@@ -53,7 +53,7 @@ func (p *Planner) airsOf(stops []stop, by map[string]Air) []*aloft {
 
 // pick is what want picks of the flight s. What is as the flight is planned
 // is as the route is that the trip has it by: a file may fly the same way
-// twice, by two routes, and another file's may be the flight's planned one.
+// twice, by two routes.
 func (s *stop) pick(want Picks) *pick {
 	usual := s.Flight.Head.Planned
 
@@ -88,6 +88,7 @@ func tripOf(id string, all []*sums) TripTotals {
 
 	for _, s := range all {
 		one := TripFlight{Flight: s.Pick.Flight.Head.ID, Picks: s.Pick.Taken}
+		one.Blown = s.Limit != nil && *s.Limit == LimitWind
 
 		switch tank := tankOf(&tanks, s, out.Unit); {
 		case tank == nil:

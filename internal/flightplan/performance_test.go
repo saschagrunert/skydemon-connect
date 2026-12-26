@@ -120,7 +120,8 @@ func TestTrueAirspeedAt(t *testing.T) {
 	}
 }
 
-// The route's level, else its highest leg's; the fuel of all its tanks.
+// The route's level where a leg has it, else its highest leg's; the fuel of
+// all its tanks.
 func TestPlannedLevelAndFuel(t *testing.T) {
 	t.Parallel()
 
@@ -148,5 +149,34 @@ func TestPlannedLevelAndFuel(t *testing.T) {
 	if ft, fl := r.PlannedLevel(); ft != 6500 || !fl || r.Points[1].FlightLevel ||
 		!r.Points[2].FlightLevel || r.Points[3].FlightLevel || r.FlightLevel {
 		t.Errorf("planned %d %v, points %+v", ft, fl, r.Points)
+	}
+}
+
+// SkyDemon keeps a route's own level where the pilot changed all its legs: a
+// level none of them is flown at is not the one planned.
+func TestPlannedLevelOfLegs(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		legs []int
+		ft   int
+		isFL bool
+	}{
+		{"on all legs", []int{4500, 4500}, 4500, false},
+		{"on one, the other higher", []int{6500, 4500}, 4500, false},
+		{"on none, all higher", []int{6500, 6500}, 6500, true},
+		{"on none, all lower", []int{2500, 3500}, 3500, false},
+		{"on none, one without", []int{0, 8500}, 8500, true},
+		{"no leg has any", []int{0, 0}, 4500, false},
+	} {
+		r := flightplan.Route{LevelFt: 4500, Points: []flightplan.Point{{Aerodrome: true}}}
+		for _, ft := range tc.legs {
+			r.Points = append(r.Points, flightplan.Point{LevelFt: ft, FlightLevel: ft > 5000})
+		}
+
+		if ft, isFL := r.PlannedLevel(); ft != tc.ft || isFL != tc.isFL || r.LevelFt != 4500 {
+			t.Errorf("%s: %d, a flight level %v", tc.name, ft, isFL)
+		}
 	}
 }

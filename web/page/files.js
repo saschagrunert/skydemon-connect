@@ -218,11 +218,13 @@ async function openSources(app, sources, asked) {
       : `Opening ${counted(sources.length, "file")}`;
   app.state.notice = null;
   app.wait(busy);
-  app.draw();
-  const opening = await app
+  // Before the page is drawn: a mistake there mustn't lose the files.
+  const coming = app
     .open(sources, (done) => app.wait(busy, done))
     // The Go part didn't start, which app.js says.
     .catch(() => null);
+  app.draw();
+  const opening = await coming;
   // Not what is said of others, which were opened meanwhile.
   if (app.state.busy === busy) {
     app.wait("");
@@ -536,7 +538,7 @@ function filesOf(app, flight) {
  * @param {string} name the file's
  * @returns {Notice}
  */
-export function fileProblem(problem, name) {
+function fileProblem(problem, name) {
   const file = nb(name);
   const again = "Save it in SkyDemon again, and open that one.";
   switch (problem.code) {

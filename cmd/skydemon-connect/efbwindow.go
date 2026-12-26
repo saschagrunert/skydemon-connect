@@ -99,15 +99,30 @@ func windowProfileDir() string {
 
 // serve serves the page until ctx is done. A port in use, or a server that
 // failed, is logged once and tried again: the rest of the app goes on, and
-// the tray tells of it once the window is to open.
+// the tray tells of it once the window is to open. It is over, logged too,
+// once the page was served for servedWhile: a failure then is a new one.
 func (p *pageWindow) serve(ctx context.Context) {
 	waits := throttle.Backoff{Min: listenRetry, Max: listenSlowWait}
 	logged := ""
 
 	for {
+		start := time.Now()
+		over := servedFor(logged != "", func() {
+			p.log.Print("window: the EFB app's page is served again")
+		})
+
 		err := p.serveOnce(ctx)
+
+		over()
+
 		if ctx.Err() != nil {
 			return
+		}
+
+		if time.Since(start) >= servedWhile {
+			waits.Reset()
+
+			logged = ""
 		}
 
 		p.setProblem(windowFailedText)

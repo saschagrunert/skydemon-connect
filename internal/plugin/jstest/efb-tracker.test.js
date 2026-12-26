@@ -2156,6 +2156,9 @@ test("Tracker: the legs after the one flown are at the true airspeed flown level
     [[45, 30], 75, 77, 77],
     [[360, 71], 75, 30, 70],
     [[90, 101], 75, 30, 30],
+    // Also with some of it from behind, but not where the track is held.
+    [[225, 145], 75, 30, 30],
+    [[225, 130], 75, 131, 131],
     [[NaN, 30], 75, 75, 75],
     [[0, NaN], 75, 75, 75],
     [[360, 30], 0, 75, 75],
@@ -2689,6 +2692,189 @@ test("Tracker: the fuel left at the alternate, flown to on from the destination,
   assert.notEqual(t.times.landing, null);
   const go = Object.assign({ ground: false, agl: 100, gs: 80 }, end);
   assert.notEqual(tick(go, route).live.alternate, null);
+});
+
+test("Tracker: a diversion to the alternate is told from circuits, holds and approaches at the destination, and ends as the aircraft turns back", () => {
+  const OVER = [40, 0];
+  /**
+   * Flies by way, points in NM east and north of the start, from it to
+   * the destination, 40 NM east, and on: returns where along its last
+   * points the aircraft was as a diversion began or ended, e.g.
+   * "on 40/3.1", and flies on with more. anew loads the app anew.
+   */
+  const flown = (way, { alternate = [40, 18], points, ...change } = {}) => {
+    const route = nmRoute("r", points || [[0, 0], OVER]);
+    const [there] = nmRoute("", [alternate]).points;
+    route.alternate = Object.assign({ code: "AD03", levelFt: 0 }, there);
+    route.performance = { entries: [{ levelFt: 0, kt: 120, burn: 37.85 }] };
+    route.fuelUnit = "L";
+    const state = { zulu: 1000, gs: 5, ground: true, flow: 10 };
+    let { tick } = tracker(state);
+    tick(Object.assign({ running: true }, route.points[0]), route);
+    let [x, y] = [0, 0];
+    let on = false;
+    const f = { said: [], live: null };
+    f.anew = () => {
+      ({ tick } = tracker(state));
+      on = false;
+    };
+    f.fly = (more, now) => {
+      for (const [toX, toY] of more) {
+        const nm = Math.hypot(toX - x, toY - y);
+        const steps = Math.round(nm * 30);
+        const track = (Math.atan2(toX - x, toY - y) * 180) / Math.PI;
+        for (let i = 1; i <= steps; i++) {
+          const [px, py] = [
+            x + ((toX - x) * i) / steps,
+            y + ((toY - y) * i) / steps,
+          ];
+          const at = nmRoute("", [[px, py]]).points[0];
+          const air = { ground: false, agl: 1000, gs: 120, tas: 120 };
+          const all = Object.assign(air, at, { track }, now);
+          f.live = tick(all, route).live;
+          const diverts = f.live.alternate.nm !== undefined;
+          if (diverts !== on) {
+            on = diverts;
+            const place = px.toFixed(1) + "/" + py.toFixed(1);
+            f.said.push((on ? "on " : "off ") + place);
+          }
+        }
+        [x, y] = [toX, toY];
+      }
+      return f.said.splice(0).join(", ");
+    };
+    f.first = f.fly(way, change);
+    return f;
+  };
+
+  // Overhead, and on to the alternate.
+  const f = flown([OVER, [40, 8]], { fuel: 8 });
+  assert.equal(f.first, "on 40.0/3.5");
+  // 5 minutes, 0.8 gal, on from here, not back and out again.
+  const { nm, fuel } = f.live.alternate;
+  assert.ok(Math.abs(nm - 10) < 0.05, String(nm));
+  assert.ok(Math.abs(fuel - (8 - 10 / 12)) < 0.02, String(fuel));
+  const goes = (what, on, way, change) =>
+    assert.equal(flown(way, change).first, "on " + on, what);
+  const back = [
+    [25, 0],
+    [25, -1],
+    [0, -1],
+  ];
+  goes("turned back", "21.5/-1.0", back, { alternate: [0, -2] });
+  const abeam = [
+    [15, 0],
+    [15, 15],
+  ];
+  goes("short of the destination", "15.0/6.3", abeam, { alternate: [15, 15] });
+  const airway = [OVER, [53, 13], [127, 13]];
+  goes("an airway", "42.9/2.9", airway, { alternate: [140, 0] });
+  const dogleg = [OVER, [40, 15], [70, 0]];
+  goes("a dogleg", "40.0/8.0", dogleg, { alternate: [70, 0] });
+  goes("a near one", "40.0/3.5", [OVER, [40, 8]], { alternate: [40, 8] });
+  // A circuit and a go-around at the alternate, also on tracks to the
+  // destination, are the diversion still.
+  const circuit = [
+    [40, 18],
+    [41, 18],
+    [41, 16],
+    [40, 16],
+    [40, 20],
+    [41, 20],
+  ];
+  assert.equal(f.fly(circuit.concat(circuit)), "");
+  // Turned back, it ends as soon, and begins anew.
+  const again = [
+    [40, 12],
+    [40, 5],
+    [40, 10],
+  ];
+  assert.equal(f.fly([[40, 18]].concat(again)), "off 40.0/14.5, on 40.0/8.5");
+  // The app loaded anew on it, far off a route of more legs too.
+  for (const points of [undefined, [[0, 0], [20, 5], OVER]]) {
+    const anew = flown([...(points || []), OVER, [40, 8]], { points });
+    anew.anew();
+    assert.equal(anew.fly([[40, 12]]), "on 40.0/11.5");
+    assert.ok(Math.abs(anew.live.alternate.nm - 6) < 0.05);
+  }
+
+  const never = (what, way, change) =>
+    assert.equal(flown(way, change).first, "", what);
+  const pattern = [[40, 2.5], [41, 2.5], [41, -2.5], [40, -2.5], OVER];
+  never("circuits", [OVER].concat(pattern, pattern, pattern));
+  never("a go-around", [OVER, [40, 2.9], [42, 2.9], [42, -3], [40, -3], OVER]);
+  const hold = [
+    [34, 2.8],
+    [35, 2.8],
+    [35, 0],
+    [34, 0],
+  ];
+  never("a hold on the way", [[34, 0]].concat(hold, hold, hold, [OVER]));
+  never("an orbit", [OVER, [42, 2], [44, 0], [42, -2], OVER, [38, 2], OVER]);
+  // An approach that leads away from the field first: past it, and back in,
+  // the alternate behind the field, or beside the way out.
+  const out = [OVER, [40, -12], [41, -12], [41, -8], OVER];
+  never("an approach from beyond", out);
+  never("a downwind", [[40, 5], [28, 5], [28, 0], OVER]);
+  // A SID away from the only leg, towards the alternate.
+  never(
+    "a SID",
+    [
+      [-9, 0],
+      [-9, 5],
+      [0, 5],
+    ],
+    { alternate: [-18, 0] },
+  );
+  // Not on the last leg yet.
+  const points = [[0, 0], OVER, [40, -30]];
+  never(
+    "a leg before",
+    [
+      [30, 0],
+      [30, 12],
+    ],
+    { alternate: [30, 18], points },
+  );
+  // Nor on the last leg after one towards the alternate.
+  const turn = [
+    [30, 40],
+    [60, 0],
+  ];
+  never("a turn at the alternate", turn, {
+    alternate: [30, 45],
+    points: [[0, 0]].concat(turn),
+  });
+  // A circuit at one so near is one at the other too.
+  for (const alternate of [
+    [40, 4],
+    [40, 8],
+  ]) {
+    never("circuits by it", [OVER].concat(pattern, pattern), { alternate });
+  }
+  const around = [
+    [10, 0],
+    [20, 10],
+    [30, 10],
+    [38, 0],
+  ];
+  never("around weather", around.concat([OVER]));
+
+  // A long downwind towards the alternate is one for as long, with the
+  // destination's low fuel told all the way.
+  for (const alternate of [
+    [48, 0],
+    [65, 0],
+  ]) {
+    const way = [OVER, [45, 2]];
+    const downwind = flown(way, { alternate, fuel: 5 });
+    assert.match(downwind.first, /^on 4[34]\./);
+    for (const to of [[54, 2], [54, 0], [47, 0], OVER]) {
+      downwind.fly([to]);
+      assert.equal(downwind.live.low, "sdc-warn", String(to));
+    }
+    assert.equal(downwind.live.alternate.nm, undefined);
+  }
 });
 
 test("Tracker: in the climb the fuel burnt to the alternate is the one planned at its own level", () => {

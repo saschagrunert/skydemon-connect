@@ -28,11 +28,17 @@ const SimBriefURL = "https://dispatch.simbrief.com/options/custom"
 var ErrTooLongSimBrief = errors.New("the route has too many points for SimBrief's dispatch page")
 
 // SimBrief is SimBrief's dispatch page filled in with the plan, see
-// SimBriefLink, without telling whether it left the weights out.
+// SimBriefLink, without telling what it left out.
 func (p *Plan) SimBrief() (string, error) {
 	u, _, err := p.SimBriefLink()
 
 	return u, err
+}
+
+// SimBriefLeftOut is what SimBriefLink left out of a plan that has it: its
+// changes of altitude, its fuel and baggage, and its alternate.
+type SimBriefLeftOut struct {
+	Levels, Weights, Alternate bool
 }
 
 // SimBriefLink is SimBrief's dispatch page filled in with the plan: the
@@ -43,11 +49,11 @@ func (p *Plan) SimBrief() (string, error) {
 // with its coordinates to the second and its changes of altitude, see
 // stepRoute. What the plan doesn't know, or SimBrief wouldn't take,
 // e.g. ZZZZ, is left out, for the pilot to fill in there. Where the URL
-// would be longer than maxURL with the fuel and the baggage, they are
-// left out, their units with them, so that the page opens with the
-// route, which is reported; ErrTooLongSimBrief where it would be
-// without them too. The changes of altitude are left out first, the
-// altitude then the route's as a whole.
+// would be longer than maxURL, the changes of altitude are left out, the
+// altitude then the route's as a whole, then the fuel and the baggage,
+// their units with them, then the alternate, so that the page opens with
+// the route, which is reported, as are changes of altitude that can't be
+// given; ErrTooLongSimBrief where it would be without them too.
 //
 // altn, "Alternate", an ICAO code, is as SimBrief's API documentation
 // names it; without it SimBrief picks the alternate itself. That the
@@ -76,27 +82,46 @@ func (p *Plan) SimBrief() (string, error) {
 // dispatch page takes cargo is UNCONFIRMED too. units, which also sets
 // the OFP's, is given only with them, so that the link is otherwise as
 // before: LBS with SimBriefPounds, else KGS.
-func (p *Plan) SimBriefLink() (string, bool, error) {
-	w := p.simbriefWeights()
+func (p *Plan) SimBriefLink() (string, SimBriefLeftOut, error) {
+	plan, w, route := *p, p.simbriefWeights(), or(p.StepRoute, p.PreciseRoute)
+	left := SimBriefLeftOut{
+		Levels: p.LevelChanges && p.StepRoute == "", Weights: false, Alternate: false,
+	}
 
-	if p.StepRoute != "" {
-		u, err := p.simbriefURL(w, p.StepRoute, p.LevelFt)
-		if !errors.Is(err, ErrTooLongSimBrief) {
-			return u, false, err
+	for {
+		u, err := plan.simbriefURL(w, route)
+
+		switch {
+		case err == nil:
+			return u, left, nil
+		case route != p.PreciseRoute:
+			route, left.Levels = p.PreciseRoute, true
+		case w != (simbriefWeights{}):
+			w, left.Weights = simbriefWeights{}, true
+		case known(plan.Alternate) != "":
+			plan.Alternate, left.Alternate = "", true
+		default:
+			return "", SimBriefLeftOut{}, err
+		}
+	}
+}
+
+// changesLevel reports whether the legs to points are at several altitudes,
+// one without at that of the one before.
+func changesLevel(points []flightplan.Point) bool {
+	level := 0
+
+	for i := range points {
+		switch ft := points[i].LevelFt; {
+		case ft <= 0:
+		case level != 0 && ft != level:
+			return true
+		default:
+			level = ft
 		}
 	}
 
-	u, err := p.simbriefURL(w, p.PreciseRoute, p.LevelFt)
-	if !errors.Is(err, ErrTooLongSimBrief) || w == (simbriefWeights{}) {
-		return u, false, err
-	}
-
-	u, err = p.simbriefURL(simbriefWeights{}, p.PreciseRoute, p.LevelFt)
-	if err != nil {
-		return "", false, err
-	}
-
-	return u, true, nil
+	return false
 }
 
 // stepRoute is route's of points, their codes and preciseCoordinates, with
@@ -111,8 +136,8 @@ func (p *Plan) SimBriefLink() (string, bool, error) {
 // "" without a change, where one is to an altitude rather than a flight
 // level, which isn't known to be taken, where a leg has none, or where the
 // point of one isn't in the route, see routePoints: SimBrief then gets one
-// altitude for all of it. So it does where the first leg isn't at the route's
-// own, see Draft.
+// altitude for all of it. So it does where the first leg isn't at LevelFt,
+// see Draft.
 func stepRoute(points []flightplan.Point, codes []string) string {
 	named := routePoints(points, codes, preciseCoordinates)
 	steps, written := 0, 0
@@ -145,9 +170,9 @@ func stepRoute(points []flightplan.Point, codes []string) string {
 	return direct(named)
 }
 
-// simbriefURL is SimBriefLink's URL, with the weights w, the route and its
-// altitude.
-func (p *Plan) simbriefURL(w simbriefWeights, route string, levelFt int) (string, error) {
+// simbriefURL is SimBriefLink's URL, with the weights w and the route:
+// ErrTooLongSimBrief is its only error.
+func (p *Plan) simbriefURL(w simbriefWeights, route string) (string, error) {
 	rules := "i"
 	if p.VFR {
 		rules = "v"
@@ -167,7 +192,7 @@ func (p *Plan) simbriefURL(w simbriefWeights, route string, levelFt int) (string
 		{"minfob", w.fuel},
 		{"minfob_units", w.fuelUnits},
 		{"cargo", w.cargo},
-		{"fl", positive(levelFt)},
+		{"fl", positive(p.LevelFt)},
 		// No public SimBrief documentation, neither its Dispatch Redirect
 		// Guide nor developers.navigraph.com, lists flightrules, but the
 		// page takes it, CONFIRMED, of i, v, y and z, unless reg selects

@@ -20,7 +20,7 @@ const (
 // leave out the fixes of the SID and the STAR, where it is clearly longer by
 // these, else 0 and 0: SkyDemon and the planner count the shorter one.
 func (p *Plan) Longer() (int, int) {
-	if p.Procedures == (Procedures{}) || len(p.Points) == 0 {
+	if len(p.Procedures.Names()) == 0 || len(p.Points) == 0 {
 		return 0, 0
 	}
 

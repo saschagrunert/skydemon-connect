@@ -14,6 +14,7 @@
 export function keepingPlace(change) {
   const { scrollX, scrollY } = window;
   const { activeElement: before } = document;
+  const caret = caretOf(before);
   const drawing = document.querySelector(".hero");
   const [above, notice] = [topOf(drawing), noticeHeight()];
   change();
@@ -27,6 +28,10 @@ export function keepingPlace(change) {
   }
   for (const selector of [placeOf(before), nextOf(before), "dialog[open]"]) {
     if (focusOn(selector)) {
+      const { activeElement: now } = document;
+      if (caret && caretOf(now)) {
+        /** @type {HTMLInputElement} */ (now).setSelectionRange(...caret);
+      }
       return;
     }
   }
@@ -69,6 +74,21 @@ const topOf = (element) =>
 
 const noticeHeight = () =>
   document.querySelector("#main .heard")?.clientHeight ?? 0;
+
+/**
+ * What is selected in a field of text, from where to where, null in any
+ * other element: without it a pilot's next letter would come first.
+ *
+ * @param {Element | null} element
+ * @returns {[number, number] | null}
+ */
+function caretOf(element) {
+  if (!(element instanceof HTMLInputElement)) {
+    return null;
+  }
+  const { selectionStart: from, selectionEnd: to } = element;
+  return from === null || to === null ? null : [from, to];
+}
 
 /** Whether nothing has the focus. */
 const isLost = () =>

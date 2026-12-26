@@ -11,7 +11,7 @@ import { belowMinimum, isBlown, isLittle, whyTooHigh } from "../draw/scene.js";
 import { HOUR, plain } from "../draw/words.js";
 import { balanceLine } from "./balance.js";
 import { h } from "./dom.js";
-import { dot, roomy } from "./parts.js";
+import { dot, heard, roomy } from "./parts.js";
 import {
   clock,
   fuel,
@@ -118,9 +118,14 @@ export function answers(app, flown, planned, unit, basis, inHours, minimum) {
       timeFigure(flown.minutes, inHours),
       planned === null ? basis : againstPlan(app, flown.minutes, planned),
     ),
-    answer("Left at landing", leftFigure(flown, unit), leftWords(flown, unit), {
-      last: minimum,
-    }),
+    answer(
+      "Left at landing",
+      leftFigure(flown, unit),
+      leftWords(app, flown, unit),
+      {
+        last: minimum,
+      },
+    ),
     mass,
   ];
 }
@@ -155,17 +160,25 @@ function againstPlan({ room }, minutes, planned) {
  * minimumLine marks, or, where nobody knows what is in the tanks, what the
  * flight burns.
  *
+ * @param {App} app
  * @param {Choice} flown
  * @param {FuelUnit} unit
  * @returns {Child}
  */
-function leftWords(flown, unit) {
+function leftWords({ room }, flown, unit) {
   const { left, leftMin, trip } = flown;
   if (left === null) {
     return `burns ${fuel(trip ?? 0, unit)}`;
   }
   if (left < 0) {
-    return [dot(), shortOf({ left }, unit)];
+    const short = shortOf({ left }, unit);
+    // The longest unit has no room, and stands right above it.
+    return [
+      dot(),
+      room.big || fuelUnit(unit).length <= 3
+        ? short
+        : heard(`${tenth(-left)} short`, short),
+    ];
   }
   const lasts = `for ${clock(leftMin ?? 0, true)}`;
   return isLittle(flown)

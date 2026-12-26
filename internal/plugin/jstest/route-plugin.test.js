@@ -1874,11 +1874,12 @@ function messageDialog() {
 test("ask: only the latest dialog's answer loads, by the route's name", async () => {
   const { dialog, views } = messageDialog();
   const { p } = await g1000(AIRBORNE, { views });
+  const { points } = LOAD_ROUTE;
   const loaded = [];
   p.load = (route) => loaded.push(route.id);
   p.named({ id: "a" }, "EDAA-<b>");
-  p.ask({ id: "a", name: "A" });
-  p.ask({ id: "b", name: "B" });
+  p.ask({ id: "a", name: "A", points });
+  p.ask({ id: "b", name: "B", points });
   assert.match(dialog.input.inputString, /^Load the SkyDemon route B\?/);
   // The first dialog's handlers answer nothing.
   dialog.accepts[0](null, true);
@@ -1886,7 +1887,7 @@ test("ask: only the latest dialog's answer loads, by the route's name", async ()
   dialog.accepts[1](null, true);
   assert.deepEqual(loaded, ["b"]);
 
-  p.ask({ id: "a", name: "A" });
+  p.ask({ id: "a", name: "A", points });
   assert.match(dialog.input.inputString, /route EDAA-&lt;b&gt;\?/);
   dialog.accepts[2](null, false);
   assert.deepEqual(loaded, ["b"]);
@@ -1945,14 +1946,15 @@ test("ask: a dialog that can't open leaves nothing pending", async () => {
 test("ask: closed before its answer, the answer counts; closed alone, none", async () => {
   const { dialog, views } = messageDialog();
   const { p } = await g1000(AIRBORNE, { views, timers: [0] });
+  const { points } = LOAD_ROUTE;
   const loaded = [];
   p.load = (route) => loaded.push(route.id);
-  p.ask({ id: "a", name: "A" });
+  p.ask({ id: "a", name: "A", points });
   dialog.closes[0]();
   dialog.accepts[0](null, true);
   assert.deepEqual(loaded, ["a"]);
 
-  p.ask({ id: "b", name: "B" });
+  p.ask({ id: "b", name: "B", points });
   dialog.closes[1]();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(p.pending, null);
@@ -8757,6 +8759,17 @@ test("cockpit set-up, autopilot altitude: an IFR route's filed level, also SkyDe
   );
 });
 
+test("cockpit set-up, autopilot altitude: an IFR route is filed at its highest leg's level where none is at its own", async () => {
+  // SkyDemon keeps the route's where the pilot changed all its legs.
+  const g = await withAutopilot();
+  await pollFor(g, Object.assign({}, IFR_ROUTE, { levelFt: 5000 }));
+  assert.deepEqual(g.keys, [8000]);
+  assert.match(
+    g.scope.logged.log.join("\n"),
+    /Autopilot altitude FL80: the route's filed level/,
+  );
+});
+
 test("cockpit set-up, autopilot altitude: an IFR route without a level is set by its first leg's, without any not at all", async () => {
   const g = await withAutopilot();
   await pollFor(g, Object.assign({}, LOAD_ROUTE, { vfr: false }));
@@ -8858,7 +8871,15 @@ test("cockpit set-up, autopilot altitude: by the KAS 297B's knob where the key e
     { ignores: true, timers: [2000, 500, 50] },
   );
   const none = kasKnob(far.sim);
-  await pollFor(far, Object.assign({}, IFR_ROUTE, { levelFt: 45900 }));
+  await pollFor(
+    far,
+    Object.assign({}, IFR_ROUTE, {
+      levelFt: 45900,
+      points: IFR_ROUTE.points.map((p, i) =>
+        i === 2 ? Object.assign({}, p, { levelFt: 45900 }) : p,
+      ),
+    }),
+  );
   await settle();
   assert.deepEqual(none, []);
   assert.match(far.scope.logged.error.join("\n"), /more than 50 clicks/);

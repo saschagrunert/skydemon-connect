@@ -1519,6 +1519,12 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     "Alternate AD03 · 60 NM on · sdc-low(-3.8 L left there)",
   );
   assert.equal(there(null, ""), "Alternate AD03 · 60 NM on");
+  // Straight there on a diversion, see Tracker.diverts.
+  const diverts = { alternate: { fuel: 3, low: "", nm: 12.3 } };
+  assert.equal(
+    alternateText(nextHtml(d, Object.assign(diverts, live))),
+    "Alternate AD03 · 12 NM to go · 11.4 L left there",
+  );
   // In the unit the route shows fuel in.
   route.fuelShown = "USG";
   assert.equal(there(3, ""), "Alternate AD03 · 60 NM on · 3.0 gal left there");
@@ -1744,6 +1750,7 @@ test("profileHtml: the cruise as planned, true or indicated, the climb and desce
   const route = {
     fuelUnit: "L",
     levelFt: 4500,
+    points: [],
     performance: {
       cruise: "<i>65 %</i>",
       trueAirspeed: false,
@@ -4218,6 +4225,14 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   // No fuel, or no payload, planned: the aircraft's own is aboard.
   const tanks = Object.assign({}, route.profile, { fuelCapacity: 200 });
   assert.equal(line(Object.assign({}, payload, { profile: tanks })), seats);
+  const noCapacity = Object.assign({}, route.profile, {
+    fuelCapacity: 0,
+    fuelUnusable: 6,
+  });
+  assert.equal(
+    line(Object.assign({}, payload, { profile: noCapacity })),
+    seats,
+  );
   assert.equal(
     line(Object.assign({}, route, { loads: route.loads.slice(0, 1) })),
     fuel,

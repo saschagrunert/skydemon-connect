@@ -267,7 +267,11 @@ function avionics(
   };
 }
 
-/** Starts a G3000 in world's aircraft, see avionics. */
+/**
+ * Starts a G3000 in world's aircraft, see avionics: with the session's
+ * noDialog one whose dialog the plugin doesn't know, so that it can't ask,
+ * as the G3X Touch below.
+ */
 function g3000(world) {
   const who = "G3000";
   const timers = world.clock.timers(who);
@@ -293,7 +297,7 @@ function g3000(world) {
         activeControlMode: { get: () => "MFD" },
         selectedDisplayPane: { get: () => 1 },
         desiredDisplayPane: { get: () => 1 },
-        openPopup: dialog.open,
+        openPopup: world.options.noDialog ? undefined : dialog.open,
         activeView: { get: () => (dialog.isOpen() ? dialog.entry : null) },
         goBack: dialog.close,
       },
@@ -350,7 +354,7 @@ function g3x(world) {
       config: { fms: { externalFplSourceCount: 0 } },
       uiService: {
         isInStartupPhase: { get: () => starting },
-        openMfdPopup: dialog.open,
+        openMfdPopup: world.options.noDialog ? undefined : dialog.open,
         closeMfdPopup: (is) =>
           dialog.isOpen() && is({ ref: dialog.entry.ref }) && dialog.close(),
       },

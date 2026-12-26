@@ -384,17 +384,21 @@
   /**
    * The line of a route's alternate, see alternateOf, as HTML: its name,
    * how far on it is from the destination, as those above it are from the
-   * aircraft, and, where known, the fuel left there, in the unit of route,
-   * in the colour of low where that is too little.
+   * aircraft, or, on a diversion, how far to go, toGo, and, where known, the
+   * fuel left there, in the unit of route, in the colour of low where that is
+   * too little.
    * @param {{ name: string, nm: number }} to
    * @param {number | null} fuel
    * @param {ServerRoute} route
    * @param {LowFuel} low
+   * @param {number} [toGo]
    */
-  function alternateHtml(to, fuel, route, low) {
+  function alternateHtml(to, fuel, route, low, toGo) {
     const parts = [
       "Alternate " + escapeHtml(to.name),
-      aheadText(to.nm) + " NM on",
+      toGo === undefined
+        ? aheadText(to.nm) + " NM on"
+        : aheadText(toGo) + " NM to go",
     ];
     if (fuel !== null) {
       const unit = fuelUnitText(shownUnit(route));
@@ -956,6 +960,7 @@
               : null,
             d.route,
             live.alternate.low,
+            live.alternate.nm,
           )
         : "");
     return (

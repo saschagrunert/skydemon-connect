@@ -122,8 +122,6 @@
    */
   function runwayAt(runways, p, track) {
     const rad = Math.PI / 180;
-    // What follows a runway's number, by the framework's RunwayDesignator.
-    const letters = ["", "L", "R", "C", "W", "A", "B"];
     /** @type {Spot | null} */
     let best = null;
     let least = Infinity;
@@ -156,7 +154,8 @@
           off + turn < least
         ) {
           least = off + turn;
-          const runway = name.replace(/^\d$/, "0$&") + (letters[letter] || "");
+          const runway =
+            name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letter] || "");
           best = { runway, m, off };
         }
       }

@@ -105,6 +105,9 @@ function served(route, savedAt) {
     loads: route.loads,
     performance: route.performance,
     profile: route.profile,
+    alternate:
+      route.alternate &&
+      Object.assign({ levelFt: route.levelFt }, route.alternate),
     fuelUnit: "L",
     fuelUnitAssumed: route.fuelUnitAssumed,
     fuelShown: "L",

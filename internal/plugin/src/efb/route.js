@@ -44,14 +44,6 @@
   }
 
   /**
-   * The highest level of the route's legs, in feet: see highest.
-   * @param {ServerRoute} route
-   */
-  function highestLevel(route) {
-    return highest(route).feet;
-  }
-
-  /**
    * The route as the EFB sends routes to the avionics, as the G1000
    * plugin's v2 builds it: SkyDemon saves positions only. A first or last
    * point that is an airport becomes the departure or the destination,
@@ -121,14 +113,6 @@
   }
 
   /**
-   * The route's planned level: its own, else its highest.
-   * @param {ServerRoute} route
-   */
-  function plannedLevel(route) {
-    return route.levelFt || highestLevel(route);
-  }
-
-  /**
    * What the levels of the route's legs are, from the lowest to the highest,
    * e.g. "FL60 to FL80", or the one they have, also where the route's own is
    * another; without any the route's planned level, "" for none.
@@ -145,15 +129,7 @@
       return top === legs[0] ? top : legs[0] + " to " + top;
     }
     const level = plannedLevel(route);
-    return level > 0 ? levelText(level, plannedFlightLevel(route)) : "";
-  }
-
-  /**
-   * Whether the route's planned level is a flight level.
-   * @param {ServerRoute} route
-   */
-  function plannedFlightLevel(route) {
-    return route.levelFt > 0 ? !!route.flightLevel : highest(route).flightLevel;
+    return level.feet > 0 ? levelText(level.feet, level.flightLevel) : "";
   }
 
   /**
@@ -169,7 +145,7 @@
     if (!a || distanceM(end.lat, end.lon, a.lat, a.lon) <= AERODROME_MATCH_M) {
       return null;
     }
-    const levelFt = a.levelFt || plannedLevel(route);
+    const levelFt = a.levelFt || plannedLevel(route).feet;
     return {
       code: a.code,
       lat: a.lat,

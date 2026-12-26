@@ -153,9 +153,10 @@ on SimBrief's page, or it opened with neither, the plan
 
 Where the altitude changes on the way, the page gets the changes in the
 route, e.g. `NVO/F070`, but only if all are to flight levels, and the
-first leg is at the route's own altitude: else SimBrief gets that one for
-the whole route. SimBrief ignores a change during its climb or after its
-top of descent.
+first leg is at the route's own altitude, or at the highest where no leg is
+at the route's own: else SimBrief gets that one for the whole route, as the
+log says. So it does where the link would be too long with them. SimBrief
+ignores a change during its climb or after its top of descent.
 
 SimBrief plans the rest, e.g. the reserves, or an alternate where the
 route has none, and may change the altitude: check the page. Import a

@@ -150,9 +150,8 @@ test("Sender: cockpit set-up, the autopilot's altitude: not taken at first, left
   );
   // Its hundreds taken again.
   kasKnob(values);
-  box.route = Object.assign({}, IFR_ROUTE, {
+  box.route = Object.assign(ifrRoute(9000), {
     id: "f90",
-    levelFt: 9000,
     savedAt: IFR_ROUTE.savedAt + 60000,
   });
   await poll(s);
@@ -174,10 +173,9 @@ test("Sender: a route saved again at its start sets the autopilot's altitude aga
   assert.equal(values["AUTOPILOT ALTITUDE LOCK VAR:1"], 8000);
   events.length = 0;
   // FL80 to FL60, as the level changed in SkyDemon.
-  box.route = Object.assign({}, IFR_ROUTE, {
+  box.route = Object.assign(ifrRoute(6000), {
     id: "r6",
     savedAt: IFR_ROUTE.savedAt + 60000,
-    levelFt: 6000,
   });
   await poll(s);
   assert.deepEqual(keys, [8000, 6000]);
@@ -364,19 +362,21 @@ test("Sender: cockpit set-up, the autopilot's altitude: is the route plugin's to
 // An IFR route filed at FL80, as a SimBrief import writes it: its legs
 // at the route's level, Level="MSL", which SkyDemonConnect serves as the
 // route's, and its first leg climbing by its end, at 4000 ft of its own.
-const IFR_ROUTE = Object.assign({}, ROUTE, {
-  vfr: false,
-  levelFt: 8000,
-  flightLevel: true,
-  points: ROUTE.points.map((p, i) =>
-    i === 0
-      ? p
-      : Object.assign({}, p, {
-          levelFt: i === 1 ? 4000 : 8000,
-          flightLevel: i !== 1,
-        }),
-  ),
-});
+const ifrRoute = (levelFt) =>
+  Object.assign({}, ROUTE, {
+    vfr: false,
+    levelFt,
+    flightLevel: true,
+    points: ROUTE.points.map((p, i) =>
+      i === 0
+        ? p
+        : Object.assign({}, p, {
+            levelFt: i === 1 ? 4000 : levelFt,
+            flightLevel: i !== 1,
+          }),
+    ),
+  });
+const IFR_ROUTE = ifrRoute(8000);
 
 test("Sender: cockpit set-up, the autopilot's altitude: an IFR route's filed level, also SkyDemon's IFR+VFR", async () => {
   // SkyDemonConnect serves Rules="Mixed" as not VFR, as IFR: the
@@ -412,6 +412,21 @@ test("Sender: cockpit set-up, the autopilot's altitude: an IFR route's filed lev
   assert.equal(
     t.s.setupLines.get()[0],
     "Autopilot altitude 8,000 ft: the route's filed level",
+  );
+});
+
+test("Sender: cockpit set-up, the autopilot's altitude: an IFR route is filed at its highest leg's level where none is at its own", async () => {
+  // SkyDemon keeps the route's where the pilot changed all its legs.
+  const route = Object.assign({}, IFR_ROUTE, {
+    levelFt: 5000,
+    flightLevel: false,
+  });
+  const { s, keys } = autopilotSender({ route });
+  await poll(s);
+  assert.deepEqual(keys, [8000]);
+  assert.equal(
+    s.setupLines.get()[0],
+    "Autopilot altitude FL80: the route's filed level",
   );
 });
 

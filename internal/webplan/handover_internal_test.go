@@ -578,6 +578,62 @@ func TestSkyDemonWithoutAircraft(t *testing.T) {
 	}
 }
 
+// An aircraft whose seats have the names of its tanks: what is on them isn't
+// fuel, and a route is handed over to it.
+func TestSkyDemonSeatsNamedAsTanks(t *testing.T) {
+	t.Parallel()
+
+	renamed := []string{
+		`Name="Main Fuel Tank"`, `Name="Left"`, `Name="Auxiliary Fuel Tank"`, `Name="Right"`,
+		`Name="Row 1 Left"`, `Name="Left"`, `Name="Row 1 Right"`, `Name="Right"`,
+	}
+	aboard := func(loads []route.Load) (float64, float64) {
+		fuel, payload := 0.0, 0.0
+
+		for _, l := range loads {
+			if l.Fuel {
+				fuel += l.Amount
+			} else {
+				payload += l.Amount
+			}
+		}
+
+		return fuel, payload
+	}
+
+	p := openedPlanner(t, opening{Name: exampleFile, With: append([]string{
+		`Name="Row 1 Left" Weight="0.00"`, `Name="Row 1 Left" Weight="70.00"`,
+	}, renamed...)})
+	if fuel, payload := aboard(p.flights[0].Routes[0].Route.Loads); fuel != 74 || payload != 240 {
+		t.Errorf("%v L and %v kg", fuel, payload)
+	}
+
+	p = openedPlanner(t, opening{Name: exampleFile}, opening{
+		Name: "Diamond DA40D (D-EXXX).aircraft",
+		With: append([]string{`"D-EXXX"`, `"D-EXXA"`}, renamed...),
+	})
+	f := p.flights[0]
+	other := f.Crafts[slices.IndexFunc(f.Crafts, func(c *craft) bool {
+		return c.Plane.Registration == "D-EXXA"
+	})]
+
+	_, out, err := p.skydemon(FlightArg{Flight: f.Head.ID, Now: testNow, Picks: Picks{
+		Altitude: "", Power: "", Route: "", Aircraft: other.Head.ID,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(out), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if fuel, payload := aboard(routes[0].Loads); fuel != 148 || payload != 170 {
+		t.Errorf("handed over with %v L and %v kg", fuel, payload)
+	}
+}
+
 // What is to be written is checked by reading it again: a change that
 // isn't as asked, or that has changed more, is none.
 func TestSkyDemonChecks(t *testing.T) {

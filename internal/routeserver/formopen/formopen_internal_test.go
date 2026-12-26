@@ -3,6 +3,7 @@ package formopen
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -43,7 +44,8 @@ func testRoute(t *testing.T) *Route {
 }
 
 // A form whose URL the alternate would make too long leaves it out, after
-// SimBrief's weights, and says so; one too long without it too fails.
+// SimBrief's changes of altitude and weights, and says so; one too long
+// without it too fails.
 func TestFilledWithoutAlternate(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +68,7 @@ func TestFilledWithoutAlternate(t *testing.T) {
 				p.Lat, p.Lon = 49+float64(i)/60, 10
 				r.Plan.Points = slices.Insert(r.Plan.Points, 1, p)
 
-				u, plan, leftOut, err := f.filled(r, airports, time.Now(), simbriefFill{})
+				u, _, leftOut, err := f.filled(r, airports, time.Now(), simbriefFill{})
 				if err != nil {
 					if u != "" || !errors.Is(err, forms.ErrTooLong) &&
 						!errors.Is(err, forms.ErrTooLongSimBrief) {
@@ -76,9 +78,12 @@ func TestFilledWithoutAlternate(t *testing.T) {
 					break
 				}
 
+				sent := strings.Contains(u, "&altn=EDDK&") ||
+					strings.Contains(u, "&alternate=EDDK&")
+
 				switch left := slices.Contains(leftOut, alternateLeftOut); {
-				case left != (plan.Alternate == ""), left && len(leftOut) != f.leaves():
-					t.Errorf("%s: alternate %q, left out %q", f, plan.Alternate, leftOut)
+				case left == sent, left && len(leftOut) != f.leaves():
+					t.Errorf("%s: left out %q: %s", f, leftOut, u)
 				case left:
 					without++
 				default:
@@ -97,14 +102,88 @@ func TestFilledWithoutAlternate(t *testing.T) {
 	}
 }
 
-// leaves is how much a form too long leaves out: SimBrief's the weights
-// too.
+// leaves is how much a form too long leaves out: SimBrief's the changes of
+// altitude and the weights too.
 func (f Form) leaves() int {
 	if f == SimBrief {
-		return 2
+		return 3
 	}
 
 	return 1
+}
+
+// The log says so where SimBrief gets a route's changes of altitude as one
+// altitude: where they aren't to flight levels, and in a link too long.
+func TestOpenLevelsLeftOut(t *testing.T) {
+	t.Parallel()
+
+	const line = "route: SimBrief's dispatch page: the changes of altitude are left out: " +
+		"SimBrief gets 8,000 ft for all of the route\n"
+
+	for _, tc := range []struct {
+		name string
+		form Form
+		// flightLevel is whether the legs are at flight levels, last the
+		// altitude of the last one, and more how many points are added,
+		// every other one to change the altitude at.
+		flightLevel bool
+		last, more  int
+		told        bool
+	}{
+		{"one altitude", SimBrief, false, 8000, 0, false},
+		{"to an altitude", SimBrief, false, 6000, 0, true},
+		{"to a flight level", SimBrief, true, 6000, 0, false},
+		{"too long for them", SimBrief, true, 6000, 70, true},
+		{"VATSIM's", VATSIM, false, 6000, 0, false},
+	} {
+		r := testRoute(t)
+		r.Plan.LevelFt = 8000
+
+		for i := range tc.more {
+			p := r.Plan.Points[1]
+			p.Lat, p.Lon = 49+float64(i)/60, 10
+			r.Plan.Points = slices.Insert(r.Plan.Points, 1, p)
+		}
+
+		for i := range r.Plan.Points {
+			r.Plan.Points[i].LevelFt, r.Plan.Points[i].FlightLevel = 8000, tc.flightLevel
+
+			if i < tc.more && i%2 == 0 {
+				r.Plan.Points[i].LevelFt = 7000
+			}
+		}
+
+		r.Plan.Points[len(r.Plan.Points)-1].LevelFt = tc.last
+
+		var (
+			out    testutil.Buffer
+			opened string
+		)
+
+		opener := New(&Config{
+			Log: log.New(&out, "", 0),
+			Open: func(u string) error {
+				opened = u
+
+				return nil
+			},
+			Route:    func(int, string) (*Route, error) { return r, nil },
+			Airports: func() []position.Airport { return nil },
+			Stopping: func() error { return nil },
+		})
+
+		err := opener.Open(tc.form, "the tray", 0, "")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+
+		sent := strings.Contains(opened, "%2FF0")
+		if strings.Contains(out.String(), line) != tc.told ||
+			strings.Contains(out.String(), "altitude") != tc.told ||
+			sent != (tc.flightLevel && !tc.told) {
+			t.Errorf("%s: opened %s, log:\n%s", tc.name, opened, out.String())
+		}
+	}
 }
 
 // VATSIM's form has the time of the flight with its climb and descent, also

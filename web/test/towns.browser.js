@@ -1,14 +1,22 @@
 /**
  * The towns of a pilot's route, whose names the page loads by themselves:
- * only for a route that has one, once its drawing stands, and without a
- * word where they don't come.
+ * only for a route that has one, or an alternate without a name, once its
+ * drawing stands, and without a word where they don't come.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import places from "../../cmd/web/jstest/places.js";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
-import { PC, PHONE, headline, open, settled } from "./pilot.js";
+import {
+  PC,
+  PHONE,
+  changed,
+  headline,
+  open,
+  settled,
+  textOf,
+} from "./pilot.js";
 
 /** A route over two towns, one over a third, and one without any. */
 const [OVER_TWO, OVER_ANOTHER, WITHOUT] = await Promise.all(
@@ -126,6 +134,48 @@ browserTest(
     // It doesn't fit in the row in full.
     assert.equal(await isDrawn(page, "Neuau"), true);
     assert.equal(await isDrawn(page, "Mühlwiese an der Probe"), false);
+  },
+);
+
+browserTest(
+  "an alternate without a name is near a town, as the points of the legs are",
+  PHONE,
+  async ({ page, url }) => {
+    let come;
+    await townsBy(page, new Promise((done) => (come = done)));
+    await page.goto(url);
+    const end = "</PrimaryRoute>";
+    const to = '<Alternate To="N500000.00 E0075600.00" ToType="Aerodrome" />';
+    await open(
+      page,
+      await changed("EDKB-EDFE.flightplan", (text) =>
+        text.replace(end, to + end),
+      ),
+    );
+    const fact = page.locator(".head .alternate");
+    // Its position, while there is nothing else.
+    await fact.getByText("N500000.00 E0075600.00").waitFor();
+    await settled(page);
+    const { y } = await page.locator(".draw").boundingBox();
+    const near = ["Neuau an der Probe", 50.01, 7.94];
+    come({ ...NAMED, body: places.placesFile([near]) });
+    await fact.getByText("near Neuau an der Probe").waitFor();
+    await settled(page);
+    assert.equal((await page.locator(".draw").boundingBox()).y, y);
+    assert.match(
+      await textOf(page.locator(".how")),
+      /^Near Neuau an der Probe, 27 NM at /,
+    );
+    for (const width of [195, 288, 320, 390, 744, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      const wrong = await faults(page, { touch: true, cuts: true });
+      assert.deepEqual(wrong, [], String(width));
+    }
+    assert.equal(
+      await textOf(fact),
+      "Alternate near Neuau an der Probe, 27 NM, 17 min, 6.1 L",
+    );
   },
 );
 

@@ -346,6 +346,7 @@ test("loadPlan: each of SkyDemon's tanks into the sim's of its name, by their ca
   const route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     profile: { fuelCapacity: 110 * GAL, fuelUnusable: 6 * GAL },
     loads: [
       { name: "Main Tanks", fuel: true, amount: 264.98 },
@@ -421,6 +422,7 @@ test("loadsHtml: a fuel load's name escaped", () => {
   const route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     loads: [
       { name: "Main <i>Tanks</i>", fuel: true, amount: 70 * GAL },
       { name: "Tip Tanks", fuel: true, amount: 18 * GAL },
@@ -444,6 +446,7 @@ test("loadPlan: fuel of capacities rounded to cents of a litre is no more than t
   let route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     loads: [
       { name: "Left main tank", fuel: true, amount: 151.42 },
       { name: "Right main tank", fuel: true, amount: 151.42 },
@@ -473,6 +476,7 @@ test("loadPlan: fuel of capacities rounded to cents of a litre is no more than t
   route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     loads: [{ name: "Fuel", fuel: true, amount: 302.84 }],
   };
   plan = loadPlan(route);
@@ -509,6 +513,7 @@ test("loadPlan: one fuel load, or loads of one name, all together as before", ()
   const route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     loads: [
       { name: "Fuel", fuel: true, amount: 70 * GAL },
       { name: "Fuel", fuel: true, amount: 18 * GAL },
@@ -629,6 +634,7 @@ test("loadPlan: fuel more than a load's tanks hold into the others, and said so"
   const route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     loads: [
       { name: "Main Tanks", fuel: true, amount: 85 * GAL },
       { name: "Tip Tanks", fuel: true, amount: 10 * GAL },
@@ -684,6 +690,7 @@ test("loadPlan: fuel no tank has room for isn't loaded, and said so", () => {
     const route = {
       fuelUnit: "L",
       levelFt: 3000,
+      points: [],
       loads: fuel.map(([name, gal]) => ({
         name,
         fuel: true,
@@ -796,6 +803,7 @@ test("loadPlan: tanks full with SkyDemon's fuel less its unusable are as planned
       fuelUnit: byMass ? "kg" : "L",
       fuelShown: shown,
       levelFt: 3000,
+      points: [],
       profile,
       loads: fuel.map(([name, gal]) => ({
         name,
@@ -978,6 +986,7 @@ test("loadPlan: kg of a heavier fuel than the sim's, its tanks holding all of it
       fuelUnit: "kg",
       fuelShown: "kg",
       levelFt: 3000,
+      points: [],
       profile: Object.assign({ fuelKgPerL: 0.84 }, profile),
       loads: fuel.map(([name, gal]) => ({
         name,
@@ -1069,6 +1078,7 @@ test("loadPlan: a fuel load of no sim tanks puts all fuel by total, and says so"
     const route = {
       fuelUnit: "L",
       levelFt: 3000,
+      points: [],
       loads: [
         { name: "Main Fuel Tank", fuel: true, amount: 20 * GAL },
         { name, fuel: true, amount: 10 * GAL },
@@ -1100,6 +1110,7 @@ test("loadPlan: a fuel load of no sim tanks puts all fuel by total, and says so"
   const route = {
     fuelUnit: "L",
     levelFt: 3000,
+    points: [],
     loads: [
       { name: "Left Main", fuel: true, amount: 12 * GAL },
       { name: "Right Main", fuel: true, amount: 8 * GAL },
@@ -1142,6 +1153,7 @@ test("loadPlan: the modular fuel system's tanks by total, or tank by tank of the
     const route = {
       fuelUnit: "L",
       levelFt: 3000,
+      points: [],
       loads: [
         { name: "Main Tanks", fuel: true, amount: 70 * GAL },
         { name: "Tip Tanks", fuel: true, amount: 18 * GAL },
@@ -1778,6 +1790,7 @@ test("loadsHtml: fuel, endurance, payloads, the aircraft's own, escaped", () => 
       entries: [{ levelFt: 0, kt: 100, burn: 30 }],
     },
     levelFt: 3000,
+    points: [],
     loads: [
       { name: "Fuel", fuel: true, amount: 95 },
       { name: "Pilot", fuel: false, amount: 80 },

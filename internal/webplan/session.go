@@ -109,8 +109,8 @@ type flight struct {
 }
 
 // journey is a trip: its flights one after the other, each by the route it
-// is flown there, which is the flight's planned one, but for a file's trip
-// the file's at that place.
+// is flown there, which is the flight's planned one, but for a flight that a
+// file's trip has twice the file's at that place.
 type journey struct {
 	// Head is what the page is told of it.
 	Head  Trip

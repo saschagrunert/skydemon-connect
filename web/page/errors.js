@@ -5,11 +5,30 @@
  * of errors.
  */
 
-/** @import { Notice } from "./types.d.ts" */
+/** @import { Notice, Way } from "./types.d.ts" */
 
 import { LoadError, RELOAD, addressOf } from "./load.js";
 import { CallError } from "./planner.js";
 import { inBrackets } from "./text.js";
+
+/**
+ * The form to report it, with the page's version, which only its head has.
+ * The words themselves are for the pilot to send.
+ *
+ * @returns {Way}
+ */
+function report() {
+  const version = document
+    .querySelector('meta[name="version"]')
+    ?.getAttribute("content");
+  const form = new URLSearchParams({
+    template: "planner.yml",
+    version: version ?? "",
+  });
+  return { label: "Report it", href: `${ISSUES}/new?${form}` };
+}
+
+const ISSUES = "https://github.com/saschagrunert/skydemon-connect/issues";
 
 /** How many letters of the browser's words are enough. */
 const ENOUGH = 160;
@@ -32,7 +51,7 @@ export function watchErrors(tell) {
       tell({
         lines: [`Something on this page went wrong${inBrackets(words)}.`],
         more: "",
-        ways: [RELOAD],
+        ways: [RELOAD, report()],
       });
     }
   };

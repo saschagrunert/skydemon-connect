@@ -161,7 +161,7 @@ async function ask(app) {
     const open = (/** @type {Planner} */ go) =>
       go.ask("simbriefAnswer", { status }, bytes);
     if (status !== 200) {
-      // To open closes the example, so not for an answer that is no plan.
+      // It throws: an answer that is no plan is told at once.
       open(planner);
     }
     const opening = await app.open([

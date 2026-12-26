@@ -948,8 +948,9 @@ test("flights in the wind, with every pick", () => {
   );
   assert.equal(desk.ask("trip", { ...trip, air: {} }).wind, false);
 
-  // Against a storm no way is made: nothing is counted, and that is said.
-  const storm = airOf(read(150, NOW + 1));
+  // Against a storm no way is made: nothing is counted, and that is said. Not
+  // faster than the aircraft flies where the last leg turns across it.
+  const storm = airOf(read(80, NOW + 1));
   for (const one of flights) {
     const [question] = one.questions;
     const { choices } = desk.ask("choices", {

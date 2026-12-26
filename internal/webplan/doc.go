@@ -31,17 +31,18 @@
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
 //     a power of cruise.go, in the wind of air.go. sums.go rounds and weighs
 //     that, in units.go's units, balance.go compares it with the aircraft's
-//     envelope, and needed.go adds up the fuel it needs with its reserves,
-//     for plan.go, choices.go and trip.go; notes.go tells what the figures
-//     don't. eet.go is of the exe, not of the page: the time of a flight for
-//     VATSIM's form.
+//     envelope, which envelope.go has, and needed.go adds up the fuel it
+//     needs with its reserves, for plan.go, choices.go and trip.go; notes.go
+//     tells what the figures don't. eet.go is of the exe, not of the page:
+//     the time of a flight for VATSIM's form.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
 //     out, names.go names it. simbrieflink.go fills in SimBrief's page.
 //   - The aircraft's page: aircraft.go compares SkyDemon's with SimBrief's,
 //     starter.go makes one for SkyDemon of SimBrief's, and values.go has the
-//     values both tell of.
+//     values both tell of. performance.go says what one does at an altitude,
+//     and pair.go puts that of two beside each other.
 //
 // # How it counts
 //
@@ -65,7 +66,8 @@
 // hours of the forecast. When a piece is passed depends on the wind before
 // it, so the flight is worked out until its time stays the same. Outside of
 // the forecast's levels and hours the nearest one holds. Where the wind
-// leaves 10 kt or less over the ground, nothing is counted.
+// leaves 10 kt or less over the ground, or blows faster across the track
+// than the aircraft flies, nothing is counted.
 //
 // Fuel is counted as the EFB app counts it, see docs/rules.md: what the
 // tanks hold less what of all of them can't be used, also of an empty one,

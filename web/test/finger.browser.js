@@ -568,6 +568,17 @@ browserTest(
     assert.ok(
       await page.getByRole("button", { name: "Reload the page" }).isVisible(),
     );
+    // The form knows the version, but nothing of what is open.
+    const form = page.getByRole("link", { name: "Report it" });
+    const version = await page
+      .locator('meta[name="version"]')
+      .getAttribute("content");
+    assert.equal(
+      await form.getAttribute("href"),
+      "https://github.com/saschagrunert/skydemon-connect/issues/new?" +
+        new URLSearchParams({ template: "planner.yml", version }),
+    );
+    assert.equal(await form.getAttribute("target"), "_blank");
     // The page goes on.
     await row(page, "6,500 ft").click();
     await tap(page, "close-notice");

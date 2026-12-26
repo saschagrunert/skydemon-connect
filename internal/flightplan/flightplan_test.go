@@ -436,6 +436,41 @@ func TestParsePayloadNamedTank(t *testing.T) {
 	}
 }
 
+// A seat of a tank's name isn't one: places of one name are told apart by
+// their order, which the route has them in too, also where an amount between
+// them can't be read. One more of the name than the aircraft has is as the
+// last.
+func TestParseSeatNamedAsTank(t *testing.T) {
+	t.Parallel()
+
+	r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
+		`<Aircraft Name="X" Registration="D-EXXX"><LoadingPoints>` +
+		`<FuelLoadingPoint Name="Left" /><FuelLoadingPoint Name="Right" />` +
+		`<LoadingPoint Name="Rear" /><LoadingPoint Name="Left" />` +
+		`<LoadingPoint Name="Right" /><FuelLoadingPoint Name="Rear" />` +
+		`</LoadingPoints></Aircraft><PrimaryRoute Start="N450000.00 E0110000.00">` +
+		`<RhumbLineRoute To="N460000.00 E0110000.00" /><WeightBalance>` +
+		`<LoadingPoint Name="Left" Weight="74" /><LoadingPoint Name="Right" Weight="-1" />` +
+		`<LoadingPoint Name="Rear" Weight="60" /><LoadingPoint Name="Left" Weight="70" />` +
+		`<LoadingPoint Name="Right" Weight="65" /><LoadingPoint Name="Rear" Weight="20" />` +
+		`<LoadingPoint Name="Left" Weight="5" />` +
+		`</WeightBalance></PrimaryRoute></DivelementsFlightPlanner>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(r.Loads, []route.Load{
+		{Name: "Left", Fuel: true, Amount: 74},
+		{Name: "Rear", Fuel: false, Amount: 60},
+		{Name: "Left", Fuel: false, Amount: 70},
+		{Name: "Right", Fuel: false, Amount: 65},
+		{Name: "Rear", Fuel: true, Amount: 20},
+		{Name: "Left", Fuel: false, Amount: 5},
+	}) {
+		t.Errorf("%+v", r.Loads)
+	}
+}
+
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
 
 func TestParse(t *testing.T) {
@@ -597,7 +632,7 @@ func TestParseLoadsEachTank(t *testing.T) {
 // The aircraft's masses and fuel capacity come with it, for the EFB app's
 // check against the sim's: the envelope's highest mass only of an envelope
 // known to hold its masses so, the unusable fuel no more than a tank holds,
-// and the fuel's density where known.
+// where that is known, and the fuel's density where known.
 func TestParseProfile(t *testing.T) {
 	t.Parallel()
 
@@ -625,7 +660,16 @@ func TestParseProfile(t *testing.T) {
 				` EnvelopeType="DatumDistance" Envelope="">` +
 				`<LoadingPoints><FuelLoadingPoint Name="Fuel" Capacity="NaN" Unusable="5" />` +
 				`</LoadingPoints></Aircraft>`,
-			want: &route.Profile{},
+			want: &route.Profile{FuelUnusable: 5},
+		},
+		{
+			name: "a tank of no known capacity, one of less than its unusable fuel",
+			aircraft: `<Aircraft Name="X"><LoadingPoints>` +
+				`<FuelLoadingPoint Name="Left" Capacity="0.00" Unusable="3" />` +
+				`<FuelLoadingPoint Name="Mid" Unusable="1" />` +
+				`<FuelLoadingPoint Name="Right" Capacity="2" Unusable="3" />` +
+				`</LoadingPoints></Aircraft>`,
+			want: &route.Profile{FuelCapacity: 0, FuelUnusable: 6},
 		},
 		{
 			name:     "diesel",

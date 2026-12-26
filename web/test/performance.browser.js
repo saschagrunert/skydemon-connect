@@ -202,6 +202,74 @@ browserTest(
 );
 
 browserTest(
+  "the altitude and the comparison stay through a reload and a new version",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url + "#aircraft");
+    await says(page, "No aircraft yet");
+    await open(page, "EDKB-EDFE.flightplan", CESSNA, DA40);
+    await page.locator(".plan .facts").waitFor();
+    // Picked, so that the flight, too, is in another version of it.
+    await page.locator('.fd-ask [data-question="aircraft"]').click();
+    await page.getByRole("radio", { name: /D-EYYY/ }).click();
+    await goTo(page, "aircraft");
+    await page.locator(".chip").getByText("D-EYYY").click();
+    await compareWith(page, "D-EXXX");
+    await pickAltitude(page, 7500);
+    const output = altitude(page).locator("output");
+    const stands = async () => {
+      await output.getByText("7,500 ft").waitFor();
+      const beside = act(page, "beside").locator("option:checked");
+      assert.match(await beside.textContent(), /^D-EXXX/);
+      const shown = page.locator(".chip:has(:checked)");
+      assert.match(await shown.textContent(), /^D-EYYY/);
+    };
+    await stands();
+    await page.reload();
+    await stands();
+
+    for (const [name, change] of [
+      [CESSNA, (text) => text.replace(/EmptyWeight="779/, 'EmptyWeight="789')],
+      [DA40, (text) => text.replace(/EmptyWeight="824/, 'EmptyWeight="834')],
+    ]) {
+      await open(page, await changed(name, change));
+      await page.locator(".told").getByText("is the new one now").waitFor();
+      await page.locator(".chip").getByText("D-EYYY").click();
+      await stands();
+    }
+  },
+);
+
+browserTest(
+  "a version of an aircraft that goes leaves the comparison of the other",
+  PC,
+  async ({ page, url }) => {
+    const heavier = (text) =>
+      text.replace(/EmptyWeight="824/, 'EmptyWeight="834');
+    await page.goto(url + "#aircraft");
+    await says(page, "No aircraft yet");
+    await open(page, "EDKB-EDFE.flightplan", CESSNA);
+    await page.locator(".plan .facts").waitFor();
+    await goTo(page, "aircraft");
+    await page.locator(".chip").getByText("D-EXXX").click();
+    await open(page, await changed(DA40, heavier));
+    await page.locator(".chip").nth(2).waitFor();
+    await compareWith(page, "D-EYYY");
+    await pickAltitude(page, 7500);
+
+    // The route put right has that version, too: the other one goes.
+    await open(page, await changed("EDKB-EDFE.flightplan", heavier));
+    await page.locator(".told").getByText("is the new one now").waitFor();
+    await goTo(page, "aircraft");
+    assert.equal(await page.locator(".chip").count(), 2);
+    await page.locator(".chip").getByText("D-EXXX").click();
+    await altitude(page).locator("output").getByText("7,500 ft").waitFor();
+    const beside = act(page, "beside").locator("option:checked");
+    assert.match(await beside.textContent(), /^D-EYYY/);
+  },
+);
+
+browserTest(
   "an altitude changes nothing of what SimBrief's plan differs by",
   { ...PC, answer },
   async ({ page, url }) => {

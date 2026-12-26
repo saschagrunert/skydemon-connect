@@ -11,7 +11,7 @@
 
 import { checkAir } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
-import { carryOver } from "./page/carry.js";
+import { carryOver, flightBefore, isGone } from "./page/carry.js";
 import {
   hand,
   onRoomChange,
@@ -144,10 +144,21 @@ const app = {
 
   async open(sources, step = () => {}) {
     await reopened;
-    const files = await session.open(sources, step).catch(tellNotStarted);
-    state.example = false;
-    const shown = flightOf(files.before, state.flight);
-    return { ...files, shown, lost: app.relist(files.list, files.replaced) };
+    let lost = "";
+    const files = await session
+      .open(sources, step, (list, replaced) => {
+        // Not for new files alone: what the page has of the others holds.
+        if (isGone(state.list, list)) {
+          // With the files the state is of, as a reload may come next.
+          session.keep();
+          lost = app.relist(list, replaced) || lost;
+          void apart(app.draw);
+        }
+      })
+      .catch(tellNotStarted);
+    state.example &&= session.isExample;
+    lost = app.relist(files.list, files.replaced) || lost;
+    return { ...files, shown: flightBefore(files, state.flight), lost };
   },
 
   wait(busy, done = 0) {
@@ -491,12 +502,12 @@ function showStep(event) {
 const KEPT = "state";
 
 function keepState() {
-  const { flights, aircraft, example } = state;
+  const { flights, aircraft, looks, example } = state;
   // The example's isn't open again after a reload of the start page.
   const flight = session.isExample && !example ? "" : state.flight;
   // Without the Go part nothing is open, but may be after a reload.
   if (!isReopening && startup !== "failed") {
-    keepInTab(KEPT, { flight, flights, aircraft, example });
+    keepInTab(KEPT, { flight, flights, aircraft, looks, example });
   }
 }
 
@@ -510,11 +521,11 @@ function takeState(kept) {
   if (typeof kept !== "object" || kept === null) {
     return;
   }
-  const { flight, flights, aircraft, example } = /** @type {Partial<State>} */ (
-    kept
-  );
+  const { flight, flights, aircraft, looks, example } =
+    /** @type {Partial<State>} */ (kept);
   state.flight = typeof flight === "string" ? flight : "";
   state.aircraft = typeof aircraft === "string" ? aircraft : "";
+  state.looks = looks ?? {};
   state.example = example === true;
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
@@ -671,10 +682,12 @@ function warn(notice) {
   seeNotice();
 }
 
-/** Says how old the forecast is by now, once the page is looked at again. */
+/**
+ * Says how old all is by now, and what is of another day, once the page is
+ * looked at again: on a tablet that may be the next morning.
+ */
 function showAge() {
-  const { page, flight } = state;
-  if (!document.hidden && page === "plan" && state.flights[flight]?.air) {
+  if (!document.hidden && state.page !== "aircraft") {
     app.draw();
   }
 }
