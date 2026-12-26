@@ -29,6 +29,7 @@ import {
   savedBy,
   settled,
   tap,
+  textOf,
 } from "./pilot.js";
 
 browserTest(
@@ -325,54 +326,29 @@ browserTest(
 );
 
 browserTest(
-  "a phone sends the starter to the PC, from where it comes to its SkyDemon",
+  "a phone saves the starter, and says how it comes to its SkyDemon",
   { ...PHONE, answer },
   async ({ page, url }) => {
-    await page.addInitScript(() => {
-      globalThis.shared = [];
-      navigator.canShare = () => true;
-      navigator.share = async ({ files: [file] }) => {
-        const { fails } = globalThis;
-        if (fails) {
-          throw new DOMException("no", fails);
-        }
-        globalThis.shared.push(file.name);
-      };
-    });
-    const failAs = (name) =>
-      page.evaluate((fails) => {
-        globalThis.fails = fails;
-      }, name);
-    const sheet = page.locator("dialog[open]");
-    const done = sheet.locator(".done");
+    // As Playwright's WebKit is Safari, and its Chromium none of Apple's.
+    const isSafari = page.context().browser().browserType().name() === "webkit";
     await page.goto(url + "#aircraft");
     await says(page, "No aircraft yet");
     await withPlan(page);
     await tap(page, "to-skydemon");
-    const send = act(page, "starter-share");
-    await send.getByText("Send it to your PC").waitFor();
-    assert.equal(await sheet.getByText("Open in SkyDemon").count(), 0);
-
-    // Closed by the pilot, or tapped again while it is open.
-    for (const nothing of ["AbortError", "InvalidStateError"]) {
-      await failAs(nothing);
-      await send.click();
-      assert.equal(await done.count(), 0);
-    }
-    await failAs("");
-    await send.click();
-    await done.getByText(/^Sent \d\d:\d\dZ/).waitFor();
-    await done
-      .getByText(/Then choose Save to Cloud there, and Load from Cloud here\./)
-      .waitFor();
-    assert.deepEqual(await page.evaluate(() => globalThis.shared), [
-      "DA40 (SimBrief, sim only) (DEXXX).aircraft",
-    ]);
-    // Refused by the browser it is saved.
-    await failAs("NotAllowedError");
-    await savedBy(page, () => send.click());
+    const { name } = await savedBy(page, () => tap(page, "starter-save"));
+    assert.equal(name, "DA40 (SimBrief, sim only) (DEXXX).aircraft");
+    const done = page.locator("dialog[open] .done");
     await done.getByText(/^Saved \d\d:\d\dZ/).waitFor();
-    await send.waitFor();
+    const said = await textOf(done);
+    const send = isSafari
+      ? "In Downloads, tap it, then the share icon, and send it to your PC. There,"
+      : "In Downloads, choose it and send it to your PC. There,";
+    assert.ok(said.includes(send), said);
+    assert.match(said, / Then choose Load from Cloud here\./);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await settled(page);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    await act(page, "starter-save").getByText("Save again").waitFor();
   },
 );
 

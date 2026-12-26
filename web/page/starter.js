@@ -8,8 +8,8 @@
 /** @import { App } from "./types.d.ts" */
 
 import { h } from "./dom.js";
-import { AIRCRAFT_FOLDER } from "./handover.js";
-import { button, link, tick } from "./parts.js";
+import { AIRCRAFT_FOLDER, whereSaved } from "./handover.js";
+import { button, tick } from "./parts.js";
 import { CallError } from "./planner.js";
 import { listed, zulu } from "./text.js";
 
@@ -19,10 +19,8 @@ import { listed, zulu } from "./text.js";
  * @typedef {AircraftRow["what"] | Starter["empty"][number]} What
  */
 
-/** What became of the starters, by OpenFile.id of their plans. */
-const handed = /** @type {Map<string, { how: string, at: number }>} */ (
-  new Map()
-);
+/** When the starters were saved, by OpenFile.id of their plans. */
+const saved = /** @type {Map<string, number>} */ (new Map());
 
 /**
  * What is in it, or isn't, in words. Two of the same words are said once:
@@ -86,7 +84,7 @@ export function starterPanel(app, page) {
             ],
           ),
           contents(made),
-          handOver(app, file, made.name, !own),
+          saving(app, file, !own),
         ]
       : h(
           "p",
@@ -177,80 +175,60 @@ export function sentence(these, others) {
 }
 
 /**
- * The buttons that hand the file over, and what came of it. SkyDemon on a
- * tablet takes an aircraft from its cloud, so a share sheet is only a way
- * to the PC.
+ * The button that saves the file, and what came of it.
  *
  * @param {App} app
  * @param {string} file
- * @param {string} name
  * @param {boolean} main whether it is what the page is for
  */
-function handOver(app, file, name, main) {
-  const done = handed.get(file);
-  const options = { main: main && !done };
-  /** @param {"shared" | "saved"} how */
-  const act = (how) => () => void hand(app, file, how);
+function saving(app, file, main) {
+  const at = saved.get(file);
   return [
-    done && saidDone(app, done),
-    app.shares(name)
-      ? [
-          button(
-            "starter-share",
-            done ? "Send it again" : "Send it to your PC",
-            act("shared"),
-            options,
-          ),
-          link("starter-save", "Save the file instead", act("saved"), "save"),
-        ]
-      : button(
-          "starter-save",
-          done ? "Save again" : "Save starter aircraft",
-          act("saved"),
-          options,
-        ),
+    at !== undefined && saidDone(app, at),
+    button(
+      "starter-save",
+      at === undefined ? "Save starter aircraft" : "Save again",
+      () => save(app, file),
+      { main: main && at === undefined },
+    ),
   ];
 }
 
 /**
- * What was done, and what comes next.
+ * What was done, and what comes next: SkyDemon on a tablet takes an
+ * aircraft from its cloud alone, where one on a PC puts it. An iPhone or
+ * iPad sends the file as openSaved has it, but not to SkyDemon there.
  *
  * @param {App} app
- * @param {{ how: string, at: number }} done
+ * @param {number} at
  */
-const saidDone = ({ room }, { how, at }) =>
+const saidDone = (app, at) =>
   h(
     "div",
     { class: "done", role: "status" },
-    h("p", null, tick(), h("span", null, `${how} `, h("b", null, zulu(at)))),
+    h("p", null, tick(), h("span", null, "Saved ", h("b", null, zulu(at)))),
     h(
       "p",
       { class: "next" },
-      room.touch
-        ? `On your PC, put it into ${AIRCRAFT_FOLDER}, and start SkyDemon again. Then choose Save to Cloud there, and Load from Cloud here.`
+      app.room.touch
+        ? `${whereSaved(app)}, ${app.room.apple ? "tap it, then the share icon," : "choose it"} and send it to your PC. There, put it into ${AIRCRAFT_FOLDER}, start SkyDemon again, and choose Save to Cloud. Then choose Load from Cloud here.`
         : `Put it into ${AIRCRAFT_FOLDER}, and start SkyDemon again.`,
       " Fill in what is empty before you use its weight and balance.",
     ),
   );
 
 /**
- * Makes the file and hands it over, in a tap.
+ * Makes the file and saves it.
  *
  * @param {App} app
  * @param {string} file
- * @param {"shared" | "saved"} how
  */
-async function hand(app, file, how) {
+function save(app, file) {
   if (!app.planner) {
     return;
   }
   const { answer, bytes } = app.planner.make("starter", { file });
-  const done = await app.hand(answer.name, bytes, how);
-  if (done) {
-    handed.set(file, {
-      how: done === "shared" ? "Sent" : "Saved",
-      at: Date.now(),
-    });
-    app.draw();
-  }
+  app.save(answer.name, bytes);
+  saved.set(file, Date.now());
+  app.draw();
 }

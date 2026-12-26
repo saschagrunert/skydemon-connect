@@ -16,6 +16,14 @@ const BIG = matchMedia("(min-width: 64em)");
 const ROOMY = matchMedia("(min-width: 85em)");
 const TOUCH = matchMedia("(pointer: coarse)");
 const PAPER = matchMedia("print");
+// An iPad says that it is a Mac, which has no touch screen.
+const APPLE = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+// Not the other browsers of an iPhone or iPad, nor the page on its Home
+// Screen, whose files may be elsewhere. One that asks for a PC's page has
+// Safari's words, too, but after its own name.
+const SAFARI = /Gecko\) Version\/[\d.]+ (Mobile\/\w+ )?Safari/.test(
+  navigator.userAgent,
+);
 
 /** @type {Room} */
 export const room = {
@@ -36,6 +44,12 @@ export const room = {
   },
   get touch() {
     return TOUCH.matches;
+  },
+  get apple() {
+    return TOUCH.matches && APPLE;
+  },
+  get safari() {
+    return TOUCH.matches && SAFARI;
   },
 };
 
@@ -103,85 +117,21 @@ export function unpressed(draw) {
 }
 
 /**
- * Hands a file over by a download.
+ * Saves a file, see App.save.
  *
  * @param {string} name
  * @param {Uint8Array} bytes
  */
-function save(name, bytes) {
-  const url = URL.createObjectURL(blobOf(bytes));
+export function save(name, bytes) {
+  // Of no type in particular, so that no browser adds an ending of its own
+  // to SkyDemon's. The bytes are never of memory that is shared, which a
+  // Blob doesn't take.
+  const blob = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (bytes)], {
+    type: "application/octet-stream",
+  });
+  const url = URL.createObjectURL(blob);
   h("a", { href: url, download: name }).click();
   // The browser reads it after the click: some only once the pilot said
   // where to.
   setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
 }
-
-/**
- * Whether the device's share sheet takes a file of the name, and a finger
- * is there for it. Chrome's takes none of SkyDemon's: it knows a few
- * endings only.
- *
- * @param {string} name
- */
-export function shares(name) {
-  try {
-    const file = fileOf(name, new Uint8Array([32]));
-    return room.touch && navigator.canShare?.({ files: [file] }) === true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Hands a file over, see App.hand.
- *
- * @param {string} name
- * @param {Uint8Array} bytes
- * @param {"shared" | "saved"} how
- * @returns {Promise<"shared" | "saved" | "">}
- */
-export async function hand(name, bytes, how) {
-  if (how === "shared") {
-    try {
-      await navigator.share({ files: [fileOf(name, bytes)] });
-      return "shared";
-    } catch (error) {
-      if (error instanceof DOMException && NOTHING.has(error.name)) {
-        return "";
-      }
-      // It said it could and then didn't: a download works everywhere.
-    }
-  }
-  save(name, bytes);
-  return "saved";
-}
-
-/** The browser's words for a share that is none, but no failure either. */
-const NOTHING = new Set([
-  // The pilot closed the sheet.
-  "AbortError",
-  // It is still open, of a tap before.
-  "InvalidStateError",
-]);
-
-/**
- * Of no type in particular, so that no browser adds an ending of its own
- * to SkyDemon's.
- */
-const TYPE = "application/octet-stream";
-
-/** @param {Uint8Array} bytes */
-const blobOf = (bytes) => new Blob([plain(bytes)], { type: TYPE });
-
-/**
- * @param {string} name
- * @param {Uint8Array} bytes
- */
-const fileOf = (name, bytes) => new File([plain(bytes)], name, { type: TYPE });
-
-/**
- * bytes as a Blob takes them: never of memory that is shared.
- *
- * @param {Uint8Array} bytes
- */
-const plain = (bytes) => /** @type {Uint8Array<ArrayBuffer>} */ (bytes);
