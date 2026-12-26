@@ -1537,6 +1537,20 @@ export interface TripFlight {
    */
   spare: number | null;
   short: Needed["short"] | null;
+  /**
+   * As those of Choice, and Balance.outside and Balance.room, of any state,
+   * but with what the ones before it leave in the tanks, or, for the
+   * aircraft's first, with its own file's fuel. Which tank that is in goes by
+   * all that was burned since that first one: from all alike, or, for state
+   * and outside, also with the front or the rear ones emptied first. All are
+   * null or empty where nobody knows it, and where nothing usable is left.
+   * Breach.left is in Flight.fuelUnit.
+   */
+  takeoffKg: number | null;
+  maxKg: number | null;
+  balance: BalanceState | null;
+  outside: Breach[];
+  room: Margin[];
 }
 
 // ---------------------------------------------------------------------

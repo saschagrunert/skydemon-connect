@@ -614,24 +614,40 @@ simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=ED
 
 trip.burned 26.6
 trip.flights[0].after null
+trip.flights[0].balance "inside"
 trip.flights[0].blown false
 trip.flights[0].burned 13.1
 trip.flights[0].flight "tf#1.1"
 trip.flights[0].left 46.9
+trip.flights[0].maxKg 1150
 trip.flights[0].minutes 41
+trip.flights[0].outside []
 trip.flights[0].picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
+trip.flights[0].room[0] {"by":20,"limit":"forward","min":0}
+trip.flights[0].room[1] {"by":100,"limit":"heavy","min":0}
+trip.flights[0].room[2] {"by":259,"limit":"light","min":41}
+trip.flights[0].room[3] {"by":105,"limit":"aft","min":0}
 trip.flights[0].short null
 trip.flights[0].spare 30.9
+trip.flights[0].takeoffKg 1050
 trip.flights[0].taxi 8
 trip.flights[1].after "tf#1.1"
+trip.flights[1].balance "inside"
 trip.flights[1].blown false
 trip.flights[1].burned 13.5
 trip.flights[1].flight "tf#7.1"
 trip.flights[1].left 25.4
+trip.flights[1].maxKg 1150
 trip.flights[1].minutes 42
+trip.flights[1].outside []
 trip.flights[1].picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#7.1"}
+trip.flights[1].room[0] {"by":24,"limit":"forward","min":0}
+trip.flights[1].room[1] {"by":118,"limit":"heavy","min":0}
+trip.flights[1].room[2] {"by":241,"limit":"light","min":42}
+trip.flights[1].room[3] {"by":108,"limit":"aft","min":0}
 trip.flights[1].short null
 trip.flights[1].spare 9.4
+trip.flights[1].takeoffKg 1032
 trip.flights[1].taxi 8
 trip.left 25.4
 trip.leftMin 91

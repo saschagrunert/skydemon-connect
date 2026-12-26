@@ -29,7 +29,7 @@ import {
   uncounted,
   uncountedWords,
 } from "./alternate.js";
-import { dot, heard, nb } from "./parts.js";
+import { dot, heard, withoutRefuelling } from "./parts.js";
 import {
   clock,
   distance,
@@ -171,7 +171,9 @@ function neededCard(plan, needed, about) {
       { class: "verdict" },
       h("b", null, sign && dot(sign), unbroken(first)),
       h("span", null, unbroken(second)),
-      goingOn && h("span", null, goingOnWords(goingOn)),
+      goingOn &&
+        goingOn.spare !== null &&
+        h("span", null, goingOnWords(goingOn, goingOn.spare)),
     ),
     usable !== null && neededBar(lines, total, usable),
     h(
@@ -353,25 +355,23 @@ export function enoughOf(needed, { unit, way, empty, filling, without }) {
 const capital = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 /**
- * Whether what the flight before leaves is enough, too: all else on the page
- * is of the fuel in the flight's own file.
+ * Whether what the flight before leaves is enough, too.
  *
  * @param {GoingOn} goingOn
+ * @param {number} spare its own
  * @returns {Child}
  */
-function goingOnWords({ after, spare, short, left, unit }) {
+function goingOnWords({ after, short, left, unit }, spare) {
   const by = fuelText(Math.abs(spare), unit);
   const words =
     short === "taxi" || short === "trip"
-      ? `${fuelText(-left, unit)} short for the trip.`
+      ? `${fuelText(-(left ?? 0), unit)} short for the trip.`
       : `${by} ${spare < 0 ? "below" : "above"} the minimum.`;
-  return [
-    spare < 0 && dot(),
-    "Without refuelling after ",
-    nb(after),
-    ": ",
-    spare === 0 ? "at the minimum." : unbroken(words),
-  ];
+  return withoutRefuelling(
+    after,
+    spare === 0 ? "at the minimum." : words,
+    spare < 0 ? "amber" : null,
+  );
 }
 
 /**

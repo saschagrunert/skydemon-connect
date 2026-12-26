@@ -850,16 +850,21 @@ type TripTotals struct {
 
 // TripFlight is a flight of a trip.
 type TripFlight struct {
-	Flight  string      `json:"flight"`
-	Picks   Picks       `json:"picks"`
-	Minutes *int        `json:"minutes"`
-	Blown   bool        `json:"blown"`
-	Taxi    *float64    `json:"taxi"`
-	Burned  *float64    `json:"burned"`
-	Left    *float64    `json:"left"`
-	After   *string     `json:"after"`
-	Spare   *float64    `json:"spare"`
-	Short   *NeededPart `json:"short"`
+	Flight    string        `json:"flight"`
+	Picks     Picks         `json:"picks"`
+	Minutes   *int          `json:"minutes"`
+	Blown     bool          `json:"blown"`
+	Taxi      *float64      `json:"taxi"`
+	Burned    *float64      `json:"burned"`
+	Left      *float64      `json:"left"`
+	After     *string       `json:"after"`
+	Spare     *float64      `json:"spare"`
+	Short     *NeededPart   `json:"short"`
+	TakeoffKg *int          `json:"takeoffKg"`
+	MaxKg     *int          `json:"maxKg"`
+	Balance   *BalanceState `json:"balance"`
+	Outside   []Breach      `json:"outside"`
+	Room      []Margin      `json:"room"`
 }
 
 // SkyDemonFile is a file made for SkyDemon.

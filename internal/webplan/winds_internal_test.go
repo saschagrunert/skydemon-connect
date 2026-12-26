@@ -1169,6 +1169,11 @@ func TestWindStopsTrip(t *testing.T) {
 				t.Errorf("%s: it is known what flight %d leaves: %t", tc.name, i+1, one.Left != nil)
 			}
 
+			// Nor what it weighs then: it isn't its aircraft's first.
+			if (one.TakeoffKg != nil) != tc.left[i] || (one.Balance != nil) != tc.left[i] {
+				t.Errorf("%s: flight %d has a weight: %t", tc.name, i+1, one.TakeoffKg != nil)
+			}
+
 			if one.Blown != (i == 0 && !counted) {
 				t.Errorf("%s: flight %d is in too strong a wind: %t", tc.name, i+1, one.Blown)
 			}

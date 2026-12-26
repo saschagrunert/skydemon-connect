@@ -143,6 +143,9 @@ type pick struct {
 	Loads    []route.Load
 	FuelFrom FuelFrom
 	Crowd    crowd
+	// Burned is what flights before it have taken of that fuel, 0 but for
+	// one that goes on without refuelling, see goingOn.
+	Burned float64
 	// Air is the forecast it is counted in, nil for still air: no pick, as
 	// neither SkyDemon's file nor what there is to choose changes with it.
 	Air *aloft

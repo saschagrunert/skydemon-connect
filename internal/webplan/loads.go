@@ -288,7 +288,36 @@ func (k *pick) fuel() (float64, float64) {
 		}
 	}
 
+	tanks -= k.Burned
+
 	return tanks, max(tanks-k.Craft.Plane.FuelUnusable, 0)
+}
+
+// goingOn is k without refuelling: with the tanks as first, an earlier flight
+// of the same aircraft, had them, of which so much usable fuel is left. Which
+// tank holds that is told as for a single flight, see sums.balance: by all
+// that was burned of them, not only by k.
+func (k *pick) goingOn(first *pick, usable float64) *pick {
+	loads := make([]route.Load, 0, len(k.Loads))
+
+	for _, one := range []struct {
+		Loads []route.Load
+		Fuel  bool
+	}{{k.Loads, false}, {first.Loads, true}} {
+		for _, l := range one.Loads {
+			if l.Fuel == one.Fuel {
+				loads = append(loads, l)
+			}
+		}
+	}
+
+	out := *k
+	out.Loads, out.Burned = placed(loads, k.Craft.Plane), 0
+
+	_, filled := out.fuel()
+	out.Burned = max(filled-usable, 0)
+
+	return &out
 }
 
 // taxi is what k's aircraft burns until the takeoff, as fuel has it.

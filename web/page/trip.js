@@ -18,12 +18,14 @@
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
+import { besideWeight, beyondBy } from "../draw/limits.js";
 import { isLittle } from "../draw/scene.js";
 import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
 import { dot, link, nb } from "./parts.js";
 import { flightOf, markOf, tripOf } from "./picks.js";
-import { age, clock, counted, fuel, listed } from "./text.js";
+import { age, clock, counted, fuel, listed, unbroken, weight } from "./text.js";
+import { overOf } from "./weight.js";
 
 /**
  * Where a flight is from, e.g. "3 SkyDemon routes".
@@ -387,17 +389,28 @@ function tripWords(app, trip, totals) {
   const said = uncounted
     ? [dot(), uncounted]
     : all(isShort || isLittle(counted), Math.abs(left ?? 0), isShort);
-  const short = shortFlights(totals);
-  return counted.flights.some(({ spare }) => spare !== null) || uncounted
+  const wrong = wrongFlights(totals);
+  // A SimBrief plan may have a weight and its maximum alone.
+  const isChecked = counted.flights.some(
+    ({ spare, balance, takeoffKg, maxKg }) =>
+      spare !== null ||
+      (balance !== null && balance !== "unknown") ||
+      (takeoffKg !== null && maxKg !== null),
+  );
+  return isChecked || uncounted
     ? [
-        h("span", null, said, short && [", ", dot(), short], early),
+        h("span", null, said, wrong && [", ", dot(), unbroken(wrong)], early),
         // Its room, so that no pick that has it come or go moves the page.
-        h(
-          "span",
-          { class: "longest", "aria-hidden": "true" },
-          all(true, 100, true),
-          [", ", dot()],
+        [
           shortOf(count, 100, unit),
+          `${numbered([count - 1, count])}: fuel and balance`,
+        ].map((words) =>
+          h(
+            "span",
+            { class: "longest", "aria-hidden": "true" },
+            all(true, 100, true),
+            [", ", dot(), unbroken(words)],
+          ),
         ),
       ]
     : [said, early];
@@ -433,18 +446,43 @@ const numbered = (numbers) =>
   `flight${numbers.length > 1 ? "s" : ""}\u00a0${listed(numbers.map(String))}`;
 
 /**
- * Which flights of a trip lack fuel for their reserves without refuelling,
- * one with by how much, "" for none.
+ * Which flights of a trip lack fuel for their reserves without refuelling, or
+ * are too heavy or out of balance then, or may be, one with by how much, more
+ * than two by how many they are, "" for none. It is short, as it keeps its
+ * room on the page also where there is nothing: the cards say the rest.
  *
  * @param {TripTotals} totals
  */
-function shortFlights({ flights, unit }) {
-  const short = flights.flatMap(({ spare }, i) =>
-    (spare ?? 0) < 0 ? { number: i + 1, by: -(spare ?? 0) } : [],
-  );
-  return short.length > 1
-    ? `${numbered(short.map(({ number }) => number))} below minimum`
-    : short.map(({ number, by }) => shortOf(number, by, unit)).join("");
+function wrongFlights({ flights, unit }) {
+  const wrong = flights.flatMap((one, i) => {
+    const [by, over] = [-(one.spare ?? 0), overOf(one)];
+    const balance = outsideWords(one);
+    return by > 0 || over > 0 || balance
+      ? { number: i + 1, by, over, balance }
+      : [];
+  });
+  if (wrong.length === 0) {
+    return "";
+  }
+  const which =
+    wrong.length > 2
+      ? `${wrong.length} flights`
+      : numbered(wrong.map(({ number }) => number));
+  const [{ number, by, over, balance }] = wrong;
+  const isShort = wrong.some((one) => one.by > 0);
+  const isHeavy = wrong.some((one) => one.over > 0);
+  const isOut = wrong.some((one) => one.balance);
+  if (!isHeavy && !isOut) {
+    return wrong.length > 1
+      ? `${which} below minimum`
+      : shortOf(number, by, unit);
+  }
+  if (wrong.length === 1 && !isShort) {
+    return `${which}: ${over > 0 ? `${weight(over)} over maximum` : balance}`;
+  }
+  // The card to look at, or both of them in a word.
+  const what = isHeavy && isOut ? "loading" : isHeavy ? "weight" : "balance";
+  return `${which}: ${isShort ? "fuel and" : "check"} ${what}`;
 }
 
 /** @type {(number: number, by: number, unit: FuelUnit) => string} */
@@ -452,15 +490,28 @@ const shortOf = (number, by, unit) =>
   `flight\u00a0${number}: ${fuel(by, unit)} below minimum`;
 
 /**
- * How a flight later in a trip is without refuelling.
+ * What is wrong with a flight's balance beside its weight, "" for nothing.
  *
- * @typedef {object} GoingOn
+ * @param {TripFlight} flight
+ */
+function outsideWords(flight) {
+  if (flight.balance === "tanks") {
+    return "balance unsure";
+  }
+  const breach = flight.balance === "outside" && besideWeight(flight);
+  return breach ? beyondBy(breach) : "";
+}
+
+/**
+ * How a flight later in a trip is without refuelling: its figures, those of
+ * fuel in the unit.
+ *
+ * @typedef {object} More
  * @property {string} after the title of the flight whose fuel it goes on with
- * @property {number} spare TripFlight.spare
- * @property {TripFlight["short"]} short
- * @property {number} left TripFlight.left
+ * @property {boolean} isEmpty whether that leaves nothing
  * @property {FuelUnit} unit
  */
+/** @typedef {Omit<TripFlight, "after"> & More} GoingOn */
 
 /**
  * A flight with what the one before it in its trip leaves, null for any
@@ -481,13 +532,14 @@ export function goingOn(app, flight, { picks }, totals) {
       each.picks.route === picks.route,
   );
   const before = one?.after && flightOf(app.state.list, one.after);
-  return totals && before && one.spare !== null
-    ? {
-        after: before.title,
-        spare: one.spare,
-        short: one.short,
-        left: one.left ?? 0,
-        unit: totals.unit,
-      }
-    : null;
+  if (!totals || !before || one.left === null) {
+    return null;
+  }
+  const had = one.left + (one.taxi ?? 0) + (one.burned ?? 0);
+  return {
+    ...one,
+    after: before.title,
+    isEmpty: had < 0.05,
+    unit: totals.unit,
+  };
 }
