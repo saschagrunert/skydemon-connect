@@ -684,10 +684,11 @@
 
   /**
    * The alternate of d's route, see alternatePoint, null without one: its
-   * name, its airport's code, else its position, how far it is from the
-   * destination, nm, and what of the fuel planned is left there, in the
-   * unit the route shows fuel in, flown on from the destination in still
-   * air, after a climb, see wayOn: null where not known.
+   * name, its airport's code, else its position, its level, levelFt, with
+   * flightLevel a flight level, how far it is from the destination, nm, and
+   * what of the fuel planned is left there, in the unit the route shows fuel
+   * in, flown on from the destination in still air, after a climb, see wayOn:
+   * null where not known.
    * @param {RouteDetails} d
    */
   function alternateOf(d) {
@@ -706,7 +707,8 @@
       left !== null && tas > 0 && cruise.burn > 0
         ? left - shownAmount(way.fuel + (cruise.burn * way.nm) / tas, r)
         : null;
-    return { name: to.code || position(to), nm, fuel };
+    const { levelFt, flightLevel } = to;
+    return { name: to.code || position(to), levelFt, flightLevel, nm, fuel };
   }
 
   // The attribute of a row of routeHtml that tells its point, by its

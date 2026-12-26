@@ -1543,11 +1543,40 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   );
   assert.equal(there(null, ""), "Alternate AD03 · 60 NM on");
   // Straight there on a diversion, see Tracker.diverts.
-  const diverts = { alternate: { fuel: 3, low: "", nm: 12.3 } };
+  const to = {
+    nm: 12.3,
+    ete: 420,
+    eta: 3000,
+    heading: { deg: 7, mag: true },
+    track: { deg: 90, mag: false },
+  };
+  const diverted = (change) =>
+    text(
+      Object.assign({}, last, {
+        alternate: { fuel: 3, low: "", to: Object.assign({}, to, change) },
+      }),
+    );
   assert.equal(
-    alternateText(nextHtml(d, Object.assign(diverts, live))),
-    "Alternate AD03 · 12 NM to go · 11.4 L left there",
+    diverted(),
+    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|AD02 · 70 NM · 01:20Z · 26.5 L left |(plan 30.0)|Alternate AD03 · 00:50Z · 11.4 L left there|",
   );
+  // Rolling out there.
+  assert.match(
+    diverted({ nm: 0.1, ete: null, eta: null, heading: null }),
+    /^\|Next\| \|AD03\|0\.1\| NM\|090°T\| TRK\|AD02 .*\|Alternate AD03 · 11\.4 L left there\|$/,
+  );
+  // At the altitude planned there, else the route's.
+  route.alternate.levelFt = 4500;
+  assert.match(diverted(), /^\|Next\| \|AD03\|plan \|4,500\| ft\|12\|/);
+  route.alternate.levelFt = 10000;
+  route.alternate.flightLevel = true;
+  assert.match(diverted(), /^\|Next\| \|AD03\|plan \|FL100\|12\|/);
+  route.alternate.levelFt = 0;
+  route.alternate.flightLevel = false;
+  const { levelFt, flightLevel } = route;
+  Object.assign(route, { levelFt: 9500, flightLevel: true });
+  assert.match(diverted(), /^\|Next\| \|AD03\|plan \|FL95\|12\|/);
+  Object.assign(route, { levelFt, flightLevel });
   // In the unit the route shows fuel in.
   route.fuelShown = "USG";
   assert.equal(there(3, ""), "Alternate AD03 · 60 NM on · 3.0 gal left there");

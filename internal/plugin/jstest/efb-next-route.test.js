@@ -172,6 +172,26 @@ test("Sender: none after landing elsewhere than the route flown ends, though the
   assert.notEqual(free.text(), null);
 });
 
+test("Sender: landed at the alternate, the route from there is the next, as at the destination", async () => {
+  const at = (lon) => ({ lat: 50, lon, aerodrome: true });
+  const there = Object.assign({}, NEXT, { points: [at(7.5), NEXT.points[1]] });
+  const diverted = (lon, more) =>
+    landed({
+      first: Object.assign({}, LEVEL_ROUTE, { alternate: at(lon) }),
+      next: there,
+      lon: 7.5,
+      ...more,
+    });
+  for (const inAir of [false, true]) {
+    const t = await diverted(7.5, { inAir });
+    const sent = "it is then sent, and the cockpit, fuel and payload are set";
+    assert.equal(t.text(), inAir ? STOP + sent : ALL_SET);
+    // Of the plan to the destination nothing is compared.
+    assert.equal(t.s.measured.flown.get().planned, null);
+    assert.equal((await diverted(7.7, { inAir })).text(), null);
+  }
+});
+
 test("Sender: the route saved in the air for the next flight is that also where the flight had none, or landed twice", async () => {
   const says =
     STOP + "it is then sent, and the cockpit, fuel and payload are set";
@@ -214,8 +234,16 @@ test("Sender: the route saved in the air for the next flight is that also where 
 });
 
 test("Sender: after a short stop, the flight on by the second route ends where that does", async () => {
-  for (const inAir of [false, true]) {
-    const t = await landed();
+  for (const [inAir, diverted] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    // Or where its alternate is.
+    const [from, , to] = NEXT.points;
+    const onward = { points: [from, { lat: 52, lon: 9 }], alternate: to };
+    const next = Object.assign({}, NEXT, diverted ? onward : {});
+    const t = await landed({ next });
     const third = Object.assign({}, NEXT, {
       id: "third",
       points: NEXT.points.slice().reverse(),
@@ -247,7 +275,9 @@ test("Sender: after a short stop, the flight on by the second route ends where t
     // By the one flown, whichever came after it.
     const { route, legs } = t.s.measured.details;
     assert.equal(route.id, NEXT.id);
-    assert.equal(t.s.landedAt().name, legs.legs[legs.legs.length - 1].to);
+    if (!diverted) {
+      assert.equal(t.s.landedAt().name, legs.legs[legs.legs.length - 1].to);
+    }
     if (!inAir) {
       assert.equal(t.text(), null);
       t.box.route = third;

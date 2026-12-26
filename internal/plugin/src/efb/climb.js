@@ -246,8 +246,8 @@
    * an alternate, nm away: a climb to the alternate's altitude, the cruise
    * and the descent to where it began, as the alternate's elevation isn't
    * known, or cruise all the way for one at no higher altitude. nm is the
-   * way in cruise, levelFt its altitude and fuel what the climb and the
-   * descent burn. Without figures of a climb it is cruise all the way too.
+   * way in cruise, levelFt its altitude, and sec and fuel what the climb and
+   * the descent take. Without figures of a climb it is cruise all the way too.
    * On a diversion it is on from the altitude fromFt.
    * @param {ServerPerformance | null | undefined} perf
    * @param {{ nm: number, levelFt: number, over?: (kt: number) => number }} leg
@@ -257,7 +257,7 @@
   function wayOn(perf, leg, toFt, fromFt = toFt + CLEAR_FT) {
     const slopes = slopesOf(perf);
     if (!slopes || !slopes.climbs) {
-      return { nm: leg.nm, levelFt: leg.levelFt, fuel: 0 };
+      return { nm: leg.nm, levelFt: leg.levelFt, sec: 0, fuel: 0 };
     }
     const downFt = toFt + CLEAR_FT;
     const to = Object.assign({}, leg, {
@@ -267,6 +267,7 @@
     return {
       nm: Math.max(0, leg.nm - up.nm - down.nm),
       levelFt: heldFt,
+      sec: up.sec + down.sec,
       fuel: up.fuel + down.fuel,
     };
   }

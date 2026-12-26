@@ -145,13 +145,15 @@
     if (!a || distanceM(end.lat, end.lon, a.lat, a.lon) <= AERODROME_MATCH_M) {
       return null;
     }
-    const levelFt = a.levelFt || plannedLevel(route).feet;
+    const { feet: levelFt, flightLevel } = a.levelFt
+      ? { feet: a.levelFt, flightLevel: a.flightLevel }
+      : plannedLevel(route);
     return {
       code: a.code,
       lat: a.lat,
       lon: a.lon,
       levelFt,
-      flightLevel: false,
+      flightLevel,
       levelAtEnd: false,
       aerodrome: true,
       type: "Aerodrome",

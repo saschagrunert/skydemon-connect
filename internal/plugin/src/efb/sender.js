@@ -1528,21 +1528,21 @@
      * The route the aircraft flies, see Measured.details, while the newest,
      * which counts, is the next route after it, see nextRoute, e.g. saved
      * in cruise: the pilot log stays with it until the avionics took the
-     * newest, see sent, or the aircraft landed at its end, also before
-     * the newest came. null else.
+     * newest, see sent, or the aircraft landed where that starts, also
+     * before it came. null else.
      * @returns {RouteDetails | null}
      */
     routeFlown() {
       const flown = this.measured.details;
       const d = this.details.get();
-      const { routeId, passed } = this.tracker;
+      const { routeId, times } = this.tracker;
       return flown &&
         d &&
         !this.away &&
         !this.sent.get() &&
         this.counts(d.route) &&
         routeId === flown.route.id &&
-        passed[passed.length - 1] === null &&
+        !(times.landing !== null && nearStart(d.route)) &&
         nextRoute(flown.route, d.route, this.tracker.blocks.takeoffs)
         ? flown
         : null;
@@ -1572,10 +1572,11 @@
     /**
      * The next route, for the page after a landing, see nextRouteHtml: the
      * newest, once it counts and starts where the aircraft landed, unless it
-     * is the one just flown, see routesHere, or the aircraft landed
-     * elsewhere than at the end of that, or the flight wasn't summed up yet,
-     * null else. It is of a file of several once SkyDemonConnect handed it
-     * out, see ServerRoute.follows: two of them may be the same, with one ID.
+     * is the one just flown, see routesHere, or the aircraft landed elsewhere
+     * than where that may end, see endsOf, or the flight wasn't summed up
+     * yet, null else. It is of a file of several once SkyDemonConnect handed
+     * it out, see ServerRoute.follows: two of them may be the same, with one
+     * ID.
      * @returns {NextRoute | null}
      */
     nextRoute() {
@@ -1592,7 +1593,7 @@
         this.counts(route) &&
         positionKnown() &&
         nearStart(route) &&
-        (was.length === 0 || was.some(nearEnd))
+        (was.length === 0 || was.some(flownToEnd))
         ? {
             name: this.nameOf(route),
             text: this.nextRouteText(route),
@@ -1626,7 +1627,7 @@
         .map((m) => m <= NEAR_START_M);
       // None is known of a flight begun in the air.
       const began = from.length === 0 || from.includes(true) || !nearStart(r);
-      if (from[0] || (began && nearEnd(r))) {
+      if (from[0] || (began && flownToEnd(r))) {
         out.push(r);
       }
       return out;

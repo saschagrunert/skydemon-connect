@@ -324,7 +324,8 @@
   const NEXT_LEG_NM = 0.5;
   const TRACK_DEG = 45;
   // The aircraft diverts to the alternate once the way there, less that to the
-  // destination, fell by this, see Tracker.diverts: more than in a go-around.
+  // destination, fell by this, more than in a go-around, and until it tracks
+  // towards the destination again, within TRACK_DEG: see Tracker.diverts.
   const DIVERTED_NM = 7;
   // A route picked up in the air starts on the one of the legs within
   // SAME_LEG_NM of the nearest whose track is within LEG_TRACK_DEG of the

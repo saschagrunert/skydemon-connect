@@ -412,6 +412,8 @@ type Alternate struct {
 	// LevelFt is the level planned to it, else the route's, 0 where the
 	// route has levels for its legs only.
 	LevelFt int `json:"levelFt"`
+	// FlightLevel is whether LevelFt is a flight level.
+	FlightLevel bool `json:"flightLevel"`
 }
 
 // Procedures are the SID and the STAR planned for a route, never a

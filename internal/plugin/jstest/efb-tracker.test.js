@@ -2732,7 +2732,7 @@ test("Tracker: a diversion to the alternate is told from circuits, holds and app
           const air = { ground: false, agl: 1000, gs: 120, tas: 120 };
           const all = Object.assign(air, at, { track }, now);
           f.live = tick(all, route).live;
-          const diverts = f.live.alternate.nm !== undefined;
+          const diverts = !!f.live.alternate.to;
           if (diverts !== on) {
             on = diverts;
             const place = px.toFixed(1) + "/" + py.toFixed(1);
@@ -2751,8 +2751,12 @@ test("Tracker: a diversion to the alternate is told from circuits, holds and app
   const f = flown([OVER, [40, 8]], { fuel: 8 });
   assert.equal(f.first, "on 40.0/3.5");
   // 5 minutes, 0.8 gal, on from here, not back and out again.
-  const { nm, fuel } = f.live.alternate;
+  const { fuel, to } = f.live.alternate;
+  const { nm, ete, eta, heading, track } = to;
   assert.ok(Math.abs(nm - 10) < 0.05, String(nm));
+  assert.ok(Math.abs(ete - 300) < 3, String(ete));
+  assert.ok(Math.abs(eta - f.live.at[1].eta - (300 - 240)) < 5, String(eta));
+  assert.deepEqual([heading.deg, track.deg], [360, 360]);
   assert.ok(Math.abs(fuel - (8 - 10 / 12)) < 0.02, String(fuel));
   const goes = (what, on, way, change) =>
     assert.equal(flown(way, change).first, "on " + on, what);
@@ -2790,12 +2794,33 @@ test("Tracker: a diversion to the alternate is told from circuits, holds and app
     [40, 10],
   ];
   assert.equal(f.fly([[40, 18]].concat(again)), "off 40.0/14.5, on 40.0/8.5");
+  // Nearer to the destination it ends as the aircraft tracks towards that,
+  // e.g. on final after a long downwind, or on one from near the alternate.
+  for (const [nm, off] of [
+    [4, "40.0/4.0"],
+    [5, "40.0/5.0"],
+    [8, "40.0/8.0"],
+  ]) {
+    const long = [OVER, [41, 1], [41, nm], [40, nm]];
+    const downwind = flown(long);
+    assert.match(downwind.first, /^on 41\.0\/3\.\d$/);
+    assert.equal(downwind.fly([[40, 0.1]]), "off " + off);
+  }
+  const join = [
+    [10, 0],
+    [30, 0],
+    [36, 12],
+    [40, 12],
+  ];
+  const final = flown(join);
+  assert.equal(final.first, "on 33.4/6.8");
+  assert.equal(final.fly([[40, 0.1]]), "off 40.0/9.0");
   // The app loaded anew on it, far off a route of more legs too.
   for (const points of [undefined, [[0, 0], [20, 5], OVER]]) {
     const anew = flown([...(points || []), OVER, [40, 8]], { points });
     anew.anew();
     assert.equal(anew.fly([[40, 12]]), "on 40.0/11.5");
-    assert.ok(Math.abs(anew.live.alternate.nm - 6) < 0.05);
+    assert.ok(Math.abs(anew.live.alternate.to.nm - 6) < 0.05);
   }
 
   const never = (what, way, change) =>
@@ -2873,7 +2898,7 @@ test("Tracker: a diversion to the alternate is told from circuits, holds and app
       downwind.fly([to]);
       assert.equal(downwind.live.low, "sdc-warn", String(to));
     }
-    assert.equal(downwind.live.alternate.nm, undefined);
+    assert.equal(downwind.live.alternate.to, undefined);
   }
 });
 

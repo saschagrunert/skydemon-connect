@@ -358,10 +358,13 @@ class Pilot {
     this.world.avionics.answer(choice);
   }
 
-  /** Adds a waypoint to the flight plan in the avionics. */
-  addWaypoint() {
+  /**
+   * Adds a waypoint to the flight plan in the avionics, before its
+   * destination: the sim's of icao, if given, e.g. an airport.
+   */
+  addWaypoint(icao) {
     this.did("adds a waypoint to the flight plan in the avionics");
-    this.world.avionics.addWaypoint();
+    this.world.avionics.addWaypoint(icao);
   }
 
   /** Dials the autopilot's altitude, in feet, in a G3000 or a G3X Touch. */

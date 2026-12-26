@@ -258,8 +258,8 @@ function avionics(
     },
     deletePlan: plan.clear,
     dial,
-    addWaypoint: () => {
-      plan.fms.insertWaypoint(1, { icao: "WED    PILOT" });
+    addWaypoint: (icao = "WED    PILOT") => {
+      plan.fms.insertWaypoint(1, { icao });
     },
     question: dialog.question,
     answer: dialog.answer,

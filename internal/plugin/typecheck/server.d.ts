@@ -59,6 +59,7 @@ interface ServerAlternate {
   lat: number;
   lon: number;
   levelFt: number;
+  flightLevel: boolean;
 }
 
 // route.Procedures: the SID and the STAR SimBrief planned for the route.
