@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { TODAY } from "./date.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -64,7 +65,7 @@ for (const late of ["planner.wasm", "example/airports.txt"]) {
     `the example waits for ${late}, and says so, and where it takes long`,
     { ...PHONE, viewport: { width: 320, height: 640 } },
     async ({ page, url }) => {
-      await page.clock.install();
+      await page.clock.install({ time: TODAY });
       const release = await hold(page, late);
       await page.goto(url);
       await awake(page);
@@ -101,7 +102,7 @@ browserTest(
   "an example that was there soon isn't said to take long later",
   PHONE,
   async ({ page, url }) => {
-    await page.clock.install();
+    await page.clock.install({ time: TODAY });
     await page.goto(url);
     await awake(page);
     await tap(page, "example");
@@ -699,7 +700,7 @@ browserTest(
   "a Go part that takes long is told of, and comes all the same",
   PHONE,
   async ({ page, url }) => {
-    await page.clock.install();
+    await page.clock.install({ time: TODAY });
     const release = await hold(page, "planner.wasm");
     await page.goto(url + "#aircraft");
     const status = page.getByRole("status");

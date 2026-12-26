@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { env } from "node:process";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { TODAY, dateFrom } from "./date.js";
 import { serve } from "./serve.js";
 
 // Of tools/js, by NODE_PATH, which import doesn't look at.
@@ -83,6 +84,7 @@ export function browserTest(name, options, fn) {
     test(`${name}, in ${type.name()}`, async () => {
       const { url } = await (served ??= serve(DIR, 0));
       const context = await (await browserOf(type)).newContext(settings);
+      await dateFrom(context, TODAY);
       const problems = [];
       const page = await context.newPage();
       await context.route(

@@ -158,6 +158,13 @@ export async function importAs(page, user) {
 export const awake = (page) =>
   page.locator("[data-do=example]:enabled").waitFor();
 
+/**
+ * Waits until what a tap opened takes the next one, see settleTaps. Playwright
+ * waits for that too, but scrolls what it is to tap to and fro meanwhile: a
+ * sheet may be left scrolled.
+ */
+export const tappable = (page) => page.locator("html:not(.settling)").waitFor();
+
 /** Goes to a page by its tab, "plan" or "aircraft". */
 export const goTo = (page, name) =>
   page.locator(`.tab[href="#${name}"]`).locator("visible=true").click();

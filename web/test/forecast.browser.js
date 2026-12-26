@@ -4,6 +4,7 @@
  * something else, and as the next one comes. The rest is in wind.browser.js.
  */
 import assert from "node:assert/strict";
+import { dateIs } from "./date.js";
 import {
   PC,
   PHONE,
@@ -186,7 +187,7 @@ windTest(
 
     // The other way round, over a newer forecast, which moves nothing.
     assert.deepEqual((await leaves("EDKB-EDFE", 20))[1], ["20:00Z", "21:15Z"]);
-    await page.clock.setFixedTime(NOW + MINUTE);
+    await dateIs(page.context(), NOW + MINUTE);
     await getNewest(page);
     assert.deepEqual(await departures(page), ["20:00Z", "21:15Z"]);
     assert.deepEqual((await leaves("EDKB-EDFE", 14))[1], ["14:00Z", "18:00Z"]);
@@ -247,7 +248,7 @@ windTest(
     await openSheet(page);
     await leaveAt(page, NOW + 18 * MINUTE - 11 * HOUR);
     await sheet(page).locator(".note").getByText("isn't here yet").waitFor();
-    await page.clock.setFixedTime(NOW - 10 * HOUR);
+    await dateIs(page.context(), NOW - 10 * HOUR);
     await tap(page, "wind-get");
     await until(page, "counted");
     assert.equal(sky.asked.length, 2);
@@ -261,7 +262,7 @@ windTest(
   { ...PC, files: [THERE, BACK] },
   async ({ page, sky }) => {
     await addWind(page);
-    await page.clock.setFixedTime(NOW + MINUTE);
+    await dateIs(page.context(), NOW + MINUTE);
     const held = heldBack(sky);
     await openSheet(page);
     // The list was open as the tap came: its pick is still to be heard.
@@ -289,7 +290,7 @@ windTest(
   PC,
   async ({ page }) => {
     await addWind(page);
-    await page.clock.setFixedTime(NOW + 8 * HOUR);
+    await dateIs(page.context(), NOW + 8 * HOUR);
     await until(page, "counted");
     await page.evaluate(() =>
       document.dispatchEvent(new globalThis.Event("visibilitychange")),
@@ -375,7 +376,7 @@ windTest(
     await tap(page, "wind-off");
     await until(page, "still");
     // One of six hours ago isn't what the button adds.
-    await page.clock.setFixedTime(NOW + 6 * HOUR);
+    await dateIs(page.context(), NOW + 6 * HOUR);
     await addWind(page);
     assert.equal(sky.asked.length, 2);
   },
@@ -386,7 +387,7 @@ windTest(
   PC,
   async ({ page, sky }) => {
     await addWind(page);
-    await page.clock.setFixedTime(NOW + HOUR);
+    await dateIs(page.context(), NOW + HOUR);
     const held = heldBack(sky);
     await openSheet(page);
     await act(page, "wind-get").dblclick();
@@ -409,7 +410,7 @@ windTest(
     await flightNamed(page, "EDDK").click();
     await addWind(page);
     for (let i = 1; i <= 4; i++) {
-      await page.clock.setFixedTime(NOW + i * MINUTE);
+      await dateIs(page.context(), NOW + i * MINUTE);
       await getNewest(page);
     }
     assert.equal(sky.asked.length, 5);
@@ -429,7 +430,7 @@ windTest(
     await flightNamed(page, "EDDK").click();
     await addWind(page);
     for (let i = 1; i <= 3; i++) {
-      await page.clock.setFixedTime(NOW + i * MINUTE);
+      await dateIs(page.context(), NOW + i * MINUTE);
       await getNewest(page);
     }
     // The first flight's is the oldest of four by now.
@@ -643,7 +644,7 @@ windTest(
     await leaveAt(page, NOW + 78 * MINUTE);
     await close(page);
     // Also once it is past.
-    await page.clock.setFixedTime(NOW + 2 * HOUR);
+    await dateIs(page.context(), NOW + 2 * HOUR);
     await open(page, await later(THERE, 2 * HOUR));
     await notice(page, "is the new one now.").waitFor();
     await page.locator(".facts").getByText("15:00Z").waitFor();
@@ -665,7 +666,7 @@ windTest(
     // All routes are compared for one departure.
     await tap(page, "undo");
     await page.locator(".facts").getByText("17:00Z").waitFor();
-    await page.clock.setFixedTime(NOW + MINUTE);
+    await dateIs(page.context(), NOW + MINUTE);
     await getNewest(page);
     await page.locator(".facts").getByText("17:00Z").waitFor();
   },

@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -290,13 +291,13 @@ browserTest(
   PC,
   async ({ page, url }) => {
     const look = async (at) => {
-      await page.clock.setFixedTime(new Date(at));
+      await dateIs(page.context(), new Date(at));
       await page.evaluate(() =>
         document.dispatchEvent(new globalThis.Event("visibilitychange")),
       );
     };
     const facts = page.locator(".facts");
-    await page.clock.setFixedTime(new Date("2026-06-20T12:40:00Z"));
+    await dateIs(page.context(), Date.parse("2026-06-20T12:40:00Z"));
     await fly(page, url, THERE);
     assert.match(await textOf(facts), /Takeoff 14:00Z/);
     await look("2026-06-21T08:00:00Z");
@@ -304,7 +305,7 @@ browserTest(
     await page.getByText("departure, not 20 Jun, 14:00Z").waitFor();
 
     // A SimBrief plan, made at 12:30Z, also on the start page.
-    await page.clock.setFixedTime(new Date("2026-06-20T12:40:00Z"));
+    await dateIs(page.context(), Date.parse("2026-06-20T12:40:00Z"));
     const { body } = await answerOf(PLAN);
     await open(page, { name: "plan.json", mimeType: "", buffer: body });
     const old = page.getByText("more than 12 hours ago");
@@ -1073,7 +1074,7 @@ for (const [device, settings] of [
 
       // As much later as the page was left open, SimBrief gets a later one.
       const then = Date.parse("2030-01-02T10:00:00Z");
-      await page.clock.setFixedTime(then);
+      await dateIs(page.context(), then);
       await holdLinks(page);
       await link.dispatchEvent("click");
       await page

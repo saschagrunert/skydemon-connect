@@ -9,6 +9,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { dateIs } from "./date.js";
 import {
   CESSNA,
   DA40,
@@ -146,7 +147,7 @@ async function pictureOf(browser, url, picture) {
       ),
   );
   const page = await context.newPage();
-  await page.clock.setFixedTime(NOW);
+  await dateIs(page.context(), NOW);
   await page.goto(url);
   await awake(page);
   await act(page);

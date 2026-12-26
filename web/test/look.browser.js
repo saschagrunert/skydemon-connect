@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { browserTest } from "./browsers.js";
+import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -22,6 +23,7 @@ import {
   savedBy,
   settled,
   tap,
+  tappable,
   textOf,
 } from "./pilot.js";
 import { always, windOf } from "./weather.js";
@@ -464,8 +466,7 @@ browserTest(
     const first = new Map();
     for (const [state, go] of Object.entries(STATES)) {
       await go(page);
-      // It takes no tap at once, see settleTaps.
-      await page.locator("html:not(.settling)").waitFor();
+      await tappable(page);
       for (const width of [320, 360, 380, 384, 390, 430, 720, 820]) {
         // Low as in a phone's browser, and high.
         for (const height of width === 390 ? [664, 844] : [664]) {
@@ -722,7 +723,7 @@ for (const [where, device, craft, now = BEFORE] of [
     `on a ${where} the page stays as it is with every pick`,
     device,
     async ({ page, url }) => {
-      await page.clock.setFixedTime(new Date(now));
+      await dateIs(page.context(), new Date(now));
       await page.goto(url);
       await open(page, ROUTES[0], ...craft);
       await page.locator(".plan .facts").waitFor();
@@ -761,7 +762,7 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     // Another day than the plan's, which is told, too.
-    await page.clock.setFixedTime(new Date("2026-06-28T12:00:00Z"));
+    await dateIs(page.context(), Date.parse("2026-06-28T12:00:00Z"));
     await page.goto(url);
     const buffer = await readFile(new URL("../../" + PLAN, import.meta.url));
     await open(page, DA40, { ...(await exampleFile(DA40)), buffer });
