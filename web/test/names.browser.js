@@ -325,7 +325,7 @@ browserTest(
       // What is cut for the eye isn't for a screen reader.
       const read = await page.locator(".legs").ariaSnapshot();
       for (const name of ["Rheinbogen", "Funkmast"]) {
-        const [cell] = new RegExp(`cell ".*${name}.*"`).exec(read);
+        const [cell] = new RegExp(`rowheader ".*${name}.*"`).exec(read);
         assert.equal(cell.split(name).length, 2, cell);
       }
       const all = await faults(page, { cuts: true });

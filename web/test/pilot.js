@@ -124,6 +124,30 @@ export async function open(page, ...given) {
   await (await chooser).setFiles(files);
 }
 
+/**
+ * Has the page stand still while it opens files, once so many are open, for
+ * as long as a slow device takes: until goOn, or a reload.
+ */
+export const stopAfter = (page, count) =>
+  page.evaluate((count) => {
+    const { performance, setTimeout } = globalThis;
+    const { now } = performance;
+    let time = 0;
+    let turns = 0;
+    // So that it gives the browser its turn before each file, see pace.js.
+    performance.now = () => (time += 1000);
+    globalThis.setTimeout = (act, ms) => {
+      if (ms !== 0 || turns++ !== count) {
+        return setTimeout(act, ms);
+      }
+      performance.now = now;
+      globalThis.setTimeout = setTimeout;
+      globalThis.goOn = act;
+      return 0;
+    };
+  }, count);
+export const goOn = (page) => page.evaluate(() => globalThis.goOn());
+
 /** Types the SimBrief user into the import's form, and sends it. */
 export async function importAs(page, user) {
   await page.locator("#simbrief-user").fill(user);

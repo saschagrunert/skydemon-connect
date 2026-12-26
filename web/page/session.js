@@ -142,17 +142,33 @@ export class Session {
    * Opens files beside the pilot's own, one after the other, and remembers
    * them for a reload, each in the place of the version of it that was open
    * before. All in one turn, as the example asked for meanwhile would close
-   * those opened so far.
+   * those opened so far. First all are read, which may take long: until then
+   * what was open before is open.
    *
    * @param {Source[]} sources
    * @param {(done: number) => void} step called now and then, once the
    *   page may show how many are done
+   * @param {(list: Listing, replaced: FilesOpened["replaced"]) => void} [took]
+   *   called with what is open by then, and with the versions replaced so
+   *   far, before the pilot's turn comes: what is tapped is asked of that.
+   *   Not after each file, as many would each draw the page
    * @returns {Promise<FilesOpened>}
    */
-  open(sources, step) {
+  open(sources, step, took = () => {}) {
     return this.#inTurn(async () => {
       const planner = await this.started;
       await this.#waitForNames();
+      const files = await Promise.all(sources.map(readOne));
+      if (this.isExample) {
+        const wrong = this.#wrongOf(planner, files);
+        if (wrong.length === sources.length) {
+          const list = planner.ask("list", {});
+          return {
+            ...{ opened: [], replaced: [], wrong, nameless: null },
+            ...{ keepsNames: keepsNames(), before: list, list },
+          };
+        }
+      }
       const wasOwn = this.isOwn;
       await this.#own(planner);
       if (wasOwn) {
@@ -169,22 +185,23 @@ export class Session {
       /** @type {Map<Opened, StoredFile>} */
       const named = new Map();
       const breathe = breather();
-      for (const source of sources) {
-        const { name } = source;
-        const one = await openOne(planner, source);
+      for (const file of files) {
+        await breathe(() => {
+          took(planner.ask("list", {}), replaced);
+          step(opened.length + wrong.length);
+        });
+        const { name } = file;
+        const one = openOne(planner, file);
         if (one.answer?.names) {
           opened.push(one.answer);
           named.set(one.answer, { name, bytes: one.bytes });
         } else if (one.answer) {
           opened.push(one.answer);
           const before = this.#put(one.answer, { name, bytes: one.bytes });
-          if (before) {
-            replaced.push(before);
-          }
+          replaced.push(...(before ? [before] : []));
         } else {
           wrong.push({ name, problem: one.problem });
         }
-        await breathe(() => step(opened.length + wrong.length));
       }
       if (sources.length > 1) {
         // The routes the names are for may have been opened after them.
@@ -192,7 +209,7 @@ export class Session {
           Object.assign(answer, planner.ask("open", { name }, bytes));
         }
       }
-      this.#keep();
+      this.keep();
       if (opened.some(({ file }) => BRINGS_NAMES.has(file.kind))) {
         this.#names = planner.ask("names", {}).names;
         keepNames(this.#names);
@@ -207,6 +224,27 @@ export class Session {
         list: planner.ask("list", {}),
       };
     });
+  }
+
+  /**
+   * Those of the files that can't be opened, up to the first that can, with
+   * which the example is closed: without one it stays.
+   *
+   * @param {Planner} planner
+   * @param {FileRead[]} files
+   */
+  #wrongOf(planner, files) {
+    /** @type {FilesOpened["wrong"]} */
+    const wrong = [];
+    for (const file of files) {
+      const { answer, problem = null } = openOne(planner, file);
+      if (answer) {
+        this.#clear(planner);
+        break;
+      }
+      wrong.push({ name: file.name, problem });
+    }
+    return wrong;
   }
 
   /**
@@ -437,10 +475,11 @@ export class Session {
   }
 
   /**
-   * Has the towns of the open routes named, where there are any: by a file
-   * of 3 MB that most routes don't need, so only once the browser has drawn
-   * the page. Where that fails a town keeps its number, and the page asks
-   * again once other files are open.
+   * Has the towns of the open routes named, and the place an alternate
+   * without a name is near, where there are any: by a file of 3 MB that most
+   * routes don't need, so only once the browser has drawn the page. Where
+   * that fails they stay as they are, and the page asks again once other
+   * files are open.
    *
    * @param {Listing} list what is open
    */
@@ -463,7 +502,7 @@ export class Session {
         }
       });
     } catch (error) {
-      // The towns keep their numbers, without a word of why.
+      // They stay as they are, without a word of why.
       this.told.townless();
       if (error instanceof LoadError && error.why === "gone") {
         this.told.nameless(error);
@@ -483,7 +522,7 @@ export class Session {
       this.planner?.ask("close", { file: id });
       this.#contents.delete(id);
     }
-    this.#keep();
+    this.keep();
   }
 
   /**
@@ -541,10 +580,7 @@ export class Session {
       this.#contents.clear();
       for (const file of files) {
         // They were open before, but maybe in an older version of the page.
-        const { answer } = await openOne(
-          planner,
-          sourceOf(file.name, file.bytes),
-        );
+        const { answer } = openOne(planner, file);
         if (answer) {
           this.#put(answer, file);
         }
@@ -618,7 +654,8 @@ export class Session {
     return this.#named;
   }
 
-  #keep() {
+  /** Keeps the open files, and the forecasts, for a reload. */
+  keep() {
     // No forecast takes the room of a file.
     keepWindsInTab([]);
     keepFilesInTab([...this.#contents.values()]);
@@ -640,18 +677,37 @@ export const sourceOf = (name, bytes) => ({
 });
 
 /**
+ * A file with its content, null for one that is too large, and for one whose
+ * content the device doesn't give, e.g. of a folder, or of a file in a cloud
+ * without a connection.
+ *
+ * @typedef {{
+ *   name: string,
+ *   bytes: Uint8Array | null,
+ *   size?: number,
+ *   open?: Source["open"],
+ * }} FileRead
+ */
+
+/**
+ * @param {Source} source
+ * @returns {Promise<FileRead>}
+ */
+const readOne = async ({ name, size, read, open }) => ({
+  ...{ name, size, open },
+  bytes: size > MOST ? null : await read().catch(() => null),
+});
+
+/**
  * Has the Go part open a file. It gives a problem for one that can't be,
- * null for one whose content the device doesn't give, e.g. of a folder, or
- * of a file in a cloud without a connection.
+ * null for one whose content the device doesn't give.
  *
  * @param {Planner} planner
- * @param {Source} source
- * @returns {Promise<
- *   | { answer: Opened, bytes: Uint8Array }
- *   | { answer: null, problem: Problem | null }
- * >}
+ * @param {FileRead} file
+ * @returns {{ answer: Opened, bytes: Uint8Array, problem?: undefined }
+ *   | { answer: null, problem: Problem | null }}
  */
-async function openOne(planner, { name, size, read, open = openFile }) {
+function openOne(planner, { name, bytes, size = 0, open = openFile }) {
   /** @param {Problem["code"]} code */
   const problem = (code, detail = "") => ({
     answer: null,
@@ -660,7 +716,6 @@ async function openOne(planner, { name, size, read, open = openFile }) {
   if (size > MOST) {
     return problem("too-large");
   }
-  const bytes = await read().catch(() => null);
   if (!bytes) {
     return { answer: null, problem: null };
   }

@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,4 +149,52 @@ func runOf(text string) string {
 	}
 
 	return strings.TrimSpace(prose.CutBytes(longest, maxRun))
+}
+
+// So are what the planner's page says where it fails itself, when a pilot
+// needs the list most: the first line of each notice of errors.js, and the
+// words index.html has for a page that doesn't start. Its other notices say
+// themselves what to do.
+func TestMessageListHasPageErrors(t *testing.T) {
+	t.Parallel()
+
+	page := strings.Join(strings.Fields(read(t, messageList)), " ")
+
+	for file, re := range map[string]*regexp.Regexp{
+		"web/page/errors.js": regexp.MustCompile("lines: \\[[\"`]([^\"`$]+)"),
+		"web/index.html":     regexp.MustCompile(`(?s)<p role="alert">.*?<span\s*>(.*?)</span\s*>`),
+	} {
+		found := re.FindAllStringSubmatch(read(t, file), -1)
+		if len(found) == 0 {
+			t.Errorf("%s: no notice found", file)
+		}
+
+		for _, m := range found {
+			if text := strings.Join(strings.Fields(m[1]), " "); !strings.Contains(page, "`"+text) {
+				t.Errorf("%s: no quote of %q in %s", file, text, messageList)
+			}
+		}
+	}
+}
+
+// The issue forms that the docs and the planner's page lead to are there.
+func TestIssueForms(t *testing.T) {
+	t.Parallel()
+
+	for file, re := range map[string]*regexp.Regexp{
+		"docs/web.md":        regexp.MustCompile(`issues/new\?template=([\w-]+\.yml)`),
+		messageList:          regexp.MustCompile(`issues/new\?template=([\w-]+\.yml)`),
+		"web/page/errors.js": regexp.MustCompile(`template: "([\w-]+\.yml)"`),
+	} {
+		found := re.FindAllStringSubmatch(read(t, file), -1)
+		if len(found) == 0 {
+			t.Errorf("%s leads to no form", file)
+		}
+
+		for _, m := range found {
+			if form := ".github/ISSUE_TEMPLATE/" + m[1]; !slices.Contains(githubFiles(t), form) {
+				t.Errorf("%s: no form %s", file, form)
+			}
+		}
+	}
 }

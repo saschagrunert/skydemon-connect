@@ -1,14 +1,19 @@
 name: pages
 # Publishes the planner's page, make web's build/web, from main to GitHub
-# Pages: once a push changed what goes into it, and by hand, e.g. for the
-# newest airports and towns. The repository's Pages have to be set to be
-# deployed by GitHub Actions once, by hand, see docs/development.md.
+# Pages: once a push changed what goes into it, and weekly and by hand
+# whatever changed, for the newest airports and towns. The repository's
+# Pages have to be set to be deployed by GitHub Actions once, by hand, see
+# docs/development.md.
 # Not as a job of ci: release.yml's call of ci, which grants read-only
 # permissions, would fail at once, see unstable.yml. So what works out the
 # page's figures, and the page itself, are tested here too.
 on:
   push:
     branches: [main]
+  # The lists of airports and towns change without a push. On another day
+  # than ci's and pins' weekly runs.
+  schedule:
+    - cron: "43 4 * * 3"
   workflow_dispatch:
 
 permissions: {}
@@ -24,7 +29,8 @@ jobs:
   # Whether what goes into the page changed since the version that is
   # published, not since the commit before the push: so a push whose run
   # failed, or was dropped for a newer one, is published with the next.
-  # Without a page, e.g. before the first time, it is published.
+  # Without a page, e.g. before the first time, it is published, and so it
+  # is weekly and by hand, where changes.sh compares with no commit.
   # Not of a fork, whose Pages would be another address.
   changes:
     if: github.ref == 'refs/heads/main' && !github.event.repository.fork
@@ -93,7 +99,8 @@ jobs:
 
   # One at a time, and none cancelled half way. Only main's newest commit,
   # also when run again: an older one would take the place of a newer. The
-  # newer one's own run publishes what this one had.
+  # newer one's own run publishes what this one had, but where only the
+  # lists of airports and towns are newer: those wait for the next run.
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -119,7 +126,7 @@ jobs:
           if [[ "$head" == "$GITHUB_SHA" ]]; then
             echo newest=true >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::main moved on from $GITHUB_SHA to $head since: its own run publishes the page"
+            echo "::notice::main moved on from $GITHUB_SHA to $head since: its own run publishes what changed"
           fi
       - id: deployment
         if: steps.head.outputs.newest == 'true'

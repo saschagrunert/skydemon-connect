@@ -21,7 +21,7 @@ const (
 	pieceNM = 2
 	layerFt = 100
 	// leastGS is the ground speed, in kt, up to which the wind is too
-	// strong, and the least that is counted with then: more altitude always
+	// strong, and what is counted with where it is: more altitude always
 	// is more way, which finding the top of a climb relies on.
 	leastGS = 10
 	// A flight is worked out in the wind again and again, each time by when
@@ -116,12 +116,16 @@ type passed struct {
 // the side, in kt.
 type against struct{ Head, Cross float64 }
 
-// over is the ground speed of a true airspeed, and whether the wind makes it
-// leastGS or less, which is too slow: then it is that.
+// over is the ground speed of a true airspeed, and whether the wind is too
+// strong for it: it makes it leastGS or less, or, faster than it from the
+// side, blows it off the track, also where it comes a little from behind.
+// Then it is leastGS.
 func (w against) over(airspeed float64) (float64, bool) {
-	over := math.Sqrt(max(airspeed*airspeed-w.Cross*w.Cross, 0)) - w.Head
-	if over > leastGS || over >= airspeed {
-		return over, false
+	if math.Abs(w.Cross) <= airspeed {
+		over := math.Sqrt(airspeed*airspeed-w.Cross*w.Cross) - w.Head
+		if over > leastGS || over >= airspeed {
+			return over, false
+		}
 	}
 
 	return min(leastGS, airspeed), true

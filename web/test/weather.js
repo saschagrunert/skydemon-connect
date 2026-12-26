@@ -37,7 +37,7 @@ const METRES = 0.3048;
  * @param {string} address
  * @param {Weather} [weather]
  */
-export function forecastFor(address, weather = WESTERLY) {
+function forecastFor(address, weather = WESTERLY) {
   const asked = new URL(address).searchParams;
   const list = (name) => asked.get(name).split(",");
   const [first, last] = ["start_hour", "end_hour"].map(

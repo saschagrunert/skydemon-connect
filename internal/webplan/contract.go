@@ -308,6 +308,7 @@ type Airfield struct {
 	ID    string `json:"id"`
 	Coded bool   `json:"coded"`
 	Name  string `json:"name"`
+	Near  string `json:"near"`
 	// ElevationFt is nil where it isn't known.
 	ElevationFt *int `json:"-"`
 }
@@ -852,6 +853,7 @@ type TripFlight struct {
 	Flight  string      `json:"flight"`
 	Picks   Picks       `json:"picks"`
 	Minutes *int        `json:"minutes"`
+	Blown   bool        `json:"blown"`
 	Taxi    *float64    `json:"taxi"`
 	Burned  *float64    `json:"burned"`
 	Left    *float64    `json:"left"`

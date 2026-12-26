@@ -8,7 +8,9 @@ to install. Without a file at hand, **Try it with an example** shows what
 it does.
 
 You need a connection each time you open it, and a browser of 2024 or
-newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough.
+newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough. Where
+something doesn't work,
+[report it](https://github.com/saschagrunert/skydemon-connect/issues/new?template=planner.yml).
 
 <p>
 <img src="images/web/compare-1440.png" width="720"
@@ -101,7 +103,8 @@ it is with the flight or against it, on average in level flight, and the
 drawing has arrows, to the left for a headwind. A tap on **Forecast wind**
 takes another departure, the newest forecast, or goes back to still air.
 The forecasts reach a week ahead. The flights of a trip get their wind
-together.
+together: where it is too strong for one, the trip has no total, and says
+which flight that is.
 
 <p>
 <img src="images/web/wind-1440.png" width="720"
@@ -116,8 +119,9 @@ minutes after the landing, a weight over the maximum, and a balance
 outside of its limits, or one that depends on the tanks.
 
 To compare routes, open several between the same two airfields. Routes
-that follow each other are added up as a trip. **Close this route**, at
-the legs, takes one of several away.
+that follow each other are added up as a trip, one a file flies twice with
+both its numbers, e.g. **1, 3**. **Close this route**, at the legs, takes
+one of several away.
 
 <p>
 <img src="images/web/phone-390.png" width="300"
@@ -198,9 +202,10 @@ as right as they are. It is no replacement for the aircraft's own handbook.
   and the aircraft you picked, as
   [the app does](simbrief.md#planning-in-simbrief). Nothing is planned
   until you generate it there. SimBrief gets the changes of altitude where
-  all are to flight levels and the first leg is at the route's own, else
-  one altitude for all of the route, and no departure in the past: where
-  that isn't as you planned, the page says what SimBrief gets.
+  all are to flight levels and the first leg is at the route's own, or at
+  the highest where no leg is at the route's own, else that one altitude
+  for all of the route, and no departure in the past: where that isn't as
+  you planned, the page says what SimBrief gets.
 - **Open in SkyDemon** on a tablet or phone hands SkyDemon the route with
   what you picked, and **Save for SkyDemon** saves it as a file. It is a
   new one: your own file stays as it is.
@@ -326,9 +331,11 @@ Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids
 come from [OurAirports](https://ourairports.com), those of towns, of 500
 people or more, from [GeoNames](https://www.geonames.org), each as of the
-day the page was last published. Other points keep a number, with the
-nearest town beside it where the page has the towns' names. These are
-© GeoNames, under
+day the page was last published. An alternate without a name is called by
+the town it is near, or by its position where there is none. Other points
+keep a number, with the nearest town beside it where the page has loaded
+the towns' names, which it does only for a route with a town or such an
+alternate. These are © GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind is
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
 licence.

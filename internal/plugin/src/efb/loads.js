@@ -34,7 +34,7 @@
    * @returns {LowFuel}
    */
   function lowFuel(left, route, more = 0, planned = false) {
-    const cruise = cruiseAt(route.performance, plannedLevel(route));
+    const cruise = cruiseAt(route.performance, plannedLevel(route).feet);
     if (!cruise || !(cruise.burn > 0)) {
       return "";
     }
@@ -59,7 +59,7 @@
    */
   function enduranceOf(route) {
     const amount = plannedFuel(route);
-    const cruise = cruiseAt(route.performance, plannedLevel(route));
+    const cruise = cruiseAt(route.performance, plannedLevel(route).feet);
     const left = Number(amount) - taxiFuel(route) - unusableFuel(route);
     if (amount === null || !cruise || !(cruise.burn > 0) || !(left > 0)) {
       return null;

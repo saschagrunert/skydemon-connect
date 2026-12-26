@@ -307,12 +307,17 @@ func (a *aircraftDoc) tanks() []*loadingPointDoc {
 }
 
 // fuelUnusable is the fuel a's tanks hold that can't be used, in the
-// fuel's unit: each tank's, no more than it holds.
+// fuel's unit: each tank's, no more than it holds, where that is known.
 func (a *aircraftDoc) fuelUnusable() float64 {
 	var out float64
 
 	for _, t := range a.tanks() {
-		out += min(number(t.Unusable), number(t.Capacity))
+		unusable := number(t.Unusable)
+		if capacity := number(t.Capacity); capacity > 0 {
+			unusable = min(unusable, capacity)
+		}
+
+		out += unusable
 	}
 
 	return out

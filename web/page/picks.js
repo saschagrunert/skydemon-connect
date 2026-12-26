@@ -13,7 +13,7 @@
  *   Trip,
  * } from "../planner.d.ts"
  */
-/** @import { App } from "./types.d.ts" */
+/** @import { App, State } from "./types.d.ts" */
 
 import { isBlown } from "../draw/scene.js";
 import { QUESTIONS } from "./planner.js";
@@ -62,6 +62,15 @@ export const aircraftOf = (list, id) =>
   list.aircraft.find((aircraft) => aircraft.id === id) ?? null;
 
 /**
+ * Flight.id of a flight and of the others of its trip, each once.
+ *
+ * @param {Listing} list
+ * @param {string} flight Flight.id
+ */
+const tripFlights = (list, flight) =>
+  new Set([flight, ...(tripOf(list, flight)?.flights ?? [])]);
+
+/**
  * Picks an answer of a question for a flight. Another aircraft is picked
  * for its whole trip: nobody changes it on the way.
  *
@@ -72,9 +81,8 @@ export const aircraftOf = (list, id) =>
  */
 export function pickFor(app, flight, question, id) {
   const { list } = app.state;
-  const all =
-    question === "aircraft" ? (tripOf(list, flight)?.flights ?? []) : [];
-  for (const each of new Set([flight, ...all])) {
+  const all = question === "aircraft" ? tripFlights(list, flight) : [flight];
+  for (const each of all) {
     const { picks } = app.flightState(each);
     if (flightOf(list, each)?.planned[question] === id) {
       delete picks[question];
@@ -82,6 +90,31 @@ export function pickFor(app, flight, question, id) {
       picks[question] = id;
     }
   }
+}
+
+/**
+ * Takes back all that is picked for a flight, its aircraft for the whole trip
+ * as pickFor picked it: a flight of it that has none of its own is counted
+ * with that of this one.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ */
+export function unpick(app, flight) {
+  const { list } = app.state;
+  const planned = flightOf(list, flight)?.planned.aircraft;
+  const did = app.flightState(flight);
+  if (did.picks.aircraft) {
+    for (const each of tripFlights(list, flight)) {
+      const { picks } = app.flightState(each);
+      if (planned && !flightOf(list, each)?.planned.aircraft) {
+        picks.aircraft = planned;
+      } else {
+        delete picks.aircraft;
+      }
+    }
+  }
+  did.picks = {};
 }
 
 /**
@@ -101,6 +134,17 @@ export const samePicks = (a, b) =>
  */
 export const picksOf = ({ changed, picks }) =>
   Object.fromEntries(changed.map((question) => [question, picks[question]]));
+
+/**
+ * What is flown on the plan page, for telling whether that is another flight
+ * by now, or picked otherwise.
+ *
+ * @param {State} state
+ */
+export function flownKey({ flight, flights }) {
+  const { altitude, power, route, aircraft } = flights[flight]?.picks ?? {};
+  return JSON.stringify([flight, altitude, power, route, aircraft]);
+}
 
 /**
  * What is picked of a question, as the drawing names it, e.g. "6,500 ft"

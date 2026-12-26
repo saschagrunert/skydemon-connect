@@ -283,7 +283,8 @@ func TestSimBriefLinkLength(t *testing.T) {
 
 		d := newPlan(t, &r, airports(), now())
 
-		u, leftOut, err := d.SimBriefLink()
+		u, left, err := d.SimBriefLink()
+		leftOut := left.Weights
 
 		switch {
 		case errors.Is(err, forms.ErrTooLongSimBrief):

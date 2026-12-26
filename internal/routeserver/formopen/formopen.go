@@ -17,6 +17,7 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/pace"
 	"github.com/saschagrunert/skydemon-connect/internal/webplan"
 )
@@ -171,46 +172,48 @@ func (f Form) URL(route *Route, airports []position.Airport, now time.Time) (str
 // filled is the form filled in with route, with its aerodromes among
 // airports, to go off blocks shortly after now, or at the route's
 // departure time, within a day of now, see forms.New, and the plan it is
-// filled in with; SimBrief's with extra, and what it left out for the
-// URL's length, as the log says it: SimBrief's weights, see
-// forms.Plan.SimBriefLink, then the route's alternate.
+// filled in with; SimBrief's with extra, and what it left out, as the log
+// says it: for the URL's length the route's alternate, and what
+// forms.Plan.SimBriefLink does.
 func (f Form) filled(
 	route *Route,
 	airports []position.Airport,
 	now time.Time,
 	extra simbriefFill,
 ) (string, *forms.Plan, []string, error) {
-	plan, fill := forms.New, vatsimURL
+	fill := forms.New
 	if f == SimBrief {
-		plan, fill = forms.Draft, (*forms.Plan).SimBriefLink
+		fill = forms.Draft
 	}
 
 	// No form for the route, e.g. one without a registration, or with
 	// too many points.
-	p, err := plan(route.Plan, airports, route.Codes, now)
+	p, err := fill(route.Plan, airports, route.Codes, now)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("%s: %w", route.Title, err)
 	}
 
-	p.SimBriefPounds, p.SimBriefAirframes = extra.pounds, extra.airframes
+	var (
+		u    string
+		left forms.SimBriefLeftOut
+	)
 
-	if f == VATSIM {
+	if f == SimBrief {
+		p.SimBriefPounds, p.SimBriefAirframes = extra.pounds, extra.airframes
+		u, left, err = p.SimBriefLink()
+	} else {
 		p.EET = webplan.EET(route.Plan)
+		u, err = p.URL()
 	}
 
-	u, noWeights, err := fill(&p)
-	tooLong := errors.Is(err, forms.ErrTooLong) || errors.Is(err, forms.ErrTooLongSimBrief)
-
 	switch {
-	case tooLong && len(route.Plan.Alternates) > 0:
+	case errors.Is(err, forms.ErrTooLong) && len(route.Plan.Alternates) > 0:
 		return f.withoutAlternate(route, airports, now, extra)
 	case err != nil:
 		return "", nil, nil, fmt.Errorf("%s: %w", route.Title, err)
-	case noWeights:
-		return u, &p, []string{weightsLeftOut}, nil
 	}
 
-	return u, &p, nil, nil
+	return u, &p, leftOutTexts(&p, left), nil
 }
 
 // withoutAlternate is filled, of route without its alternate, left out.
@@ -228,12 +231,24 @@ func (f Form) withoutAlternate(
 	return u, p, append(leftOut, alternateLeftOut), err
 }
 
-// vatsimURL is VATSIM's form of p, as filled fills it in: it leaves nothing
-// out.
-func vatsimURL(p *forms.Plan) (string, bool, error) {
-	u, err := p.URL()
+// leftOutTexts is what the log says of left, which SimBrief's page of p was
+// opened without.
+func leftOutTexts(p *forms.Plan, left forms.SimBriefLeftOut) []string {
+	var out []string
 
-	return u, false, err
+	if left.Levels {
+		out = append(out, fmt.Sprintf(levelsLeftOut, prose.Thousands(p.LevelFt)))
+	}
+
+	if left.Weights {
+		out = append(out, weightsLeftOut)
+	}
+
+	if left.Alternate {
+		out = append(out, alternateLeftOut)
+	}
+
+	return out
 }
 
 // openState is when a form, for the EFB or the tray, last opened, key
@@ -445,9 +460,11 @@ func (o *Opener) logOpened(
 	}
 }
 
-// What the log says of a form that opened without the fuel and the
-// baggage, or the alternate, see filled.
+// What the log says of a form that opened without the changes of altitude,
+// the fuel and the baggage, or the alternate, see filled.
 const (
+	levelsLeftOut = "the changes of altitude are left out: SimBrief gets %s ft for all " +
+		"of the route"
 	weightsLeftOut = "the fuel and the baggage are left out, as the route has too many " +
 		"points for them as well"
 	alternateLeftOut = "the alternate is left out, as the route has too many points for it " +

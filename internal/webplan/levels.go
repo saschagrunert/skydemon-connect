@@ -54,18 +54,9 @@ func legLevels(f *flight, r *planned) ([]int, []LevelUnit) {
 }
 
 // level is the altitude r is planned at, one for all of it, in ft, and what
-// it is shown in: the route's own where a leg is flown at it, else its
-// highest leg's, as SkyDemon may keep the route's where the pilot changed
-// all its legs. 0 without any.
+// it is shown in, see flightplan.Route.PlannedLevel. 0 without any.
 func (r *planned) level() (int, LevelUnit) {
-	own := *r.Route
-	if !slices.ContainsFunc(own.Points, func(p flightplan.Point) bool {
-		return p.LevelFt == own.LevelFt
-	}) {
-		own.LevelFt = 0
-	}
-
-	ft, atFlightLevel := own.PlannedLevel()
+	ft, atFlightLevel := r.Route.PlannedLevel()
 
 	return ft, levelUnit(atFlightLevel)
 }

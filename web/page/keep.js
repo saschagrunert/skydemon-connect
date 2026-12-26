@@ -13,6 +13,7 @@ import {
   forgetEverything,
   leaveTab,
   removeAircraft,
+  storedAircraft,
   storeAircraft,
 } from "./store.js";
 
@@ -26,7 +27,11 @@ import {
  * @param {string} id Aircraft.id
  */
 export async function keepAircraft(app, id) {
-  keep(app, await app.own(), id);
+  const planner = await app.own();
+  // Not one that another version took the place of meanwhile.
+  if (aircraftOf(app.state.list, id)) {
+    keep(app, planner, id);
+  }
   app.draw();
 }
 
@@ -57,7 +62,8 @@ function keep(app, planner, id) {
  * pilot's newest, and so is one that came with a route opened again. Another
  * route's may be as old as that route: the one kept stays, see Aircraft.kept,
  * and the page offers to replace it. Those of files opened before aren't
- * asked about again, as the pilot may have forgotten one since.
+ * asked about again, as the pilot may have forgotten one since: maybe in
+ * another tab, so one that is here is looked for in the browser's store.
  *
  * @param {App} app
  * @param {Opening} opening
@@ -68,9 +74,15 @@ export function keepNewAircraft(app, { opened, replaced, before }) {
   const { planner, state } = app;
   /** @type {StoredFile[]} */
   const gone = [];
+  /** @type {Set<string>} */
+  const here = new Set();
   for (const { file } of opened) {
     const craft = aircraftOf(state.list, file.aircraft ?? "");
-    if (!planner || !craft || craft.kept === "same") {
+    if (!planner || !craft) {
+      continue;
+    }
+    if (craft.kept === "same") {
+      here.add(craft.id);
       continue;
     }
     if (craft.kept === "other") {
@@ -91,7 +103,26 @@ export function keepNewAircraft(app, { opened, replaced, before }) {
     }
     keep(app, planner, craft.id);
   }
+  void keepAgain(app, here);
   return gone;
+}
+
+/**
+ * Stores aircraft that the Go part keeps, where the browser hasn't them any
+ * more. Another version is a newer one of another tab: that stays.
+ *
+ * @param {App} app
+ * @param {Set<string>} ids Aircraft.id of each
+ */
+async function keepAgain(app, ids) {
+  const stored = ids.size > 0 ? await storedAircraft() : [];
+  for (const id of ids) {
+    const isStored = stored.some(({ name }) => name === app.storedName(id));
+    const isHere = aircraftOf(app.state.list, id)?.kept === "same";
+    if (app.planner && isHere && !isStored) {
+      keep(app, app.planner, id);
+    }
+  }
 }
 
 /**
@@ -137,6 +168,11 @@ export async function forgetAll(app) {
     return;
   }
   leaveTab();
+  // Firefox keeps the page as it is for Back, with all it shows.
+  addEventListener("pageshow", () => {
+    document.body.hidden = true;
+    location.reload();
+  });
   location.replace(location.pathname);
 }
 

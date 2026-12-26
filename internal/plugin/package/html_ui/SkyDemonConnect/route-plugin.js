@@ -2606,6 +2606,21 @@
   }
 
   /**
+   * The level a route is planned at, one for all of it, as the forms have
+   * it, see PlannedLevel in performance.go, which contract.test.js checks:
+   * the route's own where a leg is flown at it, as SkyDemon may keep that
+   * where the pilot changed all its legs, else its highest leg's, as
+   * highest has it.
+   * @param {ServerRoute} route
+   */
+  function plannedLevel(route) {
+    const own = (p) => p.levelFt > 0 && p.levelFt === route.levelFt;
+    return route.points.some(own)
+      ? { feet: route.levelFt, flightLevel: !!route.flightLevel }
+      : highest(route);
+  }
+
+  /**
    * An altitude for the avionics, null without: feet, or as a flight level
    * with flightLevel, which the avionics take as a level, e.g. 55 for FL55,
    * not as feet.
@@ -12252,7 +12267,7 @@
 
   /**
    * The autopilot's altitude preselector to the level of a VFR route's
-   * first leg, or to an IFR route's filed level, the route's own, to
+   * first leg, or to an IFR route's filed level, see plannedLevel, to
    * whole AP_STEP_FT, a flight level as its feet: by the preselector's
    * key event, of index 1 without one, which most autopilots take as a
    * set, some as a step towards it, sent again then, else by a KAS
@@ -12267,14 +12282,12 @@
    */
   function altitudeSteps(w, steps, skipped, initialized) {
     // An IFR route, also SkyDemon's IFR+VFR, Mixed, which SkyDemonConnect
-    // serves as IFR, is filed at the route's level, its cruise, whatever
+    // serves as IFR, is filed at its planned level, its cruise, whatever
     // its first leg: its legs at that level say "MSL", which
     // SkyDemonConnect serves as the route's. ATC may clear lower at
     // first; the pilot sets that after the set-up.
     const filed = !w.route.vfr && w.route.levelFt > 0;
-    const level = filed
-      ? { feet: w.route.levelFt, flightLevel: !!w.route.flightLevel }
-      : firstLegLevel(w.route);
+    const level = filed ? plannedLevel(w.route) : firstLegLevel(w.route);
     let why = "";
     if (!level) {
       why = "no altitude in the route";
@@ -16753,29 +16766,56 @@
           "your newest route starts where the aircraft took off",
         );
       }
-      // A search for the airport where the aircraft stands that the sim
-      // didn't answer, or whose set-up went as SkyDemon routes were off,
-      // or waited for the next flight, is asked again, while still no
-      // route counts at the stand, see CockpitSetup.airportRetry, also as
-      // the pilot keeps out the one that does, see leftOut.
-      const retry = this.setup.airportRetry();
+      this.airportAgain(route, answer.reason, flight);
+      this.setUpWanted(answer, flight);
+      return POLL_MS;
+    }
+
+    /**
+     * Sets up the airport where the aircraft stands, asked again: where the
+     * sim didn't answer the search for it, or its set-up went as SkyDemon
+     * routes were off, or waited for the next flight, while still no route
+     * counts at the stand, see CockpitSetup.airportRetry, also as the
+     * pilot keeps out route, the newest, that does, see leftOut. Where one
+     * counted there as the turnaround was decided, e.g. saved while taxiing
+     * in, and is only then left out, or a newer one from elsewhere takes
+     * its place: the airport's set-up waits from then on, but not after a
+     * move since, a start as any. reason is SkyDemonConnect's for no route.
+     * @param {ServerRoute | null} route
+     * @param {string} reason
+     * @param {number} flight
+     */
+    airportAgain(route, reason, flight) {
+      const s = this.setup;
+      if (
+        route &&
+        s.landing > 0 &&
+        s.movedFor !== s.landing &&
+        !s.turnaroundDue() &&
+        this.elsewhere !== route.id &&
+        (!nearStart(route) || this.leftOut(route))
+      ) {
+        this.setUpAirport(
+          flight,
+          nearStart(route)
+            ? "the avionics don't have your newest route"
+            : "your newest route starts " + startNm(route) + " NM away",
+        );
+      }
+      const retry = s.airportRetry();
       const none = route
         ? this.elsewhere === route.id ||
-          (this.setup.landing > 0 &&
-            (nearStart(route)
-              ? this.leftOut(route)
-              : this.setup.held || !!retry))
-        : noneKind(answer.reason) === "none";
+          (s.landing > 0 &&
+            (nearStart(route) ? this.leftOut(route) : s.held || !!retry))
+        : noneKind(reason) === "none";
       if (retry && none) {
         this.setUpAirport(flight, retry);
       }
       // One does: said no longer to wait for it, also while the avionics
       // ask about it.
-      if (route && !none && !this.setup.flewFrom(route)) {
-        this.setup.dropNext();
+      if (route && !none && !s.flewFrom(route)) {
+        s.dropNext();
       }
-      this.setUpWanted(answer, flight);
-      return POLL_MS;
     }
 
     /**
@@ -17011,7 +17051,7 @@
     /**
      * Whether route, the newest, is left out of the avionics, so that it
      * sets nothing up: answered with KEEP, its question closed, or of too
-     * many points, see tells.
+     * many points, see tells; not while it is asked about again.
      * @param {ServerRoute} route
      */
     leftOut(route) {
@@ -17019,6 +17059,7 @@
       return (
         !!told &&
         told.id === route.id &&
+        !(this.pending && this.pending.id === route.id) &&
         ["kept", "closed", "tooMany"].includes(told.state)
       );
     }
@@ -17050,11 +17091,7 @@
       }
       if (this.chose(route.id)) {
         this.elsewhere = null;
-        this.setup.nextCame();
-        this.setUpAirport(
-          flight,
-          "your newest route starts " + startNm(route) + " NM away",
-        );
+        this.airportBefore(route, flight);
         return;
       }
       this.elsewhere = route.id;
@@ -17155,7 +17192,10 @@
      * it, see CockpitSetup.rearms and armAtStart. Not while it is being
      * loaded at its start, which sets up itself, nor while its question is
      * open or put off, but one answered with KEEP or closed is asked about
-     * again; nor one whose load failed for good, which the EFB app sends.
+     * again; nor one whose load failed for good, which the EFB app sends,
+     * but one that only couldn't be asked about, e.g. in flight, see
+     * notOffered, loads by itself where nothing is to be asked: not over
+     * another's plan, also the EFB app's by a tap on Send, see foreignPlan.
      * @param {ServerRoute} route
      * @param {number} flight
      */
@@ -17167,14 +17207,22 @@
         !!this.loadedPlan &&
         this.loadedPlan.id === route.id;
       const failed = this.failedSave;
+      const gaveUp = !!failed && !!failed.loadFailed && failed.id === route.id;
       const busy =
         (this.setupFor === route.id &&
           (this.loading > 0 ||
             (!loaded && (!!this.pending || this.askNext === route.id)))) ||
-        (!!failed && !!failed.loadFailed && failed.id === route.id);
+        (gaveUp && !failed.cantAsk);
       const held = this.holdsRoute(route);
       if (!this.setup.rearms(this.blocks, route, busy, held)) {
         return;
+      }
+      if (gaveUp) {
+        const fms = this.fms();
+        if (!fms || this.foreignPlan(fms, route)) {
+          return;
+        }
+        this.failedSave = null;
       }
       await this.armAtStart(route, flight, "in the turnaround");
     }
@@ -17365,8 +17413,10 @@
      * as failed, see pollUrl, for which the EFB app may send it, also
      * over the pilot's KEEP. But for avionics with no dialog the plugin
      * knows, see dialogAsker, which can't ask at all: told as failed at
-     * once, for the EFB app to send with a tap. Either way the EFB app's
-     * page tells it, see tellsNotLoaded.
+     * once, for the EFB app to send with a tap, until a turnaround where
+     * it needn't be asked about, see turnaroundRearm, or the avionics
+     * emptied their flight plan, see refill. Either way the EFB app's page
+     * tells it, see tellsNotLoaded.
      * @param {ServerRoute} route
      */
     notOffered(route, e) {
@@ -17390,7 +17440,11 @@
         // Nor does it wait for its start, see askOrDefer: the EFB app's
         // to send by now, it isn't loaded there too.
         this.waiting = null;
-        this.failedSave = Object.assign(save, { loadFailed: true, why });
+        this.failedSave = Object.assign(save, {
+          loadFailed: true,
+          cantAsk: true,
+          why,
+        });
         message(
           this.nameOf(route) + " not offered: tap Send to avionics in the EFB",
           true,
@@ -18204,7 +18258,9 @@
      * there, as the EFB app's does; at its start by now, KEEP isn't asked
      * about again. One that was no route for this flight, as the question
      * stayed open into a turnaround, see noRoute, counts with LOAD, as
-     * with a tap, see loadWanted.
+     * with a tap, see loadWanted. As with that, the airport the aircraft
+     * stands at sets up first where route starts elsewhere, see
+     * airportBefore.
      * @param {ServerRoute} route
      * @param {boolean} accept
      */
@@ -18228,6 +18284,9 @@
         }
         if ((waits || none) && this.setupFlew() === false) {
           this.setupFor = route.id;
+        }
+        if (this.startsAway(route)) {
+          this.airportBefore(route, this.flight);
         }
         // Also as saved again while the question was open.
         if (this.declined && this.declined.id === route.id) {
@@ -18320,10 +18379,13 @@
      * landing, where the set-up still waits for the turnaround: not in
      * flight, nor a route answered with KEEP, one whose load failed for
      * good, or the route just flown back at its start, see
-     * CockpitSetup.flewFrom. The cockpit isn't set up again, see
-     * CockpitSetup.set. Elsewhere it is no longer told as loaded, and loads
-     * once the aircraft is at its start before it has flown, see recheck, or
-     * in the turnaround, see turnaroundRearm.
+     * CockpitSetup.flewFrom; but one that only couldn't be asked about, see
+     * notOffered, as nothing is left to ask about, also where the EFB app
+     * sent it since, with a tap. The cockpit isn't set up again, see
+     * CockpitSetup.set, but after the EFB app's set-up. Elsewhere it is no
+     * longer told as loaded, and loads once the aircraft is at its start
+     * before it has flown, see recheck, or in the turnaround, see
+     * turnaroundRearm.
      * @param {ServerRoute} route
      */
     refill(route) {
@@ -18340,7 +18402,10 @@
         return;
       }
       const failed = this.failedSave;
-      if (failed && (failed.loadFailed || failed.tooMany)) {
+      if (
+        failed &&
+        ((failed.loadFailed && !failed.cantAsk) || failed.tooMany)
+      ) {
         return;
       }
       const told = this.routeTold;
@@ -18458,14 +18523,10 @@
       this.closeDialog("the question still open");
       dropMessage(tapText(this.nameOf(route)));
       const flew = this.setupFlew();
-      const away = flew === false && positionKnown() && !nearStart(route);
+      const away = this.startsAway(route);
       this.dropSetup(away);
       if (away) {
-        this.setup.nextCame();
-        this.setUpAirport(
-          this.flight,
-          "your newest route starts " + startNm(route) + " NM away",
-        );
+        this.airportBefore(route, this.flight);
       }
       // As LOAD: not flown, it sets up the cockpit at its start, also
       // once the aircraft gets there; before a turnaround, only there.
@@ -18474,6 +18535,30 @@
       }
       this.tapped = key;
       this.load(route);
+    }
+
+    /**
+     * Whether the aircraft, not flown yet, see setupFlew, stands elsewhere
+     * than where route starts.
+     * @param {ServerRoute} route
+     */
+    startsAway(route) {
+      return this.setupFlew() === false && positionKnown() && !nearStart(route);
+    }
+
+    /**
+     * Sets up the airport the aircraft stands at before route, which the
+     * pilot had loaded though it starts elsewhere, see startsAway, and
+     * whose own set-up waits for its start, see CockpitSetup.airportFirst.
+     * @param {ServerRoute} route
+     * @param {number} flight
+     */
+    airportBefore(route, flight) {
+      this.setup.nextCame();
+      this.setUpAirport(
+        flight,
+        "your newest route starts " + startNm(route) + " NM away",
+      );
     }
 
     /**

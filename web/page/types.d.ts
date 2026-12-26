@@ -33,7 +33,7 @@ export interface State {
   flights: Record<string, FlightState>;
   /** Aircraft.id shown on the aircraft page, "" for none picked yet. */
   aircraft: string;
-  /** How each aircraft is shown there, by its ID, for as long as it is open. */
+  /** How each aircraft is shown there, by its ID, also after a reload. */
   looks: Record<string, Look>;
   /** What there is to say of what was done, above the page until closed. */
   notice: Notice | null;
@@ -121,7 +121,10 @@ export interface Notice {
 
 export interface Way {
   label: string;
-  /** What it does, or where it leads: that needs no script. */
+  /**
+   * What it does, or where it leads, which needs no script: "" for the page
+   * anew, else in a tab of its own.
+   */
   act?: () => void;
   href?: string;
 }

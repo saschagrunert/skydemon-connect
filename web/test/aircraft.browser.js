@@ -21,6 +21,7 @@ import {
   PC,
   PHONE,
   act,
+  changed,
   exampleFile,
   goTo,
   kept,
@@ -87,6 +88,73 @@ browserTest(
     assert.equal(await other.locator(".told").count(), 0);
     await other.reload();
     await cell(other, "Empty").getByText("835").waitFor();
+  },
+);
+
+browserTest(
+  "an aircraft forgotten in another tab is kept again once it is opened",
+  PC,
+  async ({ page, url }) => {
+    const files = [DA40, "EDKB-EDFE.flightplan"];
+    await page.goto(url);
+    for (const file of files) {
+      await open(page, file);
+      await page.locator(".air-head, .plan .facts").waitFor();
+      const other = await page.context().newPage();
+      await other.goto(url + "#aircraft");
+      await says(other, "Diamond DA40D");
+      await tap(other, "forget");
+      await tap(other, "forget-yes");
+      await says(other, "No aircraft yet");
+      await other.reload();
+      await says(other, "No aircraft yet");
+
+      await open(page, file);
+      await page.waitForTimeout(500);
+      await other.reload();
+      await says(other, "Diamond DA40D");
+
+      // But not in the place of a newer one of the other tab.
+      const newer = await changed(DA40, (text) =>
+        text.replace(/EmptyWeight="824/, 'EmptyWeight="834'),
+      );
+      await open(other, newer);
+      await cell(other, "Empty").getByText("835").waitFor();
+      await open(page, file);
+      await page.waitForTimeout(500);
+      await other.reload();
+      await cell(other, "Empty").getByText("835").waitFor();
+      await tap(other, "forget");
+      await tap(other, "forget-yes");
+      await other.close();
+    }
+  },
+);
+
+browserTest(
+  "Back brings nothing again once everything is forgotten",
+  PC,
+  async ({ page, url }) => {
+    await withDA40(page, url);
+    // No new page comes: this one stays, as it does for Firefox's Back.
+    await page.route(url, (route) => route.fulfill({ status: 204 }));
+    await tap(page, "forget-all");
+    await act(page, "forget-yes").waitFor();
+    await Promise.all([
+      page.waitForResponse(url),
+      page.evaluate(() =>
+        document.querySelector("[data-do=forget-yes]").click(),
+      ),
+    ]);
+    await page.unroute(url);
+    await says(page, "Diamond DA40D");
+    await page.evaluate(() => {
+      const { PageTransitionEvent } = globalThis;
+      globalThis.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await says(page, "No aircraft yet");
   },
 );
 

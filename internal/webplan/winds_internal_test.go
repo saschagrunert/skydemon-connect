@@ -1168,6 +1168,48 @@ func TestWindStopsTrip(t *testing.T) {
 			if (one.Left != nil) != tc.left[i] || (one.Spare != nil) != tc.left[i] {
 				t.Errorf("%s: it is known what flight %d leaves: %t", tc.name, i+1, one.Left != nil)
 			}
+
+			if one.Blown != (i == 0 && !counted) {
+				t.Errorf("%s: flight %d is in too strong a wind: %t", tc.name, i+1, one.Blown)
+			}
+		}
+	}
+}
+
+// A flight whose fuel can't be told in the trip's unit isn't added up in any
+// wind, but only too strong a one is said to be that.
+func TestWindOfUnits(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleBack, With: []string{
+		`Registration="D-EXXX"`, `Registration="D-EYYY"`,
+		`FuelType="MoDiesel"`, `FuelType="Other"`,
+		`FuelMeasurementType="Volume"`, `FuelMeasurementType="Mass"`,
+	}})
+	there, back := p.flights[0].Head.ID, p.flights[1].Head.ID
+	now := exampleAt(10, 42)
+
+	for i, tc := range []struct {
+		kt    float64
+		blown bool
+	}{{0, false}, {10, false}, {200, true}} {
+		arg := TripArg{Trip: p.trips[0].Head.ID}
+
+		if tc.kt > 0 {
+			air := airIn(t, p, exampleAt(14, 0), now.Add(time.Duration(i)*time.Minute),
+				func(_, _, _ float64, _ time.Time) (float64, float64) { return 40, tc.kt })
+			home := Air{Winds: air.Winds, Departure: exampleAt(17, 0).UnixMilli()}
+			arg.Air = map[string]Air{there: air, back: home}
+		}
+
+		got, err := p.trip(arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got.Minutes != nil || got.Flights[1].Minutes != nil || got.Wind != (tc.kt > 0) ||
+			got.Flights[0].Blown != tc.blown || got.Flights[1].Blown != tc.blown {
+			t.Errorf("%v kt: %+v", tc.kt, got)
 		}
 	}
 }

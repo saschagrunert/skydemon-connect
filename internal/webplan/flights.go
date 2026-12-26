@@ -315,15 +315,7 @@ func (p *Planner) finish(f *flight, crafts []*craft) {
 	f.via(p)
 
 	for _, r := range f.Routes {
-		if len(r.Route.Alternates) > 0 {
-			alternate := p.airfield(&r.Route.Alternates[0])
-			if plan := r.File.SimBrief; plan != nil && plan.Alternate != nil {
-				alternate.code(plan.Alternate.Ident)
-			}
-
-			along, _ := r.diversion().lengths()
-			r.Head.Alternate, r.Head.Onward = &alternate, new(tenth(along[1]))
-		}
+		p.tellAlternate(r)
 	}
 
 	f.Head = Flight{
@@ -494,6 +486,31 @@ func (r *planned) title(f *Flight) string {
 	return name
 }
 
+// tellAlternate has the head of r tell its first alternate, if it has one:
+// where nobody has a code or a name for it, by the place it is near.
+func (p *Planner) tellAlternate(r *planned) {
+	if len(r.Route.Alternates) == 0 {
+		return
+	}
+
+	point := &r.Route.Alternates[0]
+
+	alternate := p.airfield(point)
+	if plan := r.File.SimBrief; plan != nil && plan.Alternate != nil {
+		alternate.code(plan.Alternate.Ident)
+	}
+
+	if alternate.isNameless() {
+		alternate.Near = p.near(point)
+	}
+
+	along, _ := r.diversion().lengths()
+	r.Head.Alternate, r.Head.Onward = &alternate, new(tenth(along[1]))
+}
+
+// isNameless reports whether a is an airfield that has only its position.
+func (a *Airfield) isNameless() bool { return a != nil && !a.Coded && a.Name == "" }
+
 // code gives a the code SimBrief has for it, where none is known.
 func (a *Airfield) code(code string) {
 	if !a.Coded && code != "" {
@@ -518,6 +535,7 @@ func (p *Planner) airfield(point *flightplan.Point) Airfield {
 		ID:          flightplan.Position(point.Lat, point.Lon),
 		Coded:       false,
 		Name:        "",
+		Near:        "",
 		ElevationFt: nil,
 	}
 	if known != nil {
@@ -627,7 +645,8 @@ const minPoints = 2
 
 // tripsOf are the flights that follow each other: those of a file in its
 // order, a flight there twice as often, then of the rest each flight and
-// the one that starts next where it ends.
+// the one that starts next where it ends. Two routes of a file that don't
+// follow each other, but go the same way, are one flight to pick from.
 func (p *Planner) tripsOf() []journey {
 	flights := map[*planned]*flight{}
 
@@ -645,7 +664,11 @@ func (p *Planner) tripsOf() []journey {
 			return
 		}
 
-		out = append(out, journeyOf(stops))
+		j := journeyOf(stops)
+		// Another file may have the same flights.
+		if !slices.ContainsFunc(out, func(o journey) bool { return o.Head.ID == j.Head.ID }) {
+			out = append(out, j)
+		}
 
 		for _, s := range stops {
 			taken[s.Flight] = true
@@ -670,8 +693,20 @@ func (p *Planner) tripsOf() []journey {
 // minTrip is how many flights a trip has at least.
 const minTrip = 2
 
-// journeyOf is the trip of stops.
+// journeyOf is the trip of stops, a flight that is there once as the page
+// shows it: by its planned route, not by the file's at that place.
 func journeyOf(stops []stop) journey {
+	often := map[*flight]int{}
+	for _, s := range stops {
+		often[s.Flight]++
+	}
+
+	for i, s := range stops {
+		if often[s.Flight] == 1 {
+			stops[i].Route = s.Flight.Routes[0]
+		}
+	}
+
 	out := journey{Head: Trip{ID: "", Flights: make([]string, 0, len(stops))}, Stops: stops}
 	routes := make([]string, 0, len(stops))
 
@@ -680,7 +715,7 @@ func journeyOf(stops []stop) journey {
 		routes = append(routes, s.Route.Head.ID)
 	}
 
-	// Two files may have the same flights by other routes.
+	// Two files may fly the same way twice, by other routes.
 	out.Head.ID = "j" + digest([]byte(strings.Join(slices.Concat(out.Head.Flights, routes), " ")))
 
 	return out

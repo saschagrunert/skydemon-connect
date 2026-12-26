@@ -248,20 +248,22 @@
    * known, or cruise all the way for one at no higher altitude. nm is the
    * way in cruise, levelFt its altitude and fuel what the climb and the
    * descent burn. Without figures of a climb it is cruise all the way too.
+   * On a diversion it is on from the altitude fromFt.
    * @param {ServerPerformance | null | undefined} perf
    * @param {{ nm: number, levelFt: number, over?: (kt: number) => number }} leg
    * @param {number} toFt the destination's elevation
+   * @param {number} [fromFt]
    */
-  function wayOn(perf, leg, toFt) {
+  function wayOn(perf, leg, toFt, fromFt = toFt + CLEAR_FT) {
     const slopes = slopesOf(perf);
     if (!slopes || !slopes.climbs) {
       return { nm: leg.nm, levelFt: leg.levelFt, fuel: 0 };
     }
-    const fromFt = toFt + CLEAR_FT;
+    const downFt = toFt + CLEAR_FT;
     const to = Object.assign({}, leg, {
       levelFt: Math.max(leg.levelFt, fromFt),
     });
-    const [{ heldFt, up, down }] = levelChanges(slopes, [to], fromFt, fromFt);
+    const [{ heldFt, up, down }] = levelChanges(slopes, [to], fromFt, downFt);
     return {
       nm: Math.max(0, leg.nm - up.nm - down.nm),
       levelFt: heldFt,

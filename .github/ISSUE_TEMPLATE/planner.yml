@@ -1,0 +1,43 @@
+name: Problem with the planner
+description: Something on the planner's page in the browser doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. This form is public: please attach no file and
+        no picture that shows more of you, your aircraft or your flights
+        than you want to share. To report a security problem, please don't
+        describe it here: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+      placeholder: |
+        1. Opened a route and an aircraft
+        2. Picked 6,500 ft
+        3. Expected the fuel for that altitude, but ...
+    validations:
+      required: true
+  - type: textarea
+    id: notice
+    attributes:
+      label: What the page says
+      description: >
+        The words of its notice, if it shows one, with what is in brackets,
+        or a picture of it.
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      description: E.g. an iPad with iPadOS 18 and Safari, or a PC with Edge.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the page
+      description: >
+        Filled in where the page's own link brought you here, else leave it
+        empty.

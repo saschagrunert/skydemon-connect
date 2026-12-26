@@ -382,8 +382,8 @@
      * aircraft stands, see CockpitSetup.airport, why for its lines, as no
      * route counts for this flight: by itself once a flight at its start,
      * or, tapped, anew with a tap on Send, see sendNewest. Not where a
-     * route plugin loads the routes, which sets up itself, nor between
-     * flights.
+     * route plugin loads the routes, which sets up itself, by itself also
+     * where it gave the newest up, see pluginGaveUp, nor between flights.
      * @param {string} why
      * @param {boolean} [tapped]
      */
@@ -391,6 +391,7 @@
       const flew = this.setupFlew();
       if (
         this.avionics ||
+        (!tapped && this.pluginGaveUp()) ||
         this.away ||
         !inFlight() ||
         !this.setup.airportDue(flew, tapped)
@@ -963,7 +964,8 @@
      * where it was sent, e.g. with a tap in flight, else sent by itself
      * at its start, which sets up then, but one set up with a tap before
      * it. Not one sent that the app's own set-up is about to set up, see
-     * setupPending; pollOnce calls it only while no route plugin loads
+     * setupPending, nor one not sent that a route plugin gave up, see
+     * pluginGaveUp; pollOnce calls it only while no route plugin loads
      * the routes.
      * @param {ServerRoute} route
      * @param {number} flight
@@ -976,12 +978,29 @@
       if (!this.setup.rearms(this.tracker.blocks, route, busy, held)) {
         return;
       }
+      if (!held && this.pluginGaveUp()) {
+        this.decided(
+          route,
+          "not sent by itself in the turnaround, as the avionics didn't load it",
+        );
+        return;
+      }
       this.armAtStart(
         route,
         flight,
         "in the turnaround",
         "sent before the turnaround",
       );
+    }
+
+    /**
+     * Whether a route plugin gave the newest route up, as its load failed
+     * for good or it can't ask about it, so that only a tap on Send sends
+     * it: it still tells of the route, see pluginRoute, but is no longer
+     * said to load it.
+     */
+    pluginGaveUp() {
+      return !this.avionics && this.pluginRoute.state !== "";
     }
 
     /**

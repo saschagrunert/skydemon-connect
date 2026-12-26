@@ -194,9 +194,12 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   `Less than 30 min of usable fuel left there`, by the burn SkyDemon
   plans, in red with `No usable fuel left there`; and below that the
   route's alternate, how far on it is from there and the fuel left if you
-  climb again and fly on to it, in amber and red alike. After the landing,
-  [the flight summed up](#the-flight-summed-up) instead and the next
-  route.
+  climb again and fly on to it, in amber and red alike. Divert to it on the
+  last leg, and a few miles on it says how far it is from you, e.g.
+  `12 NM to go`, and the fuel left there straight from where you are; above
+  it stays what would be left if you turned back to the destination. After
+  the landing, [the flight summed up](#the-flight-summed-up) instead and
+  the next route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs, and
   whether MSFS's unlimited fuel is on. The arrows below the wind show how

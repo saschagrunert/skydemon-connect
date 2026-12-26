@@ -166,9 +166,9 @@ export interface Calls {
   airports: { arg: None; answer: AirportsRead };
   /**
    * Reads GeoNames' places, bytes in: places.bin.gz beside the page, 3 MB,
-   * which only a list with towns needs, or what is in it, which takes half
-   * the time. Then the towns near one have its name, so list, plan and
-   * choices answer anew. Problem: damaged.
+   * which only a list with Listing.towns needs, or what is in it, which
+   * takes half the time. Then the towns near one have its name, so list,
+   * plan and choices answer anew. Problem: damaged.
    */
   towns: { arg: None; answer: Listing };
   /**
@@ -471,9 +471,9 @@ export interface Listing {
   /** The aircraft of the open files and the kept ones, each once. */
   aircraft: Aircraft[];
   /**
-   * Whether a route has a town without a name, and the names of towns
-   * aren't read yet: then load them for the call towns, once the drawing
-   * stands.
+   * Whether a route has a town without a name, or an alternate that would be
+   * called by its position, and the names of towns aren't read yet: then
+   * load them for the call towns, once the drawing stands.
    */
   towns: boolean;
 }
@@ -600,6 +600,8 @@ export interface Airfield {
   coded: boolean;
   /** E.g. "Bonn-Hangelar", "" where not known. */
   name: string;
+  /** Of an alternate with neither as PlanPoint.near, else "". */
+  near: string;
 }
 
 /** A route, one of a flight's choices. */
@@ -796,8 +798,9 @@ export interface Choice {
    * Why it doesn't, null where it does: "ceiling", the aircraft doesn't
    * climb that high, "distance", all of the way is too short for that
    * altitude, "leg", only the legs at it are, between lower ones, or
-   * "wind", which leaves it 10 kt over the ground or less on a part of its
-   * way, so that nothing is counted.
+   * "wind", which on a part of its way leaves it 10 kt over the ground or
+   * less, or blows faster across the track than it flies, so that nothing is
+   * counted.
    */
   limit: "ceiling" | "distance" | "leg" | "wind" | null;
   minutes: number | null;
@@ -1481,8 +1484,9 @@ export interface TripTotals {
   /** Each flight, in the order flown, on what the ones before left. */
   flights: TripFlight[];
   /**
-   * null where a flight's aircraft isn't known, or the wind is too strong
-   * for one, and so all below, but for unit and wind.
+   * null where a flight's aircraft isn't known, the wind is too strong for
+   * one, or the fuel of one can't be told in unit, and so all below, but for
+   * unit and wind.
    */
   minutes: number | null;
   /**
@@ -1509,6 +1513,8 @@ export interface TripFlight {
   flight: string;
   picks: Picks;
   minutes: number | null;
+  /** Whether the wind is too strong for it: then its minutes are null. */
+  blown: boolean;
   /** Its taxi fuel, and what it burns after that. */
   taxi: number | null;
   burned: number | null;

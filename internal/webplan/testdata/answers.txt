@@ -55,7 +55,7 @@ list.files[6].name ""
 list.files[6].routes 1
 list.files[6].simulatorOnly true
 list.files[6].skipped []
-list.flights[0].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar"}
+list.flights[0].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 list.flights[0].fuelUnit "L"
 list.flights[0].id "tf#1.1"
 list.flights[0].known true
@@ -100,10 +100,10 @@ list.flights[0].routes[2].source "skydemon"
 list.flights[0].routes[2].via "GIESN"
 list.flights[0].simulatorOnly false
 list.flights[0].title "EDKB-EDFE"
-list.flights[0].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach"}
+list.flights[0].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
 list.flights[0].unit "ft"
 list.flights[0].unknown null
-list.flights[1].from {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach"}
+list.flights[1].from {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
 list.flights[1].fuelUnit "L"
 list.flights[1].id "tf#7.1"
 list.flights[1].known true
@@ -124,10 +124,10 @@ list.flights[1].routes[0].source "skydemon"
 list.flights[1].routes[0].via "SGB"
 list.flights[1].simulatorOnly false
 list.flights[1].title "EDFE-EDKB"
-list.flights[1].to {"coded":true,"id":"EDKB","name":"Bonn-Hangelar"}
+list.flights[1].to {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 list.flights[1].unit "ft"
 list.flights[1].unknown null
-list.flights[2].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar"}
+list.flights[2].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 list.flights[2].fuelUnit "L"
 list.flights[2].id "ts#8.1"
 list.flights[2].known true
@@ -135,7 +135,7 @@ list.flights[2].otherPower false
 list.flights[2].planned {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
 list.flights[2].questions ["altitude","power","aircraft"]
 list.flights[2].routes[0].aircraft {"from":"file","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
-list.flights[2].routes[0].alternate {"coded":true,"id":"EDFM","name":""}
+list.flights[2].routes[0].alternate {"coded":true,"id":"EDFM","name":"","near":""}
 list.flights[2].routes[0].file "s#8"
 list.flights[2].routes[0].id "s#8.1"
 list.flights[2].routes[0].nm 73.8
@@ -148,10 +148,10 @@ list.flights[2].routes[0].source "simbrief"
 list.flights[2].routes[0].via "SGB"
 list.flights[2].simulatorOnly true
 list.flights[2].title "EDKB-EDFE"
-list.flights[2].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach"}
+list.flights[2].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
 list.flights[2].unit "ft"
 list.flights[2].unknown null
-list.flights[3].from {"coded":true,"id":"KAAA","name":""}
+list.flights[3].from {"coded":true,"id":"KAAA","name":"","near":""}
 list.flights[3].fuelUnit "L"
 list.flights[3].id "ts#9.1"
 list.flights[3].known false
@@ -159,7 +159,7 @@ list.flights[3].otherPower false
 list.flights[3].planned {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
 list.flights[3].questions ["altitude","aircraft"]
 list.flights[3].routes[0].aircraft {"from":null,"id":null,"name":"","registration":"N123AB"}
-list.flights[3].routes[0].alternate {"coded":true,"id":"KCCC","name":""}
+list.flights[3].routes[0].alternate {"coded":true,"id":"KCCC","name":"","near":""}
 list.flights[3].routes[0].file "s#9"
 list.flights[3].routes[0].id "s#9.1"
 list.flights[3].routes[0].nm 205.7
@@ -177,7 +177,7 @@ list.flights[3].routes[0].source "simbrief"
 list.flights[3].routes[0].via "CHRLY"
 list.flights[3].simulatorOnly true
 list.flights[3].title "KAAA-KBBB"
-list.flights[3].to {"coded":true,"id":"KBBB","name":""}
+list.flights[3].to {"coded":true,"id":"KBBB","name":"","near":""}
 list.flights[3].unit "FL"
 list.flights[3].unknown "missing"
 list.towns false
@@ -614,6 +614,7 @@ simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=ED
 
 trip.burned 26.6
 trip.flights[0].after null
+trip.flights[0].blown false
 trip.flights[0].burned 13.1
 trip.flights[0].flight "tf#1.1"
 trip.flights[0].left 46.9
@@ -623,6 +624,7 @@ trip.flights[0].short null
 trip.flights[0].spare 30.9
 trip.flights[0].taxi 8
 trip.flights[1].after "tf#1.1"
+trip.flights[1].blown false
 trip.flights[1].burned 13.5
 trip.flights[1].flight "tf#7.1"
 trip.flights[1].left 25.4

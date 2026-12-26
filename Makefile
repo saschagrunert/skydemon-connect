@@ -490,11 +490,16 @@ JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
 JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js)) \
 	$(sort $(wildcard internal/plugin/simtest/*.test.js))
 JS_COVERAGE ?=
-# JS_TEST_TIMEOUT, in ms, ends a test file that still runs after it, e.g.
-# as a test waits for a timer it doesn't run, and names the file, not the
-# test, rather than leave it to the CI job's limit: the longest takes up
-# to two minutes on CI's Windows runner.
+# JS_TEST_TIMEOUT, in ms, ends a test that still runs after it, e.g. as it
+# waits for a timer it doesn't run, and names it, rather than leave it to
+# the CI job's limit; a node before 24 ends the test's whole file instead,
+# the longest of which takes up to two minutes on CI's Windows runner.
+# What a test leaves behind, e.g. a timer or a browser, would keep its file
+# running: jstest/leftover.js ends that. A test that never waits, as an
+# endless loop, runs on with a newer node: that is left to the job's limit.
 JS_TEST_TIMEOUT = 180000
+RUN_JS_TESTS = --require ./internal/plugin/jstest/leftover.js \
+	--test --test-timeout=$(JS_TEST_TIMEOUT)
 JS_COVERAGE_FLAGS = --experimental-test-coverage \
 	--test-coverage-include='internal/plugin/package/**' \
 	--test-reporter=spec --test-reporter-destination=stdout \
@@ -525,7 +530,7 @@ test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simula
 	else echo "$(firstword $(GO)) not found: the scripts aren't checked against internal/plugin/src"; fi
 	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
 	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
-	$(NODE) --test --test-timeout=$(JS_TEST_TIMEOUT) $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
+	$(NODE) $(RUN_JS_TESTS) $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
 
 # The simulated flights of internal/plugin/simtest, see
 # docs/development.md, fly in two tiers. test-js flies the first, in node
@@ -567,7 +572,7 @@ test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in 
 			-test.shuffle=on -test.timeout=5m; \
 	done
 	$(if $(WASM_JS_TESTS),,$(error no JavaScript tests found in cmd/web/jstest))
-	$(NODE) --test --test-timeout=$(JS_TEST_TIMEOUT) $(WASM_JS_TESTS)
+	$(NODE) $(RUN_JS_TESTS) $(WASM_JS_TESTS)
 
 # What works out the figures of the planner's page: its Go part and the
 # packages of the module it uses, as test-go tests them among all others.
@@ -614,7 +619,7 @@ test-web: web web-image ## Build the planner's page and test it in Chromium and 
 	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
 		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position or the elevation of EDDF" >&2; exit 1; }
 	grep -E '^(airports|A)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
-	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT)) --test --test-timeout=$(JS_TEST_TIMEOUT) $(WEB_TESTS)
+	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS)
 
 # The committed pictures of the page, docs/images/web, which docs/web.md
 # shows, and web/social.png, which links to the page show: to be taken

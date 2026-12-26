@@ -2,6 +2,7 @@ package forms_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,9 +39,9 @@ func stepsRoute(t *testing.T, codes []string, vfr bool, levels ...int) forms.Pla
 }
 
 // SimBrief gets a route's changes to flight levels at the points they are
-// at, and the route's own altitude: only where it gets all of them, and not
-// where the first leg is lower, only on the way up to that. VATSIM's form
-// takes none.
+// at, and the route's own altitude, else its highest leg's where none is at
+// that: only where it gets all of them, and not where the first leg is lower,
+// only on the way up to that, which is told. VATSIM's form takes none.
 func TestSimBriefSteps(t *testing.T) {
 	t.Parallel()
 
@@ -52,53 +53,64 @@ func TestSimBriefSteps(t *testing.T) {
 		vfr       bool
 		levels    []int
 		route, fl string
+		left      bool
 	}{
 		{
 			"up, by code and position", codes, false,
 			[]int{6000, 7000, 8000, 8000},
-			"AAAAA/F070 DCT 500600N0070000E/F080 DCT CCCCC", "6000",
+			"AAAAA/F070 DCT 500600N0070000E/F080 DCT CCCCC", "6000", false,
 		},
 		{
 			"VFR, up and down", codes, true,
 			[]int{6000, 6000, 10000, 7000},
-			"AAAAA DCT 500600N0070000E/F100 DCT CCCCC/F070", "6000",
+			"AAAAA DCT 500600N0070000E/F100 DCT CCCCC/F070", "6000", false,
 		},
 		{
-			"none", codes, false,
+			"none, at another than the route's", codes, false,
 			[]int{7000, 7000, 7000, 7000},
-			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000",
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "7000", false,
+		},
+		{
+			"none known", codes, false,
+			[]int{0, 0, 7000, 0},
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "7000", false,
+		},
+		{
+			"none at the route's, the first leg the highest", codes, false,
+			[]int{8000, 7000, 7000, 5000},
+			"AAAAA/F070 DCT 500600N0070000E DCT CCCCC/F050", "8000", false,
 		},
 		{
 			"down to an altitude", codes, false,
 			[]int{6000, 7000, 7000, 4500},
-			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000",
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000", true,
 		},
 		{
 			"between two flight levels", codes, false,
 			[]int{6000, 7050, 7000, 7000},
-			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000",
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000", true,
 		},
 		{
 			"one without", codes, false,
 			[]int{6000, 0, 7000, 7000},
-			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000",
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000", true,
 		},
 		{
 			"at a point that is left out",
 			[]string{"EDDK", "EDDK", "", "CCCCC", "EDDK"},
 			false,
 			[]int{6000, 7000, 7000, 8000},
-			"500600N0070000E DCT CCCCC", "6000",
+			"500600N0070000E DCT CCCCC", "6000", true,
 		},
 		{
 			"IFR, the first leg lower", codes, false,
 			[]int{4000, 6000, 6000, 6000},
-			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000",
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000", true,
 		},
 		{
 			"VFR, a low first leg", codes, true,
 			[]int{2500, 6500, 6500, 6500},
-			"AAAAA DCT 500600N0070000E DCT CCCCC", "6000",
+			"AAAAA DCT 500600N0070000E DCT CCCCC", "6500", true,
 		},
 	} {
 		p := stepsRoute(t, tc.codes, tc.vfr, tc.levels...)
@@ -109,7 +121,12 @@ func TestSimBriefSteps(t *testing.T) {
 				tc.route, tc.fl)
 		}
 
-		if strings.Contains(p.Route, "/") || p.LevelFt != 6000 {
+		_, left, err := p.SimBriefLink()
+		if err != nil || left != (forms.SimBriefLeftOut{Levels: tc.left}) {
+			t.Errorf("%s: left out %+v, %v", tc.name, left, err)
+		}
+
+		if strings.Contains(p.Route, "/") || strconv.Itoa(p.LevelFt) != tc.fl {
 			t.Errorf("%s: VATSIM's route %q at %d ft", tc.name, p.Route, p.LevelFt)
 		}
 	}
@@ -143,9 +160,13 @@ func TestSimBriefStepsLength(t *testing.T) {
 			state += " baggage"
 		}
 
-		if leftOut == strings.HasSuffix(state, "baggage") || len(u) > forms.MaxURL ||
+		want := forms.SimBriefLeftOut{
+			Levels:  !strings.HasPrefix(state, "steps"),
+			Weights: !strings.HasSuffix(state, "baggage"),
+		}
+		if leftOut != want || len(u) > forms.MaxURL ||
 			!strings.Contains(u, "&fl=6000&") {
-			t.Errorf("%d legs, left out %v: %s", len(levels), leftOut, u)
+			t.Errorf("%d legs, left out %+v: %s", len(levels), leftOut, u)
 		}
 
 		if len(seen) == 0 || seen[len(seen)-1] != state {

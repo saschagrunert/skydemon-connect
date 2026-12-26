@@ -104,8 +104,9 @@ type Plan struct {
 	PreciseRoute string
 	// StepRoute is PreciseRoute with the changes of the altitude after
 	// LevelFt, for SimBrief, see stepRoute: "" for none, or where they can't
-	// be given.
-	StepRoute string
+	// be given. LevelChanges is whether there are any.
+	StepRoute    string
+	LevelChanges bool
 	// EET is the total estimated elapsed time, for VATSIM, which New
 	// leaves to the caller, see webplan.EET, and Endurance the time the
 	// fuel on board lasts at the cruise burn.
@@ -191,8 +192,8 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		return Plan{}, errTooShort
 	}
 
-	// The route's level, else its highest leg's, as SkyDemon's Level may
-	// be MSL with altitudes for the legs.
+	// Not always the route's own, as SkyDemon's Level may be MSL with
+	// altitudes for the legs, or one that none of them is at.
 	level, flightLevel := r.PlannedLevel()
 
 	p := Plan{
@@ -212,6 +213,7 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 		Route:        "",
 		PreciseRoute: "",
 		StepRoute:    "",
+		LevelChanges: changesLevel(r.Points[1:]),
 		Endurance:    endurance(r, level),
 		Other:        nil,
 		Remarks:      "",

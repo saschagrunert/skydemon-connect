@@ -29,13 +29,14 @@ import {
   uncounted,
   uncountedWords,
 } from "./alternate.js";
-import { classes, dot, nb } from "./parts.js";
+import { dot, heard, nb } from "./parts.js";
 import {
   clock,
   distance,
   fuel as fuelText,
   fuelUnit,
   listed,
+  number,
   tenth,
   unbroken,
 } from "./text.js";
@@ -175,7 +176,7 @@ function neededCard(plan, needed, about) {
     usable !== null && neededBar(lines, total, usable),
     h(
       "ul",
-      { class: classes("rows parts", areLong(lines, unit) && "long") },
+      { class: "rows parts" },
       partRows(plan, needed, lines, about),
       row("Minimum", [other(total), fuelText(total, unit)], "sum"),
       usable !== null &&
@@ -219,7 +220,7 @@ function partRows(plan, { short, alternate: way }, lines, about) {
       h(
         "li",
         { class: "how" },
-        route.alternate?.name && [h("bdi", null, route.alternate.name), ", "],
+        placeOf(route.alternate),
         unbroken(
           diversionWords(way, about, !plan.flown.uncounted.includes("climb")),
         ),
@@ -238,6 +239,20 @@ function partRows(plan, { short, alternate: way }, lines, about) {
         ),
       ),
   ]);
+}
+
+/**
+ * Where the alternate is, before how far that is, null where only its code or
+ * its position tells it.
+ *
+ * @param {Airfield | null} alternate
+ * @returns {Child}
+ */
+function placeOf(alternate) {
+  const { name, near } = alternate ?? {};
+  return name || near
+    ? [near && "Near ", h("bdi", null, name || near), ", "]
+    : null;
 }
 
 /**
@@ -419,16 +434,16 @@ function neededBar(lines, total, usable) {
 }
 
 /**
- * The most letters of a time in minutes. One in hours has no room beside a name
- * where a card is narrow, and nor has it beside a unit of two words, as the
- * imperial gallon.
+ * Has how long a part takes stand below its name where a line has no room for
+ * both and the fuel.
+ *
+ * @param {HTMLElement} side what the card is in
  */
-const SHORT_TIME = "59 min".length;
-
-/** @type {(lines: NeededLine[], unit: FuelUnit) => boolean} */
-const areLong = (lines, unit) =>
-  fuelUnit(unit).length > 3 ||
-  lines.some(({ detail }) => detail.length > SHORT_TIME);
+export function fitParts(side) {
+  const list = side.querySelector(".rows.parts");
+  list?.classList.remove("long");
+  list?.classList.toggle("long", list.scrollWidth > list.clientWidth);
+}
 
 /**
  * How far above or below the minimum the fuel is, in the few words below
@@ -467,24 +482,20 @@ export function minimumLine({ room }, { flown, fuel, changed }, unit) {
     return h("span", { class: "s", "aria-live": "off" }, "at the minimum");
   }
   const way = spare < 0 ? "below" : "above";
-  const size = fuelText(Math.abs(spare), unit);
-  const figure = tenth(Math.abs(spare));
+  const by = Math.abs(spare);
+  // From 100 on there is no room for its tenth, which the card has.
+  const figure = (by >= 100 ? number : tenth)(by);
+  // A wide column has room for the unit, which stands above it, in one letter.
+  const tail =
+    room.big && fuelUnit(unit).length === 1 ? `\u00a0${fuelUnit(unit)}` : "";
+  const shown = `${figure}${tail} ${way} ${room.big ? "minimum" : "min."}`;
+  const said = `${fuelText(by, unit)} ${way} minimum`;
   return h(
     "span",
     { class: "s", "aria-live": spare < 0 ? null : "off" },
     // Below fuel that doesn't last, which has it, it says no more than how much.
     spare < 0 && (left ?? 0) >= 0 && dot(),
-    // Its column has room for the unit, which stands above it, in one letter.
-    room.big && fuelUnit(unit).length === 1
-      ? `${size} ${way} minimum`
-      : [
-          h(
-            "span",
-            { "aria-hidden": "true" },
-            `${figure} ${way} ${room.big ? "minimum" : "min."}`,
-          ),
-          h("span", { class: "sr" }, `${size} ${way} minimum`),
-        ],
+    shown === said ? said : heard(shown, said),
   );
 }
 

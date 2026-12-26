@@ -291,11 +291,9 @@
     const empty = Number(p.emptyKg);
     const payload = (route.loads || []).filter((x) => !x.fuel);
     const fuel = plannedFuel(route);
-    if (
-      !(empty > 0) ||
-      payload.length === 0 ||
-      (fuel === null && Number(p.fuelCapacity) > 0)
-    ) {
+    // Tanks of no capacity known may still have unusable fuel.
+    const tanks = Number(p.fuelCapacity) > 0 || Number(p.fuelUnusable) > 0;
+    if (!(empty > 0) || payload.length === 0 || (fuel === null && tanks)) {
       return null;
     }
     let kg = empty;
@@ -529,7 +527,7 @@
     };
 
     const level = plannedLevel(route);
-    const cruise = cruiseAt(p, level);
+    const cruise = cruiseAt(p, level.feet);
     if (cruise && cruise.kt > 0) {
       lines.push(
         "Cruise " +
@@ -538,8 +536,8 @@
           Math.round(cruise.kt) +
           (p.trueAirspeed ? " kt TAS" : " KIAS") +
           (cruise.burn > 0 ? ", " + burnText(cruise.burn, route) : "") +
-          (level > 0
-            ? " at " + levelText(level, plannedFlightLevel(route))
+          (level.feet > 0
+            ? " at " + levelText(level.feet, level.flightLevel)
             : ""),
       );
     }
@@ -1431,7 +1429,7 @@
           : "no tanks found") +
         "</td></tr>";
       // At the cruise burn, without what taxiing takes and what is unusable.
-      const cruise = cruiseAt(r.performance, plannedLevel(r));
+      const cruise = cruiseAt(r.performance, plannedLevel(r).feet);
       const taxi = taxiFuel(r);
       const unusable = unusableFuel(r);
       const lasts = enduranceOf(r);

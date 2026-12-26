@@ -232,7 +232,15 @@ export const noticeBox = (notice, close) =>
       notice.ways.map(({ label, act, href }) =>
         act
           ? link(label, label, act)
-          : h("a", { class: "link", href }, h("span", null, label)),
+          : h(
+              "a",
+              {
+                class: "link",
+                href,
+                ...(href && { target: "_blank", rel: "noopener noreferrer" }),
+              },
+              h("span", null, label),
+            ),
       ),
       link("close-notice", "Close", close),
     ),

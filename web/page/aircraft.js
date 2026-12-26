@@ -27,7 +27,7 @@ import {
   roomy,
 } from "./parts.js";
 import { performancePart } from "./performance.js";
-import { flightOf } from "./picks.js";
+import { flightOf, flownKey } from "./picks.js";
 import { importLatest } from "./simbrief.js";
 import { starterPanel } from "./starter.js";
 import { keepingOf, storedPart } from "./stored.js";
@@ -140,9 +140,7 @@ export function aircraftView(app) {
  * @returns {Look}
  */
 function lookOf({ state }, { id }) {
-  const { altitude, power, route, aircraft } =
-    state.flights[state.flight]?.picks ?? {};
-  const of = JSON.stringify([state.flight, altitude, power, route, aircraft]);
+  const of = flownKey(state);
   const look = (state.looks[id] ??= {
     ...{ beside: null, of, levelFt: null, power: "" },
     ...{ all: false, same: false },

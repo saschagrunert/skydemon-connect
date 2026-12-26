@@ -1229,41 +1229,97 @@ func TestTripAfter(t *testing.T) {
 	}
 }
 
-// A file that flies the same way twice, by two routes, has each as it is at
-// its place, and what is picked for the flight for both.
-func TestTripByRoutes(t *testing.T) {
-	t.Parallel()
+// dayPlanner has the routes of the example's files names, in one file.
+func dayPlanner(t *testing.T, names ...string) *Planner {
+	t.Helper()
 
-	const (
-		start = `<PrimaryRoute CourseType="GreatCircle" Start="N504607.55 E0070950.15"`
-		end   = `</PrimaryRoute>`
+	const end = `</PrimaryRoute>`
+
+	var (
+		text string
+		more strings.Builder
 	)
 
-	read := func(name string) string {
+	for i, name := range names {
 		b, err := os.ReadFile(exampleDir + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		return string(b)
-	}
-	// another is the route of an example's file as another of a file.
-	another := func(text string) string {
-		text = text[strings.Index(text, "<PrimaryRoute") : strings.Index(text, end)+len(end)]
+		if i == 0 {
+			text = string(b)
 
-		return strings.ReplaceAll(text, "PrimaryRoute", "Route")
-	}
+			continue
+		}
 
-	north := strings.Replace(another(read(exampleNorth)), `"65 %"`, `"75 %"`, 1)
-	text := strings.Replace(read(exampleFile), end, end+another(read(exampleBack))+north, 1)
+		one := string(b)
+		one = one[strings.Index(one, "<PrimaryRoute") : strings.Index(one, end)+len(end)]
+		one = strings.ReplaceAll(one, "PrimaryRoute", "Route")
+
+		if name == exampleNorth {
+			one = strings.Replace(one, `"65 %"`, `"75 %"`, 1)
+		}
+
+		more.WriteString(one)
+	}
 
 	p := openedPlanner(t)
 
-	_, err := p.openData("day.flightplan", []byte(text))
+	_, err := p.openData("day.flightplan", []byte(strings.Replace(text, end, end+more.String(), 1)))
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	return p
+}
+
+// A file with two routes for one way, which don't follow each other, and one
+// back is a flight there and one back: counted by the route the page shows,
+// the planned one or that picked, as is a flight planned by another file's.
+func TestTripOfChoices(t *testing.T) {
+	t.Parallel()
+
+	beside := openedPlanner(t, opening{Name: exampleFile})
+	testOpen(t, beside, "day.flightplan", dayPlanner(t, exampleNorth, exampleBack).files[0].Data)
+
+	for name, p := range map[string]*Planner{
+		"in one file": dayPlanner(t, exampleFile, exampleNorth, exampleBack),
+		"in two":      beside,
+	} {
+		if len(p.trips) != 1 || len(p.trips[0].Head.Flights) != 2 {
+			t.Fatalf("%s: trips %+v", name, p.trips)
+		}
+
+		there := p.flights[0].Head
+
+		for _, picks := range []Picks{
+			{},
+			there.Planned,
+			{Route: there.Routes[1].ID},
+			{Route: there.Routes[1].ID, Altitude: "4500"},
+		} {
+			got, err := p.trip(TripArg{
+				Trip: p.trips[0].Head.ID, Picks: map[string]Picks{there.ID: picks},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			shown, first := planOf(t, p, 0, picks), got.Flights[0]
+			if first.Picks != shown.Picks || *first.Minutes != *shown.Flown.Minutes ||
+				*first.Burned != *shown.Flown.Trip || *first.Left != *shown.Flown.Left {
+				t.Errorf("%s, %+v: %+v, shown %+v", name, picks, first, shown.Flown)
+			}
+		}
+	}
+}
+
+// A file that flies the same way twice, by two routes, has each as it is at
+// its place, and what is picked for the flight for both.
+func TestTripByRoutes(t *testing.T) {
+	t.Parallel()
+
+	p := dayPlanner(t, exampleFile, exampleBack, exampleNorth)
 	trip := p.trips[0].Head
 	there, back := p.flights[0], p.flights[1]
 	routes := []string{there.Routes[0].Head.ID, back.Routes[0].Head.ID, there.Routes[1].Head.ID}

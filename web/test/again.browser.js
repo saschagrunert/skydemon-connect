@@ -14,12 +14,15 @@ import {
   awake,
   answers,
   changed,
+  drop,
   exampleFile,
+  goOn,
   goTo,
   headline,
   load,
   open,
   row,
+  stopAfter,
   tap,
   textOf,
 } from "./pilot.js";
@@ -80,6 +83,115 @@ browserTest(
     await page.reload();
     await facts(page).waitFor();
     assert.match(await answers(page), /^Time 42 min \+1 min .* 1,110 kg/);
+  },
+);
+
+browserTest(
+  "the flight before is flown until all files are read",
+  PC,
+  async ({ page, url }) => {
+    // As one kept in a cloud, whose content takes a while.
+    await page.addInitScript((slow) => {
+      const { arrayBuffer } = Blob.prototype;
+      const came = new Promise((resolve) => {
+        globalThis.come = resolve;
+      });
+      Blob.prototype.arrayBuffer = async function () {
+        if (this.name === slow) {
+          await came;
+        }
+        return arrayBuffer.call(this);
+      };
+    }, CESSNA);
+    await fly(page, url, THERE, BACK);
+    await pick(page, "5,500 ft");
+    await drop(page, await fuller(), CESSNA);
+    await page.getByRole("status").getByText("Opening 2 files").waitFor();
+    await pick(page, "6,500 ft");
+    assert.match(await answers(page), /^Time 42 min \+1 min .* 1,050 kg/);
+    // More files wait for their turn.
+    await drop(page, NORTH, RHINE);
+    await page.getByRole("status").getByText("Opening 2 files").waitFor();
+    await page.evaluate(() => globalThis.come());
+    await page.locator(".src").getByText("4 SkyDemon routes").waitFor();
+    // What was picked meanwhile is picked for the new version.
+    const all = [THERE, BACK, CESSNA, NORTH, RHINE];
+    assert.deepEqual(await files(page), all);
+    assert.equal(await notice(page).count(), 0);
+    assert.match(await answers(page), /^Time 42 min \+1 min .* 1,110 kg/);
+    await page.reload();
+    await facts(page).waitFor();
+    assert.deepEqual(await files(page), all);
+    assert.match(await answers(page), /^Time 42 min \+1 min .* 1,110 kg/);
+  },
+);
+
+browserTest(
+  "a new version is flown, and kept, while the files after it are opened",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, BACK);
+    await pick(page, "6,500 ft");
+    await stopAfter(page, 1);
+    await drop(page, await fuller(), CESSNA);
+    await page.locator(".nums").getByText("1,110").waitFor();
+    assert.match(await answers(page), /^Time 42 min \+1 min .* 1,110 kg/);
+    await page.reload();
+    await facts(page).waitFor();
+    assert.deepEqual(await files(page), [THERE, BACK]);
+    assert.match(await answers(page), /^Time 42 min \+1 min .* 1,110 kg/);
+
+    // What is picked meanwhile is picked for it.
+    await stopAfter(page, 1);
+    await drop(page, THERE, CESSNA);
+    await page.locator(".nums").getByText("1,050").waitFor();
+    await tap(page, "undo");
+    assert.match(await answers(page), /as planned .* 1,050 kg/);
+    await pick(page, "5,500 ft");
+    const picked = await answers(page);
+    assert.doesNotMatch(picked, /as planned/);
+    await goOn(page);
+    await notice(page)
+      .getByText(THERE + " is the new one now.")
+      .waitFor();
+    assert.deepEqual(await files(page), [THERE, BACK, CESSNA]);
+    assert.equal(await answers(page), picked);
+  },
+);
+
+browserTest(
+  "many new versions are drawn and kept once, as one is",
+  PC,
+  async ({ page, url }) => {
+    const names = [THERE, BACK, NORTH, RHINE];
+    await fly(page, url, ...names);
+    // As on a device that is fast enough for all of them in one go.
+    await page.evaluate(() => {
+      globalThis.performance.now = () => 0;
+      const { prototype } = globalThis.Storage;
+      const { setItem } = prototype;
+      globalThis.kept = {};
+      prototype.setItem = function (key, value) {
+        globalThis.kept[key] = (globalThis.kept[key] ?? 0) + 1;
+        setItem.call(this, key, value);
+      };
+    });
+    const written = async (...given) => {
+      await page.evaluate(() => (globalThis.kept = {}));
+      await open(page, ...given);
+      await notice(page).getByText("new one").waitFor();
+      return page.evaluate(() => {
+        const { kept } = globalThis;
+        return ["state", "file.0"].map(
+          (key) => kept["skydemonconnect.planner." + key],
+        );
+      });
+    };
+    const once = await written(await fuller());
+    assert.ok(once.every((times) => times > 0));
+    const light = (name) => changed(name, load("Row 1 Left", 40));
+    const all = await Promise.all(names.map(light));
+    assert.deepEqual(await written(...all), once);
   },
 );
 

@@ -475,6 +475,62 @@ windTest(
   },
 );
 
+for (const [against, from, kt, words] of [
+  ["the way back", 310, 75, /^No total: too strong a wind for flight\s2$/],
+  ["the way there", 130, 75, /^No total: too strong a wind for flight\s1$/],
+  ["both ways", 220, 140, /^No total: .* a wind for flights\s1 and 2$/],
+]) {
+  windTest(
+    `a trip says that the wind is too strong for ${against}, and moves nothing`,
+    { ...PHONE, files: [THERE, BACK] },
+    async ({ page, sky }) => {
+      sky.answer = windOf(always(from, kt));
+      const line = page.locator(".both > :first-child");
+      const top = async () => (await page.locator(".draw").boundingBox()).y;
+      for (const width of [320, 390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        const before = await top();
+        await addWind(page);
+        await settled(page);
+        assert.match(await line.textContent(), words);
+        assert.equal(await line.locator(".dot").count(), 1);
+        assert.equal(await top(), before, `${width} px`);
+        assert.deepEqual(await faults(page, { cuts: true }), []);
+        await openSheet(page);
+        await tap(page, "wind-off");
+        await until(page, "still");
+        assert.match(await line.textContent(), /^Both: /);
+      }
+    },
+  );
+}
+
+windTest(
+  "a trip that can't be added up blames no wind for it",
+  {
+    ...PC,
+    files: [
+      THERE,
+      await changed(BACK, (text) =>
+        text
+          .replace('Registration="D-EXXX"', 'Registration="D-EYYY"')
+          .replace('FuelType="MoDiesel"', 'FuelType="Other"')
+          .replace('Type="Volume"', 'Type="Mass"'),
+      ),
+    ],
+  },
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(130, 10));
+    const line = page.locator(".both");
+    const words = /No total: flight\s2 can't be added up$/;
+    assert.match(await line.textContent(), words);
+    await addWind(page);
+    await settled(page);
+    assert.match(await line.textContent(), words);
+  },
+);
+
 for (const [device, settings, widths] of [
   ["a phone", PHONE, [320, 360, 390, 430, 744]],
   ["a PC", PC, [1024, 1440]],
@@ -741,6 +797,32 @@ for (const [weather, kt] of [
     },
   );
 }
+
+windTest(
+  "with a larger text or the page made larger no code of the legs is cut",
+  PHONE,
+  async ({ page }) => {
+    const wrong = async (when) => {
+      // The next is the width of a phone's page at 125 %.
+      for (const width of [272, 276, 288, 312, 318, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        // WebKit's first resize takes it more frames than settled has.
+        await page.waitForFunction(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        );
+        await settled(page);
+        const all = await faults(page, { touch: true });
+        assert.deepEqual(all, [], `${when} at ${width} px`);
+      }
+    };
+    await wrong("in still air");
+    await addWind(page);
+    await wrong("in the wind");
+    // Each figure is of a point, for who hears the table.
+    const point = page.getByRole("rowheader", { name: /^EDFE / });
+    assert.equal(await point.count(), 1);
+  },
+);
 
 /** The example's flight with a leg in a flight level, the others in feet. */
 const mixed = changed(THERE, (text) =>

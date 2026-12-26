@@ -226,6 +226,9 @@ With the EFB app's words in brackets, where they differ.
   `EDDP-EDAC not offered (…): tap Send to avionics`)
 
   The plugin can't ask in these avionics: saving it again doesn't help.
+  Not tapped, a route saved in flight loads by itself once you shut down
+  at its start, unless you changed the flight plan or it came with
+  **Send to avionics**: then tap it again.
   [Why](rules.md#the-avionics)
 
 - `EDDP-EDAC has too many points for the G1000` (EFB:
@@ -490,9 +493,9 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `Save its route in SkyDemon, or turn the avionics off and on`, with them
   off `Save its route in SkyDemon, or turn the avionics on`
 
-  You landed and shut down, and no next route starts there: your radios
-  and the altimeter stay as they are until you do either or tap **Set up
-  the cockpit now**, see
+  You landed and shut down, and no next route starts there, or you
+  answered it with **KEEP**: your radios and the altimeter stay as they
+  are until you do either or tap **Set up the cockpit now**, see
   [Without a route](cockpit-setup.md#without-a-route).
   [Why](rules.md#when-the-cockpit-is-set-up)
 
@@ -1499,6 +1502,20 @@ figures. How they are made is in
   The page couldn't load its list of airfields. Tap **Load them again**:
   until then climb and descent are counted from and to sea level.
 
+- `The planner didn't start. An extension of your browser may stop it. Open the page in another browser, or turn the extension off, then reload.`,
+  `What you tap on this page doesn't get there.`
+
+  Do so. Below the first stands what is known of the reason, e.g. a file
+  that didn't come. If it stays in a browser without extensions,
+  [report it](https://github.com/saschagrunert/skydemon-connect/issues/new?template=planner.yml)
+  with that.
+
+- `Something on this page went wrong (…).`
+
+  An error of the page's own. Tap **Reload the page**: what you have open
+  stays open. **Report it** opens the form for it: add the words in the
+  brackets and what you did before.
+
 - `There is a new version of this page.`
 
   A file of the version you have open isn't online any more. Tap **Reload
@@ -1569,8 +1586,8 @@ figures. How they are made is in
 
 - `The wind on the way to the alternate is too strong, so the fuel the flight needs isn't counted.`
 
-  It leaves 10 kt or less over the ground. Pick another altitude or
-  alternate.
+  It leaves 10 kt or less over the ground, or blows faster across the track
+  than the aircraft flies. Pick another altitude or alternate.
 
 - `A route of this file is left out, as it can't be flown: …`,
   `2 routes of this file are left out, as they can't be flown: …`

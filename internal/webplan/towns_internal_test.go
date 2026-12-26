@@ -112,6 +112,66 @@ func TestTowns(t *testing.T) {
 	}
 }
 
+// An alternate that no list and no file has a name for is near a place, as
+// the points of the legs are, once there are places, which the list asks for
+// though no point of the route is a town, but not before the airfields' names
+// are there. The route's start, which has a code, isn't.
+func TestNearAlternate(t *testing.T) {
+	t.Parallel()
+
+	const last = "</PrimaryRoute>"
+
+	p := openedPlanner(t, opening{Name: exampleFile, With: []string{
+		last, `<Alternate To="N430000.00 E0090000.00" ToType="Aerodrome" />` + last,
+	}})
+
+	expect := func(near string) {
+		t.Helper()
+
+		one := p.listing().Flights[0]
+		if got := *one.Routes[0].Alternate; got.Coded || got.Name != "" || got.Near != near {
+			t.Errorf("%+v, want near %q", got, near)
+		}
+
+		if one.From.Near != "" {
+			t.Errorf("from near %q", one.From.Near)
+		}
+	}
+
+	expect("")
+
+	airports := p.places
+	// None were asked for yet, or the page gave the empty list it starts with.
+	for _, none := range []*places{nil, {All: nil}} {
+		if p.places = none; p.listing().Towns {
+			t.Errorf("asked for before the airfields' names, with %+v", none)
+		}
+	}
+
+	if p.places = airports; !p.listing().Towns {
+		t.Error("not asked for")
+	}
+
+	list, err := p.towns(None{}, testTowns(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect("Mühlwiese an der Probe")
+
+	if list.Towns {
+		t.Error("asked for again")
+	}
+
+	// One with a name needs no other.
+	named := openedPlanner(t, opening{Name: exampleFile, With: []string{
+		last, `<Alternate To="N504607.54 E0070950.15" ToType="Aerodrome" />` + last,
+	}})
+	if list := named.listing(); !list.Flights[0].Routes[0].Alternate.Coded || list.Towns {
+		t.Errorf("%+v, asked for: %t", *list.Flights[0].Routes[0].Alternate, list.Towns)
+	}
+}
+
 // The places are the same gzipped and ungzipped, and what is neither changes
 // nothing.
 func TestTownsBytes(t *testing.T) {

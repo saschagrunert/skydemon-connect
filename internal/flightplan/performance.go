@@ -92,8 +92,9 @@ func (r *Route) Alternate() *Point {
 	return &r.Alternates[0]
 }
 
-// PlannedLevelFt is the route's level, else the highest of its legs, as
-// the EFB app's pilot log takes it: 0 without either.
+// PlannedLevelFt is the route's level where a leg is flown at it, else the
+// highest of its legs, as the EFB app's pilot log takes it, see plannedLevel
+// in shared/helpers.js: 0 without either.
 func (r *Route) PlannedLevelFt() int {
 	ft, _ := r.PlannedLevel()
 
@@ -101,18 +102,24 @@ func (r *Route) PlannedLevelFt() int {
 }
 
 // PlannedLevel is PlannedLevelFt and whether that level is a flight level,
-// the first leg's of the highest.
+// the first leg's of the highest. SkyDemon may keep a route's level where the
+// pilot changed all its legs, none flown at it any more: it is planned at
+// that only where no leg has any.
 func (r *Route) PlannedLevel() (int, bool) {
-	if r.LevelFt > 0 {
-		return r.LevelFt, r.FlightLevel
-	}
-
 	highest, isFL := 0, false
 
 	for _, p := range r.Points {
+		if p.LevelFt > 0 && p.LevelFt == r.LevelFt {
+			return r.LevelFt, r.FlightLevel
+		}
+
 		if p.LevelFt > highest {
 			highest, isFL = p.LevelFt, p.FlightLevel
 		}
+	}
+
+	if highest == 0 {
+		return r.LevelFt, r.FlightLevel
 	}
 
 	return highest, isFL

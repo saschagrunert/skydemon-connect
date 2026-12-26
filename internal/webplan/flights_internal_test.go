@@ -151,6 +151,16 @@ func TestFlightsAndTrips(t *testing.T) {
 			"a.1+a.3 a.2", "a.1>a.2>a.1",
 		},
 		{
+			"a file with two ways there, and one back",
+			[]file{{"a", -1, []string{"AB", "ACB", "BA"}}},
+			"a.1+a.2 a.3", "a.1>a.3",
+		},
+		{
+			"two files there and back",
+			[]file{{"a", -1, []string{"AB", "BA"}}, {"b", -1, []string{"ACB", "BCA"}}},
+			"a.1+b.1 a.2+b.2", "a.1>a.2",
+		},
+		{
 			"a file of two trips",
 			[]file{{"a", -1, []string{"AB", "BC", "DE", "EF"}}},
 			"a.1 a.2 a.3 a.4", "a.1>a.2 a.3>a.4",

@@ -310,7 +310,7 @@
 
   /**
    * The autopilot's altitude preselector to the level of a VFR route's
-   * first leg, or to an IFR route's filed level, the route's own, to
+   * first leg, or to an IFR route's filed level, see plannedLevel, to
    * whole AP_STEP_FT, a flight level as its feet: by the preselector's
    * key event, of index 1 without one, which most autopilots take as a
    * set, some as a step towards it, sent again then, else by a KAS
@@ -325,14 +325,12 @@
    */
   function altitudeSteps(w, steps, skipped, initialized) {
     // An IFR route, also SkyDemon's IFR+VFR, Mixed, which SkyDemonConnect
-    // serves as IFR, is filed at the route's level, its cruise, whatever
+    // serves as IFR, is filed at its planned level, its cruise, whatever
     // its first leg: its legs at that level say "MSL", which
     // SkyDemonConnect serves as the route's. ATC may clear lower at
     // first; the pilot sets that after the set-up.
     const filed = !w.route.vfr && w.route.levelFt > 0;
-    const level = filed
-      ? { feet: w.route.levelFt, flightLevel: !!w.route.flightLevel }
-      : firstLegLevel(w.route);
+    const level = filed ? plannedLevel(w.route) : firstLegLevel(w.route);
     let why = "";
     if (!level) {
       why = "no altitude in the route";

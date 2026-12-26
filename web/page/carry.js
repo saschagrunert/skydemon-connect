@@ -9,7 +9,7 @@
 /** @import { Aircraft, Flight, Listing, PartialPicks } from "../planner.d.ts" */
 /** @import { App, FilesOpened, FlightState } from "./types.d.ts" */
 
-import { aircraftOf, picksOf, routeOf } from "./picks.js";
+import { aircraftOf, flownKey, picksOf, routeOf } from "./picks.js";
 
 /**
  * Puts what is open now into the state, with the pilot's picks, the flight
@@ -26,10 +26,21 @@ export function carryOver({ state, planner }, now, versions) {
   const replaced = placesOf(versions);
   const { list: before, flights: did } = state;
   const { flight: shown, aircraft } = state;
+  const flown = flownKey(state);
   let lost = "";
   state.list = now;
   // A SimBrief plan's aircraft has the plan's ID, and none of its own.
-  state.aircraft = sameCraft(before, now, aircraft)?.id ?? aircraft;
+  const idNow = (/** @type {string} */ id) =>
+    sameCraft(before, now, id)?.id ?? id;
+  state.aircraft = idNow(aircraft);
+  for (const [id, look] of Object.entries(state.looks)) {
+    look.beside &&= idNow(look.beside);
+    if (idNow(id) !== id) {
+      delete state.looks[id];
+      // Not where the pilot looked at the version that stays, too.
+      state.looks[idNow(id)] ??= look;
+    }
+  }
   /** @type {Record<string, FlightState>} */
   const carried = {};
   for (const flight of before.flights) {
@@ -81,7 +92,41 @@ export function carryOver({ state, planner }, now, versions) {
     delete did[flight.id];
   }
   Object.assign(did, carried);
+  for (const look of Object.values(state.looks)) {
+    if (look.of === flown) {
+      look.of = flownKey(state);
+    }
+  }
   return lost;
+}
+
+/**
+ * Whether the Go part doesn't know something any more that was open before,
+ * so that it can't be asked about it.
+ *
+ * @param {Listing} before
+ * @param {Listing} now
+ */
+export const isGone = (before, now) =>
+  /** @type {const} */ (["files", "flights", "trips", "aircraft"]).some(
+    (kind) => {
+      const ids = new Set(now[kind].map(({ id }) => id));
+      return before[kind].some(({ id }) => !ids.has(id));
+    },
+  );
+
+/**
+ * A flight as it was before files were opened, null for one that wasn't.
+ *
+ * @param {Pick<FilesOpened, "before" | "list" | "replaced">} files
+ * @param {string} id Flight.id it has now
+ */
+export function flightBefore({ before, list, replaced }, id) {
+  const places = placesOf(replaced);
+  return (
+    before.flights.find((flight) => nowOf(flight, list, places)?.id === id) ??
+    null
+  );
 }
 
 /**

@@ -355,7 +355,7 @@ func TestSimBriefWeightsLeftOut(t *testing.T) {
 		}
 
 		_, leftOut, err := p.SimBriefLink()
-		if err == nil && leftOut {
+		if err == nil && leftOut.Weights {
 			n = i
 		}
 	}

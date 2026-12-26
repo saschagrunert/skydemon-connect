@@ -3,7 +3,7 @@
  * way there takes, beside the flight's other facts and on the fuel's card.
  */
 
-/** @import { Choice, FuelUnit, Plan, Route } from "../planner.d.ts" */
+/** @import { Airfield, Choice, FuelUnit, Plan, Route } from "../planner.d.ts" */
 /** @import { Child } from "./dom.js" */
 
 import { UNCOUNTED } from "../draw/scene.js";
@@ -19,6 +19,15 @@ import { clock, distance, fuel, listed } from "./text.js";
  */
 export const isWithout = ({ flown }, { alternate }) =>
   !alternate && !flown.uncounted.includes("alternate");
+
+/**
+ * What to call an alternate: its code or its name, else as a point of the
+ * legs the place it is near, and only without one its position.
+ *
+ * @param {Airfield} alternate
+ */
+export const alternateName = ({ id, coded, name, near }) =>
+  coded ? id : name || (near ? `near ${near}` : id);
 
 /**
  * A part that belongs to the flight, but isn't counted: what it is called in
@@ -87,19 +96,19 @@ export function alternateFact(plan, route, unit) {
   if (!alternate) {
     return null;
   }
-  const { id, coded, name } = alternate;
+  const { coded, name } = alternate;
   const more = takes(plan, route, unit);
   const isTheirs = more.length > 0 && !plan.flown.needed;
   return h(
     "p",
     { class: "alternate" },
     "Alternate ",
-    nb(coded ? id : name || id),
+    nb(alternateName(alternate)),
     coded && name && h("span", { class: "field" }, " ", h("bdi", null, name)),
     `, ${distance(onward ?? 0)}`,
     h(
       "span",
-      // A position alone nearly fills a phone's line.
+      // A position, or the name of a place, nearly fills a phone's line.
       { class: !coded && !name && "takes" },
       ["", ...more].join(", "),
       isTheirs && " by SimBrief",
@@ -109,7 +118,7 @@ export function alternateFact(plan, route, unit) {
 
 /**
  * Leaves the name of the alternate to the card where the line of its other
- * facts has no room for it, or, of a position, the time and the fuel.
+ * facts has no room for it, or, of one without either, the time and the fuel.
  *
  * @param {HTMLElement} head
  */
@@ -144,8 +153,8 @@ export function alternateWords(plan, route, unit) {
     "p",
     { class: "fine look" },
     "Alternate ",
-    alternate.coded || !alternate.name ? nb(alternate.id) : null,
-    alternate.name && [alternate.coded && ", ", h("bdi", null, alternate.name)],
+    nb(alternateName(alternate)),
+    alternate.coded && alternate.name && [", ", h("bdi", null, alternate.name)],
     `, ${distance(onward ?? 0)} on`,
     its.length > 0 && `: SimBrief plans ${its.join(" and ")} there`,
     ".",

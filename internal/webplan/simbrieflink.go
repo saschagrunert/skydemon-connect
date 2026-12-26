@@ -1,11 +1,9 @@
 package webplan
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -25,8 +23,7 @@ func (p *Planner) simbriefLink(arg SimBriefLinkArg) (SimBriefLink, error) {
 }
 
 // linkOf is SimBrief's dispatch page filled in with picked at the time now,
-// as the app's Plan in SimBrief fills it in, see forms.Plan.SimBriefLink. A
-// link that is too long leaves the weights out, then the alternate too.
+// as the app's Plan in SimBrief fills it in, see forms.Plan.SimBriefLink.
 func (p *Planner) linkOf(picked *pick, now time.Time) (SimBriefLink, error) {
 	r := picked.asRoute()
 	// As counted here, also where the route itself has none.
@@ -35,13 +32,6 @@ func (p *Planner) linkOf(picked *pick, now time.Time) (SimBriefLink, error) {
 	// SimBrief plans for the time the wind here is of.
 	if picked.Air != nil {
 		r.Departure = picked.Air.Off.UTC()
-	}
-
-	if picked.LevelFt == 0 {
-		var unit LevelUnit
-
-		r.LevelFt, unit = picked.Route.level()
-		r.FlightLevel = unit == LevelFlightLevel
 	}
 
 	// It is from and to an airfield, as the flight is called, also where its
@@ -55,21 +45,7 @@ func (p *Planner) linkOf(picked *pick, now time.Time) (SimBriefLink, error) {
 		r.Aircraft.Registration, r.Aircraft.Type = plan.Registration, plan.AircraftType
 	}
 
-	link, err := p.linkOfRoute(picked, r, now)
-	if !errors.Is(err, forms.ErrTooLongSimBrief) {
-		return link, err
-	}
-
-	r.Alternates = nil
-
-	link, err = p.linkOfRoute(picked, r, now)
-	if errors.Is(err, forms.ErrTooLongSimBrief) {
-		return SimBriefLink{}, problem(ProblemLinkTooLong, err.Error())
-	}
-
-	link.Left = append(link.Left, LeftAlternate)
-
-	return link, err
+	return p.linkOfRoute(picked, r, now)
 }
 
 // linkOfRoute is linkOf's of r, which is picked as a route.
@@ -96,9 +72,9 @@ func (p *Planner) linkOfRoute(
 	plan.SimBriefPounds = p.pounds(r)
 	plan.SimBriefAirframes = p.airframesOf(r.Aircraft.Registration)
 
-	link, noWeights, err := plan.SimBriefLink()
+	link, left, err := plan.SimBriefLink()
 	if err != nil {
-		return SimBriefLink{}, fmt.Errorf("SimBrief's page: %w", err)
+		return SimBriefLink{}, problem(ProblemLinkTooLong, err.Error())
 	}
 
 	u, err := url.Parse(link)
@@ -106,15 +82,11 @@ func (p *Planner) linkOfRoute(
 		return SimBriefLink{}, fmt.Errorf("read the link: %w", err)
 	}
 
-	levels, _ := picked.levels()
-	// No point is called so: it is a change of altitude, see
-	// forms.Plan.StepRoute.
-	oneLevel := !strings.Contains(u.Query().Get("route"), "/F")
 	sent, out := u.Query(), SimBriefLink{
-		URL: link, Left: nil, Level: "", Steps: !even(levels) && oneLevel, Departure: nil,
+		URL: link, Left: nil, Level: "", Steps: left.Levels, Departure: nil,
 		Planned: plan.OffBlock.Equal(picked.Route.Route.Departure.Truncate(time.Minute)),
 	}
-	out.Left = leftOut(sent, picked.Cruise != nil, noWeights)
+	out.Left = leftOut(sent, picked.Cruise != nil, left)
 
 	if level, atFlightLevel := r.PlannedLevel(); level > 0 {
 		out.Level = levelText(level, levelUnit(atFlightLevel))
@@ -128,8 +100,8 @@ func (p *Planner) linkOfRoute(
 }
 
 // leftOut is what a link has none of, by what is sent in it: of a flight
-// that has a power, and of one whose weights made it too long.
-func leftOut(sent url.Values, power, noWeights bool) []LeftOut {
+// that has a power, with what forms.Plan.SimBriefLink left out of it.
+func leftOut(sent url.Values, power bool, left forms.SimBriefLeftOut) []LeftOut {
 	var out []LeftOut
 
 	// SimBrief plans with a cruise of its own, which its page has no field
@@ -138,7 +110,7 @@ func leftOut(sent url.Values, power, noWeights bool) []LeftOut {
 		out = append(out, LeftPower)
 	}
 
-	if noWeights {
+	if left.Weights {
 		out = append(out, LeftWeights)
 	}
 
@@ -148,6 +120,10 @@ func leftOut(sent url.Values, power, noWeights bool) []LeftOut {
 
 	if sent.Get("orig") == "" || sent.Get("dest") == "" {
 		out = append(out, LeftAirfields)
+	}
+
+	if left.Alternate {
+		out = append(out, LeftAlternate)
 	}
 
 	return out

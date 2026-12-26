@@ -216,7 +216,8 @@ function markEnds(chips) {
 }
 
 /**
- * A flight to go to, with its number in the trip.
+ * A flight to go to, with its number in the trip, or its numbers, e.g.
+ * "1, 3": a file may go there, back, and there again.
  *
  * @param {App} app
  * @param {Flight} shown
@@ -224,7 +225,9 @@ function markEnds(chips) {
  * @param {Flight} flight
  */
 function chip(app, shown, trip, flight) {
-  const place = trip?.flights.indexOf(flight.id) ?? -1;
+  const numbers = (trip?.flights ?? []).flatMap((id, i) =>
+    id === flight.id ? i + 1 : [],
+  );
   return h(
     "label",
     { class: "leg" },
@@ -238,7 +241,8 @@ function chip(app, shown, trip, flight) {
     h(
       "span",
       null,
-      place >= 0 && h("span", { class: "nr" }, `${place + 1} `),
+      numbers.length > 0 &&
+        h("span", { class: "nr" }, `${numbers.join(", ")} `),
       h("b", null, flight.title),
       flight.simulatorOnly && h("span", { class: "sim" }, markOf(flight)),
     ),
@@ -269,8 +273,9 @@ const MINUTE = 60_000;
  *
  * @param {App} app
  * @param {Trip} trip
+ * @param {boolean} [still] whether without the wind the flights have
  */
-function totalsOf(app, trip) {
+function totalsOf(app, trip, still = false) {
   /** @type {Record<string, PartialPicks>} */
   const picks = {};
   /** @type {Record<string, Air>} */
@@ -278,7 +283,7 @@ function totalsOf(app, trip) {
   for (const id of trip.flights) {
     const did = app.flightState(id);
     picks[id] = did.picks;
-    if (did.air) {
+    if (did.air && !still) {
       air[id] = did.air;
     }
   }
@@ -332,7 +337,7 @@ function tooEarly(app, totals) {
 
 /**
  * What the flights of a trip take together, on one filling, with what each
- * takes for taxiing.
+ * takes for taxiing, or which of them can't be counted.
  *
  * @param {App} app
  * @param {Trip} trip
@@ -340,11 +345,19 @@ function tooEarly(app, totals) {
  * @returns {Child}
  */
 function tripWords(app, trip, totals) {
-  if (!totals || totals.minutes === null || totals.burned === null) {
-    return null;
+  const uncounted = totals?.minutes === null && uncountedFlights(totals);
+  // Then the line has the room it has without the wind.
+  const counted = uncounted ? totalsOf(app, trip, true) : totals;
+  if (
+    !totals ||
+    !counted ||
+    counted.minutes === null ||
+    counted.burned === null
+  ) {
+    return uncounted ? [dot(), uncounted] : null;
   }
-  const { minutes, burned, left, unit } = totals;
-  const taxi = totals.taxi ?? 0;
+  const { minutes, burned, left, unit } = counted;
+  const taxi = counted.taxi ?? 0;
   const count = trip.flights.length;
   // One without a wind has all of them counted without.
   const isStill =
@@ -371,9 +384,11 @@ function tripWords(app, trip, totals) {
     ],
   ];
   const isShort = (left ?? 0) < 0;
-  const said = all(isShort || isLittle(totals), Math.abs(left ?? 0), isShort);
+  const said = uncounted
+    ? [dot(), uncounted]
+    : all(isShort || isLittle(counted), Math.abs(left ?? 0), isShort);
   const short = shortFlights(totals);
-  return totals.flights.some(({ spare }) => spare !== null)
+  return counted.flights.some(({ spare }) => spare !== null) || uncounted
     ? [
         h("span", null, said, short && [", ", dot(), short], early),
         // Its room, so that no pick that has it come or go moves the page.
@@ -389,6 +404,35 @@ function tripWords(app, trip, totals) {
 }
 
 /**
+ * Which flights of a trip can't be added up, so that it has no total: in too
+ * strong a wind, or in an aircraft that isn't here, has no cruise or whose
+ * fuel can't be told in the trip's unit. "" where none can without a wind, as
+ * the box above says why.
+ *
+ * @param {TripTotals} totals
+ */
+function uncountedFlights({ flights, wind }) {
+  const lost = flights.flatMap((one, i) =>
+    one.minutes === null ? { ...one, number: i + 1 } : [],
+  );
+  if (!wind && lost.length === flights.length) {
+    return "";
+  }
+  const which = numbered(lost.map(({ number }) => number));
+  return lost.every(({ blown }) => blown)
+    ? `No total: too strong a wind for ${which}`
+    : `No total: ${which} can't be added up`;
+}
+
+/**
+ * Flights by their numbers in the trip, e.g. "flights 1 and 2".
+ *
+ * @param {number[]} numbers
+ */
+const numbered = (numbers) =>
+  `flight${numbers.length > 1 ? "s" : ""}\u00a0${listed(numbers.map(String))}`;
+
+/**
  * Which flights of a trip lack fuel for their reserves without refuelling,
  * one with by how much, "" for none.
  *
@@ -399,7 +443,7 @@ function shortFlights({ flights, unit }) {
     (spare ?? 0) < 0 ? { number: i + 1, by: -(spare ?? 0) } : [],
   );
   return short.length > 1
-    ? `flights ${listed(short.map(({ number }) => String(number)))} below minimum`
+    ? `${numbered(short.map(({ number }) => number))} below minimum`
     : short.map(({ number, by }) => shortOf(number, by, unit)).join("");
 }
 

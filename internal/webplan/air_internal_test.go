@@ -334,8 +334,9 @@ func levelParts(path []PathPoint) [][2]float64 {
 	return out
 }
 
-// Where the wind leaves 10 kt or less nothing is counted but what doesn't
-// need the time, in level flight and in a climb alike.
+// Where the wind leaves 10 kt or less, or blows faster across the track than
+// the aircraft flies, nothing is counted but what doesn't need the time, in
+// level flight and in a climb alike.
 func TestWindTooStrong(t *testing.T) {
 	t.Parallel()
 
@@ -354,7 +355,11 @@ func TestWindTooStrong(t *testing.T) {
 		{"just too much", &route.Performance{}, steady(360, 115), "wind"},
 		{"just not", &route.Performance{}, steady(360, 114.9), ""},
 		{"from the side", &route.Performance{}, steady(90, 130), "wind"},
+		// 127 kt across, more than it flies, and as much from behind.
+		{"from behind at an angle", &route.Performance{}, steady(225, 180), "wind"},
+		{"just not across", &route.Performance{}, steady(225, 176), ""},
 		{"in the climb", climbing, steady(360, 60), "wind"},
+		{"across the climb", climbing, steady(250, 100), "wind"},
 		{"above it", climbing, profile{
 			{Ft: 3200, Wind: windFrom(360, 40)}, {Ft: 3400, Wind: windFrom(360, 120)},
 		}, ""},

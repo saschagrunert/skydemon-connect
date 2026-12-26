@@ -280,6 +280,63 @@ func TestPageWindowPort(t *testing.T) {
 	}
 }
 
+// A page that fails to be served again after it was served a while is
+// logged anew, also for the same reason, and waits as little as at first
+// before it is tried again; that it is served again is logged once it was
+// for a while, not each time a try that fails at once begins.
+func TestPageWindowFailsAgainLater(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		l, out := testutil.Logger()
+		p := newPageWindow(l, nil)
+
+		var times []time.Duration
+
+		start := time.Now()
+		p.listen = func(_ context.Context, addr string) (net.Listener, error) {
+			closed := make(chan struct{})
+			if addr != efbwindow.Addrs()[0] {
+				return &fakeListener{closed: closed}, nil
+			}
+
+			times = append(times, time.Since(start))
+
+			switch len(times) {
+			case 1, 2:
+				return &failingListener{fakeListener{closed: closed}}, nil
+			case 3, 4:
+				return &failingAfter{fakeListener{closed: closed}, 2 * servedWhile}, nil
+			}
+
+			return &fakeListener{closed: closed}, nil
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+
+		p.serve(ctx)
+
+		// Failed at 0 and 1 s, served from 3 s for two minutes, and again a
+		// second after that.
+		want := []time.Duration{
+			0, time.Second, 3 * time.Second,
+			4*time.Second + 2*servedWhile, 5*time.Second + 4*servedWhile,
+		}
+		if !slices.Equal(times, want) {
+			t.Errorf("listened at %v, want %v", times, want)
+		}
+
+		failed := "window: the EFB app's page isn't served, tried again until it is: " +
+			"serve the page: " + errListen.Error() + "\n"
+		again := "window: the EFB app's page is served again\n"
+
+		if got := out.String(); got != strings.Repeat(failed+again, 3) {
+			t.Errorf("log:\n%s", got)
+		}
+	})
+}
+
 // A browser that doesn't open is told with the page's address, and a
 // window that can't be made as failed.
 func TestPageWindowNoBrowser(t *testing.T) {

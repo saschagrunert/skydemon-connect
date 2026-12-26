@@ -82,9 +82,9 @@ func serveRoutes(
 	}
 }
 
-// servedWhile is how long the route server serves again, after it
-// stopped before the app quit, until that problem is over, see
-// serveRoutes.
+// servedWhile is how long the route server, or that of the EFB page's
+// window, serves again, after it stopped before the app quit, until that
+// problem is over, see serveRoutes and pageWindow.serve.
 const servedWhile = time.Minute
 
 // serveFor serves srv on listener, see serveRoutes, ending problemServe,
@@ -98,7 +98,7 @@ func serveFor(
 	problems *routeProblems,
 	l *log.Logger,
 ) bool {
-	over := servedFor(failed, problems)
+	over := servedFor(failed, func() { problems.end(problemServe) })
 
 	err := srv.Serve(ctx, listener)
 
@@ -115,10 +115,10 @@ func serveFor(
 	return true
 }
 
-// servedFor ends problemServe, after a failure before, once the server
-// served for servedWhile, and returns what to call as it stopped serving,
-// after which it no longer does.
-func servedFor(failed bool, problems *routeProblems) func() {
+// servedFor calls ended, after a failure before, once the server served
+// for servedWhile, and returns what to call as it stopped serving, after
+// which it no longer does.
+func servedFor(failed bool, ended func()) func() {
 	if !failed {
 		return func() {}
 	}
@@ -133,7 +133,7 @@ func servedFor(failed bool, problems *routeProblems) func() {
 		defer stopMu.Unlock()
 
 		if !stopped {
-			problems.end(problemServe)
+			ended()
 		}
 	})
 

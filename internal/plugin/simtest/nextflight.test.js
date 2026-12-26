@@ -836,6 +836,132 @@ for (const [answer, said_] of [
   );
 }
 
+for (const [name, answer] of [
+  ["G1000", "KEEP"],
+  ["G1000", "CLR"],
+  ["G3000", "KEEP"],
+  ["G3X Touch", "KEEP"],
+]) {
+  test(
+    whose(name) +
+      " that asked about a next route saved before the engine stopped, answered with " +
+      answer +
+      " after it: the set-up waits, and the avionics on again set the airport up",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        const page = efb.open();
+        await land(world, route(EDAA, EDBB));
+        pilot.addWaypoint();
+        skyDemon.save(route(EDBB, EDCC));
+        await holds(world, 10, TUNED);
+        pilot.stopEngine();
+        await holds(world, 60, TUNED);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDBB-EDCC/);
+        // Not while the avionics still ask.
+        assert.equal(lines(world, NOTE), 0);
+        pilot.answer(answer);
+        await holds(world, 30, TUNED);
+        assert.match(page.said("routeLine"), /EDBB-EDCC not loaded/);
+        assert.deepEqual(said(page), [WAITS, OFF_AND_ON]);
+        assert.equal(lines(world, NOTE), 1);
+        pilot.powerOff();
+        await holds(world, 30, TUNED);
+        pilot.powerOn();
+        await pilot.stand(20);
+        assert.deepEqual(read(world, AT_EDBB), AT_EDBB);
+        assert.equal(lines(world, AGAIN), 1);
+      }),
+  );
+}
+
+for (const [name, answer] of [
+  ["G1000", "KEEP"],
+  ["G1000", "CLR"],
+  ["G1000", null],
+  ["G3000", "KEEP"],
+  ["G3X Touch", "KEEP"],
+]) {
+  test(
+    whose(name) +
+      " that asked about the next route, and then about a newer one from elsewhere, " +
+      (answer ? "answered with " + answer : "not answered") +
+      ": the set-up waits, and the avionics on again set the airport up",
+    () =>
+      session({ avionics: name }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        const page = efb.open();
+        await land(world, route(EDAA, EDBB));
+        pilot.addWaypoint();
+        skyDemon.save(route(EDBB, EDCC));
+        await holds(world, 10, TUNED);
+        pilot.stopEngine();
+        await holds(world, 60, TUNED);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDBB-EDCC/);
+        skyDemon.save(route(EDCC, EDAA));
+        await holds(world, 10, TUNED);
+        assert.match(avionics.question(), /^Load the SkyDemon route EDCC-EDAA/);
+        if (answer) {
+          pilot.answer(answer);
+        }
+        await holds(world, 30, TUNED);
+        assert.deepEqual(said(page), [WAITS, OFF_AND_ON]);
+        assert.equal(lines(world, NOTE), 1);
+        pilot.powerOff();
+        await holds(world, 30, TUNED);
+        pilot.powerOn();
+        await pilot.stand(20);
+        assert.deepEqual(read(world, AT_EDBB), AT_EDBB);
+        assert.equal(lines(world, AGAIN), 1);
+        assert.match(said(page)[0], /^Cockpit set /);
+        assert.notDeepEqual(avionics.flightPlan(), ["EDCC", "VRP01", "EDAA"]);
+      }),
+  );
+}
+
+for (const name of ["G1000", "G3000", "G3X Touch"]) {
+  for (const how of ["LOAD", "a tap on Load"]) {
+    test(
+      whose(name) +
+        " that asked about the next route, a newer one from elsewhere loaded with " +
+        how +
+        ": the airport where the aircraft stands sets up first",
+      () =>
+        session({ avionics: name }, async (world) => {
+          const { pilot, skyDemon, avionics, efb } = world;
+          const page = efb.open();
+          await land(world, route(EDAA, EDBB));
+          pilot.addWaypoint();
+          skyDemon.save(route(EDBB, EDCC));
+          await holds(world, 10, TUNED);
+          pilot.stopEngine();
+          await holds(world, 60, TUNED);
+          skyDemon.save(route(EDCC, EDAA));
+          await holds(world, 10, TUNED);
+          assert.match(avionics.question(), /^Load the SkyDemon route EDCC-/);
+          if (how === "LOAD") {
+            pilot.answer("LOAD");
+          } else {
+            pilot.tapLoad();
+            await pilot.stand(5);
+            pilot.answer("LOAD");
+          }
+          await pilot.stand(20);
+          assert.deepEqual(avionics.flightPlan(), ["EDCC", "VRP01", "EDAA"]);
+          assert.deepEqual(read(world, AT_EDBB), AT_EDBB);
+          assert.match(said(page)[0], /^Cockpit set /);
+          assert.equal(
+            lines(
+              world,
+              "cockpit set-up for EDBB, without a route: after the landing, your newest route starts ",
+            ),
+            1,
+          );
+        }),
+    );
+  }
+}
+
 test("with a G1000 that asks about the next route, nothing says that the set-up waits for its route", () =>
   session({ avionics: "G1000" }, async (world) => {
     const { pilot, skyDemon, avionics: g1000, efb } = world;

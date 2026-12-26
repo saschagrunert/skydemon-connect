@@ -13,6 +13,7 @@ import {
   act,
   answers,
   awake,
+  drop,
   exampleFile,
   goTo,
   headline,
@@ -134,6 +135,59 @@ browserTest(
     release();
     await page.locator(".facts").waitFor();
     assert.equal(await headline(page).textContent(), "EDKB-EDFE");
+  },
+);
+
+browserTest(
+  "a file that can't be opened leaves the example open",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await tap(page, "example");
+    const source = page.locator(".src").getByText("An example");
+    await source.waitFor();
+    const photo = { name: "a.jpg", mimeType: "", buffer: Buffer.from("a") };
+    await drop(page, photo);
+    const told = page.locator(".told");
+    await told.getByText("That's no SkyDemon route").waitFor();
+    await row(page, "6,500 ft").click();
+    await act(page, "undo").waitFor();
+    assert.equal(await source.count(), 1);
+    await page.reload();
+    await source.waitFor();
+
+    // With one that can the example goes, and what was wrong is said.
+    await drop(page, photo, "EDFE-EDKB.flightplan");
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await told.getByText("That's no SkyDemon route").waitFor();
+    await page.locator(".src").getByText("SkyDemon route").waitFor();
+    assert.equal(await page.locator(".leg").count(), 0);
+  },
+);
+
+browserTest(
+  "a user name goes on where it was once the page is looked at again",
+  PC,
+  async ({ page, url }) => {
+    const user = page.locator("#simbrief-user");
+    const typesOn = async () => {
+      await tap(page, "import");
+      await user.fill("");
+      await page.keyboard.type("abcf");
+      await page.keyboard.press("ArrowLeft");
+      await page.evaluate(() =>
+        document.dispatchEvent(new globalThis.Event("visibilitychange")),
+      );
+      await page.keyboard.type("de");
+      assert.equal(await user.inputValue(), "abcdef");
+    };
+    await page.goto(url);
+    await awake(page);
+    await typesOn();
+    // In the sheet over the plan, too.
+    await open(page, await exampleFile("EDKB-EDFE.flightplan"));
+    await page.locator(".facts").waitFor();
+    await typesOn();
   },
 );
 

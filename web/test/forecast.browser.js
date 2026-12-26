@@ -11,10 +11,12 @@ import {
   answers,
   changed,
   drop,
+  goOn,
   kept,
   open,
   row,
   settled,
+  stopAfter,
   tap,
   textOf,
 } from "./pilot.js";
@@ -521,6 +523,34 @@ windTest(
     await flightNamed(page, "EDFE-EDKB").click();
     await until(page, "counted");
     assert.equal(await notice(page, LESS).count(), 0);
+  },
+);
+
+windTest(
+  "a new version that leaves the wind's area says so",
+  PC,
+  async ({ page }) => {
+    const away = await changed(THERE, (text) =>
+      text.replace("N502703.19 E0074818.25", "N530000.00 E0140000.00"),
+    );
+    const isSaid = async () => {
+      await until(page, "still");
+      await notice(page, LESS).waitFor();
+      await notice(page, THERE + " is the new one now.").waitFor();
+    };
+    await addWind(page);
+    await drop(page, away);
+    await isSaid();
+
+    // Also where the page is drawn before all files are open.
+    await drop(page, THERE);
+    await notice(page, LESS).waitFor({ state: "detached" });
+    await addWind(page);
+    await stopAfter(page, 1);
+    await drop(page, away, BACK);
+    await until(page, "still");
+    await goOn(page);
+    await isSaid();
   },
 );
 

@@ -17,6 +17,15 @@ const SET_FOR_EDCC = /^SkyDemonConnect: Cockpit set: ALT 3000, HDG\/CRS 303\b/;
 const OFFER =
   "New SkyDemon route EDBB-EDCC: open SkyDemonConnect and tap Send to avionics to load it";
 
+/** How often the route plugin and the EFB app started a cockpit set-up. */
+function setUps({ avionics, efb }) {
+  return [avionics, efb].map(
+    ({ log }) =>
+      log.texts.filter((l) => l.text.startsWith("Cockpit set-up started"))
+        .length,
+  );
+}
+
 /**
  * Flies from EDAA towards EDBB. Halfway, the pilot saves the route on
  * from EDBB to EDCC in SkyDemon, and flies on for a minute: the aircraft
@@ -72,6 +81,11 @@ test("with a G1000, a route answered with KEEP in flight is asked about again in
       "EDBB-EDCC: asked about again in the turnaround, answered with KEEP before",
     );
     assert.deepEqual(g1000.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+    // Nor does the airport's set-up wait for the next flight meanwhile.
+    assert.equal(
+      g1000.log.texts.filter((l) => /nothing set after/.test(l.text)).length,
+      0,
+    );
 
     // LOAD loads it, and sets up the cockpit.
     pilot.answer("LOAD");
@@ -104,6 +118,232 @@ test("without a route plugin, the route saved in flight is offered, then sent by
     efb.notifications.told("EDBB-EDCC handed to the avionics");
     efb.setup.told(/^Cockpit set \d\d:\d\dZ: ALT 3000, HDG\/CRS 303/);
     assert.deepEqual(efb.sent, ["EDAA VRP01 EDBB", "EDBB VRP01 EDCC"]);
+  }));
+
+for (const [name, how] of [
+  ["G1000", "whose load of the next route fails twice"],
+  ["G3000", "whose load of the next route fails twice"],
+  ["G3X Touch", "whose load of the next route fails twice"],
+  ["G3000", "that can't ask about the next route"],
+  ["G3X Touch", "that can't ask about the next route"],
+]) {
+  test(
+    "with a " +
+      name +
+      " " +
+      how +
+      " in the turnaround, the EFB app sends it only with a tap, which sets up the cockpit",
+    () => {
+      const noDialog = how.startsWith("that can't ask");
+      return session({ avionics: name, noDialog }, async (world) => {
+        const { pilot, skyDemon, avionics, efb } = world;
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        if (noDialog) {
+          avionics.log.expectError(
+            /^no dialog to ask in$| not offered: tap Send/,
+          );
+          pilot.addWaypoint();
+        } else {
+          avionics.log.expectError(
+            /FMS fails| not loaded |tap Send to avionics/,
+          );
+          avionics.failNext(2);
+        }
+        skyDemon.save(route(EDBB, EDCC));
+        await pilot.stand(2);
+        // The load that failed is tried again.
+        world.monitor.occasion();
+        await pilot.stand(120);
+        avionics.mfd.told(/tap Send to avionics in the EFB$/);
+        assert.match(efb.status.last, /: tap Send to avionics$/);
+        assert.deepEqual(efb.sent, []);
+
+        pilot.tapSend();
+        await pilot.stand(30);
+        assert.deepEqual(efb.sent, ["EDBB VRP01 EDCC"]);
+        efb.setup.told(/^Cockpit set \d\d:\d\dZ: ALT 3000, HDG\/CRS 303/);
+      });
+    },
+  );
+}
+
+for (const name of ["G3000", "G3X Touch"]) {
+  test(
+    "with a " +
+      name +
+      " that can't ask, the route saved in flight loads by itself in the turnaround over the plugin's own flight plan, and sets up the cockpit",
+    () =>
+      session({ avionics: name, noDialog: true }, async (world) => {
+        const { pilot, avionics, efb } = world;
+        avionics.log.expectError(
+          /^no dialog to ask in$| not offered: tap Send/,
+        );
+        await flySavingTheNext(world);
+        avionics.mfd.told(/EDBB-EDCC not offered: tap Send to avionics/);
+        await pilot.arrive(EDBB);
+        assert.deepEqual(avionics.flightPlan(), ["EDAA", "VRP01", "EDBB"]);
+
+        await pilot.shutDown(120);
+        avionics.log.told("EDBB-EDCC: loaded by itself, at its start");
+        avionics.mfd.told(SET_FOR_EDCC);
+        assert.deepEqual(avionics.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+        assert.equal(avionics.loads, 2);
+        assert.deepEqual(efb.sent, []);
+        assert.match(efb.status.last, /EDBB-EDCC loaded/);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      " that can't ask, the route saved in flight doesn't load by itself in the turnaround over the pilot's flight plan",
+    () =>
+      session({ avionics: name, noDialog: true }, async (world) => {
+        const { pilot, avionics, efb } = world;
+        avionics.log.expectError(
+          /^no dialog to ask in$| not offered: tap Send/,
+        );
+        await flySavingTheNext(world);
+        await pilot.arrive(EDBB);
+        pilot.addWaypoint();
+        const plan = avionics.flightPlan();
+
+        await pilot.shutDown(120);
+        assert.deepEqual(avionics.flightPlan(), plan);
+        assert.equal(avionics.loads, 1);
+        assert.deepEqual(efb.sent, []);
+        assert.match(efb.status.last, /: tap Send to avionics$/);
+
+        pilot.tapSend();
+        await pilot.stand(30);
+        assert.deepEqual(efb.sent, ["EDBB VRP01 EDCC"]);
+        efb.setup.told(/^Cockpit set \d\d:\d\dZ: ALT 3000, HDG\/CRS 303/);
+      }),
+  );
+
+  test(
+    "with a " +
+      name +
+      " that can't ask, the route saved in flight and sent with a tap there is set up in the turnaround, by the EFB app alone",
+    () =>
+      session({ avionics: name, noDialog: true }, async (world) => {
+        const { pilot, avionics, efb } = world;
+        avionics.log.expectError(
+          /^no dialog to ask in$| not offered: tap Send/,
+        );
+        await flySavingTheNext(world);
+        pilot.tapSend();
+        await pilot.stand(30);
+        assert.deepEqual(efb.sent, ["EDBB VRP01 EDCC"]);
+        // The avionics took it: their flight plan isn't the plugin's now.
+        avionics.addWaypoint();
+        const plan = avionics.flightPlan();
+        await pilot.arrive(EDBB);
+
+        await pilot.shutDown(120);
+        assert.deepEqual(efb.sent, ["EDBB VRP01 EDCC"]);
+        assert.equal(avionics.loads, 1);
+        efb.setup.told(/^Cockpit set \d\d:\d\dZ: ALT 3000, HDG\/CRS 303/);
+        assert.deepEqual(avionics.flightPlan(), plan);
+      }),
+  );
+
+  for (const tapped of [false, true]) {
+    test(
+      "with a " +
+        name +
+        " that can't ask, the next route " +
+        (tapped ? "sent with a tap" : "left out over the pilot's flight plan") +
+        " comes back once with the avionics off and on, which sets up the cockpit once, by the plugin alone",
+      () =>
+        session({ avionics: name, noDialog: true }, async (world) => {
+          const { pilot, avionics, efb } = world;
+          avionics.log.expectError(
+            /^no dialog to ask in$| not offered: tap Send/,
+          );
+          await flySavingTheNext(world);
+          await pilot.arrive(EDBB);
+          pilot.addWaypoint();
+          await pilot.shutDown(120);
+          if (tapped) {
+            pilot.tapSend();
+            await pilot.stand(30);
+            // The avionics took it: their flight plan isn't the plugin's.
+            avionics.addWaypoint();
+            // The set-up by the tap was the pilot's.
+            world.monitor.occasion();
+          }
+          const sent = tapped ? ["EDBB VRP01 EDCC"] : [];
+          assert.deepEqual(efb.sent, sent);
+          assert.equal(avionics.loads, 1);
+          const before = setUps(world);
+
+          await pilot.powerAgain();
+          await pilot.stand(120);
+          avionics.log.told(/^EDBB-EDCC: loaded again, at its start: /);
+          assert.deepEqual(avionics.flightPlan(), ["EDBB", "VRP01", "EDCC"]);
+          assert.equal(avionics.loads, 2);
+          assert.deepEqual(efb.sent, sent);
+          avionics.mfd.told(SET_FOR_EDCC);
+          assert.deepEqual(setUps(world), [before[0] + 1, before[1]]);
+          assert.match(efb.status.last, /EDBB-EDCC loaded/);
+        }),
+    );
+  }
+
+  test(
+    "with a " +
+      name +
+      " that can't ask about the next route, from elsewhere, the avionics off and on in the turnaround set up the airport once, by the plugin alone",
+    () =>
+      session({ avionics: name, noDialog: true }, async (world) => {
+        const { pilot, skyDemon, avionics, cockpit } = world;
+        avionics.log.expectError(
+          /^no dialog to ask in$| not offered: tap Send/,
+        );
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 6));
+        skyDemon.save(route(EDCC, EDAA));
+        await pilot.arrive(EDBB);
+        await pilot.shutDown(120);
+        const before = setUps(world);
+
+        await pilot.powerAgain();
+        await pilot.stand(120);
+        assert.deepEqual(setUps(world), [before[0] + 1, before[1]]);
+        assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 122.5);
+        assert.equal(avionics.loads, 1);
+      }),
+  );
+}
+
+test("with a G1000 whose load of the next route fails twice with the engine running, the page doesn't say that it is sent as that stops, and it isn't", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, skyDemon, avionics: g1000, efb } = world;
+    const page = efb.open();
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    await pilot.arrive(EDBB);
+    g1000.log.expectError(/FMS fails| not loaded |tap Send to avionics/);
+    g1000.failNext(2);
+    skyDemon.save(route(EDBB, EDCC));
+    await pilot.stand(2);
+    // The load that failed is tried again.
+    world.monitor.occasion();
+    await pilot.stand(60);
+    assert.match(page.said("nextRouteCard"), /^Next: EDBB-EDCC /);
+    assert.doesNotMatch(page.said("nextRouteCard"), /Set the parking brake/);
+    assert.match(page.said("statusBar"), /: tap Send to avionics$/);
+    await pilot.shutDown(120);
+    assert.deepEqual(efb.sent, []);
+    assert.match(page.said("statusBar"), /: tap Send to avionics$/);
   }));
 
 test("with a G1000, LOAD answered after the turnaround has the route count, though it starts elsewhere", () =>

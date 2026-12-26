@@ -1676,7 +1676,10 @@
       let then = "";
       if (this.avionics && state === "kept") {
         then = "the " + this.avionics + " then asks whether to load it";
-      } else if (this.avionics && !["", "loaded", "closed"].includes(state)) {
+      } else if (
+        (this.avionics && !["", "loaded", "closed"].includes(state)) ||
+        (!sent && this.pluginGaveUp())
+      ) {
         return "";
       } else if (closed || !sent) {
         then =

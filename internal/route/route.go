@@ -219,8 +219,9 @@ type Profile struct {
 	// of the weight and balance envelope, which may differ from it.
 	MaxKg         float64 `json:"maxKg"`
 	EnvelopeMaxKg float64 `json:"envelopeMaxKg"`
-	// FuelCapacity is what all its tanks hold, FuelUnusable the part of
-	// it that can't be used.
+	// FuelCapacity is what all its tanks hold, 0 where that of one isn't
+	// known, FuelUnusable the part of it that can't be used, also of a
+	// tank of no known capacity.
 	FuelCapacity float64 `json:"fuelCapacity"`
 	FuelUnusable float64 `json:"fuelUnusable"`
 	// FuelKgPerL is the density of its fuel, to tell a capacity in kg as

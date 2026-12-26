@@ -92,8 +92,9 @@ func hasCruise(c *craft, cruise *flightplan.CruiseProfile) bool {
 // with it: the whole of it in the place of its name, as the files SkyDemon
 // shares have it, so that it opens also where SkyDemon doesn't have the
 // aircraft. It stays a name only where the aircraft isn't known, or where
-// it has other places than the route has loads for: SkyDemon has the
-// version these are of.
+// the route wouldn't be read the same with it, e.g. a load on a tank it has
+// under another name as one on a seat: SkyDemon has the version these are
+// of. A seat of another name doesn't keep it out.
 func (r *planned) handedOver(w *wanted) ([]byte, bool, error) {
 	if r.File.SimBrief != nil && w.Craft == nil {
 		// It was made with the aircraft in it.

@@ -361,6 +361,21 @@
   }
 
   /**
+   * The level a route is planned at, one for all of it, as the forms have
+   * it, see PlannedLevel in performance.go, which contract.test.js checks:
+   * the route's own where a leg is flown at it, as SkyDemon may keep that
+   * where the pilot changed all its legs, else its highest leg's, as
+   * highest has it.
+   * @param {ServerRoute} route
+   */
+  function plannedLevel(route) {
+    const own = (p) => p.levelFt > 0 && p.levelFt === route.levelFt;
+    return route.points.some(own)
+      ? { feet: route.levelFt, flightLevel: !!route.flightLevel }
+      : highest(route);
+  }
+
+  /**
    * An altitude for the avionics, null without: feet, or as a flight level
    * with flightLevel, which the avionics take as a level, e.g. 55 for FL55,
    * not as feet.

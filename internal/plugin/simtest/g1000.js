@@ -118,8 +118,9 @@ const FRAME_MS = 33;
  * An empty flight plan ends the first alone. steered are the legs the
  * avionics steered to, each as they look at them, a frame after a change,
  * and not while the flight plan isn't calculated. vertical counts the
- * vertical Direct-Tos, which delete altitudes, see directToLeg. failNext()
- * has the next load into it fail at the route's last point.
+ * vertical Direct-Tos, which delete altitudes, see directToLeg. failNext(n)
+ * has the next n loads into it, one unless given, fail at the route's last
+ * point.
  *
  * loadApproach(name, points) is the pilot's approach at the destination, by
  * points, each { ident, lat, lon, hold, vectors }, hold for one the avionics
@@ -146,7 +147,7 @@ function fmsOf(world, who, alone = false) {
     off: null,
     calculated: true,
     vertical: 0,
-    fails: false,
+    fails: 0,
     suspended: false,
     // approach is that loaded, { name, legs }, null without.
     approach: null,
@@ -291,8 +292,8 @@ function fmsOf(world, who, alone = false) {
       state.origin = airportLeg(facility);
     },
     setDestination: (facility) => {
-      if (state.fails) {
-        state.fails = false;
+      if (state.fails > 0) {
+        state.fails--;
         throw new Error("the " + who + " FMS fails");
       }
       state.destination = airportLeg(facility);
@@ -399,8 +400,8 @@ function fmsOf(world, who, alone = false) {
     },
     idents,
     steered,
-    failNext: () => {
-      state.fails = true;
+    failNext: (times = 1) => {
+      state.fails = times;
     },
     cancelDirectTo: () => {
       state.off = null;
