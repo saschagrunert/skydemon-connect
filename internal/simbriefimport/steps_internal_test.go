@@ -55,7 +55,8 @@ func TestImportSteps(t *testing.T) {
 	const altitudes = "FL60, FL70 from FGHIJ, FL80 from PQRST"
 
 	text, isErr := s.now(t.Context())
-	if isErr || !strings.Contains(text, " via UVWXY. SimBrief plans 176 NM with the "+
+	if isErr || !strings.Contains(text, " SID ABCDE3N via XX261 to ABCDE (runway 26R), "+
+		"STAR UVWXY2B via UVWXY to YY401. SimBrief plans 176 NM with the "+
 		"SID and STAR, the route has 151 NM. Altitudes: "+altitudes+". ") {
 		t.Errorf("text %q", text)
 	}

@@ -2035,7 +2035,8 @@ func TestSimBriefImportPlanned(t *testing.T) {
 
 	plan := testSimBriefPlan()
 	plan.Procedures = simbrief.Procedures{
-		SID: "NVO1A", Runway: "14L", STAR: "UVWXY2B", Via: "UVWXY", ArrivalRunway: "31",
+		SID: "NVO1A", SIDVia: "ABCDE", SIDTo: "NVO", Runway: "14L",
+		STAR: "UVWXY2B", Via: "UVWXY", STARTo: "KLMNO", ArrivalRunway: "31",
 	}
 
 	latest := func() (*simbrief.Plan, error) { return plan, nil }

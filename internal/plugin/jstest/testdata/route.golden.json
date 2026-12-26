@@ -97,9 +97,12 @@
   "savedOver": "SkyDemon saved EDDK-EDLN over your SimBrief plan EDDK-EDLE. Close it in SkyDemon, then import again.",
   "procedures": {
     "sid": "LAVAA5",
+    "sidVia": "AAAAA",
+    "sidTo": "BBBBB",
     "runway": "10R",
     "star": "HELNS5",
     "via": "SEA",
+    "starTo": "CCCCC",
     "arrivalRunway": "16L"
   },
   "formRoutes": [

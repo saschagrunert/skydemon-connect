@@ -140,7 +140,8 @@ func newPlannedTest(t *testing.T) *plannedTest {
 // testProcedures are the SID and the STAR of plannedTest's plan.
 func testProcedures() route.Procedures {
 	return route.Procedures{
-		SID: "ABCDE3N", Runway: "26R", STAR: "UVWXY2B", Via: "UVWXY", ArrivalRunway: "08L",
+		SID: "ABCDE3N", SIDVia: "FGHIJ", SIDTo: "ABCDE", Runway: "26R",
+		STAR: "UVWXY2B", Via: "UVWXY", STARTo: "KLMNO", ArrivalRunway: "08L",
 	}
 }
 

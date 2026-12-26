@@ -79,17 +79,24 @@ The exact rules: [SimBrief's import](rules.md#simbriefs-import) and
 
 You load the SID and the STAR in the avionics. Those SimBrief planned for
 an IFR flight are on the EFB app's page **Plan**, below the route's
-distance and time, each with its runway, under `SimBrief planned`, e.g.
-`SID LAVAA5 · runway 10R` and `STAR HELNS5 via SEA · runway 16L`: SEA is
-where the STAR starts. Where the plan names only one of the two, the
-other's line is its runway, e.g. `Arrival runway 16L`.
+distance and time, each with its first and last point and its runway,
+under `SimBrief planned`, e.g.
+`SID LAVAA5 via AAAAA to BBBBB · runway 10R` and
+`STAR HELNS5 via SEA to CCCCC · runway 16L`. In the avionics, choose the
+runway and the transition that go so, and check the points there: the SID
+ends at BBBBB, the route's first point, and the STAR starts at SEA, its
+last. Where the plan names only one of the two, the other's line is its
+runway, e.g. `Arrival runway 16L`.
+
+A point no chart shows, e.g. a runway or `D261H`, isn't named: then it is
+`SID LAVAA5 to BBBBB`, or `SID LAVAA5` alone. So it is for the STAR.
 
 They are SimBrief's plan, not a clearance: ATC or the ATIS may give you
 others. They stay as you change the route in SkyDemon, as long as it
 flies IFR from the same start to the same destination, also after
 SkyDemonConnect starts anew; a plan saved under another name doesn't have
-them. A plan imported with an earlier version shows them once you import
-it again.
+them. A plan imported with an earlier version shows them, or their points,
+once you import it again.
 
 If you plan the flight anew and SkyDemon saves the older plan, still
 open, over the new one, the page shows none: import again. It tells the

@@ -665,9 +665,12 @@
     vfr: false,
     procedures: {
       sid: "TESTA1N",
+      sidVia: "TESTU",
+      sidTo: "TESTA",
       runway: "29",
       star: "TESTO2B",
       via: "TESTO",
+      starTo: "TESTE",
       arrivalRunway: "26",
     },
   });
@@ -1040,10 +1043,12 @@
               "Saved SimBrief's plan EDKB-EDFE, made 5 minutes ago, as" +
               " SimBrief.flightplan in SkyDemon's Routes folder: open it in" +
               " SkyDemon. It is now the route the avionics and the EFB app" +
-              " get.\n\nSID TESTA1N (runway 29), STAR TESTO2B via TESTO.\nNo" +
-              " aircraft of its registration in SkyDemon: pick the aircraft in" +
-              " SkyDemon.",
-            procedures: "SID TESTA1N (runway 29), STAR TESTO2B via TESTO.",
+              " get.\n\nSID TESTA1N via TESTU to TESTA (runway 29)," +
+              " STAR TESTO2B via TESTO to TESTE.\nNo aircraft of its" +
+              " registration in SkyDemon: pick the aircraft in SkyDemon.",
+            procedures:
+              "SID TESTA1N via TESTU to TESTA (runway 29)," +
+              " STAR TESTO2B via TESTO to TESTE.",
             opens: true,
           },
           {

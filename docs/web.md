@@ -58,6 +58,9 @@ in them, the page's have yours. The route leaves out the points of the SID
 and the STAR, so the page's way, time and fuel are without them: where
 that makes the way clearly shorter, SimBrief's stands there too, e.g.
 `SimBrief plans 176 NM, 1 h 20 min and 11.2 gal, with its SID, STAR and wind`.
+A note names both, and between which points they go, to choose
+[the right transition](simbrief.md#the-sid-and-the-star) in the avionics,
+e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R)`.
 
 Where SimBrief changes the altitude on the way, so does the route: the
 table **Legs** has each new one in bold.

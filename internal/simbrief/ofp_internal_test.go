@@ -240,7 +240,7 @@ func TestDecodeOFPSIDStarMarks(t *testing.T) {
 			"EDLN:Aerodrome", Procedures{}
 		if tc.sid {
 			want, proc = "EDKB:Aerodrome > BBBBB:Unknown > CCCCC:Unknown > EDLN:Aerodrome",
-				Procedures{SID: "PROC1"}
+				Procedures{SID: "PROC1", SIDVia: "AAAAA", SIDTo: "BBBBB"}
 		}
 
 		if got := identsOf(p.Points); got != want || p.Procedures != proc {
@@ -332,7 +332,8 @@ func TestDecodeOFPProceduresAsPlanned(t *testing.T) {
 	want := "EDKB:Aerodrome > SIDBB:Unknown > ENRAA:Unknown > ENRBB:RadioAid > " +
 		"ENTRY:Unknown > EDLN:Aerodrome"
 	if got := identsOf(p.Points); got != want ||
-		p.Procedures.String() != "SID SIDAA1X (runway 24L), STAR STRBB2Y via ENTRY" {
+		p.Procedures.String() != "SID SIDAA1X via SIDAA to SIDBB (runway 24L), "+
+			"STAR STRBB2Y via ENTRY to STRAA" {
 		t.Errorf("%s, want %s; %s", got, want, p.Procedures)
 	}
 

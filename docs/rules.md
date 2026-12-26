@@ -1110,7 +1110,7 @@ The EFB app's import runs 6 times an hour at most.
    weight may hold, and what SimBrief's `taxi` fuel is above SkyDemon's.
 7. SimBrief's first alternate is the route's, at its cruise altitude
    there, else the route's; the block fuel has its fuel. The EFB app's
-   page **Plan** has the SID and STAR, each with its `plan_rwy`, on the
+   page **Plan** has the SID and STAR, their ends and `plan_rwy`, on the
    file's first IFR route with the plan's ends, within 1 NM, unless it
    has one of an older plan's own points and none of this one's, or, if
    this one has none, all and no others.

@@ -67,7 +67,7 @@ const DONE = fs.readFileSync(
 // What the page says of it: without the SID and the STAR, which it has with
 // the route.
 const DONE_TEXT = JSON.parse(DONE).text.replace(
-  "SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.\n",
+  "SID LAVAA5 via AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC.\n",
   "",
 );
 

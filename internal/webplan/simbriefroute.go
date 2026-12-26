@@ -201,13 +201,19 @@ func planNotes(p *simbrief.Plan) []told {
 	var out []told
 
 	if proc := p.Procedures.String(); proc != "" {
-		isnt := " isn't"
-		if len(p.Procedures.Names()) > 1 {
-			isnt = " aren't"
+		// Where they join the route, not only "between", as proc may say
+		// between which points either goes itself.
+		isnt := " aren't in the route: it has the points from where the SID ends to where " +
+			"the STAR begins."
+
+		switch {
+		case p.Procedures.STAR == "":
+			isnt = " isn't in the route: it has the points from where the SID ends."
+		case p.Procedures.SID == "":
+			isnt = " isn't in the route: it has the points to where the STAR begins."
 		}
 
-		out = noted("", NoteProcedures, "SimBrief's "+proc+isnt+" in the route: "+
-			"it has the points between.", false)
+		out = noted("", NoteProcedures, "SimBrief's "+proc+isnt, false)
 	}
 
 	out = append(out, noted(QuestionAltitude, NoteLevel, p.StepsText(), p.StepsErr != nil)...)

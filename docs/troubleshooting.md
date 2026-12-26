@@ -1079,7 +1079,7 @@ The EFB app shows most of them too.
   [Why](rules.md#points-matched-to-the-sims)
 
 - `Saved SimBrief's plan EDDK-EDLN, made 3 hours ago, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.`,
-  then what it took, e.g. `SID LAVAA5 (runway 10R), STAR HELNS5 via SEA.`,
+  then what it took, e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC.`,
   `SimBrief plans 176 NM with the SID and STAR, the route has 151 NM.`,
   `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`,
@@ -1617,13 +1617,16 @@ figures. How they are made is in
 
   Pick the one you fly under **Power**.
 
-- `SimBrief's SID … isn't in the route: it has the points between.`, or
-  `SimBrief's SID …, STAR … aren't in the route: …`,
+- `SimBrief's SID … isn't in the route: it has the points from where the SID ends.`,
+  `SimBrief's STAR … isn't in the route: it has the points to where the STAR begins.`
+  or
+  `SimBrief's SID …, STAR … aren't in the route: it has the points from where the SID ends to where the STAR begins.`,
   `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
   `SimBrief's alternate EDFM is the route's alternate.`,
   `The alternate EDFM is left out: …`
 
-  Nothing to do: the avionics add the SID and the STAR. An alternate left
+  Load the SID and the STAR in the avionics, by
+  [the points named](simbrief.md#the-sid-and-the-star). An alternate left
   out you can add in SkyDemon.
 
 - `This route was made of a SimBrief plan: if that had a SID or a STAR, their way isn't in it.`
