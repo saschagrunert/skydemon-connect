@@ -29,6 +29,10 @@
   // The app in the sim tells within a second how a tap it got went: once
   // this long passed, no longer.
   const TOLD_MS = 6000;
+  // A tap that steps a figure up or down, of the EFB app's FIELD_TAP: which
+  // one, and by how many metres, STEP_MAX at most in one tap.
+  const STEP = /^(\d less|own takeoff|own landing) (-?\d+)$/;
+  const STEP_MAX = 1000;
   // How long the page says that a tap went wrong, unless another follows.
   const SAID_MS = 20000;
   // What is shown changes under no mouse button that is down, for this long
@@ -182,9 +186,11 @@
   let failed = 0;
   // The taps on their way, by their IDs: what was tapped, as text, its
   // element and that one's name, and by when the app in the sim is to tell
-  // how it went, 0 while it hasn't got it. wrong holds the names of those
+  // how it went, 0 while it hasn't got it. steps are those of a figure that
+  // wait for the one before, by what they step, see send. wrong holds the names of those
   // gone wrong since the last click, by why, see TAP, until wrongUntil.
   const taps = new Map();
+  const steps = new Map();
   const wrong = new Map();
   let wrongUntil = 0;
   // When a mouse button went down on the page, long ago while none is, and
@@ -251,15 +257,25 @@
     wrongUntil = Date.now() + SAID_MS;
   }
 
-  /** Ends the tap of id, gone wrong as TAP names it, "" for done. */
+  /**
+   * Ends the tap of id, gone wrong as TAP names it, "" for done. The steps
+   * that waited for it follow, or went wrong with it.
+   */
   function ended(id, why) {
-    const { el, name } = taps.get(id);
+    const { of, el, name } = taps.get(id);
+    const next = steps.get(of);
+    steps.delete(of);
     taps.delete(id);
     if (![...taps.values()].some((t) => t.el === el)) {
       el.classList.toggle("sent", false);
     }
     if (why) {
       wentWrong(why, name);
+      if (next) {
+        wentWrong(why, next.name);
+      }
+    } else if (next && next.by !== 0) {
+      post({ ...next.tap, of: next.of + " " + next.by }, of, next);
     }
     sayTaps();
   }
@@ -281,20 +297,37 @@
    * Sends tap, one on the page as WindowSender has it, to the app in the
    * sim: SkyDemonConnect answers once that got it, or that it didn't
    * within a few seconds. The same one again while it is on its way, as by
-   * a double click, counts once.
+   * a double click, counts once, but each step of a figure counts: those
+   * tapped meanwhile are summed up, up and down, and follow it as one.
    */
-  async function send(tap) {
-    const of = JSON.stringify(tap);
-    if ([...taps.values()].some((t) => t.of === of)) {
-      return;
-    }
-    const id = crypto.randomUUID();
+  function send(tap) {
+    const step = tap.do === "pickField" ? STEP.exec(tap.of) : null;
+    const of = JSON.stringify(step ? { ...tap, of: step[1] } : tap);
     // A switch and a route have a name in their button's text, which may be
     // another once this is told.
     const name = (clicked.querySelector(".sdc-name") || clicked).textContent;
-    taps.set(id, { of, el: clicked, name, by: 0 });
-    clicked.classList.toggle("sent", true);
+    const button = { el: clicked, name };
+    if ([...taps.values()].some((t) => t.of === of)) {
+      if (step) {
+        const by = (steps.get(of) || { by: 0 }).by + Number(step[2]);
+        steps.set(of, {
+          ...button,
+          tap,
+          of: step[1],
+          by: Math.max(-STEP_MAX, Math.min(by, STEP_MAX)),
+        });
+      }
+      return;
+    }
     wrong.clear();
+    post(tap, of, button);
+  }
+
+  /** Sends tap, of as send has it, of the button el named name. */
+  async function post(tap, of, { el, name }) {
+    const id = crypto.randomUUID();
+    taps.set(id, { of, el, name, by: 0 });
+    el.classList.toggle("sent", true);
     if ($("page").classList.contains("old")) {
       ended(id, "old");
       return;

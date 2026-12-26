@@ -3,10 +3,13 @@
 
 import type {
   Air,
+  FieldPick,
   Flight,
   Listing,
+  Mine,
   Opened,
   PartialPicks,
+  PlanField,
   Problem,
   Question,
   Winds,
@@ -71,6 +74,8 @@ export interface FlightState {
   question: Question | null;
   /** What is picked otherwise than planned, nothing else. */
   picks: PartialPicks;
+  /** What is picked for its airfields, nothing else, see runways.js. */
+  fields: Partial<Record<PlanField["role"], FieldPicked>>;
   /** The wind it is counted in, null for still air, see air.js. */
   air: Air | null;
   /**
@@ -87,6 +92,14 @@ export interface FlightState {
   simbrief: Done | null;
   /** The file for SkyDemon made of it last, null for none. */
   skydemon: Done | null;
+}
+
+/**
+ * What is picked for an airfield, by the Airfield.id it is of: with another
+ * route picked, or its file opened again, the alternate may be another one.
+ */
+export interface FieldPicked extends FieldPick {
+  at: string;
 }
 
 /** A hand-over, for the button's place to say it. */
@@ -247,6 +260,13 @@ export interface App {
   readWinds(url: string, answer: Answer): Promise<Winds>;
   /** A forecast by Winds.id, null for one that isn't here any more. */
   winds(id: string): Winds | null;
+  /** The pilot's own distances and runways, or those tried in the example. */
+  mine(): Mine;
+  /**
+   * Changes them, and keeps them in this browser, but not the example's. It
+   * says whether the browser keeps those it is to, and draws nothing.
+   */
+  changeMine(change: (mine: Mine) => Mine): boolean;
   /** Closes files by OpenFile.id, and gives what is open then. */
   close(files: string[]): Listing;
   /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */

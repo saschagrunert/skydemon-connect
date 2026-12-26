@@ -226,6 +226,7 @@ const app = {
     return (state.flights[flight] ??= {
       question: null,
       picks: {},
+      fields: {},
       air: null,
       departure: null,
       simbrief: null,
@@ -256,6 +257,8 @@ const app = {
 
   readWinds: (url, answer) => session.forecast(url, answer),
   winds: (id) => session.winds(id),
+  mine: () => session.mine,
+  changeMine: (change) => session.changeMine(change),
 
   close(files) {
     session.close(files);
@@ -527,11 +530,12 @@ function takeState(kept) {
   state.example = example === true;
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
-    const { question, picks, air, departure, simbrief, skydemon } = did;
+    const { question, picks, fields, air, departure, simbrief, skydemon } = did;
     if (typeof picks === "object" && picks !== null) {
       state.flights[id] = {
         question: question ?? null,
         picks,
+        fields: fields ?? {},
         air: isAir(air) ? air : null,
         departure: typeof departure === "number" ? departure : null,
         simbrief: simbrief ?? null,

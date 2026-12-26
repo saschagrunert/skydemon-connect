@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
@@ -68,6 +69,11 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[AircraftWeights](), reflect.TypeFor[AircraftPair](),
 		reflect.TypeFor[PairAbove](), reflect.TypeFor[PairRow](), reflect.TypeFor[PairSide](),
 		reflect.TypeFor[Needed](), reflect.TypeFor[Diversion](),
+		reflect.TypeFor[FieldPick](), reflect.TypeFor[FieldPicks](),
+		reflect.TypeFor[PlanField](), reflect.TypeFor[Mine](), reflect.TypeFor[MyRunway](),
+		reflect.TypeFor[distances.OwnOf](), reflect.TypeFor[distances.Own](),
+		reflect.TypeFor[distances.Known](), reflect.TypeFor[distances.Sums](),
+		reflect.TypeFor[distances.EndSums](), reflect.TypeFor[distances.Step](),
 	} {
 		out[typ.Name()] = typ
 	}
@@ -175,6 +181,7 @@ func kindIn(text string) string {
 	case strings.Contains(text, `"`), slices.Contains(
 		[]string{
 			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
+			"RunwaySurface",
 		}, text):
 		return "string"
 	}
@@ -187,9 +194,15 @@ func kindIn(text string) string {
 func TestContractCodes(t *testing.T) {
 	t.Parallel()
 
-	source, err := os.ReadFile("contract.go")
-	if err != nil {
-		t.Fatal(err)
+	var source []byte
+
+	for _, name := range []string{"contract.go", "../distances/distances.go"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		source = append(source, b...)
 	}
 
 	text := contract(t)
@@ -221,6 +234,11 @@ func TestContractCodes(t *testing.T) {
 		"BalanceState": {`(?s)export type BalanceState =([^;]*);`},
 		"MissingWhat":  {`(?s)export interface BalanceMissing \{.*?what:([^;]*);`},
 		"BalanceLimit": {`(?s)export type BalanceLimit =([^;]*);`},
+		"FieldRole":    {`(?s)export interface PlanField \{.*?role:([^;]*);`},
+		"Verdict":      {`(?s)export interface EndSums \{.*?verdict:([^;]*);`},
+		"Why":          {`(?s)export interface Sums \{.*?why:([^;]*);`},
+		"State":        {`export type RunwayState =([^;]*);`},
+		"Surface":      {`export type RunwaySurface =([^;]*);`},
 		"WindsWhy":     {`(?s)export interface WindsRequest \{.*?why:([^;]*);`},
 		"LevelUnit": {
 			`(?s)export interface Flight \{.*?unit:([^;]*);`,

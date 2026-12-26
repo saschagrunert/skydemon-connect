@@ -692,7 +692,10 @@ browserTest(
     // One of the same percentage is the same.
     await fly(page, url, await changed(THERE, power("65% rich")));
     assert.match(await answers(page), /^Time 41 min as planned /);
-    assert.equal(await page.locator(".notes").count(), 0);
+    assert.equal(
+      await textOf(page.locator(".notes")),
+      "The runways are long enough. Runways",
+    );
   },
 );
 

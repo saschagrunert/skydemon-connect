@@ -476,8 +476,9 @@ async function openWindow(
     .catch((e) => errors.push(String(e)));
   if (errors.length === 0) {
     const opened = await efb.evaluate(() => {
-      const { open, openPoint, openLeg, unfolded, picked } = shown.view;
-      return { open, openPoint, openLeg, unfolded, picked };
+      const { open, openPoint, openLeg, openField, unfolded, picked } =
+        shown.view;
+      return { open, openPoint, openLeg, openField, unfolded, picked };
     });
     await page.evaluate((opened) => {
       Object.assign(shown.view, opened);

@@ -66,6 +66,14 @@ wiring of the packages below into the tray's run and the console's.
   MSFS.
 - `internal/diskcache`: the namers' cache of openAIP's items and
   GeoNames' places, a file per key.
+- `internal/distances`: what a takeoff and a landing need, for the EFB app
+  and the planner's page alike, in every word they show of it. Each
+  aircraft's handbook is a file in `tables`: the numbers alone, never its
+  text or charts, with what was `corrected` in them, examples of the
+  handbook, and in `check` the cells of a copy still to look up, which
+  `go test -v -run TestCheckCells` prints. A distance too short is the
+  worst mistake there: where two sources differ, the longer counts.
+  See [Takeoff and landing distances](distances.md).
 - `internal/doclinks`: reads the Markdown pages' links and heading
   anchors as GitHub renders them, for the tests that check every
   relative link, every one to main's files on GitHub, and the pages and
@@ -411,8 +419,9 @@ fails it tells of a change in the framework the scripts call.
 WebAssembly, `cmd/web`, with all that is worked out in `internal/webplan`.
 `make web` builds it into `build/web`: `planner.wasm` with Go's own
 `wasm_exec.js` of the same Go (`make web-wasm` alone), the airports of
-OurAirports' newest lists (`make web-airports` alone, which
-`internal/webplan/genairports` makes smaller), the towns' `places.bin.gz`
+OurAirports' newest lists, with their runways of `runways.csv`
+(`make web-airports` alone, which `internal/webplan/genairports` makes
+smaller), the towns' `places.bin.gz`
 as the release zip has it (`make places` alone), which the page loads only
 for a route with a town, the Inter of the screenshots, and what
 `internal/webplan/gensite` makes of them with `web/`:

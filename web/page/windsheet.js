@@ -31,6 +31,7 @@ import { flightOf } from "./picks.js";
 import { counted, zuluOfDay } from "./text.js";
 import { outOfOrder } from "./trip.js";
 import {
+  ALONG,
   SENT,
   agoWords,
   aheadWords,
@@ -512,7 +513,7 @@ const sourceWords = ({ got, places }, now) =>
     away(OPEN_METEO, "Open-Meteo"),
     `. It was sent ${counted(places, "place")} ${SENT} Weather data by Open-Meteo.com, `,
     away("https://creativecommons.org/licenses/by/4.0/", "CC\u00a0BY\u00a04.0"),
-    ", counted for your route.",
+    `, counted for your route. ${ALONG}`,
   );
 
 /**

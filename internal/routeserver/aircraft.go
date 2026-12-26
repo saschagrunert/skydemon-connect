@@ -56,10 +56,10 @@ const (
 )
 
 // postsBody reports whether r posts to AircraftPath, MeasuredPath,
-// WeatherPath or WindowPath: the only requests with a body.
+// DistancesPath, WeatherPath or WindowPath: the only requests with a body.
 func postsBody(r *http.Request) bool {
 	switch r.URL.Path {
-	case AircraftPath, MeasuredPath, WeatherPath, WindowPath:
+	case AircraftPath, MeasuredPath, DistancesPath, WeatherPath, WindowPath:
 		return r.Method == http.MethodPost
 	}
 

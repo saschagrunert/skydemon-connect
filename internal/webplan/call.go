@@ -24,6 +24,8 @@ type Planner struct {
 	geoNames *geoNames
 	// known are the names of points of files opened, also on another day.
 	known *knownNames
+	// mine is what the pilot has typed in, see Mine.
+	mine Mine
 	// forecasts are the answers of Open-Meteo kept, the newest first.
 	forecasts []*winds
 	// flights and trips are what files, kept and places make, see regroup.
@@ -43,6 +45,7 @@ func New(version string) *Planner {
 		places:    nil,
 		geoNames:  nil,
 		known:     &knownNames{Points: nil, Own: nil},
+		mine:      Mine{Distances: nil, Runways: nil},
 		forecasts: nil,
 		flights:   nil,
 		trips:     nil,
@@ -69,6 +72,7 @@ func calls() map[string]handler {
 		"skydemon": writes((*Planner).skydemon),
 		"names":    plain((*Planner).names),
 		"remember": plain((*Planner).remember),
+		"mine":     plain((*Planner).takeMine),
 
 		"plan":    plain((*Planner).plan),
 		"choices": plain((*Planner).choices),

@@ -207,6 +207,7 @@ const CHANGING = new Set([
   "restore",
   "forget",
   "remember",
+  "mine",
   "airports",
   "towns",
   "simbriefAnswer",

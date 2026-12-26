@@ -216,6 +216,162 @@
     ],
   };
 
+  // What SkyDemonConnect answers for ROUTE's fields, made up, as the package
+  // distances has it, see its Sums: the runway of EDKB by the wind of
+  // EDDK's METAR, that of EDFE, and two of EDFZ, one of grass.
+  const BY = "By the Test Trainer 172's handbook, revision 5";
+  const SOURCE = "Test Trainer 172 Handbook, 2008, revision 5";
+  /** A runway without a figure, reason why. */
+  const without = (name, about, lengthM, headKt, crossKt, reason) => ({
+    name,
+    own: false,
+    surface: about.split(",")[0],
+    about,
+    lengthM,
+    thresholdM: 0,
+    availableM: lengthM,
+    headKt,
+    crossKt,
+    needM: 0,
+    rollM: 0,
+    advisedM: 0,
+    leftM: 0,
+    verdict: "none",
+    reason,
+    steps: null,
+  });
+  const TAILWIND = "Tailwind beyond the handbook";
+  /** end, a runway of without, with what is needed, with less left out. */
+  const needed = (end, [needM, rollM, advisedM], steps, less = 0) => {
+    const availableM = end.lengthM - less;
+    const leftM = availableM - needM;
+    return Object.assign({}, end, {
+      availableM,
+      needM,
+      rollM,
+      advisedM,
+      leftM,
+      verdict: leftM < 0 ? "short" : advisedM > availableM ? "tight" : "ok",
+      reason: "",
+      steps: steps.map(([text, m, total]) => ({ text, m, total: !!total })),
+    });
+  };
+  const sums = (why, ends, assumed = []) => ({
+    why,
+    ends,
+    assumed,
+    by: BY,
+    source: SOURCE,
+    reason: "",
+  });
+  const RWY_11 = without("11", "asphalt, 0.3 % up", 800, -7, 10, TAILWIND);
+  const START_STEPS = [
+    [
+      "Handbook, flaps T/O: 1,040 kg, 12 °C, 71 ft pressure altitude",
+      496,
+      true,
+    ],
+    ["Headwind 7 kt, half of it", -19],
+  ];
+  /** Runway 29 of EDKB, state, e.g. ", wet", what is on it. */
+  const rwy29 = (state) =>
+    without("29", "asphalt" + state + ", 0.3 % down", 800, 7, -10, "");
+  const TAKEOFF = sums("wind", [
+    needed(
+      rwy29(""),
+      [480, 260, 640],
+      [
+        ...START_STEPS,
+        ["To clear 50 ft, 260 m of it on the ground", 480, true],
+        ["Advised, 1.33 times that", 640, true],
+      ],
+    ),
+    RWY_11,
+  ]);
+  const IN_WATER = sums("wind", [
+    needed(
+      rwy29(", water or slush"),
+      [620, 330, 830],
+      [
+        ...START_STEPS,
+        ["Water or slush, 30 %, a general figure", 143],
+        ["To clear 50 ft, 330 m of it on the ground", 620, true],
+        ["Advised, 1.33 times that", 830, true],
+      ],
+    ),
+    RWY_11,
+  ]);
+  const RWY_25R = needed(
+    without("25R", "asphalt, 0.6 % down", 1000, 13, -1, ""),
+    [560, 220, 810],
+    [
+      [
+        "Handbook, flaps LDG: 1,010 kg, 14 °C, 396 ft pressure altitude",
+        654,
+        true,
+      ],
+      ["Headwind 13 kt, half of it", -120],
+      ["Slope 0.6 % down", 16],
+      ["Added: a reading of the chart may be off", 6],
+      ["From 50 ft, 220 m of it on the ground", 560, true],
+      ["Advised, 1.43 times that", 810, true],
+    ],
+  );
+  const RWY_25L = needed(
+    without("25L", "grass, 0.6 % down", 600, 13, -1, ""),
+    [610, 270, 880],
+    [],
+  );
+  const OTHERS = [
+    without("07L", "asphalt, 0.6 % up", 1000, -13, 1, TAILWIND),
+    without("07R", "grass, 0.6 % up", 600, -13, 1, TAILWIND),
+  ];
+  const LANDING = sums("wind", [
+    needed(
+      without("26", "asphalt, 0.2 % down", 1400, 9, -4, ""),
+      [580, 230, 830],
+      [],
+    ),
+    without("08", "asphalt, 0.2 % up", 1400, -9, 4, TAILWIND),
+  ]);
+  const ALTERNATE = sums("wind", [RWY_25R, RWY_25L, ...OTHERS]);
+  const KNOWN = {
+    by: BY,
+    maxKg: 1111,
+    book: { takeoffM: 650, landingM: 750 },
+    own: { takeoffM: 0, landingM: 0 },
+  };
+  const EDDK_AIR = "Wind, temperature and QNH of METAR EDDK, 6 NM";
+
+  /**
+   * What the page shows of ROUTE's fields, by SkyDemonConnect's answer: all
+   * as it comes, but for answer, and rows, what was asked with, by its
+   * place.
+   */
+  function withFields({ sender }, answer = {}, rows = {}) {
+    const looks = sender.fieldLooks;
+    looks.start(sender.route.id, sender.flight);
+    looks.d = sender.details.get();
+    looks.told = {
+      answer: Object.assign(
+        { known: KNOWN, from: TAKEOFF, to: LANDING, alternate: ALTERNATE },
+        answer,
+      ),
+      rows: [
+        { name: "EDKB", op: "takeoff", note: EDDK_AIR },
+        { name: "EDFE", op: "landing", note: "" },
+        {
+          name: "EDFZ",
+          op: "alternate",
+          note: "Wind, temperature and QNH of METAR EDDF, 17 NM",
+        },
+      ].map((row, i) =>
+        Object.assign({ state: "dry", why: "", lessM: 0 }, row, rows[i]),
+      ),
+    };
+    looks.tell();
+  }
+
   /**
    * route as the newest, shown on the page with its legs, the sim's
    * facilities at its points, facs, looked up.
@@ -241,6 +397,11 @@
     // As SkyDemonConnect's answers tell it: one, not the build's, so that
     // the images stay the same.
     sender.connectVersion.set("v0.9.1-31-gbcaddc6");
+    if (route.id === ROUTE.id) {
+      withFields({ sender });
+    } else {
+      sender.fieldLooks.start("", sender.flight);
+    }
   }
 
   /**
@@ -328,6 +489,7 @@
     sender.log.set(t.log);
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
+    sender.fieldLooks.tell();
   }
 
   // The engine started at 14:35Z, the aircraft off blocks at 14:37Z, and
@@ -810,15 +972,26 @@
       setup: offered,
     },
     // The same with what the route is planned with and where the fuel and
-    // payload go, below a tap.
+    // payload go, below a tap, and the takeoff's runway in water, with the
+    // pilot's own distances, one just changed.
     "plan-expanded": {
       widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
         const { view } = app;
         offered(app);
+        withFields(
+          app,
+          { from: IN_WATER },
+          { 0: { state: "water", why: "picked" } },
+        );
+        app.sender.fieldLooks.own = { takeoffM: 660, landingM: 0 };
+        app.sender.fieldLooks.tell();
         view.toggle("about");
         view.toggle("fuel");
+        view.toggle("own");
+        view.openField = 0;
+        view.showFields();
       },
     },
     // A route of many legs without figures of the climb and the descent: its
@@ -917,6 +1090,10 @@
         live.metarThere = sender.metarThere(to, live);
         get("favourRunway")(live, to, d);
         sender.live.set(live);
+        // The alternate's grass runway, picked, is too short.
+        withFields(app, {
+          alternate: sums("picked", [RWY_25L, RWY_25R, ...OTHERS]),
+        });
       },
     },
     // The same flight above the altitude planned: it descends earlier.
@@ -1105,6 +1282,18 @@
         const { sender } = app;
         await sentAtStart(app);
         track(app, TAXI_OUT);
+        // In the rain, from an intersection.
+        withFields(
+          app,
+          {
+            from: sums(
+              "wind",
+              [needed(rwy29(", wet"), [480, 260, 640], [], 250), RWY_11],
+              ["wet not counted for the takeoff: no figure for it"],
+            ),
+          },
+          { 0: { state: "wet", why: "rain", lessM: 250 } },
+        );
         sender.showCanLoad();
         sender.checkTaxi();
         sender.refreshPage();
@@ -1138,6 +1327,8 @@
       async setup(app) {
         const { sender, get } = app;
         withRoute(app);
+        // Nothing is asked of a route that doesn't count.
+        sender.fieldLooks.start("", sender.flight);
         sender.lastId = ROUTE.id;
         sender.decidedFor = ROUTE.id;
         sender.elsewhere = ROUTE.id;
@@ -1207,6 +1398,33 @@
         sender.importer.post = () => Promise.resolve(answers.shift());
         await sender.importSimBrief();
         await sender.openInSkyDemon();
+        // An aircraft without figures, on the runways SimBrief planned.
+        const none = (why, ends) =>
+          Object.assign(sums(why, ends), {
+            by: "",
+            source: "",
+            reason: "No distances known for a Test Trainer 172: enter your own",
+          });
+        withFields(app, {
+          known: Object.assign({}, KNOWN, {
+            by: "",
+            book: { takeoffM: 0, landingM: 0 },
+          }),
+          from: none("planned", [rwy29(""), RWY_11]),
+          to: none("planned", [
+            without("26", "asphalt, 0.2 % down", 1400, 9, -4, ""),
+          ]),
+          alternate: none(
+            "wind",
+            [RWY_25R, ...OTHERS].map((r) =>
+              Object.assign({}, r, {
+                verdict: "none",
+                steps: null,
+                reason: "",
+              }),
+            ),
+          ),
+        });
       },
     },
     // A file of four routes with long names, another than the one handed
@@ -1217,6 +1435,30 @@
       setup(app) {
         const { sender } = app;
         offered(app, LONG_ROUTE);
+        // Runways MSFS says little of, the air not known, and none at all.
+        const EARTH = without(
+          "29",
+          "surface not known, as grass, slope not known",
+          550,
+          null,
+          null,
+          "",
+        );
+        withFields(app, {
+          from: sums(
+            "longest",
+            [needed(Object.assign(EARTH, { surface: "" }), [560, 0, 750], [])],
+            [
+              "wind not known, none counted",
+              "temperature not known, 30 °C counted",
+              "pressure not known, 1013 hPa counted",
+            ],
+          ),
+          to: null,
+          alternate: Object.assign(sums("", []), {
+            reason: "No runway known",
+          }),
+        });
         sender.pickFileRoute(3);
         sender.importer.say(
           "Couldn't reach SimBrief: check the internet connection, then try again.",

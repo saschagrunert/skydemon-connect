@@ -28,6 +28,7 @@ envelope">
 - [Compare](#compare)
 - [Fuel and reserves](#fuel-and-reserves)
 - [Weight and balance](#weight-and-balance)
+- [Takeoff and landing](#takeoff-and-landing)
 - [Take it along](#take-it-along)
 - [Aircraft](#aircraft)
 - [What stays on your device](#what-stays-on-your-device)
@@ -207,6 +208,48 @@ limit, or how far beyond it.
 It goes by the limits and the arms your aircraft has in SkyDemon, so it is
 as right as they are. It is no replacement for the aircraft's own handbook.
 
+## Takeoff and landing
+
+Below the legs stands, for the takeoff, the landing and the alternate, how
+much runway the flight needs to or from 50 ft, and how much is **left** or
+**too short**. A line above the drawing says whether the runways are long
+enough, and leads there. All runways are drawn to one scale, as you fly
+them, from the left to the right.
+
+<p>
+<img src="images/web/runways-1440.png" width="720"
+alt="Runway 29 of EDKB, 800 m long, with what the takeoff needs of it on the
+ground and in the air, 130 m left and an amber dot; below it the landing on
+runway 26 of EDFE, from its displaced threshold on, with more than 500 m left">
+</p>
+
+- **Tight**, with an amber dot, is a runway that is long enough, but has
+  less left than is **advised**: a third more for a takeoff, 43 % more for a
+  landing. The hatching ends where that does.
+- **Runway 29** opens the runways of the airfield, to take another one, to
+  say what is on it, from dry to snow, and to see line by line how its
+  figure comes about. The forecast may say that rain or snow falls, but
+  what is on the runway you decide: until then a dry one counts, and the
+  page says so.
+- **Enter another one**, there, is for a runway that isn't listed or that
+  is shorter than listed. It counts for each flight from or to there. A
+  displaced threshold listed for its number still counts for the landing.
+- A flight later in a trip may weigh more **without refuelling** than in its
+  own file: then that counts, and the page says so.
+- **Your own distances** takes those of your aircraft's handbook, for
+  aircraft the page has none of, and in place of one it has.
+- The runways are OurAirports', which lacks some values: a displaced
+  threshold it lacks counts as none, see
+  [what isn't counted](distances.md#what-isnt-counted). Check them in the
+  AIP.
+- Before **Add wind** it counts without a wind, and at 30 °C, which is more
+  than on most days. The forecast brings the temperature and the pressure,
+  too.
+
+What counts, and by which handbooks:
+[Takeoff and landing distances](distances.md). It is a guide: your handbook
+and the AIP decide.
+
 ## Take it along
 
 - **Plan in SimBrief** opens SimBrief's page with the route, the altitude
@@ -272,6 +315,7 @@ choose to forget it there:
 - the aircraft you opened, for the next time,
 - the names of waypoints in the files and SimBrief plans you opened, with
   their positions, likewise,
+- the distances and runways you entered, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - what is open, and the forecasts you got for it, until you close the tab.
@@ -288,11 +332,12 @@ It sends something only as you tap, to SimBrief and to Open-Meteo:
   baggage and fuel, and the aircraft with its registration or, for one you
   saved in SimBrief, by its ID there, which holds your pilot ID.
 - **Add wind**, and in its sheet **Get this wind**, **Get the newest** and
-  **Try again**, ask [Open-Meteo](https://open-meteo.com) for the wind: it
-  gets places near your routes and their alternates, to half a degree (up
-  to 20 NM off), the altitudes and the hours. Not your file, airfields,
-  points or aircraft. It sees your IP address and may keep such requests
-  in its logs for 90 days.
+  **Try again**, ask [Open-Meteo](https://open-meteo.com) for the wind,
+  and for the temperature, the pressure and the rain at the ground for the
+  takeoff and the landing: it gets places near your routes and their
+  alternates, to half a degree (up to 20 NM off), the altitudes and the
+  hours. Not your file, airfields, points or aircraft. It sees your IP
+  address and may keep such requests in its logs for 90 days.
 
 GitHub serves the page and so sees your IP address, as every website
 does, and SimBrief sees it as you tap one of its two. See also the
@@ -327,6 +372,8 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
     to the altitudes flown.
 - **Weight and balance** are the aircraft's with the route's loads, against
   its own limits, see [above](#weight-and-balance).
+- **Takeoff and landing** are your aircraft's by its handbook or your own
+  figures, see [Takeoff and landing distances](distances.md).
 - **The performance on Aircraft** is counted as a flight is. Full tanks
   start at sea level with all that is usable less the taxi fuel, climb,
   cruise until the rest is what the descent takes, and descend to sea level.
@@ -338,8 +385,9 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   says so above the highest, and more than 1,000 ft below the lowest.
   Without a ceiling the climb rate at sea level counts all the way up: the
   climb takes longer than that.
-- Terrain, airspace and other weather aren't looked at. That an altitude is in
-  the list doesn't say it is allowed or safe.
+- Terrain and airspace aren't looked at, nor other weather than the wind,
+  and for the takeoff and the landing the temperature, the pressure and the
+  rain. That an altitude is in the list doesn't say it is allowed or safe.
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids

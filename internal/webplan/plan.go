@@ -14,6 +14,9 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		return Plan{}, err
 	}
 
+	figures := p.figuresOf(picked)
+	s.Fields = p.fieldsOf(s, arg.Fields, arg.GoingOnKg, figures)
+
 	out := Plan{
 		Flight:  picked.Flight.Head.ID,
 		Picks:   picked.Taken,
@@ -25,6 +28,8 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Fuel:    nil,
 		Weight:  s.Weight,
 		Balance: s.Balance,
+		Fields:  s.Fields,
+		Known:   figures.Known(),
 		Notes:   notesOf(s, time.UnixMilli(arg.Now)),
 	}
 

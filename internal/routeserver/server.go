@@ -194,6 +194,10 @@ type Config struct {
 	Importer Importer
 	Answer   Answerer
 	OpenPlan Importer
+	// Distances keeps the pilot's own takeoff and landing distances, for the
+	// EFB app's POST to DistancesPath, nil for none, which it then doesn't
+	// answer.
+	Distances OwnDistances
 	// Flight tells which route of a file of several the aircraft flies,
 	// by where the sim's aircraft is, with whether there is a flight: see
 	// choose and source.first. Without, the first is served.
@@ -369,6 +373,13 @@ type Server struct {
 	// how often an aircraft or a cruise refused as invalid is logged.
 	measured pace.Limiter
 	invalid  pace.Log
+	// owns limits the own distances Config's Distances keeps, and invalidSums
+	// how often an ask for distances refused as invalid is logged.
+	owns        pace.Limiter
+	invalidSums pace.Log
+	// asked are the routes distances were asked for last, the newest at the
+	// end, see askedRoute: guarded by mu.
+	asked []*loaded
 	// stopping is set once Serve is told to stop: no form opens after it.
 	// serving is set while Serve serves, see Status.
 	stopping, serving atomic.Bool
@@ -617,11 +628,11 @@ func shutdown(ctx context.Context, srv *http.Server) {
 // ServeHTTP answers GET /route with the newest route, 404 without one,
 // see notFound, GET /fis with a FIS, see FISPath, GET /script-error, see
 // ScriptErrorPath, and POST /vatsim, /simbrief, /aircraft, /measured,
-// /simbrief-import, /simbrief-answer, /simbrief-open,
+// /distances, /simbrief-import, /simbrief-answer, /simbrief-open,
 // /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
 // FileHeader; 403 to a web page: see accept. A request with a body, which
-// none has but the POSTs to /aircraft, /measured, /weather and /efb-page,
-// gets 400. While SkyDemon routes are off, each but /weather, /efb-page,
+// none has but the POSTs to /aircraft, /measured, /distances, /weather and
+// /efb-page, gets 400. While SkyDemon routes are off, each but /weather, /efb-page,
 // /fis and /script-error, which aren't of the routes, gets RoutesOffReason
 // instead, see Config.Off.
 // Each answer to a request of the sim's with a nonce carries

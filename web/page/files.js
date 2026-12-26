@@ -337,6 +337,8 @@ const picksShown = ({ state: { flight, flights }, planner }) =>
   planner?.ask("plan", {
     flight,
     picks: flights[flight]?.picks ?? {},
+    fields: null,
+    goingOnKg: null,
     air: null,
     now: Date.now(),
   }).picks;
@@ -767,7 +769,14 @@ function waypointsNamed({ planner }, { flight, route }, whose, until) {
   const now = Date.now();
   const waypoints =
     planner
-      ?.ask("plan", { flight: flight.id, picks, air: null, now })
+      ?.ask("plan", {
+        flight: flight.id,
+        picks,
+        fields: null,
+        goingOnKg: null,
+        air: null,
+        now,
+      })
       .points.slice(1, -1) ?? [];
   if (waypoints.length === 0) {
     return said(`The airfields${whose} have their names now${until}.`, "");

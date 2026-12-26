@@ -10,11 +10,14 @@ import {
   forgetUser,
   keepFilesInTab,
   keepInTab,
+  keepMine,
   keepNames,
   keepUser,
   keepWindsInTab,
+  keepsMine,
   keepsNames,
   keptInTab,
+  keptMine,
   keptNames,
   keptUser,
   leaveTab,
@@ -216,9 +219,50 @@ test("the names of points are kept on the device until there are none", () => {
   assert.equal(keepsNames(), true);
 });
 
+test("the pilot's own distances and runways are kept, those changed last", () => {
+  const runway = (code) => ({ code, name: "", lengthM: 600, surface: "grass" });
+  const own = {
+    name: "Cessna 172",
+    registration: "D-EXXA",
+    takeoffM: 500,
+    landingM: 0,
+  };
+  const nothing = { distances: [], runways: [] };
+  assert.deepEqual(keptMine(), nothing);
+  const mine = { distances: [own], runways: [runway("EDXX")] };
+  assert.equal(keepMine(mine), true);
+  assert.deepEqual(keptMine(), mine);
+  assert.deepEqual(Object.keys(tab), []);
+  assert.deepEqual(Object.keys(browser), [
+    PREFIX + "distances",
+    PREFIX + "runways",
+  ]);
+
+  const many = Array.from({ length: 201 }, (_, i) => runway(`X${i}`));
+  keepMine({ distances: [], runways: many });
+  assert.deepEqual(keptMine(), { distances: [], runways: many.slice(1) });
+  assert.deepEqual(Object.keys(browser), [PREFIX + "runways"]);
+
+  browser[PREFIX + "distances"] = "{}";
+  browser[PREFIX + "runways"] = "[null, 1]";
+  assert.deepEqual(keptMine(), nothing);
+  storages(tab, new FakeStorage(50));
+  assert.equal(keepMine(mine), false);
+  // Until there is room again.
+  assert.equal(keepsMine(), false);
+  storages(tab, browser);
+  assert.equal(keepMine(mine), true);
+  // After a reload nothing was refused yet, but there is room for none.
+  storages(tab, new FakeStorage(50));
+  assert.equal(keepsMine(), false);
+  storages(tab, browser);
+  assert.equal(keepsMine(), true);
+});
+
 test("everything of the page is forgotten, nothing of another one's", async () => {
   keepUser("pilot", true);
   keepNames([{ lat: 50, lon: 7, ident: "ECHOX", name: "", from: "gpx" }]);
+  keepMine({ distances: [{ name: "" }], runways: [{ code: "EDXX" }] });
   keepInTab("state", 1);
   keepFilesInTab([file("a", 1)]);
   tab.other = "1";
@@ -240,6 +284,9 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.equal(keepsNames(), false);
   assert.equal(keepNames([]), false);
   assert.deepEqual(keptNames(), []);
+  assert.equal(keepsMine(), false);
+  assert.equal(keepMine({ distances: [], runways: [] }), false);
+  assert.deepEqual(keptMine(), { distances: [], runways: [] });
   assert.equal(forgetUser(), false);
   assert.equal(await storeAircraft(file("a", 1)), false);
   assert.deepEqual(await storedAircraft(), []);

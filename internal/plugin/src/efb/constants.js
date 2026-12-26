@@ -38,6 +38,18 @@
   const KEEP_MS = 10000;
   const KEEP_RETRY_MS = 60000;
   const KEEP_TRIES = 10;
+  // A POST there, with the header and what is known of the route's fields
+  // as JSON, is answered with what the aircraft needs to take off and to
+  // land there, and keeps the pilot's own figures, see FieldLooks: asked
+  // for every FIELDS_ASK_MS at most, but for a tap, FIELDS_RETRY_MS after
+  // one without an answer. The fields' METARs are looked up every
+  // FIELD_METAR_MS. The own figures go out OWN_AFTER_MS after the last tap
+  // on them, as SkyDemonConnect writes them into a file.
+  const DISTANCES_URL = "http://127.0.0.1:49080/distances";
+  const FIELDS_ASK_MS = 10000;
+  const FIELDS_RETRY_MS = 60000;
+  const FIELD_METAR_MS = 300000;
+  const OWN_AFTER_MS = 1500;
   // A POST there, with the header and without a body, imports the
   // pilot's latest SimBrief plan into SkyDemon's routes on the PC, as the
   // tray's Import latest SimBrief plan does.

@@ -123,6 +123,7 @@ func TestReadPlacesDamaged(t *testing.T) {
 		"airports\t2026-06-20\nX\tEDKB\t\t50.7\t7.1\t\n",
 		"airports\t2026-06-20\nA\tEDKB\t\t95\t7.1\t\n",
 		"airports\t2026-06-20\nA\tEDKB\t\t50.7\t7.1\thigh\n",
+		"airports\t2026-06-20\nA\tEDKB\t\t50.7\t7.1\t\t\t\n",
 		"airports\t2026-06-20\nA\tEDKB\t\t50.7\t7.1\t\nA\tEDFE\t\t49.9\t8.6\t\n",
 	} {
 		_, err := readPlaces([]byte(text))
@@ -131,6 +132,20 @@ func TestReadPlacesDamaged(t *testing.T) {
 		if !ok || problem.Code != ProblemDamaged {
 			t.Errorf("%q: %v", text, err)
 		}
+	}
+}
+
+// A file a browser has kept from before has no runways: it is read all the
+// same.
+func TestReadPlacesWithoutRunways(t *testing.T) {
+	t.Parallel()
+
+	got, err := readPlaces([]byte("airports\t2026-06-20\nA\tEDFE\t\t49.9\t8.6\t384\n" +
+		"A\tEDKB\t\t50.7\t7.1\t197\t11 800\n"))
+	if err != nil || len(got.All) != 2 ||
+		got.All[0].Runways != "" || *got.All[0].ElevationFt != 384 ||
+		got.All[1].Runways != "11 800" {
+		t.Errorf("%+v, %v", got, err)
 	}
 }
 

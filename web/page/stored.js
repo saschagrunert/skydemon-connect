@@ -11,7 +11,7 @@
 import { h } from "./dom.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { button, dot, link, nb } from "./parts.js";
-import { forgetUser, keepsNames, keptUser } from "./store.js";
+import { forgetUser, keepsMine, keepsNames, keptUser } from "./store.js";
 import { listed } from "./text.js";
 
 /**
@@ -134,6 +134,7 @@ export function storedPart(app) {
 function whatStays({ state: { keeps } }) {
   const all = /** @type {[string, boolean][]} */ ([
     ["your aircraft", keeps],
+    ["your distances and runways", keepsMine()],
     ["the names of waypoints", keepsNames()],
     ["what is open in this tab", true],
   ]);
@@ -142,7 +143,7 @@ function whatStays({ state: { keeps } }) {
   );
   return go
     ? `This browser keeps ${stay}, but ${go} only until you close or reload this page.`
-    : "Your aircraft, the names of waypoints, and what is open in this tab, stay in this browser.";
+    : "Your aircraft, your distances and runways, the names of waypoints, and what is open in this tab, stay in this browser.";
 }
 
 /** @param {App} app */
@@ -150,7 +151,7 @@ const askToForgetAll = (app) =>
   app.sheet("Forget everything", () =>
     question({
       title: "Forget everything?",
-      lead: "The aircraft and names of waypoints kept here, your SimBrief user name and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      lead: "The aircraft, your own distances and runways, the names of waypoints, your SimBrief user name and what is open go from this browser. Your files in SkyDemon stay as they are.",
       yes: "Forget everything",
       nay: "Keep it all",
       act: () => void forgetAll(app),

@@ -7,7 +7,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { session } = require("./world.js");
-const { EDAA, route } = require("./places.js");
+const { EDAA, EDBB, route } = require("./places.js");
 const { along, distanceNm } = require("./sim.js");
 
 // A round trip from EDAA with 100 L of fuel and a pilot of 80 kg planned.
@@ -81,6 +81,98 @@ function circuits(avionics) {
     assert.equal(g1000 ? g1000.loads : efb.sent.length, 1);
   });
 }
+
+/** Has the aircraft weigh kg, as after refuelling. */
+function weighs(pilot, kg) {
+  pilot.did("has the aircraft weigh " + kg + " kg");
+  pilot.set({ "TOTAL WEIGHT": kg * 2.20462262 });
+}
+
+test("the second circuit's takeoff is asked for with the fuel put in since the first, not as it was then", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb } = world;
+    const asked = skyDemonConnect.distances();
+    const from = () => asked[asked.length - 1].from.kg;
+    skyDemon.save(ROUND, { ago: 3600 });
+    weighs(pilot, 910);
+    await pilot.prepare();
+    const circuit = async () => {
+      pilot.startEngine();
+      await pilot.taxiTo(RUNWAY);
+      assert.deepEqual(Array.from(efb.fields().now), [0]);
+      const kg = from();
+      await pilot.takeOff(90);
+      await pilot.flyTo(along(EDAA, 45, 6));
+      await pilot.flyTo(RUNWAY);
+      await pilot.land();
+      weighs(pilot, 890);
+      await pilot.taxiTo(EDAA);
+      await pilot.park();
+      // Down again, the start is still the one flown.
+      assert.equal(from(), kg);
+      await pilot.shutDown(300);
+      return kg;
+    };
+    assert.equal(await circuit(), 910);
+    pilot.set({
+      "FUEL TANK LEFT MAIN QUANTITY": 13.21,
+      "FUEL TANK RIGHT MAIN QUANTITY": 13.21,
+      "FUEL TOTAL QUANTITY": 26.42,
+    });
+    weighs(pilot, 1179);
+    assert.equal(await circuit(), 1179);
+  }));
+
+test("back to where it took off, the landing is on the page once the aircraft is on the last leg within 30 NM", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb } = world;
+    skyDemonConnect.distances();
+    const now = () => Array.from(efb.fields().now);
+    const out = (nm) => along(EDAA, 45, nm);
+    const points = [EDAA, out(40), EDAA].map(({ lat, lon }, i) => ({
+      lat,
+      lon,
+      type: i === 1 ? "ReportingPoint" : "Aerodrome",
+    }));
+    skyDemon.save(route(EDAA, EDAA, { points }), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(out(40));
+    for (const nm of [5, 15, 25, 40]) {
+      await pilot.flyTo(out(nm));
+      assert.deepEqual(now(), [], nm + " NM out");
+    }
+    // Each flown to a mile short of it, see Pilot.flyTo.
+    for (const nm of [35, 31]) {
+      await pilot.flyTo(out(nm));
+      assert.deepEqual(now(), [], nm + " NM back");
+    }
+    for (const nm of [28, 15, 4]) {
+      await pilot.flyTo(out(nm));
+      assert.deepEqual(now(), [1], nm + " NM back");
+    }
+    await pilot.arrive(EDAA);
+    assert.deepEqual(now(), []);
+  }));
+
+test("the next route saved in cruise, the landing of the one flown is still asked for, by what the aircraft weighs", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb } = world;
+    const asked = skyDemonConnect.distances();
+    const last = () => asked[asked.length - 1];
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    weighs(pilot, 1000);
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    const { route: flown, from, to } = last();
+    skyDemon.save(route(EDBB, EDAA));
+    await pilot.flyTo(along(EDAA, 90, 12));
+    weighs(pilot, 900);
+    await pilot.flyTo(along(EDAA, 90, 20));
+    assert.equal(last().route, flown);
+    assert.equal(last().from.kg, from.kg);
+    assert.ok(last().to.kg < to.kg - 50, last().to.kg + ", not " + to.kg);
+    assert.equal(efb.fields().route, flown);
+  }));
 
 test("with a G1000, after circuits from a runway 1.7 NM out, the airport sets up alone as the avionics are on again, and the fuel stays", () =>
   circuits("G1000"));

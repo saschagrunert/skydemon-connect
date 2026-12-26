@@ -173,7 +173,7 @@ browserTest(
 
     await open(page, DA40);
     await page.locator(".nums").waitFor();
-    const notes = page.locator(".notes p");
+    const notes = page.locator(".notes p:not(.strip-line)");
     await notes.nth(1).waitFor();
     assert.equal(await notes.count(), 2);
     await notes.first().getByText("is of type DA40, not C182").waitFor();

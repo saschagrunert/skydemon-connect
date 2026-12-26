@@ -263,3 +263,115 @@ interface SimMETAR {
   lat?: number;
   lon?: number;
 }
+
+// The package distances' words: an operation, a runway's state, how what is
+// needed compares with what is there, and why a runway is the one taken.
+type DistancesOp = "takeoff" | "landing";
+type DistancesState = "dry" | "wet" | "water" | "wetsnow" | "drysnow";
+type DistancesVerdict = "ok" | "tight" | "short" | "none";
+type DistancesWhy = "picked" | "own" | "planned" | "wind" | "longest" | "";
+
+// distances.Own: the pilot's own figures over 50 ft, in metres, 0 for the
+// handbook's.
+interface DistancesOwn {
+  takeoffM: number;
+  landingM: number;
+}
+
+// distances.Wind: a wind, true, by where it is from.
+interface DistancesWind {
+  deg: number;
+  kt: number;
+}
+
+// distances.End: a runway in one direction.
+interface DistancesEnd {
+  name: string;
+  course: number | null;
+  lengthM: number;
+  thresholdM: number;
+  surface: string;
+  upPercent: number | null;
+  own: boolean;
+}
+
+// distances.Field: an airfield for one takeoff or landing, null for what
+// isn't known of it.
+interface DistancesField {
+  op: DistancesOp;
+  kg: number;
+  elevationFt: number | null;
+  qnh: number | null;
+  tempC: number | null;
+  wind: DistancesWind | null;
+  state: DistancesState;
+  ends: DistancesEnd[];
+  pick: string;
+  planned: string;
+  lessM: number;
+}
+
+// routeserver.DistancesAsk: what the EFB app asks /distances with: of the
+// route by its ID, with own to keep first.
+interface DistancesAsk {
+  route: string;
+  own: DistancesOwn | null;
+  from: DistancesField | null;
+  to: DistancesField | null;
+  alternate: DistancesField | null;
+}
+
+// distances.Step: a line of the sum.
+interface DistancesStep {
+  text: string;
+  m: number;
+  total: boolean;
+}
+
+// distances.EndSums: what is needed on a runway in one direction, and what
+// is there.
+interface DistancesEndSums {
+  name: string;
+  own: boolean;
+  surface: string;
+  about: string;
+  lengthM: number;
+  thresholdM: number;
+  availableM: number;
+  headKt: number | null;
+  crossKt: number | null;
+  needM: number;
+  rollM: number;
+  advisedM: number;
+  leftM: number;
+  verdict: DistancesVerdict;
+  reason: string;
+  steps: DistancesStep[] | null;
+}
+
+// distances.Sums: the answer for a field, the runway taken first of its
+// ends.
+interface DistancesSums {
+  why: DistancesWhy;
+  ends: DistancesEndSums[];
+  assumed: string[];
+  by: string;
+  source: string;
+  reason: string;
+}
+
+// distances.Known: what the aircraft's own figures start from.
+interface DistancesKnown {
+  by: string;
+  maxKg: number;
+  book: DistancesOwn;
+  own: DistancesOwn;
+}
+
+// routeserver.DistancesAnswer: /distances' answer.
+interface DistancesAnswer {
+  known: DistancesKnown;
+  from: DistancesSums | null;
+  to: DistancesSums | null;
+  alternate: DistancesSums | null;
+}

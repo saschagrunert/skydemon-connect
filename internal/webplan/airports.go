@@ -14,18 +14,22 @@ import (
 // between them. The first is "airports" and the day of the data, e.g.
 // 2026-12-24. Then each place: its kind, see placeKind, its code, its name,
 // its latitude and longitude in degrees, and its elevation in feet, empty
-// where not known. It is ordered by latitude, the southernmost first, by
-// which a place is found.
+// where not known. Of an airfield its runways follow, with a comma between
+// them, see runwaysOf: none in a file of a page before, which a browser may
+// have kept. It is ordered by latitude, the southernmost first, by which a
+// place is found.
 const (
 	placesHead  = "airports"
 	headFields  = 2
-	placeFields = 6
+	leastFields = 6
+	mostFields  = 7
 	placeKindAt = 0
 	placeCodeAt = 1
 	placeNameAt = 2
 	placeLatAt  = 3
 	placeLonAt  = 4
 	placeElevAt = 5
+	placeRunsAt = 6
 	degreesBits = 64
 )
 
@@ -106,7 +110,7 @@ func byLat(a, b place) int { return cmp.Compare(a.Lat, b.Lat) }
 // placeOf reads a line of a file of airports, and reports whether it is one.
 func placeOf(line string) (place, bool) {
 	fields := strings.Split(line, "\t")
-	if len(fields) != placeFields {
+	if len(fields) < leastFields || len(fields) > mostFields {
 		return place{}, false
 	}
 
@@ -126,6 +130,11 @@ func placeOf(line string) (place, bool) {
 		Lat:         lat,
 		Lon:         lon,
 		ElevationFt: nil,
+		Runways:     "",
+	}
+
+	if len(fields) == mostFields {
+		out.Runways = fields[placeRunsAt]
 	}
 
 	if elev := fields[placeElevAt]; elev != "" {

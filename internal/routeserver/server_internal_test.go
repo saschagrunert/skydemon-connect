@@ -3,7 +3,9 @@ package routeserver
 import (
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -205,4 +207,34 @@ func TestWaitLooks(t *testing.T) {
 			t.Errorf("waited %v for a look that hangs", waited)
 		}
 	})
+}
+
+// SECURITY.md tells of each POST what it does, and which of them have a body.
+func TestPostsInSecurity(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile("../../SECURITY.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(b)
+	_, bodies, _ := strings.Cut(strings.ReplaceAll(text, "\n", " "), "A body, which only ")
+	bodies, _, _ = strings.Cut(bodies, " have,")
+
+	for _, path := range []string{
+		VATSIMPath, SimBriefPath, AircraftPath, MeasuredPath, DistancesPath, ImportPath,
+		AnswerPath, OpenPath, SetupPath, PickPath, AskPluginPath, WeatherPath, WindowPath,
+	} {
+		_, row, found := strings.Cut(text, "\n| `"+path+"` ")
+		row, _, _ = strings.Cut(row, "\n")
+		has := postsBody(
+			httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, http.NoBody),
+		)
+
+		if !found || strings.Contains(row, "| a body: ") != has ||
+			strings.Contains(bodies, "`"+path+"`") != has {
+			t.Errorf("%s, with a body %t: %q, those with one: %s", path, has, row, bodies)
+		}
+	}
 }

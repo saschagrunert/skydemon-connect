@@ -4,7 +4,7 @@
  * shows no aircraft of theirs, nor theirs one of the example's.
  */
 
-/** @import { Listing, NamedPoint, Opened, Problem, Winds } from "../planner.d.ts" */
+/** @import { Listing, Mine, NamedPoint, Opened, Problem, Winds } from "../planner.d.ts" */
 /** @import { FilesOpened, Source } from "./types.d.ts" */
 /** @import { Answer } from "./fetch.js" */
 /** @import { StoredFile, StoredWinds } from "./store.js" */
@@ -15,9 +15,12 @@ import { CallError, Planner, startPlanner } from "./planner.js";
 import {
   filesKeptInTab,
   keepFilesInTab,
+  keepMine,
   keepNames,
   keepWindsInTab,
+  keepsMine,
   keepsNames,
+  keptMine,
   keptNames,
   storedAircraft,
   windsKeptInTab,
@@ -50,6 +53,9 @@ const MOST = 8 * 2 ** 20;
 
 /** How many forecasts there are at most, as the Go part has it: see winds. */
 const FORECASTS = 4;
+
+/** @type {Mine} */
+const NOTHING_OWN = { distances: [], runways: [] };
 
 /** The kinds of files that have names of points, see OpenFile.kind. */
 const BRINGS_NAMES = new Set(["names", "simbrief"]);
@@ -86,6 +92,10 @@ export class Session {
   #winds = /** @type {{ read: Winds, kept: StoredWinds }[]} */ ([]);
   /** The names of points as kept last, null until they are read. */
   #names = /** @type {NamedPoint[] | null} */ (null);
+  /** The pilot's own distances and runways, null until they are read. */
+  #mine = /** @type {Mine | null} */ (null);
+  /** Those tried in the example, which go with the page. */
+  #tried = NOTHING_OWN;
   /** The names the kept aircraft are stored under, by Aircraft.id. */
   #stored = /** @type {Map<string, string>} */ (new Map());
   /** The contents of the example's files, null until they are asked for. */
@@ -174,6 +184,7 @@ export class Session {
       if (wasOwn) {
         // Another tab may have kept more names since, or forgotten all.
         this.#recall(planner);
+        this.#recallMine(planner);
       }
       const before = planner.ask("list", {});
       /** @type {Opened[]} */
@@ -266,6 +277,41 @@ export class Session {
   }
 
   /**
+   * The same for the pilot's own distances and runways.
+   *
+   * @param {Planner} planner
+   */
+  #recallMine(planner) {
+    if (this.#mine === null || keepsMine()) {
+      this.#mine = keptMine();
+    }
+    planner.ask("mine", this.#mine);
+  }
+
+  /** The distances and runways that count, see App.mine. */
+  get mine() {
+    return (this.isExample ? this.#tried : this.#mine) ?? NOTHING_OWN;
+  }
+
+  /**
+   * Changes them, see App.changeMine: on top of what another tab may have
+   * kept since. It says whether the browser keeps them, as far as it is to.
+   *
+   * @param {(mine: Mine) => Mine} change
+   */
+  changeMine(change) {
+    let isKept = true;
+    if (this.isExample) {
+      this.#tried = change(this.#tried);
+    } else {
+      this.#mine = change(keepsMine() ? keptMine() : this.mine);
+      isKept = keepMine(this.#mine);
+    }
+    this.planner?.ask("mine", this.mine);
+    return isKept;
+  }
+
+  /**
    * Notes the content of a file that is open now, and gives that of the
    * version it took the place of, null for none.
    *
@@ -319,6 +365,7 @@ export class Session {
         planner.ask("open", { name: EXAMPLE[i] }, bytes);
       }
       this.#whose = "example";
+      planner.ask("mine", this.mine);
       return planner;
     });
   }
@@ -573,6 +620,7 @@ export class Session {
       const stored = await storedAircraft();
       this.#clear(planner);
       this.#recall(planner);
+      this.#recallMine(planner);
       for (const { name, bytes } of stored) {
         this.#restore(planner, name, bytes);
       }
@@ -609,6 +657,7 @@ export class Session {
     // The example's names of places are its own, and it needs no others.
     planner.ask("airports", {}, NO_AIRPORTS);
     planner.ask("remember", { names: [] });
+    planner.ask("mine", NOTHING_OWN);
     this.#named = false;
     this.#stored.clear();
     if (this.#whose) {

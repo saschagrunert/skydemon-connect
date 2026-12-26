@@ -461,6 +461,8 @@ function saveFile(app, flight, plan) {
     made = app.planner?.make("skydemon", {
       flight: flight.id,
       picks,
+      fields: null,
+      goingOnKg: null,
       air: null,
       now: Date.now(),
     });

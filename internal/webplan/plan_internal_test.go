@@ -529,10 +529,10 @@ func TestPlanFuel(t *testing.T) {
 		takeoffKg int
 		notes     string
 	}{
-		{"usual fuel", noFuel, FuelFromUsual, 148, 120.9, 3, 1112, "fuel!"},
+		{"usual fuel", noFuel, FuelFromUsual, 148, 120.9, 3, 1112, "runway! fuel!"},
 		{
 			"full tanks", slices.Concat(noFuel, []string{`DefaultValue="74.00"`, `DefaultValue="0.00"`}),
-			FuelFromFull, 154, 126.9, 3, 1117, "fuel!",
+			FuelFromFull, 154, 126.9, 3, 1117, "runway! fuel!",
 		},
 		{"no loads", noLoads, FuelFromRoute, 74, 46.9, 2, 965, "fuel!"},
 		{
@@ -640,8 +640,9 @@ func TestPlanFuelNotKnown(t *testing.T) {
 		t.Errorf("%+v, %+v, planned %+v", got.Fuel, got.Weight, got.Planned)
 	}
 
-	if codes(got.Notes) != "fuel!" ||
-		!strings.Contains(got.Notes[0].Text, "what is left isn't known") {
+	// Of a weight that isn't known the maximum counts on the runways.
+	if codes(got.Notes) != "runway! fuel!" ||
+		!strings.Contains(got.Notes[1].Text, "what is left isn't known") {
 		t.Errorf("%+v", got.Notes)
 	}
 
@@ -717,7 +718,7 @@ func TestNotesOf(t *testing.T) {
 				`FuelBurn="13.8`, `FuelBurn="0.0`, `FuelBurn="16.7`, `FuelBurn="0.0`,
 				`FuelBurn="19.7`, `FuelBurn="0.0`,
 			},
-			4500, false, "", "",
+			4500, false, "runway!", "EDKB and EDFE are tight.",
 		},
 	} {
 		got := planOf(t, openedPlanner(t, opening{Name: exampleFile, With: tc.with}), 0, Picks{})

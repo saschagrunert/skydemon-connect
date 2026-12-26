@@ -14,8 +14,9 @@ import (
 )
 
 // What to ask Open-Meteo for: the wind near all routes of a flight and the
-// ways on to their alternates, and those of the others of its trip, so that
-// nothing picked needs another request.
+// ways on to their alternates, and those of the others of its trip, and the
+// air at the ground of all these airfields, so that nothing picked needs
+// another request.
 const (
 	windsHost = "https://api.open-meteo.com/v1/forecast?"
 	// hourLayout is an hour in a request, always in UTC, and a whole one.
@@ -82,7 +83,8 @@ func (r *request) url() string {
 		lats[i], lons[i] = degreesText(lat), degreesText(lon)
 	}
 
-	values := make([]string, 0, 3*len(r.Levels)) //nolint:mnd // see below
+	// Before the levels, as requestOf reads the highest of these behind all.
+	values := groundValues()
 
 	for _, value := range []string{windSpeed, windDirection, levelHeight} {
 		for _, hPa := range r.Levels {
@@ -170,16 +172,41 @@ func (f *flight) area() *area {
 	return out
 }
 
-// asks is the area to ask for: f's, and with onward the ways from its routes
-// on to their alternates too, each flown after its route. A forecast without
-// these does for f all the same, see winds.covers: they are in still air then.
-func (f *flight) asks(onward bool) *area {
+// extent is how much is asked for beside the ways of the flights: each one
+// has the one before, too.
+type extent int
+
+const (
+	// alongWay is nothing else, alsoFields the air at their airfields, and
+	// alsoOnward the ways on to their alternates.
+	alongWay extent = iota
+	alsoFields
+	alsoOnward
+)
+
+// asks is the area to ask for: f's, and the corners of its airfields, whose
+// air is another matter than that of the way, and the ways from its routes on
+// to their alternates, each flown after its route. A forecast without these
+// does for f all the same, see winds.covers: they are in still air then, and
+// the air at the ground isn't known.
+func (f *flight) asks(much extent) *area {
 	out := f.area()
+	if much == alongWay {
+		return out
+	}
 
 	for _, r := range f.Routes {
-		// Of SimBrief's plans no alternate is counted, see sums.need.
+		out.Corners = append(out.Corners, cornerAt(r.start()), cornerAt(r.end()))
+
 		way := r.diversion()
-		if !onward || way == nil || r.File.SimBrief != nil {
+		if much < alsoOnward || way == nil {
+			continue
+		}
+
+		out.Corners = append(out.Corners, cornerAt(way.end()))
+
+		// Of SimBrief's plans the way there isn't counted, see sums.need.
+		if r.File.SimBrief != nil {
 			continue
 		}
 
@@ -283,11 +310,11 @@ func (p *Planner) windsRequest(arg WindsRequestArg) (WindsRequest, error) {
 	shown := slices.IndexFunc(all, func(g going) bool { return g.Flight == f })
 	out := WindsRequest{}
 
-	// Without the ways to the alternates it may do, or without the others of
-	// its trip.
+	// Without the ways to the alternates it may do, or without the air at the
+	// airfields too, or without the others of its trip.
 	for _, flights := range [][]going{all, all[shown : shown+1]} {
-		for _, onward := range []bool{true, false} {
-			out = p.asking(flights, onward, now)
+		for much := alsoOnward; much >= alongWay; much-- {
+			out = p.asking(flights, much, now)
 			if out.Why == nil {
 				return out, nil
 			}
@@ -297,9 +324,8 @@ func (p *Planner) windsRequest(arg WindsRequestArg) (WindsRequest, error) {
 	return out, nil
 }
 
-// asking is what to ask for of flights at the time now, with onward also for
-// the ways to their alternates.
-func (p *Planner) asking(all []going, onward bool, now time.Time) WindsRequest {
+// asking is what to ask for of flights at the time now, and how much of it.
+func (p *Planner) asking(all []going, much extent, now time.Time) WindsRequest {
 	out := WindsRequest{Departures: map[string]int64{}, URL: nil, Why: nil, Places: 0, Have: nil}
 
 	var corners []corner
@@ -312,7 +338,7 @@ func (p *Planner) asking(all []going, onward bool, now time.Time) WindsRequest {
 			out.Why = new(WindsAhead)
 		}
 
-		a := one.Flight.asks(onward)
+		a := one.Flight.asks(much)
 		corners, least = append(corners, a.Corners...), min(least, a.pressure())
 		end := one.Off.Add(behind + a.longest())
 

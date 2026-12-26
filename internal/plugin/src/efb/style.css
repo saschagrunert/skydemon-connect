@@ -333,6 +333,141 @@
   margin-right: 0;
 }
 
+/* The route's fields, see fieldsHtml, a line between them. The line above the
+   runway, the runway and what is needed of it are tapped as one, so the line
+   needs no height of its own. */
+.skydemon-connect .sdc-field {
+  padding-bottom: 14px;
+}
+.skydemon-connect .sdc-field + .sdc-field {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.skydemon-connect .sdc-field .sdc-fold {
+  padding: 0 0 8px;
+}
+.skydemon-connect .sdc-field .sdc-wind {
+  flex: none;
+}
+.skydemon-connect .sdc-field .sdc-to {
+  font-size: 1.2857em;
+  line-height: 1.2em;
+  font-weight: bold;
+}
+
+/* A runway, see runwayHtml, its near end at the left, as wide as the row but
+   where more is needed or advised than there is: what is needed lies on it,
+   and past its end in the colours of a warning. */
+.skydemon-connect .sdc-rwy {
+  position: relative;
+  height: 44px;
+  margin-bottom: 8px;
+}
+.skydemon-connect .sdc-rwy > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+}
+.skydemon-connect .sdc-rwy .sdc-strip {
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: #3a404c;
+}
+.skydemon-connect .sdc-strip.sdc-soft {
+  background: #37482f;
+}
+.skydemon-connect .sdc-strip.sdc-unknown {
+  border: 2px dashed var(--outline);
+  background: none;
+}
+.skydemon-connect .sdc-strip > div {
+  margin: 20px 19px 0 72px;
+  border-top: 4px dashed rgba(255, 255, 255, 0.35);
+}
+.skydemon-connect .sdc-strip.sdc-unknown > div {
+  margin-top: 18px;
+}
+.skydemon-connect .sdc-needs {
+  display: flex;
+  width: 100%;
+}
+.skydemon-connect .sdc-needs > div {
+  flex: none;
+  background: var(--sky);
+}
+.skydemon-connect .sdc-needs > .sdc-past {
+  background: var(--amber);
+}
+.skydemon-connect .sdc-needs > .sdc-past.sdc-need {
+  background: #ff6060;
+}
+.skydemon-connect .sdc-needs > .sdc-air {
+  opacity: 0.6;
+}
+.skydemon-connect .sdc-needs > .sdc-spare {
+  opacity: 0.25;
+}
+.skydemon-connect .sdc-needs > .sdc-spare.sdc-past {
+  opacity: 0.7;
+}
+/* Its far end, over what is needed. */
+.skydemon-connect .sdc-rwy .sdc-edge {
+  box-sizing: border-box;
+  border-right: 5px solid white;
+}
+.skydemon-connect .sdc-rwy .sdc-number {
+  left: 12px;
+  line-height: 44px;
+  font-weight: bold;
+  text-shadow: 0 1px 3px black;
+}
+.skydemon-connect .sdc-sum {
+  display: flex;
+  align-items: baseline;
+}
+.skydemon-connect .sdc-sum .sdc-value {
+  color: white;
+}
+.skydemon-connect .sdc-sum .sdc-rest {
+  flex: none;
+  margin-left: 16px;
+  font-weight: bold;
+}
+
+/* What can be picked of a field, below what it is, then how its figure comes
+   about, its text to wrap. */
+.skydemon-connect .sdc-pick {
+  padding-top: 14px;
+}
+.skydemon-connect .sdc-pick > .sdc-label {
+  margin-bottom: 6px;
+}
+.skydemon-connect .sdc-pick .sdc-button,
+.skydemon-connect .sdc-book .sdc-button {
+  flex: 0 1 auto;
+}
+.skydemon-connect .sdc-here {
+  align-self: center;
+  margin: 0 12px 12px 0;
+  font-weight: bold;
+}
+.skydemon-connect .sdc-made {
+  margin: 4px 0 8px;
+}
+.skydemon-connect .sdc-table.sdc-made td:first-child {
+  width: 80%;
+  white-space: normal;
+}
+/* A figure of the pilot's own with its four steps, in a row at 530 px. */
+.skydemon-connect .sdc-list > .sdc-pick .sdc-button {
+  padding-right: 14px;
+  padding-left: 14px;
+}
+.skydemon-connect .sdc-book {
+  margin-top: 12px;
+}
+
 /* Not set yet: what will be. */
 .skydemon-connect .sdc-coming .sdc-value {
   color: var(--dim);

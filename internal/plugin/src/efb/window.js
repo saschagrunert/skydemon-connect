@@ -99,6 +99,14 @@
       { tap: (s) => s.openInSkyDemon(), seen: (s) => s.canOpen.get() },
     ],
     [
+      "pickField",
+      {
+        tap: (s, of) => s.pickField(of),
+        seen: (s) => s.fieldLooks.seen(),
+        offers: (s, of) => s.fieldLooks.offers(of),
+      },
+    ],
+    [
       "pickFileRoute",
       {
         tap: (s, of) => s.pickFileRoute(Number(of)),

@@ -348,8 +348,8 @@ browserTest(
       assert.match(
         await textOf(page.locator(".limits")),
         !rows
-          ? /Not checked: balance, terrain, airspace\./
-          : /Not checked: terrain, airspace\./,
+          ? /Not checked: balance, (runways, )?terrain, airspace\./
+          : /Not checked: (runways, )?terrain, airspace\./,
         name,
       );
     }
@@ -377,8 +377,13 @@ browserTest(
         .evaluateAll((all) => all.map((dot) => dot.className));
       const own = name === "later" ? ["dot open"] : [];
       assert.deepEqual(dots, isFine ? own : ["dot amber"], name);
+      // Under a note, e.g. of a runway that is tight for so much.
+      const [noted = 0] = await page
+        .locator(".notes")
+        .evaluateAll((all) => all.map((one) => one.offsetHeight));
       const { y, height } = await line.boundingBox();
-      assert.ok(y + height < 300, `${name}: ${y} px down`);
+      assert.ok(y + height - noted < 300, `${name}: ${y} px down`);
+      assert.ok(y + height < 400, `${name}: ${y} px down, under a note`);
     }
   },
 );
@@ -649,7 +654,10 @@ browserTest(
       /Not checked: balance of D-EYYY, terrain, airspace\./,
     );
     await row(page, "D-EYYY").click();
-    assert.match(await limits(), /Not checked: balance, terrain, airspace\./);
+    assert.match(
+      await limits(),
+      /Not checked: balance, runways, terrain, airspace\./,
+    );
     assert.match(await answers(page), /balance not checked$/);
   },
 );

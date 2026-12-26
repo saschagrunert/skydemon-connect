@@ -1,0 +1,283 @@
+package webplan
+
+import (
+	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+)
+
+// The takeoff and the landing of a flight as picked: internal/distances works
+// them out, of what is known here of its airfields, its weights and its air.
+
+const (
+	// yours is the one end of the pilot's own runway without a number.
+	yours = "yours"
+	// The least and the most length of an own runway, in metres.
+	myMinM = 50
+	myMaxM = 5000
+	// heavierText is said of a weight without refuelling, as the flight's own
+	// file has less fuel.
+	heavierText = "heavier without refuelling, %s kg at takeoff counted"
+)
+
+// takeMine answers mine: what isn't valid is left out, as one kept by another
+// version of the page mustn't stop it.
+func (p *Planner) takeMine(mine Mine) (None, error) {
+	mine.Distances = slices.DeleteFunc(mine.Distances, func(o distances.OwnOf) bool {
+		return o.Name+o.Registration == "" ||
+			!(distances.Own{TakeoffM: o.TakeoffM, LandingM: o.LandingM}).Valid()
+	})
+
+	valid := make([]MyRunway, 0, len(mine.Runways))
+
+	for _, one := range mine.Runways {
+		number, side, ok := runwayNumber(strings.ToUpper(one.Name))
+
+		switch {
+		case one.Name == "":
+		case ok:
+			one.Name = runwayName(number, side)
+		default:
+			continue
+		}
+
+		if one.Code != "" && one.LengthM >= myMinM && one.LengthM <= myMaxM &&
+			slices.Contains([]distances.Surface{
+				distances.Paved, distances.Grass, distances.Unknown,
+			}, one.Surface) {
+			valid = append(valid, one)
+		}
+	}
+
+	mine.Runways = valid
+	p.mine = mine
+
+	return None{}, nil
+}
+
+// UnmarshalJSON reads m, but for the entries that aren't of their type, for
+// the same reason as takeMine.
+func (m *Mine) UnmarshalJSON(data []byte) error {
+	var all struct {
+		Distances []jsontext.Value `json:"distances"`
+		Runways   []jsontext.Value `json:"runways"`
+	}
+
+	err := json.Unmarshal(data, &all, json.RejectUnknownMembers(true))
+	if err != nil {
+		return fmt.Errorf("mine: %w", err)
+	}
+
+	m.Distances = readable[distances.OwnOf](all.Distances)
+	m.Runways = readable[MyRunway](all.Runways)
+
+	return nil
+}
+
+// readable are those of all that are a T.
+func readable[T any](all []jsontext.Value) []T {
+	var out []T
+
+	for _, one := range all {
+		var read T
+		if json.Unmarshal(one, &read) == nil {
+			out = append(out, read)
+		}
+	}
+
+	return out
+}
+
+// figuresOf are the figures of the aircraft picked, also of one that isn't
+// here but that the route names, as the pilot may have typed in some.
+func (p *Planner) figuresOf(picked *pick) *distances.Figures {
+	craft, own := distances.Aircraft{}, distances.Own{}
+	head := picked.Route.Head.Aircraft
+	name, registration := head.Name, head.Registration
+	craft.Name = name
+
+	if c := picked.Craft; c != nil {
+		name, registration = c.Head.Name, c.Head.Registration
+		craft = distances.Aircraft{
+			Type: simbrief.TypeOf(c.Plane), Name: name,
+			MaxKg: c.Plane.MaxKg, FuelKgPerL: c.Plane.FuelKgPerL,
+		}
+	}
+
+	for _, one := range p.mine.Distances {
+		if one.Is(name, registration) {
+			own = distances.Own{TakeoffM: one.TakeoffM, LandingM: one.LandingM}
+
+			break
+		}
+	}
+
+	return distances.For(craft, own)
+}
+
+// fieldsOf are the takeoff of s and its landings, at the destination and at
+// the alternate, where it has one, with what is picked for them. goingOnKg is
+// the takeoff's weight without refuelling, for a flight later in a trip: it
+// counts where it is more, as nobody knows here whether the pilot refuels.
+func (p *Planner) fieldsOf(
+	s *sums, want *FieldPicks, goingOnKg *int, figures *distances.Figures,
+) []PlanField {
+	if want == nil {
+		want = &FieldPicks{}
+	}
+
+	picked := s.Pick
+	takeoffKg, landingKg, more := 0, 0, 0
+	air := s.groundAir()
+
+	if s.Weight != nil {
+		if goingOnKg != nil {
+			more = max(*goingOnKg-s.Weight.TakeoffKg, 0)
+		}
+
+		takeoffKg = s.Weight.TakeoffKg + more
+		if s.Weight.LandingKg != nil {
+			landingKg = *s.Weight.LandingKg + more
+		}
+	}
+
+	var planned simbrief.Procedures
+	if plan := picked.Route.File.SimBrief; plan != nil {
+		planned = plan.Procedures
+	}
+
+	from, dest := &picked.Flight.Head.From, &picked.Flight.Head.To
+	out := []PlanField{
+		p.fieldOf(RoleFrom, from, want.From, planned.Runway, takeoffKg, air.From, figures),
+		p.fieldOf(RoleTo, dest, want.To, planned.ArrivalRunway, landingKg, air.To, figures),
+	}
+
+	// The landing's weight is on the safe side for it.
+	if alternate := picked.Route.Head.Alternate; alternate != nil {
+		out = append(out,
+			p.fieldOf(RoleAlternate, alternate, want.Alternate, "", landingKg, air.Alternate,
+				figures))
+	}
+
+	if more > 0 {
+		sayHeavier(out, takeoffKg)
+	}
+
+	return out
+}
+
+// sayHeavier says at each field with a figure that so many kg at takeoff are
+// counted, more than the flight's own file has.
+func sayHeavier(fields []PlanField, takeoffKg int) {
+	for i := range fields {
+		if sums := &fields[i].Sums; sums.By != "" && len(sums.Ends) > 0 {
+			sums.Assumed = append(sums.Assumed,
+				fmt.Sprintf(heavierText, prose.Thousands(takeoffKg)))
+		}
+	}
+}
+
+// fieldOf is the takeoff or the landing at a field: planned is SimBrief's
+// runway, "" for none, weight 0 one that isn't known, and air nil for none.
+func (p *Planner) fieldOf(
+	role FieldRole, field *Airfield, want *FieldPick, planned string, weight int,
+	air *airfieldAir, figures *distances.Figures,
+) PlanField {
+	if want == nil {
+		want = &FieldPick{}
+	}
+
+	if number, side, ok := runwayNumber(planned); ok {
+		planned = runwayName(number, side)
+	}
+
+	out := PlanField{Role: role, Airfield: *field, Code: "", TempC: nil, Hint: "", Dry: false}
+	if field.Coded {
+		out.Code = field.ID
+	}
+
+	ask := &distances.Field{
+		Op: distances.Landing, Kg: float64(weight), State: cmp.Or(distances.State(want.State),
+			distances.Dry), Ends: p.endsOf(field), Pick: want.End, Planned: planned,
+	}
+	if role == RoleFrom {
+		ask.Op = distances.Takeoff
+	}
+
+	if ft := field.ElevationFt; ft != nil {
+		ask.ElevationFt = new(float64(*ft))
+	}
+
+	if air != nil {
+		ask.TempC, ask.QNH, ask.Wind = air.tempAt(field.ElevationFt), air.QNH, air.Wind
+		out.Hint = air.hint(ask.TempC)
+	}
+
+	if ask.TempC != nil {
+		out.TempC = new(whole(*ask.TempC))
+	}
+
+	out.Sums = figures.Sums(ask)
+	out.Dry = slices.Contains(out.Sums.Assumed, distances.WetNotCounted)
+
+	return out
+}
+
+// endsOf are the runways of a field, each in both directions, with the
+// pilot's own one in the place of that of its number.
+func (p *Planner) endsOf(field *Airfield) []distances.End {
+	ends := runwaysOf(field.Runways)
+
+	i := slices.IndexFunc(p.mine.Runways, func(r MyRunway) bool {
+		return field.Coded && r.Code == field.ID
+	})
+	if i < 0 {
+		return ends
+	}
+
+	own := p.mine.Runways[i].ends()
+
+	// The direction, the slope and the displaced threshold stay, as the pilot
+	// has typed in none: the length is then all of the runway, and a landing
+	// never gets more of it than what is past the threshold.
+	for i := range own {
+		same := slices.IndexFunc(ends, func(e distances.End) bool { return e.Name == own[i].Name })
+		if same >= 0 {
+			own[i].UpPercent, own[i].ThresholdM = ends[same].UpPercent, ends[same].ThresholdM
+			if ends[same].Course != nil {
+				own[i].Course = ends[same].Course
+			}
+
+			ends = slices.Delete(ends, same, same+1)
+		}
+	}
+
+	return append(own, ends...)
+}
+
+// ends are r's, the one of its number first.
+func (r *MyRunway) ends() []distances.End {
+	end := distances.End{
+		Name: yours, Course: nil, LengthM: float64(r.LengthM), ThresholdM: 0,
+		Surface: r.Surface, UpPercent: nil, Own: true,
+	}
+
+	number, side, ok := runwayNumber(r.Name)
+	if !ok {
+		return []distances.End{end}
+	}
+
+	other := end
+	end.Name, end.Course = runwayName(number, side), new(float64(number*tenDegrees))
+	number, side = otherEnd(number, side)
+	other.Name, other.Course = runwayName(number, side), new(float64(number*tenDegrees))
+
+	return []distances.End{end, other}
+}

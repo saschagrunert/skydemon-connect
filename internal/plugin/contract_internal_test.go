@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -144,6 +145,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			header("BEING_CREATED", routeserver.ErrBeingCreated.Error()),
 			header("JUST_CREATED", routeserver.ErrJustCreated.Error()),
 			base + routeserver.MeasuredPath + `"`,
+			base + routeserver.DistancesPath + `"`,
 			"const MAX_LEVELS = " + strconv.Itoa(aircraft.MaxLevels) + ";",
 			"const LEVEL_APART_FT = " + strconv.Itoa(aircraft.LevelApartFt) + ";",
 			base + routeserver.ImportPath + `"`,
@@ -912,6 +914,16 @@ func TestServerTypes(t *testing.T) {
 		"ServerFIS":         reflect.TypeFor[routeserver.FISAnswer](),
 		"WeatherPost":       reflect.TypeFor[weatherpost.Post](),
 		"SimMETAR":          reflect.TypeFor[weatherpost.PostedMETAR](),
+		"DistancesOwn":      reflect.TypeFor[distances.Own](),
+		"DistancesWind":     reflect.TypeFor[distances.Wind](),
+		"DistancesEnd":      reflect.TypeFor[distances.End](),
+		"DistancesField":    reflect.TypeFor[distances.Field](),
+		"DistancesAsk":      reflect.TypeFor[routeserver.DistancesAsk](),
+		"DistancesStep":     reflect.TypeFor[distances.Step](),
+		"DistancesEndSums":  reflect.TypeFor[distances.EndSums](),
+		"DistancesSums":     reflect.TypeFor[distances.Sums](),
+		"DistancesKnown":    reflect.TypeFor[distances.Known](),
+		"DistancesAnswer":   reflect.TypeFor[routeserver.DistancesAnswer](),
 	}
 
 	interfaceRE := regexp.MustCompile(`(?s)\ninterface (\w+) \{\n(.*?)\n\}`)

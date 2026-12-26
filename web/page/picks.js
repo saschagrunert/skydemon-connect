@@ -5,15 +5,20 @@
 /**
  * @import {
  *   Aircraft,
+ *   Airfield,
+ *   FieldPick,
+ *   FieldPicks,
  *   Flight,
  *   Listing,
  *   PartialPicks,
  *   Plan,
+ *   PlanField,
  *   Question,
  *   Trip,
+ *   TripTotals,
  * } from "../planner.d.ts"
  */
-/** @import { App, State } from "./types.d.ts" */
+/** @import { App, FlightState, State } from "./types.d.ts" */
 
 import { isBlown } from "../draw/scene.js";
 import { QUESTIONS } from "./planner.js";
@@ -115,6 +120,74 @@ export function unpick(app, flight) {
     }
   }
   did.picks = {};
+}
+
+/**
+ * What is picked for the airfields of a flight, as the Go part takes it:
+ * without what was picked for one that isn't its any more.
+ *
+ * @param {Flight} flight
+ * @param {FlightState} did
+ * @returns {FieldPicks}
+ */
+function fieldPicks({ from, to, routes, planned }, { picks, fields }) {
+  const id = picks.route ?? planned.route;
+  const route = routes.find((one) => one.id === id) ?? routes[0];
+  /**
+   * @param {PlanField["role"]} role
+   * @param {Airfield | null} airfield
+   * @returns {FieldPick | null}
+   */
+  const pickOf = (role, airfield) => {
+    const { at, end = "", state = "" } = fields[role] ?? {};
+    return airfield && at === airfield.id ? { end, state } : null;
+  };
+  return {
+    from: pickOf("from", from),
+    to: pickOf("to", to),
+    alternate: pickOf("alternate", route.alternate),
+  };
+}
+
+/**
+ * A flight of a trip that goes on with what the one before it left, by the
+ * route it is flown by, null for any other. A file may fly the same way
+ * twice, by two routes.
+ *
+ * @param {TripTotals | null} totals its trip's
+ * @param {string} flight Flight.id
+ * @param {string} route Route.id
+ */
+export const laterIn = (totals, flight, route) =>
+  totals?.flights.find(
+    (each) =>
+      each.flight === flight &&
+      each.after !== null &&
+      each.picks.route === route,
+  ) ?? null;
+
+/**
+ * All figures of a flight as picked, in the wind it is counted in, those of
+ * its runways also with what it weighs without refuelling.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {TripTotals | null} totals its trip's
+ */
+export function planOf(app, flight, totals) {
+  if (!app.planner) {
+    throw new Error("no planner yet");
+  }
+  const did = app.flightState(flight.id);
+  const { route = flight.planned.route } = did.picks;
+  return app.planner.ask("plan", {
+    flight: flight.id,
+    picks: did.picks,
+    fields: fieldPicks(flight, did),
+    goingOnKg: laterIn(totals, flight.id, route)?.takeoffKg ?? null,
+    air: did.air,
+    now: Date.now(),
+  });
 }
 
 /**

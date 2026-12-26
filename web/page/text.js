@@ -298,7 +298,8 @@ export function valueText(value) {
 export const shortOf = ({ left }, unit) => `${fuel(-(left ?? 0), unit)} short`;
 
 /** A space between a figure and its unit. */
-const BEFORE_UNIT = /(\d) (?=(?:ft|kg|lb|L|gal|imp gal|NM|kt|mm|min|h)\b)/g;
+const BEFORE_UNIT =
+  /(\d) (?=(?:ft|kg|lb|L|gal|imp gal|NM|kt|mm|min|h|m|°C)\b)/g;
 
 /**
  * A text whose figures stay on a line with their units, as one of the Go

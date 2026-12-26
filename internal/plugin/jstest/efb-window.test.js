@@ -214,6 +214,34 @@ test("window: what a set-up will set goes as text, and is escaped in the page", 
   }
 });
 
+/** What a page shows of the takeoff at a field of a runway, 11-29. */
+function fieldsShown() {
+  const end = (name) => ({
+    name,
+    about: "asphalt",
+    surface: "asphalt",
+    lengthM: 800,
+    availableM: 800,
+    headKt: null,
+    crossKt: null,
+    verdict: "none",
+    reason: "",
+  });
+  const sums = { why: "", by: "", source: "", reason: "" };
+  const ends = [end("29"), end("11")];
+  const row = { name: "EDAA", op: "takeoff", state: "dry", why: "", note: "" };
+  const none = { takeoffM: 0, landingM: 0 };
+  return {
+    route: "r",
+    rows: [Object.assign(row, { sums: Object.assign(sums, { ends }) })],
+    now: [0],
+    known: { by: "", maxKg: 0, book: none, own: none },
+    own: null,
+    named: true,
+    said: "",
+  };
+}
+
 /**
  * The app's page and its window's, of a flight that offers each tap there
  * is: { sender, there, sent, did, tap, act }. sent are the taps the window
@@ -244,6 +272,7 @@ function tapping() {
   sender.canLoad.set(true);
   sender.importQuestion.set("q1");
   sender.canOpen.set(true);
+  sender.fields.set(fieldsShown());
 
   const did = [];
   const { view } = scope.SkyDemonConnect.inWindow(
@@ -308,6 +337,18 @@ const TAPS = {
   openInSkyDemon: {
     clicks: [["open"]],
     changes: [(s) => s.canOpen.set(false)],
+  },
+  pickField: {
+    clicks: [
+      ["fieldsCard", "data-field", "0 rwy 11"],
+      ["fieldsCard", "data-field", "0 less 50"],
+      ["fieldNow", "data-field", "0 is wet"],
+      ["fieldsCard", "data-field", "own takeoff 10"],
+    ],
+    changes: [
+      (s) => (s.fieldLooks.picks[0].pick = "11"),
+      (s) => (s.fieldLooks.picks[0].state = "wet"),
+    ],
   },
   pickFileRoute: {
     clicks: [["fileRoutes", "data-route", "2"]],
@@ -440,6 +481,9 @@ test("window: a tap the page doesn't have does nothing", () => {
     ["tune", "com 118.700"],
     ["tune", ""],
     ["tune", "K:TOGGLE"],
+    ["pickField", "0 rwy 07"],
+    ["pickField", "1 is wet"],
+    ["pickField", "0 less 5000"],
     ["pickFileRoute", "3"],
     ["answerSimBrief", "1"],
   ]) {

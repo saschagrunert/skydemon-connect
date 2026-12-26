@@ -1,14 +1,14 @@
 // Command genairports makes the file of airports the planner's page reads,
-// see internal/webplan's airports.go, of OurAirports' airports.csv and
-// navaids.csv, which are in the public domain, from
+// see internal/webplan's airports.go, of OurAirports' airports.csv,
+// navaids.csv and runways.csv, which are in the public domain, from
 // github.com/davidmegginson/ourairports-data:
 //
-//	genairports <airports.csv> <navaids.csv> <airports.txt>
+//	genairports <airports.csv> <navaids.csv> <runways.csv> <airports.txt>
 //
 // SkyDemon's files name none of a route's points, only where they are and
 // whether one is an airfield or a radio aid. Of each airfield in use it
-// keeps the code, the name, the position and the elevation, of each radio
-// aid the first three. An airfield without a code is left out, as there is
+// keeps the code, the name, the position, the elevation and the runways, see
+// runways.go, of each radio aid the first three. An airfield without a code is left out, as there is
 // nothing to show it by, and so are balloons' and, of the heliports and the
 // water aerodromes, those without an ICAO code: there are more hospital
 // roofs than airfields. Of two in one place, the bigger one stays. Lines
@@ -37,8 +37,8 @@ import (
 )
 
 const (
-	// args is the program's name, the two lists and the file.
-	args      = 4
+	// args is the program's name, the three lists and the file.
+	args      = 5
 	exitUsage = 2
 	// maxList is far more than either list has: airports.csv is 13 MB.
 	maxList = 64 << 20
@@ -55,12 +55,14 @@ var (
 func main() {
 	if len(os.Args) != args {
 		_, _ = fmt.Fprintln(os.Stderr,
-			"usage: genairports <airports.csv> <navaids.csv> <airports.txt>")
+			"usage: genairports <airports.csv> <navaids.csv> <runways.csv> <airports.txt>")
 
 		os.Exit(exitUsage)
 	}
 
-	made, err := run(os.Args[1], os.Args[2], os.Args[3], time.Now().UTC())
+	made, err := run(&lists{
+		Airports: os.Args[1], Navaids: os.Args[2], Runways: os.Args[3],
+	}, os.Args[4], time.Now().UTC())
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genairports:", err)
 
@@ -70,21 +72,34 @@ func main() {
 	_, _ = fmt.Fprintln(os.Stdout, made)
 }
 
-// run writes out of the two lists, downloaded on the day, whole or not at
-// all, and returns what to tell of it.
-func run(airports, navaids, out string, day time.Time) (string, error) {
-	fields, err := read(airports, airfieldOf)
+// lists are the paths of OurAirports'.
+type lists struct{ Airports, Navaids, Runways string }
+
+// run writes out of the lists, downloaded on the day, whole or not at all,
+// and returns what to tell of it.
+func run(from *lists, out string, day time.Time) (string, error) {
+	columns := []string{"ident", "name", "type", "latitude_deg", "longitude_deg"}
+
+	fields, err := read(from.Airports, columns, airfieldOf)
 	if err != nil {
 		return "", err
 	}
 
-	aids, err := read(navaids, radioAidOf)
+	aids, err := read(from.Navaids, columns, radioAidOf)
 	if err != nil {
 		return "", err
 	}
 
-	kept := slices.Concat(withoutTwins(fields.places), aids.places)
-	twins := len(fields.places) + len(aids.places) - len(kept)
+	runways, err := read(from.Runways, runwayColumns(), runwayOf)
+	if err != nil {
+		return "", err
+	}
+
+	withRunways(fields.kept, runways.kept)
+	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
+
+	kept := slices.Concat(withoutTwins(fields.kept), aids.kept)
+	twins := len(fields.kept) + len(aids.kept) - len(kept)
 
 	var b bytes.Buffer
 
@@ -105,9 +120,10 @@ func run(airports, navaids, out string, day time.Time) (string, error) {
 	}
 
 	return fmt.Sprintf("genairports: %d airfields and %d radio aids of %s, %d lines left out; "+
-		"airports.csv SHA-256 %x, navaids.csv SHA-256 %x", len(kept)-len(aids.places),
-		len(aids.places), day.Format(time.DateOnly), fields.skipped+aids.skipped+twins,
-		fields.sum, aids.sum), nil
+		"%d runways, %d left out; airports.csv SHA-256 %x, navaids.csv SHA-256 %x, "+
+		"runways.csv SHA-256 %x", len(kept)-len(aids.kept), len(aids.kept),
+		day.Format(time.DateOnly), fields.skipped+aids.skipped+twins, len(runways.kept),
+		runways.skipped, fields.sum, aids.sum, runways.sum), nil
 }
 
 // place is a line of the file.
@@ -118,6 +134,9 @@ type place struct {
 	lat, lon         float64
 	// elevation is in feet, "" where not known, or not needed.
 	elevation string
+	// ident is what OurAirports' other lists call an airfield, and runways
+	// are its, "" for none.
+	ident, runways string
 	// rank is how much of an airfield it is, see withoutTwins.
 	rank int
 }
@@ -125,16 +144,19 @@ type place struct {
 // line is p as the file has it.
 func (p *place) line() string {
 	degrees := func(v float64) string { return strconv.FormatFloat(v, 'f', decimals, 64) }
+	fields := []string{p.kind, p.code, p.name, degrees(p.lat), degrees(p.lon), p.elevation}
 
-	return strings.Join([]string{
-		p.kind, p.code, p.name, degrees(p.lat), degrees(p.lon), p.elevation,
-	}, "\t")
+	if p.runways != "" {
+		fields = append(fields, p.runways)
+	}
+
+	return strings.Join(fields, "\t")
 }
 
-// list is a list as read: the places kept, by their latitude, and how many
-// lines were left out.
-type list struct {
-	places  []place
+// list is a list as read: what is kept of its lines, and how many were left
+// out.
+type list[T any] struct {
+	kept    []T
 	skipped int
 	sum     [sha256.Size]byte
 }
@@ -142,9 +164,9 @@ type list struct {
 // row is a line of a list: its value of a column.
 type row func(column string) string
 
-// read reads the list at path, of which parse makes a place of a line, or
-// leaves it out.
-func read(path string, parse func(r row) (place, bool)) (*list, error) {
+// read reads the list at path, which has at least these columns, and of which
+// parse makes something of a line, or leaves it out.
+func read[T any](path string, columns []string, parse func(r row) (T, bool)) (*list[T], error) {
 	data, err := fileio.ReadFileAtMost(path, maxList)
 	if err != nil {
 		return nil, fmt.Errorf("read: %w", err)
@@ -157,30 +179,28 @@ func read(path string, parse func(r row) (place, bool)) (*list, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
-	for _, column := range []string{"ident", "name", "type", "latitude_deg", "longitude_deg"} {
+	for _, column := range columns {
 		if !slices.Contains(head, column) {
 			return nil, fmt.Errorf("%s: %w %s", path, errNoColumn, column)
 		}
 	}
 
-	out := &list{places: nil, skipped: 0, sum: sha256.Sum256(data)}
+	out := &list[T]{kept: nil, skipped: 0, sum: sha256.Sum256(data)}
 
 	err = out.read(lines, head, parse)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
-	if len(out.places) == 0 {
+	if len(out.kept) == 0 {
 		return nil, fmt.Errorf("%s: %w", path, errNone)
 	}
-
-	slices.SortStableFunc(out.places, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
 
 	return out, nil
 }
 
 // read adds what parse makes of lines, whose columns are head.
-func (l *list) read(lines *csv.Reader, head []string, parse func(r row) (place, bool)) error {
+func (l *list[T]) read(lines *csv.Reader, head []string, parse func(r row) (T, bool)) error {
 	for {
 		line, err := lines.Read()
 		if errors.Is(err, io.EOF) {
@@ -191,7 +211,7 @@ func (l *list) read(lines *csv.Reader, head []string, parse func(r row) (place, 
 			return fmt.Errorf("a line: %w", err)
 		}
 
-		p, ok := parse(func(column string) string {
+		one, ok := parse(func(column string) string {
 			i := slices.Index(head, column)
 			if i < 0 {
 				return ""
@@ -200,7 +220,7 @@ func (l *list) read(lines *csv.Reader, head []string, parse func(r row) (place, 
 			return prose.OneLineAll(line[i])
 		})
 		if ok {
-			l.places = append(l.places, p)
+			l.kept = append(l.kept, one)
 		} else {
 			l.skipped++
 		}
@@ -249,6 +269,7 @@ func airfieldOf(r row) (place, bool) {
 
 	p, ok := placeOf(r, kind, code, shortName(r("name")))
 	p.elevation, p.rank = elevation(r("elevation_ft")), size*bigger+good
+	p.ident = r("ident")
 
 	return p, ok
 }
@@ -262,7 +283,8 @@ func placeOf(r row, kind, code, name string) (place, bool) {
 	lon, lonErr := strconv.ParseFloat(r("longitude_deg"), 64)
 
 	return place{
-		kind: kind, code: code, name: name, lat: lat, lon: lon, elevation: "", rank: 0,
+		kind: kind, code: code, name: name, lat: lat, lon: lon, elevation: "", ident: "",
+		runways: "", rank: 0,
 	}, latErr == nil && lonErr == nil && position.ValidLatLon(lat, lon) && codeRE.MatchString(code)
 }
 

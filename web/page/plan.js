@@ -1,6 +1,6 @@
 /**
  * The plan page: a flight, its answers, the drawing to compare its choices
- * in, its legs, its fuel and weight, and the way on.
+ * in, its legs, its fuel and weight, its runways, and the way on.
  */
 
 /**
@@ -34,7 +34,7 @@ import {
 } from "./alternate.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
-import { fill, h, refill } from "./dom.js";
+import { fill, find, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
 import { fitParts, fuelCard, minimumLine } from "./fuel.js";
 import { focusTitle } from "./focus.js";
@@ -61,11 +61,14 @@ import {
   flightOf,
   isCounted,
   pickedName,
+  planOf,
   routeOf,
   picksOf,
   unpick,
 } from "./picks.js";
 import { QUESTIONS } from "./planner.js";
+import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
+import { pickedAt } from "./runwaysheet.js";
 import {
   clock,
   cut,
@@ -131,7 +134,7 @@ class PlanPage {
   constructor(app) {
     this.app = app;
     this.flight = this.#open();
-    this.plan = this.#ask();
+    this.plan = this.#planned();
     this.big = app.room.big;
 
     this.head = h("section", { class: "head" });
@@ -144,6 +147,7 @@ class PlanPage {
     this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
     this.legs = h("section", { class: "log" });
     this.side = h("aside", { class: "side" });
+    this.runways = h("section", { class: "runways" });
     // Kept, so that a pick moves the flight in it.
     this.envelope = h("div");
     this.element = h(
@@ -160,6 +164,7 @@ class PlanPage {
       ),
       this.legs,
       this.side,
+      this.runways,
     );
     this.#write();
   }
@@ -174,23 +179,16 @@ class PlanPage {
     return found;
   }
 
+  /** All its figures, with those of its trip, which are asked for once. */
+  #planned() {
+    const { app, flight } = this;
+    this.#totals = tripTotals(app, flight);
+    return planOf(app, flight, this.#totals);
+  }
+
   /** What the pilot did with the flight. */
   get did() {
     return this.app.flightState(this.flight.id);
-  }
-
-  /** @returns {Plan} */
-  #ask() {
-    const { planner } = this.app;
-    if (!planner) {
-      throw new Error("no planner yet");
-    }
-    return planner.ask("plan", {
-      flight: this.flight.id,
-      picks: this.did.picks,
-      air: this.did.air,
-      now: Date.now(),
-    });
   }
 
   /** Draws the flight, once there is a place to draw in. */
@@ -301,7 +299,7 @@ class PlanPage {
     const isOther = flight !== this.flight || this.did.air !== this.#air;
     const wasCounted = isCounted(this.plan);
     this.flight = flight;
-    this.plan = this.#ask();
+    this.plan = this.#planned();
     if (app.room.big !== this.big || isCounted(this.plan) !== wasCounted) {
       return false;
     }
@@ -329,8 +327,6 @@ class PlanPage {
   /** Writes all but the drawing. */
   #write() {
     const { app, flight, plan, big } = this;
-    // Asked once for all that tells of it.
-    this.#totals = tripTotals(app, flight);
     refill(this.said, windStatus(flight.id));
     this.#inHours = Boolean(
       app.planner && isInHours(this.#drawnFlight(app.planner), plan.picks),
@@ -367,6 +363,7 @@ class PlanPage {
         ),
     );
     fill(this.side, this.#sideParts());
+    fill(this.runways, runwaysPart(app, flight, plan));
   }
 
   /** @returns {Child[]} */
@@ -405,9 +402,6 @@ class PlanPage {
    * @param {Note[]} notes
    */
   #notes(notes) {
-    if (notes.length === 0) {
-      return null;
-    }
     const checks = notes.filter(({ check }) => check).length;
     const few = this.app.room.tablet ? FEW : clamp(checks, 1, FEW);
     const isAll = this.#allNotes || notes.length <= FEW;
@@ -416,9 +410,14 @@ class PlanPage {
       this.#allNotes = true;
       this.app.draw();
     });
+    const runways = this.#runwaysNote();
+    if (notes.length === 0 && !runways) {
+      return null;
+    }
     return h(
       "div",
       { class: "notes" },
+      runways,
       some.map(({ text, check }, i) =>
         h(
           "p",
@@ -433,6 +432,40 @@ class PlanPage {
         ),
       ),
     );
+  }
+
+  /**
+   * The line of the runways, above the notes, see runwaysLine.
+   *
+   * @returns {Child}
+   */
+  #runwaysNote() {
+    const { app, plan } = this;
+    if (
+      !isCounted(plan) &&
+      !plan.fields.some(({ sums }) => sums.ends[0]?.needM)
+    ) {
+      return null;
+    }
+    const { text, check } = runwaysLine(
+      plan,
+      (field) =>
+        field.dry || (field.hint !== "" && pickedAt(app, field).state === ""),
+    );
+    return h(
+      "p",
+      { class: "strip-line" },
+      dot(check ? "amber" : "open"),
+      h("span", null, app.room.tablet ? text : brief(text)),
+      link("to-runways", "Runways", () => this.#toRunways()),
+    );
+  }
+
+  /** Goes down to the runways, from the line that tells of them. */
+  #toRunways() {
+    const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    find("h2", this.runways).focus({ preventScroll: true });
+    this.runways.scrollIntoView({ behavior: isCalm ? "auto" : "smooth" });
   }
 
   /** @returns {Child[]} */
@@ -502,6 +535,7 @@ class PlanPage {
     fitFlights(this.head);
     fitNames(this.legs);
     fitParts(this.side);
+    fitRunways(this.runways);
     followDrawing(this.draw, this.limits);
     keepBlocksWhole(this.app, this.element);
   }
@@ -526,6 +560,24 @@ function withPlan(list) {
   );
   marked.set(list, all);
   return all;
+}
+
+/**
+ * What the note of the runways says in the one line of a phone: "EDKB 90 m
+ * too short. EDFE tight.", and of several only which: "EDKB and EDEL too
+ * short." The section below has by how much.
+ *
+ * @param {string} text
+ */
+function brief(text) {
+  const lacking = / is [\d,]+ m too short\. ?/;
+  const parts = text.split(lacking);
+  const rest = /** @type {string} */ (parts.pop());
+  const short =
+    parts.length > 1
+      ? `${listed(parts)} too short. `
+      : text.slice(0, text.length - rest.length).replace(" is ", " ");
+  return short + rest.replace(/ (?:is|are) (?=tight\.$)/, " ");
 }
 
 /** How many notes are shown of many. */
@@ -814,7 +866,8 @@ const fillingWords = ({ changed, fuel }) =>
 function notesOf(flight, plan) {
   const said = isCounted(plan) ? null : missingNote(flight, plan);
   const notes = [...maximumNote(plan), ...plan.notes].filter(
-    (note) => note !== said,
+    // That of the runways has a line of its own.
+    (note) => note !== said && note.code !== "runway",
   );
   const rank = (/** @type {Note} */ { code, check }) =>
     check ? 0 : SHOWN.has(code) ? 2 : 1;
@@ -1046,6 +1099,9 @@ function limitsWords(app, flight, plan) {
   const unchecked = [
     "Not checked: ",
     balance && [balance, ", "],
+    isCounted(plan) &&
+      plan.fields.some(({ sums }) => !sums.ends[0]?.needM) &&
+      "runways, ",
     "terrain, airspace.",
   ];
   const isWindy = app.flightState(flight.id).air !== null;

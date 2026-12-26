@@ -1,0 +1,1420 @@
+  // ---- What is needed to take off and to land ----------------------------
+
+  // The route's fields, by their places in what goes to SkyDemonConnect
+  // and comes back: its start, its destination and its alternate.
+  const FIELD_PLACES = /** @type {const} */ (["from", "to", "alternate"]);
+
+  // What a tap on them does, see FieldLooks.pick: "0 rwy 11", "0 is water"
+  // and "0 less 50", of the field 0, 1 or 2, "own takeoff 10", 10 m more of
+  // the pilot's own figure, and "own book", the handbook's again. The page in
+  // a browser sums up the steps tapped while one is on its way, see its
+  // page.js: up to 1000 m.
+  const FIELD_TAP =
+    /^(?:([012]) (rwy [0-9A-Z]{1,8}|is (?:dry|wet|water|wetsnow|drysnow)|less -?(?:50|[1-9][05]0|1000))|own (book|(?:takeoff|landing) -?(?:[1-9]\d?0|1000)))$/;
+  const LESS_STEP_M = 50;
+  // As many runways as SkyDemonConnect takes of a field, see
+  // routeserver.parseDistances.
+  const FIELD_ENDS = 80;
+  // The least and the most of the pilot's own figures, as the package
+  // distances takes them, and where one starts without a handbook's.
+  const OWN_MIN_M = 50;
+  const OWN_MAX_M = 5000;
+  const OWN_START_M = 500;
+
+  // The METAR phenomena that wet a runway, or cover it with snow or hail, by
+  // the SDK's MetarPhenomenonType: drizzle, rain and showers; snow grains
+  // and snow; hail, small hail and ice pellets. And the bits of AMBIENT
+  // PRECIP STATE.
+  const RAINS = [4, 15, 18];
+  const SNOWS = [17, 19];
+  const HAILS = [8, 9, 12];
+  const SIM_RAIN = 4;
+  const SIM_SNOW = 8;
+  // After so many asks in a row without an answer, the last one is too old
+  // for the Flight page: see FieldLooks.now.
+  const FIELDS_LOST = 2;
+  // An aircraft lighter by this much, in kg, is asked for anew.
+  const FIELDS_KG = 10;
+
+  /**
+   * What the weather leaves on a runway: state as the package distances has
+   * it, and why, "rain", "snow", "hail" or "ice". On ice, whatever the
+   * state, there is no figure: see FieldLooks.ask.
+   * @typedef {{ state: DistancesState, why: string }} Fallen
+   */
+
+  /**
+   * A field of the route: its name, as the pilot log has it, the sim's
+   * airport, its runways, and its METAR, null without one, seen at seenAt,
+   * looked up last at askedAt.
+   * @typedef {{ name: string, fac: any, ends: DistancesEnd[], metar: FieldMetar | null, seenAt: number, askedAt: number }} FieldPlace
+   */
+
+  /**
+   * The METAR for a field, own whether it is its own, else of the station
+   * ident, m metres away.
+   * @typedef {{ ident: string, own: boolean, m: number, wind: Wind | null, tempC: number | null, qnh: number | null, fallen: Fallen | null }} FieldMetar
+   */
+
+  /**
+   * What the pilot picked for a field: pick a runway, "" for none, state
+   * what lies on it, "" for none, and lessM how much of it isn't counted.
+   * @typedef {{ pick: string, state: DistancesState | "", lessM: number }} FieldPick
+   */
+
+  /**
+   * A field as the page shows it: what it was asked with, why its state is
+   * that, a Fallen's, "picked" or "", whose METAR counted, "" for its own,
+   * and the answer. Its state is "" for ice.
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, sums: DistancesSums }} FieldRow
+   */
+
+  /**
+   * What the page shows of the takeoff and the landing: route, its ID;
+   * rows, the fields of FIELD_PLACES, null for one the route hasn't; now,
+   * which of them count at this moment, for the Flight page; known, what
+   * the aircraft's figures are; own, the pilot's own as tapped, until they
+   * are kept, null then; named, whether the aircraft has a name to keep
+   * them by; and said, why they aren't kept, "" else.
+   * @typedef {{ route: string, rows: (FieldRow | null)[], now: number[], known: DistancesKnown, own: DistancesOwn | null, named: boolean, said: string }} FieldsShown
+   */
+
+  /**
+   * v, a number of the sim's, to the next whole step, null where it is none
+   * or isn't between least and most, which SkyDemonConnect takes.
+   * @param {unknown} v
+   * @param {number} least
+   * @param {number} most
+   * @param {number} step
+   */
+  function stepped(v, least, most, step) {
+    if (v === null || v === undefined) {
+      return null;
+    }
+    const n = Number(v);
+    return Number.isFinite(n) && n >= least && n <= most
+      ? Math.round(n / step) * step + 0
+      : null;
+  }
+
+  /**
+   * airport's runways as SkyDemonConnect takes them, see runwayEnds.
+   * @param {any} airport
+   * @returns {DistancesEnd[]}
+   */
+  function distancesEnds(airport) {
+    return runwayEnds(airport)
+      .slice(0, FIELD_ENDS)
+      .map((r) => {
+        const surface = SURFACES[r.surface] || "";
+        return {
+          name: r.name,
+          course: Math.round(r.course * 10) / 10,
+          lengthM: r.lengthM,
+          thresholdM: r.thresholdM,
+          surface: surface === "dirt" ? "earth" : surface,
+          upPercent:
+            stepped(r.upPercent, -100, 100, 1) === null ? null : r.upPercent,
+          own: false,
+        };
+      });
+  }
+
+  /**
+   * What snow leaves at tempC, wet from 0 °C on, or not known, else dry.
+   * @param {number | null} tempC
+   * @returns {Fallen}
+   */
+  function snowed(tempC) {
+    return {
+      state: tempC !== null && tempC < 0 ? "drysnow" : "wetsnow",
+      why: "snow",
+    };
+  }
+
+  /**
+   * What rain and snow leave at tempC, null for not known, the worse of
+   * them, null for neither: rain ice below 0 °C, or where it is told to be
+   * freezing.
+   * @param {boolean} rain
+   * @param {boolean} snow
+   * @param {number | null} tempC
+   * @param {boolean} freezing
+   * @returns {Fallen | null}
+   */
+  function fallenBy(rain, snow, tempC, freezing) {
+    if (rain && (freezing || (tempC !== null && tempC < 0))) {
+      return { state: "dry", why: "ice" };
+    }
+    if (snow) {
+      return snowed(tempC);
+    }
+    return rain ? { state: "wet", why: "rain" } : null;
+  }
+
+  /**
+   * What phenomena, a METAR's, leave at its field, the worst of them, null
+   * for nothing: not those in its vicinity, or that come and go.
+   * @param {any} phenomena
+   * @param {number | null} tempC
+   * @returns {Fallen | null}
+   */
+  function fallenOf(phenomena, tempC) {
+    const there = (Array.isArray(phenomena) ? phenomena : []).filter(
+      (p) => p && !p.vicinity && !p.tempo,
+    );
+    const some = (of) => there.some((p) => of.includes(p.phenom));
+    const freezing = there.some((p) => RAINS.includes(p.phenom) && p.freezing);
+    if (freezing || !some(HAILS)) {
+      return fallenBy(some(RAINS), some(SNOWS), tempC, freezing);
+    }
+    return { state: "wetsnow", why: "hail" };
+  }
+
+  /**
+   * The METAR for a field of a station m metres away, as the page has it
+   * by its text alone, see SimWeather.nearest: its temperature and QNH up
+   * to its trend and remarks. Not what falls there, as it may not here.
+   * @param {NearestMETAR} metar
+   * @returns {FieldMetar}
+   */
+  function stationMetar(metar) {
+    const body = metarBody(metar.text, metar.ident).split(
+      / (?:TEMPO|BECMG|NOSIG|RMK)\b/,
+    )[0];
+    const temp = / (M?)(\d{2})\/(?:M?\d{2})?(?: |$)/.exec(body);
+    const q = / Q(\d{4})(?: |$)/.exec(body);
+    const a = / A(\d{4})(?: |$)/.exec(body);
+    return {
+      ident: metar.ident,
+      own: false,
+      m: metar.m,
+      wind: metarWind(metar),
+      tempC: temp ? (temp[1] ? -1 : 1) * Number(temp[2]) : null,
+      qnh:
+        Number(
+          metarQnh(
+            {
+              altimeterQ: q ? Number(q[1]) : 0,
+              altimeterA: a ? Number(a[1]) / 100 : 0,
+            },
+            false,
+          ),
+        ) || null,
+      fallen: null,
+    };
+  }
+
+  /**
+   * What the trip of d's route burns, in kg: null where it isn't known.
+   * @param {RouteDetails} d
+   */
+  function tripKg(d) {
+    const r = d.route;
+    const perUnit =
+      r.fuelUnit === "kg" ? 1 : Number((r.profile || {}).fuelKgPerL);
+    return d.legs.fuel !== null && !assumedLitres(r) && perUnit > 0
+      ? d.legs.fuel * perUnit
+      : null;
+  }
+
+  /**
+   * What the aircraft burns until its route's end by live, the live log, in
+   * kg: null where it isn't known.
+   * @param {Live | null} live
+   */
+  function burnKg(live) {
+    const there = live && live.at[live.at.length - 1];
+    return live && there && there.fuel !== null && live.fob >= there.fuel
+      ? fuelIn(live.fob - there.fuel, "kg", live.lbsPerGallon)
+      : null;
+  }
+
+  /**
+   * The way straight to the route's alternate by live, the live log, null
+   * unless the aircraft diverts to it, see Tracker.diverts.
+   * @param {Live | null} live
+   */
+  function divertsTo(live) {
+    return (live && live.alternate && live.alternate.to) || null;
+  }
+
+  /**
+   * Whether the aircraft of live, the live log, is on the last leg of route,
+   * back to its start, within ARRIVAL_PRESET_NM of it, in flight: see
+   * arriving, which never is there, as it can't tell the way out from the
+   * way back.
+   * @param {ServerRoute} route
+   * @param {Live | null} live
+   */
+  function comingHome(route, live) {
+    const start = route.points[0];
+    const end = route.points[route.points.length - 1];
+    const last = live ? live.at.length - 1 : 0;
+    const there = live && last > 0 && live.legIndex === last && live.at[last];
+    return (
+      !!there &&
+      there.nm <= ARRIVAL_PRESET_NM &&
+      !onGround() &&
+      !!end.aerodrome &&
+      distanceM(start.lat, start.lon, end.lat, end.lon) <= AERODROME_MATCH_M
+    );
+  }
+
+  /**
+   * Asks SkyDemonConnect for the distances at fields, in FIELD_PLACES'
+   * order, for the route of id, and has it keep own first, where given:
+   * its answer's status, 0 without one, its sums, null without, and what it
+   * said. Never fails.
+   * @param {string} id
+   * @param {DistancesOwn | null} own
+   * @param {(DistancesField | null)[]} fields
+   * @returns {Promise<{ status: number, answer: DistancesAnswer | null, said: string }>}
+   */
+  async function askDistances(id, own, fields) {
+    /** @type {DistancesAsk} */
+    const ask = {
+      route: id,
+      own,
+      from: fields[0],
+      to: fields[1],
+      alternate: fields[2],
+    };
+    try {
+      const got = await postProven(
+        DISTANCES_URL,
+        "distances",
+        FETCH_MS,
+        JSON.stringify(ask),
+      );
+      const { status, said } = got;
+      const answer = got.ok ? answerJson(got, "distances") : null;
+      return { status, answer, said };
+    } catch (e) {
+      console.log("[SkyDemonConnect] distances: " + errorText(e));
+      return {
+        status: 0,
+        answer: null,
+        said: "SkyDemonConnect doesn't answer",
+      };
+    }
+  }
+
+  /**
+   * Gathers what is known of the route's fields, of the air there and of
+   * the aircraft's mass, and asks SkyDemonConnect what the aircraft needs
+   * there to take off and to land, again as that changes: for the page, in
+   * shown, see fieldsHtml. The start's stays as it was once the aircraft
+   * took off, and the others' once it landed, until the next flight, also
+   * of the same route, see flightTimes. The last answer stays while
+   * SkyDemonConnect gives none, but not on the Flight page, see now; one
+   * that doesn't know the question, as an older one, isn't asked again for
+   * the route, and nothing shows.
+   */
+  class FieldLooks {
+    /** @param {Sender} sender */
+    constructor(sender) {
+      this.sender = sender;
+      /** @type {Subject<FieldsShown | null>} */
+      this.shown = emptySubject();
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      this.ownTimer = null;
+      this.asks = 0;
+      this.start("", 0);
+    }
+
+    /**
+     * Starts over, for the route of id in flight, the app's.
+     * @param {string} id
+     * @param {number} flight
+     */
+    start(id, flight) {
+      /** @type {string} */
+      this.id = id;
+      this.flight = flight;
+      /** @type {RouteDetails | null} */
+      this.d = null;
+      /** @type {Live | null} */
+      this.live = null;
+      // facs are the sim's facilities of the route's points, null before,
+      // and places its fields.
+      /** @type {any[] | null} */
+      this.facs = null;
+      /** @type {(FieldPlace | null)[]} */
+      this.places = [null, null, null];
+      this.alternateAsked = false;
+      this.unknown = false;
+      // own are the pilot's own figures to keep, null for none, not before
+      // ownAt, and ownSaid why the last weren't.
+      /** @type {DistancesOwn | null} */
+      this.own = null;
+      /** @type {number} */
+      this.ownAt = 0;
+      /** @type {string} */
+      this.ownSaid = "";
+      this.endOwnTimer();
+      this.forget();
+      this.shown.set(null);
+    }
+
+    /**
+     * Forgets what was asked and answered, and what the pilot picked, as
+     * for another flight: that was for the one before.
+     */
+    forget() {
+      // What is asked of each field, but for what the pilot picked, and
+      // that: see FieldPick.
+      /** @type {({ field: DistancesField, why: string, note: string } | null)[]} */
+      this.base = [null, null, null];
+      /** @type {FieldPick[]} */
+      this.picks = FIELD_PLACES.map(() => ({ pick: "", state: "", lessM: 0 }));
+      // flew: the aircraft took off on this flight, see flightTimes.
+      this.flew = false;
+      // asks counts the asks, so that a late answer is dropped, busy is set
+      // while one is under way, and again once a tap came meanwhile; askAt
+      // is when the next may go out, and key what the last was answered
+      // for. lost counts the asks since without an answer.
+      this.asks++;
+      this.busy = false;
+      this.again = false;
+      /** @type {number} */
+      this.askAt = 0;
+      this.key = "";
+      /** @type {number} */
+      this.lost = 0;
+      /** @type {{ rows: (Omit<FieldRow, "sums"> | null)[], answer: DistancesAnswer } | null} */
+      this.told = null;
+    }
+
+    /**
+     * The block times that tell where the flight is. Once it is over, a
+     * turnaround done, or off blocks again after a long stand with the
+     * engines running, those of the next one: the sender's are still the
+     * last's then, see Blocks. By them, not by SIM ON GROUND alone, which
+     * drops for a moment as the aircraft settles or over a bump.
+     * @returns {Pick<BlockTimes, "offBlocks" | "takeoff" | "landing">}
+     */
+    flightTimes() {
+      const s = this.sender;
+      const times = s.times.get();
+      const { ground, nextOffBlocks } = s.tracker.blocks;
+      return (times.takeoff !== null || times.landing !== null) &&
+        ((ground && ground.turned) || nextOffBlocks !== null)
+        ? { offBlocks: nextOffBlocks, takeoff: null, landing: null }
+        : times;
+    }
+
+    /** The own figures don't go out by the last tap's timer. */
+    endOwnTimer() {
+      if (this.ownTimer !== null) {
+        clearTimeout(this.ownTimer);
+        this.ownTimer = null;
+      }
+    }
+
+    /**
+     * Looks at the route of d, which counts for this flight, null for none,
+     * each second of it, with live, the live log, null before the engines
+     * run.
+     * @param {RouteDetails | null} d
+     * @param {Live | null} live
+     */
+    look(d, live) {
+      const s = this.sender;
+      const id = d ? d.route.id : "";
+      if (id !== this.id || s.flight !== this.flight) {
+        this.start(id, s.flight);
+      }
+      if (!d || this.unknown) {
+        return;
+      }
+      this.d = d;
+      this.live = live;
+      // The sender's are the newest route's, which is the next one's once
+      // the pilot saved that in flight.
+      if (s.facs.id === id && s.facs.result) {
+        this.facs = s.facs.result.facs;
+      }
+      if (this.facs) {
+        this.gather(d, live, this.facs);
+        this.ask(false);
+      }
+      this.tell();
+    }
+
+    /**
+     * Finds the fields of d's route, facs the sim's facilities of its
+     * points, and looks up their METARs where it is time.
+     * @param {RouteDetails} d
+     * @param {any[]} facs
+     */
+    findPlaces(d, facs) {
+      const { points } = d.route;
+      this.place(0, facs[0], d.legs.from);
+      if (points.length > 1) {
+        this.place(1, facs[points.length - 1], destinationOf(d).name);
+      }
+      const alternate = alternatePoint(d.route);
+      if (alternate && !this.alternateAsked) {
+        this.alternateAsked = true;
+        this.findAlternate(alternate);
+      }
+      const now = Date.now();
+      for (const p of this.places) {
+        if (p && now - p.askedAt >= FIELD_METAR_MS) {
+          p.askedAt = now;
+          this.lookUpMetar(p);
+        }
+      }
+    }
+
+    /**
+     * Takes fac, the sim's facility at the place at, null for none, as the
+     * field there, if it is an airport.
+     * @param {number} at
+     * @param {any} fac
+     * @param {string} name
+     */
+    place(at, fac, name) {
+      const was = this.places[at];
+      if (!fac || !Array.isArray(fac.runways)) {
+        this.places[at] = null;
+      } else if (!was || was.fac !== fac) {
+        this.places[at] = {
+          name,
+          fac,
+          ends: distancesEnds(fac),
+          metar: null,
+          seenAt: -Infinity,
+          askedAt: -Infinity,
+        };
+      }
+    }
+
+    /**
+     * Looks up the sim's airport at to, the route's alternate, once a
+     * route.
+     * @param {NonNullable<ReturnType<typeof alternatePoint>>} to
+     */
+    async findAlternate(to) {
+      const { id, flight } = this;
+      const { fac } = await airportAgain(
+        this.sender.facLoader,
+        to,
+        to.code,
+        SEARCH_MS,
+      );
+      if (id === this.id && flight === this.flight && fac) {
+        this.place(2, fac, to.code || ident(fac));
+      }
+    }
+
+    /**
+     * Looks up the METAR of p, of the station the sim has it from: one that
+     * fails leaves the last, see metarOf.
+     * @param {FieldPlace} p
+     */
+    async lookUpMetar(p) {
+      const loader = this.sender.facLoader;
+      const metar = await destinationMetar(loader, p.fac);
+      if (!metar) {
+        return;
+      }
+      const station = String(metar.icao || "").trim() || ident(p.fac);
+      const own = station === ident(p.fac);
+      const at = own
+        ? null
+        : await airportPlace(loader, airportIcao(station), SEARCH_MS);
+      const tempC = stepped(metar.temp, -100, 100, 1);
+      p.metar = {
+        ident: station,
+        own,
+        m: at ? distanceM(p.fac.lat, p.fac.lon, at.lat, at.lon) : 0,
+        wind: metarWind({
+          ident: station,
+          name: "",
+          text: metar.metarString,
+          m: 0,
+        }),
+        tempC,
+        qnh: Number(metarQnh(metar, false)) || null,
+        fallen: own ? fallenOf(metar.phenomena, tempC) : null,
+      };
+      p.seenAt = Date.now();
+    }
+
+    /**
+     * The METAR for p, its own, else of the station nearest it of those the
+     * app has: null for none.
+     * @param {FieldPlace} p
+     */
+    metarOf(p) {
+      if (p.metar && Date.now() - p.seenAt < NEAREST_KEEP_MS) {
+        return p.metar;
+      }
+      const near = this.sender.weather.nearest(p.fac);
+      return near && stationMetar(near);
+    }
+
+    /**
+     * Works out what to ask of each field, by what is known now, but the
+     * start once the aircraft took off, and any once it landed after that:
+     * d the route's details, live the live log, facs as findPlaces has
+     * them.
+     * @param {RouteDetails} d
+     * @param {Live | null} live
+     * @param {any[]} facs
+     */
+    gather(d, live, facs) {
+      const ground = onGround();
+      const { offBlocks, takeoff, landing } = this.flightTimes();
+      const flew = takeoff !== null || landing !== null;
+      if (this.flew && !flew) {
+        this.forget();
+      }
+      this.flew = flew;
+      this.findPlaces(d, facs);
+      // As planned until off blocks, and the next flight's too.
+      const { airStart } = this.sender.tracker.blocks;
+      const goes =
+        landing === null &&
+        (offBlocks !== null || takeoff !== null || airStart);
+      const planned = takeoffMass(d.route);
+      const mass = totalMass();
+      const start = planned || mass;
+      const now = goes && mass ? mass : start;
+      const burn = goes ? burnKg(live) : tripKg(d);
+      const [from, to, alternate] = this.places;
+      const { runway, arrivalRunway } = d.route.procedures || {};
+      if (from && !((flew || !ground) && this.base[0])) {
+        this.base[0] = this.ofPlace(
+          from,
+          "takeoff",
+          this.heldKg(0, (ground && now ? now : start || { kg: 0 }).kg),
+          runway,
+          ground && nearStart(d.route),
+        );
+      }
+      // On a diversion the alternate's is what the aircraft weighs now: the
+      // way back to the destination isn't flown, and the fuel counted to the
+      // alternate, see Tracker.burnTo, is rather too much, which would have
+      // the aircraft land too light.
+      const at = now ? now.kg : 0;
+      const kg = at - (burn || 0);
+      const diverts = goes && divertsTo(live) !== null;
+      for (const [i, p, planned] of /** @type {const} */ ([
+        [1, to, arrivalRunway],
+        [2, alternate, ""],
+      ])) {
+        if (p && !(flew && ground && this.base[i])) {
+          const held = this.heldKg(i, i === 2 && diverts ? at : kg);
+          this.base[i] = this.ofPlace(p, "landing", held, planned, false);
+        }
+      }
+    }
+
+    /**
+     * What the field at was asked with, while kg is less by less than
+     * FIELDS_KG, else kg, whole: so that not every litre burnt is a
+     * change, but no kilogram more is left out, nor one too many for its
+     * figures kept.
+     * @param {number} at
+     * @param {number} kg
+     */
+    heldKg(at, kg) {
+      const whole = Math.round(kg);
+      const b = this.base[at];
+      const row = this.told && this.told.answer[FIELD_PLACES[at]];
+      const none = row && row.ends.every((e) => e.verdict === "none");
+      return b && !none && whole <= b.field.kg && b.field.kg - whole < FIELDS_KG
+        ? b.field.kg
+        : whole;
+    }
+
+    /**
+     * What to ask of p for op with kg, by the sim's air where the aircraft
+     * stands there, else by the METAR for it, with planned, the runway
+     * SimBrief's plan has, if any: rounded, so that not every tenth of a
+     * degree is a change, but the mass, see heldKg, to the kilogram, as the
+     * planner has it, as a full aircraft is one within its table.
+     * @param {FieldPlace} p
+     * @param {"takeoff" | "landing"} op
+     * @param {number} kg
+     * @param {string | undefined} planned
+     * @param {boolean} there
+     */
+    ofPlace(p, op, kg, planned, there) {
+      const metar = this.metarOf(p);
+      const read = SimVar.GetSimVarValue;
+      const simTemp = there ? read("AMBIENT TEMPERATURE", "celsius") : null;
+      const simQnh = there ? read("SEA LEVEL PRESSURE", "millibars") : null;
+      const tempC = stepped(simTemp, -100, 100, 1);
+      const qnh = stepped(simQnh, 800, 1200, 1);
+      const fell = there ? Number(read("AMBIENT PRECIP STATE", "mask")) : 0;
+      const fallen = there
+        ? fallenBy(!!(fell & SIM_RAIN), !!(fell & SIM_SNOW), tempC, false)
+        : metar && metar.fallen;
+      const wind =
+        (metar && metar.wind) || (there ? simWind(read) : null) || null;
+      const deg = wind && stepped(wind.dir, 0, 360, 10);
+      const kt = wind && stepped(wind.kt, 0, 300, 1);
+      const heard = metar || { wind: null, tempC: null, qnh: null };
+      /** @type {DistancesField} */
+      const field = {
+        op,
+        kg: stepped(kg, 0, 1e6, 1) || 0,
+        elevationFt: stepped(elevationFt(p.fac), -2000, 30000, 1),
+        qnh: qnh !== null ? qnh : stepped(heard.qnh, 800, 1200, 1),
+        tempC: tempC !== null ? tempC : stepped(heard.tempC, -100, 100, 1),
+        wind: deg !== null && kt !== null ? { deg, kt } : null,
+        state: fallen ? fallen.state : "dry",
+        ends: p.ends,
+        pick: "",
+        planned: String(planned || "").replace(/^(?=\d(?!\d))/, "0"),
+        lessM: 0,
+      };
+      const of = [
+        ...(heard.wind ? ["wind"] : []),
+        ...(heard.tempC !== null && tempC === null ? ["temperature"] : []),
+        ...(heard.qnh !== null && qnh === null ? ["QNH"] : []),
+      ];
+      return {
+        field,
+        why: fallen ? fallen.why : "",
+        note: metar && !metar.own ? stationNote(of, metar) : "",
+      };
+    }
+
+    /**
+     * Asks SkyDemonConnect, if anything changed since its last answer:
+     * at once after a tap, else once askAt is over. While an ask is under
+     * way, the newer waits for its end.
+     * @param {boolean} atOnce
+     */
+    ask(atOnce) {
+      if (this.busy) {
+        this.again = this.again || atOnce;
+        return;
+      }
+      const now = Date.now();
+      if (this.unknown || (!atOnce && now < this.askAt)) {
+        return;
+      }
+      const own = now >= this.ownAt ? this.own : null;
+      /** @type {(DistancesField | null)[]} */
+      const fields = this.base.map((b, i) => {
+        const { pick, state, lessM } = this.picks[i];
+        if (!b) {
+          return null;
+        }
+        // Ice is a surface to SkyDemonConnect, for which it has no figure,
+        // until the pilot says what else lies there.
+        const ends =
+          b.why === "ice" && !state
+            ? b.field.ends.map((e) => Object.assign({}, e, { surface: "ice" }))
+            : b.field.ends;
+        return Object.assign({}, b.field, {
+          pick,
+          state: state || b.field.state,
+          lessM,
+          ends,
+        });
+      });
+      const key = JSON.stringify(fields);
+      if (fields.some(Boolean) && (own || key !== this.key)) {
+        this.send(fields, key, own);
+      }
+    }
+
+    /**
+     * Sends fields, key their text, with own, the figures to keep, null for
+     * none, and takes the answer, see ask. Never fails.
+     * @param {(DistancesField | null)[]} fields
+     * @param {string} key
+     * @param {DistancesOwn | null} own
+     */
+    async send(fields, key, own) {
+      const n = ++this.asks;
+      this.busy = true;
+      this.askAt = Date.now() + FIELDS_ASK_MS;
+      const rows = fields.map((f, i) => {
+        const p = this.places[i];
+        const b = this.base[i];
+        const why = this.picks[i].state ? "picked" : b && b.why;
+        return f && p && b
+          ? {
+              name: p.name,
+              op: i === 2 ? "alternate" : f.op,
+              state: why === "ice" ? "" : f.state,
+              why: why || "",
+              lessM: f.lessM,
+              note: b.note,
+            }
+          : null;
+      });
+      const { status, answer, said } = await askDistances(this.id, own, fields);
+      if (n !== this.asks) {
+        return;
+      }
+      this.busy = false;
+      this.lost = answer ? 0 : this.lost + 1;
+      const { route } = this.sender;
+      if (answer) {
+        this.key = key;
+        this.told = { rows, answer };
+        if (own) {
+          this.ownSaid = "";
+          this.own = this.own === own ? null : this.own;
+        }
+      } else if (status === 404) {
+        this.unknown = true;
+      } else if (own) {
+        // Without them at once, and with them later.
+        this.ownSaid = said;
+        this.ownAt = Date.now() + FIELDS_RETRY_MS;
+        this.again = this.again || status !== 0;
+      } else if (status === 0) {
+        this.askAt = Date.now() + FIELDS_RETRY_MS;
+      } else if (status !== 409) {
+        // Refused as it is: not asked so again.
+        console.log("[SkyDemonConnect] distances: refused: " + said);
+        this.key = key;
+        this.lost = FIELDS_LOST;
+      } else if (!route || route.id !== this.id) {
+        // Not known, as SkyDemonConnect was started again since the pilot
+        // saved the next route: what it told is old, and no tap would do
+        // anything. Else another is the newest by now, and comes with the
+        // next answer.
+        this.told = null;
+        this.askAt = Date.now() + FIELDS_RETRY_MS;
+      }
+      if (this.again) {
+        this.again = false;
+        this.ask(true);
+      }
+      this.tell();
+    }
+
+    /**
+     * Which fields count now, by their places, see FieldsShown: none of
+     * answers too old for it, see FIELDS_LOST. On a diversion the alternate
+     * comes first, and the destination only while that is near as well.
+     */
+    now() {
+      const { offBlocks, takeoff, landing } = this.flightTimes();
+      if (this.lost >= FIELDS_LOST) {
+        return [];
+      }
+      const { d, live } = this;
+      const flew = takeoff !== null || landing !== null;
+      const { airStart } = this.sender.tracker.blocks;
+      const near =
+        !!d &&
+        (arriving(d.route) ||
+          ((flew || airStart) && comingHome(d.route, live)));
+      const to = divertsTo(live);
+      if (to && to.nm <= ARRIVAL_PRESET_NM && !onGround()) {
+        return near ? [2, 1] : [2];
+      }
+      if (near) {
+        return [1, 2];
+      }
+      return offBlocks !== null && !flew && onGround() ? [0] : [];
+    }
+
+    /** Sets what the page shows, where it changed. */
+    tell() {
+      const { told, d } = this;
+      /** @type {FieldsShown | null} */
+      let shown = null;
+      if (told && d && !this.unknown) {
+        const rows = FIELD_PLACES.map((name, i) => {
+          const row = told.rows[i];
+          const sums = told.answer[name];
+          return row && sums ? Object.assign({ sums }, row) : null;
+        });
+        const { name, registration } = d.route.aircraft || {};
+        shown = {
+          route: this.id,
+          rows,
+          // For an aircraft without figures only the Plan page says so.
+          now: this.now().filter((i) => {
+            const row = rows[i];
+            return row && row.sums.by !== "";
+          }),
+          known: told.answer.known,
+          own: this.own,
+          named: !!(name || registration),
+          said: this.ownSaid,
+        };
+      }
+      if (JSON.stringify(shown) !== JSON.stringify(this.shown.get())) {
+        this.shown.set(shown);
+      }
+    }
+
+    /**
+     * What the pilot sees picked for each field as they tap, for the window
+     * in the browser: its runway, and what lies on it. A step of its length
+     * picks the one taken, which is no other one.
+     */
+    seen() {
+      const f = this.shown.get();
+      return this.picks.map((p, i) => {
+        const row = f && f.rows[i];
+        const end = row && row.sums.ends[0];
+        return [p.pick || (end ? end.name : ""), p.state];
+      });
+    }
+
+    /**
+     * Whether the page has the tap of, see FIELD_TAP: of a field, or a
+     * runway, it shows.
+     * @param {string} of
+     */
+    offers(of) {
+      const tap = FIELD_TAP.exec(of);
+      const f = this.shown.get();
+      if (!tap || !f) {
+        return false;
+      }
+      if (tap[3]) {
+        return f.named;
+      }
+      const row = f.rows[Number(tap[1])];
+      const [what, name] = tap[2].split(" ");
+      return (
+        !!row &&
+        row.sums.ends.length > 0 &&
+        (what !== "rwy" || row.sums.ends.some((e) => e.name === name))
+      );
+    }
+
+    /**
+     * Does the tap of, see FIELD_TAP, and asks at once: a runway, or what
+     * lies on it, picked already is no longer picked, and one of another
+     * length starts whole.
+     * @param {string} of
+     */
+    pick(of) {
+      const tap = FIELD_TAP.exec(of);
+      if (!tap || !this.offers(of)) {
+        return;
+      }
+      if (tap[3]) {
+        this.pickOwn(tap[3]);
+        return;
+      }
+      const at = Number(tap[1]);
+      const picked = this.picks[at];
+      const [what, to] = tap[2].split(" ");
+      const shown = /** @type {FieldsShown} */ (this.shown.get());
+      const taken = /** @type {FieldRow} */ (shown.rows[at]).sums.ends[0].name;
+      if (what === "rwy") {
+        picked.lessM = picked.pick === to || to !== taken ? 0 : picked.lessM;
+        picked.pick = picked.pick === to ? "" : to;
+      } else if (what === "is") {
+        const state = /** @type {DistancesState} */ (to);
+        picked.state = picked.state === state ? "" : state;
+      } else {
+        picked.lessM = Math.max(
+          0,
+          Math.min(picked.lessM + Number(to), this.mostLess(at, taken)),
+        );
+        // Of this runway, also once the wind favours another.
+        picked.pick = picked.lessM > 0 ? taken : picked.pick;
+      }
+      this.ask(true);
+    }
+
+    /**
+     * How much of the runway name of the field at can be left out, in steps
+     * of LESS_STEP_M, so that RUNWAY_MIN_M are left.
+     * @param {number} at
+     * @param {string} name
+     */
+    mostLess(at, name) {
+      const b = this.base[at];
+      const end = b && b.field.ends.find((e) => e.name === name);
+      if (!b || !end) {
+        return 0;
+      }
+      const m = end.lengthM - (b.field.op === "landing" ? end.thresholdM : 0);
+      return Math.floor((m - RUNWAY_MIN_M) / LESS_STEP_M) * LESS_STEP_M;
+    }
+
+    /**
+     * Changes the pilot's own figures by what, "book" or e.g. "takeoff 10",
+     * kept OWN_AFTER_MS after the last tap: the one tapped alone, from the
+     * handbook's on where there is one.
+     * @param {string} what
+     */
+    pickOwn(what) {
+      const { known } = /** @type {FieldsShown} */ (this.shown.get());
+      const [op, by] = what.split(" ");
+      if (op === "book") {
+        this.own = { takeoffM: 0, landingM: 0 };
+      } else {
+        const own = Object.assign({}, this.own || known.own);
+        const of = op === "takeoff" ? "takeoffM" : "landingM";
+        own[of] = Math.max(
+          OWN_MIN_M,
+          Math.min(ownFrom(own, known, of) + Number(by), OWN_MAX_M),
+        );
+        this.own = own;
+      }
+      this.ownSaid = "";
+      this.ownAt = Date.now() + OWN_AFTER_MS;
+      this.endOwnTimer();
+      this.ownTimer = setTimeout(() => {
+        this.ownTimer = null;
+        this.ask(true);
+      }, OWN_AFTER_MS);
+      this.tell();
+    }
+  }
+
+  /**
+   * What is told of metar, another station's, of which of was taken, e.g.
+   * "Wind and QNH of METAR EDDK, 6 NM", "" for nothing.
+   * @param {string[]} of
+   * @param {FieldMetar} metar
+   */
+  function stationNote(of, metar) {
+    if (of.length === 0) {
+      return "";
+    }
+    const last = of[of.length - 1];
+    const text =
+      of.length > 1 ? of.slice(0, -1).join(", ") + " and " + last : last;
+    const nm = Math.max(1, Math.round(metar.m / METERS_PER_NM));
+    return (
+      text.charAt(0).toUpperCase() +
+      text.slice(1) +
+      " of METAR " +
+      metar.ident +
+      (metar.m > 0 ? ", " + nm + " NM" : "")
+    );
+  }
+
+  /**
+   * The figure of own a tap goes on from: the pilot's, else the handbook's,
+   * else OWN_START_M.
+   * @param {DistancesOwn} own
+   * @param {DistancesKnown} known
+   * @param {"takeoffM" | "landingM"} of
+   */
+  function ownFrom(own, known, of) {
+    return own[of] || known.book[of] || OWN_START_M;
+  }
+
+  // The attribute of what a tap on a field picks, see FIELD_TAP, and of the
+  // row it opens, by its place.
+  const FIELD_ATTR = "data-field";
+  const FIELD_ROW_ATTR = "data-row";
+  // The attribute of a part of a runway, how wide it is, in percent:
+  // SkyDemonConnectView sets it by script, as the window in the browser
+  // takes no style in HTML.
+  const WIDTH_ATTR = "data-w";
+
+  // What may lie on a runway, by its state, and why, see FieldRow.
+  const STATE_NAMES = /** @type {const} */ ([
+    ["dry", "Dry"],
+    ["wet", "Wet"],
+    ["water", "Water or slush"],
+    ["wetsnow", "Wet snow"],
+    ["drysnow", "Dry snow"],
+  ]);
+  /** @type {Record<string, string>} */
+  const STATE_WHYS = {
+    rain: ", as it rains there",
+    snow: ", as it snows there",
+    hail: ", as it hails there",
+    ice: ": ice, as rain freezes there",
+    picked: ", your pick",
+  };
+
+  // What the card says last, wherever it stands.
+  const FIELDS_GUIDE = "A guide: your handbook and the AIP decide.";
+
+  /** m metres, on one line, e.g. "1,400 m". */
+  function metresText(m) {
+    return thousands(m) + NBSP + "m";
+  }
+
+  /**
+   * text of SkyDemonConnect's as HTML, with no break between a number and
+   * the sign of its unit, which keepTogether leaves.
+   * @param {string} text
+   */
+  function sumsHtml(text) {
+    return escapeHtml(text)
+      .replace(/(\d) (?=[°%]|m\b|hPa)/g, "$1" + NBSP)
+      .replace(/% (?=up|down)/g, "%" + NBSP);
+  }
+
+  /**
+   * The runway end, drawn as the aircraft takes it, from the left, lands
+   * whether to land, as HTML: over it what is needed, on the ground and in
+   * the air, and, paler, what is advised beyond that. Where that is more
+   * than there is, the runway is shorter than the row, and what lies past
+   * its end in the colours of a warning.
+   * @param {DistancesEndSums} end
+   * @param {boolean} lands
+   */
+  function runwayHtml(end, lands) {
+    const there = end.availableM;
+    const needs = end.verdict === "none" ? 0 : end.needM;
+    const all = Math.max(there, needs && end.advisedM, needs, 1);
+    const width = (m) =>
+      " " + WIDTH_ATTR + '="' + ((100 * m) / all).toFixed(2) + '"';
+    const roll = ["", Math.min(end.rollM, needs)];
+    const air = [end.rollM > 0 ? "sdc-air" : "", needs - Number(roll[1])];
+    /** @type {[string, number][]} */
+    const parts = /** @type {any} */ (
+      (lands ? [air, roll] : [roll, air]).concat([
+        ["sdc-spare", Math.max(end.advisedM, needs) - needs],
+      ])
+    );
+    let from = 0;
+    let on = "";
+    for (const [cls, m] of needs ? parts : []) {
+      const over = Math.max(0, from + m - Math.max(there, from));
+      for (const [part, past] of [
+        [m - over, ""],
+        [over, cls === "sdc-spare" ? "sdc-past" : "sdc-past sdc-need"],
+      ]) {
+        if (Number(part) > 0) {
+          const classes = [cls, past].filter(Boolean).join(" ");
+          on +=
+            "<div" +
+            (classes ? ' class="' + classes + '"' : "") +
+            width(part) +
+            "></div>";
+        }
+      }
+      from += m;
+    }
+    const ground = { "": " sdc-unknown", asphalt: "", concrete: "", paved: "" };
+    const soft = Object.prototype.hasOwnProperty.call(ground, end.surface)
+      ? /** @type {Record<string, string>} */ (ground)[end.surface]
+      : " sdc-soft";
+    return (
+      '<div class="sdc-rwy"><div class="sdc-strip' +
+      soft +
+      '"' +
+      width(there) +
+      "><div></div></div>" +
+      (on && '<div class="sdc-needs">' + on + "</div>") +
+      '<div class="sdc-edge"' +
+      width(there) +
+      '></div><div class="sdc-number">' +
+      escapeHtml(end.name) +
+      "</div></div>"
+    );
+  }
+
+  /**
+   * The line below the runway end, as HTML: what is needed of what is
+   * there, less lessM, and how much is left, in the colour of its verdict,
+   * or why there is no figure for it: for the aircraft at all, the card
+   * says once, see fieldsHtml.
+   * @param {DistancesEndSums} end
+   * @param {number} lessM
+   */
+  function needsHtml(end, lessM) {
+    const there =
+      metresText(end.availableM) +
+      (lessM > 0 ? ", " + metresText(lessM) + " left out" : "");
+    const figure = end.verdict !== "none";
+    /** @type {[string, string]} */
+    let [cls, left] = ["", metresText(end.leftM) + " left"];
+    if (!figure) {
+      [cls, left] = [" sdc-warn", "No figure"];
+    } else if (end.verdict === "short") {
+      [cls, left] = [" sdc-low", metresText(-end.leftM) + " too short"];
+    } else if (end.verdict === "tight") {
+      [cls, left] = [" sdc-warn", "Tight, " + left];
+    }
+    return (
+      '<div class="sdc-sum"><div class="sdc-grow sdc-dim">' +
+      (figure
+        ? 'Needs <span class="sdc-value">' +
+          thousands(end.needM) +
+          "</span> of" +
+          NBSP +
+          there
+        : there + " there") +
+      '</div><div class="sdc-rest' +
+      cls +
+      '">' +
+      left +
+      "</div></div>" +
+      (figure ? "" : hintHtml(sumsHtml(end.reason)))
+    );
+  }
+
+  /** html as a hint, "" for none. */
+  function hintHtml(html) {
+    return html && '<div class="sdc-hint">' + html + "</div>";
+  }
+
+  /**
+   * A button that does of, see FIELD_TAP, as HTML.
+   * @param {string} of
+   * @param {string} html
+   * @param {boolean} [picked]
+   */
+  function fieldButton(of, html, picked) {
+    return (
+      '<div class="sdc-button sdc-route' +
+      (picked ? " sdc-picked" : "") +
+      '" ' +
+      FIELD_ATTR +
+      '="' +
+      escapeHtml(of) +
+      '">' +
+      html +
+      "</div>"
+    );
+  }
+
+  /**
+   * Buttons below what they are for, as HTML.
+   * @param {string} label
+   * @param {string} buttons
+   */
+  function pickHtml(label, buttons) {
+    return (
+      '<div class="sdc-pick"><div class="sdc-label">' +
+      label +
+      '</div><div class="sdc-buttons">' +
+      buttons +
+      "</div></div>"
+    );
+  }
+
+  /**
+   * Why the runway of sums is the one taken, for the label of its picks.
+   * @param {DistancesSums} sums
+   */
+  function runwayWhy(sums) {
+    const { name } = sums.ends[0];
+    switch (sums.why) {
+      case "picked":
+        return ", your pick";
+      case "planned":
+        return ", as SimBrief plans it";
+      case "wind":
+        return ", the wind favours " + escapeHtml(name);
+      case "longest":
+        return ", the longest";
+      default:
+        return "";
+    }
+  }
+
+  /** The wind along end, see windNote: "" where it isn't known. */
+  function endWind(end) {
+    return end.headKt === null || end.crossKt === null
+      ? ""
+      : windNote({ head: end.headKt, cross: end.crossKt });
+  }
+
+  /**
+   * What a tap on row, the field at, opens, as HTML: its runways, what may
+   * lie on them, less of one, and how the figure comes about.
+   * @param {FieldRow} row
+   * @param {number} at
+   */
+  function fieldMoreHtml(row, at) {
+    const { sums } = row;
+    const [end] = sums.ends;
+    // In the order of their numbers, so that a pick moves none.
+    const ends = sums.ends.slice().sort((a, b) => (a.name < b.name ? -1 : 1));
+    const step = (s) =>
+      "<tr><td>" +
+      sumsHtml(s.text) +
+      "</td><td>" +
+      (s.total || s.m === 0 ? "" : s.m < 0 ? "\u2212" : "+") +
+      metresText(Math.abs(s.m)) +
+      "</td></tr>";
+    return (
+      pickHtml(
+        "Runway" + runwayWhy(sums),
+        ends
+          .map((e) =>
+            fieldButton(
+              at + " rwy " + e.name,
+              '<span class="sdc-name">' +
+                escapeHtml(e.name) +
+                "</span> " +
+                endWind(e).replace("&nbsp;", "") +
+                hintHtml(
+                  metresText(
+                    e.lengthM - (row.op === "takeoff" ? 0 : e.thresholdM),
+                  ) + (e.surface ? " " + escapeHtml(e.surface) : ""),
+                ),
+              e.name === end.name,
+            ),
+          )
+          .join(""),
+      ) +
+      pickHtml(
+        "On it" + (STATE_WHYS[row.why] || ""),
+        STATE_NAMES.map(([state, name]) =>
+          fieldButton(at + " is " + state, name, state === row.state),
+        ).join(""),
+      ) +
+      pickHtml(
+        row.op === "takeoff"
+          ? "From an intersection, or for less of it"
+          : "Its length, for less of it",
+        fieldButton(at + " less 50", "\u2212" + NBSP + metresText(50)) +
+          '<div class="sdc-here">' +
+          metresText(end.availableM) +
+          "</div>" +
+          fieldButton(at + " less -50", "+" + NBSP + metresText(50)),
+      ) +
+      (end.steps && end.steps.length > 0
+        ? '<table class="sdc-table sdc-made">' +
+          end.steps.map(step).join("") +
+          "</table>"
+        : "") +
+      hintHtml(
+        [
+          end.verdict !== "none" && end.rollM === 0
+            ? "How much of it is on the ground isn't known"
+            : "",
+          row.note,
+          sums.source,
+        ]
+          .filter(Boolean)
+          .map((text) => sumsHtml(sentence(text)))
+          .join(" "),
+      )
+    );
+  }
+
+  /**
+   * A field, row, at its place at, as HTML: a line, the runway drawn, and
+   * what is needed of it, all of it to tap for fieldMoreHtml, open whether
+   * that shows.
+   * @param {FieldRow} row
+   * @param {number} at
+   * @param {boolean} open
+   */
+  function fieldHtml(row, at, open) {
+    const { sums } = row;
+    const end = sums.ends[0];
+    const line =
+      '<div class="sdc-grow"><span class="sdc-to">' +
+      escapeHtml(row.name) +
+      '</span> <span class="sdc-dim">' +
+      escapeHtml(row.op) +
+      (end ? ", " + sumsHtml(end.about) : "") +
+      "</span></div>";
+    if (!end) {
+      return (
+        '<div class="sdc-field"><div class="sdc-fold">' +
+        line +
+        "</div>" +
+        hintHtml(sumsHtml(sums.reason)) +
+        "</div>"
+      );
+    }
+    const assumed = (sums.assumed || []).join("; ");
+    return (
+      '<div class="sdc-field"><div ' +
+      FIELD_ROW_ATTR +
+      '="' +
+      at +
+      '"><div class="sdc-fold' +
+      (open ? " open" : "") +
+      '">' +
+      line +
+      endWind(end) +
+      '<div class="sdc-chevron"></div></div>' +
+      runwayHtml(end, row.op !== "takeoff") +
+      needsHtml(end, row.lessM) +
+      hintHtml(assumed && sumsHtml(sentence(assumed))) +
+      "</div>" +
+      (open ? fieldMoreHtml(row, at) : "") +
+      "</div>"
+    );
+  }
+
+  /**
+   * The fields of f at places, as HTML, the one of open opened, null for
+   * none, then whose figures they are, or why there are none for the
+   * aircraft.
+   * @param {FieldsShown} f
+   * @param {number[]} places
+   * @param {number | null} open
+   */
+  function fieldsHtml(f, places, open) {
+    const rows = places.filter((at) => f.rows[at]);
+    const of = rows.map((at) => /** @type {FieldRow} */ (f.rows[at]));
+    const by = of.map((row) => row.sums.by);
+    // Of a field without a runway, its row says so.
+    const why = of.map((row) => (row.sums.ends[0] ? row.sums.reason : ""));
+    const said = Array.from(new Set(by.concat(why))).filter(Boolean);
+    return of.length === 0
+      ? ""
+      : of.map((row, i) => fieldHtml(row, rows[i], rows[i] === open)).join("") +
+          hintHtml(
+            said
+              .map((text) => sumsHtml(sentence(text)))
+              .concat(by.some(Boolean) ? [FIELDS_GUIDE] : [])
+              .join(" "),
+          );
+  }
+
+  /**
+   * What the line of the pilot's own distances opens, as HTML: each with
+   * its steps, and the handbook's again; "" for an aircraft without a name,
+   * which they are kept by.
+   * @param {FieldsShown} f
+   */
+  function ownHtml(f) {
+    if (!f.named) {
+      return "";
+    }
+    const { known } = f;
+    const own = f.own || known.own;
+    const figure = (label, op, of) =>
+      pickHtml(
+        label,
+        fieldButton("own " + op + " -100", "\u2212" + NBSP + "100") +
+          fieldButton("own " + op + " -10", "\u2212" + NBSP + "10") +
+          '<div class="sdc-here' +
+          (own[of] ? "" : " sdc-dim") +
+          '">' +
+          metresText(ownFrom(own, known, of)) +
+          "</div>" +
+          fieldButton("own " + op + " 10", "+" + NBSP + "10") +
+          fieldButton("own " + op + " 100", "+" + NBSP + "100"),
+      );
+    return (
+      figure("Takeoff over 50 ft", "takeoff", "takeoffM") +
+      figure("Landing from 50 ft", "landing", "landingM") +
+      hintHtml(
+        "At " +
+          (known.maxKg > 0
+            ? thousands(known.maxKg) + NBSP + "kg"
+            : "its maximum weight") +
+          sumsHtml(", sea level, 15 °C, no wind, paved, dry and level."),
+      ) +
+      (own.takeoffM || own.landingM
+        ? '<div class="sdc-buttons sdc-book">' +
+          fieldButton(
+            "own book",
+            known.by ? "Use the handbook" : "Use none of your own",
+          ) +
+          "</div>"
+        : "") +
+      (f.said
+        ? '<div class="sdc-warn">' + escapeHtml(sentence(f.said)) + "</div>"
+        : "")
+    );
+  }

@@ -3,6 +3,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { test } = require("node:test");
 const { load, simVar, plain } = require("./load.js");
 
@@ -85,6 +87,64 @@ test("runwayEnds: each runway in both directions, by its name and its true cours
   ]);
   assert.deepEqual(plain(runwayEnds(null)), []);
   assert.deepEqual(plain(runwayEnds({})), []);
+});
+
+test("runwayEnds: all of each runway, and how much it rises that way", () => {
+  const ends = (more) =>
+    plain(runwayEnds({ runways: [runway("08-26", 84, more)] })).map((r) => [
+      r.lengthM,
+      r.thresholdM,
+      r.upPercent,
+    ]);
+  const heights = (from, to) => ({
+    primaryElevation: from,
+    secondaryElevation: to,
+  });
+  assert.deepEqual(
+    ends(Object.assign({ secondaryThresholdLength: 96.4 }, heights(100, 107))),
+    [
+      [1400, 0, 0.5],
+      [1400, 96, -0.5],
+    ],
+  );
+  // Level, or one height for all of the field: not known.
+  for (const more of [heights(100, 100), heights(100, NaN), {}]) {
+    assert.deepEqual(
+      ends(more).map((e) => e[2]),
+      [null, null],
+    );
+  }
+});
+
+test("favouredRunway: as the package distances favours one, by its own cases", () => {
+  const cases = JSON.parse(
+    fs.readFileSync(
+      path.join(__dirname, "../../distances/testdata/favoured.json"),
+      "utf8",
+    ),
+  );
+  assert.ok(cases.length > 0);
+  for (const { what, wind, ends, favours, headKt, crossKt } of cases) {
+    const f = favouredRunway(
+      ends.map((e) => ({
+        name: e.name,
+        number: parseInt(e.name, 10),
+        course: e.course,
+        m: e.lengthM,
+        surface: { grass: 1, asphalt: 4 }[e.surface],
+      })),
+      wind && { dir: wind.deg, kt: wind.kt },
+    );
+    assert.equal(f ? f.name : "", favours, what);
+    if (f) {
+      const { head, cross } = f.along;
+      assert.deepEqual(
+        [Math.round(head), Math.round(cross) + 0],
+        [headKt, crossKt],
+        what,
+      );
+    }
+  }
 });
 
 test("metarWind: the METAR's wind, none for a variable one, or a trend's", () => {

@@ -72,13 +72,15 @@
       // details a tap opened, null for none, openLeg the leg flown as it
       // did, and unfolded, whether one opened the points passed, see
       // routeHtml. openIn is the ID of the route shown by the avionics'
-      // flight plan, see logOf, "" for SkyDemon's.
+      // flight plan, see logOf, "" for SkyDemon's. openField is the field
+      // of the route whose row a tap opened, by its place, null for none.
       /** @type {Record<string, boolean>} */
       this.open = {
         about: false,
         fuel: false,
         setup: false,
         points: false,
+        own: false,
       };
       /** @type {Record<string, boolean>} */
       this.can = {};
@@ -89,17 +91,21 @@
       this.openLeg = null;
       this.openIn = "";
       this.unfolded = false;
+      /** @type {number | null} */
+      this.openField = null;
       // shownPage is the page shown, "" until first arranged, phase the
       // flight's, whose page shows unless the pilot picked one, picked, in
       // this phase, "" for none, nor since left, see PageState; pressedAt
       // when a tap began, 0 while none is, and arrangeTimer arranges them
       // once it is done, null without: see arrange. logHeld: the pilot log
-      // changed during a tap, which waits for its end, see showDetails.
+      // changed during a tap, which waits for its end, see showDetails, and
+      // fieldsHeld, the route's fields, see showFields.
       this.shownPage = "";
       this.phase = "plan";
       this.left = 0;
       this.picked = "";
       this.logHeld = false;
+      this.fieldsHeld = false;
       // wide: whether the app's area is WIDE_PX wide or more, as last
       // measured at measuredAt, see onUpdate, and shownWide whether the
       // parts are in two columns: see arrange. font is the text's size
@@ -292,6 +298,13 @@
               div("mass", ""),
             ),
             div(
+              "fieldsCard",
+              "sdc-card",
+              div("", "sdc-head", "Takeoff and landing"),
+              div("fieldRows", ""),
+              ...this.folded("own"),
+            ),
+            div(
               "importCard",
               "sdc-card",
               div("", "sdc-head", "Another plan"),
@@ -412,7 +425,8 @@
      * The Flight page: the landing and the next route, the next point and
      * what the aircraft does now, then the pilot log, the nearest METAR and
      * the block times, these two, in two columns, below what the aircraft
-     * does, and the next route above the pilot log: see arrange.
+     * does and the runways it is about to use, and the next route above the
+     * pilot log: see arrange.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -437,6 +451,7 @@
               div("nextEnd", "sdc-last"),
             ),
             div("live", "sdc-plain"),
+            div("fieldNow", "sdc-card"),
             div("fisCard", "sdc-card"),
           ],
           [
@@ -500,6 +515,18 @@
         }
         this.showDetails(sender.live.get());
       });
+      for (const ref of ["fieldsCard", "fieldNow"]) {
+        r[ref].instance.addEventListener("click", (e) => {
+          const of = tappedAttribute(e && e.target, FIELD_ATTR);
+          const at = tappedNumber(e && e.target, FIELD_ROW_ATTR, 0);
+          if (of) {
+            sender.pickField(of);
+          } else if (at !== null) {
+            this.openField = this.openField === at ? null : at;
+            this.showFields();
+          }
+        });
+      }
       for (const name of Object.keys(this.open)) {
         tap(name + "Fold", () => this.toggle(name));
       }
@@ -559,6 +586,7 @@
         setup,
       );
       all([sender.details, sender.noRoute, sender.procedures], route);
+      all([sender.fields, sender.details], () => this.showFields());
       all(
         [
           sender.taxiStatus,
@@ -631,6 +659,7 @@
       this.showTimes();
       this.showLive();
       this.showPlan();
+      this.showFields();
       this.showPage();
     }
 
@@ -667,6 +696,7 @@
         this.openFor = page.flight;
         this.openPoint = null;
         this.unfolded = false;
+        this.openField = null;
         this.picked = "";
         for (const name of Object.keys(this.open)) {
           this.open[name] = false;
@@ -677,6 +707,7 @@
           );
         }
         this.showLive();
+        this.showFields();
       }
       if (page.phase !== this.phase || page.left > this.left) {
         this.phase = page.phase;
@@ -770,13 +801,20 @@
         this.arrangeTimer = null;
       }
       this.arrange();
-      // The log after the tap's click, which comes next and is of a row
-      // as it is.
-      if (this.logHeld) {
+      // The log and the fields after the tap's click, which comes next and
+      // is of a row as it is.
+      if (this.logHeld || this.fieldsHeld) {
+        const { logHeld, fieldsHeld } = this;
         this.logHeld = false;
+        this.fieldsHeld = false;
         this.arrangeTimer = setTimeout(() => {
           this.arrangeTimer = null;
-          this.showLive();
+          if (logHeld) {
+            this.showLive();
+          }
+          if (fieldsHeld) {
+            this.showFields();
+          }
         }, 0);
       }
     }
@@ -907,6 +945,53 @@
       this.shown(name + "Chevron", can);
       this.refs[name + "Fold"].instance.classList.toggle("open", open);
       this.shown(name + "More", open);
+    }
+
+    /**
+     * What the aircraft needs at the route's fields: on the Plan page all
+     * of them, of the route shown there, with the pilot's own figures, and
+     * on the Flight page those that count now, see FieldLooks. Not during a
+     * tap, whose row would be another by its end.
+     */
+    showFields() {
+      const f = this.sender.fields.get();
+      const d = this.sender.details.get();
+      if ((f || this.written.fieldRows) && this.pressing()) {
+        this.fieldsHeld = true;
+        return;
+      }
+      const plan = f && d && f.route === d.route.id ? f : null;
+      this.shown("fieldsCard", !!plan);
+      this.fieldsIn(
+        "fieldRows",
+        plan ? fieldsHtml(plan, [0, 1, 2], this.openField) : "",
+      );
+      const own = plan ? ownHtml(plan) : "";
+      this.fold(
+        "own",
+        own && '<span class="sdc-dim">Your own distances</span>',
+        own,
+      );
+      const now = f ? fieldsHtml(f, f.now, this.openField) : "";
+      this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
+      this.shown("fieldNow", now !== "");
+    }
+
+    /**
+     * Puts html, of the route's fields, into the part of ref name, with the
+     * widths of its runways, see WIDTH_ATTR.
+     */
+    fieldsIn(name, html) {
+      if (this.written[name] === html) {
+        return;
+      }
+      this.html(name, html);
+      const all = html
+        ? this.refs[name].instance.querySelectorAll("[" + WIDTH_ATTR + "]")
+        : [];
+      for (const el of /** @type {any} */ (Array.from(all))) {
+        el.style.width = el.getAttribute(WIDTH_ATTR) + "%";
+      }
     }
 
     /** Fills the button of ref name where the page needs it, see STYLE. */

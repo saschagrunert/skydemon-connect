@@ -104,6 +104,11 @@ export interface Calls {
    */
   remember: { arg: Names; answer: Listing };
   /**
+   * Takes the pilot's own distances and runways, instead of those it had:
+   * after loading and on each change. An entry that can't be one is left out.
+   */
+  mine: { arg: Mine; answer: None };
+  /**
    * The flight as picked as a file for SkyDemon, bytes out. As opened,
    * with nothing picked, it is the pilot's file byte for byte, and so it is
    * with only another route picked that a file has alone or opens with.
@@ -211,11 +216,55 @@ export interface FlightArg {
   flight: string;
   /** What is picked. {} is as planned. */
   picks: PartialPicks;
+  /** What is picked for its airfields, null for nothing: of use to plan. */
+  fields: FieldPicks | null;
+  /**
+   * TripFlight.takeoffKg of a flight that goes on with what the one before it
+   * left, null for none: Plan.fields count it where it is more than
+   * Weight.takeoffKg, and say so in Sums.assumed. Of use to plan.
+   */
+  goingOnKg: number | null;
   /** The wind it is counted in, null for still air. */
   air: Air | null;
   /** The time, for plan's note that a SimBrief plan is old, "age". */
   now: number;
 }
+
+/** What is picked for the airfields of a flight, each null for nothing. */
+export interface FieldPicks {
+  from: FieldPick | null;
+  to: FieldPick | null;
+  alternate: FieldPick | null;
+}
+
+export interface FieldPick {
+  /**
+   * The runway to use, EndSums.name, "" for the one Go takes. One the field
+   * doesn't have is as "": Sums.why tells whether it was taken.
+   */
+  end: string;
+  /** What is on it, "" for "dry". */
+  state: RunwayState | "";
+}
+
+/** What is on a runway: "water" is standing water, or slush. */
+export type RunwayState = "dry" | "wet" | "water" | "wetsnow" | "drysnow";
+
+/**
+ * What a runway is made of: "paved" is one of which that is all that is
+ * known, "" not known. All but the first three count as grass.
+ */
+export type RunwaySurface =
+  | "asphalt"
+  | "concrete"
+  | "paved"
+  | "grass"
+  | "gravel"
+  | "earth"
+  | "sand"
+  | "snow"
+  | "ice"
+  | "";
 
 /**
  * The air of a flight: a forecast, and when the flight leaves. It has to be
@@ -358,6 +407,42 @@ export interface NamedPoint {
   from: "gpx" | "fpl" | "gfp" | "other" | "own" | "simbrief";
   /** Whether ident is one of a fix that SimBrief knows it by. */
   fix: boolean;
+}
+
+/** What the page keeps of the pilot's own, see Calls.mine. */
+export interface Mine {
+  /** The distances of an aircraft, one entry each. */
+  distances: OwnOf[];
+  /** The runway of an airfield, one entry each. */
+  runways: MyRunway[];
+}
+
+/**
+ * The pilot's own distances of an aircraft, by the name and the registration
+ * of Aircraft, or, for one that isn't here, of RouteAircraft. Each over 50 ft,
+ * in metres, 50 to 5,000, 0 for the handbook's.
+ */
+export interface OwnOf {
+  name: string;
+  registration: string;
+  takeoffM: number;
+  landingM: number;
+}
+
+/** A runway the pilot has typed in. */
+export interface MyRunway {
+  /** The airfield's, PlanField.code. */
+  code: string;
+  /**
+   * Its number at one end, e.g. "08" or "26L": the runway of that number is
+   * gone then, and both ends of this one are there. "" for not known: then it
+   * is one end without a direction, "yours".
+   */
+  name: string;
+  /** In whole metres, 50 to 5,000. */
+  lengthM: number;
+  /** "paved" also for asphalt and concrete, "" for not known. */
+  surface: "paved" | "grass" | "";
 }
 
 /** What a flight can be flown otherwise by. */
@@ -1075,8 +1160,136 @@ export interface Plan {
    * missing for the rest.
    */
   balance: Balance | null;
+  /**
+   * The takeoff, the landing and, with an alternate, the landing there, also
+   * without a known aircraft: then without figures, but for the pilot's own.
+   */
+  fields: PlanField[];
+  /** What the form for the pilot's own distances of the aircraft starts from. */
+  known: Known;
   /** What to tell beside the figures, the ones to check first. */
   notes: Note[];
+}
+
+/** The takeoff or the landing at an airfield. */
+export interface PlanField {
+  /** "from" is the takeoff, the others are landings. */
+  role: "from" | "to" | "alternate";
+  airfield: Airfield;
+  /**
+   * What an own runway is kept by, MyRunway.code, "" for an airfield without
+   * a code, which can have none.
+   */
+  code: string;
+  /**
+   * The temperature forecast there for that takeoff or landing, in °C, null in
+   * still air, and where the forecast has none: then a hot day is counted, see
+   * Sums.assumed.
+   */
+  tempC: number | null;
+  /**
+   * "Rain is forecast." or "Snow is forecast.", else "". It changes nothing:
+   * what is on the runway is the pilot's to say, see FieldPick.state.
+   */
+  hint: string;
+  /**
+   * Whether a dry runway counts though it is picked wet, as there is no figure
+   * for it: Sums.assumed says so.
+   */
+  dry: boolean;
+  sums: Sums;
+}
+
+/** What is needed on the runways of an airfield, and what is there. */
+export interface Sums {
+  /**
+   * Why the first of ends is the one taken: the pilot picked it, or typed it
+   * in, SimBrief planned it, the wind favours it, or it is the longest, "" for
+   * none.
+   */
+  why: "picked" | "own" | "planned" | "wind" | "longest" | "";
+  /** Each runway in each direction, the one taken first, empty for none. */
+  ends: EndSums[];
+  /** What wasn't known, and what was counted instead, each a few words. */
+  assumed: string[];
+  /** Whose figures these are, e.g. "By the DA40 D's handbook, revision 5". */
+  by: string;
+  /** Where they are from, more exactly, "" for no figures. */
+  source: string;
+  /**
+   * Why there is nothing, "" for no reason: no runway, or no figures for the
+   * aircraft. Without these ends still says what is there.
+   */
+  reason: string;
+}
+
+/** A runway in one direction, its lengths in metres. */
+export interface EndSums {
+  /**
+   * Its number, e.g. "08L" or "26G", "yours" for the pilot's own one without,
+   * and "" for one of which it isn't known: that can't be picked.
+   */
+  name: string;
+  /** Whether the pilot has typed it in. */
+  own: boolean;
+  surface: RunwaySurface;
+  /** What was counted of it, e.g. "asphalt, wet, 0.3 % up". */
+  about: string;
+  /** All of it, and how much of that is before a displaced threshold. */
+  lengthM: number;
+  thresholdM: number;
+  /** What there is of it, down to 10 m: a landing starts at the threshold. */
+  availableM: number;
+  /** The wind from ahead, below 0 from behind, in kt, null for not known. */
+  headKt: number | null;
+  /** The wind from the right, below 0 from the left. */
+  crossKt: number | null;
+  /** What is needed over 50 ft, up to 10 m, 0 without a figure. */
+  needM: number;
+  /** The part of it on the ground, for a picture, 0 for not known. */
+  rollM: number;
+  /** What is advised, up to 10 m, 0 without a figure. */
+  advisedM: number;
+  /** availableM less needM, below 0 for too short. */
+  leftM: number;
+  /**
+   * "ok" for enough, "tight" for less than advised, "short" for less than
+   * needed, "none" without a figure.
+   */
+  verdict: "ok" | "tight" | "short" | "none";
+  /** Why there is no figure, "" where Sums.reason says it, or there is one. */
+  reason: string;
+  /** How needM and advisedM come about, of the first of Sums.ends only. */
+  steps: Step[];
+}
+
+/** A line of the sum. */
+export interface Step {
+  text: string;
+  m: number;
+  /** Whether m is the distance so far, else what is added or taken off. */
+  total: boolean;
+}
+
+/** What is known of an aircraft's distances. */
+export interface Known {
+  /** Whose book is, as Sums.by, "" for no one's. */
+  by: string;
+  /** Its maximum weight, which all of these are for, 0 for not known. */
+  maxKg: number;
+  /**
+   * The handbook's at sea level and 15 °C, without wind, on a paved, dry and
+   * level runway, 0 for none.
+   */
+  book: Own;
+  /** The pilot's own, 0 for none. */
+  own: Own;
+}
+
+/** Two distances over 50 ft, in metres. */
+export interface Own {
+  takeoffM: number;
+  landingM: number;
 }
 
 /** The figures of a flight, each as in Choice. */
@@ -1458,6 +1671,7 @@ export interface Note {
    * - "elevation": that a field's elevation isn't known, so the climb is
    *   counted from sea level.
    * - "routes": that routes of the file were left out.
+   * - "runway": which runways are too short, or shorter than advised.
    */
   code:
     | "aircraft"
@@ -1470,7 +1684,8 @@ export interface Note {
     | "climb"
     | "level"
     | "elevation"
-    | "routes";
+    | "routes"
+    | "runway";
   /** The sentence, or two. */
   text: string;
   /** Whether the pilot has something to check: shown first, marked. */
@@ -1649,9 +1864,10 @@ export interface WindsRequest {
    */
   departures: Record<string, number>;
   /**
-   * What to fetch, on a tap only. It names places near all routes and the
-   * ways to their alternates, to half a degree, altitudes and hours, but
-   * nothing else of the flights. The alternates are left out where that
+   * What to fetch, on a tap only. It names places near all routes, the ways to
+   * their alternates and all their airfields, to half a degree, altitudes and
+   * hours, but nothing else of the flights. The air at the airfields is in it,
+   * see PlanField. The alternates are left out where that
    * would be more than may be asked for at once. null where why says so.
    */
   url: string | null;
