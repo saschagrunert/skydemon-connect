@@ -7,7 +7,7 @@
 /** @import { Notice } from "./types.d.ts" */
 
 import { h, s } from "./dom.js";
-import { isShort } from "./text.js";
+import { isShort, unbroken } from "./text.js";
 
 /**
  * A button of the page.
@@ -191,6 +191,23 @@ export const nb = (...text) =>
  * @param {"amber" | "open"} [kind]
  */
 export const dot = (kind = "amber") => h("i", { class: "dot " + kind });
+
+/**
+ * How a flight later in a trip is with what the one before it leaves: all
+ * else on the page is of the fuel in the flight's own file.
+ *
+ * @param {string} after the title of the one before
+ * @param {string} words
+ * @param {"amber" | "open" | null} [mark] the dot before it
+ * @returns {Child}
+ */
+export const withoutRefuelling = (after, words, mark = null) => [
+  mark && dot(mark),
+  "Without refuelling after ",
+  nb(after),
+  ": ",
+  unbroken(words),
+];
 
 /** A tick, for what was really done. */
 export const tick = () =>

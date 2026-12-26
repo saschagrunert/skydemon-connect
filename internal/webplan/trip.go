@@ -99,6 +99,7 @@ func tripOf(id string, all []*sums) TripTotals {
 			known, tank.fueled = false, false
 		default:
 			before, id := tank.shown(), one.Flight
+			one.weigh(s.goingOn(tank))
 			one.After, tank.flown = tank.flown, &id
 			taxi, trip := tank.fly(s)
 			one.Minutes, one.Taxi, one.Burned, one.Left = &s.Minutes, &taxi, &trip, tank.shown()
@@ -131,9 +132,49 @@ func tripOf(id string, all []*sums) TripTotals {
 	return out
 }
 
+// goingOn is s with what t has left of the filling of its first flight, that
+// one as it is: for its weight and its balance, all else is as in s. It is nil
+// where nobody knows what is left, as after a flight in too strong a wind, and
+// where nothing is, as it doesn't get off the ground then.
+func (s *sums) goingOn(t *tripTank) *sums {
+	switch {
+	case s.Pick == t.first:
+		return s
+	case !t.fueled || t.left <= 0:
+		return nil
+	}
+
+	usable := t.left / t.per
+
+	out := *s
+	out.Pick = s.Pick.goingOn(t.first, usable)
+	out.Fueled, out.Usable, out.Weight = true, tenth(usable*s.PerSaved), nil
+	out.weigh()
+	out.Balance = out.balance()
+
+	return &out
+}
+
+// weigh has f tell the weight and the balance of s, if any.
+func (f *TripFlight) weigh(s *sums) {
+	if s == nil {
+		return
+	}
+
+	if s.Weight != nil {
+		f.TakeoffKg, f.MaxKg = &s.Weight.TakeoffKg, s.Weight.MaxKg
+	}
+
+	if s.Balance != nil {
+		f.Balance, f.Outside, f.Room = &s.Balance.State, s.Balance.Outside, s.Balance.Room
+	}
+}
+
 // tripTank is what an aircraft of a trip has left.
 type tripTank struct {
 	craft *craft
+	// first is its first flight, whose filling it is on.
+	first *pick
 	// flown is the flight it flew last, nil before its first.
 	flown *string
 	// fueled is whether it is known what it started with, see pick.fueled,
@@ -191,7 +232,9 @@ func tankOf(tanks *[]*tripTank, s *sums, unit string) *tripTank {
 	}
 
 	_, usable := s.Pick.fuel()
-	t := &tripTank{craft: c, fueled: s.Fueled, left: tenth(usable * per), per: per}
+	t := &tripTank{
+		craft: c, first: s.Pick, fueled: s.Fueled, left: tenth(usable * per), per: per,
+	}
 	*tanks = append(*tanks, t)
 
 	return t

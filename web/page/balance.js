@@ -17,13 +17,15 @@
  */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
+/** @import { GoingOn } from "./trip.js" */
 
 import { extentOf } from "../draw/envelope.js";
 import { balanceWords, beyond, beyondBy, nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
 import { key, row } from "./gauge.js";
-import { dot, heard, roomy } from "./parts.js";
+import { dot, heard, roomy, withoutRefuelling } from "./parts.js";
 import { clock, fuel, listed, number, unbroken, weight } from "./text.js";
+import { NOTHING_LEFT } from "./weight.js";
 
 /**
  * What is said of a balance: the verdict, and what there is to know of it.
@@ -43,6 +45,8 @@ import { clock, fuel, listed, number, unbroken, weight } from "./text.js";
  * @param {string} change what to do where it is outside, "" where that is
  *   said
  * @param {boolean} inHours whether the flight's times are, see isInHours
+ * @param {GoingOn | null} goingOn how it is without refuelling, see About of
+ *   fuel.js
  * @returns {Child}
  */
 export function balanceCard(
@@ -51,6 +55,7 @@ export function balanceCard(
   picture,
   change,
   inHours,
+  goingOn,
 ) {
   if (!balance) {
     return null;
@@ -86,9 +91,46 @@ export function balanceCard(
         ),
       ],
     isLookedAt(balance) && change && h("p", { class: "fine" }, change),
+    envelope && goingOn && goingOnPart(goingOn, unit),
     envelope?.lateral &&
       h("p", { class: "fine" }, "Arms across the aircraft aren't checked."),
   );
+}
+
+/**
+ * How it is with what the flight before leaves in the tanks: below the
+ * figures, as each pick may have it longer or shorter.
+ *
+ * @param {GoingOn} goingOn
+ * @param {FuelUnit} unit the flight's
+ * @returns {Child}
+ */
+function goingOnPart({ after, isEmpty, balance, outside, room }, unit) {
+  /** @type {(words: string, mark?: Verdict["mark"]) => Child} */
+  const say = (words, mark) =>
+    h(
+      "p",
+      { class: mark === "amber" ? "fine look" : "fine" },
+      withoutRefuelling(after, `${words}.`, mark),
+    );
+  switch (isEmpty ? "empty" : balance) {
+    case "empty":
+      return say(NOTHING_LEFT);
+    case "inside":
+      return say(`inside, ${nearWords({ room })}`);
+    case "later":
+      return say(`inside to landing, ${laterWords(outside[0], unit)}`, "open");
+    case "tanks":
+      return say(
+        `depends on which tank is used first, at worst ${outside.map(beyondBy).join(", or ")}`,
+        "amber",
+      );
+    case "outside": {
+      const own = outside.filter(({ tanks }) => !tanks);
+      return say(`outside, ${listed(own.map(beyondBy))}`, "amber");
+    }
+  }
+  return null;
 }
 
 /**
@@ -143,12 +185,12 @@ export function verdictOf(balance, minutes, unit, inHours) {
     first: `Inside, ${nearWords(balance)}`,
     second:
       state === "later"
-        ? laterWords(worst, unit)
+        ? `${capital(laterWords(worst, unit))}.`
         : `Takeoff to landing, nearest ${whenWords(nearest(balance)?.min ?? 0, minutes, inHours)}.`,
   };
 }
 
-/** @param {Balance} balance */
+/** @param {Pick<Balance, "room">} balance */
 function nearWords(balance) {
   const near = nearest(balance);
   if (!near) {
@@ -222,7 +264,7 @@ function laterWords({ limit, left, tanks }, unit) {
     left >= 0.05
       ? `once less than ${fuel(left, unit)} are left`
       : "with the last of the fuel";
-  return `${capital(beyond(limit))} ${when}${tanks ? ", if one tank is used first" : ""}.`;
+  return `${beyond(limit)} ${when}${tanks ? ", if one tank is used first" : ""}`;
 }
 
 /** @param {string} words */

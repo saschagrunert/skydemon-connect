@@ -154,8 +154,9 @@ Fuel", from the taxi fuel to the final reserve.
 - A later flight of a trip is counted with the fuel its own file has
   aboard, as if you refuel to that. The card says how it is **without
   refuelling**, with what the flight before leaves, and the trip's line
-  names every flight that is below the minimum that way. Where that fuel
-  doesn't even last to the destination, the card says **short for the trip**.
+  names one or two flights that are below the minimum that way, and counts
+  more of them. Where that fuel doesn't even last to the destination, the
+  card says **short for the trip**.
 - A SimBrief plan has reserves of its own, so nothing is said of them for
   it. Its alternate has SimBrief's own time and fuel, unless you pick
   another aircraft than the plan's.
@@ -195,6 +196,13 @@ limit, or how far beyond it.
   says **Not checked**, and what is missing.
 - Limits that end below the aircraft's maximum weight count as well: the
   page then says at which weight they do.
+- A later flight of a trip is weighed and balanced with the fuel of its own
+  file, too. Both cards then say how it is **without refuelling**: it may be
+  the heavier one that way, e.g. after a start with full tanks. The trip's
+  line tells of the flights that are too heavy or outside of their limits as
+  it does of those short of fuel: **check loading** is both weight and
+  balance. Which tank the fuel left is in goes by what was used since the first
+  flight.
 
 It goes by the limits and the arms your aircraft has in SkyDemon, so it is
 as right as they are. It is no replacement for the aircraft's own handbook.

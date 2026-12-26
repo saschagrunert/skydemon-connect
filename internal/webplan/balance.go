@@ -245,7 +245,8 @@ type loading struct {
 	// the datum without, in kg mm.
 	Kg, Dry float64
 	// Tanks are as filled, and emptied one after the other, in this order:
-	// TaxiedKg of them until the takeoff.
+	// TaxiedKg of them until the takeoff, also by flights before without
+	// refuelling.
 	Tanks    []tank
 	TaxiedKg float64
 }

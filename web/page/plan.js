@@ -442,6 +442,7 @@ class PlanPage {
     // Once, on the first card that asks for it.
     const isHeavy = isTooHeavy(plan.weight);
     const isOut = isLookedAt(plan.balance);
+    const goesOn = goingOn(app, flight, plan, this.#totals);
     return [
       big && h("div", { class: "go" }, handover(app, flight, plan)),
       big &&
@@ -458,13 +459,14 @@ class PlanPage {
           "div",
           { class: "cards" },
           (plan.fuel || plan.weight) && [
-            weightCard(plan, change),
+            weightCard(plan, change, goesOn),
             balanceCard(
               plan,
               flight.fuelUnit,
               this.envelope,
               isHeavy ? "" : change,
               this.#inHours,
+              goesOn,
             ),
           ],
           fuelCard(plan, {
@@ -474,7 +476,7 @@ class PlanPage {
             route: routeOf(flight, plan),
             inHours: this.#inHours,
             isWindy: this.did.air !== null,
-            goingOn: goingOn(app, flight, plan, this.#totals),
+            goingOn: goesOn,
           }),
         ),
     ];

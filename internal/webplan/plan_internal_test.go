@@ -1193,6 +1193,144 @@ func TestTripShort(t *testing.T) {
 	}
 }
 
+// tripFlightsOf are the flights of the trip there and back of the example,
+// each with changes of its file.
+func tripFlightsOf(t *testing.T, there, back []string) []TripFlight {
+	t.Helper()
+
+	p := openedPlanner(t, opening{Name: exampleFile, With: there},
+		opening{Name: exampleBack, With: back})
+
+	got, err := p.trip(TripArg{Trip: p.trips[0].Head.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return got.Flights
+}
+
+// fuelled are changes of a file: so many litres in the main tank and in the
+// auxiliary one.
+func fuelled(litres, aux string) []string {
+	return []string{
+		`Name="Main Fuel Tank" Weight="74.00"`,
+		`Name="Main Fuel Tank" Weight="` + litres + `"`,
+		`Name="Auxiliary Fuel Tank" Weight="0.00"`,
+		`Name="Auxiliary Fuel Tank" Weight="` + aux + `"`,
+	}
+}
+
+// Without refuelling a flight weighs and balances as one that has in its own
+// file what the one before leaves: here 21.1 L less than that started with.
+func TestTripWeight(t *testing.T) {
+	t.Parallel()
+
+	const passenger = `Name="Front Passenger" Weight="78.00"`
+
+	aft := []string{
+		passenger, `Name="Front Passenger" Weight="0.00"`,
+		`Name="Row 1 Left" Weight="0.00"`, `Name="Row 1 Left" Weight="140.00"`,
+	}
+	front := []string{passenger, `Name="Front Passenger" Weight="150.00"`}
+	heavy := []string{`Name="Row 1 Left" Weight="0.00"`, `Name="Row 1 Left" Weight="70.00"`}
+	gallons := []string{
+		`FuelMeasurementVolumeType="Litres"`, `FuelMeasurementVolumeType="USGallons"`,
+	}
+
+	for _, tc := range []struct {
+		name            string
+		main, aux, less string
+		// shown is the unit of all the files, nil for litres.
+		shown, loads []string
+		kg           int
+		want         BalanceState
+	}{
+		{"as in the files", "74.00", "0.00", "52.90", nil, nil, 1032, BalanceInside},
+		{"full tanks", "148.00", "0.00", "126.90", nil, heavy, 1164, BalanceOutside},
+		{"both tanks", "74.00", "74.00", "126.90", nil, heavy, 1164, BalanceOutside},
+		// The trip counts in gallons then, the weight still in litres.
+		{"in US gallons", "74.00", "74.00", "126.90", gallons, heavy, 1164, BalanceOutside},
+		{"too far aft", "74.00", "0.00", "52.90", nil, aft, 1094, BalanceOutside},
+		{"too far forward", "74.00", "0.00", "52.90", nil, front, 1104, BalanceOutside},
+		{"less than it takes", "30.00", "0.00", "8.90", nil, front, 1067, BalanceOutside},
+	} {
+		got := tripFlightsOf(t, slices.Concat(fuelled(tc.main, tc.aux), tc.shown),
+			slices.Concat(tc.shown, tc.loads))
+
+		alone := planOf(t, openedPlanner(t, opening{
+			Name: exampleBack, With: slices.Concat(fuelled(tc.less, "0.00"), tc.shown, tc.loads),
+		}), 0, Picks{})
+		if one := got[1]; *one.TakeoffKg != tc.kg || *one.Balance != tc.want ||
+			*one.TakeoffKg != alone.Weight.TakeoffKg || *one.MaxKg != 1150 ||
+			*one.Balance != alone.Balance.State ||
+			!reflect.DeepEqual(one.Outside, alone.Balance.Outside) ||
+			!reflect.DeepEqual(one.Room, alone.Balance.Room) {
+			t.Errorf("%s: %d kg, %s, %+v, %+v, alone %d kg, %+v", tc.name, *one.TakeoffKg,
+				*one.Balance, one.Outside, one.Room, alone.Weight.TakeoffKg, *alone.Balance)
+		}
+	}
+
+	// The first one is as in its own file.
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleBack})
+
+	first := planOf(t, p, 0, Picks{})
+	if one := tripFlightsOf(t, nil, nil)[0]; *one.TakeoffKg != first.Weight.TakeoffKg ||
+		*one.Balance != first.Balance.State || !reflect.DeepEqual(one.Room, first.Balance.Room) {
+		t.Errorf("%+v, alone %+v", one, *first.Balance)
+	}
+}
+
+// Which tank was used first counts from the first flight on: what is left of
+// two of 37 L may then all be out of the one in front, 15.9 L in it.
+func TestTripTanks(t *testing.T) {
+	t.Parallel()
+
+	loaded := func(main, aux string) []string {
+		return slices.Concat(fuelled(main, aux), []string{
+			`Name="Main Fuel Tank" LeverArm="2630.00"`, `Name="Main Fuel Tank" LeverArm="2200.00"`,
+			`Name="Auxiliary Fuel Tank" LeverArm="2630.00"`,
+			`Name="Auxiliary Fuel Tank" LeverArm="3060.00"`,
+			`Name="Front Passenger" Weight="78.00"`, `Name="Front Passenger" Weight="0.00"`,
+			`Name="Row 1 Left" Weight="0.00"`, `Name="Row 1 Left" Weight="118.00"`,
+		})
+	}
+
+	alone := func(main, aux string) *Balance {
+		return planOf(t, openedPlanner(t, opening{Name: exampleBack, With: loaded(main, aux)}),
+			0, Picks{}).Balance
+	}
+
+	got := tripFlightsOf(t, loaded("37.00", "37.00"), loaded("37.00", "37.00"))[1]
+	full, alike, front := alone("37.00", "37.00"), alone("26.45", "26.45"), alone("15.90", "37.00")
+
+	if *got.Balance != BalanceTanks || len(got.Outside) != 1 || got.Outside[0].Limit != TooAft ||
+		got.Outside[0].By != front.Outside[0].By || full.State != BalanceLater ||
+		alike.State != BalanceInside {
+		t.Errorf("%s, %+v; alone %s with its own fuel, %s from both alike, %+v from the front one",
+			*got.Balance, got.Outside, full.State, alike.State, front.Outside)
+	}
+}
+
+// Nothing is told of the weight of a flight there is no fuel left for, nor
+// after one that nobody knows what it leaves.
+func TestTripWithoutWeight(t *testing.T) {
+	t.Parallel()
+
+	empty := tripFlightsOf(t, fuelled("27.00", "0.00"), nil)
+	if *empty[0].Left > 0 || empty[0].Balance == nil || empty[1].TakeoffKg != nil ||
+		empty[1].MaxKg != nil || empty[1].Balance != nil || len(empty[1].Room) > 0 {
+		t.Errorf("%v L left, but %+v", *empty[0].Left, empty[1])
+	}
+
+	unweighed := tripFlightsOf(t, []string{
+		`Weight="74.00"`, `Weight="0.00"`, `DefaultValue="74.00"`, `DefaultValue="0.00"`,
+		`Capacity="77.00"`, `Capacity="0.00"`,
+	}, nil)
+	if unweighed[1].Left != nil || unweighed[1].TakeoffKg != nil || unweighed[1].Balance != nil {
+		t.Errorf("after an unknown fuel %+v", unweighed[1])
+	}
+}
+
 // A flight goes on with what the last one before it in the same aircraft
 // leaves, whatever flies between them: with that of none in another one.
 func TestTripAfter(t *testing.T) {

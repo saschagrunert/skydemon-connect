@@ -5,10 +5,11 @@
 
 /** @import { Plan, Weight } from "../planner.d.ts" */
 /** @import { Child } from "./dom.js" */
+/** @import { GoingOn } from "./trip.js" */
 
 import { h } from "./dom.js";
 import { gauge, key, mark, percent, row } from "./gauge.js";
-import { dot } from "./parts.js";
+import { dot, withoutRefuelling } from "./parts.js";
 import { fuel, number, signed, weight as weightText } from "./text.js";
 
 /** The colours of people and baggage, in turn. */
@@ -17,16 +18,27 @@ const GREYS = ["w2", "w3", "w4", "w5"];
 /** @param {number} i */
 const grey = (i) => GREYS[i % GREYS.length];
 
-/** @param {Weight | null} weight */
-export const isTooHeavy = (weight) =>
-  weight !== null && weight.maxKg !== null && weight.takeoffKg > weight.maxKg;
+/** @param {{ takeoffKg: number | null, maxKg: number | null } | null} weight */
+export const isTooHeavy = (weight) => overOf(weight) > 0;
+
+/**
+ * How much more than the maximum it is, in kg, 0 for no more.
+ *
+ * @param {{ takeoffKg: number | null, maxKg: number | null } | null} weight
+ */
+export const overOf = (weight) =>
+  weight && weight.maxKg !== null
+    ? Math.max(0, (weight.takeoffKg ?? 0) - weight.maxKg)
+    : 0;
 
 /**
  * @param {Plan} plan
  * @param {string} change what to do where it is too heavy
+ * @param {GoingOn | null} goingOn how it is without refuelling, see About of
+ *   fuel.js
  * @returns {Child}
  */
-export function weightCard({ weight, fuel: tanks }, change) {
+export function weightCard({ weight, fuel: tanks }, change, goingOn) {
   if (!weight) {
     return h(
       "section",
@@ -39,8 +51,8 @@ export function weightCard({ weight, fuel: tanks }, change) {
       ),
     );
   }
-  const { emptyKg, loads, fuelKg, takeoffKg, maxKg, landingKg } = weight;
-  const over = maxKg === null ? 0 : takeoffKg - maxKg;
+  const { emptyKg, loads, fuelKg, takeoffKg, landingKg } = weight;
+  const over = overOf(weight);
   // What taxiing takes is gone by the takeoff. In too strong a wind the fuel
   // is only a part of the weight.
   const atTakeoff =
@@ -70,8 +82,39 @@ export function weightCard({ weight, fuel: tanks }, change) {
       landingKg !== null && row("At landing", [weightText(landingKg)], "soft"),
     ),
     over > 0 && h("p", { class: "fine" }, change),
+    goingOn && goingOnPart(goingOn),
   );
 }
+
+/**
+ * What it weighs with what the flight before leaves in the tanks.
+ *
+ * @param {GoingOn} goingOn
+ * @returns {Child}
+ */
+function goingOnPart(goingOn) {
+  const { after, isEmpty, takeoffKg } = goingOn;
+  const over = overOf(goingOn);
+  const words = [
+    isEmpty ? NOTHING_LEFT : weightText(takeoffKg ?? 0),
+    over > 0 && `, ${weightText(over)} over the maximum`,
+  ];
+  return (
+    (isEmpty || takeoffKg !== null) &&
+    h(
+      "p",
+      { class: over > 0 ? "fine look" : "fine" },
+      withoutRefuelling(
+        after,
+        `${words.filter(Boolean).join("")}.`,
+        over > 0 ? "amber" : null,
+      ),
+    )
+  );
+}
+
+/** What there is to say of a flight whose fuel is gone before it. */
+export const NOTHING_LEFT = "no fuel left";
 
 /**
  * SimBrief's maximum where it is another than the aircraft's, else null.
