@@ -99,7 +99,7 @@ if web_packages=$(
       tools/js/package.json tools/js/package-lock.json .github/workflows/ci.yml \
       .github/workflows/pages.yml tools/ci/changes.sh tools/ci/page.sh
   )
-  web_pins='^([-+]|@@.*@@).*(WEB|web|WASM|wasm|AIRPORTS|airports|PLACES|GEONAMES|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
+  web_pins='^([-+]|@@.*@@).*(WEB|web|WASM|wasm|AIRPORTS|airports|PLACES|GEONAMES|DOWNLOAD|PLAYWRIGHT|JS_TOOL|CONTAINER_|from_line)'
   if changed "$web" "$files" || grep -qE "$web_pins" <<<"$makefile"; then
     test_web "an input of the planner's page changed"
   else
@@ -125,7 +125,7 @@ sort -u <<<"$inputs"
 # The lines changed, and the hunks' headers, which name the define or the
 # target a change in its body is under, e.g. check_sha256's keep mode,
 # which only the bundle uses.
-pins='^([-+]|@@.*@@).*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES|check_sha256)'
+pins='^([-+]|@@.*@@).*(SDK|SIMCONNECT|EULA|BUNDLE|bundle|zipfiles|msiextract|PLACES|GEONAMES|DOWNLOAD|check_sha256)'
 # No pipes into grep -q: under pipefail, a writer cut off by SIGPIPE would
 # fail the test.
 if changed "$inputs" "$files" || grep -qE "$pins" <<<"$makefile"; then

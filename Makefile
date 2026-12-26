@@ -84,6 +84,11 @@ TYPOS_SHA256_windows_amd64 = 275d91f4f695cd26a1f296154e4073ff1efbbe7ebbdd6d041ed
 TYPOS_SHA256_windows_arm64 = 0f9b02f7f239fd09bcf0dca56fea07a23aec82d1cbd0f2d2b2eb1320de38eb48
 
 BUILD_DIR := build
+
+# Six more tries wait a minute in all, as curl doubles the wait each time:
+# GitHub's file server has said 503 for longer than the seven seconds of three.
+DOWNLOAD := curl -sSfL --retry 6
+
 BINARY := $(BUILD_DIR)/SkyDemonConnect.exe
 # Of v* tags only: the tags unstable-<version>, see
 # .github/workflows/unstable.yml, aren't versions. Of the highest of them
@@ -332,7 +337,7 @@ $(SDK_DIR)/SimConnect.dll:
 		{ echo "ERROR: SDK_SHA256, EULA_SHA256 and SIMCONNECT_SHA256 must be pinned" >&2; exit 1; }
 	rm -rf $(SDK_DIR)/msi $(SDK_DIR)/files
 	mkdir -p $(SDK_DIR)/msi
-	[ -f $(SDK_DIR)/sdk.zip ] || curl -sSfL --retry 3 -o $(SDK_DIR)/sdk.zip.part "$(SDK_URL)"
+	[ -f $(SDK_DIR)/sdk.zip ] || $(DOWNLOAD) -o $(SDK_DIR)/sdk.zip.part "$(SDK_URL)"
 	[ -f $(SDK_DIR)/sdk.zip ] || mv $(SDK_DIR)/sdk.zip.part $(SDK_DIR)/sdk.zip
 	@$(call check_sha256,$(SDK_DIR)/sdk.zip,$(SDK_SHA256),keep)
 	unzip -q -j $(SDK_DIR)/sdk.zip -d $(SDK_DIR)/msi
@@ -352,7 +357,7 @@ places: $(PLACES) ## Make build/places.bin.gz of GeoNames' cities500, for the to
 $(PLACES): $$(PLACES_SOURCES)
 	@command -v curl >/dev/null || { echo "ERROR: make places needs curl" >&2; exit 1; }
 	@mkdir -p $(BUILD_DIR)
-	curl -sSfL --retry 3 -o $(GEONAMES_ZIP).part "$(GEONAMES_URL)"
+	$(DOWNLOAD) -o $(GEONAMES_ZIP).part "$(GEONAMES_URL)"
 	mv $(GEONAMES_ZIP).part $(GEONAMES_ZIP)
 	$(HOST_GO) run ./internal/places/genplaces $(GEONAMES_ZIP) $@
 	rm -f $(GEONAMES_ZIP)
@@ -376,8 +381,8 @@ web-airports: $(WEB_AIRPORTS) ## Make the airports of the planner's page, build/
 $(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES)
 	@command -v curl >/dev/null || { echo "ERROR: make web-airports needs curl" >&2; exit 1; }
 	@mkdir -p $(BUILD_DIR)
-	curl -sSfL --retry 3 -o $(OURAIRPORTS_AIRPORTS) "$(OURAIRPORTS_URL)/airports.csv"
-	curl -sSfL --retry 3 -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
+	$(DOWNLOAD) -o $(OURAIRPORTS_AIRPORTS) "$(OURAIRPORTS_URL)/airports.csv"
+	$(DOWNLOAD) -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
 	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) $@
 
 # NOTICE.md goes with it, as it has the licences of the font and of what
@@ -652,7 +657,7 @@ format-go: $(filter $(BUILD_DIR)/%,$(GOLANGCI_LINT)) ## Format the Go code with 
 $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)$(EXE):
 	@$(call need_checksum,GOLANGCI_LINT,make lint or make golangci-lint with GOLANGCI_LINT=golangci-lint)
 	@mkdir -p $(BUILD_DIR)
-	curl -sSfL --retry 3 -o $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE) \
+	$(DOWNLOAD) -o $(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE) \
 		https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH).$(GOLANGCI_LINT_ARCHIVE)
 	$(call verify_checksum,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),GOLANGCI_LINT)
 	$(call unpack,$(BUILD_DIR)/golangci-lint.$(GOLANGCI_LINT_ARCHIVE),golangci-lint-$(GOLANGCI_LINT_VERSION)-$(HOST_OS)-$(HOST_ARCH)/golangci-lint$(EXE))
@@ -790,7 +795,7 @@ SHELLCHECK_PLATFORM := $(if $(filter windows,$(HOST_OS)),,$(HOST_OS).$(if $(filt
 $(BUILD_DIR)/shellcheck-$(SHELLCHECK_VERSION)$(EXE):
 	@$(call need_checksum,SHELLCHECK,make actionlint SHELLCHECK=shellcheck)
 	@mkdir -p $(BUILD_DIR)
-	curl -sSfL --retry 3 -o $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE) \
+	$(DOWNLOAD) -o $(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE) \
 		https://github.com/koalaman/shellcheck/releases/download/v$(SHELLCHECK_VERSION)/shellcheck-v$(SHELLCHECK_VERSION).$(SHELLCHECK_PLATFORM)$(SHELLCHECK_ARCHIVE)
 	$(call verify_checksum,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),SHELLCHECK)
 	$(call unpack,$(BUILD_DIR)/shellcheck.$(SHELLCHECK_ARCHIVE),$(if $(filter windows,$(HOST_OS)),shellcheck.exe,shellcheck-v$(SHELLCHECK_VERSION)/shellcheck))
@@ -806,7 +811,7 @@ TYPOS_PLATFORM := $(if $(filter arm64,$(HOST_ARCH)),aarch64,x86_64)-$(if $(filte
 $(BUILD_DIR)/typos-$(TYPOS_VERSION)$(EXE):
 	@$(call need_checksum,TYPOS,make typos TYPOS=typos)
 	@mkdir -p $(BUILD_DIR)
-	curl -sSfL --retry 3 -o $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE) \
+	$(DOWNLOAD) -o $(BUILD_DIR)/typos.$(TYPOS_ARCHIVE) \
 		https://github.com/crate-ci/typos/releases/download/v$(TYPOS_VERSION)/typos-v$(TYPOS_VERSION)-$(TYPOS_PLATFORM).$(TYPOS_ARCHIVE)
 	$(call verify_checksum,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),TYPOS)
 	$(call unpack,$(BUILD_DIR)/typos.$(TYPOS_ARCHIVE),$(if $(filter windows,$(HOST_OS)),typos.exe,./typos))
