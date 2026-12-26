@@ -286,7 +286,7 @@
    * Takes the SimVars of each step, a tick of a second or more apart, and
    * ticks the app's tracker with them, then shows its live log, with the
    * nearest of METARS, FIS in flight, and block times, as the Sender's
-   * tick does, and the pilot log by what its planTold tells: of next's
+   * tick does, and the pilot log by what its planHeard tells: of next's
    * route then, shown with the facilities facs, where given.
    */
   function track(app, steps, next = null) {
@@ -294,13 +294,21 @@
     let t = null;
     // Along the route shown, none without one.
     const d = sender.details.get();
+    const heard = sender.planHeard();
     for (const step of steps) {
       Object.assign(values, step);
       t = sender.tracker.tick(
         d && d.route,
         null,
         (now) =>
-          d && sender.planLog.look(d, sender.planText(), sender.tracker, now),
+          d &&
+          sender.planLog.look(
+            d,
+            heard.text,
+            sender.tracker,
+            now,
+            heard.procedures,
+          ),
         d && d.legs,
       );
       sender.measured.tick(sender.tracker, d);
@@ -316,6 +324,7 @@
       lon: values["PLANE LONGITUDE"],
     });
     t.live.fis = values["SIM ON GROUND"] ? null : FIS;
+    sender.procedures.set(heard.procedures);
     sender.log.set(t.log);
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
@@ -679,6 +688,16 @@
     },
   });
 
+  // Its SID and its STAR loaded in the avionics, their points made up, the
+  // STAR that of another AIRAC cycle, as the route plugin tells them.
+  const PROCEDURES_TOLD = {
+    text:
+      IMPORTED.id +
+      "~1~~~0~.TESTU_50.7600_7.0900~.TESTA_50.7300_7.2000~1-3" +
+      "~.TESTO_50.0000_8.7000~.TESTE_49.9700_8.8000~4",
+    procedures: IMPORTED.id + "~1_2_TESTA1N_TESTA_29~6_7_TESTO3B_TESTO_26",
+  };
+
   // A file of several routes with names as long as they get, and MSFS's
   // airfield missing where one ends.
   const LONG_ROUTES = [
@@ -875,12 +894,40 @@
             ROUTE.id +
             "~3~~4_RNAV GPS 08 LPV~0-3~.TAGIL_49.9300_8.3600_h~.OSPAK_49.9450_8.5000" +
             "~4_49.9600_8.6300",
+          procedures: "",
           at: Date.now(),
         };
         await flying(app);
       },
     },
-    // The same in an aircraft that burns from one tank at a time, on its
+    // Taxiing to an IFR flight, its SID and its STAR loaded in the avionics:
+    // each named in the pilot log, above its points.
+    procedures: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, values } = app;
+        await sentAtStart(app, IMPORTED);
+        values["BRAKE PARKING POSITION"] = 0;
+        values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
+        sender.planTold = Object.assign({ at: Date.now() }, PROCEDURES_TOLD);
+        track(app, TAXI_OUT);
+        sender.refreshPage();
+      },
+    },
+    // The same flight's page Plan: below what SimBrief planned what the
+    // avionics have.
+    "procedures-plan": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await sentAtStart(app, IMPORTED);
+        app.sender.procedures.set(PROCEDURES_TOLD.procedures);
+        app.view.pick("plan");
+        app.sender.refreshPage();
+      },
+    },
+    // As approach, in an aircraft that burns from one tank at a time, on its
     // left one for long: time to change.
     tanks: {
       widths: [1280],

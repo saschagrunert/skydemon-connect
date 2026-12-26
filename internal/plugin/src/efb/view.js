@@ -543,7 +543,7 @@
         ],
         setup,
       );
-      all([sender.details, sender.noRoute], route);
+      all([sender.details, sender.noRoute, sender.procedures], route);
       all(
         [
           sender.taxiStatus,
@@ -1134,7 +1134,7 @@
       this.html(
         "planHead",
         d
-          ? planHtml(d)
+          ? planHtml(d, proceduresOf(sender.procedures.get()))
           : name
             ? '<div class="sdc-title">' + escapeHtml(name) + "</div>"
             : "No route yet",

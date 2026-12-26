@@ -57,6 +57,7 @@ func TestLargestRequestFits(t *testing.T) {
 	text := func(bytes int) string { return url.QueryEscape(strings.Repeat("€", bytes/3)) }
 	path := "/route?" + PluginParam + "=" + strings.Repeat("0", 64) +
 		"&" + PlanParam + "=" + text(MaxPlan) +
+		"&" + ProceduresParam + "=" + text(MaxProcedures) +
 		"&" + ClientParam + "=" + ClientEFB +
 		"&" + SetupDoneParam + "=" + text(MaxSetupDone) +
 		"&" + FreqsParam + "=" + text(MaxFreqs) +

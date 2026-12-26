@@ -19,6 +19,16 @@
   const PLAN_TEXT_MAX = 3072;
   // An approach's name is cut after this.
   const APPROACH_NAME_MAX = 40;
+  // As PLAN_TEXT_MAX, of the SID and the STAR, routeserver's MaxProcedures,
+  // and what their names are cut after: a chart's have 7 at most.
+  const PROCEDURES_TEXT_MAX = 256;
+  const PROCEDURE_NAME_MAX = 12;
+  // A fix a chart shows, as SimBrief's plans have them, see charted in
+  // ofp.go: not a runway's, nor one made up of a radial and a distance.
+  const CHARTED = /^([A-Z]{1,5}|[A-Z]{2}\d{3})$/;
+  // A runway's name, and the letters of the sim's RunwayDesignator.
+  const RUNWAY_NAME = /^0?([1-9]|[12]\d|3[0-6])([LRCWAB]?)$/;
+  const RUNWAY_LETTERS = ["", "L", "R", "C", "W", "A", "B"];
   // A point whose position isn't known in this many reads in a row: the
   // pilot log is SkyDemon's until it is.
   const NOWHERE_READS = 5;
@@ -57,6 +67,13 @@
    * @typedef {{ to: number, next: number, past: boolean, destinations: Set<string> }} PlanBefore
    */
 
+  /**
+   * Which of the list's points are those of the SID or of the STAR, from at
+   * to end, counted from the start, 0: of one without any, e.g. a SID of
+   * vectors alone, the next to come.
+   * @typedef {{ at: number, end: number }} PlanSpan
+   */
+
   /** Whether def is a leg of a Direct-To in the flight plan. */
   function ofDirectTo(def) {
     return !!(def.flags & DIRECT_TO);
@@ -86,8 +103,9 @@
    * is the one flown to, at least 1. direct is how, "" for along the
    * flight plan, "d" by a Direct-To, "o" by one with a flight plan of its
    * own, which doesn't go on after it. approach is the first point of the
-   * approach, -1 without. A Direct-To back to the departure airport ends the
-   * pilot log at the point flown to before, see was.
+   * approach, -1 without, sid and star where the points of the segments of
+   * those are, see PlanSpan, null without. A Direct-To back to the departure
+   * airport ends the pilot log at the point flown to before, see was.
    *
    * ownFirst: the avionics are the G3X Touch, which makes a Direct-To to the
    * first point itself, see directToOf, not the pilot's until it flew to
@@ -130,13 +148,15 @@
           to: was.next,
           direct: "",
           approach: -1,
+          sid: null,
+          star: null,
         }
       : pointsOf(fpl, segments, loaded, ownFirst, was);
     if (!read) {
       return null;
     }
     const { points } = read;
-    let { to, direct, approach } = read;
+    let { to, direct, approach, sid, star } = read;
 
     // A Direct-To off the flight plan: a point put before the one flown
     // to, unless it is one of those to come. An airport ends the pilot log.
@@ -169,12 +189,22 @@
       }
       points.splice(to, 0, { icao, at: off, mark: "" });
       approach += approach >= to ? 1 : 0;
-      if (icao.charAt(0) === "A") {
+      const last = icao.charAt(0) === "A" ? to : Infinity;
+      /** @param {PlanSpan | null} span */
+      const moved = (span) => {
+        const [at, end] = span
+          ? [span.at, span.end].map((i) => (i >= to ? i + 1 : i))
+          : [Infinity, 0];
+        return at > last || !span ? null : { at, end: Math.min(end, last) };
+      };
+      sid = moved(sid);
+      star = moved(star);
+      if (last === to) {
         points.length = to + 1;
         approach = approach > to ? -1 : approach;
       }
     }
-    return { points, to, direct, approach };
+    return { points, to, direct, approach, sid, star };
   }
 
   /**
@@ -265,8 +295,11 @@
     let direct = "";
     let flat = 0;
     let target = { at: 0, isPoint: false };
+    /** @type {Map<any, PlanSpan>} */
+    const spans = new Map();
     for (const segment of segments) {
       const type = segment.segmentType;
+      const at = points.length;
       for (const def of segment.legs) {
         const leg = def.leg;
         const icao = fixIcaoOf(leg);
@@ -358,6 +391,7 @@
           to = target.at;
         }
       }
+      spans.set(type, { at, end: Math.max(at, points.length - 1) });
     }
 
     was.past = was.past || (fpl.activeLateralLeg < flat && to > 0);
@@ -370,7 +404,88 @@
     if (inApproach && approach < 0) {
       approach = points.length - 1;
     }
-    return { points, to: Math.min(to, points.length - 1), direct, approach };
+    return {
+      points,
+      to: Math.min(to, points.length - 1),
+      direct,
+      approach,
+      sid: spans.get(S.Departure) || null,
+      star: spans.get(S.Arrival) || null,
+    };
+  }
+
+  /** text without what parts the plugin's texts, cut after most. */
+  function plainName(text, most) {
+    return String(text)
+      .replace(/[^ -}]|_/g, " ")
+      .slice(0, most);
+  }
+
+  /** The ident of the fix leg ends at, "" for none a chart shows. */
+  function chartedFix(leg) {
+    const ident =
+      leg && legIs(leg, TO_FIX) ? fixIcaoOf(leg).substring(7).trim() : "";
+    return CHARTED.test(ident) ? ident : "";
+  }
+
+  /** A runway's name of two digits, e.g. 08L, "" for none, e.g. of all. */
+  function runwayText(name) {
+    const m = RUNWAY_NAME.exec(String(name).trim());
+    return m ? m[1].padStart(2, "0") + m[2] : "";
+  }
+
+  /**
+   * What the avionics know of the SID loaded into fpl, or, with arrives, of
+   * the STAR, null without one: its name, the fix by which the pilot picks
+   * its transition, where a SID ends and a STAR begins, also without a
+   * transition, and its runway, "" for those not known. A STAR to all runways
+   * has the one of the approach to its airport. facilityOf gives the airport's
+   * facility by its ICAO string, null while it isn't known.
+   * @param {FlightPlan} fpl
+   * @param {boolean} arrives
+   * @param {(icao: string) => any} facilityOf
+   */
+  function procedureOf(fpl, arrives, facilityOf) {
+    const details = fpl.procedureDetails || {};
+    const kind = arrives ? "arrival" : "departure";
+    const index = details[kind + "Index"];
+    if (!(index >= 0)) {
+      return null;
+    }
+    const destination = airportIcaoOf(fpl, "destination");
+    const icao =
+      fixIcaoOf({
+        fixIcao: details[kind + "FacilityIcao"],
+        fixIcaoStruct: details[kind + "FacilityIcaoStruct"],
+      }) || (arrives ? destination : airportIcaoOf(fpl, "origin"));
+    const fac = icao !== "" ? facilityOf(icao) : null;
+    const loaded = (fac && fac[kind + "s"] && fac[kind + "s"][index]) || {};
+    const transition = (loaded.enRouteTransitions || [])[
+      details[kind + "TransitionIndex"]
+    ];
+    const onto = (loaded.runwayTransitions || [])[
+      details[arrives ? "arrivalRunwayTransitionIndex" : "departureRunwayIndex"]
+    ];
+    const legs =
+      [transition, { legs: loaded.commonLegs }, onto]
+        .map((part) => (part && part.legs) || [])
+        .find((part) => part.length > 0) || [];
+    const name = String((transition && transition.name) || "").trim();
+    const nameOf = (runway) => runwayText(runway && runway.designation);
+    return {
+      name: plainName(loaded.name || "", PROCEDURE_NAME_MAX).trim(),
+      fix: CHARTED.test(name)
+        ? name
+        : chartedFix(arrives ? legs[0] : legs[legs.length - 1]),
+      runway:
+        nameOf(arrives ? details.arrivalRunway : details.originRunway) ||
+        runwayText(
+          onto && onto.runwayNumber + RUNWAY_LETTERS[onto.runwayDesignation],
+        ) ||
+        (arrives && icao === destination
+          ? nameOf(details.destinationRunway)
+          : ""),
+    };
   }
 
   /**
@@ -378,7 +493,8 @@
    * longer the route as loaded: its points and the one flown to, as one
    * text the route plugin sends with each request, see pollUrl, and
    * SkyDemonConnect hands on, see routeserver.PlanParam. The EFB app reads
-   * it, see planOf there. "" says that the pilot log is SkyDemon's.
+   * it, see planOf there. "" says that the pilot log is SkyDemon's. Beside it
+   * goes what SID and STAR it has, see procedures.
    *
    * It is compared with the flight plan as it was right after the load, not
    * with SkyDemon's points: the avionics leave out doubled fixes, and may
@@ -398,7 +514,12 @@
       this.was = { to: 1, next: 0, past: false, destinations: new Set() };
       // The last text, and the reads in a row without a position of each
       // point.
+      // procedures is the text of the SID and the STAR in it, told beside it,
+      // "" without: the flight plan's own text can't have them, as an EFB app
+      // from before them takes none with anything it doesn't know. See
+      // proceduresText.
       this.told = "";
+      this.procedures = "";
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -416,6 +537,7 @@
       this.changed = false;
       this.was = { to: 1, next: 0, past: false, destinations: new Set() };
       this.told = "";
+      this.procedures = "";
       this.nowhere = 0;
       try {
         this.asLoaded = this.signature(this.read(fms));
@@ -438,6 +560,7 @@
         }
       } catch (e) {
         this.told = "";
+        this.procedures = "";
         this.fails(e);
       }
       return this.told;
@@ -479,10 +602,17 @@
 
     now(fms) {
       const read = this.read(fms);
+      const procedures = read ? this.proceduresText(fms, read) : "";
       if (!read || !this.loaded) {
+        this.procedures = "";
         return "";
       }
-      if (read.direct || this.signature(read) !== this.asLoaded) {
+      // A SID or a STAR counts also without a point of its own.
+      if (
+        read.direct ||
+        procedures !== "" ||
+        this.signature(read) !== this.asLoaded
+      ) {
         this.changed = true;
       }
       if (!this.changed) {
@@ -505,11 +635,16 @@
         const text = this.pointText(fms, p);
         if (text === "") {
           this.nowhere++;
-          return this.nowhere < NOWHERE_READS ? this.told : "";
+          if (this.nowhere < NOWHERE_READS) {
+            return this.told;
+          }
+          this.procedures = procedures;
+          return "";
         }
         points.push(text);
       }
       this.nowhere = 0;
+      this.procedures = procedures;
       const text = [
         this.loaded.route.id,
         read.to,
@@ -529,6 +664,36 @@
         )
         .join("~");
       return text.length <= PLAN_TEXT_MAX ? text : "";
+    }
+
+    /**
+     * The SID and the STAR loaded, of read, readPlan's, as text, "" for
+     * neither or should they not be read: the route's ID, then of each,
+     * nothing for none, else its points, see PlanSpan, and what procedureOf
+     * knows of it, e.g. 9f2c~1_3_LAVAA5_BBBBB_10R~, the fix and the name
+     * once their airport's data are there.
+     */
+    proceduresText(fms, read) {
+      try {
+        const fpl = fms.getPrimaryFlightPlan();
+        const parts = [read.sid, read.star].map((span, arrives) => {
+          const p =
+            span &&
+            procedureOf(fpl, arrives === 1, (icao) =>
+              this.facilityOf(fms, icao),
+            );
+          return p
+            ? [span.at, span.end, p.name, p.fix, p.runway].join("_")
+            : "";
+        });
+        const text = parts.some((p) => p !== "")
+          ? [this.loaded && this.loaded.route.id].concat(parts).join("~")
+          : "";
+        return text.length <= PROCEDURES_TEXT_MAX ? text : "";
+      } catch (e) {
+        this.fails(e);
+        return "";
+      }
     }
 
     /**
@@ -600,11 +765,14 @@
         const at = F && icao !== "" ? this.facilityOf(fms, icao) : null;
         const approach = at && F.getApproachFromPlan(fpl, at);
         return approach
-          ? F.getApproachNameAsString(approach)
+          ? plainName(
               // It joins "RNAV" and "GPS" or "RNP", which they show apart.
-              .replace(/^RNAV(?=GPS|RNP)/, "RNAV ")
-              .replace(/[^ -}]|_/g, " ")
-              .slice(0, APPROACH_NAME_MAX)
+              F.getApproachNameAsString(approach).replace(
+                /^RNAV(?=GPS|RNP)/,
+                "RNAV ",
+              ),
+              APPROACH_NAME_MAX,
+            )
           : "";
       } catch (e) {
         this.fails(e);

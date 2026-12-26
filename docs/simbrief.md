@@ -77,10 +77,10 @@ The exact rules: [SimBrief's import](rules.md#simbriefs-import) and
 
 ### The SID and the STAR
 
-You load the SID and the STAR in the avionics. Those SimBrief planned for
-an IFR flight are on the EFB app's page **Plan**, below the route's
-distance and time, each with its first and last point and its runway,
-under `SimBrief planned`, e.g.
+You load the SID and the STAR in the avionics; the G3X Touch has none to
+load. Those SimBrief planned for an IFR flight are on the EFB app's page
+**Plan**, below the route's distance and time, each with its first and
+last point and its runway, under `SimBrief planned`, e.g.
 `SID LAVAA5 via AAAAA to BBBBB · runway 10R` and
 `STAR HELNS5 via SEA to CCCCC · runway 16L`. In the avionics, choose the
 runway and the transition that go so, and check the points there: the SID
@@ -90,6 +90,20 @@ runway, e.g. `Arrival runway 16L`.
 
 A point no chart shows, e.g. a runway or `D261H`, isn't named: then it is
 `SID LAVAA5 to BBBBB`, or `SID LAVAA5` alone. So it is for the STAR.
+
+Once you loaded one in the G1000 or the G3000, the line below says what
+they have: `Avionics: the same`, or, where its name, transition or runway
+is another, in full, e.g. `Avionics: SID LAVAA6 to BBBBB · runway 28L`.
+The number in the name may differ as SimBrief and the sim have navigation
+data of different AIRAC cycles. `Avionics: the same, no runway` says what
+the avionics don't have yet. It is no warning, as ATC may clear you for
+another.
+
+<img src="images/efb/procedures-plan-936.png" width="420"
+alt="The EFB app's page Plan: below SimBrief planned the SID TESTA1N via
+TESTU to TESTA, runway 29, and below it Avionics: the same; the STAR TESTO2B
+via TESTO to TESTE, runway 26, and below it Avionics: STAR TESTO3B via
+TESTO, runway 26">
 
 They are SimBrief's plan, not a clearance: ATC or the ATIS may give you
 others. They stay as you change the route in SkyDemon, as long as it

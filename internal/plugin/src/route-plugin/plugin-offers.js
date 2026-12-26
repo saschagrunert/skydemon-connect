@@ -946,7 +946,8 @@
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log. plan is what the avionics fly where that is no longer the
-     * route as loaded, for the EFB app's pilot log, see AvionicsPlan.
+     * route as loaded, and procedures the SID and the STAR in it, for the
+     * EFB app's pilot log and its page Plan, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
@@ -957,6 +958,7 @@
         () => this.loading > 0,
         this.busy,
       );
+      const { procedures } = this.avionicsPlan;
       return (
         this.url +
         (failed && failed.loadFailed
@@ -975,6 +977,7 @@
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         (plan ? "&plan=" + queryValue(plan) : "") +
+        (procedures ? "&procedures=" + queryValue(procedures) : "") +
         notesQuery(notes || [])
       );
     }

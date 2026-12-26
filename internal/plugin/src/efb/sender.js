@@ -4,9 +4,10 @@
    * safeLoadPlan. The pilot log by the avionics' flight plan, see logOf, is
    * one too, with left, the fuel SkyDemon planned to be left at each point,
    * null for none, marks, each point's mark, see MARK_TEXTS, "" without,
-   * approach, where the approach begins, null without one, and planned, the
-   * totals of the route, null where the points are still the route's.
-   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
+   * approach, where the approach begins, null without one, loaded, the SID
+   * and the STAR, see LoadedProcedure, and planned, the totals of the route,
+   * null where the points are still the route's.
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, loaded?: LoadedProcedure[], planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
    */
 
   /**
@@ -158,11 +159,14 @@
       this.live = emptySubject();
       // log is the pilot log by the avionics' flight plan, null while that
       // is the route as loaded, see PlanLog; planTold what the route plugin
-      // told of it last, and when it was last heard.
+      // told of it last, and when it was last heard, and procedures its SID
+      // and STAR, as text, see proceduresOf, "" for neither: for the page Plan
+      // too, which shows them beside those SimBrief planned.
       /** @type {Subject<RouteDetails | null>} */
       this.log = emptySubject();
       this.planLog = new PlanLog();
-      this.planTold = { text: "", at: 0 };
+      this.planTold = { text: "", procedures: "", at: 0 };
+      this.procedures = sdk.Subject.create("");
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
@@ -551,14 +555,15 @@
     }
 
     /**
-     * What the route plugin told of the avionics' flight plan, "" for the
-     * route as loaded: the last still for PLAN_HOLD_MS while neither it nor
-     * SkyDemonConnect is heard, e.g. as one of them starts again.
+     * What the route plugin told of the avionics' flight plan, text "" for
+     * the route as loaded, and of its SID and STAR: the last still for
+     * PLAN_HOLD_MS while neither it nor SkyDemonConnect is heard, e.g. as one
+     * of them starts again.
      */
-    planText() {
+    planHeard() {
       return Date.now() - this.planTold.at < PLAN_HOLD_MS
-        ? this.planTold.text
-        : "";
+        ? this.planTold
+        : { text: "", procedures: "" };
     }
 
     /**
@@ -577,6 +582,7 @@
             this.tracking = false;
             this.live.set(null);
             this.log.set(null);
+            this.procedures.set("");
           }
         } else {
           if (!this.tracking) {
@@ -593,6 +599,8 @@
           const d =
             this.routeFlown() ||
             (shown && this.shows(shown.route) ? shown : null);
+          const heard = this.planHeard();
+          this.procedures.set(heard.procedures);
           const t = this.tracker.tick(
             d ? d.route : null,
             d && d.legs
@@ -600,7 +608,13 @@
               : null,
             d
               ? (now) =>
-                  this.planLog.look(d, this.planText(), this.tracker, now)
+                  this.planLog.look(
+                    d,
+                    heard.text,
+                    this.tracker,
+                    now,
+                    heard.procedures,
+                  )
               : undefined,
             d && d.legs ? d.legs : undefined,
           );

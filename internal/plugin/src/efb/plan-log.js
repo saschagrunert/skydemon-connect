@@ -109,6 +109,44 @@
     };
   }
 
+  // Of the SID or the STAR in proceduresOf's text: the numbers of its first
+  // and its last point, its name, its fix and its runway.
+  const PROCEDURE = /^(\d+)_(\d+)_([^_]*)_(\w*)_(\w*)$/;
+
+  /**
+   * A SID or a STAR loaded in the avionics, by kind, "SID" or "STAR": its
+   * points in their flight plan, from at to end, or of one without any of its
+   * own the next after it, its name, the fix a SID ends at or a STAR begins
+   * at, and its runway, each "" where they don't tell it.
+   * @typedef {{ kind: string, at: number, end: number, name: string, fix: string, runway: string }} LoadedProcedure
+   */
+
+  /**
+   * The SID and the STAR the avionics have, as the route plugin tells them,
+   * see proceduresText there, with the ID of the route it loaded: none for
+   * "", as from an older one, or anything odd.
+   * @param {string} text
+   * @returns {{ route: string, loaded: LoadedProcedure[] }}
+   */
+  function proceduresOf(text) {
+    const [route, ...parts] = text.split("~");
+    const loaded = [];
+    ["SID", "STAR"].forEach((kind, i) => {
+      const m = PROCEDURE.exec(parts[i] || "");
+      if (m && Number(m[1]) > 0) {
+        loaded.push({
+          kind,
+          at: Number(m[1]),
+          end: Number(m[2]),
+          name: m[3],
+          fix: m[4],
+          runway: m[5],
+        });
+      }
+    });
+    return { route, loaded };
+  }
+
   /**
    * The pilot log of plan, the avionics' flight plan, whose route is d's, as
    * the page shows it, null where it has points d's route doesn't. The
@@ -119,12 +157,14 @@
    * has the destination an altitude behind an approach's points: the cruise's
    * isn't flown there.
    * Its route has an ID of its own, which changes with the points alone: the
-   * rows opened stay open as the next leg begins.
+   * rows opened stay open as the next leg begins. loaded are the SID and the
+   * STAR in the flight plan.
    * @param {RouteDetails} d
    * @param {AvionicsFlown} plan
+   * @param {LoadedProcedure[]} loaded
    * @returns {RouteDetails | null}
    */
-  function logOf(d, plan) {
+  function logOf(d, plan, loaded) {
     const pts = d.route.points;
     if (plan.points.some((p) => p.index !== null && p.index >= pts.length)) {
       return null;
@@ -207,6 +247,7 @@
       left,
       marks: plan.points.map((p) => p.mark),
       approach: plan.approach,
+      loaded,
       planned: same ? null : { nm, sec, fuel },
     };
   }
@@ -230,8 +271,8 @@
    */
   class PlanLog {
     constructor() {
-      // made is the last log made, { d, told, name, log }, read the last
-      // text read, { text, plan }.
+      // made is the last log made, { d, told, name, log }, name those of its
+      // approach, SID and STAR, read the last text read, { text, plan }.
       /** @type {{ d: RouteDetails | null, told: string, name: string, log: RouteDetails | null }} */
       this.made = { d: null, told: "", name: "", log: null };
       /** @type {{ text: string, plan: AvionicsFlown | null }} */
@@ -280,7 +321,7 @@
 
     /**
      * The pilot log for d, the details of the route tracker follows, with
-     * text the route plugin's, null for SkyDemon's: also once the aircraft
+     * text the route plugin's and procedures its SID and STAR, null for SkyDemon's: also once the aircraft
      * flew over a point off the route it had a Direct-To to, which the
      * avionics stay with, until they fly to something else. Once landed at
      * its end it stays as it was, whatever the avionics do then. zulu, ac,
@@ -290,9 +331,10 @@
      * @param {string} text
      * @param {Tracker} tracker
      * @param {{ zulu: number, onGround: boolean, ac: { lat: number, lon: number } | null, set: number }} now
+     * @param {string} [procedures]
      * @returns {FlownLog | null}
      */
-    look(d, text, tracker, now) {
+    look(d, text, tracker, now, procedures = "") {
       if (this.routeId !== d.route.id || tracker.holding) {
         this.restart(d.route.id);
       }
@@ -320,7 +362,10 @@
         this.read = { text, plan: planOf(text) };
       }
       const plan = this.read.plan;
-      const log = plan && plan.route === d.route.id ? this.log(d, plan) : null;
+      const log =
+        plan && plan.route === d.route.id
+          ? this.log(d, plan, procedures)
+          : null;
       if (now.ac && !now.onGround) {
         const end = (log || d).route.points.slice(-1)[0];
         this.farOut = this.farOut || rhumbLine(now.ac, end).nm > OFF_ROUTE_NM;
@@ -356,12 +401,18 @@
       return this.shown;
     }
 
-    /** The log of plan for d, the same while both are. */
-    log(d, plan) {
-      const name = plan.approach ? plan.approach.name : "";
+    /** The log of plan for d, with procedures, the same while all are. */
+    log(d, plan, procedures) {
+      const name = (plan.approach ? plan.approach.name : "") + "~" + procedures;
       const { made } = this;
       if (made.d !== d || made.told !== plan.told || made.name !== name) {
-        this.made = { d, told: plan.told, name, log: logOf(d, plan) };
+        const of = proceduresOf(procedures);
+        this.made = {
+          d,
+          told: plan.told,
+          name,
+          log: logOf(d, plan, of.route === plan.route ? of.loaded : []),
+        };
       }
       return this.made.log;
     }

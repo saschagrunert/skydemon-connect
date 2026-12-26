@@ -646,6 +646,11 @@
   font-size: 0.8571em;
 }
 
+/* What the avionics have loaded, below the SID or the STAR planned. */
+.skydemon-connect .sdc-loaded {
+  margin: 2px 0 8px 1em;
+}
+
 /* The block times below what the landing's card sums up. */
 .skydemon-connect .sdc-rule {
   border-top: 1px solid var(--rule);
@@ -852,7 +857,8 @@
   border-top: 1px solid var(--dim);
 }
 
-/* The line above an approach's points: nearer to them than to those before. */
+/* The line above the points of a SID, a STAR or an approach: nearer to them
+   than to those before. */
 .skydemon-connect .sdc-legs .sdc-approach td {
   padding: 16px 6px 2px 8px;
 }

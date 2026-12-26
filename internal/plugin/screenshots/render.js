@@ -57,6 +57,8 @@ const VALUE_WIDTHS = [530, 936, 1140, 1280];
 const WIDTH_STATES = [
   "plan",
   "approach",
+  "procedures",
+  "procedures-plan",
   "landed",
   "landed-expanded",
   "circuits",

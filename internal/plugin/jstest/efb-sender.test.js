@@ -2619,7 +2619,11 @@ test("Sender: an error after a lookup is logged, not left unhandled", async () =
 });
 
 test("Sender: the pilot log follows the avionics' flight plan the route plugin tells, held 60 s without an answer of it", async () => {
-  const told = (plan) => Object.assign({}, ROUTE, { avionicsPlan: plan });
+  const told = (plan) =>
+    Object.assign({}, ROUTE, {
+      avionicsPlan: plan,
+      avionicsProcedures: "r~1_1_COLA1A_KRESO_09~",
+    });
   const text = "r~1~~~0~.KRESO_50.2000_7.4000~1-2";
   const box = { route: told(text), g1000: true, timers: [15000] };
   const { s, clock } = routeSender(box);
@@ -2631,6 +2635,9 @@ test("Sender: the pilot log follows the avionics' flight plan the route plugin t
   await poll(s);
   assert.match(log(), /^KRESO,/);
   assert.equal(s.live.get().routeId, s.log.get().route.id);
+  // Its SID with it, for the page Plan too.
+  assert.equal(s.log.get().loaded[0].name, "COLA1A");
+  assert.equal(s.procedures.get(), "r~1_1_COLA1A_KRESO_09~");
   // SkyDemonConnect doesn't answer, or as it just started, not of the
   // avionics: the log stays for a minute.
   box.offline = true;
@@ -2643,8 +2650,10 @@ test("Sender: the pilot log follows the avionics' flight plan the route plugin t
   clock.now += 39000;
   await poll(s);
   assert.match(log(), /^KRESO,/);
+  assert.notEqual(s.procedures.get(), "");
   clock.now += 1000;
   assert.equal(log(), "");
+  assert.equal(s.procedures.get(), "");
   // Told again, and none told: SkyDemon's at once, also for an odd one.
   box.g1000 = true;
   box.route = told(text);
@@ -2660,9 +2669,11 @@ test("Sender: the pilot log follows the avionics' flight plan the route plugin t
   box.route = told(text);
   await poll(s);
   assert.match(log(), /^KRESO,/);
+  assert.notEqual(s.procedures.get(), "");
   box.state = 1;
   s.tick();
   assert.equal(s.log.get(), null);
+  assert.equal(s.procedures.get(), "");
   box.state = 3;
   assert.equal(log(), "");
 });

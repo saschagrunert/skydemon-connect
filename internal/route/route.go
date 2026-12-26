@@ -254,6 +254,9 @@ type Told struct {
 	// it, see routeserver.PlanParam, "" while it is: the pilot log follows
 	// it. The route server sets it with each answer, as Follows.
 	AvionicsPlan string `json:"avionicsPlan,omitempty"`
+	// AvionicsProcedures are, for the EFB app, the SID and the STAR loaded in
+	// that flight plan, see routeserver.ProceduresParam, "" for neither.
+	AvionicsProcedures string `json:"avionicsProcedures,omitempty"`
 	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
 	// while MSFS runs, in place of its tray's balloons, nil for none: the
 	// route server sets them with each answer, as Follows.

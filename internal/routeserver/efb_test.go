@@ -481,6 +481,57 @@ func TestAvionicsPlanForEFB(t *testing.T) {
 	})
 }
 
+// The SID and the STAR loaded in the avionics go to the EFB app with their
+// flight plan, also where that couldn't be told, and as that does.
+func TestAvionicsProceduresForEFB(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := setupServer(t, &setupSwitch{on: true}, false)
+		shows := func() string {
+			t.Helper()
+
+			return decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui)).AvionicsProcedures
+		}
+
+		const both = "3F2A~1_3_LAVAA5_BBBBB_10R~5_7_HELNS5_SEA_16L"
+
+		for text, want := range map[string]string{
+			both: both,
+			strings.Repeat("x", routeserver.MaxProcedures):   strings.Repeat("x", routeserver.MaxProcedures),
+			strings.Repeat("x", routeserver.MaxProcedures+1): "",
+			"3F2A~1\n~": "",
+			"":          "",
+		} {
+			own := decode(t, get(t, s, routeserver.Addr, "/route?plugin="+plugin+
+				"&"+routeserver.ProceduresParam+"="+url.QueryEscape(text), coui))
+			if own.AvionicsProcedures != "" {
+				t.Errorf("told back to the route plugin: %q", own.AvionicsProcedures)
+			}
+
+			if got := shows(); got != want {
+				t.Errorf("%q told as %q", text, got)
+			}
+		}
+
+		get(t, s, routeserver.Addr, "/route?plugin="+plugin+
+			"&"+routeserver.ProceduresParam+"="+url.QueryEscape(both), coui)
+
+		if got := decode(
+			t, get(t, s, routeserver.Addr, "/route", ""),
+		).AvionicsProcedures; got != "" {
+			t.Errorf("to a browser: %q", got)
+		}
+
+		// Once the plugin no longer asks, they are gone.
+		time.Sleep(routeserver.G1000Fresh)
+
+		if got := shows(); got != "" {
+			t.Errorf("without the plugin: %q", got)
+		}
+	})
+}
+
 // What the route plugin's cockpit set-up does, by its query parameter,
 // e.g. that it waits for the avionics' power, goes to the EFB app with
 // what it did while the plugin asks, as that does, logged as it changes;
