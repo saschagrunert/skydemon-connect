@@ -558,7 +558,7 @@ test-sim: ## Fly the simulated flights against the real route server (needs node
 # script passes it on and takes some 12 KB of it at most. Then the scripts
 # of WASM_JS_TESTS ask planner.wasm itself what the page asks it, and
 # compare its answers with web/planner.d.ts.
-WASM_TESTS = internal/distances internal/webplan cmd/web
+WASM_TESTS = internal/balance internal/distances internal/webplan cmd/web
 WASM_TEST_DIR := $(BUILD_DIR)/wasm-test
 WASM_JS_TESTS = $(sort $(wildcard cmd/web/jstest/*.test.js))
 

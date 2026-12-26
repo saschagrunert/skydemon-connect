@@ -30,13 +30,14 @@
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
 //     a power of cruise.go, in the wind of air.go. sums.go rounds and weighs
-//     that, in units.go's units, balance.go compares it with the aircraft's
-//     envelope, which envelope.go has, and needed.go adds up the fuel it
+//     that, in units.go's units, balance.go has the package balance compare
+//     it with the aircraft's envelope, and needed.go adds up the fuel it
 //     needs with its reserves, for plan.go, choices.go and trip.go.
 //     distances.go has internal/distances work out the takeoff and the
 //     landings, on the runways runways.go reads of the airports' file, or the
-//     pilot's own. notes.go tells what the figures don't. eet.go is of the exe, not of the page:
-//     the time of a flight for VATSIM's form.
+//     pilot's own. notes.go tells what the figures don't. eet.go and
+//     balanceof.go are of the exe, not of the page: the time of a flight for
+//     VATSIM's form, and its balance for the EFB app.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
@@ -78,7 +79,7 @@
 //
 // The balance goes by the same weights, all of the fuel among them, each at
 // its lever arm in SkyDemon, along the whole flight, as an envelope may be
-// hollow. Tanks are emptied alike, see sums.balance, and what SkyDemon has
+// hollow. Tanks are emptied alike, see balance.Of, and what SkyDemon has
 // no arm, no place or no envelope for has no balance: none is guessed.
 //
 // What a flight needs is added up as SkyDemon's page Fuel does, of what the

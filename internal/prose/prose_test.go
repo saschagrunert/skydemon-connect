@@ -14,6 +14,25 @@ type textError string
 
 func (e textError) Error() string { return string(e) }
 
+// Names are listed as in a sentence.
+func TestListed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		texts []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"Pilot"}, "Pilot"},
+		{[]string{"Pilot", "Baggage"}, "Pilot and Baggage"},
+		{[]string{"Pilot", "Copilot", "Baggage"}, "Pilot, Copilot and Baggage"},
+	} {
+		if got := prose.Listed(tc.texts); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.texts, got, tc.want)
+		}
+	}
+}
+
 // A cut never splits a character, and keeps what fits as it is.
 func TestCut(t *testing.T) {
 	t.Parallel()

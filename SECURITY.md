@@ -52,7 +52,8 @@ release, so please check with the latest one.
   `SkyDemonConnect-1.2.0`, as SimBrief asks, gets your latest plan back
   and saves it in SkyDemon's Routes folder as `SimBrief.flightplan`,
   replacing that file, and notes the last 20 files it wrote, each with
-  its plan's name, start and end, SID and STAR, in
+  its plan's name, start and end, SID and STAR, how many passengers it
+  has and what they and the baggage weigh, in
   `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Where the plan
   replaced another route, also one of your own, that file holds the
   positions of up to 30 of the plan's points too, and the names of the
@@ -270,8 +271,8 @@ see below.
 
 ### The requests it takes
 
-Besides the one for the route, it takes a GET of `/fis` and of
-`/script-error`, and POSTs of the others below. Any MSFS package can send
+Besides the one for the route, it takes a GET of `/balance`, of `/fis`
+and of `/script-error`, and POSTs of the others below. Any MSFS package can send
 each as the plugins do, so each does only what the table says, and only
 so often; your clicks in the tray menu aren't counted. With SkyDemon
 routes off, all but `/weather`, `/efb-page`, `/fis` and `/script-error`
@@ -292,6 +293,7 @@ are refused.
 | `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
 | `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |
 | `/efb-page`        | a body: what the EFB app's page shows     | shows it in the page's window                     | while one is open, 4 a second                       |
+| `/balance`         | the route's ID, and two elevations        | tells the route's balance, as planned             | as often as asked                                   |
 | `/fis`             | a position, and an ICAO code or altitude  | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
 | `/script-error`    | which script didn't start, and why        | writes a line of the log                          | 100 an hour of each script, as it changes           |
 
@@ -340,6 +342,10 @@ come within 5 seconds.
 - `/efb-page` is taken only as
   [the EFB page's window](#the-efb-pages-window) says, and answered with
   the taps in the window, if any.
+- `/balance` answers where the aircraft of the route served, or of one of
+  the last 8 asked for, is in its envelope with the people, the baggage
+  and the fuel planned. It only reads: nothing is kept or logged. Like
+  `/fis`, it answers no web page, also not one that sends no origin.
 - `/fis` answers the flight information service there from openAIP's data,
   never the key. One found is answered again for 10 minutes without
   asking. The limits are there as each other position could add a line to

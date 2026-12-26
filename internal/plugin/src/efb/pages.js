@@ -2,8 +2,9 @@
 
   /**
    * A value on a page with its name above it and maybe a note below, all
-   * HTML, see figuresHtml, unless they are texts, see escapedFigures.
-   * @typedef {{ label: string, value: string, note?: string }} Figure
+   * HTML, see figuresHtml, unless they are texts, see escapedFigures, and
+   * maybe a class of its own, cls.
+   * @typedef {{ label: string, value: string, note?: string, cls?: string }} Figure
    */
 
   /**
@@ -23,7 +24,9 @@
       figures
         .map(
           (f) =>
-            '<div class="sdc-figure"><div class="sdc-label">' +
+            '<div class="sdc-figure' +
+            (f.cls ? " " + f.cls : "") +
+            '"><div class="sdc-label">' +
             f.label +
             '</div><div class="sdc-value">' +
             f.value +
@@ -593,10 +596,12 @@
 
   /**
    * The route's fuel, payload and takeoff mass, see takeoffMass, as HTML,
-   * the mass in red above its maximum, those it has: "" without any.
+   * the mass in red above its maximum, those it has, with its balance, null
+   * without: "" without any.
    * @param {RouteDetails | null} d
+   * @param {BalancePicture | null} [balance]
    */
-  function fuelHeadHtml(d) {
+  function fuelHeadHtml(d, balance) {
     const r = d && d.route;
     const loads = (r && r.loads) || [];
     if (!d || !r || loads.length === 0) {
@@ -634,6 +639,10 @@
         value: over ? '<span class="sdc-low">' + text + "</span>" : text,
         note: mass.maxKg > 0 ? "of " + thousands(mass.maxKg) + " kg" : "",
       });
+    }
+    if (balance && figures.length > 0) {
+      figures.push(balanceFigure(balance));
+      return figuresHtml(figures) + balanceLine(balance);
     }
     return figuresHtml(figures);
   }

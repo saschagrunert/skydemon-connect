@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balance"
+	"github.com/saschagrunert/skydemon-connect/internal/balance/balancetest"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -53,7 +55,7 @@ func checkPlan(tb testing.TB, got *Plan) {
 
 	checkPath(tb, c)
 
-	checkBalance(tb, fmt.Sprintf("%+v", got.Picks), got.Balance)
+	balancetest.Check(tb, fmt.Sprintf("%+v", got.Picks), got.Balance)
 
 	if got.Fuel == nil {
 		checkNeeded(tb, c, 0)
@@ -113,7 +115,7 @@ func checkPlan(tb testing.TB, got *Plan) {
 
 	// They are where the balance is.
 	b := got.Balance
-	if b.State != BalanceUnknown && (b.Takeoff.Kg != w.TakeoffKg || b.Landing.Kg != *w.LandingKg) {
+	if b.State != balance.Unknown && (b.Takeoff.Kg != w.TakeoffKg || b.Landing.Kg != *w.LandingKg) {
 		tb.Errorf("%+v: weights %+v, balance %+v, %+v", got.Picks, w, *b.Takeoff, *b.Landing)
 	}
 }
@@ -1246,14 +1248,14 @@ func TestTripWeight(t *testing.T) {
 		kg           int
 		want         BalanceState
 	}{
-		{"as in the files", "74.00", "0.00", "52.90", nil, nil, 1032, BalanceInside},
-		{"full tanks", "148.00", "0.00", "126.90", nil, heavy, 1164, BalanceOutside},
-		{"both tanks", "74.00", "74.00", "126.90", nil, heavy, 1164, BalanceOutside},
+		{"as in the files", "74.00", "0.00", "52.90", nil, nil, 1032, balance.Inside},
+		{"full tanks", "148.00", "0.00", "126.90", nil, heavy, 1164, balance.Outside},
+		{"both tanks", "74.00", "74.00", "126.90", nil, heavy, 1164, balance.Outside},
 		// The trip counts in gallons then, the weight still in litres.
-		{"in US gallons", "74.00", "74.00", "126.90", gallons, heavy, 1164, BalanceOutside},
-		{"too far aft", "74.00", "0.00", "52.90", nil, aft, 1094, BalanceOutside},
-		{"too far forward", "74.00", "0.00", "52.90", nil, front, 1104, BalanceOutside},
-		{"less than it takes", "30.00", "0.00", "8.90", nil, front, 1067, BalanceOutside},
+		{"in US gallons", "74.00", "74.00", "126.90", gallons, heavy, 1164, balance.Outside},
+		{"too far aft", "74.00", "0.00", "52.90", nil, aft, 1094, balance.Outside},
+		{"too far forward", "74.00", "0.00", "52.90", nil, front, 1104, balance.Outside},
+		{"less than it takes", "30.00", "0.00", "8.90", nil, front, 1067, balance.Outside},
 	} {
 		got := tripFlightsOf(t, slices.Concat(fuelled(tc.main, tc.aux), tc.shown),
 			slices.Concat(tc.shown, tc.loads))
@@ -1304,9 +1306,11 @@ func TestTripTanks(t *testing.T) {
 	got := tripFlightsOf(t, loaded("37.00", "37.00"), loaded("37.00", "37.00"))[1]
 	full, alike, front := alone("37.00", "37.00"), alone("26.45", "26.45"), alone("15.90", "37.00")
 
-	if *got.Balance != BalanceTanks || len(got.Outside) != 1 || got.Outside[0].Limit != TooAft ||
-		got.Outside[0].By != front.Outside[0].By || full.State != BalanceLater ||
-		alike.State != BalanceInside {
+	if *got.Balance != balance.Tanks || len(got.Outside) != 1 ||
+		got.Outside[0].Limit != balance.TooAft ||
+		got.Outside[0].By != front.Outside[0].By ||
+		full.State != balance.Later ||
+		alike.State != balance.Inside {
 		t.Errorf("%s, %+v; alone %s with its own fuel, %s from both alike, %+v from the front one",
 			*got.Balance, got.Outside, full.State, alike.State, front.Outside)
 	}

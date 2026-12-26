@@ -1221,6 +1221,7 @@
         if (route && onGround()) {
           this.refreshPlan(true);
         }
+        this.askBalance();
         return;
       }
       this.shown = key;
@@ -1251,6 +1252,7 @@
               legs: legsOf(route, facs, idents),
               plan: safeLoadPlan(route),
             });
+            this.askBalance();
             this.showCanLoad();
             this.refreshPage();
             if (failed) {
@@ -1265,6 +1267,11 @@
           }
           logError("route not shown", e);
         });
+    }
+
+    /** Asks for the balance of the route shown, see BalanceAsker.follow. */
+    askBalance() {
+      this.balances.follow(this.details.get(), this.connectVersion.get());
     }
 
     /**

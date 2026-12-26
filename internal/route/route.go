@@ -360,6 +360,11 @@ type Route struct {
 	// Profile is null without the route's aircraft, in it or in its own
 	// file.
 	Profile *Profile `json:"profile"`
+	// AircraftKey changes with anything of the route's aircraft, also its
+	// arms and its envelope: for the EFB app to ask for the balance anew, as
+	// SkyDemon may change an aircraft the route only refers to while the
+	// route stays as it was saved. "", left out, without the aircraft.
+	AircraftKey string `json:"aircraftKey,omitempty"`
 	// RouteState is, for the EFB app, what the route plugin did with this
 	// route, one of routeserver.RouteStates, e.g. "asked", while it asks
 	// LOAD or KEEP, "" for nothing told, and RouteText what the MFD said

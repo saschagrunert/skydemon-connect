@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balance"
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
 )
 
@@ -775,99 +776,31 @@ type Load struct {
 	Kg   int    `json:"kg"`
 }
 
-// BalanceState is whether a flight stays within its aircraft's envelope.
-type BalanceState string
-
-// The states of a balance.
-const (
-	BalanceInside  BalanceState = "inside"
-	BalanceLater   BalanceState = "later"
-	BalanceOutside BalanceState = "outside"
-	BalanceTanks   BalanceState = "tanks"
-	BalanceUnknown BalanceState = "unknown"
+// The types of a balance, the package balance's.
+type (
+	// BalanceState is whether a flight stays within its aircraft's envelope.
+	BalanceState = balance.State
+	// Balance is where a flight is in its aircraft's envelope as fuel burns.
+	Balance = balance.Balance
+	// MissingWhat is what a balance can't be worked out without.
+	MissingWhat = balance.MissingWhat
+	// BalanceMissing is something a balance can't be worked out without.
+	BalanceMissing = balance.Missing
+	// Envelope is an aircraft's weight and balance envelope.
+	Envelope = balance.Envelope
+	// ArmAndMass is a place in an envelope, in mm and kg: a list in the JSON.
+	ArmAndMass = balance.ArmAndMass
+	// BalancePoint is a place in an envelope as it is said.
+	BalancePoint = balance.Point
+	// BalanceLimit is a limit of an envelope.
+	BalanceLimit = balance.Limit
+	// Breach is a limit a flight is beyond.
+	Breach = balance.Breach
+	// Margin is how far a flight stays from a limit.
+	Margin = balance.Margin
+	// AircraftBalance is an aircraft's envelope with the empty aircraft in it.
+	AircraftBalance = balance.AircraftBalance
 )
-
-// Balance is where a flight is in its aircraft's envelope as fuel burns.
-type Balance struct {
-	State    BalanceState     `json:"state"`
-	Missing  []BalanceMissing `json:"missing"`
-	Envelope *Envelope        `json:"envelope"`
-	Takeoff  *BalancePoint    `json:"takeoff"`
-	Landing  *BalancePoint    `json:"landing"`
-	NoFuel   *BalancePoint    `json:"noFuel"`
-	Path     []ArmAndMass     `json:"path"`
-	Rest     []ArmAndMass     `json:"rest"`
-	Outside  []Breach         `json:"outside"`
-	Room     []Margin         `json:"room"`
-}
-
-// MissingWhat is what a balance can't be worked out without.
-type MissingWhat string
-
-// What may be missing.
-const (
-	MissingEnvelope     MissingWhat = "envelope"
-	MissingEnvelopeType MissingWhat = "envelope-type"
-	MissingCorners      MissingWhat = "corners"
-	MissingCrossing     MissingWhat = "crossing"
-	MissingMaximum      MissingWhat = "maximum"
-	MissingEmptyWeight  MissingWhat = "empty-weight"
-	MissingEmptyArm     MissingWhat = "empty-arm"
-	MissingFuel         MissingWhat = "fuel"
-	MissingFuelWeight   MissingWhat = "fuel-weight"
-	MissingArms         MissingWhat = "arms"
-	MissingPilot        MissingWhat = "pilot"
-	MissingPlaces       MissingWhat = "places"
-)
-
-// BalanceMissing is something a balance can't be worked out without.
-type BalanceMissing struct {
-	What   MissingWhat `json:"what"`
-	Places []string    `json:"places"`
-}
-
-// Envelope is an aircraft's weight and balance envelope.
-type Envelope struct {
-	Corners []ArmAndMass `json:"corners"`
-	MaxKg   *float64     `json:"maxKg"`
-	Lateral bool         `json:"lateral"`
-}
-
-// ArmAndMass is a place in an envelope, in mm and kg: a list in the JSON.
-type ArmAndMass [2]float64
-
-// BalancePoint is a place in an envelope as it is said.
-type BalancePoint struct {
-	MM int `json:"mm"`
-	Kg int `json:"kg"`
-}
-
-// BalanceLimit is a limit of an envelope.
-type BalanceLimit string
-
-// The limits, by what is wrong beyond them.
-const (
-	TooForward BalanceLimit = "forward"
-	TooAft     BalanceLimit = "aft"
-	TooHeavy   BalanceLimit = "heavy"
-	TooLight   BalanceLimit = "light"
-)
-
-// Breach is a limit a flight is beyond.
-type Breach struct {
-	Limit BalanceLimit `json:"limit"`
-	By    int          `json:"by"`
-	Min   *int         `json:"min"`
-	Left  float64      `json:"left"`
-	Tanks bool         `json:"tanks"`
-}
-
-// Margin is how far a flight stays from a limit.
-type Margin struct {
-	Limit BalanceLimit `json:"limit"`
-	By    int          `json:"by"`
-	Min   int          `json:"min"`
-}
 
 // NoteCode is what a note is about.
 type NoteCode string
@@ -1246,13 +1179,6 @@ const (
 type PairSide struct {
 	Values []Value `json:"values"`
 	Why    PairWhy `json:"why"`
-}
-
-// AircraftBalance is an aircraft's envelope with the empty aircraft in it.
-type AircraftBalance struct {
-	Missing  []BalanceMissing `json:"missing"`
-	Envelope *Envelope        `json:"envelope"`
-	Empty    *BalancePoint    `json:"empty"`
 }
 
 // SimBriefAircraft is the airframe of a SimBrief plan.

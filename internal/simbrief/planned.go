@@ -15,9 +15,7 @@ import (
 // other route, for a plan without, and for one an earlier version wrote. It
 // waits for a Save that runs.
 func (w *Writer) Planned(path, recordPath string) func(r *flightplan.Route) Procedures {
-	w.mu.Lock()
-	entry, _ := w.latest(readRecord(recordPath), path).entryOf(path)
-	w.mu.Unlock()
+	entry := w.entryOf(path, recordPath)
 
 	return func(r *flightplan.Route) Procedures {
 		if entry.Procedures == nil || r.VFR || !joins(r, entry.Ends) || entry.older(r) {
@@ -26,6 +24,17 @@ func (w *Writer) Planned(path, recordPath string) func(r *flightplan.Route) Proc
 
 		return *entry.Procedures
 	}
+}
+
+// entryOf is the record's entry of the file at path, or that of this writer's
+// last save, an empty one without. It waits for a Save that runs.
+func (w *Writer) entryOf(path, recordPath string) recorded {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	entry, _ := w.latest(readRecord(recordPath), path).entryOf(path)
+
+	return entry
 }
 
 // older reports whether r, a route of e's file that joins its plan's ends,

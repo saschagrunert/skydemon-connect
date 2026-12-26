@@ -240,6 +240,12 @@ class Scripted {
         (query.has("alt") && this.fis) || { reason: NO_FIS },
       );
     }
+    if (url.pathname === "/balance" && method === "GET") {
+      return json(200, allowing(origin, EXPOSED), {
+        balance: null,
+        missing: "",
+      });
+    }
     if (url.pathname === "/script-error" && method === "GET") {
       this.errors.push(query.get("script") + ": " + query.get("error"));
       return { status: 204, headers: allowing(origin, EXPOSED), body: "" };

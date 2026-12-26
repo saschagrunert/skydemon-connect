@@ -107,7 +107,7 @@ func runwayNote(fields []PlanField, add adder) {
 	case 1:
 		sentences = append(sentences, tight[0]+" is tight.")
 	default:
-		sentences = append(sentences, listed(tight)+" are tight.")
+		sentences = append(sentences, prose.Listed(tight)+" are tight.")
 	}
 
 	if len(sentences) > 0 {
@@ -216,7 +216,7 @@ func crowdNote(over *crowd, add adder) {
 	}
 
 	add(NoteFuel, true, "This aircraft has no place for %s: %s on %s.",
-		listed(over.Names), weight, over.On)
+		prose.Listed(over.Names), weight, over.On)
 }
 
 // loadNote tells whose fuel and loads are taken where the route has none.
@@ -259,16 +259,6 @@ func loadNote(s *sums, add adder) {
 		add(NoteFuel, true, "The route has no people or baggage. Counted with SkyDemon's usual"+
 			" loads for this aircraft.")
 	}
-}
-
-// listed are names in a sentence, e.g. "Rear Left and Rear Right".
-func listed(names []string) string {
-	last := len(names) - 1
-	if last == 0 {
-		return names[0]
-	}
-
-	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // withoutFuel reports whether k's route has no fuel, though it is flown in

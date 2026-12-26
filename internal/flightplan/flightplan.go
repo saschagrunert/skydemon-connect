@@ -120,6 +120,9 @@ type Route struct {
 	// Profile is the aircraft's masses and fuel capacity, nil without the
 	// route's aircraft.
 	Profile *route.Profile
+	// Plane is the route's aircraft whole, also its arms and its envelope,
+	// nil without. The routes of a file share it.
+	Plane *Aircraft
 	// AircraftReferred is whether the route only refers to its aircraft,
 	// by name and registration, instead of holding it; AircraftFile is
 	// then the file it was read from, "" when not found, and AircraftErr
@@ -368,6 +371,11 @@ func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 
 	referred, file, aircraftErr := referredAircraft(&d, aircraftDir)
 
+	var plane *Aircraft
+	if d.Aircraft != nil {
+		plane = new(d.Aircraft.asAircraft())
+	}
+
 	var (
 		out      = make([]Route, 0, len(docs))
 		skipped  []error
@@ -387,6 +395,7 @@ func ParseRoutes(r io.Reader, aircraftDir fs.FS) ([]Route, []error, error) {
 		}
 
 		one.Number, one.FileRoutes, one.Selected = i+1, len(docs), rdoc.selected()
+		one.Plane = plane
 		one.AircraftReferred, one.AircraftFile, one.AircraftErr = referred, file, aircraftErr
 		out = append(out, one)
 	}
@@ -520,6 +529,7 @@ func routeOf(d *doc, rdoc *routeDoc) (Route, error) {
 		FuelShown:        fuelShown(d),
 		Performance:      performance(d, rdoc),
 		Profile:          profile(d),
+		Plane:            nil,
 		AircraftReferred: false,
 		AircraftFile:     "",
 		AircraftErr:      nil,

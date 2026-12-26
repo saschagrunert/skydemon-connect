@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/balance"
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/feed"
 	"github.com/saschagrunert/skydemon-connect/internal/fisb"
@@ -912,6 +913,10 @@ func TestServerTypes(t *testing.T) {
 		"ImportResult":      reflect.TypeFor[routeserver.Imported](),
 		"SetupResult":       reflect.TypeFor[routeserver.SetupState](),
 		"ServerFIS":         reflect.TypeFor[routeserver.FISAnswer](),
+		"BalanceAnswer":     reflect.TypeFor[balance.Answer](),
+		"BalancePicture":    reflect.TypeFor[balance.Picture](),
+		"BalancePart":       reflect.TypeFor[balance.Part](),
+		"BalancePlace":      reflect.TypeFor[balance.Place](),
 		"WeatherPost":       reflect.TypeFor[weatherpost.Post](),
 		"SimMETAR":          reflect.TypeFor[weatherpost.PostedMETAR](),
 		"DistancesOwn":      reflect.TypeFor[distances.Own](),

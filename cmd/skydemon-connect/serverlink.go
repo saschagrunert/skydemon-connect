@@ -100,6 +100,10 @@ type serverLink struct {
 	// routeserver.Config.SimBriefPlanned, nil for never. Set before the
 	// route server is made.
 	planned func(path string) func(r *flightplan.Route) simbrief.Procedures
+	// seated gives the SimBrief plan a route has its people and its baggage
+	// of, see routeserver.Config.SimBriefSeated, nil for never. Set before
+	// the route server is made.
+	seated func(path string) func(r *flightplan.Route) (*simbrief.Plan, bool)
 	// sent is told of each route SimBrief's page opened with, see
 	// routeserver.Config.SimBriefOpened, nil for none. Set before the
 	// route server is made.
@@ -166,7 +170,7 @@ func (link *serverLink) configure(cfg *routeserver.Config) {
 	cfg.SimBriefPounds = link.simbriefPounds
 	cfg.SimBriefAirframes = link.simbriefAirframes
 	cfg.SimBriefOpened, cfg.SimBriefOver = link.sent, link.over
-	cfg.SimBriefPlanned = link.planned
+	cfg.SimBriefPlanned, cfg.SimBriefSeated = link.planned, link.seated
 }
 
 // pageWindow is the link's window for the route server, nil for none: a

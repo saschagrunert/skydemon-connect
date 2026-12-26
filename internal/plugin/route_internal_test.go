@@ -85,6 +85,7 @@ func fullRoute() route.Route {
 			FuelUnusable:  6,
 			FuelKgPerL:    0.84,
 		},
+		AircraftKey:        "9b1f04c2d7e6a835",
 		Picked:             true,
 		CockpitSetup:       true,
 		CockpitLoads:       true,

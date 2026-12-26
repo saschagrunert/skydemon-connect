@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/saschagrunert/skydemon-connect/internal/aircraft"
+	"github.com/saschagrunert/skydemon-connect/internal/balance"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
@@ -122,7 +123,7 @@ type compared struct {
 // show puts what ours does into out, and second beside it where there is one.
 func (c *compared) show(out *AircraftPage, ours, second *craft, arg *AircraftPageArg) {
 	a := ours.Plane
-	out.SkyDemon, out.Balance = &ours.Head, aircraftBalance(a)
+	out.SkyDemon, out.Balance = &ours.Head, balance.OfAircraft(a, kgPerSaved(a))
 	out.Tanks, out.Weights = tanksOf(a), weightsOf(a)
 
 	if second == nil {

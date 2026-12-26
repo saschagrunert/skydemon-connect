@@ -1402,8 +1402,9 @@
      * as a helicopter lifted off, see Blocks.lifted, before it has flown,
      * and once again for the next route after each turnaround, see
      * CockpitSetup.flown, not as it taxies in: where they clearly differ,
-     * see taxiCheck, the page says so and a notification warns. Whether or
-     * not the cockpit set-up is on. Not before a route was shown in this
+     * see taxiCheck, the page says so and a notification warns, else where
+     * its balance as planned is outside, see balanceWarned. Whether or not
+     * the cockpit set-up is on. Not before a route was shown in this
      * flight, see startFlight: the flight before's, still kept, may be of
      * another aircraft. A route that is no route for this flight, see
      * countRoute, starts elsewhere: never at its start here, before it
@@ -1441,7 +1442,7 @@
         return;
       }
       this.taxiChecked = true;
-      this.taxiOf = this.taxiNow(d.route);
+      this.taxiOf = this.taxiNow(d);
       const text = this.taxiText(d);
       if (text === null) {
         return;
@@ -1482,7 +1483,7 @@
       ) {
         return;
       }
-      const now = this.taxiNow(d.route);
+      const now = this.taxiNow(d);
       if (this.taxiOf === now) {
         return;
       }
@@ -1504,31 +1505,47 @@
      * What a check of the fuel and payload as the aircraft taxies out is
      * of, see recheckTaxi, as one text: how many loads of the app's own
      * ended, the start and the loads of route, not its other changes as
-     * it is saved again, and what a route plugin's cockpit set-up last
-     * loaded, see pluginLoads.
-     * @param {ServerRoute} route
+     * it is saved again, what a route plugin's cockpit set-up last loaded,
+     * see pluginLoads, and what there is to say of its balance, of the
+     * details d.
+     * @param {RouteDetails} d
      */
-    taxiNow(route) {
+    taxiNow(d) {
+      const { route } = d;
       const start = route.points[0];
       return JSON.stringify([
         this.setup.loadsRun + this.loader.runs,
         start ? [start.lat, start.lon] : null,
         loadsKey(route),
         this.pluginLoads,
+        this.balanceWarned(d),
       ]);
     }
 
     /**
+     * What there is to say of the balance planned before the takeoff, "" for
+     * nothing, also where the aircraft can't hold all that is planned, or
+     * holds more, see loadsWhole: its balance is another then.
+     * @param {RouteDetails} d
+     */
+    balanceWarned(d) {
+      return loadsWhole(d.plan) ? this.balances.warning(d.route) : "";
+    }
+
+    /**
      * What the page says of the fuel and payload as the aircraft taxies
-     * out, of the details d, see taxiCheck: "" for as planned, null where
-     * the check failed, which is logged.
+     * out, of the details d, see taxiCheck, or, where they are as planned, of
+     * the balance planned, see balanceWarned: "" for nothing, null where the check
+     * failed, which is logged.
      * @param {RouteDetails} d
      * @returns {string | null}
      */
     taxiText(d) {
       try {
         const found = taxiCheck(d.route, d.plan);
-        return found.length === 0 ? "" : "Before takeoff: " + found.join("; ");
+        return found.length === 0
+          ? this.balanceWarned(d)
+          : "Before takeoff: " + found.join("; ");
       } catch (e) {
         console.error(
           "[SkyDemonConnect] fuel and payload not checked: " + errorText(e),

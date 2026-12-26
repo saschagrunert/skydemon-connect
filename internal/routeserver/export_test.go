@@ -9,6 +9,9 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
 )
 
+// MaxAsked is maxAsked, for its test.
+const MaxAsked = maxAsked
+
 // ErrTooBig is a file too large for a route.
 var ErrTooBig = errTooBig
 

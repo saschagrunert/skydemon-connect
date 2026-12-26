@@ -57,6 +57,10 @@ wiring of the packages below into the tray's run and the console's.
   ends, and what the updates tell.
 - `internal/background`: the app's work in the background, which it
   waits for as it stops, and the waits for work, or MSFS, to end.
+- `internal/balance`: where a flight is in its aircraft's weight and
+  balance envelope as fuel burns, for the planner's page, and, with
+  `Pictured`, in every line and word, for the EFB app, whose scripts only
+  draw it. `internal/balance/balancetest` has what the tests of both ask.
 - `internal/balloon`: a balloon of the tray icon and the size of its
   text, apart from the tray, for what tells the pilot something in one,
   e.g. `internal/simbriefimport`.
@@ -193,7 +197,8 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   opens SkyDemon's files and SimBrief's plans, compares altitudes,
   powers, routes and aircraft, and makes the files and links the page
   hands over, without a network, files or a clock of its own. The exe has
-  the flight's time on VATSIM's form, `EET`, from it.
+  the flight's time on VATSIM's form, `EET`, and its balance for the EFB
+  app, `BalanceOf`, from it.
   `web/planner.d.ts` is its contract with the page, which a test compares
   with its types. `genairports` in it makes the page's airports, and
   `gensite` the folder that is published, see
@@ -293,8 +298,10 @@ true airspeed and the endurance VATSIM's form gets of a few routes, which
 the EFB app's pilot log is checked against. Its climb and descent are
 checked against those of the planner's web page, by the flights of
 `golden.json` and `pilotlog.json` in `internal/webplan/testdata`:
-`go test ./internal/webplan -update` writes the second of them anew. The
-rules both Go and the scripts have, e.g. which airport codes are taken,
+`go test ./internal/webplan -update` writes the second of them anew.
+`balance.golden.json` has what `/balance` answers of made-up flights, one
+for each state and limit, for the page's tests and screenshots to draw.
+The rules both Go and the scripts have, e.g. which airport codes are taken,
 how far off an aerodrome may be or which names are tanks', are checked by
 `internal/plugin/contract_internal_test.go`.
 

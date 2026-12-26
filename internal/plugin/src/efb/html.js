@@ -15,7 +15,7 @@
 
   // The units a number keeps on its line, see keepTogether.
   const UNITS =
-    "L|kg|lb|gal|imp|US|h|min|NM|ft|kt|fpm|KIAS|TAS|true|plan|est|left|stations?|tanks?|E|W";
+    "L|kg|lb|gal|imp|US|h|min|NM|mm|ft|kt|fpm|KIAS|TAS|true|plan|est|left|stations?|tanks?|E|W";
 
   /**
    * html, the page's, with no break in its text between a number and its
@@ -1437,10 +1437,12 @@
 
   /**
    * Where the fuel and payload go, as HTML, see fuelHeadHtml, with where
-   * SkyDemon's aircraft and the sim's differ below: "" without any.
+   * SkyDemon's aircraft and the sim's differ below, and why the balance isn't
+   * known, unchecked, "" for nothing: "" without any.
    * @param {RouteDetails} d
+   * @param {string} [unchecked]
    */
-  function loadsHtml(d) {
+  function loadsHtml(d, unchecked) {
     const r = d.route;
     const loads = r.loads || [];
     const plan = d.plan;
@@ -1527,7 +1529,10 @@
 
     return (
       (rows !== "" ? '<table class="sdc-loads">' + rows + "</table>" : "") +
-      differencesHtml(differences)
+      differencesHtml(differences) +
+      (unchecked
+        ? '<div class="sdc-hint sdc-check">' + escapeHtml(unchecked) + "</div>"
+        : "")
     );
   }
 

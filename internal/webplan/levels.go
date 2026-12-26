@@ -113,7 +113,7 @@ func elevations(f *flight) (int, int) {
 
 // elevation is a's in ft, 0 where not known.
 func (a *Airfield) elevation() int {
-	if a.ElevationFt == nil {
+	if a == nil || a.ElevationFt == nil {
 		return 0
 	}
 

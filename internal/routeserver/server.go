@@ -245,6 +245,11 @@ type Config struct {
 	// isn't the plan's flight, see simbriefimport.Import.Planned; nil for
 	// never.
 	SimBriefPlanned func(path string) func(r *flightplan.Route) simbrief.Procedures
+	// SimBriefSeated gives the SimBrief plan imported into the file at path
+	// that a route of it has its people and its baggage of, nil where the
+	// pilot loaded it otherwise since, and ok whether that is known, see
+	// simbriefimport.Import.Seated; nil for never.
+	SimBriefSeated func(path string) func(r *flightplan.Route) (plan *simbrief.Plan, ok bool)
 	// SimBriefPounds is whether the pilot's latest SimBrief plan, the
 	// one fetched last, gives its weights in pounds: SimBrief's dispatch
 	// page then gets the route's fuel and baggage in pounds, else in kg,
@@ -377,8 +382,8 @@ type Server struct {
 	// how often an ask for distances refused as invalid is logged.
 	owns        pace.Limiter
 	invalidSums pace.Log
-	// asked are the routes distances were asked for last, the newest at the
-	// end, see askedRoute: guarded by mu.
+	// asked are the routes the EFB app asked something of last, the newest
+	// at the end, see askedRoute: guarded by mu.
 	asked []*loaded
 	// stopping is set once Serve is told to stop: no form opens after it.
 	// serving is set while Serve serves, see Status.
@@ -626,8 +631,9 @@ func shutdown(ctx context.Context, srv *http.Server) {
 }
 
 // ServeHTTP answers GET /route with the newest route, 404 without one,
-// see notFound, GET /fis with a FIS, see FISPath, GET /script-error, see
-// ScriptErrorPath, and POST /vatsim, /simbrief, /aircraft, /measured,
+// see notFound, GET /fis with a FIS, see FISPath, GET /balance with a
+// route's balance, see BalancePath, GET /script-error, see ScriptErrorPath,
+// and POST /vatsim, /simbrief, /aircraft, /measured,
 // /distances, /simbrief-import, /simbrief-answer, /simbrief-open,
 // /cockpit-setup, /pick-route, /ask-plugin, /weather and /efb-page, see
 // FileHeader; 403 to a web page: see accept. A request with a body, which
@@ -880,6 +886,10 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case r.URL.Path == FISPath:
 		s.serveFIS(w, r)
+
+		return false
+	case r.URL.Path == BalancePath:
+		s.serveBalance(w, r)
 
 		return false
 	case r.URL.Path == ScriptErrorPath:

@@ -65,6 +65,9 @@ type recorded struct {
 	// Procedures are the plan's SID and STAR, see Writer.Planned, nil for
 	// none, as of a file earlier versions wrote.
 	Procedures *Procedures `json:"procedures,omitempty"`
+	// Payload is the plan's, see Writer.Seated, nil as of a file earlier
+	// versions wrote.
+	Payload *Payload `json:"payload,omitempty"`
 	// Before is what the plan replaced in FileName, nil for nothing, and for
 	// the copies.
 	Before *before `json:"before,omitempty"`
@@ -289,17 +292,18 @@ func (w *Writer) keepChanges(
 }
 
 // ofCopy is the entry of the copy at path, holding data, of e's file: named
-// as the plan, with its procedures but for an older plan, see older, or as a
-// route of before it, where that is there again.
+// as the plan, with its procedures and its payload but for an older plan, see
+// older, or as a route of before it, where that is there again.
 func (e *recorded) ofCopy(path string, data []byte) recorded {
 	named := recorded{
 		Path: path, SHA256: sum(data), Name: e.Name, Ends: e.Ends, Procedures: e.Procedures,
+		Payload: e.Payload,
 	}
 
 	held := routesIn(data)
 	if len(held) == 0 || joins(&held[0], e.Ends) {
 		if len(held) > 0 && e.older(&held[0]) {
-			named.Procedures = nil
+			named.Procedures, named.Payload = nil, nil
 		}
 
 		return named
@@ -307,7 +311,8 @@ func (e *recorded) ofCopy(path string, data []byte) recorded {
 
 	for _, f := range e.formers() {
 		if joins(&held[0], f.ends()) {
-			named.Name, named.Ends, named.Procedures = f.Name, f.ends(), nil
+			named.Name, named.Ends = f.Name, f.ends()
+			named.Procedures, named.Payload = nil, nil
 
 			break
 		}
