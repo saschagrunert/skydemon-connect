@@ -1,9 +1,6 @@
   // The climb and the descent, counted here for all the page plans and
   // estimates, as internal/webplan's flight.go counts them for the planner's
-  // page: its testdata/pilotlog.json holds both to each other. One
-  // difference stays, up to about 4 minutes and 4 L in a small aircraft:
-  // before a leg planned higher than it can be there and still get down in
-  // time, the planner climbs earlier and turns down before the leg.
+  // page: its testdata/pilotlog.json holds both to each other.
 
   /**
    * What changing the altitude takes: the way over ground, nm, seconds and
@@ -15,12 +12,23 @@
   const NO_CHANGE = { nm: 0, sec: 0, fuel: 0 };
 
   /**
+   * A climb or a descent from the altitude fromFt to ft, see levelChanges.
+   * @typedef {Change & { fromFt: number, ft: number }} Turn
+   */
+
+  // Of a flight's line, see pathOf: a part shorter than LEAST_CORNER_NM isn't
+  // one, and a corner that turns by LEAST_TURN feet a mile or less neither, e.g.
+  // where a climb goes on over a point.
+  const LEAST_CORNER_NM = 0.001;
+  const LEAST_TURN = 12;
+
+  /**
    * An aircraft's climb and descent: up and down say what they take between
    * a lower altitude and a higher one through the air, nothing where SkyDemon
-   * has no figures of it, and climbs whether it has any of the climb. topFt
+   * has no figures of it, and climbs and descends whether it has any. topFt
    * is the highest it climbs to: flown higher all the same, the climb from
    * there on takes nothing, as SkyDemon has no rate of it.
-   * @typedef {{ climbs: boolean, topFt: number, up: (lowFt: number, highFt: number) => Change, down: (lowFt: number, highFt: number) => Change }} Slopes
+   * @typedef {{ climbs: boolean, descends: boolean, topFt: number, up: (lowFt: number, highFt: number) => Change, down: (lowFt: number, highFt: number) => Change }} Slopes
    */
 
   /**
@@ -99,6 +107,7 @@
     );
     return {
       climbs,
+      descends,
       topFt,
       up: (low, high) =>
         climbs && low < topFt ? climb(low, Math.min(high, topFt)) : NO_CHANGE,
@@ -109,8 +118,9 @@
   }
 
   /**
-   * The elevations of a route's ends in feet, 0 where not known.
-   * @typedef {{ fromFt: number, toFt: number }} Fields
+   * The elevations of a route's ends in feet, 0 where not known, and whether
+   * the destination's, toFt, is known.
+   * @typedef {{ fromFt: number, toFt: number, toKnown?: boolean }} Fields
    */
 
   /** @type {Fields} */
@@ -166,10 +176,14 @@
    * leg is flown at. A leg is flown at levelFt, at most as high as the
    * aircraft gets and as lets it get down in time. The change to it begins
    * at its start with atStart, as SkyDemon says so, see Point.LevelAtEnd,
-   * else it is done before, as far as the leg before is long enough. over is
-   * the ground speed on the leg at a true airspeed: without it, in still
-   * air. A change keeps its time and its fuel in the wind, not its way.
-   * Without slopes nothing changes.
+   * else it is done before, as far as the leg before is long enough. A climb
+   * for the next leg that it can't finish and still get down in time turns
+   * into the descent where that has to begin. over is the ground speed on the
+   * leg at a true airspeed: without it, in still air. A change keeps its time
+   * and its fuel in the wind, not its way. before and after are the changes
+   * before and after the level part of the leg, for pathOf. Without slopes
+   * nothing changes.
+   * @returns {{ heldFt: number, up: Change, down: Change, before: Turn[], after: Turn[] }[]}
    * @param {Slopes | null} slopes
    * @param {{ nm: number, levelFt: number, atStart?: boolean, over?: (kt: number) => number }[]} legs
    * @param {number} fromFt
@@ -181,6 +195,8 @@
         heldFt: leg.levelFt,
         up: NO_CHANGE,
         down: NO_CHANGE,
+        before: [],
+        after: [],
       }));
     }
     const change = (/** @type {typeof legs[number]} */ leg, from, to) => {
@@ -208,27 +224,57 @@
       const from = ft;
       const next = legs[i + 1] && !legs[i + 1].atStart ? legs[i + 1] : leg;
       const level = reached(leg.levelFt, from);
-      const end = Math.min(reached(next.levelFt, from), most[i]);
-      const fits = (held) =>
-        change(leg, from, held).nm + change(leg, held, end).nm <= leg.nm;
-      // On the way to the end, or as near to it as the leg's altitude lets.
-      const near = Math.max(
-        Math.min(from, end),
-        Math.min(level, Math.max(from, end)),
-      );
-      const done = fits(near);
-      const held = done
-        ? farthest(near, level, fits)
-        : farthest(from, end, (to) => change(leg, from, to).nm <= leg.nm);
-      ft = done ? end : held;
-      const steps = [
-        [from, held],
-        [held, ft],
+      const goal = reached(next.levelFt, from);
+      const end = Math.min(goal, most[i]);
+      const nm = (/** @type {number} */ a, /** @type {number} */ b) =>
+        change(leg, a, b).nm;
+      // The altitude held on the way to one at the end, or as near to it as
+      // the leg's altitude lets: null where the leg is too short for both.
+      const holds = (/** @type {number} */ to) => {
+        const near = Math.max(
+          Math.min(from, to),
+          Math.min(level, Math.max(from, to)),
+        );
+        const fits = (held) => nm(from, held) + nm(held, to) <= leg.nm;
+        return fits(near) ? farthest(near, level, fits) : null;
+      };
+      // Too high for the end, goal is climbed to from low on as if it could be
+      // held there, up to top, where the way down has to begin.
+      const toGoal = goal > end ? holds(goal) : null;
+      const low = toGoal === null ? from : toGoal;
+      const begun = toGoal === null ? 0 : leg.nm - nm(low, goal);
+      const down = (ft) => begun + nm(low, ft) + nm(ft, end) <= leg.nm;
+      const top =
+        goal > Math.max(low, end) && down(low)
+          ? farthest(low, goal, down)
+          : low;
+      let held = low;
+      if (top > low) {
+        ft = end;
+      } else {
+        const toEnd = holds(end);
+        held =
+          toEnd === null
+            ? farthest(from, end, (at) => nm(from, at) <= leg.nm)
+            : toEnd;
+        ft = toEnd === null ? held : end;
+      }
+      const turned = (/** @type {number[][]} */ ways) =>
+        ways
+          .filter(([a, b]) => a !== b)
+          .map(([a, b]) =>
+            Object.assign({ fromFt: a, ft: b }, change(leg, a, b)),
+          );
+      const before = turned([[from, held]]);
+      const ways = [
+        [held, top],
+        [top, ft],
       ];
+      const after = turned(top > low ? ways : [[held, ft]]);
       const sum = (/** @type {boolean} */ up) =>
-        steps
-          .filter(([a, b]) => (up ? b > a : b < a))
-          .map(([a, b]) => change(leg, a, b))
+        before
+          .concat(after)
+          .filter((turn) => turn.ft > turn.fromFt === up)
           .reduce(
             (a, b) => ({
               nm: a.nm + b.nm,
@@ -237,8 +283,65 @@
             }),
             NO_CHANGE,
           );
-      return { heldFt: held, up: sum(true), down: sum(false) };
+      return { heldFt: held, up: sum(true), down: sum(false), before, after };
     });
+  }
+
+  /**
+   * A place where the line of a flight seen from the side turns: how far
+   * along, nm, its altitude in feet and the seconds to it.
+   * @typedef {[nm: number, ft: number, sec: number]} Corner
+   */
+
+  /**
+   * The line of a flight from the altitude fromFt on: its corners, of
+   * changes, see levelChanges, on legs of the lengths nms, whose level parts
+   * take levelSecs. Null without figures of both the climb and the descent,
+   * whose slopes nobody knows then, and without a time.
+   * @param {Slopes | null} slopes
+   * @param {ReturnType<typeof levelChanges>} changes
+   * @param {number[]} nms
+   * @param {(number | null)[]} levelSecs
+   * @param {number} fromFt
+   * @returns {Corner[] | null}
+   */
+  function pathOf(slopes, changes, nms, levelSecs, fromFt) {
+    if (!slopes || !slopes.climbs || !slopes.descends) {
+      return null;
+    }
+    /** @type {Corner[]} */
+    const path = [[0, fromFt, 0]];
+    const go = (nm, ft, sec) => {
+      const [a, , t] = path[path.length - 1];
+      if (nm > LEAST_CORNER_NM) {
+        path.push([a + nm, ft, t + sec]);
+      }
+    };
+    for (const [i, { heldFt, up, down, before, after }] of changes.entries()) {
+      const levelSec = levelSecs[i];
+      if (levelSec === null) {
+        return null;
+      }
+      before.forEach((turn) => go(turn.nm, turn.ft, turn.sec));
+      go(nms[i] - up.nm - down.nm, heldFt, levelSec);
+      after.forEach((turn) => go(turn.nm, turn.ft, turn.sec));
+    }
+    return turnsOf(path);
+  }
+
+  /**
+   * path without the corners at which it doesn't turn.
+   * @param {Corner[]} path
+   */
+  function turnsOf(path) {
+    const slope = (/** @type {Corner} */ a, /** @type {Corner} */ b) =>
+      (b[1] - a[1]) / (b[0] - a[0]);
+    return path.reduce((kept, p, i) => {
+      const [a, b] = [kept[kept.length - 1], path[i + 1]];
+      const turns =
+        !a || !b || Math.abs(slope(a, p) - slope(p, b)) > LEAST_TURN;
+      return turns ? kept.concat([p]) : kept;
+    }, /** @type {Corner[]} */ ([]));
   }
 
   /**
@@ -246,8 +349,9 @@
    * an alternate, nm away: a climb to the alternate's altitude, the cruise
    * and the descent to where it began, as the alternate's elevation isn't
    * known, or cruise all the way for one at no higher altitude. nm is the
-   * way in cruise, levelFt its altitude, and sec and fuel what the climb and
-   * the descent take. Without figures of a climb it is cruise all the way too.
+   * way in cruise, levelFt its altitude, sec and fuel what the climb and the
+   * descent take, and changes these, see levelChanges. Without figures of a
+   * climb it is cruise all the way too.
    * On a diversion it is on from the altitude fromFt.
    * @param {ServerPerformance | null | undefined} perf
    * @param {{ nm: number, levelFt: number, over?: (kt: number) => number }} leg
@@ -257,17 +361,20 @@
   function wayOn(perf, leg, toFt, fromFt = toFt + CLEAR_FT) {
     const slopes = slopesOf(perf);
     if (!slopes || !slopes.climbs) {
-      return { nm: leg.nm, levelFt: leg.levelFt, sec: 0, fuel: 0 };
+      const { nm, levelFt } = leg;
+      return { nm, levelFt, sec: 0, fuel: 0, changes: [] };
     }
     const downFt = toFt + CLEAR_FT;
     const to = Object.assign({}, leg, {
       levelFt: Math.max(leg.levelFt, fromFt),
     });
-    const [{ heldFt, up, down }] = levelChanges(slopes, [to], fromFt, downFt);
+    const changes = levelChanges(slopes, [to], fromFt, downFt);
+    const [{ heldFt, up, down }] = changes;
     return {
       nm: Math.max(0, leg.nm - up.nm - down.nm),
       levelFt: heldFt,
       sec: up.sec + down.sec,
       fuel: up.fuel + down.fuel,
+      changes,
     };
   }

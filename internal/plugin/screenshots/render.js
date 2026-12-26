@@ -684,8 +684,12 @@ async function checkWindow(browser, open, states) {
       } else if (el.nodeType === Node.TEXT_NODE) {
         lines.push(" ".repeat(depth) + el.data);
       } else if (el.localName !== "style") {
+        // A drawing is half as high there.
+        const other = ["class", "hidden", "id", "style"].concat(
+          el.localName === "svg" ? "height" : [],
+        );
         const told = Array.from(el.attributes)
-          .filter((a) => !["class", "hidden", "id", "style"].includes(a.name))
+          .filter((a) => !other.includes(a.name))
           .map((a) => " " + a.name + "=" + a.value);
         const classes = Array.from(el.classList).sort().join(".");
         lines.push(
@@ -706,6 +710,25 @@ async function checkWindow(browser, open, states) {
   for (const state of states) {
     const efb = await open(state, SIZES[0]);
     const page = await openWindow(browser, efb, size);
+    // As wide within as the EFB's, beside its scroll bar, as the drawings are
+    // by that.
+    const bar = await page.evaluate(() => {
+      const root = document.querySelector(".skydemon-connect");
+      return root.offsetWidth - root.clientWidth;
+    });
+    await page.setViewportSize({
+      width: size.width + bar,
+      height: size.height,
+    });
+    // Its page hears of that before it next draws.
+    await page.evaluate(
+      () =>
+        new Promise((drawn) =>
+          window.requestAnimationFrame(() =>
+            window.requestAnimationFrame(drawn),
+          ),
+        ),
+    );
     const refs = await efb.evaluate(() =>
       Object.entries(shown.view.refs).map(([name, { instance }]) => [
         name,

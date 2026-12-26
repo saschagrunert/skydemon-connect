@@ -25,7 +25,9 @@ type pilotLogs struct {
 }
 
 // pilotLog is a flight between fields of the elevations, with the minutes
-// and the litres over each point.
+// and the litres over each point, and the corners of its line seen from the
+// side: where it goes from a climb, level flight or a descent over into
+// another, each the NM along, the altitude in feet and the minutes to it.
 type pilotLog struct {
 	Name        string          `json:"name"`
 	Performance string          `json:"performance"`
@@ -33,6 +35,7 @@ type pilotLog struct {
 	Points      []pilotLogPoint `json:"points"`
 	Min         []float64       `json:"min"`
 	Fuel        []float64       `json:"fuel"`
+	Corners     [][3]float64    `json:"corners"`
 }
 
 // pilotLogPoint is a point as the EFB app gets it, see route.Point.
@@ -45,9 +48,7 @@ type pilotLogPoint struct {
 
 // The EFB app's pilot log counts climb and descent as the page does: go
 // test ./internal/webplan -update, then make format, writes what this
-// package makes of the flights anew. A leg planned higher than it can be
-// there and still get down before the end isn't among them, there the two
-// differ: see internal/plugin/src/efb/climb.js.
+// package makes of the flights anew.
 func TestPilotLog(t *testing.T) {
 	t.Parallel()
 
@@ -98,6 +99,22 @@ func TestPilotLog(t *testing.T) {
 		{
 			"starts its last descent before the last leg", "plain", fields,
 			[]leg{{40, 6500, byStart}, {5, 6500, byStart}},
+		},
+		{
+			"turns down before a leg too high", "plain", fields,
+			[]leg{{40, 2500, byStart}, {8, 8500, byStart}},
+		},
+		{
+			"turns down before two legs too high", "plain", fields,
+			[]leg{{12, 2500, byStart}, {18, 4500, byStart}, {6, 9500, byStart}, {4, 5500, byStart}},
+		},
+		{
+			"turns down in its first climb, before a leg too high", "plain", fields,
+			[]leg{{14, 2500, byStart}, {6, 9500, byStart}},
+		},
+		{
+			"goes down before it would climb for a leg too high", "plain", fields,
+			[]leg{{60, 8500, byStart}, {3, 9500, byStart}},
 		},
 		{"from above", "plain", [2]int{6000, 3000}, []leg{{60, 3500, byStart}}},
 		{"above the ceiling", "plain", fields, []leg{{300, 12500, byStart}}},
@@ -208,6 +225,13 @@ func (l *pilotLogs) fly(
 	for _, over := range got.Over {
 		log.Min = append(log.Min, decimals(over.Min))
 		log.Fuel = append(log.Fuel, decimals(over.Fuel))
+	}
+
+	for i, p := range got.Path {
+		if i == 0 || i == len(got.Path)-1 || p.Phase != got.Path[i+1].Phase {
+			corner := [3]float64{decimals(p.NM), decimals(p.Ft), decimals(p.Min)}
+			log.Corners = append(log.Corners, corner)
+		}
 	}
 
 	l.Flights = append(l.Flights, log)

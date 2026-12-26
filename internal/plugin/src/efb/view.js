@@ -116,6 +116,14 @@
       this.scale = 1;
       /** @type {(() => void) | null} */
       this.onResize = null;
+      // draws: whether the engine draws, see drawsSvg, room, how large the
+      // drawings are, null before the page was measured or without them, and
+      // trip the one the page Flight shows, null for none: see showTrip.
+      this.draws = drawsSvg();
+      /** @type {Room | null} */
+      this.room = null;
+      /** @type {Trip | null} */
+      this.trip = null;
       // widthFailed: a width couldn't be read, logged once.
       this.widthFailed = false;
       this.pressedAt = 0;
@@ -420,7 +428,14 @@
               ...this.folded("points"),
             ),
             div("nextRouteCard", "sdc-card"),
-            div("nextCard", "sdc-card"),
+            div(
+              "nextCard",
+              "sdc-card",
+              div("nextHead", "sdc-next"),
+              div("nextRow", "sdc-row"),
+              div("nextTrip", "sdc-side"),
+              div("nextEnd", "sdc-last"),
+            ),
             div("live", "sdc-plain"),
             div("fisCard", "sdc-card"),
           ],
@@ -832,6 +847,28 @@
       this.refs.main.instance.classList.toggle("sdc-narrow", px < NARROW_PX);
       this.wide = px >= WIDE_PX;
       this.arrange();
+      this.measureDrawings();
+    }
+
+    /**
+     * Takes how wide a card is within, see STYLE, for the drawings, and makes
+     * them anew where that or the text's size changed.
+     */
+    measureDrawings() {
+      const { scale, font } = this;
+      const main = boxWidth(this.refs.main.instance) / scale;
+      const column = this.shownWide ? (main - COLUMNS_APART_PX) / 2 : main;
+      const w = Math.round(column - 2 * CARD_SIDE_PX);
+      const was = this.room;
+      if (
+        !this.draws ||
+        !(w > 0) ||
+        (was && was.w === w && was.font === font && was.scale === scale)
+      ) {
+        return;
+      }
+      this.room = { w, font, scale };
+      this.showRoute();
     }
 
     /** Measures again, see measure, while shown. */
@@ -1131,10 +1168,11 @@
       const sender = this.sender;
       const d = this.routeShown();
       const name = sender.noRoute.get();
+      const trip = d ? tripOf(d, null, this.room) : null;
       this.html(
         "planHead",
         d
-          ? planHtml(d, proceduresOf(sender.procedures.get()))
+          ? planHtml(d, proceduresOf(sender.procedures.get()), trip)
           : name
             ? '<div class="sdc-title">' + escapeHtml(name) + "</div>"
             : "No route yet",
@@ -1142,7 +1180,7 @@
       this.fold(
         "about",
         d ? '<div class="sdc-dim">' + aboutHtml(d) + "</div>" : "",
-        d ? profileHtml(d.route) : "",
+        d ? profileHtml(d.route, !!trip) : "",
       );
       // Of the names of its ends' places, see planHtml.
       const points = d ? d.route.points : [];
@@ -1418,7 +1456,7 @@
 
     /**
      * Shows the live log, in the pilot log, see showDetails, the next
-     * point until the landing, see nextHtml, what the aircraft does now
+     * point until the landing, see nextParts, what the aircraft does now
      * and the destination's and the nearest METAR, unless hidden: the
      * tracker goes on meanwhile. Not before the page is made.
      */
@@ -1454,16 +1492,40 @@
     }
 
     /**
-     * The next point, see nextHtml, until the landing is summed up in its
-     * place, see landedHtml.
+     * The next point, see nextParts, with the trip from the side, see tripOf,
+     * until the landing is summed up in its place, see landedHtml.
      */
     showNext() {
-      this.part(
-        "nextCard",
-        this.landedShown()
-          ? ""
-          : nextHtml(this.logShown(), this.sender.live.get()),
-      );
+      const d = this.logShown();
+      const live = this.sender.live.get();
+      const next = this.landedShown() ? null : nextParts(d, live);
+      this.shown("nextCard", !!next);
+      this.html("nextHead", next ? next.head : "");
+      this.html("nextRow", next ? next.row : "");
+      this.showTrip(next && d ? tripOf(d, live, this.room, this.trip) : null);
+      this.part("nextEnd", next ? next.end : "");
+    }
+
+    /**
+     * Shows trip, the drawing of the page Flight, null for none. It changes
+     * each few seconds, so its elements stay where they can: see redraw.
+     * @param {Trip | null} trip
+     */
+    showTrip(trip) {
+      const html = trip ? drawingHtml(trip) : "";
+      const was = this.trip;
+      this.trip = trip;
+      if (this.written.nextTrip === html) {
+        return;
+      }
+      const svg = this.refs.nextTrip.instance.firstChild;
+      if (was && trip && redraw(/** @type {Element} */ (svg), was, trip)) {
+        this.written.nextTrip = html;
+        return;
+      }
+      this.part("nextTrip", html);
+      // Its ground is the line above the destination.
+      this.refs.nextEnd.instance.classList.toggle("sdc-drawn", !!trip);
     }
 
     /** Whether the flight is summed up after its landing: see showTimes. */

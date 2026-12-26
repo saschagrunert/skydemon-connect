@@ -6,11 +6,12 @@
    * cruise, and climbSec what climbing takes more.
    * The totals are { from, fromName, fromPos, fromInfo, legs, nm, sec,
    * fuel }, their time and fuel null unless every leg has one, with the
-   * fields' elevations counted with, see Fields, and runways, the
-   * destination's, see runwayEnds. Each point is named by its
-   * facility, with what facilityInfo shows of it in fromInfo or toInfo,
-   * else by its ident in idents, as the G1000 names its user waypoint,
-   * with its position in fromPos or toPos, else by its position alone:
+   * fields' elevations counted with, see Fields, runways, the
+   * destination's, see runwayEnds, and path, its line seen from the side,
+   * see pathOf. Each point is named by its facility, with what facilityInfo
+   * shows of it in fromInfo or toInfo, else by its ident in idents, as the
+   * G1000 names its user waypoint, with its position in fromPos or toPos,
+   * else by its position alone:
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
@@ -30,9 +31,11 @@
     const full = (i) => fullName(route.points[i], facs[i]);
     const { points, performance: perf } = route;
     const elevation = (i) => (facs[i] && elevationFt(facs[i])) || 0;
-    const { fromFt, toFt } = fields || {
+    const end = facs[points.length - 1];
+    const { fromFt, toFt, toKnown } = fields || {
       fromFt: elevation(0),
       toFt: elevation(points.length - 1),
+      toKnown: !!end && Number.isFinite(elevationFt(end)),
     };
     const lines = points.slice(1).map((to, i) => rhumbLine(points[i], to));
     const slopes = slopesOf(perf);
@@ -53,6 +56,8 @@
     let sec = 0;
     /** @type {number | null} */
     let fuel = 0;
+    /** @type {(number | null)[]} */
+    const levelSecs = [];
     for (let i = 1; i < points.length; i++) {
       const from = points[i - 1];
       const to = points[i];
@@ -65,6 +70,7 @@
       const tas = tasAt(heldFt);
       const inCruise = (way) => (tas > 0 ? (way / tas) * 3600 : null);
       const level = inCruise(Math.max(0, line.nm - up.nm - down.nm));
+      levelSecs.push(level);
       const legSec = level !== null ? level + up.sec + down.sec : null;
       const legFuel =
         level !== null && cruise.burn > 0
@@ -99,7 +105,15 @@
       fuel: legs.length > 0 ? fuel : null,
       fromFt,
       toFt,
-      runways: runwayEnds(facs[route.points.length - 1]),
+      toKnown: !!toKnown,
+      runways: runwayEnds(end),
+      path: pathOf(
+        slopes,
+        changes,
+        lines.map((line) => line.nm),
+        levelSecs,
+        fromFt,
+      ),
     };
   }
 

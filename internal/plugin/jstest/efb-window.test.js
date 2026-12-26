@@ -587,8 +587,8 @@ test("window: a point opened there alone closes two points on, by what it is han
       .join();
   // Whether the next point's card warns, which is the tablet's.
   const warned = () => {
-    const card = there.nextCard.instance.innerHTML;
-    assert.equal(card, r.nextCard.instance.innerHTML);
+    const card = there.nextEnd.instance.innerHTML;
+    assert.equal(card, r.nextEnd.instance.innerHTML);
     return /<div class="sdc-warn">Less than 30\smin of usable\s/.test(card);
   };
   there.log.instance.listeners.click({

@@ -146,6 +146,20 @@ function windowView(App, state) {
 }
 
 /**
+ * What element el of the page has, as HTML: its own, else its parts', those
+ * hidden left out, each written on its own, e.g. the next point's card.
+ */
+function htmlOf(el) {
+  return (
+    el.innerHTML ||
+    el.children
+      .filter((child) => child && child.style && child.style.display !== "none")
+      .map((child) => "<" + child.tag + ">" + htmlOf(child))
+      .join("")
+  );
+}
+
+/**
  * A page rendered, of view: { names, html, said, shown, amber, banded,
  * busy, needed, tap, tapIn }. names are those of its elements, the view's
  * refs, and html what one has; said is the text of its element of name, one
@@ -160,12 +174,12 @@ function pageOf(view) {
   const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
   return {
     names: Object.keys(view.refs),
-    html: (name) => element(name).instance.innerHTML,
+    html: (name) => htmlOf(element(name).instance),
     said: (name) => {
       const el = element(name).instance;
       return el.style.display === "none"
         ? ""
-        : el.innerHTML
+        : htmlOf(el)
             .replace(/<[^>]*>/g, "|")
             .replace(/(\s*\|\s*)+/g, " | ")
             .replace(/^ \| | \| $/g, "")
@@ -176,8 +190,7 @@ function pageOf(view) {
     amber: (name) => {
       const el = element(name).instance;
       return (
-        el.classes.has("sdc-bad") ||
-        /sdc-(?:warn|mark warn)"/.test(el.innerHTML)
+        el.classes.has("sdc-bad") || /sdc-(?:warn|mark warn)"/.test(htmlOf(el))
       );
     },
     banded: (name) => element(name).instance.classes.has("sdc-bad"),

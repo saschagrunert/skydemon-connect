@@ -212,6 +212,7 @@
       airports,
     });
     const last = plan.points[plan.points.length - 1];
+    const there = last.index === pts.length - 1;
     const legs = legsOf(
       route,
       points.map(() => null),
@@ -220,7 +221,8 @@
       // route's the elevation isn't known.
       {
         fromFt: d.legs.fromFt,
-        toFt: last.index === pts.length - 1 ? d.legs.toFt : 0,
+        toFt: there ? d.legs.toFt : 0,
+        toKnown: there && d.legs.toKnown,
       },
     );
     plan.points.forEach((p, i) => {

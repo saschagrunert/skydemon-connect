@@ -105,6 +105,51 @@ test("legsOf: the time and the fuel over each point are the planner's", () => {
   }
 });
 
+/** The altitude and the minutes of path, see legsOf, nm along. */
+function at(path, nm) {
+  const found = path.findIndex(([to], i) => i > 0 && to >= nm);
+  const next = found < 0 ? path.length - 1 : found;
+  const [a, b] = [path[next - 1], path[next]];
+  const share = b[0] > a[0] ? (nm - a[0]) / (b[0] - a[0]) : 1;
+  return {
+    ft: a[1] + share * (b[1] - a[1]),
+    min: (a[2] + share * (b[2] - a[2])) / 60,
+  };
+}
+
+test("legsOf: the climbs and descents begin and end where the planner's do", () => {
+  let turns = 0;
+  for (const f of flights) {
+    const performance = performances[f.performance];
+    const what = f.name + " in " + f.performance;
+    const { path } = planned({ points: f.points, performance }, f.elevations);
+    const slopes = slopesOf(performance);
+    if (!slopes || !slopes.climbs || !slopes.descends) {
+      assert.equal(path, null, what);
+      continue;
+    }
+    for (const [nm, ft, min] of f.corners) {
+      const mine = at(path, nm);
+      assert.ok(
+        Math.abs(mine.ft - ft) < 30 && Math.abs(mine.min - min) < 0.2,
+        what + ", " + nm + " NM: " + JSON.stringify(mine) + ", " + [ft, min],
+      );
+    }
+    // And no others, but where a climb or a descent goes on at another rate.
+    for (const [nm, ft] of path.slice(1, -1)) {
+      const near = f.corners.some(
+        (c) => Math.abs(c[0] - nm) < 0.2 && Math.abs(c[1] - ft) < 30,
+      );
+      const next = f.corners.findIndex((c) => c[0] > nm);
+      const from = next > 0 ? f.corners[next - 1][1] : ft;
+      const goesOn = next > 0 && (ft - from) * (f.corners[next][1] - ft) > 0;
+      assert.ok(near || goesOn, what + ": " + [nm, ft]);
+      turns++;
+    }
+  }
+  assert.ok(turns > 50, String(turns));
+});
+
 test("legsOf: the figures of the planner's design, as rounded there", () => {
   const whole = (v) => Math.floor(v + 0.5);
   const tenth = (v) => Math.round(v * 10) / 10;
