@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 )
@@ -498,6 +499,65 @@ func TestAdoptOnGround(t *testing.T) {
 		// a later route starts.
 		if src.choose(tc.f, true) != (tc.onto != 0) || src.chosen != cmp.Or(tc.onto, tc.want) {
 			t.Errorf("%s: route %d chosen next", tc.name, src.chosen+1)
+		}
+	}
+}
+
+// A flight by a route ends at its destination or, diverted, at its first
+// alternate: one picked is flown then, and the next that starts there is
+// served, as after a landing at the destination. Not at an alternate near
+// the route's start, where the aircraft gets to from elsewhere to fly it.
+func TestDiverted(t *testing.T) {
+	t.Parallel()
+
+	airportA, airportB := route.Point{Lat: 51, Lon: 12}, route.Point{Lat: 51.5, Lon: 12}
+	airportC, airportD := route.Point{Lat: 52, Lon: 12}, route.Point{Lat: 52.5, Lon: 12}
+
+	for _, tc := range []struct {
+		name       string
+		alternates []route.Point
+		at         route.Point
+		// ends is whether the route the pilot picked, A to B, may end where
+		// the aircraft is, and want the one of it, C to D and A to C served
+		// after the landing there.
+		ends bool
+		want int
+	}{
+		{name: "at the alternate", alternates: []route.Point{airportC}, at: airportC, ends: true, want: 1},
+		{
+			name: "near the alternate", alternates: []route.Point{airportC}, at: north(airportC, 4.9),
+			ends: true, want: 1,
+		},
+		{name: "farther from it", alternates: []route.Point{airportC}, at: north(airportC, 5.1)},
+		{name: "without one", at: airportC},
+		{name: "at the destination", alternates: []route.Point{airportC}, at: airportB, ends: true},
+		{name: "at the second alternate", alternates: []route.Point{airportD, airportC}, at: airportC},
+		{name: "back home, the alternate", alternates: []route.Point{north(airportA, 4)}, at: airportA},
+	} {
+		routes := slices.Concat(routesVia(airportA, airportB), routesVia(airportC, airportD),
+			routesVia(airportA, airportC))
+		for _, p := range tc.alternates {
+			routes[0].plan.Alternates = append(routes[0].plan.Alternates,
+				flightplan.Point{Lat: p.Lat, Lon: p.Lon})
+		}
+
+		src := &source{routes: routes}
+		src.pick(0)
+		src.chosenAt = src.chosenAt.Add(-time.Hour)
+
+		f := position.Flight{
+			Sample: position.Sample{Lat: tc.at.Lat, Lon: tc.at.Lon, OnGround: true},
+			Live:   true, Placed: true, AirborneAt: time.Now(), Stopped: stopFor,
+		}
+
+		if got := atEnd(routes[0], f.Sample); got != tc.ends {
+			t.Errorf("%s: at the end %v, want %v", tc.name, got, tc.ends)
+		}
+
+		src.choose(f, true)
+
+		if src.chosen != tc.want || src.picked == tc.ends {
+			t.Errorf("%s: route %d, picked %v", tc.name, src.chosen+1, src.picked)
 		}
 	}
 }

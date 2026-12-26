@@ -195,11 +195,11 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   plans, in red with `No usable fuel left there`; and below that the
   route's alternate, how far on it is from there and the fuel left if you
   climb again and fly on to it, in amber and red alike. Divert to it on the
-  last leg, and a few miles on it says how far it is from you, e.g.
-  `12 NM to go`, and the fuel left there straight from where you are; above
-  it stays what would be left if you turned back to the destination. After
-  the landing, [the flight summed up](#the-flight-summed-up) instead and
-  the next route.
+  last leg, and a few miles on it is the next point, straight from where
+  you are, until you turn back to the destination or to a point of its
+  approach; the line of the destination stays, with what would be left if
+  you did. The pilot log below stays the route's. After the landing,
+  [the flight summed up](#the-flight-summed-up) instead and the next route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs, and
   whether MSFS's unlimited fuel is on. The arrows below the wind show how
@@ -212,6 +212,13 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
   and [the block times](#the-block-times).
+
+<img src="images/efb/diverted-936.png" width="420"
+alt="The page Flight on a diversion: the next point is the alternate EDFZ,
+5.2 NM and 3:12 min to go, heading 256 degrees; below it the destination
+EDFE, 14 NM back, and Alternate EDFZ, 15:37Z, 110.6 L left there">
+
+On the way to the alternate.
 
 <img src="images/efb/landed-936.png" width="420"
 alt="The page Flight after the landing: Landed at EDFE, 15:34Z; a table
@@ -392,8 +399,8 @@ more a table with the touchdown, its place, speed and wind of each, the
 latest 8.
 With MSFS's unlimited fuel there is neither fuel used nor a cruise.
 
-**Next** is a card below, once you landed where the next route starts, not
-elsewhere than planned, and the page has it: of a file of
+**Next** is a card below, once you landed where the next route starts, at
+the destination or the alternate, and the page has it: of a file of
 [several routes](routes.md#routes-with-several-landings) 20 seconds after
 the landing, else once you saved it. It says how far and long the route
 is, the fuel planned beside what is left on board, and what to do for it,

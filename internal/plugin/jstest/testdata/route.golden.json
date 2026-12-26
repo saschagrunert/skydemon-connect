@@ -90,7 +90,8 @@
     "code": "EDLN",
     "lat": 51.2303,
     "lon": 6.5044,
-    "levelFt": 3500
+    "levelFt": 3500,
+    "flightLevel": true
   },
   "alternates": ["EDLN", "EDDL"],
   "noAirfield": "MSFS has no airfield at the destination, the nearest is EDLN, 4.2 NM",

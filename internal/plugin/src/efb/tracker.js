@@ -55,17 +55,25 @@
    */
 
   /**
+   * The way straight to the alternate on a diversion: how far it is, how
+   * long, in seconds, and when the aircraft is there, null as in Ahead, the
+   * heading to steer, null as in Live, and the track.
+   * @typedef {{ nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean } }} StraightTo
+   */
+
+  /**
    * What the page shows of the flight as it goes, see Tracker.tick. low
    * is what it warns of the fuel left at the destination, see lookAtFuel.
    * metar is the nearest METAR, which Sender.tick adds, see
    * SimWeather.nearest, null or none for none, metarThere the one nearest
    * the destination on the way in, see Sender.metarThere, alternate, until
    * the landing, the fuel left at the route's alternate, flown to on from
-   * the destination, or, on a diversion, straight from the aircraft, nm away,
-   * see burnTo and diverts, null as in at, and low of it, fis, the FIS
-   * where the aircraft flies, see FlightFis, and tanks, to change them, ""
-   * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, nm?: number } | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
+   * the destination, or, on a diversion, straight from the aircraft, see
+   * burnTo and diverts, null as in at, low of it, and to, on a diversion
+   * alone, the way there, see StraightTo, fis, the FIS where the aircraft
+   * flies, see FlightFis, and tanks, to change them, "" where not, see
+   * TankWatch.
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**
@@ -133,13 +141,12 @@
       // as flow.
       /** @type {number} */
       this.climb = 0;
-      // gs is the ground speed smoothed as flow, and pace the one the time
-      // to go to the next point, at pacedTo, is by, in knots: see paceTo.
+      // gs is the ground speed smoothed as flow, and paced the one, kt, the
+      // time to go to the next point, at to, is by, in knots: see paceTo.
       /** @type {number} */
       this.gs = 0;
-      /** @type {number} */
-      this.pace = 0;
-      this.pacedTo = "";
+      /** @type {{ to: string, kt: number }} */
+      this.paced = { to: "", kt: 0 };
       // asCruise is the fuel left at the destination, in gallons, were all
       // the way cruise, and asNow were it flown as the aircraft flies now:
       // see ahead and lookAtFuel.
@@ -278,8 +285,9 @@
       this.alternateLeft = { low: "", worse: 0 };
       // diversion: on, whether the aircraft diverts, between which two, ends,
       // and least, the least the way to the one it is taken to fly to was
-      // longer by than that to the other, in NM: see diverts.
-      this.diversion = { ends: "", on: false, least: Infinity };
+      // longer by than that to the other, in NM: see diverts; paced is that
+      // of the way to the alternate, see paceTo.
+      this.diversion = noDiversion("");
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
       // gpsSeen the next one the leg flown was last looked at by, null
@@ -435,21 +443,25 @@
         live.low = worst(look(this.endFuel, endFuel), look(this.endLeft, left));
         const last = route.points.length - 1;
         const end = route.points[last];
-        const landed = onGround && t.landing !== null;
-        const alternate = landed ? null : alternatePoint(on);
+        const alternate = alternatePoint(on);
         // Not on a SID, which may lead away from the only leg; started anew
         // off the route, the leg flown isn't known.
         const looks = this.reached
           ? this.legIndex === last
           : this.passed[0] === null;
         if (!looks) {
-          this.diversion.ends = "";
+          this.diversion = noDiversion("");
         }
-        const nm =
-          alternate && there && looks
-            ? this.diverts(ac, end, alternate)
+        const here =
+          alternate &&
+          there &&
+          looks &&
+          this.diverts(ac, end, alternate, on.points[leg])
+            ? ac
             : undefined;
-        const here = nm !== undefined ? ac : undefined;
+        // Landed at the alternate, it stays the next point, as a destination
+        // does, until the flight is summed up.
+        const landed = onGround && t.landing !== null && !here;
         const fuel =
           alternate && left !== null
             ? (here ? fob : left) - this.burnTo(on, alternate, ends, here)
@@ -463,7 +475,13 @@
           look(this.alternateFuel, alternateFuel),
           look(this.alternateLeft, fuel),
         );
-        live.alternate = alternate && there ? { fuel, low, nm } : null;
+        live.alternate = null;
+        if (alternate && there && !landed) {
+          live.alternate = { fuel, low };
+          if (here) {
+            live.alternate.to = this.straightTo(on, alternate, ends, ac, live);
+          }
+        }
         // The destination's ATA is the landing near it on the last leg,
         // which the leg flown never moves past, also as the aircraft lands
         // elsewhere: on this route, not one of the route before, e.g. at
@@ -1180,51 +1198,67 @@
     }
 
     /**
-     * How far the alternate is, in NM, while the aircraft at ac diverts to it
-     * from end, the destination, else undefined: once the way to it, less that
-     * to end, fell by DIVERTED_NM, until it rose as much. On the way straight
-     * to end it never falls, and too little in a circuit or a go-around. In a
-     * hold, on a long downwind or around weather towards the alternate it may,
-     * so the destination's fuel is told and warned of all the same.
+     * Whether the aircraft at ac diverts to the alternate from end, the
+     * destination: once the way to it, less that to end, fell by DIVERTED_NM,
+     * until it rose as much, or the aircraft flies to end, or to next, the
+     * next point of the pilot log, e.g. an approach's on the alternate's side:
+     * tracks towards it, nearer to it than to the alternate, where a circuit
+     * may lead that way too. On the way straight to end it never falls, and
+     * too little in a circuit or a go-around. In a hold, on a long downwind
+     * or around weather towards the alternate it may, so the destination's
+     * fuel is told and warned of all the same. next may be the alternate, put
+     * into the avionics' flight plan, which may have it a little nearer than
+     * SkyDemon: that isn't on the way to end.
      * @param {{ lat: number, lon: number }} ac
      * @param {ServerPoint} end
      * @param {ServerPoint} alternate
+     * @param {ServerPoint} next
      */
-    diverts(ac, end, alternate) {
+    diverts(ac, end, alternate, next) {
       const ends = [end.lat, end.lon, alternate.lat, alternate.lon].join();
       if (ends !== this.diversion.ends) {
-        this.diversion = { ends, on: false, least: Infinity };
+        this.diversion = noDiversion(ends);
       }
       const d = this.diversion;
       const { nm } = rhumbLine(ac, alternate);
-      const nearer = (rhumbLine(ac, end).nm - nm) * (d.on ? -1 : 1);
+      const less = rhumbLine(ac, end).nm - nm;
+      const track = this.trackOf(ac);
+      const flownTo = [end, next].some((point) => {
+        const to = rhumbLine(ac, point);
+        return (
+          to.nm < nm &&
+          degreesApart(to.track, track) <= TRACK_DEG &&
+          distanceM(point.lat, point.lon, alternate.lat, alternate.lon) >
+            AERODROME_MATCH_M
+        );
+      });
+      if (flownTo) {
+        d.on = false;
+        d.least = less;
+        return false;
+      }
+      const nearer = less * (d.on ? -1 : 1);
       d.least = Math.min(d.least, nearer);
       if (nearer >= d.least + DIVERTED_NM) {
         d.on = !d.on;
         d.least = -nearer;
       }
-      return d.on ? nm : undefined;
+      return d.on;
     }
 
     /**
-     * The fuel burnt on from route's destination to its alternate, in
-     * gallons, in the wind now: with fields, the elevations of its ends, in
-     * the climb to its altitude and the descent, see wayOn, and in the cruise
-     * as last flown level or as planned there, whichever takes more, without
-     * both as the aircraft flies now. By the fuel flow of the way down to the
-     * destination, or of a slow level flight before it, more would seem to be
-     * left there just as the pilot decides whether to divert. On a diversion,
-     * see diverts, it is from ac, where the aircraft is, instead, with fields
+     * The way on from route's destination to its alternate, nm on a true
+     * track, over its ground speeds, see speedsOn, and way, what of it is
+     * cruise, see wayOn: with fields, the elevations of the route's ends,
+     * with the climb to its altitude and the descent. On a diversion, see
+     * diverts, it is from ac, where the aircraft is, instead, with fields
      * from its altitude now.
      * @param {ServerRoute} route
      * @param {ServerPoint} alternate
      * @param {Fields} [fields]
      * @param {{ lat: number, lon: number }} [ac]
      */
-    burnTo(route, alternate, fields, ac) {
-      if (this.unlimited) {
-        return 0;
-      }
+    wayTo(route, alternate, fields, ac) {
       const end = route.points[route.points.length - 1];
       const { nm, track } = rhumbLine(ac || end, alternate);
       const over = this.speedsOn(track);
@@ -1234,7 +1268,64 @@
       const levelFt = fromFt === undefined ? planFt : this.heldAt(ft, planFt);
       const way = fields
         ? wayOn(route.performance, { nm, levelFt, over }, fields.toFt, fromFt)
-        : { nm, levelFt, fuel: 0 };
+        : { nm, levelFt, sec: 0, fuel: 0 };
+      return { nm, track, over, way };
+    }
+
+    /**
+     * The way straight from ac, where the aircraft of live is, to the
+     * alternate of route, on a diversion, see StraightTo: its cruise is by
+     * the pace of any next point, see paceTo, but the more the aircraft
+     * climbs, the more by the cruise planned there, see lookAtCruise.
+     * @param {ServerRoute} route
+     * @param {ServerPoint} alternate
+     * @param {Fields} fields
+     * @param {{ lat: number, lon: number }} ac
+     * @param {Live} live
+     * @returns {StraightTo}
+     */
+    straightTo(route, alternate, fields, ac, live) {
+      const { nm, track, over, way } = this.wayTo(route, alternate, fields, ac);
+      let kt = this.paceTo(alternate, { nm, track }, this.diversion.paced);
+      if (way.sec > 0) {
+        const planned = this.plannedCruise(route, way.levelFt);
+        kt += this.up * (over(planned.tas * this.fast) - kt);
+      }
+      const ete =
+        live.gs >= MIN_LIVE_KT ? (way.nm / kt) * 3600 + way.sec : null;
+      const zulu = this.read("E:ZULU TIME", "seconds");
+      return {
+        nm,
+        ete,
+        eta: ete === null ? null : (zulu + ete) % SECONDS_PER_DAY,
+        heading: headingFor(
+          track,
+          live.wind,
+          this.read("AIRSPEED TRUE", "knots"),
+          ac,
+        ),
+        track: magnetic(track, ac.lat, ac.lon),
+      };
+    }
+
+    /**
+     * The fuel burnt on from route's destination to its alternate, in
+     * gallons, in the wind now, see wayTo: in its climb and descent, and in
+     * the cruise as last flown level or as planned there, whichever takes
+     * more, without both as the aircraft flies now. By the fuel flow of the
+     * way down to the destination, or of a slow level flight before it, more
+     * would seem to be left there just as the pilot decides whether to
+     * divert.
+     * @param {ServerRoute} route
+     * @param {ServerPoint} alternate
+     * @param {Fields} [fields]
+     * @param {{ lat: number, lon: number }} [ac]
+     */
+    burnTo(route, alternate, fields, ac) {
+      if (this.unlimited) {
+        return 0;
+      }
+      const { over, way } = this.wayTo(route, alternate, fields, ac);
       const burnt = (/** @type {{ tas: number, flow: number }} */ by) =>
         (by.flow * way.nm) / over(by.tas);
       const planned = this.plannedCruise(route, way.levelFt);
@@ -1290,22 +1381,23 @@
      * would take minutes.
      * @param {{ lat: number, lon: number }} point
      * @param {{ nm: number, track: number }} leg
+     * @param {{ to: string, kt: number }} was what keeps it between ticks
      */
-    paceTo(point, { nm, track }) {
+    paceTo(point, { nm, track }, was) {
       const gs = this.onLeg(track);
       const to = point.lat + "," + point.lon;
-      if (to !== this.pacedTo) {
-        this.pacedTo = to;
-        this.pace = speedOver(this.air, track) || gs;
+      if (to !== was.to) {
+        was.to = to;
+        was.kt = speedOver(this.air, track) || gs;
       }
-      const off = gs - this.pace;
-      if (Math.abs(off) > PACE_OFF * this.pace) {
-        this.pace = gs;
+      const off = gs - was.kt;
+      if (Math.abs(off) > PACE_OFF * was.kt) {
+        was.kt = gs;
       } else {
-        const sec = (nm / this.pace) * 3600;
-        this.pace += Math.min(1, PACE_S / sec) * off;
+        const sec = (nm / was.kt) * 3600;
+        was.kt += Math.min(1, PACE_S / sec) * off;
       }
-      return this.pace;
+      return was.kt;
     }
 
     /**
@@ -1377,7 +1469,7 @@
         let kt;
         let { flow } = this;
         if (j === 0) {
-          kt = this.paceTo(leg.point, leg);
+          kt = this.paceTo(leg.point, leg, this.paced);
         } else {
           const levelFt = leg.point.levelFt || 0;
           const cruise = this.cruiseTo(this.plannedCruise(route, levelFt));
@@ -1463,6 +1555,11 @@
         };
       });
     }
+  }
+
+  /** Nothing seen yet of a diversion between ends, see Tracker.diverts. */
+  function noDiversion(ends) {
+    return { ends, on: false, least: Infinity, paced: { to: "", kt: 0 } };
   }
 
   /**

@@ -168,7 +168,8 @@
   }
 
   /**
-   * Whether the aircraft is within NEAR_START_M of a route's end.
+   * Whether the aircraft is within NEAR_START_M of a route's destination:
+   * of one flown see flownToEnd.
    * @param {ServerRoute} route
    */
   function nearEnd(route) {
@@ -178,12 +179,40 @@
   }
 
   /**
+   * Where a flight by route may end: its destination and, diverted, its
+   * alternate, see ServerRoute.alternate. Not one within NEAR_START_M of its
+   * start, e.g. home again: any flight by it was there.
+   * @param {ServerRoute} route
+   */
+  function endsOf(route) {
+    const { points, alternate } = route;
+    const [start, end] = [points[0], points[points.length - 1]];
+    return alternate &&
+      distanceM(start.lat, start.lon, alternate.lat, alternate.lon) >
+        NEAR_START_M
+      ? [end, alternate]
+      : [end];
+  }
+
+  /**
+   * Whether the aircraft is where the flight by route, flown, may end, see
+   * endsOf, within NEAR_START_M.
+   * @param {ServerRoute} route
+   */
+  function flownToEnd(route) {
+    const at = planePosition();
+    return endsOf(route).some(
+      (p) => distanceM(at.lat, at.lon, p.lat, p.lon) <= NEAR_START_M,
+    );
+  }
+
+  /**
    * Whether route is the next one after flown: another that starts within
-   * NEAR_START_M of where flown ends. Not once the aircraft took off there,
-   * last of takeoffs, the flight's, see Blocks.takeoffs, also of a touch
-   * and go: flown is over then, and in circuits any route from there may
-   * replace it. Without a takeoff, e.g. in a flight that starts in the air,
-   * where flown starts counts as it.
+   * NEAR_START_M of where flown may end, see endsOf. Not once the aircraft
+   * took off there, last of takeoffs, the flight's, see Blocks.takeoffs,
+   * also of a touch and go: flown is over then, and in circuits any route
+   * from there may replace it. Without a takeoff, e.g. in a flight that
+   * starts in the air, where flown starts counts as it.
    * @param {ServerRoute} flown
    * @param {ServerRoute} route
    * @param {{ lat: number, lon: number }[]} takeoffs
@@ -192,9 +221,11 @@
     const near = (p, q) =>
       distanceM(p.lat, p.lon, q.lat, q.lon) <= NEAR_START_M;
     const start = route.points[0];
-    const end = flown.points[flown.points.length - 1];
     const off = takeoffs[takeoffs.length - 1] || flown.points[0];
-    return route.id !== flown.id && near(end, start) && !near(off, end);
+    return (
+      route.id !== flown.id &&
+      endsOf(flown).some((end) => near(end, start) && !near(off, end))
+    );
   }
 
   /**

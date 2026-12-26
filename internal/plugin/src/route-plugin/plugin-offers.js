@@ -579,7 +579,7 @@
         !from &&
         this.setup.turnedAt > 0 &&
         this.setup.legRoute === route.id &&
-        nearEnd(route);
+        flownToEnd(route);
       message(
         flown
           ? this.nameOf(route) + " flown. Next: save a route in SkyDemon"

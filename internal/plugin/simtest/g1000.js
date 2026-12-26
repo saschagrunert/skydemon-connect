@@ -723,8 +723,8 @@ function g1000(world) {
       return plan.inAir;
     },
     deletePlan: plan.clear,
-    addWaypoint: () => {
-      plan.fms.insertWaypoint(1, { icao: "WED    PILOT" });
+    addWaypoint: (icao = "WED    PILOT") => {
+      plan.fms.insertWaypoint(1, { icao });
     },
     question: dialog.question,
     answer: dialog.answer,

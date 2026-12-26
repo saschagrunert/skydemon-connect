@@ -143,7 +143,10 @@ func (s *Server) alternateOf(r *loaded, airports []position.Airport) *route.Alte
 		code = airportAt(alt, airports)
 	}
 
-	return &route.Alternate{Code: code, Lat: alt.Lat, Lon: alt.Lon, LevelFt: alt.LevelFt}
+	return &route.Alternate{
+		Code: code, Lat: alt.Lat, Lon: alt.Lon,
+		LevelFt: alt.LevelFt, FlightLevel: alt.FlightLevel,
+	}
 }
 
 // formRouteOf is formRoute's route as the forms take it, named for the

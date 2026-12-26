@@ -431,7 +431,7 @@
    * past } is a landing, with its rate of descent and speed, past metres on
    * from there as the sim notes it, off again but for the last; then it
    * taxies in for two minutes and stops, the engine running, unless a last
-   * leg is { off: true }.
+   * leg is { off: true }; with { air: true } it ends in the air.
    */
   function wholeFlightSteps(get, legs) {
     const steps = [];
@@ -471,7 +471,7 @@
         more,
       );
     seconds(420, 2.5, {});
-    for (const leg of legs.filter((l) => !l.off)) {
+    for (const leg of legs.filter((l) => !l.off && !l.air)) {
       if (leg.fpm) {
         const kias = { "AIRSPEED INDICATED": leg.kias };
         second(3, Object.assign({ "PLANE ALT ABOVE GROUND": 8 }, kias));
@@ -517,9 +517,13 @@
         });
       }
     }
+    const last = legs[legs.length - 1];
+    if (last.air) {
+      return steps;
+    }
     seconds(130, 2.5, down(8));
     seconds(10, 2.5, down(0));
-    if (legs[legs.length - 1].off) {
+    if (last.off) {
       seconds(10, 0, { "ENG COMBUSTION:1": 0, "BRAKE PARKING POSITION": 1 });
     }
     return steps;
@@ -828,6 +832,36 @@
         live.metarThere = sender.metarThere(to, live);
         get("favourRunway")(live, to, d);
         sender.live.set(live);
+      },
+    },
+    // The same flight on the last leg, on the way to the alternate: that
+    // is the next point.
+    diverted: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, get, values } = app;
+        await sentAtStart(app);
+        values["BRAKE PARKING POSITION"] = 0;
+        values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
+        const turned = beside(NOVEMBER, EDFE, 0.4, 0, 0);
+        const near = beside(turned, ROUTE.alternate, 0.7, 0, 0);
+        track(
+          app,
+          TAXI_OUT.concat(
+            wholeFlightSteps(get, [
+              { to: ECHO, altFt: 2500, head: 4 },
+              { to: SGB, altFt: 4500, head: 14 },
+              { to: NOVEMBER, altFt: 3500, head: 11 },
+              { to: turned, altFt: 3500, head: 4 },
+              { to: near, altFt: 3500, head: 14 },
+              { air: true },
+            ]),
+          ),
+        );
+        sender.seen = { flew: true, at: null };
+        sender.showCanLoad();
+        sender.refreshPage();
       },
     },
     // The same flight, with an approach with a hold loaded in the G1000,

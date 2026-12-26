@@ -387,6 +387,7 @@ function flown(route, goal, change) {
       tick();
     }
     const end = live.at[live.at.length - 1];
+    const { to: straight = null } = live.alternate || {};
     said.push({
       min: (s + end.ete) / 60,
       left: end.fuel * L,
@@ -396,7 +397,8 @@ function flown(route, goal, change) {
       asNow: tracker.asNow * L,
       low: live.low,
       there: live.alternate ? live.alternate.low : "",
-      diverts: !!live.alternate && live.alternate.nm !== undefined,
+      diverts: !!straight,
+      minBeyond: straight ? (s + straight.ete) / 60 : NaN,
     });
     if (way.nm < 0.3) {
       leg++;
@@ -972,7 +974,7 @@ test("Tracker: the climb's fuel is the route's, in kg too, and none with unlimit
   assert.ok(unlimited[0].left > 99.9, String(unlimited[0].left));
 });
 
-test("Tracker: on a diversion the fuel left at the alternate is what is left there in the end, also climbing and descending, in the wind", () => {
+test("Tracker: on a diversion the fuel left at the alternate and the time there are what they are in the end, also climbing and descending, in the wind", () => {
   for (const wind of [
     [0, 0],
     [90, 25],
@@ -996,9 +998,11 @@ test("Tracker: on a diversion the fuel left at the alternate is what is left the
       const told = f.said.filter((s) => s.diverts);
       const what = [wind, levelFt, ft, onFt].join();
       assert.ok(told.length > 400, what + ": " + told.length);
-      for (const { beyond } of told) {
+      for (const { beyond, minBeyond } of told) {
         const off = beyond - f.left;
         assert.ok(Math.abs(off) < 0.8, what + ": " + off);
+        const late = minBeyond - f.min;
+        assert.ok(Math.abs(late) < 0.8, what + ": " + late + " min");
       }
     }
   }

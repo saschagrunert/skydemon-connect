@@ -120,12 +120,19 @@ func atStart(r *loaded, s position.Sample) bool {
 	return nearStart(position.DistanceM(s.Lat, s.Lon, start.Lat, start.Lon))
 }
 
-// atEnd reports whether the aircraft of s is within NearStartNM of r's
-// end.
+// atEnd reports whether the aircraft of s is within NearStartNM of where a
+// flight by r may end, as the scripts' endsOf has it: its destination or,
+// diverted, its alternate, but one near its start, where it is before the
+// flight and on the way from elsewhere.
 func atEnd(r *loaded, s position.Sample) bool {
-	end := r.Points[len(r.Points)-1]
+	near := func(lat, lon float64) bool {
+		return nearStart(position.DistanceM(s.Lat, s.Lon, lat, lon))
+	}
 
-	return nearStart(position.DistanceM(s.Lat, s.Lon, end.Lat, end.Lon))
+	start, end, alt := r.Points[0], r.Points[len(r.Points)-1], r.plan.Alternate()
+
+	return near(end.Lat, end.Lon) || alt != nil && near(alt.Lat, alt.Lon) &&
+		!nearStart(position.DistanceM(start.Lat, start.Lon, alt.Lat, alt.Lon))
 }
 
 // nearStart reports whether m metres from a route's start are at it,

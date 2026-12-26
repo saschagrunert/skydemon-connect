@@ -382,24 +382,25 @@
     " so the app can't set the cockpit: set it by hand";
 
   /**
-   * The line of a route's alternate, see alternateOf, as HTML: its name,
-   * how far on it is from the destination, as those above it are from the
-   * aircraft, or, on a diversion, how far to go, toGo, and, where known, the
-   * fuel left there, in the unit of route, in the colour of low where that is
-   * too little.
+   * The line of a route's alternate, see alternateOf, as HTML: its name, how
+   * far on it is from the destination, as those above it are from the
+   * aircraft, or, on a diversion, when the aircraft is there, by straight, as
+   * the next point has how far, see nextHtml, and, where known, the fuel left
+   * there, in the unit of route, in the colour of low where that is too
+   * little.
    * @param {{ name: string, nm: number }} to
    * @param {number | null} fuel
    * @param {ServerRoute} route
    * @param {LowFuel} low
-   * @param {number} [toGo]
+   * @param {StraightTo} [straight]
    */
-  function alternateHtml(to, fuel, route, low, toGo) {
-    const parts = [
-      "Alternate " + escapeHtml(to.name),
-      toGo === undefined
-        ? aheadText(to.nm) + " NM on"
-        : aheadText(toGo) + " NM to go",
-    ];
+  function alternateHtml(to, fuel, route, low, straight) {
+    const parts = ["Alternate " + escapeHtml(to.name)];
+    if (!straight) {
+      parts.push(aheadText(to.nm) + " NM on");
+    } else if (straight.eta !== null) {
+      parts.push(zuluText(straight.eta));
+    }
     if (fuel !== null) {
       const unit = fuelUnitText(shownUnit(route));
       parts.push(
@@ -882,14 +883,15 @@
   }
 
   /**
-   * The next point of the route d flown and the destination, as HTML, by
-   * live, the live log: the next one's name and the leg's altitude, as
-   * planned, how far it is, how long to it, and the heading to steer,
-   * without one, as before the takeoff, the leg's track; the destination,
-   * how far, when, and the fuel left there, with SkyDemon's plan, on the
-   * last leg without its name and distance again, and in words where that
-   * is too little, see Live.low; below it the alternate, see alternateHtml,
-   * until the landing. "" while live follows no leg of d's.
+   * The next point of the route d flown, on a diversion its alternate, see
+   * Tracker.diverts, and the destination, as HTML, by live, the live log: the
+   * next one's name and the leg's altitude, as planned, how far it is, how
+   * long to it, and the heading to steer, without one, as before the takeoff,
+   * the leg's track; the destination, how far, when, and the fuel left there,
+   * with SkyDemon's plan, as the next point without its name and distance
+   * again, and in words where that is too little, see Live.low; below it the
+   * alternate, see alternateHtml, until the landing. "" while live follows no
+   * leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
@@ -904,20 +906,32 @@
     if (!leg || !at) {
       return "";
     }
+    const alternate = live.alternate ? alternateOf(d) : null;
+    const straight = live.alternate ? live.alternate.to : undefined;
+    const diverted =
+      alternate && straight
+        ? Object.assign(
+            { to: alternate.name, toName: "" },
+            { levelFt: alternate.levelFt, flightLevel: alternate.flightLevel },
+            straight,
+          )
+        : null;
+    const next =
+      diverted || Object.assign({}, leg, at, { heading: live.heading });
     const big = (value, unit) =>
       '<div class="sdc-huge">' + value + "<span> " + unit + "</span></div>";
-    const figures = [big(aheadText(at.nm), "NM")];
-    if (at.ete !== null) {
-      const [value, unit] = toGoText(at.ete).split(" ");
+    const figures = [big(aheadText(next.nm), "NM")];
+    if (next.ete !== null) {
+      const [value, unit] = toGoText(next.ete).split(" ");
       figures.push(big(value, unit + " to go"));
     }
     // Neither to a point ATC vectors the aircraft to.
-    if (live.heading || (d.marks || [])[i] !== VECTORS_MARK) {
-      const steer = live.heading || leg.track;
+    if (next.heading || diverted || (d.marks || [])[i] !== VECTORS_MARK) {
+      const steer = next.heading || next.track;
       figures.push(
         big(
           String(steer.deg).padStart(3, "0") + (steer.mag ? "°M" : "°T"),
-          live.heading ? "HDG" : "TRK",
+          next.heading ? "HDG" : "TRK",
         ),
       );
     }
@@ -927,7 +941,7 @@
     const last = [];
     /** @type {LowFuel} */
     let low = "";
-    if (end && i < legs.length) {
+    if (end && (i < legs.length || diverted)) {
       last.push(
         '<span class="sdc-name">' + nameHtml(to.to) + "</span>",
         aheadText(end.nm) + " NM",
@@ -949,7 +963,6 @@
             : ""),
       );
     }
-    const alternate = live.alternate ? alternateOf(d) : null;
     // On a last leg below 30 kt, the alternate alone.
     const below =
       listHtml(last) +
@@ -966,22 +979,22 @@
               : null,
             d.route,
             live.alternate.low,
-            live.alternate.nm,
+            straight,
           )
         : "");
     return (
       '<div class="sdc-next"><div class="sdc-grow">' +
       '<span class="sdc-label">Next</span> <span class="sdc-to">' +
-      nameHtml(leg.to) +
+      nameHtml(next.to) +
       "</span>" +
-      (leg.toName && !sameName(leg.toName, leg.to)
-        ? ' <span class="sdc-label">' + nameHtml(leg.toName) + "</span>"
+      (next.toName && !sameName(next.toName, next.to)
+        ? ' <span class="sdc-label">' + nameHtml(next.toName) + "</span>"
         : "") +
       "</div>" +
-      (leg.levelFt > 0
+      (next.levelFt > 0
         ? '<div class="sdc-huge"><span>plan </span>' +
-          altText(leg.levelFt, leg.flightLevel) +
-          (leg.flightLevel ? "" : "<span> ft</span>") +
+          altText(next.levelFt, next.flightLevel) +
+          (next.flightLevel ? "" : "<span> ft</span>") +
           "</div>"
         : "") +
       '</div><div class="sdc-row">' +

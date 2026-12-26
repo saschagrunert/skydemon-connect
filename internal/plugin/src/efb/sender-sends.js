@@ -247,7 +247,7 @@
     noneText(route) {
       const name = this.nameOf(route);
       const flown = this.keptFlown;
-      if (flown && flown.id === route.id && nearEnd(route)) {
+      if (flown && flown.id === route.id && flownToEnd(route)) {
         return flownText(name);
       }
       const text = noRouteText(route, name, this.elsewhereFrom);

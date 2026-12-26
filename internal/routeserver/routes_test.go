@@ -2167,6 +2167,11 @@ func TestSimBriefAlternate(t *testing.T) {
 			alternateAt("EDXR", rothenburgLat, rothenburgLon),
 			[]string{"EDXR"},
 		},
+		{
+			"at a flight level", strings.Replace(imported, `"2500"`, `"FL95"`, 1),
+			atFL95(alternateAt("EDXR", rothenburgLat, rothenburgLon)),
+			[]string{"EDXR"},
+		},
 		{"where no airport is", alternateXML(vorLat, vorLon), alternateAt("", vorLat, vorLon), nil},
 		{"none", "", nil, nil},
 	} {
@@ -2210,6 +2215,13 @@ func alternateAt(code string, lat, lon float64) *route.Alternate {
 	return &route.Alternate{Code: code, Lat: lat, Lon: lon, LevelFt: 2500}
 }
 
+// atFL95 is a at FL95 instead.
+func atFL95(a *route.Alternate) *route.Alternate {
+	a.LevelFt, a.FlightLevel = 9500, true
+
+	return a
+}
+
 // sameAlternate reports whether got is want, as SkyDemon rounds where it is.
 func sameAlternate(got, want *route.Alternate) bool {
 	if got == nil || want == nil {
@@ -2217,6 +2229,7 @@ func sameAlternate(got, want *route.Alternate) bool {
 	}
 
 	return got.Code == want.Code && got.LevelFt == want.LevelFt &&
+		got.FlightLevel == want.FlightLevel &&
 		math.Abs(got.Lat-want.Lat) < 1e-5 && math.Abs(got.Lon-want.Lon) < 1e-5
 }
 

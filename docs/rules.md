@@ -68,16 +68,17 @@ Values several rules go by, or none below tells.
 <!-- shared/helpers.js, cockpit.js, blocks.js; feed/flight.go;
 efb/sender-routes.js, sender.js; route-plugin/plugin-offers.js -->
 
-| Word                 | Means                                                                                                                                                                                                                                                                                                                                    |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the newest route     | the route SkyDemonConnect hands out: of the file last saved in SkyDemon on this PC, the one [Routes with several landings](#routes-with-several-landings) picks                                                                                                                                                                          |
-| at the route's start | on the ground, slower than 30 kt, within 5 NM of the route's first point                                                                                                                                                                                                                                                                 |
-| flown                | off the ground at 30 kt or more, since the flight began or since the last turnaround                                                                                                                                                                                                                                                     |
-| a flight             | begins as MSFS starts one, also with **Restart flight**; MSFS's menus and loading end it; a pause doesn't, nor does MSFS 2024's Esc menu. New block times start too at engine starts after a stop, a new pilot log at the route's start; both at a hot turnaround. "Saved before the flight" always means before MSFS started the flight |
-| on blocks            | standing below 1 kt for 5 s after a landing                                                                                                                                                                                                                                                                                              |
-| a turnaround         | on blocks with every engine stopped. Of an aircraft whose engines were never seen running in the flight, e.g. an electric one or a glider: standing still 30 s with the parking brake set, or 5 min without                                                                                                                              |
-| a hot turnaround     | on blocks 2 min or more with an engine running, then a takeoff, which begins the next flight                                                                                                                                                                                                                                             |
-| moved                | on the ground, not flown since, more than 5 NM from where it was last decided which route counts, e.g. by slew or MSFS's airport selection                                                                                                                                                                                               |
+| Word                 | Means                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the newest route     | the route SkyDemonConnect hands out: of the file last saved in SkyDemon on this PC, the one [Routes with several landings](#routes-with-several-landings) picks                                                                                                                                                           |
+| at the route's start | on the ground, slower than 30 kt, within 5 NM of the route's first point                                                                                                                                                                                                                                                  |
+| at the route's end   | within 5 NM of its destination or, unless at its start, its first alternate                                                                                                                                                                                                                                               |
+| flown                | off the ground at 30 kt or more, since the flight began or the last turnaround                                                                                                                                                                                                                                            |
+| a flight             | begins as MSFS starts one, also with **Restart flight**; MSFS's menus and loading end it; a pause doesn't, nor does MSFS 2024's Esc menu. New block times start too at engine starts after a stop, a new pilot log at the route's start; both at a hot turnaround. "Saved before the flight" means before MSFS started it |
+| on blocks            | standing below 1 kt for 5 s after a landing                                                                                                                                                                                                                                                                               |
+| a turnaround         | on blocks with every engine stopped. With no engine seen running in the flight, e.g. of an electric aircraft or a glider: standing still 30 s with the parking brake set, or 5 min without                                                                                                                                |
+| a hot turnaround     | on blocks 2 min or more with an engine running, then a takeoff, which begins the next flight                                                                                                                                                                                                                              |
+| moved                | on the ground, not flown since, more than 5 NM from where it was last decided which route counts, e.g. by slew or MSFS's airport selection                                                                                                                                                                                |
 
 ## Which route counts
 
@@ -88,15 +89,15 @@ The route that counts for a flight is the one loaded, sent, set up and
 shown as its pilot log. The EFB app and the route plugins decide alike
 but for rule 4.2.
 
-1. As MSFS starts a flight on the ground, its first route doesn't count if
+1. As MSFS starts a flight on the ground, its first route counts unless
    it was saved before the flight and the aircraft, not flown yet, is
-   more than 5 NM from its first point. Otherwise it counts.
+   more than 5 NM from its first point.
 2. As MSFS starts a flight in the air, the newest route counts, but one
    saved before the flight isn't loaded or sent by itself.
 3. Any other route counts as it becomes the newest. In flight, while it
-   starts at the destination of the route flown, where you haven't taken
-   off yet, the pilot log stays with that one until you load or send the
-   newest, or land there.
+   starts [at the end](#words-used-on-this-page) of the one flown, where
+   you haven't taken off yet, the pilot log stays with that until you load
+   or send the newest, or land there.
 4. A route that doesn't count does from then on, also as others come and
    go, once:
    1. **Send to avionics** is tapped for it in the EFB app, or **Load in
@@ -108,10 +109,9 @@ but for rule 4.2.
    3. the aircraft is at its start before it has flown, also after a
       turnaround or a move;
    4. rule 5, 6 or 7 decides again, and it counts there.
-5. In a turnaround it is decided again, once, for the next flight: the
-   newest route counts only if the aircraft is within 5 NM of its first
-   point, whatever its age, or you loaded or sent it as in rule 4.1 since
-   the landing.
+5. In a turnaround it is decided again, once: the newest route counts
+   only within 5 NM of its first point, whatever its age, or if you
+   loaded or sent it as in rule 4.1 since the landing.
 6. At a hot turnaround it is decided again: the newest route counts only
    if its first point is within 5 NM of where the aircraft took off from
    the stand, not of a touch and go since, or it was saved after that
@@ -119,29 +119,29 @@ but for rule 4.2.
 7. After a move it is decided again where the aircraft stands, as in
    rule 5, but only what you loaded or sent since the move counts.
 8. Nothing is decided until SkyDemonConnect answers with the routes read
-   and MSFS has placed the aircraft.
+   and MSFS placed the aircraft.
 
 Where no route counts:
 
-9. Nothing is loaded, sent or set up for the newest route; the cockpit
-   set-up sets up the airport where the aircraft stands, by rule 23 of
+9. Nothing is loaded, sent or set up for the newest route; the airport
+   where the aircraft stands is set up, by rule 23 of
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
 10. The pilot log names the flight by the nearest airports MSFS has,
     those with a runway first, within 5 NM of where the aircraft stood as
     this was decided (at a hot turnaround, the stand's) and, once landed,
     of the touchdown, `no airport` for none, with the
     [block times](#the-block-times) only.
-11. The fuel and payload are the aircraft's own, in US gallons; there is
-    no **Load fuel and payload** and no check
+11. The fuel and payload are the aircraft's own, in US gallons,
+    without **Load fuel and payload** or the check
     [before takeoff](#before-takeoff).
 12. [METARs](#traffic-and-gdl90) go to SkyDemon only for the airports
-    near the aircraft; there are no [arrival presets](#arrival-presets).
+    near the aircraft, without [arrival presets](#arrival-presets).
 13. After a turnaround, the route just flown, also one made in flight,
     stays shown with its pilot log, fuel and payload until the next
     takeoff or another newest route; then the log names the flight by the
     stand's airport. One never loaded or sent, from an airfield where you
     didn't take off, wasn't flown if you flew there with another loaded.
-14. On the ground, not flown yet, within 5 NM of the newest route's end,
+14. On the ground, not flown yet, within 5 NM of the newest's destination,
     not its start, the EFB app says so, amber where it counts and was
     saved during the flight; not of one flown there, picked, loaded or
     sent, nor if another from there, not flown, counted before.
@@ -451,7 +451,7 @@ Guide: [The EFB app](efb.md).
    run as administrator, as any link. A port in use is tried again every
    30 seconds.
 8. **Open the EFB page when MSFS starts** opens it once each run of MSFS,
-   unless one is open already or MSFS started over 5 minutes before.
+   unless one is open or MSFS started over 5 minutes before.
 9. Where that window shows it alone, it closes with MSFS, but not once
    SkyDemonConnect quit.
 10. There alone it has a pin, but not once loaded anew in full screen
@@ -514,8 +514,9 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    minutes more. Likewise the first alternate, as shown or in cruise;
    the way there has the climb to its level, the descent and the cruise
    held or planned, whichever burns more; on **Plan** as planned.
-   Diverted there, it counts from you: on the last leg, once the way to
-   it, less that to the destination, fell by 7 NM, until it rose as much.
+   It is **Next** on the last leg once the way there, less the
+   destination's, fell by 7 NM, until it rose as much or you track to a
+   nearer destination or approach point.
    Change tanks: of the two largest, alike, of one engine, no DA40 NG's
    or TDI's, the one that fell alone for a minute holds 30 minutes'
    average burn less.
@@ -602,9 +603,9 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    with what to type into SkyDemon from 3 % off in speed or 5 % in burn,
    unless tanks and fuel flow differ by over 10 %. Unlimited fuel leaves
    out the fuel used and the cruise.
-6. **Next** is the route the page has, once it starts within 5 NM and
-   isn't the one flown, never after landing elsewhere: of a file, by
-   [rule 4](#routes-with-several-landings).
+6. **Next** is the route the page has, once you landed at the
+   [end](#words-used-on-this-page) of the one flown, within 5 NM of its
+   start: of a file, by [rule 4](#routes-with-several-landings).
 7. The cruise is kept by the aircraft's name in the sim, of the 50
    measured last, 8 altitudes each at most, newer, then longer ones
    first.
@@ -1046,9 +1047,9 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
    with another destination presets that one.
 3. The one that sets up the cockpit presets them, for the route
    SkyDemonConnect serves, also where the avionics kept their own, e.g.
-   after **KEEP**, but for one you picked, or that starts at the
-   destination of the one flown, only once loaded or sent, until then for
-   the route before.
+   after **KEEP**, but for one you picked, or that starts at the end
+   of the one flown, only once loaded or sent, until then for the route
+   before.
 4. COM1's standby goes to the first of the Approach, the Tower, rules 5 to
    7 of [COM radios](#com-radios), MSFS's FIS and openAIP's; of a VFR
    route to a field with neither Tower nor Ground, rules 5 to 7 go first.
