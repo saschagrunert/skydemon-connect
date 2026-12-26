@@ -1693,6 +1693,18 @@ func TestParseRoutes(t *testing.T) {
 	}
 }
 
+// The routes of a file share their aircraft, whole.
+func TestParseRoutesPlane(t *testing.T) {
+	t.Parallel()
+
+	routes := parseRoutesFile(t, "Kamenz - Rothenburg.flightplan")
+	for i, r := range routes {
+		if r.Plane == nil || r.Plane.Registration != "D-EXXX" || r.Plane != routes[0].Plane {
+			t.Errorf("route %d: aircraft %+v", i+1, r.Plane)
+		}
+	}
+}
+
 // A file of one route is one route, of one.
 func TestParseRoutesOne(t *testing.T) {
 	t.Parallel()

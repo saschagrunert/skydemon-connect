@@ -1,0 +1,868 @@
+{
+  "enters": {
+    "balance": {
+      "state": "outside",
+      "tone": "bad",
+      "where": "At takeoff",
+      "says": "15 mm too far forward",
+      "brief": ["Outside", "15 mm too far forward"],
+      "note": "Change people, baggage or fuel in SkyDemon, then save the route again. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "balance 15 mm too far forward at takeoff",
+      "limit": "forward",
+      "topKg": 1655,
+      "cut": true,
+      "outline": [
+        [1943.3, 1424.9],
+        [2060, 1655],
+        [2200, 1655],
+        [2200, 1424.9]
+      ],
+      "edge": [
+        [1943.3, 1424.9],
+        [2060, 1655]
+      ],
+      "ruler": [
+        [2041.6, 1650],
+        [2057.5, 1650]
+      ],
+      "way": [
+        {
+          "past": true,
+          "at": [
+            [2041.6, 1650],
+            [2041.9, 1646.6],
+            [2042.2, 1643.3],
+            [2042.4, 1639.9],
+            [2042.7, 1636.6],
+            [2043, 1633.2],
+            [2043.3, 1629.9],
+            [2043.6, 1626.5],
+            [2043.9, 1623.2]
+          ]
+        },
+        {
+          "past": false,
+          "at": [
+            [2043.9, 1623.2],
+            [2045.2, 1607.8],
+            [2046.5, 1592.4],
+            [2047.9, 1577],
+            [2049.3, 1561.6],
+            [2050.8, 1546.2],
+            [2052.2, 1530.8],
+            [2053.7, 1515.4],
+            [2055.3, 1500]
+          ]
+        }
+      ],
+      "rest": [
+        [2055.3, 1500],
+        [2055.8, 1495],
+        [2056.3, 1490],
+        [2056.8, 1485],
+        [2057.3, 1480],
+        [2057.8, 1475],
+        [2058.3, 1470],
+        [2058.9, 1465],
+        [2059.4, 1460]
+      ],
+      "takeoff": {
+        "mm": 2042,
+        "kg": 1650,
+        "limits": [2057, 2200],
+        "out": true,
+        "outMm": true,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 2055,
+        "kg": 1500,
+        "limits": [1981, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 2059,
+        "kg": 1460,
+        "limits": [1961, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "heavy": {
+    "balance": {
+      "state": "outside",
+      "tone": "bad",
+      "where": "From takeoff on",
+      "says": "40 kg too heavy",
+      "brief": ["Outside", "40 kg too heavy"],
+      "note": "Change people, baggage or fuel in SkyDemon, then save the route again. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "balance 40 kg too heavy from takeoff on",
+      "limit": "heavy",
+      "topKg": 1111,
+      "cut": true,
+      "outline": [
+        [966.1, 1041.4],
+        [1000, 1111],
+        [1200, 1111],
+        [1200, 1041.4]
+      ],
+      "edge": [
+        [1000, 1111],
+        [1200, 1111]
+      ],
+      "ruler": [
+        [1096.5, 1150.6],
+        [1096.5, 1111]
+      ],
+      "way": [
+        {
+          "past": true,
+          "at": [
+            [1096.5, 1150.6],
+            [1096.3, 1148.6],
+            [1096.1, 1146.6],
+            [1095.8, 1144.6],
+            [1095.6, 1142.6],
+            [1095.4, 1140.7],
+            [1095.2, 1138.7],
+            [1095, 1136.7],
+            [1094.8, 1134.7]
+          ]
+        }
+      ],
+      "rest": [
+        [1094.8, 1134.7],
+        [1093.6, 1124.4],
+        [1092.5, 1114],
+        [1091.3, 1103.7],
+        [1090.1, 1093.4],
+        [1088.8, 1083],
+        [1087.6, 1072.7],
+        [1086.3, 1062.3],
+        [1085, 1052]
+      ],
+      "takeoff": {
+        "mm": 1096,
+        "kg": 1151,
+        "limits": [1000, 1200],
+        "out": true,
+        "outMm": false,
+        "outKg": true
+      },
+      "landing": {
+        "mm": 1095,
+        "kg": 1135,
+        "limits": [1000, 1200],
+        "out": true,
+        "outMm": false,
+        "outKg": true
+      },
+      "noFuel": {
+        "mm": 1085,
+        "kg": 1052,
+        "limits": [971, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "inside": {
+    "balance": {
+      "state": "inside",
+      "tone": "ok",
+      "where": "Forward limit",
+      "says": "57 mm inside",
+      "brief": ["Inside", "by 57 mm"],
+      "note": "Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "",
+      "limit": "forward",
+      "topKg": 1111,
+      "cut": true,
+      "outline": [
+        [901.2, 908],
+        [1000, 1111],
+        [1200, 1111],
+        [1200, 908]
+      ],
+      "edge": [
+        [901.2, 908],
+        [1000, 1111]
+      ],
+      "ruler": [
+        [1021, 1037.6],
+        [964.3, 1037.6]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [1021, 1037.6],
+            [1020.6, 1035.6],
+            [1020.3, 1033.6],
+            [1019.9, 1031.6],
+            [1019.5, 1029.6],
+            [1019.1, 1027.7],
+            [1018.7, 1025.7],
+            [1018.3, 1023.7],
+            [1017.9, 1021.7]
+          ]
+        }
+      ],
+      "rest": [
+        [1017.9, 1021.7],
+        [1015.9, 1011.4],
+        [1013.8, 1001],
+        [1011.7, 990.7],
+        [1009.5, 980.4],
+        [1007.2, 970],
+        [1005, 959.7],
+        [1002.6, 949.3],
+        [1000.2, 939]
+      ],
+      "takeoff": {
+        "mm": 1021,
+        "kg": 1038,
+        "limits": [964, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 1018,
+        "kg": 1022,
+        "limits": [957, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 1000,
+        "kg": 939,
+        "limits": [916, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "later": {
+    "balance": {
+      "state": "later",
+      "tone": "warn",
+      "where": "With less than 96 L left",
+      "says": "Too far aft",
+      "brief": ["Inside", "until landing"],
+      "note": "Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "",
+      "limit": "aft",
+      "topKg": 1655,
+      "cut": true,
+      "outline": [
+        [1943.3, 1424.9],
+        [2060, 1655],
+        [2200, 1655],
+        [2200, 1424.9]
+      ],
+      "edge": [
+        [2200, 1424.9],
+        [2200, 1655]
+      ],
+      "ruler": [
+        [2213.9, 1460],
+        [2200, 1460]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [2178.3, 1650],
+            [2180.2, 1639],
+            [2182, 1628],
+            [2183.9, 1617],
+            [2185.8, 1606],
+            [2187.8, 1595],
+            [2189.7, 1584],
+            [2191.7, 1573],
+            [2193.7, 1562]
+          ]
+        }
+      ],
+      "rest": [
+        [2193.7, 1562],
+        [2196.1, 1549.3],
+        [2198.5, 1536.5],
+        [2201, 1523.8],
+        [2203.5, 1511],
+        [2206, 1498.3],
+        [2208.6, 1485.5],
+        [2211.2, 1472.8],
+        [2213.9, 1460]
+      ],
+      "takeoff": {
+        "mm": 2178,
+        "kg": 1650,
+        "limits": [2057, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 2194,
+        "kg": 1562,
+        "limits": [2013, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 2214,
+        "kg": 1460,
+        "limits": [1961, 2200],
+        "out": true,
+        "outMm": true,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "leaves": {
+    "balance": {
+      "state": "outside",
+      "tone": "bad",
+      "where": "After 2:25 h",
+      "says": "9 mm too far aft",
+      "brief": ["Outside", "9 mm too far aft"],
+      "note": "Change people, baggage or fuel in SkyDemon, then save the route again. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "balance 9 mm too far aft after 2:25 h",
+      "limit": "aft",
+      "topKg": 1655,
+      "cut": true,
+      "outline": [
+        [1942.1, 1422.5],
+        [2060, 1655],
+        [2200, 1655],
+        [2200, 1422.5]
+      ],
+      "edge": [
+        [2200, 1422.5],
+        [2200, 1655]
+      ],
+      "ruler": [
+        [2208.6, 1498],
+        [2200, 1498]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [2181, 1648],
+            [2183.2, 1634.7],
+            [2185.5, 1621.4],
+            [2187.8, 1608.1],
+            [2190.2, 1594.9],
+            [2192.6, 1581.6],
+            [2195, 1568.3],
+            [2197.5, 1555],
+            [2200, 1541.7]
+          ]
+        },
+        {
+          "past": true,
+          "at": [
+            [2200, 1541.7],
+            [2201, 1536.3],
+            [2202.1, 1530.8],
+            [2203.2, 1525.3],
+            [2204.2, 1519.9],
+            [2205.3, 1514.4],
+            [2206.4, 1508.9],
+            [2207.5, 1503.5],
+            [2208.6, 1498]
+          ]
+        }
+      ],
+      "rest": [
+        [2208.6, 1498],
+        [2209.6, 1493],
+        [2210.7, 1488],
+        [2211.7, 1483],
+        [2212.7, 1478],
+        [2213.8, 1473],
+        [2214.8, 1468],
+        [2215.9, 1463],
+        [2216.9, 1458]
+      ],
+      "takeoff": {
+        "mm": 2181,
+        "kg": 1648,
+        "limits": [2056, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 2209,
+        "kg": 1498,
+        "limits": [1980, 2200],
+        "out": true,
+        "outMm": true,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 2217,
+        "kg": 1458,
+        "limits": [1960, 2200],
+        "out": true,
+        "outMm": true,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "light": {
+    "balance": {
+      "state": "outside",
+      "tone": "bad",
+      "where": "After 17 min",
+      "says": "5 kg too light",
+      "brief": ["Outside", "5 kg too light"],
+      "note": "Change people, baggage or fuel in SkyDemon, then save the route again. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "balance 5 kg too light after 17 min",
+      "limit": "light",
+      "topKg": 1655,
+      "cut": false,
+      "outline": [
+        [1880, 1140],
+        [1880, 1300],
+        [2060, 1655],
+        [2200, 1655],
+        [2200, 1140]
+      ],
+      "edge": [
+        [1880, 1140],
+        [2200, 1140]
+      ],
+      "ruler": [
+        [2009.5, 1135],
+        [2009.5, 1140]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [2008.2, 1150],
+            [2008.3, 1148.8],
+            [2008.4, 1147.5],
+            [2008.5, 1146.3],
+            [2008.6, 1145],
+            [2008.7, 1143.8],
+            [2008.9, 1142.5],
+            [2009, 1141.3],
+            [2009.1, 1140]
+          ]
+        },
+        {
+          "past": true,
+          "at": [
+            [2009.1, 1140],
+            [2009.1, 1139.4],
+            [2009.2, 1138.8],
+            [2009.3, 1138.1],
+            [2009.3, 1137.5],
+            [2009.4, 1136.9],
+            [2009.4, 1136.3],
+            [2009.5, 1135.6],
+            [2009.5, 1135]
+          ]
+        }
+      ],
+      "rest": [
+        [2009.5, 1135],
+        [2009.6, 1134.4],
+        [2009.7, 1133.8],
+        [2009.7, 1133.1],
+        [2009.8, 1132.5],
+        [2009.8, 1131.9],
+        [2009.9, 1131.3],
+        [2009.9, 1130.6],
+        [2010, 1130]
+      ],
+      "takeoff": {
+        "mm": 2008,
+        "kg": 1150,
+        "limits": [1880, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 2010,
+        "kg": 1135,
+        "limits": [1880, 2200],
+        "out": true,
+        "outMm": false,
+        "outKg": true
+      },
+      "noFuel": {
+        "mm": 2010,
+        "kg": 1130,
+        "limits": [1880, 2200],
+        "out": true,
+        "outMm": false,
+        "outKg": true
+      }
+    },
+    "missing": ""
+  },
+  "limit": {
+    "balance": {
+      "state": "inside",
+      "tone": "ok",
+      "where": "Aft limit",
+      "says": "On the limit",
+      "brief": ["Inside", "on the limit"],
+      "note": "Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "",
+      "limit": "aft",
+      "topKg": 1111,
+      "cut": true,
+      "outline": [
+        [941.6, 991],
+        [1000, 1111],
+        [1200, 1111],
+        [1200, 991]
+      ],
+      "edge": [
+        [1200, 991],
+        [1200, 1111]
+      ],
+      "ruler": [
+        [1200, 1107.9],
+        [1200, 1107.9]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [1200, 1107.9],
+            [1200, 1105.9],
+            [1199.9, 1103.9],
+            [1199.9, 1101.9],
+            [1199.9, 1099.9],
+            [1199.8, 1098],
+            [1199.8, 1096],
+            [1199.8, 1094],
+            [1199.7, 1092]
+          ]
+        }
+      ],
+      "rest": [
+        [1199.7, 1092],
+        [1199.5, 1081.7],
+        [1199.4, 1071.3],
+        [1199.2, 1061],
+        [1199, 1050.6],
+        [1198.8, 1040.3],
+        [1198.6, 1030],
+        [1198.4, 1019.6],
+        [1198.1, 1009.3]
+      ],
+      "takeoff": {
+        "mm": 1200,
+        "kg": 1108,
+        "limits": [998, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 1200,
+        "kg": 1092,
+        "limits": [991, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 1198,
+        "kg": 1009,
+        "limits": [950, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "maximum": {
+    "balance": {
+      "state": "outside",
+      "tone": "bad",
+      "where": "At takeoff",
+      "says": "10 kg too heavy",
+      "brief": ["Outside", "10 kg too heavy"],
+      "note": "Change people, baggage or fuel in SkyDemon, then save the route again. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "balance 10 kg too heavy at takeoff",
+      "limit": "heavy",
+      "topKg": 1500,
+      "cut": true,
+      "outline": [
+        [1880, 1287.6],
+        [1880, 1300],
+        [1981.4, 1500],
+        [2200, 1500],
+        [2200, 1287.6]
+      ],
+      "edge": [
+        [1981.4, 1500],
+        [2200, 1500]
+      ],
+      "ruler": [
+        [2068.2, 1510],
+        [2068.2, 1500]
+      ],
+      "way": [
+        {
+          "past": true,
+          "at": [
+            [2068.2, 1510],
+            [2068.4, 1508.8],
+            [2068.5, 1507.5],
+            [2068.7, 1506.3],
+            [2068.8, 1505],
+            [2068.9, 1503.8],
+            [2069.1, 1502.5],
+            [2069.2, 1501.3],
+            [2069.3, 1500]
+          ]
+        },
+        {
+          "past": false,
+          "at": [
+            [2069.3, 1500],
+            [2069.7, 1496.3],
+            [2070.2, 1492.5],
+            [2070.6, 1488.8],
+            [2071, 1485],
+            [2071.4, 1481.3],
+            [2071.8, 1477.5],
+            [2072.3, 1473.8],
+            [2072.7, 1470]
+          ]
+        }
+      ],
+      "rest": [
+        [2072.7, 1470],
+        [2074.9, 1451.3],
+        [2077.1, 1432.5],
+        [2079.4, 1413.8],
+        [2081.7, 1395],
+        [2084.1, 1376.3],
+        [2086.6, 1357.5],
+        [2089.1, 1338.8],
+        [2091.7, 1320]
+      ],
+      "takeoff": {
+        "mm": 2068,
+        "kg": 1510,
+        "limits": [1986, 2200],
+        "out": true,
+        "outMm": false,
+        "outKg": true
+      },
+      "landing": {
+        "mm": 2073,
+        "kg": 1470,
+        "limits": [1966, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 2092,
+        "kg": 1320,
+        "limits": [1890, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "missing": {
+    "balance": null,
+    "missing": "Balance not checked: no arm for Rear Seats."
+  },
+  "near": {
+    "balance": {
+      "state": "inside",
+      "tone": "ok",
+      "where": "Aft limit",
+      "says": "10 mm inside",
+      "brief": ["Inside", "by 10 mm"],
+      "note": "Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "",
+      "limit": "aft",
+      "topKg": 1111,
+      "cut": true,
+      "outline": [
+        [936.2, 980],
+        [1000, 1111],
+        [1200, 1111],
+        [1200, 980]
+      ],
+      "edge": [
+        [1200, 980],
+        [1200, 1111]
+      ],
+      "ruler": [
+        [1189.8, 1098.6],
+        [1200, 1098.6]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [1189.8, 1098.6],
+            [1189.7, 1096.6],
+            [1189.7, 1094.6],
+            [1189.6, 1092.6],
+            [1189.5, 1090.6],
+            [1189.5, 1088.7],
+            [1189.4, 1086.7],
+            [1189.4, 1084.7],
+            [1189.3, 1082.7]
+          ]
+        }
+      ],
+      "rest": [
+        [1189.3, 1082.7],
+        [1189, 1072.4],
+        [1188.7, 1062],
+        [1188.5, 1051.7],
+        [1188.1, 1041.4],
+        [1187.8, 1031],
+        [1187.5, 1020.7],
+        [1187.2, 1010.3],
+        [1186.9, 1000]
+      ],
+      "takeoff": {
+        "mm": 1190,
+        "kg": 1099,
+        "limits": [994, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 1189,
+        "kg": 1083,
+        "limits": [986, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 1187,
+        "kg": 1000,
+        "limits": [946, 1200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  },
+  "none": {
+    "balance": null,
+    "missing": ""
+  },
+  "tanks": {
+    "balance": {
+      "state": "tanks",
+      "tone": "warn",
+      "where": "At worst, by tank",
+      "says": "4 mm too far aft",
+      "brief": ["Depends", "on the tanks"],
+      "note": "It depends on which tank is used first. Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.",
+      "warn": "",
+      "limit": "aft",
+      "topKg": 1655,
+      "cut": true,
+      "outline": [
+        [1920, 1378.9],
+        [2060, 1655],
+        [2200, 1655],
+        [2200, 1378.9]
+      ],
+      "edge": [
+        [2200, 1378.9],
+        [2200, 1655]
+      ],
+      "ruler": [
+        [2179.9, 1611],
+        [2200, 1611]
+      ],
+      "way": [
+        {
+          "past": false,
+          "at": [
+            [2179.9, 1611],
+            [2179.1, 1594.8],
+            [2178.4, 1578.5],
+            [2177.6, 1562.3],
+            [2176.9, 1546],
+            [2176.1, 1529.8],
+            [2175.3, 1513.5],
+            [2174.5, 1497.3],
+            [2173.6, 1481]
+          ]
+        }
+      ],
+      "rest": [
+        [2173.6, 1481],
+        [2173.2, 1473.5],
+        [2172.8, 1466],
+        [2172.4, 1458.5],
+        [2172, 1451],
+        [2171.6, 1443.5],
+        [2171.2, 1436],
+        [2170.8, 1428.5],
+        [2170.4, 1421]
+      ],
+      "takeoff": {
+        "mm": 2180,
+        "kg": 1611,
+        "limits": [2038, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "landing": {
+        "mm": 2174,
+        "kg": 1481,
+        "limits": [1972, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      },
+      "noFuel": {
+        "mm": 2170,
+        "kg": 1421,
+        "limits": [1941, 2200],
+        "out": false,
+        "outMm": false,
+        "outKg": false
+      }
+    },
+    "missing": ""
+  }
+}

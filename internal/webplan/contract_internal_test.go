@@ -1,6 +1,7 @@
 package webplan
 
 import (
+	"cmp"
 	"maps"
 	"os"
 	"reflect"
@@ -23,6 +24,26 @@ func contract(t *testing.T) string {
 	}
 
 	return regexp.MustCompile(`(?s)/\*\*.*?\*/|//[^\n]*`).ReplaceAllString(string(b), "")
+}
+
+// ownNames are the names the package balance has for types of the contract, by
+// the contract's.
+func ownNames() map[string]string {
+	return map[string]string{
+		"BalanceState": "State", "BalanceMissing": "Missing", "BalancePoint": "Point",
+		"BalanceLimit": "Limit",
+	}
+}
+
+// nameOf is the contract's name of a type.
+func nameOf(typ reflect.Type) string {
+	for name, own := range ownNames() {
+		if typ.Name() == own && strings.HasSuffix(typ.PkgPath(), "/balance") {
+			return name
+		}
+	}
+
+	return typ.Name()
 }
 
 // contractTypes are the structs the page gets or gives, by their names in
@@ -75,7 +96,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[distances.Known](), reflect.TypeFor[distances.Sums](),
 		reflect.TypeFor[distances.EndSums](), reflect.TypeFor[distances.Step](),
 	} {
-		out[typ.Name()] = typ
+		out[nameOf(typ)] = typ
 	}
 
 	return out
@@ -162,7 +183,7 @@ func kindOf(typ reflect.Type) string {
 
 	kinds := map[reflect.Kind]string{
 		reflect.Slice: "list", reflect.Array: "list", reflect.Map: "record",
-		reflect.Struct: typ.Name(), reflect.Bool: "boolean", reflect.String: "string",
+		reflect.Struct: nameOf(typ), reflect.Bool: "boolean", reflect.String: "string",
 		reflect.Int: "number", reflect.Int64: "number", reflect.Float64: "number",
 	}
 
@@ -203,6 +224,11 @@ func TestContractCodes(t *testing.T) {
 		}
 
 		source = append(source, b...)
+	}
+
+	ofBalance, err := os.ReadFile("../balance/balance.go")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	text := contract(t)
@@ -263,7 +289,12 @@ func TestContractCodes(t *testing.T) {
 
 		slices.Sort(got)
 
-		want := groups(regexp.MustCompile(`(?m)^\t\w+ +`+typ+` += "([^"]*)"`), string(source))
+		from, name := source, typ
+		if own := ownNames()[typ]; own != "" || typ == "MissingWhat" {
+			from, name = ofBalance, cmp.Or(own, typ)
+		}
+
+		want := groups(regexp.MustCompile(`(?m)^\t\w+ +`+name+` += "([^"]*)"`), string(from))
 		if got = slices.Compact(got); len(want) == 0 || !slices.Equal(got, want) {
 			t.Errorf("%s: %q in planner.d.ts, %q here", typ, got, want)
 		}

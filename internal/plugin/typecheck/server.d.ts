@@ -27,6 +27,7 @@ interface ServerRoute {
   fuelUnitAssumed: boolean;
   performance: ServerPerformance | null;
   profile: ServerProfile | null;
+  aircraftKey?: string;
   cockpitSetup: boolean;
   cockpitLoads: boolean;
   cockpitSetupDone?: string;
@@ -246,6 +247,55 @@ interface ServerFIS {
   edgeNm?: number;
   limitFt?: number;
   reason?: string;
+}
+
+// A place in an aircraft's envelope: its arm in mm and its mass in kg.
+type ArmAndMass = [number, number];
+
+// balance.Part: a part of a flight's way, past a limit or not.
+interface BalancePart {
+  past: boolean;
+  at: ArmAndMass[];
+}
+
+// balance.Place: the aircraft as the table has it, limits its forward and its
+// aft one at that mass, out whether it is outside.
+interface BalancePlace {
+  mm: number;
+  kg: number;
+  limits: [number, number];
+  out: boolean;
+  outMm: boolean;
+  outKg: boolean;
+}
+
+// balance.Picture: a balance in every word and line shown of it, see there.
+interface BalancePicture {
+  state: "inside" | "later" | "outside" | "tanks";
+  tone: "ok" | "warn" | "bad";
+  where: string;
+  says: string;
+  brief: [string, string];
+  note: string;
+  warn: string;
+  limit: "forward" | "aft" | "heavy" | "light";
+  topKg: number;
+  cut: boolean;
+  outline: ArmAndMass[];
+  edge: ArmAndMass[];
+  ruler: [ArmAndMass, ArmAndMass];
+  way: BalancePart[];
+  rest: ArmAndMass[];
+  takeoff: BalancePlace;
+  landing: BalancePlace;
+  noFuel: BalancePlace;
+}
+
+// balance.Answer: a route's balance as planned, as /balance answers, null
+// where there is nothing to show, and then why, or "".
+interface BalanceAnswer {
+  balance: BalancePicture | null;
+  missing: string;
 }
 
 // weatherpost.Post: the sim's METARs as the EFB app sends them to

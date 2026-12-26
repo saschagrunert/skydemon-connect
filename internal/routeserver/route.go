@@ -21,13 +21,17 @@ const (
 type loaded struct {
 	route.Route
 
-	// plan is the route as read, for VATSIM's form and SimBrief's page.
+	// plan is the route as read, for VATSIM's form, SimBrief's page and its
+	// balance.
 	plan flightplan.Route
 	// local are the names of Config's Locals, nil without.
 	local []route.Name
 	// over is the name of the SimBrief plan the route was saved over, ""
 	// for none, see tellOver.
 	over string
+	// seated is who sits where in it, for its balance, the zero value but
+	// for a route of the import's, see tellSeated.
+	seated seating
 }
 
 // loadedOf is plan, a route of the given name, as the plugins take it.
@@ -48,6 +52,7 @@ func loadedOf(name string, plan *flightplan.Route) *loaded {
 		FuelUnitAssumed: !plan.FuelUnitKnown,
 		Performance:     performance(plan.Performance),
 		Profile:         profile(plan.Profile),
+		AircraftKey:     aircraftKey(plan.Plane),
 		plan:            *plan,
 	}
 
@@ -107,6 +112,18 @@ func profile(p *route.Profile) *route.Profile {
 	return &out
 }
 
+// aircraftKey hashes all of an aircraft, "" without one, see
+// route.Route.AircraftKey.
+func aircraftKey(a *flightplan.Aircraft) string {
+	if a == nil {
+		return ""
+	}
+
+	b, _ := json.Marshal(a) //nolint:errchkjson,musttag // plain values, only hashed
+
+	return hashed(b)
+}
+
 // idPoint is a route.Point without its names, which come later: they don't
 // make a route another.
 type idPoint struct {
@@ -147,6 +164,11 @@ func routeID(r *route.Route, nth int) string {
 		Same        int       `json:"same,omitempty"`
 	}{points, r.LevelFt, r.FlightLevel, r.VFR, same})
 
+	return hashed(b)
+}
+
+// hashed is a hash of b, in hex.
+func hashed(b []byte) string {
 	h := fnv.New64a()
 	_, _ = h.Write(b) // a hash doesn't fail
 

@@ -37,6 +37,12 @@ const SCRIPT = path.join(
   ROOT,
   "internal/plugin/package/html_ui/efb_ui/efb_apps/SkyDemonConnect/SkyDemonConnect.js",
 );
+// The balances the states show, as SkyDemonConnect answers them, which a Go
+// test writes, see docs/development.md.
+const BALANCES = path.join(
+  ROOT,
+  "internal/plugin/jstest/testdata/balance.golden.json",
+);
 // The EFB's app area, { width, height }: the tablet's, in portrait, 936
 // by about 1370 px, as the app measures it in the sim, on which the page
 // has one column, and a wide window, on which it has two, see WIDE_PX in
@@ -290,12 +296,14 @@ function opener(browser, states) {
  * now breaks, or doesn't fit its place, at any of VALUE_WIDTHS, with the
  * widest of each: a wind and its parts of three digits, the fuel and its
  * flow in each unit SkyDemon shows fuel in, and the next point's ident,
- * altitude, distance, time and heading, and the pilot log's times. Fails
- * too where the pages of WIDTH_STATES are wider than their window, see
+ * altitude, distance, time and heading, and the pilot log's times, and
+ * where the balance's words need a line more than others, see checkSaid.
+ * Fails too where the pages of WIDTH_STATES are wider than their window, see
  * opener.
  */
 async function checkValues(open) {
   for (const width of VALUE_WIDTHS) {
+    await checkSaid(open, width);
     for (const state of WIDTH_STATES) {
       const page = await open(state, { width, height: 1370 });
       await page.context().close();
@@ -375,6 +383,35 @@ async function checkValues(open) {
         "flight-" + width + ": don't fit on their line: " + wrong.join("; "),
       );
     }
+  }
+}
+
+/**
+ * Fails where the balance's words, the longest there are, make its card higher
+ * than the shortest, at width: what is below it moved as they change.
+ */
+async function checkSaid(open, width) {
+  const page = await open("balance-leaves", { width, height: 1370 });
+  const wrong = await page.evaluate(() => {
+    const said = shown.view.refs.balanceSaid.instance;
+    const high = (where, says) => {
+      said.innerHTML = __get("keepTogether")(
+        __get("balanceSaid")({ where, says, tone: "bad" }),
+      );
+      return said.getBoundingClientRect().height;
+    };
+    const least = high("At takeoff", "On the limit");
+    return [
+      ["From takeoff on", "188 mm too far forward"],
+      ["At worst, by tank", "88 mm too far forward"],
+      ["Forward limit, after 2:28 h", "188 mm inside"],
+      ["With less than 88 imp gal usable left", "Too far forward"],
+      ["With the last of the usable fuel", "Too far forward"],
+    ].filter((words) => high(...words) > least);
+  });
+  await page.context().close();
+  if (wrong.length > 0) {
+    throw new Error("balance-" + width + ": higher with " + wrong.join("; "));
   }
 }
 
@@ -806,7 +843,11 @@ async function windowImage(browser, open) {
  * with its file's name and its PNG, in turn, and the window's, of barred.
  */
 async function render(browser, barred, take) {
-  const states = fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
+  const states =
+    "window.balanceAnswers = " +
+    fs.readFileSync(BALANCES, "utf8").trim() +
+    ";\n" +
+    fs.readFileSync(path.join(__dirname, "states.js"), "utf8");
   const byWidth = statesByWidth(states);
   const open = opener(browser, states);
   await checkValues(open);

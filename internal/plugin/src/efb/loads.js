@@ -255,6 +255,26 @@
   }
 
   /**
+   * Whether an aircraft that holds plan, a route's as safeLoadPlan has it,
+   * holds just what SkyDemon plans, so that the balance planned is its own:
+   * all its fuel, not in assumed litres, but for what full tanks don't take
+   * of it, see fullTanks, and all its payload, with none of the aircraft's own
+   * beside it.
+   */
+  function loadsWhole(plan) {
+    const { fuel, unplaced, others } = plan;
+    return (
+      !!fuel &&
+      !fuel.assumed &&
+      (fuel.gallons <= fuel.capacity + FUEL_TOLERANCE_GAL ||
+        fullTanks(fuel) ||
+        fitsTanks(fuel)) &&
+      unplaced.length === 0 &&
+      others.length === 0
+    );
+  }
+
+  /**
    * loadPlan, or nothing to load where the aircraft can't tell, as the page
    * shows it: with differences, where SkyDemon's aircraft and the sim's
    * differ, see aircraftCheck, [] where it can't tell. quiet: failures

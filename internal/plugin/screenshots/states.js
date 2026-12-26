@@ -989,6 +989,135 @@
     "FUEL TANK RIGHT MAIN QUANTITY",
   ];
 
+  /** ROUTE with litres of fuel and loads, each its name and kg. */
+  function loaded(litres, loads) {
+    return Object.assign({}, ROUTE, {
+      loads: [{ name: "Fuel", fuel: true, amount: litres }].concat(
+        Object.keys(loads).map((name) => ({
+          name,
+          fuel: false,
+          amount: loads[name],
+        })),
+      ),
+    });
+  }
+
+  // The two aircraft of the balances, see balancetest: the trainer is ROUTE's,
+  // and a larger tourer.
+  const TRAINER = loaded(140, {
+    Pilot: 85,
+    "Front Passenger": 72,
+    Baggage: 15,
+  });
+  const HEAVY = loaded(140, {
+    Pilot: 85,
+    "Front Passenger": 80,
+    "Rear Passengers": 105,
+    Baggage: 15,
+  });
+  const TOURER = {
+    aircraft: { name: "Test Tourer 36", registration: "D-EXXA" },
+    profile: Object.assign({}, ROUTE.profile, {
+      emptyKg: 1060,
+      maxKg: 1655,
+      envelopeMaxKg: 1655,
+      fuelCapacity: 280,
+      fuelUnusable: 0,
+    }),
+    performance: Object.assign({}, ROUTE.performance, {
+      taxiFuel: 0,
+      entries: [
+        { levelFt: 0, kt: 148, burn: 61 },
+        { levelFt: 8000, kt: 158, burn: 61 },
+      ],
+      climbKias: 105,
+      climbBurn: 70,
+      descentKias: 140,
+      descentBurn: 50,
+    }),
+  };
+  const TOURER_VARS = Object.assign({}, AIRCRAFT, AWAY, {
+    "FUEL TANK LEFT MAIN CAPACITY": 37,
+    "FUEL TANK RIGHT MAIN CAPACITY": 37,
+    "EMPTY WEIGHT": 1060 * LBS_PER_KG,
+    "MAX GROSS WEIGHT": 1655 * LBS_PER_KG,
+  });
+  const LATER = Object.assign(
+    loaded(263.9, {
+      Pilot: 90,
+      "Front Passenger": 80,
+      "Rear Passengers": 150,
+      Baggage: 80,
+    }),
+    TOURER,
+  );
+
+  // A flight of 3:25 h, to Cannes, which burns the fuel ahead of the baggage.
+  const SOUTH = Object.assign(
+    loaded(263.9, {
+      Pilot: 90,
+      "Front Passenger": 80,
+      "Rear Passengers": 140,
+      Baggage: 88,
+    }),
+    TOURER,
+    {
+      name: "EDKB-LFMD",
+      routeCount: 1,
+      formRoutes: undefined,
+      alternate: undefined,
+      levelFt: 6500,
+      points: [ROUTE.points[0]].concat(
+        [
+          ["NANCY", 48.69, 6.22, 6500],
+          ["DOLE", 47.04, 5.43, 6500],
+          ["VALEN", 44.92, 4.97, 7500],
+          ["MARTI", 43.45, 5.22, 5500],
+        ].map(([name, lat, lon, levelFt]) => ({
+          name,
+          lat,
+          lon,
+          levelFt,
+          type: "ReportingPoint",
+        })),
+        {
+          lat: 43.5464,
+          lon: 6.9542,
+          aerodrome: true,
+          type: "Aerodrome",
+          name: "CANNES MANDELIEU",
+        },
+      ),
+    },
+  );
+  const SOUTH_FACILITIES = [FACILITIES[0]].concat(
+    SOUTH.points
+      .slice(1, -1)
+      .map(({ name, lat, lon }) => ({ icao: "W      " + name, lat, lon })),
+    {
+      icao: "A      LFMD ",
+      lat: 43.5464,
+      lon: 6.9542,
+      altitude: 3.96,
+      runways: [{ elevation: 3.96 }],
+      frequencies: [],
+    },
+  );
+
+  /**
+   * route offered, with its balance as SkyDemonConnect answers it: that of
+   * balance.golden.json of the name, see render.js. The answer for the fields
+   * is of the trainer within its limits alone.
+   */
+  function balanced(app, name, route, facs) {
+    offered(app, route, facs);
+    if (route !== TRAINER) {
+      app.sender.fieldLooks.start("", app.sender.flight);
+    }
+    const answer = window.balanceAnswers[name];
+    app.sender.balance.set({ id: route.id, answer });
+  }
+
   window.screenshotStates = {
     // Before the flight: saved during it, away from its start, so not
     // sent yet; the cockpit set-up waits for the start.
@@ -1038,6 +1167,32 @@
             FACILITIES[4],
           ),
         ),
+    },
+    // The balance as planned: outside from some time on, also in two columns,
+    // too heavy all along, and outside only with less fuel than is left.
+    "balance-leaves": {
+      widths: [936, 1280],
+      simVars: TOURER_VARS,
+      setup: (app) => balanced(app, "leaves", SOUTH, SOUTH_FACILITIES),
+    },
+    "balance-heavy": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup: (app) => balanced(app, "heavy", HEAVY),
+    },
+    "balance-later": {
+      widths: TABLET,
+      simVars: TOURER_VARS,
+      setup: (app) => balanced(app, "later", LATER),
+    },
+    // Inside, with its table, below a tap.
+    "balance-open": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup(app) {
+        balanced(app, "inside", TRAINER);
+        app.view.toggle("balance");
+      },
     },
     // At the start, cold and dark; then with the battery on; then the
     // avionics, for three seconds.

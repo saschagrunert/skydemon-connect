@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balance"
+	"github.com/saschagrunert/skydemon-connect/internal/balance/balancetest"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
@@ -64,6 +66,29 @@ func TestMessageListHasSentences(t *testing.T) {
 
 	if found < 50 {
 		t.Errorf("only %d sentences found in the code", found)
+	}
+}
+
+// So are those of a balance that isn't checked, which are put together: one
+// for what the aircraft lacks, and one for loads without a place.
+func TestMessageListHasUnchecked(t *testing.T) {
+	t.Parallel()
+
+	page := strings.Join(strings.Fields(read(t, messageList)), " ")
+
+	for name, change := range map[string]func(f *balance.Flight){
+		"an arm":             func(f *balance.Flight) { f.Plane.ArmsMM[1] = 0 },
+		"a place":            func(f *balance.Flight) { f.Homeless, f.Unplaced = []string{"Dog"}, true },
+		"SimBrief's payload": func(f *balance.Flight) { f.Placed = false },
+	} {
+		c := balancetest.Case{Seats: 157, Rear: 20, Fuel: []float64{98.6, 0}, Burned: 15.9}
+		f := c.Flight()
+		change(f)
+
+		if text := balance.Pictured(f, 41, "L").Missing; text == "" ||
+			!strings.Contains(page, "`"+text+"`") {
+			t.Errorf("without %s: no quote of %q in %s", name, text, messageList)
+		}
 	}
 }
 

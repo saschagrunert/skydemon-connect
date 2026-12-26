@@ -78,6 +78,7 @@
       this.open = {
         about: false,
         fuel: false,
+        balance: false,
         setup: false,
         points: false,
         own: false,
@@ -99,11 +100,13 @@
       // when a tap began, 0 while none is, and arrangeTimer arranges them
       // once it is done, null without: see arrange. logHeld: the pilot log
       // changed during a tap, which waits for its end, see showDetails, and
-      // fieldsHeld, the route's fields, see showFields.
+      // fieldsHeld, the route's fields, see showFields. pickedPart: the part
+      // of the page picked to scroll to, see showPart.
       this.shownPage = "";
       this.phase = "plan";
       this.left = 0;
       this.picked = "";
+      this.pickedPart = "";
       this.logHeld = false;
       this.fieldsHeld = false;
       // wide: whether the app's area is WIDE_PX wide or more, as last
@@ -297,6 +300,7 @@
               div("loadStatus", ""),
               div("mass", ""),
             ),
+            this.balanceCard(),
             div(
               "fieldsCard",
               "sdc-card",
@@ -334,6 +338,22 @@
             ),
           ],
         ),
+      );
+    }
+
+    /**
+     * The balance as planned: drawn and in words, always, and, tapped, what
+     * they are of.
+     */
+    balanceCard() {
+      const [line, more] = this.folded("balance");
+      return this.div(
+        "balanceCard",
+        "sdc-card sdc-balance",
+        line,
+        this.div("balanceDrawn", "sdc-shape"),
+        this.div("balanceSaid", "sdc-sum"),
+        more,
       );
     }
 
@@ -475,7 +495,7 @@
       for (const [name] of PAGES) {
         tap(name + "Tab", () => this.pick(name));
       }
-      tap("statusBar", () => this.pick("cockpit"));
+      tap("statusBar", () => this.openStatus());
       tap("send", () => sender.sendNewest());
       tap("sendHere", () => sender.sendNewest());
       tap("setUp", () => sender.setUpNow());
@@ -530,6 +550,8 @@
       for (const name of Object.keys(this.open)) {
         tap(name + "Fold", () => this.toggle(name));
       }
+      tap("balanceDrawn", () => this.toggle("balance"));
+      tap("balanceSaid", () => this.toggle("balance"));
       // A tap holds back another page and the pilot log's changes, see
       // arrange and showDetails.
       const root = r.root.instance;
@@ -590,6 +612,7 @@
       all(
         [
           sender.taxiStatus,
+          sender.balance,
           sender.canLoad,
           sender.loadStatus,
           sender.mass,
@@ -722,11 +745,16 @@
 
     /**
      * Shows the page of that name, tapped, until the next phase, or the
-     * aircraft leaves the blocks again.
+     * aircraft leaves the blocks again, from its top or, of a tap for a part
+     * of it, from that, see showPart.
+     * @param {string} name
+     * @param {string} [part]
      */
-    pick(name) {
+    pick(name, part = "") {
       this.picked = name;
+      this.pickedPart = part;
       this.arrange();
+      this.showPart();
     }
 
     /**
@@ -801,6 +829,7 @@
         this.arrangeTimer = null;
       }
       this.arrange();
+      this.showPart();
       // The log and the fields after the tap's click, which comes next and
       // is of a row as it is.
       if (this.logHeld || this.fieldsHeld) {
@@ -926,6 +955,9 @@
           this.written[name + "Line"],
           this.written[name + "More"],
         );
+        if (name === "balance") {
+          this.showBalance();
+        }
       }
     }
 
@@ -1080,7 +1112,7 @@
       // A triangle where the pilot has something to do on the page a tap
       // opens, not in SkyDemon.
       const more =
-        this.shownPage !== "cockpit" &&
+        this.shownPage !== this.statusPage() &&
         line.text !== skyDemon &&
         (line.mark === "warn" || line.mark === "busy");
       this.html("statusBar", statusLineHtml(line, more));
@@ -1111,6 +1143,58 @@
       this.showSend();
       this.shown("sendButtons", page.send || s.canSend.get());
       this.needed("send", page.send);
+    }
+
+    /** The balance of the route the page shows, null without. */
+    balanceShown() {
+      const d = this.routeShown();
+      return balanceFor(this.sender.balance.get(), d && d.route);
+    }
+
+    /** Whether the line before the takeoff is of the balance: see taxiText. */
+    taxiOfBalance() {
+      const taxi = this.sender.taxiStatus.get();
+      return taxi !== "" && taxi === balanceWarning(this.balanceShown());
+    }
+
+    /**
+     * The page a tap on the status line opens: where what it says is. While
+     * SkyDemonConnect doesn't answer it says that instead, see statusOf.
+     */
+    statusPage() {
+      return this.sender.failing === null && this.taxiOfBalance()
+        ? "plan"
+        : "cockpit";
+    }
+
+    /**
+     * A tap on the status line: opens its page, and there, for the balance,
+     * its card, unfolded, as that says what to do.
+     */
+    openStatus() {
+      if (this.statusPage() === "cockpit") {
+        this.pick("cockpit");
+        return;
+      }
+      if (!this.open.balance) {
+        this.toggle("balance");
+      }
+      this.pick("plan", "balanceCard");
+    }
+
+    /**
+     * Scrolls to the part a tap was for, see pick, once its page is shown: to
+     * where the page begins, clear of the EFB's bar above it.
+     */
+    showPart() {
+      if (this.pickedPart === "" || this.shownPage !== this.picked) {
+        return;
+      }
+      const [part, main] = [this.pickedPart, "main"].map(
+        (name) => this.refs[name].instance.getBoundingClientRect().top,
+      );
+      this.pickedPart = "";
+      this.refs.root.instance.scrollTop = part - main;
     }
 
     /**
@@ -1301,10 +1385,13 @@
       const why = need && !saidPartly(said, need) ? need : "";
       const own =
         !d && s.noRoute.get() !== "" ? ownLoadsHtml(s.aircraft.get()) : "";
-      const more = d ? loadsHtml(d) : "";
+      const { balance = null, missing = "" } = this.balanceShown() || {};
+      const more = d ? loadsHtml(d, missing) : "";
       const differs = !!d && (d.plan.differences || []).length > 0;
-      this.part("taxiLine", escapeHtml(taxi));
-      this.part("fuelHead", d ? fuelHeadHtml(d) : own);
+      // That of the balance has its card below, and its figure or line here.
+      const differ = this.taxiOfBalance() ? "" : taxi;
+      this.part("taxiLine", escapeHtml(differ));
+      this.part("fuelHead", d ? fuelHeadHtml(d, balance) : own);
       this.fold(
         "fuel",
         more
@@ -1339,14 +1426,14 @@
       this.part("mass", mass);
       this.shown(
         "fuelCard",
-        [taxi, this.written.fuelHead, more, said].some((t) => !!t),
+        [differ, this.written.fuelHead, more, said].some((t) => !!t),
       );
       // Needed, or with what a tap on it said: else only on the Plan page.
       // Amber where something is wrong, not where the set-up is off.
       this.part(
         "needLine",
-        taxi || (missed && why)
-          ? '<div class="sdc-warn">' + escapeHtml(taxi || why) + "</div>"
+        differ || (missed && why)
+          ? '<div class="sdc-warn">' + escapeHtml(differ || why) + "</div>"
           : why
             ? markedHtml("", why)
             : "",
@@ -1354,6 +1441,27 @@
       this.shown("needButtons", need !== null);
       this.part("needStatus", told);
       this.shown("needCard", need !== null || said !== "");
+      this.showBalance();
+    }
+
+    /**
+     * The balance as planned of the route shown, no card without: drawn, as
+     * far as the engine draws, whole while its table is open, and in words.
+     */
+    showBalance() {
+      const { balance = null } = this.balanceShown() || {};
+      this.shown("balanceCard", !!balance);
+      this.fold(
+        "balance",
+        '<span class="sdc-name">Balance</span>' +
+          ' <span class="sdc-dim">as planned</span>',
+        balance ? balanceTable(balance, this.draws) : "",
+      );
+      const drawing = balance
+        ? envelopeOf(balance, this.open.balance, this.room)
+        : null;
+      this.part("balanceDrawn", drawing ? drawingHtml(drawing) : "");
+      this.html("balanceSaid", balance ? balanceSaid(balance) : "");
     }
 
     /**

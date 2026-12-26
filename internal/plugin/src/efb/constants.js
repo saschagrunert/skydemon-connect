@@ -244,6 +244,11 @@
   const FIS_KEEP_M = 2 * FIS_MOVED_M;
   // How long the page says what a tap on a frequency did, see Tuner.
   const TUNED_SHOWN_MS = 10000;
+  // Where SkyDemonConnect tells the balance of a route, by ROUTE_PARAM, its
+  // ID there, and the elevations of its ends, in ft, see BalanceAsker.
+  const BALANCE_URL = "http://127.0.0.1:49080/balance";
+  const FROM_PARAM = "from";
+  const TO_PARAM = "to";
   // The page's text is FONT_PX in a window of about 530 px, as narrow as
   // the EFB's may be, and larger in a wider one, a px for every
   // PX_PER_FONT_PX of its width, up to FONT_MAX_PX: as large as the EFB's

@@ -4,6 +4,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { URL } = require("node:url");
 const { load, simVar, quietConsole, settle } = require("./load.js");
 
 /**
@@ -113,6 +114,10 @@ function app(values, globals, token) {
       "wideAs",
       "runwayOf",
       "runwayKeyHtml",
+      "envelopeOf",
+      "balanceTable",
+      "balanceSaid",
+      "balanceWarning",
       "drawingHtml",
       "drawsSvg",
       "redraw",
@@ -470,7 +475,8 @@ function simLoader(box) {
  * box.caught by their delay, if given, each delay in box.delays, if
  * given; box.globals, if given, the sim's globals besides; box.fetch, if
  * given, answers every request in place of all that, and box.urls, if
- * given, gets each request's URL:
+ * given, gets each request's URL, but those for a balance, which
+ * box.balance(url), if given, answers, else a SkyDemonConnect without:
  * { s, notes, live, values, logged, clock }, live the permanent
  * notifications not deleted since.
  */
@@ -547,6 +553,11 @@ function routeSender(box) {
       GameState: { mainmenu: 0, loading: 1, briefing: 2, ingame: 3 },
       ...box.globals,
       fetch: (url, init) => {
+        if (new URL(url).pathname === "/balance") {
+          return box.balance
+            ? box.balance(url)
+            : Promise.resolve(response(404));
+        }
         if (box.urls) {
           box.urls.push(url);
         }

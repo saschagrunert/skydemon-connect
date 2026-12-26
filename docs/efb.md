@@ -28,7 +28,8 @@ the sections after it.
   and [news and warnings](#news-and-warnings)
 - [Import latest SimBrief plan](#import-latest-simbrief-plan)
 - [A flight without a route](#a-flight-without-a-route)
-- [Fuel and payload](#fuel-and-payload) and
+- [Fuel and payload](#fuel-and-payload),
+  [the balance as planned](#the-balance-as-planned) and
   [before takeoff](#before-takeoff)
 - [Takeoff and landing](#takeoff-and-landing)
 - [Create SkyDemon aircraft](#create-skydemon-aircraft)
@@ -137,6 +138,8 @@ connected, if you flew with it here the last time.
   **Send to avionics** the one in use, where it wasn't sent.
 - **Fuel and payload:** what SkyDemon plans, with the takeoff mass, see
   [Fuel and payload](#fuel-and-payload).
+- **Balance** as planned, with an envelope in your SkyDemon aircraft, see
+  [The balance as planned](#the-balance-as-planned).
 - **Takeoff and landing:** how much of each runway you need, see
   [Takeoff and landing](#takeoff-and-landing).
 - **Another plan:**
@@ -649,6 +652,45 @@ puts its plan in, in place of SkyDemon's.
 
 The exact rules: [Fuel and payload](rules.md#fuel-and-payload).
 
+### The balance as planned
+
+Where your SkyDemon aircraft has a weight and balance envelope, the page
+**Plan** draws it below the fuel and payload, with your flight in it: a dot
+for the takeoff, a ring for the landing and the way between them as fuel
+burns, further right for further aft and higher for heavier. The limit that
+counts is bold, with a line to where the flight is nearest to it, or the
+furthest beyond it, and the words below say by how much:
+
+- `57 mm inside` or `On the limit`: the flight stays inside.
+- `9 mm too far aft`, `40 kg too heavy` and the like, in red, with from when
+  on, e.g. `After 2:25 h`, or `At takeoff` where you get inside on the way:
+  change people, baggage or fuel in SkyDemon, then save the route again.
+- `At worst, by tank`, in amber: which tank you use first decides it.
+- `Too far aft`, in amber, with e.g. `With less than 96 L left`: you land
+  inside, but flying on would take you out. The way on is dashed. Said as
+  `96 L usable left`, it leaves out the unusable fuel, which the pilot log
+  and the fuel on board include.
+
+<img src="images/efb/balance-leaves-936.png" width="420"
+alt="The page Plan for EDKB-LFMD: in the card Fuel and payload the figure
+Balance, Outside, 9 mm too far aft, in red; below it the card Balance as
+planned with the envelope up to 1,655 kg, the takeoff inside, the way in
+blue, red past the aft limit, and the landing beyond it: After 2:25 h, 9 mm
+too far aft">
+
+Inside at the takeoff, but the fuel burned moves this flight out of its
+limits.
+
+Tap the card for the masses, the arms and the limits of the takeoff, the
+landing and the aircraft without fuel. It is worked out as SkyDemonConnect's
+[web planner](web.md#weight-and-balance) does, by the arms and limits your
+aircraft has in SkyDemon, and is as right as they are: your flight manual
+decides. What you change in MSFS alone isn't in it. Without an envelope
+there is no card; where only an arm or the like is missing, **Tanks and
+seats** says which.
+
+The exact rule: [Fuel and payload](rules.md#fuel-and-payload), 14.
+
 ## Before takeoff
 
 As you taxi out from the route's start, or lift off to a hover, the app
@@ -656,6 +698,13 @@ checks whether the aircraft holds SkyDemon's fuel and payload, also with
 the cockpit set-up off. Where they differ, a notification warns, and the
 status line says so in amber: tap it for **Load fuel and payload**. Load
 them, or change them in SkyDemon, and the line goes.
+
+Where they agree but the [balance](#the-balance-as-planned) is outside, it
+says that instead, e.g. `Before takeoff: balance 9 mm too far aft after 2:25
+h`: tap it for the balance's card. Loading doesn't help then: change people,
+baggage or fuel in SkyDemon, and save the route again. It says nothing of
+the balance where MSFS's aircraft has no seat for some of the payload, too
+small tanks or a payload of its own: its balance is another then.
 
 <img src="images/efb/taxi-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out: the

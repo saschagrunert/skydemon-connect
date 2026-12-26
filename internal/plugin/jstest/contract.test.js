@@ -134,12 +134,13 @@ function recording(value, reads) {
 function answering(route, reads) {
   const text = JSON.stringify(route);
   return {
-    fetch: () =>
+    fetch: (url) =>
       Promise.resolve({
         ok: true,
         status: 200,
         headers: { get: () => null },
-        text: () => Promise.resolve(text),
+        // The balance's answer isn't the route's.
+        text: () => Promise.resolve(url.includes("/balance?") ? "{}" : text),
       }),
     JSON: {
       parse: (s, reviver) =>

@@ -89,6 +89,9 @@
       /** @type {Subject<RouteDetails | null>} */
       this.details = emptySubject();
       this.canLoad = sdk.Subject.create(false);
+      // balances asks for its balance as planned.
+      this.balances = new BalanceAsker();
+      this.balance = this.balances.balance;
       // loader loads the fuel and payload, and says how it went in
       // loadStatus, its dot in loadMark, and what the aircraft weighs then
       // in mass. What the aircraft holds once a load ended is the cockpit
@@ -292,10 +295,7 @@
       // setupSwitch: see switchSetup.
       // loadsSwitch turns the fuel and payload in it on or off: what was
       // set up stays as it is.
-      this.loadsSwitch = new CockpitSwitch((on) => {
-        this.setup.loadsOn = on;
-        this.refreshPage();
-      }, true);
+      this.loadsSwitch = new CockpitSwitch((on) => this.switchLoads(on), true);
       this.setupSwitch = new CockpitSwitch((on) => this.switchSetup(on));
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing,
@@ -528,6 +528,15 @@
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
+    }
+
+    /**
+     * Turns the fuel and payload in the cockpit set-up on or off.
+     * @param {boolean} on
+     */
+    switchLoads(on) {
+      this.setup.loadsOn = on;
+      this.refreshPage();
     }
 
     /**
@@ -1834,7 +1843,9 @@
       ) {
         return null;
       }
-      if (this.taxiStatus.get() !== "") {
+      // Not where that says the balance, which loading wouldn't change.
+      const taxi = this.taxiStatus.get();
+      if (taxi !== "" && taxi !== this.balances.warning(route)) {
         return "";
       }
       if (!this.setupSwitch.on.get()) {

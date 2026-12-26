@@ -414,6 +414,40 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Do so if the battery and the avionics are on, and report the aircraft.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
+- `Change people, baggage or fuel in SkyDemon, then save the route again.`,
+  with `Outside` or `Balance 9 mm too far aft`
+
+  The aircraft leaves its weight and balance envelope as planned: do so.
+  [What the card shows](efb.md#the-balance-as-planned)
+
+- `At worst, by tank`, `It depends on which tank is used first.`
+
+  Used in another order than all alike, the tanks take the aircraft out of
+  its limits: choose the first one by that, or load otherwise.
+
+- `With less than 96 L left`, `Too far aft`
+
+  You land within the limits as planned. Don't fly on with less fuel than
+  that. With `96 L usable left` add the unusable fuel to compare it with the
+  pilot log and the fuel on board, which include it.
+
+- `Arms and limits as SkyDemon has them, the fuel taken from all tanks alike, in still air.`,
+  `Arms across the aircraft aren't checked.`
+
+  What the balance is worked out with: compare it with the flight manual.
+
+- `Balance not checked: no arm for Rear Seats.`, or for another reason
+
+  SkyDemon's aircraft lacks what the balance needs, or has it wrong: correct
+  it there, by the flight manual, then save the route again.
+
+- `Balance not checked: SimBrief doesn't say where people and baggage are.`,
+  `Balance not checked: nobody knows where Dog goes in this aircraft.`
+
+  The aircraft has too few places for them, or none: set who and what is
+  where in the route's weight and balance in SkyDemon, then save the route
+  again.
+
 - `The aircraft differs from SkyDemon's`
 
   Tap it: the seats, tanks or masses of the two aircraft differ, e.g. a
@@ -634,6 +668,13 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Tap **Load fuel and payload**, or change the route's.
   [Why](rules.md#before-takeoff)
+
+- `Before takeoff: balance 9 mm too far aft after 2:25 h`,
+  `… balance 40 kg too heavy from takeoff on`
+
+  The route's fuel and payload are aboard, but take the aircraft out of its
+  limits: change people, baggage or fuel in SkyDemon, then save the route
+  again. [What the card shows](efb.md#the-balance-as-planned)
 
 - `SkyDemon isn't connected: Go Flying, Connect to X-Plane`,
   `SkyDemon isn't connected: Go Flying, GDL90 Compatible`

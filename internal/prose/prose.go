@@ -124,3 +124,14 @@ func Thousands(n int) string {
 
 	return sign + s
 }
+
+// Listed are texts in a sentence, none for none, e.g. "Rear Left and Rear
+// Right".
+func Listed(texts []string) string {
+	last := len(texts) - 1
+	if last <= 0 {
+		return strings.Join(texts, "")
+	}
+
+	return strings.Join(texts[:last], ", ") + " and " + texts[last]
+}

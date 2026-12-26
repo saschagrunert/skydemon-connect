@@ -137,6 +137,7 @@ func efbParts() []string {
 		"efb/draw.js",
 		"efb/trip.js",
 		"efb/runway-drawing.js",
+		"efb/balance.js",
 		styleFragment,
 		"efb/pages.js",
 		"efb/view.js",

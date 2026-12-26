@@ -138,7 +138,7 @@ func (w *Writer) Save(
 
 	w.last = recorded{
 		Path: path, SHA256: sum(data), Name: p.Name(), Ends: endsOf(p), Plan: planKey(p),
-		Before: replaced, Procedures: plannedOf(p),
+		Before: replaced, Procedures: plannedOf(p), Payload: &p.Payload,
 	}
 
 	if recordPath == "" {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/balance"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 )
 
@@ -235,7 +236,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	}
 
 	out.Balance = &s.Balance.State
-	if s.Balance.State == BalanceOutside {
+	if s.Balance.State == balance.Outside {
 		out.Outside = s.Balance.Outside
 	}
 

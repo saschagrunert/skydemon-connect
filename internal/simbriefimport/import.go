@@ -266,6 +266,12 @@ func (s *Import) Planned(path string) func(r *flightplan.Route) simbrief.Procedu
 	return s.writer.Planned(path, RecordFile(s.appDir))
 }
 
+// Seated gives the SimBrief plan a route of the file at path has its people
+// and its baggage of, see simbrief.Writer.Seated: for the route server.
+func (s *Import) Seated(path string) func(r *flightplan.Route) (*simbrief.Plan, bool) {
+	return s.writer.Seated(path, RecordFile(s.appDir))
+}
+
 // Close imports nothing more, ends the import running, and returns once
 // it ended.
 func (s *Import) Close() {

@@ -290,6 +290,7 @@ func (s *Server) readRoutes(f file, record string) readRoutes {
 		s.nameByEnds(got.routes, simbrief.EndCodes(record, f.path))
 		s.tellOver(got.routes, f.path)
 		s.tellPlanned(got.routes, f.path)
+		s.tellSeated(got.routes, f.path)
 	}
 
 	for i, r := range got.routes {

@@ -1,4 +1,4 @@
-package webplan
+package balance
 
 import (
 	"cmp"
@@ -36,8 +36,8 @@ const (
 )
 
 // balanceLimit is a side as the page has it.
-func balanceLimit(side int) BalanceLimit {
-	return [sides]BalanceLimit{TooForward, TooAft, TooHeavy, TooLight}[side]
+func balanceLimit(side int) Limit {
+	return [sides]Limit{TooForward, TooAft, TooHeavy, TooLight}[side]
 }
 
 // envelope is a weight and balance envelope a flight can be compared with.
@@ -387,4 +387,26 @@ func (e *envelope) breaches(l *loading, start, end float64) []breach {
 	}
 
 	return out
+}
+
+// halvings are enough to find a mass to far less than a gram.
+const halvings = 40
+
+// farthest is the mass nearest to goal, on the way there, that ok holds for,
+// as it holds for all before it: from itself where it holds for no other.
+func farthest(from, goal float64, ok func(kg float64) bool) float64 {
+	if ok(goal) {
+		return goal
+	}
+
+	for range halvings {
+		middle := (from + goal) / 2 //nolint:mnd // the half
+		if ok(middle) {
+			from = middle
+		} else {
+			goal = middle
+		}
+	}
+
+	return from
 }

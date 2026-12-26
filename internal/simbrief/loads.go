@@ -27,12 +27,13 @@ type Fuel struct {
 // which they then aren't taken for. OEWKg is SimBrief's empty weight of
 // the aircraft, in kg, with OEWKnown, whatever the payload.
 type Payload struct {
-	Passengers  int
-	PassengerKg float64
-	CargoKg     float64
-	OEWKg       float64
-	Known, Off  bool
-	OEWKnown    bool
+	Passengers  int     `json:"passengers"`
+	PassengerKg float64 `json:"passengerKg"`
+	CargoKg     float64 `json:"cargoKg"`
+	OEWKg       float64 `json:"oewKg"`
+	Known       bool    `json:"known"`
+	Off         bool    `json:"off"`
+	OEWKnown    bool    `json:"oewKnown"`
 }
 
 // Units SimBrief's fuel and weights are converted from, and those the

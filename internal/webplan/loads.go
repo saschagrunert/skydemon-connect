@@ -295,7 +295,7 @@ func (k *pick) fuel() (float64, float64) {
 
 // goingOn is k without refuelling: with the tanks as first, an earlier flight
 // of the same aircraft, had them, of which so much usable fuel is left. Which
-// tank holds that is told as for a single flight, see sums.balance: by all
+// tank holds that is told as for a single flight, see balance.Of: by all
 // that was burned of them, not only by k.
 func (k *pick) goingOn(first *pick, usable float64) *pick {
 	loads := make([]route.Load, 0, len(k.Loads))

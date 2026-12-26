@@ -2027,8 +2027,8 @@ func TestSimBriefImportOverOldRoute(t *testing.T) {
 	imports("SimBrief.flightplan holds an older route", true)
 }
 
-// The route server gets the SID and the STAR SimBrief planned from the
-// import, and from the one of the next run of the app, by the record in its
+// The route server gets the SID and the STAR SimBrief planned, and the plan
+// that says who sits where, from the import, and from the one of the next run of the app, by the record in its
 // folder.
 func TestSimBriefImportPlanned(t *testing.T) {
 	t.Parallel()
@@ -2066,6 +2066,10 @@ func TestSimBriefImportPlanned(t *testing.T) {
 	for run, s := range map[string]*Import{"this": s, "the next": next} {
 		if got := s.Planned(path)(&imported[0]); got != plan.Procedures {
 			t.Errorf("in %s run: %+v, want %+v", run, got, plan.Procedures)
+		}
+
+		if got, ok := s.Seated(path)(&imported[0]); !ok || got.Payload != plan.Payload {
+			t.Errorf("in %s run: %+v, %v, want %+v", run, got, ok, plan.Payload)
 		}
 	}
 }

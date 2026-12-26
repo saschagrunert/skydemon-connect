@@ -443,6 +443,9 @@
   font-weight: bold;
   text-shadow: 0 1px 3px black;
 }
+
+/* What a drawing comes to, in words below it: how or when, and, at the end of
+   the line, what is so. */
 .skydemon-connect .sdc-sum {
   display: flex;
   align-items: baseline;
@@ -1103,6 +1106,62 @@
 .skydemon-connect .sdc-loads td {
   padding-right: 12px;
   vertical-align: top;
+}
+
+/* The balance where its figure has no room, see balanceLine: in a window below
+   NARROW_PX, not in two columns, where its card is right below. */
+.skydemon-connect .sdc-tightly,
+.skydemon-connect .sdc-narrow .sdc-roomy,
+.skydemon-connect .sdc-wide .sdc-roomy {
+  display: none;
+}
+.skydemon-connect .sdc-narrow .sdc-tightly {
+  display: block;
+  padding-top: 10px;
+}
+
+/* What the balance comes to, below its drawing: in a window below NARROW_PX and
+   in two columns there is no room for the longest words beside each other:
+   always one above the other, so that no part moves as they change. */
+.skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum,
+.skydemon-connect .sdc-wide .sdc-balance > .sdc-sum {
+  display: block;
+}
+.skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-dim,
+.skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-dim {
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-rest,
+.skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-rest {
+  margin-left: 0;
+}
+
+/* The balance, see SkyDemonConnectView.balanceCard: its line to tap as high as
+   any, but the drawing right below it. */
+.skydemon-connect .sdc-balance > .sdc-fold {
+  margin-bottom: -9px;
+}
+.skydemon-connect .sdc-balance > .sdc-shape {
+  margin-bottom: 6px;
+}
+
+/* Its table, each place with its mark in the drawing, an .sdc-key. */
+.skydemon-connect .sdc-arms {
+  margin-bottom: 10px;
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-arms td:nth-child(n) {
+  width: auto;
+}
+.skydemon-connect .sdc-arms td:nth-child(3) {
+  color: white;
+}
+.skydemon-connect .sdc-arms td:nth-child(4),
+.skydemon-connect .sdc-arms .sdc-label td:nth-child(n) {
+  color: var(--dim);
+}
+.skydemon-connect .sdc-arms td.sdc-low:nth-child(n) {
+  color: #ff6060;
 }
 
 /* Below the table of the fuel and payload, in the page's flow. */
