@@ -3,6 +3,7 @@
 // routes, and Senders in them: see load.js.
 "use strict";
 
+const assert = require("node:assert/strict");
 const { load, simVar, quietConsole, settle } = require("./load.js");
 
 /**
@@ -110,6 +111,8 @@ function app(values, globals, token) {
       "tripOf",
       "ftAt",
       "wideAs",
+      "runwayOf",
+      "runwayKeyHtml",
       "drawingHtml",
       "drawsSvg",
       "redraw",
@@ -333,6 +336,61 @@ const FSComponent = {
     return el;
   },
 };
+
+/** Elements as an engine that draws SVG makes them, enough for drawsSvg. */
+const DRAWS = {
+  createElement: () => ({
+    firstChild: {
+      firstChild: {
+        namespaceURI: "http://www.w3.org/2000/svg",
+        getBBox: () => {},
+      },
+    },
+  }),
+};
+
+/** Checks that drawing keeps to its box, and its texts apart. */
+function checkDrawing({ drawingHtml, wideAs }, drawing, what) {
+  const html = drawingHtml(drawing);
+  assert.doesNotMatch(html, /NaN|undefined|Infinity|null/, what);
+  assert.doesNotMatch(html, /style=|id=|url\(/, what);
+  assert.ok(html.match(/<[a-z]/g).length <= 70, what + ": " + html);
+  assert.ok(html.length < 5500, what + ": " + html.length);
+  const boxes = [];
+  for (const { tag, at, words = [] } of drawing.marks) {
+    if (tag === "circle") {
+      assert.ok(at.cx - at.r >= 0 && at.cx + at.r <= drawing.w, what);
+      assert.ok(at.cy - at.r >= 0 && at.cy + at.r <= drawing.h, what);
+    } else if (tag === "path" && !at.transform) {
+      for (const [, x, y] of at.d.matchAll(/[ML]([^ MLZ]+) ([^ MLZ]+)/g)) {
+        assert.ok(x >= 0 && x <= drawing.w, what + ": " + at.d);
+        assert.ok(y >= 0 && y <= drawing.h, what + ": " + at.d);
+      }
+    } else if (tag === "text" && !at.stroke) {
+      // Not the dark edge of one.
+      const size = at["font-size"];
+      assert.ok(size >= 20, what);
+      const wide = words.reduce((sum, [t, , b]) => sum + wideAs(t, size, b), 0);
+      const by = { start: 0, middle: wide / 2, end: wide }[at["text-anchor"]];
+      boxes.push([
+        at.x - by,
+        at.x - by + wide,
+        at.y - size * 0.75,
+        at.y,
+        words,
+      ]);
+    }
+  }
+  boxes.forEach((a, i) => {
+    assert.ok(a[0] >= -1.1 && a[1] <= drawing.w + 1.1, what + ": " + a);
+    assert.ok(a[2] >= 0 && a[3] <= drawing.h, what + ": " + a);
+    for (const b of boxes.slice(i + 1)) {
+      const apart =
+        a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2];
+      assert.ok(apart, what + ": " + a + " over " + b);
+    }
+  });
+}
 
 // The framework's enums, as far as the lookups use them.
 const SEARCH = { Airport: "sA", Intersection: "sW", Vor: "sV", Ndb: "sN" };
@@ -770,6 +828,8 @@ function pageState(changes) {
 
 module.exports = {
   FLOWN,
+  DRAWS,
+  checkDrawing,
   landedLines,
   nextHtml,
   pageState,

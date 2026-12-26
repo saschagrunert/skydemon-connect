@@ -1054,11 +1054,27 @@
   }
 
   /**
-   * The runway end, drawn as the aircraft takes it, from the left, lands
-   * whether to land, as HTML: over it what is needed, on the ground and in
-   * the air, and, paler, what is advised beyond that. Where that is more
-   * than there is, the runway is shorter than the row, and what lies past
-   * its end in the colours of a warning.
+   * Whether surface is snow or ice, as which any counts where rain freezes,
+   * see FieldLooks.ask: nothing says what lies below it.
+   */
+  function frozenGround(/** @type {string} */ surface) {
+    return surface === "snow" || surface === "ice";
+  }
+
+  /** Whether surface is a known one, neither paved nor frozen, e.g. grass. */
+  function softGround(/** @type {string} */ surface) {
+    return !(
+      ["", "asphalt", "concrete", "paved"].includes(surface) ||
+      frozenGround(surface)
+    );
+  }
+
+  /**
+   * The runway end where the engine doesn't draw, see runwayOf, as the
+   * aircraft takes it, from the left, lands whether to land, as HTML: over it
+   * what is needed, on the ground and in the air, and, paler, what is advised
+   * beyond that. Where that is more than there is, the runway is shorter than
+   * the row, and what lies past its end in the colours of a warning.
    * @param {DistancesEndSums} end
    * @param {boolean} lands
    */
@@ -1095,10 +1111,11 @@
       }
       from += m;
     }
-    const ground = { "": " sdc-unknown", asphalt: "", concrete: "", paved: "" };
-    const soft = Object.prototype.hasOwnProperty.call(ground, end.surface)
-      ? /** @type {Record<string, string>} */ (ground)[end.surface]
-      : " sdc-soft";
+    const soft = softGround(end.surface)
+      ? " sdc-soft"
+      : end.surface === ""
+        ? " sdc-unknown"
+        : "";
     return (
       '<div class="sdc-rwy"><div class="sdc-strip' +
       soft +
@@ -1299,14 +1316,16 @@
   /**
    * A field, row, at its place at, as HTML: a line, the runway drawn, and
    * what is needed of it, all of it to tap for fieldMoreHtml, open whether
-   * that shows.
+   * that shows. room is that of the drawing, null where the engine draws none.
    * @param {FieldRow} row
    * @param {number} at
    * @param {boolean} open
+   * @param {Room | null} room
    */
-  function fieldHtml(row, at, open) {
+  function fieldHtml(row, at, open, room) {
     const { sums } = row;
     const end = sums.ends[0];
+    const lands = row.op !== "takeoff";
     const line =
       '<div class="sdc-grow"><span class="sdc-to">' +
       escapeHtml(row.name) +
@@ -1335,11 +1354,13 @@
       line +
       endWind(end) +
       '<div class="sdc-chevron"></div></div>' +
-      runwayHtml(end, row.op !== "takeoff") +
+      (room
+        ? drawingHtml(runwayOf(end, lands, room))
+        : runwayHtml(end, lands)) +
       needsHtml(end, row.lessM) +
       hintHtml(assumed && sumsHtml(sentence(assumed))) +
       "</div>" +
-      (open ? fieldMoreHtml(row, at) : "") +
+      (open ? (room ? runwayKeyHtml(end) : "") + fieldMoreHtml(row, at) : "") +
       "</div>"
     );
   }
@@ -1347,12 +1368,13 @@
   /**
    * The fields of f at places, as HTML, the one of open opened, null for
    * none, then whose figures they are, or why there are none for the
-   * aircraft.
+   * aircraft. room is that of the drawings, see fieldHtml.
    * @param {FieldsShown} f
    * @param {number[]} places
    * @param {number | null} open
+   * @param {Room | null} room
    */
-  function fieldsHtml(f, places, open) {
+  function fieldsHtml(f, places, open, room) {
     const rows = places.filter((at) => f.rows[at]);
     const of = rows.map((at) => /** @type {FieldRow} */ (f.rows[at]));
     const by = of.map((row) => row.sums.by);
@@ -1361,7 +1383,9 @@
     const said = Array.from(new Set(by.concat(why))).filter(Boolean);
     return of.length === 0
       ? ""
-      : of.map((row, i) => fieldHtml(row, rows[i], rows[i] === open)).join("") +
+      : of
+          .map((row, i) => fieldHtml(row, rows[i], rows[i] === open, room))
+          .join("") +
           hintHtml(
             said
               .map((text) => sumsHtml(sentence(text)))
