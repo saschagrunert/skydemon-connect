@@ -860,9 +860,10 @@ func asRead(ofp *apiOFP, p *Plan) string {
 		"time_generated " + madeText(ofp.Params.TimeGenerated.number, p.Generated),
 		"sched_out " + numText(ofp.Times.SchedOut.number) + ", sched_off " +
 			numText(ofp.Times.SchedOff.number) + departureText(p.Departure),
-		"SID " + orNone(proc.SID) + " runway " + orNone(proc.Runway) + ", STAR " +
-			orNone(proc.STAR) + " via " + orNone(proc.Via) + " runway " +
-			orNone(proc.ArrivalRunway),
+		"SID " + orNone(proc.SID) + " via " + orNone(proc.SIDVia) + " to " +
+			orNone(proc.SIDTo) + " runway " + orNone(proc.Runway) + ", STAR " +
+			orNone(proc.STAR) + " via " + orNone(proc.Via) + " to " + orNone(proc.STARTo) +
+			" runway " + orNone(proc.ArrivalRunway),
 		alternateRead(ofp, p),
 		// Last, so that the cap cuts them rather than the alternate's.
 		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
@@ -1043,7 +1044,8 @@ func beforeEnd(navlog []apiFix, destination string) []apiFix {
 // or not, is where it starts. Either is one only with a fix flagged
 // among them, as an airway's aren't, and only of a name: one reached by
 // DCT, which the avionics can't load by name, keeps its fixes. One run
-// alone, of one name, is a SID.
+// alone, of one name, is a SID. Between which fixes either goes is told as
+// passed has it.
 func procedures(fixes []navFix) ([]navFix, Procedures) {
 	var proc Procedures
 
@@ -1054,18 +1056,46 @@ func procedures(fixes []navFix) ([]navFix, Procedures) {
 	if start > 0 {
 		proc.SID = fixes[0].via
 		first = start - 1
+		proc.SIDVia, proc.SIDTo = passed(fixes[0].Ident, fixes[first].Ident)
 	}
 
 	if end < len(fixes) {
 		proc.STAR = fixes[end].via
 
 		if end > 0 {
-			proc.Via = fixes[end-1].Ident
+			entry := fixes[end-1].Ident
+			// Also without its last: the entry alone tells the transition.
+			if charted.MatchString(entry) {
+				proc.Via = entry
+			}
+
+			_, proc.STARTo = passed(entry, fixes[len(fixes)-1].Ident)
 		}
 	}
 
 	return fixes[first:end], proc
 }
+
+// passed are the idents first and last of the fixes a SID or a STAR starts
+// and ends at, by which the pilot picks its transition in the avionics: ""
+// each where it isn't on the chart, see charted, and both where the last
+// isn't, or where they are one, which tells no way.
+func passed(first, last string) (string, string) {
+	switch {
+	case first == last || !charted.MatchString(last):
+		return "", ""
+	case !charted.MatchString(first):
+		return "", last
+	}
+
+	return first, last
+}
+
+// charted matches a fix's ident a chart shows: a navaid's or a waypoint's
+// letters, e.g. B, SEA or LAVAA, or an RNAV point's two letters and three
+// digits, e.g. XX148. Not a runway's, e.g. RW10R, a position's, nor one the
+// navigation data makes up of a radial and a distance, e.g. D261H.
+var charted = regexp.MustCompile(`^([A-Z]{1,5}|[A-Z]{2}\d{3})$`)
 
 // sidEnd is the index of the first fix after the SID's, 0 without one.
 func sidEnd(fixes []navFix) int {

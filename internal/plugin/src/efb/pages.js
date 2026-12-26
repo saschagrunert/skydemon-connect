@@ -412,10 +412,11 @@
   /**
    * The SID and the STAR SimBrief planned for route, which leaves them out,
    * as HTML, "" without any: below the words that they are SimBrief's plan,
-   * as ATC may clear others, a line each, its name, the fix the STAR is
-   * joined at and its runway, those known. In place of one of the two that
-   * isn't known, its runway alone: not that there is none, as the plan may
-   * have it without its name.
+   * as ATC may clear others, a line each, its name, the points it starts and
+   * ends at, by which the pilot picks its transition in the avionics, and its
+   * runway, those known. In place of one of the two that isn't known, its
+   * runway alone: not that there is none, as the plan may have it without its
+   * name.
    * @param {ServerRoute} route
    */
   function proceduresHtml(route) {
@@ -423,15 +424,20 @@
     if (!p.sid && !p.star) {
       return "";
     }
-    const line = (end, kind, name, via, runway) => {
+    const line = (end, kind, name, via, to, runway) => {
       const parts = [];
+      // Not broken between the points on a narrow page, but before them.
+      const way = [via && "via " + via, to && "to " + to]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/ /g, NBSP);
       if (name) {
         parts.push(
           kind +
             ' <span class="sdc-name">' +
             escapeHtml(name) +
             "</span>" +
-            (via ? " via " + escapeHtml(via) : ""),
+            (way ? " " + escapeHtml(way) : ""),
         );
       }
       if (runway) {
@@ -443,8 +449,8 @@
     };
     return (
       '<div><div class="sdc-label">SimBrief planned</div>' +
-      line("Departure", "SID", p.sid, "", p.runway) +
-      line("Arrival", "STAR", p.star, p.via, p.arrivalRunway) +
+      line("Departure", "SID", p.sid, p.sidVia, p.sidTo, p.runway) +
+      line("Arrival", "STAR", p.star, p.via, p.starTo, p.arrivalRunway) +
       "</div>"
     );
   }

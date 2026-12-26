@@ -417,13 +417,17 @@ type Alternate struct {
 // Procedures are the SID and the STAR planned for a route, never a
 // clearance, see Route.Procedures: "" for each not known.
 type Procedures struct {
-	// SID is e.g. LAVAA5, and Runway the one it is planned from, e.g. 10R.
+	// SID is e.g. LAVAA5, SIDVia its first fix, SIDTo its last, where the
+	// route goes on, and Runway the one it is planned from, e.g. 10R.
 	SID    string `json:"sid,omitempty"`
+	SIDVia string `json:"sidVia,omitempty"`
+	SIDTo  string `json:"sidTo,omitempty"`
 	Runway string `json:"runway,omitempty"`
-	// STAR is e.g. HELNS5, Via the fix it is planned to be joined at, and
-	// ArrivalRunway the one planned to land on.
+	// STAR is e.g. HELNS5, Via the fix it is planned to be joined at, STARTo
+	// its last, and ArrivalRunway the one planned to land on.
 	STAR          string `json:"star,omitempty"`
 	Via           string `json:"via,omitempty"`
+	STARTo        string `json:"starTo,omitempty"`
 	ArrivalRunway string `json:"arrivalRunway,omitempty"`
 }
 

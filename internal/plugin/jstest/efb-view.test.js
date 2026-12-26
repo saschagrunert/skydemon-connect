@@ -493,7 +493,7 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
   );
   // The SID and the STAR SimBrief planned below its figures, a line each,
   // with what is known of them, escaped; of one of them alone, the other's
-  // runway too, and without both nothing.
+  // runway too, and without both nothing. No line breaks between its points.
   const line = (...parts) =>
     '<div class="sdc-alternate">' + sdcList(...parts) + "</div>";
   const bold = (text) => '<span class="sdc-name">' + text + "</span>";
@@ -501,13 +501,33 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
     [
       {
         sid: "ABCDE3N",
+        sidVia: "FGHIJ",
+        sidTo: "ABCDE",
         runway: "26R",
         star: "UVWXY2B",
         via: "UVWXY",
+        starTo: "KLMNO",
         arrivalRunway: "08L",
       },
+      line(
+        "SID " + bold("ABCDE3N") + " via\u00a0FGHIJ\u00a0to\u00a0ABCDE",
+        "runway 26R",
+      ),
+      line(
+        "STAR " + bold("UVWXY2B") + " via\u00a0UVWXY\u00a0to\u00a0KLMNO",
+        "runway 08L",
+      ),
+    ],
+    // Of a plan an earlier version imported.
+    [
+      { sid: "ABCDE3N", runway: "26R", star: "UVWXY2B", via: "UVWXY" },
       line("SID " + bold("ABCDE3N"), "runway 26R"),
-      line("STAR " + bold("UVWXY2B") + " via UVWXY", "runway 08L"),
+      line("STAR " + bold("UVWXY2B") + " via\u00a0UVWXY"),
+    ],
+    // Where it starts isn't clear.
+    [
+      { sid: "ABCDE3N", sidTo: "<T>" },
+      line("SID " + bold("ABCDE3N") + " to\u00a0&lt;T&gt;"),
     ],
     [
       { sid: "<S>", runway: "<R>", arrivalRunway: "08L" },
@@ -517,7 +537,10 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
     [
       { runway: "<D>", star: "<S>", via: "<V>", arrivalRunway: "<R>" },
       line("Departure runway &lt;D&gt;"),
-      line("STAR " + bold("&lt;S&gt;") + " via &lt;V&gt;", "runway &lt;R&gt;"),
+      line(
+        "STAR " + bold("&lt;S&gt;") + " via\u00a0&lt;V&gt;",
+        "runway &lt;R&gt;",
+      ),
     ],
     [{ sid: "ABCDE3N" }, line("SID " + bold("ABCDE3N"))],
     [{ star: "UVWXY2B" }, line("STAR " + bold("UVWXY2B"))],

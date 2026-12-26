@@ -104,8 +104,9 @@ func TestSimBriefSteps(t *testing.T) {
 	}
 
 	if !slices.Contains(textsOf(made.Notes), Note{
-		NoteProcedures, "SimBrief's SID ABCDE3N (runway 26R), STAR UVWXY2B via UVWXY aren't in " +
-			"the route: it has the points between.", false,
+		NoteProcedures, "SimBrief's SID ABCDE3N via XX261 to ABCDE (runway 26R), STAR UVWXY2B " +
+			"via UVWXY to YY401 aren't in the route: it has the points from where the SID ends " +
+			"to where the STAR begins.", false,
 	}) {
 		t.Errorf("notes: %+v", made.Notes)
 	}

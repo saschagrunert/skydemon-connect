@@ -64,9 +64,12 @@ interface ServerAlternate {
 // route.Procedures: the SID and the STAR SimBrief planned for the route.
 interface ServerProcedures {
   sid?: string;
+  sidVia?: string;
+  sidTo?: string;
   runway?: string;
   star?: string;
   via?: string;
+  starTo?: string;
   arrivalRunway?: string;
 }
 

@@ -108,7 +108,8 @@ func fullRoute() route.Route {
 		SavedOver: "SkyDemon saved EDDK-EDLN over your SimBrief plan EDDK-EDLE. " +
 			"Close it in SkyDemon, then import again.",
 		Procedures: &route.Procedures{
-			SID: "LAVAA5", Runway: "10R", STAR: "HELNS5", Via: "SEA", ArrivalRunway: "16L",
+			SID: "LAVAA5", SIDVia: "AAAAA", SIDTo: "BBBBB", Runway: "10R",
+			STAR: "HELNS5", Via: "SEA", STARTo: "CCCCC", ArrivalRunway: "16L",
 		},
 		FormRoutes: []route.FormRoute{
 			{Number: 1, Name: "EDDK-EDLN"},

@@ -269,19 +269,33 @@ func TestPlanNotes(t *testing.T) {
 	t.Parallel()
 
 	p := examplePlan(t)
-	p.Procedures = simbrief.Procedures{SID: "ABCDE1A", Runway: "29", STAR: "", Via: ""}
+	p.Procedures = simbrief.Procedures{
+		SID: "ABCDE1A", SIDVia: "FGHIJ", SIDTo: "ABCDE", Runway: "29",
+		STAR: "", Via: "", STARTo: "", ArrivalRunway: "",
+	}
 	p.Alternate = nil
 	p.AlternateErr = &simbrief.AlternateError{Ident: "", Err: errNoOneRoute}
 
 	want := []Note{
 		{
-			NoteProcedures, "SimBrief's SID ABCDE1A (runway 29) isn't in the route: " +
-				"it has the points between.", false,
+			NoteProcedures, "SimBrief's SID ABCDE1A via FGHIJ to ABCDE (runway 29) isn't in " +
+				"the route: it has the points from where the SID ends.", false,
 		},
 		{NoteAlternate, "The alternate ZZZZ is left out: it isn't one route.", true},
 	}
 	if got := textsOf(planNotes(p)); !slices.Equal(got, want) {
 		t.Errorf("%+v", got)
+	}
+
+	p.Procedures = simbrief.Procedures{
+		SID: "", SIDVia: "", SIDTo: "", Runway: "29",
+		STAR: "UVWXY2B", Via: "UVWXY", STARTo: "KLMNO", ArrivalRunway: "11",
+	}
+
+	want[0].Text = "SimBrief's STAR UVWXY2B via UVWXY to KLMNO isn't in the route: it has the " +
+		"points to where the STAR begins."
+	if got := textsOf(planNotes(p)); !slices.Equal(got, want) {
+		t.Errorf("a STAR alone: %+v", got)
 	}
 }
 

@@ -958,7 +958,7 @@ plan.flown.usable null
 plan.flown.wind null
 plan.fuel null
 plan.notes[0] {"check":true,"code":"aircraft","text":"SimBrief planned it for N123AB of type BE36, which none of your aircraft here is. Open its file to see time and fuel."}
-plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 (runway 16R), STAR DELTA3 via DELTA aren't in the route: it has the points between."}
+plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 via ALPHA to BRAVO (runway 16R), STAR DELTA3 via DELTA to FOXXY aren't in the route: it has the points from where the SID ends to where the STAR begins."}
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}
 plan.picks {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
 plan.planned null

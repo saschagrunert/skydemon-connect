@@ -1029,6 +1029,17 @@ for (const [device, settings] of [
       );
       assert.equal(new Set(offsets.map(String)).size, 1, String(offsets));
 
+      // Between which points the SID and the STAR go, for the avionics.
+      if (await act(page, "more-notes").count()) {
+        await tap(page, "more-notes");
+      }
+      await page
+        .getByText(
+          "SimBrief's SID ABCDE3N via XX261 to ABCDE (runway 26R), STAR " +
+            "UVWXY2B via UVWXY to YY401 aren't in the route",
+        )
+        .waitFor();
+
       assert.deepEqual(await faults(page, { touch: settings.isMobile }), []);
     },
   );

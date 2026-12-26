@@ -143,14 +143,19 @@ func (p *Plan) Name() string {
 // noCode is ICAO's code for an aerodrome without one.
 const noCode = "ZZZZ"
 
-// Procedures are an IFR plan's SID, with the Runway it starts from, and
-// STAR, with the fix it is joined at, Via, and the ArrivalRunway after it:
-// "" for those the plan doesn't tell. The record keeps them, see recorded.
+// Procedures are an IFR plan's SID, with the Runway it starts from, its
+// first fix, SIDVia, and its last, SIDTo, where the route goes on, and STAR,
+// with the fix it is joined at, Via, its last, STARTo, and the ArrivalRunway
+// after it: "" for those the plan doesn't tell, or not clearly, see passed.
+// The record keeps them, see recorded.
 type Procedures struct {
 	SID           string `json:"sid,omitempty"`
+	SIDVia        string `json:"sidVia,omitempty"`
+	SIDTo         string `json:"sidTo,omitempty"`
 	Runway        string `json:"runway,omitempty"`
 	STAR          string `json:"star,omitempty"`
 	Via           string `json:"via,omitempty"`
+	STARTo        string `json:"starTo,omitempty"`
 	ArrivalRunway string `json:"arrivalRunway,omitempty"`
 }
 
@@ -168,14 +173,15 @@ func (p Procedures) Names() []string {
 	return names
 }
 
-// String is the procedures as the tray tells them, e.g. "SID LAVAA5
-// (runway 10R), STAR HELNS5 via SEA": "" for none. The runway of the arrival
-// is on the EFB app's page only, see Writer.Planned.
+// String is the procedures as the tray tells them, e.g. "SID LAVAA5 via
+// AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC": "" for none.
+// The runway of the arrival is on the EFB app's page only, see
+// Writer.Planned.
 func (p Procedures) String() string {
 	var parts []string
 
 	if p.SID != "" {
-		sid := "SID " + p.SID
+		sid := "SID " + p.SID + between(p.SIDVia, p.SIDTo)
 		if p.Runway != "" {
 			sid += " (runway " + p.Runway + ")"
 		}
@@ -184,15 +190,25 @@ func (p Procedures) String() string {
 	}
 
 	if p.STAR != "" {
-		star := "STAR " + p.STAR
-		if p.Via != "" {
-			star += " via " + p.Via
-		}
-
-		parts = append(parts, star)
+		parts = append(parts, "STAR "+p.STAR+between(p.Via, p.STARTo))
 	}
 
 	return strings.Join(parts, ", ")
+}
+
+// between is between which fixes a procedure goes, those of the two there are,
+// e.g. " via AAAAA to BBBBB", "" for neither.
+func between(first, last string) string {
+	out := ""
+	if first != "" {
+		out = " via " + first
+	}
+
+	if last != "" {
+		out += " to " + last
+	}
+
+	return out
 }
 
 // Point is a point of a plan.
