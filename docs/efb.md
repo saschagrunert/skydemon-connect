@@ -15,7 +15,8 @@ the sections after it.
 
 - [What the page shows](#what-the-page-shows):
   [the status line](#the-status-line), [Plan](#plan),
-  [Cockpit](#cockpit) and [Flight](#flight)
+  [Cockpit](#cockpit), [Flight](#flight) and
+  [the trip from the side](#the-trip-from-the-side)
 - [The pilot log](#the-pilot-log), with
   [the avionics' flight plan](#the-avionics-flight-plan),
   [its frequencies to tap](#tap-a-frequency),
@@ -44,16 +45,19 @@ also the next time off blocks.
 alt="The EFB app's page Plan on the tablet, 936 px wide: the tabs Plan,
 Cockpit and Flight; the status line Not sent: a new route, saved during
 the flight. Tap Send to avionics to replace the flight plan; the route
-EDKB-EDFE with its distance, time and altitude, its alternate, EDFZ, 19 NM
-on, with 109.0 L left there, the two routes of a round trip to pick, 1
-EDKB-EDFE and 2 EDFE-EDKB, below them Send to avionics in blue, File on
+EDKB-EDFE with its distance, time and altitudes; the trip from the side,
+Top of climb 6 min, 4,500 ft, 3,500 ft, Descend at 37 min, 7.8 NM before,
+with its points below it; its alternate, EDFZ, 19 NM on, with 109.0 L left
+there, the two routes of a round trip to pick, 1 EDKB-EDFE and 2
+EDFE-EDKB, below them Send to avionics in blue, File on
 VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with Load
 fuel and payload; and Another plan with Import latest SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
 the altitude planned, how far and how long it is and the heading to
-steer, with the destination, its time and the fuel left there, below it
+steer, the trip from the side with the aircraft on it, Descend in 11 NM,
+5:50 min, and the destination, its time and the fuel left there, below it
 the alternate, alike; the ground speed, the wind, below it an arrow up
 with 7 and one to the left with 12 kt, fuel and flow; the FIS there,
 123.525 Langen Information, as a button; the pilot log with the 3 points
@@ -73,8 +77,9 @@ its end shows more below it when tapped.
 <p>
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
-next point, what the aircraft does now, the FIS there, the nearest METAR
-and the block times, on the right the pilot log">
+next point with the trip from the side, what the aircraft does now, the
+FIS there, the nearest METAR and the block times, on the right the pilot
+log">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -101,8 +106,9 @@ connected, if you flew with it here the last time.
 
 ### Plan
 
-- **The route:** its name and places, distance, time in still air with
-  climb and descent, and level; of a SimBrief plan, the
+- **The route:** its name and places, distance, and time in still air with
+  climb and descent; [the trip from the side](#the-trip-from-the-side),
+  with its altitudes; of a SimBrief plan, the
   [SID and STAR it has](simbrief.md#the-sid-and-the-star), which the
   route leaves out, and below each what the avionics have, once you loaded
   one there; its alternate, how far that is from the
@@ -190,7 +196,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 
 - **Next:** the next point, the altitude planned to it, how far and how
   long it is and the heading to steer (**HDG**), with MSFS's wind, before
-  the takeoff the track (**TRK**); below it the destination, its ETA and
+  the takeoff the track (**TRK**); below it
+  [the trip from the side](#the-trip-from-the-side), then the destination, its ETA and
   the fuel left there, in amber with
   `Less than 30 min of usable fuel left there`, by the burn SkyDemon
   plans, in red with `No usable fuel left there`; and below that the
@@ -216,7 +223,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 
 <img src="images/efb/diverted-936.png" width="420"
 alt="The page Flight on a diversion: the next point is the alternate EDFZ,
-5.2 NM and 3:12 min to go, heading 256 degrees; below it the destination
+5.2 NM and 3:12 min to go, heading 256 degrees; the trip from the side,
+which ends at EDFZ, with Descend now; below it the destination
 EDFE, 14 NM back, and Alternate EDFZ, 15:37Z, 110.6 L left there">
 
 On the way to the alternate.
@@ -230,6 +238,44 @@ Next: EDFE-EDKB, route 2 of 2, with its distance, time and fuel, and to
 set the parking brake and stop the engine; its pilot log">
 
 After the landing at a stop.
+
+### The trip from the side
+
+The pages **Plan** and **Flight** draw your trip from the side: the
+altitudes planned, how far they go, and the points, named where there is
+room. It is as SkyDemon plans it, in still air and without terrain, so it
+doesn't show what you fly over.
+
+On **Plan** it tells when you are at the top of the climb, and when to
+begin the descent, which ends 1,000 ft above the destination, as the
+pilot log's does. Without a rate, a speed or a burn for the climb or the
+descent in SkyDemon each altitude is a step, and nothing is said of them.
+A route without altitudes isn't drawn.
+
+In flight the plan is a thin grey line, and in blue is how the flight goes
+on from where you are, by the same figures as the times and the fuel. It
+climbs to the altitude planned while you climb, and is level about a
+minute after you levelled off. It says in words what comes next: `At 4,500
+ft in 4.2 NM · 2:52 min` on the way to an altitude, `To 3,500 ft in`
+before another, and `Descend now to 3,500 ft` where you are to go down to
+it but stay level. `Descend in 24 NM` comes before the descent to the
+destination, then `Descend now` or `Needs` with the rate that still gets
+you there. Stay above the altitude planned, and the descent begins
+earlier; begin it early, and `Needs` comes earlier too.
+
+It tells no rate in the last mile, none too steep to fly, and none to a
+place whose elevation the app doesn't know: an alternate, or a destination
+without an airfield in MSFS. Within 250 ft of the altitude planned you are
+drawn on it. Your altitude is the altimeter's, on a flight level that of
+standard pressure; the descent is by the altimeter.
+
+<img src="images/efb/above-936.png" width="420"
+alt="The page Flight above the altitude planned: the aircraft and the blue
+line ahead of it above the thin grey line of the plan, with 3,500 ft below
+it, Descend in 17 NM, 9:44 min; the points EDKB, ECHO and SGB passed, NOVEM
+next, and EDFE">
+
+Higher than planned: the descent begins before the plan's.
 
 ## The pilot log
 

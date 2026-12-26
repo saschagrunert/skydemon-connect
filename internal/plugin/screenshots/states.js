@@ -653,15 +653,28 @@
     sender.refreshPage();
   }
 
+  /** The flight in the air along legs, see wholeFlightSteps. */
+  async function flyingAlong(app, legs) {
+    const { sender, get, values } = app;
+    await sentAtStart(app);
+    values["BRAKE PARKING POSITION"] = 0;
+    values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
+    const steps = wholeFlightSteps(get, legs.concat({ air: true }));
+    track(app, TAXI_OUT.concat(steps));
+    sender.seen = { flew: true, at: null };
+    sender.showCanLoad();
+    sender.refreshPage();
+  }
+
   // What the page says of a route saved during the flight, away from its
   // start, as Sender.offer says it.
   const OFFERED =
     "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
 
   /** route saved during the flight, away from its start, see OFFERED. */
-  function offered(app, route = ROUTE) {
+  function offered(app, route = ROUTE, facs = FACILITIES) {
     const { sender } = app;
-    withRoute(app, route);
+    withRoute(app, route, facs);
     sender.lastId = ROUTE.id;
     sender.say(OFFERED);
     // As Sender.offer leaves it: the cockpit set-up waits for the start.
@@ -669,6 +682,40 @@
     sender.showCanLoad();
     sender.refreshPage();
   }
+
+  // A route of many short legs, planned without a climb or a descent.
+  const MANY = [
+    ["ECHO", 50.7, 7.3, 2500],
+    ["LINZ", 50.57, 7.28, 2500],
+    ["NEUWI", 50.43, 7.46, 2500],
+    ["KOBEL", 50.35, 7.6, 3500],
+    ["RHENS", 50.27, 7.64, 3500],
+    ["BOPPA", 50.23, 7.59, 3500],
+    ["GOARS", 50.15, 7.72, 3500],
+    ["LORCH", 50.05, 7.8, 5500],
+    ["BINGE", 49.96, 7.9, 5500],
+    ["KREUZ", 49.84, 7.87, 5500],
+    ["ALZEY", 49.75, 8.12, 5500],
+    ["WORMS", 49.63, 8.36, 5500],
+    ["NOVEM", 49.85, 8.7, 3500],
+  ];
+  const WINDING = Object.assign({}, ROUTE, {
+    routeCount: 1,
+    formRoutes: undefined,
+    points: [ROUTE.points[0]].concat(
+      MANY.map(([, lat, lon, levelFt]) => ({
+        lat,
+        lon,
+        levelFt,
+        type: "ReportingPoint",
+      })),
+      ROUTE.points[4],
+    ),
+    performance: Object.assign({}, ROUTE.performance, {
+      climbFpm: 0,
+      descentFpm: 0,
+    }),
+  });
 
   // ROUTE as SimBrief's plan for IFR, imported, of which it is all of the
   // file.
@@ -774,6 +821,25 @@
         view.toggle("fuel");
       },
     },
+    // A route of many legs without figures of the climb and the descent: its
+    // altitudes are steps.
+    winding: {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup: (app) =>
+        offered(
+          app,
+          WINDING,
+          [FACILITIES[0]].concat(
+            MANY.map(([ident, lat, lon]) => ({
+              icao: "W      " + ident,
+              lat,
+              lon,
+            })),
+            FACILITIES[4],
+          ),
+        ),
+    },
     // At the start, cold and dark; then with the battery on; then the
     // avionics, for three seconds.
     battery: {
@@ -853,34 +919,36 @@
         sender.live.set(live);
       },
     },
+    // The same flight above the altitude planned: it descends earlier.
+    above: {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      setup: (app) =>
+        flyingAlong(app, [
+          { to: ECHO, altFt: 2500, head: 4 },
+          { to: SGB, altFt: 4500, head: 14 },
+          {
+            to: beside(SGB, NOVEMBER, 0.4, 0, 0),
+            altFt: 4500,
+            head: 11,
+          },
+        ]),
+    },
     // The same flight on the last leg, on the way to the alternate: that
     // is the next point.
     diverted: {
       widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
-        const { sender, get, values } = app;
-        await sentAtStart(app);
-        values["BRAKE PARKING POSITION"] = 0;
-        values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
         const turned = beside(NOVEMBER, EDFE, 0.4, 0, 0);
         const near = beside(turned, ROUTE.alternate, 0.7, 0, 0);
-        track(
-          app,
-          TAXI_OUT.concat(
-            wholeFlightSteps(get, [
-              { to: ECHO, altFt: 2500, head: 4 },
-              { to: SGB, altFt: 4500, head: 14 },
-              { to: NOVEMBER, altFt: 3500, head: 11 },
-              { to: turned, altFt: 3500, head: 4 },
-              { to: near, altFt: 3500, head: 14 },
-              { air: true },
-            ]),
-          ),
-        );
-        sender.seen = { flew: true, at: null };
-        sender.showCanLoad();
-        sender.refreshPage();
+        await flyingAlong(app, [
+          { to: ECHO, altFt: 2500, head: 4 },
+          { to: SGB, altFt: 4500, head: 14 },
+          { to: NOVEMBER, altFt: 3500, head: 11 },
+          { to: turned, altFt: 3500, head: 4 },
+          { to: near, altFt: 3500, head: 14 },
+        ]);
       },
     },
     // The same flight, with an approach with a hold loaded in the G1000,

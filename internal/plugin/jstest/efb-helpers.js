@@ -102,7 +102,14 @@ function app(values, globals, token) {
       "airportRoute",
       "comingCells",
       "switchHtml",
-      "nextHtml",
+      "nextParts",
+      "tripOf",
+      "ftAt",
+      "wideAs",
+      "drawingHtml",
+      "drawsSvg",
+      "redraw",
+      "pathOf",
       "noRouteYetText",
       "landedHtml",
       "pointsHtml",
@@ -664,6 +671,20 @@ function viewed(values, globals) {
   };
 }
 
+/** The page's card Next of d by live, as HTML, "" without: see nextParts. */
+function nextHtml({ nextParts }, d, live) {
+  const next = nextParts(d, live);
+  return next
+    ? '<div class="sdc-next">' +
+        next.head +
+        '</div><div class="sdc-row">' +
+        next.row +
+        '</div><div class="sdc-last">' +
+        next.end +
+        "</div>"
+    : "";
+}
+
 /** ROUTE's details as the page shows them, see Sender.details. */
 function routeDetails(scope, route) {
   return {
@@ -744,6 +765,7 @@ function pageState(changes) {
 module.exports = {
   FLOWN,
   landedLines,
+  nextHtml,
   pageState,
   Subject,
   app,

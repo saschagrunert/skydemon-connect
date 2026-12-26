@@ -252,6 +252,10 @@
   // Below this width the next point's figures are smaller, see STYLE.
   const NARROW_PX = 640;
   const MEASURE_MS = 1000;
+  // Of STYLE: how far a card's content is from its side, and two columns
+  // from each other.
+  const CARD_SIDE_PX = 24;
+  const COLUMNS_APART_PX = 24;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // How quickly the fuel flow shown follows the engines', and the ground
@@ -391,6 +395,15 @@
   // has this many at most, as many as SkyDemonConnect takes, see
   // aircraft.MaxLevels: contract_internal_test.go checks both.
   const LEVEL_APART_FT = 250;
+  // The sim's altitude as an altimeter has it, further than this from its
+  // true one, isn't taken: see Tracker.altitude.
+  const ALTIMETER_OFF_FT = 2000;
+  // The trip's line climbs to the altitude planned once the aircraft climbs
+  // this much, see Tracker.lookAtSlopes, until it does less than the second,
+  // some minute after it levelled off: see Tracker.goalOf.
+  const LINE_CLIMBS = 0.7;
+  const LINE_LEVELS = 0.6;
+  const STARTS_S = 15;
   const MAX_LEVELS = 8;
   // The flight is summed up this long after it landed at the earliest, so
   // that the last touchdown of a bounce counts.

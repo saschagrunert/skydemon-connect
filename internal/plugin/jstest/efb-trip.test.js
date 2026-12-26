@@ -1,0 +1,1077 @@
+// Unit tests of the trip from the side, drawn on the EFB app's pages Plan and
+// Flight, and of what the Tracker says for it: see draw.js and trip.js. See
+// load.js and efb-helpers.js.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { plain } = require("./load.js");
+const { app, viewed } = require("./efb-helpers.js");
+
+const scope = app();
+const { drawingHtml, legsOf, redraw, rhumbLine, tripOf, wideAs } = scope;
+
+const NM = 1 / rhumbLine({ lat: 50, lon: 8 }, { lat: 51, lon: 8 }).nm;
+const DA40 = {
+  climbFpm: 800,
+  climbFpmCeiling: 150,
+  ceilingFt: 16400,
+  climbKias: 76,
+  climbBurn: 34,
+  descentFpm: 600,
+  descentKias: 115,
+  descentBurn: 14,
+  trueAirspeed: true,
+  entries: [
+    { levelFt: 0, kt: 112, burn: 20 },
+    { levelFt: 12000, kt: 134, burn: 20 },
+  ],
+};
+const BARE = Object.assign({}, DA40, { climbFpm: 0, descentFpm: 0 });
+const FIELDS = { fromFt: 200, toFt: 400, toKnown: true };
+// The widths of the EFB's page and of the browser's window, as EFB px.
+const ROOMS = [
+  { w: 434, font: 24, scale: 1 },
+  { w: 556, font: 24, scale: 1 },
+  { w: 840, font: 28, scale: 1 },
+  { w: 504, font: 24, scale: 0.5 },
+  { w: 474, font: 24, scale: 0.5 },
+];
+
+/** A route due north of legs, [NM, altitude, more], see ServerRoute. */
+function routeOf(legs, more) {
+  let nm = 0;
+  const points = legs.map(([way, levelFt, point]) => {
+    nm += way;
+    return Object.assign({ lat: 50 + nm * NM, lon: 8, levelFt }, point);
+  });
+  return Object.assign(
+    {
+      id: "r",
+      name: "EDAA-EDBB",
+      fuelUnit: "L",
+      points: [{ lat: 50, lon: 8, levelFt: 0 }].concat(points),
+      performance: DA40,
+      loads: [],
+    },
+    more,
+  );
+}
+
+/** route as the page has it, its points named by names, in their order. */
+function details(route, names = []) {
+  const idents = route.points.map((_, i) => names[i] || null);
+  return {
+    route,
+    plan: scope.safeLoadPlan(route),
+    legs: legsOf(
+      route,
+      route.points.map(() => null),
+      idents,
+      FIELDS,
+    ),
+  };
+}
+
+const MAGENTA = "#f58cf5";
+
+const fl = (ft) => [ft, { flightLevel: true }];
+const LEGS = [
+  [6, 2500],
+  [20, 4500],
+  [35, 3500],
+  [8, 3500],
+];
+const ALTERNATE = { code: "EDCC", lat: 50 + 49 * NM, lon: 8.3, levelFt: 4500 };
+const names = (n) => [
+  "EDAA",
+  ...Array.from({ length: n - 1 }, (_, i) => "POI" + i),
+  "EDBB",
+];
+const ROUTES = {
+  "of a few legs": [routeOf(LEGS), names(4)],
+  "of one leg": [routeOf([[60, 4500]]), names(1)],
+  "of many legs": [
+    routeOf(
+      Array.from({ length: 14 }, (_, i) => [
+        3 + (i % 5),
+        1500 + 1000 * (i >> 2),
+      ]),
+    ),
+    names(14),
+  ],
+  "at flight levels": [
+    routeOf([
+      [20, ...fl(9000)],
+      [60, ...fl(11000)],
+      [50, ...fl(11000)],
+    ]),
+    names(3),
+  ],
+  "too short for its altitude": [routeOf([[4, 9500]]), names(1)],
+  "without names": [routeOf(LEGS), []],
+  "without figures of the climb and the descent": [
+    routeOf(LEGS, { performance: BARE }),
+    names(4),
+  ],
+  "without a performance": [routeOf(LEGS, { performance: null }), names(4)],
+};
+
+/**
+ * Flies route from nmFrom to nmTo, its end without, at the altitude of ft(NM
+ * along), at 120 kt north, then, with to, straight there for a while, and on to
+ * each of then, as the Tracker sees it: its live log each ten seconds, with the
+ * sim's values besides changed by sim(altitude, NM along).
+ */
+function flown(
+  route,
+  ft,
+  { nmFrom = 0, nmTo, to, then = [], sim, fields = FIELDS } = {},
+) {
+  const state = {
+    "E:ZULU TIME": 36000,
+    "NUMBER OF ENGINES": 1,
+    "ENG COMBUSTION:1": 1,
+    "ENG FUEL FLOW GPH:1": 6,
+    "FUEL TOTAL QUANTITY": 40,
+    "FUEL WEIGHT PER GALLON": 6,
+    "SIM ON GROUND": 1,
+    "PLANE LATITUDE": route.points[0].lat,
+    "PLANE LONGITUDE": 8,
+    "PLANE ALTITUDE": FIELDS.fromFt,
+  };
+  const tracker = new scope.Tracker((name) => state[name] || 0);
+  const tick = () => {
+    state["E:ZULU TIME"]++;
+    return tracker.tick(route, null, undefined, fields).live;
+  };
+  tick();
+  tick();
+  const all = route.points
+    .slice(1)
+    .reduce((nm, p, i) => nm + rhumbLine(route.points[i], p).nm, 0);
+  const said = [];
+  const by = 120 / 3600;
+  let nm = nmFrom;
+  let was = NaN;
+  const at = (lat, lon, track, alt) => {
+    Object.assign(state, {
+      "SIM ON GROUND": 0,
+      "PLANE ALT ABOVE GROUND": 1000,
+      "GROUND VELOCITY": 120,
+      "AIRSPEED TRUE": 120,
+      "GPS GROUND TRUE TRACK": track,
+      "PLANE LATITUDE": lat,
+      "PLANE LONGITUDE": lon,
+      "PLANE ALTITUDE": alt,
+      "VERTICAL SPEED": Number.isFinite(was) ? (alt - was) * 60 : 0,
+    });
+    Object.assign(state, sim ? sim(alt, nm) : {});
+    was = alt;
+    const live = tick();
+    if (said.length === 0 || state["E:ZULU TIME"] % 10 === 0) {
+      said.push(live);
+    }
+  };
+  for (; nm < (nmTo || all) - 0.1; nm += by) {
+    at(50 + nm * NM, 8, 0, ft(nm));
+  }
+  let from = { lat: 50 + nm * NM, lon: 8 };
+  for (const there of to ? [to, ...then] : []) {
+    const line = rhumbLine(from, there);
+    const place = (way) => ({
+      lat: from.lat + ((there.lat - from.lat) * way) / line.nm,
+      lon: from.lon + ((there.lon - from.lon) * way) / line.nm,
+    });
+    for (let way = 0; way < 12; way += by) {
+      const { lat, lon } = place(way);
+      at(lat, lon, line.track, ft(nm));
+    }
+    from = place(12);
+  }
+  return said;
+}
+
+/** drawing's words, a text after the other. */
+const words = ({ marks }) =>
+  marks
+    .filter((mark) => mark.tag === "text")
+    .map((mark) => mark.words.map(([text]) => text).join(""));
+
+/** What trip says of what comes next. */
+const saysOf = (trip) =>
+  plain(words(trip)).filter((t) => /^(At|To|Descend|Needs|Top) /.test(t));
+
+/** What the page Flight says of d along said, each once in turn. */
+function saidOf(d, said) {
+  const all = said.map((live) => saysOf(tripOf(d, live, ROOMS[2])).join("; "));
+  return all.filter((text, i) => text !== all[i - 1]);
+}
+
+/** Those of texts in feet, or, with unit, in ft/min. */
+const feetIn = (texts, unit = "ft(?!/)") =>
+  (
+    texts.join("; ").match(new RegExp("[\\d,]+(?= " + unit + ")", "g")) || []
+  ).map((ft) => Number(ft.replace(",", "")));
+
+/** The next point's dot or ring in trip. */
+const nextOf = ({ marks }) =>
+  marks
+    .map((mark) => mark.at)
+    .find((at) => at.cx && [at.fill, at.stroke].includes(MAGENTA));
+
+/** Checks that drawing keeps to its box, and its texts apart. */
+function check(drawing, what) {
+  const html = drawingHtml(drawing);
+  assert.doesNotMatch(html, /NaN|undefined|Infinity|null/, what);
+  assert.doesNotMatch(html, /style=|id=|url\(/, what);
+  assert.ok(html.match(/<[a-z]/g).length <= 70, what + ": " + html);
+  assert.ok(html.length < 5500, what + ": " + html.length);
+  const boxes = [];
+  for (const { tag, at, words = [] } of drawing.marks) {
+    if (tag === "circle") {
+      assert.ok(at.cx - at.r >= 0 && at.cx + at.r <= drawing.w, what);
+      assert.ok(at.cy - at.r >= 0 && at.cy + at.r <= drawing.h, what);
+    } else if (tag === "path" && !at.transform) {
+      for (const pair of at.d.replace("Z", "").slice(1).split("L")) {
+        const [x, y] = pair.split(" ").map(Number);
+        assert.ok(x >= 0 && x <= drawing.w, what + ": " + at.d);
+        assert.ok(y >= 0 && y <= drawing.h, what + ": " + at.d);
+      }
+    } else if (tag === "text") {
+      const size = at["font-size"];
+      assert.ok(size >= 20, what);
+      const wide = words.reduce((sum, [t, , b]) => sum + wideAs(t, size, b), 0);
+      const by = { start: 0, middle: wide / 2, end: wide }[at["text-anchor"]];
+      boxes.push([
+        at.x - by,
+        at.x - by + wide,
+        at.y - size * 0.75,
+        at.y,
+        words,
+      ]);
+    }
+  }
+  boxes.forEach((a, i) => {
+    assert.ok(a[0] >= -1.1 && a[1] <= drawing.w + 1.1, what + ": " + a);
+    assert.ok(a[2] >= 0 && a[3] <= drawing.h, what + ": " + a);
+    for (const b of boxes.slice(i + 1)) {
+      const apart =
+        a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2];
+      assert.ok(apart, what + ": " + a + " over " + b);
+    }
+  });
+}
+
+test("tripOf: planned and all along each flight, all of it in its box, no text over another", () => {
+  const over = (nm) => 1000 + 200 * nm;
+  for (const [name, [route, idents]] of Object.entries(ROUTES)) {
+    const d = details(route, idents);
+    const { path } = d.legs;
+    const planned = path
+      ? (nm) => scope.ftAt(path, nm)
+      : (nm) => Math.min(4500, 300 * nm + 200);
+    const flights = [
+      flown(route, planned),
+      flown(route, (nm) => planned(nm) + 900),
+      flown(route, over),
+      flown(route, () => 1500, { nmFrom: 2 }),
+    ];
+    for (const room of ROOMS) {
+      const what = name + ", " + room.w + " wide";
+      const plan = tripOf(d, null, room);
+      check(plan, what);
+      for (const [i, flight] of flights.entries()) {
+        flight.forEach((live, j) => {
+          if (j % 5 !== 0) {
+            return;
+          }
+          const trip = tripOf(d, live, room);
+          const at = what + ", flight " + i + ", " + j * 10 + " s";
+          check(trip, at);
+          // No altitude but one planned, or 1,000 ft above the field.
+          const levels = d.legs.legs.map((leg) => leg.levelFt).concat(1400);
+          for (const ft of feetIn(saysOf(trip))) {
+            assert.ok(levels.includes(ft), at + ": " + saysOf(trip));
+          }
+          // The next point is as far ahead of the aircraft as the page says.
+          const { nm: way } = live.at[live.at.length - 1];
+          const total = Math.max(way, d.legs.nm);
+          const here = total - way + live.at[live.legIndex].nm;
+          const x = 11 + (here / total) * (room.w - 22);
+          assert.ok(Math.abs(nextOf(trip).cx - x) <= 1, at);
+          // Its height never changes, so that nothing below it moves.
+          assert.equal(trip.h, tripOf(d, flight[0], room).h, at);
+        });
+      }
+    }
+  }
+});
+
+test("tripOf: on a diversion the plan ends where it began, and the way there is as long as that to the alternate then", () => {
+  for (const performance of [DA40, BARE]) {
+    const route = routeOf(LEGS, { alternate: ALTERNATE, performance });
+    const d = details(route, names(4));
+    // Turned off as the destination is near.
+    const said = flown(route, () => 3500, { nmTo: 66, to: ALTERNATE });
+    const first = said.findIndex(({ alternate }) => alternate && alternate.to);
+    assert.ok(first > 0);
+    const began = plain(said[first].alternate.to.began);
+    assert.ok(Math.abs(began.along - 65) < 3, JSON.stringify(began));
+    for (const live of said.slice(first)) {
+      assert.deepEqual(plain(live.alternate.to.began), began);
+      for (const room of ROOMS) {
+        const trip = tripOf(d, live, room);
+        check(trip, "diverted, " + room.w);
+        const last = trip.marks.filter((mark) => mark.tag === "circle").pop();
+        assert.equal(last.at.stroke, MAGENTA);
+        assert.ok(words(trip).includes("EDCC"));
+        assert.ok(!words(trip).includes("EDBB"));
+      }
+    }
+  }
+});
+
+test("tripOf: what the page says of it in words", () => {
+  const room = ROOMS[2];
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  const { path } = d.legs;
+  assert.deepEqual(plain(words(tripOf(d, null, room))), [
+    "4,500 ft",
+    "3,500 ft",
+    "EDBB",
+    "EDAA",
+    "POI0",
+    "POI1",
+    "POI2",
+    "Descend at 33 min, 7.0 NM before",
+    "Top of climb 6 min",
+  ]);
+  // Bare of the figures no climb or descent is told.
+  const bare = details(routeOf(LEGS, { performance: BARE }), names(4));
+  assert.equal(bare.legs.path, null);
+  const texts = words(tripOf(bare, null, room));
+  assert.ok(
+    texts.includes("4,500 ft") && !texts.some((t) => /climb|Descend/.test(t)),
+  );
+  // In flight, what comes next, by the drawing's order.
+  const said = flown(route, (nm) => scope.ftAt(path, nm));
+  const all = said.map((live) =>
+    saysOf(tripOf(d, live, room))
+      .join("; ")
+      .replace(/\d[\d.]* NM · [\d:]+ min|\d+ ft\/min/g, "#"),
+  );
+  assert.deepEqual(
+    all.filter((text, i) => text !== all[i - 1]),
+    [
+      // Until it climbs, as planned.
+      "Descend at 33 min, 7.0 NM before; Top of climb 6 min",
+      "At 4,500 ft in #",
+      "To 3,500 ft in #",
+      // Until it goes down.
+      "Descend now to 3,500 ft",
+      "At 3,500 ft in #",
+      "Descend in #",
+      "Descend now: # to 1,400 ft at EDBB",
+      "Needs # to 1,400 ft at EDBB",
+      // Not in the last mile.
+      "",
+    ],
+  );
+});
+
+test("tripOf: none without an altitude, a leg or a width, or where the aircraft isn't known to be", () => {
+  const [room] = ROOMS;
+  const flat = details(routeOf(LEGS.map(([nm]) => [nm, 0])), names(4));
+  assert.equal(tripOf(flat, null, room), null);
+  const d = details(routeOf(LEGS), names(4));
+  assert.equal(tripOf(d, null, null), null);
+  assert.equal(tripOf(d, { legIndex: 1, at: [] }, room), null);
+});
+
+test("Tracker: the trip's line ends as the page's time to the destination does", () => {
+  const route = routeOf(LEGS);
+  const path = legsOf(route, [], null, FIELDS).path;
+  for (const live of flown(route, (nm) => scope.ftAt(path, nm) + 400)) {
+    if (!live.trip || !live.trip.path) {
+      continue;
+    }
+    const [nm, ft, sec] = live.trip.path[live.trip.path.length - 1];
+    const end = live.at[live.at.length - 1];
+    assert.ok(Math.abs(nm - end.nm) < 0.01, nm + ", " + end.nm);
+    assert.ok(Math.abs(sec - end.ete) < 1, sec + ", " + end.ete);
+    assert.ok(ft > 1399, String(ft));
+  }
+});
+
+test("Tracker: the trip's altitude is the altimeter's, on standard pressure to a flight level, and the leg's where near it", () => {
+  const low = routeOf([[60, 4500]]);
+  const high = routeOf([[60, ...fl(9000)]]);
+  const trip = (route, ft, sim) => {
+    const said = flown(route, () => ft, { nmFrom: 20, nmTo: 21, sim });
+    return plain(said[said.length - 1].trip);
+  };
+  const as = (values) => () => values;
+  for (const [what, route, ft, values, want] of [
+    ["without another", low, 5200, {}, 5200],
+    [
+      "the altimeter's",
+      low,
+      4300,
+      { "INDICATED ALTITUDE CALIBRATED": 4900 },
+      4900,
+    ],
+    [
+      "not a wrong one",
+      low,
+      5200,
+      { "INDICATED ALTITUDE CALIBRATED": 29 },
+      5200,
+    ],
+    [
+      "not that of standard pressure",
+      low,
+      5200,
+      { "PRESSURE ALTITUDE": 4500 },
+      5200,
+    ],
+    ["to a flight level", high, 9800, { "PRESSURE ALTITUDE": 9300 }, 9300],
+    ["on it", high, 9800, { "PRESSURE ALTITUDE": 9100 }, 9000],
+    ["250 ft off", low, 4750, {}, 4500],
+    ["251 ft off", low, 4751, {}, 4751],
+    ["below it", low, 4250, {}, 4500],
+  ]) {
+    const { ft: got, path } = trip(route, ft, as(values));
+    assert.equal(got, want, what);
+    // Level from there on, but where it climbs to the level planned.
+    assert.equal(path[0][1], want, what);
+    if (want <= (route === low ? 4500 : 9000) + 1) {
+      assert.equal(path[1][1], want, what);
+      assert.ok(path.length === 3, what + ": " + path.join(" "));
+    }
+  }
+});
+
+/** Elements as an engine that draws SVG makes them, enough for drawsSvg. */
+const DRAWS = {
+  createElement: () => ({
+    firstChild: {
+      firstChild: {
+        namespaceURI: "http://www.w3.org/2000/svg",
+        getBBox: () => {},
+      },
+    },
+  }),
+};
+
+test("drawsSvg: whether SVG that comes as HTML is drawn", () => {
+  const by = (document) => app({}, { document }).drawsSvg();
+  assert.equal(scope.drawsSvg(), false);
+  assert.equal(by(DRAWS), true);
+  assert.equal(by({ createElement: () => ({}) }), false);
+  const rect = (more) => ({
+    createElement: () => ({ firstChild: { firstChild: more } }),
+  });
+  assert.equal(by(rect({ getBBox: () => {} })), false);
+  assert.equal(by(rect({ namespaceURI: "http://www.w3.org/2000/svg" })), false);
+});
+
+/** A page that shows route, planned, 936 px wide, by an engine as document. */
+function shown(document) {
+  const v = viewed({}, { document });
+  v.r.main.instance.clientWidth = 888;
+  v.r.root.instance.clientWidth = 936;
+  v.sender.details.set(details(routeOf(LEGS), names(4)));
+  v.view.measure();
+  return v;
+}
+
+test("view: without SVG the pages are those with the figures", () => {
+  const { r, sender } = shown(undefined);
+  assert.match(r.planHead.instance.innerHTML, /sdc-figures/);
+  assert.match(r.planHead.instance.innerHTML, /Altitude/);
+  assert.doesNotMatch(r.planHead.instance.innerHTML, /svg|sdc-top/);
+  sender.live.set(flown(routeOf(LEGS), () => 3000)[20]);
+  assert.equal(r.nextTrip.instance.innerHTML, "");
+  assert.equal(r.nextTrip.instance.style.display, "none");
+  assert.ok(!r.nextEnd.instance.classes.has("sdc-drawn"));
+});
+
+test("view: the trip on the page Plan, with the distance and the time beside the route's name", () => {
+  const { r } = shown(DRAWS);
+  const html = r.planHead.instance.innerHTML;
+  assert.match(
+    html,
+    /^<div class="sdc-top"><div class="sdc-big">EDAA-EDBB<\/div><div class="sdc-value"><span>69.NM<\/span><span>[^<]*min<\/span><span>2,500.ft to 4,500.ft<\/span><\/div><\/div>/,
+  );
+  assert.match(html, /<svg class="sdc-drawing" width="100%"/);
+  assert.match(r.aboutMore.instance.innerHTML, /still air, without terrain/);
+});
+
+test("view: the trip on the page Flight keeps its elements, and is written only where it changed", () => {
+  const { r, sender, view } = shown(DRAWS);
+  const box = r.nextTrip.instance;
+  let writes = 0;
+  let sets = 0;
+  let html = "";
+  // The element, as the HTML makes it.
+  const element = (drawing) => ({
+    childNodes: drawing.marks.map((mark) => ({
+      setAttribute: () => sets++,
+      childNodes: (mark.words || []).map(() => ({
+        setAttribute: () => sets++,
+        set textContent(_) {
+          sets++;
+        },
+      })),
+    })),
+  });
+  Object.defineProperty(box, "innerHTML", {
+    get: () => html,
+    set: (v) => {
+      writes++;
+      html = v;
+      box.firstChild = v ? element(view.trip) : null;
+    },
+  });
+  const route = routeOf(LEGS);
+  const { path } = legsOf(route, [], null, FIELDS);
+  const said = flown(route, (nm) => scope.ftAt(path, nm));
+  const one = said[40];
+  sender.live.set(one);
+  assert.equal(writes, 1);
+  assert.ok(r.nextEnd.instance.classes.has("sdc-drawn"));
+  sender.live.set(Object.assign({}, one));
+  view.showNext();
+  assert.deepEqual([writes, sets], [1, 0]);
+  // A second on, in cruise: the text, the aircraft, not all.
+  const [, next] = said.slice(40);
+  sender.live.set(next);
+  assert.equal(writes, 1);
+  assert.ok(sets > 0 && sets < 20, String(sets));
+  // The whole flight: anew where there are other elements alone.
+  for (const live of said) {
+    sender.live.set(live);
+  }
+  assert.ok(writes < 20, String(writes));
+});
+
+/** The altitude at nm of a way that is at to ft at toNM, ft lower a mile. */
+const downTo = (to, toNM, ft) => (nm) => to + Math.max(0, toNM - nm) * ft;
+
+test("tripOf: an altitude has its place in the drawing, else the page says it", () => {
+  const all = (legs, room = ROOMS[2]) =>
+    tripOf(details(routeOf(legs), names(legs.length)), null, room).all;
+  assert.equal(all([[60, 4500]]), true);
+  // Climbed to and left at once, or climbed through.
+  assert.equal(all([[15, 4500]]), false);
+  assert.equal(
+    all([
+      [6, 2500],
+      [40, 4500],
+    ]),
+    false,
+  );
+  const [many, idents] = ROUTES["of many legs"];
+  assert.equal(tripOf(details(many, idents), null, ROOMS[0]).all, false);
+});
+
+test("tripOf: a pilot level below the altitude planned reads of no other altitude, and the line is level", () => {
+  const route = routeOf([[60, 4500]]);
+  const d = details(route, names(1));
+  const said = flown(route, (nm) => Math.min(3486, 200 + 400 * nm));
+  const levelAt = 30;
+  const seen = new Set();
+  said.slice(levelAt).forEach((live, i) => {
+    // The climb is over within some seconds, its line a minute later.
+    if (i > 2) {
+      assert.doesNotMatch(saysOf(tripOf(d, live, ROOMS[2])).join(), /^At/);
+    }
+    seen.add(Math.max(...live.trip.path.map((corner) => corner[1])));
+  });
+  // It is that to the altitude planned, then level, nothing between.
+  assert.deepEqual(
+    [...seen].map((ft) => Math.round(ft)),
+    [4500, 3486],
+  );
+});
+
+test("tripOf: no altitude and no rate where nobody knows how high the trip's end is", () => {
+  const route = routeOf([[60, 4500]]);
+  const ft = (nm) => Math.min(4500, 200 + 400 * nm, 1000 + 300 * (58 - nm));
+  const fields = { fromFt: 200, toFt: 0, toKnown: false };
+  const unknown = Object.assign(details(route, names(1)), {
+    legs: legsOf(route, [], ["EDAA", "EDBB"], fields),
+  });
+  assert.equal(unknown.legs.toKnown, false);
+  const late = (nm) => Math.min(4500, 200 + 400 * nm);
+  for (const by of [ft, late]) {
+    const said = saidOf(unknown, flown(route, by, { fields }));
+    assert.deepEqual(feetIn(said, "ft/min"), []);
+    assert.ok(
+      feetIn(said).every((ft) => ft === 4500),
+      said.join("\n"),
+    );
+    assert.equal(said.includes("Descend now"), by === late, said.join("\n"));
+  }
+  const diverting = routeOf(LEGS, { alternate: ALTERNATE });
+  const d = details(diverting, names(4));
+  const on = flown(diverting, () => 3500, {
+    nmTo: 66,
+    to: ALTERNATE,
+    then: [ALTERNATE],
+  });
+  const diverted = on.filter(({ alternate }) => alternate && alternate.to);
+  const said = saidOf(d, diverted);
+  assert.ok(said.includes("Descend now"), said.join("\n"));
+  assert.doesNotMatch(said.join(), /ft/);
+});
+
+test("legsOf: whether the sim has the destination's elevation", () => {
+  const route = routeOf([[60, 4500]]);
+  const at = (altitude) => ({
+    icao: "A      EDBB ",
+    altitude,
+    runways: [],
+  });
+  const known = (fac) => legsOf(route, [null, fac]).toKnown;
+  assert.equal(known(null), false);
+  assert.equal(known(at(undefined)), false);
+  assert.equal(known(at(0)), true);
+});
+
+test("tripOf: the rate is that from the altitude flown, and none is told that nobody can fly", () => {
+  const low = routeOf([
+    [30, 4500],
+    [30, 2000],
+  ]);
+  const d = details(low, names(2));
+  /** Each rate told along said, with the one that is right. */
+  const rates = (said) =>
+    said.flatMap((live) => {
+      const [rate] = feetIn(saysOf(tripOf(d, live, ROOMS[2])), "ft/min");
+      const { altFt } = live.trip;
+      const { nm, ete } = live.at[live.at.length - 1];
+      const right = ((altFt - 1400) / ete) * 60;
+      return rate ? [{ rate, right, nm }] : [];
+    });
+  // Down at 300 and 400 ft/min from 2,000 ft, through the 250 ft that are on it.
+  const steady = [150, 200].flatMap((ft) => {
+    const by = (nm) => Math.min(2000, 1400 + ft * (60 - nm));
+    return rates(flown(low, by, { nmFrom: 25 }));
+  });
+  assert.ok(steady.length > 5);
+  for (const { rate, right } of steady) {
+    assert.ok(Math.abs(rate - right) < 15, rate + ", " + right);
+  }
+  // Held overhead, a little high, and there already.
+  for (const ft of [1414, 1900, 2400, 3300]) {
+    const said = flown(low, () => ft, { nmFrom: 25 });
+    const told = rates(said);
+    assert.ok(
+      told.every((r) => r.nm >= 1 && r.rate <= 1500),
+      ft + " ft",
+    );
+    assert.equal(told.length > 0, ft > 1500, ft + " ft");
+    if (ft < 1500) {
+      const last = said.filter((live) => live.at[2].nm < 29);
+      assert.deepEqual(saidOf(d, last), [""]);
+    }
+  }
+  // Gone around over the field, climbing at 700 ft/min.
+  const around = flown(low, (nm) => (nm < 57 ? 1400 : 1400 + 350 * (nm - 57)), {
+    nmFrom: 25,
+    nmTo: 63,
+  });
+  assert.deepEqual(
+    rates(around.filter((live) => live.trip.does === "climbs")),
+    [],
+  );
+});
+
+test("tripOf: from a flight level the descent is counted by the altimeter", () => {
+  const route = routeOf([[60, ...fl(9500)]]);
+  const d = details(route, names(1));
+  for (const off of [600, -600]) {
+    const sim = (alt) => ({ "PRESSURE ALTITUDE": alt + off });
+    const says = (ft, nmFrom, nmTo) => {
+      const said = flown(route, ft, { nmFrom, nmTo, sim });
+      const live = said[said.length - 1];
+      return { live, says: saysOf(tripOf(d, live, ROOMS[2])) };
+    };
+    // On it, it is drawn on it, down to the field where that is.
+    const on = says(() => 9500 - off, 20, 22).live.trip;
+    assert.equal(on.ft, 9500);
+    assert.equal(on.path[0][1], 9500);
+    assert.ok(Math.abs(on.path[on.path.length - 1][1] - 1400) < 1);
+    assert.equal(on.altFt, 9500 - off);
+    // As far before the field as from the same altitude without a flight level.
+    const [begin] = on.path.slice(-2);
+    const same = details(routeOf([[60, 9500 - off]]), names(1)).legs.path;
+    const [as] = same.slice(-2);
+    const before = begin[0] - on.path[on.path.length - 1][0];
+    assert.ok(
+      Math.abs(before - (as[0] - 60)) < 1,
+      before + ", " + (as[0] - 60),
+    );
+    // The climb to it ends where the altimeter shows as much.
+    const climbs = (level) => {
+      const up = routeOf([[60, ...level]]);
+      const all = flown(up, (nm) => 200 + 400 * nm, { nmTo: 6, sim });
+      return all[all.length - 1].trip.path[1];
+    };
+    const [flight, plan] = [climbs(fl(9500)), climbs([9500 - off])];
+    assert.ok(Math.abs(flight[0] - plan[0]) < 0.01, flight + ", " + plan);
+    assert.ok(Math.abs(flight[1] - 9500) < 1, String(flight[1]));
+    // Almost down to the 1,400 ft there is nothing left to say.
+    assert.deepEqual(says(downTo(1400, 60, 34), 50, 57.8).says, []);
+  }
+});
+
+test("tripOf: a change of a few feet is none", () => {
+  const route = routeOf([
+    [30, 4500],
+    [30, 3500],
+  ]);
+  const d = details(route, names(2));
+  const said = flown(route, () => 3486, { nmFrom: 20, nmTo: 30 }).slice(3);
+  assert.ok(said.length > 20);
+  for (const live of said) {
+    assert.match(
+      saysOf(tripOf(d, live, ROOMS[2])).join(),
+      /^Descend in [^;]*$/,
+    );
+  }
+});
+
+test("tripOf: held past where the way down to a lower altitude begins, it says to go down, and not when it gets there", () => {
+  for (const [legs, ft, goal] of [
+    [
+      [
+        [40, 9500],
+        [60, 4500],
+      ],
+      9500,
+      "4,500",
+    ],
+    [
+      [
+        [26, 4500],
+        [35, 3500],
+      ],
+      4500,
+      "3,500",
+    ],
+  ]) {
+    const [[turn]] = legs;
+    const route = routeOf(legs);
+    const d = details(route, names(2));
+    const now = "Descend now to " + goal + " ft";
+    const kinds = (said) =>
+      saidOf(d, said)
+        .map((text) => text.replace(/ in .*/, ""))
+        .filter((text, i, all) => text !== all[i - 1]);
+    // Held to the point, where the next leg's altitude is another matter.
+    const level = flown(route, () => ft, { nmFrom: 15, nmTo: turn - 1 });
+    assert.deepEqual(kinds(level.slice(2)), ["To " + goal + " ft", now]);
+    // Begun late, it says when it gets there again once it goes down.
+    const from = turn - 2;
+    const late = (nm) =>
+      Math.max(ft - 1000, Math.min(ft, ft - 300 * (nm - from)));
+    const down = flown(route, late, { nmFrom: 15, nmTo: turn - 0.4 });
+    assert.deepEqual(kinds(down.slice(2)), [
+      "To " + goal + " ft",
+      now,
+      "At " + goal + " ft",
+    ]);
+    // Climbing on, it says neither.
+    const up = (nm) => ft + Math.max(0, 300 * (nm - from));
+    const climbs = flown(route, up, { nmFrom: 15, nmTo: turn - 0.4 });
+    const last = climbs[climbs.length - 1];
+    assert.equal(last.trip.does, "climbs");
+    assert.doesNotMatch(saysOf(tripOf(d, last, ROOMS[2])).join(), /now|At /);
+    // It fits in every room.
+    for (const room of ROOMS) {
+      const drawing = tripOf(d, level[level.length - 1], room);
+      check(drawing, now);
+      assert.deepEqual(saysOf(drawing), [now]);
+    }
+  }
+});
+
+test("tripOf: gone down early or steeply, it says the rate that is left, not when to begin", () => {
+  const route = routeOf([[60, 4500]]);
+  const d = details(route, names(1));
+  // 14 NM before the field, at 500 ft/min; and 9 NM before it, at 1,000.
+  for (const [nm, ft] of [
+    [46, 250],
+    [51, 500],
+  ]) {
+    const down = (at) => Math.max(1400, Math.min(4500, 4500 - ft * (at - nm)));
+    const said = flown(route, down, { nmFrom: 30 });
+    const going = said.filter(
+      (live) =>
+        down(live.trip.at) !== 4500 &&
+        live.trip.altFt < 4200 &&
+        live.trip.altFt > 1500,
+    );
+    assert.ok(going.length > 5);
+    for (const live of going) {
+      const [says] = saysOf(tripOf(d, live, ROOMS[2]));
+      assert.match(says, /^Needs [\d,]+ ft\/min to 1,400 ft at EDBB$/);
+    }
+    // Level at the 1,000 ft above the field, there is nothing to say.
+    const there = said.filter((live) => live.trip.altFt <= 1400).slice(2);
+    assert.ok(there.length > 2);
+    assert.deepEqual(saidOf(d, there), [""]);
+  }
+  // Down to a lower altitude of a point ahead, long before it: no word of
+  // where to begin that.
+  const steps = routeOf([
+    [40, 4500],
+    [40, 2500],
+  ]);
+  const by = (nm) => Math.max(2500, Math.min(4500, 4500 - 250 * (nm - 20)));
+  const said = flown(steps, by, { nmFrom: 10, nmTo: 38 });
+  const going = said.filter(
+    ({ trip }) => trip.altFt < 4200 && trip.altFt > 2800,
+  );
+  assert.deepEqual(saidOf(details(steps, names(2)), going), [""]);
+  const level = said.filter(({ trip }) => trip.altFt <= 2500).slice(3);
+  assert.match(saidOf(details(steps, names(2)), level)[0], /^Descend in/);
+});
+
+test("tripOf: level flight at the edge of its height doesn't scale it to and fro", () => {
+  const route = routeOf([[60, 4500]]);
+  const d = details(route, names(1));
+  const said = flown(route, (nm) => 5200 + 30 * Math.sin(nm * 7), {
+    nmFrom: 10,
+    nmTo: 30,
+  });
+  const plans = new Set();
+  let was = null;
+  for (const live of said) {
+    was = tripOf(d, live, ROOMS[2], was);
+    plans.add(was.topFt);
+    // The plan is the grey line.
+    const plan = was.marks.find(({ at }) => at.stroke === "#8b95a6");
+    plans.add(plan.at.d);
+  }
+  assert.ok(plans.size <= 4, [...plans].join("\n"));
+  // It grows, and falls again once the aircraft is well below.
+  const top = (ft) => {
+    const trip = Object.assign({}, said[5].trip, { ft, path: null });
+    was = tripOf(d, Object.assign({}, said[5], { trip }), ROOMS[2], was);
+    return was.topFt;
+  };
+  assert.deepEqual(
+    [5201, 5190, 4901, 4900, 5190, 5201].map(top),
+    [5500, 5500, 5500, 5000, 5000, 5500],
+  );
+});
+
+test("tripOf: away from the route's start, all of it is on the scale of the way left", () => {
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  // South, away from the route to the north.
+  const said = flown(route, (nm) => 200 - 300 * nm, { nmTo: -1, to: null });
+  assert.equal(said.length, 0);
+  const away = flown(route, () => 1500, {
+    nmTo: 0.2,
+    to: { lat: 49.5, lon: 8 },
+  });
+  const live = away[away.length - 1];
+  const way = live.at[4].nm;
+  assert.ok(way > d.legs.nm + 8, String(way));
+  for (const room of ROOMS) {
+    const trip = tripOf(d, live, room);
+    check(trip, "away, " + room.w);
+    const x = 11 + (live.at[1].nm / way) * (room.w - 22);
+    assert.ok(Math.abs(nextOf(trip).cx - x) <= 1);
+    // The line ahead ends down at the field, not squeezed to a drop there.
+    const line = trip.marks.find(
+      ({ at }) => at.stroke === "#3aa0e0" && at["stroke-width"] === 5,
+    );
+    const [a, b] = line.at.d
+      .split("L")
+      .slice(-2)
+      .map((at) => Number(at.split(" ")[0]));
+    assert.ok(b - a > room.w / 20, line.at.d);
+  }
+});
+
+test("tripOf: after the landing it says nothing, and draws no way on", () => {
+  const route = routeOf([[60, 4500]]);
+  const d = details(route, names(1));
+  const said = flown(route, downTo(400, 60, 300), {
+    nmFrom: 47,
+    nmTo: 60.5,
+    sim: (alt, nm) =>
+      nm < 60
+        ? {}
+        : {
+            "SIM ON GROUND": 1,
+            "PLANE ALT ABOVE GROUND": 0,
+            "GROUND VELOCITY": nm < 60.3 ? 50 : 10,
+          },
+  });
+  const landed = said.filter(
+    (live) => live.trip && live.trip.does === "landed",
+  );
+  assert.ok(landed.length > 0);
+  for (const live of landed) {
+    assert.deepEqual(saysOf(tripOf(d, live, ROOMS[2])), []);
+    assert.equal(live.trip.path, null);
+  }
+  // Nor in the air too slow for a time.
+  const slow = flown(route, () => 1500, {
+    nmFrom: 40,
+    nmTo: 41,
+    sim: () => ({ "GROUND VELOCITY": 20 }),
+  });
+  assert.deepEqual(saysOf(tripOf(d, slow[2], ROOMS[2])), []);
+});
+
+test("tripOf: less than a pixel on, nothing of it changes", () => {
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  const [live] = flown(route, () => 4500, { nmTo: 13 }).slice(-1);
+  // By a pixel a mile is 11.7 of them.
+  const x = 11 + ((d.legs.nm - live.at[4].nm) / d.legs.nm) * (840 - 22);
+  const off = (nm) => {
+    const at = live.at.map((p) => p && Object.assign({}, p, { nm: p.nm - nm }));
+    const path = live.trip.path.map(([a, ft, sec], i) => [
+      i && a - nm,
+      ft,
+      sec,
+    ]);
+    const trip = Object.assign({}, live.trip, { path });
+    const { marks } = tripOf(
+      d,
+      Object.assign({}, live, { at, trip }),
+      ROOMS[2],
+    );
+    return JSON.stringify(marks.filter(({ tag }) => tag !== "text"));
+  };
+  const middle = (Math.round(x) - x) / ((840 - 22) / d.legs.nm);
+  assert.equal(off(middle - 0.03), off(middle + 0.03));
+  assert.notEqual(off(middle), off(middle + 0.1));
+});
+
+test("tripOf: without figures of the climb and the descent what is flown of a step is grey", () => {
+  const route = routeOf([[60, 4500]], { performance: BARE });
+  const d = details(route, names(1));
+  const [live] = flown(route, () => 4500, { nmFrom: 28, nmTo: 30 }).slice(-1);
+  const lines = tripOf(d, live, ROOMS[2])
+    .marks.filter(({ at }) => at.d && at.fill === "none")
+    .map(({ at }) => at.stroke);
+  assert.deepEqual(plain(lines), ["#5b6474", "#8b95a6", "#3aa0e0"]);
+});
+
+test("tripOf: on a diversion flown away from the alternate, the aircraft stays where that began", () => {
+  const route = routeOf(LEGS, { alternate: ALTERNATE });
+  const d = details(route, names(4));
+  const said = flown(route, () => 3500, { nmTo: 66, to: ALTERNATE });
+  const { alternate, ...live } = said[said.length - 1];
+  const to = Object.assign({}, alternate.to, { nm: alternate.to.began.nm + 9 });
+  const { nm, began } = to;
+  const trip = tripOf(
+    d,
+    Object.assign(live, { alternate: Object.assign({}, alternate, { to }) }),
+    ROOMS[2],
+  );
+  check(trip, "away from the alternate");
+  const { transform } = trip.marks.find(({ at }) => at.transform).at;
+  const x = Number(transform.match(/\((\d+)/)[1]);
+  const at = 11 + (began.along / (began.along + nm)) * (840 - 22);
+  assert.ok(Math.abs(x - at) <= 1, x + ", " + at);
+});
+
+test("Tracker: a second diversion begins where it does", () => {
+  const route = routeOf(LEGS, { alternate: ALTERNATE });
+  const back = { lat: 50 + 69 * NM, lon: 8 };
+  const said = flown(route, () => 3500, {
+    nmTo: 66,
+    to: ALTERNATE,
+    then: [back, ALTERNATE],
+  });
+  const began = [];
+  let was = null;
+  for (const { alternate } of said) {
+    const to = alternate && alternate.to;
+    if (to && !was) {
+      began.push(to.began);
+    }
+    was = to;
+  }
+  assert.equal(began.length, 2);
+  assert.notDeepEqual(plain(began[0]), plain(began[1]));
+});
+
+test("view: the trip on the page Flight keeps its scale", () => {
+  const { r, sender, view } = shown(DRAWS);
+  // An element that takes all that is set on it, with as many in it.
+  const any = { setAttribute: () => {}, childNodes: null };
+  any.childNodes = new Proxy([], { get: () => any });
+  r.nextTrip.instance.firstChild = any;
+  const [live] = flown(routeOf(LEGS), () => 5190, { nmTo: 20 }).slice(-1);
+  const top = (ft) => {
+    const trip = Object.assign({}, live.trip, { ft, path: null });
+    sender.live.set(Object.assign({}, live, { trip }));
+    return view.trip.topFt;
+  };
+  assert.deepEqual([5190, 5201, 5190, 4000].map(top), [5000, 5500, 5500, 4500]);
+});
+
+test("view: in two columns the drawing is as wide as one", () => {
+  const { r, view } = shown(DRAWS);
+  assert.equal(view.room.w, 840);
+  r.main.instance.clientWidth = 1232;
+  r.root.instance.clientWidth = 1280;
+  view.measure();
+  assert.equal(view.shownWide, true);
+  assert.equal(view.room.w, (1232 - 24) / 2 - 48);
+});
+
+test("redraw: what it sets is what the drawing would be anew", () => {
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  const { path } = d.legs;
+  /** The elements of a drawing, as [tag, attributes, words]. */
+  const build = (drawing) => ({
+    childNodes: drawing.marks.map(({ tag, at, words = [] }) => {
+      const node = (attributes, childNodes, textContent) => ({
+        tag,
+        attributes,
+        childNodes,
+        textContent,
+        setAttribute(k, v) {
+          attributes[k] = v;
+        },
+      });
+      const text = (v) =>
+        typeof v === "number" ? String(Math.round(v * 10) / 10) : v;
+      return node(
+        Object.fromEntries(Object.entries(at).map(([k, v]) => [k, text(v)])),
+        words.map(([t, fill, bold]) =>
+          node({ fill, "font-weight": bold ? "bold" : "normal" }, [], t),
+        ),
+      );
+    }),
+  });
+  let was = null;
+  let svg = null;
+  let kept = 0;
+  for (const live of flown(route, (nm) => scope.ftAt(path, nm))) {
+    const now = tripOf(d, live, ROOMS[0]);
+    if (was && redraw(svg, was, now)) {
+      kept++;
+      assert.equal(JSON.stringify(svg), JSON.stringify(build(now)));
+    } else {
+      svg = build(now);
+    }
+    was = now;
+  }
+  assert.ok(kept > 100, String(kept));
+});

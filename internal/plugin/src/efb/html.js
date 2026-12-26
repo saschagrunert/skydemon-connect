@@ -511,11 +511,12 @@
 
   /**
    * The aircraft's performance planned with, as lines of HTML, with what
-   * SkyDemon lacks for a climb or a descent to count, see slopeLacks: ""
-   * without.
+   * SkyDemon lacks for a climb or a descent to count, see slopeLacks, and,
+   * where the page has the trip drawn, what that leaves out: "" without.
    * @param {ServerRoute} route
+   * @param {boolean} [drawn]
    */
-  function profileHtml(route) {
+  function profileHtml(route, drawn = false) {
     const p = route.performance;
     if (!p) {
       return "";
@@ -569,6 +570,9 @@
           (p.descentBurn > 0 ? ", " + burnText(p.descentBurn, route) : "") +
           lacks(p.descentKias, p.descentBurn),
       );
+    }
+    if (drawn && lines.length > 0) {
+      lines.push("Drawn in still air, without terrain");
     }
 
     return lines.map((l) => '<div class="sdc-dim">' + l + "</div>").join("");

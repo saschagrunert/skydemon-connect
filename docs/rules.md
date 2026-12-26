@@ -443,22 +443,20 @@ Guide: [The EFB app](efb.md).
    its page asking within 5 seconds; after 10 seconds without, it says
    so. Of two tablets it shows the first.
 6. A click on a button there is one tap on that tablet. It does nothing
-   where what the button was shown for, e.g. the route, is another by
-   then, nor where the app, e.g. paused, doesn't fetch it within 5
-   seconds.
+   where what the button was shown for is another by then, nor where the
+   app, e.g. paused, doesn't fetch it within 5 seconds.
 7. Chrome, Edge, Brave, Vivaldi and Opera open it alone, with a profile
    in `%LOCALAPPDATA%\SkyDemonConnect\EFB window`; other browsers, and
-   run as administrator, as any link. A port in use is tried again every
-   30 seconds.
-8. **Open the EFB page when MSFS starts** opens it once each run of MSFS,
+   run as administrator, as any link. A port in use is tried every 30
+   seconds.
+8. **Open the EFB page when MSFS starts** opens it once each run,
    unless one is open or MSFS started over 5 minutes before.
 9. Where that window shows it alone, it closes with MSFS, but not once
    SkyDemonConnect quit.
 10. There alone it has a pin, but not once loaded anew in full screen
     (F11). The pin keeps all such windows on top, and shows what Windows
-    tells, also after another program changed that. `efb-window-pin.txt`
-    in `%LOCALAPPDATA%\SkyDemonConnect` keeps it for the next window,
-    off without it.
+    tells. `efb-window-pin.txt` in `%LOCALAPPDATA%\SkyDemonConnect` keeps
+    it for the next window.
 
 ## The pilot log
 
@@ -487,14 +485,17 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    descended by 300 ft, or told so before one was held, none above the
    airspeed now does.
    Climbs, to the ceiling, and descents SkyDemon has count as planned,
-   from the altitude now. With a climb, the rest is by the airspeed and
-   burn now, but the more it climbs or descends, the more by the cruise
-   planned, times the share last flown, one below 80 % of the airspeed
-   from 3 minutes without a climb to one of 300 ft. The more it climbs,
-   on balance too, or at first where planned higher, the more this leg
-   and those after at its altitude climb to it: from none at 50 ft/min
-   to all at 150, gained speed as height, over 30 seconds, back over 2
-   minutes. Down 300 ft from the cruise, nothing is faster than now.
+   from the altitude now, as the trip drawn: the altimeter's, MSFS's true
+   one where 2000 ft off, to a flight level as on standard pressure;
+   drawn as the leg's within 250 ft. With a climb, the rest
+   is by the airspeed and burn now, but the more it climbs or descends,
+   the more by the cruise planned, times the share last flown, one below
+   80 % of the airspeed from 3 minutes without a climb to one of 300 ft.
+   The more it climbs, on balance too, or at first where planned higher,
+   the more this leg and those after at its altitude climb to it: from
+   none at 50 ft/min to all at 150, gained speed as height, over 30
+   seconds, back over 2 minutes. Down 300 ft from the cruise, nothing is
+   faster than now.
 2. A point keeps its name as loaded in the G1000.
 3. Tapped, an airport shows its tower's frequency, else
    [Radio](#com-radios), CTAF, Unicom or Multicom, as `AFIS` or `RADIO`
@@ -530,8 +531,8 @@ How it follows the flight:
    its time is when you came nearest, none where never within 2 NM.
 6. More than 2 NM off the leg, or turned back for 3 NM short of its
    point, it goes on to a later one once tracked along within 1 NM for
-   3 NM; before you first reached the route, e.g. on a SID, it passes a
-   point beyond it only within 5 NM.
+   3 NM; before you first reached the route it passes a point beyond it
+   only within 5 NM.
 7. The GPS's next waypoint, changed to a later point of the route, moves
    it to the leg there once that is ahead, within 90° of the track or
    2 NM; after a Direct-To only one point on.
@@ -572,9 +573,8 @@ Guide: [The block times](efb.md#the-block-times).
 1. A flight started in the air has no takeoff or times before it.
    Started on the runway with the engine running, it has no engine start
    or off blocks; at parking, off blocks counts.
-2. An aircraft without an engine, e.g. a glider, has no engine start or
-   stop nor off blocks; after a turnaround its next flight's times start
-   at the takeoff.
+2. An aircraft without an engine has no engine start, stop or off
+   blocks; after a turnaround its next flight starts at the takeoff.
 3. Setting the sim's clock moves the block times and those of the points
    passed.
 4. A COWS DA40 NG's engine runs by its own RPM. Where MSFS has no fuel
@@ -598,12 +598,12 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    an active pause; the rest is speed.
 4. The fuel used is from the engine start, after a hot turnaround from
    moving off, to the engine stop; none where fuel was added or taken out.
-5. The cruise's fuel is what the tanks lost; none is measured where that
-   is over twice or under half the engines' fuel flow. An altitude's
-   longest stretch counts; beside a plan only the longest of all shows,
-   with what to type into SkyDemon from 3 % off in speed or 5 % in burn,
-   unless tanks and fuel flow differ by over 10 %. Unlimited fuel leaves
-   out the fuel used and the cruise.
+5. The cruise's fuel is what the tanks lost; none where that is over
+   twice or under half the engines' fuel flow. An altitude's longest
+   stretch counts; beside a plan only the longest of all shows, with what
+   to type into SkyDemon from 3 % off in speed or 5 % in burn, unless
+   tanks and fuel flow differ by over 10 %. Unlimited fuel leaves out the
+   fuel used and the cruise.
 6. **Next** is the route the page has, once you landed at the
    [end](#words-used-on-this-page) of the one flown, within 5 NM of its
    start: of a file, by [rule 4](#routes-with-several-landings).
@@ -611,7 +611,7 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    measured last, 8 altitudes each at most, newer, then longer ones
    first.
 8. A touchdown's place is where MSFS notes it, to 10 m from the runway's
-   displaced threshold: on or within 60 m of a runway of the nearest
+   displaced threshold: within 60 m of a runway of the nearest
    airport, by your track, from 20 kt on, else none.
 
 ## Fuel and payload
@@ -623,7 +623,7 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
 
 1. The fuel planned, all tanks together, goes into the main and centre
    tanks first, then the auxiliary, the tip and the external ones, each
-   group by the tanks' capacity. MSFS 2024's modular fuel system doesn't
+   group by capacity. MSFS 2024's modular fuel system doesn't
    say which tank is which: it is spread over all.
 2. A plan of up to the SkyDemon aircraft's unusable fuel more than the
    tanks hold fills them, as does fuel by mass they hold by SkyDemon's

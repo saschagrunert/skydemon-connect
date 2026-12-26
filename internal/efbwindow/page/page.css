@@ -67,9 +67,12 @@ body {
 }
 
 /* No bar and no buttons of the EFB's lie over the page here: its first part,
-   which has a margin of 6 px, is as far from the top as from the sides. */
+   which has a margin of 6 px, is as far from the top as from the sides. As
+   wide on a page that needs no scroll bar, so that nothing moves sideways,
+   and a drawing fits, as another page is shown. */
 #page .skydemon-connect {
   padding-top: 6px;
+  scrollbar-gutter: stable;
 }
 
 #page .sdc-end {

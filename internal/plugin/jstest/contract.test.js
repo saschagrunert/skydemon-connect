@@ -368,7 +368,7 @@ async function efbReads(route) {
       "profileHtml",
       "fuelHeadHtml",
       "comingCells",
-      "nextHtml",
+      "nextParts",
     ],
   );
   const s = new scope.Sender({}, null);
@@ -397,7 +397,7 @@ async function efbReads(route) {
   clock.on = false;
   await settle();
   scope.routeHtml(d, s.live.get(), 0);
-  scope.nextHtml(d, s.live.get());
+  scope.nextParts(d, s.live.get());
   return reads;
 }
 

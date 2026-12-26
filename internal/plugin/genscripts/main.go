@@ -133,6 +133,8 @@ func efbParts() []string {
 		"efb/sender-sends.js",
 		"efb/window.js",
 		"efb/html.js",
+		"efb/draw.js",
+		"efb/trip.js",
 		styleFragment,
 		"efb/pages.js",
 		"efb/view.js",

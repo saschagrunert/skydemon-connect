@@ -145,6 +145,47 @@
   color: var(--dim);
   font-size: 0.7143em;
 }
+
+/* The route's name with its distance and time beside it, or below where it is
+   long, above the trip from the side. */
+.skydemon-connect .sdc-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-right: -12px;
+}
+.skydemon-connect .sdc-top > * {
+  margin-right: 12px;
+}
+.skydemon-connect .sdc-top > .sdc-big {
+  flex: 1 1 auto;
+}
+.skydemon-connect .sdc-top > .sdc-value {
+  flex: none;
+}
+.skydemon-connect .sdc-top .sdc-value span + span {
+  margin-left: 0.7em;
+}
+.skydemon-connect .sdc-narrow .sdc-top .sdc-value {
+  font-size: 1em;
+}
+
+/* A drawing, see draw.js, as wide as its card's content, and the trip from the
+   side around it. */
+.skydemon-connect .sdc-drawing {
+  display: block;
+  pointer-events: none;
+}
+.skydemon-connect .sdc-drawing text {
+  white-space: pre;
+}
+.skydemon-connect .sdc-side {
+  margin-top: 12px;
+  padding-bottom: 8px;
+}
+.skydemon-connect .sdc-row + .sdc-side {
+  margin-top: -4px;
+}
 .skydemon-connect .sdc-dim {
   color: var(--dim);
 }
@@ -338,6 +379,10 @@
 .skydemon-connect .sdc-card > .sdc-head,
 .skydemon-connect .sdc-blocks > .sdc-head {
   margin-bottom: 8px;
+}
+.skydemon-connect .sdc-card > .sdc-side {
+  margin-bottom: 14px;
+  padding-bottom: 0;
 }
 .skydemon-connect .sdc-card > .sdc-figures,
 .skydemon-connect .sdc-blocks > .sdc-figures,
@@ -596,7 +641,7 @@
   background: white;
 }
 
-/* The next point, see nextHtml, magenta as the leg flown on a map, the leg's
+/* The next point, see nextParts, magenta as the leg flown on a map, the leg's
    altitude at the end of its line. */
 .skydemon-connect .sdc-next {
   display: flex;
@@ -637,6 +682,10 @@
 .skydemon-connect .sdc-last {
   padding-top: 14px;
   border-top: 1px solid var(--rule);
+}
+.skydemon-connect .sdc-last.sdc-drawn {
+  padding-top: 0;
+  border-top: 0;
 }
 
 /* A route's alternate, on the Plan page and below the destination ahead, and

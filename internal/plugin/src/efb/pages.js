@@ -385,7 +385,7 @@
    * The line of a route's alternate, see alternateOf, as HTML: its name, how
    * far on it is from the destination, as those above it are from the
    * aircraft, or, on a diversion, when the aircraft is there, by straight, as
-   * the next point has how far, see nextHtml, and, where known, the fuel left
+   * the next point has how far, see nextParts, and, where known, the fuel left
    * there, in the unit of route, in the colour of low where that is too
    * little.
    * @param {{ name: string, nm: number }} to
@@ -522,11 +522,14 @@
    * over a SimBrief plan, its distance, its time in still air and its
    * levels, those it has, the SID and the STAR SimBrief planned, with those
    * the avionics have, had, see proceduresHtml, its alternate, with the fuel
-   * planned to be left there, and where MSFS has no airfield for it.
+   * planned to be left there, and where MSFS has no airfield for it. With
+   * trip, its drawing, see tripOf, that shows the levels: the distance and the
+   * time stand beside the name, the levels too where one has no place in it.
    * @param {RouteDetails} d
    * @param {ReturnType<typeof proceduresOf>} [had]
+   * @param {ReturnType<typeof tripOf>} [trip]
    */
-  function planHtml(d, had = proceduresOf("")) {
+  function planHtml(d, had = proceduresOf(""), trip = null) {
     const r = d.route;
     const legs = d.legs.legs;
     const last = legs[legs.length - 1];
@@ -548,22 +551,30 @@
       figures.push({ label: "Time", value: timeText(d.legs.sec) });
     }
     const levels = levelsText(r);
-    if (levels) {
+    if (levels && !(trip && trip.all)) {
       figures.push({ label: "Altitude", value: levels });
     }
     const to = alternateOf(d);
     const low = to && to.fuel !== null ? lowFuel(to.fuel, r, 0, true) : "";
+    const name = '<div class="sdc-big">' + escapeHtml(r.name) + "</div>";
+    const values = figures.map((f) => "<span>" + f.value + "</span>").join("");
     return (
-      '<div class="sdc-big">' +
-      escapeHtml(r.name) +
-      "</div>" +
+      (trip
+        ? '<div class="sdc-top">' +
+          name +
+          '<div class="sdc-value">' +
+          values +
+          "</div></div>"
+        : name) +
       (places.length > 0
         ? '<div class="sdc-label">' + listHtml(places) + "</div>"
         : "") +
       (r.savedOver
         ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
         : "") +
-      figuresHtml(figures) +
+      (trip
+        ? '<div class="sdc-side">' + drawingHtml(trip) + "</div>"
+        : figuresHtml(figures)) +
       proceduresHtml(r, had) +
       (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
       (r.noAirfield
@@ -945,27 +956,27 @@
 
   /**
    * The next point of the route d flown, on a diversion its alternate, see
-   * Tracker.diverts, and the destination, as HTML, by live, the live log: the
-   * next one's name and the leg's altitude, as planned, how far it is, how
-   * long to it, and the heading to steer, without one, as before the takeoff,
-   * the leg's track; the destination, how far, when, and the fuel left there,
-   * with SkyDemon's plan, as the next point without its name and distance
-   * again, and in words where that is too little, see Live.low; below it the
-   * alternate, see alternateHtml, until the landing. "" while live follows no
-   * leg of d's.
+   * Tracker.diverts, and the destination, each as HTML, by live, the live
+   * log: head, the next one's name and the leg's altitude, as planned, row, how
+   * far it is, how long to it, and the heading to steer, without one, as before
+   * the takeoff, the leg's track, and end, the destination, how far, when, and
+   * the fuel left there, with SkyDemon's plan, as the next point without its
+   * name and distance again, and in words where that is too little, see
+   * Live.low; below it the alternate, see alternateHtml, until the landing.
+   * Null while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
-  function nextHtml(d, live) {
+  function nextParts(d, live) {
     if (!d || !live || !logsLive(live, d.route)) {
-      return "";
+      return null;
     }
     const i = live.legIndex;
     const legs = d.legs.legs;
     const leg = legs[i - 1];
     const at = live.at[i];
     if (!leg || !at) {
-      return "";
+      return null;
     }
     const alternate = live.alternate ? alternateOf(d) : null;
     const straight = live.alternate ? live.alternate.to : undefined;
@@ -1043,8 +1054,8 @@
             straight,
           )
         : "");
-    return (
-      '<div class="sdc-next"><div class="sdc-grow">' +
+    const head =
+      '<div class="sdc-grow">' +
       '<span class="sdc-label">Next</span> <span class="sdc-to">' +
       nameHtml(next.to) +
       "</span>" +
@@ -1057,12 +1068,8 @@
           altText(next.levelFt, next.flightLevel) +
           (next.flightLevel ? "" : "<span> ft</span>") +
           "</div>"
-        : "") +
-      '</div><div class="sdc-row">' +
-      figures.join("") +
-      "</div>" +
-      (below ? '<div class="sdc-last">' + below + "</div>" : "")
-    );
+        : "");
+    return { head, row: figures.join(""), end: below };
   }
 
   /**

@@ -17,6 +17,7 @@ const {
 const {
   FLOWN,
   landedLines,
+  nextHtml,
   pageState,
   app,
   C172,
@@ -269,7 +270,8 @@ test("the fuel left at the destination: too little below 30 minutes at the plann
 });
 
 test("the fuel left at the destination: what is too little in its colour and said in words, there alone", () => {
-  const { nextHtml, routeHtml, legsOf } = app();
+  const scope = app();
+  const { routeHtml, legsOf } = scope;
   const route = {
     id: "r",
     name: "Test",
@@ -299,7 +301,7 @@ test("the fuel left at the destination: what is too little in its colour and sai
       passed: [3000, null, null],
       heading: null,
     };
-    const card = nextHtml(d, live);
+    const card = nextHtml(scope, d, live);
     const said = /<div class="(sdc-(?:low|warn))">([^<]*)<\/div>/.exec(card);
     const amount = /(?:<span class="(sdc-\w+)">)?[-\d.]+ L left/.exec(card);
     return [
@@ -1493,7 +1495,8 @@ test("the times planned and to go in minutes, as hours from an hour on, each wit
 });
 
 test("nextHtml and routeHtml: the next point's time to go is the same in both, the points after it in whole minutes", () => {
-  const { nextHtml, routeHtml, legsOf } = app();
+  const scope = app();
+  const { routeHtml, legsOf } = scope;
   const route = {
     id: "r",
     name: "Test",
@@ -1515,7 +1518,7 @@ test("nextHtml and routeHtml: the next point's time to go is the same in both, t
     );
   const card = (l) =>
     /<div class="sdc-huge">([^<]*)<span> (min|h) to go</
-      .exec(nextHtml(d, l))
+      .exec(nextHtml(scope, d, l))
       .slice(1)
       .join(" ");
   const short = live(564, 960, 3900);
@@ -1528,7 +1531,8 @@ test("nextHtml and routeHtml: the next point's time to go is the same in both, t
 });
 
 test("nextHtml: the next point, how far, how long and the heading, and the destination", () => {
-  const { nextHtml, legsOf } = app();
+  const scope = app();
+  const { legsOf } = scope;
   const route = {
     id: "r",
     name: "Test",
@@ -1559,7 +1563,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     heading: { deg: 93, mag: true },
   };
   const text = (l) =>
-    sdcFlat(nextHtml(d, l))
+    sdcFlat(nextHtml(scope, d, l))
       .replace(/<[^>]*>/g, "|")
       .replace(/\|+( · )\|+/g, "$1")
       .replace(/\|+/g, "|");
@@ -1587,7 +1591,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   route.alternate = { code: "AD03", lat: 0, lon: 3, levelFt: 0 };
   const there = (fuel, low) =>
     alternateText(
-      nextHtml(d, Object.assign({ alternate: { fuel, low } }, live)),
+      nextHtml(scope, d, Object.assign({ alternate: { fuel, low } }, live)),
     );
   assert.equal(there(3, ""), "Alternate AD03 · 60 NM on · 11.4 L left there");
   assert.equal(
@@ -1638,7 +1642,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   route.fuelShown = "USG";
   assert.equal(there(3, ""), "Alternate AD03 · 60 NM on · 3.0 gal left there");
   delete route.fuelShown;
-  assert.equal(alternateText(nextHtml(d, live)), "");
+  assert.equal(alternateText(nextHtml(scope, d, live)), "");
   // The leg's altitude, as planned, where it has one.
   legs.legs[0].levelFt = 3500;
   assert.match(
@@ -1649,10 +1653,16 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   legs.legs[0].flightLevel = true;
   assert.match(text(live), /^\|Next\| \|VRP&lt;1&gt;\|plan \|FL55\|9\.9\|/);
   // Without a leg flown, or of another route: nothing.
-  assert.equal(nextHtml(d, null), "");
-  assert.equal(nextHtml(null, live), "");
-  assert.equal(nextHtml(d, Object.assign({}, live, { legIndex: null })), "");
-  assert.equal(nextHtml(d, Object.assign({}, live, { routeId: "o" })), "");
+  assert.equal(nextHtml(scope, d, null), "");
+  assert.equal(nextHtml(scope, null, live), "");
+  assert.equal(
+    nextHtml(scope, d, Object.assign({}, live, { legIndex: null })),
+    "",
+  );
+  assert.equal(
+    nextHtml(scope, d, Object.assign({}, live, { routeId: "o" })),
+    "",
+  );
 });
 
 test("landedHtml: where and when the aircraft landed, and the flight summed up once it is, beside its plan", () => {
@@ -2533,7 +2543,7 @@ test("view: the next point, the route's line and the pilot log list their parts,
   // listHtml.
   const log = r.log.instance.innerHTML;
   assert.ok(log.includes(sdcList("BABIMOST/<wbr>WEST", "117.20")), log);
-  for (const name of ["log", "aboutLine", "nextCard"]) {
+  for (const name of ["log", "aboutLine", "nextEnd"]) {
     const html = r[name].instance.innerHTML;
     const dots = html.split("·").length - 1;
     assert.ok(dots > 0, name + ": " + html);
@@ -4802,7 +4812,10 @@ test("view: drawn half as large, in a window of the PC's browser, as on an EFB t
 test("view: the page's width by its box, else the EFB's box, panel or window", () => {
   const panel = LiveSubject.create(0);
   const listeners = {};
-  const doc = { documentElement: { clientWidth: 0 } };
+  const doc = {
+    documentElement: { clientWidth: 0 },
+    createElement: () => ({}),
+  };
   const { view, r } = viewed(
     {},
     {

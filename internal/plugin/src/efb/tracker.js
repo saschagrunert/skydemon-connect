@@ -57,8 +57,25 @@
   /**
    * The way straight to the alternate on a diversion: how far it is, how
    * long, in seconds, and when the aircraft is there, null as in Ahead, the
-   * heading to steer, null as in Live, and the track.
-   * @typedef {{ nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean } }} StraightTo
+   * heading to steer, null as in Live, the track, its line, see Line, and
+   * where the diversion began: how far along the route, and how far from the
+   * alternate, in NM.
+   * @typedef {{ nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean }, line: Line, began: { along: number, nm: number } }} StraightTo
+   */
+
+  /**
+   * How the flight goes on, seen from the side: the aircraft's altitude, ft,
+   * see Tracker.lineFrom, and its path from there, see pathOf, null without,
+   * both as drawn beside the altitudes planned, see Tracker.byAltimeter; its
+   * altitude by the altimeter, altFt, and the one its leg is planned at,
+   * legFt, 0 without.
+   * @typedef {{ ft: number, path: Corner[] | null, altFt: number, legFt: number }} Line
+   */
+
+  /**
+   * What the aircraft does: on the ground before its takeoff or after, or in
+   * the air.
+   * @typedef {"starts" | "landed" | "climbs" | "level" | "down"} Does
    */
 
   /**
@@ -70,10 +87,11 @@
    * the landing, the fuel left at the route's alternate, flown to on from
    * the destination, or, on a diversion, straight from the aircraft, see
    * burnTo and diverts, null as in at, low of it, and to, on a diversion
-   * alone, the way there, see StraightTo, fis, the FIS where the aircraft
-   * flies, see FlightFis, and tanks, to change them, "" where not, see
-   * TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
+   * alone, the way there, see StraightTo, trip, how the flight goes on, see
+   * Line, and what the aircraft does, null where at isn't known, fis, the FIS
+   * where the aircraft flies, see FlightFis, and tanks, to change them, ""
+   * where not, see TankWatch.
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**
@@ -201,6 +219,15 @@
       this.slowFor = 0;
       /** @type {number} */
       this.forgets = 0;
+      // onward is how the flight goes on by SkyDemon's figures, as last
+      // counted, null without: see withFigures.
+      /** @type {Line | null} */
+      this.onward = null;
+      // lineClimbs: its line climbs to the altitude planned, see goalOf, and
+      // does what the aircraft does, see doesNow.
+      this.lineClimbs = false;
+      /** @type {Does} */
+      this.does = "level";
     }
 
     /** The block times of the flight, see Blocks. */
@@ -286,7 +313,9 @@
       // diversion: on, whether the aircraft diverts, between which two, ends,
       // and least, the least the way to the one it is taken to fly to was
       // longer by than that to the other, in NM: see diverts; paced is that
-      // of the way to the alternate, see paceTo.
+      // of the way to the alternate, see paceTo, and began where the aircraft
+      // was as it began, along route, by its ID, and its way to the alternate,
+      // null before, see straightTo.
       this.diversion = noDiversion("");
       // gps is what the sim's GPS has as its last and next waypoints,
       // { prev, next }, their idents, "" without, as of the last tick;
@@ -432,6 +461,7 @@
         }
         if (located && !kept) {
           live.at = this.ahead(on, zulu, gs, fob, ac, leg, ends);
+          live.trip = this.tripOn(on, leg, ends, onGround);
         }
         const look = (was, gallons) =>
           this.lookAtFuel(was, gallons, on, live, onGround);
@@ -1234,6 +1264,7 @@
       });
       if (flownTo) {
         d.on = false;
+        d.began = null;
         d.least = less;
         return false;
       }
@@ -1241,6 +1272,7 @@
       d.least = Math.min(d.least, nearer);
       if (nearer >= d.least + DIVERTED_NM) {
         d.on = !d.on;
+        d.began = null;
         d.least = -nearer;
       }
       return d.on;
@@ -1252,7 +1284,8 @@
      * cruise, see wayOn: with fields, the elevations of the route's ends,
      * with the climb to its altitude and the descent. On a diversion, see
      * diverts, it is from ac, where the aircraft is, instead, with fields
-     * from its altitude now.
+     * from its altitude now. lineOver is how that goes on then, see Line, at
+     * a ground speed, kt.
      * @param {ServerRoute} route
      * @param {ServerPoint} alternate
      * @param {Fields} [fields]
@@ -1262,14 +1295,43 @@
       const end = route.points[route.points.length - 1];
       const { nm, track } = rhumbLine(ac || end, alternate);
       const over = this.speedsOn(track);
-      const ft = ac && fields ? this.read("PLANE ALTITUDE", "feet") : NaN;
-      const fromFt = Number.isFinite(ft) ? ft : undefined;
+      const { performance: perf } = route;
       const planFt = alternate.levelFt || 0;
-      const levelFt = fromFt === undefined ? planFt : this.heldAt(ft, planFt);
-      const way = fields
-        ? wayOn(route.performance, { nm, levelFt, over }, fields.toFt, fromFt)
-        : { nm, levelFt, sec: 0, fuel: 0 };
-      return { nm, track, over, way };
+      const altFt = ac && fields ? this.altitude() : NaN;
+      if (!fields || !Number.isFinite(altFt)) {
+        const way = fields
+          ? wayOn(perf, { nm, levelFt: planFt, over }, fields.toFt)
+          : { nm, levelFt: planFt, sec: 0, fuel: 0, changes: [] };
+        const line = { ft: NaN, path: null, altFt: NaN, legFt: 0 };
+        return { nm, track, over, way, lineOver: () => line };
+      }
+      const downFt = fields.toFt + CLEAR_FT;
+      const by = this.byAltimeter([alternate], [planFt], altFt, downFt);
+      const [levelFt] = by.levels;
+      const to = (/** @type {number} */ ft) =>
+        wayOn(perf, { nm, levelFt: ft, over }, fields.toFt, altFt);
+      const goalFt = this.goalOf(altFt, levelFt);
+      const lineOver = (/** @type {number | null} */ kt) => {
+        const { nm: level, changes } = to(goalFt);
+        const path =
+          kt !== null && changes.length > 0
+            ? pathOf(
+                slopesOf(perf),
+                changes,
+                [nm],
+                [(level / kt) * 3600],
+                altFt,
+              )
+            : null;
+        return this.lineFrom(altFt, goalFt, planFt, path, by.drawn);
+      };
+      return {
+        nm,
+        track,
+        over,
+        way: to(this.heldAt(altFt, levelFt)),
+        lineOver,
+      };
     }
 
     /**
@@ -1285,7 +1347,8 @@
      * @returns {StraightTo}
      */
     straightTo(route, alternate, fields, ac, live) {
-      const { nm, track, over, way } = this.wayTo(route, alternate, fields, ac);
+      const to = this.wayTo(route, alternate, fields, ac);
+      const { nm, track, over, way, lineOver } = to;
       let kt = this.paceTo(alternate, { nm, track }, this.diversion.paced);
       if (way.sec > 0) {
         const planned = this.plannedCruise(route, way.levelFt);
@@ -1294,8 +1357,24 @@
       const ete =
         live.gs >= MIN_LIVE_KT ? (way.nm / kt) * 3600 + way.sec : null;
       const zulu = this.read("E:ZULU TIME", "seconds");
+      const d = this.diversion;
+      if (!d.began || d.began.id !== route.id) {
+        const end = live.at[live.at.length - 1];
+        // Not before the last point passed: it is told only once the way back
+        // to the destination has grown.
+        const nms = route.points
+          .slice(1)
+          .map((p, i) => rhumbLine(route.points[i], p).nm);
+        const sum = (/** @type {number[]} */ of) =>
+          of.reduce((all, way) => all + way, 0);
+        const passed = sum(nms.slice(0, Math.max(0, (live.legIndex || 1) - 1)));
+        const along = Math.max(passed, sum(nms) - (end ? end.nm : 0));
+        d.began = { id: route.id, along, nm };
+      }
       return {
         nm,
+        line: lineOver(ete === null ? null : kt),
+        began: { along: d.began.along, nm: d.began.nm },
         ete,
         eta: ete === null ? null : (zulu + ete) % SECONDS_PER_DAY,
         heading: headingFor(
@@ -1333,6 +1412,148 @@
       const most = Math.max(burnt(planned), held ? burnt(held) : 0);
       const cruise = most || burnt({ tas: 0, flow: this.flow || 0 });
       return cruise + this.gallons(way.fuel, route);
+    }
+
+    /**
+     * The aircraft's altitude by the altimeter, so that a pilot on the level
+     * planned is on it, also in warm or cold air. UNCONFIRMED in the sim: that
+     * the calibrated one is that of the sim's pressure whatever is set, so its
+     * true altitude counts where the two are far apart.
+     */
+    altitude() {
+      const ft = this.read("PLANE ALTITUDE", "feet");
+      const by = this.read("INDICATED ALTITUDE CALIBRATED", "feet");
+      const known = Number.isFinite(by) && by !== 0;
+      return known && Math.abs(by - ft) <= ALTIMETER_OFF_FT ? by : ft;
+    }
+
+    /**
+     * The levels the legs to points are planned at, planned, by the altimeter,
+     * the aircraft at ft by it: a flight level is flown on standard pressure,
+     * the altitudes and finalFt, where the descent ends, aren't. drawn is how
+     * an altitude by the altimeter is drawn beside the levels planned: the
+     * nearer to the lowest flight level, the more as on standard pressure.
+     * @param {ServerPoint[]} points
+     * @param {number[]} planned
+     * @param {number} ft
+     * @param {number} finalFt
+     */
+    byAltimeter(points, planned, ft, finalFt) {
+      const standard = this.read("PRESSURE ALTITUDE", "feet");
+      const known = Number.isFinite(standard) && standard !== 0;
+      const off = known ? standard - ft : 0;
+      let last = points.find((p) => p.levelFt > 0);
+      const high = points.map((p) => {
+        last = p.levelFt > 0 ? p : last;
+        return !!last && !!last.flightLevel;
+      });
+      const levels = planned.map((level, i) => (high[i] ? level - off : level));
+      const of = (/** @type {boolean} */ is) =>
+        levels.filter((_, i) => planned[i] > 0 && high[i] === is);
+      const lowest = Math.min(...of(true));
+      const base = Math.max(finalFt, ...of(false));
+      const drawn = (/** @type {number} */ at) => {
+        const share = base < lowest ? (at - base) / (lowest - base) : 0;
+        return at + off * (at >= lowest ? 1 : Math.max(0, share));
+      };
+      return { levels, drawn };
+    }
+
+    /**
+     * How the flight goes on from altFt, see Line, counted as held at heldFt
+     * on a leg planned at levelFt, along path, these but levelFt by the
+     * altimeter: drawn makes them the drawing's, see byAltimeter. Near its
+     * level the aircraft is on it, so that no climb or descent shows for a few
+     * feet.
+     * @param {number} altFt
+     * @param {number} heldFt
+     * @param {number} levelFt
+     * @param {Corner[] | null} path
+     * @param {(ft: number) => number} drawn
+     * @returns {Line}
+     */
+    lineFrom(altFt, heldFt, levelFt, path, drawn) {
+      const ft = drawn(altFt);
+      const on = levelFt > 0 && Math.abs(ft - levelFt) <= LEVEL_APART_FT;
+      const other = path
+        ? path.findIndex(([, at], i) => i > 0 && Math.abs(at - heldFt) >= 1)
+        : 0;
+      const corners =
+        path &&
+        path.map(([nm, at, sec], i) => {
+          const same = on && (other < 0 || i < other);
+          return /** @type {Corner} */ ([nm, same ? levelFt : drawn(at), sec]);
+        });
+      return {
+        ft: on ? levelFt : ft,
+        path: corners && on ? turnsOf(corners) : corners,
+        altFt,
+        legFt: levelFt,
+      };
+    }
+
+    /**
+     * How the flight goes on along route on the leg to its point leg, as
+     * ahead has counted it, and what the aircraft does: see Live.
+     * @param {ServerRoute} route
+     * @param {number} leg
+     * @param {Fields} fields
+     * @param {boolean} onGround
+     */
+    tripOn(route, leg, fields, onGround) {
+      let line = this.onward;
+      if (!line) {
+        const points = route.points.slice(1);
+        const levels = points.map((p) => p.levelFt || 0);
+        const ft = this.altitude();
+        const finalFt = fields.toFt + CLEAR_FT;
+        const { drawn } = this.byAltimeter(points, levels, ft, finalFt);
+        line = this.lineFrom(ft, ft, levels[leg - 1], null, drawn);
+      }
+      const does = (this.does = this.doesNow(onGround));
+      if (!Number.isFinite(line.ft)) {
+        return null;
+      }
+      // After the landing it goes on nowhere.
+      const path = does === "landed" ? null : line.path;
+      return Object.assign({ does }, line, { path });
+    }
+
+    /**
+     * What the aircraft does now: it climbs or goes down from CLIMB_FPM on,
+     * down once it did for some seconds, until it is about level. It starts
+     * until it has begun to climb, for STARTS_S seconds at most.
+     * @param {boolean} onGround
+     * @returns {Does}
+     */
+    doesNow(onGround) {
+      const { climb } = this;
+      if (onGround) {
+        return this.times.takeoff === null ? "starts" : "landed";
+      }
+      const least = (/** @type {Does} */ does) =>
+        this.does === does ? LEVEL_FPM : CLIMB_FPM;
+      if (climb > least("climbs")) {
+        return "climbs";
+      }
+      if (this.does === "starts" && this.levelFor < STARTS_S) {
+        return "starts";
+      }
+      return this.down > 0.5 && -climb > least("down") ? "down" : "level";
+    }
+
+    /**
+     * The altitude the trip's line goes to on the leg flown, planned at
+     * planFt, the aircraft at ft: the one planned while it climbs, else its
+     * own. Unlike heldAt it never lies between the two, as it is one to read.
+     * @param {number} ft
+     * @param {number} planFt
+     */
+    goalOf(ft, planFt) {
+      const rises = Math.min(this.up, climbShare(this.net));
+      const least = this.lineClimbs ? LINE_LEVELS : LINE_CLIMBS;
+      this.lineClimbs = rises >= least && this.up >= this.down;
+      return this.lineClimbs ? Math.max(ft, planFt) : ft;
     }
 
     /**
@@ -1424,6 +1645,7 @@
         return { point, nm, track, over: this.speedsOn(track) };
       });
       const timed = gs >= MIN_LIVE_KT;
+      this.onward = null;
       const cruise = timed ? this.inCruise(route, legs) : [];
       const ways = timed ? this.withFigures(route, legs, cruise, fields) : [];
 
@@ -1501,17 +1723,22 @@
      * @param {Fields} fields
      */
     withFigures(route, legs, cruise, fields) {
-      const ft = this.read("PLANE ALTITUDE", "feet");
+      const ft = this.altitude();
       const slopes = Number.isFinite(ft) ? slopesOf(route.performance) : null;
       if (!slopes) {
         return cruise;
       }
-      const levels = levelsOf(slopes, route.points, fields).slice(-legs.length);
-      if (levels[0] > Math.max(this.legFt, ft)) {
+      const planned = levelsOf(slopes, route.points, fields);
+      const finalFt = fields.toFt + CLEAR_FT;
+      const points = route.points.slice(1);
+      const by = this.byAltimeter(points, planned, ft, finalFt);
+      const levels = by.levels.slice(-legs.length);
+      const [legFt] = planned.slice(-legs.length);
+      if (legFt > this.legFt && levels[0] > ft) {
         this.up = 1;
         this.net = Math.max(this.net, CLIMB_FPM);
       }
-      this.legFt = levels[0];
+      this.legFt = legFt;
       const { up, down } = this;
       const moves = Math.max(up, down);
       this.lookAtCruise(route, ft, moves);
@@ -1524,42 +1751,60 @@
         tas - slows * Math.max(0, tas - now.tas);
 
       const other = levels.findIndex((level) => level !== levels[0]);
+      // All of it with the leg flown held at an altitude.
+      const countedAt = (/** @type {number} */ nowFt) => {
+        const changes = levelChanges(
+          slopes,
+          legs.map(({ point, nm, over }, j) => ({
+            nm,
+            levelFt: other < 0 || j < other ? nowFt : levels[j],
+            atStart: point.levelAtEnd,
+            over: (/** @type {number} */ tas) => over(atMost(tas)),
+          })),
+          ft,
+          finalFt,
+        );
+        /** @type {number[]} */
+        const levelSecs = [];
+        const ways = legs.map((leg, j) => {
+          const { heldFt, up: climb, down: descent } = changes[j];
+          let { kt, flow } = cruise[j];
+          if (slopes.climbs) {
+            const plan = this.plannedCruise(route, heldFt);
+            kt = j === 0 ? kt : leg.over(0);
+            kt += moves * (leg.over(atMost(plan.tas * this.fast)) - kt);
+            const burn = plan.flow * this.thirst || flowNow;
+            flow = flowNow + moves * (burn - flowNow);
+          }
+          const level = Math.max(0, leg.nm - climb.nm - descent.nm);
+          const sec = (level / kt) * 3600;
+          levelSecs.push(sec);
+          const burnt = this.gallons(climb.fuel + descent.fuel, route);
+          return {
+            sec: sec + climb.sec + descent.sec,
+            fuel: (flow * sec) / 3600 + burnt,
+          };
+        });
+        return { changes, levelSecs, ways };
+      };
       const nowFt = this.heldAt(ft, levels[0]);
-      const changes = levelChanges(
-        slopes,
-        legs.map(({ point, nm, over }, j) => ({
-          nm,
-          levelFt: other < 0 || j < other ? nowFt : levels[j],
-          atStart: point.levelAtEnd,
-          over: (/** @type {number} */ tas) => over(atMost(tas)),
-        })),
-        ft,
-        fields.toFt + CLEAR_FT,
-      );
-      return legs.map((leg, j) => {
-        const { heldFt, up: climb, down: descent } = changes[j];
-        let { kt, flow } = cruise[j];
-        if (slopes.climbs) {
-          const planned = this.plannedCruise(route, heldFt);
-          kt = j === 0 ? kt : leg.over(0);
-          kt += moves * (leg.over(atMost(planned.tas * this.fast)) - kt);
-          const burn = planned.flow * this.thirst || flowNow;
-          flow = flowNow + moves * (burn - flowNow);
-        }
-        const level = Math.max(0, leg.nm - climb.nm - descent.nm);
-        const sec = (level / kt) * 3600;
-        const burnt = this.gallons(climb.fuel + descent.fuel, route);
-        return {
-          sec: sec + climb.sec + descent.sec,
-          fuel: (flow * sec) / 3600 + burnt,
-        };
-      });
+      const goalFt = this.goalOf(ft, levels[0]);
+      const counted = countedAt(nowFt);
+      const { changes, levelSecs } =
+        Math.abs(goalFt - nowFt) < 1 ? counted : countedAt(goalFt);
+      const nms = legs.map((leg) => leg.nm);
+      const path = pathOf(slopes, changes, nms, levelSecs, ft);
+      this.onward = this.lineFrom(ft, goalFt, legFt, path, by.drawn);
+      return counted.ways;
     }
   }
 
   /** Nothing seen yet of a diversion between ends, see Tracker.diverts. */
   function noDiversion(ends) {
-    return { ends, on: false, least: Infinity, paced: { to: "", kt: 0 } };
+    /** @type {{ id: string, along: number, nm: number } | null} */
+    const began = null;
+    const paced = { to: "", kt: 0 };
+    return { ends, on: false, least: Infinity, paced, began };
   }
 
   /**
