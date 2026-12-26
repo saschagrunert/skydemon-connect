@@ -1,15 +1,18 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/webplan"
 )
 
@@ -20,30 +23,51 @@ const (
 		"local_code,home_link,wikipedia_link,keywords\n"
 	navaidsHead = "id,filename,ident,name,type,frequency_khz,latitude_deg,longitude_deg," +
 		"elevation_ft,iso_country\n"
+	runwaysHead = "id,airport_ref,airport_ident,length_ft,width_ft,surface,lighted,closed," +
+		"le_ident,le_latitude_deg,le_longitude_deg,le_elevation_ft,le_heading_degT," +
+		"le_displaced_threshold_ft,he_ident,he_latitude_deg,he_longitude_deg,he_elevation_ft," +
+		"he_heading_degT,he_displaced_threshold_ft\n"
 )
 
-// testLine is a line of airports.csv.
+// testLine is a line of airports.csv, its ident that of its ICAO code.
 func testLine(typ, name, position, icao, gps, local string) string {
-	return `1,XX-0001,` + typ + `,"` + name + `",` + position + `,196.6,EU,XX,XX-X,Town,no,` +
+	return `1,` + cmp.Or(
+		icao,
+		"XX-0001",
+	) + `,` + typ + `,"` + name + `",` + position + `,196.6,EU,XX,XX-X,Town,no,` +
 		icao + `,,` + gps + `,` + local + ",,,\n"
 }
 
-// made is the file made of the two lists, and what run tells of it.
-func made(t *testing.T, airports, navaids string) (string, string) {
+// testRunway is a line of runways.csv, each end by its number, elevation,
+// course and displaced threshold.
+func testRunway(ident, feet, surface, closed, lower, higher string) string {
+	at := func(s string) string { return strings.Replace(s, ",", ",,,", 1) }
+
+	return "1,2," + ident + "," + feet + ",60," + surface + ",0," + closed + "," + at(lower) + "," +
+		at(higher) + "\n"
+}
+
+// made is the file made of the lists, and what run tells of it.
+func made(t *testing.T, airports, navaids, runways string) (string, string) {
 	t.Helper()
 
 	dir := t.TempDir()
-	fields, aids := filepath.Join(dir, "a.csv"), filepath.Join(dir, "n.csv")
+	from := &lists{
+		Airports: filepath.Join(dir, "a.csv"), Navaids: filepath.Join(dir, "n.csv"),
+		Runways: filepath.Join(dir, "r.csv"),
+	}
 	out := filepath.Join(dir, "o")
 
-	for path, text := range map[string]string{fields: airports, aids: navaids} {
+	for path, text := range map[string]string{
+		from.Airports: airports, from.Navaids: navaids, from.Runways: runways,
+	} {
 		err := os.WriteFile(path, []byte(text), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	told, err := run(fields, aids, out, time.Date(2026, time.June, 20, 1, 2, 3, 0, time.UTC))
+	told, err := run(from, out, time.Date(2026, time.June, 20, 1, 2, 3, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +105,14 @@ func TestRun(t *testing.T) {
 		testLine("small_airport", "Nowhere", "95.0,7.1", "EDXN", "", ""),
 		navaidsHead+
 			`1,a,XYZ,Test,VOR-DME,113900,50.45,7.2,100,XX`+"\n"+
-			`2,b,XX_,Bad,NDB,400,50.45,7.2,,XX`+"\n")
+			`2,b,XX_,Bad,NDB,400,50.45,7.2,,XX`+"\n",
+		// The longest first, and none of an airfield left out.
+		runwaysHead+
+			testRunway("EDXA", "2198", "GRS", "0", "08R,,86,394", "26L,,266,624")+
+			testRunway("EDXA", "4593", "ASP", "0", "08,371,84,", "26,385,264,768")+
+			testRunway("EDXC", "2000", "GRS", "0", "18,,,", "36,,,")+
+			testRunway("EDXD", "2000", "GRS", "1", "18,,,", "36,,,")+
+			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"))
 
 	want := `airports	2026-06-20
 A	FAXX	South	-10.500	-7.123	197
@@ -90,14 +121,14 @@ A	EDXD	Twice	50.301	7.100	197
 A	X1	Local	50.400	7.100	197
 V	XYZ	Test	50.450	7.200	` + `
 A	EDXB	Middle	50.500	7.100	197
-A	EDXA	North Field	51.000	7.100	197
+A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  120 190
 `
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 
 	if !strings.HasPrefix(told, "genairports: 6 airfields and 1 radio aids of 2026-06-20, "+
-		"11 lines left out; airports.csv SHA-256 ") {
+		"11 lines left out; 3 runways, 2 left out; airports.csv SHA-256 ") {
 		t.Errorf("told %s", told)
 	}
 
@@ -118,32 +149,41 @@ func TestRunErrors(t *testing.T) {
 
 	airports := airportsHead + testLine("small_airport", "Field", "50,7", "EDXA", "", "")
 	navaids := navaidsHead + "1,a,XYZ,Test,VOR,113900,50.4,7.2,100,XX\n"
+	runways := runwaysHead + testRunway("EDXA", "2000", "GRS", "0", "18,,,", "36,,,")
 
 	for name, tc := range map[string]struct {
-		airports, navaids string
-		want              error
+		airports, navaids, runways string
+		want                       error
 	}{
-		"columns": {"id,ident\n1,EDXA\n", navaids, errNoColumn},
-		"nothing": {airportsHead, navaids, errNone},
-		"no aids": {airports, navaidsHead, errNone},
-		"missing": {airports, "", fs.ErrNotExist},
-		"cut":     {airports + "1,XX", navaids, nil},
-		"empty":   {"", navaids, nil},
+		"columns":    {"id,ident\n1,EDXA\n", navaids, runways, errNoColumn},
+		"nothing":    {airportsHead, navaids, runways, errNone},
+		"no aids":    {airports, navaidsHead, runways, errNone},
+		"missing":    {airports, "", runways, fs.ErrNotExist},
+		"cut":        {airports + "1,XX", navaids, runways, nil},
+		"empty":      {"", navaids, runways, nil},
+		"no runways": {airports, navaids, runwaysHead, errNone},
+		"a column less": {
+			airports, navaids, strings.Replace(runways, "he_displaced", "displaced", 1), errNoColumn,
+		},
 	} {
 		dir := t.TempDir()
-		fields, aids := filepath.Join(dir, "a"), filepath.Join(dir, "n")
+		from := &lists{
+			Airports: filepath.Join(dir, "a"), Navaids: filepath.Join(dir, "n"),
+			Runways: filepath.Join(dir, "r"),
+		}
 		out := filepath.Join(dir, "o")
 
-		err := os.WriteFile(fields, []byte(tc.airports), 0o600)
+		err := errors.Join(os.WriteFile(from.Airports, []byte(tc.airports), 0o600),
+			os.WriteFile(from.Runways, []byte(tc.runways), 0o600))
 		if tc.navaids != "" {
-			err = errors.Join(err, os.WriteFile(aids, []byte(tc.navaids), 0o600))
+			err = errors.Join(err, os.WriteFile(from.Navaids, []byte(tc.navaids), 0o600))
 		}
 
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		_, err = run(fields, aids, out, time.Now())
+		_, err = run(from, out, time.Now())
 		if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
@@ -151,6 +191,102 @@ func TestRunErrors(t *testing.T) {
 		_, err = os.Stat(out)
 		if !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s: a file: %v", name, err)
+		}
+	}
+}
+
+// Each gap in the list of runways leaves out as little as it has to.
+func TestRunwayOf(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ line, want string }{
+		"all": {
+			testRunway("A", "4593", "ASP", "0", "08,371,84,", "26,385,264,768"),
+			"08 1400 asphalt 4 4  234",
+		},
+		"nothing but the length": {testRunway("A", "3000", "", "0", ",,,", ",,,"), " 914"},
+		"nothing but the surface": {
+			testRunway("A", "3000", "GRS", "0", "18,,,", "36,,,"),
+			"18 914 grass",
+		},
+		"the higher end first": {
+			testRunway("A", "4593", "ASP", "0", "26,385,264,768", "8,371,84,"),
+			"08 1400 asphalt 4 4  234",
+		},
+		"one end": {
+			testRunway("A", "3000", "ASP", "0", "19L,100,,50", ",,,"),
+			"01R 914 asphalt    15",
+		},
+		"the other end": {
+			testRunway("A", "3000", "ASP", "0", ",,,", "19C,,185,"),
+			"01C 914 asphalt -5",
+		},
+		"one course": {testRunway("A", "3000", "ASP", "0", "08,,,", "26,,264,"), "08 914 asphalt 4"},
+		"over the north": {
+			testRunway("A", "3000", "ASP", "0", "01,,356,", "19,,176,"),
+			"01 914 asphalt -14",
+		},
+		"a course of the other end": {
+			testRunway("A", "3000", "ASP", "0", "08,,264,", "26,,84,"),
+			"08 914 asphalt",
+		},
+		"one elevation": {
+			testRunway("A", "3000", "ASP", "0", "08,300,,", "26,,,"),
+			"08 914 asphalt",
+		},
+		"down": {
+			testRunway("A", "3000", "ASP", "0", "08,300,,", "26,200,,"),
+			"08 914 asphalt  -30",
+		},
+		// From which side it is flown isn't known, nor which way is up.
+		"by the compass": {
+			testRunway("A", "3000", "ASP", "0", "N,100,356,100", "S,200,176,"),
+			" 914 asphalt   30",
+		},
+		"a number there is not": {
+			testRunway("A", "3000", "ASP", "0", "37,,,", "00,,,"),
+			" 914 asphalt",
+		},
+		"closed":     {testRunway("A", "3000", "ASP", "1", "08,,,", "26,,,"), ""},
+		"water":      {testRunway("A", "3000", "WATER", "0", "08,,,", "26,,,"), ""},
+		"a helipad":  {testRunway("A", "3000", "ASP", "0", "H1,,,", ",,,"), ""},
+		"too short":  {testRunway("A", "400", "ASP", "0", "08,,,", "26,,,"), ""},
+		"no length":  {testRunway("A", "", "ASP", "0", "08,,,", "26,,,"), ""},
+		"odd length": {testRunway("A", "long", "ASP", "0", "08,,,", "26,,,"), ""},
+	} {
+		head := strings.Split(strings.TrimSpace(runwaysHead), ",")
+		values := strings.Split(strings.TrimSuffix(tc.line, "\n"), ",")
+
+		if len(values) != len(head) {
+			t.Fatalf("%s: %d values", name, len(values))
+		}
+
+		got, ok := runwayOf(
+			func(column string) string { return values[slices.Index(head, column)] },
+		)
+		if got.text != tc.want || ok != (tc.want != "") || ok && got.ident != "A" {
+			t.Errorf("%s: %q, %t, want %q", name, got.text, ok, tc.want)
+		}
+	}
+}
+
+// OurAirports' surfaces, as they are written, are what the figures tell
+// apart, and unknown where they say nothing: that counts as grass.
+func TestSurfaceOf(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]distances.Surface{
+		"ASP": distances.Asphalt, "Asphalt - Good": distances.Asphalt, "bitumen": distances.Asphalt,
+		"CON": distances.Concrete, "CONC-G": distances.Concrete, "PEM": distances.Paved,
+		"ASPH-CONC": distances.Paved, "GRS": distances.Grass, "TURF-F": distances.Grass,
+		"ASPH/ TURF": distances.Grass, "Gravel": distances.Gravel, "PIÇARRA": distances.Gravel,
+		"TURF-GRVL": distances.Grass, "Dirt": distances.Earth, "CLA": distances.Earth,
+		"Hard mud": distances.Earth, "Hard loam": distances.Earth, "Hard silt": distances.Earth,
+		"Hard": distances.Paved, "SAND": distances.Sand, "Packed snow": distances.Snow, "GRAVEL/ICE": distances.Ice,
+		"WATER": water, "": "", "G": "", "UNK": "", "MATS": "", "UNPAVED": "", "MAC": "",
+	} {
+		if got := surfaceOf(text); got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
 		}
 	}
 }

@@ -339,11 +339,11 @@ func TestNotesOfAlternates(t *testing.T) {
 		}
 	}
 
-	// Nothing is counted without an aircraft.
+	// Nothing is counted without an aircraft that flies, but its runways are.
 	p := openedPlanner(t, opening{Name: exampleFile, With: []string{
 		last, last + near + eastAlternate, `FuelBurn="`, `NoBurn="`,
 	}})
-	if got := planOf(t, p, 0, Picks{}); got.Flown.Needed != nil || codes(got.Notes) != "" {
+	if got := planOf(t, p, 0, Picks{}); got.Flown.Needed != nil || codes(got.Notes) != "runway!" {
 		t.Errorf("nothing counted: %+v", got.Notes)
 	}
 }

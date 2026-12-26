@@ -103,7 +103,8 @@ another.
 alt="The EFB app's page Plan: below SimBrief planned the SID TESTA1N via
 TESTU to TESTA, runway 29, and below it Avionics: the same; the STAR TESTO2B
 via TESTO to TESTE, runway 26, and below it Avionics: STAR TESTO3B via
-TESTO, runway 26">
+TESTO, runway 26; below the fuel and payload Takeoff and landing at EDKB,
+EDFE and the alternate EDFZ">
 
 They are SimBrief's plan, not a clearance: ATC or the ATIS may give you
 others. They stay as you change the route in SkyDemon, as long as it

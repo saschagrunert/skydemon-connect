@@ -9,6 +9,7 @@
 /** @import { App, PageName, View } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
+import { clamp } from "../draw/geometry.js";
 import { fill, h, refill } from "./dom.js";
 import { link, nb } from "./parts.js";
 import { flightOf } from "./picks.js";
@@ -164,6 +165,12 @@ function makeSheet() {
     heard,
     held,
   );
+  // A turned tablet has another place for it, see holdSheet.
+  window.addEventListener("resize", () => {
+    if (box.style.marginTop && window.innerWidth !== heldAt) {
+      freeSheet();
+    }
+  });
   return { box, heard, held };
 }
 
@@ -177,6 +184,7 @@ function makeSheet() {
  */
 export function openSheet(label, make, closed = () => {}, hear = () => "") {
   const { box } = parts();
+  freeSheet();
   open = { label, make, closed, hear };
   box.setAttribute("aria-label", label);
   drawSheet();
@@ -199,6 +207,36 @@ export function drawSheet() {
     fill(held, link("close", "Close", dismiss, "x"), open.make());
     refill(heard, open.hear());
   }
+}
+
+/** How wide the window was as the sheet was held, px. */
+let heldAt = 0;
+
+/**
+ * Has what is in the open sheet stay where it is through the next draw,
+ * whatever that has more or less of below it: a sheet at the foot of the
+ * screen, or in its middle, else moves all of it, and a second tap goes to
+ * another row, or beside the sheet, which closes it. It keeps its top, and
+ * its content the most height it had. Until freeSheet, and the next one.
+ */
+export function holdSheet() {
+  const { box, held } = parts();
+  if (!box.style.marginTop) {
+    const { top, bottom } = box.getBoundingClientRect();
+    // Room below it as there was, but no more than it looks well with.
+    const below = clamp(window.innerHeight - bottom, 0, 24);
+    heldAt = window.innerWidth;
+    box.style.margin = `${top}px auto auto`;
+    box.style.maxHeight = `calc(100dvh - ${top + below}px)`;
+  }
+  held.style.minHeight = `${held.offsetHeight}px`;
+}
+
+/** Has the sheet be where and as high as it is made for again. */
+export function freeSheet() {
+  const { box, held } = parts();
+  box.removeAttribute("style");
+  held.removeAttribute("style");
 }
 
 /** The label of the sheet that is open, "" for none. */

@@ -239,6 +239,39 @@ for (const avionics of ["G1000", null]) {
   );
 }
 
+test("the landing at the alternate is asked for by no less than the aircraft weighs there, and is on the page all the way to it", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, sim, skyDemon, skyDemonConnect, efb } = world;
+    const asked = skyDemonConnect.distances();
+    // As the fuel, 6 lb a gallon, is burnt.
+    const weight = () => 880 + (sim.fuel() * 6) / 2.20462262;
+    const weighs = () => pilot.set({ "TOTAL WEIGHT": weight() * 2.20462262 });
+    const now = () => Array.from(efb.fields().now);
+    skyDemon.save(route(EDAA, EDBB, { performance, alternate: EDCC }), {
+      ago: 3600,
+    });
+    weighs();
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    weighs();
+    await pilot.flyTo(EDBB);
+    assert.deepEqual(now(), [1, 2]);
+    const course = courseTo(EDBB, EDCC);
+    for (let nm = 2; nm < 18; nm++) {
+      weighs();
+      await pilot.flyTo(along(EDBB, course, nm));
+      const there = nm > 6 ? now().shift() : 2;
+      assert.equal(there, 2, nm + " NM on: " + now());
+    }
+    weighs();
+    await pilot.flyTo(EDCC);
+    const { kg } = asked[asked.length - 1].alternate;
+    await pilot.land();
+    assert.deepEqual(now(), []);
+    assert.ok(kg >= weight(), kg + " kg, not " + weight());
+    assert.ok(kg <= weight() + 11, kg + " kg, not " + weight());
+  }));
+
 test("a diversion that turns back to the destination, which is the next point again", () =>
   session({ avionics: "G1000" }, async (world) => {
     const { pilot, skyDemon, efb } = world;

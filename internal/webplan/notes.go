@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
@@ -21,6 +23,7 @@ func notesOf(s *sums, now time.Time) []Note {
 		out = append(out, Note{Code: code, Text: fmt.Sprintf(format, args...), Check: check})
 	}
 
+	runwayNote(s.Fields, add)
 	ageNote(picked.Route.File.SimBrief, now, add)
 
 	if s.Flown != nil {
@@ -84,6 +87,73 @@ func (k *pick) ownPower() bool {
 
 // adder adds a note.
 type adder func(code NoteCode, check bool, format string, args ...any)
+
+// runwayNote tells which runways are too short, and which are long enough but
+// not for what is advised, each airfield once: one that a flight starts and
+// ends at by what it lacks most.
+func runwayNote(fields []PlanField, add adder) {
+	short, lacks := fieldsWith(fields, distances.Short)
+	tight, _ := fieldsWith(fields, distances.Tight)
+	tight = slices.DeleteFunc(tight, func(name string) bool { return slices.Contains(short, name) })
+
+	var sentences []string
+	for _, name := range short {
+		sentences = append(sentences,
+			fmt.Sprintf("%s is %s m too short.", name, prose.Thousands(lacks[name])))
+	}
+
+	switch len(tight) {
+	case 0:
+	case 1:
+		sentences = append(sentences, tight[0]+" is tight.")
+	default:
+		sentences = append(sentences, listed(tight)+" are tight.")
+	}
+
+	if len(sentences) > 0 {
+		add(NoteRunway, true, "%s", strings.Join(sentences, " "))
+	}
+}
+
+// fieldsWith are the fields whose runway taken has a verdict, by what a
+// sentence calls them, each once, and the most each lacks.
+func fieldsWith(fields []PlanField, verdict distances.Verdict) ([]string, map[string]int) {
+	var names []string
+
+	lacks := map[string]int{}
+
+	for i := range fields {
+		ends := fields[i].Sums.Ends
+		if len(ends) == 0 || ends[0].Verdict != verdict {
+			continue
+		}
+
+		name := fields[i].called()
+		if _, ok := lacks[name]; !ok {
+			names = append(names, name)
+		}
+
+		lacks[name] = max(lacks[name], -ends[0].LeftM)
+	}
+
+	return names, lacks
+}
+
+// called is what a sentence calls f: a position is none to read.
+func (f *PlanField) called() string {
+	switch {
+	case f.Airfield.Coded:
+		return f.Airfield.ID
+	case f.Airfield.Name != "":
+		return f.Airfield.Name
+	case f.Role == RoleFrom:
+		return "The departure"
+	case f.Role == RoleTo:
+		return "The destination"
+	}
+
+	return "The alternate"
+}
 
 // ageNote tells of a SimBrief plan, nil for none, that is likely another
 // day's. The page may be open that long, so it is of the time of the call.

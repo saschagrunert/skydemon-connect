@@ -3,6 +3,8 @@ package webplan
 import (
 	"encoding/json/v2"
 	"fmt"
+
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 )
 
 // The types of web/planner.d.ts, which says what each field is, each by the
@@ -35,10 +37,27 @@ type RestoreArg struct {
 // FlightArg names a flight, with what is picked of it: a pick left out, or
 // one it doesn't have, is as planned.
 type FlightArg struct {
-	Flight string `json:"flight"`
-	Picks  Picks  `json:"picks"`
-	Air    *Air   `json:"air"`
-	Now    int64  `json:"now"`
+	Flight string      `json:"flight"`
+	Picks  Picks       `json:"picks"`
+	Fields *FieldPicks `json:"fields"`
+	// GoingOnKg is TripFlight.TakeoffKg, nil for none.
+	GoingOnKg *int  `json:"goingOnKg"`
+	Air       *Air  `json:"air"`
+	Now       int64 `json:"now"`
+}
+
+// FieldPick is what is picked for an airfield, "" for nothing: a runway by
+// distances.End.Name, and what is on it, a distances.State.
+type FieldPick struct {
+	End   string `json:"end"`
+	State string `json:"state"`
+}
+
+// FieldPicks are those of a flight's airfields, nil for nothing.
+type FieldPicks struct {
+	From      *FieldPick `json:"from"`
+	To        *FieldPick `json:"to"`
+	Alternate *FieldPick `json:"alternate"`
 }
 
 // ChoicesArg names a question of a flight.
@@ -136,6 +155,21 @@ type NamedPoint struct {
 	Kind  PointKind `json:"kind"`
 	From  NameFrom  `json:"from"`
 	Fix   bool      `json:"fix"`
+}
+
+// Mine is what the browser keeps of the pilot's own: mine's argument.
+type Mine struct {
+	Distances []distances.OwnOf `json:"distances"`
+	Runways   []MyRunway        `json:"runways"`
+}
+
+// MyRunway is a runway the pilot has typed in, by the code of its airfield.
+type MyRunway struct {
+	Code string `json:"code"`
+	// Name is its number, e.g. "08", "" for not known.
+	Name    string            `json:"name"`
+	LengthM int               `json:"lengthM"`
+	Surface distances.Surface `json:"surface"`
 }
 
 // Question is what a flight can be flown otherwise by.
@@ -311,6 +345,8 @@ type Airfield struct {
 	Near  string `json:"near"`
 	// ElevationFt is nil where it isn't known.
 	ElevationFt *int `json:"-"`
+	// Runways are as the file of airports has them, see place.Runways.
+	Runways string `json:"-"`
 }
 
 // Source is whose a route is.
@@ -602,17 +638,40 @@ func (p PathPoint) MarshalJSON() ([]byte, error) {
 
 // Plan is a flight as picked, with all the page shows of it.
 type Plan struct {
-	Flight  string      `json:"flight"`
-	Picks   Picks       `json:"picks"`
-	Changed []Question  `json:"changed"`
-	Flown   Choice      `json:"flown"`
-	Planned *Totals     `json:"planned"`
-	Still   *StillAir   `json:"still"`
-	Points  []PlanPoint `json:"points"`
-	Fuel    *Fuel       `json:"fuel"`
-	Weight  *Weight     `json:"weight"`
-	Balance *Balance    `json:"balance"`
-	Notes   []Note      `json:"notes"`
+	Flight  string          `json:"flight"`
+	Picks   Picks           `json:"picks"`
+	Changed []Question      `json:"changed"`
+	Flown   Choice          `json:"flown"`
+	Planned *Totals         `json:"planned"`
+	Still   *StillAir       `json:"still"`
+	Points  []PlanPoint     `json:"points"`
+	Fuel    *Fuel           `json:"fuel"`
+	Weight  *Weight         `json:"weight"`
+	Balance *Balance        `json:"balance"`
+	Fields  []PlanField     `json:"fields"`
+	Known   distances.Known `json:"known"`
+	Notes   []Note          `json:"notes"`
+}
+
+// FieldRole is what an airfield is to a flight.
+type FieldRole string
+
+// The roles.
+const (
+	RoleFrom      FieldRole = "from"
+	RoleTo        FieldRole = "to"
+	RoleAlternate FieldRole = "alternate"
+)
+
+// PlanField is the takeoff or the landing at an airfield.
+type PlanField struct {
+	Role     FieldRole      `json:"role"`
+	Airfield Airfield       `json:"airfield"`
+	Code     string         `json:"code"`
+	TempC    *int           `json:"tempC"`
+	Hint     string         `json:"hint"`
+	Dry      bool           `json:"dry"`
+	Sums     distances.Sums `json:"sums"`
 }
 
 // Totals are the figures of a flight.
@@ -826,6 +885,7 @@ const (
 	NoteLevel      NoteCode = "level"
 	NoteElevation  NoteCode = "elevation"
 	NoteRoutes     NoteCode = "routes"
+	NoteRunway     NoteCode = "runway"
 )
 
 // Note is something to tell, in the app's words.

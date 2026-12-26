@@ -25,15 +25,17 @@
 //     has the names of places, towns.go those of towns, exports.go reads
 //     those SkyDemon's other files have of points, and known.go keeps them.
 //     windsrequest.go says what forecast to ask Open-Meteo for, and winds.go
-//     reads and keeps it.
+//     reads and keeps it, with ground.go the part of it at the ground.
 //   - The sums: pick.go says what a flight's picks are and what route they
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with
 //     a power of cruise.go, in the wind of air.go. sums.go rounds and weighs
 //     that, in units.go's units, balance.go compares it with the aircraft's
 //     envelope, which envelope.go has, and needed.go adds up the fuel it
-//     needs with its reserves, for plan.go, choices.go and trip.go; notes.go
-//     tells what the figures don't. eet.go is of the exe, not of the page:
+//     needs with its reserves, for plan.go, choices.go and trip.go.
+//     distances.go has internal/distances work out the takeoff and the
+//     landings, on the runways runways.go reads of the airports' file, or the
+//     pilot's own. notes.go tells what the figures don't. eet.go is of the exe, not of the page:
 //     the time of a flight for VATSIM's form.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know

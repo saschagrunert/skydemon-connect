@@ -519,6 +519,12 @@
       this.steps = sdk.Subject.create(/** @type {StepsShown | null} */ (null));
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(firstPage());
+      // fieldLooks asks what the aircraft needs at the route's fields, for
+      // fields, what the page shows of that, see FieldsShown.
+      this.fieldLooks = new FieldLooks(this);
+      this.fields = this.fieldLooks.shown;
+      // fieldsFailed is the flight whose look failed, see lookAtFields.
+      this.fieldsFailed = -1;
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
@@ -670,6 +676,7 @@
           this.dropLoadSaid();
           this.nameLanding();
           this.measured.tick(this.tracker, d);
+          this.lookAtFields(d, t.live);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
@@ -701,6 +708,33 @@
       } finally {
         setTimeout(() => this.tick(), TICK_MS);
       }
+    }
+
+    /**
+     * Looks at the fields of d, the route shown, null for none, see
+     * FieldLooks.look, with live, the live log. A failure is logged once a
+     * flight, and stops nothing else.
+     * @param {RouteDetails | null} d
+     * @param {Live | null} live
+     */
+    lookAtFields(d, live) {
+      try {
+        this.fieldLooks.look(d && d.legs ? d : null, live);
+      } catch (e) {
+        if (this.fieldsFailed !== this.flight) {
+          this.fieldsFailed = this.flight;
+          logError("the route's fields", e);
+        }
+      }
+    }
+
+    /**
+     * Does the tap of on what the page shows of the route's fields, see
+     * FieldLooks.pick.
+     * @param {string} of
+     */
+    pickField(of) {
+      this.fieldLooks.pick(of);
     }
 
     /**

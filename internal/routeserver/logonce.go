@@ -32,7 +32,9 @@ type logOnce struct {
 	// pluginTooMany the one of too many points for it, pluginRoute what
 	// it did with its route, see RouteStateParam, pluginPlan whether the
 	// avionics' flight plan is another, see PlanParam, efbFreqs and
-	// pluginFreqs the departure's frequencies each set-up looked up, and
+	// pluginFreqs the departure's frequencies each set-up looked up,
+	// sumsFrom, sumsTo and sumsAlternate the runway of each airfield the
+	// distances were worked out for, with its verdict, see logSums, and
 	// efbStart and pluginStart why each script didn't start, see
 	// ScriptErrorPath, as last logged: see changed.
 	efbSetup      toldLog
@@ -47,6 +49,9 @@ type logOnce struct {
 	pluginPlan    toldLog
 	efbFreqs      toldLog
 	pluginFreqs   toldLog
+	sumsFrom      toldLog
+	sumsTo        toldLog
+	sumsAlternate toldLog
 	efbStart      toldLog
 	pluginStart   toldLog
 	// notes counts the lines of each client's notes logged, and of its

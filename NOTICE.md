@@ -91,9 +91,10 @@ the font's files and that licence, `fonts/OFL.txt` beside its
 `notice.txt`. The release zip contains neither the font nor the pictures.
 
 The planner in the browser is published with `airports.txt`, made of the
-lists of airports and radio aids of
+lists of airports, their runways and radio aids of
 [OurAirports](https://ourairports.com/data/) as it is built, reduced to
-their codes, names, positions and elevations. OurAirports put them into
+their codes, names, positions and elevations, and the runways' lengths,
+displaced thresholds and surfaces. OurAirports put them into
 the public domain, with no warranty of their accuracy. The source
 contains none of them: the test data is made up.
 

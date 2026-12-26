@@ -151,6 +151,9 @@ class World {
       },
       // The cruise measured it was handed, by the scripted stand-in alone.
       measured: () => this.server.measured,
+      // Has it know the takeoff and landing distances from now on: the asks
+      // for them, by the scripted stand-in alone.
+      distances: () => (this.server.distances = []),
       asked: (who) => this.asked(who),
       // What it logged, a line each: of the real one, see served.js.
       log: new Channel(this.timeline, "SkyDemonConnect", false),
@@ -274,8 +277,9 @@ class World {
       .concat(has("body") ? ["a body"] : []);
     const sent = Object.assign({}, init && init.headers);
     const body = has("body")
-      ? (this.server.measured && target.startsWith("/measured?")) ||
-        (this.server.pages && /^\/(?:efb-page|aircraft)\?/.test(target))
+      ? (this.server.measured && /^\/(?:measured|distances)\?/.test(target)) ||
+        (this.server.pages &&
+          /^\/(?:efb-page|aircraft|distances)\?/.test(target))
       : true;
     if (method === "GET" ? more.length > 0 : method !== "POST" || !body) {
       this.fault(

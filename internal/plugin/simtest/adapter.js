@@ -49,7 +49,7 @@ function modelOf(app) {
 
 /**
  * The page of app, the EFB app installed, as far as a scenario asks it:
- * { status, setup, setupState, flight, setupLines, times, flown, live,
+ * { status, setup, setupState, flight, setupLines, times, flown, live, fields,
  * canSend, canLoad, canSetUp },
  * the values its view subscribes to, each with get() and sub(handler,
  * now), in turn the status line, the cockpit set-up's summary, what a
@@ -70,6 +70,7 @@ function efbPage(app) {
     "times",
     "flown",
     "live",
+    "fields",
     "canSend",
     "canSetUp",
     "sendNewest",
@@ -84,6 +85,7 @@ function efbPage(app) {
     times: m.times,
     flown: m.flown,
     live: m.live,
+    fields: m.fields,
     // Where a route plugin loads the routes, the button loads them there.
     canSend: { get: () => !!m.canSend.get() && !model.avionics },
     canLoad: { get: () => !!m.canSend.get() && !!model.avionics },

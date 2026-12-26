@@ -83,6 +83,10 @@ function app(values, globals, token) {
       "pointMoreHtml",
       "Tuner",
       "FlightFis",
+      "FieldLooks",
+      "fallenOf",
+      "runwayHtml",
+      "fieldsHtml",
       "TankWatch",
       "fisHtml",
       "planHtml",
@@ -286,6 +290,8 @@ const FSComponent = {
       textContent: "",
       innerHTML: "",
       listeners: {},
+      // Its HTML makes no elements.
+      querySelectorAll: () => [],
       // Its classes toggled, besides its class.
       classes: new Set(),
       classList: {

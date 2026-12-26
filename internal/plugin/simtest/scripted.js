@@ -115,6 +115,30 @@ function served(route, savedAt) {
   };
 }
 
+/**
+ * An answer to ask, routeserver.DistancesAsk's, as far as the page needs it
+ * to show its fields: of an aircraft with a handbook, for no runway.
+ */
+function distancesFor(ask) {
+  const own = { takeoffM: 0, landingM: 0 };
+  const by = "By a handbook";
+  const sums = (field) =>
+    field && {
+      why: "",
+      ends: [],
+      assumed: [],
+      by,
+      source: "A handbook",
+      reason: "No runway known",
+    };
+  return {
+    known: { by, maxKg: 0, book: own, own },
+    from: sums(ask.from),
+    to: sums(ask.to),
+    alternate: sums(ask.alternate),
+  };
+}
+
 class Scripted {
   /** @param {{ now: number }} clock the session's */
   constructor(clock) {
@@ -136,6 +160,10 @@ class Scripted {
     this.notConnected = "";
     // The cruise measured it was handed, each aircraft.Measured's JSON.
     this.measured = [];
+    // The asks for the takeoff and landing distances, each
+    // routeserver.DistancesAsk's JSON, null while it doesn't know them, as
+    // an older one: see World's skyDemonConnect.distances.
+    this.distances = null;
     // What it would log of the scripts' own errors, each once: those
     // among the notes, by who asked, and why one didn't start.
     this.errors = [];
@@ -225,6 +253,13 @@ class Scripted {
       return posted(method, allowing(origin, EXPOSED), own, (headers) => {
         this.measured.push(JSON.parse(body));
         return { status: 204, headers, body: "" };
+      });
+    }
+    if (url.pathname === "/distances" && this.distances) {
+      return posted(method, allowing(origin, EXPOSED), own, (headers) => {
+        const ask = JSON.parse(body);
+        this.distances.push(ask);
+        return json(200, headers, distancesFor(ask));
       });
     }
     if (url.pathname !== "/route" || method !== "GET") {

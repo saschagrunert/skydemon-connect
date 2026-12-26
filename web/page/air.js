@@ -498,7 +498,15 @@ function lackOf(app, flight, air) {
   }
   try {
     const { picks } = app.flightState(flight);
-    app.planner?.ask("plan", { flight, picks, air, now: Date.now() });
+    const now = Date.now();
+    app.planner?.ask("plan", {
+      flight,
+      picks,
+      fields: null,
+      goingOnKg: null,
+      air,
+      now,
+    });
   } catch (error) {
     if (error instanceof CallError && error.problem.code === "wind-gone") {
       return "less";

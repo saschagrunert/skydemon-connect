@@ -18,6 +18,10 @@ const WHOSE = "near your routes and their alternates";
 /** What Open-Meteo got, behind how many places. */
 export const SENT = `${WHOSE}, to half a degree, the altitudes and the hours. Not your file.`;
 
+/** What else comes with the wind, and what for. */
+export const ALONG =
+  "The temperature, the pressure and the rain at the ground come along, for the takeoff and the landing.";
+
 /**
  * What the button is about:
  *

@@ -43,7 +43,13 @@ async function openExample(page) {
 const pick = (page, name) =>
   page.locator(".hero").getByRole("radio", { name }).click();
 
-/** By their files: the size, and what a pilot does before. */
+/** What a picture of a part of the page has around it, px. */
+const MARGIN = 24;
+
+/**
+ * By their files: the size, what a pilot does before, and the part of the
+ * page to take, else what is to be seen first.
+ */
 const PICTURES = {
   // 1200 x 630 px, as those that show links want it, with all altitudes.
   "web/social.png": { width: 1600, height: 840, scale: 0.75, act: openExample },
@@ -64,6 +70,25 @@ const PICTURES = {
       await page.locator('[data-wind="counted"]').waitFor();
       await pick(page, /^6,500 ft/);
     },
+  },
+  [DOCS + "runways-1440.png"]: {
+    width: 1440,
+    height: 930,
+    act: async (page) => {
+      await openExample(page);
+      await tap(page, "wind");
+      await page.locator('[data-wind="counted"]').waitFor();
+      // For one of them to be tight.
+      await tap(page, "runway-from");
+      await page
+        .locator(".pane")
+        .getByText("Water or slush", { exact: true })
+        .click();
+      await page.locator(".pane [data-do=close]").click();
+      await page.locator(".pane").waitFor({ state: "hidden" });
+      await page.evaluate(() => document.activeElement?.blur());
+    },
+    part: ".runways",
   },
   [DOCS + "phone-390.png"]: {
     width: 390,
@@ -102,7 +127,8 @@ async function optimiser() {
  * The page as it is after act, without a request but to its server: the
  * weather is made up.
  */
-async function pictureOf(browser, url, { width, height, scale = 1, act }) {
+async function pictureOf(browser, url, picture) {
+  const { width, height, scale = 1, act, part } = picture;
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: scale,
@@ -126,9 +152,27 @@ async function pictureOf(browser, url, { width, height, scale = 1, act }) {
   await act(page);
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
-  const png = await page.screenshot({ animations: "disabled" });
+  const png = await page.screenshot({
+    animations: "disabled",
+    ...(part && { fullPage: true, clip: await around(page.locator(part)) }),
+  });
   await context.close();
   return png;
+}
+
+/** Where on the whole page a part of it is, with a margin. */
+async function around(part) {
+  const { x, y, width, height } = await part.evaluate((one) => {
+    const box = one.getBoundingClientRect();
+    const y = box.y + document.documentElement.scrollTop;
+    return { x: box.x, y, width: box.width, height: box.height };
+  });
+  return {
+    x: x - MARGIN,
+    y: y - MARGIN,
+    width: width + 2 * MARGIN,
+    height: height + 2 * MARGIN,
+  };
 }
 
 const optimise = await optimiser();

@@ -32,12 +32,29 @@ export const always = (from, kt) => () => [from, kt];
 const METRES = 0.3048;
 
 /**
+ * The air at the ground, everywhere the same: a mild and dry day. Its wind is
+ * the weather's there.
+ */
+const MILD = { temperature_2m: 15, pressure_msl: 1018, precipitation: 0 };
+
+/** The units of the values asked for, those of a level without its pressure. */
+const UNITS = {
+  temperature_2m: "°C",
+  pressure_msl: "hPa",
+  precipitation: "mm",
+  wind_speed: "kn",
+  wind_direction: "°",
+  geopotential_height: "m",
+};
+
+/**
  * What Open-Meteo would answer to an address in a weather.
  *
  * @param {string} address
  * @param {Weather} [weather]
+ * @param {Partial<typeof MILD>} [ground]
  */
-function forecastFor(address, weather = WESTERLY) {
+function forecastFor(address, weather = WESTERLY, ground = {}) {
   const asked = new URL(address).searchParams;
   const list = (name) => asked.get(name).split(",");
   const [first, last] = ["start_hour", "end_hour"].map(
@@ -55,21 +72,30 @@ function forecastFor(address, weather = WESTERLY) {
       const hourly = { time };
       const units = { time: "unixtime" };
       for (const name of list("hourly")) {
-        const [, what, hPa] = /^(.*)_(\d+)hPa$/.exec(name);
-        const metres = Math.round(44330 * (1 - (hPa / 1013.25) ** 0.19));
+        // A level's, or that 10 m above the ground, else one of MILD.
+        const [, what, hPa] = /^(.*)_(?:(\d+)hPa|10m)$/.exec(name) ?? [
+          name,
+          name,
+        ];
+        const metres = hPa
+          ? Math.round(44330 * (1 - (hPa / 1013.25) ** 0.19))
+          : 10;
         const at = { ft: metres / METRES, latitude, longitude };
         hourly[name] = time.map((_, hours) => {
           const [from, kt] = weather({ ...at, hours });
           return (
             {
+              ...MILD,
+              ...ground,
               wind_speed: Math.round(kt * 10) / 10,
               wind_direction: Math.round(from + 360) % 360,
             }[what] ?? metres
           );
         });
-        units[name] = { wind_speed: "kn", wind_direction: "°" }[what] ?? "m";
+        units[name] = UNITS[what];
       }
-      return { latitude, longitude, hourly_units: units, hourly };
+      const elevation = 100;
+      return { latitude, longitude, elevation, hourly_units: units, hourly };
     });
   return JSON.stringify(places.length > 1 ? places : places[0]);
 }
@@ -82,8 +108,9 @@ export const asksForWind = (request) =>
  * That as options.answer of browserTest takes it.
  *
  * @param {Weather} [weather]
+ * @param {Partial<typeof MILD>} [ground]
  */
-export const windOf = (weather) => (request) =>
+export const windOf = (weather, ground) => (request) =>
   asksForWind(request)
-    ? answered(forecastFor(request.url(), weather), 200)
+    ? answered(forecastFor(request.url(), weather, ground), 200)
     : null;

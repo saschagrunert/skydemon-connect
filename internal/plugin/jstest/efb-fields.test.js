@@ -1,0 +1,977 @@
+// Unit tests of what the EFB app's page says is needed to take off and to
+// land: what is asked of SkyDemonConnect and when, what a tap changes, and
+// how it is drawn. See load.js and efb-helpers.js.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { plain, settle, quietConsole } = require("./load.js");
+const {
+  app,
+  response,
+  viewed,
+  routeDetails,
+  ROUTE: SHORT,
+} = require("./efb-helpers.js");
+
+/** A runway as the sim's data has it, 800 m of asphalt. */
+const runway = (designation, direction, more) =>
+  Object.assign(
+    {
+      designation,
+      direction,
+      length: 800,
+      surface: 4,
+      designatorCharPrimary: 0,
+      designatorCharSecondary: 0,
+    },
+    more,
+  );
+
+const airport = (id, lat, lon, ...runways) => ({
+  icao: "A      " + id + " ",
+  icaoStruct: { id },
+  lat,
+  lon,
+  altitude: 90.4,
+  runways,
+});
+const EDKB = airport(
+  "EDKB",
+  50.7689,
+  7.1636,
+  runway("11-29", 108.04, { primaryElevation: 58, secondaryElevation: 60.4 }),
+);
+const EDFE = airport(
+  "EDFE",
+  49.96,
+  8.643,
+  runway("08-26", 84, {
+    length: 1400,
+    surface: 1,
+    secondaryThresholdLength: 96,
+  }),
+);
+
+const ROUTE = {
+  id: "r1",
+  fuelUnit: "L",
+  points: [
+    { lat: 50.7689, lon: 7.1636, aerodrome: true, type: "Aerodrome" },
+    { lat: 49.96, lon: 8.643, aerodrome: true, type: "Aerodrome" },
+  ],
+  airports: ["EDKB", "EDFE"],
+  loads: [
+    { name: "Pilot", fuel: false, amount: 80 },
+    { name: "Fuel", fuel: true, amount: 100 },
+  ],
+  profile: { emptyKg: 800, fuelKgPerL: 0.72, fuelCapacity: 150 },
+  aircraft: { name: "Test Trainer 172" },
+  procedures: { runway: "", arrivalRunway: "8" },
+};
+
+/** An answer's end by name, 800 m of asphalt of which 480 m are needed. */
+const end = (name, more) =>
+  Object.assign(
+    {
+      name,
+      own: false,
+      surface: "asphalt",
+      about: "asphalt, 0.3 % down",
+      lengthM: 800,
+      thresholdM: 0,
+      availableM: 800,
+      headKt: 7,
+      crossKt: -10,
+      needM: 480,
+      rollM: 260,
+      advisedM: 640,
+      leftM: 320,
+      verdict: "ok",
+      reason: "",
+      steps: [],
+    },
+    more,
+  );
+const sums = (...ends) => ({
+  why: "wind",
+  ends,
+  assumed: [],
+  by: "By a handbook",
+  source: "A handbook",
+  reason: "",
+});
+const ANSWER = {
+  known: {
+    by: "By a handbook",
+    maxKg: 1111,
+    book: { takeoffM: 650, landingM: 0 },
+    own: { takeoffM: 0, landingM: 0 },
+  },
+  from: sums(end("29"), end("11", { headKt: -7, crossKt: 10 })),
+  to: sums(end("26"), end("08")),
+  alternate: null,
+};
+
+/**
+ * The FieldLooks of a page on the ground at EDKB, the engines off, ROUTE
+ * the route that counts: box.answer answers its asks, a body or a status,
+ * or a promise of one. { box, looks, asked, look, at }, asked the bodies
+ * sent, look() lets a second pass, and at(ms) more of them.
+ */
+function looking(more) {
+  const box = Object.assign({ answer: ANSWER, metars: {}, route: ROUTE }, more);
+  const values = Object.assign(
+    {
+      "SIM ON GROUND": 1,
+      "PLANE LATITUDE": 50.7689,
+      "PLANE LONGITUDE": 7.1636,
+      "AMBIENT TEMPERATURE": 12.4,
+      "SEA LEVEL PRESSURE": 1018.4,
+      "AMBIENT WIND DIRECTION": 241,
+      "AMBIENT WIND VELOCITY": 9.3,
+    },
+    box.values,
+  );
+  const asked = [];
+  const timers = [];
+  const { console, logged } = quietConsole();
+  let now = 1e12;
+  const scope = app(values, {
+    console,
+    Date: { now: () => now },
+    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    clearTimeout: (n) => (timers[n - 1] = null),
+    fetch: async (url, init) => {
+      assert.equal(String(url).replace(/[?&].*/, ""), LOCAL + "/distances");
+      assert.equal(init.headers["Skydemonconnect-File"], "1");
+      asked.push(JSON.parse(init.body));
+      const answer = await box.answer;
+      return typeof answer === "number"
+        ? response(answer, "why not")
+        : response(200, answer);
+    },
+  });
+  const sender = {
+    flight: 1,
+    route: box.route,
+    facs: { id: box.route.id, result: { facs: [EDKB, EDFE] } },
+    times: { get: () => box.times || NO_TIMES },
+    // What the block times keep besides, see Blocks.
+    tracker: {
+      blocks: {
+        ground: null,
+        nextOffBlocks: null,
+        airStart: false,
+      },
+    },
+    weather: { nearest: () => box.near || null },
+    facLoader: {
+      getMetar: async (fac) => box.metars[fac.icaoStruct.id] || null,
+    },
+  };
+  const looks = new scope.FieldLooks(sender);
+  const details = {
+    route: box.route,
+    legs: { from: "EDKB", legs: [{ to: "EDFE" }], fuel: 40 },
+  };
+  const at = async (ms) => {
+    now += ms;
+    looks.look(details, box.live || null);
+    await settle();
+  };
+  return {
+    box,
+    scope,
+    looks,
+    sender,
+    asked,
+    values,
+    logged,
+    at,
+    look: () => at(1000),
+    /** Has the pilot save the next route, r2, while this one is flown. */
+    saveNext: () => {
+      sender.route = Object.assign({}, box.route, { id: "r2" });
+      sender.facs = { id: "r2", result: { facs: [EDFE, EDKB] } };
+    },
+    /** Has the route of id be the newest, which counts from now on. */
+    next: async (id) => {
+      sender.route = Object.assign({}, box.route, { id });
+      sender.facs.id = id;
+      details.route = sender.route;
+      await at(1000);
+    },
+    /** Lets the last tap on an own figure be over. */
+    over: async () => {
+      now += 1500;
+      timers.filter((t) => t && t.ms === 1500).forEach((t) => t.fn());
+      await settle();
+    },
+  };
+}
+const LOCAL = "http://127.0.0.1:49080";
+const NO_TIMES = {
+  offBlocks: null,
+  takeoff: null,
+  landing: null,
+  onBlocks: null,
+};
+
+/** A METAR as the framework has it. */
+const metar = (icao, text, more) =>
+  Object.assign(
+    { icao, metarString: text, temp: 14, altimeterQ: 1016, phenomena: [] },
+    more,
+  );
+
+test("fields: what is asked for: the runways, the air, and the masses SkyDemon plans with", async () => {
+  const t = looking({
+    metars: {
+      EDFE: metar("EDFE", "EDFE 151450Z 24009KT 9999 14/08 Q1016", {
+        phenomena: [{ phenom: 15 }],
+      }),
+    },
+  });
+  await t.look();
+  await t.at(10000);
+  const [ask] = t.asked.slice(-1);
+  assert.deepEqual(ask, {
+    route: "r1",
+    own: null,
+    from: {
+      op: "takeoff",
+      kg: 952,
+      elevationFt: 297,
+      qnh: 1018,
+      tempC: 12,
+      wind: { deg: 240, kt: 9 },
+      state: "dry",
+      ends: [
+        {
+          name: "11",
+          course: 108,
+          lengthM: 800,
+          thresholdM: 0,
+          surface: "asphalt",
+          upPercent: 0.3,
+          own: false,
+        },
+        {
+          name: "29",
+          course: 288,
+          lengthM: 800,
+          thresholdM: 0,
+          surface: "asphalt",
+          upPercent: -0.3,
+          own: false,
+        },
+      ],
+      pick: "",
+      planned: "",
+      lessM: 0,
+    },
+    to: {
+      op: "landing",
+      // Less the trip's 40 l.
+      kg: 923,
+      elevationFt: 297,
+      qnh: 1016,
+      tempC: 14,
+      wind: { deg: 240, kt: 9 },
+      state: "wet",
+      ends: ask.to.ends,
+      pick: "",
+      planned: "08",
+      lessM: 0,
+    },
+    alternate: null,
+  });
+  assert.deepEqual(
+    ask.to.ends.map((e) => [e.name, e.surface, e.thresholdM, e.upPercent]),
+    [
+      ["08", "grass", 0, null],
+      ["26", "grass", 96, null],
+    ],
+  );
+  const { rows, now, named } = plain(t.looks.shown.get());
+  assert.deepEqual(
+    rows.map((r) => r && [r.name, r.op, r.state, r.why, r.note]),
+    [
+      ["EDKB", "takeoff", "dry", "", ""],
+      ["EDFE", "landing", "wet", "rain", ""],
+      null,
+    ],
+  );
+  assert.deepEqual(now, []);
+  assert.equal(named, true);
+});
+
+test("fields: without a METAR of its own, the air is the nearest station's, which is named", async () => {
+  const text = "EDDF 151450Z AUTO 25011KT 9999 M02/M05 Q1009 NOSIG";
+  const t = looking({ near: { ident: "EDDF", name: "", text, m: 11112 } });
+  await t.look();
+  const { from, to } = t.asked[0];
+  assert.deepEqual(
+    [to.wind, to.tempC, to.qnh, to.state],
+    [{ deg: 250, kt: 11 }, -2, 1009, "dry"],
+  );
+  // The sim's own where the aircraft stands.
+  assert.deepEqual([from.tempC, from.qnh], [12, 1018]);
+  const notes = plain(t.looks.shown.get().rows).map((r) => r && r.note);
+  assert.deepEqual(notes, [
+    "Wind of METAR EDDF, 6 NM",
+    "Wind, temperature and QNH of METAR EDDF, 6 NM",
+    null,
+  ]);
+});
+
+test("fields: what falls there wets the runway or covers it, not what is in the vicinity or comes and goes", () => {
+  const { fallenOf } = looking().scope;
+  const of = (temp, ...phenomena) => {
+    const f = fallenOf(phenomena, temp);
+    return f && (f.why === "ice" ? "ice" : f.state);
+  };
+  assert.equal(of(5, { phenom: 15 }), "wet");
+  assert.equal(of(5, { phenom: 4 }), "wet");
+  assert.equal(of(1, { phenom: 15 }, { phenom: 19 }), "wetsnow");
+  assert.equal(of(null, { phenom: 19 }), "wetsnow");
+  assert.equal(of(-3, { phenom: 17 }), "drysnow");
+  assert.equal(of(5, { phenom: 15, vicinity: true }), null);
+  assert.equal(of(5, { phenom: 15, tempo: true }), null);
+  assert.equal(of(5, { phenom: 1 }), null);
+  // Rain that freezes is ice, and hail, small hail and ice pellets lie there
+  // as snow does, whatever falls with them.
+  assert.equal(of(1, { phenom: 15, freezing: true }), "ice");
+  assert.equal(of(1, { phenom: 4, freezing: true }, { phenom: 12 }), "ice");
+  assert.equal(of(-1, { phenom: 15 }, { phenom: 19 }), "ice");
+  assert.equal(of(0, { phenom: 15 }), "wet");
+  for (const phenom of [8, 9, 12]) {
+    assert.equal(of(5, { phenom }), "wetsnow");
+    assert.equal(of(-5, { phenom: 15, tempo: true }, { phenom }), "wetsnow");
+  }
+  // Freezing fog is no rain.
+  assert.equal(of(-2, { phenom: 6, freezing: true }), null);
+});
+
+test("fields: where rain freezes, there is no figure, until the pilot says what lies there", async () => {
+  const t = looking({
+    metars: {
+      EDFE: metar("EDFE", "EDFE 151450Z 24009KT 9999 FZRA M01/M02 Q1016", {
+        temp: -1,
+        phenomena: [{ phenom: 15, freezing: true }],
+      }),
+    },
+  });
+  // The sim's own, where the aircraft stands.
+  t.values["AMBIENT TEMPERATURE"] = -3;
+  t.values["AMBIENT PRECIP STATE"] = 4;
+  await t.look();
+  await t.at(10000);
+  const last = () => t.asked[t.asked.length - 1];
+  const surfaces = (f) => [...new Set(f.ends.map((e) => e.surface))].join();
+  assert.equal(surfaces(last().from), "ice");
+  assert.equal(surfaces(last().to), "ice");
+  const row = t.looks.shown.get().rows[0];
+  assert.deepEqual([row.state, row.why], ["", "ice"]);
+  const html = t.scope.fieldsHtml({ rows: [row] }, [0], 0);
+  assert.match(html, /On it: ice, as rain freezes there</);
+  assert.ok(!/sdc-picked" data-field="0 is/.test(html));
+  t.looks.pick("0 is wet");
+  await settle();
+  assert.equal(surfaces(last().from), "asphalt");
+  assert.equal(last().from.state, "wet");
+  assert.equal(surfaces(last().to), "ice");
+  // Rain at 0 °C wets it.
+  t.looks.pick("0 is wet");
+  await settle();
+  t.values["AMBIENT TEMPERATURE"] = 0;
+  await t.at(10000);
+  assert.deepEqual(
+    [surfaces(last().from), last().from.state],
+    ["asphalt", "wet"],
+  );
+});
+
+test("fields: the mass goes out to the kilogram, at once where it is more, once 10 kg are burnt where it is less", async () => {
+  const t = looking({ times: Object.assign({}, NO_TIMES, { offBlocks: 1 }) });
+  const at = async (kg) => {
+    t.values["TOTAL WEIGHT"] = kg * 2.20462262;
+    await t.at(10000);
+    return t.asked[t.asked.length - 1].from.kg;
+  };
+  await t.look();
+  // A full aircraft isn't one above its table.
+  assert.equal(await at(1157), 1157);
+  assert.equal(await at(1154), 1157);
+  assert.equal(await at(1148), 1157);
+  assert.equal(await at(1147), 1147);
+  assert.equal(await at(1148), 1148);
+  assert.equal(await at(1154), 1154);
+  // One above it is within it as soon as it is.
+  const none = { verdict: "none", needM: 0 };
+  t.box.answer = Object.assign({}, ANSWER, {
+    from: sums(end("29", none), end("11", none)),
+  });
+  assert.equal(await at(1158), 1158);
+  assert.equal(await at(1157), 1157);
+});
+
+test("fields: asked again only where something changed, every 10 s at most", async () => {
+  const t = looking();
+  await t.look();
+  assert.equal(t.asked.length, 1);
+  await t.at(60000);
+  assert.equal(t.asked.length, 1);
+  // A tenth of a degree is no change.
+  t.values["AMBIENT TEMPERATURE"] = 12.1;
+  await t.look();
+  assert.equal(t.asked.length, 1);
+  t.values["AMBIENT TEMPERATURE"] = 13;
+  await t.look();
+  assert.equal(t.asked.length, 2);
+  t.values["AMBIENT TEMPERATURE"] = 14;
+  await t.look();
+  assert.equal(t.asked.length, 2);
+  await t.at(9000);
+  assert.equal(t.asked.length, 3);
+  assert.equal(t.asked[2].from.tempC, 14);
+});
+
+test("fields: a SkyDemonConnect that doesn't know the question isn't asked again, and nothing shows", async () => {
+  const t = looking({ answer: 404 });
+  await t.look();
+  t.box.answer = ANSWER;
+  t.values["AMBIENT TEMPERATURE"] = 20;
+  await t.at(600000);
+  assert.equal(t.asked.length, 1);
+  assert.equal(t.looks.shown.get(), null);
+  // But for the next route.
+  await t.next("r2");
+  assert.equal(t.asked.length, 2);
+  assert.equal(t.looks.shown.get().route, "r2");
+});
+
+test("fields: the last answer stays while none comes, and one refused isn't asked for so again", async () => {
+  const t = looking();
+  await t.look();
+  // Another route is the newest by now: asked again.
+  t.box.answer = 409;
+  t.values["AMBIENT TEMPERATURE"] = 20;
+  await t.at(10000);
+  await t.at(10000);
+  assert.equal(t.asked.length, 3);
+  t.box.answer = 400;
+  await t.at(10000);
+  await t.at(10000);
+  assert.equal(t.asked.length, 4);
+  assert.match(t.logged.log.join("\n"), /distances: refused: why not/);
+  // No answer at all: after a minute.
+  t.box.answer = Promise.reject(new Error("gone"));
+  t.box.answer.catch(() => {});
+  t.values["AMBIENT TEMPERATURE"] = 21;
+  await t.at(10000);
+  await t.at(59000);
+  assert.equal(t.asked.length, 5);
+  assert.equal(t.looks.shown.get().rows[0].sums.ends[0].needM, 480);
+  await t.at(1000);
+  assert.equal(t.asked.length, 6);
+});
+
+test("fields: an answer for the route before comes too late", async () => {
+  const t = looking();
+  let answer;
+  t.box.answer = new Promise((resolve) => (answer = resolve));
+  await t.look();
+  assert.equal(t.asked.length, 1);
+  const first = answer;
+  t.box.answer = new Promise(() => {});
+  // The next one's is asked for, and not there yet.
+  await t.next("r2");
+  assert.equal(t.asked.length, 2);
+  first(ANSWER);
+  await settle();
+  assert.equal(t.looks.shown.get(), null);
+});
+
+test("fields: the start stays as it was once the aircraft took off, and the landing's mass is what burning the rest leaves", async () => {
+  const t = looking();
+  await t.look();
+  t.values["SIM ON GROUND"] = 0;
+  t.values["TOTAL WEIGHT"] = 940 * 2.20462262;
+  t.values["AMBIENT TEMPERATURE"] = 3;
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+  // The next route saved in flight changes nothing.
+  t.saveNext();
+  t.box.live = { fob: 30, lbsPerGallon: 6, at: [{ fuel: 30 }, { fuel: 20 }] };
+  await t.at(10000);
+  const [before, after] = t.asked;
+  assert.equal(after.route, "r1");
+  assert.deepEqual(after.from, before.from);
+  // 10 gallons of 6 lb.
+  assert.equal(after.to.kg, 913);
+  // Near the destination, its fields count.
+  t.values["PLANE LATITUDE"] = 49.99;
+  t.values["PLANE LONGITUDE"] = 8.6;
+  await t.look();
+  assert.deepEqual(plain(t.looks.shown.get().now), [1]);
+  // Landed, that stays too.
+  t.box.times = Object.assign({}, t.box.times, { landing: 3 });
+  t.values["SIM ON GROUND"] = 1;
+  t.values["TOTAL WEIGHT"] = 800 * 2.20462262;
+  await t.at(10000);
+  assert.equal(t.asked.length, 2);
+});
+
+test("fields: on a diversion the alternate counts within 30 NM of it, by what the aircraft weighs, wherever the destination is", async () => {
+  const alternate = airport("EDFZ", 49.97, 8.15, runway("07-25", 75));
+  const t = looking({
+    answer: Object.assign({}, ANSWER, { alternate: sums(end("25")) }),
+  });
+  await t.look();
+  t.looks.place(2, alternate, "EDFZ");
+  t.values["SIM ON GROUND"] = 0;
+  t.values["TOTAL WEIGHT"] = 940 * 2.20462262;
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+  const live = {
+    fob: 30,
+    lbsPerGallon: 6,
+    legIndex: 1,
+    at: [null, { fuel: 20, nm: 60 }],
+  };
+  const now = () => plain(t.looks.shown.get().now);
+  const last = () => t.asked[t.asked.length - 1];
+  // Not yet diverted, by the destination's weight.
+  t.box.live = Object.assign({ alternate: { fuel: 15, low: "" } }, live);
+  await t.at(10000);
+  assert.equal(last().alternate.kg, 913);
+  assert.deepEqual(now(), []);
+  t.box.live = Object.assign(
+    { alternate: { fuel: 25, low: "", to: { nm: 31 } } },
+    live,
+  );
+  await t.at(10000);
+  assert.equal(last().alternate.kg, 940);
+  assert.equal(last().to.kg, 913);
+  assert.deepEqual(now(), []);
+  t.box.live.alternate.to.nm = 29;
+  await t.look();
+  assert.deepEqual(now(), [2]);
+  // The destination too while that is near.
+  t.values["PLANE LATITUDE"] = 49.99;
+  t.values["PLANE LONGITUDE"] = 8.6;
+  await t.look();
+  assert.deepEqual(now(), [2, 1]);
+  // Down there, it no longer counts.
+  t.values["SIM ON GROUND"] = 1;
+  await t.look();
+  assert.deepEqual(now(), []);
+});
+
+test("fields: off the ground for a moment without a takeoff, as the aircraft settles, changes nothing", async () => {
+  const t = looking();
+  await t.look();
+  t.values["TOTAL WEIGHT"] = 700 * 2.20462262;
+  t.values["SIM ON GROUND"] = 0;
+  await t.at(10000);
+  t.values["SIM ON GROUND"] = 1;
+  await t.at(10000);
+  assert.equal(t.asked.length, 1);
+  // The start still goes on with the aircraft.
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1 });
+  t.values["TOTAL WEIGHT"] = 1000 * 2.20462262;
+  await t.at(10000);
+  assert.equal(t.asked[1].from.kg, 1000);
+  assert.deepEqual(plain(t.looks.shown.get().now), [0]);
+});
+
+test("fields: the next flight of the same route starts anew, without what was picked, refuelled or with the engines kept running", async () => {
+  for (const [name, over, taxi] of [
+    [
+      "refuelled",
+      { ground: { landing: 1, stayed: true, turned: true } },
+      { times: { offBlocks: 5 } },
+    ],
+    ["held", { nextOffBlocks: 5 }, {}],
+  ]) {
+    const t = looking({ times: Object.assign({}, NO_TIMES, { offBlocks: 1 }) });
+    const { blocks } = t.sender.tracker;
+    const first = { offBlocks: 1, takeoff: 2, landing: 3 };
+    t.values["TOTAL WEIGHT"] = 910 * 2.20462262;
+    await t.look();
+    t.looks.pick("0 rwy 11");
+    t.looks.pick("0 is wet");
+    await settle();
+    t.values["SIM ON GROUND"] = 0;
+    t.box.times = Object.assign({}, NO_TIMES, first, { landing: null });
+    await t.at(10000);
+    t.values["SIM ON GROUND"] = 1;
+    t.box.times = Object.assign({}, NO_TIMES, first);
+    await t.at(10000);
+    assert.deepEqual(plain(t.looks.shown.get().now), [], name);
+    t.values["TOTAL WEIGHT"] = 1100 * 2.20462262;
+    await t.at(10000);
+    const last = () => t.asked[t.asked.length - 1].from;
+    assert.deepEqual([last().kg, last().pick], [910, "11"], name);
+
+    Object.assign(blocks, over);
+    await t.at(10000);
+    if (taxi.times) {
+      t.box.times = Object.assign({}, NO_TIMES, taxi.times);
+    }
+    await t.at(10000);
+    assert.deepEqual(
+      [last().kg, last().pick, last().state],
+      [1100, "", "dry"],
+      name,
+    );
+    assert.deepEqual(plain(t.looks.shown.get().now), [0], name);
+  }
+});
+
+test("fields: of an aircraft without figures, only the page Plan says so", async () => {
+  const none = Object.assign(sums(), { by: "", reason: "No distances known" });
+  const t = looking({
+    times: Object.assign({}, NO_TIMES, { offBlocks: 1 }),
+    answer: Object.assign({}, ANSWER, { from: none }),
+  });
+  await t.look();
+  const { rows, now } = plain(t.looks.shown.get());
+  assert.equal(rows[0].sums.reason, "No distances known");
+  assert.deepEqual(now, []);
+});
+
+test("fields: an answer too old isn't on the page Flight, and none stays of a route SkyDemonConnect no longer knows", async () => {
+  const t = looking({ times: Object.assign({}, NO_TIMES, { offBlocks: 1 }) });
+  await t.look();
+  const now = () => plain(t.looks.shown.get().now);
+  t.box.answer = Promise.reject(new Error("gone"));
+  t.box.answer.catch(() => {});
+  t.values["AMBIENT TEMPERATURE"] = 20;
+  await t.at(10000);
+  assert.deepEqual(now(), [0]);
+  await t.at(60000);
+  assert.deepEqual(now(), []);
+  assert.ok(t.looks.shown.get().rows[0]);
+  t.box.answer = ANSWER;
+  await t.at(60000);
+  assert.deepEqual(now(), [0]);
+
+  t.saveNext();
+  t.box.answer = 409;
+  t.values["AMBIENT TEMPERATURE"] = 25;
+  await t.at(10000);
+  assert.equal(t.looks.shown.get(), null);
+  const asked = t.asked.length;
+  await t.at(50000);
+  assert.equal(t.asked.length, asked);
+  t.box.answer = ANSWER;
+  await t.at(10000);
+  assert.ok(t.looks.shown.get());
+});
+
+test("fields: what a window sees picked is the runway taken, which a step of its length holds on to", async () => {
+  const t = looking();
+  await t.look();
+  const seen = () => plain(t.looks.seen()[0]);
+  assert.deepEqual(seen(), ["29", ""]);
+  t.looks.pick("0 less 100");
+  assert.deepEqual(seen(), ["29", ""]);
+  await settle();
+  assert.equal(t.asked[t.asked.length - 1].from.lessM, 100);
+  t.looks.pick("0 rwy 11");
+  assert.deepEqual(seen(), ["11", ""]);
+});
+
+test("fields: from off blocks to the takeoff, the start counts", async () => {
+  const t = looking({ times: Object.assign({}, NO_TIMES, { offBlocks: 1 }) });
+  await t.look();
+  assert.deepEqual(plain(t.looks.shown.get().now), [0]);
+});
+
+test("fields: a tap picks a runway, what lies on it and less of it, asked for at once", async () => {
+  const t = looking();
+  await t.look();
+  const last = async (...taps) => {
+    taps.forEach((of) => t.looks.pick(of));
+    await settle();
+    const { pick, state, lessM } = t.asked[t.asked.length - 1].from;
+    return [pick, state, lessM];
+  };
+  assert.deepEqual(await last("0 rwy 11"), ["11", "dry", 0]);
+  assert.equal(t.asked.length, 2);
+  // Again, it is no longer picked.
+  assert.deepEqual(await last("0 rwy 11"), ["", "dry", 0]);
+  assert.deepEqual(await last("0 is wet"), ["", "wet", 0]);
+  assert.equal(t.looks.shown.get().rows[0].why, "picked");
+  assert.deepEqual(await last("0 is wet"), ["", "dry", 0]);
+  // Less of the runway taken holds on to it.
+  assert.deepEqual(await last("0 less 50"), ["29", "dry", 50]);
+  assert.deepEqual(await last("0 less -50", "0 less -50"), ["29", "dry", 0]);
+  // Taps while an ask is under way go out together after it.
+  const asked = t.asked.length;
+  assert.deepEqual(await last("0 less 50", "0 less 50", "0 less 50"), [
+    "29",
+    "dry",
+    150,
+  ]);
+  assert.equal(t.asked.length, asked + 2);
+  for (let i = 0; i < 20; i++) {
+    t.looks.pick("0 less 50");
+  }
+  await settle();
+  const [most] = await last("0 less 50").then((got) => got.slice(2));
+  assert.ok(most > 150 && most < 800, String(most));
+  // Another runway starts whole.
+  assert.deepEqual(await last("0 rwy 11"), ["11", "dry", 0]);
+  // Neither the picks of another field, nor what the page doesn't have.
+  assert.equal(t.asked[t.asked.length - 1].to.pick, "");
+  for (const of of [
+    "0 rwy 07",
+    "2 rwy 11",
+    "0 is ice",
+    "0 less 9",
+    "0 less 60",
+    "0 less 1050",
+    "own takeoff 5",
+    "",
+    "x",
+  ]) {
+    assert.equal(t.looks.offers(of), false, of);
+    t.looks.pick(of);
+  }
+  assert.deepEqual(await last(), ["11", "dry", 0]);
+});
+
+test("fields: the pilot's own figures are kept 1.5 s after the last tap, each alone", async () => {
+  const t = looking();
+  await t.look();
+  t.looks.pick("own takeoff 10");
+  t.looks.pick("own takeoff 100");
+  assert.deepEqual(plain(t.looks.shown.get().own), {
+    takeoffM: 760,
+    landingM: 0,
+  });
+  await t.look();
+  assert.equal(t.asked.length, 1);
+  await t.over();
+  assert.equal(t.asked.length, 2);
+  assert.deepEqual(t.asked[1].own, { takeoffM: 760, landingM: 0 });
+  assert.equal(t.looks.shown.get().own, null);
+  // Without a handbook's, from 500 m, never below 50.
+  for (let i = 0; i < 6; i++) {
+    t.looks.pick("own landing -100");
+  }
+  await t.over();
+  assert.deepEqual(t.asked[2].own, { takeoffM: 0, landingM: 50 });
+  t.looks.pick("own book");
+  await t.over();
+  assert.deepEqual(t.asked[3].own, { takeoffM: 0, landingM: 0 });
+});
+
+test("fields: own figures that aren't kept say why, and go out again after a minute", async () => {
+  const t = looking();
+  await t.look();
+  t.box.answer = 429;
+  t.looks.pick("own takeoff 10");
+  await t.over();
+  const { own, said } = plain(t.looks.shown.get());
+  assert.deepEqual([own.takeoffM, said], [660, "why not"]);
+  t.box.answer = ANSWER;
+  await t.at(30000);
+  assert.ok(t.asked.slice(2).every((a) => a.own === null));
+  await t.at(30000);
+  assert.equal(t.asked[t.asked.length - 1].own.takeoffM, 660);
+  assert.equal(t.looks.shown.get().said, "");
+});
+
+test("fields: only what lies past the runway's end is coloured", () => {
+  const { runwayHtml } = looking().scope;
+  const parts = (more, lands) =>
+    Array.from(
+      runwayHtml(end("29", more), !!lands)
+        .split('<div class="sdc-needs">')[1]
+        .split('<div class="sdc-edge"')[0]
+        .matchAll(/<div(?: class="([^"]*)")? data-w="([^"]*)">/g),
+      ([, cls, w]) => [cls || "", Number(w)],
+    );
+  assert.deepEqual(parts({}), [
+    ["", 32.5],
+    ["sdc-air", 27.5],
+    ["sdc-spare", 20],
+  ]);
+  // It lands from the air.
+  assert.deepEqual(parts({}, true)[0], ["sdc-air", 27.5]);
+  assert.deepEqual(parts({ needM: 700, advisedM: 1000, verdict: "tight" }), [
+    ["", 26],
+    ["sdc-air", 44],
+    ["sdc-spare", 10],
+    ["sdc-spare sdc-past", 20],
+  ]);
+  assert.deepEqual(parts({ needM: 900, advisedM: 1000, verdict: "short" }), [
+    ["", 26],
+    ["sdc-air", 54],
+    ["sdc-air sdc-past sdc-need", 10],
+    ["sdc-spare sdc-past", 10],
+  ]);
+  assert.ok(
+    !runwayHtml(end("29", { verdict: "none" }), false).includes("sdc-needs"),
+  );
+  for (const [surface, cls] of [
+    ["asphalt", "sdc-strip"],
+    ["grass", "sdc-strip sdc-soft"],
+    ["", "sdc-strip sdc-unknown"],
+  ]) {
+    assert.ok(
+      runwayHtml(end("29", { surface }), false).includes(`class="${cls}"`),
+      surface,
+    );
+  }
+});
+
+test("fields: what the page says of each verdict, and of an aircraft without figures, escaped", () => {
+  const { fieldsHtml } = looking().scope;
+  const says = (sums, more) => {
+    const row = { name: "<EDKB", op: "takeoff", state: "dry", why: "" };
+    const rows = [Object.assign(row, { lessM: 0, note: "", sums }, more)];
+    return fieldsHtml({ rows }, [0], null)
+      .replace(/<\/div>|<\/span>/g, " ")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;|\u00a0/g, " ")
+      .replace(/ +/g, " ")
+      .trim();
+  };
+  const tail = " By a handbook. A guide: your handbook and the AIP decide.";
+  assert.equal(
+    says(sums(end("29"))),
+    "&lt;EDKB takeoff, asphalt, 0.3 % down 7 10 kt 29" +
+      " Needs 480 of 800 m 320 m left" +
+      tail,
+  );
+  assert.match(
+    says(sums(end("29", { verdict: "tight", availableM: 550, leftM: 70 })), {
+      lessM: 250,
+    }),
+    /Needs 480 of 550 m, 250 m left out Tight, 70 m left By/,
+  );
+  assert.match(
+    says(sums(end("29", { verdict: "short", needM: 810, leftM: -10 }))),
+    /Needs 810 of 800 m 10 m too short By/,
+  );
+  const none = { verdict: "none", needM: 0 };
+  assert.match(
+    says(sums(end("29", Object.assign({ reason: "Too hot" }, none)))),
+    /800 m there No figure Too hot By/,
+  );
+  // Once for all fields, not for each.
+  const reason = "No distances known for a <b>: enter your own";
+  const unknown = Object.assign(sums(end("29", none)), { by: "", reason });
+  assert.match(
+    says(unknown),
+    /800 m there No figure No distances known for a &lt;b&gt;: enter your own\.$/,
+  );
+  assert.equal(
+    says(Object.assign(sums(), { reason: "No runway known" })),
+    "&lt;EDKB takeoff No runway known" + tail,
+  );
+});
+
+test("fields: opened, the runways stand in the order of their numbers, with their whole length", () => {
+  const { fieldsHtml } = looking().scope;
+  const row = {
+    name: "EDFE",
+    op: "landing",
+    state: "wet",
+    why: "rain",
+    lessM: 0,
+    note: "",
+    sums: sums(
+      end("26", { thresholdM: 100, availableM: 500 }),
+      end("08", { reason: "Tailwind beyond the handbook" }),
+    ),
+  };
+  const html = fieldsHtml({ rows: [row] }, [0], 0).replace(/\u00a0/g, " ");
+  const buttons = Array.from(
+    html.matchAll(/class="([^"]*)" data-field="([^"]*)"/g),
+    ([, cls, of]) => of + (cls.includes("sdc-picked") ? " picked" : ""),
+  );
+  assert.deepEqual(buttons, [
+    "0 rwy 08",
+    "0 rwy 26 picked",
+    "0 is dry",
+    "0 is wet picked",
+    "0 is water",
+    "0 is wetsnow",
+    "0 is drysnow",
+    "0 less 50",
+    "0 less -50",
+  ]);
+  assert.match(html, />700 m asphalt</);
+  assert.match(html, /Runway, the wind favours 26</);
+  assert.match(html, /On it, as it rains there</);
+});
+
+test("fields: the page Plan shows all of the route shown, Flight those that count now, a tap opens one, and none changes during a tap", () => {
+  const { scope, sender, r, timers } = viewed();
+  const row = (name, op) => ({
+    name,
+    op,
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    sums: ANSWER.from,
+  });
+  const f = {
+    route: SHORT.id,
+    rows: [row("EDAA", "takeoff"), row("EDBB", "landing"), null],
+    now: [],
+    known: ANSWER.known,
+    own: null,
+    named: true,
+    said: "",
+  };
+  const { fieldRows, fieldNow, fieldsCard, ownMore } = r;
+  const names = (ref) =>
+    [...ref.instance.innerHTML.matchAll(/sdc-to">(\w+)</g)].map((m) => m[1]);
+  const opened = () => fieldRows.instance.innerHTML.includes("On it");
+  const hidden = (ref) => ref.instance.style.display === "none";
+  assert.ok(hidden(fieldsCard) && hidden(fieldNow));
+  sender.details.set(routeDetails(scope, SHORT));
+  sender.fields.set(f);
+  assert.deepEqual(names(fieldRows), ["EDAA", "EDBB"]);
+  assert.ok(!hidden(fieldsCard) && hidden(fieldNow) && !opened());
+  sender.fields.set(Object.assign({}, f, { now: [1] }));
+  assert.deepEqual(names(fieldNow), ["EDBB"]);
+  assert.ok(!hidden(fieldNow));
+
+  const on = (attribute, value) => ({
+    target: { getAttribute: (n) => (n === attribute ? value : null) },
+  });
+  const picked = [];
+  sender.pickField = (of) => picked.push(of);
+  fieldsCard.instance.listeners.click(on("data-row", "0"));
+  assert.ok(opened());
+  fieldsCard.instance.listeners.click(on("data-field", "0 is wet"));
+  assert.ok(opened());
+  assert.deepEqual(picked, ["0 is wet"]);
+
+  // What comes during a tap shows after its click.
+  const root = r.root.instance;
+  root.listeners.mousedown();
+  sender.fields.set(Object.assign({}, f, { rows: [f.rows[0], null, null] }));
+  assert.deepEqual(names(fieldRows), ["EDAA", "EDBB"]);
+  root.listeners.mouseup();
+  timers[timers.length - 1][0]();
+  assert.deepEqual(names(fieldRows), ["EDAA"]);
+  fieldsCard.instance.listeners.click(on("data-row", "0"));
+  assert.ok(!opened());
+
+  // The pilot's own, with the buttons of an aircraft that has a name.
+  assert.match(ownMore.instance.innerHTML, /data-field="own takeoff -100"/);
+  sender.fields.set(Object.assign({}, f, { named: false }));
+  assert.equal(ownMore.instance.innerHTML, "");
+  // Of another route than the one shown, none.
+  sender.fields.set(Object.assign({}, f, { route: "r9" }));
+  assert.ok(hidden(fieldsCard));
+});

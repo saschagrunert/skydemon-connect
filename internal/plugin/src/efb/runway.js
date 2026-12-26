@@ -41,9 +41,29 @@
   /**
    * A runway in the one direction it is landed in: its name, e.g. "08L",
    * its number, its course, true, in degrees, its length in metres, to 10,
-   * past its threshold, and its surface, by the sim's number.
-   * @typedef {{ name: string, number: number, course: number, m: number, surface: number }} RunwayEnd
+   * past its threshold, and its surface, by the sim's number; lengthM, all
+   * of it, thresholdM, how far its threshold is displaced, in metres too,
+   * and upPercent, how much it rises that way, null where not known: see
+   * riseOf.
+   * @typedef {{ name: string, number: number, course: number, m: number, surface: number, lengthM: number, thresholdM: number, upPercent: number | null }} RunwayEnd
    */
+
+  /**
+   * How much r, a runway of the sim's, rises from its primary end to its
+   * other one, in percent, to 0.1: null where the sim doesn't say how high
+   * both lie, or has both as high, which may be level, or a height it has
+   * once for the field.
+   * @returns {number | null}
+   */
+  function riseOf(r) {
+    const [from, to] = [r.primaryElevation, r.secondaryElevation];
+    return Number.isFinite(from) &&
+      Number.isFinite(to) &&
+      from !== to &&
+      r.length > 0
+      ? Math.round((1000 * (to - from)) / r.length) / 10
+      : null;
+  }
 
   /**
    * The runways of airport, the sim's facility of it, none for null, in
@@ -58,6 +78,7 @@
     /** @type {RunwayEnd[]} */
     const ends = [];
     for (const r of (airport && airport.runways) || []) {
+      const rise = riseOf(r);
       for (const [i, end] of String(r.designation).split("-").entries()) {
         const [letter, closed, displaced] =
           i === 0
@@ -92,6 +113,9 @@
             course,
             m: Math.round(m / 10) * 10,
             surface: r.surface,
+            lengthM: Math.round(r.length),
+            thresholdM: Math.round(displaced || 0),
+            upPercent: rise === null || i === 0 ? rise : 0 - rise,
           });
         }
       }

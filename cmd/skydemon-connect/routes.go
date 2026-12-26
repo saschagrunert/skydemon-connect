@@ -622,6 +622,7 @@ func newRouteServer(
 	cfg.Updating, cfg.Refused = upkeep.Updating, upkeep.Refused
 	cfg.Aircraft = newAircraftMaker(dir, measured.levels, links.saved, l).make
 	cfg.Measured, cfg.Flight = measured.keep, links.flight
+	cfg.Distances = &ownDistances{log: l, dir: appDir()}
 	cfg.SimBriefRecord = simbriefimport.RecordFile(appDir())
 
 	// A nil pointer would be a namer that isn't nil.

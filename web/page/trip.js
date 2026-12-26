@@ -23,7 +23,7 @@ import { isLittle } from "../draw/scene.js";
 import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
 import { dot, link, nb } from "./parts.js";
-import { flightOf, markOf, tripOf } from "./picks.js";
+import { flightOf, laterIn, markOf, tripOf } from "./picks.js";
 import { age, clock, counted, fuel, listed, unbroken, weight } from "./text.js";
 import { overOf } from "./weight.js";
 
@@ -515,8 +515,7 @@ function outsideWords(flight) {
 
 /**
  * A flight with what the one before it in its trip leaves, null for any
- * other, and where nobody knows. A file may fly the same way twice, by two
- * routes: so also where the trip has it by another one than is shown.
+ * other, see laterIn, and where nobody knows.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -525,12 +524,7 @@ function outsideWords(flight) {
  * @returns {GoingOn | null}
  */
 export function goingOn(app, flight, { picks }, totals) {
-  const one = totals?.flights.find(
-    (each) =>
-      each.flight === flight.id &&
-      each.after !== null &&
-      each.picks.route === picks.route,
-  );
+  const one = laterIn(totals, flight.id, picks.route);
   const before = one?.after && flightOf(app.state.list, one.after);
   if (!totals || !before || one.left === null) {
     return null;

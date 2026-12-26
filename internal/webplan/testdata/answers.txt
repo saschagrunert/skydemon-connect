@@ -395,6 +395,70 @@ plan.balance.room[3] {"by":105,"limit":"aft","min":0}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1050,"mm":2445}
 plan.changed []
+plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
+plan.fields[0].code "EDKB"
+plan.fields[0].dry false
+plan.fields[0].hint ""
+plan.fields[0].role "from"
+plan.fields[0].sums.assumed ["wind not known, none counted","temperature not known, 30 °C counted","pressure not known, 1013 hPa counted"]
+plan.fields[0].sums.by "By the DA40 D's handbook, revision 5"
+plan.fields[0].sums.ends[0].about "asphalt, level"
+plan.fields[0].sums.ends[0].advisedM 790
+plan.fields[0].sums.ends[0].availableM 800
+plan.fields[0].sums.ends[0].crossKt null
+plan.fields[0].sums.ends[0].headKt null
+plan.fields[0].sums.ends[0].leftM 210
+plan.fields[0].sums.ends[0].lengthM 800
+plan.fields[0].sums.ends[0].name "11"
+plan.fields[0].sums.ends[0].needM 590
+plan.fields[0].sums.ends[0].own false
+plan.fields[0].sums.ends[0].reason ""
+plan.fields[0].sums.ends[0].rollM 310
+plan.fields[0].sums.ends[0].steps[0] {"m":587,"text":"Handbook, flaps T/O: 1,050 kg, 30 °C, 204 ft pressure altitude","total":true}
+plan.fields[0].sums.ends[0].steps[1] {"m":590,"text":"To clear 50 ft, 310 m of it on the ground","total":true}
+plan.fields[0].sums.ends[0].steps[2] {"m":790,"text":"Advised, 1.33 times that","total":true}
+plan.fields[0].sums.ends[0].surface "asphalt"
+plan.fields[0].sums.ends[0].thresholdM 0
+plan.fields[0].sums.ends[0].verdict "ok"
+plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":790,"availableM":800,"crossKt":null,"headKt":null,"leftM":210,"lengthM":800,"name":"29","needM":590,"own":false,"reason":"","rollM":310,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[0].sums.reason ""
+plan.fields[0].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5"
+plan.fields[0].sums.why "longest"
+plan.fields[0].tempC null
+plan.fields[1].airfield {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
+plan.fields[1].code "EDFE"
+plan.fields[1].dry false
+plan.fields[1].hint ""
+plan.fields[1].role "to"
+plan.fields[1].sums.assumed ["wind not known, none counted","temperature not known, 30 °C counted","pressure not known, 1013 hPa counted"]
+plan.fields[1].sums.by "By the DA40 D's handbook, revision 5"
+plan.fields[1].sums.ends[0].about "asphalt, 0.3 % down"
+plan.fields[1].sums.ends[0].advisedM 1050
+plan.fields[1].sums.ends[0].availableM 1160
+plan.fields[1].sums.ends[0].crossKt null
+plan.fields[1].sums.ends[0].headKt null
+plan.fields[1].sums.ends[0].leftM 430
+plan.fields[1].sums.ends[0].lengthM 1400
+plan.fields[1].sums.ends[0].name "26"
+plan.fields[1].sums.ends[0].needM 730
+plan.fields[1].sums.ends[0].own false
+plan.fields[1].sums.ends[0].reason ""
+plan.fields[1].sums.ends[0].rollM 280
+plan.fields[1].sums.ends[0].steps[0] {"m":710,"text":"Handbook, flaps LDG: 1,039 kg, 30 °C, 391 ft pressure altitude","total":true}
+plan.fields[1].sums.ends[0].steps[1] {"m":11,"text":"Slope 0.3 % down","total":false}
+plan.fields[1].sums.ends[0].steps[2] {"m":7,"text":"Added: a reading of the chart may be off","total":false}
+plan.fields[1].sums.ends[0].steps[3] {"m":730,"text":"From 50 ft, 280 m of it on the ground","total":true}
+plan.fields[1].sums.ends[0].steps[4] {"m":1050,"text":"Advised, 1.43 times that","total":true}
+plan.fields[1].sums.ends[0].surface "asphalt"
+plan.fields[1].sums.ends[0].thresholdM 234
+plan.fields[1].sums.ends[0].verdict "ok"
+plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % up","advisedM":1030,"availableM":1400,"crossKt":null,"headKt":null,"leftM":680,"lengthM":1400,"name":"08","needM":720,"own":false,"reason":"","rollM":280,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":1130,"availableM":550,"crossKt":null,"headKt":null,"leftM":-240,"lengthM":670,"name":"08R","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":120,"verdict":"short"}
+plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":1130,"availableM":480,"crossKt":null,"headKt":null,"leftM":-310,"lengthM":670,"name":"26L","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":190,"verdict":"short"}
+plan.fields[1].sums.reason ""
+plan.fields[1].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off"
+plan.fields[1].sums.why "longest"
+plan.fields[1].tempC null
 plan.flight "tf#1.1"
 plan.flown.balance "inside"
 plan.flown.burns {"climb":29.1,"cruise":16.7,"descent":13.6}
@@ -434,6 +498,10 @@ plan.flown.uncounted []
 plan.flown.usable 60
 plan.flown.wind null
 plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":"route","left":46.9,"leftMin":169,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":74,"taxi":8,"trip":13.1,"unit":"L","unusable":6,"usable":68}
+plan.known.book {"landingM":750,"takeoffM":650}
+plan.known.by "By the DA40 D's handbook, revision 5"
+plan.known.maxKg 1150
+plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes []
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
 plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
@@ -509,6 +577,34 @@ plan.balance.room[3] {"by":331,"limit":"light","min":42}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1026,"mm":1031}
 plan.changed ["altitude","aircraft"]
+plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
+plan.fields[0].code "EDKB"
+plan.fields[0].dry false
+plan.fields[0].hint ""
+plan.fields[0].role "from"
+plan.fields[0].sums.assumed []
+plan.fields[0].sums.by ""
+plan.fields[0].sums.ends[0] {"about":"asphalt, level","advisedM":0,"availableM":800,"crossKt":null,"headKt":null,"leftM":0,"lengthM":800,"name":"11","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
+plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":0,"availableM":800,"crossKt":null,"headKt":null,"leftM":0,"lengthM":800,"name":"29","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
+plan.fields[0].sums.reason "No distances known for a Cessna 172: enter your own"
+plan.fields[0].sums.source ""
+plan.fields[0].sums.why "longest"
+plan.fields[0].tempC null
+plan.fields[1].airfield {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
+plan.fields[1].code "EDFE"
+plan.fields[1].dry false
+plan.fields[1].hint ""
+plan.fields[1].role "to"
+plan.fields[1].sums.assumed []
+plan.fields[1].sums.by ""
+plan.fields[1].sums.ends[0] {"about":"asphalt, 0.3 % up","advisedM":0,"availableM":1400,"crossKt":null,"headKt":null,"leftM":0,"lengthM":1400,"name":"08","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
+plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % down","advisedM":0,"availableM":1160,"crossKt":null,"headKt":null,"leftM":0,"lengthM":1400,"name":"26","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":234,"verdict":"none"}
+plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":0,"availableM":550,"crossKt":null,"headKt":null,"leftM":0,"lengthM":670,"name":"08R","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"grass","thresholdM":120,"verdict":"none"}
+plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":0,"availableM":480,"crossKt":null,"headKt":null,"leftM":0,"lengthM":670,"name":"26L","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"grass","thresholdM":190,"verdict":"none"}
+plan.fields[1].sums.reason "No distances known for a Cessna 172: enter your own"
+plan.fields[1].sums.source ""
+plan.fields[1].sums.why "longest"
+plan.fields[1].tempC null
 plan.flight "tf#1.1"
 plan.flown.balance "inside"
 plan.flown.burns {"climb":42,"cruise":29,"descent":22}
@@ -548,6 +644,10 @@ plan.flown.uncounted []
 plan.flown.usable 105
 plan.flown.wind null
 plan.fuel {"burn":29,"climb":7.9,"cruise":10,"descent":3.8,"empty":null,"from":"usual","left":83.3,"leftMin":172,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":112.5,"taxi":5,"trip":21.7,"unit":"L","unusable":2.5,"usable":110}
+plan.known.book {"landingM":0,"takeoffM":0}
+plan.known.by ""
+plan.known.maxKg 1111
+plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes []
 plan.picks {"aircraft":"a#4","altitude":"6500","power":"65 %","route":"f#1.1"}
 plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
@@ -677,6 +777,77 @@ plan.balance.room[3] {"by":107,"limit":"aft","min":0}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1053,"mm":2443}
 plan.changed []
+plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
+plan.fields[0].code "EDKB"
+plan.fields[0].dry false
+plan.fields[0].hint ""
+plan.fields[0].role "from"
+plan.fields[0].sums.assumed ["wind not known, none counted","temperature not known, 30 °C counted","pressure not known, 1013 hPa counted"]
+plan.fields[0].sums.by "By the DA40 D's handbook, revision 5"
+plan.fields[0].sums.ends[0].about "asphalt, level"
+plan.fields[0].sums.ends[0].advisedM 800
+plan.fields[0].sums.ends[0].availableM 800
+plan.fields[0].sums.ends[0].crossKt null
+plan.fields[0].sums.ends[0].headKt null
+plan.fields[0].sums.ends[0].leftM 200
+plan.fields[0].sums.ends[0].lengthM 800
+plan.fields[0].sums.ends[0].name "11"
+plan.fields[0].sums.ends[0].needM 600
+plan.fields[0].sums.ends[0].own false
+plan.fields[0].sums.ends[0].reason ""
+plan.fields[0].sums.ends[0].rollM 320
+plan.fields[0].sums.ends[0].steps[0] {"m":591,"text":"Handbook, flaps T/O: 1,053 kg, 30 °C, 204 ft pressure altitude","total":true}
+plan.fields[0].sums.ends[0].steps[1] {"m":600,"text":"To clear 50 ft, 320 m of it on the ground","total":true}
+plan.fields[0].sums.ends[0].steps[2] {"m":800,"text":"Advised, 1.33 times that","total":true}
+plan.fields[0].sums.ends[0].surface "asphalt"
+plan.fields[0].sums.ends[0].thresholdM 0
+plan.fields[0].sums.ends[0].verdict "ok"
+plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":800,"availableM":800,"crossKt":null,"headKt":null,"leftM":200,"lengthM":800,"name":"29","needM":600,"own":false,"reason":"","rollM":320,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[0].sums.reason ""
+plan.fields[0].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5"
+plan.fields[0].sums.why "longest"
+plan.fields[0].tempC null
+plan.fields[1].airfield {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
+plan.fields[1].code "EDFE"
+plan.fields[1].dry false
+plan.fields[1].hint ""
+plan.fields[1].role "to"
+plan.fields[1].sums.assumed ["wind not known, none counted","temperature not known, 30 °C counted","pressure not known, 1013 hPa counted"]
+plan.fields[1].sums.by "By the DA40 D's handbook, revision 5"
+plan.fields[1].sums.ends[0].about "asphalt, 0.3 % down"
+plan.fields[1].sums.ends[0].advisedM 1050
+plan.fields[1].sums.ends[0].availableM 1160
+plan.fields[1].sums.ends[0].crossKt null
+plan.fields[1].sums.ends[0].headKt null
+plan.fields[1].sums.ends[0].leftM 430
+plan.fields[1].sums.ends[0].lengthM 1400
+plan.fields[1].sums.ends[0].name "26"
+plan.fields[1].sums.ends[0].needM 730
+plan.fields[1].sums.ends[0].own false
+plan.fields[1].sums.ends[0].reason ""
+plan.fields[1].sums.ends[0].rollM 290
+plan.fields[1].sums.ends[0].steps[0] {"m":712,"text":"Handbook, flaps LDG: 1,041 kg, 30 °C, 391 ft pressure altitude","total":true}
+plan.fields[1].sums.ends[0].steps[1] {"m":10,"text":"Slope 0.3 % down","total":false}
+plan.fields[1].sums.ends[0].steps[2] {"m":7,"text":"Added: a reading of the chart may be off","total":false}
+plan.fields[1].sums.ends[0].steps[3] {"m":730,"text":"From 50 ft, 290 m of it on the ground","total":true}
+plan.fields[1].sums.ends[0].steps[4] {"m":1050,"text":"Advised, 1.43 times that","total":true}
+plan.fields[1].sums.ends[0].surface "asphalt"
+plan.fields[1].sums.ends[0].thresholdM 234
+plan.fields[1].sums.ends[0].verdict "ok"
+plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % up","advisedM":1030,"availableM":1400,"crossKt":null,"headKt":null,"leftM":680,"lengthM":1400,"name":"08","needM":720,"own":false,"reason":"","rollM":280,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":1130,"availableM":550,"crossKt":null,"headKt":null,"leftM":-240,"lengthM":670,"name":"08R","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":120,"verdict":"short"}
+plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":1130,"availableM":480,"crossKt":null,"headKt":null,"leftM":-310,"lengthM":670,"name":"26L","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":190,"verdict":"short"}
+plan.fields[1].sums.reason ""
+plan.fields[1].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off"
+plan.fields[1].sums.why "longest"
+plan.fields[1].tempC null
+plan.fields[2].airfield {"coded":true,"id":"EDFM","name":"","near":""}
+plan.fields[2].code "EDFM"
+plan.fields[2].dry false
+plan.fields[2].hint ""
+plan.fields[2].role "alternate"
+plan.fields[2].sums {"assumed":[],"by":"By the DA40 D's handbook, revision 5","ends":[],"reason":"No runway known","source":"DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off","why":""}
+plan.fields[2].tempC null
 plan.flight "ts#8.1"
 plan.flown.balance "inside"
 plan.flown.burns {"climb":29.1,"cruise":19.7,"descent":13.6}
@@ -714,6 +885,10 @@ plan.flown.uncounted []
 plan.flown.usable 63.4
 plan.flown.wind null
 plan.fuel {"burn":19.7,"climb":4.2,"cruise":8.6,"descent":1,"empty":null,"from":"route","left":49.6,"leftMin":151,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":77.4,"taxi":8,"trip":13.8,"unit":"L","unusable":6,"usable":71.4}
+plan.known.book {"landingM":750,"takeoffM":650}
+plan.known.by "By the DA40 D's handbook, revision 5"
+plan.known.maxKg 1150
+plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes[0] {"check":false,"code":"aircraft","text":"Your Diamond DA40D (D-EXXX), by SimBrief's registration."}
 plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 75 %, 123 kt at 4,500 ft, closest to SimBrief's 120 kt."}
 plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrief: 60 kg (71.4 L) plus its 6 L unusable, 1 passenger of 80 kg besides the pilot, 10 kg of baggage."}
@@ -934,6 +1109,27 @@ aircraft.weights.tankArms [2630]
 
 plan.balance null
 plan.changed []
+plan.fields[0].airfield {"coded":true,"id":"KAAA","name":"","near":""}
+plan.fields[0].code "KAAA"
+plan.fields[0].dry false
+plan.fields[0].hint ""
+plan.fields[0].role "from"
+plan.fields[0].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
+plan.fields[0].tempC null
+plan.fields[1].airfield {"coded":true,"id":"KBBB","name":"","near":""}
+plan.fields[1].code "KBBB"
+plan.fields[1].dry false
+plan.fields[1].hint ""
+plan.fields[1].role "to"
+plan.fields[1].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
+plan.fields[1].tempC null
+plan.fields[2].airfield {"coded":true,"id":"KCCC","name":"","near":""}
+plan.fields[2].code "KCCC"
+plan.fields[2].dry false
+plan.fields[2].hint ""
+plan.fields[2].role "alternate"
+plan.fields[2].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
+plan.fields[2].tempC null
 plan.flight "ts#9.1"
 plan.flown.balance null
 plan.flown.burns null
@@ -973,6 +1169,10 @@ plan.flown.uncounted []
 plan.flown.usable null
 plan.flown.wind null
 plan.fuel null
+plan.known.book {"landingM":0,"takeoffM":0}
+plan.known.by ""
+plan.known.maxKg 0
+plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes[0] {"check":true,"code":"aircraft","text":"SimBrief planned it for N123AB of type BE36, which none of your aircraft here is. Open its file to see time and fuel."}
 plan.notes[1] {"check":false,"code":"procedures","text":"SimBrief's SID ALPHA2 via ALPHA to BRAVO (runway 16R), STAR DELTA3 via DELTA to FOXXY aren't in the route: it has the points from where the SID ends to where the STAR begins."}
 plan.notes[2] {"check":false,"code":"alternate","text":"SimBrief's alternate KCCC is the route's alternate."}

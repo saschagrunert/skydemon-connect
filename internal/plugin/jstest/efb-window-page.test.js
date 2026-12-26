@@ -430,6 +430,69 @@ test("window page: a tap is said to be on its way until the app tells it did it"
   assert.equal(taps.length, 3);
 });
 
+test("window page: each step of a figure counts, those tapped while one is on its way in one tap after it", async () => {
+  const step = (of, seen = "s1") => ({ do: "pickField", of, seen });
+  let ok = true;
+  const it = await tappable(() => Promise.resolve({ ok }));
+  const { page, taps } = it;
+  const less = control("−50 m");
+  const more = control("+50 m");
+  const sent = () => taps.map(({ tap }) => tap.of);
+  const done = async (id, how = true) => {
+    it.tapped = [{ id, done: how }];
+    await page.pass(500);
+  };
+
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less -50"), more);
+  // Another figure's is no step of this one.
+  page.click(step("own takeoff 10"));
+  await page.pass(100);
+  assert.deepEqual(sent(), ["0 less 50", "own takeoff 10"]);
+  await done("id1");
+  assert.deepEqual(sent().slice(2), ["0 less 100"]);
+  assert.equal(page.saysTap(), "On its way to MSFS…");
+  await done("id2");
+  await done("id3");
+  assert.equal(page.saysTap(), "");
+  assert.equal(taps.length, 3);
+
+  // Up and down again is nothing, and many are as many as one tap takes.
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less -50"), more);
+  await done("id4");
+  assert.equal(taps.length, 4);
+  page.click(step("own landing -10"));
+  for (let i = 0; i < 101; i++) {
+    page.click(step("own landing -10"));
+  }
+  await done("id5");
+  assert.deepEqual(sent().slice(4), ["own landing -10", "own landing -1000"]);
+  await done("id6");
+
+  // Those that wait for one that wasn't done aren't either, and are named.
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less -50"), more);
+  await done("id7", false);
+  assert.equal(taps.length, 7);
+  assert.match(page.saysTap(), /^Not done: −50 m, \+50 m\. The page changed /);
+  // A runway picked twice, by a double click, is picked once.
+  page.click(step("0 rwy 11"));
+  page.click(step("0 rwy 11"));
+  await done("id8");
+  assert.equal(taps.length, 8);
+  ok = false;
+  page.click(step("0 less 50"), less);
+  page.click(step("0 less 50"), less);
+  await page.pass(500);
+  assert.equal(taps.length, 9);
+  assert.match(page.saysTap(), /^Not done: −50 m\. The EFB app .*$/);
+});
+
 test("window page: a tap that didn't arrive, wasn't done, or of which nobody told, is said, for a while", async () => {
   const never = (tap, { signal }) =>
     new Promise((resolve, reject) =>

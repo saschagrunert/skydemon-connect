@@ -1,0 +1,243 @@
+[
+  {
+    "what": "from the left",
+    "wind": { "deg": 240, "kt": 10 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "26",
+    "headKt": 9,
+    "crossKt": -4
+  },
+  {
+    "what": "from the right",
+    "wind": { "deg": 290, "kt": 10 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "26",
+    "headKt": 9,
+    "crossKt": 4
+  },
+  {
+    "what": "straight ahead",
+    "wind": { "deg": 84, "kt": 10 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "08",
+    "headKt": 10,
+    "crossKt": 0
+  },
+  {
+    "what": "just enough",
+    "wind": { "deg": 84, "kt": 5 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "08",
+    "headKt": 5,
+    "crossKt": 0
+  },
+  {
+    "what": "too little",
+    "wind": { "deg": 84, "kt": 4 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "",
+    "headKt": 0,
+    "crossKt": 0
+  },
+  {
+    "what": "straight across",
+    "wind": { "deg": 174, "kt": 20 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "",
+    "headKt": 0,
+    "crossKt": 0
+  },
+  {
+    "what": "no runway",
+    "wind": { "deg": 240, "kt": 10 },
+    "ends": [],
+    "favours": "",
+    "headKt": 0,
+    "crossKt": 0
+  },
+  {
+    "what": "a longer one within 3 kt of the best",
+    "wind": { "deg": 230, "kt": 10 },
+    "ends": [
+      { "name": "02", "course": 24, "lengthM": 600, "surface": "grass" },
+      { "name": "20", "course": 204, "lengthM": 600, "surface": "grass" },
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "26",
+    "headKt": 8,
+    "crossKt": -6
+  },
+  {
+    "what": "a longer one within 3 kt of a strong wind",
+    "wind": { "deg": 226, "kt": 20 },
+    "ends": [
+      { "name": "02", "course": 24, "lengthM": 600, "surface": "grass" },
+      { "name": "20", "course": 204, "lengthM": 600, "surface": "grass" },
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "26",
+    "headKt": 16,
+    "crossKt": -12
+  },
+  {
+    "what": "a longer one with too little of it",
+    "wind": { "deg": 223, "kt": 20 },
+    "ends": [
+      { "name": "02", "course": 24, "lengthM": 600, "surface": "grass" },
+      { "name": "20", "course": 204, "lengthM": 600, "surface": "grass" },
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "20",
+    "headKt": 19,
+    "crossKt": 7
+  },
+  {
+    "what": "3 of 6 kt less is not nearly the same",
+    "wind": { "deg": 90, "kt": 6 },
+    "ends": [
+      { "name": "04", "course": 43, "lengthM": 3000, "surface": "asphalt" },
+      { "name": "22", "course": 223, "lengthM": 3000, "surface": "asphalt" },
+      { "name": "09", "course": 90, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "27", "course": 270, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "09",
+    "headKt": 6,
+    "crossKt": 0
+  },
+  {
+    "what": "a quarter less is",
+    "wind": { "deg": 90, "kt": 6 },
+    "ends": [
+      { "name": "05", "course": 50, "lengthM": 3000, "surface": "asphalt" },
+      { "name": "23", "course": 230, "lengthM": 3000, "surface": "asphalt" },
+      { "name": "09", "course": 90, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "27", "course": 270, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "05",
+    "headKt": 5,
+    "crossKt": 4
+  },
+  {
+    "what": "hardly longer, up to a tenth",
+    "wind": { "deg": 240, "kt": 20 },
+    "ends": [
+      { "name": "06", "course": 60, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "24", "course": 240, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "08", "course": 85, "lengthM": 1550, "surface": "asphalt" },
+      { "name": "26", "course": 265, "lengthM": 1550, "surface": "asphalt" }
+    ],
+    "favours": "24",
+    "headKt": 20,
+    "crossKt": 0
+  },
+  {
+    "what": "longer by more than a tenth",
+    "wind": { "deg": 240, "kt": 20 },
+    "ends": [
+      { "name": "06", "course": 60, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "24", "course": 240, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "08", "course": 85, "lengthM": 1560, "surface": "asphalt" },
+      { "name": "26", "course": 265, "lengthM": 1560, "surface": "asphalt" }
+    ],
+    "favours": "26",
+    "headKt": 18,
+    "crossKt": -8
+  },
+  {
+    "what": "parallel ones that are the same",
+    "wind": { "deg": 264, "kt": 10 },
+    "ends": [
+      { "name": "08L", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26R", "course": 264, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "08R", "course": 84.2, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26L", "course": 264.2, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "26L/26R",
+    "headKt": 10,
+    "crossKt": 0
+  },
+  {
+    "what": "parallel ones, one shorter",
+    "wind": { "deg": 264, "kt": 10 },
+    "ends": [
+      { "name": "08L", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26R", "course": 264, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "08R", "course": 84.2, "lengthM": 1200, "surface": "asphalt" },
+      { "name": "26L", "course": 264.2, "lengthM": 1200, "surface": "asphalt" }
+    ],
+    "favours": "26R",
+    "headKt": 10,
+    "crossKt": 0
+  },
+  {
+    "what": "parallel ones, the other of grass",
+    "wind": { "deg": 264, "kt": 10 },
+    "ends": [
+      { "name": "08L", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26R", "course": 264, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "08R", "course": 84.2, "lengthM": 1400, "surface": "grass" },
+      { "name": "26L", "course": 264.2, "lengthM": 1400, "surface": "grass" }
+    ],
+    "favours": "26R",
+    "headKt": 10,
+    "crossKt": 0
+  },
+  {
+    "what": "parallel ones, the shorter a hair more into the wind",
+    "wind": { "deg": 264, "kt": 10 },
+    "ends": [
+      { "name": "08L", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26R", "course": 264, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "08R", "course": 84.2, "lengthM": 1300, "surface": "asphalt" },
+      { "name": "26L", "course": 264.2, "lengthM": 1300, "surface": "asphalt" }
+    ],
+    "favours": "26R",
+    "headKt": 10,
+    "crossKt": 0
+  },
+  {
+    "what": "one that crosses it",
+    "wind": { "deg": 264, "kt": 10 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "05", "course": 54, "lengthM": 1400, "surface": "asphalt" },
+      { "name": "23", "course": 234, "lengthM": 1400, "surface": "asphalt" }
+    ],
+    "favours": "26",
+    "headKt": 10,
+    "crossKt": 0
+  },
+  {
+    "what": "a surface that is not known",
+    "wind": { "deg": 264, "kt": 10 },
+    "ends": [
+      { "name": "08", "course": 84, "lengthM": 1400, "surface": "" },
+      { "name": "26", "course": 264, "lengthM": 1400, "surface": "" }
+    ],
+    "favours": "26",
+    "headKt": 10,
+    "crossKt": 0
+  }
+]

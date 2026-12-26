@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
@@ -76,6 +77,9 @@ func cornerOf(lat, lon float64) corner {
 	return out
 }
 
+// cornerAt is the one nearest to a point.
+func cornerAt(p *flightplan.Point) corner { return cornerOf(p.Lat, p.Lon) }
+
 // wind is a wind by its parts from the north and from the east, in kt: mixed
 // by its direction, one from 350° and one from 10° would come from the
 // south.
@@ -138,6 +142,8 @@ type winds struct {
 	Asked *request
 	// Corners are the winds above each corner asked for, by the hour.
 	Corners map[corner][]profile
+	// Ground is the air at the ground of the same corners.
+	Ground map[corner]*ground
 }
 
 // hour is which of w's hours is the last one before a time, in Unix seconds,
@@ -187,10 +193,11 @@ func (p *Planner) winds(arg WindsArg, data []byte) (Winds, error) {
 			Places: len(asked.Corners),
 		},
 		Asked:   asked,
-		Corners: nil,
+		Corners: map[corner][]profile{},
+		Ground:  map[corner]*ground{},
 	}
 
-	out.Corners, err = asked.read(data)
+	err = out.read(data)
 	if err != nil {
 		return Winds{}, problem(ProblemWindAnswer, err.Error())
 	}
@@ -249,37 +256,42 @@ func reasonOf(status int, data []byte) string {
 type forecast struct {
 	Latitude  float64               `json:"latitude"`
 	Longitude float64               `json:"longitude"`
+	Elevation *float64              `json:"elevation"`
 	Units     map[string]string     `json:"hourly_units"` //nolint:tagliatelle // Open-Meteo's name
 	Hourly    map[string][]*float64 `json:"hourly"`
 }
 
 var errForecast = errors.New("not the forecast asked for")
 
-// read is the answer data to r, by the corner and the hour.
-func (r *request) read(data []byte) (map[corner][]profile, error) {
+// read fills in w of the answer to what it asked for, by the corner and the
+// hour.
+func (w *winds) read(data []byte) error {
 	if tooDeep(data) {
-		return nil, errTooDeep
+		return errTooDeep
 	}
 
 	all, err := forecastsOf(data)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	if len(all) != len(r.Corners) {
-		return nil, fmt.Errorf("%w: %d places, not %d", errForecast, len(all), len(r.Corners))
+	if len(all) != len(w.Asked.Corners) {
+		return fmt.Errorf("%w: %d places, not %d", errForecast, len(all), len(w.Asked.Corners))
 	}
 
-	out := make(map[corner][]profile, len(all))
-
-	for i, c := range r.Corners {
-		out[c], err = r.profiles(c, &all[i])
+	for i, c := range w.Asked.Corners {
+		w.Corners[c], err = w.Asked.profiles(c, &all[i])
 		if err != nil {
-			return nil, fmt.Errorf("place %d: %w", i+1, err)
+			return fmt.Errorf("place %d: %w", i+1, err)
+		}
+
+		w.Ground[c], err = all[i].ground(w.Asked.hours())
+		if err != nil {
+			return fmt.Errorf("place %d: %w", i+1, err)
 		}
 	}
 
-	return out, nil
+	return nil
 }
 
 // forecastsOf are the places of an answer: a list, but for a single one.
@@ -369,19 +381,14 @@ func (r *request) sameHours(times []*float64) error {
 // hour without. One the model hasn't got is null at all hours, in the unit
 // "undefined", and one in any other unit than asked for is as none, too.
 func (f *forecast) level(hPa, hours int) ([]*windLevel, error) {
-	name := pressureName(hPa)
 	units := [...]string{unitSpeed, unitDirection, unitHeight}
 
 	var lists [len(units)][]*float64
 
 	for i, value := range [...]string{windSpeed, windDirection, levelHeight} {
-		list := f.Hourly[value+name]
-		if len(list) == 0 || f.Units[value+name] != units[i] {
-			return nil, nil
-		}
-
-		if len(list) != hours {
-			return nil, fmt.Errorf("%w: %d values of %s", errForecast, len(list), value+name)
+		list, err := f.values(value+pressureName(hPa), units[i], hours)
+		if list == nil {
+			return nil, err
 		}
 
 		lists[i] = list
@@ -398,6 +405,20 @@ func (f *forecast) level(hPa, hours int) ([]*windLevel, error) {
 	}
 
 	return out, nil
+}
+
+// values are those of a name by the hour, nil where f has none in the unit.
+func (f *forecast) values(name, unit string, hours int) ([]*float64, error) {
+	list := f.Hourly[name]
+	if len(list) == 0 || f.Units[name] != unit {
+		return nil, nil
+	}
+
+	if len(list) != hours {
+		return nil, fmt.Errorf("%w: %d values of %s", errForecast, len(list), name)
+	}
+
+	return list, nil
 }
 
 // within reports whether there is a value, and none out of bounds.

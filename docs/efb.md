@@ -30,6 +30,7 @@ the sections after it.
 - [A flight without a route](#a-flight-without-a-route)
 - [Fuel and payload](#fuel-and-payload) and
   [before takeoff](#before-takeoff)
+- [Takeoff and landing](#takeoff-and-landing)
 - [Create SkyDemon aircraft](#create-skydemon-aircraft)
 
 ## What the page shows
@@ -51,15 +52,18 @@ with its points below it; its alternate, EDFZ, 19 NM on, with 109.0 L left
 there, the two routes of a round trip to pick, 1 EDKB-EDFE and 2
 EDFE-EDKB, below them Send to avionics in blue, File on
 VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with Load
-fuel and payload; and Another plan with Import latest SimBrief plan">
+fuel and payload; the takeoff at EDKB, the landing at EDFE and at the
+alternate, each with its runway drawn, what is needed of it and what is
+left; and Another plan with Import latest SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
 the altitude planned, how far and how long it is and the heading to
 steer, the trip from the side with the aircraft on it, Descend in 11 NM,
 5:50 min, and the destination, its time and the fuel left there, below it
-the alternate, alike; the ground speed, the wind, below it an arrow up
-with 7 and one to the left with 12 kt, fuel and flow; the FIS there,
+the alternate, alike; the ground speed, the wind, below it an arrow up with 7
+and one to the left with 12 kt, fuel and flow; the landing at both, each with
+its runway drawn, what is needed of it and what is left; the FIS there,
 123.525 Langen Information, as a button; the pilot log with the 3 points
 passed in one row, the last at 15:01Z, and the ETAs and fuel left ahead,
 and below the destination, tapped, its AFIS and ATIS as buttons and COM1
@@ -78,8 +82,8 @@ its end shows more below it when tapped.
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
 next point with the trip from the side, what the aircraft does now, the
-FIS there, the nearest METAR and the block times, on the right the pilot
-log">
+landing at the destination and the alternate, the FIS there, the nearest
+METAR and the block times, on the right the pilot log">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -131,15 +135,20 @@ connected, if you flew with it here the last time.
   **Send to avionics** the one in use, where it wasn't sent.
 - **Fuel and payload:** what SkyDemon plans, with the takeoff mass, see
   [Fuel and payload](#fuel-and-payload).
+- **Takeoff and landing:** how much of each runway you need, see
+  [Takeoff and landing](#takeoff-and-landing).
 - **Another plan:**
   [Import latest SimBrief plan](#import-latest-simbrief-plan).
 
 <img src="images/efb/plan-expanded-936.png" width="420"
-alt="The page Plan with two lines tapped: below the route's line the
+alt="The page Plan with four lines tapped: below the route's line the
 cruise, climb and descent planned with; below the fuel and payload each
-load with the station it goes onto, and the endurance">
+load with the station it goes onto, and the endurance; below the takeoff
+the runways to pick, what lies on them, from dry to snow, less of it, and
+how the 620 m needed come about; and your own distances with their buttons">
 
-The route's line and **Tanks and seats** tapped.
+The route's line, **Tanks and seats**, the takeoff and **Your own
+distances** tapped.
 
 ### Cockpit
 
@@ -216,6 +225,11 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   G1000's are always by the nose, so they differ in a crosswind.
   Where the engine burns from one of two tanks at a time, as in the
   DA40-XLS, a line in amber and a notification tell when to change them.
+- [The takeoff](#takeoff-and-landing) from off blocks on, and within 30 NM
+  of the destination the landing there and at the alternate, of an aircraft
+  whose distances are known. Back to where you took off it comes on the
+  route's last leg; diverting to the alternate from there, within 30 NM of
+  that.
 - **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
   an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
@@ -224,8 +238,9 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 <img src="images/efb/diverted-936.png" width="420"
 alt="The page Flight on a diversion: the next point is the alternate EDFZ,
 5.2 NM and 3:12 min to go, heading 256 degrees; the trip from the side,
-which ends at EDFZ, with Descend now; below it the destination
-EDFE, 14 NM back, and Alternate EDFZ, 15:37Z, 110.6 L left there">
+which ends at EDFZ, with Descend now; below it the destination EDFE, 14 NM
+back, and Alternate EDFZ, 15:37Z, 110.6 L left there; the landings on runway
+26 of EDFE, 820 m left, and on runway 25R of EDFZ, 440 m left">
 
 On the way to the alternate.
 
@@ -339,10 +354,11 @@ destination, until they fly to another point or you come back for the
 same one.
 
 <img src="images/efb/procedures-936.png" width="420"
-alt="The EFB app's page Flight on the tablet, taxiing to an IFR flight: in the
-pilot log, below the start EDKB, the line SID TESTA1N to TESTA, runway 29,
-then its points TESTU and TESTA; below NOVEM the line STAR TESTO3B via TESTO,
-runway 26, then TESTO and TESTE, and the destination EDFE">
+alt="The EFB app's page Flight on the tablet, taxiing to an IFR flight: the
+takeoff on runway 29 of EDKB, 320 m left; in the pilot log, below the start
+EDKB, the line SID TESTA1N to TESTA, runway 29, then its points TESTU and
+TESTA; below NOVEM the line STAR TESTO3B via TESTO, runway 26, then TESTO and
+TESTE, and the destination EDFE">
 
 A SID and a STAR loaded before the flight.
 
@@ -386,7 +402,8 @@ page's **Wind** is MSFS's at the aircraft, which can differ.
 Below the destination's own METAR stands which runway its wind favours, with
 the headwind and the crosswind as you land there, by the same arrows, and the
 runway's length past its threshold and its surface in MSFS. The ATIS or the
-tower may have another one in use.
+tower may have another one in use. How much of a runway you need, and by
+which figures: [Takeoff and landing distances](distances.md).
 
 ### The FIS where you are
 
@@ -479,9 +496,9 @@ tablet does.
 <img src="images/efb/window-640.png" width="640"
 alt="The EFB app's page Flight in a window of the browser, 640 px wide:
 the page as on the tablet, but half as large, in two columns, with the next
-point NOVEM, the ground speed, wind with its arrows, fuel and flow, and the
-pilot log, the frequencies of EDFE as buttons; a pin at the right end of the
-status line">
+point NOVEM, what the aircraft does now, the landing at EDFE with its runway,
+and the pilot log, the frequencies of EDFE as buttons; a pin at the right end
+of the status line">
 
 - It is half as large as on the tablet, in two columns from 570 px of
   width on. The browser's zoom, **Ctrl** and **+**, makes it larger, and
@@ -639,17 +656,48 @@ status line says so in amber: tap it for **Load fuel and payload**. Load
 them, or change them in SkyDemon, and the line goes.
 
 <img src="images/efb/taxi-936.png" width="420"
-alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out:
-the status line in amber, Before takeoff: the aircraft holds 80.0 L of
-fuel, SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt,
-the wind, below it an arrow down with 11 and one to the right with 8 kt,
-and fuel; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
+alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out: the
+status line in amber, Before takeoff: the aircraft holds 80.0 L of fuel,
+SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt, the wind,
+below it an arrow down with 11 and one to the right with 8 kt, and fuel; the
+takeoff on the wet runway 29 of 800 m with 250 m left out, tight, 70 m left,
+wet not counted; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
 the block times with the engine start and off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.
 
 The exact rules: [Before takeoff](rules.md#before-takeoff).
+
+## Takeoff and landing
+
+How much runway you need, over 50 ft, for the takeoff, for the landing at
+the destination and at the alternate, with the weight SkyDemon plans, once
+under way the aircraft's own, for a landing less the fuel to the
+destination. Once you divert, nothing is taken off for the alternate. It is
+a guide: your handbook and the AIP decide. By which figures it counts, and
+what they leave out:
+[Takeoff and landing distances](distances.md).
+
+Each runway is drawn as you take it, from the left: the bright part is on
+the ground, the one beside it in the air, the pale one what is advised
+beyond that. What is past the runway's end is coloured, amber for what is
+advised only (`Tight`), red for what you need. Green is grass, a dashed
+outline a surface MSFS doesn't say.
+
+The wind, the temperature and the QNH are MSFS's where you stand, else of
+the field's METAR, else of the nearest station within 30 NM, which is named.
+Rain, snow and hail there count. Where rain freezes there is no figure, until
+you tap what else lies on the runway. The runways are MSFS's.
+
+Tap a field for the rest: another runway, what lies on it, 50 m less at a
+time, e.g. from an intersection, and how the figure comes about. Tap a pick
+again to drop it; the next route or flight, also of the same route, drops
+them all.
+
+**Your own distances**, tapped, take the place of the handbook's, for the
+aircraft of this name in SkyDemon. They are kept on this PC. **Use the
+handbook** takes them back.
 
 ## Create SkyDemon aircraft
 

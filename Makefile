@@ -143,13 +143,15 @@ WEB_AIRPORTS := $(BUILD_DIR)/airports.txt
 WEB_FONTS = internal/plugin/screenshots/fonts
 WEB_EXAMPLE = internal/webplan/testdata/example
 
-# OurAirports' lists of airfields and radio aids, in the public domain,
-# which name the points of SkyDemon's routes on the planner's page, see
-# genairports. They change each day, as GeoNames' places do, so there is no
-# checksum to pin either: genairports prints theirs.
+# OurAirports' lists of airfields, radio aids and runways, in the public
+# domain, which name the points of SkyDemon's routes on the planner's page
+# and say what a flight takes off from, see genairports. They change each
+# day, as GeoNames' places do, so there is no checksum to pin either:
+# genairports prints theirs.
 OURAIRPORTS_URL = https://raw.githubusercontent.com/davidmegginson/ourairports-data/main
 OURAIRPORTS_AIRPORTS := $(BUILD_DIR)/ourairports-airports.csv
 OURAIRPORTS_NAVAIDS := $(BUILD_DIR)/ourairports-navaids.csv
+OURAIRPORTS_RUNWAYS := $(BUILD_DIR)/ourairports-runways.csv
 WEB_AIRPORTS_SOURCES = $(call go_sources,./internal/webplan/genairports)
 
 # No build ID: it hashes the compiler's identity too, which for a release
@@ -383,7 +385,9 @@ $(WEB_AIRPORTS): $$(WEB_AIRPORTS_SOURCES)
 	@mkdir -p $(BUILD_DIR)
 	$(DOWNLOAD) -o $(OURAIRPORTS_AIRPORTS) "$(OURAIRPORTS_URL)/airports.csv"
 	$(DOWNLOAD) -o $(OURAIRPORTS_NAVAIDS) "$(OURAIRPORTS_URL)/navaids.csv"
-	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) $@
+	$(DOWNLOAD) -o $(OURAIRPORTS_RUNWAYS) "$(OURAIRPORTS_URL)/runways.csv"
+	$(HOST_GO) run ./internal/webplan/genairports $(OURAIRPORTS_AIRPORTS) $(OURAIRPORTS_NAVAIDS) \
+		$(OURAIRPORTS_RUNWAYS) $@
 
 # NOTICE.md goes with it, as it has the licences of the font and of what
 # planner.wasm contains. A build before leaves its app-<hash> folder in
@@ -554,7 +558,7 @@ test-sim: ## Fly the simulated flights against the real route server (needs node
 # script passes it on and takes some 12 KB of it at most. Then the scripts
 # of WASM_JS_TESTS ask planner.wasm itself what the page asks it, and
 # compare its answers with web/planner.d.ts.
-WASM_TESTS = internal/webplan cmd/web
+WASM_TESTS = internal/distances internal/webplan cmd/web
 WASM_TEST_DIR := $(BUILD_DIR)/wasm-test
 WASM_JS_TESTS = $(sort $(wildcard cmd/web/jstest/*.test.js))
 
@@ -608,8 +612,8 @@ web-image:
 .PHONY: test-web
 test-web: web web-image ## Build the planner's page and test it in Chromium and WebKit (needs curl, and podman or CONTAINER_RUNTIME=docker)
 	$(if $(filter %.browser.js,$(WEB_TESTS)),,$(error no tests of the page found in web/test))
-	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
-		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position or the elevation of EDDF" >&2; exit 1; }
+	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 && $$7 ~ /^[0-9]+[A-Z]? [0-9]+ / { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
+		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position, the elevation or the runways of EDDF" >&2; exit 1; }
 	grep -E '^(airports|A)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
 	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS)
 

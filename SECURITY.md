@@ -95,13 +95,14 @@ release, so please check with the latest one.
   user and the openAIP key are in `%LOCALAPPDATA%\SkyDemonConnect`, in
   plain text, which programs running as you can read; the key is never
   in the settings file or the log. The cockpit set-up's switches are
-  there too, in `cockpit-setup.txt` and `cockpit-loads.txt`, and the
-  cruise measured in your flights, by the aircraft's name in the sim, in
-  `measured.json`, when the MSFS started that the EFB page's window last
-  opened for, in `efb-window.txt`, and whether its pin is on, in
-  `efb-window-pin.txt`. So are the paths of routes dated ahead of the
-  PC's clock, in `routes-dated-ahead.json`, and what it couldn't tell
-  you before it quit, in `notices-kept.json`.
+  there too, in `cockpit-setup.txt` and `cockpit-loads.txt`, and the cruise
+  measured in your flights, by the aircraft's name in the sim, in
+  `measured.json`, your own takeoff and landing distances, by SkyDemon's
+  aircraft, in `distances.json`, when the MSFS started that the EFB page's
+  window last opened for, in `efb-window.txt`, and whether its pin is on, in
+  `efb-window-pin.txt`. So are the paths of routes dated ahead of the PC's
+  clock, in `routes-dated-ahead.json`, and what it couldn't tell you before
+  it quit, in `notices-kept.json`.
 - In a flight, while it sends to this PC, it reads Windows' lists of the
   processes running and of their open UDP ports, every 5 seconds at most,
   for the EFB app to tell that SkyDemon isn't connected. It opens no
@@ -282,6 +283,7 @@ are refused.
 | `/simbrief`        | the same                                  | opens SimBrief's page                             | 20 an hour                                          |
 | `/aircraft`        | a body: the sim's values of the aircraft  | writes a new file, and may ask SimBrief           | one at a time, every 2 s, 30 an hour, 6 to SimBrief |
 | `/measured`        | a body: the cruise at up to 8 altitudes   | writes `measured.json`, of 50 aircraft at most    | every 2 s, 30 an hour                               |
+| `/distances`       | a body: runways, their air, your figures  | tells what is needed; may write `distances.json`  | your figures every second, 120 an hour              |
 | `/simbrief-import` | nothing                                   | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
 | `/simbrief-answer` | a question's ID, `replace=1` or `=0`      | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
 | `/simbrief-open`   | nothing                                   | opens `SimBrief.flightplan` in SkyDemon           | every 5 s, 20 an hour                               |
@@ -293,15 +295,23 @@ are refused.
 | `/fis`             | a position, and an ICAO code or altitude  | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
 | `/script-error`    | which script didn't start, and why        | writes a line of the log                          | 100 an hour of each script, as it changes           |
 
-A body, which only `/aircraft`, `/measured`, `/weather` and `/efb-page`
-have, is of at most 32 KiB, that of `/efb-page` 1 MiB, and must come
-within 5 seconds.
+A body, which only `/aircraft`, `/measured`, `/distances`, `/weather` and
+`/efb-page` have, is of at most 32 KiB, that of `/efb-page` 1 MiB, and must
+come within 5 seconds.
 
 - `/aircraft`: each number is checked to be finite and within bounds, the
   counts of tanks and seats too, and the names are cleaned for the file
   and its name, and cut where too long.
 - `/measured`: each number is checked to be within bounds and the
   aircraft's name cleaned. It also writes a line of the log.
+- `/distances` answers how much of each runway sent, of up to 3 airfields
+  and 80 runway ends each, the aircraft of a route served needs, by the
+  weight, wind and temperature sent, each checked to be within bounds. Only
+  with figures of your own for the takeoff and the landing, whole metres
+  within bounds, does it write: they take the place of those kept for that
+  aircraft in `distances.json`, of 200 aircraft at most, and of the
+  handbook's from then on. A package could so change them: what counts
+  stands on the EFB app's page, and each change in the log.
 - `/simbrief-import` does what the tray's **Import latest SimBrief plan**
   does, and nothing else. Where you changed the plan it imported before,
   it answers a question instead, with a random ID.
@@ -656,14 +666,14 @@ ask it for anything.
   route, its times, the aircraft and its load, or your SimBrief airframe's
   Internal ID, which holds your pilot ID. As you tap **Add wind**, or, in
   its sheet, **Get this wind**, **Get the newest** or **Try again**, the
-  page asks Open-Meteo (`api.open-meteo.com`) for the wind: at places on a
-  grid of half a degree near your routes and their alternates, for the
-  altitudes and the hours of the flights, and nothing else of them. No
-  other tap, nor opening a file or the page, asks it. To the requests to
-  SimBrief and to Open-Meteo the browser adds the site it is on,
-  `https://saschagrunert.de`. GitHub sees the requests for the page's
-  files, as for any site, and SimBrief and Open-Meteo those to them, each
-  with your IP address.
+  page asks Open-Meteo (`api.open-meteo.com`) for the wind, and for the air
+  and the rain at the ground: at places on a grid of half a degree near
+  your routes, their airfields and alternates, for the altitudes and the
+  hours of the flights, and nothing else of them. No other tap, nor opening
+  a file or the page, asks it. To the requests to SimBrief and to Open-Meteo
+  the browser adds the site it is on, `https://saschagrunert.de`. GitHub
+  sees the requests for the page's files, as for any site, and SimBrief and
+  Open-Meteo those to them, each with your IP address.
 - **What may run in it.** The page's policy (Content-Security-Policy)
   lets it run only script files of its own site, none written into the
   page, and load from nowhere but that site, `www.simbrief.com` and
@@ -674,13 +684,14 @@ ask it for anything.
   load anything from elsewhere. The page uses no code of others but Go's.
 - **What it keeps.** The aircraft you opened, in the browser's IndexedDB;
   the names and positions of the waypoints in the files and SimBrief plans
-  you opened, in its localStorage; your SimBrief user, what is open, and
-  the last four answers of Open-Meteo's, with those places, in its
-  sessionStorage, until the tab is closed; and that user in its
-  localStorage, too, while **Remember it on this device** is ticked, as it
-  is at first; all of it unencrypted. A browser keeps these per site, not
-  per folder: the other pages on `saschagrunert.de`, the repository
-  owner's, could read them.
+  you opened, and the distances and runways you entered, by the aircraft's
+  name and registration and the airfield's code, in its localStorage; your
+  SimBrief user, what is open, and the last four answers of Open-Meteo's,
+  with those places, in its sessionStorage, until the tab is closed; and
+  that user in its localStorage, too, while **Remember it on this device**
+  is ticked, as it is at first; all of it unencrypted. A browser keeps these
+  per site, not per folder: the other pages on `saschagrunert.de`, the
+  repository owner's, could read them.
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:

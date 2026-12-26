@@ -349,6 +349,7 @@ function planOf(desk, flight, picks, air = null) {
     said,
   );
   assert.equal(plan.planned !== null, flight.known, said);
+  checkFields(plan, flight, picks, air, said);
   if (!known) {
     assert.deepEqual([fuel, weight, plan.balance], [null, null, null], said);
     assert.equal(plan.flown.balance, null, said);
@@ -381,6 +382,46 @@ function planOf(desk, flight, picks, air = null) {
   }
   checkBalance(plan, said);
   return plan;
+}
+
+/** The takeoff and the landings of a plan, and what is left of each runway. */
+function checkFields(plan, flight, picks, air, said) {
+  const { alternate } = flight.routes.find(({ id }) => id === plan.picks.route);
+  assert.deepEqual(
+    plan.fields.map(({ role, airfield }) => [role, airfield]),
+    [
+      ["from", flight.from],
+      ["to", flight.to],
+      ...(alternate ? [["alternate", alternate]] : []),
+    ],
+    said,
+  );
+  for (const { role, code, airfield, tempC, sums } of plan.fields) {
+    const at = `${said}: ${role}`;
+    assert.equal(code, airfield.coded ? airfield.id : "", at);
+    assert.equal(sums.ends.length === 0, sums.why === "", at);
+    assert.ok(sums.ends.length > 0 || sums.reason, at);
+    // Without a forecast a hot day is counted, and that is said.
+    const isKnown = sums.assumed.every((one) => !one.startsWith("temperature"));
+    const isCounted = sums.by !== "" && sums.ends.length > 0;
+    assert.equal(isCounted && !isKnown, isCounted && tempC === null, at);
+    assert.ok(air !== null || tempC === null, at);
+    for (const [i, end] of sums.ends.entries()) {
+      assert.equal(end.steps.length > 0, i === 0 && end.needM > 0, at);
+      if (end.verdict === "none") {
+        assert.deepEqual([end.needM, end.advisedM], [0, 0], at);
+        continue;
+      }
+      assert.equal(end.availableM - end.needM, end.leftM, at);
+      assert.equal(end.verdict === "short", end.leftM < 0, at);
+      assert.equal(
+        end.verdict === "ok",
+        end.advisedM <= end.availableM && end.leftM >= 0,
+        at,
+      );
+      assert.equal(end.headKt === null, air === null, at);
+    }
+  }
 }
 
 /** All picks a flight has, each question's with those of the ones before. */
@@ -856,13 +897,22 @@ function forecastFor(address, from, kt) {
   for (let at = first; at <= last; at += 3600) {
     time.push(at);
   }
-  const units = { wind_speed: "kn", wind_direction: "°" };
+  const units = {
+    wind_speed: "kn",
+    wind_direction: "°",
+    temperature_2m: "°C",
+    pressure_msl: "hPa",
+    precipitation: "mm",
+  };
+  const ground = { temperature_2m: 15, pressure_msl: 1018, precipitation: 0 };
   const hourly = { time };
   const hourly_units = { time: "unixtime" };
   for (const name of list("hourly")) {
-    const [, what, hPa] = /^(.*)_(\d+)hPa$/.exec(name);
+    // A level's, or that 10 m above the ground, else one of ground.
+    const [, what, hPa] = /^(.*)_(?:(\d+)hPa|10m)$/.exec(name) ?? [name, name];
     const metres = 8000 * Math.log(1013 / hPa);
-    const value = { wind_speed: kt, wind_direction: from }[what] ?? metres;
+    const wind = { wind_speed: kt, wind_direction: from };
+    const value = { ...ground, ...wind }[what] ?? metres;
     hourly[name] = time.map(() => value);
     hourly_units[name] = units[what] ?? "m";
   }
@@ -967,6 +1017,56 @@ test("flights in the wind, with every pick", () => {
     }
   }
   assert.equal(desk.ask("trip", { ...trip, air: storm }).minutes, null);
+});
+
+test("the pilot's own distances and runways", () => {
+  const desk = Desk.start();
+  desk.airports();
+  for (const name of [AIRCRAFT[0], filesIn(EXAMPLE, ".flightplan")[0]]) {
+    desk.open(name);
+  }
+  const [flight] = desk.ask("list").flights;
+  const book = planOf(desk, flight, {});
+  const [{ code, sums }] = book.fields;
+  const [{ name }] = sums.ends;
+  assert.deepEqual([sums.why, sums.ends[0].own], ["longest", false]);
+  assert.ok(book.known.book.takeoffM > 0);
+
+  const craft = flight.routes[0].aircraft;
+  const own = { name: craft.name, registration: craft.registration };
+  const mine = {
+    distances: [
+      { ...own, takeoffM: 700, landingM: 0 },
+      { ...own, name: "Another", takeoffM: 10, landingM: 0 },
+    ],
+    runways: [
+      { code, name, lengthM: 400, surface: "grass" },
+      { code: "EDXX", name: "north", lengthM: 400, surface: "" },
+    ],
+  };
+  desk.ask("mine", mine);
+  const plan = planOf(desk, flight, {});
+  assert.deepEqual(plan.known.own, { takeoffM: 700, landingM: 0 });
+  const [{ sums: at }] = plan.fields;
+  assert.deepEqual(
+    [at.why, at.ends[0].own, at.ends[0].lengthM, at.ends[0].verdict],
+    ["own", true, 400, "short"],
+  );
+  assert.ok(plan.notes.some(({ code, check }) => code === "runway" && check));
+
+  // What is picked is taken before it.
+  const fields = {
+    from: { end: name, state: "wet" },
+    to: null,
+    alternate: null,
+  };
+  const arg = { flight: flight.id, picks: {}, fields, air: null, now: NOW };
+  const [picked] = desk.ask("plan", arg).fields;
+  assert.equal(picked.sums.why, "picked");
+  assert.match(picked.sums.ends[0].about, /wet/);
+
+  desk.ask("mine", { distances: [], runways: [] });
+  assert.deepEqual(planOf(desk, flight, {}), book);
 });
 
 test("every call says what is wrong with it", () => {

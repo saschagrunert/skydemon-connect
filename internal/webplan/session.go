@@ -162,6 +162,9 @@ type place struct {
 	Lat, Lon   float64
 	// ElevationFt is nil where the data has none.
 	ElevationFt *int
+	// Runways are an airfield's as in the file, "" for none known: runwaysOf
+	// reads them once a plan asks, as there are 40,000 airfields.
+	Runways string
 }
 
 // flightOf is the flight of the ID.

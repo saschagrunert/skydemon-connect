@@ -527,7 +527,7 @@ func (p *Planner) airfield(point *flightplan.Point) Airfield {
 	one := p.fieldNamed(point, known)
 
 	if known != nil && one != nil && one.Ident != known.Code && !known.isAt(point) {
-		// It is the next one, so its elevation isn't this one's.
+		// It is the next one, so its elevation and runways aren't this one's.
 		known = nil
 	}
 
@@ -537,10 +537,11 @@ func (p *Planner) airfield(point *flightplan.Point) Airfield {
 		Name:        "",
 		Near:        "",
 		ElevationFt: nil,
+		Runways:     "",
 	}
 	if known != nil {
 		out.ID, out.Coded, out.Name = known.Code, true, known.Name
-		out.ElevationFt = known.ElevationFt
+		out.ElevationFt, out.Runways = known.ElevationFt, known.Runways
 	}
 
 	switch {

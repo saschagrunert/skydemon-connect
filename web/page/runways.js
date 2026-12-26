@@ -1,0 +1,600 @@
+/**
+ * The takeoff and the landings of a flight: each runway drawn to one scale,
+ * what the aircraft needs on it, and what is left. The Go part works out all
+ * of it, see PlanField: here is only how it looks. What there is to pick is
+ * in the sheets of runwaysheet.js and distancesheet.js.
+ */
+
+/** @import { EndSums, Flight, Plan, PlanField } from "../planner.d.ts" */
+/** @import { App } from "./types.d.ts" */
+/** @import { Child } from "./dom.js" */
+
+import { isAsking } from "./air.js";
+import { alternateName } from "./alternate.js";
+import { openOwn } from "./distancesheet.js";
+import { h, s } from "./dom.js";
+import { key, percent } from "./gauge.js";
+import { classes, dot, link } from "./parts.js";
+import { craftOf } from "./picks.js";
+import { openRunway, pickedAt } from "./runwaysheet.js";
+import {
+  aboutWords,
+  hintWords,
+  leftWords,
+  m,
+  runwayName,
+  sentence,
+  windWords,
+} from "./runwaywords.js";
+import { number, unbroken } from "./text.js";
+import { addWind } from "./windsheet.js";
+
+/** What happens at each airfield. */
+const ROLES = { from: "Takeoff", to: "Landing", alternate: "Alternate" };
+
+/**
+ * The section, for all airfields of the flight.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+export function runwaysPart(app, flight, plan) {
+  const { fields } = plan;
+  const whole = wholeOf(fields);
+  const { name, registration } = craftOf(app, flight, plan);
+  const canKeep = name + registration !== "";
+  // What is so at each airfield is said once.
+  const there = fields.filter(({ sums }) => sums.ends.length > 0);
+  const assumed = common(there.map(({ sums }) => sums.assumed));
+  const [reason = ""] = common(there.map(reasonsOf));
+  return [
+    h(
+      "div",
+      { class: "over" },
+      // A way to it from a note, see toRunways of plan.js.
+      h("h2", { tabindex: -1 }, "Takeoff and landing"),
+      canKeep &&
+        !reason &&
+        link("own", "Your own distances", () => openOwn(app)),
+    ),
+    reason && lacksPart(app, reason, canKeep),
+    assumed.length > 0 && assumedPart(app, flight, assumed),
+    h(
+      "ul",
+      { class: "lanes" },
+      fields.map((field) =>
+        lanePart(app, field, whole, { reason, assumed, canKeep }),
+      ),
+    ),
+    fields.some(({ sums }) => sums.ends[0]?.needM) && keysPart(fields),
+    h("p", { class: "fine" }, [...sourcesOf(fields), GUIDE].join(" ")),
+  ];
+}
+
+/**
+ * What stands of the runways beside the flight's figures: what the note says,
+ * see NoteCode "runway", else that all is fine, or that nobody knows. It is
+ * always there where there is a figure to have, and always one line, as it
+ * changes with the wind, the aircraft and what is on a runway, which mustn't
+ * move the drawing below it.
+ *
+ * @param {Plan} plan
+ * @param {(field: PlanField) => boolean} isDry whether a dry runway is counted
+ *   though the forecast, or the pilot, says that it isn't
+ */
+export function runwaysLine({ notes, fields }, isDry) {
+  const note = notes.find(({ code }) => code === "runway");
+  if (note) {
+    return { text: note.text, check: true };
+  }
+  const known = fields.filter(({ sums }) => sums.ends[0]?.needM);
+  const text =
+    known.length === 0
+      ? "No runway is checked."
+      : known.length < fields.length
+        ? "Not every runway is checked."
+        : fields.some(isDry)
+          ? "Dry runways are long enough."
+          : "The runways are long enough.";
+  return { text, check: false };
+}
+
+/** Why there are none, where none could be kept either. */
+const NAMELESS = "No distances known: nothing here names the aircraft.";
+
+/** The one thing to keep in mind, as in the app. */
+const GUIDE = "A guide: your handbook and the AIP decide.";
+
+/**
+ * What all of the lists have.
+ *
+ * @param {string[][]} lists
+ */
+const common = ([first = [], ...others]) =>
+  first.filter((one) => others.every((list) => list.includes(one)));
+
+/**
+ * Why there is no figure for the aircraft, where that is why: without a
+ * runway it is another reason.
+ *
+ * @param {PlanField} field
+ */
+const reasonsOf = ({ sums: { reason, ends } }) =>
+  reason && ends.length > 0 ? [reason] : [];
+
+/**
+ * That there are no figures for the aircraft, and the way to some.
+ *
+ * @param {App} app
+ * @param {string} reason
+ * @param {boolean} canKeep whether the aircraft has a name to keep them by
+ */
+const lacksPart = (app, reason, canKeep) =>
+  h(
+    "div",
+    { class: "lacks" },
+    h(
+      "p",
+      null,
+      dot("open"),
+      h("span", null, canKeep ? `${reason}.` : NAMELESS),
+    ),
+    canKeep &&
+      link("own", "Enter your own distances", () => openOwn(app), "strong"),
+  );
+
+/**
+ * What was counted for want of a forecast, and the way to one.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {string[]} assumed
+ */
+const assumedPart = (app, flight, assumed) =>
+  h(
+    "p",
+    { class: "assumed" },
+    dot("open"),
+    h(
+      "span",
+      null,
+      `${assumed.map(sentence).join(" ")} `,
+      app.flightState(flight.id).air === null &&
+        (isAsking(flight.id)
+          ? "Getting the forecast."
+          : link("runway-wind", "Add wind and weather", () => addWind(app))),
+    ),
+  );
+
+/**
+ * Whose figures and runways these are.
+ *
+ * @param {PlanField[]} fields
+ */
+function sourcesOf(fields) {
+  const [takeoff, landing] = [fields.slice(0, 1), fields.slice(1)].map(
+    (some) => some.find(({ sums }) => sums.by)?.sums.by ?? "",
+  );
+  const lower = (/** @type {string} */ by) =>
+    by.slice(0, 1).toLowerCase() + by.slice(1);
+  const by =
+    takeoff && landing && takeoff !== landing
+      ? `Takeoff ${lower(takeoff)}, landing ${lower(landing)}`
+      : takeoff || landing;
+  const hasTheirs = fields.some(({ sums }) =>
+    sums.ends.some(({ own }) => !own),
+  );
+  return [by && `${by}.`, hasTheirs && "Runways by OurAirports."].filter(
+    (words) => words !== false && words !== "",
+  );
+}
+
+// ---- An airfield
+
+/**
+ * How much ground all pictures have room for, m: all of the longest runway,
+ * but at most twice what is needed, or a long one has the others as stubs.
+ *
+ * @param {PlanField[]} fields
+ */
+function wholeOf(fields) {
+  const taken = fields.flatMap(({ role, sums }) =>
+    sums.ends.slice(0, 1).map((end) => ({ role, end })),
+  );
+  const needs = taken.map(({ role, end }) =>
+    end.needM > 0 ? startOf(role, end) + end.advisedM : 0,
+  );
+  const most = Math.max(...needs, 0);
+  const longest = Math.max(...taken.map(({ end }) => end.lengthM), 0);
+  return most > 0
+    ? Math.max(most * 1.02, Math.min(longest, most * 2))
+    : longest;
+}
+
+/**
+ * Where on the runway the distance begins: a takeoff has all of it, also
+ * what is before a displaced threshold.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ */
+const startOf = (role, { thresholdM }) => (role === "from" ? 0 : thresholdM);
+
+/** How each verdict looks, and what it is called aloud. */
+const VERDICTS = {
+  ok: { class: "", words: "" },
+  tight: { class: "tight", words: ", tight" },
+  short: { class: "lacking", words: ", too short" },
+  none: { class: "", words: "" },
+};
+
+/**
+ * @param {App} app
+ * @param {PlanField} field
+ * @param {number} whole see wholeOf
+ * @param {{ reason: string, assumed: string[], canKeep: boolean }} said what
+ *   is said for all of them, and whether the aircraft can have own distances
+ */
+function lanePart(app, field, whole, { reason, assumed, canKeep }) {
+  const { role, airfield, sums } = field;
+  /** @type {EndSums | undefined} */
+  const end = sums.ends[0];
+  const own = reasonsOf(field).filter((one) => one !== reason);
+  const others = sums.assumed.filter((one) => !assumed.includes(one));
+  return h(
+    "li",
+    { class: classes("lane", end && VERDICTS[end.verdict].class) },
+    h(
+      "div",
+      { class: "ident" },
+      h("span", { class: "role" }, ROLES[role]),
+      h("b", null, h("bdi", null, alternateName(airfield))),
+      " ",
+      (end || field.code) && runwayButton(app, field),
+    ),
+    end && end.needM > 0 && sparePart(end),
+    end ? picture(role, end, whole) : lacksRunway(field),
+    end &&
+      h(
+        "p",
+        { class: "tells" },
+        end.reason &&
+          h(
+            "span",
+            { class: "says" },
+            dot(),
+            h("b", null, unbroken(end.reason)),
+          ),
+        own.map((one) =>
+          h(
+            "span",
+            { class: "says" },
+            dot("open"),
+            `${one}. `,
+            canKeep && link("own-" + role, "Enter it", () => openOwn(app)),
+          ),
+        ),
+        aboutWords(end, pickedAt(app, field).state),
+        end.headKt !== null && [", ", windWords(end)],
+        field.tempC !== null && [
+          ", ",
+          h("span", { class: "nb" }, `${number(field.tempC)}\u00a0°C`),
+        ],
+        others.map((one) =>
+          h("span", { class: "says" }, dot("open"), sentence(one)),
+        ),
+        field.hint &&
+          !pickedAt(app, field).state &&
+          h(
+            "span",
+            { class: "says" },
+            dot("open"),
+            `${hintWords(field, "")} `,
+            link("ground-" + role, "What is on the runway?", () =>
+              openRunway(app, role),
+            ),
+          ),
+      ),
+  );
+}
+
+/** @param {PlanField} field */
+const lacksRunway = ({ code, sums }) =>
+  h(
+    "p",
+    { class: "asks" },
+    dot("open"),
+    h(
+      "span",
+      null,
+      code
+        ? `${sums.reason} here. Set its length to see what is left.`
+        : `${sums.reason} here.`,
+    ),
+  );
+
+/**
+ * The button with the runway, which opens what there is to pick.
+ *
+ * @param {App} app
+ * @param {PlanField} field
+ */
+function runwayButton(app, field) {
+  const { role, airfield, sums } = field;
+  const end = sums.ends[0];
+  const isPicked = sums.why === "picked" || pickedAt(app, field).state !== "";
+  const words = end ? runwayName(end) : "Set runway";
+  return h(
+    "button",
+    {
+      type: "button",
+      class: classes("rwy", isPicked && "on"),
+      "data-do": "runway-" + role,
+      "aria-label": `${words}, ${alternateName(airfield)}, change`,
+      onclick: () => openRunway(app, role),
+    },
+    h("span", null, words, h("i", { class: "opens" })),
+  );
+}
+
+/** @param {EndSums} end */
+const sparePart = (end) =>
+  h(
+    "p",
+    { class: "spare" },
+    end.verdict !== "ok" && dot(end.verdict === "short" ? "red" : "amber"),
+    h("b", null, number(Math.abs(end.leftM)), h("small", null, "\u00a0m")),
+    " ",
+    h("span", null, leftWords(end)),
+    end.verdict === "tight" &&
+      h("small", null, `${m(end.advisedM - end.needM)} advised`),
+  );
+
+// ---- The picture
+
+/** The height of the line above the runway, and where it is at 50 ft, px. */
+const [SKY, TOP, FLOOR] = [40, 7, 38.5];
+
+/**
+ * The runway from above, flown to the right, and above it the same from the
+ * side: on the ground, and up to 50 ft or down from there. What is needed
+ * goes on past a runway that is too short, and there it is of another colour.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ * @param {number} whole see wholeOf
+ */
+function picture(role, end, whole) {
+  const { name, surface, lengthM, needM, availableM, verdict } = end;
+  const from = startOf(role, end);
+  const seen = Math.min(lengthM, whole);
+  return h(
+    "div",
+    {
+      class: classes(
+        "needs",
+        { asphalt: "hard", concrete: "hard", paved: "hard", "": "unknown" }[
+          /** @type {string} */ (surface)
+        ] ?? "grass",
+        lengthM > whole && "cut",
+        needM === 0 && "bare",
+      ),
+      role: "img",
+      "aria-label":
+        needM > 0
+          ? `Needs ${m(needM)} of ${m(availableM)}${VERDICTS[verdict].words}`
+          : `${m(lengthM)} long`,
+    },
+    needM > 0 && way(role, end, whole),
+    h(
+      "div",
+      { class: "ground" },
+      h(
+        "div",
+        { class: "strip", style: { width: percent(seen, whole) } },
+        from > 0 && h("u", { style: { width: percent(from, seen) } }),
+      ),
+      needM > 0 && blocks(role, end, whole),
+      h(
+        "div",
+        {
+          class: "paint",
+          style: {
+            left: percent(from, whole),
+            width: percent(seen - from, whole),
+          },
+        },
+        h("s"),
+        // As the button has it: here it is only drawn.
+        /^\d/.test(name) && h("em", { "data-name": name }),
+      ),
+    ),
+    h(
+      "div",
+      { class: "feet" },
+      h(
+        "span",
+        // As far in as it is wide, on a runway that is hardly to be seen.
+        { style: { left: `max(${percent(seen, whole)}, 3.25rem)` } },
+        m(lengthM),
+      ),
+    ),
+  );
+}
+
+/**
+ * Where what is needed begins and ends, m from the runway's near end, and
+ * where between them the aircraft leaves the ground, or gets to it.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ */
+function partsOf(role, end) {
+  const from = startOf(role, end);
+  const to = from + end.needM;
+  const between = role === "from" ? from + end.rollM : to - end.rollM;
+  return { from, between, to };
+}
+
+/**
+ * The blocks on the runway, each cut where that ends.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ * @param {number} whole
+ */
+function blocks(role, end, whole) {
+  const { from, between, to } = partsOf(role, end);
+  const isTakeoff = role === "from";
+  /** @type {[string, number, number][]} */
+  const flown =
+    end.rollM === 0
+      ? [[isTakeoff ? "blend" : "blend down", from, to]]
+      : [
+          [isTakeoff ? "roll" : "aloft", from, between],
+          [isTakeoff ? "aloft" : "roll", between, to],
+        ];
+  /** @type {[string, number, number][]} */
+  const parts = [...flown, ["adv", to, from + end.advisedM]];
+  const { lengthM } = end;
+  return parts
+    .flatMap(([name, a, b]) => [
+      { name, a, b: Math.min(b, lengthM) },
+      { name: `${name} past`, a: Math.max(a, lengthM), b },
+    ])
+    .filter(({ a, b }) => b > a)
+    .map(({ name, a, b }) =>
+      h("i", {
+        class: name,
+        style: { left: percent(a, whole), width: percent(b - a, whole) },
+      }),
+    );
+}
+
+/** How wide the line's own measures are, stretched to the picture's width. */
+const WIDE = 1000;
+
+/**
+ * The line above the runway, and how much is needed where it ends.
+ *
+ * @param {PlanField["role"]} role
+ * @param {EndSums} end
+ * @param {number} whole
+ */
+function way(role, end, whole) {
+  const { from, between, to } = partsOf(role, end);
+  const isTakeoff = role === "from";
+  const x = (/** @type {number} */ at) => ((at / whole) * WIDE).toFixed(1);
+  const mix = (/** @type {number} */ share) =>
+    isTakeoff
+      ? between + (to - between) * share
+      : from + (between - from) * share;
+  let line = isTakeoff
+    ? `M${x(from)} ${FLOOR}H${x(between)}C${x(mix(0.35))} ${FLOOR} ${x(mix(0.6))} ${TOP + 10} ${x(to)} ${TOP}`
+    : `M${x(from)} ${TOP}C${x(mix(0.5))} ${TOP + 14} ${x(mix(0.75))} ${FLOOR} ${x(between)} ${FLOOR}H${x(to)}`;
+  if (end.rollM === 0) {
+    // Nobody knows what it does in between.
+    line = isTakeoff
+      ? `M${x(from)} ${FLOOR}L${x(to)} ${TOP}`
+      : `M${x(from)} ${TOP}L${x(to)} ${FLOOR}`;
+  }
+  const past = end.lengthM < to;
+  const drawn = (/** @type {string} */ name, /** @type {object} */ more = {}) =>
+    s(
+      "svg",
+      {
+        class: name,
+        viewBox: `0 0 ${WIDE} ${SKY}`,
+        preserveAspectRatio: "none",
+        "aria-hidden": "true",
+        ...more,
+      },
+      s("path", {
+        class: "air",
+        d: `${line}V${FLOOR}H${x(from)}Z`,
+      }),
+      s("path", {
+        class: classes("line", end.rollM === 0 && "rough"),
+        d: line,
+      }),
+    );
+  const at = percent(end.lengthM, whole);
+  return [
+    h(
+      "div",
+      { class: "flown" },
+      drawn("", past ? { style: { "clip-path": cutTo(at, true) } } : {}),
+      past && drawn("past", { style: { "clip-path": cutTo(at, false) } }),
+      h("i", {
+        class: "post",
+        style: { left: percent(isTakeoff ? to : from, whole) },
+      }),
+    ),
+    h(
+      "span",
+      {
+        class: classes("reach", !isTakeoff && "down"),
+        style: { left: percent(to, whole) },
+      },
+      "needs ",
+      h("b", null, m(end.needM)),
+    ),
+  ];
+}
+
+/**
+ * The part of the line before a place, or behind it, with room for how thick
+ * it is.
+ *
+ * @param {string} at
+ * @param {boolean} isBefore
+ */
+const cutTo = (at, isBefore) =>
+  isBefore
+    ? `inset(-9px calc(100% - ${at}) -9px -9px)`
+    : `inset(-9px -9px -9px ${at})`;
+
+/** What the colours are, as far as they are there. */
+const keysPart = (/** @type {PlanField[]} */ fields) => {
+  const ends = fields.flatMap(({ sums }) =>
+    sums.ends.slice(0, 1).filter(({ needM }) => needM > 0),
+  );
+  const hasRoll = ends.some(({ rollM }) => rollM > 0);
+  const isBlind = ends.some(({ rollM }) => rollM === 0);
+  /** @type {[string, string, boolean][]} */
+  const all = [
+    ["roll", "on the ground", hasRoll],
+    ["aloft", "in the air, below 50\u00a0ft", hasRoll],
+    [
+      "blend",
+      `${hasRoll ? "both" : "ground and air"}: how much of each isn't known`,
+      isBlind,
+    ],
+    ["adv", "advised beyond it", true],
+  ];
+  return h(
+    "p",
+    { class: "fine keys" },
+    all.map(
+      ([name, words, isThere]) =>
+        isThere && [h("span", null, key(name), words), " "],
+    ),
+  );
+};
+
+/**
+ * Has the words of a picture beside its line where that leaves them no room.
+ *
+ * @param {HTMLElement} section
+ */
+export function fitRunways(section) {
+  for (const words of section.querySelectorAll(".reach")) {
+    words.classList.remove("late");
+    const around = words.parentElement?.getBoundingClientRect();
+    if (around && words.getBoundingClientRect().right > around.right + 1) {
+      words.classList.add("late");
+    }
+  }
+}

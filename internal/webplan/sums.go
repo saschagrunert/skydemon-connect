@@ -61,6 +61,9 @@ type sums struct {
 	// the fuel all of it needs, see need.
 	Onward *onward
 	Needed *Needed
+	// Fields are the takeoff and the landings, which only plan fills in: they
+	// are the same for all altitudes compared.
+	Fields []PlanField
 }
 
 // sumsOf works out the flight picked.

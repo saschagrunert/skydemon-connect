@@ -3,6 +3,7 @@
  *
  * - the aircraft, in IndexedDB, until the pilot forgets them,
  * - the names of points that files had, in localStorage, likewise,
+ * - the pilot's own distances and runways, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - what is open, the forecasts got last, and who SimBrief was asked for
  *   last, in sessionStorage, so that a reload brings it back, and a tablet
@@ -17,7 +18,7 @@
  * share this one's storage.
  */
 
-/** @import { NamedPoint } from "../planner.d.ts" */
+/** @import { Mine, NamedPoint } from "../planner.d.ts" */
 
 const PREFIX = "skydemonconnect.planner.";
 
@@ -231,6 +232,61 @@ export function keptNames() {
   return Array.isArray(names) ? names : [];
 }
 
+// ---- The browser: the pilot's own distances and runways
+
+/** The parts of Mine, each a key. */
+const MINE = /** @type {const} */ (["distances", "runways"]);
+/** The most of each: those changed last. */
+const MOST = 200;
+
+/** Whether there was room for them last. */
+let hasRoomForMine = true;
+
+/**
+ * Keeps the pilot's own distances and runways, instead of those before. It
+ * says whether they are kept.
+ *
+ * @param {Mine} mine those changed last at the end
+ */
+export function keepMine(mine) {
+  hasRoomForMine = MINE.map((key) =>
+    put(
+      browserStorage,
+      key,
+      mine[key].length > 0 ? mine[key].slice(-MOST) : null,
+    ),
+  ).every(Boolean);
+  return hasRoomForMine;
+}
+
+/** About as much as one more takes. */
+const ONE_MORE = " ".repeat(200);
+
+/**
+ * Whether they stay in this browser, as keepsNames. It is asked before the
+ * pilot types one in, so it tries whether there is room for that.
+ */
+export const keepsMine = () =>
+  hasRoomForMine &&
+  put(browserStorage, "none", ONE_MORE) &&
+  put(browserStorage, "none", null);
+
+/**
+ * Those kept, maybe of another version of the page: the Go part leaves out
+ * what is none.
+ *
+ * @returns {Mine}
+ */
+export function keptMine() {
+  const [distances, runways] = MINE.map((key) => {
+    const all = get(browserStorage, key);
+    return Array.isArray(all)
+      ? all.filter((one) => typeof one === "object" && one !== null)
+      : [];
+  });
+  return { distances, runways };
+}
+
 // ---- The browser: the aircraft
 
 /**
@@ -289,7 +345,8 @@ export async function removeAircraft(name) {
 
 /**
  * Forgets everything the page kept in this browser: the aircraft, the names
- * of points, the SimBrief user and what is open. It says whether all is gone.
+ * of points, the pilot's own distances and runways, the SimBrief user and
+ * what is open. It says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */

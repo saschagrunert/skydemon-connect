@@ -747,6 +747,25 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Tap **Import latest SimBrief plan** to be asked again.
   [Why](rules.md#simbriefs-import)
 
+- `No distances known for a …: enter your own`
+
+  There is no handbook's figure for the aircraft: tap **Your own
+  distances**. [Which are known](distances.md#the-handbooks)
+
+- `No figure`, with e.g. `Above the handbook's table: 1,500 kg`,
+  `Tailwind beyond the handbook` or `4.7 % up: too steep for a figure`
+
+  Take another runway or less weight, or look it up yourself.
+  [Why](distances.md#what-counts)
+
+- `Couldn't keep your own distances in %LOCALAPPDATA%\SkyDemonConnect.`
+
+  See the log for why. The page tries again each minute.
+
+- `Own distances changed too often in the last hour: try again later.`
+
+  Do so: what you tapped stays on the page, and is kept then.
+
 - `VATSIM: opened in your usual browser at 14:05Z; log in there, check the plan and file it`,
   `SimBrief, route 2: opened in your usual browser at 14:05Z; …`
 
@@ -1449,6 +1468,24 @@ What each line means is in
   another program holds `measured.json`, the EFB app tries again for 10
   minutes; a file changed by hand so that it doesn't read starts anew.
   [Why](rules.md#the-flight-summed-up)
+
+- `distances: takeoff at EDDP 26, 800 m, asphalt, level: needs 520 m, 280 m left`,
+  `distances: your own for "…": takeoff 660 m, landing the handbook's`
+
+  What the EFB app said of a runway, and what you entered.
+  [Why](distances.md)
+
+- `distances: your own for "…" aren't kept: …`,
+  `distances: without your own: distances.json: …`,
+  `distances: distances.json is none of SkyDemonConnect's, so it is noted anew: …`
+
+  Another program may hold `distances.json`: the EFB app tries again each
+  minute. A file changed by hand so that it doesn't read starts anew:
+  enter yours again.
+
+- `distances: no request for distances: …; the next ones for a minute aren't logged`
+
+  Report it.
 
 ### On the planner's page
 

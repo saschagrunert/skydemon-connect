@@ -186,9 +186,10 @@ export const nb = (...text) =>
   h("span", { class: classes("nb", !isShort(text.join("")) && "own") }, text);
 
 /**
- * A dot before a text: amber for what to look at, open for what to know.
+ * A dot before a text: amber for what to look at, red for what isn't enough,
+ * open for what to know.
  *
- * @param {"amber" | "open"} [kind]
+ * @param {"amber" | "red" | "open"} [kind]
  */
 export const dot = (kind = "amber") => h("i", { class: "dot " + kind });
 

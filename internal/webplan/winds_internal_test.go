@@ -24,7 +24,8 @@ type weather func(lat, lon, ft float64, at time.Time) (deg, kt float64)
 func fresh(_, _, ft float64, _ time.Time) (float64, float64) { return 260, 10 + ft/500 }
 
 // placesIn are what Open-Meteo would answer to r in a wind: the altitudes of
-// its levels rise by the hour and fall to the east, as the weather's do.
+// its levels rise by the hour and fall to the east, as the weather's do. At
+// the ground it gets warmer by a degree an hour, and stays dry.
 func placesIn(r *request, blows weather) []map[string]any {
 	out := make([]map[string]any, 0, len(r.Corners))
 
@@ -33,12 +34,22 @@ func placesIn(r *request, blows weather) []map[string]any {
 		units, hourly := map[string]string{"time": "unixtime"}, map[string][]any{}
 
 		for hour := range r.hours() {
-			at := r.First.Add(time.Duration(hour) * time.Hour)
-			hourly["time"] = append(hourly["time"], at.Unix())
+			when := r.First.Add(time.Duration(hour) * time.Hour)
+			hourly["time"] = append(hourly["time"], when.Unix())
+
+			from, speed := blows(lat, lon, 0, when)
+
+			for name, value := range map[string]float64{
+				groundTemp: 18 + when.Sub(exampleAt(14, 0)).Hours(), groundQNH: 1023,
+				groundSpeed: speed, groundDirection: from, groundRain: 0,
+			} {
+				units[name] = groundUnits()[name]
+				hourly[name] = append(hourly[name], value)
+			}
 
 			for _, hPa := range r.Levels {
-				height := standardFt(hPa) + 30*at.Sub(exampleNow()).Hours() - 40*(lon-8)
-				from, speed := blows(lat, lon, height, at)
+				height := standardFt(hPa) + 30*when.Sub(exampleNow()).Hours() - 40*(lon-8)
+				from, speed := blows(lat, lon, height, when)
 
 				for _, one := range []struct {
 					name, unit string
@@ -61,6 +72,14 @@ func placesIn(r *request, blows weather) []map[string]any {
 	}
 
 	return out
+}
+
+// groundUnits are those of the values at the ground.
+func groundUnits() map[string]string {
+	return map[string]string{
+		groundTemp: "°C", groundQNH: "hPa", groundSpeed: "kn", groundDirection: "°",
+		groundRain: "mm",
+	}
 }
 
 // answerTo is what Open-Meteo would answer to an address in a wind.
@@ -134,6 +153,7 @@ func airIn(tb testing.TB, p *Planner, off, now time.Time, blows weather) Air {
 const exampleURL = "https://api.open-meteo.com/v1/forecast?" +
 	"latitude=50,50,50,50.5,50.5,50.5,50.5,51&longitude=7.5,8,8.5,7,7.5,8,8.5,7" +
 	"&cell_selection=nearest&models=ncep_gfs_global&hourly=" +
+	"temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation," +
 	"wind_speed_1000hPa,wind_speed_975hPa,wind_speed_950hPa,wind_speed_925hPa," +
 	"wind_speed_900hPa,wind_speed_875hPa,wind_speed_850hPa,wind_speed_825hPa," +
 	"wind_speed_800hPa,wind_speed_775hPa,wind_speed_750hPa,wind_speed_725hPa," +
@@ -272,14 +292,18 @@ func TestWindsForAlternate(t *testing.T) {
 		t.Errorf("after 18 h: %+v", one)
 	}
 
-	// Of SimBrief's plan none is counted, so none is asked for.
+	// Of SimBrief's plan the way there isn't counted, so only the air at the
+	// alternate is asked for.
 	p := New("test")
 	exampleOpen(t, p, exampleDA40)
 	openAnswer(t, p)
 
-	if f := p.flights[0]; f.Routes[0].diversion() == nil ||
-		!reflect.DeepEqual(f.asks(true), f.asks(false)) {
-		t.Errorf("SimBrief's: %+v", f.asks(true))
+	f, want := p.flights[0], p.flights[0].asks(alsoFields)
+
+	want.Corners = inOrder(append(want.Corners, cornerAt(f.Routes[0].diversion().end())))
+	if got := f.asks(alsoOnward); !reflect.DeepEqual(got, want) ||
+		len(got.Corners) == len(f.asks(alsoFields).Corners) {
+		t.Errorf("SimBrief's: %+v", got)
 	}
 }
 
@@ -289,13 +313,16 @@ func TestWindsRequestRead(t *testing.T) {
 	t.Parallel()
 
 	for name, change := range map[string][2]string{
-		"another host":           {"api.open-meteo.com", "example.com"},
-		"no address":             {"https://", "://"},
-		"a corner less":          {"latitude=50,", "latitude="},
-		"no number":              {"latitude=50,", "latitude=NaN,"},
-		"between corners":        {"latitude=50,", "latitude=50.2,"},
-		"a level less":           {"wind_speed_700hPa,", ""},
-		"a level far too high":   {"height_700hPa", "height_-9000000000000000000hPa"},
+		"another host":         {"api.open-meteo.com", "example.com"},
+		"no address":           {"https://", "://"},
+		"a corner less":        {"latitude=50,", "latitude="},
+		"no number":            {"latitude=50,", "latitude=NaN,"},
+		"between corners":      {"latitude=50,", "latitude=50.2,"},
+		"a level less":         {"wind_speed_700hPa,", ""},
+		"a level far too high": {"height_700hPa", "height_-9000000000000000000hPa"},
+		"no air at the ground": {
+			"temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation,", "",
+		},
 		"another model":          {"ncep_gfs_global", "best_match"},
 		"another start":          {"start_hour=2026-06-20T10:00", "start_hour=2026-06-20T10:30:00"},
 		"the end before":         {"end_hour=2026-06-21", "end_hour=2026-06-19"},
@@ -550,11 +577,13 @@ func TestWindsWhyNot(t *testing.T) {
 		}
 	}
 
-	// Along a parallel a corner is some 19 NM from the next at 50° north.
+	// Along a parallel a corner is some 19 NM from the next at 50° north. The
+	// air at the airfields goes before the wind of the way does.
 	for _, tc := range []struct {
-		east float64
-		far  bool
-	}{{29, false}, {30, true}, {170, true}} {
+		east   float64
+		places int
+		far    bool
+	}{{29, 59, false}, {29.75, 60, false}, {30, 0, true}, {170, 0, true}} {
 		f := northFlight(t, 4500, plainPerf())
 		end := &f.Routes[0].Route.Points[1]
 		end.Lat, end.Lon = 50, 8+tc.east
@@ -563,7 +592,8 @@ func TestWindsWhyNot(t *testing.T) {
 		long.flights = []*flight{f}
 
 		got := askedFor(t, long, 0, nil, now)
-		if (got.Why != nil && *got.Why == WindsFar) != tc.far || (got.URL == nil) != tc.far {
+		if (got.Why != nil && *got.Why == WindsFar) != tc.far || (got.URL == nil) != tc.far ||
+			got.Places != tc.places {
 			t.Errorf("%v° further east: %+v", tc.east, got)
 		}
 	}
@@ -949,12 +979,15 @@ func TestWindsBounds(t *testing.T) {
 			places := placesIn(r, fresh)
 			eachList(tc.name, firstValue(value))(places)
 
-			got, err := r.read(answerJSONOf(t, places))
+			got := &winds{Asked: r, Corners: map[corner][]profile{}, Ground: map[corner]*ground{}}
+
+			err := got.read(answerJSONOf(t, places))
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if all := got[r.Corners[0]]; len(all[0]) != want || len(all[1]) != len(r.Levels) {
+			if all := got.Corners[r.Corners[0]]; len(all[0]) != want ||
+				len(all[1]) != len(r.Levels) {
 				t.Errorf("%s of %v: %d levels, then %d", tc.name, value, len(all[0]), len(all[1]))
 			}
 		}

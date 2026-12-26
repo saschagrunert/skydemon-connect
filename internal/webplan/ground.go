@@ -1,0 +1,232 @@
+package webplan
+
+import (
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+// The air at the ground, which a takeoff and a landing are in: it comes with
+// the winds, see windsrequest.go, and here too null is a value not known.
+
+// What Open-Meteo calls the values at the ground, their units, and what they
+// may be: another one is a fault, and as none.
+const (
+	groundTemp      = "temperature_2m"
+	groundQNH       = "pressure_msl"
+	groundSpeed     = "wind_speed_10m"
+	groundDirection = "wind_direction_10m"
+	groundRain      = "precipitation"
+
+	unitTemp = "°C"
+	unitQNH  = "hPa"
+	unitRain = "mm"
+
+	leastTempC = -90
+	mostTempC  = 60
+	leastQNH   = 850
+	mostQNH    = 1100
+	mostRainMm = 500
+)
+
+const (
+	// lapsePerFt is by how much it is colder a foot higher, in °C.
+	lapsePerFt = 2.0 / 1000
+	// leastRainMm is what makes a runway wet, in an hour, and snowC the
+	// temperature up to which that may be snow.
+	leastRainMm = 0.1
+	snowC       = 1
+)
+
+// groundValues are the values at the ground to ask for.
+func groundValues() []string {
+	return []string{groundTemp, groundQNH, groundSpeed, groundDirection, groundRain}
+}
+
+// ground is the air at the ground of a corner by the hour, a nil list for a
+// value there isn't.
+type ground struct {
+	// HeightM is the height its temperatures are of, in metres, nil for not
+	// known.
+	HeightM *float64
+	// North and East are the wind's, see wind, and Rain is what has fallen in
+	// the hour before, snow by its water.
+	TempC, QNH, North, East, Rain []*float64
+}
+
+// ground is that of f.
+func (f *forecast) ground(hours int) (*ground, error) {
+	out := &ground{}
+	if within(f.Elevation, lowestLevelM, mostLevelM) {
+		out.HeightM = f.Elevation
+	}
+
+	var speed, deg []*float64
+
+	for _, one := range []struct {
+		name, unit  string
+		least, most float64
+		to          *[]*float64
+	}{
+		{groundTemp, unitTemp, leastTempC, mostTempC, &out.TempC},
+		{groundQNH, unitQNH, leastQNH, mostQNH, &out.QNH},
+		{groundSpeed, unitSpeed, 0, mostWindKt, &speed},
+		{groundDirection, unitDirection, 0, position.FullCircle, &deg},
+		{groundRain, unitRain, 0, mostRainMm, &out.Rain},
+	} {
+		list, err := f.values(one.name, one.unit, hours)
+		if err != nil {
+			return nil, err
+		}
+
+		for i := range list {
+			if !within(list[i], one.least, one.most) {
+				list[i] = nil
+			}
+		}
+
+		*one.to = list
+	}
+
+	for i := range min(len(speed), len(deg)) {
+		var north, east *float64
+
+		if speed[i] != nil && deg[i] != nil {
+			blows := windFrom(*deg[i], *speed[i])
+			north, east = &blows.N, &blows.E
+		}
+
+		out.North, out.East = append(out.North, north), append(out.East, east)
+	}
+
+	return out, nil
+}
+
+// airfieldAir is the air at an airfield at a time, nil for each value that
+// isn't known.
+type airfieldAir struct {
+	TempC, HeightM, QNH, Rain *float64
+	Wind                      *distances.Wind
+}
+
+// groundAt is the air at a place of w at a time, nil where w hasn't got it.
+func (w *winds) groundAt(place *flightplan.Point, when time.Time) *airfieldAir {
+	all := w.Ground[cornerAt(place)]
+	if all == nil || when.Before(w.Asked.First) || when.After(w.Asked.Last) {
+		return nil
+	}
+
+	hour, part := w.hour(float64(when.Unix()))
+	out := &airfieldAir{
+		TempC: knownAt(all.TempC, hour, part), HeightM: all.HeightM,
+		QNH: knownAt(all.QNH, hour, part), Rain: nil, Wind: nil,
+	}
+
+	if len(all.Rain) > 0 {
+		out.Rain = all.Rain[hour+1]
+	}
+
+	// Both are known, or none.
+	north, east := knownAt(all.North, hour, part), knownAt(all.East, hour, part)
+	if north != nil {
+		from, kt := wind{N: *north, E: *east}.shown()
+		out.Wind = &distances.Wind{Deg: from, Kt: kt}
+	}
+
+	return out
+}
+
+// knownAt is the value a part of the way from an hour to the next one, nil
+// where one of them that counts isn't known.
+func knownAt(values []*float64, hour int, part float64) *float64 {
+	if len(values) == 0 {
+		return nil
+	}
+
+	from, next := values[hour], values[hour+1]
+
+	switch {
+	case part == 0:
+		return from
+	case part == 1:
+		return next
+	case from == nil || next == nil:
+		return nil
+	}
+
+	return new(*from + part*(*next-*from))
+}
+
+// tempAt is a's temperature at an elevation in feet, as it is where one of
+// the two heights isn't known.
+func (a *airfieldAir) tempAt(elevationFt *int) *float64 {
+	if a.TempC == nil || a.HeightM == nil || elevationFt == nil {
+		return a.TempC
+	}
+
+	return new(*a.TempC + lapsePerFt*(*a.HeightM/position.FeetToMeters-float64(*elevationFt)))
+}
+
+// hint is what falls, at a temperature, "" for nothing or not known.
+func (a *airfieldAir) hint(tempC *float64) string {
+	switch {
+	case a.Rain == nil || *a.Rain < leastRainMm:
+		return ""
+	case tempC != nil && tenth(*tempC) <= snowC:
+		return "Snow is forecast."
+	}
+
+	return "Rain is forecast."
+}
+
+// groundAirs is the air at the airfields of a flight, each when it is there.
+type groundAirs struct{ From, To, Alternate *airfieldAir }
+
+// groundAir is that of s: none in still air, and none for a landing where
+// nobody knows when that is.
+func (s *sums) groundAir() groundAirs {
+	var out groundAirs
+
+	air, way := s.Pick.Air, s.Pick.Route
+	if air == nil {
+		return out
+	}
+
+	out.From = air.Winds.groundAt(way.start(), air.Off)
+
+	// In a wind that is too strong it is about as long as in still air.
+	flown := s.Flown
+	if flown == nil {
+		flown = s.Still
+	}
+
+	if flown == nil {
+		return out
+	}
+
+	lands := air.later(flown.end().Min)
+	out.To = air.Winds.groundAt(way.end(), lands.Off)
+
+	if onward := way.diversion(); onward != nil {
+		if took := s.onwardMin(); took > 0 {
+			out.Alternate = air.Winds.groundAt(onward.end(), lands.later(took).Off)
+		}
+	}
+
+	return out
+}
+
+// onwardMin is how long the way on to the alternate takes, in minutes, by
+// SimBrief for its plan, 0 for not known.
+func (s *sums) onwardMin() float64 {
+	switch plan := s.Pick.Route.File.SimBrief; {
+	case plan != nil:
+		return plan.AlternateTime.Minutes()
+	case s.Onward == nil || s.Onward.Flown.Slow:
+		return 0
+	}
+
+	return s.Onward.Flown.end().Min
+}

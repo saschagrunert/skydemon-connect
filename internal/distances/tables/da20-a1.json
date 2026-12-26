@@ -1,0 +1,40 @@
+{
+  "name": "DA20-A1",
+  "handbook": "DA 20 Flughandbuch DA202-D, 2006",
+  "revision": "amendment 5",
+  "match": {"type": ["DV20", "DA20"], "fuel": "petrol", "maxKg": [700, 730]},
+  "takeoff": {
+    "setting": "flaps T/O, short field",
+    "temps": [0, 10, 20, 30, 40],
+    "more": 4,
+    "grass": 25,
+    "wind": {"kt": [-5, 10, 20], "at": [{"over": 290, "times": [1.14, 0.775, 0.55]}]},
+    "rows": [
+      {"mass": 675, "ft": 0, "roll": [269, 299, 328, 356, 384], "over": [384, 423, 462, 499, 537]},
+      {"mass": 675, "ft": 2000, "roll": [327, 364, 403, 446, 493], "over": [461, 509, 562, 618, 680]},
+      {"mass": 675, "ft": 4000, "roll": [403, 450, 505, 565, 631], "over": [561, 623, 696, 781, 876]},
+      {"mass": 675, "ft": 6000, "roll": [506, 571, 641, 722, 820], "over": [698, 789, 891, null, null]},
+      {"mass": 675, "ft": 8000, "roll": [648, 740, 857, null, null], "over": [903, null, null, null, null]},
+      {"mass": 730, "ft": 0, "roll": [296, 330, 363, 396, 428], "over": [419, 464, 508, 552, 594]},
+      {"mass": 730, "ft": 2000, "roll": [362, 404, 449, 497, 549], "over": [508, 563, 623, 686, 758]},
+      {"mass": 730, "ft": 4000, "roll": [449, 502, 562, 631, 710], "over": [622, 692, 777, 876, null]},
+      {"mass": 730, "ft": 6000, "roll": [564, 638, 722, 818, 931], "over": [779, 887, null, null, null]},
+      {"mass": 730, "ft": 8000, "roll": [731, 839, 975, null, null], "over": [null, null, null, null, null]}
+    ]
+  },
+  "landing": {
+    "setting": "flaps LDG",
+    "grass": 25,
+    "rows": [
+      {"mass": 730, "ft": 0, "roll": [228], "over": [454]},
+      {"mass": 730, "ft": 1000, "roll": [235], "over": [472]},
+      {"mass": 730, "ft": 2000, "roll": [242], "over": [491]},
+      {"mass": 730, "ft": 3000, "roll": [249], "over": [509]},
+      {"mass": 730, "ft": 4000, "roll": [257], "over": [527]},
+      {"mass": 730, "ft": 5000, "roll": [265], "over": [545]}
+    ]
+  },
+  "examples": [
+    {"op": "takeoff", "mass": 675, "ft": 3000, "c": 15, "head": 10, "over": 470}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Cessna 172N",
+  "units": "ft lb",
+  "match": {"type": ["C172"], "fuel": "petrol", "maxKg": [1040, 1050], "word": ["172N", "C172N"]},
+  "check": [
+    "takeoff 2300 lb, 0 ft, 15 C: 805 and 1440 ft",
+    "landing 2300 lb, 0 ft, 15 C: 520 and 1250 ft"
+  ],
+  "takeoff": {
+    "setting": "flaps up, short field",
+    "rows": [
+      {"mass": 2300, "ft": 0, "roll": [805], "over": [1440]}
+    ]
+  },
+  "landing": {
+    "setting": "full flaps, short field, maximum braking",
+    "rows": [
+      {"mass": 2300, "ft": 0, "roll": [520], "over": [1250]}
+    ]
+  },
+  "corrected": [
+    "takeoff 236 and 423 m, landing 159 and 378 m in another copy: the longer of each counts, none is checked"
+  ]
+}

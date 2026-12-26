@@ -1,0 +1,91 @@
+# Takeoff and landing distances
+
+The [EFB app](efb.md) and [the planner in the browser](web.md) work out how
+much of a runway you need for the takeoff and for the landing, over 50 ft,
+and compare it with what is there. It is a guide: your handbook and the AIP
+decide.
+
+## What counts
+
+The figure is the handbook's for the weight, the pressure altitude and the
+temperature. Where the handbook has none for the rest, these general rules
+add to it, in this order:
+
+- **Altitude**: 10 % for each 1,000 ft up to 1,000 ft, 13 % up to 3,000 ft,
+  18 % above.
+- **Temperature**: 1 % for each °C above the standard temperature.
+- **Wind**: half of a headwind, one and a half times a tailwind. Without a
+  figure for it a headwind takes nothing off, and a tailwind adds 10 % for
+  each 2 kt. Above 10 kt from behind, so counted, there is no figure. The
+  DA40 NG's handbook has it counted already.
+- **Grass**: 20 %. Gravel, earth, sand and a surface that isn't known count
+  as grass.
+- **Slope**: 10 % for each 1 % uphill at takeoff or downhill at landing. Above
+  3 % there is no figure. A slope that helps takes nothing off.
+- **Wet**: 20 % on grass, and 15 % for a landing on a paved runway. **Water
+  or slush** 30 %, **wet snow** 50 %, **dry snow** 25 %. For a takeoff on a
+  wet paved runway there is no figure: a dry one counts, and it says so.
+
+The result goes up to the next 10 m. **Advised** is 1.33 times that for a
+takeoff and 1.43 times for a landing.
+
+A takeoff has the whole runway, a landing only what is past a displaced
+threshold. Of several runways it is the one you pick, else SimBrief's, else
+the one the wind favours, else the longest.
+
+Beyond the handbook's last weight, altitude or temperature there is no
+figure. Below its first ones, the first counts. What isn't known is named
+beside the figure, with what counts in its place: no wind, 30 °C, 1013 hPa,
+the maximum weight.
+
+## The handbooks
+
+| Aircraft      | From                               | Flaps at takeoff | Flaps at landing | Added                     |
+| ------------- | ---------------------------------- | ---------------- | ---------------- | ------------------------- |
+| DA40-180, XLT | revision 10                        | T/O              | LDG              | 13 % takeoff, 6 % landing |
+| DA40 D        | revision 5                         | T/O              | LDG              | 1 % landing               |
+| DA40 NG       | an unchecked copy of revision 3    | T/O              | LDG              |                           |
+| DA20-A1       | amendment 5                        | T/O, short field | LDG              | 4 % takeoff               |
+| A36TC         | revision A13                       | up               | 30               | 3 % takeoff, 1 % landing  |
+| Cessna 182T   | revision 3, landing up to 1,338 kg | 20, short field  | full             |                           |
+| Cessna T182T  | an unchecked copy                  | 20, short field  | full             |                           |
+| Cessna 172N   | an unchecked copy of two figures   | up, short field  | full             |                           |
+
+- **An unchecked copy** was copied by others, and nobody compared it with the
+  handbook yet: do so before you trust it, or enter your own.
+- The A36TC and the Cessnas land with the brakes full on, the Cessnas as on a
+  short field.
+- The DA40-180's revision 4 has longer distances than revision 10: hence
+  what is added. For the others that is for reading a chart.
+- The Cessna 182T's landing at 1,000 ft and 0 °C is printed as 1,265 ft,
+  less than at sea level. 1,335 ft counts, also for the T182T.
+- The Cessna 172N's are one figure each, at sea level, the longer of two
+  copies. The rules above count for the rest.
+
+An aircraft is known by its type, fuel and maximum weight in SkyDemon. A
+Cessna, an A36TC and a DA40-180 of up to 1,150 kg also need it in their
+name, e.g. `182T`.
+
+## Your own figures
+
+For any aircraft you can enter your own: the distance over 50 ft at the
+maximum weight, at sea level and 15 °C, without wind, on a dry, level and
+paved runway. Each takes the place of the handbook's, and the general rules
+above count for the rest. A lower weight takes nothing off.
+
+## What isn't counted
+
+Other flaps than the table's, or a takeoff or landing not flown as it says:
+both need more. Without flaps the Cessna 182T's landing is 40 % longer, and
+the DA40 D's takes 916 m instead of 744 m.
+
+Declared distances, such as the LDA: neither MSFS nor OurAirports, whose
+runways the planner has, tells them. OurAirports lacks some displaced
+thresholds, too: the planner then counts the whole runway for the landing.
+A takeoff counts the part before a displaced threshold, though chevrons or
+crosses on it mean that it may not be used for one. Nor does either tell of
+a shorter takeoff run or landing distance the AIP publishes. Check all of
+it in the AIP, which decides.
+
+Obstacles higher than 50 ft, long or soft grass, gusts, and the state of the
+engine, the tyres and the brakes.

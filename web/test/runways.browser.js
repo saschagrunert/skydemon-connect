@@ -1,0 +1,881 @@
+/**
+ * The runways of a flight: what is needed on each and what is left, which one
+ * is taken and what is on it, and the pilot's own distances and runways. How
+ * the figures come about, internal/distances tests.
+ */
+import assert from "node:assert/strict";
+import { browserTest } from "./browsers.js";
+import { faults } from "./measures.js";
+import {
+  CESSNA,
+  PC,
+  PHONE,
+  act,
+  awake,
+  changed,
+  drop,
+  exampleFile,
+  goTo,
+  headline,
+  kept,
+  load,
+  open,
+  row,
+  settled,
+  tap,
+  textOf,
+} from "./pilot.js";
+import { always, windOf } from "./weather.js";
+
+const THERE = "EDKB-EDFE.flightplan";
+const NOW = new Date("2026-06-20T13:42:00Z");
+
+/** Along runway 29 of EDKB, on a day with rain. */
+const wind = windOf(always(290, 10), { precipitation: 0.5 });
+
+/** Changes of the file: its alternate, by default back at EDKB. */
+const alternate =
+  (to = "N504607.54 E0070950.15") =>
+  (text) =>
+    text.replace(
+      "</PrimaryRoute>",
+      `<Alternate To="${to}" ToType="Aerodrome" /></PrimaryRoute>`,
+    );
+
+const lanes = (page) => page.locator(".lane");
+const picture = (page, i) => lanes(page).nth(i).getByRole("img");
+const says = (page, i) => textOf(lanes(page).nth(i));
+const notes = (page) => textOf(page.locator(".notes"));
+const pane = (page) => page.locator(".pane");
+const close = (page) => pane(page).locator("[data-do=close]").click();
+
+/** Opens the example's first flight as a file, maybe changed. */
+async function fly(page, url, ...changes) {
+  await page.clock.setFixedTime(NOW);
+  await page.goto(url);
+  await open(
+    page,
+    changes.length > 0
+      ? await changed(THERE, (text) =>
+          changes.reduce((was, one) => one(was), text),
+        )
+      : await exampleFile(THERE),
+  );
+  await lanes(page).first().waitFor();
+}
+
+/** Counts it in the forecast. */
+async function addWind(page) {
+  await tap(page, "wind");
+  await page.locator('[data-wind="counted"]').waitFor();
+}
+
+/** Gives an airfield a runway of the pilot's own. */
+async function ownRunway(page, role, length, surface, number = "") {
+  await tap(page, "runway-" + role);
+  await tap(page, "own-runway");
+  await page.locator("#own-length").fill(length);
+  await page.locator("#own-name").fill(number);
+  await pane(page).getByText(surface, { exact: true }).click();
+  await tap(page, "keep-runway");
+}
+
+browserTest(
+  "each runway says what is needed on it and what is left, in the air there is",
+  { ...PC, answer: wind },
+  async ({ page, url }) => {
+    await fly(page, url);
+    // What isn't known counts for the worse, which is said once for all.
+    assert.match(
+      await textOf(page.locator(".runways")),
+      /^Takeoff and landing Your own distances Wind not known, none counted\. Temperature not known, 30 °C counted\. Pressure not known, 1013 hPa counted\. Add wind and weather Takeoff EDKB/,
+    );
+    assert.equal(await lanes(page).count(), 2);
+    const still = await picture(page, 0).getAttribute("aria-label");
+
+    await tap(page, "runway-wind");
+    await page.locator('[data-wind="counted"]').waitFor();
+    assert.equal(await page.locator(".assumed").count(), 0);
+    assert.match(
+      await says(page, 0),
+      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m asphalt, level, \d+ kt headwind(, \d+ from the (left|right))?, 15 °C Rain is forecast, a dry runway is counted\. What is on the runway\?$/,
+    );
+    const now = await picture(page, 0).getAttribute("aria-label");
+    const metres = (label) =>
+      Number(/^Needs (\d+)\sm of 800\sm/.exec(label)[1]);
+    assert.ok(metres(now) < metres(still), `${now}, before: ${still}`);
+    assert.match(
+      await says(page, 1),
+      /^Landing EDFE Runway 26 .*1,400 m asphalt/,
+    );
+    // A landing begins at the threshold, which is farther in here.
+    assert.match(
+      await picture(page, 1).getAttribute("aria-label"),
+      /^Needs \d+\sm of 1,160\sm$/,
+    );
+    assert.equal(await picture(page, 1).locator("u").count(), 1);
+    assert.equal(await picture(page, 0).locator("u").count(), 0);
+    assert.match(
+      await textOf(page.locator(".runways > .fine").last()),
+      /^By the DA40 D's handbook, revision 5\. Runways by OurAirports\. A guide: your handbook and the AIP decide\.$/,
+    );
+    assert.equal(await notes(page), "Dry runways are long enough. Runways");
+  },
+);
+
+browserTest(
+  "the runways fit at every width, move nothing above them, and can be read",
+  { ...PC, answer: wind },
+  async ({ page, url }) => {
+    await fly(page, url, alternate());
+    await addWind(page);
+    // One of each: too short, tight, and with room.
+    await ownRunway(page, "from", "400", "Grass");
+    await close(page);
+    await ownRunway(page, "to", "1000", "Paved", "26");
+    await close(page);
+    const boxes = () =>
+      page.evaluate(() => {
+        document.documentElement.scrollTop = 0;
+        // The right column is as high as the page, but what is in it isn't.
+        const all = ".plan > *:not(.side, .runways), .side > *";
+        return [...document.querySelectorAll(all)]
+          .map((one) => one.getBoundingClientRect())
+          .map(({ x, y, width, height }) =>
+            [x, y, width, height].map(Math.round),
+          );
+      });
+    const hide = (hidden) =>
+      page
+        .locator(".runways")
+        .evaluate((one, is) => one.classList.toggle("sr", is), hidden);
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [320, 390, 768, 1180, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        assert.deepEqual(await faults(page), [], `${colorScheme}, ${width} px`);
+        // A phone has fewer words for it.
+        assert.match(
+          await notes(page),
+          width < 720
+            ? /^EDKB \d+ m too short\. EDFE tight\. Runways$/
+            : /^EDKB is \d+ m too short\. EDFE is tight\. Runways$/,
+        );
+        const before = await boxes();
+        await hide(true);
+        assert.deepEqual(await boxes(), before, `${width} px`);
+        await hide(false);
+        // All of them to one scale: the longest strip is the longest runway.
+        const [a, b] = await Promise.all(
+          [0, 1].map((i) => lanes(page).nth(i).locator(".strip").boundingBox()),
+        );
+        assert.ok(
+          Math.abs(a.width / b.width - 400 / 1000) < 0.01,
+          `${width} px`,
+        );
+      }
+    }
+  },
+);
+
+browserTest(
+  "one too short or tight is noted, and the note leads to it",
+  { ...PC, answer: wind },
+  async ({ page, url }) => {
+    await fly(page, url, alternate());
+    await addWind(page);
+    await ownRunway(page, "from", "400", "Grass");
+    await close(page);
+    assert.match(
+      await says(page, 0),
+      /^Takeoff EDKB Your runway \d+ m too short needs \d+ m 400 m yours, grass, slope not known, 15 °C Direction of the runway not known, no wind counted\. Rain/,
+    );
+    assert.match(
+      await picture(page, 0).getAttribute("aria-label"),
+      /^Needs \d+\sm of 400\sm, too short$/,
+    );
+    assert.match(await notes(page), /EDKB is \d+ m too short\. Runways/);
+    // The alternate is the same airfield, so it has it, too.
+    assert.match(await says(page, 2), /^Alternate EDKB Your runway/);
+
+    await ownRunway(page, "from", "600", "Paved", "29");
+    await close(page);
+    assert.match(
+      await says(page, 0),
+      /^Takeoff EDKB Runway 29 \d+ m left \d+ m advised needs \d+ m 600 m yours, paved,/,
+    );
+    assert.match(await notes(page), /EDKB is tight\. Runways/);
+
+    await page.setViewportSize({ width: 390, height: 700 });
+    await tap(page, "to-runways");
+    const heading = page.locator(".runways h2");
+    assert.equal(
+      await heading.evaluate((one) => one === document.activeElement),
+      true,
+    );
+    await page.waitForFunction(() => {
+      const { top } = document
+        .querySelector(".runways")
+        .getBoundingClientRect();
+      return top >= 0 && top < 100;
+    });
+  },
+);
+
+browserTest(
+  "what is said of the runways moves nothing as it changes",
+  { ...PC, answer: windOf(always(290, 10)) },
+  async ({ page, url }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.addInitScript(() => {
+      sessionStorage.clear();
+      localStorage.clear();
+    });
+    const boxes = () =>
+      page
+        .locator(".hero, .notes .strip-line")
+        .evaluateAll((all) =>
+          all
+            .map((one) => one.getBoundingClientRect())
+            .map(({ y }) => Math.round(y + window.scrollY)),
+        );
+    for (const width of [320, 390, 768, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(url);
+      await open(page, await exampleFile(THERE), await exampleFile(CESSNA));
+      await lanes(page).first().waitFor();
+      await page.evaluate(() => {
+        document.documentElement.scrollTop = 0;
+      });
+      // Long enough only with a wind from ahead, on a dry one, and for one of
+      // the two aircraft.
+      await ownRunway(page, "from", "750", "Paved", "29");
+      await close(page);
+      await settled(page);
+      const before = await boxes();
+      const said = [await notes(page)];
+      const isStill = async (what) => {
+        await settled(page);
+        assert.deepEqual(await boxes(), before, `${what}, ${width} px`);
+        said.push(await notes(page));
+      };
+      await addWind(page);
+      await isStill("wind");
+      for (const state of ["Wet snow", "Dry"]) {
+        await tap(page, "runway-from");
+        await pane(page).getByText(state, { exact: true }).click();
+        await close(page);
+        await isStill(state);
+      }
+      await page
+        .locator(".hero")
+        .getByRole("radio", { name: /^Aircraft/ })
+        .dispatchEvent("click");
+      await settled(page);
+      await row(page, "D-EYYY").dispatchEvent("click");
+      await isStill("aircraft");
+      assert.deepEqual(
+        said.map((text) => /tight|enough|No runway/.exec(text)?.[0]),
+        ["tight", "enough", "tight", "enough", "No runway"],
+        `${width} px`,
+      );
+    }
+  },
+);
+
+browserTest(
+  "an own runway has the displaced threshold of the one listed",
+  { ...PC },
+  async ({ page, url }) => {
+    await fly(page, url);
+    const there = async () =>
+      Number(
+        /^Needs \d+\sm of ([\d,]+)\sm/
+          .exec(await picture(page, 1).getAttribute("aria-label"))[1]
+          .replace(",", ""),
+      );
+    assert.equal(await there(), 1160);
+    // Kept as the form has it, and then shorter.
+    await tap(page, "runway-to");
+    await tap(page, "own-runway");
+    assert.equal(await page.locator("#own-length").inputValue(), "1400");
+    assert.equal(await page.locator("#own-name").inputValue(), "26");
+    await tap(page, "keep-runway");
+    assert.match(
+      await textOf(pane(page)),
+      /1,160 of 1,400 m paved, yours .*There is, from the threshold on 1,160 m/,
+    );
+    await close(page);
+    assert.equal(await there(), 1160);
+    assert.equal(await picture(page, 1).locator("u").count(), 1);
+    await ownRunway(page, "to", "1300", "Paved", "26");
+    await close(page);
+    assert.equal(await there(), 1060);
+  },
+);
+
+browserTest(
+  "with rain forecast the pilot can say that a runway is dry",
+  { ...PHONE, answer: wind },
+  async ({ page, url }) => {
+    await fly(page, url);
+    await addWind(page);
+    const asks =
+      /Rain is forecast, a dry runway is counted\. What is on the runway\?/;
+    assert.match(await says(page, 0), asks);
+    await tap(page, "ground-from");
+    const ground = pane(page).getByRole("radiogroup", {
+      name: "What is on it",
+    });
+    assert.equal(await ground.locator(":checked").count(), 0);
+    assert.match(
+      await textOf(pane(page)),
+      /Rain is forecast, a dry runway is counted\./,
+    );
+    await ground.getByText("Dry", { exact: true }).click();
+    assert.equal(await ground.locator(":checked").inputValue(), "dry");
+    assert.doesNotMatch(await textOf(pane(page)), /is counted/);
+    await close(page);
+    assert.doesNotMatch(await says(page, 0), /forecast/);
+    // Of the other one nobody has said it.
+    assert.match(await says(page, 1), asks);
+    await page.reload();
+    await lanes(page).first().waitFor();
+    assert.match(await says(page, 1), asks);
+    assert.doesNotMatch(await says(page, 0), /forecast/);
+  },
+);
+
+browserTest(
+  "why a runway has no figure takes no more lines than one with a figure",
+  { ...PHONE, answer: windOf(always(110, 20)) },
+  async ({ page, url }) => {
+    await fly(page, url);
+    await addWind(page);
+    await tap(page, "runway-from");
+    const rows = pane(page).locator(".strip-of");
+    const reason = rows.locator(".why");
+    assert.equal(await reason.count(), 1);
+    assert.equal(await textOf(reason), "Tailwind beyond the handbook");
+    const { height } = await reason.boundingBox();
+    assert.ok(height < 30, `${height} px`);
+    await page.setViewportSize({ width: 390, height: 1500 });
+    await settled(page);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+  },
+);
+
+browserTest(
+  "a browser without room for the pilot's own says so before the sheet goes",
+  { ...PC },
+  async ({ page, url }) => {
+    // Room for one more there is, but not for all of them.
+    await page.addInitScript(() => {
+      const all = Object.getPrototypeOf(localStorage);
+      const { setItem } = all;
+      all.setItem = function (key, value) {
+        if (
+          this === localStorage &&
+          (globalThis.isFull || /\.(distances|runways)$/.test(key))
+        ) {
+          throw new DOMException("full", "QuotaExceededError");
+        }
+        setItem.call(this, key, value);
+      };
+    });
+    await fly(page, url);
+    const told =
+      /Kept only until you close or reload this page: this browser keeps no more\./;
+    await tap(page, "own");
+    assert.match(await textOf(pane(page)), /Kept in this browser\.$/);
+    await page.locator("#own-takeoff").fill("1100");
+    await tap(page, "keep-own");
+    assert.match(await textOf(pane(page)), told);
+    assert.deepEqual(await faults(page), []);
+    // Heard, it goes, and counts.
+    await tap(page, "keep-own");
+    await pane(page).waitFor({ state: "hidden" });
+    assert.match(await says(page, 0), /too short/);
+
+    await page.reload();
+    await lanes(page).first().waitFor();
+    assert.doesNotMatch(await says(page, 0), /too short/);
+    await tap(page, "runway-to");
+    await tap(page, "own-runway");
+    await tap(page, "keep-runway");
+    assert.match(await textOf(pane(page)), told);
+    await tap(page, "keep-runway");
+    assert.match(await textOf(pane(page)), /It is your own\./);
+    await close(page);
+
+    // Also after a reload the page knows it without a try.
+    await page.reload();
+    await lanes(page).first().waitFor();
+    await page.evaluate(() => {
+      globalThis.isFull = true;
+    });
+    await tap(page, "own");
+    assert.match(await textOf(pane(page)), told);
+    await close(page);
+    await open(page, await exampleFile(CESSNA));
+    await goTo(page, "aircraft");
+    assert.match(
+      await textOf(page.locator(".stored")),
+      /but your distances and runways.* only until you close/,
+    );
+  },
+);
+
+browserTest(
+  "a runway and what is on it are picked, and stay with the airfield",
+  { ...PHONE, answer: wind },
+  async ({ page, url }) => {
+    await fly(page, url, alternate());
+    await addWind(page);
+    await tap(page, "runway-to");
+    const ends = pane(page).getByRole("radiogroup", { name: "Runway" });
+    const names = () => ends.locator(".strip-of > b").allInnerTexts();
+    assert.deepEqual(await names(), ["08", "08R", "26", "26L"]);
+    assert.match(await textOf(pane(page)), /Runway 26\. The wind favours it\./);
+    // To land on is what is past the threshold.
+    assert.match(await textOf(ends), /1,160 of 1,400 m asphalt/);
+    await page.setViewportSize({ width: 390, height: 1500 });
+    await settled(page);
+    assert.deepEqual(await faults(page, { touch: true, root: ".pane" }), []);
+    await page.setViewportSize(PHONE.viewport);
+
+    await ends.locator(".strip-of", { hasText: "26L" }).click();
+    // The row stays where it is under the finger.
+    assert.deepEqual(await names(), ["08", "08R", "26", "26L"]);
+    assert.match(await textOf(pane(page)), /Runway 26L\. You picked it\./);
+    await pane(page).getByText("Wet snow", { exact: true }).click();
+    assert.match(
+      await textOf(pane(page).locator(".tally")),
+      /^Handbook, flaps LDG: .* Grass \+\d+ m Wet snow, .* \+\d+ m .*There is, from the threshold on \d+ m$/,
+    );
+    await close(page);
+    assert.equal(
+      await act(page, "runway-to").evaluate(
+        (one) => one === document.activeElement,
+      ),
+      true,
+    );
+    const picked = /^Landing EDFE Runway 26L .*grass, wet snow,/;
+    assert.match(await says(page, 1), picked);
+    assert.match(
+      await says(page, 0),
+      /^Takeoff EDKB Runway 29 .*asphalt, level/,
+    );
+
+    // It stays with the flight, also with its file opened again.
+    await page.reload();
+    await lanes(page).first().waitFor();
+    assert.match(await says(page, 1), picked);
+    await drop(page, await changed(THERE, (text) => alternate()(text) + " "));
+    await settled(page);
+    assert.match(await says(page, 1), picked);
+
+    await tap(page, "runway-to");
+    await tap(page, "runway-auto");
+    await pane(page).getByText("Dry", { exact: true }).click();
+    await close(page);
+    assert.match(
+      await says(page, 1),
+      /^Landing EDFE Runway 26 .*asphalt, 0\.3/,
+    );
+  },
+);
+
+browserTest(
+  "no pick in the sheet moves what there is to pick, with a figure or without",
+  { ...PHONE, answer: windOf(always(290, 10)) },
+  async ({ page, url }) => {
+    await fly(page, url);
+    await addWind(page);
+    const places = () =>
+      pane(page)
+        .locator(".strip-of, .chip")
+        .evaluateAll((all) =>
+          all.map((one) => Math.round(one.getBoundingClientRect().top)),
+        );
+    const pick = async (words) => {
+      await pane(page)
+        .locator(".strip-of > b, .chip")
+        .getByText(words, { exact: true })
+        .click();
+      await settled(page);
+    };
+    for (const [width, height] of [
+      [360, 640],
+      [390, 844],
+      [430, 932],
+      [820, 1180],
+      [1180, 820],
+      [1440, 900],
+    ]) {
+      const size = `${width} px`;
+      await page.setViewportSize({ width, height });
+      // From one with a figure to one without, which has no sum, and back,
+      // and once more with the one without picked before.
+      for (const names of [
+        ["08", "26", "26L", "08R"],
+        ["26", "08"],
+      ]) {
+        await tap(page, "runway-to");
+        await settled(page);
+        const before = await places();
+        for (const words of [...names, "Wet", "Water or slush", "Dry"]) {
+          await pick(words);
+          assert.deepEqual(await places(), before, `${words}, ${size}`);
+          const { y, height: high } = await pane(page).boundingBox();
+          assert.ok(y >= 0 && y + high <= height + 1, `${words}, ${size}`);
+        }
+        await pick("08");
+        await close(page);
+      }
+      await tap(page, "runway-to");
+      await tap(page, "runway-auto");
+      await close(page);
+    }
+    // One picked with another width has it where that has it.
+    await tap(page, "runway-to");
+    await pick("08");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settled(page);
+    const { y, height } = await pane(page).boundingBox();
+    assert.equal(Math.round(y + height), 844);
+  },
+);
+
+browserTest(
+  "a runway's number has room before what is said of it",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url);
+    await tap(page, "runway-to");
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const gaps = await pane(page)
+        .locator(".strip-of")
+        .evaluateAll((all) =>
+          all.map((one) => {
+            const range = document.createRange();
+            range.selectNodeContents(one.querySelector("b"));
+            const { right } = range.getBoundingClientRect();
+            const { left } = one.querySelector(".made").getBoundingClientRect();
+            return left - right;
+          }),
+        );
+      assert.equal(gaps.length, 4, `${width} px`);
+      assert.ok(Math.min(...gaps) >= 12, `${width} px: ${gaps}`);
+    }
+  },
+);
+
+browserTest(
+  "that wet isn't counted for a takeoff is said where its figure stands",
+  { ...PC, answer: windOf(always(290, 10)) },
+  async ({ page, url }) => {
+    await fly(page, url);
+    await addWind(page);
+    const line = page.locator(".strip-line");
+    const [from, to] = [0, 1].map((nth) => page.locator(".lane").nth(nth));
+    const NOT = /wet not counted for the takeoff: no figure for it/i;
+    const pick = async (role, words) => {
+      await tap(page, `runway-${role}`);
+      await pane(page).getByText(words, { exact: true }).click();
+      await close(page);
+      await settled(page);
+    };
+    assert.match(await textOf(line), /The runways are long enough\./);
+    await pick("from", "Wet");
+    assert.match(await textOf(from), NOT);
+    assert.doesNotMatch(await textOf(to), NOT);
+    assert.match(await textOf(line), /Dry runways are long enough\./);
+    // A landing has a figure for it.
+    await pick("from", "Dry");
+    await pick("to", "Wet");
+    assert.doesNotMatch(await textOf(page.locator(".runways")), NOT);
+    assert.match(await textOf(line), /The runways are long enough\./);
+  },
+);
+
+browserTest(
+  "a later flight counts what it weighs without refuelling, where that is more",
+  PC,
+  async ({ page, url }) => {
+    const little = load("Main Fuel Tank", 30);
+    const back = await changed("EDFE-EDKB.flightplan", little);
+    const runways = page.locator(".runways");
+    const needs = async () =>
+      [...(await textOf(runways)).matchAll(/needs (\d+) m/g)].map(([, need]) =>
+        Number(need),
+      );
+    await fly(page, url);
+    await open(page, back);
+    await page.locator(".both").waitFor();
+    const HEAVIER =
+      /heavier without refuelling, (1,0\d\d) kg at takeoff counted/gi;
+    await page.locator(".leg").nth(0).click();
+    await settled(page);
+    assert.doesNotMatch(await textOf(runways), HEAVIER);
+    await page.locator(".leg").nth(1).click();
+    await settled(page);
+    const said = [...(await textOf(runways)).matchAll(HEAVIER)];
+    // Once, as it is so at both airfields, and the weight the card says.
+    assert.equal(said.length, 1);
+    const card = await textOf(page.locator(".card.kg"));
+    assert.match(
+      card,
+      new RegExp(`Without refuelling after EDKB-EDFE: ${said[0][1]} kg`),
+    );
+    const heavy = await needs();
+    await tap(page, "runway-from");
+    assert.match(await textOf(pane(page)), new RegExp(` ${said[0][1]} kg,`));
+    await close(page);
+    // Alone it is lighter, and needs less.
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto(url);
+    await open(page, back);
+    await page.locator(".runways").waitFor();
+    await settled(page);
+    assert.doesNotMatch(await textOf(runways), HEAVIER);
+    const alone = await needs();
+    assert.equal(alone.length, 2);
+    alone.forEach((need, i) =>
+      assert.ok(need <= heavy[i], `${alone}, ${heavy}`),
+    );
+    assert.notDeepEqual(alone, heavy);
+  },
+);
+
+browserTest(
+  "what is picked for an alternate isn't another route's",
+  { ...PC },
+  async ({ page, url }) => {
+    // The second route has the destination for its alternate.
+    await fly(page, url, alternate());
+    await tap(page, "runway-alternate");
+    await pane(page).getByText("Wet", { exact: true }).click();
+    await close(page);
+    assert.match(await says(page, 2), /^Alternate EDKB .*asphalt, wet/);
+
+    await open(
+      page,
+      await changed(THERE, (text) => alternate("N495736 E0083828")(text)),
+    );
+    await settled(page);
+    assert.match(await says(page, 2), /^Alternate EDFE .*asphalt, 0\.3/);
+  },
+);
+
+browserTest(
+  "the pilot's own distances and runways stay until they are forgotten",
+  { ...PC },
+  async ({ page, url }) => {
+    await fly(page, url);
+    const before = await says(page, 0);
+    await tap(page, "own");
+    assert.match(
+      await textOf(pane(page)),
+      /Distances of D-EXXX .*At 1,150 kg, sea level, 15 °C, no wind, paved, dry and level\..*Kept in this browser\.$/,
+    );
+    const takeoff = page.locator("#own-takeoff");
+    const landing = page.locator("#own-landing");
+    const book = await landing.inputValue();
+    // What can't be is said, and nothing kept.
+    await takeoff.fill("20");
+    await landing.press("Enter");
+    assert.match(await textOf(pane(page)), /50 to 5,000 m, please\./);
+    assert.equal(
+      await takeoff.evaluate((one) => one === document.activeElement),
+      true,
+    );
+    assert.deepEqual((await kept(page)).browser, {});
+    await takeoff.fill("1,100 m");
+    await takeoff.press("Enter");
+    await pane(page).waitFor({ state: "hidden" });
+    assert.match(await says(page, 0), /^Takeoff EDKB .*too short/);
+    assert.match(
+      await textOf(page.locator(".runways")),
+      /Takeoff by your own figures and general rules, landing by the DA40 D's handbook, revision 5\./,
+    );
+    const { browser } = await kept(page);
+    // Only what was changed is the pilot's.
+    assert.deepEqual(JSON.parse(browser["skydemonconnect.planner.distances"]), [
+      {
+        name: "Diamond DA40D",
+        registration: "D-EXXX",
+        takeoffM: 1100,
+        landingM: 0,
+      },
+    ]);
+    await ownRunway(page, "to", "1000", "Not known");
+    await close(page);
+
+    await page.reload();
+    await lanes(page).first().waitFor();
+    assert.match(await says(page, 0), /too short/);
+    assert.match(await says(page, 1), /Your runway .*1,000 m yours, surface/);
+
+    await tap(page, "own");
+    assert.equal(await landing.inputValue(), book);
+    await tap(page, "drop-own");
+    assert.equal(await says(page, 0), before);
+    await tap(page, "runway-to");
+    await tap(page, "own-runway");
+    await tap(page, "drop-runway");
+    await close(page);
+    assert.match(await says(page, 1), /^Landing EDFE Runway 26/);
+    assert.deepEqual((await kept(page)).browser, {});
+
+    await ownRunway(page, "to", "1000", "Paved");
+    await close(page);
+    await goTo(page, "aircraft");
+    assert.match(
+      await textOf(page.locator(".stored")),
+      /your distances and runways/,
+    );
+    await tap(page, "forget-all");
+    await pane(page).getByText("your own distances and runways").waitFor();
+    await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
+    await headline(page).getByText("Plan and compare").waitFor();
+    assert.deepEqual((await kept(page)).browser, {});
+    await fly(page, url);
+    assert.match(await says(page, 1), /^Landing EDFE Runway 26/);
+  },
+);
+
+browserTest(
+  "in the example they are only tried, and an own one stays as it was",
+  { ...PC },
+  async ({ page, url }) => {
+    await fly(page, url);
+    await ownRunway(page, "to", "1000", "Paved");
+    await close(page);
+    const { browser } = await kept(page);
+    const other = await page.context().newPage();
+    await other.goto(url);
+    await awake(other);
+    await tap(other, "example");
+    await lanes(other).first().waitFor();
+    assert.match(await says(other, 1), /^Landing EDFE Runway 26/);
+    await tap(other, "own");
+    assert.match(await textOf(pane(other)), /In the example it counts until/);
+    await other.locator("#own-takeoff").fill("1100");
+    await tap(other, "keep-own");
+    assert.match(await says(other, 0), /too short/);
+    assert.deepEqual((await kept(other)).browser, browser);
+    await other.close();
+  },
+);
+
+browserTest(
+  "an aircraft without figures says so once, and takes the pilot's",
+  { ...PC },
+  async ({ page, url }) => {
+    await page.goto(url);
+    await open(page, await exampleFile(THERE), await exampleFile(CESSNA));
+    await lanes(page).first().waitFor();
+    await page
+      .locator(".hero")
+      .getByRole("radio", { name: /^Aircraft/ })
+      .click({ force: true });
+    await row(page, "D-EYYY").click({ force: true });
+    const said = await textOf(page.locator(".runways"));
+    assert.match(
+      said,
+      /^Takeoff and landing No distances known for a Cessna 172: enter your own\. Enter your own distances Takeoff/,
+    );
+    assert.equal(said.match(/No distances known/g).length, 1);
+    assert.doesNotMatch(said, /needs|left/);
+    assert.equal(
+      await picture(page, 0).getAttribute("aria-label"),
+      "800\u00a0m long",
+    );
+    assert.match(
+      await textOf(page.locator(".limits")),
+      /Not checked: .*runways, terrain, airspace\./,
+    );
+    assert.deepEqual(await faults(page), []);
+
+    await tap(page, "own");
+    await page.locator("#own-takeoff").fill("450");
+    await tap(page, "keep-own");
+    assert.match(await says(page, 0), /needs \d+ m/);
+    // The other one is still to be entered.
+    assert.match(
+      await says(page, 1),
+      /No distances known for a Cessna 172: enter your own\. Enter it/,
+    );
+    await tap(page, "own-to");
+    await page.locator("#own-landing").fill("400");
+    await tap(page, "keep-own");
+    assert.match(await says(page, 1), /needs \d+ m/);
+    assert.match(
+      await textOf(page.locator(".runways")),
+      /ground and air: how much of each isn't known .*By your own figures and general rules\./,
+    );
+    assert.doesNotMatch(await textOf(page.locator(".limits")), /runways/);
+  },
+);
+
+browserTest(
+  "a route that names no aircraft asks for no figures nobody could keep",
+  { ...PHONE },
+  async ({ page, url }) => {
+    await fly(page, url, (text) =>
+      text.replace(/<Aircraft [\s\S]*?<\/Aircraft>/, ""),
+    );
+    const said = await textOf(page.locator(".runways"));
+    assert.match(
+      said,
+      /^Takeoff and landing No distances known: nothing here names the aircraft\. Takeoff/,
+    );
+    assert.doesNotMatch(said, /\bown\b|[Ee]nter/);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+  },
+);
+
+browserTest(
+  "an airfield without a runway says so, and with a code it can get one",
+  { ...PHONE },
+  async ({ page, url }) => {
+    await page.route("**/airports.txt", async (request) => {
+      const text = await (await request.fetch()).text();
+      // Its places are by their latitude.
+      const body = text.replace(
+        "A\tEDKB",
+        "A\tEDXX\tNowhere\t50.000\t7.933\t500\n$&",
+      );
+      await request.fulfill({ body });
+    });
+    // Near none.
+    await fly(page, url, alternate("N510000.00 E0060000.00"));
+    assert.match(await says(page, 2), /No runway known here\.$/);
+    assert.equal(await act(page, "runway-alternate").count(), 0);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+
+    await fly(page, url, alternate("N500000.00 E0075558.80"));
+    assert.match(
+      await says(page, 2),
+      /^Alternate EDXX Set runway No runway known here\. Set its length to see what is left\.$/,
+    );
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    // There is nothing to pick from yet, so the form is there at once.
+    await tap(page, "runway-alternate");
+    await page.locator("#own-length").fill("640");
+    await tap(page, "keep-runway");
+    assert.match(
+      await textOf(pane(page)),
+      /^.*Runway at EDXX Your runway\. It is your own\./,
+    );
+    await close(page);
+    assert.match(
+      await says(page, 2),
+      /^Alternate EDXX Your runway .* 640 m yours, surface not known, as grass/,
+    );
+  },
+);
