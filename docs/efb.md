@@ -53,8 +53,9 @@ there, the two routes of a round trip to pick, 1 EDKB-EDFE and 2
 EDFE-EDKB, below them Send to avionics in blue, File on
 VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with Load
 fuel and payload; the takeoff at EDKB, the landing at EDFE and at the
-alternate, each with its runway drawn, what is needed of it and what is
-left; and Another plan with Import latest SimBrief plan">
+alternate, each with its runway drawn to scale, the climb or descent over
+50 ft above it, what is needed of it and what is left; and Another plan with
+Import latest SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
@@ -63,7 +64,8 @@ steer, the trip from the side with the aircraft on it, Descend in 11 NM,
 5:50 min, and the destination, its time and the fuel left there, below it
 the alternate, alike; the ground speed, the wind, below it an arrow up with 7
 and one to the left with 12 kt, fuel and flow; the landing at both, each with
-its runway drawn, what is needed of it and what is left; the FIS there,
+its runway drawn to scale, the descent from 50 ft above it, what is needed of
+it and what is left; the FIS there,
 123.525 Langen Information, as a button; the pilot log with the 3 points
 passed in one row, the last at 15:01Z, and the ETAs and fuel left ahead,
 and below the destination, tapped, its AFIS and ATIS as buttons and COM1
@@ -144,8 +146,8 @@ connected, if you flew with it here the last time.
 alt="The page Plan with four lines tapped: below the route's line the
 cruise, climb and descent planned with; below the fuel and payload each
 load with the station it goes onto, and the endurance; below the takeoff
-the runways to pick, what lies on them, from dry to snow, less of it, and
-how the 620 m needed come about; and your own distances with their buttons">
+what the colours of its drawing are, the runways to pick, what lies on them,
+from dry to snow, less of it, and how the 620 m needed come about; and your own distances with their buttons">
 
 The route's line, **Tanks and seats**, the takeoff and **Your own
 distances** tapped.
@@ -660,8 +662,9 @@ alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out: the
 status line in amber, Before takeoff: the aircraft holds 80.0 L of fuel,
 SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt, the wind,
 below it an arrow down with 11 and one to the right with 8 kt, and fuel; the
-takeoff on the wet runway 29 of 800 m with 250 m left out, tight, 70 m left,
-wet not counted; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
+takeoff on the wet runway 29 of 800 m from an intersection, 250 m left out
+and dark in the drawing, tight, 70 m left, what is advised reaching past the
+runway's end in amber, wet not counted; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
 the block times with the engine start and off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
@@ -679,21 +682,37 @@ a guide: your handbook and the AIP decide. By which figures it counts, and
 what they leave out:
 [Takeoff and landing distances](distances.md).
 
-Each runway is drawn as you take it, from the left: the bright part is on
-the ground, the one beside it in the air, the pale one what is advised
-beyond that. What is past the runway's end is coloured, amber for what is
-advised only (`Tight`), red for what you need. Green is grass, a dashed
-outline a surface MSFS doesn't say.
+Each runway is drawn to scale as you take it, from the left, with your climb
+to 50 ft, or your descent from there, above it: the bright part is on the
+ground, the darker one in the air, the hatched one what is advised beyond
+that. What is past the runway's end, its white bar, is coloured, amber for
+what is advised only (`Tight`), red for what you need. A part darker than the
+runway isn't counted: before a displaced threshold, with arrows, before your
+intersection, or what you left out for a landing. Green is grass or another
+surface that isn't paved, a dashed outline one MSFS doesn't say. Snow and ice,
+also where rain freezes, are grey, without the bars that a paved runway has at
+its threshold. A runway far longer than you need is cut short by a gap. Where
+nobody knows how much of the distance is on the ground, it is one dark part
+below a straight line; the runway stands alone where there is no figure.
+
+<img src="images/efb/runways-936.png" width="420"
+alt="The page Plan with three runways drawn: the takeoff at EDKB on wet grass,
+90 m too short, the climb red past the runway's end and what is advised
+beyond it hatched in amber; the landing at EDFE over a displaced threshold,
+with arrows before it, 50 ft above the threshold, 550 m left; and the
+alternate EDFZ, whose runway of 3,800 m is cut by a gap, 3,240 m left">
+
+A takeoff too short, a displaced threshold and a long runway.
 
 The wind, the temperature and the QNH are MSFS's where you stand, else of
 the field's METAR, else of the nearest station within 30 NM, which is named.
 Rain, snow and hail there count. Where rain freezes there is no figure, until
 you tap what else lies on the runway. The runways are MSFS's.
 
-Tap a field for the rest: another runway, what lies on it, 50 m less at a
-time, e.g. from an intersection, and how the figure comes about. Tap a pick
-again to drop it; the next route or flight, also of the same route, drops
-them all.
+Tap a field for the rest: what the colours are, another runway, what lies on
+it, 50 m less at a time, e.g. from an intersection, and how the figure comes
+about. Tap a pick again to drop it; the next route or flight, also of the same
+route, drops them all.
 
 **Your own distances**, tapped, take the place of the handbook's, for the
 aircraft of this name in SkyDemon. They are kept on this PC. **Use the

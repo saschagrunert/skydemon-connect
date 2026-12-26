@@ -355,9 +355,30 @@
   font-weight: bold;
 }
 
-/* A runway, see runwayHtml, its near end at the left, as wide as the row but
-   where more is needed or advised than there is: what is needed lies on it,
-   and past its end in the colours of a warning. */
+/* A runway drawn, see runwayOf, and what its colours are, in an opened row. */
+.skydemon-connect .sdc-field .sdc-drawing {
+  margin-bottom: 4px;
+}
+.skydemon-connect .sdc-keys {
+  display: flex;
+  flex-wrap: wrap;
+  padding-top: 8px;
+}
+.skydemon-connect .sdc-keys > div {
+  display: flex;
+  align-items: center;
+  margin-right: 24px;
+}
+.skydemon-connect .sdc-key {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+}
+
+/* A runway where the engine draws none, see runwayHtml, its near end at the
+   left, as wide as the row but where more is needed or advised than there is:
+   what is needed lies on it, and past its end in the colours of a warning. */
 .skydemon-connect .sdc-rwy {
   position: relative;
   height: 44px;

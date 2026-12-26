@@ -907,6 +907,7 @@
       }
       this.room = { w, font, scale };
       this.showRoute();
+      this.showFields();
     }
 
     /** Measures again, see measure, while shown. */
@@ -964,7 +965,7 @@
       this.shown("fieldsCard", !!plan);
       this.fieldsIn(
         "fieldRows",
-        plan ? fieldsHtml(plan, [0, 1, 2], this.openField) : "",
+        plan ? fieldsHtml(plan, [0, 1, 2], this.openField, this.room) : "",
       );
       const own = plan ? ownHtml(plan) : "";
       this.fold(
@@ -972,14 +973,14 @@
         own && '<span class="sdc-dim">Your own distances</span>',
         own,
       );
-      const now = f ? fieldsHtml(f, f.now, this.openField) : "";
+      const now = f ? fieldsHtml(f, f.now, this.openField, this.room) : "";
       this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
       this.shown("fieldNow", now !== "");
     }
 
     /**
      * Puts html, of the route's fields, into the part of ref name, with the
-     * widths of its runways, see WIDTH_ATTR.
+     * widths of its runways where the engine draws none, see WIDTH_ATTR.
      */
     fieldsIn(name, html) {
       if (this.written[name] === html) {

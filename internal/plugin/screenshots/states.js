@@ -335,6 +335,32 @@
     without("08", "asphalt, 0.2 % up", 1400, -9, 4, TAILWIND),
   ]);
   const ALTERNATE = sums("wind", [RWY_25R, RWY_25L, ...OTHERS]);
+  // A grass strip too short, a landing over a displaced threshold, and a
+  // runway far longer than needed.
+  const SHORT_STRIP = sums("wind", [
+    needed(
+      without("29", "grass, wet, 0.8 % up", 600, 3, -6, ""),
+      [690, 400, 920],
+      [],
+    ),
+  ]);
+  const DISPLACED = sums("wind", [
+    Object.assign(
+      needed(
+        without("26", "asphalt, 0.2 % down", 1130, 9, -4, ""),
+        [580, 230, 830],
+        [],
+      ),
+      { lengthM: 1400, thresholdM: 270 },
+    ),
+  ]);
+  const LONG = sums("wind", [
+    needed(
+      without("24", "asphalt, level", 3800, 13, -1, ""),
+      [560, 220, 810],
+      [],
+    ),
+  ]);
   const KNOWN = {
     by: BY,
     maxKg: 1111,
@@ -1425,6 +1451,19 @@
             ),
           ),
         });
+      },
+    },
+    // The runways drawn as the other states don't have them.
+    runways: {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, AWAY),
+      setup(app) {
+        offered(app);
+        withFields(
+          app,
+          { from: SHORT_STRIP, to: DISPLACED, alternate: LONG },
+          { 0: { state: "wet", why: "rain" } },
+        );
       },
     },
     // A file of four routes with long names, another than the one handed

@@ -341,19 +341,7 @@
      * @param {Record<string, string>} [more]
      */
     line(points, stroke, width, more) {
-      this.marks.push({
-        tag: "path",
-        at: Object.assign(
-          {
-            d: lineOf(points),
-            stroke,
-            "stroke-width": width,
-            "stroke-linejoin": "round",
-            fill: "none",
-          },
-          more,
-        ),
-      });
+      this.marks.push(lineMark(points, stroke, width, more));
     }
 
     /** The flight's line, points each [NM along, altitude]. */
@@ -385,8 +373,7 @@
      * @param {number} [size]
      */
     text(x, y, words, anchor = "start", size = this.size) {
-      const at = { x, y, "font-size": size, "text-anchor": anchor };
-      this.marks.push({ tag: "text", at, words });
+      this.marks.push(textMark(x, y, words, anchor, size));
     }
 
     /** The ground, the plan, and in flight how the aircraft goes on. */

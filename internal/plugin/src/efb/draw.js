@@ -11,9 +11,12 @@
     dim: "#a0a8b8", // text that matters less
     grey: "#8b95a6", // a line that is over
     ground: "#5b6474",
+    room: "#434a57", // what there is room in, on the card
     card: "#2c2f36", // behind the drawing: a card on the EFB's background
     sky: "#3aa0e0", // what goes on
     magenta: "#f58cf5", // the next point
+    amber: "#ffc040", // something is wrong
+    red: "#ff6060", // and dangerous
   };
   // The smallest text: 10 px in the browser's window.
   const DRAW_TEXT_PX = 20;
@@ -75,6 +78,40 @@
   }
 
   /**
+   * A line along points, each [x, y], of that colour and width, with more
+   * attributes.
+   * @param {number[][]} points
+   * @param {string} stroke
+   * @param {number} width
+   * @param {Record<string, string>} [more]
+   * @returns {Mark}
+   */
+  function lineMark(points, stroke, width, more) {
+    const at = {
+      d: lineOf(points),
+      stroke,
+      "stroke-width": width,
+      "stroke-linejoin": "round",
+      fill: "none",
+    };
+    return { tag: "path", at: Object.assign(at, more) };
+  }
+
+  /**
+   * words of size px at x, by anchor its start, middle or end, on the line y.
+   * @param {number} x
+   * @param {number} y
+   * @param {Words[]} words
+   * @param {string} anchor
+   * @param {number} size
+   * @returns {Mark}
+   */
+  function textMark(x, y, words, anchor, size) {
+    const at = { x, y, "font-size": size, "text-anchor": anchor };
+    return { tag: "text", at, words };
+  }
+
+  /**
    * About how wide text is, of size px: too wide rather than too narrow, as
    * the EFB's font isn't known.
    * @param {string} text
@@ -97,10 +134,9 @@
     return em * size * (bold ? 1.05 : 1);
   }
 
-  /** drawing as HTML. */
-  function drawingHtml(/** @type {Drawing} */ drawing) {
-    const { w, h, scale, label, marks } = drawing;
-    const of = (tag, at, inner) =>
+  /** An element of the name tag, with its attributes at and inner, as HTML. */
+  function drawnHtml(tag, at, inner) {
+    return (
       "<" +
       tag +
       Object.keys(at)
@@ -110,8 +146,31 @@
       inner +
       "</" +
       tag +
-      ">";
-    return of(
+      ">"
+    );
+  }
+
+  /** marks as HTML. */
+  function marksHtml(/** @type {Mark[]} */ marks) {
+    return marks
+      .map(({ tag, at, words = [] }) =>
+        drawnHtml(
+          tag,
+          at,
+          words
+            .map((part) =>
+              drawnHtml("tspan", wordsAt(part), escapeHtml(part[0])),
+            )
+            .join(""),
+        ),
+      )
+      .join("");
+  }
+
+  /** drawing as HTML. */
+  function drawingHtml(/** @type {Drawing} */ drawing) {
+    const { w, h, scale, label, marks } = drawing;
+    return drawnHtml(
       "svg",
       {
         class: "sdc-drawing",
@@ -122,17 +181,7 @@
         role: "img",
         "aria-label": label,
       },
-      marks
-        .map(({ tag, at, words = [] }) =>
-          of(
-            tag,
-            at,
-            words
-              .map((part) => of("tspan", wordsAt(part), escapeHtml(part[0])))
-              .join(""),
-          ),
-        )
-        .join(""),
+      marksHtml(marks),
     );
   }
 

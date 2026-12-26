@@ -6,10 +6,10 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain } = require("./load.js");
-const { app, viewed } = require("./efb-helpers.js");
+const { app, checkDrawing, DRAWS, viewed } = require("./efb-helpers.js");
 
 const scope = app();
-const { drawingHtml, legsOf, redraw, rhumbLine, tripOf, wideAs } = scope;
+const { legsOf, redraw, rhumbLine, tripOf } = scope;
 
 const NM = 1 / rhumbLine({ lat: 50, lon: 8 }, { lat: 51, lon: 8 }).nm;
 const DA40 = {
@@ -220,48 +220,8 @@ const nextOf = ({ marks }) =>
     .map((mark) => mark.at)
     .find((at) => at.cx && [at.fill, at.stroke].includes(MAGENTA));
 
-/** Checks that drawing keeps to its box, and its texts apart. */
-function check(drawing, what) {
-  const html = drawingHtml(drawing);
-  assert.doesNotMatch(html, /NaN|undefined|Infinity|null/, what);
-  assert.doesNotMatch(html, /style=|id=|url\(/, what);
-  assert.ok(html.match(/<[a-z]/g).length <= 70, what + ": " + html);
-  assert.ok(html.length < 5500, what + ": " + html.length);
-  const boxes = [];
-  for (const { tag, at, words = [] } of drawing.marks) {
-    if (tag === "circle") {
-      assert.ok(at.cx - at.r >= 0 && at.cx + at.r <= drawing.w, what);
-      assert.ok(at.cy - at.r >= 0 && at.cy + at.r <= drawing.h, what);
-    } else if (tag === "path" && !at.transform) {
-      for (const pair of at.d.replace("Z", "").slice(1).split("L")) {
-        const [x, y] = pair.split(" ").map(Number);
-        assert.ok(x >= 0 && x <= drawing.w, what + ": " + at.d);
-        assert.ok(y >= 0 && y <= drawing.h, what + ": " + at.d);
-      }
-    } else if (tag === "text") {
-      const size = at["font-size"];
-      assert.ok(size >= 20, what);
-      const wide = words.reduce((sum, [t, , b]) => sum + wideAs(t, size, b), 0);
-      const by = { start: 0, middle: wide / 2, end: wide }[at["text-anchor"]];
-      boxes.push([
-        at.x - by,
-        at.x - by + wide,
-        at.y - size * 0.75,
-        at.y,
-        words,
-      ]);
-    }
-  }
-  boxes.forEach((a, i) => {
-    assert.ok(a[0] >= -1.1 && a[1] <= drawing.w + 1.1, what + ": " + a);
-    assert.ok(a[2] >= 0 && a[3] <= drawing.h, what + ": " + a);
-    for (const b of boxes.slice(i + 1)) {
-      const apart =
-        a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2];
-      assert.ok(apart, what + ": " + a + " over " + b);
-    }
-  });
-}
+/** Checks that trip keeps to its box, and its texts apart. */
+const check = (trip, what) => checkDrawing(scope, trip, what);
 
 test("tripOf: planned and all along each flight, all of it in its box, no text over another", () => {
   const over = (nm) => 1000 + 200 * nm;
@@ -452,18 +412,6 @@ test("Tracker: the trip's altitude is the altimeter's, on standard pressure to a
     }
   }
 });
-
-/** Elements as an engine that draws SVG makes them, enough for drawsSvg. */
-const DRAWS = {
-  createElement: () => ({
-    firstChild: {
-      firstChild: {
-        namespaceURI: "http://www.w3.org/2000/svg",
-        getBBox: () => {},
-      },
-    },
-  }),
-};
 
 test("drawsSvg: whether SVG that comes as HTML is drawn", () => {
   const by = (document) => app({}, { document }).drawsSvg();

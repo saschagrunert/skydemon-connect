@@ -820,6 +820,7 @@ test("fields: only what lies past the runway's end is coloured", () => {
   for (const [surface, cls] of [
     ["asphalt", "sdc-strip"],
     ["grass", "sdc-strip sdc-soft"],
+    ["ice", "sdc-strip"],
     ["", "sdc-strip sdc-unknown"],
   ]) {
     assert.ok(
