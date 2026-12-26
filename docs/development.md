@@ -219,7 +219,6 @@ such as `make version` and `make last-release`.
 | `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node 20.11 or newer, or podman alone with `make test-js NODE='$(NODE_IN_IMAGE)'` |
 | `make test-wasm`         | runs the tests of the planner's Go part as WebAssembly, and asks it what the page asks             | Go and node 20.11 or newer, or podman as for `make test-js`; not on Windows      |
-| `make test-webplan`      | runs the Go tests of the planner's figures alone, a part of `make test-go`                         | as `make test-go`                                                                |
 | `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
 | `make lint`              | runs the pinned golangci-lint, for the host, Windows and WebAssembly                               | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make golangci-lint`     | checks the pinned golangci-lint, and the Go code's formatting                                      | Go, curl and tar (Windows' own tar on Windows)                                   |
@@ -489,9 +488,10 @@ make test-web WEB_TESTS=web/test/draw.browser.js DRAW_SWEEP=full
 of it changed since the version that is published, which the page tells in
 its head. Weekly, on Wednesday, and on demand (`gh workflow run pages`) it
 does so whatever changed, for the newest airports and towns. It doesn't
-wait for `ci`, so it runs `make test-webplan`, `make test-wasm` and
-`make test-web` itself, and publishes only `main`'s newest commit. What it
-asks of the page's address is in `tools/ci/page.sh`:
+wait for `ci`, which tested the page in the pull request and does again on
+`main`: it only tries that the page starts and opens files, and publishes
+only `main`'s newest commit. What it asks of the page's address is in
+`tools/ci/page.sh`:
 
 - `keep` puts the folder of the version published so far beside the new
   one, each file checked by its `SHA256SUMS`, as Pages serves only what was

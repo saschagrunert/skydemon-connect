@@ -574,14 +574,6 @@ test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in 
 	$(if $(WASM_JS_TESTS),,$(error no JavaScript tests found in cmd/web/jstest))
 	$(NODE) $(RUN_JS_TESTS) $(WASM_JS_TESTS)
 
-# What works out the figures of the planner's page: its Go part and the
-# packages of the module it uses, as test-go tests them among all others.
-# For pages.yml, which publishes the page without waiting for ci.
-.PHONY: test-webplan
-test-webplan: ## Run the Go tests of the planner's figures alone, a part of test-go
-	$(GO) test $(RACE) -count=1 -shuffle=on -timeout 5m \
-		$$($(GO) list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/webplan/...)
-
 # The planner's page as it is published, in the Chromium and the WebKit of
 # Playwright's image, see web/test/browsers.js, after the tests of its
 # scripts in that image's node, *.test.js there.
