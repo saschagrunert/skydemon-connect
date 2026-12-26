@@ -752,8 +752,8 @@
    * are dimmed only while there is a way ahead: over, the whole log is to
    * read. The headings name a time to go and an estimate only while a row
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
-   * avionics' flight plan, see logOf, it has a line above the approach's
-   * points, the points' marks, and both totals.
+   * avionics' flight plan, see logOf, it has a line each above the points of
+   * the SID, the STAR and the approach, the points' marks, and both totals.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -856,9 +856,16 @@
       const mark = (d.marks || [])[i] || "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
-      // Also with its first points folded.
+      // Also with its first points folded, but not with all.
+      for (const p of d.loaded || []) {
+        if (i === p.at && (unfolded || p.end >= passed)) {
+          rows += procedureRow(
+            procedureParts(p.kind, p.name, loadedWay(p), p.runway),
+          );
+        }
+      }
       if (d.approach && i === d.approach.at) {
-        rows += approachHtml(d.approach.name);
+        rows += procedureRow([namedHtml("Approach", d.approach.name)]);
       }
       rows += row(
         i,
@@ -932,16 +939,55 @@
   }
 
   /**
-   * The row of the pilot log above the points of the approach called name,
-   * "" for one the avionics don't name.
-   * @param {string} name
+   * The row of the pilot log above the points of a SID, a STAR or an
+   * approach, by its parts, see listHtml.
    */
-  function approachHtml(name) {
+  function procedureRow(parts) {
     return (
-      '<tr class="sdc-approach"><td colspan="6">Approach' +
-      (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "") +
+      '<tr class="sdc-approach"><td colspan="6">' +
+      listHtml(parts) +
       "</td></tr>"
     );
+  }
+
+  /**
+   * A procedure's kind, e.g. Approach, and its name, "" for one the avionics
+   * don't name, as HTML.
+   */
+  function namedHtml(kind, name) {
+    return (
+      kind +
+      (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "")
+    );
+  }
+
+  /**
+   * What the page says of a SID or a STAR, by kind, as listHtml's parts, the
+   * same of SimBrief's plan and of the avionics: its name, its way, between
+   * the points it starts, via, and ends at, to, and its runway, those known.
+   * @param {string} kind
+   * @param {string} name
+   * @param {{ via?: string, to?: string }} way
+   * @param {string} [runway]
+   */
+  function procedureParts(kind, name, { via, to }, runway) {
+    // Not broken between the points on a narrow page, but before them.
+    const way = [via && "via " + via, to && "to " + to]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/ /g, NBSP);
+    return [namedHtml(kind, name) + (way ? " " + escapeHtml(way) : "")].concat(
+      runway ? "runway " + escapeHtml(runway) : [],
+    );
+  }
+
+  /**
+   * The way of p, loaded in the avionics, see procedureParts: they tell where
+   * a SID ends, and where a STAR begins, by which the pilot picks either.
+   * @param {LoadedProcedure} p
+   */
+  function loadedWay(p) {
+    return p.kind === "SID" ? { to: p.fix } : { via: p.fix };
   }
 
   /**

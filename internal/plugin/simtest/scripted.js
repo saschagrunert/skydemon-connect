@@ -111,6 +111,7 @@ function served(route, savedAt) {
     fuelUnit: "L",
     fuelUnitAssumed: route.fuelUnitAssumed,
     fuelShown: "L",
+    procedures: route.procedures,
   };
 }
 
@@ -252,6 +253,7 @@ class Scripted {
         plan: Number(query.get("setupPlan")),
         state: query.get("setupState") || "",
         flown: query.get("plan") || "",
+        procedures: query.get("procedures") || "",
         routeOf: query.get("routeOf") || "",
         routeState: query.get("routeState") || "",
         routeText: query.get("routeText") || "",
@@ -281,6 +283,9 @@ class Scripted {
         }
         if (this.plugin.flown) {
           more.avionicsPlan = this.plugin.flown;
+        }
+        if (this.plugin.procedures) {
+          more.avionicsProcedures = this.plugin.procedures;
         }
       }
     }

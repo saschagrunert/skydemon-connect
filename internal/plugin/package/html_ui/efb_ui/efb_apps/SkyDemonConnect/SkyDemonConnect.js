@@ -700,7 +700,7 @@
   const PLUGIN_HOLD_MS = 11000;
   // The pilot log goes on by the avionics' flight plan this long without the
   // route plugin or SkyDemonConnect heard, two of their RETRY_MS: see
-  // Sender.planText.
+  // Sender.planHeard.
   const PLAN_HOLD_MS = 60000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
@@ -1301,6 +1301,7 @@
       setupPlan: countOf(from.cockpitSetupPlan),
       setupState: textOf(from.cockpitSetupState),
       avionicsPlan: textOf(from.avionicsPlan),
+      procedures: textOf(from.avionicsProcedures),
       notices: noticesOf(from.notices),
       simFlight: simFlightOf(from.simFlight),
       weather: countOf(from.gdl90Weather),
@@ -3453,6 +3454,7 @@
     "cockpitSetupPlan",
     "cockpitSetupState",
     "avionicsPlan",
+    "avionicsProcedures",
     "routeState",
     "routeText",
     "routeChosen",
@@ -14918,6 +14920,44 @@
     };
   }
 
+  // Of the SID or the STAR in proceduresOf's text: the numbers of its first
+  // and its last point, its name, its fix and its runway.
+  const PROCEDURE = /^(\d+)_(\d+)_([^_]*)_(\w*)_(\w*)$/;
+
+  /**
+   * A SID or a STAR loaded in the avionics, by kind, "SID" or "STAR": its
+   * points in their flight plan, from at to end, or of one without any of its
+   * own the next after it, its name, the fix a SID ends at or a STAR begins
+   * at, and its runway, each "" where they don't tell it.
+   * @typedef {{ kind: string, at: number, end: number, name: string, fix: string, runway: string }} LoadedProcedure
+   */
+
+  /**
+   * The SID and the STAR the avionics have, as the route plugin tells them,
+   * see proceduresText there, with the ID of the route it loaded: none for
+   * "", as from an older one, or anything odd.
+   * @param {string} text
+   * @returns {{ route: string, loaded: LoadedProcedure[] }}
+   */
+  function proceduresOf(text) {
+    const [route, ...parts] = text.split("~");
+    const loaded = [];
+    ["SID", "STAR"].forEach((kind, i) => {
+      const m = PROCEDURE.exec(parts[i] || "");
+      if (m && Number(m[1]) > 0) {
+        loaded.push({
+          kind,
+          at: Number(m[1]),
+          end: Number(m[2]),
+          name: m[3],
+          fix: m[4],
+          runway: m[5],
+        });
+      }
+    });
+    return { route, loaded };
+  }
+
   /**
    * The pilot log of plan, the avionics' flight plan, whose route is d's, as
    * the page shows it, null where it has points d's route doesn't. The
@@ -14928,12 +14968,14 @@
    * has the destination an altitude behind an approach's points: the cruise's
    * isn't flown there.
    * Its route has an ID of its own, which changes with the points alone: the
-   * rows opened stay open as the next leg begins.
+   * rows opened stay open as the next leg begins. loaded are the SID and the
+   * STAR in the flight plan.
    * @param {RouteDetails} d
    * @param {AvionicsFlown} plan
+   * @param {LoadedProcedure[]} loaded
    * @returns {RouteDetails | null}
    */
-  function logOf(d, plan) {
+  function logOf(d, plan, loaded) {
     const pts = d.route.points;
     if (plan.points.some((p) => p.index !== null && p.index >= pts.length)) {
       return null;
@@ -15016,6 +15058,7 @@
       left,
       marks: plan.points.map((p) => p.mark),
       approach: plan.approach,
+      loaded,
       planned: same ? null : { nm, sec, fuel },
     };
   }
@@ -15039,8 +15082,8 @@
    */
   class PlanLog {
     constructor() {
-      // made is the last log made, { d, told, name, log }, read the last
-      // text read, { text, plan }.
+      // made is the last log made, { d, told, name, log }, name those of its
+      // approach, SID and STAR, read the last text read, { text, plan }.
       /** @type {{ d: RouteDetails | null, told: string, name: string, log: RouteDetails | null }} */
       this.made = { d: null, told: "", name: "", log: null };
       /** @type {{ text: string, plan: AvionicsFlown | null }} */
@@ -15089,7 +15132,7 @@
 
     /**
      * The pilot log for d, the details of the route tracker follows, with
-     * text the route plugin's, null for SkyDemon's: also once the aircraft
+     * text the route plugin's and procedures its SID and STAR, null for SkyDemon's: also once the aircraft
      * flew over a point off the route it had a Direct-To to, which the
      * avionics stay with, until they fly to something else. Once landed at
      * its end it stays as it was, whatever the avionics do then. zulu, ac,
@@ -15099,9 +15142,10 @@
      * @param {string} text
      * @param {Tracker} tracker
      * @param {{ zulu: number, onGround: boolean, ac: { lat: number, lon: number } | null, set: number }} now
+     * @param {string} [procedures]
      * @returns {FlownLog | null}
      */
-    look(d, text, tracker, now) {
+    look(d, text, tracker, now, procedures = "") {
       if (this.routeId !== d.route.id || tracker.holding) {
         this.restart(d.route.id);
       }
@@ -15129,7 +15173,10 @@
         this.read = { text, plan: planOf(text) };
       }
       const plan = this.read.plan;
-      const log = plan && plan.route === d.route.id ? this.log(d, plan) : null;
+      const log =
+        plan && plan.route === d.route.id
+          ? this.log(d, plan, procedures)
+          : null;
       if (now.ac && !now.onGround) {
         const end = (log || d).route.points.slice(-1)[0];
         this.farOut = this.farOut || rhumbLine(now.ac, end).nm > OFF_ROUTE_NM;
@@ -15165,12 +15212,18 @@
       return this.shown;
     }
 
-    /** The log of plan for d, the same while both are. */
-    log(d, plan) {
-      const name = plan.approach ? plan.approach.name : "";
+    /** The log of plan for d, with procedures, the same while all are. */
+    log(d, plan, procedures) {
+      const name = (plan.approach ? plan.approach.name : "") + "~" + procedures;
       const { made } = this;
       if (made.d !== d || made.told !== plan.told || made.name !== name) {
-        this.made = { d, told: plan.told, name, log: logOf(d, plan) };
+        const of = proceduresOf(procedures);
+        this.made = {
+          d,
+          told: plan.told,
+          name,
+          log: logOf(d, plan, of.route === plan.route ? of.loaded : []),
+        };
       }
       return this.made.log;
     }
@@ -22303,9 +22356,10 @@
    * safeLoadPlan. The pilot log by the avionics' flight plan, see logOf, is
    * one too, with left, the fuel SkyDemon planned to be left at each point,
    * null for none, marks, each point's mark, see MARK_TEXTS, "" without,
-   * approach, where the approach begins, null without one, and planned, the
-   * totals of the route, null where the points are still the route's.
-   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
+   * approach, where the approach begins, null without one, loaded, the SID
+   * and the STAR, see LoadedProcedure, and planned, the totals of the route,
+   * null where the points are still the route's.
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, loaded?: LoadedProcedure[], planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
    */
 
   /**
@@ -22457,11 +22511,14 @@
       this.live = emptySubject();
       // log is the pilot log by the avionics' flight plan, null while that
       // is the route as loaded, see PlanLog; planTold what the route plugin
-      // told of it last, and when it was last heard.
+      // told of it last, and when it was last heard, and procedures its SID
+      // and STAR, as text, see proceduresOf, "" for neither: for the page Plan
+      // too, which shows them beside those SimBrief planned.
       /** @type {Subject<RouteDetails | null>} */
       this.log = emptySubject();
       this.planLog = new PlanLog();
-      this.planTold = { text: "", at: 0 };
+      this.planTold = { text: "", procedures: "", at: 0 };
+      this.procedures = sdk.Subject.create("");
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
@@ -22850,14 +22907,15 @@
     }
 
     /**
-     * What the route plugin told of the avionics' flight plan, "" for the
-     * route as loaded: the last still for PLAN_HOLD_MS while neither it nor
-     * SkyDemonConnect is heard, e.g. as one of them starts again.
+     * What the route plugin told of the avionics' flight plan, text "" for
+     * the route as loaded, and of its SID and STAR: the last still for
+     * PLAN_HOLD_MS while neither it nor SkyDemonConnect is heard, e.g. as one
+     * of them starts again.
      */
-    planText() {
+    planHeard() {
       return Date.now() - this.planTold.at < PLAN_HOLD_MS
-        ? this.planTold.text
-        : "";
+        ? this.planTold
+        : { text: "", procedures: "" };
     }
 
     /**
@@ -22876,6 +22934,7 @@
             this.tracking = false;
             this.live.set(null);
             this.log.set(null);
+            this.procedures.set("");
           }
         } else {
           if (!this.tracking) {
@@ -22892,6 +22951,8 @@
           const d =
             this.routeFlown() ||
             (shown && this.shows(shown.route) ? shown : null);
+          const heard = this.planHeard();
+          this.procedures.set(heard.procedures);
           const t = this.tracker.tick(
             d ? d.route : null,
             d && d.legs
@@ -22899,7 +22960,13 @@
               : null,
             d
               ? (now) =>
-                  this.planLog.look(d, this.planText(), this.tracker, now)
+                  this.planLog.look(
+                    d,
+                    heard.text,
+                    this.tracker,
+                    now,
+                    heard.procedures,
+                  )
               : undefined,
             d && d.legs ? d.legs : undefined,
           );
@@ -24832,7 +24899,11 @@
       // plugin loads the routes.
       if (avionics) {
         this.settleUntil = 0;
-        this.planTold = { text: answer.avionicsPlan, at: Date.now() };
+        this.planTold = {
+          text: answer.avionicsPlan,
+          procedures: answer.procedures,
+          at: Date.now(),
+        };
       } else if (this.avionics && !this.settleUntil) {
         this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
       }
@@ -25002,7 +25073,8 @@
       this.tracking = false;
       this.live.set(null);
       this.log.set(null);
-      this.planTold = { text: "", at: 0 };
+      this.procedures.set("");
+      this.planTold = { text: "", procedures: "", at: 0 };
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
       // the next flight's offer takes it anew, and whether it counts.
@@ -29108,8 +29180,8 @@
    * are dimmed only while there is a way ahead: over, the whole log is to
    * read. The headings name a time to go and an estimate only while a row
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
-   * avionics' flight plan, see logOf, it has a line above the approach's
-   * points, the points' marks, and both totals.
+   * avionics' flight plan, see logOf, it has a line each above the points of
+   * the SID, the STAR and the approach, the points' marks, and both totals.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -29212,9 +29284,16 @@
       const mark = (d.marks || [])[i] || "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
-      // Also with its first points folded.
+      // Also with its first points folded, but not with all.
+      for (const p of d.loaded || []) {
+        if (i === p.at && (unfolded || p.end >= passed)) {
+          rows += procedureRow(
+            procedureParts(p.kind, p.name, loadedWay(p), p.runway),
+          );
+        }
+      }
       if (d.approach && i === d.approach.at) {
-        rows += approachHtml(d.approach.name);
+        rows += procedureRow([namedHtml("Approach", d.approach.name)]);
       }
       rows += row(
         i,
@@ -29288,16 +29367,55 @@
   }
 
   /**
-   * The row of the pilot log above the points of the approach called name,
-   * "" for one the avionics don't name.
-   * @param {string} name
+   * The row of the pilot log above the points of a SID, a STAR or an
+   * approach, by its parts, see listHtml.
    */
-  function approachHtml(name) {
+  function procedureRow(parts) {
     return (
-      '<tr class="sdc-approach"><td colspan="6">Approach' +
-      (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "") +
+      '<tr class="sdc-approach"><td colspan="6">' +
+      listHtml(parts) +
       "</td></tr>"
     );
+  }
+
+  /**
+   * A procedure's kind, e.g. Approach, and its name, "" for one the avionics
+   * don't name, as HTML.
+   */
+  function namedHtml(kind, name) {
+    return (
+      kind +
+      (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "")
+    );
+  }
+
+  /**
+   * What the page says of a SID or a STAR, by kind, as listHtml's parts, the
+   * same of SimBrief's plan and of the avionics: its name, its way, between
+   * the points it starts, via, and ends at, to, and its runway, those known.
+   * @param {string} kind
+   * @param {string} name
+   * @param {{ via?: string, to?: string }} way
+   * @param {string} [runway]
+   */
+  function procedureParts(kind, name, { via, to }, runway) {
+    // Not broken between the points on a narrow page, but before them.
+    const way = [via && "via " + via, to && "to " + to]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/ /g, NBSP);
+    return [namedHtml(kind, name) + (way ? " " + escapeHtml(way) : "")].concat(
+      runway ? "runway " + escapeHtml(runway) : [],
+    );
+  }
+
+  /**
+   * The way of p, loaded in the avionics, see procedureParts: they tell where
+   * a SID ends, and where a STAR begins, by which the pilot picks either.
+   * @param {LoadedProcedure} p
+   */
+  function loadedWay(p) {
+    return p.kind === "SID" ? { to: p.fix } : { via: p.fix };
   }
 
   /**
@@ -30166,6 +30284,7 @@
 .skydemon-connect .sdc-huge span { font-size: 0.5em; font-weight: normal; }
 .skydemon-connect .sdc-last { padding-top: 14px; border-top: 1px solid #4a505c; }
 .skydemon-connect .sdc-alternate { color: #a0a8b8; font-size: 0.8571em; }
+.skydemon-connect .sdc-loaded { margin: 2px 0 8px 1em; }
 .skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }
 .skydemon-connect table { border-collapse: collapse; }
 .skydemon-connect td { padding: 4px 24px 4px 0; }
@@ -30637,41 +30756,101 @@
   }
 
   /**
+   * Whether a and b, SimBrief's and the sim's, name one SID or STAR, of any
+   * case, without what is no letter or digit: navigation data has 6 of them
+   * at most, and leaves out the last letter of a longer one's fix, e.g.
+   * COLA1A for COLAX1A. Not with another number, as of another AIRAC cycle.
+   */
+  function sameProcedure(a, b) {
+    const parts = (name) => {
+      const text = String(name)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "");
+      const m = /^([A-Z]{5})(\d[A-Z])$/.exec(text);
+      return { text, short: m ? m[1].slice(0, 4) + m[2] : text };
+    };
+    const [one, other] = [parts(a), parts(b)];
+    return (
+      one.text !== "" &&
+      (one.text === other.text ||
+        one.short === other.text ||
+        one.text === other.short)
+    );
+  }
+
+  /**
+   * What the avionics have loaded, there, beside the SID or the STAR SimBrief
+   * planned, as HTML: that it is the same, and what of that they don't have,
+   * else what it is. In no colour, as ATC may clear another. "" until they
+   * tell its name.
+   * @param {{ name?: string, fix?: string, runway?: string }} planned
+   * @param {LoadedProcedure} there
+   */
+  function loadedHtml(planned, there) {
+    if (!there.name) {
+      return "";
+    }
+    const { fix = "", runway = "" } = planned;
+    const same = (a, b) => a === "" || b === "" || sameName(a, b);
+    // SimBrief's may lack the zero.
+    const digits = (name) => name.replace(/^0/, "");
+    const lacks = [
+      fix && !there.fix ? "transition" : "",
+      runway && !there.runway ? "runway" : "",
+    ].filter(Boolean);
+    const text =
+      sameProcedure(planned.name || "", there.name) &&
+      same(fix, there.fix) &&
+      same(digits(runway), digits(there.runway))
+        ? ["the same" + (lacks.length > 0 ? ", no " + lacks.join(", ") : "")]
+        : procedureParts(
+            there.kind,
+            there.name,
+            loadedWay(there),
+            there.runway,
+          );
+    return (
+      '<div class="sdc-loaded">' +
+      listHtml(["Avionics: " + text[0]].concat(text.slice(1))) +
+      "</div>"
+    );
+  }
+
+  /**
    * The SID and the STAR SimBrief planned for route, which leaves them out,
    * as HTML, "" without any: below the words that they are SimBrief's plan,
    * as ATC may clear others, a line each, its name, the points it starts and
    * ends at, by which the pilot picks its transition in the avionics, and its
    * runway, those known. In place of one of the two that isn't known, its
    * runway alone: not that there is none, as the plan may have it without its
-   * name.
+   * name. Below each what the avionics have, once it is loaded there, see
+   * loadedHtml: had is proceduresOf's.
    * @param {ServerRoute} route
+   * @param {ReturnType<typeof proceduresOf>} had
    */
-  function proceduresHtml(route) {
+  function proceduresHtml(route, had) {
     const p = route.procedures || {};
     if (!p.sid && !p.star) {
       return "";
     }
     const line = (end, kind, name, via, to, runway) => {
-      const parts = [];
-      // Not broken between the points on a narrow page, but before them.
-      const way = [via && "via " + via, to && "to " + to]
-        .filter(Boolean)
-        .join(" ")
-        .replace(/ /g, NBSP);
-      if (name) {
-        parts.push(
-          kind +
-            ' <span class="sdc-name">' +
-            escapeHtml(name) +
-            "</span>" +
-            (way ? " " + escapeHtml(way) : ""),
-        );
-      }
-      if (runway) {
-        parts.push((name ? "" : end + " ") + "runway " + escapeHtml(runway));
-      }
+      const parts = name
+        ? procedureParts(kind, name, { via, to }, runway)
+        : runway
+          ? [end + " runway " + escapeHtml(runway)]
+          : [];
+      const there =
+        had.route === route.id && had.loaded.find((l) => l.kind === kind);
       return parts.length > 0
-        ? '<div class="sdc-alternate">' + listHtml(parts) + "</div>"
+        ? '<div class="sdc-alternate">' +
+            listHtml(parts) +
+            (there
+              ? loadedHtml(
+                  { name, fix: kind === "SID" ? to : via, runway },
+                  there,
+                )
+              : "") +
+            "</div>"
         : "";
     };
     return (
@@ -30686,12 +30865,13 @@
    * The Plan page's route, as HTML: its name, its ends where the name
    * doesn't name them, see namesEnds, and their places, that it was saved
    * over a SimBrief plan, its distance, its time in still air and its
-   * levels, those it has, the SID and the STAR SimBrief planned, see
-   * proceduresHtml, its alternate, with the fuel planned to be left there,
-   * and where MSFS has no airfield for it.
+   * levels, those it has, the SID and the STAR SimBrief planned, with those
+   * the avionics have, had, see proceduresHtml, its alternate, with the fuel
+   * planned to be left there, and where MSFS has no airfield for it.
    * @param {RouteDetails} d
+   * @param {ReturnType<typeof proceduresOf>} [had]
    */
-  function planHtml(d) {
+  function planHtml(d, had = proceduresOf("")) {
     const r = d.route;
     const legs = d.legs.legs;
     const last = legs[legs.length - 1];
@@ -30729,7 +30909,7 @@
         ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
         : "") +
       figuresHtml(figures) +
-      proceduresHtml(r) +
+      proceduresHtml(r, had) +
       (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
@@ -32474,7 +32654,7 @@
         ],
         setup,
       );
-      all([sender.details, sender.noRoute], route);
+      all([sender.details, sender.noRoute, sender.procedures], route);
       all(
         [
           sender.taxiStatus,
@@ -33065,7 +33245,7 @@
       this.html(
         "planHead",
         d
-          ? planHtml(d)
+          ? planHtml(d, proceduresOf(sender.procedures.get()))
           : name
             ? '<div class="sdc-title">' + escapeHtml(name) + "</div>"
             : "No route yet",

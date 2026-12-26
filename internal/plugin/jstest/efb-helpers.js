@@ -86,6 +86,7 @@ function app(values, globals, token) {
       "TankWatch",
       "fisHtml",
       "planHtml",
+      "proceduresOf",
       "aboutHtml",
       "fuelHeadHtml",
       "ownLoadsHtml",

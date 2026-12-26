@@ -1,17 +1,17 @@
 # The exact rules
 
-For the curious and support, in the words of
-[the words table](#words-used-on-this-page). The
+For the curious and support, in
+[these words](#words-used-on-this-page). The
 [message list](troubleshooting.md#the-message-list) explains each text.
 
-- [Thresholds](#thresholds), [words used on this page](#words-used-on-this-page)
+- [Thresholds](#thresholds), [words](#words-used-on-this-page)
 - Flight and routes: [which route counts](#which-route-counts),
   [several landings](#routes-with-several-landings),
   [loading and sending](#loading-and-sending), [altitudes](#altitudes)
 - Avionics: [the avionics](#the-avionics),
-  [the TDS GTNXi's files](#the-tds-gtnxis-files)
+  [TDS GTNXi's files](#the-tds-gtnxis-files)
 - EFB page: [the page](#the-efb-apps-page),
-  [the pilot log](#the-pilot-log), [block times](#the-block-times),
+  [pilot log](#the-pilot-log), [block times](#the-block-times),
   [flight summed up](#the-flight-summed-up),
   [fuel and payload](#fuel-and-payload), [before takeoff](#before-takeoff),
   [Create SkyDemon aircraft](#create-skydemon-aircraft)
@@ -27,15 +27,15 @@ For the curious and support, in the words of
   [VATSIM](#vatsims-form),
   [MSFS's flight plans](#msfss-flight-plans)
 - Names: [in order](#names-of-the-routes-points),
-  [matched to the sim's](#points-matched-to-the-sims),
+  [matched](#points-matched-to-the-sims),
   [openAIP](#openaips-names), [openAIP's FIS](#openaips-fis-of-an-airport),
   [the sim's](#the-sims-names), [GeoNames](#geonames-towns),
   [user waypoints](#your-user-waypoints-names)
 - Tray and settings: [tray and log](#the-tray-and-the-log),
-  [start with MSFS or Windows](#start-with-msfs-and-windows),
-  [traffic and GDL90](#traffic-and-gdl90),
+  [start](#start-with-msfs-and-windows),
+  [traffic](#traffic-and-gdl90),
   [settings file](#the-settings-file), [updates](#updates),
-  [the log, line by line](#the-log-line-by-line)
+  [log lines](#the-log-line-by-line)
 
 ## Thresholds
 
@@ -548,12 +548,13 @@ How it follows the flight:
    points but the start, the log is the route's. Suspended, they stay at
    a point: once you passed it by rule 5 and flew 0.5 NM on along the
    next leg, or a later one where vectored to it, or 3 NM along any, the
-   log goes on by itself, not from a hold or a procedure turn. It goes
+   log goes on, not from a hold or a procedure turn. It goes
    back once they fly to another point, you are before it again, or turn
    round, unless you came within 2 NM of it since they fly there. One
    they go back to is next for 3 NM, but not the fix of vectors to final
    activated past it, on final. After an approach's points the
-   destination has no altitude.
+   destination has no altitude. A SID, STAR or approach is named above
+   its points until all fold.
 10. The METAR nearest the aircraft and, from where the
     [arrival presets](#arrival-presets) come, the one nearest the
     destination are looked up every minute from the engine start, also
@@ -574,8 +575,8 @@ Guide: [The block times](efb.md#the-block-times).
 2. An aircraft without an engine, e.g. a glider, has no engine start or
    stop nor off blocks; after a turnaround its next flight's times start
    at the takeoff.
-3. When you set the sim's clock, the block times and those of the points
-   passed move with it.
+3. Setting the sim's clock moves the block times and those of the points
+   passed.
 4. A COWS DA40 NG's engine runs by its own RPM. Where MSFS has no fuel
    flow of a COWS DA40, its G1000's counts.
 
@@ -1095,8 +1096,7 @@ The EFB app's import runs 6 times an hour at most.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
    e.g. 0.84 kg/L for diesel, or by mass, plus the aircraft's unusable
    fuel, as SimBrief plans usable fuel: main tanks first, then centre, aux,
-   tip and external ones, then the rest, each to capacity; more is left
-   out.
+   tip, external and the rest, each to capacity; more is left out.
 5. Passengers, `pax_count` of `pax_weight`, sit front first. Where
    SimBrief's empty weight, `oew`, is 50 kg or more above SkyDemon's, it
    holds the crew, and they sit besides the pilot; else the first is the
@@ -1114,7 +1114,9 @@ The EFB app's import runs 6 times an hour at most.
    page **Plan** has the SID and STAR, their ends and `plan_rwy`, on the
    file's first IFR route with the plan's ends, within 1 NM, unless it
    has one of an older plan's own points and none of this one's, or, if
-   this one has none, all and no others.
+   this one has none, all and no others. Below each are the avionics',
+   once loaded, as the same if what both know matches, a fix's fifth
+   letter aside.
 8. A warning comes first, the plan still saved, where SimBrief
    made it over 12 hours ago, unless planned ahead: at most 36 hours ago, off
    blocks at most 36 ahead or 2 past; or where the

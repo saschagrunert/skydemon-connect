@@ -96,6 +96,17 @@ const (
 	MaxPlan   = 3072
 )
 
+// ProceduresParam is the SID and the STAR loaded in the avionics' flight
+// plan, by their names, beside PlanParam, whose points they are above, see
+// AvionicsPlan in avionics-plan.js and route.Told.AvionicsProcedures: apart
+// from it, as an EFB app from before it reads no flight plan with more in it
+// than it knows. It is handed on so too, one longer than MaxProcedures bytes
+// dropped.
+const (
+	ProceduresParam = "procedures"
+	MaxProcedures   = 256
+)
+
 // maxSetupStates is how often what a cockpit set-up does is logged at
 // most within setupLogWindow, the route plugin's and the EFB app's each,
 // as it changes, and so the EFB app's flight, its pilot log's leg, the
@@ -215,10 +226,11 @@ func oneLine(text string) string { return strings.ReplaceAll(text, "\n", " | ") 
 // bytes at most.
 func setupDone(text string) string { return cleanText(text, MaxSetupDone) }
 
-// planText is the avionics' flight plan text, of PlanParam: "" for one too
-// long or of more than a line of clean text, see cleanText.
-func planText(text string) string {
-	if len(text) > MaxPlan || strings.Contains(text, "\n") || cleanText(text, MaxPlan) != text {
+// planText is the avionics' flight plan text, of PlanParam, or that of its
+// SID and STAR, of ProceduresParam: "" for one of more than most bytes or of
+// more than a line of clean text, see cleanText.
+func planText(text string, most int) string {
+	if len(text) > most || strings.Contains(text, "\n") || cleanText(text, most) != text {
 		return ""
 	}
 

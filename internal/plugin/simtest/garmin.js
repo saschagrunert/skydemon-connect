@@ -241,6 +241,8 @@ function avionics(
     flightPlan: () => plan.idents(),
     directTo: plan.directTo,
     loadApproach: plan.loadApproach,
+    // The G3X Touch loads approaches only.
+    loadProcedure: who === "G3000" ? plan.loadProcedure : undefined,
     remove: plan.remove,
     activate: plan.activate,
     suspend: plan.suspend,

@@ -38,10 +38,11 @@ const (
 	readHeaderTimeout = 5 * time.Second
 	// maxHeaderBytes bounds a request's line and headers: the plugins'
 	// are some 50 KB at most, their texts, of MaxSetupDone, MaxFreqs,
-	// MaxNotes, MaxPlan, MaxRouteText, MaxLeg and MaxGPSIdent bytes,
-	// percent-encoded, three bytes each, with room for the sim's headers.
-	// A larger one gets net/http's 431, as not answered, and the plugin
-	// keeps its notes; net/http's 1 MB would only let a program hold more.
+	// MaxNotes, MaxPlan, MaxProcedures, MaxRouteText, MaxLeg and
+	// MaxGPSIdent bytes, percent-encoded, three bytes each, with room for
+	// the sim's headers. A larger one gets net/http's 431, as not answered,
+	// and the plugin keeps its notes; net/http's 1 MB would only let a
+	// program hold more.
 	maxHeaderBytes = 64 << 10
 	// idleTimeout closes a kept-alive connection the plugins left: they
 	// ask every few seconds, and the sim's browser engine keeps few.
@@ -89,12 +90,12 @@ const G1000Header = "Skydemonconnect-G1000"
 // for good, which the EFB app may then send, with why, FailedWhyParam,
 // TooManyParam, the ID of a route of too many points for the avionics,
 // which the EFB app doesn't send, SetupDoneParam, SetupStateParam,
-// PlanParam and RouteStateParam: see fromPlugin. Both carry FreqsParam and
-// NotesParam, for the log: see logFreqs and logNotes, and HoldsParam, the
-// ID of the route they hold, see source.adopt. The EFB app's carry
-// SetupDoneParam too, FlightParam, LegParam, GPSPrevParam and GPSNextParam,
-// for the log: see logEFB; and SeenParam, see Config.Notices. The scripts
-// have them as text: a test checks that they match.
+// PlanParam, ProceduresParam and RouteStateParam: see fromPlugin. Both
+// carry FreqsParam and NotesParam, for the log: see logFreqs and logNotes,
+// and HoldsParam, the ID of the route they hold, see source.adopt. The EFB
+// app's carry SetupDoneParam too, FlightParam, LegParam, GPSPrevParam and
+// GPSNextParam, for the log: see logEFB; and SeenParam, see Config.Notices.
+// The scripts have them as text: a test checks that they match.
 const (
 	RoutePath      = "/route"
 	VATSIMPath     = "/vatsim"
@@ -401,7 +402,8 @@ type Server struct {
 	// load, see SetupPlanParam, and state what it does or has yet to do,
 	// see SetupStateParam, "" while done says all of it; toldRoute is what
 	// it did with its route, see RouteStateParam, and flown the avionics'
-	// flight plan, see PlanParam, "" while that is the route.
+	// flight plan, see PlanParam, "" while that is the route, and
+	// procedures its SID and STAR, see ProceduresParam.
 	avionicsAt time.Time
 	avionics   string
 	failed     string
@@ -411,6 +413,7 @@ type Server struct {
 	state      string
 	toldRoute  routeTold
 	flown      string
+	procedures string
 	// wants is what the pilot tapped for the route plugin, by DoLoad and
 	// DoSetup, until it takes each, see askPlugin and takeWanted.
 	wants map[string]wanted
@@ -430,8 +433,8 @@ type Server struct {
 // with the ID of the route it follows, see route.Route.Follows, and, for
 // the EFB, what the route plugin's cockpit set-up did or does, see
 // route.Told.CockpitSetupDone, CockpitSetupRun, CockpitSetupPlan and
-// CockpitSetupState, and flown, the avionics' flight plan, see
-// route.Told.AvionicsPlan.
+// CockpitSetupState, and flown, the avionics' flight plan, and procedures,
+// its SID and STAR, see route.Told.AvionicsPlan and AvionicsProcedures.
 type shown struct {
 	route *loaded
 	// routes are those of route's file, see formRoutesOf.
@@ -444,6 +447,7 @@ type shown struct {
 	setupPlan  int64
 	setupState string
 	flown      string
+	procedures string
 	// picked is whether the pilot picked route, see PickRoute.
 	picked bool
 	// served is whether current logged the route as served to client, as
@@ -720,7 +724,7 @@ func noWriteTimeout(w http.ResponseWriter) {
 func (g *shown) tell(t *route.Told) {
 	t.CockpitSetupDone, t.CockpitSetupRun = g.setupDone, g.setupRun
 	t.CockpitSetupPlan, t.CockpitSetupState = g.setupPlan, g.setupState
-	t.AvionicsPlan = g.flown
+	t.AvionicsPlan, t.AvionicsProcedures = g.flown, g.procedures
 }
 
 // serve answers r, see ServeHTTP, but one with a body.
@@ -995,12 +999,13 @@ func (s *Server) forPlugin(
 	avionics, failed, set := s.fromPlugin(client, query.Get(PluginParam), loadFailure{
 		id: query.Get(FailedParam), why: lineOf(query.Get(FailedWhyParam), maxFailedWhy),
 		tooMany: query.Get(TooManyParam),
-	}, told{
-		done:  query.Get(SetupDoneParam),
-		run:   setupNumber(query.Get(SetupRunParam)),
-		plan:  setupNumber(query.Get(SetupPlanParam)),
-		state: query.Get(SetupStateParam),
-		flown: planText(query.Get(PlanParam)),
+	}, &told{
+		done:       query.Get(SetupDoneParam),
+		run:        setupNumber(query.Get(SetupRunParam)),
+		plan:       setupNumber(query.Get(SetupPlanParam)),
+		state:      query.Get(SetupStateParam),
+		flown:      planText(query.Get(PlanParam), MaxPlan),
+		procedures: planText(query.Get(ProceduresParam), MaxProcedures),
 		route: routeToldOf(query.Get(RouteOfParam), query.Get(RouteStateParam),
 			query.Get(RouteTextParam), query.Get(RouteChosenParam)),
 	}, origin)
@@ -1020,7 +1025,7 @@ func (s *Server) forPlugin(
 
 		got.setupDone, got.setupRun = set.done, set.run
 		got.setupPlan, got.setupState = set.plan, set.state
-		got.flown = set.flown
+		got.flown, got.procedures = set.flown, set.procedures
 	}
 
 	// Also of a route they failed to load, for which G1000Header isn't
@@ -1140,12 +1145,14 @@ func (s *Server) noRouteYet() string { return cmp.Or(s.firstLookReason(), "none 
 // run, 0 for none, plan, that of what it was to load, or does, state, see
 // SetupDoneParam, SetupRunParam, SetupPlanParam and SetupStateParam, and,
 // as route, what the plugin did with its route, see
-// RouteStateParam, and, as flown, the avionics' flight plan, see PlanParam.
+// RouteStateParam, and, as flown, the avionics' flight plan, see PlanParam,
+// with its procedures, see ProceduresParam.
 type told struct {
 	done, state string
 	run, plan   int64
 	route       routeTold
 	flown       string
+	procedures  string
 }
 
 // loadFailure is what a route plugin tells of a route it couldn't load:
@@ -1180,7 +1187,7 @@ func (s *Server) askedFirst(client string) bool {
 func (s *Server) fromPlugin(
 	client, id string,
 	failed loadFailure,
-	set told,
+	set *told,
 	origin string,
 ) (string, string, told) {
 	if s.askedFirst(client) {
@@ -1197,16 +1204,17 @@ func (s *Server) fromPlugin(
 
 	if name := avionicsName(client); name != "" {
 		s.avionicsAskedLocked(client, name, failed,
-			told{
+			&told{
 				done: setupDone(set.done), run: set.run, plan: set.plan,
 				state: setupDone(set.state), route: set.route, flown: set.flown,
+				procedures: set.procedures,
 			}, now)
 	} else if !s.avionicsAt.IsZero() && now.Sub(s.avionicsAt) < G1000Fresh {
 		avionics = s.avionics
 		failedID = s.failed
 		setTold = told{
 			done: s.done, run: s.setupRun, plan: s.setupPlan, state: s.state, route: s.toldRoute,
-			flown: s.flown,
+			flown: s.flown, procedures: s.procedures,
 		}
 	}
 
@@ -1290,7 +1298,7 @@ func (s *Server) logOtherPlugin(id string) {
 func (s *Server) avionicsAskedLocked(
 	client, name string,
 	failed loadFailure,
-	set told,
+	set *told,
 	now time.Time,
 ) {
 	why := ""
@@ -1339,7 +1347,7 @@ func (s *Server) avionicsAskedLocked(
 	s.failed = failed.id
 	s.done, s.setupRun = set.done, set.run
 	s.setupPlan, s.state = set.plan, set.state
-	s.toldRoute, s.flown = set.route, set.flown
+	s.toldRoute, s.flown, s.procedures = set.route, set.flown, set.procedures
 }
 
 // routeByIDLocked is the route of ID id that a route plugin tells of, by

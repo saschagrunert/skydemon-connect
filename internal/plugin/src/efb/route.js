@@ -10,6 +10,7 @@
     "cockpitSetupPlan",
     "cockpitSetupState",
     "avionicsPlan",
+    "avionicsProcedures",
     "routeState",
     "routeText",
     "routeChosen",

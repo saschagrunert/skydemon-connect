@@ -104,7 +104,8 @@ connected, if you flew with it here the last time.
 - **The route:** its name and places, distance, time in still air with
   climb and descent, and level; of a SimBrief plan, the
   [SID and STAR it has](simbrief.md#the-sid-and-the-star), which the
-  route leaves out; its alternate, how far that is from the
+  route leaves out, and below each what the avionics have, once you loaded
+  one there; its alternate, how far that is from the
   destination and the fuel planned to be left there if you climb again
   and fly on to it, in amber and red as on the page [Flight](#flight).
   The line below them says which route of its file it is, the aircraft
@@ -275,16 +276,29 @@ own start, until you start the engine again.
 
 Change the flight plan in the G1000, the G3000 or the G3X Touch, and the
 pilot log follows it a few seconds later: a point you add, remove or fly
-to with a Direct-To, and an approach's points, below its name. A
-Direct-To to an airport off the route ends the log there. SkyDemon didn't
-plan the new points, so they have estimates only, no altitude, fuel
-planned or frequencies. After an approach's points the destination has no
-altitude either. Below the log are both distances.
+to with a Direct-To, and the points of an approach and, in the G1000 and
+the G3000, of a SID and a STAR, each below a line with its name, e.g.
+`SID LAVAA5 to BBBBB · runway 10R` or
+`STAR HELNS5 via SEA · runway 16L`, to check against your clearance. That
+line goes once the last of its points is folded away. A SID without points
+of its own, on vectors alone, is above the point after it. A Direct-To to
+an airport off the route ends the log there. SkyDemon didn't plan the new
+points, so they have estimates only, no altitude, fuel planned or
+frequencies. After an approach's points the destination has no altitude
+either. Below the log are both distances.
 
 Where the avionics stay at a point you flew past, e.g. the G1000 with
 SUSP on final, the log goes on along the next leg by itself, down to the
 destination, until they fly to another point or you come back for the
 same one.
+
+<img src="images/efb/procedures-936.png" width="420"
+alt="The EFB app's page Flight on the tablet, taxiing to an IFR flight: in the
+pilot log, below the start EDKB, the line SID TESTA1N to TESTA, runway 29,
+then its points TESTU and TESTA; below NOVEM the line STAR TESTO3B via TESTO,
+runway 26, then TESTO and TESTE, and the destination EDFE">
+
+A SID and a STAR loaded before the flight.
 
 <img src="images/efb/approach-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach

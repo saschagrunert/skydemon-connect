@@ -411,41 +411,101 @@
   }
 
   /**
+   * Whether a and b, SimBrief's and the sim's, name one SID or STAR, of any
+   * case, without what is no letter or digit: navigation data has 6 of them
+   * at most, and leaves out the last letter of a longer one's fix, e.g.
+   * COLA1A for COLAX1A. Not with another number, as of another AIRAC cycle.
+   */
+  function sameProcedure(a, b) {
+    const parts = (name) => {
+      const text = String(name)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "");
+      const m = /^([A-Z]{5})(\d[A-Z])$/.exec(text);
+      return { text, short: m ? m[1].slice(0, 4) + m[2] : text };
+    };
+    const [one, other] = [parts(a), parts(b)];
+    return (
+      one.text !== "" &&
+      (one.text === other.text ||
+        one.short === other.text ||
+        one.text === other.short)
+    );
+  }
+
+  /**
+   * What the avionics have loaded, there, beside the SID or the STAR SimBrief
+   * planned, as HTML: that it is the same, and what of that they don't have,
+   * else what it is. In no colour, as ATC may clear another. "" until they
+   * tell its name.
+   * @param {{ name?: string, fix?: string, runway?: string }} planned
+   * @param {LoadedProcedure} there
+   */
+  function loadedHtml(planned, there) {
+    if (!there.name) {
+      return "";
+    }
+    const { fix = "", runway = "" } = planned;
+    const same = (a, b) => a === "" || b === "" || sameName(a, b);
+    // SimBrief's may lack the zero.
+    const digits = (name) => name.replace(/^0/, "");
+    const lacks = [
+      fix && !there.fix ? "transition" : "",
+      runway && !there.runway ? "runway" : "",
+    ].filter(Boolean);
+    const text =
+      sameProcedure(planned.name || "", there.name) &&
+      same(fix, there.fix) &&
+      same(digits(runway), digits(there.runway))
+        ? ["the same" + (lacks.length > 0 ? ", no " + lacks.join(", ") : "")]
+        : procedureParts(
+            there.kind,
+            there.name,
+            loadedWay(there),
+            there.runway,
+          );
+    return (
+      '<div class="sdc-loaded">' +
+      listHtml(["Avionics: " + text[0]].concat(text.slice(1))) +
+      "</div>"
+    );
+  }
+
+  /**
    * The SID and the STAR SimBrief planned for route, which leaves them out,
    * as HTML, "" without any: below the words that they are SimBrief's plan,
    * as ATC may clear others, a line each, its name, the points it starts and
    * ends at, by which the pilot picks its transition in the avionics, and its
    * runway, those known. In place of one of the two that isn't known, its
    * runway alone: not that there is none, as the plan may have it without its
-   * name.
+   * name. Below each what the avionics have, once it is loaded there, see
+   * loadedHtml: had is proceduresOf's.
    * @param {ServerRoute} route
+   * @param {ReturnType<typeof proceduresOf>} had
    */
-  function proceduresHtml(route) {
+  function proceduresHtml(route, had) {
     const p = route.procedures || {};
     if (!p.sid && !p.star) {
       return "";
     }
     const line = (end, kind, name, via, to, runway) => {
-      const parts = [];
-      // Not broken between the points on a narrow page, but before them.
-      const way = [via && "via " + via, to && "to " + to]
-        .filter(Boolean)
-        .join(" ")
-        .replace(/ /g, NBSP);
-      if (name) {
-        parts.push(
-          kind +
-            ' <span class="sdc-name">' +
-            escapeHtml(name) +
-            "</span>" +
-            (way ? " " + escapeHtml(way) : ""),
-        );
-      }
-      if (runway) {
-        parts.push((name ? "" : end + " ") + "runway " + escapeHtml(runway));
-      }
+      const parts = name
+        ? procedureParts(kind, name, { via, to }, runway)
+        : runway
+          ? [end + " runway " + escapeHtml(runway)]
+          : [];
+      const there =
+        had.route === route.id && had.loaded.find((l) => l.kind === kind);
       return parts.length > 0
-        ? '<div class="sdc-alternate">' + listHtml(parts) + "</div>"
+        ? '<div class="sdc-alternate">' +
+            listHtml(parts) +
+            (there
+              ? loadedHtml(
+                  { name, fix: kind === "SID" ? to : via, runway },
+                  there,
+                )
+              : "") +
+            "</div>"
         : "";
     };
     return (
@@ -460,12 +520,13 @@
    * The Plan page's route, as HTML: its name, its ends where the name
    * doesn't name them, see namesEnds, and their places, that it was saved
    * over a SimBrief plan, its distance, its time in still air and its
-   * levels, those it has, the SID and the STAR SimBrief planned, see
-   * proceduresHtml, its alternate, with the fuel planned to be left there,
-   * and where MSFS has no airfield for it.
+   * levels, those it has, the SID and the STAR SimBrief planned, with those
+   * the avionics have, had, see proceduresHtml, its alternate, with the fuel
+   * planned to be left there, and where MSFS has no airfield for it.
    * @param {RouteDetails} d
+   * @param {ReturnType<typeof proceduresOf>} [had]
    */
-  function planHtml(d) {
+  function planHtml(d, had = proceduresOf("")) {
     const r = d.route;
     const legs = d.legs.legs;
     const last = legs[legs.length - 1];
@@ -503,7 +564,7 @@
         ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
         : "") +
       figuresHtml(figures) +
-      proceduresHtml(r) +
+      proceduresHtml(r, had) +
       (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"

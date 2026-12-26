@@ -25,7 +25,15 @@ function app(values) {
       },
       EFB_API: { use: () => {} },
     },
-    ["Tracker", "PlanLog", "legsOf", "routeHtml", "nextHtml", "planOf"],
+    [
+      "Tracker",
+      "PlanLog",
+      "legsOf",
+      "routeHtml",
+      "nextHtml",
+      "planOf",
+      "proceduresOf",
+    ],
   );
 }
 
@@ -57,8 +65,8 @@ const textOf = (html) =>
 /**
  * A flight of points, SkyDemon's route r1, in the air at EDAA at 100 kt with
  * 30 gallons, burning 8 an hour, with a wind from the west: at(lat, lon)
- * moves the aircraft there, a second later, plan(text) is what the plugin
- * tells from then on, both returning the tracker's tick, and land() lands
+ * moves the aircraft there, a second later, plan(text, procedures) is what
+ * the plugin tells from then on, both returning the tracker's tick, and land() lands
  * there. page() is the pilot log's rows, next() the card Next. performance
  * is more of the route's, and fields the elevations of its ends, see legsOf.
  */
@@ -117,22 +125,22 @@ function flight(points = NORTH, { fuel = 30, performance, fields } = {}) {
   };
   const tracker = new E.Tracker((n) => (n in values ? values[n] : 0));
   const log = new E.PlanLog();
-  const f = { E, d, values, tracker, text: "", t: null };
+  const f = { E, d, values, tracker, text: "", procedures: "", t: null };
   const tick = () => {
     values["E:ZULU TIME"]++;
     values["E:SIMULATION TIME"]++;
     f.t = tracker.tick(
       f.d.route,
       names,
-      (now) => log.look(f.d, f.text, tracker, now),
+      (now) => log.look(f.d, f.text, tracker, now, f.procedures),
       fields,
     );
     return f.t;
   };
   Object.assign(f, {
     tick,
-    plan: (text) => {
-      f.text = text;
+    plan: (text, procedures = "") => {
+      Object.assign(f, { text, procedures });
       return tick();
     },
     at: (lat, lon = 10) => {
@@ -322,6 +330,81 @@ test("its line stays above the points still shown once its first is passed", () 
   assert.match(folded[3], /OSPAK/);
   const whole = textOf(f.E.routeHtml(f.t.log, f.t.live, null, null, true));
   assert.match(whole, /BRAVO.*\n Approach ILS 36 \| *\n TAGIL/);
+});
+
+test("proceduresOf reads the SID and the STAR the route plugin tells, and nothing odd", () => {
+  const { proceduresOf } = app({});
+  const read = (text) => plain(proceduresOf(text));
+  const sid = {
+    kind: "SID",
+    at: 1,
+    end: 2,
+    name: "LAVAA5",
+    fix: "BBBBB",
+    runway: "10R",
+  };
+  const star = { kind: "STAR", at: 4, end: 4, name: "", fix: "", runway: "" };
+  assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~4_4___"), {
+    route: "r1",
+    loaded: [sid, star],
+  });
+  assert.deepEqual(read("r1~~4_4___").loaded, [star]);
+  assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~").loaded, [sid]);
+  for (const odd of [
+    "",
+    "r1",
+    "r1~~",
+    "r1~0_2_LAVAA5_BBBBB_10R~",
+    "r1~1_2_LAVAA5_BBBBB~x_4___",
+    "r1~1_2_LAVAA5_BB BB_10R~",
+  ]) {
+    assert.deepEqual(read(odd).loaded, [], odd);
+  }
+});
+
+test("a SID and a STAR: a line above the points of each, until its last is folded", () => {
+  const f = flight().takeOff();
+  const plan = (to, procedures) =>
+    f.plan(
+      "r1~" +
+        to +
+        "~~5_ILS 36~0~.KILOA_50.1000_10.0000~1-2~.LIMAB_50.5000_10.0000~3_50.5900_10.0000",
+      procedures,
+    );
+  const PROCEDURES = "r1~1_2_COLA1A_ALFA_36~3_4_VOLA2B_BRAVO_36";
+  // The first words of the rows between the headings and the totals.
+  const rows = (unfolded) =>
+    textOf(f.E.routeHtml(f.t.log, f.t.live, null, null, unfolded))
+      .split("\n")
+      .slice(1, -2)
+      .map((row) => /^[ |]*(\d point|\w+)/.exec(row)[1]);
+  const { log } = plan(1, PROCEDURES);
+  const page = f.page();
+  assert.match(page, /\n SID COLA1A to ALFA · runway 36 \| *\n KILOA/);
+  assert.match(page, /\n STAR VOLA2B via BRAVO · runway 36 \| *\n BRAVO/);
+  const all = "EDAA,SID,KILOA,ALFA,STAR,BRAVO,LIMAB,Approach,EDBB".split(",");
+  assert.deepEqual(rows(false), all);
+  for (const [to, ...folded] of [
+    [2, "2 point", ...all.slice(1, 2), ...all.slice(3)],
+    [3, "3 point", ...all.slice(4)],
+    [4, "4 point", "STAR", ...all.slice(6)],
+    [5, "5 point", "Approach", "EDBB"],
+  ]) {
+    plan(to, PROCEDURES);
+    assert.deepEqual(rows(false), folded);
+    // Unfolded all are there, as in the log over.
+    assert.deepEqual(rows(true).slice(1), all);
+    assert.deepEqual(rows(null), all);
+  }
+  // Named later, or no longer: the same rows, those opened stay open.
+  plan(1, "r1~1_2___~3_4___");
+  assert.match(f.page(), /\n SID \| *\n KILOA/);
+  assert.equal(f.t.log.route.id, log.route.id);
+  // Neither of another route, nor past the log's end.
+  for (const none of [PROCEDURES.replace("r1", "r2"), "r1~~9_9_X1_Y_", ""]) {
+    plan(1, none);
+    assert.doesNotMatch(f.page(), /SID|STAR/);
+  }
 });
 
 test("the times to go: to the next point with seconds, as its card, which run on evenly as the list takes over; to the others in whole minutes, as hours from an hour on", () => {

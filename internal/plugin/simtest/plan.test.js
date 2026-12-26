@@ -32,8 +32,11 @@ const VECTORED = [
   Object.assign({ ident: "RW36" }, RUNWAY),
 ];
 
-/** A route from EDAA to EDBB by VRP01, VRP02 and VRP03, 4, 7 and 10 NM out. */
-function planned() {
+/**
+ * A route from EDAA to EDBB by VRP01, VRP02 and VRP03, 4, 7 and 10 NM out,
+ * with procedures, if given, the SID and the STAR SimBrief planned for it.
+ */
+function planned(procedures) {
   const r = route(EDAA, EDBB, {
     loads: [{ name: "Fuel", fuel: true, amount: 100 }],
     performance: {
@@ -46,7 +49,7 @@ function planned() {
   const points = [4, 7, 10].map((nm) =>
     Object.assign({ type: "ReportingPoint" }, along(along(EDAA, 90, nm), 0, 1)),
   );
-  return Object.assign(r, { points: [from, ...points, to] });
+  return Object.assign(r, { points: [from, ...points, to], procedures });
 }
 
 /** Takes off on planned's route, to nm NM out; returns the app's page. */
@@ -258,6 +261,132 @@ for (const avionics of AVIONICS) {
     },
   );
 }
+
+// A SID to VRP01, the route's first point, by one 2 NM out, and a STAR from
+// VRP03, its last, by one 2 NM on.
+const SID = [
+  Object.assign({ ident: "KILOA" }, along(EDAA, 90, 2)),
+  { ident: "VRP01" },
+];
+const STAR = [
+  { ident: "VRP03" },
+  Object.assign({ ident: "LIMAB" }, along(EDAA, 90, 12)),
+];
+const SIMBRIEF = {
+  sid: "COLAX1A",
+  sidTo: "COLAX",
+  runway: "09",
+  star: "VOLAR2B",
+  via: "VOLAR",
+  starTo: "LIMAB",
+  arrivalRunway: "09",
+};
+
+// The G3X Touch loads neither.
+for (const avionics of ["G1000", "G3000"]) {
+  test(
+    "with a " +
+      avionics +
+      ", a SID and a STAR loaded before the flight: their names above their points in the pilot log, the SID's until its last is passed, and beside SimBrief's on the page Plan",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, efb, avionics: unit } = world;
+        const page = efb.open();
+        skyDemon.save(planned(SIMBRIEF), { ago: 3600 });
+        await pilot.prepare();
+        // Nothing asked for before one is loaded.
+        const [sid, star] = [
+          "SID | COLAX1A | to COLAX | · | runway 09",
+          "STAR | VOLAR2B | via VOLAR to LIMAB | · | runway 09",
+        ];
+        const plan = () =>
+          page.said("planHead").split("SimBrief planned | ")[1];
+        assert.equal(plan(), sid + " | " + star);
+        assert.doesNotMatch(page.said("log"), /SID|STAR/);
+
+        // The sim's data leave a letter out.
+        unit.loadProcedure(
+          "departure",
+          { name: "COLA1A", fix: "COLAX", runway: "9" },
+          SID,
+        );
+        unit.loadProcedure(
+          "arrival",
+          { name: "VOLA3B", fix: "VOLAR", runway: "27" },
+          STAR,
+        );
+        await world.run(HEARD_S);
+        assert.equal(
+          plan(),
+          sid +
+            " | Avionics: the same | " +
+            star +
+            " | Avionics: STAR | VOLA3B | via VOLAR | · | runway 27",
+        );
+        const log = page.said("log");
+        assert.match(
+          log,
+          /EDAA .*\| SID \| COLA1A \| to COLAX \| · \| runway 09 \| KILOA \|.*\| VRP01 \|.*\| VRP02 \|.*\| STAR \| VOLA3B \| via VOLAR \| · \| runway 27 \| VRP03 \|.*\| LIMAB \|.*\| EDBB \|/,
+        );
+
+        await pilot.depart(EDBB);
+        await pilot.flyTo(along(EDAA, 90, 3));
+        unit.passes("KILOA");
+        await world.run(HEARD_S);
+        // Its first point is folded away with the start, its last to come.
+        assert.match(page.said("log"), /passed, .*\| SID \|.*\| VRP01 \|/);
+        await pilot.flyTo(along(EDAA, 90, 5));
+        unit.passes("VRP01");
+        await world.run(HEARD_S);
+        assert.match(page.said("log"), /passed, \| VRP01 .*\| VRP02 \|/);
+        assert.doesNotMatch(page.said("log"), /SID/);
+        assert.match(page.said("log"), /STAR/);
+        assert.match(plan(), /Avionics: the same/);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        assert.match(page.said("log"), /SID .*STAR .*EDBB/);
+      }),
+  );
+
+  test(
+    "with a " +
+      avionics +
+      ", a SID of vectors alone: its name above the point ATC vectors to",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, efb, avionics: unit } = world;
+        const page = efb.open();
+        skyDemon.save(planned(), { ago: 3600 });
+        await pilot.prepare();
+        const before = page.said("planHead");
+        unit.loadProcedure("departure", { name: "COLA1", runway: "09" }, [
+          { heading: true },
+        ]);
+        await world.run(HEARD_S);
+        assert.match(
+          page.said("log"),
+          /\| SID \| COLA1 \| · \| runway 09 \| VRP01 \| Vectors: counted as a straight line \|.*\| Total 14 NM/,
+        );
+        // Without a SimBrief plan the page Plan has nothing to compare.
+        assert.equal(page.said("planHead"), before);
+      }),
+  );
+}
+
+test("with a G3X Touch, which loads no SID and no STAR, the page Plan has SimBrief's alone, also with an approach loaded", () =>
+  session({ avionics: "G3X Touch" }, async (world) => {
+    const { pilot, skyDemon, efb, avionics: unit } = world;
+    const page = efb.open();
+    skyDemon.save(planned(SIMBRIEF), { ago: 3600 });
+    await pilot.prepare();
+    const before = page.said("planHead");
+    assert.match(before, /SID \| COLAX1A .*STAR \| VOLAR2B /);
+    unit.loadApproach("RNAV GPS 36", APPROACH);
+    await world.run(HEARD_S);
+    assert.match(page.said("log"), /Approach .*RNAV GPS 36/);
+    assert.doesNotMatch(page.said("log"), /SID|STAR/);
+    assert.equal(page.said("planHead"), before);
+  }));
 
 for (const avionics of AVIONICS) {
   test(

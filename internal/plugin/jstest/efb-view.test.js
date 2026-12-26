@@ -401,7 +401,7 @@ test("aboutHtml and profileHtml: which route of its file's several, the aircraft
 });
 
 test("planHtml: the route's name, its ends and their places, its distance, time and level", () => {
-  const { planHtml, legsOf } = app();
+  const { planHtml, legsOf, proceduresOf } = app();
   const route = {
     id: "r",
     name: "Test <A>",
@@ -418,13 +418,13 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
       entries: [{ levelFt: 0, kt: 120, burn: 30 }],
     },
   };
-  const page = (r, names) => {
+  const page = (r, names, told = "") => {
     const legs = legsOf(r, [null, null, null], ["AD<1>", "VRP01", "AD02"]);
     if (names) {
       legs.fromName = names[0];
       legs.legs[legs.legs.length - 1].toName = names[1];
     }
-    return planHtml({ route: r, legs });
+    return planHtml({ route: r, legs }, proceduresOf(told));
   };
   const label = (...parts) =>
     '<div class="sdc-label">' + sdcList(...parts) + "</div>";
@@ -558,6 +558,63 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
           : ""),
     );
   }
+  // Below each what the avionics have of it, once they tell its name: that it
+  // is the same, by names SimBrief and the sim shorten otherwise, and what of
+  // it they lack, else what it is.
+  const planned = {
+    sid: "LAVAA5",
+    sidVia: "AAAAA",
+    sidTo: "BBBBB",
+    runway: "8R",
+    star: "COLAX1A",
+    via: "SEA",
+    arrivalRunway: "16L",
+  };
+  const avionics = (told, procedures = planned) => {
+    const html = page(
+      Object.assign({}, route, { id: "r", procedures }),
+      undefined,
+      told,
+    );
+    assert.doesNotMatch(html, /sdc-warn|sdc-low/);
+    return (
+      html.match(/<div class="sdc-loaded">.*?<\/div><\/div><\/div>/g) || []
+    )
+      .map((line) => line.replace(/<[^>]*>/g, "").replace(/\u00a0/g, " "))
+      .join("; ");
+  };
+  for (const [told, want] of [
+    ["", ""],
+    ["r~1_2_LAVAA5_BBBBB_08R~", "Avionics: the same"],
+    [
+      "r~1_2_LAVAA5_BBBBB_08R~3_4_COLA1A_SEA_16L",
+      "Avionics: the same; Avionics: the same",
+    ],
+    ["r~~3_4_COLAX1A_SEA_16R", "Avionics: STAR COLAX1A via SEA · runway 16R"],
+    ["r~~3_4_COLA1B_SEA_16L", "Avionics: STAR COLA1B via SEA · runway 16L"],
+    ["r~~3_4_COLA2A_SEA_16L", "Avionics: STAR COLA2A via SEA · runway 16L"],
+    ["r~~3_4_COLAX1A__16L", "Avionics: the same, no transition"],
+    ["r~~3_4_COLAX1A_SEA_", "Avionics: the same, no runway"],
+    ["r~1_2_LAVAA5__~", "Avionics: the same, no transition, runway"],
+    ["r~1_2_LAVAA6_BBBBB_08R~", "Avionics: SID LAVAA6 to BBBBB · runway 08R"],
+    ["r~1_2_LAVAA5_BBBBB_08L~", "Avionics: SID LAVAA5 to BBBBB · runway 08L"],
+    ["r~1_2_LAVAA5_XX148_08R~", "Avionics: SID LAVAA5 to XX148 · runway 08R"],
+    ["r~1_2_<S>__~", "Avionics: SID &lt;S&gt;"],
+    // Not named yet, and of another route.
+    ["r~1_2___08R~", ""],
+    ["x~1_2_LAVAA5_BBBBB_08R~", ""],
+  ]) {
+    assert.equal(avionics(told), want, told);
+  }
+  // Of a plan that names the SID alone, the runway alone, and none.
+  const told = "r~1_2_LAVAA5_BBBBB_08R~3_4_COLA1A_SEA_16L";
+  assert.equal(avionics(told, { sid: "lavaa5" }), "Avionics: the same");
+  assert.equal(
+    avionics(told, { runway: "08R", star: "COLA1A" }),
+    "Avionics: SID LAVAA5 to BBBBB · runway 08R; Avionics: the same",
+  );
+  assert.equal(avionics(told, {}), "");
+  assert.equal(avionics(told, null), "");
   // Above the alternate.
   assert.match(
     page(

@@ -108,6 +108,7 @@ function loaded(ids, { garmin, facilities = {}, g3x = false } = {}) {
     get activeLateralLeg() {
       return state.active;
     },
+    originAirport: departure ? departure.icao : undefined,
     get destinationAirport() {
       return state.destination ? state.destination.icao : undefined;
     },
@@ -828,6 +829,231 @@ test("the approach's name comes once it is known, and never holds the list up", 
     await settle();
     assert.equal(other.text(), "9f2c~1~~3_" + list);
   }
+});
+
+// The sim's data of the airports of the SID and the STAR loaded, as the
+// framework's AirportFacility has them.
+const SID = {
+  name: "LAVAA5",
+  commonLegs: [leg("KILOA").leg],
+  enRouteTransitions: [{ name: "BBBBB", legs: [leg("BBBBB").leg] }],
+  runwayTransitions: [{ runwayNumber: 10, runwayDesignation: 2, legs: [] }],
+};
+const STAR = {
+  name: "HELNS5",
+  commonLegs: [leg("CCCCC").leg],
+  enRouteTransitions: [{ name: "SEA", legs: [leg("SEA").leg] }],
+  runwayTransitions: [{ runwayNumber: 0, runwayDesignation: 0, legs: [] }],
+};
+const PROCEDURES = {
+  EDAA: { departures: [{ name: "OTHER1" }, SID] },
+  EDBB: { arrivals: [STAR] },
+};
+const DEPARTS = {
+  departureFacilityIcao: airport("EDAA"),
+  departureIndex: 1,
+  departureTransitionIndex: 0,
+  departureRunwayIndex: 0,
+  originRunway: { designation: "10R" },
+};
+const ARRIVES = {
+  arrivalFacilityIcao: airport("EDBB"),
+  arrivalIndex: 0,
+  arrivalTransitionIndex: 0,
+  arrivalRunwayTransitionIndex: 0,
+  arrivalRunway: { designation: "8L" },
+};
+const NONE = { departureIndex: -1, arrivalIndex: -1, approachIndex: -1 };
+
+/**
+ * ROUTE's plugin with details, of the flight plan's procedureDetails, its
+ * SID by KILOA to ALFA, which the route has too, its STAR from BRAVO by
+ * LIMAB, unless given, once the airports' data are there.
+ */
+async function withProcedures(details, segments = {}, options = {}) {
+  const l = loaded(ROUTE, Object.assign({ facilities: PROCEDURES }, options));
+  l.fms.getPrimaryFlightPlan().procedureDetails = details;
+  l.fms.set([
+    [
+      DEPARTURE,
+      segments.sid || [leg("EDAA"), leg("KILOA", {}, TAGIL), leg("ALFA")],
+    ],
+    [ENROUTE, segments.enroute || []],
+    [
+      ARRIVAL,
+      segments.star || [leg("BRAVO"), leg("LIMAB", {}, OSPAK), leg("EDBB")],
+    ],
+    ...(segments.approach ? [[APPROACH, segments.approach]] : []),
+  ]);
+  l.text();
+  await settle();
+  return l;
+}
+
+test("the SID and the STAR loaded are told beside the flight plan, whose text stays as an older EFB app reads it", async () => {
+  const both = Object.assign({}, NONE, DEPARTS, ARRIVES);
+  const l = await withProcedures(both);
+  assert.equal(
+    l.text(),
+    "9f2c~1~~~0~.KILOA_51.0750_7.1000~1-2~.LIMAB_51.0140_6.9220~3",
+  );
+  assert.equal(
+    l.plan.procedures,
+    "9f2c~1_2_LAVAA5_BBBBB_10R~3_4_HELNS5_SEA_08L",
+  );
+  // Gone with them, and with another route loaded.
+  l.fms.getPrimaryFlightPlan().procedureDetails = NONE;
+  l.text();
+  assert.equal(l.plan.procedures, "");
+  l.fms.getPrimaryFlightPlan().procedureDetails = both;
+  l.text();
+  assert.notEqual(l.plan.procedures, "");
+  l.plan.follow(l.fms, l.plan.loaded);
+  assert.equal(l.plan.procedures, "");
+});
+
+test("what the avionics don't know of a SID and a STAR is left out, never the list", async () => {
+  const told = async (details, segments, options) => {
+    const l = await withProcedures(
+      Object.assign({}, NONE, details),
+      segments,
+      options,
+    );
+    assert.match(l.text(), /^9f2c~1~~/);
+    assert.deepEqual(l.s.logged.error, []);
+    return l.plan.procedures;
+  };
+  const sid = (more) => told(Object.assign({}, DEPARTS, more));
+  const star = (more, segments) =>
+    told(Object.assign({}, ARRIVES, more), segments);
+  // The runway of its transition; without a transition, where it ends.
+  assert.equal(
+    await sid({ originRunway: undefined, departureTransitionIndex: -1 }),
+    "9f2c~1_2_LAVAA5_KILOA_10R~",
+  );
+  assert.equal(
+    await sid({ originRunway: undefined, departureRunwayIndex: -1 }),
+    "9f2c~1_2_LAVAA5_BBBBB_~",
+  );
+  // By its IcaoValue alone, which this framework can't tell: of the origin.
+  assert.equal(
+    await sid({ departureFacilityIcao: undefined }),
+    "9f2c~1_2_LAVAA5_BBBBB_10R~",
+  );
+  // A STAR to all runways has that of the approach to its airport.
+  assert.equal(
+    await star({ arrivalRunway: undefined }),
+    "9f2c~~3_4_HELNS5_SEA_",
+  );
+  const landing = {
+    arrivalRunway: undefined,
+    destinationRunway: { designation: "26" },
+  };
+  assert.equal(await star(landing), "9f2c~~3_4_HELNS5_SEA_26");
+  assert.equal(
+    await star(Object.assign({ arrivalTransitionIndex: -1 }, landing)),
+    "9f2c~~3_4_HELNS5_CCCCC_26",
+  );
+  // Another airport's, no such procedure, data without any, and none at all.
+  for (const [details, facilities] of [
+    [{ departureFacilityIcao: airport("EDZZ") }, PROCEDURES],
+    [{ departureIndex: 7 }, PROCEDURES],
+    [{}, { EDAA: {} }],
+    [{}, { EDAA: { departures: [{}] } }],
+    [{}, {}],
+  ]) {
+    assert.equal(
+      await told(Object.assign({}, DEPARTS, details), {}, { facilities }),
+      "9f2c~1_2___10R~",
+    );
+  }
+  // Of an older framework.
+  assert.equal(await told({ departureIndex: undefined }), "");
+  const l = await withProcedures(undefined);
+  assert.match(l.text(), /^9f2c~1~~/);
+  assert.equal(l.plan.procedures, "");
+});
+
+test("odd names of a SID don't end up in the text's parts", async () => {
+  for (const [name, transition, shown] of [
+    ["LAV_A~5", "BBBBB", "LAV A 5_BBBBB"],
+    ["A name far too long for one", "RW10R", "A name far t_"],
+    ["Ärger1", "D261H", "rger1_"],
+    ["LAVAA5", "XX148", "LAVAA5_XX148"],
+  ]) {
+    const sid = {
+      name,
+      enRouteTransitions: [{ name: transition, legs: [{ type: 22 }] }],
+    };
+    const l = await withProcedures(
+      Object.assign({}, NONE, DEPARTS),
+      {},
+      {
+        facilities: { EDAA: { departures: [null, sid] } },
+      },
+    );
+    l.text();
+    assert.equal(l.plan.procedures, "9f2c~1_2_" + shown + "_10R~");
+  }
+});
+
+test("one that fails to be read costs neither the list nor the approach", async () => {
+  const details = Object.assign({}, NONE);
+  Object.defineProperty(details, "departureIndex", {
+    get: () => {
+      throw new Error("odd");
+    },
+  });
+  const l = await withProcedures(details);
+  assert.match(l.text(), /^9f2c~1~~~0~\.KILOA/);
+  assert.equal(l.plan.procedures, "");
+  assert.equal(l.s.logged.error.length, 1);
+});
+
+test("a SID of vectors alone and a STAR without points of its own are above the next point", async () => {
+  const enroute = [leg("ALFA"), leg("BRAVO")];
+  const l = await withProcedures(Object.assign({}, NONE, DEPARTS, ARRIVES), {
+    sid: [leg("EDAA"), leg("", { type: 22 })],
+    enroute,
+    star: [leg("EDBB")],
+  });
+  // The route's points alone, told all the same.
+  assert.equal(l.text(), "9f2c~1~~~0~1_v~2-3");
+  assert.equal(
+    l.plan.procedures,
+    "9f2c~1_1_LAVAA5_BBBBB_10R~3_3_HELNS5_SEA_08L",
+  );
+});
+
+test("a SID whose fixes are all the route's own is told though the points are as loaded", async () => {
+  const l = await withProcedures(Object.assign({}, NONE, DEPARTS), {
+    sid: [leg("EDAA"), leg("ALFA")],
+    enroute: [leg("BRAVO"), leg("EDBB")],
+    star: [],
+  });
+  assert.equal(l.text(), "9f2c~1~~~0-3");
+  assert.equal(l.plan.procedures, "9f2c~1_1_LAVAA5_BBBBB_10R~");
+});
+
+test("a Direct-To off the route moves the points of a SID and a STAR on", async () => {
+  const l = await withProcedures(Object.assign({}, NONE, DEPARTS, ARRIVES));
+  const spans = () => {
+    l.text();
+    return l.plan.procedures.replace(/_[A-Z]\w*/g, "");
+  };
+  const to = (active, id) =>
+    l.fms.set(l.fms.state.segments, active, direct(id, undefined, OSPAK));
+  to(1, "OFFRT");
+  assert.equal(spans(), "9f2c~2_3~4_5");
+  to(2, "OFFRT");
+  assert.equal(spans(), "9f2c~1_3~4_5");
+  to(3, "OFFRT");
+  assert.equal(spans(), "9f2c~1_2~4_5");
+  // An airport ends the list.
+  to(2, "EDZZ");
+  assert.equal(spans(), "9f2c~1_2~");
+  to(1, "EDZZ");
+  assert.equal(spans(), "");
 });
 
 test("a flight plan that can't be read tells nothing, logged once", () => {

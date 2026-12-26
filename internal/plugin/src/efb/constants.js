@@ -146,7 +146,7 @@
   const PLUGIN_HOLD_MS = 11000;
   // The pilot log goes on by the avionics' flight plan this long without the
   // route plugin or SkyDemonConnect heard, two of their RETRY_MS: see
-  // Sender.planText.
+  // Sender.planHeard.
   const PLAN_HOLD_MS = 60000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
