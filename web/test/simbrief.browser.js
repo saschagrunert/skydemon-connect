@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { TODAY } from "./date.js";
 import {
   PLAN,
   act,
@@ -165,7 +166,7 @@ simbriefTest(
   "one at a time, until the pilot stops it, or it takes too long",
   { wrong: FAILED },
   async ({ page, url, simbrief }) => {
-    await page.clock.install();
+    await page.clock.install({ time: TODAY });
     await page.goto(url);
     await page.waitForFunction(() => "planner" in globalThis);
     simbrief.answer = () => new Promise(() => {});

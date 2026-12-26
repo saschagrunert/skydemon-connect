@@ -25,6 +25,7 @@ import {
   row,
   settled,
   tap,
+  tappable,
   textOf,
 } from "./pilot.js";
 
@@ -172,8 +173,7 @@ const PLACES = {
     await open(page, ROUTE);
     await tap(page, "change");
     await sheet(page).waitFor();
-    // It takes no tap at once, see settleTaps.
-    await page.locator("html:not(.settling)").waitFor();
+    await tappable(page);
   },
 };
 
@@ -355,7 +355,7 @@ browserTest(
     for (let i = 0; i < 2; i++) {
       await page.touchscreen.tap(x + width / 2, y + height / 2);
     }
-    await page.locator("html:not(.settling)").waitFor();
+    await tappable(page);
     assert.equal(await act(page, "close-route").count(), 1);
   },
 );

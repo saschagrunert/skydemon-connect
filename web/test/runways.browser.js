@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -23,6 +24,7 @@ import {
   row,
   settled,
   tap,
+  tappable,
   textOf,
 } from "./pilot.js";
 import { always, windOf } from "./weather.js";
@@ -51,7 +53,7 @@ const close = (page) => pane(page).locator("[data-do=close]").click();
 
 /** Opens the example's first flight as a file, maybe changed. */
 async function fly(page, url, ...changes) {
-  await page.clock.setFixedTime(NOW);
+  await dateIs(page.context(), NOW);
   await page.goto(url);
   await open(
     page,
@@ -227,7 +229,7 @@ browserTest(
   "what is said of the runways moves nothing as it changes",
   { ...PC, answer: windOf(always(290, 10)) },
   async ({ page, url }) => {
-    await page.clock.setFixedTime(NOW);
+    await dateIs(page.context(), NOW);
     await page.addInitScript(() => {
       sessionStorage.clear();
       localStorage.clear();
@@ -494,11 +496,11 @@ browserTest(
     await fly(page, url);
     await addWind(page);
     const places = () =>
-      pane(page)
-        .locator(".strip-of, .chip")
-        .evaluateAll((all) =>
-          all.map((one) => Math.round(one.getBoundingClientRect().top)),
-        );
+      pane(page).evaluate((sheet) =>
+        [...sheet.querySelectorAll(".strip-of, .chip")].map((one) =>
+          Math.round(one.getBoundingClientRect().top),
+        ),
+      );
     const pick = async (words) => {
       await pane(page)
         .locator(".strip-of > b, .chip")
@@ -523,6 +525,7 @@ browserTest(
         ["26", "08"],
       ]) {
         await tap(page, "runway-to");
+        await tappable(page);
         await settled(page);
         const before = await places();
         for (const words of [...names, "Wet", "Water or slush", "Dry"]) {
@@ -557,17 +560,17 @@ browserTest(
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      const gaps = await pane(page)
-        .locator(".strip-of")
-        .evaluateAll((all) =>
-          all.map((one) => {
-            const range = document.createRange();
-            range.selectNodeContents(one.querySelector("b"));
-            const { right } = range.getBoundingClientRect();
-            const { left } = one.querySelector(".made").getBoundingClientRect();
-            return left - right;
-          }),
-        );
+      // Found and measured at once: the sheet may be drawn anew at any time,
+      // and what was in it before has no size.
+      const gaps = await pane(page).evaluate((sheet) =>
+        [...sheet.querySelectorAll(".strip-of")].map((one) => {
+          const range = document.createRange();
+          range.selectNodeContents(one.querySelector("b"));
+          const { right } = range.getBoundingClientRect();
+          const { left } = one.querySelector(".made").getBoundingClientRect();
+          return left - right;
+        }),
+      );
       assert.equal(gaps.length, 4, `${width} px`);
       assert.ok(Math.min(...gaps) >= 12, `${width} px: ${gaps}`);
     }

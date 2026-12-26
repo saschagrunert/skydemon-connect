@@ -3,6 +3,7 @@
  * pilot does with it.
  */
 import { browserTest } from "./browsers.js";
+import { dateIs } from "./date.js";
 import { PLAN, answerOf, open } from "./pilot.js";
 import { asksForWind, windOf } from "./weather.js";
 
@@ -41,7 +42,7 @@ export function windTest(name, options, fn) {
     async ({ page, url }) => {
       sky.asked = [];
       sky.answer = windOf();
-      await page.clock.setFixedTime(now);
+      await dateIs(page.context(), now);
       await page.goto(url);
       await open(page, ...files);
       await page.locator(".facts").waitFor();

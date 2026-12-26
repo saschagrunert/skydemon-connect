@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import places from "../../cmd/web/jstest/places.js";
 import { browserTest } from "./browsers.js";
+import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -546,7 +547,7 @@ for (const [device, settings] of [
     `a SimBrief plan says what its fuel is without on ${device}`,
     settings,
     async ({ page, url }) => {
-      await page.clock.setFixedTime(NOW);
+      await dateIs(page.context(), NOW);
       const show = async (change) => {
         await page.goto(url);
         await page.evaluate(() => sessionStorage.clear());
@@ -608,7 +609,7 @@ browserTest(
   "the file made of a SimBrief plan isn't enough without its SID and STAR",
   PC,
   async ({ page, url }) => {
-    await page.clock.setFixedTime(NOW);
+    await dateIs(page.context(), NOW);
     await page.goto(url);
     await open(page, await planWith(withSID), await exampleFile(DA40));
     await page.locator(".facts").waitFor();
@@ -641,7 +642,7 @@ browserTest(
   "SimBrief's fuel to the alternate isn't told of another aircraft",
   PC,
   async ({ page, url }) => {
-    await page.clock.setFixedTime(NOW);
+    await dateIs(page.context(), NOW);
     await page.goto(url);
     await open(page, await planWith(withSID), ...[DA40, CESSNA]);
     await page.locator(".facts").waitFor();
@@ -709,7 +710,7 @@ for (const [device, settings, widths] of [
     `every verdict on the fuel has room on ${device}`,
     settings,
     async ({ page, url }) => {
-      await page.clock.setFixedTime(NOW);
+      await dateIs(page.context(), NOW);
       for (const [state, changes] of Object.entries(STATES)) {
         await page.setViewportSize({ width: widths[0], height: 844 });
         await fly(page, url, changes);
@@ -1360,7 +1361,7 @@ async function addWind(page) {
 /** Opens the page at a time the forecasts are of. */
 const windTest = (name, weather, fn) =>
   browserTest(name, { ...PC, answer: windOf(weather) }, async (given) => {
-    await given.page.clock.setFixedTime(NOW);
+    await dateIs(given.page.context(), NOW);
     await fn(given);
   });
 

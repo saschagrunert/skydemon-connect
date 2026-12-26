@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
   CESSNA,
@@ -361,7 +362,7 @@ windTest(
   PC,
   async ({ page, sky }) => {
     await addWind(page);
-    await page.clock.setFixedTime(NOW + 7 * HOUR);
+    await dateIs(page.context(), NOW + 7 * HOUR);
     await page.reload();
     await until(page, "old");
     assert.equal(await textOf(button(page)), "Forecast wind, 7 h old");
@@ -717,7 +718,7 @@ browserTest(
   "without the aircraft there is no time, and so no wind to add",
   { ...PC, answer: () => answerOf(PLAN) },
   async ({ page, url }) => {
-    await page.clock.setFixedTime(NOW);
+    await dateIs(page.context(), NOW);
     await page.goto(url);
     await tap(page, "import");
     await importAs(page, "pilot");
@@ -1097,7 +1098,7 @@ windTest(
     assert.deepEqual(await places(), still);
     await openSheet(page);
     await tap(page, "wind-off");
-    await page.clock.setFixedTime(NOW + 7 * HOUR);
+    await dateIs(page.context(), NOW + 7 * HOUR);
     sky.answer = windOf(always(130, 130));
     await addWind(page);
     assert.match(await answers(page), /^Time none/);
