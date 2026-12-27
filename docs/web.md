@@ -85,10 +85,11 @@ names, which is optional:
 
 The `.gpx` only adds the names: it is no route to open by itself. The page
 keeps them for later routes over the same waypoints. The route's `.fpl` or
-`.gfp` does as well, but without the names of towns and of your own
-waypoints; SkyDemon's `.gpx` of your user waypoints names these alone. A
-plan imported from SimBrief brings its names itself, and later routes have
-them, too. Another program's GPX names only what has no name otherwise.
+`.gfp` does as well, but without the names of VFR reporting points,
+airfields without a code, towns and your own waypoints; SkyDemon's `.gpx`
+of your user waypoints names these alone. A plan imported from SimBrief
+brings its names itself, and later routes have them, too. Another program's
+GPX names only what has no name otherwise.
 
 ## Compare
 
