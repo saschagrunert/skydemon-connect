@@ -813,12 +813,12 @@
   const FONT_MAX_PX = 28;
   const PX_PER_FONT_PX = 33;
   // From this width of the app's area on, in px, the pages have two
-  // columns, see SkyDemonConnectView.arrange: each as wide as the one
-  // column of a window of about 530 px, with the margins between and
-  // around them, see STYLE, at FONT_MAX_PX, which the text is from about
-  // 910 px on. The tablet's portrait area has one. It is looked at again
-  // at most every MEASURE_MS while shown, as the EFB's window may be
-  // resized, and as the window or the EFB's panel says it was.
+  // columns, where it is wider than high, see SkyDemonConnectView.measure:
+  // each as wide as the one column of a window of about 530 px, with the
+  // margins between and around them, see STYLE, at FONT_MAX_PX, which the
+  // text is from about 910 px on. The tablet's portrait area has one. It is
+  // looked at again at most every MEASURE_MS while shown, as the EFB's
+  // window may be resized, and as the window or the EFB's panel says it was.
   const WIDE_PX = 1140;
   // Below this width the next point's figures are smaller, see STYLE.
   const NARROW_PX = 640;
@@ -34945,7 +34945,7 @@
 .skydemon-connect td:not(:first-child) > .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs .sdc-more td { padding-top: 0; font-size: 0.8889em; }
 .skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto; color: white; }
-.skydemon-connect .sdc-fis { display: flex; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; }
+.skydemon-connect .sdc-fis { display: flex; flex-wrap: wrap; align-items: baseline; margin-right: -16px; margin-bottom: 8px; }
 .skydemon-connect .sdc-fis > div { margin: 0 16px 12px 0; }
 .skydemon-connect .sdc-fis .sdc-button { margin: 0; }
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
@@ -34961,6 +34961,7 @@
 .skydemon-connect .sdc-named .sdc-credit { margin-left: 24px; }
 .skydemon-connect .sdc-wide .sdc-log { padding: 16px 0 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
 .skydemon-connect .sdc-wide .sdc-log > * { margin-bottom: 16px; }
+.skydemon-connect .sdc-wide .sdc-log > .sdc-fis { margin-top: 4px; margin-bottom: 8px; }
 .skydemon-connect .sdc-wide .sdc-legs td { box-sizing: border-box; }
 .skydemon-connect .sdc-wide .sdc-legs td:first-child { padding-right: 0; padding-left: 19px; }
 .skydemon-connect .sdc-wide .sdc-legs td:last-child { padding-right: 24px; }
@@ -36878,34 +36879,20 @@
       ],
     },
     // The runways about to be used are high: what is looked at less then goes
-    // below the pilot log, else beside it, as that may be long.
+    // below the pilot log, else beside it, as that may be long. The FIS is in
+    // that, on its top.
     flight: {
       by: ["fieldNow"],
       one: [
-        [
-          "landedCard",
-          "nextRouteCard",
-          "nextCard",
-          "live",
-          "fieldNow",
-          "fisCard",
-        ],
+        ["landedCard", "nextRouteCard", "nextCard", "live", "fieldNow"],
         ["logBox", "metarCard", "times"],
       ],
       two: [
         ["landedCard", "nextCard", "live", "fieldNow"],
-        ["nextRouteCard", "logBox", "fisCard", "metarCard", "times"],
+        ["nextRouteCard", "logBox", "metarCard", "times"],
       ],
       bare: [
-        [
-          "landedCard",
-          "nextCard",
-          "live",
-          "fieldNow",
-          "fisCard",
-          "metarCard",
-          "times",
-        ],
+        ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
         ["nextRouteCard", "logBox"],
       ],
     },
@@ -37013,11 +37000,11 @@
       this.pickedPart = "";
       this.logHeld = false;
       this.fieldsHeld = false;
-      // wide: whether the app's area is WIDE_PX wide or more, as last
-      // measured at measuredAt, see onUpdate, and shownWide whether the
-      // parts are in two columns: see arrange. font is the text's size
-      // set, in px, see fontFor; panelWidth the EFB's panel's, 0
-      // without, see areaWidth, and onResize the window's resize
+      // wide: whether the app's area is WIDE_PX wide or more, and wider than
+      // high, as last measured at measuredAt, see onUpdate, and shownWide
+      // whether the parts are in two columns: see arrange. font is the text's
+      // size set, in px, see fontFor; panel the EFB's panel's size, 0 without,
+      // see areaWidth and seenHeight, and onResize the window's resize
       // listener. scale is how large the page is drawn, of its size on the
       // EFB: smaller in a window of the PC's browser, whose page.js sets
       // it, see measure.
@@ -37025,7 +37012,7 @@
       this.shownWide = false;
       this.measuredAt = -Infinity;
       this.font = FONT_PX;
-      this.panelWidth = 0;
+      this.panel = { width: 0, height: 0 };
       this.scale = 1;
       /** @type {(() => void) | null} */
       this.onResize = null;
@@ -37365,8 +37352,8 @@
 
     /**
      * The Flight page: the landing and the next route, the next point and
-     * what the aircraft does now, then the pilot log, the nearest METAR and
-     * the block times: elsewhere in two columns, see PLACES.
+     * what the aircraft does now, then the pilot log, the FIS on its top, the
+     * nearest METAR and the block times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -37393,12 +37380,12 @@
             ),
             div("live", "sdc-plain"),
             div("fieldNow", "sdc-card"),
-            div("fisCard", "sdc-plain sdc-fis"),
           ],
           [
             div(
               "logBox",
               "sdc-log",
+              div("fisCard", "sdc-plain sdc-fis"),
               div("log", ""),
               div("fisCredit", "sdc-hint sdc-credit"),
             ),
@@ -37581,25 +37568,34 @@
         ],
         tool,
       );
-      // Measured again as the EFB's panel or window says it was resized,
-      // where they do: not waiting for the next onUpdate.
+      this.watchSize();
+      // Shown from the start, not waiting for the EFB to open it.
+      this.showAll();
+    }
+
+    /**
+     * Measures again as the EFB's panel or window says it was resized, where
+     * they do: not waiting for the next onUpdate.
+     */
+    watchSize() {
       const w = typeof window !== "undefined" ? window : null;
       const panel = w && w.PanelSize;
-      if (panel && panel.width && typeof panel.width.sub === "function") {
-        this.panelWidth = Number(panel.width.get()) || 0;
-        this.subs.push(
-          panel.width.sub((px) => {
-            this.panelWidth = Number(px) || 0;
-            this.remeasure();
-          }),
-        );
+      for (const side of /** @type {const} */ (["width", "height"])) {
+        const of = panel && panel[side];
+        if (of && typeof of.sub === "function") {
+          this.panel[side] = Number(of.get()) || 0;
+          this.subs.push(
+            of.sub((px) => {
+              this.panel[side] = Number(px) || 0;
+              this.remeasure();
+            }),
+          );
+        }
       }
       if (w && typeof w.addEventListener === "function") {
         this.onResize = () => this.remeasure();
         w.addEventListener("resize", this.onResize);
       }
-      // Shown from the start, not waiting for the EFB to open it.
-      this.showAll();
     }
 
     /** Shows all of the page as the sender has it. */
@@ -37825,7 +37821,7 @@
       const widths = [
         ["area", () => boxWidth(root)],
         ["container", () => boxWidth(root && root.parentElement)],
-        ["panel", () => this.panelWidth],
+        ["panel", () => this.panel.width],
         [
           "window",
           () =>
@@ -37854,13 +37850,29 @@
     }
 
     /**
+     * The height of what is seen of the page, in px: the EFB's panel's or its
+     * window's, the lower one, 0 for none. Not that of a box, which may be its
+     * content's, another in one column than in two, and in the PC's browser
+     * gets lower while a tap is on its way.
+     */
+    seenHeight() {
+      const w = typeof window !== "undefined" ? window : null;
+      const known = [this.panel.height, w ? Number(w.innerHeight) : 0].filter(
+        (px) => px > 0,
+      );
+      return known.length > 0 ? Math.min(...known) : 0;
+    }
+
+    /**
      * Measures the app's page, see areaWidth, sizes its text for it, see
-     * fontFor, and puts the pages' parts in two columns from WIDE_PX on,
-     * else in one, see arrange: each as on the EFB, of a page drawn at
-     * scale. Nothing without a width.
+     * fontFor, and puts the pages' parts in two columns from WIDE_PX on where
+     * it is wider than what is seen is high, or no height is known, else in
+     * one, see arrange: each as on the EFB, of a page drawn at scale. Nothing
+     * without a width.
      */
     measure() {
-      const px = Math.round(this.areaWidth() / this.scale);
+      const area = this.areaWidth();
+      const px = Math.round(area / this.scale);
       if (!px) {
         return;
       }
@@ -37870,7 +37882,7 @@
         this.refs.root.instance.style.fontSize = font * this.scale + "px";
       }
       this.refs.main.instance.classList.toggle("sdc-narrow", px < NARROW_PX);
-      this.wide = px >= WIDE_PX;
+      this.wide = px >= WIDE_PX && area > this.seenHeight();
       this.arrange();
       this.measureDrawings();
     }

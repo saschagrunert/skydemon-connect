@@ -259,12 +259,12 @@
   const FONT_MAX_PX = 28;
   const PX_PER_FONT_PX = 33;
   // From this width of the app's area on, in px, the pages have two
-  // columns, see SkyDemonConnectView.arrange: each as wide as the one
-  // column of a window of about 530 px, with the margins between and
-  // around them, see STYLE, at FONT_MAX_PX, which the text is from about
-  // 910 px on. The tablet's portrait area has one. It is looked at again
-  // at most every MEASURE_MS while shown, as the EFB's window may be
-  // resized, and as the window or the EFB's panel says it was.
+  // columns, where it is wider than high, see SkyDemonConnectView.measure:
+  // each as wide as the one column of a window of about 530 px, with the
+  // margins between and around them, see STYLE, at FONT_MAX_PX, which the
+  // text is from about 910 px on. The tablet's portrait area has one. It is
+  // looked at again at most every MEASURE_MS while shown, as the EFB's
+  // window may be resized, and as the window or the EFB's panel says it was.
   const WIDE_PX = 1140;
   // Below this width the next point's figures are smaller, see STYLE.
   const NARROW_PX = 640;
