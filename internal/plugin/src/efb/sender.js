@@ -180,9 +180,7 @@
       this.connectVersion = sdk.Subject.create("");
       // notices shows what SkyDemonConnect tells the pilot while MSFS
       // runs, as notifications.
-      this.notices = new PcNotices((text, style, title) =>
-        this.notify(text, style, title),
-      );
+      this.notices = new PcNotices((...said) => this.notify(...said));
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -558,6 +556,10 @@
       this.fieldLooks = new FieldLooks(this);
       this.fields = this.fieldLooks.shown;
       this.called = this.fieldLooks.called;
+      // taxiing finds whose frequencies the page shows while the aircraft
+      // taxies in, in taxiIn.
+      this.taxiing = new TaxiIn(this);
+      this.taxiIn = this.taxiing.shown;
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
@@ -726,6 +728,8 @@
           this.dropLoadSaid();
           this.nameLanding();
           this.measured.tick(this.tracker, d);
+          this.nameRunway();
+          this.taxiing.look();
           this.lookAtFields(d, t.live);
           this.lookAtApproach(heard.approach);
         }
@@ -1643,9 +1647,9 @@
       this.landedFor = landings;
       const seq = this.nameSeq;
       const landing = this.landing;
-      this.lookAirport((code, name) => {
-        if (this.landing === landing && !at && code) {
-          this.landedNear = { name: code, full: name };
+      this.lookAirport((code, name, info) => {
+        if (landing !== null && this.landing === landing && !at && code) {
+          this.landedNear = { name: code, full: name, info };
         }
         if (this.nameSeq === seq && this.landedFor === landings) {
           this.toAirport = code;
@@ -1655,27 +1659,61 @@
     }
 
     /**
+     * Names the airport on whose runway the aircraft touched down, see
+     * findSpot, where it isn't the one it is named to have landed at, see
+     * landedAt, e.g. the wrong one, near the destination: at once, and in
+     * full once looked up. Right after Measured, which finds the spot.
+     */
+    nameRunway() {
+      const last = this.measured.landings.slice(-1)[0];
+      const spot = last ? last.note.spot : null;
+      const at = this.landedAt();
+      const { landing } = this;
+      if (!spot || landing === null || (at && at.name === spot.airport)) {
+        return;
+      }
+      this.landedNear = { name: spot.airport, full: "", info: "" };
+      this.lookAirport(
+        (code, name, info) => {
+          if (this.landing === landing && code) {
+            this.landedNear = { name: code, full: name, info };
+            this.refreshPage();
+          }
+        },
+        NEAR_START_M,
+        last.note,
+      );
+    }
+
+    /**
      * Looks up the sim's airport nearest the aircraft within m, see
      * airportHere, or nearest to at, where given, in the search kept, and
-     * hands its code and its name to took, "" for none, also where the
-     * search fails, which is logged.
-     * @param {(code: string, name: string) => void} took
+     * hands its code, its name and its facilityInfo, by the rules of the
+     * route shown, to took, each "" for none, also where the search fails,
+     * which is logged.
+     * @param {(code: string, name: string, info: string) => void} took
      * @param {number} m
      * @param {{ lat: number, lon: number }} [at]
      */
     lookAirport(took, m, at) {
+      const d = this.details.get();
+      const vfr = !!d && !!d.route.vfr;
       airportHere(this.facLoader, SEARCH_MS, m, true, at)
         .then(
           (fac) =>
             fac
-              ? took(ident(fac), airportName(simText(fac.name), ident(fac)))
-              : took("", ""),
+              ? took(
+                  ident(fac),
+                  airportName(simText(fac.name), ident(fac)),
+                  facilityInfo(fac, false, vfr),
+                )
+              : took("", "", ""),
           (e) => {
             console.error(
               "[SkyDemonConnect] no airport where the aircraft stands: " +
                 errorText(e),
             );
-            took("", "");
+            took("", "", "");
           },
         )
         .catch((e) => {
@@ -1772,7 +1810,8 @@
     /**
      * Where the aircraft landed last, for the page: at its route's
      * destination as it landed, see nearestEnd, else at the airport
-     * nameLanding found, null for none, and before a landing.
+     * nameLanding found, or on whose runway, see nameRunway, null for none,
+     * and before a landing.
      * @returns {LandedAt | null}
      */
     landedAt() {
@@ -1788,6 +1827,28 @@
           landing === null ? null : this.nearestEnd([taken, details]);
       }
       return this.landedNear;
+    }
+
+    /**
+     * Whether the pilot log has nothing the flight summed up hasn't: it is
+     * of the route just flown, whose points that has, see pointsHtml, not
+     * by the avionics' flight plan, whose approach that hasn't, nor of the
+     * next one, which may be the same, see nextRoute.
+     */
+    logRepeats() {
+      const flown = this.measured.flown.get();
+      const shown = this.details.get();
+      const d =
+        this.routeFlown() || (shown && this.shows(shown.route) ? shown : null);
+      return (
+        !!flown &&
+        !!flown.points &&
+        this.times.get().landing !== null &&
+        !!d &&
+        d.route.id === this.tracker.landedOn &&
+        this.log.get() === null &&
+        this.nextRoute() === null
+      );
     }
 
     /**
@@ -1940,7 +2001,7 @@
         const m =
           at && end ? distanceM(at.lat, at.lon, end.lat, end.lon) : Infinity;
         if (leg && m <= within) {
-          near = { name: leg.to, full: leg.toName };
+          near = { name: leg.to, full: leg.toName, info: leg.toInfo };
           within = m;
         }
       }

@@ -1200,9 +1200,9 @@
   }
 
   /**
-   * The destination of a route the aircraft landed at: its name, and that
-   * in full.
-   * @typedef {{ name: string, full: string }} LandedAt
+   * The airport the aircraft landed at, a route's destination or another:
+   * its name, that in full, and its facilityInfo.
+   * @typedef {{ name: string, full: string, info: string }} LandedAt
    */
 
   /**

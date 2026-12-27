@@ -1355,6 +1355,18 @@
   }
 
   /**
+   * The frequencies of info, a point's, see facilityInfo, to tap.
+   * @param {string} info
+   * @returns {Freq[]}
+   */
+  function freqsOf(info) {
+    return info
+      .split(" · ")
+      .filter(tunable)
+      .map((part) => ({ of: tunable(part), text: escapeHtml(part) }));
+  }
+
+  /**
    * parts, as HTML, and those of info, a point's, see facilityInfo, e.g.
    * "TWR 118.755 · 189 ft", with more, as pointMoreHtml has them.
    * @param {string[]} parts
@@ -1363,17 +1375,13 @@
    * @param {Freq[]} [more]
    */
   function infoHtml(parts, info, tuned, more = []) {
-    const said = parts.slice();
-    /** @type {Freq[]} */
-    const freqs = [];
-    for (const part of info ? info.split(" · ") : []) {
-      const of = tunable(part);
-      if (of) {
-        freqs.push({ of, text: escapeHtml(part) });
-      } else {
-        said.push(escapeHtml(part));
-      }
-    }
+    const freqs = freqsOf(info);
+    const said = parts.concat(
+      info
+        .split(" · ")
+        .filter((part) => part && !tunable(part))
+        .map(escapeHtml),
+    );
     const known =
       listHtml(said) || (freqs.length > 0 ? "" : "Nothing else known");
     return known + freqsHtml(freqs.concat(more), tuned);
@@ -1412,17 +1420,18 @@
    * Whether the page has the frequency of to tap, see tunable, at a point
    * of the route of d, see pointMoreHtml, at the alternate, called, as fis,
    * see fisParts, or of the approach flown, see approachFreqs, each null for
-   * none.
+   * none, or in taxiIn, see TaxiIn.
    * @param {string} of
    * @param {RouteDetails | null} d
    * @param {AreaFis | null | undefined} fis
    * @param {Called | null} [called]
    * @param {ApproachShown | null} [approach]
+   * @param {string} [taxiIn]
    */
-  function offersFrequency(of, d, fis, called, approach) {
-    const infos = d
-      ? [d.legs.fromInfo].concat(d.legs.legs.map((leg) => leg.toInfo))
-      : [];
+  function offersFrequency(of, d, fis, called, approach, taxiIn = "") {
+    const infos = [taxiIn].concat(
+      d ? [d.legs.fromInfo, ...d.legs.legs.map((leg) => leg.toInfo)] : [],
+    );
     if (called) {
       infos.push(called.info);
     }

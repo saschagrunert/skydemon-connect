@@ -271,14 +271,15 @@ and the FIS there as buttons">
 On the way to the alternate.
 
 <img src="images/efb/landed-936.png" width="420"
-alt="The page Flight after the landing: Landed at EDFE, 15:34Z; a table
-of the flight time, fuel used, distance, cruise and fuel burn, flown,
-planned and their difference, 8 minutes more for the headwind, a longer
-way and a slower airspeed; the block time and the touchdown, 160 ft/min;
-runway 26 to scale, the aircraft where it touched down, 280 m past the
-threshold, and what the landing was calculated to need, 580 of 1,400 m; the
-block times; Next: EDFE-EDKB, route 2 of 2, with its distance, time and
-fuel, and to set the parking brake and stop the engine; its pilot log">
+alt="The page Flight after the landing: the ATIS, tower and ground of EDFE
+as buttons; Landed at EDFE, 15:34Z; a table of the flight time, fuel used,
+distance, cruise and fuel burn, flown, planned and their difference, 8
+minutes more for the headwind, a longer way and a slower airspeed; the
+block time and the touchdown, 160 ft/min; runway 26 to scale, the aircraft
+where it touched down, 280 m past the threshold, and what the landing was
+calculated to need, 580 of 1,400 m; the block times; Next: EDFE-EDKB,
+route 2 of 2, with its distance, time and fuel, and to set the parking
+brake and stop the engine; its pilot log">
 
 After the landing at a stop.
 
@@ -367,7 +368,9 @@ again in flight, e.g. with another altitude, and the times of the points
 passed stay. Save the next route in flight, and the log stays with the
 one you fly until you land, or load or send the other. After the landing
 the log stays too, until the next takeoff or route, or, at the route's
-own start, until you start the engine again.
+own start, until you start the engine again. It is left out while
+[the flight summed up](#the-flight-summed-up) has the same **Point by
+point**.
 
 ### The avionics' flight plan
 
@@ -510,10 +513,16 @@ the fix. The card goes as you land.
 The pilot log shows the frequencies you need now by themselves, in the
 order you call them: the start's from the engine start to the takeoff,
 e.g. **DEL**, **GND**, **TWR** and **ATIS**, and, of a route that isn't
-VFR, **DEP**; the destination's from 30 NM out until you stop the engines
-on blocks, the ATIS first, then e.g. **APP**, **TWR** and **GND**, or, on a
-diversion, the alternate's, in a row of its own below the others. Tap the
-point to close them, or any other point to see its own.
+VFR, **DEP**; the destination's from 30 NM out until you land, the ATIS
+first, then e.g. **APP**, **TWR** and **GND**, or, on a diversion, the
+alternate's, in a row of its own below the others. Tap the point to close
+them, or any other point to see its own.
+
+While you taxi in, those of the airport you landed at stand at the top of
+the page, above [the flight summed up](#the-flight-summed-up), until you stop
+the engines on blocks: also where you landed elsewhere than planned, or
+without a route, and once the pilot log below is the next route's. Where there
+is a tower, **APP** isn't among them.
 
 A field without a tower has its own station, as **AFIS** or **RADIO** where
 MSFS's data names it so, else e.g. as **CTAF**. A frequency of two shows once,
@@ -604,7 +613,9 @@ calculated too: how far you rolled isn't measured. The runway is left out
 where MSFS has none there.
 **Point by point** unfolds when you passed each point of the route, how
 far that was off the plan and why, and the fuel left there. A point you
-didn't come near shows `–`, and its part counts to the next one's.
+didn't come near shows `–`, and its part counts to the next one's. The
+pilot log, which has no more than that, isn't shown below then, but where
+the avionics' flight plan had other points, e.g. an approach's.
 
 Where the cruise is off SkyDemon's, the card says what to type into the
 cruise profile of your SkyDemon aircraft: SkyDemonConnect never changes

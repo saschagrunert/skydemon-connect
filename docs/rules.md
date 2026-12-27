@@ -127,14 +127,14 @@ but for rule 4.2.
    3. the aircraft is at its start before it has flown, also after a
       turnaround or a move;
    4. rule 5, 6 or 7 decides again, and it counts there.
-5. In a turnaround it is decided again, once: the newest route counts
+5. A turnaround decides again, once: the newest route counts
    only within 5 NM of its first point, whatever its age, or if you
    loaded or sent it as in rule 4.1 since the landing.
-6. At a hot turnaround it is decided again: the newest route counts only
+6. A hot turnaround decides again: the newest route counts only
    if its first point is within 5 NM of where the aircraft took off from
    the stand, not of a touch and go since, or it was saved after that
    takeoff, or loaded or sent as in rule 4.1 since the landing before it.
-7. After a move it is decided again where the aircraft stands, as in
+7. A move decides again where the aircraft stands, as in
    rule 5, but only what you loaded or sent since the move counts.
 8. Nothing is decided until SkyDemonConnect has the routes read and MSFS
    placed the aircraft.
@@ -325,7 +325,7 @@ Guide: [Altitudes](routes.md#altitudes). In the G1000 and the G3000:
    airspace allows only there, it is crossed at the altitude of the leg
    ending there. An altitude between two points is on none.
 3. The destination, if one of the sim's airports, is crossed at its
-   circuit altitude where that is below the last leg's: its elevation plus
+   circuit altitude where below the last leg's: its elevation plus
    1000 ft, rounded up to 100 ft, never a flight level. Any other altitude
    is a flight level where its leg's is one.
 4. VNAV plans one descent, from the top: the last point reached
@@ -515,9 +515,10 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    [COM radios](#com-radios), at the start its Departure, unless
    VFR, elsewhere the [presets'](#arrival-presets) Approach, and its
    ATIS, AWOS or ASOS: also by itself from the engine start to the
-   takeoff and within 30 NM of the end or the alternate flown to, until a
-   turnaround. An ATIS tapped goes to COM2, else COM1. Only a
-   set-up anew or the presets set over one tapped, also flip-flopped.
+   takeoff and within 30 NM of the end or the alternate flown to, until
+   [summed up](#the-flight-summed-up). An ATIS tapped goes to COM2, else
+   COM1. Only a set-up anew or the presets set over one tapped, also
+   flip-flopped.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
    the unusable included, as on board. The fuel left at the destination
    is in amber below 30 minutes at the cruise burn planned, at the filed
@@ -552,9 +553,9 @@ How it follows the flight:
    2 NM; after a Direct-To only one point on.
 8. It never goes back. A route saved again in flight keeps the takeoff
    and the times passed up to the first point changed, and the leg flown
-   where that point comes after it, unless turned back so. Landed within
-   5 NM of the destination, the landing is the ATA there, and the page
-   names it.
+   where that point comes after it, unless turned back so. A landing
+   within 5 NM of the destination is the ATA there, and the page names it,
+   unless on another airport's runway.
 9. Changed in the G1000, G3000 or G3X Touch, or flown by a Direct-To,
    their flight plan is the log's until the next load, or 60 seconds
    without word of it, with their next point, back a leg too. Left out: a
@@ -568,7 +569,7 @@ How it follows the flight:
    NM of it since they fly there. One they go back to is next for 3 NM,
    but not the fix of vectors to final activated past it, on final. After
    an approach's points the destination has no altitude. A SID, STAR or
-   approach is named above its points until all fold, in its colour, as is
+   approach is named above its points until all fold, in its colour, as
    its way in the trip. The limits there are the chart's in the avionics'
    data, or yours, to 10 ft, in words below where an altitude is planned;
    none at a runway, a missed approach point or a visual approach's, nor
@@ -604,7 +605,8 @@ Guide: [The block times](efb.md#the-block-times).
 
 ## The flight summed up
 
-<!-- efb/measured.js, touchdown.js, pages.js; aircraft/measured.go -->
+<!-- efb/measured.js, taxi-in.js, touchdown.js, pages.js;
+aircraft/measured.go -->
 
 Guide: [The flight summed up](efb.md#the-flight-summed-up).
 
@@ -612,19 +614,18 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    [block times](#the-block-times) start anew.
 2. The plan is the pilot log's total, with the taxi fuel where off blocks
    was seen, of the route taken off with; only over 0 NM, flown from start
-   to destination, without another takeoff, also of a touch and go.
-3. A time difference from 2 minutes on is split into whole minutes that add
+   to destination, without another takeoff or touch and go.
+3. A time difference from 2 minutes on is split into whole minutes adding
    up: wind, by true airspeed and ground speed; the way, against the plan's
    distance; climb, from 150 ft/min on, against the plan's; an active
    pause; the rest is speed.
 4. The fuel used is from the engine start, after a hot turnaround from
    moving off, to the engine stop; none where fuel was added or taken out.
-5. The cruise's fuel is what the tanks lost; none where that is over
-   twice or under half the engines' fuel flow. An altitude's longest
-   stretch counts; beside a plan only the longest shows, with what to
-   type into SkyDemon from 3 % off in speed or 5 % in burn, unless
-   tanks and fuel flow differ by over 10 %. Unlimited fuel leaves out the
-   fuel used and the cruise.
+5. The cruise's fuel is what the tanks lost; none over twice or under
+   half the engines' fuel flow. An altitude's longest stretch counts;
+   beside a plan only the longest shows, with what to type into SkyDemon
+   from 3 % off in speed or 5 % in burn, unless tanks and fuel flow
+   differ by over 10 %. Unlimited fuel leaves out fuel used and cruise.
 6. **Next** is the route the page has, once you landed at the
    [end](#words-used-on-this-page) of the one flown, within 5 NM of its
    start: of a file, by [rule 4](#routes-with-several-landings).
@@ -634,6 +635,10 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    within 60 m of a runway of the nearest airport, by your track, from
    20 kt, else none. Its drawing has the destination's or alternate's
    figures before it.
+9. Above it, until a turnaround, takeoff or move, stand its airport's
+   frequencies, no Approach beside a Tower, also after an EFB reload.
+10. It replaces its route's pilot log, unless by the avionics' flight
+    plan or without points.
 
 ## Fuel and payload
 
@@ -644,8 +649,7 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
 
 1. All fuel planned goes into the main and centre tanks first, then the
    auxiliary, tip and external ones, each group by capacity. MSFS 2024's
-   modular fuel system doesn't say which tank is which: it is spread over
-   all.
+   modular fuel system doesn't say which tank is which: all share it.
 2. A plan over what the tanks hold by up to the SkyDemon aircraft's unusable
    fuel fills them, as does fuel by mass they hold by SkyDemon's density
    where the sim's fuel is lighter.
@@ -759,7 +763,7 @@ Guide: [When it sets up](cockpit-setup.md#when-it-sets-up).
 
 Who sets up, and when:
 
-1. Only the one that loads or sends the route sets up the cockpit for
+1. Only what loads or sends the route sets up the cockpit for
    it: a route plugin that loads it; else the EFB app as it sends it,
    also one the plugin failed to load for good.
 2. It sets up once a flight, at the route's start before the aircraft
@@ -926,7 +930,7 @@ rules 4 to 7 only one:
 
 1. its Delivery;
 2. its Apron, as at EDDM: a Ground MSFS's data names `APRON`, but not
-   `GROUND/APRON`, which is the Ground;
+   `GROUND/APRON`, the Ground;
 3. its Ground;
 4. its Tower;
 5. its CTAF, else Unicom, the first that isn't a FIS;
@@ -1028,10 +1032,10 @@ CockpitSetup.altInitialized; shared/constants.js AP_ALT_EVENT -->
    hold engaged.
 3. The G3X Touch's autopilot, and the G1000 NXi's in most aircraft, take
    MSFS's event as a step towards it, and get it again until they hold
-   it; two in a row that didn't move it, it is not taken.
+   it; two in a row that didn't move it, it isn't taken.
 4. The altitude select of a G1000 NXi, G3000 or G3X Touch may not be
    initialised yet: the PFD shows none selected and the autopilot arms
-   no capture. Still so once set, it is not taken,
+   no capture. Still so once set, it isn't taken,
    `(no altitude selected on the avionics)`.
 
 ## The transponder
@@ -1074,7 +1078,7 @@ Guide: [Arrival presets](cockpit-setup.md#arrival-presets).
    preset. A standby that holds the other of the two stays: the one for
    it goes on the other radio's standby.
 6. The QNH of MSFS's METAR there is told, in the field's unit, never set.
-7. A preset unchanged 2 seconds later is not taken, nor set again.
+7. A preset unchanged 2 seconds later isn't taken, nor set again.
 
 ## The next call
 
@@ -1267,7 +1271,7 @@ Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 From SkyDemon's route and aircraft:
 
 - Callsign: the registration without dashes, e.g. DEXXX, also as REG/
-- Aircraft: the type, ZZZZ with TYP/ for one that is no ICAO designator;
+- Aircraft: the type, ZZZZ with TYP/ for no ICAO designator;
   the wake category L up to 7,000 kg maximum takeoff mass, M below 136,000
   kg, H
 - Equipment: SkyDemon's, and its transponder, with S added where it lists
@@ -1385,8 +1389,8 @@ Guide: [Names from openAIP](names.md#names-from-openaip).
    it, and of the nearest within 300 km, by their ICAO codes, e.g. `ED`
    and `ET` Germany. A territory, e.g. Jersey, adds its country.
 3. Of a route in more than 10 countries, only those of the most points
-   are asked for; the log names the rest. Until MSFS gave its airports
-   once, there are no names.
+   are asked for; the log names the rest. None until MSFS gave
+   its airports.
 4. openAIP's nearest item is taken: the airport within 1 NM of an
    aerodrome, the VOR or NDB within 0.25 NM of a radio aid, the
    reporting point within 300 m of one, and within 100 m of a point of
@@ -1450,7 +1454,7 @@ cmd/skydemon-connect/towns.go; webplan/towns.go -->
 Guide: [Town names from GeoNames](names.md#town-names-from-geonames).
 
 1. A town gets the name of a GeoNames populated place within 1 km, from
-   its country's list where that is kept, else, and
+   its country's list where kept, else, and
    [in the web planner](web.md) always, from `places.bin.gz`.
 2. The nearest one counts, but an administrative seat within 50 m of it,
    or a capital's, state's or district's at most 150 m farther, is the
@@ -1522,14 +1526,14 @@ The log:
    administrator, one others may change, e.g. under `C:\Program Files`.
 10. A copy whose log is in use, e.g. by a copy in another Windows
     session, logs in `%LOCALAPPDATA%\SkyDemonConnect`, its first lines
-    naming the file; where that is in use too, none, as with `-console`.
+    naming the file; that in use too, none, as with `-console`.
 11. The log stops at 32 MiB.
-12. The log of a run that crashed or was ended in Task Manager is kept
+12. The log of a run crashed or ended in Task Manager is kept
     as `SkyDemonConnect.crash.log`, and a balloon says so.
 13. One copy runs at a time in a Windows session. A copy MSFS starts waits
     up to 23 seconds for one still ending; with MSFS run as administrator,
     it first asks one that isn't to quit, then waits up to 30 seconds for
-    it. Any other start waits up to 3 seconds, not at all while the other's
+    it. Any other start waits up to 3 seconds, none while the other's
     tray icon shows.
 14. A copy MSFS or Windows at logon starts that finds another still
     running, or that MSFS starts and can't start, says why in

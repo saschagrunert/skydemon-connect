@@ -370,6 +370,7 @@
       this.procedures.set("");
       this.approach.set(null);
       this.fieldLooks.start("", this.flight);
+      this.taxiing.end();
       this.planTold = { text: "", procedures: "", approach: "", at: 0 };
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:

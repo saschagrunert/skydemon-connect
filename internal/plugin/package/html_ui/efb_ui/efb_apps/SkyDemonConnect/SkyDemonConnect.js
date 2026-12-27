@@ -21978,6 +21978,173 @@
     }
   }
 
+  // ---- The frequencies while taxiing in ----------------------------------
+
+  // An L:var that tells the app, should it load anew, that the aircraft
+  // taxies in: the sim's UTC then, in seconds of the day and one more, set
+  // every TAXI_IN_TELL_S, 0 while it doesn't. One older than TAXI_IN_S is of
+  // another flight. The airport there is then looked up, as where none was
+  // found at the landing, every TAXI_IN_ASK_MS until found.
+  const TAXI_IN_VAR = "L:SKYDEMONCONNECT_TAXI_IN";
+  const TAXI_IN_TELL_S = 10;
+  const TAXI_IN_S = 60;
+  const TAXI_IN_ASK_MS = 10000;
+
+  /**
+   * The frequencies of the airport the aircraft landed at, see
+   * Sender.landedAt, whatever route the page shows by then: from when the
+   * flight is summed up, as the page moves then anyway, until the
+   * turnaround, see Landed, it flies again, or MSFS moves it to another
+   * airport. Kept as an engine stopped and started again on the way starts
+   * the block times anew. The pilot log then has none of the arrival's
+   * open, see FieldLooks.calling.
+   */
+  class TaxiIn {
+    /** @param {Sender} sender */
+    constructor(sender) {
+      this.sender = sender;
+      // shown: the airport's facilityInfo, "" while the aircraft doesn't
+      // taxi in, or without one.
+      /** @type {Subject<string>} */
+      this.shown = sdk.Subject.create("");
+      // due: it taxies in, saidAt when TAXI_IN_VAR said so last, null
+      // before; loaded: as that told, with no landing seen, and stillSince
+      // then when it came to stand, null while it moves; askAt is when the
+      // airport may be looked up next, by Date.now; place is where the
+      // aircraft was as of the last look, and left the landing whose airport
+      // MSFS moved it away from, see Blocks.ground, null for none.
+      this.due = false;
+      /** @type {number | null} */
+      this.saidAt = null;
+      this.loaded = false;
+      /** @type {number | null} */
+      this.stillSince = null;
+      this.askAt = 0;
+      this.place = { lat: 0, lon: 0 };
+      /** @type {Landed | null} */
+      this.left = null;
+    }
+
+    /** The aircraft doesn't taxi in any more, or the flight was left. */
+    end() {
+      if (this.due) {
+        sendKey(TAXI_IN_VAR, "number", 0);
+      }
+      this.due = false;
+      this.saidAt = null;
+      this.loaded = false;
+      this.stillSince = null;
+      this.askAt = 0;
+      this.shown.set("");
+    }
+
+    /** Looks at the aircraft, each second, right after Measured. */
+    look() {
+      const s = this.sender;
+      const { ground } = s.tracker.blocks;
+      const zulu = SimVar.GetSimVarValue("E:ZULU TIME", "seconds");
+      const { place } = this;
+      this.place = planePosition();
+      const { lat, lon } = this.place;
+      const moved =
+        this.due && distanceM(place.lat, place.lon, lat, lon) > TOOK_OFF_M;
+      if (moved) {
+        this.left = ground;
+      }
+      // Not told by itself, as MSFS restarts the flight.
+      this.loaded = !ground && (this.loaded || (!this.due && this.told(zulu)));
+      const over = this.loaded
+        ? this.parked(zulu)
+        : !ground || ground.turned || ground === this.left;
+      if (moved || over) {
+        this.end();
+        return;
+      }
+      this.due = this.due || this.loaded || s.flown.get() !== null;
+      if (!this.due) {
+        return;
+      }
+      if (
+        this.saidAt === null ||
+        secondsBetween(this.saidAt, zulu) >= TAXI_IN_TELL_S
+      ) {
+        this.saidAt = zulu;
+        sendKey(TAXI_IN_VAR, "number", zulu + 1);
+      }
+      const at = s.landedAt();
+      if (at && at.info) {
+        this.show(at.info);
+      } else if (!at && !this.shown.get()) {
+        this.find();
+      }
+    }
+
+    /**
+     * Shows info, the airport's, without its Approach beside a Tower: nobody
+     * calls that on the ground.
+     * @param {string} info
+     */
+    show(info) {
+      const towered = info.includes("TWR ");
+      const parts = info
+        .split(" · ")
+        .filter((part) => !towered || !part.startsWith("APP "));
+      this.shown.set(parts.join(" · "));
+    }
+
+    /**
+     * Whether TAXI_IN_VAR tells that the aircraft, on the ground with an
+     * engine running, taxied in just before zulu, the sim's UTC.
+     * @param {number} zulu
+     */
+    told(zulu) {
+      const { prev } = this.sender.tracker.blocks;
+      const at = Number(SimVar.GetSimVarValue(TAXI_IN_VAR, "number"));
+      return (
+        at > 0 &&
+        !!prev &&
+        prev.onGround &&
+        prev.running &&
+        secondsBetween(at - 1, zulu) <= TAXI_IN_S
+      );
+    }
+
+    /**
+     * Whether, once loaded, the aircraft flies or is on blocks with every
+     * engine stopped, as Blocks has it after a landing it saw.
+     * @param {number} zulu
+     */
+    parked(zulu) {
+      const { prev, flown } = this.sender.tracker.blocks;
+      if (groundSpeedKt() >= STANDING_KT) {
+        this.stillSince = null;
+      } else if (this.stillSince === null) {
+        this.stillSince = zulu;
+      }
+      return (
+        flown ||
+        (!!prev &&
+          !prev.running &&
+          this.stillSince !== null &&
+          secondsBetween(this.stillSince, zulu) >= STAND_S)
+      );
+    }
+
+    /** Looks up the airport the aircraft is at, once TAXI_IN_ASK_MS. */
+    find() {
+      const now = Date.now();
+      if (now < this.askAt) {
+        return;
+      }
+      this.askAt = now + TAXI_IN_ASK_MS;
+      this.sender.lookAirport((code, name, info) => {
+        if (this.due && !this.shown.get()) {
+          this.show(info);
+        }
+      }, NEAR_START_M);
+    }
+  }
+
   // ---- The tank in use ---------------------------------------------------
 
   // The tank in use is the one that falls alone for TANKS_S seconds of the
@@ -24486,7 +24653,9 @@
      * the start's from the engine start to the takeoff, near it, not by SIM
      * ON GROUND alone, see flightTimes, then of those of near the first, also
      * once down there, until the turnaround, see Landed: the block times' on
-     * blocks is also a stop clear of the runway, as to call the Ground.
+     * blocks is also a stop clear of the runway, as to call the Ground. None
+     * while the aircraft taxies in, as the page has those of where it is
+     * above all then, see TaxiIn.
      * @param {RouteDetails} d
      * @returns {Called | null}
      */
@@ -24506,6 +24675,9 @@
       const start = !!was && was.of === "start";
       if (!flew && !onGround()) {
         return start ? was : null;
+      }
+      if (this.sender.taxiing.due) {
+        return null;
       }
       if (!flew && this.live && nearStart(d.route)) {
         return { of: "start", name: "", info: "" };
@@ -26057,9 +26229,7 @@
       this.connectVersion = sdk.Subject.create("");
       // notices shows what SkyDemonConnect tells the pilot while MSFS
       // runs, as notifications.
-      this.notices = new PcNotices((text, style, title) =>
-        this.notify(text, style, title),
-      );
+      this.notices = new PcNotices((...said) => this.notify(...said));
       // live and times: the tracker's, live null when there is nothing.
       this.tracker = new Tracker((name, unit) =>
         SimVar.GetSimVarValue(name, unit),
@@ -26435,6 +26605,10 @@
       this.fieldLooks = new FieldLooks(this);
       this.fields = this.fieldLooks.shown;
       this.called = this.fieldLooks.called;
+      // taxiing finds whose frequencies the page shows while the aircraft
+      // taxies in, in taxiIn.
+      this.taxiing = new TaxiIn(this);
+      this.taxiIn = this.taxiing.shown;
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
@@ -26603,6 +26777,8 @@
           this.dropLoadSaid();
           this.nameLanding();
           this.measured.tick(this.tracker, d);
+          this.nameRunway();
+          this.taxiing.look();
           this.lookAtFields(d, t.live);
           this.lookAtApproach(heard.approach);
         }
@@ -27520,9 +27696,9 @@
       this.landedFor = landings;
       const seq = this.nameSeq;
       const landing = this.landing;
-      this.lookAirport((code, name) => {
-        if (this.landing === landing && !at && code) {
-          this.landedNear = { name: code, full: name };
+      this.lookAirport((code, name, info) => {
+        if (landing !== null && this.landing === landing && !at && code) {
+          this.landedNear = { name: code, full: name, info };
         }
         if (this.nameSeq === seq && this.landedFor === landings) {
           this.toAirport = code;
@@ -27532,27 +27708,61 @@
     }
 
     /**
+     * Names the airport on whose runway the aircraft touched down, see
+     * findSpot, where it isn't the one it is named to have landed at, see
+     * landedAt, e.g. the wrong one, near the destination: at once, and in
+     * full once looked up. Right after Measured, which finds the spot.
+     */
+    nameRunway() {
+      const last = this.measured.landings.slice(-1)[0];
+      const spot = last ? last.note.spot : null;
+      const at = this.landedAt();
+      const { landing } = this;
+      if (!spot || landing === null || (at && at.name === spot.airport)) {
+        return;
+      }
+      this.landedNear = { name: spot.airport, full: "", info: "" };
+      this.lookAirport(
+        (code, name, info) => {
+          if (this.landing === landing && code) {
+            this.landedNear = { name: code, full: name, info };
+            this.refreshPage();
+          }
+        },
+        NEAR_START_M,
+        last.note,
+      );
+    }
+
+    /**
      * Looks up the sim's airport nearest the aircraft within m, see
      * airportHere, or nearest to at, where given, in the search kept, and
-     * hands its code and its name to took, "" for none, also where the
-     * search fails, which is logged.
-     * @param {(code: string, name: string) => void} took
+     * hands its code, its name and its facilityInfo, by the rules of the
+     * route shown, to took, each "" for none, also where the search fails,
+     * which is logged.
+     * @param {(code: string, name: string, info: string) => void} took
      * @param {number} m
      * @param {{ lat: number, lon: number }} [at]
      */
     lookAirport(took, m, at) {
+      const d = this.details.get();
+      const vfr = !!d && !!d.route.vfr;
       airportHere(this.facLoader, SEARCH_MS, m, true, at)
         .then(
           (fac) =>
             fac
-              ? took(ident(fac), airportName(simText(fac.name), ident(fac)))
-              : took("", ""),
+              ? took(
+                  ident(fac),
+                  airportName(simText(fac.name), ident(fac)),
+                  facilityInfo(fac, false, vfr),
+                )
+              : took("", "", ""),
           (e) => {
             console.error(
               "[SkyDemonConnect] no airport where the aircraft stands: " +
                 errorText(e),
             );
-            took("", "");
+            took("", "", "");
           },
         )
         .catch((e) => {
@@ -27649,7 +27859,8 @@
     /**
      * Where the aircraft landed last, for the page: at its route's
      * destination as it landed, see nearestEnd, else at the airport
-     * nameLanding found, null for none, and before a landing.
+     * nameLanding found, or on whose runway, see nameRunway, null for none,
+     * and before a landing.
      * @returns {LandedAt | null}
      */
     landedAt() {
@@ -27665,6 +27876,28 @@
           landing === null ? null : this.nearestEnd([taken, details]);
       }
       return this.landedNear;
+    }
+
+    /**
+     * Whether the pilot log has nothing the flight summed up hasn't: it is
+     * of the route just flown, whose points that has, see pointsHtml, not
+     * by the avionics' flight plan, whose approach that hasn't, nor of the
+     * next one, which may be the same, see nextRoute.
+     */
+    logRepeats() {
+      const flown = this.measured.flown.get();
+      const shown = this.details.get();
+      const d =
+        this.routeFlown() || (shown && this.shows(shown.route) ? shown : null);
+      return (
+        !!flown &&
+        !!flown.points &&
+        this.times.get().landing !== null &&
+        !!d &&
+        d.route.id === this.tracker.landedOn &&
+        this.log.get() === null &&
+        this.nextRoute() === null
+      );
     }
 
     /**
@@ -27817,7 +28050,7 @@
         const m =
           at && end ? distanceM(at.lat, at.lon, end.lat, end.lon) : Infinity;
         if (leg && m <= within) {
-          near = { name: leg.to, full: leg.toName };
+          near = { name: leg.to, full: leg.toName, info: leg.toInfo };
           within = m;
         }
       }
@@ -28872,6 +29105,7 @@
       this.procedures.set("");
       this.approach.set(null);
       this.fieldLooks.start("", this.flight);
+      this.taxiing.end();
       this.planTold = { text: "", procedures: "", approach: "", at: 0 };
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
@@ -31752,6 +31986,7 @@
     "landedAt",
     "loadsEarly",
     "loadsSince",
+    "logRepeats",
     "nextRoute",
     "routeFlown",
     "sendText",
@@ -31891,6 +32126,7 @@
             live && live.fis,
             s.called.get(),
             s.approach.get(),
+            s.taxiIn.get(),
           );
         },
       },
@@ -33675,6 +33911,18 @@
   }
 
   /**
+   * The frequencies of info, a point's, see facilityInfo, to tap.
+   * @param {string} info
+   * @returns {Freq[]}
+   */
+  function freqsOf(info) {
+    return info
+      .split(" · ")
+      .filter(tunable)
+      .map((part) => ({ of: tunable(part), text: escapeHtml(part) }));
+  }
+
+  /**
    * parts, as HTML, and those of info, a point's, see facilityInfo, e.g.
    * "TWR 118.755 · 189 ft", with more, as pointMoreHtml has them.
    * @param {string[]} parts
@@ -33683,17 +33931,13 @@
    * @param {Freq[]} [more]
    */
   function infoHtml(parts, info, tuned, more = []) {
-    const said = parts.slice();
-    /** @type {Freq[]} */
-    const freqs = [];
-    for (const part of info ? info.split(" · ") : []) {
-      const of = tunable(part);
-      if (of) {
-        freqs.push({ of, text: escapeHtml(part) });
-      } else {
-        said.push(escapeHtml(part));
-      }
-    }
+    const freqs = freqsOf(info);
+    const said = parts.concat(
+      info
+        .split(" · ")
+        .filter((part) => part && !tunable(part))
+        .map(escapeHtml),
+    );
     const known =
       listHtml(said) || (freqs.length > 0 ? "" : "Nothing else known");
     return known + freqsHtml(freqs.concat(more), tuned);
@@ -33732,17 +33976,18 @@
    * Whether the page has the frequency of to tap, see tunable, at a point
    * of the route of d, see pointMoreHtml, at the alternate, called, as fis,
    * see fisParts, or of the approach flown, see approachFreqs, each null for
-   * none.
+   * none, or in taxiIn, see TaxiIn.
    * @param {string} of
    * @param {RouteDetails | null} d
    * @param {AreaFis | null | undefined} fis
    * @param {Called | null} [called]
    * @param {ApproachShown | null} [approach]
+   * @param {string} [taxiIn]
    */
-  function offersFrequency(of, d, fis, called, approach) {
-    const infos = d
-      ? [d.legs.fromInfo].concat(d.legs.legs.map((leg) => leg.toInfo))
-      : [];
+  function offersFrequency(of, d, fis, called, approach, taxiIn = "") {
+    const infos = [taxiIn].concat(
+      d ? [d.legs.fromInfo, ...d.legs.legs.map((leg) => leg.toInfo)] : [],
+    );
     if (called) {
       infos.push(called.info);
     }
@@ -37291,6 +37536,11 @@
 .skydemon-connect .sdc-fis > .sdc-hint { margin-top: 4px; }
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
 .skydemon-connect .sdc-more .sdc-button { flex-basis: calc(33.3% - 12px); max-width: 8.2em; padding: 0.62em 0.2em; font-size: 1.15em; white-space: nowrap; }
+.skydemon-connect .sdc-taxi-in { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 8px; color: #c3c9d4; font-size: 0.8571em; }
+.skydemon-connect .sdc-taxi-in > .sdc-buttons { margin-right: 0; }
+.skydemon-connect .sdc-taxi-in .sdc-button { padding: 14px 20px; white-space: nowrap; }
+.skydemon-connect .sdc-narrow .sdc-taxi-in .sdc-button { padding: 12px 10px; }
+.skydemon-connect .sdc-taxi-in > .sdc-buttons + * { margin-bottom: 12px; }
 .skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px; border-top: 1px solid #a0a8b8; }
 .skydemon-connect .sdc-legs .sdc-sid td:first-child { border-left-color: #ec8fa4; }
 .skydemon-connect .sdc-legs .sdc-star td:first-child { border-left-color: #b1c94e; }
@@ -38555,9 +38805,9 @@
   }
 
   /**
-   * The destination of a route the aircraft landed at: its name, and that
-   * in full.
-   * @typedef {{ name: string, full: string }} LandedAt
+   * The airport the aircraft landed at, a route's destination or another:
+   * its name, that in full, and its facilityInfo.
+   * @typedef {{ name: string, full: string, info: string }} LandedAt
    */
 
   /**
@@ -39214,9 +39464,10 @@
 
   /**
    * Where the cards go of each page some of which move: in one column as one
-   * has it, in two as two, while a card of by shows, else as bare. See
+   * has it, in two as two, while a card of by shows, else as bare, or as
+   * over where the page has no pilot log, see Sender.logRepeats. See
    * SkyDemonConnectView.place.
-   * @type {Record<string, { by: string[], one: Columns, two: Columns, bare: Columns }>}
+   * @type {Record<string, { by: string[], one: Columns, two: Columns, bare: Columns, over?: Columns }>}
    */
   const PLACES = {
     // On the left what the pilot does, on the right whether it works out. One
@@ -39259,6 +39510,17 @@
       bare: [
         ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
         ["nextRouteCard", "approachCard", "logBox"],
+      ],
+      over: [
+        ["landedCard", "nextCard", "fieldNow"],
+        [
+          "nextRouteCard",
+          "approachCard",
+          "live",
+          "metarCard",
+          "times",
+          "logBox",
+        ],
       ],
     },
   };
@@ -39398,7 +39660,7 @@
       /** @type {Trip | null} */
       this.trip = null;
       // placed: which layout of PLACES each page has, see place.
-      /** @type {Record<string, "one" | "two" | "bare">} */
+      /** @type {Record<string, "one" | "two" | "bare" | "over">} */
       this.placed = {};
       for (const page of Object.keys(PLACES)) {
         this.placed[page] = "one";
@@ -39725,15 +39987,17 @@
     }
 
     /**
-     * The Flight page: the landing and the next route, the next point, what
-     * the aircraft does now and the approach, then the pilot log, the nearest
-     * METAR and the block times: elsewhere in two columns, see PLACES.
+     * The Flight page: while taxiing in the frequencies there, then the
+     * landing and the next route, the next point, what the aircraft does now
+     * and the approach, then the pilot log, the nearest METAR and the block
+     * times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
       return div(
         "flightPage",
         "",
+        div("taxiIn", "sdc-taxi-in"),
         this.columns(
           "flight",
           [
@@ -39742,6 +40006,7 @@
               "sdc-card",
               div("landed", "sdc-blocks"),
               ...this.folded("points"),
+              div("landedCredits", "sdc-credits"),
             ),
             div("nextRouteCard", "sdc-card"),
             div(
@@ -39890,7 +40155,14 @@
         fuel,
       );
       all(
-        [sender.live, sender.log, sender.tuned, sender.called, sender.approach],
+        [
+          sender.live,
+          sender.log,
+          sender.tuned,
+          sender.called,
+          sender.approach,
+          sender.taxiIn,
+        ],
         () => this.showLive(),
       );
       all([sender.times, sender.flown], times);
@@ -40080,7 +40352,14 @@
         const by = places.by.some(
           (name) => this.refs[name].instance.style.display !== "none",
         );
-        const to = !this.shownWide ? "one" : by ? "two" : "bare";
+        const alone = places.over && this.sender.logRepeats();
+        const to = !this.shownWide
+          ? "one"
+          : by
+            ? "two"
+            : alone
+              ? "over"
+              : "bare";
         const was = this.placed[page];
         const waits =
           page === "plan" &&
@@ -40092,7 +40371,7 @@
           continue;
         }
         this.placed[page] = to;
-        places[to].forEach((names, i) => {
+        (places[to] || places.bare).forEach((names, i) => {
           const column = this.refs[page + (i === 0 ? "Left" : "Right")];
           const { children } = column.instance;
           names.forEach((name, at) => {
@@ -40981,7 +41260,8 @@
      * live, the live log: made anew only for other details, or while the
      * live log of its route is or was in it, as without that the log is
      * the route's alone, with the FIS, by itself where no log shows, see
-     * fisHtml. Not during a tap, which may be of one of its rows.
+     * fisHtml. None where the flight summed up has it all, see
+     * Sender.logRepeats. Not during a tap, which may be of one of its rows.
      */
     showDetails(live) {
       if (this.hidden) {
@@ -41024,8 +41304,10 @@
         this.shut = "";
       }
       const called = d && calledPoint(d, now, this.shut);
+      const repeats = this.sender.logRepeats();
       const of = [
         d,
+        repeats,
         name,
         this.openPoint,
         tuned,
@@ -41050,10 +41332,13 @@
       this.loggedShown = logged;
       // Written only when it changed: the live log is new each second,
       // even where nothing in it changed.
+      this.shown("logBox", !repeats);
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint, tuned, unfolded, called)
+          ? repeats
+            ? ""
+            : routeHtml(d, live, this.openPoint, tuned, unfolded, called)
           : (name
               ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
               : '<div class="sdc-plain">No route yet</div>') +
@@ -41097,6 +41382,7 @@
       const sender = this.sender;
       const d = this.logShown();
       const live = sender.live.get();
+      this.showTaxiIn();
       this.showDetails(live);
       this.showTimes();
       this.part(
@@ -41131,6 +41417,20 @@
         return;
       }
       this.part("approachCard", html);
+    }
+
+    /**
+     * The frequencies while the aircraft taxies in, see TaxiIn, with what
+     * the last tap on one did: not during a tap, which may be of one.
+     */
+    showTaxiIn() {
+      const { taxiIn, tuned } = this.sender;
+      const html = freqsHtml(freqsOf(taxiIn.get()), tuned.get());
+      if (this.written.taxiIn !== html && this.pressing()) {
+        this.logHeld = true;
+        return;
+      }
+      this.part("taxiIn", html);
     }
 
     /**
@@ -41192,6 +41492,9 @@
       this.part("landed", landed);
       const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
       this.fold("points", line, more);
+      // Else the pilot log has them.
+      const d = this.sender.logRepeats() ? this.logShown() : null;
+      this.part("landedCredits", d ? creditsHtml(d.route.points) : "");
       this.shown("landedCard", landed !== "");
       const next = this.nextRoute();
       const was = this.written.nextRouteCard;

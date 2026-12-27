@@ -831,7 +831,9 @@
      * the start's from the engine start to the takeoff, near it, not by SIM
      * ON GROUND alone, see flightTimes, then of those of near the first, also
      * once down there, until the turnaround, see Landed: the block times' on
-     * blocks is also a stop clear of the runway, as to call the Ground.
+     * blocks is also a stop clear of the runway, as to call the Ground. None
+     * while the aircraft taxies in, as the page has those of where it is
+     * above all then, see TaxiIn.
      * @param {RouteDetails} d
      * @returns {Called | null}
      */
@@ -851,6 +853,9 @@
       const start = !!was && was.of === "start";
       if (!flew && !onGround()) {
         return start ? was : null;
+      }
+      if (this.sender.taxiing.due) {
+        return null;
       }
       if (!flew && this.live && nearStart(d.route)) {
         return { of: "start", name: "", info: "" };

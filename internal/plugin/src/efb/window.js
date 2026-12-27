@@ -22,6 +22,7 @@
     "landedAt",
     "loadsEarly",
     "loadsSince",
+    "logRepeats",
     "nextRoute",
     "routeFlown",
     "sendText",
@@ -161,6 +162,7 @@
             live && live.fis,
             s.called.get(),
             s.approach.get(),
+            s.taxiIn.get(),
           );
         },
       },

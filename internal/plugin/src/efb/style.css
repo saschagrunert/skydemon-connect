@@ -1156,6 +1156,30 @@
   font-size: 1.15em;
   white-space: nowrap;
 }
+/* Those of the airport landed at, above all while taxiing in, 60 px high, with
+   what a tap did beside them where there is room, so that it moves nothing. */
+.skydemon-connect .sdc-taxi-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--pale);
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-taxi-in > .sdc-buttons {
+  margin-right: 0;
+}
+.skydemon-connect .sdc-taxi-in .sdc-button {
+  padding: 14px 20px;
+  white-space: nowrap;
+}
+/* Three side by side at about 530 px. */
+.skydemon-connect .sdc-narrow .sdc-taxi-in .sdc-button {
+  padding: 12px 10px;
+}
+.skydemon-connect .sdc-taxi-in > .sdc-buttons + * {
+  margin-bottom: 12px;
+}
 .skydemon-connect .sdc-legs .sdc-total td {
   padding-top: 10px;
   border-top: 1px solid var(--dim);

@@ -14,9 +14,10 @@
 
   /**
    * Where the cards go of each page some of which move: in one column as one
-   * has it, in two as two, while a card of by shows, else as bare. See
+   * has it, in two as two, while a card of by shows, else as bare, or as
+   * over where the page has no pilot log, see Sender.logRepeats. See
    * SkyDemonConnectView.place.
-   * @type {Record<string, { by: string[], one: Columns, two: Columns, bare: Columns }>}
+   * @type {Record<string, { by: string[], one: Columns, two: Columns, bare: Columns, over?: Columns }>}
    */
   const PLACES = {
     // On the left what the pilot does, on the right whether it works out. One
@@ -59,6 +60,17 @@
       bare: [
         ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
         ["nextRouteCard", "approachCard", "logBox"],
+      ],
+      over: [
+        ["landedCard", "nextCard", "fieldNow"],
+        [
+          "nextRouteCard",
+          "approachCard",
+          "live",
+          "metarCard",
+          "times",
+          "logBox",
+        ],
       ],
     },
   };
@@ -198,7 +210,7 @@
       /** @type {Trip | null} */
       this.trip = null;
       // placed: which layout of PLACES each page has, see place.
-      /** @type {Record<string, "one" | "two" | "bare">} */
+      /** @type {Record<string, "one" | "two" | "bare" | "over">} */
       this.placed = {};
       for (const page of Object.keys(PLACES)) {
         this.placed[page] = "one";
@@ -525,15 +537,17 @@
     }
 
     /**
-     * The Flight page: the landing and the next route, the next point, what
-     * the aircraft does now and the approach, then the pilot log, the nearest
-     * METAR and the block times: elsewhere in two columns, see PLACES.
+     * The Flight page: while taxiing in the frequencies there, then the
+     * landing and the next route, the next point, what the aircraft does now
+     * and the approach, then the pilot log, the nearest METAR and the block
+     * times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
       return div(
         "flightPage",
         "",
+        div("taxiIn", "sdc-taxi-in"),
         this.columns(
           "flight",
           [
@@ -542,6 +556,7 @@
               "sdc-card",
               div("landed", "sdc-blocks"),
               ...this.folded("points"),
+              div("landedCredits", "sdc-credits"),
             ),
             div("nextRouteCard", "sdc-card"),
             div(
@@ -690,7 +705,14 @@
         fuel,
       );
       all(
-        [sender.live, sender.log, sender.tuned, sender.called, sender.approach],
+        [
+          sender.live,
+          sender.log,
+          sender.tuned,
+          sender.called,
+          sender.approach,
+          sender.taxiIn,
+        ],
         () => this.showLive(),
       );
       all([sender.times, sender.flown], times);
@@ -880,7 +902,14 @@
         const by = places.by.some(
           (name) => this.refs[name].instance.style.display !== "none",
         );
-        const to = !this.shownWide ? "one" : by ? "two" : "bare";
+        const alone = places.over && this.sender.logRepeats();
+        const to = !this.shownWide
+          ? "one"
+          : by
+            ? "two"
+            : alone
+              ? "over"
+              : "bare";
         const was = this.placed[page];
         const waits =
           page === "plan" &&
@@ -892,7 +921,7 @@
           continue;
         }
         this.placed[page] = to;
-        places[to].forEach((names, i) => {
+        (places[to] || places.bare).forEach((names, i) => {
           const column = this.refs[page + (i === 0 ? "Left" : "Right")];
           const { children } = column.instance;
           names.forEach((name, at) => {
@@ -1781,7 +1810,8 @@
      * live, the live log: made anew only for other details, or while the
      * live log of its route is or was in it, as without that the log is
      * the route's alone, with the FIS, by itself where no log shows, see
-     * fisHtml. Not during a tap, which may be of one of its rows.
+     * fisHtml. None where the flight summed up has it all, see
+     * Sender.logRepeats. Not during a tap, which may be of one of its rows.
      */
     showDetails(live) {
       if (this.hidden) {
@@ -1824,8 +1854,10 @@
         this.shut = "";
       }
       const called = d && calledPoint(d, now, this.shut);
+      const repeats = this.sender.logRepeats();
       const of = [
         d,
+        repeats,
         name,
         this.openPoint,
         tuned,
@@ -1850,10 +1882,13 @@
       this.loggedShown = logged;
       // Written only when it changed: the live log is new each second,
       // even where nothing in it changed.
+      this.shown("logBox", !repeats);
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint, tuned, unfolded, called)
+          ? repeats
+            ? ""
+            : routeHtml(d, live, this.openPoint, tuned, unfolded, called)
           : (name
               ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
               : '<div class="sdc-plain">No route yet</div>') +
@@ -1897,6 +1932,7 @@
       const sender = this.sender;
       const d = this.logShown();
       const live = sender.live.get();
+      this.showTaxiIn();
       this.showDetails(live);
       this.showTimes();
       this.part(
@@ -1931,6 +1967,20 @@
         return;
       }
       this.part("approachCard", html);
+    }
+
+    /**
+     * The frequencies while the aircraft taxies in, see TaxiIn, with what
+     * the last tap on one did: not during a tap, which may be of one.
+     */
+    showTaxiIn() {
+      const { taxiIn, tuned } = this.sender;
+      const html = freqsHtml(freqsOf(taxiIn.get()), tuned.get());
+      if (this.written.taxiIn !== html && this.pressing()) {
+        this.logHeld = true;
+        return;
+      }
+      this.part("taxiIn", html);
     }
 
     /**
@@ -1992,6 +2042,9 @@
       this.part("landed", landed);
       const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
       this.fold("points", line, more);
+      // Else the pilot log has them.
+      const d = this.sender.logRepeats() ? this.logShown() : null;
+      this.part("landedCredits", d ? creditsHtml(d.route.points) : "");
       this.shown("landedCard", landed !== "");
       const next = this.nextRoute();
       const was = this.written.nextRouteCard;

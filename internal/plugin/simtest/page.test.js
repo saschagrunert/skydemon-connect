@@ -1232,9 +1232,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
     () =>
       session({ avionics }, async ({ pilot, skyDemon, efb }) => {
         const page = efb.open();
-        const shown = () =>
+        const shown = (where = "log") =>
           ["TWR 118.300", "RADIO 122.500"].map((f) =>
-            page.said("log").includes(f),
+            page.said(where).includes(f),
           );
         skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
         await pilot.prepare();
@@ -1254,13 +1254,16 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.deepEqual(shown(), [false, true]);
         await pilot.flyTo(EDBB);
         await pilot.land();
-        // Clear of the runway, and on to the stand.
+        // Clear of the runway, and on to the stand: above all, once the
+        // flight is summed up.
         await pilot.stand(20);
-        assert.deepEqual(shown(), [false, true]);
+        assert.deepEqual(shown("taxiIn"), [false, true]);
+        assert.deepEqual(shown(), [false, false]);
         await pilot.taxi(20);
         await pilot.park();
-        assert.deepEqual(shown(), [false, true]);
+        assert.deepEqual(shown("taxiIn"), [false, true]);
         await pilot.shutDown(5);
+        assert.deepEqual(shown("taxiIn"), [false, false]);
         assert.deepEqual(shown(), [false, false]);
       }),
   );
