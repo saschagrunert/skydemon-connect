@@ -1,6 +1,7 @@
 // Unit tests of a tap on a frequency of the EFB app's page: into COM1's
-// standby, a VOR's into NAV1's, read back and said, never an active one,
-// and left by the cockpit set-up. See load.js and efb-helpers.js.
+// standby, an ATIS's into COM2's, a VOR's into NAV1's, read back and said,
+// never an active one, and left by the cockpit set-up. See load.js and
+// efb-helpers.js.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -17,9 +18,12 @@ const {
 
 const RADIOS = {
   "COM AVAILABLE:1": 1,
+  "COM AVAILABLE:2": 1,
   "NAV AVAILABLE:1": 1,
   "COM ACTIVE FREQUENCY:1": 121.9,
   "COM STANDBY FREQUENCY:1": 121.5,
+  "COM ACTIVE FREQUENCY:2": 123.13,
+  "COM STANDBY FREQUENCY:2": 121.5,
   "NAV ACTIVE FREQUENCY:1": 110,
   "NAV STANDBY FREQUENCY:1": 111,
 };
@@ -75,7 +79,7 @@ function tuning(more, ignores) {
   };
 }
 
-test("a frequency tapped goes on COM1's standby, a VOR's on NAV1's, read back and said, the actives left", async () => {
+test("a frequency tapped goes on COM1's standby, an ATIS's on COM2's, a VOR's on NAV1's, read back and said, the actives left", async () => {
   for (const [of, event, hz, key, text] of [
     [
       "com 118.755",
@@ -83,6 +87,21 @@ test("a frequency tapped goes on COM1's standby, a VOR's on NAV1's, read back an
       118755000,
       "COM STANDBY FREQUENCY:1",
       "COM1 standby 118.755",
+    ],
+    [
+      "atis 126.105",
+      "K:COM2_STBY_RADIO_SET_HZ",
+      126105000,
+      "COM STANDBY FREQUENCY:2",
+      "COM2 standby 126.105",
+    ],
+    // Also what COM2 has active, as the set-up leaves it.
+    [
+      "atis 123.130",
+      "K:COM2_STBY_RADIO_SET_HZ",
+      123130000,
+      "COM STANDBY FREQUENCY:2",
+      "COM2 standby 123.130",
     ],
     [
       "nav 115.95",
@@ -99,6 +118,7 @@ test("a frequency tapped goes on COM1's standby, a VOR's on NAV1's, read back an
     assert.deepEqual(plain(t.all), [[event, hz]]);
     assert.equal(t.values[key], hz / 1e6);
     assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 121.9);
+    assert.equal(t.values["COM ACTIVE FREQUENCY:2"], 123.13);
     assert.equal(t.values["NAV ACTIVE FREQUENCY:1"], 110);
     assert.deepEqual(plain(t.said()), [text, false]);
     assert.equal(t.tuner.tuned.get().of, of);
@@ -165,6 +185,31 @@ test("a frequency tapped that the aircraft doesn't take, takes in its own steps,
   }
 });
 
+test("an ATIS tapped goes on COM1's standby without a COM2, and leaves one tapped into the other COM", async () => {
+  const one = tuning({ "COM AVAILABLE:2": 0 });
+  one.tuner.tune("atis 126.105");
+  await one.after(2000);
+  assert.deepEqual(plain(one.all), [["K:COM_STBY_RADIO_SET_HZ", 126105000]]);
+  assert.deepEqual(plain(one.said()), ["COM1 standby 126.105", false]);
+  assert.deepEqual(plain(one.kept), [["com1s", 126.105]]);
+  assert.equal(one.tuner.tuned.get().of, "atis 126.105");
+
+  const t = tuning({}, ["K:COM2_STBY_RADIO_SET_HZ"]);
+  t.tuner.tune("com 118.755");
+  t.tuner.tune("atis 126.105");
+  await t.after(2000);
+  assert.deepEqual(plain(t.logged), [
+    ["log", "COM1 standby 118.755"],
+    ["error", "COM2 standby 126.105 not taken: tune it on the radio"],
+  ]);
+  assert.deepEqual(plain(t.kept), [
+    ["com1s", 118.755],
+    ["com2s", 126.105],
+    ["com2s", "given back"],
+  ]);
+  assert.equal(t.values["COM STANDBY FREQUENCY:1"], 118.755);
+});
+
 test("of two taps, the newest is said, and the log blames the radio for neither; none tunes what isn't a frequency of its radio", async () => {
   // The second is what the standby held before the first.
   const t = tuning({ "COM STANDBY FREQUENCY:1": 123.78 });
@@ -190,6 +235,7 @@ test("of two taps, the newest is said, and the log blames the radio for neither;
     "com",
     "com 115.950",
     "com 137.000",
+    "atis 115.950",
     "nav 118.00",
     "adf 345",
     "nav x",
@@ -199,7 +245,7 @@ test("of two taps, the newest is said, and the log blames the radio for neither;
   assert.equal(t.all.length, n);
 });
 
-test("pointMoreHtml: each frequency COM1 or NAV1 tunes to tap, no other, with what the last tap did below them", () => {
+test("pointMoreHtml: each frequency a COM radio or NAV1 tunes to tap, an ATIS as one, no other, with what the last tap did below them", () => {
   const { pointMoreHtml } = app();
   const more = (info, tuned) =>
     pointMoreHtml(
@@ -217,9 +263,11 @@ test("pointMoreHtml: each frequency COM1 or NAV1 tunes to tap, no other, with wh
       "AFIS 122.600 · ATIS 126.105 · 1,234 ft",
       [
         ["com 122.600", "AFIS 122.600"],
-        ["com 126.105", "ATIS 126.105"],
+        ["atis 126.105", "ATIS 126.105"],
       ],
     ],
+    ["AWOS 118.325", [["atis 118.325", "AWOS 118.325"]]],
+    ["ASOS 119.275", [["atis 119.275", "ASOS 119.275"]]],
     ["115.95", [["nav 115.95", "115.95"]]],
     // An NDB's, an ATIS on a VOR, a military one, none.
     ["345 kHz", []],
@@ -238,7 +286,7 @@ test("pointMoreHtml: each frequency COM1 or NAV1 tunes to tap, no other, with wh
     more("TWR 118.755 · ATIS 123.780", { of, text, warn });
   const row =
     sdcFreq("com 118.755", "TWR 118.755") +
-    sdcFreq("com 123.780", "ATIS 123.780") +
+    sdcFreq("atis 123.780", "ATIS 123.780") +
     "</div>";
   assert.ok(
     html("com 118.755", "COM1 <118.755>", false).endsWith(
@@ -246,12 +294,13 @@ test("pointMoreHtml: each frequency COM1 or NAV1 tunes to tap, no other, with wh
     ),
   );
   assert.ok(
-    html("com 123.780", "not taken", true).endsWith(
+    html("atis 123.780", "not taken", true).endsWith(
       row + '<div class="sdc-warn">not taken</div>',
     ),
   );
-  // Of another point's frequency.
+  // Of another point's frequency, also the same as another kind.
   assert.ok(html("com 121.900", "COM1", false).endsWith(row));
+  assert.ok(html("com 123.780", "COM1", false).endsWith(row));
 });
 
 test("view: a tap on a frequency tunes it, also on its text, not opening nor closing a point, and the pilot log says so; nothing is made anew under the finger", () => {
@@ -337,8 +386,14 @@ test("Sender: what the pilot tapped stays, by the set-up's reads again and with 
     await settle();
     return Object.assign(t, { box });
   };
-  const own = await run(["com 118.755", "nav 115.95"]);
+  const own = await run(["com 118.755", "atis 126.105", "nav 115.95"]);
   assert.equal(own.values[stby], 118.755);
+  assert.equal(own.values["COM STANDBY FREQUENCY:2"], 126.105);
+  assert.equal(
+    own.values["L:SKYDEMONCONNECT_TAPPED_COM2"],
+    126.105,
+    "told to a route plugin",
+  );
   assert.equal(own.values[nav], 115.95);
   // Another second VOR by a save: the pilot's stays.
   const points = NAV_ROUTE.points.filter((p, i) => i !== 3);

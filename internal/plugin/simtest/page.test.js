@@ -1160,11 +1160,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
 for (const [aircraft, avionics] of AIRCRAFT) {
   test(
     aircraft +
-      ", a frequency tapped in the pilot log goes on COM1's standby, right after the set-up too, and leaves its point open",
+      ", a frequency tapped in the pilot log goes on COM1's standby, an ATIS on COM2's, right after the set-up too, and leaves its point open",
     () =>
       session({ avionics }, async ({ pilot, skyDemon, cockpit, efb }) => {
         const COM1 = "COM ACTIVE FREQUENCY:1";
         const STBY = "COM STANDBY FREQUENCY:1";
+        const STBY2 = "COM STANDBY FREQUENCY:2";
         const page = efb.open();
         skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
         await pilot.stand(30);
@@ -1176,36 +1177,84 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.equal(cockpit.read(STBY), 118.3);
         assert.doesNotMatch(page.said("log"), /TWR 118\.300/);
         page.tapIn("log", "data-point", "0");
-        assert.match(page.said("log"), /TWR 118\.300 \| ATIS 123\.130/);
-        page.tapIn("log", "data-tune", "com 123.130");
+        assert.match(
+          page.said("log"),
+          /GND 121\.900 \| TWR 118\.300 \| ATIS 123\.130/,
+        );
+        page.tapIn("log", "data-tune", "atis 123.130");
         await pilot.stand(3);
-        assert.match(page.said("log"), /\| COM1 standby 123\.130 \|/);
-        assert.equal(cockpit.read(STBY), 123.13);
+        assert.match(page.said("log"), /\| COM2 standby 123\.130 \|/);
+        assert.equal(cockpit.read(STBY2), 123.13);
+        assert.equal(cockpit.read(STBY), 118.3);
+        page.tapIn("log", "data-point", "2");
+        page.tapIn("log", "data-tune", "com 122.500");
+        await pilot.stand(3);
+        assert.match(page.said("log"), /\| COM1 standby 122\.500 \|/);
+        assert.equal(cockpit.read(STBY), 122.5);
         assert.equal(cockpit.read(COM1), 121.9);
         // Flip-flopped at once: whoever set up reads its radios again
         // after 10 s and a minute, and leaves the pilot's, and the list
         // goes on telling what the set-up set.
-        pilot.set({ [COM1]: 123.13, [STBY]: 121.9 });
+        pilot.set({ [COM1]: 122.5, [STBY]: 121.9 });
         await pilot.stand(90);
         assert.equal(cockpit.read(STBY), 121.9);
-        assert.equal(cockpit.read(COM1), 123.13);
+        assert.equal(cockpit.read(COM1), 122.5);
+        assert.equal(cockpit.read(STBY2), 123.13);
         assert.equal(page.said("setupValues"), set);
         assert.match(page.said("statusBar"), SET);
-        assert.match(page.said("log"), /TWR 118\.300/);
-        assert.doesNotMatch(page.said("log"), /COM1/);
+        assert.match(page.said("log"), /RADIO 122\.500/);
+        assert.doesNotMatch(page.said("log"), /COM\d/);
 
         // In flight, the log made anew each second.
         await pilot.depart(EDBB);
         page.tapIn("log", "data-point", "0");
-        assert.doesNotMatch(page.said("log"), /TWR 118\.300/);
-        page.tapIn("log", "data-point", "2");
-        page.tapIn("log", "data-tune", "com 122.500");
+        assert.match(page.said("log"), /TWR 118\.300/);
+        page.tapIn("log", "data-tune", "com 118.300");
         await pilot.world.run(3);
-        assert.match(page.said("log"), /\| COM1 standby 122\.500 \|/);
-        assert.equal(cockpit.read(STBY), 122.5);
-        assert.equal(cockpit.read(COM1), 123.13);
+        assert.match(page.said("log"), /\| COM1 standby 118\.300 \|/);
+        assert.equal(cockpit.read(STBY), 118.3);
+        assert.equal(cockpit.read(COM1), 122.5);
         await pilot.arrive(EDBB);
-        assert.equal(cockpit.read(STBY), 122.5);
+        assert.equal(cockpit.read(STBY), 118.3);
+      }),
+  );
+
+  test(
+    aircraft +
+      ", the frequencies of the start show by themselves from the engine start to the takeoff, the destination's from the arrival on, unless closed",
+    () =>
+      session({ avionics }, async ({ pilot, skyDemon, efb }) => {
+        const page = efb.open();
+        const shown = () =>
+          ["TWR 118.300", "RADIO 122.500"].map((f) =>
+            page.said("log").includes(f),
+          );
+        skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+        await pilot.prepare();
+        assert.deepEqual(shown(), [false, false]);
+        pilot.startEngine();
+        await pilot.stand(3);
+        assert.deepEqual(shown(), [true, false]);
+        // Closed, it stays so.
+        page.tapIn("log", "data-point", "0");
+        assert.deepEqual(shown(), [false, false]);
+        await pilot.taxi(20);
+        assert.deepEqual(shown(), [false, false]);
+        await pilot.takeOff(90);
+        await pilot.flyTo(along(EDAA, 90, 5));
+        assert.deepEqual(shown(), [false, false]);
+        await pilot.flyTo(along(EDAA, 90, 8));
+        assert.deepEqual(shown(), [false, true]);
+        await pilot.flyTo(EDBB);
+        await pilot.land();
+        // Clear of the runway, and on to the stand.
+        await pilot.stand(20);
+        assert.deepEqual(shown(), [false, true]);
+        await pilot.taxi(20);
+        await pilot.park();
+        assert.deepEqual(shown(), [false, true]);
+        await pilot.shutDown(5);
+        assert.deepEqual(shown(), [false, false]);
       }),
   );
 
@@ -1224,14 +1273,15 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.stand(1);
         }
         assert.equal(cockpit.read(COM1), 121.9);
-        page.tapIn("log", "data-point", "0");
-        page.tapIn("log", "data-tune", "com 123.130");
+        page.tapIn("log", "data-point", "2");
+        page.tapIn("log", "data-tune", "com 122.500");
         await pilot.stand(2);
         pilot.set({ [COM1]: cockpit.read(STBY), [STBY]: cockpit.read(COM1) });
+        page.tapIn("log", "data-point", "0");
         page.tapIn("log", "data-tune", "com 118.300");
         for (let s = 0; s < 90; s++) {
           await pilot.stand(1);
-          assert.equal(cockpit.read(COM1), 123.13);
+          assert.equal(cockpit.read(COM1), 122.5);
           assert.equal(cockpit.read(STBY), 118.3);
         }
       }),
@@ -1246,15 +1296,15 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const page = efb.open();
         skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
         await pilot.stand(30);
-        page.tapIn("log", "data-point", "0");
-        page.tapIn("log", "data-tune", "com 123.130");
+        page.tapIn("log", "data-point", "2");
+        page.tapIn("log", "data-tune", "com 122.500");
         await pilot.stand(3);
-        assert.equal(cockpit.read(STBY), 123.13);
+        assert.equal(cockpit.read(STBY), 122.5);
         pilot.powerOn();
         while (!page.said("setupValues").includes("COM1 standby | 118.300")) {
           await pilot.stand(1);
         }
-        pilot.set({ [STBY]: 123.13 });
+        pilot.set({ [STBY]: 122.5 });
         await pilot.stand(30);
         assert.equal(cockpit.read(STBY), 118.3);
       }),

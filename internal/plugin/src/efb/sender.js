@@ -72,9 +72,8 @@
    */
   class Sender {
     constructor(bus, notifications) {
-      this.facLoader = new sdk.FacilityLoader(
-        sdk.FacilityRepository.getRepository(bus),
-      );
+      const repository = sdk.FacilityRepository.getRepository(bus);
+      this.facLoader = new sdk.FacilityLoader(repository);
       this.notifications = notifications || null;
       // status says what happened to the route in the avionics.
       this.status = sdk.Subject.create("Waiting for the flight to start");
@@ -521,9 +520,10 @@
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(firstPage());
       // fieldLooks asks what the aircraft needs at the route's fields, for
-      // fields, what the page shows of that, see FieldsShown.
+      // fields, what the page shows of that, see FieldsShown, and called.
       this.fieldLooks = new FieldLooks(this);
       this.fields = this.fieldLooks.shown;
+      this.called = this.fieldLooks.called;
       // fieldsFailed is the flight whose look failed, see lookAtFields.
       this.fieldsFailed = -1;
       // window hands the page over to its window in the PC's browser, and

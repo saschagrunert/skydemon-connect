@@ -192,12 +192,26 @@
         },
       ],
       frequencies: [
-        { type: 4, freqMHz: 129.105, name: "Egelsbach Info" },
+        { type: 6, freqMHz: 129.105, name: "EGELSBACH TOWER" },
+        { type: 5, freqMHz: 121.755, name: "GROUND" },
         { type: 1, freqMHz: 126.105, name: "ATIS" },
       ],
     },
   ];
   const IDENTS = [null, "ECHO", null, "NOVEM", null];
+
+  // Its alternate, with made-up frequencies.
+  const EDFZ = {
+    icao: "A      EDFZ ",
+    lat: ROUTE.alternate.lat,
+    lon: ROUTE.alternate.lon,
+    altitude: 231.65,
+    runways: [],
+    frequencies: [
+      { type: 6, freqMHz: 122.93, name: "MAINZ TOWER" },
+      { type: 1, freqMHz: 127.255, name: "ATIS" },
+    ],
+  };
 
   // Cologne/Bonn, EDDK, where AWAY is, with made-up frequencies: where
   // the aircraft stands before the flight, for the cockpit set-up
@@ -382,7 +396,9 @@
     const looks = sender.fieldLooks;
     looks.start(sender.route.id, sender.flight);
     looks.d = sender.details.get();
+    looks.live = sender.live.get();
     looks.places[1] = { fac: FACILITIES[4] };
+    looks.places[2] = { name: "EDFZ", fac: EDFZ };
     looks.told = {
       answer: Object.assign(
         { known: KNOWN, from: TAKEOFF, to: LANDING, alternate: ALTERNATE },
@@ -520,6 +536,7 @@
     sender.log.set(t.log);
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
+    sender.fieldLooks.live = t.live;
     sender.fieldLooks.tell();
   }
 
@@ -1239,18 +1256,17 @@
       },
     },
     // In the air on the third leg, after the route was sent and the
-    // cockpit set up at its start, the destination tapped in the pilot
-    // log and its ATIS, also in a wide window.
+    // cockpit set up at its start, the destination's frequencies open by
+    // themselves and its ATIS tapped, also in a wide window.
     flight: {
       widths: [936, 1280],
       simVars: AIRCRAFT,
       async setup(app) {
         await flying(app);
-        app.view.openPoint = ROUTE.points.length - 1;
         // As Tuner says it.
         app.sender.tuned.set({
-          of: "com 126.105",
-          text: "COM1 standby 126.105",
+          of: "atis 126.105",
+          text: "COM2 standby 126.105",
           warn: false,
         });
       },
@@ -1312,9 +1328,6 @@
           { to: turned, altFt: 3500, head: 4 },
           { to: near, altFt: 3500, head: 14 },
         ]);
-        // As the app's next look at the fields has it: the alternate first.
-        app.sender.fieldLooks.live = app.sender.live.get();
-        app.sender.fieldLooks.tell();
       },
     },
     // The same flight, with an approach with a hold loaded in the G1000,

@@ -1993,7 +1993,11 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
   };
   const vor = { icao: "VED    LEG  ", freqMHz: 115.95, lat: 0, lon: 1 };
   const ndb = { icao: "NEB    HAL  ", freqMHz: 345, lat: 0, lon: 2 };
-  assert.equal(facilityInfo(airport), "TWR 121.100 · ATIS 126.105 · 463 ft");
+  assert.equal(facilityInfo(airport), "ATIS 126.105 · TWR 121.100 · 463 ft");
+  assert.equal(
+    facilityInfo(airport, true),
+    "TWR 121.100 · ATIS 126.105 · 463 ft",
+  );
   assert.equal(facilityInfo(afis), "AFIS 122.600 · 100 ft");
   // Without an ATIS its AWOS, else its ASOS, as the cockpit set-up.
   const asos = { type: 13, freqMHz: 119.275, name: "ASOS" };
@@ -2007,7 +2011,7 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
       facilityInfo(
         Object.assign({}, afis, { frequencies: afis.frequencies.concat(more) }),
       ),
-      "AFIS 122.600 · " + info + " · 100 ft",
+      info + " · AFIS 122.600 · 100 ft",
     );
   }
   // Without a Tower, CTAF or Unicom, its FSS named after it, as the
@@ -2061,9 +2065,9 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
       { type: 1, freqMHz: 118.75, name: "ATIS" },
     ],
   };
-  assert.equal(facilityInfo(edaq), "TWR 135.155 · ATIS 118.750");
+  assert.equal(facilityInfo(edaq), "ATIS 118.750 · TWR 135.155");
   edaq.frequencies.push({ type: 4, freqMHz: 118.755, name: "CTAF" });
-  assert.equal(facilityInfo(edaq), "TWR 135.155 · ATIS 118.755");
+  assert.equal(facilityInfo(edaq), "ATIS 118.755 · TWR 135.155");
   assert.equal(facilityInfo(vor), "115.95");
   assert.equal(facilityInfo(ndb), "345 kHz");
   assert.equal(facilityInfo({ icao: "WED    ERUKI" }), "");
@@ -2088,7 +2092,7 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
         sdcList("463 ft") +
         '<div class="sdc-buttons sdc-freqs">' +
         sdcFreq("com 121.100", "TWR 121.100") +
-        sdcFreq("com 126.105", "ATIS 126.105") +
+        sdcFreq("atis 126.105", "ATIS 126.105") +
         "</div></td>",
     ),
     html,
@@ -2097,6 +2101,179 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
     html.includes('LEG<div class="sdc-pos">' + sdcList("115.95") + "</div>"),
     html,
   );
+});
+
+test("facilityInfo: an airport's frequencies in the order called, at the start and elsewhere, by the set-up's rules, each once", () => {
+  const { facilityInfo } = app();
+  const info = (frequencies, ...at) =>
+    facilityInfo(
+      {
+        icao: "A      EDAA ",
+        frequencies: frequencies.map(([type, freqMHz, name = ""]) => ({
+          type,
+          freqMHz,
+          name,
+        })),
+      },
+      ...at,
+    );
+  const big = [
+    [9, 127.955],
+    [8, 120.855],
+    [8, 124.455],
+    [6, 118.755],
+    [6, 119.755],
+    [5, 121.905],
+    [5, 121.705, "APRON"],
+    [7, 121.855],
+    [1, 126.105, "ARR ATIS"],
+    [1, 123.13, "DEP ATIS"],
+    [11, 126.95, "LANGEN INFORMATION"],
+  ];
+  const out = "DEL 121.855 · APRON 121.705 · GND 121.905 · TWR 118.755";
+  const back = "TWR 118.755 · GND 121.905 · APRON 121.705";
+  const alone = [
+    [7, 121.7],
+    [8, 125.1],
+    [4, 122.8, "Test Radio"],
+  ];
+  for (const [frequencies, starts, vfr, want] of [
+    [big, true, true, out + " · ATIS 123.130"],
+    [big, true, false, out + " · DEP 127.955 · ATIS 123.130"],
+    [big, false, true, "ATIS 126.105 · APP 120.855 · " + back],
+    // At a field of its own station alone, VFR, that one.
+    [alone, true, true, "RADIO 122.800"],
+    [alone, true, false, "DEL 121.700 · RADIO 122.800"],
+    [alone, false, true, "RADIO 122.800"],
+    [alone, false, false, "APP 125.100 · RADIO 122.800"],
+    // One frequency of two, by the first called, but not the ATIS's.
+    [
+      [
+        [5, 118.105],
+        [6, 118.105],
+        [1, 118.1],
+      ],
+      true,
+      true,
+      "GND 118.105",
+    ],
+    [
+      [
+        [5, 118.105],
+        [6, 118.105],
+        [1, 118.105],
+      ],
+      false,
+      true,
+      "TWR 118.105",
+    ],
+    // Only the weather shows where no COM radio tunes it.
+    [
+      [
+        [1, 115.95],
+        [6, 257.8],
+        [6, 118.1],
+      ],
+      true,
+      true,
+      "TWR 118.100 · ATIS 115.950",
+    ],
+    [[], true, true, ""],
+  ]) {
+    assert.equal(info(frequencies, starts, vfr), want);
+  }
+});
+
+test("view: the point of the airport called now is open by itself, unless the pilot closed it, and moves nothing during a tap", () => {
+  const { scope, sender, r, timers } = viewed();
+  const d = routeDetails(scope, ROUTE);
+  Object.assign(d.legs, { fromPos: "", fromInfo: "GND 121.905" });
+  Object.assign(d.legs.legs[1], { toPos: "", toInfo: "TWR 118.755" });
+  sender.details.set(d);
+  const log = r.log.instance;
+  const tap = (n) =>
+    log.listeners.click({
+      target: { getAttribute: (a) => (a === "data-point" ? n : null) },
+    });
+  const open = () =>
+    [
+      ...log.innerHTML.matchAll(
+        /data-point="(\d)">(?:(?!<tr).)*<tr class="sdc-more/g,
+      ),
+    ].map((m) => m[1]);
+  const called = (of, more) =>
+    sender.called.set(
+      of && Object.assign({ of, name: "", info: "" }, more || {}),
+    );
+  assert.deepEqual(open(), []);
+  called("start");
+  assert.deepEqual(open(), ["0"]);
+  // Another beside it, which stays as it closes by itself.
+  tap("1");
+  assert.deepEqual(open(), ["0", "1"]);
+  called(null);
+  assert.deepEqual(open(), ["1"]);
+  tap("1");
+  // Closed by the pilot, and opened again, it is theirs.
+  called("start");
+  tap("0");
+  assert.deepEqual(open(), []);
+  called(null);
+  called("start");
+  assert.deepEqual(open(), []);
+  tap("0");
+  called(null);
+  assert.deepEqual(open(), ["0"]);
+  tap("0");
+  // Not under the finger.
+  const root = r.root.instance;
+  root.listeners.mousedown();
+  called("end");
+  assert.deepEqual(open(), []);
+  root.listeners.mouseup();
+  timers.at(-1)[0]();
+  assert.deepEqual(open(), ["2"]);
+  tap("2");
+  assert.deepEqual(open(), []);
+  // The alternate below the others, only while it is called.
+  const info = "ATIS 126.105 · TWR 119.355 · 289 ft";
+  called("alternate", { name: "AD03", info });
+  assert.deepEqual(open(), ["3"]);
+  assert.match(log.innerHTML, />AD03<.*>Alternate<.*289\sft.*>TWR\s119\.355</);
+  tap("3");
+  assert.deepEqual(open(), []);
+  assert.match(log.innerHTML, />AD03</);
+  // One the sim knows nothing of has no row.
+  called("alternate", { name: "AD03" });
+  assert.deepEqual(open(), []);
+  assert.doesNotMatch(log.innerHTML, />AD03</);
+  called("alternate", { name: "AD03", info });
+  // Ahead, as the others flown to.
+  sender.live.set({
+    routeId: ROUTE.id,
+    legIndex: 2,
+    at: [null, null, { nm: 9, ete: 300, eta: 5400, fuel: 10 }],
+    passed: [3600, 3660, null],
+    gs: 90,
+    fob: 20,
+    lbsPerGallon: 6,
+    flow: 0,
+    low: "",
+  });
+  assert.match(log.innerHTML, /<tr class="sdc-leg" data-point="3">/);
+  sender.live.set(null);
+  called("end");
+  assert.deepEqual(open(), ["2"]);
+  assert.doesNotMatch(log.innerHTML, />AD03</);
+  // None without a frequency to tap.
+  d.legs.legs[1].toInfo = "189 ft";
+  sender.details.set(Object.assign({}, d));
+  assert.deepEqual(open(), []);
+  // Each flight anew.
+  called("start");
+  tap("0");
+  sender.page.set(pageState({ flight: 1 }));
+  assert.deepEqual(open(), ["0"]);
 });
 
 /** The elements of a tree whose own text is text. */

@@ -264,9 +264,11 @@ function tapping() {
   sender.route = route;
   sender.files.takeIn(route);
   const d = routeDetails(scope, route);
-  d.legs.fromInfo = "TWR 118.755 · 189 ft";
+  d.legs.fromInfo = "TWR 118.755 · ATIS 123.780 · 189 ft";
+  d.legs.fromPos = "";
   sender.details.set(d);
   sender.live.set({ fis: { mhz: 126.95, name: "Info" } });
+  sender.called.set({ of: "alternate", name: "AD03", info: "TWR 119.355" });
   sender.canSend.set(true);
   sender.canSetUp.set(true);
   sender.canLoad.set(true);
@@ -389,12 +391,15 @@ const TAPS = {
   tune: {
     clicks: [
       ["root", "data-tune", "com 118.755"],
+      ["root", "data-tune", "atis 123.780"],
       ["root", "data-tune", "com 126.950"],
+      ["root", "data-tune", "com 119.355"],
     ],
     changes: [
       // The one left has another frequency, and the route no longer
-      // counts.
+      // counts, nor its alternate.
       (s) => {
+        s.called.set(null);
         s.live.set({ fis: { mhz: 127.5, name: "Info" } });
         s.shows = () => false;
       },
@@ -475,10 +480,38 @@ test("window: the pilot log of the route flown while the newest route is the nex
   assert.equal(act({ do: "tune", of: "com 118.755", seen }), false);
 });
 
+test("window: what is open by itself in the pilot log is so there too, and closed there alone", () => {
+  const { scope, sender, pages } = tapping();
+  const { view } = scope.SkyDemonConnect.inWindow(
+    scope.windowJson(scope.windowState(sender)),
+  );
+  view.onAfterRender(view.render());
+  const [here, log] = [pages[0], view.refs].map((refs) => refs.log.instance);
+  const other = view.props.sender;
+  const say = (called) => {
+    sender.called.set(called);
+    other.show(scope.windowJson(scope.windowState(sender)));
+    view.showAll();
+  };
+  const start = { of: "start", name: "", info: "" };
+  assert.match(log.innerHTML, /AD03<.*>TWR\s119\.355</);
+  say(start);
+  assert.match(log.innerHTML, />TWR\s118\.755</);
+  assert.doesNotMatch(log.innerHTML, /AD03/);
+  const getAttribute = (n) => (n === "data-point" ? "0" : null);
+  log.listeners.click({ target: { getAttribute } });
+  assert.doesNotMatch(log.innerHTML, />TWR\s118\.755</);
+  say(start);
+  assert.doesNotMatch(log.innerHTML, />TWR\s118\.755</);
+  assert.match(here.innerHTML, />TWR\s118\.755</);
+});
+
 test("window: a tap the page doesn't have does nothing", () => {
   const { there, act, did } = tapping();
   for (const [name, of] of [
     ["tune", "com 118.700"],
+    // The ATIS's, as a voice frequency.
+    ["tune", "com 123.780"],
     ["tune", ""],
     ["tune", "K:TOGGLE"],
     ["pickField", "0 rwy 07"],

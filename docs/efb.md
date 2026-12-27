@@ -69,9 +69,9 @@ landing at the destination, its runway drawn to scale, the descent from 50 ft
 above it, what is needed of it and what is left, and below it in one line what
 is left at the alternate; the FIS there, 123.525 Langen Information, as a
 button; the pilot log with the 3 points passed in one row, the last at 15:01Z,
-and the ETAs and fuel left ahead, and below the destination, tapped, its AFIS
-and ATIS as buttons and COM1 standby 126.105; the nearest METAR; and the block
-times">
+and the ETAs and fuel left ahead, and below the destination its ATIS, tower
+and ground as buttons and COM2 standby 126.105; the nearest METAR; and the
+block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -258,7 +258,8 @@ alt="The page Flight on a diversion: the next point is the alternate EDFZ,
 5.2 NM and 3:12 min to go, heading 256 degrees; the trip from the side,
 which ends at EDFZ, with Descend now; below it the destination EDFE, 14 NM
 and 7 min back, and Alternate EDFZ, 15:37Z, 110.6 L left there; the landing on
-runway 25R of EDFZ, 440 m left, and in one line EDFE, 820 m left">
+runway 25R of EDFZ, 440 m left, and in one line EDFE, 820 m left; in the
+pilot log, below EDFE, EDFZ with its ATIS and tower as buttons">
 
 On the way to the alternate.
 
@@ -376,9 +377,9 @@ same one.
 <img src="images/efb/procedures-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, taxiing to an IFR flight: the
 takeoff on runway 29 of EDKB, 320 m left; in the pilot log, below the start
-EDKB, the line SID TESTA1N to TESTA, runway 29, then its points TESTU and
-TESTA; below NOVEM the line STAR TESTO3B via TESTO, runway 26, then TESTO and
-TESTE, and the destination EDFE">
+EDKB and its AFIS as a button, the line SID TESTA1N to TESTA, runway 29,
+then its points TESTU and TESTA; below NOVEM the line STAR TESTO3B via TESTO,
+runway 26, then TESTO and TESTE, and the destination EDFE">
 
 A SID and a STAR loaded before the flight.
 
@@ -387,8 +388,8 @@ alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach
 loaded in the G1000: in the pilot log, below the next point, NOVEM, the
 line Approach RNAV GPS 08 LPV, then its points TAGIL, with Hold: time not
 counted, and OSPAK, each with its ETA and the fuel left there, and the
-destination EDFE, with the fuel planned too; below them Avionics' flight
-plan 89 NM and SkyDemon's plan 75 NM">
+destination EDFE, with the fuel planned too and its ATIS, tower and ground as
+buttons; below them Avionics' flight plan 89 NM and SkyDemon's plan 75 NM">
 
 An approach with a hold, loaded in flight. The time and fuel in a hold or
 a procedure turn aren't counted, and to a point you are vectored to the
@@ -401,12 +402,24 @@ SkyDemon's again.
 
 ### Tap a frequency
 
-Tap a point of the pilot log, then one of its frequencies, e.g.
-**TWR 118.755**, to put it on COM1's standby, a VOR's on NAV1's. Two
-seconds later the line below says `COM1 standby 118.755`, or `not taken`:
-then tune it yourself. A tap never changes the active frequency:
-flip-flop when it is time. What you tapped stays, as one you tune by
-hand, also as you change the route, until the
+The pilot log shows the frequencies you need now by themselves, in the
+order you call them: the start's from the engine start to the takeoff,
+e.g. **DEL**, **GND**, **TWR** and **ATIS**, and, of a route that isn't
+VFR, **DEP**; the destination's from 30 NM out until you stop the engines
+on blocks, the ATIS first, then e.g. **APP**, **TWR** and **GND**, or, on a
+diversion, the alternate's, in a row of its own below the others. Tap the
+point to close them, or any other point to see its own.
+
+A field without a tower has its own station, as **AFIS** or **RADIO** where
+MSFS's data names it so, else e.g. as **CTAF**. A frequency of two shows once,
+by the first you call.
+
+Tap a frequency, e.g. **TWR 118.755**, to put it on COM1's standby, an
+ATIS, AWOS or ASOS on COM2's, or on COM1's in an aircraft without a COM2,
+and a VOR's on NAV1's. Two seconds later the line below says e.g.
+`COM1 standby 118.755`, or `not taken`: then tune it yourself. A tap never
+changes the active frequency: flip-flop when it is time. What you tapped
+stays, as one you tune by hand, also as you change the route, until the
 [arrival presets](cockpit-setup.md#arrival-presets) 30 NM out, a
 turnaround's set-up or
 [one anew with a tap](cockpit-setup.md#anew-with-a-tap).
@@ -533,7 +546,8 @@ the right end of the status line">
   width on if it is wider than high, else in one. The browser's zoom,
   **Ctrl** and **+**, makes it larger, and the browser remembers that.
 - Its tabs, the pilot log's points and what else unfolds are its own: the
-  tablet may show another page meanwhile.
+  tablet may show another page meanwhile, and one closed there stays open
+  here.
 - The EFB app in MSFS stays the one that works, and hands over what it
   shows once a second. So the window needs MSFS with a flight; it says so
   where nothing comes. The app may start only once you opened the tablet
@@ -737,8 +751,9 @@ SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt, the wind,
 below it an arrow down with 11 and one to the right with 8 kt, and fuel; the
 takeoff on the wet runway 29 of 800 m from an intersection, 250 m left out
 and dark in the drawing, tight, 70 m left, what is advised reaching past the
-runway's end in amber, wet not counted; the pilot log; the nearest METAR, of Koln/Bonn (EDDK); and
-the block times with the engine start and off blocks">
+runway's end in amber, wet not counted; the pilot log, below the start its
+AFIS as a button; the nearest METAR, of Koln/Bonn (EDDK); and the block times
+with the engine start and off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.

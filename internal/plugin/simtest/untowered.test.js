@@ -57,7 +57,7 @@ for (const avionics of ["G1000", null]) {
             holds([122.8, 125.1, 119.275, 121.5]);
             // Below the destination, tapped, the same frequencies.
             page.tapIn("log", "data-point", "2");
-            assert.match(page.said("log"), /MULTICOM 122\.900.*AWOS 118\.325/);
+            assert.match(page.said("log"), /AWOS 118\.325.*MULTICOM 122\.900/);
 
             await pilot.depart(EDBB);
             await pilot.flyTo(EDBB);
