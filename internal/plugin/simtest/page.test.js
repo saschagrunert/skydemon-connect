@@ -1334,31 +1334,37 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             await pilot.prepare();
             pilot.startEngine();
             await pilot.taxi(30);
-            assert.ok(!page.shown("fisCard"));
+            assert.doesNotMatch(page.said("log"), /FIS/);
             for (let flight = 0; flight < 2; flight++) {
               await pilot.takeOff(flight ? 270 : 90);
               await pilot.flyTo(flight ? EDAA : EDBB);
-              assert.equal(
-                page.said("fisCard"),
-                "FIS | 126.950 Muenchen Information",
+              // Once, with openAIP's credit of it, also below no pilot log.
+              const said = page.said("log");
+              assert.equal(said.split("FIS 126.950").length, 2, said);
+              assert.match(
+                said,
+                // Back without a route.
+                saved && !flight
+                  ? /\| FIS 126\.950 \| Total .*\| FIS: Muenchen Information · .*openAIP/
+                  : /FIS 126\.950 \| FIS: Muenchen Information · .*openAIP/,
               );
-              // openAIP's credit of it, also below no pilot log.
-              assert.match(page.said("fisCredit"), /^FIS: .*openAIP/);
-              page.tapIn("fisCard", "data-tune", "com 126.950");
+              page.tapIn("log", "data-tune", "com 126.950");
               await pilot.world.run(3);
-              assert.match(page.said("fisCard"), /\| COM1 standby 126\.950$/);
+              assert.match(
+                page.said("log"),
+                /FIS 126\.950 \| COM1 standby 126\.950 · Muenchen Information \| (Total|FIS:) /,
+              );
               assert.equal(cockpit.read(STBY), 126.95);
-              assert.equal(page.said("log").includes("COM1"), false);
+              assert.equal(page.said("log").split("COM1").length, 2);
               await pilot.land();
               // Down: nothing of it, up to the next takeoff.
               await pilot.world.run(1);
-              assert.ok(!page.shown("fisCard"));
-              assert.ok(!page.shown("fisCredit"));
+              assert.doesNotMatch(page.said("log"), /FIS/);
               await pilot.park();
               await pilot.shutDown();
-              assert.ok(!page.shown("fisCard"));
+              assert.doesNotMatch(page.said("log"), /FIS/);
               await pilot.powerAgain();
-              assert.ok(!page.shown("fisCard"));
+              assert.doesNotMatch(page.said("log"), /FIS/);
               pilot.startEngine();
               await pilot.taxi(30);
             }

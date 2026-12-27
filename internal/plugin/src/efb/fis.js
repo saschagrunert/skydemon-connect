@@ -2,7 +2,7 @@
 
   /**
    * Whom to call where the aircraft flies, for the page, see
-   * fisHtml: the FIS of openAIP's sector there, as SkyDemonConnect
+   * fisParts: the FIS of openAIP's sector there, as SkyDemonConnect
    * answers it, see askFis, asked for in flight only, every FIS_ASK_MS at
    * most: again once the aircraft moved FIS_MOVED_M, or FIS_CLIMBED_FT up
    * or down, or as far as the nearest edge or limit of a sector was, as it

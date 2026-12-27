@@ -472,7 +472,7 @@ test("window: the pilot log of the route flown while the newest route is the nex
   const [here, there] = [pages[0], view.refs].map(
     (refs) => refs.log.instance.innerHTML,
   );
-  assert.match(there, />Z<.*>Y<.*>AD01</);
+  assert.match(there, />Z<.*>Y<.*>AD01<.*data-tune="com 126\.950"/);
   assert.equal(there, here);
   const seen = view.props.sender.seen.tune;
   assert.equal(act({ do: "tune", of: "com 119.005", seen }), true);
