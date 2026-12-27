@@ -220,6 +220,23 @@ const nextOf = ({ marks }) =>
     .map((mark) => mark.at)
     .find((at) => at.cx && [at.fill, at.stroke].includes(MAGENTA));
 
+/** The px in a drawing w wide of what is nm along a trip of total NM. */
+const wholeAt = (nm, total, w) => 11 + (nm / total) * (w - 22);
+/** The same where it shows the last 30 NM alone. */
+const nearAt = (nm, total, w) => 23 + ((nm - total + 30) / 30) * (w - 34);
+
+/** The dots and rings of trip, their places in px. */
+const dotsOf = (trip) =>
+  plain(trip.marks.filter(({ tag }) => tag === "circle")).map(
+    ({ at }) => at.cx,
+  );
+
+/** Where the aircraft of trip is, in px. */
+const planeOf = (trip) =>
+  Number(
+    trip.marks.find(({ at }) => at.transform).at.transform.match(/\((\d+)/)[1],
+  );
+
 /** Checks that trip keeps to its box, and its texts apart. */
 const check = (trip, what) => checkDrawing(scope, trip, what);
 
@@ -258,7 +275,10 @@ test("tripOf: planned and all along each flight, all of it in its box, no text o
           const { nm: way } = live.at[live.at.length - 1];
           const total = Math.max(way, d.legs.nm);
           const here = total - way + live.at[live.legIndex].nm;
-          const x = 11 + (here / total) * (room.w - 22);
+          // The last 30 NM alone, of a trip of 40 or more.
+          const near = way <= 30 && total >= 40;
+          assert.equal(trip.near, near, at);
+          const x = (near ? nearAt : wholeAt)(here, total, room.w);
           assert.ok(Math.abs(nextOf(trip).cx - x) <= 1, at);
           // Its height never changes, so that nothing below it moves.
           assert.equal(trip.h, tripOf(d, flight[0], room).h, at);
@@ -819,6 +839,188 @@ test("tripOf: level flight at the edge of its height doesn't scale it to and fro
   );
 });
 
+test("tripOf: within 30 NM of the end it shows the last ones alone, and what came before runs off to the left", () => {
+  for (const performance of [DA40, BARE]) {
+    const route = routeOf(LEGS, { performance });
+    const d = details(route, names(4));
+    const said = flown(route, () => 3500, { nmFrom: 30 });
+    for (const room of ROOMS) {
+      const { w } = room;
+      let was = null;
+      const tops = new Set();
+      for (const live of said) {
+        const { nm: left } = live.at[4];
+        const trip = tripOf(d, live, room, was);
+        was = trip;
+        check(trip, left + " NM before, " + w);
+        assert.equal(trip.near, left <= 30, left + " NM");
+        if (!trip.near) {
+          assert.equal(dotsOf(trip).length, 5);
+          continue;
+        }
+        tops.add(trip.topFt);
+        assert.match(trip.label, /^The last 30 NM to EDBB from the side$/);
+        // POI0 and POI1, at 6 and 26 NM of 69, and the start are left out: no
+        // dot and no name of theirs, and how far it goes in the start's place.
+        const all = words(trip);
+        assert.ok(!all.some((t) => /EDAA|POI[01]/.test(t)), all.join());
+        assert.ok(all.includes("30 NM") && all.includes("EDBB"));
+        assert.deepEqual(
+          dotsOf(trip).sort((a, b) => a - b),
+          [Math.round(nearAt(61, 69, w)), w - 11],
+        );
+        // The plan and the ground go to the edge.
+        const from = (colour) =>
+          trip.marks
+            .find(({ at }) => at.stroke === colour && at.d)
+            .at.d.match(/^M(\d+) /)[1];
+        assert.deepEqual([from("#8b95a6"), from("#5b6474")], ["0", "0"]);
+        const x = nearAt(69 - left, 69, w);
+        assert.ok(Math.abs(planeOf(trip) - Math.min(x, w - 21)) <= 1);
+      }
+      // By the altitudes there, not the 4,500 ft before, all the way down.
+      assert.deepEqual([...tops], [3500]);
+    }
+    // The page Plan has the whole trip.
+    assert.equal(tripOf(d, null, ROOMS[2]).near, false);
+  }
+});
+
+test("tripOf: the last NM stay alone until 5 more are left, and of a trip little longer it shows all", () => {
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  const [live] = flown(route, () => 3500, { nmTo: 40 }).slice(-1);
+  /** live with left NM to the end. */
+  const leftOf = (left) => {
+    const by = left - live.at[4].nm;
+    const at = live.at.map((p) => p && Object.assign({}, p, { nm: p.nm + by }));
+    const trip = Object.assign({}, live.trip, { path: null });
+    return Object.assign({}, live, { at, trip });
+  };
+  let was = null;
+  const near = (left) => {
+    was = tripOf(d, leftOf(left), ROOMS[2], was);
+    check(was, left + " NM");
+    return was.near;
+  };
+  assert.deepEqual(
+    [32, 30.1, 30, 30.4, 34.9, 31, 35.1, 34, 30.1, 29].map(near),
+    [false, false, true, true, true, true, false, false, false, true],
+  );
+  // Between, the aircraft stays at the left, with all its way before it.
+  near(33);
+  assert.equal(planeOf(was), 23);
+  assert.ok(words(was).includes("33 NM"));
+  assert.match(was.label, /^The last 33 NM to /);
+
+  for (const [nm, far] of [
+    [39, false],
+    [41, true],
+  ]) {
+    const short = routeOf([[nm, 3500]]);
+    const [last] = flown(short, () => 3500, { nmFrom: 20, nmTo: 25 }).slice(-1);
+    const trip = tripOf(details(short, names(1)), last, ROOMS[2]);
+    assert.equal(trip.near, far);
+    assert.equal(words(trip).includes("EDAA"), !far);
+  }
+});
+
+test("tripOf: near the end its height never falls, so that the descent is on one scale", () => {
+  const route = routeOf([[60, 4500]]);
+  const d = details(route, names(1));
+  const said = flown(route, downTo(1400, 58, 300), { nmFrom: 32 });
+  let was = null;
+  const tops = said.map((live) => (was = tripOf(d, live, ROOMS[2], was)).topFt);
+  assert.ok(tops[0] > 8000);
+  assert.deepEqual([...new Set(tops)], [tops[0]]);
+  // The ground is the destination's, at 400 ft, not the start's, at 200.
+  const { marks } = was;
+  const end = marks.find(({ at }) => at["stroke-dasharray"]).at.d;
+  const [, from, to] = end.match(/ ([\d.]+)L\S+ ([\d.]+)$/).map(Number);
+  const high = (2.3 * ROOMS[2].font * (1400 - 400)) / (tops[0] - 400);
+  assert.ok(Math.abs(to - from - high) <= 0.6, to - from + ", " + high);
+});
+
+const PARKED = { "SIM ON GROUND": 1, "GROUND VELOCITY": 0 };
+
+test("tripOf: the next point is drawn over the aircraft, those passed below it", () => {
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  const order = (nmTo) => {
+    const [live] = flown(route, () => 3500, { nmFrom: 50, nmTo }).slice(-1);
+    const { marks } = tripOf(d, live, ROOMS[0]);
+    const plane = marks.map(({ at }) => !!at.transform).lastIndexOf(true);
+    const x = Math.round(nearAt(61, 69, 434));
+    return marks.findIndex(({ at }) => at.cx === x) > plane;
+  };
+  assert.deepEqual([order(60.8), order(62)], [true, false]);
+  // Nor the start, where the aircraft stands before the takeoff.
+  const [stands] = flown(route, () => 200, { nmTo: 0.2, sim: () => PARKED });
+  const { marks } = tripOf(d, stands, ROOMS[0]);
+  const plane = marks.findIndex(({ at }) => at.transform);
+  assert.ok(marks.findIndex(({ at }) => at.cx === 11) < plane);
+});
+
+test("tripOf: near the alternate the last 30 NM to it are drawn, with the plan before", () => {
+  const far = { code: "EDCC", lat: 50 + 40 * NM, lon: 8.6, levelFt: 4500 };
+  const route = routeOf(LEGS, { alternate: far });
+  const d = details(route, names(4));
+  const said = flown(route, () => 3500, { nmTo: 66, to: far });
+  let was = null;
+  let alone = 0;
+  for (const live of said) {
+    was = tripOf(d, live, ROOMS[0], was);
+    check(was, "to EDCC");
+    const { to } = live.alternate;
+    if (to && was.near) {
+      alone++;
+      assert.match(was.label, /to EDCC from the side$/);
+      assert.ok(words(was).includes("EDCC") && !words(was).includes("EDAA"));
+      const total = to.began.along + Math.max(to.began.nm, to.nm);
+      const wide = Math.max(30, to.nm);
+      const x = 23 + ((wide - to.nm) / wide) * (434 - 34);
+      assert.ok(Math.abs(planeOf(was) - x) <= 1, total + ": " + planeOf(was));
+    }
+  }
+  assert.ok(alone > 5, String(alone));
+});
+
+test("tripOf: near the alternate its height is of what is drawn, not of where the diversion began", () => {
+  const far = { code: "EDCC", lat: 50 + 40 * NM, lon: 8.6, levelFt: 2500 };
+  const route = routeOf([[90, 9500]], { alternate: far });
+  const d = details(route, names(1));
+  const [live] = flown(route, () => 9500, { nmFrom: 38, nmTo: 40 }).slice(-1);
+  const line = { ft: 2000, altFt: 2000, legFt: 2500 };
+  const path = [
+    [0, 2000, 0],
+    [20, 1400, 600],
+  ];
+  const to = { nm: 20, began: { along: 40, nm: 60 }, line: { ...line, path } };
+  const diverts = Object.assign({}, live, { alternate: { to } });
+  const trip = tripOf(d, diverts, ROOMS[2]);
+  check(trip, "to EDCC");
+  assert.equal(trip.near, true);
+  // 30 NM of 40 on the way down from 9,500 to 2,000 ft are left out.
+  assert.ok(trip.topFt > 3500 && trip.topFt < 4500, String(trip.topFt));
+  // Nor of the way to the destination, near which it was drawn before.
+  const was = Object.assign({}, trip, { topFt: 9500 });
+  const top = (to) =>
+    tripOf(d, diverts, ROOMS[2], Object.assign({}, was, { to })).topFt;
+  assert.deepEqual([top("EDBB"), top("EDCC")], [trip.topFt, 9500]);
+});
+
+test("tripOf: an altitude isn't told where the line ahead crosses it", () => {
+  const route = routeOf([[60, 3500]]);
+  const d = details(route, names(1));
+  const told = (ft, nmTo) => {
+    const [live] = flown(route, () => ft, { nmFrom: 25, nmTo }).slice(-1);
+    const trip = tripOf(d, live, ROOMS[2]);
+    return words(trip).some((text) => /^3,500/.test(text));
+  };
+  assert.deepEqual([told(3500, 30), told(3500, 44)], [true, true]);
+  assert.deepEqual([told(6500, 30), told(6500, 44)], [false, false]);
+});
+
 test("tripOf: away from the route's start, all of it is on the scale of the way left", () => {
   const route = routeOf(LEGS);
   const d = details(route, names(4));
@@ -941,7 +1143,7 @@ test("tripOf: the line ahead is in the colour of each part of the flight, all of
     approach: { at: 4, name: "" },
   });
   const room = ROOMS[2];
-  const x = (nm) => 11 + (nm / 60) * (room.w - 22);
+  const x = (nm) => wholeAt(nm, 60, room.w);
   const near = (runs, want) => {
     assert.deepEqual(
       runs.map(([colour]) => colour),
@@ -974,8 +1176,16 @@ test("tripOf: the line ahead is in the colour of each part of the flight, all of
     const [live] = flown(route, () => 4500, { nmTo: nm }).slice(-1);
     const trip = tripOf(d, live, room);
     check(trip, "parts at " + nm);
-    const left = parts.slice(from);
-    left[0] = [left[0][0], x(nm), left[0][2]];
+    const here = 60 - live.at[6].nm;
+    const at = (to) => (nm > 30 ? nearAt : wholeAt)(to, 60, room.w);
+    const left = [
+      [ROSE, 0, 10],
+      [SKY, 10, 30],
+      [OLIVE, 30, 40],
+      [ORANGE, 40, 60],
+    ]
+      .slice(from)
+      .map(([colour, a, b]) => [colour, at(Math.max(a, here)), at(b)]);
     // The descent makes no other parts.
     near(aheadOf(trip), left);
     assert.deepEqual(
@@ -999,18 +1209,17 @@ test("tripOf: the parts begin at their points also from beside the route, and wh
   };
   // The end of each line, and the px of the points they end at.
   const ends = (trip) => aheadOf(trip).map(([, , to]) => to);
-  const dots = (trip) =>
-    trip.marks.filter(({ tag }) => tag === "circle").map(({ at }) => at.cx);
-  const near = (trip, of) =>
+  // Of the last 30 NM alone the points before are not drawn.
+  const near = (trip, of, cut = 0) =>
     ends(trip).forEach((to, i) =>
-      assert.ok(Math.abs(to - dots(trip)[of[i]]) <= 9, i + " to " + to),
+      assert.ok(Math.abs(to - dotsOf(trip)[of[i] - cut]) <= 9, i + " to " + to),
     );
   const route = routeOf(legs);
   const d = Object.assign(details(route, names(6)), parts);
   // 10 NM short of the start: all of it is drawn from there.
   const [live] = flown(route, () => 4500, { nmFrom: -12, nmTo: -10 }).slice(-1);
   const trip = tripOf(d, live, ROOMS[2]);
-  assert.ok(dots(trip)[0] > 50, "starts at " + dots(trip)[0]);
+  assert.ok(dotsOf(trip)[0] > 50, "starts at " + dotsOf(trip)[0]);
   assert.deepEqual(
     aheadOf(trip).map(([colour]) => colour),
     [ROSE, SKY, OLIVE, ORANGE],
@@ -1030,7 +1239,8 @@ test("tripOf: the parts begin at their points also from beside the route, and wh
     aheadOf(stepped).map(([colour]) => colour),
     [OLIVE, ORANGE],
   );
-  near(stepped, [4, 6]);
+  assert.equal(stepped.near, true);
+  near(stepped, [4, 6], 3);
 });
 
 test("tripOf: on a diversion no part has its colour", () => {
@@ -1062,9 +1272,8 @@ test("tripOf: on a diversion flown away from the alternate, the aircraft stays w
     ROOMS[2],
   );
   check(trip, "away from the alternate");
-  const { transform } = trip.marks.find(({ at }) => at.transform).at;
-  const x = Number(transform.match(/\((\d+)/)[1]);
-  const at = 11 + (began.along / (began.along + nm)) * (840 - 22);
+  const x = planeOf(trip);
+  const at = nearAt(began.along, began.along + nm, 840);
   assert.ok(Math.abs(x - at) <= 1, x + ", " + at);
 });
 

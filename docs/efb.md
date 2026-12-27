@@ -62,16 +62,17 @@ Import latest SimBrief plan">
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
 the altitude planned, how far and how long it is and the heading to
-steer, the trip from the side with the aircraft on it, Descend in 11 NM,
-5:50 min, and the destination, how far and how long it is, its time and the
-fuel left there, below it the alternate, alike; the ground speed, the wind,
-below it an arrow up with 7 and one to the left with 12 kt, fuel and flow; the
-landing at the destination, its runway drawn to scale, the descent from 50 ft
-above it, what is needed of it and what is left, and below it in one line what
-is left at the alternate; the pilot log with the 3 points passed in one row,
-the last at 15:01Z, and the ETAs and fuel left ahead, and below the
-destination its ATIS, tower and ground and the FIS there, 123.525, as buttons
-and COM2 standby 126.105; the nearest METAR; and the block times">
+steer, the last 30 NM of the trip from the side with the aircraft on them,
+Descend in 11 NM, 5:50 min, and the destination, how far and how long it is,
+its time and the fuel left there, below it the alternate, alike; the ground
+speed, the wind, below it an arrow up with 7 and one to the left with 12 kt,
+fuel and flow; the landing at the destination, its runway drawn to scale,
+the descent from 50 ft above it, what is needed of it and what is left, and
+below it in one line what is left at the alternate; the pilot log with the 3
+points passed in one row, the last at 15:01Z, and the ETAs and fuel left
+ahead, and below the destination its ATIS, tower and ground and the FIS
+there, 123.525, as buttons and COM2 standby 126.105; the nearest
+METAR; and the block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -261,11 +262,11 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 <img src="images/efb/diverted-936.png" width="420"
 alt="The page Flight on a diversion: the next point is the alternate EDFZ,
 5.2 NM and 3:12 min to go, heading 256 degrees; the trip from the side,
-which ends at EDFZ, with Descend now; below it the destination EDFE, 14 NM
-and 7 min back, and Alternate EDFZ, 15:37Z, 110.6 L left there; the landing on
-runway 25R of EDFZ, 440 m left, and in one line EDFE, 820 m left; in the
-pilot log, below EDFE, EDFZ with its ATIS and tower and the FIS there as
-buttons">
+its last 30 NM, which end at EDFZ, with Descend now; below it the
+destination EDFE, 14 NM and 7 min back, and Alternate EDFZ, 15:37Z, 110.6 L
+left there; the landing on runway 25R of EDFZ, 440 m left, and in one line
+EDFE, 820 m left; in the pilot log, below EDFE, EDFZ with its ATIS and tower
+and the FIS there as buttons">
 
 On the way to the alternate.
 
@@ -306,6 +307,13 @@ descent to the destination, then `Descend now` or `Needs` with the rate
 that still gets you there. Stay above the altitude planned, and the
 descent begins earlier; begin it early, and `Needs` comes earlier too.
 
+From 30 NM before the destination, or the alternate you divert to, it
+shows the last 30 NM alone, over its whole width: what you flew before
+runs off to the left, above `30 NM`, and its height is of the altitudes
+there. The whole trip comes back only where more than 35 NM are left
+again. A trip under 40 NM always shows all of it. The next point is
+drawn over the aircraft, so that you see it to the last.
+
 It tells no rate in the last mile, none too steep to fly, and none to a
 place whose elevation the app doesn't know: an alternate, or a destination
 without an airfield in MSFS. Within 250 ft of the altitude planned you are
@@ -315,8 +323,8 @@ standard pressure; the descent is by the altimeter.
 <img src="images/efb/above-936.png" width="420"
 alt="The page Flight above the altitude planned: the aircraft and the blue
 line ahead of it above the thin grey line of the plan, with 3,500 ft below
-it, Descend in 17 NM, 9:44 min; the points EDKB, ECHO and SGB passed, NOVEM
-next, and EDFE">
+it, Descend in 17 NM, 9:44 min; 30 NM at the left, NOVEM next, and EDFE at the
+right">
 
 Higher than planned: the descent begins before the plan's.
 

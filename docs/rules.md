@@ -46,8 +46,8 @@ text.
 - 5 NM: at the route's start; which route counts; moved; the airport without
   a route; the route the avionics took last; the pilot log; the next call; a
   SimBrief plan's departure
-- 30 NM: the arrival presets; the next call; the nearest METAR; traffic; the
-  approach's card
+- 30 NM: the arrival presets; the next call; the trip drawn; the nearest
+  METAR; traffic; the approach's card
 - 50 ft above the ground: takeoffs and landings, also slower
 - 100 ft, 250 ft, 1000 ft: the circuit and the autopilot's altitude; a FIS
   sector's lower limit above the airport; the FIS in flight; a cruise
@@ -499,16 +499,17 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    airspeed now does.
    Climbs, to the ceiling, and descents SkyDemon has count as planned,
    from the altitude now, as the trip drawn: the altimeter's, MSFS's true
-   one where 2000 ft off, to a flight level as on standard pressure;
-   drawn as the leg's within 250 ft. With a climb, the rest
-   is by the airspeed and burn now, but the more it climbs or descends,
-   the more by the cruise planned, times the share last flown, one below
-   80 % of the airspeed from 3 minutes without a climb to one of 300 ft.
-   The more it climbs, on balance too, or at first where planned higher,
-   the more this leg and those after at its altitude climb to it: from
-   none at 50 ft/min to all at 150, gained speed as height, over 30
-   seconds, back over 2 minutes. Down 300 ft from the cruise, nothing is
-   faster than now.
+   one where 2000 ft off, to a flight level by standard pressure; drawn
+   as the leg's within 250 ft. Within 30 NM of its end, until 35, a trip
+   of 40 or more is drawn from there. With a climb, the rest is by the
+   airspeed and burn now, but the more it climbs or descends, the more
+   by the cruise planned, times the share last flown, one below 80 % of
+   the airspeed from 3 minutes without a climb to one of 300 ft. The
+   more it climbs, on balance too, or at first where planned higher, the
+   more this leg and those after at its altitude climb to it: from none
+   at 50 ft/min to all at 150, gained speed as height, over 30 seconds,
+   back over 2 minutes. Down 300 ft from the cruise, nothing is faster
+   than now.
 2. A point keeps its name in the G1000.
 3. Tapped, an airport shows whom you call, by rules 1 to 7 of
    [COM radios](#com-radios), at the start its Departure, unless
@@ -518,16 +519,16 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    turnaround. An ATIS tapped goes to COM2, else COM1. Only a
    set-up anew or the presets set over one tapped, also flip-flopped.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
-   the unusable fuel included, as in the fuel on board. The fuel left at
-   the destination is in amber below 30 minutes at the cruise burn
-   planned, at the filed level, plus the unusable fuel, except where
-   MSFS's newer fuel system counts usable fuel alone, in red at or below
-   that, as shown, all in cruise or flown as now; only with a burn
-   planned, in the air, without unlimited fuel, once so for a minute,
-   which a climb of 150 ft/min or more counts back, until enough for 2
-   minutes more. Likewise the first alternate, as shown or in cruise;
-   the way there has the climb to its level, the descent and the cruise
-   held or planned, whichever burns more; on **Plan** as planned.
+   the unusable included, as on board. The fuel left at the destination
+   is in amber below 30 minutes at the cruise burn planned, at the filed
+   level, plus the unusable fuel, unless MSFS's newer fuel system counts
+   usable fuel alone, in red at or below that, as shown, all in cruise
+   or flown as now; only with a burn planned, in the air, without
+   unlimited fuel, once so for a minute, which a climb of 150 ft/min or
+   more counts back, until enough for 2 minutes more. Likewise the first
+   alternate, as shown or in cruise; the way there has the climb to its
+   level, the descent and the cruise held or planned, whichever burns
+   more; on **Plan** as planned.
    It is **Next** on the last leg once the way there, less the
    destination's, fell by 7 NM, until it rose as much or you track to a
    nearer destination or approach point.
@@ -1344,30 +1345,30 @@ routeserver/noairfield.go -->
 Guide: [How points are matched and named](names.md#how-points-are-matched-and-named).
 
 1. An aerodrome is the sim's nearest airport within 1 NM whose code is
-   only letters and digits; where the sim's nearest airport has another
-   code, e.g. a heliport's `DE-0123`, only within 500 m of it.
-2. A radio aid is the sim's nearest VOR or NDB within 0.25 NM (463 m);
-   any other point the sim's nearest waypoint, VOR or NDB within 0.1 NM
-   (185 m). The waypoints are IFR, terminal, RNAV and VFR ones; the VORs
-   include DMEs and TACANs, not ILSs or VOTs. Within 10 m, a VOR goes
-   before an NDB, and for other points a waypoint before both.
+   only letters and digits; where the nearest has another code, e.g. a
+   heliport's `DE-0123`, only within 500 m of it.
+2. A radio aid is the sim's nearest VOR or NDB within 0.25 NM; any
+   other point the sim's nearest waypoint, VOR or NDB within 0.1 NM.
+   The waypoints are IFR, terminal, RNAV and VFR; the VORs include
+   DMEs and TACANs, not ILSs or VOTs. Within 10 m, a VOR goes before an
+   NDB, for others a waypoint before both.
 3. Towns and your user waypoints are never matched.
 4. Every other point is a user waypoint at its position, named by its
-   ident, with a digit added where two would be the same, e.g. the
-   second `ECHO` as `E3` beside `ECHO 2`; an ident with a digit gets
-   none, a second `TOWER 12` is named by its kind.
-5. A point without a name is named by its kind, numbered from 01 along
+   ident, a digit added where two would be the same, e.g. the second
+   `ECHO` as `E3` beside `ECHO 2`; an ident with a digit gets none, a
+   second `TOWER 12` is named by its kind.
+5. A nameless point is named by its kind, numbered from 01 along
    the route, after 99 with letters, `0A` to `ZZ`; `NAV` is also a radio
    aid whose search failed, `WPT` also a point on the same navaid or
    waypoint as the point before. User waypoints you made in the G1000
    stay.
-6. Where MSFS doesn't answer the search for a point within 10 seconds,
+6. Where MSFS doesn't answer a point's search within 10 seconds,
    e.g. still loading its data, the point stays a user waypoint for now,
    after two such also the later ones, and the MFD says how many aren't
    found. Once they are, it is loaded or sent again by rule 5 of
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
 7. You are told of an aerodrome at a start, destination or alternate
-   with no airport or heliport within 2 NM, once per file saved in the
+   without airport or heliport within 2 NM, once per file saved in the
    last hour.
 
 ## openAIP's names

@@ -34582,6 +34582,9 @@
   // An aircraft from the left, its middle at 0, 0.
   const PLANE_PATH =
     "M17 1C15 -3 9 -5 3 -5L-10 -4L-15 -12H-19L-16 0C-15 3 -10 4 -4 4H11C15 4 17 3 17 1Z";
+  // How far its tail is behind that, and its nose before, in px as drawn.
+  const PLANE_TAIL = 23;
+  const PLANE_NOSE = 21;
   // A point's name longer than this isn't told, e.g. a position.
   const TRIP_NAME_MAX = 9;
   // An aircraft going down this close to where its descent is to begin has
@@ -34594,6 +34597,11 @@
   const LAST_NM = 1;
   const MOST_FPM = 1500;
   const MOST_SHARE = 2;
+  // From ARRIVAL_PRESET_NM before its end on, the page Flight shows a trip's
+  // last ones alone, where it is GAINS_NM longer, until the way to go is
+  // KEEPS_NM more again, so that it doesn't change to and fro: see showsLast.
+  const GAINS_NM = 10;
+  const KEEPS_NM = 5;
   // The top of the drawing grows by STEP_FT once the aircraft is ABOVE_FT over
   // it, and falls again only STAYS_FT lower, so that level flight at its edge
   // doesn't scale it to and fro.
@@ -34797,8 +34805,9 @@
    * the flight, see waysOf, is how the aircraft goes on from its altitude now,
    * by the figures all of the page is counted by. Null without a room, a leg
    * or an altitude, or where the aircraft isn't known to be. Without figures of
-   * the climb and the descent, each altitude is a step. was is the one shown
-   * before, whose height it keeps to.
+   * the climb and the descent, each altitude is a step. Near its end it shows
+   * the last of it alone, see showsLast. was is the one shown before, whose
+   * height and part of the trip it keeps to.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {Room | null} room
@@ -34816,9 +34825,24 @@
 
   /**
    * The drawing of a trip: all, whether each altitude planned is told in it,
-   * and topFt, the altitude at its top.
-   * @typedef {Drawing & { all: boolean, topFt: number }} Trip
+   * topFt, the altitude at its top, near, whether it shows its last NM alone,
+   * see showsLast, and to, where it ends.
+   * @typedef {Drawing & { all: boolean, topFt: number, near: boolean, to: string }} Trip
    */
+
+  /**
+   * Whether flying is so near the trip's end, along the way to go, that its
+   * last NM alone are drawn, as they were in was, the drawing before.
+   * @param {Flying} flying
+   * @param {Trip | null} was
+   */
+  function showsLast({ here, total }, was) {
+    const keeps = was && was.near ? KEEPS_NM : 0;
+    return (
+      total - here <= ARRIVAL_PRESET_NM + keeps &&
+      total >= ARRIVAL_PRESET_NM + GAINS_NM - keeps
+    );
+  }
 
   /** The drawing of a trip while it is made: see tripOf. */
   class TripDrawing {
@@ -34834,28 +34858,37 @@
       this.flying = flying;
       this.room = room;
       const { path, fromFt, toFt } = d.legs;
-      const before = flying ? flying.before : 0;
-      this.before = before;
+      const start = flying ? flying.before : 0;
+      this.before = start;
       this.planned =
         path && path.length > 1
           ? path.map(
-              ([nm, ft, sec]) => /** @type {Corner} */ ([before + nm, ft, sec]),
+              ([nm, ft, sec]) => /** @type {Corner} */ ([start + nm, ft, sec]),
             )
           : null;
       this.ahead = this.planned && flying ? aheadOf(flying) : null;
       this.total = flying ? flying.total : d.legs.nm;
       this.here = flying ? flying.here : 0;
+      // Drawn is the trip from there on, from the px left, and what goes on
+      // before that, up to the drawing's edge.
+      this.near = !!flying && showsLast(flying, was);
+      const way = Math.max(ARRIVAL_PRESET_NM, this.total - this.here);
+      this.from = this.near ? Math.max(0, this.total - way) : 0;
+      this.left = this.near ? PLANE_TAIL : TRIP_PAD;
+      this.wide = room.w - this.left - TRIP_PAD;
+      const before = (this.left / this.wide) * (this.total - this.from);
+      this.edge = Math.max(0, this.from - before);
       // The plan's line ends where a diversion began.
       const left = flying ? flying.left : null;
       this.end = left === null ? this.total : left;
       this.parts =
         left === null
-          ? waysOf(d).map(({ nm, part }) => ({ nm: before + nm, part }))
+          ? waysOf(d).map(({ nm, part }) => ({ nm: start + nm, part }))
           : [];
       this.steps = steps.map((step) =>
         Object.assign({}, step, {
-          from: before + step.from,
-          to: before + step.to,
+          from: start + step.from,
+          to: start + step.to,
         }),
       );
       const { performance: perf } = d.route;
@@ -34877,7 +34910,7 @@
 
       const { w, font } = room;
       this.size = Math.max(TRIP_TEXT * font, DRAW_TEXT_PX);
-      this.lowFt = Math.min(fromFt, toFt);
+      this.lowFt = this.near && left === null ? toFt : Math.min(fromFt, toFt);
       const flown = Math.max(
         flying ? flying.ft : -Infinity,
         ...(this.ahead || []).map(([, ft]) => ft),
@@ -34885,12 +34918,18 @@
       const over = (/** @type {number} */ ft) =>
         Math.max(
           this.lowFt + STEP_FT,
-          ...this.steps.map((step) => step.ft),
-          ...(this.planned || []).map((corner) => corner[1]),
+          ...this.shownFts(),
           Math.ceil((ft - ABOVE_FT) / STEP_FT) * STEP_FT,
         );
-      const stays = was ? Math.min(was.topFt, over(flown + STAYS_FT)) : 0;
-      this.topFt = Math.max(over(flown), stays);
+      const { legs } = d.legs;
+      this.to = flying ? flying.to : legs[legs.length - 1].to;
+      const kept = was && was.near === this.near ? was.topFt : 0;
+      // Near the same end it never falls: the descent stays on one scale.
+      const stays = this.near && was && was.to === this.to;
+      this.topFt = Math.max(
+        over(flown),
+        stays ? kept : Math.min(kept, over(flown + STAYS_FT)),
+      );
       this.w = w;
       this.high = (flying ? TRIP_AIR.flight : TRIP_AIR.plan) * font;
       this.top = (this.planned ? this.size * 1.5 : 0) + (flying ? 14 : 8);
@@ -34898,6 +34937,36 @@
       this.h = this.bottom + this.size * 1.55;
       /** @type {Mark[]} */
       this.marks = [];
+    }
+
+    /** The altitudes planned of what is drawn. */
+    shownFts() {
+      const { planned, steps, near, edge, end } = this;
+      if (!near) {
+        const corners = (planned || []).map((corner) => corner[1]);
+        return steps.map((step) => step.ft).concat(corners);
+      }
+      if (!planned) {
+        return steps.filter((step) => step.to > edge).map((step) => step.ft);
+      }
+      const [line, to] =
+        end > edge ? [planned, end] : [this.strayed(planned), this.here];
+      return partOf(line, edge, to).map((corner) => corner[1]);
+    }
+
+    /**
+     * From where a diversion began, on planned, to the aircraft: straight, as
+     * nobody kept it.
+     * @param {Corner[]} planned
+     * @returns {Corner[]}
+     */
+    strayed(planned) {
+      const { end, here, flying } = this;
+      const ft = ftAt(planned, end);
+      return [
+        [end, ft, 0],
+        [here, flying ? flying.ft : ft, 0],
+      ];
     }
 
     /** @param {Live | null} live */
@@ -34908,9 +34977,19 @@
       const all = this.steps.every(({ ft }) =>
         written.some((told) => Math.abs(told - ft) < 1),
       );
-      this.drawPoints(points, next);
+      const { flying, here } = this;
+      if (next) {
+        this.drawPole(next);
+      }
+      // Those ahead go over the aircraft, which would hide the next one, but
+      // not where it stands, before the takeoff or after the landing.
+      const over = (/** @type {TripPoint} */ point) =>
+        !!flying &&
+        flying.does !== "landed" &&
+        point !== points[0] &&
+        point.nm >= here;
+      this.drawPoints(points, next, (point) => !over(point));
       this.drawNames(points, next);
-      const { flying } = this;
       if (!flying || flying.does === "starts") {
         if (this.planned && this.end === this.total) {
           this.sayPlanned(this.planned);
@@ -34920,11 +34999,23 @@
       }
       if (flying) {
         this.drawPlane(flying.ft);
+        this.drawPoints(points, next, over);
       }
-      const { w, h, marks, legs, topFt } = this;
-      const to = legs.legs[legs.legs.length - 1].to;
-      const label = legs.from + " to " + to + " from the side";
-      return { w, h, scale: this.room.scale, label, marks, all, topFt };
+      const { w, h, marks, legs, topFt, near, to } = this;
+      const label = near
+        ? "The last " + this.nmDrawn() + " to " + to
+        : legs.from + " to " + legs.legs[legs.legs.length - 1].to;
+      return {
+        w,
+        h,
+        scale: this.room.scale,
+        label: label + " from the side",
+        marks,
+        all,
+        topFt,
+        near,
+        to,
+      };
     }
 
     /**
@@ -34932,8 +35023,10 @@
      * moves is drawn again only once it moved by one.
      */
     x(/** @type {number} */ nm) {
-      const share = this.total > 0 ? Math.min(nm, this.total) / this.total : 0;
-      const x = TRIP_PAD + share * (this.w - 2 * TRIP_PAD);
+      const { total, from } = this;
+      const share =
+        total > 0 ? (Math.min(nm, total) - from) / (total - from) : 0;
+      const x = this.left + share * this.wide;
       return this.flying ? Math.round(x) : x;
     }
     y(/** @type {number} */ ft) {
@@ -35020,7 +35113,7 @@
 
     /** The ground, the plan, and in flight how the aircraft goes on. */
     drawLines() {
-      const { planned, ahead, here, end, total, flying, bottom, before } = this;
+      const { planned, ahead, here, end, total, flying, bottom, edge } = this;
       const { white, grey } = DRAW;
       this.line(
         [
@@ -35035,31 +35128,30 @@
         return;
       }
       if (flying && here > end) {
-        // From where the diversion began: straight, as nobody kept it.
-        const flown = [
-          [end, ftAt(planned, end)],
-          [here, flying.ft],
-        ];
+        const flown = partOf(this.strayed(planned), Math.max(end, edge), here);
         this.area(flown, white, "0.06");
         this.way(flown, grey, 2);
       }
-      if (here > 0) {
-        this.area(partOf(planned, 0, Math.min(here, end)), white, "0.06");
+      const flownTo = Math.min(here, end);
+      if (flownTo > edge) {
+        this.area(partOf(planned, edge, flownTo), white, "0.06");
       }
       if (ahead) {
         const runs = this.runsOf(ahead);
         runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
-        this.way(partOf(planned, before, end), grey, 2);
+        if (end > edge) {
+          this.way(partOf(planned, Math.max(this.before, edge), end), grey, 2);
+        }
         runs.forEach(({ line, colour }) => this.way(line, colour, 5));
       } else {
-        const from = Math.max(before, here);
+        const from = Math.max(this.before, here);
         if (from < end) {
           const runs = this.runsOf(partOf(planned, from, end));
           runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
           runs.forEach(({ line, colour }) => this.way(line, colour, 5));
         }
-        if (here > 0) {
-          this.way(partOf(planned, 0, Math.min(here, end)), grey, 2);
+        if (flownTo > edge) {
+          this.way(partOf(planned, edge, flownTo), grey, 2);
         }
       }
       // The counting ends 1,000 ft above the field.
@@ -35078,8 +35170,11 @@
 
     /** Each altitude as a step, without figures of the ways between them. */
     drawSteps() {
-      const { here, bottom } = this;
+      const { here, bottom, edge } = this;
       for (const { from, to, ft } of this.steps) {
+        if (to <= edge) {
+          continue;
+        }
         const now = Math.max(from, Math.min(to, here));
         const ahead =
           now < to
@@ -35098,7 +35193,8 @@
         ])) {
           const over = colour === "";
           // A little apart from the next one.
-          const x1 = this.x(a) + (a === from ? 3 : 0);
+          const x1 =
+            this.x(Math.max(a, edge)) + (a === from && a >= edge ? 3 : 0);
           const x2 = this.x(b) - (b === to ? 3 : 0);
           if (a === b || x2 <= x1) {
             continue;
@@ -35176,8 +35272,8 @@
 
     /**
      * The altitudes ahead, below their lines, else above them, clear of the
-     * aircraft and of the line below next, where there is a place: those
-     * written. None on a diversion.
+     * aircraft, of its line and of the one below next, where there is a place:
+     * those written. None on a diversion.
      * @param {TripPoint | null} next
      */
     drawLevels(next) {
@@ -35205,14 +35301,18 @@
         const y = this.y(ft);
         const told = this.levelAt((from + to) / 2, ft);
         const texts = [told, told.replace(" ft", "")];
-        const placeOf = (/** @type {number} */ clear) => {
+        const placeOf = (
+          /** @type {number} */ clear,
+          /** @type {number} */ base,
+        ) => {
           for (const text of texts) {
             const half = wideAs(text, size, true) / 2;
             const x = [(x1 + x2) / 2, (x1 + pole) / 2, (pole + x2) / 2].find(
               (x) =>
                 x - half >= x1 &&
                 x + half <= x2 &&
-                Math.abs(x - clear) > half + 5,
+                Math.abs(x - clear) > half + 5 &&
+                !this.crossed(x - half, x + half, base),
             );
             if (x !== undefined) {
               return { x, text };
@@ -35220,13 +35320,14 @@
           }
           return null;
         };
-        const below = bottom - y > size * 1.6 ? placeOf(pole) : null;
-        const over = y - 13 - size > (planned ? size * 1.6 : 0);
-        const place = below || (over ? placeOf(-Infinity) : null);
+        const [under, above] = [y + size * 1.35, y - 13];
+        const below = bottom - y > size * 1.6 ? placeOf(pole, under) : null;
+        const over = above - size > (planned ? size * 1.6 : 0);
+        const place = below || (over ? placeOf(-Infinity, above) : null);
         if (place) {
           this.text(
             place.x,
-            below ? y + size * 1.35 : y - 13,
+            below ? under : above,
             [[place.text, DRAW.white, true]],
             "middle",
           );
@@ -35236,28 +35337,69 @@
       return written;
     }
 
-    /** Whether point has a line down to its name: not the trip's ends. */
-    hasPole(/** @type {{ nm: number }} */ point) {
-      return point.nm > 0 && point.nm < this.total;
+    /** Whether the line ahead crosses a text from x1 to x2 on the line base. */
+    crossed(
+      /** @type {number} */ x1,
+      /** @type {number} */ x2,
+      /** @type {number} */ base,
+    ) {
+      const corners = (this.ahead || []).map(([nm, ft]) => [
+        this.x(nm),
+        this.y(ft),
+      ]);
+      return corners.slice(1).some(([bx, by], i) => {
+        const [ax, ay] = corners[i];
+        const at = (/** @type {number} */ x) =>
+          ay +
+          ((by - ay) * (Math.max(ax, Math.min(bx, x)) - ax)) / (bx - ax || 1);
+        const [y1, y2] = [at(x1), at(x2)];
+        return (
+          ax < x2 &&
+          bx > x1 &&
+          Math.min(y1, y2) < base + 4 &&
+          Math.max(y1, y2) > base - this.size * 0.75 - 4
+        );
+      });
     }
 
-    /**
-     * A dot on the line for each point, the fields as rings on the ground:
-     * the next in magenta, with a line down to its name.
-     * @param {TripPoint[]} points
-     * @param {TripPoint | null} next
-     */
-    drawPoints(points, next) {
-      const { white, grey, card, magenta } = DRAW;
-      if (next && this.hasPole(next)) {
+    /** Whether point has a line down to its name: not the drawing's ends. */
+    hasPole(/** @type {{ nm: number }} */ point) {
+      return point.nm > this.from && point.nm < this.total;
+    }
+
+    /** The line from the next point down to its name. */
+    drawPole(/** @type {TripPoint} */ next) {
+      if (this.hasPole(next)) {
         const x = this.x(next.nm);
         const line = [
           [x, this.y(next.ft)],
           [x, this.bottom],
         ];
-        this.line(line, magenta, 2);
+        this.line(line, DRAW.magenta, 2);
       }
-      for (const point of points) {
+    }
+
+    /** How much of the trip is drawn, in words. */
+    nmDrawn() {
+      return Math.round(this.total - this.from) + " NM";
+    }
+
+    /** Whether what is at nm along has its place in the drawing. */
+    isShown(/** @type {number} */ nm) {
+      return this.x(nm) >= TRIP_PAD;
+    }
+
+    /**
+     * A dot on the line for each point shown that is one of those, the fields
+     * as rings on the ground: the next in magenta.
+     * @param {TripPoint[]} points
+     * @param {TripPoint | null} next
+     * @param {(point: TripPoint) => boolean} those
+     */
+    drawPoints(points, next, those) {
+      const { white, grey, card, magenta } = DRAW;
+      const shown = points.filter((p) => those(p) && this.isShown(p.nm));
+      for (const point of shown) {
         const field =
           point === points[0] || point === points[points.length - 1];
         const over = !!this.flying && point.nm < this.here;
@@ -35279,7 +35421,8 @@
     /**
      * The points' names on the ground, those that fit, in this order: the
      * trip's end, the next, its start, where the altitude changes, the
-     * others, those passed.
+     * others, those passed. Of the last NM alone then how many they are, on
+     * the left.
      * @param {TripPoint[]} points
      * @param {TripPoint | null} next
      */
@@ -35304,7 +35447,9 @@
       const taken = [];
       const y = this.bottom + size * 1.4;
       const ranked = points
-        .filter(({ name }) => name.length <= TRIP_NAME_MAX)
+        .filter(
+          ({ nm, name }) => this.isShown(nm) && name.length <= TRIP_NAME_MAX,
+        )
         .map((point, i) => ({ point, by: rank(point) * points.length + i }))
         .sort((a, b) => a.by - b.by);
       for (const { point } of ranked) {
@@ -35354,13 +35499,18 @@
           this.text(place, y, words, "middle");
         }
       }
+      const cut = this.nmDrawn();
+      if (this.near && !taken.some(([a]) => a < wideAs(cut, size) + 8)) {
+        this.text(0, y, [quiet(cut)]);
+      }
     }
 
     /**
      * Words on a pole from corner on: the first of variants that fits beside
      * it, on its left first, if left, and clear of those in taken, which it
      * joins. With must, the last of them stands above it where none does. A
-     * pole of the colour none has no line. Whether there was a place.
+     * pole of the colour none has no line, so the first may stand above it.
+     * Whether there was a place.
      * @param {Corner} corner
      * @param {Words[][]} variants
      * @param {{ size: number, left: boolean, must: boolean, pole: string, taken: [number, number][] }} how
@@ -35375,7 +35525,10 @@
           0,
         );
         const beside = [x - 9 - wide, x + 9];
-        const places = left ? beside : beside.reverse();
+        const above = Math.max(0, Math.min(w - wide, x - wide / 2));
+        const places = (left ? beside : beside.reverse()).concat(
+          pole === "none" ? above : [],
+        );
         const at = places.find(
           (x1) =>
             x1 >= 0 &&
@@ -35386,8 +35539,7 @@
         if (at === undefined && !last) {
           continue;
         }
-        const x1 =
-          at === undefined ? Math.max(0, Math.min(w - wide, x - wide / 2)) : at;
+        const x1 = at === undefined ? above : at;
         taken.push([Math.min(x1, x), Math.max(x1 + wide, x)]);
         const line = [
           [x, at === undefined ? top * 1.25 : top * 0.2],
@@ -35407,7 +35559,7 @@
      */
     sayPlanned(path) {
       const descent = descentOf(path);
-      if (!descent) {
+      if (!descent || descent[0] < this.edge) {
         return;
       }
       const top = Math.max(...path.map(([, ft]) => ft));
@@ -35424,7 +35576,9 @@
       ];
       const how = { size: this.size, must: false, pole: DRAW.dim };
       const count = this.marks.length;
-      const climbs = climb[0] > this.before && descent[0] - climb[0] > 0.5;
+      const climbs =
+        climb[0] > Math.max(this.before, this.edge) &&
+        descent[0] - climb[0] > 0.5;
       const both = says.some((words) => {
         this.marks.length = count;
         /** @type {[number, number][]} */
@@ -35578,7 +35732,10 @@
 
     /** The aircraft at the altitude ft, its middle where it is. */
     drawPlane(/** @type {number} */ ft) {
-      const x = Math.max(23, Math.min(this.w - 21, this.x(this.here)));
+      const x = Math.max(
+        PLANE_TAIL,
+        Math.min(this.w - PLANE_NOSE, this.x(this.here)),
+      );
       this.marks.push(...planeMarks(x, this.y(ft)));
     }
   }
