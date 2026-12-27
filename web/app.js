@@ -259,6 +259,10 @@ const app = {
   winds: (id) => session.winds(id),
   mine: () => session.mine,
   changeMine: (change) => session.changeMine(change),
+  get currency() {
+    return session.currency;
+  },
+  changeCurrency: (currency) => session.changeCurrency(currency),
 
   close(files) {
     session.close(files);

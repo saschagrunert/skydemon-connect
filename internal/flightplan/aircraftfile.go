@@ -198,6 +198,12 @@ type Aircraft struct {
 	// GlideKIAS is its indicated airspeed of the best glide, and GlideRatio
 	// how far that goes for its height, 0 for none.
 	GlideKIAS, GlideRatio float64
+	// HourlyCost is what an hour of it costs, in no known currency, 0 for
+	// none, CostWithoutFuel whether the fuel comes on top of that, and Fuel
+	// what it burns, "" for one not known.
+	HourlyCost      float64
+	CostWithoutFuel bool
+	Fuel            FuelKind
 	// Equipment is the aircraft's for a flight plan.
 	Equipment Equipment
 }
@@ -318,9 +324,12 @@ func (a *aircraftDoc) asAircraft() Aircraft {
 			HoldingMinutes: number(a.HoldingMinutes),
 			FinalMinutes:   number(a.FinalReserveMinutes),
 		},
-		GlideKIAS:  number(a.GlideAirspeed),
-		GlideRatio: number(a.GlideRatio),
-		Equipment:  a.equipment(),
+		GlideKIAS:       number(a.GlideAirspeed),
+		GlideRatio:      number(a.GlideRatio),
+		HourlyCost:      number(a.HourlyCost),
+		CostWithoutFuel: strings.EqualFold(strings.TrimSpace(a.HourlyCostIncludesFuel), "False"),
+		Fuel:            fuelKind(a.FuelType),
+		Equipment:       a.equipment(),
 	}
 
 	if out.Reserves.Contingency > maxContingency {

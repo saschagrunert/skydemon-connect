@@ -85,14 +85,14 @@ browserTest(
     );
     assert.equal(
       await answers(page),
-      "Time 41 min as planned Left at landing 46.9 L for 2 h 49 min " +
+      "Time 41 min as planned cost 164 Left at landing 46.9 L for 2 h 49 min " +
         "30.9 L above minimum Takeoff weight 1,050 kg 100 kg below the maximum balance inside",
     );
     const legs = page.locator(".legs tbody tr");
     assert.equal(await legs.count(), 5);
     assert.equal(await textOf(legs.nth(2)), "2 Radio aid 4,500 128 24 19 52.9");
     assert.match(
-      await textOf(page.locator(".card.fuel, .card").last()),
+      await textOf(page.locator(".card.oil")),
       /Taxi 8\.0 L Trip 41 min 13\.1 L .* Minimum 9\.8 gal 37\.1 L Usable 18\.0 gal 68\.0 L/,
     );
     // What the figures leave out is said.
@@ -118,13 +118,13 @@ browserTest(
     await fly(page, url, route);
     assert.equal(
       await answers(page),
-      "Time 41 min as planned Left at landing not known burns 13.1 L " +
+      "Time 41 min as planned cost 164 Left at landing not known burns 13.1 L " +
         "minimum 37.1 L Takeoff weight not known not in SkyDemon balance not checked",
     );
     await page.getByText("SkyDemon has no fuel for this aircraft").waitFor();
     // What it needs is known all the same.
     assert.match(
-      await textOf(page.locator(".card")),
+      await textOf(page.locator(".card.oil")),
       /^Fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L$/,
     );
     assert.match(
@@ -170,7 +170,7 @@ browserTest(
     await row(page, "6,500 ft").click();
     assert.match(
       await answers(page),
-      /^Time 42 min \+1 min Left at landing 45\.8 L for 2 h 45 min/,
+      /^Time 42 min \+1 min cost 168, \+4 Left at landing 45\.8 L for 2 h 45 min/,
     );
     const last = page.locator(".legs tbody tr").last();
     assert.match(await textOf(last), /6,500 146 6 42 45\.8$/);
@@ -211,7 +211,7 @@ browserTest(
     assert.equal(await headline(page).innerText(), "EDFE-EDKB");
     assert.match(
       await textOf(page.locator(".both")),
-      /^Both: 1 h 2\d min, 4\d\.\d L used with taxi, 2\d\.\d L left without refuelling$/,
+      /^Both: 1 h 2\d min, cost 3\d\d, 4\d\.\d L used, 2\d\.\d L left without refuelling$/,
     );
     await page.locator(".leg").first().click();
     assert.equal(await headline(page).innerText(), "EDKB-EDFE");
@@ -281,7 +281,7 @@ browserTest(
       await row(page, "D-EYYY").click();
       assert.match(await textOf(both), /^Both: /);
       await back();
-      assert.match(await textOf(both), /^Both: 1 h 23 min, 42\.6 L/);
+      assert.match(await textOf(both), /^Both: 1 h 23 min, cost 332, 42\.6 L/);
     }
   },
 );

@@ -18,9 +18,11 @@ import {
 } from "../draw/flight.js";
 import { crosses, meets, spread } from "../draw/geometry.js";
 import {
+  costText,
   differenceText,
   factsOf,
   isInHours,
+  moreCostText,
   sceneOf,
   spokenChoice,
   warningsOf,
@@ -715,6 +717,55 @@ test("a screen reader hears a choice whole", () => {
     "5,500 ft, 12 min, 4.7 L, too high for 18 NM, about 4,000 ft at most",
   );
   assert.equal(spoken(FLIGHTS.missing, "altitude")[2], "4,500 ft, planned");
+});
+
+test("costs are written alike, and beside the plan's as shown", () => {
+  const costs = (flight, question) => {
+    const scene = sceneOf(flight, question, {});
+    return scene.list.map((one) =>
+      [costText(scene, one), moreCostText(scene, one)]
+        .filter(Boolean)
+        .join(" ")
+        .replace("\u00a0", " "),
+    );
+  };
+  assert.deepEqual(costs(FLIGHTS.costs, "aircraft"), ["€123", "€113 −€10"]);
+  // €122.90 and €126.10 are €123 and €126.
+  assert.deepEqual(costs(FLIGHTS.costs, "altitude").slice(2), [
+    "€123",
+    "€126 +€3",
+    "€126 +€3",
+    "€129 +€6",
+  ]);
+  // A currency in letters says it once, and one without a rate nothing.
+  assert.deepEqual(costs(EXTREMES.dear, "aircraft"), [
+    "CHF 1,633",
+    "–",
+    "CHF 383 −1,250",
+  ]);
+  // Below a hundred all have their cents, and here no currency.
+  assert.deepEqual(costs(EXTREMES.cheap, "aircraft"), [
+    "64.92",
+    "77.00 +12.08",
+  ]);
+  assert.deepEqual(costs(WINDY.costly, "altitude").slice(-2), ["", ""]);
+  // Without any rate there are none, not even dashes.
+  assert.deepEqual(costs(vfr, "aircraft"), ["", ""]);
+});
+
+test("a screen reader hears what a choice costs", () => {
+  const spoken = (flight, question) => {
+    const scene = sceneOf(flight, question, {});
+    return scene.list.map((one) => spokenChoice(scene, one, "L"));
+  };
+  const [first, second] = spoken(FLIGHTS.costs, "aircraft");
+  assert.match(first, /, 13\.1 L, cost €123, /);
+  assert.match(second, /, 8\.1 L more than planned, cost €113, €10 less, /);
+  assert.match(
+    spoken(FLIGHTS.costs, "altitude")[0],
+    /, cost €123, the same cost as planned$/,
+  );
+  assert.match(spoken(EXTREMES.dear, "aircraft")[1], /, no cost known, /);
 });
 
 test("a screen reader hears the wind of a choice", () => {

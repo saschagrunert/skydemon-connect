@@ -691,14 +691,15 @@ ask it for anything.
   load anything from elsewhere. The page uses no code of others but Go's.
 - **What it keeps.** The aircraft you opened, in the browser's IndexedDB;
   the names and positions of the waypoints in the files and SimBrief plans
-  you opened, and the distances and runways you entered, by the aircraft's
-  name and registration and the airfield's code, in its localStorage; your
-  SimBrief user, what is open, and the last four answers of Open-Meteo's,
-  with those places, in its sessionStorage, until the tab is closed; and
-  that user in its localStorage, too, while **Remember it on this device**
-  is ticked, as it is at first; all of it unencrypted. A browser keeps these
-  per site, not per folder: the other pages on `saschagrunert.de`, the
-  repository owner's, could read them.
+  you opened, and the distances, runways, hourly rates and fuel prices you
+  entered, by the aircraft's name and registration, the airfield's code and
+  the kind of fuel, with the currency, in its localStorage; your SimBrief
+  user, what is open, and the last four answers of Open-Meteo's, with those
+  places, in its sessionStorage, until the tab is closed; and that user in
+  its localStorage, too, while **Remember it on this device** is ticked, as
+  it is at first; all of it unencrypted. A browser keeps these per site, not
+  per folder: the other pages on `saschagrunert.de`, the repository owner's,
+  could read them.
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:

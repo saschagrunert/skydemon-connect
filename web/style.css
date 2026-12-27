@@ -849,7 +849,8 @@ main {
   font-size: var(--t6);
 }
 
-.windy select {
+.windy select,
+.typed select {
   width: 100%;
   min-height: 48px;
   padding: 0 10px;
@@ -1532,6 +1533,12 @@ noscript p {
 
 .both .longest {
   visibility: hidden;
+}
+
+@media (max-width: 27em) {
+  .or-cost {
+    display: none;
+  }
 }
 
 /* A phone has it behind "Open another", with all that is open. */
@@ -3211,6 +3218,21 @@ noscript p {
   margin-top: 18px;
 }
 
+/* What an hour costs, with the fuel or without, and the price of that. */
+.rate .chips,
+.rate .chips + .grid,
+.rate .grid + .two {
+  margin-top: 14px;
+}
+
+.rate .chip {
+  min-height: 48px;
+}
+
+.rate select {
+  background: var(--page);
+}
+
 /* ---- An upright tablet: the answers beside the name */
 @media (min-width: 45em) {
   :root {
@@ -3416,6 +3438,11 @@ noscript p {
 }
 
 @media (min-width: 45em) and (max-width: 63.99em) {
+  /* As wide as all of them, below them. */
+  .card.cost {
+    grid-column: 1 / -1;
+  }
+
   /* As wide as the fuel's and the weight's together, the envelope beside
      its words. */
   .balance {
@@ -3468,6 +3495,20 @@ noscript p {
 
   .cards:has(.parts) > .balance > .rows {
     margin-top: 0;
+  }
+
+  /* What it costs goes below the fuel then. */
+  .cards:has(.parts):has(> .cost) {
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .cards:has(.parts):has(> .cost) > .balance {
+    grid-row: 2 / span 2;
+  }
+
+  .cards:has(.parts) > .card.cost {
+    grid-row: 3;
+    grid-column: 1;
   }
 }
 
@@ -3601,6 +3642,7 @@ noscript p {
 
   .plan .runways {
     grid-area: 4 / 1;
+    align-self: start;
   }
 
   .plan .side {
@@ -3650,6 +3692,33 @@ noscript p {
 
   .head .alternate ~ .craft {
     grid-row: 5;
+  }
+
+  /* Beside them is what the flight costs. */
+  .head:has(.num:first-child > .s + .s) :is(.craft, .alternate) {
+    grid-column-end: 2;
+  }
+
+  /* So what an aircraft is ends in dots before a pick takes a line more. */
+  .head:has(.num:first-child > .s + .s) .craft:not(:has(.other)) {
+    flex-wrap: nowrap;
+    gap: 0 12px;
+  }
+
+  .head:has(.num:first-child > .s + .s) .craft:not(:has(.other)) > p {
+    display: flex;
+    gap: 0.3em;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .head:has(.num:first-child > .s + .s) .craft:not(:has(.other)) bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .head:has(.num:first-child > .s + .s) .craft > .link {
+    flex: none;
   }
 
   /* In a line of its own it is as far below the links above it as a finger
@@ -4037,6 +4106,11 @@ noscript p {
 
   .nums .s:not(.whole) {
     white-space: normal;
+  }
+
+  /* Below two lines of the time there is no room for the cost. */
+  .nums .s:has(.mins) + .s {
+    display: none;
   }
 
   .ample {
@@ -4577,6 +4651,24 @@ noscript p {
   .balance:has(.wb) {
     display: block;
     grid-column: auto;
+  }
+
+  /* Below the weight, which is shorter than what stands on both sides. */
+  .cards:has(> .cost) {
+    grid-template-rows: auto 1fr;
+  }
+
+  .cards:has(> .cost) > .card {
+    grid-row: 1 / 3;
+  }
+
+  .cards:has(> .cost) > .kg {
+    grid-row: 1;
+  }
+
+  .cards > .card.cost {
+    grid-row: 2;
+    grid-column: 2;
   }
 
   .balance > .wb {

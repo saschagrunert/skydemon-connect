@@ -66,7 +66,10 @@ windTest(
     await tap(page, "undo");
     assert.equal(sky.asked.length, 0);
     const still = await answers(page);
-    assert.match(still, /^Time 41 min as planned Left at landing 46\.9 L/);
+    assert.match(
+      still,
+      /^Time 41 min as planned cost 164 Left at landing 46\.9 L/,
+    );
 
     await addWind(page);
     assert.equal(sky.asked.length, 1);
@@ -90,7 +93,7 @@ windTest(
     // Quicker with it from behind, and what it is against still air.
     assert.match(
       await answers(page),
-      /^Time 3\d min 41 in still air Left at landing 4[789]\.\d L/,
+      /^Time 3\d min 41 in still air cost 1\d\d Left at landing 4[789]\.\d L/,
     );
     assert.match(
       await drawn(page.locator(".fd-foot").last()),

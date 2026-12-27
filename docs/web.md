@@ -2,10 +2,10 @@
 
 **[saschagrunert.de/skydemon-connect](https://saschagrunert.de/skydemon-connect/)**
 compares your SkyDemon routes: what another altitude, power, route or
-aircraft costs in time and fuel. It runs in the browser of a PC, a tablet
-or a phone, needs neither SkyDemonConnect nor MSFS, and there is nothing
-to install. Without a file at hand, **Try it with an example** shows what
-it does.
+aircraft takes in time, fuel and money. It runs in the browser of a PC, a
+tablet or a phone, needs neither SkyDemonConnect nor MSFS, and there is
+nothing to install. Without a file at hand, **Try it with an example**
+shows what it does.
 
 You need a connection each time you open it, and a browser of 2024 or
 newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough. Where
@@ -15,13 +15,13 @@ something doesn't work,
 <p>
 <img src="images/web/compare-1440.png" width="720"
 alt="The planner on a PC, 1440 px wide: the route EDKB-EDFE at 6,500 ft in
-place of 4,500 ft, with its time, the fuel left at landing, how much of it
-is above the minimum, and the takeoff weight; the flight drawn over time
-with its climb, cruise and descent, below it a row for each altitude from
-2,500 to 7,500 ft with its time, its fuel and how much more or less that
-is; on the right the buttons Plan in SimBrief and Save for SkyDemon, what
-the takeoff weight is made of, and the balance in the aircraft's
-envelope">
+place of 4,500 ft, with its time and cost, the fuel left at landing, how
+much of it is above the minimum, and the takeoff weight; the flight drawn
+over time with its climb, cruise and descent, below it a row for each
+altitude from 2,500 to 7,500 ft with its time, its fuel, its cost and how
+much more or less that is; on the right the buttons Plan in SimBrief and
+Save for SkyDemon, what the takeoff weight is made of, and the balance in
+the aircraft's envelope">
 </p>
 
 - [Open a route](#open-a-route)
@@ -94,12 +94,12 @@ GPX names only what has no name otherwise.
 ## Compare
 
 Pick **Altitude**, **Power**, **Route** or **Aircraft** above the
-drawing: each row is the flight with that choice, with its time, its fuel
-and how they differ from the plan. Tap a row to take it. The legs, the
-fuel and the weight follow. Another aircraft flies with its own usual fuel,
-and the page says how much that is. A power the route names and its
-aircraft doesn't have is taken as the one of the same percentage, else as
-the aircraft's usual one, and then the page says so.
+drawing: each row is the flight with that choice, with its time, its fuel,
+its [cost](#cost) and how they differ from the plan. Tap a row to take it.
+The legs, the fuel and the weight follow. Another aircraft flies with its
+own usual fuel, and the page says how much that is. A power the route names
+and its aircraft doesn't have is taken as the one of the same percentage,
+else as the aircraft's usual one, and then the page says so.
 
 **Add wind** counts the flight in the wind that is forecast for its
 departure: a headwind costs time and fuel, a tailwind saves both, and
@@ -131,9 +131,29 @@ one of several away.
 <p>
 <img src="images/web/phone-390.png" width="300"
 alt="The planner on a phone: three routes from EDKB to EDFE compared, via
-SGB, via KOBLN and via GIESN, each with its distance, time and fuel, and
-the way back as the second flight of a trip">
+SGB, via KOBLN and via GIESN, each with its distance, time, fuel and cost,
+and the way back as the second flight of a trip">
 </p>
+
+### Cost
+
+A flight costs what your aircraft has as its hourly cost in SkyDemon, for
+the flight time shown: no taxi or block time is added. Where that is
+without fuel, what the flight uses comes on top, with the taxi fuel, but
+without reserves.
+
+- **Change**, on the card **Cost** or under **Aircraft**, takes a rate of
+  your own, whether fuel is in it, and else what a litre or a US gallon
+  costs. The price counts for every aircraft with that kind of fuel.
+  **Use SkyDemon's** goes back to its rate.
+- SkyDemon's files name no currency, so the page starts with the one of
+  your time zone, where it knows it. Another one is only another sign:
+  nothing is converted.
+- An aircraft without a rate has a dash beside the others, and where none
+  has one, no cost is shown at all: enter a rate under **Aircraft**.
+
+Your rates and prices stay in this browser. The files the page saves have
+SkyDemon's.
 
 ## Fuel and reserves
 
@@ -281,9 +301,10 @@ to it, the ceiling and the best glide. All of it is for one altitude: step
 it by 1,000 ft with **−** and **+**, or tap it to pick any other. What
 SkyDemon doesn't have is said where it counts, also a power left out as it
 lacks an airspeed or a burn, and full tanks that alone are too heavy.
-Below stand its fuel and reserves as they are set in SkyDemon, its weights,
-and the envelope of its balance limits. With a flight open it starts at the
-flight's altitude, or at the one you picked on Plan, and marks its power.
+Below stand its fuel and reserves as they are set in SkyDemon, what an hour
+[costs](#cost), its weights, and the envelope of its balance limits. With
+a flight open it starts at the flight's altitude, or at the one you picked
+on Plan, and marks its power.
 
 **Compared with** puts one of two beside it:
 
@@ -317,7 +338,8 @@ choose to forget it there:
 - the aircraft you opened, for the next time,
 - the names of waypoints in the files and SimBrief plans you opened, with
   their positions, likewise,
-- the distances and runways you entered, likewise,
+- the distances, runways, hourly rates and fuel prices you entered, and the
+  currency, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - what is open, and the forecasts you got for it, until you close the tab.
@@ -372,6 +394,9 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   - **Holding** and **Final reserve** are the aircraft's minutes at the
     burn of its first power, as in SkyDemon, with the most that burns up
     to the altitudes flown.
+- **Cost** is the hourly rate for the time shown, and for a rate without
+  fuel also the taxi and trip fuel at your price. In the wind the time and
+  the fuel are those in the wind.
 - **Weight and balance** are the aircraft's with the route's loads, against
   its own limits, see [above](#weight-and-balance).
 - **Takeoff and landing** are your aircraft's by its handbook or your own

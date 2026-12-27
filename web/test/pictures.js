@@ -136,6 +136,8 @@ async function pictureOf(browser, url, picture) {
     hasTouch: scale > 1,
     isMobile: scale > 1,
     colorScheme: "dark",
+    // Where the currency is known.
+    timezoneId: "Europe/Berlin",
     // Nothing moves.
     reducedMotion: "reduce",
   });

@@ -470,7 +470,9 @@ func (s *sums) legWind(i int) *LegWind {
 
 // totals are s's figures beside another flight's.
 func (s *sums) totals() *Totals {
-	out := &Totals{Minutes: s.Minutes, Trip: s.Trip, Left: nil, LeftMin: nil, TakeoffKg: nil}
+	out := &Totals{
+		Minutes: s.Minutes, Trip: s.Trip, Left: nil, LeftMin: nil, TakeoffKg: nil, Cost: nil,
+	}
 	if s.Fueled {
 		out.Left, out.LeftMin = &s.Left, &s.LeftMin
 	}

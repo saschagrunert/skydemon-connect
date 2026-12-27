@@ -90,8 +90,18 @@ const NONE = "none";
  *   planned"
  * @param {boolean} inHours as of timeFigure
  * @param {Child} minimum see minimumLine
+ * @param {Child} cost see costLine in cost.js
  */
-export function answers(app, flown, planned, unit, basis, inHours, minimum) {
+export function answers(
+  app,
+  flown,
+  planned,
+  unit,
+  basis,
+  inHours,
+  minimum,
+  cost,
+) {
   const mass = answer(
     "Takeoff weight",
     weightFigure(flown),
@@ -117,6 +127,7 @@ export function answers(app, flown, planned, unit, basis, inHours, minimum) {
       "Time",
       timeFigure(flown.minutes, inHours),
       planned === null ? basis : againstPlan(app, flown.minutes, planned),
+      { last: cost },
     ),
     answer(
       "Left at landing",

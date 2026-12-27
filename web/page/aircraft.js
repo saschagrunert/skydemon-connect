@@ -10,6 +10,7 @@ import { mountCorners } from "../draw/balance.js";
 import { flightPlanPart, fuelPart, weightsPart } from "./cells.js";
 import { alone, sideBySide } from "./compare.js";
 import { copyPanel } from "./copy.js";
+import { costPart } from "./cost.js";
 import { h } from "./dom.js";
 import { OPEN_FILES } from "./files.js";
 import { AIRCRAFT_FOLDER, craftFile } from "./handover.js";
@@ -91,6 +92,9 @@ export function aircraftView(app) {
           performance?.element,
           !page.pair && [
             page.tanks && fuelPart(page.tanks),
+            page.skydemon &&
+              page.rate &&
+              costPart(app, page.skydemon, page.rate),
             page.weights && weightsPart(page.weights, page.balance, envelope),
             page.skydemon && page.beside === "" && flightPlanPart(page),
           ],

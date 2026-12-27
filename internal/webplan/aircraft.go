@@ -73,6 +73,7 @@ func (p *Planner) aircraft(arg *AircraftPageArg) (AircraftPage, error) {
 	if ours != nil {
 		both.show(&out, ours, second, arg)
 		out.Copy = copied(ours.Plane, p.poundsFor(ours.Plane))
+		out.Rate = p.rateOf(ours)
 	}
 
 	return out, nil

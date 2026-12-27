@@ -10,16 +10,19 @@
 /** @import { StoredFile, StoredWinds } from "./store.js" */
 
 import { LoadError, load, loadUngzipped } from "./load.js";
+import { isCurrency, usualCurrency } from "./money.js";
 import { after, breather, drawn } from "./pace.js";
 import { CallError, Planner, startPlanner } from "./planner.js";
 import {
   filesKeptInTab,
+  keepCurrency,
   keepFilesInTab,
   keepMine,
   keepNames,
   keepWindsInTab,
   keepsMine,
   keepsNames,
+  keptCurrency,
   keptMine,
   keptNames,
   storedAircraft,
@@ -55,7 +58,7 @@ const MOST = 8 * 2 ** 20;
 const FORECASTS = 4;
 
 /** @type {Mine} */
-const NOTHING_OWN = { distances: [], runways: [] };
+const NOTHING_OWN = { distances: [], runways: [], rates: [], prices: [] };
 
 /** The kinds of files that have names of points, see OpenFile.kind. */
 const BRINGS_NAMES = new Set(["names", "simbrief"]);
@@ -92,10 +95,13 @@ export class Session {
   #winds = /** @type {{ read: Winds, kept: StoredWinds }[]} */ ([]);
   /** The names of points as kept last, null until they are read. */
   #names = /** @type {NamedPoint[] | null} */ (null);
-  /** The pilot's own distances and runways, null until they are read. */
+  /** The pilot's own of all kinds, see App.mine, null until they are read. */
   #mine = /** @type {Mine | null} */ (null);
   /** Those tried in the example, which go with the page. */
   #tried = NOTHING_OWN;
+  /** The currency, for each of them, null for none picked. */
+  #currency = /** @type {string | null} */ (null);
+  #triedCurrency = /** @type {string | null} */ (null);
   /** The names the kept aircraft are stored under, by Aircraft.id. */
   #stored = /** @type {Map<string, string>} */ (new Map());
   /** The contents of the example's files, null until they are asked for. */
@@ -277,7 +283,7 @@ export class Session {
   }
 
   /**
-   * The same for the pilot's own distances and runways.
+   * The same for the pilot's own distances, runways, rates and prices.
    *
    * @param {Planner} planner
    */
@@ -288,7 +294,30 @@ export class Session {
     planner.ask("mine", this.#mine);
   }
 
-  /** The distances and runways that count, see App.mine. */
+  /** The currency of all costs, see App.currency. */
+  get currency() {
+    const picked = this.isExample
+      ? this.#triedCurrency
+      : (this.#currency ?? keptCurrency());
+    return isCurrency(picked) ? picked : usualCurrency();
+  }
+
+  /**
+   * Changes it, see App.changeCurrency. It says whether the browser keeps it,
+   * as far as it is to.
+   *
+   * @param {string} currency
+   */
+  changeCurrency(currency) {
+    if (this.isExample) {
+      this.#triedCurrency = currency;
+      return true;
+    }
+    this.#currency = currency;
+    return keepCurrency(currency);
+  }
+
+  /** What of the pilot's own counts, see App.mine. */
   get mine() {
     return (this.isExample ? this.#tried : this.#mine) ?? NOTHING_OWN;
   }

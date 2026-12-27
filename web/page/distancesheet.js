@@ -78,14 +78,14 @@ export function openOwn(app) {
  * @param {Pick<OwnOf, "takeoffM" | "landingM">} next
  */
 function change(app, { name, registration }, next) {
-  const isDone = keepOwn(app, ({ distances, runways }) => ({
+  const isDone = keepOwn(app, ({ distances, ...others }) => ({
     distances: [
       ...distances.filter((one) => !isSameCraft(one, { name, registration })),
       ...(next.takeoffM > 0 || next.landingM > 0
         ? [{ name, registration, ...next }]
         : []),
     ],
-    runways,
+    ...others,
   }));
   if (!isDone) {
     app.draw();

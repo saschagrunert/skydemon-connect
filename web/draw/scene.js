@@ -2,7 +2,7 @@
 // plan they are compared with, and what is wrong with one.
 
 /** @import { Choice, FuelUnit, PartialPicks, Question } from "../planner.d.ts" */
-/** @import { DrawnFlight, Scene, Words } from "./types.d.ts" */
+/** @import { DrawnFlight, Money, Scene, Words } from "./types.d.ts" */
 
 import { tenth } from "./geometry.js";
 import { balanceWords } from "./limits.js";
@@ -15,6 +15,9 @@ import {
   clock,
   fuelText,
   known,
+  moneyText,
+  moreMoney,
+  moreMoneyText,
   number,
   plain,
   rich,
@@ -74,8 +77,9 @@ export function sceneOf(flight, asked, picks) {
     others.push(plan);
   }
   const inHours = isInHours(flight, picks);
+  const money = moneyOf(flight, picks);
   const { windOf } = flight;
-  return { question, list, pick, plan, others, windOf, inHours };
+  return { question, list, pick, plan, others, windOf, inHours, money };
 }
 
 /**
@@ -118,6 +122,55 @@ export function isInHours(flight, picks) {
   ].filter((minutes) => minutes !== null);
   return times.length > 0 && Math.min(...times) >= HOUR;
 }
+
+/** From here on a cost is written in whole units. */
+export const WHOLE_FROM = 100;
+
+/**
+ * How the costs of a flight are written, all alike as its times are: null
+ * where none of its choices has one.
+ *
+ * @param {DrawnFlight} flight
+ * @param {PartialPicks} picks
+ * @returns {Money | null}
+ */
+export function moneyOf(flight, picks) {
+  const lists = [...everyList(flight, {}), ...everyList(flight, picks)];
+  const costs = lists
+    .flatMap(({ list }) => list.map(({ cost }) => cost))
+    .filter((cost) => cost !== null);
+  return costs.length > 0
+    ? { currency: flight.currency, whole: Math.max(...costs) >= WHOLE_FROM }
+    : null;
+}
+
+/**
+ * What a choice costs, NO_COST for one of an aircraft without a rate, ""
+ * where nothing is counted, or none has a cost.
+ *
+ * @param {Pick<Scene, "money">} scene
+ * @param {Choice} choice
+ */
+export const costText = ({ money }, choice) =>
+  !money || isBlown(choice)
+    ? ""
+    : choice.cost === null
+      ? NO_COST
+      : moneyText(choice.cost, money);
+
+const NO_COST = "–";
+
+/**
+ * That beside the plan's, e.g. "+€12", "" for that itself, and where one of
+ * them has none.
+ *
+ * @param {Pick<Scene, "money" | "plan">} scene
+ * @param {Choice} choice
+ */
+export const moreCostText = ({ money, plan }, choice) =>
+  !money || choice === plan || choice.cost === null || plan.cost === null
+    ? ""
+    : moreMoneyText(moreMoney(choice.cost, plan.cost, money), money);
 
 /**
  * Whether the wind is too strong to get anywhere with a choice, so that it
@@ -424,6 +477,32 @@ export function factsOf(choice, unit, list) {
 export const nameOfPlan = (plan) => (plan.plan ? "planned" : plan.name);
 
 /**
+ * What a choice costs as a screen reader says it, after its fuel.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ */
+function spokenCost({ money, plan }, choice) {
+  if (!money || isBlown(choice)) {
+    return [];
+  }
+  if (choice.cost === null) {
+    return ["no cost known"];
+  }
+  const cost = `cost ${moneyText(choice.cost, money)}`;
+  if (choice === plan || plan.cost === null) {
+    return [cost];
+  }
+  const more = moreMoney(choice.cost, plan.cost, money);
+  return [
+    cost,
+    more === 0
+      ? `the same cost as ${nameOfPlan(plan)}`
+      : `${moneyText(Math.abs(more), money)} ${more > 0 ? "more" : "less"}`,
+  ];
+}
+
+/**
  * A choice as a screen reader says it.
  *
  * @param {Scene} scene
@@ -462,6 +541,7 @@ export function spokenChoice(scene, choice, unit) {
       parts.push(`${fuelText(Math.abs(more), unit)} ${way} than ${other}`);
     }
   }
+  parts.push(...spokenCost(scene, choice));
   const facts = factsOf(choice, unit, scene.list);
   parts.push(
     // In too strong a wind it isn't known what is left, and why is said.

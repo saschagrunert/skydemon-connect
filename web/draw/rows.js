@@ -6,10 +6,12 @@
 import { blockElements } from "./blocks.js";
 import { blocks, emptyAt } from "./flight.js";
 import {
+  costText,
   differenceText,
   factsOf,
   isBlown,
   isTooHigh,
+  moreCostText,
   warningsOf,
 } from "./scene.js";
 import { commonForm, cut, formAt, svg, text, widthOf } from "./svg.js";
@@ -94,15 +96,26 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
   // its own beside them, so that each row stays one line to compare.
   const { list } = scene;
   const isApart = list.every((choice) => choice.note.length === 0);
-  const beyond = isApart ? figures + COLUMN_GAP : 30;
-  const room = width - left - beyond - CLOCK_WIDTH;
-  const note = noteForm(list, unit, quiet, room);
-  const widestNote = widest(list.map((choice) => quiet(note(choice))));
+  /** @type {(costs: number) => { note: (choice: Choice) => Words, widestNote: number }} */
+  const notesBeside = (costs) => {
+    const beyond = isApart ? figures + costs + COLUMN_GAP : 30;
+    const room = width - left - beyond - CLOCK_WIDTH;
+    const note = noteForm(list, unit, quiet, room);
+    const widestNote = widest(list.map((choice) => quiet(note(choice))));
+    return { note, widestNote };
+  };
+  const { cost, costs, note, widestNote } = costColumns(
+    scene,
+    all,
+    large,
+    notesBeside,
+  );
   const warnings = isApart && widestNote > 0 ? widestNote + COLUMN_GAP : 0;
-  const difference = width - PAD - warnings;
+  const end = width - PAD - warnings;
+  const difference = end - costs;
   return {
     left,
-    right: Math.max(figures + warnings, isApart ? 0 : widestNote + 30),
+    right: Math.max(figures + costs + warnings, isApart ? 0 : widestNote + 30),
     columns: {
       field: { y: 0, height: 0 },
       pitch: 0,
@@ -113,10 +126,44 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
       time: difference - beside,
       trip: difference - last - COLUMN_GAP,
       difference,
-      warning: warnings > 0 ? difference + COLUMN_GAP : null,
+      cost: cost && { figure: end - cost.more, difference: end },
+      warning: warnings > 0 ? end + COLUMN_GAP : null,
       note,
     },
   };
+}
+
+/**
+ * The columns of the costs, and what the rows say beside them. How the costs
+ * compare goes where a warning says more without it.
+ *
+ * @template {{ widestNote: number }} Notes
+ * @param {Scene} scene
+ * @param {Choice[]} all
+ * @param {(words: Words, bold?: boolean) => number} widthOf
+ * @param {(costs: number) => Notes} notesBeside by the width of the columns
+ *   with a gap before each
+ * @returns {Notes & { cost: { more: number } | null, costs: number }} more
+ *   is the width of the second one with its gap
+ */
+function costColumns(scene, all, widthOf, notesBeside) {
+  if (!scene.money) {
+    return { ...notesBeside(0), cost: null, costs: 0 };
+  }
+  const widest = (/** @type {number[]} */ ...widths) => Math.max(0, ...widths);
+  const figure =
+    widest(
+      widthOf("Cost"),
+      ...all.map((choice) => widthOf(costText(scene, choice), true)),
+    ) + COLUMN_GAP;
+  const last = widest(
+    ...all.map((choice) => widthOf(moreCostText(scene, choice))),
+  );
+  const more = last && last + COLUMN_GAP;
+  const [whole, less] = [notesBeside(figure + more), notesBeside(figure)];
+  return whole.widestNote < less.widestNote
+    ? { ...less, cost: { more: 0 }, costs: figure }
+    : { ...whole, cost: { more }, costs: figure + more };
 }
 
 /**
@@ -224,8 +271,9 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
   const isBelow = note.length > 0 && columns.warning === null;
   const figures = middle + (isBelow ? -4 : 5);
   const end = { "text-anchor": "end" };
-  /** @type {(x: number, words: string) => SVGElement} */
-  const figure = (x, words) => text(x, figures, words, { class: main, ...end });
+  /** @type {(x: number, words: string, of?: string) => SVGElement} */
+  const figure = (x, words, of = main) =>
+    text(x, figures, words, { class: of, ...end });
   /** @type {(words: string, of: string, size?: number) => SVGElement} */
   const last = (words, of, size) =>
     text(columns.difference, figures, words, {
@@ -247,7 +295,7 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
       }),
     note.length > 0 &&
       text(
-        columns.warning ?? columns.difference,
+        columns.warning ?? columns.cost?.difference ?? columns.difference,
         middle + (isBelow ? 13 : 5),
         note,
         { class: "fd-d", ...(isBelow ? end : {}), "font-size": small },
@@ -269,7 +317,31 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
           "fd-d",
           off ? small : undefined,
         ),
+    ...costElements(columns, scene, choice, figure),
   ];
+}
+
+/**
+ * What a row's choice costs, and how that compares.
+ *
+ * @param {RowsFrame} columns
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {(x: number, words: string, of?: string) => SVGElement} figure
+ */
+function costElements({ cost }, scene, choice, figure) {
+  const more = moreCostText(scene, choice);
+  const hasRoom = cost && cost.difference > cost.figure;
+  return cost && !isBlown(choice)
+    ? [
+        figure(
+          cost.figure,
+          costText(scene, choice),
+          choice.cost === null ? "fd-d" : undefined,
+        ),
+        hasRoom && more && figure(cost.difference, more, "fd-d"),
+      ]
+    : [];
 }
 
 /**

@@ -359,6 +359,21 @@ func TestMine(t *testing.T) {
 		{"code":"H","name":"08","lengthM":5001,"surface":""},
 		{"code":"I","name":"08","lengthM":600,"surface":"ice"},
 		"no", {"code":"J","length":600}
+	],"rates":[
+		{"name":"A","registration":"","hourly":180.5,"withFuel":true},
+		{"name":"","registration":"D-EXXA","hourly":1e6,"withFuel":false},
+		{"name":"","registration":"","hourly":180,"withFuel":true},
+		{"name":"B","registration":"","hourly":0,"withFuel":true},
+		{"name":"C","registration":"","hourly":-1,"withFuel":true},
+		{"name":"D","registration":"","hourly":1e7,"withFuel":true},
+		{"name":"E","registration":"","hourly":"180","withFuel":true}
+	],"prices":[
+		{"fuel":"avgas","price":2.9,"per":"L"},
+		{"fuel":"","price":11,"per":"USG"},
+		{"fuel":"steam","price":1,"per":"L"},
+		{"fuel":"jet","price":1,"per":"kg"},
+		{"fuel":"diesel","price":0,"per":"L"},
+		null
 	]}`)
 
 	kept := make([]string, 0, len(p.mine.Distances))
@@ -370,7 +385,16 @@ func TestMine(t *testing.T) {
 		kept = append(kept, one.Code+":"+one.Name)
 	}
 
-	if got := strings.Join(kept, " "); got != "A G A:08 B:26L C:" {
+	for _, one := range p.mine.Rates {
+		kept = append(kept, fmt.Sprint(one.Name, one.Registration, one.Hourly))
+	}
+
+	for _, one := range p.mine.Prices {
+		kept = append(kept, fmt.Sprint(one.Fuel, one.Price, one.Per))
+	}
+
+	if got := strings.Join(kept, " "); got !=
+		"A G A:08 B:26L C: A180.5 D-EXXA1e+06 avgas2.9L 11USG" {
 		t.Error(got)
 	}
 
@@ -382,7 +406,7 @@ func TestMine(t *testing.T) {
 
 	// Without an entry it is as none, not null.
 	b, err := json.Marshal(Mine{})
-	if err != nil || string(b) != `{"distances":[],"runways":[]}` {
+	if err != nil || string(b) != `{"distances":[],"runways":[],"rates":[],"prices":[]}` {
 		t.Errorf("%s, %v", b, err)
 	}
 }

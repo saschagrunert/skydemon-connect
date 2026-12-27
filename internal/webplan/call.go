@@ -45,7 +45,7 @@ func New(version string) *Planner {
 		places:    nil,
 		geoNames:  nil,
 		known:     &knownNames{Points: nil, Own: nil},
-		mine:      Mine{Distances: nil, Runways: nil},
+		mine:      Mine{Distances: nil, Runways: nil, Rates: nil, Prices: nil},
 		forecasts: nil,
 		flights:   nil,
 		trips:     nil,

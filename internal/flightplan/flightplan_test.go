@@ -1368,6 +1368,34 @@ func TestAircraftGlide(t *testing.T) {
 	}
 }
 
+// What an hour costs is 0 for what is none, and with its fuel unless SkyDemon
+// says that it isn't. A fuel is known by any of SkyDemon's names for it.
+func TestAircraftCost(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		attrs   string
+		cost    float64
+		without bool
+		fuel    flightplan.FuelKind
+	}{
+		{"", 0, false, ""},
+		{`HourlyCost="180.5" HourlyCostIncludesFuel="True" FuelType="JetA"`, 180.5, false, "jet"},
+		{`HourlyCost="150" HourlyCostIncludesFuel="False" FuelType="AvGas100LL"`, 150, true, "avgas"},
+		{`HourlyCost="0" HourlyCostIncludesFuel="false" FuelType="MoDiesel"`, 0, true, "diesel"},
+		{`HourlyCost="-180" HourlyCostIncludesFuel="?" FuelType="Mogas"`, 0, false, "mogas"},
+		{`HourlyCost="1e9" FuelType="None"`, 0, false, ""},
+		{`HourlyCost="180 EUR"`, 0, false, ""},
+	} {
+		got, err := flightplan.ParseAircraft(strings.NewReader("<Aircraft " + tc.attrs + "/>"))
+		if err != nil || got.HourlyCost != tc.cost || got.CostWithoutFuel != tc.without ||
+			got.Fuel != tc.fuel {
+			t.Errorf("%s: %v, %t, %q, %v", tc.attrs, got.HourlyCost, got.CostWithoutFuel, got.Fuel,
+				err)
+		}
+	}
+}
+
 // The datum may be anywhere, so an arm may be below 0. An envelope of which
 // one corner can't be read has no limits, as those of the others are other
 // ones.

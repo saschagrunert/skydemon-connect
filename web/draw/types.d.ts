@@ -7,6 +7,8 @@ import type { Choice, Flight, PartialPicks, Question } from "../planner.d.ts";
 export interface DrawnFlight extends Flight {
   /** The hour whose wind the choices are in, null for still air. */
   windOf: string | null;
+  /** The pilot's currency, e.g. "EUR", "" for none said. */
+  currency: string;
   /**
    * The rows of a question, the other picks kept. The same picks give the
    * same choices, with the same paths, until the flight itself changes.
@@ -125,6 +127,16 @@ export interface Scene {
   windOf: string | null;
   /** Whether the flight's times are in hours, see isInHours. */
   inHours: boolean;
+  /** How costs are written, null where there are none, see moneyOf. */
+  money: Money | null;
+}
+
+/** How the costs of a flight are written: all alike. */
+export interface Money {
+  /** See DrawnFlight.currency. */
+  currency: string;
+  /** Whether to whole units, as from 100 on, else to hundredths. */
+  whole: boolean;
 }
 
 /**
@@ -208,6 +220,9 @@ export interface RowsFrame {
   time: number;
   trip: number;
   difference: number;
+  /** The right edges of the cost and its difference, the same one where that
+   * has no room, null without costs. */
+  cost: { figure: number; difference: number } | null;
   /** The left edge of the warnings, null where a note is a second line. */
   warning: number | null;
   /** What stands there, or in the second line on the right, "" for nothing. */
@@ -252,6 +267,10 @@ export interface KeyForm {
   warned: boolean;
   /** Whether there is room for "kt" behind the wind. */
   windUnit: boolean;
+  /** Whether there is room for the currency before a cost. */
+  costUnit: boolean;
+  /** Whether there is room for how that compares, beside it. */
+  costMore: boolean;
   height: number;
 }
 

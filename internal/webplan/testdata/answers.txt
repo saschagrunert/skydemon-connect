@@ -187,6 +187,7 @@ list.trips[0].id "j#10"
 choices.choices[0].balance "inside"
 choices.choices[0].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[0].climbEnd {"min":9}
+choices.choices[0].cost 164
 choices.choices[0].descent {"min":37,"toGo":9}
 choices.choices[0].dist 74
 choices.choices[0].elev [197,384]
@@ -224,6 +225,7 @@ choices.choices[0].wind null
 choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[1].climbEnd {"min":2}
+choices.choices[1].cost 192
 choices.choices[1].descent {"min":45,"toGo":6.1}
 choices.choices[1].dist 86
 choices.choices[1].elev [197,384]
@@ -262,6 +264,7 @@ choices.choices[1].wind null
 choices.choices[2].balance "inside"
 choices.choices[2].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[2].climbEnd {"min":7}
+choices.choices[2].cost 180
 choices.choices[2].descent {"min":41,"toGo":9}
 choices.choices[2].dist 81
 choices.choices[2].elev [197,384]
@@ -301,6 +304,7 @@ choices.choices[2].wind null
 choices.choices[0].balance "inside"
 choices.choices[0].burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 choices.choices[0].climbEnd {"min":9}
+choices.choices[0].cost 164
 choices.choices[0].descent {"min":37,"toGo":9}
 choices.choices[0].dist 74
 choices.choices[0].elev [197,384]
@@ -339,6 +343,7 @@ choices.choices[0].wind null
 choices.choices[1].balance "inside"
 choices.choices[1].burns {"climb":42,"cruise":29,"descent":22}
 choices.choices[1].climbEnd {"min":7}
+choices.choices[1].cost 136.5
 choices.choices[1].descent {"min":36,"toGo":12.1}
 choices.choices[1].dist 74
 choices.choices[1].elev [197,384]
@@ -469,6 +474,7 @@ plan.flight "tf#1.1"
 plan.flown.balance "inside"
 plan.flown.burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 plan.flown.climbEnd {"min":9}
+plan.flown.cost 164
 plan.flown.descent {"min":37,"toGo":9}
 plan.flown.dist 74
 plan.flown.elev [197,384]
@@ -510,7 +516,7 @@ plan.known.maxKg 1150
 plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes []
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
-plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
+plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
 plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":60,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 3061
@@ -552,6 +558,7 @@ plan.points[4].min 41
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.points[4].nameless false
 plan.points[4].near ""
+plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemon":240,"skydemonWithFuel":true,"withFuel":true}
 plan.still null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 55
@@ -615,6 +622,7 @@ plan.flight "tf#1.1"
 plan.flown.balance "inside"
 plan.flown.burns {"climb":42,"cruise":29,"descent":22}
 plan.flown.climbEnd {"min":11}
+plan.flown.cost 136.5
 plan.flown.descent {"min":32,"toGo":20.2}
 plan.flown.dist 74
 plan.flown.elev [197,384]
@@ -656,7 +664,7 @@ plan.known.maxKg 1111
 plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes []
 plan.picks {"aircraft":"a#4","altitude":"6500","power":"65 %","route":"f#1.1"}
-plan.planned {"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
+plan.planned {"cost":164,"left":46.9,"leftMin":169,"minutes":41,"takeoffKg":1050,"trip":13.1}
 plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":105,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 3647
@@ -698,6 +706,7 @@ plan.points[4].min 42
 plan.points[4].name "Frankfurt-Egelsbach"
 plan.points[4].nameless false
 plan.points[4].near ""
+plan.rate {"fuel":"avgas","hourly":195,"own":false,"per":"L","price":0,"skydemon":195,"skydemonWithFuel":true,"withFuel":true}
 plan.still null
 plan.weight.emptyKg 779
 plan.weight.fuelKg 77
@@ -719,6 +728,7 @@ simbriefLink.steps false
 simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=EDFE&type=C172&reg=D-EYYY&callsign=DEYYY&pax=2&units=LBS&minfob=0.174&minfob_units=wgt&cargo=0.026&fl=6500&flightrules=v&date=20JUN26&deph=14&depm=00&route=504149N0071833E+DCT+SGB+DCT+500317N0083236E"
 
 trip.burned 26.6
+trip.cost 332
 trip.flights[0].after null
 trip.flights[0].balance "inside"
 trip.flights[0].blown false
@@ -864,6 +874,7 @@ plan.flight "ts#8.1"
 plan.flown.balance "inside"
 plan.flown.burns {"climb":29.1,"cruise":19.7,"descent":13.6}
 plan.flown.climbEnd {"min":9}
+plan.flown.cost 156
 plan.flown.descent {"min":35,"toGo":9}
 plan.flown.dist 73.8
 plan.flown.elev [197,384]
@@ -906,7 +917,7 @@ plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 75 %, 123 k
 plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrief: 60 kg (71.4 L) plus its 6 L unusable, 1 passenger of 80 kg besides the pilot, 10 kg of baggage."}
 plan.notes[3] {"check":false,"code":"alternate","text":"SimBrief's alternate EDFM is the route's alternate."}
 plan.picks {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
-plan.planned {"left":49.6,"leftMin":151,"minutes":39,"takeoffKg":1053,"trip":13.8}
+plan.planned {"cost":156,"left":49.6,"leftMin":151,"minutes":39,"takeoffKg":1053,"trip":13.8}
 plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 4500
@@ -928,6 +939,7 @@ plan.points[2].min 39
 plan.points[2].name "Frankfurt-Egelsbach"
 plan.points[2].nameless false
 plan.points[2].near ""
+plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemon":240,"skydemonWithFuel":true,"withFuel":true}
 plan.still null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 58
@@ -1028,6 +1040,7 @@ aircraft.performance.powers[2].name "75 %"
 aircraft.performance.powers[2].perUnit 6.2
 aircraft.performance.powers[2].topFt 16400
 aircraft.performance.unit "L"
+aircraft.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemon":240,"skydemonWithFuel":true,"withFuel":true}
 aircraft.rows[0].difference 80
 aircraft.rows[0].levelFt null
 aircraft.rows[0].note "likely with the pilot"
@@ -1146,6 +1159,7 @@ plan.flight "ts#9.1"
 plan.flown.balance null
 plan.flown.burns null
 plan.flown.climbEnd null
+plan.flown.cost null
 plan.flown.descent null
 plan.flown.dist 205.7
 plan.flown.elev [0,0]
@@ -1231,6 +1245,7 @@ plan.points[4].min null
 plan.points[4].name ""
 plan.points[4].nameless false
 plan.points[4].near ""
+plan.rate null
 plan.still null
 plan.weight null
 
@@ -1243,6 +1258,7 @@ aircraft.beside "simbrief"
 aircraft.copy []
 aircraft.pair null
 aircraft.performance null
+aircraft.rate null
 aircraft.rows[0].difference null
 aircraft.rows[0].levelFt null
 aircraft.rows[0].note ""
@@ -1472,6 +1488,7 @@ aircraft.performance.powers[2].name "75 %"
 aircraft.performance.powers[2].perUnit 6.2
 aircraft.performance.powers[2].topFt 16400
 aircraft.performance.unit "L"
+aircraft.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemon":240,"skydemonWithFuel":true,"withFuel":true}
 aircraft.rows[0].difference null
 aircraft.rows[0].levelFt null
 aircraft.rows[0].note ""

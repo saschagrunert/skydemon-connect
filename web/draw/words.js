@@ -1,7 +1,7 @@
 // Figures and names in words, and what is bold or a warning among them.
 
 /** @import { Choice, ChoicePoint, FuelUnit } from "../planner.d.ts" */
-/** @import { Span, Words } from "./types.d.ts" */
+/** @import { Money, Span, Words } from "./types.d.ts" */
 
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const tenths = new Intl.NumberFormat("en-US", {
@@ -48,6 +48,59 @@ export const miles = (nm) =>
  */
 export const fuelText = (value, unit) =>
   `${tenths.format(value)} ${FUEL_UNITS[unit]}`;
+
+const moneys = /** @type {Map<string, Intl.NumberFormat>} */ (new Map());
+
+/**
+ * Money, e.g. "€126", "€98.50" or "CHF 126", without a currency "126".
+ *
+ * @param {number} value 0 or more
+ * @param {Money} money
+ */
+export function moneyText(value, { currency, whole: isWhole }) {
+  const key = currency + isWhole;
+  const format =
+    moneys.get(key) ??
+    new Intl.NumberFormat("en-US", {
+      ...(currency && {
+        style: "currency",
+        currency,
+        currencyDisplay: "narrowSymbol",
+      }),
+      // A currency has its own hundredths, or none, as yen.
+      ...(isWhole
+        ? { minimumFractionDigits: 0, maximumFractionDigits: 0 }
+        : !currency && { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    });
+  moneys.set(key, format);
+  return format.format(value);
+}
+
+/**
+ * How much more one costs than the other, below 0 less, as both are
+ * written.
+ *
+ * @param {number} cost
+ * @param {number} than
+ * @param {Money} money
+ */
+export function moreMoney(cost, than, { whole: isWhole }) {
+  const fine = isWhole ? 1 : 100;
+  return (Math.round(cost * fine) - Math.round(than * fine)) / fine;
+}
+
+/**
+ * That difference with its sign, e.g. "+€12": a currency in letters stands
+ * with what it differs from.
+ *
+ * @param {number} more
+ * @param {Money} money
+ */
+export function moreMoneyText(more, money) {
+  const text = moneyText(Math.abs(more), money);
+  const sign = more < 0 ? MINUS : more > 0 ? "+" : "±";
+  return sign + (/^\p{L}/u.test(text) ? text.replace(/^\D+/, "") : text);
+}
 
 /**
  * What stands behind the number in fuelText, e.g. " L".

@@ -197,7 +197,7 @@ func TestPlan(t *testing.T) {
 		t.Errorf("planned with %v L, %d min left", *totals.Left, *totals.LeftMin)
 	}
 
-	totals.TakeoffKg, totals.Left, totals.LeftMin = nil, nil, nil
+	totals.TakeoffKg, totals.Left, totals.LeftMin, totals.Cost = nil, nil, nil, nil
 	if want := (Totals{Minutes: 41, Trip: 13.1}); totals != want {
 		t.Errorf("planned %+v, want %+v", totals, want)
 	}
