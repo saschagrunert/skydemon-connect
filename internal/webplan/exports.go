@@ -18,7 +18,7 @@ import (
 // name points, and make no route here, as they have no aircraft, no fuel and
 // no time.
 //
-// Seen of SkyDemon for iPhone, one route for IFR in each:
+// Seen of SkyDemon for iPhone, a route for IFR and one for VFR in each:
 //
 //   - The .gpx has the route as rte, its points as rtept: an airfield with
 //     its name in name and its code in sym, a fix for IFR with an empty name
@@ -28,12 +28,16 @@ import (
 //     the type of each point, AIRPORT or INT, the alternates among them.
 //   - The .gfp is one line, each point its ident and a position rounded to
 //     a tenth of a minute, without the alternates.
+//   - A reporting point for VFR and an airfield without a code have their
+//     name in the .gpx, without a sym. In the .fpl they are of the type
+//     USER WAYPOINT, by an identifier made of the name with a digit after
+//     it, e.g. N12 of N1, and in the .gfp a position alone.
 //
-// NOT SEEN: how a reporting point for VFR, a town, a radio aid or a user
-// waypoint stands in them, nor what SkyDemon for Windows, for a Mac or on
-// its web page writes. So a text is an ident only where it looks like one, a
-// name that isn't empty is what the point is called, and what is neither is
-// left out: a number is better than a wrong name.
+// NOT SEEN: how a town, a radio aid or a user waypoint stands in them, nor
+// what SkyDemon for Windows, for a Mac or on its web page writes. So a text is
+// an ident only where it looks like one, a name that isn't empty is what the
+// point is called, and what is neither is left out: a number is better than a
+// wrong name.
 const (
 	gpxElement = "gpx"
 	fplElement = "flight-plan"
