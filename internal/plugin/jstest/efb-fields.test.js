@@ -480,6 +480,40 @@ test("fields: the last answer stays while none comes, and one refused isn't aske
   assert.equal(t.asked.length, 6);
 });
 
+test("fields: what the landings need, by the airport and the runway end, for the flight's summary", async () => {
+  const t = looking();
+  assert.deepEqual(plain(t.looks.landings()), []);
+  await t.look();
+  const ends = plain(t.looks.landings());
+  assert.deepEqual(
+    ends.map((l) => [l.airport, l.end.name, l.end.needM]),
+    [
+      ["EDFE", "26", 480],
+      ["EDFE", "08", 480],
+    ],
+  );
+  // What is drawn of it alone.
+  assert.deepEqual(Object.keys(ends[0].end).sort(), [
+    "advisedM",
+    "availableM",
+    "lengthM",
+    "name",
+    "needM",
+    "rollM",
+    "surface",
+    "thresholdM",
+    "verdict",
+  ]);
+  // Nor, as on the page, what is too old: nothing answered twice since.
+  t.box.answer = Promise.reject(new Error("gone"));
+  t.box.answer.catch(() => {});
+  t.values["AMBIENT TEMPERATURE"] = 20;
+  await t.at(10000);
+  assert.equal(t.looks.landings().length, 2);
+  await t.at(60000);
+  assert.deepEqual(plain(t.looks.landings()), []);
+});
+
 test("fields: an answer for the route before comes too late", async () => {
   const t = looking();
   let answer;

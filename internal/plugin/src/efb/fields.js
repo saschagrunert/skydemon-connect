@@ -822,6 +822,26 @@
       return offBlocks !== null && !flew && onGround() ? [0] : [];
     }
 
+    /**
+     * What a landing on each runway of the destination and of the alternate
+     * needs, as told last, for the flight's summary: see findSpot. None of an
+     * answer too old, as in now.
+     * @returns {Pick<Spot, "airport" | "end">[]}
+     */
+    landings() {
+      /** @type {Pick<Spot, "airport" | "end">[]} */
+      const out = [];
+      for (const i of this.lost < FIELDS_LOST ? [1, 2] : []) {
+        const p = this.places[i];
+        const sums = this.told && this.told.answer[FIELD_PLACES[i]];
+        if (p && sums) {
+          const airport = ident(p.fac);
+          sums.ends.forEach((e) => out.push({ airport, end: drawnEnd(e) }));
+        }
+      }
+      return out;
+    }
+
     /** Sets what the page shows, where it changed. */
     tell() {
       const { told, d } = this;

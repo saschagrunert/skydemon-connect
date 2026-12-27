@@ -173,9 +173,10 @@
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
-      this.measured = new Measured(this.tracker.read, (at) =>
-        airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at),
-      );
+      const here = (/** @type {{ lat: number, lon: number }} */ at) =>
+        airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at);
+      const needed = () => this.fieldLooks.landings();
+      this.measured = new Measured(this.tracker.read, here, needed);
       this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";

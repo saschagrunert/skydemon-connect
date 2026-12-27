@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { settle } = require("./load.js");
+const { plain, settle } = require("./load.js");
 const { LiveSubject, app, landedLines } = require("./efb-helpers.js");
 
 const RAD = Math.PI / 180;
@@ -50,9 +50,10 @@ const GLIDES = {
  * lookup in their place. land has it touch down at at, where the sim notes
  * it unless more.noted says another place, at fps, on track, and look for
  * sec seconds; fly has it climb away; said is what the page says of the
- * touchdowns, logged what the log on the PC gets of them.
+ * touchdowns, logged what the log on the PC gets of them, and spot the last
+ * landing's. needed says what a landing needs, see FieldLooks.landings.
  */
-function pilot(runways) {
+function pilot(runways, needed = () => []) {
   const airport = Array.isArray(runways)
     ? () => Promise.resolve({ icao: "A      EDAA ", runways })
     : runways;
@@ -68,7 +69,7 @@ function pilot(runways) {
       ? (values[name] || 0) * RAD
       : values[name] || 0;
   const tracker = new scope.Tracker(read);
-  const measured = new scope.Measured(read, airport);
+  const measured = new scope.Measured(read, airport, needed);
   // The page as it is told of a change, as with the engine stopped nothing
   // else has it look.
   /** @type {string[]} */
@@ -116,7 +117,11 @@ function pilot(runways) {
   const said = () => page.filter((line) => /^(Touchdown|\d\d:|RWY)/.test(line));
   const logged = () =>
     Array.from(scope.takeNotes()).filter((n) => n.startsWith("touchdown: "));
-  return { fly, land, look, said, logged };
+  const spot = () => {
+    const { landings } = measured.flown.get();
+    return landings[landings.length - 1].note.spot;
+  };
+  return { fly, land, look, said, logged, spot };
 }
 
 test("where the aircraft touched down: the runway, by the track, and how far past its threshold", async () => {
@@ -261,6 +266,51 @@ test("the place is that of the touchdown whose rate is told, of a bounce the las
       "\u2013",
     ],
   );
+});
+
+test("its runway, as it is drawn: what the landing needed as told by the touchdown, of that end at that airport, else its length alone", async () => {
+  const of = (name, needM, airport = "EDAA") => ({
+    airport,
+    end: { name, verdict: "ok", needM },
+  });
+  const told = [of("26", 900, "EDBB"), of("08", 300), of("26", 400)];
+  const one = runway("8-26", 80, { surface: 4, secondaryThresholdLength: 150 });
+  let needed = told;
+  /** @type {() => void} */
+  let found = () => {};
+  const p = pilot(
+    () =>
+      new Promise((done) => {
+        found = () => done({ icao: "A      EDAA ", runways: [one] });
+      }),
+    () => needed,
+  );
+  const landing = async (/** @type {number} */ fps) => {
+    await p.fly();
+    await p.land(off(260, -198 - fps), { fps });
+    // Another answer before the airport is found, e.g. of the next route.
+    needed = [of("26", 1)];
+    found();
+    await settle();
+    await p.look(4, { "GROUND VELOCITY": 10 });
+    return p.spot();
+  };
+  const spot = await landing(2);
+  assert.equal(spot.airport, "EDAA");
+  assert.equal(spot.end, told[2].end);
+  assert.equal(Math.round(spot.m), 150);
+  needed = told.slice(0, 2);
+  assert.deepEqual(plain((await landing(3)).end), {
+    name: "26",
+    surface: "asphalt",
+    lengthM: 1000,
+    thresholdM: 150,
+    availableM: 850,
+    verdict: "none",
+    needM: 0,
+    rollM: 0,
+    advisedM: 0,
+  });
 });
 
 test("the airport found late: the summary has the place once it is, a touch and go too", async () => {
