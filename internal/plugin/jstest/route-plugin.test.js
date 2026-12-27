@@ -14209,6 +14209,11 @@ test("cockpit set-up: each tells the number of the fuel and payload it was to lo
   assert.ok(
     Number.isNaN(await plan(Object.assign(planned(0), { id: "airport:EDAA" }))),
   );
+  // Loaded before the avionics had power, that goes before the last set-up's.
+  g.p.setup.early = { route: planned(70), back: null };
+  assert.doesNotMatch(g.p.pollUrl(), /setupPlan/);
+  g.p.setup.early.back = { line: null };
+  assert.match(g.p.pollUrl() + "&", new RegExp("&setupPlan=" + late + "&"));
 });
 
 test("cockpit set-up: the fuel and payload a load again compares with are those held as it ran, also through a power cycle after", async () => {

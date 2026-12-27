@@ -138,6 +138,14 @@
   // says why itself, e.g. that it was opened too often in the last hour.
   const BEING_OPENED = "being opened";
   const JUST_OPENED = "just opened";
+  // What the steps to a set cockpit say while only the parking brake keeps
+  // the fuel and payload out, see SetupSteps.look.
+  const SET_BRAKE_TEXT =
+    "Set the parking brake too, before the engine start: the fuel and payload load then";
+  // How long an engine runs with nothing of the set-up left to do, once the
+  // page Flight opens at the stand, see Sender.lookReady: longer than the
+  // moment between two of what a set-up tells.
+  const READY_MS = 5000;
   // What the 429 of an aircraft being made says, routeserver's
   // ErrBeingCreated's text, and of one made a moment ago, ErrJustCreated's;
   // any other 429 says why itself, e.g. that one was asked a moment ago.

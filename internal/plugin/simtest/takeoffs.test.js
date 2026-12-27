@@ -232,14 +232,17 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const loads = [{ name: "Fuel", fuel: true, amount: 60 }];
         skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
         efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        // Else the set-up loads the fuel.
+        pilot.brake(false);
         await pilot.stand(20);
+        const warned = () => efb.notifications.count(/^Before takeoff: /);
+        assert.equal(warned(), 0);
         pilot.startEngine();
         await pilot.stand(30);
         pilot.powerOn();
         await pilot.stand(30);
-        const warned = () => efb.notifications.count(/^Before takeoff: /);
-        assert.equal(warned(), 0);
-        pilot.brake(false);
+        // As the engine runs with the cockpit set, not again as it hovers.
+        assert.equal(warned(), 1);
         sim.climb = { toFt: 8, fpm: 60 };
         pilot.set({ "SIM ON GROUND": 0, "GROUND VELOCITY": 12 });
         await world.run(60);

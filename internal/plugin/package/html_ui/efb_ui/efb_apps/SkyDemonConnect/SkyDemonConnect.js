@@ -413,6 +413,11 @@
   // How the line of the fuel and payload loaded starts, see loadedLine,
   // by which the EFB app's page tells them.
   const LOADED_LINE_START = "Fuel and payload, SkyDemon's: ";
+  // How a set-up that waits for the avionics' power tells that it loads them
+  // meanwhile, see CockpitSetup.loadEarly.
+  const LOADS_RUN_TEXT = "Loading the fuel and payload";
+  // How a set-up says that it loaded none, before why.
+  const LOADS_NOT_TEXT = "Fuel and payload not loaded: ";
   // What the EFB app has a route plugin do with a tap, see
   // routeserver.AskPluginPath: load the newest route, or set up the
   // cockpit.
@@ -692,6 +697,14 @@
   // says why itself, e.g. that it was opened too often in the last hour.
   const BEING_OPENED = "being opened";
   const JUST_OPENED = "just opened";
+  // What the steps to a set cockpit say while only the parking brake keeps
+  // the fuel and payload out, see SetupSteps.look.
+  const SET_BRAKE_TEXT =
+    "Set the parking brake too, before the engine start: the fuel and payload load then";
+  // How long an engine runs with nothing of the set-up left to do, once the
+  // page Flight opens at the stand, see Sender.lookReady: longer than the
+  // moment between two of what a set-up tells.
+  const READY_MS = 5000;
   // What the 429 of an aircraft being made says, routeserver's
   // ErrBeingCreated's text, and of one made a moment ago, ErrJustCreated's;
   // any other 429 says why itself, e.g. that one was asked a moment ago.
@@ -5183,8 +5196,18 @@
    * alone, w is an airport alone, see airportOnly; steps, what it sets,
    * and skipped, the lines of what not; own, what the pilot changed since
    * the airport's set-up, see CockpitSetup.keepOwn; plan, the fuel and
-   * payload to load, null for none.
-   * @typedef {{ w: SetupFor, now: Record<string, number>, alone: boolean, steps: SetupStep[], skipped: string[], own: { lines: string[], steps: SetupStep[] }, plan: ReturnType<typeof loadsPlan> }} SetupDecided
+   * payload to load, null for none, and loaded, what putting them in did
+   * where that was before, see CockpitSetup.loadEarly, else null.
+   * @typedef {{ w: SetupFor, now: Record<string, number>, alone: boolean, steps: SetupStep[], skipped: string[], own: { lines: string[], steps: SetupStep[] }, plan: ReturnType<typeof loadsPlan>, loaded: ReturnType<typeof loadedLine> | null }} SetupDecided
+   */
+
+  /**
+   * The fuel and payload loaded before the avionics had power, see
+   * CockpitSetup.loadEarly: route, whose they are; at, when, by Date.now;
+   * plan and skipped, as loadsPlan has them, plan null for nothing to load;
+   * back, its load's line once read back, null for none; lost, that the
+   * aircraft put back its own since, see CockpitSetup.booting.
+   * @typedef {{ route: ServerRoute, at: number, plan: ReturnType<typeof loadsPlan>, skipped: string[], back: { line: ReturnType<typeof loadedLine> | null } | null, lost: boolean }} EarlyLoads
    */
 
   // What a set again waits for as the avionics' power doesn't last yet, for
@@ -5547,6 +5570,14 @@
       // record, which is taken without one too.
       /** @type {number} */
       this.loadsRun = 0;
+      // powerAt: when the power signals last changed, by Date.now, 0
+      // before, see booting; early: the fuel and payload loaded before the
+      // avionics had power, until the set-up told of them, null without,
+      // see loadEarly.
+      /** @type {number} */
+      this.powerAt = 0;
+      /** @type {EarlyLoads | null} */
+      this.early = null;
       // putting: the set-up's load in flight, from its sends until its
       // read back ended, see putLoadsIn, with done, which resolves then,
       // and end, which resolves it, null without: the record isn't
@@ -5668,6 +5699,13 @@
         }
         this.afterLanding(true);
         return true;
+      }
+      if (this.early) {
+        // As afterLanding: the new place may come with loads of its own.
+        this.early = null;
+        if (!this.inFlight()) {
+          this.takeLoads();
+        }
       }
       if (this.waiting && airportOnly(this.waiting.route)) {
         this.forget(this.waiting.route, "the aircraft moved");
@@ -6238,6 +6276,7 @@
       this.applied = null;
       /** @type {{ route: ServerRoute, newest: boolean } | null} */
       this.lateLoads = null;
+      this.early = null;
       /** @type {ServerRoute | null} */
       this.ranRoute = null;
       this.forgetAgain();
@@ -6373,7 +6412,9 @@
      * minute of sim time, is the pilot's, marked once, see LoadsRecord;
      * fuel gone with the engines running at the look before, or slower
      * with them off, as an APU burns it, burnt: the record follows it.
-     * Stations added or gone are the aircraft's, taken as they are.
+     * Stations added or gone are the aircraft's, taken as they are, and so
+     * is what changed since the early load as the power came on, see
+     * booting: the record is taken anew, and they are loaded once more.
      */
     lookLoads() {
       const r = this.loads;
@@ -6383,8 +6424,12 @@
       const now = loadsHeld();
       const running = !enginesOff();
       const at = simTime();
+      const early = this.booting() ? this.early : null;
+      let theirs = false;
       const mark = () => {
-        if (!r.own) {
+        if (!r.own && early) {
+          theirs = true;
+        } else if (!r.own) {
           r.own = {
             now,
             was: { gallons: r.gallons, lbs: r.lbs, stations: r.stations },
@@ -6414,6 +6459,10 @@
       if (gone < -FUEL_TOLERANCE_GAL) {
         mark();
       } else if (gone > 0 && r.ran) {
+        // Looked at each second then, see lookPower: no engine's burn.
+        if (early && gone > FUEL_TOLERANCE_GAL) {
+          mark();
+        }
         r.gallons = now.gallons;
       } else if (gone > 0) {
         const minutes =
@@ -6427,6 +6476,14 @@
       }
       r.ran = running;
       r.at = at;
+      if (early && theirs) {
+        early.lost = true;
+        console.log(
+          "[SkyDemonConnect] cockpit set-up: the aircraft changed the fuel and payload loaded as its power changed: " +
+            (loadsChange(now, r, early.route) || "payload moved"),
+        );
+        this.takeLoads();
+      }
     }
 
     /**
@@ -6810,10 +6867,16 @@
      * Watches the avionics' power between the polls too, each second, by
      * blocks after a landing while nothing is set up since or waits to
      * be: turned off and on again at once, they set the airport up all the
-     * same, see waitsForNext, and so they do off as the engine stops.
+     * same, see waitsForNext, and so they do off as the engine stops. And
+     * the fuel and payload loaded before that power, so that what the pilot
+     * changed right before they switch it on isn't the aircraft's, see
+     * lookLoads.
      * @param {Blocks} blocks
      */
     lookPower(blocks) {
+      if (this.early) {
+        this.lookLoads();
+      }
       if (this.startedOver(blocks) && !this.waiting) {
         this.turned = !!blocks.ground && blocks.ground.turned;
         this.watchPower();
@@ -7023,9 +7086,7 @@
       }
       return this.tellMore(
         base,
-        base.lines
-          .filter((b) => !b.startsWith("Fuel and payload not loaded: "))
-          .concat(news),
+        base.lines.filter((b) => !b.startsWith(LOADS_NOT_TEXT)).concat(news),
         base.parts.concat(summaryParts([], !!line && line.ok, route)),
         base.failed.concat(line && !line.ok ? ["LOAD"] : []),
         route,
@@ -7214,6 +7275,7 @@
       const powered = avionicsPowered(this.busSeen);
       const now = powerSummary();
       if (now.key !== this.power.key) {
+        this.powerAt = this.power.key ? Date.now() : 0;
         this.power = now;
       }
       if (powered !== this.powered) {
@@ -7226,6 +7288,145 @@
         );
       }
       return powered;
+    }
+
+    /**
+     * Whether the battery's or the avionics' power, see powerSummary, just
+     * changed, up to SETUP_POWER_MS and a poll ago: an aircraft that keeps
+     * its fuel and payload may put them back then, see lookLoads. One the
+     * pilot changes in those seconds can't be told apart, see noteBooted.
+     */
+    booting() {
+      return (
+        powerSummary().key !== this.power.key ||
+        Date.now() - this.powerAt < SETUP_POWER_MS + POLL_MS
+      );
+    }
+
+    /**
+     * Loads the fuel and payload of w, the route whose set-up waits for the
+     * avionics' power, meanwhile: they need none, so that the pilot may
+     * start the engine first and turn on the avionics after it. By the
+     * set-up's own rules, see whyNot and loadsPlan, with the engines off
+     * and the brake set: held up by either, the set-up says so. Once for
+     * each fuel and payload, so again for a route saved with others while
+     * it waits, and where the aircraft put back its own as its power
+     * changed, see lookLoads, or didn't take all before it, once that
+     * lasted. The set-up then tells what
+     * it did, see earlyLoads, or loads them itself where it didn't. Not
+     * with a tap after a route plugin's set-up, see decideLoads. Fails
+     * never.
+     * @param {SetupFor} w
+     */
+    loadEarly(w) {
+      const { route } = w;
+      const was = this.early;
+      const line = was && was.back && was.back.line;
+      const anew =
+        !!was &&
+        (was.lost || (!!line && !line.ok && this.powerAt > was.at)) &&
+        !this.booting();
+      if (
+        !this.loadsOn ||
+        w.plugin ||
+        this.inFlight() ||
+        (was && loadsKey(was.route) === loadsKey(route) && !anew) ||
+        loadsHeldUp(route, this.loads)
+      ) {
+        return;
+      }
+      /** @type {string[]} */
+      const skipped = [];
+      const plan = loadsPlan(w, this.loads, skipped);
+      /** @type {EarlyLoads} */
+      const early = {
+        route,
+        at: Date.now(),
+        plan,
+        skipped,
+        back: null,
+        lost: false,
+      };
+      this.early = early;
+      if (!plan) {
+        return;
+      }
+      console.log(
+        "[SkyDemonConnect] cockpit set-up for " +
+          route.name +
+          ": loads the fuel and payload before the avionics have power",
+      );
+      const { sent, back } = this.sendLoad(plan, readBacks());
+      early.back = back;
+      sent
+        .then(() => {
+          if (back.line && this.early === early) {
+            console[back.line.ok ? "log" : "error"](
+              "[SkyDemonConnect] cockpit set-up: " + back.line.line,
+            );
+          }
+        })
+        .catch((e) => {
+          // The set-up loads them, see earlyLoads.
+          early.back = null;
+          console.error("[SkyDemonConnect] fuel and payload: " + errorText(e));
+        })
+        .then(() => {
+          if (this.early === early && this.waiting === w && !this.why) {
+            this.waitForPower();
+          }
+        });
+    }
+
+    /**
+     * What was loaded of route before the avionics had power, see
+     * loadEarly, null for nothing: nor where the pilot changed it since,
+     * which the set-up then says, nor where that is to load it anew, as the
+     * aircraft put back its own, or, with the engines off, didn't take all.
+     * @param {ServerRoute} route
+     */
+    earlyLoads(route) {
+      const e = this.early;
+      const line = e && e.back && e.back.line;
+      return e &&
+        line &&
+        loadsKey(e.route) === loadsKey(route) &&
+        !e.lost &&
+        !(this.loads && this.loads.own) &&
+        (line.ok || !enginesOff())
+        ? { plan: e.plan, skipped: e.skipped, line }
+        : null;
+    }
+
+    /**
+     * The number of the fuel and payload loaded before the avionics had
+     * power, or being loaded, see loadEarly and loadsNumber, 0 for none: by
+     * which the EFB app's page tells whose they are.
+     */
+    earlyPlan() {
+      const e = this.early;
+      return e && e.back ? loadsNumber(e.route) : 0;
+    }
+
+    /**
+     * The line of state, while the set-up of w waits, that tells of its
+     * fuel and payload loaded meanwhile, see loadEarly, or that the pilot
+     * changed them since, "" without: by which the EFB app's page tells
+     * them, see its Sender.loadsEarly.
+     * @param {SetupFor | null} w
+     */
+    earlyLine(w) {
+      const e = this.early;
+      if (!w || !e || !e.back || loadsKey(e.route) !== loadsKey(w.route)) {
+        return "";
+      }
+      const r = this.loads;
+      if (r && r.own) {
+        return "\n" + LOADS_NOT_TEXT + ownWhy(r, w.route);
+      }
+      return e.lost
+        ? ""
+        : "\n" + (e.back.line ? e.back.line.line : LOADS_RUN_TEXT);
     }
 
     /** Forgets the avionics' power: see watchPower. */
@@ -7309,6 +7510,7 @@
         if (keep) {
           this.waitAnew(w);
         } else {
+          this.loadEarly(w);
           this.waitForPower();
         }
         return null;
@@ -7339,7 +7541,7 @@
       const started =
         SETUP_RUNS_TEXT + ": the avionics' power lasted, setting up";
       console.log("[SkyDemonConnect] " + started);
-      this.state = started + this.armedLine(w);
+      this.state = started + this.armedLine(w) + this.earlyLine(w);
       this.done = false;
       if (!found) {
         // Set meanwhile, a newer route waits instead, see set.
@@ -7378,7 +7580,7 @@
       const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
       const sends = reading.slice();
-      const load = plan ? this.sendLoad(plan, after) : null;
+      const load = plan && !d.loaded ? this.sendLoad(plan, after) : null;
       if (load) {
         sends.push(load.sent);
       }
@@ -7399,7 +7601,7 @@
         this.aborted(w, generation, sends.length === 0);
         return null;
       }
-      const line = load && load.back.line;
+      const line = d.loaded || (load && load.back.line);
       const told = this.tellSetUp(d, reads, line);
       told.later = this.recheck(told, steps, current, generation, true);
       return told;
@@ -7457,7 +7659,9 @@
       this.state =
         (why === flownFrom
           ? "Cockpit left as it is: " + why + SET_UP_FLOWN_TEXT
-          : "Cockpit not set up: " + why) + this.armedLine(w);
+          : "Cockpit not set up: " + why) +
+        this.armedLine(w) +
+        this.earlyLine(w);
       this.done = false;
       // Tried again with each poll, see tick, should the reason go,
       // e.g. the switch turned on, the aircraft settled at the start
@@ -7582,7 +7786,13 @@
       const own = w.afterAirport
         ? this.keepOwn(steps, now)
         : { lines: [], steps: [] };
-      const plan = this.decideLoads(w, found, skipped);
+      this.lookLoads();
+      const early = this.earlyLoads(w.route);
+      if (early) {
+        skipped.push(...early.skipped);
+      }
+      const plan = early ? early.plan : this.decideLoads(w, found, skipped);
+      const loaded = early && early.line;
       // With a tap before the turnaround, which loads them then, or with
       // the parking brake off, as it is set.
       this.lateLoads =
@@ -7600,7 +7810,7 @@
           this.ownHeld.set(s.key, now[s.key]);
         }
       }
-      return { w: found, now, alone, steps, skipped, own, plan };
+      return { w: found, now, alone, steps, skipped, own, plan, loaded };
     }
 
     /**
@@ -7634,10 +7844,10 @@
       this.lookLoads();
       // The airport alone has nothing to load.
       if (!alone && !this.loadsOn && (w.route.loads || []).length > 0) {
-        skipped.push("Fuel and payload not loaded: " + LOADS_OFF_WHY);
+        skipped.push(LOADS_NOT_TEXT + LOADS_OFF_WHY);
       } else if (!alone && this.inFlight()) {
         // Its own read back would see these as the pilot's change.
-        skipped.push("Fuel and payload not loaded: " + LOAD_RUNS_WHY);
+        skipped.push(LOADS_NOT_TEXT + LOAD_RUNS_WHY);
       } else if (!alone) {
         plan = loadsPlan(found, this.loads, skipped);
       }
@@ -7719,6 +7929,9 @@
         reread: false,
         settled: false,
       };
+      if (!d.alone) {
+        this.early = null;
+      }
       // The aircraft's own from before it are none since.
       this.booted = new Map();
       return told;
@@ -7747,7 +7960,9 @@
      * see loadedLine, null without one: its own and, for fuel loaded and
      * taken, that of the avionics' fuel totalizer, which it sets then, see
      * setTotalizer: with each load of a set-up, not of a set again nor of
-     * a read again, which load none. bad are those to log as errors.
+     * a read again, which load none; not of one loaded before, see
+     * loadEarly, with an engine running by now, which counts its burn. bad
+     * are those to log as errors.
      * @param {ReturnType<typeof loadsPlan>} plan
      * @param {ReturnType<typeof loadedLine> | null} load
      * @returns {{ lines: string[], bad: string[] }}
@@ -7757,7 +7972,8 @@
         return { lines: [], bad: [] };
       }
       const own = { line: load.line, ok: load.ok };
-      const totalizer = load.fuel ? this.setTotalizer(plan) : null;
+      const totalizer =
+        load.fuel && enginesOff() ? this.setTotalizer(plan) : null;
       const all = totalizer ? [own, totalizer] : [own];
       return {
         lines: all.map((l) => l.line),
@@ -8544,6 +8760,7 @@
       this.state =
         (this.powered ? waits + " to last" : waits) +
         this.armedLine(this.waiting) +
+        this.earlyLine(this.waiting) +
         "\nPower: " +
         this.power.text +
         (this.signals ? "\n" + this.signals : "");
@@ -11419,6 +11636,10 @@
     if ((route.loads || []).length === 0) {
       return NO_LOADS_WHY;
     }
+    // Stays, also once the engines are off, see CockpitSetup.loadEarly.
+    if (record && record.own) {
+      return ownWhy(record, route);
+    }
     if (!enginesOff()) {
       return "the engines run";
     }
@@ -11428,7 +11649,7 @@
     ) {
       return BRAKE_OFF_WHY;
     }
-    return record && record.own ? ownWhy(record, route) : "";
+    return "";
   }
 
   /**
@@ -11481,7 +11702,7 @@
       }
     }
     if (why) {
-      skipped.push("Fuel and payload not loaded: " + why);
+      skipped.push(LOADS_NOT_TEXT + why);
       return null;
     }
     return plan;
@@ -15044,6 +15265,15 @@
       }
     }
     return out;
+  }
+
+  /**
+   * What the line of what differs before the takeoff, text, is of, see
+   * Sender.taxiText: the fuel, the payload, or the balance.
+   * @param {string} text
+   */
+  function taxiKinds(text) {
+    return [" of fuel", "payload ", "balance "].filter((k) => text.includes(k));
   }
 
   /**
@@ -23810,7 +24040,8 @@
     /**
      * Which fields count now, by their places, see FieldsShown: none of
      * answers too old for it, see FIELDS_LOST, those of near, else the start
-     * from off blocks to the takeoff.
+     * from off blocks, or as the engine runs, see Sender.ready, to the
+     * takeoff.
      */
     now() {
       const { offBlocks, takeoff, landing } = this.flightTimes();
@@ -23819,9 +24050,8 @@
       }
       const near = this.near();
       const flew = takeoff !== null || landing !== null;
-      return near.length === 0 && offBlocks !== null && !flew && onGround()
-        ? [0]
-        : near;
+      const goes = offBlocks !== null || this.sender.ready();
+      return near.length === 0 && goes && !flew && onGround() ? [0] : near;
     }
 
     /**
@@ -24940,12 +25170,13 @@
    * would, or for none to load; again, whether it is to set again what
    * the route changed alone, see CockpitSetup.pending; loads, whether the
    * fuel and payload are all that is left to do, see
-   * CockpitSetup.loadLate; code, the
+   * CockpitSetup.loadLate; early, what became of them while it waits, see
+   * Sender.loadsEarly; code, the
    * transponder's now, by which it would set that or not, and coded,
    * whether it won't, whatever that is, see CockpitSetup.transponderDone;
    * back, that the avionics are on again after a landing, for the airport's
    * set-up alone, which has yet to tell so, see SETUP_BACK_MS.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, code: number, coded: boolean, back?: boolean }} StepsShown
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, early: string, code: number, coded: boolean, back?: boolean }} StepsShown
    */
 
   /**
@@ -24953,8 +25184,9 @@
    * cockpit set-up does, see Sender.setupState; route, whether a route
    * counts for the flight, from, the name of its start, "" for none,
    * atStart, whether the aircraft is there, moving, whether it taxies
-   * there, and noLoads, code and coded, see StepsShown.
-   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string, code: number, coded: boolean }} StepsOf
+   * there, noLoads, early, code and coded, see StepsShown, and free,
+   * whether the engine may as well start first, which loses nothing.
+   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string, early: string, free: boolean, code: number, coded: boolean }} StepsOf
    */
 
   /**
@@ -25067,21 +25299,30 @@
           done: false,
         },
       ];
-      // The airport's alone, without a route, has the last three.
+      // The airport's alone, without a route, has the last three. The fuel
+      // and payload need no power: a step of their own once they load, but
+      // not where something holds them up, which the page says.
       if (route) {
+        const early = w.early === "loaded";
         steps.unshift(
           { label: "Route", done: true },
           {
             label: "At its start",
             done: (w.atStart && !w.moving) || waits || runs,
           },
+          ...(early || w.early === "loading"
+            ? [{ label: "Fuel, payload", done: early }]
+            : []),
         );
       }
       // The last is never done here: the set-up then tells what it did.
       const at = steps.findIndex((s) => !s.done);
       const label = steps[at].label;
-      if (label !== this.waits) {
-        this.waits = label;
+      const free = label === "Avionics" && w.free && !loads;
+      // Off until after the engine start isn't stuck, but from then on.
+      const waitsFor = label + (free ? " or the engine" : "");
+      if (waitsFor !== this.waits) {
+        this.waits = waitsFor;
         this.waitsSince = Date.now();
       }
       // Not on the way to the start, though the avionics are on.
@@ -25092,42 +25333,60 @@
             ? SETUP_POWER_MS
             : Math.min(Math.max(Date.now() - this.since, 0), SETUP_POWER_MS);
       const away = label === "At its start" && !w.atStart;
+      const power = label === "Battery" || label === "Avionics";
       return Object.assign(
         {
           steps,
           at,
           lasted: lasted !== null ? Math.floor(lasted / 1000) : null,
           stuck:
-            (label === "Battery" || label === "Avionics") &&
-            Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
+            power && !free && Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
           away,
           airport: alone ? alone[1] : "",
           // One that sets again loads none but those left out before.
           noLoads: route && !away && (!again || loads) ? w.noLoads : "",
           again,
           loads: loads && !again,
+          early: route ? w.early : "",
           code: w.code,
           coded: w.coded,
         },
         back && { back },
-        whatToDo(label, w.from, away, lasted, runs, loads && !again),
+        // Loading before the avionics have power.
+        label === "Fuel, payload" && at < steps.length - 1
+          ? {
+              short: LOADS_RUN_TEXT,
+              title: LOADS_RUN_TEXT,
+              text: "This takes a few seconds and needs no power",
+            }
+          : whatToDo(
+              label,
+              { from: w.from, free },
+              away,
+              lasted,
+              runs,
+              loads && !again,
+            ),
+        // Else the engine start, which may come next, leaves them out.
+        power && w.noLoads === BRAKE_OFF_WHY && { text: SET_BRAKE_TEXT },
       );
     }
   }
 
   /**
-   * What the page says of the step label, see StepsShown: from, the
-   * route's start, away, lasted, runs and loads as SetupSteps.look has
-   * them.
+   * What the page says of the step label, see StepsShown, of w, see
+   * StepsOf: away, lasted, runs and loads as SetupSteps.look has them. The
+   * avionics may come before the engine start, e.g. for the clearance of an
+   * IFR flight, or after it.
    * @param {string} label
-   * @param {string} from
+   * @param {Pick<StepsOf, "from" | "free">} w
    * @param {boolean} away
    * @param {number | null} lasted
    * @param {boolean} runs
    * @param {boolean} loads
    * @returns {{ short: string, title: string, text: string }}
    */
-  function whatToDo(label, from, away, lasted, runs, loads) {
+  function whatToDo(label, { from, free }, away, lasted, runs, loads) {
     if (label === "At its start" && !away) {
       return {
         short: "Stop to have the cockpit set",
@@ -25148,7 +25407,14 @@
         title: "Turn on the battery",
         text: loads
           ? "The fuel and payload are loaded by themselves once the avionics have power"
-          : "The cockpit is set by itself once the avionics have power",
+          : "The cockpit is set by itself once the avionics have power, before or after the engine start",
+      };
+    }
+    if (free) {
+      return {
+        short: "Turn on the avionics or start the engine",
+        title: "Turn on the avionics",
+        text: "Now or after the engine start: the cockpit is set by itself once they have power",
       };
     }
     if (label === "Avionics") {
@@ -25210,10 +25476,12 @@
    * and told, whether it counts, see Sender.setUpSaid; missed, whether
    * load warns, see Sender.loadsMissed; flown, whether the aircraft has
    * flown, until a turnaround, see Sender.setupFlew; left, a number raised
-   * as the aircraft leaves the blocks, or takes off without that seen, see
-   * Tracker.left; flight, the flight it is of, see Sender.flight; swapped,
-   * that the newest route ends here, see Sender.swapped; off, whether the
-   * avionics are off again before the flight, see Sender.avionicsOff.
+   * once a flight, as an engine runs with the cockpit set, see
+   * Sender.ready, else as the aircraft leaves the blocks, or takes off
+   * without that seen, see Tracker.left; flight, the flight it is of, see
+   * Sender.flight; swapped, that the newest route ends here, see
+   * Sender.swapped; off, whether the avionics are off again before the
+   * flight, see Sender.avionicsOff.
    * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null, off: boolean }} PageState
    */
 
@@ -25254,6 +25522,29 @@
    */
   function emptySubject() {
     return /** @type {Subject<T | null>} */ (sdk.Subject.create(null));
+  }
+
+  /**
+   * What the Sender keeps of the flight about to begin, of a new flight:
+   * checked, the landing since which the check before takeoff is, see
+   * CockpitSetup.landing; rolled, whether that was once the aircraft moved,
+   * not only as its engine ran; told, what its notification told that still
+   * differs, see taxiKinds and Sender.sayTaxi; after, the landing, as Blocks
+   * counts them, after which the flight was seen about to begin, see
+   * Sender.ready, -1 before; since, since when by Date.now nothing of the
+   * set-up is left to do, 0 while something is, for the route and loads of, a
+   * resyncKey; set, whether that lasts, see Sender.lookReady.
+   */
+  function newBegins() {
+    return {
+      checked: 0,
+      rolled: false,
+      told: /** @type {string[]} */ ([]),
+      after: -1,
+      since: 0,
+      of: "",
+      set: false,
+    };
   }
 
   /**
@@ -25448,8 +25739,9 @@
       this.setupState = sdk.Subject.create("");
       this.pluginState = "";
       // pluginRoute is what the route plugin did with the newest route,
-      // as the last answer told it, see pluginRouteText.
-      this.pluginRoute = { state: "", text: "", chosen: false };
+      // as the last answer told it, see pluginRouteText, and plan the number
+      // of the fuel and payload it was to load last, see loadsEarly.
+      this.pluginRoute = { state: "", text: "", chosen: false, plan: 0 };
       // resyncFor is the resyncKey of the route and loads looked at to
       // load again, see resync, and resyncWhy why they weren't, "" for
       // nothing to say; loadReport what that did, for the log, see
@@ -25485,24 +25777,24 @@
       this.loadsSwitch = cockpitSwitch(this, "loads");
       this.nextSwitch = cockpitSwitch(this, "next");
       // taxiChecked: the fuel and payload were checked before takeoff in
-      // this flight, or since the set-up started over after a landing,
-      // taxiLanding, see CockpitSetup.landing, and taxiStatus says what
-      // differed, see checkTaxi; taxiOf: what was checked last, see
-      // taxiNow, null before.
+      // this flight, or since the set-up started over after a landing, see
+      // begins, and taxiStatus says what differed, see checkTaxi; taxiOf:
+      // what was checked last, see taxiNow, null before.
       this.taxiChecked = false;
       /** @type {string | null} */
       this.taxiOf = null;
       // pluginLoads: what a route plugin's cockpit set-up last said it
       // loaded, of the fuel and payload, "" for nothing.
       this.pluginLoads = "";
-      this.taxiLanding = 0;
+      // begins is of the flight about to begin, see newBegins.
+      this.begins = newBegins();
       // loadTurn: the landing whose turnaround was looked at to drop what
       // Load said, see dropLoadSaid.
       this.loadTurn = 0;
       this.taxiStatus = sdk.Subject.create("");
       // notConnected: what SkyDemonConnect's answer read last says of a
       // SkyDemon that isn't connected, "" for nothing; skyDemonStatus is
-      // that while the aircraft taxies out, for the page, see tick.
+      // that from the engine start to the takeoff, for the page, see tick.
       this.notConnected = "";
       this.skyDemonStatus = sdk.Subject.create("");
       // A route saved before the flight, by its savedAt, is often an old
@@ -25862,12 +26154,17 @@
             this.timesShown = times;
             this.times.set(Object.assign({}, t.times));
           }
-          // Off blocks before the takeoff, an engine running: too late to
-          // tell of after it.
+          this.lookReady();
+          // Before the takeoff, an engine running, from off blocks, or
+          // once the cockpit is set, see ready, or nothing is there to set
+          // for want of a route: too late to tell of after it.
           const { offBlocks, takeoff } = t.times;
           const { prev } = this.tracker.blocks;
           this.skyDemonStatus.set(
-            prev && prev.running && offBlocks !== null && takeoff === null
+            prev &&
+              prev.running &&
+              (offBlocks !== null || this.ready() || this.begins.set) &&
+              takeoff === null
               ? this.notConnected
               : "",
           );
@@ -25971,7 +26268,9 @@
         told: this.setUpSaid() !== "",
         missed: false,
         flown: this.setupFlew() !== false,
-        left: this.tracker.left + (this.times.get().offBlocks !== null ? 1 : 0),
+        left:
+          this.tracker.left +
+          (this.times.get().offBlocks !== null || this.ready() ? 1 : 0),
         flight: this.flight,
         swapped: this.swapped(),
         off: this.avionicsOff(),
@@ -26000,10 +26299,11 @@
      * "plan" between flights, and as one starts; "cockpit" from the
      * route's start on, once its set-up waits for power there, or a route
      * was sent in this flight, by itself or with a tap, or the cockpit
-     * set up, also by a route plugin; "flight" once the aircraft moved off
-     * blocks or has flown, as flightSeen tells, not by a state the sim may
-     * still have from before the flight. Never back in the same flight,
-     * so that the page changes by itself twice a flight at most.
+     * set up, also by a route plugin; "flight" once an engine runs with
+     * that done, see ready, or the aircraft moved off blocks or has flown,
+     * as flightSeen tells, not by a state the sim may still have from before
+     * the flight. Never back in the same flight, so that the page changes by
+     * itself twice a flight at most.
      * @param {PageState} was
      */
     phaseNow(was) {
@@ -26014,7 +26314,8 @@
       if (
         before === "flight" ||
         this.seen.flew ||
-        this.times.get().offBlocks !== null
+        this.times.get().offBlocks !== null ||
+        this.ready()
       ) {
         return "flight";
       }
@@ -26029,6 +26330,96 @@
         (!!steps && !!route && this.counts(route) && atStart(route))
         ? "cockpit"
         : "plan";
+    }
+
+    /**
+     * Whether the flight is about to begin at the stand, for the page Flight
+     * and the checks before takeoff: an engine runs and nothing of the
+     * cockpit set-up is left to do, see lookReady, before the aircraft has
+     * flown. Once a flight, also after a turnaround, and until its takeoff,
+     * whatever comes then.
+     */
+    ready() {
+      return (
+        this.begins.after === this.tracker.blocks.landings &&
+        this.setupFlew() === false
+      );
+    }
+
+    /**
+     * Notes the flight as about to begin, see ready, each second, once
+     * nothing of the cockpit set-up was left to do for READY_MS, see allSet,
+     * anew for a route that comes since, and there is one that counts.
+     * Without them, e.g. in a glider, off blocks tells.
+     */
+    lookReady() {
+      const b = this.begins;
+      const of = this.route ? resyncKey(this.route) : "";
+      const since = b.of === of && b.since ? b.since : Date.now();
+      b.of = of;
+      b.since = this.allSet() ? since : 0;
+      b.set = b.since > 0 && Date.now() - b.since >= READY_MS;
+      if (b.set && this.route && this.counts(this.route)) {
+        b.after = this.tracker.blocks.landings;
+      }
+    }
+
+    /**
+     * Whether an engine runs at the stand before the flight while the
+     * cockpit set-up neither waits, e.g. for the avionics turned on after
+     * the engine, nor runs, nor loads, the avionics ask nothing and the
+     * route, if any, at its start needs no tap, see routeWaits, all of it
+     * known, see settled, also what the route plugin did with the route.
+     */
+    allSet() {
+      const { prev } = this.tracker.blocks;
+      const route = this.route;
+      return (
+        !!prev &&
+        !!prev.running &&
+        !!prev.onGround &&
+        this.setupFlew() === false &&
+        this.settled() &&
+        this.steps.get() === null &&
+        !setsUp(this.setupState.get()) &&
+        !this.setup.inFlight() &&
+        !(
+          !!route &&
+          this.counts(route) &&
+          nearStart(route) &&
+          (this.routeWaits() ||
+            (!!this.avionics && this.pluginRoute.state === ""))
+        )
+      );
+    }
+
+    /**
+     * Whether it is clear whether a route plugin loads the routes, and
+     * whether there is a route: SkyDemonConnect answers.
+     */
+    settled() {
+      return (
+        !this.firstAsk &&
+        !this.unreadable &&
+        this.failing === null &&
+        Date.now() >= this.settleUntil
+      );
+    }
+
+    /**
+     * Whether the newest route waits for the pilot, or for the avionics, to
+     * be sent or loaded, before which nothing is set up for it: also while a
+     * route plugin that set up for a route before has yet to tell that it
+     * loaded this one, see setupOther.
+     */
+    routeWaits() {
+      return (
+        this.sendNeeded() ||
+        this.pilotAsked() ||
+        (!!this.avionics &&
+          (this.pluginRoute.state === "unasked" ||
+            (this.setupOther() && this.pluginRoute.state !== "loaded")))
+      );
     }
 
     /**
@@ -26337,7 +26728,7 @@
         if (next) {
           return comingCells(
             next,
-            this.loadsSwitch.on.get() && !steps.noLoads,
+            this.loadsSwitch.on.get() && !steps.noLoads && !steps.early,
             steps.coded,
           );
         }
@@ -26359,10 +26750,7 @@
       return (
         !this.away &&
         inFlight() &&
-        !this.firstAsk &&
-        !this.unreadable &&
-        this.failing === null &&
-        Date.now() >= this.settleUntil &&
+        this.settled() &&
         (!!this.route || noneKind(this.reason) === "none") &&
         this.setupsRunning === 0 &&
         this.setup.whyNoTap(this.setupFlew()) === ""
@@ -27009,14 +27397,15 @@
     /**
      * Why the page needs Load fuel and payload, on the Cockpit page too,
      * null where it doesn't: where it can load, see showCanLoad,
-     * and the aircraft holds other fuel or payload as it taxies out, see
+     * and the aircraft holds other fuel or payload before takeoff, see
      * checkTaxi, "" as their line says so, or the cockpit set-up is off,
      * or didn't load them, as its lines say, the app's own or a route
      * plugin's, or loaded others, or none, as the route changed since, see
      * setUpHolds. Not while one will, see loadsLater, nor while the app's
      * own is about to or runs, see setupPending, nor once one loaded
      * them, nor once the app loaded the route's since, see Loader.holds,
-     * nor once the aircraft has flown. "" too after a landing, where a
+     * nor once loaded before the avionics had power, see loadsEarly, nor
+     * once the aircraft has flown. "" too after a landing, where a
      * set-up before the flight left them out or loaded others: that is
      * over.
      */
@@ -27043,7 +27432,11 @@
       }
       // About to set up anew, with a tap, or to load them in the
       // turnaround: not by what the set-up before said of them.
-      if (this.setupPending(route) || this.loadsLater()) {
+      if (
+        this.setupPending(route) ||
+        this.loadsLater() ||
+        this.loadsEarly() === "loaded"
+      ) {
         return null;
       }
       if (this.toldLoads(route)) {
@@ -27169,12 +27562,40 @@
     }
 
     /**
+     * What became of the newest route's fuel and payload while a cockpit
+     * set-up waits for the avionics' power, the app's own or a route
+     * plugin's, by its state, see CockpitSetup.earlyLine: "loading",
+     * "loaded", all of them taken, or why they stay, e.g. "you changed them
+     * since (…)"; "" for none, or only partly loaded, which the set-up then
+     * tries again, or for those of the route saved before, see
+     * CockpitSetup.earlyPlan.
+     */
+    loadsEarly() {
+      const plan = this.avionics
+        ? this.pluginRoute.plan
+        : this.setup.earlyPlan();
+      if (!plan || !this.route || plan !== loadsNumber(this.route)) {
+        return "";
+      }
+      const lines = this.setupState.get().split("\n").slice(1);
+      const not = lines.find((l) => l.startsWith(LOADS_NOT_TEXT));
+      return lines.includes(LOADS_RUN_TEXT)
+        ? "loading"
+        : lines.some((l) => l.startsWith(LOADED_LINE_START))
+          ? "loaded"
+          : not
+            ? not.slice(LOADS_NOT_TEXT.length)
+            : "";
+    }
+
+    /**
      * What the page says of the newest route's fuel and payload while a
      * cockpit set-up is still to load them, "" where none will: at its
      * start, while the set-up waits there, see showSteps, also to start
      * over after one that loaded others, or none, or is yet to load them,
      * see loadsYet, that it will, or why it wouldn't as the aircraft is
-     * now, see loadsHeldUp; not while it only sets again what the route
+     * now, see loadsHeldUp; not once they are loaded, see loadsEarly, nor
+     * while it only sets again what the route
      * changed; before, see setupLater.
      */
     loadsLater() {
@@ -27187,6 +27608,7 @@
         !this.loadsSwitch.on.get() ||
         this.setupFlew() === true ||
         (this.toldLoads(route) && this.setUpHolds(route)) ||
+        this.loadsEarly() === "loaded" ||
         this.loader.holds(route)
       ) {
         return "";
@@ -27333,9 +27755,7 @@
      * until a poll in the turnaround decided whether it still counts, see
      * pollOnce, nor, at its start, for a route that waits for a tap on
      * Send to avionics, or for the avionics, which ask the pilot first or
-     * can't take it, see pilotAsked: nothing is set up for it before. Nor
-     * while a route plugin that set up for a route before has yet to tell
-     * that it loaded the newest, see setupOther.
+     * can't take it, see routeWaits: nothing is set up for it before.
      */
     showSteps() {
       const was = this.steps.get();
@@ -27354,12 +27774,7 @@
             ? newest
             : null;
         const at = !!route && atStart(route);
-        const waits =
-          this.sendNeeded() ||
-          this.pilotAsked() ||
-          (!!this.avionics &&
-            (this.pluginRoute.state === "unasked" ||
-              (this.setupOther() && this.pluginRoute.state !== "loaded")));
+        const waits = this.routeWaits();
         const shown = this.details.get();
         const state = this.setupState.get();
         if (
@@ -27371,6 +27786,8 @@
           !(route && !at && this.setup.turnaroundDue()) &&
           !(at && waits)
         ) {
+          const early = route ? this.loadsEarly() : "";
+          const known = early === "loading" || early === "loaded";
           steps = this.setupSteps.look({
             state,
             route: !!route,
@@ -27380,7 +27797,14 @@
                 : "",
             atStart: at,
             moving: groundSpeedKt() > TAXI_OUT_KT,
-            noLoads: route ? this.noLoads(route) : "",
+            noLoads: !route || known ? "" : early || this.noLoads(route),
+            early: known ? early : "",
+            free:
+              enginesOff() &&
+              (!route ||
+                (early !== "" && early !== "loading") ||
+                !this.loadsSwitch.on.get() ||
+                (route.loads || []).length === 0),
             code: setupVar("xpdr"),
             // Not by the set-up that sets it just now.
             coded:
@@ -27824,10 +28248,12 @@
         this.sendTapped = null;
         // Told before the move: the next answer tells anew.
         this.pluginRoute.chosen = false;
-        // The check before takeoff was of the place left.
+        // The check before takeoff was of the place left, and so was the
+        // flight about to begin.
+        this.begins.after = -1;
         this.taxiChecked = false;
         this.taxiOf = null;
-        this.taxiStatus.set("");
+        this.sayTaxi("");
       }
       // Not SkyDemonConnect's: a fault of the page's.
       try {
@@ -28012,7 +28438,7 @@
       this.setup.forget(null, "the flight was left");
       this.resendId = null;
       this.setupHeld = null;
-      this.taxiStatus.set("");
+      this.sayTaxi("");
       this.skyDemonStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
@@ -28094,7 +28520,7 @@
       }
       this.taxiChecked = false;
       this.taxiOf = null;
-      this.taxiLanding = 0;
+      this.begins = newBegins();
       this.loadTurn = 0;
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
@@ -28662,6 +29088,7 @@
         state: answer.routeState || "",
         text: answer.routeText || "",
         chosen: !!answer.routeChosen,
+        plan: avionics ? answer.setupPlan : 0,
       };
       if (avionics) {
         this.notifyArrival(
@@ -28697,11 +29124,7 @@
             was[0].startsWith(SET_AGAIN_HEAD) &&
             was
               .slice(1)
-              .every(
-                (l) =>
-                  lines.includes(l) ||
-                  l.startsWith("Fuel and payload not loaded: "),
-              );
+              .every((l) => lines.includes(l) || l.startsWith(LOADS_NOT_TEXT));
           if (!again) {
             this.pluginEarlier = [];
             this.noteSetUp(answer.route, answer.setupPlan);
@@ -30439,8 +30862,8 @@
         this.resyncWhy =
           skipped.find((l) => l.startsWith("Fuel not loaded: ")) || "";
         why = skipped
-          .filter((l) => l.startsWith("Fuel and payload not loaded: "))
-          .map((l) => l.slice("Fuel and payload not loaded: ".length))
+          .filter((l) => l.startsWith(LOADS_NOT_TEXT))
+          .map((l) => l.slice(LOADS_NOT_TEXT.length))
           .join("; ");
       }
       if (!plan) {
@@ -30505,9 +30928,9 @@
 
     /**
      * Checks the fuel and payload the aircraft holds against the newest
-     * route's, as the page shows them, once a flight, as the aircraft
-     * taxies out from its start, faster than TAXI_OUT_KT, or hovers there,
-     * as a helicopter lifted off, see Blocks.lifted, before it has flown,
+     * route's, as the page shows them, once a flight, at its start as an
+     * engine runs with the cockpit set, see ready, or, before that, as the
+     * aircraft taxies out from there, see rolls, before it has flown,
      * and once again for the next route after each turnaround, see
      * CockpitSetup.flown, not as it taxies in: where they clearly differ,
      * see taxiCheck, the page says so and a notification warns, else where
@@ -30517,52 +30940,83 @@
      * another aircraft. A route that is no route for this flight, see
      * countRoute, starts elsewhere: never at its start here, before it
      * counts again. Not while a load is in flight, whose end it waits for.
-     * Once checked, what the page says follows, see recheckTaxi.
+     * Once checked, what the page says follows, see recheckTaxi, and,
+     * checked at the stand, it is checked once more as the aircraft taxies
+     * out: notified only of what no notification told yet, see sayTaxi.
      */
     checkTaxi() {
       const flew = this.setupFlew();
       // Started over after a landing: what the leg before's check said
       // goes with it.
-      if (this.taxiLanding !== this.setup.landing) {
-        this.taxiLanding = this.setup.landing;
+      if (this.begins.checked !== this.setup.landing) {
+        this.begins.checked = this.setup.landing;
         this.taxiChecked = false;
-        this.taxiStatus.set("");
+        this.sayTaxi("");
       }
-      if (this.taxiChecked) {
-        this.recheckTaxi(flew);
-        return;
-      }
+      const rolls = this.rolls();
+      const again = this.taxiChecked;
       const d = this.details.get();
       if (
+        (again && (this.begins.rolled || !rolls)) ||
         this.away ||
         this.shown === null ||
         !d ||
         !this.route ||
         d.route.id !== this.route.id ||
         flew !== false ||
-        !(onGround()
-          ? groundSpeedKt() > TAXI_OUT_KT
-          : this.tracker.blocks.lifted) ||
+        !(rolls || (this.ready() && this.begins.set)) ||
         groundSpeedKt() >= TAXI_KT ||
         !nearStart(d.route) ||
         this.setup.inFlight()
       ) {
+        if (again) {
+          this.recheckTaxi(flew);
+        }
         return;
       }
       this.taxiChecked = true;
+      this.begins.rolled = rolls;
       this.taxiOf = this.taxiNow(d);
       const text = this.taxiText(d);
       if (text === null) {
         return;
       }
-      if (text === "") {
+      if (text === "" && !(again && this.taxiStatus.get() === "")) {
         console.log(
-          "[SkyDemonConnect] taxiing out: fuel and payload as planned",
+          "[SkyDemonConnect] " +
+            (rolls ? "taxiing out" : "engine running") +
+            ": fuel and payload as planned",
         );
-        return;
       }
+      this.sayTaxi(text, true);
+    }
+
+    /**
+     * Has the page say text, what the check before takeoff found, see
+     * checkTaxi, "" for nothing; with warn, a notification too, where one of
+     * those before didn't tell it, see taxiKinds, or it went since.
+     * @param {string} text
+     * @param {boolean} [warn]
+     */
+    sayTaxi(text, warn) {
       this.taxiStatus.set(text);
-      this.notify(text, "warning");
+      const kinds = taxiKinds(text);
+      const told = this.begins.told.filter((k) => kinds.includes(k));
+      this.begins.told = warn ? kinds : told;
+      if (warn && told.length < kinds.length) {
+        this.notify(text, "warning");
+      }
+    }
+
+    /**
+     * Whether the aircraft leaves the stand: it taxies faster than
+     * TAXI_OUT_KT, or hovers, as a helicopter lifted off, see
+     * Blocks.lifted.
+     */
+    rolls() {
+      return onGround()
+        ? groundSpeedKt() > TAXI_OUT_KT
+        : !!this.tracker.blocks.lifted;
     }
 
     /**
@@ -30577,7 +31031,7 @@
      */
     recheckTaxi(flew) {
       if (flew !== false) {
-        this.taxiStatus.set("");
+        this.sayTaxi("");
         return;
       }
       const d = this.details.get();
@@ -30602,7 +31056,7 @@
       if (text === null || text === this.taxiStatus.get()) {
         return;
       }
-      this.taxiStatus.set(text);
+      this.sayTaxi(text);
       console.log(
         "[SkyDemonConnect] checked again before takeoff: " +
           (text || "fuel and payload as planned"),
@@ -30833,6 +31287,7 @@
   const WINDOW_SAID = /** @type {const} */ ([
     "arrivalAlone",
     "landedAt",
+    "loadsEarly",
     "loadsSince",
     "nextRoute",
     "routeFlown",
@@ -39684,8 +40139,8 @@
         said === "" &&
         !s.page.get().flown &&
         !!d &&
-        s.setUpSaid() !== "" &&
-        s.setUpHolds(s.route || d.route)
+        (s.loadsEarly() === "loaded" ||
+          (s.setUpSaid() !== "" && s.setUpHolds(s.route || d.route)))
       ) {
         loaded = markedHtml("ok", "Loaded with the cockpit set-up");
       }

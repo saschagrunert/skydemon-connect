@@ -47,7 +47,9 @@ const SetupRunParam = "setupRun"
 // cockpit set-up SetupDoneParam tells of was to load, with it, see
 // route.Route.CockpitSetupPlan: those of the route it began with, which may
 // be saved again meanwhile. By it, the EFB app's page doesn't take the
-// newest route's for loaded then. None after the airport alone.
+// newest route's for loaded then. None after the airport alone. While a
+// set-up waits for the avionics' power, those it loaded meanwhile, by which
+// the page tells whose SetupStateParam says are loaded.
 const SetupPlanParam = "setupPlan"
 
 // FreqsParam is the departure's frequencies in the sim, as text, as the

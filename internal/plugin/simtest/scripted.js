@@ -345,6 +345,8 @@ class Scripted {
         if (this.plugin.done) {
           more.cockpitSetupDone = this.plugin.done;
           more.cockpitSetupRun = this.plugin.run;
+        }
+        if (this.plugin.plan) {
           more.cockpitSetupPlan = this.plugin.plan;
         }
         if (this.plugin.state) {

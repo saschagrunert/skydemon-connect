@@ -564,8 +564,8 @@
 
   /**
    * At the route's start, the route handed to the avionics, the cockpit
-   * set-up waiting for their power, with the SimVars later, which come
-   * then, and seconds after.
+   * set-up waiting for their power, the fuel and payload loaded meanwhile,
+   * with the SimVars later, which come then, and seconds after.
    */
   async function waiting(app, later, seconds) {
     const { sender, get, values } = app;
@@ -575,6 +575,9 @@
     sender.sent.set(true);
     sender.say("Handed to the avionics at " + get("zuluNow")());
     sender.setup.tick(() => true, false);
+    await sender.setUp(ROUTE, FACILITIES, sender.flight);
+    await sender.setup.loadsLanded();
+    // As the next poll.
     await sender.setUp(ROUTE, FACILITIES, sender.flight);
     sender.refreshPage();
     Object.assign(values, later);
@@ -1226,6 +1229,11 @@
       widths: TABLET,
       simVars: COLD,
       setup: (app) => waiting(app, {}, 0),
+    },
+    avionics: {
+      widths: TABLET,
+      simVars: COLD,
+      setup: (app) => waiting(app, { "ELECTRICAL MAIN BUS VOLTAGE": 24 }, 0),
     },
     starting: {
       widths: TABLET,
