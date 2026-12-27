@@ -13912,7 +13912,9 @@
     steps.push({
       key: "adfs",
       want: khz,
-      set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 1000)),
+      // The sim's "Frequency ADF BCD32": eight digits, four of them after
+      // the point of the kHz, 0x03780000 for 378.
+      set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 10000)),
       group: "ADF",
       part: ident(ndb),
       label: "ADF",

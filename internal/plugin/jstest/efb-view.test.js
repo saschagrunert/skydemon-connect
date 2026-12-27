@@ -3224,6 +3224,125 @@ test("view: the status line, amber where something is wrong, a triangle where th
   assert.match(r.routeLine.instance.innerHTML, /sdc-mark warn/);
 });
 
+test("view: that the aircraft didn't take all goes from the status line five minutes after the page first said so, for each line of it", () => {
+  const clock = { now: 1e12 };
+  const min = 60000;
+  const { sender, view, r } = viewed(
+    {},
+    {
+      Date: class extends Date {
+        static now() {
+          return clock.now;
+        }
+      },
+    },
+  );
+  const bar = r.statusBar.instance;
+  const text = () =>
+    bar.innerHTML.replace(/<[^>]*>/g, "").replace("&#39;", "'");
+  const NOT = "This aircraft didn't take all of the cockpit set-up";
+  const SET = "Route loaded, cockpit set 01:00Z";
+  // Nothing else changes: the EFB's update loop alone.
+  const pass = (ms) => {
+    clock.now += ms;
+    view.onUpdate(clock.now);
+    return text();
+  };
+  const ADF = "ADF standby 340 AA (AAMAR) not taken by this aircraft";
+  const COM = "COM1 118.000 not taken by this aircraft";
+  const say = (lines, id, earlier, failed = "ADF") => {
+    sender.route = Object.assign({}, ROUTE, { id });
+    sender.showSetup(
+      "Cockpit set 01:00Z: HDG 090; not taken: " + failed,
+      ["Heading bug 090°"].concat(lines),
+      id,
+      true,
+      earlier,
+    );
+    return text();
+  };
+  sender.status.set("Handed to the avionics at 01:00Z");
+  sender.sent.set(true);
+  // The page made as the EFB starts, but never opened, or closed.
+  assert.equal(say([ADF], "a"), NOT);
+  assert.equal(pass(10 * min), NOT);
+  view.onClose();
+  assert.equal(pass(10 * min), NOT);
+  // From when the pilot opened it.
+  view.onOpen();
+  assert.equal(text(), NOT);
+  assert.equal(pass(5 * min - 1), NOT);
+  assert.ok(bar.classes.has("sdc-bad"));
+  assert.equal(pass(1000), SET);
+  assert.ok(!bar.classes.has("sdc-bad"));
+  assert.match(bar.innerHTML, /sdc-mark ok/);
+  // The Cockpit page names it still, in amber.
+  r.cockpitTab.instance.listeners.click();
+  assert.ok(r.setupBad.instance.innerHTML.includes("ADF standby 340 AA"));
+  assert.match(r.setupHead.instance.innerHTML, /sdc-mark warn/);
+  // Not again for the same, also set again, nor for the route saved again
+  // in flight; for a new line it is.
+  assert.equal(say([ADF], "a"), SET);
+  assert.equal(say([], "a", [ADF]), SET);
+  let flown = true;
+  sender.setupFlew = () => flown;
+  sender.refreshPage();
+  assert.equal(say([ADF], "b"), SET);
+  assert.equal(say([ADF, COM], "b", [], "ADF, COM1"), NOT);
+  assert.ok(!bar.classes.has("sdc-bad"));
+  assert.equal(pass(5 * min - 1), NOT);
+  assert.equal(pass(1000), SET);
+  // A new line of the same summary, e.g. the arrival presets'.
+  const ARRIVAL =
+    "Arrival AD02: COM2 standby 126.405 not taken by this aircraft";
+  sender.setupLines.set([ADF, COM, ARRIVAL]);
+  assert.equal(text(), NOT);
+  assert.equal(pass(5 * min), SET);
+  // Another route's set-up warns anew, and another flight's.
+  flown = false;
+  sender.refreshPage();
+  assert.equal(say([ADF], "c"), NOT);
+  assert.equal(pass(5 * min), SET);
+  sender.flight++;
+  sender.refreshPage();
+  assert.equal(text(), NOT);
+  // Closed or paused meanwhile, it is gone as the page is there again.
+  view.onPause();
+  assert.equal(pass(5 * min), NOT);
+  view.onResume();
+  assert.equal(text(), SET);
+});
+
+test("view: the warning of the arrival presets alone, and of a set-up of which nothing was taken, goes to what became of the route", () => {
+  const clock = { now: 1e12 };
+  const { sender, view, r } = viewed(
+    {},
+    {
+      Date: class extends Date {
+        static now() {
+          return clock.now;
+        }
+      },
+    },
+  );
+  const text = () => r.statusBar.instance.innerHTML.replace(/<[^>]*>/g, "");
+  view.onOpen();
+  sender.route = ROUTE;
+  sender.status.set("Handed to the avionics at 01:00Z");
+  sender.sent.set(true);
+  for (const said of [
+    "Arrival AD02: COM2 standby 126.405 not taken by this aircraft",
+    "Cockpit set-up 01:00Z: not taken: ADF",
+  ]) {
+    sender.showSetup(said, [], ROUTE.id, true);
+    view.onUpdate((clock.now += 1000));
+    assert.notEqual(text(), "Handed to the avionics at 01:00Z", said);
+    view.onUpdate((clock.now += 5 * 60000));
+    assert.equal(text(), "Handed to the avionics at 01:00Z", said);
+    assert.match(r.statusBar.instance.innerHTML, /sdc-mark ok/);
+  }
+});
+
 test("view: the Route card names the route of the flight, only the newest; the loads the set-up left out amber on the status line until flown", () => {
   const { scope, sender, r } = viewed();
   const head = () => r.routeHead.instance.innerHTML;

@@ -93,7 +93,8 @@
   // The cockpit set-up's key events, each with the SimVar it sets, as the
   // sim reads it back, of the value sent and the others, as jstest's
   // load.js has them: frequencies sent in Hz are read back in MHz, the
-  // ADF's, sent as BCD32 Hz, in kHz.
+  // ADF's, sent as BCD32 with four digits after the point, in kHz, but for
+  // what is no frequency of an ADF.
   const KEYS = {
     "K:AP_ALT_VAR_SET_ENGLISH": ["AUTOPILOT ALTITUDE LOCK VAR:1", (v) => v],
     "K:HEADING_BUG_SET": ["AUTOPILOT HEADING LOCK DIR:1", (v) => v],
@@ -111,7 +112,12 @@
     "K:NAV2_STBY_SET_HZ": ["NAV STANDBY FREQUENCY:2", (v) => v / 1e6],
     "K:ADF_STBY_SET": [
       "ADF STANDBY FREQUENCY:1",
-      (v) => Number(v.toString(16)) / 1000,
+      (v) => {
+        const khz = Number(v.toString(16)) / 10000;
+        return khz >= 100 && khz < 1800
+          ? khz
+          : values["ADF STANDBY FREQUENCY:1"];
+      },
     ],
     // Sent as BCD16, read back as a number.
     "K:1:XPNDR_SET": ["TRANSPONDER CODE:1", (v) => Number(v.toString(16))],

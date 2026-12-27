@@ -655,3 +655,46 @@ test("window: a point opened there alone closes two points on, by what it is han
   next(2, "");
   assert.ok(!warned());
 });
+
+test("window: that the aircraft didn't take all goes there by itself too, five minutes after the window first said so", () => {
+  const clock = { now: 1e12 };
+  const { scope, sender } = viewed(
+    {},
+    {
+      Date: class extends Date {
+        static now() {
+          return clock.now;
+        }
+      },
+    },
+  );
+  sender.route = ROUTE;
+  sender.sent.set(true);
+  sender.status.set("Handed to the avionics at 01:00Z");
+  sender.showSetup(
+    "Cockpit set 01:00Z: HDG 090; not taken: ADF",
+    ["ADF standby 340 AA (AAMAR) not taken by this aircraft"],
+    ROUTE.id,
+    true,
+  );
+  // As the page around it opens it, see page.js.
+  const opened = () => {
+    const { view, show } = scope.SkyDemonConnect.inWindow(state());
+    view.onAfterRender(view.render());
+    view.onOpen();
+    return () => {
+      show(state());
+      return view.refs.statusBar.instance.innerHTML.replace(/<[^>]*>/g, "");
+    };
+  };
+  const state = () => scope.windowJson(scope.windowState(sender));
+  const first = opened();
+  assert.match(first(), /^This aircraft didn.*t take all/);
+  clock.now += 299999;
+  assert.match(first(), /^This aircraft didn.*t take all/);
+  clock.now += 1;
+  assert.equal(first(), "Route loaded, cockpit set 01:00Z");
+  assert.equal(first(), "Route loaded, cockpit set 01:00Z");
+  // Another window has its own time.
+  assert.match(opened()(), /^This aircraft didn.*t take all/);
+});
