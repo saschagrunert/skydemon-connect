@@ -388,13 +388,25 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Under way: the line then says how it went.
 
-- `Turn on the battery`, `Now turn on the avionics` (status line:
-  `Turn on the avionics`), `Stop the aircraft` (status line:
-  `Stop to have the cockpit set`), `Go to EDDP` (status line: what became
-  of the route, or `Not at the route's start`), with `Step 3 of 5`
+- `Turn on the battery`, `Turn on the avionics` (status line:
+  `Turn on the avionics or start the engine`), `Now turn on the avionics`
+  (status line: `Turn on the avionics`), `Stop the aircraft` (status
+  line: `Stop to have the cockpit set`), `Go to EDDP` (status line: what
+  became of the route, or `Not at the route's start`), with `Step 4 of 6`
 
   The next step to a set cockpit: do so, and the cockpit is set by
-  itself. [Why](rules.md#when-the-cockpit-is-set-up)
+  itself; the avionics may wait until the engine runs. [Why](rules.md#when-the-cockpit-is-set-up)
+
+- `Set the parking brake too, before the engine start: the fuel and payload load then`
+
+  Do so: with an engine running the set-up loads none.
+  [Why](rules.md#fuel-and-payload)
+
+- `Loading the fuel and payload`, with
+  `This takes a few seconds and needs no power`
+
+  Wait with the engine start until they are loaded.
+  [Why](rules.md#fuel-and-payload)
 
 - `The fuel and payload are loaded by themselves once the avionics have power`,
   `The fuel and payload are loaded in 3 seconds, once their power has lasted`,
@@ -676,7 +688,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 - `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
   `… payload 160 kg, SkyDemon plans 240 kg`
 
-  Tap **Load fuel and payload**, or change the route's.
+  Checked once an engine runs and the cockpit is set, and as you taxi
+  out: tap **Load fuel and payload**, or change the route's.
   [Why](rules.md#before-takeoff)
 
 - `Before takeoff: balance 9 mm too far aft after 2:25 h`,

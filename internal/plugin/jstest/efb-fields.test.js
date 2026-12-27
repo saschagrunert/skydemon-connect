@@ -156,6 +156,7 @@ function looking(more) {
     },
   });
   const sender = {
+    ready: () => box.ready || false,
     flight: 1,
     route: box.route,
     facs: { id: box.route.id, result: { facs: [EDKB, EDFE] } },
@@ -418,6 +419,18 @@ test("fields: the mass goes out to the kilogram, at once where it is more, once 
   });
   assert.equal(await at(1158), 1158);
   assert.equal(await at(1157), 1157);
+});
+
+test("fields: the start counts as the engine runs with the cockpit set too, not before", async () => {
+  const t = looking();
+  t.values["PLANE LATITUDE"] = 50.7689;
+  const now = () => plain(t.looks.shown.get().now);
+  await t.look();
+  assert.deepEqual(now(), []);
+  // See Sender.ready.
+  t.box.ready = true;
+  await t.at(10000);
+  assert.deepEqual(now(), [0]);
 });
 
 test("fields: asked again only where something changed, every 10 s at most", async () => {

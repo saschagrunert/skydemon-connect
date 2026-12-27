@@ -20,6 +20,7 @@
   const WINDOW_SAID = /** @type {const} */ ([
     "arrivalAlone",
     "landedAt",
+    "loadsEarly",
     "loadsSince",
     "nextRoute",
     "routeFlown",

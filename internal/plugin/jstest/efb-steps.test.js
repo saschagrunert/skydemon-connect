@@ -539,7 +539,11 @@ test("Sender: the avionics' question about the route goes before the steps, as s
 
 test("Sender: the fuel and payload the set-up will load, or why it won't, while it waits at the start; Load isn't needed", async () => {
   const box = { route: NAV_ROUTE, caught: {}, timers: [15000, 1000, 2000] };
-  const t = cockpitSender(box, { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  const t = cockpitSender(box, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+    // Else they load at once, without the avionics.
+    "BRAKE PARKING POSITION": 0,
+  });
   await poll(t.s);
   const said = () => {
     second(t);
@@ -548,6 +552,7 @@ test("Sender: the fuel and payload the set-up will load, or why it won't, while 
   };
   const WILL = "Will be loaded with the cockpit set-up";
   const WONT = "The cockpit set-up won't load them: ";
+  t.values["BRAKE PARKING POSITION"] = 1;
   assert.deepEqual(plain(said()), [null, WILL, ""]);
   // Of a route plugin's too.
   t.s.avionics = "G1000";

@@ -44,12 +44,13 @@
    * would, or for none to load; again, whether it is to set again what
    * the route changed alone, see CockpitSetup.pending; loads, whether the
    * fuel and payload are all that is left to do, see
-   * CockpitSetup.loadLate; code, the
+   * CockpitSetup.loadLate; early, what became of them while it waits, see
+   * Sender.loadsEarly; code, the
    * transponder's now, by which it would set that or not, and coded,
    * whether it won't, whatever that is, see CockpitSetup.transponderDone;
    * back, that the avionics are on again after a landing, for the airport's
    * set-up alone, which has yet to tell so, see SETUP_BACK_MS.
-   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, code: number, coded: boolean, back?: boolean }} StepsShown
+   * @typedef {{ steps: { label: string, done: boolean }[], at: number, short: string, title: string, text: string, lasted: number | null, stuck: boolean, away: boolean, airport: string, noLoads: string, again: boolean, loads: boolean, early: string, code: number, coded: boolean, back?: boolean }} StepsShown
    */
 
   /**
@@ -57,8 +58,9 @@
    * cockpit set-up does, see Sender.setupState; route, whether a route
    * counts for the flight, from, the name of its start, "" for none,
    * atStart, whether the aircraft is there, moving, whether it taxies
-   * there, and noLoads, code and coded, see StepsShown.
-   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string, code: number, coded: boolean }} StepsOf
+   * there, noLoads, early, code and coded, see StepsShown, and free,
+   * whether the engine may as well start first, which loses nothing.
+   * @typedef {{ state: string, route: boolean, from: string, atStart: boolean, moving: boolean, noLoads: string, early: string, free: boolean, code: number, coded: boolean }} StepsOf
    */
 
   /**
@@ -171,21 +173,30 @@
           done: false,
         },
       ];
-      // The airport's alone, without a route, has the last three.
+      // The airport's alone, without a route, has the last three. The fuel
+      // and payload need no power: a step of their own once they load, but
+      // not where something holds them up, which the page says.
       if (route) {
+        const early = w.early === "loaded";
         steps.unshift(
           { label: "Route", done: true },
           {
             label: "At its start",
             done: (w.atStart && !w.moving) || waits || runs,
           },
+          ...(early || w.early === "loading"
+            ? [{ label: "Fuel, payload", done: early }]
+            : []),
         );
       }
       // The last is never done here: the set-up then tells what it did.
       const at = steps.findIndex((s) => !s.done);
       const label = steps[at].label;
-      if (label !== this.waits) {
-        this.waits = label;
+      const free = label === "Avionics" && w.free && !loads;
+      // Off until after the engine start isn't stuck, but from then on.
+      const waitsFor = label + (free ? " or the engine" : "");
+      if (waitsFor !== this.waits) {
+        this.waits = waitsFor;
         this.waitsSince = Date.now();
       }
       // Not on the way to the start, though the avionics are on.
@@ -196,42 +207,60 @@
             ? SETUP_POWER_MS
             : Math.min(Math.max(Date.now() - this.since, 0), SETUP_POWER_MS);
       const away = label === "At its start" && !w.atStart;
+      const power = label === "Battery" || label === "Avionics";
       return Object.assign(
         {
           steps,
           at,
           lasted: lasted !== null ? Math.floor(lasted / 1000) : null,
           stuck:
-            (label === "Battery" || label === "Avionics") &&
-            Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
+            power && !free && Date.now() - this.waitsSince >= SETUP_SIGNALS_MS,
           away,
           airport: alone ? alone[1] : "",
           // One that sets again loads none but those left out before.
           noLoads: route && !away && (!again || loads) ? w.noLoads : "",
           again,
           loads: loads && !again,
+          early: route ? w.early : "",
           code: w.code,
           coded: w.coded,
         },
         back && { back },
-        whatToDo(label, w.from, away, lasted, runs, loads && !again),
+        // Loading before the avionics have power.
+        label === "Fuel, payload" && at < steps.length - 1
+          ? {
+              short: LOADS_RUN_TEXT,
+              title: LOADS_RUN_TEXT,
+              text: "This takes a few seconds and needs no power",
+            }
+          : whatToDo(
+              label,
+              { from: w.from, free },
+              away,
+              lasted,
+              runs,
+              loads && !again,
+            ),
+        // Else the engine start, which may come next, leaves them out.
+        power && w.noLoads === BRAKE_OFF_WHY && { text: SET_BRAKE_TEXT },
       );
     }
   }
 
   /**
-   * What the page says of the step label, see StepsShown: from, the
-   * route's start, away, lasted, runs and loads as SetupSteps.look has
-   * them.
+   * What the page says of the step label, see StepsShown, of w, see
+   * StepsOf: away, lasted, runs and loads as SetupSteps.look has them. The
+   * avionics may come before the engine start, e.g. for the clearance of an
+   * IFR flight, or after it.
    * @param {string} label
-   * @param {string} from
+   * @param {Pick<StepsOf, "from" | "free">} w
    * @param {boolean} away
    * @param {number | null} lasted
    * @param {boolean} runs
    * @param {boolean} loads
    * @returns {{ short: string, title: string, text: string }}
    */
-  function whatToDo(label, from, away, lasted, runs, loads) {
+  function whatToDo(label, { from, free }, away, lasted, runs, loads) {
     if (label === "At its start" && !away) {
       return {
         short: "Stop to have the cockpit set",
@@ -252,7 +281,14 @@
         title: "Turn on the battery",
         text: loads
           ? "The fuel and payload are loaded by themselves once the avionics have power"
-          : "The cockpit is set by itself once the avionics have power",
+          : "The cockpit is set by itself once the avionics have power, before or after the engine start",
+      };
+    }
+    if (free) {
+      return {
+        short: "Turn on the avionics or start the engine",
+        title: "Turn on the avionics",
+        text: "Now or after the engine start: the cockpit is set by itself once they have power",
       };
     }
     if (label === "Avionics") {

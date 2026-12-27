@@ -1579,8 +1579,8 @@
         said === "" &&
         !s.page.get().flown &&
         !!d &&
-        s.setUpSaid() !== "" &&
-        s.setUpHolds(s.route || d.route)
+        (s.loadsEarly() === "loaded" ||
+          (s.setUpSaid() !== "" && s.setUpHolds(s.route || d.route)))
       ) {
         loaded = markedHtml("ok", "Loaded with the cockpit set-up");
       }

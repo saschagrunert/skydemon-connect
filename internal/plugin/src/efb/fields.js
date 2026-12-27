@@ -810,7 +810,8 @@
     /**
      * Which fields count now, by their places, see FieldsShown: none of
      * answers too old for it, see FIELDS_LOST, those of near, else the start
-     * from off blocks to the takeoff.
+     * from off blocks, or as the engine runs, see Sender.ready, to the
+     * takeoff.
      */
     now() {
       const { offBlocks, takeoff, landing } = this.flightTimes();
@@ -819,9 +820,8 @@
       }
       const near = this.near();
       const flew = takeoff !== null || landing !== null;
-      return near.length === 0 && offBlocks !== null && !flew && onGround()
-        ? [0]
-        : near;
+      const goes = offBlocks !== null || this.sender.ready();
+      return near.length === 0 && goes && !flew && onGround() ? [0] : near;
     }
 
     /**

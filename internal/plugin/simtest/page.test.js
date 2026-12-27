@@ -38,7 +38,7 @@ async function coldAndDark(pilot, page) {
   pilot.powerOff();
   for (let s = 0; s < 20; s++) {
     await pilot.stand(1);
-    assert.doesNotMatch(page.said("statusBar"), /Step \d of 5/);
+    assert.doesNotMatch(page.said("statusBar"), /Step \d of [56]/);
     assert.doesNotMatch(page.said("loadedLine"), /at the route's start/);
   }
 }
@@ -47,13 +47,13 @@ async function coldAndDark(pilot, page) {
  * The page tells of no set-up for the flight to come, but the steps, the
  * status line the same one; what became of the route its card says.
  */
-function waitsForPower(page, next) {
+function waitsForPower(page, next, loaded = false) {
   assert.match(page.said("statusBar"), /^Turn on the battery \| Step /);
   assert.match(page.said("stepsCard"), /Turn on the battery/);
   assert.equal(page.said("setupHead"), next);
   assert.equal(page.said("setupBad"), "");
-  assert.doesNotMatch(page.said("loadedLine"), WITH_SETUP);
-  // The fuel and payload are yet to be loaded, but nothing went wrong.
+  assert.equal(WITH_SETUP.test(page.said("loadedLine")), loaded);
+  // The fuel and payload may be yet to be loaded, but nothing went wrong.
   assert.match(page.said("needLine"), /^(Not loaded by the cockpit set-up)?$/);
   assert.ok(!page.amber("needLine") && !page.amber("statusBar"));
 }
@@ -185,10 +185,16 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         pilot.powerOn();
         pilot.startEngine();
         skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
-        await pilot.stand(30);
-        assert.equal(page.said("statusBar"), why);
+        for (let s = 0; page.said("statusBar") !== why; s++) {
+          assert.ok(s < 30, page.said("statusBar"));
+          await pilot.stand(1);
+        }
         assert.equal(page.said("needLine"), why);
         assert.ok(page.amber("statusBar") && page.amber("needLine"));
+        // Then what that comes to, checked as the engine runs.
+        await pilot.stand(15);
+        assert.match(page.said("statusBar"), /^Before takeoff: the aircraft /);
+        assert.ok(page.shown("needButtons"));
         await pilot.depart(EDBB);
         await pilot.arrive(EDBB);
         assert.match(page.said("statusBar"), SET);
@@ -801,9 +807,10 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.stand(10);
           for (let s = 0; s < 60; s++) {
             await pilot.stand(1);
-            waitsForPower(page, "Will be set again");
-            assert.equal(page.said("loadedLine"), WILL_LOAD);
+            waitsForPower(page, "Will be set again", true);
           }
+          // Without the avionics.
+          assert.equal(litres(pilot), 70);
           pilot.powerOn();
           // On the first flight never said that the transponder isn't set,
           // as it is being set.

@@ -110,7 +110,9 @@ release: for the pages of that version, follow the links on
    destination, or its name. The G1000's flight plan is now the route,
    and the tray menu says `Route: EDDP-EDAC, loaded`. Cold and dark, the
    MFD may still be off then: check the tray menu, then turn on the
-   battery and the avionics. With the avionics on, the MFD says next what
+   battery and the avionics, before or after the engine start. The
+   route's fuel and payload load without them, with the engine off and
+   the parking brake set. With the avionics on, the MFD says next what
    it set up in the cockpit, e.g. of a route with its fuel and payload
    and no VOR or NDB
    `SkyDemonConnect: Cockpit set: ALT 5500, HDG/CRS 075, QNH 1018, COM DEL/ATIS, FUEL/PAYLOAD`.

@@ -255,6 +255,15 @@
   }
 
   /**
+   * What the line of what differs before the takeoff, text, is of, see
+   * Sender.taxiText: the fuel, the payload, or the balance.
+   * @param {string} text
+   */
+  function taxiKinds(text) {
+    return [" of fuel", "payload ", "balance "].filter((k) => text.includes(k));
+  }
+
+  /**
    * Whether an aircraft that holds plan, a route's as safeLoadPlan has it,
    * holds just what SkyDemon plans, so that the balance planned is its own:
    * all its fuel, not in assumed litres, but for what full tanks don't take

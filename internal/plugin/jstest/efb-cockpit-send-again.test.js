@@ -1669,6 +1669,8 @@ test("Sender: a tap on Send before any set-up, after Load, keeps the fuel the pi
   values["FUEL TOTAL QUANTITY"] = 25;
   s.sendNewest();
   await settle();
+  // Seen before the avionics' power comes, see CockpitSetup.booting.
+  await poll(s);
   values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 28;
   await poll(s);
   const fire = box.caught[5000];
@@ -1960,7 +1962,9 @@ test("Sender: Load before the flight's first set-up takes the record: a change o
     });
     await poll(s);
     assert.equal(s.setup.over, false);
-    assert.equal(s.setup.loads, null);
+    // Loaded by itself already, see CockpitSetup.loadEarly.
+    assert.equal(s.setup.loads.own, null);
+    values["FUEL TANK LEFT MAIN QUANTITY"] = 5;
     await s.loadNewest();
     assert.equal(values["FUEL TANK LEFT MAIN QUANTITY"], 10);
     assert.notEqual(s.setup.loads, null);

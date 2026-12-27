@@ -1,5 +1,6 @@
 // SkyDemon on the PC isn't connected, as SkyDemonConnect tells with each
-// answer: the page says so as the aircraft taxies out, at no other time.
+// answer: the page says so once an engine runs with the cockpit set, until
+// the takeoff, at no other time.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -16,7 +17,7 @@ for (const [aircraft, avionics, from, to] of [
 ]) {
   test(
     aircraft +
-      ", SkyDemon not connected shows from off blocks to the takeoff alone, of each flight, and goes once it is",
+      ", SkyDemon not connected shows from the engine start to the takeoff alone, of each flight, and goes once it is",
     () =>
       session({ avionics }, async (world) => {
         const { pilot, skyDemon, skyDemonConnect, efb } = world;
@@ -31,8 +32,10 @@ for (const [aircraft, avionics, from, to] of [
         for (const next of [EDBB, EDAA]) {
           shows(false, "at the stand");
           pilot.startEngine();
-          await pilot.stand(20);
-          shows(false, "the engine running");
+          await pilot.stand(3);
+          shows(false, "the engine just started");
+          await pilot.stand(17);
+          shows(true, "the engine running");
           await pilot.taxi(5);
           shows(true, "taxiing out");
           skyDemonConnect.notConnected("");

@@ -976,7 +976,8 @@
      * started in flight hands it out, not the one selected there. With
      * what became of the route, see toldQuery, and what the cockpit
      * set-up did in this flight, with its number, that of the fuel and
-     * payload it was to load, see notePlan, and what it is yet to do, see
+     * payload it was to load, see notePlan, or loaded before the avionics
+     * had power, see CockpitSetup.earlyPlan, and what it is yet to do, see
      * CockpitSetup.pending, else what it does, e.g. that it waits for
      * the avionics' power, or why it didn't set up, which SkyDemonConnect
      * logs and hands on to the EFB app's page while the plugin asks, and
@@ -996,6 +997,8 @@
         this.busy,
       );
       const { procedures } = this.avionicsPlan;
+      const loads =
+        this.setup.earlyPlan() || (this.setupDone ? this.setupPlan : 0);
       return (
         this.url +
         (failed && failed.loadFailed
@@ -1008,9 +1011,7 @@
         this.toldQuery() +
         (this.setupDone ? "&setup=" + queryValue(this.setupDone) : "") +
         (this.setupDone ? "&setupRun=" + this.setupRun : "") +
-        (this.setupDone && this.setupPlan
-          ? "&setupPlan=" + this.setupPlan
-          : "") +
+        (loads ? "&setupPlan=" + loads : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
         (plan ? "&plan=" + queryValue(plan) : "") +

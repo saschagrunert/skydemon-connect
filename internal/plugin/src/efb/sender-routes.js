@@ -209,10 +209,12 @@
         this.sendTapped = null;
         // Told before the move: the next answer tells anew.
         this.pluginRoute.chosen = false;
-        // The check before takeoff was of the place left.
+        // The check before takeoff was of the place left, and so was the
+        // flight about to begin.
+        this.begins.after = -1;
         this.taxiChecked = false;
         this.taxiOf = null;
-        this.taxiStatus.set("");
+        this.sayTaxi("");
       }
       // Not SkyDemonConnect's: a fault of the page's.
       try {
@@ -397,7 +399,7 @@
       this.setup.forget(null, "the flight was left");
       this.resendId = null;
       this.setupHeld = null;
-      this.taxiStatus.set("");
+      this.sayTaxi("");
       this.skyDemonStatus.set("");
       this.sent.set(false);
       this.status.set("Waiting for the flight to start");
@@ -479,7 +481,7 @@
       }
       this.taxiChecked = false;
       this.taxiOf = null;
-      this.taxiLanding = 0;
+      this.begins = newBegins();
       this.loadTurn = 0;
       this.said = "";
       // Its aircraft may be another, with other tanks and stations, and
@@ -1047,6 +1049,7 @@
         state: answer.routeState || "",
         text: answer.routeText || "",
         chosen: !!answer.routeChosen,
+        plan: avionics ? answer.setupPlan : 0,
       };
       if (avionics) {
         this.notifyArrival(
@@ -1082,11 +1085,7 @@
             was[0].startsWith(SET_AGAIN_HEAD) &&
             was
               .slice(1)
-              .every(
-                (l) =>
-                  lines.includes(l) ||
-                  l.startsWith("Fuel and payload not loaded: "),
-              );
+              .every((l) => lines.includes(l) || l.startsWith(LOADS_NOT_TEXT));
           if (!again) {
             this.pluginEarlier = [];
             this.noteSetUp(answer.route, answer.setupPlan);

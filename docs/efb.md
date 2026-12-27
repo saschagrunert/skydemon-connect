@@ -37,10 +37,11 @@ the sections after it.
 ## What the page shows
 
 The app has three pages, whose tabs are at the top: **Plan** before the
-flight, **Cockpit** at the route's start and **Flight** from off blocks
-on. It opens the one you need by itself, twice a flight at most; tap a
-tab for another one, which then stays until the next part of the flight,
-also the next time off blocks.
+flight, **Cockpit** at the route's start and **Flight** once an engine
+runs and the cockpit is set for the route, at the latest off blocks: with
+the avionics turned on after the engine start it waits for the set-up. It
+opens the one you need by itself, twice a flight at most; tap a tab for
+another one, which then stays until the next part of the flight.
 
 <p>
 <img src="images/efb/plan-936.png" width="420"
@@ -103,7 +104,7 @@ the pilot log alone, over the whole width.
 
 The line below the tabs, on every page, says the most urgent thing in a
 few words: what to do, after a blue or an amber dot, e.g.
-`Turn on the battery` with `Step 3 of 5`, or to answer the question on
+`Turn on the battery` with `Step 4 of 6`, or to answer the question on
 the MFD; else what the app did, e.g. `Route loaded, cockpit set 14:32Z`
 with a green one, only for a route of this flight, once the cockpit was
 set for it. With the avionics off again before the flight, it says so
@@ -116,9 +117,9 @@ loaded without all its points or altitudes has an amber dot, and the line
 says what is missing. Where something is wrong the whole line is amber;
 for what the aircraft didn't take only until the takeoff, then just its
 dot, and after five minutes it no longer says so. Tap the line for the
-page **Cockpit**, which says it in full. As you taxi out, it also says
-when the SkyDemon running on this PC isn't connected, if you flew with it
-here the last time.
+page **Cockpit**, which says it in full. Once an engine runs and the
+cockpit is set, until the takeoff, it also says when the SkyDemon running
+on this PC isn't connected, if you flew with it here the last time.
 
 ### Plan
 
@@ -169,8 +170,10 @@ distances** tapped.
 
 - **The steps to a set cockpit:** while
   [the set-up](cockpit-setup.md#when-it-sets-up) waits, what is done and
-  what to do now: the route, its start, the battery, the avionics, then
-  the cockpit is set. They are the same in every aircraft.
+  what to do now: the route, its start, the fuel and payload, which need
+  no power, the battery, the avionics, then the cockpit is set. They are
+  the same in every aircraft. The avionics may come after the engine
+  start.
 - **Route:** the route's name, and what was sent to the avionics and when,
   or what the G1000, the G3000 or the G3X Touch did with the newest
   route, e.g. that it asks, or that it is
@@ -192,8 +195,8 @@ distances** tapped.
 <p>
 <img src="images/efb/starting-936.png" width="420"
 alt="The EFB app's page Cockpit on the tablet, 936 px wide, at the
-route's start: the steps Route, At its start, Battery and Avionics
-ticked, Cockpit set to come; Avionics are starting, the cockpit is set in
+route's start: the steps Route, At its start, Fuel, payload, Battery and
+Avionics ticked, Cockpit set to come; Avionics are starting, the cockpit is set in
 2 seconds, with a bar of five parts, three of them filled; Route
 EDKB-EDFE, handed to the avionics; and the values that will be set">
 <img src="images/efb/cockpit-936.png" width="420"
@@ -240,7 +243,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   G1000's are always by the nose, so they differ in a crosswind.
   Where the engine burns from one of two tanks at a time, as in the
   DA40-XLS, a line in amber and a notification tell when to change them.
-- [The takeoff](#takeoff-and-landing) from off blocks on, and within 30 NM
+- [The takeoff](#takeoff-and-landing) from the engine start on, once the
+  cockpit is set, or off blocks, and within 30 NM
   of the destination the landing there and at the alternate, of an aircraft
   whose distances are known. Back to where you took off it comes on the
   route's last leg; diverting to the alternate from there, within 30 NM of
@@ -705,9 +709,10 @@ On the ground, **Load fuel and payload** puts the route's weight and
 balance into the aircraft, whatever the engines and the parking brake
 do. The [cockpit set-up](cockpit-setup.md#what-it-sets) does the
 same by itself at the route's start, with the engines off and, but
-in a glider, the parking brake set, and, where the app set up the
-cockpit, again as you save the route with other fuel or payload before
-the flight.
+in a glider, the parking brake set, also before the battery and the
+avionics are on. It does so again as you save the route with other fuel
+or payload before the flight: until the avionics are on, after that only
+where the app set up the cockpit.
 
 The button is on the page **Plan**, and on **Cockpit** too, with why,
 where the set-up didn't load them, and where they differ
@@ -767,11 +772,14 @@ The exact rule: [Fuel and payload](rules.md#fuel-and-payload), 14.
 
 ## Before takeoff
 
-As you taxi out from the route's start, or lift off to a hover, the app
+At the route's start, once an engine runs and the cockpit is set, the app
 checks whether the aircraft holds SkyDemon's fuel and payload, also with
 the cockpit set-up off. Where they differ, a notification warns, and the
 status line says so in amber: tap it for **Load fuel and payload**. Load
-them, or change them in SkyDemon, and the line goes.
+them, or change them in SkyDemon, and the line goes. It checks again as
+you taxi out or lift off to a hover, and warns once more only of what it
+didn't warn of yet, e.g. as you saved the route with other fuel after the
+engine start.
 
 Where they agree but the [balance](#the-balance-as-planned) is outside, it
 says that instead, e.g. `Before takeoff: balance 9 mm too far aft after 2:25

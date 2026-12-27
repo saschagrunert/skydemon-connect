@@ -80,10 +80,14 @@ with [fuel and payload](rules.md#fuel-and-payload),
 The cockpit is set up once a flight, on the ground at the
 [route's start](routes.md#at-the-routes-start) before the aircraft has
 flown, slower than 5 kt, once the avionics have had power for 5
-seconds. Cold and dark, in every aircraft, turn on
+seconds. The fuel and payload need no power: they load cold and dark as
+well, once the route is there, the engines off and, but in a glider, the
+parking brake set. The page asks for the brake where it is off: set it
+before the engine start. In every aircraft, turn on
 
 1. the battery,
-2. the avionics.
+2. the avionics, before the engine start, e.g. for the clearance of an
+   IFR flight, or after it: the rest is set then.
 
 The EFB app's page **Cockpit** shows which of them is next. The route
 plugin of the G1000, the G3000 or the G3X Touch sets up as it loads the
@@ -91,17 +95,33 @@ route, else the EFB app as it sends it to
 [other avionics](avionics.md#other-avionics). It never sets up in the air
 or away from the start, so not for a route saved in flight elsewhere.
 
+<p>
 <img src="images/efb/battery-936.png" width="420"
 alt="The EFB app's page Cockpit, cold and dark at the route's start: the
-status line Turn on the battery, Step 3 of 5; the steps Route and At its
-start ticked, Battery marked, Avionics and Cockpit set to come; and the
-values that will be set">
+status line Turn on the battery, Step 4 of 6; the steps Route, At its
+start and Fuel, payload ticked, Battery marked, Avionics and Cockpit set to
+come; the cockpit is set by itself once the avionics have power, before or
+after the engine start; and the values that will be set">
+<img src="images/efb/avionics-936.png" width="420"
+alt="The same with the battery on: the status line Turn on the avionics or
+start the engine, Step 5 of 6; Battery ticked too, Avionics marked: Now or
+after the engine start">
+</p>
 
-Cold and dark at the route's start: the battery is next.
+Cold and dark at the route's start: the fuel and payload are aboard, the
+battery is next. Then the avionics, now or once the engine runs.
+
+Saved in SkyDemon with other fuel or payload before the avionics are on,
+the route loads them again while the engines are off, unless you changed
+them. An aircraft that puts its own back as you switch the battery or the
+avionics on, or takes none before, has them loaded once more, with the
+engines still off. Those you change within 8 seconds of that switch count
+as the aircraft's, so wait with it.
 
 Where a step stays although its switch is on, the page says so after 30
-seconds: that aircraft doesn't tell MSFS that it has power, so set the
-cockpit by hand, and report it.
+seconds, of avionics that may wait for the engine only once that runs:
+that aircraft doesn't tell MSFS that it has power, so set the cockpit by
+hand, and report it.
 
 Each value goes in over what the aircraft held, also what you set
 before, but for a transponder code ATC may have assigned. After it, what
@@ -156,8 +176,8 @@ bug and courses, the NAV radios, the ADF, and the COM radios where
 MSFS's airport data changed. So does another route from the same start,
 e.g. to another destination. What you changed since stays, and so does
 the QNH. With the avionics off it waits for their power, as the page
-shows. Fuel and payload on board stay where a route plugin loads the
-routes: the check [before takeoff](efb.md#before-takeoff) tells you
+shows. After the set-up, fuel and payload on board stay where a route
+plugin loads the routes: the check [before takeoff](efb.md#before-takeoff) tells you
 where they differ.
 
 ### Anew with a tap
@@ -170,8 +190,9 @@ elsewhere or without one for the airport you stand at, its altimeter and
 COM radios alone. With the avionics off, the page shows the steps until
 they have power; what was set stays until then. After a landing it
 doesn't wait for the engines to stop. The fuel and payload load only with
-the engines off and, but in a glider, the parking brake set; after a
-landing they load as the engines stop and the avionics have power.
+the engines off and, but in a glider, the parking brake set; after such a
+tap with an engine running they load as the engines stop and the avionics
+have power.
 
 **Send to avionics** and **Send again** do the same once they sent the
 route; in flight they only send it.

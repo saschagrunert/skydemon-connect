@@ -1944,6 +1944,10 @@
     if ((route.loads || []).length === 0) {
       return NO_LOADS_WHY;
     }
+    // Stays, also once the engines are off, see CockpitSetup.loadEarly.
+    if (record && record.own) {
+      return ownWhy(record, route);
+    }
     if (!enginesOff()) {
       return "the engines run";
     }
@@ -1953,7 +1957,7 @@
     ) {
       return BRAKE_OFF_WHY;
     }
-    return record && record.own ? ownWhy(record, route) : "";
+    return "";
   }
 
   /**
@@ -2006,7 +2010,7 @@
       }
     }
     if (why) {
-      skipped.push("Fuel and payload not loaded: " + why);
+      skipped.push(LOADS_NOT_TEXT + why);
       return null;
     }
     return plan;

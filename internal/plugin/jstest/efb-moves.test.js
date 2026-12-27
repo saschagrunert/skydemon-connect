@@ -274,7 +274,11 @@ test("Sender: a lookup that failed and runs again as the aircraft is moved back 
 
 test("Sender: fuel and payload loaded before a set-up that loads none aren't offered again, but for the next leg with the same", async () => {
   const box = { route: fuelAt("a", 30, 0, 50) };
-  const t = cockpitSender(box, { "ELECTRICAL AVIONICS BUS VOLTAGE": 0 });
+  const t = cockpitSender(box, {
+    "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
+    // Else the set-up loads them without the avionics.
+    "BRAKE PARKING POSITION": 0,
+  });
   summedTanks(t.values, 5);
   await poll(t.s);
   t.s.loadNewest();

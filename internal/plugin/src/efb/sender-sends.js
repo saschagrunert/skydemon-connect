@@ -1351,8 +1351,8 @@
         this.resyncWhy =
           skipped.find((l) => l.startsWith("Fuel not loaded: ")) || "";
         why = skipped
-          .filter((l) => l.startsWith("Fuel and payload not loaded: "))
-          .map((l) => l.slice("Fuel and payload not loaded: ".length))
+          .filter((l) => l.startsWith(LOADS_NOT_TEXT))
+          .map((l) => l.slice(LOADS_NOT_TEXT.length))
           .join("; ");
       }
       if (!plan) {
@@ -1417,9 +1417,9 @@
 
     /**
      * Checks the fuel and payload the aircraft holds against the newest
-     * route's, as the page shows them, once a flight, as the aircraft
-     * taxies out from its start, faster than TAXI_OUT_KT, or hovers there,
-     * as a helicopter lifted off, see Blocks.lifted, before it has flown,
+     * route's, as the page shows them, once a flight, at its start as an
+     * engine runs with the cockpit set, see ready, or, before that, as the
+     * aircraft taxies out from there, see rolls, before it has flown,
      * and once again for the next route after each turnaround, see
      * CockpitSetup.flown, not as it taxies in: where they clearly differ,
      * see taxiCheck, the page says so and a notification warns, else where
@@ -1429,52 +1429,83 @@
      * another aircraft. A route that is no route for this flight, see
      * countRoute, starts elsewhere: never at its start here, before it
      * counts again. Not while a load is in flight, whose end it waits for.
-     * Once checked, what the page says follows, see recheckTaxi.
+     * Once checked, what the page says follows, see recheckTaxi, and,
+     * checked at the stand, it is checked once more as the aircraft taxies
+     * out: notified only of what no notification told yet, see sayTaxi.
      */
     checkTaxi() {
       const flew = this.setupFlew();
       // Started over after a landing: what the leg before's check said
       // goes with it.
-      if (this.taxiLanding !== this.setup.landing) {
-        this.taxiLanding = this.setup.landing;
+      if (this.begins.checked !== this.setup.landing) {
+        this.begins.checked = this.setup.landing;
         this.taxiChecked = false;
-        this.taxiStatus.set("");
+        this.sayTaxi("");
       }
-      if (this.taxiChecked) {
-        this.recheckTaxi(flew);
-        return;
-      }
+      const rolls = this.rolls();
+      const again = this.taxiChecked;
       const d = this.details.get();
       if (
+        (again && (this.begins.rolled || !rolls)) ||
         this.away ||
         this.shown === null ||
         !d ||
         !this.route ||
         d.route.id !== this.route.id ||
         flew !== false ||
-        !(onGround()
-          ? groundSpeedKt() > TAXI_OUT_KT
-          : this.tracker.blocks.lifted) ||
+        !(rolls || (this.ready() && this.begins.set)) ||
         groundSpeedKt() >= TAXI_KT ||
         !nearStart(d.route) ||
         this.setup.inFlight()
       ) {
+        if (again) {
+          this.recheckTaxi(flew);
+        }
         return;
       }
       this.taxiChecked = true;
+      this.begins.rolled = rolls;
       this.taxiOf = this.taxiNow(d);
       const text = this.taxiText(d);
       if (text === null) {
         return;
       }
-      if (text === "") {
+      if (text === "" && !(again && this.taxiStatus.get() === "")) {
         console.log(
-          "[SkyDemonConnect] taxiing out: fuel and payload as planned",
+          "[SkyDemonConnect] " +
+            (rolls ? "taxiing out" : "engine running") +
+            ": fuel and payload as planned",
         );
-        return;
       }
+      this.sayTaxi(text, true);
+    }
+
+    /**
+     * Has the page say text, what the check before takeoff found, see
+     * checkTaxi, "" for nothing; with warn, a notification too, where one of
+     * those before didn't tell it, see taxiKinds, or it went since.
+     * @param {string} text
+     * @param {boolean} [warn]
+     */
+    sayTaxi(text, warn) {
       this.taxiStatus.set(text);
-      this.notify(text, "warning");
+      const kinds = taxiKinds(text);
+      const told = this.begins.told.filter((k) => kinds.includes(k));
+      this.begins.told = warn ? kinds : told;
+      if (warn && told.length < kinds.length) {
+        this.notify(text, "warning");
+      }
+    }
+
+    /**
+     * Whether the aircraft leaves the stand: it taxies faster than
+     * TAXI_OUT_KT, or hovers, as a helicopter lifted off, see
+     * Blocks.lifted.
+     */
+    rolls() {
+      return onGround()
+        ? groundSpeedKt() > TAXI_OUT_KT
+        : !!this.tracker.blocks.lifted;
     }
 
     /**
@@ -1489,7 +1520,7 @@
      */
     recheckTaxi(flew) {
       if (flew !== false) {
-        this.taxiStatus.set("");
+        this.sayTaxi("");
         return;
       }
       const d = this.details.get();
@@ -1514,7 +1545,7 @@
       if (text === null || text === this.taxiStatus.get()) {
         return;
       }
-      this.taxiStatus.set(text);
+      this.sayTaxi(text);
       console.log(
         "[SkyDemonConnect] checked again before takeoff: " +
           (text || "fuel and payload as planned"),

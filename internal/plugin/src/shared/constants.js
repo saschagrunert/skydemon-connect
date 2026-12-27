@@ -363,6 +363,11 @@
   // How the line of the fuel and payload loaded starts, see loadedLine,
   // by which the EFB app's page tells them.
   const LOADED_LINE_START = "Fuel and payload, SkyDemon's: ";
+  // How a set-up that waits for the avionics' power tells that it loads them
+  // meanwhile, see CockpitSetup.loadEarly.
+  const LOADS_RUN_TEXT = "Loading the fuel and payload";
+  // How a set-up says that it loaded none, before why.
+  const LOADS_NOT_TEXT = "Fuel and payload not loaded: ";
   // What the EFB app has a route plugin do with a tap, see
   // routeserver.AskPluginPath: load the newest route, or set up the
   // cockpit.

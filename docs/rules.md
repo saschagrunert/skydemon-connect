@@ -1,8 +1,7 @@
 # The exact rules
 
-For the curious and support, in
-[these words](#words-used-on-this-page). The
-[message list](troubleshooting.md#the-message-list) explains each text.
+The [message list](troubleshooting.md#the-message-list) explains each
+text.
 
 - [Thresholds](#thresholds), [words](#words-used-on-this-page)
 - Flight and routes: [which route counts](#which-route-counts),
@@ -429,26 +428,27 @@ Guide: [The EFB app](efb.md).
 
 1. The page opens at **Plan**; at **Cockpit** once the newest route
    counts and the aircraft stands at its start, a route was sent, or the
-   cockpit was set up for one, also by a route plugin; at **Flight** once
-   the aircraft moved off blocks or has flown. It never goes back before
-   the flight ends, also in a turnaround. A tab tapped stays until the
-   next of them or the next off blocks.
+   cockpit was set up for one; at **Flight** once an engine ran for 5
+   seconds with a route, nothing left to set up, or the aircraft moved
+   off blocks or has flown. It never goes back before the flight ends,
+   also in a turnaround. A tab tapped stays until the next of them, once a
+   flight each.
 2. The steps **Route**, **At its start**, **Battery**, **Avionics** and
    **Cockpit set** show while the set-up waits for them, the last three
-   alone where it waits to set up an airport. For a route at its start
-   not while the avionics ask whether to load it; for one from elsewhere
-   the airport's stay, the question on the Route card alone. They show
-   again while a set-up after another, or the fuel and payload left for
-   the turnaround, wait for power. The battery is on from 10 V on its
-   main bus, the avionics as in
+   alone for an airport, with **Fuel, payload** once these load without
+   power. For a route at its start not while the avionics ask whether to
+   load it; for one from elsewhere the airport's stay, the question on
+   the Route card alone. They show again while a set-up after another,
+   or the fuel and payload left for the turnaround, wait for power. The
+   battery is on from 10 V on its main bus, the avionics as in
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
-3. Each notice shows once, also should the app load anew.
+3. Each notice shows once, also after the app reloads.
 4. The status line is amber where something is wrong; of values not
    taken only for 5 minutes, and from the takeoff on only its dot. It
    says `avionics off` before the flight once they lost power for 10
-   seconds, sooner without the route. From off blocks to the takeoff it
-   tells of a SkyDemon on this PC that hasn't listened for a minute on
-   the UDP port it last did; a flight without it forgets that.
+   seconds, sooner without the route. From rule 1's **Flight** to the
+   takeoff it tells of a SkyDemon on this PC that hasn't listened for a
+   minute on the UDP port it last did; a flight without it forgets that.
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says
@@ -644,7 +644,7 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    sim's tanks of its name, main, centre, aux, tip or external, left or
    right, what they don't hold into the others. A name of no kind, e.g.
    "Ferry Tank", a kind the sim lacks, or tanks the sim doesn't name
-   make all go by rule 1, but for an aircraft made with
+   make all go by rule 1, but for one made with
    [Create SkyDemon aircraft](#create-skydemon-aircraft).
 4. The fuel of a route whose aircraft is neither in it nor in SkyDemon's
    `Aircraft` folder, litres or kg, is assumed litres.
@@ -661,13 +661,13 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    their own tablet, keep theirs.
 8. The takeoff mass is SkyDemon's aircraft's empty weight, payload and
    fuel less the taxi fuel, in red above the maximum, left out with either
-   not planned, or for fuel of no known mass. The endurance is at
-   cruise burn, without taxi and unusable fuel.
+   not planned or fuel of unknown mass. The endurance is at cruise burn,
+   without taxi and unusable fuel.
 9. Changing only the fuel or payload in SkyDemon leaves the avionics'
-   flight plan alone. Saved again changed after the set-up, they are
-   loaded again by rules 11 and 12 where the EFB app set up the cockpit,
-   at the route's start before the aircraft has flown or in a
-   [turnaround](#words-used-on-this-page) after the set-up there.
+   flight plan alone. Saved again changed after the set-up, they load
+   again by rules 11 and 12 where the EFB app did it, at the route's
+   start before the aircraft has flown or in a
+   [turnaround](#words-used-on-this-page) after one there.
 10. `the aircraft differs` where SkyDemon's aircraft's empty weight, maximum
     or envelope's highest mass differs by over 2 % from the sim's empty and
     maximum gross weight, or its tanks' capacity, known of each, from
@@ -677,8 +677,9 @@ Loaded by the cockpit set-up:
 
 11. The set-up loads them as **Load fuel and payload** does, with their
     switch on, the engines off and, but in a glider, the parking brake
-    set, or once it is set before an engine runs, not fuel in assumed
-    litres; their line says why not.
+    set, or once set before an engine runs, not fuel in assumed litres;
+    their line says why not. That needs no avionics' power, and until
+    then a route saved with others loads again.
 12. It loads none where you changed any of them since the last of these
     in this flight: a route's set-up, not the airport's alone, a load of
     the app's, or a landing; also back to what the aircraft held. Nor
@@ -686,10 +687,12 @@ Loaded by the cockpit set-up:
     a landing, until the app loads them itself, e.g. with **Load**.
 13. The app's own, from its first such set-up, load or landing in a
     flight until a restart, is what it put in or found, fuel burnt or
-    taken out with an engine running, and fuel gone with the engines off
-    no faster than an APU burns it, 3 gal a minute; yours, any other
-    change, also by the aircraft itself. Fuel moved between tanks isn't
-    seen.
+    taken out with an engine running, or gone with them off no faster
+    than an APU burns it, 3 gal a minute; yours, any other change, also
+    by the aircraft itself. But one within 8 seconds of the battery or
+    avionics switched before the set-up is the aircraft's: they load
+    once more, the engines off, as any not taken yet. Fuel moved between
+    tanks isn't seen.
 
 The balance planned:
 
@@ -706,14 +709,15 @@ taxiCheck -->
 
 Guide: [Before takeoff](efb.md#before-takeoff).
 
-1. The app checks as the aircraft taxies out from the route's start,
-   faster than 5 kt, or hovers there, before it has flown: once a flight,
-   and again after each turnaround and move, not as it taxies in.
+1. At the route's start, before the aircraft has flown, the app checks
+   as **Flight** opens with an engine running, and, notifying only of
+   what's new, as it taxies out, over 5 kt, or hovers: once a flight,
+   turnaround and move.
 2. They differ by over 2 %, the fuel less up to the taxi fuel planned, the
    payload on the stations the plan loads, together. Fuel in assumed
    litres isn't compared.
 3. Loaded after that, or saved again with others, the line goes, or says
-   what differs then, without another notification. Changes in MSFS's
+   what differs then, without notifying. Changes in MSFS's
    settings aren't followed. It goes with the takeoff.
 4. Where just what is planned is aboard, the line tells a balance planned
    outside, by rule 14 of [Fuel and payload](#fuel-and-payload), without
@@ -728,8 +732,8 @@ Guide: [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
 
 1. It names the file as SkyDemon does, e.g.
    `Test Trainer 172 (D-EXXX).aircraft`, never over a file but as
-   `… (D-EXXX) 2.aircraft` and so on, and writes into no linked folder. A
-   second tap within 5 seconds makes no second file.
+   `… (D-EXXX) 2.aircraft` and so on, and writes into no linked folder.
+   Another tap within 5 seconds makes no second file.
 2. With a SimBrief user set up, each tap asks SimBrief for your latest
    plan, 6 times an hour at most: beyond, the file has no equipment.
    Only where the plan's aircraft is the sim's, of the same ICAO type
@@ -748,24 +752,24 @@ Guide: [When it sets up](cockpit-setup.md#when-it-sets-up).
 Who sets up, and when:
 
 1. Only the one that loads or sends the route sets up the cockpit for
-   it: a route plugin that loads it, by itself or with **LOAD**; else
-   the EFB app as it sends it, also one the plugin failed to load for
-   good.
+   it: a route plugin that loads it; else the EFB app as it sends it,
+   also one the plugin failed to load for good.
 2. It sets up once a flight, at the route's start before the aircraft
    has flown, not taxiing (faster than 5 kt), with the switch on. Until
    then it waits, also after **LOAD** or **Send to avionics** in the air
    or elsewhere.
-3. It waits for the avionics' power to last 5 seconds, as booting radios may
-   restore their frequencies, unless on as the flight started. They have
-   power once their bus has 10 V, or the avionics circuit is on, or, where
-   neither had power yet in the flight, the main bus has 10 V with the
-   avionics master switch on.
+3. It waits, but for the fuel and payload, for the avionics' power to
+   last 5 seconds, as booting radios may restore their frequencies,
+   unless on as the flight started. They have power once their bus has
+   10 V, or the avionics circuit is on, or, where neither had power yet
+   in the flight, the main bus has 10 V with the avionics master on.
 4. A waiting route waits on while SkyDemonConnect doesn't answer, still
-   reads the routes or can't read them. It is forgotten once another is the
-   newest, none is saved, SkyDemon routes are off or the flight is left; the
-   newest again in that flight, it waits again, unless another route was set
-   up meanwhile; after another route, a route plugin loads it anew instead.
-   Once a route plugin loads the routes, the EFB app forgets it.
+   reads the routes or can't. It is forgotten once another is the
+   newest, none is saved, SkyDemon routes are off or the flight is left;
+   the newest again in that flight, it waits again, unless another was
+   set up meanwhile; after another, a route plugin loads it anew
+   instead. Once a route plugin loads the routes, the EFB app forgets
+   it.
 5. A route loaded or sent before MSFS found all its points is loaded or
    sent again once it has, at its start, unless its flight plan was
    changed, and sets up with its VORs and NDBs; never found, it sets up
@@ -794,15 +798,14 @@ Read back and read again:
     121.855 to 121.850 with 25 kHz channels, taken so; at another value,
     changed meanwhile.
 11. 10 seconds after the last read back, each value is read again; one
-    no longer as set, not taken or changed meanwhile is set again, once,
-    where rules 2 and 3 still let it, but not over a code
-    [The transponder](#the-transponder) leaves or a
+    not as set is set again, once, where rules 2 and 3 still let it, but
+    not over a code [The transponder](#the-transponder) leaves or a
     [frequency tapped](#the-pilot-log), and read again 10 seconds later.
 12. About 60 seconds after the read back, each radio's frequency is read
     again: one back at the aircraft's own, also where you put it
     back, is set again as in rule 11; one you tuned or flipped since
     stays yours. The altitude a G3000 or G3X Touch put to 0 as its power
-    came back is set again, too.
+    came back is set again.
 
 Changed at the start:
 
@@ -1539,9 +1542,9 @@ Guide: [Start with MSFS](reference.md#start-with-msfs) and
 [Start with Windows](reference.md#start-with-windows).
 
 1. The entry in `exe.xml` has `-auto` alone, Windows' `-logon` alone.
-   Ticking either saves this copy's options as settings where they differ
-   from the defaults. While the settings file can't be read, ticking saves
-   nothing.
+   Ticking either saves this copy's options as settings where they
+   differ from the defaults, not while the settings file can't be
+   read.
 2. Other options, e.g. `-demo` or `-console`, are for one start, never
    saved.
 3. Start with MSFS is ticked only for an entry of this copy, of `-auto`
@@ -1648,9 +1651,8 @@ Guide: [Updates](reference.md#updates).
    six hours.
 2. A newer version is extracted into `SkyDemonConnect-update` next to
    the exe, also in flight, and installed only while MSFS isn't running:
-   a copy you started quits once MSFS is closed and starts the new
-   version with the same options; one MSFS started installs as it quits
-   with MSFS.
+   a copy you started restarts as the new version, with its options,
+   once MSFS is closed; one MSFS started installs as MSFS quits.
 3. A download not installed, e.g. as SkyDemonConnect was quit in flight,
    is installed at the next start if that check finds the same release,
    else deleted.
@@ -1683,18 +1685,17 @@ The cockpit set-up:
 1. What the EFB app's set-up shows, as it changes, its lines between bars
    (`|`), e.g.
    `route: the EFB's cockpit set-up: … | For EDSB-EDDS: sent by itself at its start | Power: …`:
-   `For …:` is the route waiting and why, e.g.
-   `armed again after another route came`; `Power: …` MSFS's power
+   `For …:` is the route waiting and why; `Power: …` MSFS's power
    signals, `Power after 30 s: …` still waiting;
    `nothing set after the landing, …` why it waits for the next flight.
 2. A route plugin's: `route: the G1000 set up the cockpit; …`.
 3. `route: the EFB is in its flight 2, counted since the EFB app started`.
-4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: Clearance DELIVERY 121.730, …`.
+4. `route: the EFB's cockpit set-up: EDDM's frequencies in the sim: …`.
 5. Read again, what changed, e.g.
-   `COM1 went back to 124.850 after it was set, not set again: taxiing`.
+   `COM1 went back to 124.850 …, not set again: taxiing`.
 6. How a value was set, or what the aircraft holds instead, once, e.g.
-   `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: indicated altitude 1203 ft, …`.
-7. `route: FIS of EDMK (…) from openAIP (www.openaip.net): MUENCHEN INFORMATION 126.950, …`,
+   `route: the G1000's cockpit set-up: ALT 4500, the aircraft holds: …`.
+7. `route: FIS of EDMK (…) from openAIP (www.openaip.net): …`,
    or `… from openAIP: none, …` and why, e.g.
    `openAIP's FIS sectors of DE aren't fetched yet`; in flight
    `FIS of the aircraft in flight`.
