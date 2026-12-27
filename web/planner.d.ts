@@ -1249,6 +1249,11 @@ export interface EndSums {
   crossKt: number | null;
   /** What is needed over 50 ft, up to 10 m, 0 without a figure. */
   needM: number;
+  /**
+   * What is needed on a cooler day, where the temperature isn't known, 0 where
+   * it is or that isn't less: needM, and all that goes by it, is a hot day's.
+   */
+  coolM: number;
   /** The part of it on the ground, for a picture, 0 for not known. */
   rollM: number;
   /** What is advised, up to 10 m, 0 without a figure. */

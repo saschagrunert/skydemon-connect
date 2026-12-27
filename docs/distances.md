@@ -35,8 +35,13 @@ the one the wind favours, else the longest.
 
 Beyond the handbook's last weight, altitude or temperature there is no
 figure. Below its first ones, the first counts. What isn't known is named
-beside the figure, with what counts in its place: no wind, 30 °C, 1013 hPa,
-the maximum weight.
+beside the figure, with what counts in its place: no wind, 1013 hPa, the
+maximum weight.
+
+For a temperature that isn't known you see what 15 °C and what 30 °C need,
+e.g. **needs 530–590 m**. All else goes by 30 °C: the drawing, what is left
+and advised, and each line of the sum. Where both need the same it is one
+figure, and none where 30 °C is beyond the handbook.
 
 ## The handbooks
 

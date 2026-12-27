@@ -1303,7 +1303,7 @@
     if (!last || !room) {
       return "";
     }
-    const { verdict, needM, availableM } = last.end;
+    const { verdict, availableM } = last.end;
     /** @type {number[]} */
     const touched = [];
     for (const s of spots) {
@@ -1317,7 +1317,7 @@
       (verdict === "none"
         ? ""
         : '<div class="sdc-hint">Calculated: needs ' +
-          thousands(needM) +
+          neededText(last.end) +
           " of" +
           NBSP +
           metresText(availableM) +

@@ -26,6 +26,16 @@ export const GROUNDS =
  */
 export const m = (metres) => `${number(metres)}\u00a0m`;
 
+/**
+ * What is needed on a runway, from a cooler day's to a hot one's where the
+ * temperature isn't known.
+ *
+ * @param {Pick<EndSums, "coolM" | "needM">} end
+ * @param {string} [to] " to " where it is read aloud
+ */
+export const needed = ({ coolM, needM }, to = "–") =>
+  `${coolM > 0 ? number(coolM) + to : ""}${m(needM)}`;
+
 /** @param {string} words */
 export const sentence = (words) =>
   `${words.slice(0, 1).toUpperCase()}${words.slice(1)}.`;

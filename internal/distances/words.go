@@ -12,7 +12,7 @@ import (
 const (
 	noWind     = "wind not known, none counted"
 	noCourse   = "direction of the runway not known, no wind counted"
-	noTemp     = "temperature not known, 30 °C counted"
+	noTemp     = "temperature not known, 15 to 30 °C counted"
 	noPressure = "pressure not known, 1013 hPa counted"
 	noWeight   = "weight not known, the maximum counted"
 	// WetNotCounted is said where a runway is wet, but a dry one counts.

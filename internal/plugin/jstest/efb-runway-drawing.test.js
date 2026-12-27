@@ -47,6 +47,7 @@ const end = (more) =>
       headKt: 7,
       crossKt: -10,
       needM: 480,
+      coolM: 0,
       rollM: 260,
       advisedM: 640,
       leftM: 320,
@@ -259,6 +260,10 @@ test("runwayOf: without a figure the runway alone, by its surface", () => {
     runwayOf(end(), true, WIDE).label,
     "Runway 29: needs 480 of 800 m",
   );
+  // Drawn as the hot day's.
+  const range = runwayOf(end({ coolM: 420 }), true, WIDE);
+  assert.equal(range.label, "Runway 29: needs 420 to 480 of 800 m");
+  assert.deepEqual(range.marks, runwayOf(end(), true, WIDE).marks);
 });
 
 test("runwayOf: its number stands on the runway, also where little of it is there", () => {
@@ -557,6 +562,10 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
   const one = landed(v, { m: 280 });
   assert.match(one, /viewBox="0 0 840 116"/);
   assert.match(one, /touched down 280 m past the threshold/);
+  assert.match(
+    landed(v, { m: 280, end: end({ coolM: 420 }) }),
+    />Calculated: needs 420\u2013480 of\s800\sm</,
+  );
   assert.match(one, />160\sft\/min</);
   assert.match(one, />Calculated: needs 480 of\s800\sm</);
   assert.match(one, />on the ground<.*>in the air, below/);

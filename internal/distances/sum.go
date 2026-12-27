@@ -360,7 +360,10 @@ func (s *sum) general(f *figures, c *conditions) {
 	}
 
 	if len(f.Temps) == 0 {
-		s.add("Temperature", 1+max(c.TempC-(isaC-isaCPer1kf*above/kiloFt), 0)*overISA/percent)
+		s.add(
+			"Temperature, "+tempText(c.TempC),
+			1+max(c.TempC-(isaC-isaCPer1kf*above/kiloFt), 0)*overISA/percent,
+		)
 	}
 }
 

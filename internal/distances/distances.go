@@ -217,7 +217,10 @@ type EndSums struct {
 	CrossKt *int `json:"crossKt"`
 	// NeedM is what is needed over 50 ft, up to 10 m, 0 without a figure,
 	// RollM the part of it on the ground, 0 for not known.
-	NeedM    int `json:"needM"`
+	NeedM int `json:"needM"`
+	// CoolM is what is needed on a cooler day, 0 where that isn't less, and
+	// where the temperature is known. All else is by NeedM, a hot day's.
+	CoolM    int `json:"coolM"`
 	RollM    int `json:"rollM"`
 	AdvisedM int `json:"advisedM"`
 	// LeftM is AvailableM less NeedM, below 0 for too short.

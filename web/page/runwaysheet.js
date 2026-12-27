@@ -37,6 +37,7 @@ import {
   hintWords,
   leftWords,
   m,
+  needed,
   runwayName,
   sentence,
   windWords,
@@ -143,7 +144,7 @@ const fieldOf = (app, role) =>
 function heard(app) {
   const end = sheet.own ? null : fieldOf(app, sheet.role)?.sums.ends[0];
   return end
-    ? `${runwayName(end)}: ${end.needM > 0 ? `needs ${m(end.needM)} of ${m(end.availableM)}, ${leftOf(end)}` : unbroken(end.reason)}`
+    ? `${runwayName(end)}: ${end.needM > 0 ? `needs ${needed(end, " to ")} of ${m(end.availableM)}, ${leftOf(end)}` : unbroken(end.reason)}`
     : "";
 }
 

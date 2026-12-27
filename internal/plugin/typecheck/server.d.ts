@@ -396,6 +396,8 @@ interface DistancesEndSums {
   headKt: number | null;
   crossKt: number | null;
   needM: number;
+  /** Without it, by an older SkyDemonConnect, as 0. */
+  coolM: number;
   rollM: number;
   advisedM: number;
   leftM: number;

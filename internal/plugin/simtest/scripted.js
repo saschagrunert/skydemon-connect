@@ -154,6 +154,7 @@ function endFor({ name, own, surface, lengthM, thresholdM }, needM) {
     headKt: null,
     crossKt: null,
     needM,
+    coolM: 0,
     rollM: 200,
     advisedM: needM + 100,
     leftM: availableM - needM,
