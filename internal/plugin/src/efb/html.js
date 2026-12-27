@@ -1267,32 +1267,43 @@
     if (parts.length === 0) {
       return "";
     }
-    const tapped = tuned && parts.find((p) => p.of === tuned.of);
     return (
       '<div class="sdc-buttons sdc-freqs">' +
-      parts
-        .map(
-          (p) =>
-            '<div class="sdc-button" ' +
-            TUNE_ATTR +
-            '="' +
-            p.of +
-            (p.name ? '" title="' + p.name : "") +
-            '">' +
-            p.text +
-            "</div>",
-        )
-        .join("") +
+      parts.map(freqButton).join("") +
       "</div>" +
-      (tuned && tapped
-        ? "<div" +
+      tunedHtml(parts, tuned)
+    );
+  }
+
+  /** The button of a frequency to tap, as HTML. */
+  function freqButton(/** @type {Freq} */ p) {
+    return (
+      '<div class="sdc-button" ' +
+      TUNE_ATTR +
+      '="' +
+      p.of +
+      (p.name ? '" title="' + p.name : "") +
+      '">' +
+      p.text +
+      "</div>"
+    );
+  }
+
+  /**
+   * What the last tap did, tuned, as HTML, "" if on none of parts.
+   * @param {Freq[]} parts
+   * @param {Tuned | null} [tuned]
+   */
+  function tunedHtml(parts, tuned) {
+    const tapped = tuned && parts.find((p) => p.of === tuned.of);
+    return tuned && tapped
+      ? "<div" +
           (tuned.warn ? ' class="sdc-warn"' : "") +
           ">" +
           escapeHtml(tuned.text) +
           (tapped.name && !tuned.warn ? " · " + tapped.name : "") +
           "</div>"
-        : "")
-    );
+      : "";
   }
 
   /**
@@ -1399,14 +1410,16 @@
 
   /**
    * Whether the page has the frequency of to tap, see tunable, at a point
-   * of the route of d, see pointMoreHtml, at the alternate, called, or as
-   * fis, see fisParts, each null for none.
+   * of the route of d, see pointMoreHtml, at the alternate, called, as fis,
+   * see fisParts, or of the approach flown, see approachFreqs, each null for
+   * none.
    * @param {string} of
    * @param {RouteDetails | null} d
    * @param {AreaFis | null | undefined} fis
    * @param {Called | null} [called]
+   * @param {ApproachShown | null} [approach]
    */
-  function offersFrequency(of, d, fis, called) {
+  function offersFrequency(of, d, fis, called, approach) {
     const infos = d
       ? [d.legs.fromInfo].concat(d.legs.legs.map((leg) => leg.toInfo))
       : [];
@@ -1416,6 +1429,7 @@
     return (
       of !== "" &&
       ((!!fis && of === "com " + comText(fis.mhz)) ||
+        (!!approach && approachFreqs(approach).some((p) => p.of === of)) ||
         infos.some((info) =>
           (info || "").split(" · ").some((part) => tunable(part) === of),
         ))

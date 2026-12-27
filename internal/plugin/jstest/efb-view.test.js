@@ -5106,7 +5106,14 @@ const [PLAN_LEFT, PLAN_RIGHT] = [
   ["balanceCard", "fieldsCard", "importCard"],
 ];
 const [FLIGHT_LEFT, FLIGHT_RIGHT] = [
-  ["landedCard", "nextRouteCard", "nextCard", "live", "fieldNow"],
+  [
+    "landedCard",
+    "nextRouteCard",
+    "nextCard",
+    "live",
+    "approachCard",
+    "fieldNow",
+  ],
   ["logBox", "metarCard", "times"],
 ];
 
@@ -5131,7 +5138,7 @@ test("view: in one column each page's cards are in one order, in two where what 
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
       ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
-      ["nextRouteCard", "logBox"],
+      ["nextRouteCard", "approachCard", "logBox"],
     ]);
   };
   const two = () => {
@@ -5141,7 +5148,7 @@ test("view: in one column each page's cards are in one order, in two where what 
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
       ["landedCard", "nextCard", "live", "fieldNow"],
-      ["nextRouteCard", "logBox", "metarCard", "times"],
+      ["nextRouteCard", "approachCard", "logBox", "metarCard", "times"],
     ]);
   };
   one();

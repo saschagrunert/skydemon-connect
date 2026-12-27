@@ -4577,8 +4577,8 @@
   const PLAN_TEXT_MAX = 3072;
   // An approach's name is cut after this.
   const APPROACH_NAME_MAX = 40;
-  // As PLAN_TEXT_MAX, of the SID, the STAR and the limits, routeserver's
-  // MaxProcedures, some 60 limits, and what their names are cut after: a
+  // As PLAN_TEXT_MAX, of the SID, the STAR and the limits, some 60 of those,
+  // within routeserver's MaxProcedures, and what their names are cut after: a
   // chart's have 7 at most.
   const PROCEDURES_TEXT_MAX = 640;
   const PROCEDURE_NAME_MAX = 12;
@@ -5178,6 +5178,8 @@
       // before that leaves unread.
       this.told = "";
       this.procedures = "";
+      // approach is approachText's, also without a route of ours loaded.
+      this.approach = "";
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -5213,8 +5215,9 @@
      */
     text(fms, loading, busy) {
       try {
-        if (this.loaded && fms && !loading() && !changing(fms, busy)) {
-          this.told = this.now(fms);
+        if (fms && !loading() && !changing(fms, busy)) {
+          this.approach = this.approachNow(fms);
+          this.told = this.loaded ? this.now(fms) : this.told;
         }
       } catch (e) {
         this.told = "";
@@ -5222,6 +5225,31 @@
         this.fails(e);
       }
       return this.told;
+    }
+
+    /** approachText's, "" should it not be read. */
+    approachNow(fms) {
+      try {
+        return approachText(fms, this);
+      } catch (e) {
+        this.fails(e);
+        return "";
+      }
+    }
+
+    /**
+     * procedures and behind them the approach, as the fifth part, which an EFB
+     * app from before it leaves unread, "" for neither.
+     */
+    proceduresTold() {
+      const { procedures, approach } = this;
+      const parts = procedures.split("~");
+      return approach
+        ? [0, 1, 2, 3]
+            .map((i) => parts[i] || "")
+            .concat(approach)
+            .join("~")
+        : procedures;
     }
 
     fails(e) {
@@ -5458,21 +5486,316 @@
         const icao = airportIcaoOf(fpl, "destination");
         const at = F && icao !== "" ? this.facilityOf(fms, icao) : null;
         const approach = at && F.getApproachFromPlan(fpl, at);
-        return approach
-          ? plainName(
-              // It joins "RNAV" and "GPS" or "RNP", which they show apart.
-              F.getApproachNameAsString(approach).replace(
-                /^RNAV(?=GPS|RNP)/,
-                "RNAV ",
-              ),
-              APPROACH_NAME_MAX,
-            )
-          : "";
+        return approach ? this.nameOf(approach) : "";
       } catch (e) {
         this.fails(e);
         return "";
       }
     }
+
+    /** The name of approach as the avionics show it, "" without their names. */
+    nameOf(approach) {
+      const F = garmin && garmin.FmsUtils;
+      return F
+        ? plainName(
+            // It joins "RNAV" and "GPS" or "RNP", which they show apart.
+            F.getApproachNameAsString(approach).replace(
+              /^RNAV(?=GPS|RNP)/,
+              "RNAV ",
+            ),
+            APPROACH_NAME_MAX,
+          )
+        : "";
+    }
+  }
+
+  // ---- The approach loaded, for the EFB app's card ---------------------------
+
+  // The approaches flown by a NAV radio, of the sim's ApproachType, by what
+  // the text calls the station, BC a localizer's back course, and those by GPS
+  // alone.
+  /** @type {Record<number, string>} */
+  const RADIO_APPROACHES = {
+    2: "VOR",
+    4: "ILS",
+    5: "LOC",
+    6: "SDF",
+    7: "LDA",
+    8: "VOR",
+    11: "BC",
+  };
+  const GPS_APPROACHES = [1, 10];
+  // Those with a glidepath, where their localizer has one.
+  const GLIDEPATHS = ["ILS", "LDA", "SDF"];
+  // FixTypeFlags.FAF, the final approach fix, and VorType.ILS, a localizer.
+  const FINAL_FIX = 8;
+  const LOCALIZER = 6;
+  // At most this long: MaxProcedures has room for it behind
+  // PROCEDURES_TEXT_MAX, as contract_internal_test.go checks.
+  const APPROACH_TEXT_MAX = 256;
+  const HOLDS = [LEG.HM, LEG.HA, LEG.HF];
+  // The legs that end at an altitude, and the restrictions to climb to, At
+  // and AtOrAbove.
+  const TO_ALTITUDE = [LEG.CA, LEG.FA, LEG.VA];
+  const CLIMBS = [AT, 2];
+  // What a glidepath's angle and a hold's leg, in minutes or NM, are within.
+  const GLIDEPATH_DEG = [2, 10];
+  const HOLD_LEG_MAX = 30;
+
+  /**
+   * The published approach loaded into fpl, by its airport and its index
+   * there, null for none, nor for the avionics' own visual one: not by the
+   * destination, which the pilot may change after. The G3X Touch
+   * keeps its own in the flight plan's data, one not activated yet apart.
+   * @param {FlightPlan} fpl
+   * @returns {{ icao: string, index: number } | null}
+   */
+  function loadedApproach(fpl) {
+    const data = (key) =>
+      typeof fpl.getUserData === "function"
+        ? /** @type {any} */ (fpl.getUserData(key))
+        : undefined;
+    const details = fpl.procedureDetails || {};
+    const { approachIndex } = details;
+    const loaded = data("g3x_loaded_approach");
+    const flown = data("vfr_approach_data");
+    if (!(approachIndex >= 0) && loaded) {
+      return {
+        icao: fixIcaoOf({
+          fixIcao: loaded.airportIcao,
+          fixIcaoStruct: loaded.airportIcaoStruct,
+        }),
+        index: loaded.approachIndex,
+      };
+    }
+    const index =
+      approachIndex >= 0 ? approachIndex : flown && flown.approachIndex;
+    const icao = fixIcaoOf({
+      fixIcao: details.approachFacilityIcao,
+      fixIcaoStruct: details.approachFacilityIcaoStruct,
+    });
+    return index >= 0
+      ? { icao: icao || airportIcaoOf(fpl, "destination"), index }
+      : null;
+  }
+
+  /**
+   * How far fms is on the approach in fpl, as its own flight phase has it, see
+   * Fms.updateFlightPhase: "a" before the leg to the final approach fix, "f"
+   * on it, "p" past it, "m" on the missed approach. The last such leg, as a
+   * Direct-To to the fix flies to a copy.
+   * @param {Fms} fms
+   * @param {FlightPlan} fpl
+   */
+  function approachPhase(fms, fpl) {
+    const planner = fms.flightPlanner;
+    if (planner && planner.activePlanIndex !== PRIMARY_PLAN) {
+      return "a";
+    }
+    let before = 0;
+    for (const { segmentType, legs } of fpl.segments()) {
+      const at = fpl.activeLateralLeg - before;
+      if (segmentType === sdk.FlightPlanSegmentType.Approach && legs.length) {
+        const fix = legs
+          .map((d) => !!(d.leg.fixTypeFlags & FINAL_FIX) && !(d.flags & MISSED))
+          .lastIndexOf(true);
+        return at <= 0
+          ? "a"
+          : legs[Math.min(at, legs.length - 1)].flags & MISSED
+            ? "m"
+            : fix < 0 || at < fix
+              ? "a"
+              : at === fix
+                ? "f"
+                : "p";
+      }
+      before += legs.length;
+    }
+    return "a";
+  }
+
+  /** A magnetic course as the text has it, e.g. 079, "" for none. */
+  function courseText(deg) {
+    return deg >= 0 && deg <= 360
+      ? String(Math.round(deg) % 360 || 360).padStart(3, "0")
+      : "";
+  }
+
+  /** The ident of a facility's ICAO string, "" for one the text can't have. */
+  function identText(icao) {
+    const ident = icao.substring(7).trim();
+    return /^[A-Z0-9]{1,8}$/.test(ident) ? ident : "";
+  }
+
+  /**
+   * The altitude leg, one of a missed approach, climbs to, in tens of ft: 0
+   * without one, null for one that isn't to climb to, at or below or between
+   * two.
+   */
+  function climbOf(leg) {
+    const ft = Math.round(leg.altitude1 / METERS_PER_FT / 10) * 10;
+    if (!(ft >= LIMIT_FT[0] && ft <= LIMIT_FT[1])) {
+      return 0;
+    }
+    if (legIs(leg, TO_ALTITUDE) || CLIMBS.includes(leg.altDesc)) {
+      return ft / 10;
+    }
+    return LIMIT_KINDS[leg.altDesc] ? null : 0;
+  }
+
+  /**
+   * The missed approach of legs as the text's parts: the altitude it first
+   * climbs to, in tens of ft, the points it flies to before its hold, and that:
+   * its fix, its inbound course, L or R for its turns, its leg in tenths of a
+   * minute or an NM and its altitude, each left out where not known.
+   * @param {any[]} legs
+   */
+  function missedParts(legs) {
+    const first = legs.map(climbOf).find((ft) => ft !== 0);
+    const last = legs.findIndex((leg) => legIs(leg, HOLDS));
+    const points = (last < 0 ? legs : legs.slice(0, last))
+      .filter((leg) => legIs(leg, TO_FIX) && fixIcaoOf(leg).charAt(0) !== "R")
+      .map((leg) => identText(fixIcaoOf(leg)))
+      .filter((ident, i, all) => ident !== "" && ident !== all[i - 1]);
+    const leg = legs[last];
+    const fix = leg ? identText(fixIcaoOf(leg)) : "";
+    if (fix === "") {
+      return [first || "", points.join("."), ""];
+    }
+    if (points[points.length - 1] === fix) {
+      points.pop();
+    }
+    const long = leg.distanceMinutes
+      ? leg.distance
+      : leg.distance / METERS_PER_NM;
+    const to = legs[last - 1];
+    const hold = [
+      fix,
+      leg.trueDegrees ? "" : courseText(leg.course),
+      ["", "L", "R"][leg.turnDirection] || "",
+      long > 0 && long < HOLD_LEG_MAX
+        ? Math.round(long * 10) + (leg.distanceMinutes ? "m" : "n")
+        : "",
+      climbOf(leg) ||
+        (to && fixIcaoOf(to) === fixIcaoOf(leg) && climbOf(to)) ||
+        "",
+    ];
+    return [first || "", points.join("."), hold.join(".")];
+  }
+
+  /**
+   * The station that approach, of airport, is flown by, with its course and
+   * glidepath, those known, as the text has them: null without one, or where
+   * the avionics' data name another or none. The avionics tune the same, see
+   * ApproachUtils.getReferenceFacility. The localizer's figures are its own in
+   * MSFS 2024, else those of the runway, of the same frequency.
+   * @param {any} approach
+   * @param {any} airport
+   * @param {(icao: string) => any} facilityOf
+   */
+  function stationOf(approach, airport, facilityOf) {
+    const kind = RADIO_APPROACHES[approach.approachType];
+    const legs = approach.finalLegs;
+    const at = legs.findIndex((leg) => leg.fixTypeFlags & FINAL_FIX);
+    const icao =
+      kind && at >= 0
+        ? fixIcaoOf({
+            fixIcao: legs[at].originIcao,
+            fixIcaoStruct: legs[at].originIcaoStruct,
+          })
+        : "";
+    const station = icao.charAt(0) === "V" ? facilityOf(icao) : null;
+    const mhz = station ? station.freqMHz : 0;
+    const isVor = kind === "VOR";
+    if (
+      !(mhz >= NAV_MIN_MHZ && mhz < NAV_MAX_MHZ) ||
+      (!isVor && station.type !== LOCALIZER)
+    ) {
+      return null;
+    }
+    const tuned = [kind, navText(mhz), identText(icao)];
+    if (isVor) {
+      const on = legs[at + 1];
+      const known = on && legIs(on, [LEG.CF]) && !on.trueDegrees;
+      return tuned.concat(known ? courseText(on.course) : "", "");
+    }
+    const R = sdk.RunwayUtils;
+    const end =
+      R && typeof R.matchOneWayRunway === "function"
+        ? R.matchOneWayRunway(
+            airport,
+            approach.runwayNumber,
+            approach.runwayDesignator,
+          )
+        : null;
+    const ils =
+      [station.ils, end && end.ilsFrequency].find(
+        (of) => of && Math.abs(of.freqMHz - mhz) < FREQ_TOLERANCE_MHZ,
+      ) || {};
+    const deg = ils.glideslopeAngle;
+    return tuned.concat(
+      courseText(ils.localizerCourse),
+      ils.hasGlideslope &&
+        GLIDEPATHS.includes(kind) &&
+        deg >= GLIDEPATH_DEG[0] &&
+        deg < GLIDEPATH_DEG[1]
+        ? deg.toFixed(1)
+        : "",
+    );
+  }
+
+  /**
+   * What the EFB app's card shows of the approach loaded, see approachOf
+   * there, as text, "" for none, one whose airport isn't known yet or too long
+   * a text, e.g.
+   *
+   *     nf_50.0000_8.0000_ILS_110.30_IFSW_257_3.0_80_FRANK_TAGIL.079.L.10m.400_EDFE_ILS 26
+   *
+   * What the CDI is to be on for it, n a NAV radio, g GPS, x for not known or
+   * by GPS whatever it is, as the G3X Touch flies all, and approachPhase's; its
+   * final approach fix, else, with x, its airport; stationOf's; missedParts';
+   * its airport and its name. It needs no route of SkyDemon's.
+   * @param {Fms} fms
+   * @param {{ ownFirst: boolean, facilityOf(fms: Fms, icao: string): any, positionOf(fms: Fms, p: any): { lat: number, lon: number } | null, nameOf(approach: any): string }} plan
+   */
+  function approachText(fms, plan) {
+    const fpl = fms.hasPrimaryFlightPlan() ? fms.getPrimaryFlightPlan() : null;
+    const loaded = fpl && loadedApproach(fpl);
+    const facilityOf = (icao) => plan.facilityOf(fms, icao);
+    if (!fpl || !loaded || !loaded.icao) {
+      return "";
+    }
+    const airport = facilityOf(loaded.icao);
+    const approach = airport && (airport.approaches || [])[loaded.index];
+    if (!approach) {
+      return "";
+    }
+    const fix = approach.finalLegs.find((leg) => leg.fixTypeFlags & FINAL_FIX);
+    const at =
+      fix && plan.positionOf(fms, { at: { leg: fix }, icao: fixIcaoOf(fix) });
+    const station = stationOf(approach, airport, facilityOf);
+    const needs =
+      !at || plan.ownFirst
+        ? "x"
+        : station
+          ? "n"
+          : GPS_APPROACHES.includes(approach.approachType)
+            ? "g"
+            : "x";
+    const { lat, lon } = at || airport;
+    const text = [
+      needs + approachPhase(fms, fpl),
+      lat.toFixed(4),
+      lon.toFixed(4),
+    ]
+      .concat(
+        station || ["", "", "", "", ""],
+        missedParts(approach.missedLegs || []),
+        identText(loaded.icao),
+        plan.nameOf(approach).trim(),
+      )
+      .join("_");
+    return text.length <= APPROACH_TEXT_MAX ? text : "";
   }
 
   // ---- shared: names ----
@@ -18743,7 +19066,8 @@
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log. plan is what the avionics fly where that is no longer the
      * route as loaded, and procedures the SID, the STAR and the limits in
-     * it, for the EFB app's pilot log and its page Plan, see AvionicsPlan.
+     * it, for the EFB app's pilot log and its page Plan, and the approach
+     * loaded, for its page Flight, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
@@ -18754,7 +19078,7 @@
         () => this.loading > 0,
         this.busy,
       );
-      const { procedures } = this.avionicsPlan;
+      const procedures = this.avionicsPlan.proceduresTold();
       const loads =
         this.setup.earlyPlan() || (this.setupDone ? this.setupPlan : 0);
       return (

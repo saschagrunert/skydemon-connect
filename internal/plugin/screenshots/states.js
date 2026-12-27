@@ -879,6 +879,48 @@
     sender.refreshPage();
   }
 
+  // An ILS from the east to EDFE, made up, loaded in the G1000 at NOVEMBER:
+  // its points, and what the route plugin tells of it, see approachText there.
+  const TAGIL = { lat: 50.02, lon: 8.9 };
+  const OSPAK = { lat: 49.99, lon: 8.79 };
+  const ILS =
+    "_49.9900_8.7900_ILS_110.30_IFSW_257_3.0" +
+    "_80_FRANK_TAGIL.257.R.10m.400_EDFE_ILS 26";
+
+  /**
+   * In the air on that ILS, flying to its point to along legs, with the CDI on
+   * GPS, its frequency on NAV1 and the minimums set.
+   */
+  async function flyingILS(app, to, phase, legs) {
+    const { sender, get, values } = app;
+    Object.assign(values, {
+      "GPS DRIVES NAV1": 1,
+      "AUTOPILOT NAV SELECTED": 1,
+      "L:WT_MINIMUMS_MODE": 1,
+      "DECISION ALTITUDE MSL": 640,
+    });
+    sender.planTold = Object.assign(
+      {
+        text:
+          ROUTE.id +
+          "~" +
+          to +
+          "~~4_ILS 26~0-3~.TAGIL_50.0200_8.9000~.OSPAK_49.9900_8.7900" +
+          "~4_49.9620_8.6500",
+        at: Date.now(),
+      },
+      get("proceduresApart")(ROUTE.id + "~~~4o300_5a200~" + phase + ILS),
+    );
+    await flyingAlong(app, toEDFE().slice(0, 4).concat(legs));
+    // Tapped, and flip-flopped to the active.
+    sender.setup.takeOwn("nav1s", 110.3);
+    values["NAV ACTIVE FREQUENCY:1"] = 110.3;
+    // As each second.
+    for (let look = 0; look < 3; look++) {
+      sender.lookAtApproach(sender.planHeard().approach);
+    }
+  }
+
   // What the page says of a route saved during the flight, away from its
   // start, as Sender.offer says it.
   const OFFERED =
@@ -1358,6 +1400,25 @@
         };
         await flying(app);
       },
+    },
+    // An ILS loaded, on the way to its first point: its card.
+    ils: {
+      widths: [936, 1280],
+      simVars: AIRCRAFT,
+      setup: (app) =>
+        flyingILS(app, 4, "na", [
+          { to: beside(NOVEMBER, TAGIL, 0.5, 0, 0), altFt: 3500, head: 3 },
+        ]),
+    },
+    // The same ahead of its final approach fix, the CDI on GPS still.
+    "ils-warn": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      setup: (app) =>
+        flyingILS(app, 5, "nf", [
+          { to: TAGIL, altFt: 3000, head: 3 },
+          { to: beside(TAGIL, OSPAK, 0.7, 0, 0), altFt: 2000, kt: 95 },
+        ]),
     },
     // Taxiing to an IFR flight, its SID and its STAR loaded in the avionics:
     // each named in the pilot log, above its points.

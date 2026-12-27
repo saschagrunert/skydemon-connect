@@ -107,11 +107,12 @@ const (
 // limit it to, beside PlanParam, whose points they are above and at, see
 // AvionicsPlan in avionics-plan.js and route.Told.AvionicsProcedures: apart
 // from it, as an EFB app from before it reads no flight plan with more in it
-// than it knows. It is handed on so too, one longer than MaxProcedures bytes
-// dropped.
+// than it knows. Behind them is the approach loaded, for the EFB app's card,
+// see approachText in route-plugin's approach.js, also without a route sent.
+// It is handed on so too, one longer than MaxProcedures bytes dropped.
 const (
 	ProceduresParam = "procedures"
-	MaxProcedures   = 640
+	MaxProcedures   = 900
 )
 
 // maxSetupStates is how often what a cockpit set-up does is logged at

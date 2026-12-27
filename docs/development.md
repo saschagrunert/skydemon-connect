@@ -391,6 +391,24 @@ pull request (`.gitattributes`). Should
 The tests' coverage for Codecov, of `make test-js JS_COVERAGE=1`, is of
 the scripts too, so a shared fragment's lines count in each.
 
+Not yet confirmed in the sim, of [the approach's card](efb.md#the-approach),
+see `approach.js` of the route plugin and of the EFB app:
+
+- that `GPS DRIVES NAV1` and `AUTOPILOT NAV SELECTED` follow the G1000's and
+  the G3000's CDI key at once, and that the EFB app reads the avionics'
+  `L:WT_MINIMUMS_MODE`;
+- that the active leg goes on past the final approach fix with the CDI on
+  LOC: else the check stays at the fix, and a go-around within 2 NM of it
+  shows amber until 300 ft higher;
+- that a localizer's course and glidepath are the chart's, also where the
+  variation is large, for a back course and an offset LDA, and that MSFS
+  2024's `ils` has them;
+- which altitudes, turns and lengths the missed approach's legs and its hold
+  carry, and that the final legs name their station and their fix, also with
+  Navigraph's data;
+- that a G3X Touch tells the approach loaded on its other display, and its
+  minimums.
+
 ### The type check
 
 `make typecheck-js` runs tsc, with `checkJs`, on the two scripts, against

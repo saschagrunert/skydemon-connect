@@ -37,20 +37,28 @@
       ],
     },
     // The runways about to be used are high: what is looked at less then goes
-    // below the pilot log, else beside it, as that may be long.
+    // below the pilot log, else beside it, as that may be long. The approach
+    // comes before them, and above the log, as both may be out of sight.
     flight: {
       by: ["fieldNow"],
       one: [
-        ["landedCard", "nextRouteCard", "nextCard", "live", "fieldNow"],
+        [
+          "landedCard",
+          "nextRouteCard",
+          "nextCard",
+          "live",
+          "approachCard",
+          "fieldNow",
+        ],
         ["logBox", "metarCard", "times"],
       ],
       two: [
         ["landedCard", "nextCard", "live", "fieldNow"],
-        ["nextRouteCard", "logBox", "metarCard", "times"],
+        ["nextRouteCard", "approachCard", "logBox", "metarCard", "times"],
       ],
       bare: [
         ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
-        ["nextRouteCard", "logBox"],
+        ["nextRouteCard", "approachCard", "logBox"],
       ],
     },
   };
@@ -517,9 +525,9 @@
     }
 
     /**
-     * The Flight page: the landing and the next route, the next point and
-     * what the aircraft does now, then the pilot log, the nearest METAR and
-     * the block times: elsewhere in two columns, see PLACES.
+     * The Flight page: the landing and the next route, the next point, what
+     * the aircraft does now and the approach, then the pilot log, the nearest
+     * METAR and the block times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -545,6 +553,7 @@
               div("nextEnd", "sdc-last"),
             ),
             div("live", "sdc-plain"),
+            div("approachCard", "sdc-card"),
             div("fieldNow", "sdc-card"),
           ],
           [
@@ -680,8 +689,9 @@
         ],
         fuel,
       );
-      all([sender.live, sender.log, sender.tuned, sender.called], () =>
-        this.showLive(),
+      all(
+        [sender.live, sender.log, sender.tuned, sender.called, sender.approach],
+        () => this.showLive(),
       );
       all([sender.times, sender.flown], times);
       all(
@@ -1056,6 +1066,7 @@
       this.room = { w, font, scale };
       this.showRoute();
       this.showFields();
+      this.showApproach();
     }
 
     /** Measures again, see measure, while shown. */
@@ -1875,9 +1886,9 @@
 
     /**
      * Shows the live log, in the pilot log, see showDetails, the next
-     * point until the landing, see nextParts, what the aircraft does now
-     * and the destination's and the nearest METAR, unless hidden: the
-     * tracker goes on meanwhile. Not before the page is made.
+     * point until the landing, see nextParts, what the aircraft does now,
+     * the approach and the destination's and the nearest METAR, unless hidden:
+     * the tracker goes on meanwhile. Not before the page is made.
      */
     showLive() {
       if (this.hidden || !this.refs.live) {
@@ -1893,6 +1904,7 @@
         pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")) +
           tanksHtml(live),
       );
+      this.showApproach();
       // Its text as the sim gives it, see metarHtml.
       const metar =
         metarHtml(live && live.metarThere) + metarHtml(live && live.metar);
@@ -1902,6 +1914,23 @@
       }
       this.shown("metarCard", metar !== "");
       this.place();
+    }
+
+    /**
+     * The approach loaded, near it, see approachHtml. As the pilot log not
+     * changed during a tap, which would be on another part by its end.
+     */
+    showApproach() {
+      const s = this.sender;
+      const html = approachHtml(s.approach.get(), s.tuned.get(), this.room);
+      if (this.written.approachCard === html) {
+        return;
+      }
+      if (this.pressing()) {
+        this.logHeld = true;
+        return;
+      }
+      this.part("approachCard", html);
     }
 
     /**

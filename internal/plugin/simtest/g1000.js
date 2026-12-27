@@ -100,6 +100,13 @@ const LEG_HEADING = 22;
 const LEG_ON_COURSE = 4;
 const LEG_DIRECT = 7;
 const DIRECT_TO = 1;
+// LegDefinitionFlags.MissedApproach and FixTypeFlags.FAF, and the framework's
+// ApproachType, VorType and LegTurnDirection of an ILS and of left turns.
+const MISSED = 2;
+const FINAL_FIX = 8;
+const [ILS, LOCALIZER, LEFT] = [4, 6, 1];
+// Those by a VOR, and its VorType.
+const [BY_VOR, VOR] = [[2, 8], 1];
 // AltitudeRestrictionType.At and Between, and metres to a foot.
 const AT = 1;
 const BETWEEN = 4;
@@ -128,14 +135,19 @@ const FRAME_MS = 33;
  * has the next n loads into it, one unless given, fail at the route's last
  * point.
  *
- * loadApproach(name, points) is the pilot's approach at the destination,
+ * loadApproach(name, points, by) is the pilot's approach at the destination,
  * by points, each { ident, lat, lon, hold, vectors, limit }, hold for one
  * the avionics hold at, vectors for the one that vectors to final fly to,
  * limit what its chart limits the aircraft to there, { altDesc, ft, kt },
  * by the framework's AltitudeRestrictionType, ft one altitude or two, kt
  * at most, the last the runway, e.g. RW36: the airport's leg goes to the
  * end of the enroute ones then, as the Garmin FMS puts it in flight, and
- * avionicsUtils tell name as its approach's. loadProcedure(kind, { name,
+ * avionicsUtils tell name as its approach's. by, if given, is the ILS it is
+ * flown by, { ident, mhz, course }, or, with type, the framework's
+ * ApproachType, its VOR or none, for its airport's data in the sim, with
+ * a point's fix its final approach fix and missed its missed approach, more
+ * points, with ft what it climbs to there, and hold { course, min }, of left
+ * turns. loadProcedure(kind, { name,
  * fix, runway }, points) is the pilot's SID, of the kind "departure", or
  * STAR, "arrival", by such points, its transition by the fix it ends or
  * begins at, "" for none, to its airport's data in the sim, by { heading:
@@ -295,8 +307,14 @@ function fmsOf(world, who, alone = false) {
         { departureIndex: -1, arrivalIndex: -1, approachIndex: -1 },
         of(state.departure),
         of(state.arrival),
+        state.approach && !alone ? state.approach.published : {},
       );
     },
+    // The G3X Touch's own approach.
+    getUserData: (key) =>
+      key === "vfr_approach_data" && alone && state.approach
+        ? { approachIndex: -1, ...state.approach.published }
+        : undefined,
     calculate: () => {
       world.note(who + " FMS", "flight plan: " + idents().join(" "));
       state.calculated = true;
@@ -424,6 +442,70 @@ function fmsOf(world, who, alone = false) {
         p.hold ? calculated(LEG_HOLD, p) : [],
       ),
     );
+  // The approach called name, of legs, flown by, in the sim's data of the
+  // destination, with its station and its final approach fix; returns its
+  // index there and its airport.
+  const publish = (name, points, legs, by) => {
+    const { ident = "", mhz, course, missed, type = ILS } = by;
+    const { facilities } = world.sim;
+    const fix = points.find((p) => p.fix);
+    const station = "VED    " + ident.padEnd(5);
+    const final = legs.find(
+      (def) => fix && identOf(def.leg.fixIcao) === fix.ident,
+    );
+    if (final) {
+      final.leg.fixTypeFlags = FINAL_FIX;
+      final.leg.originIcao = ident && station;
+      const { lat, lon } = fix;
+      facilities.push({ icao: final.leg.fixIcao, lat, lon });
+    }
+    facilities.push({
+      icao: station,
+      lat: 0,
+      lon: 0,
+      type: BY_VOR.includes(type) ? VOR : LOCALIZER,
+      freqMHz: mhz,
+      ils: {
+        freqMHz: mhz,
+        localizerCourse: course,
+        hasGlideslope: true,
+        glideslopeAngle: 3,
+      },
+    });
+    const after = legsTo(missed);
+    for (const def of after) {
+      const { ft, hold } = missed.find(
+        (p) => p.ident === identOf(def.leg.fixIcao),
+      );
+      def.flags = MISSED;
+      Object.assign(def.leg, { altDesc: ft ? AT : 0, altitude1: ft * FT });
+      if (def.leg.type === LEG_HOLD) {
+        Object.assign(def.leg, {
+          course: hold.course,
+          turnDirection: LEFT,
+          distance: hold.min,
+          distanceMinutes: true,
+        });
+      }
+    }
+    const at = facilities.findIndex(
+      (f) => f.icao === state.destination.leg.fixIcao,
+    );
+    const legOf = (def) => def.leg;
+    if (!facilities[at].approaches) {
+      facilities[at] = Object.assign({}, facilities[at], { approaches: [] });
+    }
+    // More at an airport looked up already are in the same data.
+    const { icao, approaches } = facilities[at];
+    const count = approaches.push({
+      name,
+      approachType: type,
+      finalLegs: legs.map(legOf),
+      missedLegs: after.map(legOf),
+    });
+    legs.push(...after);
+    return { approachFacilityIcao: icao, approachIndex: count - 1 };
+  };
   return {
     fms,
     clear,
@@ -473,8 +555,10 @@ function fmsOf(world, who, alone = false) {
       world.note(who + " FMS", kind + " loaded: " + idents().join(" "));
       steers();
     },
-    loadApproach: (name, points) => {
-      state.approach = { name, legs: legsTo(points) };
+    loadApproach: (name, points, by) => {
+      const legs = legsTo(points);
+      const published = by ? publish(name, points, legs, by) : {};
+      state.approach = { name, legs, published };
       world.note(who + " FMS", "approach loaded: " + idents().join(" "));
     },
     constrain: (ident, ft) => {
@@ -784,6 +868,7 @@ function installed(world, who, timers, binder, parts, globals) {
  * Starts a G1000 in world's aircraft, with the route plugin installed:
  * what the pilot sees and does there. mfd are the messages the MFD
  * showed, see installed, flightPlan() the idents its flight plan holds,
+ * setOrigin(airport) and setDestination(airport), of places.js, the pilot's,
  * loads how often a route was loaded into it, inAir of them off the
  * ground, deletePlan() has the pilot delete the flight plan,
  * addWaypoint() change it, directTo(ident, course), loadApproach(name,
@@ -820,6 +905,8 @@ function g1000(world) {
     log: world.logs.get(who),
     mfd,
     flightPlan: () => plan.idents(),
+    setOrigin: ({ facility }) => plan.fms.setOrigin(facility),
+    setDestination: ({ facility }) => plan.fms.setDestination(facility),
     directTo: plan.directTo,
     loadApproach: plan.loadApproach,
     loadProcedure: plan.loadProcedure,

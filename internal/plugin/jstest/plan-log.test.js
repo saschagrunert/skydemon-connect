@@ -352,6 +352,13 @@ test("proceduresOf reads the SID and the STAR the route plugin tells, and nothin
     loaded: [sid, star],
     limits: [],
   });
+  // The approach behind them is left unread, as an older EFB app does.
+  const behind = "~~nf_50.0000_8.0000_____________EDBB_ILS 26";
+  assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~4_4___" + behind), {
+    route: "r1",
+    loaded: [sid, star],
+    limits: [],
+  });
   assert.deepEqual(read("r1~~4_4___").loaded, [star]);
   assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~").loaded, [sid]);
   for (const odd of [

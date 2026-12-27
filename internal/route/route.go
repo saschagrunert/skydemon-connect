@@ -257,8 +257,8 @@ type Told struct {
 	// it. The route server sets it with each answer, as Follows.
 	AvionicsPlan string `json:"avionicsPlan,omitempty"`
 	// AvionicsProcedures are, for the EFB app, the SID and the STAR loaded in
-	// that flight plan, and the limits at their points and the approach's, see
-	// routeserver.ProceduresParam, "" without any.
+	// that flight plan, the limits at their points and the approach's, and
+	// that approach, see routeserver.ProceduresParam, "" without any.
 	AvionicsProcedures string `json:"avionicsProcedures,omitempty"`
 	// Notices are, for the EFB app, what SkyDemonConnect tells the pilot
 	// while MSFS runs, in place of its tray's balloons, nil for none: the

@@ -985,7 +985,8 @@
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log. plan is what the avionics fly where that is no longer the
      * route as loaded, and procedures the SID, the STAR and the limits in
-     * it, for the EFB app's pilot log and its page Plan, see AvionicsPlan.
+     * it, for the EFB app's pilot log and its page Plan, and the approach
+     * loaded, for its page Flight, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
@@ -996,7 +997,7 @@
         () => this.loading > 0,
         this.busy,
       );
-      const { procedures } = this.avionicsPlan;
+      const procedures = this.avionicsPlan.proceduresTold();
       const loads =
         this.setup.earlyPlan() || (this.setupDone ? this.setupPlan : 0);
       return (

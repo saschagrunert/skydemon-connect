@@ -57,6 +57,7 @@ func routePluginParts() []string {
 		"route-plugin/levels.js",
 		"route-plugin/direct-to.js",
 		"route-plugin/avionics-plan.js",
+		"route-plugin/approach.js",
 		"shared/names.js",
 		"shared/loads.js",
 		"shared/power.js",
@@ -84,7 +85,7 @@ func routePluginParts() []string {
 
 // efbParts are the fragments of the EFB app's script.
 func efbParts() []string {
-	return []string{
+	return append([]string{
 		"efb/head.js",
 		"shared/constants.js",
 		"efb/constants.js",
@@ -112,6 +113,7 @@ func efbParts() []string {
 		"efb/loads.js",
 		"shared/blocks.js",
 		"efb/plan-log.js",
+		"efb/approach.js",
 		"efb/tracker.js",
 		"efb/errors.js",
 		"efb/opener.js",
@@ -134,6 +136,12 @@ func efbParts() []string {
 		"shared/poll.js",
 		"efb/sender-routes.js",
 		"efb/sender-sends.js",
+	}, efbPageParts()...)
+}
+
+// efbPageParts are those of its page, the last.
+func efbPageParts() []string {
+	return []string{
 		"efb/window.js",
 		"efb/html.js",
 		"efb/draw.js",

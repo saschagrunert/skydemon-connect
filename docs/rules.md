@@ -41,15 +41,18 @@ text.
 - 1 NM: an aerodrome is the sim's or openAIP's; a route from where the
   flight began; a circuit; SimBrief route names; the departure looked for
   again; the pilot log's later leg
-- 2 NM: the pilot log: off the leg, near a point, the GPS's waypoint ahead
+- 2 NM: the pilot log: off the leg, near a point, the GPS's waypoint
+  ahead; the approach's CDI
 - 5 NM: at the route's start; which route counts; moved; the airport without
   a route; the route the avionics took last; the pilot log; the next call; a
   SimBrief plan's departure
-- 30 NM: the arrival presets; the next call; the nearest METAR; traffic
+- 30 NM: the arrival presets; the next call; the nearest METAR; traffic; the
+  approach's card
 - 50 ft above the ground: takeoffs and landings, also slower
 - 100 ft, 250 ft, 1000 ft: the circuit and the autopilot's altitude; a FIS
   sector's lower limit above the airport; the FIS in flight; a cruise
   measured, level (100 ft), apart (250 ft)
+- 300 ft: a go-around
 - 60°, 90°: the pilot log: a leg tracked along; the GPS's waypoint ahead
 - 3 kt: moving off
 - 30 kt: taxiing; flown; a takeoff
@@ -100,8 +103,8 @@ efb/sender-routes.js, sender.js; route-plugin/plugin-offers.js -->
 <!-- efb/sender.js, sender-routes.js, sender-sends.js; shared/helpers.js,
 requests.js; route-plugin/plugin-offers.js -->
 
-The route that counts for a flight is the one loaded, sent, set up and
-shown as its pilot log. The EFB app and the route plugins decide alike
+The route that counts for a flight is loaded, sent, set up and
+shown as its pilot log. The EFB app and route plugins decide alike
 but for rule 4.2.
 
 1. As MSFS starts a flight on the ground, its first route counts unless
@@ -248,13 +251,12 @@ The route SkyDemonConnect hands out:
    from SkyDemon's `Aircraft` folder, beside the nearest folder named
    `Routes` that the routes folder is in, else beside it.
 3. A route or aircraft unreadable for a moment, e.g. while SkyDemon writes
-   it, is read again, the route before staying meanwhile, for 30 seconds at
-   most; one whose aircraft stays unreadable goes without it.
+   it, is read again for 30 seconds, the route before staying meanwhile;
+   one whose aircraft stays unreadable goes without it.
 4. With the route saved last deleted, the one before is the newest.
 5. A route dated ahead of this PC's clock, e.g. synced by OneDrive from
    another PC, counts as saved when SkyDemonConnect first
-   saw it; first seen over 2 minutes ahead as it starts, as the oldest:
-   save it again on this PC.
+   saw it; first seen over 2 minutes ahead as it starts, as the oldest.
 
 How the plugins get it:
 
@@ -472,8 +474,8 @@ Guide: [The EFB app](efb.md).
 ## The pilot log
 
 <!-- efb/html.js, route.js, tuning.js, tracker.js, climb.js, plan-log.js,
-weather.js, runway.js, tanks.js, constants.js;
-route-plugin/avionics-plan.js -->
+weather.js, runway.js, tanks.js, constants.js, approach.js;
+route-plugin/avionics-plan.js, approach.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
 
@@ -577,6 +579,12 @@ How it follows the flight:
     Below the destination's, from 5 kt, not variable, is the runway with
     most headwind, but none over a tenth shorter, past its threshold, than
     one within 3 kt and 25%, nor closed, on water or below 150 m.
+11. The approach has its card in the air within 30 NM of its final approach
+    fix, else its airport. It tells of a CDI not on GPS, or not on a NAV
+    radio with its station, as the approach needs: in amber from 2 NM of that
+    fix on, once so for 3 seconds. It tells none once right past it, after a
+    climb of over 300 ft there, landed, on the missed approach, for an NDB's,
+    with a G3X Touch, nor without that fix in the data.
 
 ## The block times
 
@@ -642,18 +650,17 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    where the sim's fuel is lighter.
 3. A SkyDemon aircraft with several tanks puts each tank's fuel into the
    sim's tanks of its name, main, centre, aux, tip or external, left or
-   right, what they don't hold into the others. A name of no kind, e.g.
-   "Ferry Tank", a kind the sim lacks, or tanks the sim doesn't name
-   make all go by rule 1, but for one made with
-   [Create SkyDemon aircraft](#create-skydemon-aircraft).
+   right, what they don't hold into the others. A name of no kind, a kind
+   the sim lacks, or tanks it doesn't name make all go by rule 1, but for one
+   made with [Create SkyDemon aircraft](#create-skydemon-aircraft).
 4. The fuel of a route whose aircraft is neither in it nor in SkyDemon's
    `Aircraft` folder, litres or kg, is assumed litres.
    Else fuel shows in the aircraft's unit in SkyDemon, by volume with the
-   sim's US gallons, e.g. `25.0 imp gal (30.0 US gal)`.
-5. Each payload goes onto the station of its kind, by whole words of
-   their names: pilot, front seat, rear seats left and right, baggage. A
-   row planned as one, e.g. "Row 2", is split over its two stations;
-   payloads named as the aircraft's stations go onto those.
+   sim's US gallons.
+5. Each payload goes onto the station of its kind, by whole words of their
+   names: pilot, front seat, rear seats left and right, baggage. A row
+   planned as one is split over its two stations; payloads named as the
+   aircraft's stations go onto those.
 6. A station without planned payload keeps the aircraft's own, e.g. a
    default copilot; a seat beside a row planned as one is emptied. 0 for all
    fuel or payload plans none: the aircraft keeps its own.
@@ -794,9 +801,8 @@ Read back and read again:
 9. Each value is read back 2 seconds after it was set: the autopilot's
    altitude after its last [step](#the-autopilots-altitude), the fuel
    and payload after they went in.
-10. Unchanged then, it is not taken; rounded to the aircraft's steps, e.g.
-    121.855 to 121.850 with 25 kHz channels, taken so; at another value,
-    changed meanwhile.
+10. Unchanged then, it is not taken; rounded to the aircraft's steps, taken
+    so; at another value, changed meanwhile.
 11. 10 seconds after the last read back, each value is read again; one
     not as set is set again, once, where rules 2 and 3 still let it, but
     not over a code [The transponder](#the-transponder) leaves or a
@@ -901,10 +907,10 @@ fuel-watch.js -->
    usable fuel. The G3000's fuel on board for its weights is set with it, at
    6.7 lb a gallon.
 3. The route plugin sets it so by itself on the ground with every engine
-   off, a few seconds after the fuel on board changed by over 0.2 gal,
-   e.g. by a fuel truck, but not as slowly as an APU burns it; and once
-   where the totalizer starts at none, also in the air, as the G3000's and
-   the G3X Touch's do, the G3000's after each power-on.
+   off, a few seconds after the fuel on board changed by over 0.2 gal, but
+   not as slowly as an APU burns it; and once where the totalizer starts at
+   none, also in the air, as the G3000's and the G3X Touch's do, the G3000's
+   after each power-on.
 4. Else never in the air or with an engine running: a flight MSFS restarted
    so keeps the last one's figures.
 
@@ -940,34 +946,31 @@ COM1's standby:
 
 What counts as a FIS, and as the field's Radio:
 
-10. A FIS is a frequency MSFS's data names with `INFORMATION`, but no
-    ATIS, AWOS or ASOS, or one of the kind FSS not named `RADIO`; not the
-    field's Radio, nor, at a field without a Tower, an FSS named after the
-    field, unless named as an FIR's, e.g. `MILANO INFORMATION` at LIMB.
-    Behind one on COM1's active, e.g. a UK AFIS, the next goes on standby.
+10. A FIS is a frequency MSFS's data names with `INFORMATION`, but no ATIS,
+    AWOS or ASOS, or one of the kind FSS not named `RADIO`; not the field's
+    Radio, nor, at a field without a Tower, an FSS named after the field,
+    unless named as an FIR's. Behind one on COM1's active, the next goes on
+    standby.
 11. The field's Radio, as MSFS's data has a German field's "Radio" or
-    "Info", is an FSS named after the field, at a field without a Tower
-    and without a CTAF or Unicom but a FIS of another name, e.g. at
-    EDMK, `KEMPTEN-DURACH`, the FSS `KEMPTEN`. A US field, by MSFS's
-    region K, P, TJ or TI, has none: its FSS is Flight Service.
+    "Info", is an FSS named after the field, at a field without a Tower and
+    without a CTAF or Unicom but a FIS of another name. A US field, by
+    MSFS's region K, P, TJ or TI, has none: its FSS is Flight Service.
 12. An FSS is named after the field where each word but its kind, e.g.
-    `INFO`, is in the airport's name or city in MSFS's data; one named as
-    an FIR's by the airport's name alone, and where that has several words
-    by one after its first, e.g. `LETNANY INFORMATION` at Praha Letňany.
+    `INFO`, is in the airport's name or city in MSFS's data; one named as an
+    FIR's by the airport's name alone, and where that has several words by
+    one after its first.
 
 COM2, and the rest:
 
-13. COM2 goes by the departure's ATIS, told apart by their names, e.g.
-    `ATIS DEP` or `ARR ATIS`: of two or more, the departure ATIS, else
-    the first not named an arrival's, else the arrival ATIS, on standby
-    another on another frequency, the arrival ATIS first; of one, else an
-    AWOS, else an ASOS, it, on standby guard, 121.500; without these or an
-    airport, guard, and the standby stays.
+13. COM2 goes by the departure's ATIS, told apart by their names: of two or
+    more, the departure ATIS, else the first not named an arrival's, else
+    the arrival ATIS, on standby another on another frequency, the arrival
+    ATIS first; of one, else an AWOS, else an ASOS, it, on standby guard,
+    121.500; without these or an airport, guard, and the standby stays.
 14. The summary names the actives by kind, e.g. `COM TWR/GUARD`.
 15. Each radio's receive is turned on where the audio panel shows it off,
     also of the radio you transmit on, never off; the mic stays.
-16. Values that tune the same are one frequency, e.g. 135.150 and its
-    8.33 kHz channel 135.155.
+16. Values that tune the same are one frequency.
 17. A start's airport the lookup missed is looked for by its code, then
     within 1 NM, else only guard is set.
 
@@ -980,8 +983,7 @@ frequencies.js -->
    past the first tuning the next; the MFD shows the actives' idents. A side
    without its VOR stays.
 2. Where no radio aid of the route is a VOR to tune, the line says why of
-   two of them, by their number from the departure, e.g.
-   `NAV not set: point 12 RDG: loaded as a user waypoint`.
+   two of them, by their number from the departure.
 3. The heading bug goes to the first leg's true course less MSFS's
    magnetic variation there.
 4. Each NAV radio's course goes to the course in to the VOR on its
@@ -997,12 +999,12 @@ frequencies.js -->
 INHG_PREFIXES, INHG_AREAS -->
 
 1. The altimeter goes to QNH, MSFS's sea-level pressure there, rounded down,
-   e.g. 1018.6 hPa as 1018, from 900 to 1100 hPa.
+   from 900 to 1100 hPa.
 2. It is in inHg, to 0.01, at a field of the USA and its territories,
    the Marshall Islands, Micronesia, Palau, Canada, Mexico, Japan,
    Belize and the Bahamas, told by its ICAO code, else MSFS's region of
    it, else its place; else in whole hPa. An altimeter in the other unit
-   shows its nearest, e.g. 1018 hPa as 30.06 inHg.
+   shows its nearest.
 3. It goes in by MSFS's B key, which takes the altimeter off STD where
    the aircraft does, then by the exact value. One left on STD isn't
    taken, `(the altimeter is on STD)`, but where the QNH reads as
@@ -1017,10 +1019,10 @@ INHG_PREFIXES, INHG_AREAS -->
 <!-- shared/setup-steps.js altitudeSteps and the rest; shared/cockpit.js
 CockpitSetup.altInitialized; shared/constants.js AP_ALT_EVENT -->
 
-1. The preselector goes to the route's altitude, rounded to 100 ft, a
-   flight level as its feet, e.g. FL65 as 6500 ft: of a VFR route the
-   first leg's altitude, else the route's; of an IFR route, also
-   SkyDemon's IFR+VFR, its filed level, else as a VFR route.
+1. The preselector goes to the route's altitude, rounded to 100 ft, a flight
+   level as its feet: of a VFR route the first leg's altitude, else the
+   route's; of an IFR route, also SkyDemon's IFR+VFR, its filed level, else
+   as a VFR route.
 2. Not tried without a route's altitude, an autopilot, or with an altitude
    hold engaged.
 3. The G3X Touch's autopilot, and the G1000 NXi's in most aircraft, take

@@ -243,6 +243,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   G1000's are always by the nose, so they differ in a crosswind.
   Where the engine burns from one of two tanks at a time, as in the
   DA40-XLS, a line in amber and a notification tell when to change them.
+- [The approach](#the-approach) loaded in the avionics, from 30 NM before
+  its final approach fix on.
 - [The takeoff](#takeoff-and-landing) from the engine start on, once the
   cockpit is set, or off blocks, and within 30 NM
   of the destination the landing there and at the alternate, of an aircraft
@@ -397,7 +399,8 @@ name. The limits come from the avionics' navigation data, or are yours
 once you change them there: check them against the chart. The avionics
 don't tell which altitude a chart has as a flight level, so below 18,000
 ft a level such as FL100 reads `10,000`. The limits don't change the
-trip drawn. The missed approach isn't shown.
+trip drawn. The missed approach is on [the approach's card](#the-approach)
+instead.
 
 Where the avionics stay at a point you flew past, e.g. the G1000 with
 SUSP on final, the log goes on along the next leg by itself, down to the
@@ -437,6 +440,63 @@ The fuel and payload, the flight summed up after the landing and SkyDemon
 itself keep SkyDemon's plan. Load the route again, and the log is
 SkyDemon's again.
 
+### The approach
+
+Load an approach in the G1000, the G3000 or the G3X Touch, and from 30 NM
+before its final approach fix a card on the page [Flight](#flight) has what
+you brief of it, also without a SkyDemon route:
+
+- its name, the airport, and the frequency and ident of its ILS,
+  localizer or VOR: tap that to put it on NAV1's standby;
+- the final course, magnetic, on a back course the localizer's **Front
+  course**, and the **Glidepath**;
+- the **Baro minimum** or **Radio minimum** you set in the avionics, or
+  **Not set**;
+- the **Missed approach**: the altitude it first climbs to, its points and
+  its hold, which is drawn too, north up: white the way in to the fix, grey
+  the turns and the way out.
+
+What the avionics' navigation data don't have is left out. Brief from the
+chart: the card has no headings and no conditions of the missed approach,
+e.g. a turn at a distance, and a minimum is only as good as you set it.
+
+An ILS, a localizer or a VOR approach ends on the NAV radio, an RNAV one on
+GPS. While the CDI is on the other, or no NAV radio is on the frequency,
+the card says so quietly, e.g. **CDI on GPS now, LOC1 for final** or
+**NAV1 not on 110.30 yet**. From 2 NM before the final approach fix on it
+turns amber, until it is right:
+
+| On the card, in amber               | What to do                         |
+| ----------------------------------- | ---------------------------------- |
+| `CDI still on GPS: switch to LOC1`  | press the CDI key until it's LOC1  |
+| `CDI still on NAV2: switch to LOC1` | the same: NAV1 is on the frequency |
+| `NAV1 isn't on 110.30`              | tune it, and flip-flop             |
+| `CDI still on NAV1: switch to GPS`  | on an RNAV approach, back to GPS   |
+
+SkyDemonConnect never switches the CDI, nor a frequency to the active: you
+do. Either NAV radio will do: it says **LOC2** while only NAV2 is on the
+frequency, e.g. as the avionics tuned it with the CDI on NAV1. Flip-flop
+NAV1 instead, and that is right too. Go around, and the card says no more
+about the CDI, as the avionics go back to GPS.
+
+<img src="images/efb/ils-warn-936.png" width="420"
+alt="The EFB app's page Flight on the tablet, 936 px wide, on an ILS just before
+its final approach fix OSPAK: below the next point, the trip from the side and
+the ground speed, wind, fuel and flow, the card ILS 26 EDFE with 110.30 IFSW as
+a button, in amber CDI still on GPS: switch to LOC1, the course 257°M, the
+glidepath 3.0°, the baro minimum 640 ft, and the missed approach: climb to
+800 ft, FRANK, hold at TAGIL 4,000 ft, inbound 257°M, right turns, 1 min, with
+the hold drawn beside it; below it the landing on runway 26 and the pilot log">
+
+An ILS with the CDI still on GPS.
+
+The G3X Touch flies every approach by GPS, so there the card says nothing
+of the CDI. Nor does it for an NDB approach, or one whose final approach fix
+the avionics' data don't mark. Vectored to final without activating the leg
+to the fix, the avionics don't tell that you are on final: the line then stays
+quiet. So it does on a Direct-To to the runway, unless you pass within 2 NM of
+the fix. The card goes as you land.
+
 ### Tap a frequency
 
 The pilot log shows the frequencies you need now by themselves, in the
@@ -453,12 +513,12 @@ by the first you call.
 
 Tap a frequency, e.g. **TWR 118.755**, to put it on COM1's standby, an
 ATIS, AWOS or ASOS on COM2's, or on COM1's in an aircraft without a COM2,
-and a VOR's on NAV1's. Two seconds later the line below says e.g.
-`COM1 standby 118.755`, or `not taken`: then tune it yourself. A tap never
-changes the active frequency: flip-flop when it is time. What you tapped
-stays, as one you tune by hand, also as you change the route, until the
-[arrival presets](cockpit-setup.md#arrival-presets) 30 NM out, a
-turnaround's set-up or
+and a VOR's or [the approach's](#the-approach) on NAV1's. Two seconds later
+the line below says e.g. `COM1 standby 118.755`, or `not taken`: then tune
+it yourself. A tap never changes the active frequency: flip-flop when it is
+time. What you tapped stays, as one you tune by hand, also as you change the
+route, until the [arrival presets](cockpit-setup.md#arrival-presets) 30 NM
+out, a turnaround's set-up or
 [one anew with a tap](cockpit-setup.md#anew-with-a-tap).
 
 ### The nearest METAR

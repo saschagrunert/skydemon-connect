@@ -497,11 +497,15 @@ func TestAvionicsProceduresForEFB(t *testing.T) {
 		const (
 			both   = "3F2A~1_3_LAVAA5_BBBBB_10R~5_7_HELNS5_SEA_16L"
 			limits = both + "~1o100_2bF120-900ku250_3ka210_8a250"
+			// Behind them the approach, also without a route sent.
+			approach = "~nf_50.0000_8.0000_ILS_110.30_IFSW_257_3.0_80_FRANK_TAGIL.079.L.10m.400_EDFE_ILS 26"
 		)
 
 		for text, want := range map[string]string{
-			both:   both,
-			limits: limits,
+			both:              both,
+			limits:            limits,
+			limits + approach: limits + approach,
+			"~~~" + approach:  "~~~" + approach,
 			strings.Repeat("x", routeserver.MaxProcedures):   strings.Repeat("x", routeserver.MaxProcedures),
 			strings.Repeat("x", routeserver.MaxProcedures+1): "",
 			"3F2A~1\n~": "",
