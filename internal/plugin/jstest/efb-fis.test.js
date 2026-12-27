@@ -184,26 +184,124 @@ test("without an answer of SkyDemonConnect's, the FIS found stays up to 20 NM on
   }
 });
 
-test("fisHtml: the FIS to tap, with what the tap did; nothing without one", () => {
+const FIS = "FIS 126.950";
+const NAME = "Muenchen Information";
+const HERE = { fis: SHOWN };
+const TUNED = { of: "com 126.950", text: "COM1", warn: false };
+const DID = "<div>COM1 · Muenchen Information</div>";
+
+test("fisHtml: the FIS to tap without a pilot log, with what the tap did and its credit; nothing without one", () => {
   const { fisHtml } = app();
   assert.equal(fisHtml(null), "");
   assert.equal(fisHtml(undefined), "");
-  const html = (text) =>
-    '<div class="sdc-dim">FIS</div><div class="sdc-buttons sdc-freqs">' +
-    sdcFreq("com 126.950", text) +
-    "</div>";
-  assert.equal(fisHtml(SHOWN), html("126.950 Muenchen Information"));
-  assert.equal(fisHtml({ mhz: 126.95, name: "" }), html("126.950"));
-  assert.equal(fisHtml({ mhz: 126.95, name: "A<b" }), html("126.950 A&lt;b"));
+  const html = (name, did = "") =>
+    '<div class="sdc-plain sdc-fis"><div class="sdc-buttons sdc-freqs">' +
+    sdcFreq("com 126.950", FIS, name) +
+    "</div>" +
+    did +
+    '<div class="sdc-hint">FIS: ' +
+    (name && name + " · ") +
+    "&copy; openAIP (www.openaip.net), CC BY-NC 4.0</div></div>";
+  assert.equal(fisHtml(SHOWN), html(NAME));
+  assert.equal(fisHtml({ mhz: 126.95, name: "" }), html(""));
+  assert.equal(fisHtml({ mhz: 126.95, name: 'A"<b' }), html("A&quot;&lt;b"));
+  assert.equal(fisHtml(SHOWN, TUNED), html(NAME, DID));
+  // Not behind what went wrong, which may name another frequency.
   assert.equal(
-    fisHtml(SHOWN, { of: "com 126.950", text: "COM1", warn: false }),
-    html("126.950 Muenchen Information") + "<div>COM1</div>",
+    fisHtml(SHOWN, Object.assign({}, TUNED, { warn: true })),
+    html(NAME, '<div class="sdc-warn">COM1</div>'),
   );
 });
 
-test("Sender and view: the FIS on the page Flight, asked for in flight, with what a tap on it did, not made anew under the finger", () => {
+test("routeHtml: the FIS in one group with the frequencies open at the pilot log's last point, else below that, with what the tap did once", () => {
+  const scope = app();
+  const { routeHtml } = scope;
+  const d = routeDetails(scope, ROUTE);
+  Object.assign(d.legs.legs[1], {
+    toPos: "",
+    toInfo: "ATIS 126.105 · TWR 118.755",
+  });
+  const END = [
+    sdcFreq("atis 126.105", "ATIS 126.105"),
+    sdcFreq("com 118.755", "TWR 118.755"),
+  ];
+  const BY_FIS = sdcFreq("com 126.950", FIS, NAME);
+  const called = (more) =>
+    Object.assign(
+      { of: "end", name: "", info: "", at: 2, open: true },
+      more || {},
+    );
+  const there = called({
+    of: "alternate",
+    name: "AD03",
+    info: "TWR 119.355",
+    at: 3,
+  });
+  // The buttons of the rows after the last point's, or null for no such row
+  // right above the total, and what the tap did.
+  const last = (html) => {
+    const m =
+      /<tr class="sdc-leg[^>]*data-point="(\d)">(?:(?!<tr).)*<tr class="sdc-more"><td colspan="6">(?:(?!<tr).)*?<div class="sdc-buttons sdc-freqs">((?:(?!<tr).)*?<\/div>)<\/div>((?:(?!<tr).)*)<\/td><\/tr><tr class="sdc-total/.exec(
+        html,
+      );
+    return m && m.slice(1);
+  };
+  const group = (live, open, by, tuned = null) =>
+    last(routeHtml(d, live, open, tuned, null, by));
+  // None: as without.
+  assert.equal(group(null, null, null), null);
+  assert.equal(routeHtml(d, { fis: null }), routeHtml(d, null));
+  assert.deepEqual(group(null, 2, null), ["2", END.join(""), ""]);
+  // Nothing open there: by itself, also with another point open.
+  assert.deepEqual(group(HERE, null, null), ["2", BY_FIS, ""]);
+  assert.deepEqual(group(HERE, 1, null), ["2", BY_FIS, ""]);
+  assert.deepEqual(group(HERE, null, called({ open: false }), TUNED), [
+    "2",
+    BY_FIS,
+    DID,
+  ]);
+  // Behind the destination's, opened by a tap or by itself, or the
+  // alternate's, with what the tap on any of them did below all.
+  const ATIS = { of: "atis 126.105", text: "COM2", warn: false };
+  for (const [open, by] of [
+    [2, null],
+    [null, called()],
+  ]) {
+    const all = END.concat(BY_FIS).join("");
+    assert.deepEqual(group(HERE, open, by), ["2", all, ""]);
+    assert.deepEqual(group(HERE, open, by, TUNED)[2], DID);
+    assert.deepEqual(group(HERE, open, by, ATIS)[2], "<div>COM2</div>");
+  }
+  const TWR = sdcFreq("com 119.355", "TWR 119.355");
+  assert.deepEqual(group(HERE, null, there), ["3", TWR + BY_FIS, ""]);
+  // Below the alternate's row, not in the destination's.
+  assert.deepEqual(
+    group(HERE, 2, Object.assign({}, there, { open: false }), TUNED),
+    ["3", BY_FIS, DID],
+  );
+  // Once, on every way, and its credit below the log.
+  for (const open of [null, 0, 1, 2]) {
+    for (const by of [null, called(), there]) {
+      const html = routeHtml(d, HERE, open, TUNED, null, by);
+      assert.equal(html.split(BY_FIS).length, 2);
+      assert.equal(html.split("COM1").length, 2);
+      assert.match(
+        html,
+        /<\/table>.*<div class="sdc-hint">FIS: Muenchen Information · &copy; openAIP/,
+      );
+    }
+  }
+  // A last point of which nothing is known says so, opened.
+  Object.assign(d.legs.legs[1], { toInfo: "", kt: 0, sec: null, fuel: null });
+  assert.match(
+    routeHtml(d, HERE, 2),
+    /Nothing else known<div class="sdc-buttons sdc-freqs">/,
+  );
+});
+
+test("Sender and view: the FIS in the pilot log, asked for in flight, with what a tap on it did, not made anew under the finger", () => {
   for (const ground of [0, 1]) {
-    const { scope, sender, r } = viewed({
+    const { scope, sender, r, timers } = viewed({
       "ENG COMBUSTION:1": 1,
       "SIM ON GROUND": ground,
       "PLANE LATITUDE": 48,
@@ -221,42 +319,43 @@ test("Sender and view: the FIS on the page Flight, asked for in flight, with wha
     assert.deepEqual(plain(asked), [
       [{ lat: 48, lon: 10 }, 4500, !ground, sender.flight],
     ]);
-    const card = r.fisCard.instance;
-    // On top of the pilot log, whose points have the other frequencies.
-    assert.equal(r.logBox.instance.children[0], card);
-    assert.equal(r.logBox.instance.children[1], r.log.instance);
-    // openAIP's credit of it is below the pilot log, with it alone.
-    const credit = r.fisCredit.instance;
-    assert.ok(r.logBox.instance.children.includes(credit));
-    for (const of of [card, credit]) {
-      assert.equal(of.style.display, ground ? "none" : "");
-    }
+    const log = r.log.instance;
+    const none = '<div class="sdc-plain">No route yet</div>';
     if (ground) {
+      assert.equal(log.innerHTML.replace(/\s/g, " "), none);
       continue;
     }
-    assert.ok(card.innerHTML.includes('data-tune="com 126.950"'));
-    assert.match(credit.innerHTML, /^FIS:\s&copy;\sopenAIP\s.*CC\sBY-NC\s4\.0/);
-    // Down on it: as it is, until the finger is up.
-    const shown = card.innerHTML;
-    r.root.instance.listeners.mousedown();
-    sender.tuned.set({ of: "com 126.950", text: "COM1", warn: false });
-    sender.live.set(Object.assign({}, sender.live.get(), { fis: null }));
-    assert.equal(card.innerHTML, shown);
-    assert.equal(card.style.display, "");
-    sender.live.set(Object.assign({}, sender.live.get(), { fis: SHOWN }));
-    r.root.instance.listeners.mouseup();
-    sender.live.set(Object.assign({}, sender.live.get()));
-    assert.match(card.innerHTML, /<div>COM1</);
-    // In line with the flight's name alone, or with the log's points.
-    const named = () => r.logBox.instance.classes.has("sdc-named");
-    assert.ok(named());
-    sender.details.set(routeDetails(scope, ROUTE));
-    assert.ok(!named());
-    // Not made anew with the log.
-    assert.match(card.innerHTML, /<div>COM1</);
+    const set = (fis) =>
+      sender.live.set(Object.assign({}, sender.live.get(), { fis }));
+    const has = () => log.innerHTML.split('data-tune="com 126.950"').length - 1;
+    // Without a route, or with the flight's name alone.
+    assert.ok(log.innerHTML.replace(/\s/g, " ").startsWith(none));
+    assert.equal(has(), 1);
+    sender.noRoute.set("EDAA - EDBB");
+    assert.match(log.innerHTML, />EDAA\s-\sEDBB<.*data-tune="com 126\.950"/);
+    // Down on it: as it is, until the finger is up, also with a log.
+    for (const d of [null, routeDetails(scope, ROUTE)]) {
+      sender.details.set(d);
+      sender.tuned.set(null);
+      assert.equal(has(), 1);
+      const shown = log.innerHTML;
+      r.root.instance.listeners.mousedown();
+      sender.tuned.set(TUNED);
+      set(null);
+      assert.equal(log.innerHTML, shown);
+      set(SHOWN);
+      r.root.instance.listeners.mouseup();
+      // On no point: it opens and closes none.
+      const at = (a) => (a === "data-tune" ? TUNED.of : null);
+      log.listeners.click({ target: { getAttribute: at } });
+      assert.equal(log.innerHTML, shown);
+      timers.at(-1)[0]();
+      assert.equal(has(), 1);
+      assert.equal(log.innerHTML.split(DID).length, 2);
+    }
     // Landed.
-    sender.live.set(Object.assign({}, sender.live.get(), { fis: null }));
-    assert.equal(card.style.display, "none");
-    assert.equal(credit.style.display, "none");
+    set(null);
+    assert.equal(has(), 0);
+    assert.doesNotMatch(log.innerHTML, /FIS/);
   }
 });

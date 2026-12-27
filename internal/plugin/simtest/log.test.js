@@ -358,9 +358,11 @@ test("the FIS shown stays while SkyDemonConnect starts again in flight, and the 
     await pilot.prepare();
     await pilot.depart(EDBB);
     pilot.set({ "GROUND VELOCITY": 120 });
-    const fis = () => /[\d.]+ [^|]*$/.exec(page.said("fisCard"));
+    // Its frequency and its name.
+    const fis = () =>
+      /FIS ([\d.]+) \| .*FIS: ([^·]+) · /.exec(page.said("log"));
     await world.run(60);
-    assert.equal(fis()[0], "126.950 Muenchen Information");
+    assert.deepEqual(fis().slice(1), ["126.950", "Muenchen Information"]);
     // Down for 30 s, as the FIS is asked for again, 2 minutes later.
     skyDemonConnect.fis({ mhz: 128.95, name: "LANGEN INFORMATION" });
     let changed = null;
@@ -372,7 +374,8 @@ test("the FIS shown stays while SkyDemonConnect starts again in flight, and the 
       }
       await world.run(1);
       assert.ok(fis(), s + " s on");
-      if (changed === null && fis()[0].startsWith("128.950")) {
+      if (changed === null && fis()[1] === "128.950") {
+        assert.equal(fis()[2], "Langen Information");
         changed = s;
       }
     }

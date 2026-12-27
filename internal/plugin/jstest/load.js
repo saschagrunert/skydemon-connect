@@ -395,8 +395,11 @@ function sdcList(...parts) {
 }
 
 /** The frequency of, e.g. "com 118.755", to tap, as text: see freqsHtml. */
-function sdcFreq(of, text) {
-  return '<div class="sdc-button" data-tune="' + of + '">' + text + "</div>";
+function sdcFreq(of, text, name = "") {
+  const title = name && '" title="' + name;
+  return (
+    '<div class="sdc-button" data-tune="' + of + title + '">' + text + "</div>"
+  );
 }
 
 /**

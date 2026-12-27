@@ -37,8 +37,7 @@
       ],
     },
     // The runways about to be used are high: what is looked at less then goes
-    // below the pilot log, else beside it, as that may be long. The FIS is in
-    // that, on its top.
+    // below the pilot log, else beside it, as that may be long.
     flight: {
       by: ["fieldNow"],
       one: [
@@ -516,8 +515,8 @@
 
     /**
      * The Flight page: the landing and the next route, the next point and
-     * what the aircraft does now, then the pilot log, the FIS on its top, the
-     * nearest METAR and the block times: elsewhere in two columns, see PLACES.
+     * what the aircraft does now, then the pilot log, the nearest METAR and
+     * the block times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -546,13 +545,7 @@
             div("fieldNow", "sdc-card"),
           ],
           [
-            div(
-              "logBox",
-              "sdc-log",
-              div("fisCard", "sdc-plain sdc-fis"),
-              div("log", ""),
-              div("fisCredit", "sdc-hint sdc-credit"),
-            ),
+            div("logBox", "sdc-log", div("log", "")),
             div("metarCard", "sdc-card"),
             div("times", "sdc-plain"),
           ],
@@ -1762,8 +1755,8 @@
      * Shows the pilot log of its route, see logShown and routeHtml, with
      * live, the live log: made anew only for other details, or while the
      * live log of its route is or was in it, as without that the log is
-     * the route's alone. Not during a tap, which may be of one of its
-     * rows.
+     * the route's alone, with the FIS, by itself where no log shows, see
+     * fisHtml. Not during a tap, which may be of one of its rows.
      */
     showDetails(live) {
       if (this.hidden) {
@@ -1813,6 +1806,7 @@
         tuned,
         unfolded,
         JSON.stringify(called),
+        JSON.stringify(live && live.fis),
       ];
       if (
         !logged &&
@@ -1835,9 +1829,10 @@
         "log",
         d
           ? routeHtml(d, live, this.openPoint, tuned, unfolded, called)
-          : name
-            ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
-            : '<div class="sdc-plain">No route yet</div>',
+          : (name
+              ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
+              : '<div class="sdc-plain">No route yet</div>') +
+              fisHtml(live && live.fis, tuned),
       );
     }
 
@@ -1884,15 +1879,6 @@
         pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")) +
           tanksHtml(live),
       );
-      // Not made anew under the finger, as the log, see showDetails.
-      const fis = fisHtml(live && live.fis, sender.tuned.get());
-      if ((this.written.fisCard || "") !== fis && this.pressing()) {
-        this.logHeld = true;
-      } else {
-        this.part("fisCard", fis);
-        this.part("fisCredit", fis && FIS_CREDIT);
-        this.refs.logBox.instance.classList.toggle("sdc-named", !d);
-      }
       // Its text as the sim gives it, see metarHtml.
       const metar =
         metarHtml(live && live.metarThere) + metarHtml(live && live.metar);

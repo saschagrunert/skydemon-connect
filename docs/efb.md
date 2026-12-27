@@ -67,11 +67,10 @@ fuel left there, below it the alternate, alike; the ground speed, the wind,
 below it an arrow up with 7 and one to the left with 12 kt, fuel and flow; the
 landing at the destination, its runway drawn to scale, the descent from 50 ft
 above it, what is needed of it and what is left, and below it in one line what
-is left at the alternate; the FIS there, 123.525 Langen Information, as a
-button; the pilot log with the 3 points passed in one row, the last at 15:01Z,
-and the ETAs and fuel left ahead, and below the destination its ATIS, tower
-and ground as buttons and COM2 standby 126.105; the nearest METAR; and the
-block times">
+is left at the alternate; the pilot log with the 3 points passed in one row,
+the last at 15:01Z, and the ETAs and fuel left ahead, and below the
+destination its ATIS, tower and ground and the FIS there, 123.525, as buttons
+and COM2 standby 126.105; the nearest METAR; and the block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -87,8 +86,8 @@ with a triangle at its end shows more below it when tapped.
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
 next point with the trip from the side, what the aircraft does now in one
 row, and the landing at the destination and the alternate; on the right the
-pilot log with the FIS there at its top, the nearest METAR and the block
-times">
+pilot log with the FIS there below the destination's frequencies, the nearest
+METAR and the block times">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -96,9 +95,9 @@ The page Flight in a window 1280 px wide: two columns.
 In two columns the page **Plan** has the balance and the takeoff and landing
 on the right, all else on the left; without either, the route on the left,
 the rest on the right. The page **Flight** has the pilot log on the right,
-with the FIS at its top, and below it, while the takeoff or the landing shows
-on the left, the nearest METAR and the block times, else on the left. Before
-the engines run it has the pilot log alone, over the whole width.
+and below it, while the takeoff or the landing shows on the left, the nearest
+METAR and the block times, else on the left. Before the engines run it has
+the pilot log alone, over the whole width.
 
 ### The status line
 
@@ -248,8 +247,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   that. Only the one you land at is drawn: the other is one line with what is
   left there, until tapped.
 - **FIS:** [whom to call where you are](#the-fis-where-you-are), with
-  an openAIP key, on top of the pilot log, whose points have the other
-  frequencies.
+  an openAIP key, below the pilot log's last point, with the other
+  frequencies you need then.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
   and [the block times](#the-block-times).
 
@@ -259,7 +258,8 @@ alt="The page Flight on a diversion: the next point is the alternate EDFZ,
 which ends at EDFZ, with Descend now; below it the destination EDFE, 14 NM
 and 7 min back, and Alternate EDFZ, 15:37Z, 110.6 L left there; the landing on
 runway 25R of EDFZ, 440 m left, and in one line EDFE, 820 m left; in the
-pilot log, below EDFE, EDFZ with its ATIS and tower as buttons">
+pilot log, below EDFE, EDFZ with its ATIS and tower and the FIS there as
+buttons">
 
 On the way to the alternate.
 
@@ -388,8 +388,9 @@ alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach
 loaded in the G1000: in the pilot log, below the next point, NOVEM, the
 line Approach RNAV GPS 08 LPV, then its points TAGIL, with Hold: time not
 counted, and OSPAK, each with its ETA and the fuel left there, and the
-destination EDFE, with the fuel planned too and its ATIS, tower and ground as
-buttons; below them Avionics' flight plan 89 NM and SkyDemon's plan 75 NM">
+destination EDFE, with the fuel planned too and its ATIS, tower and ground and
+the FIS there as buttons; below them Avionics' flight plan 89 NM and
+SkyDemon's plan 75 NM">
 
 An approach with a hold, loaded in flight. The time and fuel in a hold or
 a procedure turn aren't counted, and to a point you are vectored to the
@@ -441,9 +442,12 @@ which figures: [Takeoff and landing distances](distances.md).
 ### The FIS where you are
 
 With an [openAIP key](names.md#names-from-openaip), the page shows in
-flight, above the pilot log's points, whom to call for flight information,
-e.g. **126.950 Muenchen Information**, of openAIP's sectors. Tap it to put
-it on COM1's standby.
+flight whom to call for flight information, of openAIP's sectors, e.g.
+**FIS 126.950**: below the pilot log's last point, behind the destination's
+or the alternate's frequencies while they show. Tap it to put it on COM1's
+standby; the line below says its name too, e.g.
+`COM1 standby 126.950 · Muenchen Information`, as does the last line of the
+log, and the PC's browser with the mouse on the button.
 It changes as you fly into another sector, up to 2 minutes later; where
 there is none, nothing shows. It stays while SkyDemonConnect starts
 again, up to 20 NM on.
@@ -539,7 +543,7 @@ tablet does.
 alt="The EFB app's page Flight in a window of the browser, 640 px wide:
 the page as on the tablet, but half as large, in two columns, with the next
 point NOVEM, what the aircraft does now, the landing at EDFE with its runway,
-and the pilot log, the FIS and the frequencies of EDFE as buttons; a pin at
+and the pilot log, the frequencies of EDFE and the FIS as buttons; a pin at
 the right end of the status line">
 
 - It is half as large as on the tablet, in two columns from 570 px of

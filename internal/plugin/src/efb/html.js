@@ -764,7 +764,9 @@
    * avionics' flight plan, see logOf, it has a line each above the points of
    * the SID, the STAR and the approach, the points' marks, and both totals.
    * called is the point open by itself, see calledPoint, null for none; the
-   * alternate, on the way to it, has a row of its own below the others.
+   * alternate, on the way to it, has a row of its own below the others. The
+   * FIS, see fisParts, comes behind the last one's frequencies while they are
+   * open, else below it.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -819,6 +821,8 @@
       flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
     const isOpen = (i) =>
       i === open || (called !== null && called.open && i === called.at);
+    const last = Math.max(legs.length, called ? called.at : 0);
+    const fis = fisParts(live && live.fis);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
@@ -841,13 +845,12 @@
         cells +
         "</tr>" +
         (isOpen(i)
-          ? '<tr class="sdc-more' +
-            (cls ? " " + cls : "") +
-            '"><td colspan="6">' +
-            (called && i > legs.length
-              ? infoHtml([], called.info, tuned)
-              : pointMoreHtml(d, i, tuned)) +
-            "</td></tr>"
+          ? moreRow(
+              cls,
+              called && i > legs.length
+                ? infoHtml([], called.info, tuned, fis)
+                : pointMoreHtml(d, i, tuned, i === last ? fis : []),
+            )
           : "")
       );
     };
@@ -960,11 +963,29 @@
           )
         : "") +
       rows +
+      moreRow("", isOpen(last) ? "" : freqsHtml(fis, tuned)) +
       '<tr class="sdc-total"><td colspan="6">' +
       totalHtml(d) +
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
-      creditsHtml(r.points)
+      creditsHtml(r.points, live && live.fis)
+    );
+  }
+
+  /**
+   * The row of the pilot log for html, what is open below a point's row, of
+   * the class cls as that, each "" for none.
+   * @param {string} cls
+   * @param {string} html
+   */
+  function moreRow(cls, html) {
+    return (
+      html &&
+      '<tr class="sdc-more' +
+        (cls ? " " + cls : "") +
+        '"><td colspan="6">' +
+        html +
+        "</td></tr>"
     );
   }
 
@@ -1122,17 +1143,24 @@
   }
 
   /**
-   * Frequencies to tap, as HTML: parts, each its frequency, see tunable,
-   * and its text, escaped, e.g. "TWR 118.755", as buttons, which the
-   * page's one listener takes, see tappedFrequency, and below them what
-   * the last tap did, tuned, if on one of them; "" for none.
-   * @param {{ of: string, text: string }[]} parts
+   * A frequency to tap: of, as Tuner.tune takes it, see tunable, its text,
+   * escaped, e.g. "TWR 118.755", and whom to call, where the text doesn't
+   * say, escaped: told once tuned, and with the mouse on it.
+   * @typedef {{ of: string, text: string, name?: string }} Freq
+   */
+
+  /**
+   * Frequencies to tap, as HTML: parts, as buttons, which the page's one
+   * listener takes, see tappedFrequency, and below them what the last tap
+   * did, tuned, if on one of them; "" for none.
+   * @param {Freq[]} parts
    * @param {Tuned | null} [tuned]
    */
   function freqsHtml(parts, tuned) {
     if (parts.length === 0) {
       return "";
     }
+    const tapped = tuned && parts.find((p) => p.of === tuned.of);
     return (
       '<div class="sdc-buttons sdc-freqs">' +
       parts
@@ -1142,17 +1170,19 @@
             TUNE_ATTR +
             '="' +
             p.of +
+            (p.name ? '" title="' + p.name : "") +
             '">' +
             p.text +
             "</div>",
         )
         .join("") +
       "</div>" +
-      (tuned && parts.some((p) => p.of === tuned.of)
+      (tuned && tapped
         ? "<div" +
           (tuned.warn ? ' class="sdc-warn"' : "") +
           ">" +
           escapeHtml(tuned.text) +
+          (tapped.name && !tuned.warn ? " · " + tapped.name : "") +
           "</div>"
         : "")
     );
@@ -1173,12 +1203,13 @@
    * fuel in still air, the point's position, of one without a facility,
    * else its elevation and its frequencies, see facilityInfo, those to
    * tap in a row of their own, with what the last tap did, tuned, see
-   * freqsHtml.
+   * freqsHtml, and behind them those of more, e.g. the FIS.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {Tuned | null} [tuned]
+   * @param {Freq[]} [more]
    */
-  function pointMoreHtml(d, i, tuned) {
+  function pointMoreHtml(d, i, tuned, more) {
     const leg = i > 0 ? d.legs.legs[i - 1] : null;
     const parts = [];
     if (leg && leg.kt > 0) {
@@ -1194,7 +1225,7 @@
     if (pos) {
       parts.push(escapeHtml(pos));
     }
-    return infoHtml(parts, pos ? "" : pointInfo(d, i), tuned);
+    return infoHtml(parts, pos ? "" : pointInfo(d, i), tuned, more);
   }
 
   /** The facilityInfo of point i of d's route, "" for none. */
@@ -1204,14 +1235,15 @@
 
   /**
    * parts, as HTML, and those of info, a point's, see facilityInfo, e.g.
-   * "TWR 118.755 · 189 ft", as pointMoreHtml has them.
+   * "TWR 118.755 · 189 ft", with more, as pointMoreHtml has them.
    * @param {string[]} parts
    * @param {string} info
    * @param {Tuned | null} [tuned]
+   * @param {Freq[]} [more]
    */
-  function infoHtml(parts, info, tuned) {
+  function infoHtml(parts, info, tuned, more = []) {
     const said = parts.slice();
-    /** @type {{ of: string, text: string }[]} */
+    /** @type {Freq[]} */
     const freqs = [];
     for (const part of info ? info.split(" · ") : []) {
       const of = tunable(part);
@@ -1221,7 +1253,9 @@
         said.push(escapeHtml(part));
       }
     }
-    return listHtml(said) + freqsHtml(freqs, tuned) || "Nothing else known";
+    const known =
+      listHtml(said) || (freqs.length > 0 ? "" : "Nothing else known");
+    return known + freqsHtml(freqs.concat(more), tuned);
   }
 
   /**
@@ -1256,7 +1290,7 @@
   /**
    * Whether the page has the frequency of to tap, see tunable, at a point
    * of the route of d, see pointMoreHtml, at the alternate, called, or as
-   * fis, see fisHtml, each null for none.
+   * fis, see fisParts, each null for none.
    * @param {string} of
    * @param {RouteDetails | null} d
    * @param {AreaFis | null | undefined} fis
@@ -1287,9 +1321,13 @@
    * The credits of the names of points shown, as HTML, as openAIP's and
    * GeoNames' data ask where it is shown: GeoNames' for a town's name from
    * it, none for a user waypoint's from SkyDemon nor the sim's fix's,
-   * openAIP's for any other name; "" without names.
+   * openAIP's for any other name; and openAIP's of the FIS shown, fis, null
+   * for none, with its name, which its button has no room for; "" without
+   * any.
+   * @param {any[]} points
+   * @param {AreaFis | null} [fis]
    */
-  function creditsHtml(points) {
+  function creditsHtml(points, fis) {
     const named = points.filter((p) => p.name);
     const geoNames = named.some((p) => p.nameFrom === "geonames");
     const openAIP = named.some((p) => !UNCREDITED.has(p.nameFrom));
@@ -1299,6 +1337,14 @@
         : "") +
       (geoNames
         ? '<div class="sdc-hint">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
+        : "") +
+      (fis
+        ? '<div class="sdc-hint">FIS: ' +
+          fisParts(fis)
+            .filter((p) => p.name)
+            .map((p) => p.name + " · ")
+            .join("") +
+          "&copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>"
         : "")
     );
   }
@@ -1343,36 +1389,40 @@
     );
   }
 
-  // openAIP's credit of the FIS, see fisHtml, as HTML: below the pilot log,
-  // with those of its names, see creditsHtml, to leave the FIS one row.
-  const FIS_CREDIT = "FIS: &copy; openAIP (www.openaip.net), CC BY-NC 4.0";
+  /**
+   * The FIS where the aircraft flies, fis, see FlightFis, as freqsHtml takes
+   * it, e.g. "FIS 126.950", Muenchen Information; none without one.
+   * @param {AreaFis | null | undefined} fis
+   * @returns {Freq[]}
+   */
+  function fisParts(fis) {
+    if (!fis) {
+      return [];
+    }
+    const mhz = comText(fis.mhz);
+    const name = airportName(fis.name, "");
+    return [
+      {
+        of: "com " + mhz,
+        text: "FIS " + mhz,
+        name: escapeHtml(name),
+      },
+    ];
+  }
 
   /**
-   * The FIS where the aircraft flies, fis, see FlightFis, as the HTML of
-   * its row: a button to tap, e.g. "126.950 Muenchen Information", see
-   * freqsHtml, and tuned, what the last tap did; "" without one. openAIP's
-   * credit is below the pilot log, see FIS_CREDIT.
+   * The FIS by itself where no pilot log shows, else see routeHtml, with
+   * what the last tap did, tuned, and its credit, as HTML; "" without one.
    * @param {AreaFis | null | undefined} fis
    * @param {Tuned | null} [tuned]
    */
   function fisHtml(fis, tuned) {
-    if (!fis) {
-      return "";
-    }
-    const mhz = comText(fis.mhz);
-    const name = airportName(fis.name, "");
-    return (
-      '<div class="sdc-dim">FIS</div>' +
-      freqsHtml(
-        [
-          {
-            of: "com " + mhz,
-            text: mhz + (name ? " " + escapeHtml(name) : ""),
-          },
-        ],
-        tuned,
-      )
-    );
+    return fis
+      ? '<div class="sdc-plain sdc-fis">' +
+          freqsHtml(fisParts(fis), tuned) +
+          creditsHtml([], fis) +
+          "</div>"
+      : "";
   }
 
   /**

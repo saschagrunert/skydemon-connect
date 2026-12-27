@@ -1118,35 +1118,32 @@
   font-size: 0.8889em;
 }
 
-/* Frequencies to tap, see freqsHtml: as buttons no wider than their text, in
-   the pilot log's smaller text 60 px high on the tablet, 50 px in a window of
+/* Frequencies to tap, see freqsHtml: one alone no wider than its text, in the
+   pilot log's smaller text 60 px high on the tablet, 50 px in a window of
    about 530. */
 .skydemon-connect .sdc-freqs .sdc-button {
   flex: 0 1 auto;
   color: white;
 }
-/* The FIS in one row, see fisHtml, what a tap on it did beside it, or below:
-   the last one's gap breaks no line. */
+/* The FIS below the flight's name alone, see fisHtml, and its credit. */
 .skydemon-connect .sdc-fis {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  margin-right: -16px;
-  margin-bottom: 8px;
+  margin-top: 12px;
 }
-.skydemon-connect .sdc-fis > div {
-  margin: 0 16px 12px 0;
-}
-.skydemon-connect .sdc-fis .sdc-button {
-  margin: 0;
+.skydemon-connect .sdc-fis > .sdc-hint {
+  margin-top: 4px;
 }
 .skydemon-connect .sdc-more .sdc-freqs {
   margin-top: 10px;
   white-space: normal;
 }
+/* All as wide, three side by side in a card of two columns, more where there
+   is room. */
 .skydemon-connect .sdc-more .sdc-button {
-  padding: 0.55em 1em;
-  font-size: 1.25em;
+  flex-basis: calc(33.3% - 12px);
+  max-width: 8.2em;
+  padding: 0.62em 0.2em;
+  font-size: 1.15em;
+  white-space: nowrap;
 }
 .skydemon-connect .sdc-legs .sdc-total td {
   padding-top: 10px;
@@ -1176,13 +1173,8 @@
 .skydemon-connect .sdc-legs .sdc-active td:first-child {
   border-left-color: var(--magenta);
 }
-.skydemon-connect .sdc-legs ~ .sdc-hint,
-.skydemon-connect .sdc-credit {
+.skydemon-connect .sdc-legs ~ .sdc-hint {
   margin: 8px 0 0 13px;
-}
-/* Below a flight's name alone, in line with that, see sdc-plain. */
-.skydemon-connect .sdc-named .sdc-credit {
-  margin-left: 24px;
 }
 
 /* In two columns a card like those beside it: its text in line with theirs,
@@ -1195,12 +1187,6 @@
 .skydemon-connect .sdc-wide .sdc-log > * {
   margin-bottom: 16px;
 }
-/* The FIS as far from its top as a card's content, and from the points as in
-   one column. */
-.skydemon-connect .sdc-wide .sdc-log > .sdc-fis {
-  margin-top: 4px;
-  margin-bottom: 8px;
-}
 .skydemon-connect .sdc-wide .sdc-legs td {
   box-sizing: border-box;
 }
@@ -1211,19 +1197,14 @@
 .skydemon-connect .sdc-wide .sdc-legs td:last-child {
   padding-right: 24px;
 }
-.skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint,
-.skydemon-connect .sdc-wide .sdc-log > .sdc-credit {
+.skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint {
   margin: 8px 24px 0;
 }
 /* Small, so that a credit has one line. */
 .skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint,
-.skydemon-connect .sdc-wide .sdc-credit,
+.skydemon-connect .sdc-wide .sdc-fis > .sdc-hint,
 .skydemon-connect .sdc-wide .sdc-credits > .sdc-hint {
   font-size: 0.7143em;
-}
-.skydemon-connect .sdc-wide .sdc-log > .sdc-credit {
-  margin-top: -8px;
-  margin-bottom: 16px;
 }
 .skydemon-connect .sdc-wide .sdc-legs .sdc-to .sdc-pos {
   width: 250%;
