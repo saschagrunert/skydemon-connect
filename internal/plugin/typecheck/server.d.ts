@@ -385,6 +385,8 @@ interface DistancesEndSums {
   own: boolean;
   surface: string;
   about: string;
+  ground: string;
+  slope: string;
   lengthM: number;
   thresholdM: number;
   availableM: number;

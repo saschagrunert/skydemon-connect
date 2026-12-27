@@ -136,8 +136,10 @@ func (f *Figures) table(task Op) *table {
 // end is what t, nil for none, needs on way, and what is there.
 func (f *Figures) end(t *table, field *Field, way *End) EndSums {
 	left := way.usable(field.Op) - float64(max(field.LessM, 0))
+	ground, slope := groundText(way, field.State), riseText(way.UpPercent)
 	out := EndSums{
-		Name: way.Name, Own: way.Own, Surface: way.Surface, About: about(way, field.State),
+		Name: way.Name, Own: way.Own, Surface: way.Surface,
+		About: about(ground, slope), Ground: ground, Slope: slope,
 		LengthM: metres(math.Floor(way.LengthM)), ThresholdM: metres(math.Ceil(way.ThresholdM)),
 		AvailableM: downTen(max(finite(left), 0)), Verdict: None, Steps: []Step{},
 	}

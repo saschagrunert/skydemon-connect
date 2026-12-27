@@ -115,8 +115,8 @@
   flex: 1;
   min-width: 17.5em;
 }
-.skydemon-connect .sdc-wide .sdc-col + .sdc-col {
-  margin-left: 24px;
+.skydemon-connect .sdc-wide .sdc-col:first-child {
+  margin-right: 24px;
 }
 
 /* The page's end clear of the EFB's buttons, which lie over the app: an
@@ -147,7 +147,8 @@
 }
 
 /* The route's name with its distance and time beside it, or below where it is
-   long, above the trip from the side. */
+   long, above the trip from the side: smaller in a window below NARROW_PX and
+   in two columns, to fit there. */
 .skydemon-connect .sdc-top {
   display: flex;
   flex-wrap: wrap;
@@ -161,12 +162,13 @@
   flex: 1 1 auto;
 }
 .skydemon-connect .sdc-top > .sdc-value {
-  flex: none;
+  flex: 0 1 auto;
 }
 .skydemon-connect .sdc-top .sdc-value span + span {
   margin-left: 0.7em;
 }
-.skydemon-connect .sdc-narrow .sdc-top .sdc-value {
+.skydemon-connect .sdc-narrow .sdc-top .sdc-value,
+.skydemon-connect .sdc-wide .sdc-top .sdc-value {
   font-size: 1em;
 }
 
@@ -200,6 +202,9 @@
 }
 .skydemon-connect .sdc-name {
   font-weight: bold;
+}
+.skydemon-connect .sdc-whole {
+  white-space: nowrap;
 }
 
 /* Values, each below its name, with a note below, see figuresHtml: spaced to
@@ -261,6 +266,44 @@
 .skydemon-connect .sdc-two .sdc-value + .sdc-label {
   color: var(--pale);
   font-size: 0.8571em;
+}
+
+/* In two columns all four in one row, smaller, each as wide as the widest of
+   its kind at least, the notes smaller too and the parts of the wind closer;
+   with imperial gallons, whose names need more, in two. */
+.skydemon-connect .sdc-wide .sdc-pairs > .sdc-two {
+  flex-basis: 100%;
+}
+.skydemon-connect .sdc-wide .sdc-short > .sdc-two {
+  flex: 0 0 48.5%;
+}
+.skydemon-connect .sdc-wide .sdc-short > .sdc-two:first-child {
+  flex-basis: 51.5%;
+}
+.skydemon-connect .sdc-wide .sdc-short .sdc-figure {
+  width: 51%;
+  padding-right: 0;
+}
+.skydemon-connect .sdc-wide .sdc-short .sdc-figure:first-child {
+  width: 49%;
+}
+.skydemon-connect .sdc-wide .sdc-short > :first-child .sdc-figure {
+  width: 63.3%;
+}
+.skydemon-connect .sdc-wide .sdc-short > :first-child .sdc-figure:first-child {
+  width: 36.7%;
+}
+.skydemon-connect .sdc-wide .sdc-short .sdc-value {
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-wide .sdc-short .sdc-value + .sdc-label {
+  font-size: 0.7857em;
+}
+.skydemon-connect .sdc-wide .sdc-short .sdc-wind > * + * {
+  margin-left: 0.2em;
+}
+.skydemon-connect .sdc-wide .sdc-short .sdc-arrow {
+  margin-right: 5px;
 }
 
 /* The arrows of the wind's parts, see windNote: drawn, as the EFB's font may
@@ -344,7 +387,17 @@
   border-top: 1px solid var(--rule);
 }
 .skydemon-connect .sdc-field .sdc-fold {
+  align-items: baseline;
   padding: 0 0 8px;
+}
+.skydemon-connect .sdc-field .sdc-chevron {
+  align-self: flex-start;
+  top: 0.82em;
+}
+/* One of a line alone is as high to tap as any, see sdc-fold. */
+.skydemon-connect .sdc-field .sdc-brief {
+  margin: -13px 0;
+  padding: 13px 0;
 }
 .skydemon-connect .sdc-field .sdc-wind {
   flex: none;
@@ -353,6 +406,19 @@
   font-size: 1.2857em;
   line-height: 1.2em;
   font-weight: bold;
+}
+
+/* In a window below NARROW_PX and in two columns its line is one, of a runway
+   as most are: smaller, without the slope, which a tap tells. */
+.skydemon-connect .sdc-narrow .sdc-slope,
+.skydemon-connect .sdc-wide .sdc-slope {
+  display: none;
+}
+.skydemon-connect .sdc-narrow .sdc-field .sdc-fold .sdc-dim,
+.skydemon-connect .sdc-wide .sdc-field .sdc-fold .sdc-dim,
+.skydemon-connect .sdc-narrow .sdc-field .sdc-fold > .sdc-wind,
+.skydemon-connect .sdc-wide .sdc-field .sdc-fold > .sdc-wind {
+  font-size: 0.8571em;
 }
 
 /* A runway drawn, see runwayOf, and what its colours are, in an opened row. */
@@ -453,7 +519,8 @@
 .skydemon-connect .sdc-sum .sdc-value {
   color: white;
 }
-.skydemon-connect .sdc-sum .sdc-rest {
+.skydemon-connect .sdc-sum .sdc-rest,
+.skydemon-connect .sdc-field .sdc-fold .sdc-rest {
   flex: none;
   margin-left: 16px;
   font-weight: bold;
@@ -1052,6 +1119,19 @@
   flex: 0 1 auto;
   color: white;
 }
+/* The FIS in one row, see fisHtml, what a tap on it did beside it, or below. */
+.skydemon-connect .sdc-fis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+.skydemon-connect .sdc-fis > div {
+  margin: 0 16px 12px 0;
+}
+.skydemon-connect .sdc-fis .sdc-button {
+  margin: 0;
+}
 .skydemon-connect .sdc-more .sdc-freqs {
   margin-top: 10px;
   white-space: normal;
@@ -1088,8 +1168,79 @@
 .skydemon-connect .sdc-legs .sdc-active td:first-child {
   border-left-color: var(--magenta);
 }
-.skydemon-connect .sdc-legs ~ .sdc-hint {
+.skydemon-connect .sdc-legs ~ .sdc-hint,
+.skydemon-connect .sdc-credit {
   margin: 8px 0 0 13px;
+}
+/* Below a flight's name alone, in line with that, see sdc-plain. */
+.skydemon-connect .sdc-named .sdc-credit {
+  margin-left: 24px;
+}
+
+/* In two columns a card like those beside it: its text in line with theirs,
+   the row flown from side to side. */
+.skydemon-connect .sdc-wide .sdc-log {
+  padding: 16px 0 4px;
+  border-radius: 12px;
+  background: var(--card);
+}
+.skydemon-connect .sdc-wide .sdc-log > * {
+  margin-bottom: 16px;
+}
+.skydemon-connect .sdc-wide .sdc-legs td {
+  box-sizing: border-box;
+}
+.skydemon-connect .sdc-wide .sdc-legs td:first-child {
+  padding-right: 0;
+  padding-left: 19px;
+}
+.skydemon-connect .sdc-wide .sdc-legs td:last-child {
+  padding-right: 24px;
+}
+.skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint,
+.skydemon-connect .sdc-wide .sdc-log > .sdc-credit {
+  margin: 8px 24px 0;
+}
+/* Small, so that a credit has one line. */
+.skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint,
+.skydemon-connect .sdc-wide .sdc-credit,
+.skydemon-connect .sdc-wide .sdc-credits > .sdc-hint {
+  font-size: 0.7143em;
+}
+.skydemon-connect .sdc-wide .sdc-log > .sdc-credit {
+  margin-top: -8px;
+  margin-bottom: 16px;
+}
+.skydemon-connect .sdc-wide .sdc-legs .sdc-to .sdc-pos {
+  width: 250%;
+}
+.skydemon-connect .sdc-wide .sdc-point {
+  width: 25.5%;
+}
+.skydemon-connect .sdc-wide .sdc-alt {
+  width: 12.5%;
+}
+.skydemon-connect .sdc-wide .sdc-trk {
+  width: 12.8%;
+}
+.skydemon-connect .sdc-wide .sdc-dist {
+  width: 8.5%;
+}
+.skydemon-connect .sdc-wide .sdc-over {
+  width: 19.2%;
+}
+.skydemon-connect .sdc-wide .sdc-fuel {
+  width: 21.5%;
+}
+.skydemon-connect .sdc-wide .sdc-legs .sdc-total td {
+  padding-top: 0;
+  border-top: 0;
+}
+.skydemon-connect .sdc-wide .sdc-total td::before {
+  content: "";
+  display: block;
+  margin-bottom: 10px;
+  border-top: 1px solid var(--rule);
 }
 .skydemon-connect .sdc-low {
   color: #ff6060;
@@ -1109,7 +1260,7 @@
 }
 
 /* The balance where its figure has no room, see balanceLine: in a window below
-   NARROW_PX, not in two columns, where its card is right below. */
+   NARROW_PX, not in two columns, where its card is right beside it. */
 .skydemon-connect .sdc-tightly,
 .skydemon-connect .sdc-narrow .sdc-roomy,
 .skydemon-connect .sdc-wide .sdc-roomy {

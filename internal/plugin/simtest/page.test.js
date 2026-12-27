@@ -1288,10 +1288,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             for (let flight = 0; flight < 2; flight++) {
               await pilot.takeOff(flight ? 270 : 90);
               await pilot.flyTo(flight ? EDAA : EDBB);
-              assert.match(
+              assert.equal(
                 page.said("fisCard"),
-                /openAIP.* \| 126\.950 Muenchen Information$/,
+                "FIS | 126.950 Muenchen Information",
               );
+              // openAIP's credit of it, also below no pilot log.
+              assert.match(page.said("fisCredit"), /^FIS: .*openAIP/);
               page.tapIn("fisCard", "data-tune", "com 126.950");
               await pilot.world.run(3);
               assert.match(page.said("fisCard"), /\| COM1 standby 126\.950$/);
@@ -1301,6 +1303,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
               // Down: nothing of it, up to the next takeoff.
               await pilot.world.run(1);
               assert.ok(!page.shown("fisCard"));
+              assert.ok(!page.shown("fisCredit"));
               await pilot.park();
               await pilot.shutDown();
               assert.ok(!page.shown("fisCard"));

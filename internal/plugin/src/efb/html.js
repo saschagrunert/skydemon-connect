@@ -21,7 +21,8 @@
    * html, the page's, with no break in its text between a number and its
    * unit, e.g. "140 L", "(6 NM", "130° true" or "3° E", nor inside "imp gal"
    * and "US gal", nor between a short name in capitals and its number,
-   * e.g. "HDG 128°M" or "TOW 1,038"; its tags as they are. For the page
+   * e.g. "HDG 128°M" or "TOW 1,038", nor inside openAIP's licence, whose
+   * hyphen lines break at else; its tags as they are. For the page
    * only: the same texts go plain to the MFD and the log.
    * @param {string} html
    */
@@ -35,7 +36,11 @@
           : part
               .replace(unit, "$1" + NBSP)
               .replace(/\b(imp|US) gal\b/g, "$1" + NBSP + "gal")
-              .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP),
+              .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP)
+              .replace(
+                /CC BY-NC\u00a04\.0/g,
+                '<span class="sdc-whole">$&</span>',
+              ),
       )
       .join("");
   }
@@ -936,8 +941,7 @@
       '<tr class="sdc-total"><td colspan="6">' +
       totalHtml(d) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for its leg and frequencies,' +
-      " a frequency to tune it</div>" +
+      '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
       creditsHtml(r.points)
     );
   }
@@ -1266,11 +1270,15 @@
     );
   }
 
+  // openAIP's credit of the FIS, see fisHtml, as HTML: below the pilot log,
+  // with those of its names, see creditsHtml, to leave the FIS one row.
+  const FIS_CREDIT = "FIS: &copy; openAIP (www.openaip.net), CC BY-NC 4.0";
+
   /**
    * The FIS where the aircraft flies, fis, see FlightFis, as the HTML of
-   * its card: openAIP's credit, a button to tap, e.g.
-   * "126.950 Muenchen Information", see freqsHtml, and tuned, what the
-   * last tap did; "" without one.
+   * its row: a button to tap, e.g. "126.950 Muenchen Information", see
+   * freqsHtml, and tuned, what the last tap did; "" without one. openAIP's
+   * credit is below the pilot log, see FIS_CREDIT.
    * @param {AreaFis | null | undefined} fis
    * @param {Tuned | null} [tuned]
    */
@@ -1281,8 +1289,7 @@
     const mhz = comText(fis.mhz);
     const name = airportName(fis.name, "");
     return (
-      '<div class="sdc-label">FIS here, &copy; openAIP (www.openaip.net),' +
-      " CC BY-NC 4.0</div>" +
+      '<div class="sdc-dim">FIS</div>' +
       freqsHtml(
         [
           {

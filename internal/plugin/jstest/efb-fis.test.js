@@ -6,7 +6,13 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain, sdcFreq, settle, TOKEN } = require("./load.js");
-const { app, response, viewed } = require("./efb-helpers.js");
+const {
+  app,
+  response,
+  ROUTE,
+  routeDetails,
+  viewed,
+} = require("./efb-helpers.js");
 
 const MUENCHEN = {
   mhz: 126.95,
@@ -178,13 +184,12 @@ test("without an answer of SkyDemonConnect's, the FIS found stays up to 20 NM on
   }
 });
 
-test("fisHtml: the FIS to tap, with openAIP's credit and what the tap did; nothing without one", () => {
+test("fisHtml: the FIS to tap, with what the tap did; nothing without one", () => {
   const { fisHtml } = app();
   assert.equal(fisHtml(null), "");
   assert.equal(fisHtml(undefined), "");
   const html = (text) =>
-    '<div class="sdc-label">FIS here, &copy; openAIP (www.openaip.net),' +
-    ' CC BY-NC 4.0</div><div class="sdc-buttons sdc-freqs">' +
+    '<div class="sdc-dim">FIS</div><div class="sdc-buttons sdc-freqs">' +
     sdcFreq("com 126.950", text) +
     "</div>";
   assert.equal(fisHtml(SHOWN), html("126.950 Muenchen Information"));
@@ -198,7 +203,7 @@ test("fisHtml: the FIS to tap, with openAIP's credit and what the tap did; nothi
 
 test("Sender and view: the FIS on the page Flight, asked for in flight, with what a tap on it did, not made anew under the finger", () => {
   for (const ground of [0, 1]) {
-    const { sender, r } = viewed({
+    const { scope, sender, r } = viewed({
       "ENG COMBUSTION:1": 1,
       "SIM ON GROUND": ground,
       "PLANE LATITUDE": 48,
@@ -217,11 +222,17 @@ test("Sender and view: the FIS on the page Flight, asked for in flight, with wha
       [{ lat: 48, lon: 10 }, 4500, !ground, sender.flight],
     ]);
     const card = r.fisCard.instance;
-    assert.equal(card.style.display, ground ? "none" : "");
+    // openAIP's credit of it is below the pilot log, with it alone.
+    const credit = r.fisCredit.instance;
+    assert.ok(r.logBox.instance.children.includes(credit));
+    for (const of of [card, credit]) {
+      assert.equal(of.style.display, ground ? "none" : "");
+    }
     if (ground) {
       continue;
     }
     assert.ok(card.innerHTML.includes('data-tune="com 126.950"'));
+    assert.match(credit.innerHTML, /^FIS:\s&copy;\sopenAIP\s.*CC\sBY-NC\s4\.0/);
     // Down on it: as it is, until the finger is up.
     const shown = card.innerHTML;
     r.root.instance.listeners.mousedown();
@@ -233,8 +244,14 @@ test("Sender and view: the FIS on the page Flight, asked for in flight, with wha
     r.root.instance.listeners.mouseup();
     sender.live.set(Object.assign({}, sender.live.get()));
     assert.match(card.innerHTML, /<div>COM1</);
+    // In line with the flight's name alone, or with the log's points.
+    const named = () => r.logBox.instance.classes.has("sdc-named");
+    assert.ok(named());
+    sender.details.set(routeDetails(scope, ROUTE));
+    assert.ok(!named());
     // Landed.
     sender.live.set(Object.assign({}, sender.live.get(), { fis: null }));
     assert.equal(card.style.display, "none");
+    assert.equal(credit.style.display, "none");
   }
 });

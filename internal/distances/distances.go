@@ -201,8 +201,12 @@ type EndSums struct {
 	Name    string  `json:"name"`
 	Own     bool    `json:"own"`
 	Surface Surface `json:"surface"`
-	// About is what was counted of it, e.g. "asphalt, wet, 0.3 % up".
+	// About is what was counted of it, e.g. "asphalt, wet, 0.3 % up", and
+	// Ground, "asphalt, wet", and Slope, "0.3 % up", its parts: Slope is ""
+	// for not known, which About says.
 	About      string `json:"about"`
+	Ground     string `json:"ground"`
+	Slope      string `json:"slope"`
 	LengthM    int    `json:"lengthM"`
 	ThresholdM int    `json:"thresholdM"`
 	// AvailableM is down to 10 m.

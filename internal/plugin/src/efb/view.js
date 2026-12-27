@@ -6,12 +6,75 @@
     ["flight", "Flight"],
   ];
 
+  /**
+   * Where a page's cards go: of each layout, those of its left column, which
+   * is the upper one in one column, and of its right one.
+   * @typedef {[string[], string[]]} Columns
+   */
+
+  /**
+   * Where the cards go of each page some of which move: in one column as one
+   * has it, in two as two, while a card of by shows, else as bare. See
+   * SkyDemonConnectView.place.
+   * @type {Record<string, { by: string[], one: Columns, two: Columns, bare: Columns }>}
+   */
+  const PLACES = {
+    // On the left what the pilot does, on the right whether it works out. One
+    // that shows during a tap comes last, so that it moves nothing.
+    plan: {
+      by: ["balanceCard", "fieldsCard"],
+      one: [
+        ["planCard", "fuelCard"],
+        ["balanceCard", "fieldsCard", "importCard"],
+      ],
+      two: [
+        ["planCard", "fuelCard", "importCard"],
+        ["balanceCard", "fieldsCard"],
+      ],
+      bare: [
+        ["planCard"],
+        ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
+      ],
+    },
+    // The runways about to be used are high: what is looked at less then goes
+    // below the pilot log, else beside it, as that may be long.
+    flight: {
+      by: ["fieldNow"],
+      one: [
+        [
+          "landedCard",
+          "nextRouteCard",
+          "nextCard",
+          "live",
+          "fieldNow",
+          "fisCard",
+        ],
+        ["logBox", "metarCard", "times"],
+      ],
+      two: [
+        ["landedCard", "nextCard", "live", "fieldNow"],
+        ["nextRouteCard", "logBox", "fisCard", "metarCard", "times"],
+      ],
+      bare: [
+        [
+          "landedCard",
+          "nextCard",
+          "live",
+          "fieldNow",
+          "fisCard",
+          "metarCard",
+          "times",
+        ],
+        ["nextRouteCard", "logBox"],
+      ],
+    },
+  };
+
   // The lines a part shows while it has nothing else to say.
   const IMPORT_HINT = "Uses the SimBrief user set in the tray's Settings";
-  const SAVE_HINT = "Or save a route in SkyDemon: the newest one is used";
+  const SAVE_HINT = "Or save a route in SkyDemon: the newest is used";
   const FILE_HINT = "Both open in your usual browser on the PC";
-  const FILE_ROUTES_HINT =
-    "Both open the route picked in your usual browser on the PC";
+  const FILE_ROUTES_HINT = "Both open the route picked in the PC's browser";
   const USE_HINT = "Use this route hands the route picked to the avionics";
   // The cockpit set-up's switches, and what each does.
   const SETUP_SWITCH = "Cockpit set-up";
@@ -133,6 +196,12 @@
       this.room = null;
       /** @type {Trip | null} */
       this.trip = null;
+      // placed: which layout of PLACES each page has, see place.
+      /** @type {Record<string, "one" | "two" | "bare">} */
+      this.placed = {};
+      for (const page of Object.keys(PLACES)) {
+        this.placed[page] = "one";
+      }
       // widthFailed: a width couldn't be read, logged once.
       this.widthFailed = false;
       this.pressedAt = 0;
@@ -204,17 +273,19 @@
     }
 
     /**
-     * A page's columns, the left one's parts and the right one's: one
-     * above the other, or, wide, beside each other, see arrange.
+     * The columns of the page of that name, the left one's parts and the
+     * right one's, as in one column, see PLACES: one above the other, or,
+     * wide, beside each other, see arrange.
+     * @param {string} page
      * @param {(VNode | null)[]} left
      * @param {(VNode | null)[]} right
      */
-    columns(left, right) {
+    columns(page, left, right) {
       return this.div(
         "",
         "sdc-cols",
-        this.div("", "sdc-col", ...left),
-        this.div("", "sdc-col", ...right),
+        this.div(page + "Left", "sdc-col", ...left),
+        this.div(page + "Right", "sdc-col", ...right),
       );
     }
 
@@ -262,6 +333,7 @@
         "planPage",
         "",
         this.columns(
+          "plan",
           [
             div(
               "planCard",
@@ -288,10 +360,8 @@
                 div("plan", "sdc-button", "Plan in SimBrief"),
               ),
               div("fileLine", ""),
-              div("planCredits", ""),
+              div("planCredits", "sdc-credits"),
             ),
-          ],
-          [
             div(
               "fuelCard",
               "sdc-card",
@@ -308,6 +378,8 @@
               div("loadStatus", ""),
               div("mass", ""),
             ),
+          ],
+          [
             this.balanceCard(),
             div(
               "fieldsCard",
@@ -377,6 +449,7 @@
         "",
         div("stepsCard", "sdc-card sdc-steps-card"),
         this.columns(
+          "cockpit",
           [
             // Above all else, as the status line sends the pilot to it.
             div(
@@ -452,9 +525,7 @@
     /**
      * The Flight page: the landing and the next route, the next point and
      * what the aircraft does now, then the pilot log, the nearest METAR and
-     * the block times, these two, in two columns, below what the aircraft
-     * does and the runways it is about to use, and the next route above the
-     * pilot log: see arrange.
+     * the block times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -462,6 +533,7 @@
         "flightPage",
         "",
         this.columns(
+          "flight",
           [
             div(
               "landedCard",
@@ -480,10 +552,15 @@
             ),
             div("live", "sdc-plain"),
             div("fieldNow", "sdc-card"),
-            div("fisCard", "sdc-card"),
+            div("fisCard", "sdc-plain sdc-fis"),
           ],
           [
-            div("logBox", "", div("log", "")),
+            div(
+              "logBox",
+              "sdc-log",
+              div("log", ""),
+              div("fisCredit", "sdc-hint sdc-credit"),
+            ),
             div("metarCard", "sdc-card"),
             div("times", "sdc-plain"),
           ],
@@ -768,48 +845,79 @@
 
     /**
      * Shows the page picked, else the phase's, from its top, in one
-     * column, or, wide, in two, the METAR and the block times then in the
-     * first, which ends before a long pilot log. Once a tap is done, not
-     * during one, so that nothing moves under a finger: once it ends, or
-     * PRESS_MS after it began at most, should the EFB not tell its end.
+     * column, or, wide, in two, and has its cards where they go, see place.
+     * Once a tap is done, not during one, so that nothing moves under a
+     * finger: once it ends, or PRESS_MS after it began at most, should the
+     * EFB not tell its end.
      */
     arrange() {
       const page = this.picked || this.phase;
       const wide = this.wide;
-      if (page === this.shownPage && wide === this.shownWide) {
-        return;
-      }
-      if (this.pressing()) {
-        return;
-      }
-      if (page !== this.shownPage) {
-        this.shownPage = page;
-        for (const [name] of PAGES) {
-          this.shown(name + "Page", name === page);
-          this.refs[name + "Tab"].instance.classList.toggle(
-            "sdc-on",
-            name === page,
-          );
+      const turns = page !== this.shownPage;
+      if ((turns || wide !== this.shownWide) && !this.pressing()) {
+        if (turns) {
+          this.shownPage = page;
+          for (const [name] of PAGES) {
+            this.shown(name + "Page", name === page);
+            this.refs[name + "Tab"].instance.classList.toggle(
+              "sdc-on",
+              name === page,
+            );
+          }
+          this.refs.root.instance.scrollTop = 0;
+          this.showStatus();
         }
-        this.refs.root.instance.scrollTop = 0;
-        this.showStatus();
+        this.shownWide = wide;
+        this.refs.main.instance.classList.toggle("sdc-wide", wide);
       }
-      if (wide !== this.shownWide) {
-        const above = wide ? this.refs.fisCard : this.refs.logBox;
-        const column = /** @type {HTMLElement} */ (
-          above.instance.parentElement
+      this.place();
+    }
+
+    /**
+     * Has the cards of the pages where PLACES has them now, not during a tap,
+     * see arrange. While the page Plan shows a route, one that decides it is
+     * gone only until SkyDemonConnect answered for the next: the others wait
+     * for that, not to jump to and fro.
+     */
+    place() {
+      for (const [page, places] of Object.entries(PLACES)) {
+        const by = places.by.some(
+          (name) => this.refs[name].instance.style.display !== "none",
         );
-        column.appendChild(this.refs.metarCard.instance);
-        column.appendChild(this.refs.times.instance);
-        // The next route's below the flight summed up, or beside it.
-        const next = wide ? this.refs.logBox : this.refs.nextCard;
-        /** @type {HTMLElement} */ (next.instance.parentElement).insertBefore(
-          this.refs.nextRouteCard.instance,
-          next.instance,
+        const to = !this.shownWide ? "one" : by ? "two" : "bare";
+        const was = this.placed[page];
+        const waits =
+          page === "plan" &&
+          page === this.shownPage &&
+          was === "two" &&
+          to === "bare" &&
+          !!this.routeShown();
+        if (to === was || waits || this.pressing()) {
+          continue;
+        }
+        this.placed[page] = to;
+        places[to].forEach((names, i) => {
+          const column = this.refs[page + (i === 0 ? "Left" : "Right")];
+          const { children } = column.instance;
+          names.forEach((name, at) => {
+            const card = this.refs[name].instance;
+            if (children[at] !== card) {
+              column.instance.insertBefore(card, children[at] || null);
+            }
+          });
+        });
+      }
+      // With nothing to show beside it, before the engines run, the pilot log
+      // has all of the width.
+      if (!this.pressing()) {
+        const left = /** @type {HTMLElement[]} */ (
+          Array.from(this.refs.flightLeft.instance.children)
+        );
+        this.shown(
+          "flightLeft",
+          left.some((card) => card.style.display !== "none"),
         );
       }
-      this.shownWide = wide;
-      this.refs.main.instance.classList.toggle("sdc-wide", wide);
     }
 
     /**
@@ -1014,9 +1122,12 @@
         own && '<span class="sdc-dim">Your own distances</span>',
         own,
       );
-      const now = f ? fieldsHtml(f, f.now, this.openField, this.room) : "";
+      const now = f
+        ? fieldsHtml(f, f.now, this.openField, this.room, true)
+        : "";
       this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
       this.shown("fieldNow", now !== "");
+      this.place();
     }
 
     /**
@@ -1442,7 +1553,7 @@
       const { balance = null, missing = "" } = this.balanceShown() || {};
       const more = d ? loadsHtml(d, missing) : "";
       const differs = !!d && (d.plan.differences || []).length > 0;
-      // That of the balance has its card below, and its figure or line here.
+      // That of the balance has its card, and its figure or line here.
       const differ = this.taxiOfBalance() ? "" : taxi;
       this.part("taxiLine", escapeHtml(differ));
       this.part("fuelHead", d ? fuelHeadHtml(d, balance) : own);
@@ -1516,6 +1627,7 @@
         : null;
       this.part("balanceDrawn", drawing ? drawingHtml(drawing) : "");
       this.html("balanceSaid", balance ? balanceSaid(balance) : "");
+      this.place();
     }
 
     /**
@@ -1728,6 +1840,8 @@
         this.logHeld = true;
       } else {
         this.part("fisCard", fis);
+        this.part("fisCredit", fis && FIS_CREDIT);
+        this.refs.logBox.instance.classList.toggle("sdc-named", !d);
       }
       // Its text as the sim gives it, see metarHtml.
       const metar =
@@ -1737,6 +1851,7 @@
         this.refs.metarCard.instance.innerHTML = metar;
       }
       this.shown("metarCard", metar !== "");
+      this.place();
     }
 
     /**

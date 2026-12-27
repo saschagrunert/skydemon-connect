@@ -134,6 +134,7 @@ function app(values, globals, token) {
       "keepTogether",
       "listHtml",
       "liveFigures",
+      "pairsHtml",
       "metarHtml",
       "airportName",
       "fontFor",

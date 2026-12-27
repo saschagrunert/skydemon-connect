@@ -62,15 +62,16 @@ alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
 the altitude planned, how far and how long it is and the heading to
 steer, the trip from the side with the aircraft on it, Descend in 11 NM,
-5:50 min, and the destination, its time and the fuel left there, below it
-the alternate, alike; the ground speed, the wind, below it an arrow up with 7
-and one to the left with 12 kt, fuel and flow; the landing at both, each with
-its runway drawn to scale, the descent from 50 ft above it, what is needed of
-it and what is left; the FIS there,
-123.525 Langen Information, as a button; the pilot log with the 3 points
-passed in one row, the last at 15:01Z, and the ETAs and fuel left ahead,
-and below the destination, tapped, its AFIS and ATIS as buttons and COM1
-standby 126.105; the nearest METAR; and the block times">
+5:50 min, and the destination, how far and how long it is, its time and the
+fuel left there, below it the alternate, alike; the ground speed, the wind,
+below it an arrow up with 7 and one to the left with 12 kt, fuel and flow; the
+landing at the destination, its runway drawn to scale, the descent from 50 ft
+above it, what is needed of it and what is left, and below it in one line what
+is left at the alternate; the FIS there, 123.525 Langen Information, as a
+button; the pilot log with the 3 points passed in one row, the last at 15:01Z,
+and the ETAs and fuel left ahead, and below the destination, tapped, its AFIS
+and ATIS as buttons and COM1 standby 126.105; the nearest METAR; and the block
+times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -84,12 +85,19 @@ its end shows more below it when tapped.
 <p>
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
-next point with the trip from the side, what the aircraft does now, the
-landing at the destination and the alternate, the FIS there, the nearest
-METAR and the block times, on the right the pilot log">
+next point with the trip from the side, what the aircraft does now in one
+row, and the landing at the destination and the alternate; on the right the
+pilot log, the FIS there, the nearest METAR and the block times">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
+
+In two columns the page **Plan** has the balance and the takeoff and landing
+on the right, all else on the left; without either, the route on the left,
+the rest on the right. The page **Flight** has the pilot log on the right,
+and below it, while the takeoff or the landing shows on the left, the FIS,
+the nearest METAR and the block times, else on the left. Before the engines
+run it has the pilot log alone, over the whole width.
 
 ### The status line
 
@@ -150,8 +158,9 @@ here the last time.
 alt="The page Plan with four lines tapped: below the route's line the
 cruise, climb and descent planned with; below the fuel and payload each
 load with the station it goes onto, and the endurance; below the takeoff
-what the colours of its drawing are, the runways to pick, what lies on them,
-from dry to snow, less of it, and how the 620 m needed come about; and your own distances with their buttons">
+what the colours of its drawing are, the runways to pick, the slope, what lies
+on them, from dry to snow, less of it, and how the 620 m needed come about; and
+your own distances with their buttons">
 
 The route's line, **Tanks and seats**, the takeoff and **Your own
 distances** tapped.
@@ -212,8 +221,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 - **Next:** the next point, the altitude planned to it, how far and how
   long it is and the heading to steer (**HDG**), with MSFS's wind, before
   the takeoff the track (**TRK**); below it
-  [the trip from the side](#the-trip-from-the-side), then the destination, its ETA and
-  the fuel left there, in amber with
+  [the trip from the side](#the-trip-from-the-side), then the destination,
+  how far and how long it is, its ETA and the fuel left there, in amber with
   `Less than 30 min of usable fuel left there`, by the burn SkyDemon
   plans, in red with `No usable fuel left there`; and below that the
   route's alternate, how far on it is from there and the fuel left if you
@@ -235,8 +244,9 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   of the destination the landing there and at the alternate, of an aircraft
   whose distances are known. Back to where you took off it comes on the
   route's last leg; diverting to the alternate from there, within 30 NM of
-  that.
-- **FIS here:** [whom to call where you are](#the-fis-where-you-are), with
+  that. Only the one you land at is drawn: the other is one line with what is
+  left there, until tapped.
+- **FIS:** [whom to call where you are](#the-fis-where-you-are), with
   an openAIP key.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
   and [the block times](#the-block-times).
@@ -245,8 +255,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
 alt="The page Flight on a diversion: the next point is the alternate EDFZ,
 5.2 NM and 3:12 min to go, heading 256 degrees; the trip from the side,
 which ends at EDFZ, with Descend now; below it the destination EDFE, 14 NM
-back, and Alternate EDFZ, 15:37Z, 110.6 L left there; the landings on runway
-26 of EDFE, 820 m left, and on runway 25R of EDFZ, 440 m left">
+and 7 min back, and Alternate EDFZ, 15:37Z, 110.6 L left there; the landing on
+runway 25R of EDFZ, 440 m left, and in one line EDFE, 820 m left">
 
 On the way to the alternate.
 
@@ -400,10 +410,10 @@ turnaround's set-up or
 ### The nearest METAR
 
 From the engine start on, the page shows the nearest METAR MSFS has within
-30 NM, with how far its station is: below the pilot log, in two columns
-below the FIS. As you come within 30 NM of the destination, the one nearest
-to that shows above it. Its wind is the station's, as an ATIS tells it; the
-page's **Wind** is MSFS's at the aircraft, which can differ.
+30 NM, with how far its station is. As you come within 30 NM of the
+destination, the one nearest to that shows above it. Its wind is the
+station's, as an ATIS tells it; the page's **Wind** is MSFS's at the
+aircraft, which can differ.
 
 Below the destination's own METAR stands which runway its wind favours, with
 the headwind and the crosswind as you land there, by the same arrows, and the
@@ -759,10 +769,10 @@ the field's METAR, else of the nearest station within 30 NM, which is named.
 Rain, snow and hail there count. Where rain freezes there is no figure, until
 you tap what else lies on the runway. The runways are MSFS's.
 
-Tap a field for the rest: what the colours are, another runway, what lies on
-it, 50 m less at a time, e.g. from an intersection, and how the figure comes
-about. Tap a pick again to drop it; the next route or flight, also of the same
-route, drops them all.
+Tap a field for the rest: what the colours are, another runway, its slope,
+what lies on it, 50 m less at a time, e.g. from an intersection, and how the
+figure comes about. Tap a pick again to drop it; the next route or flight, also
+of the same route, drops them all.
 
 **Your own distances**, tapped, take the place of the handbook's, for the
 aircraft of this name in SkyDemon. They are kept on this PC. **Use the
