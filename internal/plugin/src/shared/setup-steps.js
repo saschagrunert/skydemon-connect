@@ -1658,6 +1658,34 @@
   }
 
   /**
+   * Whom the pilot calls once out of the zone of airport, one with a Tower
+   * or a station of its own only, in their order, see departureCalls: VFR,
+   * vfr, the FIS first; else the radar; then, behind the Tower, the CTAF,
+   * Unicom or Multicom, or behind the one the other. at is the frequency
+   * called in the zone: the sim's FIS on it, e.g. a UK AFIS named
+   * INFORMATION, isn't one to go on standby. openaip, openAIP's FIS, null
+   * without, where that leaves none.
+   * @param {any} airport
+   * @param {boolean} vfr
+   * @param {any} openaip
+   * @param {number} at
+   * @returns {Call[]}
+   */
+  function outsideCalls(airport, vfr, openaip, at) {
+    const dep = firstCall(airport, FREQUENCY.Departure, "Departure");
+    const app = firstCall(airport, FREQUENCY.Approach, "Approach");
+    const center = firstCall(airport, FREQUENCY.Center, "Center");
+    const own = fisFrequencies(airport).filter(
+      (f) => !sameComFrequency(f.mhz, at),
+    );
+    const fis = own.length > 0 ? own : openaip ? [openaip] : [];
+    const all = vfr ? [...fis, app, dep, center] : [dep, app, center, ...fis];
+    return /** @type {Call[]} */ (
+      all.concat(FIELD_KINDS.map((f) => firstCall(airport, ...f)))
+    ).filter(Boolean);
+  }
+
+  /**
    * The frequencies of airport the pilot calls first as they leave it,
    * for COM1: { active, standby }, each { mhz, what, part, name }, what
    * as the lines say it, part as the summary does, name the sim's of a
@@ -1683,31 +1711,9 @@
       return null;
     }
     const next = calls.slice(1);
-    // Who the pilot calls once out of the zone, at an airport with a
-    // Tower or a station of its own only: VFR, the FIS first; else the
-    // radar; then, behind the Tower, the CTAF, Unicom or Multicom, or
-    // behind the one the other.
     if (field) {
-      const dep = firstCall(airport, FREQUENCY.Departure, "Departure");
-      const app = firstCall(airport, FREQUENCY.Approach, "Approach");
-      const center = firstCall(airport, FREQUENCY.Center, "Center");
-      // The sim's FIS on the active's frequency, e.g. a UK AFIS named
-      // INFORMATION, isn't one to go on standby.
-      const own = fisFrequencies(airport).filter(
-        (f) => !sameComFrequency(f.mhz, active.mhz),
-      );
-      const fis = own.length > 0 ? own : openaip ? [openaip] : [];
-      for (const after of (vfr
-        ? [...fis, app, dep, center]
-        : [dep, app, center, ...fis]
-      ).concat(
-        FIELD_KINDS.map((f) => firstCall(airport, ...f)),
-        last,
-      )) {
-        if (after) {
-          next.push(after);
-        }
-      }
+      next.push(...outsideCalls(airport, vfr, openaip, active.mhz));
+      next.push(...(last ? [last] : []));
     }
     // Delivery on Ground's frequency, or Ground on the Tower's, is one:
     // the next of another. So is an Apron on the Ground's, and EDAQ's

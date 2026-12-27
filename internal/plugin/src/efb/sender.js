@@ -57,6 +57,11 @@
     };
   }
 
+  /** The sim's facility loader on the EFB's event bus. */
+  function facLoaderOf(bus) {
+    return new sdk.FacilityLoader(sdk.FacilityRepository.getRepository(bus));
+  }
+
   /**
    * A subject of what the page shows, null until there is something.
    * @template T
@@ -72,8 +77,7 @@
    */
   class Sender {
     constructor(bus, notifications) {
-      const repository = sdk.FacilityRepository.getRepository(bus);
-      this.facLoader = new sdk.FacilityLoader(repository);
+      this.facLoader = facLoaderOf(bus);
       this.notifications = notifications || null;
       // status says what happened to the route in the avionics.
       this.status = sdk.Subject.create("Waiting for the flight to start");
@@ -292,11 +296,9 @@
       // said yet how they went, see saySetup: one may have put its values
       // and loads in, not yet read back.
       this.setupsRunning = 0;
-      // setupSwitch: see switchSetup.
-      // loadsSwitch turns the fuel and payload in it on or off: what was
-      // set up stays as it is.
-      this.loadsSwitch = new CockpitSwitch((on) => this.switchLoads(on), true);
-      this.setupSwitch = new CockpitSwitch((on) => this.switchSetup(on));
+      this.setupSwitch = cockpitSwitch(this, "setup");
+      this.loadsSwitch = cockpitSwitch(this, "loads");
+      this.nextSwitch = cockpitSwitch(this, "next");
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing,
       // taxiLanding, see CockpitSetup.landing, and taxiStatus says what
@@ -532,7 +534,8 @@
     }
 
     /**
-     * Turns the fuel and payload in the cockpit set-up on or off.
+     * Turns the fuel and payload in the cockpit set-up on or off: what was
+     * set up stays as it is.
      * @param {boolean} on
      */
     switchLoads(on) {
@@ -635,6 +638,7 @@
             d && d.legs ? d.legs : undefined,
           );
           this.setup.lookPower(this.tracker.blocks);
+          this.setup.next.look();
           // Taken off after a long stand on blocks with the engines
           // running: the next flight, whose route is decided anew.
           if (this.tracker.heldRestarts !== this.heldSeen) {

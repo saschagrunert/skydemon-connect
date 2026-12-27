@@ -275,6 +275,16 @@ func cockpitLoadsOf(loads routeserver.Setup, l *log.Logger) routeserver.Setup {
 	return newCockpitLoads(appDir(), l)
 }
 
+// cockpitNextOf is next, the switch of the next frequency on standby a
+// test gives, else the one in appDir, see newCockpitNext.
+func cockpitNextOf(next routeserver.Setup, l *log.Logger) routeserver.Setup {
+	if next != nil {
+		return next
+	}
+
+	return newCockpitNext(appDir(), l)
+}
+
 // runRoutesOffWith serves, on env.addr until ctx is done, why the route
 // plugin and the EFB app get no routes, reason, see offConfig: they would
 // say else that SkyDemonConnect doesn't run. The answers are proven with
@@ -370,6 +380,7 @@ func commonConfig(links routeLinks, l *log.Logger) routeserver.Config {
 		Log:        l,
 		Setup:      cockpitSetupOf(links.server.setup, l),
 		SetupLoads: cockpitLoadsOf(links.server.setupLoads, l),
+		SetupNext:  cockpitNextOf(links.server.setupNext, l),
 		FirstAsked: links.problems.restarted,
 		Notices:    efbNotices(links.notices),
 		SimFlight:  links.server.simFlight,

@@ -20,6 +20,7 @@ loading fuel and payload by hand in [The EFB app](efb.md).
   [anew with a tap](#anew-with-a-tap), [a turnaround](#a-turnaround),
   [without a route](#without-a-route)
 - [Arrival presets](#arrival-presets)
+- [The next call](#the-next-call)
 
 ## What it sets
 
@@ -44,6 +45,7 @@ of the airport at the route's first point:
 | Autopilot's altitude                             | VFR: the first leg's altitude; IFR: the filed level                                                                                                                                                    | the route                                 | while an altitude hold is engaged, without an autopilot, or for a route without an altitude                                                                                                                |
 | Transponder's code                               | VFR: 1200 in Canada and the USA with Alaska, Hawaii, Guam, Puerto Rico and the US Virgin Islands, 7000 where the code starts with E or L, most of Europe, and in the Canary Islands, Ceuta and Melilla | the departure's ICAO code or region       | elsewhere; IFR; over a code ATC may have assigned; after the first set-up, but for a new place after a move; in a turnaround                                                                               |
 | COM standby for the arrival, in flight           | see [Arrival presets](#arrival-presets)                                                                                                                                                                | MSFS's airport data of the destination    | what you tuned already, and all of it on a circuit                                                                                                                                                         |
+| COM1 standby, whom you call next                 | see [The next call](#the-next-call)                                                                                                                                                                    | MSFS's airport data; a FIS also openAIP's | what you tuned already                                                                                                                                                                                     |
 
 What isn't set stays as it is, and so does a radio the aircraft lacks.
 Where no route counts for the flight, only the altimeter and the COM
@@ -106,7 +108,8 @@ before, but for a transponder code ATC may have assigned. After it, what
 you set stays for the flight, also when the route is loaded or sent
 again, but for the cases below, a new place after a
 [move on the ground](rules.md#words-used-on-this-page), e.g. with MSFS's
-airport selection, and the [arrival presets](#arrival-presets).
+airport selection, the [arrival presets](#arrival-presets) and
+[the next call](#the-next-call).
 **Restart flight** starts a new flight, which sets up again.
 
 The exact rules:
@@ -122,6 +125,9 @@ leaves the fuel and payload to you, e.g. for an aircraft that loads them
 with a tablet of its own. **Load fuel and payload** still loads them,
 and the check [before takeoff](efb.md#before-takeoff) still compares
 them.
+
+**Next frequency on standby** turns [the next call](#the-next-call) off
+and on, on its own: it also works with **Cockpit set-up** off.
 
 ### Read back and set again
 
@@ -229,3 +235,33 @@ next route, and the presets stay with the one you fly until you load or
 send the other. A notification says what was preset.
 
 The exact rules: [Arrival presets](rules.md#arrival-presets).
+
+## The next call
+
+10 seconds after you flip COM1 to one of the field's frequencies, whom
+you call next goes on COM1's standby, so that you only flip-flop from
+one to the next:
+
+- departing: Delivery, Apron, Ground, Tower, then the FIS of a VFR route
+  or the Departure radar of an IFR one;
+- arriving, from where the [arrival presets](#arrival-presets) come:
+  Approach, Tower, Ground, Apron, or the alternate's once you divert.
+
+One the field doesn't have is left out, e.g. Delivery is followed by the
+Tower where there is no Ground, and so is one on the same frequency. In
+the circuit, the Tower is the last. A field without a Tower has its own
+station, e.g. a CTAF, and departing the FIS after it.
+
+The active frequency is never touched. The 10 seconds let you flip back
+to the former one, which a flip leaves on standby, while nobody answers;
+flip back and it stays. A standby you or an ATC program tuned, or you
+tapped on the page **Flight**, stays too, also once you flipped to it and
+back. Each comes once a flight, so one you changed doesn't come back. A notification says what was set, or
+that the aircraft didn't take it, then tune it yourself.
+
+The frequencies are those of MSFS's airport data, a FIS openAIP's where
+MSFS has none. Those on VATSIM or IVAO can differ: tune what the
+controller says, or turn **Next frequency on standby** off on the EFB
+app's page **Cockpit**.
+
+The exact rules: [The next call](rules.md#the-next-call).

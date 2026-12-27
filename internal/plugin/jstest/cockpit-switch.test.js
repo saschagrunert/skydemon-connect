@@ -137,6 +137,32 @@ test("cockpit set-up's switch of the fuel and payload: a tap turns them off alon
   );
 });
 
+test("switch of the next frequency on standby: a tap turns it off alone, as each answer has it, on by one of an older SkyDemonConnect", async () => {
+  const net = {};
+  const s = sender(net);
+  let asked = "";
+  net.fetch = (url) => {
+    asked = url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N");
+    return Promise.resolve(
+      response(
+        200,
+        '{"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":false}\n',
+      ),
+    );
+  };
+  await s.toggleNext();
+  assert.equal(asked, "http://127.0.0.1:49080/cockpit-setup?next=0&nonce=N");
+  assert.equal(s.nextSwitch.on.get(), false);
+  assert.equal(s.setup.next.on, false);
+  assert.equal(s.setup.on, true);
+  assert.equal(s.setup.loadsOn, true);
+  // An older one takes no such switch.
+  net.fetch = () => Promise.resolve(response(400, "on must be 1 or 0\n"));
+  await s.toggleNext();
+  assert.equal(s.nextSwitch.on.get(), false);
+  assert.match(s.nextSwitch.status.get(), /^Not changed \(/);
+});
+
 test("cockpit set-up's switch: what failed is said, and it stays as it was", async () => {
   const net = {};
   const s = sender(net);

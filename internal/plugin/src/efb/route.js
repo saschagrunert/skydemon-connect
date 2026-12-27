@@ -5,6 +5,7 @@
   const ANSWER_FIELDS = [
     "cockpitSetup",
     "cockpitLoads",
+    "cockpitNext",
     "cockpitSetupDone",
     "cockpitSetupRun",
     "cockpitSetupPlan",

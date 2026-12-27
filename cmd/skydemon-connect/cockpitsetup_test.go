@@ -247,6 +247,31 @@ func TestCockpitLoadsKeptApart(t *testing.T) {
 	}
 }
 
+// The next frequency on standby is kept alike, apart from both.
+func TestCockpitNextKeptApart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	l, out := testutil.Logger()
+
+	next := newCockpitNext(dir, l)
+	if !next.On() {
+		t.Error("not on by default")
+	}
+
+	changed, err := next.SetOn(false)
+	if err != nil || !changed || newCockpitNext(dir, l).On() ||
+		!newCockpitSetup(dir, l).On() || !newCockpitLoads(dir, l).On() {
+		t.Errorf("turned off: changed %v, %v", changed, err)
+	}
+
+	b, err := os.ReadFile(filepath.Join(dir, cockpitNextFile))
+	if err != nil || string(b) != "off\n" ||
+		!strings.Contains(out.String(), "saved the next frequency on standby off") {
+		t.Errorf("file %q, %v, logged %q", b, err, out.String())
+	}
+}
+
 // Without a folder, or where the file can't be written, it isn't saved,
 // and stays as it was; the error names no full path, and the log says
 // why.

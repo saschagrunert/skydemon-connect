@@ -234,6 +234,7 @@
       }
       this.airportAgain(route, answer.reason, flight);
       this.setUpWanted(answer, flight);
+      this.setNextCall(route, answer.reason, flight);
       return POLL_MS;
     }
 
@@ -308,9 +309,10 @@
      * see dropSetup.
      * @param {ReturnType<typeof routeOf>} answer
      */
-    followSetup({ route, reason, setup, loads }) {
+    followSetup({ route, reason, setup, loads, next }) {
       this.setup.on = setup;
       this.setup.loadsOn = loads;
+      this.setup.next.on = next;
       this.setup.refreshWaiting(route);
       if (!route || route.id === this.lastId) {
         this.setup.keep(route, reason);
@@ -635,18 +637,53 @@
      * @param {number} flight
      */
     presetArrival(route, flight) {
-      const failed = this.failedSave;
-      if (
-        this.flight !== flight ||
-        this.liftPending ||
-        this.elsewhere === route.id ||
-        (failed && failed.loadFailed && failed.id === route.id)
-      ) {
+      if (this.elsewhere === route.id || this.leavesSetup(route, flight)) {
         return;
       }
       this.sayArrival(
         this.setup.arrive(
           route,
+          this.blocks,
+          () => this.flight === flight && inFlight(),
+        ),
+      );
+    }
+
+    /**
+     * Whether what the set-up does in the flight of that number, but at its
+     * start, isn't this plugin's now, see presetArrival.
+     * @param {ServerRoute | null} route
+     * @param {number} flight
+     */
+    leavesSetup(route, flight) {
+      const failed = this.failedSave;
+      return (
+        this.flight !== flight ||
+        this.liftPending ||
+        (!!route && !!failed && failed.loadFailed && failed.id === route.id)
+      );
+    }
+
+    /**
+     * Puts the frequency called next on COM1's standby, see NextCall.tick,
+     * and says so, by route, the newest, where it counts, else without one:
+     * not while the answer, by its reason, tells of none yet, nor with
+     * SkyDemon routes off, see noneKind. As presetArrival, never both this
+     * plugin and the EFB app. Not waited for.
+     * @param {ServerRoute | null} route
+     * @param {string} reason
+     * @param {number} flight
+     */
+    setNextCall(route, reason, flight) {
+      if (
+        this.leavesSetup(route, flight) ||
+        (!route && noneKind(reason) !== "none")
+      ) {
+        return;
+      }
+      this.sayNextCall(
+        this.setup.next.tick(
+          route && this.elsewhere !== route.id ? route : null,
           this.blocks,
           () => this.flight === flight && inFlight(),
         ),

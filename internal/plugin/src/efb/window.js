@@ -29,7 +29,11 @@
     "setupOf",
   ]);
   // The cockpit set-up's switches.
-  const WINDOW_SWITCHES = /** @type {const} */ (["loadsSwitch", "setupSwitch"]);
+  const WINDOW_SWITCHES = /** @type {const} */ ([
+    "loadsSwitch",
+    "nextSwitch",
+    "setupSwitch",
+  ]);
 
   // After an answer, the page isn't handed over again for WINDOW_REST_MS, a
   // little more than SkyDemonConnect asks for, see efbwindow's handEvery.
@@ -133,6 +137,10 @@
     [
       "toggleLoads",
       { tap: (s) => s.toggleLoads(), seen: (s) => s.loadsSwitch.on.get() },
+    ],
+    [
+      "toggleNext",
+      { tap: (s) => s.toggleNext(), seen: (s) => s.nextSwitch.on.get() },
     ],
     [
       "toggleSetup",

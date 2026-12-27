@@ -282,6 +282,9 @@ type Config struct {
 	// SetupLoads keeps alike whether the cockpit set-up loads the fuel and
 	// payload.
 	SetupLoads Setup
+	// SetupNext keeps alike whether the next frequency goes on COM1's
+	// standby.
+	SetupNext Setup
 	// Weather takes the sim's METARs the EFB app's POST to WeatherPath
 	// hands over, for GDL90, while it wants them, which each answer tells
 	// it, see route.Route.GDL90Weather, also while SkyDemon routes are
@@ -692,8 +695,8 @@ func (s *Server) notFound(w http.ResponseWriter, reason string, told *route.Told
 func (s *Server) told(query url.Values, plugin bool) route.Told {
 	setup := s.setupState()
 	told := route.Told{
-		CockpitSetup: setup.On, CockpitLoads: setup.Loads, SimFlight: s.simFlight(),
-		GDL90Weather: s.weatherSet(), Version: s.cfg.Version,
+		CockpitSetup: setup.On, CockpitLoads: setup.Loads, CockpitNext: setup.Next,
+		SimFlight: s.simFlight(), GDL90Weather: s.weatherSet(), Version: s.cfg.Version,
 	}
 
 	if plugin {

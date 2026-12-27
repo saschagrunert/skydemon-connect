@@ -1252,6 +1252,21 @@
     }
 
     /**
+     * Tells what the app's own next frequency on COM1's standby, trying,
+     * came to, if anything, in the flight it was for, see NextCall.tick, as
+     * an EFB notification, a warning where the aircraft didn't take it.
+     * @param {Promise<ArrivalTold | null>} trying
+     */
+    sayNextCall(trying) {
+      const flight = this.flight;
+      return trying.then((told) => {
+        if (told && this.flight === flight) {
+          this.notify(told.line, told.ok ? "info" : "warning");
+        }
+      });
+    }
+
+    /**
      * Tells, as an EFB notification, the line of the arrival presets in
      * text, what a route plugin's set-up did or does as SkyDemonConnect
      * hands it on, see CockpitSetup.arrive, of the avionics named
@@ -1378,6 +1393,11 @@
     /** Turns the fuel and payload in the cockpit set-up on or off alike. */
     toggleLoads() {
       return this.loadsSwitch.toggle();
+    }
+
+    /** Turns the next frequency on COM1's standby on or off alike. */
+    toggleNext() {
+      return this.nextSwitch.toggle();
     }
 
     /**

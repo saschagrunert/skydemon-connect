@@ -307,6 +307,15 @@ With the EFB app's words in brackets, where they differ.
   Flip-flop when it is time and set the QNH; set one not taken yourself.
   [Why](rules.md#arrival-presets)
 
+- `Next call: STBY TWR 118.300` (EFB:
+  `Next call: COM1 standby Tower 118.300`), or
+  `Next call: TWR 118.300; not taken: COM1 STBY` (EFB:
+  `Next call: COM1 standby Tower 118.300 not taken by this aircraft`)
+
+  Flip-flop when it is time; tune one not taken yourself. To have none
+  set, turn off **Next frequency on standby** on the EFB app's page
+  **Cockpit**. [Why](rules.md#the-next-call)
+
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
 
   Do so, the tick in its **Settings…**. If you can't find the exe, see

@@ -1,25 +1,47 @@
   // ---- The cockpit set-up's switch ---------------------------------------
 
   /**
-   * A switch of the cockpit set-up on the app's page, of the set-up or,
-   * with loads, of the fuel and payload in it, which SkyDemonConnect keeps
-   * across flights, for the route plugin too, see CockpitSetup: on as its
-   * answers tell it, see takeIn, until a tap turns it over with a POST to
-   * SETUP_URL, see toggle. status says what failed, "" while nothing did;
-   * changed is called with the switch as SkyDemonConnect then has it.
+   * The switches of the cockpit set-up, by name: param, SETUP_URL's; what,
+   * as the log says it; isOn, the switch in its answer.
+   * @type {Record<"setup" | "loads" | "next", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
+   */
+  const COCKPIT_SWITCHES = {
+    setup: {
+      param: SETUP_PARAM,
+      what: "cockpit set-up",
+      isOn: (done) => done.cockpitSetup,
+    },
+    loads: {
+      param: SETUP_LOADS_PARAM,
+      what: "fuel and payload in the cockpit set-up",
+      isOn: (done) => done.cockpitLoads,
+    },
+    next: {
+      param: SETUP_NEXT_PARAM,
+      what: "next frequency on standby",
+      isOn: (done) => done.cockpitNext,
+    },
+  };
+
+  /**
+   * A switch of the cockpit set-up on the app's page, of the set-up, of the
+   * fuel and payload in it or of the next frequency on COM1's standby, see
+   * COCKPIT_SWITCHES, which SkyDemonConnect keeps across flights, for the
+   * route plugin too, see CockpitSetup: on as its answers tell it, see
+   * takeIn, until a tap turns it over with a POST to SETUP_URL, see toggle.
+   * status says what failed, "" while nothing did; changed is called with
+   * the switch as SkyDemonConnect then has it.
    */
   class CockpitSwitch {
     /**
      * @param {(on: boolean) => void} changed
-     * @param {boolean} [loads]
+     * @param {keyof typeof COCKPIT_SWITCHES} of
      */
-    constructor(changed, loads) {
-      this.param = loads ? SETUP_LOADS_PARAM : SETUP_PARAM;
-      this.what = loads
-        ? "fuel and payload in the cockpit set-up"
-        : "cockpit set-up";
-      /** @type {(done: SetupResult) => boolean} */
-      this.isOn = (done) => (loads ? done.cockpitLoads : done.cockpitSetup);
+    constructor(changed, of) {
+      const { param, what, isOn } = COCKPIT_SWITCHES[of];
+      this.param = param;
+      this.what = what;
+      this.isOn = isOn;
       this.on = sdk.Subject.create(true);
       this.status = sdk.Subject.create("");
       this.changed = changed;
@@ -108,4 +130,21 @@
         );
       }
     }
+  }
+
+  /**
+   * The switch of the page of s for of, see COCKPIT_SWITCHES, whose set-up
+   * then has it: see switchSetup, switchLoads and NextCall.
+   * @param {Sender} s
+   * @param {keyof typeof COCKPIT_SWITCHES} of
+   */
+  function cockpitSwitch(s, of) {
+    const changed = {
+      setup: (/** @type {boolean} */ on) => s.switchSetup(on),
+      loads: (/** @type {boolean} */ on) => s.switchLoads(on),
+      next: (/** @type {boolean} */ on) => {
+        s.setup.next.on = on;
+      },
+    };
+    return new CockpitSwitch(changed[of], of);
   }

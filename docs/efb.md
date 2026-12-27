@@ -200,8 +200,8 @@ EDKB-EDFE, handed to the avionics; and the values that will be set">
 alt="The page Cockpit once it is set: Route EDKB-EDFE, handed to the
 avionics at 14:32Z, with Send again; Cockpit set 14:32Z, with Set up the
 cockpit now, and the altitude, heading, QNH, radios, transponder, fuel
-and payload; the switches Cockpit set-up and With fuel and payload;
-Create SkyDemon aircraft; and SkyDemonConnect's version">
+and payload; the switches Cockpit set-up, With fuel and payload and Next
+frequency on standby; Create SkyDemon aircraft; and SkyDemonConnect's version">
 </p>
 
 The page Cockpit as the avionics start, and once the cockpit is set.

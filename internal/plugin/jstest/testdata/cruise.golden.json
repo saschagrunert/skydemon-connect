@@ -3,6 +3,7 @@
     "route": {
       "cockpitSetup": false,
       "cockpitLoads": false,
+      "cockpitNext": false,
       "id": "",
       "name": "",
       "routeNumber": 0,
@@ -88,6 +89,7 @@
     "route": {
       "cockpitSetup": false,
       "cockpitLoads": false,
+      "cockpitNext": false,
       "id": "",
       "name": "",
       "routeNumber": 0,
@@ -173,6 +175,7 @@
     "route": {
       "cockpitSetup": false,
       "cockpitLoads": false,
+      "cockpitNext": false,
       "id": "",
       "name": "",
       "routeNumber": 0,
@@ -258,6 +261,7 @@
     "route": {
       "cockpitSetup": false,
       "cockpitLoads": false,
+      "cockpitNext": false,
       "id": "",
       "name": "",
       "routeNumber": 0,
@@ -343,6 +347,7 @@
     "route": {
       "cockpitSetup": false,
       "cockpitLoads": false,
+      "cockpitNext": false,
       "id": "",
       "name": "",
       "routeNumber": 0,
@@ -423,6 +428,7 @@
     "route": {
       "cockpitSetup": false,
       "cockpitLoads": false,
+      "cockpitNext": false,
       "id": "",
       "name": "",
       "routeNumber": 0,
