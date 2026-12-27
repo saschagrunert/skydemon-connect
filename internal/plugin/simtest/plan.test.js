@@ -19,8 +19,11 @@ const TAGIL = along(EDBB, 200, 5);
 const OSPAK = along(EDBB, 190, 3);
 const RUNWAY = along(EDBB, 180, 0.3);
 const APPROACH = [
-  Object.assign({ ident: "TAGIL", hold: true }, TAGIL),
-  Object.assign({ ident: "OSPAK" }, OSPAK),
+  Object.assign(
+    { ident: "TAGIL", hold: true, limit: { altDesc: 2, ft: [3000], kt: 210 } },
+    TAGIL,
+  ),
+  Object.assign({ ident: "OSPAK", limit: { altDesc: 1, ft: [1500] } }, OSPAK),
   Object.assign({ ident: "RW36" }, RUNWAY),
 ];
 // One from the south with vectors to final, to its final approach fix 6 NM
@@ -100,7 +103,7 @@ for (const avionics of AVIONICS) {
         const log = page.said("log");
         assert.match(
           log,
-          /\| Approach \| ILS 36 \| TAGIL \| Hold: time not counted \| \d{3} \| \d+ \| \d\d:\d\dZ/,
+          /\| Approach \| ILS 36 \| TAGIL \| Hold: time not counted \| 3,000 \| 210 kt \| \d{3} \| \d+ \| \d\d:\d\dZ.*\| OSPAK \| 1,500 \| \d{3} \|/,
         );
         assert.match(
           log,
@@ -137,7 +140,7 @@ for (const avionics of AVIONICS) {
         // As flown, with the avionics' power gone too.
         assert.match(
           page.said("log"),
-          /TAGIL \| Hold: time not counted \| \d{3} \| \d+ \| \d\d:\d\dZ .*OSPAK \| \d{3} \| \d+ \| \d\d:\d\dZ .*EDBB \|.* \d\d:\d\dZ/,
+          /TAGIL \| Hold: time not counted \| 3,000 \| 210 kt \| \d{3} \| \d+ \| \d\d:\d\dZ .*OSPAK \| 1,500 \| \d{3} \| \d+ \| \d\d:\d\dZ .*EDBB \|.* \d\d:\d\dZ/,
         );
       }),
   );
@@ -265,12 +268,18 @@ for (const avionics of AVIONICS) {
 // A SID to VRP01, the route's first point, by one 2 NM out, and a STAR from
 // VRP03, its last, by one 2 NM on.
 const SID = [
-  Object.assign({ ident: "KILOA" }, along(EDAA, 90, 2)),
+  Object.assign(
+    { ident: "KILOA", limit: { altDesc: 3, ft: [5000], kt: 250 } },
+    along(EDAA, 90, 2),
+  ),
   { ident: "VRP01" },
 ];
 const STAR = [
   { ident: "VRP03" },
-  Object.assign({ ident: "LIMAB" }, along(EDAA, 90, 12)),
+  Object.assign(
+    { ident: "LIMAB", limit: { altDesc: 4, ft: [4000, 3000] } },
+    along(EDAA, 90, 12),
+  ),
 ];
 const SIMBRIEF = {
   sid: "COLAX1A",
@@ -321,13 +330,17 @@ for (const avionics of ["G1000", "G3000"]) {
           sid +
             " | Avionics: the same | " +
             star +
-            " | Avionics: STAR | VOLA3B | via VOLAR | · | runway 27",
+            " | Avionics: | STAR | VOLA3B | via VOLAR | · | runway 27",
         );
         const log = page.said("log");
         assert.match(
           log,
-          /EDAA .*\| SID \| COLA1A \| to COLAX \| · \| runway 09 \| KILOA \|.*\| VRP01 \|.*\| VRP02 \|.*\| STAR \| VOLA3B \| via VOLAR \| · \| runway 27 \| VRP03 \|.*\| LIMAB \|.*\| EDBB \|/,
+          /EDAA .*\| SID \| COLA1A \| to COLAX \| · \| runway 09 \| KILOA \| 5,000 \| 250 kt \|.*\| VRP01 \| 3,000 \|.*\| VRP02 \|.*\| STAR \| VOLA3B \| via VOLAR \| · \| runway 27 \| VRP03 \|.*\| LIMAB \| 4,000 \| 3,000 \|.*\| EDBB \|/,
         );
+        // The pilot's own altitude there.
+        unit.constrain("LIMAB", 3500);
+        await world.run(HEARD_S);
+        assert.match(page.said("log"), /\| LIMAB \| 3,500 \| \d{3} \|/);
 
         await pilot.depart(EDBB);
         await pilot.flyTo(along(EDAA, 90, 3));

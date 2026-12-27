@@ -951,7 +951,10 @@
       IMPORTED.id +
       "~1~~~0~.TESTU_50.7600_7.0900~.TESTA_50.7300_7.2000~1-3" +
       "~.TESTO_50.0000_8.7000~.TESTE_49.9700_8.8000~4",
-    procedures: IMPORTED.id + "~1_2_TESTA1N_TESTA_29~6_7_TESTO3B_TESTO_26",
+    procedures:
+      IMPORTED.id +
+      "~1_2_TESTA1N_TESTA_29~6_7_TESTO3B_TESTO_26" +
+      "~1o100_2b300-200ku210_6b400-300ku250_7a250",
   };
 
   // A file of several routes with names as long as they get, and MSFS's
@@ -1341,7 +1344,7 @@
             ROUTE.id +
             "~3~~4_RNAV GPS 08 LPV~0-3~.TAGIL_49.9300_8.3600_h~.OSPAK_49.9450_8.5000" +
             "~4_49.9600_8.6300",
-          procedures: "",
+          procedures: ROUTE.id + "~~~4o300ku210_5o200",
           at: Date.now(),
         };
         await flying(app);

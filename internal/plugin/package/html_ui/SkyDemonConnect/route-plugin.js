@@ -4572,9 +4572,10 @@
   const PLAN_TEXT_MAX = 3072;
   // An approach's name is cut after this.
   const APPROACH_NAME_MAX = 40;
-  // As PLAN_TEXT_MAX, of the SID and the STAR, routeserver's MaxProcedures,
-  // and what their names are cut after: a chart's have 7 at most.
-  const PROCEDURES_TEXT_MAX = 256;
+  // As PLAN_TEXT_MAX, of the SID, the STAR and the limits, routeserver's
+  // MaxProcedures, some 60 limits, and what their names are cut after: a
+  // chart's have 7 at most.
+  const PROCEDURES_TEXT_MAX = 640;
   const PROCEDURE_NAME_MAX = 12;
   // A fix a chart shows, as SimBrief's plans have them, see charted in
   // ofp.go: not a runway's, nor one made up of a radial and a distance.
@@ -4585,6 +4586,21 @@
   // A point whose position isn't known in this many reads in a row: the
   // pilot log is SkyDemon's until it is.
   const NOWHERE_READS = 5;
+
+  // The framework's AltitudeRestrictionType and SpeedRestrictionType, whose
+  // values are the same, by what the text has for each: at, at or over, at or
+  // under, and of altitudes between two.
+  const BETWEEN = 4;
+  /** @type {Record<number, string>} */
+  const LIMIT_KINDS = { [AT]: "a", 2: "o", 3: "u", [BETWEEN]: "b" };
+  // No limit is outside of these, in ft and kt: such data are none.
+  const LIMIT_FT = [10, 60000];
+  const LIMIT_KT = [40, 400];
+  // From here on the avionics show a chart's altitudes as flight levels, see
+  // FmsUtils.displayAltitudeAsFlightLevel: its data don't tell which are.
+  const LEVELS_FT = 18000;
+  // FixTypeFlags.MAP, the missed approach point.
+  const MISSED_POINT = 4;
 
   /** The sim's kind of facility of an ICAO string, undefined for a runway. */
   function facilityTypeOf(icao) {
@@ -4607,8 +4623,9 @@
    * One point of the avionics' flight plan. index is that of the route's
    * point it is, undefined for one of the avionics' only. icao is its fix,
    * at the leg that has its position: null for one where SkyDemon has it,
-   * any of the route but a destination by its runway. mark: see HOLD.
-   * @typedef {{ index?: number, icao: string, at: any, mark: string }} PlanPoint
+   * any of the route but a destination by its runway. mark: see HOLD. limits
+   * are the legs to it of a SID, a STAR or an approach, see limitText.
+   * @typedef {{ index?: number, icao: string, at: any, mark: string, limits?: any[] }} PlanPoint
    */
 
   /**
@@ -4912,6 +4929,8 @@
             points[points.length - 1].icao === icao
           ) {
             approach = target.at = points.length - 1;
+            // The approach's own first, as the avionics have it.
+            points[approach].limits = [def, ...(points[approach].limits || [])];
           } else {
             const index = indexOf(icao);
             ours = ours || index !== undefined || icao === airport;
@@ -4931,6 +4950,7 @@
                 icao,
                 at: index === undefined ? def : null,
                 mark: "",
+                limits: type === S.Enroute ? [] : [def],
               });
               if (index !== undefined) {
                 used.add(index);
@@ -4965,6 +4985,85 @@
       sid: spans.get(S.Departure) || null,
       star: spans.get(S.Arrival) || null,
     };
+  }
+
+  /**
+   * An altitude limit as the text has it: its kind, see LIMIT_KINDS, and its
+   * altitude in tens of ft, of two the upper, "-" and the lower, or a flight
+   * level, e.g. o500, b1200-900 or aF100; "" for none, or one with anything
+   * odd in it. Rounded to 10 ft, as the data are in metres. It is a leg's, as
+   * published, or its verticalData's, which tell what is a flight level.
+   * @param {any} limit
+   */
+  function altitudeLimit({
+    altDesc,
+    altitude1,
+    altitude2,
+    displayAltitude1AsFlightLevel: level1,
+    displayAltitude2AsFlightLevel: level2,
+  }) {
+    const altitudes = [[altitude1, level1]]
+      .concat(altDesc === BETWEEN ? [[altitude2, level2]] : [])
+      .map(([metres, level]) => ({
+        ft: Math.round(metres / METERS_PER_FT / 10) * 10,
+        level,
+      }))
+      .sort((a, b) => b.ft - a.ft);
+    return LIMIT_KINDS[altDesc] &&
+      altitudes.every(({ ft }) => ft >= LIMIT_FT[0] && ft <= LIMIT_FT[1])
+      ? LIMIT_KINDS[altDesc] +
+          altitudes
+            .map(({ ft, level = ft >= LEVELS_FT }) =>
+              level && ft % 100 === 0 ? "F" + ft / 100 : ft / 10,
+            )
+            .join("-")
+      : "";
+  }
+
+  /**
+   * A speed limit as the text has it, e.g. ku250, "" as altitudeLimit's, and
+   * for a Mach number, far below any in kt.
+   */
+  function speedLimit(speedDesc, speed) {
+    const kt = Math.round(speed);
+    return speedDesc !== BETWEEN &&
+      LIMIT_KINDS[speedDesc] &&
+      kt >= LIMIT_KT[0] &&
+      kt <= LIMIT_KT[1]
+      ? "k" + LIMIT_KINDS[speedDesc] + kt
+      : "";
+  }
+
+  /**
+   * The limits at the point def, a leg of a SID, a STAR or an approach, ends
+   * at, as a chart has them, see altitudeLimit and speedLimit, "" for none:
+   * those published, unless the pilot changed them in the avionics. advanced:
+   * these are the G3000, whose verticalData is as published until then. The
+   * G1000 and the G3X Touch hold any altitude as At, of two the lower, and
+   * none of a SID, nor one before a Direct-To. Not what no chart has as a
+   * limit: the glide path's altitude at the missed approach point, and those
+   * of the points the avionics make up for a visual approach.
+   * @param {any} def
+   * @param {boolean} advanced
+   */
+  function limitText(def, advanced) {
+    const { leg } = def;
+    const held = def.verticalData || {};
+    if (leg.fixTypeFlags & MISSED_POINT || /^[SU]/.test(fixIcaoOf(leg))) {
+      return "";
+    }
+    const chart = altitudeLimit(leg);
+    const own = altitudeLimit(held);
+    const made = altitudeLimit({
+      altDesc: AT,
+      altitude1: leg.altDesc === BETWEEN ? leg.altitude2 : leg.altitude1,
+    });
+    const changed = advanced || chart === "" || own !== made;
+    return (
+      (own !== "" && changed ? own : chart) +
+      (speedLimit(held.speedDesc, held.speed) ||
+        speedLimit(leg.speedRestrictionDesc, leg.speedRestriction))
+    );
   }
 
   /** text without what parts the plugin's texts, cut after most. */
@@ -5047,7 +5146,7 @@
    * text the route plugin sends with each request, see pollUrl, and
    * SkyDemonConnect hands on, see routeserver.PlanParam. The EFB app reads
    * it, see planOf there. "" says that the pilot log is SkyDemon's. Beside it
-   * goes what SID and STAR it has, see procedures.
+   * goes what SID and STAR it has, and the limits there, see procedures.
    *
    * It is compared with the flight plan as it was right after the load, not
    * with SkyDemon's points: the avionics leave out doubled fixes, and may
@@ -5070,7 +5169,8 @@
       // procedures is the text of the SID and the STAR in it, told beside it,
       // "" without: the flight plan's own text can't have them, as an EFB app
       // from before them takes none with anything it doesn't know. See
-      // proceduresText.
+      // proceduresText, and limitsText for what follows them, which one from
+      // before that leaves unread.
       this.told = "";
       this.procedures = "";
       this.nowhere = 0;
@@ -5197,7 +5297,6 @@
         points.push(text);
       }
       this.nowhere = 0;
-      this.procedures = procedures;
       const text = [
         this.loaded.route.id,
         read.to,
@@ -5216,7 +5315,44 @@
           ),
         )
         .join("~");
-      return text.length <= PLAN_TEXT_MAX ? text : "";
+      const fits = text.length <= PLAN_TEXT_MAX;
+      this.procedures = fits
+        ? this.limitsText(fms, read, procedures)
+        : procedures;
+      return fits ? text : "";
+    }
+
+    /**
+     * procedures, proceduresText's, with the limits of read's points, see
+     * limitText, each after its point's number, e.g.
+     * 9f2c~~~3b1200-900ku250_4o500. Without them all should they be too long
+     * or not be read: a point without one alone would read as free of any.
+     */
+    limitsText(fms, read, procedures) {
+      try {
+        const { isAdvancedVnav } = /** @type {{ isAdvancedVnav?: boolean }} */ (
+          fms
+        );
+        const limits = read.points
+          .map((p, i) => {
+            const limit = (p.limits || [])
+              .map((def) => limitText(def, isAdvancedVnav === true))
+              .find((text) => text !== "");
+            return limit ? i + limit : "";
+          })
+          .filter((text) => text !== "")
+          .join("_");
+        const text =
+          (procedures || (this.loaded && this.loaded.route.id) + "~~") +
+          "~" +
+          limits;
+        return limits !== "" && text.length <= PROCEDURES_TEXT_MAX
+          ? text
+          : procedures;
+      } catch (e) {
+        this.fails(e);
+        return procedures;
+      }
     }
 
     /**
@@ -18392,8 +18528,8 @@
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log. plan is what the avionics fly where that is no longer the
-     * route as loaded, and procedures the SID and the STAR in it, for the
-     * EFB app's pilot log and its page Plan, see AvionicsPlan.
+     * route as loaded, and procedures the SID, the STAR and the limits in
+     * it, for the EFB app's pilot log and its page Plan, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {

@@ -983,8 +983,8 @@
      * the departure's frequencies in the sim, see CockpitSetup.freqs, and
      * notes, what it logged of how it set the cockpit, see setupNote, for
      * the log. plan is what the avionics fly where that is no longer the
-     * route as loaded, and procedures the SID and the STAR in it, for the
-     * EFB app's pilot log and its page Plan, see AvionicsPlan.
+     * route as loaded, and procedures the SID, the STAR and the limits in
+     * it, for the EFB app's pilot log and its page Plan, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {

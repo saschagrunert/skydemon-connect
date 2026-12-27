@@ -5,9 +5,10 @@
    * one too, with left, the fuel SkyDemon planned to be left at each point,
    * null for none, marks, each point's mark, see MARK_TEXTS, "" without,
    * approach, where the approach begins, null without one, loaded, the SID
-   * and the STAR, see LoadedProcedure, and planned, the totals of the route,
+   * and the STAR, see LoadedProcedure, limits, those of their points and of
+   * the approach's by their numbers, and planned, the totals of the route,
    * null where the points are still the route's.
-   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, loaded?: LoadedProcedure[], planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, loaded?: LoadedProcedure[], limits?: Limit[], planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
    */
 
   /**
@@ -166,8 +167,8 @@
       // log is the pilot log by the avionics' flight plan, null while that
       // is the route as loaded, see PlanLog; planTold what the route plugin
       // told of it last, and when it was last heard, and procedures its SID
-      // and STAR, as text, see proceduresOf, "" for neither: for the page Plan
-      // too, which shows them beside those SimBrief planned.
+      // and STAR, with the limits, as text, see proceduresOf, "" for none: for
+      // the page Plan too, which shows the two beside those SimBrief planned.
       /** @type {Subject<RouteDetails | null>} */
       this.log = emptySubject();
       this.planLog = new PlanLog();

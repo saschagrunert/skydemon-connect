@@ -611,6 +611,72 @@
     return flightLevel ? levelText(feet, true) : thousands(Math.round(feet));
   }
 
+  /** What limit says in words, its altitude and its speed, those it has. */
+  function limitWords(/** @type {Limit} */ limit) {
+    const { over, under, speed } = limit;
+    const words = [];
+    const text = (/** @type {LimitLevel} */ { ft, flightLevel }) =>
+      levelText(ft, flightLevel);
+    if (over && under) {
+      words.push(
+        isAt(limit)
+          ? "At " + text(over)
+          : "Between " + text(over) + " and " + text(under),
+      );
+    } else if (over || under) {
+      words.push(
+        (over ? "At or above " : "At or below ") +
+          text(/** @type {LimitLevel} */ (over || under)),
+      );
+    }
+    if (speed) {
+      const kt = speed.kt + " kt";
+      words.push(
+        speed.kind === "u"
+          ? kt + " or less"
+          : speed.kind === "o"
+            ? kt + " or more"
+            : "at " + kt,
+      );
+    }
+    return words;
+  }
+
+  /** Whether limit is at one altitude, not above it nor below. */
+  function isAt(/** @type {Limit} */ { over, under }) {
+    return !!over && !!under && over.ft === under.ft;
+  }
+
+  /**
+   * The cell of limit in the log's column of altitudes, as a chart has it: a
+   * line below an altitude not to be below, one above one not to be above,
+   * both for one to be at, and of two the upper first; below them the speed,
+   * to be at most unless it says min, or at, as only limitWords tells.
+   */
+  function limitCell(/** @type {Limit} */ limit) {
+    const { over, under, speed } = limit;
+    const line = (/** @type {LimitLevel | null} */ level, cls) =>
+      level
+        ? '<div class="sdc-limit"><span class="' +
+          cls +
+          '">' +
+          altText(level.ft, level.flightLevel) +
+          "</span></div>"
+        : "";
+    return (
+      '<td class="sdc-limits" aria-label="' +
+      limitWords(limit).join(", ") +
+      '">' +
+      (isAt(limit)
+        ? line(over, "sdc-ceiling sdc-floor")
+        : line(under, "sdc-ceiling") + line(over, "sdc-floor")) +
+      (speed
+        ? below((speed.kind === "o" ? "min " : "") + speed.kt + NBSP + "kt")
+        : "") +
+      "</td>"
+    );
+  }
+
   /**
    * A word after a fuel amount of the log, e.g. est, small: with a wide
    * one, e.g. 1,234.5, both fit the column.
@@ -725,6 +791,15 @@
   // passed.
   const POINT_ATTR = "data-point";
   const PASSED_ATTR = "data-passed";
+  // The classes of the rows of each part of the flight, see partsOf, which
+  // give them its colour.
+  /** @type {Record<string, string>} */
+  const PART_CLASSES = {
+    "": "",
+    sid: "sdc-sid",
+    star: "sdc-star",
+    approach: "sdc-approach",
+  };
 
   /**
    * How many points, from the start on, the pilot log of live shows as one
@@ -823,17 +898,19 @@
       i === open || (called !== null && called.open && i === called.at);
     const last = Math.max(legs.length, called ? called.at : 0);
     const fis = fisParts(live && live.fis);
+    const parts = partsOf(d);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
       }
-      const cls = isBehind(i)
-        ? ahead
-          ? "sdc-passed"
-          : ""
-        : flying && i === live.legIndex
-          ? "sdc-active"
-          : "";
+      const cls = [
+        PART_CLASSES[parts[i]],
+        isBehind(i)
+          ? ahead && "sdc-passed"
+          : flying && i === live.legIndex && "sdc-active",
+      ]
+        .filter(Boolean)
+        .join(" ");
       return (
         '<tr class="sdc-leg' +
         (cls ? " " + cls : "") +
@@ -882,26 +959,16 @@
         over = cell(after !== null ? "+" + timeText(after) : "", "");
       }
       const mark = (d.marks || [])[i] || "";
+      const limit = (d.limits || [])[i];
+      const planned =
+        leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
-      // Also with its first points folded, but not with all.
-      for (const p of d.loaded || []) {
-        if (i === p.at && (unfolded || p.end >= passed)) {
-          rows += procedureRow(
-            procedureParts(p.kind, p.name, loadedWay(p), p.runway),
-          );
-        }
-      }
-      if (d.approach && i === d.approach.at) {
-        rows += procedureRow([namedHtml("Approach", d.approach.name)]);
-      }
+      rows += procedureRows(d, i, unfolded ? 0 : passed);
       rows += row(
         i,
-        pointCell(leg.to, leg.toName, leg.toInfo, mark) +
-          cell(
-            leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "",
-            "",
-          ) +
+        pointCell(leg.to, leg.toName, leg.toInfo, mark, limit, !!planned) +
+          (limit && !planned ? limitCell(limit) : cell(planned, "")) +
           cell(
             vectored
               ? ""
@@ -990,12 +1057,40 @@
   }
 
   /**
-   * The row of the pilot log above the points of a SID, a STAR or an
-   * approach, by its parts, see listHtml.
+   * The rows of the pilot log above point i of d's route: of a SID, a STAR and
+   * an approach that begin there, the first two unless all of their points are
+   * among the first passed, folded.
+   * @param {RouteDetails} d
+   * @param {number} i
+   * @param {number} passed
    */
-  function procedureRow(parts) {
+  function procedureRows({ loaded, approach }, i, passed) {
+    const rows = (loaded || [])
+      .filter((p) => i === p.at && p.end >= passed)
+      .map((p) =>
+        procedureRow(
+          p.kind.toLowerCase(),
+          procedureParts(p.kind, p.name, loadedWay(p), p.runway),
+        ),
+      );
+    if (approach && i === approach.at) {
+      rows.push(
+        procedureRow("approach", [namedHtml("Approach", approach.name)]),
+      );
+    }
+    return rows.join("");
+  }
+
+  /**
+   * The row of the pilot log above the points of part, a SID, a STAR or an
+   * approach, see partsOf, by its parts, see listHtml.
+   */
+  function procedureRow(part, parts) {
     return (
-      '<tr class="sdc-approach"><td colspan="6">' +
+      '<tr class="sdc-gap"><td colspan="6"></td></tr>' +
+      '<tr class="sdc-procedure ' +
+      PART_CLASSES[part] +
+      '"><td colspan="6">' +
       listHtml(parts) +
       "</td></tr>"
     );
@@ -1007,7 +1102,9 @@
    */
   function namedHtml(kind, name) {
     return (
+      '<span class="sdc-kind">' +
       kind +
+      "</span>" +
       (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "")
     );
   }
@@ -1097,10 +1194,18 @@
    * The cell of a point in the pilot log, as HTML: its name, and below it
    * full, its name in full, see fullName, unless it is name, and of a VOR
    * or NDB, by info, see facilityInfo, its frequency; then what its mark by
-   * the avionics' flight plan says, see MARK_TEXTS.
+   * the avionics' flight plan says, see MARK_TEXTS. limit is that there: in
+   * words before them all where the column of altitudes has the one planned,
+   * else in that column, below which they don't run on then.
+   * @param {string} name
+   * @param {string} full
+   * @param {string} info
+   * @param {string} [mark]
+   * @param {Limit} [limit]
+   * @param {boolean} [planned]
    */
-  function pointCell(name, full, info, mark = "") {
-    const parts = [];
+  function pointCell(name, full, info, mark = "", limit, planned = false) {
+    const parts = limit && planned ? limitWords(limit) : [];
     // Not the ident again, e.g. of the sim's waypoint OBOLA.
     if (full && !sameName(full, name)) {
       parts.push(nameHtml(full));
@@ -1112,7 +1217,9 @@
       parts.push(MARK_TEXTS[mark]);
     }
     return (
-      '<td class="sdc-to">' +
+      '<td class="sdc-to' +
+      (limit && !planned ? " sdc-beside" : "") +
+      '">' +
       nameHtml(name) +
       (parts.length > 0 ? below(listHtml(parts)) : "") +
       "</td>"
@@ -1199,11 +1306,12 @@
 
   /**
    * What else the pilot log knows of point i of d's route and the leg to
-   * it, as HTML, below its row: the leg's true airspeed, its time and
-   * fuel in still air, the point's position, of one without a facility,
-   * else its elevation and its frequencies, see facilityInfo, those to
-   * tap in a row of their own, with what the last tap did, tuned, see
-   * freqsHtml, and behind them those of more, e.g. the FIS.
+   * it, as HTML, below its row: its limit in words, see limitWords, the
+   * leg's true airspeed, its time and fuel in still air, the point's
+   * position, of one without a facility, else its elevation and its
+   * frequencies, see facilityInfo, those to tap in a row of their own, with
+   * what the last tap did, tuned, see freqsHtml, and behind them those of
+   * more, e.g. the FIS.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {Tuned | null} [tuned]
@@ -1211,7 +1319,9 @@
    */
   function pointMoreHtml(d, i, tuned, more) {
     const leg = i > 0 ? d.legs.legs[i - 1] : null;
-    const parts = [];
+    // Where a planned altitude has its column, the row says it already.
+    const limit = leg && !(leg.levelFt > 0) && (d.limits || [])[i];
+    const parts = limit ? limitWords(limit) : [];
     if (leg && leg.kt > 0) {
       parts.push("TAS " + Math.round(leg.kt) + " kt");
     }

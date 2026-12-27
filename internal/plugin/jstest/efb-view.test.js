@@ -498,7 +498,8 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
   // runway too, and without both nothing. No line breaks between its points.
   const line = (...parts) =>
     '<div class="sdc-alternate">' + sdcList(...parts) + "</div>";
-  const bold = (text) => '<span class="sdc-name">' + text + "</span>";
+  const named = (kind, name) =>
+    `<span class="sdc-kind">${kind}</span> <span class="sdc-name">${name}</span>`;
   for (const [procedures, ...want] of [
     [
       {
@@ -512,41 +513,41 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
         arrivalRunway: "08L",
       },
       line(
-        "SID " + bold("ABCDE3N") + " via\u00a0FGHIJ\u00a0to\u00a0ABCDE",
+        named("SID", "ABCDE3N") + " via\u00a0FGHIJ\u00a0to\u00a0ABCDE",
         "runway 26R",
       ),
       line(
-        "STAR " + bold("UVWXY2B") + " via\u00a0UVWXY\u00a0to\u00a0KLMNO",
+        named("STAR", "UVWXY2B") + " via\u00a0UVWXY\u00a0to\u00a0KLMNO",
         "runway 08L",
       ),
     ],
     // Of a plan an earlier version imported.
     [
       { sid: "ABCDE3N", runway: "26R", star: "UVWXY2B", via: "UVWXY" },
-      line("SID " + bold("ABCDE3N"), "runway 26R"),
-      line("STAR " + bold("UVWXY2B") + " via\u00a0UVWXY"),
+      line(named("SID", "ABCDE3N"), "runway 26R"),
+      line(named("STAR", "UVWXY2B") + " via\u00a0UVWXY"),
     ],
     // Where it starts isn't clear.
     [
       { sid: "ABCDE3N", sidTo: "<T>" },
-      line("SID " + bold("ABCDE3N") + " to\u00a0&lt;T&gt;"),
+      line(named("SID", "ABCDE3N") + " to\u00a0&lt;T&gt;"),
     ],
     [
       { sid: "<S>", runway: "<R>", arrivalRunway: "08L" },
-      line("SID " + bold("&lt;S&gt;"), "runway &lt;R&gt;"),
+      line(named("SID", "&lt;S&gt;"), "runway &lt;R&gt;"),
       line("Arrival runway 08L"),
     ],
     [
       { runway: "<D>", star: "<S>", via: "<V>", arrivalRunway: "<R>" },
       line("Departure runway &lt;D&gt;"),
       line(
-        "STAR " + bold("&lt;S&gt;") + " via\u00a0&lt;V&gt;",
+        named("STAR", "&lt;S&gt;") + " via\u00a0&lt;V&gt;",
         "runway &lt;R&gt;",
       ),
     ],
-    [{ sid: "ABCDE3N" }, line("SID " + bold("ABCDE3N"))],
-    [{ star: "UVWXY2B" }, line("STAR " + bold("UVWXY2B"))],
-    [{ sid: "ABCDE3N", via: "UVWXY" }, line("SID " + bold("ABCDE3N"))],
+    [{ sid: "ABCDE3N" }, line(named("SID", "ABCDE3N"))],
+    [{ star: "UVWXY2B" }, line(named("STAR", "UVWXY2B"))],
+    [{ sid: "ABCDE3N", via: "UVWXY" }, line(named("SID", "ABCDE3N"))],
     [{ runway: "26R", via: "UVWXY", arrivalRunway: "08L" }],
     [{}],
   ]) {
@@ -625,7 +626,7 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
         alternate: { code: "AD03", lat: 0, lon: 2, levelFt: 0 },
       }),
     ),
-    /STAR .*UVWXY2B.*Alternate AD03/,
+    />STAR<.*UVWXY2B.*Alternate AD03/,
   );
   // That it was saved over a SimBrief plan by the route, above its figures.
   assert.equal(

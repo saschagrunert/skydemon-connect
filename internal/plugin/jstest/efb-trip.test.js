@@ -917,6 +917,138 @@ test("tripOf: without figures of the climb and the descent what is flown of a st
   assert.deepEqual(plain(lines), ["#5b6474", "#8b95a6", "#3aa0e0"]);
 });
 
+// The colours of a SID, enroute, of a STAR and of an approach.
+const [ROSE, SKY, OLIVE, ORANGE] = ["#ec8fa4", "#3aa0e0", "#b1c94e", "#e8833a"];
+
+/** A procedure loaded in the avionics, see LoadedProcedure. */
+const span = (kind, at, end) => ({ kind, at, end, name: "" });
+
+/** The lines ahead of trip, each its colour, its start and its end, in px. */
+const aheadOf = (trip) =>
+  Array.from(trip.marks)
+    .filter(({ at }) => at.d && at.fill === "none" && at["stroke-width"] === 5)
+    .map(({ at }) => {
+      const xs = at.d.split(/[ML]/).filter(Boolean);
+      return [at.stroke, parseFloat(xs[0]), parseFloat(xs[xs.length - 1])];
+    });
+
+test("tripOf: the line ahead is in the colour of each part of the flight, all of it sky without any", () => {
+  // Legs of 10 NM, their points of a SID, a STAR and an approach.
+  const route = routeOf(Array.from({ length: 6 }, () => [10, 4500]));
+  const bare = details(route, names(6));
+  const d = Object.assign({}, bare, {
+    loaded: [span("SID", 1, 1), span("STAR", 3, 4)],
+    approach: { at: 4, name: "" },
+  });
+  const room = ROOMS[2];
+  const x = (nm) => 11 + (nm / 60) * (room.w - 22);
+  const near = (runs, want) => {
+    assert.deepEqual(
+      runs.map(([colour]) => colour),
+      want.map(([colour]) => colour),
+    );
+    runs.forEach(([, from, to], i) => {
+      assert.ok(Math.abs(from - want[i][1]) <= 9, i + " from " + from);
+      assert.ok(Math.abs(to - want[i][2]) <= 9, i + " to " + to);
+    });
+    // One goes on where the last ended.
+    runs.slice(1).forEach(([, from], i) => assert.equal(from, runs[i][2]));
+  };
+  const parts = [
+    [ROSE, x(0), x(10)],
+    [SKY, x(10), x(30)],
+    [OLIVE, x(30), x(40)],
+    [ORANGE, x(40), x(60)],
+  ];
+  near(aheadOf(tripOf(d, null, room)), parts);
+  assert.deepEqual(
+    aheadOf(tripOf(bare, null, room)).map(([colour]) => colour),
+    [SKY],
+  );
+  // In flight from the aircraft on, what is flown grey.
+  for (const [nm, from] of [
+    [20, 1],
+    [35, 2],
+    [45, 3],
+  ]) {
+    const [live] = flown(route, () => 4500, { nmTo: nm }).slice(-1);
+    const trip = tripOf(d, live, room);
+    check(trip, "parts at " + nm);
+    const left = parts.slice(from);
+    left[0] = [left[0][0], x(nm), left[0][2]];
+    // The descent makes no other parts.
+    near(aheadOf(trip), left);
+    assert.deepEqual(
+      aheadOf(tripOf(bare, live, room)).map(([colour]) => colour),
+      [SKY],
+    );
+  }
+  // An approach to the runway alone, and an unmarked end.
+  const straight = Object.assign({}, bare, { approach: { at: 6, name: "" } });
+  near(aheadOf(tripOf(straight, null, room)), [
+    [SKY, x(0), x(50)],
+    [ORANGE, x(50), x(60)],
+  ]);
+});
+
+test("tripOf: the parts begin at their points also from beside the route, and where each altitude is a step", () => {
+  const legs = Array.from({ length: 6 }, () => [10, 4500]);
+  const parts = {
+    loaded: [span("SID", 1, 1), span("STAR", 3, 4)],
+    approach: { at: 4, name: "" },
+  };
+  // The end of each line, and the px of the points they end at.
+  const ends = (trip) => aheadOf(trip).map(([, , to]) => to);
+  const dots = (trip) =>
+    trip.marks.filter(({ tag }) => tag === "circle").map(({ at }) => at.cx);
+  const near = (trip, of) =>
+    ends(trip).forEach((to, i) =>
+      assert.ok(Math.abs(to - dots(trip)[of[i]]) <= 9, i + " to " + to),
+    );
+  const route = routeOf(legs);
+  const d = Object.assign(details(route, names(6)), parts);
+  // 10 NM short of the start: all of it is drawn from there.
+  const [live] = flown(route, () => 4500, { nmFrom: -12, nmTo: -10 }).slice(-1);
+  const trip = tripOf(d, live, ROOMS[2]);
+  assert.ok(dots(trip)[0] > 50, "starts at " + dots(trip)[0]);
+  assert.deepEqual(
+    aheadOf(trip).map(([colour]) => colour),
+    [ROSE, SKY, OLIVE, ORANGE],
+  );
+  near(trip, [1, 3, 4, 6]);
+  // The way down from where the counting ends is of the last.
+  const down = trip.marks.find(({ at }) => at["stroke-dasharray"]);
+  assert.equal(down.at.stroke, ORANGE);
+
+  const bare = routeOf(legs, { performance: BARE });
+  const stepped = tripOf(
+    Object.assign(details(bare, names(6)), parts),
+    flown(bare, () => 4500, { nmTo: 35 }).slice(-1)[0],
+    ROOMS[2],
+  );
+  assert.deepEqual(
+    aheadOf(stepped).map(([colour]) => colour),
+    [OLIVE, ORANGE],
+  );
+  near(stepped, [4, 6]);
+});
+
+test("tripOf: on a diversion no part has its colour", () => {
+  const route = routeOf(LEGS, { alternate: ALTERNATE });
+  const d = Object.assign(details(route, names(4)), {
+    approach: { at: 2, name: "" },
+  });
+  const said = flown(route, () => 3500, { nmTo: 66, to: ALTERNATE });
+  const live = said[said.length - 1];
+  assert.ok(live.alternate.to);
+  const trip = tripOf(d, live, ROOMS[2]);
+  assert.deepEqual(
+    aheadOf(trip).map(([colour]) => colour),
+    [SKY],
+  );
+  assert.ok(!trip.marks.some(({ at }) => at.stroke === ORANGE));
+});
+
 test("tripOf: on a diversion flown away from the alternate, the aircraft stays where that began", () => {
   const route = routeOf(LEGS, { alternate: ALTERNATE });
   const d = details(route, names(4));

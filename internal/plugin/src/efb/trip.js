@@ -65,6 +65,36 @@
     return steps;
   }
 
+  /**
+   * The part of the flight each leg of d's route is on, see partsOf, and
+   * where it ends, NM along: a SID's go to its points, a STAR's and an
+   * approach's from them, but the last goes to the runway of one without any.
+   * @param {RouteDetails} d
+   */
+  function waysOf(d) {
+    const parts = partsOf(d);
+    let nm = 0;
+    return d.legs.legs.map((leg, i) => {
+      nm += leg.nm;
+      const [from, to] = [parts[i], parts[i + 1]];
+      const last = i === d.legs.legs.length - 1;
+      return {
+        nm,
+        part:
+          to === "sid" || (last && to === "approach")
+            ? to
+            : from === "sid"
+              ? ""
+              : from,
+      };
+    });
+  }
+
+  /** The colour of the way ahead on part, see waysOf. */
+  function colourOf(/** @type {string} */ part) {
+    return part ? DRAW[part] : DRAW.sky;
+  }
+
   /** The altitude of path at nm. */
   function ftAt(/** @type {Corner[]} */ path, /** @type {number} */ nm) {
     let i = 1;
@@ -190,11 +220,12 @@
   /**
    * The trip of d from the side, as planned or, with live, as flown: the
    * altitudes over the NM, the points, and what comes next in words. On the
-   * page Flight the plan is thin and grey, and in blue is how the aircraft
-   * goes on from its altitude now, by the figures all of the page is counted
-   * by. Null without a room, a leg or an altitude, or where the aircraft
-   * isn't known to be. Without figures of the climb and the descent, each
-   * altitude is a step. was is the one shown before, whose height it keeps to.
+   * page Flight the plan is thin and grey, and in the colour of each part of
+   * the flight, see waysOf, is how the aircraft goes on from its altitude now,
+   * by the figures all of the page is counted by. Null without a room, a leg
+   * or an altitude, or where the aircraft isn't known to be. Without figures of
+   * the climb and the descent, each altitude is a step. was is the one shown
+   * before, whose height it keeps to.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {Room | null} room
@@ -244,6 +275,10 @@
       // The plan's line ends where a diversion began.
       const left = flying ? flying.left : null;
       this.end = left === null ? this.total : left;
+      this.parts =
+        left === null
+          ? waysOf(d).map(({ nm, part }) => ({ nm: before + nm, part }))
+          : [];
       this.steps = steps.map((step) =>
         Object.assign({}, step, {
           from: before + step.from,
@@ -376,10 +411,44 @@
       this.marks.push(textMark(x, y, words, anchor, size));
     }
 
+    /**
+     * line, the way ahead, in pieces of one part of the flight each, in its
+     * colour: all of it in one without a SID, a STAR and an approach.
+     * @param {number[][]} line
+     */
+    runsOf(line) {
+      const [from, to] = [line[0][0], line[line.length - 1][0]];
+      /** @type {{ from: number, to: number, colour: string }[]} */
+      const runs = [];
+      for (const { nm, part } of this.parts) {
+        const colour = colourOf(part);
+        const last = runs[runs.length - 1];
+        const at = last ? last.to : from;
+        if (nm - at < LEAST_CORNER_NM || at >= to) {
+          continue;
+        }
+        if (last && last.colour === colour) {
+          last.to = Math.min(nm, to);
+        } else {
+          runs.push({ from: at, to: Math.min(nm, to), colour });
+        }
+      }
+      return runs.length > 1
+        ? runs.map((run, i) => ({
+            colour: run.colour,
+            line: partOf(
+              /** @type {Corner[]} */ (line),
+              run.from,
+              i === runs.length - 1 ? to : run.to,
+            ),
+          }))
+        : [{ colour: runs[0] ? runs[0].colour : DRAW.sky, line }];
+    }
+
     /** The ground, the plan, and in flight how the aircraft goes on. */
     drawLines() {
       const { planned, ahead, here, end, total, flying, bottom, before } = this;
-      const { white, sky, grey } = DRAW;
+      const { white, grey } = DRAW;
       this.line(
         [
           [0, bottom],
@@ -405,14 +474,16 @@
         this.area(partOf(planned, 0, Math.min(here, end)), white, "0.06");
       }
       if (ahead) {
-        this.area(ahead, sky, "0.16");
+        const runs = this.runsOf(ahead);
+        runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
         this.way(partOf(planned, before, end), grey, 2);
-        this.way(ahead, sky, 5);
+        runs.forEach(({ line, colour }) => this.way(line, colour, 5));
       } else {
         const from = Math.max(before, here);
         if (from < end) {
-          this.area(partOf(planned, from, end), sky, "0.16");
-          this.way(partOf(planned, from, end), sky, 5);
+          const runs = this.runsOf(partOf(planned, from, end));
+          runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
+          runs.forEach(({ line, colour }) => this.way(line, colour, 5));
         }
         if (here > 0) {
           this.way(partOf(planned, 0, Math.min(here, end)), grey, 2);
@@ -426,7 +497,7 @@
           [x, this.y(line[line.length - 1][1])],
           [x, bottom],
         ],
-        sky,
+        colourOf(this.parts.length > 0 ? this.parts.slice(-1)[0].part : ""),
         2,
         { "stroke-dasharray": "4 4" },
       );
@@ -437,10 +508,22 @@
       const { here, bottom } = this;
       for (const { from, to, ft } of this.steps) {
         const now = Math.max(from, Math.min(to, here));
-        for (const [a, b, over] of /** @type {[number, number, boolean][]} */ ([
-          [from, now, true],
-          [now, to, false],
+        const ahead =
+          now < to
+            ? this.runsOf([
+                [now, ft],
+                [to, ft],
+              ])
+            : [];
+        for (const [
+          a,
+          b,
+          colour,
+        ] of /** @type {[number, number, string][]} */ ([
+          [from, now, ""],
+          ...ahead.map(({ line, colour }) => [line[0][0], line[1][0], colour]),
         ])) {
+          const over = colour === "";
           // A little apart from the next one.
           const x1 = this.x(a) + (a === from ? 3 : 0);
           const x2 = this.x(b) - (b === to ? 3 : 0);
@@ -456,11 +539,11 @@
             tag: "path",
             at: {
               d: lineOf([[x1, bottom], ...line, [x2, bottom]]) + "Z",
-              fill: over ? DRAW.white : DRAW.sky,
+              fill: over ? DRAW.white : colour,
               "fill-opacity": over ? "0.05" : "0.16",
             },
           });
-          this.line(line, over ? DRAW.grey : DRAW.sky, over ? 2 : 5);
+          this.line(line, over ? DRAW.grey : colour, over ? 2 : 5);
         }
       }
     }

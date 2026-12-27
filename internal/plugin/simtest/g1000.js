@@ -100,6 +100,10 @@ const LEG_HEADING = 22;
 const LEG_ON_COURSE = 4;
 const LEG_DIRECT = 7;
 const DIRECT_TO = 1;
+// AltitudeRestrictionType.At and Between, and metres to a foot.
+const AT = 1;
+const BETWEEN = 4;
+const FT = 0.3048;
 
 // How long after a change the avionics steer by it, one frame, in
 // milliseconds.
@@ -124,20 +128,24 @@ const FRAME_MS = 33;
  * has the next n loads into it, one unless given, fail at the route's last
  * point.
  *
- * loadApproach(name, points) is the pilot's approach at the destination, by
- * points, each { ident, lat, lon, hold, vectors }, hold for one the avionics
- * hold at, vectors for the one that vectors to final fly to, the last the
- * runway, e.g. RW36: the airport's leg goes to the end of the enroute ones
- * then, as the Garmin FMS puts it in flight, and avionicsUtils tell name as
- * its approach's. loadProcedure(kind, { name, fix, runway }, points) is the
- * pilot's SID, of the kind "departure", or STAR, "arrival", by such points,
- * its transition by the fix it ends or begins at, "" for none, to its airport's
- * data in the sim, by { heading: true } on a heading for vectors, to no point
- * of its own: the route's point it ends or begins at is its then, as the
- * Garmin FMS moves a doubled one. remove(ident) deletes a point, activate(ident) flies to
- * it, and passes(ident) has the avionics go on after it, as the aircraft
- * passed it: here they do so only as told, and, as the framework's LNAV
- * does, not from suspend(), the pilot's SUSP, until a leg is activated.
+ * loadApproach(name, points) is the pilot's approach at the destination,
+ * by points, each { ident, lat, lon, hold, vectors, limit }, hold for one
+ * the avionics hold at, vectors for the one that vectors to final fly to,
+ * limit what its chart limits the aircraft to there, { altDesc, ft, kt },
+ * by the framework's AltitudeRestrictionType, ft one altitude or two, kt
+ * at most, the last the runway, e.g. RW36: the airport's leg goes to the
+ * end of the enroute ones then, as the Garmin FMS puts it in flight, and
+ * avionicsUtils tell name as its approach's. loadProcedure(kind, { name,
+ * fix, runway }, points) is the pilot's SID, of the kind "departure", or
+ * STAR, "arrival", by such points, its transition by the fix it ends or
+ * begins at, "" for none, to its airport's data in the sim, by { heading:
+ * true } on a heading for vectors, to no point of its own: the route's
+ * point it ends or begins at is its then, as the Garmin FMS moves a
+ * doubled one. constrain(ident, ft) is the pilot's own altitude there.
+ * remove(ident) deletes a point, activate(ident) flies to it, and
+ * passes(ident) has the avionics go on after it, as the aircraft passed
+ * it: here they do so only as told, and, as the framework's LNAV does, not
+ * from suspend(), the pilot's SUSP, until a leg is activated.
  */
 function fmsOf(world, who, alone = false) {
   const S = PLAN_FRAMEWORK.FlightPlanSegmentType;
@@ -378,13 +386,41 @@ function fmsOf(world, who, alone = false) {
     flags: 0,
     calculated: { endLat: p.lat, endLon: p.lon },
   });
+  // def with limit as its leg's published restrictions, and what the Garmin
+  // FMS makes of them: of a SID's altitude, as it departs, nothing, and else At
+  // it, of two the lower, but with advanced VNAV all as published.
+  const limited = (def, limit, departs) => {
+    const { altDesc = 0, ft = [], kt = 0 } = limit || {};
+    const [altitude1 = 0, altitude2 = 0] = ft.map((v) => v * FT);
+    const speed = { speed: kt, speedDesc: kt ? 3 : 0, speedUnit: 0 };
+    const simple =
+      departs || altDesc === 0
+        ? { altDesc: 0, altitude1: 0, altitude2: 0 }
+        : {
+            altDesc: AT,
+            altitude1: altDesc === BETWEEN ? altitude2 : altitude1,
+            altitude2: 0,
+          };
+    const published = { altDesc, altitude1, altitude2 };
+    Object.assign(def.leg, published, {
+      speedRestriction: kt,
+      speedRestrictionDesc: speed.speedDesc,
+      fixTypeFlags: 0,
+    });
+    def.verticalData = Object.assign(
+      {},
+      fms.isAdvancedVnav ? published : simple,
+      speed,
+    );
+    return def;
+  };
   // Those to points, see loadApproach.
-  const legsTo = (points) =>
+  const legsTo = (points, departs = false) =>
     points.flatMap((p) =>
       [].concat(
         p.vectors ? { leg: { type: LEG_VECTORS, fixIcao: "" }, flags: 0 } : [],
         p.heading ? { leg: { type: LEG_HEADING, fixIcao: "" }, flags: 0 } : [],
-        p.ident ? calculated(LEG_TO_FIX, p) : [],
+        p.ident ? limited(calculated(LEG_TO_FIX, p), p.limit, departs) : [],
         p.hold ? calculated(LEG_HOLD, p) : [],
       ),
     );
@@ -414,7 +450,7 @@ function fmsOf(world, who, alone = false) {
           },
         ],
       });
-      const legs = legsTo(points).map((def) => {
+      const legs = legsTo(points, kind === "departure").map((def) => {
         const own = enroute.findIndex(
           (e) => identOf(e.leg.fixIcao) === identOf(def.leg.fixIcao),
         );
@@ -440,6 +476,15 @@ function fmsOf(world, who, alone = false) {
     loadApproach: (name, points) => {
       state.approach = { name, legs: legsTo(points) };
       world.note(who + " FMS", "approach loaded: " + idents().join(" "));
+    },
+    constrain: (ident, ft) => {
+      const def = route().find((d) => identOf(d.leg.fixIcao) === ident);
+      Object.assign(def.verticalData, {
+        altDesc: AT,
+        altitude1: ft * FT,
+        altitude2: 0,
+        displayAltitude1AsFlightLevel: false,
+      });
     },
     remove: (ident) => {
       const at = enroute.findIndex((def) => identOf(def.leg.fixIcao) === ident);
@@ -742,10 +787,10 @@ function installed(world, who, timers, binder, parts, globals) {
  * loads how often a route was loaded into it, inAir of them off the
  * ground, deletePlan() has the pilot delete the flight plan,
  * addWaypoint() change it, directTo(ident, course), loadApproach(name,
- * points), loadProcedure(kind, of, points), remove(ident),
- * activate(ident), suspend(), passes(ident), steered, failNext() and
- * verticalDirectTos are fmsOf's, question() and answer(choice) its
- * dialog's, see dialogOf, and totalizer() its fuel totalizer's fuel, see
+ * points), loadProcedure(kind, of, points), constrain(ident, ft),
+ * remove(ident), activate(ident), suspend(), passes(ident), steered,
+ * failNext() and verticalDirectTos are fmsOf's, question() and
+ * answer(choice) its dialog's, see dialogOf, and totalizer() its fuel totalizer's fuel, see
  * busOf. plugin is the plugin itself, for adapter.js alone.
  */
 function g1000(world) {
@@ -778,6 +823,7 @@ function g1000(world) {
     directTo: plan.directTo,
     loadApproach: plan.loadApproach,
     loadProcedure: plan.loadProcedure,
+    constrain: plan.constrain,
     remove: plan.remove,
     activate: plan.activate,
     suspend: plan.suspend,

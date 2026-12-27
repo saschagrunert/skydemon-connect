@@ -1056,6 +1056,242 @@ test("a Direct-To off the route moves the points of a SID and a STAR on", async 
   assert.equal(spans(), "");
 });
 
+const FT = 0.3048;
+const [UNUSED, AT, ABOVE, BELOW, BETWEEN] = [0, 1, 2, 3, 4];
+// What the framework calls the missed approach point.
+const MAP = 4;
+
+/** A leg's published limits: of altitudes in ft, and of kt by desc. */
+const chart = (altDesc, ft = [], kt = 0, desc = kt ? BELOW : UNUSED) => ({
+  altDesc,
+  altitude1: (ft[0] || 0) * FT,
+  altitude2: (ft[1] || 0) * FT,
+  speedRestriction: kt,
+  speedRestrictionDesc: desc,
+});
+
+/** The same as a leg's verticalData, those above 18,000 ft levels. */
+const held = (altDesc, ft = [], kt = 0, desc = kt ? BELOW : UNUSED) => ({
+  altDesc,
+  altitude1: (ft[0] || 0) * FT,
+  altitude2: (ft[1] || 0) * FT,
+  displayAltitude1AsFlightLevel: (ft[0] || 0) >= 18000,
+  displayAltitude2AsFlightLevel: (ft[1] || 0) >= 18000,
+  speed: kt,
+  speedDesc: desc,
+  speedUnit: 0,
+});
+
+/**
+ * The limit told at LIMAB of a STAR, by its leg's more and its
+ * verticalData, "" for none, with advanced VNAV as the G3000.
+ */
+async function limitTold(more, verticalData, advanced = false) {
+  const limab = leg("LIMAB", more, OSPAK);
+  Object.assign(limab, { verticalData });
+  const l = await withProcedures(Object.assign({}, NONE, ARRIVES), {
+    star: [leg("BRAVO"), limab, leg("EDBB")],
+  });
+  l.fms.isAdvancedVnav = advanced;
+  assert.match(l.text(), /^9f2c~1~~/);
+  assert.deepEqual(l.s.logged.error, []);
+  const [, , star, limits = ""] = l.plan.procedures.split("~");
+  assert.equal(star, "3_4_HELNS5_SEA_08L");
+  assert.match(limits, /^(4|$)/);
+  return limits.slice(1);
+}
+
+test("the limits at a procedure's points are told as published, whatever the avionics made of them", async () => {
+  for (const [published, want] of [
+    [chart(AT, [3000]), "a300"],
+    [chart(ABOVE, [5000], 250), "o500ku250"],
+    [chart(BELOW, [4000]), "u400"],
+    [chart(BETWEEN, [12000, 9000], 210), "b1200-900ku210"],
+    // The lower first, and of a level each.
+    [chart(BETWEEN, [9000, 12000]), "b1200-900"],
+    [chart(BETWEEN, [24000, 17000]), "bF240-1700"],
+    [chart(ABOVE, [18000]), "oF180"],
+    [chart(ABOVE, [18050]), "o1805"],
+    [chart(UNUSED, [], 160, ABOVE), "ko160"],
+    [chart(UNUSED, [3000], 180, AT), "ka180"],
+    [chart(UNUSED), ""],
+  ]) {
+    const { altDesc, altitude1, altitude2 } = published;
+    const kt = [published.speedRestriction, published.speedRestrictionDesc];
+    // As the G1000 holds them, a STAR's and a SID's, the G3000, and none.
+    const lower = (altDesc === BETWEEN ? altitude2 : altitude1) / FT;
+    for (const [data, advanced] of [
+      [held(altDesc === UNUSED ? UNUSED : AT, [lower], ...kt), false],
+      [held(UNUSED, [], ...kt), false],
+      [held(altDesc, [altitude1 / FT, altitude2 / FT], ...kt), true],
+      [held(UNUSED), true],
+      [undefined, false],
+      [undefined, true],
+    ]) {
+      assert.equal(
+        await limitTold(published, data, advanced),
+        want,
+        JSON.stringify([published, data, advanced]),
+      );
+    }
+  }
+});
+
+test("those the pilot changed in the avionics are told as he did", async () => {
+  const published = chart(ABOVE, [5000], 250);
+  for (const [data, advanced, want] of [
+    [held(AT, [6000], 250), false, "a600ku250"],
+    [held(AT, [6000], 230), false, "a600ku230"],
+    [held(BETWEEN, [8000, 6000], 250), true, "b800-600ku250"],
+    [held(AT, [5000], 250), true, "a500ku250"],
+    // A Mach number is no knots.
+    [Object.assign(held(AT, [6000], 0.7), { speedUnit: 1 }), true, "a600ku250"],
+    // A level below the framework's, as the pilot entered it.
+    [
+      Object.assign(held(ABOVE, [10000]), {
+        displayAltitude1AsFlightLevel: true,
+      }),
+      true,
+      "oF100ku250",
+    ],
+  ]) {
+    assert.equal(await limitTold(published, data, advanced), want);
+  }
+  assert.equal(await limitTold({}, held(AT, [2500])), "a250");
+});
+
+test("odd limits are none, and those without any chart's", async () => {
+  for (const published of [
+    {},
+    chart(7, [3000]),
+    chart(AT, [0]),
+    chart(AT, [-200]),
+    chart(AT, [70000]),
+    chart(AT, [NaN]),
+    { altDesc: AT },
+    { altDesc: "1", altitude1: null },
+    // One of two is odd: not the other alone, which would be at that.
+    chart(BETWEEN, [5000, 0]),
+    chart(UNUSED, [], 20),
+    chart(UNUSED, [], 999),
+    chart(UNUSED, [], NaN, BELOW),
+    chart(UNUSED, [], 200, BETWEEN),
+    // The glide path's altitude, and a point made up for a visual approach.
+    Object.assign(chart(AT, [430]), { fixTypeFlags: MAP }),
+  ]) {
+    for (const advanced of [false, true]) {
+      assert.equal(
+        await limitTold(published, undefined, advanced),
+        "",
+        JSON.stringify(published),
+      );
+    }
+  }
+  // What is known of one that is odd in part.
+  assert.equal(await limitTold(chart(AT, [NaN], 200)), "ku200");
+  assert.equal(await limitTold(chart(AT, [3000], 5000)), "a300");
+  const visual = Object.assign(
+    leg("FINAL", Object.assign(chart(AT, [1600]), { fixIcao: "S      FINAL" })),
+    { calculated: { endLat: OSPAK[0], endLon: OSPAK[1] } },
+  );
+  const l = await withProcedures(NONE, { star: [], approach: [visual] });
+  assert.match(l.text(), /~\.FINAL_/);
+  assert.equal(l.plan.procedures, "");
+});
+
+test("limits are told of the SID, the STAR and the approach by their points, not of the route's, a runway nor the missed approach", async () => {
+  const at = (id, ft, where, flags) =>
+    leg(id, chart(ABOVE, [ft]), where, flags);
+  const threshold = runway(RUNWAY);
+  Object.assign(threshold.leg, chart(AT, [430]));
+  const segments = {
+    sid: [
+      at("EDAA", 400),
+      leg("", Object.assign({ type: 22 }, chart(AT, [700]))),
+      at("KILOA", 1500, TAGIL),
+      at("ALFA", 2500),
+    ],
+    enroute: [at("BRAVO", 4500)],
+    star: [at("LIMAB", 3500, OSPAK)],
+    approach: [
+      // Where the STAR ends, by its own limits, then a hold there.
+      at("LIMAB", 3000, OSPAK),
+      leg("LIMAB", Object.assign({ type: 12 }, chart(AT, [9000]))),
+      at("TAGIL", 2000, TAGIL),
+      threshold,
+      at("TAGIL", 5000, TAGIL, 2),
+    ],
+  };
+  const l = await withProcedures(NONE, segments);
+  assert.equal(
+    l.text(),
+    "9f2c~1~~4_~0~.KILOA_51.0750_7.1000_v~1-2~.LIMAB_51.0140_6.9220_h~.TAGIL_51.0750_7.1000~3_50.8800_7.1200",
+  );
+  assert.equal(l.plan.procedures, "9f2c~~~1o150_2o250_4o300_5o200");
+});
+
+test("limits stay with their points by a Direct-To, along the flight plan and off it", async () => {
+  const at = (id, ft, where) => leg(id, chart(ABOVE, [ft]), where);
+  const l = await withProcedures(NONE, {
+    star: [
+      at("BRAVO", 5500),
+      // Told by the point itself, not by the legs of the Direct-To to it.
+      ...direct("BRAVO", undefined, OSPAK),
+      at("LIMAB", 3500, OSPAK),
+    ],
+    // Without a limit of the approach's own, the STAR's stays.
+    approach: [
+      leg("LIMAB", {}, OSPAK),
+      at("TAGIL", 2000, TAGIL),
+      runway(RUNWAY),
+    ],
+  });
+  const limits = () => l.text() && l.plan.procedures;
+  assert.equal(limits(), "9f2c~~~3o550_4o350_5o200");
+  // Off it, before the point flown to: those from there on are one further.
+  const { segments } = l.fms.state;
+  const [[, sid], , [, star]] = segments;
+  l.fms.state.active = sid.length + star.indexOf(star[4]);
+  assert.equal(limits(), "9f2c~~~3o550_4o350_5o200");
+  l.fms.state.off = direct("ZULU", undefined, [50.5, 7.5]);
+  assert.match(l.text(), /~\.ZULU_/);
+  assert.equal(limits(), "9f2c~~~3o550_5o350_6o200");
+});
+
+test("too many limits are none, not some, and one that fails to be read costs nothing else", async () => {
+  const both = Object.assign({}, NONE, DEPARTS, ARRIVES);
+  const many = (n) => ({
+    star: Array.from({ length: n }, (_, i) =>
+      leg("P" + i, chart(BETWEEN, [12000, 9000], 250), TAGIL),
+    ),
+  });
+  const few = await withProcedures(both, many(35));
+  few.text();
+  assert.equal(few.plan.procedures.match(/b1200-900ku250/g).length, 35);
+  assert.ok(few.plan.procedures.length <= 640);
+  const more = await withProcedures(both, many(50));
+  assert.match(more.text(), /P49/);
+  assert.equal(
+    more.plan.procedures,
+    "9f2c~1_2_LAVAA5_BBBBB_10R~3_52_HELNS5_SEA_08L",
+  );
+
+  const odd = leg("LIMAB", {}, OSPAK);
+  Object.defineProperty(odd, "verticalData", {
+    get: () => {
+      throw new Error("odd");
+    },
+  });
+  const l = await withProcedures(both, { star: [odd] });
+  assert.match(l.text(), /~\.LIMAB_/);
+  l.text();
+  assert.equal(
+    l.plan.procedures,
+    "9f2c~1_2_LAVAA5_BBBBB_10R~3_3_HELNS5_SEA_08L",
+  );
+  assert.equal(l.s.logged.error.length, 1);
+});
+
 test("a flight plan that can't be read tells nothing, logged once", () => {
   const l = loaded(ROUTE);
   l.fms.set([[ENROUTE, [leg("BRAVO")]]]);

@@ -121,15 +121,72 @@
    * @typedef {{ kind: string, at: number, end: number, name: string, fix: string, runway: string }} LoadedProcedure
    */
 
+  // One of the limits behind them: the number of its point, its altitude, in
+  // tens of ft or a flight level, of two the upper first, and its speed, each
+  // after its kind, see limitText in the route plugin.
+  const LIMIT =
+    /^(\d{1,3})(?:([aou])(F?\d+)|b(F?\d+)-(F?\d+))?(?:k([aou])(\d+))?$/;
+
+  /**
+   * An altitude of a limit, ft, with flightLevel a flight level.
+   * @typedef {{ ft: number, flightLevel: boolean }} LimitLevel
+   */
+
+  /**
+   * What the chart of a SID, a STAR or an approach limits the aircraft to at
+   * a point, as the avionics have it: not below over nor above under, both of
+   * one altitude for at that, each null without. speed is of the kind "a" at,
+   * "o" at least, "u" at most kt, null without.
+   * @typedef {{ over: LimitLevel | null, under: LimitLevel | null, speed: { kind: string, kt: number } | null }} Limit
+   */
+
+  /**
+   * The limit text tells, one of proceduresOf's, by its point, null for one
+   * with anything odd in it.
+   * @param {string} text
+   * @returns {{ at: number, limit: Limit } | null}
+   */
+  function limitOf(text) {
+    const m = LIMIT.exec(text);
+    if (!m || !(m[2] || m[4] || m[6])) {
+      return null;
+    }
+    const level = (/** @type {string} */ told) => {
+      const flightLevel = told.charAt(0) === "F";
+      const ft = flightLevel ? Number(told.slice(1)) * 100 : Number(told) * 10;
+      return { ft, flightLevel };
+    };
+    const [upper, lower] = [m[4] || m[3], m[5] || m[3]].map((told) =>
+      told ? level(told) : null,
+    );
+    return {
+      at: Number(m[1]),
+      limit: {
+        over: m[2] === "u" ? null : lower,
+        under: m[2] === "o" ? null : upper,
+        speed: m[6] ? { kind: m[6], kt: Number(m[7]) } : null,
+      },
+    };
+  }
+
   /**
    * The SID and the STAR the avionics have, as the route plugin tells them,
-   * see proceduresText there, with the ID of the route it loaded: none for
-   * "", as from an older one, or anything odd.
+   * see proceduresText there, with the ID of the route it loaded, and the
+   * limits at their points and the approach's, by their numbers: none for "",
+   * as from an older one, or anything odd.
    * @param {string} text
-   * @returns {{ route: string, loaded: LoadedProcedure[] }}
+   * @returns {{ route: string, loaded: LoadedProcedure[], limits: Limit[] }}
    */
   function proceduresOf(text) {
     const [route, ...parts] = text.split("~");
+    /** @type {Limit[]} */
+    const limits = [];
+    for (const part of (parts[2] || "").split("_")) {
+      const told = limitOf(part);
+      if (told) {
+        limits[told.at] = told.limit;
+      }
+    }
     const loaded = [];
     ["SID", "STAR"].forEach((kind, i) => {
       const m = PROCEDURE.exec(parts[i] || "");
@@ -144,7 +201,21 @@
         });
       }
     });
-    return { route, loaded };
+    return { route, loaded, limits };
+  }
+
+  /**
+   * The part of the flight each point of d's route is on, by its number: "sid",
+   * "star" or "approach", the last down to the destination, "" for the others.
+   * A point where two meet is the later's.
+   * @param {RouteDetails} d
+   */
+  function partsOf({ route, loaded, approach }) {
+    const parts = route.points.map(() => "");
+    for (const { kind, at, end } of loaded || []) {
+      parts.fill(kind.toLowerCase(), at, end + 1);
+    }
+    return approach ? parts.fill("approach", approach.at) : parts;
   }
 
   /**
@@ -158,13 +229,13 @@
    * isn't flown there.
    * Its route has an ID of its own, which changes with the points alone: the
    * rows opened stay open as the next leg begins. loaded are the SID and the
-   * STAR in the flight plan.
+   * STAR in the flight plan, and limits those there, by the points' numbers.
    * @param {RouteDetails} d
    * @param {AvionicsFlown} plan
-   * @param {LoadedProcedure[]} loaded
+   * @param {{ loaded: LoadedProcedure[], limits: Limit[] }} [procedures]
    * @returns {RouteDetails | null}
    */
-  function logOf(d, plan, loaded) {
+  function logOf(d, plan, { loaded, limits } = proceduresOf("")) {
     const pts = d.route.points;
     if (plan.points.some((p) => p.index !== null && p.index >= pts.length)) {
       return null;
@@ -250,6 +321,7 @@
       marks: plan.points.map((p) => p.mark),
       approach: plan.approach,
       loaded,
+      limits,
       planned: same ? null : { nm, sec, fuel },
     };
   }
@@ -274,7 +346,8 @@
   class PlanLog {
     constructor() {
       // made is the last log made, { d, told, name, log }, name those of its
-      // approach, SID and STAR, read the last text read, { text, plan }.
+      // approach, SID and STAR with the limits, read the last text read,
+      // { text, plan }.
       /** @type {{ d: RouteDetails | null, told: string, name: string, log: RouteDetails | null }} */
       this.made = { d: null, told: "", name: "", log: null };
       /** @type {{ text: string, plan: AvionicsFlown | null }} */
@@ -323,12 +396,12 @@
 
     /**
      * The pilot log for d, the details of the route tracker follows, with
-     * text the route plugin's and procedures its SID and STAR, null for SkyDemon's: also once the aircraft
-     * flew over a point off the route it had a Direct-To to, which the
-     * avionics stay with, until they fly to something else. Once landed at
-     * its end it stays as it was, whatever the avionics do then. zulu, ac,
-     * null without a position, onGround and set, by how much the sim's clock
-     * was set, are the tracker's.
+     * text the route plugin's and procedures its SID, STAR and limits, null
+     * for SkyDemon's: also once the aircraft flew over a point off the route
+     * it had a Direct-To to, which the avionics stay with, until they fly to
+     * something else. Once landed at its end it stays as it was, whatever the
+     * avionics do then. zulu, ac, null without a position, onGround and set, by
+     * how much the sim's clock was set, are the tracker's.
      * @param {RouteDetails} d
      * @param {string} text
      * @param {Tracker} tracker
@@ -413,7 +486,7 @@
           d,
           told: plan.told,
           name,
-          log: logOf(d, plan, of.route === plan.route ? of.loaded : []),
+          log: logOf(d, plan, of.route === plan.route ? of : undefined),
         };
       }
       return this.made.log;
