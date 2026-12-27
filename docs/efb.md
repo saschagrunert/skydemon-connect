@@ -79,15 +79,16 @@ start, and the page Flight after the cockpit set-up, on the tablet,
 936 px wide, in portrait.
 
 On the tablet a page has one column, its text as large as the EFB's own;
-in a window 1140 px wide or more it has two. A line with a triangle at
-its end shows more below it when tapped.
+in a window at least 1140 px wide and wider than high it has two. A line
+with a triangle at its end shows more below it when tapped.
 
 <p>
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
 next point with the trip from the side, what the aircraft does now in one
 row, and the landing at the destination and the alternate; on the right the
-pilot log, the FIS there, the nearest METAR and the block times">
+pilot log with the FIS there at its top, the nearest METAR and the block
+times">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -95,9 +96,9 @@ The page Flight in a window 1280 px wide: two columns.
 In two columns the page **Plan** has the balance and the takeoff and landing
 on the right, all else on the left; without either, the route on the left,
 the rest on the right. The page **Flight** has the pilot log on the right,
-and below it, while the takeoff or the landing shows on the left, the FIS,
-the nearest METAR and the block times, else on the left. Before the engines
-run it has the pilot log alone, over the whole width.
+with the FIS at its top, and below it, while the takeoff or the landing shows
+on the left, the nearest METAR and the block times, else on the left. Before
+the engines run it has the pilot log alone, over the whole width.
 
 ### The status line
 
@@ -247,7 +248,8 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   that. Only the one you land at is drawn: the other is one line with what is
   left there, until tapped.
 - **FIS:** [whom to call where you are](#the-fis-where-you-are), with
-  an openAIP key.
+  an openAIP key, on top of the pilot log, whose points have the other
+  frequencies.
 - [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
   and [the block times](#the-block-times).
 
@@ -426,8 +428,9 @@ which figures: [Takeoff and landing distances](distances.md).
 ### The FIS where you are
 
 With an [openAIP key](names.md#names-from-openaip), the page shows in
-flight whom to call for flight information, e.g. **126.950 Muenchen
-Information**, of openAIP's sectors. Tap it to put it on COM1's standby.
+flight, above the pilot log's points, whom to call for flight information,
+e.g. **126.950 Muenchen Information**, of openAIP's sectors. Tap it to put
+it on COM1's standby.
 It changes as you fly into another sector, up to 2 minutes later; where
 there is none, nothing shows. It stays while SkyDemonConnect starts
 again, up to 20 NM on.
@@ -523,12 +526,12 @@ tablet does.
 alt="The EFB app's page Flight in a window of the browser, 640 px wide:
 the page as on the tablet, but half as large, in two columns, with the next
 point NOVEM, what the aircraft does now, the landing at EDFE with its runway,
-and the pilot log, the frequencies of EDFE as buttons; a pin at the right end
-of the status line">
+and the pilot log, the FIS and the frequencies of EDFE as buttons; a pin at
+the right end of the status line">
 
 - It is half as large as on the tablet, in two columns from 570 px of
-  width on. The browser's zoom, **Ctrl** and **+**, makes it larger, and
-  the browser remembers that.
+  width on if it is wider than high, else in one. The browser's zoom,
+  **Ctrl** and **+**, makes it larger, and the browser remembers that.
 - Its tabs, the pilot log's points and what else unfolds are its own: the
   tablet may show another page meanwhile.
 - The EFB app in MSFS stays the one that works, and hands over what it

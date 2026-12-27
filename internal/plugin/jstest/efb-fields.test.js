@@ -1099,13 +1099,13 @@ test("fields: the page Plan shows all of the route shown, Flight those that coun
   // In two columns the other cards make room for them.
   root.clientWidth = 1280;
   view.measure();
-  const { planRight, flightRight, importCard, fisCard } = r;
+  const { planRight, flightRight, importCard, metarCard } = r;
   const has = (column, card) =>
     column.instance.children.includes(card.instance);
   assert.ok(!has(planRight, importCard));
-  assert.ok(!has(flightRight, fisCard));
+  assert.ok(!has(flightRight, metarCard));
   sender.fields.set(Object.assign({}, f, { now: [1] }));
-  assert.ok(has(flightRight, fisCard));
+  assert.ok(has(flightRight, metarCard));
   // Of another route than the one shown, none, and the others stay where they
   // are for its own, until no route is shown.
   sender.fields.set(Object.assign({}, f, { route: "r9" }));

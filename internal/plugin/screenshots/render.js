@@ -45,20 +45,26 @@ const BALANCES = path.join(
 );
 // The EFB's app area, { width, height }: the tablet's, in portrait, 936
 // by about 1370 px, as the app measures it in the sim, on which the page
-// has one column, and a wide window, on which it has two, see WIDE_PX in
-// the app; each state of states.js names those it is rendered at, its
-// widths. Each image is of the whole page, as high as it is, also where
-// that is less than the area, on the EFB's background, with the page's
-// own margins, which keep it clear of the EFB's bar and buttons: nothing
-// of the EFB's own.
+// has one column, and a wide window in landscape, on which it has two, see
+// WIDE_PX in the app; each state of states.js names those it is rendered
+// at, its widths. Each image is of the whole page, as high as it is, also
+// where that is less than the area, on the EFB's background, with the
+// page's own margins, which keep it clear of the EFB's bar and buttons:
+// nothing of the EFB's own.
 const SIZES = [
   { width: 936, height: 1370 },
   { width: 1280, height: 800 },
 ];
-// The widths the Flight page's values are measured at, see checkValues:
-// a narrow window, the tablet's, the narrowest with two columns, see
-// WIDE_PX in the app, and a wide one.
-const VALUE_WIDTHS = [530, 936, 1140, 1280];
+// The sizes the Flight page's values are measured at, see checkValues: a
+// narrow window, the tablet's, the narrowest with two columns, see WIDE_PX
+// in the app, a wide one, and one as wide that is higher, so has one column.
+const VALUE_SIZES = [
+  { width: 530, height: 1370 },
+  { width: 936, height: 1370 },
+  { width: 1140, height: 800 },
+  { width: 1280, height: 800 },
+  { width: 1220, height: 1900 },
+];
 // The states opened at each of them too, for their pages to fit.
 const WIDTH_STATES = [
   "plan",
@@ -103,9 +109,15 @@ const WINDOW_STATE = "flight";
 const WINDOW_SIZE = { width: 640, height: 490 };
 const WINDOW_SCALE = 2;
 const WINDOW_IMAGE = "window-640.png";
-// The other widths a browser's window is checked at: narrower than half the
-// EFB's ever is, half that, and the narrowest with two columns.
-const WINDOW_WIDTHS = [300, 360, 570];
+// The other sizes a browser's window is checked at: narrower than half the
+// EFB's ever is, half that, the narrowest with two columns, and a wider one
+// that is higher, so has one.
+const WINDOW_SIZES = [
+  { width: 300, height: 685 },
+  { width: 360, height: 685 },
+  { width: 570, height: 400 },
+  { width: 610, height: 950 },
+];
 // The smallest text of it, in px, see page.js.
 const WINDOW_TEXT_PX = 10;
 // What page.js has the pin for, a window without tabs: a page here is a tab,
@@ -293,22 +305,25 @@ function opener(browser, states) {
 
 /**
  * Fails where a value the Flight page shows of what the aircraft does
- * now breaks, or doesn't fit its place, at any of VALUE_WIDTHS, with the
+ * now breaks, or doesn't fit its place, at any of VALUE_SIZES, with the
  * widest of each: a wind and its parts of three digits, the fuel and its
  * flow in each unit SkyDemon shows fuel in, and the next point's ident,
  * altitude, distance, time and heading, and the pilot log's times, and
  * where the balance's words need a line more than others, see checkSaid; and
  * where a runway's line, of the page as it is, takes a second one, or, in two
  * columns, what the aircraft does now, but with imperial gallons, and where
- * the Plan page's figures of the route do.
+ * the Plan page's figures of the route do, and where the page has not as many
+ * columns as its size is to have.
  * Fails too where the pages of WIDTH_STATES are wider than their window, see
  * opener.
  */
 async function checkValues(open) {
-  for (const width of VALUE_WIDTHS) {
-    await checkSaid(open, width);
+  for (const size of VALUE_SIZES) {
+    const { width, height } = size;
+    const two = width >= 1140 && width > height;
+    await checkSaid(open, size);
     for (const state of WIDTH_STATES) {
-      const page = await open(state, { width, height: 1370 });
+      const page = await open(state, size);
       const figures = page.locator(".sdc-top .sdc-value:visible");
       const lines = (await figures.count())
         ? await figures.evaluate(
@@ -322,9 +337,12 @@ async function checkValues(open) {
         throw new Error(state + "-" + width + ": the route's figures wrap");
       }
     }
-    const page = await open("flight", { width, height: 1370 });
+    const page = await open("flight", size);
     const wrong = await page.evaluate((two) => {
       const found = [];
+      if (!!document.querySelector(".sdc-wide") !== two) {
+        found.push("its cards, in " + (two ? "one column" : "two"));
+      }
       for (const el of document.querySelectorAll(".sdc-field .sdc-fold")) {
         const name = el.querySelector(".sdc-to");
         const high = parseFloat(window.getComputedStyle(name).lineHeight);
@@ -405,7 +423,7 @@ async function checkValues(open) {
         }
       }
       return found;
-    }, width >= 1140);
+    }, two);
     await page.context().close();
     if (wrong.length > 0) {
       throw new Error(
@@ -417,10 +435,10 @@ async function checkValues(open) {
 
 /**
  * Fails where the balance's words, the longest there are, make its card higher
- * than the shortest, at width: what is below it moved as they change.
+ * than the shortest, at size: what is below it moved as they change.
  */
-async function checkSaid(open, width) {
-  const page = await open("balance-leaves", { width, height: 1370 });
+async function checkSaid(open, size) {
+  const page = await open("balance-leaves", size);
   const wrong = await page.evaluate(() => {
     const said = shown.view.refs.balanceSaid.instance;
     const high = (where, says) => {
@@ -440,7 +458,9 @@ async function checkSaid(open, width) {
   });
   await page.context().close();
   if (wrong.length > 0) {
-    throw new Error("balance-" + width + ": higher with " + wrong.join("; "));
+    throw new Error(
+      "balance-" + size.width + ": higher with " + wrong.join("; "),
+    );
   }
 }
 
@@ -808,9 +828,14 @@ async function checkWindow(browser, open, states) {
     const want = await efb.evaluate(parts);
     const got = await page.evaluate(parts);
     const problems = await windowProblems(page);
-    for (const width of WINDOW_WIDTHS) {
-      await page.setViewportSize({ width, height: size.height });
+    for (const other of WINDOW_SIZES) {
+      const { width, height } = other;
+      await page.setViewportSize(other);
       problems.push(...(await windowProblems(page)));
+      const two = (await page.locator(".sdc-wide").count()) > 0;
+      if (two !== (width >= 570 && width > height)) {
+        problems.push((two ? "two columns, " : "one column, ") + width + " px");
+      }
     }
     const at = want.findIndex((line, i) => line !== got[i]);
     if (at >= 0 || got.length !== want.length) {
@@ -832,8 +857,8 @@ async function checkWindow(browser, open, states) {
   await page.context().close();
   const without = await openWindow(browser, efb, size, { news: "none" });
   const problems = [];
-  for (const width of [...WINDOW_WIDTHS, size.width]) {
-    await without.setViewportSize({ width, height: size.height });
+  for (const other of [...WINDOW_SIZES, size]) {
+    await without.setViewportSize(other);
     problems.push(...(await without.evaluate(newsPinProblems)));
   }
   if (problems.length > 0) {

@@ -4842,6 +4842,62 @@ test("view: from WIDE_PX on, each page in two columns", () => {
   assert.ok(!wide());
 });
 
+test("view: two columns only where what is seen is wider than high, by its width alone without a height", () => {
+  const height = LiveSubject.create(0);
+  let win;
+  let resized;
+  const { view, r } = viewed(
+    {},
+    {
+      PanelSize: { width: LiveSubject.create(0), height },
+      addEventListener(type, h) {
+        win = this;
+        resized = h;
+      },
+    },
+  );
+  const root = r.root.instance;
+  const wide = () => r.main.instance.classes.has("sdc-wide");
+  // Its own height is its content's, which counts for nothing.
+  root.clientHeight = 5000;
+  root.clientWidth = 1220;
+  view.onOpen();
+  assert.ok(wide());
+  // The window's height alone, as it says so: landscape, portrait, square.
+  for (const [px, two] of [
+    [800, true],
+    [1900, false],
+    [1219, true],
+    [1220, false],
+    [NaN, true],
+  ]) {
+    win.innerHeight = px;
+    resized();
+    assert.equal(wide(), two, String(px));
+  }
+  // The EFB's panel's, as it says it changed.
+  height.set(1900);
+  assert.ok(!wide());
+  height.set(1000);
+  assert.ok(wide());
+  // The lower of the two.
+  win.innerHeight = 1900;
+  resized();
+  assert.ok(wide());
+  // Not during a tap, but as it ends.
+  root.listeners.mousedown();
+  height.set(1900);
+  assert.ok(wide());
+  root.listeners.mouseup();
+  assert.ok(!wide());
+  // Landscape, but too narrow.
+  height.set(600);
+  assert.ok(wide());
+  root.clientWidth = 1139;
+  view.measure();
+  assert.ok(!wide());
+});
+
 /** What shows a card of by, and has it go again, as its own does. */
 const showing = (view, card, yes) => {
   view.shown(card, yes);
@@ -4863,7 +4919,7 @@ const [PLAN_LEFT, PLAN_RIGHT] = [
   ["balanceCard", "fieldsCard", "importCard"],
 ];
 const [FLIGHT_LEFT, FLIGHT_RIGHT] = [
-  ["landedCard", "nextRouteCard", "nextCard", "live", "fieldNow", "fisCard"],
+  ["landedCard", "nextRouteCard", "nextCard", "live", "fieldNow"],
   ["logBox", "metarCard", "times"],
 ];
 
@@ -4880,22 +4936,14 @@ test("view: in one column each page's cards are in one order, in two where what 
   };
   // Without a card of the balance or the fields the right column has the
   // others, those hidden last, and without the runways about to be used, the
-  // METAR and the block times are below the FIS.
+  // METAR and the block times are on the left.
   const bare = () => {
     assert.deepEqual(cardsOf(r, "plan"), [
       ["planCard"],
       ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
-      [
-        "landedCard",
-        "nextCard",
-        "live",
-        "fieldNow",
-        "fisCard",
-        "metarCard",
-        "times",
-      ],
+      ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
       ["nextRouteCard", "logBox"],
     ]);
   };
@@ -4906,7 +4954,7 @@ test("view: in one column each page's cards are in one order, in two where what 
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
       ["landedCard", "nextCard", "live", "fieldNow"],
-      ["nextRouteCard", "logBox", "fisCard", "metarCard", "times"],
+      ["nextRouteCard", "logBox", "metarCard", "times"],
     ]);
   };
   one();
@@ -4988,9 +5036,9 @@ test("view: in two columns the cards follow as those that decide it come and go,
   view.pick("flight");
   sender.details.set(routeDetails(scope, ROUTE));
   showing(view, "fieldNow", true);
-  assert.match(right("flight"), /fisCard/);
+  assert.match(right("flight"), /metarCard/);
   showing(view, "fieldNow", false);
-  assert.doesNotMatch(right("flight"), /fisCard/);
+  assert.doesNotMatch(right("flight"), /metarCard/);
   sender.details.set(null);
 
   // During a tap neither, but as it ends.
@@ -5089,7 +5137,16 @@ test("view: the text sized for the page's width, 24 px narrow, the EFB's 28 px o
 });
 
 test("view: drawn half as large, in a window of the PC's browser, as on an EFB twice as wide", () => {
-  const { view, r } = viewed();
+  let win;
+  const { view, r } = viewed(
+    {},
+    {
+      innerHeight: 560,
+      addEventListener() {
+        win = this;
+      },
+    },
+  );
   const root = r.root.instance;
   view.scale = 0.5;
   for (const [px, font, wide] of [
@@ -5103,6 +5160,10 @@ test("view: drawn half as large, in a window of the PC's browser, as on an EFB t
     assert.equal(root.style.fontSize || "", font, String(px));
     assert.equal(r.main.instance.classes.has("sdc-wide"), wide, String(px));
   }
+  // Its height is of its own px, as its width.
+  win.innerHeight = 580;
+  view.measure();
+  assert.ok(!r.main.instance.classes.has("sdc-wide"));
 });
 
 test("view: the page's width by its box, else the EFB's box, panel or window", () => {

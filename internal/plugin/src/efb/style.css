@@ -97,10 +97,10 @@
   font-size: 0.7857em;
 }
 
-/* A page's parts in one column, or, from WIDE_PX on, in two of one width, each
-   as wide as the page's one column at about 530 px, see WIDE_PX. The EFB's app
-   area is of no fixed size: on its tablet 936 px wide and about 1370 px high,
-   in portrait, in a window as narrow as about 530 px, or wider. Its parts are
+/* A page's parts in one column, or, wide, in two of one width, each as wide as
+   the page's one column at about 530 px, see WIDE_PX. The EFB's app area is of
+   no fixed size: on its tablet 936 px wide and about 1370 px high, in
+   portrait, in a window as narrow as about 530 px, or wider. Its parts are
    spaced below, not above, as any may be hidden: the first shown then starts
    at the top. */
 .skydemon-connect .sdc-col > *,
@@ -1125,11 +1125,13 @@
   flex: 0 1 auto;
   color: white;
 }
-/* The FIS in one row, see fisHtml, what a tap on it did beside it, or below. */
+/* The FIS in one row, see fisHtml, what a tap on it did beside it, or below:
+   the last one's gap breaks no line. */
 .skydemon-connect .sdc-fis {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  margin-right: -16px;
   margin-bottom: 8px;
 }
 .skydemon-connect .sdc-fis > div {
@@ -1192,6 +1194,12 @@
 }
 .skydemon-connect .sdc-wide .sdc-log > * {
   margin-bottom: 16px;
+}
+/* The FIS as far from its top as a card's content, and from the points as in
+   one column. */
+.skydemon-connect .sdc-wide .sdc-log > .sdc-fis {
+  margin-top: 4px;
+  margin-bottom: 8px;
 }
 .skydemon-connect .sdc-wide .sdc-legs td {
   box-sizing: border-box;

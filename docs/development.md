@@ -316,9 +316,9 @@ long names, e.g. `setup-not-taken` or `file-routes`, are made by
 EFB's globals (`harness.js`), sets up each state of `states.js`, e.g.
 `plan` or `taxi`, of a made-up aircraft and route, and saves the page,
 as high as it is, at each width the state names, 936 px, the tablet's app
-area in portrait, or 1280 px, a wide window, on the EFB's background, as
-`<state>-<width>.png`. A state runs what the app does where it can: the
-cockpit set-up by its key events, the tracker tick by tick as the
+area in portrait, or 1280 px, a wide window in landscape, on the EFB's
+background, as `<state>-<width>.png`. A state runs what the app does where
+it can: the cockpit set-up by its key events, the tracker tick by tick as the
 aircraft moves, the check before takeoff. It runs in the
 linux/amd64 build of Playwright's image, which
 `tools/playwright/Containerfile` pins by digest, with the Playwright of
@@ -337,8 +337,9 @@ and a `width` of half its pixels or less. The release zip ships no images:
 its pages show the `alt` texts, GitHub the images. Both targets also fail
 where a live value of the page **Flight** no longer fits its line, in any
 unit, a runway or the route on the page **Plan** its own, or one of a few pages
-its window, from 530 to 1280 px, and where no state shows a part of the page:
-add one that does. The window of the PC's browser is drawn with scroll bars, as
+its window, from 530 to 1280 px, where the page has not the columns its
+window's size is to have, and where no state shows a part of the page: add
+one that does. The window of the PC's browser is drawn with scroll bars, as
 there.
 `make screenshots-check` renders them and fails, listing them, unless each
 is the committed one, pixel for pixel, a channel's 2 of 255 aside, and

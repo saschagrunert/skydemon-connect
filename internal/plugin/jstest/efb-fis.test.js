@@ -222,6 +222,9 @@ test("Sender and view: the FIS on the page Flight, asked for in flight, with wha
       [{ lat: 48, lon: 10 }, 4500, !ground, sender.flight],
     ]);
     const card = r.fisCard.instance;
+    // On top of the pilot log, whose points have the other frequencies.
+    assert.equal(r.logBox.instance.children[0], card);
+    assert.equal(r.logBox.instance.children[1], r.log.instance);
     // openAIP's credit of it is below the pilot log, with it alone.
     const credit = r.fisCredit.instance;
     assert.ok(r.logBox.instance.children.includes(credit));
@@ -249,6 +252,8 @@ test("Sender and view: the FIS on the page Flight, asked for in flight, with wha
     assert.ok(named());
     sender.details.set(routeDetails(scope, ROUTE));
     assert.ok(!named());
+    // Not made anew with the log.
+    assert.match(card.innerHTML, /<div>COM1</);
     // Landed.
     sender.live.set(Object.assign({}, sender.live.get(), { fis: null }));
     assert.equal(card.style.display, "none");
