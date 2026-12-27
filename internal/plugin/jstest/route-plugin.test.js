@@ -16587,6 +16587,29 @@ test("arrival presets: not by the route plugin for a route whose load failed for
   assert.deepEqual(g.all, []);
 });
 
+test("next call: by the route plugin, of a route that counts, else of the airport alone, but not for one whose load failed for good, nor with SkyDemon routes off", async () => {
+  const g = await arriving(7.7);
+  const ticked = [];
+  g.p.setup.next.tick = (route) => {
+    ticked.push(route && route.id);
+    return Promise.resolve(null);
+  };
+  const { p } = g;
+  p.setNextCall(NAV_ROUTE, "", p.flight);
+  p.setNextCall(null, "", p.flight);
+  p.elsewhere = NAV_ROUTE.id;
+  p.setNextCall(NAV_ROUTE, "", p.flight);
+  assert.deepEqual(ticked, [NAV_ROUTE.id, null, null]);
+  p.elsewhere = null;
+  p.failedSave = { id: NAV_ROUTE.id, savedAt: 0, loadFailed: true };
+  p.setNextCall(NAV_ROUTE, "", p.flight);
+  p.setNextCall(null, "SkyDemon routes are off", p.flight);
+  p.setNextCall(null, "", p.flight + 1);
+  p.liftPending = true;
+  p.setNextCall(null, "", p.flight);
+  assert.equal(ticked.length, 3);
+});
+
 test("a flight the sim restarted, as SkyDemonConnect's simFlight changed, starts over: the set-up waits for the power again and sets again", async () => {
   const { g, k } = await coldAutopilot();
   const route = Object.assign({}, VFR_ROUTE, { simFlight: 4 });

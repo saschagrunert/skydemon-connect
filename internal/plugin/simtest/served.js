@@ -301,15 +301,16 @@ async function tappedFlight(world) {
   await pilot.stand(30);
   browser.open();
   await pilot.stand(5);
-  for (const name of ["setupSwitch", "loadsSwitch"]) {
+  const switches = ["setupSwitch", "loadsSwitch", "nextSwitch"];
+  for (const name of switches) {
     await does(name);
     assert.match(browser.page.said(name), /\| Off/);
     await does(name);
     assert.match(browser.page.said(name), /\| On/);
   }
-  // Both one after the other, which the app fetches at once.
+  // All one after the other, which the app fetches at once.
   for (const state of [/\| Off/, /\| On/]) {
-    const taps = ["setupSwitch", "loadsSwitch"].map((name) => ({
+    const taps = switches.map((name) => ({
       name,
       id: browser.tap(name),
     }));

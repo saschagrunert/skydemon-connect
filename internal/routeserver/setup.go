@@ -3,6 +3,7 @@ package routeserver
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,12 +17,15 @@ import (
 // "0": the route plugin and the EFB app set up the cockpit at the
 // route's start while it is on, which every answer to them tells, see
 // route.Route.CockpitSetup. With SetupLoadsParam instead, it turns the
-// fuel and payload in it on or off alike, see route.Route.CockpitLoads.
-// The answer is SetupState's JSON, or why not as text.
+// fuel and payload in it on or off alike, see route.Route.CockpitLoads,
+// and with SetupNextParam the next frequency on COM1's standby, see
+// route.Route.CockpitNext. The answer is SetupState's JSON, or why not as
+// text.
 const (
 	SetupPath       = "/cockpit-setup"
 	SetupParam      = "on"
 	SetupLoadsParam = "loads"
+	SetupNextParam  = "next"
 )
 
 // SetupDoneParam is what the route plugin's cockpit set-up did, as text,
@@ -121,9 +125,9 @@ const (
 )
 
 // setupsPerHour is how often the switches may be turned in an hour at
-// most, both together: any MSFS package can send the request, which
+// most, all together: any MSFS package can send the request, which
 // writes a file and the log; a pilot taps far less. One right after the
-// other is fine: a pilot turns both, and the EFB app sends the taps in
+// other is fine: a pilot turns several, and the EFB app sends the taps in
 // the browser's window together.
 const setupsPerHour = 60
 
@@ -132,47 +136,61 @@ const setupsPerHour = 60
 var ErrTooManySetups = errors.New(
 	"the cockpit set-up was switched too often in the last hour: try again later")
 
-// Setup keeps whether the cockpit set-up, or the fuel and payload in it, is
-// on, across starts: On is asked with every answer to the plugins, so it
-// mustn't wait; SetOn turns it on or off, saving it only where that changes
-// it, as one step with the others, and reports whether it did, or fails
-// where it can't, e.g. without a folder for it, with an error for the EFB
-// app's page, which goes to the plugins of any package: it names no folder
-// by a full path, which holds the Windows user name.
+// Setup keeps whether the cockpit set-up, or the fuel and payload in
+// it, or the next frequency on standby, is on, across starts: On is
+// asked with every answer to the plugins, so it mustn't wait; SetOn
+// turns it on or off, saving it only where that changes it, as one step
+// with the others, and reports whether it did, or fails where it can't,
+// e.g. without a folder for it, with an error for the EFB app's page,
+// which goes to the plugins of any package: it names no folder by a
+// full path, which holds the Windows user name.
 type Setup interface {
 	On() bool
 	SetOn(on bool) (bool, error)
 }
 
 // SetupState is the answer to a POST to SetupPath: whether the cockpit
-// set-up and the fuel and payload in it are on now.
+// set-up, the fuel and payload in it and the next frequency on standby are
+// on now.
 type SetupState struct {
 	On    bool `json:"cockpitSetup"`
 	Loads bool `json:"cockpitLoads"`
+	Next  bool `json:"cockpitNext"`
 }
 
-// setupState is whether the cockpit set-up and the fuel and payload in it
-// are on: on without Config's Setup and SetupLoads, as by default.
+// setupState is SetupState now: on without Config's Setup, SetupLoads and
+// SetupNext, as by default.
 func (s *Server) setupState() SetupState {
 	return SetupState{
 		On:    s.cfg.Setup == nil || s.cfg.Setup.On(),
 		Loads: s.cfg.SetupLoads == nil || s.cfg.SetupLoads.On(),
+		Next:  s.cfg.SetupNext == nil || s.cfg.SetupNext.On(),
 	}
 }
 
-// setSetup turns the cockpit set-up on or off for a POST with FileHeader,
-// as its SetupParam says, "1" or "0", or, without one, the fuel and
-// payload in it, as its SetupLoadsParam does, and answers SetupState's
+// switchOf is the switch a POST of query turns, with its parameter and what
+// the log calls it: the fuel and payload's of SetupLoadsParam, the next
+// frequency's of SetupNextParam, but with SetupParam, or neither, the
+// cockpit set-up's.
+func (s *Server) switchOf(query url.Values) (Setup, string, string) {
+	switch {
+	case query.Has(SetupParam):
+	case s.cfg.SetupLoads != nil && query.Has(SetupLoadsParam):
+		return s.cfg.SetupLoads, SetupLoadsParam, "the fuel and payload in the cockpit set-up"
+	case s.cfg.SetupNext != nil && query.Has(SetupNextParam):
+		return s.cfg.SetupNext, SetupNextParam, "the next frequency on standby"
+	}
+
+	return s.cfg.Setup, SetupParam, "the cockpit set-up"
+}
+
+// setSetup turns the switch of switchOf on or off for a POST with
+// FileHeader, as its parameter says, "1" or "0", and answers SetupState's
 // JSON, or why not as text: another value, or none, 400; beyond
 // setupsPerHour, 429; the Setup's error, 500.
 func (s *Server) setSetup(w http.ResponseWriter, r *http.Request) {
-	setup, param, what := s.cfg.Setup, SetupParam, "the cockpit set-up"
-
 	query := r.URL.Query()
-	if s.cfg.SetupLoads != nil && query.Has(SetupLoadsParam) && !query.Has(SetupParam) {
-		setup, param = s.cfg.SetupLoads, SetupLoadsParam
-		what = "the fuel and payload in the cockpit set-up"
-	}
+	setup, param, what := s.switchOf(query)
 
 	var turnOn bool
 

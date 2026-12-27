@@ -565,6 +565,21 @@
     }
 
     /**
+     * Says on the MFD what the next frequency on COM1's standby, trying,
+     * came to, if anything, see NextCall.tick: a warning where the aircraft
+     * didn't take it. Of a flight left meanwhile, nothing.
+     * @param {Promise<ArrivalTold | null>} trying
+     */
+    sayNextCall(trying) {
+      const flight = this.flight;
+      return trying.then((told) => {
+        if (told && this.flight === flight) {
+          message(told.summary, !told.ok);
+        }
+      });
+    }
+
+    /**
      * Says that route loaded, by name, as resolve made plan, and what it
      * was loaded without, see loadNow, and returns whether it is loaded
      * again, for the points not found; unasked: without having asked.

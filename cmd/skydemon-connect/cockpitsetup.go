@@ -21,6 +21,10 @@ const cockpitSetupFile = "cockpit-setup.txt"
 // loads the fuel and payload.
 const cockpitLoadsFile = "cockpit-loads.txt"
 
+// cockpitNextFile, in appDir, holds alike whether the next frequency goes
+// on COM1's standby.
+const cockpitNextFile = "cockpit-next.txt"
+
 // cockpitSetup keeps whether the cockpit set-up, or what of it file is
 // for, is on in file, for the route server: read as it is made, else once
 // it could be, as the answers ask with each request, and written as it
@@ -62,6 +66,13 @@ func newCockpitSetup(dir string, l *log.Logger) *cockpitSetup {
 // payload in dir's cockpitLoadsFile, alike.
 func newCockpitLoads(dir string, l *log.Logger) *cockpitSetup {
 	return keptIn(dir, cockpitLoadsFile, "the set-up's fuel and payload", l,
+		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
+}
+
+// newCockpitNext keeps whether the next frequency goes on COM1's standby in
+// dir's cockpitNextFile, alike.
+func newCockpitNext(dir string, l *log.Logger) *cockpitSetup {
+	return keptIn(dir, cockpitNextFile, "the next frequency on standby", l,
 		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
 }
 

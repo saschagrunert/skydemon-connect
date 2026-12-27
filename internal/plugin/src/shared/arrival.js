@@ -12,7 +12,7 @@
    * presets once a destination: its position alone, never the sim's
    * code of it, which SkyDemonConnect may serve with one answer and not
    * with another, e.g. before MSFS gave it its airports.
-   * @param {ServerPoint} p
+   * @param {{ lat: number, lon: number }} p
    */
   function arrivalKey(p) {
     return p.lat.toFixed(3) + "," + p.lon.toFixed(3);

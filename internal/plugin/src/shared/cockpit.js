@@ -187,6 +187,8 @@
       // set here too for their types.
       this.on = true;
       this.loadsOn = true;
+      // next: the frequency called next, on COM1's standby.
+      this.next = new NextCall(this);
       // looking: a set-up looks for its departure, see setUp.
       this.looking = false;
       /** @type {{ for: SetupFor, why: string } | null} */
@@ -528,6 +530,7 @@
       // route, null before, and arrivalAir whether in the air, or landed
       // on the way to its end: see arrive and arrivalOf.
       this.nextFlight();
+      this.next.reset();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
@@ -1001,13 +1004,13 @@
     }
 
     /**
-     * Starts the next flight for the arrival presets, see arrive, at a
-     * turnaround, see flown, or a takeoff after a long stand on blocks
-     * with the engines running, see Blocks.flightTakeoff: its
-     * destination is preset anew, also one reached before in this
-     * flight of the sim's. Not at a landing alone, e.g. a touch and go,
-     * after which the flight goes on. Also as the sim's flight starts, see
-     * reset.
+     * Starts the next flight for the arrival presets, see arrive, and the
+     * frequency called next, see NextCall, at a turnaround, see flown, or
+     * a takeoff after a long stand on blocks with the engines running, see
+     * Blocks.flightTakeoff: its destination is preset anew, also one
+     * reached before in this flight of the sim's. Not at a landing alone,
+     * e.g. a touch and go, after which the flight goes on. Also as the
+     * sim's flight starts, see reset.
      */
     nextFlight() {
       /** @type {Set<string>} */
@@ -1018,6 +1021,7 @@
       /** @type {ServerRoute | null} */
       this.arrivalRoute = null;
       this.arrivalAir = false;
+      this.next.nextFlight();
     }
 
     /**
@@ -2320,6 +2324,7 @@
       const live = () => generation === this.generation && current();
       // Each read back after its own set, see readBacks.
       const after = readBacks();
+      this.next.sets(steps);
       const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
       const sends = reading.slice();
@@ -3041,6 +3046,7 @@
           this.booted.delete(st.key);
         }
         // Each read back after its own set, see readBacks.
+        this.next.sets(steps);
         const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;
@@ -3315,6 +3321,7 @@
           // seconds as the sleeps go, so that the late read again comes
           // about SETUP_LATE_RECHECK_MS after the read back.
           const setAt = Date.now();
+          this.next.sets(again.filter((s) => !pass.replaced(s)));
           await Promise.all(
             again.map((s) => s.set(() => !pass.replaced(s) && pass.live())),
           );
@@ -3621,6 +3628,7 @@
         // Set from here on, never again: said in its flight only.
         sent = true;
         // Each read back after its own set, see readBacks.
+        this.next.sets(steps);
         const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;

@@ -172,7 +172,8 @@ class Scripted {
     // unreadable: its answers with the route can't be read, see garble.
     // simFlight: the flight the sim runs, as it counts them. fis: its
     // answer with openAIP's FIS where the aircraft flies, null without a
-    // key. cockpitSetup: the switch Cockpit set-up, on or off.
+    // key. cockpitSetup: the switch Cockpit set-up, on or off, cockpitNext
+    // that of the next frequency.
     // notConnected: what it tells of a SkyDemon that isn't connected.
     this.up = true;
     this.route = null;
@@ -181,6 +182,7 @@ class Scripted {
     this.simFlight = 1;
     this.fis = null;
     this.cockpitSetup = true;
+    this.cockpitNext = true;
     this.notConnected = "";
     // The cruise measured it was handed, each aircraft.Measured's JSON.
     this.measured = [];
@@ -303,6 +305,7 @@ class Scripted {
     const headers = allowing(origin, ROUTE_EXPOSED);
     const more = {
       cockpitSetup: this.cockpitSetup,
+      cockpitNext: this.cockpitNext,
       simFlight: this.simFlight,
       version: "v0.0.0-sim",
       notConnected: this.notConnected,

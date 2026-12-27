@@ -67,6 +67,8 @@
     "At the route's start; without a route, the airport's QNH and radios";
   const LOADS_SWITCH = "With fuel and payload";
   const LOADS_HINT = "Off: you load them yourself";
+  const NEXT_SWITCH = "Next frequency on standby";
+  const NEXT_HINT = "On COM1, e.g. the Tower while you talk to Ground";
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**
@@ -490,6 +492,7 @@
               "sdc-card",
               div("setupSwitch", "sdc-switch"),
               div("loadsSwitch", "sdc-switch"),
+              div("nextSwitch", "sdc-switch"),
               div("switchLine", "sdc-warn"),
             ),
             div(
@@ -587,6 +590,7 @@
       tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
+      tap("nextSwitch", () => sender.toggleNext());
       r.log.instance.addEventListener("click", (e) => this.tapLog(e));
       for (const ref of ["fieldsCard", "fieldNow"]) {
         r[ref].instance.addEventListener("click", (e) => {
@@ -704,6 +708,8 @@
           sender.setupSwitch.status,
           sender.loadsSwitch.on,
           sender.loadsSwitch.status,
+          sender.nextSwitch.on,
+          sender.nextSwitch.status,
           sender.createStatus,
           sender.created,
           sender.connectVersion,
@@ -1687,9 +1693,9 @@
     }
 
     /**
-     * The cockpit set-up's switches, that of its fuel and payload, what
-     * they and Create SkyDemon aircraft said, and SkyDemonConnect's
-     * version, once an answer told it.
+     * The cockpit set-up's switches, that of its fuel and payload and that
+     * of the next frequency, what they and Create SkyDemon aircraft said,
+     * and SkyDemonConnect's version, once an answer told it.
      */
     showTools() {
       const s = this.sender;
@@ -1699,9 +1705,17 @@
         "loadsSwitch",
         switchHtml(LOADS_SWITCH, LOADS_HINT, s.loadsSwitch.on.get()),
       );
+      this.html(
+        "nextSwitch",
+        switchHtml(NEXT_SWITCH, NEXT_HINT, s.nextSwitch.on.get()),
+      );
       this.part(
         "switchLine",
-        escapeHtml(s.setupSwitch.status.get() || s.loadsSwitch.status.get()),
+        escapeHtml(
+          s.setupSwitch.status.get() ||
+            s.loadsSwitch.status.get() ||
+            s.nextSwitch.status.get(),
+        ),
       );
       const created = s.createStatus.get();
       this.part(

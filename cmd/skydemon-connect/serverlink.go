@@ -114,6 +114,9 @@ type serverLink struct {
 	// setupLoads keeps alike the switch of the fuel and payload in it,
 	// see cockpitLoadsOf.
 	setupLoads routeserver.Setup
+	// setupNext keeps alike the switch of the next frequency on standby,
+	// see cockpitNextOf.
+	setupNext routeserver.Setup
 	// simFlight is the flight the sim runs, see
 	// routeserver.Config.SimFlight, nil for none. Set before the route
 	// server is made.

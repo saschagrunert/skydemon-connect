@@ -70,6 +70,7 @@
   "aircraftKey": "9b1f04c2d7e6a835",
   "cockpitSetup": true,
   "cockpitLoads": true,
+  "cockpitNext": true,
   "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
   "cockpitSetupRun": 1766400000000,
   "cockpitSetupPlan": 3735928559,

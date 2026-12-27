@@ -42,7 +42,7 @@ func tapNames() []string {
 	return []string{
 		"answerSimBrief", "createAircraft", "fileOnVatsim", "importSimBrief", "loadNewest",
 		"openInSkyDemon", "pickField", "pickFileRoute", "planInSimBrief", "sendNewest",
-		"setUpNow", "toggleLoads", "toggleSetup", "tune", "useFileRoute",
+		"setUpNow", "toggleLoads", "toggleNext", "toggleSetup", "tune", "useFileRoute",
 	}
 }
 

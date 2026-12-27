@@ -210,12 +210,12 @@ type connect struct {
 	// by their IDs, once it is.
 	tapMu  sync.Mutex
 	tapped map[string]int
-	// setup and loads are the cockpit set-up's switches, plan is
+	// setup, loads and next are the cockpit switches, plan is
 	// SimBrief's latest plan, and asked numbers the questions of its
 	// imports: across its restarts.
-	setup, loads toggle
-	plan         []planned
-	asked        int
+	setup, loads, next toggle
+	plan               []planned
+	asked              int
 	// world is whether its airports are a list of the whole world's, which
 	// takes longer to look through.
 	world bool
@@ -341,6 +341,7 @@ func (c *connect) start(token string) error {
 		Window:        c.window,
 		Setup:         &c.setup,
 		SetupLoads:    &c.loads,
+		SetupNext:     &c.next,
 		Importer:      c.importLatest,
 		Answer:        c.answerPlan,
 		OpenPlan: func(context.Context) (routeserver.Imported, error) {

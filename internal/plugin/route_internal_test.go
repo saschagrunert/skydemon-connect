@@ -89,6 +89,7 @@ func fullRoute() route.Route {
 		Picked:             true,
 		CockpitSetup:       true,
 		CockpitLoads:       true,
+		CockpitNext:        true,
 		CockpitSetupDone:   "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
 		CockpitSetupRun:    1766400000000,
 		CockpitSetupPlan:   3735928559,

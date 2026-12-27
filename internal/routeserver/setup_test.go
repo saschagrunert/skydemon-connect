@@ -232,8 +232,8 @@ func TestSetupLoadsSwitched(t *testing.T) {
 		}
 	}
 
-	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true`,
-		`"cockpitSetup":true,"cockpitLoads":false`
+	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true`,
+		`"cockpitSetup":true,"cockpitLoads":false,"cockpitNext":true`
 
 	tells(s, http.StatusNotFound, loaded)
 
@@ -258,6 +258,40 @@ func TestSetupLoadsSwitched(t *testing.T) {
 	const logged = "the EFB turned the fuel and payload in the cockpit set-up off"
 	if strings.Count(out.String(), logged) != 1 {
 		t.Errorf("logged:\n%s", out)
+	}
+}
+
+// The next frequency on standby has a switch of its own too, turned with
+// SetupNextParam: turning it leaves the others alone, and without one it is
+// on, the parameter then none known, as of an older version.
+func TestSetupNextSwitched(t *testing.T) {
+	t.Parallel()
+
+	setup, next := &setupSwitch{on: true}, &setupSwitch{on: true}
+	s, out := aircraftServerOf(t, &routeserver.Config{Setup: setup, SetupNext: next})
+
+	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":false`
+
+	got := postSwitch(t, s, routeserver.SetupNextParam+"=0", file())
+	if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+off+"}" ||
+		next.saves != 1 || setup.saves != 0 {
+		t.Errorf("turned off: %d %s", got.code, got.body)
+	}
+
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if !strings.Contains(rec.Body.String(), off) {
+		t.Errorf("%s, want %s", rec.Body, off)
+	}
+
+	if !strings.Contains(out.String(), "the EFB turned the next frequency on standby off") {
+		t.Errorf("logged:\n%s", out)
+	}
+
+	without, _ := aircraftServerOf(t, &routeserver.Config{Setup: setup})
+
+	got = postSwitch(t, without, routeserver.SetupNextParam+"=0", file())
+	if got.code != http.StatusBadRequest || setup.saves != 0 {
+		t.Errorf("without one: %d %s", got.code, got.body)
 	}
 }
 

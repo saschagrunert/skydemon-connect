@@ -97,6 +97,7 @@
       // doesn't take it back: see takeSetup.
       const switched = this.setupSwitch.version;
       const loadsSwitched = this.loadsSwitch.version;
+      const nextSwitched = this.nextSwitch.version;
       // What the set-up logged goes with it, kept for the next where
       // SkyDemonConnect doesn't answer: see setupNote.
       const notes = takeNotes();
@@ -180,7 +181,7 @@
       if (!settling) {
         this.first = false;
       }
-      this.takeSetup(answer, avionics, switched, loadsSwitched);
+      this.takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched);
       // Moved on the ground far beyond a taxi, not flown: as at a start,
       // the set-up starts over, and which route counts is decided anew
       // with the first answer that tells, see movePending and
@@ -289,9 +290,33 @@
           route.id,
         );
       }
+      if (!avionics && !settling && !first) {
+        this.setNextCall(route, answer.reason, current);
+      }
       this.refreshPage();
       this.window.told(answer.window);
       return POLL_MS;
+    }
+
+    /**
+     * Puts the frequency called next on COM1's standby, see NextCall.tick,
+     * by route, the newest, where it counts, else without one; not while
+     * the answer, by its reason, tells of none yet, nor with SkyDemon routes
+     * off, see noneKind.
+     * @param {ServerRoute | null} route
+     * @param {string} reason
+     * @param {() => boolean} current
+     */
+    setNextCall(route, reason, current) {
+      if (route || noneKind(reason) === "none") {
+        this.sayNextCall(
+          this.setup.next.tick(
+            this.counts(route) ? route : null,
+            this.tracker.blocks,
+            current,
+          ),
+        );
+      }
     }
 
     /**
@@ -1002,18 +1027,21 @@
      * Takes what an answer, of routeOf, says of the cockpit set-up: the
      * switch, unless the request was asked before a tap on it was done,
      * at switched, see CockpitSwitch.takeIn, that of the fuel and payload
-     * alike, at loadsSwitched, and, while avionics, a route
+     * alike, at loadsSwitched, and that of the next frequency, at
+     * nextSwitched, and, while avionics, a route
      * plugin's name, load the routes, what its set-up did, its summary,
      * see pluginSetupText, at the time it was first seen, and its lines,
      * see setupText, shown until the flight ends or it starts over, else
      * what it does, see showSetupState; and what the plugin did with the
      * route, see pluginRoute.
      */
-    takeSetup(answer, avionics, switched, loadsSwitched) {
+    takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched) {
       this.setupSwitch.takeIn(answer.setup, switched);
       this.setup.on = this.setupSwitch.on.get();
       this.loadsSwitch.takeIn(answer.loads, loadsSwitched);
       this.setup.loadsOn = this.loadsSwitch.on.get();
+      this.nextSwitch.takeIn(answer.next, nextSwitched);
+      this.setup.next.on = this.nextSwitch.on.get();
       this.pluginState = avionics ? answer.setupState || "" : "";
       this.pluginRoute = {
         state: answer.routeState || "",

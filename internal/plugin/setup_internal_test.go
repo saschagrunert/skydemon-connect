@@ -38,7 +38,7 @@ func TestSetupGolden(t *testing.T) {
 	s := routeserver.New(&routeserver.Config{
 		Dir:   t.TempDir(),
 		Log:   log.New(&strings.Builder{}, "", 0),
-		Setup: &offSwitch{}, SetupLoads: &offSwitch{},
+		Setup: &offSwitch{}, SetupLoads: &offSwitch{}, SetupNext: &offSwitch{},
 	})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,

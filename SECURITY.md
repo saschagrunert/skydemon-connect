@@ -96,7 +96,8 @@ release, so please check with the latest one.
   user and the openAIP key are in `%LOCALAPPDATA%\SkyDemonConnect`, in
   plain text, which programs running as you can read; the key is never
   in the settings file or the log. The cockpit set-up's switches are
-  there too, in `cockpit-setup.txt` and `cockpit-loads.txt`, and the cruise
+  there too, in `cockpit-setup.txt`, `cockpit-loads.txt` and
+  `cockpit-next.txt`, and the cruise
   measured in your flights, by the aircraft's name in the sim, in
   `measured.json`, your own takeoff and landing distances, by SkyDemon's
   aircraft, in `distances.json`, when the MSFS started that the EFB page's
@@ -288,7 +289,7 @@ are refused.
 | `/simbrief-import` | nothing                                   | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
 | `/simbrief-answer` | a question's ID, `replace=1` or `=0`      | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
 | `/simbrief-open`   | nothing                                   | opens `SimBrief.flightplan` in SkyDemon           | every 5 s, 20 an hour                               |
-| `/cockpit-setup`   | `on=1` or `=0`, or `loads=1` or `=0`      | writes `cockpit-setup.txt` or `cockpit-loads.txt` | 60 an hour                                          |
+| `/cockpit-setup`   | `on=1` or `=0`, `loads=` or `next=` alike | writes the switch's file, e.g. `cockpit-next.txt` | 60 an hour                                          |
 | `/pick-route`      | the route's number and the save it is of  | hands out that route of the newest file           | every second, 60 an hour                            |
 | `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
 | `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |

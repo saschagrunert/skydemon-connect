@@ -384,6 +384,10 @@ const TAPS = {
     clicks: [["loadsSwitch"]],
     changes: [(s) => s.loadsSwitch.on.set(false)],
   },
+  toggleNext: {
+    clicks: [["nextSwitch"]],
+    changes: [(s) => s.nextSwitch.on.set(false)],
+  },
   toggleSetup: {
     clicks: [["setupSwitch"]],
     changes: [(s) => s.setupSwitch.on.set(false)],

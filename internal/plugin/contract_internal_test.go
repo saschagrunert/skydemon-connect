@@ -157,6 +157,7 @@ func TestScriptsMatchServer(t *testing.T) {
 			base + routeserver.SetupPath + `"`,
 			header("SETUP_PARAM", routeserver.SetupParam),
 			header("SETUP_LOADS_PARAM", routeserver.SetupLoadsParam),
+			header("SETUP_NEXT_PARAM", routeserver.SetupNextParam),
 			base + routeserver.WeatherPath + `"`,
 			header("WEATHER_SET_PARAM", weatherpost.SetParam),
 			`WEATHER_URL + "?" + WEATHER_SET_PARAM + "=" + set`,

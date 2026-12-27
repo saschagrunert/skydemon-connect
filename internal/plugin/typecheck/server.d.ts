@@ -30,6 +30,7 @@ interface ServerRoute {
   aircraftKey?: string;
   cockpitSetup: boolean;
   cockpitLoads: boolean;
+  cockpitNext: boolean;
   cockpitSetupDone?: string;
   cockpitSetupRun?: number;
   cockpitSetupPlan?: number;
@@ -231,11 +232,13 @@ interface ImportResult {
   opens?: boolean;
 }
 
-// routeserver.SetupState: whether the cockpit set-up, and the fuel and
-// payload in it, are on, as /cockpit-setup answers.
+// routeserver.SetupState: whether the cockpit set-up, the fuel and payload
+// in it, and the next frequency on standby are on, as /cockpit-setup
+// answers.
 interface SetupResult {
   cockpitSetup: boolean;
   cockpitLoads: boolean;
+  cockpitNext: boolean;
 }
 
 // routeserver.FISAnswer: the FIS of an airport, or of the aircraft in

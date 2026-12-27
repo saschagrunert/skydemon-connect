@@ -489,7 +489,7 @@
    * the sim loaded a flight. Fails after limitMs without an answer,
    * SEARCH_MS by default.
    * @param {FacilityLoader} loader
-   * @param {ServerPoint} p
+   * @param {{ lat: number, lon: number }} p
    * @param {string | undefined} code
    * @param {number} [limitMs]
    */
@@ -567,7 +567,7 @@
    * none was, e.g. "none within 1 NM of it, nor EDDP by its code". Never
    * fails.
    * @param {FacilityLoader} loader
-   * @param {ServerPoint} p
+   * @param {{ lat: number, lon: number }} p
    * @param {string | undefined} code
    * @param {number} limitMs
    * @returns {Promise<{ fac: any, how: string }>}

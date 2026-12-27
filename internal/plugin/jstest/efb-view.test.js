@@ -4281,6 +4281,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   const toggled = [];
   sender.toggleSetup = () => toggled.push("setup");
   sender.toggleLoads = () => toggled.push("loads");
+  sender.toggleNext = () => toggled.push("next");
   const text = (name) =>
     r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
   assert.match(
@@ -4291,6 +4292,10 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
     text("loadsSwitch"),
     "|With fuel and payload|Off: you load them yourself|On|",
   );
+  assert.equal(
+    text("nextSwitch"),
+    "|Next frequency on standby|On COM1, e.g. the Tower while you talk to Ground|On|",
+  );
   assert.match(r.setupSwitch.instance.innerHTML, /sdc-track sdc-on/);
   sender.setupSwitch.on.set(false);
   assert.match(text("setupSwitch"), /\|Off\|$/);
@@ -4298,9 +4303,13 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   assert.match(text("loadsSwitch"), /\|On\|$/);
   sender.loadsSwitch.on.set(false);
   assert.match(text("loadsSwitch"), /\|Off\|$/);
+  assert.match(text("nextSwitch"), /\|On\|$/);
+  sender.nextSwitch.on.set(false);
+  assert.match(text("nextSwitch"), /\|Off\|$/);
   r.setupSwitch.instance.listeners.click();
   r.loadsSwitch.instance.listeners.click();
-  assert.deepEqual(toggled, ["setup", "loads"]);
+  r.nextSwitch.instance.listeners.click();
+  assert.deepEqual(toggled, ["setup", "loads", "next"]);
   // What failed, only then.
   assert.equal(r.switchLine.instance.style.display, "none");
   sender.setupSwitch.status.set("Not changed (<no answer>)");

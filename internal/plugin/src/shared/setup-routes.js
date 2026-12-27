@@ -126,6 +126,7 @@
       profile: null,
       cockpitSetup: true,
       cockpitLoads: true,
+      cockpitNext: true,
     };
   }
 
