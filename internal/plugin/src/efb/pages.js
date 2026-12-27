@@ -190,7 +190,8 @@
    * mark, its dot's, see markedHtml, text, and note, at its end, which
    * step, "" for none; quiet, that its amber dot is enough, without the
    * line in amber: what the aircraft didn't take, from the takeoff on,
-   * when the pilot has set it by hand. next, whether the page says what to
+   * when the pilot has set it by hand; undefined of all else, see
+   * SkyDemonConnectView.warnsUntil. next, whether the page says what to
    * do for the next route, see nextRouteHtml. status, page, steps and taxi
    * are the Sender's, sent, whether the avionics have the newest route, for
    * this flight, counts, whether that is one for it, see Sender.counts,
@@ -265,7 +266,11 @@
           quiet: s.page.flown,
         };
       }
-      if (!setup.arrival && !setup.summary.endsWith("nothing set")) {
+      // Nor one of which nothing was taken, once warned of long enough.
+      if (
+        !setup.arrival &&
+        !/: (?:nothing set$|not taken: )/.test(setup.summary)
+      ) {
         const off = s.page.off && mark !== "warn";
         if ((mark === "ok" || off) && s.of === "route") {
           const at = SET_AT.exec(setup.summary);

@@ -251,8 +251,10 @@ With the EFB app's words in brackets, where they differ.
   `Cockpit set-up 14:32Z`)
 
   The aircraft didn't take those, also when set again: set them
-  yourself. From the takeoff on only the line's dot is amber. The EFB
-  app's page **Cockpit** says why, e.g.
+  yourself. From the takeoff on only the line's dot is amber, and five
+  minutes after you could first see it, the line says what became of the
+  route again. The EFB app's page **Cockpit** goes on saying which and
+  why, e.g.
   `COM1 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own`,
   `…, not set again: the avionics' power is off or just came`.
   [Why](rules.md#when-the-cockpit-is-set-up)

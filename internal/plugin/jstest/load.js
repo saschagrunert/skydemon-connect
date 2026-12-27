@@ -90,11 +90,21 @@ function simVar(values) {
   };
 }
 
+/**
+ * What the ADF's standby is once sent v, in kHz, held before: v is BCD32,
+ * four of its eight digits after the point, and what is no frequency of
+ * an ADF isn't taken.
+ */
+function adfTaken(v, held) {
+  const khz = Number(v.toString(16)) / 10000;
+  return khz >= 100 && khz < 1800 ? khz : held;
+}
+
 // The key events of the cockpit set-up, each with the SimVar it sets, as
 // the sim reads it back, of the value sent and the others: frequencies
-// sent in Hz are read back in MHz, the ADF's, sent as BCD32 Hz, in kHz;
-// and the one it sets where the first can't be read, NaN, as an aircraft
-// without COM RECEIVE EX1 has COM RECEIVE only.
+// sent in Hz are read back in MHz, the ADF's as adfTaken has it; and the
+// one it sets where the first can't be read, NaN, as an aircraft without
+// COM RECEIVE EX1 has COM RECEIVE only.
 const COCKPIT_KEYS = {
   "K:AP_ALT_VAR_SET_ENGLISH": ["AUTOPILOT ALTITUDE LOCK VAR:1", (v) => v],
   "K:HEADING_BUG_SET": ["AUTOPILOT HEADING LOCK DIR:1", (v) => v],
@@ -112,7 +122,7 @@ const COCKPIT_KEYS = {
   "K:NAV2_STBY_SET_HZ": ["NAV STANDBY FREQUENCY:2", (v) => v / 1e6],
   "K:ADF_STBY_SET": [
     "ADF STANDBY FREQUENCY:1",
-    (v) => Number(v.toString(16)) / 1000,
+    (v, values) => adfTaken(v, values["ADF STANDBY FREQUENCY:1"]),
   ],
   // Sent as BCD16, read back as a number.
   "K:1:XPNDR_SET": ["TRANSPONDER CODE:1", (v) => Number(v.toString(16))],

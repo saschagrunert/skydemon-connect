@@ -562,7 +562,7 @@ test("Sender: a route saved at the stand after the set-up without a route sets u
     ["K:NAV1_RADIO_SET_HZ", 115000000],
     ["K:NAV1_STBY_SET_HZ", 112300000],
     ["K:NAV2_RADIO_SET_HZ", 112300000],
-    ["K:ADF_STBY_SET", 0x340500],
+    ["K:ADF_STBY_SET", 0x3405000],
     ["K:KOHLSMAN_SET", 16288],
   ]);
   assert.equal(t.values["COM ACTIVE FREQUENCY:1"], 122.5);

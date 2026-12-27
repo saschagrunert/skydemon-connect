@@ -273,6 +273,10 @@
   // from each other.
   const CARD_SIDE_PX = 24;
   const COLUMNS_APART_PX = 24;
+  // How long the status line says that the aircraft didn't take all of the
+  // cockpit set-up, from when the page first showed it: time to set the
+  // rest by hand. The Cockpit page goes on naming it.
+  const SETUP_WARN_MS = 300000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // How quickly the fuel flow shown follows the engines', and the ground

@@ -827,6 +827,10 @@
   // from each other.
   const CARD_SIDE_PX = 24;
   const COLUMNS_APART_PX = 24;
+  // How long the status line says that the aircraft didn't take all of the
+  // cockpit set-up, from when the page first showed it: time to set the
+  // rest by hand. The Cockpit page goes on naming it.
+  const SETUP_WARN_MS = 300000;
   // Below this ground speed no times are worked out.
   const MIN_LIVE_KT = 30;
   // How quickly the fuel flow shown follows the engines', and the ground
@@ -11220,7 +11224,9 @@
     steps.push({
       key: "adfs",
       want: khz,
-      set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 1000)),
+      // The sim's "Frequency ADF BCD32": eight digits, four of them after
+      // the point of the kHz, 0x03780000 for 378.
+      set: keySetter("K:ADF_STBY_SET", "number", bcd32(khz * 10000)),
       group: "ADF",
       part: ident(ndb),
       label: "ADF",
@@ -34943,7 +34949,8 @@
    * mark, its dot's, see markedHtml, text, and note, at its end, which
    * step, "" for none; quiet, that its amber dot is enough, without the
    * line in amber: what the aircraft didn't take, from the takeoff on,
-   * when the pilot has set it by hand. next, whether the page says what to
+   * when the pilot has set it by hand; undefined of all else, see
+   * SkyDemonConnectView.warnsUntil. next, whether the page says what to
    * do for the next route, see nextRouteHtml. status, page, steps and taxi
    * are the Sender's, sent, whether the avionics have the newest route, for
    * this flight, counts, whether that is one for it, see Sender.counts,
@@ -35018,7 +35025,11 @@
           quiet: s.page.flown,
         };
       }
-      if (!setup.arrival && !setup.summary.endsWith("nothing set")) {
+      // Nor one of which nothing was taken, once warned of long enough.
+      if (
+        !setup.arrival &&
+        !/: (?:nothing set$|not taken: )/.test(setup.summary)
+      ) {
         const off = s.page.off && mark !== "warn";
         if ((mark === "ok" || off) && s.of === "route") {
           const at = SET_AT.exec(setup.summary);
@@ -36688,6 +36699,14 @@
       // first pause or close, though the EFB makes the page as it starts,
       // see BootMode: should it never open it, it would stay hidden.
       this.hidden = false;
+      // opened: the EFB opened the app once. warned: what the status line
+      // said that the aircraft didn't take, each line with when it first
+      // did, of which flight and route, "" for none yet, see warnsUntil,
+      // and lineUntil when the line is shown again by itself, see onUpdate,
+      // Infinity for not.
+      this.opened = false;
+      this.warned = { flight: 0, route: "", lines: new Map() };
+      this.lineUntil = Infinity;
     }
 
     /**
@@ -37125,6 +37144,7 @@
           sender.skyDemonStatus,
           sender.canSend,
           sender.setupStatus,
+          sender.setupLines,
           sender.setupState,
           sender.steps,
         ],
@@ -37617,6 +37637,39 @@
     }
 
     /**
+     * Until when the status line says that the aircraft didn't take all of
+     * setup, see setupShown: SETUP_WARN_MS from when it first said so for
+     * the newest of its lines that tell it, or for its summary where none
+     * does, e.g. of the arrival presets alone; without an end while the
+     * page isn't shown. The same line counts anew for another flight or
+     * route, but not for a route saved in flight, which the cockpit isn't
+     * set up for before the turnaround.
+     * @param {SetupShown} setup
+     */
+    warnsUntil(setup) {
+      if (this.hidden || !this.opened) {
+        return Infinity;
+      }
+      const { flight, flown } = this.sender.page.get();
+      const newest = this.sender.route;
+      const route = newest && !flown ? newest.id : this.warned.route;
+      if (flight !== this.warned.flight || route !== this.warned.route) {
+        this.warned = { flight, route, lines: new Map() };
+      }
+      const { lines } = this.warned;
+      const told = setup.earlier.concat(setup.lines).filter(warnsLine);
+      if (told.length === 0) {
+        told.push(setup.summary.replace(SET_AT, ""));
+      }
+      for (const l of told) {
+        if (!lines.has(l)) {
+          lines.set(l, Date.now());
+        }
+      }
+      return Math.max(...told.map((l) => lines.get(l))) + SETUP_WARN_MS;
+    }
+
+    /**
      * The status line, see statusOf, on every page, and on the Cockpit
      * page what happened to the route in full, with the button that sends
      * it, filled where the page needs it, see PageState, and then on the
@@ -37630,7 +37683,8 @@
       const sent = s.sent.get() && (!s.route || s.counts(s.route));
       const next = this.nextRoute();
       const skyDemon = s.skyDemonStatus.get();
-      const line = statusOf({
+      const setup = this.setupShown();
+      const says = {
         status,
         sent,
         counts: s.counts(s.route),
@@ -37640,10 +37694,21 @@
         // Checked as it taxied out, that check tells of the loads.
         page: s.taxiChecked ? Object.assign({}, page, { load: null }) : page,
         steps: s.steps.get(),
-        setup: this.setupShown(),
+        setup,
         of: s.setupOf(),
         next: !!next && next.text !== "",
-      });
+      };
+      let line = statusOf(says);
+      this.lineUntil =
+        line.quiet === undefined ? Infinity : this.warnsUntil(setup);
+      if (Date.now() >= this.lineUntil) {
+        this.lineUntil = Infinity;
+        line = statusOf(
+          Object.assign(says, {
+            setup: Object.assign({}, setup, { warn: false }),
+          }),
+        );
+      }
       // A triangle where the pilot has something to do on the page a tap
       // opens, not in SkyDemon.
       const more =
@@ -38299,7 +38364,11 @@
     /** Shows the page again, as it is now: see hidden. */
     unhide() {
       this.hidden = false;
+      this.opened = true;
       this.showLive();
+      if (this.refs.statusBar) {
+        this.showStatus();
+      }
     }
 
     // The EFB calls these on an app's view. Paused or closed, the page
@@ -38322,13 +38391,17 @@
     /**
      * The EFB's update loop, time in ms: the app's area measured again
      * at most every MEASURE_MS while shown, as the EFB's window may be
-     * resized.
+     * resized, and the status line shown again once it is time, see
+     * warnsUntil.
      * @param {number} time
      */
     onUpdate(time) {
       if (!this.hidden && !(time - this.measuredAt < MEASURE_MS)) {
         this.measuredAt = time;
         this.measure();
+        if (Date.now() >= this.lineUntil) {
+          this.showStatus();
+        }
       }
     }
     routeGamepadInteractionEvent() {}

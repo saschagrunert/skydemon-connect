@@ -430,13 +430,13 @@ Guide: [The EFB app](efb.md).
    from 10 V on its main bus, the avionics as in
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
 3. Each notice shows once, also should the app load anew.
-4. The status line is amber where something is wrong, of values not
-   taken only its dot from the takeoff until the turnaround. It says
-   `avionics off` before the flight once they had power and lost it for
-   10 seconds, sooner where they no longer have the route. From off
-   blocks to the takeoff it tells of a SkyDemon on this PC that hasn't
-   listened for a minute on the UDP port it last did; a flight without
-   it forgets that port.
+4. The status line is amber where something is wrong; of values not
+   taken only for 5 minutes, and from the takeoff on only its dot. It
+   says `avionics off` before the flight once they lost power for 10
+   seconds, sooner where they no longer have the route. From off blocks
+   to the takeoff it tells of a SkyDemon on this PC that hasn't listened
+   for a minute on the UDP port it last did; a flight without it forgets
+   that port.
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says

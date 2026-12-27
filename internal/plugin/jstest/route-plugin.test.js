@@ -9037,8 +9037,8 @@ test("cockpit set-up: at the route's start, all at once, with one line on the MF
     ["K:NAV1_RADIO_SET_HZ", 115000000],
     ["K:NAV1_STBY_SET_HZ", 112300000],
     ["K:NAV2_RADIO_SET_HZ", 112300000],
-    // 340.5 kHz as BCD32 Hz.
-    ["K:ADF_STBY_SET", 0x340500],
+    // 340.5 kHz as BCD32, four digits after the point.
+    ["K:ADF_STBY_SET", 0x3405000],
   ]);
   // The fuel and payload as Load puts them.
   assert.equal(g.sim["FUEL TANK LEFT MAIN QUANTITY"], 10);
@@ -11795,7 +11795,8 @@ test("cockpit set-up: a save again after one with fewer VORs, changing nothing t
 // The point before SPR moved, SPR still NAV2's: its course goes to the
 // new leg's, as NAV2 holds SPR already.
 test("cockpit set-up: a save again sets a NAV radio's course of a new leg to its VOR, the radio on it", async () => {
-  const xy = Object.assign(fac("N", "XY", 50.1, 7.5), { freqMHz: 400 });
+  // Of all eight digits, as the ADF's largest are.
+  const xy = Object.assign(fac("N", "XY", 50.1, 7.5), { freqMHz: 1234.5 });
   const g = await savedWithVors(
     ["INN", "DR", "SPR", "LEG"],
     ["INN", "XY", "SPR", "LEG"],
@@ -11805,7 +11806,7 @@ test("cockpit set-up: a save again sets a NAV radio's course of a new leg to its
   );
   assert.deepEqual(g.all, [
     ["K:VOR2_SET", 21],
-    ["K:ADF_STBY_SET", 0x400000],
+    ["K:ADF_STBY_SET", 0x12345000],
   ]);
   const lines = plain(g.p.setup.latest.lines);
   assert.ok(
