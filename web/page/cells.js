@@ -53,7 +53,7 @@ export function cells(parts, more) {
  * @param {string} title
  * @param {Child[]} parts
  */
-const section = (title, ...parts) =>
+export const section = (title, ...parts) =>
   h("section", { class: "sec" }, h("h2", null, title), parts);
 
 /**

@@ -117,6 +117,7 @@ export function headElements({ rows, names, options, small }) {
         ...(rows.wind ? [text(rows.wind.right, y, "Wind", attributes)] : []),
         text(rows.time, y, "Time", attributes),
         text(rows.trip, y, "Trip fuel", attributes),
+        ...(rows.cost ? [text(rows.cost.figure, y, "Cost", attributes)] : []),
       ]
     : [];
 }

@@ -20,6 +20,7 @@
 
 import { besideWeight, beyondBy } from "../draw/limits.js";
 import { isLittle } from "../draw/scene.js";
+import { tripCost } from "./cost.js";
 import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
 import { dot, link, nb } from "./parts.js";
@@ -360,23 +361,26 @@ function tripWords(app, trip, totals) {
   }
   const { minutes, burned, left, unit } = counted;
   const taxi = counted.taxi ?? 0;
+  const cost = tripCost(counted.cost, app.currency);
   const count = trip.flights.length;
   // One without a wind has all of them counted without.
   const isStill =
     !totals.wind && trip.flights.some((id) => app.flightState(id).air);
-  const taken = [
+  const taken = () => [
     count === 2 ? "Both" : `All ${count}`,
     isStill ? ", in still air: " : ": ",
     clock(minutes, true),
     ", ",
+    cost && [cost, ", "],
     fuel(burned + taxi, unit),
     " used",
-    taxi > 0 && " with taxi",
+    // A phone has room for either this or the cost.
+    taxi > 0 && h("span", { class: cost ? "or-cost" : null }, " with taxi"),
   ];
   const early = tooEarly(app, totals).map((words) => [". ", dot(), nb(words)]);
   /** @type {(isMarked: boolean, by: number, isShort: boolean) => Child[]} */
   const all = (isMarked, by, isShort) => [
-    taken,
+    taken(),
     left !== null && [
       ", ",
       isMarked && dot(),

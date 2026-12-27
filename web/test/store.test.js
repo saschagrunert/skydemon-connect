@@ -8,6 +8,7 @@ import {
   filesKeptInTab,
   forgetEverything,
   forgetUser,
+  keepCurrency,
   keepFilesInTab,
   keepInTab,
   keepMine,
@@ -16,6 +17,7 @@ import {
   keepWindsInTab,
   keepsMine,
   keepsNames,
+  keptCurrency,
   keptInTab,
   keptMine,
   keptNames,
@@ -219,7 +221,7 @@ test("the names of points are kept on the device until there are none", () => {
   assert.equal(keepsNames(), true);
 });
 
-test("the pilot's own distances and runways are kept, those changed last", () => {
+test("the pilot's own distances, runways, rates and prices are kept, those changed last", () => {
   const runway = (code) => ({ code, name: "", lengthM: 600, surface: "grass" });
   const own = {
     name: "Cessna 172",
@@ -227,20 +229,29 @@ test("the pilot's own distances and runways are kept, those changed last", () =>
     takeoffM: 500,
     landingM: 0,
   };
-  const nothing = { distances: [], runways: [] };
+  const nothing = { distances: [], runways: [], rates: [], prices: [] };
   assert.deepEqual(keptMine(), nothing);
-  const mine = { distances: [own], runways: [runway("EDXX")] };
+  const mine = {
+    distances: [own],
+    runways: [runway("EDXX")],
+    rates: [
+      { name: "Cessna 172", registration: "", hourly: 180, withFuel: false },
+    ],
+    prices: [{ fuel: "avgas", price: 2.9, per: "L" }],
+  };
   assert.equal(keepMine(mine), true);
   assert.deepEqual(keptMine(), mine);
   assert.deepEqual(Object.keys(tab), []);
   assert.deepEqual(Object.keys(browser), [
     PREFIX + "distances",
     PREFIX + "runways",
+    PREFIX + "rates",
+    PREFIX + "prices",
   ]);
 
   const many = Array.from({ length: 201 }, (_, i) => runway(`X${i}`));
-  keepMine({ distances: [], runways: many });
-  assert.deepEqual(keptMine(), { distances: [], runways: many.slice(1) });
+  keepMine({ ...nothing, runways: many });
+  assert.deepEqual(keptMine(), { ...nothing, runways: many.slice(1) });
   assert.deepEqual(Object.keys(browser), [PREFIX + "runways"]);
 
   browser[PREFIX + "distances"] = "{}";
@@ -259,10 +270,24 @@ test("the pilot's own distances and runways are kept, those changed last", () =>
   assert.equal(keepsMine(), true);
 });
 
+test("the pilot's currency is kept, also that there is none", () => {
+  assert.equal(keptCurrency(), null);
+  for (const currency of ["CHF", ""]) {
+    assert.equal(keepCurrency(currency), true);
+    assert.equal(keptCurrency(), currency);
+  }
+});
+
 test("everything of the page is forgotten, nothing of another one's", async () => {
   keepUser("pilot", true);
   keepNames([{ lat: 50, lon: 7, ident: "ECHOX", name: "", from: "gpx" }]);
-  keepMine({ distances: [{ name: "" }], runways: [{ code: "EDXX" }] });
+  keepMine({
+    distances: [{ name: "" }],
+    runways: [{ code: "EDXX" }],
+    rates: [{ name: "" }],
+    prices: [{ fuel: "" }],
+  });
+  keepCurrency("EUR");
   keepInTab("state", 1);
   keepFilesInTab([file("a", 1)]);
   tab.other = "1";
@@ -285,8 +310,11 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.equal(keepNames([]), false);
   assert.deepEqual(keptNames(), []);
   assert.equal(keepsMine(), false);
-  assert.equal(keepMine({ distances: [], runways: [] }), false);
-  assert.deepEqual(keptMine(), { distances: [], runways: [] });
+  const nothing = { distances: [], runways: [], rates: [], prices: [] };
+  assert.equal(keepMine(nothing), false);
+  assert.deepEqual(keptMine(), nothing);
+  assert.equal(keepCurrency("EUR"), false);
+  assert.equal(keptCurrency(), null);
   assert.equal(forgetUser(), false);
   assert.equal(await storeAircraft(file("a", 1)), false);
   assert.deepEqual(await storedAircraft(), []);

@@ -26,6 +26,10 @@ func (p *Planner) trip(arg TripArg) (TripTotals, error) {
 	out := tripOf(arg.Trip, all)
 	out.Wind = airs[0] != nil
 
+	if out.Minutes != nil {
+		out.Cost = p.costOfAll(all)
+	}
+
 	return out, nil
 }
 

@@ -57,6 +57,8 @@ func (p *Planner) takeMine(mine Mine) (None, error) {
 	}
 
 	mine.Runways = valid
+	mine.Rates = slices.DeleteFunc(mine.Rates, func(r MyRate) bool { return !r.valid() })
+	mine.Prices = slices.DeleteFunc(mine.Prices, func(f FuelPrice) bool { return !f.valid() })
 	p.mine = mine
 
 	return None{}, nil
@@ -68,6 +70,8 @@ func (m *Mine) UnmarshalJSON(data []byte) error {
 	var all struct {
 		Distances []jsontext.Value `json:"distances"`
 		Runways   []jsontext.Value `json:"runways"`
+		Rates     []jsontext.Value `json:"rates"`
+		Prices    []jsontext.Value `json:"prices"`
 	}
 
 	err := json.Unmarshal(data, &all, json.RejectUnknownMembers(true))
@@ -77,6 +81,8 @@ func (m *Mine) UnmarshalJSON(data []byte) error {
 
 	m.Distances = readable[distances.OwnOf](all.Distances)
 	m.Runways = readable[MyRunway](all.Runways)
+	m.Rates = readable[MyRate](all.Rates)
+	m.Prices = readable[FuelPrice](all.Prices)
 
 	return nil
 }

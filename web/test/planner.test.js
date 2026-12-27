@@ -68,9 +68,10 @@ test("the choices are other ones in the wind, and in each", () => {
   const go = goPart(() => ({ choices: [] }));
   const planner = new Planner(go);
   const air = { winds: "w1", departure: Date.UTC(2026, 5, 20, 14) };
-  const still = planner.drawn(flight("f"), null);
-  const windy = planner.drawn(flight("f"), air);
+  const still = planner.drawn(flight("f"), null, "EUR");
+  const windy = planner.drawn(flight("f"), air, "");
   assert.deepEqual([still.windOf, windy.windOf], [null, "14:00Z"]);
+  assert.deepEqual([still.currency, windy.currency], ["EUR", ""]);
   still.choices("altitude", {});
   const list = windy.choices("altitude", {});
   assert.equal(windy.choices("altitude", {}), list);

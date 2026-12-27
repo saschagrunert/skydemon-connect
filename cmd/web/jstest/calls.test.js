@@ -100,10 +100,14 @@ function timed(name, run) {
   return out;
 }
 
-/** The numbers finer than a tenth, but where the contract has them so. */
+/**
+ * The numbers finer than a tenth, a cost than a hundredth, but where the
+ * contract has them so.
+ */
 function tooFine(value, at) {
   if (typeof value === "number") {
-    return Math.abs(value * 10 - Math.round(value * 10)) < 1e-6
+    const parts = value * (at.endsWith(".cost") ? 100 : 10);
+    return Math.abs(parts - Math.round(parts)) < 1e-6
       ? []
       : [`${at}: ${value}`];
   }
@@ -1043,6 +1047,8 @@ test("the pilot's own distances and runways", () => {
       { code, name, lengthM: 400, surface: "grass" },
       { code: "EDXX", name: "north", lengthM: 400, surface: "" },
     ],
+    rates: [],
+    prices: [],
   };
   desk.ask("mine", mine);
   const plan = planOf(desk, flight, {});
@@ -1065,8 +1071,52 @@ test("the pilot's own distances and runways", () => {
   assert.equal(picked.sums.why, "picked");
   assert.match(picked.sums.ends[0].about, /wet/);
 
-  desk.ask("mine", { distances: [], runways: [] });
+  desk.ask("mine", { distances: [], runways: [], rates: [], prices: [] });
   assert.deepEqual(planOf(desk, flight, {}), book);
+});
+
+test("what a flight costs, by SkyDemon's rate and by the pilot's own", () => {
+  const desk = Desk.start();
+  desk.airports();
+  for (const name of [AIRCRAFT[0], ...filesIn(EXAMPLE, ".flightplan")]) {
+    desk.open(name);
+  }
+  const { flights, trips } = desk.ask("list");
+  const [flight] = flights;
+  const costs = () => {
+    const { flown, planned, rate } = planOf(desk, flight, {});
+    const { cost } = desk.ask("trip", {
+      trip: trips[0].id,
+      picks: {},
+      air: {},
+    });
+    return { flown, planned, rate, trip: cost };
+  };
+  const before = costs();
+  const { flown, rate } = before;
+  assert.equal(flown.cost, (rate.hourly * flown.minutes) / 60);
+  assert.equal(before.planned.cost, flown.cost);
+  assert.ok(before.trip > flown.cost);
+  assert.deepEqual([rate.own, rate.withFuel], [false, true]);
+
+  const { name, registration } = flight.routes[0].aircraft;
+  const mine = {
+    distances: [],
+    runways: [],
+    rates: [{ name, registration, hourly: 120, withFuel: false }],
+    prices: [],
+  };
+  desk.ask("mine", mine);
+  assert.deepEqual([costs().flown.cost, costs().trip], [null, null]);
+  desk.ask("mine", {
+    ...mine,
+    prices: [{ fuel: rate.fuel, price: 2, per: "L" }],
+  });
+  const { fuel } = planOf(desk, flight, {});
+  const own = costs();
+  const wanted = 2 * flown.minutes + 2 * (flown.trip + fuel.taxi);
+  assert.ok(Math.abs(own.flown.cost - wanted) < 0.006, own.flown.cost);
+  assert.deepEqual([own.rate.own, own.rate.skydemon], [true, rate.hourly]);
 });
 
 test("every call says what is wrong with it", () => {

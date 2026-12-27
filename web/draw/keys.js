@@ -7,10 +7,12 @@
 import { emptyAt, phases } from "./flight.js";
 import { clamp } from "./geometry.js";
 import {
+  costText,
   differenceText,
   factsOf,
   isBlown,
   isTooHigh,
+  moreCostText,
   warningsOf,
 } from "./scene.js";
 import {
@@ -62,6 +64,44 @@ const timeWidth =
 /** @type {(size: number, unit: FuelUnit) => Width} */
 const fuelWidth = (size, unit) => (choice) =>
   widthOf(fuelText(choice.trip ?? 0, unit), size, true);
+
+/**
+ * What a choice costs, without its currency where that has no room. No head
+ * says what it is, as over the rows, so where nothing else does a word.
+ *
+ * @type {(scene: Scene, choice: Choice, hasUnit: boolean) => string}
+ */
+const costWords = (scene, choice, hasUnit) => {
+  const words = costText(scene, choice);
+  if (!hasUnit) {
+    return words.replace(/^[^\d–]+/, "");
+  }
+  const isBare = choice.cost === null || scene.money?.currency === "";
+  return words && isBare ? `cost ${words}` : words;
+};
+
+/** @type {(scene: Scene, size: number, hasUnit: boolean) => Width} */
+const costWidth = (scene, size, hasUnit) => (choice) =>
+  widthOf(costWords(scene, choice, hasUnit), size, true);
+
+/**
+ * How much of what the choices cost there is room for: first goes how that
+ * compares, then the currency.
+ *
+ * @param {Scene} scene
+ * @param {boolean} stacked
+ * @param {number} room
+ * @param {(hasUnit: boolean) => Width} width
+ * @returns {Pick<KeyForm, "costUnit" | "costMore">}
+ */
+function costForm(scene, stacked, room, width) {
+  const { list } = scene;
+  const costUnit = widest(list, width(true)) <= room;
+  /** @type {Width} */
+  const both = (choice) =>
+    width(true)(choice) + widthOf(moreCostText(scene, choice), SMALL) + 8;
+  return { costUnit, costMore: !stacked && widest(list, both) <= room };
+}
 
 /**
  * The width of what is wrong with a choice, in the shortest form, or in one
@@ -144,6 +184,7 @@ const narrowWidth = (scene, unit, size, tag, named) => (choice) =>
     nameWidth(size, named)(choice),
     timeWidth(scene, size)(choice),
     fuelWidth(size, unit)(choice),
+    costWidth(scene, size, false)(choice),
   );
 
 /**
@@ -216,10 +257,14 @@ export function keyForm(full, scene, unit, lines) {
     tag,
     warned,
     windUnit: widest(list, (choice) => markWidth(choice, size)) <= room,
+    ...costForm(scene, stacked, room, (hasUnit) =>
+      costWidth(scene, size, hasUnit),
+    ),
     height:
       74 +
       KEY_LINE *
         (Number(stacked) +
+          Number(scene.money !== null) +
           Number(sub.sub === "below") +
           Number(warned) +
           factLines),
@@ -422,6 +467,15 @@ export function keyElements(form, scene, choice, unit, left, top) {
     ),
   );
 
+  if (scene.money) {
+    y += KEY_LINE;
+    const [cost, more] = costOf(form, scene, choice);
+    elements.push(
+      start(cost, form.size, choice.cost === null ? "fd-d" : main),
+      more && end(more, SMALL, "fd-d"),
+    );
+  }
+
   y += KEY_LINE;
   const apart = form.sub === "split" ? widthOf(second, SMALL) + 8 : 0;
   elements.push(
@@ -433,6 +487,18 @@ export function keyElements(form, scene, choice, unit, left, top) {
   );
   return elements;
 }
+
+/**
+ * What a key's choice costs, and how that compares where there is room.
+ *
+ * @param {KeyForm} form
+ * @param {Scene} scene
+ * @param {Choice} choice
+ */
+const costOf = ({ costUnit, costMore }, scene, choice) => [
+  costWords(scene, choice, costUnit),
+  costMore ? moreCostText(scene, choice) : "",
+];
 
 /**
  * What a key says below its figures: how it compares, what is wrong, and

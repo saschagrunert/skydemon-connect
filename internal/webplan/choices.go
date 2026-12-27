@@ -248,7 +248,7 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		Min: minutes(f.Descent), ToGo: tenth(f.end().NM - f.Descent.NM),
 	}
 	out.Burns, out.Path, out.Wind = s.burns(), s.path(), s.wind()
-	out.Uncounted, out.Needed = s.uncounted(), s.Needed
+	out.Uncounted, out.Needed, out.Cost = s.uncounted(), s.Needed, p.costOf(s)
 
 	return out
 }

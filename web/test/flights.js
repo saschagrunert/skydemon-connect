@@ -338,6 +338,9 @@ const clock = (minutes) =>
  *   unit, fuelUnit, known, title    as of Flight
  *   wind      how many kt a wind helps at an altitude and after so many NM,
  *             below 0 for one against the flight, none for still air
+ *   rates     what an hour of an aircraft costs, by its name, none for one
+ *             without a rate
+ *   currency  as of DrawnFlight
  *   lent      true where the aircraft is another than the route's own, so
  *             that none is the planned one, and nothing is as planned
  */
@@ -355,6 +358,8 @@ export function flightOf({
   fuelUnit = "L",
   known = true,
   wind = null,
+  rates = {},
+  currency = "",
   lent = false,
 }) {
   const all = { ...AIRCRAFT, ...hangar };
@@ -453,7 +458,14 @@ export function flightOf({
       maxKg: own.maxKg,
       balance: isKnown ? (own.balance ?? "inside") : "unknown",
       outside: isKnown ? (own.outside ?? []) : [],
+      cost: costOf(picks.aircraft, Math.round(minutes)),
     };
+  }
+
+  /** What an aircraft costs for a time, to a hundredth. */
+  function costOf(name, minutes) {
+    const rate = rates[name];
+    return rate ? Math.round((rate * minutes * 100) / 60) / 100 : null;
   }
 
   /** The fuel needed with the reserves, all of them holding. */
@@ -617,6 +629,7 @@ export function flightOf({
     planned,
     questions,
     windOf: wind && "14:00Z",
+    currency,
     choices,
     routes: Object.keys(routes).map(() => ({ simbrief: null })),
   };
@@ -643,6 +656,7 @@ const UNKNOWN = {
   burns: null,
   path: [],
   wind: null,
+  cost: null,
 };
 
 const VIA_SGB = ["EDKB:A:0 ECHO:R:7 SGB:V:24 NOVEM:R:37 EDFE:A:6", 4500];
@@ -734,6 +748,16 @@ export const FLIGHTS = {
     },
   }),
   missing: flightOf({ known: false, routes: { "via SGB": VIA_SGB } }),
+  costs: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: {
+      "via SGB": VIA_SGB,
+      "via KOBLN": VIA_KOBLN,
+      "via GIESN": VIA_GIESN,
+    },
+    rates: { "D-EXXX": 180, "D-EYYY": 162 },
+    currency: "EUR",
+  }),
 };
 
 /** With the flight, more so higher up and on. */
@@ -791,6 +815,13 @@ export const WINDY = {
     aircraft: ["D-EXXX", "D-EYYY"],
     routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
   }),
+  costly: flightOf({
+    wind: (ft) => (ft > 5000 ? -130 : -35),
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+    rates: { "D-EXXX": 180 },
+    currency: "GBP",
+  }),
   storm: flightOf({ wind: () => -140, routes: { "via SGB": VIA_SGB } }),
 };
 
@@ -832,6 +863,21 @@ const loadedApart = (loads) =>
 
 /** What a pilot's own files may have, too: each is hard to draw. */
 export const EXTREMES = {
+  // Costs: four digits and a currency in letters, one without a rate, and
+  // hundredths.
+  dear: flightOf({
+    title: "EDKB-EDDC",
+    usable: 40,
+    aircraft: ["D-EXXX", "D-EYYY", "D-EZZZ"],
+    routes: { "via FULDA": ["EDKB:A:0 FULDA:V:80 EDDC:A:105", 4500] },
+    rates: { "D-EXXX": 980, "D-EZZZ": 230 },
+    currency: "CHF",
+  }),
+  cheap: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+    rates: { "D-EXXX": 95, "D-EYYY": 110 },
+  }),
   // Points: very many, some at their own altitudes, or without a name.
   points: flightOf({
     usable: 120,

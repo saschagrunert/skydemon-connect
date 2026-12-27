@@ -16,7 +16,7 @@
  *   TripTotals,
  * } from "../planner.d.ts"
  */
-/** @import { Drawing, DrawnFlight, Place } from "../draw/types.d.ts" */
+/** @import { Drawing, DrawnFlight, Money, Place } from "../draw/types.d.ts" */
 /** @import { App, View } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { Planner } from "./planner.js" */
@@ -24,7 +24,7 @@
 import { mount } from "../draw.js";
 import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
-import { isBlown, isInHours } from "../draw/scene.js";
+import { isBlown, isInHours, moneyOf } from "../draw/scene.js";
 import { windStatus } from "./air.js";
 import {
   alternateFact,
@@ -34,6 +34,7 @@ import {
 } from "./alternate.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
+import { costCard, costLine } from "./cost.js";
 import { fill, find, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
 import { fitParts, fuelCard, minimumLine } from "./fuel.js";
@@ -129,6 +130,10 @@ class PlanPage {
   #allNotes = false;
   /** Whether the flight's times are in hours, as in the drawing. */
   #inHours = false;
+  /** How its costs are written there, null for none. */
+  #money = /** @type {Money | null} */ (null);
+  /** The rates, the prices and the currency the drawing has. */
+  #costs = "";
 
   /** @param {App} app */
   constructor(app) {
@@ -259,7 +264,8 @@ class PlanPage {
     const { flight } = this;
     const { air } = this.did;
     this.#air = air;
-    const drawn = planner.drawn(flight, air);
+    this.#costs = this.#rates();
+    const drawn = planner.drawn(flight, air, this.app.currency);
     if (flight.known) {
       return drawn;
     }
@@ -296,7 +302,10 @@ class PlanPage {
   update() {
     const { app } = this;
     const flight = this.#open();
-    const isOther = flight !== this.flight || this.did.air !== this.#air;
+    const isOther =
+      flight !== this.flight ||
+      this.did.air !== this.#air ||
+      this.#rates() !== this.#costs;
     const wasCounted = isCounted(this.plan);
     this.flight = flight;
     this.plan = this.#planned();
@@ -318,6 +327,12 @@ class PlanPage {
     return true;
   }
 
+  /** What the costs are counted by. */
+  #rates() {
+    const { rates, prices } = this.app.mine();
+    return JSON.stringify([rates, prices, this.app.currency]);
+  }
+
   /** What the drawing shows of the flight. */
   #key() {
     const { question, picks, air } = this.did;
@@ -328,20 +343,27 @@ class PlanPage {
   #write() {
     const { app, flight, plan, big } = this;
     refill(this.said, windStatus(flight.id));
-    this.#inHours = Boolean(
-      app.planner && isInHours(this.#drawnFlight(app.planner), plan.picks),
-    );
+    const drawn = app.planner && this.#drawnFlight(app.planner);
+    this.#inHours = drawn !== null && isInHours(drawn, plan.picks);
+    this.#money = drawn && moneyOf(drawn, plan.picks);
+    const isPlan = plan.changed.length === 0;
     refill(
       this.answers,
       (isCounted(plan) || big) &&
         answers(
           app,
           plan.flown,
-          plan.changed.length > 0 ? (plan.planned?.minutes ?? null) : null,
+          isPlan ? null : (plan.planned?.minutes ?? null),
           flight.fuelUnit,
           basisWords(flight, plan, this.#inHours),
           this.#inHours,
           minimumLine(app, plan, flight.fuelUnit),
+          costLine(
+            app,
+            plan.flown,
+            isPlan ? null : (plan.planned?.cost ?? null),
+            this.#money,
+          ),
         ),
     );
     fill(this.head, this.#headParts());
@@ -511,6 +533,7 @@ class PlanPage {
             isWindy: this.did.air !== null,
             goingOn: goesOn,
           }),
+          costCard(app, flight, plan, this.#money, this.#inHours),
         ),
     ];
   }

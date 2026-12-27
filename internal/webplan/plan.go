@@ -30,6 +30,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Balance: s.Balance,
 		Fields:  s.Fields,
 		Known:   figures.Known(),
+		Rate:    p.rateOf(picked.Craft),
 		Notes:   notesOf(s, time.UnixMilli(arg.Now)),
 	}
 
@@ -53,6 +54,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 	// own isn't known.
 	if planned.Flown != nil {
 		out.Planned = planned.totals()
+		out.Planned.Cost = p.costOf(planned)
 	}
 
 	out.Fuel = s.fuel()

@@ -440,8 +440,8 @@ const NUMBER = /^(0?[1-9]|[12]\d|3[0-6])[A-Z]?$/;
  */
 function change(app, field, mine) {
   const { code } = field;
-  const isDone = keepOwn(app, ({ distances, runways }) => ({
-    distances,
+  const isDone = keepOwn(app, ({ runways, ...others }) => ({
+    ...others,
     runways: [
       ...runways.filter((one) => one.code !== code),
       ...(mine ? [mine] : []),

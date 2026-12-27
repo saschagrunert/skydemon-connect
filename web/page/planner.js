@@ -166,12 +166,14 @@ export class Planner {
    *
    * @param {Flight} flight
    * @param {Air | null} air
+   * @param {string} currency see App.currency
    * @returns {DrawnFlight}
    */
-  drawn(flight, air) {
+  drawn(flight, air, currency) {
     return {
       ...flight,
       windOf: air && zulu(air.departure),
+      currency,
       choices: (question, picks) => this.choices(flight, question, picks, air),
     };
   }

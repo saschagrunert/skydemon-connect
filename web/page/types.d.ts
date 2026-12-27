@@ -260,13 +260,23 @@ export interface App {
   readWinds(url: string, answer: Answer): Promise<Winds>;
   /** A forecast by Winds.id, null for one that isn't here any more. */
   winds(id: string): Winds | null;
-  /** The pilot's own distances and runways, or those tried in the example. */
+  /**
+   * The pilot's own distances, runways, rates and prices, or those tried in
+   * the example.
+   */
   mine(): Mine;
   /**
    * Changes them, and keeps them in this browser, but not the example's. It
    * says whether the browser keeps those it is to, and draws nothing.
    */
   changeMine(change: (mine: Mine) => Mine): boolean;
+  /**
+   * The currency of all costs, as the pilot picked it, else that of where the
+   * browser is, e.g. "EUR", "" for none: see money.js.
+   */
+  readonly currency: string;
+  /** Changes it, as changeMine does. */
+  changeCurrency(currency: string): boolean;
   /** Closes files by OpenFile.id, and gives what is open then. */
   close(files: string[]): Listing;
   /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */

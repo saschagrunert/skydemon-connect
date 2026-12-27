@@ -92,6 +92,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[Needed](), reflect.TypeFor[Diversion](),
 		reflect.TypeFor[FieldPick](), reflect.TypeFor[FieldPicks](),
 		reflect.TypeFor[PlanField](), reflect.TypeFor[Mine](), reflect.TypeFor[MyRunway](),
+		reflect.TypeFor[MyRate](), reflect.TypeFor[FuelPrice](), reflect.TypeFor[Rate](),
 		reflect.TypeFor[distances.OwnOf](), reflect.TypeFor[distances.Own](),
 		reflect.TypeFor[distances.Known](), reflect.TypeFor[distances.Sums](),
 		reflect.TypeFor[distances.EndSums](), reflect.TypeFor[distances.Step](),

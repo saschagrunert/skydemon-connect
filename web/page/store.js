@@ -3,7 +3,8 @@
  *
  * - the aircraft, in IndexedDB, until the pilot forgets them,
  * - the names of points that files had, in localStorage, likewise,
- * - the pilot's own distances and runways, in localStorage, likewise,
+ * - the pilot's own distances, runways, rates and prices, and the currency of
+ *   these, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - what is open, the forecasts got last, and who SimBrief was asked for
  *   last, in sessionStorage, so that a reload brings it back, and a tablet
@@ -232,10 +233,10 @@ export function keptNames() {
   return Array.isArray(names) ? names : [];
 }
 
-// ---- The browser: the pilot's own distances and runways
+// ---- The browser: the pilot's own distances, runways, rates and prices
 
 /** The parts of Mine, each a key. */
-const MINE = /** @type {const} */ (["distances", "runways"]);
+const MINE = /** @type {const} */ (["distances", "runways", "rates", "prices"]);
 /** The most of each: those changed last. */
 const MOST = 200;
 
@@ -243,8 +244,8 @@ const MOST = 200;
 let hasRoomForMine = true;
 
 /**
- * Keeps the pilot's own distances and runways, instead of those before. It
- * says whether they are kept.
+ * Keeps the pilot's own distances, runways, rates and prices, instead of
+ * those before. It says whether they are kept.
  *
  * @param {Mine} mine those changed last at the end
  */
@@ -278,14 +279,27 @@ export const keepsMine = () =>
  * @returns {Mine}
  */
 export function keptMine() {
-  const [distances, runways] = MINE.map((key) => {
+  const [distances, runways, rates, prices] = MINE.map((key) => {
     const all = get(browserStorage, key);
     return Array.isArray(all)
       ? all.filter((one) => typeof one === "object" && one !== null)
       : [];
   });
-  return { distances, runways };
+  return { distances, runways, rates, prices };
 }
+
+const CURRENCY = "currency";
+
+/**
+ * Keeps the pilot's currency, "" for none. It says whether it is kept.
+ *
+ * @param {string} currency
+ */
+export const keepCurrency = (currency) =>
+  put(browserStorage, CURRENCY, currency);
+
+/** The currency kept, which nobody checked, null where none was picked. */
+export const keptCurrency = () => get(browserStorage, CURRENCY);
 
 // ---- The browser: the aircraft
 
@@ -345,8 +359,8 @@ export async function removeAircraft(name) {
 
 /**
  * Forgets everything the page kept in this browser: the aircraft, the names
- * of points, the pilot's own distances and runways, the SimBrief user and
- * what is open. It says whether all is gone.
+ * of points, the pilot's own distances, runways, rates and prices, the
+ * SimBrief user and what is open. It says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */

@@ -104,8 +104,9 @@ export interface Calls {
    */
   remember: { arg: Names; answer: Listing };
   /**
-   * Takes the pilot's own distances and runways, instead of those it had:
-   * after loading and on each change. An entry that can't be one is left out.
+   * Takes the pilot's own distances, runways, rates and prices, instead of
+   * those it had: after loading and on each change. An entry that can't be one
+   * is left out.
    */
   mine: { arg: Mine; answer: None };
   /**
@@ -415,6 +416,51 @@ export interface Mine {
   distances: OwnOf[];
   /** The runway of an airfield, one entry each. */
   runways: MyRunway[];
+  /** What an hour of an aircraft costs, one entry each. */
+  rates: MyRate[];
+  /** The price of each kind of fuel, one entry each. */
+  prices: FuelPrice[];
+}
+
+/**
+ * What an hour of an aircraft costs the pilot, by the name and the
+ * registration of Aircraft. It counts instead of SkyDemon's, see Rate. All
+ * money is in the pilot's currency, which Go doesn't know.
+ */
+export interface MyRate {
+  name: string;
+  registration: string;
+  /** Above 0, up to 1,000,000. */
+  hourly: number;
+  /** Whether the fuel is in it. */
+  withFuel: boolean;
+}
+
+/** What the pilot pays for a kind of fuel. */
+export interface FuelPrice {
+  /** See Rate.fuel. */
+  fuel: "avgas" | "mogas" | "jet" | "diesel" | "";
+  /** Above 0, up to 1,000,000, for one of per. */
+  price: number;
+  per: "L" | "USG";
+}
+
+/** What an aircraft costs. */
+export interface Rate {
+  /** What an hour of flight costs: the pilot's own, else SkyDemon's, 0 for none. */
+  hourly: number;
+  /** Whether the fuel is in it. */
+  withFuel: boolean;
+  /** Whether that is the pilot's own, see Mine.rates. */
+  own: boolean;
+  /** SkyDemon's, 0 for none, and whether the fuel is in that. */
+  skydemon: number;
+  skydemonWithFuel: boolean;
+  /** What it burns as SkyDemon has it, "" for one not known. */
+  fuel: "avgas" | "mogas" | "jet" | "diesel" | "";
+  /** The pilot's price of that, see Mine.prices, 0 for none. */
+  price: number;
+  per: "L" | "USG";
 }
 
 /**
@@ -947,6 +993,12 @@ export interface Choice {
    * neither a reserve nor the alternate is counted: say so, as before.
    */
   needed: Needed | null;
+  /**
+   * What the flight costs, to a hundredth: Rate.hourly for minutes and, where
+   * the fuel isn't in it, trip and the taxi fuel by Rate.price. null without
+   * a rate or the price it needs, and where nothing is counted.
+   */
+  cost: number | null;
 }
 
 /**
@@ -1167,6 +1219,8 @@ export interface Plan {
   fields: PlanField[];
   /** What the form for the pilot's own distances of the aircraft starts from. */
   known: Known;
+  /** What the aircraft costs, null without a known one. */
+  rate: Rate | null;
   /** What to tell beside the figures, the ones to check first. */
   notes: Note[];
 }
@@ -1308,6 +1362,7 @@ export interface Totals {
   leftMin: number | null;
   /** null as Plan.weight is. */
   takeoffKg: number | null;
+  cost: number | null;
 }
 
 /** What a flight takes without its wind, as in Choice. */
@@ -1729,6 +1784,8 @@ export interface TripTotals {
   unit: FuelUnit;
   /** Whether all flights are in their wind, else all are in still air. */
   wind: boolean;
+  /** What all cost, see Choice.cost: null also where that of one isn't known. */
+  cost: number | null;
 }
 
 export interface TripFlight {
@@ -1944,10 +2001,11 @@ export interface AircraftPage {
   copy: CopyValue[];
   /** SkyDemon's envelope, null without its aircraft. */
   balance: AircraftBalance | null;
-  /** The next three are null without SkyDemon's aircraft. */
+  /** The next four are null without SkyDemon's aircraft. */
   performance: Performance | null;
   tanks: AircraftTanks | null;
   weights: AircraftWeights | null;
+  rate: Rate | null;
   /** The two aircraft of SkyDemon's, null unless beside is one. */
   pair: AircraftPair | null;
 }

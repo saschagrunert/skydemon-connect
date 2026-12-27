@@ -6,6 +6,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/balance"
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 // The types of web/planner.d.ts, which says what each field is, each by the
@@ -162,6 +163,37 @@ type NamedPoint struct {
 type Mine struct {
 	Distances []distances.OwnOf `json:"distances"`
 	Runways   []MyRunway        `json:"runways"`
+	Rates     []MyRate          `json:"rates"`
+	Prices    []FuelPrice       `json:"prices"`
+}
+
+// MyRate is what an hour of an aircraft costs the pilot.
+type MyRate struct {
+	Name         string  `json:"name"`
+	Registration string  `json:"registration"`
+	Hourly       float64 `json:"hourly"`
+	WithFuel     bool    `json:"withFuel"`
+}
+
+// FuelPrice is what the pilot pays for a kind of fuel, for one of Per,
+// flightplan.FuelShownLitres or flightplan.FuelShownUSGallons.
+type FuelPrice struct {
+	Fuel  flightplan.FuelKind `json:"fuel"`
+	Price float64             `json:"price"`
+	Per   string              `json:"per"`
+}
+
+// Rate is what an aircraft costs: Hourly counts, the pilot's own or
+// SkyDemon's, and Price, for one of Per, where that is without fuel.
+type Rate struct {
+	Hourly           float64             `json:"hourly"`
+	WithFuel         bool                `json:"withFuel"`
+	Own              bool                `json:"own"`
+	SkyDemon         float64             `json:"skydemon"`
+	SkyDemonWithFuel bool                `json:"skydemonWithFuel"`
+	Fuel             flightplan.FuelKind `json:"fuel"`
+	Price            float64             `json:"price"`
+	Per              string              `json:"per"`
 }
 
 // MyRunway is a runway the pilot has typed in, by the code of its airfield.
@@ -489,6 +521,7 @@ type Choice struct {
 	Wind       *ChoiceWind   `json:"wind"`
 	Uncounted  []Uncounted   `json:"uncounted"`
 	Needed     *Needed       `json:"needed"`
+	Cost       *float64      `json:"cost"`
 }
 
 // Uncounted is a part of a flight that is known to be missing in its figures.
@@ -651,6 +684,7 @@ type Plan struct {
 	Balance *Balance        `json:"balance"`
 	Fields  []PlanField     `json:"fields"`
 	Known   distances.Known `json:"known"`
+	Rate    *Rate           `json:"rate"`
 	Notes   []Note          `json:"notes"`
 }
 
@@ -682,6 +716,7 @@ type Totals struct {
 	Left      *float64 `json:"left"`
 	LeftMin   *int     `json:"leftMin"`
 	TakeoffKg *int     `json:"takeoffKg"`
+	Cost      *float64 `json:"cost"`
 }
 
 // StillAir is what a flight in a wind takes without it.
@@ -839,6 +874,7 @@ type TripTotals struct {
 	LeftMin *int         `json:"leftMin"`
 	Unit    string       `json:"unit"`
 	Wind    bool         `json:"wind"`
+	Cost    *float64     `json:"cost"`
 }
 
 // TripFlight is a flight of a trip.
@@ -964,6 +1000,7 @@ type AircraftPage struct {
 	Performance *Performance      `json:"performance"`
 	Tanks       *AircraftTanks    `json:"tanks"`
 	Weights     *AircraftWeights  `json:"weights"`
+	Rate        *Rate             `json:"rate"`
 	Pair        *AircraftPair     `json:"pair"`
 }
 

@@ -169,25 +169,48 @@ func profile(d *doc) *route.Profile {
 	return out
 }
 
+// FuelKind is a kind of fuel, the word SkyDemon's names of it have, e.g.
+// MoDiesel, JetA or AvGas100LL.
+type FuelKind string
+
+// The kinds of fuel.
+const (
+	FuelDiesel FuelKind = "diesel"
+	FuelJet    FuelKind = "jet"
+	FuelAvgas  FuelKind = "avgas"
+	FuelMogas  FuelKind = "mogas"
+)
+
+// fuelKind is the kind of a fuel of SkyDemon's, "" for one not known.
+func fuelKind(fuel string) FuelKind {
+	for _, kind := range []FuelKind{FuelDiesel, FuelJet, FuelAvgas, FuelMogas} {
+		if strings.Contains(strings.ToLower(fuel), string(kind)) {
+			return kind
+		}
+	}
+
+	return ""
+}
+
 // fuelDensity is the usual density of a fuel of SkyDemon's in kg per
-// litre, by a word of its name, e.g. MoDiesel, JetA: of avgas the one that
-// SkyDemon's own weight and balance page counts by. A given batch may
-// differ by a few percent, e.g. mogas at 0.74 to 0.75, Jet A at 0.775 to
-// 0.84: the EFB app's check of the fuel capacity, within 2 %, may then
-// tell apart tanks that hold the same. 0 for a fuel of no known density.
+// litre: of avgas the one that SkyDemon's own weight and balance page
+// counts by. A given batch may differ by a few percent, e.g. mogas at 0.74
+// to 0.75, Jet A at 0.775 to 0.84: the EFB app's check of the fuel
+// capacity, within 2 %, may then tell apart tanks that hold the same. 0 for
+// a fuel of no known density.
 func fuelDensity(fuel string) float64 {
-	f := strings.ToLower(fuel)
+	kind := fuelKind(fuel)
 
 	for _, d := range []struct {
-		word   string
+		kind   FuelKind
 		kgPerL float64
 	}{
-		{"diesel", 0.84},
-		{"jet", 0.80},
-		{"avgas", 0.7185},
-		{"mogas", 0.72},
+		{FuelDiesel, 0.84},
+		{FuelJet, 0.80},
+		{FuelAvgas, 0.7185},
+		{FuelMogas, 0.72},
 	} {
-		if strings.Contains(f, d.word) {
+		if kind == d.kind {
 			return d.kgPerL
 		}
 	}

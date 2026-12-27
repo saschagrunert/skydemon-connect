@@ -431,7 +431,7 @@ browserTest(
     await goTo(page, "aircraft");
     assert.match(
       await textOf(page.locator(".stored")),
-      /but your distances and runways.* only until you close/,
+      /but your distances, runways and rates.* only until you close/,
     );
   },
 );
@@ -746,10 +746,12 @@ browserTest(
     await goTo(page, "aircraft");
     assert.match(
       await textOf(page.locator(".stored")),
-      /your distances and runways/,
+      /your distances, runways and rates/,
     );
     await tap(page, "forget-all");
-    await pane(page).getByText("your own distances and runways").waitFor();
+    await pane(page)
+      .getByText("your own distances, runways, rates and prices")
+      .waitFor();
     await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
     await headline(page).getByText("Plan and compare").waitFor();
     assert.deepEqual((await kept(page)).browser, {});

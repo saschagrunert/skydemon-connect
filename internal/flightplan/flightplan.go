@@ -261,9 +261,12 @@ type aircraftDoc struct {
 	HoldingMinutes      string `xml:"HoldingMinutes,attr"`
 	FinalReserveMinutes string `xml:"FinalReserveMinutes,attr"`
 	GlideAirspeed       string `xml:"GlideAirspeed,attr"`
-	GlideRatio          string `xml:"GlideRatio,attr"`
-	ServiceCeiling      string `xml:"ServiceCeiling,attr"`
-	Climb               struct {
+	// HourlyCost is in no currency, and "0" where nobody has entered it.
+	HourlyCost             string `xml:"HourlyCost,attr"`
+	HourlyCostIncludesFuel string `xml:"HourlyCostIncludesFuel,attr"`
+	GlideRatio             string `xml:"GlideRatio,attr"`
+	ServiceCeiling         string `xml:"ServiceCeiling,attr"`
+	Climb                  struct {
 		FpmSL             string `xml:"FpmSL,attr"`
 		FpmSC             string `xml:"FpmSC,attr"`
 		IndicatedAirspeed string `xml:"IndicatedAirspeed,attr"`
