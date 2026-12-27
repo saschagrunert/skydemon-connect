@@ -17,8 +17,11 @@ const [DEPARTURE, ENROUTE, DESTINATION, ARRIVAL, APPROACH] = [1, 2, 3, 4, 5];
 const GAP = { type: 99 };
 const VECTORED = { type: 100 };
 
-/** A plugin's scope, off the ground, with the Garmin framework garmin. */
-function plugin(garmin) {
+/**
+ * A plugin's scope, off the ground, with the Garmin framework garmin, and
+ * framework, more of the sim's.
+ */
+function plugin(garmin, framework = {}) {
   const { console, logged } = quietConsole();
   const vars = { "SIM ON GROUND": 0 };
   const scope = load(
@@ -40,6 +43,7 @@ function plugin(garmin) {
           },
         },
         PLAN_FRAMEWORK,
+        framework,
       ),
     },
     ["AvionicsPlan"],
@@ -84,8 +88,8 @@ const direct = (id, course, at) => [
  * active, off) changes that: segments as { type: legs }, off the active
  * leg of a flight plan of a Direct-To off the route.
  */
-function loaded(ids, { garmin, facilities = {}, g3x = false } = {}) {
-  const s = plugin(garmin);
+function loaded(ids, { garmin, facilities = {}, g3x = false, framework } = {}) {
+  const s = plugin(garmin, framework);
   const isAirport = (id) => /^ED/.test(id);
   const legs = ids.map((id, index) => ({
     index,
@@ -1290,6 +1294,365 @@ test("too many limits are none, not some, and one that fails to be read costs no
     "9f2c~1_2_LAVAA5_BBBBB_10R~3_3_HELNS5_SEA_08L",
   );
   assert.equal(l.s.logged.error.length, 1);
+});
+
+// ILS 26 at EDFE as the framework's facility of it has it, FRANK the final
+// approach fix, its station IFSW, its missed approach to a hold at TAGIL.
+const M = 1 / 0.3048;
+const feet = (ft) => ft / M;
+const FAF = { type: 18, fixIcao: fix("FRANK"), fixTypeFlags: 8 };
+const MISSED_LEGS = [
+  { type: 2, course: 257, altDesc: 2, altitude1: feet(800) },
+  { type: 7, fixIcao: fix("OTTER") },
+  { type: 18, fixIcao: fix("TAGIL"), altDesc: 2, altitude1: feet(4000) },
+  {
+    type: 14,
+    fixIcao: fix("TAGIL"),
+    course: 79,
+    turnDirection: 1,
+    distanceMinutes: true,
+    distance: 1,
+  },
+];
+const STATION = "VED    IFSW ";
+const ILS_DATA = {
+  freqMHz: 110.3,
+  localizerCourse: 257.2,
+  hasGlideslope: true,
+  glideslopeAngle: 3,
+};
+const ILS_26 = {
+  approachType: 4,
+  runwayNumber: 26,
+  runwayDesignator: 0,
+  finalLegs: [
+    { type: 4, fixIcao: fix("OSPAK") },
+    Object.assign({ originIcao: STATION }, FAF),
+    { type: 4, fixIcao: "RED EDFE26  ", course: 257 },
+  ],
+  missedLegs: MISSED_LEGS,
+};
+const MISSED_TEXT = "80_OTTER_TAGIL.079.L.10m.400";
+const TOLD = (needs, station, missed = MISSED_TEXT) =>
+  needs + "_50.0000_8.0000_" + station + "_" + missed + "_EDBB_ILS 26";
+const BY_ILS = "ILS_110.30_IFSW_257_3.0";
+
+/**
+ * What is told of the approach of, of ILS_26 but for what it has else, loaded
+ * with EDBB, once the sim's data are there: with the station's and the
+ * runway's ILS, in MSFS 2024 the first, in 2020 the second.
+ */
+async function approachTold(of = {}, more = {}) {
+  const { ils = ILS_DATA, runway: end, station = {}, g3x, before } = more;
+  const l = loaded(ROUTE, {
+    g3x,
+    garmin: {
+      FmsUtils: {
+        getApproachFromPlan: () => null,
+        getApproachNameAsString: () => "ILS 26",
+      },
+    },
+    framework: {
+      RunwayUtils: {
+        matchOneWayRunway: (airport_, number, designator) =>
+          airport_.lat === 51 && number === 26 && designator === 0 && end
+            ? { ilsFrequency: end }
+            : undefined,
+      },
+      // MSFS 2024's.
+      ICAO: { valueToStringV1: (value) => value.v1 },
+    },
+    facilities: {
+      EDBB: {
+        lat: 51,
+        lon: 9,
+        approaches: [{}, Object.assign({}, ILS_26, of)],
+      },
+      FRANK: { lat: 50, lon: 8 },
+      IFSW: Object.assign({ type: 6, freqMHz: 110.3, ils }, station),
+    },
+  });
+  const fpl = l.fms.getPrimaryFlightPlan();
+  fpl.procedureDetails = { approachIndex: 1 };
+  if (before) {
+    before(l, fpl);
+  }
+  // The airport, then the fix and the station.
+  for (let poll = 0; poll < 3; poll++) {
+    l.text();
+    await settle();
+  }
+  l.text();
+  return Object.assign(l, { approach: l.plan.approach });
+}
+
+test("the approach loaded is told with its station, its figures and its missed approach", async () => {
+  for (const [name, of, more, want] of [
+    ["MSFS 2024", {}, {}, TOLD("na", BY_ILS)],
+    ["MSFS 2020", {}, { ils: null, runway: ILS_DATA }, TOLD("na", BY_ILS)],
+    [
+      "the runway's of another frequency",
+      {},
+      { ils: null, runway: Object.assign({}, ILS_DATA, { freqMHz: 111.3 }) },
+      TOLD("na", "ILS_110.30_IFSW__"),
+    ],
+    [
+      "due north, no glidepath",
+      {},
+      { ils: { freqMHz: 110.3, localizerCourse: 0.2, hasGlideslope: false } },
+      TOLD("na", "ILS_110.30_IFSW_360_"),
+    ],
+    [
+      "an odd glidepath and course",
+      {},
+      {
+        ils: {
+          freqMHz: 110.3,
+          localizerCourse: -1,
+          hasGlideslope: true,
+          glideslopeAngle: 0,
+        },
+      },
+      TOLD("na", "ILS_110.30_IFSW__"),
+    ],
+    ["LOC", { approachType: 5 }, {}, TOLD("na", "LOC_110.30_IFSW_257_")],
+    ["SDF", { approachType: 6 }, {}, TOLD("na", "SDF_110.30_IFSW_257_3.0")],
+    ["LDA", { approachType: 7 }, {}, TOLD("na", "LDA_110.30_IFSW_257_3.0")],
+    ["BC", { approachType: 11 }, {}, TOLD("na", "BC_110.30_IFSW_257_")],
+    [
+      "a localizer's approach by a VOR",
+      {},
+      { station: { type: 3 } },
+      TOLD("xa", "____"),
+    ],
+    [
+      "a station of no NAV frequency",
+      {},
+      { station: { freqMHz: 0 } },
+      TOLD("xa", "____"),
+    ],
+    [
+      "VOR",
+      { approachType: 2 },
+      { station: { type: 3, freqMHz: 115.95 } },
+      TOLD("na", "VOR_115.95_IFSW_257_"),
+    ],
+    [
+      "VOR/DME, its course true",
+      {
+        approachType: 8,
+        finalLegs: [
+          ILS_26.finalLegs[1],
+          Object.assign({ trueDegrees: true }, ILS_26.finalLegs[2]),
+        ],
+      },
+      { station: { type: 3 } },
+      TOLD("na", "VOR_110.30_IFSW__"),
+    ],
+    ["GPS", { approachType: 1 }, {}, TOLD("ga", "____")],
+    ["RNAV", { approachType: 10 }, {}, TOLD("ga", "____")],
+    ["NDB", { approachType: 3 }, {}, TOLD("xa", "____")],
+    ["the G3X Touch", {}, { g3x: true }, TOLD("xa", BY_ILS)],
+    [
+      "another destination since",
+      {},
+      {
+        before: (l, fpl) => {
+          Object.defineProperty(fpl, "destinationAirport", {
+            value: airport("EDCC"),
+          });
+          fpl.procedureDetails.approachFacilityIcao = airport("EDBB");
+        },
+      },
+      TOLD("na", BY_ILS),
+    ],
+  ]) {
+    const l = await approachTold(of, more);
+    assert.equal(l.approach, want, name);
+    assert.deepEqual(l.s.logged.error, [], name);
+  }
+  // Without a final approach fix, by its airport.
+  const none = await approachTold({
+    finalLegs: ILS_26.finalLegs.slice(2),
+  });
+  assert.equal(
+    none.approach,
+    "xa_51.0000_9.0000______" + MISSED_TEXT + "_EDBB_ILS 26",
+  );
+});
+
+test("a missed approach is told as far as its data say it", async () => {
+  const [climb, otter, tagil, hold] = MISSED_LEGS;
+  const at = (leg_, more) => Object.assign({}, leg_, more);
+  for (const [name, missedLegs, want] of [
+    ["none", [], "__"],
+    ["no hold", [climb, otter, tagil], "80_OTTER.TAGIL_"],
+    // Not the 4,000 ft after it, which would be missed as the first.
+    [
+      "at or below first",
+      [at(climb, { type: 4, altDesc: 3 }), otter, tagil, hold],
+      "_OTTER_TAGIL.079.L.10m.400",
+    ],
+    [
+      "between two first",
+      [at(otter, { altDesc: 4, altitude1: feet(3000) }), tagil, hold],
+      "_OTTER_TAGIL.079.L.10m.400",
+    ],
+    [
+      "a heading to an altitude without a restriction",
+      [at(climb, { type: 19, altDesc: 0 }), otter],
+      "80_OTTER_",
+    ],
+    [
+      "right turns of 4 NM, true, at its own altitude",
+      [
+        otter,
+        at(hold, {
+          trueDegrees: true,
+          turnDirection: 2,
+          distanceMinutes: false,
+          distance: 4 * 1852,
+          altDesc: 1,
+          altitude1: feet(3000),
+        }),
+      ],
+      "300_OTTER_TAGIL..R.40n.300",
+    ],
+    [
+      "a hold of nothing known",
+      [at(hold, { course: undefined, turnDirection: 0, distance: 0 })],
+      "__TAGIL....",
+    ],
+    [
+      "a runway and a fix twice",
+      [at(otter, { fixIcao: "RED EDFE26  " }), otter, otter],
+      "_OTTER_",
+    ],
+  ]) {
+    const l = await approachTold({ missedLegs });
+    assert.equal(l.approach, TOLD("na", BY_ILS, want), name);
+  }
+});
+
+test("how far the avionics are on an approach is told as their flight phase has it", async () => {
+  const legs = [
+    leg("OSPAK"),
+    leg("FRANK", { fixTypeFlags: 8 }),
+    leg("", { fixIcao: "RED EDFE26  " }),
+    leg("OTTER", {}, null, 2),
+    leg("TAGIL", { fixTypeFlags: 8 }, null, 2),
+  ];
+  // The approach's first leg is the flight plan's third.
+  const enroute = [leg("ALFA"), leg("BRAVO")];
+  const phase = async (active, of = legs, off = null) =>
+    (
+      await approachTold(
+        {},
+        {
+          before: ({ fms }) =>
+            fms.set(
+              [
+                [ENROUTE, enroute],
+                [APPROACH, of],
+              ],
+              active,
+              off,
+            ),
+        },
+      )
+    ).approach.charAt(1);
+  assert.equal(await phase(1), "a");
+  assert.equal(await phase(2), "a");
+  assert.equal(await phase(3), "f");
+  assert.equal(await phase(4), "p");
+  assert.equal(await phase(5), "m");
+  assert.equal(await phase(9), "m");
+  // The approach's first leg isn't flown to, even to its fix.
+  assert.equal(await phase(2, legs.slice(1)), "a");
+  assert.equal(await phase(3, legs.slice(1)), "p");
+  // Without a fix, nothing is known.
+  assert.equal(await phase(3, [leg("OSPAK"), leg("ALFA"), leg("BRAVO")]), "a");
+  // A Direct-To to the fix, whose last leg has its flags too.
+  const on = [
+    ...legs.slice(0, 2),
+    ...direct("FRANK", undefined, [50, 8]).map((d) =>
+      Object.assign(d, { leg: Object.assign({ fixTypeFlags: 8 }, d.leg) }),
+    ),
+    ...legs.slice(2),
+  ];
+  assert.equal(await phase(6, on), "f");
+  // One off the flight plan is flown for now.
+  assert.equal(await phase(4, legs, direct("BRAVO", undefined, [50, 8])), "a");
+});
+
+test("an approach is told without a route of SkyDemon's, behind what else is", async () => {
+  const l = await approachTold();
+  assert.equal(l.plan.proceduresTold(), "~~~~" + TOLD("na", BY_ILS));
+  // As often as it is asked for.
+  l.text();
+  assert.equal(l.plan.proceduresTold(), "~~~~" + TOLD("na", BY_ILS));
+  l.plan.procedures = "9f2c~0_2_SID1";
+  assert.equal(
+    l.plan.proceduresTold(),
+    "9f2c~0_2_SID1~~~" + TOLD("na", BY_ILS),
+  );
+  l.plan.follow(l.fms, null);
+  assert.equal(l.text(), "");
+  assert.equal(l.plan.approach, TOLD("na", BY_ILS));
+  // While the avionics load, the last stays.
+  l.fms.getPrimaryFlightPlan().procedureDetails = { approachIndex: -1 };
+  l.hold(true);
+  l.text();
+  assert.equal(l.plan.approach, TOLD("na", BY_ILS));
+  l.hold(false);
+  l.text();
+  assert.equal(l.plan.approach, "");
+  assert.equal(l.plan.proceduresTold(), "");
+});
+
+test("the G3X Touch's approach is told loaded and activated, no visual one", async () => {
+  const userData = (data) => (_, fpl) => {
+    fpl.procedureDetails = { approachIndex: -1 };
+    fpl.getUserData = (key) => data[key];
+  };
+  const by = async (data) =>
+    (await approachTold({}, { g3x: true, before: userData(data) })).approach;
+  const icao = airport("EDBB");
+  const at = { airportIcao: icao, approachIndex: 1 };
+  assert.equal(await by({ g3x_loaded_approach: at }), TOLD("xa", BY_ILS));
+  assert.equal(
+    await by({
+      g3x_loaded_approach: {
+        airportIcaoStruct: { v1: icao },
+        approachIndex: 1,
+      },
+    }),
+    TOLD("xa", BY_ILS),
+  );
+  assert.equal(
+    await by({ vfr_approach_data: { approachIndex: 1 } }),
+    TOLD("xa", BY_ILS),
+  );
+  assert.equal(await by({ visual_approach_data: { runway: 26 } }), "");
+  assert.equal(await by({}), "");
+});
+
+test("too long a text of an approach is none, and one that fails to be read costs nothing else", async () => {
+  const points = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      type: 18,
+      fixIcao: fix("PT" + (100 + i)),
+    }));
+  assert.notEqual(
+    (await approachTold({ missedLegs: points(30) })).approach,
+    "",
+  );
+  assert.equal((await approachTold({ missedLegs: points(40) })).approach, "");
+  const l = await approachTold({ finalLegs: null });
+  assert.equal(l.approach, "");
+  assert.equal(l.s.logged.error.length, 1);
+  l.fms.set([[ENROUTE, [leg("BRAVO")]]]);
+  assert.notEqual(l.text(), "");
 });
 
 test("a flight plan that can't be read tells nothing, logged once", () => {

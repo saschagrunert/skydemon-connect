@@ -1376,6 +1376,27 @@
   color: #ff6060;
 }
 
+/* The approach, see approachHtml: beside its name the button of its frequency,
+   and beside its missed approach the hold drawn. */
+.skydemon-connect .sdc-title.sdc-approach .sdc-dim {
+  font-weight: normal;
+}
+.skydemon-connect .sdc-cdi.sdc-warn {
+  font-weight: bold;
+}
+.skydemon-connect .sdc-abreast {
+  display: flex;
+  align-items: center;
+}
+.skydemon-connect .sdc-abreast > * + * {
+  flex: none;
+  margin: 0 0 0 16px;
+}
+.skydemon-connect .sdc-hold {
+  width: 3.5em;
+  height: 3.5em;
+}
+
 /* Below the table of the fuel and payload, in the page's flow. */
 .skydemon-connect .sdc-check {
   margin-top: 12px;

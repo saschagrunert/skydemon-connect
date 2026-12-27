@@ -112,7 +112,6 @@ func TestScriptsMatchServer(t *testing.T) {
 			`"&` + routeserver.PlanParam + `=" + queryValue(`,
 			`"&` + routeserver.ProceduresParam + `=" + queryValue(`,
 			"const PLAN_TEXT_MAX = " + strconv.Itoa(routeserver.MaxPlan) + ";",
-			"const PROCEDURES_TEXT_MAX = " + strconv.Itoa(routeserver.MaxProcedures) + ";",
 			`"&` + routeserver.RouteStateParam + `=" +`,
 			`"&` + routeserver.RouteOfParam + `=" +`,
 			`"&` + routeserver.RouteTextParam + `=" + queryValue(`,
@@ -187,6 +186,29 @@ func TestScriptsMatchServer(t *testing.T) {
 				t.Errorf("%s: no %s", path, w)
 			}
 		}
+	}
+
+	// The avionics' SID, STAR and limits, and the approach behind them.
+	longest := len("~")
+
+	for _, name := range []string{"PROCEDURES_TEXT_MAX", "APPROACH_TEXT_MAX"} {
+		value := regexp.MustCompile(`const ` + name + ` = (\d+);`).
+			FindStringSubmatch(script(t, routeScript))
+		if value == nil {
+			t.Fatalf("%s: no %s", routeScript, name)
+		}
+
+		bytes, err := strconv.Atoi(value[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		longest += bytes
+	}
+
+	if longest > routeserver.MaxProcedures {
+		t.Errorf("%s: %s of %d bytes, more than %d",
+			routeScript, routeserver.ProceduresParam, longest, routeserver.MaxProcedures)
 	}
 
 	// The EFB's pilot log's leg and the GPS's waypoints, for the log, each

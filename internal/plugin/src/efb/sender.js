@@ -197,13 +197,18 @@
       /** @type {Subject<RouteDetails | null>} */
       this.log = emptySubject();
       this.planLog = new PlanLog();
-      this.planTold = { text: "", procedures: "", at: 0 };
+      this.planTold = { text: "", procedures: "", approach: "", at: 0 };
       this.procedures = sdk.Subject.create("");
+      // approach is the approach loaded in the avionics, told behind those,
+      // for the page Flight near it, null without: see lookAtApproach.
+      this.approachCheck = new ApproachCheck();
+      /** @type {Subject<ApproachShown | null>} */
+      this.approach = emptySubject();
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
-      const here = (/** @type {{ lat: number, lon: number }} */ at) =>
-        airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at);
+      /** @param {{ lat: number, lon: number }} at */
+      const here = (at) => this.airportAt(at);
       const needed = () => this.fieldLooks.landings();
       this.measured = new Measured(this.tracker.read, here, needed);
       this.flown = this.measured.flown;
@@ -553,8 +558,6 @@
       this.fieldLooks = new FieldLooks(this);
       this.fields = this.fieldLooks.shown;
       this.called = this.fieldLooks.called;
-      // fieldsFailed is the flight whose look failed, see lookAtFields.
-      this.fieldsFailed = -1;
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
@@ -602,14 +605,14 @@
 
     /**
      * What the route plugin told of the avionics' flight plan, text "" for
-     * the route as loaded, and of its SID and STAR: the last still for
-     * PLAN_HOLD_MS while neither it nor SkyDemonConnect is heard, e.g. as one
-     * of them starts again.
+     * the route as loaded, of its SID and STAR and of its approach: the last
+     * still for PLAN_HOLD_MS while neither it nor SkyDemonConnect is heard,
+     * e.g. as one of them starts again.
      */
     planHeard() {
       return Date.now() - this.planTold.at < PLAN_HOLD_MS
         ? this.planTold
-        : { text: "", procedures: "" };
+        : { text: "", procedures: "", approach: "" };
     }
 
     /**
@@ -629,6 +632,7 @@
             this.live.set(null);
             this.log.set(null);
             this.procedures.set("");
+            this.approach.set(null);
           }
         } else {
           if (!this.tracking) {
@@ -723,6 +727,7 @@
           this.nameLanding();
           this.measured.tick(this.tracker, d);
           this.lookAtFields(d, t.live);
+          this.lookAtApproach(heard.approach);
         }
       } catch (e) {
         console.error("[SkyDemonConnect] live log: " + errorText(e));
@@ -756,10 +761,26 @@
       }
     }
 
+    /** The sim's airport at at, see airportHere. */
+    airportAt(/** @type {{ lat: number, lon: number }} */ at) {
+      return airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at);
+    }
+
+    /**
+     * Logs e, why a look of at, at what, failed, once a flight.
+     * @param {{ failedIn: number }} at
+     * @param {string} what
+     */
+    lookFailed(at, what, e) {
+      if (at.failedIn !== this.flight) {
+        at.failedIn = this.flight;
+        logError(what, e);
+      }
+    }
+
     /**
      * Looks at the fields of d, the route shown, null for none, see
-     * FieldLooks.look, with live, the live log. A failure is logged once a
-     * flight, and stops nothing else.
+     * FieldLooks.look, with live, the live log. A failure stops nothing else.
      * @param {RouteDetails | null} d
      * @param {Live | null} live
      */
@@ -767,10 +788,25 @@
       try {
         this.fieldLooks.look(d && d.legs ? d : null, live);
       } catch (e) {
-        if (this.fieldsFailed !== this.flight) {
-          this.fieldsFailed = this.flight;
-          logError("the route's fields", e);
-        }
+        this.lookFailed(this.fieldLooks, "the route's fields", e);
+      }
+    }
+
+    /**
+     * Has the page show the approach told, near it in the air, see
+     * approachNow. A failure stops nothing else.
+     * @param {string} told
+     */
+    lookAtApproach(told) {
+      /** @type {ApproachShown | null} */
+      let shown = null;
+      try {
+        shown = approachNow(told, this.approachCheck);
+      } catch (e) {
+        this.lookFailed(this.approachCheck, "the approach", e);
+      }
+      if (JSON.stringify(shown) !== JSON.stringify(this.approach.get())) {
+        this.approach.set(shown);
       }
     }
 

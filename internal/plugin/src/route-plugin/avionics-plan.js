@@ -19,8 +19,8 @@
   const PLAN_TEXT_MAX = 3072;
   // An approach's name is cut after this.
   const APPROACH_NAME_MAX = 40;
-  // As PLAN_TEXT_MAX, of the SID, the STAR and the limits, routeserver's
-  // MaxProcedures, some 60 limits, and what their names are cut after: a
+  // As PLAN_TEXT_MAX, of the SID, the STAR and the limits, some 60 of those,
+  // within routeserver's MaxProcedures, and what their names are cut after: a
   // chart's have 7 at most.
   const PROCEDURES_TEXT_MAX = 640;
   const PROCEDURE_NAME_MAX = 12;
@@ -620,6 +620,8 @@
       // before that leaves unread.
       this.told = "";
       this.procedures = "";
+      // approach is approachText's, also without a route of ours loaded.
+      this.approach = "";
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -655,8 +657,9 @@
      */
     text(fms, loading, busy) {
       try {
-        if (this.loaded && fms && !loading() && !changing(fms, busy)) {
-          this.told = this.now(fms);
+        if (fms && !loading() && !changing(fms, busy)) {
+          this.approach = this.approachNow(fms);
+          this.told = this.loaded ? this.now(fms) : this.told;
         }
       } catch (e) {
         this.told = "";
@@ -664,6 +667,31 @@
         this.fails(e);
       }
       return this.told;
+    }
+
+    /** approachText's, "" should it not be read. */
+    approachNow(fms) {
+      try {
+        return approachText(fms, this);
+      } catch (e) {
+        this.fails(e);
+        return "";
+      }
+    }
+
+    /**
+     * procedures and behind them the approach, as the fifth part, which an EFB
+     * app from before it leaves unread, "" for neither.
+     */
+    proceduresTold() {
+      const { procedures, approach } = this;
+      const parts = procedures.split("~");
+      return approach
+        ? [0, 1, 2, 3]
+            .map((i) => parts[i] || "")
+            .concat(approach)
+            .join("~")
+        : procedures;
     }
 
     fails(e) {
@@ -900,19 +928,25 @@
         const icao = airportIcaoOf(fpl, "destination");
         const at = F && icao !== "" ? this.facilityOf(fms, icao) : null;
         const approach = at && F.getApproachFromPlan(fpl, at);
-        return approach
-          ? plainName(
-              // It joins "RNAV" and "GPS" or "RNP", which they show apart.
-              F.getApproachNameAsString(approach).replace(
-                /^RNAV(?=GPS|RNP)/,
-                "RNAV ",
-              ),
-              APPROACH_NAME_MAX,
-            )
-          : "";
+        return approach ? this.nameOf(approach) : "";
       } catch (e) {
         this.fails(e);
         return "";
       }
+    }
+
+    /** The name of approach as the avionics show it, "" without their names. */
+    nameOf(approach) {
+      const F = garmin && garmin.FmsUtils;
+      return F
+        ? plainName(
+            // It joins "RNAV" and "GPS" or "RNP", which they show apart.
+            F.getApproachNameAsString(approach).replace(
+              /^RNAV(?=GPS|RNP)/,
+              "RNAV ",
+            ),
+            APPROACH_NAME_MAX,
+          )
+        : "";
     }
   }

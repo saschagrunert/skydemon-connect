@@ -269,6 +269,14 @@ function tapping() {
   sender.details.set(d);
   sender.live.set({ fis: { mhz: 126.95, name: "Info" } });
   sender.called.set({ of: "alternate", name: "AD03", info: "TWR 119.355" });
+  sender.approach.set(
+    Object.assign(
+      scope.approachOf(
+        "na_50.0000_8.0000_ILS_110.30_IFSW_257_3.0____AD02_ILS 26",
+      ),
+      { minimum: null, cdi: "", warn: false },
+    ),
+  );
   sender.canSend.set(true);
   sender.canSetUp.set(true);
   sender.canLoad.set(true);
@@ -398,11 +406,13 @@ const TAPS = {
       ["root", "data-tune", "atis 123.780"],
       ["root", "data-tune", "com 126.950"],
       ["root", "data-tune", "com 119.355"],
+      ["root", "data-tune", "nav 110.30"],
     ],
     changes: [
       // The one left has another frequency, and the route no longer
-      // counts, nor its alternate.
+      // counts, nor its alternate, nor is the approach near.
       (s) => {
+        s.approach.set(null);
         s.called.set(null);
         s.live.set({ fis: { mhz: 127.5, name: "Info" } });
         s.shows = () => false;

@@ -330,6 +330,8 @@
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.ownTimer = null;
       this.asks = 0;
+      // failedIn is the flight a look failed in, see Sender.lookFailed.
+      this.failedIn = -1;
       this.start("", 0);
     }
 
