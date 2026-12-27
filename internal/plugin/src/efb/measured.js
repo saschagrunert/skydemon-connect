@@ -150,16 +150,23 @@
    * the weight, the power, the speed flown and the air's own rise and
    * fall, none of which a flight holds for long. The levels measured go to
    * SkyDemonConnect once landed, see LevelKeeper. airport looks up the
-   * sim's airport at a touchdown, see findSpot.
+   * sim's airport at a touchdown, and needed says what the landing there
+   * needed, see findSpot.
    */
   class Measured {
     /**
      * @param {(name: string, unit: string) => any} read
      * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
+     * @param {() => Pick<Spot, "airport" | "end">[]} [needed]
      */
-    constructor(read, airport = () => Promise.resolve(null)) {
+    constructor(
+      read,
+      airport = () => Promise.resolve(null),
+      needed = () => [],
+    ) {
       this.read = read;
       this.airport = airport;
+      this.needed = needed;
       this.flown = /** @type {Subject<Flown | null>} */ (
         sdk.Subject.create(null)
       );
@@ -709,7 +716,8 @@
       this.note = note;
       if (fpm >= 1 && fpm < Infinity) {
         note.fpm = fpm;
-        findSpot(this.read, this.airport, note, was).then(() => {
+        const needed = this.needed();
+        findSpot(this.read, this.airport, needed, note, was).then(() => {
           const flown = this.flown.get();
           if (flown && note.spot) {
             this.flown.set(Object.assign({}, flown));

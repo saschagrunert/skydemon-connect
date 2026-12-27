@@ -8,6 +8,7 @@ const {
   app,
   checkDrawing,
   DRAWS,
+  FLOWN,
   viewed,
   routeDetails,
   ROUTE,
@@ -348,6 +349,134 @@ test("fieldsHtml: an opened row says what the colours are, one without a figure 
   assert.doesNotMatch(runwayKeyHtml(end()), /style=|id=/);
 });
 
+/** The paths of the aircraft drawn, and where its line is, in px. */
+const planes = (marks) => marks.filter((m) => m.transform);
+const line = (marks, colour) =>
+  marks
+    .filter((m) => m.stroke === colour && m["stroke-width"] === 3)
+    .filter((m) => m.x[0] === m.x[1])
+    .map((m) => m.x[0]);
+const touchedAt = (more, ...touched) =>
+  Array.from(runwayOf(end(more), true, WIDE, touched).marks, (m) =>
+    Object.assign({ words: m.words }, m.at, {
+      x: m.tag === "path" ? across(m.at.d) : m.at.x,
+    }),
+  );
+const told = (marks) =>
+  marks
+    .filter((m) => m.words && !m.stroke)
+    .map((m) => m.words.map((w) => w[0]).join(""));
+
+test("runwayOf: where the aircraft touched down is marked on the same drawing, and told below it", () => {
+  const marks = touchedAt({}, 150);
+  // Planned at 220 m, a px each.
+  assert.deepEqual(filled(marks, AIR), [[0, 220]]);
+  assert.deepEqual(line(marks, WHITE), [150]);
+  assert.equal(planes(marks).length, 2);
+  assert.match(planes(marks)[1].transform, /^translate\(150 35\)/);
+  assert.deepEqual(told(marks), ["29", "50 ft", "150 m past the threshold"]);
+  const drawing = runwayOf(end(), true, WIDE, [150]);
+  assert.equal(drawing.h, 116);
+  assert.equal(
+    drawing.label,
+    "Runway 29: needs 480 of 800 m, touched down 150 m past the threshold",
+  );
+  // Without "50 ft" where the aircraft is drawn over it.
+  assert.deepEqual(told(touchedAt({}, 40)), ["29", "40 m past the threshold"]);
+  // Without one, nothing of it.
+  assert.deepEqual(planes(touchedAt({})), []);
+  assert.equal(runwayOf(end(), true, WIDE).h, 88);
+  for (const [m, words] of [
+    [-42, "40 m short of the threshold"],
+    [4, "At the threshold"],
+    [1234, "1,230 m past the threshold"],
+  ]) {
+    const long = { lengthM: 1400, availableM: 1400 };
+    assert.equal(told(touchedAt(long, m)).pop(), words);
+  }
+  // In the narrowest window, for which that is too long.
+  const [last] = runwayOf(end(), true, ROOMS[0], [-42]).marks.slice(-1);
+  assert.equal(last.words.map((w) => w[0]).join(""), "40 m short");
+  // The number stays right behind the mark, whatever the pixels round to.
+  for (let m = 200; m < 1000; m += 7) {
+    const bare = end({ verdict: "none", lengthM: 3800, availableM: 3800 });
+    const drawn = runwayOf(bare, true, ROOMS[0], [m]);
+    const name = drawn.marks.find((k) => k.words && k.words[0][0] === "29");
+    assert.ok(name.at.x < ROOMS[0].w / 2, m + " m: " + name.at.x);
+  }
+});
+
+test("runwayOf: of several landings the last one is the aircraft, those before dots, its number clear of it", () => {
+  const nameOf = (...touched) =>
+    touchedAt({}, ...touched).find((m) => m.words && m.words[0][0] === "29").x;
+  const marks = touchedAt({}, 40, 300, 90);
+  assert.deepEqual(line(marks, WHITE), [90]);
+  assert.deepEqual(
+    marks.filter((m) => m.r).map((m) => [m.cx, m.cy, m.fill]),
+    [
+      [40, 84, "#c3c9d4"],
+      [300, 84, "#c3c9d4"],
+    ],
+  );
+  assert.equal(planes(marks).length, 2);
+  assert.equal(told(marks).pop(), "90 m past the threshold");
+  // The number is at the threshold, or right behind the last touchdown.
+  assert.equal(nameOf(40, 300), nameOf());
+  assert.equal(nameOf(40, 300), 30);
+  assert.equal(nameOf(300, 40), 56);
+});
+
+test("runwayOf: where the aircraft touched down is on the runway before its gap, or short of where it begins", () => {
+  const card = "#2c2f36";
+  const long = { lengthM: 3800, availableM: 3800 };
+  for (const m of [280, 1500, 2600, 3300, 3700]) {
+    const marks = touchedAt(long, m);
+    const [at] = line(marks, WHITE);
+    const gap = filled(marks, card).find(([a, b]) => b - a === 24);
+    assert.ok(at <= (gap ? gap[0] - 14 : 800), m + ": " + at + ", " + gap);
+    assert.equal(!!gap, m < 3500, String(m));
+  }
+  // The gap is where it is without it, as long as it is clear of it.
+  assert.deepEqual(
+    filled(touchedAt(long, 280), AIR),
+    filled(touchedAt(long), AIR),
+  );
+  // 50 m short of a runway that begins at the threshold: 850 m in 800 px.
+  const short = touchedAt({}, -50);
+  assert.deepEqual(filled(short, AIR)[0].map(Math.round), [47, 254]);
+  assert.deepEqual(line(short, WHITE), [4]);
+  // On it, short of a displaced threshold.
+  const displaced = { thresholdM: 160, availableM: 640 };
+  const on = touchedAt(displaced, -60);
+  assert.deepEqual(filled(on, UNUSED)[0], [0, 160]);
+  assert.ok(line(on, WHITE).includes(100));
+});
+
+test("runwayOf: marked wherever, every drawing keeps to its box, its texts apart", () => {
+  for (const [name, more] of Object.entries({
+    ok: {},
+    none: NONE,
+    grass: { surface: "grass", name: "25L" },
+    displaced: { lengthM: 1400, thresholdM: 270, availableM: 1130 },
+    tiny: { lengthM: 160, availableM: 160, leftM: -320, verdict: "short" },
+    long: { lengthM: 3800, availableM: 3800 },
+    "long, none": Object.assign({}, NONE, { lengthM: 3800, availableM: 3800 }),
+    less: { availableM: 550 },
+  })) {
+    const { lengthM, thresholdM } = end(more);
+    for (const room of ROOMS) {
+      for (let i = 0; i <= 40; i++) {
+        const m = (i / 40) * (lengthM + 60) - 60 - thresholdM;
+        for (const touched of [[m], [100, m], [0, 60, 110, 230, 310, 20, m]]) {
+          const what = [name, room.w, touched].join(", ");
+          const drawing = runwayOf(end(more), true, room, touched);
+          checkDrawing(scope, drawing, what);
+        }
+      }
+    }
+  }
+});
+
 /** A page that shows two fields, 936 px wide, by an engine as document. */
 function shown(document) {
   const v = viewed({}, { document });
@@ -404,6 +533,68 @@ test("view: the runways on both pages, as wide as their card, written only where
   view.measure();
   assert.equal(writes, 2);
   assert.match(html, /viewBox="0 0 434 88"/);
+});
+
+test("view: a landing on the page Flight, drawn where the engine draws, else told, anew at another width", () => {
+  /** Landings, each { m, end, airport } where it touched down. */
+  const landed = (v, ...at) => {
+    const s = v.sender;
+    s.times.set(Object.assign({}, s.times.get(), { landing: 6000 }));
+    const landings = at.map((spot, i) =>
+      Object.assign({}, FLOWN.landings[0], {
+        ago: (at.length - 1 - i) * 600,
+        fpm: 160,
+        note: {
+          spot: spot && Object.assign({ airport: "EDKB", end: end() }, spot),
+        },
+      }),
+    );
+    s.flown.set(Object.assign({}, FLOWN, { landings }));
+    v.view.showTimes();
+    return v.r.landed.instance.innerHTML;
+  };
+  const v = shown(DRAWS);
+  const one = landed(v, { m: 280 });
+  assert.match(one, /viewBox="0 0 840 116"/);
+  assert.match(one, /touched down 280 m past the threshold/);
+  assert.match(one, />160\sft\/min</);
+  assert.match(one, />Calculated: needs 480 of\s800\sm</);
+  assert.match(one, />on the ground<.*>in the air, below/);
+  assert.doesNotMatch(one, /RWY/);
+  v.r.main.instance.clientWidth = 482;
+  v.r.root.instance.clientWidth = 530;
+  v.view.measure();
+  assert.match(v.r.landed.instance.innerHTML, /viewBox="0 0 434 116"/);
+  // The last landing's runway, with those before on it alone.
+  const svg = (html) =>
+    (/<svg class="sdc-drawing.*?<\/svg>/.exec(html) || [])[0];
+  const other = { m: 100, end: end({ name: "11" }) };
+  const last = { m: 300 };
+  const [alone, ...more] = [
+    [last],
+    [other, last],
+    [{ m: 90, airport: "EDFE" }, last],
+    [null, last],
+  ].map((at) => svg(landed(v, ...at)));
+  assert.ok(alone);
+  more.forEach((html) => assert.equal(html, alone));
+  assert.notEqual(svg(landed(v, { m: 100 }, last)), alone);
+  // The table tells each.
+  assert.match(
+    landed(v, { m: 100 }, last),
+    /RWY\s29, 100\sm past.*RWY\s29, 300\sm past/,
+  );
+  assert.equal(svg(landed(v, last, null)), undefined);
+  const flat = landed(v, { m: 280, end: end({ rollM: 0 }) });
+  assert.match(flat, />Calculated: .*>ground and air, to 50\sft</);
+  // Of an aircraft without figures the runway alone.
+  const bare = landed(v, { m: 300, end: end(NONE) });
+  assert.match(bare, /touched down 300 m/);
+  assert.doesNotMatch(bare, /needs|on the ground/);
+
+  const text = landed(shown(undefined), { m: 280 });
+  assert.match(text, /RWY\s29, 280\sm past the threshold/);
+  assert.doesNotMatch(text, /<svg|needs/);
 });
 
 test("view: without SVG the runways are bars", () => {

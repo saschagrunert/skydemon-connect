@@ -1,11 +1,12 @@
   // ---- Where the aircraft touched down -----------------------------------
 
   /**
-   * Where the aircraft touched down: runway the runway's name, e.g. 26L, m
-   * how far past its threshold, in metres, below 0 short of it, and off
-   * how far beside its centre line, for the log alone, as add-on scenery
-   * may draw a runway beside the sim's data of it.
-   * @typedef {{ runway: string, m: number, off: number }} Spot
+   * Where the aircraft touched down: end the runway, as it landed on it, for
+   * its drawing, with what the landing needed, see findSpot, of the airport
+   * by its ident, "" for not known, m how far past its threshold, in metres,
+   * below 0 short of it, and off how far beside its centre line, for the log
+   * alone, as add-on scenery may draw a runway beside the sim's data of it.
+   * @typedef {{ airport: string, end: RunwayDrawn, m: number, off: number }} Spot
    */
 
   /**
@@ -40,16 +41,19 @@
    * the runways of the airport there, which airport looks up: none where the
    * place is still the one before, or not where the aircraft is, or the
    * aircraft moves too slowly for its track to be the runway's. Never fails.
+   * needed are the landings the route may end with, of which the runway's has
+   * what it needed, as told by the touchdown: see FieldLooks.landings.
    * Logs what the sim noted, also for the log on the PC, see keepNotes, of
    * the first TOUCHDOWNS_LOGGED of a landing. UNCONFIRMED in the sim: that
    * the place is set together with the rate, at each touchdown of a bounce
    * too, and is in the unit asked for.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
+   * @param {Pick<Spot, "airport" | "end">[]} needed
    * @param {TouchdownNote} note
    * @param {TouchdownNote} was
    */
-  async function findSpot(read, airport, note, was) {
+  async function findSpot(read, airport, needed, note, was) {
     const lat = Number(read("PLANE LATITUDE", "degrees"));
     const lon = Number(read("PLANE LONGITUDE", "degrees"));
     const track = Number(read("GPS GROUND TRUE TRACK", "degrees"));
@@ -66,10 +70,17 @@
       try {
         const fac = await airport(note);
         const spot = fac && runwayAt(fac.runways || [], note, track);
+        if (spot) {
+          spot.airport = ident(fac);
+          const same = needed.find(
+            (n) => n.airport === spot.airport && n.end.name === spot.end.name,
+          );
+          spot.end = same ? same.end : spot.end;
+        }
         note.spot = spot;
         found = spot
           ? "RWY " +
-            spot.runway +
+            spot.end.name +
             " of " +
             ident(fac) +
             ", " +
@@ -154,9 +165,19 @@
           off + turn < least
         ) {
           least = off + turn;
-          const runway =
-            name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letter] || "");
-          best = { runway, m, off };
+          /** @type {RunwayDrawn} */
+          const end = {
+            name: name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letter] || ""),
+            surface: SURFACES[r.surface] || "",
+            lengthM: Math.round(r.length),
+            thresholdM: Math.round(displaced),
+            availableM: Math.round(r.length - displaced),
+            verdict: "none",
+            needM: 0,
+            rollM: 0,
+            advisedM: 0,
+          };
+          best = { airport: "", end, m, off };
         }
       }
     }
@@ -164,19 +185,27 @@
   }
 
   /**
-   * spot as the page tells it, to 10 m, e.g. "RWY 26, 280 m past the
-   * threshold", as HTML.
+   * How far past the threshold metres is, to 10 m, e.g. "280 m", "40 m" and
+   * "at", and past what, "past the threshold", "short of the threshold" and
+   * "the threshold".
+   * @param {number} metres
+   */
+  function pastThreshold(metres) {
+    const m = Math.round(metres / 10) * 10;
+    return m === 0
+      ? ["at", "the threshold"]
+      : [
+          thousands(Math.abs(m)) + " m",
+          (m < 0 ? "short of" : "past") + " the threshold",
+        ];
+  }
+
+  /**
+   * spot as the page tells it, e.g. "RWY 26, 280 m past the threshold", as
+   * HTML.
    * @param {Spot} spot
    */
   function spotHtml(spot) {
-    const m = Math.round(spot.m / 10) * 10;
-    return (
-      "RWY " +
-      escapeHtml(spot.runway) +
-      ", " +
-      (m === 0
-        ? "at"
-        : thousands(Math.abs(m)) + " m " + (m < 0 ? "short of" : "past")) +
-      " the threshold"
-    );
+    const far = pastThreshold(spot.m).join(" ");
+    return "RWY " + escapeHtml(spot.end.name) + ", " + far;
   }

@@ -590,27 +590,27 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 2. The plan is the pilot log's total, with the taxi fuel where off blocks
    was seen, of the route taken off with; only over 0 NM, flown from start
    to destination, without another takeoff, also of a touch and go.
-3. A difference in time from 2 minutes on is split into whole minutes
-   that add up: wind, by true airspeed and ground speed; the way, against
-   the plan's distance; climb, at 150 ft/min or more, against the plan's;
-   an active pause; the rest is speed.
+3. A time difference from 2 minutes on is split into whole minutes that add
+   up: wind, by true airspeed and ground speed; the way, against the plan's
+   distance; climb, from 150 ft/min on, against the plan's; an active
+   pause; the rest is speed.
 4. The fuel used is from the engine start, after a hot turnaround from
    moving off, to the engine stop; none where fuel was added or taken out.
 5. The cruise's fuel is what the tanks lost; none where that is over
    twice or under half the engines' fuel flow. An altitude's longest
-   stretch counts; beside a plan only the longest of all shows, with what
-   to type into SkyDemon from 3 % off in speed or 5 % in burn, unless
+   stretch counts; beside a plan only the longest shows, with what to
+   type into SkyDemon from 3 % off in speed or 5 % in burn, unless
    tanks and fuel flow differ by over 10 %. Unlimited fuel leaves out the
    fuel used and the cruise.
 6. **Next** is the route the page has, once you landed at the
    [end](#words-used-on-this-page) of the one flown, within 5 NM of its
    start: of a file, by [rule 4](#routes-with-several-landings).
 7. The cruise is kept by the aircraft's name in the sim, of the 50
-   measured last, 8 altitudes each at most, newer, then longer ones
-   first.
-8. A touchdown's place is where MSFS notes it, to 10 m from the runway's
-   displaced threshold: within 60 m of a runway of the nearest
-   airport, by your track, from 20 kt on, else none.
+   measured last, 8 altitudes each at most, newer, then longer first.
+8. A touchdown's place is MSFS's, to 10 m from the displaced threshold:
+   within 60 m of a runway of the nearest airport, by your track, from
+   20 kt, else none. Its drawing has the destination's or alternate's
+   figures before it.
 
 ## Fuel and payload
 

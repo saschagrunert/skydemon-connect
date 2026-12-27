@@ -425,6 +425,12 @@
 .skydemon-connect .sdc-field .sdc-drawing {
   margin-bottom: 4px;
 }
+.skydemon-connect .sdc-touched {
+  margin-top: 16px;
+}
+.skydemon-connect .sdc-touched .sdc-drawing {
+  margin-bottom: 10px;
+}
 .skydemon-connect .sdc-keys {
   display: flex;
   flex-wrap: wrap;

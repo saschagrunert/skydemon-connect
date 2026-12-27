@@ -264,9 +264,11 @@ On the way to the alternate.
 alt="The page Flight after the landing: Landed at EDFE, 15:34Z; a table
 of the flight time, fuel used, distance, cruise and fuel burn, flown,
 planned and their difference, 8 minutes more for the headwind, a longer
-way and a slower airspeed; the block time and the touchdown; the block times;
-Next: EDFE-EDKB, route 2 of 2, with its distance, time and fuel, and to
-set the parking brake and stop the engine; its pilot log">
+way and a slower airspeed; the block time and the touchdown, 160 ft/min;
+runway 26 to scale, the aircraft where it touched down, 280 m past the
+threshold, and what the landing was calculated to need, 580 of 1,400 m; the
+block times; Next: EDFE-EDKB, route 2 of 2, with its distance, time and
+fuel, and to set the parking brake and stop the engine; its pilot log">
 
 After the landing at a stop.
 
@@ -466,9 +468,16 @@ by the route from its start to its destination, it compares:
 
 Below are the block time, the last **Touchdown**, so after a bounce it
 isn't the hardest, and the block times. The touchdown has how fast the
-aircraft came down, where, e.g. `RWY 26, 280 m past the threshold`, its
-airspeed, and the wind across and along its nose. The place is left out
-where MSFS has no runway there.
+aircraft came down, its airspeed, and the wind across and along its nose.
+Below it is the runway to scale, as
+[Takeoff and landing](#takeoff-and-landing) draws it, with the aircraft
+where it touched down, e.g. `280 m past the threshold`: where the darker
+blue ends is where the figures had it touch down. They are those of your
+route's destination or alternate as you landed, told below it, e.g.
+`Calculated: needs 580 of 1,400 m`; elsewhere, or for an aircraft without
+figures, it is the runway alone. The bright part, on the ground, is as
+calculated too: how far you rolled isn't measured. The runway is left out
+where MSFS has none there.
 **Point by point** unfolds when you passed each point of the route, how
 far that was off the plan and why, and the fuel left there. A point you
 didn't come near shows `–`, and its part counts to the next one's.
@@ -489,7 +498,8 @@ and goes or short stops on the way, nothing is compared, nor by a route
 from an airport back to it without a point between: the card has the
 flight's figures and each altitude you cruised at, and of two landings or
 more a table with the touchdown, its place, speed and wind of each, the
-latest 8.
+latest 8, above the runway of the last, where a dot marks each one before
+on it.
 With MSFS's unlimited fuel there is neither fuel used nor a cruise.
 
 **Next** is a card below, once you landed where the next route starts, at

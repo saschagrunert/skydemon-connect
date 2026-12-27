@@ -1909,7 +1909,7 @@
       const s = this.sender;
       const times = s.times.get();
       const flown = s.flown.get();
-      const landed = landedHtml(times, s.landedAt(), flown);
+      const landed = landedHtml(times, s.landedAt(), flown, this.room);
       this.part("landed", landed);
       const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
       this.fold("points", line, more);

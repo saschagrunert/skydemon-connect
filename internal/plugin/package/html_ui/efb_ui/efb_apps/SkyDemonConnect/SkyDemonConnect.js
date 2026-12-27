@@ -18625,11 +18625,12 @@
   // ---- Where the aircraft touched down -----------------------------------
 
   /**
-   * Where the aircraft touched down: runway the runway's name, e.g. 26L, m
-   * how far past its threshold, in metres, below 0 short of it, and off
-   * how far beside its centre line, for the log alone, as add-on scenery
-   * may draw a runway beside the sim's data of it.
-   * @typedef {{ runway: string, m: number, off: number }} Spot
+   * Where the aircraft touched down: end the runway, as it landed on it, for
+   * its drawing, with what the landing needed, see findSpot, of the airport
+   * by its ident, "" for not known, m how far past its threshold, in metres,
+   * below 0 short of it, and off how far beside its centre line, for the log
+   * alone, as add-on scenery may draw a runway beside the sim's data of it.
+   * @typedef {{ airport: string, end: RunwayDrawn, m: number, off: number }} Spot
    */
 
   /**
@@ -18664,16 +18665,19 @@
    * the runways of the airport there, which airport looks up: none where the
    * place is still the one before, or not where the aircraft is, or the
    * aircraft moves too slowly for its track to be the runway's. Never fails.
+   * needed are the landings the route may end with, of which the runway's has
+   * what it needed, as told by the touchdown: see FieldLooks.landings.
    * Logs what the sim noted, also for the log on the PC, see keepNotes, of
    * the first TOUCHDOWNS_LOGGED of a landing. UNCONFIRMED in the sim: that
    * the place is set together with the rate, at each touchdown of a bounce
    * too, and is in the unit asked for.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
+   * @param {Pick<Spot, "airport" | "end">[]} needed
    * @param {TouchdownNote} note
    * @param {TouchdownNote} was
    */
-  async function findSpot(read, airport, note, was) {
+  async function findSpot(read, airport, needed, note, was) {
     const lat = Number(read("PLANE LATITUDE", "degrees"));
     const lon = Number(read("PLANE LONGITUDE", "degrees"));
     const track = Number(read("GPS GROUND TRUE TRACK", "degrees"));
@@ -18690,10 +18694,17 @@
       try {
         const fac = await airport(note);
         const spot = fac && runwayAt(fac.runways || [], note, track);
+        if (spot) {
+          spot.airport = ident(fac);
+          const same = needed.find(
+            (n) => n.airport === spot.airport && n.end.name === spot.end.name,
+          );
+          spot.end = same ? same.end : spot.end;
+        }
         note.spot = spot;
         found = spot
           ? "RWY " +
-            spot.runway +
+            spot.end.name +
             " of " +
             ident(fac) +
             ", " +
@@ -18778,9 +18789,19 @@
           off + turn < least
         ) {
           least = off + turn;
-          const runway =
-            name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letter] || "");
-          best = { runway, m, off };
+          /** @type {RunwayDrawn} */
+          const end = {
+            name: name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letter] || ""),
+            surface: SURFACES[r.surface] || "",
+            lengthM: Math.round(r.length),
+            thresholdM: Math.round(displaced),
+            availableM: Math.round(r.length - displaced),
+            verdict: "none",
+            needM: 0,
+            rollM: 0,
+            advisedM: 0,
+          };
+          best = { airport: "", end, m, off };
         }
       }
     }
@@ -18788,21 +18809,29 @@
   }
 
   /**
-   * spot as the page tells it, to 10 m, e.g. "RWY 26, 280 m past the
-   * threshold", as HTML.
+   * How far past the threshold metres is, to 10 m, e.g. "280 m", "40 m" and
+   * "at", and past what, "past the threshold", "short of the threshold" and
+   * "the threshold".
+   * @param {number} metres
+   */
+  function pastThreshold(metres) {
+    const m = Math.round(metres / 10) * 10;
+    return m === 0
+      ? ["at", "the threshold"]
+      : [
+          thousands(Math.abs(m)) + " m",
+          (m < 0 ? "short of" : "past") + " the threshold",
+        ];
+  }
+
+  /**
+   * spot as the page tells it, e.g. "RWY 26, 280 m past the threshold", as
+   * HTML.
    * @param {Spot} spot
    */
   function spotHtml(spot) {
-    const m = Math.round(spot.m / 10) * 10;
-    return (
-      "RWY " +
-      escapeHtml(spot.runway) +
-      ", " +
-      (m === 0
-        ? "at"
-        : thousands(Math.abs(m)) + " m " + (m < 0 ? "short of" : "past")) +
-      " the threshold"
-    );
+    const far = pastThreshold(spot.m).join(" ");
+    return "RWY " + escapeHtml(spot.end.name) + ", " + far;
   }
 
   // ---- Measured in flight ------------------------------------------------
@@ -18957,16 +18986,23 @@
    * the weight, the power, the speed flown and the air's own rise and
    * fall, none of which a flight holds for long. The levels measured go to
    * SkyDemonConnect once landed, see LevelKeeper. airport looks up the
-   * sim's airport at a touchdown, see findSpot.
+   * sim's airport at a touchdown, and needed says what the landing there
+   * needed, see findSpot.
    */
   class Measured {
     /**
      * @param {(name: string, unit: string) => any} read
      * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
+     * @param {() => Pick<Spot, "airport" | "end">[]} [needed]
      */
-    constructor(read, airport = () => Promise.resolve(null)) {
+    constructor(
+      read,
+      airport = () => Promise.resolve(null),
+      needed = () => [],
+    ) {
       this.read = read;
       this.airport = airport;
+      this.needed = needed;
       this.flown = /** @type {Subject<Flown | null>} */ (
         sdk.Subject.create(null)
       );
@@ -19516,7 +19552,8 @@
       this.note = note;
       if (fpm >= 1 && fpm < Infinity) {
         note.fpm = fpm;
-        findSpot(this.read, this.airport, note, was).then(() => {
+        const needed = this.needed();
+        findSpot(this.read, this.airport, needed, note, was).then(() => {
           const flown = this.flown.get();
           if (flown && note.spot) {
             this.flown.set(Object.assign({}, flown));
@@ -22994,6 +23031,26 @@
       return offBlocks !== null && !flew && onGround() ? [0] : [];
     }
 
+    /**
+     * What a landing on each runway of the destination and of the alternate
+     * needs, as told last, for the flight's summary: see findSpot. None of an
+     * answer too old, as in now.
+     * @returns {Pick<Spot, "airport" | "end">[]}
+     */
+    landings() {
+      /** @type {Pick<Spot, "airport" | "end">[]} */
+      const out = [];
+      for (const i of this.lost < FIELDS_LOST ? [1, 2] : []) {
+        const p = this.places[i];
+        const sums = this.told && this.told.answer[FIELD_PLACES[i]];
+        if (p && sums) {
+          const airport = ident(p.fac);
+          sums.ends.forEach((e) => out.push({ airport, end: drawnEnd(e) }));
+        }
+      }
+      return out;
+    }
+
     /** Sets what the page shows, where it changed. */
     tell() {
       const { told, d } = this;
@@ -24435,9 +24492,10 @@
       this.times = sdk.Subject.create(this.tracker.times);
       // measured sums up the flight after its landing, and flown is that,
       // null before.
-      this.measured = new Measured(this.tracker.read, (at) =>
-        airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at),
-      );
+      const here = (/** @type {{ lat: number, lon: number }} */ at) =>
+        airportHere(this.facLoader, SEARCH_MS, NEAR_START_M, true, at);
+      const needed = () => this.fieldLooks.landings();
+      this.measured = new Measured(this.tracker.read, here, needed);
       this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";
@@ -33342,25 +33400,27 @@
     /** The aircraft at the altitude ft, its middle where it is. */
     drawPlane(/** @type {number} */ ft) {
       const x = Math.max(23, Math.min(this.w - 21, this.x(this.here)));
-      const transform =
-        "translate(" +
-        drawnValue(x) +
-        " " +
-        drawnValue(this.y(ft)) +
-        ") scale(1.2)";
-      const { card, white } = DRAW;
-      const edge = {
-        stroke: card,
-        "stroke-width": 3,
-        "stroke-linejoin": "round",
-      };
-      for (const at of [
-        Object.assign({ transform, d: PLANE_PATH, fill: card }, edge),
-        { transform, d: PLANE_PATH, fill: white },
-      ]) {
-        this.marks.push({ tag: "path", at });
-      }
+      this.marks.push(...planeMarks(x, this.y(ft)));
     }
+  }
+
+  /**
+   * The aircraft from the side, its middle at x, y.
+   * @returns {Mark[]}
+   */
+  function planeMarks(/** @type {number} */ x, /** @type {number} */ y) {
+    const at = "translate(" + drawnValue(x) + " " + drawnValue(y) + ")";
+    const transform = at + " scale(1.2)";
+    const { card, white } = DRAW;
+    const edge = {
+      stroke: card,
+      "stroke-width": 3,
+      "stroke-linejoin": "round",
+    };
+    return [
+      Object.assign({ transform, d: PLANE_PATH, fill: card }, edge),
+      { transform, d: PLANE_PATH, fill: white },
+    ].map((at) => ({ tag: "path", at }));
   }
 
   /**
@@ -33416,9 +33476,35 @@
   // What is there is told down to 10 m, see EndSums in distances: a rest
   // below that isn't left out.
   const TOLD_M = 10;
+  // Of where the aircraft touched down: how much higher the drawing is with
+  // that told below the runway, how far the runway's number keeps from it, and
+  // how far the aircraft reaches to both sides of its middle, see planeMarks.
+  const TOLD_PX = 28;
+  const NAME_APART_PX = 16;
+  const PLANE_PX = 23;
   // The way through the air is drawn in this many straight parts, so that it
   // can be cut where the runway ends.
   const AIR_PARTS = 14;
+
+  /**
+   * A runway end as it is drawn, see DistancesEndSums, without a figure of
+   * verdict none.
+   * @typedef {Pick<DistancesEndSums, "name" | "surface" | "lengthM" | "thresholdM" | "availableM" | "verdict" | "needM" | "rollM" | "advisedM">} RunwayDrawn
+   */
+
+  /**
+   * What of end is drawn.
+   * @param {DistancesEndSums} end
+   * @returns {RunwayDrawn}
+   */
+  function drawnEnd(end) {
+    const { name, surface, lengthM, thresholdM, availableM } = end;
+    const { verdict, needM, rollM, advisedM } = end;
+    return Object.assign(
+      { name, surface, lengthM, thresholdM, availableM },
+      { verdict, needM, rollM, advisedM },
+    );
+  }
 
   /**
    * end as a drawing in room, as the aircraft takes it, from the left, lands
@@ -33426,23 +33512,28 @@
    * on, and below that the runway to scale, with what is needed on the ground
    * and in the air, and, hatched, what is advised beyond that. Where that is
    * more than there is, the runway is shorter than the drawing, and what lies
-   * past its end is amber, or red what is needed.
-   * @param {DistancesEndSums} end
+   * past its end is amber, or red what is needed. Of landings on it, touched
+   * is where the aircraft touched down, how far past the threshold, in metres,
+   * below 0 short of it, the last one last: that is marked, and told below
+   * the runway, those before are dots alone.
+   * @param {RunwayDrawn} end
    * @param {boolean} lands
    * @param {Room} room
+   * @param {number[]} [touched]
    */
-  function runwayOf(end, lands, room) {
-    return new RunwayDrawing(end, lands, room).drawing();
+  function runwayOf(end, lands, room, touched = []) {
+    return new RunwayDrawing(end, lands, room, touched).drawing();
   }
 
   /** The drawing of a runway while it is made: see runwayOf. */
   class RunwayDrawing {
     /**
-     * @param {DistancesEndSums} end
+     * @param {RunwayDrawn} end
      * @param {boolean} lands
      * @param {Room} room
+     * @param {number[]} touched
      */
-    constructor(end, lands, room) {
+    constructor(end, lands, room, touched) {
       this.end = end;
       this.lands = lands;
       this.room = room;
@@ -33452,15 +33543,21 @@
       const before = lands ? end.thresholdM : 0;
       const rest = end.lengthM - before - there;
       const less = rest < TOLD_M ? 0 : rest;
-      const length = before + there + less;
+      // How far before the runway begins the aircraft touched down.
+      const lead = Math.max(0, ...touched.map((m) => -before - m));
+      const length = lead + before + there + less;
       // In m along the runway: from and till are the part there is, to and
       // advised where what is needed and advised of it end.
-      const from = lands ? before : less;
+      const from = lead + (lands ? before : less);
       const till = from + there;
       const to = from + (this.needs ? needM : 0);
       const advised = from + (this.needs ? Math.max(advisedM, needM) : 0);
-      // With what is left out at its far end the gap is in that.
-      const most = CUT_TIMES * advised;
+      // With what is left out at its far end the gap is in that, and where the
+      // aircraft touched down before it.
+      const most = Math.max(
+        CUT_TIMES * advised,
+        ...touched.map((m) => ((from + m) * w) / (w - CUT_PX - 26)),
+      );
       const shown =
         till > most ? most : Math.max(most, (till * w) / (w - CUT_PX - 14));
       this.cut = this.needs && length > shown;
@@ -33470,6 +33567,12 @@
       // touches it, the same as from where that isn't known.
       this.rolls = this.needs && end.rollM > 0;
       const roll = this.rolls ? Math.min(end.rollM, needM) : 0;
+      this.touched = touched.map((m) => x(from + m));
+      this.touchedM = touched[touched.length - 1];
+      // The middle of the aircraft drawn there, NaN for none.
+      const last = this.touched[touched.length - 1];
+      this.planeX = Math.max(PLANE_PX, Math.min(last, w - PLANE_PX));
+      this.start = x(lead);
       this.from = x(from);
       this.lift = x(lands && this.rolls ? to - roll : from + roll);
       this.to = x(to);
@@ -33492,14 +33595,21 @@
       if (needs) {
         this.drawWay();
       }
+      if (this.touched.length > 0) {
+        this.drawTouched();
+      }
       const says = needs
         ? ": needs " + end.needM + " of " + end.availableM + " m"
         : "";
+      const touched =
+        this.touched.length > 0
+          ? ", touched down " + pastThreshold(this.touchedM).join(" ")
+          : "";
       return {
         w: room.w,
-        h: AIR_PX + STRIP_PX + END_PX,
+        h: AIR_PX + STRIP_PX + END_PX + (touched ? TOLD_PX : 0),
         scale: room.scale,
-        label: "Runway " + end.name + says,
+        label: "Runway " + end.name + says + touched,
         marks: this.marks,
       };
     }
@@ -33542,21 +33652,21 @@
       const { end, length, from, till, lands, soft } = this;
       const foot = AIR_PX + STRIP_PX;
       if (end.surface === "") {
-        const box = roundBox(1, AIR_PX + 1, length - 1, foot - 1);
+        const box = roundBox(this.start + 1, AIR_PX + 1, length - 1, foot - 1);
         const dashes = { "stroke-dasharray": "8 6" };
         this.marks.push(lineMark(box.concat([box[0]]), DRAW.grey, 2, dashes));
       } else {
-        this.strip(0, length, soft ? RUNWAY_GRASS : DRAW.room);
+        this.strip(this.start, length, soft ? RUNWAY_GRASS : DRAW.room);
       }
       if (soft) {
         const stripes = [];
-        for (let x = 28; x < length; x += 56) {
+        for (let x = this.start + 28; x < length; x += 56) {
           stripes.push(boxOf(x, AIR_PX, Math.min(x + 28, length), foot));
         }
         this.fill(stripes, RUNWAY_MOWN);
       }
       // Before the threshold or the intersection, and left out at its end.
-      this.strip(0, from, RUNWAY_UNUSED);
+      this.strip(this.start, from, RUNWAY_UNUSED);
       if (lands) {
         this.strip(till, length, RUNWAY_UNUSED);
         this.drawArrows();
@@ -33568,7 +33678,7 @@
       const { from } = this;
       const mid = AIR_PX + STRIP_PX / 2;
       const lines = [];
-      for (let tip = from - 12; tip > 26; tip -= 56) {
+      for (let tip = from - 12; tip > this.start + 26; tip -= 56) {
         const back = tip - 11;
         lines.push(
           [
@@ -33634,13 +33744,18 @@
      */
     nameAt(/** @type {number} */ wide) {
       const { from, lift, to, till, needs, rolls, lands, bars } = this;
-      const at = from + (bars ? 30 : 12);
+      const first = from + (bars ? 30 : 12);
+      // Behind where the aircraft touched down, where that is on it.
+      const [mark] = this.touched.slice(-1);
+      const on =
+        mark + NAME_APART_PX > first && mark - NAME_APART_PX < first + wide;
+      const at = on ? mark + NAME_APART_PX : first;
       const before = from - 10 - wide;
       const hides = needs && !lands && at + wide > (rolls ? lift : to);
       if (at + wide <= till - 10 && !(hides && before > 26)) {
         return at;
       }
-      const x = before > 26 ? before : till + 10;
+      const x = before > this.start + 26 ? before : till + 10;
       return Math.max(0, Math.min(x, this.room.w - wide - 4));
     }
 
@@ -33680,7 +33795,7 @@
         });
         this.lines(bars, white, 3.5, { "stroke-opacity": "0.75" });
       }
-      if (from > 0) {
+      if (from > this.start) {
         const x = Math.min(from, w - 1.5);
         this.fill([boxOf(x - 1.5, AIR_PX, x + 1.5, foot)], white);
       }
@@ -33749,6 +33864,42 @@
       return lands ? air.concat([[to, LOW_PX]]) : [[from, LOW_PX], ...air];
     }
 
+    /**
+     * Where the aircraft touched down: the last time by the aircraft on the
+     * ground, and a line to how far past the threshold that was, below the
+     * runway, before that by dots on its edge alone.
+     */
+    drawTouched() {
+      const { touched, touchedM, room } = this;
+      const { white, pale, card } = DRAW;
+      const foot = AIR_PX + STRIP_PX;
+      const size = Math.max(FEET_TEXT * room.font, DRAW_TEXT_PX);
+      const last = touched[touched.length - 1];
+      for (const x of touched.slice(0, -1)) {
+        const cx = Math.max(7, Math.min(x, room.w - 7));
+        const edge = { stroke: card, "stroke-width": 3 };
+        const at = Object.assign({ cx, cy: foot, r: 5, fill: pale }, edge);
+        this.marks.push({ tag: "circle", at });
+      }
+      const stem = [
+        [Math.max(4, last), AIR_PX],
+        [Math.max(4, last), foot + END_PX],
+      ];
+      // With a dark edge, to be seen on every colour.
+      this.marks.push(lineMark(stem, card, 8), lineMark(stem, white, 3));
+      this.marks.push(...planeMarks(this.planeX, LOW_PX));
+      const all = touchedWords(touchedM, false);
+      const wideOf = (/** @type {Words[]} */ of) =>
+        of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
+      const words = wideOf(all) > room.w ? touchedWords(touchedM, true) : all;
+      const wide = wideOf(words);
+      // The first of them, how far it is, below the line.
+      const half = wideAs(words[0][0], size, true) / 2;
+      const x = Math.max(0, Math.min(last - half, room.w - wide));
+      const y = foot + END_PX + TOLD_PX - 6;
+      this.marks.push(textMark(x, y, words, "start", size));
+    }
+
     /** The way over it, red past the runway's end, and where it is at 50 ft. */
     drawWay() {
       const { from, to, till, lands } = this;
@@ -33799,11 +33950,34 @@
       }
     }
 
-    /** FEET at x, y, on the side away of it: 1 to the right, -1 to the left. */
+    /**
+     * FEET at x, y, on the side away of it: 1 to the right, -1 to the left,
+     * but where the aircraft is drawn over it.
+     */
     feet(x, y, away, size) {
+      const wide = wideAs(FEET, size);
+      const mid = x + (away * wide) / 2;
+      if (Math.abs(mid - this.planeX) < wide / 2 + PLANE_PX) {
+        return;
+      }
       const anchor = away > 0 ? "start" : "end";
       this.marks.push(textMark(x, y, [[FEET, DRAW.pale]], anchor, size));
     }
+  }
+
+  /**
+   * How far past the threshold metres is, see pastThreshold, or short, e.g.
+   * "280 m past".
+   * @param {number} metres
+   * @param {boolean} short
+   * @returns {Words[]}
+   */
+  function touchedWords(metres, short) {
+    const [far, from] = pastThreshold(metres);
+    return [
+      [far === "at" ? "At" : far, DRAW.white, true],
+      [" " + (short ? from.split(" ")[0] : from), DRAW.pale],
+    ];
   }
 
   /** The corners of the box from x1, y1 to x2, y2. */
@@ -33871,8 +34045,8 @@
 
   /**
    * What the parts of end's drawing are, as HTML, "" without a figure: in an
-   * opened row alone.
-   * @param {DistancesEndSums} end
+   * opened row, and after a landing, see touchedHtml.
+   * @param {RunwayDrawn} end
    */
   function runwayKeyHtml(end) {
     if (end.verdict === "none") {
@@ -34629,6 +34803,8 @@
 .skydemon-connect .sdc-narrow .sdc-slope, .skydemon-connect .sdc-wide .sdc-slope { display: none; }
 .skydemon-connect .sdc-narrow .sdc-field .sdc-fold .sdc-dim, .skydemon-connect .sdc-wide .sdc-field .sdc-fold .sdc-dim, .skydemon-connect .sdc-narrow .sdc-field .sdc-fold > .sdc-wind, .skydemon-connect .sdc-wide .sdc-field .sdc-fold > .sdc-wind { font-size: 0.8571em; }
 .skydemon-connect .sdc-field .sdc-drawing { margin-bottom: 4px; }
+.skydemon-connect .sdc-touched { margin-top: 16px; }
+.skydemon-connect .sdc-touched .sdc-drawing { margin-bottom: 10px; }
 .skydemon-connect .sdc-keys { display: flex; flex-wrap: wrap; padding-top: 8px; }
 .skydemon-connect .sdc-keys > div { display: flex; align-items: center; margin-right: 24px; }
 .skydemon-connect .sdc-key { flex: none; width: 18px; height: 18px; margin-right: 8px; }
@@ -36033,12 +36209,15 @@
    * value alone; how long it was off blocks, by the block times t, the
    * touchdown, of several landings each, see landingsHtml, and the block
    * times themselves, for the logbook; "" until it is summed up, flown
-   * null, so that the page stays as it is at a touch and go.
+   * null, so that the page stays as it is at a touch and go. room is that of
+   * the drawing of the runway, see touchedHtml, null where the engine draws
+   * none.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
    * @param {Flown | null} flown
+   * @param {Room | null} [room]
    */
-  function landedHtml(t, at, flown) {
+  function landedHtml(t, at, flown, room = null) {
     if (t.landing === null || !flown) {
       return "";
     }
@@ -36054,6 +36233,7 @@
     const figures = [];
     const figure = (label, value, note = "") =>
       figures.push({ label, value, note });
+    const drawn = touchedHtml(landings, room);
     const alone = !flown.planned;
     if (alone && t.takeoff !== null) {
       figure("Flight time", spanText(t.takeoff, t.landing));
@@ -36078,13 +36258,14 @@
       figure("Distance", Math.round(flown.nm) + " NM");
     }
     if (landings.length === 1 && landings[0].fpm !== null) {
-      // Its place on a line of its own, so that it stays beside the block
-      // time.
+      // Its place, where it isn't drawn, on a line of its own, so that it stays
+      // beside the block time.
       const { spot } = landings[0].note;
       figure(
         "Touchdown",
         touchdownText(landings[0].fpm) + " ft/min",
-        (spot ? spotHtml(spot) : "") + listHtml(touchdownNotes(landings[0])),
+        (spot && !drawn ? spotHtml(spot) : "") +
+          listHtml(touchdownNotes(landings[0])),
       );
     }
     return (
@@ -36096,8 +36277,49 @@
       figuresHtml(figures) +
       (alone ? cruiseHtml(flown) : "") +
       (landings.length > 1 ? landingsHtml(t.landing, landings) : "") +
+      drawn +
       '<div class="sdc-rule"></div>' +
       timesHtml(t, true)
+    );
+  }
+
+  /**
+   * The runway the last of landings was on, as HTML, drawn as what its landing
+   * needed is, with where the aircraft touched down, that time and, of those
+   * landingsHtml shows, on the same runway before; below it the figure of what
+   * was needed, told as calculated, as nobody measures how far the aircraft
+   * rolled: "" where the runway isn't known, or without room, as the engine
+   * draws none.
+   * @param {Landing[]} landings
+   * @param {Room | null} room
+   */
+  function touchedHtml(landings, room) {
+    const spots = landings.slice(-LANDINGS_SHOWN).map((l) => l.note.spot);
+    const last = spots[spots.length - 1];
+    if (!last || !room) {
+      return "";
+    }
+    const { verdict, needM, availableM } = last.end;
+    /** @type {number[]} */
+    const touched = [];
+    for (const s of spots) {
+      if (s && s.airport === last.airport && s.end.name === last.end.name) {
+        touched.push(s.m);
+      }
+    }
+    return (
+      '<div class="sdc-touched">' +
+      drawingHtml(runwayOf(last.end, true, room, touched)) +
+      (verdict === "none"
+        ? ""
+        : '<div class="sdc-hint">Calculated: needs ' +
+          thousands(needM) +
+          " of" +
+          NBSP +
+          metresText(availableM) +
+          "</div>") +
+      runwayKeyHtml(last.end) +
+      "</div>"
     );
   }
 
@@ -38528,7 +38750,7 @@
       const s = this.sender;
       const times = s.times.get();
       const flown = s.flown.get();
-      const landed = landedHtml(times, s.landedAt(), flown);
+      const landed = landedHtml(times, s.landedAt(), flown, this.room);
       this.part("landed", landed);
       const { line, more } = pointsHtml(times.takeoff, landed ? flown : null);
       this.fold("points", line, more);

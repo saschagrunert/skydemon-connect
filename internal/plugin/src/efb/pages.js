@@ -1213,12 +1213,15 @@
    * value alone; how long it was off blocks, by the block times t, the
    * touchdown, of several landings each, see landingsHtml, and the block
    * times themselves, for the logbook; "" until it is summed up, flown
-   * null, so that the page stays as it is at a touch and go.
+   * null, so that the page stays as it is at a touch and go. room is that of
+   * the drawing of the runway, see touchedHtml, null where the engine draws
+   * none.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
    * @param {Flown | null} flown
+   * @param {Room | null} [room]
    */
-  function landedHtml(t, at, flown) {
+  function landedHtml(t, at, flown, room = null) {
     if (t.landing === null || !flown) {
       return "";
     }
@@ -1234,6 +1237,7 @@
     const figures = [];
     const figure = (label, value, note = "") =>
       figures.push({ label, value, note });
+    const drawn = touchedHtml(landings, room);
     const alone = !flown.planned;
     if (alone && t.takeoff !== null) {
       figure("Flight time", spanText(t.takeoff, t.landing));
@@ -1258,13 +1262,14 @@
       figure("Distance", Math.round(flown.nm) + " NM");
     }
     if (landings.length === 1 && landings[0].fpm !== null) {
-      // Its place on a line of its own, so that it stays beside the block
-      // time.
+      // Its place, where it isn't drawn, on a line of its own, so that it stays
+      // beside the block time.
       const { spot } = landings[0].note;
       figure(
         "Touchdown",
         touchdownText(landings[0].fpm) + " ft/min",
-        (spot ? spotHtml(spot) : "") + listHtml(touchdownNotes(landings[0])),
+        (spot && !drawn ? spotHtml(spot) : "") +
+          listHtml(touchdownNotes(landings[0])),
       );
     }
     return (
@@ -1276,8 +1281,49 @@
       figuresHtml(figures) +
       (alone ? cruiseHtml(flown) : "") +
       (landings.length > 1 ? landingsHtml(t.landing, landings) : "") +
+      drawn +
       '<div class="sdc-rule"></div>' +
       timesHtml(t, true)
+    );
+  }
+
+  /**
+   * The runway the last of landings was on, as HTML, drawn as what its landing
+   * needed is, with where the aircraft touched down, that time and, of those
+   * landingsHtml shows, on the same runway before; below it the figure of what
+   * was needed, told as calculated, as nobody measures how far the aircraft
+   * rolled: "" where the runway isn't known, or without room, as the engine
+   * draws none.
+   * @param {Landing[]} landings
+   * @param {Room | null} room
+   */
+  function touchedHtml(landings, room) {
+    const spots = landings.slice(-LANDINGS_SHOWN).map((l) => l.note.spot);
+    const last = spots[spots.length - 1];
+    if (!last || !room) {
+      return "";
+    }
+    const { verdict, needM, availableM } = last.end;
+    /** @type {number[]} */
+    const touched = [];
+    for (const s of spots) {
+      if (s && s.airport === last.airport && s.end.name === last.end.name) {
+        touched.push(s.m);
+      }
+    }
+    return (
+      '<div class="sdc-touched">' +
+      drawingHtml(runwayOf(last.end, true, room, touched)) +
+      (verdict === "none"
+        ? ""
+        : '<div class="sdc-hint">Calculated: needs ' +
+          thousands(needM) +
+          " of" +
+          NBSP +
+          metresText(availableM) +
+          "</div>") +
+      runwayKeyHtml(last.end) +
+      "</div>"
     );
   }
 

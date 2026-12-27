@@ -923,25 +923,27 @@
     /** The aircraft at the altitude ft, its middle where it is. */
     drawPlane(/** @type {number} */ ft) {
       const x = Math.max(23, Math.min(this.w - 21, this.x(this.here)));
-      const transform =
-        "translate(" +
-        drawnValue(x) +
-        " " +
-        drawnValue(this.y(ft)) +
-        ") scale(1.2)";
-      const { card, white } = DRAW;
-      const edge = {
-        stroke: card,
-        "stroke-width": 3,
-        "stroke-linejoin": "round",
-      };
-      for (const at of [
-        Object.assign({ transform, d: PLANE_PATH, fill: card }, edge),
-        { transform, d: PLANE_PATH, fill: white },
-      ]) {
-        this.marks.push({ tag: "path", at });
-      }
+      this.marks.push(...planeMarks(x, this.y(ft)));
     }
+  }
+
+  /**
+   * The aircraft from the side, its middle at x, y.
+   * @returns {Mark[]}
+   */
+  function planeMarks(/** @type {number} */ x, /** @type {number} */ y) {
+    const at = "translate(" + drawnValue(x) + " " + drawnValue(y) + ")";
+    const transform = at + " scale(1.2)";
+    const { card, white } = DRAW;
+    const edge = {
+      stroke: card,
+      "stroke-width": 3,
+      "stroke-linejoin": "round",
+    };
+    return [
+      Object.assign({ transform, d: PLANE_PATH, fill: card }, edge),
+      { transform, d: PLANE_PATH, fill: white },
+    ].map((at) => ({ tag: "path", at }));
   }
 
   /**

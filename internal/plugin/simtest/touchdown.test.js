@@ -57,6 +57,36 @@ for (const avionics of ["G1000", null]) {
   );
 }
 
+test("the landing keeps what it needed as it touched down, whatever is told of the next route", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, skyDemon, skyDemonConnect, efb } = world;
+    skyDemonConnect.distances();
+    withRunway(world, EDBB);
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    pilot.set({ "TOTAL WEIGHT": 1000 * 2.20462262 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    pilot.touchdownFps = 2.7;
+    await pilot.flyTo(EDBB);
+    const [end] = efb.fields().rows[1].sums.ends;
+    assert.ok(end.needM > 300, String(end.needM));
+    await pilot.land();
+    await pilot.taxi(40);
+    const spot = () => efb.flown().landings[0].note.spot;
+    const { airport, end: drawn, m } = spot();
+    assert.deepEqual([airport, drawn.name], ["EDBB", "09"]);
+    assert.ok(m > 200 && m < 300, String(m));
+    assert.deepEqual(
+      [drawn.needM, drawn.rollM, drawn.thresholdM, drawn.availableM],
+      [end.needM, 200, 100, 900],
+    );
+    await pilot.park();
+    await pilot.shutDown();
+    skyDemon.save(route(EDBB, EDAA));
+    await world.run(30);
+    assert.equal(spot().end.needM, end.needM);
+  }));
+
 test("circuits with a bounce: each landing has the place of its last touchdown", () =>
   session({ avionics: null }, async (world) => {
     const { pilot, efb } = world;

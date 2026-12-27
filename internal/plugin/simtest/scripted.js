@@ -117,7 +117,8 @@ function served(route, savedAt) {
 
 /**
  * An answer to ask, routeserver.DistancesAsk's, as far as the page needs it
- * to show its fields: of an aircraft with a handbook, for no runway.
+ * to show its fields: of an aircraft with a handbook, that needs half a metre
+ * for each kilogram on every runway.
  */
 function distancesFor(ask) {
   const own = { takeoffM: 0, landingM: 0 };
@@ -125,17 +126,40 @@ function distancesFor(ask) {
   const sums = (field) =>
     field && {
       why: "",
-      ends: [],
+      ends: field.ends.map((end) => endFor(end, Math.round(field.kg / 2))),
       assumed: [],
       by,
       source: "A handbook",
-      reason: "No runway known",
+      reason: field.ends.length === 0 ? "No runway known" : "",
     };
   return {
     known: { by, maxKg: 0, book: own, own },
     from: sums(ask.from),
     to: sums(ask.to),
     alternate: sums(ask.alternate),
+  };
+}
+
+/** distances.EndSums of end, which the ask has, of which needM are needed. */
+function endFor({ name, own, surface, lengthM, thresholdM }, needM) {
+  const availableM = lengthM - thresholdM;
+  return {
+    name,
+    own,
+    surface,
+    about: surface,
+    lengthM,
+    thresholdM,
+    availableM,
+    headKt: null,
+    crossKt: null,
+    needM,
+    rollM: 200,
+    advisedM: needM + 100,
+    leftM: availableM - needM,
+    verdict: "ok",
+    reason: "",
+    steps: null,
   };
 }
 

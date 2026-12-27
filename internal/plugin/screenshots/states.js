@@ -382,6 +382,7 @@
     const looks = sender.fieldLooks;
     looks.start(sender.route.id, sender.flight);
     looks.d = sender.details.get();
+    looks.places[1] = { fac: FACILITIES[4] };
     looks.told = {
       answer: Object.assign(
         { known: KNOWN, from: TAKEOFF, to: LANDING, alternate: ALTERNATE },
@@ -752,6 +753,7 @@
       latitude: middle.lat,
       longitude: middle.lon,
       length: m,
+      surface: 4,
       primaryThresholdLength: 0,
       secondaryThresholdLength: 0,
     };
@@ -791,14 +793,11 @@
     { fpm, kias, past },
   ];
 
-  // The runways where both land.
-  const LANDED_ON = {
-    icao: FACILITIES[0].icao,
-    runways: [
-      runwayFrom(EDFE, "8-26", 260, 1400),
-      runwayFrom(START, "11-29", 290, 1800),
-    ],
-  };
+  // The airports where both land, with their runway.
+  const LANDED_ON = [
+    [FACILITIES[0], runwayFrom(START, "11-29", 290, 800)],
+    [FACILITIES[4], runwayFrom(EDFE, "8-26", 260, 1400)],
+  ].map(([fac, runway]) => Object.assign({}, fac, { runways: [runway] }));
 
   /**
    * The flight along legs, landed and stopped, see wholeFlightSteps, with
@@ -810,7 +809,8 @@
     values["BRAKE PARKING POSITION"] = 0;
     // Nothing is handed over: no SkyDemonConnect runs here.
     sender.measured.keeper.keep = () => {};
-    sender.measured.airport = () => Promise.resolve(LANDED_ON);
+    sender.measured.airport = ({ lat }) =>
+      Promise.resolve(LANDED_ON.find((fac) => Math.abs(fac.lat - lat) < 0.1));
     track(app, TAXI_OUT.concat(wholeFlightSteps(get, legs)), next);
     sender.seen = { flew: true, at: null };
     // As its set-up sees the landing.
@@ -1389,7 +1389,7 @@
     // and the file's next route from there, sent, with what to do for it,
     // above its pilot log.
     landed: {
-      widths: TABLET,
+      widths: [936, 1280],
       simVars: AIRCRAFT,
       async setup(app) {
         const { sender } = app;
