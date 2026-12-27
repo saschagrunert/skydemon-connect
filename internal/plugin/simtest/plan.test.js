@@ -483,7 +483,12 @@ test("the pilot log stays SkyDemon's, whatever the pilot flies, while the flight
     const page = await departed(world, 3);
     assert.equal(server.plugin.flown, "");
     await pilot.flyTo(along(EDAA, 0, 4));
+    await pilot.flyTo(EDBB);
+    assert.match(page.said("log"), /\| Total 14 NM/);
     await pilot.arrive(EDBB);
     assert.equal(server.plugin.flown, "");
-    assert.match(page.said("log"), /\| Total 14 NM/);
+    // Its points are now the flight summed up's.
+    assert.equal(page.said("log"), "");
+    page.tap("pointsFold");
+    assert.match(page.said("pointsMore"), /\| VRP03 \|.*\| EDBB \|/);
   }));

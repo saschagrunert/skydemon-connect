@@ -277,6 +277,7 @@ function tapping() {
       { minimum: null, cdi: "", warn: false },
     ),
   );
+  sender.taxiIn.set("GND 121.755 \u00b7 384 ft");
   sender.canSend.set(true);
   sender.canSetUp.set(true);
   sender.canLoad.set(true);
@@ -407,6 +408,7 @@ const TAPS = {
       ["root", "data-tune", "com 126.950"],
       ["root", "data-tune", "com 119.355"],
       ["root", "data-tune", "nav 110.30"],
+      ["root", "data-tune", "com 121.755"],
     ],
     changes: [
       // The one left has another frequency, and the route no longer
@@ -414,6 +416,7 @@ const TAPS = {
       (s) => {
         s.approach.set(null);
         s.called.set(null);
+        s.taxiIn.set("");
         s.live.set({ fis: { mhz: 127.5, name: "Info" } });
         s.shows = () => false;
       },

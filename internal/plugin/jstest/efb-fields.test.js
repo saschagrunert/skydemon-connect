@@ -169,6 +169,12 @@ function looking(more) {
         airStart: false,
       },
     },
+    // Whether the aircraft taxies in, see TaxiIn.
+    taxiing: {
+      get due() {
+        return !!box.taxiesIn;
+      },
+    },
     weather: { nearest: () => box.near || null },
     facLoader: {
       getMetar: async (fac) => box.metars[fac.icaoStruct.id] || null,
@@ -674,6 +680,17 @@ test("fields: the start is called from the engine start to the takeoff, near it,
     t.box.times = NO_TIMES;
     t.box.live = live;
     assert.equal(await called(), "end");
+    // Not below those the page has above all, nor the start's of a route
+    // from there.
+    t.box.taxiesIn = true;
+    assert.equal(await called(), null);
+    t.values["PLANE LATITUDE"] = 50.7689;
+    t.values["PLANE LONGITUDE"] = 7.1636;
+    assert.equal(await called(), null);
+    t.box.taxiesIn = false;
+    assert.equal(await called(), "start");
+    t.values["PLANE LATITUDE"] = 49.99;
+    t.values["PLANE LONGITUDE"] = 8.6;
     blocks.ground = { landing: 1, stayed: true, turned: true };
     assert.equal(await called(), null);
     blocks.ground = null;

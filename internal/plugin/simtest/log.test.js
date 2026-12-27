@@ -96,15 +96,15 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             /^Engine start \| \d\d:\d\dZ \| Off blocks \| \d\d:\d\dZ$/,
           );
           if (when === "taxiing in") {
+            // The destination's frequencies are above all until then.
+            assert.equal(page.said("taxiIn"), "RADIO 122.500");
             await pilot.park();
             await pilot.shutDown();
-            // Only the destination's frequencies close.
-            const closed = flown.replace(" | 492 ft | RADIO 122.500", "");
-            assert.notEqual(closed, flown);
-            assert.equal(page.said("log"), closed);
+            assert.equal(page.said("taxiIn"), "");
+            assert.equal(page.said("log"), flown);
             pilot.startEngine();
             await pilot.stand(10);
-            assert.equal(page.said("log"), closed);
+            assert.equal(page.said("log"), flown);
           }
           if (when !== "down") {
             assert.match(page.said("statusBar"), /^EDAA-EDBB flown\. /);

@@ -458,7 +458,10 @@ test("Sender: while SkyDemonConnect doesn't answer, nothing is said to be sent o
 test("Sender: a landing elsewhere than planned is named by the nearest airport within 5 NM, one at the destination as the route has it", async () => {
   const near = (lat) => ({
     facilities: AIRPORTS.concat([
-      Object.assign(simFac("A", "EDCC", lat, 7.5), { name: "CHARLIE" }),
+      Object.assign(simFac("A", "EDCC", lat, 7.5), {
+        name: "CHARLIE",
+        frequencies: [{ type: 3, freqMHz: 123.655, name: "" }],
+      }),
     ]),
   });
   const at = async (o, box) =>
@@ -468,6 +471,7 @@ test("Sender: a landing elsewhere than planned is named by the nearest airport w
   assert.deepEqual(await at({ lon: 7.5 }, near(50 + 3.5 / 60)), {
     name: "EDCC",
     full: "Charlie",
+    info: "UNICOM 123.655",
   });
   assert.equal(await at({ lon: 7.5 }, near(50 + 5.5 / 60)), null);
   // Also as the pilot sets the sim's clock after it.
@@ -486,6 +490,7 @@ test("Sender: a landing elsewhere than planned is named by the nearest airport w
   assert.deepEqual(await at({ first: null, lon: 7.5 }, near(50 + 3.5 / 60)), {
     name: "EDCC",
     full: "Charlie",
+    info: "UNICOM 123.655",
   });
 });
 

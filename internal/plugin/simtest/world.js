@@ -498,6 +498,18 @@ class World {
   }
 
   /**
+   * The EFB loads anew within the flight, its app with it, which keeps
+   * nothing of its own: a page opened before is of the app gone.
+   */
+  reloadEfb() {
+    this.note("MSFS", "loads the EFB anew");
+    const { clock, efb: gone } = this;
+    clock.waiting = clock.waiting.filter((t) => t.owner !== gone.name);
+    this.efb = efb(this);
+    this.monitor.occasion();
+  }
+
+  /**
    * MSFS moves the aircraft to to, { lat, lon }, e.g. an airport, within
    * the flight, as its airport selection does: it stands there as it
    * stood, and the instruments go on running. Where it stands now is

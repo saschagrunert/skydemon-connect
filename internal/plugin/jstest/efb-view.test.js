@@ -5175,6 +5175,69 @@ test("view: in one column each page's cards are in one order, in two where what 
   }
 });
 
+test("view: the frequencies while taxiing in stand above all, as buttons with what a tap did, and change nothing during a tap", () => {
+  const { sender, r, timers } = viewed();
+  const row = r.taxiIn.instance;
+  const shown = () => row.style.display !== "none";
+  const freqs = () =>
+    [...row.innerHTML.matchAll(/data-tune="([^"]*)"/g)].map((m) => m[1]);
+  const page = r.flightPage.instance;
+  assert.equal(page.children[0], row);
+  assert.ok(!shown());
+  sender.taxiIn.set("ATIS 126.105 \u00b7 GND 121.755 \u00b7 384 ft");
+  assert.ok(shown());
+  assert.deepEqual(freqs(), ["atis 126.105", "com 121.755"]);
+  assert.doesNotMatch(row.innerHTML, /384/);
+  const text = "COM1 standby 121.755";
+  sender.tuned.set({ of: "com 121.755", text, warn: false });
+  assert.match(row.innerHTML, /COM1 standby 121\.755/);
+  // The turnaround, as the pilot taps.
+  const root = r.root.instance;
+  root.listeners.mousedown();
+  sender.taxiIn.set("");
+  assert.ok(shown());
+  root.listeners.mouseup();
+  timers.at(-1)[0]();
+  assert.ok(!shown());
+  // An airport without one has no empty row.
+  sender.taxiIn.set("384 ft");
+  assert.ok(!shown());
+});
+
+test("view: the pilot log isn't shown where the flight summed up has it all, but the credit of its names, and in two columns what is left is beside that", () => {
+  const { scope, sender, view, r } = viewed();
+  r.root.instance.clientWidth = 1280;
+  view.measure();
+  const d = routeDetails(scope, ROUTE);
+  d.route.points[1].name = "E";
+  sender.details.set(d);
+  const live = { gs: 0, wind: null, along: null, fob: 32, flow: 2 };
+  sender.live.set(live);
+  const shown = (name) => r[name].instance.style.display !== "none";
+  assert.ok(shown("logBox"));
+  assert.ok(!shown("landedCredits"));
+  sender.logRepeats = () => true;
+  sender.live.set(Object.assign({}, live));
+  assert.ok(!shown("logBox"));
+  assert.match(r.landedCredits.instance.innerHTML, /openAIP/);
+  const cards = [
+    ["landedCard", "nextCard", "fieldNow"],
+    ["nextRouteCard", "approachCard", "live", "metarCard", "times", "logBox"],
+  ];
+  assert.deepEqual(cardsOf(r, "flight"), cards);
+  // Back, as the next route comes or an engine starts.
+  sender.logRepeats = () => false;
+  sender.live.set(Object.assign({}, live));
+  assert.ok(shown("logBox"));
+  assert.match(r.log.instance.innerHTML, /AD02/);
+  assert.ok(!shown("landedCredits"));
+  assert.deepEqual(cardsOf(r, "flight")[1], [
+    "nextRouteCard",
+    "approachCard",
+    "logBox",
+  ]);
+});
+
 test("view: before the engines run the pilot log has the page Flight's whole width, never changing during a tap", () => {
   const { scope, sender, r } = viewed();
   sender.details.set(routeDetails(scope, ROUTE));

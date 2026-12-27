@@ -149,10 +149,14 @@ async function nextOfTheFile(world) {
   const all = "the engine: the cockpit and payload are then set";
   assert.match(page.said("nextRouteCard"), card);
   assert.ok(page.said("nextRouteCard").endsWith(all));
+  // Its pilot log took over: where it landed, the pilot still calls.
+  assert.equal(page.said("taxiIn"), "RADIO 122.500");
   assert.doesNotMatch(page.said("statusBar"), /waiting until/);
   browser.shows(page);
   await pilot.park();
+  assert.equal(page.said("taxiIn"), "RADIO 122.500");
   await pilot.shutDown();
+  assert.equal(page.said("taxiIn"), "");
   assert.match(page.said("nextRouteCard"), card);
   assert.match(page.said("nextRouteCard"), / L on board$/);
   assert.equal(Math.round(cockpit.fuelLitres()), 109);

@@ -537,6 +537,7 @@
     sender.log.set(t.log);
     sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
+    sender.taxiing.look();
     sender.fieldLooks.live = t.live;
     sender.fieldLooks.tell();
   }
@@ -1520,7 +1521,8 @@
         sender.away = false;
         sender.flight = 1;
         // As the sim's search would find it.
-        sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR");
+        const info = get("facilityInfo")(FACILITIES[0]);
+        sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR", info);
         sender.update(null, false, false, "");
         landed(app, [
           ...circuit(240, 62, 110),
