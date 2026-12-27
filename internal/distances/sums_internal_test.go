@@ -91,6 +91,8 @@ func TestSums(t *testing.T) {
 				Name:       "08",
 				Surface:    Grass,
 				About:      "grass, 1.2 % up",
+				Ground:     "grass",
+				Slope:      "1.2 % up",
 				LengthM:    1000,
 				AvailableM: 1000,
 				HeadKt:     new(9),
@@ -117,6 +119,8 @@ func TestSums(t *testing.T) {
 				Name:       "26",
 				Surface:    Grass,
 				About:      "grass, 1.2 % down",
+				Ground:     "grass",
+				Slope:      "1.2 % down",
 				LengthM:    1000,
 				ThresholdM: 96,
 				AvailableM: 1000,
@@ -662,13 +666,8 @@ func TestAbout(t *testing.T) {
 		{Asphalt, Dry, new(4.2), "asphalt, 4.2 % up", paved},
 		{Asphalt, Dry, new(math.NaN()), "asphalt, slope not known", paved},
 	} {
-		if got := sums(
-			tc.surface,
-			tc.state,
-			tc.up,
-		); got.About != tc.about ||
-			got.NeedM != tc.need ||
-			got.Surface != tc.surface {
+		got := sums(tc.surface, tc.state, tc.up)
+		if got.About != tc.about || got.NeedM != tc.need || got.Surface != tc.surface {
 			t.Errorf(
 				"%q %q: %q, %d m, not %q, %d",
 				tc.surface,
@@ -678,6 +677,16 @@ func TestAbout(t *testing.T) {
 				tc.about,
 				tc.need,
 			)
+		}
+
+		// Its parts, by which the EFB app tells an unknown slope apart.
+		parts := got.Ground + ", " + got.Slope
+		if got.Slope == "" {
+			parts = got.Ground + ", slope not known"
+		}
+
+		if parts != tc.about {
+			t.Errorf("%q and %q, not of %q", got.Ground, got.Slope, tc.about)
 		}
 	}
 }

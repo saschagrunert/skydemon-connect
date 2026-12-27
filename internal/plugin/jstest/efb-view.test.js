@@ -915,6 +915,39 @@ test("routeHtml: six columns, with units, as wide as the page", () => {
   // A point's name in full, over ft, Trk and NM, ends before Over.
   const [, name] = STYLE.match(/\.sdc-to \.sdc-pos \{ width: (\d+)%; \}/) || [];
   assert.ok((widths[0] * Number(name)) / 100 < 100 - widths[4] - widths[5]);
+  // So in two columns, where the log is on a card.
+  const wide = ["point", "alt", "trk", "dist", "over", "fuel"].map((c) => {
+    const m = STYLE.match(
+      new RegExp("\\.sdc-wide \\.sdc-" + c + " \\{ width: ([\\d.]+)%; \\}"),
+    );
+    assert.ok(m, c);
+    return Number(m[1]);
+  });
+  assert.ok(Math.abs(wide.reduce((a, b) => a + b) - 100) < 1e-9);
+});
+
+test("pairsHtml: in one row in two columns but with imperial gallons, whose names need more", () => {
+  const { pairsHtml, liveFigures } = app();
+  const live = {
+    gs: 112,
+    wind: { dir: 250, kt: 14 },
+    along: { head: -7, cross: 12 },
+    fob: 32,
+    flow: 8.4,
+    lbsPerGallon: 6,
+  };
+  for (const [unit, short] of [
+    ["L", true],
+    ["USG", true],
+    ["IG", false],
+    ["kg", true],
+    ["lb", true],
+  ]) {
+    const html = pairsHtml(liveFigures(live, unit));
+    assert.equal(html.includes("sdc-short"), short, unit);
+    assert.equal(html.split('class="sdc-figure"').length - 1, 4, unit);
+  }
+  assert.equal(pairsHtml([]), "");
 });
 
 // Coherent GT shrinks a column's items below their content, which then
@@ -1569,7 +1602,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
       .replace(/\|+/g, "|");
   assert.equal(
     text(live),
-    "|Next| |VRP&lt;1&gt;|9.9| NM|7:00| min to go|093°M| HDG|AD02 · 70 NM · 01:20Z · 26.5 L left |(plan 30.0)|",
+    "|Next| |VRP&lt;1&gt;|9.9| NM|7:00| min to go|093°M| HDG|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left |(plan 30.0)|",
   );
   // Below 30 kt: how far alone, as the times and the heading come then.
   const slow = Object.assign({}, live, {
@@ -1619,7 +1652,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     );
   assert.equal(
     diverted(),
-    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|AD02 · 70 NM · 01:20Z · 26.5 L left |(plan 30.0)|Alternate AD03 · 00:50Z · 11.4 L left there|",
+    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left |(plan 30.0)|Alternate AD03 · 00:50Z · 11.4 L left there|",
   );
   // Rolling out there.
   assert.match(
@@ -2368,7 +2401,7 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   assert.equal(names(), "1 EDMK-EDNV: For this flight\nRoute 3: Not in use");
   assert.equal(
     line.innerHTML,
-    '<span class="sdc-hint">Both open the route picked in your usual browser on the PC</span>',
+    '<span class="sdc-hint">Both open the route picked in the PC\'s browser</span>',
   );
   const use = view.refs.useButtons.instance;
   const useLine = view.refs.useLine.instance;
@@ -4809,33 +4842,177 @@ test("view: from WIDE_PX on, each page in two columns", () => {
   assert.ok(!wide());
 });
 
-test("view: in two columns the METAR and the block times are below the FIS, in one below the pilot log, never moving during a tap", () => {
+/** What shows a card of by, and has it go again, as its own does. */
+const showing = (view, card, yes) => {
+  view.shown(card, yes);
+  view.place();
+};
+
+/** The cards of the columns of a page, by their refs' names. */
+const cardsOf = (r, page) => {
+  const names = new Map(
+    Object.entries(r).map(([name, { instance }]) => [instance, name]),
+  );
+  return ["Left", "Right"].map((side) =>
+    r[page + side].instance.children.map((el) => names.get(el)),
+  );
+};
+
+const [PLAN_LEFT, PLAN_RIGHT] = [
+  ["planCard", "fuelCard"],
+  ["balanceCard", "fieldsCard", "importCard"],
+];
+const [FLIGHT_LEFT, FLIGHT_RIGHT] = [
+  ["landedCard", "nextRouteCard", "nextCard", "live", "fieldNow", "fisCard"],
+  ["logBox", "metarCard", "times"],
+];
+
+test("view: in one column each page's cards are in one order, in two where what decides it shows", () => {
   const { view, r } = viewed();
   const root = r.root.instance;
-  const moved = [r.metarCard.instance, r.times.instance];
-  const [left, right] = r.flightPage.instance.children.at(-1).children;
-  const inLeft = () => {
-    const [column, other, last] = left.children.includes(moved[0])
-      ? [left, right, r.fisCard.instance]
-      : [right, left, r.logBox.instance];
-    assert.deepEqual(column.children.slice(-3), [last, ...moved]);
-    assert.ok(moved.every((el) => !other.children.includes(el)));
-    return column === left;
-  };
   const at = (px) => {
     root.clientWidth = px;
     view.measure();
-    return inLeft();
   };
-  assert.ok(!inLeft());
-  assert.ok(!at(936));
-  assert.ok(at(1140));
-  assert.ok(at(1280));
-  assert.ok(!at(936));
+  const one = () => {
+    assert.deepEqual(cardsOf(r, "plan"), [PLAN_LEFT, PLAN_RIGHT]);
+    assert.deepEqual(cardsOf(r, "flight"), [FLIGHT_LEFT, FLIGHT_RIGHT]);
+  };
+  // Without a card of the balance or the fields the right column has the
+  // others, those hidden last, and without the runways about to be used, the
+  // METAR and the block times are below the FIS.
+  const bare = () => {
+    assert.deepEqual(cardsOf(r, "plan"), [
+      ["planCard"],
+      ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
+    ]);
+    assert.deepEqual(cardsOf(r, "flight"), [
+      [
+        "landedCard",
+        "nextCard",
+        "live",
+        "fieldNow",
+        "fisCard",
+        "metarCard",
+        "times",
+      ],
+      ["nextRouteCard", "logBox"],
+    ]);
+  };
+  const two = () => {
+    assert.deepEqual(cardsOf(r, "plan"), [
+      ["planCard", "fuelCard", "importCard"],
+      ["balanceCard", "fieldsCard"],
+    ]);
+    assert.deepEqual(cardsOf(r, "flight"), [
+      ["landedCard", "nextCard", "live", "fieldNow"],
+      ["nextRouteCard", "logBox", "fisCard", "metarCard", "times"],
+    ]);
+  };
+  one();
+  at(936);
+  one();
+  at(1140);
+  bare();
+  at(936);
+  one();
+  // Either of the two of the page Plan does.
+  for (const card of ["balanceCard", "fieldsCard"]) {
+    at(936);
+    showing(view, card, true);
+    showing(view, "fieldNow", true);
+    one();
+    at(1280);
+    two();
+    view.shown(card, false);
+    view.shown("fieldNow", false);
+    at(936);
+    one();
+    at(1280);
+    bare();
+  }
+});
+
+test("view: before the engines run the pilot log has the page Flight's whole width, never changing during a tap", () => {
+  const { scope, sender, r } = viewed();
+  sender.details.set(routeDetails(scope, ROUTE));
+  const root = r.root.instance;
+  const alone = () => r.flightLeft.instance.style.display === "none";
+  const live = { gs: 0, wind: null, along: null, fob: 32, flow: 2 };
+  sender.live.set(null);
+  assert.ok(alone());
+  sender.live.set(live);
+  assert.ok(!alone());
   root.listeners.mousedown();
-  assert.ok(!at(1280));
+  sender.live.set(null);
+  assert.ok(!alone());
   root.listeners.mouseup();
-  assert.ok(inLeft());
+  assert.ok(alone());
+});
+
+test("view: in two columns the cards follow as those that decide it come and go, but wait for the next route's, and never move during a tap", () => {
+  const { scope, sender, view, r } = viewed();
+  const root = r.root.instance;
+  root.clientWidth = 1280;
+  view.measure();
+  const right = (page = "plan") => cardsOf(r, page)[1].join(" ");
+  const BARE = "fuelCard importCard balanceCard fieldsCard";
+  const TWO = "balanceCard fieldsCard";
+  assert.equal(right(), BARE);
+  showing(view, "fieldsCard", true);
+  assert.equal(right(), TWO);
+  // Another card in its place.
+  showing(view, "balanceCard", true);
+  showing(view, "fieldsCard", false);
+  assert.equal(right(), TWO);
+  // Without a route none comes again.
+  showing(view, "balanceCard", false);
+  assert.equal(right(), BARE);
+
+  // With one they wait, while the pilot looks at the page.
+  sender.details.set(routeDetails(scope, ROUTE));
+  view.pick("plan");
+  assert.equal(right(), BARE);
+  showing(view, "fieldsCard", true);
+  showing(view, "fieldsCard", false);
+  assert.equal(right(), TWO);
+  view.pick("flight");
+  assert.equal(right(), BARE);
+  showing(view, "fieldsCard", true);
+  view.pick("plan");
+  showing(view, "fieldsCard", false);
+  assert.equal(right(), TWO);
+  sender.details.set(null);
+  assert.equal(right(), BARE);
+  // Those of the page Flight don't: the takeoff's runway is gone for good.
+  view.pick("flight");
+  sender.details.set(routeDetails(scope, ROUTE));
+  showing(view, "fieldNow", true);
+  assert.match(right("flight"), /fisCard/);
+  showing(view, "fieldNow", false);
+  assert.doesNotMatch(right("flight"), /fisCard/);
+  sender.details.set(null);
+
+  // During a tap neither, but as it ends.
+  showing(view, "fieldsCard", true);
+  root.listeners.mousedown();
+  root.clientWidth = 936;
+  view.measure();
+  assert.equal(right(), TWO);
+  root.listeners.mouseup();
+  assert.deepEqual(cardsOf(r, "plan"), [PLAN_LEFT, PLAN_RIGHT]);
+  root.clientWidth = 1280;
+  view.measure();
+  for (const [yes, before, after] of [
+    [false, TWO, BARE],
+    [true, BARE, TWO],
+  ]) {
+    root.listeners.mousedown();
+    showing(view, "fieldsCard", yes);
+    assert.equal(right(), before);
+    root.listeners.mouseup();
+    assert.equal(right(), after);
+  }
 });
 
 test("view: what a tap's answer says is after its dot, in the EFB as in a window", () => {
@@ -5067,6 +5244,8 @@ test("keepTogether: no break between a number and its unit or name", () => {
     // Not a word that only starts like a unit, nor a long name.
     ["2 left, 3 hours, Payload 80", "2" + N + "left, 3 hours, Payload 80"],
     ["sizeOf 3", "sizeOf 3"],
+    // A licence whole, as a line breaks at its hyphen too.
+    ["CC BY-NC 4.0", '<span class="sdc-whole">CC BY-NC' + N + "4.0</span>"],
     // Its tags as they are, their text kept together.
     [
       '<span class="sdc-mark ok"></span>Fuel 140 L · <td class="TOW 1 L">',

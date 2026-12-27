@@ -221,9 +221,19 @@ func stateText(state State) string {
 	return ""
 }
 
-// about is what was counted of e in state, e.g. "asphalt, wet, 0.3 % up".
-func about(e *End, state State) string {
-	return surfaceText(e.Surface) + comma(stateText(state)) + ", " + riseText(e.UpPercent)
+// about is what was counted, all of it: ground, see groundText, and slope, see
+// riseText, e.g. "asphalt, wet, 0.3 % up".
+func about(ground, slope string) string {
+	if slope == "" {
+		slope = "slope not known"
+	}
+
+	return ground + comma(slope)
+}
+
+// groundText is what the aircraft rolls on, e.g. "asphalt, wet".
+func groundText(e *End, state State) string {
+	return surfaceText(e.Surface) + comma(stateText(state))
 }
 
 func surfaceText(s Surface) string {
@@ -238,10 +248,11 @@ func surfaceText(s Surface) string {
 	return "surface not known, as grass"
 }
 
+// riseText is the slope, e.g. "0.3 % up", or "level", "" for not known.
 func riseText(percentUp *float64) string {
 	switch {
 	case !given(percentUp):
-		return "slope not known"
+		return ""
 	case math.Abs(*percentUp) < levelBelow:
 		return "level"
 	}

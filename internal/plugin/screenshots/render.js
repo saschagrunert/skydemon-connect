@@ -297,7 +297,10 @@ function opener(browser, states) {
  * widest of each: a wind and its parts of three digits, the fuel and its
  * flow in each unit SkyDemon shows fuel in, and the next point's ident,
  * altitude, distance, time and heading, and the pilot log's times, and
- * where the balance's words need a line more than others, see checkSaid.
+ * where the balance's words need a line more than others, see checkSaid; and
+ * where a runway's line, of the page as it is, takes a second one, or, in two
+ * columns, what the aircraft does now, but with imperial gallons, and where
+ * the Plan page's figures of the route do.
  * Fails too where the pages of WIDTH_STATES are wider than their window, see
  * opener.
  */
@@ -306,11 +309,30 @@ async function checkValues(open) {
     await checkSaid(open, width);
     for (const state of WIDTH_STATES) {
       const page = await open(state, { width, height: 1370 });
+      const figures = page.locator(".sdc-top .sdc-value:visible");
+      const lines = (await figures.count())
+        ? await figures.evaluate(
+            (el) =>
+              el.getBoundingClientRect().height /
+              parseFloat(window.getComputedStyle(el).fontSize),
+          )
+        : 1;
       await page.context().close();
+      if (lines > 1.5) {
+        throw new Error(state + "-" + width + ": the route's figures wrap");
+      }
     }
     const page = await open("flight", { width, height: 1370 });
-    const wrong = await page.evaluate(() => {
+    const wrong = await page.evaluate((two) => {
       const found = [];
+      for (const el of document.querySelectorAll(".sdc-field .sdc-fold")) {
+        const name = el.querySelector(".sdc-to");
+        const high = parseFloat(window.getComputedStyle(name).lineHeight);
+        const { height } = el.firstElementChild.getBoundingClientRect();
+        if (el.checkVisibility() && height > high * 1.5) {
+          found.push(el.firstElementChild.textContent);
+        }
+      }
       const look = (el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -341,6 +363,13 @@ async function checkValues(open) {
           ),
         );
         now.querySelectorAll(".sdc-value, .sdc-wind").forEach(look);
+        const tops = Array.from(
+          now.querySelectorAll(".sdc-figure"),
+          (el) => el.getBoundingClientRect().top,
+        );
+        if (two && unit !== "IG" && new Set(tops).size > 1) {
+          found.push("all in one row, in " + unit);
+        }
       }
       const to = document.querySelector(".sdc-next .sdc-to");
       to.textContent = "WWWWW";
@@ -376,7 +405,7 @@ async function checkValues(open) {
         }
       }
       return found;
-    });
+    }, width >= 1140);
     await page.context().close();
     if (wrong.length > 0) {
       throw new Error(

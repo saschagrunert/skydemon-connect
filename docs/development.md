@@ -336,9 +336,10 @@ the docs by its relative path, with an `alt` text that says what it shows
 and a `width` of half its pixels or less. The release zip ships no images:
 its pages show the `alt` texts, GitHub the images. Both targets also fail
 where a live value of the page **Flight** no longer fits its line, in any
-unit, or one of a few pages its window, from 530 to 1280 px, and where no
-state shows a part of the page: add one that does. The window of the PC's
-browser is drawn with scroll bars, as there.
+unit, a runway or the route on the page **Plan** its own, or one of a few pages
+its window, from 530 to 1280 px, and where no state shows a part of the page:
+add one that does. The window of the PC's browser is drawn with scroll bars, as
+there.
 `make screenshots-check` renders them and fails, listing them, unless each
 is the committed one, pixel for pixel, a channel's 2 of 255 aside, and
 writes each that differs, optimised, into `build/screenshots`, with

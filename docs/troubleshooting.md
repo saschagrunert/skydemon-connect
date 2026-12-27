@@ -360,8 +360,7 @@ With the EFB app's words in brackets, where they differ.
 Its status line, pages and own notifications; SkyDemonConnect's notices
 it shows too are under [balloons](#in-balloons-and-the-trays-boxes). Left
 out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`,
-`Nothing else known` and
-`Tap a point for its leg and frequencies, a frequency to tune it`.
+`Nothing else known` and `Tap a point for its details, a frequency to tune it`.
 [Its window in the browser](#in-the-efb-pages-window) has its own.
 
 - `Flight started: asking SkyDemonConnect for the route`,
@@ -722,7 +721,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Worked out of that METAR and MSFS's runways; the ATIS or the tower may
   have another one in use. [Why](rules.md#the-pilot-log)
 
-- `FIS here, © openAIP …` with `126.950 Muenchen Information`
+- `FIS` with `126.950 Muenchen Information`
 
   Whom to call where you fly: tap it for COM1's standby.
   [Why](rules.md#openaips-fis-of-an-airport)

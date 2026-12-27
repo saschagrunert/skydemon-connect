@@ -78,6 +78,8 @@ const end = (name, more) =>
       own: false,
       surface: "asphalt",
       about: "asphalt, 0.3 % down",
+      ground: "asphalt",
+      slope: "0.3 % down",
       lengthM: 800,
       thresholdM: 0,
       availableM: 800,
@@ -912,8 +914,91 @@ test("fields: opened, the runways stand in the order of their numbers, with thei
   assert.match(html, /On it, as it rains there</);
 });
 
+test("fields: a runway's slope is in its line, apart to hide it where there is no room, and in what a tap opens; one not known only there", () => {
+  const { scope } = looking();
+  const row = (more) => ({
+    name: "EDFE",
+    op: "landing",
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    sums: sums(end("26", more)),
+  });
+  const says = (more, open) =>
+    scope.fieldsHtml({ rows: [row(more)] }, [0], open).replace(/\u00a0/g, " ");
+  const line = (html) => html.slice(0, html.indexOf("sdc-wind"));
+  for (const [slope, inLine, opened] of [
+    ["0.3 % down", ", 0.3 % down", "Slope: 0.3 % down"],
+    ["level", ", level", "Slope: level"],
+    ["", "", "Slope: not known, none counted"],
+  ]) {
+    const more = { ground: "asphalt, wet", slope };
+    const html = says(more, null);
+    assert.match(line(html), /landing, asphalt, wet/);
+    assert.equal(
+      line(html).includes('<span class="sdc-slope">' + inLine + "</span>"),
+      inLine !== "",
+      slope,
+    );
+    assert.ok(!html.includes("not known"));
+    assert.ok(!html.includes("Slope:"));
+    assert.ok(says(more, 0).includes(">" + opened + "</div>"), slope);
+  }
+  const { STYLE } = scope;
+  assert.match(
+    STYLE,
+    /\.sdc-narrow \.sdc-slope, \.skydemon-connect \.sdc-wide \.sdc-slope \{ display: none; \}/,
+  );
+});
+
+test("fields: on the way in only the field to land at is drawn, the other a line of what is left, until opened", () => {
+  const { fieldsHtml } = looking().scope;
+  const row = (name, op, over) => ({
+    name,
+    op,
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    sums: sums(end("26", over)),
+  });
+  const f = {
+    rows: [null, row("EDFE", "landing"), row("EDFZ", "alternate")],
+  };
+  const shown = (places, open, brief) =>
+    fieldsHtml(f, places, open, null, brief)
+      .split('<div class="sdc-field">')
+      .slice(1)
+      .map((html) => [
+        />(\w+)<\/span> <span/.exec(html)[1],
+        html.includes("sdc-rwy"),
+        html.includes("Needs"),
+        (html.match(/class="sdc-rest/g) || []).length,
+      ]);
+  const drawn = (name) => [name, true, true, 1];
+  const line = (name) => [name, false, false, 1];
+  assert.deepEqual(shown([1, 2], null, true), [drawn("EDFE"), line("EDFZ")]);
+  // Diverted there, the destination.
+  assert.deepEqual(shown([2, 1], null, true), [drawn("EDFZ"), line("EDFE")]);
+  assert.deepEqual(shown([1, 2], 2, true), [drawn("EDFE"), drawn("EDFZ")]);
+  // All of them on the page Plan.
+  assert.deepEqual(shown([1, 2], null), [drawn("EDFE"), drawn("EDFZ")]);
+  // In the colour of its verdict.
+  for (const [verdict, leftM, said] of [
+    ["ok", 440, 'sdc-rest">440 m left<'],
+    ["tight", 40, 'sdc-rest sdc-warn">Tight, 40 m left<'],
+    ["short", -90, 'sdc-rest sdc-low">90 m too short<'],
+    ["none", 0, 'sdc-rest sdc-warn">No figure<'],
+  ]) {
+    f.rows[2] = row("EDFZ", "alternate", { verdict, leftM });
+    const html = fieldsHtml(f, [1, 2], null, null, true);
+    assert.ok(html.replace(/\u00a0/g, " ").includes(said), verdict);
+  }
+});
+
 test("fields: the page Plan shows all of the route shown, Flight those that count now, a tap opens one, and none changes during a tap", () => {
-  const { scope, sender, r, timers } = viewed();
+  const { scope, sender, view, r, timers } = viewed();
   const row = (name, op) => ({
     name,
     op,
@@ -942,6 +1027,11 @@ test("fields: the page Plan shows all of the route shown, Flight those that coun
   sender.fields.set(f);
   assert.deepEqual(names(fieldRows), ["EDAA", "EDBB"]);
   assert.ok(!hidden(fieldsCard) && hidden(fieldNow) && !opened());
+  const needs = () =>
+    (fieldNow.instance.innerHTML.match(/Needs/g) || []).length;
+  sender.fields.set(Object.assign({}, f, { now: [1, 0] }));
+  assert.deepEqual(names(fieldNow), ["EDBB", "EDAA"]);
+  assert.equal(needs(), 1);
   sender.fields.set(Object.assign({}, f, { now: [1] }));
   assert.deepEqual(names(fieldNow), ["EDBB"]);
   assert.ok(!hidden(fieldNow));
@@ -972,7 +1062,21 @@ test("fields: the page Plan shows all of the route shown, Flight those that coun
   assert.match(ownMore.instance.innerHTML, /data-field="own takeoff -100"/);
   sender.fields.set(Object.assign({}, f, { named: false }));
   assert.equal(ownMore.instance.innerHTML, "");
-  // Of another route than the one shown, none.
+  // In two columns the other cards make room for them.
+  root.clientWidth = 1280;
+  view.measure();
+  const { planRight, flightRight, importCard, fisCard } = r;
+  const has = (column, card) =>
+    column.instance.children.includes(card.instance);
+  assert.ok(!has(planRight, importCard));
+  assert.ok(!has(flightRight, fisCard));
+  sender.fields.set(Object.assign({}, f, { now: [1] }));
+  assert.ok(has(flightRight, fisCard));
+  // Of another route than the one shown, none, and the others stay where they
+  // are for its own, until no route is shown.
   sender.fields.set(Object.assign({}, f, { route: "r9" }));
   assert.ok(hidden(fieldsCard));
+  assert.ok(!has(planRight, importCard));
+  sender.details.set(null);
+  assert.ok(has(planRight, importCard));
 });

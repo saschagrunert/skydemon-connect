@@ -54,15 +54,23 @@
 
   /**
    * figures in pairs, as HTML, two pairs beside each other where the
-   * column is wide enough, see STYLE; "" for none.
+   * column is wide enough, see STYLE, of two columns not with imperial
+   * gallons, but sdc-short with all else; "" for none.
    * @param {Figure[]} figures
    */
   function pairsHtml(figures) {
+    const short = !figures.some((f) => f.value.includes(fuelUnitText("IG")));
     let pairs = "";
     for (let i = 0; i < figures.length; i += 2) {
       pairs += figuresHtml(figures.slice(i, i + 2), "sdc-two");
     }
-    return pairs ? '<div class="sdc-pairs">' + pairs + "</div>" : "";
+    return pairs
+      ? '<div class="sdc-pairs' +
+          (short ? " sdc-short" : "") +
+          '">' +
+          pairs +
+          "</div>"
+      : "";
   }
 
   /**
@@ -973,10 +981,11 @@
    * Tracker.diverts, and the destination, each as HTML, by live, the live
    * log: head, the next one's name and the leg's altitude, as planned, row, how
    * far it is, how long to it, and the heading to steer, without one, as before
-   * the takeoff, the leg's track, and end, the destination, how far, when, and
-   * the fuel left there, with SkyDemon's plan, as the next point without its
-   * name and distance again, and in words where that is too little, see
-   * Live.low; below it the alternate, see alternateHtml, until the landing.
+   * the takeoff, the leg's track, and end, the destination, how far, how long,
+   * when, and the fuel left there, with SkyDemon's plan, as the next point
+   * without its name, distance and time again, and in words where that is too
+   * little, see Live.low; below it the alternate, see alternateHtml, until the
+   * landing.
    * Null while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
@@ -1032,6 +1041,9 @@
         '<span class="sdc-name">' + nameHtml(to.to) + "</span>",
         aheadText(end.nm) + " NM",
       );
+      if (end.ete !== null) {
+        last.push(timeText(end.ete));
+      }
     }
     if (end && end.eta !== null) {
       last.push(zuluText(end.eta));

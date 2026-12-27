@@ -227,6 +227,10 @@
     own: false,
     surface: about.split(",")[0],
     about,
+    ground: about.slice(0, about.lastIndexOf(", ")),
+    slope: about
+      .slice(about.lastIndexOf(", ") + 2)
+      .replace("slope not known", ""),
     lengthM,
     thresholdM: 0,
     availableM: lengthM,
@@ -1122,7 +1126,7 @@
     // Before the flight: saved during it, away from its start, so not
     // sent yet; the cockpit set-up waits for the start.
     plan: {
-      widths: TABLET,
+      widths: [936, 1280],
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup: offered,
     },
@@ -1185,9 +1189,10 @@
       simVars: TOURER_VARS,
       setup: (app) => balanced(app, "later", LATER),
     },
-    // Inside, with its table, below a tap.
+    // Inside, with its table, below a tap, also in two columns, above the
+    // runways.
     "balance-open": {
-      widths: TABLET,
+      widths: [936, 1280],
       simVars: Object.assign({}, AIRCRAFT, AWAY),
       setup(app) {
         balanced(app, "inside", TRAINER);
@@ -1307,12 +1312,15 @@
           { to: turned, altFt: 3500, head: 4 },
           { to: near, altFt: 3500, head: 14 },
         ]);
+        // As the app's next look at the fields has it: the alternate first.
+        app.sender.fieldLooks.live = app.sender.live.get();
+        app.sender.fieldLooks.tell();
       },
     },
     // The same flight, with an approach with a hold loaded in the G1000,
     // made up as its points are: the pilot log follows the avionics.
     approach: {
-      widths: TABLET,
+      widths: [936, 1280],
       simVars: AIRCRAFT,
       async setup(app) {
         app.sender.planTold = {

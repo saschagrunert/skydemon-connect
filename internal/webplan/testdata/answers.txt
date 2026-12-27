@@ -406,6 +406,7 @@ plan.fields[0].sums.ends[0].about "asphalt, level"
 plan.fields[0].sums.ends[0].advisedM 790
 plan.fields[0].sums.ends[0].availableM 800
 plan.fields[0].sums.ends[0].crossKt null
+plan.fields[0].sums.ends[0].ground "asphalt"
 plan.fields[0].sums.ends[0].headKt null
 plan.fields[0].sums.ends[0].leftM 210
 plan.fields[0].sums.ends[0].lengthM 800
@@ -414,13 +415,14 @@ plan.fields[0].sums.ends[0].needM 590
 plan.fields[0].sums.ends[0].own false
 plan.fields[0].sums.ends[0].reason ""
 plan.fields[0].sums.ends[0].rollM 310
+plan.fields[0].sums.ends[0].slope "level"
 plan.fields[0].sums.ends[0].steps[0] {"m":587,"text":"Handbook, flaps T/O: 1,050 kg, 30 °C, 204 ft pressure altitude","total":true}
 plan.fields[0].sums.ends[0].steps[1] {"m":590,"text":"To clear 50 ft, 310 m of it on the ground","total":true}
 plan.fields[0].sums.ends[0].steps[2] {"m":790,"text":"Advised, 1.33 times that","total":true}
 plan.fields[0].sums.ends[0].surface "asphalt"
 plan.fields[0].sums.ends[0].thresholdM 0
 plan.fields[0].sums.ends[0].verdict "ok"
-plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":790,"availableM":800,"crossKt":null,"headKt":null,"leftM":210,"lengthM":800,"name":"29","needM":590,"own":false,"reason":"","rollM":310,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":790,"availableM":800,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":210,"lengthM":800,"name":"29","needM":590,"own":false,"reason":"","rollM":310,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
 plan.fields[0].sums.reason ""
 plan.fields[0].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5"
 plan.fields[0].sums.why "longest"
@@ -436,6 +438,7 @@ plan.fields[1].sums.ends[0].about "asphalt, 0.3 % down"
 plan.fields[1].sums.ends[0].advisedM 1050
 plan.fields[1].sums.ends[0].availableM 1160
 plan.fields[1].sums.ends[0].crossKt null
+plan.fields[1].sums.ends[0].ground "asphalt"
 plan.fields[1].sums.ends[0].headKt null
 plan.fields[1].sums.ends[0].leftM 430
 plan.fields[1].sums.ends[0].lengthM 1400
@@ -444,6 +447,7 @@ plan.fields[1].sums.ends[0].needM 730
 plan.fields[1].sums.ends[0].own false
 plan.fields[1].sums.ends[0].reason ""
 plan.fields[1].sums.ends[0].rollM 280
+plan.fields[1].sums.ends[0].slope "0.3 % down"
 plan.fields[1].sums.ends[0].steps[0] {"m":710,"text":"Handbook, flaps LDG: 1,039 kg, 30 °C, 391 ft pressure altitude","total":true}
 plan.fields[1].sums.ends[0].steps[1] {"m":11,"text":"Slope 0.3 % down","total":false}
 plan.fields[1].sums.ends[0].steps[2] {"m":7,"text":"Added: a reading of the chart may be off","total":false}
@@ -452,9 +456,9 @@ plan.fields[1].sums.ends[0].steps[4] {"m":1050,"text":"Advised, 1.43 times that"
 plan.fields[1].sums.ends[0].surface "asphalt"
 plan.fields[1].sums.ends[0].thresholdM 234
 plan.fields[1].sums.ends[0].verdict "ok"
-plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % up","advisedM":1030,"availableM":1400,"crossKt":null,"headKt":null,"leftM":680,"lengthM":1400,"name":"08","needM":720,"own":false,"reason":"","rollM":280,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
-plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":1130,"availableM":550,"crossKt":null,"headKt":null,"leftM":-240,"lengthM":670,"name":"08R","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":120,"verdict":"short"}
-plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":1130,"availableM":480,"crossKt":null,"headKt":null,"leftM":-310,"lengthM":670,"name":"26L","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":190,"verdict":"short"}
+plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % up","advisedM":1030,"availableM":1400,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":680,"lengthM":1400,"name":"08","needM":720,"own":false,"reason":"","rollM":280,"slope":"0.3 % up","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":1130,"availableM":550,"crossKt":null,"ground":"grass","headKt":null,"leftM":-240,"lengthM":670,"name":"08R","needM":790,"own":false,"reason":"","rollM":350,"slope":"","steps":[],"surface":"grass","thresholdM":120,"verdict":"short"}
+plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":1130,"availableM":480,"crossKt":null,"ground":"grass","headKt":null,"leftM":-310,"lengthM":670,"name":"26L","needM":790,"own":false,"reason":"","rollM":350,"slope":"","steps":[],"surface":"grass","thresholdM":190,"verdict":"short"}
 plan.fields[1].sums.reason ""
 plan.fields[1].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off"
 plan.fields[1].sums.why "longest"
@@ -584,8 +588,8 @@ plan.fields[0].hint ""
 plan.fields[0].role "from"
 plan.fields[0].sums.assumed []
 plan.fields[0].sums.by ""
-plan.fields[0].sums.ends[0] {"about":"asphalt, level","advisedM":0,"availableM":800,"crossKt":null,"headKt":null,"leftM":0,"lengthM":800,"name":"11","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
-plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":0,"availableM":800,"crossKt":null,"headKt":null,"leftM":0,"lengthM":800,"name":"29","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
+plan.fields[0].sums.ends[0] {"about":"asphalt, level","advisedM":0,"availableM":800,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":800,"name":"11","needM":0,"own":false,"reason":"","rollM":0,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
+plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":0,"availableM":800,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":800,"name":"29","needM":0,"own":false,"reason":"","rollM":0,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
 plan.fields[0].sums.reason "No distances known for a Cessna 172: enter your own"
 plan.fields[0].sums.source ""
 plan.fields[0].sums.why "longest"
@@ -597,10 +601,10 @@ plan.fields[1].hint ""
 plan.fields[1].role "to"
 plan.fields[1].sums.assumed []
 plan.fields[1].sums.by ""
-plan.fields[1].sums.ends[0] {"about":"asphalt, 0.3 % up","advisedM":0,"availableM":1400,"crossKt":null,"headKt":null,"leftM":0,"lengthM":1400,"name":"08","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
-plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % down","advisedM":0,"availableM":1160,"crossKt":null,"headKt":null,"leftM":0,"lengthM":1400,"name":"26","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"asphalt","thresholdM":234,"verdict":"none"}
-plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":0,"availableM":550,"crossKt":null,"headKt":null,"leftM":0,"lengthM":670,"name":"08R","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"grass","thresholdM":120,"verdict":"none"}
-plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":0,"availableM":480,"crossKt":null,"headKt":null,"leftM":0,"lengthM":670,"name":"26L","needM":0,"own":false,"reason":"","rollM":0,"steps":[],"surface":"grass","thresholdM":190,"verdict":"none"}
+plan.fields[1].sums.ends[0] {"about":"asphalt, 0.3 % up","advisedM":0,"availableM":1400,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":1400,"name":"08","needM":0,"own":false,"reason":"","rollM":0,"slope":"0.3 % up","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
+plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % down","advisedM":0,"availableM":1160,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":1400,"name":"26","needM":0,"own":false,"reason":"","rollM":0,"slope":"0.3 % down","steps":[],"surface":"asphalt","thresholdM":234,"verdict":"none"}
+plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":0,"availableM":550,"crossKt":null,"ground":"grass","headKt":null,"leftM":0,"lengthM":670,"name":"08R","needM":0,"own":false,"reason":"","rollM":0,"slope":"","steps":[],"surface":"grass","thresholdM":120,"verdict":"none"}
+plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":0,"availableM":480,"crossKt":null,"ground":"grass","headKt":null,"leftM":0,"lengthM":670,"name":"26L","needM":0,"own":false,"reason":"","rollM":0,"slope":"","steps":[],"surface":"grass","thresholdM":190,"verdict":"none"}
 plan.fields[1].sums.reason "No distances known for a Cessna 172: enter your own"
 plan.fields[1].sums.source ""
 plan.fields[1].sums.why "longest"
@@ -788,6 +792,7 @@ plan.fields[0].sums.ends[0].about "asphalt, level"
 plan.fields[0].sums.ends[0].advisedM 800
 plan.fields[0].sums.ends[0].availableM 800
 plan.fields[0].sums.ends[0].crossKt null
+plan.fields[0].sums.ends[0].ground "asphalt"
 plan.fields[0].sums.ends[0].headKt null
 plan.fields[0].sums.ends[0].leftM 200
 plan.fields[0].sums.ends[0].lengthM 800
@@ -796,13 +801,14 @@ plan.fields[0].sums.ends[0].needM 600
 plan.fields[0].sums.ends[0].own false
 plan.fields[0].sums.ends[0].reason ""
 plan.fields[0].sums.ends[0].rollM 320
+plan.fields[0].sums.ends[0].slope "level"
 plan.fields[0].sums.ends[0].steps[0] {"m":591,"text":"Handbook, flaps T/O: 1,053 kg, 30 °C, 204 ft pressure altitude","total":true}
 plan.fields[0].sums.ends[0].steps[1] {"m":600,"text":"To clear 50 ft, 320 m of it on the ground","total":true}
 plan.fields[0].sums.ends[0].steps[2] {"m":800,"text":"Advised, 1.33 times that","total":true}
 plan.fields[0].sums.ends[0].surface "asphalt"
 plan.fields[0].sums.ends[0].thresholdM 0
 plan.fields[0].sums.ends[0].verdict "ok"
-plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":800,"availableM":800,"crossKt":null,"headKt":null,"leftM":200,"lengthM":800,"name":"29","needM":600,"own":false,"reason":"","rollM":320,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":800,"availableM":800,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":200,"lengthM":800,"name":"29","needM":600,"own":false,"reason":"","rollM":320,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
 plan.fields[0].sums.reason ""
 plan.fields[0].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5"
 plan.fields[0].sums.why "longest"
@@ -818,6 +824,7 @@ plan.fields[1].sums.ends[0].about "asphalt, 0.3 % down"
 plan.fields[1].sums.ends[0].advisedM 1050
 plan.fields[1].sums.ends[0].availableM 1160
 plan.fields[1].sums.ends[0].crossKt null
+plan.fields[1].sums.ends[0].ground "asphalt"
 plan.fields[1].sums.ends[0].headKt null
 plan.fields[1].sums.ends[0].leftM 430
 plan.fields[1].sums.ends[0].lengthM 1400
@@ -826,6 +833,7 @@ plan.fields[1].sums.ends[0].needM 730
 plan.fields[1].sums.ends[0].own false
 plan.fields[1].sums.ends[0].reason ""
 plan.fields[1].sums.ends[0].rollM 290
+plan.fields[1].sums.ends[0].slope "0.3 % down"
 plan.fields[1].sums.ends[0].steps[0] {"m":712,"text":"Handbook, flaps LDG: 1,041 kg, 30 °C, 391 ft pressure altitude","total":true}
 plan.fields[1].sums.ends[0].steps[1] {"m":10,"text":"Slope 0.3 % down","total":false}
 plan.fields[1].sums.ends[0].steps[2] {"m":7,"text":"Added: a reading of the chart may be off","total":false}
@@ -834,9 +842,9 @@ plan.fields[1].sums.ends[0].steps[4] {"m":1050,"text":"Advised, 1.43 times that"
 plan.fields[1].sums.ends[0].surface "asphalt"
 plan.fields[1].sums.ends[0].thresholdM 234
 plan.fields[1].sums.ends[0].verdict "ok"
-plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % up","advisedM":1030,"availableM":1400,"crossKt":null,"headKt":null,"leftM":680,"lengthM":1400,"name":"08","needM":720,"own":false,"reason":"","rollM":280,"steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
-plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":1130,"availableM":550,"crossKt":null,"headKt":null,"leftM":-240,"lengthM":670,"name":"08R","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":120,"verdict":"short"}
-plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":1130,"availableM":480,"crossKt":null,"headKt":null,"leftM":-310,"lengthM":670,"name":"26L","needM":790,"own":false,"reason":"","rollM":350,"steps":[],"surface":"grass","thresholdM":190,"verdict":"short"}
+plan.fields[1].sums.ends[1] {"about":"asphalt, 0.3 % up","advisedM":1030,"availableM":1400,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":680,"lengthM":1400,"name":"08","needM":720,"own":false,"reason":"","rollM":280,"slope":"0.3 % up","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
+plan.fields[1].sums.ends[2] {"about":"grass, slope not known","advisedM":1130,"availableM":550,"crossKt":null,"ground":"grass","headKt":null,"leftM":-240,"lengthM":670,"name":"08R","needM":790,"own":false,"reason":"","rollM":350,"slope":"","steps":[],"surface":"grass","thresholdM":120,"verdict":"short"}
+plan.fields[1].sums.ends[3] {"about":"grass, slope not known","advisedM":1130,"availableM":480,"crossKt":null,"ground":"grass","headKt":null,"leftM":-310,"lengthM":670,"name":"26L","needM":790,"own":false,"reason":"","rollM":350,"slope":"","steps":[],"surface":"grass","thresholdM":190,"verdict":"short"}
 plan.fields[1].sums.reason ""
 plan.fields[1].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off"
 plan.fields[1].sums.why "longest"

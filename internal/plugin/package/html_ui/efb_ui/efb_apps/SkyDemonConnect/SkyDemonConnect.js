@@ -23304,6 +23304,20 @@
   }
 
   /**
+   * How much is left of the runway end, as HTML, in the colour of its verdict.
+   * @param {DistancesEndSums} end
+   */
+  function leftHtml(end) {
+    const left = metresText(end.leftM) + " left";
+    const [cls, text] = {
+      none: [" sdc-warn", "No figure"],
+      short: [" sdc-low", metresText(-end.leftM) + " too short"],
+      tight: [" sdc-warn", "Tight, " + left],
+    }[end.verdict] || ["", left];
+    return '<div class="sdc-rest' + cls + '">' + text + "</div>";
+  }
+
+  /**
    * The line below the runway end, as HTML: what is needed of what is
    * there, less lessM, and how much is left, in the colour of its verdict,
    * or why there is no figure for it: for the aircraft at all, the card
@@ -23316,15 +23330,6 @@
       metresText(end.availableM) +
       (lessM > 0 ? ", " + metresText(lessM) + " left out" : "");
     const figure = end.verdict !== "none";
-    /** @type {[string, string]} */
-    let [cls, left] = ["", metresText(end.leftM) + " left"];
-    if (!figure) {
-      [cls, left] = [" sdc-warn", "No figure"];
-    } else if (end.verdict === "short") {
-      [cls, left] = [" sdc-low", metresText(-end.leftM) + " too short"];
-    } else if (end.verdict === "tight") {
-      [cls, left] = [" sdc-warn", "Tight, " + left];
-    }
     return (
       '<div class="sdc-sum"><div class="sdc-grow sdc-dim">' +
       (figure
@@ -23334,11 +23339,9 @@
           NBSP +
           there
         : there + " there") +
-      '</div><div class="sdc-rest' +
-      cls +
-      '">' +
-      left +
-      "</div></div>" +
+      "</div>" +
+      leftHtml(end) +
+      "</div>" +
       (figure ? "" : hintHtml(sumsHtml(end.reason)))
     );
   }
@@ -23449,6 +23452,7 @@
           )
           .join(""),
       ) +
+      hintHtml("Slope: " + sumsHtml(end.slope || "not known, none counted")) +
       pickHtml(
         "On it" + (STATE_WHYS[row.why] || ""),
         STATE_NAMES.map(([state, name]) =>
@@ -23486,24 +23490,31 @@
   }
 
   /**
-   * A field, row, at its place at, as HTML: a line, the runway drawn, and
-   * what is needed of it, all of it to tap for fieldMoreHtml, open whether
-   * that shows. room is that of the drawing, null where the engine draws none.
+   * A field, row, at its place at, as HTML: a line, with the runway's slope
+   * where it is known and there is room, see STYLE, the runway drawn, and what
+   * is needed of it, all of it to tap for fieldMoreHtml, open whether that
+   * shows; brief, a line of what is left alone, until opened. room is that of
+   * the drawing, null where the engine draws none.
    * @param {FieldRow} row
    * @param {number} at
    * @param {boolean} open
    * @param {Room | null} room
+   * @param {boolean} brief
    */
-  function fieldHtml(row, at, open, room) {
+  function fieldHtml(row, at, open, room, brief) {
     const { sums } = row;
     const end = sums.ends[0];
     const lands = row.op !== "takeoff";
+    const short = brief && !open;
     const line =
       '<div class="sdc-grow"><span class="sdc-to">' +
       escapeHtml(row.name) +
       '</span> <span class="sdc-dim">' +
       escapeHtml(row.op) +
-      (end ? ", " + sumsHtml(end.about) : "") +
+      (end && !short ? ", " + sumsHtml(end.ground) : "") +
+      (end && !short && end.slope
+        ? '<span class="sdc-slope">, ' + sumsHtml(end.slope) + "</span>"
+        : "") +
       "</span></div>";
     if (!end) {
       return (
@@ -23521,16 +23532,18 @@
       '="' +
       at +
       '"><div class="sdc-fold' +
-      (open ? " open" : "") +
+      (open ? " open" : short ? " sdc-brief" : "") +
       '">' +
       line +
-      endWind(end) +
+      (short ? leftHtml(end) : endWind(end)) +
       '<div class="sdc-chevron"></div></div>' +
-      (room
-        ? drawingHtml(runwayOf(end, lands, room))
-        : runwayHtml(end, lands)) +
-      needsHtml(end, row.lessM) +
-      hintHtml(assumed && sumsHtml(sentence(assumed))) +
+      (short
+        ? ""
+        : (room
+            ? drawingHtml(runwayOf(end, lands, room))
+            : runwayHtml(end, lands)) +
+          needsHtml(end, row.lessM) +
+          hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +
       (open ? (room ? runwayKeyHtml(end) : "") + fieldMoreHtml(row, at) : "") +
       "</div>"
@@ -23540,13 +23553,15 @@
   /**
    * The fields of f at places, as HTML, the one of open opened, null for
    * none, then whose figures they are, or why there are none for the
-   * aircraft. room is that of the drawings, see fieldHtml.
+   * aircraft. room is that of the drawings, see fieldHtml; brief, each but the
+   * first in a line, e.g. the alternate on the way to the destination.
    * @param {FieldsShown} f
    * @param {number[]} places
    * @param {number | null} open
    * @param {Room | null} room
+   * @param {boolean} [brief]
    */
-  function fieldsHtml(f, places, open, room) {
+  function fieldsHtml(f, places, open, room, brief = false) {
     const rows = places.filter((at) => f.rows[at]);
     const of = rows.map((at) => /** @type {FieldRow} */ (f.rows[at]));
     const by = of.map((row) => row.sums.by);
@@ -23556,7 +23571,9 @@
     return of.length === 0
       ? ""
       : of
-          .map((row, i) => fieldHtml(row, rows[i], rows[i] === open, room))
+          .map((row, i) =>
+            fieldHtml(row, rows[i], rows[i] === open, room, brief && i > 0),
+          )
           .join("") +
           hintHtml(
             said
@@ -30420,7 +30437,8 @@
    * html, the page's, with no break in its text between a number and its
    * unit, e.g. "140 L", "(6 NM", "130° true" or "3° E", nor inside "imp gal"
    * and "US gal", nor between a short name in capitals and its number,
-   * e.g. "HDG 128°M" or "TOW 1,038"; its tags as they are. For the page
+   * e.g. "HDG 128°M" or "TOW 1,038", nor inside openAIP's licence, whose
+   * hyphen lines break at else; its tags as they are. For the page
    * only: the same texts go plain to the MFD and the log.
    * @param {string} html
    */
@@ -30434,7 +30452,11 @@
           : part
               .replace(unit, "$1" + NBSP)
               .replace(/\b(imp|US) gal\b/g, "$1" + NBSP + "gal")
-              .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP),
+              .replace(/\b([A-Z][A-Za-z]{1,3}) (?=\d)/g, "$1" + NBSP)
+              .replace(
+                /CC BY-NC\u00a04\.0/g,
+                '<span class="sdc-whole">$&</span>',
+              ),
       )
       .join("");
   }
@@ -31335,8 +31357,7 @@
       '<tr class="sdc-total"><td colspan="6">' +
       totalHtml(d) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for its leg and frequencies,' +
-      " a frequency to tune it</div>" +
+      '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
       creditsHtml(r.points)
     );
   }
@@ -31665,11 +31686,15 @@
     );
   }
 
+  // openAIP's credit of the FIS, see fisHtml, as HTML: below the pilot log,
+  // with those of its names, see creditsHtml, to leave the FIS one row.
+  const FIS_CREDIT = "FIS: &copy; openAIP (www.openaip.net), CC BY-NC 4.0";
+
   /**
    * The FIS where the aircraft flies, fis, see FlightFis, as the HTML of
-   * its card: openAIP's credit, a button to tap, e.g.
-   * "126.950 Muenchen Information", see freqsHtml, and tuned, what the
-   * last tap did; "" without one.
+   * its row: a button to tap, e.g. "126.950 Muenchen Information", see
+   * freqsHtml, and tuned, what the last tap did; "" without one. openAIP's
+   * credit is below the pilot log, see FIS_CREDIT.
    * @param {AreaFis | null | undefined} fis
    * @param {Tuned | null} [tuned]
    */
@@ -31680,8 +31705,7 @@
     const mhz = comText(fis.mhz);
     const name = airportName(fis.name, "");
     return (
-      '<div class="sdc-label">FIS here, &copy; openAIP (www.openaip.net),' +
-      " CC BY-NC 4.0</div>" +
+      '<div class="sdc-dim">FIS</div>' +
       freqsHtml(
         [
           {
@@ -34540,7 +34564,7 @@
 .skydemon-connect .sdc-col > *, .skydemon-connect .sdc-steps-card { margin-bottom: 20px; }
 .skydemon-connect .sdc-wide .sdc-cols { display: flex; align-items: flex-start; }
 .skydemon-connect .sdc-wide .sdc-col { flex: 1; min-width: 17.5em; }
-.skydemon-connect .sdc-wide .sdc-col + .sdc-col { margin-left: 24px; }
+.skydemon-connect .sdc-wide .sdc-col:first-child { margin-right: 24px; }
 .skydemon-connect .sdc-end { height: 92px; }
 .skydemon-connect .sdc-head { font-weight: bold; }
 .skydemon-connect .sdc-title { font-size: 1.2857em; line-height: 1.2em; font-weight: bold; }
@@ -34549,9 +34573,9 @@
 .skydemon-connect .sdc-top { display: flex; flex-wrap: wrap; align-items: baseline; margin-right: -12px; }
 .skydemon-connect .sdc-top > * { margin-right: 12px; }
 .skydemon-connect .sdc-top > .sdc-big { flex: 1 1 auto; }
-.skydemon-connect .sdc-top > .sdc-value { flex: none; }
+.skydemon-connect .sdc-top > .sdc-value { flex: 0 1 auto; }
 .skydemon-connect .sdc-top .sdc-value span + span { margin-left: 0.7em; }
-.skydemon-connect .sdc-narrow .sdc-top .sdc-value { font-size: 1em; }
+.skydemon-connect .sdc-narrow .sdc-top .sdc-value, .skydemon-connect .sdc-wide .sdc-top .sdc-value { font-size: 1em; }
 .skydemon-connect .sdc-drawing { display: block; pointer-events: none; }
 .skydemon-connect .sdc-drawing text { white-space: pre; }
 .skydemon-connect .sdc-side { margin-top: 12px; padding-bottom: 8px; }
@@ -34559,6 +34583,7 @@
 .skydemon-connect .sdc-dim { color: #a0a8b8; }
 .skydemon-connect .sdc-hint { display: block; color: #a0a8b8; font-size: 0.7857em; }
 .skydemon-connect .sdc-name { font-weight: bold; }
+.skydemon-connect .sdc-whole { white-space: nowrap; }
 .skydemon-connect .sdc-figures { display: flex; flex-wrap: wrap; margin-right: -40px; margin-bottom: -16px; }
 .skydemon-connect .sdc-label + .sdc-figures { margin-top: 14px; }
 .skydemon-connect .sdc-figure { margin: 0 40px 16px 0; }
@@ -34571,6 +34596,17 @@
 .skydemon-connect .sdc-two .sdc-figure { width: 50%; box-sizing: border-box; margin-right: 0; padding-right: 8px; }
 .skydemon-connect .sdc-two .sdc-value, .skydemon-connect .sdc-wind { white-space: nowrap; }
 .skydemon-connect .sdc-two .sdc-value + .sdc-label { color: #c3c9d4; font-size: 0.8571em; }
+.skydemon-connect .sdc-wide .sdc-pairs > .sdc-two { flex-basis: 100%; }
+.skydemon-connect .sdc-wide .sdc-short > .sdc-two { flex: 0 0 48.5%; }
+.skydemon-connect .sdc-wide .sdc-short > .sdc-two:first-child { flex-basis: 51.5%; }
+.skydemon-connect .sdc-wide .sdc-short .sdc-figure { width: 51%; padding-right: 0; }
+.skydemon-connect .sdc-wide .sdc-short .sdc-figure:first-child { width: 49%; }
+.skydemon-connect .sdc-wide .sdc-short > :first-child .sdc-figure { width: 63.3%; }
+.skydemon-connect .sdc-wide .sdc-short > :first-child .sdc-figure:first-child { width: 36.7%; }
+.skydemon-connect .sdc-wide .sdc-short .sdc-value { font-size: 0.8571em; }
+.skydemon-connect .sdc-wide .sdc-short .sdc-value + .sdc-label { font-size: 0.7857em; }
+.skydemon-connect .sdc-wide .sdc-short .sdc-wind > * + * { margin-left: 0.2em; }
+.skydemon-connect .sdc-wide .sdc-short .sdc-arrow { margin-right: 5px; }
 .skydemon-connect .sdc-wind > * + * { margin-left: 0.4em; }
 .skydemon-connect .sdc-arrow { display: inline-block; position: relative; width: 20px; height: 20px; margin-right: 8px; vertical-align: -2px; }
 .skydemon-connect .sdc-arrow::before { content: ""; position: absolute; left: 2px; top: 0; border: 8px solid transparent; border-top: 0; border-bottom: 10px solid white; }
@@ -34585,9 +34621,13 @@
 .skydemon-connect .sdc-times .sdc-figure { width: 4.9em; min-width: 124px; margin-right: 0; }
 .skydemon-connect .sdc-field { padding-bottom: 14px; }
 .skydemon-connect .sdc-field + .sdc-field { padding-top: 14px; border-top: 1px solid #4a505c; }
-.skydemon-connect .sdc-field .sdc-fold { padding: 0 0 8px; }
+.skydemon-connect .sdc-field .sdc-fold { align-items: baseline; padding: 0 0 8px; }
+.skydemon-connect .sdc-field .sdc-chevron { align-self: flex-start; top: 0.82em; }
+.skydemon-connect .sdc-field .sdc-brief { margin: -13px 0; padding: 13px 0; }
 .skydemon-connect .sdc-field .sdc-wind { flex: none; }
 .skydemon-connect .sdc-field .sdc-to { font-size: 1.2857em; line-height: 1.2em; font-weight: bold; }
+.skydemon-connect .sdc-narrow .sdc-slope, .skydemon-connect .sdc-wide .sdc-slope { display: none; }
+.skydemon-connect .sdc-narrow .sdc-field .sdc-fold .sdc-dim, .skydemon-connect .sdc-wide .sdc-field .sdc-fold .sdc-dim, .skydemon-connect .sdc-narrow .sdc-field .sdc-fold > .sdc-wind, .skydemon-connect .sdc-wide .sdc-field .sdc-fold > .sdc-wind { font-size: 0.8571em; }
 .skydemon-connect .sdc-field .sdc-drawing { margin-bottom: 4px; }
 .skydemon-connect .sdc-keys { display: flex; flex-wrap: wrap; padding-top: 8px; }
 .skydemon-connect .sdc-keys > div { display: flex; align-items: center; margin-right: 24px; }
@@ -34610,7 +34650,7 @@
 .skydemon-connect .sdc-rwy .sdc-number { left: 12px; line-height: 44px; font-weight: bold; text-shadow: 0 1px 3px black; }
 .skydemon-connect .sdc-sum { display: flex; align-items: baseline; }
 .skydemon-connect .sdc-sum .sdc-value { color: white; }
-.skydemon-connect .sdc-sum .sdc-rest { flex: none; margin-left: 16px; font-weight: bold; }
+.skydemon-connect .sdc-sum .sdc-rest, .skydemon-connect .sdc-field .sdc-fold .sdc-rest { flex: none; margin-left: 16px; font-weight: bold; }
 .skydemon-connect .sdc-pick { padding-top: 14px; }
 .skydemon-connect .sdc-pick > .sdc-label { margin-bottom: 6px; }
 .skydemon-connect .sdc-pick .sdc-button, .skydemon-connect .sdc-book .sdc-button { flex: 0 1 auto; }
@@ -34729,6 +34769,9 @@
 .skydemon-connect td:not(:first-child) > .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs .sdc-more td { padding-top: 0; font-size: 0.8889em; }
 .skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto; color: white; }
+.skydemon-connect .sdc-fis { display: flex; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; }
+.skydemon-connect .sdc-fis > div { margin: 0 16px 12px 0; }
+.skydemon-connect .sdc-fis .sdc-button { margin: 0; }
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
 .skydemon-connect .sdc-more .sdc-button { padding: 0.55em 1em; font-size: 1.25em; }
 .skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px; border-top: 1px solid #a0a8b8; }
@@ -34738,7 +34781,25 @@
 .skydemon-connect .sdc-behind .sdc-fold { padding: 17px 0; }
 .skydemon-connect .sdc-active { background: #3b2f42; }
 .skydemon-connect .sdc-legs .sdc-active td:first-child { border-left-color: #f58cf5; }
-.skydemon-connect .sdc-legs ~ .sdc-hint { margin: 8px 0 0 13px; }
+.skydemon-connect .sdc-legs ~ .sdc-hint, .skydemon-connect .sdc-credit { margin: 8px 0 0 13px; }
+.skydemon-connect .sdc-named .sdc-credit { margin-left: 24px; }
+.skydemon-connect .sdc-wide .sdc-log { padding: 16px 0 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
+.skydemon-connect .sdc-wide .sdc-log > * { margin-bottom: 16px; }
+.skydemon-connect .sdc-wide .sdc-legs td { box-sizing: border-box; }
+.skydemon-connect .sdc-wide .sdc-legs td:first-child { padding-right: 0; padding-left: 19px; }
+.skydemon-connect .sdc-wide .sdc-legs td:last-child { padding-right: 24px; }
+.skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint, .skydemon-connect .sdc-wide .sdc-log > .sdc-credit { margin: 8px 24px 0; }
+.skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint, .skydemon-connect .sdc-wide .sdc-credit, .skydemon-connect .sdc-wide .sdc-credits > .sdc-hint { font-size: 0.7143em; }
+.skydemon-connect .sdc-wide .sdc-log > .sdc-credit { margin-top: -8px; margin-bottom: 16px; }
+.skydemon-connect .sdc-wide .sdc-legs .sdc-to .sdc-pos { width: 250%; }
+.skydemon-connect .sdc-wide .sdc-point { width: 25.5%; }
+.skydemon-connect .sdc-wide .sdc-alt { width: 12.5%; }
+.skydemon-connect .sdc-wide .sdc-trk { width: 12.8%; }
+.skydemon-connect .sdc-wide .sdc-dist { width: 8.5%; }
+.skydemon-connect .sdc-wide .sdc-over { width: 19.2%; }
+.skydemon-connect .sdc-wide .sdc-fuel { width: 21.5%; }
+.skydemon-connect .sdc-wide .sdc-legs .sdc-total td { padding-top: 0; border-top: 0; }
+.skydemon-connect .sdc-wide .sdc-total td::before { content: ""; display: block; margin-bottom: 10px; border-top: 1px solid #4a505c; }
 .skydemon-connect .sdc-low { color: #ff6060; }
 .skydemon-connect .sdc-fold + .sdc-list { font-size: 0.8571em; }
 .skydemon-connect .sdc-loads td { padding-right: 12px; vertical-align: top; }
@@ -34813,15 +34874,23 @@
 
   /**
    * figures in pairs, as HTML, two pairs beside each other where the
-   * column is wide enough, see STYLE; "" for none.
+   * column is wide enough, see STYLE, of two columns not with imperial
+   * gallons, but sdc-short with all else; "" for none.
    * @param {Figure[]} figures
    */
   function pairsHtml(figures) {
+    const short = !figures.some((f) => f.value.includes(fuelUnitText("IG")));
     let pairs = "";
     for (let i = 0; i < figures.length; i += 2) {
       pairs += figuresHtml(figures.slice(i, i + 2), "sdc-two");
     }
-    return pairs ? '<div class="sdc-pairs">' + pairs + "</div>" : "";
+    return pairs
+      ? '<div class="sdc-pairs' +
+          (short ? " sdc-short" : "") +
+          '">' +
+          pairs +
+          "</div>"
+      : "";
   }
 
   /**
@@ -35732,10 +35801,11 @@
    * Tracker.diverts, and the destination, each as HTML, by live, the live
    * log: head, the next one's name and the leg's altitude, as planned, row, how
    * far it is, how long to it, and the heading to steer, without one, as before
-   * the takeoff, the leg's track, and end, the destination, how far, when, and
-   * the fuel left there, with SkyDemon's plan, as the next point without its
-   * name and distance again, and in words where that is too little, see
-   * Live.low; below it the alternate, see alternateHtml, until the landing.
+   * the takeoff, the leg's track, and end, the destination, how far, how long,
+   * when, and the fuel left there, with SkyDemon's plan, as the next point
+   * without its name, distance and time again, and in words where that is too
+   * little, see Live.low; below it the alternate, see alternateHtml, until the
+   * landing.
    * Null while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
@@ -35791,6 +35861,9 @@
         '<span class="sdc-name">' + nameHtml(to.to) + "</span>",
         aheadText(end.nm) + " NM",
       );
+      if (end.ete !== null) {
+        last.push(timeText(end.ete));
+      }
     }
     if (end && end.eta !== null) {
       last.push(zuluText(end.eta));
@@ -36552,12 +36625,75 @@
     ["flight", "Flight"],
   ];
 
+  /**
+   * Where a page's cards go: of each layout, those of its left column, which
+   * is the upper one in one column, and of its right one.
+   * @typedef {[string[], string[]]} Columns
+   */
+
+  /**
+   * Where the cards go of each page some of which move: in one column as one
+   * has it, in two as two, while a card of by shows, else as bare. See
+   * SkyDemonConnectView.place.
+   * @type {Record<string, { by: string[], one: Columns, two: Columns, bare: Columns }>}
+   */
+  const PLACES = {
+    // On the left what the pilot does, on the right whether it works out. One
+    // that shows during a tap comes last, so that it moves nothing.
+    plan: {
+      by: ["balanceCard", "fieldsCard"],
+      one: [
+        ["planCard", "fuelCard"],
+        ["balanceCard", "fieldsCard", "importCard"],
+      ],
+      two: [
+        ["planCard", "fuelCard", "importCard"],
+        ["balanceCard", "fieldsCard"],
+      ],
+      bare: [
+        ["planCard"],
+        ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
+      ],
+    },
+    // The runways about to be used are high: what is looked at less then goes
+    // below the pilot log, else beside it, as that may be long.
+    flight: {
+      by: ["fieldNow"],
+      one: [
+        [
+          "landedCard",
+          "nextRouteCard",
+          "nextCard",
+          "live",
+          "fieldNow",
+          "fisCard",
+        ],
+        ["logBox", "metarCard", "times"],
+      ],
+      two: [
+        ["landedCard", "nextCard", "live", "fieldNow"],
+        ["nextRouteCard", "logBox", "fisCard", "metarCard", "times"],
+      ],
+      bare: [
+        [
+          "landedCard",
+          "nextCard",
+          "live",
+          "fieldNow",
+          "fisCard",
+          "metarCard",
+          "times",
+        ],
+        ["nextRouteCard", "logBox"],
+      ],
+    },
+  };
+
   // The lines a part shows while it has nothing else to say.
   const IMPORT_HINT = "Uses the SimBrief user set in the tray's Settings";
-  const SAVE_HINT = "Or save a route in SkyDemon: the newest one is used";
+  const SAVE_HINT = "Or save a route in SkyDemon: the newest is used";
   const FILE_HINT = "Both open in your usual browser on the PC";
-  const FILE_ROUTES_HINT =
-    "Both open the route picked in your usual browser on the PC";
+  const FILE_ROUTES_HINT = "Both open the route picked in the PC's browser";
   const USE_HINT = "Use this route hands the route picked to the avionics";
   // The cockpit set-up's switches, and what each does.
   const SETUP_SWITCH = "Cockpit set-up";
@@ -36679,6 +36815,12 @@
       this.room = null;
       /** @type {Trip | null} */
       this.trip = null;
+      // placed: which layout of PLACES each page has, see place.
+      /** @type {Record<string, "one" | "two" | "bare">} */
+      this.placed = {};
+      for (const page of Object.keys(PLACES)) {
+        this.placed[page] = "one";
+      }
       // widthFailed: a width couldn't be read, logged once.
       this.widthFailed = false;
       this.pressedAt = 0;
@@ -36750,17 +36892,19 @@
     }
 
     /**
-     * A page's columns, the left one's parts and the right one's: one
-     * above the other, or, wide, beside each other, see arrange.
+     * The columns of the page of that name, the left one's parts and the
+     * right one's, as in one column, see PLACES: one above the other, or,
+     * wide, beside each other, see arrange.
+     * @param {string} page
      * @param {(VNode | null)[]} left
      * @param {(VNode | null)[]} right
      */
-    columns(left, right) {
+    columns(page, left, right) {
       return this.div(
         "",
         "sdc-cols",
-        this.div("", "sdc-col", ...left),
-        this.div("", "sdc-col", ...right),
+        this.div(page + "Left", "sdc-col", ...left),
+        this.div(page + "Right", "sdc-col", ...right),
       );
     }
 
@@ -36808,6 +36952,7 @@
         "planPage",
         "",
         this.columns(
+          "plan",
           [
             div(
               "planCard",
@@ -36834,10 +36979,8 @@
                 div("plan", "sdc-button", "Plan in SimBrief"),
               ),
               div("fileLine", ""),
-              div("planCredits", ""),
+              div("planCredits", "sdc-credits"),
             ),
-          ],
-          [
             div(
               "fuelCard",
               "sdc-card",
@@ -36854,6 +36997,8 @@
               div("loadStatus", ""),
               div("mass", ""),
             ),
+          ],
+          [
             this.balanceCard(),
             div(
               "fieldsCard",
@@ -36923,6 +37068,7 @@
         "",
         div("stepsCard", "sdc-card sdc-steps-card"),
         this.columns(
+          "cockpit",
           [
             // Above all else, as the status line sends the pilot to it.
             div(
@@ -36998,9 +37144,7 @@
     /**
      * The Flight page: the landing and the next route, the next point and
      * what the aircraft does now, then the pilot log, the nearest METAR and
-     * the block times, these two, in two columns, below what the aircraft
-     * does and the runways it is about to use, and the next route above the
-     * pilot log: see arrange.
+     * the block times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -37008,6 +37152,7 @@
         "flightPage",
         "",
         this.columns(
+          "flight",
           [
             div(
               "landedCard",
@@ -37026,10 +37171,15 @@
             ),
             div("live", "sdc-plain"),
             div("fieldNow", "sdc-card"),
-            div("fisCard", "sdc-card"),
+            div("fisCard", "sdc-plain sdc-fis"),
           ],
           [
-            div("logBox", "", div("log", "")),
+            div(
+              "logBox",
+              "sdc-log",
+              div("log", ""),
+              div("fisCredit", "sdc-hint sdc-credit"),
+            ),
             div("metarCard", "sdc-card"),
             div("times", "sdc-plain"),
           ],
@@ -37314,48 +37464,79 @@
 
     /**
      * Shows the page picked, else the phase's, from its top, in one
-     * column, or, wide, in two, the METAR and the block times then in the
-     * first, which ends before a long pilot log. Once a tap is done, not
-     * during one, so that nothing moves under a finger: once it ends, or
-     * PRESS_MS after it began at most, should the EFB not tell its end.
+     * column, or, wide, in two, and has its cards where they go, see place.
+     * Once a tap is done, not during one, so that nothing moves under a
+     * finger: once it ends, or PRESS_MS after it began at most, should the
+     * EFB not tell its end.
      */
     arrange() {
       const page = this.picked || this.phase;
       const wide = this.wide;
-      if (page === this.shownPage && wide === this.shownWide) {
-        return;
-      }
-      if (this.pressing()) {
-        return;
-      }
-      if (page !== this.shownPage) {
-        this.shownPage = page;
-        for (const [name] of PAGES) {
-          this.shown(name + "Page", name === page);
-          this.refs[name + "Tab"].instance.classList.toggle(
-            "sdc-on",
-            name === page,
-          );
+      const turns = page !== this.shownPage;
+      if ((turns || wide !== this.shownWide) && !this.pressing()) {
+        if (turns) {
+          this.shownPage = page;
+          for (const [name] of PAGES) {
+            this.shown(name + "Page", name === page);
+            this.refs[name + "Tab"].instance.classList.toggle(
+              "sdc-on",
+              name === page,
+            );
+          }
+          this.refs.root.instance.scrollTop = 0;
+          this.showStatus();
         }
-        this.refs.root.instance.scrollTop = 0;
-        this.showStatus();
+        this.shownWide = wide;
+        this.refs.main.instance.classList.toggle("sdc-wide", wide);
       }
-      if (wide !== this.shownWide) {
-        const above = wide ? this.refs.fisCard : this.refs.logBox;
-        const column = /** @type {HTMLElement} */ (
-          above.instance.parentElement
+      this.place();
+    }
+
+    /**
+     * Has the cards of the pages where PLACES has them now, not during a tap,
+     * see arrange. While the page Plan shows a route, one that decides it is
+     * gone only until SkyDemonConnect answered for the next: the others wait
+     * for that, not to jump to and fro.
+     */
+    place() {
+      for (const [page, places] of Object.entries(PLACES)) {
+        const by = places.by.some(
+          (name) => this.refs[name].instance.style.display !== "none",
         );
-        column.appendChild(this.refs.metarCard.instance);
-        column.appendChild(this.refs.times.instance);
-        // The next route's below the flight summed up, or beside it.
-        const next = wide ? this.refs.logBox : this.refs.nextCard;
-        /** @type {HTMLElement} */ (next.instance.parentElement).insertBefore(
-          this.refs.nextRouteCard.instance,
-          next.instance,
+        const to = !this.shownWide ? "one" : by ? "two" : "bare";
+        const was = this.placed[page];
+        const waits =
+          page === "plan" &&
+          page === this.shownPage &&
+          was === "two" &&
+          to === "bare" &&
+          !!this.routeShown();
+        if (to === was || waits || this.pressing()) {
+          continue;
+        }
+        this.placed[page] = to;
+        places[to].forEach((names, i) => {
+          const column = this.refs[page + (i === 0 ? "Left" : "Right")];
+          const { children } = column.instance;
+          names.forEach((name, at) => {
+            const card = this.refs[name].instance;
+            if (children[at] !== card) {
+              column.instance.insertBefore(card, children[at] || null);
+            }
+          });
+        });
+      }
+      // With nothing to show beside it, before the engines run, the pilot log
+      // has all of the width.
+      if (!this.pressing()) {
+        const left = /** @type {HTMLElement[]} */ (
+          Array.from(this.refs.flightLeft.instance.children)
+        );
+        this.shown(
+          "flightLeft",
+          left.some((card) => card.style.display !== "none"),
         );
       }
-      this.shownWide = wide;
-      this.refs.main.instance.classList.toggle("sdc-wide", wide);
     }
 
     /**
@@ -37560,9 +37741,12 @@
         own && '<span class="sdc-dim">Your own distances</span>',
         own,
       );
-      const now = f ? fieldsHtml(f, f.now, this.openField, this.room) : "";
+      const now = f
+        ? fieldsHtml(f, f.now, this.openField, this.room, true)
+        : "";
       this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
       this.shown("fieldNow", now !== "");
+      this.place();
     }
 
     /**
@@ -37988,7 +38172,7 @@
       const { balance = null, missing = "" } = this.balanceShown() || {};
       const more = d ? loadsHtml(d, missing) : "";
       const differs = !!d && (d.plan.differences || []).length > 0;
-      // That of the balance has its card below, and its figure or line here.
+      // That of the balance has its card, and its figure or line here.
       const differ = this.taxiOfBalance() ? "" : taxi;
       this.part("taxiLine", escapeHtml(differ));
       this.part("fuelHead", d ? fuelHeadHtml(d, balance) : own);
@@ -38062,6 +38246,7 @@
         : null;
       this.part("balanceDrawn", drawing ? drawingHtml(drawing) : "");
       this.html("balanceSaid", balance ? balanceSaid(balance) : "");
+      this.place();
     }
 
     /**
@@ -38274,6 +38459,8 @@
         this.logHeld = true;
       } else {
         this.part("fisCard", fis);
+        this.part("fisCredit", fis && FIS_CREDIT);
+        this.refs.logBox.instance.classList.toggle("sdc-named", !d);
       }
       // Its text as the sim gives it, see metarHtml.
       const metar =
@@ -38283,6 +38470,7 @@
         this.refs.metarCard.instance.innerHTML = metar;
       }
       this.shown("metarCard", metar !== "");
+      this.place();
     }
 
     /**

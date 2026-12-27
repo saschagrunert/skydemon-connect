@@ -1235,6 +1235,9 @@ export interface EndSums {
   surface: RunwaySurface;
   /** What was counted of it, e.g. "asphalt, wet, 0.3 % up". */
   about: string;
+  /** Its parts, "asphalt, wet" and "0.3 % up": "" for a slope not known. */
+  ground: string;
+  slope: string;
   /** All of it, and how much of that is before a displaced threshold. */
   lengthM: number;
   thresholdM: number;

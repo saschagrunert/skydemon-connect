@@ -313,7 +313,7 @@ test("an approach: its points before the destination, which keeps its plan", () 
   assert.equal(log.route.points[5].lat, 50.59);
   assert.match(f.next(), /Next BRAVO/);
   assert.match(f.next(), /plan 4,500 ft/);
-  assert.match(f.next(), /EDBB · 25 NM · 10:\d\dZ/);
+  assert.match(f.next(), /EDBB · 25 NM · \d+ min · 10:\d\dZ/);
   // The name late, or none: the line all the same.
   f.plan(APPROACH.replace("ILS 36", ""));
   assert.match(f.page(), /\n Approach \| *\n/);

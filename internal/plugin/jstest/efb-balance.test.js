@@ -215,6 +215,17 @@ test("view: a tap on the balance opens its table, one on the drawing or its word
   assert.equal(html("balanceDrawn"), closed);
 });
 
+test("view: in two columns the balance, once answered, has the right one, the other cards the left", () => {
+  const { view, answer, r } = shown("");
+  r.root.instance.clientWidth = 1280;
+  view.measure();
+  const right = () => r.planRight.instance.children;
+  assert.equal(right()[0], r.fuelCard.instance);
+  answer("inside");
+  assert.equal(right()[0], r.balanceCard.instance);
+  assert.ok(!right().includes(r.fuelCard.instance));
+});
+
 test("view: without SVG the balance's words and its table remain", () => {
   const { html, there, r } = shown("leaves", false);
   assert.ok(there("balanceCard"));
