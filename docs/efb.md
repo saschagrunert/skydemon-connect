@@ -831,7 +831,9 @@ A takeoff too short, a displaced threshold and a long runway.
 The wind, the temperature and the QNH are MSFS's where you stand, else of
 the field's METAR, else of the nearest station within 30 NM, which is named.
 Rain, snow and hail there count. Where rain freezes there is no figure, until
-you tap what else lies on the runway. The runways are MSFS's.
+you tap what else lies on the runway. Where there is no temperature the card
+has what 15 to 30 °C need, e.g. `Needs 530–590 of 800 m`: the drawing and
+what is left are of 30 °C. The runways are MSFS's.
 
 Tap a field for the rest: what the colours are, another runway, its slope,
 what lies on it, 50 m less at a time, e.g. from an intersection, and how the

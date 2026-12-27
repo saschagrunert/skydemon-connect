@@ -6,11 +6,12 @@ import (
 	"slices"
 )
 
-// What is counted where it isn't known: a hot day, and the standard's
-// pressure.
+// What is counted where it isn't known: a hot day, with what a cooler one
+// needs beside it, see EndSums.CoolM, and the standard's pressure.
 const (
-	assumedC   = 30
-	assumedQNH = 1013
+	assumedC     = 30
+	assumedCoolC = 15
+	assumedQNH   = 1013
 )
 
 // Figures are those known of an aircraft.
@@ -162,12 +163,29 @@ func (f *Figures) end(t *table, field *Field, way *End) EndSums {
 		if reason == "" {
 			out.NeedM, out.RollM, out.Steps = s.NeedM, s.RollM, s.steps
 			out.judge(field.Op)
+
+			if !given(field.TempC) {
+				out.CoolM = t.cool(field.Op, *c, s.NeedM)
+			}
 		}
 	}
 
 	out.Reason = reason
 
 	return out
+}
+
+// cool is what t needs for task at c, but at assumedCoolC, 0 where that isn't
+// less than needM, or there is no figure.
+func (t *table) cool(task Op, c conditions, needM int) int {
+	c.TempC = assumedCoolC
+
+	s, reason := t.needed(task, &c)
+	if reason != "" || s.NeedM >= needM {
+		return 0
+	}
+
+	return s.NeedM
 }
 
 // judge compares what is needed with what is there, and says what is advised.

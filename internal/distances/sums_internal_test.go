@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -230,7 +231,7 @@ func TestAssumed(t *testing.T) {
 	got := For(dieselStar(), Own{}).Sums(unknown)
 
 	if !slices.Equal(got.Assumed, []string{
-		"wind not known, none counted", "temperature not known, 30 °C counted",
+		"wind not known, none counted", "temperature not known, 15 to 30 °C counted",
 		"pressure not known, 1013 hPa counted", "weight not known, the maximum counted",
 	}) || got.Ends[0].HeadKt != nil || got.Ends[0].CrossKt != nil {
 		t.Errorf("assumed %q, %+v", got.Assumed, got.Ends[0])
@@ -262,6 +263,60 @@ func TestAssumed(t *testing.T) {
 			s.Ends[0].HeadKt != nil {
 			t.Errorf("%d kt: %q, %+v", knots, s.Assumed, s.Ends[0])
 		}
+	}
+}
+
+// Where the temperature isn't known, what is needed at 15 °C is told beside
+// it, but only where that is less, and there is a figure for 30 °C.
+func TestCool(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		what        string
+		a           Aircraft
+		own         Own
+		ft          float64
+		tempC       *float64
+		needM, cool int
+	}{
+		{"by the table", dieselStar(), Own{}, 0, nil, 730, 650},
+		{"known", dieselStar(), Own{}, 0, new(30.0), 730, 0},
+		{"above the table", dieselStar(), Own{}, 9500, nil, 0, 0},
+		{"by the rules", trainer(), Own{TakeoffM: 500}, 0, nil, 580, 500},
+		// Where the standard has it below 15 °C, that is a warm day, too.
+		{"high up", trainer(), Own{TakeoffM: 500}, 5000, nil, 1080, 950},
+		{"the same", trainer(), Own{TakeoffM: 51}, 0, nil, 60, 0},
+	} {
+		at := field(Takeoff, strip("08")...)
+		at.Kg, at.ElevationFt, at.QNH, at.TempC = tc.a.MaxKg, &tc.ft, new(1013.25), tc.tempC
+
+		got := For(tc.a, tc.own).Sums(at).Ends[0]
+		if got.NeedM != tc.needM || got.CoolM != tc.cool {
+			t.Errorf("%s: %d m, %d m, not %+v", tc.what, got.NeedM, got.CoolM, tc)
+		}
+	}
+}
+
+// checkCool fails unless asked, its temperature not known, is answered as at
+// 30 °C, with what 15 °C needs beside it where that is another figure.
+func checkCool(t *testing.T, f *Figures, asked *Field) {
+	t.Helper()
+
+	end := func(tempC *float64) EndSums {
+		one := *asked
+		one.TempC = tempC
+
+		return f.Sums(&one).Ends[0]
+	}
+	got, hot, cool := end(nil), end(new(30.0)), end(new(15.0))
+
+	want := hot
+	if hot.Verdict != None && cool.NeedM != hot.NeedM {
+		want.CoolM = cool.NeedM
+	}
+
+	if !reflect.DeepEqual(got, want) || got.CoolM > got.NeedM {
+		t.Fatalf("%+v: %+v, not %+v", asked, got, want)
 	}
 }
 
@@ -557,21 +612,21 @@ func TestSteps(t *testing.T) {
 			Takeoff,
 			func(f *Field, _ *End) { f.ElevationFt, f.Wind = new(1500.0), &Wind{Deg: 80, Kt: 8} },
 			"Handbook, flaps up, short field: 1,043 kg",
-			[]string{"Altitude", "Temperature", "Headwind 8 kt, not counted: no figure for it"},
+			[]string{"Altitude", "Temperature, 20 °C", "Headwind 8 kt, not counted: no figure for it"},
 			"To clear 50 ft, 310 m of it on the ground",
 		},
 		{
 			trainer(),
 			Own{TakeoffM: 480},
 			Takeoff, func(f *Field, _ *End) { f.Kg, f.State = 700, Wet }, "Your figure, at 757 kg",
-			[]string{"Temperature", "Wet: no figure for a takeoff, not counted"},
+			[]string{"Temperature, 20 °C", "Wet: no figure for a takeoff, not counted"},
 			"To clear 50 ft",
 		},
 		{
 			Aircraft{},
 			Own{LandingM: 480},
 			Landing, state(Wet), "Your figure",
-			[]string{"Temperature", "Wet"},
+			[]string{"Temperature, 20 °C", "Wet"},
 			"From 50 ft",
 		},
 		{
@@ -858,7 +913,8 @@ func TestValid(t *testing.T) {
 }
 
 // Random conditions: the lines add up to what is needed, up to 10 m, which
-// never is less than they come to, and worse conditions never need less.
+// never is less than they come to, and worse conditions never need less, nor
+// a cooler day more.
 func TestNeverShort(t *testing.T) {
 	t.Parallel()
 
@@ -885,6 +941,8 @@ func TestNeverShort(t *testing.T) {
 		asked.State = []State{Dry, Wet, Water, WetSnow, DrySnow}[r.IntN(5)]
 		asked.Ends[0].Surface = []Surface{Asphalt, Grass}[r.IntN(2)]
 		asked.Ends[0].UpPercent = new(-3.5 + 7*r.Float64())
+
+		checkCool(t, f, asked)
 
 		got := f.Sums(asked).Ends[0]
 		if got.Verdict == None {

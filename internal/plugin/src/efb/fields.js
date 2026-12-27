@@ -1123,6 +1123,16 @@
   }
 
   /**
+   * What is needed on end, in metres, without the unit: where the temperature
+   * isn't known, from a cooler day's to a hot one's, with to between them.
+   * @param {Pick<DistancesEndSums, "needM" | "coolM">} end
+   * @param {string} [to]
+   */
+  function neededText({ needM, coolM }, to = "\u2013") {
+    return (coolM ? thousands(coolM) + to : "") + thousands(needM);
+  }
+
+  /**
    * text of SkyDemonConnect's as HTML, with no break between a number and
    * the sign of its unit, which keepTogether leaves.
    * @param {string} text
@@ -1236,13 +1246,17 @@
   function needsHtml(end, lessM) {
     const there =
       metresText(end.availableM) +
-      (lessM > 0 ? ", " + metresText(lessM) + " left out" : "");
+      (lessM > 0
+        ? ", " + metresText(lessM) + NBSP + "left" + NBSP + "out"
+        : "");
     const figure = end.verdict !== "none";
     return (
-      '<div class="sdc-sum"><div class="sdc-grow sdc-dim">' +
+      '<div class="sdc-sum' +
+      (end.coolM ? " sdc-range" : "") +
+      '"><div class="sdc-grow sdc-dim">' +
       (figure
         ? 'Needs <span class="sdc-value">' +
-          thousands(end.needM) +
+          neededText(end) +
           "</span> of" +
           NBSP +
           there

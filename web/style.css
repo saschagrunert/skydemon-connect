@@ -2704,15 +2704,15 @@ noscript p {
   top: 17px;
 }
 
-/* Without room behind it: above the runway, before it leaves that, or as it
-   is on it again. */
+/* Without room behind it: above the runway, before it leaves that, or as it is
+   on it again, clear of a straight line. */
 .reach.late {
   left: 0 !important;
-  top: 12px;
   padding: 0;
 }
 
 .reach.down.late {
+  top: 2px;
   right: 0;
   left: auto !important;
 }

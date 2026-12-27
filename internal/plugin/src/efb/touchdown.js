@@ -174,6 +174,7 @@
             availableM: Math.round(r.length - displaced),
             verdict: "none",
             needM: 0,
+            coolM: 0,
             rollM: 0,
             advisedM: 0,
           };

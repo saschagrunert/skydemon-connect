@@ -308,6 +308,7 @@ test("its runway, as it is drawn: what the landing needed as told by the touchdo
     availableM: 850,
     verdict: "none",
     needM: 0,
+    coolM: 0,
     rollM: 0,
     advisedM: 0,
   });

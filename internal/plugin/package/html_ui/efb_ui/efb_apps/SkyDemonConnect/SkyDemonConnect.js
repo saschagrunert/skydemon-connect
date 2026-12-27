@@ -19534,6 +19534,7 @@
             availableM: Math.round(r.length - displaced),
             verdict: "none",
             needM: 0,
+            coolM: 0,
             rollM: 0,
             advisedM: 0,
           };
@@ -24122,6 +24123,16 @@
   }
 
   /**
+   * What is needed on end, in metres, without the unit: where the temperature
+   * isn't known, from a cooler day's to a hot one's, with to between them.
+   * @param {Pick<DistancesEndSums, "needM" | "coolM">} end
+   * @param {string} [to]
+   */
+  function neededText({ needM, coolM }, to = "\u2013") {
+    return (coolM ? thousands(coolM) + to : "") + thousands(needM);
+  }
+
+  /**
    * text of SkyDemonConnect's as HTML, with no break between a number and
    * the sign of its unit, which keepTogether leaves.
    * @param {string} text
@@ -24235,13 +24246,17 @@
   function needsHtml(end, lessM) {
     const there =
       metresText(end.availableM) +
-      (lessM > 0 ? ", " + metresText(lessM) + " left out" : "");
+      (lessM > 0
+        ? ", " + metresText(lessM) + NBSP + "left" + NBSP + "out"
+        : "");
     const figure = end.verdict !== "none";
     return (
-      '<div class="sdc-sum"><div class="sdc-grow sdc-dim">' +
+      '<div class="sdc-sum' +
+      (end.coolM ? " sdc-range" : "") +
+      '"><div class="sdc-grow sdc-dim">' +
       (figure
         ? 'Needs <span class="sdc-value">' +
-          thousands(end.needM) +
+          neededText(end) +
           "</span> of" +
           NBSP +
           there
@@ -34720,7 +34735,7 @@
   /**
    * A runway end as it is drawn, see DistancesEndSums, without a figure of
    * verdict none.
-   * @typedef {Pick<DistancesEndSums, "name" | "surface" | "lengthM" | "thresholdM" | "availableM" | "verdict" | "needM" | "rollM" | "advisedM">} RunwayDrawn
+   * @typedef {Pick<DistancesEndSums, "name" | "surface" | "lengthM" | "thresholdM" | "availableM" | "verdict" | "needM" | "coolM" | "rollM" | "advisedM">} RunwayDrawn
    */
 
   /**
@@ -34730,10 +34745,10 @@
    */
   function drawnEnd(end) {
     const { name, surface, lengthM, thresholdM, availableM } = end;
-    const { verdict, needM, rollM, advisedM } = end;
+    const { verdict, needM, coolM, rollM, advisedM } = end;
     return Object.assign(
       { name, surface, lengthM, thresholdM, availableM },
-      { verdict, needM, rollM, advisedM },
+      { verdict, needM, coolM, rollM, advisedM },
     );
   }
 
@@ -34830,7 +34845,11 @@
         this.drawTouched();
       }
       const says = needs
-        ? ": needs " + end.needM + " of " + end.availableM + " m"
+        ? ": needs " +
+          neededText(end, " to ") +
+          " of " +
+          thousands(end.availableM) +
+          " m"
         : "";
       const touched =
         this.touched.length > 0
@@ -36058,6 +36077,8 @@
 .skydemon-connect .sdc-sum { display: flex; align-items: baseline; }
 .skydemon-connect .sdc-sum .sdc-value { color: white; }
 .skydemon-connect .sdc-sum .sdc-rest, .skydemon-connect .sdc-field .sdc-fold .sdc-rest { flex: none; margin-left: 16px; font-weight: bold; }
+.skydemon-connect .sdc-range .sdc-value { white-space: nowrap; }
+.skydemon-connect .sdc-narrow .sdc-range, .skydemon-connect .sdc-wide .sdc-range { font-size: 0.8571em; }
 .skydemon-connect .sdc-pick { padding-top: 14px; }
 .skydemon-connect .sdc-pick > .sdc-label { margin-bottom: 6px; }
 .skydemon-connect .sdc-pick .sdc-button, .skydemon-connect .sdc-book .sdc-button { flex: 0 1 auto; }
@@ -37542,7 +37563,7 @@
     if (!last || !room) {
       return "";
     }
-    const { verdict, needM, availableM } = last.end;
+    const { verdict, availableM } = last.end;
     /** @type {number[]} */
     const touched = [];
     for (const s of spots) {
@@ -37556,7 +37577,7 @@
       (verdict === "none"
         ? ""
         : '<div class="sdc-hint">Calculated: needs ' +
-          thousands(needM) +
+          neededText(last.end) +
           " of" +
           NBSP +
           metresText(availableM) +

@@ -90,10 +90,17 @@ browserTest(
     // What isn't known counts for the worse, which is said once for all.
     assert.match(
       await textOf(page.locator(".runways")),
-      /^Takeoff and landing Your own distances Wind not known, none counted\. Temperature not known, 30 °C counted\. Pressure not known, 1013 hPa counted\. Add wind and weather Takeoff EDKB/,
+      /^Takeoff and landing Your own distances Wind not known, none counted\. Temperature not known, 15 to 30 °C counted\. Pressure not known, 1013 hPa counted\. Add wind and weather Takeoff EDKB/,
     );
     assert.equal(await lanes(page).count(), 2);
+    // From a cooler day's to a hot one's, which what is left goes by.
     const still = await picture(page, 0).getAttribute("aria-label");
+    const [, cool, hot] = /^Needs (\d+) to (\d+)\sm of 800\sm$/.exec(still);
+    assert.ok(Number(cool) < Number(hot), still);
+    assert.match(
+      await says(page, 0),
+      new RegExp(` ${800 - Number(hot)} m left needs ${cool}–${hot} m `),
+    );
 
     await tap(page, "runway-wind");
     await page.locator('[data-wind="counted"]').waitFor();
@@ -105,7 +112,7 @@ browserTest(
     const now = await picture(page, 0).getAttribute("aria-label");
     const metres = (label) =>
       Number(/^Needs (\d+)\sm of 800\sm/.exec(label)[1]);
-    assert.ok(metres(now) < metres(still), `${now}, before: ${still}`);
+    assert.ok(metres(now) < Number(hot), `${now}, before: ${still}`);
     assert.match(
       await says(page, 1),
       /^Landing EDFE Runway 26 .*1,400 m asphalt/,
@@ -293,7 +300,7 @@ browserTest(
     await fly(page, url);
     const there = async () =>
       Number(
-        /^Needs \d+\sm of ([\d,]+)\sm/
+        /^Needs \d+ to \d+\sm of ([\d,]+)\sm/
           .exec(await picture(page, 1).getAttribute("aria-label"))[1]
           .replace(",", ""),
       );
@@ -613,8 +620,8 @@ browserTest(
     const back = await changed("EDFE-EDKB.flightplan", little);
     const runways = page.locator(".runways");
     const needs = async () =>
-      [...(await textOf(runways)).matchAll(/needs (\d+) m/g)].map(([, need]) =>
-        Number(need),
+      [...(await textOf(runways)).matchAll(/needs (?:\d+–)?(\d+) m/g)].map(
+        ([, need]) => Number(need),
       );
     await fly(page, url);
     await open(page, back);
@@ -807,7 +814,7 @@ browserTest(
     await tap(page, "own");
     await page.locator("#own-takeoff").fill("450");
     await tap(page, "keep-own");
-    assert.match(await says(page, 0), /needs \d+ m/);
+    assert.match(await says(page, 0), /needs \d+–\d+ m/);
     // The other one is still to be entered.
     assert.match(
       await says(page, 1),
@@ -816,7 +823,7 @@ browserTest(
     await tap(page, "own-to");
     await page.locator("#own-landing").fill("400");
     await tap(page, "keep-own");
-    assert.match(await says(page, 1), /needs \d+ m/);
+    assert.match(await says(page, 1), /needs \d+–\d+ m/);
     assert.match(
       await textOf(page.locator(".runways")),
       /ground and air: how much of each isn't known .*By your own figures and general rules\./,

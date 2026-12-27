@@ -38,7 +38,7 @@
   /**
    * A runway end as it is drawn, see DistancesEndSums, without a figure of
    * verdict none.
-   * @typedef {Pick<DistancesEndSums, "name" | "surface" | "lengthM" | "thresholdM" | "availableM" | "verdict" | "needM" | "rollM" | "advisedM">} RunwayDrawn
+   * @typedef {Pick<DistancesEndSums, "name" | "surface" | "lengthM" | "thresholdM" | "availableM" | "verdict" | "needM" | "coolM" | "rollM" | "advisedM">} RunwayDrawn
    */
 
   /**
@@ -48,10 +48,10 @@
    */
   function drawnEnd(end) {
     const { name, surface, lengthM, thresholdM, availableM } = end;
-    const { verdict, needM, rollM, advisedM } = end;
+    const { verdict, needM, coolM, rollM, advisedM } = end;
     return Object.assign(
       { name, surface, lengthM, thresholdM, availableM },
-      { verdict, needM, rollM, advisedM },
+      { verdict, needM, coolM, rollM, advisedM },
     );
   }
 
@@ -148,7 +148,11 @@
         this.drawTouched();
       }
       const says = needs
-        ? ": needs " + end.needM + " of " + end.availableM + " m"
+        ? ": needs " +
+          neededText(end, " to ") +
+          " of " +
+          thousands(end.availableM) +
+          " m"
         : "";
       const touched =
         this.touched.length > 0

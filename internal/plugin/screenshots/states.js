@@ -251,6 +251,7 @@
     headKt,
     crossKt,
     needM: 0,
+    coolM: 0,
     rollM: 0,
     advisedM: 0,
     leftM: 0,
@@ -1665,10 +1666,19 @@
         withFields(app, {
           from: sums(
             "longest",
-            [needed(Object.assign(EARTH, { surface: "" }), [560, 0, 750], [])],
+            [
+              Object.assign(
+                needed(
+                  Object.assign(EARTH, { surface: "" }),
+                  [560, 0, 750],
+                  [],
+                ),
+                { coolM: 490 },
+              ),
+            ],
             [
               "wind not known, none counted",
-              "temperature not known, 30 °C counted",
+              "temperature not known, 15 to 30 °C counted",
               "pressure not known, 1013 hPa counted",
             ],
           ),

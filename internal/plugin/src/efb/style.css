@@ -534,6 +534,14 @@
   margin-left: 16px;
   font-weight: bold;
 }
+/* Two figures of what is needed, see neededText, stay on one line. */
+.skydemon-connect .sdc-range .sdc-value {
+  white-space: nowrap;
+}
+.skydemon-connect .sdc-narrow .sdc-range,
+.skydemon-connect .sdc-wide .sdc-range {
+  font-size: 0.8571em;
+}
 
 /* What can be picked of a field, below what it is, then how its figure comes
    about, its text to wrap. */

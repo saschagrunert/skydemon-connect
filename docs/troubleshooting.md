@@ -809,6 +809,11 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Take another runway or less weight, or look it up yourself.
   [Why](distances.md#what-counts)
 
+- `Needs 530–590 of 800 m`, with `temperature not known, 15 to 30 °C counted`
+
+  No station near enough tells one. The drawing and what is left are of
+  30 °C. [Why](distances.md#what-counts)
+
 - `Couldn't keep your own distances in %LOCALAPPDATA%\SkyDemonConnect.`
 
   See the log for why. The page tries again each minute.

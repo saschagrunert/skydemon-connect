@@ -86,6 +86,7 @@ const end = (name, more) =>
       headKt: 7,
       crossKt: -10,
       needM: 480,
+      coolM: 0,
       rollM: 260,
       advisedM: 640,
       leftM: 320,
@@ -496,6 +497,7 @@ test("fields: what the landings need, by the airport and the runway end, for the
   assert.deepEqual(Object.keys(ends[0].end).sort(), [
     "advisedM",
     "availableM",
+    "coolM",
     "lengthM",
     "name",
     "needM",
@@ -958,6 +960,16 @@ test("fields: what the page says of each verdict, and of an aircraft without fig
   assert.match(
     says(sums(end("29", { verdict: "short", needM: 810, leftM: -10 }))),
     /Needs 810 of 800 m 10 m too short By/,
+  );
+  // The temperature not known; an older SkyDemonConnect doesn't tell coolM.
+  const hot = { verdict: "short", needM: 1650, leftM: -850 };
+  assert.match(
+    says(sums(end("29", Object.assign({ coolM: 1550 }, hot)))),
+    /Needs 1,550\u20131,650 of 800 m 850 m too short By/,
+  );
+  assert.match(
+    says(sums(end("29", Object.assign({ coolM: undefined }, hot)))),
+    /Needs 1,650 of 800 m 850 m too short By/,
   );
   const none = { verdict: "none", needM: 0 };
   assert.match(

@@ -243,9 +243,10 @@ runway 26 of EDFE, from its displaced threshold on, with more than 500 m left">
   threshold it lacks counts as none, see
   [what isn't counted](distances.md#what-isnt-counted). Check them in the
   AIP.
-- Before **Add wind** it counts without a wind, and at 30 °C, which is more
-  than on most days. The forecast brings the temperature and the pressure,
-  too.
+- Before **Add wind** it counts without a wind, and shows what 15 to 30 °C
+  need, e.g. **needs 530–590 m**: what is left is that of 30 °C, which is
+  more than on most days. The forecast brings the temperature and the
+  pressure, too, and then it is one figure.
 
 What counts, and by which handbooks:
 [Takeoff and landing distances](distances.md). It is a guide: your handbook

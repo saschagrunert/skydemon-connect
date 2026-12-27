@@ -22,6 +22,7 @@ import {
   hintWords,
   leftWords,
   m,
+  needed,
   runwayName,
   sentence,
   windWords,
@@ -384,7 +385,7 @@ function picture(role, end, whole) {
       role: "img",
       "aria-label":
         needM > 0
-          ? `Needs ${m(needM)} of ${m(availableM)}${VERDICTS[verdict].words}`
+          ? `Needs ${needed(end, " to ")} of ${m(availableM)}${VERDICTS[verdict].words}`
           : `${m(lengthM)} long`,
     },
     needM > 0 && way(role, end, whole),
@@ -539,7 +540,7 @@ function way(role, end, whole) {
         style: { left: percent(to, whole) },
       },
       "needs ",
-      h("b", null, m(end.needM)),
+      h("b", null, needed(end)),
     ),
   ];
 }
