@@ -288,16 +288,17 @@ pilot log's does. Without a rate, a speed or a burn for the climb or the
 descent in SkyDemon each altitude is a step, and nothing is said of them.
 A route without altitudes isn't drawn.
 
-In flight the plan is a thin grey line, and in blue is how the flight goes
-on from where you are, by the same figures as the times and the fuel. It
-climbs to the altitude planned while you climb, and is level about a
-minute after you levelled off. It says in words what comes next: `At 4,500
-ft in 4.2 NM · 2:52 min` on the way to an altitude, `To 3,500 ft in`
-before another, and `Descend now to 3,500 ft` where you are to go down to
-it but stay level. `Descend in 24 NM` comes before the descent to the
-destination, then `Descend now` or `Needs` with the rate that still gets
-you there. Stay above the altitude planned, and the descent begins
-earlier; begin it early, and `Needs` comes earlier too.
+In flight the plan is a thin grey line, and in blue, on a SID, a STAR or
+an approach in [its colour](#the-avionics-flight-plan), is how the
+flight goes on from where you are, by the same figures as the times and
+the fuel. It climbs to the altitude planned while you climb, and is
+level about a minute after you levelled off. It says in words what comes
+next: `At 4,500 ft in 4.2 NM · 2:52 min` on the way to an altitude, `To
+3,500 ft in` before another, and `Descend now to 3,500 ft` where you are
+to go down to it but stay level. `Descend in 24 NM` comes before the
+descent to the destination, then `Descend now` or `Needs` with the rate
+that still gets you there. Stay above the altitude planned, and the
+descent begins earlier; begin it early, and `Needs` comes earlier too.
 
 It tells no rate in the last mile, none too steep to fly, and none to a
 place whose elevation the app doesn't know: an alternate, or a destination
@@ -369,6 +370,31 @@ points, so they have estimates only, no altitude, fuel planned or
 frequencies. After an approach's points the destination has no altitude
 either. Below the log are both distances.
 
+Each part of the flight has its colour, on the bar left of its points and
+on the line ahead in the [trip from the side](#the-trip-from-the-side):
+the departure rose, the way between sky blue, the arrival olive green and
+the approach orange. The point you fly to stays magenta.
+
+At the points of a SID, a STAR and an approach stand the limits of their
+charts, pale, in the column of the altitudes, as a chart has them:
+
+| In the column                             | Means                                |
+| ----------------------------------------- | ------------------------------------ |
+| `5,000`, a line below it                  | at or above 5,000 ft                 |
+| `5,000`, a line above it                  | at or below 5,000 ft                 |
+| `5,000`, a line above and one below it    | at 5,000 ft                          |
+| `5,000` over `3,000`, a line on each side | between 3,000 and 5,000 ft           |
+| `250 kt`, `min 160 kt`                    | 250 kt or less, 160 kt or more there |
+
+Tap the point for it in words, e.g. **At or above 5,000 ft · 250 kt or
+less**, or **at 250 kt**, which the column shows alike. A point with an
+altitude you planned keeps that, and has the limit in words below its
+name. The limits come from the avionics' navigation data, or are yours
+once you change them there: check them against the chart. The avionics
+don't tell which altitude a chart has as a flight level, so below 18,000
+ft a level such as FL100 reads `10,000`. The limits don't change the
+trip drawn. The missed approach isn't shown.
+
 Where the avionics stay at a point you flew past, e.g. the G1000 with
 SUSP on final, the log goes on along the next leg by itself, down to the
 destination, until they fly to another point or you come back for the
@@ -376,18 +402,24 @@ same one.
 
 <img src="images/efb/procedures-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, taxiing to an IFR flight: the
-takeoff on runway 29 of EDKB, 320 m left; in the pilot log, below the start
-EDKB and its AFIS as a button, the line SID TESTA1N to TESTA, runway 29,
-then its points TESTU and TESTA; below NOVEM the line STAR TESTO3B via TESTO,
-runway 26, then TESTO and TESTE, and the destination EDFE">
+takeoff on runway 29 of EDKB, 320 m left; the trip from the side, its line rose
+along the SID, sky blue between and olive green along the STAR; in the pilot
+log, below the start EDKB and its AFIS as a button, the line SID TESTA1N to
+TESTA, runway 29, then its points beside a rose bar, TESTU at or above 1,000 ft
+and TESTA between 2,000 and 3,000 ft at 210 kt or less; below NOVEM the line
+STAR TESTO3B via TESTO, runway 26, then beside an olive green bar TESTO between
+3,000 and 4,000 ft at 250 kt or less and TESTE at 2,500 ft, and the destination
+EDFE">
 
-A SID and a STAR loaded before the flight.
+A SID and a STAR loaded before the flight, with their limits.
 
 <img src="images/efb/approach-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach
-loaded in the G1000: in the pilot log, below the next point, NOVEM, the
-line Approach RNAV GPS 08 LPV, then its points TAGIL, with Hold: time not
-counted, and OSPAK, each with its ETA and the fuel left there, and the
+loaded in the G1000: the line ahead in the trip from the side sky blue, then
+orange along the approach; in the pilot log, below the next point, NOVEM, the
+line Approach RNAV GPS 08 LPV, then beside an orange bar its points TAGIL, at
+or above 3,000 ft at 210 kt or less, with Hold: time not counted, and OSPAK, at
+or above 2,000 ft, each with its ETA and the fuel left there, and the
 destination EDFE, with the fuel planned too and its ATIS, tower and ground and
 the FIS there as buttons; below them Avionics' flight plan 89 NM and
 SkyDemon's plan 75 NM">

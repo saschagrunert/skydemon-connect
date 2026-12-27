@@ -14,6 +14,9 @@
     room: "#434a57", // what there is room in, on the card
     card: "#2c2f36", // behind the drawing: a card on the EFB's background
     sky: "#3aa0e0", // what goes on
+    sid: "#ec8fa4", // on a SID, as style.css has it
+    star: "#b1c94e", // on a STAR
+    approach: "#e8833a", // on an approach
     magenta: "#f58cf5", // the next point
     amber: "#ffc040", // something is wrong
     red: "#ff6060", // and dangerous

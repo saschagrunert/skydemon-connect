@@ -15772,15 +15772,72 @@
    * @typedef {{ kind: string, at: number, end: number, name: string, fix: string, runway: string }} LoadedProcedure
    */
 
+  // One of the limits behind them: the number of its point, its altitude, in
+  // tens of ft or a flight level, of two the upper first, and its speed, each
+  // after its kind, see limitText in the route plugin.
+  const LIMIT =
+    /^(\d{1,3})(?:([aou])(F?\d+)|b(F?\d+)-(F?\d+))?(?:k([aou])(\d+))?$/;
+
+  /**
+   * An altitude of a limit, ft, with flightLevel a flight level.
+   * @typedef {{ ft: number, flightLevel: boolean }} LimitLevel
+   */
+
+  /**
+   * What the chart of a SID, a STAR or an approach limits the aircraft to at
+   * a point, as the avionics have it: not below over nor above under, both of
+   * one altitude for at that, each null without. speed is of the kind "a" at,
+   * "o" at least, "u" at most kt, null without.
+   * @typedef {{ over: LimitLevel | null, under: LimitLevel | null, speed: { kind: string, kt: number } | null }} Limit
+   */
+
+  /**
+   * The limit text tells, one of proceduresOf's, by its point, null for one
+   * with anything odd in it.
+   * @param {string} text
+   * @returns {{ at: number, limit: Limit } | null}
+   */
+  function limitOf(text) {
+    const m = LIMIT.exec(text);
+    if (!m || !(m[2] || m[4] || m[6])) {
+      return null;
+    }
+    const level = (/** @type {string} */ told) => {
+      const flightLevel = told.charAt(0) === "F";
+      const ft = flightLevel ? Number(told.slice(1)) * 100 : Number(told) * 10;
+      return { ft, flightLevel };
+    };
+    const [upper, lower] = [m[4] || m[3], m[5] || m[3]].map((told) =>
+      told ? level(told) : null,
+    );
+    return {
+      at: Number(m[1]),
+      limit: {
+        over: m[2] === "u" ? null : lower,
+        under: m[2] === "o" ? null : upper,
+        speed: m[6] ? { kind: m[6], kt: Number(m[7]) } : null,
+      },
+    };
+  }
+
   /**
    * The SID and the STAR the avionics have, as the route plugin tells them,
-   * see proceduresText there, with the ID of the route it loaded: none for
-   * "", as from an older one, or anything odd.
+   * see proceduresText there, with the ID of the route it loaded, and the
+   * limits at their points and the approach's, by their numbers: none for "",
+   * as from an older one, or anything odd.
    * @param {string} text
-   * @returns {{ route: string, loaded: LoadedProcedure[] }}
+   * @returns {{ route: string, loaded: LoadedProcedure[], limits: Limit[] }}
    */
   function proceduresOf(text) {
     const [route, ...parts] = text.split("~");
+    /** @type {Limit[]} */
+    const limits = [];
+    for (const part of (parts[2] || "").split("_")) {
+      const told = limitOf(part);
+      if (told) {
+        limits[told.at] = told.limit;
+      }
+    }
     const loaded = [];
     ["SID", "STAR"].forEach((kind, i) => {
       const m = PROCEDURE.exec(parts[i] || "");
@@ -15795,7 +15852,21 @@
         });
       }
     });
-    return { route, loaded };
+    return { route, loaded, limits };
+  }
+
+  /**
+   * The part of the flight each point of d's route is on, by its number: "sid",
+   * "star" or "approach", the last down to the destination, "" for the others.
+   * A point where two meet is the later's.
+   * @param {RouteDetails} d
+   */
+  function partsOf({ route, loaded, approach }) {
+    const parts = route.points.map(() => "");
+    for (const { kind, at, end } of loaded || []) {
+      parts.fill(kind.toLowerCase(), at, end + 1);
+    }
+    return approach ? parts.fill("approach", approach.at) : parts;
   }
 
   /**
@@ -15809,13 +15880,13 @@
    * isn't flown there.
    * Its route has an ID of its own, which changes with the points alone: the
    * rows opened stay open as the next leg begins. loaded are the SID and the
-   * STAR in the flight plan.
+   * STAR in the flight plan, and limits those there, by the points' numbers.
    * @param {RouteDetails} d
    * @param {AvionicsFlown} plan
-   * @param {LoadedProcedure[]} loaded
+   * @param {{ loaded: LoadedProcedure[], limits: Limit[] }} [procedures]
    * @returns {RouteDetails | null}
    */
-  function logOf(d, plan, loaded) {
+  function logOf(d, plan, { loaded, limits } = proceduresOf("")) {
     const pts = d.route.points;
     if (plan.points.some((p) => p.index !== null && p.index >= pts.length)) {
       return null;
@@ -15901,6 +15972,7 @@
       marks: plan.points.map((p) => p.mark),
       approach: plan.approach,
       loaded,
+      limits,
       planned: same ? null : { nm, sec, fuel },
     };
   }
@@ -15925,7 +15997,8 @@
   class PlanLog {
     constructor() {
       // made is the last log made, { d, told, name, log }, name those of its
-      // approach, SID and STAR, read the last text read, { text, plan }.
+      // approach, SID and STAR with the limits, read the last text read,
+      // { text, plan }.
       /** @type {{ d: RouteDetails | null, told: string, name: string, log: RouteDetails | null }} */
       this.made = { d: null, told: "", name: "", log: null };
       /** @type {{ text: string, plan: AvionicsFlown | null }} */
@@ -15974,12 +16047,12 @@
 
     /**
      * The pilot log for d, the details of the route tracker follows, with
-     * text the route plugin's and procedures its SID and STAR, null for SkyDemon's: also once the aircraft
-     * flew over a point off the route it had a Direct-To to, which the
-     * avionics stay with, until they fly to something else. Once landed at
-     * its end it stays as it was, whatever the avionics do then. zulu, ac,
-     * null without a position, onGround and set, by how much the sim's clock
-     * was set, are the tracker's.
+     * text the route plugin's and procedures its SID, STAR and limits, null
+     * for SkyDemon's: also once the aircraft flew over a point off the route
+     * it had a Direct-To to, which the avionics stay with, until they fly to
+     * something else. Once landed at its end it stays as it was, whatever the
+     * avionics do then. zulu, ac, null without a position, onGround and set, by
+     * how much the sim's clock was set, are the tracker's.
      * @param {RouteDetails} d
      * @param {string} text
      * @param {Tracker} tracker
@@ -16064,7 +16137,7 @@
           d,
           told: plan.told,
           name,
-          log: logOf(d, plan, of.route === plan.route ? of.loaded : []),
+          log: logOf(d, plan, of.route === plan.route ? of : undefined),
         };
       }
       return this.made.log;
@@ -25101,9 +25174,10 @@
    * one too, with left, the fuel SkyDemon planned to be left at each point,
    * null for none, marks, each point's mark, see MARK_TEXTS, "" without,
    * approach, where the approach begins, null without one, loaded, the SID
-   * and the STAR, see LoadedProcedure, and planned, the totals of the route,
+   * and the STAR, see LoadedProcedure, limits, those of their points and of
+   * the approach's by their numbers, and planned, the totals of the route,
    * null where the points are still the route's.
-   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, loaded?: LoadedProcedure[], planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
+   * @typedef {{ route: ServerRoute, legs: ReturnType<typeof legsOf>, plan: ReturnType<typeof safeLoadPlan>, left?: (number | null)[], marks?: string[], approach?: { at: number, name: string } | null, loaded?: LoadedProcedure[], limits?: Limit[], planned?: { nm: number, sec: number | null, fuel: number | null } | null }} RouteDetails
    */
 
   /**
@@ -25262,8 +25336,8 @@
       // log is the pilot log by the avionics' flight plan, null while that
       // is the route as loaded, see PlanLog; planTold what the route plugin
       // told of it last, and when it was last heard, and procedures its SID
-      // and STAR, as text, see proceduresOf, "" for neither: for the page Plan
-      // too, which shows them beside those SimBrief planned.
+      // and STAR, with the limits, as text, see proceduresOf, "" for none: for
+      // the page Plan too, which shows the two beside those SimBrief planned.
       /** @type {Subject<RouteDetails | null>} */
       this.log = emptySubject();
       this.planLog = new PlanLog();
@@ -31923,6 +31997,72 @@
     return flightLevel ? levelText(feet, true) : thousands(Math.round(feet));
   }
 
+  /** What limit says in words, its altitude and its speed, those it has. */
+  function limitWords(/** @type {Limit} */ limit) {
+    const { over, under, speed } = limit;
+    const words = [];
+    const text = (/** @type {LimitLevel} */ { ft, flightLevel }) =>
+      levelText(ft, flightLevel);
+    if (over && under) {
+      words.push(
+        isAt(limit)
+          ? "At " + text(over)
+          : "Between " + text(over) + " and " + text(under),
+      );
+    } else if (over || under) {
+      words.push(
+        (over ? "At or above " : "At or below ") +
+          text(/** @type {LimitLevel} */ (over || under)),
+      );
+    }
+    if (speed) {
+      const kt = speed.kt + " kt";
+      words.push(
+        speed.kind === "u"
+          ? kt + " or less"
+          : speed.kind === "o"
+            ? kt + " or more"
+            : "at " + kt,
+      );
+    }
+    return words;
+  }
+
+  /** Whether limit is at one altitude, not above it nor below. */
+  function isAt(/** @type {Limit} */ { over, under }) {
+    return !!over && !!under && over.ft === under.ft;
+  }
+
+  /**
+   * The cell of limit in the log's column of altitudes, as a chart has it: a
+   * line below an altitude not to be below, one above one not to be above,
+   * both for one to be at, and of two the upper first; below them the speed,
+   * to be at most unless it says min, or at, as only limitWords tells.
+   */
+  function limitCell(/** @type {Limit} */ limit) {
+    const { over, under, speed } = limit;
+    const line = (/** @type {LimitLevel | null} */ level, cls) =>
+      level
+        ? '<div class="sdc-limit"><span class="' +
+          cls +
+          '">' +
+          altText(level.ft, level.flightLevel) +
+          "</span></div>"
+        : "";
+    return (
+      '<td class="sdc-limits" aria-label="' +
+      limitWords(limit).join(", ") +
+      '">' +
+      (isAt(limit)
+        ? line(over, "sdc-ceiling sdc-floor")
+        : line(under, "sdc-ceiling") + line(over, "sdc-floor")) +
+      (speed
+        ? below((speed.kind === "o" ? "min " : "") + speed.kt + NBSP + "kt")
+        : "") +
+      "</td>"
+    );
+  }
+
   /**
    * A word after a fuel amount of the log, e.g. est, small: with a wide
    * one, e.g. 1,234.5, both fit the column.
@@ -32037,6 +32177,15 @@
   // passed.
   const POINT_ATTR = "data-point";
   const PASSED_ATTR = "data-passed";
+  // The classes of the rows of each part of the flight, see partsOf, which
+  // give them its colour.
+  /** @type {Record<string, string>} */
+  const PART_CLASSES = {
+    "": "",
+    sid: "sdc-sid",
+    star: "sdc-star",
+    approach: "sdc-approach",
+  };
 
   /**
    * How many points, from the start on, the pilot log of live shows as one
@@ -32135,17 +32284,19 @@
       i === open || (called !== null && called.open && i === called.at);
     const last = Math.max(legs.length, called ? called.at : 0);
     const fis = fisParts(live && live.fis);
+    const parts = partsOf(d);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
       }
-      const cls = isBehind(i)
-        ? ahead
-          ? "sdc-passed"
-          : ""
-        : flying && i === live.legIndex
-          ? "sdc-active"
-          : "";
+      const cls = [
+        PART_CLASSES[parts[i]],
+        isBehind(i)
+          ? ahead && "sdc-passed"
+          : flying && i === live.legIndex && "sdc-active",
+      ]
+        .filter(Boolean)
+        .join(" ");
       return (
         '<tr class="sdc-leg' +
         (cls ? " " + cls : "") +
@@ -32194,26 +32345,16 @@
         over = cell(after !== null ? "+" + timeText(after) : "", "");
       }
       const mark = (d.marks || [])[i] || "";
+      const limit = (d.limits || [])[i];
+      const planned =
+        leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
-      // Also with its first points folded, but not with all.
-      for (const p of d.loaded || []) {
-        if (i === p.at && (unfolded || p.end >= passed)) {
-          rows += procedureRow(
-            procedureParts(p.kind, p.name, loadedWay(p), p.runway),
-          );
-        }
-      }
-      if (d.approach && i === d.approach.at) {
-        rows += procedureRow([namedHtml("Approach", d.approach.name)]);
-      }
+      rows += procedureRows(d, i, unfolded ? 0 : passed);
       rows += row(
         i,
-        pointCell(leg.to, leg.toName, leg.toInfo, mark) +
-          cell(
-            leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "",
-            "",
-          ) +
+        pointCell(leg.to, leg.toName, leg.toInfo, mark, limit, !!planned) +
+          (limit && !planned ? limitCell(limit) : cell(planned, "")) +
           cell(
             vectored
               ? ""
@@ -32302,12 +32443,40 @@
   }
 
   /**
-   * The row of the pilot log above the points of a SID, a STAR or an
-   * approach, by its parts, see listHtml.
+   * The rows of the pilot log above point i of d's route: of a SID, a STAR and
+   * an approach that begin there, the first two unless all of their points are
+   * among the first passed, folded.
+   * @param {RouteDetails} d
+   * @param {number} i
+   * @param {number} passed
    */
-  function procedureRow(parts) {
+  function procedureRows({ loaded, approach }, i, passed) {
+    const rows = (loaded || [])
+      .filter((p) => i === p.at && p.end >= passed)
+      .map((p) =>
+        procedureRow(
+          p.kind.toLowerCase(),
+          procedureParts(p.kind, p.name, loadedWay(p), p.runway),
+        ),
+      );
+    if (approach && i === approach.at) {
+      rows.push(
+        procedureRow("approach", [namedHtml("Approach", approach.name)]),
+      );
+    }
+    return rows.join("");
+  }
+
+  /**
+   * The row of the pilot log above the points of part, a SID, a STAR or an
+   * approach, see partsOf, by its parts, see listHtml.
+   */
+  function procedureRow(part, parts) {
     return (
-      '<tr class="sdc-approach"><td colspan="6">' +
+      '<tr class="sdc-gap"><td colspan="6"></td></tr>' +
+      '<tr class="sdc-procedure ' +
+      PART_CLASSES[part] +
+      '"><td colspan="6">' +
       listHtml(parts) +
       "</td></tr>"
     );
@@ -32319,7 +32488,9 @@
    */
   function namedHtml(kind, name) {
     return (
+      '<span class="sdc-kind">' +
       kind +
+      "</span>" +
       (name ? ' <span class="sdc-name">' + escapeHtml(name) + "</span>" : "")
     );
   }
@@ -32409,10 +32580,18 @@
    * The cell of a point in the pilot log, as HTML: its name, and below it
    * full, its name in full, see fullName, unless it is name, and of a VOR
    * or NDB, by info, see facilityInfo, its frequency; then what its mark by
-   * the avionics' flight plan says, see MARK_TEXTS.
+   * the avionics' flight plan says, see MARK_TEXTS. limit is that there: in
+   * words before them all where the column of altitudes has the one planned,
+   * else in that column, below which they don't run on then.
+   * @param {string} name
+   * @param {string} full
+   * @param {string} info
+   * @param {string} [mark]
+   * @param {Limit} [limit]
+   * @param {boolean} [planned]
    */
-  function pointCell(name, full, info, mark = "") {
-    const parts = [];
+  function pointCell(name, full, info, mark = "", limit, planned = false) {
+    const parts = limit && planned ? limitWords(limit) : [];
     // Not the ident again, e.g. of the sim's waypoint OBOLA.
     if (full && !sameName(full, name)) {
       parts.push(nameHtml(full));
@@ -32424,7 +32603,9 @@
       parts.push(MARK_TEXTS[mark]);
     }
     return (
-      '<td class="sdc-to">' +
+      '<td class="sdc-to' +
+      (limit && !planned ? " sdc-beside" : "") +
+      '">' +
       nameHtml(name) +
       (parts.length > 0 ? below(listHtml(parts)) : "") +
       "</td>"
@@ -32511,11 +32692,12 @@
 
   /**
    * What else the pilot log knows of point i of d's route and the leg to
-   * it, as HTML, below its row: the leg's true airspeed, its time and
-   * fuel in still air, the point's position, of one without a facility,
-   * else its elevation and its frequencies, see facilityInfo, those to
-   * tap in a row of their own, with what the last tap did, tuned, see
-   * freqsHtml, and behind them those of more, e.g. the FIS.
+   * it, as HTML, below its row: its limit in words, see limitWords, the
+   * leg's true airspeed, its time and fuel in still air, the point's
+   * position, of one without a facility, else its elevation and its
+   * frequencies, see facilityInfo, those to tap in a row of their own, with
+   * what the last tap did, tuned, see freqsHtml, and behind them those of
+   * more, e.g. the FIS.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {Tuned | null} [tuned]
@@ -32523,7 +32705,9 @@
    */
   function pointMoreHtml(d, i, tuned, more) {
     const leg = i > 0 ? d.legs.legs[i - 1] : null;
-    const parts = [];
+    // Where a planned altitude has its column, the row says it already.
+    const limit = leg && !(leg.levelFt > 0) && (d.limits || [])[i];
+    const parts = limit ? limitWords(limit) : [];
     if (leg && leg.kt > 0) {
       parts.push("TAS " + Math.round(leg.kt) + " kt");
     }
@@ -33211,6 +33395,9 @@
     room: "#434a57", // what there is room in, on the card
     card: "#2c2f36", // behind the drawing: a card on the EFB's background
     sky: "#3aa0e0", // what goes on
+    sid: "#ec8fa4", // on a SID, as style.css has it
+    star: "#b1c94e", // on a STAR
+    approach: "#e8833a", // on an approach
     magenta: "#f58cf5", // the next point
     amber: "#ffc040", // something is wrong
     red: "#ff6060", // and dangerous
@@ -33503,6 +33690,36 @@
     return steps;
   }
 
+  /**
+   * The part of the flight each leg of d's route is on, see partsOf, and
+   * where it ends, NM along: a SID's go to its points, a STAR's and an
+   * approach's from them, but the last goes to the runway of one without any.
+   * @param {RouteDetails} d
+   */
+  function waysOf(d) {
+    const parts = partsOf(d);
+    let nm = 0;
+    return d.legs.legs.map((leg, i) => {
+      nm += leg.nm;
+      const [from, to] = [parts[i], parts[i + 1]];
+      const last = i === d.legs.legs.length - 1;
+      return {
+        nm,
+        part:
+          to === "sid" || (last && to === "approach")
+            ? to
+            : from === "sid"
+              ? ""
+              : from,
+      };
+    });
+  }
+
+  /** The colour of the way ahead on part, see waysOf. */
+  function colourOf(/** @type {string} */ part) {
+    return part ? DRAW[part] : DRAW.sky;
+  }
+
   /** The altitude of path at nm. */
   function ftAt(/** @type {Corner[]} */ path, /** @type {number} */ nm) {
     let i = 1;
@@ -33628,11 +33845,12 @@
   /**
    * The trip of d from the side, as planned or, with live, as flown: the
    * altitudes over the NM, the points, and what comes next in words. On the
-   * page Flight the plan is thin and grey, and in blue is how the aircraft
-   * goes on from its altitude now, by the figures all of the page is counted
-   * by. Null without a room, a leg or an altitude, or where the aircraft
-   * isn't known to be. Without figures of the climb and the descent, each
-   * altitude is a step. was is the one shown before, whose height it keeps to.
+   * page Flight the plan is thin and grey, and in the colour of each part of
+   * the flight, see waysOf, is how the aircraft goes on from its altitude now,
+   * by the figures all of the page is counted by. Null without a room, a leg
+   * or an altitude, or where the aircraft isn't known to be. Without figures of
+   * the climb and the descent, each altitude is a step. was is the one shown
+   * before, whose height it keeps to.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {Room | null} room
@@ -33682,6 +33900,10 @@
       // The plan's line ends where a diversion began.
       const left = flying ? flying.left : null;
       this.end = left === null ? this.total : left;
+      this.parts =
+        left === null
+          ? waysOf(d).map(({ nm, part }) => ({ nm: before + nm, part }))
+          : [];
       this.steps = steps.map((step) =>
         Object.assign({}, step, {
           from: before + step.from,
@@ -33814,10 +34036,44 @@
       this.marks.push(textMark(x, y, words, anchor, size));
     }
 
+    /**
+     * line, the way ahead, in pieces of one part of the flight each, in its
+     * colour: all of it in one without a SID, a STAR and an approach.
+     * @param {number[][]} line
+     */
+    runsOf(line) {
+      const [from, to] = [line[0][0], line[line.length - 1][0]];
+      /** @type {{ from: number, to: number, colour: string }[]} */
+      const runs = [];
+      for (const { nm, part } of this.parts) {
+        const colour = colourOf(part);
+        const last = runs[runs.length - 1];
+        const at = last ? last.to : from;
+        if (nm - at < LEAST_CORNER_NM || at >= to) {
+          continue;
+        }
+        if (last && last.colour === colour) {
+          last.to = Math.min(nm, to);
+        } else {
+          runs.push({ from: at, to: Math.min(nm, to), colour });
+        }
+      }
+      return runs.length > 1
+        ? runs.map((run, i) => ({
+            colour: run.colour,
+            line: partOf(
+              /** @type {Corner[]} */ (line),
+              run.from,
+              i === runs.length - 1 ? to : run.to,
+            ),
+          }))
+        : [{ colour: runs[0] ? runs[0].colour : DRAW.sky, line }];
+    }
+
     /** The ground, the plan, and in flight how the aircraft goes on. */
     drawLines() {
       const { planned, ahead, here, end, total, flying, bottom, before } = this;
-      const { white, sky, grey } = DRAW;
+      const { white, grey } = DRAW;
       this.line(
         [
           [0, bottom],
@@ -33843,14 +34099,16 @@
         this.area(partOf(planned, 0, Math.min(here, end)), white, "0.06");
       }
       if (ahead) {
-        this.area(ahead, sky, "0.16");
+        const runs = this.runsOf(ahead);
+        runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
         this.way(partOf(planned, before, end), grey, 2);
-        this.way(ahead, sky, 5);
+        runs.forEach(({ line, colour }) => this.way(line, colour, 5));
       } else {
         const from = Math.max(before, here);
         if (from < end) {
-          this.area(partOf(planned, from, end), sky, "0.16");
-          this.way(partOf(planned, from, end), sky, 5);
+          const runs = this.runsOf(partOf(planned, from, end));
+          runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
+          runs.forEach(({ line, colour }) => this.way(line, colour, 5));
         }
         if (here > 0) {
           this.way(partOf(planned, 0, Math.min(here, end)), grey, 2);
@@ -33864,7 +34122,7 @@
           [x, this.y(line[line.length - 1][1])],
           [x, bottom],
         ],
-        sky,
+        colourOf(this.parts.length > 0 ? this.parts.slice(-1)[0].part : ""),
         2,
         { "stroke-dasharray": "4 4" },
       );
@@ -33875,10 +34133,22 @@
       const { here, bottom } = this;
       for (const { from, to, ft } of this.steps) {
         const now = Math.max(from, Math.min(to, here));
-        for (const [a, b, over] of /** @type {[number, number, boolean][]} */ ([
-          [from, now, true],
-          [now, to, false],
+        const ahead =
+          now < to
+            ? this.runsOf([
+                [now, ft],
+                [to, ft],
+              ])
+            : [];
+        for (const [
+          a,
+          b,
+          colour,
+        ] of /** @type {[number, number, string][]} */ ([
+          [from, now, ""],
+          ...ahead.map(({ line, colour }) => [line[0][0], line[1][0], colour]),
         ])) {
+          const over = colour === "";
           // A little apart from the next one.
           const x1 = this.x(a) + (a === from ? 3 : 0);
           const x2 = this.x(b) - (b === to ? 3 : 0);
@@ -33894,11 +34164,11 @@
             tag: "path",
             at: {
               d: lineOf([[x1, bottom], ...line, [x2, bottom]]) + "Z",
-              fill: over ? DRAW.white : DRAW.sky,
+              fill: over ? DRAW.white : colour,
               "fill-opacity": over ? "0.05" : "0.16",
             },
           });
-          this.line(line, over ? DRAW.grey : DRAW.sky, over ? 2 : 5);
+          this.line(line, over ? DRAW.grey : colour, over ? 2 : 5);
         }
       }
     }
@@ -35911,7 +36181,21 @@
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
 .skydemon-connect .sdc-more .sdc-button { flex-basis: calc(33.3% - 12px); max-width: 8.2em; padding: 0.62em 0.2em; font-size: 1.15em; white-space: nowrap; }
 .skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px; border-top: 1px solid #a0a8b8; }
-.skydemon-connect .sdc-legs .sdc-approach td { padding: 16px 6px 2px 8px; }
+.skydemon-connect .sdc-legs .sdc-sid td:first-child { border-left-color: #ec8fa4; }
+.skydemon-connect .sdc-legs .sdc-star td:first-child { border-left-color: #b1c94e; }
+.skydemon-connect .sdc-legs .sdc-approach td:first-child { border-left-color: #e8833a; }
+.skydemon-connect .sdc-legs .sdc-gap td { height: 14px; padding: 0; }
+.skydemon-connect .sdc-legs .sdc-procedure td { padding-top: 2px; padding-bottom: 2px; }
+.skydemon-connect .sdc-procedure .sdc-kind { font-weight: bold; }
+.skydemon-connect .sdc-sid .sdc-kind { color: #ec8fa4; }
+.skydemon-connect .sdc-star .sdc-kind { color: #b1c94e; }
+.skydemon-connect .sdc-approach .sdc-kind { color: #e8833a; }
+.skydemon-connect .sdc-limits { color: #c3c9d4; }
+.skydemon-connect .sdc-legs .sdc-limits .sdc-pos { white-space: normal; }
+.skydemon-connect .sdc-limit span { display: inline-block; padding: 0 1px; line-height: 1.15em; border: 0 solid; }
+.skydemon-connect .sdc-passed .sdc-limits { color: inherit; }
+.skydemon-connect .sdc-limit .sdc-ceiling { border-top-width: 2px; }
+.skydemon-connect .sdc-limit .sdc-floor { border-bottom-width: 2px; }
 .skydemon-connect .sdc-passed { color: #99a1b0; }
 .skydemon-connect .sdc-legs .sdc-behind td { padding: 0 6px 0 8px; color: #a0a8b8; }
 .skydemon-connect .sdc-behind .sdc-fold { padding: 17px 0; }
@@ -35926,6 +36210,7 @@
 .skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint { margin: 8px 24px 0; }
 .skydemon-connect .sdc-wide .sdc-legs ~ .sdc-hint, .skydemon-connect .sdc-wide .sdc-fis > .sdc-hint, .skydemon-connect .sdc-wide .sdc-credits > .sdc-hint { font-size: 0.7143em; }
 .skydemon-connect .sdc-wide .sdc-legs .sdc-to .sdc-pos { width: 250%; }
+.skydemon-connect .sdc-legs .sdc-to.sdc-beside .sdc-pos { width: 100%; }
 .skydemon-connect .sdc-wide .sdc-point { width: 25.5%; }
 .skydemon-connect .sdc-wide .sdc-alt { width: 12.5%; }
 .skydemon-connect .sdc-wide .sdc-trk { width: 12.8%; }

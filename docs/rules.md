@@ -106,7 +106,7 @@ shown as its pilot log. The EFB app and the route plugins decide alike
 but for rule 4.2.
 
 1. As MSFS starts a flight on the ground, its first route counts unless
-   saved before the flight with the aircraft, not flown yet, more than 5 NM
+   saved before the flight with the aircraft, not flown yet, over 5 NM
    from its first point.
 2. As MSFS starts a flight in the air, the newest route counts, but one
    saved before the flight isn't loaded or sent by itself.
@@ -150,7 +150,7 @@ Where no route counts:
 11. The fuel and payload are the aircraft's own, in US gallons,
     without **Load fuel and payload** or the check
     [before takeoff](#before-takeoff).
-12. [METARs](#traffic-and-gdl90) go to SkyDemon only for the airports
+12. [METARs](#traffic-and-gdl90) go to SkyDemon only for airports
     near the aircraft, without [arrival presets](#arrival-presets).
 13. After a turnaround, the route just flown, also one made in flight,
     stays shown with its pilot log, fuel and payload until the next
@@ -254,8 +254,8 @@ The route SkyDemonConnect hands out:
 4. With the route saved last deleted, the one before is the newest.
 5. A route dated ahead of this PC's clock, e.g. synced by OneDrive from
    another PC, counts as saved when SkyDemonConnect first
-   saw it; first seen more than 2 minutes ahead as it starts, as older
-   than any other: save it again in SkyDemon on this PC.
+   saw it; first seen over 2 minutes ahead as it starts, as the oldest:
+   save it again on this PC.
 
 How the plugins get it:
 
@@ -273,7 +273,7 @@ The plugin, the route plugin with the EFB app:
    next start.
 9. It is updated where its files or version changed, only while MSFS is
    closed: as SkyDemonConnect starts or as MSFS closes. If that fails,
-   which the log and a balloon say, it waits for the next such time.
+   which the log and a balloon say, it waits for the next.
 10. A newer SkyDemonConnect's plugin, e.g. of another copy sharing the
     packages folder, is left alone; one whose
     [update failed](#updates) is replaced.
@@ -318,15 +318,15 @@ shared/helpers.js highest -->
 
 Guide: [Altitudes](routes.md#altitudes). In the G1000 and the G3000:
 
-1. Each point is crossed at the altitude of the leg that starts there; a
-   leg without an altitude keeps the one before.
+1. Each point is crossed at the altitude of the leg starting there; a leg
+   without an altitude keeps the one before.
 2. Where SkyDemon plans the change only after the point, e.g. a climb
-   that airspace only allows after it, it is crossed at the altitude of
-   the leg that ends there. An altitude between two points is on none.
-3. The destination, if it is one of the sim's airports, is crossed at its
-   circuit altitude where that is below the last leg's: its elevation
-   plus 1000 ft, rounded up to 100 ft, never a flight level. Any other
-   altitude is a flight level where its leg's is one.
+   airspace allows only there, it is crossed at the altitude of the leg
+   ending there. An altitude between two points is on none.
+3. The destination, if one of the sim's airports, is crossed at its
+   circuit altitude where that is below the last leg's: its elevation plus
+   1000 ft, rounded up to 100 ft, never a flight level. Any other altitude
+   is a flight level where its leg's is one.
 4. VNAV plans one descent, from the top: the last point reached
    climbing. The top gets its altitude, and so does each point after it
    crossed lower than the one before, where that altitude is reached.
@@ -337,7 +337,7 @@ Guide: [Altitudes](routes.md#altitudes). In the G1000 and the G3000:
    plan has no point for.
 7. A point of the descent too close to the next lower altitude for a
    descent of at most 5° gets none, for the descent to start before it;
-   the point before it is then checked the same way.
+   the one before is then checked likewise.
 
 ## The avionics
 
@@ -350,7 +350,7 @@ The G1000, the G3000 and the G3X Touch:
 1. Where the plugin can't tell its avionics, the EFB app sends the
    routes as to others.
 2. They ask once the avionics' own question is closed. Closing ours is
-   **KEEP**, but not with the G1000's CLR, which loads nothing.
+   **KEEP**, not with the G1000's CLR, which loads nothing.
 3. A load that fails, or takes over a minute, is tried once more; then,
    or where they can't ask, the EFB app sends it only with **Send to
    avionics**. One not asked about still loads in a turnaround over
@@ -392,8 +392,7 @@ The flight plan, `%PROGRAMDATA%\TDS\GTNXi\FPL\SKYDEMON.gfp`:
    position.
 3. A point that is the sim's waypoint, VOR or NDB goes by its ident at
    the sim's position, so the GTN shows its own, e.g. `MIKE 3 (VP047)`;
-   no other name does, as one the GTN's data lacks fails the whole
-   import.
+   no other name does, as one the GTN's data lacks fails the import.
 
 The user waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`:
 
@@ -463,12 +462,12 @@ Guide: [The EFB app](efb.md).
    seconds.
 8. **Open the EFB page when MSFS starts** opens it once each run,
    unless one is open or MSFS started over 5 minutes before.
-9. Where that window shows it alone, it closes with MSFS, but not once
+9. Where that window shows it alone, it closes with MSFS, not once
    SkyDemonConnect quit.
-10. There alone it has a pin, but not once loaded anew in full screen
-    (F11). The pin keeps all such windows on top, and shows what Windows
-    tells. `efb-window-pin.txt` in `%LOCALAPPDATA%\SkyDemonConnect` keeps
-    it for the next window.
+10. There alone it has a pin, not once loaded anew in full screen (F11).
+    The pin keeps all such windows on top, and shows what Windows tells.
+    `efb-window-pin.txt` in `%LOCALAPPDATA%\SkyDemonConnect` keeps it for
+    the next window.
 
 ## The pilot log
 
@@ -541,10 +540,10 @@ How it follows the flight:
    flown until then. A point is passed within 0.5 NM, beyond it along
    the leg, or, after a turn within 2 NM, 3 NM on along the next leg;
    its time is when you came nearest, none where never within 2 NM.
-6. More than 2 NM off the leg, or turned back for 3 NM short of its
-   point, it goes on to a later one once tracked along within 1 NM for
-   3 NM; before you first reached the route it passes a point beyond it
-   only within 5 NM.
+6. Over 2 NM off the leg, or turned back for 3 NM short of its point, it
+   goes on to a later one once tracked along within 1 NM for 3 NM; before
+   you first reached the route it passes a point beyond it only within 5
+   NM.
 7. The GPS's next waypoint, changed to a later point of the route, moves
    it to the leg there once that is ahead, within 90° of the track or
    2 NM; after a Direct-To only one point on.
@@ -555,26 +554,29 @@ How it follows the flight:
    names it.
 9. Changed in the G1000, G3000 or G3X Touch, or flown by a Direct-To,
    their flight plan is the log's until the next load, or 60 seconds
-   without word of it, with their next point, back a leg too. Left out:
-   a missed approach, and the airports they put before an approach
-   unless flown to. Past a Direct-To off the route, or with none of its
-   points but the start, the log is the route's. Suspended, they stay at
-   a point: once you passed it by rule 5 and flew 0.5 NM on along the
-   next leg, or a later one where vectored to it, or 3 NM along any, the
-   log goes on, not from a hold or a procedure turn. It goes
-   back once they fly to another point, you are before it again, or turn
-   round, unless you came within 2 NM of it since they fly there. One
-   they go back to is next for 3 NM, but not the fix of vectors to final
-   activated past it, on final. After an approach's points the
-   destination has no altitude. A SID, STAR or approach is named above
-   its points until all fold.
+   without word of it, with their next point, back a leg too. Left out: a
+   missed approach and, unless flown to, airports put before an approach.
+   Past a Direct-To off the route, or with none of its points but the
+   start, the log is the route's. Suspended, they stay at a point: once
+   you passed it by rule 5 and flew 0.5 NM on along the next leg, or a
+   later one where vectored to it, or 3 NM along any, the log goes on, not
+   from a hold or a procedure turn. It goes back once they fly to another
+   point, you are before it again, or turn round, unless you came within 2
+   NM of it since they fly there. One they go back to is next for 3 NM,
+   but not the fix of vectors to final activated past it, on final. After
+   an approach's points the destination has no altitude. A SID, STAR or
+   approach is named above its points until all fold, in its colour, as is
+   its way in the trip. The limits there are the chart's in the avionics'
+   data, or yours, to 10 ft, in words below where an altitude is planned;
+   none at a runway, a missed approach point or a visual approach's, nor
+   any should all exceed 640 characters.
 10. The METAR nearest the aircraft and, from where the
     [arrival presets](#arrival-presets) come, the one nearest the
     destination are looked up every minute from the engine start, also
     with GDL90 off, and taken from each [hand-over](#traffic-and-gdl90).
-    Below the destination's own, from 5 kt, not variable, stands the runway
-    with most headwind, but none over a tenth shorter, past its threshold,
-    than one within 3 kt and 25%, nor closed, on water or below 150 m.
+    Below the destination's, from 5 kt, not variable, is the runway with
+    most headwind, but none over a tenth shorter, past its threshold, than
+    one within 3 kt and 25%, nor closed, on water or below 150 m.
 
 ## The block times
 
@@ -585,10 +587,9 @@ Guide: [The block times](efb.md#the-block-times).
 1. A flight started in the air has no takeoff or times before it.
    Started on the runway with the engine running, it has no engine start
    or off blocks; at parking, off blocks counts.
-2. Without an engine there is no engine start, stop or off blocks; after a
+2. Without an engine there is no start, stop or off blocks; after a
    turnaround the next flight starts at the takeoff.
-3. Setting the sim's clock moves the block times and those of the points
-   passed.
+3. Setting the sim's clock moves these and the times of points passed.
 4. A COWS DA40 NG's engine runs by its own RPM. Where MSFS has no fuel
    flow of a COWS DA40, its G1000's counts.
 
@@ -633,9 +634,9 @@ balance.js; internal/balance; shared/constants.js -->
 Guide: [Fuel and payload](efb.md#fuel-and-payload).
 
 1. All fuel planned goes into the main and centre tanks first, then the
-   auxiliary, the tip and the external ones, each group by capacity. MSFS
-   2024's modular fuel system doesn't say which tank is which: it is spread
-   over all.
+   auxiliary, tip and external ones, each group by capacity. MSFS 2024's
+   modular fuel system doesn't say which tank is which: it is spread over
+   all.
 2. A plan over what the tanks hold by up to the SkyDemon aircraft's unusable
    fuel fills them, as does fuel by mass they hold by SkyDemon's density
    where the sim's fuel is lighter.
@@ -656,12 +657,12 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
 6. A station without planned payload keeps the aircraft's own, e.g. a
    default copilot; a seat beside a row planned as one is emptied. 0 for all
    fuel or payload plans none: the aircraft keeps its own.
-7. After a load the app reads back what the aircraft took: some, e.g.
-   with their own tablet, keep theirs.
-8. The takeoff mass is SkyDemon's aircraft's empty weight, the payload
-   and the fuel less the taxi fuel, in red above the maximum, left out
-   with either not planned, or for fuel of no known mass. The endurance
-   is at the cruise burn, after the taxi fuel, without the unusable fuel.
+7. After a load the app reads back what the aircraft took: some, e.g. with
+   their own tablet, keep theirs.
+8. The takeoff mass is SkyDemon's aircraft's empty weight, payload and
+   fuel less the taxi fuel, in red above the maximum, left out with either
+   not planned, or for fuel of no known mass. The endurance is at
+   cruise burn, without taxi and unusable fuel.
 9. Changing only the fuel or payload in SkyDemon leaves the avionics'
    flight plan alone. Saved again changed after the set-up, they are
    loaded again by rules 11 and 12 where the EFB app set up the cockpit,
@@ -708,9 +709,9 @@ Guide: [Before takeoff](efb.md#before-takeoff).
 1. The app checks as the aircraft taxies out from the route's start,
    faster than 5 kt, or hovers there, before it has flown: once a flight,
    and again after each turnaround and move, not as it taxies in.
-2. They differ by more than 2 %, the fuel less up to the taxi fuel
-   planned, the payload on the stations the plan loads, together. Fuel
-   in assumed litres isn't compared.
+2. They differ by over 2 %, the fuel less up to the taxi fuel planned, the
+   payload on the stations the plan loads, together. Fuel in assumed
+   litres isn't compared.
 3. Loaded after that, or saved again with others, the line goes, or says
    what differs then, without another notification. Changes in MSFS's
    settings aren't followed. It goes with the takeoff.
@@ -727,8 +728,8 @@ Guide: [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
 
 1. It names the file as SkyDemon does, e.g.
    `Test Trainer 172 (D-EXXX).aircraft`, never over a file but as
-   `… (D-EXXX) 2.aircraft` and so on, and writes into no folder that is a
-   link. A second tap within 5 seconds makes no second file.
+   `… (D-EXXX) 2.aircraft` and so on, and writes into no linked folder. A
+   second tap within 5 seconds makes no second file.
 2. With a SimBrief user set up, each tap asks SimBrief for your latest
    plan, 6 times an hour at most: beyond, the file has no equipment.
    Only where the plan's aircraft is the sim's, of the same ICAO type
@@ -892,16 +893,15 @@ fuel-watch.js -->
 
 1. The set-up of the G1000, the G3000 or the G3X Touch sets its fuel
    totalizer once the fuel was loaded and taken, also where the tanks
-   held it already: the fuel remaining to the fuel on board, the fuel
-   used to 0.
+   held it already: fuel remaining to that on board, fuel used to 0.
 2. The G1000's counts all the tanks hold; the G3000's and G3X Touch's the
    usable fuel. The G3000's fuel on board for its weights is set with it, at
    6.7 lb a gallon.
 3. The route plugin sets it so by itself on the ground with every engine
-   off, a few seconds after the fuel on board changed by more than
-   0.2 gal, e.g. by a fuel truck, but not as slowly as an APU burns it;
-   and once where the totalizer starts at none, also in the air, as the
-   G3000's and the G3X Touch's do, the G3000's after each power-on.
+   off, a few seconds after the fuel on board changed by over 0.2 gal,
+   e.g. by a fuel truck, but not as slowly as an APU burns it; and once
+   where the totalizer starts at none, also in the air, as the G3000's and
+   the G3X Touch's do, the G3000's after each power-on.
 4. Else never in the air or with an engine running: a flight MSFS restarted
    so keeps the last one's figures.
 

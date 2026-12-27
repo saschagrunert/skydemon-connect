@@ -494,10 +494,14 @@ func TestAvionicsProceduresForEFB(t *testing.T) {
 			return decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui)).AvionicsProcedures
 		}
 
-		const both = "3F2A~1_3_LAVAA5_BBBBB_10R~5_7_HELNS5_SEA_16L"
+		const (
+			both   = "3F2A~1_3_LAVAA5_BBBBB_10R~5_7_HELNS5_SEA_16L"
+			limits = both + "~1o100_2bF120-900ku250_3ka210_8a250"
+		)
 
 		for text, want := range map[string]string{
-			both: both,
+			both:   both,
+			limits: limits,
 			strings.Repeat("x", routeserver.MaxProcedures):   strings.Repeat("x", routeserver.MaxProcedures),
 			strings.Repeat("x", routeserver.MaxProcedures+1): "",
 			"3F2A~1\n~": "",

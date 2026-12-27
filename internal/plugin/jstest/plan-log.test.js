@@ -34,6 +34,7 @@ function app(values) {
       "nextParts",
       "planOf",
       "proceduresOf",
+      "partsOf",
     ],
   );
 }
@@ -53,9 +54,10 @@ const NORTH = [
   point("EDBB", 50.6, airport),
 ];
 
-/** html as text, its rows line by line, its cells apart. */
+/** html as text, its rows line by line, but the gaps, its cells apart. */
 const textOf = (html) =>
   html
+    .replace(/<tr class="sdc-gap">.*?<\/tr>/g, "")
     .replace(/<\/tr>/g, "\n")
     .replace(/<\/td>|<\/div>/g, " | ")
     .replace(/<[^>]*>/g, " ")
@@ -348,6 +350,7 @@ test("proceduresOf reads the SID and the STAR the route plugin tells, and nothin
   assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~4_4___"), {
     route: "r1",
     loaded: [sid, star],
+    limits: [],
   });
   assert.deepEqual(read("r1~~4_4___").loaded, [star]);
   assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~").loaded, [sid]);
@@ -406,6 +409,190 @@ test("a SID and a STAR: a line above the points of each, until its last is folde
     plan(1, none);
     assert.doesNotMatch(f.page(), /SID|STAR/);
   }
+});
+
+test("proceduresOf reads the limits behind them, and nothing odd", () => {
+  const { proceduresOf } = app({});
+  const read = (text) => plain(proceduresOf(text));
+  const level = (ft, flightLevel = false) => ({ ft, flightLevel });
+  const at = (over, under, kind, kt) => ({
+    over,
+    under,
+    speed: kind ? { kind, kt } : null,
+  });
+  const { route, loaded, limits } = read(
+    "r1~1_2_LAVAA5_BBBBB_10R~~1a300_2o500ku250_4bF120-900_10uF100ka210_5ko160",
+  );
+  assert.equal(route, "r1");
+  assert.equal(loaded.length, 1);
+  assert.deepEqual(limits[1], at(level(3000), level(3000)));
+  assert.deepEqual(limits[2], at(level(5000), null, "u", 250));
+  assert.deepEqual(limits[4], at(level(9000), level(12000, true)));
+  assert.deepEqual(limits[5], at(null, null, "o", 160));
+  assert.deepEqual(limits[10], at(null, level(10000, true), "a", 210));
+  assert.equal(limits.filter(Boolean).length, 5);
+  // Without a SID and a STAR, of an approach alone.
+  assert.deepEqual(read("r1~~~3a200").limits[3], at(level(2000), level(2000)));
+  // An odd one costs no other.
+  for (const odd of [
+    "1",
+    "a300",
+    "1x300",
+    "1a",
+    "1a300-200",
+    "1b300",
+    "1b300-",
+    "1a-300",
+    "1aNaN",
+    "1a300k250",
+    "1a300kb250",
+    "1a300ku",
+    "1a300ku250x",
+    "1000a300",
+    "<b>",
+    "",
+  ]) {
+    const all = read("r1~~~" + odd + "_2a300").limits;
+    assert.deepEqual(all.filter(Boolean), [at(level(3000), level(3000))], odd);
+  }
+  assert.deepEqual(read("r1~~~").limits, []);
+});
+
+test("the limits: with a chart's lines where no altitude is planned, else in words", () => {
+  const f = flight().takeOff();
+  const plan = (limits) =>
+    f.plan(
+      "r1~1~~5_ILS 36~0~.KILOA_50.1000_10.0000~1-2~.LIMAB_50.5000_10.0000_h~3_50.5900_10.0000",
+      "r1~1_2_COLA1A_ALFA_36~3_4_VOLA2B_BRAVO_36" + limits,
+    );
+  const html = (open) =>
+    f.E.routeHtml(f.t.log, f.t.live, open).replace(/\u00a0/g, " ");
+  const cell = (at) =>
+    html()
+      .split('data-point="' + at + '"')[1]
+      .split("<td")[2]
+      .replace(/<\/td>$/, "");
+  plan("");
+  const bare = f.page();
+  const empty = cell(1);
+  assert.doesNotMatch(html(), /sdc-limit|aria-label/);
+
+  const line = (cls, text) =>
+    '<div class="sdc-limit"><span class="' +
+    cls +
+    '">' +
+    text +
+    "</span></div>";
+  const speed = (text) => '<div class="sdc-pos">' + text + "</div>";
+  for (const [limit, words, lines] of [
+    ["o500", "At or above 5,000 ft", line("sdc-floor", "5,000")],
+    ["u400", "At or below 4,000 ft", line("sdc-ceiling", "4,000")],
+    ["a300", "At 3,000 ft", line("sdc-ceiling sdc-floor", "3,000")],
+    [
+      "bF120-900ku250",
+      "Between 9,000 ft and FL120, 250 kt or less",
+      line("sdc-ceiling", "FL120") +
+        line("sdc-floor", "9,000") +
+        speed("250 kt"),
+    ],
+    [
+      "aF100ka210",
+      "At FL100, at 210 kt",
+      line("sdc-ceiling sdc-floor", "FL100") + speed("210 kt"),
+    ],
+    ["ko160", "160 kt or more", speed("min 160 kt")],
+  ]) {
+    plan("~1" + limit + "_4" + limit);
+    for (const at of [1, 4]) {
+      assert.equal(
+        cell(at),
+        ' class="sdc-limits" aria-label="' + words + '">' + lines,
+        limit,
+      );
+    }
+    // Not below the point too, whose words stay clear of the column.
+    assert.match(html(), /<td class="sdc-to sdc-beside">KILOA<\/td>/);
+    // In words once tapped open, before all else known of the point.
+    const said = textOf(html(4)).split("\n");
+    const more = said[said.findIndex((row) => /^ *LIMAB/.test(row)) + 1];
+    assert.ok(
+      more.trim().startsWith(words.replace(", ", " · ") + " · TAS"),
+      more,
+    );
+  }
+
+  // Where an altitude is planned, that stays, the limit is below the point.
+  plan("~2o400ku250_3b500-300_0a100");
+  assert.match(
+    rowOf(f.page(), "ALFA"),
+    /^ *ALFA At or above 4,000 ft · 250 kt or less \| 4,500 \|/,
+  );
+  assert.match(
+    rowOf(f.page(), "BRAVO"),
+    /^ *BRAVO Between 3,000 ft and 5,000 ft \| 4,500 \|/,
+  );
+  assert.doesNotMatch(html(), /sdc-limit|sdc-beside/);
+  assert.equal((html(2).match(/At or above/g) || []).length, 1);
+  // Neither of another route, nor of a point past the log's.
+  f.plan(f.text, "r2~~~1o500");
+  assert.doesNotMatch(html(), /aria-label/);
+  plan("~40o500");
+  assert.equal(f.page(), bare);
+  assert.equal(cell(1), empty);
+});
+
+test("the parts of the flight: their class on each row, none on a route's without", () => {
+  const f = flight().takeOff();
+  const classes = (unfolded) =>
+    Array.from(
+      f.E.routeHtml(f.t.log || f.d, f.t.live, null, null, unfolded).matchAll(
+        /<tr class="(sdc-(?:leg|procedure)[^"]*)"/g,
+      ),
+      ([, cls]) => cls.replace(/sdc-/g, ""),
+    );
+  assert.deepEqual(classes(), ["leg", "leg active", "leg", "leg"]);
+  assert.deepEqual(plain(f.E.partsOf(f.d)), ["", "", "", ""]);
+  const plan = (to) =>
+    f.plan(
+      "r1~" +
+        to +
+        "~~4_ILS 36~0~.KILOA_50.1000_10.0000~1-2~.LIMAB_50.5000_10.0000~3_50.5900_10.0000",
+      "r1~1_1_COLA1A_ALFA_36~3_4_VOLA2B_BRAVO_36",
+    );
+  plan(1);
+  // LIMAB, where the STAR ends and the approach begins, is that's.
+  assert.deepEqual(plain(f.E.partsOf(f.t.log)), [
+    "",
+    "sid",
+    "",
+    "star",
+    "approach",
+    "approach",
+  ]);
+  assert.deepEqual(classes(), [
+    "leg",
+    "procedure sid",
+    "leg sid active",
+    "leg",
+    "procedure star",
+    "leg star",
+    "procedure approach",
+    "leg approach",
+    "leg approach",
+  ]);
+  plan(4);
+  // On the STAR still, whose last point it is.
+  assert.deepEqual(classes(false), [
+    "procedure star",
+    "procedure approach",
+    "leg approach active",
+    "leg approach",
+  ]);
+  assert.deepEqual(classes(true).slice(0, 3), [
+    "leg passed",
+    "procedure sid",
+    "leg sid passed",
+  ]);
 });
 
 test("the times to go: to the next point with seconds, as its card, which run on evenly as the list takes over; to the others in whole minutes, as hours from an hour on", () => {

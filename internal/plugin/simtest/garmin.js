@@ -243,6 +243,7 @@ function avionics(
     loadApproach: plan.loadApproach,
     // The G3X Touch loads approaches only.
     loadProcedure: who === "G3000" ? plan.loadProcedure : undefined,
+    constrain: plan.constrain,
     remove: plan.remove,
     activate: plan.activate,
     suspend: plan.suspend,
@@ -278,6 +279,7 @@ function g3000(world) {
   const who = "G3000";
   const timers = world.clock.timers(who);
   const plan = fmsOf(world, who);
+  plan.fms.isAdvancedVnav = true;
   const dialog = dialogOf(world, who);
   const bus = busOf(world, who);
   const dial = powerOf(world, who, timers, bus.bus, plan, (on, before) => {
