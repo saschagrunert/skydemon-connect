@@ -1,10 +1,12 @@
   // ---- A tap on a frequency ----------------------------------------------
 
   // The standby radios a tap on a frequency of the page tunes, by the
-  // attribute's word, see freqsHtml: a voice frequency COM1's, a VOR's
-  // NAV1's, never an active one, so that nothing changes under the pilot.
-  // The events and their Hz as the cockpit set-up's, see comSteps.
-  /** @type {Record<string, { key: string, event: string, available: string, radio: string, min: number, max: number, text: (mhz: number) => string }>} */
+  // attribute's word, see freqsHtml: a voice frequency COM1's, recorded
+  // weather's COM2's, as the cockpit set-up has it, else, without a COM2,
+  // that of the word without, and a VOR's NAV1's, never an active one, so
+  // that nothing changes under the pilot. The events and their Hz as the
+  // cockpit set-up's, see comSteps.
+  /** @type {Record<string, { key: string, event: string, available: string, radio: string, min: number, max: number, text: (mhz: number) => string, without?: string }>} */
   const TAPPED_RADIOS = {
     com: {
       key: "com1s",
@@ -14,6 +16,16 @@
       min: COM_MIN_MHZ,
       max: COM_MAX_MHZ,
       text: comText,
+    },
+    atis: {
+      key: "com2s",
+      event: "K:COM2_STBY_RADIO_SET_HZ",
+      available: "COM AVAILABLE:2",
+      radio: "COM2",
+      min: COM_MIN_MHZ,
+      max: COM_MAX_MHZ,
+      text: comText,
+      without: "com",
     },
     nav: {
       key: "nav1s",
@@ -35,7 +47,7 @@
 
   /**
    * Tunes a frequency tapped on the page, see freqsHtml, into the standby
-   * of COM1 or NAV1, see TAPPED_RADIOS, reads it back, and says so in
+   * of its radio, see TAPPED_RADIOS, reads it back, and says so in
    * tuned for TUNED_SHOWN_MS, null else. The newest tap's is said.
    */
   class Tuner {
@@ -60,10 +72,13 @@
      */
     async tune(of) {
       const [kind, value] = of.split(" ");
-      const r = TAPPED_RADIOS[kind];
+      let r = TAPPED_RADIOS[kind];
       const mhz = Number(value);
       if (!r || !(mhz >= r.min && mhz < r.max)) {
         return;
+      }
+      if (r.without && !SimVar.GetSimVarValue(r.available, "bool")) {
+        r = TAPPED_RADIOS[r.without];
       }
       const tap = ++this.taps;
       this.newest.set(r.key, tap);

@@ -27,7 +27,8 @@
     const name = (i) =>
       facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
     const pos = (i) => (user(i) ? position(route.points[i]) : "");
-    const info = (i) => (facs[i] ? facilityInfo(facs[i]) : "");
+    const info = (i) =>
+      facs[i] ? facilityInfo(facs[i], i === 0, !!route.vfr) : "";
     const full = (i) => fullName(route.points[i], facs[i]);
     const { points, performance: perf } = route;
     const elevation = (i) => (facs[i] && elevationFt(facs[i])) || 0;

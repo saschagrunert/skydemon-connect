@@ -709,8 +709,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `COM1 121.855, flipped by you`,
   `COM1 standby 118.755: changed to 121.500 meanwhile`,
   `COM1 standby 118.755 not taken: tune it on the radio`,
-  `This aircraft has no COM1`, below a frequency you tapped; for a VOR
-  `NAV1 standby 115.95`
+  `This aircraft has no COM1`, below a frequency you tapped; for an ATIS
+  `COM2 standby 126.105`, for a VOR `NAV1 standby 115.95`
 
   Flip-flop when it is time; tune one not taken, or changed, yourself.
   [Why](rules.md#the-pilot-log)

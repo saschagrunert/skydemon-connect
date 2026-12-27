@@ -174,56 +174,69 @@
       : cruise.kt * (1 + TAS_PER_FOOT * Math.max(levelFt, 0));
   }
 
+  // The kinds of an airport's recorded weather, see airportAtis, as the page
+  // names them: a tap tunes these alone into COM2, see tunable.
+  const WEATHER_KINDS = /** @type {const} */ (["ATIS", "AWOS", "ASOS"]);
+
   /**
-   * An airport's frequency of a pilot log: its tower's as TWR, else the
-   * one for an aerodrome without, radio, its Radio as the cockpit set-up
-   * tunes it, only without a CTAF or Unicom of its own, see fieldFss,
-   * else its CTAF, else its Unicom, else its Multicom, by its name AFIS
-   * or RADIO, else by its kind, e.g. CTAF, a Radio's RADIO: "" without.
-   * @param {any[]} freqs
-   * @param {{ mhz: number, name: string } | null} radio
+   * The frequencies of airport a pilot log shows, e.g. "GND 121.705", in
+   * the order the pilot calls them, by the rules of the cockpit set-up, see
+   * fieldCalls, and the arrival presets, see arrivalCall: at the route's
+   * start, starts, its Delivery, Apron, Ground and Tower, else its own
+   * station, by its name AFIS or RADIO, else e.g. CTAF, its Departure radar
+   * unless the route is VFR, vfr, whose pilot calls the FIS next, and its
+   * ATIS, else AWOS, else ASOS; elsewhere that first, its Approach where the
+   * presets have it, its Tower or station, its Ground and Apron. A frequency
+   * of several shows once, by the first called, as the ATIS only where it is
+   * that alone. One the COM radios don't tune isn't among them, but for the
+   * weather, to read, e.g. on a VOR's.
+   * @param {any} airport
+   * @param {boolean} starts
+   * @param {boolean} vfr
    */
-  function towerText(freqs, radio) {
-    const tower = freqs.find((f) => f.type === FREQUENCY.Tower);
-    if (tower) {
-      return "TWR " + comText(tower.freqMHz);
-    }
-    /** @type {[(x: any) => boolean, string][]} */
-    const kinds = [
-      [
-        (x) =>
-          !!radio &&
-          x.type === FREQUENCY.FSS &&
-          String(x.name || "") === radio.name &&
-          x.freqMHz === radio.mhz,
-        "RADIO",
-      ],
-      [(x) => x.type === FREQUENCY.CTAF, "CTAF"],
-      [(x) => x.type === FREQUENCY.Unicom, "UNICOM"],
-      [(x) => x.type === FREQUENCY.Multicom, "MULTICOM"],
-    ];
-    for (const [is, kind] of kinds) {
-      const f = freqs.find(is);
-      if (f) {
-        const name = String(f.name || "").toUpperCase();
-        const label = /AFIS|INFO/.test(name)
-          ? "AFIS"
-          : /RADIO/.test(name)
-            ? "RADIO"
-            : kind;
-        return label + " " + comText(f.freqMHz);
+  function callTexts(airport, starts, vfr) {
+    const { calls, field } = fieldCalls(airport, vfr);
+    /** @type {{ mhz: number, part: string, label?: string }[]} */
+    let order = calls;
+    if (starts) {
+      const dep = airportFrequency(airport, FREQUENCY.Departure);
+      if (field && !vfr && dep > 0) {
+        order = order.concat({ mhz: dep, part: "DEP" });
+      }
+    } else {
+      const call = arrivalCall(airport, vfr, null);
+      order = order.filter((f) => f.part !== "DEL").reverse();
+      if (call && call.part === "APP") {
+        order.unshift(call);
       }
     }
-    return "";
+    order = order.filter(
+      (f, i) => !order.slice(0, i).some((g) => sameComFrequency(g.mhz, f.mhz)),
+    );
+    const texts = order.map((f) => (f.label || f.part) + " " + comText(f.mhz));
+    const atis = airportAtis(airport, starts ? "departure" : "arrival");
+    const heard = WEATHER_KINDS.map((part) => {
+      const of = (/** @type {any} */ f) =>
+        f && f.type === FREQUENCY[part] && f.freqMHz > 0;
+      const f = (airport.frequencies || []).find(of);
+      return f && { mhz: f.freqMHz, part };
+    }).find(Boolean);
+    const weather = (atis ? [atis.active] : heard ? [heard] : [])
+      .filter((f) => !order.some((g) => sameComFrequency(g.mhz, f.mhz)))
+      .map((f) => f.part + " " + comText(f.mhz));
+    return starts ? texts.concat(weather) : weather.concat(texts);
   }
 
   /**
    * What a pilot log shows of a facility below its ident: a VOR's or an
-   * NDB's frequency, an airport's tower or AFIS, see towerText, e.g.
-   * EDMK's Radio "RADIO 124.005", and its ATIS, else AWOS, else ASOS,
-   * frequencies and its elevation, "" for any other.
+   * NDB's frequency, an airport's, see callTexts, e.g. EDMK's Radio "RADIO
+   * 124.005", and its elevation, "" for any other. starts: at the start of
+   * the route, vfr: by its rules.
+   * @param {any} fac
+   * @param {boolean} [starts]
+   * @param {boolean} [vfr]
    */
-  function facilityInfo(fac) {
+  function facilityInfo(fac, starts = false, vfr = false) {
     const value = icaoValueOf(fac);
     const kind = value ? value.type : fac.icao.charAt(0);
     if (kind === "V" && fac.freqMHz > 0) {
@@ -236,34 +249,9 @@
     if (kind !== "A") {
       return "";
     }
-    // Each by its published channel, see publishedChannel: EDAQ's Tower
-    // 135.150 as its FSS's 135.155.
-    const all = (fac.frequencies || []).filter(
-      (f) => f && typeof f.freqMHz === "number" && f.freqMHz > 0,
-    );
-    const values = all.map((f) => f.freqMHz);
-    const freqs = all.map((f) =>
-      Object.assign({}, f, { freqMHz: publishedChannel(f.freqMHz, values) }),
-    );
-    // Its recorded weather, as the cockpit set-up tunes it on COM2.
-    /** @type {[number, string][]} */
-    const kinds = [
-      [FREQUENCY.ATIS, "ATIS"],
-      [FREQUENCY.AWOS, "AWOS"],
-      [FREQUENCY.ASOS, "ASOS"],
-    ];
-    const weather = kinds
-      .map(([type, kind]) => {
-        const f = freqs.find((x) => x.type === type);
-        return f ? kind + " " + comText(f.freqMHz) : "";
-      })
-      .find(Boolean);
     const elevation = elevationFt(fac);
-    return [
-      towerText(freqs, fieldFss(fac)),
-      weather,
-      Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
-    ]
+    return callTexts(fac, starts, vfr)
+      .concat(Number.isFinite(elevation) ? thousands(elevation) + " ft" : "")
       .filter(Boolean)
       .join(" · ");
   }

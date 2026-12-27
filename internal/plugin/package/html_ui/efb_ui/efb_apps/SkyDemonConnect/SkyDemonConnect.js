@@ -3652,56 +3652,69 @@
       : cruise.kt * (1 + TAS_PER_FOOT * Math.max(levelFt, 0));
   }
 
+  // The kinds of an airport's recorded weather, see airportAtis, as the page
+  // names them: a tap tunes these alone into COM2, see tunable.
+  const WEATHER_KINDS = /** @type {const} */ (["ATIS", "AWOS", "ASOS"]);
+
   /**
-   * An airport's frequency of a pilot log: its tower's as TWR, else the
-   * one for an aerodrome without, radio, its Radio as the cockpit set-up
-   * tunes it, only without a CTAF or Unicom of its own, see fieldFss,
-   * else its CTAF, else its Unicom, else its Multicom, by its name AFIS
-   * or RADIO, else by its kind, e.g. CTAF, a Radio's RADIO: "" without.
-   * @param {any[]} freqs
-   * @param {{ mhz: number, name: string } | null} radio
+   * The frequencies of airport a pilot log shows, e.g. "GND 121.705", in
+   * the order the pilot calls them, by the rules of the cockpit set-up, see
+   * fieldCalls, and the arrival presets, see arrivalCall: at the route's
+   * start, starts, its Delivery, Apron, Ground and Tower, else its own
+   * station, by its name AFIS or RADIO, else e.g. CTAF, its Departure radar
+   * unless the route is VFR, vfr, whose pilot calls the FIS next, and its
+   * ATIS, else AWOS, else ASOS; elsewhere that first, its Approach where the
+   * presets have it, its Tower or station, its Ground and Apron. A frequency
+   * of several shows once, by the first called, as the ATIS only where it is
+   * that alone. One the COM radios don't tune isn't among them, but for the
+   * weather, to read, e.g. on a VOR's.
+   * @param {any} airport
+   * @param {boolean} starts
+   * @param {boolean} vfr
    */
-  function towerText(freqs, radio) {
-    const tower = freqs.find((f) => f.type === FREQUENCY.Tower);
-    if (tower) {
-      return "TWR " + comText(tower.freqMHz);
-    }
-    /** @type {[(x: any) => boolean, string][]} */
-    const kinds = [
-      [
-        (x) =>
-          !!radio &&
-          x.type === FREQUENCY.FSS &&
-          String(x.name || "") === radio.name &&
-          x.freqMHz === radio.mhz,
-        "RADIO",
-      ],
-      [(x) => x.type === FREQUENCY.CTAF, "CTAF"],
-      [(x) => x.type === FREQUENCY.Unicom, "UNICOM"],
-      [(x) => x.type === FREQUENCY.Multicom, "MULTICOM"],
-    ];
-    for (const [is, kind] of kinds) {
-      const f = freqs.find(is);
-      if (f) {
-        const name = String(f.name || "").toUpperCase();
-        const label = /AFIS|INFO/.test(name)
-          ? "AFIS"
-          : /RADIO/.test(name)
-            ? "RADIO"
-            : kind;
-        return label + " " + comText(f.freqMHz);
+  function callTexts(airport, starts, vfr) {
+    const { calls, field } = fieldCalls(airport, vfr);
+    /** @type {{ mhz: number, part: string, label?: string }[]} */
+    let order = calls;
+    if (starts) {
+      const dep = airportFrequency(airport, FREQUENCY.Departure);
+      if (field && !vfr && dep > 0) {
+        order = order.concat({ mhz: dep, part: "DEP" });
+      }
+    } else {
+      const call = arrivalCall(airport, vfr, null);
+      order = order.filter((f) => f.part !== "DEL").reverse();
+      if (call && call.part === "APP") {
+        order.unshift(call);
       }
     }
-    return "";
+    order = order.filter(
+      (f, i) => !order.slice(0, i).some((g) => sameComFrequency(g.mhz, f.mhz)),
+    );
+    const texts = order.map((f) => (f.label || f.part) + " " + comText(f.mhz));
+    const atis = airportAtis(airport, starts ? "departure" : "arrival");
+    const heard = WEATHER_KINDS.map((part) => {
+      const of = (/** @type {any} */ f) =>
+        f && f.type === FREQUENCY[part] && f.freqMHz > 0;
+      const f = (airport.frequencies || []).find(of);
+      return f && { mhz: f.freqMHz, part };
+    }).find(Boolean);
+    const weather = (atis ? [atis.active] : heard ? [heard] : [])
+      .filter((f) => !order.some((g) => sameComFrequency(g.mhz, f.mhz)))
+      .map((f) => f.part + " " + comText(f.mhz));
+    return starts ? texts.concat(weather) : weather.concat(texts);
   }
 
   /**
    * What a pilot log shows of a facility below its ident: a VOR's or an
-   * NDB's frequency, an airport's tower or AFIS, see towerText, e.g.
-   * EDMK's Radio "RADIO 124.005", and its ATIS, else AWOS, else ASOS,
-   * frequencies and its elevation, "" for any other.
+   * NDB's frequency, an airport's, see callTexts, e.g. EDMK's Radio "RADIO
+   * 124.005", and its elevation, "" for any other. starts: at the start of
+   * the route, vfr: by its rules.
+   * @param {any} fac
+   * @param {boolean} [starts]
+   * @param {boolean} [vfr]
    */
-  function facilityInfo(fac) {
+  function facilityInfo(fac, starts = false, vfr = false) {
     const value = icaoValueOf(fac);
     const kind = value ? value.type : fac.icao.charAt(0);
     if (kind === "V" && fac.freqMHz > 0) {
@@ -3714,34 +3727,9 @@
     if (kind !== "A") {
       return "";
     }
-    // Each by its published channel, see publishedChannel: EDAQ's Tower
-    // 135.150 as its FSS's 135.155.
-    const all = (fac.frequencies || []).filter(
-      (f) => f && typeof f.freqMHz === "number" && f.freqMHz > 0,
-    );
-    const values = all.map((f) => f.freqMHz);
-    const freqs = all.map((f) =>
-      Object.assign({}, f, { freqMHz: publishedChannel(f.freqMHz, values) }),
-    );
-    // Its recorded weather, as the cockpit set-up tunes it on COM2.
-    /** @type {[number, string][]} */
-    const kinds = [
-      [FREQUENCY.ATIS, "ATIS"],
-      [FREQUENCY.AWOS, "AWOS"],
-      [FREQUENCY.ASOS, "ASOS"],
-    ];
-    const weather = kinds
-      .map(([type, kind]) => {
-        const f = freqs.find((x) => x.type === type);
-        return f ? kind + " " + comText(f.freqMHz) : "";
-      })
-      .find(Boolean);
     const elevation = elevationFt(fac);
-    return [
-      towerText(freqs, fieldFss(fac)),
-      weather,
-      Number.isFinite(elevation) ? thousands(elevation) + " ft" : "",
-    ]
+    return callTexts(fac, starts, vfr)
+      .concat(Number.isFinite(elevation) ? thousands(elevation) + " ft" : "")
       .filter(Boolean)
       .join(" · ");
   }
@@ -4734,6 +4722,10 @@
     com1s: {
       last: "L:SKYDEMONCONNECT_TAPPED_COM1",
       active: "L:SKYDEMONCONNECT_TAPPED_COM1_ACTIVE",
+    },
+    com2s: {
+      last: "L:SKYDEMONCONNECT_TAPPED_COM2",
+      active: "L:SKYDEMONCONNECT_TAPPED_COM2_ACTIVE",
     },
     nav1s: {
       last: "L:SKYDEMONCONNECT_TAPPED_NAV1",
@@ -10869,7 +10861,7 @@
   /**
    * The FSS of airport that is the field's own station, its Radio, for
    * COM1 as its CTAF or Unicom would be, see departureCalls and
-   * arrivalCall, and for a pilot log, see facilityInfo: at a field
+   * arrivalCall, and for a pilot log, see callTexts: at a field
    * without a Tower, CTAF or Unicom, but one that is a FIS not named
    * after the field, see isFis and nameRank, e.g. a Unicom "LANGEN
    * INFORMATION", of the FSS of airportFrequencies named after it, see
@@ -10913,27 +10905,41 @@
   ];
 
   /**
+   * What the pilot log calls a field's own station by its name, the sim's:
+   * AFIS or RADIO, else by its kind, part, e.g. CTAF.
+   * @param {string} name
+   * @param {string} part
+   */
+  function stationLabel(name, part) {
+    const n = name.toUpperCase();
+    return /AFIS|INFO/.test(n) ? "AFIS" : /RADIO/.test(n) ? "RADIO" : part;
+  }
+
+  /**
    * The own station of airport, a field without a Tower, for COM1, see
    * departureCalls and arrivalCall: its FSS named after it, e.g. EDMK's
    * "KEMPTEN", as the sim's data has a German field's "Radio" or "Info",
    * where it has no CTAF or Unicom but another's FIS, see fieldFss; else
    * of its CTAFs, then Unicoms, then Multicoms the first that isn't a FIS,
    * e.g. "XYZ RADIO" listed after "POZNAN INFORMATION", else the first,
-   * e.g. a UK AFIS's "WELLESBOURNE INFORMATION": { mhz, what, part, name },
-   * as departureCalls has them; null without.
+   * e.g. a UK AFIS's "WELLESBOURNE INFORMATION": { mhz, what, part, name,
+   * label }, as departureCalls has them, label as the pilot log has it, see
+   * stationLabel; null without.
    * @param {any} airport
    */
   function fieldStation(airport) {
     const fss = fieldFss(airport);
     if (fss) {
       const name = fss.name.trim();
-      return { mhz: fss.mhz, what: "Radio", part: "RADIO", name };
+      const label = stationLabel(name, "RADIO");
+      return { mhz: fss.mhz, what: "Radio", part: "RADIO", name, label };
     }
-    /** @type {{ mhz: number, what: string, part: string, name: string }[]} */
+    /** @type {{ mhz: number, what: string, part: string, name: string, label: string }[]} */
     const fis = [];
     for (const [type, what, part] of FIELD_KINDS) {
       for (const f of airportFrequencies(airport, type)) {
-        const station = { mhz: f.mhz, what, part, name: "" };
+        const label = stationLabel(f.name, part);
+        const station = { mhz: f.mhz, what, part, name: "", label };
         if (!isFis(f)) {
           return station;
         }
@@ -11045,40 +11051,26 @@
   }
 
   /**
-   * The frequencies of airport the pilot calls first as they leave it,
-   * for COM1: { active, standby }, each { mhz, what, part, name }, what
-   * as the lines say it, part as the summary does, name the sim's of a
-   * FIS or of the field's FSS, see fisFrequencies and fieldFss, else "";
-   * null without one to go active. In the order called, each the first
-   * of its kind: its Delivery, its Apron, its Ground, its Tower, else, at
-   * a field without one, its own station, see fieldStation. Of a VFR
-   * route, vfr, at a field of that alone, see fieldAlone, its Delivery
-   * comes last, also on standby. active is the first of them; standby the
-   * first of another frequency, see sameComFrequency, of those after it,
-   * then, at an airport with a Tower or a station of its own only, of a
-   * VFR route, of its FIS, each in the sim's order, its Approach, its
-   * Departure radar and its Center, else of its Departure radar, its
-   * Approach, its Center and its FIS, then of its CTAF, its Unicom and its
-   * Multicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS, for the
-   * area beyond it; null without. Its FIS is openaip, of
-   * openAIP's, see openaipFis, where its own data in the sim has none, as
-   * at EDMK, whose FSS KEMPTEN is its Radio, or none but on the active's
-   * frequency, null without. An Apron, as
-   * at EDDM or EDDB, is a Ground the sim names so, e.g. "APRON" or
-   * "MUNCHEN APRON", by whole words, but not also Ground, e.g.
-   * "GROUND/APRON", which is the Ground: called before the Ground, as it
-   * hands over to it. A US
-   * "RAMP" isn't one: ramp control is the airport's, not ATC's, and
-   * rarely a GA pilot's first call.
+   * The frequencies of airport itself, in the order the pilot calls them
+   * as they leave it, each the first of its kind: calls, its Delivery, its
+   * Apron, its Ground, its Tower, else, at a field without one, its own
+   * station, see fieldStation, each as departureCalls has them; field, the
+   * Tower's or that station's, if any; and last, its Delivery where, of a
+   * VFR route, vfr, at a field of that station alone, see fieldAlone, it
+   * comes last, which calls lacks then. An Apron, as at EDDM or EDDB, is a
+   * Ground the sim names so, e.g. "APRON" or "MUNCHEN APRON", by whole
+   * words, but not also Ground, e.g. "GROUND/APRON", which is the Ground:
+   * called before the Ground, as it hands over to it. A US "RAMP" isn't
+   * one: ramp control is the airport's, not ATC's, and rarely a GA pilot's
+   * first call.
+   * @param {any} airport
+   * @param {boolean} vfr
    */
-  function departureCalls(airport, vfr, openaip) {
-    /** @type {(type: number, what: string, part?: string) => { mhz: number, what: string, part: string, name: string, from?: string } | undefined} */
-    const first = (type, what, part = "") => {
-      const mhz = airportFrequency(airport, type);
-      return mhz > 0 ? { mhz, what, part, name: "" } : undefined;
-    };
+  function fieldCalls(airport, vfr) {
     const field =
-      first(FREQUENCY.Tower, "Tower", "TWR") || fieldStation(airport);
+      firstCall(airport, FREQUENCY.Tower, "Tower", "TWR") ||
+      fieldStation(airport) ||
+      undefined;
     const grounds = airportFrequencies(airport, FREQUENCY.Ground);
     const isApron = (/** @type {{ name: string }} */ f) => {
       const name = f.name.toUpperCase();
@@ -11089,14 +11081,64 @@
     };
     const apron = grounds.find(isApron);
     const ground = grounds.find((f) => !isApron(f));
-    const delivery = first(FREQUENCY.Clearance, "Delivery", "DEL");
+    const delivery = firstCall(airport, FREQUENCY.Clearance, "Delivery", "DEL");
     const last = vfr && !!field && fieldAlone(airport);
-    const calls = [
+    /** @type {Call[]} */
+    const calls = [];
+    for (const f of [
       last ? undefined : delivery,
       apron && { mhz: apron.mhz, what: "Apron", part: "APRON", name: "" },
       ground && { mhz: ground.mhz, what: "Ground", part: "GND", name: "" },
       field,
-    ].filter((f) => !!f);
+    ]) {
+      if (f) {
+        calls.push(f);
+      }
+    }
+    return { calls, field, last: last ? delivery : undefined };
+  }
+
+  /**
+   * A frequency the pilot calls, see departureCalls; label, of a field's own
+   * station, see stationLabel.
+   * @typedef {{ mhz: number, what: string, part: string, name: string, from?: string, label?: string }} Call
+   */
+
+  /**
+   * The first frequency of airport of a kind, see airportFrequency, as a
+   * call of what and part, undefined without one.
+   * @param {any} airport
+   * @param {number} type
+   * @param {string} what
+   * @param {string} [part]
+   * @returns {Call | undefined}
+   */
+  function firstCall(airport, type, what, part = "") {
+    const mhz = airportFrequency(airport, type);
+    return mhz > 0 ? { mhz, what, part, name: "" } : undefined;
+  }
+
+  /**
+   * The frequencies of airport the pilot calls first as they leave it,
+   * for COM1: { active, standby }, each { mhz, what, part, name }, what
+   * as the lines say it, part as the summary does, name the sim's of a
+   * FIS or of the field's FSS, see fisFrequencies and fieldFss, else "";
+   * null without one to go active. In the order called, see fieldCalls: of
+   * a VFR route, vfr, at a field of its own station alone, its Delivery
+   * comes last, also on standby. active is the first of them; standby the
+   * first of another frequency, see sameComFrequency, of those after it,
+   * then, at an airport with a Tower or a station of its own only, of a
+   * VFR route, of its FIS, each in the sim's order, its Approach, its
+   * Departure radar and its Center, else of its Departure radar, its
+   * Approach, its Center and its FIS, then of its CTAF, its Unicom and its
+   * Multicom, as at EPZG, a Tower with POZNAN INFORMATION, a FIS, for the
+   * area beyond it; null without. Its FIS is openaip, of
+   * openAIP's, see openaipFis, where its own data in the sim has none, as
+   * at EDMK, whose FSS KEMPTEN is its Radio, or none but on the active's
+   * frequency, null without.
+   */
+  function departureCalls(airport, vfr, openaip) {
+    const { calls, field, last } = fieldCalls(airport, vfr);
     const active = calls[0];
     if (!active) {
       return null;
@@ -11107,9 +11149,9 @@
     // radar; then, behind the Tower, the CTAF, Unicom or Multicom, or
     // behind the one the other.
     if (field) {
-      const dep = first(FREQUENCY.Departure, "Departure");
-      const app = first(FREQUENCY.Approach, "Approach");
-      const center = first(FREQUENCY.Center, "Center");
+      const dep = firstCall(airport, FREQUENCY.Departure, "Departure");
+      const app = firstCall(airport, FREQUENCY.Approach, "Approach");
+      const center = firstCall(airport, FREQUENCY.Center, "Center");
       // The sim's FIS on the active's frequency, e.g. a UK AFIS named
       // INFORMATION, isn't one to go on standby.
       const own = fisFrequencies(airport).filter(
@@ -11120,8 +11162,8 @@
         ? [...fis, app, dep, center]
         : [dep, app, center, ...fis]
       ).concat(
-        FIELD_KINDS.map((f) => first(...f)),
-        last ? delivery : undefined,
+        FIELD_KINDS.map((f) => firstCall(airport, ...f)),
+        last,
       )) {
         if (after) {
           next.push(after);
@@ -12796,7 +12838,8 @@
     const name = (i) =>
       facs[i] ? ident(facs[i]) : user(i) || position(route.points[i]);
     const pos = (i) => (user(i) ? position(route.points[i]) : "");
-    const info = (i) => (facs[i] ? facilityInfo(facs[i]) : "");
+    const info = (i) =>
+      facs[i] ? facilityInfo(facs[i], i === 0, !!route.vfr) : "";
     const full = (i) => fullName(route.points[i], facs[i]);
     const { points, performance: perf } = route;
     const elevation = (i) => (facs[i] && elevationFt(facs[i])) || 0;
@@ -20293,10 +20336,12 @@
   // ---- A tap on a frequency ----------------------------------------------
 
   // The standby radios a tap on a frequency of the page tunes, by the
-  // attribute's word, see freqsHtml: a voice frequency COM1's, a VOR's
-  // NAV1's, never an active one, so that nothing changes under the pilot.
-  // The events and their Hz as the cockpit set-up's, see comSteps.
-  /** @type {Record<string, { key: string, event: string, available: string, radio: string, min: number, max: number, text: (mhz: number) => string }>} */
+  // attribute's word, see freqsHtml: a voice frequency COM1's, recorded
+  // weather's COM2's, as the cockpit set-up has it, else, without a COM2,
+  // that of the word without, and a VOR's NAV1's, never an active one, so
+  // that nothing changes under the pilot. The events and their Hz as the
+  // cockpit set-up's, see comSteps.
+  /** @type {Record<string, { key: string, event: string, available: string, radio: string, min: number, max: number, text: (mhz: number) => string, without?: string }>} */
   const TAPPED_RADIOS = {
     com: {
       key: "com1s",
@@ -20306,6 +20351,16 @@
       min: COM_MIN_MHZ,
       max: COM_MAX_MHZ,
       text: comText,
+    },
+    atis: {
+      key: "com2s",
+      event: "K:COM2_STBY_RADIO_SET_HZ",
+      available: "COM AVAILABLE:2",
+      radio: "COM2",
+      min: COM_MIN_MHZ,
+      max: COM_MAX_MHZ,
+      text: comText,
+      without: "com",
     },
     nav: {
       key: "nav1s",
@@ -20327,7 +20382,7 @@
 
   /**
    * Tunes a frequency tapped on the page, see freqsHtml, into the standby
-   * of COM1 or NAV1, see TAPPED_RADIOS, reads it back, and says so in
+   * of its radio, see TAPPED_RADIOS, reads it back, and says so in
    * tuned for TUNED_SHOWN_MS, null else. The newest tap's is said.
    */
   class Tuner {
@@ -20352,10 +20407,13 @@
      */
     async tune(of) {
       const [kind, value] = of.split(" ");
-      const r = TAPPED_RADIOS[kind];
+      let r = TAPPED_RADIOS[kind];
       const mhz = Number(value);
       if (!r || !(mhz >= r.min && mhz < r.max)) {
         return;
+      }
+      if (r.without && !SimVar.GetSimVarValue(r.available, "bool")) {
+        r = TAPPED_RADIOS[r.without];
       }
       const tap = ++this.taps;
       this.newest.set(r.key, tap);
@@ -22471,6 +22529,14 @@
   }
 
   /**
+   * The airport the pilot calls now, for the pilot log, whose point is open
+   * by itself then, see calledPoint: of, the route's "start", "end", or
+   * "alternate", of which the log has no point: name and info, see
+   * facilityInfo, are its, "" of the others.
+   * @typedef {{ of: string, name: string, info: string }} Called
+   */
+
+  /**
    * Asks SkyDemonConnect for the distances at fields, in FIELD_PLACES'
    * order, for the route of id, and has it keep own first, where given:
    * its answer's status, 0 without one, its sums, null without, and what it
@@ -22526,6 +22592,8 @@
       this.sender = sender;
       /** @type {Subject<FieldsShown | null>} */
       this.shown = emptySubject();
+      /** @type {Subject<Called | null>} */
+      this.called = emptySubject();
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.ownTimer = null;
       this.asks = 0;
@@ -22564,6 +22632,7 @@
       this.endOwnTimer();
       this.forget();
       this.shown.set(null);
+      this.called.set(null);
     }
 
     /**
@@ -22634,11 +22703,12 @@
       if (id !== this.id || s.flight !== this.flight) {
         this.start(id, s.flight);
       }
-      if (!d || this.unknown) {
-        return;
-      }
       this.d = d;
       this.live = live;
+      if (!d || this.unknown) {
+        this.tell();
+        return;
+      }
       // The sender's are the newest route's, which is the next one's once
       // the pilot saved that in flight.
       if (s.facs.id === id && s.facs.result) {
@@ -23006,14 +23076,61 @@
 
     /**
      * Which fields count now, by their places, see FieldsShown: none of
-     * answers too old for it, see FIELDS_LOST. On a diversion the alternate
-     * comes first, and the destination only while that is near as well.
+     * answers too old for it, see FIELDS_LOST, those of near, else the start
+     * from off blocks to the takeoff.
      */
     now() {
       const { offBlocks, takeoff, landing } = this.flightTimes();
       if (this.lost >= FIELDS_LOST) {
         return [];
       }
+      const near = this.near();
+      const flew = takeoff !== null || landing !== null;
+      return near.length === 0 && offBlocks !== null && !flew && onGround()
+        ? [0]
+        : near;
+    }
+
+    /**
+     * Whose frequencies the pilot needs, see Called, d the route's details:
+     * the start's from the engine start to the takeoff, near it, not by SIM
+     * ON GROUND alone, see flightTimes, then of those of near the first, also
+     * once down there, until the turnaround, see Landed: the block times' on
+     * blocks is also a stop clear of the runway, as to call the Ground.
+     * @param {RouteDetails} d
+     * @returns {Called | null}
+     */
+    calling(d) {
+      const { takeoff, landing } = this.flightTimes();
+      const [, , alternate] = this.places;
+      const near = this.near().find((i) => i !== 2 || alternate);
+      if (near === 2 && alternate) {
+        const info = facilityInfo(alternate.fac, false, !!d.route.vfr);
+        return { of: "alternate", name: alternate.name, info };
+      }
+      if (near) {
+        return { of: "end", name: "", info: "" };
+      }
+      const flew = takeoff !== null || landing !== null;
+      const was = this.called.get();
+      const start = !!was && was.of === "start";
+      if (!flew && !onGround()) {
+        return start ? was : null;
+      }
+      if (!flew && this.live && nearStart(d.route)) {
+        return { of: "start", name: "", info: "" };
+      }
+      const { ground } = this.sender.tracker.blocks;
+      return !start && onGround() && ground && !ground.turned ? was : null;
+    }
+
+    /**
+     * The fields the aircraft arrives at, by their places: the destination
+     * and the alternate, on a diversion that first, and the destination only
+     * while it is near as well; none elsewhere.
+     */
+    near() {
+      const { takeoff, landing } = this.flightTimes();
       const { d, live } = this;
       const flew = takeoff !== null || landing !== null;
       const { airStart } = this.sender.tracker.blocks;
@@ -23025,10 +23142,7 @@
       if (to && to.nm <= ARRIVAL_PRESET_NM && !onGround()) {
         return near ? [2, 1] : [2];
       }
-      if (near) {
-        return [1, 2];
-      }
-      return offBlocks !== null && !flew && onGround() ? [0] : [];
+      return near ? [1, 2] : [];
     }
 
     /**
@@ -23054,6 +23168,10 @@
     /** Sets what the page shows, where it changed. */
     tell() {
       const { told, d } = this;
+      const called = d && this.calling(d);
+      if (JSON.stringify(called) !== JSON.stringify(this.called.get())) {
+        this.called.set(called);
+      }
       /** @type {FieldsShown | null} */
       let shown = null;
       if (told && d && !this.unknown) {
@@ -24391,9 +24509,8 @@
    */
   class Sender {
     constructor(bus, notifications) {
-      this.facLoader = new sdk.FacilityLoader(
-        sdk.FacilityRepository.getRepository(bus),
-      );
+      const repository = sdk.FacilityRepository.getRepository(bus);
+      this.facLoader = new sdk.FacilityLoader(repository);
       this.notifications = notifications || null;
       // status says what happened to the route in the avionics.
       this.status = sdk.Subject.create("Waiting for the flight to start");
@@ -24840,9 +24957,10 @@
       /** @type {Subject<PageState>} */
       this.page = sdk.Subject.create(firstPage());
       // fieldLooks asks what the aircraft needs at the route's fields, for
-      // fields, what the page shows of that, see FieldsShown.
+      // fields, what the page shows of that, see FieldsShown, and called.
       this.fieldLooks = new FieldLooks(this);
       this.fields = this.fieldLooks.shown;
+      this.called = this.fieldLooks.called;
       // fieldsFailed is the flight whose look failed, see lookAtFields.
       this.fieldsFailed = -1;
       // window hands the page over to its window in the PC's browser, and
@@ -30045,6 +30163,7 @@
             of,
             s.routeFlown() || (d && s.shows(d.route) ? d : null),
             live && live.fis,
+            s.called.get(),
           );
         },
       },
@@ -31237,13 +31356,23 @@
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
    * avionics' flight plan, see logOf, it has a line each above the points of
    * the SID, the STAR and the approach, the points' marks, and both totals.
+   * called is the point open by itself, see calledPoint, null for none; the
+   * alternate, on the way to it, has a row of its own below the others.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
    * @param {Tuned | null} [tuned]
    * @param {boolean | null} [unfolded]
+   * @param {CalledPoint | null} [called]
    */
-  function routeHtml(d, live, open = null, tuned = null, unfolded = null) {
+  function routeHtml(
+    d,
+    live,
+    open = null,
+    tuned = null,
+    unfolded = null,
+    called = null,
+  ) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -31275,10 +31404,14 @@
         planned,
       );
     };
-    const passedAt = (i) => (flying ? live.passed[i] : null);
+    // The alternate's is none.
+    const passedAt = (i) =>
+      flying && i <= legs.length ? live.passed[i] : null;
     // The destination is of the last leg, which stays the one flown.
     const isBehind = (i) =>
       flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
+    const isOpen = (i) =>
+      i === open || (called !== null && called.open && i === called.at);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
@@ -31300,11 +31433,13 @@
         '">' +
         cells +
         "</tr>" +
-        (i === open
+        (isOpen(i)
           ? '<tr class="sdc-more' +
             (cls ? " " + cls : "") +
             '"><td colspan="6">' +
-            pointMoreHtml(d, i, tuned) +
+            (called && i > legs.length
+              ? infoHtml([], called.info, tuned)
+              : pointMoreHtml(d, i, tuned)) +
             "</td></tr>"
           : "")
       );
@@ -31377,6 +31512,12 @@
           ),
       );
     });
+    if (called && called.at > legs.length) {
+      rows += row(
+        called.at,
+        pointCell(called.name, "Alternate", "") + "<td></td>".repeat(5),
+      );
+    }
 
     // Two lines to a heading, as to a cell, each naming the value on its
     // line in the cells below, its unit in parentheses, each line on one,
@@ -31555,15 +31696,19 @@
 
   /**
    * The frequency of part, one of facilityInfo's, as Tuner.tune takes it:
-   * "com 118.755" of "TWR 118.755", "nav 115.95" of a VOR's "115.95"; ""
-   * where neither COM1 nor NAV1 tunes it, e.g. an NDB's, an elevation or
-   * an ATIS on a VOR.
+   * "com 118.755" of "TWR 118.755", "atis 126.105" of "ATIS 126.105", also
+   * an AWOS or ASOS, see WEATHER_KINDS, by the kind it is shown as, "nav
+   * 115.95" of a VOR's "115.95"; "" where no radio of TAPPED_RADIOS tunes
+   * it, e.g. an NDB's, an elevation or an ATIS on a VOR.
    * @param {string} part
    */
   function tunable(part) {
-    const [, voice, vor] =
-      /^(?:[A-Z]+ (\d{3}\.\d{3})|(\d{3}\.\d{2}))$/.exec(part) || [];
-    const [kind, value] = voice ? ["com", voice] : ["nav", vor];
+    const [, name, voice, vor] =
+      /^(?:([A-Z]+) (\d{3}\.\d{3})|(\d{3}\.\d{2}))$/.exec(part) || [];
+    const heard = WEATHER_KINDS.some((k) => k === name);
+    const [kind, value] = voice
+      ? [heard ? "atis" : "com", voice]
+      : ["nav", vor];
     const r = TAPPED_RADIOS[kind];
     const mhz = Number(value);
     return mhz >= r.min && mhz < r.max ? kind + " " + value : "";
@@ -31639,37 +31784,84 @@
       parts.push(plannedText(leg.fuel, d.route));
     }
     const pos = leg ? leg.toPos : d.legs.fromPos;
-    const info = leg ? leg.toInfo : d.legs.fromInfo;
-    /** @type {{ of: string, text: string }[]} */
-    const freqs = [];
     if (pos) {
       parts.push(escapeHtml(pos));
-    } else if (info) {
-      // Its parts, e.g. "TWR 118.755 · 189 ft", see facilityInfo.
-      for (const part of info.split(" · ")) {
-        const of = tunable(part);
-        if (of) {
-          freqs.push({ of, text: escapeHtml(part) });
-        } else {
-          parts.push(escapeHtml(part));
-        }
+    }
+    return infoHtml(parts, pos ? "" : pointInfo(d, i), tuned);
+  }
+
+  /** The facilityInfo of point i of d's route, "" for none. */
+  function pointInfo(d, i) {
+    return (i > 0 ? d.legs.legs[i - 1].toInfo : d.legs.fromInfo) || "";
+  }
+
+  /**
+   * parts, as HTML, and those of info, a point's, see facilityInfo, e.g.
+   * "TWR 118.755 · 189 ft", as pointMoreHtml has them.
+   * @param {string[]} parts
+   * @param {string} info
+   * @param {Tuned | null} [tuned]
+   */
+  function infoHtml(parts, info, tuned) {
+    const said = parts.slice();
+    /** @type {{ of: string, text: string }[]} */
+    const freqs = [];
+    for (const part of info ? info.split(" · ") : []) {
+      const of = tunable(part);
+      if (of) {
+        freqs.push({ of, text: escapeHtml(part) });
+      } else {
+        said.push(escapeHtml(part));
       }
     }
-    return listHtml(parts) + freqsHtml(freqs, tuned) || "Nothing else known";
+    return listHtml(said) + freqsHtml(freqs, tuned) || "Nothing else known";
+  }
+
+  /**
+   * The point of the pilot log open by itself, see calledPoint: Called, with
+   * at, its number from the start, the alternate's one more than the last's,
+   * and open, unless the pilot closed it.
+   * @typedef {Called & { at: number, open: boolean }} CalledPoint
+   */
+
+  /**
+   * The point of d's route whose airport the pilot calls now, by called,
+   * see FieldLooks.calling, open but where the pilot closed that, shut; null
+   * for none, and for one without a frequency to tap.
+   * @param {RouteDetails} d
+   * @param {Called | null} called
+   * @param {string} shut
+   * @returns {CalledPoint | null}
+   */
+  function calledPoint(d, called, shut) {
+    if (!called) {
+      return null;
+    }
+    const { of, name } = called;
+    const last = d.legs.legs.length;
+    const at = of === "start" ? 0 : of === "end" ? last : last + 1;
+    const info = of === "alternate" ? called.info : pointInfo(d, at);
+    return info.split(" · ").some(tunable)
+      ? { of, name, info, at, open: of !== shut }
+      : null;
   }
 
   /**
    * Whether the page has the frequency of to tap, see tunable, at a point
-   * of the route of d, see pointMoreHtml, or as fis, see fisHtml, each
-   * null for none.
+   * of the route of d, see pointMoreHtml, at the alternate, called, or as
+   * fis, see fisHtml, each null for none.
    * @param {string} of
    * @param {RouteDetails | null} d
    * @param {AreaFis | null | undefined} fis
+   * @param {Called | null} [called]
    */
-  function offersFrequency(of, d, fis) {
+  function offersFrequency(of, d, fis, called) {
     const infos = d
       ? [d.legs.fromInfo].concat(d.legs.legs.map((leg) => leg.toInfo))
       : [];
+    if (called) {
+      infos.push(called.info);
+    }
     return (
       of !== "" &&
       ((!!fis && of === "com " + comText(fis.mhz)) ||
@@ -36962,9 +37154,12 @@
       // more to show. openPoint is the point of the pilot log whose
       // details a tap opened, null for none, openLeg the leg flown as it
       // did, and unfolded, whether one opened the points passed, see
-      // routeHtml. openIn is the ID of the route shown by the avionics'
-      // flight plan, see logOf, "" for SkyDemon's. openField is the field
-      // of the route whose row a tap opened, by its place, null for none.
+      // routeHtml. called is the point shown open by itself, null for none,
+      // and shut which of Called's the pilot closed, "" for none, until
+      // another is called. openIn is the ID of the route shown by the
+      // avionics' flight plan, see logOf, "" for SkyDemon's. openField is
+      // the field of the route whose row a tap opened, by its place, null
+      // for none.
       /** @type {Record<string, boolean>} */
       this.open = {
         about: false,
@@ -36983,6 +37178,9 @@
       this.openLeg = null;
       this.openIn = "";
       this.unfolded = false;
+      /** @type {CalledPoint | null} */
+      this.called = null;
+      this.shut = "";
       /** @type {number | null} */
       this.openField = null;
       // shownPage is the page shown, "" until first arranged, phase the
@@ -37430,24 +37628,7 @@
       tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
-      r.log.instance.addEventListener("click", (e) => {
-        const point = tappedNumber(e && e.target, POINT_ATTR, 0);
-        const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
-        if (point !== null) {
-          this.openPoint = this.openPoint === point ? null : point;
-          const live = sender.live.get();
-          this.openLeg = live && live.legIndex;
-        } else if (passed !== null) {
-          this.unfolded = !this.unfolded;
-          // One of them goes with its row.
-          if (this.openPoint !== null && this.openPoint < passed) {
-            this.openPoint = null;
-          }
-        } else {
-          return;
-        }
-        this.showDetails(sender.live.get());
-      });
+      r.log.instance.addEventListener("click", (e) => this.tapLog(e));
       for (const ref of ["fieldsCard", "fieldNow"]) {
         r[ref].instance.addEventListener("click", (e) => {
           const of = tappedAttribute(e && e.target, FIELD_ATTR);
@@ -37536,7 +37717,9 @@
         ],
         fuel,
       );
-      all([sender.live, sender.log, sender.tuned], () => this.showLive());
+      all([sender.live, sender.log, sender.tuned, sender.called], () =>
+        this.showLive(),
+      );
       all([sender.times, sender.flown], times);
       all(
         [
@@ -37641,6 +37824,7 @@
       if (page.flight !== this.openFor) {
         this.openFor = page.flight;
         this.openPoint = null;
+        this.shut = "";
         this.unfolded = false;
         this.openField = null;
         this.picked = "";
@@ -38576,6 +38760,39 @@
     }
 
     /**
+     * Takes the click e on the pilot log: of a point, which opens or closes
+     * its details, or of the points passed, which folds them.
+     * @param {any} e
+     */
+    tapLog(e) {
+      const point = tappedNumber(e && e.target, POINT_ATTR, 0);
+      const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
+      if (point !== null) {
+        const c = this.called;
+        const byItself = !!c && c.open && c.at === point;
+        if (c && byItself) {
+          this.shut = c.of;
+        }
+        if (this.openPoint === point) {
+          this.openPoint = null;
+        } else if (!byItself) {
+          this.openPoint = point;
+        }
+        const live = this.sender.live.get();
+        this.openLeg = live && live.legIndex;
+      } else if (passed !== null) {
+        this.unfolded = !this.unfolded;
+        // One of them goes with its row.
+        if (this.openPoint !== null && this.openPoint < passed) {
+          this.openPoint = null;
+        }
+      } else {
+        return;
+      }
+      this.showDetails(this.sender.live.get());
+    }
+
+    /**
      * Shows the pilot log of its route, see logShown and routeHtml, with
      * live, the live log: made anew only for other details, or while the
      * live log of its route is or was in it, as without that the log is
@@ -38617,7 +38834,20 @@
         this.openPoint = null;
         this.openIn = shownIn;
       }
-      const of = [d, name, this.openPoint, tuned, unfolded];
+      // Open by itself, but where the pilot closed it, until another is.
+      const now = this.sender.called.get();
+      if (now && now.of !== this.shut && !this.pressing()) {
+        this.shut = "";
+      }
+      const called = d && calledPoint(d, now, this.shut);
+      const of = [
+        d,
+        name,
+        this.openPoint,
+        tuned,
+        unfolded,
+        JSON.stringify(called),
+      ];
       if (
         !logged &&
         !this.loggedShown &&
@@ -38630,6 +38860,7 @@
         this.logHeld = true;
         return;
       }
+      this.called = called;
       this.detailsShown = of;
       this.loggedShown = logged;
       // Written only when it changed: the live log is new each second,
@@ -38637,7 +38868,7 @@
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint, tuned, unfolded)
+          ? routeHtml(d, live, this.openPoint, tuned, unfolded, called)
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',

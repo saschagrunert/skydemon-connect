@@ -262,6 +262,14 @@
   }
 
   /**
+   * The airport the pilot calls now, for the pilot log, whose point is open
+   * by itself then, see calledPoint: of, the route's "start", "end", or
+   * "alternate", of which the log has no point: name and info, see
+   * facilityInfo, are its, "" of the others.
+   * @typedef {{ of: string, name: string, info: string }} Called
+   */
+
+  /**
    * Asks SkyDemonConnect for the distances at fields, in FIELD_PLACES'
    * order, for the route of id, and has it keep own first, where given:
    * its answer's status, 0 without one, its sums, null without, and what it
@@ -317,6 +325,8 @@
       this.sender = sender;
       /** @type {Subject<FieldsShown | null>} */
       this.shown = emptySubject();
+      /** @type {Subject<Called | null>} */
+      this.called = emptySubject();
       /** @type {ReturnType<typeof setTimeout> | null} */
       this.ownTimer = null;
       this.asks = 0;
@@ -355,6 +365,7 @@
       this.endOwnTimer();
       this.forget();
       this.shown.set(null);
+      this.called.set(null);
     }
 
     /**
@@ -425,11 +436,12 @@
       if (id !== this.id || s.flight !== this.flight) {
         this.start(id, s.flight);
       }
-      if (!d || this.unknown) {
-        return;
-      }
       this.d = d;
       this.live = live;
+      if (!d || this.unknown) {
+        this.tell();
+        return;
+      }
       // The sender's are the newest route's, which is the next one's once
       // the pilot saved that in flight.
       if (s.facs.id === id && s.facs.result) {
@@ -797,14 +809,61 @@
 
     /**
      * Which fields count now, by their places, see FieldsShown: none of
-     * answers too old for it, see FIELDS_LOST. On a diversion the alternate
-     * comes first, and the destination only while that is near as well.
+     * answers too old for it, see FIELDS_LOST, those of near, else the start
+     * from off blocks to the takeoff.
      */
     now() {
       const { offBlocks, takeoff, landing } = this.flightTimes();
       if (this.lost >= FIELDS_LOST) {
         return [];
       }
+      const near = this.near();
+      const flew = takeoff !== null || landing !== null;
+      return near.length === 0 && offBlocks !== null && !flew && onGround()
+        ? [0]
+        : near;
+    }
+
+    /**
+     * Whose frequencies the pilot needs, see Called, d the route's details:
+     * the start's from the engine start to the takeoff, near it, not by SIM
+     * ON GROUND alone, see flightTimes, then of those of near the first, also
+     * once down there, until the turnaround, see Landed: the block times' on
+     * blocks is also a stop clear of the runway, as to call the Ground.
+     * @param {RouteDetails} d
+     * @returns {Called | null}
+     */
+    calling(d) {
+      const { takeoff, landing } = this.flightTimes();
+      const [, , alternate] = this.places;
+      const near = this.near().find((i) => i !== 2 || alternate);
+      if (near === 2 && alternate) {
+        const info = facilityInfo(alternate.fac, false, !!d.route.vfr);
+        return { of: "alternate", name: alternate.name, info };
+      }
+      if (near) {
+        return { of: "end", name: "", info: "" };
+      }
+      const flew = takeoff !== null || landing !== null;
+      const was = this.called.get();
+      const start = !!was && was.of === "start";
+      if (!flew && !onGround()) {
+        return start ? was : null;
+      }
+      if (!flew && this.live && nearStart(d.route)) {
+        return { of: "start", name: "", info: "" };
+      }
+      const { ground } = this.sender.tracker.blocks;
+      return !start && onGround() && ground && !ground.turned ? was : null;
+    }
+
+    /**
+     * The fields the aircraft arrives at, by their places: the destination
+     * and the alternate, on a diversion that first, and the destination only
+     * while it is near as well; none elsewhere.
+     */
+    near() {
+      const { takeoff, landing } = this.flightTimes();
       const { d, live } = this;
       const flew = takeoff !== null || landing !== null;
       const { airStart } = this.sender.tracker.blocks;
@@ -816,10 +875,7 @@
       if (to && to.nm <= ARRIVAL_PRESET_NM && !onGround()) {
         return near ? [2, 1] : [2];
       }
-      if (near) {
-        return [1, 2];
-      }
-      return offBlocks !== null && !flew && onGround() ? [0] : [];
+      return near ? [1, 2] : [];
     }
 
     /**
@@ -845,6 +901,10 @@
     /** Sets what the page shows, where it changed. */
     tell() {
       const { told, d } = this;
+      const called = d && this.calling(d);
+      if (JSON.stringify(called) !== JSON.stringify(this.called.get())) {
+        this.called.set(called);
+      }
       /** @type {FieldsShown | null} */
       let shown = null;
       if (told && d && !this.unknown) {

@@ -763,13 +763,23 @@
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
    * avionics' flight plan, see logOf, it has a line each above the points of
    * the SID, the STAR and the approach, the points' marks, and both totals.
+   * called is the point open by itself, see calledPoint, null for none; the
+   * alternate, on the way to it, has a row of its own below the others.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
    * @param {Tuned | null} [tuned]
    * @param {boolean | null} [unfolded]
+   * @param {CalledPoint | null} [called]
    */
-  function routeHtml(d, live, open = null, tuned = null, unfolded = null) {
+  function routeHtml(
+    d,
+    live,
+    open = null,
+    tuned = null,
+    unfolded = null,
+    called = null,
+  ) {
     const r = d.route;
     const flying = logsLive(live, r);
     const unit = shownUnit(r);
@@ -801,10 +811,14 @@
         planned,
       );
     };
-    const passedAt = (i) => (flying ? live.passed[i] : null);
+    // The alternate's is none.
+    const passedAt = (i) =>
+      flying && i <= legs.length ? live.passed[i] : null;
     // The destination is of the last leg, which stays the one flown.
     const isBehind = (i) =>
       flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
+    const isOpen = (i) =>
+      i === open || (called !== null && called.open && i === called.at);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
         return "";
@@ -826,11 +840,13 @@
         '">' +
         cells +
         "</tr>" +
-        (i === open
+        (isOpen(i)
           ? '<tr class="sdc-more' +
             (cls ? " " + cls : "") +
             '"><td colspan="6">' +
-            pointMoreHtml(d, i, tuned) +
+            (called && i > legs.length
+              ? infoHtml([], called.info, tuned)
+              : pointMoreHtml(d, i, tuned)) +
             "</td></tr>"
           : "")
       );
@@ -903,6 +919,12 @@
           ),
       );
     });
+    if (called && called.at > legs.length) {
+      rows += row(
+        called.at,
+        pointCell(called.name, "Alternate", "") + "<td></td>".repeat(5),
+      );
+    }
 
     // Two lines to a heading, as to a cell, each naming the value on its
     // line in the cells below, its unit in parentheses, each line on one,
@@ -1081,15 +1103,19 @@
 
   /**
    * The frequency of part, one of facilityInfo's, as Tuner.tune takes it:
-   * "com 118.755" of "TWR 118.755", "nav 115.95" of a VOR's "115.95"; ""
-   * where neither COM1 nor NAV1 tunes it, e.g. an NDB's, an elevation or
-   * an ATIS on a VOR.
+   * "com 118.755" of "TWR 118.755", "atis 126.105" of "ATIS 126.105", also
+   * an AWOS or ASOS, see WEATHER_KINDS, by the kind it is shown as, "nav
+   * 115.95" of a VOR's "115.95"; "" where no radio of TAPPED_RADIOS tunes
+   * it, e.g. an NDB's, an elevation or an ATIS on a VOR.
    * @param {string} part
    */
   function tunable(part) {
-    const [, voice, vor] =
-      /^(?:[A-Z]+ (\d{3}\.\d{3})|(\d{3}\.\d{2}))$/.exec(part) || [];
-    const [kind, value] = voice ? ["com", voice] : ["nav", vor];
+    const [, name, voice, vor] =
+      /^(?:([A-Z]+) (\d{3}\.\d{3})|(\d{3}\.\d{2}))$/.exec(part) || [];
+    const heard = WEATHER_KINDS.some((k) => k === name);
+    const [kind, value] = voice
+      ? [heard ? "atis" : "com", voice]
+      : ["nav", vor];
     const r = TAPPED_RADIOS[kind];
     const mhz = Number(value);
     return mhz >= r.min && mhz < r.max ? kind + " " + value : "";
@@ -1165,37 +1191,84 @@
       parts.push(plannedText(leg.fuel, d.route));
     }
     const pos = leg ? leg.toPos : d.legs.fromPos;
-    const info = leg ? leg.toInfo : d.legs.fromInfo;
-    /** @type {{ of: string, text: string }[]} */
-    const freqs = [];
     if (pos) {
       parts.push(escapeHtml(pos));
-    } else if (info) {
-      // Its parts, e.g. "TWR 118.755 · 189 ft", see facilityInfo.
-      for (const part of info.split(" · ")) {
-        const of = tunable(part);
-        if (of) {
-          freqs.push({ of, text: escapeHtml(part) });
-        } else {
-          parts.push(escapeHtml(part));
-        }
+    }
+    return infoHtml(parts, pos ? "" : pointInfo(d, i), tuned);
+  }
+
+  /** The facilityInfo of point i of d's route, "" for none. */
+  function pointInfo(d, i) {
+    return (i > 0 ? d.legs.legs[i - 1].toInfo : d.legs.fromInfo) || "";
+  }
+
+  /**
+   * parts, as HTML, and those of info, a point's, see facilityInfo, e.g.
+   * "TWR 118.755 · 189 ft", as pointMoreHtml has them.
+   * @param {string[]} parts
+   * @param {string} info
+   * @param {Tuned | null} [tuned]
+   */
+  function infoHtml(parts, info, tuned) {
+    const said = parts.slice();
+    /** @type {{ of: string, text: string }[]} */
+    const freqs = [];
+    for (const part of info ? info.split(" · ") : []) {
+      const of = tunable(part);
+      if (of) {
+        freqs.push({ of, text: escapeHtml(part) });
+      } else {
+        said.push(escapeHtml(part));
       }
     }
-    return listHtml(parts) + freqsHtml(freqs, tuned) || "Nothing else known";
+    return listHtml(said) + freqsHtml(freqs, tuned) || "Nothing else known";
+  }
+
+  /**
+   * The point of the pilot log open by itself, see calledPoint: Called, with
+   * at, its number from the start, the alternate's one more than the last's,
+   * and open, unless the pilot closed it.
+   * @typedef {Called & { at: number, open: boolean }} CalledPoint
+   */
+
+  /**
+   * The point of d's route whose airport the pilot calls now, by called,
+   * see FieldLooks.calling, open but where the pilot closed that, shut; null
+   * for none, and for one without a frequency to tap.
+   * @param {RouteDetails} d
+   * @param {Called | null} called
+   * @param {string} shut
+   * @returns {CalledPoint | null}
+   */
+  function calledPoint(d, called, shut) {
+    if (!called) {
+      return null;
+    }
+    const { of, name } = called;
+    const last = d.legs.legs.length;
+    const at = of === "start" ? 0 : of === "end" ? last : last + 1;
+    const info = of === "alternate" ? called.info : pointInfo(d, at);
+    return info.split(" · ").some(tunable)
+      ? { of, name, info, at, open: of !== shut }
+      : null;
   }
 
   /**
    * Whether the page has the frequency of to tap, see tunable, at a point
-   * of the route of d, see pointMoreHtml, or as fis, see fisHtml, each
-   * null for none.
+   * of the route of d, see pointMoreHtml, at the alternate, called, or as
+   * fis, see fisHtml, each null for none.
    * @param {string} of
    * @param {RouteDetails | null} d
    * @param {AreaFis | null | undefined} fis
+   * @param {Called | null} [called]
    */
-  function offersFrequency(of, d, fis) {
+  function offersFrequency(of, d, fis, called) {
     const infos = d
       ? [d.legs.fromInfo].concat(d.legs.legs.map((leg) => leg.toInfo))
       : [];
+    if (called) {
+      infos.push(called.info);
+    }
     return (
       of !== "" &&
       ((!!fis && of === "com " + comText(fis.mhz)) ||

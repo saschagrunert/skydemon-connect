@@ -120,9 +120,12 @@
       // more to show. openPoint is the point of the pilot log whose
       // details a tap opened, null for none, openLeg the leg flown as it
       // did, and unfolded, whether one opened the points passed, see
-      // routeHtml. openIn is the ID of the route shown by the avionics'
-      // flight plan, see logOf, "" for SkyDemon's. openField is the field
-      // of the route whose row a tap opened, by its place, null for none.
+      // routeHtml. called is the point shown open by itself, null for none,
+      // and shut which of Called's the pilot closed, "" for none, until
+      // another is called. openIn is the ID of the route shown by the
+      // avionics' flight plan, see logOf, "" for SkyDemon's. openField is
+      // the field of the route whose row a tap opened, by its place, null
+      // for none.
       /** @type {Record<string, boolean>} */
       this.open = {
         about: false,
@@ -141,6 +144,9 @@
       this.openLeg = null;
       this.openIn = "";
       this.unfolded = false;
+      /** @type {CalledPoint | null} */
+      this.called = null;
+      this.shut = "";
       /** @type {number | null} */
       this.openField = null;
       // shownPage is the page shown, "" until first arranged, phase the
@@ -588,24 +594,7 @@
       tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
-      r.log.instance.addEventListener("click", (e) => {
-        const point = tappedNumber(e && e.target, POINT_ATTR, 0);
-        const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
-        if (point !== null) {
-          this.openPoint = this.openPoint === point ? null : point;
-          const live = sender.live.get();
-          this.openLeg = live && live.legIndex;
-        } else if (passed !== null) {
-          this.unfolded = !this.unfolded;
-          // One of them goes with its row.
-          if (this.openPoint !== null && this.openPoint < passed) {
-            this.openPoint = null;
-          }
-        } else {
-          return;
-        }
-        this.showDetails(sender.live.get());
-      });
+      r.log.instance.addEventListener("click", (e) => this.tapLog(e));
       for (const ref of ["fieldsCard", "fieldNow"]) {
         r[ref].instance.addEventListener("click", (e) => {
           const of = tappedAttribute(e && e.target, FIELD_ATTR);
@@ -694,7 +683,9 @@
         ],
         fuel,
       );
-      all([sender.live, sender.log, sender.tuned], () => this.showLive());
+      all([sender.live, sender.log, sender.tuned, sender.called], () =>
+        this.showLive(),
+      );
       all([sender.times, sender.flown], times);
       all(
         [
@@ -799,6 +790,7 @@
       if (page.flight !== this.openFor) {
         this.openFor = page.flight;
         this.openPoint = null;
+        this.shut = "";
         this.unfolded = false;
         this.openField = null;
         this.picked = "";
@@ -1734,6 +1726,39 @@
     }
 
     /**
+     * Takes the click e on the pilot log: of a point, which opens or closes
+     * its details, or of the points passed, which folds them.
+     * @param {any} e
+     */
+    tapLog(e) {
+      const point = tappedNumber(e && e.target, POINT_ATTR, 0);
+      const passed = tappedNumber(e && e.target, PASSED_ATTR, 0);
+      if (point !== null) {
+        const c = this.called;
+        const byItself = !!c && c.open && c.at === point;
+        if (c && byItself) {
+          this.shut = c.of;
+        }
+        if (this.openPoint === point) {
+          this.openPoint = null;
+        } else if (!byItself) {
+          this.openPoint = point;
+        }
+        const live = this.sender.live.get();
+        this.openLeg = live && live.legIndex;
+      } else if (passed !== null) {
+        this.unfolded = !this.unfolded;
+        // One of them goes with its row.
+        if (this.openPoint !== null && this.openPoint < passed) {
+          this.openPoint = null;
+        }
+      } else {
+        return;
+      }
+      this.showDetails(this.sender.live.get());
+    }
+
+    /**
      * Shows the pilot log of its route, see logShown and routeHtml, with
      * live, the live log: made anew only for other details, or while the
      * live log of its route is or was in it, as without that the log is
@@ -1775,7 +1800,20 @@
         this.openPoint = null;
         this.openIn = shownIn;
       }
-      const of = [d, name, this.openPoint, tuned, unfolded];
+      // Open by itself, but where the pilot closed it, until another is.
+      const now = this.sender.called.get();
+      if (now && now.of !== this.shut && !this.pressing()) {
+        this.shut = "";
+      }
+      const called = d && calledPoint(d, now, this.shut);
+      const of = [
+        d,
+        name,
+        this.openPoint,
+        tuned,
+        unfolded,
+        JSON.stringify(called),
+      ];
       if (
         !logged &&
         !this.loggedShown &&
@@ -1788,6 +1826,7 @@
         this.logHeld = true;
         return;
       }
+      this.called = called;
       this.detailsShown = of;
       this.loggedShown = logged;
       // Written only when it changed: the live log is new each second,
@@ -1795,7 +1834,7 @@
       this.html(
         "log",
         d
-          ? routeHtml(d, live, this.openPoint, tuned, unfolded)
+          ? routeHtml(d, live, this.openPoint, tuned, unfolded, called)
           : name
             ? '<div class="sdc-head sdc-plain">' + escapeHtml(name) + "</div>"
             : '<div class="sdc-plain">No route yet</div>',

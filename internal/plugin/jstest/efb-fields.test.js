@@ -604,6 +604,70 @@ test("fields: on a diversion the alternate counts within 30 NM of it, by what th
   assert.deepEqual(now(), []);
 });
 
+test("fields: the start is called from the engine start to the takeoff, near it, then the destination, or the alternate on a diversion, until the engines stop on blocks", async () => {
+  const alternate = airport("EDFZ", 49.97, 8.15, runway("07-25", 75));
+  alternate.frequencies = [{ type: 6, freqMHz: 119.355, name: "" }];
+  // Also of a SkyDemonConnect that knows no distances.
+  for (const answer of [ANSWER, 404]) {
+    const t = looking({ answer });
+    const called = async () => {
+      await t.look();
+      const c = plain(t.looks.called.get());
+      return c && c.of;
+    };
+    const live = { fob: 30, lbsPerGallon: 6, legIndex: 1, at: [null, null] };
+    assert.equal(await called(), null);
+    t.box.live = live;
+    assert.equal(await called(), "start");
+    t.values["PLANE LATITUDE"] = 51;
+    assert.equal(await called(), null);
+    t.values["PLANE LATITUDE"] = 50.7689;
+    t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1 });
+    assert.equal(await called(), "start");
+    t.values["SIM ON GROUND"] = 0;
+    assert.equal(await called(), "start", "over a bump");
+    t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+    assert.equal(await called(), null);
+    t.values["PLANE LATITUDE"] = 49.99;
+    t.values["PLANE LONGITUDE"] = 8.6;
+    assert.equal(await called(), "end");
+    const to = { nm: 20 };
+    t.box.live = Object.assign({ alternate: { fuel: 25, low: "", to } }, live);
+    // Not yet found in the sim.
+    assert.equal(await called(), "end");
+    t.looks.place(2, alternate, "EDFZ");
+    assert.equal(await called(), "alternate");
+    assert.deepEqual(plain(t.looks.called.get()), {
+      of: "alternate",
+      name: "EDFZ",
+      info: "TWR 119.355 · 297 ft",
+    });
+    t.box.live = live;
+    assert.equal(await called(), "end");
+    t.values["SIM ON GROUND"] = 1;
+    t.box.times = Object.assign({}, t.box.times, { landing: 3 });
+    const { blocks } = t.sender.tracker;
+    blocks.ground = { landing: 1, stayed: true, turned: false };
+    assert.equal(await called(), "end");
+    // The engine stopped on the way to the stand.
+    t.box.live = null;
+    assert.equal(await called(), "end");
+    // Clear of the runway, to call the Ground.
+    t.box.times = Object.assign({}, t.box.times, { onBlocks: 4 });
+    assert.equal(await called(), "end");
+    // Started again, which starts the times anew.
+    t.box.times = NO_TIMES;
+    t.box.live = live;
+    assert.equal(await called(), "end");
+    blocks.ground = { landing: 1, stayed: true, turned: true };
+    assert.equal(await called(), null);
+    blocks.ground = null;
+    assert.equal(await called(), null);
+    await t.next("r9");
+    assert.equal(t.looks.called.get(), null);
+  }
+});
+
 test("fields: off the ground for a moment without a takeoff, as the aircraft settles, changes nothing", async () => {
   const t = looking();
   await t.look();

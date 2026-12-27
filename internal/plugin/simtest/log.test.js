@@ -98,10 +98,13 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           if (when === "taxiing in") {
             await pilot.park();
             await pilot.shutDown();
-            assert.equal(page.said("log"), flown);
+            // Only the destination's frequencies close.
+            const closed = flown.replace(" | 492 ft | RADIO 122.500", "");
+            assert.notEqual(closed, flown);
+            assert.equal(page.said("log"), closed);
             pilot.startEngine();
             await pilot.stand(10);
-            assert.equal(page.said("log"), flown);
+            assert.equal(page.said("log"), closed);
           }
           if (when !== "down") {
             assert.match(page.said("statusBar"), /^EDAA-EDBB flown\. /);

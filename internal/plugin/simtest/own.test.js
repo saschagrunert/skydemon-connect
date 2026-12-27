@@ -13,13 +13,15 @@ const { EDAA, EDBB, EDCC, route } = require("./places.js");
 const CODE = "TRANSPONDER CODE:1";
 const COM1 = "COM ACTIVE FREQUENCY:1";
 const STBY = "COM STANDBY FREQUENCY:1";
+const STBY2 = "COM STANDBY FREQUENCY:2";
 const QNH = "KOHLSMAN SETTING MB:1";
 const ALTITUDE = "AUTOPILOT ALTITUDE LOCK VAR";
 const COURSE = "AUTOPILOT HEADING LOCK DIR:1";
 
-const tune = (page, of) => {
-  if (!page.said("log").includes("ATIS 123.130")) {
-    page.tapIn("log", "data-point", "0");
+/** Taps of, a frequency of the route's point, its row opened first. */
+const tune = (page, of, point = "0") => {
+  if (!page.said("log").includes(of.split(" ")[1])) {
+    page.tapIn("log", "data-point", point);
   }
   page.tapIn("log", "data-tune", of);
 };
@@ -48,9 +50,15 @@ for (const avionics of ["G1000", null]) {
         await pilot.prepare();
         assert.equal(cockpit.read(CODE), 7000);
         pilot.set({ [CODE]: 4512 });
-        tune(page, "com 123.130");
+        tune(page, "atis 123.130");
+        tune(page, "com 122.500", "2");
         await pilot.stand(3);
-        const own = { [CODE]: 4512, [STBY]: 123.13, [COM1]: 121.9 };
+        const own = {
+          [CODE]: 4512,
+          [STBY]: 122.5,
+          [STBY2]: 123.13,
+          [COM1]: 121.9,
+        };
         skyDemon.save(route(EDAA, EDCC, { levelFt: 5000 }));
         await holds(pilot, cockpit, 90, own);
         assert.equal(cockpit.read(COURSE), 348);
@@ -96,20 +104,29 @@ for (const avionics of ["G1000", null]) {
         skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
         await pilot.prepare();
         pilot.set({ [CODE]: 1200, [ALTITUDE]: 500 });
-        tune(page, "com 123.130");
+        tune(page, "atis 123.130");
+        tune(page, "com 122.500", "2");
         await pilot.stand(3);
+        assert.equal(cockpit.read(STBY), 122.5);
+        assert.equal(cockpit.read(STBY2), 123.13);
         pilot.tapSetUp();
         await pilot.stand(20);
         assert.equal(cockpit.read(STBY), 118.3);
+        assert.equal(cockpit.read(STBY2), 121.5);
         assert.equal(cockpit.read(CODE), 1200);
         assert.match(
           page.said("setupNot"),
           /transponder \(it is set only once, before the first takeoff\)/,
         );
-        // One tapped since stays through its reads again.
-        tune(page, "com 123.130");
+        // Those tapped since stay through its reads again.
+        tune(page, "com 122.500", "2");
+        tune(page, "atis 123.130");
         await pilot.stand(3);
-        await holds(pilot, cockpit, 90, { [STBY]: 123.13, [CODE]: 1200 });
+        await holds(pilot, cockpit, 90, {
+          [STBY]: 122.5,
+          [STBY2]: 123.13,
+          [CODE]: 1200,
+        });
       }),
   );
 
@@ -124,22 +141,21 @@ for (const avionics of ["G1000", null]) {
             const page = efb.open();
             skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
             await pilot.prepare();
-            tune(page, "com 123.130");
+            tune(page, "com 122.500", "2");
             await pilot.stand(3);
-            pilot.set({ [COM1]: 123.13, [STBY]: 121.9 });
-            await holds(pilot, cockpit, 60, { [COM1]: 123.13 });
+            pilot.set({ [COM1]: 122.5, [STBY]: 121.9 });
+            await holds(pilot, cockpit, 60, { [COM1]: 122.5 });
             pilot.tapSetUp();
             await pilot.stand(8);
             assert.equal(cockpit.read(COM1), 121.9);
             // As a GTN that still starts does.
-            pilot.set({ [COM1]: 123.13 });
+            pilot.set({ [COM1]: 122.5 });
             if (another) {
-              page.tapIn("log", "data-point", "2");
-              page.tapIn("log", "data-tune", "com 122.500");
+              tune(page, "com 121.900");
             }
             await pilot.stand(90);
             assert.equal(cockpit.read(COM1), 121.9);
-            assert.equal(cockpit.read(STBY), another ? 122.5 : 118.3);
+            assert.equal(cockpit.read(STBY), another ? 121.9 : 118.3);
           },
         );
       }
