@@ -259,6 +259,92 @@
   }
 
   /**
+   * The approach loaded, as approachText and finalOf take it, null for none,
+   * or one whose airport isn't known yet: in fpl, airport's, its ICAO icao,
+   * flown by station, see stationOf; of the avionics' own visual one only
+   * its runway, visual, "" of the others.
+   * @typedef {{ fpl: FlightPlan, visual: string, icao: string, airport: any, approach: any, station: string[] | null }} ApproachOn
+   */
+
+  /**
+   * @param {Fms} fms
+   * @param {{ facilityOf(fms: Fms, icao: string): any }} plan
+   * @returns {ApproachOn | null}
+   */
+  function approachOn(fms, plan) {
+    const fpl = fms.hasPrimaryFlightPlan() ? fms.getPrimaryFlightPlan() : null;
+    const loaded = fpl && loadedApproach(fpl);
+    const visual = fpl && !loaded ? visualRunway(fpl) : "";
+    const none = { airport: null, approach: null, station: null };
+    if (fpl && visual) {
+      const icao = airportIcaoOf(fpl, "destination");
+      return Object.assign({ fpl, visual, icao }, none);
+    }
+    if (!fpl || !loaded || !loaded.icao) {
+      return null;
+    }
+    const facilityOf = (icao) => plan.facilityOf(fms, icao);
+    const airport = facilityOf(loaded.icao);
+    const approach = airport && (airport.approaches || [])[loaded.index];
+    const station = approach && stationOf(approach, airport, facilityOf);
+    return approach
+      ? { fpl, visual: "", icao: loaded.icao, airport, approach, station }
+      : null;
+  }
+
+  /**
+   * The final of the approach on, called name, for the heading bug, see
+   * HeadingBug.atFinal: from its final approach fix, the last one, as a
+   * Direct-To to it flies to a copy, to the end of its last leg before the
+   * missed approach. Its course is the station's, of a back course the way
+   * flown, not its front course, else that of the leg after the fix, as the
+   * avionics worked it out: null without either, nor without such legs, e.g.
+   * of one without a fix, or while they aren't worked out. UNCONFIRMED: that
+   * the avionics' own visual approach has them, which the framework builds
+   * so.
+   * @param {Fms} fms
+   * @param {ApproachOn} on
+   * @param {string} name
+   * @returns {ApproachFinal | null}
+   */
+  function finalOf(fms, { fpl, visual, icao, station }, name) {
+    for (const { segmentType, legs } of fpl.segments()) {
+      if (segmentType !== sdk.FlightPlanSegmentType.Approach) {
+        continue;
+      }
+      const flown = legs.filter((d) => !(d.flags & MISSED));
+      const fix = flown
+        .map((d) => !!(d.leg.fixTypeFlags & FINAL_FIX))
+        .lastIndexOf(true);
+      const [from, on, last] = [fix, fix + 1, flown.length - 1].map(
+        (i) => /** @type {any} */ ((flown[i] && flown[i].calculated) || {}),
+      );
+      const at = { lat: from.endLat, lon: from.endLon };
+      const end = { lat: last.endLat, lon: last.endLon };
+      const [kind, , , said] = station || ["", "", "", ""];
+      const back = kind === "BC" ? 180 : 0;
+      const magnetic = said
+        ? heading360(Number(said) + back)
+        : back
+          ? NaN
+          : Number(on.initialDtk);
+      const lengthM = distanceM(at.lat, at.lon, end.lat, end.lon);
+      return fix >= 0 && lengthM > 0 && Number.isFinite(magnetic)
+        ? {
+            key: [icao, name, at.lat.toFixed(4), at.lon.toFixed(4)].join(" "),
+            name: visual ? "visual " + visual : name,
+            at,
+            course: initialCourse(at, end),
+            lengthM,
+            magnetic: Math.round(magnetic) % 360 || 360,
+            missed: approachPhase(fms, fpl) === "m",
+          }
+        : null;
+    }
+    return null;
+  }
+
+  /**
    * What the EFB app's card shows of the approach loaded, see approachOf
    * there, as text, "" for none, one whose airport isn't known yet or too long
    * a text, e.g.
@@ -267,34 +353,32 @@
    *
    * What the CDI is to be on for it, n a NAV radio, g GPS, x for not known or
    * by GPS whatever it is, as the G3X Touch flies all, and approachPhase's; its
-   * final approach fix, else, with x, its airport; stationOf's; missedParts';
-   * its airport, its runway, "" for a circling one, and its name. Of the
-   * avionics' own visual approach, which has no card, only its airport and its
-   * runway, after a v. It needs no route of SkyDemon's.
+   * final approach fix, else, with x, its airport; stationOf's, or without its
+   * course the final's; missedParts'; its airport, its runway, "" for a
+   * circling one, and its name. Of the avionics' own visual approach, which
+   * has no card, only its airport and its runway, after a v. It needs no route
+   * of SkyDemon's.
    * @param {Fms} fms
-   * @param {{ ownFirst: boolean, facilityOf(fms: Fms, icao: string): any, positionOf(fms: Fms, p: any): { lat: number, lon: number } | null, nameOf(approach: any): string }} plan
+   * @param {ApproachOn | null} loaded
+   * @param {ApproachFinal | null} final
+   * @param {{ ownFirst: boolean, positionOf(fms: Fms, p: any): { lat: number, lon: number } | null, nameOf(approach: any): string }} plan
    */
-  function approachText(fms, plan) {
-    const fpl = fms.hasPrimaryFlightPlan() ? fms.getPrimaryFlightPlan() : null;
-    const loaded = fpl && loadedApproach(fpl);
-    const facilityOf = (icao) => plan.facilityOf(fms, icao);
-    const visual = fpl && !loaded ? visualRunway(fpl) : "";
-    if (fpl && visual) {
-      const to = identText(airportIcaoOf(fpl, "destination"));
-      return "va_0.0_0.0" + "_".repeat(9) + to + "_" + visual + "_";
-    }
-    if (!fpl || !loaded || !loaded.icao) {
+  function approachText(fms, loaded, final, plan) {
+    if (!loaded) {
       return "";
     }
-    const airport = facilityOf(loaded.icao);
-    const approach = airport && (airport.approaches || [])[loaded.index];
-    if (!approach) {
-      return "";
+    const { fpl, visual, icao, airport, approach, station } = loaded;
+    if (visual) {
+      return (
+        "va_0.0_0.0" + "_".repeat(9) + identText(icao) + "_" + visual + "_"
+      );
     }
     const fix = approach.finalLegs.find((leg) => leg.fixTypeFlags & FINAL_FIX);
     const at =
       fix && plan.positionOf(fms, { at: { leg: fix }, icao: fixIcaoOf(fix) });
-    const station = stationOf(approach, airport, facilityOf);
+    const [kind, mhz, ident, course, path] = station || ["", "", "", "", ""];
+    // Of a back course the text has the front one, which finalOf turned.
+    const flown = final && kind !== "BC" ? courseText(final.magnetic) : "";
     const needs =
       !at || plan.ownFirst
         ? "x"
@@ -310,9 +394,9 @@
       lon.toFixed(4),
     ]
       .concat(
-        station || ["", "", "", "", ""],
+        [kind, mhz, ident, course || flown, path],
         missedParts(approach.missedLegs || []),
-        identText(loaded.icao),
+        identText(icao),
         // Without a name of it, it is a circling one to the avionics too.
         approach.runway === ""
           ? ""

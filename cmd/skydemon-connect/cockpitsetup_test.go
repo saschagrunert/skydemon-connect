@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -247,28 +248,42 @@ func TestCockpitLoadsKeptApart(t *testing.T) {
 	}
 }
 
-// The next frequency on standby is kept alike, apart from both.
-func TestCockpitNextKeptApart(t *testing.T) {
+// The next frequency on standby, and the heading bug at takeoff and on
+// final, are kept alike, each apart from the rest.
+func TestCockpitNextAndBugKeptApart(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	l, out := testutil.Logger()
+	for _, test := range []struct {
+		name, file, what string
+		of               func(string, *log.Logger) *cockpitSetup
+		rest             func(string, *log.Logger) *cockpitSetup
+	}{
+		{"next", cockpitNextFile, "the next frequency on standby", newCockpitNext, newCockpitBug},
+		{"bug", cockpitBugFile, "the heading bug at takeoff and on final", newCockpitBug, newCockpitNext},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 
-	next := newCockpitNext(dir, l)
-	if !next.On() {
-		t.Error("not on by default")
-	}
+			dir := t.TempDir()
+			l, out := testutil.Logger()
 
-	changed, err := next.SetOn(false)
-	if err != nil || !changed || newCockpitNext(dir, l).On() ||
-		!newCockpitSetup(dir, l).On() || !newCockpitLoads(dir, l).On() {
-		t.Errorf("turned off: changed %v, %v", changed, err)
-	}
+			c := test.of(dir, l)
+			if !c.On() {
+				t.Error("not on by default")
+			}
 
-	b, err := os.ReadFile(filepath.Join(dir, cockpitNextFile))
-	if err != nil || string(b) != "off\n" ||
-		!strings.Contains(out.String(), "saved the next frequency on standby off") {
-		t.Errorf("file %q, %v, logged %q", b, err, out.String())
+			changed, err := c.SetOn(false)
+			if err != nil || !changed || test.of(dir, l).On() || !test.rest(dir, l).On() ||
+				!newCockpitSetup(dir, l).On() || !newCockpitLoads(dir, l).On() {
+				t.Errorf("turned off: changed %v, %v", changed, err)
+			}
+
+			b, err := os.ReadFile(filepath.Join(dir, test.file))
+			if err != nil || string(b) != "off\n" ||
+				!strings.Contains(out.String(), "saved "+test.what+" off") {
+				t.Errorf("file %q, %v, logged %q", b, err, out.String())
+			}
+		})
 	}
 }
 

@@ -89,6 +89,11 @@
       "Next frequency on standby",
       "On COM1, e.g. the Tower while you talk to Ground",
     ],
+    [
+      "bugSwitch",
+      "Heading bug at takeoff and on final",
+      "To the runway's heading, then to the approach's course",
+    ],
   ]);
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
@@ -477,6 +482,7 @@
         div("setupSwitch", "sdc-switch"),
         div("loadsSwitch", "sdc-switch"),
         div("nextSwitch", "sdc-switch"),
+        div("bugSwitch", "sdc-switch"),
         div(
           "createPart",
           "sdc-blocks sdc-rule",
@@ -644,6 +650,7 @@
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
       tap("nextSwitch", () => sender.toggleNext());
+      tap("bugSwitch", () => sender.toggleBug());
       r.log.instance.addEventListener("click", (e) => this.tapLog(e));
       for (const ref of ["fieldsCard", "fieldNow"]) {
         r[ref].instance.addEventListener("click", (e) => {
@@ -715,6 +722,7 @@
           sender.canSetUp,
           sender.steps,
           sender.loadStatus,
+          sender.bugSaid,
         ],
         setup,
       );
@@ -771,6 +779,8 @@
           sender.loadsSwitch.status,
           sender.nextSwitch.on,
           sender.nextSwitch.status,
+          sender.bugSwitch.on,
+          sender.bugSwitch.status,
           sender.createStatus,
           sender.created,
           sender.connectVersion,
@@ -1542,8 +1552,10 @@
       const done = !setup.waiting;
       // Not where the fuel and payload alone are yet to load.
       const next = steps && !steps.loads ? steps : null;
+      // The heading bug at takeoff or on final, in the place of its lines.
+      const bug = next ? "" : s.bugSaid.get();
       const cells = setupCells(
-        done && !next ? setup.lines : [],
+        withBug(done && !next ? setup.lines : [], bug),
         s.setUpLoads,
         next ? [] : setup.earlier,
       );
@@ -1643,7 +1655,7 @@
       const all = (
         next && !next.back && setup.summary ? [setup.summary] : []
       ).concat(
-        lines,
+        done ? withBug(lines, bug) : lines,
         setup.earlier.length > 0 ? ["Set before:"] : [],
         setup.earlier,
       );
@@ -1863,10 +1875,11 @@
 
     /**
      * Below a tap, as they are for once: the cockpit set-up's switches, that
-     * of its fuel and payload and that of the next frequency, Create SkyDemon
-     * aircraft with what it said, but not while SkyDemon routes are off, see
-     * showPlan, and SkyDemonConnect's version, once an answer told it. What a
-     * switch said, and which are off, is seen without the tap.
+     * of its fuel and payload, that of the next frequency and that of the
+     * heading bug, Create SkyDemon aircraft with what it said, but not while
+     * SkyDemon routes are off, see showPlan, and SkyDemonConnect's version,
+     * once an answer told it. What a switch said, and which are off, is seen
+     * without the tap.
      */
     showTools() {
       const s = this.sender;
@@ -1895,7 +1908,8 @@
         escapeHtml(
           s.setupSwitch.status.get() ||
             s.loadsSwitch.status.get() ||
-            s.nextSwitch.status.get(),
+            s.nextSwitch.status.get() ||
+            s.bugSwitch.status.get(),
         ),
       );
       const created = s.createStatus.get();

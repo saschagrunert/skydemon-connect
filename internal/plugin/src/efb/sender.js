@@ -182,9 +182,7 @@
       // runs, as notifications.
       this.notices = new PcNotices((...said) => this.notify(...said));
       // live and times: the tracker's, live null when there is nothing.
-      this.tracker = new Tracker((name, unit) =>
-        SimVar.GetSimVarValue(name, unit),
-      );
+      this.tracker = new Tracker(readSim);
       /** @type {Subject<Live | null>} */
       this.live = emptySubject();
       // log is the pilot log by the avionics' flight plan, null while that
@@ -329,6 +327,12 @@
       this.setupSwitch = cockpitSwitch(this, "setup");
       this.loadsSwitch = cockpitSwitch(this, "loads");
       this.nextSwitch = cockpitSwitch(this, "next");
+      this.bugSwitch = cockpitSwitch(this, "bug");
+      // bugSaid is what the heading bug was last set to at takeoff or on
+      // final in this flight, the app's own or a route plugin's, "" for
+      // none, or once a set-up set it since: see sayHeadingBug.
+      /** @type {Subject<string>} */
+      this.bugSaid = sdk.Subject.create("");
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing, see
       // begins, and taxiStatus says what differed, see checkTaxi; taxiOf:
@@ -672,6 +676,7 @@
           );
           this.setup.lookPower(this.tracker.blocks);
           this.setup.next.look();
+          this.sayHeadingBug();
           // Taken off after a long stand on blocks with the engines
           // running: the next flight, whose route is decided anew.
           if (this.tracker.heldRestarts !== this.heldSeen) {
@@ -1255,10 +1260,12 @@
           ? this.facs.result.facs
           : [];
       // As setUp hands them to the set-up.
+      const departure = (route.points[0].aerodrome && facs[0]) || null;
       return {
         route,
-        departure: (route.points[0].aerodrome && facs[0]) || null,
+        departure,
         fixes: facs.slice(1),
+        runway: this.setup.bug.linedUpAt(departure),
       };
     }
 

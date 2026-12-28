@@ -1557,7 +1557,8 @@ func TestSimBriefUnitsWired(t *testing.T) {
 	links := testLinks(t, nil)
 	// The app's folder, as the app has it.
 	links.server = newServerLink(links.server.airports, dir, l)
-	links.server.setup, links.server.setupLoads, links.server.setupNext = offSetup{}, offSetup{}, offSetup{}
+	links.server.setup, links.server.setupLoads = offSetup{}, offSetup{}
+	links.server.setupNext, links.server.setupBug = offSetup{}, offSetup{}
 	// No Documents folder for the notices either.
 	links.notices = notice.New(&notice.Config{Running: notRunning, Log: l})
 	c := &config{routes: t.TempDir()}

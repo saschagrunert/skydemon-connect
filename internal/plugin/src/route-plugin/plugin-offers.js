@@ -309,10 +309,11 @@
      * see dropSetup.
      * @param {ReturnType<typeof routeOf>} answer
      */
-    followSetup({ route, reason, setup, loads, next }) {
+    followSetup({ route, reason, setup, loads, next, bug }) {
       this.setup.on = setup;
       this.setup.loadsOn = loads;
       this.setup.next.on = next;
+      this.setup.bug.on = bug && noneKind(reason) !== "off";
       this.setup.refreshWaiting(route);
       if (!route || route.id === this.lastId) {
         this.setup.keep(route, reason);
@@ -669,16 +670,18 @@
      * and says so, by route, the newest, where it counts, else without one:
      * not while the answer, by its reason, tells of none yet, nor with
      * SkyDemon routes off, see noneKind. As presetArrival, never both this
-     * plugin and the EFB app. Not waited for.
+     * plugin and the EFB app: so is the heading bug at takeoff's, see
+     * HeadingBug.mine. Not waited for.
      * @param {ServerRoute | null} route
      * @param {string} reason
      * @param {number} flight
      */
     setNextCall(route, reason, flight) {
-      if (
-        this.leavesSetup(route, flight) ||
-        (!route && noneKind(reason) !== "none")
-      ) {
+      const mine =
+        !this.leavesSetup(route, flight) &&
+        (!!route || noneKind(reason) === "none");
+      this.setup.bug.mine = mine;
+      if (!mine) {
         return;
       }
       this.sayNextCall(
@@ -981,12 +984,13 @@
      * CockpitSetup.pending, else what it does, e.g. that it waits for
      * the avionics' power, or why it didn't set up, which SkyDemonConnect
      * logs and hands on to the EFB app's page while the plugin asks, and
-     * the departure's frequencies in the sim, see CockpitSetup.freqs, and
-     * notes, what it logged of how it set the cockpit, see setupNote, for
-     * the log. plan is what the avionics fly where that is no longer the
-     * route as loaded, and procedures the SID, the STAR and the limits in
-     * it, for the EFB app's pilot log and its page Plan, and the approach
-     * loaded, for its page Flight, see AvionicsPlan.
+     * the departure's frequencies in the sim, see CockpitSetup.freqs, the
+     * heading bug at takeoff or on final, see HeadingBug, and notes, what
+     * it logged of how it set the cockpit, see setupNote, for the log. plan
+     * is what the avionics fly where that is no longer the route as loaded,
+     * and procedures the SID, the STAR and the limits in it, for the EFB
+     * app's pilot log and its page Plan, and the approach loaded, for its
+     * page Flight, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
@@ -1015,6 +1019,9 @@
         (loads ? "&setupPlan=" + loads : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
+        (this.setup.bug.line
+          ? "&bugSet=" + queryValue(this.setup.bug.line)
+          : "") +
         (plan ? "&plan=" + queryValue(plan) : "") +
         (procedures ? "&procedures=" + queryValue(procedures) : "") +
         notesQuery(notes || [])

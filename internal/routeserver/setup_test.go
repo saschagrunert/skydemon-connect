@@ -232,8 +232,8 @@ func TestSetupLoadsSwitched(t *testing.T) {
 		}
 	}
 
-	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true`,
-		`"cockpitSetup":true,"cockpitLoads":false,"cockpitNext":true`
+	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true,"cockpitBug":true`,
+		`"cockpitSetup":true,"cockpitLoads":false,"cockpitNext":true,"cockpitBug":true`
 
 	tells(s, http.StatusNotFound, loaded)
 
@@ -270,7 +270,7 @@ func TestSetupNextSwitched(t *testing.T) {
 	setup, next := &setupSwitch{on: true}, &setupSwitch{on: true}
 	s, out := aircraftServerOf(t, &routeserver.Config{Setup: setup, SetupNext: next})
 
-	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":false`
+	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":false,"cockpitBug":true`
 
 	got := postSwitch(t, s, routeserver.SetupNextParam+"=0", file())
 	if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+off+"}" ||
@@ -292,6 +292,66 @@ func TestSetupNextSwitched(t *testing.T) {
 	got = postSwitch(t, without, routeserver.SetupNextParam+"=0", file())
 	if got.code != http.StatusBadRequest || setup.saves != 0 {
 		t.Errorf("without one: %d %s", got.code, got.body)
+	}
+}
+
+// The heading bug at takeoff and on final has one alike, turned with
+// SetupBugParam.
+func TestSetupBugSwitched(t *testing.T) {
+	t.Parallel()
+
+	setup, bug := &setupSwitch{on: true}, &setupSwitch{on: true}
+	s, out := aircraftServerOf(t, &routeserver.Config{Setup: setup, SetupBug: bug})
+
+	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true,"cockpitBug":false`
+
+	got := postSwitch(t, s, routeserver.SetupBugParam+"=0", file())
+	if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+off+"}" ||
+		bug.saves != 1 || setup.saves != 0 {
+		t.Errorf("turned off: %d %s", got.code, got.body)
+	}
+
+	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+	if !strings.Contains(rec.Body.String(), off) {
+		t.Errorf("%s, want %s", rec.Body, off)
+	}
+
+	if !strings.Contains(out.String(),
+		"the EFB turned the heading bug at takeoff and on final off") {
+		t.Errorf("logged:\n%s", out)
+	}
+}
+
+// The EFB app gets what the route plugin set the heading bug to, as one line
+// of MaxBugSet bytes at most, and nothing once the plugin tells of none.
+func TestBugSetForEFB(t *testing.T) {
+	t.Parallel()
+
+	s, _ := setupServer(t, &setupSwitch{on: true}, false)
+	avionics := "/route?plugin=" + plugin
+	told := func(bug string) string {
+		t.Helper()
+		get(t, s, routeserver.Addr, avionics+bug, coui)
+
+		return decode(t, get(t, s, routeserver.Addr, efbAsks(""), coui)).CockpitBugDone
+	}
+	asks := func(line string) string {
+		return "&" + routeserver.BugSetParam + "=" + url.QueryEscape(line)
+	}
+
+	const line = "Heading bug 247°, runway 25"
+
+	if got := told(asks(line + "\x07")); got != line {
+		t.Errorf("to the EFB: %q", got)
+	}
+
+	long := strings.Repeat("x", 2*routeserver.MaxBugSet)
+	if got := told(asks(long)); len(got) != routeserver.MaxBugSet {
+		t.Errorf("a long one: %d bytes", len(got))
+	}
+
+	if got := told(""); got != "" {
+		t.Errorf("without one: %q", got)
 	}
 }
 

@@ -1347,13 +1347,14 @@
         app.sender.refreshPage();
       },
     },
-    // The same in the air, opened with a tap, with all the set-up did, and
-    // its switches.
+    // The same in the air, opened with a tap, the heading bug set to the
+    // runway since, with all the set-up did, and its switches.
     "cockpit-expanded": {
       widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
         await flying(app);
+        app.sender.bugSaid.set("Heading bug 110°, runway 11");
         app.view.pick("cockpit");
         app.view.toggle("setup");
         app.view.toggle("tools");

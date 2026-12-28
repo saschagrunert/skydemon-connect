@@ -1270,6 +1270,51 @@
     }
 
     /**
+     * Looks for the app's own heading bug at takeoff, see HeadingBug.look, and
+     * tells what it came to, if anything, in the flight it was for: as an EFB
+     * notification, a warning where the aircraft didn't take it, and, until a
+     * set-up sets it anew, with what the set-up did, see bugSaid.
+     */
+    sayHeadingBug() {
+      const { bug } = this.setup;
+      const flight = this.flight;
+      const trying = bug.look();
+      // One a set-up set since is that one's to tell.
+      if (!this.avionics) {
+        this.bugSaid.set(bug.line);
+      }
+      return (
+        trying &&
+        trying.then((told) => {
+          if (told && this.flight === flight) {
+            this.bugSaid.set(bug.line);
+            this.notify(told.line, told.ok ? "info" : "warning");
+          }
+        })
+      );
+    }
+
+    /**
+     * Tells alike what a route plugin did of it, line, "" for nothing, as
+     * SkyDemonConnect hands it on, of the avionics named avionics: notified
+     * once as it changes.
+     * @param {string} line
+     * @param {string} avionics
+     */
+    notifyHeadingBug(line, avionics) {
+      if (line === this.bugSaid.get()) {
+        return;
+      }
+      this.bugSaid.set(line);
+      if (line) {
+        this.notify(
+          "The " + avionics + ": " + line,
+          NOT_TAKEN.test(line) ? "warning" : "info",
+        );
+      }
+    }
+
+    /**
      * Tells, as an EFB notification, the line of the arrival presets in
      * text, what a route plugin's set-up did or does as SkyDemonConnect
      * hands it on, see CockpitSetup.arrive, of the avionics named
@@ -1401,6 +1446,11 @@
     /** Turns the next frequency on COM1's standby on or off alike. */
     toggleNext() {
       return this.nextSwitch.toggle();
+    }
+
+    /** Turns the heading bug at takeoff and on final on or off alike. */
+    toggleBug() {
+      return this.bugSwitch.toggle();
     }
 
     /**

@@ -32,6 +32,7 @@
   ]);
   // The cockpit set-up's switches.
   const WINDOW_SWITCHES = /** @type {const} */ ([
+    "bugSwitch",
     "loadsSwitch",
     "nextSwitch",
     "setupSwitch",
@@ -135,6 +136,10 @@
         tap: (s) => s.setUpNow(),
         seen: (s) => [s.canSetUp.get(), s.avionics, s.loadsSwitch.on.get()],
       },
+    ],
+    [
+      "toggleBug",
+      { tap: (s) => s.toggleBug(), seen: (s) => s.bugSwitch.on.get() },
     ],
     [
       "toggleLoads",

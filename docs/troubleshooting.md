@@ -317,6 +317,14 @@ With the EFB app's words in brackets, where they differ.
   set, turn off **Next frequency on standby** below the last line of the
   EFB app's page **Cockpit**. [Why](rules.md#the-next-call)
 
+- `Heading bug 247°, runway 25`, `Heading bug 259°, final of ILS 26`, or
+  `Heading bug 247° not taken by this aircraft`
+
+  Set as you lined up or were established on final, for **HDG** to fly on
+  straight ahead; turn one not taken yourself. To have none set, turn off
+  **Heading bug at takeoff and on final** below the last line of the EFB
+  app's page **Cockpit**. [Why](rules.md#the-heading-bug)
+
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
 
   Do so, the tick in its **Settings…**. If you can't find the exe, see

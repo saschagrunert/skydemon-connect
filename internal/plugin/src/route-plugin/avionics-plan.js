@@ -27,9 +27,8 @@
   // A fix a chart shows, as SimBrief's plans have them, see charted in
   // ofp.go: not a runway's, nor one made up of a radial and a distance.
   const CHARTED = /^([A-Z]{1,5}|[A-Z]{2}\d{3})$/;
-  // A runway's name, and the letters of the sim's RunwayDesignator.
+  // A runway's name.
   const RUNWAY_NAME = /^0?([1-9]|[12]\d|3[0-6])([LRCWAB]?)$/;
-  const RUNWAY_LETTERS = ["", "L", "R", "C", "W", "A", "B"];
   // A point whose position isn't known in this many reads in a row: the
   // pilot log is SkyDemon's until it is.
   const NOWHERE_READS = 5;
@@ -620,8 +619,11 @@
       // before that leaves unread.
       this.told = "";
       this.procedures = "";
-      // approach is approachText's, also without a route of ours loaded.
+      // approach is approachText's, final finalOf's, also without a route of
+      // ours loaded.
       this.approach = "";
+      /** @type {ApproachFinal | null} */
+      this.final = null;
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -669,10 +671,14 @@
       return this.told;
     }
 
-    /** approachText's, "" should it not be read. */
+    /** approachText's, "" should it not be read, and final. */
     approachNow(fms) {
+      this.final = null;
       try {
-        return approachText(fms, this);
+        const on = approachOn(fms, this);
+        const name = on && on.approach ? this.nameOf(on.approach).trim() : "";
+        this.final = on && finalOf(fms, on, name);
+        return approachText(fms, on, this.final, this);
       } catch (e) {
         this.fails(e);
         return "";

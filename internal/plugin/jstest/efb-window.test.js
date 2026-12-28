@@ -389,6 +389,10 @@ const TAPS = {
       },
     ],
   },
+  toggleBug: {
+    clicks: [["bugSwitch"]],
+    changes: [(s) => s.bugSwitch.on.set(false)],
+  },
   toggleLoads: {
     clicks: [["loadsSwitch"]],
     changes: [(s) => s.loadsSwitch.on.set(false)],

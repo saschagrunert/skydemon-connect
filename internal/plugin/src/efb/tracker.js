@@ -1835,12 +1835,6 @@
     return Math.max(0, Math.min(1, share));
   }
 
-  /** The difference of two directions in degrees, 0 to 180. */
-  function degreesApart(a, b) {
-    const d = Math.abs((((a - b) % 360) + 360) % 360);
-    return d > 180 ? 360 - d : d;
-  }
-
   /**
    * The leg a route picked up in the air at p starts on, by the point it
    * goes to: of those within SAME_LEG_NM of the one nearest to p, the one

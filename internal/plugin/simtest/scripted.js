@@ -206,7 +206,7 @@ class Scripted {
     // simFlight: the flight the sim runs, as it counts them. fis: its
     // answer with openAIP's FIS where the aircraft flies, null without a
     // key. cockpitSetup: the switch Cockpit set-up, on or off, cockpitNext
-    // that of the next frequency.
+    // that of the next frequency, cockpitBug the heading bug's.
     // notConnected: what it tells of a SkyDemon that isn't connected.
     this.up = true;
     this.route = null;
@@ -216,6 +216,7 @@ class Scripted {
     this.fis = null;
     this.cockpitSetup = true;
     this.cockpitNext = true;
+    this.cockpitBug = true;
     this.notConnected = "";
     // The cruise measured it was handed, each aircraft.Measured's JSON.
     this.measured = [];
@@ -339,6 +340,7 @@ class Scripted {
     const more = {
       cockpitSetup: this.cockpitSetup,
       cockpitNext: this.cockpitNext,
+      cockpitBug: this.cockpitBug,
       simFlight: this.simFlight,
       version: "v0.0.0-sim",
       notConnected: this.notConnected,
@@ -353,6 +355,7 @@ class Scripted {
         run: Number(query.get("setupRun")),
         plan: Number(query.get("setupPlan")),
         state: query.get("setupState") || "",
+        bug: query.get("bugSet") || "",
         flown: query.get("plan") || "",
         procedures: query.get("procedures") || "",
         routeOf: query.get("routeOf") || "",
@@ -383,6 +386,9 @@ class Scripted {
         }
         if (this.plugin.state) {
           more.cockpitSetupState = this.plugin.state;
+        }
+        if (this.plugin.bug) {
+          more.cockpitBugDone = this.plugin.bug;
         }
         if (this.plugin.flown) {
           more.avionicsPlan = this.plugin.flown;

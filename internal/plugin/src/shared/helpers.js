@@ -57,6 +57,15 @@
   }
 
   /**
+   * The sim's value of name in unit.
+   * @param {string} name
+   * @param {string} unit
+   */
+  function readSim(name, unit) {
+    return SimVar.GetSimVarValue(name, unit);
+  }
+
+  /**
    * Whether the sim has the aircraft's position: on the globe, and not at
    * 0°/0°, see NULL_ISLAND_DEG. Without, how far away a route starts
    * says nothing.
@@ -110,11 +119,7 @@
    * SkyDemonConnect's flight has it, not by slew.
    */
   function flying() {
-    return (
-      !onGround() &&
-      groundSpeedKt() >= TAXI_KT &&
-      !slewing((name, unit) => SimVar.GetSimVarValue(name, unit))
-    );
+    return !onGround() && groundSpeedKt() >= TAXI_KT && !slewing(readSim);
   }
 
   /**

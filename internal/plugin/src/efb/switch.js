@@ -3,7 +3,7 @@
   /**
    * The switches of the cockpit set-up, by name: param, SETUP_URL's; what,
    * as the log says it; isOn, the switch in its answer.
-   * @type {Record<"setup" | "loads" | "next", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
+   * @type {Record<"setup" | "loads" | "next" | "bug", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
    */
   const COCKPIT_SWITCHES = {
     setup: {
@@ -21,16 +21,22 @@
       what: "next frequency on standby",
       isOn: (done) => done.cockpitNext,
     },
+    bug: {
+      param: SETUP_BUG_PARAM,
+      what: "heading bug at takeoff and on final",
+      isOn: (done) => done.cockpitBug,
+    },
   };
 
   /**
    * A switch of the cockpit set-up on the app's page, of the set-up, of the
-   * fuel and payload in it or of the next frequency on COM1's standby, see
-   * COCKPIT_SWITCHES, which SkyDemonConnect keeps across flights, for the
-   * route plugin too, see CockpitSetup: on as its answers tell it, see
-   * takeIn, until a tap turns it over with a POST to SETUP_URL, see toggle.
-   * status says what failed, "" while nothing did; changed is called with
-   * the switch as SkyDemonConnect then has it.
+   * fuel and payload in it, of the next frequency on COM1's standby or of the
+   * heading bug at takeoff and on final, see COCKPIT_SWITCHES, which
+   * SkyDemonConnect keeps across flights, for the route plugin too, see
+   * CockpitSetup: on as its answers tell it, see takeIn, until a tap turns
+   * it over with a POST to SETUP_URL, see toggle. status says what failed,
+   * "" while nothing did; changed is called with the switch as
+   * SkyDemonConnect then has it.
    */
   class CockpitSwitch {
     /**
@@ -134,7 +140,7 @@
 
   /**
    * The switch of the page of s for of, see COCKPIT_SWITCHES, whose set-up
-   * then has it: see switchSetup, switchLoads and NextCall.
+   * then has it: see switchSetup, switchLoads, NextCall and HeadingBug.
    * @param {Sender} s
    * @param {keyof typeof COCKPIT_SWITCHES} of
    */
@@ -144,6 +150,9 @@
       loads: (/** @type {boolean} */ on) => s.switchLoads(on),
       next: (/** @type {boolean} */ on) => {
         s.setup.next.on = on;
+      },
+      bug: (/** @type {boolean} */ on) => {
+        s.setup.bug.on = on;
       },
     };
     return new CockpitSwitch(changed[of], of);

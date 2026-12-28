@@ -98,6 +98,7 @@
       const switched = this.setupSwitch.version;
       const loadsSwitched = this.loadsSwitch.version;
       const nextSwitched = this.nextSwitch.version;
+      const bugSwitched = this.bugSwitch.version;
       // What the set-up logged goes with it, kept for the next where
       // SkyDemonConnect doesn't answer: see setupNote.
       const notes = takeNotes();
@@ -181,6 +182,7 @@
         this.first = false;
       }
       this.takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched);
+      this.takeHeadingBug(answer, avionics, bugSwitched);
       // Moved on the ground far beyond a taxi, not flown: as at a start,
       // the set-up starts over, and which route counts is decided anew
       // with the first answer that tells, see movePending and
@@ -291,9 +293,8 @@
           route.id,
         );
       }
-      if (!avionics && !settling && !first) {
-        this.setNextCall(route, answer.reason, current);
-      }
+      const alone = !avionics && !settling && !first;
+      this.setNextCall(alone, route, answer.reason, current);
       this.refreshPage();
       this.window.told(answer.window);
       return POLL_MS;
@@ -301,23 +302,28 @@
 
     /**
      * Puts the frequency called next on COM1's standby, see NextCall.tick,
-     * by route, the newest, where it counts, else without one; not while
-     * the answer, by its reason, tells of none yet, nor with SkyDemon routes
-     * off, see noneKind.
+     * by route, the newest, where it counts, else without one; only alone,
+     * no route plugin doing so, and not while the answer, by its reason,
+     * tells of none yet, nor with SkyDemon routes off, see noneKind. So is
+     * the heading bug at takeoff's, see HeadingBug.mine.
+     * @param {boolean} alone
      * @param {ServerRoute | null} route
      * @param {string} reason
      * @param {() => boolean} current
      */
-    setNextCall(route, reason, current) {
-      if (route || noneKind(reason) === "none") {
-        this.sayNextCall(
-          this.setup.next.tick(
-            this.counts(route) ? route : null,
-            this.tracker.blocks,
-            current,
-          ),
-        );
+    setNextCall(alone, route, reason, current) {
+      const mine = alone && (!!route || noneKind(reason) === "none");
+      this.setup.bug.mine = mine;
+      if (!mine) {
+        return;
       }
+      this.sayNextCall(
+        this.setup.next.tick(
+          this.counts(route) ? route : null,
+          this.tracker.blocks,
+          current,
+        ),
+      );
     }
 
     /**
@@ -461,6 +467,7 @@
       this.setUpPlan = 0;
       this.setupWas = null;
       this.arrivalSaid = "";
+      this.bugSaid.set("");
       this.setupsRunning = 0;
       this.resyncFor = null;
       this.resyncWhy = "";
@@ -1024,6 +1031,21 @@
         );
       }
       return "no SkyDemon route on this PC";
+    }
+
+    /**
+     * Takes alike what an answer says of the heading bug: its switch, at
+     * switched, and what a route plugin of avionics set it to.
+     * @param {ReturnType<typeof routeOf>} answer
+     * @param {string | false} avionics
+     * @param {number} switched
+     */
+    takeHeadingBug(answer, avionics, switched) {
+      this.bugSwitch.takeIn(answer.bug, switched);
+      this.setup.bug.on = this.bugSwitch.on.get();
+      if (avionics) {
+        this.notifyHeadingBug(answer.bugDone, avionics);
+      }
     }
 
     /**

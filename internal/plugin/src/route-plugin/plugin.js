@@ -156,6 +156,7 @@
       // And steps the avionics' altitude select away and back where it
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
+      this.setup.bug.final = () => this.avionicsPlan.final;
       // Why a tap's set-up left what was set up as it is, once it waited.
       this.setup.onNotAnew = (why) => {
         message("Cockpit not set up anew: " + why, true);
@@ -355,7 +356,8 @@
     /**
      * Looks at the aircraft for its block times, see Blocks.lookNow, in
      * a flight, at the avionics' power after a landing, see
-     * CockpitSetup.lookPower, and at COM1, see NextCall.look. A takeoff
+     * CockpitSetup.lookPower, at COM1, see NextCall.look, and for the
+     * heading bug, see HeadingBug.look. A takeoff
      * after a long stand on blocks with the engines running is so told
      * between two polls, and decided with the next answer that tells, see
      * liftPending.
@@ -365,6 +367,7 @@
         this.blocks.lookNow();
         this.setup.lookPower(this.blocks);
         this.setup.next.look();
+        this.sayHeadingBug(this.setup.bug.look());
       }
     }
 

@@ -305,7 +305,7 @@ async function tappedFlight(world) {
   await pilot.stand(30);
   browser.open();
   await pilot.stand(5);
-  const switches = ["setupSwitch", "loadsSwitch", "nextSwitch"];
+  const switches = ["setupSwitch", "loadsSwitch", "nextSwitch", "bugSwitch"];
   for (const name of switches) {
     await does(name);
     assert.match(browser.page.said(name), /\| Off/);
