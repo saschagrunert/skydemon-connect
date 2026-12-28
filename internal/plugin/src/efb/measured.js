@@ -43,16 +43,17 @@
 
   /**
    * A landing: ago how many seconds before the last one, fpm the rate of
-   * descent at the touchdown, the last one of a bounce, kias the airspeed
-   * indicated right before it, and cross and head the wind across and from
-   * ahead then, in knots, head below 0 from behind: each null where not
-   * known. note is the sim's of that touchdown, whose spot may be found
-   * only later.
-   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null, note: TouchdownNote }} Landing
+   * descent at the touchdown, the hardest one of a bounce, kias the airspeed
+   * indicated right before the first, and cross and head the wind across and
+   * from ahead then, in knots, head below 0 from behind: each null where not
+   * known. notes are the sim's of its touchdowns with a rate, in order, whose
+   * spots may be found only later, see touchedAt.
+   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null, notes: TouchdownNote[] }} Landing
    */
 
   /**
-   * A landing as it is noted: sec when, see Look, the rest as of Landing.
+   * A landing as it is noted: sec when, the last touchdown of a bounce, see
+   * Look, the rest as of Landing.
    * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number }} LandingNoted
    */
 
@@ -468,26 +469,26 @@
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
      * one's; those between a stand and the next climb are of the takeoff
-     * run, and count only up to it, see stood. What the sim notes of a
-     * touchdown is read again until the aircraft climbs away, see
-     * touchdown.
+     * run, and count only up to it, see stood. What the sim notes of its
+     * touchdowns is gathered until the aircraft climbs away, see touchdown.
      * @param {Blocks} blocks
      * @param {Look} now
      * @param {boolean} onGround
      */
     touchDown(blocks, now, onGround) {
       const read = this.read;
-      const landings = this.landings;
+      const { landings } = this;
       if (blocks.landings > this.touchdowns) {
-        if (!this.up) {
-          landings.pop();
+        if (this.up || landings.length === 0) {
+          landings.push(
+            Object.assign(
+              { sec: now.sec, notes: [], kias: this.kias },
+              this.runwayWind(),
+            ),
+          );
+        } else {
+          landings[landings.length - 1].sec = now.sec;
         }
-        landings.push(
-          Object.assign(
-            { sec: now.sec, note: this.note, kias: this.kias },
-            this.runwayWind(),
-          ),
-        );
         this.on = now;
         this.up = false;
       }
@@ -505,8 +506,11 @@
           return;
         }
       }
-      if (landings.length > 0 && !this.up) {
-        landings[landings.length - 1].note = this.touchdown();
+      const note = landings.length > 0 && !this.up ? this.touchdown() : null;
+      if (note) {
+        // Anew: stood and the summary keep those they have.
+        const last = landings[landings.length - 1];
+        last.notes = last.notes.concat(note);
       }
     }
 
@@ -587,11 +591,11 @@
           nm: known ? on.nm - off.nm : null,
           landings: this.landings.map((l) => ({
             ago: on ? on.sec - l.sec : 0,
-            fpm: l.note.fpm,
+            fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
             kias: l.kias,
             cross: l.cross,
             head: l.head,
-            note: l.note,
+            notes: l.notes,
           })),
           levels,
           parts:
@@ -699,31 +703,31 @@
     }
 
     /**
-     * The sim's own note of the last touchdown, a new one as its rate
-     * changes, whose spot is then looked up, see findSpot, for the summary
-     * too where that is shown already: without a rate where the sim has none,
-     * or still an earlier one's, e.g. as MSFS moved the aircraft to the
-     * ground. UNCONFIRMED in the sim: its sign, left out here.
+     * The sim's own note of a touchdown, a new one as its rate changes, whose
+     * spot is then looked up, see findSpot, for the summary too where that is
+     * shown already: null where the sim has no rate, or still an earlier
+     * one's, e.g. as MSFS moved the aircraft to the ground.
+     * @returns {TouchdownNote | null}
      */
     touchdown() {
       const was = this.note;
       const note = touchdownNote(this.read);
       if (Object.is(note.fps, was.fps)) {
-        return was;
+        return null;
       }
-      const fpm = Math.abs(note.fps) * 60;
       note.n = was.n + 1;
       this.note = note;
-      if (fpm >= 1 && fpm < Infinity) {
-        note.fpm = fpm;
-        const needed = this.needed();
-        findSpot(this.read, this.airport, needed, note, was).then(() => {
-          const flown = this.flown.get();
-          if (flown && note.spot) {
-            this.flown.set(Object.assign({}, flown));
-          }
-        });
+      const fpm = fpmOf(note);
+      if (!(fpm >= 1 && fpm < Infinity)) {
+        return null;
       }
+      const needed = this.needed();
+      findSpot(this.read, this.airport, needed, note, was).then(() => {
+        const flown = this.flown.get();
+        if (flown && note.spot) {
+          this.flown.set(Object.assign({}, flown));
+        }
+      });
       return note;
     }
 

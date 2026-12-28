@@ -549,9 +549,11 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
       Object.assign({}, FLOWN.landings[0], {
         ago: (at.length - 1 - i) * 600,
         fpm: 160,
-        note: {
-          spot: spot && Object.assign({ airport: "EDKB", end: end() }, spot),
-        },
+        notes: [
+          {
+            spot: spot && Object.assign({ airport: "EDKB", end: end() }, spot),
+          },
+        ],
       }),
     );
     s.flown.set(Object.assign({}, FLOWN, { landings }));

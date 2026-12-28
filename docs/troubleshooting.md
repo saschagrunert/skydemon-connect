@@ -768,6 +768,19 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   scenery has another: the log's `touchdown: …` says which.
   [Why](rules.md#the-flight-summed-up)
 
+- **Touchdown** has another rate than the log's last `touchdown: …`
+
+  The aircraft touched down more than once: the page has the hardest rate
+  and the first place, the log up to three touches.
+  [Why](rules.md#the-flight-summed-up)
+
+- `Needs 150 ft/min to 1,400 ft at EDFE`, on the final approach
+
+  The avionics don't tell that you are past the final approach fix, e.g.
+  vectored without activating the leg to it: fly the glidepath, not this
+  rate. From the fix on it says e.g. `3.0° takes 640 ft/min`.
+  [Why](efb.md#the-trip-from-the-side)
+
 - `What the tanks lost: the fuel flow says 32.3 L (8.5 gal)`,
   `By the tanks: the fuel flow says 26.0 L/h (6.9 gal/h)`
 

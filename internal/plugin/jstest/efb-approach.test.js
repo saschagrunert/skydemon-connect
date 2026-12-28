@@ -283,6 +283,44 @@ test("a climb of more than 300 ft on final is a go-around, whose CDI is left alo
   assert.deepEqual(fly(2000, 1900), ["!", "!"]);
 });
 
+test("past its fix the aircraft is on its final to the runway until it goes around, whoever flies it by what", () => {
+  // The CDI right or wrong, or the avionics flying it by GPS whatever it is.
+  for (const [need, cdi] of [
+    ["n", NAV(1)],
+    ["n", GPS],
+    ["x", GPS],
+  ]) {
+    const values = Object.assign({}, cdi, TUNED(110.3, 0));
+    const { ApproachCheck, approachOf } = app(values);
+    const check = new ApproachCheck();
+    const past = (phase, nm, ft, text = on(need + phase)) =>
+      check.look(approachOf(text), text, nm, ft).past;
+    // To the runway from elsewhere.
+    assert.equal(past("p", 6, 3000), false);
+    // Before the fix, and past it on any distance.
+    assert.deepEqual(
+      [past("a", 9, 3000), past("f", 3, 2500), past("f", 0.1, 2000)],
+      [false, false, false],
+    );
+    assert.deepEqual(
+      [past("p", 0.1, 2000), past("p", 3, 1000), past("p", 4, 1300)],
+      [true, true, true],
+    );
+    // Going around, and level after it, then flown again.
+    assert.deepEqual(
+      [past("p", 4, 1301), past("p", 4, 1000), past("m", 5, 1500)],
+      [false, false, false],
+    );
+    assert.deepEqual(
+      [past("a", 9, 3000), past("f", 1, 2000), past("p", 0.1, 2000)],
+      [false, false, true],
+    );
+    // A circling one, to no runway.
+    const circles = on(need + "p").replace("_26_ILS 26", "__ILS A");
+    assert.equal(past("p", 0.1, 2000, circles), false);
+  }
+});
+
 /** Near ILS's fix in the air. */
 const NEAR = {
   "PLANE LATITUDE": 50,
@@ -321,6 +359,13 @@ test("approachNow: only in the air within 30 NM, with the minimums the avionics 
   values["SIM ON GROUND"] = 0;
   assert.equal(cdi("p"), "");
   assert.notEqual(cdi("a"), "");
+  const past = () => approachNow(on("np"), check).past;
+  values["PLANE LONGITUDE"] = 8;
+  assert.equal(past(), true);
+  values["SIM ON GROUND"] = 1;
+  approachNow(on("np"), check);
+  values["SIM ON GROUND"] = 0;
+  assert.equal(past(), false);
   for (const [mode, baro, radio, want] of [
     [0, 640, 200, null],
     [1, 640, 200, { name: "Baro minimum", ft: 640 }],

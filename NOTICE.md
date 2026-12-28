@@ -44,6 +44,14 @@ licence. The source contains none of it: the test data is made up.
 GeoNames provides its data "as is", without warranty or any
 representation of accuracy, timeliness or completeness.
 
+`SkyDemonConnect.exe` and the source contain `internal/geoid/egm96.bin`,
+the height of mean sea level above the WGS-84 ellipsoid, for the altitude
+sent as GDL90. It is made of the geoid model EGM96 of the US National
+Imagery and Mapping Agency (now the
+[NGA](https://earth-info.nga.mil)) and NASA, which is in the public
+domain, as [GeographicLib](https://geographiclib.sourceforge.io)
+distributes it, reduced to a value for each degree, in whole metres.
+
 `SkyDemonConnect.exe`, and `planner.wasm` of
 [the planner in the browser](docs/web.md), contain the runtime and
 standard library of [Go](https://go.dev), which they are built with, and

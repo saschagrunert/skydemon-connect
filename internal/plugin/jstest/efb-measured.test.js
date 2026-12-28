@@ -425,7 +425,7 @@ test("in the units the route shows fuel in", () => {
   );
 });
 
-test("a touch and go sums nothing up, and the last touchdown counts", () => {
+test("a touch and go sums nothing up, and the hardest touchdown of a bounce counts", () => {
   const p = pilot(ROUTE);
   p.fly(60, START);
   p.fly(120, TAXI);
@@ -434,14 +434,14 @@ test("a touch and go sums nothing up, and the last touchdown counts", () => {
   p.fly(20, LAND);
   assert.equal(p.flown(), null);
   p.fly(560, CRUISE);
-  // A bounce: the second touchdown is the one that counts, also where the
+  // A bounce: the harder touchdown is the one that counts, also where the
   // sim tells it a moment late.
   p.fly(2, LAND);
   p.fly(2, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 40 });
   p.fly(2, { "SIM ON GROUND": 1 });
   p.fly(1, TAXI);
   assert.equal(p.flown(), null);
-  p.fly(10, { "PLANE TOUCHDOWN NORMAL VELOCITY": 1.5 });
+  p.fly(10, { "PLANE TOUCHDOWN NORMAL VELOCITY": 4.5 });
   // From the takeoff to the last landing, as the block times: more than
   // the route planned.
   assert.equal(p.text()[0], "Flight time 0:19");
@@ -449,7 +449,7 @@ test("a touch and go sums nothing up, and the last touchdown counts", () => {
     plain(p.flown().landings).map((l) => [l.ago, l.fpm]),
     [
       [584, 180],
-      [0, 90],
+      [0, 270],
     ],
   );
 
@@ -464,7 +464,7 @@ test("a touch and go sums nothing up, and the last touchdown counts", () => {
   p.fly(10, TAXI);
   assert.deepEqual(
     plain(p.flown().landings).map((l) => l.fpm),
-    [180, 90, 240],
+    [180, 270, 240],
   );
 });
 
@@ -1261,17 +1261,26 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
     lines.slice(from + 2).map((line) => line.replace(/^10/, "11")),
   );
 
-  // It bounced on the last: one landing, with its last touchdown.
+  // It bounced on the last: one landing, with its hardest touchdown, and the
+  // speed and the wind of its first.
   const b = circuits(2, (q) => {
-    q.fly(2, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 20 });
+    q.fly(2, {
+      "SIM ON GROUND": 0,
+      "PLANE ALT ABOVE GROUND": 20,
+      "AIRSPEED INDICATED": 44,
+    });
     q.fly(8, {
       "SIM ON GROUND": 1,
+      "AMBIENT WIND DIRECTION": 120,
       "PLANE TOUCHDOWN NORMAL VELOCITY": -5,
     });
   });
   assert.deepEqual(
-    plain(b.flown().landings).map((l) => l.fpm),
-    [60, 300],
+    plain(b.flown().landings).map((l) => [l.fpm, l.kias, Math.round(l.head)]),
+    [
+      [60, 50, -10],
+      [300, 51, 10],
+    ],
   );
 
   const ten = circuits(10);

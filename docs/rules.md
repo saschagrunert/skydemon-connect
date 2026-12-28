@@ -483,41 +483,40 @@ Guide: [The pilot log](efb.md#the-pilot-log).
 
 1. A leg's true airspeed is the cruise profile's at its altitude, an
    indicated one made true by 2 % per 1000 ft; its time and fuel are in
-   still air, with the aircraft's climb from the departure's elevation,
+   still air, with the climb from the departure's elevation,
    descent to 1000 ft above the destination's and changes of altitude,
    an elevation MSFS lacks as 0: each as cruise where SkyDemon lacks its
    rate, speed or burn. With them, a leg without an altitude keeps the
-   one before. The track is magnetic, `°T` in the heading where not
-   every track is, those with an `M`. The next point's time to go
-   follows the ground speed slowly, at once from 7 % off and to another
-   point; times flown are between the minutes shown, not the flight time
-   beside a planned one. The leg flown is by the ground speed, in a turn
-   onto it with the wind on its track, and the fuel flow now; each after
-   by the wind now, at least at 30 kt, and the true airspeed last held
-   level for 3 minutes, else planned, else now, and in a climb by the
-   burn so held, else planned. Climbed on by 300 ft, one held below 80 %
-   of the planned no longer counts, unless too little fuel is told;
-   descended by 300 ft, or told so before one was held, none above the
-   airspeed now does.
+   one before. The track is magnetic, `°T` in the heading where not all
+   are, those with an `M`. The next point's time to go follows the
+   ground speed slowly, at once from 7 % off and to another point; times
+   flown are between the minutes shown, not the flight time beside a
+   planned one. The leg flown is by the ground speed, in a turn onto it
+   with the wind on its track, and the fuel flow now; each after by the
+   wind now, at least at 30 kt, and the true airspeed last held level
+   for 3 minutes, else planned, else now; in a climb by the burn so
+   held, else planned. Climbed by 300 ft, one held below 80 % of planned
+   no longer counts, unless too little fuel is told; descended by 300
+   ft, or told so before one was held, none above the airspeed now does.
    Climbs, to the ceiling, and descents SkyDemon has count as planned,
-   from the altitude now, as the trip drawn: the altimeter's, MSFS's true
-   one where 2000 ft off, to a flight level by standard pressure; drawn
-   as the leg's within 250 ft. Within 30 NM of its end, until 35, a trip
-   of 40 or more is drawn from there. With a climb, the rest is by the
-   airspeed and burn now, but the more it climbs or descends, the more
-   by the cruise planned, times the share last flown, one below 80 % of
-   the airspeed from 3 minutes without a climb to one of 300 ft. The
-   more it climbs, on balance too, or at first where planned higher, the
-   more this leg and those after at its altitude climb to it: from none
-   at 50 ft/min to all at 150, gained speed as height, over 30 seconds,
-   back over 2 minutes. Down 300 ft from the cruise, nothing is faster
-   than now.
+   from the altitude now, as the trip drawn: the altimeter's, MSFS's
+   true one where 2000 ft off, to a flight level by standard pressure;
+   drawn as the leg's within 250 ft. Within 30 NM of its end, until 35,
+   a trip of 40 or more is drawn from there. With a climb, the rest is
+   by the airspeed and burn now, but the more it climbs or descends, the
+   more by the cruise planned, times the share last flown, one below
+   80 % of the airspeed from 3 minutes without a climb to one of 300 ft.
+   The more it climbs, on balance too, or at first where planned higher,
+   the more this leg and those after at its altitude climb to it: from
+   none at 50 ft/min to all at 150, gained speed as height, over 30
+   seconds, back over 2 minutes. Down 300 ft from the cruise, nothing is
+   faster than now.
 2. A point keeps its name in the G1000.
 3. Tapped, an airport shows whom you call, by rules 1 to 7 of
    [COM radios](#com-radios), at the start its Departure, unless
    VFR, elsewhere the [presets'](#arrival-presets) Approach, and its
-   ATIS, AWOS or ASOS: also by itself from the engine start to the
-   takeoff and within 30 NM of the end, or diverting, until
+   ATIS, AWOS or ASOS: also by itself from engine start to takeoff and
+   within 30 NM of the end, or diverting, until
    [summed up](#the-flight-summed-up). An ATIS tapped goes to COM2, else
    COM1. Only a set-up anew or the presets set over one tapped, also
    flip-flopped.
@@ -527,29 +526,27 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    level, plus the unusable fuel, unless MSFS's newer fuel system counts
    usable fuel alone, in red at or below that, as shown, all in cruise
    or flown as now; only with a burn planned, airborne, without
-   unlimited fuel, once so for a minute, which a climb of 150 ft/min or
-   more counts back, until enough for 2 minutes more. Likewise the first
+   unlimited fuel, once so for a minute, counted back in a climb from
+   150 ft/min, until enough for 2 minutes more. Likewise the first
    alternate, as shown or in cruise; the way there has the climb to its
    level, the descent and the cruise held or planned, whichever burns
-   more; on **Plan** as planned.
-   It is **Next**, also in the log, on the last leg once the way there, less the
-   destination's, fell by 7 NM, until it rose as much or you track to a
-   nearer destination or approach point.
-   Change tanks: of the two largest, alike, of one engine, no DA40 NG's
-   or TDI's, the one that fell alone for a minute holds 30 minutes'
-   average burn less.
+   more; on **Plan** as planned. It is **Next**, also in the log, on the
+   last leg once the way there, less the destination's, fell by 7 NM,
+   until it rose as much or you track to a nearer destination or
+   approach point. Change tanks: of the two largest, alike, of one
+   engine, no DA40 NG's or TDI's, the one that fell alone for a minute
+   holds 30 minutes' average burn less.
 
 How it follows the flight:
 
-5. It stays on the first leg until the takeoff. After a landing, an engine
+5. It stays on the first leg until takeoff. After a landing, an engine
    started over 5 NM from the route's start leaves the log as flown. A point
    is passed within 0.5 NM, beyond it along the leg, or, after a turn within 2
-   NM, 3 NM on along the next leg; its time is when you came nearest, none
+   NM, 3 NM on along the next leg; its time is when nearest, none
    where never within 2 NM.
 6. Over 2 NM off the leg, or turned back for 3 NM short of its point, it
-   goes on to a later one once tracked along within 1 NM for 3 NM; before
-   you first reached the route it passes a point beyond it only within 5
-   NM.
+   goes on to a later one once tracked along within 1 NM for 3 NM;
+   before you reached the route it passes a point beyond it only within 5 NM.
 7. The GPS's next waypoint, changed to a later point of the route, moves
    it to the leg there once that is ahead, within 90° of the track or
    2 NM; after a Direct-To only one point on.
@@ -564,32 +561,34 @@ How it follows the flight:
    missed approach and, unless flown to, airports put before an approach.
    Past a Direct-To off the route, or with none of its points but the
    start, the log is the route's. Suspended, they stay at a point: once
-   you passed it by rule 5 and flew 0.5 NM on along the next leg, or a
-   later one where vectored to it, or 3 NM along any, the log goes on, not
-   from a hold or a procedure turn. It goes back once they fly to another
-   point, you are before it again, or turn round, unless you came within 2
-   NM of it since they fly there. One they go back to is next for 3 NM,
-   but not the fix of vectors to final activated past it, on final. After
-   an approach's points the destination has no altitude. A SID, STAR or
+   passed by rule 5 and 0.5 NM on along the next leg, or a later one
+   where vectored to it, or 3 NM along any, the log goes on, not from a
+   hold or a procedure turn. It goes back once they fly to another
+   point, you are before it again, or turn round, unless within 2 NM of
+   it since they fly there. One they go back to is next for 3 NM, but
+   not the fix of vectors to final activated past it. After an
+   approach's points the destination has no altitude. A SID, STAR or
    approach is named above its points until all fold, in its colour, as
-   its way in the trip. The limits there are the chart's in the avionics'
-   data, or yours, to 10 ft, in words below where an altitude is planned;
-   none at a runway, a missed approach point or a visual approach's, nor
-   any should all exceed 640 characters.
-10. The METAR: the start's until takeoff, then the destination's, diverting
+   its way in the trip. The limits there are the chart's in the
+   avionics' data, or yours, to 10 ft, in words below where an altitude
+   is planned; none at a runway, a missed approach point or a visual
+   approach's, nor any should all exceed 640 characters.
+10. The METAR: the start's until takeoff, the destination's, diverting
     the alternate's, else the one nearest it, else you; those near you looked
-    up every minute from the engine start, also without GDL90, and each
+    up every minute from engine start, also without GDL90, and each
     [hand-over](#traffic-and-gdl90). Its wind favours, from 5 kt, not
     variable, the runway with most headwind, none over a tenth shorter, past
     its threshold, than one within 3 kt and 25%, nor closed, on water or below
     150 m. An approach loaded, not circling, sets the landing's until you pick
     one; planned, 5 kt of tailwind are in amber.
 11. The approach's card shows airborne within 30 NM of its final approach fix,
-    else its airport. It tells of a CDI not on GPS, or not on a NAV radio with
-    its station, as needed: in amber from 2 NM of that fix, once so for 3
-    seconds; not once right past it, after a climb of over 300 ft there,
-    landed, on the missed approach, for an NDB's, with a G3X Touch, nor
-    without that fix.
+    else its airport. It tells of a CDI not, as needed, on GPS or a NAV
+    radio with its station: in amber from 2 NM of that fix, so for 3
+    seconds; not once right past it, climbed over 300 ft, landed, on
+    the missed approach, for an NDB's, with a G3X Touch, nor without that
+    fix. Past it, once so near, the trip leads down to the runway, if any,
+    with its glidepath's rate from 30 kt, until such a climb, missed
+    approach or landing.
 
 ## The block times
 
@@ -618,12 +617,12 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 2. The plan is the pilot log's total, with the taxi fuel where off blocks
    was seen, of the route taken off with; only over 0 NM, flown from start
    to destination, without another takeoff or touch and go.
-3. A time difference from 2 minutes on is split into whole minutes adding
-   up: wind, by true airspeed and ground speed; the way, against the plan's
-   distance; climb, from 150 ft/min on, against the plan's; an active
-   pause; the rest is speed.
-4. The fuel used is from the engine start, after a hot turnaround from
-   moving off, to the engine stop; none where fuel was added or taken out.
+3. A time difference from 2 minutes on splits into whole minutes adding
+   up: wind, by true airspeed and ground speed; the way, against the
+   plan's distance; climb, from 150 ft/min, against the plan's; an
+   active pause; the rest is speed.
+4. The fuel used is from engine start, after a hot turnaround from
+   moving off, to engine stop; none with fuel added or taken out.
 5. The cruise's fuel is what the tanks lost; none over twice or under
    half the engines' fuel flow. An altitude's longest stretch counts;
    beside a plan only the longest shows, with what to type into SkyDemon
@@ -632,12 +631,12 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 6. **Next** is the route the page has, once you landed at the
    [end](#words-used-on-this-page) of the one flown, within 5 NM of its
    start: of a file, by [rule 4](#routes-with-several-landings).
-7. The cruise is kept by the aircraft's name in the sim, of the 50
-   measured last, 8 altitudes each at most, newer, then longer first.
-8. A touchdown's place is MSFS's, to 10 m from the displaced threshold:
+7. The cruise is kept by the aircraft's sim name, the 50
+   measured last, 8 altitudes each, newer, then longer first.
+8. A bounce has its hardest rate, its first touchdown's speed, wind and
+   place, else a later's: MSFS's, to 10 m from the displaced threshold,
    within 60 m of a runway of the nearest airport, by your track, from
-   20 kt, else none. Its drawing has the destination's or alternate's
-   figures before it.
+   20 kt. Its drawing has the destination's or alternate's figures before it.
 9. Above it, until a turnaround, takeoff or move, stand its airport's
    frequencies, no Approach beside a Tower, also after an EFB reload.
 10. It replaces its route's pilot log, unless by the avionics' flight
@@ -1576,27 +1575,26 @@ Guide: [Start with MSFS](reference.md#start-with-msfs) and
 ## Traffic and GDL90
 
 <!-- simconnect/traffic.go; feed/feed.go, gdl90.go, weather.go; gdl90;
-fisb; efb/weather.js, constants.js -->
+geoid; fisb; efb/weather.js, constants.js -->
 
 Guide: [Traffic](reference.md#traffic),
 [GDL90](reference.md#gdl90) and [Weather](reference.md#weather).
 
-1. Of more than 50 aircraft, the airborne ones go first, then those
-   moving on the ground, then the parked ones, each nearest first.
+1. Of more than 50 aircraft, the airborne go first, those moving on
+   the ground next, the parked last, each nearest first.
 2. GDL90 alone carries the kind: a helicopter is a rotorcraft, one below
-   15,500 lb without an engine a glider, the others by their maximum
-   gross weight light, small, large or heavy, light where MSFS doesn't
-   tell.
+   15,500 lb without an engine a glider, the others by maximum gross
+   weight light, small, large or heavy, light where MSFS doesn't tell.
 3. The label is the flight ID where MSFS gives the airline as a 3-letter
    ICAO code and a flight number, at most 8 characters, e.g. `EZY45AB`;
    else the ATC ID, mostly the registration; else `T` and its made-up
-   ICAO address. GDL90 sends it upper case, letters and digits only.
+   ICAO address. GDL90 sends its letters and digits, upper case.
 4. An aircraft MSFS keeps in place, at once in a pause, else after
-   2 seconds, is sent there at a speed of 0.
-5. GDL90's altitudes are pressure altitudes, at 29.92 inHg (1013 hPa);
-   X-Plane's are MSL.
-6. An address you give port 4000 gets no GDL90, as the ForeFlight
-   messages go there.
+   2 seconds, is sent there at 0 kt.
+5. GDL90's altitudes are pressure altitudes, at 29.92 inHg (1013 hPa).
+   Yours also goes as MSL plus EGM96's geoid, the height above the
+   WGS-84 ellipsoid SkyDemon expects. X-Plane's are MSL.
+6. An address you give port 4000 gets the ForeFlight messages, no GDL90.
 7. The log says `gdl90: GDL90 on port 4000 to …`, as that changes, or
    `gdl90: GDL90 off`.
 
@@ -1604,17 +1602,15 @@ Weather:
 
 8. The EFB app looks METARs up in MSFS in a flight while GDL90 is sent
    (rule 6), also with SkyDemon routes off. It hands over those of the
-   route's aerodromes and alternates, and of up to 10 stations within
+   route's aerodromes and alternates and up to 10 stations within
    50 NM, at the 50 nearest airports with a hard runway and the 50
    nearest with a tower, 30 lookups at most.
-9. It looks them up every 5 minutes, and as the route or the flight
-   changes.
+9. It does so every 5 minutes, and as the route or flight changes.
 10. SkyDemonConnect keeps each station's latest 2 hours, the newest 30.
 11. Each goes as a FIS-B text report, from a ground station at its
-    airport, where the EFB app found it in MSFS, else from one station
-    for the flight, where the aircraft was as the first such went; one
-    whose METARs are dropped, all as a new flight begins, SkyDemon shows
-    as out of reach.
+    airport, if found in MSFS, else from one station for the flight,
+    where the aircraft was as the first went; one whose METARs are
+    dropped, all as a new flight begins, SkyDemon shows as out of reach.
 
 ## The settings file
 

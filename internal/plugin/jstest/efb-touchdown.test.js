@@ -119,7 +119,7 @@ function pilot(runways, needed = () => []) {
     Array.from(scope.takeNotes()).filter((n) => n.startsWith("touchdown: "));
   const spot = () => {
     const { landings } = measured.flown.get();
-    return landings[landings.length - 1].note.spot;
+    return landings[landings.length - 1].notes[0].spot;
   };
   return { fly, land, look, said, logged, spot };
 }
@@ -218,7 +218,7 @@ test("where the aircraft touched down: the runway, by the track, and how far pas
   }
 });
 
-test("the place is that of the touchdown whose rate is told, of a bounce the last, and never one noted before", async () => {
+test("of a bounce the rate is the hardest touch's and the place the first one's, never one noted before", async () => {
   const p = pilot([runway("8-26", 80)]);
   const at = (m) => off(260, m - 500);
   const hop = { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 10 };
@@ -235,7 +235,7 @@ test("the place is that of the touchdown whose rate is told, of a bounce the las
   // A rate without a place of its own: near, but the landing's before.
   await p.fly();
   await p.land(at(350), { fps: 2, noted: at(300) });
-  // The same of a bounce's second.
+  // The same of a bounce's second, the harder one.
   await p.fly();
   await p.land(at(600), { sec: 2 });
   await p.look(2, hop);
@@ -256,16 +256,68 @@ test("the place is that of the touchdown whose rate is told, of a bounce the las
   assert.deepEqual(
     p.said().map((line) => line.replace(/^\d\d:\d\dZ \| ([^ ]*) .*/, "$1")),
     [
-      "60",
-      "RWY 26, 190 m past the threshold",
+      "180",
+      "RWY 26, 100 m past the threshold",
       "180",
       "RWY 26, 300 m past the threshold",
       "120",
       "240",
+      "RWY 26, 600 m past the threshold",
       "\u2013",
       "\u2013",
     ],
   );
+});
+
+test("the sim notes the aircraft as it settles once more: the landing keeps its first touch, its speed and its wind, and the later one's place only without its own", async () => {
+  /** @type {((there?: boolean) => void)[]} */
+  const found = [];
+  const fac = { icao: "A      EDAA ", runways: [runway("8-26", 80)] };
+  const p = pilot(
+    () =>
+      new Promise((done) =>
+        found.push((there = true) => done(there ? fac : null)),
+      ),
+  );
+  const at = (/** @type {number} */ m) => off(260, m - 500);
+  const answer = async (/** @type {number} */ i, there = true) => {
+    found[i](there);
+    await settle();
+  };
+  const [note] = [/^Touchdown ([\d,]+) ft\/min · (?:RWY 26, (\d+) m)?/];
+  const said = () => (note.exec(p.said()[0]) || []).slice(1);
+  const settles = async (/** @type {number} */ first, fps, later) => {
+    await p.look(1, { "AIRSPEED INDICATED": 62 });
+    await p.land(at(first), { fps, sec: 1 });
+    // Not in the air since, at least at no look.
+    await p.land(at(first + 20), { fps: later, sec: 8 });
+    await p.look(4, { "GROUND VELOCITY": 10, "AIRSPEED INDICATED": 5 });
+  };
+  await p.fly();
+  await settles(280, 1.5, 0.02);
+  assert.match(p.said()[0], /^Touchdown 90 ft\/min · 62 KIAS/);
+  // The later one's is found first: only until the first one's is.
+  await answer(1);
+  assert.deepEqual(said(), ["90", "300"]);
+  await answer(0);
+  assert.deepEqual(said(), ["90", "280"]);
+
+  // The harder one after the first, whose airport isn't found.
+  const q = pilot(
+    () =>
+      new Promise((done) =>
+        found.push((there = true) => done(there ? fac : null)),
+      ),
+  );
+  found.length = 0;
+  await q.fly();
+  await q.land(at(100), { fps: 1, sec: 1 });
+  await q.land(at(120), { fps: 4 });
+  await q.look(4, { "GROUND VELOCITY": 10 });
+  await answer(0, false);
+  assert.match(q.said()[0], /^Touchdown 240 ft\/min · 0 kt/);
+  await answer(1);
+  assert.match(q.said()[0], /^Touchdown 240 ft\/min · RWY 26, 120 m past/);
 });
 
 test("its runway, as it is drawn: what the landing needed as told by the touchdown, of that end at that airport, else its length alone", async () => {

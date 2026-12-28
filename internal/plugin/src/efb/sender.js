@@ -1666,7 +1666,8 @@
      */
     nameRunway() {
       const last = this.measured.landings.slice(-1)[0];
-      const spot = last ? last.note.spot : null;
+      const touched = last ? touchedAt(last.notes) : null;
+      const spot = touched && touched.spot;
       const at = this.landedAt();
       const { landing } = this;
       if (!spot || landing === null || (at && at.name === spot.airport)) {
@@ -1681,7 +1682,7 @@
           }
         },
         NEAR_START_M,
-        last.note,
+        touched,
       );
     }
 

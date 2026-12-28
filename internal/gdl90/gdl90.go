@@ -373,8 +373,9 @@ const (
 )
 
 // OwnshipGeoAltitude is the Ownship Geometric Altitude of ft, the own
-// altitude in feet, MSL as ForeFlightID says, in 5 ft steps; nil for none,
-// NaN or infinite, which would else read as a good altitude.
+// height in feet above the WGS-84 ellipsoid, as the ICD has it and
+// ForeFlightID says, not MSL: see geoid.UndulationM. In 5 ft steps; nil for
+// none, NaN or infinite, which would else read as a good altitude.
 func OwnshipGeoAltitude(ft float64) []byte {
 	if !position.Finite(ft) {
 		return nil
@@ -397,14 +398,13 @@ const (
 	idVersion    = 1
 	shortNameLen = 8
 	longNameLen  = 16
-	// capGeoAltMSL says the geometric altitude is MSL, not above the
-	// WGS-84 ellipsoid.
-	capGeoAltMSL = 1
 )
 
 // ForeFlightID is ForeFlight's ID message, naming the device short, in 8
 // bytes, and long, in 16, cut at a character where longer: version 1, no
-// serial number, geometric altitudes MSL.
+// serial number, and no capability: its bit for geometric altitudes MSL is
+// clear, as they are above the WGS-84 ellipsoid. SkyDemon takes them so
+// whatever the bit says.
 func ForeFlightID(short, long string) []byte {
 	msg := make([]byte, idLen)
 	msg[0], msg[1], msg[2] = idForeFlight, subIDForeFlightID, idVersion
@@ -416,7 +416,7 @@ func ForeFlightID(short, long string) []byte {
 
 	copy(msg[11:11+shortNameLen], prose.CutBytes(short, shortNameLen))
 	copy(msg[19:19+longNameLen], prose.CutBytes(long, longNameLen))
-	binary.BigEndian.PutUint32(msg[35:], capGeoAltMSL)
+	// msg[35:39]: the capabilities, none.
 
 	return Frame(msg)
 }

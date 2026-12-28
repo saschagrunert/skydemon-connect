@@ -849,7 +849,8 @@
   // cockpit set-up, from when the page first showed it: time to set the
   // rest by hand. The Cockpit page goes on naming it.
   const SETUP_WARN_MS = 300000;
-  // Below this ground speed no times are worked out.
+  // Below this ground speed no times are worked out, nor the rate a glidepath
+  // takes.
   const MIN_LIVE_KT = 30;
   // How quickly the fuel flow shown follows the engines', and the ground
   // speed the times to go are by the aircraft's: per second.
@@ -999,7 +1000,7 @@
   const STARTS_S = 15;
   const MAX_LEVELS = 8;
   // The flight is summed up this long after it landed at the earliest, so
-  // that the last touchdown of a bounce counts.
+  // that all touchdowns of a bounce count.
   const LANDED_S = 5;
   // Where the aircraft was, and how far it had come, is kept for the last
   // LOOKS_S, LOOKS_MAX of them at most: a point is told as passed only
@@ -16651,12 +16652,11 @@
       .map((part) => part.source)
       .join("_"),
   );
-  // On final, for the CDI: from this near its fix on, in NM, not on a
-  // Direct-To past it from elsewhere, e.g. to the runway. Not anymore this
-  // far, in ft, above the lowest since: a go-around, which has the CDI go
-  // back to GPS, and which the avionics may not tell of. What is wrong
-  // counts once it was at this many looks in a row, a second apart. Design
-  // values.
+  // On final: from this near its fix on, in NM, not on a Direct-To past it
+  // from elsewhere, e.g. to the runway. Not anymore this far, in ft, above the
+  // lowest since: a go-around, which has the CDI go back to GPS, and which the
+  // avionics may not tell of. What is wrong with the CDI counts once it was at
+  // this many looks in a row, a second apart. Design values.
   const FINAL_FIX_NM = 2;
   const WENT_AROUND_FT = 300;
   const WRONG_LOOKS = 3;
@@ -16687,9 +16687,10 @@
 
   /**
    * What the page shows of the approach: as told, with the minimums set in the
-   * avionics, null for none, and what is wrong with the CDI for it, "" for
-   * nothing, warn on final.
-   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean }} ApproachShown
+   * avionics, null for none, what is wrong with the CDI for it, "" for
+   * nothing, warn on final, and past, whether the aircraft is on its final to
+   * a runway, past its final approach fix: see ApproachCheck.
+   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean, past: boolean }} ApproachShown
    */
 
   /**
@@ -16792,7 +16793,8 @@
   /**
    * Whether the CDI is on what the approach needs, looked at each second near
    * it: said quietly before final, amber on final, see FINAL_FIX_NM, until it
-   * was right past the fix, or the aircraft went around or landed.
+   * was right past the fix, or the aircraft went around or landed. And until
+   * the latter whether it is past the fix, for the trip: see toRunway.
    */
   class ApproachCheck {
     constructor() {
@@ -16812,6 +16814,8 @@
     /** Before final: what was said of the last one counts no more. */
     leaveFinal() {
       this.final = false;
+      // over: the aircraft went around or landed; done: the CDI is the pilot's.
+      this.over = false;
       this.done = false;
       /** @type {number} */
       this.lowest = Infinity;
@@ -16829,12 +16833,9 @@
       if (this.of !== of) {
         this.restart(of);
       }
-      const none = { cdi: "", warn: false };
-      if (a.needs === "x" || a.phase === "m") {
-        return none;
+      if (a.phase === "m") {
+        return { cdi: "", warn: false, past: false };
       }
-      const wrong = wrongCDI(a);
-      this.wrong = wrong ? this.wrong + 1 : 0;
       const near = nm <= FINAL_FIX_NM;
       if (a.phase === "a" || (a.phase === "f" && !near)) {
         this.leaveFinal();
@@ -16843,12 +16844,19 @@
       if (this.final) {
         this.lowest = Math.min(this.lowest, ft);
       }
-      this.done =
-        this.done ||
-        (a.phase === "p" && !wrong) ||
-        ft > this.lowest + WENT_AROUND_FT;
+      this.over = this.over || ft > this.lowest + WENT_AROUND_FT;
+      const past =
+        this.final && a.phase === "p" && a.runway !== "" && !this.over;
+      return Object.assign({ past }, this.lookAtCDI(a));
+    }
+
+    /** What to say of the CDI on a. */
+    lookAtCDI(/** @type {Approach} */ a) {
+      const wrong = a.needs === "x" ? null : wrongCDI(a);
+      this.wrong = wrong ? this.wrong + 1 : 0;
+      this.done = this.done || this.over || (a.phase === "p" && !wrong);
       if (this.done || !wrong) {
-        return none;
+        return { cdi: "", warn: false };
       }
       return this.final && this.wrong >= WRONG_LOOKS
         ? { cdi: wrong.late, warn: true }
@@ -16878,7 +16886,7 @@
     const a = approachOf(told);
     const landed = onGround();
     // Until the next approach, also after a touch-and-go.
-    check.done = check.done || landed;
+    check.over = check.over || landed;
     if (!a || a.needs === "v" || landed || !positionKnown()) {
       return null;
     }
@@ -20039,12 +20047,10 @@
 
   /**
    * The sim's note of the last touchdown: fps its rate, in feet a second,
-   * as the sim has it, lat and lon its place, fpm the rate of descent, in
-   * feet a minute, null where the sim has none, or as long as it is of an
-   * earlier touchdown, see Measured.touchdown, spot where that was on a
+   * as the sim has it, lat and lon its place, spot where that was on a
    * runway, null as long as that isn't known, and n how many came since the
    * aircraft was in the air, e.g. of a bounce.
-   * @typedef {{ fps: number, lat: number, lon: number, fpm: number | null, spot: Spot | null, n: number }} TouchdownNote
+   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number }} TouchdownNote
    */
 
   /**
@@ -20058,10 +20064,32 @@
       fps: Number(read("PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second")),
       lat: Number(read("PLANE TOUCHDOWN LATITUDE", "degrees")),
       lon: Number(read("PLANE TOUCHDOWN LONGITUDE", "degrees")),
-      fpm: null,
       spot: null,
       n: 0,
     };
+  }
+
+  /** The rate of descent note has, in feet a minute. */
+  function fpmOf(/** @type {TouchdownNote} */ note) {
+    return Math.abs(note.fps) * 60;
+  }
+
+  /**
+   * The one of notes, a landing's, with the spot where it first touched down,
+   * as far as that is known, null for none.
+   * @param {TouchdownNote[]} notes
+   */
+  function touchedAt(notes) {
+    return notes.find((note) => note.spot) || null;
+  }
+
+  /**
+   * The spot of touchedAt, null for none.
+   * @param {TouchdownNote[]} notes
+   */
+  function spotOf(notes) {
+    const at = touchedAt(notes);
+    return at && at.spot;
   }
 
   /**
@@ -20072,9 +20100,9 @@
    * needed are the landings the route may end with, of which the runway's has
    * what it needed, as told by the touchdown: see FieldLooks.landings.
    * Logs what the sim noted, also for the log on the PC, see keepNotes, of
-   * the first TOUCHDOWNS_LOGGED of a landing. UNCONFIRMED in the sim: that
-   * the place is set together with the rate, at each touchdown of a bounce
-   * too, and is in the unit asked for.
+   * the first TOUCHDOWNS_LOGGED of a landing. The sim sets the place together
+   * with the rate, at each touchdown, also as the aircraft settles within a
+   * second of the first, metres on.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
    * @param {Pick<Spot, "airport" | "end">[]} needed
@@ -20284,16 +20312,17 @@
 
   /**
    * A landing: ago how many seconds before the last one, fpm the rate of
-   * descent at the touchdown, the last one of a bounce, kias the airspeed
-   * indicated right before it, and cross and head the wind across and from
-   * ahead then, in knots, head below 0 from behind: each null where not
-   * known. note is the sim's of that touchdown, whose spot may be found
-   * only later.
-   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null, note: TouchdownNote }} Landing
+   * descent at the touchdown, the hardest one of a bounce, kias the airspeed
+   * indicated right before the first, and cross and head the wind across and
+   * from ahead then, in knots, head below 0 from behind: each null where not
+   * known. notes are the sim's of its touchdowns with a rate, in order, whose
+   * spots may be found only later, see touchedAt.
+   * @typedef {{ ago: number, fpm: number | null, kias: number | null, cross: number | null, head: number | null, notes: TouchdownNote[] }} Landing
    */
 
   /**
-   * A landing as it is noted: sec when, see Look, the rest as of Landing.
+   * A landing as it is noted: sec when, the last touchdown of a bounce, see
+   * Look, the rest as of Landing.
    * @typedef {Omit<Landing, "ago" | "fpm"> & { sec: number }} LandingNoted
    */
 
@@ -20709,26 +20738,26 @@
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
      * one's; those between a stand and the next climb are of the takeoff
-     * run, and count only up to it, see stood. What the sim notes of a
-     * touchdown is read again until the aircraft climbs away, see
-     * touchdown.
+     * run, and count only up to it, see stood. What the sim notes of its
+     * touchdowns is gathered until the aircraft climbs away, see touchdown.
      * @param {Blocks} blocks
      * @param {Look} now
      * @param {boolean} onGround
      */
     touchDown(blocks, now, onGround) {
       const read = this.read;
-      const landings = this.landings;
+      const { landings } = this;
       if (blocks.landings > this.touchdowns) {
-        if (!this.up) {
-          landings.pop();
+        if (this.up || landings.length === 0) {
+          landings.push(
+            Object.assign(
+              { sec: now.sec, notes: [], kias: this.kias },
+              this.runwayWind(),
+            ),
+          );
+        } else {
+          landings[landings.length - 1].sec = now.sec;
         }
-        landings.push(
-          Object.assign(
-            { sec: now.sec, note: this.note, kias: this.kias },
-            this.runwayWind(),
-          ),
-        );
         this.on = now;
         this.up = false;
       }
@@ -20746,8 +20775,11 @@
           return;
         }
       }
-      if (landings.length > 0 && !this.up) {
-        landings[landings.length - 1].note = this.touchdown();
+      const note = landings.length > 0 && !this.up ? this.touchdown() : null;
+      if (note) {
+        // Anew: stood and the summary keep those they have.
+        const last = landings[landings.length - 1];
+        last.notes = last.notes.concat(note);
       }
     }
 
@@ -20828,11 +20860,11 @@
           nm: known ? on.nm - off.nm : null,
           landings: this.landings.map((l) => ({
             ago: on ? on.sec - l.sec : 0,
-            fpm: l.note.fpm,
+            fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
             kias: l.kias,
             cross: l.cross,
             head: l.head,
-            note: l.note,
+            notes: l.notes,
           })),
           levels,
           parts:
@@ -20940,31 +20972,31 @@
     }
 
     /**
-     * The sim's own note of the last touchdown, a new one as its rate
-     * changes, whose spot is then looked up, see findSpot, for the summary
-     * too where that is shown already: without a rate where the sim has none,
-     * or still an earlier one's, e.g. as MSFS moved the aircraft to the
-     * ground. UNCONFIRMED in the sim: its sign, left out here.
+     * The sim's own note of a touchdown, a new one as its rate changes, whose
+     * spot is then looked up, see findSpot, for the summary too where that is
+     * shown already: null where the sim has no rate, or still an earlier
+     * one's, e.g. as MSFS moved the aircraft to the ground.
+     * @returns {TouchdownNote | null}
      */
     touchdown() {
       const was = this.note;
       const note = touchdownNote(this.read);
       if (Object.is(note.fps, was.fps)) {
-        return was;
+        return null;
       }
-      const fpm = Math.abs(note.fps) * 60;
       note.n = was.n + 1;
       this.note = note;
-      if (fpm >= 1 && fpm < Infinity) {
-        note.fpm = fpm;
-        const needed = this.needed();
-        findSpot(this.read, this.airport, needed, note, was).then(() => {
-          const flown = this.flown.get();
-          if (flown && note.spot) {
-            this.flown.set(Object.assign({}, flown));
-          }
-        });
+      const fpm = fpmOf(note);
+      if (!(fpm >= 1 && fpm < Infinity)) {
+        return null;
       }
+      const needed = this.needed();
+      findSpot(this.read, this.airport, needed, note, was).then(() => {
+        const flown = this.flown.get();
+        if (flown && note.spot) {
+          this.flown.set(Object.assign({}, flown));
+        }
+      });
       return note;
     }
 
@@ -27897,7 +27929,8 @@
      */
     nameRunway() {
       const last = this.measured.landings.slice(-1)[0];
-      const spot = last ? last.note.spot : null;
+      const touched = last ? touchedAt(last.notes) : null;
+      const spot = touched && touched.spot;
       const at = this.landedAt();
       const { landing } = this;
       if (!spot || landing === null || (at && at.name === spot.airport)) {
@@ -27912,7 +27945,7 @@
           }
         },
         NEAR_START_M,
-        last.note,
+        touched,
       );
     }
 
@@ -35105,6 +35138,7 @@
   const STEP_FT = 500;
   const ABOVE_FT = 200;
   const STAYS_FT = 300;
+  const FT_PER_NM = METERS_PER_NM / METERS_PER_FT;
 
   /**
    * The aircraft beside the trip planned: its altitude, ft, by the altimeter
@@ -35113,8 +35147,15 @@
    * starts, the line it flies on, see pathOf, from here, null without, what it
    * does, whether the elevation of the trip's end is known, and, on a
    * diversion, how far along that began, left, and to where: to, its level,
-   * levelFt, with flightLevel a flight level.
-   * @typedef {{ ft: number, altFt: number, legFt: number, here: number, total: number, before: number, ahead: Corner[] | null, does: Does, known: boolean, left: number | null, to: string, levelFt: number, flightLevel: boolean }} Flying
+   * levelFt, with flightLevel a flight level. final is what it flies on past
+   * the final approach fix, null elsewhere, see toRunway.
+   * @typedef {{ ft: number, altFt: number, legFt: number, here: number, total: number, before: number, ahead: Corner[] | null, does: Does, known: boolean, left: number | null, to: string, levelFt: number, flightLevel: boolean, final: Final | null }} Flying
+   */
+
+  /**
+   * A final: path its glidepath in degrees, e.g. "3.0", "" where not known, and
+   * kt the ground speed on it.
+   * @typedef {{ path: string, kt: number }} Final
    */
 
   /**
@@ -35275,6 +35316,7 @@
         to: alternate.code || position(alternate),
         levelFt: alternate.levelFt || line.ft,
         flightLevel: !!alternate.flightLevel,
+        final: null,
       };
     }
     const before = Math.max(0, end.nm - nm);
@@ -35292,7 +35334,41 @@
       to: legs[legs.length - 1].to,
       levelFt: 0,
       flightLevel: false,
+      final: null,
     };
+  }
+
+  /**
+   * flying, but once it is on the final of approach, see ApproachShown.past, to
+   * the trip's end: from its altitude straight down to the elevation there, as
+   * the avionics have the destination at the runway, or where that isn't known,
+   * e.g. an alternate's, to the ground as drawn, the lower one of legs' ends.
+   * What is counted ends CLEAR_FT above it, which nobody flies to from there.
+   * @param {Flying} flying
+   * @param {ApproachShown | null} approach
+   * @param {number} kt the ground speed
+   * @param {RouteDetails["legs"]} legs
+   * @returns {Flying}
+   */
+  function toRunway(flying, approach, kt, { fromFt, toFt }) {
+    const { does, to, altFt, here, total, known } = flying;
+    if (
+      !approach ||
+      !approach.past ||
+      approach.airport !== to ||
+      does === "starts" ||
+      does === "landed"
+    ) {
+      return flying;
+    }
+    return Object.assign({}, flying, {
+      ft: altFt,
+      ahead: [
+        [0, altFt, 0],
+        [total - here, known ? toFt : Math.min(fromFt, toFt), 0],
+      ],
+      final: { path: approach.path, kt },
+    });
   }
 
   /**
@@ -35304,19 +35380,23 @@
    * or an altitude, or where the aircraft isn't known to be. Without figures of
    * the climb and the descent, each altitude is a step. Near its end it shows
    * the last of it alone, see showsLast. was is the one shown before, whose
-   * height and part of the trip it keeps to.
+   * height and part of the trip it keeps to, and approach the one shown, see
+   * toRunway.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {Room | null} room
    * @param {Trip | null} [was]
+   * @param {ApproachShown | null} [approach]
    * @returns {Trip | null}
    */
-  function tripOf(d, live, room, was = null) {
+  function tripOf(d, live, room, was = null, approach = null) {
     const steps = stepsOf(d);
-    const flying = live ? flyingOf(d, live) : null;
-    if (!room || steps.length === 0 || (live && !flying)) {
+    const flies = live ? flyingOf(d, live) : null;
+    if (!room || steps.length === 0 || (live && !flies)) {
       return null;
     }
+    const flying =
+      live && flies ? toRunway(flies, approach, live.gs, d.legs) : null;
     return new TripDrawing(d, steps, flying, room, was).drawn(live);
   }
 
@@ -35491,6 +35571,8 @@
         if (this.planned && this.end === this.total) {
           this.sayPlanned(this.planned);
         }
+      } else if (flying.final) {
+        this.sayGlidepath(flying, flying.final);
       } else if (this.ahead) {
         this.sayNext(this.ahead);
       }
@@ -35636,8 +35718,11 @@
       if (ahead) {
         const runs = this.runsOf(ahead);
         runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
-        if (end > edge) {
-          this.way(partOf(planned, Math.max(this.before, edge), end), grey, 2);
+        // On final not ahead: it ends 1,000 ft above the runway.
+        const from = Math.max(this.before, edge);
+        const to = flying && flying.final ? flownTo : end;
+        if (to > from) {
+          this.way(partOf(planned, from, to), grey, 2);
         }
         runs.forEach(({ line, colour }) => this.way(line, colour, 5));
       } else {
@@ -35651,7 +35736,7 @@
           this.way(partOf(planned, edge, flownTo), grey, 2);
         }
       }
-      // The counting ends 1,000 ft above the field.
+      // The counting ends 1,000 ft above the field, a final on it.
       const line = ahead || planned;
       const x = this.x(total);
       this.line(
@@ -35770,14 +35855,15 @@
     /**
      * The altitudes ahead, below their lines, else above them, clear of the
      * aircraft, of its line and of the one below next, where there is a place:
-     * those written. None on a diversion.
+     * those written. None on a diversion, nor on final, where the plan's line
+     * ahead isn't drawn.
      * @param {TripPoint | null} next
      */
     drawLevels(next) {
       const { planned, steps, here, flying, size, bottom } = this;
       /** @type {number[]} */
       const written = [];
-      if (flying && flying.left !== null) {
+      if (flying && (flying.left !== null || (flying.final && planned))) {
         return written;
       }
       /** @type {{ from: number, to: number, ft: number }[]} */
@@ -36217,6 +36303,30 @@
         ways,
         Object.assign({}, how, { pole: "none" }),
       );
+    }
+
+    /**
+     * On final, the rate of descent its glidepath takes at the ground speed
+     * now, down to the runway: nothing without one, in a climb, or slower than
+     * MIN_LIVE_KT, e.g. a helicopter.
+     * @param {Flying} flying
+     * @param {Final} final
+     */
+    sayGlidepath({ does, ft }, { path, kt }) {
+      if (!this.ahead || !path || does === "climbs" || !(kt >= MIN_LIVE_KT)) {
+        return;
+      }
+      const slope = Math.tan((Number(path) * Math.PI) / 180);
+      const fpm = ((kt * FT_PER_NM) / 60) * slope;
+      const rate = thousands(Math.round(fpm / 10) * 10) + " ft/min";
+      const words = [quiet(path + "° takes "), bright(rate)];
+      this.flag([this.here, ft, 0], [words], {
+        size: this.size * 1.12,
+        left: false,
+        must: true,
+        pole: "none",
+        taken: [],
+      });
     }
 
     /** Whether ft is an altitude planned, or the highest the aircraft gets. */
@@ -39115,7 +39225,7 @@
     if (landings.length === 1 && landings[0].fpm !== null) {
       // Its place, where it isn't drawn, on a line of its own, so that it stays
       // beside the block time.
-      const { spot } = landings[0].note;
+      const spot = spotOf(landings[0].notes);
       figure(
         "Touchdown",
         touchdownText(landings[0].fpm) + " ft/min",
@@ -39149,7 +39259,7 @@
    * @param {Room | null} room
    */
   function touchedHtml(landings, room) {
-    const spots = landings.slice(-LANDINGS_SHOWN).map((l) => l.note.spot);
+    const spots = landings.slice(-LANDINGS_SHOWN).map((l) => spotOf(l.notes));
     const last = spots[spots.length - 1];
     if (!last || !room) {
       return "";
@@ -39553,8 +39663,9 @@
       "</tr>" +
       landings
         .slice(-LANDINGS_SHOWN)
-        .map(
-          (l) =>
+        .map((l) => {
+          const spot = spotOf(l.notes);
+          return (
             "<tr>" +
             [
               zuluText(timeOfDay(landing - l.ago)),
@@ -39566,12 +39677,13 @@
               .map((text) => "<td>" + text + "</td>")
               .join("") +
             "</tr>" +
-            (l.note.spot
+            (spot
               ? '<tr class="sdc-label"><td colspan="5">' +
-                spotHtml(l.note.spot) +
+                spotHtml(spot) +
                 "</td></tr>"
-              : ""),
-        )
+              : "")
+          );
+        })
         .join("") +
       "</table>"
     );
@@ -41823,7 +41935,10 @@
       this.shown("nextCard", !!next);
       this.html("nextHead", next ? next.head : "");
       this.html("nextRow", next ? next.row : "");
-      this.showTrip(next && d ? tripOf(d, live, this.room, this.trip) : null);
+      const approach = this.sender.approach.get();
+      this.showTrip(
+        next && d ? tripOf(d, live, this.room, this.trip, approach) : null,
+      );
       this.part("nextEnd", next ? next.end : "");
     }
 

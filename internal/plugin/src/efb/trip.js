@@ -35,6 +35,7 @@
   const STEP_FT = 500;
   const ABOVE_FT = 200;
   const STAYS_FT = 300;
+  const FT_PER_NM = METERS_PER_NM / METERS_PER_FT;
 
   /**
    * The aircraft beside the trip planned: its altitude, ft, by the altimeter
@@ -43,8 +44,15 @@
    * starts, the line it flies on, see pathOf, from here, null without, what it
    * does, whether the elevation of the trip's end is known, and, on a
    * diversion, how far along that began, left, and to where: to, its level,
-   * levelFt, with flightLevel a flight level.
-   * @typedef {{ ft: number, altFt: number, legFt: number, here: number, total: number, before: number, ahead: Corner[] | null, does: Does, known: boolean, left: number | null, to: string, levelFt: number, flightLevel: boolean }} Flying
+   * levelFt, with flightLevel a flight level. final is what it flies on past
+   * the final approach fix, null elsewhere, see toRunway.
+   * @typedef {{ ft: number, altFt: number, legFt: number, here: number, total: number, before: number, ahead: Corner[] | null, does: Does, known: boolean, left: number | null, to: string, levelFt: number, flightLevel: boolean, final: Final | null }} Flying
+   */
+
+  /**
+   * A final: path its glidepath in degrees, e.g. "3.0", "" where not known, and
+   * kt the ground speed on it.
+   * @typedef {{ path: string, kt: number }} Final
    */
 
   /**
@@ -205,6 +213,7 @@
         to: alternate.code || position(alternate),
         levelFt: alternate.levelFt || line.ft,
         flightLevel: !!alternate.flightLevel,
+        final: null,
       };
     }
     const before = Math.max(0, end.nm - nm);
@@ -222,7 +231,41 @@
       to: legs[legs.length - 1].to,
       levelFt: 0,
       flightLevel: false,
+      final: null,
     };
+  }
+
+  /**
+   * flying, but once it is on the final of approach, see ApproachShown.past, to
+   * the trip's end: from its altitude straight down to the elevation there, as
+   * the avionics have the destination at the runway, or where that isn't known,
+   * e.g. an alternate's, to the ground as drawn, the lower one of legs' ends.
+   * What is counted ends CLEAR_FT above it, which nobody flies to from there.
+   * @param {Flying} flying
+   * @param {ApproachShown | null} approach
+   * @param {number} kt the ground speed
+   * @param {RouteDetails["legs"]} legs
+   * @returns {Flying}
+   */
+  function toRunway(flying, approach, kt, { fromFt, toFt }) {
+    const { does, to, altFt, here, total, known } = flying;
+    if (
+      !approach ||
+      !approach.past ||
+      approach.airport !== to ||
+      does === "starts" ||
+      does === "landed"
+    ) {
+      return flying;
+    }
+    return Object.assign({}, flying, {
+      ft: altFt,
+      ahead: [
+        [0, altFt, 0],
+        [total - here, known ? toFt : Math.min(fromFt, toFt), 0],
+      ],
+      final: { path: approach.path, kt },
+    });
   }
 
   /**
@@ -234,19 +277,23 @@
    * or an altitude, or where the aircraft isn't known to be. Without figures of
    * the climb and the descent, each altitude is a step. Near its end it shows
    * the last of it alone, see showsLast. was is the one shown before, whose
-   * height and part of the trip it keeps to.
+   * height and part of the trip it keeps to, and approach the one shown, see
+   * toRunway.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {Room | null} room
    * @param {Trip | null} [was]
+   * @param {ApproachShown | null} [approach]
    * @returns {Trip | null}
    */
-  function tripOf(d, live, room, was = null) {
+  function tripOf(d, live, room, was = null, approach = null) {
     const steps = stepsOf(d);
-    const flying = live ? flyingOf(d, live) : null;
-    if (!room || steps.length === 0 || (live && !flying)) {
+    const flies = live ? flyingOf(d, live) : null;
+    if (!room || steps.length === 0 || (live && !flies)) {
       return null;
     }
+    const flying =
+      live && flies ? toRunway(flies, approach, live.gs, d.legs) : null;
     return new TripDrawing(d, steps, flying, room, was).drawn(live);
   }
 
@@ -421,6 +468,8 @@
         if (this.planned && this.end === this.total) {
           this.sayPlanned(this.planned);
         }
+      } else if (flying.final) {
+        this.sayGlidepath(flying, flying.final);
       } else if (this.ahead) {
         this.sayNext(this.ahead);
       }
@@ -566,8 +615,11 @@
       if (ahead) {
         const runs = this.runsOf(ahead);
         runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
-        if (end > edge) {
-          this.way(partOf(planned, Math.max(this.before, edge), end), grey, 2);
+        // On final not ahead: it ends 1,000 ft above the runway.
+        const from = Math.max(this.before, edge);
+        const to = flying && flying.final ? flownTo : end;
+        if (to > from) {
+          this.way(partOf(planned, from, to), grey, 2);
         }
         runs.forEach(({ line, colour }) => this.way(line, colour, 5));
       } else {
@@ -581,7 +633,7 @@
           this.way(partOf(planned, edge, flownTo), grey, 2);
         }
       }
-      // The counting ends 1,000 ft above the field.
+      // The counting ends 1,000 ft above the field, a final on it.
       const line = ahead || planned;
       const x = this.x(total);
       this.line(
@@ -700,14 +752,15 @@
     /**
      * The altitudes ahead, below their lines, else above them, clear of the
      * aircraft, of its line and of the one below next, where there is a place:
-     * those written. None on a diversion.
+     * those written. None on a diversion, nor on final, where the plan's line
+     * ahead isn't drawn.
      * @param {TripPoint | null} next
      */
     drawLevels(next) {
       const { planned, steps, here, flying, size, bottom } = this;
       /** @type {number[]} */
       const written = [];
-      if (flying && flying.left !== null) {
+      if (flying && (flying.left !== null || (flying.final && planned))) {
         return written;
       }
       /** @type {{ from: number, to: number, ft: number }[]} */
@@ -1147,6 +1200,30 @@
         ways,
         Object.assign({}, how, { pole: "none" }),
       );
+    }
+
+    /**
+     * On final, the rate of descent its glidepath takes at the ground speed
+     * now, down to the runway: nothing without one, in a climb, or slower than
+     * MIN_LIVE_KT, e.g. a helicopter.
+     * @param {Flying} flying
+     * @param {Final} final
+     */
+    sayGlidepath({ does, ft }, { path, kt }) {
+      if (!this.ahead || !path || does === "climbs" || !(kt >= MIN_LIVE_KT)) {
+        return;
+      }
+      const slope = Math.tan((Number(path) * Math.PI) / 180);
+      const fpm = ((kt * FT_PER_NM) / 60) * slope;
+      const rate = thousands(Math.round(fpm / 10) * 10) + " ft/min";
+      const words = [quiet(path + "° takes "), bright(rate)];
+      this.flag([this.here, ft, 0], [words], {
+        size: this.size * 1.12,
+        left: false,
+        must: true,
+        pole: "none",
+        taken: [],
+      });
     }
 
     /** Whether ft is an altitude planned, or the highest the aircraft gets. */

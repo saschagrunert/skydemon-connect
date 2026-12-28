@@ -100,14 +100,18 @@ for (const [avionics, checked] of [
       ", an ILS flown with the CDI on GPS: the page warns on final until it is switched, and the card goes with the landing",
     () =>
       session({ avionics }, async (world) => {
-        const { pilot, avionics: unit } = world;
+        const { pilot, efb, avionics: unit } = world;
         const { said } = await toFinal(world, checked);
         pilot.set({ "GPS DRIVES NAV1": 0 });
         await world.run(2);
         assert.equal(said(), QUIET);
+        // The trip is drawn down to the runway from the fix on.
+        assert.equal(efb.approach().past, false);
         unit.passes("OSPAK");
-        await pilot.flyTo(EDBB);
+        // As low as at the fix.
+        await pilot.flyTo(EDBB, 90, 400);
         assert.equal(said(), QUIET);
+        assert.equal(efb.approach().past, true);
         await pilot.land();
         assert.equal(said(), "");
       }),
@@ -118,16 +122,18 @@ for (const [avionics, checked] of [
       ", an ILS broken off with the CDI on GPS: the page says nothing of it in the climb nor on the missed approach",
     () =>
       session({ avionics }, async (world) => {
-        const { pilot, sim, avionics: unit } = world;
+        const { pilot, sim, efb, avionics: unit } = world;
         const { said, card } = await toFinal(world, checked);
         unit.passes("OSPAK");
         // As low as at the fix.
         await pilot.flyTo(along(EDBB, 180, 1), 90, 400);
         assert.equal(said(), card("CDI still on GPS: switch to LOC1"));
+        assert.equal(efb.approach().past, true);
         // Before the avionics tell of the missed approach.
         sim.climb = { toFt: 3000, fpm: 700 };
         await world.run(40);
         assert.equal(said(), QUIET);
+        assert.equal(efb.approach().past, false);
         unit.passes("RW36");
         await pilot.flyTo(MISSED[0]);
         assert.equal(said(), QUIET);
