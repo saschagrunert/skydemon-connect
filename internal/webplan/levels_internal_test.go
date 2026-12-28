@@ -40,31 +40,32 @@ func TestLegLevels(t *testing.T) {
 	}
 }
 
-// The altitudes compared for a plan of several are around the one that half
-// of its way is at or below, by the lengths of its legs, not their number.
-func TestMiddleLevel(t *testing.T) {
+// The altitudes compared are around the one the first route is planned at: of
+// several its own where a leg is at it, else the highest, however long the
+// legs are.
+func TestPlannedLevel(t *testing.T) {
 	t.Parallel()
 
 	c := exampleCraft(t, exampleDA40)
+	low, middle := leg{NM: 5, LevelFt: 2500}, leg{NM: 5, LevelFt: 3500}
+	high := leg{NM: 5, LevelFt: 6500}
 
 	for name, tc := range map[string]struct {
+		own  int
 		legs []leg
 		want int
 	}{
-		"one": {[]leg{{NM: 30, LevelFt: 4500}}, 4500},
-		"a long one last": {
-			[]leg{{NM: 5, LevelFt: 2500}, {NM: 5, LevelFt: 3500}, {NM: 60, LevelFt: 6500}}, 6500,
-		},
-		"a long one first": {
-			[]leg{{NM: 60, LevelFt: 2500}, {NM: 5, LevelFt: 3500}, {NM: 5, LevelFt: 6500}}, 2500,
-		},
-		"neither": {
-			[]leg{{NM: 20, LevelFt: 6500}, {NM: 15, LevelFt: 2500}, {NM: 15, LevelFt: 3500}}, 3500,
-		},
+		"one":                      {0, []leg{high}, 6500},
+		"another than the route's": {4500, []leg{high}, 6500},
+		"several":                  {0, []leg{low, high, middle}, 6500},
+		"none at the route's":      {4500, []leg{low, high, middle}, 6500},
+		"one at the route's":       {3500, []leg{low, high, middle}, 3500},
+		"a longer leg":             {0, []leg{{NM: 60, LevelFt: 2500}, high, middle}, 6500},
 	} {
 		r := madeRoute(c, tc.legs, 60)
+		r.Route.LevelFt = tc.own
 
-		if got := madeFlight([2]int{197, 384}, []*craft{c}, r).MiddleFt; got != tc.want {
+		if got := madeFlight([2]int{197, 384}, []*craft{c}, r).PlannedFt; got != tc.want {
 			t.Errorf("%s: %d, want %d", name, got, tc.want)
 		}
 	}

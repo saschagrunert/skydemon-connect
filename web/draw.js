@@ -56,6 +56,7 @@ import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
 import {
   SYMBOL_RADIUS,
   farFrom,
+  hasLine,
   hairline,
   otherElements,
   placesOf,
@@ -238,7 +239,7 @@ class View {
       return null;
     }
     let [id, least] = [/** @type {string | null} */ (null), ON_LINE];
-    for (const choice of list) {
+    for (const choice of list.filter((one) => hasLine(this.#scene, one))) {
       const far = farFrom(this.#frame, choice, x, y);
       if (far < least) {
         [id, least] = [choice.id, far];

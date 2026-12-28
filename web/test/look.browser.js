@@ -443,7 +443,7 @@ const STATES = {
   },
   "a route and all else picked": async (page) => {
     await ask(page, "Altitude");
-    await pick(page, "6,500");
+    await pick(page, "2,000 ft higher");
     await ask(page, "Aircraft");
     await pick(page, "D-EYYY");
   },
@@ -454,7 +454,7 @@ const STATES = {
   },
   "a route with a long name, saved": async (page) => {
     await ask(page, "Altitude");
-    await pick(page, "6,500");
+    await pick(page, "2,000 ft higher");
     await tap(page, "new-file");
     await page.locator(".bar .done").waitFor();
   },

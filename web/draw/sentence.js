@@ -25,6 +25,7 @@ import {
   levelText,
   pointText,
   rich,
+  shiftWords,
   warning,
 } from "./words.js";
 
@@ -191,9 +192,11 @@ function tooHigh({ question, list, pick }) {
   const why = whyTooHigh(first);
   if (isBlown(first)) {
     // Shorter, but never as if it were said of the plan.
-    const above = list.filter((choice) => !choice.plain).slice(-alike.length);
+    const above = list.slice(-alike.length);
     const isUpward =
-      alike.length > 1 && alike.every((choice, i) => choice === above[i]);
+      alike.length > 1 &&
+      !first.plain &&
+      alike.every((choice, i) => choice === above[i]);
     return [
       rich`${which}: ${why}`,
       ...(isUpward ? [rich`From ${nameOf(first)}: ${why}`] : []),
@@ -251,10 +254,16 @@ function besidePlan(flight, { question, pick, plan }, picks) {
       too[other] = choice.planned ? "" : nameOf(choice);
     }
   }
-  const how = [too.altitude, too.power].filter(Boolean).join(" and ");
+  const moved = shiftWords(too.altitude ?? "");
+  const how = [moved ? "" : too.altitude, too.power]
+    .filter(Boolean)
+    .join(" and ");
+  // Else "+1,000 ft north" would read as a way to the north.
+  const isStepped = question === "altitude" && pick.sub.length > 0;
+  const name = nameOf(pick) + (isStepped && too.route ? "," : "");
   const who =
-    [nameOf(pick), too.route, how && `at ${how}`].filter(Boolean).join(" ") +
-    (too.aircraft ? `, ${too.aircraft}` : "");
+    [name, too.route, how && `at ${how}`].filter(Boolean).join(" ") +
+    [moved, too.aircraft].map((one) => (one ? `, ${one}` : "")).join("");
   const unit = flight.fuelUnit;
   const than = nameOfPlan(plan);
   const more = moreThan(pick, plan, than, unit);
@@ -568,22 +577,25 @@ function littleBetween({ fuelUnit }, { list, plan }) {
  */
 function fromTo({ fuelUnit }, { question, list, inHours }) {
   const reached = list.filter((choice) => choice.reached);
-  // Not "Steps", which has no place among the altitudes, unless alone.
-  const plain = reached.filter((choice) => !choice.plain);
-  const real = plain.length > 0 ? plain : reached;
-  const [first, last] = [real[0], real[real.length - 1]];
+  const [first, last] = [reached[0], reached[reached.length - 1]];
   let which = nameOf(last);
-  if (real.length > 1 && (question === "route" || question === "aircraft")) {
-    which = `${real.length} ${question === "route" ? "routes" : "aircraft"}`;
+  if (reached.length > 1 && (question === "route" || question === "aircraft")) {
+    which = `${reached.length} ${question === "route" ? "routes" : "aircraft"}`;
   } else if (first !== last) {
-    which = inOneUnit([first, last]).join(" to ");
+    // Of steps the plan is only one more, e.g. "Planned to +3,000 ft".
+    const ends = [first, last].map((one) =>
+      one.plain ? { ...one, name: nameOfPlan(one) } : one,
+    );
+    which = inOneUnit(ends)
+      .join(" to ")
+      .replace(/^planned/, "Planned");
   }
   const fuel = range(
-    real.map((choice) => choice.trip ?? 0),
+    reached.map((choice) => choice.trip ?? 0),
     (value) => fuelText(value, fuelUnit),
     fuelTail(fuelUnit),
   );
-  const minutes = real.map((choice) => choice.minutes ?? 0);
+  const minutes = reached.map((choice) => choice.minutes ?? 0);
   const [fast, slow] = bounds(minutes);
   // A minute less from the first to the last says nothing, and reads as if
   // it were the wrong way round.

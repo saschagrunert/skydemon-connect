@@ -349,7 +349,7 @@ func (p *Planner) finish(f *flight, crafts []*craft) {
 	_, f.Head.Unit = first.level()
 
 	f.plannedBy(first)
-	f.MiddleFt = middleLevel(f, first)
+	f.PlannedFt = f.plannedAt(first)
 
 	for _, r := range f.Routes {
 		r.Head.SimBrief = r.simbriefFigures(f.Head.FuelUnit)

@@ -284,7 +284,7 @@ browserTest("a flight alone asks for another", PC, async ({ page, url }) => {
   // Beside the sentence, which says less for it where there is little room.
   await draw(page, url, "steps", { width: 720 });
   const add = page.locator(".fd-add");
-  for (const altitude of ["2500", "7500", "planned"]) {
+  for (const altitude of ["6500", "8500", "planned"]) {
     await page.evaluate(
       (picked) =>
         window.view.update({ picks: { altitude: picked, power: "75 %" } }),
@@ -451,6 +451,108 @@ browserTest("keys in several lines", PHONE, async ({ page, url }) => {
   assert.equal(await at(), 1);
 });
 
+browserTest(
+  "steps are moved together, each with its altitudes",
+  PHONE,
+  async ({ page, url }) => {
+    await draw(page, url, "moved", { width: NARROW, touch: true });
+    for (const [name, picks, lines] of [
+      ["moved", {}, 2],
+      ["alone", {}, 2],
+      ["beside", { route: "via KOBLN" }, 2],
+      ["beside", {}, 1],
+      // Its keys have only the names, without the aircraft.
+      ["unknownSteps", {}, null],
+    ]) {
+      // Of a phone 320, 360, 390 and 430 px wide.
+      for (const width of [288, 328, NARROW, 398]) {
+        const where = `${name} ${JSON.stringify(picks)}, ${width} px`;
+        const seen = await page.evaluate(pickEach, [name, picks, width]);
+        assert.deepEqual(seen.faults, [], where);
+        assert.equal(seen.heights.length, 1, `${where}: ${seen.heights}`);
+        if (lines) {
+          assert.deepEqual(seen.cut, [], where);
+          assert.equal(seen.lines, lines, where);
+        }
+      }
+    }
+  },
+);
+
+/** In the page: how a flight's altitudes look, each of them picked. */
+async function pickEach([name, others, width]) {
+  const { faultsOf } = await import("./test/faults.js");
+  const { el, flights, mount } = window;
+  const flight = flights[name];
+  window.view.destroy();
+  el.style.width = `${width}px`;
+  const adds = () => document.createElement("span");
+  window.view = mount(el, flight, { still: true, touch: true, adds });
+  const [faults, cut, heights, tops] = [[], [], new Set(), new Set()];
+  for (const { id } of flight.choices("altitude", others)) {
+    const picks = { ...flight.planned, ...others, altitude: id };
+    window.view.update({ question: "altitude", picks });
+    heights.add(Math.round(window.view.height));
+    const shown = { flight, question: "altitude", picks };
+    faults.push(...faultsOf(el, shown, { touch: true }));
+    for (const name of el.querySelectorAll(".fd-questions i")) {
+      if (name.scrollWidth > name.clientWidth) {
+        cut.push(name.textContent);
+      }
+    }
+    for (const choice of flight.choices("altitude", others)) {
+      const option = el.querySelector(`.fd-option[data-id="${choice.id}"]`);
+      tops.add(Math.round(option.getBoundingClientRect().top));
+      const words = [...option.querySelectorAll("text")].map((one) =>
+        one.textContent.replaceAll("\u00a0", " "),
+      );
+      if (choice.sub.length > 0 && !choice.sub.some((s) => words.includes(s))) {
+        cut.push(`${choice.name}: ${words}`);
+      }
+    }
+  }
+  return { faults, cut, heights: [...heights], lines: tops.size };
+}
+
+browserTest(
+  "of steps only the plan and the pick have a line in the sky",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "moved", { width: WIDE });
+    const tops = await page.locator(".fd-option").evaluateAll((all) =>
+      all
+        .map((one) => [
+          one.getBoundingClientRect().top,
+          one.querySelector(".fd-main").textContent,
+        ])
+        .sort(([a], [b]) => a - b)
+        .map(([, name]) => name),
+    );
+    assert.deepEqual(tops, [
+      "+3,000 ft",
+      "+2,000 ft",
+      "+1,000 ft",
+      "Steps",
+      "\u22121,000 ft",
+      "\u22122,000 ft",
+    ]);
+    const lines = page.locator("path.fd-was, path.fd-hair");
+    assert.equal(await lines.count(), 0);
+    await option(page, "3500").click();
+    assert.equal(await picked(page), "\u22122,000 ft");
+    assert.equal(await lines.count(), 1);
+
+    // Another one's is there while the mouse is on its row, and only then:
+    // where it was the mouse finds none.
+    await option(page, "8500").hover();
+    assert.equal(await lines.count(), 2);
+    const { x, y, width } = await lines.last().boundingBox();
+    await page.mouse.move(x + width / 2, y + 1);
+    assert.equal(await lines.count(), 1);
+    assert.equal(await page.locator(".fd-peeked").count(), 0);
+  },
+);
+
 browserTest("a finger picks and reads out", PHONE, async ({ page, url }) => {
   await draw(page, url, "vfr", { width: NARROW, touch: true });
   await option(page, "6500").tap();
@@ -459,7 +561,7 @@ browserTest("a finger picks and reads out", PHONE, async ({ page, url }) => {
   await option(page, "via KOBLN").tap();
   assert.equal(
     await sentence(page),
-    "Together: 12 NM, 2.8 L and 7 min more than planned",
+    "Together: 12 NM, 2.3 L and 7 min more than planned",
   );
   await said(page);
 

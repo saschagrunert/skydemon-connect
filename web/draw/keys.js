@@ -185,6 +185,10 @@ const narrowWidth = (scene, unit, size, tag, named) => (choice) =>
     timeWidth(scene, size)(choice),
     fuelWidth(size, unit)(choice),
     costWidth(scene, size, false)(choice),
+    // Those of steps, which no other second line has to show in full.
+    scene.question === "altitude"
+      ? widthOf(formAt(choice.sub, Infinity), SMALL)
+      : 0,
   );
 
 /**

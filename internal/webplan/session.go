@@ -104,8 +104,9 @@ type flight struct {
 	// first, where it is known, then the others that fly, each
 	// registration and name once. See flyable.
 	Crafts []*craft
-	// MiddleFt is the altitude those compared are around, see plainLevels.
-	MiddleFt int
+	// PlannedFt is the altitude those compared are around, see
+	// comparedLevels.
+	PlannedFt int
 }
 
 // journey is a trip: its flights one after the other, each by the route it
@@ -135,8 +136,10 @@ type pick struct {
 	Craft *craft
 	// Cruise is the cruise profile, of Craft's, nil without one.
 	Cruise *flightplan.CruiseProfile
-	// LevelFt is the altitude of all legs, 0 for those of the route.
-	LevelFt int
+	// LevelFt is the altitude of all legs of a route of one, and ShiftFt how
+	// much higher those of one of several are than the route has them, lower
+	// below 0. Both are 0 for those of the route.
+	LevelFt, ShiftFt int
 	// Loads are the people, the baggage and the fuel, by Craft's places,
 	// in SkyDemon's units, see route.Load, FuelFrom whose fuel it is, and
 	// Crowd who has no place of their own.

@@ -1055,6 +1055,28 @@ for (const [device, settings] of [
         .waitFor();
 
       assert.deepEqual(await faults(page, { touch: settings.isMobile }), []);
+
+      // Moved together, they are what the page shows and SkyDemon gets.
+      await row(page, "2,000 ft higher").click();
+      for (const again of [false, true]) {
+        if (again) {
+          await page.reload();
+        }
+        await legs.locator(".alt").getByText("FL100").waitFor();
+        const shown = await legs.locator(".alt").allInnerTexts();
+        const higher = ["FL80", "FL90", "FL100"];
+        assert.deepEqual(shown.join(" ").match(/FL\d+/g), higher);
+        const save = () => tap(page, "save-file");
+        const { name, text } = await savedBy(page, save);
+        assert.match(
+          name,
+          /2,000 ft higher \(SimBrief, sim only\)\.flightplan$/,
+        );
+        assert.deepEqual(
+          [...new Set(text.match(/(?<= Level=")FL\d+/g))],
+          higher,
+        );
+      }
     },
   );
 

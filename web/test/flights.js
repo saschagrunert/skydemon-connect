@@ -327,7 +327,7 @@ const clock = (minutes) =>
  *             pointsOf, and its altitude, or one for each leg, each in feet
  *             or, as a text, a flight level, e.g. "FL65"
  *   elev      the elevations of the two fields
- *   levels    the altitudes to choose from
+ *   levels    the altitudes to choose from, but for a route in steps
  *   aircraft  the names of those of AIRCRAFT, the planned one first
  *   hangar    more aircraft by name, as in AIRCRAFT
  *   loads     what those of each route, in their order, have otherwise of an
@@ -372,7 +372,8 @@ export function flightOf({
   const altitude = (ft, of) =>
     of === "FL" ? `FL${ft / 100}` : `${number(ft)} ft`;
   // Flight levels to pick start at 5,000 ft, as webplan has them.
-  const pickedUnit = (ft) => (unit === "FL" && ft >= 5000 ? "FL" : "ft");
+  const pickedUnit = (ft, was = unit) =>
+    was === "FL" && ft >= 5000 ? "FL" : "ft";
   const ownLevels = (route) =>
     [routes[route][1]]
       .flat()
@@ -381,6 +382,10 @@ export function flightOf({
           ? { ft: Number(one.slice(2)) * 100, unit: "FL" }
           : { ft: one, unit },
       );
+  const isStepped = (route) =>
+    new Set(ownLevels(route).map(({ ft }) => ft)).size > 1;
+  // What the steps of any route are moved from, as webplan has it.
+  const from = Math.max(...ownLevels(planned.route).map(({ ft }) => ft));
   const fuel = (litres) => tenth(litres / PER_UNIT[fuelUnit]);
   const said = (value) => `${value.toFixed(1)} ${TAIL[fuelUnit]}`;
   const points = Object.fromEntries(
@@ -390,16 +395,21 @@ export function flightOf({
 
   /** The flight of a pick for each question, the same one each time. */
   function flown(picks) {
-    const own = ownLevels(picks.route);
     const ft = Number(picks.altitude);
-    const isOwn =
-      picks.altitude === "planned" || (own.length === 1 && own[0].ft === ft);
-    const key = [isOwn ? "" : picks.altitude, ...Object.values(picks).slice(1)];
-    if (!made.has(key.join())) {
-      const flown = isOwn ? own : [{ ft, unit: pickedUnit(ft) }];
-      made.set(key.join(), make(picks, flown));
+    let legs = ownLevels(picks.route);
+    if (picks.altitude !== "planned") {
+      legs = isStepped(picks.route)
+        ? legs.map((leg) => {
+            const moved = leg.ft + ft - from;
+            return { ft: moved, unit: pickedUnit(moved, leg.unit) };
+          })
+        : [{ ft, unit: pickedUnit(ft) }];
     }
-    return made.get(key.join());
+    const key = JSON.stringify([legs, ...Object.values(picks).slice(1)]);
+    if (!made.has(key)) {
+      made.set(key, make(picks, legs));
+    }
+    return made.get(key);
   }
 
   /** The flight of picks, at an altitude for each leg, or one for all. */
@@ -503,22 +513,50 @@ export function flightOf({
     return top >= highest ? "leg" : "distance";
   }
 
+  /** The rows of a route in steps: none moved down too low. */
+  function moves(route) {
+    const low = Math.min(...ownLevels(route).map(({ ft }) => ft));
+    const lowest = Math.min(low, Math.max(...elev) + 1000);
+    const sub = ({ levels, levelUnits }) => {
+      const [low, high] = [Math.min(...levels), Math.max(...levels)].map((ft) =>
+        altitude(ft, levelUnits[levels.indexOf(ft)]),
+      );
+      const bare = (text) => text.replace(" ft", "");
+      const isAlike = low.startsWith("FL") === high.startsWith("FL");
+      return [
+        `${isAlike ? bare(low) : low}–${high}`,
+        `${bare(low)}–${bare(isAlike ? high.replace("FL", "") : high)}`,
+      ];
+    };
+    return [-2, -1, 0, 1, 2, 3]
+      .map((n) => n * (unit === "FL" ? 2000 : 1000))
+      .filter((by) => low + by >= lowest)
+      .map((by) => {
+        const short = by
+          ? (by < 0 ? "−" : "+") + number(Math.abs(by))
+          : "Steps";
+        const [id, name] = by
+          ? [String(from + by), `${short} ft`]
+          : ["planned", short];
+        return { id, name, short, sub, plain: by === 0 };
+      });
+  }
+
   /** The rows of each question: what each is called, by its flight. */
   const rows = {
-    altitude(picks) {
-      const own = flown({ ...picks, altitude: "planned" }).levels;
-      const steps = new Set(own).size > 1;
-      const list = offered
-        .filter((ft) => steps || ft !== own[0])
+    altitude({ route }) {
+      if (isStepped(route)) {
+        return moves(route);
+      }
+      const [own] = ownLevels(route);
+      return offered
+        .filter((ft) => ft !== own.ft)
         .map((ft) => ({
           ft,
           id: String(ft),
           name: altitude(ft, pickedUnit(ft)),
-        }));
-      const [planned] = ownLevels(picks.route);
-      const name = steps ? "Steps" : altitude(planned.ft, planned.unit);
-      list.push({ ft: steps ? -1 : own[0], id: "planned", name, plain: steps });
-      return list
+        }))
+        .concat({ ...own, id: "planned", name: altitude(own.ft, own.unit) })
         .sort((a, b) => a.ft - b.ft)
         .map((row) => ({ ...row, short: row.name.replace(" ft", "") }));
     },
@@ -582,7 +620,7 @@ export function flightOf({
 
   /** Whether a pick is one of this flight's, else the planned one counts. */
   const isPick = {
-    altitude: (id) => offered.includes(Number(id)),
+    altitude: (id, picks) => rows.altitude(picks).some((row) => row.id === id),
     power: (id, picks) => id in all[picks.aircraft].cruise,
     route: (id) => id in routes,
     aircraft: (id) => aircraft.includes(id),
@@ -590,7 +628,7 @@ export function flightOf({
 
   function choices(question, given = {}) {
     const picks = { ...planned };
-    for (const one of ["altitude", "aircraft", "power", "route"]) {
+    for (const one of ["route", "altitude", "aircraft", "power"]) {
       if (given[one] && isPick[one](given[one], picks)) {
         picks[one] = given[one];
       }
@@ -664,6 +702,7 @@ const VIA_KOBLN = [
   "EDKB:A:0 RHEIN:R:9 KOBLN:V:22 BINGN:R:31 NOVEM:R:18 EDFE:A:6",
   [1500, 2500, 2500, 3500, 3500],
 ];
+const IN_STEPS = [VIA_KOBLN[0], [3500, 4500, 4500, 5500, 5500]];
 const VIA_GIESN = [
   "EDKB:A:0 SIEGN:R:12 WESTR:W:25 GIESN:V:21 SIERR:R:16 EDFE:A:7",
   [3500, 5500, 5500, 4500, 4500],
@@ -703,6 +742,24 @@ export const FLIGHTS = {
         [1500, 2500, 2500, 4500, 5500, 5500, 3500, 3500],
       ],
     },
+  }),
+  // All of its steps can be moved either way, also beside another route.
+  moved: flightOf({
+    routes: { "via KOBLN": IN_STEPS, "via SGB": VIA_SGB },
+    aircraft: ["D-EXXX", "D-EYYY"],
+    rates: { "D-EXXX": 180, "D-EYYY": 162 },
+    currency: "EUR",
+  }),
+  beside: flightOf({
+    routes: { "via SGB": VIA_SGB, "via KOBLN": IN_STEPS },
+    aircraft: ["D-EXXX", "D-EYYY"],
+    rates: { "D-EXXX": 180, "D-EYYY": 162 },
+    currency: "EUR",
+  }),
+  // With three questions and the button for a file.
+  alone: flightOf({
+    routes: { "via KOBLN": IN_STEPS },
+    aircraft: ["D-EXXX", "D-EYYY"],
   }),
   long: flightOf({
     title: "EDXA-LOWZ",
@@ -956,6 +1013,7 @@ export const EXTREMES = {
     levels: [2500, 3500, 4500, 5500, 6500],
     routes: { ...viaSGB, high: [VIA_SGB[0], 6500] },
   }),
+  unknownSteps: flightOf({ known: false, routes: { "via KOBLN": IN_STEPS } }),
   hop: flightOf({
     routes: {
       "via SGB": [VIA_SGB[0], [2500, 9500, 2500, 2500]],

@@ -219,7 +219,8 @@ const (
 // AltitudePlanned is the pick of the altitudes the route has.
 const AltitudePlanned = "planned"
 
-// Picks are each question's pick, "" for none.
+// Picks are each question's pick, "" for none. Altitude is AltitudePlanned, or
+// what the first route's altitude becomes, see comparedLevels.
 type Picks struct {
 	Altitude string `json:"altitude"`
 	Power    string `json:"power"`

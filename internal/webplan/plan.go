@@ -108,7 +108,7 @@ func (s *sums) legTo(i int) *Leg {
 		Track:       trackOf(s.Tracks[i]),
 		LevelFt:     s.Levels[i-1],
 		FlightLevel: s.Units[i-1] == LevelFlightLevel,
-		// Another altitude picked is one for the whole flight.
+		// One altitude picked for all legs has no change on the way.
 		LevelAtEnd: point.LevelAtEnd && s.Pick.LevelFt == 0,
 		Minutes:    nil,
 		Wind:       nil,

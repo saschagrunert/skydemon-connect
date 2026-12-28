@@ -12,7 +12,7 @@
 
 /** @import { App, FilesOpened, FlightState, LastFlight, Source } from "./types.d.ts" */
 
-import { isSameCraft } from "./carry.js";
+import { isInSteps, isSameCraft, planOf } from "./carry.js";
 import { noticeOf } from "./files.js";
 import { settleTaps } from "./frame.js";
 import { notForgotten } from "./keep.js";
@@ -540,6 +540,7 @@ const sourcesOf = ({ files }) =>
  *   "" for none, and the aircraft it was in where that isn't here any more
  */
 function takeBack(app, { files, flights, did, crafts, shown }) {
+  const { planner } = app;
   const { list, flights: done } = app.state;
   let lost = "";
   // By its routes: with others open it may be of another ID.
@@ -561,7 +562,18 @@ function takeBack(app, { files, flights, did, crafts, shown }) {
       continue;
     }
     const picks = { ...one.picks };
-    const { aircraft } = picks;
+    const { aircraft, route } = picks;
+    // As in carry.js: with another first route its steps would be moved
+    // otherwise.
+    if (
+      planner &&
+      picks.altitude &&
+      route &&
+      flight !== id &&
+      isInSteps(planOf(planner, flight, { route }))
+    ) {
+      delete picks.altitude;
+    }
     if (aircraft && !aircraftOf(list, aircraft)) {
       const craft = crafts[aircraft];
       const now = list.aircraft.find((it) => craft && isSameCraft(it, craft));

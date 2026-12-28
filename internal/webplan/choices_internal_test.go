@@ -148,7 +148,7 @@ func TestQuestions(t *testing.T) {
 		{
 			QuestionAltitude,
 			Picks{Route: rhine},
-			"Steps*, 2,500 ft, 3,500 ft, 4,500 ft, 5,500 ft, 6,500 ft, 7,500 ft",
+			"Steps*, +1,000 ft, +2,000 ft, +3,000 ft",
 		},
 		{QuestionPower, Picks{}, "55 %, 65 %*, 75 %"},
 		{QuestionRoute, Picks{}, "via SGB*, via KOBLN, via GIESN"},
@@ -453,7 +453,7 @@ func madeFlight(elevations [2]int, crafts []*craft, routes ...*planned) *flight 
 		Routes: routes,
 		Crafts: crafts,
 	}
-	f.MiddleFt = middleLevel(f, routes[0])
+	f.PlannedFt = f.plannedAt(routes[0])
 
 	return f
 }

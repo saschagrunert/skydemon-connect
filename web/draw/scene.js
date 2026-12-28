@@ -21,6 +21,7 @@ import {
   number,
   plain,
   rich,
+  shiftWords,
   warning,
 } from "./words.js";
 
@@ -511,8 +512,13 @@ function spokenCost({ money, plan }, choice) {
  * @param {FuelUnit} unit
  */
 export function spokenChoice(scene, choice, unit) {
+  let [name, sub] = [choice.name, choice.sub[0]];
+  if (scene.question === "altitude") {
+    name = shiftWords(name) ?? name;
+    sub = sub?.replace("\u2013", " to ");
+  }
   /** @type {(Words | undefined)[]} */
-  const parts = [choice.name + (choice.plan ? ", planned" : ""), choice.sub[0]];
+  const parts = [name + (choice.plan ? ", planned" : ""), sub];
   const tail = choice.wind?.tail ?? null;
   if (isBlown(choice)) {
     parts.push(whyTooHigh(choice));

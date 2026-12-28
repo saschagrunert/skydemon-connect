@@ -47,6 +47,7 @@ func (f *flight) pick(want Picks) *pick {
 		Craft:    nil,
 		Cruise:   nil,
 		LevelFt:  0,
+		ShiftFt:  0,
 		Loads:    nil,
 		FuelFrom: FuelFromRoute,
 		Air:      nil,
@@ -65,11 +66,7 @@ func (f *flight) pick(want Picks) *pick {
 
 	picked.Taken.Altitude = AltitudePlanned
 
-	for _, ft := range plainLevels(f, picked.Craft) {
-		if id := strconv.Itoa(ft); id == want.Altitude && !evenAt(f, picked.Route, ft) {
-			picked.Taken.Altitude, picked.LevelFt = id, ft
-		}
-	}
+	picked.climb(want.Altitude)
 
 	picked.Loads, picked.FuelFrom, picked.Crowd = loadsOf(picked.Route, picked.Craft)
 
@@ -88,6 +85,42 @@ func (f *flight) pick(want Picks) *pick {
 	}
 
 	return picked
+}
+
+// climb takes the altitude want, one of comparedLevels as text: for a route of
+// one altitude that one, and for one of several as much more or less on all
+// its legs.
+func (k *pick) climb(want string) {
+	own := k.Flight.placeOf(k.Route)
+	levels, _ := legLevels(k.Flight, k.Route)
+
+	for _, level := range comparedLevels(k.Flight, k.Route, k.Craft) {
+		if id := strconv.Itoa(level); id != want || level == own {
+			continue
+		}
+
+		k.Taken.Altitude = want
+
+		if even(levels) {
+			k.LevelFt = level
+		} else {
+			k.ShiftFt = level - own
+		}
+	}
+}
+
+// ownLevels reports whether k is flown at the altitudes of its route.
+func (k *pick) ownLevels() bool { return k.LevelFt == 0 && k.ShiftFt == 0 }
+
+// level is the altitude k is flown at, one for all of it, see planned.level.
+func (k *pick) level() int {
+	if k.LevelFt > 0 {
+		return k.LevelFt
+	}
+
+	own, _ := k.Route.level()
+
+	return own + k.ShiftFt
 }
 
 // fly takes the aircraft and the power want picks: none where the flight's
@@ -146,14 +179,26 @@ func (k *pick) otherCraft() bool {
 // levels are the altitudes of the legs as picked, in ft, and what each is
 // shown in.
 func (k *pick) levels() ([]int, []LevelUnit) {
-	if k.LevelFt == 0 {
-		return legLevels(k.Flight, k.Route)
+	levels, units := legLevels(k.Flight, k.Route)
+
+	for i := range levels {
+		levels[i], units[i] = k.moved(levels[i], units[i])
 	}
 
-	legs := len(k.Route.Route.Points) - 1
+	return levels, units
+}
 
-	return slices.Repeat([]int{k.LevelFt}, legs),
-		slices.Repeat([]LevelUnit{pickedUnit(k.Flight, k.LevelFt)}, legs)
+// moved is an altitude of the route, was, as k picks it, and what it is shown
+// in.
+func (k *pick) moved(was int, unit LevelUnit) (int, LevelUnit) {
+	switch {
+	case k.LevelFt > 0:
+		return k.LevelFt, pickedUnit(k.Flight.Head.Unit, k.LevelFt)
+	case k.ShiftFt != 0:
+		return was + k.ShiftFt, pickedUnit(unit, was+k.ShiftFt)
+	}
+
+	return was, unit
 }
 
 // asRoute is the route as picked, as flightplan would read it from the file
@@ -165,8 +210,8 @@ func (k *pick) asRoute() *flightplan.Route {
 	out.Points = slices.Clone(out.Points)
 	out.Loads = slices.Clone(out.Loads)
 
-	if k.LevelFt != 0 {
-		k.atLevel(&out)
+	if !k.ownLevels() {
+		k.atLevels(&out)
 	}
 
 	if k.otherCraft() {
@@ -190,15 +235,38 @@ func (k *pick) asRoute() *flightplan.Route {
 	return &out
 }
 
-// atLevel puts r at k's altitude, all the way, so with no change on it.
-func (k *pick) atLevel(r *flightplan.Route) {
-	atFlightLevel := pickedUnit(k.Flight, k.LevelFt) == LevelFlightLevel
+// routeLevel is the route's own altitude as k picks it, 0 without one. One
+// that no leg is flown at may be too low or too high to be moved as much as
+// they are: it is the one planned for all of it then, see planned.level.
+func (k *pick) routeLevel() (int, LevelUnit) {
+	own, unit := k.Route.Route.LevelFt, levelUnit(k.Route.Route.FlightLevel)
+	if own == 0 && k.LevelFt == 0 {
+		return own, unit
+	}
 
-	r.LevelFt, r.FlightLevel = k.LevelFt, atFlightLevel
+	ft, as := k.moved(own, unit)
+	if ft <= 0 || ft > flightplan.MaxLevelFt {
+		return k.moved(k.Route.level())
+	}
+
+	return ft, as
+}
+
+// atLevels puts r, k's route, at k's altitudes: all the way at one, so with no
+// change on it, or each leg and the route's own as much higher or lower. One
+// without any keeps that.
+func (k *pick) atLevels(r *flightplan.Route) {
+	level, unit := k.routeLevel()
+	r.LevelFt, r.FlightLevel = level, unit == LevelFlightLevel
 
 	for i := range r.Points[1:] {
 		p := &r.Points[i+1]
-		p.LevelFt, p.FlightLevel, p.LevelAtEnd = k.LevelFt, atFlightLevel, false
+		if p.LevelFt > 0 || k.LevelFt > 0 {
+			level, unit = k.moved(p.LevelFt, unitOf(p))
+			p.LevelFt, p.FlightLevel = level, unit == LevelFlightLevel
+		}
+
+		p.LevelAtEnd = p.LevelAtEnd && k.LevelFt == 0
 	}
 }
 

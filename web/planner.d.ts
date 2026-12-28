@@ -496,7 +496,11 @@ export type Question = "altitude" | "power" | "route" | "aircraft";
 
 /** Each question's pick, a Choice.id: all four, as Go counted them. */
 export interface Picks {
-  /** "planned", or the feet as text, e.g. "6500". */
+  /**
+   * "planned", or in ft, as text, what the altitude of the flight's first
+   * route becomes, e.g. "6500": a route of one altitude is flown at it, one of
+   * several has each moved by as much.
+   */
   altitude: string;
   /** The cruise profile's name, e.g. "65 %". */
   power: string;
@@ -891,7 +895,10 @@ export interface Choices {
 export interface Choice {
   /** What to pick it by, see Picks. */
   id: string;
-  /** E.g. "6,500 ft", "FL90", "Steps", "65 %", "via SGB", "D-EXXX". */
+  /**
+   * E.g. "6,500 ft", "FL90", "Steps", "+1,000 ft", "65 %", "via SGB",
+   * "D-EXXX".
+   */
   name: string;
   /** name, shorter where there is one, e.g. "6,500". */
   short: string;
@@ -907,7 +914,7 @@ export interface Choice {
   planned: boolean;
   /** Whether this is the flight as planned, by every question. */
   plan: boolean;
-  /** Whether it is "Steps", several altitudes, among plain ones. */
+  /** Whether it is "Steps", the several altitudes the route has. */
   plain: boolean;
   points: ChoicePoint[];
   /** NM from start to end, to a tenth: draw.js rounds it to write it. */
@@ -917,8 +924,9 @@ export interface Choice {
   /** The altitude of each leg, ft. */
   levels: number[];
   /**
-   * What to show each of levels in: as the route has it, and for a picked
-   * one a flight level only from 5,000 ft up, where flight levels start.
+   * What to show each of levels in: as the route has it, and for a picked or
+   * moved one a flight level only from 5,000 ft up, where flight levels
+   * start.
    */
   levelUnits: ("ft" | "FL")[];
   /** The highest it gets, ft. */

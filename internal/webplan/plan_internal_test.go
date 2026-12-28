@@ -318,9 +318,9 @@ func TestPlanEveryPick(t *testing.T) {
 		}
 	}
 
-	// Of the 3 plain altitudes and the route's own, 3 powers, 3 routes and
-	// 2 aircraft, less the plain one the first route has.
-	if want := (3 + 4 + 4) * 3 * 2; len(seen) != want {
+	// Of the routes' own altitudes, 2 others and for the second route 1, as it
+	// can't be 1,000 ft lower, 3 powers and 2 aircraft.
+	if want := (3 + 2 + 3) * 3 * 2; len(seen) != want {
 		t.Errorf("%d flights, want %d", len(seen), want)
 	}
 }
@@ -410,9 +410,15 @@ func TestPicksTaken(t *testing.T) {
 		{"the planned altitude", Picks{Altitude: "4500"}, Picks{}, nil},
 		{"none of the altitudes", Picks{Altitude: "6000"}, Picks{}, nil},
 		{
-			"an altitude another route has on all legs not",
+			"the planned altitude, for another route in steps",
 			Picks{Altitude: "4500", Route: north},
-			Picks{Altitude: "4500", Route: north},
+			Picks{Route: north},
+			[]Question{QuestionRoute},
+		},
+		{
+			"steps moved",
+			Picks{Altitude: "5500", Route: north},
+			Picks{Altitude: "5500", Route: north},
 			[]Question{QuestionAltitude, QuestionRoute},
 		},
 		{"the planned power", Picks{Power: "65 %"}, Picks{}, nil},
@@ -591,8 +597,8 @@ func TestLasting(t *testing.T) {
 }
 
 // A route in steps is counted in cruise at its own altitude, not at its
-// highest leg's, and at the one picked for all of it: then no leg reaches
-// its altitude only by its end.
+// highest leg's, and at the one that becomes with a pick, which leaves the legs
+// that reach their altitudes only by their ends so.
 func TestPlanSteps(t *testing.T) {
 	t.Parallel()
 
@@ -607,7 +613,7 @@ func TestPlanSteps(t *testing.T) {
 		atEnd  []bool
 	}{
 		{AltitudePlanned, 4500, []bool{false, true, false}},
-		{"6500", 6500, []bool{false, false, false}},
+		{"6500", 6500, []bool{false, true, false}},
 	} {
 		s, err := sumsOf(f.pick(Picks{Altitude: tc.pick}))
 		if err != nil {
@@ -971,8 +977,8 @@ func TestPlanNoWeight(t *testing.T) {
 }
 
 // Picked altitudes are those above both fields and below the ceiling, 2,000
-// ft apart for flight levels.
-func TestPlainLevels(t *testing.T) {
+// ft apart for flight levels, and those of steps as much higher or lower.
+func TestComparedLevels(t *testing.T) {
 	t.Parallel()
 
 	const level = `Level="4500" CruiseProfile`
@@ -995,7 +1001,7 @@ func TestPlainLevels(t *testing.T) {
 				level, `Level="FL65" CruiseProfile`, `ToType="Aerodrome" Level="MSL"`,
 				`ToType="Aerodrome" Level="FL65"`, `Level="MSL"`, `Level="6050"`,
 			},
-			"Steps*, 2,050 ft, 4,050 ft, 6,050 ft, 8,050 ft, 10,050 ft, 12,050 ft",
+			"−4,000 ft, −2,000 ft, Steps*, +2,000 ft, +4,000 ft, +6,000 ft",
 		},
 		// None of its legs is at the route's own flight level.
 		{
@@ -1439,7 +1445,7 @@ func TestTripOfChoices(t *testing.T) {
 			{},
 			there.Planned,
 			{Route: there.Routes[1].ID},
-			{Route: there.Routes[1].ID, Altitude: "4500"},
+			{Route: there.Routes[1].ID, Altitude: "5500"},
 		} {
 			got, err := p.trip(TripArg{
 				Trip: p.trips[0].Head.ID, Picks: map[string]Picks{there.ID: picks},
@@ -1487,10 +1493,10 @@ func TestTripByRoutes(t *testing.T) {
 			{Power: "65 %", Route: routes[1]},
 			{Power: "55 %", Route: routes[2]},
 		}},
-		{"another route", Picks{Route: routes[2], Altitude: "4500"}, []Picks{
-			{Altitude: "4500", Power: "65 %", Route: routes[2]},
+		{"another route", Picks{Route: routes[2], Altitude: "5500"}, []Picks{
+			{Altitude: "5500", Power: "65 %", Route: routes[2]},
 			{Power: "65 %", Route: routes[1]},
-			{Altitude: "4500", Power: "75 %", Route: routes[2]},
+			{Altitude: "5500", Power: "75 %", Route: routes[2]},
 		}},
 	} {
 		got, err := p.trip(TripArg{Trip: trip.ID, Picks: map[string]Picks{there.Head.ID: tc.picks}})

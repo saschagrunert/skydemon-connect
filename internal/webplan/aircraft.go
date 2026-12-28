@@ -261,9 +261,9 @@ func (c *compared) asFlown(picked *pick, ours *craft) {
 		c.PowerOf = WhosePick
 	}
 
-	if picked.LevelFt > 0 {
-		c.LevelFt, c.LevelOf = picked.LevelFt, WhosePick
-	} else if level, _ := picked.Route.level(); level > 0 {
+	if !picked.ownLevels() {
+		c.LevelFt, c.LevelOf = picked.level(), WhosePick
+	} else if level := picked.level(); level > 0 {
 		c.LevelFt, c.LevelOf = level, WhoseFlight
 	}
 }

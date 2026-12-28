@@ -36,6 +36,7 @@ import {
 
 const THERE = "EDKB-EDFE.flightplan";
 const NORTH = "EDKB-EDFE north.flightplan";
+const RHINE = "EDKB-EDFE Rhine.flightplan";
 const BACK = "EDFE-EDKB.flightplan";
 const DAY = 24 * 60 * 60_000;
 const DATABASE = "skydemonconnect.planner.flights";
@@ -652,7 +653,7 @@ browserTest(
   PC,
   async ({ page, url }) => {
     await fly(page, url, NORTH);
-    await pick(page, "5,500 ft");
+    await pick(page, "1,000 ft higher");
     await keeps(page, 1);
     await comeBack(page, url);
     await open(page, THERE);
@@ -665,6 +666,38 @@ browserTest(
       .locator('.fd-option[aria-checked="true"]')
       .getByText("6,500 ft")
       .waitFor();
+  },
+);
+
+browserTest(
+  "steps moved beside another route aren't moved otherwise without it",
+  PC,
+  async ({ page, url }) => {
+    const question = page.locator(".fd-questions");
+    const flown = async (name, ...levels) => {
+      await row(page, name)
+        .and(page.locator('[aria-checked="true"]'))
+        .waitFor();
+      const shown = await page.locator(".legs td.alt").allInnerTexts();
+      assert.deepEqual(shown.join(" ").match(/\d,\d{3}/g), levels);
+    };
+    await fly(page, url, THERE, RHINE);
+    await question.getByText("Route").click();
+    await pick(page, "Rhine");
+    await question.getByText("Altitude").click();
+    await pick(page, "1,000 ft higher");
+    await flown("1,000 ft higher", "2,500", "3,500", "4,500");
+    await keeps(page, 1);
+    await comeBack(page, url);
+    await flight(page, "EDKB-EDFE").click();
+    await flown("1,000 ft higher", "2,500", "3,500", "4,500");
+
+    // Closed, it is kept by itself.
+    await tap(page, "close-route");
+    await keeps(page, 2);
+    await page.locator(".brand").click();
+    await flight(page, "EDKB-EDFE").nth(1).click();
+    await flown("Steps", "1,500", "2,500", "3,500");
   },
 );
 

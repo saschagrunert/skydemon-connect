@@ -158,11 +158,11 @@ type area struct {
 
 // area is f's, whatever is picked: so all its choices are in one air.
 func (f *flight) area() *area {
-	out := &area{Corners: nil, HighestFt: f.MiddleFt + levelsAbove*f.levelStep(), NM: 0}
+	out := &area{Corners: nil, HighestFt: f.PlannedFt + levelsAbove*f.levelStep(), NM: 0}
 
 	for _, r := range f.Routes {
 		levels, _ := legLevels(f, r)
-		one := r.area(slices.Max(levels))
+		one := r.area(slices.Max(levels) + f.mostHigher(r))
 		out.Corners = append(out.Corners, one.Corners...)
 		out.HighestFt, out.NM = max(out.HighestFt, one.HighestFt), max(out.NM, one.NM)
 	}
@@ -170,6 +170,16 @@ func (f *flight) area() *area {
 	out.Corners = inOrder(out.Corners)
 
 	return out
+}
+
+// mostHigher is how much higher than it is planned r may be picked: not at
+// all at one altitude, as those compared are the same for all of f's routes.
+func (f *flight) mostHigher(r *planned) int {
+	if levels, _ := legLevels(f, r); even(levels) {
+		return 0
+	}
+
+	return levelsAbove * f.levelStep()
 }
 
 // extent is how much is asked for beside the ways of the flights: each one
@@ -211,7 +221,7 @@ func (f *flight) asks(much extent) *area {
 		}
 
 		// One at the route's altitude is at a picked one with that.
-		one := way.area(cmp.Or(way.end().LevelFt, r.Route.LevelFt))
+		one := way.area(cmp.Or(way.end().LevelFt, r.Route.LevelFt+f.mostHigher(r)))
 
 		out.Corners = append(out.Corners, one.Corners...)
 		out.HighestFt = max(out.HighestFt, one.HighestFt)

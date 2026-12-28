@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/charset"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 // FuzzSkyDemon opens any file, or one of the tests' with a few of its tags
@@ -67,10 +68,12 @@ func FuzzSkyDemon(f *testing.F) {
 				{Altitude: "", Power: "", Route: "", Aircraft: ""},
 				{Altitude: "", Power: power, Route: "", Aircraft: ""},
 				{Altitude: "", Power: "", Route: "", Aircraft: c.Head.ID},
-				testHighest(flight, Picks{Altitude: "", Power: "", Route: "", Aircraft: ""}),
-				testHighest(flight, Picks{Altitude: "", Power: power, Route: "", Aircraft: c.Head.ID}),
+				testEnd(flight, 0, Picks{Altitude: "", Power: "", Route: "", Aircraft: ""}),
+				testEnd(flight, 1, Picks{Altitude: "", Power: "", Route: "", Aircraft: ""}),
+				testEnd(flight, 1, Picks{Altitude: "", Power: power, Route: "", Aircraft: c.Head.ID}),
 			} {
 				testFuzzPick(t, p, flight.pick(one), one)
+				testFuzzShift(t, flight.pick(one))
 			}
 
 			testFuzzPage(t, p, &AircraftPageArg{Flight: flight.Head.ID, Power: power})
@@ -155,14 +158,43 @@ func notInternal(t *testing.T, err error) {
 	}
 }
 
-// testHighest is want at the highest altitude f is compared at.
-func testHighest(f *flight, want Picks) Picks {
-	levels := plainLevels(f, f.Routes[0].Craft)
+// testEnd is want at the lowest altitude f is compared at, or, with highest 1,
+// at the highest.
+func testEnd(f *flight, highest int, want Picks) Picks {
+	levels := comparedLevels(f, f.Routes[0], f.Routes[0].Craft)
 	if len(levels) > 0 {
-		want.Altitude = strconv.Itoa(levels[len(levels)-1])
+		want.Altitude = strconv.Itoa(levels[highest*(len(levels)-1)])
 	}
 
 	return want
+}
+
+// testFuzzShift checks that steps that are moved stay the same steps, and none
+// is where no altitude can be.
+func testFuzzShift(t *testing.T, picked *pick) {
+	t.Helper()
+
+	if picked.ShiftFt == 0 {
+		return
+	}
+
+	was, moved := picked.Route.Route, picked.asRoute()
+	own, _ := legLevels(picked.Flight, picked.Route)
+	levels, _ := picked.levels()
+
+	for i, ft := range levels {
+		p := &moved.Points[i+1]
+
+		if ft-own[i] != picked.ShiftFt || ft < 1 || ft > flightplan.MaxLevelFt ||
+			p.LevelFt != ft && p.LevelFt != 0 || p.LevelAtEnd != was.Points[i+1].LevelAtEnd {
+			t.Errorf("moved by %d: leg %d from %d to %d, %+v", picked.ShiftFt, i+1, own[i], ft, p)
+		}
+	}
+
+	// So that the file, opened again, is planned at what was picked.
+	if ft, _ := moved.PlannedLevel(); ft != picked.level() {
+		t.Errorf("moved by %d: planned at %d, not %d", picked.ShiftFt, ft, picked.level())
+	}
 }
 
 // testFuzzKeep keeps the aircraft of f and brings it back.

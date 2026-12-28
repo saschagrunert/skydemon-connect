@@ -113,17 +113,18 @@ func (s *sums) onward(perf *route.Performance) (*onward, error) {
 	return out, nil
 }
 
-// onwardLevel is the altitude flown to the alternate: its own, else the one
-// picked, else the route's, or, without that, the one of the last leg.
+// onwardLevel is the altitude flown to the alternate: its own, else the
+// route's as picked, or, without that, the one of the last leg.
 func (s *sums) onwardLevel(to *flightplan.Point) (int, LevelUnit) {
-	own, last := s.Pick.Route.Route, len(s.Levels)-1
-
-	switch {
-	case to.LevelFt > 0:
+	if to.LevelFt > 0 {
 		return to.LevelFt, unitOf(to)
-	case own.LevelFt > 0 && s.Pick.LevelFt == 0:
-		return own.LevelFt, levelUnit(own.FlightLevel)
 	}
+
+	if ft, unit := s.Pick.routeLevel(); ft > 0 {
+		return ft, unit
+	}
+
+	last := len(s.Levels) - 1
 
 	return s.Levels[last], s.Units[last]
 }

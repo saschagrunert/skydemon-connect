@@ -268,8 +268,7 @@ func TestSimBriefLinkFigures(t *testing.T) {
 		"steps": {Picks{Route: f.Routes[2].Head.ID}, exampleNow(), "5,500 ft", true, true},
 		"steps and an altitude": {
 			Picks{Route: f.Routes[2].Head.ID, Altitude: "6500"},
-			exampleNow(), "6,500 ft", false,
-			true,
+			exampleNow(), "7,500 ft", true, true,
 		},
 		"a day later": {Picks{}, exampleNow().Add(24 * time.Hour), "4,500 ft", false, false},
 	} {

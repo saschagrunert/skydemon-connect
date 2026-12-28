@@ -225,6 +225,15 @@ function withSymbol(frame, spots, points, named) {
 }
 
 /**
+ * Whether a choice that isn't picked has a line.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ */
+export const hasLine = ({ question }, { plan, levels }) =>
+  plan || question !== "altitude" || new Set(levels).size === 1;
+
+/**
  * The line of a choice that isn't picked, px. One of another altitude ends
  * where it starts down: the ways down are a tangle. One the wind is too
  * strong for has none.
@@ -235,7 +244,7 @@ function withSymbol(frame, spots, points, named) {
  * @returns {[number, number][]}
  */
 export function hairline(frame, scene, choice) {
-  if (isBlown(choice)) {
+  if (isBlown(choice) || !hasLine(scene, choice)) {
     return [];
   }
   if (choice.path.length === 0) {
@@ -284,7 +293,7 @@ export function otherElements(frame, scene) {
   const dots = [];
   const kind = question === "altitude" ? "fd-hair" : "fd-hair fd-few";
   const elements = others
-    .filter((choice) => !isBlown(choice))
+    .filter((choice) => !isBlown(choice) && hasLine(scene, choice))
     .sort((a, b) => Number(a.plan) - Number(b.plan))
     .flatMap((choice) => {
       const line = svg("path", {

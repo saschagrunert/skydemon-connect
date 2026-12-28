@@ -163,7 +163,14 @@ func (k *pick) fileName(simulatorOnly bool) string {
 func (k *pick) pickedText(question Question) string {
 	switch question {
 	case QuestionAltitude:
-		return levelText(k.LevelFt, pickedUnit(k.Flight, k.LevelFt))
+		switch {
+		case k.ShiftFt > 0:
+			return feetText(k.ShiftFt) + " higher"
+		case k.ShiftFt < 0:
+			return feetText(-k.ShiftFt) + " lower"
+		}
+
+		return levelText(k.moved(0, LevelFeet))
 	case QuestionPower:
 		return k.Taken.Power
 	case QuestionAircraft:

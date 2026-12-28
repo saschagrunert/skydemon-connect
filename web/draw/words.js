@@ -259,6 +259,17 @@ const changed = (words, change) =>
   spans(words).map((span, i) => ({ ...span, text: change(span.text, i) }));
 
 /**
+ * How much higher or lower a choice of altitudes is, in words, e.g.
+ * "1,000 ft higher" for "+1,000 ft", null for another name.
+ *
+ * @param {string} name
+ */
+export function shiftWords(name) {
+  const [, sign, by] = /^([+\u2212])(.+)$/.exec(name) ?? [];
+  return by ? `${by} ${sign === "+" ? "higher" : "lower"}` : null;
+}
+
+/**
  * words that begin a sentence.
  *
  * @param {Words} words
