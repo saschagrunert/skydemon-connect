@@ -69,6 +69,31 @@
   }
 
   /**
+   * The runway of the avionics' own visual approach in fpl, by its name of two
+   * digits, "" for none: an older framework tells it alone. It stays there as
+   * the pilot changes the destination, so none but of an approach there.
+   * @param {FlightPlan} fpl
+   */
+  function visualRunway(fpl) {
+    const { approachFacilityIcao, approachFacilityIcaoStruct } =
+      fpl.procedureDetails || {};
+    const icao = fixIcaoOf({
+      fixIcao: approachFacilityIcao,
+      fixIcaoStruct: approachFacilityIcaoStruct,
+    });
+    if (
+      typeof fpl.getUserData !== "function" ||
+      icao === "" ||
+      icao !== airportIcaoOf(fpl, "destination")
+    ) {
+      return "";
+    }
+    const { runwayDesignation = "" } =
+      /** @type {any} */ (fpl.getUserData("visual_approach_data")) || {};
+    return runwayText(runwayDesignation || fpl.getUserData("visual_approach"));
+  }
+
+  /**
    * How far fms is on the approach in fpl, as its own flight phase has it, see
    * Fms.updateFlightPhase: "a" before the leg to the final approach fix, "f"
    * on it, "p" past it, "m" on the missed approach. The last such leg, as a
@@ -238,12 +263,14 @@
    * there, as text, "" for none, one whose airport isn't known yet or too long
    * a text, e.g.
    *
-   *     nf_50.0000_8.0000_ILS_110.30_IFSW_257_3.0_80_FRANK_TAGIL.079.L.10m.400_EDFE_ILS 26
+   *     nf_50.0000_8.0000_ILS_110.30_IFSW_257_3.0_80_FRANK_TAGIL.079.L.10m.400_EDFE_26_ILS 26
    *
    * What the CDI is to be on for it, n a NAV radio, g GPS, x for not known or
    * by GPS whatever it is, as the G3X Touch flies all, and approachPhase's; its
    * final approach fix, else, with x, its airport; stationOf's; missedParts';
-   * its airport and its name. It needs no route of SkyDemon's.
+   * its airport, its runway, "" for a circling one, and its name. Of the
+   * avionics' own visual approach, which has no card, only its airport and its
+   * runway, after a v. It needs no route of SkyDemon's.
    * @param {Fms} fms
    * @param {{ ownFirst: boolean, facilityOf(fms: Fms, icao: string): any, positionOf(fms: Fms, p: any): { lat: number, lon: number } | null, nameOf(approach: any): string }} plan
    */
@@ -251,6 +278,11 @@
     const fpl = fms.hasPrimaryFlightPlan() ? fms.getPrimaryFlightPlan() : null;
     const loaded = fpl && loadedApproach(fpl);
     const facilityOf = (icao) => plan.facilityOf(fms, icao);
+    const visual = fpl && !loaded ? visualRunway(fpl) : "";
+    if (fpl && visual) {
+      const to = identText(airportIcaoOf(fpl, "destination"));
+      return "va_0.0_0.0" + "_".repeat(9) + to + "_" + visual + "_";
+    }
     if (!fpl || !loaded || !loaded.icao) {
       return "";
     }
@@ -281,6 +313,13 @@
         station || ["", "", "", "", ""],
         missedParts(approach.missedLegs || []),
         identText(loaded.icao),
+        // Without a name of it, it is a circling one to the avionics too.
+        approach.runway === ""
+          ? ""
+          : runwayText(
+              approach.runwayNumber +
+                (RUNWAY_LETTERS[approach.runwayDesignator] || ""),
+            ),
         plan.nameOf(approach).trim(),
       )
       .join("_");

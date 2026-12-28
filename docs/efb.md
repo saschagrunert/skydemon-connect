@@ -67,12 +67,12 @@ Descend in 11 NM, 5:50 min, and the destination, how far and how long it is,
 its time and the fuel left there, below it the alternate, alike; the ground
 speed, the wind, below it an arrow up with 7 and one to the left with 12 kt,
 fuel and flow; the landing at the destination, its runway drawn to scale,
-the descent from 50 ft above it, what is needed of it and what is left, and
-below it in one line what is left at the alternate; the pilot log with the 3
+the descent from 50 ft above it, what is needed of it and what is left, the
+METAR nearest it, and below it in one line what is left at the alternate; the pilot log with the 3
 points passed in one row, the last at 15:01Z, and the ETAs and fuel left
 ahead, and below the destination its ATIS, tower and ground and the FIS
-there, 123.525, as buttons and COM2 standby 126.105; the nearest
-METAR; and the block times">
+there, 123.525, as buttons and COM2 standby 126.105; and the block
+times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -87,9 +87,9 @@ with a triangle at its end shows more below it when tapped.
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
 next point with the trip from the side, what the aircraft does now in one
-row, and the landing at the destination and the alternate; on the right the
-pilot log with the FIS there below the destination's frequencies, the nearest
-METAR and the block times">
+row, and the landing at the destination, with the METAR nearest it, and at the
+alternate; on the right the pilot log with the FIS there below the
+destination's frequencies, and the block times">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -97,9 +97,9 @@ The page Flight in a window 1280 px wide: two columns.
 In two columns the page **Plan** has the balance and the takeoff and landing
 on the right, all else on the left; without either, the route on the left,
 the rest on the right. The page **Flight** has the pilot log on the right,
-and below it, while the takeoff or the landing shows on the left, the nearest
-METAR and the block times, else on the left. Before the engines run it has
-the pilot log alone, over the whole width.
+and below it, while the takeoff or the landing shows on the left, the block
+times, else on the left. Before the engines run it has the pilot log alone,
+over the whole width.
 
 ### The status line
 
@@ -232,9 +232,9 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   route's alternate, how far on it is from there and the fuel left if you
   climb again and fly on to it, in amber and red alike. Divert to it on the
   last leg, and a few miles on it is the next point, straight from where
-  you are, until you turn back to the destination or to a point of its
-  approach; the line of the destination stays, with what would be left if
-  you did. The pilot log below stays the route's. After the landing,
+  you are, with its ETA and the fuel left there, until you turn back to the
+  destination or to a point of its approach; the destination has the small
+  line then, with what would be left if you did. After the landing,
   [the flight summed up](#the-flight-summed-up) instead and the next route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs, and
@@ -251,22 +251,23 @@ the first set-up at the route's start waits, e.g. for the avionics' power.
   of the destination the landing there and at the alternate, of an aircraft
   whose distances are known. Back to where you took off it comes on the
   route's last leg; diverting to the alternate from there, within 30 NM of
-  that. Only the one you land at is drawn: the other is one line with what is
-  left there, until tapped.
+  that. Only the one you land at is drawn, with [its METAR](#the-metar) below:
+  the other is one line with what is left there, until tapped.
 - **FIS:** [whom to call where you are](#the-fis-where-you-are), with
   an openAIP key, below the pilot log's last point, with the other
   frequencies you need then.
-- [The pilot log](#the-pilot-log), [the nearest METAR](#the-nearest-metar)
-  and [the block times](#the-block-times).
+- [The pilot log](#the-pilot-log), [the METAR](#the-metar) while no takeoff
+  or landing has it, and [the block times](#the-block-times).
 
 <img src="images/efb/diverted-936.png" width="420"
 alt="The page Flight on a diversion: the next point is the alternate EDFZ,
 5.2 NM and 3:12 min to go, heading 256 degrees; the trip from the side,
-its last 30 NM, which end at EDFZ, with Descend now; below it the
-destination EDFE, 14 NM and 7 min back, and Alternate EDFZ, 15:37Z, 110.6 L
-left there; the landing on runway 25R of EDFZ, 440 m left, and in one line
-EDFE, 820 m left; in the pilot log, below EDFE, EDFZ with its ATIS and tower
-and the FIS there as buttons">
+its last 30 NM, which end at EDFZ, with Descend now; below it 15:37Z and 110.6 L left there,
+and small the destination EDFE, 14 NM and 7 min back, 108.9 L left; the landing
+on runway 25R of EDFZ, 440 m left, with the METAR nearest it, and in one line
+EDFE, 820 m left; in the pilot log EDFE dimmed, and below it EDFZ marked as the
+point flown to, with its ETA, its fuel, and its ATIS and tower and the FIS there
+as buttons">
 
 On the way to the alternate.
 
@@ -434,13 +435,14 @@ A SID and a STAR loaded before the flight, with their limits.
 <img src="images/efb/approach-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, with an approach
 loaded in the G1000: the line ahead in the trip from the side sky blue, then
-orange along the approach; in the pilot log, below the next point, NOVEM, the
-line Approach RNAV GPS 08 LPV, then beside an orange bar its points TAGIL, at
-or above 3,000 ft at 210 kt or less, with Hold: time not counted, and OSPAK, at
-or above 2,000 ft, each with its ETA and the fuel left there, and the
-destination EDFE, with the fuel planned too and its ATIS, tower and ground and
-the FIS there as buttons; below them Avionics' flight plan 89 NM and
-SkyDemon's plan 75 NM">
+orange along the approach; the landing on its runway, 08, with in amber
+Tailwind: the wind favours 26, and the METAR of EDFE; in the pilot log, below
+the next point, NOVEM, the line Approach RNAV GPS 08 LPV, then beside an orange
+bar its points TAGIL, at or above 3,000 ft at 210 kt or less, with Hold: time
+not counted, and OSPAK, at or above 2,000 ft, each with its ETA and the fuel
+left there, and the destination EDFE, with the fuel planned too and its ATIS,
+tower and ground and the FIS there as buttons; below them Avionics' flight plan
+89 NM and SkyDemon's plan 75 NM">
 
 An approach with a hold, loaded in flight. The time and fuel in a hold or
 a procedure turn aren't counted, and to a point you are vectored to the
@@ -514,7 +516,7 @@ The pilot log shows the frequencies you need now by themselves, in the
 order you call them: the start's from the engine start to the takeoff,
 e.g. **DEL**, **GND**, **TWR** and **ATIS**, and, of a route that isn't
 VFR, **DEP**; the destination's from 30 NM out until you land, the ATIS
-first, then e.g. **APP**, **TWR** and **GND**, or, on a diversion, the
+first, then e.g. **APP**, **TWR** and **GND**, or, as soon as you divert, the
 alternate's, in a row of its own below the others. Tap the point to close
 them, or any other point to see its own.
 
@@ -538,19 +540,22 @@ route, until the [arrival presets](cockpit-setup.md#arrival-presets) 30 NM
 out, a turnaround's set-up or
 [one anew with a tap](cockpit-setup.md#anew-with-a-tap).
 
-### The nearest METAR
+### The METAR
 
-From the engine start on, the page shows the nearest METAR MSFS has within
-30 NM, with how far its station is. As you come within 30 NM of the
-destination, the one nearest to that shows above it. Its wind is the
-station's, as an ATIS tells it; the page's **Wind** is MSFS's at the
-aircraft, which can differ.
+From the engine start on, the page shows one METAR of MSFS: the start's until
+the takeoff, then the destination's, or the alternate's once you divert. It
+stands below that airfield's runway while the page shows it, else by itself.
+Where the airfield has none, it is the nearest station's within 30 NM of it,
+which is named, e.g. **METAR for EDMK: Memmingen (EDJA), 14 NM from it**, and
+where there is none either, the one nearest to you, with how far its station
+is. Its wind is the station's, as an ATIS tells it; the page's **Wind** is
+MSFS's at the aircraft, which can differ.
 
-Below the destination's own METAR stands which runway its wind favours, with
-the headwind and the crosswind as you land there, by the same arrows, and the
-runway's length past its threshold and its surface in MSFS. The ATIS or the
-tower may have another one in use. How much of a runway you need, and by
-which figures: [Takeoff and landing distances](distances.md).
+Within 30 NM of the destination, of an aircraft whose distances aren't known,
+it has below it which runway its wind favours, with the headwind and the
+crosswind as you land there, by the same arrows, and the runway's length past
+its threshold and its surface in MSFS. The ATIS or the tower may have another
+one in use.
 
 ### The FIS where you are
 
@@ -874,8 +879,8 @@ SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt, the wind,
 below it an arrow down with 11 and one to the right with 8 kt, and fuel; the
 takeoff on the wet runway 29 of 800 m from an intersection, 250 m left out
 and dark in the drawing, tight, 70 m left, what is advised reaching past the
-runway's end in amber, wet not counted; the pilot log, below the start its
-AFIS as a button; the nearest METAR, of Koln/Bonn (EDDK); and the block times
+runway's end in amber, wet not counted, and the METAR nearest it, of Koln/Bonn
+(EDDK); the pilot log, below the start its AFIS as a button; and the block times
 with the engine start and off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
@@ -914,6 +919,12 @@ with arrows before it, 50 ft above the threshold, 550 m left; and the
 alternate EDFZ, whose runway of 3,800 m is cut by a gap, 3,240 m left">
 
 A takeoff too short, a displaced threshold and a long runway.
+
+A landing is on the runway of the [approach](#the-approach) loaded in the
+avionics, and changes with it; tap it to pick another. Without one, and for a
+circling approach, it is on SimBrief's, else on the one the wind favours. With
+a tailwind of 5 kt or more on a runway planned, an amber line says so, e.g.
+`Tailwind: the wind favours 26`.
 
 The wind, the temperature and the QNH are MSFS's where you stand, else of
 the field's METAR, else of the nearest station within 30 NM, which is named.

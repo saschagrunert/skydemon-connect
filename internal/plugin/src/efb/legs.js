@@ -4,14 +4,13 @@
    * and in the climb and the descent as far as SkyDemon has figures of
    * them, see levelChanges. cruiseSec is what all of it would take in
    * cruise, and climbSec what climbing takes more.
-   * The totals are { from, fromName, fromPos, fromInfo, legs, nm, sec,
-   * fuel }, their time and fuel null unless every leg has one, with the
-   * fields' elevations counted with, see Fields, runways, the
-   * destination's, see runwayEnds, and path, its line seen from the side,
+   * The totals are { from, fromName, fromPos, fromInfo, legs, nm, sec, fuel },
+   * their time and fuel null unless every leg has one, with the fields'
+   * elevations counted with, see Fields, and path, its line seen from the side,
    * see pathOf. Each point is named by its facility, with what facilityInfo
    * shows of it in fromInfo or toInfo, else by its ident in idents, as the
-   * G1000 names its user waypoint, with its position in fromPos or toPos,
-   * else by its position alone:
+   * G1000 names its user waypoint, with its position in fromPos or toPos, else
+   * by its position alone:
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
@@ -107,7 +106,6 @@
       fromFt,
       toFt,
       toKnown: !!toKnown,
-      runways: runwayEnds(end),
       path: pathOf(
         slopes,
         changes,

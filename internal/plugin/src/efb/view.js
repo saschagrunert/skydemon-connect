@@ -1142,8 +1142,9 @@
     /**
      * What the aircraft needs at the route's fields: on the Plan page all
      * of them, of the route shown there, with the pilot's own figures, and
-     * on the Flight page those that count now, see FieldLooks. Not during a
-     * tap, whose row would be another by its end.
+     * on the Flight page those that count now, see FieldLooks, with the METAR
+     * of theirs, see showMetar. Not during a tap, whose row would be another
+     * by its end.
      */
     showFields() {
       const f = this.sender.fields.get();
@@ -1165,11 +1166,35 @@
         own,
       );
       const now = f
-        ? fieldsHtml(f, f.now, this.openField, this.room, true)
+        ? fieldsHtml(f, f.now, this.openField, this.room, true, this.metar())
         : "";
       this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
       this.shown("fieldNow", now !== "");
+      this.showMetar();
       this.place();
+    }
+
+    /** The METAR of the page Flight, see FieldLooks.metar, null for none. */
+    metar() {
+      const live = this.sender.live.get();
+      return (live && live.metar) || null;
+    }
+
+    /**
+     * Shows the METAR in a card of its own, but where its field's runway
+     * shows, below that: see showFields.
+     */
+    showMetar() {
+      const metar = this.metar();
+      const f = this.sender.fields.get();
+      const shown = !!f && !!metar && f.now.some((at) => at === metar.at);
+      const html = shown ? "" : metarHtml(metar);
+      if (this.written.metarCard !== html) {
+        this.written.metarCard = html;
+        // Its text as the sim gives it, see metarHtml.
+        this.refs.metarCard.instance.innerHTML = html;
+      }
+      this.shown("metarCard", html !== "");
     }
 
     /**
@@ -1922,7 +1947,7 @@
     /**
      * Shows the live log, in the pilot log, see showDetails, the next
      * point until the landing, see nextParts, what the aircraft does now,
-     * the approach and the destination's and the nearest METAR, unless hidden:
+     * the approach and the METAR, see showMetar, unless hidden:
      * the tracker goes on meanwhile. Not before the page is made.
      */
     showLive() {
@@ -1941,15 +1966,7 @@
           tanksHtml(live),
       );
       this.showApproach();
-      // Its text as the sim gives it, see metarHtml.
-      const metar =
-        metarHtml(live && live.metarThere) + metarHtml(live && live.metar);
-      if (this.written.metarCard !== metar) {
-        this.written.metarCard = metar;
-        this.refs.metarCard.instance.innerHTML = metar;
-      }
-      this.shown("metarCard", metar !== "");
-      this.place();
+      this.showFields();
     }
 
     /**

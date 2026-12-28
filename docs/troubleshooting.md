@@ -738,7 +738,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   [Why](rules.md#the-pilot-log)
 
 - `Wind favours RWY 26: ↓ 9 → 4 kt, 1,400 m asphalt`, below the
-  destination's METAR
+  METAR of the field you land at
 
   Worked out of that METAR and MSFS's runways; the ATIS or the tower may
   have another one in use. [Why](rules.md#the-pilot-log)

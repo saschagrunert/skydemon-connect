@@ -92,7 +92,7 @@ const (
 type Why string
 
 // The reasons, in the order they count: the pilot picked it, or typed it in,
-// SimBrief planned it, the wind favours it, it is the longest.
+// the approach loaded or SimBrief has it, the wind favours it, it is the longest.
 const (
 	Picked     Why = "picked"
 	Typed      Why = "own"
@@ -180,7 +180,8 @@ type Field struct {
 	Wind        *Wind    `json:"wind"`
 	State       State    `json:"state"`
 	Ends        []End    `json:"ends"`
-	// Pick is the pilot's, and Planned SimBrief's, by End.Name.
+	// Pick is the pilot's, and Planned the loaded approach's, else
+	// SimBrief's, by End.Name.
 	Pick    string `json:"pick"`
 	Planned string `json:"planned"`
 	// LessM is how much of the runway the pilot leaves out.

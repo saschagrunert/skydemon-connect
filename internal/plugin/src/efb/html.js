@@ -838,10 +838,11 @@
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
    * avionics' flight plan, see logOf, it has a line each above the points of
    * the SID, the STAR and the approach, the points' marks, and both totals.
-   * called is the point open by itself, see calledPoint, null for none; the
-   * alternate, on the way to it, has a row of its own below the others. The
-   * FIS, see fisParts, comes behind the last one's frequencies while they are
-   * open, else below it.
+   * called is the point open by itself, see calledPoint, null for none. On a
+   * diversion the alternate has a row of its own below the others, the one
+   * marked then, by the way straight there, see StraightTo, and those not
+   * passed are dimmed as well. The FIS, see fisParts, comes behind the last
+   * one's frequencies while they are open, else below it.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -868,7 +869,11 @@
     const passed =
       flying && unfolded !== null ? pointsPassed(live, open, unfolded) : 0;
     const ahead = flying && unfolded !== null && !!live.at[live.legIndex];
-    const timed = flying && live.at.some((a) => a && a.eta !== null);
+    const straight = flying ? divertsTo(live) : null;
+    const alternate = straight && alternateOf(d);
+    const timed =
+      flying &&
+      [straight, ...live.at].some((a) => a !== null && a.eta !== null);
     const estimated = flying && live.at.some((a) => a && a.fuel !== null);
     const fuelCell = (i, est) => {
       const plan = left[i];
@@ -888,15 +893,21 @@
         planned,
       );
     };
-    // The alternate's is none.
-    const passedAt = (i) =>
-      flying && i <= legs.length ? live.passed[i] : null;
+    const passedAt = (i) => {
+      const ata = i > legs.length ? straight && straight.ata : null;
+      return flying && i <= legs.length ? live.passed[i] : ata;
+    };
+    const next = alternate ? legs.length + 1 : flying ? live.legIndex : null;
     // The destination is of the last leg, which stays the one flown.
     const isBehind = (i) =>
       flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
     const isOpen = (i) =>
       i === open || (called !== null && called.open && i === called.at);
-    const last = Math.max(legs.length, called ? called.at : 0);
+    // The alternate's stays while it is called, e.g. once down there.
+    const last = Math.max(
+      legs.length + (alternate ? 1 : 0),
+      called ? called.at : 0,
+    );
     const fis = fisParts(live && live.fis);
     const parts = partsOf(d);
     const row = (i, cells) => {
@@ -905,9 +916,9 @@
       }
       const cls = [
         PART_CLASSES[parts[i]],
-        isBehind(i)
+        isBehind(i) || (alternate && i <= legs.length)
           ? ahead && "sdc-passed"
-          : flying && i === live.legIndex && "sdc-active",
+          : i === next && "sdc-active",
       ]
         .filter(Boolean)
         .join(" ");
@@ -922,12 +933,7 @@
         cells +
         "</tr>" +
         (isOpen(i)
-          ? moreRow(
-              cls,
-              called && i > legs.length
-                ? infoHtml([], called.info, tuned, fis)
-                : pointMoreHtml(d, i, tuned, i === last ? fis : []),
-            )
+          ? moreRow(cls, openHtml(d, i, called, tuned, i === last ? fis : []))
           : "")
       );
     };
@@ -950,7 +956,7 @@
       const ata = passedAt(i);
       let over;
       if (at && at.eta !== null) {
-        const text = flying && i === live.legIndex ? toGoText : timeText;
+        const text = i === next ? toGoText : timeText;
         over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
       } else if (isBehind(i)) {
         // Not where it didn't come near it.
@@ -989,11 +995,8 @@
           ),
       );
     });
-    if (called && called.at > legs.length) {
-      rows += row(
-        called.at,
-        pointCell(called.name, "Alternate", "") + "<td></td>".repeat(5),
-      );
+    if (last > legs.length) {
+      rows += row(last, alternateCells(alternate, called, live, unit, cell));
     }
 
     // Two lines to a heading, as to a cell, each naming the value on its
@@ -1036,6 +1039,65 @@
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
       creditsHtml(r.points, live && live.fis)
+    );
+  }
+
+  /**
+   * What is open below the row of point i in the pilot log of d, as HTML, see
+   * pointMoreHtml: of the alternate, also as the log's last point, what is
+   * known of its airport while that is called.
+   * @param {RouteDetails} d
+   * @param {number} i
+   * @param {CalledPoint | null} called
+   * @param {Tuned | null} tuned
+   * @param {Freq[]} fis
+   */
+  function openHtml(d, i, called, tuned, fis) {
+    if (called && called.of === "alternate" && i === called.at) {
+      return infoHtml([], called.info, tuned, fis);
+    }
+    return i > d.legs.legs.length
+      ? infoHtml([], "", tuned, fis)
+      : pointMoreHtml(d, i, tuned, fis);
+  }
+
+  /**
+   * The cells of the alternate's row in the pilot log: to, see alternateOf,
+   * flown straight to by live, the live log, null where not, else its name
+   * alone, by called. See routeHtml, whose unit and cell are given. Without a
+   * fuel planned, as that is by the destination.
+   * @param {ReturnType<typeof alternateOf>} to
+   * @param {CalledPoint | null} called
+   * @param {Live | null} live
+   * @param {string} unit
+   * @param {(top: string, bottom: string) => string} cell
+   */
+  function alternateCells(to, called, live, unit, cell) {
+    const name = to ? to.name : called ? called.name : "";
+    const point = pointCell(name, "Alternate", "");
+    const straight = divertsTo(live);
+    if (!to || !straight || !live || !live.alternate) {
+      return point + "<td></td>".repeat(5);
+    }
+    const { track, began, ata, eta, ete } = straight;
+    const { fuel, low } = live.alternate;
+    const est = fuel !== null ? fuelIn(fuel, unit, live.lbsPerGallon) : 0;
+    const at = ata !== null ? ata : eta;
+    return (
+      point +
+      cell(altText(to.levelFt, to.flightLevel), "") +
+      cell(String(track.deg).padStart(3, "0"), "") +
+      cell(began.nm.toFixed(0), "") +
+      cell(
+        at !== null ? zuluText(at) : "",
+        ata === null && ete !== null ? toGoText(ete) : "",
+      ) +
+      cell(
+        fuel !== null
+          ? fuelHtml(tenthText(est) + fuelWord("est"), est, low)
+          : "",
+        "",
+      )
     );
   }
 
@@ -1389,8 +1451,9 @@
 
   /**
    * The point of the pilot log open by itself, see calledPoint: Called, with
-   * at, its number from the start, the alternate's one more than the last's,
-   * and open, unless the pilot closed it.
+   * at, its number from the start, the alternate's one more than the last's
+   * but where the log ends there, see alternatePoint, and open, unless the
+   * pilot closed it.
    * @typedef {Called & { at: number, open: boolean }} CalledPoint
    */
 
@@ -1409,7 +1472,9 @@
     }
     const { of, name } = called;
     const last = d.legs.legs.length;
-    const at = of === "start" ? 0 : of === "end" ? last : last + 1;
+    const ends = !!d.route.alternate && alternatePoint(d.route) === null;
+    const beyond = of === "alternate" && !ends;
+    const at = of === "start" ? 0 : beyond ? last + 1 : last;
     const info = of === "alternate" ? called.info : pointInfo(d, at);
     return info.split(" · ").some(tunable)
       ? { of, name, info, at, open: of !== shut }
@@ -1483,40 +1548,45 @@
   }
 
   /**
-   * metar, the nearest METAR, see SimWeather.nearest, as HTML: its
-   * station, named by its airport, see airportName, and its distance, see
-   * nmText, and below it its text, see metarBody, e.g. "METAR Memmingen
-   * (EDJA), 14 NM" and "151150Z 04003KT 9999 FEW040 05/M01 Q1028", "METAR
-   * EDJA, 14 NM" without a name, "SPECI …" for a special report; ""
-   * without metar. The destination's own, see METARThere, without the
-   * distance, e.g. "METAR Memmingen (EDJA)", another's with its distance
-   * from there, e.g. "METAR for EDMK: Memmingen (EDJA), 14 NM from it".
-   * Its text as the sim gives it, not kept together, see keepTogether: it
-   * wraps where a line ends. Below it which runway its wind favours, where
-   * it has that, see favourRunway.
-   * @param {NearestMETAR | METARThere | null | undefined} metar
+   * What tells metar's station, see NearestMETAR: kind, "SPECI" for a special
+   * report, else "METAR", and station, named by its airport, see airportName,
+   * with its distance, see nmText, e.g. "Memmingen (EDJA), 14 NM", "EDJA, 14
+   * NM" without a name, a field's own without it, e.g. "Memmingen (EDJA)",
+   * another's for one with "from it", where known.
+   * @param {NearestMETAR} metar
+   */
+  function metarHead({ ident, name, text, m, of }) {
+    const airport = airportName(name, ident);
+    return {
+      kind: /^\s*SPECI\s/.test(String(text || "")) ? "SPECI" : "METAR",
+      station:
+        (airport ? airport + " (" + ident + ")" : ident) +
+        (of === "" || !(m > 0) ? "" : ", " + nmText(m) + " NM") +
+        (of && m > 0 ? " from it" : ""),
+    };
+  }
+
+  /**
+   * metar, the one the pilot needs, see FieldLooks.metar, in a card of its
+   * own, as HTML: its station, see metarHead, and below it its text, see
+   * metarTextHtml, e.g. "METAR Memmingen (EDJA)", "METAR for EDMK: Memmingen
+   * (EDJA), 14 NM from it" and "151150Z 04003KT 9999 FEW040 05/M01 Q1028"; ""
+   * without metar. Below it which runway its wind favours, where it has that,
+   * see favourRunway.
+   * @param {NearestMETAR | null | undefined} metar
    */
   function metarHtml(metar) {
     if (!metar) {
       return "";
     }
-    const name = airportName(metar.name, metar.ident);
-    const kind = /^\s*SPECI\s/.test(String(metar.text || ""))
-      ? "SPECI"
-      : "METAR";
-    const of = "of" in metar ? metar.of : null;
+    const { kind, station } = metarHead(metar);
     const head =
-      kind +
-      (of ? " for " + of + ":" : "") +
-      " " +
-      (name ? name + " (" + metar.ident + ")" : metar.ident) +
-      (of === "" ? "" : ", " + nmText(metar.m) + " NM") +
-      (of ? " from it" : "");
+      kind + (metar.of ? " for " + metar.of + ":" : "") + " " + station;
     return (
       '<div class="sdc-label">' +
       keepTogether(escapeHtml(head)) +
       "</div><div>" +
-      escapeHtml(metarBody(metar.text, metar.ident)) +
+      metarTextHtml(metar) +
       "</div>" +
       (metar.favours ? favoursHtml(metar.favours) : "")
     );
@@ -1556,6 +1626,19 @@
           creditsHtml([], fis) +
           "</div>"
       : "";
+  }
+
+  /**
+   * metar's text, see metarBody, as HTML: as the sim gives it, not kept
+   * together, see keepTogether: it wraps where a line ends, but not within a
+   * group, e.g. behind the minus of "-SHRA", which would read as more rain.
+   * @param {NearestMETAR} metar
+   */
+  function metarTextHtml({ text, ident }) {
+    return escapeHtml(metarBody(text, ident)).replace(
+      /\S*[-/]\S*/g,
+      '<span class="sdc-whole">$&</span>',
+    );
   }
 
   /**

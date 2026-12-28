@@ -47,8 +47,7 @@ brings:
 <img src="docs/images/efb/flight-936.png" width="420"
 alt="SkyDemonConnect's EFB app in flight: its pages Plan, Cockpit and
 Flight, the status line, the next point, what the aircraft does now, the
-route's pilot log with live times, the nearest METAR and the block
-times">
+route's pilot log with live times, the METAR and the block times">
 </p>
 
 These pages are of the newest code, which may do more than the latest

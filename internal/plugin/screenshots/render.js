@@ -69,6 +69,7 @@ const VALUE_SIZES = [
 const WIDTH_STATES = [
   "plan",
   "approach",
+  "diverted",
   "procedures",
   "procedures-plan",
   "landed",

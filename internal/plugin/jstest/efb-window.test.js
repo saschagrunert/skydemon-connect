@@ -272,7 +272,7 @@ function tapping() {
   sender.approach.set(
     Object.assign(
       scope.approachOf(
-        "na_50.0000_8.0000_ILS_110.30_IFSW_257_3.0____AD02_ILS 26",
+        "na_50.0000_8.0000_ILS_110.30_IFSW_257_3.0____AD02_26_ILS 26",
       ),
       { minimum: null, cdi: "", warn: false },
     ),

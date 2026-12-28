@@ -46,8 +46,8 @@ text.
 - 5 NM: at the route's start; which route counts; moved; the airport without
   a route; the route the avionics took last; the pilot log; the next call; a
   SimBrief plan's departure
-- 30 NM: the arrival presets; the next call; the trip drawn; the nearest
-  METAR; traffic; the approach's card
+- 30 NM: the arrival presets; the next call; the trip drawn; the METAR;
+  traffic; the approach's card
 - 50 ft above the ground: takeoffs and landings, also slower
 - 100 ft, 250 ft, 1000 ft: the circuit and the autopilot's altitude; a FIS
   sector's lower limit above the airport; the FIS in flight; a cruise
@@ -60,7 +60,7 @@ text.
 - 10 s: a tapped frequency's result shows; the next call
 - 5 min: a turnaround without engines or brake; METARs looked up; VATSIM's
   off-block time rounded; a cruise measured; the EFB page opened with MSFS
-- 30 min: the nearest METAR kept; the fuel at the destination; one tank
+- 30 min: the METAR kept; the fuel at the destination; one tank
   below the other
 - 2 h: a station's METAR kept; a SimBrief plan past its off-block time
 - 0.2 gal, 1 gal: a change that sets the fuel totalizer, fuel added; fuel
@@ -515,7 +515,7 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    [COM radios](#com-radios), at the start its Departure, unless
    VFR, elsewhere the [presets'](#arrival-presets) Approach, and its
    ATIS, AWOS or ASOS: also by itself from the engine start to the
-   takeoff and within 30 NM of the end or the alternate flown to, until
+   takeoff and within 30 NM of the end, or diverting, until
    [summed up](#the-flight-summed-up). An ATIS tapped goes to COM2, else
    COM1. Only a set-up anew or the presets set over one tapped, also
    flip-flopped.
@@ -524,13 +524,13 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    is in amber below 30 minutes at the cruise burn planned, at the filed
    level, plus the unusable fuel, unless MSFS's newer fuel system counts
    usable fuel alone, in red at or below that, as shown, all in cruise
-   or flown as now; only with a burn planned, in the air, without
+   or flown as now; only with a burn planned, airborne, without
    unlimited fuel, once so for a minute, which a climb of 150 ft/min or
    more counts back, until enough for 2 minutes more. Likewise the first
    alternate, as shown or in cruise; the way there has the climb to its
    level, the descent and the cruise held or planned, whichever burns
    more; on **Plan** as planned.
-   It is **Next** on the last leg once the way there, less the
+   It is **Next**, also in the log, on the last leg once the way there, less the
    destination's, fell by 7 NM, until it rose as much or you track to a
    nearer destination or approach point.
    Change tanks: of the two largest, alike, of one engine, no DA40 NG's
@@ -539,11 +539,11 @@ Guide: [The pilot log](efb.md#the-pilot-log).
 
 How it follows the flight:
 
-5. It stays on the first leg until the takeoff. After a landing, an
-   engine started over 5 NM from the route's start leaves the log as
-   flown until then. A point is passed within 0.5 NM, beyond it along
-   the leg, or, after a turn within 2 NM, 3 NM on along the next leg;
-   its time is when you came nearest, none where never within 2 NM.
+5. It stays on the first leg until the takeoff. After a landing, an engine
+   started over 5 NM from the route's start leaves the log as flown. A point
+   is passed within 0.5 NM, beyond it along the leg, or, after a turn within 2
+   NM, 3 NM on along the next leg; its time is when you came nearest, none
+   where never within 2 NM.
 6. Over 2 NM off the leg, or turned back for 3 NM short of its point, it
    goes on to a later one once tracked along within 1 NM for 3 NM; before
    you first reached the route it passes a point beyond it only within 5
@@ -554,8 +554,8 @@ How it follows the flight:
 8. It never goes back. A route saved again in flight keeps the takeoff
    and the times passed up to the first point changed, and the leg flown
    where that point comes after it, unless turned back so. A landing
-   within 5 NM of the destination is the ATA there, and the page names it,
-   unless on another airport's runway.
+   within 5 NM of the destination is the ATA there, and named, unless on
+   another airport's runway.
 9. Changed in the G1000, G3000 or G3X Touch, or flown by a Direct-To,
    their flight plan is the log's until the next load, or 60 seconds
    without word of it, with their next point, back a leg too. Left out: a
@@ -574,19 +574,20 @@ How it follows the flight:
    data, or yours, to 10 ft, in words below where an altitude is planned;
    none at a runway, a missed approach point or a visual approach's, nor
    any should all exceed 640 characters.
-10. The METAR nearest the aircraft and, from where the
-    [arrival presets](#arrival-presets) come, the one nearest the
-    destination are looked up every minute from the engine start, also
-    with GDL90 off, and taken from each [hand-over](#traffic-and-gdl90).
-    Below the destination's, from 5 kt, not variable, is the runway with
-    most headwind, but none over a tenth shorter, past its threshold, than
-    one within 3 kt and 25%, nor closed, on water or below 150 m.
-11. The approach has its card in the air within 30 NM of its final approach
-    fix, else its airport. It tells of a CDI not on GPS, or not on a NAV
-    radio with its station, as the approach needs: in amber from 2 NM of that
-    fix on, once so for 3 seconds. It tells none once right past it, after a
-    climb of over 300 ft there, landed, on the missed approach, for an NDB's,
-    with a G3X Touch, nor without that fix in the data.
+10. The METAR: the start's until takeoff, then the destination's, diverting
+    the alternate's, else the one nearest it, else you; those near you looked
+    up every minute from the engine start, also without GDL90, and each
+    [hand-over](#traffic-and-gdl90). Its wind favours, from 5 kt, not
+    variable, the runway with most headwind, none over a tenth shorter, past
+    its threshold, than one within 3 kt and 25%, nor closed, on water or below
+    150 m. An approach loaded, not circling, sets the landing's until you pick
+    one; planned, 5 kt of tailwind are in amber.
+11. The approach's card shows airborne within 30 NM of its final approach fix,
+    else its airport. It tells of a CDI not on GPS, or not on a NAV radio with
+    its station, as needed: in amber from 2 NM of that fix, once so for 3
+    seconds; not once right past it, after a climb of over 300 ft there,
+    landed, on the missed approach, for an NDB's, with a G3X Touch, nor
+    without that fix.
 
 ## The block times
 

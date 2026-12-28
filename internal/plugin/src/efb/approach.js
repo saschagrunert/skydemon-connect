@@ -3,7 +3,7 @@
   // What the route plugin tells of it, see approachText there.
   const APPROACH = new RegExp(
     [
-      /^([ngx])([afpm])/, // the CDI's need and the phase
+      /^([ngxv])([afpm])/, // the CDI's need and the phase
       /(-?\d+\.\d+)_(-?\d+\.\d+)/,
       /(?:(ILS|LOC|LDA|SDF|BC|VOR)_(\d{3}\.\d\d)_([A-Z0-9]*)|__)/, // the station
       /(\d{3})?/, // its course
@@ -12,6 +12,7 @@
       /([A-Z0-9.]*)/, // its points
       /(?:([A-Z0-9]+)\.(\d{3})?\.([LR])?\.(?:(\d+)([mn]))?\.(\d*))?/, // its hold
       /([A-Z0-9]*)/, // the airport
+      /(\d\d[A-Z]?)?/, // its runway
       /([^_]*)$/, // the name
     ]
       .map((part) => part.source)
@@ -45,9 +46,10 @@
    * An approach as the route plugin tells it: needs and phase, see its
    * approachText, at its final approach fix, else its airport; the station it
    * is flown by, kind "" without, with its frequency, its ident, its course
-   * and its glidepath; the missed approach, climbFt, points and hold; airport
-   * and name. "", 0 or null for what isn't known.
-   * @typedef {{ needs: string, phase: string, at: { lat: number, lon: number }, kind: string, freq: string, ident: string, course: string, path: string, climbFt: number, points: string[], hold: MissedHold | null, airport: string, name: string }} Approach
+   * and its glidepath; the missed approach, climbFt, points and hold; airport,
+   * runway, "" for a circling one, and name. "", 0 or null for what isn't
+   * known.
+   * @typedef {{ needs: string, phase: string, at: { lat: number, lon: number }, kind: string, freq: string, ident: string, course: string, path: string, climbFt: number, points: string[], hold: MissedHold | null, airport: string, runway: string, name: string }} Approach
    */
 
   /**
@@ -103,7 +105,8 @@
           }
         : null,
       airport: m[18],
-      name: m[19],
+      runway: said(19),
+      name: m[20],
     };
   }
 
@@ -232,7 +235,7 @@
 
   /**
    * What the page shows now of the approach told, see approachOf, with what
-   * check says of it: null for none, and but in the air within
+   * check says of it: null for none or a visual one, and but in the air within
    * ARRIVAL_PRESET_NM of its final approach fix.
    * @param {string} told
    * @param {ApproachCheck} check
@@ -243,7 +246,7 @@
     const landed = onGround();
     // Until the next approach, also after a touch-and-go.
     check.done = check.done || landed;
-    if (!a || landed || !positionKnown()) {
+    if (!a || a.needs === "v" || landed || !positionKnown()) {
       return null;
     }
     const { nm } = rhumbLine(planePosition(), a.at);

@@ -1334,7 +1334,7 @@ const ILS_26 = {
 };
 const MISSED_TEXT = "80_OTTER_TAGIL.079.L.10m.400";
 const TOLD = (needs, station, missed = MISSED_TEXT) =>
-  needs + "_50.0000_8.0000_" + station + "_" + missed + "_EDBB_ILS 26";
+  needs + "_50.0000_8.0000_" + station + "_" + missed + "_EDBB_26_ILS 26";
 const BY_ILS = "ILS_110.30_IFSW_257_3.0";
 
 /**
@@ -1477,7 +1477,7 @@ test("the approach loaded is told with its station, its figures and its missed a
   });
   assert.equal(
     none.approach,
-    "xa_51.0000_9.0000______" + MISSED_TEXT + "_EDBB_ILS 26",
+    "xa_51.0000_9.0000______" + MISSED_TEXT + "_EDBB_26_ILS 26",
   );
 });
 
@@ -1635,6 +1635,47 @@ test("the G3X Touch's approach is told loaded and activated, no visual one", asy
   );
   assert.equal(await by({ visual_approach_data: { runway: 26 } }), "");
   assert.equal(await by({}), "");
+});
+
+test("the approach's runway is told, none of a circling one, and of the avionics' visual one that and its airport alone", async () => {
+  for (const [of, want] of [
+    [{ runwayNumber: 8, runwayDesignator: 1 }, "08L"],
+    [{ runwayNumber: 26, runwayDesignator: 3 }, "26C"],
+    [{ runwayNumber: 0, runwayDesignator: 0 }, ""],
+    [{ runway: "26", runwayNumber: 26, runwayDesignator: 0 }, "26"],
+    [{ runway: "", runwayNumber: 26, runwayDesignator: 0 }, ""],
+    [{ runwayNumber: undefined, runwayDesignator: undefined }, ""],
+  ]) {
+    const { approach } = await approachTold(of);
+    assert.equal(
+      approach,
+      TOLD("na", BY_ILS).replace("_26_ILS", "_" + want + "_ILS"),
+    );
+  }
+  const visual = async (data, at = "EDBB") =>
+    (
+      await approachTold(
+        {},
+        {
+          before: (_, fpl) => {
+            fpl.procedureDetails = {
+              approachFacilityIcao: at && airport(at),
+              approachIndex: -1,
+            };
+            fpl.getUserData = (key) => data[key];
+          },
+        },
+      )
+    ).approach;
+  const told = (runway) => "va_0.0_0.0_________EDBB_" + runway + "_";
+  const now = { runwayDesignation: "8L", isVtf: false };
+  assert.equal(await visual({ visual_approach_data: now }), told("08L"));
+  // An older framework's.
+  assert.equal(await visual({ visual_approach: "26" }), told("26"));
+  assert.equal(await visual({ visual_approach: "" }), "");
+  // It stays in the flight plan as the pilot changes the destination.
+  assert.equal(await visual({ visual_approach_data: now }, "EDCC"), "");
+  assert.equal(await visual({ visual_approach_data: now }, ""), "");
 });
 
 test("too long a text of an approach is none, and one that fails to be read costs nothing else", async () => {

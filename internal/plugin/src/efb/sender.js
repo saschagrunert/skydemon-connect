@@ -678,17 +678,15 @@
             this.heldSeen = this.tracker.heldRestarts;
             this.heldTurnaround();
           }
-          // The nearest METAR for the Flight page, of those kept, looked
-          // up again every minute meanwhile: none before the engines run,
-          // as the live log. On the way in, the one nearest the
-          // destination too, with the runway its wind favours there. And
-          // the FIS where the aircraft flies.
+          // The METAR for the Flight page, those near looked up again every
+          // minute meanwhile, with the runway its wind favours on the way
+          // in: none before the engines run, as the live log. And the FIS
+          // where the aircraft flies.
           if (t.live) {
-            const to = d && arriving(d.route) ? destinationOf(d) : null;
-            this.weather.gather(this.flight, to ? to.code : "");
-            t.live.metar = this.weather.nearest(planePosition());
-            t.live.metarThere = to ? this.metarThere(to, t.live) : null;
-            favourRunway(t.live, to, d);
+            this.weather.gather(this.flight);
+            const metar = this.fieldLooks.metar(d, t.live);
+            t.live.metar = metar;
+            favourRunway(t.live, this.fieldLooks.favourable(metar));
             t.live.fis = this.flightFis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
@@ -730,7 +728,7 @@
           this.measured.tick(this.tracker, d);
           this.nameRunway();
           this.taxiing.look();
-          this.lookAtFields(d, t.live);
+          this.lookAtFields(d, t.live, heard.approach);
           this.lookAtApproach(heard.approach);
         }
       } catch (e) {
@@ -784,13 +782,15 @@
 
     /**
      * Looks at the fields of d, the route shown, null for none, see
-     * FieldLooks.look, with live, the live log. A failure stops nothing else.
+     * FieldLooks.look, with live, the live log, and the approach told. A
+     * failure stops nothing else.
      * @param {RouteDetails | null} d
      * @param {Live | null} live
+     * @param {string} approach
      */
-    lookAtFields(d, live) {
+    lookAtFields(d, live, approach) {
       try {
-        this.fieldLooks.look(d && d.legs ? d : null, live);
+        this.fieldLooks.look(d && d.legs ? d : null, live, approach);
       } catch (e) {
         this.lookFailed(this.fieldLooks, "the route's fields", e);
       }
@@ -1764,23 +1764,6 @@
         this.counts(route) ||
         (!!route && !!this.keptFlown && route.id === this.keptFlown.id)
       );
-    }
-
-    /**
-     * The METAR of the station nearest to, the destination, see
-     * destinationOf: null without one, or where live has it as the nearest
-     * to the aircraft.
-     * @param {ReturnType<typeof destinationOf>} to
-     * @param {Live} live
-     * @returns {METARThere | null}
-     */
-    metarThere(to, live) {
-      const m = this.weather.nearest(to.at);
-      if (!m || (live.metar && live.metar.ident === m.ident)) {
-        return null;
-      }
-      const own = m.ident === to.code || m.ident === to.name;
-      return Object.assign({ of: own ? "" : to.name }, m);
     }
 
     /**

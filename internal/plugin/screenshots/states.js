@@ -345,13 +345,23 @@
     without("07L", "asphalt, 0.6 % up", 1000, -13, 1, TAILWIND),
     without("07R", "grass, 0.6 % up", 600, -13, 1, TAILWIND),
   ];
+  const RWY_26 = needed(
+    without("26", "asphalt, 0.2 % down", 1400, 9, -4, ""),
+    [580, 230, 830],
+    [],
+  );
   const LANDING = sums("wind", [
+    RWY_26,
+    without("08", "asphalt, 0.2 % up", 1400, -9, 4, TAILWIND),
+  ]);
+  // The same with an approach to 08 loaded, in less of that wind.
+  const AGAINST = sums("planned", [
     needed(
-      without("26", "asphalt, 0.2 % down", 1400, 9, -4, ""),
-      [580, 230, 830],
+      without("08", "asphalt, 0.2 % up", 1400, -6, 3, ""),
+      [790, 330, 1130],
       [],
     ),
-    without("08", "asphalt, 0.2 % up", 1400, -9, 4, TAILWIND),
+    RWY_26,
   ]);
   const ALTERNATE = sums("wind", [RWY_25R, RWY_25L, ...OTHERS]);
   // A grass strip too short, a landing over a displaced threshold, and a
@@ -398,8 +408,8 @@
     looks.start(sender.route.id, sender.flight);
     looks.d = sender.details.get();
     looks.live = sender.live.get();
-    looks.places[1] = { fac: FACILITIES[4] };
-    looks.places[2] = { name: "EDFZ", fac: EDFZ };
+    looks.place(1, FACILITIES[4], "EDFE");
+    looks.place(2, EDFZ, "EDFZ");
     looks.told = {
       answer: Object.assign(
         { known: KNOWN, from: TAKEOFF, to: LANDING, alternate: ALTERNATE },
@@ -448,8 +458,17 @@
     if (route.id === ROUTE.id) {
       withFields({ sender });
     } else {
-      sender.fieldLooks.start("", sender.flight);
+      sender.fieldLooks.start(route.id, sender.flight);
     }
+  }
+
+  /** Has live tell the one METAR of kept the page shows, as the tick does. */
+  function withMetar({ sender, get }, live, kept = METARS) {
+    const looks = sender.fieldLooks;
+    sender.weather.kept = kept;
+    live.metar = looks.metar(sender.details.get(), live);
+    looks.live = live;
+    get("favourRunway")(live, looks.favourable(live.metar));
   }
 
   /**
@@ -527,18 +546,13 @@
       t = sender.tracker.tick(next.route);
     }
     sender.tracking = true;
-    sender.weather.kept = METARS;
-    t.live.metar = sender.weather.nearest({
-      lat: values["PLANE LATITUDE"],
-      lon: values["PLANE LONGITUDE"],
-    });
     t.live.fis = values["SIM ON GROUND"] ? null : FIS;
     sender.procedures.set(heard.procedures);
     sender.log.set(t.log);
-    sender.live.set(t.live);
     sender.times.set(Object.assign({}, t.times));
     sender.taxiing.look();
-    sender.fieldLooks.live = t.live;
+    withMetar(app, t.live);
+    sender.live.set(t.live);
     sender.fieldLooks.tell();
   }
 
@@ -562,6 +576,25 @@
   const COLD = Object.assign({}, AIRCRAFT, {
     "ELECTRICAL AVIONICS BUS VOLTAGE": 0,
   });
+
+  /**
+   * On the way in with METARS and the destination's own METAR too, of text, its
+   * runway needs as answer has it, that of an approach loaded in wind, if given.
+   */
+  function withOwnMetar(app, text, answer, wind) {
+    const { sender, get } = app;
+    const { at } = get("destinationOf")(sender.details.get());
+    const { lat, lon } = at;
+    const live = Object.assign({}, sender.live.get());
+    const own = { ident: "EDFE", name: "EGELSBACH", text, lat, lon };
+    withMetar(app, live, METARS.concat(own));
+    sender.live.set(live);
+    // As the app tells it with the answer.
+    const against = wind
+      ? get("againstWind")(answer.to, get("runwayEnds")(FACILITIES[4]), wind)
+      : "";
+    withFields(app, answer, { 1: { against } });
+  }
 
   /**
    * At the route's start, the route handed to the avionics, the cockpit
@@ -886,7 +919,7 @@
   const OSPAK = { lat: 49.99, lon: 8.79 };
   const ILS =
     "_49.9900_8.7900_ILS_110.30_IFSW_257_3.0" +
-    "_80_FRANK_TAGIL.257.R.10m.400_EDFE_ILS 26";
+    "_80_FRANK_TAGIL.257.R.10m.400_EDFE_26_ILS 26";
 
   /**
    * In the air on that ILS, flying to its point to along legs, with the CDI on
@@ -1326,29 +1359,14 @@
         });
       },
     },
-    // The same with a METAR of the destination's own, as the app adds it on
-    // the way in, and the runway its wind favours.
+    // The same with a METAR of the destination's own.
     arriving: {
       widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
-        const { sender, get } = app;
         await flying(app);
-        const d = sender.details.get();
-        const to = get("destinationOf")(d);
-        sender.weather.kept = METARS.concat({
-          ident: "EDFE",
-          name: "EGELSBACH",
-          text: "EDFE 151450Z 24010KT 9999 SCT045 14/05 Q1018",
-          lat: to.at.lat,
-          lon: to.at.lon,
-        });
-        const live = Object.assign({}, sender.live.get());
-        live.metarThere = sender.metarThere(to, live);
-        get("favourRunway")(live, to, d);
-        sender.live.set(live);
         // The alternate's grass runway, picked, is too short.
-        withFields(app, {
+        withOwnMetar(app, "EDFE 151450Z 24010KT 9999 SCT045 14/05 Q1018", {
           alternate: sums("picked", [RWY_25L, RWY_25R, ...OTHERS]),
         });
       },
@@ -1386,7 +1404,8 @@
       },
     },
     // The same flight, with an approach with a hold loaded in the G1000,
-    // made up as its points are: the pilot log follows the avionics.
+    // made up as its points are: the pilot log follows the avionics, and the
+    // landing's runway is the approach's, against the wind.
     approach: {
       widths: [936, 1280],
       simVars: AIRCRAFT,
@@ -1400,6 +1419,12 @@
           at: Date.now(),
         };
         await flying(app);
+        withOwnMetar(
+          app,
+          "EDFE 151450Z 24007KT 9999 SCT045 14/05 Q1018",
+          { to: AGAINST },
+          { deg: 240, kt: 7 },
+        );
       },
     },
     // An ILS loaded, on the way to its first point: its card.

@@ -147,7 +147,9 @@ const FRAME_MS = 33;
  * ApproachType, its VOR or none, for its airport's data in the sim, with
  * a point's fix its final approach fix and missed its missed approach, more
  * points, with ft what it climbs to there, and hold { course, min }, of left
- * turns. loadProcedure(kind, { name,
+ * turns, for airport, one of places.js, where it isn't the destination; its
+ * runway is that name ends with, none for a circling one. With visual, a
+ * runway, it is the avionics' own visual approach to it. loadProcedure(kind, { name,
  * fix, runway }, points) is the pilot's SID, of the kind "departure", or
  * STAR, "arrival", by such points, its transition by the fix it ends or
  * begins at, "" for none, to its airport's data in the sim, by { heading:
@@ -253,8 +255,12 @@ function fmsOf(world, who, alone = false) {
     get originAirport() {
       return state.origin ? state.origin.leg.fixIcao : undefined;
     },
+    // An approach loaded has its airport as the destination, and the one
+    // before stays a point.
     get destinationAirport() {
-      return state.destination ? state.destination.leg.fixIcao : undefined;
+      const { published = {} } = state.approach || {};
+      const { fixIcao } = state.destination ? state.destination.leg : {};
+      return published.approachFacilityIcao || fixIcao;
     },
     get activeLateralLeg() {
       return Math.max(0, all().indexOf(state.active));
@@ -307,14 +313,21 @@ function fmsOf(world, who, alone = false) {
         { departureIndex: -1, arrivalIndex: -1, approachIndex: -1 },
         of(state.departure),
         of(state.arrival),
-        state.approach && !alone ? state.approach.published : {},
+        state.approach ? state.approach.published : {},
+        // The G3X Touch's has its airport alone there.
+        alone && { approachIndex: -1 },
       );
     },
-    // The G3X Touch's own approach.
-    getUserData: (key) =>
-      key === "vfr_approach_data" && alone && state.approach
-        ? { approachIndex: -1, ...state.approach.published }
-        : undefined,
+    // The G3X Touch's own approach, and the others' visual one.
+    getUserData: (key) => {
+      const { published, visual } = state.approach || {};
+      if (key === "vfr_approach_data" && alone && published) {
+        return { approachIndex: published.approachIndex ?? -1 };
+      }
+      return key === "visual_approach_data" && !alone && visual
+        ? { runwayDesignation: visual, isVtf: false }
+        : undefined;
+    },
     calculate: () => {
       world.note(who + " FMS", "flight plan: " + idents().join(" "));
       state.calculated = true;
@@ -446,7 +459,8 @@ function fmsOf(world, who, alone = false) {
   // destination, with its station and its final approach fix; returns its
   // index there and its airport.
   const publish = (name, points, legs, by) => {
-    const { ident = "", mhz, course, missed, type = ILS } = by;
+    const { ident = "", mhz, course, missed = [], type = ILS } = by;
+    const { facility } = by.airport || {};
     const { facilities } = world.sim;
     const fix = points.find((p) => p.fix);
     const station = "VED    " + ident.padEnd(5);
@@ -489,8 +503,10 @@ function fmsOf(world, who, alone = false) {
       }
     }
     const at = facilities.findIndex(
-      (f) => f.icao === state.destination.leg.fixIcao,
+      (f) =>
+        f.icao === (facility ? facility.icao : state.destination.leg.fixIcao),
     );
+    const [, number = 0, side = ""] = /(\d\d)([LRC]?)$/.exec(name) || [];
     const legOf = (def) => def.leg;
     if (!facilities[at].approaches) {
       facilities[at] = Object.assign({}, facilities[at], { approaches: [] });
@@ -500,6 +516,8 @@ function fmsOf(world, who, alone = false) {
     const count = approaches.push({
       name,
       approachType: type,
+      runwayNumber: Number(number),
+      runwayDesignator: ["", "L", "R", "C"].indexOf(side),
       finalLegs: legs.map(legOf),
       missedLegs: after.map(legOf),
     });
@@ -557,8 +575,13 @@ function fmsOf(world, who, alone = false) {
     },
     loadApproach: (name, points, by) => {
       const legs = legsTo(points);
-      const published = by ? publish(name, points, legs, by) : {};
-      state.approach = { name, legs, published };
+      const { visual = "" } = by || {};
+      const published = visual
+        ? { approachFacilityIcao: state.destination.leg.fixIcao }
+        : by
+          ? publish(name, points, legs, by)
+          : {};
+      state.approach = { name, legs, published, visual };
       world.note(who + " FMS", "approach loaded: " + idents().join(" "));
     },
     constrain: (ident, ft) => {

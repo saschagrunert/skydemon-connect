@@ -487,10 +487,11 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       aircraft +
         ", " +
         what +
-        " above the nearest one on the way in, from 30 NM and halfway on until the landing",
+        " alone from the takeoff on, before it the start's",
       () =>
         session({ avionics }, async ({ pilot, skyDemon, sim, efb }) => {
           const page = efb.open();
+          const card = () => page.said("metarCard");
           // One station abeam the route, the other 3 NM beyond EDBB.
           sim.facilities.push(
             airport("EDXX", "Xx", 50.05, 7.22, []).facility,
@@ -504,29 +505,26 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           };
           skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
           await pilot.prepare();
-          await pilot.depart(EDBB);
-          await pilot.flyTo(along(EDAA, 90, 6));
-          assert.match(
-            page.said("metarCard"),
-            /^METAR Xx airfield \(EDXX\), \d\.\d NM \| 121850Z 24008KT/,
-          );
-          assert.doesNotMatch(page.said("metarCard"), /09022G35KT/);
-          await pilot.flyTo(along(EDAA, 90, 8.5));
-          // The nearest is still the one abeam.
-          const [there, text, near] = page.said("metarCard").split(" | ");
+          await pilot.startEngine();
+          await pilot.stand(70);
           assert.equal(
-            there,
-            own
+            card(),
+            "METAR for EDAA: Xx airfield (EDXX), 9.0 NM from it" +
+              " | 121850Z 24008KT CAVOK Q1016",
+          );
+          await pilot.depart(EDBB);
+          const there =
+            (own
               ? "METAR Bb airfield (EDBB)"
-              : "METAR for EDBB: Yy airfield (EDYY), 3.0 NM from it",
-          );
-          assert.equal(text, "121850Z 09022G35KT 2000 Q1002");
-          assert.match(near, /^METAR Xx airfield \(EDXX\), \d\.\d NM$/);
+              : "METAR for EDBB: Yy airfield (EDYY), 3.0 NM from it") +
+            " | 121850Z 09022G35KT 2000 Q1002";
+          // The nearest is the one abeam.
+          for (const nm of [2, 6, 8.5]) {
+            await pilot.flyTo(along(EDAA, 90, nm));
+            assert.equal(card(), there);
+          }
           await pilot.arrive(EDBB);
-          assert.match(
-            page.said("metarCard"),
-            /^METAR (Bb|Yy) airfield \((EDBB|EDYY)\), \d\.\d NM \| [^|]*$/,
-          );
+          assert.equal(card(), there);
         }),
     );
   }
