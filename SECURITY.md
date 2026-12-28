@@ -668,19 +668,31 @@ ask it for anything.
   built as WebAssembly, and not uploaded. As you tap **Import latest
   SimBrief plan**, and only then, the page asks SimBrief
   (`www.simbrief.com`) for your latest plan, with your SimBrief username
-  or pilot ID and SkyDemonConnect's name and version as `client=`. **Plan
-  in SimBrief** opens SimBrief's page with the flight in its address: the
-  route, its times, the aircraft and its load, or your SimBrief airframe's
-  Internal ID, which holds your pilot ID. As you tap **Add wind**, or, in
-  its sheet, **Get this wind**, **Get the newest** or **Try again**, the
-  page asks Open-Meteo (`api.open-meteo.com`) for the wind, and for the air
-  and the rain at the ground: at places on a grid of half a degree near
-  your routes, their airfields and alternates, for the altitudes and the
-  hours of the flights, and nothing else of them. No other tap, nor opening
-  a file or the page, asks it. To the requests to SimBrief and to Open-Meteo
-  the browser adds the site it is on, `https://saschagrunert.de`. GitHub
-  sees the requests for the page's files, as for any site, and SimBrief and
-  Open-Meteo those to them, each with your IP address.
+  or pilot ID and SkyDemonConnect's name and version as `client=`.
+  **Plan in SimBrief** opens SimBrief's page with the flight in its
+  address: the route, its times, the aircraft and its load, or your
+  SimBrief airframe's Internal ID, which holds your pilot ID. As you tap
+  **Add forecast**, **Get this forecast**, **Get the newest** or **Try
+  again**, the page asks Open-Meteo (`api.open-meteo.com`) for the wind,
+  and for the air and the rain at the ground: at places on a grid of
+  half a degree near your routes, their airfields and alternates, for
+  the altitudes and the hours of the flights, and nothing else of them.
+  Before the first such tap on a device nothing asks it. From the first
+  forecast that came of one on, but for one in the example, the page
+  asks the same by itself for the flight shown and the others of its
+  trip: where it has none for their routes and departures, or for
+  another departure you pick, and where the one it has is 6 hours old as
+  you come back or go on. It begins none while it is hidden, nor for the
+  example or a flight you put back to still air. What failed it asks for
+  again after 6 hours at the earliest, but for want of a connection or
+  as the page was left or reloaded meanwhile, and each open page asks
+  for about half of what Open-Meteo gives away in a minute and an hour
+  at most. **Always add the forecast**, in the sheet of the forecast, turns
+  that off, as do **Turn off** on the Aircraft page and **Forget
+  everything**. To the requests to SimBrief and to Open-Meteo the
+  browser adds the site it is on, `https://saschagrunert.de`. GitHub
+  sees the requests for the page's files, as for any site, and SimBrief
+  and Open-Meteo those to them, each with your IP address.
 - **What may run in it.** The page's policy (Content-Security-Policy)
   lets it run only script files of its own site, none written into the
   page, and load from nowhere but that site, `www.simbrief.com` and
@@ -693,13 +705,14 @@ ask it for anything.
   the names and positions of the waypoints in the files and SimBrief plans
   you opened, and the distances, runways, hourly rates and fuel prices you
   entered, by the aircraft's name and registration, the airfield's code and
-  the kind of fuel, with the currency, in its localStorage; your SimBrief
-  user, what is open, and the last four answers of Open-Meteo's, with those
-  places, in its sessionStorage, until the tab is closed; and that user in
-  its localStorage, too, while **Remember it on this device** is ticked, as
-  it is at first; all of it unencrypted. A browser keeps these per site, not
-  per folder: the other pages on `saschagrunert.de`, the repository owner's,
-  could read them.
+  the kind of fuel, with the currency, and whether each flight gets its
+  forecast by itself, in its localStorage; your SimBrief user, what is
+  open, and the last twelve answers of Open-Meteo's, with those places, in
+  its sessionStorage, until the tab is closed; and that user in its
+  localStorage, too, while **Remember it on this device** is ticked, as it
+  is at first; all of it unencrypted. A browser keeps these per site, not
+  per folder: the other pages on `saschagrunert.de`, the repository
+  owner's, could read them.
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:

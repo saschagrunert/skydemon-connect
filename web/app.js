@@ -9,8 +9,9 @@
 /** @import { Air, Listing } from "./planner.d.ts" */
 /** @import { App, FlightState, Notice, PageName, State, View } from "./page/types.d.ts" */
 
-import { checkAir } from "./page/air.js";
+import { checkAir, tellLack } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
+import { addByItself } from "./page/byitself.js";
 import { carryOver, flightBefore, isGone } from "./page/carry.js";
 import {
   onRoomChange,
@@ -303,7 +304,8 @@ function settle() {
     const isWaiting = state.busy !== "" || isImporting() || isOpeningExample();
     state.notice ??= isWaiting ? null : nothingOpen(list.files.length > 0);
   }
-  checkAir(app, () => addWind(app));
+  checkAir(app);
+  tellLack(app, addByItself(app), () => addWind(app));
 }
 
 /**
@@ -534,7 +536,8 @@ function takeState(kept) {
   state.example = example === true;
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
-    const { question, picks, fields, air, departure, simbrief, skydemon } = did;
+    const { question, picks, fields, air, departure, isStill } = did;
+    const { simbrief, skydemon } = did;
     if (typeof picks === "object" && picks !== null) {
       state.flights[id] = {
         question: question ?? null,
@@ -542,6 +545,7 @@ function takeState(kept) {
         fields: fields ?? {},
         air: isAir(air) ? air : null,
         departure: typeof departure === "number" ? departure : null,
+        isStill: isStill === true,
         simbrief: simbrief ?? null,
         skydemon: skydemon ?? null,
       };
@@ -690,7 +694,8 @@ function warn(notice) {
 
 /**
  * Says how old all is by now, and what is of another day, once the page is
- * looked at again: on a tablet that may be the next morning.
+ * looked at again: on a tablet that may be the next morning. A forecast that
+ * is old by then, or had no connection, is asked for anew, see byitself.js.
  */
 function showAge() {
   if (!document.hidden && state.page !== "aircraft") {
@@ -722,6 +727,7 @@ async function start() {
     () => onRoomChange(() => app.draw()),
     () => addEventListener("popstate", showStep),
     () => document.addEventListener("visibilitychange", showAge),
+    () => addEventListener("online", showAge),
     // Safari shows a finger that a button is pressed only where a page
     // listens.
     () => document.addEventListener("touchstart", () => {}, { passive: true }),

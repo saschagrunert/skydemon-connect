@@ -1,8 +1,9 @@
 /**
- * The air the flights are counted in: still, or the wind that is forecast
- * for their departure. A tap alone asks Open-Meteo for one, with an address
- * the Go part has just made. A trip's flights get theirs together, and none
- * keeps one that isn't for all of it: no two airs are ever compared.
+ * The air the flights are counted in: still, or what is forecast for their
+ * departure. Open-Meteo is asked for that at a tap, or as always.js has it,
+ * with an address the Go part has just made. A trip's flights get theirs
+ * together, and none keeps one that isn't for all of it: no two airs are
+ * ever compared.
  */
 
 /**
@@ -18,39 +19,58 @@
 /** @import { App, FlightState, Notice } from "./types.d.ts" */
 /** @import { FetchCode } from "./fetch.js" */
 
+import { noteAdded } from "./always.js";
+import { limit, spend } from "./budget.js";
 import { unpressed } from "./device.js";
 import { FetchFailure, STOPPED, answerOf } from "./fetch.js";
 import { flightOf, tripOf } from "./picks.js";
+import { after } from "./pace.js";
 import { CallError } from "./planner.js";
 
 const MINUTE = 60_000;
 
 /** From when on a forecast is old, ms: the GFS model runs every 6 hours. */
-const OLD = 6 * 60 * MINUTE;
+export const OLD = 6 * 60 * MINUTE;
 
 /** How far ahead a departure is asked for, ms, as the Go part has it. */
 export const REACH = 7 * 24 * 60 * MINUTE;
 
-/** The way to a forecast, null while none is asked for. */
-let asking =
-  /** @type {{ flights: string[], stop: AbortController } | null} */ (null);
+/**
+ * The way to a forecast, null while none is asked for. byItself is whether
+ * the page asks for it, not a tap, isSent whether it does by now, and since
+ * when it was wanted, by the page's clock.
+ *
+ * @type {{
+ *   flights: string[],
+ *   stop: AbortController,
+ *   byItself: boolean,
+ *   isSent: boolean,
+ *   since: number,
+ * } | null}
+ */
+let asking = null;
 
 /**
- * Why the last request brought no wind:
+ * Another request takes the place of one that is on its way, or none does as
+ * nobody wants it any more. The pilot didn't stop it.
+ */
+export const REPLACED = Symbol("replaced");
+
+/**
+ * Why no forecast came:
  *
- * - "ahead": no forecast reaches the departure, and nothing was asked.
+ * - "ahead": none reaches the departure, and nothing was asked.
  * - "far": the flight is too long for one, nor was anything asked.
+ * - "often": the page has asked for many by itself, see budget.js.
  *
  * @typedef {object} Failure
- * @property {Problem["code"] | FetchCode | "ahead" | "far"} code
+ * @property {Problem["code"] | FetchCode | "ahead" | "far" | "often"} code
  * @property {string} detail what else is known of it, "" for nothing
  * @property {number | null} departure what was asked for, null for as before
  */
 
-/** What to tell of it, until it is read. */
-let failed = /** @type {{ flights: string[], failure: Failure } | null} */ (
-  null
-);
+/** What to tell of it, by Flight.id, until one came. */
+const failures = /** @type {Map<string, Failure>} */ (new Map());
 
 /** The flights whose wind went, which their page says once it is shown. */
 const uncovered = /** @type {Map<string, "gone" | "less">} */ (new Map());
@@ -81,24 +101,49 @@ function say(words = "", flights = []) {
 }
 
 /**
- * Whether the wind of a flight is on its way.
+ * Whether the forecast of a flight is on its way.
  *
  * @param {string} flight Flight.id
  */
 export const isAsking = (flight) => asking?.flights.includes(flight) === true;
 
+/** What is on its way, see asking. */
+export const onItsWay = () => asking;
+
+/** Whether the page began to ask by itself within the last second. */
+export const hasJustBegun = () =>
+  asking?.byItself === true && performance.now() - asking.since < 1000;
+
 /**
- * Why no wind came for a flight, null where nothing failed.
+ * Why no forecast came for a flight, null where nothing failed.
  *
  * @param {string} flight Flight.id
  */
-export const failureOf = (flight) =>
-  failed?.flights.includes(flight) ? failed.failure : null;
+export const failureOf = (flight) => failures.get(flight) ?? null;
 
-/** Once that is read. */
-export function forgetFailure() {
-  if (failed) {
-    failed = null;
+/**
+ * Notes why none came, for all flights asked for together.
+ *
+ * @param {string[]} flights Flight.id
+ * @param {Failure} failure
+ */
+export function fail(flights, failure) {
+  for (const flight of flights) {
+    failures.set(flight, failure);
+  }
+  say(failure.code === "ahead" ? "" : "No forecast came", flights);
+}
+
+/**
+ * Once it is read. One that left the flight in still air is told as long as
+ * that is so.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id
+ */
+export function forgetFailure(app, flight) {
+  if (failures.has(flight) && app.flightState(flight).air) {
+    failures.delete(flight);
     say();
   }
 }
@@ -175,10 +220,10 @@ const isWaiting = (picked, air) =>
 /**
  * The flights whose wind is one's: those of its trip, or itself alone.
  *
- * @param {App} app
+ * @param {Pick<App, "state">} app
  * @param {string} flight Flight.id
  */
-const together = ({ state: { list } }, flight) => [
+export const together = ({ state: { list } }, flight) => [
   ...new Set(tripOf(list, flight)?.flights ?? [flight]),
 ];
 
@@ -225,86 +270,249 @@ export function windsRequest(app, flight, departure = null, isSame = false) {
  * @param {App} app
  * @param {Flight} flight
  */
-function pickedTime(app, flight) {
+export function pickedTime(app, flight) {
   const { route = flight.planned.route } = app.flightState(flight.id).picks;
   const { offBlocks } = flight.routes.find(({ id }) => id === route) ?? {};
   return offBlocks === flight.routes[0].offBlocks ? null : (offBlocks ?? null);
 }
 
 /**
- * Gets the wind, for a tap: without asking where a forecast is here that is
- * for all of the flights and not old. A new request stops the last.
+ * How to get a forecast.
+ *
+ * @typedef {object} How
+ * @property {number | null} [departure] another than so far
+ * @property {boolean} [isNewest] whether to ask in any case
+ * @property {ByItself} [byItself] only of what the page asks by itself
+ */
+
+/**
+ * How the page asks by itself.
+ *
+ * @typedef {object} ByItself
+ * @property {(url: string) => number} pause how long to wait before asking,
+ *   ms, Infinity for not at all
+ * @property {() => boolean} isWanted whether it is still to be asked then
+ */
+
+/**
+ * What became of it: "lost" where the page was left before the answer came,
+ * which stops it on a tablet, or before it was asked.
+ *
+ * @typedef {"came" | "failed" | "stopped" | "replaced" | "lost"} Outcome
+ */
+
+/**
+ * Gets the forecast for a tap.
  *
  * @param {App} app
  * @param {Flight} flight
- * @param {object} [how]
- * @param {number | null} [how.departure] another than so far
- * @param {boolean} [how.isNewest] whether to ask in any case
+ * @param {How} [how]
  * @returns {Promise<boolean>} whether it failed, so that failureOf says why
  */
-export async function getWind(app, flight, how = {}) {
+export async function getWind(app, flight, how) {
+  const { outcome } = seek(app, flight, how);
+  app.draw();
+  return (await outcome) === "failed";
+}
+
+/**
+ * Gets the forecast, without asking where one is here that is for all of the
+ * flights and not old. A new request stops the last. What it can say at once
+ * is in the state when it returns, and isn't drawn.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {How} [how]
+ * @returns {{ flights: string[], outcome: Outcome | Promise<Outcome> }} for
+ *   which flights, by Flight.id
+ */
+export function seek(app, flight, how = {}) {
   const { departure = null, isNewest = false } = how;
-  stopWind();
-  failed = null;
-  say();
+  stopWind(REPLACED);
   const isSame = isNewest && departure === null;
   const request = windsRequest(app, flight, departure, isSame);
   const { url, why, have, departures } = request;
   const flights = Object.keys(departures);
+  for (const id of flights) {
+    failures.delete(id);
+  }
+  say();
   if (why || url === null) {
-    fail(app, flights, { code: why ?? "internal", detail: "", departure });
-    return true;
+    fail(flights, { code: why ?? "internal", detail: "", departure });
+    return { flights, outcome: "failed" };
   }
   const winds = have ? app.winds(have) : null;
   if (winds && !isNewest && !isOld(winds)) {
+    if (!how.byItself) {
+      noteAdded(app.state.example);
+    }
     count(app, winds, request, flight, departure);
+    return { flights, outcome: "came" };
+  }
+  return { flights, outcome: ask(app, flight, request, url, how) };
+}
+
+/**
+ * Counts the forecast that is here for a flight, if there is one that is for
+ * all it needs and not old. It says whether it does, and draws nothing.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ */
+export function countHere(app, flight) {
+  const request = windsRequest(app, flight);
+  const winds = request.have ? app.winds(request.have) : null;
+  if (!winds || isOld(winds)) {
     return false;
   }
+  count(app, winds, request, flight, null);
+  return true;
+}
 
+/**
+ * Asks Open-Meteo, and counts what comes.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {WindsRequest} request
+ * @param {string} url its address
+ * @param {How} how
+ * @returns {Promise<Outcome>}
+ */
+async function ask(app, flight, request, url, { departure = null, byItself }) {
+  const flights = Object.keys(request.departures);
   const stop = new AbortController();
-  asking = { flights, stop };
-  app.draw();
+  const { signal } = stop;
+  // The start page may be open by the time it comes.
+  const { example } = app.state;
+  const mine = {
+    ...{ flights, stop, byItself: Boolean(byItself), isSent: !byItself },
+    since: performance.now(),
+  };
+  asking = mine;
+  const wasLeft = watchLeaving();
   try {
+    if (byItself) {
+      await waited(byItself.pause(url), signal);
+      if (!byItself.isWanted()) {
+        asking = null;
+        return "lost";
+      }
+    }
+    mine.isSent = true;
+    spend(url);
     // An address of the Go part's stands for one host alone.
     const answer = await answerOf(url, stop, { redirect: "error" });
-    stop.signal.throwIfAborted();
+    signal.throwIfAborted();
     const read = await app.readWinds(url, answer);
     // The oldest forecast may be gone for it, also if this one isn't counted.
     checked = [];
-    stop.signal.throwIfAborted();
+    signal.throwIfAborted();
     unpressed(() => {
-      if (!stop.signal.aborted) {
+      if (!signal.aborted) {
         asking = null;
+        if (!byItself) {
+          noteAdded(example);
+        }
         count(app, read, request, flight, departure);
+        app.draw();
       }
     });
-    return false;
+    return "came";
   } catch (error) {
-    if (stop.signal.aborted && stop.signal.reason === STOPPED) {
-      return false;
+    if (signal.aborted && signal.reason === STOPPED) {
+      return "stopped";
+    }
+    if (signal.aborted && signal.reason === REPLACED) {
+      return "replaced";
     }
     const failure = { ...failureBy(error), departure };
+    if (failure.code === "wind-limit") {
+      limit();
+    }
+    const isLost = mine.byItself && wasLeft() && error instanceof FetchFailure;
     return new Promise((resolve) => {
       unpressed(() => {
-        const isLast = asking?.stop === stop;
-        if (isLast) {
-          asking = null;
-          fail(app, flights, failure);
+        if (asking !== mine) {
+          resolve("replaced");
+          return;
         }
-        resolve(isLast);
+        asking = null;
+        if (!isLost) {
+          fail(flights, failure);
+          app.draw();
+        }
+        resolve(isLost ? "lost" : "failed");
       });
     });
+  } finally {
+    wasLeft();
   }
 }
 
-/** Gives up the request that is on its way. */
-export function stopWind() {
-  asking?.stop.abort(STOPPED);
+/**
+ * Waits before the page asks by itself, but no longer than that may go on.
+ *
+ * @param {number} ms Infinity for not at all, as it has asked for enough
+ * @param {AbortSignal} signal
+ */
+async function waited(ms, signal) {
+  if (ms === Infinity) {
+    throw new TooOften();
+  }
+  await Promise.race([
+    after(ms),
+    new Promise((resolve) => signal.addEventListener("abort", resolve)),
+  ]);
+  signal.throwIfAborted();
+}
+
+/** The page has asked for many by itself, see budget.js. */
+class TooOften extends Error {}
+
+/**
+ * Watches whether the page is left, until the returned is asked, which says
+ * so: a tablet stops its requests then.
+ */
+function watchLeaving() {
+  let isLeft = document.hidden;
+  const look = () => {
+    isLeft ||= document.hidden;
+  };
+  document.addEventListener("visibilitychange", look);
+  return () => {
+    document.removeEventListener("visibilitychange", look);
+    return isLeft;
+  };
+}
+
+/**
+ * Gives up the request that is on its way.
+ *
+ * @param {symbol} [why]
+ */
+export function stopWind(why = STOPPED) {
+  asking?.stop.abort(why);
   asking = null;
 }
 
 /**
- * Counts a forecast's wind for all flights that were asked for together.
+ * The same for the pilot: a flight that has no forecast then gets none by
+ * itself either.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ */
+export function giveUp(app, { id }) {
+  const did = app.flightState(id);
+  did.isStill = !did.air;
+  if (isAsking(id)) {
+    stopWind();
+  }
+}
+
+/**
+ * Counts a forecast for all flights that were asked for together.
  *
  * @param {App} app
  * @param {Winds} winds
@@ -317,10 +525,12 @@ function count(app, { id }, { departures }, flight, departure) {
   // since, also while a press had this wait.
   checked = [];
   for (const [each, at] of Object.entries(departures)) {
+    failures.delete(each);
     // Closed meanwhile: its state would be there again.
     if (flightOf(app.state.list, each)) {
       const did = app.flightState(each);
       did.air = { winds: id, departure: at };
+      did.isStill = false;
       if (each === flight.id && departure !== null) {
         did.departure = at;
       } else if (
@@ -338,19 +548,7 @@ function count(app, { id }, { departures }, flight, departure) {
     // It said that the figures are in still air.
     app.state.notice = notice.before;
   }
-  say("Forecast wind counted", Object.keys(departures));
-  app.draw();
-}
-
-/**
- * @param {App} app
- * @param {string[]} flights
- * @param {Failure} failure
- */
-function fail(app, flights, failure) {
-  failed = { flights, failure };
-  say(failure.code === "ahead" ? "" : "No wind came", flights);
-  app.draw();
+  say("Forecast counted", Object.keys(departures));
 }
 
 /**
@@ -366,12 +564,15 @@ function failureBy(error) {
   if (error instanceof CallError) {
     return { code: error.problem.code, detail: error.problem.detail };
   }
+  if (error instanceof TooOften) {
+    return { code: "often", detail: "" };
+  }
   return { code: "internal", detail: String(error) };
 }
 
 /**
  * Counts the wind for another departure, where a forecast is here that is
- * for all of it then, of whatever age: the sheet says that.
+ * for all of it then, of whatever age: the sheet says that. It draws nothing.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -384,25 +585,29 @@ export function changeDeparture(app, flight, departure) {
   if (!winds) {
     return false;
   }
-  stopWind();
-  failed = null;
+  stopWind(REPLACED);
   count(app, winds, request, flight, departure);
   return true;
 }
 
 /**
  * Back to still air, for all flights that got the wind together. The
- * forecast stays, for the next tap.
+ * forecast stays, for the next tap: by itself it isn't added again.
  *
  * @param {App} app
  * @param {Flight} flight
  */
 export function toStillAir(app, flight) {
-  stopWind();
+  if (isAsking(flight.id)) {
+    stopWind();
+  }
   say();
   for (const id of together(app, flight.id)) {
-    Object.assign(app.flightState(id), { air: null, departure: null });
+    Object.assign(app.flightState(id), {
+      ...{ air: null, departure: null, isStill: true },
+    });
     uncovered.delete(id);
+    failures.delete(id);
   }
   app.draw();
 }
@@ -444,16 +649,15 @@ function withoutAir(did, flight, lack) {
 /**
  * Puts all flights back to still air whose wind isn't for all of them any
  * more, as with a route opened later: with what flew with them, as two airs
- * can't be compared. It has the notice for the flight shown.
+ * can't be compared.
  *
  * @param {App} app
- * @param {() => void} getAgain what its button does
  */
-export function checkAir(app, getAgain) {
+export function checkAir(app) {
   const { planner, state } = app;
-  const { list, flights, page, flight: shown } = state;
+  const { list, flights } = state;
   if (asking && !asking.flights.some((id) => flightOf(list, id))) {
-    stopWind();
+    stopWind(REPLACED);
   }
   if (planner && checked[0] !== list) {
     checked = [list];
@@ -476,11 +680,25 @@ export function checkAir(app, getAgain) {
       }
     }
   }
+}
+
+/**
+ * Has a notice say so of the flight shown, unless it is getting another one
+ * by itself.
+ *
+ * @param {App} app
+ * @param {boolean} isComing
+ * @param {() => void} getAgain what its button does
+ */
+export function tellLack({ state }, isComing, getAgain) {
+  const { page, flight: shown } = state;
   const lack = uncovered.get(shown);
   // What is said once files are opened would take the place of it.
   if (page === "plan" && lack && state.busy === "") {
     uncovered.delete(shown);
-    state.notice = withLack(state.notice, lack, getAgain);
+    if (!isComing) {
+      state.notice = withLack(state.notice, lack, getAgain);
+    }
   }
 }
 
@@ -534,12 +752,12 @@ function withLack(notice, lack, getAgain) {
     lines: [
       ...lines,
       (lack === "less"
-        ? "The wind doesn't cover all of this flight now."
+        ? "The forecast doesn't cover all of this flight now."
         : "The forecast isn't here any more.") +
         " The figures are in still air.",
     ],
     more,
-    ways: [...ways, { label: "Add wind", act: getAgain }],
+    ways: [...ways, { label: "Add forecast", act: getAgain }],
     anew: anew && (() => withLack(anew(), lack, getAgain)),
   };
 }

@@ -101,19 +101,34 @@ own usual fuel, and the page says how much that is. A power the route names
 and its aircraft doesn't have is taken as the one of the same percentage,
 else as the aircraft's usual one, and then the page says so.
 
-**Add wind** counts the flight in the wind that is forecast for its
-departure: a headwind costs time and fuel, a tailwind saves both, and
+**Add forecast** counts the flight in what is forecast for its
+departure: the wind, and at the airfields the temperature, the pressure
+and the rain, which the [runways](#takeoff-and-landing) count. The line
+beside it says what that is, e.g. "20 kt tailwind, takeoff at 15 °C, QNH
+1018". A headwind costs time and fuel, a tailwind saves both, and
 another altitude may have another wind. Each row then says how much of
 it is with the flight or against it, on average in level flight, and the
-drawing has arrows, to the left for a headwind. A tap on **Forecast wind**
+drawing has arrows, to the left for a headwind. A tap on **Forecast**
 takes another departure, the newest forecast, or goes back to still air.
 The forecasts reach a week ahead. The flights of a trip get their wind
-together: where it is too strong for one, the trip has no total, and says
-which flight that is.
+together: where it is too strong for one, the trip has no total, and
+says which flight that is.
+
+From the first forecast you added on, each flight you open on that
+device gets its own by itself, also after another route or departure,
+and a newer one when you come back to the page after 6 hours or more,
+but not in the 6 hours after its departure: a flight on its way keeps
+the one it is flown by. The figures are in still air until it is here,
+and paler so long. To turn that off, tap **Forecast** and then **Always
+add the forecast**, or **Turn off** at the foot of the **Aircraft**
+page: it stays off until you turn it on again, in either place. A flight
+you put back to still air gets none by itself, nor does the example. Where
+none comes, the figures stay as they are, and the line says why, or how
+old the last one is, with **Try again**: the page doesn't go on asking.
 
 <p>
 <img src="images/web/wind-1440.png" width="720"
-alt="The planner in the forecast wind: arrows beside the flight's line show
+alt="The planner with the forecast: arrows beside the flight's line show
 the tailwind at each altitude, more of it higher up, and each row says how
 many knots it is, with its time and fuel">
 </p>
@@ -263,7 +278,7 @@ runway 26 of EDFE, from its displaced threshold on, with more than 500 m left">
   threshold it lacks counts as none, see
   [what isn't counted](distances.md#what-isnt-counted). Check them in the
   AIP.
-- Before **Add wind** it counts without a wind, and shows what 15 to 30 °C
+- Before **Add forecast** it counts without a wind, and shows what 15 to 30 °C
   need, e.g. **needs 530–590 m**: what is left is that of 30 °C, which is
   more than on most days. The forecast brings the temperature and the
   pressure, too, and then it is one figure.
@@ -342,26 +357,37 @@ choose to forget it there:
   currency, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
+- whether each flight gets its forecast by itself, likewise,
 - what is open, and the forecasts you got for it, until you close the tab.
 
 Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again
 brings its aircraft along.
 
-It sends something only as you tap, to SimBrief and to Open-Meteo:
+It sends something to SimBrief only as you tap, and to Open-Meteo first
+as you tap, then by itself, too:
 
 - **Import latest SimBrief plan** sends your SimBrief user.
 - **Plan in SimBrief** opens SimBrief's page with the flight in its
   address: the route, its altitude and departure, the callsign, people,
   baggage and fuel, and the aircraft with its registration or, for one you
   saved in SimBrief, by its ID there, which holds your pilot ID.
-- **Add wind**, and in its sheet **Get this wind**, **Get the newest** and
-  **Try again**, ask [Open-Meteo](https://open-meteo.com) for the wind,
+- **Add forecast**, **Get this forecast**, **Get the newest** and **Try
+  again** ask [Open-Meteo](https://open-meteo.com) for the wind,
   and for the temperature, the pressure and the rain at the ground for the
   takeoff and the landing: it gets places near your routes and their
   alternates, to half a degree (up to 20 NM off), the altitudes and the
   hours. Not your file, airfields, points or aircraft. It sees your IP
   address and may keep such requests in its logs for 90 days.
+- After your first **Add forecast** on a device the page asks Open-Meteo the
+  same by itself, for the flight you look at and the others of its trip: when
+  it has no forecast, when its route, departure or trip changes to one its
+  forecast isn't for, and when you come back to one that is 6 hours old. Where
+  none came it doesn't ask for the same again within 6 hours, unless there was
+  no connection, or you left or reloaded the page meanwhile. It begins none
+  while the page is hidden, and none any more once you turn off **Always add
+  the forecast**. **Forget everything** turns it off, too: then it waits for
+  your tap again.
 
 GitHub serves the page and so sees your IP address, as every website
 does, and SimBrief sees it as you tap one of its two. See also the
@@ -372,7 +398,7 @@ does, and SimBrief sees it as you tap one of its two. See also the
 They are for comparing, not for flying: SkyDemon's own figures decide.
 
 - **Wind.** At first none is counted, so compare the times with each other
-  rather than with SkyDemon's. With **Add wind** they have the forecast of
+  rather than with SkyDemon's. With **Add forecast** they have that of
   the American GFS model for the departure, at the nearest half degree. A
   wind from the side costs a little, too. SkyDemon, SimBrief and MSFS have
   winds of their own.

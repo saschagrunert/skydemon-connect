@@ -1636,16 +1636,17 @@ figures. How they are made is in
 
 - `Open-Meteo can't be reached from this page. It may be down, or a blocker in this browser keeps the page from it.`,
   `Open-Meteo doesn't answer.`,
-  `Open-Meteo takes no more requests from this connection for now. Try again later.`
+  `Open-Meteo takes no more requests from this connection for now. Try again later.`,
+  `This page has asked for many forecasts within the hour. It asks for this one at a tap.`
 
-  No wind came, and the figures stay as they are. Allow
+  No forecast came, and the figures stay as they are. Allow
   `api.open-meteo.com` in an ad blocker, or tap **Try again** later:
   others in your network may have used up what it gives away in an hour or
   a day.
 
-- `The wind doesn't cover all of this flight now. The figures are in still air.`
+- `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
-  A route opened later goes elsewhere. Tap **Add wind** again.
+  A route opened later goes elsewhere. Tap **Add forecast** again.
 
 - `The route has no altitude. Counted at 4,500 ft.`
 

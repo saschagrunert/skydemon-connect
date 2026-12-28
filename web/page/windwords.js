@@ -1,12 +1,13 @@
 /**
- * What the page says of the forecast wind: on its button, in its sheet and
- * where none came.
+ * What the page says of the forecast: on its button, beside that, in its
+ * sheet and where none came.
  */
 
-/** @import { Flight, Winds } from "../planner.d.ts" */
+/** @import { Flight, Plan, Winds } from "../planner.d.ts" */
 /** @import { Failure } from "./air.js" */
 
-import { daysAhead, dayOf, zulu, zuluOfDay } from "./text.js";
+import { isBlown } from "../draw/scene.js";
+import { daysAhead, dayOf, listed, number, zulu, zuluOfDay } from "./text.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -26,11 +27,11 @@ export const ALONG =
  * What the button is about:
  *
  * - "still": nothing is asked for, nor counted.
- * - "asking": the wind is on its way.
- * - "counted" and "old": it is counted, "old" for a forecast that is.
- * - "failed": none came, which isn't read yet.
+ * - "asking": the forecast is on its way.
+ * - "counted" and "old": it is counted, "old" for one that is.
+ * - "failed" and "ahead": none came, or none reaches the departure yet.
  *
- * @typedef {"still" | "asking" | "counted" | "old" | "failed"} WindState
+ * @typedef {"still" | "asking" | "counted" | "old" | "failed" | "ahead"} WindState
  */
 
 /**
@@ -39,34 +40,79 @@ export const ALONG =
  *
  * @param {WindState} state
  * @param {string} age how old the forecast is
- * @param {boolean} big whether there is room for all
  * @returns {{ words: string, label: string }}
  */
-export function buttonWords(state, age, big) {
+export function buttonWords(state, age) {
   switch (state) {
     case "still":
-      return { words: "Add wind", label: "Add the forecast wind" };
+      return {
+        words: "Add forecast",
+        label: "Add forecast: wind, temperature, pressure and rain",
+      };
     case "asking":
-      return {
-        words: big ? "Getting wind" : "Asking",
-        label: "Stop getting the wind",
-      };
+      return { words: "Getting it", label: "Getting it, stop the forecast" };
     case "counted":
-      return {
-        words: big ? "Forecast wind" : "Forecast",
-        label: "Forecast wind, change or switch off",
-      };
+      return { words: "Forecast", label: "Forecast, change or switch off" };
     case "old":
       return {
-        words: big ? `Forecast wind, ${age}` : age,
-        label: `Forecast wind, ${age}, change or switch off`,
+        words: age,
+        label: `Forecast, ${age}, change or switch off`,
       };
     case "failed":
-      return {
-        words: big ? "No wind came" : "No wind",
-        label: "No wind came, see why",
-      };
+      return { words: "No forecast", label: "No forecast came, see why" };
+    case "ahead":
+      return { words: "No forecast", label: "No forecast yet, see why" };
   }
+}
+
+/**
+ * A part of what is said beside the button: before and behind are what only a
+ * wide line has room for.
+ *
+ * @typedef {{ of: "wind" | "temp" | "qnh" | "rain", before?: string, words: string, behind?: string }} SkyPart
+ */
+
+/**
+ * What the forecast has for a flight: the wind along its level part, the air
+ * at the takeoff, and where it rains or snows. Each only as far as it is
+ * known.
+ *
+ * @param {Pick<Plan, "flown" | "fields">} plan
+ * @returns {SkyPart[]}
+ */
+export function skyParts({ flown, fields }) {
+  /** @type {SkyPart[]} */
+  const parts = [];
+  const tail = flown.wind?.tail ?? null;
+  if (isBlown(flown)) {
+    parts.push({ of: "wind", words: "wind too strong" });
+  } else if (tail !== null) {
+    const kt = Math.round(tail);
+    const words = `${number(Math.abs(kt))}\u00a0kt ${kt > 0 ? "tail" : "head"}`;
+    parts.push(
+      kt === 0
+        ? { of: "wind", words: "no headwind" }
+        : { of: "wind", words, behind: "wind" },
+    );
+  }
+  const { tempC = null, qnh = null } =
+    fields.find(({ role }) => role === "from") ?? {};
+  if (tempC !== null) {
+    const words = `${number(tempC)}\u00a0°C`;
+    parts.push({ of: "temp", before: "takeoff at ", words });
+  }
+  if (qnh !== null) {
+    parts.push({ of: "qnh", words: `QNH\u00a0${qnh}` });
+  }
+  for (const what of ["Snow", "Rain"]) {
+    const where = fields.filter(({ hint }) => hint.startsWith(what));
+    if (where.length > 0) {
+      const names = where.map(({ airfield }) => airfield.id);
+      const behind = ` at ${listed([...new Set(names)])}`;
+      parts.push({ of: "rain", words: what.toLowerCase(), behind });
+    }
+  }
+  return parts;
 }
 
 /**
@@ -105,26 +151,39 @@ export function agoWords(got, now) {
 const REASON = 200;
 
 /**
- * Why no wind came, and whether asking again may help.
+ * Why no forecast came, and whether asking again may help. brief is that in a
+ * line: who, which it can be told without, and what.
  *
  * @param {Pick<Failure, "code" | "detail">} failure
- * @returns {{ text: string, again: boolean }}
+ * @returns {{ text: string, again: boolean, brief: [string, string] }}
  */
 export function failureWords({ code, detail }) {
   const again = true;
   switch (code) {
     case "offline":
-      return { text: "No connection.", again };
+      return { text: "No connection.", brief: ["", "No connection"], again };
     case "late":
-      return { text: "Open-Meteo doesn't answer.", again };
+      return {
+        text: "Open-Meteo doesn't answer.",
+        brief: ["Open-Meteo ", "doesn't answer"],
+        again,
+      };
     case "unreachable":
       return {
         text: "Open-Meteo can't be reached from this page. It may be down, or a blocker in this browser keeps the page from it.",
+        brief: ["Open-Meteo ", "can't be reached"],
         again,
       };
     case "wind-limit":
       return {
         text: "Open-Meteo takes no more requests from this connection for now. Try again later.",
+        brief: ["Open-Meteo ", "takes no more now"],
+        again,
+      };
+    case "often":
+      return {
+        text: "This page has asked for many forecasts within the hour. It asks for this one at a tap.",
+        brief: ["Many ", "asked for just now"],
         again,
       };
     case "wind-refused":
@@ -132,22 +191,26 @@ export function failureWords({ code, detail }) {
         text: detail
           ? `Open-Meteo refused: ${detail.slice(0, REASON)}`
           : "Open-Meteo refused.",
+        brief: ["Open-Meteo ", "refused"],
         again,
       };
     case "wind-answer":
     case "too-large":
       return {
         text: "Open-Meteo's answer can't be read. Reload the page, there may be a newer one.",
+        brief: ["The answer ", "can't be read"],
         again,
       };
     case "far":
       return {
         text: "This flight is too long for it: about 1,000\u00a0NM is the most.",
+        brief: ["The flight is ", "too long for it"],
         again: false,
       };
     default:
       return {
-        text: `The wind couldn't be counted. Reload the page and try again. (${detail || code})`,
+        text: `The forecast couldn't be counted. Reload the page and try again. (${detail || code})`,
+        brief: ["It ", "couldn't be counted"],
         again,
       };
   }
@@ -160,7 +223,7 @@ export function failureWords({ code, detail }) {
  */
 export const staysWords = (winds) =>
   winds
-    ? `The wind got at ${zulu(winds.got)} stays.`
+    ? `The forecast got at ${zulu(winds.got)} stays.`
     : "The figures stay in still air.";
 
 /**
@@ -173,6 +236,13 @@ export const aheadWords = (departure, reach) =>
   `No forecast reaches ${dayOf(departure)} yet: look again from ${dayOf(
     departure - reach + DAY,
   )} on, or take another day.`;
+
+/**
+ * The same in a line, beside the button that says that there is none.
+ *
+ * @param {number} departure
+ */
+export const aheadBrief = (departure) => `yet for ${dayOf(departure)}`;
 
 /**
  * The days a flight can leave on, each with a time of it.

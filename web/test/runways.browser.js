@@ -90,7 +90,7 @@ browserTest(
     // What isn't known counts for the worse, which is said once for all.
     assert.match(
       await textOf(page.locator(".runways")),
-      /^Takeoff and landing Your own distances Wind not known, none counted\. Temperature not known, 15 to 30 °C counted\. Pressure not known, 1013 hPa counted\. Add wind and weather Takeoff EDKB/,
+      /^Takeoff and landing Your own distances Wind not known, none counted\. Temperature not known, 15 to 30 °C counted\. Pressure not known, 1013 hPa counted\. Add forecast Takeoff EDKB/,
     );
     assert.equal(await lanes(page).count(), 2);
     // From a cooler day's to a hot one's, which what is left goes by.

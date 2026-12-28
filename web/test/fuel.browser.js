@@ -28,6 +28,7 @@ import {
   tap,
   textOf,
 } from "./pilot.js";
+import { setAlways } from "./skies.js";
 import { WESTERLY, always, windOf } from "./weather.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -1377,7 +1378,8 @@ windTest(
       await textOf(page.locator(".limits")),
       /^Not counted: the last 1,000 ft\. Not checked/,
     );
-    // Too far for a forecast.
+    // Too far for a forecast. This one is added by a tap, too.
+    await setAlways(page, false);
     await fly(page, url, [alternate("N250000.00 W0300000.00")]);
     await addWind(page);
     assert.match(

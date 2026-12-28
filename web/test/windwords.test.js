@@ -1,5 +1,5 @@
 /**
- * What the page says of the forecast wind, without a browser: when it says
+ * What the page says of the forecast, without a browser: when it says
  * it, wind.browser.js tests.
  */
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import {
   aheadWords,
   asideWords,
   buttonWords,
+  aheadBrief,
   daysOf,
   departureNotes,
   failureWords,
@@ -17,6 +18,7 @@ import {
   ownWords,
   sameHour,
   shortAge,
+  skyParts,
   startOf,
   staysWords,
   timesOf,
@@ -30,40 +32,64 @@ const NOW = Date.UTC(2026, 5, 20, 13, 5);
 const plain = (text) => text.replaceAll("\u00a0", " ");
 const words = (list) => list.map((one) => plain(one.words));
 
-const STATES = ["still", "asking", "counted", "old", "failed"];
+const STATES = ["still", "asking", "counted", "old", "failed", "ahead"];
 
-test("the button says its state, in fewer words on a phone", () => {
-  const said = (big) => STATES.map((one) => buttonWords(one, "7 h old", big));
-  assert.deepEqual(words(said(true)), [
-    "Add wind",
-    "Getting wind",
-    "Forecast wind",
-    "Forecast wind, 7 h old",
-    "No wind came",
-  ]);
-  assert.deepEqual(words(said(false)), [
-    "Add wind",
-    "Asking",
+test("the button says its state", () => {
+  const said = STATES.map((one) => buttonWords(one, "7 h old"));
+  assert.deepEqual(words(said), [
+    "Add forecast",
+    "Getting it",
     "Forecast",
     "7 h old",
-    "No wind",
+    "No forecast",
+    "No forecast",
   ]);
-  // What is heard is of the state alone, and has the words seen in it but
-  // for those of what goes on, which a tap ends.
-  assert.deepEqual(
-    said(true).map(({ label }) => label),
-    said(false).map(({ label }) => label),
-  );
-  for (const { words: seen, label } of [...said(true), ...said(false)]) {
-    const isHeard = seen
-      .toLowerCase()
-      .split(" ")
-      .every((word) => label.toLowerCase().includes(word));
+  // What is heard has the words seen in it, and what a tap does besides.
+  for (const { words: seen, label } of said) {
     assert.ok(
-      isHeard || label === "Stop getting the wind",
+      seen
+        .toLowerCase()
+        .split(" ")
+        .every((word) => label.toLowerCase().includes(word)),
       `${seen}: ${label}`,
     );
+    assert.ok(label.length > seen.length, label);
   }
+});
+
+const skyOf = (flown, ...fields) => {
+  const parts = skyParts({ flown, fields });
+  const say = (one) => plain(parts.map(one).join(", "));
+  return [
+    say(({ before = "", words, behind = "" }) => before + words + behind),
+    say(({ words }) => words),
+  ];
+};
+const at = (role, id, more = {}) => ({
+  ...{ role, airfield: { id }, tempC: null, qnh: null, hint: "", ...more },
+});
+
+test("what a forecast has is said in a line, and shorter in a narrow one", () => {
+  const from = at("from", "EDKB", { tempC: 15, qnh: 1018 });
+  const wind = (tail) => ({ tooStrong: false, wind: { tail } });
+  assert.deepEqual(skyOf(wind(19.6), from, at("to", "EDFE")), [
+    "20 kt tailwind, takeoff at 15 °C, QNH 1018",
+    "20 kt tail, 15 °C, QNH 1018",
+  ]);
+  const cold = { ...from, tempC: -4, hint: "Snow" };
+  assert.deepEqual(
+    skyOf(wind(-7.2), cold, at("to", "EDFE", { hint: "Snow" })),
+    [
+      "7 kt headwind, takeoff at \u22124 °C, QNH 1018, snow at EDKB and EDFE",
+      "7 kt head, \u22124 °C, QNH 1018, snow",
+    ],
+  );
+  // Only what is known.
+  assert.deepEqual(skyOf({ tooStrong: false, wind: null }, from), [
+    "takeoff at 15 °C, QNH 1018",
+    "15 °C, QNH 1018",
+  ]);
+  assert.deepEqual(skyOf(wind(0.2)), ["no headwind", "no headwind"]);
 });
 
 test("a forecast is as old as it is, and never from the future", () => {
@@ -78,7 +104,7 @@ test("a forecast is as old as it is, and never from the future", () => {
   assert.deepEqual(after(2 * DAY), ["2 days ago", "2 days old"]);
 });
 
-test("no wind is told with its reason, and whether to ask again", () => {
+test("no forecast is told with its reason, and whether to ask again", () => {
   const said = (code, detail = "") => {
     const { text, again } = failureWords({ code, detail });
     return [plain(text), again];
@@ -105,11 +131,26 @@ test("no wind is told with its reason, and whether to ask again", () => {
   assert.match(said("internal", "a reason")[0], /\(a reason\)$/);
 });
 
+test("the reason is said in a line, too", () => {
+  const said = (code) =>
+    failureWords({ code, detail: "Bad hour" }).brief.join("");
+  assert.equal(said("offline"), "No connection");
+  assert.equal(said("late"), "Open-Meteo doesn't answer");
+  assert.equal(said("unreachable"), "Open-Meteo can't be reached");
+  assert.equal(said("wind-limit"), "Open-Meteo takes no more now");
+  assert.equal(said("often"), "Many asked for just now");
+  assert.equal(said("wind-refused"), "Open-Meteo refused");
+  assert.equal(said("wind-answer"), "The answer can't be read");
+  assert.equal(said("far"), "The flight is too long for it");
+  assert.equal(said("internal"), "It couldn't be counted");
+  assert.equal(plain(aheadBrief(NOW + 9 * DAY)), "yet for Mon 29 Jun");
+});
+
 test("it is said what the figures are in after none came", () => {
   assert.equal(staysWords(null), "The figures stay in still air.");
   assert.equal(
     staysWords({ id: "1", got: NOW, places: 3 }),
-    "The wind got at 13:05Z stays.",
+    "The forecast got at 13:05Z stays.",
   );
   // A week ahead: from the day on that has it within its reach.
   assert.equal(

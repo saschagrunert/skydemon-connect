@@ -204,7 +204,9 @@ func (p *Planner) fieldOf(
 		planned = runwayName(number, side)
 	}
 
-	out := PlanField{Role: role, Airfield: *field, Code: "", TempC: nil, Hint: "", Dry: false}
+	out := PlanField{
+		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
+	}
 	if field.Coded {
 		out.Code = field.ID
 	}
@@ -224,6 +226,10 @@ func (p *Planner) fieldOf(
 	if air != nil {
 		ask.TempC, ask.QNH, ask.Wind = air.tempAt(field.ElevationFt), air.QNH, air.Wind
 		out.Hint = air.hint(ask.TempC)
+
+		if air.QNH != nil {
+			out.QNH = new(whole(*air.QNH))
+		}
 	}
 
 	if ask.TempC != nil {

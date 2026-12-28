@@ -2,10 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- What the page may load and ask: its own files, and SimBrief and
-         Open-Meteo once tapped. GitHub Pages sends no headers of ours, so it
-         stands here, before all it holds for. A style="…" in HTML is refused
-         too: set element.style instead. SECURITY.md has the why. -->
+    <!-- What the page may load and ask: its own files, SimBrief once
+         tapped, and Open-Meteo once wanted, see page/always.js. GitHub Pages
+         sends no headers of ours, so it stands here, before all it holds for.
+         A style="…" in HTML is refused too: set element.style instead.
+         SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com; form-action 'none'; base-uri 'none'"
@@ -219,9 +220,12 @@
               Files stay on this device. Only when you
               <span class="by-mouse">click</span
               ><span class="by-finger">tap</span>, SimBrief gets your user name,
-              or the flight with its aircraft, load and time, and Open-Meteo
-              places near the route and its alternate, the altitudes and the
-              time.
+              or the flight with its aircraft, load and time. For the forecast,
+              Open-Meteo gets places near the route and its alternate, the
+              altitudes and the time: first when you
+              <span class="by-mouse">click</span
+              ><span class="by-finger">tap</span>, from then on for each flight
+              you open, until you turn that off.
             </p>
           </div>
         </div>

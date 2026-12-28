@@ -108,7 +108,14 @@ windTest(
     await row(page, "6,500 ft").click();
     await goTo(page, "aircraft");
     await headline(page).waitFor();
-    assert.doesNotMatch(await textOf(page.locator("#main")), /forecast/i);
+    // But for the switch of it.
+    assert.doesNotMatch(
+      (await textOf(page.locator("#main"))).replace(
+        "Forecasts only as you tap",
+        "",
+      ),
+      /forecast/i,
+    );
     await goTo(page, "plan");
     assert.equal(sky.asked.length, 1);
   },
@@ -140,7 +147,7 @@ windTest("a wind on its way can be stopped", PC, async ({ page, sky }) => {
   const still = await answers(page);
   await button(page).click();
   await until(page, "asking");
-  assert.equal(await textOf(button(page)), "Getting wind");
+  assert.equal(await textOf(button(page)), "Getting it");
   // Meanwhile the page is there as ever.
   await row(page, "6,500 ft").click();
   await row(page, "4,500 ft").click();
@@ -173,22 +180,25 @@ windTest(
     let asked = 0;
     for (const [answer, text] of cases) {
       sky.answer = () => answer;
-      await button(page).click();
-      await sheet(page).getByText("No wind came").waitFor();
+      await tap(page, asked === 0 ? "wind" : "wind-again");
+      // First in a line, and at length by a tap.
+      await until(page, "failed");
+      assert.equal(await sheet(page).count(), 0);
+      assert.deepEqual(await faults(page, { touch: true }), []);
+      await openSheet(page);
+      await sheet(page).getByText("No forecast came").waitFor();
       const words = await textOf(sheet(page).locator(".failed"));
       assert.match(words, text);
       assert.match(words, / The figures stay in still air\.$/);
       assert.deepEqual(await faults(page, { touch: true }), []);
       assert.equal(sky.asked.length, ++asked);
-      // Read, it is forgotten: the button is what it was.
       await close(page);
-      await until(page, "still");
+      await until(page, "failed");
       assert.equal(await answers(page), still);
     }
 
     // Tried again from there, on the page: it shows what goes on.
-    await button(page).click();
-    await sheet(page).getByText("No wind came").waitFor();
+    await openSheet(page);
     sky.answer = windOf();
     await tap(page, "wind-get");
     await until(page, "counted");
@@ -215,6 +225,8 @@ windTest(
       },
     });
     await button(page).click();
+    await until(page, "failed");
+    await openSheet(page);
     await sheet(page)
       .getByText("Open-Meteo can't be reached from this page.")
       .waitFor();
@@ -229,6 +241,8 @@ windTest(
   async ({ page, sky }) => {
     await page.context().setOffline(true);
     await button(page).click();
+    await until(page, "failed");
+    await openSheet(page);
     await sheet(page).getByText("No connection.").waitFor();
     assert.equal(sky.asked.length, 0);
     await page.context().setOffline(false);
@@ -240,7 +254,7 @@ windTest(
     await page.context().setOffline(true);
     await tap(page, "wind-get");
     await sheet(page).getByText("No connection.").waitFor();
-    await sheet(page).getByText("The wind got at 13:42Z stays.").waitFor();
+    await sheet(page).getByText("The forecast got at 13:42Z stays.").waitFor();
     await close(page);
     await until(page, "counted");
     assert.equal(await answers(page), windy);
@@ -259,6 +273,8 @@ browserTest(
     await button(page).click();
     await until(page, "asking");
     await page.clock.runFor(21_000);
+    await until(page, "failed");
+    await button(page).click();
     await sheet(page).getByText("Open-Meteo doesn't answer.").waitFor();
   },
 );
@@ -278,13 +294,16 @@ windTest(
     await page.locator("#simbrief-user").waitFor();
     answer(answered("[]", 200));
     await page.locator('[data-wind="failed"]').waitFor({ state: "attached" });
-    assert.equal(await page.getByText("answer can't be read").count(), 0);
+    assert.equal(
+      await page.getByText("Open-Meteo's answer can't be read").count(),
+      0,
+    );
     if ((await sheet(page).count()) > 0) {
       await close(page);
     } else {
       await tap(page, "close");
     }
-    assert.equal(await textOf(button(page)), "No wind came");
+    assert.equal(await textOf(button(page)), "No forecast");
     await openSheet(page);
     await sheet(page).getByText("answer can't be read").waitFor();
   },
@@ -299,7 +318,10 @@ windTest(
     await addWind(page);
     const before = await answers(page);
     await openSheet(page);
-    assert.equal(await textOf(sheet(page).locator("h2")), "Departure and wind");
+    assert.equal(
+      await textOf(sheet(page).locator("h2")),
+      "Departure and forecast",
+    );
     await sheet(page).getByText("Forecast of the GFS model").waitFor();
     await leaveAt(page, NOW + 78 * 60_000);
     assert.equal(sky.asked.length, 1);
@@ -368,7 +390,7 @@ windTest(
     await dateIs(page.context(), NOW + 7 * HOUR);
     await page.reload();
     await until(page, "old");
-    assert.equal(await textOf(button(page)), "Forecast wind, 7 h old");
+    assert.equal(await textOf(button(page)), "7 h old");
     await openSheet(page);
     await sheet(page).getByText("got 7 h ago").waitFor();
     // The route's own departure is past by now, and the wind still for it.
@@ -439,11 +461,11 @@ windTest(
     assert.equal(sky.asked.length, 1);
     const notice = page
       .locator("#main")
-      .getByText("The wind doesn't cover all of this flight now.");
+      .getByText("The forecast doesn't cover all of this flight now.");
     await notice.waitFor();
     assert.equal(await answers(page), still);
     await page
-      .getByRole("button", { name: "Add wind", exact: true })
+      .getByRole("button", { name: "Add forecast", exact: true })
       .first()
       .click();
     await until(page, "counted");

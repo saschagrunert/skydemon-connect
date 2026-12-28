@@ -21,8 +21,9 @@ const (
 	// cornersPerDeg is how many corners a degree has, each for all that is
 	// nearest to it: the model's own places aren't much closer.
 	cornersPerDeg = 2
-	// keptForecasts is how many answers are kept.
-	keptForecasts = 4
+	// keptForecasts is how many answers are kept: about as many as a pilot
+	// has flights open that are no trip.
+	keptForecasts = 12
 	// minLevels is how many levels an hour has at least: an altitude is
 	// between two.
 	minLevels = 2

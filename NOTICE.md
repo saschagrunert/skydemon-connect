@@ -98,7 +98,7 @@ displaced thresholds and surfaces. OurAirports put them into
 the public domain, with no warranty of their accuracy. The source
 contains none of them: the test data is made up.
 
-On a tap the planner shows weather data by
+Once you added a forecast the planner shows weather data by
 [Open-Meteo.com](https://open-meteo.com/), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), of NOAA's GFS
 model, which the page interpolates. Neither the page nor the source

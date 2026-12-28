@@ -22,15 +22,24 @@ export const FAILED =
 
 /**
  * Tests with the example's flight open at a time before it, with the
- * weather set in the test, and what was asked.
+ * weather set in the test, and what was asked. always is whether the pilot has
+ * each flight get its forecast by itself, null for one who never added any:
+ * most tests are of one who turned that off, and adds each by a tap. begin is
+ * called before the files are opened.
  */
 export function windTest(name, options, fn) {
-  const { files = [THERE], now = NOW, ...settings } = options;
+  const {
+    files = [THERE],
+    now = NOW,
+    always = false,
+    begin,
+    ...rest
+  } = options;
   const sky = { asked: [], answer: () => null };
   browserTest(
     name,
     {
-      ...settings,
+      ...rest,
       answer: (request) => {
         if (!asksForWind(request)) {
           return answerOf(PLAN);
@@ -44,12 +53,29 @@ export function windTest(name, options, fn) {
       sky.answer = windOf();
       await dateIs(page.context(), now);
       await page.goto(url);
+      await setAlways(page, always);
+      await begin?.(sky, page);
       await open(page, ...files);
       await page.locator(".facts").waitFor();
       await fn({ page, url, sky });
     },
   );
 }
+
+const ALWAYS = "skydemonconnect.planner.forecast";
+
+/** Has the browser hold what the pilot said, null for nothing. */
+export const setAlways = (page, isOn) =>
+  page.evaluate(
+    ([key, value]) =>
+      value === null
+        ? localStorage.removeItem(key)
+        : localStorage.setItem(key, JSON.stringify(value)),
+    [ALWAYS, isOn],
+  );
+/** What it holds, null for nothing. */
+export const always = (page) =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key)), ALWAYS);
 
 export const button = (page) => page.locator('[data-do="wind"]');
 /** Waits until the button says a state, see WindState. */

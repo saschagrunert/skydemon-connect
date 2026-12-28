@@ -704,6 +704,7 @@ type PlanField struct {
 	Airfield Airfield       `json:"airfield"`
 	Code     string         `json:"code"`
 	TempC    *int           `json:"tempC"`
+	QNH      *int           `json:"qnh"`
 	Hint     string         `json:"hint"`
 	Dry      bool           `json:"dry"`
 	Sums     distances.Sums `json:"sums"`

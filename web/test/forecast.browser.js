@@ -52,7 +52,7 @@ const flightNamed = (page, name) =>
 const status = async (page) =>
   (await page.locator("p.sr[aria-live]").allTextContents()).join("");
 const notice = (page, text) => page.locator("#main").getByText(text);
-const LESS = "The wind doesn't cover all of this flight now.";
+const LESS = "The forecast doesn't cover all of this flight now.";
 
 /** The route of a file as it leaves so much later. */
 const later = (name, ms) =>
@@ -296,7 +296,7 @@ windTest(
       document.dispatchEvent(new globalThis.Event("visibilitychange")),
     );
     await until(page, "old");
-    assert.equal(await textOf(button(page)), "Forecast wind, 8 h old");
+    assert.equal(await textOf(button(page)), "8 h old");
   },
 );
 
@@ -338,13 +338,13 @@ windTest(
       assert.ok(await element.evaluate((one) => one.isConnected));
     };
     await leaveAt(page, NOW + 78 * MINUTE);
-    await hears("Forecast wind counted for 15:00Z");
+    await hears("Forecast counted for 15:00Z");
     await sheet(page)
       .locator('[data-do="wind-day"]')
       .selectOption({ label: "Tomorrow" });
     await hears("The forecast for then isn't here yet.");
     await tap(page, "wind-get");
-    await hears(/^Forecast wind counted for Sun\s15:00Z$/);
+    await hears(/^Forecast counted for Sun\s15:00Z$/);
   },
 );
 
@@ -368,7 +368,7 @@ windTest(
 );
 
 windTest(
-  "the next forecast replaces an old one only by a tap, as does Add wind",
+  "the next forecast replaces an old one only by a tap, as does Add forecast",
   PC,
   async ({ page, sky }) => {
     await addWind(page);
@@ -409,11 +409,11 @@ windTest(
     await flightNamed(page, "EDDK").waitFor();
     await flightNamed(page, "EDDK").click();
     await addWind(page);
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 1; i <= 12; i++) {
       await dateIs(page.context(), NOW + i * MINUTE);
       await getNewest(page);
     }
-    assert.equal(sky.asked.length, 5);
+    assert.equal(sky.asked.length, 13);
     await flightNamed(page, "EDKB").click();
     await notice(page, "The forecast isn't here any more.").waitFor();
     await until(page, "still");
@@ -429,11 +429,11 @@ windTest(
     await open(page, await fromCologne());
     await flightNamed(page, "EDDK").click();
     await addWind(page);
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 11; i++) {
       await dateIs(page.context(), NOW + i * MINUTE);
       await getNewest(page);
     }
-    // The first flight's is the oldest of four by now.
+    // The first flight's is the oldest of twelve by now.
     await flightNamed(page, "EDKB").click();
     await until(page, "counted");
     const held = heldBack(sky);
@@ -456,6 +456,35 @@ windTest(
     sky.answer = windOf();
     await page.waitForTimeout(550);
     await addWind(page);
+  },
+);
+
+windTest(
+  "back to still air stops no request of another flight's",
+  PC,
+  async ({ page, sky }) => {
+    await addWind(page);
+    await open(page, await fromCologne());
+    await flightNamed(page, "EDDK").click();
+    // The same forecast is for both, until a newer one comes.
+    await addWind(page);
+    await dateIs(page.context(), NOW + HOUR);
+    const held = heldBack(sky);
+    await openSheet(page);
+    await tap(page, "wind-get");
+    await until(page, "asking");
+    await close(page);
+    await flightNamed(page, "EDKB").click();
+    await until(page, "counted");
+    await openSheet(page);
+    await tap(page, "wind-off");
+    await until(page, "still");
+    held.next();
+    await flightNamed(page, "EDDK").click();
+    await until(page, "counted");
+    await openSheet(page);
+    await sheet(page).getByText("got just now").waitFor();
+    assert.equal(sky.asked.length, 2);
   },
 );
 
@@ -575,7 +604,7 @@ windTest(
 );
 
 windTest(
-  "a double click on the notice's Add wind asks once",
+  "a double click on the notice's Add forecast asks once",
   PC,
   async ({ page, sky }) => {
     await addWind(page);
@@ -584,7 +613,7 @@ windTest(
     const held = heldBack(sky);
     await page
       .locator(".told")
-      .getByRole("button", { name: "Add wind", exact: true })
+      .getByRole("button", { name: "Add forecast", exact: true })
       .dblclick();
     await until(page, "asking");
     await page.waitForTimeout(100);
@@ -600,7 +629,7 @@ windTest(
   PC,
   async ({ page }) => {
     await addWind(page);
-    assert.equal(await status(page), "Forecast wind counted");
+    assert.equal(await status(page), "Forecast counted");
     await open(page, await fromCologne());
     await flightNamed(page, "EDDK").click();
     await until(page, "still");

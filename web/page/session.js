@@ -55,7 +55,7 @@ const PATIENCE = 1500;
 const MOST = 8 * 2 ** 20;
 
 /** How many forecasts there are at most, as the Go part has it: see winds. */
-const FORECASTS = 4;
+const FORECASTS = 12;
 
 /** @type {Mine} */
 const NOTHING_OWN = { distances: [], runways: [], rates: [], prices: [] };
