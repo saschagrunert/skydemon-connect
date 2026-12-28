@@ -432,7 +432,7 @@ browserTest(
     assert.equal(await page.evaluate(() => globalThis.calls), calls);
 
     // An open sheet goes with the page it is of.
-    await tap(page, "change");
+    await tap(page, "rate");
     await page.locator("dialog[open]").waitFor();
     await page.goBack();
     await headline(page).getByText("Plan and compare").waitFor();

@@ -34,13 +34,23 @@ import { number } from "./words.js";
  */
 
 /**
+ * What a mark is called, and its figures, of which one stands behind that.
+ *
+ * @typedef {object} Name
+ * @property {string} name
+ * @property {string} as the class of the figure
+ * @property {string} mass
+ * @property {string} arm
+ */
+
+/**
  * Where the words stand: each as far from its mark, or the number from its
  * limit, as it does in the end, so that they come along as the flight moves.
  *
  * @typedef {object} Layout
  * @property {boolean} hasLook whether the number has a dot before it
  * @property {Spot} number the end that is nearer to the limit
- * @property {{ name: string, as: string, by: Spot }[]} names
+ * @property {(Name & { by: Spot })[]} names
  * @property {number[]} masses which of the places for them the highest and
  *   the lowest mass have taken, below 0 for none, see #masses
  */
@@ -70,7 +80,10 @@ const GAP = 8;
 const LINE = 16.5;
 /** The dot before the number of a limit that is passed takes this. */
 const LOOK = 13;
-/** From this width on "forward" and its figure have room side by side. */
+/**
+ * From this width on "forward" and its figure have room side by side, and the
+ * masses beside the envelope: else they stand above and within it.
+ */
 const WIDE = 280;
 /**
  * The least an envelope is wide. A flight so far beyond it that it would get
@@ -78,6 +91,8 @@ const WIDE = 280;
  * number takes the room for that, too, the envelope is narrower after all.
  */
 const LEAST = [54, 44, 34, 24];
+/** How far empty tanks may be on the other side of the marks for a name. */
+const NEAR = 40;
 /** What is seen of a broken ruler at least. */
 const BROKEN = 14;
 /** Two lines nearer to each other than this can't be told apart. */
@@ -85,7 +100,8 @@ const ALONG = 4;
 
 /**
  * Draws the picture, so many px wide: as it is, or, of a flight on its way
- * there from another one's picture, at a share of that way.
+ * there from another one's picture, at a share of that way. Behind the names
+ * of the marks are their masses, or their arms.
  *
  * @param {Known} balance
  * @param {number} width
@@ -93,19 +109,19 @@ const ALONG = 4;
 export function gravityPicture(balance, width) {
   const label = describe(balance);
   const picture = new Picture(balance, width);
-  return (/** @type {{ from: Stage, share: number } | null} */ way = null) => ({
-    label,
-    ...picture.drawn(way),
-  });
+  return (
+    /** @type {{ from: Stage, share: number } | null} */ way = null,
+    hasArms = false,
+  ) => ({ label, ...picture.drawn(way, hasArms) });
 }
 
 /**
- * The picture for who doesn't see it: only what the words and the rows
- * beside it don't say.
+ * The picture for who doesn't see it, with both figures of each mark.
  *
  * @param {Known} balance
  */
-function describe({ envelope, state, outside, room }) {
+function describe(balance) {
+  const { envelope, state, outside, room } = balance;
   const { fore, aft, lowest, top } = extentOf(envelope);
   const far = (/** @type {BalanceLimit} */ side) => {
     const by = room.find(({ limit }) => limit === side)?.by ?? 0;
@@ -120,11 +136,31 @@ function describe({ envelope, state, outside, room }) {
     tanks: () => `may be outside it, ${beyondBy(outside[0])}`,
     inside: () => `is in it, ${far("forward")} and ${far("aft")}`,
   }[state === "outside" || state === "tanks" ? state : "inside"];
+  const [takeoff, landing, dry] = placesOf(balance).map(
+    ([mm, kg]) => `${number(kg)} kg at ${number(mm)} mm`,
+  );
   return (
     `The envelope, ${number(fore)} to ${number(aft)} mm and ` +
-    `${number(lowest)} to ${number(top)} kg. The flight ${words()}.`
+    `${number(lowest)} to ${number(top)} kg. The flight ${words()}. ` +
+    `Takeoff ${takeoff}, landing ${landing}, no fuel ${dry}.`
   );
 }
+
+/**
+ * The takeoff, the landing and no fuel, by the figures the rest of the page
+ * goes by: the ends of the ways are rounded.
+ *
+ * @param {Known} balance
+ */
+const placesOf = ({ takeoff, landing, noFuel, path, rest }) =>
+  [
+    { place: takeoff, end: path[0] },
+    { place: landing, end: path[path.length - 1] },
+    { place: noFuel, end: rest[rest.length - 1] },
+  ].map(
+    ({ place, end }) =>
+      /** @type {ArmAndMass} */ (place ? [place.mm, place.kg] : end),
+  );
 
 class Picture {
   /** The envelope's left edge, the head, and how many px a mm and a kg are. */
@@ -151,6 +187,10 @@ class Picture {
   #end = /** @type {Stage | null} */ (null);
   /** Whether it is on its way there. */
   #moves = false;
+  /** Whether the names have the arms behind them, not the masses. */
+  #hasArms = false;
+  /** Whether these have their units, which else only the scales have. */
+  #hasUnits = true;
   /** Where marks and words are already, and thin lines, for no two to meet. */
   #taken = /** @type {Box[]} */ ([]);
   #lines = /** @type {Line[]} */ ([]);
@@ -164,6 +204,7 @@ class Picture {
   constructor(balance, width) {
     const { envelope, path, rest, state, outside } = balance;
     this.width = width;
+    this.places = placesOf(balance);
     this.corners = envelope.corners;
     this.extent = extentOf(envelope);
     this.passed = outside.map(({ limit }) => limit);
@@ -222,14 +263,16 @@ class Picture {
    * The picture at a share of the way from another one, or in the end.
    *
    * @param {{ from: Stage, share: number } | null} way
+   * @param {boolean} hasArms
    */
-  drawn(way) {
+  drawn(way, hasArms) {
     if (!this.#end) {
       // Also where the words are is known only once it is drawn.
       this.#elements();
       this.#end = this.#stage;
     }
     this.#moves = way !== null;
+    this.#hasArms = hasArms;
     this.#stand(way ? between(way.from, this.#end, way.share) : this.#end);
     const elements = this.#elements();
     return { elements, height: this.#height, stage: this.#stage };
@@ -272,7 +315,17 @@ class Picture {
   }
 
   get #height() {
-    return this.#foot + (this.width >= WIDE ? 21 : 37);
+    return this.#foot + this.#ofArms + (this.#isDryNamed ? 0 : LINE);
+  }
+
+  /** How much the arms below it take, in one line or in two. */
+  get #ofArms() {
+    return this.width >= WIDE ? 21 : 37;
+  }
+
+  /** Whether the name of empty tanks is beside them, see #namesAt. */
+  get #isDryNamed() {
+    return this.#laid.names.length > 2;
   }
 
   /**
@@ -347,7 +400,11 @@ class Picture {
     const above = marks.filter(([, kg]) => kg > top).length;
     const names = above > 0 ? 4 + LINE * above : 0;
     const share = (this.#most - top) / (this.#most - least);
-    this.#head = Math.max(7, (names - TALL * share) / (1 - share));
+    const isWide = width >= WIDE;
+    this.#head = Math.max(
+      isWide ? 7 : 19,
+      (names - TALL * share) / (1 - share),
+    );
     this.#scaleY = (TALL - this.#head) / (this.#most - least);
 
     this.#figure = told ? number(told.by) : "";
@@ -358,7 +415,8 @@ class Picture {
       widthOf(this.#figure, LARGE, true) +
       widthOf(this.#unit, SMALL);
 
-    const gutter = widthOf(`${number(top)} kg`, SMALL) + GAP;
+    // Beside it, where there is room for its masses there.
+    const gutter = isWide ? widthOf(`${number(top)} kg`, SMALL) + GAP : 0;
     /** @type {Bound[]} */
     const bounds = [
       { mm: fore, left: 1 },
@@ -370,13 +428,43 @@ class Picture {
         right: MARK + 1,
       })),
     ];
-    this.#fit(bounds, width);
-    // How high the number and the names stand, and so how far the limit is
-    // from them, may be otherwise once it is narrower.
+    this.#hasUnits = isWide;
+    this.#fitAll(bounds);
+    if (isWide && (this.#shift !== 0 || this.#isCrossed)) {
+      // Shorter names may have room, and it may be to scale with them.
+      this.#hasUnits = false;
+      this.#fitAll(bounds);
+    }
+  }
+
+  /** Whether a name of a flight inside goes across the envelope's line. */
+  get #isCrossed() {
+    if (this.breach) {
+      return false;
+    }
+    const names = this.#namesAt(...this.#ends());
+    const heights = this.#heights(names.map(({ spot: [, y] }) => y));
+    const x = this.#namesX(names, heights);
+    const long = longestOf(names);
+    const [left, right] = this.isRight ? [x - long, x] : [x, x + long];
+    return heights.some((y) => {
+      const [fore, aft] = this.#limits(this.#kgAt(y));
+      return left < this.#x(fore) + 1 || right > this.#x(aft) - 1;
+    });
+  }
+
+  /**
+   * Fits also the number and the names in. How high these stand, and so how
+   * far the limit is from them, may be otherwise once it is narrower.
+   *
+   * @param {Bound[]} bounds
+   */
+  #fitAll(bounds) {
+    this.#fit(bounds, this.width);
     for (let round = 0; round < 3; round++) {
       this.#fit(
         [...bounds, ...this.#numberBounds(), ...this.#nameBounds()],
-        width,
+        this.width,
       );
     }
   }
@@ -578,9 +666,8 @@ class Picture {
     return {
       hasLook: !!this.breach && !this.#isBesideAmber([numberX, numberY]),
       number: [numberX - besideX, numberY - besideY],
-      names: names.map(({ name, as, spot }, i) => ({
-        name,
-        as,
+      names: names.map(({ spot, ...own }, i) => ({
+        ...own,
         by: [x - first[0], heights[i] - spot[1]],
       })),
       masses: [],
@@ -639,6 +726,7 @@ class Picture {
       ...words,
       ...this.#masses(),
       ...this.#arms(),
+      ...(this.#isDryNamed ? [] : this.#key()),
     ];
   }
 
@@ -899,9 +987,10 @@ class Picture {
     const near = this.#joined ? MARK + 2 : 8;
     const outline = this.#outline();
     const { top, lowest } = this.extent;
-    return names.flatMap(({ name, as }, i) => {
+    return names.flatMap(({ name, as, mass, arm }, i) => {
       const y = heights[i];
-      const long = widthOf(name, SMALL);
+      const figure = this.#hasArms ? arm : mass;
+      const long = widthOf(`${name} ${figure}`, SMALL);
       const from = isLeft ? x - long : x;
       const box = {
         left: from - 1,
@@ -914,10 +1003,15 @@ class Picture {
       const isOff = y < this.#y(top) || y > this.#y(lowest);
       return [
         ...this.#lead([isLeft ? x + 4 : x - 4, y], spots[i], i < 2 ? near : 5),
-        smallWords(x, y, name, {
-          class: over ? `${as} ${isOff ? "wb-off" : "wb-over"}` : as,
-          "text-anchor": isLeft ? "end" : "start",
-        }),
+        smallWords(
+          x,
+          y,
+          [svg("tspan", {}, `${name} `), svg("tspan", { class: as }, figure)],
+          {
+            class: over ? `wb-of ${isOff ? "wb-off" : "wb-over"}` : "wb-of",
+            "text-anchor": isLeft ? "end" : "start",
+          },
+        ),
       ];
     });
   }
@@ -960,12 +1054,20 @@ class Picture {
    * @param {Spot} landing
    */
   #namesAt(takeoff, landing) {
+    const [ofMass, ofArm] = this.#hasUnits ? [" kg", " mm"] : ["", ""];
+    const of = (/** @type {ArmAndMass} */ [mm, kg], as = "wb-name") => ({
+      as,
+      mass: number(kg) + ofMass,
+      arm: number(mm) + ofArm,
+    });
     const names = [
-      { name: "Takeoff", spot: takeoff, as: "wb-name" },
-      { name: "Landing", spot: landing, as: "wb-name" },
+      { name: "Takeoff", spot: takeoff, ...of(this.places[0]) },
+      { name: "Landing", spot: landing, ...of(this.places[1]) },
     ];
     // Of empty tanks only where nothing is between them and their name, as
-    // the row below has it anyway, and where another name would be beside them.
+    // no flight gets there, and where another name would be beside them: on
+    // the marks' other side they are to be below these, and not far off. Else
+    // they are named below it all, see #key.
     const dry = this.#flightAt(this.dry);
     const [first, last] = [takeoff[0], landing[0]].sort((a, b) => a - b);
     const half = this.#joined ? MARK : DOT;
@@ -974,8 +1076,14 @@ class Picture {
     const isFree = this.isRight
       ? dry[0] > first - beyond && dry[0] < last + half
       : dry[0] < last + beyond && dry[0] > first - half;
-    if (isFree) {
-      names.push({ name: "No fuel", spot: dry, as: "wb-dim" });
+    const off = this.isRight ? dry[0] - last : first - dry[0];
+    const isBelow = dry[1] - landing[1] > MARK + 5 && off < NEAR;
+    if (isFree || isBelow) {
+      names.push({
+        name: "No fuel",
+        spot: dry,
+        ...of(this.places[2], "wb-pale"),
+      });
     }
     return names;
   }
@@ -1051,7 +1159,7 @@ class Picture {
    * Where the names end that are at the left, and else begin: of a flight
    * inside as near to the marks as keeps them off the envelope's line.
    *
-   * @param {{ name: string, spot: Spot }[]} names
+   * @param {(Name & { spot: Spot })[]} names
    * @param {number[]} heights
    */
   #namesX(names, heights) {
@@ -1116,21 +1224,30 @@ class Picture {
       if (masses[which] < 0) {
         return [];
       }
-      const [x, own] = spots[masses[which]];
+      const [beside, own] = spots[masses[which]];
+      // On the way there may not be the room there is in the end.
+      const x = this.#moves ? Math.min(beside, width - wide) : beside;
       const middle = this.#moves ? Math.max(own, 6) : own;
       this.#taken.push(boxOf([x, middle]));
       return [smallWords(x, middle, words, { class: "wb-dim" })];
     };
+    const isWide = width >= WIDE;
+    const inside = (/** @type {number} */ kg) =>
+      this.#x(aft) - widthOf(`${number(kg)} kg`, SMALL);
     return [
       ...mass(0, top, [
+        ...(isWide ? [] : [/** @type {Spot} */ ([inside(top), y - 11])]),
         [right, y],
         [this.#x(first[0]) - long - GAP, y - 4],
         [right, y - 9],
         [this.#x(aft) - long - 6, y - 11],
+        [inside(top) - 5, y + 18],
+        [this.#x(first[0]) - long - 2 * GAP, y - 4],
       ]),
       // Above the arm below it, where that comes so far.
       ...mass(1, lowest, [
         [right, this.#y(lowest) - (this.#armsAt()[1] > right - 4 ? 6 : 0)],
+        [inside(lowest) - 7, this.#y(lowest) - 11],
       ]),
     ];
   }
@@ -1192,6 +1309,26 @@ class Picture {
       arm(to, "aft", `${number(aft)} mm`, { "text-anchor": "end" }),
     ];
   }
+
+  /** What the mark of empty tanks is, below all, where no name is beside it. */
+  #key() {
+    const [mm, kg] = this.places[2];
+    const [x] = this.#armsAt();
+    const y = this.#foot + this.#ofArms + 7;
+    const figure = this.#hasArms ? `${number(mm)} mm` : `${number(kg)} kg`;
+    return [
+      svg("circle", { class: "wb-dry", cx: x + 4, cy: y, r: 2.75 }),
+      smallWords(
+        x + 11,
+        y,
+        [
+          svg("tspan", {}, "No fuel "),
+          svg("tspan", { class: "wb-pale" }, figure),
+        ],
+        { class: "wb-of" },
+      ),
+    ];
+  }
 }
 
 /**
@@ -1237,12 +1374,17 @@ function between(from, to, share) {
 }
 
 /**
- * The width of the longest of names.
+ * The width of the longest of names, with either figure: from one to the
+ * other nothing moves.
  *
- * @param {{ name: string }[]} names
+ * @param {Pick<Name, "name" | "mass" | "arm">[]} names
  */
 const longestOf = (names) =>
-  Math.max(...names.map(({ name }) => widthOf(name, SMALL)));
+  Math.max(
+    ...names.flatMap(({ name, mass, arm }) =>
+      [mass, arm].map((figure) => widthOf(`${name} ${figure}`, SMALL)),
+    ),
+  );
 
 /**
  * A name's height, not above the picture, nor above those before it.

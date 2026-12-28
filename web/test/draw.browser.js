@@ -294,7 +294,7 @@ browserTest("a flight alone asks for another", PC, async ({ page, url }) => {
   }
   // By what the page has there, called as it says.
   await add
-    .getByRole("button", { name: "Add a SkyDemon file to compare routes" })
+    .getByRole("button", { name: "Add a route or aircraft" })
     .press("Enter");
   assert.deepEqual(await said(page), ["adds"]);
 });

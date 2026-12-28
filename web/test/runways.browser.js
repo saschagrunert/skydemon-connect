@@ -128,7 +128,13 @@ browserTest(
       await textOf(page.locator(".runways > .fine").last()),
       /^By the DA40 D's handbook, revision 5\. Runways by OurAirports\. A guide: your handbook and the AIP decide\.$/,
     );
-    assert.equal(await notes(page), "Dry runways are long enough. Runways");
+    // How much is left is that of the lanes below. Rain is forecast.
+    const leftAt = async (i) => /([\d,]+) m left/.exec(await says(page, i))[1];
+    assert.equal(
+      await notes(page),
+      `${await leftAt(0)} m left at EDKB, ${await leftAt(1)} m at EDFE, if dry Runways`,
+    );
+    assert.equal(await page.locator(".strip-line .dot.open").count(), 1);
   },
 );
 
@@ -285,8 +291,8 @@ browserTest(
       await row(page, "D-EYYY").dispatchEvent("click");
       await isStill("aircraft");
       assert.deepEqual(
-        said.map((text) => /tight|enough|No runway/.exec(text)?.[0]),
-        ["tight", "enough", "tight", "enough", "No runway"],
+        said.map((text) => /tight|left|No runway/.exec(text)?.[0]),
+        ["tight", "left", "tight", "left", "No runway"],
         `${width} px`,
       );
     }
@@ -599,16 +605,25 @@ browserTest(
       await close(page);
       await settled(page);
     };
-    assert.match(await textOf(line), /The runways are long enough\./);
+    const ring = line.locator(".dot.open");
+    const ALL = /^\d+ m left at EDKB, [\d,]+ m at EDFE Runways$/;
+    assert.match(await textOf(line), ALL);
+    // Nothing is taken for granted, so no ring is before it.
+    assert.equal(await ring.count(), 0);
     await pick("from", "Wet");
     assert.match(await textOf(from), NOT);
     assert.doesNotMatch(await textOf(to), NOT);
-    assert.match(await textOf(line), /Dry runways are long enough\./);
+    assert.match(
+      await textOf(line),
+      /^\d+ m left at EDKB, [\d,]+ m at EDFE, if dry Runways$/,
+    );
+    assert.equal(await ring.count(), 1);
     // A landing has a figure for it.
     await pick("from", "Dry");
     await pick("to", "Wet");
     assert.doesNotMatch(await textOf(page.locator(".runways")), NOT);
-    assert.match(await textOf(line), /The runways are long enough\./);
+    assert.match(await textOf(line), ALL);
+    assert.equal(await ring.count(), 0);
   },
 );
 

@@ -1,6 +1,6 @@
 /**
- * Whether a flight stays within its aircraft's balance limits: the card with
- * the envelope, and the few words below the takeoff weight.
+ * Whether a flight stays within its aircraft's balance limits: in words for
+ * the card of its weight, see weight.js, and in few below the takeoff weight.
  */
 
 /**
@@ -8,11 +8,9 @@
  *   AircraftBalance,
  *   Balance,
  *   BalanceMissing,
- *   BalancePoint,
  *   Breach,
  *   Choice,
  *   FuelUnit,
- *   Plan,
  * } from "../planner.d.ts"
  */
 /** @import { App } from "./types.d.ts" */
@@ -22,115 +20,77 @@
 import { extentOf } from "../draw/envelope.js";
 import { balanceWords, beyond, beyondBy, nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
-import { key, row } from "./gauge.js";
-import { dot, heard, roomy, withoutRefuelling } from "./parts.js";
-import { clock, fuel, listed, number, unbroken, weight } from "./text.js";
-import { NOTHING_LEFT } from "./weight.js";
+import { dot, heard, roomy } from "./parts.js";
+import { clock, fuel, listed, number, unbroken } from "./text.js";
 
 /**
- * What is said of a balance: the verdict, and what there is to know of it.
+ * What there is to say of a balance beside its picture.
  *
  * @typedef {object} Verdict
- * @property {"amber" | "open" | null} mark the dot before it
+ * @property {"amber" | "open"} mark the dot before it
  * @property {string} first
- * @property {string} second
+ * @property {string} second "" for nothing more
  */
 
 /**
- * The card. Of a balance nobody knows it is the reason alone.
+ * What there is to tell beside how much more than the maximum it weighs. Not
+ * that it is as much above the balance limits: more where these end below.
  *
- * @param {Plan} plan
- * @param {FuelUnit} unit
- * @param {HTMLElement} picture the place of the envelope, see mountGravity
- * @param {string} change what to do where it is outside, "" where that is
- *   said
- * @param {boolean} inHours whether the flight's times are, see isInHours
- * @param {GoingOn | null} goingOn how it is without refuelling, see About of
- *   fuel.js
- * @returns {Child}
+ * @param {Breach[]} outside
+ * @param {number} over kg, 0 for no more
  */
-export function balanceCard(
-  { balance, flown },
-  unit,
-  picture,
-  change,
-  inHours,
-  goingOn,
-) {
-  if (!balance) {
-    return null;
-  }
-  const { envelope, takeoff, landing, noFuel } = balance;
-  const { mark, first, second } = verdictOf(
-    balance,
-    flown.minutes ?? 0,
-    unit,
-    inHours,
+const besideOver = (outside, over) =>
+  outside.filter(
+    ({ limit, by }) => !(limit === "heavy" && Math.abs(by - over) < 1),
   );
-  return h(
-    "section",
-    { class: "card balance" },
-    h("h2", null, "Balance"),
-    h(
-      "p",
-      { class: "verdict" },
-      h("b", null, mark && dot(mark), unbroken(first)),
-      h("span", null, unbroken(second)),
-    ),
-    envelope &&
-      takeoff &&
-      landing &&
-      noFuel && [
-        picture,
-        h(
-          "ul",
-          { class: "rows three" },
-          place("at-takeoff", "Takeoff", takeoff),
-          place("at-landing", "Landing", landing),
-          place("dry", "No fuel", noFuel, "soft"),
-        ),
-      ],
-    isLookedAt(balance) && change && h("p", { class: "fine" }, change),
-    envelope && goingOn && goingOnPart(goingOn, unit),
-    envelope?.lateral &&
-      h("p", { class: "fine" }, "Arms across the aircraft aren't checked."),
-  );
-}
 
 /**
- * How it is with what the flight before leaves in the tanks: below the
- * figures, as each pick may have it longer or shorter.
+ * How it is with what the flight before leaves in the tanks, behind the
+ * weight then, "" where nobody knows, or that says it.
  *
  * @param {GoingOn} goingOn
  * @param {FuelUnit} unit the flight's
- * @returns {Child}
+ * @param {number} over see besideOver
+ * @returns {{ words: string, mark: Verdict["mark"] | null }}
  */
-function goingOnPart({ after, isEmpty, balance, outside, room }, unit) {
-  /** @type {(words: string, mark?: Verdict["mark"]) => Child} */
-  const say = (words, mark) =>
-    h(
-      "p",
-      { class: mark === "amber" ? "fine look" : "fine" },
-      withoutRefuelling(after, `${words}.`, mark),
-    );
-  switch (isEmpty ? "empty" : balance) {
-    case "empty":
-      return say(NOTHING_LEFT);
+export function goingOnWords({ balance, outside, room }, unit, over) {
+  switch (balance) {
     case "inside":
-      return say(`inside, ${nearWords({ room })}`);
+      return { words: `balance inside${nearWords(room)}`, mark: null };
     case "later":
-      return say(`inside to landing, ${laterWords(outside[0], unit)}`, "open");
+      return {
+        words: `balance inside to landing, ${laterWords(outside[0], unit)}`,
+        mark: "open",
+      };
     case "tanks":
-      return say(
-        `depends on which tank is used first, at worst ${outside.map(beyondBy).join(", or ")}`,
-        "amber",
-      );
+      return {
+        words: `balance depends on which tank is used first, at worst ${outside.map(beyondBy).join(", or ")}`,
+        mark: "amber",
+      };
     case "outside": {
-      const own = outside.filter(({ tanks }) => !tanks);
-      return say(`outside, ${listed(own.map(beyondBy))}`, "amber");
+      const own = besideOver(outside, over).filter(({ tanks }) => !tanks);
+      return {
+        words: own.length > 0 ? `balance ${listed(own.map(beyondBy))}` : "",
+        mark: "amber",
+      };
     }
   }
-  return null;
+  return { words: "", mark: null };
+}
+
+/**
+ * How far that is from its nearer limit, as no picture has it.
+ *
+ * @param {GoingOn["room"]} room
+ */
+function nearWords(room) {
+  const near = nearest({ room });
+  if (!near) {
+    return "";
+  }
+  return near.by === 0
+    ? `, on the ${near.limit} limit`
+    : `, ${number(near.by)} mm from the ${near.limit} limit`;
 }
 
 /**
@@ -142,63 +102,56 @@ export const isLookedAt = (balance) =>
   balance?.state === "outside" || balance?.state === "tanks";
 
 /**
- * @param {string} name its key's class
- * @param {string} words
- * @param {BalancePoint} point
- * @param {string} [more]
- */
-const place = (name, words, { mm, kg }, more) =>
-  row([key(name), words], [`${number(mm)}\u00a0mm`, weight(kg)], more);
-
-/**
- * The verdict of a flight of so many minutes.
+ * What to say of a flight of so many minutes: nothing of one inside, as its
+ * picture shows how far, nor again that it is over the maximum weight.
  *
  * @param {Balance} balance
  * @param {number} minutes
  * @param {FuelUnit} unit
  * @param {boolean} inHours as of clock
- * @returns {Verdict}
+ * @param {number} over how much more than the maximum it weighs, which is
+ *   told beside this, see besideOver
+ * @returns {Verdict | null}
  */
-export function verdictOf(balance, minutes, unit, inHours) {
-  const { state, missing, outside } = balance;
-  const [worst] = outside;
+export function verdictOf(balance, minutes, unit, inHours, over) {
+  const { state, missing } = balance;
+  const outside = besideOver(balance.outside, over);
   switch (state) {
     case "unknown":
-      return { mark: "open", first: "Not checked", second: reason(missing[0]) };
+      return {
+        mark: "open",
+        first: "Balance not checked.",
+        second: reason(missing[0]),
+      };
+    case "later":
+      return {
+        mark: "open",
+        first: `${capital(laterWords(outside[0], unit))}.`,
+        second: "",
+      };
     case "tanks":
-      return {
-        mark: "amber",
-        first: "Depends on which tank is used first",
-        second: `At worst ${outside.map(beyondBy).join(", or ")}.`,
-      };
     case "outside":
-      return {
-        mark: "amber",
-        first: `Outside, ${beyondBy(worst)}`,
-        second: [outsideWords(outside, minutes, inHours), endWords(balance)]
-          .filter(Boolean)
-          .join(" "),
-      };
+      if (outside.length === 0) {
+        return null;
+      }
+      return outside.every(({ tanks }) => tanks)
+        ? {
+            mark: "amber",
+            first: "Depends on which tank is used first",
+            second: `At worst ${outside.map(beyondBy).join(", or ")}.`,
+          }
+        : {
+            mark: "amber",
+            first: `Outside, ${beyondBy(outside[0])}`,
+            second: [
+              outsideWords(outside, minutes, inHours),
+              endWords(balance.envelope, outside),
+            ]
+              .filter(Boolean)
+              .join(" "),
+          };
   }
-  return {
-    mark: state === "later" ? "open" : null,
-    first: `Inside, ${nearWords(balance)}`,
-    second:
-      state === "later"
-        ? `${capital(laterWords(worst, unit))}.`
-        : `Takeoff to landing, nearest ${whenWords(nearest(balance)?.min ?? 0, minutes, inHours)}.`,
-  };
-}
-
-/** @param {Pick<Balance, "room">} balance */
-function nearWords(balance) {
-  const near = nearest(balance);
-  if (!near) {
-    return "";
-  }
-  return near.by === 0
-    ? `on the ${near.limit} limit`
-    : `${number(near.by)} mm from the ${near.limit} limit`;
+  return null;
 }
 
 /**
@@ -241,9 +194,10 @@ function outsideWords(outside, minutes, inHours) {
  * Where the limits end of a flight that is too heavy for them, where that
  * isn't the maximum weight the page has beside it, else "".
  *
- * @param {Balance} balance
+ * @param {Balance["envelope"]} envelope
+ * @param {Breach[]} outside
  */
-function endWords({ envelope, outside }) {
+function endWords(envelope, outside) {
   if (!envelope || !outside.some(({ limit }) => limit === "heavy")) {
     return "";
   }
@@ -362,7 +316,7 @@ export function balanceLine({ room }, flown) {
  * have a pick move the page.
  *
  * @param {Choice} flown
- * @returns {{ full: string, short: string, least: string, mark: Verdict["mark"] }}
+ * @returns {{ full: string, short: string, least: string, mark: Verdict["mark"] | null }}
  */
 function briefly(flown) {
   const alike = (/** @type {string} */ words) => ({

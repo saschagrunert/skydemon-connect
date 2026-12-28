@@ -20,8 +20,9 @@ much of it is above the minimum, and the takeoff weight; the flight drawn
 over time with its climb, cruise and descent, below it a row for each
 altitude from 2,500 to 7,500 ft with its time, its fuel, its cost and how
 much more or less that is; on the right the buttons Plan in SimBrief and
-Save for SkyDemon, what the takeoff weight is made of, and the balance in
-the aircraft's envelope">
+Save for SkyDemon, and the card Weight and balance: what the takeoff weight
+is made of, and the takeoff, the landing and no fuel in the aircraft's
+envelope, each with its weight">
 </p>
 
 - [Open a route](#open-a-route)
@@ -63,8 +64,10 @@ A note names both, and between which points they go, to choose
 [the right transition](simbrief.md#the-sid-and-the-star) in the avionics,
 e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R)`.
 
-Where SimBrief changes the altitude on the way, so does the route: the
-table **Legs** has each new one in bold.
+Where SimBrief changes the altitude on the way, so does the route. The
+table **Legs** has an altitude where it changes, the length of each leg, and
+**Over**: how long after the takeoff you are over the point, e.g.
+`+17 min`, as in the [pilot log](efb.md#the-pilot-log) of the EFB app.
 
 For time, fuel and weight the page needs your aircraft. A route shared
 from a tablet brings it along. One saved on the PC often only names it,
@@ -80,8 +83,11 @@ the positions: the page numbers those it has no name for. To see their
 names, which is optional:
 
 1. In SkyDemon, export the route as `.flightplan`.
-2. Export the same route as GPX, too.
-3. Open both files here, together or one after the other.
+2. Export the same route as GPX, too. SkyDemon exports only the route that
+   is selected: with several routes in the file, select each one and export
+   it.
+3. Open the files here, together or one after the other, the `.gpx` also
+   with **Open the .gpx** below the legs.
 
 The `.gpx` only adds the names: it is no route to open by itself. The page
 keeps them for later routes over the same waypoints. The route's `.fpl` or
@@ -138,10 +144,11 @@ Amber marks what to check first: fuel that doesn't last, that is
 minutes after the landing, a weight over the maximum, and a balance
 outside of its limits, or one that depends on the tanks.
 
-To compare routes, open several between the same two airfields. Routes
-that follow each other are added up as a trip, one a file flies twice with
-both its numbers, e.g. **1, 3**. **Close this route**, at the legs, takes
-one of several away.
+To compare routes, open several between the same two airfields, the next one
+with **Add a route or aircraft** beside the question. Routes that follow
+each other are added up as a trip, one a file flies twice with both its
+numbers, e.g. **1, 3**. **Close this route**, at the legs, takes one of
+several away.
 
 <p>
 <img src="images/web/phone-390.png" width="300"
@@ -175,7 +182,7 @@ SkyDemon's.
 Below what is left at the landing stands how far that is above or below
 the minimum: the fuel the flight needs with its reserves. The card
 **Fuel** says what it covers, and has the lines of SkyDemon's "Minimum
-Fuel", from the taxi fuel to the final reserve.
+Fuel", from the taxi fuel to the final reserve, but none that is 0.
 
 - Fuel that doesn't last to the destination is **short** first, with how
   far it gets. What the reserves lack stands below that.
@@ -216,10 +223,15 @@ Fuel", from the taxi fuel to the final reserve.
 ## Weight and balance
 
 Below the takeoff weight stands whether the flight is within the balance
-limits of the aircraft. The card **Balance** shows it in their envelope:
-where the takeoff and the landing are, and how far it is to the nearer
-limit, or how far beyond it.
+limits of the aircraft. The card **Weight and balance** has what the weight
+is made of, up to the maximum, and the envelope of the limits: in it are the
+takeoff, the landing and the aircraft without fuel, each with its weight, and
+how far it is to the nearer limit, or how far beyond it. What is over a limit
+stands first on the card, with an amber dot.
 
+- To check the arms against SkyDemon's, tap the envelope, point at it with
+  the mouse or go to it with the Tab key: the three then show their arms
+  instead of their weights.
 - **Checked** are the forward and the aft limit and the weight, from the
   takeoff to the landing. Past that, the page tells with how much fuel left
   the flight would get outside: think of it before you fly on to another
@@ -230,11 +242,11 @@ limit, or how far beyond it.
 - All tanks are counted as used alike. Where it matters which one you use
   first, the page says so.
 - Where SkyDemon lacks something for it, as the limits or an arm, the page
-  says **Not checked**, and what is missing.
+  says **Balance not checked**, and what is missing.
 - Limits that end below the aircraft's maximum weight count as well: the
   page then says at which weight they do.
 - A later flight of a trip is weighed and balanced with the fuel of its own
-  file, too. Both cards then say how it is **without refuelling**: it may be
+  file, too. The card then says how it is **without refuelling**: it may be
   the heavier one that way, e.g. after a start with full tanks. The trip's
   line tells of the flights that are too heavy or outside of their limits as
   it does of those short of fuel: **check loading** is both weight and
@@ -248,9 +260,12 @@ as right as they are. It is no replacement for the aircraft's own handbook.
 
 Below the legs stands, for the takeoff, the landing and the alternate, how
 much runway the flight needs to or from 50 ft, and how much is **left** or
-**too short**. A line above the drawing says whether the runways are long
-enough, and leads there. All runways are drawn to one scale, as you fly
-them, from the left to the right.
+**too short**. A line above the drawing has what is left at each, e.g.
+`290 m left at EDKB, 530 m at EDFE`, or which one is too short or tight, and
+leads there. A ring before it marks what isn't sure, as long as the wind or
+the temperature isn't known, a dry runway is counted in the rain, or an
+airfield isn't checked. All runways are drawn to one scale, as you fly them,
+from the left to the right.
 
 <p>
 <img src="images/web/runways-1440.png" width="720"

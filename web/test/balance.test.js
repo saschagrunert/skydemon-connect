@@ -30,10 +30,13 @@ const balanceOf = (state, more) => ({
   ...more,
 });
 
-/** The dot and the two lines of a flight of 41 min. */
-function said(balance, unit = "L") {
-  const { mark, first, second } = verdictOf(balance, 41, unit, false);
-  return [mark, plain(first), plain(second)];
+/**
+ * The dot and the words of a flight of 41 min, which is so many kg over the
+ * maximum, null for nothing to say.
+ */
+function said(balance, unit = "L", over = 0) {
+  const verdict = verdictOf(balance, 41, unit, false, over);
+  return verdict && [verdict.mark, plain(verdict.first), plain(verdict.second)];
 }
 
 const ROOM = [
@@ -42,26 +45,8 @@ const ROOM = [
   { limit: "aft", by: 101, min: 41 },
 ];
 
-test("a flight inside is told by its nearer limit, and when that is", () => {
-  const inside = (first) =>
-    said(balanceOf("inside", { room: [first, ...ROOM] }));
-  assert.deepEqual(said(balanceOf("inside", { room: ROOM })), [
-    null,
-    "Inside, 21 mm from the forward limit",
-    "Takeoff to landing, nearest at takeoff.",
-  ]);
-  assert.equal(
-    inside({ limit: "aft", by: 3, min: 41 })[2],
-    "Takeoff to landing, nearest at landing.",
-  );
-  assert.equal(
-    inside({ limit: "aft", by: 3, min: 23 })[2],
-    "Takeoff to landing, nearest after 23 min.",
-  );
-  assert.equal(
-    inside({ limit: "aft", by: 0, min: 0 })[1],
-    "Inside, on the aft limit",
-  );
+test("of a flight inside its picture says it all", () => {
+  assert.equal(said(balanceOf("inside", { room: ROOM })), null);
 });
 
 test("a flight that would be outside later is told with how much is left", () => {
@@ -75,18 +60,18 @@ test("a flight that would be outside later is told with how much is left", () =>
     );
   assert.deepEqual(later({}), [
     "open",
-    "Inside, 21 mm from the forward limit",
     "Too far aft once less than 18.3 L are left.",
+    "",
   ]);
   assert.equal(
-    later({}, "USG")[2],
+    later({}, "USG")[1],
     "Too far aft once less than 18.3 gal are left.",
   );
   assert.equal(
-    later({ tanks: true })[2],
+    later({ tanks: true })[1],
     "Too far aft once less than 18.3 L are left, if one tank is used first.",
   );
-  assert.equal(later({ left: 0 })[2], "Too far aft with the last of the fuel.");
+  assert.equal(later({ left: 0 })[1], "Too far aft with the last of the fuel.");
 });
 
 test("a flight outside is told by how much, of what and since when", () => {
@@ -105,14 +90,13 @@ test("a flight outside is told by how much, of what and since when", () => {
   const late = balanceOf("outside", {
     outside: [breach("aft", 6, { min: 72, left: 5 })],
   });
-  const since = (inHours) => plain(verdictOf(late, 97, "L", inHours).second);
+  const since = (inHours) => plain(verdictOf(late, 97, "L", inHours, 0).second);
   assert.equal(since(true), "Past the limit after 1 h 12 min.");
   assert.equal(since(false), "Past the limit after 72 min.");
   assert.equal(
     outside(breach("light", 4, { min: 41, left: 46 }))[2],
     "Past the limit at landing.",
   );
-  // The weight has a card of its own, which tells that it is too heavy.
   assert.deepEqual(outside(breach("aft", 11), breach("heavy", 28)), [
     "amber",
     "Outside, 11 mm too far aft",
@@ -130,6 +114,28 @@ test("a flight outside is told by how much, of what and since when", () => {
     outside(breach("heavy", 28), breach("aft", 5, { tanks: true }))[2],
     "From the start. By the tanks also 5 mm too far aft.",
   );
+});
+
+test("what is over the maximum weight is not told once more", () => {
+  const outside = (over, ...all) =>
+    said(balanceOf("outside", { outside: all }), "L", over);
+  assert.equal(outside(28, breach("heavy", 28)), null);
+  assert.deepEqual(outside(28, breach("aft", 11), breach("heavy", 28)), [
+    "amber",
+    "Outside, 11 mm too far aft",
+    "Past the limit from the start.",
+  ]);
+  // Nor is what only depends on the tanks left out beside it.
+  assert.deepEqual(
+    outside(28, breach("heavy", 28), breach("aft", 5, { tanks: true })),
+    [
+      "amber",
+      "Depends on which tank is used first",
+      "At worst 5 mm too far aft.",
+    ],
+  );
+  // The limits may end below the maximum: it is more over these.
+  assert.equal(outside(28, breach("heavy", 78))[1], "Outside, 78 kg too heavy");
 });
 
 test("limits that end below the maximum weight say where they do", () => {
@@ -193,7 +199,7 @@ test("each reason why a balance isn't known has its words", () => {
   }
   assert.deepEqual(
     said(balanceOf("unknown", { missing: [{ what: "fuel", places: [] }] })),
-    ["open", "Not checked", words.fuel],
+    ["open", "Balance not checked.", words.fuel],
   );
   // The places by their names, as many as there is room for.
   assert.equal(

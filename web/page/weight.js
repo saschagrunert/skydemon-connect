@@ -1,16 +1,24 @@
 /**
- * The weight's card: what makes it, against the maximum. SimBrief's own
- * maximum stands beside it where it planned with another one.
+ * The card of the weight and the balance: what makes the weight, against the
+ * maximum, and where it has the flight in the aircraft's envelope. SimBrief's
+ * own maximum stands beside it where it planned with another one.
  */
 
-/** @import { Plan, Weight } from "../planner.d.ts" */
+/** @import { FuelUnit, Plan, Weight } from "../planner.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { GoingOn } from "./trip.js" */
 
+import { goingOnWords, reason, verdictOf } from "./balance.js";
 import { h } from "./dom.js";
 import { gauge, key, mark, percent, row } from "./gauge.js";
 import { dot, withoutRefuelling } from "./parts.js";
-import { fuel, number, signed, weight as weightText } from "./text.js";
+import {
+  fuel,
+  number,
+  signed,
+  unbroken,
+  weight as weightText,
+} from "./text.js";
 
 /** The colours of people and baggage, in turn. */
 const GREYS = ["w2", "w3", "w4", "w5"];
@@ -32,89 +40,158 @@ export const overOf = (weight) =>
     : 0;
 
 /**
+ * What the card has beside the plan.
+ *
+ * @typedef {object} About
+ * @property {FuelUnit} unit the flight's
+ * @property {HTMLElement} picture the place of the envelope, see mountGravity
+ * @property {string} change what to do where it is too heavy or outside
+ * @property {boolean} inHours whether the flight's times are, see isInHours
+ * @property {GoingOn | null} goingOn how it is without refuelling, see About
+ *   of fuel.js
+ */
+
+/**
+ * The card: first what is over a limit, then what makes the weight, and the
+ * envelope, where that is known, with the weight at the takeoff and at the
+ * landing.
+ *
  * @param {Plan} plan
- * @param {string} change what to do where it is too heavy
- * @param {GoingOn | null} goingOn how it is without refuelling, see About of
- *   fuel.js
+ * @param {About} about
  * @returns {Child}
  */
-export function weightCard({ weight, fuel: tanks }, change, goingOn) {
+export function weightCard(plan, { unit, picture, change, inHours, goingOn }) {
+  const { weight, balance, flown } = plan;
   if (!weight) {
     return h(
       "section",
       { class: "card kg" },
-      h("h2", null, "Takeoff weight"),
+      h("h2", null, "Weight and balance"),
       h(
         "p",
-        { class: "fine" },
-        "SkyDemon doesn't say what the aircraft or its fuel weighs.",
+        { class: "fine look" },
+        dot("open"),
+        `Not checked. ${lacksWords(balance)}`,
       ),
     );
   }
-  const { emptyKg, loads, fuelKg, takeoffKg, landingKg } = weight;
   const over = overOf(weight);
+  const verdict =
+    balance && verdictOf(balance, flown.minutes ?? 0, unit, inHours, over);
+  const isOut = verdict?.mark === "amber";
+  return h(
+    "section",
+    { class: "card kg" },
+    h("h2", null, "Weight and balance"),
+    over > 0 && warningPart(`${weightText(over)} over the maximum`),
+    isOut && warningPart(verdict.first, verdict.second),
+    (over > 0 || isOut) && h("p", { class: "fine" }, change),
+    bar(weight),
+    loadsPart(plan, weight),
+    balance?.envelope && picture,
+    verdict?.mark === "open" &&
+      h(
+        "p",
+        { class: "fine look" },
+        dot("open"),
+        unbroken([verdict.first, verdict.second].filter(Boolean).join(" ")),
+      ),
+    goingOn && goingOnPart(goingOn, unit),
+    balance?.envelope?.lateral &&
+      h("p", { class: "fine" }, "Arms across the aircraft aren't checked."),
+  );
+}
+
+/** What no weight can be told without. */
+const WEIGHS = new Set(["empty-weight", "fuel", "fuel-weight"]);
+
+/**
+ * Why no weight is known.
+ *
+ * @param {Plan["balance"]} balance
+ */
+const lacksWords = (balance) =>
+  balance?.missing
+    .filter(({ what }) => WEIGHS.has(what))
+    .map(reason)
+    .join(" ") || "SkyDemon doesn't say what the aircraft or its fuel weighs.";
+
+/**
+ * What is over a limit.
+ *
+ * @param {string} first
+ * @param {string} [second]
+ */
+const warningPart = (first, second) =>
+  h(
+    "p",
+    { class: "verdict" },
+    h("b", null, dot(), unbroken(first)),
+    second && h("span", null, unbroken(second)),
+  );
+
+/**
+ * What makes the weight, and what that is, where no envelope has it.
+ *
+ * @param {Plan} plan
+ * @param {Weight} weight
+ */
+function loadsPart({ fuel: tanks, balance }, weight) {
+  const { emptyKg, loads, fuelKg, takeoffKg, landingKg } = weight;
   // What taxiing takes is gone by the takeoff. In too strong a wind the fuel
   // is only a part of the weight.
   const atTakeoff =
     tanks && fuel(Math.max(0, tanks.tanks - tanks.taxi), tanks.unit);
   return h(
-    "section",
-    { class: "card kg" },
-    h("h2", null, "Takeoff weight"),
-    bar(weight),
-    h(
-      "ul",
-      { class: "rows" },
-      row([key("w1"), "Empty"], [weightText(emptyKg)]),
-      loads.map(({ name, kg }, i) =>
-        row([key(grey(i)), name], [weightText(kg)]),
-      ),
-      row(
-        // Its colours in the bar: without a landing there is but one.
-        [
-          key(landingKg === null ? "rest" : "mixed"),
-          atTakeoff ? `Fuel, ${atTakeoff}` : "Fuel",
-        ],
-        [weightText(fuelKg)],
-      ),
-      row("Takeoff", [weightText(takeoffKg)], "sum"),
-      over > 0 && row([dot(), "Over the maximum"], [weightText(over)]),
-      landingKg !== null && row("At landing", [weightText(landingKg)], "soft"),
+    "ul",
+    { class: "rows" },
+    row([key("w1"), "Empty"], [weightText(emptyKg)]),
+    loads.map(({ name, kg }, i) => row([key(grey(i)), name], [weightText(kg)])),
+    row(
+      // Its colours in the bar: without a landing there is but one.
+      [
+        key(landingKg === null ? "rest" : "mixed"),
+        atTakeoff ? `Fuel, ${atTakeoff}` : "Fuel",
+      ],
+      [weightText(fuelKg)],
     ),
-    over > 0 && h("p", { class: "fine" }, change),
-    goingOn && goingOnPart(goingOn),
+    !balance?.envelope && [
+      row("Takeoff", [weightText(takeoffKg)], "sum"),
+      landingKg !== null && row("Landing", [weightText(landingKg)], "soft"),
+    ],
   );
 }
 
 /**
- * What it weighs with what the flight before leaves in the tanks.
+ * What it weighs with what the flight before leaves in the tanks, and how its
+ * balance is.
  *
  * @param {GoingOn} goingOn
+ * @param {FuelUnit} unit the flight's
  * @returns {Child}
  */
-function goingOnPart(goingOn) {
+function goingOnPart(goingOn, unit) {
   const { after, isEmpty, takeoffKg } = goingOn;
+  if (isEmpty) {
+    return h("p", { class: "fine" }, withoutRefuelling(after, "no fuel left."));
+  }
   const over = overOf(goingOn);
+  const balance = goingOnWords(goingOn, unit, over);
   const words = [
-    isEmpty ? NOTHING_LEFT : weightText(takeoffKg ?? 0),
-    over > 0 && `, ${weightText(over)} over the maximum`,
-  ];
+    takeoffKg !== null && weightText(takeoffKg),
+    over > 0 && `${weightText(over)} over the maximum`,
+    balance.words,
+  ].filter(Boolean);
+  const mark = over > 0 ? "amber" : balance.mark;
   return (
-    (isEmpty || takeoffKg !== null) &&
+    words.length > 0 &&
     h(
       "p",
-      { class: over > 0 ? "fine look" : "fine" },
-      withoutRefuelling(
-        after,
-        `${words.filter(Boolean).join("")}.`,
-        over > 0 ? "amber" : null,
-      ),
+      { class: mark === "amber" ? "fine look" : "fine" },
+      withoutRefuelling(after, `${words.join(", ")}.`, mark),
     )
   );
 }
-
-/** What there is to say of a flight whose fuel is gone before it. */
-export const NOTHING_LEFT = "no fuel left";
 
 /**
  * SimBrief's maximum where it is another than the aircraft's, else null.

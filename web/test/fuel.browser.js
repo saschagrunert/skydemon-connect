@@ -549,10 +549,10 @@ for (const [device, settings] of [
     settings,
     async ({ page, url }) => {
       await dateIs(page.context(), NOW);
+      // Before the page brings back the plan opened last.
+      await page.addInitScript(() => sessionStorage.clear());
       const show = async (change) => {
         await page.goto(url);
-        await page.evaluate(() => sessionStorage.clear());
-        await page.reload();
         await open(page, await planWith(change), await exampleFile(DA40));
         await page.locator(".facts").waitFor();
         await settled(page);
@@ -565,8 +565,10 @@ for (const [device, settings] of [
       assert.match(await answers(page), /2 h 31 min without SID\/STAR Takeoff/);
       assert.match(
         await textOf(card(page)),
-        /The way of a SID and a STAR isn't counted\. Alternate EDFM, 30 NM on: SimBrief plans 17 min and 6\.0 L there\./,
+        /The way of a SID and a STAR isn't counted\./,
       );
+      // It stands above, and once.
+      assert.doesNotMatch(await textOf(card(page)), /Alternate/);
       assert.match(
         await textOf(page.locator(".limits")),
         /^Not counted: reserve, SID\/STAR, circuit, alternate EDFM\./,
@@ -593,6 +595,26 @@ for (const [device, settings] of [
       assert.equal(await page.locator(".alternate").count(), 0);
       assert.doesNotMatch(await answers(page), /SID/);
       assert.match(await textOf(card(page)), /No alternate planned\./);
+
+      // Where the line above has no room for all of it, the card has it.
+      await show(withSID);
+      const seen = new Set();
+      for (const width of [280, 320, 390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const isCut = await page
+          .locator(".head .alternate")
+          .evaluate((one) => /short|least/.test(one.className));
+        assert.equal(
+          / Alternate EDFM.*, 30 NM on: SimBrief plans 17 min and 6\.0 L there\./.test(
+            await textOf(card(page)),
+          ),
+          isCut,
+          `${width} px`,
+        );
+        seen.add(isCut);
+      }
+      assert.equal(seen.size, 2);
     },
   );
 }
@@ -651,7 +673,7 @@ browserTest(
     await ask(page, "aircraft");
     await row(page, "D-EYYY").click();
     assert.equal(await alternateFact(page), "Alternate EDFM, 30 NM");
-    assert.match(await textOf(card(page)), /Alternate EDFM, 30 NM on\./);
+    assert.doesNotMatch(await textOf(card(page)), /Alternate/);
   },
 );
 
@@ -973,12 +995,9 @@ const tanksAt =
     );
   };
 
-/** What a card says of a flight without refuelling, "" for nothing. */
-const goesOn = async (page, name) => {
-  const all = await page
-    .locator(`.card.${name}`)
-    .locator(".fine")
-    .allTextContents();
+/** What its card says of a flight without refuelling, "" for nothing. */
+const goesOn = async (page) => {
+  const all = await page.locator(".card.kg .fine").allTextContents();
   const start = "Without refuelling after EDKB-EDFE: ";
   const said = all.map((words) => words.replaceAll("\u00a0", " "));
   return (
@@ -986,10 +1005,11 @@ const goesOn = async (page, name) => {
   );
 };
 
-/** The dots before that, on the cards of the weight and the balance. */
+/** The dots before that. */
 const marksOf = (page) =>
   page
-    .locator(".kg .fine .dot, .balance .fine .dot")
+    .locator(".kg .fine", { hasText: "Without refuelling" })
+    .locator(".dot")
     .evaluateAll((all) => all.map((one) => one.className));
 
 const FULLER = load("Auxiliary Fuel Tank", 74);
@@ -1000,44 +1020,39 @@ const APART = [tank(37), load("Auxiliary Fuel Tank", 37), tanksAt(2200, 3060)];
 const GOING_ON = {
   "all is well": {
     line: "",
-    kg: "1,032 kg.",
-    balance: "inside, 24 mm from the forward limit.",
+    kg: "1,032 kg, balance inside, 24 mm from the forward limit.",
   },
+  // How far that is out of the balance limits, too, isn't told twice.
   "too heavy": {
     there: [FULLER],
     back: crew(90, 85, 40, 40, 12),
     line: "flight 2: 41 kg over maximum",
     kg: "1,191 kg, 41 kg over the maximum.",
-    balance: "outside, 41 kg too heavy.",
-    marks: ["dot amber", "dot amber"],
+    marks: ["dot amber"],
   },
   "too far aft at the landing": {
     back: [...crew(75, 0, 80, 83, 0), tanksAt(2300)],
     line: "flight 2: 1 mm too far aft",
-    kg: "1,100 kg.",
-    balance: "outside, 1 mm too far aft.",
+    kg: "1,100 kg, balance 1 mm too far aft.",
     marks: ["dot amber"],
   },
   "too far aft later": {
     back: [...crew(75, 0, 80, 80, 0), tanksAt(2300)],
     line: "",
-    kg: "1,097 kg.",
-    balance: "inside to landing, too far aft once less than 18.3 L are left.",
+    kg: "1,097 kg, balance inside to landing, too far aft once less than 18.3 L are left.",
     marks: ["dot open"],
   },
   "depending on the tanks": {
     there: APART,
     back: [...crew(80, 0, 118, 0, 12), ...APART],
     line: "flight 2: balance unsure",
-    kg: "1,072 kg.",
-    balance: "depends on which tank is used first, at worst 3 mm too far aft.",
+    kg: "1,072 kg, balance depends on which tank is used first, at worst 3 mm too far aft.",
     marks: ["dot amber"],
   },
   "no fuel left": {
     there: [tank(24)],
     line: "flights 1 and 2 below minimum",
     kg: "no fuel left.",
-    balance: "no fuel left.",
   },
 };
 
@@ -1046,16 +1061,14 @@ browserTest(
   PC,
   async ({ page, url }) => {
     for (const [name, one] of Object.entries(GOING_ON)) {
-      const { there = [], back = [], line, kg, balance, marks = [] } = one;
+      const { there = [], back = [], line, kg, marks = [] } = one;
       await fly(page, url, there, await fileWith(BACK, ...back));
-      assert.equal(await goesOn(page, "kg"), "", `${name}: the first`);
-      assert.equal(await goesOn(page, "balance"), "", `${name}: the first`);
+      assert.equal(await goesOn(page), "", `${name}: the first`);
       await second(page);
       await settled(page);
       assert.match(await answers(page), /balance inside/, name);
       assert.equal(await wrongOf(page), line, name);
-      assert.equal(await goesOn(page, "kg"), kg, name);
-      assert.equal(await goesOn(page, "balance"), balance, name);
+      assert.equal(await goesOn(page), kg, name);
       assert.deepEqual(await marksOf(page), marks, name);
     }
   },
@@ -1063,7 +1076,7 @@ browserTest(
 
 /** Where the drawing and the figures of the balance are on their card, px. */
 const placesOf = (page) =>
-  page.locator(".card.balance").evaluate((card) =>
+  page.locator(".card.kg").evaluate((card) =>
     ["svg", ".rows"]
       .map((one) => card.querySelector(one).getBoundingClientRect().top)
       .map((top) => Math.round(top - card.getBoundingClientRect().top))
@@ -1201,15 +1214,17 @@ browserTest(
   "a trip of SimBrief plans says which is too heavy, balance checked or not",
   PC,
   async ({ page, url }) => {
+    await page.addInitScript(() => sessionStorage.clear());
     for (const change of [(same) => `${same} `, noLimits]) {
-      await page.goto(url);
-      await page.evaluate(() => sessionStorage.clear());
       await page.goto(url);
       const plans = [await heavyPlan(false), await heavyPlan(true)];
       await open(page, await changed(DA40, change), ...plans);
       await page.locator(".facts").waitFor();
       await settled(page);
-      assert.match(await textOf(page.locator(".card.balance")), /Not checked/);
+      assert.match(
+        await textOf(page.locator(".card.kg")),
+        /Balance not checked\./,
+      );
       assert.equal(await wrongOf(page), "flights 1 and 2: check weight");
     }
   },

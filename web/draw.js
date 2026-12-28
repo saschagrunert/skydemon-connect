@@ -420,7 +420,6 @@ class View {
       ),
     }));
     const elements = controlElements(
-      frame,
       picks,
       this.#scene.question,
       this.#adds() ? this.options.adds : undefined,

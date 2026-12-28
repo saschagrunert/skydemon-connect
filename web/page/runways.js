@@ -27,7 +27,7 @@ import {
   sentence,
   windWords,
 } from "./runwaywords.js";
-import { number, unbroken } from "./text.js";
+import { listed, number, unbroken } from "./text.js";
 import { addWind } from "./windsheet.js";
 
 /** What happens at each airfield. */
@@ -76,31 +76,82 @@ export function runwaysPart(app, flight, plan) {
 
 /**
  * What stands of the runways beside the flight's figures: what the note says,
- * see NoteCode "runway", else that all is fine, or that nobody knows. It is
- * always there where there is a figure to have, and always one line, as it
- * changes with the wind, the aircraft and what is on a runway, which mustn't
- * move the drawing below it.
+ * see NoteCode "runway", else what is left at each airfield, or that nobody
+ * knows. It is always there where there is a figure to have, and always one
+ * line, as it changes with the wind, the aircraft and what is on a runway,
+ * which mustn't move the drawing below it: less is for where that has no room
+ * for text, and least for where not for that either.
  *
  * @param {Plan} plan
  * @param {(field: PlanField) => boolean} isDry whether a dry runway is counted
  *   though the forecast, or the pilot, says that it isn't
+ * @returns {{ text: string, less: string, least: string, mark: "amber" | "open" | null }}
  */
 export function runwaysLine({ notes, fields }, isDry) {
   const note = notes.find(({ code }) => code === "runway");
   if (note) {
-    return { text: note.text, check: true };
+    const { text } = note;
+    return { text, less: text, least: text, mark: "amber" };
   }
-  const known = fields.filter(({ sums }) => sums.ends[0]?.needM);
-  const text =
-    known.length === 0
-      ? "No runway is checked."
-      : known.length < fields.length
-        ? "Not every runway is checked."
-        : fields.some(isDry)
-          ? "Dry runways are long enough."
-          : "The runways are long enough.";
-  return { text, check: false };
+  /** What is left at each, once where a flight starts and ends at one. */
+  const left = /** @type {Map<string, number>} */ (new Map());
+  const unknown = [];
+  /** The same for a short line. */
+  const open = [];
+  for (const { role, airfield, sums } of fields) {
+    const isCalled = airfield.coded || (role !== "alternate" && airfield.name);
+    const name = isCalled ? alternateName(airfield) : FIELDS[role];
+    const [end] = sums.ends;
+    if (end?.needM) {
+      left.set(name, Math.min(left.get(name) ?? Infinity, end.leftM));
+    } else {
+      unknown.push(name);
+      open.push(name.length < 6 ? name : SHORT[role]);
+    }
+  }
+  if (left.size === 0) {
+    const text = "No runway is checked.";
+    return { text, less: text, least: text, mark: "open" };
+  }
+  const isKnown = fields.every(({ sums }) => sums.assumed.length === 0);
+  const [[first, metres], ...others] = left;
+  const dry = fields.some(isDry) ? ["if dry"] : [];
+  return {
+    text: [
+      `${m(metres)} left at ${first}`,
+      ...others.map(([name, one]) => `${m(one)} at ${name}`),
+      ...dry,
+      ...(unknown.length > 0 ? [`${listed(unknown)} not checked`] : []),
+    ].join(", "),
+    less: [
+      ...[...left].map(([name, one], i, all) =>
+        i < all.length - 1
+          ? `${name} ${number(one)}`
+          : `${name} ${m(one)} left`,
+      ),
+      ...dry,
+      ...open.map((name) => `${name} ?`),
+    ]
+      .join(", ")
+      .replace("the alternate", "ALTN"),
+    least: [
+      `At least ${m(Math.min(...left.values()))} left`,
+      ...dry,
+      ...open.map((name) => `${name} ?`),
+    ].join(", "),
+    mark: isKnown && unknown.length + dry.length === 0 ? null : "open",
+  };
 }
+
+/** An airfield that nothing names. */
+const FIELDS = {
+  from: "the departure",
+  to: "the destination",
+  alternate: "the alternate",
+};
+
+/** An airfield without a code in a short line, the alternate as in a plan. */
+const SHORT = { from: "takeoff", to: "landing", alternate: "ALTN" };
 
 /** Why there are none, where none could be kept either. */
 const NAMELESS = "No distances known: nothing here names the aircraft.";

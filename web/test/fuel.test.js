@@ -212,10 +212,16 @@ test("the lines are SkyDemon's, without those it leaves out", () => {
   ]);
   const none = { holdingMin: 0, finalMin: 0, contingencyPercent: 0 };
   const zero = { taxi: 0, holding: 0, landing: 0, contingency: 0, final: 0 };
-  assert.deepEqual(lines(needed(0, null, { ...ALONE, ...none, ...zero })), [
+  const bare = { ...ALONE, ...none, ...zero };
+  // That there is no reserve at all is said by the last of its lines.
+  assert.deepEqual(lines(needed(0, null, { ...bare, reserve: false })), [
     "Trip 41 min 20",
     "Final reserve 0 min",
   ]);
+  assert.deepEqual(
+    lines(needed(0, null, { ...bare, holdingMin: 45, holding: 10 })),
+    ["Trip 41 min 20", "Holding 45 min 10"],
+  );
   // A position is no name for a line: what is below it has it.
   assert.equal(
     lines(needed(0), { ...EDFM, coded: false })[2],

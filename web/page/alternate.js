@@ -133,7 +133,9 @@ export function fitAlternate(head) {
 }
 
 /**
- * The alternate on the fuel's card where the way there isn't counted.
+ * The alternate on the fuel's card where the way there isn't counted: seen
+ * only where the line at the top had no room for all of it, see .echo in
+ * style.css.
  *
  * @param {Plan} plan
  * @param {Route} route
@@ -151,7 +153,7 @@ export function alternateWords(plan, route, unit) {
   const its = simbrief ? takes(plan, route, unit) : [];
   return h(
     "p",
-    { class: "fine look" },
+    { class: "fine look echo" },
     "Alternate ",
     nb(alternateName(alternate)),
     alternate.coded && alternate.name && [", ", h("bdi", null, alternate.name)],

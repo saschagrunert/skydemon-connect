@@ -90,7 +90,16 @@ browserTest(
     );
     const legs = page.locator(".legs tbody tr");
     assert.equal(await legs.count(), 5);
-    assert.equal(await textOf(legs.nth(2)), "2 Radio aid 4,500 128 24 19 52.9");
+    assert.equal(
+      await textOf(page.locator(".legs thead")),
+      "Point ft NM Over L left",
+    );
+    // The altitude stands once, and the time is since the takeoff.
+    assert.equal(
+      await textOf(legs.nth(1)),
+      "1 Reporting point 4,500 7 +6 min 57.3",
+    );
+    assert.equal(await textOf(legs.nth(2)), "2 Radio aid 24 +19 min 52.9");
     assert.match(
       await textOf(page.locator(".card.oil")),
       /Taxi 8\.0 L Trip 41 min 13\.1 L .* Minimum 9\.8 gal 37\.1 L Usable 18\.0 gal 68\.0 L/,
@@ -129,7 +138,7 @@ browserTest(
     );
     assert.match(
       await textOf(page.locator(".legs tbody tr").last()),
-      /4,500 \d+ \d+ 41$/,
+      / \d+ \+41 min$/,
     );
     for (const width of [320, 390, 744, 1440]) {
       await page.setViewportSize({ width, height: 844 });
@@ -140,7 +149,7 @@ browserTest(
 );
 
 browserTest(
-  "each leg's altitude is in the unit it was planned in",
+  "an altitude stands where it changes, in the unit it was planned in",
   PC,
   async ({ page, url }) => {
     const route = await changed(THERE, (text) =>
@@ -151,10 +160,12 @@ browserTest(
     );
     await fly(page, url, route);
     const legs = page.locator(".legs tbody tr");
-    assert.deepEqual(
-      (await legs.locator("td:nth-of-type(2)").allInnerTexts()).slice(1),
-      ["4,500 ft", "FL65", "4,500 ft", "4,500 ft"],
-    );
+    assert.deepEqual((await legs.locator(".alt").allInnerTexts()).slice(1), [
+      "4,500 ft",
+      "FL65",
+      "4,500 ft",
+      "",
+    ]);
     const drawn = await page.locator(".hero .fd-words").textContent();
     assert.match(drawn, /4,500 ft/);
     assert.match(drawn, /FL65/);
@@ -173,7 +184,9 @@ browserTest(
       /^Time 42 min \+1 min cost 168, \+4 Left at landing 45\.8 L for 2 h 45 min/,
     );
     const last = page.locator(".legs tbody tr").last();
-    assert.match(await textOf(last), /6,500 146 6 42 45\.8$/);
+    assert.match(await textOf(last), / 6 \+42 min 45\.8$/);
+    assert.match(await textOf(page.locator(".legs")), / 6,500 /);
+    assert.doesNotMatch(await textOf(page.locator(".legs")), /4,500/);
     await page.locator(".oil").getByText("14.2 L", { exact: true }).waitFor();
 
     await tap(page, "undo");
@@ -665,9 +678,8 @@ browserTest(
   PC,
   async ({ page, url }) => {
     await fly(page, url, THERE);
-    await tap(page, "change");
     const chooser = page.waitForEvent("filechooser");
-    await tap(page, "craft-file");
+    await page.getByRole("button", { name: "Add a route or aircraft" }).click();
     await (await chooser).setFiles(await exampleFile(CESSNA));
     // Its filling isn't the route's, which the figures would hide.
     await page.locator(".craft").getByText("D-EYYY, usual fuel").waitFor();
@@ -693,9 +705,9 @@ browserTest(
     // One of the same percentage is the same.
     await fly(page, url, await changed(THERE, power("65% rich")));
     assert.match(await answers(page), /^Time 41 min as planned /);
-    assert.equal(
+    assert.match(
       await textOf(page.locator(".notes")),
-      "The runways are long enough. Runways",
+      /^\d+ m left at EDKB, \d+ m at EDFE Runways$/,
     );
   },
 );
@@ -986,23 +998,20 @@ for (const [device, settings] of [
       await (await chooser).setFiles(await exampleFile(DA40));
       await page.locator(".legs.full").waitFor();
 
-      // A new altitude stands out by its weight, not by its color alone.
+      // Only a new altitude stands there.
       const legs = page.locator(".legs tbody tr");
       const levels = await legs
-        .locator("td:nth-of-type(2)")
+        .locator(".alt")
         .evaluateAll((cells) =>
-          cells.slice(1).map((cell) => {
-            const isBold = getComputedStyle(cell).fontWeight === "700";
-            return cell.innerText.replace(/\s+/g, " ") + (isBold ? "!" : "");
-          }),
+          cells.slice(1).map((cell) => cell.innerText.replace(/\s+/g, " ")),
         );
       assert.deepEqual(levels, [
         "FL60",
-        "FL60",
-        "FL70 from its start!",
-        "FL70",
-        "FL80 from its start!",
-        "FL80",
+        "",
+        "FL70 from its start",
+        "",
+        "FL80 from its start",
+        "",
       ]);
 
       // What a point with a code is only a screen reader says beside its

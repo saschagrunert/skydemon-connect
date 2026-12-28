@@ -96,8 +96,9 @@ const COLOURS = {
 };
 
 /**
- * The lines SkyDemon has, too: without a time to hold it leaves that out,
- * but shows the final reserve in any case.
+ * The lines SkyDemon has, too: without a time to hold it leaves that out.
+ * It shows the final reserve in any case: here one of 0 min stands only
+ * where there is no other reserve.
  *
  * @param {Needed} needed
  * @param {number | null} minutes the flight's
@@ -125,7 +126,12 @@ export function linesOf(needed, minutes, alternate, inHours) {
       `${contingencyPercent.toLocaleString("en-US")}\u00a0%`,
       contingencyPercent > 0,
     ],
-    ["final", "Final reserve", clock(finalMin, true), true],
+    [
+      "final",
+      "Final reserve",
+      clock(finalMin, true),
+      finalMin > 0 || !needed.reserve,
+    ],
   ];
   return all
     .filter(([, , , isThere]) => isThere)

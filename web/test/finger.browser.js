@@ -20,6 +20,7 @@ import {
   early,
   goTo,
   headline,
+  importAs,
   exampleFile,
   open,
   row,
@@ -143,6 +144,20 @@ browserTest(
   },
 );
 
+/** The browser's own word of SimBrief that doesn't answer. */
+const FAILED = /Failed to load resource|^asked |access control/;
+
+/** Opens a sheet with a field for files: of a failed import, on Aircraft. */
+async function importSheet(page) {
+  await open(page, ROUTE);
+  await facts(page).waitFor();
+  await goTo(page, "aircraft");
+  await tap(page, "import");
+  await importAs(page, "pilot");
+  await act(page, "import-file").waitFor();
+  await tappable(page);
+}
+
 /**
  * Where the page has something that opens files, and how to get there. The
  * browser keeps the aircraft of those before, so these come first that are
@@ -169,17 +184,12 @@ const PLACES = {
     await open(page, ROUTE);
     await page.locator(".fd-add").waitFor();
   },
-  "the sheet of the aircraft": async (page) => {
-    await open(page, ROUTE);
-    await tap(page, "change");
-    await sheet(page).waitFor();
-    await tappable(page);
-  },
+  "the sheet of the import": importSheet,
 };
 
 browserTest(
   "a finger that is on a button for files is on the browser's field for them",
-  { reducedMotion: "reduce" },
+  { reducedMotion: "reduce", wrong: FAILED },
   async ({ page, url }) => {
     await page.addInitScript(() => {
       if (location.protocol !== "about:") {
@@ -310,7 +320,7 @@ browserTest(
     // It closes one route of three.
     await twice(act(page, "close-route"));
     assert.equal(await act(page, "close-route").count(), 1);
-    await twice(act(page, "change"));
+    await twice(act(page, "rate"));
     assert.equal(await sheet(page).count(), 1);
     await tap(page, "close");
     await twice(act(page, "another"));
@@ -395,33 +405,30 @@ browserTest(
 
 browserTest(
   "a picker closed without a file leaves the sheet it was opened from",
-  PHONE,
+  { ...PHONE, wrong: FAILED },
   async ({ page, url }) => {
     await page.goto(url);
-    await open(page, ROUTE);
-    await tap(page, "change");
+    await importSheet(page);
     const field = sheet(page).locator("input[type=file]");
     // As the browser does, which no test can have close its picker.
     await field.evaluate((element) =>
       element.dispatchEvent(new globalThis.Event("cancel", { bubbles: true })),
     );
     assert.equal(await sheet(page).count(), 1);
-    const chooser = await pickerOf(page, "craft-file");
+    const chooser = await pickerOf(page, "import-file");
     await chooser.setFiles(await exampleFile(CESSNA));
-    await page.locator(".craft").getByText("D-EYYY").first().waitFor();
+    await page.locator(".air-head").getByText("D-EYYY").first().waitFor();
     assert.equal(await sheet(page).count(), 0);
   },
 );
 
 browserTest(
   "what is said of a wrong file is seen, wherever the page is scrolled to",
-  PHONE,
+  { ...PHONE, wrong: FAILED },
   async ({ page, url }) => {
     await page.goto(url);
-    await open(page, ROUTE);
-    await facts(page).waitFor();
-    await tap(page, "change");
-    const chooser = await pickerOf(page, "craft-file");
+    await importSheet(page);
+    const chooser = await pickerOf(page, "import-file");
     await page.evaluate(() => window.scrollTo(0, 500));
     await chooser.setFiles(wrongFile);
     await notice(page).getByText("a.txt").waitFor();
@@ -494,7 +501,8 @@ for (const come of ["come", "fail to come"]) {
       await open(page, ROUTE);
       await facts(page).waitFor();
       await row(page, "6,500 ft").waitFor();
-      const button = await act(page, "change").boundingBox();
+      await act(page, "rate").scrollIntoViewIfNeeded();
+      const button = await act(page, "rate").boundingBox();
       await page.mouse.move(
         button.x + button.width / 2,
         button.y + button.height / 2,
@@ -529,7 +537,7 @@ browserTest(
     await page.goto(url);
     await open(page, ROUTE);
     await facts(page).waitFor();
-    await tap(page, "change");
+    await tap(page, "rate");
     const app = await page.locator("script[type=module]").getAttribute("src");
     const ours = `f@${new URL(app, url)}:1:1`;
     const fail = (how, stack = ours) =>
