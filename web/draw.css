@@ -607,6 +607,9 @@ path.fd-was {
   /* Until it is drawn for a narrower page. */
   max-width: 100%;
   overflow: visible;
+  /* The mouse is over .wb itself: Safari doesn't hear it leave a line that is
+     drawn anew below it. */
+  pointer-events: none;
 }
 /* As .fd-ruler. */
 .wb-size {
@@ -623,7 +626,8 @@ path.fd-was {
 .wb .wb-pale {
   fill: var(--pale);
 }
-.wb .wb-dim {
+.wb .wb-dim,
+.wb .wb-of {
   fill: var(--dim);
 }
 .wb .wb-name,

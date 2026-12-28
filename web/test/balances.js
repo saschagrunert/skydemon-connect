@@ -165,6 +165,16 @@ export const HARD = {
     landing: [2530, 920],
     dry: [2550, 880],
   },
+  "with its fuel far forward": {
+    takeoff: [2440, 1060],
+    landing: [2458, 1030],
+    dry: [2540, 920],
+  },
+  "with its fuel far aft": {
+    takeoff: [2535, 1060],
+    landing: [2515, 1030],
+    dry: [2425, 920],
+  },
   "ahead of the datum": {
     corners: DA40D.map(([mm, kg]) => [mm - 2550, kg]),
     takeoff: [-60, 1050],
@@ -175,8 +185,8 @@ export const HARD = {
  * What is wrong with the drawings of balances, each by its name: words that
  * touch another word, a mark or the ruler, or go past the picture's edge, a
  * ruler broken where it needn't be, or not where it is, and an envelope that
- * is hardly seen. Runs in the page, and so has all it needs
- * in it.
+ * is hardly seen, or a mark without its name and its weight. Runs in the
+ * page, and so has all it needs in it.
  *
  * @param {{ balances: [string, object][], width: number }} of
  */
@@ -240,6 +250,17 @@ export async function drawnWrong({ balances, width }) {
     const isBroken = parts === 4;
     if (/^3 m/.test(name) ? !isBroken : width > 300 && parts !== 1) {
       all.push(`its ruler has ${parts} parts`);
+    }
+    const { takeoff, landing, noFuel } = balance;
+    for (const [mark, { kg }] of [
+      ["Takeoff", takeoff],
+      ["Landing", landing],
+      ["No fuel", noFuel],
+    ]) {
+      const said = `${mark} ${kg.toLocaleString("en-US")}`;
+      if (!texts.some((one) => one.said.replace(/\s*kg$/, "") === said)) {
+        all.push(`"${said}" isn't there`);
+      }
     }
     if (!(envelope.right - envelope.left > 23)) {
       all.push("no envelope is seen");

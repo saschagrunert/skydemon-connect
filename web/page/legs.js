@@ -11,18 +11,27 @@
 import { symbolParts } from "../draw/sky.js";
 import { h, s } from "./dom.js";
 import { classes } from "./parts.js";
-import { altitudeText, fuelUnit, miles, number, tenth } from "./text.js";
+import {
+  altitudeText,
+  fuelUnit,
+  miles,
+  number,
+  shortClock,
+  tenth,
+} from "./text.js";
 
 /**
- * The table.
+ * The table: the altitude only where it is another than before, and the time
+ * since the takeoff, as in the EFB app's pilot log.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {boolean} inHours whether the flight's times are, see isInHours
  * @param {(nm: number | null) => void} probe has the drawing read out a
  *   place, null for none
  */
-export function legsTable(app, flight, plan, probe) {
+export function legsTable(app, flight, plan, inHours, probe) {
   const { points } = plan;
   const levels = points.some(({ leg }) => leg?.flightLevel);
   const isWindy = points.some(({ leg }) => leg?.wind);
@@ -44,7 +53,6 @@ export function legsTable(app, flight, plan, probe) {
         isWindy && "windy",
         isLow && "low-levels",
         isLong(points.map(({ leg }) => leg?.nm)) && "long-nm",
-        isLong(points.map(({ min }) => min)) && "long-min",
         isLong(points.map(({ left }) => left)) && "long-left",
       ),
     },
@@ -54,30 +62,31 @@ export function legsTable(app, flight, plan, probe) {
       h(
         "tr",
         null,
-        ["Point", levels ? "Level" : "ft"].map(heading),
-        isWindy && heading("Wind"),
-        ["°T", "NM"].map(heading),
-        isTimed && heading("min"),
-        isFueled && heading(`${fuelUnit(flight.fuelUnit)}\u00a0left`),
+        heading("point", "Point"),
+        heading("alt", levels ? "Level" : "ft"),
+        isWindy && heading("blows", "Wind"),
+        heading("nm", "NM"),
+        isTimed && heading("since", "Over"),
+        isFueled && heading("left", `${fuelUnit(flight.fuelUnit)}\u00a0left`),
       ),
     ),
     h(
       "tbody",
       null,
-      points.map((point, i) =>
-        h(
+      points.map((point, i) => {
+        const isOther = isChange(points[i - 1], point);
+        return h(
           "tr",
           {
             "data-leg": i,
             class: classes(
               i === points.length - 1 && "end",
-              point.leg?.levelAtEnd && "late",
-              isChange(points[i - 1], point) && "steps",
+              isOther && point.leg?.levelAtEnd && "late",
             ),
           },
-          cells(point, flight, levels, isWindy),
-        ),
-      ),
+          cells(point, flight, { levels, isWindy, isOther, inHours }),
+        );
+      }),
     ),
   );
   pointAt(app, table, plan, probe);
@@ -92,18 +101,22 @@ export function legsTable(app, flight, plan, probe) {
 const isLong = (figures) => figures.some((figure) => (figure ?? 0) >= 99.5);
 
 /**
- * Whether the leg to a point is at another altitude than the one before it.
+ * Whether the leg to a point is at another altitude than the one before it,
+ * if there is one.
  *
  * @param {PlanPoint | undefined} before
  * @param {PlanPoint} point
  */
 const isChange = (before, { leg }) =>
-  Boolean(before?.leg && leg) &&
-  (before?.leg?.levelFt !== leg?.levelFt ||
-    before?.leg?.flightLevel !== leg?.flightLevel);
+  leg !== null &&
+  (before?.leg?.levelFt !== leg.levelFt ||
+    before.leg.flightLevel !== leg.flightLevel);
 
-/** @param {string} text */
-const heading = (text) => h("th", { scope: "col" }, text);
+/**
+ * @param {string} name its column's class
+ * @param {string} text
+ */
+const heading = (name, text) => h("th", { class: name, scope: "col" }, text);
 
 /**
  * The line of a point. data-u is the figure's unit, for a screen where the
@@ -114,16 +127,19 @@ const heading = (text) => h("th", { scope: "col" }, text);
  *
  * @param {PlanPoint} point
  * @param {Flight} flight
- * @param {boolean} levels whether the column has flight levels
- * @param {boolean} isWindy whether there is a column of the wind
+ * @param {object} its
+ * @param {boolean} its.levels whether the column has flight levels
+ * @param {boolean} its.isWindy whether there is a column of the wind
+ * @param {boolean} its.isOther whether the leg's altitude is to be told
+ * @param {boolean} its.inHours as of clock
  * @returns {Child}
  */
-function cells(point, flight, levels, isWindy) {
+function cells(point, flight, { levels, isWindy, isOther, inHours }) {
   const { leg, min, left } = point;
   return [
     h(
       "td",
-      { role: "rowheader" },
+      { class: "point", role: "rowheader" },
       symbol(point.kind),
       h("b", null, point.id),
       point.name
@@ -139,26 +155,28 @@ function cells(point, flight, levels, isWindy) {
     ),
     h(
       "td",
-      { "data-u": leg && !leg.flightLevel ? " ft" : "" },
-      leg &&
-        (leg.flightLevel
-          ? altitudeText(leg.levelFt, "FL")
-          : inFeet(leg.levelFt, levels)),
-      leg?.levelAtEnd && h("span", null, "from its start"),
+      { class: "alt", "data-u": leg && !leg.flightLevel ? " ft" : "" },
+      isOther &&
+        leg && [
+          leg.flightLevel
+            ? altitudeText(leg.levelFt, "FL")
+            : inFeet(leg.levelFt, levels),
+          leg.levelAtEnd && h("span", null, "from its start"),
+        ],
     ),
     isWindy &&
       h("td", { class: "blows", "data-u": "" }, leg?.wind && windOf(leg.wind)),
-    h(
-      "td",
-      { "data-u": "°T" },
-      leg && leg.nm > 0 && String(leg.track).padStart(3, "0"),
-    ),
-    h("td", { "data-u": " NM" }, leg && miles(leg.nm)),
-    min !== null && h("td", { "data-u": " min" }, min),
+    h("td", { class: "nm", "data-u": " NM" }, leg && miles(leg.nm)),
+    min !== null &&
+      h(
+        "td",
+        { class: "since", "data-u": "" },
+        leg && `+${shortClock(min, inHours)}`,
+      ),
     left !== null &&
       h(
         "td",
-        { "data-u": ` ${fuelUnit(flight.fuelUnit)} left` },
+        { class: "left", "data-u": ` ${fuelUnit(flight.fuelUnit)} left` },
         fuelLeft(left),
       ),
   ];

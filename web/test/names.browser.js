@@ -78,7 +78,7 @@ const points = async (page) => {
 
 const notice = (page) => textOf(page.locator(".told"));
 const hint = (page) =>
-  page.locator(".log").getByText("Export the route as GPX in SkyDemon too");
+  page.locator(".log").getByText("Export the route as GPX, too.");
 
 /** No names of towns come by themselves. */
 const townless = (page) =>
@@ -262,7 +262,7 @@ browserTest(
     await open(page, THERE);
     assert.deepEqual(await points(page), ["1", "2", "3"]);
 
-    // As the page has no other button for a file there.
+    // From the start page, too.
     await tap(page, "another");
     await headline(page).getByText("Plan and compare").waitFor();
     await open(page, gpx(BONN, RHINE, BEACON, FOREST, EGELSBACH));

@@ -228,7 +228,7 @@ const STAGES = {
 
 /** The sheets of a page, opened by what does their name, where it is. */
 const SHEETS = {
-  flight: ["change"],
+  flight: ["rate"],
   "flight in the wind": ["wind"],
   aircraft: ["to-simbrief", "to-skydemon"],
 };

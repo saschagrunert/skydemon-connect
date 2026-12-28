@@ -30,7 +30,9 @@ export function mountCorners(el, shape) {
 
 /**
  * A place for the envelope of a flight in an element of the page, which it
- * takes for its own.
+ * takes for its own. The marks have their masses there, and their arms, to
+ * compare with SkyDemon's, while the mouse is over it, from tap to tap, and
+ * with the focus.
  *
  * @param {HTMLElement} el
  */
@@ -41,6 +43,17 @@ export function mountGravity(el) {
   let stage = /** @type {Stage | null} */ (null);
   let shown = "";
   let animation = 0;
+  let hasArms = false;
+  // For the keys, and to have its label read out then: a finger or the mouse
+  // doesn't focus it, see .wb svg in draw.css.
+  place.picture.tabIndex = 0;
+  const listening = listen(el, (to) => {
+    const has = to ?? !hasArms;
+    if (has !== hasArms) {
+      hasArms = has;
+      place.again();
+    }
+  });
   return {
     /** @param {Known} balance */
     show(balance) {
@@ -72,7 +85,7 @@ export function mountGravity(el) {
           const at =
             draw && wide === width ? draw : gravityPicture(balance, width);
           [draw, wide] = [way && at, width];
-          const picture = at(way);
+          const picture = at(way, hasArms);
           stage = picture.stage;
           return picture;
         }, draw !== null);
@@ -84,9 +97,50 @@ export function mountGravity(el) {
     },
     destroy() {
       cancelAnimationFrame(animation);
+      listening.abort();
       place.destroy();
     },
   };
+}
+
+/**
+ * Has the mouse, a finger and the keys turn the masses in an envelope into
+ * their arms, and back.
+ *
+ * @param {HTMLElement} el
+ * @param {(hasArms: boolean | null) => void} turn null for the other of both
+ */
+function listen(el, turn) {
+  const listening = new AbortController();
+  const { signal } = listening;
+  /** @type {(type: string, act: (event: Event) => void) => void} */
+  const on = (type, act) => el.addEventListener(type, act, { signal });
+  const typeOf = (/** @type {Event} */ event) =>
+    /** @type {PointerEvent} */ (event).pointerType;
+  /** What is pressed there, which Safari's click doesn't tell. */
+  let pressed = "";
+  on("pointerenter", (event) => typeOf(event) === "mouse" && turn(true));
+  on("pointerleave", (event) => typeOf(event) === "mouse" && turn(false));
+  on("pointerdown", (event) => {
+    pressed = typeOf(event);
+  });
+  on("pointercancel", () => {
+    pressed = "";
+  });
+  on("click", () => {
+    if (pressed !== "mouse") {
+      turn(null);
+    }
+    pressed = "";
+  });
+  on("focusin", () => turn(true));
+  on("focusout", () => turn(false));
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) => !el.contains(/** @type {Node} */ (target)) && turn(false),
+    { signal },
+  );
+  return listening;
 }
 
 /** The states a flight can move in, or from one to another of them. */
@@ -150,6 +204,11 @@ class Place {
   show(paint, again = false) {
     this.#paint = paint;
     this.#draw(again ? this.#drawn : this.#room());
+  }
+
+  /** Shows the last one anew. */
+  again() {
+    this.#draw(this.#drawn);
   }
 
   /** @returns {[width: number, text: number]} */

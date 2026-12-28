@@ -56,24 +56,36 @@ const HELP =
 
 /**
  * A flight of each state: what the pilot saved, what is said below the
- * takeoff weight, on a phone in fewer words, and on the card, how many marks
- * of the drawing are amber, what it says of the flight to who doesn't see it,
- * and which parts of the flight's way it dots, being beyond a limit.
+ * takeoff weight, on a phone in fewer words, and on the card, first what is
+ * over a limit, and last what there is to know. Then where the drawing has
+ * the takeoff, the landing and no fuel, by their arms and masses, how many of
+ * its marks are amber, its one number, what it says of the flight to who
+ * doesn't see it, and which parts of the flight's way it dots, being beyond a
+ * limit.
  */
 const STATES = {
   inside: {
     changes: [],
     line: "balance inside",
-    said: "Inside, 20 mm from the forward limit Takeoff to landing, nearest at takeoff.",
-    rows: "Takeoff 2,445 mm 1,050 kg Landing 2,443 mm 1,039 kg No fuel 2,435 mm 995 kg",
+    number: "20 mm",
+    places: [
+      [2445, 1050],
+      [2443, 1039],
+      [2435, 995],
+    ],
     told: "is in it, 20 mm to the forward limit and 105 mm to the aft limit",
   },
   later: {
     changes: [...crew(75, 0, 80, 80, 0), tanks(2300, 2300)],
     line: "balance inside to landing",
     short: "inside to landing",
-    said: "Inside, 5 mm from the aft limit Too far aft once less than 18.3 L are left.",
-    rows: "Takeoff 2,542 mm 1,115 kg Landing 2,545 mm 1,104 kg No fuel 2,555 mm 1,060 kg",
+    number: "5 mm",
+    fine: ["Too far aft once less than 18.3 L are left."],
+    places: [
+      [2542, 1115],
+      [2545, 1104],
+      [2555, 1060],
+    ],
     told: "is in it, 94 mm to the forward limit and 5 mm to the aft limit",
     out: ["wb-on"],
   },
@@ -81,9 +93,14 @@ const STATES = {
     changes: crew(78, 0, 75, 75, 0),
     line: "balance 2 mm too far aft",
     short: "too far aft",
+    number: "2 mm",
     said: "Outside, 2 mm too far aft Past the limit from the start.",
-    rows: "Takeoff 2,552 mm 1,108 kg Landing 2,551 mm 1,097 kg No fuel 2,547 mm 1,053 kg",
-    fine: HELP,
+    places: [
+      [2552, 1108],
+      [2551, 1097],
+      [2547, 1053],
+    ],
+    fine: [HELP],
     amber: 3,
     told: "is outside it, 2 mm too far aft",
     out: ["wb-on", "wb-way"],
@@ -92,19 +109,29 @@ const STATES = {
     changes: [...crew(75, 0, 80, 91, 0), tanks(2300, 2300)],
     line: "balance 2 mm too far aft",
     short: "too far aft",
+    number: "2 mm",
     said: "Outside, 2 mm too far aft Past the limit after 12 min.",
-    rows: "Takeoff 2,549 mm 1,126 kg Landing 2,552 mm 1,115 kg No fuel 2,562 mm 1,071 kg",
-    fine: HELP,
+    places: [
+      [2549, 1126],
+      [2552, 1115],
+      [2562, 1071],
+    ],
+    fine: [HELP],
     amber: 2,
     told: "is outside it, 2 mm too far aft",
     out: ["wb-on", "wb-way"],
   },
-  // The weight's own card says what to do.
   "too heavy": {
     changes: crew(90, 85, 60, 40, 12),
     line: "balance outside",
-    said: "Outside, 17 kg too heavy Past the limit from the start.",
-    rows: "Takeoff 2,512 mm 1,167 kg Landing 2,511 mm 1,156 kg No fuel 2,506 mm 1,112 kg",
+    number: "17 kg",
+    said: "17 kg over the maximum",
+    fine: [HELP],
+    places: [
+      [2512, 1167],
+      [2511, 1156],
+      [2506, 1112],
+    ],
     amber: 3,
     told: "is outside it, 17 kg too heavy",
     // After the landing it goes along the ruler.
@@ -115,9 +142,14 @@ const STATES = {
     changes: [...crew(90, 85, 60, 40, 12), maximum(1200)],
     line: "17 kg over the balance limits",
     short: "balance outside",
+    number: "17 kg",
     said: "Outside, 17 kg too heavy Past the limit from the start. The balance limits end at 1,150 kg.",
-    rows: "Takeoff 2,512 mm 1,167 kg Landing 2,511 mm 1,156 kg No fuel 2,506 mm 1,112 kg",
-    fine: HELP,
+    places: [
+      [2512, 1167],
+      [2511, 1156],
+      [2506, 1112],
+    ],
+    fine: [HELP],
     amber: 3,
     told: "is outside it, 17 kg too heavy",
     out: ["wb-way"],
@@ -126,8 +158,14 @@ const STATES = {
     changes: crew(80, 0, 95, 90, 10),
     line: "balance 32 mm too far aft",
     short: "too far aft",
-    said: "Outside, 32 mm too far aft From the start. Also 5 kg too heavy.",
-    rows: "Takeoff 2,582 mm 1,155 kg Landing 2,581 mm 1,144 kg No fuel 2,579 mm 1,100 kg",
+    number: "32 mm",
+    said: "5 kg over the maximum Outside, 32 mm too far aft Past the limit from the start.",
+    fine: [HELP],
+    places: [
+      [2582, 1155],
+      [2581, 1144],
+      [2579, 1100],
+    ],
     amber: 3,
     told: "is outside it, 32 mm too far aft and 5 kg too heavy",
     out: ["wb-on", "wb-way"],
@@ -142,37 +180,55 @@ const STATES = {
     line: "balance depends on the tanks",
     short: "balance unsure",
     said: "Depends on which tank is used first At worst 5 mm too far aft.",
-    rows: "Takeoff 2,549 mm 1,100 kg Landing 2,548 mm 1,089 kg No fuel 2,545 mm 1,045 kg",
-    fine: HELP,
+    places: [
+      [2549, 1100],
+      [2548, 1089],
+      [2545, 1045],
+    ],
+    fine: [HELP],
     told: "may be outside it, 5 mm too far aft",
   },
   unknown: {
     changes: [envelope("")],
     line: "balance not checked",
-    said: "Not checked The aircraft has no balance limits in SkyDemon.",
+    fine: [
+      "Balance not checked. The aircraft has no balance limits in SkyDemon.",
+    ],
   },
   // What is above the maximum weight isn't drawn.
   "a maximum below their upper corners": {
     changes: [maximum(1100)],
     line: "balance inside",
-    said: "Inside, 20 mm from the forward limit Takeoff to landing, nearest at takeoff.",
-    rows: "Takeoff 2,445 mm 1,050 kg Landing 2,443 mm 1,039 kg No fuel 2,435 mm 995 kg",
+    number: "20 mm",
+    places: [
+      [2445, 1050],
+      [2443, 1039],
+      [2435, 995],
+    ],
     told: "is in it, 20 mm to the forward limit and 105 mm to the aft limit",
     top: 1100,
   },
   "a maximum below the limits": {
     changes: [maximum(750)],
     line: "balance not checked",
-    said: "Not checked Its maximum weight is below all of its balance limits in SkyDemon.",
+    said: "300 kg over the maximum",
+    fine: [
+      HELP,
+      "Balance not checked. Its maximum weight is below all of its balance limits in SkyDemon.",
+    ],
   },
   "arms to the side": {
     changes: [
       (text) => text.replace(/LeverArmLat="[^"]*"/, 'LeverArmLat="-200.00"'),
     ],
     line: "balance inside",
-    said: "Inside, 20 mm from the forward limit Takeoff to landing, nearest at takeoff.",
-    rows: "Takeoff 2,445 mm 1,050 kg Landing 2,443 mm 1,039 kg No fuel 2,435 mm 995 kg",
-    fine: "Arms across the aircraft aren't checked.",
+    number: "20 mm",
+    places: [
+      [2445, 1050],
+      [2443, 1039],
+      [2435, 995],
+    ],
+    fine: ["Arms across the aircraft aren't checked."],
     told: "is in it, 20 mm to the forward limit and 105 mm to the aft limit",
   },
 };
@@ -198,7 +254,13 @@ const plain = (text) => text.replaceAll("\u00a0", " ");
 const wholeOf = async (locator) =>
   (await locator.textContent()).replace(/\s+/g, " ").trim();
 
-const card = (page) => page.locator(".card.balance");
+const card = (page) => page.locator(".card.kg");
+
+/** What the card says first: all that is over a limit. */
+const saidOn = async (page) =>
+  (await card(page).locator(".verdict").allInnerTexts())
+    .join(" ")
+    .replace(/\s+/g, " ");
 
 /** What the envelope of the card shows, places in px of its picture. */
 const drawnIn = (page) =>
@@ -216,7 +278,10 @@ const drawnIn = (page) =>
       return ring ? middle(ring) : [x, y];
     };
     const { x, y, width, height } = all(".wb-in")[0].getBBox();
-    const names = all("text").map((one) => [one.textContent, middle(one)[1]]);
+    const names = all("text").map((one) => [
+      one.textContent.replaceAll("\u00a0", " "),
+      middle(one)[1],
+    ]);
     return {
       label: picture.getAttribute("aria-label"),
       number: all("text:has(.wb-big)").map((one) => one.textContent),
@@ -250,42 +315,48 @@ const drawnIn = (page) =>
     };
   });
 
-/** The arm and the mass of each row of the card, "2,445 mm 1,050 kg". */
-const placesIn = (rows) =>
-  [...rows.matchAll(/([\d,]+) mm ([\d,]+) kg/g)].map(([, ...both]) =>
-    both.map((one) => Number(one.replace(",", ""))),
-  );
+const figure = (value) => value.toLocaleString("en");
 
-/** Whether the envelope has the flight where its rows say it is. */
+/** Its places in words, as a screen reader has them. */
+const placesOf = ([takeoff, landing, dry]) => {
+  const at = ([mm, kg]) => `${figure(kg)} kg at ${figure(mm)} mm`;
+  return `Takeoff ${at(takeoff)}, landing ${at(landing)}, no fuel ${at(dry)}.`;
+};
+
+/** Whether the envelope has the flight where it is, by its figures. */
 async function isInPlace(page, name) {
-  const { said, rows, told, out = [], top = 1150 } = STATES[name];
+  const { number, places, told, out = [], top = 1150 } = STATES[name];
   const is = await drawnIn(page);
   assert.equal(
     is.label,
-    `The envelope, 2,400 to 2,550 mm and 780 to ${top.toLocaleString("en")} kg. ` +
-      `The flight ${told}.`,
+    `The envelope, 2,400 to 2,550 mm and 780 to ${figure(top)} kg. ` +
+      `The flight ${told}. ${placesOf(places)}`,
     name,
   );
-  // The one number is the verdict's, but for one that depends on more.
-  const number = name === "tanks" ? [] : [said.match(/[\d,]+ (mm|kg)/)[0]];
-  assert.deepEqual(is.number.map(plain), number, name);
+  // But for one that depends on more.
+  assert.deepEqual(is.number.map(plain), number ? [number] : [], name);
   assert.deepEqual(is.out, out, name);
 
   const { x, y, width, height } = is.envelope;
   const [mmPx, kgPx] = [width / 150, height / (top - 780)];
   const where = [is.takeoff, is.landing, is.dry];
-  for (const [i, [mm, kg]] of placesIn(rows).entries()) {
+  for (const [i, [mm, kg]] of places.entries()) {
     const [right, down] = [
       where[i][0] - (x + (mm - 2400) * mmPx),
       where[i][1] - (y + (top - kg) * kgPx),
     ];
-    // The rows have both rounded.
+    // The figures are rounded.
     assert.ok(
       Math.abs(right) < 0.6 * mmPx + 0.2 && Math.abs(down) < 0.6 * kgPx + 0.2,
       `${name}, ${mm} mm, ${kg} kg: ${right}, ${down} px off`,
     );
   }
-  assert.ok(is.names.Takeoff < is.names.Landing, name);
+  const [takeoff, landing] = ["Takeoff", "Landing"].map((one, i) => {
+    const own = `${one} ${figure(places[i][1])} kg`;
+    assert.ok(own in is.names, `${name}: ${own}`);
+    return is.names[own];
+  });
+  assert.ok(takeoff < landing, name);
 
   // The figures of the envelope are at their ends of it.
   const at = (said) => {
@@ -293,8 +364,10 @@ async function isInPlace(page, name) {
     assert.ok(word && others.length === 0, `${name}: "${said}"`);
     return word.at;
   };
-  const highest = at(`${top.toLocaleString("en")} kg`);
-  assert.ok(Math.abs(highest[1] - y) < 12, `${name}, the top`);
+  const highest = at(`${figure(top)} kg`);
+  // Below a flight that is too heavy it is clear of its marks.
+  const under = highest[1] - y;
+  assert.ok(under > -12 && under < (is.takeoff[1] < y ? 20 : 12), name);
   assert.ok(Math.abs(at("780 kg")[1] - y - height) < 12, `${name}, the foot`);
   const [fore, aft] = [at("forward 2,400"), at("aft 2,550 mm")];
   assert.ok(Math.abs(fore[0] - x) < 60 && fore[1] > y + height, name);
@@ -308,7 +381,8 @@ async function isInPlace(page, name) {
     assert.ok(Math.abs(from[1] - y) < 1 && Math.abs(to[1] - y) < 1, name);
   } else if (limit === "forward" && !told.includes("too far")) {
     // Inside, the nearer of the two.
-    const isAft = said.includes("aft limit");
+    const [fore, aft] = told.match(/\d+(?= mm)/g).map(Number);
+    const isAft = aft < fore;
     assert.ok(Math.abs(isAft ? right - x - width : left - x) < 1, name);
   } else {
     assert.ok(Math.abs(right - x - width) < 1, name);
@@ -323,31 +397,52 @@ async function isInPlace(page, name) {
 }
 
 browserTest(
-  "whether a flight is in balance is told at its weight and on a card",
+  "whether a flight is in balance is told at its weight and on its card",
   PC,
   async ({ page, url }) => {
     for (const [name, state] of Object.entries(STATES)) {
       await fly(page, url, state.changes);
-      const { line, said, rows, fine, amber = 0 } = state;
+      const { line, said = "", places, fine = [], amber = 0 } = state;
       assert.ok((await answers(page)).endsWith(" " + line), name);
-      assert.equal(await textOf(card(page).locator(".verdict")), said, name);
-      const list = card(page).locator(".rows");
-      assert.equal(await list.count(), rows ? 1 : 0, name);
-      assert.equal(rows && (await textOf(list)), rows, name);
+      assert.equal(await saidOn(page), said, name);
+      // What it weighs stands in the envelope, else below what makes it.
+      const weights = await textOf(card(page).locator(".rows"));
+      assert.equal(/ Takeoff 1,050 kg Landing/.test(weights), !places, name);
       assert.deepEqual(
-        await card(page).locator(".fine").allInnerTexts(),
-        fine ? [fine] : [],
+        (await card(page).locator(".fine").allInnerTexts()).map(plain),
+        fine,
+        name,
+      );
+      // An amber dot for each limit it is over, an open one to know of it.
+      const dots = (where) =>
+        card(page)
+          .locator(`${where} .dot`)
+          .evaluateAll((all) => all.map((dot) => dot.className));
+      const over = said.match(/over the maximum|Outside|Depends/g) ?? [];
+      assert.deepEqual(
+        await dots(".verdict"),
+        over.map(() => "dot amber"),
+        name,
+      );
+      const known = fine.filter((one) => /not checked|once/.test(one));
+      assert.deepEqual(
+        await dots(".fine"),
+        known.map(() => "dot open"),
         name,
       );
       assert.equal(await card(page).locator(".wb-bad").count(), amber, name);
-      assert.equal(await card(page).locator("svg").count(), rows ? 1 : 0, name);
-      if (rows) {
+      assert.equal(
+        await card(page).locator("svg").count(),
+        places ? 1 : 0,
+        name,
+      );
+      if (places) {
         await isInPlace(page, name);
       }
       // Only what isn't checked is said to be so.
       assert.match(
         await textOf(page.locator(".limits")),
-        !rows
+        !places
           ? /Not checked: balance, (runways, )?terrain, airspace\./
           : /Not checked: (runways, )?terrain, airspace\./,
         name,
@@ -460,6 +555,72 @@ browserTest(
   },
 );
 
+/** What the envelope has behind the names of its marks, and where. */
+const namesIn = (page) =>
+  card(page)
+    .locator("svg .wb-of")
+    .evaluateAll((all) =>
+      all.map((one) => [
+        one.textContent.replaceAll("\u00a0", " "),
+        one.getBoundingClientRect().left,
+        one.getBoundingClientRect().top,
+      ]),
+    );
+
+const MASSES = ["Takeoff 1,050 kg", "Landing 1,039 kg", "No fuel 995 kg"];
+const ARMS = ["Takeoff 2,445 mm", "Landing 2,443 mm", "No fuel 2,435 mm"];
+
+browserTest(
+  "the mouse over the envelope and the focus show the arms in place of the weights",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, []);
+    const said = async () => (await namesIn(page)).map(([name]) => name);
+    const before = await namesIn(page);
+    assert.deepEqual(await said(), MASSES);
+    await card(page).locator(".wb").hover();
+    assert.deepEqual(await said(), ARMS);
+    // Nothing moves for it.
+    for (const [i, [name, left, top]] of (await namesIn(page)).entries()) {
+      assert.ok(Math.abs(left - before[i][1]) < 1, name);
+      assert.ok(Math.abs(top - before[i][2]) < 1, name);
+    }
+    await page.mouse.move(0, 0);
+    assert.deepEqual(await said(), MASSES);
+    // Safari's Tab key goes to fields alone, as set up. What has the focus
+    // has the words for who doesn't see it, too.
+    const picture = card(page).getByRole("img", {
+      name: /Takeoff 1,050 kg at 2,445 mm/,
+    });
+    await picture.focus();
+    assert.equal(
+      await picture.evaluate((one) => one === document.activeElement),
+      true,
+    );
+    assert.deepEqual(await said(), ARMS);
+    await picture.blur();
+    assert.deepEqual(await said(), MASSES);
+  },
+);
+
+browserTest(
+  "a tap on the envelope turns its weights into arms, and back",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, []);
+    const said = async () => (await namesIn(page)).map(([name]) => name);
+    const picture = card(page).locator(".wb");
+    await picture.tap();
+    assert.deepEqual(await said(), ARMS);
+    await picture.tap();
+    assert.deepEqual(await said(), MASSES);
+    await picture.tap();
+    // Whatever else is tapped.
+    await card(page).locator("h2").tap();
+    assert.deepEqual(await said(), MASSES);
+  },
+);
+
 /**
  * Counts how often the envelope is drawn, and its room asked for, while the page does
  * something.
@@ -483,7 +644,7 @@ async function drawings(page, act) {
     globalThis.sees = new MutationObserver(() => {
       globalThis.drawn++;
     });
-    globalThis.sees.observe(document.querySelector(".card.balance svg"), {
+    globalThis.sees.observe(document.querySelector(".card.kg svg"), {
       childList: true,
     });
   });
@@ -507,22 +668,21 @@ for (const [moves, motion] of [
     async ({ page, url }) => {
       await fly(page, url, [], CESSNA);
       const picture = () =>
-        page.locator(".card.balance svg").getAttribute("aria-label");
-      const rows = () => textOf(card(page).locator(".rows"));
-      const before = await rows();
+        card(page).locator("svg").getAttribute("aria-label");
+      const before = await picture();
       const { drawn: count, asked } = await drawings(page, () =>
         row(page, "7,500 ft").click(),
       );
       assert.ok(asked <= 3, `asked for the room ${asked} times`);
       assert.ok(moves ? count > 1 : count === 1, `drawn ${count} times`);
-      assert.notEqual(await rows(), before);
+      assert.notEqual(await picture(), before);
       // In another aircraft's envelope it is at once.
       await page.locator('.fd-ask [data-question="aircraft"]').click();
       const { drawn } = await drawings(page, () => row(page, "D-EYYY").click());
       assert.equal(drawn, 1);
       assert.match(
         await picture(),
-        /^The envelope, 890 to 1,200 mm and 680 to 1,111 kg\. The flight is in it, \d+ mm to the forward limit and \d+ mm to the aft limit\.$/,
+        /^The envelope, 890 to 1,200 mm and 680 to 1,111 kg\. The flight is in it, \d+ mm to the forward limit and \d+ mm to the aft limit\. Takeoff /,
       );
     },
   );
@@ -777,14 +937,14 @@ browserTest(
       };
     });
     await fly(page, url, []);
-    const { said, rows } = STATES.inside;
-    assert.equal(await textOf(card(page).locator(".verdict")), said);
-    assert.equal(await textOf(card(page).locator(".rows")), rows);
+    assert.match(
+      await textOf(card(page).locator(".rows")),
+      /^Empty 825 kg .* Fuel, 66\.0 L 55 kg$/,
+    );
     const { height } = await card(page).locator("svg").boundingBox();
     assert.equal(height, 0);
     await row(page, "7,500 ft").click();
-    assert.match(await answers(page), /balance inside$/);
-    assert.notEqual(await textOf(card(page).locator(".rows")), rows);
+    assert.match(await answers(page), /42 min .* balance inside$/);
   },
 );
 
@@ -915,7 +1075,7 @@ browserTest(
           const { gravityPicture } = await import(
             new URL("draw/gravity.js", app).toString()
           );
-          const svg = document.querySelector(".card.balance svg");
+          const svg = document.querySelector(".card.kg svg");
           const seen = ({ elements }) => {
             svg.replaceChildren(...elements);
             return [...svg.querySelectorAll("text, .wb-in")].map((one) => {

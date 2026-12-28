@@ -33,7 +33,7 @@ import {
   uncounted,
 } from "./alternate.js";
 import { answers } from "./answers.js";
-import { balanceCard, isLookedAt, some } from "./balance.js";
+import { isLookedAt, some } from "./balance.js";
 import { isComing } from "./byitself.js";
 import { costCard, costLine } from "./cost.js";
 import { fill, find, h, refill } from "./dom.js";
@@ -53,7 +53,7 @@ import {
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
-import { classes, dot, fileInput, link, nb } from "./parts.js";
+import { classes, dot, fileInput, fileLink, forms, link, nb } from "./parts.js";
 import { OPEN_METEO, away, fitSky, windPart } from "./windsheet.js";
 import {
   aircraftOf,
@@ -382,13 +382,10 @@ class PlanPage {
         h("h2", null, "Legs"),
         routeClose(app, flight, plan),
       ),
-      legsTable(app, flight, plan, (nm) => this.#drawing?.probe(nm)),
-      lacksNames(app, flight, plan) &&
-        h(
-          "p",
-          { class: "fine" },
-          "SkyDemon's .flightplan has no names for its waypoints. Export the route as GPX in SkyDemon too, and open that here.",
-        ),
+      legsTable(app, flight, plan, this.#inHours, (nm) =>
+        this.#drawing?.probe(nm),
+      ),
+      lacksNames(app, flight, plan) && namesPart(app, flight, plan),
     );
     fill(this.side, this.#sideParts());
     fill(this.runways, runwaysPart(app, flight, plan));
@@ -475,7 +472,7 @@ class PlanPage {
     ) {
       return null;
     }
-    const { text, check } = runwaysLine(
+    const { text, less, least, mark } = runwaysLine(
       plan,
       (field) =>
         field.dry || (field.hint !== "" && pickedAt(app, field).state === ""),
@@ -483,8 +480,13 @@ class PlanPage {
     return h(
       "p",
       { class: "strip-line" },
-      dot(check ? "amber" : "open"),
-      h("span", null, app.room.tablet ? text : brief(text)),
+      mark && dot(mark),
+      h(
+        "span",
+        null,
+        forms(app.room.tablet ? text : brief(text), brief(less)),
+        h("span", { class: "tiny" }, brief(least)),
+      ),
       link("to-runways", "Runways", () => this.#toRunways()),
     );
   }
@@ -519,17 +521,14 @@ class PlanPage {
         h(
           "div",
           { class: "cards" },
-          (plan.fuel || plan.weight) && [
-            weightCard(plan, change, goesOn),
-            balanceCard(
-              plan,
-              flight.fuelUnit,
-              this.envelope,
-              isHeavy ? "" : change,
-              this.#inHours,
-              goesOn,
-            ),
-          ],
+          (plan.fuel || plan.weight) &&
+            weightCard(plan, {
+              unit: flight.fuelUnit,
+              picture: this.envelope,
+              change,
+              inHours: this.#inHours,
+              goingOn: goesOn,
+            }),
           fuelCard(plan, {
             unit: flight.fuelUnit,
             craft: craftName(app, flight, plan),
@@ -562,6 +561,7 @@ class PlanPage {
     fitDeparture(this.head, this.big);
     fitSky(this.head);
     fitAlternate(this.head);
+    fitLine(this.head);
     fitFlights(this.head);
     fitNames(this.legs);
     fitParts(this.side);
@@ -613,9 +613,9 @@ function brief(text) {
 /** How many notes are shown of many. */
 const FEW = 2;
 
-/** What a note tells that the page shows, too: which aircraft was taken,
- * its power, and its loads. */
-const SHOWN = new Set(["aircraft", "cruise", "fuel"]);
+/** What a note of a SimBrief plan may only confirm: that its aircraft, its
+ * power, its loads and its alternate were taken, as the page shows anyway. */
+const SHOWN = new Set(["aircraft", "cruise", "fuel", "alternate"]);
 
 // ---- The head
 
@@ -816,7 +816,7 @@ const undo = (app, flight, plan) =>
   );
 
 /**
- * The aircraft, and how to change it.
+ * The aircraft: another one is picked in the drawing.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -825,7 +825,6 @@ const undo = (app, flight, plan) =>
 function craftLine(app, flight, plan) {
   const { id, name, registration } = craftOf(app, flight, plan);
   const { list, example } = app.state;
-  const canPick = flight.questions.includes("aircraft");
   const own = flight.known ? null : namedCraft(flight, plan);
   const isOther = aircraftOf(list, flight.planned.aircraft)?.kept === "other";
   const filling = fillingWords(plan);
@@ -840,9 +839,6 @@ function craftLine(app, flight, plan) {
       name && registration && " ",
       nb(registration, filling),
     ),
-    !canPick &&
-      !example &&
-      link("change", "Change", () => changeSheet(app), "change"),
     // On a big screen the line has room for all, and nothing is behind it but
     // what the device keeps, which it would push into the next one.
     (app.room.big ? plan.changed.length > 0 || isOther : app.room.tablet) &&
@@ -887,8 +883,8 @@ const fillingWords = ({ changed, fuel }) =>
     : "";
 
 /**
- * What to tell of a flight, what to check first and what the page shows
- * anyway last, without what the box for its missing aircraft says.
+ * What to tell of a flight, what to check first, without what the box for
+ * its missing aircraft says, and what the page shows anyway.
  *
  * @param {Flight} flight
  * @param {Plan} plan
@@ -896,13 +892,13 @@ const fillingWords = ({ changed, fuel }) =>
  */
 function notesOf(flight, plan) {
   const said = isCounted(plan) ? null : missingNote(flight, plan);
+  const isShown = (/** @type {Note} */ { code, check }) =>
+    !check && SHOWN.has(code) && isOfSimBrief(flight, plan);
   const notes = [...maximumNote(plan), ...plan.notes].filter(
     // That of the runways has a line of its own.
-    (note) => note !== said && note.code !== "runway",
+    (note) => note !== said && note.code !== "runway" && !isShown(note),
   );
-  const rank = (/** @type {Note} */ { code, check }) =>
-    check ? 0 : SHOWN.has(code) ? 2 : 1;
-  return notes.sort((a, b) => rank(a) - rank(b));
+  return notes.sort((a, b) => Number(b.check) - Number(a.check));
 }
 
 /**
@@ -935,42 +931,6 @@ function maximumNote({ weight, notes }) {
         },
       ]
     : [];
-}
-
-/**
- * The aircraft of the flight, where there is only one: another comes with
- * its file.
- *
- * @param {App} app
- */
-function changeSheet(app) {
-  app.sheet("Aircraft for this flight", () => {
-    const flight = flightOf(app.state.list, app.state.flight);
-    const picked = flight
-      ? (app.flightState(flight.id).picks.aircraft ?? flight.planned.aircraft)
-      : "";
-    const craft = aircraftOf(app.state.list, picked);
-    return h(
-      "div",
-      { class: "panel" },
-      h("h2", null, "Aircraft for this flight"),
-      h(
-        "p",
-        { class: "lead" },
-        app.room.touch
-          ? "It is the only one here. To compare it with another, share that one or a route of it from SkyDemon, and open it here."
-          : `It is the only one here. To compare it with another, open that one's file from ${AIRCRAFT_FOLDER}.`,
-      ),
-      craft &&
-        h(
-          "p",
-          { class: "what one" },
-          h("b", null, craft.registration || craft.name),
-          h("span", null, craft.registration && craft.name),
-        ),
-      flight && openCraft(app, flight),
-    );
-  });
 }
 
 /**
@@ -1094,6 +1054,32 @@ function routeClose(app, flight, plan) {
     !app.state.example &&
     isAlone(app, route) &&
     link("close-route", "Close this route", () => closeRoute(app, route))
+  );
+}
+
+/**
+ * How the waypoints get their names, with the way to open what has them.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function namesPart(app, flight, plan) {
+  const file = routeOf(flight, plan).file;
+  const several =
+    (app.state.list.files.find(({ id }) => id === file)?.routes ?? 1) > 1;
+  return h(
+    "div",
+    { class: "fine nameless" },
+    h(
+      "p",
+      null,
+      "SkyDemon's .flightplan has no names for its waypoints. ",
+      several
+        ? "Export each of its routes as GPX, too: SkyDemon exports only the one selected."
+        : "Export the route as GPX, too.",
+    ),
+    fileLink("open-names", several ? "Open the .gpx files" : "Open the .gpx"),
   );
 }
 
@@ -1273,6 +1259,33 @@ function fitTitle(head) {
     title.scrollWidth > title.clientWidth + 1
   ) {
     title.classList.add("less");
+  }
+}
+
+/**
+ * Has the line of the runways in fewer words where they need more lines than
+ * are kept free for it, see .strip-line in style.css.
+ *
+ * @param {HTMLElement} head
+ */
+function fitLine(head) {
+  const line = head.querySelector(".strip-line");
+  const words = line?.querySelector("span");
+  if (!line || !words) {
+    return;
+  }
+  const all = ["less", "least"];
+  line.classList.remove(...all);
+  const high = parseFloat(getComputedStyle(words).lineHeight);
+  const free = parseFloat(getComputedStyle(line).minHeight) || high;
+  for (const less of all) {
+    if (
+      words.scrollWidth <= words.clientWidth &&
+      words.offsetHeight <= free + high / 2
+    ) {
+      return;
+    }
+    line.classList.add(less);
   }
 }
 

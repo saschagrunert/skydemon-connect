@@ -235,7 +235,7 @@ async function works(page) {
   await page.locator("#simbrief-user").waitFor();
   await open(page, ROUTE);
   await page.locator(".facts").waitFor();
-  await tap(page, "change");
+  await tap(page, "rate");
   const sheet = page.locator("dialog[open]");
   assert.ok(await sheet.isVisible());
   await page.keyboard.press("Escape");

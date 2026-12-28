@@ -8,19 +8,18 @@
 import { QUESTIONS } from "./scene.js";
 import { html, widthOf } from "./svg.js";
 
-const ADD = ["Add a SkyDemon file", "to compare routes"];
+const ADD = ["Add a route", "or aircraft"];
 
 /**
  * The buttons of the control, the questions in a group of their own.
  *
- * @param {Frame} frame
  * @param {{ question: Question, pick: Choice }[]} picks what is picked for
  *   each question
  * @param {Question} asked
  * @param {((label: string) => HTMLElement)} [adds] makes the field that
  *   opens another file, where one can be added, see Options
  */
-export function controlElements(frame, picks, asked, adds) {
+export function controlElements(picks, asked, adds) {
   const buttons = picks.map(({ question, pick }) => {
     const on = question === asked;
     return html(
@@ -45,7 +44,7 @@ export function controlElements(frame, picks, asked, adds) {
   if (!adds) {
     return [questions];
   }
-  const [first, second] = frame.rows ? ADD : [QUESTIONS.route, "Add a file"];
+  const [first, second] = ADD;
   const add = html(
     "div",
     { class: "fd-add" },

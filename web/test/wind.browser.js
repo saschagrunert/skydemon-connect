@@ -808,7 +808,7 @@ for (const [weather, kt] of [
       await row(page, "Aircraft").click();
       await row(page, "D-EYYY").click();
       const legs = page.locator(".legs");
-      assert.match(await textOf(legs), kt > 60 ? / 101 / : / 105\.0/);
+      assert.match(await textOf(legs), kt > 60 ? / \+1 h 41 / : / 105\.0/);
       for (const width of [320, 360, 390, 430, 744]) {
         await page.setViewportSize({ width, height: 844 });
         await settled(page);
@@ -960,9 +960,12 @@ windTest(
     }
     // No heading without a figure below it.
     const heads = await page.locator(".legs th").allInnerTexts();
-    const cells = await page.locator(".legs tbody tr").last().locator("td");
-    const texts = await cells.allInnerTexts();
-    assert.equal(heads.filter(Boolean).length, texts.filter(Boolean).length);
+    assert.ok(heads.length > 3 && heads.every(Boolean), `${heads}`);
+    for (const [i, head] of heads.entries()) {
+      const cells = page.locator(`.legs tbody td:nth-child(${i + 1})`);
+      const texts = await cells.allInnerTexts();
+      assert.ok(texts.some(Boolean), head);
+    }
     for (const question of ["Altitude", "Power", "Route"]) {
       await row(page, question).click();
       await settled(page);
