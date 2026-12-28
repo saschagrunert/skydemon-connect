@@ -575,7 +575,7 @@ for (const name of ["G3000", "G3X Touch"]) {
             page.said("setupValues"),
             "Altitude | 5,000 ft | Heading, course | 348°",
           );
-          assert.match(page.said("statusBar"), /^Turn on the battery \| /);
+          assert.match(page.said("statusBar"), /^Turn on the battery$/);
         };
         waits();
         pilot.powerOn();
@@ -592,7 +592,10 @@ for (const name of ["G3000", "G3X Touch"]) {
         assert.deepEqual(avionics.flightPlan(), A_C);
         assert.equal(avionics.loads, 4);
         assert.equal(cockpit.read(ALTITUDE), 5000);
-        assert.match(page.said("setupHead"), /Cockpit set again \d\d:\d\dZ/);
+        assert.match(
+          page.tells("setupHead"),
+          /[Cc]ockpit set again \d\d:\d\dZ/,
+        );
         assert.equal(page.said("stepsCard"), "");
         assert.doesNotMatch(efb.setupLines().join("\n"), /you changed it/);
         assert.deepEqual(setUps(world), [1, 0]);

@@ -12,6 +12,7 @@ const { URL } = require("node:url");
 const { settle } = require("./load.js");
 const {
   app,
+  beforeTakeoff,
   checkDrawing,
   DRAWS,
   poll,
@@ -32,7 +33,7 @@ const GOLDEN = JSON.parse(
 const BALANCES = Object.entries(GOLDEN).filter(([, { balance }]) => balance);
 
 const scope = app();
-const { balanceTable, envelopeOf } = scope;
+const { balanceTable, balanceWarning, envelopeOf } = scope;
 
 /** The texts of a drawing. */
 const words = ({ marks }) =>
@@ -157,19 +158,12 @@ function shown(name, draws = true) {
   return Object.assign(v, { route, answer, html, there });
 }
 
-test("view: the balance has a card, a figure beside the others and, outside, a line for a narrow page", () => {
-  for (const [name, figure, line] of [
-    ["inside", "Balance Inside by 57 mm", ""],
-    ["limit", "Balance Inside on the limit", ""],
-    ["leaves", "Balance Outside 9 mm too far aft", " Balance 9 mm too far aft"],
-    ["heavy", "Balance Outside 40 kg too heavy", " Balance 40 kg too heavy"],
-    ["tanks", "Balance Depends on the tanks", ""],
-    ["later", "Balance Inside until landing", ""],
-  ]) {
+test("view: the balance has a card, and isn't told again beside the fuel and payload", () => {
+  for (const name of ["inside", "limit", "leaves", "heavy", "tanks", "later"]) {
     const { html, there } = shown(name);
     const { balance: b } = GOLDEN[name];
     assert.ok(there("balanceCard"));
-    assert.ok(textOf(html("fuelHead")).endsWith(figure + line), name);
+    assert.doesNotMatch(html("fuelHead"), /Balance/, name);
     assert.equal(textOf(html("balanceLine")), "Balance as planned");
     assert.equal(textOf(html("balanceSaid")), b.where + " " + b.says);
     assert.match(html("balanceDrawn"), /^<svg class="sdc-drawing"/);
@@ -180,15 +174,15 @@ test("view: the balance has a card, a figure beside the others and, outside, a l
   }
 });
 
-test("view: without a balance there is no card, no figure and no word, but why there is none in the tanks and seats", () => {
-  const plain = shown("").html("fuelMore");
+test("view: without a balance there is no card and no word, but why there is none in the tanks and seats", () => {
+  const plain = shown("").html("fuelLoads");
   for (const name of ["", "none", "missing"]) {
     const { html, there } = shown(name);
     assert.ok(!there("balanceCard"), name);
     assert.equal(html("balanceDrawn"), "");
     assert.doesNotMatch(html("fuelHead"), /Balance/);
     assert.equal(
-      html("fuelMore").replace(plain, ""),
+      html("fuelLoads").replace(plain, ""),
       name === "missing"
         ? '<div class="sdc-hint sdc-check">Balance not checked:' +
             " no arm for Rear Seats.</div>"
@@ -257,7 +251,7 @@ test("view: the balance is written only as it changes, and another route's isn't
   sender.loadStatus.set("Loaded");
   assert.equal(writes, 0);
   answer("near");
-  assert.equal(writes, 3);
+  assert.equal(writes, 2);
   assert.ok(there("balanceCard"));
   sender.details.set(
     Object.assign({}, sender.details.get(), {
@@ -420,7 +414,7 @@ test("Sender: without an answer there is no balance, and it is asked for again, 
 });
 
 test("Sender: taxiing out, a balance outside is told where the fuel and payload are as planned, else those alone", async () => {
-  const warn = "Before takeoff: balance 9 mm too far aft after 2:25 h";
+  const warn = "Balance 9 mm too far aft after 2:25 h";
   const taxi = async (route, name) => {
     const box = { route, balance: answers(name) };
     const t = cockpitSender(box);
@@ -432,11 +426,11 @@ test("Sender: taxiing out, a balance outside is told where the fuel and payload 
   // Loaded by the cockpit set-up.
   const { s, notes } = await taxi(NAV_ROUTE, "leaves");
   assert.equal(s.taxiStatus.get(), warn);
-  assert.equal(notes[notes.length - 1], warn);
+  assert.equal(notes[notes.length - 1], beforeTakeoff(warn));
   // Loading them doesn't help.
   assert.equal(s.loadNeeded(), null);
   s.checkTaxi();
-  assert.equal(notes.filter((n) => n === warn).length, 1);
+  assert.equal(notes.filter((n) => n === beforeTakeoff(warn)).length, 1);
   // Saved again so that it is inside, it goes.
   s.balances.show({ id: NAV_ROUTE.id, answer: GOLDEN.inside });
   s.checkTaxi();
@@ -450,13 +444,13 @@ test("Sender: taxiing out, a balance outside is told where the fuel and payload 
   const other = await taxi(without, "leaves");
   assert.match(
     other.s.taxiStatus.get(),
-    /^Before takeoff: the aircraft holds 0\.0 L of fuel, .* 160 kg$/,
+    /^Fuel 0\.0 L, planned .*; payload 0 kg, .* 160 kg$/,
   );
   assert.equal(other.s.loadNeeded(), "");
 });
 
 test("Sender: taxiing out, the balance isn't told where the aircraft can't hold all that is planned, or holds more", async () => {
-  const warn = "Before takeoff: balance 9 mm too far aft after 2:25 h";
+  const warn = "Balance 9 mm too far aft after 2:25 h";
   const planning = (more, fuel) =>
     Object.assign({}, NAV_ROUTE, {
       loads: [{ name: "Fuel", fuel: true, amount: (fuel || 20) * 3.785411784 }]
@@ -524,10 +518,10 @@ test("view: the line of the balance before the takeoff opens the page Plan, that
   place("main", 52);
   place("balanceCard", 1500);
   view.pick("flight");
-  sender.taxiStatus.set("Before takeoff: " + GOLDEN.heavy.balance.warn);
+  sender.taxiStatus.set(balanceWarning(GOLDEN.heavy));
   assert.match(
     html("statusBar"),
-    /balance 40\u00a0kg too heavy from takeoff on/,
+    /Balance 40\u00a0kg too heavy from takeoff on/,
   );
   assert.match(html("statusBar"), /sdc-chevron/);
   r.statusBar.instance.listeners.click();
@@ -553,14 +547,14 @@ test("view: the line of the balance before the takeoff opens the page Plan, that
   r.root.instance.listeners.mouseup();
   assert.equal(at(), "plan");
   assert.equal(scrolled(), 1448);
-  sender.taxiStatus.set("Before takeoff: payload 0 kg, SkyDemon plans 9 kg");
+  sender.taxiStatus.set("Payload 0 kg, planned 9 kg");
   r.statusBar.instance.listeners.click();
   assert.equal(at(), "cockpit");
 });
 
 test("view: the status line opens the page Cockpit while it says that SkyDemonConnect doesn't answer, not the balance", () => {
   const { r, sender, view, html } = shown("heavy");
-  const warn = "Before takeoff: " + GOLDEN.heavy.balance.warn;
+  const warn = balanceWarning(GOLDEN.heavy);
   sender.taxiStatus.set(warn);
   view.pick("plan");
   assert.doesNotMatch(html("statusBar"), /sdc-chevron/);
@@ -579,19 +573,24 @@ test("view: the status line opens the page Cockpit while it says that SkyDemonCo
 test("view: the line of the balance before the takeoff isn't told again in the card of the fuel, nor beside Load", () => {
   const { sender, html, there } = shown("leaves");
   const page = sender.page.get();
-  const load = "Cockpit set-up is off";
+  const load = "Not loaded by the cockpit set-up";
   sender.page.set(Object.assign({}, page, { load }));
-  sender.taxiStatus.set("Before takeoff: " + GOLDEN.leaves.balance.warn);
+  sender.taxiStatus.set(balanceWarning(GOLDEN.leaves));
   assert.ok(!there("taxiLine"));
   assert.ok(there("fuelCard"));
-  assert.match(textOf(html("fuelHead")), /Outside 9 mm too far aft/);
   assert.equal(textOf(html("needLine")), load);
   const missed = "Fuel and payload not loaded: engine running";
   sender.page.set(Object.assign({}, page, { load: missed, missed: true }));
   assert.equal(textOf(html("needLine")), missed);
-  // That of the fuel is in both.
-  const differs = "Before takeoff: payload 0 kg, SkyDemon plans 9 kg";
+  // That of the fuel is the status line's, unless that has something else.
+  const differs = "Payload 0 kg, planned 9 kg";
   sender.taxiStatus.set(differs);
+  assert.equal(textOf(html("statusBar")), differs);
+  assert.ok(!there("taxiLine"));
+  assert.ok(!there("needLine"));
+  while (sender.failing === null) {
+    sender.down(new Error("no answer"), "SkyDemonConnect doesn't answer");
+  }
   assert.equal(textOf(html("taxiLine")), differs);
   assert.equal(textOf(html("needLine")), differs);
 });

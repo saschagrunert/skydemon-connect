@@ -7,7 +7,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain } = require("./load.js");
-const { poll } = require("./efb-helpers.js");
+const { beforeTakeoff, poll } = require("./efb-helpers.js");
 const {
   NAV_ROUTE,
   cockpitSender,
@@ -257,7 +257,7 @@ test("Sender: checked as the engine runs, the fuel and payload warn again as the
   t.values[STATION] = 60;
   t.values["GROUND VELOCITY"] = 8;
   t.second();
-  assert.match(t.s.taxiStatus.get(), /: payload 27 kg, /);
+  assert.match(t.s.taxiStatus.get(), /^Payload 27 kg, /);
   assert.equal(warned().length, 1);
   assert.equal(t.s.begins.rolled, true);
 
@@ -272,11 +272,11 @@ test("Sender: checked as the engine runs, the fuel and payload warn again as the
   u.second();
   const notes = u.notes.filter((n) => /^Before takeoff: /.test(n));
   assert.equal(notes.length, 2);
-  assert.match(notes[1], /of fuel, .*; payload 45 kg/);
+  assert.match(notes[1], /: fuel .*; payload 45 kg/);
 });
 
 test("Sender: a balance outside is told as the engine runs, once, or as the aircraft rolls where it was known only after", async () => {
-  const warn = "Before takeoff: balance 9 mm too far aft after 2:25 h";
+  const warn = "Balance 9 mm too far aft after 2:25 h";
   for (const [known, notified] of [
     [warn, 1],
     ["", 0],
@@ -292,7 +292,8 @@ test("Sender: a balance outside is told as the engine runs, once, or as the airc
     t.s.balances.warning = () => says;
     await poll(t.s);
     t.second(10);
-    const warned = () => t.notes.filter((n) => n === warn).length;
+    const warned = () =>
+      t.notes.filter((n) => n === beforeTakeoff(warn)).length;
     assert.equal(t.s.taxiStatus.get(), known);
     assert.equal(warned(), notified);
     says = warn;

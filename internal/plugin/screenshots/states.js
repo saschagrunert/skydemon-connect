@@ -957,8 +957,22 @@
 
   // What the page says of a route saved during the flight, away from its
   // start, as Sender.offer says it.
-  const OFFERED =
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+  const OFFERED = "New route: not in the avionics yet";
+
+  // With less fuel than planned, its parking brake off: a set-up loads none.
+  const LESS_FUEL = {
+    "BRAKE PARKING POSITION": 0,
+    "FUEL TANK LEFT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
+    "FUEL TANK RIGHT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
+    "FUEL TOTAL QUANTITY": 80 / LITRES_PER_GALLON,
+    "PAYLOAD STATION WEIGHT:1": 85 * LBS_PER_KG,
+    "PAYLOAD STATION WEIGHT:2": 72 * LBS_PER_KG,
+    "PAYLOAD STATION WEIGHT:4": 15 * LBS_PER_KG,
+  };
+
+  // Said once SkyDemonConnect no longer answers.
+  const NO_ANSWER =
+    "SkyDemonConnect isn't answering: start it, and tick Start with MSFS";
 
   /** route saved during the flight, away from its start, see OFFERED. */
   function offered(app, route = ROUTE, facs = FACILITIES) {
@@ -1333,7 +1347,8 @@
         app.sender.refreshPage();
       },
     },
-    // The same in the air, opened with a tap, with all the set-up did.
+    // The same in the air, opened with a tap, with all the set-up did, and
+    // its switches.
     "cockpit-expanded": {
       widths: TABLET,
       simVars: AIRCRAFT,
@@ -1341,6 +1356,22 @@
         await flying(app);
         app.view.pick("cockpit");
         app.view.toggle("setup");
+        app.view.toggle("tools");
+      },
+    },
+    // At the start with two of the switches off: the fuel and payload are the
+    // pilot's to load.
+    "switched-off": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender } = app;
+        sender.loadsSwitch.on.set(false);
+        sender.setup.loadsOn = false;
+        sender.nextSwitch.on.set(false);
+        await sentAtStart(app);
+        sender.showCanLoad();
+        sender.refreshPage();
       },
     },
     // In the air on the third leg, after the route was sent and the
@@ -1566,19 +1597,11 @@
     // payload it holds.
     taxi: {
       widths: TABLET,
-      simVars: Object.assign({}, AIRCRAFT, {
-        "BRAKE PARKING POSITION": 0,
-        "FUEL TANK LEFT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
-        "FUEL TANK RIGHT MAIN QUANTITY": 40 / LITRES_PER_GALLON,
-        "FUEL TOTAL QUANTITY": 80 / LITRES_PER_GALLON,
-        "PAYLOAD STATION WEIGHT:1": 85 * LBS_PER_KG,
-        "PAYLOAD STATION WEIGHT:2": 72 * LBS_PER_KG,
-        "PAYLOAD STATION WEIGHT:4": 15 * LBS_PER_KG,
-      }),
+      simVars: Object.assign({}, AIRCRAFT, LESS_FUEL),
       ignored: ["K:NAV1_RADIO_SET_HZ"],
       errors: [
         "[SkyDemonConnect] cockpit set-up: NAV1 117.20 SGB (SIEGBURG) not taken by this aircraft",
-        "[SkyDemonConnect] Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 140.0 L",
+        "[SkyDemonConnect] Before takeoff: fuel 80.0 L, planned 140.0 L",
       ],
       async setup(app) {
         const { sender } = app;
@@ -1601,6 +1624,59 @@
         sender.refreshPage();
       },
     },
+    // Taxiing out with less fuel than planned, as the route was saved anew
+    // after the set-up, which left the transponder's code as it was.
+    "taxi-new-route": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, LESS_FUEL, {
+        "TRANSPONDER CODE:1": 4512,
+      }),
+      errors: [
+        "[SkyDemonConnect] Before takeoff: fuel 80.0 L, planned 140.0 L",
+      ],
+      async setup(app) {
+        const { sender, view } = app;
+        await sentAtStart(app);
+        track(app, TAXI_OUT);
+        sender.checkTaxi();
+        sender.sent.set(false);
+        sender.sentId = "before";
+        offered(app);
+        sender.waiting = null;
+        sender.say("New route: the avionics still have the old one");
+        sender.refreshPage();
+        view.pick("cockpit");
+      },
+    },
+    // The same, then without SkyDemonConnect, which had opened the form of a
+    // flight plan.
+    "no-answer": {
+      widths: TABLET,
+      simVars: Object.assign({}, AIRCRAFT, LESS_FUEL),
+      errors: [
+        "[SkyDemonConnect] Before takeoff: fuel 80.0 L, planned 140.0 L",
+      ],
+      async setup(app) {
+        const { sender, view } = app;
+        await sentAtStart(app);
+        track(app, TAXI_OUT);
+        sender.checkTaxi();
+        sender.files.say(
+          "VATSIM: opened in your usual browser at 14:20Z; log in there," +
+            " check the plan and file it",
+          "ok",
+        );
+        sender.failing = NO_ANSWER;
+        sender.route = null;
+        sender.canSend.set(false);
+        sender.canLoad.set(false);
+        sender.canFile.set(false);
+        sender.sent.set(false);
+        sender.say(NO_ANSWER);
+        sender.refreshPage();
+        view.pick("plan");
+      },
+    },
     // Taxiing out too, all as planned, but SkyDemon not connected.
     "not-connected": {
       widths: [1280],
@@ -1620,7 +1696,7 @@
     // At the flight's start on the ground at EDDK, the newest route,
     // saved before it, starting 5.6 NM away: no route for this flight,
     // named by EDDK in the pilot log, the cockpit set up for EDDK alone,
-    // the aircraft's own fuel and mass.
+    // the aircraft's own fuel and weight.
     "no-route": {
       widths: TABLET,
       simVars: Object.assign({}, AIRCRAFT, AWAY, {
@@ -1814,7 +1890,7 @@
       ignored: OWN_FUEL,
       errors: [
         "[SkyDemonConnect] Fuel and payload of EDKB-EDFE only partly loaded",
-        "[SkyDemonConnect] Before takeoff: the aircraft holds 37.9 L of fuel, SkyDemon plans 140.0 L",
+        "[SkyDemonConnect] Before takeoff: fuel 37.9 L, planned 140.0 L",
       ],
       async setup(app) {
         const { sender, view, values } = app;
@@ -1875,11 +1951,12 @@
       widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
-        const { sender } = app;
+        const { sender, view } = app;
         await sentAtStart(app);
         sender.creator.result.set(CREATED);
         sender.creator.say("Created on the PC at 14:32Z", "ok");
         sender.refreshPage();
+        view.toggle("tools");
       },
     },
     // SkyDemon routes off in SkyDemonConnect's tray: its answer says so.
@@ -1893,7 +1970,7 @@
         sender.flight = 1;
         // A flight without a route: named by EDKB, where the aircraft
         // stands, as the sim's search would find it, with the aircraft's
-        // own fuel and mass; no cockpit set-up with SkyDemon routes off.
+        // own fuel and weight; no cockpit set-up with SkyDemon routes off.
         sender.lookAirport = (took) => took("EDKB");
         sender.update(
           null,

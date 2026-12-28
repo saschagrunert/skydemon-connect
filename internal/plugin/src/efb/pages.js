@@ -195,8 +195,8 @@
   /**
    * What the status line says on every page: the most urgent of what the
    * app has to say, else what happened to the route and the cockpit:
-   * mark, its dot's, see markedHtml, text, and note, at its end, which
-   * step, "" for none; quiet, that its amber dot is enough, without the
+   * mark, its dot's, see markedHtml, and text; step, that it is the step to
+   * do now; quiet, that its amber dot is enough, without the
    * line in amber: what the aircraft didn't take, from the takeoff on,
    * when the pilot has set it by hand; undefined of all else, see
    * SkyDemonConnectView.warnsUntil. next, whether the page says what to
@@ -208,47 +208,47 @@
    * the set-up did or does, see SkyDemonConnectView.setupShown, and of what
    * it is, see Sender.setupOf.
    * @param {{ status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
-   * @returns {{ mark: string, text: string, note: string, quiet?: boolean }}
+   * @returns {{ mark: string, text: string, step?: boolean, quiet?: boolean }}
    */
   function statusOf(s) {
     const { status, setup, steps } = s;
     if (s.failing) {
-      return { mark: "warn", text: status, note: "" };
+      return { mark: "warn", text: status };
     }
     // Before takeoff the fuel and payload that differ.
     if (s.taxi) {
-      return { mark: "warn", text: s.taxi, note: "" };
+      return { mark: "warn", text: s.taxi };
     }
     // A tap on Set up the cockpit now, handed to the route plugin.
     if (s.page.asks) {
-      return { mark: "busy", text: s.page.asks, note: "" };
+      return { mark: "busy", text: s.page.asks };
     }
     // The step, as the Cockpit page has it, e.g. for the airport alone
     // while the route starts elsewhere: how to have that loaded all the
     // same, or the avionics' question, its Route card says.
     if (steps && !steps.away) {
-      return stepOf(steps, steps.short);
+      return { mark: "busy", text: steps.short, step: true };
     }
     // Not over a route to send or load, whose button isn't on the page
     // Flight, shown while taxiing; over one that is none for this flight,
     // as the page said at the stand.
     const { send, asked, loading } = s.page;
     if (s.skyDemon && !asked && !loading && !(send && s.counts)) {
-      return { mark: "warn", text: s.skyDemon, note: "" };
+      return { mark: "warn", text: s.skyDemon };
     }
     // A route to send or load, or a tap that asked for it, or the
     // avionics' question.
     if (s.page.send || s.page.asked || s.page.loading) {
       const { mark, text } = routeSaid(s.page, status);
-      return { mark, text, note: "" };
+      return { mark, text };
     }
     // What a tap on Set up the cockpit now does, else nothing: not over what
     // the next route's card says, that it sets up once parked.
     if (s.page.setUp && setup.waiting && setup.summary && !s.next) {
-      return { mark: "busy", text: setup.summary, note: "" };
+      return { mark: "busy", text: setup.summary };
     }
     if (steps) {
-      return stepOf(steps, status || steps.short);
+      return { mark: "busy", text: status || steps.short };
     }
     // What the set-up said of them, which it won't do again by itself, see
     // Sender.loadsMissed: what the aircraft holds is by the button.
@@ -257,7 +257,6 @@
       return {
         mark: "warn",
         text: partly ? PARTLY_LOADED : s.page.load,
-        note: "",
       };
     }
     const mark = sentMark(s.sent, status);
@@ -270,7 +269,6 @@
           text: setup.arrival
             ? setup.summary
             : "This aircraft didn't take all of the cockpit set-up",
-          note: "",
           quiet: s.page.flown,
         };
       }
@@ -289,30 +287,15 @@
             ? {
                 mark: "",
                 text: "Cockpit set" + time + ", avionics off",
-                note: "",
               }
-            : { mark, text: "Route loaded, cockpit set" + time, note: "" };
+            : { mark, text: "Route loaded, cockpit set" + time };
         }
         if (!status) {
-          return { mark: "", text: "Cockpit set", note: "" };
+          return { mark: "", text: "Cockpit set" };
         }
       }
     }
-    return { mark, text: status, note: "" };
-  }
-
-  /**
-   * What the status line says while the page has steps, see statusOf:
-   * text, and which step it is.
-   * @param {StepsShown} steps
-   * @param {string} text
-   */
-  function stepOf(steps, text) {
-    return {
-      mark: "busy",
-      text,
-      note: "Step " + (steps.at + 1) + " of " + steps.steps.length,
-    };
+    return { mark, text: status };
   }
 
   /**
@@ -326,20 +309,21 @@
       '<div class="sdc-grow">' +
       markedHtml(s.mark, s.text) +
       "</div>" +
-      (s.note ? '<div class="sdc-note">' + escapeHtml(s.note) + "</div>" : "") +
       (more ? '<div class="sdc-chevron"></div>' : "")
     );
   }
 
   /**
    * The steps to a set cockpit, as HTML, see StepsShown: a row of rings,
-   * ticked where done, then what to do now, in full, and, once the
+   * ticked where done, then, unless the status line above says it, as told
+   * tells, what to do now, what comes of it, and, once the
    * avionics have power, how long it lasted, of the seconds it has to, as
    * a bar; where nothing tells of the power for long, that this aircraft
    * may not.
    * @param {StepsShown} s
+   * @param {boolean} [told]
    */
-  function stepsHtml(s) {
+  function stepsHtml(s, told = false) {
     const last = s.steps.length - 1;
     const line = (shown, done) =>
       '<div class="sdc-line' +
@@ -379,7 +363,7 @@
       '<div class="sdc-steps">' +
       row +
       "</div>" +
-      titleHtml(escapeHtml(s.title)) +
+      (told ? "" : titleHtml(escapeHtml(s.title))) +
       "<div>" +
       escapeHtml(s.text) +
       "</div>" +
@@ -600,13 +584,11 @@
   }
 
   /**
-   * The route's fuel, payload and takeoff mass, see takeoffMass, as HTML,
-   * the mass in red above its maximum, those it has, with its balance, null
-   * without: "" without any.
+   * The route's fuel, payload and takeoff weight, see takeoffMass, as HTML,
+   * the weight in red above its maximum, those it has: "" without any.
    * @param {RouteDetails | null} d
-   * @param {BalancePicture | null} [balance]
    */
-  function fuelHeadHtml(d, balance) {
+  function fuelHeadHtml(d) {
     const r = d && d.route;
     const loads = (r && r.loads) || [];
     if (!d || !r || loads.length === 0) {
@@ -640,14 +622,10 @@
         mass.maxKg > 0 && Math.round(mass.kg) > Math.round(mass.maxKg);
       const text = thousands(mass.kg) + " kg";
       figures.push({
-        label: "Takeoff mass",
+        label: "Takeoff weight",
         value: over ? '<span class="sdc-low">' + text + "</span>" : text,
         note: mass.maxKg > 0 ? "of " + thousands(mass.maxKg) + " kg" : "",
       });
-    }
-    if (balance && figures.length > 0) {
-      figures.push(balanceFigure(balance));
-      return figuresHtml(figures) + balanceLine(balance);
     }
     return figuresHtml(figures);
   }
@@ -667,7 +645,7 @@
       (m) => ({ label: m[1] + " course", value: m[2] }),
     ],
     [
-      /^Altimeter set to QNH ([\d.]+ \w+)/,
+      /^Altimeter (?:set to )?QNH ([\d.]+ \w+)/,
       (m) => ({ label: "QNH", value: m[1] }),
     ],
     [
@@ -701,6 +679,16 @@
   // The transponder's line where the code was dialled in as the set-up set
   // its own, see meanwhileLine: what became of it.
   const CODE_CHANGED = /^Transponder \d{4}: (changed to \d{4} meanwhile)/;
+
+  // The end of the line of a value the aircraft didn't take, without more to
+  // say of it: see SetupStep.notTaken.
+  const NOT_TAKEN = / not taken by this aircraft$/;
+
+  // Why a set-up doesn't set something where there is nothing to do about it:
+  // the aircraft, the route or its airport has none. It is below a tap: see
+  // setupCells.
+  const NONE_TO_SET =
+    /^(?:no (?:route|autopilot|COM\d|NAV\d|NAV radio|ADF|ATIS in .*|(?:\w+ )?VOR on .*|NDB on .*|altimeter in .*)|a first leg of no length)$/;
 
   /**
    * The value l, a line of a cockpit set-up, tells, see SETUP_VALUES, null
@@ -742,10 +730,44 @@
   }
 
   /**
+   * figures, those of a cockpit set-up, as the page has them: the courses with
+   * the heading where they are the same, and the radios in the order of their
+   * numbers, in the first one's place.
+   * @param {Figure[]} figures
+   * @returns {Figure[]}
+   */
+  function setupOrder(figures) {
+    const heading = figures.find((f) => f.label === "Heading");
+    const same = figures.filter(
+      (f) => heading && / course$/.test(f.label) && f.value === heading.value,
+    );
+    if (heading && same.length > 0) {
+      heading.label = "Heading, course";
+    }
+    const radio = (/** @type {Figure} */ f) =>
+      /^(COM|NAV)[12]( standby)?$/.test(f.label);
+    const radios = figures
+      .filter(radio)
+      .sort((a, b) => (a.label < b.label ? -1 : 1));
+    const from = figures.findIndex(radio);
+    const others = figures.filter((f) => !radio(f) && !same.includes(f));
+    if (from >= 0) {
+      others.splice(
+        figures.slice(0, from).filter((f) => !same.includes(f)).length,
+        0,
+        ...radios,
+      );
+    }
+    return others;
+  }
+
+  /**
    * lines, those of what a cockpit set-up did, see SetupTold, sorted for
-   * the page: figures, texts, the values it set, see SETUP_VALUES, the courses
-   * with the heading where they are the same; bad, the lines of what the
-   * aircraft didn't take; not, what wasn't set, each with why. What none
+   * the page: figures, texts, the values it set, see SETUP_VALUES and
+   * setupOrder; hand, alike, those the aircraft didn't take, to set by hand;
+   * bad, the lines of what else it didn't take, or not as it should; not, what
+   * wasn't set, each with why, but where that asks for nothing, see
+   * NONE_TO_SET. What none
    * of them has, is in the lines alone, which the page shows below a tap.
    * route is the one whose payload it put in, for its weight, null where
    * that isn't known. Of a set again, earlier has the lines of what was
@@ -753,11 +775,13 @@
    * @param {string[]} lines
    * @param {Pick<ServerRoute, "loads"> | null} [route]
    * @param {string[]} [earlier]
-   * @returns {{ figures: Figure[], bad: string[], not: string[] }}
+   * @returns {{ figures: Figure[], hand: Figure[], bad: string[], not: string[] }}
    */
   function setupCells(lines, route, earlier = []) {
     /** @type {Figure[]} */
     const figures = [];
+    /** @type {Figure[]} */
+    let hand = [];
     let bad = [];
     let not = [];
     // The one a line tells anew, or that it didn't set, is gone, and a
@@ -774,15 +798,25 @@
     for (const [n, l] of all.entries()) {
       // What wasn't taken or set before may be since.
       if (n === earlier.length) {
+        hand = [];
         bad = [];
         not = [];
       }
       if (warnsLine(l)) {
-        bad.push(l);
+        const missed =
+          NOT_TAKEN.test(l) && setupFigure(l.replace(NOT_TAKEN, ""));
+        if (missed) {
+          hand.push(missed);
+        } else {
+          bad.push(l);
+        }
         drop(l);
         continue;
       }
       const left = /^([^:]*) not (?:set|loaded): (.*)$/.exec(l);
+      if (left && NONE_TO_SET.test(left[2])) {
+        continue;
+      }
       if (left) {
         // Of several in one line, e.g. "Heading bug and ADF not set, fuel
         // and payload not loaded: no route", each says so.
@@ -840,32 +874,7 @@
         );
       }
     }
-    const heading = figures.find((f) => f.label === "Heading");
-    const same = figures.filter(
-      (f) => heading && / course$/.test(f.label) && f.value === heading.value,
-    );
-    if (heading && same.length > 0) {
-      heading.label = "Heading, course";
-    }
-    // The radios in the order of their numbers, in the first one's place.
-    const radio = (f) => /^(COM|NAV)[12]( standby)?$/.test(f.label);
-    const radios = figures
-      .filter(radio)
-      .sort((a, b) => (a.label < b.label ? -1 : 1));
-    const from = figures.findIndex(radio);
-    const others = figures.filter((f) => !radio(f) && !same.includes(f));
-    if (from >= 0) {
-      others.splice(
-        figures.slice(0, from).filter((f) => !same.includes(f)).length,
-        0,
-        ...radios,
-      );
-    }
-    return {
-      figures: others,
-      bad,
-      not,
-    };
+    return { figures: setupOrder(figures), hand: setupOrder(hand), bad, not };
   }
 
   /**

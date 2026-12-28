@@ -20,9 +20,9 @@ const AT_EDBB = /^ED(AA|CC)-EDBB ends here\. To fly it from here, reverse it /;
 /** Asserts that page says that the route ends here, amber or not. */
 function hint(page, text, amber) {
   for (const name of ["routeLine", "statusBar"]) {
-    assert.match(page.said(name), text);
-    assert.equal(page.amber(name) || page.banded(name), amber, name);
+    assert.match(page.tells(name), text);
   }
+  assert.equal(page.banded("statusBar"), amber);
 }
 
 /** Asserts that page says nothing of a route that ends where it stands. */
@@ -50,9 +50,9 @@ for (const [aircraft, avionics] of [
         skyDemon.save(route(EDBB, EDAA), { ago: 86400 });
         await pilot.prepare();
         // No fault: it may be the one flown the evening before.
-        assert.equal(page.said("routeLine"), HINT);
+        assert.equal(page.tells("routeLine"), HINT);
         assert.equal(page.said("statusBar"), HINT);
-        assert.ok(page.busy("routeLine") && !page.amber("routeLine"));
+        assert.ok(page.busy("statusBar") && !page.amber("routeLine"));
         assert.ok(!page.amber("statusBar"));
         assert.ok(page.shown("sendButtons"));
 
@@ -76,9 +76,9 @@ for (const [aircraft, avionics] of [
         }
         skyDemon.save(route(EDBB, EDAA));
         await pilot.stand(30);
-        assert.equal(page.said("routeLine"), HINT);
+        assert.equal(page.tells("routeLine"), HINT);
         assert.equal(page.said("statusBar"), HINT);
-        assert.ok(page.amber("routeLine") && page.banded("statusBar"));
+        assert.ok(page.banded("statusBar"));
         if (avionics) {
           assert.match(world.avionics.question(), /EDBB-EDAA/);
         } else {
@@ -108,7 +108,7 @@ for (const [aircraft, avionics] of [
         const page = efb.open();
         skyDemon.save(route(EDBB, EDAA), { ago: 86400 });
         await pilot.prepare();
-        assert.equal(page.said("routeLine"), HINT);
+        assert.equal(page.tells("routeLine"), HINT);
         if (avionics) {
           pilot.tapLoad();
         } else {
@@ -116,7 +116,7 @@ for (const [aircraft, avionics] of [
         }
         await pilot.stand(20);
         noHint(page);
-        assert.match(page.said("routeLine"), /EDBB-EDAA loaded$|^Handed to /);
+        assert.match(page.tells("routeLine"), /EDBB-EDAA loaded$|^Handed to /);
       }),
   );
 
@@ -130,7 +130,7 @@ for (const [aircraft, avionics] of [
         await pilot.prepare();
         await pilot.depart(EDCC);
         noHint(page);
-        assert.match(page.said("routeLine"), /^No route for this flight: /);
+        assert.match(page.tells("routeLine"), /^No route for this flight: /);
         await pilot.flyTo(along(EDAA, 0, 4));
         noHint(page);
       }),
@@ -148,13 +148,13 @@ for (const [aircraft, avionics] of [
         await pilot.arrive(EDBB);
         noHint(page);
         await pilot.shutDown();
-        assert.match(page.said("routeLine"), /^EDAA-EDBB flown\. /);
+        assert.match(page.tells("routeLine"), /^EDAA-EDBB flown\. /);
         noHint(page);
         await pilot.depart(along(EDBB, 90, 6));
         await pilot.flyTo(along(EDBB, 90, 6));
         await pilot.arrive(EDBB);
         await pilot.shutDown();
-        assert.match(page.said("routeLine"), /^No route for this flight: /);
+        assert.match(page.tells("routeLine"), /^No route for this flight: /);
         noHint(page);
       }),
   );
@@ -181,8 +181,8 @@ for (const [aircraft, avionics] of [
           efb.notifications.told(/^New SkyDemon route EDBB-EDAA: /);
         }
         assert.match(
-          page.said("routeLine"),
-          avionics ? /^EDBB-EDAA not loaded: / : /^Not sent: a new route/,
+          page.tells("routeLine"),
+          avionics ? /^EDBB-EDAA not loaded: / : /^New route: /,
         );
       }),
   );
@@ -225,7 +225,7 @@ for (const [aircraft, avionics] of [
         }
         await pilot.arrive(EDBB);
         await pilot.shutDown();
-        assert.match(page.said("routeLine"), /^Direct flown\. For the next /);
+        assert.match(page.tells("routeLine"), /^Direct flown\. For the next /);
       }),
   );
 
@@ -252,7 +252,7 @@ for (const [aircraft, avionics] of [
             await pilot.world.run(0.1);
             noHint(page);
           }
-          assert.match(page.said("routeLine"), /^EDAA-EDBB flown\. /);
+          assert.match(page.tells("routeLine"), /^EDAA-EDBB flown\. /);
         });
       }
     },
@@ -276,7 +276,7 @@ for (const [aircraft, avionics] of [
           pilot.startEngine();
           await pilot.arrive(EDBB);
           await pilot.shutDown();
-          assert.match(page.said("routeLine"), /^EDAA-EDBB flown\. /);
+          assert.match(page.tells("routeLine"), /^EDAA-EDBB flown\. /);
         },
       ),
   );
@@ -302,7 +302,7 @@ for (const [aircraft, avionics] of [
           await pilot.flyTo(along(EDBB, 45, 4));
           await pilot.arrive(EDBB);
           await pilot.shutDown();
-          assert.match(page.said("routeLine"), /^EDAA-EDBB flown\. /);
+          assert.match(page.tells("routeLine"), /^EDAA-EDBB flown\. /);
           noHint(page);
         },
       ),
@@ -328,17 +328,17 @@ for (const [aircraft, avionics] of [
         await pilot.prepare();
         await pilot.depart(EDCC);
         await join(EDCC, EDBB);
-        assert.match(page.said("routeLine"), /^EDCC-EDBB flown\. /);
+        assert.match(page.tells("routeLine"), /^EDCC-EDBB flown\. /);
         // On by a route loaded, then on without one, but that joined.
         skyDemon.save(route(EDBB, EDAA));
         await pilot.stand(30);
         await pilot.depart(EDAA);
         await pilot.arrive(EDAA);
         await pilot.shutDown();
-        assert.match(page.said("routeLine"), /^EDBB-EDAA flown\. /);
+        assert.match(page.tells("routeLine"), /^EDBB-EDAA flown\. /);
         await pilot.depart(EDCC);
         await join(EDCC, EDBB);
-        assert.match(page.said("routeLine"), /^EDCC-EDBB flown\. /);
+        assert.match(page.tells("routeLine"), /^EDCC-EDBB flown\. /);
       }),
   );
 
@@ -353,7 +353,7 @@ for (const [aircraft, avionics] of [
         await pilot.depart(EDBB);
         await pilot.arrive(EDBB);
         await pilot.shutDown();
-        assert.match(page.said("routeLine"), /^EDAA-EDBB flown\. /);
+        assert.match(page.tells("routeLine"), /^EDAA-EDBB flown\. /);
         if (!avionics) {
           efb.log.expectError(AT_EDBB);
         }
@@ -452,7 +452,7 @@ for (const [aircraft, avionics] of [
         noHint(page);
         skyDemon.save(route(EDBB, EDAA), { ago: 86400 });
         await pilot.stand(30);
-        assert.equal(page.said("routeLine"), HINT);
+        assert.equal(page.tells("routeLine"), HINT);
         assert.ok(!page.amber("routeLine") && !page.banded("statusBar"));
       }),
   );
@@ -503,7 +503,7 @@ test("with a G1000, moved by MSFS to the end of the route loaded, not flown: the
     const page = efb.open();
     skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
     await pilot.prepare();
-    assert.match(page.said("routeLine"), /EDAA-EDBB loaded$/);
+    assert.match(page.tells("routeLine"), /EDAA-EDBB loaded$/);
     msfs.move(EDBB);
     await pilot.stand(30);
     hint(page, AT_EDBB, false);

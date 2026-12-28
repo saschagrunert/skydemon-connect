@@ -425,8 +425,18 @@ test("view: Create SkyDemon aircraft on the Cockpit page, after a hint, showing 
   const button = view.refs.create.instance;
   assert.equal(button.children[0], "Create");
   assert.equal(button.props.class, "sdc-button");
-  // In a card of its own, beside its head and a short hint.
-  const tools = view.refs.createCard.instance.children;
+  // Below a tap on the page's last line, beside its name and a short hint.
+  const fold = view.refs.toolsFold.instance;
+  const more = view.refs.toolsMore.instance;
+  assert.equal(
+    view.refs.toolsLine.instance.innerHTML,
+    '<span class="sdc-dim">Set-up switches, create aircraft</span>',
+  );
+  assert.equal(more.style.display, "none");
+  fold.listeners.click();
+  assert.equal(more.style.display, "");
+  assert.ok(more.children.includes(view.refs.createPart.instance));
+  const tools = view.refs.createPart.instance.children;
   assert.equal(tools[0].props.class, "sdc-split");
   const [text, aside] = tools[0].children;
   assert.deepEqual(aside.children, [button]);

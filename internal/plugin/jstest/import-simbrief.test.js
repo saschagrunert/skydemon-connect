@@ -303,7 +303,7 @@ test("pollNow: polls at once between polls, right after the one running during o
   answer(3000);
 });
 
-test("view: Import latest SimBrief plan in a card of its own on the Plan page, saying what happened, else a hint", () => {
+test("view: Import latest SimBrief plan in a card of its own on the Plan page, saying what happened", () => {
   const scope = app({});
   const sender = new scope.Sender({}, null);
   let tapped = 0;
@@ -315,21 +315,16 @@ test("view: Import latest SimBrief plan in a card of its own on the Plan page, s
   const button = view.refs.import.instance;
   assert.equal(button.children[0], "Import latest SimBrief plan");
   assert.equal(button.props.class, "sdc-button");
-  // Below its heading; shown with no route too.
+  // Shown with no route too.
   const card = view.refs.importCard.instance;
   assert.equal(card.props.class, "sdc-card");
-  assert.deepEqual(card.children[0].children, ["Another plan"]);
-  assert.equal(card.children[1].props.class, "sdc-buttons");
-  assert.deepEqual(card.children[1].children, [button]);
+  assert.equal(card.children[0].props.class, "sdc-buttons");
+  assert.deepEqual(card.children[0].children, [button]);
   assert.equal(card.style.display, "");
-  // Below it, a hint, until it says what happened, escaped.
+  // Below it, once it says it, what happened, escaped.
   const line = view.refs.importLine.instance;
-  assert.equal(card.children[2], line);
-  assert.equal(
-    line.innerHTML,
-    '<span class="sdc-hint">Uses the SimBrief user set in the tray&#39;s' +
-      " Settings</span>",
-  );
+  assert.ok(card.children[1] === line);
+  assert.equal(line.style.display, "none");
   sender.importStatus.set("Saved <EDDK-EDLN>");
   assert.equal(line.innerHTML, sdcItem("", "Saved &lt;EDDK-EDLN&gt;"));
 
@@ -388,7 +383,7 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
   assert.deepEqual(buttons.children, [replace, keep]);
   // Below the import's line.
   const card = view.refs.importCard.instance;
-  assert.equal(card.children[3], buttons);
+  assert.ok(card.children[2] === buttons);
 
   await s.importSimBrief();
   assert.equal(s.importStatus.get(), QUESTION);

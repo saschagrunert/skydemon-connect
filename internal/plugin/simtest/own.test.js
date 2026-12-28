@@ -62,7 +62,7 @@ for (const avionics of ["G1000", null]) {
         skyDemon.save(route(EDAA, EDCC, { levelFt: 5000 }));
         await holds(pilot, cockpit, 90, own);
         assert.equal(cockpit.read(COURSE), 348);
-        assert.match(page.said("setupHead"), /Cockpit set again/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set again/);
         // Also one for IFR, whose code ATC assigns, and back.
         skyDemon.save(route(EDAA, EDBB, { levelFt: 6000, vfr: false }));
         await holds(pilot, cockpit, 90, own);
@@ -176,8 +176,8 @@ for (const avionics of ["G1000", null]) {
         await pilot.stand(20);
         assert.equal(cockpit.read(CODE), 2200);
         assert.equal(cockpit.read(STBY), 118.3);
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
-        assert.match(page.said("setupNot"), /NAV, ADF and transponder/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
+        assert.match(page.said("setupLines"), /NAV, ADF and transponder/);
         page.tapIn("log", "data-point", "0");
         page.tapIn("log", "data-tune", "com 122.500");
         pilot.set({ [CODE]: 4512 });
@@ -208,7 +208,7 @@ for (const avionics of ["G1000", null]) {
           pilot.set({ [CODE]: code });
           skyDemon.save(route(EDAA, EDBB));
           await pilot.stand(40);
-          assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ/);
+          assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ/);
           assert.equal(cockpit.read(COURSE), 78);
           await holds(pilot, cockpit, 60, { [STBY]: 122.5, [CODE]: want });
         }),

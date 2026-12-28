@@ -731,17 +731,20 @@
   const PLAN_HOLD_MS = 60000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
+  // Why nothing loads the fuel and payload, and of the set-up itself.
+  const SET_UP_OFF_TEXT = "Cockpit set-up is off";
   // What the page says while the newest route is being sent, from its
   // lookup, which may take a minute or more, until the avionics took it.
   const SENDING_TEXT = "Sending to the avionics…";
   // What the page says of a route not sent, where nothing else is said.
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
-  // What the page says of a route saved during the flight, offered.
-  const OFFERED_TEXT =
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
-  // Of the one the pilot picked of its file, see FileOpener.use.
-  const PICKED_TEXT =
-    "Not sent: the route you picked. Tap Send to avionics to replace the flight plan";
+  // What the page says of a route saved during the flight, offered, and of the
+  // one the pilot picked of its file, see FileOpener.use, before what the
+  // avionics have instead: another route the app sent, or none of its.
+  const OFFERED_TEXT = "New route";
+  const PICKED_TEXT = "Route picked";
+  const HAVE_OLD_TEXT = ": the avionics still have the old one";
+  const HAVE_NONE_TEXT = ": not in the avionics yet";
   // Of either in flight, where it is the next route, see nextRoute.
   const NEXT_ROUTE_TEXT =
     "Next route ready: it is sent once you shut down at its start. To fly it now, tap Send to avionics";
@@ -15123,7 +15126,7 @@
     const maxDiffers = maxKg > 0 && max > 0 && differ(maxKg, max);
     if (maxDiffers) {
       out.push(
-        "SkyDemon's maximum mass " +
+        "SkyDemon's maximum weight " +
           kgText(maxKg) +
           ", the sim's " +
           kgText(max),
@@ -15139,7 +15142,7 @@
       out.push(
         "SkyDemon's envelope up to " +
           kgText(envelopeKg) +
-          ", the sim's maximum mass " +
+          ", the sim's maximum weight " +
           kgText(max),
       );
     }
@@ -15235,12 +15238,7 @@
         differ(low, held) &&
         differ(planned, held)
       ) {
-        out.push(
-          "the aircraft holds " +
-            text(held) +
-            " of fuel, SkyDemon plans " +
-            text(planned),
-        );
+        out.push("Fuel " + text(held) + ", planned " + text(planned));
       }
     }
     if (plan.stations.length > 0) {
@@ -15258,7 +15256,10 @@
       }
       if (differ(planned, held)) {
         out.push(
-          "payload " + kgText(held) + ", SkyDemon plans " + kgText(planned),
+          (out.length > 0 ? "payload " : "Payload ") +
+            kgText(held) +
+            ", planned " +
+            kgText(planned),
         );
       }
     }
@@ -15271,7 +15272,9 @@
    * @param {string} text
    */
   function taxiKinds(text) {
-    return [" of fuel", "payload ", "balance "].filter((k) => text.includes(k));
+    return ["fuel ", "payload ", "balance "].filter((k) =>
+      text.toLowerCase().includes(k),
+    );
   }
 
   /**
@@ -26194,8 +26197,8 @@
     if (free) {
       return {
         short: "Turn on the avionics or start the engine",
-        title: "Turn on the avionics",
-        text: "Now or after the engine start: the cockpit is set by itself once they have power",
+        title: "Turn on the avionics or start the engine",
+        text: "The cockpit is set by itself once the avionics have power",
       };
     }
     if (label === "Avionics") {
@@ -26220,12 +26223,9 @@
       short: "Avionics are starting",
       title: "Avionics are starting",
       text:
-        (loads
-          ? "The fuel and payload are loaded in "
-          : "The cockpit is set in ") +
+        (loads ? "Fuel and payload loaded in " : "Cockpit set in ") +
         left +
-        (left === 1 ? " second" : " seconds") +
-        ", once their power has lasted",
+        (left === 1 ? " second" : " seconds"),
     };
   }
 
@@ -28289,7 +28289,7 @@
         return "";
       }
       if (!this.setupSwitch.on.get()) {
-        return "Cockpit set-up is off";
+        return SET_UP_OFF_TEXT;
       }
       // About to set up anew, with a tap, or to load them in the
       // turnaround: not by what the set-up before said of them.
@@ -28801,7 +28801,7 @@
               this.setsUpThere(route) !== "")))
       ) {
         return (
-          "The cockpit set-up loads them at the route's start (" +
+          "Will be loaded at the route's start (" +
           nmText(distanceFromStart(route)) +
           " NM away)"
         );
@@ -29872,7 +29872,7 @@
         this.waiting = { start: false, notify: true };
         this.say(
           this.savedSinceLift(route)
-            ? OFFERED_TEXT
+            ? OFFERED_TEXT + this.haveText()
             : "Not sent yet: " +
                 this.nameOf(route) +
                 " starts near where the aircraft took off. Tap Send to avionics to load it",
@@ -30437,9 +30437,12 @@
         flown &&
         nextRoute(flown.route, route, this.tracker.blocks.takeoffs)
         ? NEXT_ROUTE_TEXT
-        : route.picked
-          ? PICKED_TEXT
-          : OFFERED_TEXT;
+        : (route.picked ? PICKED_TEXT : OFFERED_TEXT) + this.haveText();
+    }
+
+    /** What the avionics have instead of a route offered, see offerText. */
+    haveText() {
+      return this.sentId === null ? HAVE_NONE_TEXT : HAVE_OLD_TEXT;
     }
 
     /**
@@ -31866,7 +31869,10 @@
       const told = this.begins.told.filter((k) => kinds.includes(k));
       this.begins.told = warn ? kinds : told;
       if (warn && told.length < kinds.length) {
-        this.notify(text, "warning");
+        this.notify(
+          "Before takeoff: " + text[0].toLowerCase() + text.slice(1),
+          "warning",
+        );
       }
     }
 
@@ -31967,9 +31973,7 @@
     taxiText(d) {
       try {
         const found = taxiCheck(d.route, d.plan);
-        return found.length === 0
-          ? this.balanceWarned(d)
-          : "Before takeoff: " + found.join("; ");
+        return found.length === 0 ? this.balanceWarned(d) : found.join("; ");
       } catch (e) {
         console.error(
           "[SkyDemonConnect] fuel and payload not checked: " + errorText(e),
@@ -33086,7 +33090,7 @@
   /**
    * The fuel and payload without SkyDemon's plan, of own, see OwnLoads, as
    * values below their names, see figuresHtml: "Fuel on board", 40.0 gal,
-   * and "Mass now", 1,121 kg, of 1,200 kg, in red above that: "" without
+   * and "Weight now", 1,121 kg, of 1,200 kg, in red above that: "" without
    * either.
    * @param {OwnLoads | null} own
    */
@@ -33107,7 +33111,7 @@
       const text = thousands(m.kg) + " kg";
       const above = m.maxKg > 0 && m.kg > m.maxKg;
       figures.push({
-        label: "Mass now",
+        label: "Weight now",
         value: above ? '<span class="sdc-low">' + text + "</span>" : text,
         note: m.maxKg > 0 ? "of " + thousands(m.maxKg) + " kg" : "",
       });
@@ -37089,41 +37093,11 @@
    */
   function balanceWarning(answer) {
     const warn = answer && answer.balance && answer.balance.warn;
-    return warn ? "Before takeoff: " + warn : "";
+    return warn ? warn[0].toUpperCase() + warn.slice(1) : "";
   }
 
   // How the words of a balance look, by its tone.
   const BALANCE_TONES = { ok: "", warn: "sdc-warn", bad: "sdc-low" };
-
-  /**
-   * The balance among the figures of the fuel and payload, see fuelHeadHtml,
-   * where there is room for a fourth: its margin is below it.
-   * @param {BalancePicture} b
-   * @returns {Figure}
-   */
-  function balanceFigure(b) {
-    const tone = b.state === "later" ? "" : BALANCE_TONES[b.tone];
-    const [value, note] = b.brief.map(escapeHtml);
-    return {
-      label: "Balance",
-      value: tone ? '<span class="' + tone + '">' + value + "</span>" : value,
-      note,
-      cls: "sdc-roomy",
-    };
-  }
-
-  /**
-   * The balance where there is no room for its figure, see balanceFigure,
-   * where it is outside, as HTML, else "".
-   * @param {BalancePicture} b
-   */
-  function balanceLine(b) {
-    return b.state === "outside"
-      ? '<div class="sdc-low sdc-tightly">Balance ' +
-          escapeHtml(b.says) +
-          "</div>"
-      : "";
-  }
 
   /**
    * The balance in words, as HTML: when or where, and what is so there.
@@ -37567,13 +37541,14 @@
 .skydemon-connect .sdc-tab.sdc-on { background: #0078c0; color: white; }
 .skydemon-connect .sdc-status { display: flex; align-items: center; min-height: 2.1em; box-sizing: border-box; margin: 10px 0 14px; padding: 8px 14px; border-radius: 10px; }
 .skydemon-connect .sdc-status.sdc-bad { background: #4a3c1c; }
-.skydemon-connect .sdc-note { flex: none; margin-left: 16px; color: #a0a8b8; font-size: 0.7857em; }
-.skydemon-connect .sdc-col > *, .skydemon-connect .sdc-steps-card { margin-bottom: 20px; }
+.skydemon-connect .sdc-status.sdc-todo { background: #1f4159; font-weight: bold; }
+.skydemon-connect .sdc-col > * { margin-bottom: 20px; }
 .skydemon-connect .sdc-wide .sdc-cols { display: flex; align-items: flex-start; }
-.skydemon-connect .sdc-wide .sdc-col { flex: 1; min-width: 17.5em; }
-.skydemon-connect .sdc-wide .sdc-col:first-child { margin-right: 24px; }
+.skydemon-connect .sdc-wide .sdc-cols > .sdc-col { flex: 1; min-width: 17.5em; }
+.skydemon-connect .sdc-wide .sdc-cols > .sdc-col:first-child { margin-right: 24px; }
 .skydemon-connect .sdc-end { height: 92px; }
 .skydemon-connect .sdc-head { font-weight: bold; }
+.skydemon-connect .sdc-asks .sdc-head { display: none; }
 .skydemon-connect .sdc-title { font-size: 1.2857em; line-height: 1.2em; font-weight: bold; }
 .skydemon-connect .sdc-big { font-size: 1.7143em; line-height: 1.15em; font-weight: bold; }
 .skydemon-connect .sdc-label { color: #a0a8b8; font-size: 0.7143em; }
@@ -37600,6 +37575,8 @@
 .skydemon-connect .sdc-pairs > .sdc-two { flex: 1 1 13em; margin-bottom: 0; }
 .skydemon-connect .sdc-pairs + .sdc-warn { padding-top: 8px; }
 .skydemon-connect .sdc-three .sdc-figure { width: 33.33%; box-sizing: border-box; margin-right: 0; padding-right: 12px; }
+.skydemon-connect .sdc-three .sdc-label { white-space: nowrap; }
+.skydemon-connect .sdc-wide .sdc-one .sdc-three .sdc-figure { width: 16.66%; }
 .skydemon-connect .sdc-two .sdc-figure { width: 50%; box-sizing: border-box; margin-right: 0; padding-right: 8px; }
 .skydemon-connect .sdc-two .sdc-value, .skydemon-connect .sdc-wind { white-space: nowrap; }
 .skydemon-connect .sdc-two .sdc-value + .sdc-label { color: #c3c9d4; font-size: 0.8571em; }
@@ -37673,6 +37650,7 @@
 .skydemon-connect .sdc-list > .sdc-pick .sdc-button { padding-right: 14px; padding-left: 14px; }
 .skydemon-connect .sdc-book { margin-top: 12px; }
 .skydemon-connect .sdc-coming .sdc-value { color: #a0a8b8; }
+.skydemon-connect .sdc-hand .sdc-value { color: #ffc040; }
 .skydemon-connect .sdc-dots { overflow: hidden; }
 .skydemon-connect .sdc-dots > div { margin-left: -1em; }
 .skydemon-connect .sdc-part { display: inline-block; max-width: 100%; box-sizing: border-box; padding-left: 1em; vertical-align: top; word-wrap: break-word; }
@@ -37682,6 +37660,7 @@
 .skydemon-connect .sdc-card > .sdc-head, .skydemon-connect .sdc-blocks > .sdc-head { margin-bottom: 8px; }
 .skydemon-connect .sdc-card > .sdc-side { margin-bottom: 14px; padding-bottom: 0; }
 .skydemon-connect .sdc-card > .sdc-figures, .skydemon-connect .sdc-blocks > .sdc-figures, .skydemon-connect .sdc-card > .sdc-blocks, .skydemon-connect .sdc-blocks > .sdc-lines { margin-bottom: 0; }
+.skydemon-connect .sdc-blocks > .sdc-hand { margin-bottom: 16px; border-bottom: 1px solid #4a505c; }
 .skydemon-connect .sdc-plain { padding: 0 24px; }
 .skydemon-connect .sdc-fold { display: flex; align-items: flex-start; padding: 13px 0; }
 .skydemon-connect .sdc-card > .sdc-fold { margin: -13px 0 3px; }
@@ -37707,6 +37686,8 @@
 .skydemon-connect .sdc-step.sdc-now .sdc-ring { border-color: #3aa0e0; background: #1f4159; }
 .skydemon-connect .sdc-tick { width: 10px; height: 20px; margin: 7px 0 0 15px; border: solid #10301c; border-width: 0 5px 5px 0; transform: rotate(45deg); }
 .skydemon-connect .sdc-step .sdc-label { margin-top: 10px; font-size: 0.7857em; }
+.skydemon-connect .sdc-narrow .sdc-steps { margin-right: -12px; margin-left: -12px; }
+.skydemon-connect .sdc-narrow .sdc-step .sdc-label { font-size: 0.7143em; }
 .skydemon-connect .sdc-step.sdc-done .sdc-label { color: #c3c9d4; }
 .skydemon-connect .sdc-step.sdc-now .sdc-label { color: white; font-weight: bold; }
 .skydemon-connect .sdc-seconds { display: flex; }
@@ -37741,6 +37722,7 @@
 .skydemon-connect .sdc-alternate { color: #a0a8b8; font-size: 0.8571em; }
 .skydemon-connect .sdc-loaded { margin: 2px 0 8px 1em; }
 .skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }
+.skydemon-connect .sdc-blocks.sdc-rule { padding-top: 14px; }
 .skydemon-connect table { border-collapse: collapse; }
 .skydemon-connect td { padding: 4px 24px 4px 0; }
 .skydemon-connect .sdc-table { width: 100%; }
@@ -37831,10 +37813,8 @@
 .skydemon-connect .sdc-wide .sdc-legs .sdc-total td { padding-top: 0; border-top: 0; }
 .skydemon-connect .sdc-wide .sdc-total td::before { content: ""; display: block; margin-bottom: 10px; border-top: 1px solid #4a505c; }
 .skydemon-connect .sdc-low { color: #ff6060; }
-.skydemon-connect .sdc-fold + .sdc-list { font-size: 0.8571em; }
+.skydemon-connect .sdc-fold + .sdc-list, .skydemon-connect .sdc-fold + .sdc-blocks > .sdc-list { font-size: 0.8571em; }
 .skydemon-connect .sdc-loads td { padding-right: 12px; vertical-align: top; }
-.skydemon-connect .sdc-tightly, .skydemon-connect .sdc-narrow .sdc-roomy, .skydemon-connect .sdc-wide .sdc-roomy { display: none; }
-.skydemon-connect .sdc-narrow .sdc-tightly { display: block; padding-top: 10px; }
 .skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum { display: block; }
 .skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-dim, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-dim { font-size: 0.8571em; }
 .skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-rest, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-rest { margin-left: 0; }
@@ -38050,8 +38030,8 @@
   /**
    * What the status line says on every page: the most urgent of what the
    * app has to say, else what happened to the route and the cockpit:
-   * mark, its dot's, see markedHtml, text, and note, at its end, which
-   * step, "" for none; quiet, that its amber dot is enough, without the
+   * mark, its dot's, see markedHtml, and text; step, that it is the step to
+   * do now; quiet, that its amber dot is enough, without the
    * line in amber: what the aircraft didn't take, from the takeoff on,
    * when the pilot has set it by hand; undefined of all else, see
    * SkyDemonConnectView.warnsUntil. next, whether the page says what to
@@ -38063,47 +38043,47 @@
    * the set-up did or does, see SkyDemonConnectView.setupShown, and of what
    * it is, see Sender.setupOf.
    * @param {{ status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
-   * @returns {{ mark: string, text: string, note: string, quiet?: boolean }}
+   * @returns {{ mark: string, text: string, step?: boolean, quiet?: boolean }}
    */
   function statusOf(s) {
     const { status, setup, steps } = s;
     if (s.failing) {
-      return { mark: "warn", text: status, note: "" };
+      return { mark: "warn", text: status };
     }
     // Before takeoff the fuel and payload that differ.
     if (s.taxi) {
-      return { mark: "warn", text: s.taxi, note: "" };
+      return { mark: "warn", text: s.taxi };
     }
     // A tap on Set up the cockpit now, handed to the route plugin.
     if (s.page.asks) {
-      return { mark: "busy", text: s.page.asks, note: "" };
+      return { mark: "busy", text: s.page.asks };
     }
     // The step, as the Cockpit page has it, e.g. for the airport alone
     // while the route starts elsewhere: how to have that loaded all the
     // same, or the avionics' question, its Route card says.
     if (steps && !steps.away) {
-      return stepOf(steps, steps.short);
+      return { mark: "busy", text: steps.short, step: true };
     }
     // Not over a route to send or load, whose button isn't on the page
     // Flight, shown while taxiing; over one that is none for this flight,
     // as the page said at the stand.
     const { send, asked, loading } = s.page;
     if (s.skyDemon && !asked && !loading && !(send && s.counts)) {
-      return { mark: "warn", text: s.skyDemon, note: "" };
+      return { mark: "warn", text: s.skyDemon };
     }
     // A route to send or load, or a tap that asked for it, or the
     // avionics' question.
     if (s.page.send || s.page.asked || s.page.loading) {
       const { mark, text } = routeSaid(s.page, status);
-      return { mark, text, note: "" };
+      return { mark, text };
     }
     // What a tap on Set up the cockpit now does, else nothing: not over what
     // the next route's card says, that it sets up once parked.
     if (s.page.setUp && setup.waiting && setup.summary && !s.next) {
-      return { mark: "busy", text: setup.summary, note: "" };
+      return { mark: "busy", text: setup.summary };
     }
     if (steps) {
-      return stepOf(steps, status || steps.short);
+      return { mark: "busy", text: status || steps.short };
     }
     // What the set-up said of them, which it won't do again by itself, see
     // Sender.loadsMissed: what the aircraft holds is by the button.
@@ -38112,7 +38092,6 @@
       return {
         mark: "warn",
         text: partly ? PARTLY_LOADED : s.page.load,
-        note: "",
       };
     }
     const mark = sentMark(s.sent, status);
@@ -38125,7 +38104,6 @@
           text: setup.arrival
             ? setup.summary
             : "This aircraft didn't take all of the cockpit set-up",
-          note: "",
           quiet: s.page.flown,
         };
       }
@@ -38144,30 +38122,15 @@
             ? {
                 mark: "",
                 text: "Cockpit set" + time + ", avionics off",
-                note: "",
               }
-            : { mark, text: "Route loaded, cockpit set" + time, note: "" };
+            : { mark, text: "Route loaded, cockpit set" + time };
         }
         if (!status) {
-          return { mark: "", text: "Cockpit set", note: "" };
+          return { mark: "", text: "Cockpit set" };
         }
       }
     }
-    return { mark, text: status, note: "" };
-  }
-
-  /**
-   * What the status line says while the page has steps, see statusOf:
-   * text, and which step it is.
-   * @param {StepsShown} steps
-   * @param {string} text
-   */
-  function stepOf(steps, text) {
-    return {
-      mark: "busy",
-      text,
-      note: "Step " + (steps.at + 1) + " of " + steps.steps.length,
-    };
+    return { mark, text: status };
   }
 
   /**
@@ -38181,20 +38144,21 @@
       '<div class="sdc-grow">' +
       markedHtml(s.mark, s.text) +
       "</div>" +
-      (s.note ? '<div class="sdc-note">' + escapeHtml(s.note) + "</div>" : "") +
       (more ? '<div class="sdc-chevron"></div>' : "")
     );
   }
 
   /**
    * The steps to a set cockpit, as HTML, see StepsShown: a row of rings,
-   * ticked where done, then what to do now, in full, and, once the
+   * ticked where done, then, unless the status line above says it, as told
+   * tells, what to do now, what comes of it, and, once the
    * avionics have power, how long it lasted, of the seconds it has to, as
    * a bar; where nothing tells of the power for long, that this aircraft
    * may not.
    * @param {StepsShown} s
+   * @param {boolean} [told]
    */
-  function stepsHtml(s) {
+  function stepsHtml(s, told = false) {
     const last = s.steps.length - 1;
     const line = (shown, done) =>
       '<div class="sdc-line' +
@@ -38234,7 +38198,7 @@
       '<div class="sdc-steps">' +
       row +
       "</div>" +
-      titleHtml(escapeHtml(s.title)) +
+      (told ? "" : titleHtml(escapeHtml(s.title))) +
       "<div>" +
       escapeHtml(s.text) +
       "</div>" +
@@ -38455,13 +38419,11 @@
   }
 
   /**
-   * The route's fuel, payload and takeoff mass, see takeoffMass, as HTML,
-   * the mass in red above its maximum, those it has, with its balance, null
-   * without: "" without any.
+   * The route's fuel, payload and takeoff weight, see takeoffMass, as HTML,
+   * the weight in red above its maximum, those it has: "" without any.
    * @param {RouteDetails | null} d
-   * @param {BalancePicture | null} [balance]
    */
-  function fuelHeadHtml(d, balance) {
+  function fuelHeadHtml(d) {
     const r = d && d.route;
     const loads = (r && r.loads) || [];
     if (!d || !r || loads.length === 0) {
@@ -38495,14 +38457,10 @@
         mass.maxKg > 0 && Math.round(mass.kg) > Math.round(mass.maxKg);
       const text = thousands(mass.kg) + " kg";
       figures.push({
-        label: "Takeoff mass",
+        label: "Takeoff weight",
         value: over ? '<span class="sdc-low">' + text + "</span>" : text,
         note: mass.maxKg > 0 ? "of " + thousands(mass.maxKg) + " kg" : "",
       });
-    }
-    if (balance && figures.length > 0) {
-      figures.push(balanceFigure(balance));
-      return figuresHtml(figures) + balanceLine(balance);
     }
     return figuresHtml(figures);
   }
@@ -38522,7 +38480,7 @@
       (m) => ({ label: m[1] + " course", value: m[2] }),
     ],
     [
-      /^Altimeter set to QNH ([\d.]+ \w+)/,
+      /^Altimeter (?:set to )?QNH ([\d.]+ \w+)/,
       (m) => ({ label: "QNH", value: m[1] }),
     ],
     [
@@ -38556,6 +38514,16 @@
   // The transponder's line where the code was dialled in as the set-up set
   // its own, see meanwhileLine: what became of it.
   const CODE_CHANGED = /^Transponder \d{4}: (changed to \d{4} meanwhile)/;
+
+  // The end of the line of a value the aircraft didn't take, without more to
+  // say of it: see SetupStep.notTaken.
+  const NOT_TAKEN = / not taken by this aircraft$/;
+
+  // Why a set-up doesn't set something where there is nothing to do about it:
+  // the aircraft, the route or its airport has none. It is below a tap: see
+  // setupCells.
+  const NONE_TO_SET =
+    /^(?:no (?:route|autopilot|COM\d|NAV\d|NAV radio|ADF|ATIS in .*|(?:\w+ )?VOR on .*|NDB on .*|altimeter in .*)|a first leg of no length)$/;
 
   /**
    * The value l, a line of a cockpit set-up, tells, see SETUP_VALUES, null
@@ -38597,10 +38565,44 @@
   }
 
   /**
+   * figures, those of a cockpit set-up, as the page has them: the courses with
+   * the heading where they are the same, and the radios in the order of their
+   * numbers, in the first one's place.
+   * @param {Figure[]} figures
+   * @returns {Figure[]}
+   */
+  function setupOrder(figures) {
+    const heading = figures.find((f) => f.label === "Heading");
+    const same = figures.filter(
+      (f) => heading && / course$/.test(f.label) && f.value === heading.value,
+    );
+    if (heading && same.length > 0) {
+      heading.label = "Heading, course";
+    }
+    const radio = (/** @type {Figure} */ f) =>
+      /^(COM|NAV)[12]( standby)?$/.test(f.label);
+    const radios = figures
+      .filter(radio)
+      .sort((a, b) => (a.label < b.label ? -1 : 1));
+    const from = figures.findIndex(radio);
+    const others = figures.filter((f) => !radio(f) && !same.includes(f));
+    if (from >= 0) {
+      others.splice(
+        figures.slice(0, from).filter((f) => !same.includes(f)).length,
+        0,
+        ...radios,
+      );
+    }
+    return others;
+  }
+
+  /**
    * lines, those of what a cockpit set-up did, see SetupTold, sorted for
-   * the page: figures, texts, the values it set, see SETUP_VALUES, the courses
-   * with the heading where they are the same; bad, the lines of what the
-   * aircraft didn't take; not, what wasn't set, each with why. What none
+   * the page: figures, texts, the values it set, see SETUP_VALUES and
+   * setupOrder; hand, alike, those the aircraft didn't take, to set by hand;
+   * bad, the lines of what else it didn't take, or not as it should; not, what
+   * wasn't set, each with why, but where that asks for nothing, see
+   * NONE_TO_SET. What none
    * of them has, is in the lines alone, which the page shows below a tap.
    * route is the one whose payload it put in, for its weight, null where
    * that isn't known. Of a set again, earlier has the lines of what was
@@ -38608,11 +38610,13 @@
    * @param {string[]} lines
    * @param {Pick<ServerRoute, "loads"> | null} [route]
    * @param {string[]} [earlier]
-   * @returns {{ figures: Figure[], bad: string[], not: string[] }}
+   * @returns {{ figures: Figure[], hand: Figure[], bad: string[], not: string[] }}
    */
   function setupCells(lines, route, earlier = []) {
     /** @type {Figure[]} */
     const figures = [];
+    /** @type {Figure[]} */
+    let hand = [];
     let bad = [];
     let not = [];
     // The one a line tells anew, or that it didn't set, is gone, and a
@@ -38629,15 +38633,25 @@
     for (const [n, l] of all.entries()) {
       // What wasn't taken or set before may be since.
       if (n === earlier.length) {
+        hand = [];
         bad = [];
         not = [];
       }
       if (warnsLine(l)) {
-        bad.push(l);
+        const missed =
+          NOT_TAKEN.test(l) && setupFigure(l.replace(NOT_TAKEN, ""));
+        if (missed) {
+          hand.push(missed);
+        } else {
+          bad.push(l);
+        }
         drop(l);
         continue;
       }
       const left = /^([^:]*) not (?:set|loaded): (.*)$/.exec(l);
+      if (left && NONE_TO_SET.test(left[2])) {
+        continue;
+      }
       if (left) {
         // Of several in one line, e.g. "Heading bug and ADF not set, fuel
         // and payload not loaded: no route", each says so.
@@ -38695,32 +38709,7 @@
         );
       }
     }
-    const heading = figures.find((f) => f.label === "Heading");
-    const same = figures.filter(
-      (f) => heading && / course$/.test(f.label) && f.value === heading.value,
-    );
-    if (heading && same.length > 0) {
-      heading.label = "Heading, course";
-    }
-    // The radios in the order of their numbers, in the first one's place.
-    const radio = (f) => /^(COM|NAV)[12]( standby)?$/.test(f.label);
-    const radios = figures
-      .filter(radio)
-      .sort((a, b) => (a.label < b.label ? -1 : 1));
-    const from = figures.findIndex(radio);
-    const others = figures.filter((f) => !radio(f) && !same.includes(f));
-    if (from >= 0) {
-      others.splice(
-        figures.slice(0, from).filter((f) => !same.includes(f)).length,
-        0,
-        ...radios,
-      );
-    }
-    return {
-      figures: others,
-      bad,
-      not,
-    };
+    return { figures: setupOrder(figures), hand: setupOrder(hand), bad, not };
   }
 
   /**
@@ -39782,20 +39771,21 @@
     },
   };
 
-  // The lines a part shows while it has nothing else to say.
-  const IMPORT_HINT = "Uses the SimBrief user set in the tray's Settings";
-  const SAVE_HINT = "Or save a route in SkyDemon: the newest is used";
-  const FILE_HINT = "Both open in your usual browser on the PC";
-  const FILE_ROUTES_HINT = "Both open the route picked in the PC's browser";
-  const USE_HINT = "Use this route hands the route picked to the avionics";
-  // The cockpit set-up's switches, and what each does.
-  const SETUP_SWITCH = "Cockpit set-up";
-  const SETUP_HINT =
-    "At the route's start; without a route, the airport's QNH and radios";
-  const LOADS_SWITCH = "With fuel and payload";
-  const LOADS_HINT = "Off: you load them yourself";
-  const NEXT_SWITCH = "Next frequency on standby";
-  const NEXT_HINT = "On COM1, e.g. the Tower while you talk to Ground";
+  // The cockpit set-up's switches, by their name here and in the
+  // Sender: what each is called and what it does.
+  const SWITCHES = /** @type {const} */ ([
+    [
+      "setupSwitch",
+      "Cockpit set-up",
+      "At the route's start; without a route, the airport's QNH and radios",
+    ],
+    ["loadsSwitch", "With fuel and payload", "Off: you load them yourself"],
+    [
+      "nextSwitch",
+      "Next frequency on standby",
+      "On COM1, e.g. the Tower while you talk to Ground",
+    ],
+  ]);
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
 
   /**
@@ -39862,9 +39852,12 @@
         setup: false,
         points: false,
         own: false,
+        tools: false,
       };
       /** @type {Record<string, boolean>} */
       this.can = {};
+      // told is what the status line says: the cards don't say it again.
+      this.told = "";
       this.openFor = 0;
       /** @type {number | null} */
       this.openPoint = null;
@@ -40013,9 +40006,10 @@
      * A part's line to tap, see fold, and what it shows below it, more,
      * else what it is given as HTML.
      * @param {string} name
+     * @param {(VNode | null)[]} more
      * @returns {(VNode | null)[]}
      */
-    folded(name) {
+    folded(name, ...more) {
       const div = this.div.bind(this);
       return [
         div(
@@ -40024,7 +40018,11 @@
           div(name + "Line", "sdc-grow"),
           div(name + "Chevron", "sdc-chevron"),
         ),
-        div(name + "More", "sdc-list"),
+        div(
+          name + "More",
+          more.length > 0 ? "sdc-blocks" : "sdc-list",
+          ...more,
+        ),
       ];
     }
 
@@ -40072,7 +40070,6 @@
                 "sdc-buttons",
                 div("use", "sdc-button sdc-needed", "Use this route"),
               ),
-              div("useLine", "sdc-hint", USE_HINT),
               div(
                 "buttons",
                 "sdc-buttons",
@@ -40088,7 +40085,15 @@
               div("", "sdc-head", "Fuel and payload"),
               div("taxiLine", "sdc-warn"),
               div("fuelHead", ""),
-              ...this.folded("fuel"),
+              ...this.folded(
+                "fuel",
+                div("fuelLoads", "sdc-list"),
+                div(
+                  "reloadButtons",
+                  "sdc-buttons",
+                  div("reload", "sdc-button", "Load fuel and payload"),
+                ),
+              ),
               div("loadedLine", ""),
               div(
                 "loadButtons",
@@ -40111,7 +40116,6 @@
             div(
               "importCard",
               "sdc-card",
-              div("", "sdc-head", "Another plan"),
               div(
                 "",
                 "sdc-buttons",
@@ -40134,7 +40138,6 @@
                 ),
                 div("openLine", "sdc-list"),
               ),
-              div("", "sdc-hint", SAVE_HINT),
             ),
           ],
         ),
@@ -40158,87 +40161,100 @@
     }
 
     /**
-     * The Cockpit page: the steps to a set cockpit while it waits for
-     * them, what happened to the route and what the set-up set, the
-     * switches, and Create SkyDemon aircraft.
+     * The Cockpit page, all in one column: the steps to a set cockpit while it
+     * waits for them, the fuel and payload where they are needed, what
+     * happened to the route where it needs a look, what the set-up set, and,
+     * below a tap, its switches, Create SkyDemon aircraft and the version.
      */
     cockpitPage() {
       const div = this.div.bind(this);
+      const [toolsFold, toolsMore] = this.folded(
+        "tools",
+        div("setupSwitch", "sdc-switch"),
+        div("loadsSwitch", "sdc-switch"),
+        div("nextSwitch", "sdc-switch"),
+        div(
+          "createPart",
+          "sdc-blocks sdc-rule",
+          this.split(
+            [
+              div("", "sdc-name", "Create SkyDemon aircraft"),
+              div("", "sdc-hint", CREATE_HINT),
+            ],
+            "",
+            "create",
+            "Create",
+          ),
+          div("createLine", ""),
+          div("created", "sdc-list"),
+        ),
+        div("versionLine", "sdc-hint"),
+      );
       return div(
         "cockpitPage",
-        "",
-        div("stepsCard", "sdc-card sdc-steps-card"),
-        this.columns(
-          "cockpit",
-          [
-            // Above all else, as the status line sends the pilot to it.
+        "sdc-one",
+        div(
+          "",
+          "sdc-col",
+          div("stepsCard", "sdc-card sdc-steps-card"),
+          // Above all else, as the status line sends the pilot to it.
+          div(
+            "needCard",
+            "sdc-card",
+            div("", "sdc-head", "Fuel and payload"),
+            div("needLine", ""),
             div(
-              "needCard",
-              "sdc-card",
-              div("", "sdc-head", "Fuel and payload"),
-              div("needLine", ""),
+              "needButtons",
+              "sdc-buttons",
+              div("loadHere", "sdc-button sdc-needed", "Load fuel and payload"),
+            ),
+            div("needStatus", ""),
+          ),
+          div(
+            "routeCard",
+            "sdc-card",
+            this.split(
+              [div("routeHead", "sdc-head"), div("routeLine", "")],
+              "sendButtons",
+              "send",
+              "Send to avionics",
+            ),
+          ),
+          div(
+            "setupCard",
+            "sdc-card",
+            this.split(
+              [div("setupName", "sdc-head"), div("setupHead", "")],
+              "setUpButtons",
+              "setUp",
+              SET_UP_NOW,
+            ),
+            div("setupBad", "sdc-blocks"),
+            div("setupValues", ""),
+            div("setupNot", "sdc-hint"),
+            ...this.folded(
+              "setup",
               div(
-                "needButtons",
-                "sdc-buttons",
-                div(
-                  "loadHere",
-                  "sdc-button sdc-needed",
-                  "Load fuel and payload",
+                "sentPart",
+                "",
+                this.split(
+                  [div("sentLine", "")],
+                  "sentButtons",
+                  "sendAgain",
+                  "Send again",
                 ),
               ),
-              div("needStatus", ""),
+              div("setupLines", "sdc-list"),
             ),
-            div(
-              "routeCard",
-              "sdc-card",
-              this.split(
-                [div("routeHead", "sdc-head"), div("routeLine", "")],
-                "sendButtons",
-                "send",
-                "Send to avionics",
-              ),
-            ),
-            div(
-              "setupCard",
-              "sdc-card",
-              this.split(
-                [div("", "sdc-head", "Cockpit"), div("setupHead", "")],
-                "setUpButtons",
-                "setUp",
-                SET_UP_NOW,
-              ),
-              div("setupBad", "sdc-list"),
-              div("setupValues", ""),
-              div("setupNot", "sdc-hint"),
-              ...this.folded("setup"),
-            ),
-          ],
-          [
-            div(
-              "switchCard",
-              "sdc-card",
-              div("setupSwitch", "sdc-switch"),
-              div("loadsSwitch", "sdc-switch"),
-              div("nextSwitch", "sdc-switch"),
-              div("switchLine", "sdc-warn"),
-            ),
-            div(
-              "createCard",
-              "sdc-card",
-              this.split(
-                [
-                  div("", "sdc-head", "Create SkyDemon aircraft"),
-                  div("", "sdc-hint", CREATE_HINT),
-                ],
-                "",
-                "create",
-                "Create",
-              ),
-              div("createLine", ""),
-              div("created", "sdc-list"),
-            ),
-            div("versionLine", "sdc-hint sdc-plain"),
-          ],
+          ),
+          div(
+            "toolsCard",
+            "sdc-card",
+            toolsFold,
+            // What a switch said is seen without a tap.
+            div("switchLine", "sdc-warn"),
+            toolsMore,
+          ),
         ),
       );
     }
@@ -40302,8 +40318,10 @@
       tap("statusBar", () => this.openStatus());
       tap("send", () => sender.sendNewest());
       tap("sendHere", () => sender.sendNewest());
+      tap("sendAgain", () => sender.sendNewest());
       tap("setUp", () => sender.setUpNow());
       tap("load", () => sender.loadNewest());
+      tap("reload", () => sender.loadNewest());
       tap("loadHere", () => sender.loadNewest());
       tap("file", () => sender.fileOnVatsim());
       tap("plan", () => sender.planInSimBrief());
@@ -40452,6 +40470,7 @@
           sender.createStatus,
           sender.created,
           sender.connectVersion,
+          sender.status,
         ],
         tool,
       );
@@ -40534,14 +40553,12 @@
         this.picked = "";
         for (const name of Object.keys(this.open)) {
           this.open[name] = false;
-          this.fold(
-            name,
-            this.written[name + "Line"] || "",
-            this.written[name + "More"] || "",
-          );
+          this.fold(name, this.written[name + "Line"] || "", this.moreOf(name));
         }
         this.showLive();
         this.showFields();
+        // Which switches are off is told only while they are folded.
+        this.showTools();
       }
       if (page.phase !== this.phase || page.left > this.left) {
         this.phase = page.phase;
@@ -40550,7 +40567,6 @@
       this.left = page.left;
       this.arrange();
       this.showStatus();
-      this.showSetup();
       this.showFuel();
     }
 
@@ -40816,30 +40832,42 @@
     toggle(name) {
       if (this.can[name]) {
         this.open[name] = !this.open[name];
-        this.fold(
-          name,
-          this.written[name + "Line"],
-          this.written[name + "More"],
-        );
+        this.fold(name, this.written[name + "Line"], this.moreOf(name));
         if (name === "balance") {
           this.showBalance();
+        } else if (name === "tools") {
+          this.showTools();
         }
       }
     }
 
     /**
+     * What the part name shows below its line, for fold: its HTML, or, of one
+     * with parts of its own there, whether it has any to show.
+     * @param {string} name
+     * @returns {string | boolean}
+     */
+    moreOf(name) {
+      const html = this.written[name + "More"];
+      return html === undefined ? !!this.can[name] : html;
+    }
+
+    /**
      * Shows the part name's line, with its triangle where it has more to
-     * show, and, if open, that below it: each HTML, "" for none.
+     * show, and, if open, that below it: each HTML, "" for none, or, of one
+     * with parts of its own there, whether they show, see folded.
      * @param {string} name
      * @param {string} line
-     * @param {string} more
+     * @param {string | boolean} more
      */
     fold(name, line, more) {
-      const can = more !== "";
+      const can = more !== "" && more !== false;
       this.can[name] = can;
       const open = can && this.open[name];
       this.html(name + "Line", line);
-      this.html(name + "More", more);
+      if (typeof more === "string") {
+        this.html(name + "More", more);
+      }
       this.shown(name + "Fold", line !== "");
       this.shown(name + "Chevron", can);
       this.refs[name + "Fold"].instance.classList.toggle("open", open);
@@ -41009,23 +41037,21 @@
     }
 
     /**
-     * The status line, see statusOf, on every page, and on the Cockpit
-     * page what happened to the route in full, with the button that sends
-     * it, filled where the page needs it, see PageState, and then on the
-     * Plan page too, see showSend.
+     * The status line, see statusOf, on every page, the steps to a set
+     * cockpit, see stepsHtml, while the set-up waits for them, and what the
+     * cards say beside that line: see showSetup, showSent, showSend and
+     * showFuel.
      */
     showStatus() {
       const s = this.sender;
       const page = s.page.get();
       const status = s.status.get();
-      // Not the green of a route sent for the flight before.
-      const sent = s.sent.get() && (!s.route || s.counts(s.route));
       const next = this.nextRoute();
       const skyDemon = s.skyDemonStatus.get();
       const setup = this.setupShown();
       const says = {
         status,
-        sent,
+        sent: this.sent(),
         counts: s.counts(s.route),
         failing: s.failing !== null,
         taxi: s.taxiStatus.get(),
@@ -41055,33 +41081,80 @@
         line.text !== skyDemon &&
         (line.mark === "warn" || line.mark === "busy");
       this.html("statusBar", statusLineHtml(line, more));
-      this.refs.statusBar.instance.classList.toggle(
-        "sdc-bad",
-        line.mark === "warn" && !line.quiet,
-      );
+      const { classList } = this.refs.statusBar.instance;
+      classList.toggle("sdc-bad", line.mark === "warn" && !line.quiet);
+      classList.toggle("sdc-todo", !!line.step);
       this.shown("statusBar", line.text !== "");
+      const send = s.sendText();
+      for (const name of ["send", "sendHere", "sendAgain"]) {
+        this.refs[name].instance.textContent = send;
+      }
+      this.showSend();
+      const steps = s.steps.get();
+      this.part(
+        "stepsCard",
+        // Where to go isn't in the line.
+        steps ? stepsHtml(steps, !steps.away && line.text === steps.short) : "",
+      );
+      const told = this.told;
+      this.told = line.text;
+      this.showSetup();
+      if (told !== line.text) {
+        this.showFuel();
+      }
+    }
+
+    /**
+     * What happened to the route, unless the status line says it: in a card of
+     * its own, with the button that sends it, filled where the page needs it,
+     * see PageState, else, once the avionics have it as planned, below the tap
+     * on what the set-up set, where that has lines and is of it, whose name
+     * its card has then, as nothing is left to do.
+     * @param {boolean} lines
+     */
+    showSent(lines) {
+      const s = this.sender;
+      const page = s.page.get();
+      const status = s.status.get();
       // Its name where the line may not have it: of the newest route.
       const d = this.routeShown();
-      this.html(
-        "routeHead",
+      const name =
         d && s.counts(d.route) && (!s.route || s.route.id === d.route.id)
-          ? "Route " + escapeHtml(d.route.name)
-          : "Route",
-      );
+          ? escapeHtml(d.route.name)
+          : "";
+      const failing = s.failing !== null;
       const { mark, text } =
-        s.failing === null && (page.send || page.asked || page.loading)
+        !failing && (page.send || page.asked || page.loading)
           ? routeSaid(page, status)
           : {
-              mark: s.failing !== null ? "warn" : sentMark(sent, status),
+              mark: failing ? "warn" : sentMark(this.sent(), status),
               text: status,
             };
-      this.part("routeLine", text ? markedHtml(mark, text) : "");
-      const send = s.sendText();
-      this.refs.send.instance.textContent = send;
-      this.refs.sendHere.instance.textContent = send;
-      this.showSend();
-      this.shown("sendButtons", page.send || s.canSend.get());
+      const can = page.send || s.canSend.get();
+      const next = s.steps.get();
+      const of = next ? !next.airport : s.setupOf() === "route";
+      const below = mark === "ok" && !page.send && lines && of;
+      const line = text && text !== this.told ? markedHtml(mark, text) : "";
+      this.html("routeHead", name ? "Route " + name : "Route");
+      this.part("routeLine", line);
+      this.shown("sendButtons", can);
       this.needed("send", page.send);
+      this.shown("routeCard", !below && (can || line !== ""));
+      this.html("sentLine", below ? markedHtml(mark, text) : "");
+      this.shown("sentButtons", can);
+      this.shown("sentPart", below);
+      this.html(
+        "setupName",
+        "Cockpit" +
+          (below && name ? ' <span class="sdc-dim">for</span> ' + name : ""),
+      );
+    }
+
+    /** Whether the avionics have the newest route, for this flight. */
+    sent() {
+      // Not the green of a route sent for the flight before.
+      const s = this.sender;
+      return s.sent.get() && (!s.route || s.counts(s.route));
     }
 
     /** The balance of the route the page shows, null without. */
@@ -41150,17 +41223,17 @@
     }
 
     /**
-     * The steps to a set cockpit, see stepsHtml, while the set-up waits
-     * for them, and what it will set, as far as known, see comingCells,
-     * what it set before below a tap, else what it set and what not, see
-     * setupCells, or why it didn't set up; all it said below a tap; and Set
-     * up the cockpit now, filled where the page needs it, but not before the
-     * first set-up at the route's start, which a tap wouldn't have sooner.
+     * What the set-up will set while it waits for the steps, as far as known,
+     * see comingCells, what it set before below a tap, else what it set, what
+     * is to set by hand and what not, see setupCells, or why it didn't set up,
+     * but not again what the status line says; all it said below a tap, with
+     * the route sent, see showSent; and Set up the cockpit now, filled where
+     * the page needs it, but not before the first set-up at the route's start,
+     * which a tap wouldn't have sooner.
      */
     showSetup() {
       const s = this.sender;
       const steps = s.steps.get();
-      this.part("stepsCard", steps ? stepsHtml(steps) : "");
       const setup = this.setupShown();
       const done = !setup.waiting;
       // Not where the fuel and payload alone are yet to load.
@@ -41171,7 +41244,17 @@
         next ? [] : setup.earlier,
       );
       let figures = cells.figures;
-      let hint = cells.not.length > 0 ? "Not set: " + cells.not.join(", ") : "";
+      // Not what the card of the fuel and payload says of them, see showFuel:
+      // before takeoff that they differ, not why.
+      const need = s.page.get().load;
+      const loaded = s.loadStatus.get();
+      const { hand } = cells;
+      const bad = cells.bad.filter((l) => l !== need && !saidPartly(loaded, l));
+      const not = cells.not.filter(
+        (l) =>
+          !NOT_LOADED.test(need || "") || !/^fuel (?:and payload )?\(/.test(l),
+      );
+      let hint = not.length > 0 ? "Not set: " + not.join(", ") : "";
       let lines = setup.lines;
       let line;
       if (next) {
@@ -41194,12 +41277,15 @@
           ? setup.summary.slice(0, setup.summary.indexOf(": ", at.index))
           : setup.summary;
         const nothing = setup.summary.endsWith("nothing set");
-        line = markedHtml(
-          setup.warn ? "warn" : nothing ? "" : "ok",
-          nothing || figures.length + cells.bad.length === 0
-            ? setup.summary
-            : head,
-        );
+        const told = nothing || figures.length + hand.length + bad.length === 0;
+        // As the status line has it, e.g. "Route loaded, cockpit set 14:32Z".
+        line =
+          !told && !setup.warn && this.told.endsWith(head.replace(/^C/, "c"))
+            ? ""
+            : markedHtml(
+                setup.warn ? "warn" : nothing ? "" : "ok",
+                told ? setup.summary : head,
+              );
       } else {
         // After a landing without a next route, what has it set: in full,
         // not below a tap.
@@ -41207,33 +41293,40 @@
           hint = lines[0] || "";
           lines = lines.slice(1);
         }
-        line = markedHtml(
-          "",
-          setup.summary ||
-            s.setUpBefore() ||
-            (!s.setupSwitch.on.get()
-              ? "Cockpit set-up is off"
-              : noneKind(s.reason) === "off"
-                ? "Off while SkyDemon routes are off"
-                : "Not set yet"),
-        );
+        // The line above has it with the button below it.
+        line =
+          s.page.get().setUp && setup.summary && setup.summary === this.told
+            ? ""
+            : markedHtml(
+                "",
+                setup.summary ||
+                  s.setUpBefore() ||
+                  (!s.setupSwitch.on.get()
+                    ? SET_UP_OFF_TEXT
+                    : noneKind(s.reason) === "off"
+                      ? "Off while SkyDemon routes are off"
+                      : "Not set yet"),
+              );
       }
       // What a tap on its button asked for, see PageState.
       const asks = s.page.get().asks;
-      this.html("setupHead", asks ? markedHtml("busy", asks) : line);
+      this.part(
+        "setupHead",
+        asks ? (asks === this.told ? "" : markedHtml("busy", asks)) : line,
+      );
       if (asks && !done && !next) {
         // Nor what else would have it set.
         hint = "";
       }
-      // Not what the card of the fuel and payload says of them, see showFuel.
-      const need = s.page.get().load;
-      const loaded = s.loadStatus.get();
       this.part(
         "setupBad",
-        cells.bad
-          .filter((l) => l !== need && !saidPartly(loaded, l))
-          .map((l) => '<div class="sdc-warn">' + escapeHtml(l) + "</div>")
-          .join(""),
+        (hand.length > 0
+          ? '<div class="sdc-warn">Set by hand, not taken by this aircraft:</div>' +
+            figuresHtml(escapedFigures(hand), "sdc-three sdc-hand")
+          : "") +
+          bad
+            .map((l) => '<div class="sdc-warn">' + escapeHtml(l) + "</div>")
+            .join(""),
       );
       this.part(
         "setupValues",
@@ -41250,6 +41343,8 @@
         setup.earlier.length > 0 ? ["Set before:"] : [],
         setup.earlier,
       );
+      this.html("setupLines", setupHtml(all));
+      this.showSent(all.length > 0);
       this.fold(
         "setup",
         all.length > 0
@@ -41257,7 +41352,7 @@
               (done ? "All it set, and why" : "What it waits for") +
               "</span>"
           : "",
-        setupHtml(all),
+        all.length > 0,
       );
       const canSetUp = s.canSetUp.get();
       const needs = !!s.page.get().setUp;
@@ -41301,7 +41396,6 @@
         this.showLive();
       }
       this.showFuel();
-      this.showSetup();
       this.showStatus();
     }
 
@@ -41324,13 +41418,14 @@
       const why = need && !saidPartly(said, need) ? need : "";
       const own =
         !d && s.noRoute.get() !== "" ? ownLoadsHtml(s.aircraft.get()) : "";
-      const { balance = null, missing = "" } = this.balanceShown() || {};
+      const { missing = "" } = this.balanceShown() || {};
       const more = d ? loadsHtml(d, missing) : "";
       const differs = !!d && (d.plan.differences || []).length > 0;
-      // That of the balance has its card, and its figure or line here.
+      // That of the balance has its card.
       const differ = this.taxiOfBalance() ? "" : taxi;
-      this.part("taxiLine", escapeHtml(differ));
-      this.part("fuelHead", d ? fuelHeadHtml(d, balance) : own);
+      this.part("taxiLine", differ === this.told ? "" : escapeHtml(differ));
+      this.part("fuelHead", d ? fuelHeadHtml(d) : own);
+      this.html("fuelLoads", more);
       this.fold(
         "fuel",
         more
@@ -41338,12 +41433,12 @@
             ? '<span class="sdc-warn">The aircraft differs from SkyDemon\'s</span>'
             : '<span class="sdc-dim">Tanks and seats</span>'
           : "",
-        more,
+        more !== "",
       );
       let loaded = "";
       const missed = s.page.get().missed;
       if (why) {
-        loaded = markedHtml(missed ? "warn" : "", why);
+        loaded = why === this.told ? "" : markedHtml(missed ? "warn" : "", why);
       } else if (s.page.get().later && said === "") {
         loaded = markedHtml("", s.page.get().later);
       } else if (
@@ -41357,8 +41452,14 @@
         loaded = markedHtml("ok", "Loaded with the cockpit set-up");
       }
       this.part("loadedLine", d ? loaded : "");
-      this.shown("loadButtons", need !== null || s.canLoad.get());
-      this.needed("load", need !== null);
+      // Else below the line of the loads, where it has one: nothing is left to
+      // do.
+      const can = s.canLoad.get();
+      const failed = can && said !== "" && s.loadMark.get() === "warn";
+      const asks = need !== null || failed || (can && more === "");
+      this.shown("loadButtons", asks);
+      this.needed("load", need !== null || failed);
+      this.shown("reloadButtons", can && !asks);
       const told = said ? markedHtml(s.loadMark.get(), said) : "";
       this.part("loadStatus", told);
       const mass = massHtml(s.mass.get());
@@ -41368,16 +41469,21 @@
         [differ, this.written.fuelHead, more, said].some((t) => !!t),
       );
       // Needed, or with what a tap on it said: else only on the Plan page.
-      // Amber where something is wrong, not where the set-up is off.
+      // Amber where something is wrong, not where the switch of the fuel and
+      // payload is off. That the set-up is, its card below says.
+      const line = differ || (why === SET_UP_OFF_TEXT ? "" : why);
       this.part(
         "needLine",
-        differ || (missed && why)
-          ? '<div class="sdc-warn">' + escapeHtml(differ || why) + "</div>"
-          : why
-            ? markedHtml("", why)
-            : "",
+        line === "" || line === this.told
+          ? ""
+          : differ || missed
+            ? '<div class="sdc-warn">' + escapeHtml(line) + "</div>"
+            : markedHtml("", line),
       );
-      this.shown("needButtons", need !== null);
+      const button = need !== null || failed;
+      this.shown("needButtons", button);
+      // Its button's words are its head, see STYLE.
+      this.refs.needCard.instance.classList.toggle("sdc-asks", button);
       this.part("needStatus", told);
       this.shown("needCard", need !== null || said !== "");
       this.showBalance();
@@ -41409,28 +41515,22 @@
      * when a route can open them, of a file of several with a row of its
      * routes above, to pick the one they open with, and Use this route
      * once that isn't the one handed out, to have it be, with what they
-     * said, else a hint, the line also once the route went, without a row
-     * left for the buttons; Import latest SimBrief plan with what it said,
-     * else a hint, and the buttons that answer its question while it asks
-     * one, or Open in SkyDemon where offered, with what it said. Not that,
-     * nor the Cockpit page's Create SkyDemon aircraft, while SkyDemon
-     * routes are off, as SkyDemonConnect refuses both then: the status line
-     * says what to do, and changes with the reason.
+     * said, also once the route went; Import latest SimBrief plan with what it
+     * said, and the buttons that answer its question while it asks
+     * one, or Open in SkyDemon where offered, with what it said. Not that
+     * while SkyDemon routes are off, as SkyDemonConnect refuses it then: the
+     * status line says what to do, and changes with the reason.
      */
     showPlan() {
       const s = this.sender;
-      const hint = (text) => '<span class="sdc-hint">' + text + "</span>";
-      const on = noneKind(s.reason) !== "off";
-      this.shown("importCard", on);
-      this.shown("createCard", on);
-      this.html(
+      this.shown("importCard", noneKind(s.reason) !== "off");
+      this.part(
         "importLine",
-        importedHtml(s.importMark.get(), s.importStatus.get()) ||
-          hint(escapeHtml(IMPORT_HINT)),
+        importedHtml(s.importMark.get(), s.importStatus.get()),
       );
       this.shown("askButtons", s.importQuestion.get() !== "");
       this.shown("openPart", s.canOpen.get());
-      this.html(
+      this.part(
         "openLine",
         s.openStatus.get() && markedHtml(s.openMark.get(), s.openStatus.get()),
       );
@@ -41441,13 +41541,7 @@
       // Not of the route flown, still shown after a turnaround.
       const d = s.details.get();
       const counts = !!d && s.counts(d.route);
-      this.html(
-        "fileLine",
-        filed
-          ? markedHtml(s.fileMark.get(), filed)
-          : hint(routes.length > 0 ? FILE_ROUTES_HINT : FILE_HINT),
-      );
-      this.shown("fileLine", can || filed !== "");
+      this.part("fileLine", filed && markedHtml(s.fileMark.get(), filed));
       this.html(
         "fileRoutes",
         fileRoutesHtml(
@@ -41460,26 +41554,37 @@
       this.shown("buttons", can);
       this.shown("fileRoutes", can && routes.length > 0);
       this.shown("useButtons", can && canUse);
-      this.shown("useLine", can && canUse);
       this.showSend();
     }
 
     /**
-     * The cockpit set-up's switches, that of its fuel and payload and that
-     * of the next frequency, what they and Create SkyDemon aircraft said,
-     * and SkyDemonConnect's version, once an answer told it.
+     * Below a tap, as they are for once: the cockpit set-up's switches, that
+     * of its fuel and payload and that of the next frequency, Create SkyDemon
+     * aircraft with what it said, but not while SkyDemon routes are off, see
+     * showPlan, and SkyDemonConnect's version, once an answer told it. What a
+     * switch said, and which are off, is seen without the tap.
      */
     showTools() {
       const s = this.sender;
-      const isOn = s.setupSwitch.on.get();
-      this.html("setupSwitch", switchHtml(SETUP_SWITCH, SETUP_HINT, isOn));
-      this.html(
-        "loadsSwitch",
-        switchHtml(LOADS_SWITCH, LOADS_HINT, s.loadsSwitch.on.get()),
-      );
-      this.html(
-        "nextSwitch",
-        switchHtml(NEXT_SWITCH, NEXT_HINT, s.nextSwitch.on.get()),
+      const off = [];
+      for (const [ref, label, hint] of SWITCHES) {
+        const on = s[ref].on.get();
+        this.html(ref, switchHtml(label, hint, on));
+        if (!on) {
+          off.push(label.replace(/^(?:With )?(.)/, (_, c) => c.toLowerCase()));
+        }
+      }
+      const can = noneKind(s.reason) !== "off";
+      this.shown("createPart", can);
+      this.fold(
+        "tools",
+        '<span class="sdc-dim">Set-up switches' +
+          (can ? ", create aircraft" : "") +
+          "</span>" +
+          (off.length > 0 && !this.open.tools
+            ? "<div>Off: " + off.join(", ") + "</div>"
+            : ""),
+        true,
       );
       this.part(
         "switchLine",

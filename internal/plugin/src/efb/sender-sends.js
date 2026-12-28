@@ -64,9 +64,12 @@
         flown &&
         nextRoute(flown.route, route, this.tracker.blocks.takeoffs)
         ? NEXT_ROUTE_TEXT
-        : route.picked
-          ? PICKED_TEXT
-          : OFFERED_TEXT;
+        : (route.picked ? PICKED_TEXT : OFFERED_TEXT) + this.haveText();
+    }
+
+    /** What the avionics have instead of a route offered, see offerText. */
+    haveText() {
+      return this.sentId === null ? HAVE_NONE_TEXT : HAVE_OLD_TEXT;
     }
 
     /**
@@ -1493,7 +1496,10 @@
       const told = this.begins.told.filter((k) => kinds.includes(k));
       this.begins.told = warn ? kinds : told;
       if (warn && told.length < kinds.length) {
-        this.notify(text, "warning");
+        this.notify(
+          "Before takeoff: " + text[0].toLowerCase() + text.slice(1),
+          "warning",
+        );
       }
     }
 
@@ -1594,9 +1600,7 @@
     taxiText(d) {
       try {
         const found = taxiCheck(d.route, d.plan);
-        return found.length === 0
-          ? this.balanceWarned(d)
-          : "Before takeoff: " + found.join("; ");
+        return found.length === 0 ? this.balanceWarned(d) : found.join("; ");
       } catch (e) {
         console.error(
           "[SkyDemonConnect] fuel and payload not checked: " + errorText(e),

@@ -131,7 +131,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.flyTo(along(EDBB, 306, 3));
         assert.equal(logged(page), "Bb - Cc");
         if (!avionics) {
-          assert.match(efb.status.last, /^Not sent: a new route, /);
+          assert.match(efb.status.last, /^New route: /);
         }
         assert.match(page.said("nextCard"), /EDCC/);
         await pilot.flyTo(EDCC);
@@ -222,7 +222,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           if (avionics) {
             pilot.answer("KEEP");
           } else {
-            assert.match(efb.status.last, /^Not sent: a new route, /);
+            assert.match(efb.status.last, /^New route: /);
           }
           await pilot.flyTo(EDCC);
           its();
@@ -315,7 +315,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await world.run(15);
         assert.equal(logged(page), "Aa again |");
         if (!avionics) {
-          assert.match(efb.status.last, /^Not sent: a new route, /);
+          assert.match(efb.status.last, /^New route: /);
         }
         // The monitor wants a takeoff in the block times.
         await pilot.arrive(EDAA);
@@ -344,7 +344,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.equal(logged(page), "Aa - Cc");
         assert.match(page.said("nextCard"), /EDCC/);
         if (!avionics) {
-          assert.match(world.efb.status.last, /^Not sent: a new route, /);
+          assert.match(world.efb.status.last, /^New route: /);
         }
       }),
   );

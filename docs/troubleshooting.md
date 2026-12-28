@@ -66,13 +66,14 @@ with MSFS; [Log](reference.md#log) says which files to attach when you
 - **The icon is red, with a cross:** hover over it for the problem, see
   [the tray icon and menu](#in-the-tray-icon-and-menu).
 - **The cockpit, or one radio, wasn't set:** the EFB app's page
-  **Cockpit** says why: the step it still waits for, e.g. the avionics to
-  turn on; in amber what the aircraft didn't take, to set yourself; and
-  what it didn't set, e.g. as MSFS's data of the field has no such
-  frequency. By itself it sets up once a flight, on the ground at the
-  route's start, see [When it sets up](cockpit-setup.md#when-it-sets-up),
-  with the [switch](cockpit-setup.md#the-switch) on; to have it done
-  again, stand still and tap **Set up the cockpit now**. What is set, and
+  **Cockpit** says why: the step it still waits for, e.g. the avionics
+  to turn on; in amber what the aircraft didn't take, to set yourself;
+  and, all of it below **All it set, and why**, what it didn't set,
+  e.g. as MSFS's data of the field has no such frequency. By itself it
+  sets up once a flight, on the ground at the route's start, see [When
+  it sets up](cockpit-setup.md#when-it-sets-up), with the
+  [switch](cockpit-setup.md#the-switch) on; to have it done again,
+  stand still and tap **Set up the cockpit now**. What is set, and
   when not: [What it sets](cockpit-setup.md#what-it-sets).
 - **The cockpit was set up wrongly:** the EFB app's page **Cockpit**
   says what was set and from where: set it yourself, and report it; the
@@ -248,7 +249,7 @@ With the EFB app's words in brackets, where they differ.
 - `Cockpit set: ALT 5500, HDG 075; not taken: COM1, ADF`,
   `Cockpit set-up not taken: …` (EFB:
   `This aircraft didn't take all of the cockpit set-up`, `Cockpit set 14:32Z`,
-  `Cockpit set-up 14:32Z`)
+  `Cockpit set-up 14:32Z`, `Set by hand, not taken by this aircraft:`)
 
   The aircraft didn't take those, also when set again: set them
   yourself. From the takeoff on only the line's dot is amber, and five
@@ -313,8 +314,8 @@ With the EFB app's words in brackets, where they differ.
   `Next call: COM1 standby Tower 118.300 not taken by this aircraft`)
 
   Flip-flop when it is time; tune one not taken yourself. To have none
-  set, turn off **Next frequency on standby** on the EFB app's page
-  **Cockpit**. [Why](rules.md#the-next-call)
+  set, turn off **Next frequency on standby** below the last line of the
+  EFB app's page **Cockpit**. [Why](rules.md#the-next-call)
 
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
 
@@ -388,11 +389,11 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Under way: the line then says how it went.
 
-- `Turn on the battery`, `Turn on the avionics` (status line:
-  `Turn on the avionics or start the engine`), `Now turn on the avionics`
-  (status line: `Turn on the avionics`), `Stop the aircraft` (status
-  line: `Stop to have the cockpit set`), `Go to EDDP` (status line: what
-  became of the route, or `Not at the route's start`), with `Step 4 of 6`
+- `Turn on the battery`, `Turn on the avionics or start the engine`,
+  `Turn on the avionics`, `Stop to have the cockpit set` or `Go to EDDP`
+  (status line: what became of the route, or `Not at the route's start`);
+  while the line tells something more urgent, the card with the steps has
+  also `Now turn on the avionics` and `Stop the aircraft`
 
   The next step to a set cockpit: do so, and the cockpit is set by
   itself; the avionics may wait until the engine runs. [Why](rules.md#when-the-cockpit-is-set-up)
@@ -409,14 +410,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   [Why](rules.md#fuel-and-payload)
 
 - `The fuel and payload are loaded by themselves once the avionics have power`,
-  `The fuel and payload are loaded in 3 seconds, once their power has lasted`,
+  `Fuel and payload loaded in 3 seconds`,
   `Loading the fuel and payload`
 
   You set the cockpit with a tap after the landing, with the engine
   running: turn on the battery and the avionics, and they are loaded.
   [Why](rules.md#when-the-cockpit-is-set-up)
 
-- `Avionics are starting`, `The cockpit is set in 3 seconds, once their power has lasted`,
+- `Avionics are starting`, `Cockpit set in 3 seconds`,
   `Setting the cockpit`; `Will be set`, `Will be set for EDDP`,
   `Will be set again`,
   `Also the COM radios for EDDP and the NAV radios for the route`,
@@ -472,7 +473,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - `The aircraft differs from SkyDemon's`
 
-  Tap it: the seats, tanks or masses of the two aircraft differ, e.g. a
+  Tap it: the seats, tanks or weights of the two aircraft differ, e.g. a
   profile made for another variant. Check the load.
   [Why](rules.md#fuel-and-payload)
 
@@ -481,8 +482,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Do so.
 
-- `Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan`,
-  `Not sent: the route you picked. Tap Send to avionics to replace the flight plan`,
+- `New route: the avionics still have the old one`, `New route: not in the avionics yet`,
+  `Route picked: the avionics still have the old one`,
   `Not sent yet: EDDP-EDAC starts near where the aircraft took off. Tap Send to avionics to load it`,
   `Not sent: it starts 42 NM away`,
   `Not sent: the aircraft moved off first. Tap Send to avionics to load it`,
@@ -502,7 +503,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Do so, or park there and shut down. [Why](rules.md#which-route-counts)
 
-- `Fuel on board 10.0 gal`, `Mass now 871 kg`, `of 1,111 kg`; in place of
+- `Fuel on board 10.0 gal`, `Weight now 871 kg`, `of 1,111 kg`; in place of
   the route's name `EDDS (no route)`, `EDDS → EDMA (no route)`,
   `EDDS → no airport (no route)`
 
@@ -627,7 +628,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `…: you may have changed them since the last set-up, so they stay`;
   `Fuel and payload only partly loaded: …`, in the status line without
   what the aircraft holds, `Fuel not loaded: its unit unknown, …`,
-  `The cockpit set-up loads them at the route's start (5.6 NM away)`,
+  `Will be loaded at the route's start (5.6 NM away)`,
   `The G1000 loads them at the route's start`,
   `The cockpit set-up won't load them: the engines run` or
   `Not the fuel and payload: the engines run`
@@ -685,15 +686,16 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `… fuel: in 60 s: FUEL LEFT …` says what MSFS told of the tanks.
   [Why](rules.md#the-pilot-log)
 
-- `Before takeoff: the aircraft holds 80.0 L of fuel, SkyDemon plans 120.0 L`,
-  `… payload 160 kg, SkyDemon plans 240 kg`
+- `Fuel 80.0 L, planned 120.0 L`, `Payload 160 kg, planned 240 kg`
+  (notification: `Before takeoff: …`)
 
   Checked once an engine runs and the cockpit is set, and as you taxi
   out: tap **Load fuel and payload**, or change the route's.
   [Why](rules.md#before-takeoff)
 
-- `Before takeoff: balance 9 mm too far aft after 2:25 h`,
-  `… balance 40 kg too heavy from takeoff on`
+- `Balance 9 mm too far aft after 2:25 h`,
+  `Balance 40 kg too heavy from takeoff on` (notification:
+  `Before takeoff: …`)
 
   The route's fuel and payload are aboard, but take the aircraft out of its
   limits: change people, baggage or fuel in SkyDemon, then save the route

@@ -2058,7 +2058,7 @@
         return "";
       }
       if (!this.setupSwitch.on.get()) {
-        return "Cockpit set-up is off";
+        return SET_UP_OFF_TEXT;
       }
       // About to set up anew, with a tap, or to load them in the
       // turnaround: not by what the set-up before said of them.
@@ -2570,7 +2570,7 @@
               this.setsUpThere(route) !== "")))
       ) {
         return (
-          "The cockpit set-up loads them at the route's start (" +
+          "Will be loaded at the route's start (" +
           nmText(distanceFromStart(route)) +
           " NM away)"
         );

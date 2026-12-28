@@ -51,7 +51,7 @@ for (const avionics of ["G1000", null]) {
           session({ avionics }, async ({ pilot, cockpit, efb }) => {
             const page = efb.open();
             await pilot.prepare();
-            assert.match(page.said("setupHead"), /Cockpit set /);
+            assert.match(page.tells("setupHead"), /[Cc]ockpit set /);
             assert.match(efb.setupLines().join("\n"), /For EDAA, without/);
             assert.equal(cockpit.read("COM ACTIVE FREQUENCY:1"), 121.9);
             assert.equal(cockpit.read("COM STANDBY FREQUENCY:1"), 118.3);

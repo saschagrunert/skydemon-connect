@@ -1245,7 +1245,7 @@ test("Sender: a flight without a route is named by its airports in the pilot log
   assert.equal(c.s.noRoute.get(), "");
 });
 
-test("view: a flight without a route: the plan and the pilot log named by its airports, without the route's, and the aircraft's own fuel and mass", () => {
+test("view: a flight without a route: the plan and the pilot log named by its airports, without the route's, and the aircraft's own fuel and weight", () => {
   const { scope, sender, r } = viewed();
   // A number and its unit kept together.
   const N = "\u00a0";
@@ -1282,7 +1282,7 @@ test("view: a flight without a route: the plan and the pilot log named by its ai
     r.fuelHead.instance.innerHTML.replace(/<\/?div[^>]*>/g, "|"),
     "|||Fuel on board||40.0" +
       N +
-      'gal||||Mass now||<span class="sdc-low">1,300' +
+      'gal||||Weight now||<span class="sdc-low">1,300' +
       N +
       "kg</span>||of 1,200" +
       N +
@@ -2006,7 +2006,7 @@ test("Sender: after the set-up without a route, a route saved during the flight 
   assert.equal(t.s.counts(t.s.route), true);
   assert.match(
     t.s.page.get().later,
-    /^The cockpit set-up loads them at the route's start \(60 NM away\)$/,
+    /^Will be loaded at the route's start \(60 NM away\)$/,
   );
 });
 

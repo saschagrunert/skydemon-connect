@@ -446,11 +446,13 @@ Guide: [The EFB app](efb.md).
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
 3. Each notice shows once, also after the app reloads.
 4. The status line is amber where something is wrong; of values not
-   taken only for 5 minutes, and from the takeoff on only its dot. It
-   says `avionics off` before the flight once they lost power for 10
-   seconds, sooner without the route. From rule 1's **Flight** to the
-   takeoff it tells of a SkyDemon on this PC that hasn't listened for a
-   minute on the UDP port it last did; a flight without it forgets that.
+   taken only for 5 minutes, and from the takeoff on only its dot. No card
+   repeats it: **Route** shows with more to tell or its button needed,
+   else below **All it set, and why**. It says `avionics off` before the
+   flight once they lost power for 10 seconds, sooner without the route.
+   From rule 1's **Flight** to the takeoff it tells of a SkyDemon on this PC
+   that hasn't listened on its last UDP port for a minute; a flight without
+   it forgets that.
 5. [A window in the PC's browser](efb.md#a-window-in-the-pcs-browser)
    shows what the EFB app hands over each second, only while one is open,
    its page asking within 5 seconds; after 10 seconds without, it says
@@ -652,7 +654,7 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    auxiliary, tip and external ones, each group by capacity. MSFS 2024's
    modular fuel system doesn't say which tank is which: all share it.
 2. A plan over what the tanks hold by up to the SkyDemon aircraft's unusable
-   fuel fills them, as does fuel by mass they hold by SkyDemon's density
+   fuel fills them, as does fuel by weight they hold by SkyDemon's density
    where the sim's fuel is lighter.
 3. A SkyDemon aircraft with several tanks puts each tank's fuel into the
    sim's tanks of its name, main, centre, aux, tip or external, left or
@@ -672,9 +674,9 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    fuel or payload plans none: the aircraft keeps its own.
 7. After a load the app reads back what the aircraft took: some, e.g. with
    their own tablet, keep theirs.
-8. The takeoff mass is SkyDemon's aircraft's empty weight, payload and
+8. The takeoff weight is SkyDemon's aircraft's empty weight, payload and
    fuel less the taxi fuel, in red above the maximum, left out with either
-   not planned or fuel of unknown mass. The endurance is at cruise burn,
+   not planned or fuel of unknown weight. The endurance is at cruise burn,
    without taxi and unusable fuel.
 9. Changing only the fuel or payload in SkyDemon leaves the avionics'
    flight plan alone. Saved again changed after the set-up, they load
@@ -682,7 +684,7 @@ Guide: [Fuel and payload](efb.md#fuel-and-payload).
    start before the aircraft has flown or in a
    [turnaround](#words-used-on-this-page) after one there.
 10. `the aircraft differs` where SkyDemon's aircraft's empty weight, maximum
-    or envelope's highest mass differs by over 2 % from the sim's empty and
+    or envelope's highest weight differs by over 2 % from the sim's empty and
     maximum gross weight, or its tanks' capacity, known of each, from
     anything between the sim's usable fuel and all its tanks hold.
 
@@ -729,9 +731,9 @@ Guide: [Before takeoff](efb.md#before-takeoff).
 2. They differ by over 2 %, the fuel less up to the taxi fuel planned, the
    payload on the stations the plan loads, together. Fuel in assumed
    litres isn't compared.
-3. Loaded after that, or saved again with others, the line goes, or says
-   what differs then, without notifying. Changes in MSFS's
-   settings aren't followed. It goes with the takeoff.
+3. Loaded after that, or saved again with others, the line goes, as with
+   the takeoff, or says what differs, without notifying. Changes in
+   MSFS's settings aren't followed.
 4. Where just what is planned is aboard, the line tells a balance planned
    outside, by rule 14 of [Fuel and payload](#fuel-and-payload), without
    **Load**.
@@ -746,11 +748,10 @@ Guide: [Create SkyDemon aircraft](efb.md#create-skydemon-aircraft).
 1. It names the file as SkyDemon does, e.g.
    `Test Trainer 172 (D-EXXX).aircraft`, never over a file but as
    `… (D-EXXX) 2.aircraft` and so on, and writes into no linked folder.
-   Another tap within 5 seconds makes no second file.
-2. With a SimBrief user set up, each tap asks SimBrief for your latest
-   plan, 6 times an hour at most: beyond, the file has no equipment.
-   Only where the plan's aircraft is the sim's, of the same ICAO type
-   and registration whatever its dashes, its equipment goes in: items
+   Another tap within 5 seconds makes none.
+2. With a SimBrief user set, each tap asks for your latest plan, at most 6
+   times an hour, else without equipment. Where its aircraft has the sim's
+   ICAO type and registration, dashes aside, its equipment goes in: items
    10a and 10b, PBN codes and Mode S address.
 3. Its cruise profile is the [cruise measured](#the-flight-summed-up),
    `MSFS measured`, else the sim's design cruise, `MSFS estimate`.
@@ -898,8 +899,8 @@ Guide: [What it sets](cockpit-setup.md#what-it-sets).
    all else fits in full, shortens its parts to fit 75 characters, then
    leaves the last out as `…`, but names what else wasn't taken.
 2. What the EFB app set up shows until another route comes or the flight
-   ends; a route plugin's, after the avionics' name, at the time the app
-   first had it, until the flight ends or the plugin sets up again.
+   ends; a route plugin's, after the avionics' name and when the app first
+   had it, until the flight ends or its next.
 
 ## The fuel totalizer
 
@@ -1146,7 +1147,7 @@ The EFB app's import runs 6 times an hour at most.
    50 newest; else that closest to SimBrief's cruise airspeed at the
    route's level; else the first.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
-   e.g. 0.84 kg/L for diesel, or by mass, plus the aircraft's unusable
+   e.g. 0.84 kg/L for diesel, or by weight, plus the aircraft's unusable
    fuel, as SimBrief plans usable fuel: main tanks first, then centre, aux,
    tip, external and the rest, each to capacity; more is left out.
 5. Passengers, `pax_count` of `pax_weight`, sit front first. Where
@@ -1157,7 +1158,7 @@ The EFB app's import runs 6 times an hour at most.
 6. Bags and freight, `cargo`, go onto the baggage points, the first
    taking all, up to any limit. Other loading points, and fuel or
    payload not in kg or lb, keep SkyDemon's defaults. The text says
-   where the takeoff mass, by rule 8 of [Fuel and
+   where the takeoff weight, by rule 8 of [Fuel and
    payload](#fuel-and-payload), is then above the aircraft's maximum by
    over 5 kg, for the rounding, its unusable fuel, which its empty
    weight may hold, and what SimBrief's `taxi` fuel is above SkyDemon's.

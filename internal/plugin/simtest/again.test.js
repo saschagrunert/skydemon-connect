@@ -60,22 +60,22 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         for (let s = 0; s < 60; s++) {
           await pilot.stand(1);
           holds(was);
-          waits("Turn on the battery | Step 3 of 5");
+          waits("Turn on the battery");
         }
-        assert.match(page.said("stepsCard"), /Turn on the battery/);
+        assert.match(page.said("statusBar"), /^Turn on the battery$/);
         pilot.powerOn();
         await pilot.stand(2);
         // As the avionics start, they have values of their own.
         pilot.set({ [ALTITUDE]: 500, [COM1]: 118 });
-        waits("Avionics are starting | Step 5 of 5");
+        waits("Avionics are starting");
         for (let s = 0; s < 30; s++) {
           await pilot.stand(1);
           if (SET.test(page.said("statusBar"))) {
-            assert.match(page.said("setupHead"), /Cockpit set again/);
+            assert.match(page.tells("setupHead"), /[Cc]ockpit set again/);
           } else {
             assert.match(
               page.said("statusBar"),
-              /^(Avionics are starting|Setting the cockpit) \| Step 5 of 5$/,
+              /^(Avionics are starting|Setting the cockpit)$/,
             );
             assert.equal(page.said("setupHead"), "Will be set again");
           }
@@ -90,7 +90,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDCC);
         await pilot.shutDown();
         await pilot.powerAgain();
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
       }),
   );
 
@@ -113,16 +113,13 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         // With another load, which it doesn't set again: where a route
         // plugin loads the routes, the pilot is told before takeoff.
         if (avionics) {
-          efb.log.expectError(/^Before takeoff: the aircraft holds /);
+          efb.log.expectError(/^Before takeoff: fuel /);
         }
         const more = [loads[0], Object.assign({}, loads[1], { amount: 70 })];
         skyDemon.save(route(EDAA, EDCC, { loads: more, levelFt: 5000 }));
         await pilot.stand(10);
         const waits = () => {
-          assert.equal(
-            page.said("statusBar"),
-            "Turn on the avionics | Step 4 of 5",
-          );
+          assert.equal(page.said("statusBar"), "Turn on the avionics");
           assert.equal(page.said("setupNot"), "");
           assert.doesNotMatch(page.said("loadedLine"), /cockpit set-up/);
         };
@@ -189,7 +186,10 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         pilot.stopEngine();
         pilot.powerOff();
         await pilot.stand(20);
-        assert.match(page.said("stepsCard"), /Fuel, payload \| Turn on the b/);
+        assert.match(
+          page.said("stepsCard"),
+          /Fuel, payload \| The fuel and payload are l/,
+        );
         const more = [loads[0], Object.assign({}, loads[1], { amount: 70 })];
         skyDemon.save(route(EDBB, EDAA, { loads: more, levelFt: 5000 }));
         await pilot.stand(10);
@@ -197,7 +197,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.stand(1);
           assert.match(
             page.said("stepsCard"),
-            /Cockpit set \| Turn on the battery/,
+            /Avionics \| Cockpit set \| The cockpit is set by itself once /,
           );
           assert.equal(page.said("setupHead"), "Will be set again");
           assert.match(page.said("setupValues"), /^Altitude \| 5,000 ft \| /);
@@ -404,10 +404,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.match(page.said("setupHead"), /^Will be set (again )?for EDAA$/);
         skyDemon.save(route(EDAA, EDCC, { loads, levelFt: 6500 }));
         await pilot.stand(10);
-        assert.equal(
-          page.said("statusBar"),
-          "Turn on the battery | Step 3 of 5",
-        );
+        assert.equal(page.said("statusBar"), "Turn on the battery");
         assert.match(page.said("setupHead"), /^Will be set( again)?$/);
         assert.match(page.said("setupValues"), /Altitude \| 6,500 ft/);
         assert.equal(cockpit.read(ALTITUDE), 3000);

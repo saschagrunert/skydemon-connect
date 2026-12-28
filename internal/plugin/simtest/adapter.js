@@ -162,11 +162,13 @@ function htmlOf(el) {
 }
 
 /**
- * A page rendered, of view: { names, html, said, shown, amber, banded,
- * busy, needed, tap, tapIn }. names are those of its elements, the view's
+ * A page rendered, of view: { names, html, said, tells, shown, amber,
+ * banded, busy, needed, tap, tapIn }. names are those of its elements, the view's
  * refs, and html what one has; said is the text of its element of name, one
  * of the view's refs, its lines with " | " between, "" while it is hidden or
- * has none; shown whether it isn't hidden itself; amber whether it warns,
+ * has none, and tells the same, or what the page says in its place where it
+ * says it once: of the route below what was set, else its status line;
+ * shown whether it isn't hidden itself; amber whether it warns,
  * banded whether over its whole width, busy whether its dot is blue, and
  * needed whether it is filled, as the button the page needs; tap taps
  * it, and tapIn what it has with that value of an attribute, e.g. a button,
@@ -174,20 +176,25 @@ function htmlOf(el) {
  */
 function pageOf(view) {
   const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
+  const said = (name) => {
+    const el = element(name).instance;
+    return el.style.display === "none"
+      ? ""
+      : htmlOf(el)
+          .replace(/<[^>]*>/g, "|")
+          .replace(/(\s*\|\s*)+/g, " | ")
+          .replace(/^ \| | \| $/g, "")
+          .replace(/&#39;/g, "'")
+          .replace(/\u00a0/g, " ");
+  };
   return {
     names: Object.keys(view.refs),
     html: (name) => htmlOf(element(name).instance),
-    said: (name) => {
-      const el = element(name).instance;
-      return el.style.display === "none"
-        ? ""
-        : htmlOf(el)
-            .replace(/<[^>]*>/g, "|")
-            .replace(/(\s*\|\s*)+/g, " | ")
-            .replace(/^ \| | \| $/g, "")
-            .replace(/&#39;/g, "'")
-            .replace(/\u00a0/g, " ");
-    },
+    said,
+    tells: (name) =>
+      said(name) ||
+      (name === "routeLine" && said("sentLine")) ||
+      said("statusBar"),
     shown: (name) => element(name).instance.style.display !== "none",
     amber: (name) => {
       const el = element(name).instance;

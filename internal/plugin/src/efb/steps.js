@@ -287,8 +287,8 @@
     if (free) {
       return {
         short: "Turn on the avionics or start the engine",
-        title: "Turn on the avionics",
-        text: "Now or after the engine start: the cockpit is set by itself once they have power",
+        title: "Turn on the avionics or start the engine",
+        text: "The cockpit is set by itself once the avionics have power",
       };
     }
     if (label === "Avionics") {
@@ -313,11 +313,8 @@
       short: "Avionics are starting",
       title: "Avionics are starting",
       text:
-        (loads
-          ? "The fuel and payload are loaded in "
-          : "The cockpit is set in ") +
+        (loads ? "Fuel and payload loaded in " : "Cockpit set in ") +
         left +
-        (left === 1 ? " second" : " seconds") +
-        ", once their power has lasted",
+        (left === 1 ? " second" : " seconds"),
     };
   }

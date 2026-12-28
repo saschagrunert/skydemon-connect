@@ -1514,7 +1514,7 @@ test("Sender: once the cockpit set-up ran for a route, a later one's fuel from e
   assert.equal(s.page.get().load, null);
   assert.match(
     s.page.get().later,
-    /^The cockpit set-up loads them at the route's start \(\d+ NM away\)$/,
+    /^Will be loaded at the route's start \(\d+ NM away\)$/,
   );
 });
 

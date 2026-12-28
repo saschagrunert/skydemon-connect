@@ -112,7 +112,7 @@
     const maxDiffers = maxKg > 0 && max > 0 && differ(maxKg, max);
     if (maxDiffers) {
       out.push(
-        "SkyDemon's maximum mass " +
+        "SkyDemon's maximum weight " +
           kgText(maxKg) +
           ", the sim's " +
           kgText(max),
@@ -128,7 +128,7 @@
       out.push(
         "SkyDemon's envelope up to " +
           kgText(envelopeKg) +
-          ", the sim's maximum mass " +
+          ", the sim's maximum weight " +
           kgText(max),
       );
     }
@@ -224,12 +224,7 @@
         differ(low, held) &&
         differ(planned, held)
       ) {
-        out.push(
-          "the aircraft holds " +
-            text(held) +
-            " of fuel, SkyDemon plans " +
-            text(planned),
-        );
+        out.push("Fuel " + text(held) + ", planned " + text(planned));
       }
     }
     if (plan.stations.length > 0) {
@@ -247,7 +242,10 @@
       }
       if (differ(planned, held)) {
         out.push(
-          "payload " + kgText(held) + ", SkyDemon plans " + kgText(planned),
+          (out.length > 0 ? "payload " : "Payload ") +
+            kgText(held) +
+            ", planned " +
+            kgText(planned),
         );
       }
     }
@@ -260,7 +258,9 @@
    * @param {string} text
    */
   function taxiKinds(text) {
-    return [" of fuel", "payload ", "balance "].filter((k) => text.includes(k));
+    return ["fuel ", "payload ", "balance "].filter((k) =>
+      text.toLowerCase().includes(k),
+    );
   }
 
   /**

@@ -68,7 +68,7 @@ for (const savedFirst of [true, false]) {
       t.values["GROUND VELOCITY"] = 8;
       look(t);
       look(t);
-      assert.match(t.s.taxiStatus.get(), /^Before takeoff: .* 37\.9 L/);
+      assert.match(t.s.taxiStatus.get(), /^Fuel 37\.9 L/);
       assert.equal(warnings(t), 1);
     },
   );

@@ -8,6 +8,8 @@ const { test } = require("node:test");
 const { plain, settle } = require("./load.js");
 const {
   AIRPORTS,
+  OFFERED,
+  OFFERED_OVER,
   ROUTE,
   poll,
   pollGone,
@@ -913,11 +915,7 @@ test("Sender: decided late, a new route saved in the stand before a takeoff from
     await settle();
     assert.equal(t.s.counts(t.s.route), true, String(offline));
     assert.equal(t.s.canSend.get(), true, String(offline));
-    assert.equal(
-      t.s.status.get(),
-      "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
-      String(offline),
-    );
+    assert.equal(t.s.status.get(), OFFERED_OVER, String(offline));
     assert.equal(t.live.length, 1, String(offline));
   }
 });
@@ -930,10 +928,6 @@ const EDCC_ROUTE = Object.assign({}, ROUTE, {
     { lat: 50, lon: 10, aerodrome: true, type: "Aerodrome" },
   ],
 });
-
-// What the page says of a route saved during the flight, offered.
-const OFFERED =
-  "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
 
 test("Sender: a route offered in the stand before a takeoff from a stand on blocks with the engine running, no route for the flight from there, is offered no longer, until saved again", async () => {
   const box = { route: ROUTE };
@@ -950,7 +944,7 @@ test("Sender: a route offered in the stand before a takeoff from a stand on bloc
   box.route = Object.assign({}, EDCC_ROUTE, { savedAt: t.clock.now });
   await poll(t.s);
   await settle();
-  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.s.status.get(), OFFERED_OVER);
   assert.equal(t.live.length, 1);
   // Taken off, decided at once: no route for the flight, nor offered.
   await t.step(8, false, 10);
@@ -975,7 +969,7 @@ test("Sender: a route offered in the stand before a takeoff from a stand on bloc
   await t.step(8.5, true);
   await settle();
   assert.equal(t.s.counts(t.s.route), true);
-  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.s.status.get(), OFFERED_OVER);
   assert.equal(t.live.length, 1);
 });
 
@@ -1079,7 +1073,7 @@ test("Sender: cockpit set-up in a turnaround: a route offered in flight that doe
   await step(7.5, true);
   await step(7.8, true);
   await settle();
-  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.s.status.get(), OFFERED_OVER);
   assert.equal(t.live.length, 1);
   // Landed at EDBB and turned around there.
   await step(8, false, 40);
@@ -2140,7 +2134,7 @@ test("Sender: a route offered in flight, no route for the flight after a turnaro
   await efbFlyAlong(t, [7.2, 7.5]);
   box.route = TURN_ROUTE;
   await poll(t.s);
-  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.s.status.get(), OFFERED_OVER);
   assert.equal(t.live.length, 1);
   await efbTurnShort(t, box, [7.8]);
   assert.equal(t.s.elsewhere, TURN_ROUTE.id);
@@ -2167,7 +2161,7 @@ test("Sender: a route saved at the stand after a turnaround, away from its start
   const route = Object.assign({}, TURN_ROUTE, { savedAt: 3000000 });
   box.route = route;
   await poll(t.s);
-  assert.equal(t.s.status.get(), OFFERED);
+  assert.equal(t.s.status.get(), OFFERED_OVER);
   assert.equal(box.sent.length, 1);
   await efbTaxiToStart(t);
   assert.equal(box.sent.length, 2);

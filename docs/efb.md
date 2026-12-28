@@ -46,18 +46,17 @@ another one, which then stays until the next part of the flight.
 <p>
 <img src="images/efb/plan-936.png" width="420"
 alt="The EFB app's page Plan on the tablet, 936 px wide: the tabs Plan,
-Cockpit and Flight; the status line Not sent: a new route, saved during
-the flight. Tap Send to avionics to replace the flight plan; the route
-EDKB-EDFE with its distance, time and altitudes; the trip from the side,
-Top of climb 6 min, 4,500 ft, 3,500 ft, Descend at 37 min, 7.8 NM before,
-with its points below it; its alternate, EDFZ, 19 NM on, with 109.0 L left
-there, the two routes of a round trip to pick, 1 EDKB-EDFE and 2
-EDFE-EDKB, below them Send to avionics in blue, File on
-VATSIM and Plan in SimBrief; the fuel, payload and takeoff mass, with Load
-fuel and payload; the takeoff at EDKB, the landing at EDFE and at the
-alternate, each with its runway drawn to scale, the climb or descent over
-50 ft above it, what is needed of it and what is left; and Another plan with
-Import latest SimBrief plan">
+Cockpit and Flight; the status line New route: not in the avionics yet; the
+route EDKB-EDFE with its distance, time and altitudes; the trip from the
+side, Top of climb 6 min, 4,500 ft, 3,500 ft, Descend at 37 min, 7.8 NM
+before, with its points below it; its alternate, EDFZ, 19 NM on, with 109.0
+L left there, the two routes of a round trip to pick, 1 EDKB-EDFE and 2
+EDFE-EDKB, below them Send to avionics in blue, File on VATSIM and Plan in
+SimBrief; the fuel, payload and takeoff weight, which will be loaded at
+the route's start; the takeoff at EDKB, the landing at EDFE and at
+the alternate, each with its runway drawn to scale, the climb or descent
+over 50 ft above it, what is needed of it and what is left; and Import
+latest SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide: the status
 line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
@@ -94,7 +93,8 @@ destination's frequencies, and the block times">
 
 The page Flight in a window 1280 px wide: two columns.
 
-In two columns the page **Plan** has the balance and the takeoff and landing
+The page **Cockpit** has one column there too, with six values in a row. In
+two columns the page **Plan** has the balance and the takeoff and landing
 on the right, all else on the left; without either, the route on the left,
 the rest on the right. The page **Flight** has the pilot log on the right,
 and below it, while the takeoff or the landing shows on the left, the block
@@ -104,23 +104,24 @@ over the whole width.
 ### The status line
 
 The line below the tabs, on every page, says the most urgent thing in a
-few words: what to do, after a blue or an amber dot, e.g.
-`Turn on the battery` with `Step 4 of 6`, or to answer the question on
+few words: what to do, after a blue or an amber dot, e.g. the next step to a
+set cockpit, on blue, `Turn on the battery`, or to answer the question on
 the MFD; else what the app did, e.g. `Route loaded, cockpit set 14:32Z`
 with a green one, only for a route of this flight, once the cockpit was
 set for it. With the avionics off again before the flight, it says so
 after a grey one until they are on: what was set stays, and nothing is set
-twice. While the page **Cockpit** shows the steps, it says the same
-step, but on the way to the route's start what became of the route. With
+twice. While the page **Cockpit** shows the steps, it says which is
+next, but on the way to the route's start what became of the route. With
 the steps for the airport, as the route starts elsewhere, what became of
 the route, also the question on the MFD, is on that page alone. A route
 loaded without all its points or altitudes has an amber dot, and the line
 says what is missing. Where something is wrong the whole line is amber;
 for what the aircraft didn't take only until the takeoff, then just its
 dot, and after five minutes it no longer says so. Tap the line for the
-page **Cockpit**, which says it in full. Once an engine runs and the
-cockpit is set, until the takeoff, it also says when the SkyDemon running
-on this PC isn't connected, if you flew with it here the last time.
+page **Cockpit**, which has the rest, and the button for it. Once an
+engine runs and the cockpit is set, until the takeoff, it also says when
+the SkyDemon running on this PC isn't connected, if you flew with it here
+the last time.
 
 ### Plan
 
@@ -147,14 +148,13 @@ on this PC isn't connected, if you flew with it here the last time.
   one in use to follow it again. The blue button below them is what you
   need now: **Use this route** hands the one picked to the avionics,
   **Send to avionics** the one in use, where it wasn't sent.
-- **Fuel and payload:** what SkyDemon plans, with the takeoff mass, see
+- **Fuel and payload:** what SkyDemon plans, with the takeoff weight, see
   [Fuel and payload](#fuel-and-payload).
 - **Balance** as planned, with an envelope in your SkyDemon aircraft, see
   [The balance as planned](#the-balance-as-planned).
 - **Takeoff and landing:** how much of each runway you need, see
   [Takeoff and landing](#takeoff-and-landing).
-- **Another plan:**
-  [Import latest SimBrief plan](#import-latest-simbrief-plan).
+- [Import latest SimBrief plan](#import-latest-simbrief-plan).
 
 <img src="images/efb/plan-expanded-936.png" width="420"
 alt="The page Plan with four lines tapped: below the route's line the
@@ -169,56 +169,63 @@ distances** tapped.
 
 ### Cockpit
 
+With all set as planned, this page is one card: the values set, and all else
+below a tap. What asks for something stands above them.
+
 - **The steps to a set cockpit:** while
   [the set-up](cockpit-setup.md#when-it-sets-up) waits, what is done and
   what to do now: the route, its start, the fuel and payload, which need
   no power, the battery, the avionics, then the cockpit is set. They are
   the same in every aircraft. The avionics may come after the engine
   start.
-- **Route:** the route's name, and what was sent to the avionics and when,
-  or what the G1000, the G3000 or the G3X Touch did with the newest
-  route, e.g. that it asks, or that it is
-  [no route for this flight](#a-flight-without-a-route).
+- **Load fuel and payload,** only where no set-up loaded them or will, with
+  why, or [before takeoff](#before-takeoff) where they differ.
+- **Route,** only while there is something to do or to know of it: to send
+  it, or what the G1000, the G3000 or the G3X Touch did with it, e.g. that
+  it asks, that it is
+  [no route for this flight](#a-flight-without-a-route), or that the avionics
+  have it while the values below are still of the one flown.
 - **Cockpit:** each value [the set-up](cockpit-setup.md) set, before it
   each it will set, as far as the app knows it, e.g. the frequencies, but
-  not those on standby; in amber what the aircraft didn't take, and what
-  it didn't set and why; **All it set, and why** lists each value with
-  where it came from.
+  not those on standby; in amber above them what to set by hand, as the
+  aircraft didn't take it; and what it didn't set though the route or the
+  airport has it, and why. **All it set, and why** lists each value with
+  where it came from, what else it didn't set, and when the route was handed
+  to the avionics, with **Send again**.
   Set again for a changed route, it marks what changed. From
   [the turnaround](cockpit-setup.md#a-turnaround) after a landing on, it
   is of the next set-up, or says what that waits for.
-- **Fuel and payload:** above the others, only where no set-up loaded them
-  or will, or [before takeoff](#before-takeoff) where they differ.
-- [The cockpit set-up's switches](cockpit-setup.md#the-switch),
+- **Set-up switches, create aircraft,** tapped:
+  [the cockpit set-up's switches](cockpit-setup.md#the-switch),
   [Create SkyDemon aircraft](#create-skydemon-aircraft) and
-  SkyDemonConnect's version, e.g. `SkyDemonConnect v0.9.1`.
+  SkyDemonConnect's version, e.g. `SkyDemonConnect v0.9.1`. With a switch
+  off the line says so, e.g. `Off: fuel and payload`.
 
 <p>
 <img src="images/efb/starting-936.png" width="420"
 alt="The EFB app's page Cockpit on the tablet, 936 px wide, at the
-route's start: the steps Route, At its start, Fuel, payload, Battery and
-Avionics ticked, Cockpit set to come; Avionics are starting, the cockpit is set in
-2 seconds, with a bar of five parts, three of them filled; Route
-EDKB-EDFE, handed to the avionics; and the values that will be set">
+route's start: the status line Avionics are starting, on blue; the steps
+Route, At its start, Fuel, payload, Battery and Avionics ticked, Cockpit set to
+come; Cockpit set in 2 seconds, with a bar of five parts, three of them
+filled; and Cockpit for EDKB-EDFE with the values that will be set">
 <img src="images/efb/cockpit-936.png" width="420"
-alt="The page Cockpit once it is set: Route EDKB-EDFE, handed to the
-avionics at 14:32Z, with Send again; Cockpit set 14:32Z, with Set up the
-cockpit now, and the altitude, heading, QNH, radios, transponder, fuel
-and payload; the switches Cockpit set-up, With fuel and payload and Next
-frequency on standby; Create SkyDemon aircraft; and SkyDemonConnect's version">
+alt="The page Cockpit once it is set: the status line Route loaded, cockpit
+set 14:32Z; Cockpit for EDKB-EDFE, with Set up the cockpit now, the
+altitude, heading, QNH, radios, transponder, fuel and payload, and All it
+set, and why to tap; and the line Set-up switches, create aircraft to tap">
 </p>
 
 The page Cockpit as the avionics start, and once the cockpit is set.
 
 **Send to avionics** sends a route that wasn't sent, e.g. one saved
 during the flight or away from its start, also from the page **Plan**;
-**Send again** sends it anew. Either sets up the cockpit for it anew
-where it can. Where the G1000, the G3000 or the G3X Touch loads the
-routes, the button loads the route there instead, e.g. **Load in the
-G1000**, then **Load again in the G1000**. **Set up the cockpit now**
-sets up the cockpit anew, see
-[Anew with a tap](cockpit-setup.md#anew-with-a-tap). It isn't there while
-the first set-up at the route's start waits, e.g. for the avionics' power.
+**Send again**, below **All it set, and why**, sends it anew. Either sets
+up the cockpit for it anew where it can. Where the G1000, the G3000 or the
+G3X Touch loads the routes, the button loads the route there instead, e.g.
+**Load in the G1000**, then **Load again in the G1000**. **Set up the
+cockpit now** sets up the cockpit anew, see [Anew with a
+tap](cockpit-setup.md#anew-with-a-tap). It isn't there while the first
+set-up at the route's start waits, e.g. for the avionics' power.
 
 ### Flight
 
@@ -716,7 +723,7 @@ route, or another program answers in its place.
 alt="The EFB app with SkyDemon routes off: the status line SkyDemon
 routes are off: tick them in SkyDemonConnect's Settings, then restart it,
 the page Plan with EDKB (no route), where the aircraft stands, and the
-fuel and payload: Fuel on board 10.0 gal and Mass now 871 kg">
+fuel and payload: Fuel on board 10.0 gal and Weight now 871 kg">
 
 With SkyDemon routes off in SkyDemonConnect's settings.
 
@@ -756,8 +763,8 @@ starts at the route's start, on the ground within 5 NM of its first
 point, or if the flight starts in the air. One saved during the flight
 counts. So a route saved before the flight that starts elsewhere, e.g.
 yesterday's from another airport, is no route for this flight: the page
-**Cockpit** says `No route for this flight: …` under **Route**, and so
-does the status line once no step is left, see
+**Cockpit** says `No route for this flight: …` under **Route**, or the
+status line does once no step is left, see
 [the message list](troubleshooting.md#on-the-mfd). Where the route ends
 at your stand, they say to reverse it in SkyDemon instead: in amber where
 you saved it for this flight, as start and destination may be swapped.
@@ -781,7 +788,7 @@ alt="The EFB app's page Plan on the tablet, 936 px wide, at EDDK before
 the flight: the status line No route for this flight: your newest,
 EDKB-EDFE, starts 5.6 NM away; EDDK (no route), with the two routes of
 the newest file to pick, neither in use, and Send to avionics; and the fuel
-and payload: Fuel on board 10.0 gal and Mass now 871 kg">
+and payload: Fuel on board 10.0 gal and Weight now 871 kg">
 
 At EDDK, 5.6 NM from the newest route's start.
 
@@ -798,13 +805,14 @@ avionics are on. It does so again as you save the route with other fuel
 or payload before the flight: until the avionics are on, after that only
 where the app set up the cockpit.
 
-The button is on the page **Plan**, and on **Cockpit** too, with why,
-where the set-up didn't load them, and where they differ
-[before takeoff](#before-takeoff). Until the set-up loads them, the card
-says `Will be loaded with the cockpit set-up`, or why it won't, e.g. as
-the engines run, then `Loaded with the cockpit set-up`, until the
-takeoff. Changed in SkyDemon since, and not loaded again, the card says
-so and the button is on both pages.
+The button is blue on the pages **Plan** and **Cockpit**, with why, where
+the set-up or a tap on it didn't load them, and where they differ
+[before takeoff](#before-takeoff); else it is on **Plan** below **Tanks and
+seats**, tapped. Until the set-up loads them, the card says `Will be loaded
+with the cockpit set-up`, or why it won't, e.g. as the engines run, then
+`Loaded with the cockpit set-up`, until the takeoff. Changed in SkyDemon
+since, and not loaded again, the card says so and the button is on both
+pages.
 
 **Tanks and seats**, tapped, lists each load and the tank or seat it goes
 into, the endurance, and where SkyDemon's aircraft and the sim's differ,
@@ -835,16 +843,15 @@ furthest beyond it, and the words below say by how much:
   and the fuel on board include.
 
 <img src="images/efb/balance-leaves-936.png" width="420"
-alt="The page Plan for EDKB-LFMD: in the card Fuel and payload the figure
-Balance, Outside, 9 mm too far aft, in red; below it the card Balance as
-planned with the envelope up to 1,655 kg, the takeoff inside, the way in
-blue, red past the aft limit, and the landing beyond it: After 2:25 h, 9 mm
-too far aft">
+alt="The page Plan for EDKB-LFMD: below the card Fuel and payload the card
+Balance as planned with the envelope up to 1,655 kg, the takeoff inside, the
+way in blue, red past the aft limit, and the landing beyond it: After 2:25
+h, 9 mm too far aft">
 
 Inside at the takeoff, but the fuel burned moves this flight out of its
 limits.
 
-Tap the card for the masses, the arms and the limits of the takeoff, the
+Tap the card for the weights, the arms and the limits of the takeoff, the
 landing and the aircraft without fuel. It is worked out as SkyDemonConnect's
 [web planner](web.md#weight-and-balance) does, by the arms and limits your
 aircraft has in SkyDemon, and is as right as they are: your flight manual
@@ -859,29 +866,29 @@ The exact rule: [Fuel and payload](rules.md#fuel-and-payload), 14.
 At the route's start, once an engine runs and the cockpit is set, the app
 checks whether the aircraft holds SkyDemon's fuel and payload, also with
 the cockpit set-up off. Where they differ, a notification warns, and the
-status line says so in amber: tap it for **Load fuel and payload**. Load
-them, or change them in SkyDemon, and the line goes. It checks again as
-you taxi out or lift off to a hover, and warns once more only of what it
-didn't warn of yet, e.g. as you saved the route with other fuel after the
-engine start.
+status line says so in amber, e.g. `Fuel 80.0 L, planned 140.0 L`: tap it
+for **Load fuel and payload**. Load them, or change them in SkyDemon, and
+the line goes. It checks again as you taxi out or lift off to a hover, and
+warns once more only of what it didn't warn of yet, e.g. as you saved the
+route with other fuel after the engine start.
 
 Where they agree but the [balance](#the-balance-as-planned) is outside, it
-says that instead, e.g. `Before takeoff: balance 9 mm too far aft after 2:25
-h`: tap it for the balance's card. Loading doesn't help then: change people,
+says that instead, e.g. `Balance 9 mm too far aft after 2:25 h`: tap it for
+the balance's card. Loading doesn't help then: change people,
 baggage or fuel in SkyDemon, and save the route again. It says nothing of
 the balance where MSFS's aircraft has no seat for some of the payload, too
 small tanks or a payload of its own: its balance is another then.
 
 <img src="images/efb/taxi-936.png" width="420"
 alt="The EFB app's page Flight on the tablet, 936 px wide, taxiing out: the
-status line in amber, Before takeoff: the aircraft holds 80.0 L of fuel,
-SkyDemon plans 140.0 L; the next point; the ground speed of 8 kt, the wind,
-below it an arrow down with 11 and one to the right with 8 kt, and fuel; the
-takeoff on the wet runway 29 of 800 m from an intersection, 250 m left out
-and dark in the drawing, tight, 70 m left, what is advised reaching past the
-runway's end in amber, wet not counted, and the METAR nearest it, of Koln/Bonn
-(EDDK); the pilot log, below the start its AFIS as a button; and the block times
-with the engine start and off blocks">
+status line in amber, Fuel 80.0 L, planned 140.0 L; the next point; the
+ground speed of 8 kt, the wind, below it an arrow down with 11 and one to
+the right with 8 kt, and fuel; the takeoff on the wet runway 29 of 800 m
+from an intersection, 250 m left out and dark in the drawing, tight, 70 m
+left, what is advised reaching past the runway's end in amber, wet not
+counted, and the METAR nearest it, of Koln/Bonn (EDDK); the pilot log, below
+the start its AFIS as a button; and the block times with the engine start and
+off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.
@@ -950,9 +957,10 @@ it fills in what MSFS knows, so that you type less, and says what still
 needs the aircraft's handbook. It needs no route, but needs SkyDemon
 routes on.
 
-1. Tap **Cockpit**, then **Create** beside **Create SkyDemon aircraft**.
-   The page says which file it made, in `SkyDemonConnect\Aircraft` in
-   your Documents folder, and lists what came from where.
+1. Tap **Cockpit**, then its last line, then **Create** beside **Create
+   SkyDemon aircraft**. The page says which file it made, in
+   `SkyDemonConnect\Aircraft` in your Documents folder, and lists what
+   came from where.
 2. Close SkyDemon on the PC, and copy the file into SkyDemon's
    `Aircraft` folder, `SkyDemon\Aircraft` in Documents beside its Routes
    folder.

@@ -97,7 +97,7 @@ for (const avionics of ["G1000", null]) {
     () =>
       released(async (world) => {
         const { pilot, cockpit, efb } = world;
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         const set = efb.setup.last;
         const fuel = cockpit.fuelLitres();
         pilot.startEngine();

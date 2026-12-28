@@ -231,7 +231,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const { pilot, skyDemon, sim, efb } = world;
         const loads = [{ name: "Fuel", fuel: true, amount: 60 }];
         skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         // Else the set-up loads the fuel.
         pilot.brake(false);
         await pilot.stand(20);

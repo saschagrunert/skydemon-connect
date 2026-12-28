@@ -976,13 +976,20 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   );
   assert.doesNotMatch(STYLE, /gap:|grid|animation|transition/);
   // Any part of a page may be hidden: each is spaced below, not above.
-  has(
-    ".sdc-col > *, .skydemon-connect .sdc-steps-card { margin-bottom: 20px; }",
-  );
+  has(".sdc-col > * { margin-bottom: 20px; }");
+  // What asks for something is on blue, what is set by hand amber.
+  has(".sdc-status.sdc-todo { background: #1f4159; font-weight: bold; }");
+  // Six figures side by side on the page of one column alone.
+  has(".sdc-wide .sdc-one .sdc-three .sdc-figure { width: 16.66%; }");
+  has(".sdc-hand .sdc-value { color: #ffc040; }");
+  // The names of the values in one line each, so that these line up.
+  has(".sdc-three .sdc-label { white-space: nowrap; }");
   assert.match(STYLE, /\.sdc-card > \*,[^{]* \{ margin-bottom: 16px; \}/);
   has(".sdc-list > * + * { margin-top: 8px; }");
   // What a fold opens is smaller than the page's text, all alike.
-  has(".sdc-fold + .sdc-list { font-size: 0.8571em; }");
+  has(
+    ".sdc-fold + .sdc-list, .skydemon-connect .sdc-fold + .sdc-blocks > .sdc-list { font-size: 0.8571em; }",
+  );
   assert.doesNotMatch(STYLE, /\.sdc-loads \{/);
   // A line to tap alone is 60 px high, its padding taken back by its
   // margins in a card.
@@ -2597,17 +2604,16 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");
   assert.ok(file && plan);
-  // Below the routes of a file of several and Use this route, each with a
-  // line below them.
+  // Below the routes of a file of several and Use this route, with a line
+  // below them.
   const buttons = r.buttons.instance;
   const line = r.fileLine.instance;
   const routes = r.fileRoutes.instance;
   const use = r.useButtons.instance;
-  assert.deepEqual(r.planCard.instance.children.slice(-7), [
+  assert.deepEqual(r.planCard.instance.children.slice(-6), [
     routes,
     r.sendRow.instance,
     use,
-    r.useLine.instance,
     buttons,
     line,
     r.planCredits.instance,
@@ -2621,14 +2627,10 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
   assert.equal(line.style.display, "none");
   assert.equal(use.style.display, "none");
 
-  // A route: both, the line a hint.
+  // A route: the buttons, the line once they said something.
   sender.canFile.set(true);
   assert.equal(buttons.style.display, "");
-  assert.equal(line.style.display, "");
-  assert.equal(
-    line.innerHTML,
-    '<span class="sdc-hint">Both open in your usual browser on the PC</span>',
-  );
+  assert.equal(line.style.display, "none");
 
   plan.listeners.click();
   file.listeners.click();
@@ -2649,10 +2651,9 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
 test("view: of a file of several, a row of its routes above File on VATSIM and Plan in SimBrief picks the one they open with", () => {
   const { scope, sender, view } = viewed();
   const routes = view.refs.fileRoutes.instance;
-  const line = view.refs.fileLine.instance;
   assert.equal(routes.props.class, "sdc-buttons");
 
-  // Route 1 of 2 handed out: the row, with it picked, the hint saying so.
+  // Route 1 of 2 handed out: the row, with it picked.
   sender.files.takeIn(
     Object.assign({}, ROUTE, {
       routeNumber: 1,
@@ -2694,14 +2695,8 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   sender.keptFlown = sender.elsewhere = null;
   sender.details.set(routeDetails(scope, ROUTE));
   assert.equal(names(), "1 EDMK-EDNV: For this flight\nRoute 3: Not in use");
-  assert.equal(
-    line.innerHTML,
-    '<span class="sdc-hint">Both open the route picked in the PC\'s browser</span>',
-  );
   const use = view.refs.useButtons.instance;
-  const useLine = view.refs.useLine.instance;
   assert.equal(use.style.display, "none");
-  assert.equal(useLine.style.display, "none");
 
   // A tap on the third's button, or its text, picks it; one between
   // them, nothing.
@@ -2713,14 +2708,8 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   routes.listeners.click({ target: { parentNode: button(3) } });
   assert.equal(sender.filePicked.get(), 3);
   assert.match(routes.innerHTML, /sdc-picked" data-route="3"/);
-  // Not the one handed out: a button, with its hint below, to have it
-  // be; that of the two others stays.
+  // Not the one handed out: a button to have it be.
   assert.equal(use.style.display, "");
-  assert.equal(useLine.style.display, "");
-  assert.deepEqual(plain(useLine.children), [
-    "Use this route hands the route picked to the avionics",
-  ]);
-  assert.match(line.innerHTML, /Both open the route picked/);
   // The one blue button then: Send to avionics would send the first.
   const send = view.refs.sendRow.instance;
   sender.page.set(pageState({ send: true }));
@@ -2775,7 +2764,7 @@ test("view: the route's part of the page is written only when it changed", () =>
     },
   });
   // The live values' and the loads' writes too.
-  const others = { live: 0, fuelMore: 0 };
+  const others = { live: 0, fuelLoads: 0 };
   for (const name of Object.keys(others)) {
     const el = view.refs[name].instance;
     let v = el.innerHTML;
@@ -2798,11 +2787,11 @@ test("view: the route's part of the page is written only when it changed", () =>
   sender.details.set(details());
   assert.match(html, /VRP01/);
   assert.equal(writes, 2);
-  assert.equal(others.fuelMore, 2);
+  assert.equal(others.fuelLoads, 2);
   // Shown again, the same: nothing written.
   sender.details.set(details());
   assert.equal(writes, 2);
-  assert.equal(others.fuelMore, 2);
+  assert.equal(others.fuelLoads, 2);
   // On the ground, the live log each second, the same: written once.
   const live = {
     routeId: "r",
@@ -3525,8 +3514,8 @@ test("view: the status line, amber where something is wrong, a triangle where th
   sender.status.set("Handed to the avionics at 01:00Z");
   sender.setupWarn = false;
   sender.page.set(pageState({}));
-  sender.taxiStatus.set("Before takeoff: <x>");
-  assert.equal(text(), "|Before takeoff: &lt;x&gt;|");
+  sender.taxiStatus.set("Fuel <x>");
+  assert.equal(text(), "|Fuel &lt;x&gt;|");
   assert.ok(more() && bar.classes.has("sdc-bad"));
   // Nothing to do on the Cockpit page where SkyDemon isn't connected.
   sender.taxiStatus.set("");
@@ -3534,21 +3523,49 @@ test("view: the status line, amber where something is wrong, a triangle where th
   assert.match(text(), /^\|SkyDemon isn.*t connected: &lt;x&gt;\|$/);
   assert.ok(!more() && bar.classes.has("sdc-bad"));
   sender.skyDemonStatus.set("");
-  sender.taxiStatus.set("Before takeoff: <x>");
+  sender.taxiStatus.set("Fuel <x>");
   // On the page it opens, no triangle.
   bar.listeners.click();
   assert.ok(!more() && bar.classes.has("sdc-bad"));
   sender.taxiStatus.set("");
   assert.ok(!bar.classes.has("sdc-bad"));
-  // The route's own card tells its whole line.
-  assert.equal(
-    r.routeLine.instance.innerHTML,
-    '<div class="sdc-item"><span class="sdc-mark ok"></span>Handed to the avionics at 01:00Z</div>',
-  );
-  // A route loaded only in part, amber in both.
+  // The route has a card of its own while a set-up has no lines to put it
+  // below, and only for more than this line says.
+  const shown = (name) => r[name].instance.style.display !== "none";
+  const handed =
+    '<div class="sdc-item"><span class="sdc-mark ok"></span>Handed to the avionics at 01:00Z</div>';
+  assert.ok(shown("routeCard"));
+  assert.equal(r.routeLine.instance.innerHTML, handed);
+  sender.setupLines.set(["Heading bug 090°"]);
+  assert.ok(!shown("routeCard") && shown("sentPart"));
+  assert.equal(r.sentLine.instance.innerHTML, handed);
+  assert.ok(!shown("sentButtons"));
+  sender.canSend.set(true);
+  assert.ok(!shown("routeCard") && shown("sentButtons"));
+  let again = 0;
+  sender.sendNewest = () => again++;
+  r.sendAgain.instance.listeners.click();
+  assert.equal(again, 1);
+  // Of what was set for another route, its card names it.
+  const { setupOf } = sender;
+  sender.setupOf = () => "";
+  sender.page.set(pageState({ left: 1 }));
+  assert.ok(shown("routeCard") && !shown("sentPart"));
+  assert.equal(r.setupName.instance.innerHTML, "Cockpit");
+  sender.setupOf = setupOf;
+  sender.page.set(pageState({}));
+  assert.ok(!shown("routeCard"));
+  // A route loaded only in part, amber: with its button, not said twice.
   sender.status.set("The G1000: EDAA-EDBB loaded without 2 points");
   assert.equal(text(), "|The G1000: EDAA-EDBB loaded without 2 points|");
   assert.ok(bar.classes.has("sdc-bad"));
+  assert.ok(shown("routeCard") && shown("sendButtons"));
+  assert.ok(!shown("routeLine") && !shown("sentPart"));
+  sender.canSend.set(false);
+  assert.ok(!shown("routeCard"));
+  // But where something more urgent is.
+  sender.taxiStatus.set("Fuel <x>");
+  assert.ok(shown("routeCard"));
   assert.match(r.routeLine.instance.innerHTML, /sdc-mark warn/);
 });
 
@@ -3606,7 +3623,10 @@ test("view: that the aircraft didn't take all goes from the status line five min
   assert.match(bar.innerHTML, /sdc-mark ok/);
   // The Cockpit page names it still, in amber.
   r.cockpitTab.instance.listeners.click();
-  assert.ok(r.setupBad.instance.innerHTML.includes("ADF standby 340 AA"));
+  assert.match(
+    r.setupBad.instance.innerHTML,
+    /Set by hand, .*sdc-hand.*>ADF standby<.*>340</,
+  );
   assert.match(r.setupHead.instance.innerHTML, /sdc-mark warn/);
   // Not again for the same, also set again, nor for the route saved again
   // in flight; for a new line it is.
@@ -3722,7 +3742,7 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
         o,
       ),
     );
-    return [s.mark, s.text, s.note].join("|");
+    return [s.mark, s.text, s.step ? "step" : ""].join("|");
   };
   const did = (summary, warn) => ({
     summary,
@@ -3761,17 +3781,17 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
     failing: true,
     status: "SkyDemonConnect isn't answering",
     sent: false,
-    taxi: "Before takeoff: x",
+    taxi: "Fuel x",
     page: pageState({ send: true, setUp: true }),
     steps: step(2, "Battery", "Turn on the battery"),
     setup: { summary: "Set up now: waits", warn: false, waiting: true },
   };
   assert.equal(of(all), "warn|SkyDemonConnect isn't answering|");
   all.failing = false;
-  assert.equal(of(all), "warn|Before takeoff: x|");
+  assert.equal(of(all), "warn|Fuel x|");
   all.taxi = "";
   all.status = "Not sent: a new route";
-  assert.equal(of(all), "busy|Turn on the battery|Step 3 of 5");
+  assert.equal(of(all), "busy|Turn on the battery|step");
   // SkyDemon not connected: not over a route to send, the avionics'
   // question or what a tap does, but over a route for another flight, and
   // over what was loaded in part.
@@ -3808,12 +3828,12 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
   assert.equal(of(all), "busy|Set up now: waits|");
   // The next route's card says so, and what then happens.
   all.next = true;
-  assert.equal(of(all), "busy|Not sent: a new route|Step 2 of 5");
+  assert.equal(of(all), "busy|Not sent: a new route|");
   all.next = false;
   all.page.setUp = false;
-  assert.equal(of(all), "busy|Not sent: a new route|Step 2 of 5");
+  assert.equal(of(all), "busy|Not sent: a new route|");
   all.status = "";
-  assert.equal(of(all), "busy|Not at the route's start|Step 2 of 5");
+  assert.equal(of(all), "busy|Not at the route's start|");
   // What the set-up did, and when, also a route plugin's.
   assert.equal(
     of({ setup: did("The G1000: Cockpit set 14:32Z: ALT 4500") }),
@@ -3968,7 +3988,7 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
   );
   assert.equal(
     of(Object.assign({ steps: step(2, "Battery", "Turn it on") }, asked)),
-    "busy|Turn it on|Step 3 of 5",
+    "busy|Turn it on|step",
   );
 });
 
@@ -4056,6 +4076,11 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
     );
   sender.steps.set(look());
   assert.ok(shown("stepsCard"));
+  // The step to do is the status line's, on blue, and not again in the card.
+  const step = sender.steps.get();
+  assert.ok(text("statusBar").includes(step.short), text("statusBar"));
+  assert.ok(r.statusBar.instance.classes.has("sdc-todo"));
+  assert.ok(!text("stepsCard").includes(step.title), text("stepsCard"));
   assert.equal(text("setupHead"), "|Will be set|");
   assert.match(r.setupValues.instance.innerHTML, /sdc-three sdc-coming/);
   assert.match(text("setupValues"), /Payload\|80 kg\|/);
@@ -4089,10 +4114,22 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   sender.steps.set(look({ noLoads: "the engines run" }));
   assert.doesNotMatch(text("setupValues"), /Payload/);
   assert.equal(text("setupNot"), "Not the fuel and payload: the engines run");
+  // Where to go, also where the line has no more than the step.
+  const status = sender.status.get();
+  sender.status.set("");
+  sender.steps.set(
+    look({
+      state: "Cockpit not set up: not at the route's start (12 NM away)",
+      atStart: false,
+    }),
+  );
+  assert.equal(text("statusBar"), "|Not at the route&#39;s start|");
+  assert.match(text("stepsCard"), /\|Go to AD01\|/);
+  sender.status.set(status);
   sender.steps.set(look());
   assert.match(text("setupLine"), /What it waits for/);
   assert.match(
-    text("setupMore"),
+    text("setupLines"),
     /waits for the avionics&#39; power\|Power after 30 s: …/,
   );
   // Without the fuel and payload switched on, not those.
@@ -4136,10 +4173,12 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   assert.equal(text("setupValues"), "|Heading|090°|");
   assert.equal(
     text("setupBad"),
-    "|Autopilot altitude FL80 not taken by this aircraft|",
+    "|Set by hand, not taken by this aircraft:|Altitude|FL80|",
   );
-  assert.equal(text("setupNot"), "Not set: ADF (no NDB on the route)");
-  assert.match(text("setupMore"), /Heading bug 090°: &lt;b&gt;/);
+  // Nothing to do about it: below the tap alone.
+  assert.ok(!shown("setupNot"));
+  assert.match(text("setupLines"), /ADF not set: no NDB on the route/);
+  assert.match(text("setupLines"), /Heading bug 090°: &lt;b&gt;/);
   // About to set up anew: what it will set, no warning, and what it did
   // below a tap.
   sender.steps.set(look());
@@ -4147,7 +4186,7 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   assert.match(text("setupValues"), /\|COM1\|/);
   assert.ok(!shown("setupBad"));
   assert.match(
-    text("setupMore"),
+    text("setupLines"),
     /^\|Cockpit set 01:00Z: .*\|Heading bug 090°.*not taken by/,
   );
   sender.steps.set(null);
@@ -4156,18 +4195,36 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   sender.setupStatus.set("Cockpit set again 01:05Z (the route changed)");
   assert.equal(text("setupValues"), "|COM1|121.900|EDAA|Heading|090°|changed|");
   assert.match(
-    text("setupMore"),
+    text("setupLines"),
     /Heading bug 090°.*\|Set before:\|COM1 121\.900.*\|Heading bug 080°/,
   );
   sender.setupEarlier = [];
   // What a tap on Set up the cockpit now asked the route plugin for, in
-  // its place, the Route card saying what happened to the route.
+  // its place, on the status line alone, the Route card saying what happened
+  // to the route.
   const route = text("routeLine");
   const asks = "Asking the G1000 to set up the cockpit…";
   sender.page.set(pageState({ asks }));
-  assert.equal(text("setupHead"), "|" + asks + "|");
+  assert.ok(!shown("setupHead"));
   assert.ok(r.statusBar.instance.innerHTML.includes(asks));
   assert.equal(text("routeLine"), route);
+  sender.taxiStatus.set("Fuel x");
+  assert.equal(text("setupHead"), "|" + asks + "|");
+  sender.taxiStatus.set("");
+  sender.page.set(pageState());
+  // Before takeoff the status line says that the fuel differs, not why.
+  const brakeOff = "Fuel and payload not loaded: the parking brake is off";
+  sender.setupLines.set([brakeOff]);
+  sender.taxiStatus.set("Fuel x");
+  sender.page.set(pageState({ load: "" }));
+  assert.equal(
+    text("setupNot"),
+    "Not set: fuel and payload (the parking brake is off)",
+  );
+  sender.taxiStatus.set("");
+  sender.page.set(pageState({ load: brakeOff, missed: true }));
+  assert.ok(!shown("setupNot"));
+  assert.ok(text("statusBar").includes(brakeOff));
   sender.page.set(pageState());
   // One that set nothing the page knows: all it says.
   sender.setupWarn = false;
@@ -4175,6 +4232,19 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   sender.setupLines.set([]);
   assert.equal(text("setupHead"), "|Cockpit set 01:00Z: LIGHTS|");
   assert.ok(!shown("setupValues") && !shown("setupBad") && !shown("setupNot"));
+});
+
+test("view: what to tap Set up the cockpit now for, once on the page, where the status line says it, with the button", () => {
+  const { sender, r } = viewed();
+  const shown = (name) => r[name].instance.style.display !== "none";
+  const why = "Cockpit left as it is: set up before the last landing";
+  sender.setupState.set(why);
+  assert.ok(shown("setupHead") && !shown("setUpButtons"));
+  sender.page.set(pageState({ setUp: true }));
+  assert.ok(r.statusBar.instance.innerHTML.includes(why));
+  assert.ok(!shown("setupHead") && shown("setUpButtons"));
+  sender.taxiStatus.set("Fuel x");
+  assert.ok(shown("setupHead") && shown("setUpButtons"));
 });
 
 test("view: Send to avionics on the Cockpit page, filled where needed, then on the Plan page too, Send again once sent", () => {
@@ -4256,13 +4326,31 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   assert.ok(!shown("fuelMore"));
   r.fuelFold.instance.listeners.click();
   assert.ok(shown("fuelMore"));
-  assert.match(r.fuelMore.instance.innerHTML, /^<table class="sdc-loads">/);
+  assert.match(r.fuelLoads.instance.innerHTML, /^<table class="sdc-loads">/);
+  assert.ok(!shown("reloadButtons"));
+  // Load where it can, below them, as nothing asks for it.
+  const more = r.fuelMore.instance.children;
+  assert.deepEqual(more, [r.fuelLoads.instance, r.reloadButtons.instance]);
   sender.canLoad.set(true);
-  assert.ok(shown("loadButtons") && !shown("needCard"));
-  assert.ok(!r.load.instance.classes.has("sdc-needed"));
+  assert.ok(shown("reloadButtons") && !shown("loadButtons"));
+  assert.ok(!shown("needCard"));
+  assert.ok(!r.reload.instance.classes.has("sdc-needed"));
+  r.reload.instance.listeners.click();
+  assert.equal(loaded, 1);
+  // On the card again once a tap on it went wrong.
+  sender.loadMark.set("warn");
+  sender.loadStatus.set("Not loaded (MSFS didn't answer)");
+  assert.ok(shown("loadButtons") && !shown("reloadButtons"));
+  assert.ok(r.load.instance.classes.has("sdc-needed"));
+  assert.ok(shown("needButtons"));
+  assert.ok(shown("needStatus") && !shown("needLine"));
+  assert.ok(r.needCard.instance.classes.has("sdc-asks"));
+  sender.loadStatus.set("");
+  assert.ok(shown("reloadButtons") && !shown("loadButtons"));
 
   // Needed: with why, escaped, on both pages.
   sender.page.set(pageState({ load: "Fuel and payload not loaded: <why>" }));
+  assert.ok(shown("loadButtons") && !shown("reloadButtons"));
   assert.ok(r.load.instance.classes.has("sdc-needed"));
   assert.ok(shown("needCard") && shown("needButtons"));
   // Above the others, amber, as what is wrong, not as what the pilot has
@@ -4274,32 +4362,55 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   sender.page.set(
     pageState({ load: "Fuel and payload not loaded: <why>", missed: true }),
   );
-  const [first] = r.cockpitPage.instance.children[1].children;
-  assert.equal(first.children[0], r.needCard.instance);
+  const [column] = r.cockpitPage.instance.children;
+  assert.ok(column.children[1] === r.needCard.instance);
+  // Not again below the status line that says it.
+  assert.equal(text("statusBar"), "Fuel and payload not loaded: &lt;why&gt;");
+  assert.ok(!shown("needLine") && !shown("loadedLine"));
+  assert.ok(shown("needButtons") && shown("loadButtons"));
+  const { status } = sender;
+  const before = status.get();
+  sender.failing = "x";
+  status.set("SkyDemonConnect isn't answering");
   assert.deepEqual(amber(), [true, true]);
-  sender.page.set(pageState({ load: "Cockpit set-up is off" }));
+  sender.failing = null;
+  status.set(before);
+  const left = "Fuel and payload not loaded: left to you";
+  sender.page.set(pageState({ load: left }));
   assert.deepEqual(amber(), [false, false]);
-  assert.equal(text("needLine"), "Cockpit set-up is off");
+  assert.equal(text("needLine"), left);
+  // That the set-up is off, its card says below: here only on the Plan page.
+  sender.page.set(pageState({ load: "Cockpit set-up is off" }));
+  assert.equal(text("loadedLine"), "Cockpit set-up is off");
+  assert.ok(shown("needButtons") && !shown("needLine"));
   // To come by itself: said on the Plan page alone, the button not filled.
   sender.page.set(
     pageState({ later: "Will be loaded with the cockpit set-up" }),
   );
   assert.equal(text("loadedLine"), "Will be loaded with the cockpit set-up");
-  assert.ok(!shown("needCard"));
-  assert.ok(!r.load.instance.classes.has("sdc-needed"));
+  assert.ok(!shown("needCard") && !shown("loadButtons"));
   sender.page.set(pageState({ load: "Fuel and payload not loaded: <why>" }));
   assert.equal(text("loadedLine"), "Fuel and payload not loaded: &lt;why&gt;");
   assert.equal(text("needLine"), "Fuel and payload not loaded: &lt;why&gt;");
   r.load.instance.listeners.click();
   r.loadHere.instance.listeners.click();
-  assert.equal(loaded, 2);
+  assert.equal(loaded, 3);
 
-  // The warning before takeoff, Load without a why of its own.
-  sender.taxiStatus.set("Before takeoff: <payload>");
+  // The warning before takeoff, which the status line says, Load without a
+  // why of its own.
+  sender.taxiStatus.set("Payload <1 kg>");
   sender.page.set(pageState({ load: "" }));
-  assert.equal(text("taxiLine"), "Before takeoff: &lt;payload&gt;");
-  assert.equal(text("needLine"), "Before takeoff: &lt;payload&gt;");
+  assert.equal(text("statusBar"), "Payload &lt;1 kg&gt;");
+  assert.ok(!shown("taxiLine") && !shown("needLine"));
   assert.ok(shown("loadButtons") && !shown("loadedLine"));
+  assert.ok(shown("needButtons"));
+  // In the cards while that says something else.
+  sender.failing = "x";
+  status.set("SkyDemonConnect isn't answering");
+  assert.equal(text("taxiLine"), "Payload &lt;1 kg&gt;");
+  assert.equal(text("needLine"), "Payload &lt;1 kg&gt;");
+  sender.failing = null;
+  status.set(before);
 
   // What loading said, on both, until the flight ends.
   sender.taxiStatus.set("");
@@ -4311,7 +4422,9 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
     sdcItem("ok", "Loaded at 01:00Z: &lt;x&gt;"),
   );
   assert.equal(text("loadStatus"), "Loaded at 01:00Z: &lt;x&gt;");
+  // Of what, without the button.
   assert.equal(text("needStatus"), "Loaded at 01:00Z: &lt;x&gt;");
+  assert.ok(!shown("needLine") && !r.needCard.instance.classes.has("sdc-asks"));
   assert.ok(shown("needCard") && !shown("needButtons"));
 
   // Of what the aircraft didn't take, that alone, where it tells it, also
@@ -4386,7 +4499,7 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
 
   // Where the aircraft differ, said on the line to tap.
   const d = routeDetails(scope, ROUTE);
-  d.plan.differences = ["Maximum takeoff mass 1,000 kg, not 1,100 kg"];
+  d.plan.differences = ["Maximum takeoff weight 1,000 kg, not 1,100 kg"];
   sender.details.set(d);
   assert.equal(
     r.fuelLine.instance.innerHTML,
@@ -4428,7 +4541,29 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   r.loadsSwitch.instance.listeners.click();
   r.nextSwitch.instance.listeners.click();
   assert.deepEqual(toggled, ["setup", "loads", "next"]);
-  // What failed, only then.
+  // Below a tap, but which are off is seen without it.
+  assert.equal(r.toolsMore.instance.style.display, "none");
+  const LINE = "|Set-up switches, create aircraft|";
+  assert.equal(
+    text("toolsLine"),
+    LINE + "Off: cockpit set-up, fuel and payload, next frequency on standby|",
+  );
+  r.toolsFold.instance.listeners.click();
+  assert.equal(r.toolsMore.instance.style.display, "");
+  assert.equal(text("toolsLine"), LINE);
+  r.toolsFold.instance.listeners.click();
+  sender.setupSwitch.on.set(true);
+  sender.nextSwitch.on.set(true);
+  assert.equal(text("toolsLine"), LINE + "Off: fuel and payload|");
+  // Closed with the flight, too.
+  r.toolsFold.instance.listeners.click();
+  assert.equal(text("toolsLine"), LINE);
+  sender.page.set(pageState({ flight: 1 }));
+  assert.equal(r.toolsMore.instance.style.display, "none");
+  assert.equal(text("toolsLine"), LINE + "Off: fuel and payload|");
+  sender.loadsSwitch.on.set(true);
+  assert.equal(text("toolsLine"), LINE);
+  // What failed, only then, and without the tap.
   assert.equal(r.switchLine.instance.style.display, "none");
   sender.setupSwitch.status.set("Not changed (<no answer>)");
   assert.equal(
@@ -4436,14 +4571,17 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
     "Not changed (&lt;no answer&gt;)",
   );
   assert.equal(r.switchLine.instance.style.display, "");
+  assert.ok(!r.toolsMore.instance.children.includes(r.switchLine.instance));
 });
 
 test("view: SkyDemonConnect's version at the Cockpit page's end, small, once an answer told it, escaped", () => {
   const { sender, r } = viewed();
   const line = r.versionLine.instance;
-  const [, columns] = r.cockpitPage.instance.children;
-  assert.equal(columns.children[1].children.at(-1), line);
-  assert.equal(line.props.class, "sdc-hint sdc-plain");
+  const [column] = r.cockpitPage.instance.children;
+  assert.equal(column.children.at(-1), r.toolsCard.instance);
+  assert.equal(r.toolsCard.instance.children.at(-1), r.toolsMore.instance);
+  assert.equal(r.toolsMore.instance.children.at(-1), line);
+  assert.equal(line.props.class, "sdc-hint");
   assert.equal(line.style.display, "none");
   sender.connectVersion.set("v0.9.1-31-gbcaddc6");
   assert.equal(line.innerHTML, "SkyDemonConnect v0.9.1-31-gbcaddc6");
@@ -4756,7 +4894,7 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   const seats = "Payload 200 kg 2 stations";
   assert.equal(
     line(route),
-    fuel + "; " + seats + "; Takeoff mass 1,172 kg of 1,200 kg",
+    fuel + "; " + seats + "; Takeoff weight 1,172 kg of 1,200 kg",
   );
   // Above the maximum, in red; without one, the mass alone.
   const heavy = Object.assign({}, route, {
@@ -4764,7 +4902,7 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   });
   assert.ok(
     line(heavy).endsWith(
-      '; Takeoff mass <span class="sdc-low">1,172 kg</span> of 1,100 kg',
+      '; Takeoff weight <span class="sdc-low">1,172 kg</span> of 1,100 kg',
     ),
     line(heavy),
   );
@@ -4772,7 +4910,7 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
     profile: { emptyKg: 900, fuelKgPerL: 0.72 },
   });
   assert.deepEqual(plain(takeoffMass(noMax)), { kg: 1172.4, maxKg: 0 });
-  assert.ok(line(noMax).endsWith("; Takeoff mass 1,172 kg"), line(noMax));
+  assert.ok(line(noMax).endsWith("; Takeoff weight 1,172 kg"), line(noMax));
   // In kg, the fuel's own mass.
   const kg = Object.assign({}, route, {
     fuelUnit: "kg",
@@ -4792,7 +4930,7 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   // No tanks, e.g. a glider: the payload's mass; no more taxi fuel than fuel.
   const payload = Object.assign({}, route, { loads: route.loads.slice(1) });
   assert.equal(takeoffMass(payload).kg, 1100.4);
-  assert.equal(line(payload), seats + "; Takeoff mass 1,100 kg of 1,200 kg");
+  assert.equal(line(payload), seats + "; Takeoff weight 1,100 kg of 1,200 kg");
   const little = Object.assign({}, route, {
     loads: [{ name: "Fuel", fuel: true, amount: 2 }, route.loads[1]],
   });
@@ -4984,7 +5122,7 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
     pageState({
       send: true,
       flight: 1,
-      later: "The cockpit set-up loads them at the route's start (60 NM away)",
+      later: "Will be loaded at the route's start (60 NM away)",
     }),
   );
   // Not once a route plugin loads the routes, with that answer.
@@ -5082,12 +5220,17 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   );
 });
 
-test("view: from WIDE_PX on, each page in two columns", () => {
+test("view: from WIDE_PX on, the pages Plan and Flight in two columns", () => {
   const { view, r } = viewed();
   const root = r.root.instance;
   const wide = () => r.main.instance.classes.has("sdc-wide");
-  // Each page's parts are in two columns, one above the other until wide.
-  for (const name of ["plan", "cockpit", "flight"]) {
+  // The parts of the pages Plan and Flight are in two columns, one above the
+  // other until wide; those of Cockpit always.
+  assert.deepEqual(
+    Array.from(r.cockpitPage.instance.children, (c) => c.props.class),
+    ["sdc-col"],
+  );
+  for (const name of ["plan", "flight"]) {
     const columns = r[name + "Page"].instance.children.at(-1);
     assert.equal(columns.props.class, "sdc-cols", name);
     assert.deepEqual(
@@ -5472,7 +5615,8 @@ test("view: what a tap's answer says is after its dot, in the EFB as in a window
 test("view: neither Import latest SimBrief plan nor Create SkyDemon aircraft while SkyDemon routes are off", () => {
   const { sender, r } = viewed();
   const cards = () =>
-    ["importCard", "createCard"].map((n) => r[n].instance.style.display);
+    ["importCard", "createPart"].map((n) => r[n].instance.style.display);
+  const line = () => r.toolsLine.instance.innerHTML.replace(/<[^>]*>/g, "");
   assert.deepEqual(cards(), ["", ""]);
   for (const why of [
     "SkyDemon routes are off: tick them in Settings and restart",
@@ -5480,8 +5624,10 @@ test("view: neither Import latest SimBrief plan nor Create SkyDemon aircraft whi
   ]) {
     sender.update(null, false, false, why);
     assert.deepEqual(cards(), ["none", "none"], why);
+    assert.equal(line(), "Set-up switches");
     sender.update(null, false, false, "");
     assert.deepEqual(cards(), ["", ""]);
+    assert.equal(line(), "Set-up switches, create aircraft");
   }
 });
 

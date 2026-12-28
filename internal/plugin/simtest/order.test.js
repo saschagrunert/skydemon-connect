@@ -67,8 +67,8 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
       await pilot.stand(30);
       assert.equal(litres(cockpit), 100);
       assert.equal(Math.round(cockpit.read(STATION)), 176);
-      assert.equal(page.said("loadedLine"), LOADED);
-      assert.equal(page.said("statusBar"), "Turn on the battery | Step 4 of 6");
+      assert.equal(page.tells("loadedLine"), LOADED);
+      assert.equal(page.said("statusBar"), "Turn on the battery");
       assert.equal(pageOf(page), "cockpit");
       await body(Object.assign({ page }, world));
     });
@@ -80,7 +80,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
     assert.ok(
       efb.setupLines().some((l) => /^Fuel and payload, SkyDemon's: /.test(l)),
     );
-    assert.equal(page.said("loadedLine"), LOADED);
+    assert.equal(page.tells("loadedLine"), LOADED);
     assert.equal(page.said("needLine"), "");
     assert.equal(page.said("setupBad"), "");
     if (g) {
@@ -127,29 +127,26 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         await pilot.stand(40);
         assert.equal(
           page.said("statusBar"),
-          "Turn on the avionics or start the engine | Step 5 of 6",
+          "Turn on the avionics or start the engine",
         );
         assert.doesNotMatch(page.said("stepsCard"), /On already\?/);
         engineAlone(pilot);
         for (let s = 0; s < 60; s++) {
           await pilot.stand(1);
           assert.equal(pageOf(page), "cockpit");
-          assert.equal(page.said("loadedLine"), LOADED);
+          assert.equal(page.tells("loadedLine"), LOADED);
           assert.doesNotMatch(page.said("setupNot"), /fuel and payload/);
           assert.ok(!page.amber("statusBar"));
         }
         // Not turned on for long after the engine: maybe it doesn't tell.
         assert.match(page.said("stepsCard"), /On already\?/);
-        assert.equal(
-          page.said("statusBar"),
-          "Turn on the avionics | Step 5 of 6",
-        );
+        assert.equal(page.said("statusBar"), "Turn on the avionics");
         pilot.powerOn();
         await pilot.stand(8);
         assert.equal(pageOf(page), "cockpit");
         for (let s = 0; s < 22; s++) {
           await pilot.stand(1);
-          assert.equal(page.said("loadedLine"), LOADED);
+          assert.equal(page.tells("loadedLine"), LOADED);
         }
         set(world);
         assert.equal(pageOf(page), "flight");
@@ -205,7 +202,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         own();
         await pilot.stand(20);
         assert.equal(litres(cockpit), 100);
-        assert.equal(page.said("loadedLine"), LOADED);
+        assert.equal(page.tells("loadedLine"), LOADED);
         pilot.powerOn();
         await pilot.stand(1);
         own();
@@ -230,7 +227,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         pilot.powerOn();
         await pilot.stand(1);
         pilot.set({ [LEFT]: 5 });
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         await pilot.stand(5);
         assert.notEqual(page.said("loadedLine"), LOADED);
         await pilot.stand(30);
@@ -265,29 +262,23 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         skyDemon.save(route(EDAA, EDBB, PLANNED(100)), { ago: 3600 });
         await pilot.stand(30);
         assert.ok(litres(cockpit) > 100);
-        assert.equal(
-          page.said("statusBar"),
-          "Turn on the battery | Step 3 of 5",
-        );
+        assert.equal(page.said("statusBar"), "Turn on the battery");
         battery(pilot);
         await pilot.stand(5);
         // Not yet the engine, which would keep them out.
-        assert.equal(
-          page.said("statusBar"),
-          "Turn on the avionics | Step 4 of 5",
-        );
+        assert.equal(page.said("statusBar"), "Turn on the avionics");
         await pilot.stand(15);
         assert.equal(litres(cockpit), 100);
         assert.equal(
           page.said("statusBar"),
-          "Turn on the avionics or start the engine | Step 5 of 6",
+          "Turn on the avionics or start the engine",
         );
         engineAlone(pilot);
         await pilot.stand(20);
         pilot.powerOn();
         await pilot.stand(30);
         assert.match(page.said("statusBar"), SET);
-        assert.equal(page.said("loadedLine"), LOADED);
+        assert.equal(page.tells("loadedLine"), LOADED);
         efb.notifications.never(DIFFERS);
       }),
   );
@@ -300,7 +291,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         " the engine",
       () =>
         loaded(async ({ pilot, cockpit, efb }) => {
-          efb.log.expectError(/^Before takeoff: the aircraft holds /);
+          efb.log.expectError(/^Before takeoff: fuel /);
           pilot.did("fills a tank");
           pilot.set({ [LEFT]: 20 });
           // Two seconds before the battery: not the aircraft's own.
@@ -341,7 +332,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         skyDemon.save(route(EDAA, EDBB, PLANNED(70)));
         await pilot.stand(20);
         assert.equal(litres(cockpit), 70);
-        assert.equal(page.said("loadedLine"), LOADED);
+        assert.equal(page.tells("loadedLine"), LOADED);
         // Another way there.
         skyDemon.save(route(EDAA, EDCC, PLANNED(90)));
         await pilot.stand(30);
@@ -349,11 +340,11 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
         battery(pilot);
         engineAlone(pilot);
         await pilot.stand(20);
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         skyDemon.save(route(EDAA, EDCC, PLANNED(60)));
         await pilot.stand(20);
         assert.equal(
-          page.said("loadedLine"),
+          page.tells("loadedLine"),
           "The cockpit set-up won't load them: the engines run",
         );
         pilot.powerOn();
@@ -406,7 +397,7 @@ for (const avionics of ["G1000", null]) {
         pilot.startEngine();
         await pilot.stand(40);
         assert.equal(pageOf(page), "plan");
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         skyDemon.save(route(EDAA, EDBB, PLANNED(60)));
         const seen = [];
         for (let s = 0; s < 30; s++) {
@@ -437,10 +428,10 @@ for (const avionics of ["G1000", null]) {
         await pilot.prepare();
         pilot.startEngine();
         await pilot.stand(20);
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         skyDemon.save(route(EDAA, EDBB, PLANNED(60)));
         await pilot.stand(20);
-        assert.match(page.said("statusBar"), DIFFERS);
+        assert.match(page.said("statusBar"), /^Fuel .*, planned /);
         assert.equal(efb.notifications.count(DIFFERS), 0);
         await pilot.taxi(20);
         assert.equal(efb.notifications.count(DIFFERS), 1);
@@ -488,7 +479,7 @@ for (const avionics of ["G1000", null]) {
         assert.match(page.said("statusBar"), SET);
         await pilot.taxi(20);
         assert.equal(warned(), 1);
-        assert.match(page.said("statusBar"), /^Before takeoff: payload /);
+        assert.match(page.said("statusBar"), /^Payload /);
         await pilot.stand(20);
         await pilot.taxi(20);
         assert.equal(warned(), 1);

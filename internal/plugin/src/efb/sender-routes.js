@@ -972,7 +972,7 @@
         this.waiting = { start: false, notify: true };
         this.say(
           this.savedSinceLift(route)
-            ? OFFERED_TEXT
+            ? OFFERED_TEXT + this.haveText()
             : "Not sent yet: " +
                 this.nameOf(route) +
                 " starts near where the aircraft took off. Tap Send to avionics to load it",

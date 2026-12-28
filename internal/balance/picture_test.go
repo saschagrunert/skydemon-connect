@@ -60,7 +60,7 @@ func pictured(t *testing.T, name string, change func(f *balance.Flight)) *balanc
 func saidIn(p *balance.Picture) string {
 	return strings.Join([]string{
 		string(p.State), string(p.Tone), string(p.Limit), p.Where, p.Says,
-		strings.Join(p.Brief[:], " "), p.Warn, strings.TrimSuffix(p.Note, alwaysNote),
+		p.Warn, strings.TrimSuffix(p.Note, alwaysNote),
 	}, "|")
 }
 
@@ -69,22 +69,21 @@ func TestPicturedWords(t *testing.T) {
 	t.Parallel()
 
 	for name, want := range map[string]string{
-		"inside": "inside|ok|forward|Forward limit|57 mm inside|Inside by 57 mm||",
-		"near":   "inside|ok|aft|Aft limit|10 mm inside|Inside by 10 mm||",
-		"limit":  "inside|ok|aft|Aft limit|On the limit|Inside on the limit||",
-		"leaves": "outside|bad|aft|After 2:25 h|9 mm too far aft|Outside 9 mm too far aft|" +
+		"inside": "inside|ok|forward|Forward limit|57 mm inside||",
+		"near":   "inside|ok|aft|Aft limit|10 mm inside||",
+		"limit":  "inside|ok|aft|Aft limit|On the limit||",
+		"leaves": "outside|bad|aft|After 2:25 h|9 mm too far aft|" +
 			"balance 9 mm too far aft after 2:25 h|" + changeNote,
 		"enters": "outside|bad|forward|At takeoff|15 mm too far forward|" +
-			"Outside 15 mm too far forward|" +
 			"balance 15 mm too far forward at takeoff|" + changeNote,
-		"heavy": "outside|bad|heavy|From takeoff on|40 kg too heavy|Outside 40 kg too heavy|" +
+		"heavy": "outside|bad|heavy|From takeoff on|40 kg too heavy|" +
 			"balance 40 kg too heavy from takeoff on|" + changeNote,
-		"maximum": "outside|bad|heavy|At takeoff|10 kg too heavy|Outside 10 kg too heavy|" +
+		"maximum": "outside|bad|heavy|At takeoff|10 kg too heavy|" +
 			"balance 10 kg too heavy at takeoff|" + changeNote,
-		"light": "outside|bad|light|After 17 min|5 kg too light|Outside 5 kg too light|" +
+		"light": "outside|bad|light|After 17 min|5 kg too light|" +
 			"balance 5 kg too light after 17 min|" + changeNote,
-		"later": "later|warn|aft|With less than 96 L left|Too far aft|Inside until landing||",
-		"tanks": "tanks|warn|aft|At worst, by tank|4 mm too far aft|Depends on the tanks||" +
+		"later": "later|warn|aft|With less than 96 L left|Too far aft||",
+		"tanks": "tanks|warn|aft|At worst, by tank|4 mm too far aft||" +
 			tanksNote,
 	} {
 		if got := saidIn(pictured(t, name, nil)); got != want {
@@ -107,7 +106,7 @@ func TestPicturedRarely(t *testing.T) {
 			func(f *balance.Flight) {
 				f.MinuteAfter = func(float64) int { return 205 }
 			},
-			"outside|bad|aft|At landing|9 mm too far aft|Outside 9 mm too far aft|" +
+			"outside|bad|aft|At landing|9 mm too far aft|" +
 				"balance 9 mm too far aft at landing|" + changeNote,
 		},
 		{
@@ -116,20 +115,20 @@ func TestPicturedRarely(t *testing.T) {
 				f.BurnedKg, f.UsableKg = 80, 100
 				f.MinuteAfter = func(float64) int { return 205 }
 			},
-			"inside|ok|aft|Aft limit, at landing|5 mm inside|Inside by 5 mm||",
+			"inside|ok|aft|Aft limit, at landing|5 mm inside||",
 		},
 		{
 			"the last of the fuel", "leaves",
 			func(f *balance.Flight) {
 				f.BurnedKg, f.LeftAfter = 100, func(float64) float64 { return 0.04 }
 			},
-			"later|warn|aft|With the last of the fuel|Too far aft|Inside until landing||",
+			"later|warn|aft|With the last of the fuel|Too far aft||",
 		},
 		{
 			// What can't be used isn't in what is left, see Flight.LeftAfter.
 			"with unusable fuel", "later",
 			func(f *balance.Flight) { f.UsableKg = f.FuelKg - 4 },
-			"later|warn|aft|With less than 96 L usable left|Too far aft|Inside until landing||",
+			"later|warn|aft|With less than 96 L usable left|Too far aft||",
 		},
 		{
 			"the last of the usable fuel", "leaves",
@@ -137,14 +136,14 @@ func TestPicturedRarely(t *testing.T) {
 				f.BurnedKg, f.LeftAfter = 100, func(float64) float64 { return 0.04 }
 				f.UsableKg = f.FuelKg - 4
 			},
-			"later|warn|aft|With the last of the usable fuel|Too far aft|Inside until landing||",
+			"later|warn|aft|With the last of the usable fuel|Too far aft||",
 		},
 		{
 			"two limits", "heavy",
 			func(f *balance.Flight) {
 				f.Plane.Limits[3].ArmMM, f.Plane.Limits[4].ArmMM = 1090, 1090
 			},
-			"outside|bad|aft|From takeoff on|6 mm too far aft|Outside 6 mm too far aft|" +
+			"outside|bad|aft|From takeoff on|6 mm too far aft|" +
 				"balance 6 mm too far aft from takeoff on|Also 40 kg too heavy. " + changeNote,
 		},
 		{
@@ -155,7 +154,7 @@ func TestPicturedRarely(t *testing.T) {
 				f.Loads[2].Amount += 15.97
 				f.TakeoffKg -= 30 - 15.97
 			},
-			"outside|bad|aft|From takeoff on|30 mm too far aft|Outside 30 mm too far aft|" +
+			"outside|bad|aft|From takeoff on|30 mm too far aft|" +
 				"balance 30 mm too far aft from takeoff on|" + changeNote,
 		},
 		{
@@ -166,13 +165,12 @@ func TestPicturedRarely(t *testing.T) {
 				f.MinuteAfter = func(kg float64) int { return int(kg) }
 			},
 			"outside|bad|forward|At takeoff|15 mm too far forward|" +
-				"Outside 15 mm too far forward|" +
 				"balance 15 mm too far forward at takeoff|" + changeNote,
 		},
 		{
 			"another by the tanks", "tanks",
 			func(f *balance.Flight) { f.Plane.MaxKg = 1600 },
-			"outside|bad|heavy|At takeoff|11 kg too heavy|Outside 11 kg too heavy|" +
+			"outside|bad|heavy|At takeoff|11 kg too heavy|" +
 				"balance 11 kg too heavy at takeoff|" +
 				"By the tanks also 4 mm too far aft. " + changeNote,
 		},
@@ -181,7 +179,7 @@ func TestPicturedRarely(t *testing.T) {
 			func(f *balance.Flight) {
 				f.Plane.Limits = balance.LimitsOf(t, "2160,1100,2160,1655,2200,1655,2200,1100")
 			},
-			"tanks|warn|forward|At worst, by tank|12 mm too far forward|Depends on the tanks||" +
+			"tanks|warn|forward|At worst, by tank|12 mm too far forward||" +
 				tanksNote + "Also 4 mm too far aft. ",
 		},
 		{
@@ -190,19 +188,19 @@ func TestPicturedRarely(t *testing.T) {
 			func(f *balance.Flight) {
 				f.Plane.Limits = balance.LimitsOf(t, "2150,1100,2150,1655,2190,1655,2190,1100")
 			},
-			"tanks|warn|aft|At worst, by tank|14 mm too far aft|Depends on the tanks||" +
+			"tanks|warn|aft|At worst, by tank|14 mm too far aft||" +
 				tanksNote + "Also 2 mm too far forward. ",
 		},
 		{
 			"later by the tanks", "tanks",
 			func(f *balance.Flight) { f.BurnedKg = 100 },
-			"later|warn|aft|With less than 112 L left|Too far aft|Inside until landing||" +
+			"later|warn|aft|With less than 112 L left|Too far aft||" +
 				tanksNote,
 		},
 		{
 			"across", "inside",
 			func(f *balance.Flight) { f.Plane.Lateral = true },
-			"inside|ok|forward|Forward limit|57 mm inside|Inside by 57 mm||" + alwaysNote +
+			"inside|ok|forward|Forward limit|57 mm inside||" + alwaysNote +
 				" Arms across the aircraft aren't checked.",
 		},
 	} {

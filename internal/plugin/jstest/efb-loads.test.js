@@ -9,6 +9,7 @@ const { test } = require("node:test");
 const { simVar, plain, recorded, quietConsole, settle } = require("./load.js");
 const {
   app,
+  beforeTakeoff,
   C172,
   sender,
   LBS,
@@ -1606,7 +1607,7 @@ test("fuel and payload of 1,000 or more shown with the thousands apart, as each 
     '<div class="sdc-figures">' +
       '<div class="sdc-figure"><div class="sdc-label">Fuel on board</div>' +
       '<div class="sdc-value">1,250.0 gal</div></div>' +
-      '<div class="sdc-figure"><div class="sdc-label">Mass now</div>' +
+      '<div class="sdc-figure"><div class="sdc-label">Weight now</div>' +
       '<div class="sdc-value">2,100 kg</div></div></div>',
   );
   assert.equal(ownLoadsHtml({ gallons: NaN, mass: null }), "");
@@ -1656,14 +1657,7 @@ test("fuel shown by tank, before takeoff and as changed, in gal and lb", () => {
     values["FUEL TANK LEFT MAIN QUANTITY"] = 10;
     values["FUEL TANK RIGHT MAIN QUANTITY"] = 10;
     assert.deepEqual(plain(taxiCheck(route, plan)), [
-      "the aircraft holds " +
-        shown(20) +
-        " " +
-        text +
-        " of fuel, SkyDemon plans " +
-        shown(30) +
-        " " +
-        text,
+      "Fuel " + shown(20) + " " + text + ", planned " + shown(30) + " " + text,
     ]);
     assert.equal(
       loadsChange({ gallons: 25, lbs: 0 }, { gallons: 20, lbs: 0 }, route),
@@ -1852,24 +1846,24 @@ test("aircraftCheck: where SkyDemon's aircraft and the sim's differ", () => {
   // its tanks hold.
   assert.deepEqual(plain(aircraftCheck(route)), [
     "SkyDemon's empty weight 900 kg, the sim's 795 kg",
-    "SkyDemon's envelope up to 1,280 kg, the sim's maximum mass 1,200 kg",
+    "SkyDemon's envelope up to 1,280 kg, the sim's maximum weight 1,200 kg",
   ]);
 
-  // Smaller tanks; the maximum mass says what the envelope would.
+  // Smaller tanks; the maximum weight says what the envelope would.
   values["FUEL TANK LEFT MAIN CAPACITY"] = 14;
   values["FUEL TANK RIGHT MAIN CAPACITY"] = 14;
   route.profile.maxKg = 1280;
   assert.deepEqual(plain(aircraftCheck(route)), [
     "SkyDemon's empty weight 900 kg, the sim's 795 kg",
-    "SkyDemon's maximum mass 1,280 kg, the sim's 1,200 kg",
+    "SkyDemon's maximum weight 1,280 kg, the sim's 1,200 kg",
     "SkyDemon's fuel capacity 154.0 L (148.0 usable), the sim's 106.0 L (28.0 gal)",
   ]);
 
   // Both above the sim's, apart: each.
   route.profile.envelopeMaxKg = 1350;
   assert.deepEqual(plain(aircraftCheck(route)).slice(1, 3), [
-    "SkyDemon's maximum mass 1,280 kg, the sim's 1,200 kg",
-    "SkyDemon's envelope up to 1,350 kg, the sim's maximum mass 1,200 kg",
+    "SkyDemon's maximum weight 1,280 kg, the sim's 1,200 kg",
+    "SkyDemon's envelope up to 1,350 kg, the sim's maximum weight 1,200 kg",
   ]);
 });
 
@@ -2826,9 +2820,7 @@ test("taxiCheck: the fuel and payload held against SkyDemon's, as the aircraft c
   values["FUEL TANK LEFT MAIN QUANTITY"] = 8.8;
   assert.deepEqual(check(), []);
   values["FUEL TANK LEFT MAIN QUANTITY"] = 8.5;
-  assert.deepEqual(check(), [
-    "the aircraft holds 70.0 L of fuel, SkyDemon plans 75.7 L",
-  ]);
+  assert.deepEqual(check(), ["Fuel 70.0 L, planned 75.7 L"]);
   // More than planned, by more than 2 %.
   values["FUEL TANK LEFT MAIN QUANTITY"] = 10.3;
   assert.deepEqual(check(), []);
@@ -2837,7 +2829,7 @@ test("taxiCheck: the fuel and payload held against SkyDemon's, as the aircraft c
   values["FUEL TANK LEFT MAIN QUANTITY"] = 10;
   // The payload of the stations planned, all together.
   values["PAYLOAD STATION WEIGHT:2"] = 0;
-  assert.deepEqual(check(), ["payload 80 kg, SkyDemon plans 160 kg"]);
+  assert.deepEqual(check(), ["Payload 80 kg, planned 160 kg"]);
   values["PAYLOAD STATION WEIGHT:2"] = 78 * 2.20462262;
   assert.deepEqual(check(), []);
   // Fuel in assumed litres isn't compared.
@@ -2872,8 +2864,7 @@ test("Sender: taxiing out, the fuel and payload are checked once a flight, also 
   const box = { route: Object.assign({}, NAV_ROUTE, { cockpitSetup: false }) };
   const { s, values, notes, logged } = cockpitSender(box);
   await poll(s);
-  const warn =
-    "Before takeoff: the aircraft holds 0.0 L of fuel, SkyDemon plans 75.7 L; payload 0 kg, SkyDemon plans 160 kg";
+  const warn = "Fuel 0.0 L, planned 75.7 L; payload 0 kg, planned 160 kg";
   // Standing or slow, nothing.
   s.checkTaxi();
   values["GROUND VELOCITY"] = 5;
@@ -2882,7 +2873,7 @@ test("Sender: taxiing out, the fuel and payload are checked once a flight, also 
   values["GROUND VELOCITY"] = 8;
   s.checkTaxi();
   assert.equal(s.taxiStatus.get(), warn);
-  assert.equal(notes[notes.length - 1], warn);
+  assert.equal(notes[notes.length - 1], beforeTakeoff(warn));
   // Once.
   const n = notes.length;
   s.checkTaxi();
@@ -2953,10 +2944,7 @@ async function warnedTaxiing(box) {
   await poll(t.s);
   t.values["GROUND VELOCITY"] = 8;
   look();
-  assert.equal(
-    t.s.taxiStatus.get(),
-    "Before takeoff: the aircraft holds 37.9 L of fuel, SkyDemon plans 113.6 L",
-  );
+  assert.equal(t.s.taxiStatus.get(), "Fuel 37.9 L, planned 113.6 L");
   const warnings = () =>
     t.notes.filter((n) => n.startsWith("Before takeoff: ")).length;
   assert.equal(warnings(), 1);
@@ -2972,10 +2960,7 @@ test("Sender: the warning of the fuel and payload taxiing out goes once they are
   await settle();
   t.look();
   assert.match(t.s.loadStatus.get(), /fuel/);
-  assert.equal(
-    t.s.taxiStatus.get(),
-    "Before takeoff: the aircraft holds 75.7 L of fuel, SkyDemon plans 113.6 L",
-  );
+  assert.equal(t.s.taxiStatus.get(), "Fuel 75.7 L, planned 113.6 L");
   assert.equal(t.warnings(), 1);
   // Loaded, still taxiing: it goes, and so does the offer to load.
   box.refused = [];
@@ -3030,10 +3015,7 @@ test("Sender: the warning of the fuel and payload taxiing out follows the route'
   box.route = fuelRoute("n2", 20, 2);
   await poll(t.s);
   t.look();
-  assert.equal(
-    t.s.taxiStatus.get(),
-    "Before takeoff: the aircraft holds 37.9 L of fuel, SkyDemon plans 75.7 L",
-  );
+  assert.equal(t.s.taxiStatus.get(), "Fuel 37.9 L, planned 75.7 L");
   assert.equal(t.warnings(), 1);
   // Another route, starting elsewhere: none of it.
   box.route = Object.assign(fuelRoute("n3", 30, 3), {
@@ -3161,25 +3143,16 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   assert.equal(why(), NOT, "no position");
   values["PLANE LATITUDE"] = 50;
   values["PLANE LONGITUDE"] = 7.5;
-  assert.equal(
-    later(),
-    "The cockpit set-up loads them at the route's start (19 NM away)",
-  );
+  assert.equal(later(), "Will be loaded at the route's start (19 NM away)");
   // Also of one that waits for nothing: it sets up anew after the move
   // there. Near its start, only what waits for it.
   s.waiting = null;
   assert.equal(why(), NOT, "not decided on in this flight yet");
   s.decidedFor = "r";
-  assert.equal(
-    later(),
-    "The cockpit set-up loads them at the route's start (19 NM away)",
-  );
+  assert.equal(later(), "Will be loaded at the route's start (19 NM away)");
   s.waiting = { start: true };
   values["PLANE LONGITUDE"] = 7.05;
-  assert.equal(
-    later(),
-    "The cockpit set-up loads them at the route's start (1.9 NM away)",
-  );
+  assert.equal(later(), "Will be loaded at the route's start (1.9 NM away)");
   s.lastId = "older";
   assert.equal(why(), NOT, "another route's wait");
   s.lastId = "r";
@@ -3244,7 +3217,7 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   s.setupSwitch.on.set(true);
   assert.equal(why(), null);
   // Why, their line says.
-  s.taxiStatus.set("Before takeoff: payload 80 kg, SkyDemon plans 160 kg");
+  s.taxiStatus.set("Payload 80 kg, planned 160 kg");
   assert.equal(why(), "");
 });
 
@@ -3717,5 +3690,5 @@ test("Sender: a route plugin's set-up that loaded its route's fuel doesn't hide 
   await poll(s);
   assert.match(s.setupStatus.get(), /^The G3000: Cockpit set /);
   assert.equal(s.canLoad.get(), true);
-  assert.match(s.page.get().later, /^The cockpit set-up loads them at /);
+  assert.match(s.page.get().later, /^Will be loaded at the route's start /);
 });

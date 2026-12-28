@@ -674,10 +674,11 @@ async function windowProblems(page) {
     await tab.click();
     const found = await page.evaluate((least) => {
       const wrong = [];
-      // The longest text of the button beside the route's head, see
-      // Sender.sendText.
-      document.getElementById("efb-send").textContent =
-        "Load again in the G3X Touch";
+      // The longest text of the button beside the route's head, or what
+      // happened to it, see Sender.sendText.
+      for (const id of ["efb-send", "efb-sendAgain"]) {
+        document.getElementById(id).textContent = "Load again in the G3X Touch";
+      }
       const all = (selector) =>
         Array.from(document.querySelectorAll(selector)).filter((el) =>
           el.checkVisibility(),

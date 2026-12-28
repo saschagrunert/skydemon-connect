@@ -278,7 +278,6 @@ interface BalancePicture {
   tone: "ok" | "warn" | "bad";
   where: string;
   says: string;
-  brief: [string, string];
   note: string;
   warn: string;
   limit: "forward" | "aft" | "heavy" | "light";

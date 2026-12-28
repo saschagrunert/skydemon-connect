@@ -33,14 +33,12 @@ type Picture struct {
 	State State `json:"state"`
 	Tone  Tone  `json:"tone"`
 	// Where and Says are the verdict: which limit or since when, and by how
-	// much. Brief is it in two lines for a figure beside others, Note the
-	// sentences below the opened table, and Warn what to say before the
-	// takeoff, "" but for the state Outside.
-	Where string    `json:"where"`
-	Says  string    `json:"says"`
-	Brief [2]string `json:"brief"`
-	Note  string    `json:"note"`
-	Warn  string    `json:"warn"`
+	// much. Note is the sentences below the opened table, and Warn what to say
+	// before the takeoff, "" but for the state Outside.
+	Where string `json:"where"`
+	Says  string `json:"says"`
+	Note  string `json:"note"`
+	Warn  string `json:"warn"`
 	// Limit is the one that counts: the one the flight is nearest to or
 	// beyond.
 	Limit Limit `json:"limit"`
@@ -177,7 +175,6 @@ func (d *drawing) say(out *Picture) {
 		since := d.since(*worst.Min)
 
 		out.Tone, out.Where, out.Says = ToneBad, capital(since), beyondBy(worst)
-		out.Brief = [2]string{"Outside", out.Says}
 		out.Warn = "balance " + out.Says + " " + since
 		notes = slices.Insert(notes, 0,
 			"Change people, baggage or fuel in SkyDemon, then save the route again.")
@@ -185,19 +182,15 @@ func (d *drawing) say(out *Picture) {
 		out.Tone, out.Where, out.Says = ToneWarn, "At worst, by tank", beyondBy(
 			d.Balance.Outside[0],
 		)
-		out.Brief = [2]string{"Depends", "on the tanks"}
 	case Later:
 		first := d.Balance.Outside[0]
 		out.Tone, out.Where, out.Says = ToneWarn, d.once(first.Left), capital(beyond(first.Limit))
-		out.Brief = [2]string{"Inside", "until landing"}
 	case Inside, Unknown:
 		near := d.near()
 		out.Tone, out.Where, out.Says = ToneOK, d.nearest(near), "On the limit"
-		out.Brief = [2]string{"Inside", "on the limit"}
 
 		if near.By > 0 {
-			by := prose.Thousands(near.By) + " mm"
-			out.Says, out.Brief[1] = by+" inside", "by "+by
+			out.Says = prose.Thousands(near.By) + " mm inside"
 		}
 	}
 

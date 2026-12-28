@@ -450,7 +450,7 @@ for (const [aircraft, avionics] of [
         skyDemon.save(route(EDAA, EDBB, { loads }));
         await pilot.stand(30);
         const said = () =>
-          ["setupHead", "needLine", "loadedLine"].map((id) => page.said(id));
+          ["setupHead", "needLine", "loadedLine"].map((id) => page.tells(id));
         const why = / starts near where the aircraft took off/;
         assert.match(said()[0], why);
         assert.match(said()[0], TAP_SET_UP);
