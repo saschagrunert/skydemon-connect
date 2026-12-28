@@ -234,23 +234,27 @@ type Profile struct {
 type Told struct {
 	// CockpitSetup is whether the route plugin and the EFB app set up the
 	// cockpit at the route's start, and CockpitLoads whether they load the
-	// fuel and payload then, and CockpitNext whether they put the frequency
-	// called next on COM1's standby, settings of SkyDemonConnect's, and
+	// fuel and payload then, CockpitNext whether they put the frequency
+	// called next on COM1's standby, and CockpitBug whether they set the
+	// heading bug at takeoff and on final, settings of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
 	// did, as its page shows it, "" for nothing, CockpitSetupRun the
 	// number of that set-up, see routeserver.SetupRunParam, and
 	// CockpitSetupPlan that of the fuel and payload it was to load, see
 	// routeserver.SetupPlanParam, each 0, left out, for none, and
 	// CockpitSetupState what it does meanwhile or has yet to do, e.g. that
-	// it waits for the avionics' power: the route server sets them with
-	// each answer, as Follows.
+	// it waits for the avionics' power, and CockpitBugDone what the route
+	// plugin last set the heading bug to at takeoff or on final, "" for
+	// nothing: the route server sets them with each answer, as Follows.
 	CockpitSetup      bool   `json:"cockpitSetup"`
 	CockpitLoads      bool   `json:"cockpitLoads"`
 	CockpitNext       bool   `json:"cockpitNext"`
+	CockpitBug        bool   `json:"cockpitBug"`
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
 	CockpitSetupRun   int64  `json:"cockpitSetupRun,omitempty"`
 	CockpitSetupPlan  int64  `json:"cockpitSetupPlan,omitempty"`
 	CockpitSetupState string `json:"cockpitSetupState,omitempty"`
+	CockpitBugDone    string `json:"cockpitBugDone,omitempty"`
 	// AvionicsPlan is, for the EFB app, the avionics' flight plan once that
 	// is no longer the route as the route plugin loaded it, as that tells
 	// it, see routeserver.PlanParam, "" while it is: the pilot log follows

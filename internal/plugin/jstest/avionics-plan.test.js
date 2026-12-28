@@ -1585,6 +1585,75 @@ test("how far the avionics are on an approach is told as their flight phase has 
   assert.equal(await phase(4, legs, direct("BRAVO", undefined, [50, 8])), "a");
 });
 
+test("the final of the approach loaded is known for the heading bug, its course the station's, else as the avionics worked the leg out", async () => {
+  // 5 NM from FRANK due west to the runway, the missed approach beyond.
+  const legs = (initialDtk, fixTypeFlags = 8) => [
+    leg("OSPAK", {}, [50, 8.13]),
+    leg("FRANK", { fixTypeFlags }, [50, 8]),
+    Object.assign(leg("", { fixIcao: "RED EDFE26  " }, [50, 7.87]), {
+      calculated: { endLat: 50, endLon: 7.87, initialDtk },
+    }),
+    leg("OTTER", {}, [50, 7.7], 2),
+  ];
+  const final = async (of, more = {}, on = legs(268.6), active = 1) =>
+    approachTold(
+      of,
+      Object.assign(
+        {
+          before: ({ fms }, fpl) => {
+            fms.set([[APPROACH, on]], active);
+            if (more.visual) {
+              fpl.procedureDetails = {
+                approachIndex: -1,
+                approachFacilityIcao: airport("EDBB"),
+              };
+              fpl.getUserData = (key) =>
+                key === "visual_approach" ? "26" : undefined;
+            }
+          },
+        },
+        more,
+      ),
+    );
+  const LOC = { ils: { freqMHz: 110.3 } };
+  for (const [name, of, more, want, card] of [
+    ["ILS", {}, {}, 257, BY_ILS],
+    ["its localizer without a course", {}, LOC, 269, "ILS_110.30_IFSW_269_"],
+    // It is flown against its front course, which the card tells.
+    ["BC", { approachType: 11 }, {}, 77, "BC_110.30_IFSW_257_"],
+    ["BC unknown", { approachType: 11 }, LOC, null, "BC_110.30_IFSW__"],
+    ["RNAV", { approachType: 10 }, {}, 269, "___269_"],
+    ["NDB", { approachType: 3 }, {}, 269, "___269_"],
+    ["visual", {}, { visual: true }, 269, null],
+  ]) {
+    const { plan, approach, s: scope } = await final(of, more);
+    const f = plan.final;
+    assert.equal(f && f.magnetic, want, name);
+    if (card !== null) {
+      assert.ok(approach.includes("_50.0000_8.0000_" + card + "_80_"), name);
+    }
+    if (f) {
+      assert.equal(f.name, more.visual ? "visual 26" : "ILS 26", name);
+      assert.deepEqual({ ...f.at }, { lat: 50, lon: 8 }, name);
+      assert.ok(Math.abs(f.course - 270) < 0.1, name + ": " + f.course);
+      assert.ok(Math.abs(f.lengthM / 9290 - 1) < 0.01, name + ": " + f.lengthM);
+      assert.equal(f.missed, false, name);
+    }
+    assert.deepEqual(scope.logged.error, [], name);
+  }
+  const of = async (...a) => (await final({ approachType: 10 }, {}, ...a)).plan;
+  assert.equal((await of(legs(0.2), 3)).final.magnetic, 360);
+  assert.equal((await of(legs(269), 3)).final.missed, true);
+  // Not worked out yet, without a fix, or with none loaded.
+  assert.equal((await of(legs(undefined))).final, null);
+  assert.equal((await of(legs(269, 0))).final, null);
+  assert.equal((await of([])).final, null);
+  const gone = await final({});
+  gone.fms.getPrimaryFlightPlan().procedureDetails = {};
+  gone.text();
+  assert.equal(gone.plan.final, null);
+});
+
 test("an approach is told without a route of SkyDemon's, behind what else is", async () => {
   const l = await approachTold();
   assert.equal(l.plan.proceduresTold(), "~~~~" + TOLD("na", BY_ILS));

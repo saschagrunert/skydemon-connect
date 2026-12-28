@@ -478,7 +478,8 @@ you brief of it, also without a SkyDemon route:
 - its name, the airport, and the frequency and ident of its ILS,
   localizer or VOR: tap that to put it on NAV1's standby;
 - the final course, magnetic, on a back course the localizer's **Front
-  course**, and the **Glidepath**;
+  course**, and the **Glidepath**; established on it, the
+  [heading bug](cockpit-setup.md#the-heading-bug) goes to that course;
 - the **Baro minimum** or **Radio minimum** you set in the avionics, or
   **Not set**;
 - the **Missed approach**: the altitude it first climbs to, its points and

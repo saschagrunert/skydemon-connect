@@ -37,8 +37,8 @@ const Addr = "127.0.0.1:49080"
 const (
 	readHeaderTimeout = 5 * time.Second
 	// maxHeaderBytes bounds a request's line and headers: the plugins'
-	// are some 50 KB at most, their texts, of MaxSetupDone, MaxFreqs,
-	// MaxNotes, MaxPlan, MaxProcedures, MaxRouteText, MaxLeg and
+	// are some 50 KB at most, their texts, of MaxSetupDone, MaxBugSet,
+	// MaxFreqs, MaxNotes, MaxPlan, MaxProcedures, MaxRouteText, MaxLeg and
 	// MaxGPSIdent bytes, percent-encoded, three bytes each, with room for
 	// the sim's headers. A larger one gets net/http's 431, as not answered,
 	// and the plugin keeps its notes; net/http's 1 MB would only let a
@@ -90,10 +90,10 @@ const G1000Header = "Skydemonconnect-G1000"
 // for good, which the EFB app may then send, with why, FailedWhyParam,
 // TooManyParam, the ID of a route of too many points for the avionics,
 // which the EFB app doesn't send, SetupDoneParam, SetupStateParam,
-// PlanParam, ProceduresParam and RouteStateParam: see fromPlugin. Both
-// carry FreqsParam and NotesParam, for the log: see logFreqs and logNotes,
-// and HoldsParam, the ID of the route they hold, see source.adopt. The EFB
-// app's carry SetupDoneParam too, FlightParam, LegParam, GPSPrevParam and
+// BugSetParam, PlanParam, ProceduresParam and RouteStateParam: see
+// fromPlugin. Both carry FreqsParam and NotesParam, for the log: see logFreqs
+// and logNotes, and HoldsParam, the ID of the route they hold, see
+// source.adopt. The EFB app's carry SetupDoneParam too, FlightParam, LegParam, GPSPrevParam and
 // GPSNextParam, for the log: see logEFB; and SeenParam, see Config.Notices.
 // The scripts have them as text: a test checks that they match.
 const (
@@ -285,6 +285,9 @@ type Config struct {
 	// SetupNext keeps alike whether the next frequency goes on COM1's
 	// standby.
 	SetupNext Setup
+	// SetupBug keeps alike whether the heading bug is set at takeoff and on
+	// final.
+	SetupBug Setup
 	// Weather takes the sim's METARs the EFB app's POST to WeatherPath
 	// hands over, for GDL90, while it wants them, which each answer tells
 	// it, see route.Route.GDL90Weather, also while SkyDemon routes are
@@ -419,7 +422,8 @@ type Server struct {
 	// its cockpit set-up did, see setupDone, "" for nothing yet, setupRun
 	// its number, see SetupRunParam, setupPlan that of what it was to
 	// load, see SetupPlanParam, and state what it does or has yet to do,
-	// see SetupStateParam, "" while done says all of it; toldRoute is what
+	// see SetupStateParam, "" while done says all of it, and bug what it set
+	// the heading bug to, see BugSetParam, "" for nothing; toldRoute is what
 	// it did with its route, see RouteStateParam, and flown the avionics'
 	// flight plan, see PlanParam, "" while that is the route, and
 	// procedures its SID and STAR, see ProceduresParam.
@@ -430,6 +434,7 @@ type Server struct {
 	setupRun   int64
 	setupPlan  int64
 	state      string
+	bug        string
 	toldRoute  routeTold
 	flown      string
 	procedures string
@@ -452,8 +457,9 @@ type Server struct {
 // with the ID of the route it follows, see route.Route.Follows, and, for
 // the EFB, what the route plugin's cockpit set-up did or does, see
 // route.Told.CockpitSetupDone, CockpitSetupRun, CockpitSetupPlan and
-// CockpitSetupState, and flown, the avionics' flight plan, and procedures,
-// its SID and STAR, see route.Told.AvionicsPlan and AvionicsProcedures.
+// CockpitSetupState, bug, see route.Told.CockpitBugDone, and flown, the
+// avionics' flight plan, and procedures, its SID and STAR, see
+// route.Told.AvionicsPlan and AvionicsProcedures.
 type shown struct {
 	route *loaded
 	// routes are those of route's file, see formRoutesOf.
@@ -465,6 +471,7 @@ type shown struct {
 	setupRun   int64
 	setupPlan  int64
 	setupState string
+	bug        string
 	flown      string
 	procedures string
 	// picked is whether the pilot picked route, see PickRoute.
@@ -696,7 +703,8 @@ func (s *Server) told(query url.Values, plugin bool) route.Told {
 	setup := s.setupState()
 	told := route.Told{
 		CockpitSetup: setup.On, CockpitLoads: setup.Loads, CockpitNext: setup.Next,
-		SimFlight: s.simFlight(), GDL90Weather: s.weatherSet(), Version: s.cfg.Version,
+		CockpitBug: setup.Bug,
+		SimFlight:  s.simFlight(), GDL90Weather: s.weatherSet(), Version: s.cfg.Version,
 	}
 
 	if plugin {
@@ -744,6 +752,7 @@ func noWriteTimeout(w http.ResponseWriter) {
 func (g *shown) tell(t *route.Told) {
 	t.CockpitSetupDone, t.CockpitSetupRun = g.setupDone, g.setupRun
 	t.CockpitSetupPlan, t.CockpitSetupState = g.setupPlan, g.setupState
+	t.CockpitBugDone = g.bug
 	t.AvionicsPlan, t.AvionicsProcedures = g.flown, g.procedures
 }
 
@@ -1028,6 +1037,7 @@ func (s *Server) forPlugin(
 		run:        setupNumber(query.Get(SetupRunParam)),
 		plan:       setupNumber(query.Get(SetupPlanParam)),
 		state:      query.Get(SetupStateParam),
+		bug:        lineOf(query.Get(BugSetParam), MaxBugSet),
 		flown:      planText(query.Get(PlanParam), MaxPlan),
 		procedures: planText(query.Get(ProceduresParam), MaxProcedures),
 		route: routeToldOf(query.Get(RouteOfParam), query.Get(RouteStateParam),
@@ -1049,7 +1059,7 @@ func (s *Server) forPlugin(
 
 		got.setupDone, got.setupRun = set.done, set.run
 		got.setupPlan, got.setupState = set.plan, set.state
-		got.flown, got.procedures = set.flown, set.procedures
+		got.bug, got.flown, got.procedures = set.bug, set.flown, set.procedures
 	}
 
 	// Also of a route they failed to load, for which G1000Header isn't
@@ -1167,13 +1177,15 @@ func (s *Server) noRouteYet() string { return cmp.Or(s.firstLookReason(), "none 
 
 // told is what a route plugin's cockpit set-up did, done, and its number,
 // run, 0 for none, plan, that of what it was to load, or does, state, see
-// SetupDoneParam, SetupRunParam, SetupPlanParam and SetupStateParam, and,
-// as route, what the plugin did with its route, see
-// RouteStateParam, and, as flown, the avionics' flight plan, see PlanParam,
-// with its procedures, see ProceduresParam.
+// SetupDoneParam, SetupRunParam, SetupPlanParam and SetupStateParam, and
+// what it set the heading bug to, bug, see BugSetParam, and, as route, what
+// the plugin did with its route, see RouteStateParam, and, as flown, the
+// avionics' flight plan, see PlanParam, with its procedures, see
+// ProceduresParam.
 type told struct {
 	done, state string
 	run, plan   int64
+	bug         string
 	route       routeTold
 	flown       string
 	procedures  string
@@ -1230,15 +1242,15 @@ func (s *Server) fromPlugin(
 		s.avionicsAskedLocked(client, name, failed,
 			&told{
 				done: setupDone(set.done), run: set.run, plan: set.plan,
-				state: setupDone(set.state), route: set.route, flown: set.flown,
-				procedures: set.procedures,
+				state: setupDone(set.state), bug: set.bug, route: set.route,
+				flown: set.flown, procedures: set.procedures,
 			}, now)
 	} else if !s.avionicsAt.IsZero() && now.Sub(s.avionicsAt) < G1000Fresh {
 		avionics = s.avionics
 		failedID = s.failed
 		setTold = told{
-			done: s.done, run: s.setupRun, plan: s.setupPlan, state: s.state, route: s.toldRoute,
-			flown: s.flown, procedures: s.procedures,
+			done: s.done, run: s.setupRun, plan: s.setupPlan, state: s.state, bug: s.bug,
+			route: s.toldRoute, flown: s.flown, procedures: s.procedures,
 		}
 	}
 
@@ -1370,7 +1382,7 @@ func (s *Server) avionicsAskedLocked(
 	s.avionics = name
 	s.failed = failed.id
 	s.done, s.setupRun = set.done, set.run
-	s.setupPlan, s.state = set.plan, set.state
+	s.setupPlan, s.state, s.bug = set.plan, set.state, set.bug
 	s.toldRoute, s.flown, s.procedures = set.route, set.flown, set.procedures
 }
 

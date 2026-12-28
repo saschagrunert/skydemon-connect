@@ -817,12 +817,13 @@
   }
 
   /**
-   * The heading bug, with an autopilot, to the first leg's magnetic
-   * course, and the course selector of each NAV radio the aircraft has
-   * to the course in to the VOR its active tunes, see navaidSteps, NAV1's
+   * The heading bug, with an autopilot, to the heading of the runway the
+   * aircraft is lined up on, w's, see HeadingBug, else to the first leg's
+   * magnetic course, and the course selector of each NAV radio the aircraft
+   * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
    * vorLegCourse, else to the first leg's: in the summary as CRS1 or
-   * CRS2 where it differs from that, see summaryParts. See
+   * CRS2 where it differs from the bug, see summaryParts. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
@@ -830,55 +831,53 @@
    */
   function courseSteps(w, steps, skipped) {
     const c = firstLegCourse(w.route);
+    const r = w.runway;
+    const hdg = r || c;
+    const variation = (/** @type {NonNullable<typeof c>} */ of) =>
+      degreesText(of.course) +
+      "° true, variation " +
+      variationText(of.variation);
+    const autopilot = !!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool");
+    if (hdg && autopilot) {
+      const of = r
+        ? ": runway " + r.name + "'s magnetic heading, "
+        : ": the first leg's magnetic course, ";
+      steps.push(headingStep(hdg.magnetic, of + variation(hdg)));
+    }
     if (!c) {
-      skipped.push("Heading and course not set: a first leg of no length");
+      skipped.push(
+        (r && autopilot ? "Course" : "Heading and course") +
+          " not set: a first leg of no length",
+      );
       return;
     }
-    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string, course: NonNullable<typeof c>, leg: string) => SetupStep} */
-    const add = (key, event, label, what, part, keeper, course, leg) => {
-      const deg = degreesText(course.magnetic) + "°";
-      const own = course.magnetic !== c.magnetic;
+    if (!autopilot) {
+      skipped.push("Heading bug not set: no autopilot");
+    }
+    const bug = autopilot && r ? r.magnetic : c.magnetic;
+    /** @type {(n: number, course: NonNullable<typeof c>, leg: string) => SetupStep} */
+    const add = (n, course, leg) => {
+      const key = "crs" + n;
+      const label = "CRS" + n;
+      const what = "NAV" + n + " course " + degreesText(course.magnetic) + "°";
+      const own = course.magnetic !== bug;
       /** @type {SetupStep} */
       const step = {
         key,
         want: course.magnetic,
-        set: keySetter(event, "number", course.magnetic),
+        set: keySetter("K:VOR" + n + "_SET", "number", course.magnetic),
         group: own ? label : "HDG",
-        part: own ? label : part,
+        part: own ? label : "CRS",
         label,
-        keeper,
-        what: what + " " + deg,
+        keeper: "NAV radio",
+        what,
         text: (v) => setupVarText(key, v) + "°",
-        line:
-          what +
-          " " +
-          deg +
-          ": " +
-          leg +
-          " magnetic course, " +
-          degreesText(course.course) +
-          "° true, variation " +
-          variationText(course.variation),
-        notTaken: what + " " + deg + " not taken by this aircraft",
+        line: what + ": " + leg + " magnetic course, " + variation(course),
+        notTaken: what + " not taken by this aircraft",
       };
       steps.push(step);
       return step;
     };
-    const first = "the first leg's";
-    if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
-      add(
-        "hdg",
-        "K:HEADING_BUG_SET",
-        "HDG",
-        "Heading bug",
-        "HDG",
-        "autopilot",
-        c,
-        first,
-      );
-    } else {
-      skipped.push("Heading bug not set: no autopilot");
-    }
     const navs = [1, 2].filter(
       (n) => !!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool"),
     );
@@ -887,14 +886,9 @@
       const vor = vors[n - 1];
       const to = vor ? vorLegCourse(w, vor) : null;
       const step = add(
-        "crs" + n,
-        "K:VOR" + n + "_SET",
-        "CRS" + n,
-        "NAV" + n + " course",
-        "CRS",
-        "NAV radio",
+        n,
         to || c,
-        to ? "the leg to " + ident(vor) + "'s" : first,
+        to ? "the leg to " + ident(vor) + "'s" : "the first leg's",
       );
       // Set again only with its radio on that VOR, see again.
       if (to) {

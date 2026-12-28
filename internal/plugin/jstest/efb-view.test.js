@@ -4196,7 +4196,46 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
     text("setupLines"),
     /Heading bug 090°.*\|Set before:\|COM1 121\.900.*\|Heading bug 080°/,
   );
+  // What the heading bug was set to since, at takeoff or on final, in the
+  // place of either, and listed in that of what the set-up did last.
+  sender.bugSaid.set("Heading bug 247°, runway 25");
+  assert.equal(
+    text("setupValues"),
+    "|COM1|121.900|EDAA|Heading|247°|runway 25|",
+  );
+  assert.match(
+    text("setupLines"),
+    /^\|Heading bug 247°, runway 25\|.*Set before:\|.*\|Heading bug 080°/,
+  );
+  assert.ok(!text("setupLines").includes("090°"));
+  // Also of several.
+  const lines = sender.setupLines.get();
+  const stays = "HDG 120 stays, not set to 90: changed since";
+  sender.setupLines.set(lines.concat(stays));
+  assert.ok(!text("setupLines").includes("HDG 120"));
+  assert.match(text("setupValues"), /\|Heading\|247°\|runway 25\|/);
+  sender.setupLines.set(["ADF not set: no NDB on the route"]);
+  assert.match(
+    text("setupLines"),
+    /ADF not set.*\|Heading bug 247°, runway 25\|Set before:\|/,
+  );
+  assert.equal(
+    text("setupValues"),
+    "|COM1|121.900|EDAA|Heading|247°|runway 25|",
+  );
+  sender.bugSaid.set("Heading bug 248° not taken by this aircraft");
+  assert.equal(text("setupValues"), "|COM1|121.900|EDAA|");
+  assert.match(text("setupBad"), /\|Heading\|248°\|$/);
   sender.setupEarlier = [];
+  sender.bugSaid.set("Heading bug 248°, final of ILS 25");
+  assert.equal(text("setupValues"), "|Heading|248°|final of ILS 25|");
+  sender.bugSaid.set("Heading bug 248° not taken by this aircraft");
+  assert.equal(
+    text("setupBad"),
+    "|Set by hand, not taken by this aircraft:|Heading|248°|",
+  );
+  assert.ok(!shown("setupValues"));
+  sender.bugSaid.set("");
   // What a tap on Set up the cockpit now asked the route plugin for, in
   // its place, on the status line alone, the Route card saying what happened
   // to the route.
@@ -4230,6 +4269,27 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   sender.setupLines.set([]);
   assert.equal(text("setupHead"), "|Cockpit set 01:00Z: LIGHTS|");
   assert.ok(!shown("setupValues") && !shown("setupBad") && !shown("setupNot"));
+});
+
+test("view: the heading bug at takeoff also without a set-up, and by one the runway it was set to", () => {
+  const { sender, r } = viewed();
+  const text = (name) =>
+    r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+  sender.setupSwitch.on.set(false);
+  const head = text("setupHead");
+  sender.bugSaid.set("Heading bug 247°, runway 25");
+  assert.equal(text("setupValues"), "|Heading|247°|runway 25|");
+  assert.equal(text("setupHead"), head);
+  sender.bugSaid.set("");
+  sender.setupStatus.set("Cockpit set 01:00Z: HDG 247, CRS1 093");
+  sender.setupLines.set([
+    "Heading bug 247°: runway 25's magnetic heading, 249° true, variation 2° E",
+    "NAV1 course 093°: the first leg's magnetic course, 095° true, variation 2° E",
+  ]);
+  assert.equal(
+    text("setupValues"),
+    "|Heading|247°|runway 25|NAV1 course|093°|",
+  );
 });
 
 test("view: what to tap Set up the cockpit now for, once on the page, where the status line says it, with the button", () => {
@@ -4511,6 +4571,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   sender.toggleSetup = () => toggled.push("setup");
   sender.toggleLoads = () => toggled.push("loads");
   sender.toggleNext = () => toggled.push("next");
+  sender.toggleBug = () => toggled.push("bug");
   const text = (name) =>
     r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
   assert.match(
@@ -4525,6 +4586,10 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
     text("nextSwitch"),
     "|Next frequency on standby|On COM1, e.g. the Tower while you talk to Ground|On|",
   );
+  assert.equal(
+    text("bugSwitch"),
+    "|Heading bug at takeoff and on final|To the runway&#39;s heading, then to the approach&#39;s course|On|",
+  );
   assert.match(r.setupSwitch.instance.innerHTML, /sdc-track sdc-on/);
   sender.setupSwitch.on.set(false);
   assert.match(text("setupSwitch"), /\|Off\|$/);
@@ -4538,13 +4603,18 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   r.setupSwitch.instance.listeners.click();
   r.loadsSwitch.instance.listeners.click();
   r.nextSwitch.instance.listeners.click();
-  assert.deepEqual(toggled, ["setup", "loads", "next"]);
+  assert.match(text("bugSwitch"), /\|On\|$/);
+  sender.bugSwitch.on.set(false);
+  assert.match(text("bugSwitch"), /\|Off\|$/);
+  r.bugSwitch.instance.listeners.click();
+  assert.deepEqual(toggled, ["setup", "loads", "next", "bug"]);
   // Below a tap, but which are off is seen without it.
   assert.equal(r.toolsMore.instance.style.display, "none");
   const LINE = "|Set-up switches, create aircraft|";
   assert.equal(
     text("toolsLine"),
-    LINE + "Off: cockpit set-up, fuel and payload, next frequency on standby|",
+    LINE +
+      "Off: cockpit set-up, fuel and payload, next frequency on standby, heading bug at takeoff and on final|",
   );
   r.toolsFold.instance.listeners.click();
   assert.equal(r.toolsMore.instance.style.display, "");
@@ -4552,6 +4622,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   r.toolsFold.instance.listeners.click();
   sender.setupSwitch.on.set(true);
   sender.nextSwitch.on.set(true);
+  sender.bugSwitch.on.set(true);
   assert.equal(text("toolsLine"), LINE + "Off: fuel and payload|");
   // Closed with the flight, too.
   r.toolsFold.instance.listeners.click();

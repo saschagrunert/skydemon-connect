@@ -62,6 +62,7 @@ func TestLargestRequestFits(t *testing.T) {
 		"&" + ProceduresParam + "=" + text(MaxProcedures) +
 		"&" + ClientParam + "=" + ClientEFB +
 		"&" + SetupDoneParam + "=" + text(MaxSetupDone) +
+		"&" + BugSetParam + "=" + text(MaxBugSet) +
 		"&" + FreqsParam + "=" + text(MaxFreqs) +
 		"&" + NotesParam + "=" + text(MaxNotes) +
 		"&" + LegParam + "=" + text(MaxLeg) +

@@ -1582,15 +1582,17 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads, next,
-   * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
-   * routeChosen, notices, simFlight, weather, wanted, version, window,
-   * notConnected },
+   * bug, bugDone, setupDone, setupRun, setupPlan, setupState, routeState,
+   * routeText, routeChosen, notices, simFlight, weather, wanted, version,
+   * window, notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; loads alike whether it loads the fuel and payload, and
-   * next whether the next frequency goes on standby, see NextCall;
-   * setupDone, for the EFB app, what the route plugin's set-up did, also
+   * next whether the next frequency goes on standby, see NextCall, bug
+   * whether the heading bug is set at takeoff and on final, see HeadingBug,
+   * and bugDone, for the EFB app, what the route plugin did of it, "" for
+   * nothing; setupDone, for the EFB app, what its set-up did, also
    * with a 404, "" for nothing, see CockpitSetup, setupRun the number of
    * that set-up, see SkyDemonConnectRoutePlugin.saySetup, setupPlan that of
    * the fuel and payload it was to load, see loadsNumber, each 0 for none,
@@ -1659,6 +1661,8 @@
       setup: from.cockpitSetup !== false,
       loads: from.cockpitLoads !== false,
       next: from.cockpitNext !== false,
+      bug: from.cockpitBug !== false,
+      bugDone: textOf(from.cockpitBugDone),
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
       setupPlan: countOf(from.cockpitSetupPlan),
@@ -2310,6 +2314,15 @@
   }
 
   /**
+   * The sim's value of name in unit.
+   * @param {string} name
+   * @param {string} unit
+   */
+  function readSim(name, unit) {
+    return SimVar.GetSimVarValue(name, unit);
+  }
+
+  /**
    * Whether the sim has the aircraft's position: on the globe, and not at
    * 0°/0°, see NULL_ISLAND_DEG. Without, how far away a route starts
    * says nothing.
@@ -2363,11 +2376,7 @@
    * SkyDemonConnect's flight has it, not by slew.
    */
   function flying() {
-    return (
-      !onGround() &&
-      groundSpeedKt() >= TAXI_KT &&
-      !slewing((name, unit) => SimVar.GetSimVarValue(name, unit))
-    );
+    return !onGround() && groundSpeedKt() >= TAXI_KT && !slewing(readSim);
   }
 
   /**
@@ -4585,9 +4594,8 @@
   // A fix a chart shows, as SimBrief's plans have them, see charted in
   // ofp.go: not a runway's, nor one made up of a radial and a distance.
   const CHARTED = /^([A-Z]{1,5}|[A-Z]{2}\d{3})$/;
-  // A runway's name, and the letters of the sim's RunwayDesignator.
+  // A runway's name.
   const RUNWAY_NAME = /^0?([1-9]|[12]\d|3[0-6])([LRCWAB]?)$/;
-  const RUNWAY_LETTERS = ["", "L", "R", "C", "W", "A", "B"];
   // A point whose position isn't known in this many reads in a row: the
   // pilot log is SkyDemon's until it is.
   const NOWHERE_READS = 5;
@@ -5178,8 +5186,11 @@
       // before that leaves unread.
       this.told = "";
       this.procedures = "";
-      // approach is approachText's, also without a route of ours loaded.
+      // approach is approachText's, final finalOf's, also without a route of
+      // ours loaded.
       this.approach = "";
+      /** @type {ApproachFinal | null} */
+      this.final = null;
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -5227,10 +5238,14 @@
       return this.told;
     }
 
-    /** approachText's, "" should it not be read. */
+    /** approachText's, "" should it not be read, and final. */
     approachNow(fms) {
+      this.final = null;
       try {
-        return approachText(fms, this);
+        const on = approachOn(fms, this);
+        const name = on && on.approach ? this.nameOf(on.approach).trim() : "";
+        this.final = on && finalOf(fms, on, name);
+        return approachText(fms, on, this.final, this);
       } catch (e) {
         this.fails(e);
         return "";
@@ -5770,6 +5785,92 @@
   }
 
   /**
+   * The approach loaded, as approachText and finalOf take it, null for none,
+   * or one whose airport isn't known yet: in fpl, airport's, its ICAO icao,
+   * flown by station, see stationOf; of the avionics' own visual one only
+   * its runway, visual, "" of the others.
+   * @typedef {{ fpl: FlightPlan, visual: string, icao: string, airport: any, approach: any, station: string[] | null }} ApproachOn
+   */
+
+  /**
+   * @param {Fms} fms
+   * @param {{ facilityOf(fms: Fms, icao: string): any }} plan
+   * @returns {ApproachOn | null}
+   */
+  function approachOn(fms, plan) {
+    const fpl = fms.hasPrimaryFlightPlan() ? fms.getPrimaryFlightPlan() : null;
+    const loaded = fpl && loadedApproach(fpl);
+    const visual = fpl && !loaded ? visualRunway(fpl) : "";
+    const none = { airport: null, approach: null, station: null };
+    if (fpl && visual) {
+      const icao = airportIcaoOf(fpl, "destination");
+      return Object.assign({ fpl, visual, icao }, none);
+    }
+    if (!fpl || !loaded || !loaded.icao) {
+      return null;
+    }
+    const facilityOf = (icao) => plan.facilityOf(fms, icao);
+    const airport = facilityOf(loaded.icao);
+    const approach = airport && (airport.approaches || [])[loaded.index];
+    const station = approach && stationOf(approach, airport, facilityOf);
+    return approach
+      ? { fpl, visual: "", icao: loaded.icao, airport, approach, station }
+      : null;
+  }
+
+  /**
+   * The final of the approach on, called name, for the heading bug, see
+   * HeadingBug.atFinal: from its final approach fix, the last one, as a
+   * Direct-To to it flies to a copy, to the end of its last leg before the
+   * missed approach. Its course is the station's, of a back course the way
+   * flown, not its front course, else that of the leg after the fix, as the
+   * avionics worked it out: null without either, nor without such legs, e.g.
+   * of one without a fix, or while they aren't worked out. UNCONFIRMED: that
+   * the avionics' own visual approach has them, which the framework builds
+   * so.
+   * @param {Fms} fms
+   * @param {ApproachOn} on
+   * @param {string} name
+   * @returns {ApproachFinal | null}
+   */
+  function finalOf(fms, { fpl, visual, icao, station }, name) {
+    for (const { segmentType, legs } of fpl.segments()) {
+      if (segmentType !== sdk.FlightPlanSegmentType.Approach) {
+        continue;
+      }
+      const flown = legs.filter((d) => !(d.flags & MISSED));
+      const fix = flown
+        .map((d) => !!(d.leg.fixTypeFlags & FINAL_FIX))
+        .lastIndexOf(true);
+      const [from, on, last] = [fix, fix + 1, flown.length - 1].map(
+        (i) => /** @type {any} */ ((flown[i] && flown[i].calculated) || {}),
+      );
+      const at = { lat: from.endLat, lon: from.endLon };
+      const end = { lat: last.endLat, lon: last.endLon };
+      const [kind, , , said] = station || ["", "", "", ""];
+      const back = kind === "BC" ? 180 : 0;
+      const magnetic = said
+        ? heading360(Number(said) + back)
+        : back
+          ? NaN
+          : Number(on.initialDtk);
+      const lengthM = distanceM(at.lat, at.lon, end.lat, end.lon);
+      return fix >= 0 && lengthM > 0 && Number.isFinite(magnetic)
+        ? {
+            key: [icao, name, at.lat.toFixed(4), at.lon.toFixed(4)].join(" "),
+            name: visual ? "visual " + visual : name,
+            at,
+            course: initialCourse(at, end),
+            lengthM,
+            magnetic: Math.round(magnetic) % 360 || 360,
+            missed: approachPhase(fms, fpl) === "m",
+          }
+        : null;
+    }
+    return null;
+  }
+
+  /**
    * What the EFB app's card shows of the approach loaded, see approachOf
    * there, as text, "" for none, one whose airport isn't known yet or too long
    * a text, e.g.
@@ -5778,34 +5879,32 @@
    *
    * What the CDI is to be on for it, n a NAV radio, g GPS, x for not known or
    * by GPS whatever it is, as the G3X Touch flies all, and approachPhase's; its
-   * final approach fix, else, with x, its airport; stationOf's; missedParts';
-   * its airport, its runway, "" for a circling one, and its name. Of the
-   * avionics' own visual approach, which has no card, only its airport and its
-   * runway, after a v. It needs no route of SkyDemon's.
+   * final approach fix, else, with x, its airport; stationOf's, or without its
+   * course the final's; missedParts'; its airport, its runway, "" for a
+   * circling one, and its name. Of the avionics' own visual approach, which
+   * has no card, only its airport and its runway, after a v. It needs no route
+   * of SkyDemon's.
    * @param {Fms} fms
-   * @param {{ ownFirst: boolean, facilityOf(fms: Fms, icao: string): any, positionOf(fms: Fms, p: any): { lat: number, lon: number } | null, nameOf(approach: any): string }} plan
+   * @param {ApproachOn | null} loaded
+   * @param {ApproachFinal | null} final
+   * @param {{ ownFirst: boolean, positionOf(fms: Fms, p: any): { lat: number, lon: number } | null, nameOf(approach: any): string }} plan
    */
-  function approachText(fms, plan) {
-    const fpl = fms.hasPrimaryFlightPlan() ? fms.getPrimaryFlightPlan() : null;
-    const loaded = fpl && loadedApproach(fpl);
-    const facilityOf = (icao) => plan.facilityOf(fms, icao);
-    const visual = fpl && !loaded ? visualRunway(fpl) : "";
-    if (fpl && visual) {
-      const to = identText(airportIcaoOf(fpl, "destination"));
-      return "va_0.0_0.0" + "_".repeat(9) + to + "_" + visual + "_";
-    }
-    if (!fpl || !loaded || !loaded.icao) {
+  function approachText(fms, loaded, final, plan) {
+    if (!loaded) {
       return "";
     }
-    const airport = facilityOf(loaded.icao);
-    const approach = airport && (airport.approaches || [])[loaded.index];
-    if (!approach) {
-      return "";
+    const { fpl, visual, icao, airport, approach, station } = loaded;
+    if (visual) {
+      return (
+        "va_0.0_0.0" + "_".repeat(9) + identText(icao) + "_" + visual + "_"
+      );
     }
     const fix = approach.finalLegs.find((leg) => leg.fixTypeFlags & FINAL_FIX);
     const at =
       fix && plan.positionOf(fms, { at: { leg: fix }, icao: fixIcaoOf(fix) });
-    const station = stationOf(approach, airport, facilityOf);
+    const [kind, mhz, ident, course, path] = station || ["", "", "", "", ""];
+    // Of a back course the text has the front one, which finalOf turned.
+    const flown = final && kind !== "BC" ? courseText(final.magnetic) : "";
     const needs =
       !at || plan.ownFirst
         ? "x"
@@ -5821,9 +5920,9 @@
       lon.toFixed(4),
     ]
       .concat(
-        station || ["", "", "", "", ""],
+        [kind, mhz, ident, course || flown, path],
         missedParts(approach.missedLegs || []),
-        identText(loaded.icao),
+        identText(icao),
         // Without a name of it, it is a circling one to the avionics too.
         approach.runway === ""
           ? ""
@@ -7414,6 +7513,74 @@
   }
   // ---- end shared: courses ----
 
+  // ---- shared: runways ----
+  // What follows a runway's number, by the sim's RunwayDesignator.
+  const RUNWAY_LETTERS = ["", "L", "R", "C", "W", "A", "B"];
+  // The runways' names: a number, or where they point, e.g. NE.
+  const RUNWAY_END = /^(0?[1-9]|[12]\d|3[0-6]|[NESW]{1,2})$/;
+
+  /** The difference of two directions in degrees, 0 to 180. */
+  function degreesApart(a, b) {
+    const d = Math.abs((((a - b) % 360) + 360) % 360);
+    return d > 180 ? 360 - d : d;
+  }
+
+  /**
+   * Where p lies by the line from at in direction course, true, in metres:
+   * ahead of at along it, below 0 behind, and off, how far beside it. As on
+   * a plane, for a few NM.
+   * @param {{ lat: number, lon: number }} at
+   * @param {number} course
+   * @param {{ lat: number, lon: number }} p
+   */
+  function besideLine(at, course, p) {
+    const rad = Math.PI / 180;
+    const north = (p.lat - at.lat) * rad * EARTH_RADIUS_M;
+    const east =
+      (p.lon - at.lon) * rad * EARTH_RADIUS_M * Math.cos(p.lat * rad);
+    const [sin, cos] = [Math.sin(course * rad), Math.cos(course * rad)];
+    return {
+      ahead: north * cos + east * sin,
+      off: Math.abs(east * cos - north * sin),
+    };
+  }
+
+  /**
+   * The runways r of an airport in the sim, in both directions, i 0 its
+   * primary one, those with a name: it, e.g. "08L", course, true, and where
+   * p lies, in metres, start, past its beginning, and off its centre line.
+   * @param {any[]} runways
+   * @param {{ lat: number, lon: number }} p
+   */
+  function runwaySides(runways, p) {
+    /** @type {{ r: any, i: number, name: string, course: number, start: number, off: number }[]} */
+    const ends = [];
+    for (const r of runways) {
+      const letters = [r.designatorCharPrimary, r.designatorCharSecondary];
+      // Its two directions, e.g. "8-26", the second the other way.
+      const names = String(r.designation).split("-").slice(0, 2);
+      for (const [i, name] of names.entries()) {
+        if (RUNWAY_END.test(name)) {
+          const course = r.direction + 180 * i;
+          // From the runway's centre, which is where the sim has it.
+          const centre = { lat: r.latitude, lon: r.longitude };
+          const { ahead, off } = besideLine(centre, course, p);
+          ends.push({
+            r,
+            i,
+            name:
+              name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letters[i]] || ""),
+            course,
+            start: ahead + r.length / 2,
+            off,
+          });
+        }
+      }
+    }
+    return ends;
+  }
+  // ---- end shared: runways ----
+
   // ---- shared: frequencies ----
   /**
    * The ICAO type of a facility, by its IcaoValue, else by its ICAO
@@ -8235,6 +8402,7 @@
       cockpitSetup: true,
       cockpitLoads: true,
       cockpitNext: true,
+      cockpitBug: true,
     };
   }
 
@@ -8304,8 +8472,10 @@
    * aircraft stood still since, so that it doesn't wait for a turnaround,
    * see heldUp; afterAirport, a route's after a set-up of the airport
    * alone, see set; why, why it is set up, see armedLine; fis, the
-   * departure's FIS of openAIP's, see CockpitSetup.withFis, null for none.
-   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean, still?: boolean, afterAirport?: boolean, why?: string, fis?: { mhz: number, what: string, part: string, name: string, from: string } | null }} SetupFor
+   * departure's FIS of openAIP's, see CockpitSetup.withFis, null for none;
+   * runway, the departure's the aircraft is lined up on, with HeadingBug's
+   * switch on, null for none.
+   * @typedef {{ route: ServerRoute, departure: any, fixes: any[], noDeparture?: string, renew?: SetupRenew, plugin?: boolean, turned?: boolean, tapped?: boolean, still?: boolean, afterAirport?: boolean, why?: string, fis?: { mhz: number, what: string, part: string, name: string, from: string } | null, runway?: LinedUp | null }} SetupFor
    */
 
   /**
@@ -8449,6 +8619,8 @@
       this.loadsOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
+      // bug: the heading bug, at takeoff and on final.
+      this.bug = new HeadingBug(this);
       // looking: a set-up looks for its departure, see setUp.
       this.looking = false;
       /** @type {{ for: SetupFor, why: string } | null} */
@@ -8799,6 +8971,7 @@
       // on the way to its end: see arrive and arrivalOf.
       this.nextFlight();
       this.next.reset();
+      this.bug.reset();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
       // stands was looked for in, to set up without a route, see airport,
@@ -9279,13 +9452,13 @@
     }
 
     /**
-     * Starts the next flight for the arrival presets, see arrive, and the
-     * frequency called next, see NextCall, at a turnaround, see flown, or
-     * a takeoff after a long stand on blocks with the engines running, see
-     * Blocks.flightTakeoff: its destination is preset anew, also one
-     * reached before in this flight of the sim's. Not at a landing alone,
-     * e.g. a touch and go, after which the flight goes on. Also as the
-     * sim's flight starts, see reset.
+     * Starts the next flight for the arrival presets, see arrive, the
+     * frequency called next, see NextCall, and the heading bug, see
+     * HeadingBug, at a turnaround, see flown, or a takeoff after a long
+     * stand on blocks with the engines running, see Blocks.flightTakeoff:
+     * its destination is preset anew, also one reached before in this flight
+     * of the sim's. Not at a landing alone, e.g. a touch and go, after which
+     * the flight goes on. Also as the sim's flight starts, see reset.
      */
     nextFlight() {
       /** @type {Set<string>} */
@@ -9297,6 +9470,7 @@
       this.arrivalRoute = null;
       this.arrivalAir = false;
       this.next.nextFlight();
+      this.bug.nextFlight();
     }
 
     /**
@@ -10764,6 +10938,7 @@
       // Each read back after its own set, see readBacks.
       const after = readBacks();
       this.next.sets(steps);
+      this.bug.sets(steps, d.w.runway);
       const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
       const sends = reading.slice();
@@ -10958,6 +11133,7 @@
           "Autopilot altitude, heading bug, courses, NAV, ADF and transponder not set, fuel and payload not loaded: no route",
         );
       } else {
+        found.runway = this.bug.linedUpAt(found.departure);
         altitudeSteps(found, steps, skipped, () => this.altInitialized());
         courseSteps(found, steps, skipped);
       }
@@ -11461,6 +11637,7 @@
         }
         const applied = this.applied;
         const now = this.values();
+        found.runway = this.bug.linedUpAt(found.departure);
         const decided = (/** @type {SetupApplied} */ by) =>
           decideAgain(
             found,
@@ -11500,6 +11677,7 @@
         }
         // Each read back after its own set, see readBacks.
         this.next.sets(steps);
+        this.bug.sets(steps, found.runway);
         const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
           return null;
@@ -11774,7 +11952,9 @@
           // seconds as the sleeps go, so that the late read again comes
           // about SETUP_LATE_RECHECK_MS after the read back.
           const setAt = Date.now();
-          this.next.sets(again.filter((s) => !pass.replaced(s)));
+          const sets = again.filter((s) => !pass.replaced(s));
+          this.next.sets(sets);
+          this.bug.sets(sets);
           await Promise.all(
             again.map((s) => s.set(() => !pass.replaced(s) && pass.live())),
           );
@@ -13696,12 +13876,13 @@
   }
 
   /**
-   * The heading bug, with an autopilot, to the first leg's magnetic
-   * course, and the course selector of each NAV radio the aircraft has
-   * to the course in to the VOR its active tunes, see navaidSteps, NAV1's
+   * The heading bug, with an autopilot, to the heading of the runway the
+   * aircraft is lined up on, w's, see HeadingBug, else to the first leg's
+   * magnetic course, and the course selector of each NAV radio the aircraft
+   * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
    * vorLegCourse, else to the first leg's: in the summary as CRS1 or
-   * CRS2 where it differs from that, see summaryParts. See
+   * CRS2 where it differs from the bug, see summaryParts. See
    * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
@@ -13709,55 +13890,53 @@
    */
   function courseSteps(w, steps, skipped) {
     const c = firstLegCourse(w.route);
+    const r = w.runway;
+    const hdg = r || c;
+    const variation = (/** @type {NonNullable<typeof c>} */ of) =>
+      degreesText(of.course) +
+      "° true, variation " +
+      variationText(of.variation);
+    const autopilot = !!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool");
+    if (hdg && autopilot) {
+      const of = r
+        ? ": runway " + r.name + "'s magnetic heading, "
+        : ": the first leg's magnetic course, ";
+      steps.push(headingStep(hdg.magnetic, of + variation(hdg)));
+    }
     if (!c) {
-      skipped.push("Heading and course not set: a first leg of no length");
+      skipped.push(
+        (r && autopilot ? "Course" : "Heading and course") +
+          " not set: a first leg of no length",
+      );
       return;
     }
-    /** @type {(key: string, event: string, label: string, what: string, part: string, keeper: string, course: NonNullable<typeof c>, leg: string) => SetupStep} */
-    const add = (key, event, label, what, part, keeper, course, leg) => {
-      const deg = degreesText(course.magnetic) + "°";
-      const own = course.magnetic !== c.magnetic;
+    if (!autopilot) {
+      skipped.push("Heading bug not set: no autopilot");
+    }
+    const bug = autopilot && r ? r.magnetic : c.magnetic;
+    /** @type {(n: number, course: NonNullable<typeof c>, leg: string) => SetupStep} */
+    const add = (n, course, leg) => {
+      const key = "crs" + n;
+      const label = "CRS" + n;
+      const what = "NAV" + n + " course " + degreesText(course.magnetic) + "°";
+      const own = course.magnetic !== bug;
       /** @type {SetupStep} */
       const step = {
         key,
         want: course.magnetic,
-        set: keySetter(event, "number", course.magnetic),
+        set: keySetter("K:VOR" + n + "_SET", "number", course.magnetic),
         group: own ? label : "HDG",
-        part: own ? label : part,
+        part: own ? label : "CRS",
         label,
-        keeper,
-        what: what + " " + deg,
+        keeper: "NAV radio",
+        what,
         text: (v) => setupVarText(key, v) + "°",
-        line:
-          what +
-          " " +
-          deg +
-          ": " +
-          leg +
-          " magnetic course, " +
-          degreesText(course.course) +
-          "° true, variation " +
-          variationText(course.variation),
-        notTaken: what + " " + deg + " not taken by this aircraft",
+        line: what + ": " + leg + " magnetic course, " + variation(course),
+        notTaken: what + " not taken by this aircraft",
       };
       steps.push(step);
       return step;
     };
-    const first = "the first leg's";
-    if (SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
-      add(
-        "hdg",
-        "K:HEADING_BUG_SET",
-        "HDG",
-        "Heading bug",
-        "HDG",
-        "autopilot",
-        c,
-        first,
-      );
-    } else {
-      skipped.push("Heading bug not set: no autopilot");
-    }
     const navs = [1, 2].filter(
       (n) => !!SimVar.GetSimVarValue("NAV AVAILABLE:" + n, "bool"),
     );
@@ -13766,14 +13945,9 @@
       const vor = vors[n - 1];
       const to = vor ? vorLegCourse(w, vor) : null;
       const step = add(
-        "crs" + n,
-        "K:VOR" + n + "_SET",
-        "CRS" + n,
-        "NAV" + n + " course",
-        "CRS",
-        "NAV radio",
+        n,
         to || c,
-        to ? "the leg to " + ident(vor) + "'s" : first,
+        to ? "the leg to " + ident(vor) + "'s" : "the first leg's",
       );
       // Set again only with its radio on that VOR, see again.
       if (to) {
@@ -16456,6 +16630,466 @@
   }
   // ---- end shared: next-call ----
 
+  // ---- shared: heading-bug ----
+  // Lined up for takeoff: the nose within LINED_UP_DEG of a runway's
+  // direction, on its width, or where the sim says the aircraft is on one,
+  // as add-on scenery may draw it beside the sim's data, this far off, also
+  // before its beginning; standing at LINED_UP_LOOKS looks in a row, a second
+  // apart, or rolling at TAXI_KT. Design values.
+  const LINED_UP_DEG = 10;
+  const LINED_UP_OFF_M = 60;
+  const LINED_UP_LOOKS = 3;
+  // Established on final: this near the approach's course, by the track and
+  // beside it, from this far before the final approach fix on, not higher
+  // above the ground nor climbing more, at so many looks in a row. Off that
+  // final again, so that its next counts: more than OFF_FINAL_DEG or
+  // OFF_FINAL_M off, or that far past its ends. Design values.
+  const FINAL_DEG = 15;
+  const FINAL_OFF_M = 0.5 * METERS_PER_NM;
+  const FINAL_BEFORE_M = 5 * METERS_PER_NM;
+  const FINAL_AGL_MAX_FT = 5000;
+  const FINAL_CLIMB_FPM = 300;
+  const FINAL_LOOKS = 5;
+  const OFF_FINAL_DEG = 90;
+  const OFF_FINAL_M = METERS_PER_NM;
+  // The aircraft shows the bug as set at most this much later: what it reads
+  // until it does, or then, isn't the pilot's.
+  const BUG_SHOWN_MS = AP_VERIFY_MS + 1000;
+
+  /**
+   * The runway the aircraft is lined up on, see linedUp: key, the airport's
+   * and its own name, which name has alone, and its heading as magneticCourse
+   * has it.
+   * @typedef {{ key: string, name: string, magnetic: number, course: number, variation: number }} LinedUp
+   */
+
+  /**
+   * The final of the approach loaded in the avionics, see finalOf in
+   * approach.js: key tells it from others, name is the approach's; at, its
+   * final approach fix, course, its true course from there, lengthM long, and
+   * magnetic, as the approach has it; missed, on the missed approach.
+   * @typedef {{ key: string, name: string, at: { lat: number, lon: number }, course: number, lengthM: number, magnetic: number, missed: boolean }} ApproachFinal
+   */
+
+  /**
+   * The runway of fac, the sim's airport, the aircraft is lined up on, null
+   * for none: of several the one it is off least, a degree counting as a
+   * metre.
+   * @param {any} fac
+   * @returns {LinedUp | null}
+   */
+  function linedUp(fac) {
+    if (!fac || !onGround() || !positionKnown()) {
+      return null;
+    }
+    const nose = Number(
+      SimVar.GetSimVarValue("PLANE HEADING DEGREES TRUE", "degrees"),
+    );
+    const slack = onRunway() ? LINED_UP_OFF_M : 0;
+    /** @type {LinedUp | null} */
+    let best = null;
+    let least = Infinity;
+    for (const { r, name, course, start, off } of runwaySides(
+      fac.runways || [],
+      planePosition(),
+    )) {
+      const turn = degreesApart(course, nose);
+      if (
+        turn <= LINED_UP_DEG &&
+        off <= Math.max(Number(r.width) / 2 || 0, slack) &&
+        start >= -LINED_UP_OFF_M &&
+        start <= r.length &&
+        off + turn < least
+      ) {
+        least = off + turn;
+        best = Object.assign(
+          { key: ident(fac) + " " + name, name },
+          magneticCourse(heading360(course), simVariation()),
+        );
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Whether the sim says the aircraft is on a runway. UNCONFIRMED: that it
+   * does on add-on scenery's too.
+   */
+  function onRunway() {
+    return SimVar.GetSimVarValue("ON ANY RUNWAY", "bool") > 0;
+  }
+
+  /**
+   * The step of the heading bug to course, line telling it, see SetupStep.
+   * @param {number} course
+   * @param {string} line
+   * @returns {SetupStep}
+   */
+  function headingStep(course, line) {
+    const what = "Heading bug " + degreesText(course) + "°";
+    return {
+      key: "hdg",
+      want: course,
+      set: keySetter("K:HEADING_BUG_SET", "number", course),
+      group: "HDG",
+      part: "HDG",
+      label: "HDG",
+      keeper: "autopilot",
+      what,
+      text: (v) => setupVarText("hdg", v) + "°",
+      line: what + line,
+      notTaken: what + " not taken by this aircraft",
+    };
+  }
+
+  /**
+   * Sets the heading bug at two moments: as the aircraft lined up for
+   * takeoff, see atTakeoff, to that runway's heading, and as it is
+   * established on the final of the approach loaded, see atFinal, to its
+   * course: so that HDG goes on straight ahead there. Once at each, and
+   * nothing but the bug; never while HDG mode flies it. At a takeoff not over
+   * a bug the pilot turned on the ground, e.g. to ATC's heading. The takeoff
+   * by the one of the EFB app and the route plugin that sets up the cockpit,
+   * see mine, the final by the plugin alone, which knows the approach. The
+   * set-up owns it, see CockpitSetup, but its switch doesn't turn it off.
+   */
+  class HeadingBug {
+    /** @param {CockpitSetup} setup */
+    constructor(setup) {
+      this.setup = setup;
+      // on: its switch, as SkyDemonConnect's answers have it, off before the
+      // first; final: the approach's final now, null for none, a route
+      // plugin's.
+      this.on = false;
+      /** @type {() => ApproachFinal | null} */
+      this.final = () => null;
+      // flight counts the sim's flights; setting: a set not read back yet.
+      this.flight = 0;
+      this.setting = false;
+      // Set by reset and nextFlight, here too for their types.
+      this.mine = false;
+      this.line = "";
+      this.powerAt = 0;
+      this.shownBy = 0;
+      this.own = NaN;
+      this.seen = NaN;
+      this.looks = 0;
+      this.reset();
+    }
+
+    /** Starts over with the sim's flight. */
+    reset() {
+      this.flight++;
+      // mine: this script sets up the cockpit now; line: what it did last,
+      // for the page, "" once a set-up set the bug since; powerAt: since
+      // when the avionics have power, by Date.now, 0 without; shownBy: until
+      // when own, the bug last set, may yet show, alike, see BUG_SHOWN_MS, 0
+      // once it does.
+      this.mine = false;
+      this.line = "";
+      this.powerAt = 0;
+      this.shownBy = 0;
+      this.nextFlight();
+    }
+
+    /** Starts the next flight, see CockpitSetup.nextFlight. */
+    nextFlight() {
+      // own: the bug as it isn't the pilot's of the ground, see look, NaN
+      // before, seen: as of the last look; takeoff and arrival: the runway
+      // and the final done, by their keys, "" for none; at and looks: the
+      // moment it is at, alike, and for how many looks in a row; flew: the
+      // aircraft flew since, landed: and hasn't left the runway it came down
+      // on yet; field: the airport looked up where it is, see airport; said:
+      // why it last wasn't set.
+      this.own = NaN;
+      this.seen = NaN;
+      this.takeoff = "";
+      this.arrival = "";
+      this.at = "";
+      this.looks = 0;
+      this.flew = false;
+      this.landed = false;
+      /** @type {{ at: { lat: number, lon: number }, fac: any, tries: number, asks: boolean } | null} */
+      this.field = null;
+      this.said = "";
+    }
+
+    /**
+     * The runway of fac the set-up's bug goes to, see linedUp: null for none,
+     * or with the switch off.
+     * @param {any} fac
+     */
+    linedUpAt(fac) {
+      return this.on ? linedUp(fac) : null;
+    }
+
+    /**
+     * Notes that SkyDemonConnect sets steps now: a bug of them isn't the
+     * pilot's, and on runway, which the aircraft is lined up on, null for
+     * none, the takeoff's is done.
+     * @param {SetupStep[]} steps
+     * @param {LinedUp | null} [runway]
+     */
+    sets(steps, runway) {
+      const step = steps.find((s) => s.key === "hdg");
+      if (step) {
+        this.own = step.want;
+        this.shownBy = Date.now() + BUG_SHOWN_MS;
+        this.line = "";
+        this.takeoff = runway ? runway.key : this.takeoff;
+      }
+    }
+
+    /**
+     * Looks at the aircraft, each second of a flight, once the avionics'
+     * power lasted SETUP_POWER_MS, and sets the bug where a moment came, see
+     * set: null for nothing. A bug that changed on the ground is the
+     * pilot's until the takeoff, but not as the avionics start.
+     * @returns {Promise<ArrivalTold | null> | null}
+     */
+    look() {
+      if (!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
+        return null;
+      }
+      const now = Date.now();
+      const bug = setupVar("hdg");
+      const powered = avionicsPowered(this.setup.busSeen || avionicsBusSeen());
+      this.powerAt = powered ? this.powerAt || now : 0;
+      const settled = powered && now - this.powerAt >= SETUP_POWER_MS;
+      const ground = onGround();
+      if (this.shownBy) {
+        // Shown or not taken: from now on, one that changes is the pilot's.
+        const shows = sameSetupVar("hdg", bug, this.own);
+        if (shows || now >= this.shownBy) {
+          this.own = bug;
+          this.shownBy = 0;
+        }
+      } else if (
+        !ground ||
+        isNaN(this.own) ||
+        (!settled && !sameSetupVar("hdg", bug, this.seen))
+      ) {
+        this.own = bug;
+      }
+      this.seen = bug;
+      if (flying()) {
+        this.flew = this.landed = true;
+        this.takeoff = "";
+        this.field = null;
+      }
+      const slewed = slewing(readSim);
+      const m =
+        !settled || slewed || !this.on || !positionKnown()
+          ? this.none()
+          : ground
+            ? this.atTakeoff()
+            : this.atFinal();
+      return m && !this.shownBy && !this.setting && !this.setup.runs()
+        ? this.set(m, bug)
+        : null;
+    }
+
+    /** At neither moment. */
+    none() {
+      this.at = "";
+      this.looks = 0;
+      return null;
+    }
+
+    /**
+     * Counts the looks in a row at the moment of key.
+     * @param {string} key
+     */
+    counted(key) {
+      this.looks = key === this.at ? this.looks + 1 : 1;
+      this.at = key;
+      return this.looks;
+    }
+
+    /**
+     * The runway the aircraft is about to take off on, null for none, or one
+     * done: lined up on it, see LINED_UP_LOOKS. Not as it lands, touches and
+     * goes, or stops and goes, until it left the runway. Backtracked with a
+     * stop, the other direction counts anew. While it stands with a set-up
+     * waiting, that one sets the bug to the runway's, see linedUpAt.
+     */
+    atTakeoff() {
+      this.arrival = "";
+      const kt = groundSpeedKt();
+      const rolls = kt >= TAXI_KT;
+      const fac = this.mine && this.airport(rolls || onRunway());
+      const end = fac ? linedUp(fac) : null;
+      if (!end) {
+        this.landed = this.landed && (!fac || rolls);
+        return this.none();
+      }
+      const waits = this.setup.on && this.setup.waiting;
+      const looks = kt < MOVING_KT ? this.counted(end.key) : 0;
+      if (looks === 0) {
+        this.none();
+      }
+      return this.landed ||
+        end.key === this.takeoff ||
+        !(rolls || (looks >= LINED_UP_LOOKS && !waits))
+        ? null
+        : { key: end.key, magnetic: end.magnetic, of: "runway " + end.name };
+    }
+
+    /**
+     * The final of the approach loaded the aircraft is established on, null
+     * for none, or one done, see FINAL_LOOKS: by where it flies, not by the
+     * avionics' leg, which may still be one before it on radar vectors. Done
+     * until it was off that final, see OFF_FINAL_M, or on the missed
+     * approach.
+     */
+    atFinal() {
+      const f = this.final();
+      if (!f) {
+        return this.none();
+      }
+      const { ahead, off } = besideLine(f.at, f.course, planePosition());
+      const turn = degreesApart(
+        SimVar.GetSimVarValue("GPS GROUND TRUE TRACK", "degrees"),
+        f.course,
+      );
+      if (
+        f.missed ||
+        turn > OFF_FINAL_DEG ||
+        off > OFF_FINAL_M ||
+        ahead < -FINAL_BEFORE_M - OFF_FINAL_M ||
+        ahead > f.lengthM + OFF_FINAL_M
+      ) {
+        this.arrival = "";
+        return this.none();
+      }
+      const on =
+        turn <= FINAL_DEG &&
+        off <= FINAL_OFF_M &&
+        ahead >= -FINAL_BEFORE_M &&
+        ahead <= f.lengthM &&
+        SimVar.GetSimVarValue("PLANE ALT ABOVE GROUND", "feet") <
+          FINAL_AGL_MAX_FT &&
+        SimVar.GetSimVarValue("VERTICAL SPEED", "feet per minute") <
+          FINAL_CLIMB_FPM;
+      if (!on) {
+        return this.none();
+      }
+      return this.counted(f.key) < FINAL_LOOKS || f.key === this.arrival
+        ? null
+        : {
+            key: f.key,
+            magnetic: f.magnetic,
+            of: "final" + (f.name && " of " + f.name),
+          };
+    }
+
+    /**
+     * The sim's airport where the aircraft is, null while not known: the
+     * set-up's departure until it flew, else the nearest, looked up once a
+     * place, and only where asks, ARRIVAL_TRIES times at most.
+     * @param {boolean} asks
+     */
+    airport(asks) {
+      const { applied } = this.setup;
+      const here = planePosition();
+      const near = (/** @type {{ lat: number, lon: number }} */ p) =>
+        distanceM(p.lat, p.lon, here.lat, here.lon) <= NEAR_START_M;
+      if (!this.flew && applied && applied.departure) {
+        if (near(applied.departure)) {
+          return applied.departure;
+        }
+      }
+      if (!this.field || !near(this.field.at)) {
+        this.field = { at: here, fac: null, tries: 0, asks: false };
+      }
+      const field = this.field;
+      const loader = this.setup.facLoader();
+      if (asks && loader && !field.asks && field.tries < ARRIVAL_TRIES) {
+        field.asks = true;
+        field.tries++;
+        airportHere(loader, SETUP_LOOKUP_MS, NEAR_START_M, true).then(
+          (fac) => {
+            // Asked no more, also with none there.
+            field.fac = fac;
+          },
+          (e) => {
+            console.error(
+              "[SkyDemonConnect] heading bug: no runways: " + errorText(e),
+            );
+            field.asks = false;
+          },
+        );
+      }
+      return field.fac;
+    }
+
+    /**
+     * Sets the bug, now, to m's, once, but not in HDG mode, which m waits
+     * for to end, nor, for a takeoff, over the pilot's, nor where it is there
+     * already: why not goes to the log, once. Read back, not set again, and
+     * left to the pilot from then on: no read again nor set again of the
+     * set-up puts its own back. The framework's directors tell the sim of
+     * HDG mode, also as the flight director's alone, and of TRK mode alike.
+     * UNCONFIRMED: that aircraft with an autopilot of their own do. Returns
+     * what to tell, null for nothing. Never fails.
+     * @param {{ key: string, magnetic: number, of: string }} m
+     * @param {number} now
+     * @returns {Promise<ArrivalTold | null>}
+     */
+    async set(m, now) {
+      const takeoff = onGround();
+      const step = headingStep(m.magnetic, ", " + m.of);
+      const hdg = SimVar.GetSimVarValue("AUTOPILOT HEADING LOCK", "bool");
+      const why = hdg
+        ? "HDG mode is on"
+        : takeoff && !sameSetupVar("hdg", now, this.own)
+          ? step.text(now) + " is the pilot's"
+          : sameSetupVar("hdg", now, m.magnetic)
+            ? "there already"
+            : "";
+      if (!hdg) {
+        this[takeoff ? "takeoff" : "arrival"] = m.key;
+      }
+      if (why) {
+        if (this.said !== m.key + why) {
+          this.said = m.key + why;
+          setupNote(step.what + " not set for " + m.of + ": " + why);
+        }
+        return null;
+      }
+      const { flight } = this;
+      const live = () => this.flight === flight;
+      this.setting = true;
+      try {
+        const { applied } = this.setup;
+        const was = applied && applied.steps.get("hdg");
+        if (applied && was) {
+          applied.steps.set("hdg", Object.assign({}, was, { result: "kept" }));
+        }
+        this.sets([step]);
+        const reads = await Promise.all(setAndRead([step], live, readBacks()));
+        if (!live()) {
+          return null;
+        }
+        readSteps([step], { hdg: now }, reads);
+        const ok = step.result !== "not";
+        const line = String(step.shown);
+        setupNote(line, !ok);
+        if (step.result === "") {
+          return null;
+        }
+        this.line = line;
+        return { line, summary: line, ok };
+      } catch (e) {
+        console.error("[SkyDemonConnect] heading bug: " + errorText(e));
+        return null;
+      } finally {
+        this.setting = false;
+      }
+    }
+  }
+  // ---- end shared: heading-bug ----
+
   // ---- shared: blocks ----
   // The block times of a flight, as the EFB app's pilot log shows them,
   // and the turnaround they tell, by which the cockpit set-up of the route
@@ -17403,6 +18037,7 @@
       // And steps the avionics' altitude select away and back where it
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
+      this.setup.bug.final = () => this.avionicsPlan.final;
       // Why a tap's set-up left what was set up as it is, once it waited.
       this.setup.onNotAnew = (why) => {
         message("Cockpit not set up anew: " + why, true);
@@ -17602,7 +18237,8 @@
     /**
      * Looks at the aircraft for its block times, see Blocks.lookNow, in
      * a flight, at the avionics' power after a landing, see
-     * CockpitSetup.lookPower, and at COM1, see NextCall.look. A takeoff
+     * CockpitSetup.lookPower, at COM1, see NextCall.look, and for the
+     * heading bug, see HeadingBug.look. A takeoff
      * after a long stand on blocks with the engines running is so told
      * between two polls, and decided with the next answer that tells, see
      * liftPending.
@@ -17612,6 +18248,7 @@
         this.blocks.lookNow();
         this.setup.lookPower(this.blocks);
         this.setup.next.look();
+        this.sayHeadingBug(this.setup.bug.look());
       }
     }
 
@@ -18429,10 +19066,11 @@
      * see dropSetup.
      * @param {ReturnType<typeof routeOf>} answer
      */
-    followSetup({ route, reason, setup, loads, next }) {
+    followSetup({ route, reason, setup, loads, next, bug }) {
       this.setup.on = setup;
       this.setup.loadsOn = loads;
       this.setup.next.on = next;
+      this.setup.bug.on = bug && noneKind(reason) !== "off";
       this.setup.refreshWaiting(route);
       if (!route || route.id === this.lastId) {
         this.setup.keep(route, reason);
@@ -18789,16 +19427,18 @@
      * and says so, by route, the newest, where it counts, else without one:
      * not while the answer, by its reason, tells of none yet, nor with
      * SkyDemon routes off, see noneKind. As presetArrival, never both this
-     * plugin and the EFB app. Not waited for.
+     * plugin and the EFB app: so is the heading bug at takeoff's, see
+     * HeadingBug.mine. Not waited for.
      * @param {ServerRoute | null} route
      * @param {string} reason
      * @param {number} flight
      */
     setNextCall(route, reason, flight) {
-      if (
-        this.leavesSetup(route, flight) ||
-        (!route && noneKind(reason) !== "none")
-      ) {
+      const mine =
+        !this.leavesSetup(route, flight) &&
+        (!!route || noneKind(reason) === "none");
+      this.setup.bug.mine = mine;
+      if (!mine) {
         return;
       }
       this.sayNextCall(
@@ -19101,12 +19741,13 @@
      * CockpitSetup.pending, else what it does, e.g. that it waits for
      * the avionics' power, or why it didn't set up, which SkyDemonConnect
      * logs and hands on to the EFB app's page while the plugin asks, and
-     * the departure's frequencies in the sim, see CockpitSetup.freqs, and
-     * notes, what it logged of how it set the cockpit, see setupNote, for
-     * the log. plan is what the avionics fly where that is no longer the
-     * route as loaded, and procedures the SID, the STAR and the limits in
-     * it, for the EFB app's pilot log and its page Plan, and the approach
-     * loaded, for its page Flight, see AvionicsPlan.
+     * the departure's frequencies in the sim, see CockpitSetup.freqs, the
+     * heading bug at takeoff or on final, see HeadingBug, and notes, what
+     * it logged of how it set the cockpit, see setupNote, for the log. plan
+     * is what the avionics fly where that is no longer the route as loaded,
+     * and procedures the SID, the STAR and the limits in it, for the EFB
+     * app's pilot log and its page Plan, and the approach loaded, for its
+     * page Flight, see AvionicsPlan.
      * @param {string[]} [notes]
      */
     pollUrl(notes) {
@@ -19135,6 +19776,9 @@
         (loads ? "&setupPlan=" + loads : "") +
         (state ? "&setupState=" + queryValue(state) : "") +
         (this.setup.freqs ? "&freqs=" + queryValue(this.setup.freqs) : "") +
+        (this.setup.bug.line
+          ? "&bugSet=" + queryValue(this.setup.bug.line)
+          : "") +
         (plan ? "&plan=" + queryValue(plan) : "") +
         (procedures ? "&procedures=" + queryValue(procedures) : "") +
         notesQuery(notes || [])
@@ -20836,6 +21480,16 @@
           message(told.summary, !told.ok);
         }
       });
+    }
+
+    /**
+     * Says on the MFD what the heading bug, trying, came to at takeoff or on
+     * final, null for nothing, see HeadingBug.look, alike; the EFB app says it
+     * too, see pollUrl.
+     * @param {Promise<ArrivalTold | null> | null} trying
+     */
+    sayHeadingBug(trying) {
+      return trying && this.sayNextCall(trying);
     }
 
     /**

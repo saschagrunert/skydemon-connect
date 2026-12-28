@@ -67,13 +67,15 @@
   const OPEN_AGAIN_MS = 5000;
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
-  // the fuel and payload in it, with SETUP_LOADS_PARAM alike, or the next
-  // frequency on standby, with SETUP_NEXT_PARAM: SkyDemonConnect keeps
+  // the fuel and payload in it, with SETUP_LOADS_PARAM alike, the next
+  // frequency on standby, with SETUP_NEXT_PARAM, or the heading bug at
+  // takeoff and on final, with SETUP_BUG_PARAM: SkyDemonConnect keeps
   // them, and tells them with each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
   const SETUP_LOADS_PARAM = "loads";
   const SETUP_NEXT_PARAM = "next";
+  const SETUP_BUG_PARAM = "bug";
   // A POST there, with the header and the sim's METARs as JSON, hands them
   // to SkyDemonConnect, which sends them on with GDL90 while it says it
   // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT

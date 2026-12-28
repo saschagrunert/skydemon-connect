@@ -6,6 +6,8 @@
     "cockpitSetup",
     "cockpitLoads",
     "cockpitNext",
+    "cockpitBug",
+    "cockpitBugDone",
     "cockpitSetupDone",
     "cockpitSetupRun",
     "cockpitSetupPlan",

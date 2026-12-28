@@ -25,6 +25,10 @@ const cockpitLoadsFile = "cockpit-loads.txt"
 // on COM1's standby.
 const cockpitNextFile = "cockpit-next.txt"
 
+// cockpitBugFile, in appDir, holds alike whether the heading bug is set at
+// takeoff and on final.
+const cockpitBugFile = "cockpit-bug.txt"
+
 // cockpitSetup keeps whether the cockpit set-up, or what of it file is
 // for, is on in file, for the route server: read as it is made, else once
 // it could be, as the answers ask with each request, and written as it
@@ -73,6 +77,13 @@ func newCockpitLoads(dir string, l *log.Logger) *cockpitSetup {
 // dir's cockpitNextFile, alike.
 func newCockpitNext(dir string, l *log.Logger) *cockpitSetup {
 	return keptIn(dir, cockpitNextFile, "the next frequency on standby", l,
+		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
+}
+
+// newCockpitBug keeps whether the heading bug is set at takeoff and on final
+// in dir's cockpitBugFile, alike.
+func newCockpitBug(dir string, l *log.Logger) *cockpitSetup {
+	return keptIn(dir, cockpitBugFile, "the heading bug at takeoff and on final", l,
 		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
 }
 

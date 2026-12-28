@@ -136,9 +136,6 @@
     }
   }
 
-  // The runways' names: a number, or where they point, e.g. NE.
-  const RUNWAY_NAME = /^(0?[1-9]|[12]\d|3[0-6]|[NESW]{1,2})$/;
-
   /**
    * Where p lies on or beside one of runways, an airport's in the sim, with
    * the aircraft on track, true: up to RUNWAY_OFF_M off its centre line or
@@ -152,54 +149,38 @@
    * @returns {Spot | null}
    */
   function runwayAt(runways, p, track) {
-    const rad = Math.PI / 180;
     /** @type {Spot | null} */
     let best = null;
     let least = Infinity;
-    for (const r of runways) {
-      // From the runway's centre, which is where the sim has it.
-      const north = (p.lat - r.latitude) * rad * EARTH_RADIUS_M;
-      const east =
-        (p.lon - r.longitude) * rad * EARTH_RADIUS_M * Math.cos(p.lat * rad);
-      const ends = [
-        [r.designatorCharPrimary, r.primaryThresholdLength],
-        [r.designatorCharSecondary, r.secondaryThresholdLength],
+    for (const { r, i, name, course, start, off } of runwaySides(runways, p)) {
+      const turn = degreesApart(course, track);
+      const displaced = [r.primaryThresholdLength, r.secondaryThresholdLength][
+        i
       ];
-      // Its two directions, e.g. "8-26", the second the other way.
-      const names = String(r.designation).split("-").slice(0, 2);
-      for (const [i, name] of names.entries()) {
-        const course = r.direction + 180 * i;
-        const [sin, cos] = [Math.sin(course * rad), Math.cos(course * rad)];
-        const start = north * cos + east * sin + r.length / 2;
-        const off = Math.abs(east * cos - north * sin);
-        const turn = degreesApart(course, track);
-        const [letter, displaced] = ends[i];
-        const m = start - displaced;
-        if (
-          RUNWAY_NAME.test(name) &&
-          off <= RUNWAY_OFF_M &&
-          turn <= RUNWAY_TRACK_DEG &&
-          start >= -RUNWAY_OFF_M &&
-          start <= r.length &&
-          Number.isFinite(m) &&
-          off + turn < least
-        ) {
-          least = off + turn;
-          /** @type {RunwayDrawn} */
-          const end = {
-            name: name.replace(/^\d$/, "0$&") + (RUNWAY_LETTERS[letter] || ""),
-            surface: SURFACES[r.surface] || "",
-            lengthM: Math.round(r.length),
-            thresholdM: Math.round(displaced),
-            availableM: Math.round(r.length - displaced),
-            verdict: "none",
-            needM: 0,
-            coolM: 0,
-            rollM: 0,
-            advisedM: 0,
-          };
-          best = { airport: "", end, m, off };
-        }
+      const m = start - displaced;
+      if (
+        off <= RUNWAY_OFF_M &&
+        turn <= RUNWAY_TRACK_DEG &&
+        start >= -RUNWAY_OFF_M &&
+        start <= r.length &&
+        Number.isFinite(m) &&
+        off + turn < least
+      ) {
+        least = off + turn;
+        /** @type {RunwayDrawn} */
+        const end = {
+          name,
+          surface: SURFACES[r.surface] || "",
+          lengthM: Math.round(r.length),
+          thresholdM: Math.round(displaced),
+          availableM: Math.round(r.length - displaced),
+          verdict: "none",
+          needM: 0,
+          coolM: 0,
+          rollM: 0,
+          advisedM: 0,
+        };
+        best = { airport: "", end, m, off };
       }
     }
     return best;

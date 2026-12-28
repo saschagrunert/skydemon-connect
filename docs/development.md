@@ -370,13 +370,15 @@ script's fragments, in the order it lists them, a blank line apart:
   the proof of their answers, the helpers, the facility lookups, the
   route's names, the fuel and payload, the cockpit set-up and the poll.
   The set-up's are `power.js`, the avionics' power, `courses.js`, the
-  first leg's level and the courses, `frequencies.js`, the NAV, ADF and
-  COM frequencies, `setup-vars.js`, the SimVars it sets and reads back,
+  first leg's level and the courses, `runways.js`, where the aircraft is by
+  a runway, `frequencies.js`, the NAV, ADF and COM frequencies,
+  `setup-vars.js`, the SimVars it sets and reads back,
   `setup-routes.js`, the route or airport it is for, `cockpit.js`, the
   class that runs it, `set-again.js`, what another route there changes,
   `recheck.js`, the reads again after it, `setup-steps.js`, its steps and
-  summary, `arrival.js`, the arrival presets, and `next-call.js`, the
-  frequency called next.
+  summary, `arrival.js`, the arrival presets, `next-call.js`, the
+  frequency called next, and `heading-bug.js`, the heading bug at takeoff
+  and on final.
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
   e.g. the avionics, the loads, the levels, the tracker, the sender, the
   HTML and the view.

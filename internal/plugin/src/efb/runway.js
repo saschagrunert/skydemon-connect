@@ -16,8 +16,7 @@
 
   // What a runway is made of, by the sim's number, see the SDK's
   // RunwaySurfaceType: of one not here nothing is said. WATER are those of
-  // the water runways, RUNWAY_LETTERS what follows a runway's number, by
-  // the sim's too, see its RunwayDesignator.
+  // the water runways.
   /** @type {Record<number, string>} */
   const SURFACES = {
     0: "concrete",
@@ -36,7 +35,6 @@
     23: "asphalt",
   };
   const WATER = [2, 26, 27, 28, 29, 30, 31];
-  const RUNWAY_LETTERS = ["", "L", "R", "C", "W", "A", "B"];
 
   /**
    * A runway in the one direction it is landed in: its name, e.g. "08L",

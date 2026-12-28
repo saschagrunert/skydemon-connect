@@ -184,15 +184,17 @@
   /**
    * The route of an answer of SkyDemonConnect's, ok or 404, as fetchWithin
    * gives it, with its body, as text: { route, reason, setup, loads, next,
-   * setupDone, setupRun, setupPlan, setupState, routeState, routeText,
-   * routeChosen, notices, simFlight, weather, wanted, version, window,
-   * notConnected },
+   * bug, bugDone, setupDone, setupRun, setupPlan, setupState, routeState,
+   * routeText, routeChosen, notices, simFlight, weather, wanted, version,
+   * window, notConnected },
    * route null for a 404, reason then why, "" for none saved yet, also
    * from an older SkyDemonConnect, which says none; setup whether the
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; loads alike whether it loads the fuel and payload, and
-   * next whether the next frequency goes on standby, see NextCall;
-   * setupDone, for the EFB app, what the route plugin's set-up did, also
+   * next whether the next frequency goes on standby, see NextCall, bug
+   * whether the heading bug is set at takeoff and on final, see HeadingBug,
+   * and bugDone, for the EFB app, what the route plugin did of it, "" for
+   * nothing; setupDone, for the EFB app, what its set-up did, also
    * with a 404, "" for nothing, see CockpitSetup, setupRun the number of
    * that set-up, see SkyDemonConnectRoutePlugin.saySetup, setupPlan that of
    * the fuel and payload it was to load, see loadsNumber, each 0 for none,
@@ -261,6 +263,8 @@
       setup: from.cockpitSetup !== false,
       loads: from.cockpitLoads !== false,
       next: from.cockpitNext !== false,
+      bug: from.cockpitBug !== false,
+      bugDone: textOf(from.cockpitBugDone),
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
       setupPlan: countOf(from.cockpitSetupPlan),

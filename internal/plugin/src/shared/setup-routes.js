@@ -127,6 +127,7 @@
       cockpitSetup: true,
       cockpitLoads: true,
       cockpitNext: true,
+      cockpitBug: true,
     };
   }
 

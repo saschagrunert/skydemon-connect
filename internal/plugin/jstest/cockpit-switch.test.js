@@ -163,6 +163,32 @@ test("switch of the next frequency on standby: a tap turns it off alone, as each
   assert.match(s.nextSwitch.status.get(), /^Not changed \(/);
 });
 
+test("switch of the heading bug at takeoff and on final: a tap turns it off alone, as each answer has it", async () => {
+  const net = {};
+  const s = sender(net);
+  let asked = "";
+  net.fetch = (url) => {
+    asked = url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N");
+    return Promise.resolve(
+      response(
+        200,
+        '{"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true,"cockpitBug":false}\n',
+      ),
+    );
+  };
+  await s.toggleBug();
+  assert.equal(asked, "http://127.0.0.1:49080/cockpit-setup?bug=0&nonce=N");
+  assert.equal(s.bugSwitch.on.get(), false);
+  assert.equal(s.setup.bug.on, false);
+  assert.equal(s.setup.on, true);
+  assert.equal(s.setup.next.on, true);
+  // An older one takes no such switch.
+  net.fetch = () => Promise.resolve(response(400, "on must be 1 or 0\n"));
+  await s.toggleBug();
+  assert.equal(s.bugSwitch.on.get(), false);
+  assert.match(s.bugSwitch.status.get(), /^Not changed \(/);
+});
+
 test("cockpit set-up's switch: what failed is said, and it stays as it was", async () => {
   const net = {};
   const s = sender(net);

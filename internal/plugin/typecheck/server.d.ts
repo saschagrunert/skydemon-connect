@@ -31,10 +31,12 @@ interface ServerRoute {
   cockpitSetup: boolean;
   cockpitLoads: boolean;
   cockpitNext: boolean;
+  cockpitBug: boolean;
   cockpitSetupDone?: string;
   cockpitSetupRun?: number;
   cockpitSetupPlan?: number;
   cockpitSetupState?: string;
+  cockpitBugDone?: string;
   avionicsPlan?: string;
   avionicsProcedures?: string;
   routeState?: string;
@@ -233,12 +235,13 @@ interface ImportResult {
 }
 
 // routeserver.SetupState: whether the cockpit set-up, the fuel and payload
-// in it, and the next frequency on standby are on, as /cockpit-setup
-// answers.
+// in it, the next frequency on standby and the heading bug at takeoff and on
+// final are on, as /cockpit-setup answers.
 interface SetupResult {
   cockpitSetup: boolean;
   cockpitLoads: boolean;
   cockpitNext: boolean;
+  cockpitBug: boolean;
 }
 
 // routeserver.FISAnswer: the FIS of an airport, or of the aircraft in

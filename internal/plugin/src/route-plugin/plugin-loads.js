@@ -580,6 +580,16 @@
     }
 
     /**
+     * Says on the MFD what the heading bug, trying, came to at takeoff or on
+     * final, null for nothing, see HeadingBug.look, alike; the EFB app says it
+     * too, see pollUrl.
+     * @param {Promise<ArrivalTold | null> | null} trying
+     */
+    sayHeadingBug(trying) {
+      return trying && this.sayNextCall(trying);
+    }
+
+    /**
      * Says that route loaded, by name, as resolve made plan, and what it
      * was loaded without, see loadNow, and returns whether it is loaded
      * again, for the points not found; unasked: without having asked.

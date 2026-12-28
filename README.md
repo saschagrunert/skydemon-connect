@@ -27,7 +27,8 @@ brings:
 - [**Cockpit set-up:**](docs/cockpit-setup.md) fuel and payload, radios,
   heading bug and course, altimeter, autopilot altitude and VFR
   transponder code, set at the route's start; the destination's
-  frequencies on standby 30 NM out.
+  frequencies on standby 30 NM out; the heading bug to the runway's
+  heading for takeoff and to the final's course.
 - [**A pilot log in the EFB:**](docs/efb.md) the route with live and
   block times, its frequencies tuned with a tap; the EFB app also loads
   its fuel and payload, and makes a SkyDemon aircraft of yours. Its page

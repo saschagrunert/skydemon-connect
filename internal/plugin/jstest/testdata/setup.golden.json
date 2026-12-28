@@ -1,1 +1,6 @@
-{ "cockpitSetup": false, "cockpitLoads": true, "cockpitNext": true }
+{
+  "cockpitSetup": false,
+  "cockpitLoads": true,
+  "cockpitNext": true,
+  "cockpitBug": true
+}
