@@ -401,12 +401,10 @@
      * waits for, and only then of another flight, see forFlight, as tick
      * does, so that neither writes into the next what it found in the
      * last. Returns that lookup, null for none. Never fails, and never
-     * posts them to SkyDemonConnect. code is the airport's the aircraft
-     * arrives at, whose METAR is looked up too, "" for none.
+     * posts them to SkyDemonConnect.
      * @param {number} flight
-     * @param {string} [code]
      */
-    gather(flight, code = "") {
+    gather(flight) {
       if (this.running) {
         return null;
       }
@@ -422,7 +420,7 @@
       const done = () => {
         this.running = null;
       };
-      this.running = this.gatherNear(flight, code)
+      this.running = this.gatherNear(flight)
         .catch((e) => {
           console.error("[SkyDemonConnect] nearest METAR: " + errorText(e));
         })
@@ -442,12 +440,10 @@
      * changes as the aircraft flies, nearly each round, and is logged only
      * with another change; to the console only: it goes to SkyDemonConnect
      * with no request, which a hand-over's notes, of the same airports and
-     * more, do while it wants the METARs. Then the one of code, see gather:
-     * without its own, MSFS answers with a station's nearby.
+     * more, do while it wants the METARs.
      * @param {number} flight
-     * @param {string} code
      */
-    async gatherNear(flight, code) {
+    async gatherNear(flight) {
       const loader = this.loader();
       const round = newRound(NEAREST_ROUND_MS, NEAREST_METAR_M);
       /** @type {SimMETAR[]} */
@@ -461,9 +457,6 @@
         NEAREST_NEAR,
         NEAREST_LOOKUPS,
       );
-      if (code && !out.some((m) => m.ident === code)) {
-        await addMETAR(out, loader, code, round);
-      }
       await this.place(loader, out, round, true);
       this.keep(out, flight);
       const notes = roundNotes(round);
@@ -739,17 +732,12 @@
 
   /**
    * The METAR of the station nearest the aircraft, see
-   * SimWeather.nearest: its station, the name of its airport, "" for
-   * none, its text, and how far it is, in metres; favours, of the
-   * destination's own, which runway its wind favours, see favourRunway.
-   * @typedef {{ ident: string, name: string, text: string, m: number, favours?: FavouredRunway | null }} NearestMETAR
-   */
-
-  /**
-   * The METAR of the station nearest the destination, see
-   * Sender.metarThere, how far it is from there: of, the destination's name
-   * in the pilot log, "" where the station is its own.
-   * @typedef {NearestMETAR & { of: string }} METARThere
+   * SimWeather.nearest, or a field of the route, see FieldLooks.metar: its
+   * station, the name of its airport, "" for none, its text, and how far it
+   * is, in metres; of a field, at, its place, and of, its name in the pilot
+   * log, "" where the station is its own; favours, of that on the way in,
+   * which runway its wind favours, see favourRunway.
+   * @typedef {{ ident: string, name: string, text: string, m: number, of?: string, at?: number, favours?: FavouredRunway | null }} NearestMETAR
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but

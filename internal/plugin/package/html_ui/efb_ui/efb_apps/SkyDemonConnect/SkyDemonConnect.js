@@ -13656,14 +13656,13 @@
    * and in the climb and the descent as far as SkyDemon has figures of
    * them, see levelChanges. cruiseSec is what all of it would take in
    * cruise, and climbSec what climbing takes more.
-   * The totals are { from, fromName, fromPos, fromInfo, legs, nm, sec,
-   * fuel }, their time and fuel null unless every leg has one, with the
-   * fields' elevations counted with, see Fields, runways, the
-   * destination's, see runwayEnds, and path, its line seen from the side,
+   * The totals are { from, fromName, fromPos, fromInfo, legs, nm, sec, fuel },
+   * their time and fuel null unless every leg has one, with the fields'
+   * elevations counted with, see Fields, and path, its line seen from the side,
    * see pathOf. Each point is named by its facility, with what facilityInfo
    * shows of it in fromInfo or toInfo, else by its ident in idents, as the
-   * G1000 names its user waypoint, with its position in fromPos or toPos,
-   * else by its position alone:
+   * G1000 names its user waypoint, with its position in fromPos or toPos, else
+   * by its position alone:
    * see facilitiesOf. idents are those of the route's first answer, kept
    * for its ID as the G1000 keeps its own, also when names come later.
    * fromName and toName are openAIP's, GeoNames' or SkyDemon's name of
@@ -13759,7 +13758,6 @@
       fromFt,
       toFt,
       toKnown: !!toKnown,
-      runways: runwayEnds(end),
       path: pathOf(
         slopes,
         changes,
@@ -16635,7 +16633,7 @@
   // What the route plugin tells of it, see approachText there.
   const APPROACH = new RegExp(
     [
-      /^([ngx])([afpm])/, // the CDI's need and the phase
+      /^([ngxv])([afpm])/, // the CDI's need and the phase
       /(-?\d+\.\d+)_(-?\d+\.\d+)/,
       /(?:(ILS|LOC|LDA|SDF|BC|VOR)_(\d{3}\.\d\d)_([A-Z0-9]*)|__)/, // the station
       /(\d{3})?/, // its course
@@ -16644,6 +16642,7 @@
       /([A-Z0-9.]*)/, // its points
       /(?:([A-Z0-9]+)\.(\d{3})?\.([LR])?\.(?:(\d+)([mn]))?\.(\d*))?/, // its hold
       /([A-Z0-9]*)/, // the airport
+      /(\d\d[A-Z]?)?/, // its runway
       /([^_]*)$/, // the name
     ]
       .map((part) => part.source)
@@ -16677,9 +16676,10 @@
    * An approach as the route plugin tells it: needs and phase, see its
    * approachText, at its final approach fix, else its airport; the station it
    * is flown by, kind "" without, with its frequency, its ident, its course
-   * and its glidepath; the missed approach, climbFt, points and hold; airport
-   * and name. "", 0 or null for what isn't known.
-   * @typedef {{ needs: string, phase: string, at: { lat: number, lon: number }, kind: string, freq: string, ident: string, course: string, path: string, climbFt: number, points: string[], hold: MissedHold | null, airport: string, name: string }} Approach
+   * and its glidepath; the missed approach, climbFt, points and hold; airport,
+   * runway, "" for a circling one, and name. "", 0 or null for what isn't
+   * known.
+   * @typedef {{ needs: string, phase: string, at: { lat: number, lon: number }, kind: string, freq: string, ident: string, course: string, path: string, climbFt: number, points: string[], hold: MissedHold | null, airport: string, runway: string, name: string }} Approach
    */
 
   /**
@@ -16735,7 +16735,8 @@
           }
         : null,
       airport: m[18],
-      name: m[19],
+      runway: said(19),
+      name: m[20],
     };
   }
 
@@ -16864,7 +16865,7 @@
 
   /**
    * What the page shows now of the approach told, see approachOf, with what
-   * check says of it: null for none, and but in the air within
+   * check says of it: null for none or a visual one, and but in the air within
    * ARRIVAL_PRESET_NM of its final approach fix.
    * @param {string} told
    * @param {ApproachCheck} check
@@ -16875,7 +16876,7 @@
     const landed = onGround();
     // Until the next approach, also after a touch-and-go.
     check.done = check.done || landed;
-    if (!a || landed || !positionKnown()) {
+    if (!a || a.needs === "v" || landed || !positionKnown()) {
       return null;
     }
     const { nm } = rhumbLine(planePosition(), a.at);
@@ -17114,10 +17115,10 @@
   /**
    * The way straight to the alternate on a diversion: how far it is, how
    * long, in seconds, and when the aircraft is there, null as in Ahead, the
-   * heading to steer, null as in Live, the track, its line, see Line, and
-   * where the diversion began: how far along the route, and how far from the
-   * alternate, in NM.
-   * @typedef {{ nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean }, line: Line, began: { along: number, nm: number } }} StraightTo
+   * heading to steer, null as in Live, the track, its line, see Line, where
+   * the diversion began: how far along the route, and how far from the
+   * alternate, in NM, and ata, when the aircraft landed there, null before.
+   * @typedef {{ ata: number | null, nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean }, line: Line, began: { along: number, nm: number } }} StraightTo
    */
 
   /**
@@ -17136,19 +17137,19 @@
    */
 
   /**
-   * What the page shows of the flight as it goes, see Tracker.tick. low
-   * is what it warns of the fuel left at the destination, see lookAtFuel.
-   * metar is the nearest METAR, which Sender.tick adds, see
-   * SimWeather.nearest, null or none for none, metarThere the one nearest
-   * the destination on the way in, see Sender.metarThere, alternate, until
-   * the landing, the fuel left at the route's alternate, flown to on from
-   * the destination, or, on a diversion, straight from the aircraft, see
-   * burnTo and diverts, null as in at, low of it, and to, on a diversion
+   * What the page shows of the flight as it goes, see Tracker.tick. low is what
+   * it warns of the fuel left at the destination, see lookAtFuel. metar is the
+   * METAR the pilot needs, which Sender.tick adds, see FieldLooks.metar, null
+   * or none for none, endsAtAlternate, whether the pilot log ends at the
+   * route's alternate, as after a Direct-To to it, null or none where not,
+   * alternate, until the landing, the fuel left at the route's alternate, flown
+   * to on from the destination, or, on a diversion, straight from the aircraft,
+   * see burnTo and diverts, null as in at, low of it, and to, on a diversion
    * alone, the way there, see StraightTo, trip, how the flight goes on, see
    * Line, and what the aircraft does, null where at isn't known, fis, the FIS
    * where the aircraft flies, see FlightFis, and tanks, to change them, ""
    * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, endsAtAlternate?: boolean, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**
@@ -17531,6 +17532,9 @@
         const last = route.points.length - 1;
         const end = route.points[last];
         const alternate = alternatePoint(on);
+        if (!alternate && alternatePoint(route)) {
+          live.endsAtAlternate = true;
+        }
         // Not on a SID, which may lead away from the only leg; started anew
         // off the route, the leg flown isn't known.
         const looks = this.reached
@@ -17566,7 +17570,12 @@
         if (alternate && there && !landed) {
           live.alternate = { fuel, low };
           if (here) {
-            live.alternate.to = this.straightTo(on, alternate, ends, ac, live);
+            const to = this.straightTo(on, alternate, ends, ac, live);
+            to.ata =
+              onGround && to.nm * METERS_PER_NM <= NEAR_START_M
+                ? t.landing
+                : null;
+            live.alternate.to = to;
           }
         }
         // The destination's ATA is the landing near it on the last leg,
@@ -18429,6 +18438,7 @@
         d.began = { id: route.id, along, nm };
       }
       return {
+        ata: null,
         nm,
         line: lineOver(ete === null ? null : kt),
         began: { along: d.began.along, nm: d.began.nm },
@@ -22787,12 +22797,10 @@
      * waits for, and only then of another flight, see forFlight, as tick
      * does, so that neither writes into the next what it found in the
      * last. Returns that lookup, null for none. Never fails, and never
-     * posts them to SkyDemonConnect. code is the airport's the aircraft
-     * arrives at, whose METAR is looked up too, "" for none.
+     * posts them to SkyDemonConnect.
      * @param {number} flight
-     * @param {string} [code]
      */
-    gather(flight, code = "") {
+    gather(flight) {
       if (this.running) {
         return null;
       }
@@ -22808,7 +22816,7 @@
       const done = () => {
         this.running = null;
       };
-      this.running = this.gatherNear(flight, code)
+      this.running = this.gatherNear(flight)
         .catch((e) => {
           console.error("[SkyDemonConnect] nearest METAR: " + errorText(e));
         })
@@ -22828,12 +22836,10 @@
      * changes as the aircraft flies, nearly each round, and is logged only
      * with another change; to the console only: it goes to SkyDemonConnect
      * with no request, which a hand-over's notes, of the same airports and
-     * more, do while it wants the METARs. Then the one of code, see gather:
-     * without its own, MSFS answers with a station's nearby.
+     * more, do while it wants the METARs.
      * @param {number} flight
-     * @param {string} code
      */
-    async gatherNear(flight, code) {
+    async gatherNear(flight) {
       const loader = this.loader();
       const round = newRound(NEAREST_ROUND_MS, NEAREST_METAR_M);
       /** @type {SimMETAR[]} */
@@ -22847,9 +22853,6 @@
         NEAREST_NEAR,
         NEAREST_LOOKUPS,
       );
-      if (code && !out.some((m) => m.ident === code)) {
-        await addMETAR(out, loader, code, round);
-      }
       await this.place(loader, out, round, true);
       this.keep(out, flight);
       const notes = roundNotes(round);
@@ -23125,17 +23128,12 @@
 
   /**
    * The METAR of the station nearest the aircraft, see
-   * SimWeather.nearest: its station, the name of its airport, "" for
-   * none, its text, and how far it is, in metres; favours, of the
-   * destination's own, which runway its wind favours, see favourRunway.
-   * @typedef {{ ident: string, name: string, text: string, m: number, favours?: FavouredRunway | null }} NearestMETAR
-   */
-
-  /**
-   * The METAR of the station nearest the destination, see
-   * Sender.metarThere, how far it is from there: of, the destination's name
-   * in the pilot log, "" where the station is its own.
-   * @typedef {NearestMETAR & { of: string }} METARThere
+   * SimWeather.nearest, or a field of the route, see FieldLooks.metar: its
+   * station, the name of its airport, "" for none, its text, and how far it
+   * is, in metres; of a field, at, its place, and of, its name in the pilot
+   * log, "" where the station is its own; favours, of that on the way in,
+   * which runway its wind favours, see favourRunway.
+   * @typedef {{ ident: string, name: string, text: string, m: number, of?: string, at?: number, favours?: FavouredRunway | null }} NearestMETAR
    */
 
   // The runway surfaces the SDK counts as hard, see RunwayUtils, but
@@ -23751,29 +23749,21 @@
   let favoursFinal = false;
 
   /**
-   * Adds to live's METAR of to, the destination of d on the way in, see
-   * destinationOf, null for none, which runway its wind favours, see
-   * favouredRunway, null for none: to its own station's only, see
-   * Sender.metarThere, also where that is the nearest to the aircraft.
-   * Tells the log on the PC, see keepNotes, what it was read of, as it
-   * changes, and once more below FINAL_AGL_FT, with the sim's wind at the
-   * aircraft: whether that is the METAR's by then only a flight shows.
+   * Adds to live's METAR which of runways, those of its airfield on the way
+   * in, see FieldLooks.favourable, null else, its wind favours, see
+   * favouredRunway, null for none. Tells the log on the PC, see keepNotes,
+   * what it was read of, as it changes, and once more below FINAL_AGL_FT, with
+   * the sim's wind at the aircraft: whether that is the METAR's by then only a
+   * flight shows.
    * @param {Live} live
-   * @param {ReturnType<typeof destinationOf> | null} to
-   * @param {RouteDetails | null} d
+   * @param {RunwayEnd[] | null} runways
    */
-  function favourRunway(live, to, d) {
-    if (!to || !d) {
+  function favourRunway(live, runways) {
+    const own = live.metar;
+    if (!own || !runways) {
       favoursFinal = false;
       return;
     }
-    const own = [live.metarThere, live.metar].find(
-      (m) => !!m && m.ident === to.name,
-    );
-    if (!own) {
-      return;
-    }
-    const { runways } = d.legs;
     const favours = favouredRunway(runways, metarWind(own));
     own.favours = favours;
     const agl = SimVar.GetSimVarValue("PLANE ALT ABOVE GROUND", "feet");
@@ -23809,13 +23799,13 @@
         .join("; ") || "none") +
       "; " +
       (favours
-        ? "told RWY " +
+        ? "favours RWY " +
           favours.name +
           ", kt ahead " +
           Math.round(favours.along.head) +
           ", from the right " +
           Math.round(favours.along.cross)
-        : "none told");
+        : "favours none");
     console.log("[SkyDemonConnect] " + text);
     keepNotes([text], false);
   }
@@ -23867,15 +23857,17 @@
 
   /**
    * A field of the route: its name, as the pilot log has it, the sim's
-   * airport, its runways, and its METAR, null without one, seen at seenAt,
-   * looked up last at askedAt.
-   * @typedef {{ name: string, fac: any, ends: DistancesEnd[], metar: FieldMetar | null, seenAt: number, askedAt: number }} FieldPlace
+   * airport, its runways, see runwayEnds, as SkyDemonConnect takes them,
+   * ends, and its METAR, null without one, seen at seenAt, looked up last at
+   * askedAt.
+   * @typedef {{ name: string, fac: any, runways: RunwayEnd[], ends: DistancesEnd[], metar: FieldMetar | null, seenAt: number, askedAt: number }} FieldPlace
    */
 
   /**
    * The METAR for a field, own whether it is its own, else of the station
-   * ident, m metres away.
-   * @typedef {{ ident: string, own: boolean, m: number, wind: Wind | null, tempC: number | null, qnh: number | null, fallen: Fallen | null }} FieldMetar
+   * ident, by the name of its airport, m metres away, 0 where that isn't
+   * known, and its text.
+   * @typedef {{ ident: string, name: string, text: string, own: boolean, m: number, wind: Wind | null, tempC: number | null, qnh: number | null, fallen: Fallen | null }} FieldMetar
    */
 
   /**
@@ -23887,8 +23879,10 @@
   /**
    * A field as the page shows it: what it was asked with, why its state is
    * that, a Fallen's, "picked" or "", whose METAR counted, "" for its own,
-   * and the answer. Its state is "" for ice.
-   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, sums: DistancesSums }} FieldRow
+   * and the answer. Its state is "" for ice. loaded: the runway planned is
+   * that of the approach loaded in the avionics, and against says that it is
+   * against the wind, "" where not, see againstWind.
+   * @typedef {{ name: string, op: string, state: string, why: string, lessM: number, note: string, loaded: boolean, against: string, sums: DistancesSums }} FieldRow
    */
 
   /**
@@ -23920,26 +23914,51 @@
   }
 
   /**
-   * airport's runways as SkyDemonConnect takes them, see runwayEnds.
-   * @param {any} airport
+   * runways, see runwayEnds, as SkyDemonConnect takes them.
+   * @param {RunwayEnd[]} runways
    * @returns {DistancesEnd[]}
    */
-  function distancesEnds(airport) {
-    return runwayEnds(airport)
-      .slice(0, FIELD_ENDS)
-      .map((r) => {
-        const surface = SURFACES[r.surface] || "";
-        return {
-          name: r.name,
-          course: Math.round(r.course * 10) / 10,
-          lengthM: r.lengthM,
-          thresholdM: r.thresholdM,
-          surface: surface === "dirt" ? "earth" : surface,
-          upPercent:
-            stepped(r.upPercent, -100, 100, 1) === null ? null : r.upPercent,
-          own: false,
-        };
-      });
+  function distancesEnds(runways) {
+    return runways.slice(0, FIELD_ENDS).map((r) => {
+      const surface = SURFACES[r.surface] || "";
+      return {
+        name: r.name,
+        course: Math.round(r.course * 10) / 10,
+        lengthM: r.lengthM,
+        thresholdM: r.thresholdM,
+        surface: surface === "dirt" ? "earth" : surface,
+        upPercent:
+          stepped(r.upPercent, -100, 100, 1) === null ? null : r.upPercent,
+        own: false,
+      };
+    });
+  }
+
+  /**
+   * What the page warns of where the runway of sums, planned, has a tailwind
+   * of FAVOURS_KT or more, and which of runways wind, as SkyDemonConnect takes
+   * it, favours: "" else, and for one the pilot picked, who knows. One beyond
+   * the handbook has no figure, and says that it is a tailwind already.
+   * @param {DistancesSums} sums
+   * @param {RunwayEnd[]} runways
+   * @param {DistancesField["wind"]} wind
+   */
+  function againstWind(sums, runways, wind) {
+    const [end] = sums.ends;
+    if (
+      sums.why !== "planned" ||
+      !end ||
+      !wind ||
+      end.headKt === null ||
+      end.headKt > -FAVOURS_KT
+    ) {
+      return "";
+    }
+    const best = favouredRunway(runways, { dir: wind.deg, kt: wind.kt });
+    const { name = "" } = best || {};
+    return end.verdict === "none" && name
+      ? "The wind favours " + name
+      : "Tailwind" + (name && ": the wind favours " + name);
   }
 
   /**
@@ -24009,6 +24028,8 @@
     const a = / A(\d{4})(?: |$)/.exec(body);
     return {
       ident: metar.ident,
+      name: metar.name,
+      text: metar.text,
       own: false,
       m: metar.m,
       wind: metarWind(metar),
@@ -24059,6 +24080,18 @@
    */
   function divertsTo(live) {
     return (live && live.alternate && live.alternate.to) || null;
+  }
+
+  /**
+   * How far the alternate is by live, the live log, NM, on the way to it, also
+   * where the pilot log ends there, see Live: null else.
+   * @param {Live | null} live
+   */
+  function divertedNm(live) {
+    const to =
+      divertsTo(live) ||
+      (live && live.endsAtAlternate && live.at[live.at.length - 1]);
+    return to ? to.nm : null;
   }
 
   /**
@@ -24198,11 +24231,14 @@
      */
     forget() {
       // What is asked of each field, but for what the pilot picked, and
-      // that: see FieldPick.
-      /** @type {({ field: DistancesField, why: string, note: string } | null)[]} */
+      // that: see FieldPick. approaches are the runways of the approach last
+      // loaded for each, "" for none yet, see plannedAt.
+      /** @type {({ field: DistancesField, why: string, note: string, loaded: boolean } | null)[]} */
       this.base = [null, null, null];
       /** @type {FieldPick[]} */
       this.picks = FIELD_PLACES.map(() => ({ pick: "", state: "", lessM: 0 }));
+      /** @type {string[]} */
+      this.approaches = FIELD_PLACES.map(() => "");
       // flew: the aircraft took off on this flight, see flightTimes.
       this.flew = false;
       // asks counts the asks, so that a late answer is dropped, busy is set
@@ -24217,7 +24253,7 @@
       this.key = "";
       /** @type {number} */
       this.lost = 0;
-      /** @type {{ rows: (Omit<FieldRow, "sums"> | null)[], answer: DistancesAnswer } | null} */
+      /** @type {{ rows: (Omit<FieldRow, "sums" | "loaded"> | null)[], answer: DistancesAnswer } | null} */
       this.told = null;
     }
 
@@ -24250,11 +24286,13 @@
     /**
      * Looks at the route of d, which counts for this flight, null for none,
      * each second of it, with live, the live log, null before the engines
-     * run.
+     * run, and the approach loaded in the avionics as the route plugin tells
+     * it, "" for none, see approachOf.
      * @param {RouteDetails | null} d
      * @param {Live | null} live
+     * @param {string} [approach]
      */
-    look(d, live) {
+    look(d, live, approach = "") {
       const s = this.sender;
       const id = d ? d.route.id : "";
       if (id !== this.id || s.flight !== this.flight) {
@@ -24262,7 +24300,7 @@
       }
       this.d = d;
       this.live = live;
-      if (!d || this.unknown) {
+      if (!d) {
         this.tell();
         return;
       }
@@ -24271,8 +24309,9 @@
       if (s.facs.id === id && s.facs.result) {
         this.facs = s.facs.result.facs;
       }
+      // Also for an older SkyDemonConnect, see unknown: their METARs show.
       if (this.facs) {
-        this.gather(d, live, this.facs);
+        this.gather(d, live, this.facs, approachOf(approach));
         this.ask(false);
       }
       this.tell();
@@ -24316,10 +24355,12 @@
       if (!fac || !Array.isArray(fac.runways)) {
         this.places[at] = null;
       } else if (!was || was.fac !== fac) {
+        const runways = runwayEnds(fac);
         this.places[at] = {
           name,
           fac,
-          ends: distancesEnds(fac),
+          runways,
+          ends: distancesEnds(runways),
           metar: null,
           seenAt: -Infinity,
           askedAt: -Infinity,
@@ -24346,8 +24387,9 @@
     }
 
     /**
-     * Looks up the METAR of p, of the station the sim has it from: one that
-     * fails leaves the last, see metarOf.
+     * Looks up the METAR of p, of the station the sim has it from, none
+     * farther than NEAREST_METAR_M: one that fails leaves the last, see
+     * metarOf.
      * @param {FieldPlace} p
      */
     async lookUpMetar(p) {
@@ -24361,11 +24403,17 @@
       const at = own
         ? null
         : await airportPlace(loader, airportIcao(station), SEARCH_MS);
+      const m = at ? distanceM(p.fac.lat, p.fac.lon, at.lat, at.lon) : 0;
+      if (m > NEAREST_METAR_M) {
+        return;
+      }
       const tempC = stepped(metar.temp, -100, 100, 1);
       p.metar = {
         ident: station,
+        name: own ? simText(p.fac.name) : at ? at.name : "",
+        text: String(metar.metarString || ""),
         own,
-        m: at ? distanceM(p.fac.lat, p.fac.lon, at.lat, at.lon) : 0,
+        m,
         wind: metarWind({
           ident: station,
           name: "",
@@ -24389,19 +24437,77 @@
         return p.metar;
       }
       const near = this.sender.weather.nearest(p.fac);
-      return near && stationMetar(near);
+      const own = !!near && near.ident === ident(p.fac);
+      return near && Object.assign(stationMetar(near), { own });
+    }
+
+    /**
+     * The one METAR of the page Flight, for the airfield the pilot needs it
+     * of, see metarOf: near the start of d's route that until the takeoff,
+     * also of the next one's after the landing, then its destination, on a
+     * diversion its alternate. Without one for that, without a route, d null,
+     * and before a takeoff elsewhere, e.g. at the alternate before the next
+     * route, the one of the station nearest the aircraft. null for none. live
+     * is the live log.
+     * @param {RouteDetails | null} d
+     * @param {Live} live
+     * @returns {NearestMETAR | null}
+     */
+    metar(d, live) {
+      const { weather, tracker, times } = this.sender;
+      const here = weather.nearest(planePosition());
+      if (!d || !d.legs || d.legs.legs.length === 0 || d.route.id !== this.id) {
+        return here;
+      }
+      const { takeoff, landing } = times.get();
+      const flew =
+        takeoff !== null || landing !== null || tracker.blocks.airStart;
+      const starts = nearStart(d.route) && (!flew || onGround());
+      if (!flew && !starts) {
+        return here;
+      }
+      const at = starts ? 0 : divertedNm(live) !== null ? 2 : 1;
+      const p = this.places[at];
+      const to = destinationOf(d);
+      const other = alternatePoint(d.route);
+      const alternate = (other && (other.code || position(other))) || "";
+      const { name, code, point } = [
+        { name: d.legs.from, code: d.legs.from, point: d.route.points[0] },
+        { name: to.name, code: to.code, point: to.at },
+        { name: alternate, code: alternate, point: other },
+      ][at];
+      const m = p ? this.metarOf(p) : point && weather.nearest(point);
+      if (!m) {
+        return here;
+      }
+      const own = m.ident === (p ? ident(p.fac) : code);
+      const of = own ? "" : p ? p.name : name;
+      return { ident: m.ident, name: m.name, text: m.text, m: m.m, of, at };
+    }
+
+    /**
+     * The runways of the airfield metar, see metar, is of, for the one its
+     * wind favours: null where that is another station's, or not on the way
+     * in, see near.
+     * @param {NearestMETAR | null} metar
+     */
+    favourable(metar) {
+      const at = metar && metar.of === "" ? Number(metar.at) : 0;
+      const p = this.places[at];
+      return at > 0 && p && this.near().includes(at) ? p.runways : null;
     }
 
     /**
      * Works out what to ask of each field, by what is known now, but the
      * start once the aircraft took off, and any once it landed after that:
      * d the route's details, live the live log, facs as findPlaces has
-     * them.
+     * them, approach the one loaded in the avionics, null for none.
      * @param {RouteDetails} d
      * @param {Live | null} live
      * @param {any[]} facs
+     * @param {Approach | null} approach
      */
-    gather(d, live, facs) {
+    gather(d, live, facs, approach) {
       const ground = onGround();
       const { offBlocks, takeoff, landing } = this.flightTimes();
       const flew = takeoff !== null || landing !== null;
@@ -24444,9 +24550,35 @@
       ])) {
         if (p && !(flew && ground && this.base[i])) {
           const held = this.heldKg(i, i === 2 && diverts ? at : kg);
-          this.base[i] = this.ofPlace(p, "landing", held, planned, false);
+          const loaded = this.plannedAt(i, p, approach);
+          const runway = loaded || planned;
+          this.base[i] = this.ofPlace(p, "landing", held, runway, false);
+          this.base[i].loaded = loaded !== "";
         }
       }
+    }
+
+    /**
+     * The runway of p, the field at, that approach, loaded in the avionics,
+     * null for none, is to: "" for none, a circling one and one the sim's
+     * airport doesn't have. The one just loaded is newer than what the pilot
+     * picked, so that goes, but not as the same is loaded again.
+     * @param {number} at
+     * @param {FieldPlace} p
+     * @param {Approach | null} approach
+     */
+    plannedAt(at, p, approach) {
+      const { airport = "", runway = "" } = approach || {};
+      if (airport !== ident(p.fac) || !p.ends.some((e) => e.name === runway)) {
+        return "";
+      }
+      const picked = this.picks[at];
+      if (this.approaches[at] !== runway) {
+        this.approaches[at] = runway;
+        picked.lessM = picked.pick === runway ? picked.lessM : 0;
+        picked.pick = picked.pick === runway ? runway : "";
+      }
+      return runway;
     }
 
     /**
@@ -24469,10 +24601,11 @@
 
     /**
      * What to ask of p for op with kg, by the sim's air where the aircraft
-     * stands there, else by the METAR for it, with planned, the runway
-     * SimBrief's plan has, if any: rounded, so that not every tenth of a
-     * degree is a change, but the mass, see heldKg, to the kilogram, as the
-     * planner has it, as a full aircraft is one within its table.
+     * stands there, else by the METAR for it, with planned, the runway of the
+     * approach loaded or of SimBrief's plan, if any: rounded, so that not
+     * every tenth of a degree is a change, but the mass, see heldKg, to the
+     * kilogram, as the planner has it, as a full aircraft is one within its
+     * table.
      * @param {FieldPlace} p
      * @param {"takeoff" | "landing"} op
      * @param {number} kg
@@ -24518,6 +24651,7 @@
         field,
         why: fallen ? fallen.why : "",
         note: metar && !metar.own ? stationNote(of, metar) : "",
+        loaded: false,
       };
     }
 
@@ -24585,9 +24719,11 @@
               why: why || "",
               lessM: f.lessM,
               note: b.note,
+              against: "",
             }
           : null;
       });
+      const runways = this.places.map((p) => (p ? p.runways : []));
       const { status, answer, said } = await askDistances(this.id, own, fields);
       if (n !== this.asks) {
         return;
@@ -24597,6 +24733,12 @@
       const { route } = this.sender;
       if (answer) {
         this.key = key;
+        rows.forEach((row, i) => {
+          const [f, sums] = [fields[i], answer[FIELD_PLACES[i]]];
+          if (row && f && sums) {
+            row.against = againstWind(sums, runways[i], f.wind);
+          }
+        });
         this.told = { rows, answer };
         if (own) {
           this.ownSaid = "";
@@ -24651,23 +24793,23 @@
     /**
      * Whose frequencies the pilot needs, see Called, d the route's details:
      * the start's from the engine start to the takeoff, near it, not by SIM
-     * ON GROUND alone, see flightTimes, then of those of near the first, also
-     * once down there, until the turnaround, see Landed: the block times' on
-     * blocks is also a stop clear of the runway, as to call the Ground. None
-     * while the aircraft taxies in, as the page has those of where it is
-     * above all then, see TaxiIn.
+     * ON GROUND alone, see flightTimes, then on a diversion the alternate's,
+     * whose row in the pilot log is the one flown to, else the destination's
+     * of near, also once down there, until the turnaround, see Landed: the
+     * block times' on blocks is also a stop clear of the runway, as to call
+     * the Ground. None while the aircraft taxies in, as the page has those of
+     * where it is above all then, see TaxiIn.
      * @param {RouteDetails} d
      * @returns {Called | null}
      */
     calling(d) {
       const { takeoff, landing } = this.flightTimes();
       const [, , alternate] = this.places;
-      const near = this.near().find((i) => i !== 2 || alternate);
-      if (near === 2 && alternate) {
+      if (alternate && !onGround() && divertedNm(this.live) !== null) {
         const info = facilityInfo(alternate.fac, false, !!d.route.vfr);
         return { of: "alternate", name: alternate.name, info };
       }
-      if (near) {
+      if (this.near().includes(1)) {
         return { of: "end", name: "", info: "" };
       }
       const flew = takeoff !== null || landing !== null;
@@ -24700,8 +24842,8 @@
         !!d &&
         (arriving(d.route) ||
           ((flew || airStart) && comingHome(d.route, live)));
-      const to = divertsTo(live);
-      if (to && to.nm <= ARRIVAL_PRESET_NM && !onGround()) {
+      const nm = divertedNm(live);
+      if (nm !== null && nm <= ARRIVAL_PRESET_NM && !onGround()) {
         return near ? [2, 1] : [2];
       }
       return near ? [1, 2] : [];
@@ -24740,7 +24882,12 @@
         const rows = FIELD_PLACES.map((name, i) => {
           const row = told.rows[i];
           const sums = told.answer[name];
-          return row && sums ? Object.assign({ sums }, row) : null;
+          const b = this.base[i];
+          const [end] = sums ? sums.ends : [];
+          // Not of a runway told before the approach was.
+          const loaded =
+            !!b && b.loaded && !!end && end.name === b.field.planned;
+          return row && sums ? Object.assign({ sums, loaded }, row) : null;
         });
         const { name, registration } = d.route.aircraft || {};
         shown = {
@@ -25138,16 +25285,16 @@
   }
 
   /**
-   * Why the runway of sums is the one taken, for the label of its picks.
-   * @param {DistancesSums} sums
+   * Why the runway of row is the one taken, for the label of its picks.
+   * @param {FieldRow} row
    */
-  function runwayWhy(sums) {
+  function runwayWhy({ sums, loaded }) {
     const { name } = sums.ends[0];
     switch (sums.why) {
       case "picked":
         return ", your pick";
       case "planned":
-        return ", as SimBrief plans it";
+        return loaded ? ", of the approach loaded" : ", as SimBrief plans it";
       case "wind":
         return ", the wind favours " + escapeHtml(name);
       case "longest":
@@ -25184,7 +25331,7 @@
       "</td></tr>";
     return (
       pickHtml(
-        "Runway" + runwayWhy(sums),
+        "Runway" + runwayWhy(row),
         ends
           .map((e) =>
             fieldButton(
@@ -25245,14 +25392,16 @@
    * where it is known and there is room, see STYLE, the runway drawn, and what
    * is needed of it, all of it to tap for fieldMoreHtml, open whether that
    * shows; brief, a line of what is left alone, until opened. room is that of
-   * the drawing, null where the engine draws none.
+   * the drawing, null where the engine draws none, and metar what is below the
+   * line, as HTML, "" for nothing.
    * @param {FieldRow} row
    * @param {number} at
    * @param {boolean} open
    * @param {Room | null} room
    * @param {boolean} brief
+   * @param {string} metar
    */
-  function fieldHtml(row, at, open, room, brief) {
+  function fieldHtml(row, at, open, room, brief, metar) {
     const { sums } = row;
     const end = sums.ends[0];
     const lands = row.op !== "takeoff";
@@ -25273,6 +25422,7 @@
         line +
         "</div>" +
         hintHtml(sumsHtml(sums.reason)) +
+        metar +
         "</div>"
       );
     }
@@ -25294,9 +25444,32 @@
             ? drawingHtml(runwayOf(end, lands, room))
             : runwayHtml(end, lands)) +
           needsHtml(end, row.lessM) +
+          (row.against
+            ? '<div class="sdc-against sdc-warn">' +
+              markedHtml("warn", row.against) +
+              "</div>"
+            : "") +
           hintHtml(assumed && sumsHtml(sentence(assumed)))) +
       "</div>" +
+      metar +
       (open ? (room ? runwayKeyHtml(end) : "") + fieldMoreHtml(row, at) : "") +
+      "</div>"
+    );
+  }
+
+  /**
+   * metar, see FieldLooks.metar, below what is needed at its field, as HTML,
+   * which has its name: of its own station without that, and without the
+   * runway its wind favours, as the one drawn is.
+   * @param {NearestMETAR} metar
+   */
+  function fieldMetarHtml(metar) {
+    const { kind, station } = metarHead(metar);
+    return (
+      '<div class="sdc-metar"><span class="sdc-label">' +
+      keepTogether(escapeHtml(metar.of ? kind + " " + station : kind)) +
+      "</span> " +
+      metarTextHtml(metar) +
       "</div>"
     );
   }
@@ -25305,14 +25478,16 @@
    * The fields of f at places, as HTML, the one of open opened, null for
    * none, then whose figures they are, or why there are none for the
    * aircraft. room is that of the drawings, see fieldHtml; brief, each but the
-   * first in a line, e.g. the alternate on the way to the destination.
+   * first in a line, e.g. the alternate on the way to the destination; metar,
+   * the METAR of one of them, see fieldMetarHtml, null for none.
    * @param {FieldsShown} f
    * @param {number[]} places
    * @param {number | null} open
    * @param {Room | null} room
    * @param {boolean} [brief]
+   * @param {NearestMETAR | null} [metar]
    */
-  function fieldsHtml(f, places, open, room, brief = false) {
+  function fieldsHtml(f, places, open, room, brief = false, metar = null) {
     const rows = places.filter((at) => f.rows[at]);
     const of = rows.map((at) => /** @type {FieldRow} */ (f.rows[at]));
     const by = of.map((row) => row.sums.by);
@@ -25323,7 +25498,14 @@
       ? ""
       : of
           .map((row, i) =>
-            fieldHtml(row, rows[i], rows[i] === open, room, brief && i > 0),
+            fieldHtml(
+              row,
+              rows[i],
+              rows[i] === open,
+              room,
+              brief && i > 0,
+              metar && metar.at === rows[i] ? fieldMetarHtml(metar) : "",
+            ),
           )
           .join("") +
           hintHtml(
@@ -26727,17 +26909,15 @@
             this.heldSeen = this.tracker.heldRestarts;
             this.heldTurnaround();
           }
-          // The nearest METAR for the Flight page, of those kept, looked
-          // up again every minute meanwhile: none before the engines run,
-          // as the live log. On the way in, the one nearest the
-          // destination too, with the runway its wind favours there. And
-          // the FIS where the aircraft flies.
+          // The METAR for the Flight page, those near looked up again every
+          // minute meanwhile, with the runway its wind favours on the way
+          // in: none before the engines run, as the live log. And the FIS
+          // where the aircraft flies.
           if (t.live) {
-            const to = d && arriving(d.route) ? destinationOf(d) : null;
-            this.weather.gather(this.flight, to ? to.code : "");
-            t.live.metar = this.weather.nearest(planePosition());
-            t.live.metarThere = to ? this.metarThere(to, t.live) : null;
-            favourRunway(t.live, to, d);
+            this.weather.gather(this.flight);
+            const metar = this.fieldLooks.metar(d, t.live);
+            t.live.metar = metar;
+            favourRunway(t.live, this.fieldLooks.favourable(metar));
             t.live.fis = this.flightFis.here(
               planePosition(),
               SimVar.GetSimVarValue("PLANE ALTITUDE", "feet"),
@@ -26779,7 +26959,7 @@
           this.measured.tick(this.tracker, d);
           this.nameRunway();
           this.taxiing.look();
-          this.lookAtFields(d, t.live);
+          this.lookAtFields(d, t.live, heard.approach);
           this.lookAtApproach(heard.approach);
         }
       } catch (e) {
@@ -26833,13 +27013,15 @@
 
     /**
      * Looks at the fields of d, the route shown, null for none, see
-     * FieldLooks.look, with live, the live log. A failure stops nothing else.
+     * FieldLooks.look, with live, the live log, and the approach told. A
+     * failure stops nothing else.
      * @param {RouteDetails | null} d
      * @param {Live | null} live
+     * @param {string} approach
      */
-    lookAtFields(d, live) {
+    lookAtFields(d, live, approach) {
       try {
-        this.fieldLooks.look(d && d.legs ? d : null, live);
+        this.fieldLooks.look(d && d.legs ? d : null, live, approach);
       } catch (e) {
         this.lookFailed(this.fieldLooks, "the route's fields", e);
       }
@@ -27813,23 +27995,6 @@
         this.counts(route) ||
         (!!route && !!this.keptFlown && route.id === this.keptFlown.id)
       );
-    }
-
-    /**
-     * The METAR of the station nearest to, the destination, see
-     * destinationOf: null without one, or where live has it as the nearest
-     * to the aircraft.
-     * @param {ReturnType<typeof destinationOf>} to
-     * @param {Live} live
-     * @returns {METARThere | null}
-     */
-    metarThere(to, live) {
-      const m = this.weather.nearest(to.at);
-      if (!m || (live.metar && live.metar.ident === m.ident)) {
-        return null;
-      }
-      const own = m.ident === to.code || m.ident === to.name;
-      return Object.assign({ of: own ? "" : to.name }, m);
     }
 
     /**
@@ -33394,10 +33559,11 @@
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
    * avionics' flight plan, see logOf, it has a line each above the points of
    * the SID, the STAR and the approach, the points' marks, and both totals.
-   * called is the point open by itself, see calledPoint, null for none; the
-   * alternate, on the way to it, has a row of its own below the others. The
-   * FIS, see fisParts, comes behind the last one's frequencies while they are
-   * open, else below it.
+   * called is the point open by itself, see calledPoint, null for none. On a
+   * diversion the alternate has a row of its own below the others, the one
+   * marked then, by the way straight there, see StraightTo, and those not
+   * passed are dimmed as well. The FIS, see fisParts, comes behind the last
+   * one's frequencies while they are open, else below it.
    * @param {RouteDetails} d
    * @param {Live | null} live
    * @param {number | null} [open]
@@ -33424,7 +33590,11 @@
     const passed =
       flying && unfolded !== null ? pointsPassed(live, open, unfolded) : 0;
     const ahead = flying && unfolded !== null && !!live.at[live.legIndex];
-    const timed = flying && live.at.some((a) => a && a.eta !== null);
+    const straight = flying ? divertsTo(live) : null;
+    const alternate = straight && alternateOf(d);
+    const timed =
+      flying &&
+      [straight, ...live.at].some((a) => a !== null && a.eta !== null);
     const estimated = flying && live.at.some((a) => a && a.fuel !== null);
     const fuelCell = (i, est) => {
       const plan = left[i];
@@ -33444,15 +33614,21 @@
         planned,
       );
     };
-    // The alternate's is none.
-    const passedAt = (i) =>
-      flying && i <= legs.length ? live.passed[i] : null;
+    const passedAt = (i) => {
+      const ata = i > legs.length ? straight && straight.ata : null;
+      return flying && i <= legs.length ? live.passed[i] : ata;
+    };
+    const next = alternate ? legs.length + 1 : flying ? live.legIndex : null;
     // The destination is of the last leg, which stays the one flown.
     const isBehind = (i) =>
       flying && ((i > 0 && i < live.legIndex) || passedAt(i) !== null);
     const isOpen = (i) =>
       i === open || (called !== null && called.open && i === called.at);
-    const last = Math.max(legs.length, called ? called.at : 0);
+    // The alternate's stays while it is called, e.g. once down there.
+    const last = Math.max(
+      legs.length + (alternate ? 1 : 0),
+      called ? called.at : 0,
+    );
     const fis = fisParts(live && live.fis);
     const parts = partsOf(d);
     const row = (i, cells) => {
@@ -33461,9 +33637,9 @@
       }
       const cls = [
         PART_CLASSES[parts[i]],
-        isBehind(i)
+        isBehind(i) || (alternate && i <= legs.length)
           ? ahead && "sdc-passed"
-          : flying && i === live.legIndex && "sdc-active",
+          : i === next && "sdc-active",
       ]
         .filter(Boolean)
         .join(" ");
@@ -33478,12 +33654,7 @@
         cells +
         "</tr>" +
         (isOpen(i)
-          ? moreRow(
-              cls,
-              called && i > legs.length
-                ? infoHtml([], called.info, tuned, fis)
-                : pointMoreHtml(d, i, tuned, i === last ? fis : []),
-            )
+          ? moreRow(cls, openHtml(d, i, called, tuned, i === last ? fis : []))
           : "")
       );
     };
@@ -33506,7 +33677,7 @@
       const ata = passedAt(i);
       let over;
       if (at && at.eta !== null) {
-        const text = flying && i === live.legIndex ? toGoText : timeText;
+        const text = i === next ? toGoText : timeText;
         over = cell(zuluText(at.eta), at.ete !== null ? text(at.ete) : "");
       } else if (isBehind(i)) {
         // Not where it didn't come near it.
@@ -33545,11 +33716,8 @@
           ),
       );
     });
-    if (called && called.at > legs.length) {
-      rows += row(
-        called.at,
-        pointCell(called.name, "Alternate", "") + "<td></td>".repeat(5),
-      );
+    if (last > legs.length) {
+      rows += row(last, alternateCells(alternate, called, live, unit, cell));
     }
 
     // Two lines to a heading, as to a cell, each naming the value on its
@@ -33592,6 +33760,65 @@
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
       creditsHtml(r.points, live && live.fis)
+    );
+  }
+
+  /**
+   * What is open below the row of point i in the pilot log of d, as HTML, see
+   * pointMoreHtml: of the alternate, also as the log's last point, what is
+   * known of its airport while that is called.
+   * @param {RouteDetails} d
+   * @param {number} i
+   * @param {CalledPoint | null} called
+   * @param {Tuned | null} tuned
+   * @param {Freq[]} fis
+   */
+  function openHtml(d, i, called, tuned, fis) {
+    if (called && called.of === "alternate" && i === called.at) {
+      return infoHtml([], called.info, tuned, fis);
+    }
+    return i > d.legs.legs.length
+      ? infoHtml([], "", tuned, fis)
+      : pointMoreHtml(d, i, tuned, fis);
+  }
+
+  /**
+   * The cells of the alternate's row in the pilot log: to, see alternateOf,
+   * flown straight to by live, the live log, null where not, else its name
+   * alone, by called. See routeHtml, whose unit and cell are given. Without a
+   * fuel planned, as that is by the destination.
+   * @param {ReturnType<typeof alternateOf>} to
+   * @param {CalledPoint | null} called
+   * @param {Live | null} live
+   * @param {string} unit
+   * @param {(top: string, bottom: string) => string} cell
+   */
+  function alternateCells(to, called, live, unit, cell) {
+    const name = to ? to.name : called ? called.name : "";
+    const point = pointCell(name, "Alternate", "");
+    const straight = divertsTo(live);
+    if (!to || !straight || !live || !live.alternate) {
+      return point + "<td></td>".repeat(5);
+    }
+    const { track, began, ata, eta, ete } = straight;
+    const { fuel, low } = live.alternate;
+    const est = fuel !== null ? fuelIn(fuel, unit, live.lbsPerGallon) : 0;
+    const at = ata !== null ? ata : eta;
+    return (
+      point +
+      cell(altText(to.levelFt, to.flightLevel), "") +
+      cell(String(track.deg).padStart(3, "0"), "") +
+      cell(began.nm.toFixed(0), "") +
+      cell(
+        at !== null ? zuluText(at) : "",
+        ata === null && ete !== null ? toGoText(ete) : "",
+      ) +
+      cell(
+        fuel !== null
+          ? fuelHtml(tenthText(est) + fuelWord("est"), est, low)
+          : "",
+        "",
+      )
     );
   }
 
@@ -33945,8 +34172,9 @@
 
   /**
    * The point of the pilot log open by itself, see calledPoint: Called, with
-   * at, its number from the start, the alternate's one more than the last's,
-   * and open, unless the pilot closed it.
+   * at, its number from the start, the alternate's one more than the last's
+   * but where the log ends there, see alternatePoint, and open, unless the
+   * pilot closed it.
    * @typedef {Called & { at: number, open: boolean }} CalledPoint
    */
 
@@ -33965,7 +34193,9 @@
     }
     const { of, name } = called;
     const last = d.legs.legs.length;
-    const at = of === "start" ? 0 : of === "end" ? last : last + 1;
+    const ends = !!d.route.alternate && alternatePoint(d.route) === null;
+    const beyond = of === "alternate" && !ends;
+    const at = of === "start" ? 0 : beyond ? last + 1 : last;
     const info = of === "alternate" ? called.info : pointInfo(d, at);
     return info.split(" · ").some(tunable)
       ? { of, name, info, at, open: of !== shut }
@@ -34039,40 +34269,45 @@
   }
 
   /**
-   * metar, the nearest METAR, see SimWeather.nearest, as HTML: its
-   * station, named by its airport, see airportName, and its distance, see
-   * nmText, and below it its text, see metarBody, e.g. "METAR Memmingen
-   * (EDJA), 14 NM" and "151150Z 04003KT 9999 FEW040 05/M01 Q1028", "METAR
-   * EDJA, 14 NM" without a name, "SPECI …" for a special report; ""
-   * without metar. The destination's own, see METARThere, without the
-   * distance, e.g. "METAR Memmingen (EDJA)", another's with its distance
-   * from there, e.g. "METAR for EDMK: Memmingen (EDJA), 14 NM from it".
-   * Its text as the sim gives it, not kept together, see keepTogether: it
-   * wraps where a line ends. Below it which runway its wind favours, where
-   * it has that, see favourRunway.
-   * @param {NearestMETAR | METARThere | null | undefined} metar
+   * What tells metar's station, see NearestMETAR: kind, "SPECI" for a special
+   * report, else "METAR", and station, named by its airport, see airportName,
+   * with its distance, see nmText, e.g. "Memmingen (EDJA), 14 NM", "EDJA, 14
+   * NM" without a name, a field's own without it, e.g. "Memmingen (EDJA)",
+   * another's for one with "from it", where known.
+   * @param {NearestMETAR} metar
+   */
+  function metarHead({ ident, name, text, m, of }) {
+    const airport = airportName(name, ident);
+    return {
+      kind: /^\s*SPECI\s/.test(String(text || "")) ? "SPECI" : "METAR",
+      station:
+        (airport ? airport + " (" + ident + ")" : ident) +
+        (of === "" || !(m > 0) ? "" : ", " + nmText(m) + " NM") +
+        (of && m > 0 ? " from it" : ""),
+    };
+  }
+
+  /**
+   * metar, the one the pilot needs, see FieldLooks.metar, in a card of its
+   * own, as HTML: its station, see metarHead, and below it its text, see
+   * metarTextHtml, e.g. "METAR Memmingen (EDJA)", "METAR for EDMK: Memmingen
+   * (EDJA), 14 NM from it" and "151150Z 04003KT 9999 FEW040 05/M01 Q1028"; ""
+   * without metar. Below it which runway its wind favours, where it has that,
+   * see favourRunway.
+   * @param {NearestMETAR | null | undefined} metar
    */
   function metarHtml(metar) {
     if (!metar) {
       return "";
     }
-    const name = airportName(metar.name, metar.ident);
-    const kind = /^\s*SPECI\s/.test(String(metar.text || ""))
-      ? "SPECI"
-      : "METAR";
-    const of = "of" in metar ? metar.of : null;
+    const { kind, station } = metarHead(metar);
     const head =
-      kind +
-      (of ? " for " + of + ":" : "") +
-      " " +
-      (name ? name + " (" + metar.ident + ")" : metar.ident) +
-      (of === "" ? "" : ", " + nmText(metar.m) + " NM") +
-      (of ? " from it" : "");
+      kind + (metar.of ? " for " + metar.of + ":" : "") + " " + station;
     return (
       '<div class="sdc-label">' +
       keepTogether(escapeHtml(head)) +
       "</div><div>" +
-      escapeHtml(metarBody(metar.text, metar.ident)) +
+      metarTextHtml(metar) +
       "</div>" +
       (metar.favours ? favoursHtml(metar.favours) : "")
     );
@@ -34112,6 +34347,19 @@
           creditsHtml([], fis) +
           "</div>"
       : "";
+  }
+
+  /**
+   * metar's text, see metarBody, as HTML: as the sim gives it, not kept
+   * together, see keepTogether: it wraps where a line ends, but not within a
+   * group, e.g. behind the minus of "-SHRA", which would read as more rain.
+   * @param {NearestMETAR} metar
+   */
+  function metarTextHtml({ text, ident }) {
+    return escapeHtml(metarBody(text, ident)).replace(
+      /\S*[-/]\S*/g,
+      '<span class="sdc-whole">$&</span>',
+    );
   }
 
   /**
@@ -37412,6 +37660,8 @@
 .skydemon-connect .sdc-sum { display: flex; align-items: baseline; }
 .skydemon-connect .sdc-sum .sdc-value { color: white; }
 .skydemon-connect .sdc-sum .sdc-rest, .skydemon-connect .sdc-field .sdc-fold .sdc-rest { flex: none; margin-left: 16px; font-weight: bold; }
+.skydemon-connect .sdc-against { margin-top: 4px; font-weight: bold; }
+.skydemon-connect .sdc-metar { margin-top: 6px; }
 .skydemon-connect .sdc-range .sdc-value { white-space: nowrap; }
 .skydemon-connect .sdc-narrow .sdc-range, .skydemon-connect .sdc-wide .sdc-range { font-size: 0.8571em; }
 .skydemon-connect .sdc-pick { padding-top: 14px; }
@@ -38005,28 +38255,20 @@
   /**
    * The line of a route's alternate, see alternateOf, as HTML: its name, how
    * far on it is from the destination, as those above it are from the
-   * aircraft, or, on a diversion, when the aircraft is there, by straight, as
-   * the next point has how far, see nextParts, and, where known, the fuel left
-   * there, in the unit of route, in the colour of low where that is too
-   * little.
+   * aircraft, and, where known, the fuel left there, in the unit of route, in
+   * the colour of low where that is too little.
    * @param {{ name: string, nm: number }} to
    * @param {number | null} fuel
    * @param {ServerRoute} route
    * @param {LowFuel} low
-   * @param {StraightTo} [straight]
    */
-  function alternateHtml(to, fuel, route, low, straight) {
-    const parts = ["Alternate " + escapeHtml(to.name)];
-    if (!straight) {
-      parts.push(aheadText(to.nm) + " NM on");
-    } else if (straight.eta !== null) {
-      parts.push(zuluText(straight.eta));
-    }
+  function alternateHtml(to, fuel, route, low) {
+    const parts = [
+      "Alternate " + escapeHtml(to.name),
+      aheadText(to.nm) + " NM on",
+    ];
     if (fuel !== null) {
-      const unit = fuelUnitText(shownUnit(route));
-      parts.push(
-        fuelHtml(tenthText(fuel) + " " + unit + " left there", fuel, low),
-      );
+      parts.push(leftText(fuel, route, low, " there"));
     }
     return '<div class="sdc-alternate">' + listHtml(parts) + "</div>";
   }
@@ -38582,6 +38824,19 @@
   }
 
   /**
+   * The fuel left there, in the unit route shows it in, in the colour of low,
+   * as HTML, e.g. "98.0 L left", with there at its end.
+   * @param {number} fuel
+   * @param {ServerRoute} route
+   * @param {LowFuel} low
+   * @param {string} [there]
+   */
+  function leftText(fuel, route, low, there = "") {
+    const unit = fuelUnitText(shownUnit(route));
+    return fuelHtml(tenthText(fuel) + " " + unit + " left" + there, fuel, low);
+  }
+
+  /**
    * The next point of the route d flown, on a diversion its alternate, see
    * Tracker.diverts, and the destination, each as HTML, by live, the live
    * log: head, the next one's name and the leg's altitude, as planned, row, how
@@ -38590,7 +38845,8 @@
    * when, and the fuel left there, with SkyDemon's plan, as the next point
    * without its name, distance and time again, and in words where that is too
    * little, see Live.low; below it the alternate, see alternateHtml, until the
-   * landing.
+   * landing. On a diversion end is the alternate first, and the destination,
+   * without its plan, the small line below it.
    * Null while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
@@ -38637,6 +38893,10 @@
     }
     const end = live.at[legs.length];
     const to = legs[legs.length - 1];
+    const amount = (/** @type {number | null} */ gallons) =>
+      gallons !== null
+        ? fuelIn(gallons, shownUnit(d.route), live.lbsPerGallon)
+        : null;
     /** @type {string[]} */
     const last = [];
     /** @type {LowFuel} */
@@ -38653,38 +38913,35 @@
     if (end && end.eta !== null) {
       last.push(zuluText(end.eta));
     }
-    if (end && end.fuel !== null) {
-      const unit = shownUnit(d.route);
-      const fuel = fuelIn(end.fuel, unit, live.lbsPerGallon);
-      const plan = plannedLeft(d)[legs.length];
-      const text = tenthText(fuel) + " " + fuelUnitText(unit) + " left";
+    const fuel = end && amount(end.fuel);
+    if (fuel !== null) {
+      const plan = diverted ? null : plannedLeft(d)[legs.length];
       low = live.low;
       last.push(
-        fuelHtml(text, fuel, low) +
+        leftText(fuel, d.route, low) +
           (plan !== null
             ? ' <span class="sdc-dim">(plan ' + tenthText(plan) + ")</span>"
             : ""),
       );
     }
-    // On a last leg below 30 kt, the alternate alone.
-    const below =
-      listHtml(last) +
-      lowFuelHtml(low) +
-      (alternate && live.alternate
-        ? alternateHtml(
-            alternate,
-            live.alternate.fuel !== null
-              ? fuelIn(
-                  live.alternate.fuel,
-                  shownUnit(d.route),
-                  live.lbsPerGallon,
-                )
-              : null,
-            d.route,
-            live.alternate.low,
-            straight,
-          )
-        : "");
+    let below = listHtml(last) + lowFuelHtml(low);
+    if (alternate && live.alternate) {
+      const there = amount(live.alternate.fuel);
+      // On a last leg below 30 kt, the alternate alone.
+      below = !diverted
+        ? below + alternateHtml(alternate, there, d.route, live.alternate.low)
+        : listHtml(
+            (diverted.eta !== null ? [zuluText(diverted.eta)] : []).concat(
+              there !== null
+                ? leftText(there, d.route, live.alternate.low)
+                : [],
+            ),
+          ) +
+          lowFuelHtml(live.alternate.low) +
+          '<div class="sdc-alternate">' +
+          below +
+          "</div>";
+    }
     const head =
       '<div class="sdc-grow">' +
       '<span class="sdc-label">Next</span> <span class="sdc-to">' +
@@ -40592,8 +40849,9 @@
     /**
      * What the aircraft needs at the route's fields: on the Plan page all
      * of them, of the route shown there, with the pilot's own figures, and
-     * on the Flight page those that count now, see FieldLooks. Not during a
-     * tap, whose row would be another by its end.
+     * on the Flight page those that count now, see FieldLooks, with the METAR
+     * of theirs, see showMetar. Not during a tap, whose row would be another
+     * by its end.
      */
     showFields() {
       const f = this.sender.fields.get();
@@ -40615,11 +40873,35 @@
         own,
       );
       const now = f
-        ? fieldsHtml(f, f.now, this.openField, this.room, true)
+        ? fieldsHtml(f, f.now, this.openField, this.room, true, this.metar())
         : "";
       this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
       this.shown("fieldNow", now !== "");
+      this.showMetar();
       this.place();
+    }
+
+    /** The METAR of the page Flight, see FieldLooks.metar, null for none. */
+    metar() {
+      const live = this.sender.live.get();
+      return (live && live.metar) || null;
+    }
+
+    /**
+     * Shows the METAR in a card of its own, but where its field's runway
+     * shows, below that: see showFields.
+     */
+    showMetar() {
+      const metar = this.metar();
+      const f = this.sender.fields.get();
+      const shown = !!f && !!metar && f.now.some((at) => at === metar.at);
+      const html = shown ? "" : metarHtml(metar);
+      if (this.written.metarCard !== html) {
+        this.written.metarCard = html;
+        // Its text as the sim gives it, see metarHtml.
+        this.refs.metarCard.instance.innerHTML = html;
+      }
+      this.shown("metarCard", html !== "");
     }
 
     /**
@@ -41372,7 +41654,7 @@
     /**
      * Shows the live log, in the pilot log, see showDetails, the next
      * point until the landing, see nextParts, what the aircraft does now,
-     * the approach and the destination's and the nearest METAR, unless hidden:
+     * the approach and the METAR, see showMetar, unless hidden:
      * the tracker goes on meanwhile. Not before the page is made.
      */
     showLive() {
@@ -41391,15 +41673,7 @@
           tanksHtml(live),
       );
       this.showApproach();
-      // Its text as the sim gives it, see metarHtml.
-      const metar =
-        metarHtml(live && live.metarThere) + metarHtml(live && live.metar);
-      if (this.written.metarCard !== metar) {
-        this.written.metarCard = metar;
-        this.refs.metarCard.instance.innerHTML = metar;
-      }
-      this.shown("metarCard", metar !== "");
-      this.place();
+      this.showFields();
     }
 
     /**

@@ -57,10 +57,10 @@
   /**
    * The way straight to the alternate on a diversion: how far it is, how
    * long, in seconds, and when the aircraft is there, null as in Ahead, the
-   * heading to steer, null as in Live, the track, its line, see Line, and
-   * where the diversion began: how far along the route, and how far from the
-   * alternate, in NM.
-   * @typedef {{ nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean }, line: Line, began: { along: number, nm: number } }} StraightTo
+   * heading to steer, null as in Live, the track, its line, see Line, where
+   * the diversion began: how far along the route, and how far from the
+   * alternate, in NM, and ata, when the aircraft landed there, null before.
+   * @typedef {{ ata: number | null, nm: number, ete: number | null, eta: number | null, heading: { deg: number, mag: boolean } | null, track: { deg: number, mag: boolean }, line: Line, began: { along: number, nm: number } }} StraightTo
    */
 
   /**
@@ -79,19 +79,19 @@
    */
 
   /**
-   * What the page shows of the flight as it goes, see Tracker.tick. low
-   * is what it warns of the fuel left at the destination, see lookAtFuel.
-   * metar is the nearest METAR, which Sender.tick adds, see
-   * SimWeather.nearest, null or none for none, metarThere the one nearest
-   * the destination on the way in, see Sender.metarThere, alternate, until
-   * the landing, the fuel left at the route's alternate, flown to on from
-   * the destination, or, on a diversion, straight from the aircraft, see
-   * burnTo and diverts, null as in at, low of it, and to, on a diversion
+   * What the page shows of the flight as it goes, see Tracker.tick. low is what
+   * it warns of the fuel left at the destination, see lookAtFuel. metar is the
+   * METAR the pilot needs, which Sender.tick adds, see FieldLooks.metar, null
+   * or none for none, endsAtAlternate, whether the pilot log ends at the
+   * route's alternate, as after a Direct-To to it, null or none where not,
+   * alternate, until the landing, the fuel left at the route's alternate, flown
+   * to on from the destination, or, on a diversion, straight from the aircraft,
+   * see burnTo and diverts, null as in at, low of it, and to, on a diversion
    * alone, the way there, see StraightTo, trip, how the flight goes on, see
    * Line, and what the aircraft does, null where at isn't known, fis, the FIS
    * where the aircraft flies, see FlightFis, and tanks, to change them, ""
    * where not, see TankWatch.
-   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, metarThere?: METARThere | null, fis?: AreaFis | null, tanks?: string }} Live
+   * @typedef {{ gs: number, fob: number, flow: number, unlimited: boolean, low: LowFuel, lbsPerGallon: number, wind: Wind, along: WindAlong | null, heading: { deg: number, mag: boolean } | null, routeId: string | null, legIndex: number | null, at: (Ahead | null)[], passed: (number | null)[], alternate?: { fuel: number | null, low: LowFuel, to?: StraightTo } | null, trip?: (Line & { does: Does }) | null, metar?: NearestMETAR | null, endsAtAlternate?: boolean, fis?: AreaFis | null, tanks?: string }} Live
    */
 
   /**
@@ -474,6 +474,9 @@
         const last = route.points.length - 1;
         const end = route.points[last];
         const alternate = alternatePoint(on);
+        if (!alternate && alternatePoint(route)) {
+          live.endsAtAlternate = true;
+        }
         // Not on a SID, which may lead away from the only leg; started anew
         // off the route, the leg flown isn't known.
         const looks = this.reached
@@ -509,7 +512,12 @@
         if (alternate && there && !landed) {
           live.alternate = { fuel, low };
           if (here) {
-            live.alternate.to = this.straightTo(on, alternate, ends, ac, live);
+            const to = this.straightTo(on, alternate, ends, ac, live);
+            to.ata =
+              onGround && to.nm * METERS_PER_NM <= NEAR_START_M
+                ? t.landing
+                : null;
+            live.alternate.to = to;
           }
         }
         // The destination's ATA is the landing near it on the last leg,
@@ -1372,6 +1380,7 @@
         d.began = { id: route.id, along, nm };
       }
       return {
+        ata: null,
         nm,
         line: lineOver(ete === null ? null : kt),
         began: { along: d.began.along, nm: d.began.nm },

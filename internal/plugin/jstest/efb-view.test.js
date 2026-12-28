@@ -1250,6 +1250,11 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
       .replace(/\u00a0/g, " ");
   const report = "151150Z 04003KT 9999 FEW040 05/M01 Q1028";
   assert.equal(text({}), "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report);
+  // No line ends within a group.
+  assert.match(
+    metarHtml({ ident: "EDJA", name: "", text: "EDJA 4000 -RA 05/M01", m: 0 }),
+    />4000 <span class="sdc-whole">-RA<\/span> <span class="sdc-whole">05\/M01<\/span>/,
+  );
   // Without a name, or one that is its code again.
   assert.equal(text({ name: "" }), "METAR EDJA, 14 NM: " + report);
   assert.equal(text({ name: "edja" }), "METAR EDJA, 14 NM: " + report);
@@ -1653,12 +1658,12 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     );
   assert.equal(
     diverted(),
-    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left |(plan 30.0)|Alternate AD03 · 00:50Z · 11.4 L left there|",
+    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|00:50Z · 11.4 L left|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left|",
   );
   // Rolling out there.
   assert.match(
     diverted({ nm: 0.1, ete: null, eta: null, heading: null }),
-    /^\|Next\| \|AD03\|0\.1\| NM\|090°T\| TRK\|AD02 .*\|Alternate AD03 · 11\.4 L left there\|$/,
+    /^\|Next\| \|AD03\|0\.1\| NM\|090°T\| TRK\|11\.4 L left\|AD02 .* left\|$/,
   );
   // At the altitude planned there, else the route's.
   route.alternate.levelFt = 4500;
@@ -1697,6 +1702,118 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     nextHtml(scope, d, Object.assign({}, live, { routeId: "o" })),
     "",
   );
+});
+
+test("routeHtml: on a diversion the alternate's row is the one flown to, with its figures, those not passed dimmed, and its landing", () => {
+  const scope = app();
+  const route = Object.assign({}, ROUTE, {
+    alternate: { code: "AD03", lat: 0, lon: 3, levelFt: 4500 },
+  });
+  const d = routeDetails(scope, route);
+  const to = {
+    ata: null,
+    nm: 12.3,
+    ete: 420,
+    eta: 3000,
+    heading: null,
+    track: { deg: 9, mag: false },
+    began: { along: 9, nm: 21.6 },
+  };
+  const rows = (change, alternate, open = null) =>
+    scope
+      .routeHtml(
+        d,
+        {
+          routeId: route.id,
+          legIndex: 2,
+          at: [null, null, { nm: 9, ete: 300, eta: 5400, fuel: 10 }],
+          passed: [3600, 3660, null],
+          fob: 20,
+          lbsPerGallon: 6,
+          low: "",
+          alternate: Object.assign(
+            { fuel: 3, low: "sdc-warn", to: Object.assign({}, to, change) },
+            alternate,
+          ),
+        },
+        open,
+        null,
+        false,
+      )
+      .split("<tr ")
+      .slice(1)
+      .map((row) => [
+        /^class="([^"]*)"/.exec(row)[1],
+        row
+          .replace(/^[^>]*>/, "")
+          .replace(/<\/t[dr]>/g, "|")
+          .replace(/<[^>]*>/g, " ")
+          .replace(/&nbsp;|\u00a0/g, " ")
+          .replace(/ +/g, " ")
+          .replace(/ ?\| ?/g, "|")
+          .trim(),
+      ]);
+  const at = (all) => all.findIndex(([, text]) => text.includes("AD03"));
+  const flown = rows();
+  const n = at(flown);
+  assert.equal(flown[n - 1][0], "sdc-leg sdc-passed");
+  assert.match(flown[n - 1][1], /AD02/);
+  assert.deepEqual(flown[n].slice(0, 2), [
+    "sdc-leg sdc-active",
+    "AD03 Alternate|4,500|009|22|00:50Z 7:00 min|11.4 est||",
+  ]);
+  // Neither how long nor the fuel known.
+  assert.equal(
+    rows({ ete: null, eta: null }, { fuel: null })[n][1],
+    "AD03 Alternate|4,500|009|22||||",
+  );
+  // Landed there.
+  const [cls, text] = rows({ ata: 2940, ete: 0 })[n];
+  assert.equal(cls, "sdc-leg sdc-passed");
+  assert.match(text, /\|00:49Z\|/);
+  // Opened before its airport is found.
+  assert.match(rows({}, {}, 3)[n + 1][1], /^Nothing else known/);
+  // On the way to the destination it has none.
+  assert.equal(at(rows({}, { to: undefined })), -1);
+});
+
+test("view: the METAR is with its field's runway while that shows, else in its own card", () => {
+  const { sender, r } = viewed();
+  const metar = { ident: "EDFE", name: "", text: "EDFE Q1016", m: 0, of: "" };
+  const live = (at) => ({
+    gs: 90,
+    fob: 20,
+    flow: 0,
+    lbsPerGallon: 6,
+    wind: null,
+    metar: Object.assign({ at }, metar),
+  });
+  const card = () => [
+    r.metarCard.instance.innerHTML,
+    r.fieldNow.instance.innerHTML.includes("Q1016"),
+  ];
+  const field = {
+    name: "EDFE",
+    op: "landing",
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    sums: { why: "", ends: [], assumed: [], by: "", reason: "None" },
+  };
+  const own = '<div class="sdc-label">METAR EDFE</div><div>Q1016</div>';
+  sender.live.set(live(1));
+  assert.deepEqual(card(), [own, false]);
+  const shown = { route: "r", rows: [null, field, null], now: [1] };
+  sender.fields.set(shown);
+  assert.deepEqual(card(), ["", true]);
+  assert.equal(r.metarCard.instance.style.display, "none");
+  // Of another field, and once the runway goes.
+  sender.live.set(live(0));
+  assert.deepEqual(card(), [own, false]);
+  sender.live.set(live(1));
+  sender.fields.set(Object.assign({}, shown, { now: [] }));
+  assert.deepEqual(card(), [own, false]);
 });
 
 test("landedHtml: where and when the aircraft landed, and the flight summed up once it is, beside its plan", () => {

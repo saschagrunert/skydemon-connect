@@ -400,28 +400,20 @@
   /**
    * The line of a route's alternate, see alternateOf, as HTML: its name, how
    * far on it is from the destination, as those above it are from the
-   * aircraft, or, on a diversion, when the aircraft is there, by straight, as
-   * the next point has how far, see nextParts, and, where known, the fuel left
-   * there, in the unit of route, in the colour of low where that is too
-   * little.
+   * aircraft, and, where known, the fuel left there, in the unit of route, in
+   * the colour of low where that is too little.
    * @param {{ name: string, nm: number }} to
    * @param {number | null} fuel
    * @param {ServerRoute} route
    * @param {LowFuel} low
-   * @param {StraightTo} [straight]
    */
-  function alternateHtml(to, fuel, route, low, straight) {
-    const parts = ["Alternate " + escapeHtml(to.name)];
-    if (!straight) {
-      parts.push(aheadText(to.nm) + " NM on");
-    } else if (straight.eta !== null) {
-      parts.push(zuluText(straight.eta));
-    }
+  function alternateHtml(to, fuel, route, low) {
+    const parts = [
+      "Alternate " + escapeHtml(to.name),
+      aheadText(to.nm) + " NM on",
+    ];
     if (fuel !== null) {
-      const unit = fuelUnitText(shownUnit(route));
-      parts.push(
-        fuelHtml(tenthText(fuel) + " " + unit + " left there", fuel, low),
-      );
+      parts.push(leftText(fuel, route, low, " there"));
     }
     return '<div class="sdc-alternate">' + listHtml(parts) + "</div>";
   }
@@ -977,6 +969,19 @@
   }
 
   /**
+   * The fuel left there, in the unit route shows it in, in the colour of low,
+   * as HTML, e.g. "98.0 L left", with there at its end.
+   * @param {number} fuel
+   * @param {ServerRoute} route
+   * @param {LowFuel} low
+   * @param {string} [there]
+   */
+  function leftText(fuel, route, low, there = "") {
+    const unit = fuelUnitText(shownUnit(route));
+    return fuelHtml(tenthText(fuel) + " " + unit + " left" + there, fuel, low);
+  }
+
+  /**
    * The next point of the route d flown, on a diversion its alternate, see
    * Tracker.diverts, and the destination, each as HTML, by live, the live
    * log: head, the next one's name and the leg's altitude, as planned, row, how
@@ -985,7 +990,8 @@
    * when, and the fuel left there, with SkyDemon's plan, as the next point
    * without its name, distance and time again, and in words where that is too
    * little, see Live.low; below it the alternate, see alternateHtml, until the
-   * landing.
+   * landing. On a diversion end is the alternate first, and the destination,
+   * without its plan, the small line below it.
    * Null while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
@@ -1032,6 +1038,10 @@
     }
     const end = live.at[legs.length];
     const to = legs[legs.length - 1];
+    const amount = (/** @type {number | null} */ gallons) =>
+      gallons !== null
+        ? fuelIn(gallons, shownUnit(d.route), live.lbsPerGallon)
+        : null;
     /** @type {string[]} */
     const last = [];
     /** @type {LowFuel} */
@@ -1048,38 +1058,35 @@
     if (end && end.eta !== null) {
       last.push(zuluText(end.eta));
     }
-    if (end && end.fuel !== null) {
-      const unit = shownUnit(d.route);
-      const fuel = fuelIn(end.fuel, unit, live.lbsPerGallon);
-      const plan = plannedLeft(d)[legs.length];
-      const text = tenthText(fuel) + " " + fuelUnitText(unit) + " left";
+    const fuel = end && amount(end.fuel);
+    if (fuel !== null) {
+      const plan = diverted ? null : plannedLeft(d)[legs.length];
       low = live.low;
       last.push(
-        fuelHtml(text, fuel, low) +
+        leftText(fuel, d.route, low) +
           (plan !== null
             ? ' <span class="sdc-dim">(plan ' + tenthText(plan) + ")</span>"
             : ""),
       );
     }
-    // On a last leg below 30 kt, the alternate alone.
-    const below =
-      listHtml(last) +
-      lowFuelHtml(low) +
-      (alternate && live.alternate
-        ? alternateHtml(
-            alternate,
-            live.alternate.fuel !== null
-              ? fuelIn(
-                  live.alternate.fuel,
-                  shownUnit(d.route),
-                  live.lbsPerGallon,
-                )
-              : null,
-            d.route,
-            live.alternate.low,
-            straight,
-          )
-        : "");
+    let below = listHtml(last) + lowFuelHtml(low);
+    if (alternate && live.alternate) {
+      const there = amount(live.alternate.fuel);
+      // On a last leg below 30 kt, the alternate alone.
+      below = !diverted
+        ? below + alternateHtml(alternate, there, d.route, live.alternate.low)
+        : listHtml(
+            (diverted.eta !== null ? [zuluText(diverted.eta)] : []).concat(
+              there !== null
+                ? leftText(there, d.route, live.alternate.low)
+                : [],
+            ),
+          ) +
+          lowFuelHtml(live.alternate.low) +
+          '<div class="sdc-alternate">' +
+          below +
+          "</div>";
+    }
     const head =
       '<div class="sdc-grow">' +
       '<span class="sdc-label">Next</span> <span class="sdc-to">' +

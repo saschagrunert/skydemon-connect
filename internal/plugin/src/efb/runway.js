@@ -224,29 +224,21 @@
   let favoursFinal = false;
 
   /**
-   * Adds to live's METAR of to, the destination of d on the way in, see
-   * destinationOf, null for none, which runway its wind favours, see
-   * favouredRunway, null for none: to its own station's only, see
-   * Sender.metarThere, also where that is the nearest to the aircraft.
-   * Tells the log on the PC, see keepNotes, what it was read of, as it
-   * changes, and once more below FINAL_AGL_FT, with the sim's wind at the
-   * aircraft: whether that is the METAR's by then only a flight shows.
+   * Adds to live's METAR which of runways, those of its airfield on the way
+   * in, see FieldLooks.favourable, null else, its wind favours, see
+   * favouredRunway, null for none. Tells the log on the PC, see keepNotes,
+   * what it was read of, as it changes, and once more below FINAL_AGL_FT, with
+   * the sim's wind at the aircraft: whether that is the METAR's by then only a
+   * flight shows.
    * @param {Live} live
-   * @param {ReturnType<typeof destinationOf> | null} to
-   * @param {RouteDetails | null} d
+   * @param {RunwayEnd[] | null} runways
    */
-  function favourRunway(live, to, d) {
-    if (!to || !d) {
+  function favourRunway(live, runways) {
+    const own = live.metar;
+    if (!own || !runways) {
       favoursFinal = false;
       return;
     }
-    const own = [live.metarThere, live.metar].find(
-      (m) => !!m && m.ident === to.name,
-    );
-    if (!own) {
-      return;
-    }
-    const { runways } = d.legs;
     const favours = favouredRunway(runways, metarWind(own));
     own.favours = favours;
     const agl = SimVar.GetSimVarValue("PLANE ALT ABOVE GROUND", "feet");
@@ -282,13 +274,13 @@
         .join("; ") || "none") +
       "; " +
       (favours
-        ? "told RWY " +
+        ? "favours RWY " +
           favours.name +
           ", kt ahead " +
           Math.round(favours.along.head) +
           ", from the right " +
           Math.round(favours.along.cross)
-        : "none told");
+        : "favours none");
     console.log("[SkyDemonConnect] " + text);
     keepNotes([text], false);
   }

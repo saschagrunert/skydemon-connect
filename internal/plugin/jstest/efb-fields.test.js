@@ -175,7 +175,10 @@ function looking(more) {
         return !!box.taxiesIn;
       },
     },
-    weather: { nearest: () => box.near || null },
+    weather: {
+      nearest: (p) =>
+        typeof box.near === "function" ? box.near(p) : box.near || null,
+    },
     facLoader: {
       getMetar: async (fac) => box.metars[fac.icaoStruct.id] || null,
     },
@@ -187,7 +190,7 @@ function looking(more) {
   };
   const at = async (ms) => {
     now += ms;
-    looks.look(details, box.live || null);
+    looks.look(details, box.live || null, box.approach);
     await settle();
   };
   return {
@@ -663,6 +666,14 @@ test("fields: the start is called from the engine start to the takeoff, near it,
       name: "EDFZ",
       info: "TWR 119.355 · 297 ft",
     });
+    // Farther out too, and where the avionics' plan ends there.
+    to.nm = 40;
+    assert.equal(await called(), "alternate");
+    t.box.live = Object.assign({}, live, {
+      endsAtAlternate: true,
+      at: [null, { nm: 40, fuel: 9 }],
+    });
+    assert.equal(await called(), "alternate");
     t.box.live = live;
     assert.equal(await called(), "end");
     t.values["SIM ON GROUND"] = 1;
@@ -698,6 +709,299 @@ test("fields: the start is called from the engine start to the takeoff, near it,
     await t.next("r9");
     assert.equal(t.looks.called.get(), null);
   }
+});
+
+/** What the route plugin tells of an approach to runway at airport. */
+const approachTo = (runway, airport = "EDFE") =>
+  `ga_50.0000_8.0000_________${airport}_${runway}_RNAV`;
+
+test("fields: the landing's runway is that of the approach loaded, ahead of SimBrief's, but not one of a circling approach, of another airport or one the sim doesn't have there", async () => {
+  const t = looking();
+  await t.look();
+  t.looks.place(2, airport("EDFZ", 49.97, 8.15, runway("07-25", 75)), "EDFZ");
+  const last = () => t.asked[t.asked.length - 1];
+  for (const [approach, to, alternate] of [
+    ["", "08", ""],
+    [approachTo("26"), "26", ""],
+    // By which avionics it is flown visually, without a card.
+    ["va_0.0_0.0_________EDFE_26_", "26", ""],
+    [approachTo("08"), "08", ""],
+    [approachTo(""), "08", ""],
+    [approachTo("26L"), "08", ""],
+    [approachTo("36"), "08", ""],
+    [approachTo("26", "EDKB"), "08", ""],
+    [approachTo("29", "EDKB"), "08", ""],
+    [approachTo("25", "EDFZ"), "08", "25"],
+    ["", "08", ""],
+  ]) {
+    t.box.approach = approach;
+    await t.at(10000);
+    const { from, to: end, alternate: other } = last();
+    assert.deepEqual(
+      [from.planned, end.planned, other.planned],
+      ["", to, alternate],
+      approach,
+    );
+  }
+  // Down there, it stays that of the landing.
+  t.box.approach = approachTo("26");
+  t.values["SIM ON GROUND"] = 0;
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+  await t.at(10000);
+  t.values["SIM ON GROUND"] = 1;
+  t.box.times = Object.assign({}, t.box.times, { landing: 3 });
+  t.box.approach = "";
+  await t.at(10000);
+  assert.equal(last().to.planned, "26");
+});
+
+test("fields: an approach loaded for another runway is newer than the pilot's pick, the same again isn't", async () => {
+  const to = sums(end("08"), end("26"));
+  const t = looking({ answer: Object.assign({}, ANSWER, { to }) });
+  const asks = async (approach) => {
+    t.box.approach = approach;
+    await t.at(10000);
+    const { pick, lessM, planned } = t.asked[t.asked.length - 1].to;
+    return [pick, lessM, planned];
+  };
+  await t.look();
+  t.looks.pick("1 rwy 08");
+  t.looks.pick("1 less 50");
+  assert.deepEqual(await asks(""), ["08", 50, "08"]);
+  // The one picked.
+  assert.deepEqual(await asks(approachTo("08")), ["08", 50, "08"]);
+  assert.deepEqual(await asks(approachTo("26")), ["", 0, "26"]);
+  t.looks.pick("1 rwy 08");
+  assert.deepEqual(await asks(approachTo("26")), ["08", 0, "26"]);
+  // Another, circling, or none for a while, as the avionics load.
+  assert.deepEqual(await asks(approachTo("")), ["08", 0, "08"]);
+  assert.deepEqual(await asks(""), ["08", 0, "08"]);
+  assert.deepEqual(await asks(approachTo("26")), ["08", 0, "26"]);
+});
+
+test("fields: whose runway it is, and in amber a tailwind of 5 kt or more on one planned, with the one the wind favours", async () => {
+  const says = async (why, headKt, approach, wind = "24009KT", more) => {
+    const text = "EDFE 151450Z " + wind + " 9999 14/08 Q1016";
+    const to = Object.assign(sums(end("08", { headKt, ...more }), end("26")), {
+      why,
+    });
+    const t = looking({
+      answer: Object.assign({}, ANSWER, { to }),
+      metars: { EDFE: metar("EDFE", text) },
+      approach,
+    });
+    await t.look();
+    await t.at(10000);
+    const html = t.scope.fieldsHtml(t.looks.shown.get(), [1], 1, null);
+    const [, label] = /"sdc-label">(Runway[^<]*)</.exec(html);
+    const [, amber] =
+      /sdc-warn"><div class="sdc-item"><span class="sdc-mark warn"><\/span>([^<]*)</.exec(
+        html,
+      ) || [];
+    return [label, amber || ""];
+  };
+  const tail = "Tailwind: the wind favours 26";
+  const loaded = "Runway, of the approach loaded";
+  const simBrief = "Runway, as SimBrief plans it";
+  assert.deepEqual(await says("planned", -5, approachTo("08")), [loaded, tail]);
+  assert.deepEqual(await says("planned", -4, approachTo("08")), [loaded, ""]);
+  assert.deepEqual(await says("planned", 8, approachTo("08")), [loaded, ""]);
+  assert.deepEqual(await says("planned", -8, ""), [simBrief, tail]);
+  assert.deepEqual(await says("picked", -8, approachTo("08")), [
+    "Runway, your pick",
+    "",
+  ]);
+  // Its hint names the tailwind already.
+  const beyond = { verdict: "none", reason: "Tailwind beyond the handbook" };
+  assert.deepEqual(
+    await says("planned", -9, approachTo("08"), "24009KT", beyond),
+    [loaded, "The wind favours 26"],
+  );
+  // The figures of the one planned before, until the answer for this one.
+  const t = looking({
+    answer: Object.assign({}, ANSWER, {
+      to: Object.assign(sums(end("08", { headKt: -9 }), end("26")), {
+        why: "planned",
+      }),
+    }),
+    metars: { EDFE: metar("EDFE", "EDFE 151450Z 26009KT 9999") },
+    approach: approachTo("08"),
+  });
+  await t.look();
+  await t.at(10000);
+  const told = () => {
+    const { sums: of, loaded, against } = t.looks.shown.get().rows[1];
+    return [of.ends[0].name, loaded, against];
+  };
+  assert.deepEqual(told(), ["08", true, tail]);
+  t.box.answer = 0;
+  t.box.approach = approachTo("26");
+  t.box.metars.EDFE = metar("EDFE", "EDFE 151520Z 08009KT 9999");
+  await t.at(300000);
+  await t.at(10000);
+  assert.deepEqual(told(), ["08", false, tail]);
+  // Without a wind, nothing.
+  assert.deepEqual(await says("planned", null, approachTo("08"), "/////KT"), [
+    loaded,
+    "",
+  ]);
+});
+
+test("fields: one METAR: the start's until the takeoff, then the destination's, or the alternate's on the way there; another station's by its name; without, the nearest to the aircraft", async () => {
+  const report = " 151450Z 24009KT 9999 14/08 Q1016";
+  const near = (ident, m) => ({ ident, name: "", text: ident + report, m });
+  const alternate = airport("EDFZ", 49.97, 8.15, runway("07-25", 75));
+  // Also of a SkyDemonConnect that knows no distances.
+  for (const answer of [ANSWER, 404]) {
+    const t = looking({
+      answer,
+      metars: {
+        EDKB: metar("EDDK", "EDDK" + report),
+        EDFE: metar("EDFE", "EDFE" + report),
+      },
+      near: (p) => (p === alternate ? near("EDFZ", 0) : near("EDHERE", 9)),
+    });
+    EDFE.name = "Egelsbach";
+    const live = { fob: 30, lbsPerGallon: 6, legIndex: 1, at: [null, null] };
+    t.box.live = live;
+    const d = { route: ROUTE, legs: { from: "EDKB", legs: [{ to: "EDFE" }] } };
+    const told = (of = d) => {
+      const m = plain(t.looks.metar(of, t.box.live));
+      return m && [m.ident, m.name, m.of, m.at];
+    };
+    // Not looked at yet, and without a route.
+    assert.deepEqual(told(), ["EDHERE", "", undefined, undefined]);
+    await t.look();
+    await t.look();
+    assert.deepEqual(told(null), ["EDHERE", "", undefined, undefined]);
+    assert.deepEqual(told(), ["EDDK", "", "EDKB", 0]);
+    // Elsewhere before a takeoff, e.g. where a diversion ended.
+    const [start] = ROUTE.points;
+    t.values["PLANE LATITUDE"] = start.lat + 0.2;
+    assert.equal(told()[0], "EDHERE");
+    t.values["PLANE LATITUDE"] = start.lat;
+    t.values["SIM ON GROUND"] = 0;
+    t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 });
+    await t.look();
+    assert.deepEqual(told(), ["EDFE", "Egelsbach", "", 1]);
+    // Near it, the runway its wind favours.
+    const favourable = () => {
+      const m = t.looks.metar(d, t.box.live);
+      return (t.looks.favourable(m) || []).map((r) => r.name);
+    };
+    assert.deepEqual(plain(favourable()), []);
+    t.values["PLANE LATITUDE"] = 49.99;
+    t.values["PLANE LONGITUDE"] = 8.6;
+    assert.deepEqual(plain(favourable()), ["08", "26"]);
+    // Diverted, before it is found, and then.
+    t.box.live = Object.assign(
+      { alternate: { fuel: 25, low: "", to: { nm: 40 } } },
+      live,
+    );
+    await t.look();
+    assert.equal(told()[0], "EDHERE");
+    t.looks.place(2, alternate, "EDFZ");
+    assert.deepEqual(told(), ["EDFZ", "", "", 2]);
+    // By a Direct-To in the avionics, whose plan ends there.
+    t.box.live = Object.assign({}, live, {
+      endsAtAlternate: true,
+      at: [null, { nm: 20, fuel: 9 }],
+    });
+    await t.look();
+    assert.deepEqual(told(), ["EDFZ", "", "", 2]);
+    assert.deepEqual(plain(favourable()), ["07", "25"]);
+    // Before it is found, another station's by its name.
+    t.looks.places[2] = null;
+    t.box.near = (p) => (p.code === "EDFZ" ? near("EDDF", 9) : null);
+    d.route = Object.assign({}, ROUTE, {
+      alternate: { code: "EDFZ", lat: 49.97, lon: 8.15 },
+    });
+    assert.deepEqual(told(), ["EDDF", "", "EDFZ", 2]);
+    d.route = ROUTE;
+    // None at all.
+    t.box.near = null;
+    assert.equal(told(), null);
+    t.box.live = live;
+    t.values["SIM ON GROUND"] = 1;
+    t.box.times = Object.assign({}, t.box.times, { landing: 3 });
+    await t.look();
+    assert.deepEqual(told(), ["EDFE", "Egelsbach", "", 1]);
+    assert.deepEqual(plain(favourable()), []);
+    // The same once the engines stopped there.
+    t.sender.tracker.blocks.ground = { landing: 3, stayed: true, turned: true };
+    assert.deepEqual(told(), ["EDFE", "Egelsbach", "", 1]);
+    // Down where the route starts, as the next one does, before a turnaround.
+    const [{ lat, lon }] = ROUTE.points;
+    t.values["PLANE LATITUDE"] = lat;
+    t.values["PLANE LONGITUDE"] = lon;
+    assert.deepEqual(told(), ["EDDK", "", "EDKB", 0]);
+    delete EDFE.name;
+  }
+});
+
+test("fields: another station's METAR counts within 30 NM of the field, without its distance where that isn't known", async () => {
+  for (const [place, want] of [
+    [{ lat: 50.2, lon: 8.643, name: "Near" }, "Near (EDXX), 14 NM from it"],
+    [null, "EDXX"],
+    [{ lat: 50.5, lon: 8.643, name: "Far" }, null],
+  ]) {
+    const report = "EDXX 151450Z 24009KT 9999 14/08 Q1016";
+    const t = looking({
+      metars: { EDFE: metar("EDXX", report) },
+      times: Object.assign({}, NO_TIMES, { offBlocks: 1, takeoff: 2 }),
+      values: { "SIM ON GROUND": 0 },
+    });
+    t.sender.facLoader.getFacility = async () => place;
+    await t.look();
+    await t.at(10000);
+    const live = { fob: 30, lbsPerGallon: 6, legIndex: 1, at: [null, null] };
+    const d = { route: ROUTE, legs: { from: "EDKB", legs: [{ to: "EDFE" }] } };
+    const m = t.looks.metar(d, live);
+    assert.equal(m && t.scope.metarHead(m).station, want);
+    // The wind too, which picks the runway.
+    assert.equal(!!t.asked[t.asked.length - 1].to.wind, want !== null);
+  }
+});
+
+test("fields: the METAR stands below its field, by the station only where that is another", () => {
+  const { fieldsHtml } = looking().scope;
+  const row = (name) => ({
+    name,
+    op: "landing",
+    state: "dry",
+    why: "",
+    lessM: 0,
+    note: "",
+    sums: sums(end("26")),
+  });
+  const says = (metar, at = 1) => {
+    const f = { rows: [null, row("EDFE"), row("EDFZ")] };
+    const html = fieldsHtml(f, [1, 2], null, null, true, {
+      ident: "EDFE",
+      name: "EGELSBACH",
+      text: "EDFE 24009KT",
+      m: 0,
+      at,
+      of: "",
+      ...metar,
+    });
+    const rows = html.split('<div class="sdc-field">').slice(1);
+    return rows.map((one) => {
+      const [, text] = /<div class="sdc-metar">(.*?)<\/div>/.exec(one) || [];
+      return (text || "").replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");
+    });
+  };
+  assert.deepEqual(says(), ["METAR 24009KT", ""]);
+  assert.deepEqual(says({ text: "SPECI EDFE <4009KT" }), [
+    "SPECI &lt;4009KT",
+    "",
+  ]);
+  const other = { ident: "EDDF", name: "FRANKFURT/MAIN", of: "EDFZ" };
+  assert.deepEqual(says({ ...other, m: 17 * 1852, text: "EDDF 25011KT" }, 2), [
+    "",
+    "METAR Frankfurt/Main (EDDF), 17 NM from it 25011KT",
+  ]);
+  assert.deepEqual(says({}, 0), ["", ""]);
 });
 
 test("fields: off the ground for a moment without a takeoff, as the aircraft settles, changes nothing", async () => {

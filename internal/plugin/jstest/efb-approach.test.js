@@ -10,13 +10,13 @@ const { app, poll, ROUTE, routeSender, viewed } = require("./efb-helpers.js");
 
 const HOLD = "80_FRANK_TAGIL.079.L.10m.400";
 const ILS =
-  "nf_50.0000_8.0000_ILS_110.30_IFSW_257_3.0_" + HOLD + "_EDFE_ILS 26";
+  "nf_50.0000_8.0000_ILS_110.30_IFSW_257_3.0_" + HOLD + "_EDFE_26_ILS 26";
 /** ILS with another need and phase, or by GPS. */
 const on = (state) => state + ILS.slice(2);
 const RNAV = (state) =>
-  state + "_50.0000_8.0000______" + HOLD + "_EDFE_RNAV GPS 26";
+  state + "_50.0000_8.0000______" + HOLD + "_EDFE_26_RNAV GPS 26";
 const VOR = (state) =>
-  state + "_50.0000_8.0000_VOR_115.95_TAU_240___TAGIL__EDFE_VOR 26";
+  state + "_50.0000_8.0000_VOR_115.95_TAU_240___TAGIL__EDFE_26_VOR 26";
 
 test("approachOf reads what the route plugin tells, and nothing odd", () => {
   const { approachOf, proceduresApart } = app();
@@ -40,9 +40,10 @@ test("approachOf reads what the route plugin tells, and nothing odd", () => {
       ft: 4000,
     },
     airport: "EDFE",
+    runway: "26",
     name: "ILS 26",
   });
-  const bare = approachOf("xa_-50.0000_-8.0000__________");
+  const bare = approachOf("xa_-50.0000_-8.0000___________");
   assert.deepEqual(plain(bare), {
     needs: "x",
     phase: "a",
@@ -56,10 +57,11 @@ test("approachOf reads what the route plugin tells, and nothing odd", () => {
     points: [],
     hold: null,
     airport: "",
+    runway: "",
     name: "",
   });
   assert.deepEqual(
-    plain(approachOf("xa_50.0000_8.0000________TAGIL....__").hold),
+    plain(approachOf("xa_50.0000_8.0000________TAGIL....___").hold),
     {
       fix: "TAGIL",
       course: "",
@@ -71,7 +73,7 @@ test("approachOf reads what the route plugin tells, and nothing odd", () => {
   );
   for (const odd of [
     "",
-    "xa_50.0000_8.0000_________TAGIL....__",
+    "xa_50.0000_8.0000_________TAGIL....___",
     "nf",
     ILS + "_",
     ILS.replace("nf", "nq"),
@@ -84,6 +86,8 @@ test("approachOf reads what the route plugin tells, and nothing odd", () => {
     ILS.replace("FRANK", "<b>"),
     ILS.replace(".L.", ".X."),
     ILS.replace("EDFE", "ED<E"),
+    ILS.replace("_26_", "_6_"),
+    ILS.replace("_26_", "_26<_"),
   ]) {
     assert.equal(approachOf(odd), null, odd);
   }
@@ -294,6 +298,8 @@ test("approachNow: only in the air within 30 NM, with the minimums the avionics 
   assert.equal(now().name, "ILS 26");
   assert.equal(now("odd"), null);
   assert.equal(now(""), null);
+  // The avionics' own visual one has no card.
+  assert.equal(now("va_50.0000_8.0000_________EDFE_26_"), null);
   for (const [value, there] of [
     [{ "SIM ON GROUND": 1 }, false],
     [{ "SIM ON GROUND": 0, "PLANE LATITUDE": 50.48 }, true],
@@ -387,7 +393,7 @@ test("approachHtml: its name, its button, its figures and its missed approach, o
       "|Minimums|Not set",
   );
   assert.equal(
-    textOf(html("xa_50.0000_8.0000__________")).split("|")[0],
+    textOf(html("xa_50.0000_8.0000___________")).split("|")[0],
     "Approach",
   );
   // The name, by the avionics, is escaped.

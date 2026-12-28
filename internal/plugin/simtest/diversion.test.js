@@ -16,9 +16,9 @@ const performance = {
 };
 
 // The alternate, by its position, as the simulation has no names of it, as the
-// next point, the destination's figures, and its own.
+// next point, with its figures, and below them the destination's.
 const DIVERTED =
-  /^Next \S+ \S+ plan 3,000 ft (\S+) NM .* to go .* EDBB · .* L left.* Alternate \S+ \S+ · \d\d:\d\dZ · (\S+) L left there$/;
+  /^Next \S+ \S+ plan 3,000 ft (\S+) NM .* to go .* HDG \d\d:\d\dZ · (\S+) L left (.* )?EDBB · .* L left/;
 
 for (const [avionics, changes] of [
   ["G1000", true],
@@ -66,7 +66,7 @@ for (const [avionics, changes] of [
           const [, toGo, fuel] = said.match(DIVERTED) || assert.fail(said);
           const away = distanceNm(sim.position(), EDCC);
           assert.ok(Math.abs(Number(toGo) - away) < 0.6, said);
-          const [, alternate] = page.html("nextCard").split("Alternate");
+          const [alternate] = page.html("nextCard").split("sdc-alternate");
           assert.doesNotMatch(alternate, /sdc-(warn|low)/);
           shown.push(Number(fuel));
           if (changes && nm === 9.5) {

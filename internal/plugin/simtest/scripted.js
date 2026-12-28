@@ -116,6 +116,32 @@ function served(route, savedAt) {
 }
 
 /**
+ * Which runway of field, one of routeserver.DistancesAsk's, is taken, as far
+ * as distances.taken goes: { why, ends }, ends field's with it first, each with
+ * the wind along it as headKt, null without a wind.
+ */
+function takenOf({ ends, wind, pick, planned }) {
+  const all = ends.map((end) => {
+    const along = wind ? ((wind.deg - end.course) * Math.PI) / 180 : null;
+    const headKt = wind && Math.round(wind.kt * Math.cos(along));
+    return Object.assign({}, end, { headKt, crossKt: wind && 0 });
+  });
+  const named = (name) => all.find((end) => end.name === name);
+  const best = all.slice().sort((a, b) => b.headKt - a.headKt)[0];
+  const [why, first] = named(pick)
+    ? ["picked", named(pick)]
+    : named(planned)
+      ? ["planned", named(planned)]
+      : best && best.headKt > 0
+        ? ["wind", best]
+        : ["", all[0]];
+  return {
+    why,
+    ends: all.length > 0 ? [first, ...all.filter((e) => e !== first)] : [],
+  };
+}
+
+/**
  * An answer to ask, routeserver.DistancesAsk's, as far as the page needs it
  * to show its fields: of an aircraft with a handbook, that needs half a metre
  * for each kilogram on every runway.
@@ -123,15 +149,20 @@ function served(route, savedAt) {
 function distancesFor(ask) {
   const own = { takeoffM: 0, landingM: 0 };
   const by = "By a handbook";
-  const sums = (field) =>
-    field && {
-      why: "",
-      ends: field.ends.map((end) => endFor(end, Math.round(field.kg / 2))),
+  const sums = (field) => {
+    if (!field) {
+      return field;
+    }
+    const { why, ends } = takenOf(field);
+    return {
+      why,
+      ends: ends.map((end) => endFor(end, Math.round(field.kg / 2))),
       assumed: [],
       by,
       source: "A handbook",
-      reason: field.ends.length === 0 ? "No runway known" : "",
+      reason: ends.length === 0 ? "No runway known" : "",
     };
+  };
   return {
     known: { by, maxKg: 0, book: own, own },
     from: sums(ask.from),
@@ -141,7 +172,8 @@ function distancesFor(ask) {
 }
 
 /** distances.EndSums of end, which the ask has, of which needM are needed. */
-function endFor({ name, own, surface, lengthM, thresholdM }, needM) {
+function endFor(end, needM) {
+  const { name, own, surface, lengthM, thresholdM, headKt, crossKt } = end;
   const availableM = lengthM - thresholdM;
   return {
     name,
@@ -151,8 +183,8 @@ function endFor({ name, own, surface, lengthM, thresholdM }, needM) {
     lengthM,
     thresholdM,
     availableM,
-    headKt: null,
-    crossKt: null,
+    headKt,
+    crossKt,
     needM,
     coolM: 0,
     rollM: 200,

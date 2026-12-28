@@ -30,8 +30,9 @@ The result goes up to the next 10 m. **Advised** is 1.33 times that for a
 takeoff and 1.43 times for a landing.
 
 A takeoff has the whole runway, a landing only what is past a displaced
-threshold. Of several runways it is the one you pick, else SimBrief's, else
-the one the wind favours, else the longest.
+threshold. Of several runways it is the one you pick, else that of the
+approach [loaded in the avionics](efb.md#takeoff-and-landing), else
+SimBrief's, else the one the wind favours, else the longest.
 
 Beyond the handbook's last weight, altitude or temperature there is no
 figure. Below its first ones, the first counts. What isn't known is named
