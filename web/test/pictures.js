@@ -16,7 +16,11 @@ import {
   PLAN,
   answerOf,
   awake,
+  drop,
+  exampleFile,
+  flightsKept,
   importAs,
+  lastFlights,
   open,
   tap,
 } from "./pilot.js";
@@ -41,6 +45,39 @@ async function openExample(page) {
   await page.locator(".facts").waitFor();
 }
 
+const DAY = 24 * 60 * 60_000;
+
+/** Three of the pilot's flights, each of a tab of its own, as in a new one. */
+async function comeBack(page) {
+  const url = page.url();
+  const again = async () => {
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto("about:blank");
+    await page.goto(url);
+    await awake(page);
+  };
+  const before = [
+    [6, "EDKB-EDFE north.flightplan", "EDKB-EDFE Rhine.flightplan"],
+    [1, "EDKB-EDFE.flightplan", "EDFE-EDKB.flightplan"],
+  ];
+  for (const [i, [days, ...names]] of before.entries()) {
+    const files = await Promise.all(names.map(exampleFile));
+    await drop(
+      page,
+      ...files.map((file) => ({ ...file, saved: NOW - days * DAY })),
+    );
+    await page.locator(".facts").waitFor();
+    // Once it is kept.
+    await flightsKept(page, i + 1);
+    await again();
+  }
+  await tap(page, "import");
+  await importAs(page, "pilot");
+  await page.locator(".facts").waitFor();
+  await page.locator(".brand").click();
+  await lastFlights(page).nth(2).waitFor();
+}
+
 const pick = (page, name) =>
   page.locator(".hero").getByRole("radio", { name }).click();
 
@@ -54,6 +91,11 @@ const MARGIN = 24;
 const PICTURES = {
   // 1200 x 630 px, as those that show links want it, with all altitudes.
   "web/social.png": { width: 1600, height: 840, scale: 0.75, act: openExample },
+  [DOCS + "flights-1440.png"]: {
+    width: 1440,
+    height: 640,
+    act: comeBack,
+  },
   [DOCS + "compare-1440.png"]: {
     width: 1440,
     height: 930,

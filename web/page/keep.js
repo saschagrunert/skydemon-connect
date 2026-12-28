@@ -156,8 +156,8 @@ export async function forgetAircraft(app, id) {
 }
 
 /**
- * Forgets everything the page has: the aircraft, the SimBrief user and
- * what is open. The page begins anew, but where the browser refuses.
+ * Forgets everything the page has: the flights, the aircraft, the SimBrief
+ * user and what is open. The page begins anew, but where the browser refuses.
  *
  * @param {App} app
  */
@@ -186,7 +186,7 @@ export async function forgetAll(app) {
  * @param {string} what
  * @returns {Notice}
  */
-const notForgotten = (what) => ({
+export const notForgotten = (what) => ({
   lines: [`This browser didn't delete ${what}.`],
   more: "To be sure, clear the data of this page in the browser's settings.",
   ways: [],

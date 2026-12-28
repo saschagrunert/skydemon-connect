@@ -309,6 +309,9 @@ and from then on for each flight you open on that device, until you turn
 that off, see [What stays on your
 device](docs/web.md#what-stays-on-your-device).
 
+The page keeps your last five flights in that browser, as whole files, also
+with the names and weights of people in them, until you forget them there.
+
 ## License
 
 [Apache License 2.0](LICENSE). SkyDemonConnect is not affiliated with or

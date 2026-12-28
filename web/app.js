@@ -7,7 +7,7 @@
  */
 
 /** @import { Air, Listing } from "./planner.d.ts" */
-/** @import { App, FlightState, Notice, PageName, State, View } from "./page/types.d.ts" */
+/** @import { App, FlightState, LastFlight, Notice, PageName, State, View } from "./page/types.d.ts" */
 
 import { checkAir, tellLack } from "./page/air.js";
 import { aircraftView } from "./page/aircraft.js";
@@ -32,6 +32,9 @@ import {
   showFrame,
   wireFrame,
 } from "./page/frame.js";
+import { keepOpen, outdate, recallLast, reopenLast } from "./page/last.js";
+import { hasLast, lastWith } from "./page/lastkept.js";
+import { titleOf } from "./page/lastwords.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn } from "./page/pace.js";
 import { nb, noticeBox } from "./page/parts.js";
@@ -123,6 +126,9 @@ const app = {
   get isReopening() {
     return isReopening && state.flight !== "" && !state.example;
   },
+  get isOwn() {
+    return session.isOwn;
+  },
 
   async ready() {
     await reopened;
@@ -142,24 +148,28 @@ const app = {
     return session.example();
   },
 
-  async open(sources, step = () => {}) {
+  async open(sources, step = () => {}, isAlone = false) {
     await reopened;
     let lost = "";
+    /** @type {Parameters<Session["open"]>[2]} */
+    const took = (list, replaced) => {
+      // Not for new files alone: what the page has of the others holds.
+      if (isGone(state.list, list)) {
+        // With the files the state is of, as a reload may come next.
+        session.keep();
+        lost = app.relist(list, replaced) || lost;
+        void apart(app.draw);
+      }
+    };
     const files = await session
-      .open(sources, step, (list, replaced) => {
-        // Not for new files alone: what the page has of the others holds.
-        if (isGone(state.list, list)) {
-          // With the files the state is of, as a reload may come next.
-          session.keep();
-          lost = app.relist(list, replaced) || lost;
-          void apart(app.draw);
-        }
-      })
+      .open(sources, step, took, isAlone)
       .catch(tellNotStarted);
     state.example &&= session.isExample;
     lost = app.relist(files.list, files.replaced) || lost;
     return { ...files, shown: flightBefore(files, state.flight), lost };
   },
+
+  contentOf: (file) => session.contentOf(file),
 
   wait(busy, done = 0) {
     Object.assign(state, { busy, done });
@@ -176,6 +186,8 @@ const app = {
     focusTitle();
     window.scrollTo(0, 0);
   },
+
+  drawLate: () => unpressed(app.draw),
 
   draw() {
     settle();
@@ -215,6 +227,7 @@ const app = {
 
   relist(list, replaced = []) {
     const { flight } = state;
+    outdate(replaced);
     const lost = carryOver(app, list, replaced);
     if (state.flight !== flight) {
       // No step of its own: it is the flight it was.
@@ -234,6 +247,8 @@ const app = {
       skydemon: null,
     });
   },
+
+  takeFlights,
 
   pick(question, id) {
     pickFor(app, state.flight, question, id);
@@ -302,7 +317,10 @@ function settle() {
     state.page = "start";
     // Not while something is on its way, which the page says.
     const isWaiting = state.busy !== "" || isImporting() || isOpeningExample();
-    state.notice ??= isWaiting ? null : nothingOpen(list.files.length > 0);
+    // The last flights, where there are any, say what to go on with.
+    if (!isWaiting && !hasLast()) {
+      state.notice ??= nothingOpen(list.files.length > 0);
+    }
   }
   checkAir(app);
   tellLack(app, addByItself(app), () => addWind(app));
@@ -358,7 +376,7 @@ const NOTHING = { title: "", from: "", main: [], acts: [] };
  */
 function viewOf(page) {
   if (page === "start") {
-    return startView(app, session);
+    return startView(app);
   }
   // Where the Go part fails, watchStart says so.
   if (!session.planner || isReopening) {
@@ -421,9 +439,12 @@ function showNotice() {
       h("div", { class: "heard" }),
       find("#main").firstChild,
     );
-  const line = busy ? said.busy : null;
-  // And another where the pilot's flights will be, which moves nothing.
+  // And another where the pilot's flights will be, which moves nothing. Once
+  // they are there it says nothing of a reload: a line that comes and goes
+  // would move the buttons under a finger.
   const coming = document.querySelector("#main .coming");
+  const isSaid = coming !== null || state.page !== "start" || busy !== OPENING;
+  const line = busy && isSaid ? said.busy : null;
   hold(place, coming ? [said.box] : [said.box, line]);
   if (coming) {
     hold(coming, [line]);
@@ -452,6 +473,8 @@ const addressOfPage = () =>
 
 /** How many steps the page has made: the number of the one shown. */
 let step = Number(history.state?.step ?? 0);
+/** How many steps wait for their flight, whose address stays meanwhile. */
+let stepping = 0;
 
 /**
  * Has the browser's history tell the page, by its address, and the flight:
@@ -463,6 +486,9 @@ let step = Number(history.state?.step ?? 0);
 function remember(isStep) {
   const { page, flight } = state;
   const isOther = addressNow() !== addressOfPage();
+  if (stepping > 0) {
+    return;
+  }
   if (isOther || history.state?.flight !== flight) {
     const isNew = isStep && (isOther || page === "plan");
     step += isNew ? 1 : 0;
@@ -476,12 +502,47 @@ function remember(isStep) {
 }
 
 /**
+ * Opens a flight again that a step back or forward leads to, as another was
+ * opened in its place, and shows it then.
+ *
+ * @param {LastFlight} last
+ * @param {PopStateEvent} event
+ */
+async function stepTo(last, event) {
+  stepping++;
+  const busy = `Opening ${titleOf(last)}`;
+  app.wait(busy);
+  await reopenLast(app, last);
+  stepping--;
+  if (state.busy === busy) {
+    app.wait("");
+  }
+  // Not where the pilot went on.
+  if (history.state?.step === event.state?.step) {
+    showStep(event, true);
+  } else {
+    app.draw();
+  }
+}
+
+/**
  * Shows the page of a step back or forward.
  *
  * @param {PopStateEvent} event
+ * @param {boolean} [isOpen] whether its flight is as open as it gets
  */
-function showStep(event) {
+function showStep(event, isOpen = false) {
   const flight = event.state?.flight;
+  const last =
+    isOpen || isReopening || pageOfAddress() !== "plan"
+      ? null
+      : flightOf(state.list, flight)
+        ? null
+        : lastWith(flight);
+  if (last) {
+    void stepTo(last, event);
+    return;
+  }
   const to = Number(event.state?.step ?? step + 1);
   const way = Math.sign(to - step);
   const before = subject();
@@ -515,6 +576,7 @@ function keepState() {
   // Without the Go part nothing is open, but may be after a reload.
   if (!isReopening && startup !== "failed") {
     keepInTab(KEPT, { flight, flights, aircraft, looks, example });
+    keepOpen(app);
   }
 }
 
@@ -534,6 +596,15 @@ function takeState(kept) {
   state.aircraft = typeof aircraft === "string" ? aircraft : "";
   state.looks = looks ?? {};
   state.example = example === true;
+  takeFlights(flights);
+}
+
+/**
+ * Takes what the pilot did with flights, as it was kept.
+ *
+ * @param {Record<string, FlightState>} [flights]
+ */
+function takeFlights(flights) {
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
     const { question, picks, fields, air, departure, isStill } = did;
@@ -701,6 +772,9 @@ function showAge() {
   if (!document.hidden && state.page !== "aircraft") {
     app.draw();
   }
+  if (!document.hidden) {
+    void recallLast(app);
+  }
 }
 
 /** Shows the page, first what stands without the Go part. */
@@ -725,7 +799,7 @@ async function start() {
     watchPresses,
     () => watchDrops(app),
     () => onRoomChange(() => app.draw()),
-    () => addEventListener("popstate", showStep),
+    () => addEventListener("popstate", (event) => showStep(event)),
     () => document.addEventListener("visibilitychange", showAge),
     () => addEventListener("online", showAge),
     // Safari shows a finger that a button is pressed only where a page
@@ -736,13 +810,15 @@ async function start() {
   }
 
   void watchStart();
+  void recallLast(app);
   void drawn().then(() => session.fetchNames());
   const reopening = reopen();
   // What was picked so far waits for what is opened again.
   void apart(() => watchPicks(app, fields));
   await reopening;
   haveReopened();
-  app.draw();
+  // The last flights can be tapped by then, as ever.
+  app.drawLate();
 }
 
 void start();

@@ -20,8 +20,10 @@ import {
   load,
   open,
   settled,
+  startAnew,
   tap,
   textOf,
+  visitAnew,
 } from "./pilot.js";
 import { always, windOf } from "./weather.js";
 
@@ -58,7 +60,7 @@ const count = async (page, words) => (await main(page)).split(words).length - 1;
 
 /** Opens the flight, changed, and goes on once it stands. */
 async function fly(page, url, ...changes) {
-  await page.addInitScript(() => sessionStorage.clear());
+  await startAnew(page);
   await page.goto(url);
   await open(
     page,
@@ -343,11 +345,8 @@ browserTest(
     await page.locator(".legs").getByText("Rheinbogen Unkel").waitFor();
     assert.equal(await hint.count(), 0);
 
-    await page.evaluate(() => {
-      localStorage.clear();
-      sessionStorage.clear();
-    });
-    await page.goto(url);
+    await page.evaluate(() => localStorage.clear());
+    await visitAnew(page, url);
     await open(page, await twoRoutes());
     // SkyDemon exports only the route that is selected there.
     assert.equal(

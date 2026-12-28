@@ -136,11 +136,17 @@ function placeOf(element) {
 
 /**
  * The selector of what to go on with after what a button did that is gone
- * by that, where it isn't the page's headline.
+ * by that, where it isn't the page's headline: a flight just forgotten has
+ * the way back in its place, and the other way round.
  *
  * @param {Element} button
  */
-const nextOf = (button) =>
-  button.getAttribute("data-do") === "undo"
-    ? '.hero .fd-option[aria-checked="true"]'
-    : "";
+function nextOf(button) {
+  const act = button.getAttribute("data-do") ?? "";
+  if (act === "undo") {
+    return '.hero .fd-option[aria-checked="true"]';
+  }
+  const [name, ...of] = act.split(" ");
+  const other = { "forget-flight": "bring", bring: "forget-flight" }[name];
+  return other ? `[data-do="${CSS.escape([other, ...of].join(" "))}"]` : "";
+}

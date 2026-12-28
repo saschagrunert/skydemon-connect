@@ -25,6 +25,7 @@ import {
   tap,
   tappable,
   textOf,
+  startAnew,
 } from "./pilot.js";
 import { setAlways } from "./skies.js";
 import { always, windOf } from "./weather.js";
@@ -122,7 +123,7 @@ browserTest(
     const margin = Object.fromEntries(
       ["top", "right", "bottom", "left"].map((side) => [side, "10mm"]),
     );
-    await page.addInitScript(() => sessionStorage.clear());
+    await startAnew(page);
     const flown = "EDKB-EDFE.flightplan";
     const diverted = await changed(flown, (text) =>
       text.replace(

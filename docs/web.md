@@ -53,6 +53,22 @@ envelope, each with its weight">
   generated last, by your username or pilot ID. If that fails, the page
   has a link to the plan, to save it and open it as a file.
 
+Your last five flights then stay on the start page, also after you closed
+the tab: one tap opens one as you left it, with the aircraft and all else
+you picked. What was open together, a trip or several routes to compare,
+is one of them. The day is that of the file, when SkyDemon saved it or
+SimBrief made the plan, and stands above the route, too, unless it is
+today: what you changed in SkyDemon since isn't in it, so open the file
+again. Then it takes the place of the one before here, too.
+**Forget** deletes one from this device, not from SkyDemon.
+
+<p align="center">
+<img src="images/web/flights-1440.png" width="800"
+alt="The start page with the last flights: there and back in a Diamond
+DA40D, two routes of the same flight, and a SimBrief plan, each with its
+aircraft, its day and Forget, and beside them the ways to open more">
+</p>
+
 A SimBrief plan is for the simulator only, as SimBrief itself is. The
 page says so with the plan and with every file made of it. SimBrief's own
 time and fuel stand above the drawing: they have its wind and its aircraft
@@ -365,6 +381,10 @@ Your files are read in the browser and not uploaded. The page has no
 account, no cookies and no statistics. It keeps in this browser, until you
 choose to forget it there:
 
+- your last five flights, each with its files whole, so with the names and
+  weights of the people in them, or, in a SimBrief plan, your name and pilot
+  ID, and with what you picked: until you tap **Forget** beside it on the
+  start page, or newer ones take its place,
 - the aircraft you opened, for the next time,
 - the names of waypoints in the files and SimBrief plans you opened, with
   their positions, likewise,

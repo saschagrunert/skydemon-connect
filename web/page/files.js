@@ -10,11 +10,13 @@
 import { h } from "./dom.js";
 import { settleTaps } from "./frame.js";
 import { keepNewAircraft } from "./keep.js";
+import { closeUnlike, openBefore, openedAgain } from "./last.js";
+import { closedByPilot } from "./lastkept.js";
 import { nb } from "./parts.js";
-import { flightOf, markOf } from "./picks.js";
+import { flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
 import { endImport } from "./simbrief.js";
-import { counted, inBrackets, listed, number } from "./text.js";
+import { counted, inBrackets, number } from "./text.js";
 
 /** @typedef {HTMLInputElement} Field one of fileInput's */
 
@@ -199,6 +201,7 @@ async function openFiles(app, files, forFlight) {
   const sources = files.map((file) => ({
     name: file.name,
     size: file.size,
+    saved: file.lastModified,
     read: async () => new Uint8Array(await file.arrayBuffer()),
   }));
   if (sources.length > 0) {
@@ -219,8 +222,12 @@ async function openSources(app, sources, asked) {
   app.state.notice = null;
   app.wait(busy);
   // Before the page is drawn: a mistake there mustn't lose the files.
-  const coming = app
-    .open(sources, (done) => app.wait(busy, done))
+  const coming = openBefore(app, sources)
+    .then(async (before) => {
+      const files = await app.open(sources, (done) => app.wait(busy, done));
+      closeUnlike(app, before, files);
+      return files;
+    })
     // The Go part didn't start, which app.js says.
     .catch(() => null);
   app.draw();
@@ -252,6 +259,10 @@ async function openSources(app, sources, asked) {
 export function showOpened(app, opening, asked = {}) {
   const { state } = app;
   const { opened, shown } = opening;
+  openedAgain(
+    app,
+    opened.map(({ file }) => file.id),
+  );
   if (opened.every(({ names }) => names)) {
     const its = namedRoutes(app, opened).map(({ flight }) => flight.id);
     if (state.page === "start" && its.length > 0) {
@@ -461,8 +472,8 @@ function newVersions(app, older) {
         label: label(routes, "Keep both", "Keep the older ones too"),
         act: () => {
           const taken = new Set(app.state.list.files.map((file) => file.name));
-          const sources = routes.map(({ file: { name, bytes } }) =>
-            sourceOf(olderName(name, taken), bytes),
+          const sources = routes.map(({ file: { name, bytes, saved } }) =>
+            sourceOf(olderName(name, taken), bytes, saved),
           );
           void openSources(app, sources, {});
         },
@@ -636,7 +647,7 @@ const said = (line, more) => ({ lines: [line], more, ways: [] });
  *   none
  * @returns {Notice | null}
  */
-function noticeOf(app, opening, versions, flight) {
+export function noticeOf(app, opening, versions, flight) {
   const { opened, wrong, nameless, lost } = opening;
   // Without a route nobody misses the airfields' names.
   const isRoute = opened.some(({ file }) => file.flights.length > 0);
@@ -842,8 +853,9 @@ export const isAlone = ({ state }, { file }) =>
  * @param {App} app
  * @param {string[]} files OpenFile.id of each
  */
-function closeFiles(app, files) {
+export function closeFiles(app, files) {
   settleTaps();
+  closedByPilot(files);
   const { flights } = app.close(files);
   const { page, flight } = app.state;
   if (page === "start" || flights.some(({ id }) => id === flight)) {
@@ -859,24 +871,20 @@ function closeFiles(app, files) {
  *
  * @param {App} app
  * @param {Flight} flight
- * @returns {{ what: string, name: string }} for a button, "" for the flight
- *   alone, and in full, for who doesn't see where that stands
+ * @returns {string} for its button, "" for the flight alone
  */
 export function closedWith(app, flight) {
   const files = new Set(filesOf(app, flight.id).map(({ id }) => id));
   const gone = app.state.list.flights.filter(({ routes }) =>
     routes.every(({ file }) => files.has(file)),
   );
-  const { routes } = flight;
-  const name = listed(gone.map((each) => each.title + markOf(each)));
   if (gone.length > 1) {
-    const all = gone.length === 2 ? "both" : `all ${gone.length}`;
-    return { what: `${all} flights`, name };
+    return gone.length === 2 ? "both flights" : `all ${gone.length} flights`;
   }
+  const { routes } = flight;
   if (routes.length === 1) {
-    return { what: "", name };
+    return "";
   }
   const one = routes[0].source === "simbrief" ? "plan" : "route";
-  const what = counted(routes.length, one);
-  return { what, name: `${what}, ${name}` };
+  return counted(routes.length, one);
 }

@@ -3,7 +3,7 @@
  * goes wrong until the page stands, so that a page that doesn't start can
  * say why, see .stuck in index.html. That may be an error of an extension's
  * script, or of ours by what one did. From then on page/errors.js tells of
- * errors.
+ * errors. It also has the start page be as it stays from the start.
  */
 {
   const { src } = /** @type {HTMLScriptElement} */ (document.currentScript);
@@ -133,6 +133,22 @@
   } catch (thrown) {
     keep(thrown, "");
   }
+
+  // Whoever was here before has their last flights in place of what is for
+  // the first time, see .again and .soon in style.css: how many page/store.js
+  // knows. From the start, so that nothing moves as the scripts come.
+  try {
+    const { classList, style } = document.documentElement;
+    const key = "skydemonconnect.planner.flights";
+    const count = Number(localStorage.getItem(key));
+    if (count > 0) {
+      classList.add("again", "soon");
+      style.setProperty("--flights", String(count));
+    }
+  } catch {
+    // Refused: then there are none.
+  }
+
   // As the style shows the notice.
   if (notice) {
     notice.onanimationstart = tell;

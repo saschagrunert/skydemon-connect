@@ -12,20 +12,22 @@ import {
   PC,
   PHONE,
   act,
-  awake,
   changed,
   drop,
   exampleFile,
   goTo,
   headline,
   kept,
+  keptOwn,
   load,
   open,
   row,
   settled,
+  startAnew,
   tap,
   tappable,
   textOf,
+  visitAnew,
 } from "./pilot.js";
 import { always, windOf } from "./weather.js";
 
@@ -243,10 +245,8 @@ browserTest(
   { ...PC, answer: windOf(always(290, 10)) },
   async ({ page, url }) => {
     await dateIs(page.context(), NOW);
-    await page.addInitScript(() => {
-      sessionStorage.clear();
-      localStorage.clear();
-    });
+    await startAnew(page);
+    await page.addInitScript(() => localStorage.clear());
     const boxes = () =>
       page
         .locator(".hero, .notes .strip-line")
@@ -661,8 +661,7 @@ browserTest(
     assert.match(await textOf(pane(page)), new RegExp(` ${said[0][1]} kg,`));
     await close(page);
     // Alone it is lighter, and needs less.
-    await page.evaluate(() => sessionStorage.clear());
-    await page.goto(url);
+    await visitAnew(page, url);
     await open(page, back);
     await page.locator(".runways").waitFor();
     await settled(page);
@@ -718,7 +717,7 @@ browserTest(
       await takeoff.evaluate((one) => one === document.activeElement),
       true,
     );
-    assert.deepEqual((await kept(page)).browser, {});
+    assert.deepEqual(await keptOwn(page), {});
     await takeoff.fill("1,100 m");
     await takeoff.press("Enter");
     await pane(page).waitFor({ state: "hidden" });
@@ -754,7 +753,7 @@ browserTest(
     await tap(page, "drop-runway");
     await close(page);
     assert.match(await says(page, 1), /^Landing EDFE Runway 26/);
-    assert.deepEqual((await kept(page)).browser, {});
+    assert.deepEqual(await keptOwn(page), {});
 
     await ownRunway(page, "to", "1000", "Paved");
     await close(page);
@@ -782,10 +781,10 @@ browserTest(
     await fly(page, url);
     await ownRunway(page, "to", "1000", "Paved");
     await close(page);
-    const { browser } = await kept(page);
+    const own = await keptOwn(page);
     const other = await page.context().newPage();
-    await other.goto(url);
-    await awake(other);
+    // The example is for whoever has no flight.
+    await visitAnew(other, url);
     await tap(other, "example");
     await lanes(other).first().waitFor();
     assert.match(await says(other, 1), /^Landing EDFE Runway 26/);
@@ -794,7 +793,7 @@ browserTest(
     await other.locator("#own-takeoff").fill("1100");
     await tap(other, "keep-own");
     assert.match(await says(other, 0), /too short/);
-    assert.deepEqual((await kept(other)).browser, browser);
+    assert.deepEqual(await keptOwn(other), own);
     await other.close();
   },
 );

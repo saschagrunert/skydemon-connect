@@ -27,6 +27,7 @@ import {
   settled,
   tap,
   textOf,
+  visitAnew,
 } from "./pilot.js";
 import { setAlways } from "./skies.js";
 import { WESTERLY, always, windOf } from "./weather.js";
@@ -40,10 +41,7 @@ async function fly(page, url, changes = [], ...others) {
   await page.route("**/places.bin.gz", (request) =>
     request.fulfill({ body: places.placesFile([]) }),
   );
-  if (page.url().startsWith(url)) {
-    await page.evaluate(() => sessionStorage.clear());
-  }
-  await page.goto(url);
+  await visitAnew(page, url);
   await open(page, await fileWith(THERE, ...changes), ...others);
   await page.locator(".facts").waitFor();
   await settled(page);
@@ -549,10 +547,8 @@ for (const [device, settings] of [
     settings,
     async ({ page, url }) => {
       await dateIs(page.context(), NOW);
-      // Before the page brings back the plan opened last.
-      await page.addInitScript(() => sessionStorage.clear());
       const show = async (change) => {
-        await page.goto(url);
+        await visitAnew(page, url);
         await open(page, await planWith(change), await exampleFile(DA40));
         await page.locator(".facts").waitFor();
         await settled(page);
@@ -639,8 +635,7 @@ browserTest(
     const { name, text } = await savedBy(page, () => tap(page, "save-file"));
     assert.match(name, /\(SimBrief, sim only\)/);
 
-    await page.evaluate(() => sessionStorage.clear());
-    await page.goto(url);
+    await visitAnew(page, url);
     const buffer = Buffer.from(text);
     await open(page, { name, mimeType: "application/xml", buffer });
     await page.locator(".facts").waitFor();
@@ -1214,9 +1209,8 @@ browserTest(
   "a trip of SimBrief plans says which is too heavy, balance checked or not",
   PC,
   async ({ page, url }) => {
-    await page.addInitScript(() => sessionStorage.clear());
     for (const change of [(same) => `${same} `, noLimits]) {
-      await page.goto(url);
+      await visitAnew(page, url);
       const plans = [await heavyPlan(false), await heavyPlan(true)];
       await open(page, await changed(DA40, change), ...plans);
       await page.locator(".facts").waitFor();

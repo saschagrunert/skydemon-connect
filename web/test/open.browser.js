@@ -13,9 +13,11 @@ import {
   awake,
   drop,
   exampleFile,
+  flightsKept,
   goTo,
   headline,
   hold,
+  lastFlights,
   open,
   tap,
 } from "./pilot.js";
@@ -352,12 +354,24 @@ browserTest(
     await pick(page, "6,500 ft");
     assert.notEqual(await time(page), planned);
     await page.locator(".brand").click();
+    // The two are a trip, there and back.
+    await tap(page, "back");
     const close = page.getByRole("button", { name: "Close EDKB-EDFE" });
     await close.click();
     assert.equal(await close.count(), 0);
+    await headline(page).getByText("EDFE-EDKB").waitFor();
     await page.reload();
-    await page.getByRole("button", { name: "Close EDFE-EDKB" }).waitFor();
-    assert.equal(await close.count(), 0);
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    assert.equal(await flights(page).count(), 0);
+    await page.locator(".brand").click();
+    await lastFlights(page).nth(1).waitFor();
+    // Each stays by itself, and is gone once it is forgotten.
+    await page.getByRole("button", { name: "Forget EDKB-EDFE" }).click();
+    await page.getByText("Forgotten on this device").waitFor();
+    await flightsKept(page, 1);
+    await page.reload();
+    await lastFlights(page).getByText("EDFE-EDKB").waitFor();
+    assert.equal(await lastFlights(page).count(), 1);
 
     await open(page, THERE);
     await headline(page).getByText("EDKB-EDFE").waitFor();
@@ -435,7 +449,7 @@ browserTest(
     await tap(page, "rate");
     await page.locator("dialog[open]").waitFor();
     await page.goBack();
-    await headline(page).getByText("Plan and compare").waitFor();
+    await headline(page).getByText("Your flights").waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);
   },
 );

@@ -490,6 +490,11 @@ button:enabled {
   font-size: var(--t5);
 }
 
+/* Beside them their button stays in one line. */
+.top [data-do="another"] {
+  white-space: nowrap;
+}
+
 main {
   flex: 1;
   width: 100%;
@@ -753,7 +758,7 @@ main {
 .settling .pane > *,
 .settling .ask > *,
 .settling .way > *,
-.settling .now,
+.settling .last,
 .settling .try,
 .settling [data-do^="close-"] {
   pointer-events: none;
@@ -1027,6 +1032,10 @@ main {
   letter-spacing: 0;
 }
 
+.fine-print p + p {
+  margin-top: 6px;
+}
+
 /* A sentence, and its links in a line of their own. */
 .about {
   display: flex;
@@ -1092,59 +1101,93 @@ noscript p {
   }
 }
 
-.now {
-  margin-top: 16px;
-  padding: 14px 16px 6px;
+/* What is for the first time goes for a pilot who has flights here: until
+   app.js takes it out, and in what it leaves. */
+.again .start > .intro,
+.again .start .try,
+.again .start .once {
+  display: none;
+}
+
+/* The place of the flights until app.js has them, see first.js. */
+.soon .start::before {
+  content: "";
+  height: calc(3.75rem + min(var(--flights, 0), 5) * 3.9rem);
+}
+
+.now h1 {
+  margin-bottom: 14px;
+}
+
+.last {
+  padding: 4px 16px;
   border-radius: 14px;
   background: var(--card);
 }
 
-/* As high as the one flight most have. */
-.now .coming {
-  display: flex;
-  align-items: center;
-  min-height: 56px;
-}
-
-.now li {
+.last li {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
   border-top: 1px solid var(--rule);
 }
 
-.now li:first-child {
+.last li:first-child {
   border-top: 0;
 }
 
-.now .flight {
+.last .flight {
   flex: 1;
   min-width: 0;
-  min-height: 56px;
-  padding: 7px 0;
+  min-height: 62px;
+  padding: 9px 0;
 }
 
-.now li .link {
+.last .coming {
+  display: flex;
+  align-items: center;
+  min-height: 62px;
+}
+
+.last .flight .coming {
+  min-height: 0;
+}
+
+/* As high as the words in its place, so that the others don't move. */
+.last button.flight .busy {
+  padding: 0;
+  line-height: inherit;
+}
+
+.last .link {
   justify-content: flex-end;
+  margin-right: -10px;
+  padding: 0 10px;
 }
 
-.now .flight:hover b,
-.now .flight:active b {
+.last button.flight:hover b,
+.last button.flight:active b {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
-.now .flight b,
-.now .flight span {
+.last .flight b,
+.last .flight > span {
   display: block;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.now .flight span {
+.last .flight > span {
   color: var(--pale);
   font-size: var(--t5);
+}
+
+.last .gone b {
+  color: var(--dim);
+  font-weight: 400;
+  text-decoration: line-through;
 }
 
 /* The import's form, in the place of its button or in a sheet. */
@@ -1532,6 +1575,12 @@ noscript p {
   gap: 8px;
 }
 
+/* What closes a flight: a phone has it above its legs, not above what the
+   pilot is here for. */
+.shut {
+  display: none;
+}
+
 /* Too many flights for two rows: one that scrolls to its sides, and fades
    out where there is more, below the button to it. The room around it is
    for the ring of the focus, which it would cut. */
@@ -1662,11 +1711,6 @@ noscript p {
   .or-cost {
     display: none;
   }
-}
-
-/* A phone has it behind "Open another", with all that is open. */
-.shut {
-  display: none;
 }
 
 .kept {
@@ -3477,6 +3521,14 @@ noscript p {
     gap: 8px 20px;
   }
 
+  .shut {
+    display: inline-flex;
+  }
+
+  .shut-low {
+    display: none;
+  }
+
   .leg {
     flex: none;
   }
@@ -3495,10 +3547,6 @@ noscript p {
 
   .both:has(.longest) > span {
     align-self: center;
-  }
-
-  .shut {
-    display: inline-flex;
   }
 
   .hero {
@@ -3577,6 +3625,40 @@ noscript p {
     gap: 32px;
     margin-top: 32px;
     padding-top: 24px;
+  }
+
+  /* A pilot who was here before has the flights, and the ways to open more
+     beside them. */
+  .again .start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    gap: 24px 40px;
+    padding-top: clamp(8px, 6vh, 64px);
+  }
+
+  .again .start > :not(.now, .todo),
+  .soon .start::before {
+    grid-column: 1 / -1;
+  }
+
+  .soon .start::before {
+    grid-column: 1;
+  }
+
+  .again .now h1 {
+    margin-bottom: 16px;
+    font-size: 2.5rem;
+  }
+
+  /* As high as the first flight, below their title. */
+  .again .todo {
+    align-self: start;
+    margin-top: calc(2.75rem + 16px);
+  }
+
+  .again .fine-print {
+    grid-template-columns: none;
+    margin-top: 8px;
   }
 
   /* Beside the name. */
@@ -4161,6 +4243,10 @@ noscript p {
     line-height: 1.25;
   }
 
+  .top [data-do="another"] {
+    white-space: normal;
+  }
+
   .bar .who {
     display: none;
   }
@@ -4500,6 +4586,22 @@ noscript p {
   .try {
     margin-top: 4px;
   }
+
+  .again .start {
+    padding-top: 0;
+  }
+
+  .again .start .do {
+    grid-template-columns: none;
+  }
+
+  .again .now h1 {
+    font-size: var(--t2);
+  }
+
+  .again .todo {
+    margin-top: calc(var(--t2) * 1.1 + 14px);
+  }
 }
 
 @media (max-height: 30em), (min-width: 64em) {
@@ -4547,7 +4649,7 @@ noscript p {
 
   .tabs,
   .card,
-  .now,
+  .last,
   .need,
   .told,
   .pane {

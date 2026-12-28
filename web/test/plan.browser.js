@@ -22,6 +22,7 @@ import {
   goTo,
   headline,
   importAs,
+  lastFlights,
   load,
   open,
   row,
@@ -29,6 +30,7 @@ import {
   settled,
   tap,
   textOf,
+  visitAnew,
 } from "./pilot.js";
 import { addWind } from "./skies.js";
 import { windOf } from "./weather.js";
@@ -42,10 +44,7 @@ const BACK = "EDFE-EDKB.flightplan";
  * before, which a reload brings back.
  */
 async function fly(page, url, ...files) {
-  if (page.url().startsWith(url)) {
-    await page.evaluate(() => sessionStorage.clear());
-  }
-  await page.goto(url);
+  await visitAnew(page, url);
   await open(page, ...files);
   await page.locator(".facts").waitFor();
 }
@@ -229,17 +228,17 @@ browserTest(
     await page.locator(".leg").first().click();
     assert.equal(await headline(page).innerText(), "EDKB-EDFE");
 
-    // Closed on the start page, where all that is open stands.
+    // The start page has the trip as one, and closed there are two.
     await tap(page, "another");
-    const now = page.locator(".now li");
-    assert.equal(await now.count(), 2);
-    await now
-      .nth(1)
-      .getByRole("button", { name: /^Close/ })
-      .click();
-    assert.equal(await now.count(), 1);
-    await now.first().locator(".flight").click();
-    assert.equal(await headline(page).innerText(), "EDKB-EDFE");
+    const now = lastFlights(page);
+    assert.match((await now.allInnerTexts()).join(), /^EDKB-EDFE-EDKB\n/);
+    await tap(page, "back");
+    await page.getByRole("button", { name: "Close 2 routes" }).click();
+    assert.equal(await headline(page).innerText(), "EDFE-EDKB");
+    await tap(page, "another");
+    await now.nth(1).waitFor();
+    await now.getByRole("button", { name: /^EDKB-EDFE/ }).click();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
     assert.equal(await page.locator(".trip").count(), 0);
   },
 );
@@ -329,7 +328,7 @@ browserTest(
     await old.waitFor();
     await page.locator(".brand").click();
     await look("2026-06-21T09:00:00Z");
-    await page.locator(".now").getByText("SimBrief plan, 20 h").waitFor();
+    await lastFlights(page).getByText("made yesterday").waitFor();
   },
 );
 
@@ -498,11 +497,13 @@ browserTest(
     assert.equal(await answers(page), before);
     await act(page, "undo").waitFor();
 
-    // Another tab has nothing of it.
+    // Another tab has nothing of it open, but the way there.
     const other = await page.context().newPage();
     await other.goto(url + "#plan");
-    await headline(other).getByText("Plan and compare").waitFor();
-    assert.equal(await other.locator(".now").count(), 0);
+    await headline(other).getByText("Your flights").waitFor();
+    assert.equal(await other.locator(".facts").count(), 0);
+    assert.equal(await act(other, "back").count(), 0);
+    assert.equal(await other.locator(".told").count(), 0);
   },
 );
 
