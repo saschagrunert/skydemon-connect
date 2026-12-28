@@ -12,7 +12,7 @@
     "@microsoft/msfs-wtg3000-gtc": "2.2.8",
     "@microsoft/msfs-wtg3x": "2.2.8",
     "eslint": "10.17.0",
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "prettier": "3.10.3",
     "typescript": "7.1.2"
   }
