@@ -83,7 +83,7 @@ browserTest(
 );
 
 browserTest(
-  "without a rate there is no cost, and one beside another has a dash",
+  "without a rate there is no cost, nor a word of it beside another",
   { ...PC, ...AT_HOME },
   async ({ page, url }) => {
     await fly(page, url, await rated(THERE, 0), await rated(CESSNA, 0));
@@ -107,9 +107,18 @@ browserTest(
     await goTo(page, "plan");
     assert.match(await answers(page), /^Time 41 min as planned €123 Left/);
     await row(page, "Aircraft").click();
-    assert.match(await heard(page, "D-EYYY"), /, no cost known, /);
+    // One has a cost, so that it has a place: the other's stays empty.
+    const drawing = page.locator(".hero svg text");
+    const costs = async () =>
+      (await drawing.allTextContents()).filter((text) =>
+        /Cost|€|^–$/.test(text),
+      );
+    assert.deepEqual(await costs(), ["€123", "Cost"]);
+    assert.doesNotMatch(await heard(page, "D-EYYY"), /cost/);
     await row(page, "D-EYYY").click();
     assert.equal(await textOf(card(page)), "Cost Enter it No rate for D-EYYY");
+    await row(page, "Altitude").click();
+    assert.deepEqual(await costs(), []);
     assert.deepEqual(await faults(page), []);
   },
 );

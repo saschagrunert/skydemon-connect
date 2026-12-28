@@ -479,7 +479,7 @@ func TestReasons(t *testing.T) {
 			Own{},
 			Takeoff,
 			func(f *Field, _ *End) { f.State = "mud" },
-			"No figure for what is on the runway", "",
+			"No figure for this runway condition", "",
 		},
 		{dieselStar(), Own{}, Takeoff, func(f *Field, _ *End) { f.Ends = nil }, "", "No runway known"},
 		{

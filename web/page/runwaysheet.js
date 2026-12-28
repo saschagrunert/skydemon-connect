@@ -1,6 +1,6 @@
 /**
- * The sheet with the runways of an airfield: which one is taken, what is on
- * it and how its figure comes about, and the pilot's own runway.
+ * The sheet with the runways of an airfield: which one is taken, its
+ * condition and how its figure comes about, and the pilot's own runway.
  */
 
 /**
@@ -162,7 +162,7 @@ const WHY = {
 };
 
 /**
- * The runways to pick from, what is on the one taken, and its sum.
+ * The runways to pick from, the condition of the one taken, and its sum.
  *
  * @param {App} app
  * @param {PlanField} field
@@ -241,7 +241,7 @@ function list(app, field) {
 }
 
 /**
- * What is on the runway, with what the forecast has to say.
+ * The runway's condition, with what the forecast has to say.
  *
  * @param {App} app
  * @param {PlanField} field
@@ -252,7 +252,7 @@ function groundPart(app, field) {
   // With rain or snow forecast, that it is dry is for the pilot to say.
   const unsaid = hint ? "" : "dry";
   return [
-    h("h3", { id: "on-it" }, "What is on it"),
+    h("h3", { id: "on-it" }, "Runway condition"),
     hint && h("p", { class: "note" }, dot("open"), h("span", null, hint)),
     h(
       "div",
@@ -281,7 +281,7 @@ const inOrder = (ends) =>
 
 /**
  * Those of many to show at first: the one taken, the pilot's own, and those
- * with the most wind from ahead, else the longest. What is on them changes
+ * with the most wind from ahead, else the longest. Their condition changes
  * neither.
  *
  * @param {EndSums[]} ends

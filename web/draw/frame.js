@@ -8,7 +8,7 @@ import { lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
 import { KEY_LINE, keyForm, keyLines } from "./keys.js";
 import { rowColumns } from "./rows.js";
-import { everyList } from "./scene.js";
+import { everyList, hasCosts, pickOf } from "./scene.js";
 import { widthOf } from "./svg.js";
 
 /** The size of a finger's target, px, and so the height of the control. */
@@ -103,7 +103,7 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
   if (frame.form === "rows") {
     placeRows(frame, flight, scene, lists, touch);
   } else if (frame.form === "keys") {
-    placeKeys(frame, flight, scene, lists, adds);
+    placeKeys(frame, flight, scene, picks, lists, adds);
   } else {
     placeBlank(frame, flight, scene);
   }
@@ -202,10 +202,11 @@ function placeRows(frame, flight, scene, lists, touch) {
  * @param {Frame} frame
  * @param {DrawnFlight} flight
  * @param {Scene} scene
+ * @param {PartialPicks} picks
  * @param {Lists} lists
  * @param {boolean} adds
  */
-function placeKeys(frame, flight, scene, lists, adds) {
+function placeKeys(frame, flight, scene, picks, lists, adds) {
   frame.flag = 12;
   frame.sky = 16;
   placeSky(frame, 23, 78);
@@ -243,19 +244,31 @@ function placeKeys(frame, flight, scene, lists, adds) {
     return keyForm(frame.width, { ...scene, ...asked }, unit, lines);
   };
   const lines = linesOf(scene.question);
-  /** @type {(question: Question) => number} */
-  const heightOf = (question) =>
-    Math.max(
-      ...lists
-        .filter((asked) => asked.question === question)
-        .map((asked) => formOf(asked).height),
-    );
+  // Whether the other questions have costs may change with the aircraft
+  // picked: they count as for the planned one, so that no pick moves the page.
+  const { id } = pickOf(scene.list, undefined);
+  const priced = everyList(flight, { ...picks, [scene.question]: id });
+  /** @type {(question: Question) => { bare: number, height: number }} */
+  const heightsOf = (question) => {
+    /** @type {(asked: Lists[0]) => boolean} */
+    const isAsked = (asked) => asked.question === question;
+    const all = lists.filter(isAsked).map((asked) => formOf(asked).height);
+    const bare = Math.max(...all);
+    const costs = priced.filter(isAsked).some(({ list }) => hasCosts(list));
+    return { bare, height: bare + KEY_LINE * Number(costs) };
+  };
   const alike = [...new Set(lists.map(({ question }) => question))]
     .filter((question) => linesOf(question) === 1)
-    .map(heightOf);
-  const highest = Math.max(...alike);
-  const isSame = lines === 1 && highest - Math.min(...alike) <= KEY_LINE;
-  const height = isSame ? highest : heightOf(scene.question);
+    .map(heightsOf);
+  const highest = Math.max(...alike.map(({ height }) => height));
+  const lowest = Math.min(...alike.map(({ height }) => height));
+  // Nor do keys without costs get an empty line because another question's
+  // have them.
+  const isShort =
+    alike.some(({ bare, height }) => bare === height) &&
+    alike.every(({ bare }) => bare < highest);
+  const isSame = lines === 1 && highest - lowest <= KEY_LINE && !isShort;
+  const height = isSame ? highest : heightsOf(scene.question).height;
   const form = formOf(scene);
   frame.keys = { form, height, lines };
   frame.foot = frame.options + lines * (height + form.gap) - form.gap + 18;

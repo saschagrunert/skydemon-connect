@@ -145,20 +145,24 @@ export function moneyOf(flight, picks) {
 }
 
 /**
- * What a choice costs, NO_COST for one of an aircraft without a rate, ""
- * where nothing is counted, or none has a cost.
+ * Whether one of a question's choices has a cost: else there is no line nor
+ * column for it.
+ *
+ * @param {Choice[]} list
+ */
+export const hasCosts = (list) => list.some(({ cost }) => cost !== null);
+
+/**
+ * What a choice costs, "" for one of an aircraft without a rate, and where
+ * nothing is counted.
  *
  * @param {Pick<Scene, "money">} scene
  * @param {Choice} choice
  */
 export const costText = ({ money }, choice) =>
-  !money || isBlown(choice)
+  !money || choice.cost === null || isBlown(choice)
     ? ""
-    : choice.cost === null
-      ? NO_COST
-      : moneyText(choice.cost, money);
-
-const NO_COST = "–";
+    : moneyText(choice.cost, money);
 
 /**
  * That beside the plan's, e.g. "+€12", "" for that itself, and where one of
@@ -483,11 +487,8 @@ export const nameOfPlan = (plan) => (plan.plan ? "planned" : plan.name);
  * @param {Choice} choice
  */
 function spokenCost({ money, plan }, choice) {
-  if (!money || isBlown(choice)) {
+  if (!money || choice.cost === null || isBlown(choice)) {
     return [];
-  }
-  if (choice.cost === null) {
-    return ["no cost known"];
   }
   const cost = `cost ${moneyText(choice.cost, money)}`;
   if (choice === plan || plan.cost === null) {

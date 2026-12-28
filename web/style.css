@@ -1301,12 +1301,14 @@ noscript p {
 .facts .line {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 4px 12px;
 }
 
-/* On a phone, where the title has no room beside it. */
+/* On a phone, where the title has no room beside it. It reaches lower than the
+   words beside it, and has as much room below as they have. */
 .facts .only {
+  margin-bottom: 5px;
   padding-block: 0;
   color: var(--ink);
 }
@@ -1371,7 +1373,14 @@ noscript p {
   display: flex;
   align-items: center;
   gap: 0 10px;
-  padding-block: 8px 7px;
+  /* As far from the words above as from those below. */
+  padding-block: 11px;
+}
+
+/* The line that follows then, the aircraft's or on a big screen the
+   alternate's, has more room above its words. */
+.outlook:last-child {
+  padding-bottom: 9px;
 }
 
 .sky {
@@ -1398,9 +1407,10 @@ noscript p {
 }
 
 /* With a large text it stands below the button. */
-.outlook:has(.wraps) {
+.outlook:has(.sky.wraps) {
   flex-wrap: wrap;
-  row-gap: 5px;
+  row-gap: 8px;
+  padding-bottom: 4px;
 }
 
 .sky.wraps {
@@ -1841,15 +1851,19 @@ noscript p {
   }
 
   .outlook {
-    padding-block: 6px 5px;
+    padding-block: 9px;
+  }
+
+  .outlook:last-child {
+    padding-bottom: 7px;
   }
 
   .notes {
-    margin-top: 5px;
+    margin-top: 2px;
   }
 
   .nums {
-    margin-top: 8px;
+    margin-top: 6px;
   }
 }
 
@@ -3953,6 +3967,11 @@ noscript p {
     margin-bottom: 4px;
   }
 
+  /* Level with the forecast's words, which have the button around them. */
+  .head:has(.outlook:last-child):not(:has(.less)) .nums .s + .s {
+    margin-bottom: 10px;
+  }
+
   .nums .num:nth-child(1) > * {
     grid-column: 2;
   }
@@ -4701,8 +4720,13 @@ noscript p {
     display: none !important;
   }
 
-  .outlook {
+  .outlook,
+  .outlook:last-child {
     padding-block: 5px;
+  }
+
+  .facts .only {
+    margin-bottom: 0;
   }
 
   .hero,

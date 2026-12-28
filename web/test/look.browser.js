@@ -760,6 +760,96 @@ for (const [where, device, craft, now = BEFORE] of [
   );
 }
 
+/**
+ * How far the forecast's button is from the letters above and below it, px,
+ * or from the badge's edge, and where the drawing begins.
+ */
+const aroundForecast = (page) =>
+  page.evaluate(() => {
+    const pen = document.createElement("canvas").getContext("2d");
+    const pill = document.querySelector(".wind > span").getBoundingClientRect();
+    const edges = [];
+    const walker = document.createTreeWalker(
+      document.querySelector(".head"),
+      globalThis.NodeFilter.SHOW_TEXT,
+    );
+    while (walker.nextNode()) {
+      const { currentNode: node } = walker;
+      const element = node.parentElement;
+      if (
+        !node.data.trim() ||
+        element.closest(".outlook, .nums") ||
+        !element.checkVisibility()
+      ) {
+        continue;
+      }
+      // Capitals reach from the line of the letters up to their height.
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(element);
+      pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      const {
+        fontBoundingBoxAscent: up,
+        fontBoundingBoxDescent: down,
+        actualBoundingBoxAscent: high,
+      } = pen.measureText("H");
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const { top, height } of range.getClientRects()) {
+        const base = top + (height - up - down) / 2 + up;
+        edges.push([base - high, base]);
+      }
+    }
+    const badge = document.querySelector(".facts .only");
+    if (badge) {
+      const { top, bottom } = badge.getBoundingClientRect();
+      edges.push([top, bottom]);
+    }
+    const above = edges.filter(([top]) => top < pill.top);
+    const below = edges.filter(([top]) => top >= pill.top);
+    return {
+      above: pill.top - Math.max(...above.map(([, bottom]) => bottom)),
+      below: Math.min(...below.map(([top]) => top)) - pill.bottom,
+      hero:
+        document.querySelector(".hero").getBoundingClientRect().top +
+        window.scrollY,
+    };
+  });
+
+for (const [name, files] of [
+  // With the badge on a phone, and SimBrief's own figures and alternate below.
+  ["a SimBrief plan", async () => [await planFile(), DA40]],
+  ["a SkyDemon route", () => [ROUTES[0]]],
+]) {
+  browserTest(
+    `the forecast's button stands as clear of what is above as below, for ${name}`,
+    { ...PHONE, answer: windOf(undefined, { precipitation: 1 }) },
+    async ({ page, url }) => {
+      await dateIs(page.context(), new Date(BEFORE));
+      await page.goto(url);
+      await setAlways(page, false);
+      await open(page, ...(await files()));
+      await goTo(page, "plan");
+      await page.locator(".outlook").waitFor();
+      const heights = [];
+      for (const state of ["still", "counted"]) {
+        if (state === "counted") {
+          await tap(page, "wind");
+        }
+        await page.locator(`[data-wind="${state}"]`).waitFor();
+        for (const [i, width] of [320, 390, 820, 1024, 1440].entries()) {
+          await page.setViewportSize({ width, height: 844 });
+          await settled(page);
+          const { above, below, hero } = await aroundForecast(page);
+          const where = `${state} at ${width} px: ${above}, ${below}`;
+          assert.ok(Math.min(above, below) >= 8.5, where);
+          assert.ok(Math.abs(above - below) <= 1.5, where);
+          // Nor does the drawing move as it comes.
+          assert.equal((heights[i] ??= hero), hero, where);
+        }
+      }
+    },
+  );
+}
+
 browserTest(
   "on a phone the title of a SimBrief plan and its facts have a line each",
   PHONE,

@@ -9,6 +9,7 @@ import {
   costText,
   differenceText,
   factsOf,
+  hasCosts,
   isBlown,
   isTooHigh,
   moreCostText,
@@ -147,7 +148,7 @@ export function rowColumns(width, { size, small }, unit, scene, lists) {
  *   is the width of the second one with its gap
  */
 function costColumns(scene, all, widthOf, notesBeside) {
-  if (!scene.money) {
+  if (!hasCosts(scene.list)) {
     return { ...notesBeside(0), cost: null, costs: 0 };
   }
   const widest = (/** @type {number[]} */ ...widths) => Math.max(0, ...widths);
@@ -330,15 +331,12 @@ export function rowElements(frame, columns, scene, choice, unit, middle) {
  * @param {(x: number, words: string, of?: string) => SVGElement} figure
  */
 function costElements({ cost }, scene, choice, figure) {
+  const words = costText(scene, choice);
   const more = moreCostText(scene, choice);
   const hasRoom = cost && cost.difference > cost.figure;
-  return cost && !isBlown(choice)
+  return cost && words
     ? [
-        figure(
-          cost.figure,
-          costText(scene, choice),
-          choice.cost === null ? "fd-d" : undefined,
-        ),
+        figure(cost.figure, words),
         hasRoom && more && figure(cost.difference, more, "fd-d"),
       ]
     : [];

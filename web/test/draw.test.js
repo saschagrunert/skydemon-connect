@@ -740,7 +740,7 @@ test("costs are written alike, and beside the plan's as shown", () => {
   // A currency in letters says it once, and one without a rate nothing.
   assert.deepEqual(costs(EXTREMES.dear, "aircraft"), [
     "CHF 1,633",
-    "–",
+    "",
     "CHF 383 −1,250",
   ]);
   // Below a hundred all have their cents, and here no currency.
@@ -749,7 +749,9 @@ test("costs are written alike, and beside the plan's as shown", () => {
     "77.00 +12.08",
   ]);
   assert.deepEqual(costs(WINDY.costly, "altitude").slice(-2), ["", ""]);
-  // Without any rate there are none, not even dashes.
+  // Nothing is compared with a plan without one.
+  assert.deepEqual(costs(EXTREMES.unrated, "aircraft"), ["", "€113"]);
+  // Without any rate there are none.
   assert.deepEqual(costs(vfr, "aircraft"), ["", ""]);
 });
 
@@ -765,7 +767,10 @@ test("a screen reader hears what a choice costs", () => {
     spoken(FLIGHTS.costs, "altitude")[0],
     /, cost €123, the same cost as planned$/,
   );
-  assert.match(spoken(EXTREMES.dear, "aircraft")[1], /, no cost known, /);
+  // One without a rate says nothing of it.
+  const [, unrated] = spoken(EXTREMES.dear, "aircraft");
+  assert.doesNotMatch(unrated, /cost/);
+  assert.match(spoken(EXTREMES.unrated, "aircraft")[1], /, cost €113, /);
 });
 
 test("a screen reader hears the wind of a choice", () => {

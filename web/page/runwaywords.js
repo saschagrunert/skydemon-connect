@@ -48,20 +48,20 @@ export const runwayName = ({ name }) =>
 export const leftWords = ({ leftM }) => (leftM < 0 ? "too short" : "left");
 
 /**
- * What falls at an airfield by the forecast, and what is counted as long as
- * the pilot hasn't said what that makes of the runway.
+ * What falls at an airfield by the forecast, and what the figures are for
+ * as long as the pilot hasn't set the runway's condition.
  *
  * @param {Pick<PlanField, "hint" | "sums">} field
  * @param {FieldPick["state"]} state
  */
 export const hintWords = ({ hint, sums }, state) =>
   hint && !state && sums.ends[0]?.needM
-    ? `${hint.replace(/\.$/, "")}, a dry runway is counted.`
+    ? `${hint.replace(/\.$/, "")}, but the figures are for a dry runway.`
     : hint;
 
 /**
- * What EndSums.about says of a runway, with what the pilot said is on it to
- * be seen.
+ * What EndSums.about says of a runway, with the condition the pilot set to be
+ * seen.
  *
  * @param {Pick<EndSums, "about" | "own">} end
  * @param {FieldPick["state"]} [state]

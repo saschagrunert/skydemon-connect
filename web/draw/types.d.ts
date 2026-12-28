@@ -271,6 +271,7 @@ export interface KeyForm {
   costUnit: boolean;
   /** Whether there is room for how that compares, beside it. */
   costMore: boolean;
+  /** Without the line of the costs, see placeKeys. */
   height: number;
 }
 
