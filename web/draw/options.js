@@ -25,9 +25,8 @@ export const isTopDown = ({ form }, { question }) =>
   form === "rows" && (question === "altitude" || question === "power");
 
 /**
- * The choices in the order they stand in, with the place of each: "Steps",
- * which is no altitude, above all others. None without the aircraft where
- * there is nothing to choose from.
+ * The choices in the order they stand in, with the place of each. None
+ * without the aircraft where there is nothing to choose from.
  *
  * @param {Frame} frame
  * @param {Scene} scene
@@ -36,11 +35,7 @@ export const isTopDown = ({ form }, { question }) =>
 export function optionBoxes(frame, scene) {
   let list = frame.rows || frame.keys || frame.blank ? scene.list : [];
   if (isTopDown(frame, scene)) {
-    const reversed = [...list].reverse();
-    list = [
-      ...reversed.filter((choice) => choice.plain),
-      ...reversed.filter((choice) => !choice.plain),
-    ];
+    list = [...list].reverse();
   }
   return list.map((choice, i) => ({ choice, box: boxAt(frame, i) }));
 }

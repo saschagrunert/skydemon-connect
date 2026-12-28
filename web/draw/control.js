@@ -47,7 +47,9 @@ export function controlElements(picks, asked, adds) {
   const [first, second] = ADD;
   const add = html(
     "div",
-    { class: "fd-add" },
+    // In two lines until fitAdd, so that the questions are measured beside
+    // what a phone shows.
+    { class: "fd-add fd-two" },
     html(
       "div",
       { "aria-hidden": "true" },

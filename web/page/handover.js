@@ -593,8 +593,11 @@ function aboutFlight(app, flight, plan, to = null) {
     : "";
   const steps = to?.steps ? `only ${to.level}` : "";
   const isPlain = new Set(plan.flown.levels).size < 2;
+  // What SimBrief gets, before what was picked: it may get one altitude of
+  // steps that were moved.
   const level =
-    isPlain || plan.changed.includes("altitude") ? plan.flown.name : steps;
+    steps ||
+    (isPlain || plan.changed.includes("altitude") ? plan.flown.name : "");
   const craft = cut(craftName(app, flight, plan));
   // Of what is too long for the button the end is cut: never the altitude
   // that is the only one.

@@ -220,12 +220,13 @@ export class Places {
       if (best && candidate.cost >= best.cost) {
         break;
       }
-      const { x, y, words, anchor } = candidate;
+      const { x, y, words, anchor, leader } = candidate;
       const box = this.boxOf(x, y, words, size, bold, anchor);
       if (
         box.top <= frame.sky ||
         box.bottom >= frame.axis - 4 ||
         !this.isFree(box) ||
+        (leader && this.said.some((other) => crosses(leader, other))) ||
         // Closer to the next word the two would read as one.
         this.said.some((other) => meets(widened(box, 14, 0), other))
       ) {

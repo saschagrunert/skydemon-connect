@@ -1,7 +1,6 @@
 package webplan
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 
@@ -73,10 +72,10 @@ func levelUnit(atFlightLevel bool) LevelUnit {
 // unitOf is what the altitude of point is shown in.
 func unitOf(point *flightplan.Point) LevelUnit { return levelUnit(point.FlightLevel) }
 
-// pickedUnit is what an altitude picked for f is shown and handed over in: a
-// flight level only where f is planned at one and there are any so low.
-func pickedUnit(f *flight, ft int) LevelUnit {
-	return levelUnit(f.Head.Unit == LevelFlightLevel && ft >= firstFlightLevelFt &&
+// pickedUnit is what an altitude picked is shown and handed over in, by what
+// the one planned is: a flight level only for one, where there are any so low.
+func pickedUnit(was LevelUnit, ft int) LevelUnit {
+	return levelUnit(was == LevelFlightLevel && ft >= firstFlightLevelFt &&
 		ft%feetPerFlightLevel == 0)
 }
 
@@ -88,15 +87,8 @@ func hasLevel(r *planned) bool {
 	)
 }
 
-// even reports whether levels are one altitude, and evenAt whether r, of f,
-// has the altitude on all its legs.
+// even reports whether levels are one altitude.
 func even(levels []int) bool { return slices.Min(levels) == slices.Max(levels) }
-
-func evenAt(f *flight, r *planned, ft int) bool {
-	levels, _ := legLevels(f, r)
-
-	return even(levels) && levels[0] == ft
-}
 
 // lowest is the lowest altitude compared for f: clearFt above the higher of
 // its fields, as far as their elevations are known, and of the sea.
@@ -120,26 +112,61 @@ func (a *Airfield) elevation() int {
 	return min(max(*a.ElevationFt, lowestFt), flightplan.MaxLevelFt)
 }
 
-// plainLevels are the altitudes compared for f in the aircraft c, nil for
-// one not known: the one planned and those around it, but none below
-// lowest nor above the aircraft's ceiling. They are the same for all of f's
-// routes, so that one picked stays so with another route. Those of a plan
-// of several altitudes are around the one in the middle of its way.
-func plainLevels(f *flight, c *craft) []int {
+// comparedLevels are the altitudes compared for r of f in the aircraft c, nil
+// for one not known: the one f is planned at and those around it, each with
+// all of r's legs none below lowest nor above the aircraft's ceiling. They
+// have the same places for all of f's routes, so that one picked stays so with
+// another route: a route of one altitude is flown at it, one of several is
+// moved by as much, see climb. What is only higher than planned isn't too
+// low, as steps under an airspace may be.
+func comparedLevels(f *flight, r *planned, c *craft) []int {
 	step, high := f.levelStep(), flightplan.MaxLevelFt
 	if c != nil && c.Plane.Flown.CeilingFt > 0 {
 		high = c.Plane.Flown.CeilingFt
 	}
 
+	levels, _ := legLevels(f, r)
+	low := min(lowest(f), slices.Min(levels))
+
+	if even(levels) {
+		low = lowest(f)
+	}
+
 	out := make([]int, 0, levelsBelow+1+levelsAbove)
 
 	for n := -levelsBelow; n <= levelsAbove; n++ {
-		if ft := f.MiddleFt + n*step; ft >= lowest(f) && ft <= high {
+		ft := f.PlannedFt + n*step
+		by := ft - f.placeOf(r)
+
+		if slices.Min(levels)+by >= low && slices.Max(levels)+by <= high {
 			out = append(out, ft)
 		}
 	}
 
 	return out
+}
+
+// placeOf is where r, as planned, is among the altitudes compared for f: at
+// its altitude, or, for one of several, at the one f is planned at.
+func (f *flight) placeOf(r *planned) int {
+	if levels, _ := legLevels(f, r); even(levels) {
+		return levels[0]
+	}
+
+	return f.PlannedFt
+}
+
+// plannedAt is the altitude f is planned at by its first route, see
+// planned.level.
+func (f *flight) plannedAt(first *planned) int {
+	levels, _ := legLevels(f, first)
+	if even(levels) {
+		return levels[0]
+	}
+
+	ft, _ := first.level()
+
+	return ft
 }
 
 // levelStep is how far apart the altitudes compared for f are, in ft.
@@ -149,36 +176,6 @@ func (f *flight) levelStep() int {
 	}
 
 	return levelStepFt
-}
-
-// middleLevel is the altitude in the middle of r: half of the way is flown
-// at it or lower.
-func middleLevel(f *flight, r *planned) int {
-	type part struct {
-		ft int
-		nm float64
-	}
-
-	levels, _ := legLevels(f, r)
-	along, _ := r.lengths()
-	parts := make([]part, len(levels))
-
-	for i, ft := range levels {
-		parts[i] = part{ft: ft, nm: along[i+1] - along[i]}
-	}
-
-	slices.SortStableFunc(parts, func(a, b part) int { return cmp.Compare(a.ft, b.ft) })
-
-	at := 0.0
-
-	for _, one := range parts {
-		at += one.nm
-		if at >= along[len(along)-1]/2 {
-			return one.ft
-		}
-	}
-
-	return parts[len(parts)-1].ft
 }
 
 // levelText is an altitude as it is shown, e.g. "6,500 ft" or "FL90": see

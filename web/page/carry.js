@@ -6,7 +6,7 @@
  * pilot has done nothing with.
  */
 
-/** @import { Aircraft, Flight, Listing, PartialPicks } from "../planner.d.ts" */
+/** @import { Aircraft, Flight, Listing, PartialPicks, Plan } from "../planner.d.ts" */
 /** @import { App, FilesOpened, FlightState } from "./types.d.ts" */
 
 import { aircraftOf, flownKey, picksOf, routeOf } from "./picks.js";
@@ -63,16 +63,17 @@ export function carryOver({ state, planner }, now, versions) {
         const craft = aircraftOf(before, picks.aircraft);
         lost = craft?.registration || craft?.name || "";
       }
-      const plan = planner.ask("plan", {
-        flight: to.id,
-        picks: /** @type {PartialPicks} */ (
-          Object.fromEntries(Object.entries(wanted).filter(([, id]) => id))
-        ),
-        fields: null,
-        goingOnKg: null,
-        air: null,
-        now: Date.now(),
-      });
+      let plan = planOf(planner, to.id, wanted);
+      // How far the steps of another route than the first are moved counts
+      // from the first one's altitude: with another first, or in a newer file
+      // that may have them moved, the same pick would move them otherwise.
+      if (
+        picks.route &&
+        (to.id !== flight.id || wanted.route !== picks.route) &&
+        isInSteps(plan)
+      ) {
+        plan = planOf(planner, to.id, { ...wanted, altitude: undefined });
+      }
       // What was handed over was of the route and the aircraft as they were.
       const isSame =
         to.id === flight.id &&
@@ -104,6 +105,32 @@ export function carryOver({ state, planner }, now, versions) {
   }
   return lost;
 }
+
+/**
+ * Whether a flight has several altitudes.
+ *
+ * @param {Plan} plan
+ */
+export const isInSteps = ({ flown }) => new Set(flown.levels).size > 1;
+
+/**
+ * A flight as picked, but for what isn't known any more.
+ *
+ * @param {NonNullable<App["planner"]>} planner
+ * @param {string} flight Flight.id
+ * @param {{ [question in keyof PartialPicks]: string | undefined }} picks
+ */
+export const planOf = (planner, flight, picks) =>
+  planner.ask("plan", {
+    flight,
+    picks: /** @type {PartialPicks} */ (
+      Object.fromEntries(Object.entries(picks).filter(([, one]) => one))
+    ),
+    fields: null,
+    goingOnKg: null,
+    air: null,
+    now: Date.now(),
+  });
 
 /**
  * Whether the Go part doesn't know something any more that was open before,

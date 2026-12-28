@@ -202,7 +202,7 @@ func testPicks(f *flight) []Picks {
 	var out []Picks
 
 	for _, c := range f.Crafts {
-		levels := plainLevels(f, c)
+		levels := comparedLevels(f, f.Routes[0], c)
 
 		for _, ft := range levels {
 			out = append(out, Picks{Altitude: strconv.Itoa(ft), Power: "", Route: "", Aircraft: ""})
@@ -225,7 +225,7 @@ func testPicks(f *flight) []Picks {
 func testLevel(tb testing.TB, f *flight) int {
 	tb.Helper()
 
-	for _, ft := range plainLevels(f, f.Routes[0].Craft) {
+	for _, ft := range comparedLevels(f, f.Routes[0], f.Routes[0].Craft) {
 		want := Picks{Altitude: strconv.Itoa(ft), Power: "", Route: "", Aircraft: ""}
 		if len(f.pick(want).Changed) > 0 {
 			return ft
@@ -264,15 +264,14 @@ func testAsPicked(t *testing.T, picked *pick, got SkyDemonFile, out []byte) {
 			t.Errorf("%v: point %d is %+v, was %+v", picked.Changed, i, p, was)
 		}
 
-		if i > 0 && picked.LevelFt != 0 && p.LevelFt != picked.LevelFt ||
-			picked.LevelFt == 0 && p.LevelFt != was.LevelFt {
-			t.Errorf(
-				"%v: point %d is at %d, picked %d",
-				picked.Changed,
-				i,
-				p.LevelFt,
-				picked.LevelFt,
-			)
+		want, unit := was.LevelFt, unitOf(was)
+		if i > 0 && want > 0 {
+			want, unit = picked.moved(want, unit)
+		}
+
+		if p.LevelFt != want || unitOf(&p) != unit {
+			t.Errorf("%v: point %d is at %s, want %s", picked.Changed, i,
+				levelText(p.LevelFt, unitOf(&p)), levelText(want, unit))
 		}
 	}
 
@@ -404,7 +403,7 @@ func TestSkyDemonOneOfSeveral(t *testing.T) {
 	}
 
 	for i, r := range f.Routes {
-		level := testLevel(t, p.flights[i])
+		level, own := testLevel(t, p.flights[i]), p.flights[i].placeOf(r)
 
 		got, out, err := p.skydemon(FlightArg{
 			Flight: f.Head.Flights[i],
@@ -420,8 +419,12 @@ func TestSkyDemonOneOfSeveral(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		want := "Kamenz - Rothenburg, route " + strconv.Itoa(i+1) + ", " +
-			levelText(level, pickedUnit(p.flights[i], level)) + ".flightplan"
+		name := levelText(level, pickedUnit(p.flights[i].Head.Unit, level))
+		if levels, _ := legLevels(p.flights[i], r); !even(levels) {
+			name = feetText(own-level) + " lower"
+		}
+
+		want := "Kamenz - Rothenburg, route " + strconv.Itoa(i+1) + ", " + name + ".flightplan"
 
 		if got.Name != want || got.Same || got.SimulatorOnly {
 			t.Errorf("%+v, want %s", got, want)

@@ -17,6 +17,7 @@ import {
   answered,
   answers,
   awake,
+  changed,
   goTo,
   headline,
   open,
@@ -109,8 +110,10 @@ windTest(
       /^Forecast \d+ kt tailwind, takeoff at 15 °C, QNH 1018$/,
     );
 
-    // The way back makes a trip of it, which gets one for both.
-    await open(page, BACK);
+    // The way back makes a trip of it, which gets one for both: it is higher
+    // than the first one is for, with the steps of the north moved up.
+    const higher = (text) => text.replace('Level="5500"', 'Level="7500"');
+    await open(page, await changed(BACK, higher));
     await page.locator(".leg").nth(1).waitFor();
     await until(page, "counted");
     assert.equal(sky.asked.length, 2);

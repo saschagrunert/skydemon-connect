@@ -3714,6 +3714,11 @@ noscript p {
 /* With less between the answers the way back to the plan stands beside the
    aircraft on a narrow tablet. */
 @media (min-width: 45em) and (max-width: 50em) {
+  /* So the second button has room for the names of three picks. */
+  .bar .btn {
+    padding-inline: 10px;
+  }
+
   .head {
     column-gap: 16px;
   }

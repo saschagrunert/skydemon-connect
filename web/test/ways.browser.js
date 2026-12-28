@@ -66,10 +66,11 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
         assert.ok(!seen.includes(now), `${question}: ${now}`);
         seen.push(now);
       }
-      // All four go to SimBrief.
+      // All four go to SimBrief. The north's steps are moved as much as the
+      // other route is by 6,500 ft, from 5,500 ft at most to 7,500 ft.
       const to = await act(page, "to-simbrief").getAttribute("href");
       const { searchParams: sent } = new URL(to);
-      assert.equal(sent.get("fl"), "6500");
+      assert.equal(sent.get("fl"), "7500");
       assert.match(sent.get("route"), /504255N0072806E/);
       assert.equal(sent.get("reg"), "D-EYYY");
       await tap(page, "undo");

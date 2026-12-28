@@ -14,7 +14,7 @@ import (
 // A plan of SimBrief's that climbs on the way is planned so, by its answer
 // and by the file saved of it: each leg at its level, begun at the point the
 // plan has it at, and told of, unless another altitude is picked. The link
-// back gives SimBrief the same changes.
+// back gives SimBrief the same changes, also moved.
 func TestSimBriefSteps(t *testing.T) {
 	t.Parallel()
 
@@ -89,12 +89,7 @@ func TestSimBriefSteps(t *testing.T) {
 			t.Errorf("%s: %+v", name, link)
 		}
 
-		level := planOf(t, p, 0, Picks{Altitude: "7000"})
-		if textOf(level.Notes, "Altitudes: ") != "" {
-			t.Errorf("%s: at FL70, notes %+v", name, level.Notes)
-		}
-
-		testLevelAll(t, p, name)
+		testStepsMoved(t, p, name)
 	}
 
 	// Both procedures, and the way that SimBrief plans with them.
@@ -129,18 +124,43 @@ func TestSimBriefSteps(t *testing.T) {
 	}
 }
 
-// testLevelAll hands over p's flight at FL70 all the way: no leg changes any
-// more.
-func testLevelAll(t *testing.T, p *Planner, name string) {
+// testStepsMoved picks p's flight, from FL60 to FL80, 2,000 ft higher and 4,000
+// ft lower: its file has all its changes, and so does the link, as long as
+// they are flight levels.
+func testStepsMoved(t *testing.T, p *Planner, name string) {
 	t.Helper()
 
-	_, file, err := p.skydemon(FlightArg{
-		Flight: p.flights[0].Head.ID, Picks: Picks{Altitude: "7000"}, Now: testNow,
-	})
-	if err != nil || !strings.Contains(string(file), ` Level="FL70" Rules=`) ||
-		strings.Contains(string(file), `LevelChange="F"`) ||
-		strings.Contains(string(file), `Level="FL80"`) {
-		t.Errorf("%s: at FL70, %v\n%s", name, err, file)
+	for _, tc := range []struct {
+		altitude     string
+		levels       []string
+		level, first string
+		steps        bool
+	}{
+		{"8000", []string{"FL80", "FL90", "FL100"}, "FL80", "fl=8000&", false},
+		{"2000", []string{"2000", "3000", "4000"}, "2,000 ft", "fl=2000&", true},
+	} {
+		picks, id := Picks{Altitude: tc.altitude}, p.flights[0].Head.ID
+		if notes := planOf(t, p, 0, picks).Notes; textOf(notes, "Altitudes: ") != "" {
+			t.Errorf("%s at %s: notes %+v", name, tc.level, notes)
+		}
+
+		_, data, err := p.skydemon(FlightArg{Flight: id, Picks: picks, Now: testNow})
+		if file := string(data); err != nil ||
+			!strings.Contains(file, ` Level="`+tc.levels[0]+`" Rules=`) ||
+			strings.Count(file, `Level="`+tc.levels[1]+`" LevelChange="F"`) != 1 ||
+			strings.Count(file, `Level="`+tc.levels[2]+`" LevelChange="F"`) != 1 {
+			t.Errorf("%s at %s: %v\n%s", name, tc.level, err, file)
+		}
+
+		link, err := p.simbriefLink(SimBriefLinkArg{
+			Flight: id, Picks: picks, Now: exampleNow().UnixMilli(),
+		})
+		if err != nil || link.Level != tc.level || link.Steps != tc.steps ||
+			!strings.Contains(link.URL, tc.first) ||
+			strings.Contains(link.URL, "%2FF090+") == tc.steps ||
+			strings.Contains(link.URL, "%2FF100+") == tc.steps {
+			t.Errorf("%s at %s: %+v, %v", name, tc.level, link, err)
+		}
 	}
 }
 

@@ -259,6 +259,58 @@ browserTest(
 );
 
 browserTest(
+  "steps moved together are moved once, whatever takes the place of a file",
+  PC,
+  async ({ page, url }) => {
+    /** What is picked of the altitudes, and that the legs have these. */
+    const flown = async (name, ...levels) => {
+      await row(page, name)
+        .and(page.locator('[aria-checked="true"]'))
+        .waitFor();
+      const shown = await page.locator(".legs td.alt").allInnerTexts();
+      assert.deepEqual(shown.join(" ").match(/\d,\d{3}/g), levels);
+    };
+    const asPlanned = ["1,500", "2,500", "3,500"];
+    const higher = ["2,500", "3,500", "4,500"];
+    await fly(page, url, THERE, RHINE);
+    await ask(page, "Route");
+    await pick(page, "Rhine");
+    await ask(page, "Altitude");
+    await flown("Steps", ...asPlanned);
+    await pick(page, "1,000 ft higher");
+    await flown("1,000 ft higher", ...higher);
+    await page.reload();
+    await flown("1,000 ft higher", ...higher);
+
+    // Planned that high in SkyDemon now, they aren't moved once more.
+    const raised = await changed(RHINE, (text) =>
+      text.replace(
+        /Level="(\d)500"/g,
+        (_, thousands) => `Level="${Number(thousands) + 1}500"`,
+      ),
+    );
+    await open(page, raised);
+    await notice(page).getByText("is the new one now.").waitFor();
+    await flown("Steps", ...higher);
+
+    // Nor in another way as the first route, from whose altitude the pick
+    // counts, has another one.
+    await pick(page, "1,000 ft higher");
+    await flown("1,000 ft higher", "3,500", "4,500", "5,500");
+    const lower = await changed(THERE, (text) =>
+      text.replace('Level="4500"', 'Level="3500"'),
+    );
+    await open(page, lower);
+    await notice(page)
+      .getByText(THERE + " is the new one now.")
+      .waitFor();
+    await ask(page, "Altitude");
+    await flown("Steps", ...higher);
+    assert.match(await textOf(facts(page)), /route Rhine/);
+  },
+);
+
+browserTest(
   "an aircraft picked stays so as its file is opened with other values",
   PC,
   async ({ page, url }) => {

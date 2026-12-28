@@ -27,8 +27,10 @@ import {
   spokenChoice,
   warningsOf,
 } from "../draw/scene.js";
+import { optionBoxes } from "../draw/options.js";
 import { sentenceOf } from "../draw/sentence.js";
 import { between, shapeOf } from "../draw/shape.js";
+import { hasLine } from "../draw/sky.js";
 import {
   aboutFeet,
   altitudeText,
@@ -38,9 +40,10 @@ import {
   number,
   plain,
   pointText,
+  shiftWords,
   shortClock,
 } from "../draw/words.js";
-import { EXTREMES, FLIGHTS, WINDY, flightOf } from "./flights.js";
+import { AIRCRAFT, EXTREMES, FLIGHTS, WINDY, flightOf } from "./flights.js";
 
 const ALL = { ...FLIGHTS, ...EXTREMES, ...WINDY };
 const { vfr } = FLIGHTS;
@@ -159,7 +162,7 @@ test("the altitudes a flight stays at", () => {
 });
 
 test("the sentence says what follows from the figures", () => {
-  const { steps, long, short, two, many, missing } = FLIGHTS;
+  const { steps, moved, beside, long, short, two, many, missing } = FLIGHTS;
   const cases = [
     [vfr, "altitude", {}, "2,500 to 7,500 ft: 12.2 to 14.8 L, 41 to 43 min"],
     [
@@ -177,12 +180,41 @@ test("the sentence says what follows from the figures", () => {
     [
       vfr,
       "aircraft",
-      { aircraft: "D-EYYY", route: "via KOBLN", altitude: "3500" },
-      "D-EYYY via KOBLN at 3,500 ft: " +
-        "12 NM, 11.1 L and 8 min more than planned",
+      { aircraft: "D-EYYY", altitude: "3500" },
+      "D-EYYY at 3,500 ft: 7.9 L and 1 min more than planned",
+    ],
+    [
+      vfr,
+      "aircraft",
+      { aircraft: "D-EYYY", route: "via KOBLN", altitude: "5500" },
+      "D-EYYY via KOBLN, 1,000 ft higher: " +
+        "12 NM, 11.4 L and 8 min more than planned",
     ],
     [vfr, "aircraft", {}, "D-EXXX: 8.1 L and 1 min less than D-EYYY"],
-    [steps, "altitude", {}, "2,500 to 7,500 ft: 22.8 to 25.0 L, 1 h 19 min"],
+    [
+      steps,
+      "altitude",
+      {},
+      "Planned to +3,000 ft: 24.2 to 25.7 L, 1 h 19 to 1 h 20 min",
+    ],
+    [
+      moved,
+      "altitude",
+      { altitude: "6500" },
+      "+1,000 ft: 0.5 L and 1 min more than planned",
+    ],
+    [
+      beside,
+      "altitude",
+      { route: "via KOBLN", altitude: "5500" },
+      "+1,000 ft, via KOBLN: 12 NM, 2.8 L and 8 min more than planned",
+    ],
+    [
+      moved,
+      "power",
+      { altitude: "3500", power: "75 %" },
+      "75 %, 2,000 ft lower: 0.2 L more, 3 min less than planned",
+    ],
     [two, "route", {}, "via SGB: 12 NM and 1.4 L less than via KOBLN"],
     [many, "aircraft", {}, "3 aircraft: 13.1 to 22.0 L, 41 to 42 min"],
     [long, "altitude", {}, "Little difference: 1.0 L and 4 min at most"],
@@ -260,6 +292,12 @@ test("in the wind the sentence says what is quickest and burns least", () => {
     [gale, "altitude", { altitude: "6500" }, "6,500 ft: too strong a wind"],
     [storm, "altitude", {}, "4,500 ft: too strong a wind"],
     [storm, "power", {}, "65 %: too strong a wind"],
+    [
+      gale,
+      "altitude",
+      { route: "via KOBLN", altitude: "6500" },
+      "+2,000 ft: too strong a wind",
+    ],
   ];
   for (const [flight, question, picks, words] of cases) {
     assert.equal(sentence(flight, question, picks), words);
@@ -413,11 +451,87 @@ test("an altitude the flight doesn't get to is told with its reason", () => {
     sentence(hop, "altitude"),
     /^9,500 ft: too high for such a short leg, about [\d,]+ ft at most$/,
   );
-  // One with a reason of its own isn't told by another's.
+  // One picked, by the altitude of its leg.
+  assert.match(
+    sentence(hop, "altitude", { altitude: "10500" }),
+    /^10,500 ft: too high for such a short leg, about [\d,]+ ft at most$/,
+  );
+  // One with a reason of its own isn't told by another's: 12,500 ft is too
+  // high for all of the way, too.
   const { list } = sceneOf(hop, "altitude", {});
   assert.deepEqual(
-    list.map(({ limit }) => limit),
-    list.map(({ name }) => (name === "Steps" ? "leg" : null)),
+    list.map(({ name, limit }) => [name, limit]),
+    [
+      ["−1,000 ft", null],
+      ["Steps", "leg"],
+      ["+1,000 ft", "leg"],
+      ["+2,000 ft", "leg"],
+      ["+3,000 ft", "distance"],
+    ],
+  );
+});
+
+test("steps that are moved have words of their own", () => {
+  assert.equal(shiftWords("+1,000 ft"), "1,000 ft higher");
+  assert.equal(shiftWords("\u22122,000 ft"), "2,000 ft lower");
+  assert.equal(shiftWords("Steps"), null);
+  assert.equal(shiftWords("FL90"), null);
+
+  const spoken = (flight, question) => {
+    const scene = sceneOf(flight, question, {});
+    return scene.list.map((one) => spokenChoice(scene, one, "L"));
+  };
+  const all = spoken(FLIGHTS.moved, "altitude");
+  assert.match(all[0], /^2,000 ft lower, 1,500 to 3,500 ft, 48 min, /);
+  assert.match(all[2], /^Steps, planned, 3,500 to 5,500 ft, 48 min, /);
+  assert.match(all[3], /^1,000 ft higher, 4,500 to 6,500 ft, 49 min, /);
+  // Another question's names may begin or be joined so.
+  const own = AIRCRAFT["D-EXXX"];
+  const cruise = { ...own.cruise, "+1": own.cruise["75 %"] };
+  const signed = flightOf({
+    hangar: { "D-EXXX": { ...own, cruise } },
+    routes: { direct: ["EDKB:A:0 EDFE:A:74", 4500] },
+  });
+  const scene = sceneOf(signed, "power", { power: "+1" });
+  const one = { ...scene.pick, sub: ["115 kt\u201316.7 L/h"] };
+  assert.match(spokenChoice(scene, one, "L"), /^\+1, .*115 kt\u201316\.7 L\/h/);
+});
+
+test("only the plan of a route in steps has a line beside the pick's", () => {
+  const lines = (flight, question, picks = {}) => {
+    const scene = sceneOf(flight, question, picks);
+    return scene.list
+      .filter((one) => hasLine(scene, one))
+      .map(({ name }) => name);
+  };
+  const { moved, beside } = FLIGHTS;
+  assert.deepEqual(lines(moved, "altitude"), ["Steps"]);
+  // Beside another route that is the plan none of its own is.
+  assert.deepEqual(lines(beside, "altitude", { route: "via KOBLN" }), []);
+  assert.equal(lines(beside, "altitude").length, 6);
+  assert.equal(lines(moved, "power").length, 3);
+  assert.equal(lines(moved, "route").length, 2);
+});
+
+test("steps stand at their place among the altitudes", () => {
+  const { list } = sceneOf(FLIGHTS.moved, "altitude", {});
+  assert.deepEqual(
+    list.map(({ short, sub }) => [short, ...sub].join(" ")),
+    [
+      "\u22122,000 1,500\u20133,500 ft 1,500\u20133,500",
+      "\u22121,000 2,500\u20134,500 ft 2,500\u20134,500",
+      "Steps 3,500\u20135,500 ft 3,500\u20135,500",
+      "+1,000 4,500\u20136,500 ft 4,500\u20136,500",
+      "+2,000 5,500\u20137,500 ft 5,500\u20137,500",
+      "+3,000 6,500\u20138,500 ft 6,500\u20138,500",
+    ],
+  );
+  // More is on top, as in the sky.
+  const frame = { form: "rows", rows: { pitch: 40 }, options: 0, width: 720 };
+  const scene = sceneOf(FLIGHTS.moved, "altitude", {});
+  assert.deepEqual(
+    optionBoxes(frame, scene).map(({ choice }) => choice),
+    [...list].reverse(),
   );
 });
 

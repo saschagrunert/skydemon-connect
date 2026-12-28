@@ -103,7 +103,16 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
   if (frame.form === "rows") {
     placeRows(frame, flight, scene, lists, touch);
   } else if (frame.form === "keys") {
-    placeKeys(frame, flight, scene, picks, lists, adds);
+    // While altitudes are asked for no pick changes the route: only its own
+    // count, the first, as another's may need more lines of keys.
+    const own = lists.find(({ question }) => question === "altitude");
+    const all = lists.filter(
+      (asked) =>
+        asked === own ||
+        asked.question !== "altitude" ||
+        scene.question !== "altitude",
+    );
+    placeKeys(frame, flight, scene, picks, all, adds);
   } else {
     placeBlank(frame, flight, scene);
   }

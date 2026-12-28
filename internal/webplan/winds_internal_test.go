@@ -157,17 +157,17 @@ const exampleURL = "https://api.open-meteo.com/v1/forecast?" +
 	"wind_speed_1000hPa,wind_speed_975hPa,wind_speed_950hPa,wind_speed_925hPa," +
 	"wind_speed_900hPa,wind_speed_875hPa,wind_speed_850hPa,wind_speed_825hPa," +
 	"wind_speed_800hPa,wind_speed_775hPa,wind_speed_750hPa,wind_speed_725hPa," +
-	"wind_speed_700hPa," +
+	"wind_speed_700hPa,wind_speed_675hPa," +
 	"wind_direction_1000hPa,wind_direction_975hPa,wind_direction_950hPa," +
 	"wind_direction_925hPa,wind_direction_900hPa,wind_direction_875hPa," +
 	"wind_direction_850hPa,wind_direction_825hPa,wind_direction_800hPa," +
 	"wind_direction_775hPa,wind_direction_750hPa,wind_direction_725hPa," +
-	"wind_direction_700hPa," +
+	"wind_direction_700hPa,wind_direction_675hPa," +
 	"geopotential_height_1000hPa,geopotential_height_975hPa,geopotential_height_950hPa," +
 	"geopotential_height_925hPa,geopotential_height_900hPa,geopotential_height_875hPa," +
 	"geopotential_height_850hPa,geopotential_height_825hPa,geopotential_height_800hPa," +
 	"geopotential_height_775hPa,geopotential_height_750hPa,geopotential_height_725hPa," +
-	"geopotential_height_700hPa" +
+	"geopotential_height_700hPa,geopotential_height_675hPa" +
 	"&wind_speed_unit=kn&timeformat=unixtime" +
 	"&start_hour=2026-06-20T10:00&end_hour=2026-06-21T10:00"
 
@@ -200,14 +200,12 @@ func TestWindsRequest(t *testing.T) {
 		t.Errorf("read again: %v", err)
 	}
 
-	// The way back is over the same places, 1,000 ft higher, until 18 h after
-	// 16:30Z and as long as it may take.
+	// The way back is over the same places, up to 8,500 ft as the steps of the
+	// way there, until 18 h after 16:30Z and as long as it may take.
 	exampleOpen(t, p, exampleBack)
 
-	both := strings.NewReplacer("wind_speed_700hPa", "wind_speed_700hPa,wind_speed_675hPa",
-		"wind_direction_700hPa", "wind_direction_700hPa,wind_direction_675hPa",
-		"geopotential_height_700hPa", "geopotential_height_700hPa,geopotential_height_675hPa",
-		"end_hour=2026-06-21T10:00", "end_hour=2026-06-21T12:00").Replace(exampleURL)
+	both := strings.Replace(exampleURL,
+		"end_hour=2026-06-21T10:00", "end_hour=2026-06-21T12:00", 1)
 
 	for n := range 2 {
 		got = askedFor(t, p, n, nil, exampleAt(10, 42))
@@ -319,7 +317,7 @@ func TestWindsRequestRead(t *testing.T) {
 		"no number":            {"latitude=50,", "latitude=NaN,"},
 		"between corners":      {"latitude=50,", "latitude=50.2,"},
 		"a level less":         {"wind_speed_700hPa,", ""},
-		"a level far too high": {"height_700hPa", "height_-9000000000000000000hPa"},
+		"a level far too high": {"height_675hPa", "height_-9000000000000000000hPa"},
 		"no air at the ground": {
 			"temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation,", "",
 		},
@@ -628,11 +626,11 @@ func TestWindsCover(t *testing.T) {
 	covers("after it", f, latest.Add(2*time.Millisecond), false)
 
 	higher := *f
-	higher.MiddleFt += 1000
+	higher.PlannedFt += 1000
 	covers("1,000 ft higher", &higher, exampleAt(14, 0), false)
 
 	lower := *f
-	lower.MiddleFt -= 1000
+	lower.PlannedFt -= 1000
 	covers("1,000 ft lower", &lower, exampleAt(14, 0), true)
 
 	// By the north it goes over other places.
@@ -683,9 +681,9 @@ func TestWindsCover(t *testing.T) {
 		t.Errorf("the way back at first: %+v, then %+v", asked, got)
 	}
 
-	// Up to the altitude of a single leg, far above that of the others.
+	// Up to 3,000 ft above a single leg, far above the others.
 	f = flightOfLegs(t, [2]int{}, plainPerf(), leg{40, 3000, true}, leg{10, 12500, true})
-	if a := f.area(); a.HighestFt != 12500 || a.pressure() != 550 {
+	if a := f.area(); a.HighestFt != 15500 || a.pressure() != 500 {
 		t.Errorf("up to %d ft, %d hPa", a.HighestFt, a.pressure())
 	}
 }
@@ -972,7 +970,7 @@ func TestWindsBounds(t *testing.T) {
 		{windDirection + "850hPa", 0, -0.1},
 		{windDirection + "850hPa", 360, 360.1},
 		{levelHeight + "1000hPa", -2000, -2000.1},
-		{levelHeight + "700hPa", 40000, 40000.1},
+		{levelHeight + "675hPa", 40000, 40000.1},
 	} {
 		for value, want := range map[float64]int{
 			tc.last: len(r.Levels), tc.wrong: len(r.Levels) - 1,

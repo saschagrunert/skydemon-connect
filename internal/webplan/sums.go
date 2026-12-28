@@ -183,9 +183,7 @@ func lasting(left, fuel, burn float64) int {
 // also of what is left: the planned one, as in the EFB app's endurance, see
 // planned.level, or the top of a flight that doesn't get there.
 func (s *sums) cruiseFt() int {
-	own, _ := s.Pick.Route.level()
-
-	return min(cmp.Or(s.Pick.LevelFt, own, slices.Max(s.Levels)), whole(s.Flown.TopFt))
+	return min(cmp.Or(s.Pick.level(), slices.Max(s.Levels)), whole(s.Flown.TopFt))
 }
 
 // atTakeoff is the usable fuel at the takeoff, and leftAt what of it is left

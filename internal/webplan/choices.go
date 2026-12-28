@@ -88,16 +88,11 @@ func idsOf(picked *pick, q Question) []string {
 }
 
 // altitudeIDs are idsOf's altitudes, from the lowest up: the route's own is
-// AltitudePlanned, at its place where it is one, else before the others.
+// AltitudePlanned, at its place, see placeOf.
 func altitudeIDs(picked *pick) []string {
-	own, _ := legLevels(picked.Flight, picked.Route)
-	levels := plainLevels(picked.Flight, picked.Craft)
+	levels := comparedLevels(picked.Flight, picked.Route, picked.Craft)
 
-	if !even(own) {
-		return append([]string{AltitudePlanned}, texts(levels)...)
-	}
-
-	index, there := slices.BinarySearch(levels, own[0])
+	index, there := slices.BinarySearch(levels, picked.Flight.placeOf(picked.Route))
 	after := levels[index:]
 
 	if there {
@@ -320,13 +315,13 @@ func nameRows(rows []Choice, all []*sums, question Question) {
 
 		switch question {
 		case QuestionAltitude:
-			c.Name = "Steps"
-			if even(s.Levels) {
-				c.Name = levelText(s.Levels[0], s.Units[0])
-			}
-
-			c.Plain = !even(s.Levels)
+			c.Name = levelsName(s)
+			c.Plain = c.Name == steps
 			c.Short = strings.TrimSuffix(c.Name, " ft")
+
+			if !even(s.Levels) {
+				c.Sub = levelsSub(s)
+			}
 		case QuestionPower:
 			c.Name, c.Short = c.ID, c.ID
 			c.Sub = powerSub(s)
@@ -340,6 +335,49 @@ func nameRows(rows []Choice, all []*sums, question Question) {
 			c.Note = [][]string{leftNote(s), spareNote(s)}
 		}
 	}
+}
+
+// steps is what a route's own altitudes are called, where it has several.
+const steps = "Steps"
+
+// levelsName is what s's altitudes are called: the one there is, else how
+// much higher or lower than the route's own they are, e.g. "+1,000 ft".
+func levelsName(s *sums) string {
+	shift := s.Pick.ShiftFt
+
+	switch {
+	case even(s.Levels):
+		return levelText(s.Levels[0], s.Units[0])
+	case shift > 0:
+		return "+" + feetText(shift)
+	case shift < 0:
+		return "−" + feetText(-shift)
+	}
+
+	return steps
+}
+
+// levelsSub is from the lowest to the highest of s's altitudes, e.g.
+// "3,500–5,500 ft" or "4,000 ft–FL60", then shorter.
+func levelsSub(s *sums) []string {
+	const feet, dash = " ft", "–"
+
+	ft := slices.Min(s.Levels)
+	lowUnit := s.Units[slices.Index(s.Levels, ft)]
+	low := levelText(ft, lowUnit)
+	top, highUnit := s.highest()
+	high := levelText(top, highUnit)
+	long, short := low+dash+high, strings.TrimSuffix(low, feet)+dash+strings.TrimSuffix(high, feet)
+
+	switch {
+	case lowUnit != highUnit:
+	case lowUnit == LevelFlightLevel:
+		short = low + dash + strings.TrimPrefix(high, "FL")
+	default:
+		long = strings.TrimSuffix(low, feet) + dash + high
+	}
+
+	return []string{long, short}
 }
 
 // craftName is what to call k's aircraft: its registration, or its name

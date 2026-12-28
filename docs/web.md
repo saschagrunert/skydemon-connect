@@ -118,10 +118,16 @@ GPX names only what has no name otherwise.
 Pick **Altitude**, **Power**, **Route** or **Aircraft** above the
 drawing: each row is the flight with that choice, with its time, its fuel,
 its [cost](#cost) and how they differ from the plan. Tap a row to take it.
-The legs, the fuel and the weight follow. Another aircraft flies with its
-own usual fuel, and the page says how much that is. A power the route names
-and its aircraft doesn't have is taken as the one of the same percentage,
-else as the aircraft's usual one, and then the page says so.
+The legs, the fuel and the weight follow. A route of several altitudes
+keeps its steps: **Altitude** moves all of them together, **+1,000 ft** is
+every leg 1,000 ft higher, and **Steps** is as planned. Below each stand
+the lowest and the highest altitude. A flight planned at a flight level
+moves by 2,000 ft. A choice is left out where a leg would be above the
+aircraft's ceiling or, moved down, less than 1,000 ft above the higher
+airfield. Another aircraft flies with its own usual fuel, and the page says
+how much that is. A power the route names and its aircraft doesn't have is
+taken as the one of the same percentage, else as the aircraft's usual one,
+and then the page says so.
 
 **Add forecast** counts the flight in what is forecast for its
 departure: the wind, and at the airfields the temperature, the pressure
@@ -323,11 +329,11 @@ and the AIP decide.
 - **Plan in SimBrief** opens SimBrief's page with the route, the altitude
   and the aircraft you picked, as
   [the app does](simbrief.md#planning-in-simbrief). Nothing is planned
-  until you generate it there. SimBrief gets the changes of altitude where
-  all are to flight levels and the first leg is at the route's own, or at
-  the highest where no leg is at the route's own, else that one altitude
-  for all of the route, and no departure in the past: where that isn't as
-  you planned, the page says what SimBrief gets.
+  until you generate it there. SimBrief gets the changes of altitude, also
+  as you moved them, where all are to flight levels and the first leg is at
+  the route's own, or at the highest where no leg is at the route's own,
+  else that one altitude for all of the route, and no departure in the past:
+  where that isn't as you planned, the page says what SimBrief gets.
 - **Save for SkyDemon** saves the route with what you picked as a file. It
   is a new one: your own file stays as it is. On a PC, open it from
   Downloads in SkyDemon. On an iPhone or iPad, tap it in Downloads, then the
@@ -350,7 +356,7 @@ lacks an airspeed or a burn, and full tanks that alone are too heavy.
 Below stand its fuel and reserves as they are set in SkyDemon, what an hour
 [costs](#cost), its weights, and the envelope of its balance limits. With
 a flight open it starts at the flight's altitude, or at the one you picked
-on Plan, and marks its power.
+on Plan, moved with the steps where it has some, and marks its power.
 
 **Compared with** puts one of two beside it:
 
@@ -449,7 +455,7 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
     flight as above, and **Contingency** the aircraft's part of the trip
     alone.
   - **Diversion** is a flight of its own to 1,000 ft above the alternate,
-    at the alternate's altitude in SkyDemon or else the one you picked.
+    at the alternate's altitude in SkyDemon or else the route's, as picked.
     SkyDemon counts all of it as cruise. It is in the forecast wind where
     that has all of it, else in still air, and the page says so.
   - **Holding** and **Final reserve** are the aircraft's minutes at the
@@ -475,7 +481,9 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   climb takes longer than that.
 - Terrain and airspace aren't looked at, nor other weather than the wind,
   and for the takeoff and the landing the temperature, the pressure and the
-  rain. That an altitude is in the list doesn't say it is allowed or safe.
+  rain. That an altitude is in the list doesn't say it is allowed or safe,
+  nor that steps made for an airspace or a mountain still fit it once they
+  are moved.
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids

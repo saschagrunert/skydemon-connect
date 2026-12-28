@@ -72,7 +72,7 @@ func (k *pick) has(what Question) bool {
 	}
 
 	if what == QuestionAltitude {
-		return k.LevelFt == 0
+		return k.ownLevels()
 	}
 
 	return k.ownCraft() && (what != QuestionPower || k.ownPower())
