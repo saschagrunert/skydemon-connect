@@ -9,8 +9,8 @@
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
-import { isAsking } from "./air.js";
 import { alternateName } from "./alternate.js";
+import { isComing } from "./byitself.js";
 import { openOwn } from "./distancesheet.js";
 import { h, s } from "./dom.js";
 import { key, percent } from "./gauge.js";
@@ -163,9 +163,9 @@ const assumedPart = (app, flight, assumed) =>
       null,
       `${assumed.map(sentence).join(" ")} `,
       app.flightState(flight.id).air === null &&
-        (isAsking(flight.id)
+        (isComing(flight.id)
           ? "Getting the forecast."
-          : link("runway-wind", "Add wind and weather", () => addWind(app))),
+          : link("runway-wind", "Add forecast", () => addWind(app))),
     ),
   );
 

@@ -1,9 +1,11 @@
 /**
- * The button that adds the forecast wind, and the sheet behind it: when the
- * flight leaves, whose forecast it is, and why none came.
+ * The button that adds the forecast, what that has, beside it, and the sheet
+ * behind it: when the flight leaves, whose forecast it is, why none came, and
+ * whether each flight gets its own by itself.
  */
 
-/** @import { Flight, Route, Winds } from "../planner.d.ts" */
+/** @import { Flight, Plan, Route, Winds } from "../planner.d.ts" */
+/** @import { Child } from "./dom.js" */
 /** @import { App } from "./types.d.ts" */
 /** @import { WindState } from "./windwords.js" */
 
@@ -14,19 +16,23 @@ import {
   firstTime,
   forgetFailure,
   getWind,
+  giveUp,
+  hasJustBegun,
   isAsking,
   isOld,
+  onItsWay,
   setAside,
   soonest,
-  stopWind,
   toStillAir,
   windStatus,
   windsOf,
   windsRequest,
 } from "./air.js";
+import { isAlways, isUnkept, setAlways } from "./always.js";
+import { addFor, isComing } from "./byitself.js";
 import { h, s } from "./dom.js";
 import { settleTaps } from "./frame.js";
-import { button, classes, dot } from "./parts.js";
+import { button, classes, dot, link } from "./parts.js";
 import { flightOf } from "./picks.js";
 import { counted, zuluOfDay } from "./text.js";
 import { outOfOrder } from "./trip.js";
@@ -34,6 +40,7 @@ import {
   ALONG,
   SENT,
   agoWords,
+  aheadBrief,
   aheadWords,
   asideWords,
   buttonWords,
@@ -44,6 +51,7 @@ import {
   ownWords,
   sameHour,
   shortAge,
+  skyParts,
   startOf,
   staysWords,
   timesOf,
@@ -53,7 +61,7 @@ import {
 export const OPEN_METEO = "https://open-meteo.com/";
 
 /** What the sheet is called. */
-const LABEL = "Departure and wind";
+const LABEL = "Departure and forecast";
 
 /** How long after the tap that asks a second one is of the same, ms. */
 const TWICE = 500;
@@ -67,7 +75,7 @@ let tapped = -Infinity;
  */
 let wanted = /** @type {number | "now" | null} */ (null);
 
-// ---- The button
+// ---- The button, and what stands beside it
 
 /**
  * @param {App} app
@@ -75,7 +83,7 @@ let wanted = /** @type {number | "now" | null} */ (null);
  * @returns {WindState}
  */
 function stateOf(app, flight) {
-  if (isAsking(flight)) {
+  if (isComing(flight)) {
     return "asking";
   }
   const winds = windsOf(app, flight);
@@ -83,42 +91,164 @@ function stateOf(app, flight) {
     return isOld(winds) ? "old" : "counted";
   }
   const failure = failureOf(flight);
-  return failure && failure.code !== "ahead" ? "failed" : "still";
+  if (!failure) {
+    return "still";
+  }
+  return failure.code === "ahead" ? "ahead" : "failed";
 }
 
 /**
- * The one button of the wind.
+ * The one button of the forecast, and what there is to say of it in a line,
+ * which is always there: the page below stays where it is as one comes.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export function windPart(app, flight, plan) {
+  const state = stateOf(app, flight.id);
+  const winds = windsOf(app, flight.id);
+  const { words, label } = buttonWords(
+    state,
+    winds ? shortAge(winds.got, Date.now()) : "",
+  );
+  return h(
+    "div",
+    { class: "outlook" },
+    h(
+      "button",
+      {
+        type: "button",
+        class: classes("wind", state === "counted" && "on"),
+        "data-do": "wind",
+        "data-wind": state,
+        "aria-label": label,
+        onclick: () => tap(app, flight),
+      },
+      h("span", null, sign(), words),
+    ),
+    winds ? skyLine(plan) : withoutLine(app, flight, state),
+    againLink(app, flight),
+  );
+}
+
+/** The sun behind a cloud, the sign of a forecast. */
+const sign = () =>
+  s(
+    "svg",
+    { width: 18, height: 14, viewBox: "0 0 18 14", "aria-hidden": "true" },
+    s("path", {
+      d: "M5.6 12.8a2.7 2.7 0 0 1-.2-5.4 4 4 0 0 1 7.7-.5 3 3 0 0 1 .5 5.9Z",
+    }),
+    s("path", {
+      d: "M10.1 3.4a2.9 2.9 0 0 1 5.2 2.5M12.6.7v-.1M16.7 2.4l.1-.1M9 1.8l-.1-.1",
+    }),
+  );
+
+/**
+ * Words that a line without room for all has not.
+ *
+ * @param {string} words
+ */
+const more = (words) => h("span", { class: "wordy" }, words);
+
+/**
+ * What the forecast has, in few words, and in fewer where a line has no room,
+ * see fitSky.
+ *
+ * @param {Plan} plan
+ */
+const skyLine = (plan) =>
+  h(
+    "p",
+    { class: "sky" },
+    skyParts(plan).map(({ of, before, words, behind }, i) =>
+      h(
+        "span",
+        { class: `in-${of}` },
+        i > 0 && ", ",
+        before && more(before),
+        words,
+        behind && more(behind),
+      ),
+    ),
+  );
+
+/**
+ * What to say in still air: why, and before the first tap that it has later
+ * flights get theirs, too.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {WindState} state
+ * @returns {Child}
+ */
+function withoutLine(app, flight, state) {
+  const line = (/** @type {Child[]} */ ...words) =>
+    h("p", { class: "sky" }, words);
+  const failure = failureOf(flight.id);
+  if (state === "asking") {
+    return line("Still air until it is here");
+  }
+  if (failure?.code === "ahead") {
+    return line(aheadBrief(tooFar(app, flight) ?? Date.now()));
+  }
+  if (failure) {
+    const [who, what] = failureWords(failure).brief;
+    return line(h("span", { class: "in-why" }, who && more(who), what));
+  }
+  const flights = h("span", { class: "in-all" }, " flights");
+  return isAlways() === null && !app.state.example
+    ? line(more("Still air. "), "Once added, all", flights, " get it")
+    : line("Still air");
+}
+
+/**
+ * Asks again after none came, also for one that is counted: the button says
+ * how old that is.
  *
  * @param {App} app
  * @param {Flight} flight
  */
-export function windButton(app, flight) {
-  const state = stateOf(app, flight.id);
-  const winds = windsOf(app, flight.id);
-  const age = winds ? shortAge(winds.got, Date.now()) : "";
-  const { words, label } = buttonWords(state, age, app.room.big);
-  return h(
-    "button",
-    {
-      type: "button",
-      class: classes("wind", state === "counted" && "on"),
-      "data-do": "wind",
-      "data-wind": state,
-      "aria-label": label,
-      onclick: () => tap(app, flight),
-    },
-    h("span", null, gusts(), words),
-  );
+function againLink(app, flight) {
+  const failure = failureOf(flight.id);
+  if (!failure || failure.code === "ahead" || !failureWords(failure).again) {
+    return null;
+  }
+  const { departure } = failure;
+  return link("wind-again", "Try again", () => {
+    void ask(app, flight, { departure, isNewest: true });
+  });
 }
 
-/** Three gusts, the sign of the wind. */
-const gusts = () =>
-  s(
-    "svg",
-    { width: 16, height: 12, viewBox: "0 0 16 12", "aria-hidden": "true" },
-    s("path", { d: "M1 4.2H9.6A2 2 0 1 0 7.8 1.3" }),
-    s("path", { d: "M1 7.4H13A2 2 0 1 1 11.2 10.4" }),
-  );
+/** In which order a line without room for all has less. */
+const FEWER = ["fewer", "fewest", "barest"];
+
+/**
+ * Has what stands beside the button fit in its line: first without the words
+ * it can be told without, then without the pressure, then the temperature, or
+ * why there is none, which the sheet has. With a large text it takes the lines
+ * it needs.
+ *
+ * @param {HTMLElement} head
+ */
+export function fitSky(head) {
+  const line = head.querySelector(".sky");
+  const all = line?.parentElement;
+  if (!line || !all) {
+    return;
+  }
+  const isCut = () =>
+    [line, all].some((one) => one.scrollWidth > one.clientWidth);
+  line.classList.remove(...FEWER, "wraps");
+  for (const fewer of FEWER) {
+    if (!isCut()) {
+      return;
+    }
+    line.classList.add(fewer);
+  }
+  line.classList.toggle("wraps", isCut());
+}
 
 /**
  * @param {App} app
@@ -129,10 +259,11 @@ function tap(app, flight) {
   if (state === "still") {
     tapped = performance.now();
     void ask(app, flight);
-  } else if (performance.now() - tapped < TWICE) {
-    // The second of a double click, which is for the button it was.
+  } else if (performance.now() - tapped < TWICE || hasJustBegun()) {
+    // The second of a double click, or a tap to add what the page began to add
+    // by itself just then: it is for the button it was.
   } else if (state === "asking") {
-    stopWind();
+    giveUp(app, flight);
     app.draw();
   } else {
     openWind(app);
@@ -140,7 +271,7 @@ function tap(app, flight) {
 }
 
 /**
- * Has the wind added to the flight shown, as a tap on the button does.
+ * Has the forecast added to the flight shown, as a tap on the button does.
  *
  * @param {App} app
  */
@@ -153,8 +284,10 @@ export function addWind(app) {
 }
 
 /**
- * Asks for the wind, and says in the sheet why none came, but not where the
- * pilot is at something else: then the button says that there is none.
+ * Asks for the forecast. Why none came the page says beside the button, or the
+ * sheet where that is open: it opens by itself only to have another day
+ * picked, where none reaches the departure, but not where the pilot is at
+ * something else.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -167,7 +300,7 @@ async function ask(app, flight, how) {
   if (
     hasFailed &&
     page === "plan" &&
-    failureOf(shown) &&
+    failureOf(shown)?.code === "ahead" &&
     app.sheetOpen() === "" &&
     !isTyping
   ) {
@@ -184,7 +317,7 @@ function openWind(app) {
     LABEL,
     () => panel(app),
     () => {
-      forgetFailure();
+      forgetFailure(app, app.state.flight);
       app.draw();
       focusButton();
     },
@@ -192,7 +325,7 @@ function openWind(app) {
   );
 }
 
-/** What is said for another time than the one whose wind is here. */
+/** What is said for another time than the one whose forecast is here. */
 const NOT_HERE = "The forecast for then isn't here yet.";
 
 /**
@@ -236,7 +369,7 @@ function focusButton() {
  */
 function leave(app) {
   settleTaps();
-  forgetFailure();
+  forgetFailure(app, app.state.flight);
   app.closeSheet();
 }
 
@@ -253,7 +386,7 @@ function panel(app) {
 }
 
 /**
- * Why no wind came.
+ * Why no forecast came.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -265,7 +398,7 @@ function failurePanel(app, flight, failure) {
   return h(
     "div",
     { class: "panel windy" },
-    h("h2", null, "No wind came"),
+    h("h2", null, "No forecast came"),
     h(
       "div",
       { class: "failed", role: "alert" },
@@ -288,6 +421,7 @@ function failurePanel(app, flight, failure) {
         },
         { main: true },
       ),
+    alwaysPart(app),
   );
 }
 
@@ -335,6 +469,7 @@ function departurePanel(app, flight) {
           focusButton();
         }),
     ),
+    alwaysPart(app),
     h(
       "p",
       { class: "fine" },
@@ -342,6 +477,43 @@ function departurePanel(app, flight) {
     ),
   );
 }
+
+/**
+ * The switch that has each flight get its forecast by itself. The example
+ * has none, as it never does.
+ *
+ * @param {App} app
+ */
+const alwaysPart = (app) =>
+  !app.state.example &&
+  h(
+    "label",
+    { class: "always" },
+    h(
+      "span",
+      null,
+      h("b", null, "Always add the forecast"),
+      h(
+        "small",
+        null,
+        "Every flight you open gets it by itself, and a newer one when you come back after 6\u00a0hours. Off, it comes only when you tap.",
+        isUnkept() &&
+          " This browser keeps that only until you close or reload the page.",
+      ),
+    ),
+    h("input", {
+      type: "checkbox",
+      role: "switch",
+      "data-do": "wind-always",
+      "aria-label": "Always add the forecast",
+      checked: isAlways() === true,
+      /** @param {Event} event */
+      onchange: ({ target }) => {
+        setAlways(/** @type {HTMLInputElement} */ (target).checked);
+        app.draw();
+      },
+    }),
+  );
 
 /**
  * The time in the sheet whose wind has to be asked for.
@@ -397,11 +569,14 @@ function timeSelects(app, flight, shown, now) {
   const { source, offBlocks } = ownRoute(app, flight);
   const which = { from, to, shown, planned: offBlocks };
   const day = startOf(shown);
-  const isBusy = isAsking(flight.id);
+  const isBusy = onItsWay()?.byItself === false && isAsking(flight.id);
   const change = (/** @type {number} */ departure) => {
     wanted = departure === from ? "now" : departure;
     if (changeDeparture(app, flight, departure)) {
       wanted = null;
+    } else if (addFor(app, flight, departure)) {
+      // As it is asked for: the soonest is a later one by the time it comes.
+      wanted = departure;
     }
     app.draw();
   };
@@ -433,9 +608,9 @@ function timeSelects(app, flight, shown, now) {
  */
 function getButton(app, flight, winds, to) {
   if (isAsking(flight.id)) {
-    return button("wind-get", "Getting wind", () => stop(app), {
+    return button("wind-get", "Getting the forecast", () => stop(app, flight), {
       small: "Stop",
-      label: "Stop getting the wind",
+      label: "Stop getting the forecast",
     });
   }
   const get = () => {
@@ -454,16 +629,19 @@ function getButton(app, flight, winds, to) {
   };
   return button(
     "wind-get",
-    to === null ? "Get the newest" : "Get this wind",
+    to === null ? "Get the newest" : "Get this forecast",
     get,
     { main: to !== null || (winds !== null && isOld(winds)) },
   );
 }
 
-/** @param {App} app */
-function stop(app) {
+/**
+ * @param {App} app
+ * @param {Flight} flight
+ */
+function stop(app, flight) {
   settleTaps();
-  stopWind();
+  giveUp(app, flight);
   app.draw();
 }
 

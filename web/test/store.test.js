@@ -8,6 +8,7 @@ import {
   filesKeptInTab,
   forgetEverything,
   forgetUser,
+  keepAlways,
   keepCurrency,
   keepFilesInTab,
   keepInTab,
@@ -17,6 +18,7 @@ import {
   keepWindsInTab,
   keepsMine,
   keepsNames,
+  keptAlways,
   keptCurrency,
   keptInTab,
   keptMine,
@@ -151,6 +153,10 @@ test("forecasts come back in their order, in the tab alone", () => {
   keepWindsInTab([winds(1), winds(2), winds(3)]);
   assert.deepEqual(windsKeptInTab(), [winds(1), winds(2), winds(3)]);
   assert.deepEqual(Object.keys(browser), []);
+  // More than ten, too.
+  const many = Array.from({ length: 12 }, (_, i) => winds(i));
+  keepWindsInTab(many);
+  assert.deepEqual(windsKeptInTab(), many);
   keepWindsInTab([winds(2)]);
   assert.deepEqual(windsKeptInTab(), [winds(2)]);
   keepWindsInTab([]);
@@ -278,6 +284,23 @@ test("the pilot's currency is kept, also that there is none", () => {
   }
 });
 
+test("whether each flight gets its forecast is kept, and a no at least gone", () => {
+  assert.equal(keptAlways(), null);
+  for (const isOn of [true, false]) {
+    assert.equal(keepAlways(isOn), true);
+    assert.equal(keptAlways(), isOn);
+  }
+  // No text of another version is a yes.
+  browser[`${PREFIX}forecast`] = '"yes"';
+  assert.equal(keptAlways(), null);
+  // One that has no room for the no doesn't go on with the yes.
+  const full = new FakeStorage(`${PREFIX}forecast`.length + "true".length);
+  storages(tab, full);
+  assert.equal(keepAlways(true), true);
+  assert.equal(keepAlways(false), false);
+  assert.equal(keptAlways(), null);
+});
+
 test("everything of the page is forgotten, nothing of another one's", async () => {
   keepUser("pilot", true);
   keepNames([{ lat: 50, lon: 7, ident: "ECHOX", name: "", from: "gpx" }]);
@@ -288,6 +311,7 @@ test("everything of the page is forgotten, nothing of another one's", async () =
     prices: [{ fuel: "" }],
   });
   keepCurrency("EUR");
+  keepAlways(true);
   keepInTab("state", 1);
   keepFilesInTab([file("a", 1)]);
   tab.other = "1";
@@ -315,6 +339,8 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.deepEqual(keptMine(), nothing);
   assert.equal(keepCurrency("EUR"), false);
   assert.equal(keptCurrency(), null);
+  assert.equal(keepAlways(true), false);
+  assert.equal(keptAlways(), null);
   assert.equal(forgetUser(), false);
   assert.equal(await storeAircraft(file("a", 1)), false);
   assert.deepEqual(await storedAircraft(), []);

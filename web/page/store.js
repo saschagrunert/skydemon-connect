@@ -5,6 +5,8 @@
  * - the names of points that files had, in localStorage, likewise,
  * - the pilot's own distances, runways, rates and prices, and the currency of
  *   these, in localStorage, likewise,
+ * - whether each flight gets its forecast by itself, in localStorage,
+ *   likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - what is open, the forecasts got last, and who SimBrief was asked for
  *   last, in sessionStorage, so that a reload brings it back, and a tablet
@@ -156,8 +158,9 @@ export function keepWindsInTab(winds) {
  */
 export const windsKeptInTab = () =>
   keysOf(tabStorage, WINDS)
-    .sort()
-    .map(keptInTab)
+    .map((key) => Number(key.slice(WINDS.length)))
+    .sort((a, b) => a - b)
+    .map((i) => keptInTab(WINDS + i))
     .filter(
       (kept) =>
         typeof kept?.url === "string" &&
@@ -301,6 +304,26 @@ export const keepCurrency = (currency) =>
 /** The currency kept, which nobody checked, null where none was picked. */
 export const keptCurrency = () => get(browserStorage, CURRENCY);
 
+// ---- The browser: whether each flight gets its forecast by itself
+
+const ALWAYS = "forecast";
+
+/**
+ * Keeps whether it does. It says whether that is kept: where a no isn't, the
+ * yes before it is gone at least. A page that goes, see leaveTab, keeps none.
+ *
+ * @param {boolean | null} isOn null to forget it
+ */
+export const keepAlways = (isOn) =>
+  (!isLeaving && put(browserStorage, ALWAYS, isOn)) ||
+  (put(browserStorage, ALWAYS, null) && false);
+
+/** That, null for never said. */
+export function keptAlways() {
+  const isOn = get(browserStorage, ALWAYS);
+  return typeof isOn === "boolean" ? isOn : null;
+}
+
 // ---- The browser: the aircraft
 
 /**
@@ -359,8 +382,9 @@ export async function removeAircraft(name) {
 
 /**
  * Forgets everything the page kept in this browser: the aircraft, the names
- * of points, the pilot's own distances, runways, rates and prices, the
- * SimBrief user and what is open. It says whether all is gone.
+ * of points, the pilot's own distances, runways, rates and prices, whether
+ * the forecast comes by itself, the SimBrief user and what is open. It says
+ * whether all is gone.
  *
  * @returns {Promise<boolean>}
  */

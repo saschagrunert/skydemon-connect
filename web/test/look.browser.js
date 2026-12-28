@@ -26,6 +26,7 @@ import {
   tappable,
   textOf,
 } from "./pilot.js";
+import { setAlways } from "./skies.js";
 import { always, windOf } from "./weather.js";
 
 const ROUTES = ["EDKB-EDFE.flightplan", "EDKB-EDFE north.flightplan"];
@@ -142,6 +143,7 @@ browserTest(
       const how = `${width} px, ${name}`;
       await page.setViewportSize({ width, height: 900 });
       await page.goto(url);
+      await setAlways(page, false);
       await open(page, ...routes);
       await page.locator(".plan .facts").waitFor();
       assert.equal(await page.locator(".both").count(), routes.length - 1);

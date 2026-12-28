@@ -7,6 +7,7 @@
 /** @import { StoredFile } from "./store.js" */
 /** @import { App, Notice, Opening } from "./types.d.ts" */
 
+import { forgetAlways } from "./always.js";
 import { isSameCraft } from "./carry.js";
 import { aircraftOf } from "./picks.js";
 import {
@@ -161,7 +162,10 @@ export async function forgetAircraft(app, id) {
  * @param {App} app
  */
 export async function forgetAll(app) {
-  if (!(await forgetEverything())) {
+  const isGone = await forgetEverything();
+  // Once more: a forecast that came meanwhile may have turned it on.
+  forgetAlways();
+  if (!isGone) {
     app.closeSheet();
     app.state.notice = notForgotten("everything");
     app.draw();

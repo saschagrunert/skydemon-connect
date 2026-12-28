@@ -84,6 +84,11 @@ export interface FlightState {
    */
   departure: number | null;
   /**
+   * Whether the pilot put it back to still air, or stopped its forecast: then
+   * it gets none by itself, see always.js.
+   */
+  isStill?: boolean;
+  /**
    * Whether its route leaves at another time since, as it was opened again:
    * then the wind follows, see checkAir in air.js.
    */

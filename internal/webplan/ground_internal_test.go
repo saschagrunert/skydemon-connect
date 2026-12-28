@@ -301,6 +301,10 @@ func TestFieldsInWind(t *testing.T) {
 		if one := got.Fields[i]; *one.TempC != want.tempC || one.Hint != want.hint {
 			t.Errorf("%s: %d °C, %q", one.Role, *one.TempC, one.Hint)
 		}
+
+		if one := got.Fields[i]; one.QNH == nil || *one.QNH != 1023 {
+			t.Errorf("%s: QNH %v", one.Role, one.QNH)
+		}
 	}
 
 	arg.Air = nil
@@ -312,6 +316,10 @@ func TestFieldsInWind(t *testing.T) {
 
 	if s := text(&got); s != "from ? longest 3, to ? longest 3, alternate ?  0" {
 		t.Errorf("in still air: %s", s)
+	}
+
+	if qnh := got.Fields[0].QNH; qnh != nil {
+		t.Errorf("in still air: QNH %d", *qnh)
 	}
 }
 

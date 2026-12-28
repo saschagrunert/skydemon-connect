@@ -34,6 +34,7 @@ import {
 } from "./alternate.js";
 import { answers } from "./answers.js";
 import { balanceCard, isLookedAt, some } from "./balance.js";
+import { isComing } from "./byitself.js";
 import { costCard, costLine } from "./cost.js";
 import { fill, find, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
@@ -53,7 +54,7 @@ import {
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
 import { classes, dot, fileInput, link, nb } from "./parts.js";
-import { OPEN_METEO, away, windButton } from "./windsheet.js";
+import { OPEN_METEO, away, fitSky, windPart } from "./windsheet.js";
 import {
   aircraftOf,
   craftName,
@@ -367,6 +368,11 @@ class PlanPage {
         ),
     );
     fill(this.head, this.#headParts());
+    // In still air for the moment: paler, until those of the forecast come.
+    this.answers.classList.toggle(
+      "waits",
+      isComing(flight.id) && this.did.air === null,
+    );
     fill(this.limits, limitsWords(app, flight, plan));
     fill(
       this.legs,
@@ -554,6 +560,7 @@ class PlanPage {
     }
     fitTitle(this.head);
     fitDeparture(this.head, this.big);
+    fitSky(this.head);
     fitAlternate(this.head);
     fitFlights(this.head);
     fitNames(this.legs);
@@ -634,9 +641,9 @@ const namesOf = ({ from, to }) =>
   from.name && to.name && h("span", { class: "far" }, `, ${fromTo(from, to)}`);
 
 /**
- * E.g. "Takeoff 14:00Z", the button of the wind for then, and "74 NM, VFR,
- * via GIESN", and below what SimBrief itself has for a plan of its own, and
- * the alternate, which a big screen has beside this.
+ * E.g. "Takeoff 14:00Z" and "74 NM, VFR, via GIESN", below the button of the
+ * forecast for then with what that has, and what SimBrief itself has for a
+ * plan of its own, and the alternate, which a big screen has beside this.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -648,7 +655,6 @@ function factsPart(app, flight, plan, only, inHours) {
   const route = routeOf(flight, plan);
   const own = simbriefFigures(flight, plan, inHours);
   const departure = departureWords(app, flight, plan);
-  const button = isCounted(plan) && windButton(app, flight);
   return h(
     "div",
     { class: "facts" },
@@ -656,9 +662,7 @@ function factsPart(app, flight, plan, only, inHours) {
       "div",
       { class: "line" },
       only,
-      // A route without a time gets one with the wind: behind the button,
-      // which stays where it is.
-      route.offBlocks === null ? [button, departure] : [departure, button],
+      route.offBlocks !== null && departure,
       h(
         "p",
         { class: "trail" },
@@ -668,7 +672,11 @@ function factsPart(app, flight, plan, only, inHours) {
           app.room.big &&
           `, ${viaWords(pickedName(app, flight, plan, "route"))}`,
       ),
+      // A route without a time gets one with the forecast: behind the rest,
+      // which stays where it is.
+      route.offBlocks === null && departure,
     ),
+    isCounted(plan) && windPart(app, flight, plan),
     own.length > 0 &&
       h(
         "p",
@@ -1146,11 +1154,12 @@ function limitsWords(app, flight, plan) {
     : unchecked;
   // A big screen has it at the button.
   const others = app.room.big ? "" : forSimBrief(app, flight, plan);
-  const credit = isWindy && [
+  // Its place is kept already while a forecast is on its way.
+  const credit = (isWindy || isComing(flight.id)) && [
     " ",
     h(
       "span",
-      { class: "nb" },
+      { class: classes("nb", !isWindy && "unseen") },
       "Weather data by ",
       away(OPEN_METEO, "Open-Meteo.com"),
     ),

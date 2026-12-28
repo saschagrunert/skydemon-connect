@@ -139,7 +139,7 @@ export interface Calls {
    */
   windsRequest: { arg: WindsRequestArg; answer: WindsRequest };
   /**
-   * Reads what Open-Meteo answered, bytes in, and keeps it, with the three
+   * Reads what Open-Meteo answered, bytes in, and keeps it, with the eleven
    * got last before it, whatever files are open. Problems: wind-limit,
    * wind-refused, wind-answer, too-large.
    */
@@ -1241,6 +1241,8 @@ export interface PlanField {
    * Sums.assumed.
    */
   tempC: number | null;
+  /** The pressure forecast there for then, in hPa, null likewise. */
+  qnh: number | null;
   /**
    * "Rain is forecast." or "Snow is forecast.", else "". It changes nothing:
    * what is on the runway is the pilot's to say, see FieldPick.state.
@@ -1929,10 +1931,10 @@ export interface WindsRequest {
    */
   departures: Record<string, number>;
   /**
-   * What to fetch, on a tap only. It names places near all routes, the ways to
-   * their alternates and all their airfields, to half a degree, altitudes and
-   * hours, but nothing else of the flights. The air at the airfields is in it,
-   * see PlanField. The alternates are left out where that
+   * What to fetch, once the pilot wants it. It names places near all routes,
+   * the ways to their alternates and all their airfields, to half a degree,
+   * altitudes and hours, but nothing else of the flights. The air at the
+   * airfields is in it, see PlanField. The alternates are left out where that
    * would be more than may be asked for at once. null where why says so.
    */
   url: string | null;

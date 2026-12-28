@@ -8,6 +8,7 @@
 /** @import { Child } from "./dom.js" */
 /** @import { App } from "./types.d.ts" */
 
+import { isAlways, setAlways } from "./always.js";
 import { h } from "./dom.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { button, dot, link, nb } from "./parts.js";
@@ -121,7 +122,32 @@ export function storedPart(app) {
           app.draw();
         }),
       ),
+    alwaysLine(app),
     link("forget-all", "Forget everything", () => askToForgetAll(app)),
+  );
+}
+
+/**
+ * Whether each flight gets its forecast by itself, once the pilot added one.
+ *
+ * @param {App} app
+ */
+function alwaysLine(app) {
+  const isOn = isAlways();
+  const [name, does, words] = isOn
+    ? ["wind-never", "Turn off", "Every flight gets its forecast"]
+    : ["wind-ever", "Turn on", "Forecasts only as you tap"];
+  return (
+    isOn !== null &&
+    h(
+      "p",
+      { class: "who" },
+      h("span", null, words),
+      link(name, does, () => {
+        setAlways(!isOn);
+        app.draw();
+      }),
+    )
   );
 }
 
@@ -151,7 +177,7 @@ const askToForgetAll = (app) =>
   app.sheet("Forget everything", () =>
     question({
       title: "Forget everything?",
-      lead: "The aircraft, your own distances, runways, rates and prices, the names of waypoints, your SimBrief user name and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      lead: "The aircraft, your own distances, runways, rates and prices, the names of waypoints, your SimBrief user name, the switch of the forecast and what is open go from this browser. Your files in SkyDemon stay as they are.",
       yes: "Forget everything",
       nay: "Keep it all",
       act: () => void forgetAll(app),

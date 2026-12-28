@@ -49,8 +49,9 @@ export function carryOver({ state, planner }, now, versions) {
       state.flight = to.id;
     }
     if (planner && to && did[flight.id] && !carried[to.id]) {
-      const { picks, question, fields, air, departure, simbrief, skydemon } =
+      const { picks, question, fields, air, departure, isStill } =
         did[flight.id];
+      const { simbrief, skydemon } = did[flight.id];
       // Those that mean nothing any more are gone by asking, and those that
       // are as planned now.
       const wanted = {
@@ -86,6 +87,7 @@ export function carryOver({ state, planner }, now, versions) {
         // Where that wind isn't for all of it, checkAir in air.js says so.
         air,
         departure,
+        isStill,
         isMoved: own !== routeOf(to, plan).offBlocks,
         simbrief: isSame ? simbrief : null,
         skydemon: isSame ? skydemon : null,

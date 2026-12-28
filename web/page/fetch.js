@@ -1,5 +1,6 @@
 /**
- * The page's requests to others: SimBrief and Open-Meteo, each for a tap.
+ * The page's requests to others: SimBrief, each for a tap, and Open-Meteo,
+ * for a tap or as always.js has it.
  */
 
 /** Both may take a while to put an answer together, but not longer, ms. */

@@ -690,7 +690,7 @@ func TestWindsCover(t *testing.T) {
 	}
 }
 
-// The last four forecasts are kept, whatever is open: the same one twice is
+// The last twelve forecasts are kept, whatever is open: the same one twice is
 // one.
 func TestWindsKept(t *testing.T) {
 	t.Parallel()
@@ -732,15 +732,16 @@ func TestWindsKept(t *testing.T) {
 		return out
 	}
 
-	for _, got := range []int64{5, 2, 4, 3} {
+	for _, got := range []int64{12, 5, 2, 4, 3, 11, 10, 9, 8, 7, 6, 13} {
 		ids[got] = read(got).ID
 	}
 
-	if again := read(5).ID; again != ids[5] || !slices.Equal(kept(), []int64{2, 3, 4, 5}) {
+	all := []int64{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}
+	if again := read(5).ID; again != ids[5] || !slices.Equal(kept(), all) {
 		t.Errorf("the same one is %s, then %s: %v kept", ids[5], again, kept())
 	}
 
-	ids[6] = read(6).ID
+	ids[14] = read(14).ID
 
 	_, err := p.closeFile(FileArg{File: p.files[0].Head.ID})
 	if err != nil {
@@ -749,7 +750,7 @@ func TestWindsKept(t *testing.T) {
 
 	exampleOpen(t, p, exampleFile)
 
-	if got := kept(); !slices.Equal(got, []int64{3, 4, 5, 6}) {
+	if got := kept(); !slices.Equal(got, append(all[1:], 14)) {
 		t.Errorf("%v kept", got)
 	}
 }
