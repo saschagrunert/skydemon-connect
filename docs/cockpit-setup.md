@@ -7,7 +7,7 @@ the transponder's VFR code.
 It does so once a flight, so that what you set after it stays. In
 flight, before the destination, it also puts the destination's
 frequencies on the COM radios' standby. One [switch](#the-switch) in the
-EFB app turns all of it off.
+EFB app turns all of it off: tap **Cockpit**, then its last line.
 
 How the route gets to the avionics is in
 [SkyDemon routes](routes.md#how-the-route-gets-there), the pilot log and
@@ -53,17 +53,21 @@ radios are set, see [Without a route](#without-a-route). It sets up
 once, so set what ATC clears after it, e.g. a lower initial altitude.
 
 The MFD says what it set in one line, the EFB app's page **Cockpit** each
-value, what the aircraft didn't take in amber, and what it didn't set and
-why; a route plugin's in one line there too. **All it set, and why**,
-tapped, lists each value the app set with where it came from:
+value, above them in amber what to set by hand, as the aircraft didn't take
+it; a route plugin's in one line there too. **All it set, and why**,
+tapped, lists each value the app set with where it came from, and what it
+didn't set and why; the page's last line has [the switches](#the-switch):
 
 <img src="images/efb/cockpit-expanded-936.png" width="420"
-alt="The EFB app's page Cockpit with All it set, and why tapped: below
-the values each of them and where it came from, e.g. Autopilot altitude
-2,500 ft: the route's first leg, and what it didn't set and why, e.g. ADF
-not set: no NDB on the route">
+alt="The EFB app's page Cockpit with two lines tapped: below All it set, and
+why Handed to the avionics at 14:32Z with Send again, each value and where it
+came from, e.g. Autopilot altitude 2,500 ft: the route's first leg, and what
+it didn't set and why, e.g. ADF not set: no NDB on the route; below Set-up
+switches, create aircraft the switches Cockpit set-up, With fuel and payload
+and Next frequency on standby, all on, Create SkyDemon aircraft, and
+SkyDemonConnect's version">
 
-The page **Cockpit**, its last line tapped.
+The page **Cockpit**, both its lines tapped.
 
 The exact rules:
 [What the cockpit set-up sets](rules.md#what-the-cockpit-set-up-sets),
@@ -98,14 +102,13 @@ or away from the start, so not for a route saved in flight elsewhere.
 <p>
 <img src="images/efb/battery-936.png" width="420"
 alt="The EFB app's page Cockpit, cold and dark at the route's start: the
-status line Turn on the battery, Step 4 of 6; the steps Route, At its
+status line Turn on the battery, on blue; the steps Route, At its
 start and Fuel, payload ticked, Battery marked, Avionics and Cockpit set to
 come; the cockpit is set by itself once the avionics have power, before or
 after the engine start; and the values that will be set">
 <img src="images/efb/avionics-936.png" width="420"
 alt="The same with the battery on: the status line Turn on the avionics or
-start the engine, Step 5 of 6; Battery ticked too, Avionics marked: Now or
-after the engine start">
+start the engine; Battery ticked too, Avionics marked">
 </p>
 
 Cold and dark at the route's start: the fuel and payload are aboard, the
@@ -137,22 +140,33 @@ The exact rules:
 
 ### The switch
 
-The switch **Cockpit set-up** on the EFB app's page **Cockpit** turns
-all of it off, and on again. It is on by default, kept across
-SkyDemonConnect's starts, and goes for the route plugin too. So does
-**With fuel and payload** below it: off, the set-up sets the rest and
-leaves the fuel and payload to you, e.g. for an aircraft that loads them
-with a tablet of its own. **Load fuel and payload** still loads them,
-and the check [before takeoff](efb.md#before-takeoff) still compares
-them.
+On the EFB app's page **Cockpit** tap the last line, **Set-up switches,
+create aircraft**. The switch **Cockpit set-up** turns all of it off, and
+on again. It is on by default, kept across SkyDemonConnect's starts, and
+goes for the route plugin too. So does **With fuel and payload** below it:
+off, the set-up sets the rest and leaves the fuel and payload to you, e.g.
+for an aircraft that loads them with a tablet of its own. **Load fuel and
+payload** still loads them, and the check
+[before takeoff](efb.md#before-takeoff) still compares them.
 
 **Next frequency on standby** turns [the next call](#the-next-call) off
 and on, on its own: it also works with **Cockpit set-up** off.
 
+The line says which are off without a tap:
+
+<p>
+<img src="images/efb/switched-off-936.png" width="420"
+alt="The EFB app's page Cockpit with two switches off: Fuel and payload not
+loaded: left to you, as their switch is off, with Load fuel and payload;
+Cockpit for EDKB-EDFE with the values set; and below Set-up switches, create
+aircraft: Off: fuel and payload, next frequency on standby">
+</p>
+
 ### Read back and set again
 
 What the aircraft didn't take, 2 seconds after it was set, the MFD names
-after `not taken:` and the EFB app shows in amber: set it yourself.
+after `not taken:` and the EFB app shows in amber below
+`Set by hand, not taken by this aircraft:`.
 Radios that boot slowly, e.g. a TDS GTN's, may put back their own
 frequencies, so each value is read again 10 seconds later, and one that
 changed, also one you changed yourself, e.g. the heading bug, but not a

@@ -20,6 +20,9 @@ const LITRES_PER_GALLON = 3.785411784;
 
 const SET = /^Route loaded, cockpit set/;
 const WITH_SETUP = /^Loaded with the cockpit set-up/;
+// Of a route from elsewhere, by the app's set-up or the G1000's.
+const AT_START =
+  /^(The G1000 loads them at the route's start|Will be loaded at the route's start \(\d+ NM away\))$/;
 
 // The aircraft with a G1000, whose route plugin sets the cockpit up, and
 // one without, where the app does.
@@ -48,8 +51,8 @@ async function coldAndDark(pilot, page) {
  * status line the same one; what became of the route its card says.
  */
 function waitsForPower(page, next, loaded = false) {
-  assert.match(page.said("statusBar"), /^Turn on the battery \| Step /);
-  assert.match(page.said("stepsCard"), /Turn on the battery/);
+  assert.match(page.said("statusBar"), /^Turn on the battery$/);
+  assert.match(page.said("stepsCard"), /Battery \| Avionics/);
   assert.equal(page.said("setupHead"), next);
   assert.equal(page.said("setupBad"), "");
   assert.equal(WITH_SETUP.test(page.said("loadedLine")), loaded);
@@ -64,7 +67,7 @@ function waitsForPower(page, next, loaded = false) {
  */
 function waitsForNext(page) {
   assert.match(
-    page.said("setupHead"),
+    page.tells("setupHead"),
     /^(The G1000: )?Cockpit set-up waits for the next flight$/,
   );
   assert.equal(
@@ -112,7 +115,7 @@ for (const [where, to] of [
           assert.doesNotMatch(page.said("loadedLine"), WITH_SETUP);
           // Of the arrival's presets alone, where near it.
           assert.match(
-            page.said("setupHead"),
+            page.tells("setupHead"),
             /^(The G1000: Cockpit set \d\d:\d\dZ, for the route before|Arrival .*)$/,
           );
         };
@@ -153,7 +156,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           waitsForNext(page);
           if (to === EDBB) {
             assert.equal(
-              page.said("routeLine"),
+              page.tells("routeLine"),
               "EDAA-EDBB flown. For the next flight, save its route in SkyDemon",
             );
           }
@@ -161,7 +164,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           pilot.powerOn();
           await pilot.stand(30);
           assert.match(
-            page.said("setupHead"),
+            page.tells("setupHead"),
             /^(The G1000: )?Cockpit set \d\d:\d\dZ$/,
           );
           assert.doesNotMatch(page.said("statusBar"), SET);
@@ -181,7 +184,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const why = "Fuel and payload not loaded: the engines run";
         const page = efb.open();
         // Its own fuel and payload aren't the route's.
-        efb.log.expectError(/^Before takeoff: the aircraft holds /);
+        efb.log.expectError(/^Before takeoff: fuel /);
         pilot.powerOn();
         pilot.startEngine();
         skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
@@ -189,11 +192,11 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           assert.ok(s < 30, page.said("statusBar"));
           await pilot.stand(1);
         }
-        assert.equal(page.said("needLine"), why);
-        assert.ok(page.amber("statusBar") && page.amber("needLine"));
+        assert.equal(page.tells("needLine"), why);
+        assert.ok(page.banded("statusBar") && page.shown("needButtons"));
         // Then what that comes to, checked as the engine runs.
         await pilot.stand(15);
-        assert.match(page.said("statusBar"), /^Before takeoff: the aircraft /);
+        assert.match(page.said("statusBar"), /^(Fuel|The aircraft) /);
         assert.ok(page.shown("needButtons"));
         await pilot.depart(EDBB);
         await pilot.arrive(EDBB);
@@ -224,7 +227,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDBB);
         skyDemon.save(route(EDBB, EDCC, { loads }));
         await pilot.stand(30);
-        assert.match(page.said("routeLine"), /EDBB-EDCC|^Handed to /);
+        assert.match(page.tells("routeLine"), /EDBB-EDCC|^Handed to /);
         assert.ok(!page.amber("statusBar") && !page.amber("needLine"));
         await pilot.shutDown();
         assert.match(page.said("statusBar"), SET);
@@ -280,7 +283,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
 
         skyDemon.save(route(EDAA, EDBB, { loads, points, levelFt: 5000 }));
         await pilot.stand(30);
-        assert.match(page.said("setupHead"), /Cockpit set again/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set again/);
         assert.equal(
           page.said("setupValues"),
           was.replace("3,000 ft", "5,000 ft | changed"),
@@ -298,7 +301,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const page = efb.open();
         skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
         await pilot.stand(30);
-        assert.match(page.said("statusBar"), /^Turn on the battery \| Step /);
+        assert.match(page.said("statusBar"), /^Turn on the battery$/);
         assert.equal(page.shown("setUpButtons"), false);
         pilot.powerOn();
         await pilot.stand(30);
@@ -320,14 +323,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         skyDemon.save(route(EDBB, EDCC, { loads }), { ago: 86400 });
         await pilot.stand(30);
         waitsForPower(page, "Will be set for EDAA");
-        assert.match(page.said("routeLine"), /^No route for this flight: /);
+        assert.match(page.tells("routeLine"), /^No route for this flight: /);
         const there = () => {
           assert.equal(page.said("routeHead"), "Route Bb - Cc");
           assert.match(
-            page.said("routeLine"),
+            page.tells("routeLine"),
             avionics ? /^The G1000: EDBB-EDCC loaded$/ : /^Handed to the /,
           );
-          assert.match(page.said("loadedLine"), / loads? them at the route's /);
+          assert.match(page.said("loadedLine"), AT_START);
           assert.equal(page.said("needLine"), "");
         };
         if (avionics) {
@@ -336,15 +339,15 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           pilot.tapSend();
         }
         await pilot.stand(10);
-        assert.match(page.said("statusBar"), /^Turn on the battery \| Step 1 /);
+        assert.match(page.said("statusBar"), /^Turn on the battery$/);
         there();
         pilot.powerOn();
         await pilot.stand(60);
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
         // Each set-up tells its own reason, not the tap's for the route.
         page.tap("setupFold");
         assert.match(
-          page.said("setupMore"),
+          page.said("setupLines"),
           avionics
             ? /^For EDAA, without a route: your newest route starts 14 NM away /
             : /^For EDAA, without a route: set up anew with a tap /,
@@ -376,9 +379,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.stand(60);
         assert.equal(page.said("routeHead"), "Route Bb - Cc");
         assert.doesNotMatch(page.said("statusBar"), /^No route|cockpit set/);
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
         assert.match(page.said("setupValues"), /COM1 \| 121\.900/);
-        assert.match(page.said("loadedLine"), / loads? them at the route's /);
+        assert.match(page.said("loadedLine"), AT_START);
         assert.equal(page.said("needLine"), "");
       }),
   );
@@ -400,14 +403,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.stand(10);
         waitsForPower(page, "Will be set for EDAA");
         const later = () => {
-          assert.match(page.said("loadedLine"), / loads? them at the route's /);
+          assert.match(page.said("loadedLine"), AT_START);
           assert.equal(page.said("needLine"), "");
         };
         later();
         // The airport set up, the route's own waits.
         pilot.powerOn();
         await pilot.stand(60);
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
         later();
       }),
   );
@@ -415,8 +418,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
 
 // Its fuel changed since, and its fuel and payload once in the aircraft.
 const changed = [loads[0], Object.assign({}, loads[1], { amount: 70 })];
-const LATER =
-  /^The cockpit set-up loads them at the route's start \(\d+ NM away\)$/;
+const LATER = /^Will be loaded at the route's start \(\d+ NM away\)$/;
 const WILL_LOAD = "Will be loaded with the cockpit set-up";
 
 /** The litres of fuel the aircraft holds, rounded. */
@@ -538,13 +540,13 @@ for (const name of ["G1000", "G3000", "G3X Touch"]) {
               return;
             }
             late++;
-            assert.equal(page.said("needLine"), why, said);
+            assert.equal(page.tells("needLine"), why, said);
             assert.ok(page.shown("needButtons"), said);
             // Also once SkyDemonConnect was started again, but not of the
             // fuel the set-up loaded, saved once more.
             skyDemonConnect.restart();
             await stand(20, 70);
-            assert.equal(page.said("needLine"), why, said);
+            assert.equal(page.tells("needLine"), why, said);
             await save(to, loads);
             await stand(20, 100);
             assert.match(page.said("loadedLine"), WITH_SETUP, said);
@@ -552,7 +554,7 @@ for (const name of ["G1000", "G3000", "G3X Touch"]) {
             // Set up anew, it loads what is planned by then.
             await save(to, changed);
             await stand(20, 70);
-            assert.equal(page.said("needLine"), why, said);
+            assert.equal(page.tells("needLine"), why, said);
             pilot.tapSetUp();
             await stand(30, 70);
             assert.equal(litres(pilot), 70, said);
@@ -576,8 +578,8 @@ test("with a G1000, fuel changed in SkyDemon after the set-up: the page says so,
     skyDemon.save(route(EDAA, EDBB, { loads: changed }));
     await pilot.stand(30);
     assert.equal(litres(pilot), 100);
-    assert.equal(page.said("loadedLine"), why);
-    assert.equal(page.said("needLine"), why);
+    assert.equal(page.tells("loadedLine"), why);
+    assert.equal(page.tells("needLine"), why);
     assert.ok(page.shown("needButtons"));
     // Nothing went wrong.
     assert.ok(!page.amber("needLine") && !page.amber("statusBar"));
@@ -590,7 +592,7 @@ test("with a G1000, fuel changed in SkyDemon after the set-up: the page says so,
     // others by now.
     skyDemon.save(route(EDAA, EDBB, { loads }));
     await pilot.stand(30);
-    assert.equal(page.said("loadedLine"), why);
+    assert.equal(page.tells("loadedLine"), why);
     // The next flight's set-up loads its own, whatever Load put in before.
     skyDemon.save(route(EDAA, EDBB, { loads: changed }));
     await pilot.depart(EDBB);
@@ -615,10 +617,9 @@ test("without a route plugin, Send again that fails stays told, in amber, until 
     // Also after the next polls.
     for (let s = 0; s < 4; s++) {
       await pilot.stand(5);
-      for (const name of ["statusBar", "routeLine"]) {
-        assert.equal(page.said(name), "Not sent (MSFS error)");
-        assert.ok(page.amber(name), name);
-      }
+      assert.equal(page.said("statusBar"), "Not sent (MSFS error)");
+      assert.ok(page.banded("statusBar") && page.shown("sendButtons"));
+      assert.equal(page.said("routeLine"), "");
     }
     efb.refuse(false);
     pilot.tapSend();
@@ -735,7 +736,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const page = efb.open();
         skyDemon.save(route(EDAA, EDBB, { loads }), { ago: 3600 });
         await pilot.prepare();
-        const was = page.said("setupHead");
+        const was = page.said("statusBar");
+        const [at] = /\d\d:\d\dZ$/.exec(was);
         pilot.powerOff();
         await pilot.stand(10);
         // Nothing to wait for before the tap.
@@ -744,32 +746,35 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         pilot.tapSetUp();
         await pilot.stand(10);
         const waits = () => {
-          assert.match(page.said("statusBar"), /^Turn on the battery \| Step /);
-          assert.match(page.said("stepsCard"), /Turn on the battery/);
+          assert.match(page.said("statusBar"), /^Turn on the battery$/);
+          assert.match(page.said("stepsCard"), /Battery \| Avionics/);
           assert.equal(page.said("setupHead"), "Will be set again");
           assert.equal(page.said("needLine"), "");
         };
         waits();
         assert.match(page.said("loadedLine"), WITH_SETUP);
         page.tap("setupFold");
-        assert.ok(page.said("setupMore").startsWith(was));
-        assert.match(page.said("setupMore"), /Fuel and payload, SkyDemon's/);
+        assert.match(
+          page.said("setupLines"),
+          new RegExp("^(The G1000: )?Cockpit set " + at),
+        );
+        assert.match(page.said("setupLines"), /Fuel and payload, SkyDemon's/);
         // Changed meanwhile: loaded with it, not before.
         skyDemon.save(route(EDAA, EDBB, { loads: changed }));
         await pilot.stand(30);
         waits();
-        assert.equal(page.said("loadedLine"), WILL_LOAD);
+        assert.equal(page.tells("loadedLine"), WILL_LOAD);
         assert.equal(litres(pilot), 100);
         pilot.powerOn();
         for (let s = 0; s < 30; s++) {
           await pilot.stand(1);
           // The set-up before is never the one told as it sets anew.
           if (SET.test(page.said("statusBar"))) {
-            assert.notEqual(page.said("setupHead"), was);
+            assert.notEqual(page.said("statusBar"), was);
           } else {
             assert.match(
               page.said("statusBar"),
-              /^(Turn on|Avionics are starting|Setting the cockpit) /,
+              /^(Turn on |Avionics are starting$|Setting the cockpit)/,
             );
           }
         }
@@ -799,7 +804,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             await pilot.powerAgain();
             next = route(EDBB, EDCC, { loads: changed });
           }
-          assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+          assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
           pilot.powerOff();
           await pilot.stand(20);
           assert.equal(page.said("stepsCard"), "");
@@ -822,7 +827,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             assert.equal(/transponder.*only once/i.test(not), landed, not);
           }
           assert.match(page.said("statusBar"), SET);
-          assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+          assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
           assert.equal(page.said("stepsCard"), "");
           assert.equal(litres(pilot), 70);
         });
@@ -841,15 +846,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.stand(20);
         msfs.move(EDBB);
         await pilot.stand(10);
-        assert.equal(
-          page.said("statusBar"),
-          "Turn on the battery | Step 1 of 3",
-        );
+        assert.equal(page.said("statusBar"), "Turn on the battery");
         assert.equal(page.said("setupHead"), "Will be set again for EDBB");
         pilot.powerOn();
         await pilot.stand(30);
         assert.equal(page.said("stepsCard"), "");
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
       }),
   );
 
@@ -883,7 +885,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
               skyDemon.save(route(EDBB, EDAA, { loads: changed }));
               for (let s = 0; s < 20; s++) {
                 await pilot.stand(1);
-                assert.match(page.said("setupHead"), /Cockpit set.* \d\d:/);
+                assert.match(page.tells("setupHead"), /[Cc]ockpit set.* \d\d:/);
               }
             }
             const calm = () => {
@@ -899,17 +901,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
                 await pilot.stand(1);
                 calm();
               }
-              assert.match(
-                page.said("statusBar"),
-                /^Turn on the battery \| Step 3 of 5$/,
-              );
+              assert.match(page.said("statusBar"), /^Turn on the battery$/);
               assert.match(
                 page.said("stepsCard"),
-                /Fuel, payload \| Turn on the battery \| The fuel and payload /,
+                /Fuel, payload \| The fuel and payload /,
               );
               // What was set stays told.
-              assert.match(page.said("setupHead"), /Cockpit set/);
-              assert.equal(page.said("loadedLine"), WILL_LOAD);
+              assert.match(page.tells("setupHead"), /[Cc]ockpit set/);
+              assert.equal(page.tells("loadedLine"), WILL_LOAD);
               assert.equal(page.said("needLine"), "");
               pilot.powerOn();
             }
@@ -930,8 +929,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             if (another) {
               // What was set again isn't told as set before too.
               page.tap("setupFold");
-              const told = page.said("setupMore").split("Set before:");
-              assert.equal(told.length, 2, page.said("setupMore"));
+              const told = page.said("setupLines").split("Set before:");
+              assert.equal(told.length, 2, page.said("setupLines"));
               assert.match(told[0], /changed with the route/);
               assert.match(told[0], /Fuel and payload, SkyDemon's/);
               assert.doesNotMatch(told[1], /changed with the route/);
@@ -957,8 +956,8 @@ test("with a G1000, a route kept out of it at its start: its loads are left to t
     await pilot.stand(20);
     const why =
       "Not loaded by the cockpit set-up: the route was kept out of the G1000";
-    assert.equal(page.said("loadedLine"), why);
-    assert.equal(page.said("needLine"), why);
+    assert.equal(page.tells("loadedLine"), why);
+    assert.equal(page.tells("needLine"), why);
     assert.ok(page.shown("needButtons"));
     assert.ok(!page.amber("needLine") && !page.amber("statusBar"));
     // Loaded after all: its set-up loads them.
@@ -991,8 +990,8 @@ test("with a G1000, Load tapped just after Set up the cockpit now: each says so 
         }
       }
       assert.ok(alone > 0);
-      assert.equal(page.said("routeLine"), "The G1000: EDBB-EDCC loaded");
-      assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+      assert.equal(page.tells("routeLine"), "The G1000: EDBB-EDCC loaded");
+      assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
     });
   }
 });
@@ -1010,17 +1009,17 @@ test("with a G1000, Load and Set up the cockpit now tapped at once: each says so
       // Never again to tap what was tapped.
       assert.doesNotMatch(page.said("routeLine"), /tap Load/);
       const load = page
-        .said("routeLine")
+        .tells("routeLine")
         .startsWith("Asking the G1000 to load");
       const setUp = page
-        .said("setupHead")
+        .tells("setupHead")
         .startsWith("Asking the G1000 to set");
       assert.ok(setUp || !load, "the load is taken first");
       asked += load && setUp ? 1 : 0;
     }
     assert.ok(asked > 0);
-    assert.equal(page.said("routeLine"), "The G1000: EDBB-EDCC loaded");
-    assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+    assert.equal(page.tells("routeLine"), "The G1000: EDBB-EDCC loaded");
+    assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
   }));
 
 for (const [aircraft, avionics] of AIRCRAFT) {
@@ -1065,12 +1064,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         pilot.stopEngine();
         pilot.powerOff();
         await pilot.stand(20);
-        assert.match(page.said("stepsCard"), /Turn on the battery/);
+        assert.match(page.said("statusBar"), /^Turn on the battery$/);
         assert.doesNotMatch(page.said("setupValues"), /Transponder/);
         assert.match(page.said("setupNot"), FIRST);
         pilot.powerOn();
         await pilot.stand(30);
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
         assert.doesNotMatch(page.said("setupValues"), /Transponder/);
         assert.match(page.said("setupNot"), FIRST);
         assert.equal(cockpit.read(CODE), 4512);
@@ -1087,7 +1086,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         pilot.startEngine();
         skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
         await pilot.taxi(60);
-        assert.match(page.said("stepsCard"), /Stop the aircraft/);
+        assert.match(page.said("statusBar"), /^Stop to have the cockpit set$/);
         assert.match(page.said("setupValues"), /Transponder \| 7000/);
         pilot.set({ "TRANSPONDER CODE:1": 4512 });
         await pilot.taxi(2);
@@ -1138,7 +1137,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             pilot.powerOn();
           }
         }
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ$/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ$/);
         assert.equal(cockpit.read("TRANSPONDER CODE:1"), 2000);
       }),
   );
@@ -1151,9 +1150,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         const CODE = "TRANSPONDER CODE:1";
         const page = efb.open();
         await pilot.prepare();
-        assert.match(page.said("setupHead"), /Cockpit set \d\d:\d\dZ/);
+        assert.match(page.tells("setupHead"), /[Cc]ockpit set \d\d:\d\dZ/);
         assert.doesNotMatch(page.said("setupValues"), /Transponder/);
-        assert.match(page.said("setupNot"), /NAV, ADF and transponder/);
+        assert.match(page.said("setupLines"), /NAV, ADF and transponder/);
         assert.equal(cockpit.read(CODE), 2200);
         skyDemon.save(route(EDAA, EDBB));
         await pilot.stand(40);

@@ -180,41 +180,11 @@
    */
   function balanceWarning(answer) {
     const warn = answer && answer.balance && answer.balance.warn;
-    return warn ? "Before takeoff: " + warn : "";
+    return warn ? warn[0].toUpperCase() + warn.slice(1) : "";
   }
 
   // How the words of a balance look, by its tone.
   const BALANCE_TONES = { ok: "", warn: "sdc-warn", bad: "sdc-low" };
-
-  /**
-   * The balance among the figures of the fuel and payload, see fuelHeadHtml,
-   * where there is room for a fourth: its margin is below it.
-   * @param {BalancePicture} b
-   * @returns {Figure}
-   */
-  function balanceFigure(b) {
-    const tone = b.state === "later" ? "" : BALANCE_TONES[b.tone];
-    const [value, note] = b.brief.map(escapeHtml);
-    return {
-      label: "Balance",
-      value: tone ? '<span class="' + tone + '">' + value + "</span>" : value,
-      note,
-      cls: "sdc-roomy",
-    };
-  }
-
-  /**
-   * The balance where there is no room for its figure, see balanceFigure,
-   * where it is outside, as HTML, else "".
-   * @param {BalancePicture} b
-   */
-  function balanceLine(b) {
-    return b.state === "outside"
-      ? '<div class="sdc-low sdc-tightly">Balance ' +
-          escapeHtml(b.says) +
-          "</div>"
-      : "";
-  }
 
   /**
    * The balance in words, as HTML: when or where, and what is so there.

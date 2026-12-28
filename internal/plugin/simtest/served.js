@@ -108,7 +108,7 @@ async function unfilled({ pilot, skyDemon, efb, cockpit }, kg, said) {
   assert.equal(cockpit.fuelLitres(), litres);
   assert.equal(pilotKg(), kg || own);
   const not = page.said("setupNot");
-  assert.ok(not.endsWith(", " + said + " (none in the route)"), not);
+  assert.equal(not, "Not set: " + said + " (none in the route)");
   return page;
 }
 
@@ -1001,9 +1001,7 @@ module.exports = {
     await pilot.flyTo(along(EDAA, 0, 6));
     skyDemonConnect.pick(1);
     await pilot.flyTo(along(EDAA, 0, 7));
-    efb.status.told(
-      "Not sent: the route you picked. Tap Send to avionics to replace the flight plan",
-    );
+    efb.status.told("Route picked: the avionics still have the old one");
     assert.equal(efb.sent.length, 2);
 
     // Back to the one sent: the page says so, not to send it.
@@ -1332,8 +1330,8 @@ module.exports = {
     skyDemon.save(route(EDAA, EDBB, { loads }));
     await pilot.stand(30);
     const why = "SkyDemon's fuel and payload changed since the set-up";
-    assert.equal(page.said("loadedLine"), why);
-    assert.equal(page.said("needLine"), why);
+    assert.equal(page.tells("loadedLine"), why);
+    assert.equal(page.tells("needLine"), why);
     assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
   },
   "a route of no fuel, then saved with some and loaded, without a route plugin":
@@ -1379,11 +1377,11 @@ module.exports = {
     await pilot.stand(40);
     assert.equal(aboard(), 80);
     assert.match(page.said("statusBar"), /^Route loaded, cockpit set/);
-    assert.equal(page.said("needLine"), why);
+    assert.equal(page.tells("needLine"), why);
     assert.ok(page.shown("needButtons"));
     skyDemonConnect.restart();
     await pilot.stand(30);
-    assert.equal(page.said("needLine"), why);
+    assert.equal(page.tells("needLine"), why);
     page.tap("loadHere");
     await pilot.stand(15);
     assert.equal(aboard(), 95);

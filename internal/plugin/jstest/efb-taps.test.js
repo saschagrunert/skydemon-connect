@@ -674,8 +674,7 @@ test("Sender: a route picked elsewhere, SkyDemonConnect down as the pilot taps S
     picked: true,
     savedAt: NAV_ROUTE.savedAt,
   });
-  const PICKED =
-    "Not sent: the route you picked. Tap Send to avionics to replace the flight plan";
+  const PICKED = "Route picked: not in the avionics yet";
   for (const tap of ["setUpNow", "sendNewest"]) {
     const sends = tap === "sendNewest";
     const box = { route: pick };

@@ -172,17 +172,20 @@
   const PLAN_HOLD_MS = 60000;
   // What the page says meanwhile.
   const STARTED_TEXT = "Flight started: asking SkyDemonConnect for the route";
+  // Why nothing loads the fuel and payload, and of the set-up itself.
+  const SET_UP_OFF_TEXT = "Cockpit set-up is off";
   // What the page says while the newest route is being sent, from its
   // lookup, which may take a minute or more, until the avionics took it.
   const SENDING_TEXT = "Sending to the avionics…";
   // What the page says of a route not sent, where nothing else is said.
   const NOT_SENT_TEXT = "Not sent to the avionics yet";
-  // What the page says of a route saved during the flight, offered.
-  const OFFERED_TEXT =
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
-  // Of the one the pilot picked of its file, see FileOpener.use.
-  const PICKED_TEXT =
-    "Not sent: the route you picked. Tap Send to avionics to replace the flight plan";
+  // What the page says of a route saved during the flight, offered, and of the
+  // one the pilot picked of its file, see FileOpener.use, before what the
+  // avionics have instead: another route the app sent, or none of its.
+  const OFFERED_TEXT = "New route";
+  const PICKED_TEXT = "Route picked";
+  const HAVE_OLD_TEXT = ": the avionics still have the old one";
+  const HAVE_NONE_TEXT = ": not in the avionics yet";
   // Of either in flight, where it is the next route, see nextRoute.
   const NEXT_ROUTE_TEXT =
     "Next route ready: it is sent once you shut down at its start. To fly it now, tap Send to avionics";

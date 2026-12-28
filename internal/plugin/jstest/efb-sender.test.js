@@ -1517,10 +1517,7 @@ test("Sender: a route away from its start is offered by its name, sent with Send
   values["SIM ON GROUND"] = 0;
   await poll(s);
   assert.deepEqual(box.sent, []);
-  assert.equal(
-    s.status.get(),
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
-  );
+  assert.equal(s.status.get(), "New route: not in the avionics yet");
   assert.deepEqual(notes, [
     "New SkyDemon route EDAA-EDBB: open SkyDemonConnect and tap Send to avionics to load it",
   ]);
@@ -1620,10 +1617,7 @@ test("Sender: a new route's notification that fails is logged, not left unhandle
   await poll(s);
   await settle();
   assert.match(logged.error.join("\n"), /new route not notified: .*boom/);
-  assert.equal(
-    s.status.get(),
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan",
-  );
+  assert.equal(s.status.get(), "New route: not in the avionics yet");
 });
 
 test("Sender: a new route's notification is made once while its name is looked up, and not again once it was sent", async () => {
@@ -2392,8 +2386,7 @@ test("Sender: a send by itself whose lookup took long goes only into its flight,
   box.state = 3;
   values["PLANE LONGITUDE"] = 6;
   await poll(s);
-  const offered =
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+  const offered = "New route: not in the avionics yet";
   assert.equal(s.status.get(), offered);
   release();
   box.held = null;
@@ -2454,8 +2447,7 @@ test("Sender: a send the avionics take only in the next flight is none of it", a
   box.state = 3;
   values["PLANE LONGITUDE"] = 6;
   await poll(s);
-  const offered =
-    "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+  const offered = "New route: not in the avionics yet";
   assert.equal(s.status.get(), offered);
   // Send waits for the avionics to be done with the one before.
   s.sendNewest();

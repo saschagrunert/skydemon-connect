@@ -694,8 +694,15 @@ function noRoute(nm, name = "EDAA-EDBB") {
   );
 }
 
-const OFFERED =
-  "Not sent: a new route, saved during the flight. Tap Send to avionics to replace the flight plan";
+// What the page says of a route saved during the flight, not sent: without one
+// the app sent before, and over one.
+const OFFERED = "New route: not in the avionics yet";
+const OFFERED_OVER = "New route: the avionics still have the old one";
+
+/** The notification of text, what the page says of the check before takeoff. */
+function beforeTakeoff(text) {
+  return "Before takeoff: " + text[0].toLowerCase() + text.slice(1);
+}
 
 /** The lines logged that say text. */
 function saying(lines, text) {
@@ -874,6 +881,8 @@ module.exports = {
   away,
   noRoute,
   OFFERED,
+  OFFERED_OVER,
+  beforeTakeoff,
   saying,
   UNREADABLE,
   viewed,

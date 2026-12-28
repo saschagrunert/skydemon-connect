@@ -125,7 +125,7 @@ for (const name of PANELS) {
         // Not before their power lasted; the page says so at once.
         pilot.powerOn();
         await holds(world, 4, TUNED);
-        assert.match(page.said("stepsCard"), /Avionics are starting/);
+        assert.match(page.said("statusBar"), /^Avionics are starting$/);
         assert.match(page.said("setupHead"), /^Will be set/);
         await pilot.stand(20);
         assert.deepEqual(read(world, AT_EDBB), AT_EDBB);
@@ -260,7 +260,7 @@ for (const name of [null, "G1000"]) {
           await holds(world, 60, TUNED);
           assert.deepEqual(said(page), [WAITS, OFF_AND_ON]);
           assert.match(
-            page.said("routeLine"),
+            page.tells("routeLine"),
             name ? /EDAA-EDBB not loaded: you chose KEEP/ : /^Not sent /,
           );
           assert.equal(lines(world, NOTE), 1);
@@ -794,7 +794,7 @@ test("with a G1000, a tap asks it to set up the cockpit, and the page no longer 
     let asked = 0;
     for (let s = 1; s <= 20; s++) {
       await pilot.stand(1);
-      if (page.said("setupHead").startsWith("Asking the G1000 to set up")) {
+      if (page.tells("setupHead").startsWith("Asking the G1000 to set up")) {
         asked++;
         assert.equal(page.said("setupNot"), "", s + " s");
       }
@@ -824,7 +824,7 @@ for (const [answer, said_] of [
         assert.match(g1000.question(), /^Load the SkyDemon route EDBB-EDCC/);
         pilot.answer(answer);
         await holds(world, 30, TUNED);
-        assert.match(page.said("routeLine"), said_);
+        assert.match(page.tells("routeLine"), said_);
         assert.deepEqual(said(page), [WAITS, OFF_AND_ON]);
         assert.equal(lines(world, NOTE), 1);
         pilot.powerOff();
@@ -862,7 +862,7 @@ for (const [name, answer] of [
         assert.equal(lines(world, NOTE), 0);
         pilot.answer(answer);
         await holds(world, 30, TUNED);
-        assert.match(page.said("routeLine"), /EDBB-EDCC not loaded/);
+        assert.match(page.tells("routeLine"), /EDBB-EDCC not loaded/);
         assert.deepEqual(said(page), [WAITS, OFF_AND_ON]);
         assert.equal(lines(world, NOTE), 1);
         pilot.powerOff();

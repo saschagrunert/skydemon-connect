@@ -365,7 +365,7 @@
   /**
    * The fuel and payload without SkyDemon's plan, of own, see OwnLoads, as
    * values below their names, see figuresHtml: "Fuel on board", 40.0 gal,
-   * and "Mass now", 1,121 kg, of 1,200 kg, in red above that: "" without
+   * and "Weight now", 1,121 kg, of 1,200 kg, in red above that: "" without
    * either.
    * @param {OwnLoads | null} own
    */
@@ -386,7 +386,7 @@
       const text = thousands(m.kg) + " kg";
       const above = m.maxKg > 0 && m.kg > m.maxKg;
       figures.push({
-        label: "Mass now",
+        label: "Weight now",
         value: above ? '<span class="sdc-low">' + text + "</span>" : text,
         note: m.maxKg > 0 ? "of " + thousands(m.maxKg) + " kg" : "",
       });

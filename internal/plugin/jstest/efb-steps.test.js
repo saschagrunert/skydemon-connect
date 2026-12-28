@@ -110,10 +110,10 @@ test("Sender: the steps to a set cockpit follow the aircraft's battery and avion
     "Avionics are starting",
     0,
   ]);
-  assert.match(t.s.steps.get().text, /in 5 seconds, once their power/);
+  assert.match(t.s.steps.get().text, /^Cockpit set in 5 seconds$/);
   second(t, 4000);
   assert.equal(told(t.s)[3], 4);
-  assert.match(t.s.steps.get().text, /in 1 second, once their power/);
+  assert.match(t.s.steps.get().text, /^Cockpit set in 1 second$/);
   // The power gone again: back to it.
   t.values["ELECTRICAL AVIONICS BUS VOLTAGE"] = 0;
   second(t, 100);
@@ -270,10 +270,7 @@ test("Sender: taxiing at the route's start with the avionics off, the steps say 
   await poll(t.s);
   second(t);
   assert.equal(t.s.steps.get().title, "Stop the aircraft");
-  assert.match(
-    statusLine(t.s),
-    /\|Stop to have the cockpit set\|Step 2 of 5\|/,
-  );
+  assert.match(statusLine(t.s), /\|Stop to have the cockpit set\|$/);
   t.values["GROUND VELOCITY"] = 0;
   await poll(t.s);
   second(t);
@@ -506,7 +503,7 @@ test("Sender: an arrival preset alone is no set cockpit: the turnaround after it
   second(t);
   assert.match(t.s.setupState.get(), /waits for the avionics' power/);
   assert.equal(told(t.s)[2], "Turn on the battery");
-  assert.match(statusLine(t.s), /\|Turn on the battery\|Step 3 of 5\|/);
+  assert.match(statusLine(t.s), /\|Turn on the battery\|$/);
 });
 
 test("Sender: the avionics' question about the route goes before the steps, as something to do", async () => {
@@ -690,7 +687,7 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
   const t = cockpitSender({ route: NAV_ROUTE });
   await poll(t.s);
   const cells = setupCells(t.s.setupLines.get());
-  assert.deepEqual(plain(cells.bad), []);
+  assert.deepEqual(plain([cells.hand, cells.bad]), [[], []]);
   const figures = cells.figures.map(text);
   for (const want of [
     "Altitude 4,500 ft",
@@ -726,7 +723,9 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
     "NAV2 course 120°: the leg to <b>'s magnetic course",
     "COM1 <b> 121.900: EDAA's, of the sim's airport data",
     "Autopilot altitude FL80 not taken by this aircraft",
+    "COM2 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own",
     "ADF not set: no NDB on the route",
+    "Transponder not set: no VFR code known for EDAA",
     "QNH stays, changed since",
     "Lights on",
   ]);
@@ -735,10 +734,32 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
     "NAV2 course 120°",
     "COM1 121.900 EDAA <b>",
   ]);
+  // To set by hand, in a cell too, but as text what has a reason of its own;
+  // nor is said what the route has none of.
+  assert.deepEqual(plain(odd.hand.map(text)), ["Altitude FL80"]);
   assert.deepEqual(plain(odd.bad), [
-    "Autopilot altitude FL80 not taken by this aircraft",
+    "COM2 went back to 124.850 after it was set, also when set again: the aircraft's radio keeps its own",
   ]);
-  assert.deepEqual(plain(odd.not), ["ADF (no NDB on the route)"]);
+  assert.deepEqual(plain(odd.not), [
+    "transponder (no VFR code known for EDAA)",
+  ]);
+  const refusing = setupCells([
+    "NAV1 course 093° not taken by this aircraft",
+    "Heading bug 093° not taken by this aircraft",
+    "COM2 ATIS 123.130 not taken by this aircraft",
+    "COM1 CTAF 122.605 not taken by this aircraft",
+    "Altimeter QNH 1018 hPa not taken by this aircraft",
+    "Altimeter QNH 1018 hPa not taken by this aircraft (the altimeter is on STD)",
+  ]);
+  assert.deepEqual(plain(refusing.hand.map(text)), [
+    "Heading, course 093°",
+    "COM1 122.605 CTAF",
+    "COM2 123.130 ATIS",
+    "QNH 1018 hPa",
+  ]);
+  assert.deepEqual(plain(refusing.bad), [
+    "Altimeter QNH 1018 hPa not taken by this aircraft (the altimeter is on STD)",
+  ]);
 
   // Set again after it changed is as set; what went back, or stays, isn't.
   const again = setupCells([
@@ -775,7 +796,8 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
   ];
   const changed = (lines) => {
     const c = setupCells(lines, null, first);
-    return [plain(c.figures.map(text)), plain(c.bad)];
+    assert.deepEqual(plain(c.bad), []);
+    return [plain(c.figures.map(text)), plain(c.hand.map(text))];
   };
   const kept = [
     "QNH 1018 hPa",
@@ -816,16 +838,17 @@ test("setupCells: the values the set-up says it set, what the aircraft didn't ta
     [["NAV1 course 093°", ...kept.slice(3)], []],
   );
   const refused = "Autopilot altitude 5,500 ft not taken by this aircraft";
-  const [left, bad] = changed([refused]);
+  const [left, hand] = changed([refused]);
   assert.ok(!left.some((f) => f.startsWith("Altitude")));
-  assert.deepEqual(bad, [refused]);
+  assert.deepEqual(hand, ["Altitude 5,500 ft"]);
   // That of the airport alone, of several, as a real one says it.
   const far = cockpitSender({ route: FAR_OLD_ROUTE });
   await poll(far.s);
   assert.equal(far.s.setupOf(), "airport");
-  assert.deepEqual(plain(setupCells(far.s.setupLines.get()).not), [
-    "autopilot altitude, heading bug, courses, NAV, ADF and transponder, fuel and payload (no route)",
-  ]);
+  const NONE =
+    "Autopilot altitude, heading bug, courses, NAV, ADF and transponder not set, fuel and payload not loaded: no route";
+  assert.ok(far.s.setupLines.get().includes(NONE));
+  assert.deepEqual(plain(setupCells(far.s.setupLines.get()).not), []);
 
   // Before it: as far as known, with the loads where they are switched on.
   const scope = app(
@@ -877,13 +900,14 @@ test("setupCells, comingCells: the transponder's code in a cell, or why it isn't
   const text = (f) => [f.label, f.value, f.note].filter(Boolean).join(" ");
   const cells = (lines, earlier) => {
     const c = setupCells(lines, null, earlier);
-    return plain([c.figures.map(text), c.bad, c.not]);
+    assert.deepEqual(plain(c.bad), []);
+    return plain([c.figures.map(text), c.hand.map(text), c.not]);
   };
   const set = "Transponder 7000: the VFR code at EDAA";
   assert.deepEqual(cells([set]), [["Transponder 7000 VFR"], [], []]);
   const refused = "Transponder 7000 not taken by this aircraft";
-  assert.deepEqual(cells([refused]), [[], [refused], []]);
-  assert.deepEqual(cells([refused], [set]), [[], [refused], []]);
+  assert.deepEqual(cells([refused]), [[], ["Transponder 7000 VFR"], []]);
+  assert.deepEqual(cells([refused], [set]), [[], ["Transponder 7000 VFR"], []]);
   assert.deepEqual(
     cells(["Transponder 7000: changed to 4512 meanwhile"], [set]),
     [[], [], ["transponder (changed to 4512 meanwhile)"]],

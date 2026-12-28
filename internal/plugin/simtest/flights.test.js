@@ -73,7 +73,7 @@ const HOUR_S = 3600;
 // parked.
 const MAY_LOG = [
   "SkyDemonConnect isn't answering",
-  /^Before takeoff: the aircraft holds /,
+  /^Before takeoff: fuel /,
   /^ED\w\w-ED\w\w ends here\. /,
 ];
 

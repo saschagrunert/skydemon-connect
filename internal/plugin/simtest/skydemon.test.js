@@ -76,7 +76,10 @@ test("without a route plugin, a new route saved while taxiing out is told of bef
     assert.equal(page.said("statusBar"), TEXT);
     skyDemon.save(route(EDBB, EDCC));
     await pilot.taxi(10);
-    assert.match(page.said("statusBar"), /Tap Send to avionics/);
+    assert.match(
+      page.said("statusBar"),
+      /^New route: the avionics still have the old one$/,
+    );
     pilot.tapSend();
     await pilot.taxi(10);
     assert.equal(page.said("statusBar"), TEXT);

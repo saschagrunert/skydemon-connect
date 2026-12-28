@@ -342,7 +342,7 @@ const TAPS = {
     changes: [(s) => s.importQuestion.set("q2")],
   },
   loadNewest: {
-    clicks: [["load"], ["loadHere"]],
+    clicks: [["load"], ["loadHere"], ["reload"]],
     changes: [(s) => s.canLoad.set(false)],
   },
   openInSkyDemon: {
@@ -370,7 +370,7 @@ const TAPS = {
   },
   planInSimBrief: { clicks: [["plan"]], changes: [(s) => s.files.pick(2)] },
   sendNewest: {
-    clicks: [["send"], ["sendHere"]],
+    clicks: [["send"], ["sendHere"], ["sendAgain"]],
     changes: [
       (s) => s.canSend.set(false),
       (s) => s.sent.set(true),
