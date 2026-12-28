@@ -10,6 +10,7 @@ import {
   costText,
   differenceText,
   factsOf,
+  hasCosts,
   isBlown,
   isTooHigh,
   moreCostText,
@@ -74,10 +75,9 @@ const fuelWidth = (size, unit) => (choice) =>
 const costWords = (scene, choice, hasUnit) => {
   const words = costText(scene, choice);
   if (!hasUnit) {
-    return words.replace(/^[^\d–]+/, "");
+    return words.replace(/^\D+/, "");
   }
-  const isBare = choice.cost === null || scene.money?.currency === "";
-  return words && isBare ? `cost ${words}` : words;
+  return words && scene.money?.currency === "" ? `cost ${words}` : words;
 };
 
 /** @type {(scene: Scene, size: number, hasUnit: boolean) => Width} */
@@ -264,7 +264,6 @@ export function keyForm(full, scene, unit, lines) {
       74 +
       KEY_LINE *
         (Number(stacked) +
-          Number(scene.money !== null) +
           Number(sub.sub === "below") +
           Number(warned) +
           factLines),
@@ -467,11 +466,11 @@ export function keyElements(form, scene, choice, unit, left, top) {
     ),
   );
 
-  if (scene.money) {
+  if (hasCosts(scene.list)) {
     y += KEY_LINE;
     const [cost, more] = costOf(form, scene, choice);
     elements.push(
-      start(cost, form.size, choice.cost === null ? "fd-d" : main),
+      cost && start(cost, form.size, main),
       more && end(more, SMALL, "fd-d"),
     );
   }

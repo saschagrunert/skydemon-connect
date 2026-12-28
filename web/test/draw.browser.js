@@ -385,6 +385,45 @@ browserTest(
   },
 );
 
+browserTest(
+  "a cost has a place only where one of the choices has it",
+  PC,
+  async ({ page, url }) => {
+    // The plan's aircraft has no rate, the other one has.
+    for (const width of [NARROW, WIDE]) {
+      await draw(page, url, "unrated", { width });
+      const heights = [];
+      /** The words of it, once a question is asked, or a pick made. */
+      const costs = async (change) => {
+        heights.push(
+          await page.evaluate((change) => {
+            window.view.update(change);
+            return Math.round(window.view.height);
+          }, change),
+        );
+        const words = await texts(page, ".fd svg text");
+        return words.filter((text) => /cost|€|^\W+$/i.test(text));
+      };
+      const head = width === WIDE ? ["Cost"] : [];
+      const where = `${width} px`;
+      const bare = { aircraft: "D-EXXX", altitude: "4500" };
+      for (const question of ["altitude", "route"]) {
+        assert.deepEqual(await costs({ question, picks: bare }), [], where);
+      }
+      const other = { aircraft: "D-EYYY" };
+      const question = "aircraft";
+      for (const picks of [bare, other]) {
+        const one = await costs({ question, picks });
+        assert.deepEqual(one, ["€113", ...head], where);
+      }
+      // No pick of one question moves the page.
+      assert.equal(heights.at(-1), heights.at(-2), where);
+      const all = await costs({ question: "altitude" });
+      assert.equal(all.filter((text) => /^€\d+$/.test(text)).length, 6, where);
+    }
+  },
+);
+
 browserTest("keys in several lines", PHONE, async ({ page, url }) => {
   await draw(page, url, "profiles", { width: NARROW, question: "power" });
   const places = await page.evaluate(() =>

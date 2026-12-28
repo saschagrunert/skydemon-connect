@@ -20,7 +20,7 @@ const (
 	noRunway      = "No runway known"
 	noElevation   = "Elevation not known"
 	noSnowSurface = "No figure for snow or ice as a surface"
-	noState       = "No figure for what is on the runway"
+	noState       = "No figure for this runway condition"
 	tooMuchTail   = "Tailwind beyond the handbook"
 	tooSteep      = ": too steep for a figure"
 	generalRules  = " and general rules"

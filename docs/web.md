@@ -187,8 +187,8 @@ without reserves.
 - SkyDemon's files name no currency, so the page starts with the one of
   your time zone, where it knows it. Another one is only another sign:
   nothing is converted.
-- An aircraft without a rate has a dash beside the others, and where none
-  has one, no cost is shown at all: enter a rate under **Aircraft**.
+- An aircraft without a rate shows no cost, also beside others that have
+  one: enter a rate under **Aircraft**.
 
 Your rates and prices stay in this browser. The files the page saves have
 SkyDemon's.
@@ -279,9 +279,9 @@ much runway the flight needs to or from 50 ft, and how much is **left** or
 **too short**. A line above the drawing has what is left at each, e.g.
 `290 m left at EDKB, 530 m at EDFE`, or which one is too short or tight, and
 leads there. A ring before it marks what isn't sure, as long as the wind or
-the temperature isn't known, a dry runway is counted in the rain, or an
-airfield isn't checked. All runways are drawn to one scale, as you fly them,
-from the left to the right.
+the temperature isn't known, rain is forecast but the figures are for a dry
+runway, or an airfield isn't checked. All runways are drawn to one scale, as
+you fly them, from the left to the right.
 
 <p>
 <img src="images/web/runways-1440.png" width="720"
@@ -294,10 +294,10 @@ runway 26 of EDFE, from its displaced threshold on, with more than 500 m left">
   less left than is **advised**: a third more for a takeoff, 43 % more for a
   landing. The hatching ends where that does.
 - **Runway 29** opens the runways of the airfield, to take another one, to
-  say what is on it, from dry to snow, and to see line by line how its
+  set its condition, from dry to snow, and to see line by line how its
   figure comes about. The forecast may say that rain or snow falls, but
-  what is on the runway you decide: until then a dry one counts, and the
-  page says so.
+  the runway's condition is yours to set: until then the figures are for a
+  dry one, and the page says so.
 - **Enter another one**, there, is for a runway that isn't listed or that
   is shorter than listed. It counts for each flight from or to there. A
   displaced threshold listed for its number still counts for the landing.

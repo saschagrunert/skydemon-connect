@@ -873,6 +873,13 @@ export const EXTREMES = {
     rates: { "D-EXXX": 980, "D-EZZZ": 230 },
     currency: "CHF",
   }),
+  // The plan's aircraft without a rate, beside one that has one.
+  unrated: flightOf({
+    aircraft: ["D-EXXX", "D-EYYY"],
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+    rates: { "D-EYYY": 162 },
+    currency: "EUR",
+  }),
   cheap: flightOf({
     aircraft: ["D-EXXX", "D-EYYY"],
     routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },

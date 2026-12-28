@@ -109,7 +109,7 @@ browserTest(
     assert.equal(await page.locator(".assumed").count(), 0);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m asphalt, level, \d+ kt headwind(, \d+ from the (left|right))?, 15 °C Rain is forecast, a dry runway is counted\. What is on the runway\?$/,
+      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m asphalt, level, \d+ kt headwind(, \d+ from the (left|right))?, 15 °C Rain is forecast, but the figures are for a dry runway\. Set condition$/,
     );
     const now = await picture(page, 0).getAttribute("aria-label");
     const metres = (label) =>
@@ -337,20 +337,20 @@ browserTest(
     await fly(page, url);
     await addWind(page);
     const asks =
-      /Rain is forecast, a dry runway is counted\. What is on the runway\?/;
+      /Rain is forecast, but the figures are for a dry runway\. Set condition/;
     assert.match(await says(page, 0), asks);
     await tap(page, "ground-from");
     const ground = pane(page).getByRole("radiogroup", {
-      name: "What is on it",
+      name: "Runway condition",
     });
     assert.equal(await ground.locator(":checked").count(), 0);
     assert.match(
       await textOf(pane(page)),
-      /Rain is forecast, a dry runway is counted\./,
+      /Rain is forecast, but the figures are for a dry runway\./,
     );
     await ground.getByText("Dry", { exact: true }).click();
     assert.equal(await ground.locator(":checked").inputValue(), "dry");
-    assert.doesNotMatch(await textOf(pane(page)), /is counted/);
+    assert.doesNotMatch(await textOf(pane(page)), /figures are for/);
     await close(page);
     assert.doesNotMatch(await says(page, 0), /forecast/);
     // Of the other one nobody has said it.
@@ -443,13 +443,16 @@ browserTest(
 );
 
 browserTest(
-  "a runway and what is on it are picked, and stay with the airfield",
+  "a runway and its condition are picked, and stay with the airfield",
   { ...PHONE, answer: wind },
   async ({ page, url }) => {
     await fly(page, url, alternate());
     await addWind(page);
     await tap(page, "runway-to");
-    const ends = pane(page).getByRole("radiogroup", { name: "Runway" });
+    const ends = pane(page).getByRole("radiogroup", {
+      name: "Runway",
+      exact: true,
+    });
     const names = () => ends.locator(".strip-of > b").allInnerTexts();
     assert.deepEqual(await names(), ["08", "08R", "26", "26L"]);
     assert.match(await textOf(pane(page)), /Runway 26\. The wind favours it\./);

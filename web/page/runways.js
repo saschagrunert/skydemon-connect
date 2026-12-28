@@ -344,7 +344,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
             { class: "says" },
             dot("open"),
             `${hintWords(field, "")} `,
-            link("ground-" + role, "What is on the runway?", () =>
+            link("ground-" + role, "Set condition", () =>
               openRunway(app, role),
             ),
           ),
