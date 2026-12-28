@@ -1280,7 +1280,7 @@
     if (landings.length === 1 && landings[0].fpm !== null) {
       // Its place, where it isn't drawn, on a line of its own, so that it stays
       // beside the block time.
-      const { spot } = landings[0].note;
+      const spot = spotOf(landings[0].notes);
       figure(
         "Touchdown",
         touchdownText(landings[0].fpm) + " ft/min",
@@ -1314,7 +1314,7 @@
    * @param {Room | null} room
    */
   function touchedHtml(landings, room) {
-    const spots = landings.slice(-LANDINGS_SHOWN).map((l) => l.note.spot);
+    const spots = landings.slice(-LANDINGS_SHOWN).map((l) => spotOf(l.notes));
     const last = spots[spots.length - 1];
     if (!last || !room) {
       return "";
@@ -1718,8 +1718,9 @@
       "</tr>" +
       landings
         .slice(-LANDINGS_SHOWN)
-        .map(
-          (l) =>
+        .map((l) => {
+          const spot = spotOf(l.notes);
+          return (
             "<tr>" +
             [
               zuluText(timeOfDay(landing - l.ago)),
@@ -1731,12 +1732,13 @@
               .map((text) => "<td>" + text + "</td>")
               .join("") +
             "</tr>" +
-            (l.note.spot
+            (spot
               ? '<tr class="sdc-label"><td colspan="5">' +
-                spotHtml(l.note.spot) +
+                spotHtml(spot) +
                 "</td></tr>"
-              : ""),
-        )
+              : "")
+          );
+        })
         .join("") +
       "</table>"
     );

@@ -18,12 +18,11 @@
       .map((part) => part.source)
       .join("_"),
   );
-  // On final, for the CDI: from this near its fix on, in NM, not on a
-  // Direct-To past it from elsewhere, e.g. to the runway. Not anymore this
-  // far, in ft, above the lowest since: a go-around, which has the CDI go
-  // back to GPS, and which the avionics may not tell of. What is wrong
-  // counts once it was at this many looks in a row, a second apart. Design
-  // values.
+  // On final: from this near its fix on, in NM, not on a Direct-To past it
+  // from elsewhere, e.g. to the runway. Not anymore this far, in ft, above the
+  // lowest since: a go-around, which has the CDI go back to GPS, and which the
+  // avionics may not tell of. What is wrong with the CDI counts once it was at
+  // this many looks in a row, a second apart. Design values.
   const FINAL_FIX_NM = 2;
   const WENT_AROUND_FT = 300;
   const WRONG_LOOKS = 3;
@@ -54,9 +53,10 @@
 
   /**
    * What the page shows of the approach: as told, with the minimums set in the
-   * avionics, null for none, and what is wrong with the CDI for it, "" for
-   * nothing, warn on final.
-   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean }} ApproachShown
+   * avionics, null for none, what is wrong with the CDI for it, "" for
+   * nothing, warn on final, and past, whether the aircraft is on its final to
+   * a runway, past its final approach fix: see ApproachCheck.
+   * @typedef {Approach & { minimum: { name: string, ft: number } | null, cdi: string, warn: boolean, past: boolean }} ApproachShown
    */
 
   /**
@@ -159,7 +159,8 @@
   /**
    * Whether the CDI is on what the approach needs, looked at each second near
    * it: said quietly before final, amber on final, see FINAL_FIX_NM, until it
-   * was right past the fix, or the aircraft went around or landed.
+   * was right past the fix, or the aircraft went around or landed. And until
+   * the latter whether it is past the fix, for the trip: see toRunway.
    */
   class ApproachCheck {
     constructor() {
@@ -179,6 +180,8 @@
     /** Before final: what was said of the last one counts no more. */
     leaveFinal() {
       this.final = false;
+      // over: the aircraft went around or landed; done: the CDI is the pilot's.
+      this.over = false;
       this.done = false;
       /** @type {number} */
       this.lowest = Infinity;
@@ -196,12 +199,9 @@
       if (this.of !== of) {
         this.restart(of);
       }
-      const none = { cdi: "", warn: false };
-      if (a.needs === "x" || a.phase === "m") {
-        return none;
+      if (a.phase === "m") {
+        return { cdi: "", warn: false, past: false };
       }
-      const wrong = wrongCDI(a);
-      this.wrong = wrong ? this.wrong + 1 : 0;
       const near = nm <= FINAL_FIX_NM;
       if (a.phase === "a" || (a.phase === "f" && !near)) {
         this.leaveFinal();
@@ -210,12 +210,19 @@
       if (this.final) {
         this.lowest = Math.min(this.lowest, ft);
       }
-      this.done =
-        this.done ||
-        (a.phase === "p" && !wrong) ||
-        ft > this.lowest + WENT_AROUND_FT;
+      this.over = this.over || ft > this.lowest + WENT_AROUND_FT;
+      const past =
+        this.final && a.phase === "p" && a.runway !== "" && !this.over;
+      return Object.assign({ past }, this.lookAtCDI(a));
+    }
+
+    /** What to say of the CDI on a. */
+    lookAtCDI(/** @type {Approach} */ a) {
+      const wrong = a.needs === "x" ? null : wrongCDI(a);
+      this.wrong = wrong ? this.wrong + 1 : 0;
+      this.done = this.done || this.over || (a.phase === "p" && !wrong);
       if (this.done || !wrong) {
-        return none;
+        return { cdi: "", warn: false };
       }
       return this.final && this.wrong >= WRONG_LOOKS
         ? { cdi: wrong.late, warn: true }
@@ -245,7 +252,7 @@
     const a = approachOf(told);
     const landed = onGround();
     // Until the next approach, also after a touch-and-go.
-    check.done = check.done || landed;
+    check.over = check.over || landed;
     if (!a || a.needs === "v" || landed || !positionKnown()) {
       return null;
     }

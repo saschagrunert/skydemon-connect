@@ -1298,6 +1298,162 @@ test("Tracker: a second diversion begins where it does", () => {
   assert.notDeepEqual(plain(began[0]), plain(began[1]));
 });
 
+/** ILS 26 of airport as the page shows it, past its fix unless more says. */
+const ils = (more) =>
+  Object.assign({ past: true, airport: "EDBB", path: "3.0" }, more);
+
+/** What trip says of a glidepath. */
+const glideOf = (trip) => plain(words(trip)).filter((t) => t.includes("°"));
+
+/** The ring of the field at the end of trip. */
+const ringOf = ({ marks }) =>
+  marks
+    .map(({ at }) => at)
+    .filter(({ r }) => r === 7)
+    .pop();
+
+/** The corners of the line ahead in drawing, in px. */
+const lineAhead = ({ marks }) =>
+  plain(marks)
+    .filter(({ tag, at }) => tag === "path" && at["stroke-width"] === 5)
+    .map(({ at }) =>
+      [...at.d.matchAll(/([\d.]+) ([\d.]+)/g)].map((m) =>
+        m.slice(1).map(Number),
+      ),
+    );
+
+test("tripOf: on final the way ahead goes down to the runway, and it says the rate the glidepath takes", () => {
+  const route = routeOf(LEGS);
+  const d = details(route, names(4));
+  // Down 3.0° to the field, 400 ft, at 120 kt.
+  const down = (nm) => Math.min(2000, 400 + (69 - nm) * 318);
+  const all = flown(route, down, { nmFrom: 30 });
+  const said = all.filter((live) => live.at[4].nm < 5);
+  for (const room of ROOMS) {
+    let was = null;
+    for (const live of said) {
+      const { nm: left } = live.at[4];
+      const at = left + " NM before, " + room.w;
+      const before = tripOf(d, live, room, was);
+      assert.deepEqual(
+        plain(tripOf(d, live, room, was, ils({ past: false }))),
+        plain(before),
+      );
+      const trip = tripOf(d, live, room, was, ils());
+      was = trip;
+      check(trip, at);
+      assert.deepEqual(
+        [glideOf(trip), saysOf(trip)],
+        [["3.0° takes 640 ft/min"], []],
+        at,
+      );
+      const [line, ...others] = lineAhead(trip);
+      assert.deepEqual(others, []);
+      // To the ring of the field, on the ground.
+      const { cx, cy } = ringOf(trip);
+      assert.deepEqual(line[line.length - 1], [cx, Math.round(cy)], at);
+      assert.equal(line.length, 2, at);
+      const [end] = lineAhead(before)
+        .slice(-1)
+        .map((l) => l[l.length - 1]);
+      assert.ok(end[1] < cy, at);
+      // The plan, which ends above it, isn't drawn ahead of the aircraft.
+      const plan = trip.marks.find(({ at: a }) => a.stroke === "#8b95a6").at.d;
+      const ends = Number(/([\d.]+) [\d.]+$/.exec(plan)[1]);
+      assert.equal(ends, line[0][0], at);
+    }
+  }
+  // The same figures of the way: nothing but the drawing is another.
+  const live = said[6];
+  const of = (more, change) =>
+    tripOf(d, Object.assign({}, live, change), ROOMS[2], null, ils(more));
+  const does = (does) => ({ trip: Object.assign({}, live.trip, { does }) });
+  assert.deepEqual(glideOf(of({ path: "3.5" }, { gs: 90 })), [
+    "3.5° takes 560 ft/min",
+  ]);
+  assert.deepEqual(glideOf(of({}, does("level"))), ["3.0° takes 640 ft/min"]);
+  // Nothing without a glidepath, in a climb or slower than a flight, nor of
+  // what the plan needs.
+  for (const [more, change] of [
+    [{ path: "" }],
+    [{}, does("climbs")],
+    [{}, { gs: 29 }],
+  ]) {
+    const trip = of(more, change);
+    assert.deepEqual([glideOf(trip), saysOf(trip)], [[], []]);
+    assert.equal(lineAhead(trip)[0][1][1], Math.round(ringOf(trip).cy));
+  }
+  // Another airport's, and on the ground.
+  for (const [more, change] of [
+    [{ airport: "EDCC" }],
+    [{}, does("landed")],
+    [{}, does("starts")],
+  ]) {
+    const without = tripOf(d, Object.assign({}, live, change), ROOMS[2]);
+    assert.deepEqual(plain(of(more, change)), plain(without));
+  }
+});
+
+test("tripOf: on final no altitude is written that the plan had ahead, on a line not drawn", () => {
+  const route = routeOf([
+    [6, 3500],
+    [6, 2000],
+  ]);
+  const d = details(route, names(2));
+  const down = (nm) => Math.min(2000, 400 + (12 - nm) * 318);
+  const live = flown(route, down).find(({ at }) => at[2] && at[2].nm < 5);
+  const levels = (approach) =>
+    plain(words(tripOf(d, live, ROOMS[2], null, approach))).filter((t) =>
+      /^[\d,]+( ft)?$/.test(t),
+    );
+  assert.deepEqual(levels(null), ["2,000 ft"]);
+  assert.deepEqual(levels(ils()), []);
+});
+
+test("tripOf: on final to the alternate it is the same, though nobody knows how high that is", () => {
+  const route = routeOf([[60, 4500]], { alternate: ALTERNATE });
+  const d = details(route, names(1));
+  const [live] = flown(route, () => 1500, { nmFrom: 38, nmTo: 40 }).slice(-1);
+  const path = [
+    [0, 1500, 0],
+    [4, 1400, 120],
+  ];
+  const line = { ft: 1500, altFt: 1500, legFt: 4500, path };
+  const to = { nm: 4, began: { along: 40, nm: 14 }, line };
+  const diverts = Object.assign({}, live, {
+    trip: Object.assign({}, live.trip, { does: "down" }),
+    alternate: { to },
+  });
+  const of = (more) => tripOf(d, diverts, ROOMS[2], null, ils(more));
+  assert.deepEqual(glideOf(of({ airport: "EDCC" })), ["3.0° takes 640 ft/min"]);
+  const trip = of({ airport: "EDCC" });
+  check(trip, "on final to EDCC");
+  // Down to its ring on the ground, not to the destination's 400 ft.
+  const { cx, cy } = ringOf(trip);
+  assert.deepEqual(lineAhead(trip)[0].pop(), [cx, Math.round(cy)]);
+  // The destination's approach, loaded still.
+  assert.deepEqual(glideOf(of()), []);
+});
+
+test("view: the trip on the page Flight is that of the approach, at once as it is on final", () => {
+  const { sender, view } = shown(DRAWS);
+  const down = (nm) => Math.min(2000, 400 + (69 - nm) * 318);
+  const live = flown(routeOf(LEGS), down, { nmFrom: 30, nmTo: 66 }).pop();
+  const approach = Object.assign(
+    scope.approachOf(
+      "np_50.0000_8.0000_ILS_110.30_IFSW_257_3.0____EDBB_26_ILS 26",
+    ),
+    { minimum: null, cdi: "", warn: false },
+  );
+  sender.approach.set(Object.assign({}, approach, { past: false }));
+  sender.live.set(live);
+  assert.deepEqual(glideOf(view.trip), []);
+  sender.approach.set(Object.assign({}, approach, { past: true }));
+  assert.deepEqual(glideOf(view.trip), ["3.0° takes 640 ft/min"]);
+  sender.approach.set(null);
+  assert.deepEqual(glideOf(view.trip), []);
+});
+
 test("view: the trip on the page Flight keeps its scale", () => {
   const { r, sender, view } = shown(DRAWS);
   // An element that takes all that is set on it, with as many in it.

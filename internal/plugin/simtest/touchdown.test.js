@@ -72,7 +72,7 @@ test("the landing keeps what it needed as it touched down, whatever is told of t
     assert.ok(end.needM > 300, String(end.needM));
     await pilot.land();
     await pilot.taxi(40);
-    const spot = () => efb.flown().landings[0].note.spot;
+    const spot = () => efb.flown().landings[0].notes[0].spot;
     const { airport, end: drawn, m } = spot();
     assert.deepEqual([airport, drawn.name], ["EDBB", "09"]);
     assert.ok(m > 200 && m < 300, String(m));
@@ -87,7 +87,7 @@ test("the landing keeps what it needed as it touched down, whatever is told of t
     assert.equal(spot().end.needM, end.needM);
   }));
 
-test("circuits with a bounce: each landing has the place of its last touchdown", () =>
+test("circuits with a bounce: each landing has the rate of its hardest touchdown and the place of its first", () =>
   session({ avionics: null }, async (world) => {
     const { pilot, efb } = world;
     withRunway(world, EDAA);
@@ -115,7 +115,7 @@ test("circuits with a bounce: each landing has the place of its last touchdown",
     const said = page.said("landed");
     const m = (/** @type {RegExp} */ of) => Number((of.exec(said) || [])[1]);
     const first = m(/Z \| 240 \| .*? \| RWY 09, (\d+) m past the threshold/);
-    const last = m(/Z \| 60 \| .*? \| RWY 09, (\d+) m past the threshold/);
-    // 4 s on at 65 kt: 134 m.
-    assert.ok(Math.abs(last - first - 134) <= 20, said);
+    const last = m(/Z \| 180 \| .*? \| RWY 09, (\d+) m past the threshold/);
+    // Not 4 s on at 65 kt, 134 m, as the bounce ended.
+    assert.ok(Math.abs(last - first) <= 20, said);
   }));

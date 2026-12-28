@@ -2127,7 +2127,10 @@
       this.shown("nextCard", !!next);
       this.html("nextHead", next ? next.head : "");
       this.html("nextRow", next ? next.row : "");
-      this.showTrip(next && d ? tripOf(d, live, this.room, this.trip) : null);
+      const approach = this.sender.approach.get();
+      this.showTrip(
+        next && d ? tripOf(d, live, this.room, this.trip, approach) : null,
+      );
       this.part("nextEnd", next ? next.end : "");
     }
 

@@ -817,7 +817,7 @@ const FLOWN = {
       kias: null,
       cross: null,
       head: null,
-      note: { spot: null },
+      notes: [],
     },
   ],
   levels: [],

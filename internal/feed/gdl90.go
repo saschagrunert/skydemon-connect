@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/gdl90"
+	"github.com/saschagrunert/skydemon-connect/internal/geoid"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/targets"
 )
@@ -198,7 +199,7 @@ func (f *Feed) runGDL90(ctx context.Context) {
 				r := ownReport(own, f.out.Name)
 				msgs = append(msgs, gdl90.OwnshipReport(&r))
 
-				if geo := gdl90.OwnshipGeoAltitude(own.AltM / position.FeetToMeters); geo != nil {
+				if geo := gdl90.OwnshipGeoAltitude(ellipsoidFt(&own)); geo != nil {
 					msgs = append(msgs, geo)
 				}
 
@@ -240,13 +241,18 @@ func (f *Feed) sendAll(msgs [][]byte, dests []netip.AddrPort) {
 	}
 }
 
+// ellipsoidFt is the height of s above the WGS-84 ellipsoid in feet, for
+// the Ownship Geometric Altitude: SkyDemon takes the geoid's undulation off
+// it again to show the altitude MSL.
+func ellipsoidFt(s *position.Sample) float64 {
+	return (s.AltM + geoid.UndulationM(s.Lat, s.Lon)) / position.FeetToMeters
+}
+
 // ownReport is the Ownship Report of s, called name, with its pressure
 // altitude, as the ICD has it, or its altitude MSL where the sim told
-// none, see position.Sample.PressureAltitudeFt: the Ownship Geometric
-// Altitude, sent with it, has the altitude MSL. UNCONFIRMED: that
-// SkyDemon takes a traffic's height relative to the Ownship Report's
-// pressure altitude, as the ICD has it, not to the Geometric Altitude,
-// which would put each target off by the difference. Below
+// none, see position.Sample.PressureAltitudeFt: SkyDemon takes a
+// traffic's height relative to it, as the ICD has it, and the own altitude
+// from the Ownship Geometric Altitude, see ellipsoidFt. Below
 // position.MinTrackKnots the track is the heading, and says so: also of
 // a sample whose ground speed the feed zeroed, see stateLocked, whose
 // heading is sent then.

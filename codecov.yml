@@ -27,5 +27,6 @@ coverage:
 # the zip every user downloads, so their tests count.
 ignore:
   - internal/testutil
+  - internal/geoid/gengeoid
   - internal/icon/genpng
   - internal/places/genplaces

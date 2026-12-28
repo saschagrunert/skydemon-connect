@@ -323,11 +323,20 @@ there. The whole trip comes back only where more than 35 NM are left
 again. A trip under 40 NM always shows all of it. The next point is
 drawn over the aircraft, so that you see it to the last.
 
-It tells no rate in the last mile, none too steep to fly, and none to a
+On final it leads down to the runway: from the final approach fix of
+[the approach](#the-approach) loaded in the avionics on, the line goes from
+you straight to the field, without the plan's, and in the place of `Needs`
+stands the rate the glidepath takes at your ground speed, e.g.
+`3.0° takes 640 ft/min`. It says nothing there where the avionics have no
+glidepath, e.g. of an RNAV approach, nor while you climb. After a go-around,
+and on a circling approach, all is as before the fix. The times and the fuel
+stay those to 1,000 ft above the field.
+
+It tells no other rate in the last mile, none too steep to fly, and none to a
 place whose elevation the app doesn't know: an alternate, or a destination
 without an airfield in MSFS. Within 250 ft of the altitude planned you are
-drawn on it. Your altitude is the altimeter's, on a flight level that of
-standard pressure; the descent is by the altimeter.
+drawn on it, except on final. Your altitude is the altimeter's, on a flight level
+that of standard pressure; the descent is by the altimeter.
 
 <img src="images/efb/above-936.png" width="420"
 alt="The page Flight above the altitude planned: the aircraft and the blue
@@ -514,8 +523,9 @@ The G3X Touch flies every approach by GPS, so there the card says nothing
 of the CDI. Nor does it for an NDB approach, or one whose final approach fix
 the avionics' data don't mark. Vectored to final without activating the leg
 to the fix, the avionics don't tell that you are on final: the line then stays
-quiet. So it does on a Direct-To to the runway, unless you pass within 2 NM of
-the fix. The card goes as you land.
+quiet, and [the trip](#the-trip-from-the-side) as before the fix. So they do on
+a Direct-To to the runway, unless you pass within 2 NM of the fix. The card goes
+as you land.
 
 ### Tap a frequency
 
@@ -611,12 +621,12 @@ by the route from its start to its destination, it compares:
   SkyDemon's cruise profile there. A climb isn't measured: it changes too
   much with the weight, speed and air.
 
-Below are the block time, the last **Touchdown**, so after a bounce it
-isn't the hardest, and the block times. The touchdown has how fast the
-aircraft came down, its airspeed, and the wind across and along its nose.
-Below it is the runway to scale, as
+Below are the block time, the **Touchdown** and the block times. The
+touchdown has how fast the aircraft came down, of a bounce the hardest touch,
+its airspeed, and the wind across and along its nose, both as it first touched
+down. Below it is the runway to scale, as
 [Takeoff and landing](#takeoff-and-landing) draws it, with the aircraft
-where it touched down, e.g. `280 m past the threshold`: where the darker
+where it first touched down, e.g. `280 m past the threshold`: where the darker
 blue ends is where the figures had it touch down. They are those of your
 route's destination or alternate as you landed, told below it, e.g.
 `Calculated: needs 580 of 1,400 m`; elsewhere, or for an aircraft without

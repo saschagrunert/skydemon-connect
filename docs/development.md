@@ -95,10 +95,10 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/exexml`: adds or removes SkyDemonConnect in MSFS's exe.xml.
 - `internal/feed`: sends the newest position to the outputs, keeps the
   sim's METARs the EFB app hands over and sends them as FIS-B, and tells
-  its status. Not yet confirmed in the sim: that MSFS gives `PRESSURE
-ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
-  which the GDL90 reports carry, and that SkyDemon then shows traffic at
-  the right height relative to yours at a QNH far from 1013 hPa.
+  its status. SkyDemon takes the traffic's height relative to the
+  pressure altitude of GDL90's Ownship Report. Not yet confirmed in the
+  sim: that MSFS gives `PRESSURE ALTITUDE` of the user's aircraft and of
+  AI aircraft, each its own, which the GDL90 reports carry.
 - `internal/fetch`: the HTTP client and GET the web clients share,
   GitHub's too.
 - `internal/fileio`: writes files whole or not at all, under the first
@@ -123,6 +123,12 @@ ALTITUDE` of the user's aircraft and of AI aircraft, each its own,
   dispatch page.
 - `internal/gdl90`: the GDL90 messages of the own aircraft, the traffic
   and the weather.
+- `internal/geoid`: how far mean sea level is from the WGS-84 ellipsoid,
+  which SkyDemon takes GDL90's geometric altitude to be above. Its table,
+  `egm96.bin`, is committed; `gengeoid` in it made it of `egm96-15.pgm`,
+  of `egm96-15.zip` in
+  [GeographicLib's geoids](https://sourceforge.net/projects/geographiclib/files/geoids-distrib/):
+  `go run ./internal/geoid/gengeoid egm96-15.pgm internal/geoid/egm96.bin`.
 - `internal/geonames`: names SkyDemon's towns from GeoNames.
 - `internal/gtn`: writes the route as a flight plan for the TDS GTNXi, and
   its points' names as the GTN's user waypoints.

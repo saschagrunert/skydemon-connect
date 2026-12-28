@@ -371,6 +371,7 @@ func TestOwnshipGeoAltitude(t *testing.T) {
 		{[]byte{11, 0xFF, 0xEC, 0x00, 0x0A}, -100},
 		{[]byte{11, 0x00, 0x01, 0x00, 0x0A}, 3},
 		{[]byte{11, 0x7F, 0xFF, 0x00, 0x0A}, 1e9},
+		{[]byte{11, 0x80, 0x00, 0x00, 0x0A}, -1e9},
 	}
 
 	for _, tc := range tests {
@@ -396,7 +397,8 @@ func TestForeFlightID(t *testing.T) {
 	want = append(want, 0x65, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
 	want = append(want, "SkyDemon"...)
 	want = append(want, "SkyDemonConnect "...)
-	want = append(want, 0, 0, 0, 1)
+	// No capability: geometric altitudes are above the ellipsoid, not MSL.
+	want = append(want, 0, 0, 0, 0)
 
 	if !bytes.Equal(got, want) {
 		t.Errorf("ForeFlightID = % X, want % X", got, want)

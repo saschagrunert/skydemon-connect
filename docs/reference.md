@@ -256,7 +256,8 @@ its kind, e.g. a helicopter or a glider, but moves yours only about once
 a second, without attitude. With X-Plane, yours moves 30 times a second
 with its attitude, and every aircraft looks like an aeroplane. Both go
 out all the time, so each device picks its own, e.g. GDL90 on the tablet
-for the traffic, and X-Plane on the PC for a smooth map.
+for the traffic, and X-Plane on the PC for a smooth map. Your altitude is
+MSL in SkyDemon with either.
 
 **Send GDL90** in **Settings…** turns it off and on at once, `-no-gdl90`
 for one start. Like the rest, it only goes out: nothing needs to be let

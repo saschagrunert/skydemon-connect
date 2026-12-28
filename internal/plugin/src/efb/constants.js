@@ -290,7 +290,8 @@
   // cockpit set-up, from when the page first showed it: time to set the
   // rest by hand. The Cockpit page goes on naming it.
   const SETUP_WARN_MS = 300000;
-  // Below this ground speed no times are worked out.
+  // Below this ground speed no times are worked out, nor the rate a glidepath
+  // takes.
   const MIN_LIVE_KT = 30;
   // How quickly the fuel flow shown follows the engines', and the ground
   // speed the times to go are by the aircraft's: per second.
@@ -440,7 +441,7 @@
   const STARTS_S = 15;
   const MAX_LEVELS = 8;
   // The flight is summed up this long after it landed at the earliest, so
-  // that the last touchdown of a bounce counts.
+  // that all touchdowns of a bounce count.
   const LANDED_S = 5;
   // Where the aircraft was, and how far it had come, is kept for the last
   // LOOKS_S, LOOKS_MAX of them at most: a point is told as passed only

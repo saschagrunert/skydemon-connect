@@ -11,12 +11,10 @@
 
   /**
    * The sim's note of the last touchdown: fps its rate, in feet a second,
-   * as the sim has it, lat and lon its place, fpm the rate of descent, in
-   * feet a minute, null where the sim has none, or as long as it is of an
-   * earlier touchdown, see Measured.touchdown, spot where that was on a
+   * as the sim has it, lat and lon its place, spot where that was on a
    * runway, null as long as that isn't known, and n how many came since the
    * aircraft was in the air, e.g. of a bounce.
-   * @typedef {{ fps: number, lat: number, lon: number, fpm: number | null, spot: Spot | null, n: number }} TouchdownNote
+   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number }} TouchdownNote
    */
 
   /**
@@ -30,10 +28,32 @@
       fps: Number(read("PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second")),
       lat: Number(read("PLANE TOUCHDOWN LATITUDE", "degrees")),
       lon: Number(read("PLANE TOUCHDOWN LONGITUDE", "degrees")),
-      fpm: null,
       spot: null,
       n: 0,
     };
+  }
+
+  /** The rate of descent note has, in feet a minute. */
+  function fpmOf(/** @type {TouchdownNote} */ note) {
+    return Math.abs(note.fps) * 60;
+  }
+
+  /**
+   * The one of notes, a landing's, with the spot where it first touched down,
+   * as far as that is known, null for none.
+   * @param {TouchdownNote[]} notes
+   */
+  function touchedAt(notes) {
+    return notes.find((note) => note.spot) || null;
+  }
+
+  /**
+   * The spot of touchedAt, null for none.
+   * @param {TouchdownNote[]} notes
+   */
+  function spotOf(notes) {
+    const at = touchedAt(notes);
+    return at && at.spot;
   }
 
   /**
@@ -44,9 +64,9 @@
    * needed are the landings the route may end with, of which the runway's has
    * what it needed, as told by the touchdown: see FieldLooks.landings.
    * Logs what the sim noted, also for the log on the PC, see keepNotes, of
-   * the first TOUCHDOWNS_LOGGED of a landing. UNCONFIRMED in the sim: that
-   * the place is set together with the rate, at each touchdown of a bounce
-   * too, and is in the unit asked for.
+   * the first TOUCHDOWNS_LOGGED of a landing. The sim sets the place together
+   * with the rate, at each touchdown, also as the aircraft settles within a
+   * second of the first, metres on.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
    * @param {Pick<Spot, "airport" | "end">[]} needed

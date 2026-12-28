@@ -60,7 +60,8 @@ function component(tag, props, ...children) {
  * of a flight without a route. setupLines() are the set-up's lines now,
  * times() the block times now, flown() the flight summed up after its
  * landing, null before, fields() what is needed to take off and to land,
- * null for not known, passed() when the aircraft passed each
+ * null for not known, approach() the approach the page shows, null for none,
+ * passed() when the aircraft passed each
  * point of the route its pilot log follows, canSend() whether the page
  * has Send to avionics, and tapSend(), tapLoad() and tapSetUp() a tap on
  * it, on Load in the G1000 and on Set up the cockpit now. notifications are
@@ -176,6 +177,7 @@ function efb(world) {
     times: () => Object.assign({}, page.times.get()),
     flown: () => page.flown.get(),
     fields: () => page.fields.get(),
+    approach: () => page.approach.get(),
     passed: () => Array.from(page.live.get().passed),
     canSend: () => !!page.canSend.get(),
     tapSend: () => {

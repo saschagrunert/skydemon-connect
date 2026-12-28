@@ -441,7 +441,7 @@ func TestGDL90TrafficReport(t *testing.T) {
 
 // The reports carry pressure altitudes, as
 // position.Traffic.PressureAltitudeFt compares them; the geometric
-// altitude stays MSL.
+// altitude is above the WGS-84 ellipsoid, and X-Plane's stays MSL.
 func TestGDL90PressureAltitude(t *testing.T) {
 	t.Parallel()
 
@@ -478,10 +478,21 @@ func TestGDL90PressureAltitude(t *testing.T) {
 		}
 
 		// 3400 ft in 25 ft steps from -1000 ft, 176 or 0xB0, in the
-		// 12 bits before the misc bits; 3000 ft in 5 ft steps, 600.
+		// 12 bits before the misc bits; 3000 ft and the geoid's 145 ft
+		// there, 44 m, in 5 ft steps, 629.
 		if len(ownAlt) != 2 || ownAlt[0] != 0x0B || ownAlt[1]>>4 != 0 ||
-			len(geoAlt) != 2 || geoAlt[0] != 0x02 || geoAlt[1] != 0x58 {
+			len(geoAlt) != 2 || geoAlt[0] != 0x02 || geoAlt[1] != 0x75 {
 			t.Errorf("ownship altitude % X, geometric % X", ownAlt, geoAlt)
+		}
+
+		u.mu.Lock()
+		defer u.mu.Unlock()
+
+		if !slices.ContainsFunc(u.got, func(p packet) bool {
+			return p.to == target(1) && strings.HasPrefix(p.msg, "XGPST,") &&
+				strings.Contains(p.msg, ",914.4,")
+		}) {
+			t.Error("no XGPS of 914.4 m, 3000 ft MSL")
 		}
 	})
 }
