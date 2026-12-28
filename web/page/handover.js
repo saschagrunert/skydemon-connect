@@ -274,9 +274,10 @@ const again = (app, flight, plan, to) =>
  * @param {App} app
  * @param {Flight} flight
  * @param {Plan} plan
+ * @param {boolean} isWindy see hasWindWords in plan.js
  * @returns {string}
  */
-export function forSimBrief(app, flight, plan) {
+export function forSimBrief(app, flight, plan, isWindy) {
   const to = isOfSimBrief(flight, plan)
     ? null
     : simbriefLink(app, flight, plan);
@@ -286,7 +287,6 @@ export function forSimBrief(app, flight, plan) {
   const { aircraft } = routeOf(flight, plan);
   const now = Date.now();
   const past = notSent(to, departureOf(app, flight, plan));
-  const isWindy = app.flightState(flight.id).air !== null;
   return [
     to.steps && `gets only one altitude: ${to.level}`,
     past !== null &&

@@ -321,9 +321,14 @@ export interface App {
   noExample(error: unknown): Notice;
   /**
    * Reads what Open-Meteo answered, and keeps it for a reload, see
-   * Session.forecast. It throws a CallError where that is no forecast.
+   * Session.forecast. It throws a CallError where that is no forecast, but
+   * not for fields, the airfields' own one: null for none.
    */
-  readWinds(url: string, answer: Answer): Promise<Winds>;
+  readWinds(
+    url: string,
+    answer: Answer,
+    fields: { url: string; answer: Answer } | null,
+  ): Promise<Winds>;
   /** A forecast by Winds.id, null for one that isn't here any more. */
   winds(id: string): Winds | null;
   /**

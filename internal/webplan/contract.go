@@ -99,6 +99,13 @@ type WindsArg struct {
 	Got    int64  `json:"got"`
 }
 
+// FieldWindsArg is fieldWinds' argument.
+type FieldWindsArg struct {
+	Winds  string `json:"winds"`
+	URL    string `json:"url"`
+	Status int    `json:"status"`
+}
+
 // SimBriefUserArg is simbriefRequest's argument.
 type SimBriefUserArg struct {
 	User string `json:"user"`
@@ -709,6 +716,23 @@ type PlanField struct {
 	Hint     string         `json:"hint"`
 	Dry      bool           `json:"dry"`
 	Sums     distances.Sums `json:"sums"`
+	Air      *FieldAir      `json:"air"`
+}
+
+// FieldAir is the forecast at an airfield.
+type FieldAir struct {
+	Model string    `json:"model"`
+	By    string    `json:"by"`
+	Km    float64   `json:"km"`
+	Near  bool      `json:"near"`
+	Wind  FieldWind `json:"wind"`
+}
+
+// FieldWind is the wind at an airfield.
+type FieldWind struct {
+	From   int  `json:"from"`
+	Kt     int  `json:"kt"`
+	GustKt *int `json:"gustKt"`
 }
 
 // Totals are the figures of a flight.
@@ -960,9 +984,11 @@ type SimBriefRequest struct {
 type WindsRequest struct {
 	Departures map[string]int64 `json:"departures"`
 	URL        *string          `json:"url"`
+	FieldsURL  *string          `json:"fieldsUrl"`
 	Why        *WindsWhy        `json:"why"`
 	Places     int              `json:"places"`
 	Have       *string          `json:"have"`
+	Lacks      bool             `json:"lacks"`
 }
 
 // WindsWhy is why there is nothing to ask Open-Meteo for.

@@ -19,6 +19,7 @@ import { craftOf } from "./picks.js";
 import { openRunway, pickedAt } from "./runwaysheet.js";
 import {
   aboutWords,
+  gustWords,
   hintWords,
   leftWords,
   m,
@@ -29,6 +30,7 @@ import {
 } from "./runwaywords.js";
 import { listed, number, unbroken } from "./text.js";
 import { addWind } from "./windsheet.js";
+import { farWords } from "./windwords.js";
 
 /** What happens at each airfield. */
 const ROLES = { from: "Takeoff", to: "Landing", alternate: "Alternate" };
@@ -70,7 +72,11 @@ export function runwaysPart(app, flight, plan) {
       ),
     ),
     fields.some(({ sums }) => sums.ends[0]?.needM) && keysPart(fields),
-    h("p", { class: "fine" }, [...sourcesOf(fields), GUIDE].join(" ")),
+    h(
+      "p",
+      { class: "fine" },
+      [farWords(fields), ...sourcesOf(fields), GUIDE].filter(Boolean).join(" "),
+    ),
   ];
 }
 
@@ -290,7 +296,7 @@ const VERDICTS = {
  *   is said for all of them, and whether the aircraft can have own distances
  */
 function lanePart(app, field, whole, { reason, assumed, canKeep }) {
-  const { role, airfield, sums } = field;
+  const { role, airfield, sums, air } = field;
   /** @type {EndSums | undefined} */
   const end = sums.ends[0];
   const own = reasonsOf(field).filter((one) => one !== reason);
@@ -330,10 +336,12 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
         ),
         aboutWords(end, pickedAt(app, field).state),
         end.headKt !== null && [", ", windWords(end)],
+        end.headKt !== null && air && gustWords(air.wind),
         field.tempC !== null && [
           ", ",
           h("span", { class: "nb" }, `${number(field.tempC)}\u00a0°C`),
         ],
+        air && [", ", h("span", { class: "nb" }, `by ${air.model}`)],
         others.map((one) =>
           h("span", { class: "says" }, dot("open"), sentence(one)),
         ),

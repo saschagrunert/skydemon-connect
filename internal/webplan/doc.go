@@ -25,7 +25,8 @@
 //     has the names of places, towns.go those of towns, exports.go reads
 //     those SkyDemon's other files have of points, and known.go keeps them.
 //     windsrequest.go says what forecast to ask Open-Meteo for, and winds.go
-//     reads and keeps it, with ground.go the part of it at the ground.
+//     reads and keeps it, with ground.go the part of it at the ground, and
+//     fieldwinds.go does both for the air at the airfields themselves.
 //   - The sums: pick.go says what a flight's picks are and what route they
 //     make, loads.go what is aboard, legs and names of points are in
 //     points.go, and flight.go flies it, in altitudes of levels.go and with

@@ -138,9 +138,15 @@ export function filesKeptInTab() {
 const WINDS = "winds.";
 
 /**
- * A forecast as it came: what was asked, when the answer came, and that.
+ * A forecast as it came: what was asked, when the answer came, and that, and
+ * the same of the airfields' own one, which not each has.
  *
- * @typedef {{ url: string, got: number, answer: string }} StoredWinds
+ * @typedef {{
+ *   url: string,
+ *   got: number,
+ *   answer: string,
+ *   fields?: { url: string, answer: string },
+ * }} StoredWinds
  */
 
 /**

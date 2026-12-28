@@ -476,16 +476,46 @@ export class Session {
    *
    * @param {string} url what was asked
    * @param {Answer} answer
+   * @param {{ url: string, answer: Answer } | null} fields the same of the
+   *   airfields' own one
    */
-  forecast(url, { status, bytes }) {
+  forecast(url, { status, bytes }, fields) {
     const got = Date.now();
     return this.#inTurn(async () => {
       const planner = await this.started;
       const read = planner.ask("winds", { url, status, got }, bytes);
-      this.#know(read, { url, got, answer: new TextDecoder().decode(bytes) });
+      const kept = { url, got, answer: new TextDecoder().decode(bytes) };
+      const more = this.#fieldWinds(planner, read, fields);
+      this.#know(read, more ? { ...kept, fields: more } : kept);
       keepWindsInTab(this.#winds.map(({ kept }) => kept));
       return read;
     });
+  }
+
+  /**
+   * Has the Go part read the airfields' own forecast into the one it goes
+   * with, which does without where it can't.
+   *
+   * @param {Planner} planner
+   * @param {Winds} winds
+   * @param {{ url: string, answer: Answer } | null} fields
+   * @returns {StoredWinds["fields"]} to keep for a reload, undefined for none
+   */
+  #fieldWinds(planner, { id }, fields) {
+    if (!fields) {
+      return undefined;
+    }
+    const { url, answer } = fields;
+    const { status, bytes } = answer;
+    try {
+      planner.ask("fieldWinds", { winds: id, url, status }, bytes);
+      return { url, answer: new TextDecoder().decode(bytes) };
+    } catch (error) {
+      if (error instanceof CallError) {
+        return undefined;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -495,12 +525,22 @@ export class Session {
   async recallWinds() {
     const all = windsKeptInTab();
     const planner = all.length > 0 ? await this.started : null;
-    for (const kept of planner ? all : []) {
-      const { url, got, answer } = kept;
+    if (!planner) {
+      return;
+    }
+    for (const kept of all) {
+      const { url, got, answer, fields } = kept;
       const bytes = new TextEncoder().encode(answer);
       try {
-        const read = planner?.ask("winds", { url, status: 200, got }, bytes);
-        this.#know(/** @type {Winds} */ (read), kept);
+        const read = planner.ask("winds", { url, status: 200, got }, bytes);
+        this.#know(read, kept);
+        if (fields) {
+          const again = new TextEncoder().encode(fields.answer);
+          this.#fieldWinds(planner, read, {
+            url: fields.url,
+            answer: { status: 200, bytes: again },
+          });
+        }
       } catch {
         // A flight in it goes on in still air, see checkAir in air.js.
       }

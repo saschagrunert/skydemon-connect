@@ -43,6 +43,7 @@ import {
   windWords,
 } from "./runwaywords.js";
 import { counted, number, signed, unbroken } from "./text.js";
+import { farWords } from "./windwords.js";
 
 // ---- What is picked
 
@@ -229,6 +230,7 @@ function list(app, field) {
       "p",
       { class: "fine" },
       [
+        farWords([field]),
         taken?.needM && sums.source && sentence(sums.source),
         taken?.needM && sums.assumed.map(sentence).join(" "),
         all.some(({ own }) => !own) &&

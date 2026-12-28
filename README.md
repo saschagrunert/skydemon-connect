@@ -303,12 +303,12 @@ user agent. Those services' own privacy policies apply to what they get.
 [The planner in the browser](docs/web.md) is a page GitHub serves, which
 sees your IP address. Your files stay in the browser: only as you tap
 does the page send your SimBrief username or pilot ID to SimBrief, or open
-SimBrief's page with the flight. For the wind, temperature, pressure and
-rain near your routes and their alternates it asks
-[Open-Meteo](https://open-meteo.com), first as you tap **Add forecast**,
-and from then on for each flight you open on that device, until you turn
-that off, see [What stays on your
-device](docs/web.md#what-stays-on-your-device).
+SimBrief's page with the flight. For the wind near your routes, and the
+wind, temperature, pressure and rain at your airfields and alternates, it
+asks [Open-Meteo](https://open-meteo.com), which can tell which airfields
+these are, first as you tap **Add forecast**, and from then on for each
+flight you open on that device, until you turn that off, see [What stays on
+your device](docs/web.md#what-stays-on-your-device).
 
 The page keeps your last five flights in that browser, as whole files, also
 with the names and weights of people in them, until you forget them there.

@@ -1665,6 +1665,11 @@ figures. How they are made is in
   others in your network may have used up what it gives away in an hour or
   a day.
 
+- `The airfields' own forecast didn't come.`
+
+  The wind and the air at the runways are those of the GFS model at a place up
+  to 20 NM off. Tap **Forecast** and then **Get the newest** to ask again.
+
 - `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
   A route opened later goes elsewhere. Tap **Add forecast** again.

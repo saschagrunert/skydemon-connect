@@ -579,8 +579,8 @@ test("an answer that isn't as in planner.d.ts is seen", () => {
   ]) {
     assert.equal(wrongIn(change), `${at}.${wrong}`);
   }
-  const asked = { departures: { t1: 5 }, url: null, why: null };
-  Object.assign(asked, { places: 0, have: null });
+  const asked = { departures: { t1: 5 }, url: null, fieldsUrl: null };
+  Object.assign(asked, { why: null, places: 0, have: null, lacks: false });
   assert.deepEqual(contract.wrongIn("windsRequest", asked), []);
   for (const [departures, wrong] of [
     [{ t1: 5, t2: "6" }, '.t2: "6" is no number'],
@@ -911,14 +911,19 @@ function forecastFor(address, from, kt) {
   const ground = { temperature_2m: 15, pressure_msl: 1018, precipitation: 0 };
   const hourly = { time };
   const hourly_units = { time: "unixtime" };
+  // With several models each value has its model's name behind its own.
+  const models = list("models");
+  const ends = models.length > 1 ? models.map((one) => `_${one}`) : [""];
   for (const name of list("hourly")) {
     // A level's, or that 10 m above the ground, else one of ground.
     const [, what, hPa] = /^(.*)_(?:(\d+)hPa|10m)$/.exec(name) ?? [name, name];
     const metres = 8000 * Math.log(1013 / hPa);
     const wind = { wind_speed: kt, wind_direction: from };
     const value = { ...ground, ...wind }[what] ?? metres;
-    hourly[name] = time.map(() => value);
-    hourly_units[name] = units[what] ?? "m";
+    for (const end of ends) {
+      hourly[name + end] = time.map(() => value);
+      hourly_units[name + end] = units[what] ?? "m";
+    }
   }
   const longitudes = list("longitude").map(Number);
   const all = list("latitude").map((latitude, i) => ({
@@ -991,6 +996,23 @@ test("flights in the wind, with every pick", () => {
         assert.deepEqual([leg.wind.from, leg.wind.kt], [310, 25], said);
       }
     }
+  }
+
+  // The airfields' own air takes the place of the half degree's.
+  const airsNow = () =>
+    planOf(desk, flight, {}, air[flight.id]).fields.map((field) => field.air);
+  assert.deepEqual(
+    airsNow().map(({ model, near, wind }) => [model, near, wind.gustKt]),
+    airsNow().map(() => ["GFS", false, null]),
+  );
+  desk.ask(
+    "fieldWinds",
+    { winds: fresh.id, url: asked.fieldsUrl, status: 200 },
+    forecastFor(asked.fieldsUrl, 280, 12),
+  );
+  for (const { model, near, wind } of airsNow()) {
+    assert.deepEqual([model, near], ["ICON-D2", true]);
+    assert.deepEqual([wind.from, wind.kt], [280, 12]);
   }
 
   const trip = { trip: trips[0].id, picks: {} };
@@ -1156,6 +1178,12 @@ test("every call says what is wrong with it", () => {
     ["winds", { url, status: 400, got: now }, text("<p>"), "wind-refused"],
     ["winds", { url, status: 200, got: now }, text("[]"), "wind-answer"],
     ["winds", { url: "", status: 200, got: now }, text("[]"), "bad-call"],
+    [
+      "fieldWinds",
+      { winds: "w1", url: "", status: 200 },
+      text("[]"),
+      "wind-gone",
+    ],
     [
       "aircraft",
       {

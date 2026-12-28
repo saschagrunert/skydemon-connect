@@ -2847,6 +2847,28 @@ noscript p {
   stroke: var(--amber);
 }
 
+/* The models of a forecast. */
+.models {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.models div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+}
+
+.models dd {
+  margin: 0;
+}
+
+.models b {
+  color: var(--ink);
+}
+
 /* The way above, the runway below: both as wide as the ground is long. */
 .needs {
   position: relative;
@@ -4817,6 +4839,17 @@ noscript p {
 
   .card .rows li {
     line-height: 1.35;
+  }
+
+  /* Whose weather it is goes on in the line of what isn't counted. */
+  .limits .apart {
+    display: none;
+  }
+
+  /* The wind at three airfields, with its gusts and its model, needs a line
+     more than there is room for. */
+  body:has(.limits .apart):has(.lane:nth-child(3)) {
+    zoom: 0.585;
   }
 
   /* On the screen the bar may have moved one down. */

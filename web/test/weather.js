@@ -37,12 +37,16 @@ const METRES = 0.3048;
  */
 const MILD = { temperature_2m: 15, pressure_msl: 1018, precipitation: 0 };
 
+/** By how many times its gusts are stronger than a wind. */
+const GUSTY = 1.65;
+
 /** The units of the values asked for, those of a level without its pressure. */
 const UNITS = {
   temperature_2m: "°C",
   pressure_msl: "hPa",
   precipitation: "mm",
   wind_speed: "kn",
+  wind_gusts: "kn",
   wind_direction: "°",
   geopotential_height: "m",
 };
@@ -71,6 +75,9 @@ function forecastFor(address, weather = WESTERLY, ground = {}) {
       const longitude = longitudes[i];
       const hourly = { time };
       const units = { time: "unixtime" };
+      // With several models the values have theirs behind their names.
+      const models = list("models");
+      const ends = models.length > 1 ? models.map((one) => `_${one}`) : [""];
       for (const name of list("hourly")) {
         // A level's, or that 10 m above the ground, else one of MILD.
         const [, what, hPa] = /^(.*)_(?:(\d+)hPa|10m)$/.exec(name) ?? [
@@ -81,18 +88,22 @@ function forecastFor(address, weather = WESTERLY, ground = {}) {
           ? Math.round(44330 * (1 - (hPa / 1013.25) ** 0.19))
           : 10;
         const at = { ft: metres / METRES, latitude, longitude };
-        hourly[name] = time.map((_, hours) => {
+        const values = time.map((_, hours) => {
           const [from, kt] = weather({ ...at, hours });
           return (
             {
               ...MILD,
               ...ground,
               wind_speed: Math.round(kt * 10) / 10,
+              wind_gusts: Math.round(kt * GUSTY * 10) / 10,
               wind_direction: Math.round(from + 360) % 360,
             }[what] ?? metres
           );
         });
-        units[name] = UNITS[what];
+        for (const end of ends) {
+          hourly[name + end] = values;
+          units[name + end] = UNITS[what];
+        }
       }
       const elevation = 100;
       return { latitude, longitude, elevation, hourly_units: units, hourly };
@@ -104,6 +115,11 @@ function forecastFor(address, weather = WESTERLY, ground = {}) {
 export const asksForWind = (request) =>
   request.url().startsWith("https://api.open-meteo.com/");
 
+/** Whether it is the second one, for the airfields themselves. */
+export const asksForFields = (request) =>
+  asksForWind(request) &&
+  new URL(request.url()).searchParams.get("models").includes(",");
+
 /**
  * That as options.answer of browserTest takes it.
  *
@@ -114,3 +130,27 @@ export const windOf = (weather, ground) => (request) =>
   asksForWind(request)
     ? answered(forecastFor(request.url(), weather, ground), 200)
     : null;
+
+/**
+ * The same, but the airfields' own answer without a model at some of its
+ * places: they are from south to north.
+ *
+ * @param {string} model as asked for
+ * @param {(i: number) => boolean} isWithout
+ * @param {Weather} [weather]
+ */
+export const windWithout = (model, isWithout, weather) => (request) => {
+  const answer = windOf(weather)(request);
+  if (!asksForFields(request)) {
+    return answer;
+  }
+  const places = JSON.parse(answer.body);
+  for (const { hourly } of places.filter((_, i) => isWithout(i))) {
+    for (const name of Object.keys(hourly)) {
+      if (name.endsWith(`_${model}`)) {
+        hourly[name] = hourly[name].map(() => null);
+      }
+    }
+  }
+  return { ...answer, body: JSON.stringify(places) };
+};

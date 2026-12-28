@@ -140,6 +140,13 @@ export const aboutFeet = (ft) =>
 /** The minutes of an hour: less is never in hours. */
 export const HOUR = 60;
 
+/** How much more than the wind its gusts are that are told, kt. */
+const GUSTY = 5;
+
+/** @param {{ kt: number, gustKt: number | null }} wind */
+export const isGusty = ({ kt, gustKt }) =>
+  gustKt !== null && gustKt - kt >= GUSTY;
+
 /**
  * Minutes, e.g. "41 min" or "1 h 45 min".
  *

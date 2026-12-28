@@ -5,18 +5,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  SENT,
   agoWords,
   aheadWords,
   asideWords,
   buttonWords,
   aheadBrief,
+  creditWords,
   daysOf,
   departureNotes,
+  farWords,
   failureWords,
   hereWords,
+  modelRows,
   ownWords,
   sameHour,
+  sentWords,
   shortAge,
   skyParts,
   startOf,
@@ -162,8 +165,58 @@ test("it is said what the figures are in after none came", () => {
 
 test("what Open-Meteo gets is said in one sentence, and what not", () => {
   assert.match(
-    SENT,
-    /^near your routes and their alternates, .*altitudes.*hours\. Not your file\.$/,
+    sentWords(8),
+    /^your airfields and alternates, .* so it can tell which they are, and 8 places near your routes, .*altitudes.*hours\. Not your file\.$/,
+  );
+  assert.match(sentWords(1), / and 1 place near /);
+});
+
+test("each airfield says whose forecast it has", () => {
+  const D2 = { model: "ICON-D2", by: "the DWD", km: 2, near: true };
+  const EU = { model: "ICON-EU", by: "the DWD", km: 6.5, near: true };
+  const GFS = { model: "GFS", by: "NOAA", km: 13, near: true };
+  const FAR = { ...GFS, near: false };
+  const fields = (...airs) =>
+    airs.map((air, i) => ({
+      air,
+      airfield: { id: ["EDKB", "EDFE"][i], coded: true, name: "", near: "" },
+    }));
+  const rows = (...airs) =>
+    modelRows(fields(...airs)).map(({ where, model, about }) =>
+      plain(`${where}: ${model}${about}`),
+    );
+  const way = "On the way: GFS, 25 km";
+  assert.deepEqual(rows(D2, D2), [
+    way,
+    "At the airfields: ICON-D2, 2 km, by the DWD",
+  ]);
+  assert.deepEqual(rows(D2, EU), [
+    way,
+    "At EDKB: ICON-D2, 2 km, by the DWD",
+    "At EDFE: ICON-EU, 6.5 km, by the DWD",
+  ]);
+  assert.deepEqual(rows(FAR, FAR), [
+    way,
+    "At the airfields: GFS, up to 20 NM off",
+  ]);
+  assert.deepEqual(rows(null, null), [way]);
+  assert.deepEqual(rows(D2, null), [way, "At EDKB: ICON-D2, 2 km, by the DWD"]);
+
+  const credit = (...airs) => creditWords(fields(...airs));
+  assert.equal(credit(D2, D2), ": GFS on the way, ICON-D2 at the airfields.");
+  assert.equal(
+    credit(D2, EU),
+    ": GFS on the way, ICON-D2 at EDKB, ICON-EU at EDFE.",
+  );
+  assert.equal(credit(D2, null), ": GFS on the way, ICON-D2 at EDKB.");
+  assert.equal(credit(FAR, FAR), ": GFS.");
+  assert.equal(credit(FAR, GFS), ": GFS.");
+  assert.equal(credit(null, null), ": GFS.");
+
+  assert.equal(farWords(fields(D2, GFS)), "");
+  assert.equal(
+    plain(farWords(fields(D2, FAR))),
+    "The wind of GFS is for a place up to 20 NM off.",
   );
 });
 

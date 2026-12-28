@@ -77,10 +77,11 @@ export function addByItself(app) {
     return true;
   }
   const lack = lackOf(app, flight);
-  if (lack === "all" && countHere(app, flight)) {
+  const isNow = lack !== "" && isDue(app, flight);
+  if (lack === "all" && countHere(app, flight, !isNow || isLimited())) {
     return true;
   }
-  if (lack && isDue(app, flight)) {
+  if (isNow) {
     const other = onItsWay();
     if (other?.isSent) {
       // Its answer is worth having, and draws the page once it is here.
@@ -195,7 +196,7 @@ function add(app, flight, { ms, ...how }) {
   const { flights, outcome } = seek(app, flight, {
     ...how,
     byItself: {
-      pause: (url) => Math.max(ms, waitFor(url)),
+      pause: (urls) => Math.max(ms, waitFor(urls)),
       isWanted: () => isShown(app, flight.id, its),
     },
   });

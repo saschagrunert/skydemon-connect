@@ -118,12 +118,11 @@ func requestOf(address string) (*request, error) {
 	}
 
 	query := u.Query()
-	lats := strings.Split(query.Get("latitude"), ",")
-	lons := strings.Split(query.Get("longitude"), ",")
+	lats, lons, err := degreesOf(query)
 	first, errFirst := time.Parse(hourLayout, query.Get("start_hour"))
 	last, errLast := time.Parse(hourLayout, query.Get("end_hour"))
 
-	if len(lats) != len(lons) || errFirst != nil || errLast != nil {
+	if err != nil || errFirst != nil || errLast != nil {
 		return nil, errNotAsked
 	}
 
@@ -136,9 +135,7 @@ func requestOf(address string) (*request, error) {
 	}
 
 	for i := range lats {
-		lat, _ := strconv.ParseFloat(lats[i], 64)
-		lon, _ := strconv.ParseFloat(lons[i], 64)
-		out.Corners = append(out.Corners, cornerOf(lat, lon))
+		out.Corners = append(out.Corners, cornerOf(lats[i], lons[i]))
 	}
 
 	if out.url() != address || len(out.Levels) < minLevels || !out.Last.After(out.First) {
@@ -146,6 +143,25 @@ func requestOf(address string) (*request, error) {
 	}
 
 	return out, nil
+}
+
+// degreesOf are the latitudes and the longitudes of an address's query. What
+// is no number is 0, which gives another address.
+func degreesOf(query url.Values) ([]float64, []float64, error) {
+	var out [2][]float64
+
+	for i, name := range []string{"latitude", "longitude"} {
+		for one := range strings.SplitSeq(query.Get(name), ",") {
+			deg, _ := strconv.ParseFloat(one, 64)
+			out[i] = append(out[i], deg)
+		}
+	}
+
+	if len(out[0]) != len(out[1]) {
+		return nil, nil, errNotAsked
+	}
+
+	return out[0], out[1], nil
 }
 
 // area is what a flight needs the wind of: the corners near all of its
@@ -249,11 +265,14 @@ func (r *planned) area(highestFt int) *area {
 
 // inOrder are corners as asked for, each once.
 func inOrder(corners []corner) []corner {
-	slices.SortFunc(corners, func(a, b corner) int {
-		return cmp.Or(cmp.Compare(a.Lat, b.Lat), cmp.Compare(a.Lon, b.Lon))
-	})
+	slices.SortFunc(corners, compareCorners)
 
 	return slices.Compact(corners)
+}
+
+// compareCorners is their order: from south to north, then from west to east.
+func compareCorners(a, b corner) int {
+	return cmp.Or(cmp.Compare(a.Lat, b.Lat), cmp.Compare(a.Lon, b.Lon))
 }
 
 // longest is how long a flight in a may take.
@@ -324,7 +343,7 @@ func (p *Planner) windsRequest(arg WindsRequestArg) (WindsRequest, error) {
 	// airfields too, or without the others of its trip.
 	for _, flights := range [][]going{all, all[shown : shown+1]} {
 		for much := alsoOnward; much >= alongWay; much-- {
-			out = p.asking(flights, much, now)
+			out = p.asking(flights, f, much, now)
 			if out.Why == nil {
 				return out, nil
 			}
@@ -334,9 +353,13 @@ func (p *Planner) windsRequest(arg WindsRequestArg) (WindsRequest, error) {
 	return out, nil
 }
 
-// asking is what to ask for of flights at the time now, and how much of it.
-func (p *Planner) asking(all []going, much extent, now time.Time) WindsRequest {
-	out := WindsRequest{Departures: map[string]int64{}, URL: nil, Why: nil, Places: 0, Have: nil}
+// asking is what to ask for of flights at the time now, shown the one the page
+// has, and how much of it.
+func (p *Planner) asking(all []going, shown *flight, much extent, now time.Time) WindsRequest {
+	out := WindsRequest{
+		Departures: map[string]int64{}, URL: nil, FieldsURL: nil, Why: nil,
+		Places: 0, Have: nil, Lacks: false,
+	}
 
 	var corners []corner
 
@@ -380,22 +403,37 @@ func (p *Planner) asking(all []going, much extent, now time.Time) WindsRequest {
 		return out
 	}
 
-	out.URL, out.Places, out.Have = new(r.url()), len(r.Corners), p.having(all)
+	spots := spotsOf(all, shown)
+	fields := &fieldsRequest{Spots: spots, First: r.First, Last: r.Last}
+	out.URL, out.FieldsURL, out.Places = new(r.url()), new(fields.url()), len(r.Corners)
+	out.Have, out.Lacks = p.having(all, spots)
 
 	return out
 }
 
-// having is the newest forecast that covers all flights, nil without one.
-func (p *Planner) having(all []going) *string {
+// having is the newest forecast that covers all flights, nil without any: one
+// that has the own air of their airfields before one that lacks some of it,
+// which is the second answer.
+func (p *Planner) having(all []going, spots []spot) (*string, bool) {
+	var lacking *string
+
 	for _, w := range p.forecasts {
-		if !slices.ContainsFunc(all, func(g going) bool {
+		if slices.ContainsFunc(all, func(g going) bool {
 			return !w.covers(g.Flight.area(), g.Off)
 		}) {
-			return new(w.Head.ID)
+			continue
+		}
+
+		if !w.lacks(spots) {
+			return new(w.Head.ID), false
+		}
+
+		if lacking == nil {
+			lacking = new(w.Head.ID)
 		}
 	}
 
-	return nil
+	return lacking, lacking != nil
 }
 
 // departures are when the flights of f's trip leave, each once, or f alone

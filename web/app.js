@@ -271,7 +271,7 @@ const app = {
       ? notStarted()
       : notLoaded("The example couldn't be loaded.", error),
 
-  readWinds: (url, answer) => session.forecast(url, answer),
+  readWinds: (url, answer, fields) => session.forecast(url, answer, fields),
   winds: (id) => session.winds(id),
   mine: () => session.mine,
   changeMine: (change) => session.changeMine(change),

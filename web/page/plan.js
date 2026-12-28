@@ -55,6 +55,7 @@ import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
 import { classes, dot, fileInput, fileLink, forms, link, nb } from "./parts.js";
 import { OPEN_METEO, away, fitSky, windPart } from "./windsheet.js";
+import { USUAL_CREDIT, creditWords } from "./windwords.js";
 import {
   aircraftOf,
   craftName,
@@ -515,7 +516,10 @@ class PlanPage {
           "p",
           { class: "slot" },
           afterSaving(app, flight, plan),
-          [forSimBrief(app, flight, plan), hint(app, flight, plan)]
+          [
+            forSimBrief(app, flight, plan, hasWindWords(app, flight)),
+            hint(app, flight, plan),
+          ]
             .filter(Boolean)
             .join(" "),
         ),
@@ -1102,6 +1106,16 @@ const lacksNames = ({ state }, flight, plan) =>
   );
 
 /**
+ * Whether what is said of a flight is that of one with a forecast: also while
+ * that is on its way, so that nothing moves for it.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ */
+const hasWindWords = (app, flight) =>
+  app.flightState(flight.id).air !== null || isComing(flight.id);
+
+/**
  * What the figures don't have in them, and what nobody has checked.
  *
  * @param {App} app
@@ -1124,11 +1138,12 @@ function limitsWords(app, flight, plan) {
     "terrain, airspace.",
   ];
   const isWindy = app.flightState(flight.id).air !== null;
+  const isWindyNext = hasWindWords(app, flight);
   const left = [
     !isNeeded && "reserve",
     ...uncounted(plan.flown).map(({ brief }) => brief),
     // What the drawing's last line has no room for in the wind.
-    isWindy ? "the last 1,000\u00a0ft" : "circuit",
+    isWindyNext ? "the last 1,000\u00a0ft" : "circuit",
   ];
   const checks = isCounted(plan)
     ? [
@@ -1141,15 +1156,20 @@ function limitsWords(app, flight, plan) {
       ]
     : unchecked;
   // A big screen has it at the button.
-  const others = app.room.big ? "" : forSimBrief(app, flight, plan);
-  // Its place is kept already while a forecast is on its way.
-  const credit = (isWindy || isComing(flight.id)) && [
+  const others = app.room.big
+    ? ""
+    : forSimBrief(app, flight, plan, isWindyNext);
+  const models = isWindy ? creditWords(plan.fields) : USUAL_CREDIT;
+  const credit = isWindyNext && [
     " ",
+    h("br", { class: "apart" }),
     h(
       "span",
-      { class: classes("nb", !isWindy && "unseen") },
+      { class: !isWindy && "unseen" },
       "Weather data by ",
       away(OPEN_METEO, "Open-Meteo.com"),
+      // A name like ICON-D2 stays on one line.
+      models.split(/(ICON-\w+)/).map((some, i) => (i % 2 ? nb(some) : some)),
     ),
   ];
   return [checks, credit, others && [h("br"), others]];

@@ -144,6 +144,13 @@ export interface Calls {
    * wind-refused, wind-answer, too-large.
    */
   winds: { arg: WindsArg; answer: Winds };
+  /**
+   * Reads what Open-Meteo answered to WindsRequest.fieldsUrl, bytes in, the air
+   * at the airfields themselves, into the forecast that came just before. A
+   * failure leaves that as it is: the air of the nearest half degree counts.
+   * Problems: wind-gone, bad-call, and those of winds.
+   */
+  fieldWinds: { arg: FieldWindsArg; answer: None };
 
   // SimBrief, the airports and the aircraft's page.
   /**
@@ -1262,6 +1269,34 @@ export interface PlanField {
    */
   dry: boolean;
   sums: Sums;
+  /** Null in still air, and where the wind there isn't known. */
+  air: FieldAir | null;
+}
+
+/** The forecast at an airfield, for a takeoff or a landing. */
+export interface FieldAir {
+  /**
+   * The model all of its values are of, e.g. "ICON-D2", who runs it, e.g.
+   * "the DWD", and how wide its cells are, in km.
+   */
+  model: string;
+  by: string;
+  km: number;
+  /**
+   * Whether it is asked for at the airfield, to a tenth of a degree: else it
+   * is GFS at the nearest half degree, as the airfield's own didn't come.
+   */
+  near: boolean;
+  wind: FieldWind;
+}
+
+/** The wind at an airfield. */
+export interface FieldWind {
+  /** Where it is from, 1 to 360 degrees true, and its speed in kt. */
+  from: number;
+  kt: number;
+  /** The most of the hour, never less than kt, null for not known. */
+  gustKt: number | null;
 }
 
 /** What is needed on the runways of an airfield, and what is there. */
@@ -1926,6 +1961,15 @@ export interface SimBriefRequest {
   user: string;
 }
 
+/** What came back for WindsRequest.fieldsUrl, see fieldWinds. */
+export interface FieldWindsArg {
+  /** Winds.id of the forecast it goes with. */
+  winds: string;
+  /** WindsRequest.fieldsUrl, as asked. */
+  url: string;
+  status: number;
+}
+
 /** What to ask Open-Meteo for. */
 export interface WindsRequest {
   /**
@@ -1947,6 +1991,13 @@ export interface WindsRequest {
    */
   url: string | null;
   /**
+   * What to fetch once url's answer is read, for fieldWinds: it names all
+   * airfields and alternates of the flights, 24 at most, to a tenth of a
+   * degree, which tells which they are, the models and the same hours. null
+   * where url is.
+   */
+  fieldsUrl: string | null;
+  /**
    * Why there is nothing to ask for: "ahead", the flight leaves in more than
    * 7 days, or "far", its way is longer than may be asked for at once. Of a
    * trip for which that is so only the flight itself is asked for.
@@ -1960,6 +2011,13 @@ export interface WindsRequest {
    * may lack the way to an alternate, see Diversion.wind.
    */
   have: string | null;
+  /**
+   * Whether have is without the own air of an airfield of these flights while
+   * it has that of others, as with a flight opened later: then it is to be
+   * asked for like an old one, and counts all the same where none comes. false
+   * where fieldWinds has read nothing for it.
+   */
+  lacks: boolean;
 }
 
 /** A forecast read. */

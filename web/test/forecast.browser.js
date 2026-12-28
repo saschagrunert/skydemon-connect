@@ -9,6 +9,7 @@ import {
   PC,
   PHONE,
   act,
+  answered,
   answers,
   changed,
   drop,
@@ -24,6 +25,7 @@ import {
 import {
   BACK,
   DAY,
+  FAILED,
   HOUR,
   NORTH,
   NOW,
@@ -37,7 +39,7 @@ import {
   until,
   windTest,
 } from "./skies.js";
-import { windOf } from "./weather.js";
+import { asksForFields, windOf } from "./weather.js";
 
 const MINUTE = 60_000;
 /** What the route's times count, 100 ns each. */
@@ -75,11 +77,11 @@ async function departures(page) {
 }
 
 /** Another flight, from Cologne, which is no trip with the example's. */
-async function fromCologne() {
+async function fromCologne(from = "N505157.00 E0070834.00", name = "EDDK") {
   const file = await changed(THERE, (text) =>
-    text.replaceAll("N504607.55 E0070950.15", "N505157.00 E0070834.00"),
+    text.replaceAll("N504607.55 E0070950.15", from),
   );
-  return { ...file, name: "EDDK-EDFE.flightplan" };
+  return { ...file, name: `${name}-EDFE.flightplan` };
 }
 
 /** Gets the newest forecast by the sheet, and closes that. */
@@ -110,9 +112,11 @@ const fillTab = (page, letters) =>
 function heldBack(sky) {
   const waiting = [];
   sky.answer = (request) =>
-    new Promise((resolve) => {
-      waiting.push(() => resolve(windOf()(request)));
-    });
+    asksForFields(request)
+      ? windOf()(request)
+      : new Promise((resolve) => {
+          waiting.push(() => resolve(windOf()(request)));
+        });
   return { next: () => waiting.pop()() };
 }
 
@@ -413,13 +417,57 @@ windTest(
       await dateIs(page.context(), NOW + i * MINUTE);
       await getNewest(page);
     }
-    assert.equal(sky.asked.length, 13);
+    // The first tap here asks too: what is here lacks EDDK's own air.
+    assert.equal(sky.asked.length, 14);
     await flightNamed(page, "EDKB").click();
     await notice(page, "The forecast isn't here any more.").waitFor();
     await until(page, "still");
     assert.equal(await answers(page), still);
   },
 );
+
+for (const always of [false, true]) {
+  windTest(
+    `a flight whose airfields can't be asked for has what is here${always ? ", by itself" : ""}`,
+    { ...PC, always, wrong: FAILED },
+    async ({ page, sky }) => {
+      if (!always) {
+        await addWind(page);
+      }
+      await until(page, "counted");
+      await dateIs(page.context(), NOW + MINUTE);
+      sky.answer = () => answered('{"error":true,"reason":"Limit"}', 429);
+      const check = async () => {
+        await until(page, "counted");
+        assert.match(
+          await textOf(page.locator(".limits")),
+          /: GFS on the way, GFS at .*, ICON-D2 at EDFE\./,
+        );
+        assert.equal(await notice(page, "No forecast").count(), 0);
+        await openSheet(page);
+        await sheet(page).getByText("got 1 min ago").waitFor();
+        await close(page);
+      };
+      await open(page, await fromCologne());
+      await flightNamed(page, "EDDK").click();
+      if (!always) {
+        await button(page).click();
+      }
+      await check();
+      assert.equal(sky.asked.length, 2);
+
+      // Now that no more is taken, by itself the next one doesn't ask at all.
+      await open(page, await fromCologne("N504300.00 E0071000.00", "EDKN"));
+      await page.locator(".leg, .flights button").nth(2).click();
+      if (!always) {
+        await button(page).click();
+      }
+      await check();
+      assert.equal(sky.asked.length, always ? 2 : 3);
+      assert.equal(sky.fields.length, 1);
+    },
+  );
+}
 
 windTest(
   "a request stopped once its answer is read leaves no flight in no air",
@@ -428,8 +476,9 @@ windTest(
     await addWind(page);
     await open(page, await fromCologne());
     await flightNamed(page, "EDDK").click();
+    // Asked for too, as what is here lacks EDDK's own air.
     await addWind(page);
-    for (let i = 1; i <= 11; i++) {
+    for (let i = 1; i <= 10; i++) {
       await dateIs(page.context(), NOW + i * MINUTE);
       await getNewest(page);
     }
@@ -466,7 +515,7 @@ windTest(
     await addWind(page);
     await open(page, await fromCologne());
     await flightNamed(page, "EDDK").click();
-    // The same forecast is for both, until a newer one comes.
+    // This is asked for too, as what is here lacks EDDK's own air.
     await addWind(page);
     await dateIs(page.context(), NOW + HOUR);
     const held = heldBack(sky);
@@ -484,7 +533,7 @@ windTest(
     await until(page, "counted");
     await openSheet(page);
     await sheet(page).getByText("got just now").waitFor();
-    assert.equal(sky.asked.length, 2);
+    assert.equal(sky.asked.length, 3);
   },
 );
 

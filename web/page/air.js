@@ -17,7 +17,7 @@
  * } from "../planner.d.ts"
  */
 /** @import { App, FlightState, Notice } from "./types.d.ts" */
-/** @import { FetchCode } from "./fetch.js" */
+/** @import { Answer, FetchCode } from "./fetch.js" */
 
 import { noteAdded } from "./always.js";
 import { limit, spend } from "./budget.js";
@@ -28,6 +28,12 @@ import { after } from "./pace.js";
 import { CallError } from "./planner.js";
 
 const MINUTE = 60_000;
+
+/**
+ * How long the airfields' own forecast may take, ms: the rest is here by then,
+ * and does without.
+ */
+const FIELDS_PATIENCE = 5000;
 
 /** From when on a forecast is old, ms: the GFS model runs every 6 hours. */
 export const OLD = 6 * 60 * MINUTE;
@@ -289,7 +295,7 @@ export function pickedTime(app, flight) {
  * How the page asks by itself.
  *
  * @typedef {object} ByItself
- * @property {(url: string) => number} pause how long to wait before asking,
+ * @property {(urls: string[]) => number} pause how long to wait before asking,
  *   ms, Infinity for not at all
  * @property {() => boolean} isWanted whether it is still to be asked then
  */
@@ -317,8 +323,8 @@ export async function getWind(app, flight, how) {
 
 /**
  * Gets the forecast, without asking where one is here that is for all of the
- * flights and not old. A new request stops the last. What it can say at once
- * is in the state when it returns, and isn't drawn.
+ * flights and their airfields, and not old. A new request stops the last. What
+ * it can say at once is in the state when it returns, and isn't drawn.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -331,7 +337,7 @@ export function seek(app, flight, how = {}) {
   stopWind(REPLACED);
   const isSame = isNewest && departure === null;
   const request = windsRequest(app, flight, departure, isSame);
-  const { url, why, have, departures } = request;
+  const { url, why, departures } = request;
   const flights = Object.keys(departures);
   for (const id of flights) {
     failures.delete(id);
@@ -341,8 +347,8 @@ export function seek(app, flight, how = {}) {
     fail(flights, { code: why ?? "internal", detail: "", departure });
     return { flights, outcome: "failed" };
   }
-  const winds = have ? app.winds(have) : null;
-  if (winds && !isNewest && !isOld(winds)) {
+  const winds = isNewest ? null : freshFor(app, request);
+  if (winds) {
     if (!how.byItself) {
       noteAdded(app.state.example);
     }
@@ -353,16 +359,31 @@ export function seek(app, flight, how = {}) {
 }
 
 /**
+ * The forecast that is here for all that is asked for, and not old, null for
+ * none.
+ *
+ * @param {App} app
+ * @param {WindsRequest} request
+ * @param {boolean} [mayLack] whether one without the own air of some of the
+ *   airfields does, where that can't be asked for
+ */
+function freshFor(app, { have, lacks }, mayLack = false) {
+  const winds = have && (mayLack || !lacks) ? app.winds(have) : null;
+  return winds && !isOld(winds) ? winds : null;
+}
+
+/**
  * Counts the forecast that is here for a flight, if there is one that is for
  * all it needs and not old. It says whether it does, and draws nothing.
  *
  * @param {App} app
  * @param {Flight} flight
+ * @param {boolean} mayLack see freshFor
  */
-export function countHere(app, flight) {
+export function countHere(app, flight, mayLack) {
   const request = windsRequest(app, flight);
-  const winds = request.have ? app.winds(request.have) : null;
-  if (!winds || isOld(winds)) {
+  const winds = freshFor(app, request, mayLack);
+  if (!winds) {
     return false;
   }
   count(app, winds, request, flight, null);
@@ -370,7 +391,8 @@ export function countHere(app, flight) {
 }
 
 /**
- * Asks Open-Meteo, and counts what comes.
+ * Asks Open-Meteo, and counts what comes, or else what is here without the own
+ * air of some of the airfields.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -379,10 +401,12 @@ export function countHere(app, flight) {
  * @param {How} how
  * @returns {Promise<Outcome>}
  */
-async function ask(app, flight, request, url, { departure = null, byItself }) {
+async function ask(app, flight, request, url, how) {
+  const { departure = null, isNewest = false, byItself } = how;
   const flights = Object.keys(request.departures);
   const stop = new AbortController();
   const { signal } = stop;
+  const { fieldsUrl } = request;
   // The start page may be open by the time it comes.
   const { example } = app.state;
   const mine = {
@@ -393,7 +417,10 @@ async function ask(app, flight, request, url, { departure = null, byItself }) {
   const wasLeft = watchLeaving();
   try {
     if (byItself) {
-      await waited(byItself.pause(url), signal);
+      await waited(
+        byItself.pause(fieldsUrl ? [url, fieldsUrl] : [url]),
+        signal,
+      );
       if (!byItself.isWanted()) {
         asking = null;
         return "lost";
@@ -404,7 +431,13 @@ async function ask(app, flight, request, url, { departure = null, byItself }) {
     // An address of the Go part's stands for one host alone.
     const answer = await answerOf(url, stop, { redirect: "error" });
     signal.throwIfAborted();
-    const read = await app.readWinds(url, answer);
+    // One after the other: without the first the second is of no use.
+    const fields =
+      answer.status === 200 && fieldsUrl
+        ? await fieldsAnswer(fieldsUrl, signal)
+        : null;
+    signal.throwIfAborted();
+    const read = await app.readWinds(url, answer, fields);
     // The oldest forecast may be gone for it, also if this one isn't counted.
     checked = [];
     signal.throwIfAborted();
@@ -438,15 +471,63 @@ async function ask(app, flight, request, url, { departure = null, byItself }) {
           return;
         }
         asking = null;
-        if (!isLost) {
-          fail(flights, failure);
-          app.draw();
-        }
-        resolve(isLost ? "lost" : "failed");
+        const here = isNewest ? null : freshFor(app, request, true);
+        resolve(
+          isLost ? "lost" : doWithout(app, flight, request, failure, here),
+        );
       });
     });
   } finally {
     wasLeft();
+  }
+}
+
+/**
+ * Counts the forecast that is here where none came, or notes why none did.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {WindsRequest} request
+ * @param {Failure} failure
+ * @param {Winds | null} here
+ * @returns {Outcome}
+ */
+function doWithout(app, flight, request, failure, here) {
+  if (here) {
+    count(app, here, request, flight, failure.departure);
+  } else {
+    fail(Object.keys(request.departures), failure);
+  }
+  app.draw();
+  return here ? "came" : "failed";
+}
+
+/**
+ * Asks for the airfields' own forecast: null where that doesn't come, as the
+ * other one does without.
+ *
+ * @param {string} url
+ * @param {AbortSignal} signal
+ * @returns {Promise<{ url: string, answer: Answer } | null>}
+ */
+async function fieldsAnswer(url, signal) {
+  const stop = new AbortController();
+  const stopToo = () => stop.abort(signal.reason);
+  signal.addEventListener("abort", stopToo);
+  try {
+    spend(url);
+    const answer = await answerOf(url, stop, {
+      patience: FIELDS_PATIENCE,
+      redirect: "error",
+    });
+    if (answer.status === 429) {
+      limit();
+    }
+    return { url, answer };
+  } catch {
+    return null;
+  } finally {
+    signal.removeEventListener("abort", stopToo);
   }
 }
 

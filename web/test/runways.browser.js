@@ -109,7 +109,7 @@ browserTest(
     assert.equal(await page.locator(".assumed").count(), 0);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m asphalt, level, \d+ kt headwind(, \d+ from the (left|right))?, 15 °C Rain is forecast, but the figures are for a dry runway\. Set condition$/,
+      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m asphalt, level, \d+ kt headwind(, \d+ from the (left|right))?, gusts 17, 15 °C, by ICON-D2 Rain is forecast, but the figures are for a dry runway\. Set condition$/,
     );
     const now = await picture(page, 0).getAttribute("aria-label");
     const metres = (label) =>
@@ -117,7 +117,7 @@ browserTest(
     assert.ok(metres(now) < Number(hot), `${now}, before: ${still}`);
     assert.match(
       await says(page, 1),
-      /^Landing EDFE Runway 26 .*1,400 m asphalt/,
+      /^Landing EDFE Runway 26 .*1,400 m asphalt, .* from the right, gusts 17, 15 °C, by ICON-D2/,
     );
     // A landing begins at the threshold, which is farther in here.
     assert.match(
@@ -206,7 +206,7 @@ browserTest(
     await close(page);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Your runway \d+ m too short needs \d+ m 400 m yours, grass, slope not known, 15 °C Direction of the runway not known, no wind counted\. Rain/,
+      /^Takeoff EDKB Your runway \d+ m too short needs \d+ m 400 m yours, grass, slope not known, 15 °C, by ICON-D2 Direction of the runway not known, no wind counted\. Rain/,
     );
     assert.match(
       await picture(page, 0).getAttribute("aria-label"),
@@ -220,7 +220,7 @@ browserTest(
     await close(page);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left \d+ m advised needs \d+ m 600 m yours, paved,/,
+      /^Takeoff EDKB Runway 29 \d+ m left \d+ m advised needs \d+ m 600 m yours, paved, .* headwind.*, gusts 17, 15 °C, by ICON-D2/,
     );
     assert.match(await notes(page), /EDKB is tight\. Runways/);
 

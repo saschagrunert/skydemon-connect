@@ -63,20 +63,7 @@ const (
 type corner struct{ Lat, Lon int }
 
 // cornerOf is the corner nearest to a position.
-func cornerOf(lat, lon float64) corner {
-	out := corner{
-		Lat: whole(lat * cornersPerDeg),
-		Lon: whole(math.Remainder(lon, position.FullCircle) * cornersPerDeg),
-	}
-
-	// 180° west is 180° east.
-	const west = -position.FullCircle / 2 * cornersPerDeg
-	if out.Lon == west {
-		out.Lon = -west
-	}
-
-	return out
-}
+func cornerOf(lat, lon float64) corner { return gridOf(lat, lon, cornersPerDeg) }
 
 // cornerAt is the one nearest to a point.
 func cornerAt(p *flightplan.Point) corner { return cornerOf(p.Lat, p.Lon) }
@@ -145,6 +132,10 @@ type winds struct {
 	Corners map[corner][]profile
 	// Ground is the air at the ground of the same corners.
 	Ground map[corner]*ground
+	// Fields is the air at the airfields by their own places, each with the
+	// models that are told of it, the one to take first first: nil until that
+	// has come, see fieldWinds.
+	Fields map[spot][]modelAir
 }
 
 // hour is which of w's hours is the last one before a time, in Unix seconds,
@@ -175,16 +166,9 @@ func (p *Planner) winds(arg WindsArg, data []byte) (Winds, error) {
 		return Winds{}, problem(ProblemBadCall, err.Error())
 	}
 
-	switch {
-	case arg.Status == http429:
-		return Winds{}, problem(ProblemWindLimit, reasonOf(arg.Status, data))
-	case arg.Status != http200:
-		return Winds{}, problem(ProblemWindRefused, reasonOf(arg.Status, data))
-	case len(data) > MaxFile:
-		tooLarge, most := problem(ProblemTooLarge, "a forecast"), MaxFile
-		tooLarge.Max = &most
-
-		return Winds{}, tooLarge
+	err = answeredBy(arg.Status, data)
+	if err != nil {
+		return Winds{}, err
 	}
 
 	out := &winds{
@@ -196,6 +180,7 @@ func (p *Planner) winds(arg WindsArg, data []byte) (Winds, error) {
 		Asked:   asked,
 		Corners: map[corner][]profile{},
 		Ground:  map[corner]*ground{},
+		Fields:  nil,
 	}
 
 	err = out.read(data)
@@ -214,6 +199,23 @@ func (p *Planner) winds(arg WindsArg, data []byte) (Winds, error) {
 	p.forecasts = p.forecasts[:min(len(p.forecasts), keptForecasts)]
 
 	return out.Head, nil
+}
+
+// answeredBy is what is wrong with an answer of Open-Meteo's before it is read.
+func answeredBy(status int, data []byte) error {
+	switch {
+	case status == http429:
+		return problem(ProblemWindLimit, reasonOf(status, data))
+	case status != http200:
+		return problem(ProblemWindRefused, reasonOf(status, data))
+	case len(data) > MaxFile:
+		tooLarge, most := problem(ProblemTooLarge, "a forecast"), MaxFile
+		tooLarge.Max = &most
+
+		return tooLarge
+	}
+
+	return nil
 }
 
 // aloft is what the page counts f in, nil for still air. A forecast that
@@ -286,7 +288,7 @@ func (w *winds) read(data []byte) error {
 			return fmt.Errorf("place %d: %w", i+1, err)
 		}
 
-		w.Ground[c], err = all[i].ground(w.Asked.hours())
+		w.Ground[c], err = all[i].ground(w.Asked.hours(), "")
 		if err != nil {
 			return fmt.Errorf("place %d: %w", i+1, err)
 		}
@@ -320,7 +322,7 @@ func forecastsOf(data []byte) ([]forecast, error) {
 // profiles are the winds of f, what is answered for the corner c, by the
 // hours r asks for.
 func (r *request) profiles(c corner, f *forecast) ([]profile, error) {
-	if !f.isAt(c) {
+	if !f.isNear(c.degrees()) {
 		return nil, fmt.Errorf("%w: another place, %v, %v", errForecast, f.Latitude, f.Longitude)
 	}
 
@@ -353,11 +355,9 @@ func (r *request) profiles(c corner, f *forecast) ([]profile, error) {
 	return out, nil
 }
 
-// isAt reports whether the place of f is as near to a corner as the model's
-// nearest may be.
-func (f *forecast) isAt(c corner) bool {
-	lat, lon := c.degrees()
-
+// isNear reports whether the place of f is as near to the one asked for as the
+// model's nearest may be.
+func (f *forecast) isNear(lat, lon float64) bool {
 	return math.Abs(f.Latitude-lat) <= nearLat &&
 		math.Abs(math.Remainder(f.Longitude-lon, position.FullCircle)) <= nearLon
 }

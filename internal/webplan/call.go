@@ -80,6 +80,7 @@ func calls() map[string]handler {
 
 		"windsRequest": plain((*Planner).windsRequest),
 		"winds":        reads((*Planner).winds),
+		"fieldWinds":   reads((*Planner).fieldWinds),
 
 		"simbriefRequest": plain((*Planner).simbriefRequest),
 		"simbriefAnswer":  reads((*Planner).simbriefAnswer),
