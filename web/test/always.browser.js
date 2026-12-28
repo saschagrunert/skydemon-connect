@@ -44,7 +44,7 @@ import {
   until,
   windTest,
 } from "./skies.js";
-import { asksForWind, windOf } from "./weather.js";
+import { asksForFields, asksForWind, windOf } from "./weather.js";
 
 const ON = { ...PC, always: true };
 /** Longer than the page waits before it asks by itself. */
@@ -73,13 +73,15 @@ const leave = (page, isHidden, click = "") =>
     [[isHidden].flat(), click],
   );
 
-/** Has each answer wait for the returned function. */
+/** Has each answer but the airfields' own wait for the returned function. */
 function held(sky) {
   const waiting = [];
   sky.answer = (request) =>
-    new Promise((resolve) => {
-      waiting.push(() => resolve(windOf()(request)));
-    });
+    asksForFields(request)
+      ? windOf()(request)
+      : new Promise((resolve) => {
+          waiting.push(() => resolve(windOf()(request)));
+        });
   return () => waiting.shift()();
 }
 
@@ -147,7 +149,7 @@ windTest(
   { ...PHONE, always: true, begin: (sky) => void (sky.next = held(sky)) },
   async ({ page, sky }) => {
     await until(page, "asking");
-    const places = () =>
+    const placesNow = () =>
       page.evaluate(() =>
         [
           "#main h1",
@@ -164,7 +166,18 @@ windTest(
           return [name, at.left, at.top];
         }),
       );
-    await settled(page);
+    // Its words break elsewhere on each phone. The last one is this one's.
+    const places = async () => {
+      const all = {};
+      for (const width of [320, 375, 412, 440, PHONE.viewport.width]) {
+        await page.setViewportSize({ ...PHONE.viewport, width });
+        // WebKit tells the drawing of its new width a while later.
+        await page.waitForTimeout(400);
+        await settled(page);
+        all[width] = await placesNow();
+      }
+      return all;
+    };
     const before = await places();
     assert.equal(await line(page), "Getting it Still air until it is here");
     assert.match(await answers(page), /^Time 41 min as planned/);
@@ -650,7 +663,7 @@ browserTest(
   async ({ page, url }) => {
     let asked = 0;
     page.on("request", (request) => {
-      asked += asksForWind(request) ? 1 : 0;
+      asked += asksForWind(request) && !asksForFields(request) ? 1 : 0;
     });
     await dateIs(page.context(), NOW);
     await page.goto(url);
@@ -669,7 +682,7 @@ browserTest(
     await setAlways(page, true);
     const other = await page.context().newPage();
     other.on("request", (request) => {
-      asked += asksForWind(request) ? 1 : 0;
+      asked += asksForWind(request) && !asksForFields(request) ? 1 : 0;
     });
     await other.goto(url);
     await awake(other);
@@ -730,7 +743,7 @@ browserTest(
   async ({ page, url }) => {
     let asked = 0;
     page.on("request", (request) => {
-      asked += asksForWind(request) ? 1 : 0;
+      asked += asksForWind(request) && !asksForFields(request) ? 1 : 0;
     });
     await dateIs(page.context(), NOW);
     await page.addInitScript(() => {
@@ -802,7 +815,7 @@ browserTest(
   async ({ page, url }) => {
     let asked = 0;
     page.on("request", (request) => {
-      asked += asksForWind(request) ? 1 : 0;
+      asked += asksForWind(request) && !asksForFields(request) ? 1 : 0;
     });
     await dateIs(page.context(), NOW);
     await page.goto(url);

@@ -33,12 +33,10 @@ import { addFor, isComing } from "./byitself.js";
 import { h, s } from "./dom.js";
 import { settleTaps } from "./frame.js";
 import { button, classes, dot, link } from "./parts.js";
-import { flightOf } from "./picks.js";
-import { counted, zuluOfDay } from "./text.js";
+import { flightOf, planOf } from "./picks.js";
+import { zuluOfDay } from "./text.js";
 import { outOfOrder } from "./trip.js";
 import {
-  ALONG,
-  SENT,
   agoWords,
   aheadBrief,
   aheadWords,
@@ -48,8 +46,10 @@ import {
   departureNotes,
   failureWords,
   hereWords,
+  modelRows,
   ownWords,
   sameHour,
+  sentWords,
   shortAge,
   skyParts,
   startOf,
@@ -457,7 +457,9 @@ function departurePanel(app, flight) {
     notes.map((text) =>
       h("p", { class: "note" }, dot("open"), h("span", null, text)),
     ),
-    winds && !isWanted && sourceWords(winds, now),
+    winds &&
+      !isWanted &&
+      sourceWords(winds, planOf(app, flight, null).fields, now),
     h(
       "div",
       { class: "two" },
@@ -680,19 +682,34 @@ const select = (name, label, { options, shown, isBusy, pick }) =>
  * Whose forecast it is, how old, and what was sent for it.
  *
  * @param {Winds} winds
+ * @param {Plan["fields"]} fields
  * @param {number} now
  */
-const sourceWords = ({ got, places }, now) =>
+const sourceWords = ({ got, places }, fields, now) => [
+  h(
+    "dl",
+    { class: "models" },
+    modelRows(fields).map(({ where, model, about }) =>
+      h(
+        "div",
+        null,
+        h("dt", null, where),
+        h("dd", null, h("b", null, model), about),
+      ),
+    ),
+  ),
   h(
     "p",
     { class: "of" },
-    h("b", null, "Forecast of the GFS model"),
-    `, got ${agoWords(got, now)} from `,
+    fields.some(({ air }) => air?.near === false) &&
+      "The airfields' own forecast didn't come. ",
+    `Got ${agoWords(got, now)} from `,
     away(OPEN_METEO, "Open-Meteo"),
-    `. It was sent ${counted(places, "place")} ${SENT} Weather data by Open-Meteo.com, `,
+    `. It was sent ${sentWords(places)} Weather data by Open-Meteo.com, `,
     away("https://creativecommons.org/licenses/by/4.0/", "CC\u00a0BY\u00a04.0"),
-    `, counted for your route. ${ALONG}`,
-  );
+    ", counted for your route.",
+  ),
+];
 
 /**
  * A link to another page, which isn't told this one's address.

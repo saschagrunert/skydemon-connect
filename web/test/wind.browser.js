@@ -48,7 +48,27 @@ import {
   until,
   windTest,
 } from "./skies.js";
-import { EASTERLY, always, asksForWind, windOf } from "./weather.js";
+import {
+  EASTERLY,
+  always,
+  asksForFields,
+  asksForWind,
+  windOf,
+  windWithout,
+} from "./weather.js";
+
+/** What a runway's line says of its wind, and of whose it is. */
+const blows = async (page, i) =>
+  /, (\d+ kt \w+wind\b.*, by [^.]*?)(?= The | Rain |$)/.exec(
+    await textOf(page.locator(".tells").nth(i)),
+  )?.[1];
+/** Whose forecast counts, below the drawing. */
+const credit = async (page) =>
+  /Weather data by Open-Meteo\.com(.*?\.)/.exec(
+    await textOf(page.locator(".limits")),
+  )?.[1];
+/** The models in the sheet. */
+const models = (page) => textOf(sheet(page).locator(".models"));
 
 windTest(
   "only a tap asks for the wind, once, plainly, and not with the file",
@@ -89,6 +109,18 @@ windTest(
     }
     assert.doesNotMatch(search, /ED[A-Z]{2}|D-E|SGB|N50/i);
     assert.equal(searchParams.get("start_hour"), "2026-06-20T13:00");
+
+    // The airfields themselves to a tenth, for the same hours, right after it.
+    const [fields, ...more] = sky.fields;
+    assert.equal(more.length, 0);
+    const asked = new URL(fields.url());
+    assert.equal(asked.searchParams.get("latitude"), "50,50.8");
+    assert.equal(asked.searchParams.get("longitude"), "8.6,7.2");
+    assert.equal(asked.searchParams.get("start_hour"), "2026-06-20T13:00");
+    assert.doesNotMatch(asked.search, /ED[A-Z]{2}|D-E|SGB|N50|elevation/i);
+    const others = await fields.allHeaders();
+    assert.equal(others.referer, undefined);
+    assert.equal(others.cookie, undefined);
 
     // Quicker with it from behind, and what it is against still air.
     assert.match(
@@ -262,6 +294,136 @@ windTest(
   },
 );
 
+windTest(
+  "each airfield has the finest model that has its hour there, by its name",
+  PC,
+  async ({ page, sky }) => {
+    // The southern one is EDFE.
+    sky.answer = windWithout(
+      "dwd_icon_d2_native",
+      (i) => i === 0,
+      always(290, 20),
+    );
+    await addWind(page);
+    const check = async () => {
+      assert.match(
+        await blows(page, 0),
+        /^20 kt headwind, gusts 33, 15 °C, by ICON-D2$/,
+      );
+      assert.match(
+        await blows(page, 1),
+        /^\d+ kt headwind, \d+ from the right, gusts 33, 15 °C, by ICON-EU$/,
+      );
+      assert.equal(
+        await credit(page),
+        ": GFS on the way, ICON-D2 at EDKB, ICON-EU at EDFE.",
+      );
+      await openSheet(page);
+      assert.equal(
+        await models(page),
+        "On the way GFS, 25 km At EDKB ICON-D2, 2 km, by the DWD At EDFE ICON-EU, 6.5 km, by the DWD",
+      );
+      await close(page);
+    };
+    await check();
+    await page.reload();
+    await until(page, "counted");
+    await check();
+    assert.equal(sky.fields.length, 1);
+  },
+);
+
+// Two days and two hours ahead: ICON-D2 has values in the answer all the same.
+const AHEAD = NOW + 18 * 60_000 - 50 * HOUR;
+
+windTest(
+  "no model counts beyond its reach, whatever comes by its name",
+  { ...PC, now: AHEAD },
+  async ({ page, sky }) => {
+    await addWind(page);
+    const { searchParams } = new URL(sky.fields[0].url());
+    assert.match(searchParams.get("models"), /^dwd_icon_d2_native,/);
+    const check = async () => {
+      assert.match(await blows(page, 0), /, by ICON-EU$/);
+      assert.equal(
+        await credit(page),
+        ": GFS on the way, ICON-EU at the airfields.",
+      );
+    };
+    await check();
+    // By now the hour is within it, but what is here is still of before.
+    await dateIs(page.context(), AHEAD + 5 * HOUR);
+    await page.reload();
+    await until(page, "counted");
+    await check();
+    // What is got now has it.
+    await openSheet(page);
+    await tap(page, "wind-get");
+    await sheet(page).getByText("got just now").waitFor();
+    assert.match(await models(page), /At the airfields ICON-D2, 2 km/);
+    assert.equal(sky.fields.length, 2);
+  },
+);
+
+windTest(
+  "without the airfields' own forecast the other one counts there, and is named",
+  { ...PC, wrong: FAILED },
+  async ({ page, sky }) => {
+    const refusal = (status) =>
+      answered(JSON.stringify({ error: true, reason: "No" }), status);
+    const cases = [
+      () => null,
+      () => refusal(400),
+      () => refusal(429),
+      () => answered("[]", 200),
+      () => answered('{"hourly":', 200),
+      // It isn't waited for as long as the first one.
+      () => new Promise(() => {}),
+    ];
+    const check = async (/** @type {string} */ i) => {
+      assert.match(
+        await blows(page, 0),
+        /, gusts not known, 15 °C, by GFS$/,
+        i,
+      );
+      assert.equal(await credit(page), ": GFS.", i);
+      assert.match(
+        await textOf(page.locator(".runways > .fine").last()),
+        /^The wind of GFS is for a place up to 20 NM off\. /,
+        i,
+      );
+    };
+    for (const [i, answer] of cases.entries()) {
+      sky.answer = (request) =>
+        asksForFields(request) ? answer() : windOf()(request);
+      await dateIs(page.context(), NOW + i * 60_000);
+      if (i === 0) {
+        await addWind(page);
+      } else {
+        await openSheet(page);
+        await tap(page, "wind-get");
+        await sheet(page).getByText("got just now").waitFor();
+        assert.match(
+          await models(page),
+          /^On the way GFS, 25 km At the airfields GFS, up to 20 NM off$/,
+        );
+        await sheet(page)
+          .getByText("The airfields' own forecast didn't come.")
+          .waitFor();
+        await close(page);
+      }
+      await until(page, "counted");
+      assert.equal(sky.fields.length, i + 1);
+      await check(`case ${i}`);
+    }
+    await page.reload();
+    await until(page, "counted");
+    await check("reloaded");
+    // That it didn't come is no reason to ask again.
+    assert.equal(sky.asked.length, cases.length);
+  },
+);
+
 browserTest(
   "an answer that takes too long is given up",
   { ...PC, answer: () => new Promise(() => {}) },
@@ -322,7 +484,10 @@ windTest(
       await textOf(sheet(page).locator("h2")),
       "Departure and forecast",
     );
-    await sheet(page).getByText("Forecast of the GFS model").waitFor();
+    assert.match(
+      await textOf(sheet(page).locator(".models")),
+      /^On the way GFS, 25 km At the airfields ICON-D2, 2 km, by the DWD$/,
+    );
     await leaveAt(page, NOW + 78 * 60_000);
     assert.equal(sky.asked.length, 1);
     await page.locator(".facts").getByText("15:00Z").waitFor();

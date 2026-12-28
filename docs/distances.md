@@ -93,5 +93,6 @@ crosses on it mean that it may not be used for one. Nor does either tell of
 a shorter takeoff run or landing distance the AIP publishes. Check all of
 it in the AIP, which decides.
 
-Obstacles higher than 50 ft, long or soft grass, gusts, and the state of the
-engine, the tyres and the brakes.
+Obstacles higher than 50 ft, long or soft grass, gusts, which the planner
+shows beside the wind that counts, and the state of the engine, the tyres and
+the brakes.

@@ -1,8 +1,8 @@
 /**
  * How much the page asks Open-Meteo by itself: at most half of what that
  * gives away, as others may share the pilot's connection. A request counts
- * there as one for each place and each ten values. What the pilot asks by a
- * tap counts here too, but is never held back.
+ * there as one for each place and each ten values, those of each model. What
+ * the pilot asks by a tap counts here too, but is never held back.
  */
 
 const MINUTE = 60_000;
@@ -25,10 +25,10 @@ let limitedUntil = 0;
  */
 export function countOf(url) {
   const { searchParams } = new URL(url);
-  const [places, values] = ["latitude", "hourly"].map(
+  const [places, values, models] = ["latitude", "hourly", "models"].map(
     (name) => (searchParams.get(name) ?? "").split(",").length,
   );
-  return places * Math.max(1, values / 10);
+  return places * Math.max(1, (values * models) / 10);
 }
 
 /** @param {string} url */
@@ -49,11 +49,11 @@ export const isLimited = () => Date.now() < limitedUntil;
  * it has asked for enough in this hour. One alone goes at once, however
  * large.
  *
- * @param {string} url
+ * @param {string[]} urls
  */
-export function waitFor(url) {
+export function waitFor(urls) {
   const now = Date.now();
-  const count = countOf(url);
+  const count = urls.reduce((all, url) => all + countOf(url), 0);
   asked = asked.filter(({ at }) => now - at < HOUR);
   const sum = (/** @type {typeof asked} */ some) =>
     some.reduce((all, one) => all + one.count, 0);

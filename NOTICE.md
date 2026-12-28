@@ -108,9 +108,9 @@ contains none of them: the test data is made up.
 
 Once you added a forecast the planner shows weather data by
 [Open-Meteo.com](https://open-meteo.com/), under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), of NOAA's GFS
-model, which the page interpolates. Neither the page nor the source
-contains any of it.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), of the models GFS
+(NOAA), ICON-D2 and ICON-EU (DWD) and IFS (ECMWF), which the page
+interpolates. Neither the page nor the source contains any of it.
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph

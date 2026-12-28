@@ -206,6 +206,7 @@ func (p *Planner) fieldOf(
 
 	out := PlanField{
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
+		Air: air.told(),
 	}
 	if field.Coded {
 		out.Code = field.ID

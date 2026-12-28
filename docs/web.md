@@ -130,17 +130,17 @@ taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
 **Add forecast** counts the flight in what is forecast for its
-departure: the wind, and at the airfields the temperature, the pressure
-and the rain, which the [runways](#takeoff-and-landing) count. The line
+departure: the wind, and at the airfields the gusts, the temperature, the
+pressure and the rain, see [the runways](#takeoff-and-landing). The line
 beside it says what that is, e.g. "20 kt tailwind, takeoff at 15 °C, QNH
 1018". A headwind costs time and fuel, a tailwind saves both, and
 another altitude may have another wind. Each row then says how much of
 it is with the flight or against it, on average in level flight, and the
-drawing has arrows, to the left for a headwind. A tap on **Forecast**
-takes another departure, the newest forecast, or goes back to still air.
-The forecasts reach a week ahead. The flights of a trip get their wind
-together: where it is too strong for one, the trip has no total, and
-says which flight that is.
+drawing has arrows, to the left for a headwind. A tap on **Forecast** names
+the weather models behind it, and takes another departure, the newest
+forecast, or goes back to still air. The forecasts reach a week ahead. The
+flights of a trip get their wind together: where it is too strong for one,
+the trip has no total, and says which flight that is.
 
 From the first forecast you added on, each flight you open on that
 device gets its own by itself, also after another route or departure,
@@ -299,6 +299,9 @@ runway 26 of EDFE, from its displaced threshold on, with more than 500 m left">
 - **Tight**, with an amber dot, is a runway that is long enough, but has
   less left than is **advised**: a third more for a takeoff, 43 % more for a
   landing. The hatching ends where that does.
+- With a forecast it says the wind there, e.g. 12 kt headwind, 2 from the
+  left, gusts 20, and by which weather model, e.g. ICON-D2. Gusts are told
+  from 5 kt above the wind on. The figures count the wind, not the gusts.
 - **Runway 29** opens the runways of the airfield, to take another one, to
   set its condition, from dry to snow, and to see line by line how its
   figure comes about. The forecast may say that rain or snow falls, but
@@ -414,12 +417,13 @@ as you tap, then by itself, too:
   baggage and fuel, and the aircraft with its registration or, for one you
   saved in SimBrief, by its ID there, which holds your pilot ID.
 - **Add forecast**, **Get this forecast**, **Get the newest** and **Try
-  again** ask [Open-Meteo](https://open-meteo.com) for the wind,
-  and for the temperature, the pressure and the rain at the ground for the
-  takeoff and the landing: it gets places near your routes and their
-  alternates, to half a degree (up to 20 NM off), the altitudes and the
-  hours. Not your file, airfields, points or aircraft. It sees your IP
-  address and may keep such requests in its logs for 90 days.
+  again** ask [Open-Meteo](https://open-meteo.com) for the wind, and for the
+  air at the ground for the takeoff and the landing. It gets your airfields
+  and alternates, to a tenth of a degree (up to 4 NM off), so **it can tell
+  which airfields they are**, and places near your routes, to half a degree
+  (up to 20 NM off), the altitudes and the hours. Not your file, your other
+  points or your aircraft. It sees your IP address and may keep such requests
+  in its logs for 90 days.
 - After your first **Add forecast** on a device the page asks Open-Meteo the
   same by itself, for the flight you look at and the others of its trip: when
   it has no forecast, when its route, departure or trip changes to one its
@@ -441,8 +445,13 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
 - **Wind.** At first none is counted, so compare the times with each other
   rather than with SkyDemon's. With **Add forecast** they have that of
   the American GFS model for the departure, at the nearest half degree. A
-  wind from the side costs a little, too. SkyDemon, SimBrief and MSFS have
-  winds of their own.
+  wind from the side costs a little, too. At an airfield the finest model
+  that reaches it at that hour counts: in Central Europe the DWD's ICON-D2,
+  in cells of 2 km and for 48 hours, in all of Europe its ICON-EU, 6.5 km and
+  5 days, then ECMWF's IFS, 9 km, then GFS, 13 km. The page names the one it
+  took. Where none of them came, GFS at the nearest half degree counts there,
+  too, and the page says so. SkyDemon, SimBrief and MSFS have winds of their
+  own.
 - **Climb, cruise and descent** are your SkyDemon aircraft's: its rates,
   speeds and burns, and its cruise profile at the altitude. An aircraft
   without climb figures is flown without a climb, and the page says so.

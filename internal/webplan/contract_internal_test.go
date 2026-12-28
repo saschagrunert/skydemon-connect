@@ -82,6 +82,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[Air](), reflect.TypeFor[WindsRequestArg](), reflect.TypeFor[WindsArg](),
 		reflect.TypeFor[WindsRequest](), reflect.TypeFor[Winds](), reflect.TypeFor[ChoiceWind](),
 		reflect.TypeFor[LegWind](), reflect.TypeFor[StillAir](),
+		reflect.TypeFor[FieldWindsArg](), reflect.TypeFor[FieldAir](), reflect.TypeFor[FieldWind](),
 		reflect.TypeFor[Performance](),
 		reflect.TypeFor[PowerFigures](), reflect.TypeFor[PowerGap](), reflect.TypeFor[Hundred](),
 		reflect.TypeFor[FullTanks](),

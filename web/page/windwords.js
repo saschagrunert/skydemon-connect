@@ -3,25 +3,133 @@
  * sheet and where none came.
  */
 
-/** @import { Flight, Plan, Winds } from "../planner.d.ts" */
+/** @import { FieldAir, Flight, Plan, PlanField, Winds } from "../planner.d.ts" */
 /** @import { Failure } from "./air.js" */
 
 import { isBlown } from "../draw/scene.js";
-import { daysAhead, dayOf, listed, number, zulu, zuluOfDay } from "./text.js";
+import { alternateName } from "./alternate.js";
+import {
+  counted,
+  daysAhead,
+  dayOf,
+  listed,
+  number,
+  zulu,
+  zuluOfDay,
+} from "./text.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Whose places Open-Meteo gets: docs/web.md and index.html say the same. */
-const WHOSE = "near your routes and their alternates";
+/**
+ * What Open-Meteo gets: docs/web.md and index.html say the same.
+ *
+ * @param {number} places how many near the routes
+ */
+export const sentWords = (places) =>
+  `your airfields and alternates, to a tenth of a degree, so it can tell which they are, and ${counted(places, "place")} near your routes, to half a degree, the altitudes and the hours. Not your file.`;
 
-/** What Open-Meteo got, behind how many places. */
-export const SENT = `${WHOSE}, to half a degree, the altitudes and the hours. Not your file.`;
+/** The model of the wind on the way, and how wide its cells are there, km. */
+const WAY = { model: "GFS", km: 25 };
 
-/** What else comes with the wind, and what for. */
-export const ALONG =
-  "The temperature, the pressure and the rain at the ground come along, for the takeoff and the landing.";
+/** How far the place of the half degree's wind may be from an airfield. */
+const FAR = "up to 20\u00a0NM off";
+
+/** @typedef {Pick<PlanField, "air" | "airfield">[]} Fields */
+
+/** @param {Fields} fields */
+const airs = (fields) => fields.flatMap(({ air }) => air ?? []);
+
+/**
+ * The forecast of all airfields where they have the same model, null where
+ * they have several, or one has none.
+ *
+ * @param {Fields} fields
+ * @returns {FieldAir | null}
+ */
+function oneModel(fields) {
+  const [first] = airs(fields);
+  return first &&
+    fields.every(
+      ({ air }) => air?.model === first.model && air.near === first.near,
+    )
+    ? first
+    : null;
+}
+
+/** What creditWords mostly says, to keep its place. */
+export const USUAL_CREDIT = `: ${WAY.model} on the way, ICON-D2 at the airfields.`;
+
+/**
+ * Whose models count, behind "Weather data by Open-Meteo.com".
+ *
+ * @param {Fields} fields
+ */
+export function creditWords(fields) {
+  if (airs(fields).every(({ model }) => model === WAY.model)) {
+    return `: ${WAY.model}.`;
+  }
+  const one = oneModel(fields);
+  const there = one
+    ? [`${one.model} at the airfields`]
+    : byModel(fields).map(({ air, names }) => `${air.model} at ${names}`);
+  return `: ${WAY.model} on the way, ${there.join(", ")}.`;
+}
+
+/**
+ * The airfields by their model, in the order flown.
+ *
+ * @param {Fields} fields
+ * @returns {{ air: FieldAir, names: string }[]}
+ */
+function byModel(fields) {
+  const groups =
+    /** @type {Map<string, { air: FieldAir, names: Set<string> }>} */ (
+      new Map()
+    );
+  for (const { air, airfield } of fields) {
+    if (air) {
+      const key = `${air.model} ${air.near}`;
+      const group = groups.get(key) ?? { air, names: new Set() };
+      group.names.add(alternateName(airfield));
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].map(({ air, names }) => ({
+    air,
+    names: listed([...names]),
+  }));
+}
+
+/**
+ * That the wind at the runways is that of the nearest half degree, "" where
+ * each airfield has its own.
+ *
+ * @param {Fields} fields
+ */
+export const farWords = (fields) =>
+  airs(fields).some(({ near }) => !near)
+    ? `The wind of ${WAY.model} is for a place ${FAR}.`
+    : "";
+
+/**
+ * The models, for the sheet: where, which, and what is known of it.
+ *
+ * @param {Fields} fields
+ * @returns {{ where: string, model: string, about: string }[]}
+ */
+export function modelRows(fields) {
+  const one = oneModel(fields);
+  return [
+    { where: "On the way", model: WAY.model, about: `, ${WAY.km}\u00a0km` },
+    ...byModel(fields).map(({ air, names }) => ({
+      where: one ? "At the airfields" : `At ${names}`,
+      model: air.model,
+      about: air.near ? `, ${air.km}\u00a0km, by ${air.by}` : `, ${FAR}`,
+    })),
+  ];
+}
 
 /**
  * What the button is about:
@@ -47,7 +155,7 @@ export function buttonWords(state, age) {
     case "still":
       return {
         words: "Add forecast",
-        label: "Add forecast: wind, temperature, pressure and rain",
+        label: "Add forecast: wind, gusts, temperature, pressure and rain",
       };
     case "asking":
       return { words: "Getting it", label: "Getting it, stop the forecast" };

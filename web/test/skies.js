@@ -5,7 +5,7 @@
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
 import { PLAN, answerOf, open } from "./pilot.js";
-import { asksForWind, windOf } from "./weather.js";
+import { asksForFields, asksForWind, windOf } from "./weather.js";
 
 export const THERE = "EDKB-EDFE.flightplan";
 export const NORTH = "EDKB-EDFE north.flightplan";
@@ -22,10 +22,11 @@ export const FAILED =
 
 /**
  * Tests with the example's flight open at a time before it, with the
- * weather set in the test, and what was asked. always is whether the pilot has
- * each flight get its forecast by itself, null for one who never added any:
- * most tests are of one who turned that off, and adds each by a tap. begin is
- * called before the files are opened.
+ * weather set in the test, and what was asked, for the airfields themselves
+ * apart. always is whether the pilot has each flight get its forecast by
+ * itself, null for one who never added any: most tests are of one who turned
+ * that off, and adds each by a tap. begin is called before the files are
+ * opened.
  */
 export function windTest(name, options, fn) {
   const {
@@ -35,7 +36,7 @@ export function windTest(name, options, fn) {
     begin,
     ...rest
   } = options;
-  const sky = { asked: [], answer: () => null };
+  const sky = { asked: [], fields: [], answer: () => null };
   browserTest(
     name,
     {
@@ -44,12 +45,12 @@ export function windTest(name, options, fn) {
         if (!asksForWind(request)) {
           return answerOf(PLAN);
         }
-        sky.asked.push(request);
+        (asksForFields(request) ? sky.fields : sky.asked).push(request);
         return sky.answer(request);
       },
     },
     async ({ page, url }) => {
-      sky.asked = [];
+      Object.assign(sky, { asked: [], fields: [] });
       sky.answer = windOf();
       await dateIs(page.context(), now);
       await page.goto(url);

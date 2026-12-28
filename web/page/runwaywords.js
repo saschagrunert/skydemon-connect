@@ -3,9 +3,10 @@
  * section and in its sheets alike.
  */
 
-/** @import { EndSums, FieldPick, PlanField } from "../planner.d.ts" */
+/** @import { EndSums, FieldPick, FieldWind, PlanField } from "../planner.d.ts" */
 /** @import { Child } from "./dom.js" */
 
+import { isGusty } from "../draw/words.js";
 import { h, s } from "./dom.js";
 import { number } from "./text.js";
 
@@ -113,6 +114,18 @@ export function windWords({ headKt, crossKt }) {
     ],
   );
 }
+
+/**
+ * The gusts behind a wind, where they are told, or not known.
+ *
+ * @param {FieldWind} wind
+ * @returns {Child}
+ */
+export const gustWords = (wind) =>
+  (wind.gustKt === null || isGusty(wind)) && [
+    ", ",
+    h("span", { class: "nb" }, `gusts ${wind.gustKt ?? "not known"}`),
+  ];
 
 /**
  * @param {number} headKt

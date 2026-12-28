@@ -26,27 +26,29 @@ beforeEach(() => {
 test("a request counts for its places, and more with many values", () => {
   assert.equal(countOf(url(6, 4)), 6);
   assert.equal(countOf(url(10, 47)), 47);
+  // Each value counts for each model.
+  assert.equal(countOf(`${url(2, 6)}&models=a,b,c,d`), 4.8);
 });
 
 test("the page waits for its share of a minute", () => {
-  assert.equal(waitFor(url(10, 100)), 0);
+  assert.equal(waitFor([url(10, 100)]), 0);
   spend(url(10, 100));
   pass(20_000);
   spend(url(10, 100));
   pass(10_000);
-  assert.equal(waitFor(url(10, 100)), 0);
+  assert.equal(waitFor([url(10, 100)]), 0);
   spend(url(10, 100));
   // The first of them has to be a minute ago.
-  assert.equal(waitFor(url(10, 100)), 30_000);
-  assert.equal(waitFor(url(20, 100)), 50_000);
+  assert.equal(waitFor([url(10, 100)]), 30_000);
+  assert.equal(waitFor([url(20, 100)]), 50_000);
   pass(30_000);
-  assert.equal(waitFor(url(10, 100)), 0);
+  assert.equal(waitFor([url(10, 100)]), 0);
 });
 
 test("one larger than the share goes once nothing else went", () => {
-  assert.equal(waitFor(url(60, 83)), 0);
+  assert.equal(waitFor([url(60, 83)]), 0);
   spend(url(1, 1));
-  assert.equal(waitFor(url(60, 83)), MINUTE);
+  assert.equal(waitFor([url(60, 83)]), MINUTE);
 });
 
 test("the share of an hour ends it until that is over", () => {
@@ -54,9 +56,9 @@ test("the share of an hour ends it until that is over", () => {
     spend(url(60, 83));
     pass(2 * MINUTE);
   }
-  assert.equal(waitFor(url(6, 47)), Infinity);
+  assert.equal(waitFor([url(6, 47)]), Infinity);
   pass(HOUR - 10 * MINUTE);
-  assert.equal(waitFor(url(6, 47)), 0);
+  assert.equal(waitFor([url(6, 47)]), 0);
 });
 
 test("once Open-Meteo takes no more, that is so for an hour", () => {

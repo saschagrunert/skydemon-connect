@@ -676,7 +676,10 @@ ask it for anything.
   again**, the page asks Open-Meteo (`api.open-meteo.com`) for the wind,
   and for the air and the rain at the ground: at places on a grid of
   half a degree near your routes, their airfields and alternates, for
-  the altitudes and the hours of the flights, and nothing else of them.
+  the altitudes and the hours of the flights. Then it asks for the air at
+  those airfields and alternates themselves, to a tenth of a degree, for
+  the same hours: Open-Meteo can tell from that which airfields they are.
+  It gets nothing else of the flights.
   Before the first such tap on a device nothing asks it. From the first
   forecast that came of one on, but for one in the example, the page
   asks the same by itself for the flight shown and the others of its
@@ -712,7 +715,7 @@ ask it for anything.
   entered, by the aircraft's name and registration, the airfield's code and
   the kind of fuel, with the currency, and whether each flight gets its
   forecast by itself, in its localStorage; your SimBrief user, what is
-  open, and the last twelve answers of Open-Meteo's, with those places, in
+  open, and the last twelve forecasts of Open-Meteo's, with those places, in
   its sessionStorage, until the tab is closed; and that user in its
   localStorage, too, while **Remember it on this device** is ticked, as it
   is at first; all of it unencrypted. A browser keeps these per site, not

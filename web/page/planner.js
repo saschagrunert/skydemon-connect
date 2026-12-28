@@ -214,4 +214,5 @@ const CHANGING = new Set([
   "towns",
   "simbriefAnswer",
   "winds",
+  "fieldWinds",
 ]);
