@@ -84,6 +84,7 @@ import {
 } from "./text.js";
 import {
   fitFlights,
+  flightClose,
   flightsPart,
   goingOn,
   sourceOf,
@@ -381,6 +382,7 @@ class PlanPage {
         { class: "over" },
         h("h2", null, "Legs"),
         routeClose(app, flight, plan),
+        flightClose(app, flight, "shut-low", "this flight"),
       ),
       legsTable(app, flight, plan, this.#inHours, (nm) =>
         this.#drawing?.probe(nm),

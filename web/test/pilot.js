@@ -100,19 +100,25 @@ const filesOf = (given) =>
     given.map((file) => (typeof file === "string" ? exampleFile(file) : file)),
   );
 
-/** Drops files on the page, given as for open. */
+/**
+ * Drops files on the page, given as for open, one with saved as saved then.
+ */
 export async function drop(page, ...given) {
   const files = await filesOf(given);
   await page.evaluate(
     (all) => {
       const data = new DataTransfer();
-      for (const [name, text] of all) {
-        data.items.add(new File([text], name));
+      for (const [name, text, lastModified] of all) {
+        data.items.add(new File([text], name, { lastModified }));
       }
       const event = { dataTransfer: data, bubbles: true, cancelable: true };
       document.body.dispatchEvent(new DragEvent("drop", event));
     },
-    files.map(({ name, buffer }) => [name, buffer.toString()]),
+    files.map(({ name, buffer, saved = Date.now() }) => [
+      name,
+      buffer.toString(),
+      Number(saved),
+    ]),
   );
 }
 
@@ -154,9 +160,67 @@ export async function importAs(page, user) {
   await tap(page, "import-go");
 }
 
-/** Waits until the start page answers, from when on its link does. */
+/**
+ * Waits until the start page answers, from when on its link does, or the
+ * flights in its place.
+ */
 export const awake = (page) =>
-  page.locator("[data-do=example]:enabled").waitFor();
+  page
+    .locator("[data-do=example]:enabled, .last button.flight")
+    .first()
+    .waitFor();
+
+/** The last flights on the start page, each with its words and its day. */
+export const lastFlights = (page) => page.locator(".last li");
+
+/** Has the browser refuse to keep the flights: before the page is there. */
+export const refuseFlights = (page) =>
+  page.addInitScript(() => {
+    const { open } = globalThis.IDBFactory.prototype;
+    globalThis.IDBFactory.prototype.open = function (name, ...rest) {
+      if (name.endsWith(".flights")) {
+        throw new DOMException("no", "InvalidStateError");
+      }
+      return open.call(this, name, ...rest);
+    };
+  });
+
+/** Has each time the page is loaded be a first visit, but for the aircraft. */
+export const startAnew = (page) =>
+  page.addInitScript(() => {
+    if (location.protocol !== "about:") {
+      sessionStorage.clear();
+      localStorage.removeItem("skydemonconnect.planner.flights");
+      indexedDB.deleteDatabase("skydemonconnect.planner.flights");
+    }
+  });
+
+/**
+ * Opens the page as if the pilot had closed it and forgotten the flights: by
+ * way of a picture, as the page itself might keep something meanwhile.
+ */
+export async function visitAnew(page, url) {
+  await page.goto(url + "icons/icon-192.png");
+  await page.evaluate(async () => {
+    const name = "skydemonconnect.planner.flights";
+    sessionStorage.clear();
+    localStorage.removeItem(name);
+    await new Promise((resolve, reject) => {
+      const deleting = indexedDB.deleteDatabase(name);
+      deleting.onsuccess = resolve;
+      deleting.onerror = reject;
+    });
+  });
+  await page.goto(url);
+}
+
+/** Waits until the browser keeps so many flights. */
+export const flightsKept = (page, count) =>
+  page.waitForFunction(
+    (text) =>
+      (localStorage.getItem("skydemonconnect.planner.flights") ?? "0") === text,
+    String(count),
+  );
 
 /**
  * Waits until what a tap opened takes the next one, see settleTaps. Playwright
@@ -221,6 +285,13 @@ export const load = (point, kg) => (text) =>
     new RegExp(`(LoadingPoint Name="${point}" Weight=")[^"]*`),
     "$1" + kg,
   );
+
+/** What the browser keeps, but for how many flights there are. */
+export const keptOwn = async (page) => {
+  const { browser } = await kept(page);
+  delete browser["skydemonconnect.planner.flights"];
+  return browser;
+};
 
 /** Everything the page has in the browser's two storages, by its key. */
 export const kept = (page) =>

@@ -21,6 +21,7 @@ import {
   settled,
   tap,
   textOf,
+  keptOwn,
 } from "./pilot.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -129,7 +130,7 @@ browserTest(
     await hourly.fill("dear");
     await hourly.press("Enter");
     assert.match(await textOf(pane(page)), /An amount, please\./);
-    assert.deepEqual((await kept(page)).browser, {});
+    assert.deepEqual(await keptOwn(page), {});
 
     await hourly.fill("120");
     await pane(page).getByText("Fuel extra").click();

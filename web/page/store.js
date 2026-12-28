@@ -2,6 +2,9 @@
  * What the page keeps in this browser, and nowhere else:
  *
  * - the aircraft, in IndexedDB, until the pilot forgets them,
+ * - the last flights, whole, with what the pilot did with them, in IndexedDB,
+ *   until the pilot forgets them or later ones take their places, and in
+ *   localStorage how many, for first.js,
  * - the names of points that files had, in localStorage, likewise,
  * - the pilot's own distances, runways, rates and prices, and the currency of
  *   these, in localStorage, likewise,
@@ -25,15 +28,20 @@
 
 const PREFIX = "skydemonconnect.planner.";
 
-/** The database of the aircraft, its version and its one table. */
-const DATABASE = PREFIX + "hangar";
+/**
+ * The databases, each with its one table and what that has its rows by. Two,
+ * as one with another table can't be opened by an older version of the page
+ * that is still open.
+ */
+const HANGAR = { database: "hangar", table: "aircraft", key: "name" };
+const FLIGHTS = { database: "flights", table: "flights", key: "id" };
 const VERSION = 1;
-const AIRCRAFT = "aircraft";
 
 /**
- * A file with its content, e.g. an aircraft under Kept.name.
+ * A file with its content, e.g. an aircraft under Kept.name, and when it was
+ * saved, where that is known.
  *
- * @typedef {{ name: string, bytes: Uint8Array }} StoredFile
+ * @typedef {{ name: string, bytes: Uint8Array, saved?: number }} StoredFile
  */
 
 // ---- The tab: what is open
@@ -93,8 +101,9 @@ export function keepFilesInTab(files) {
   files.forEach(({ name }, i) => keepInTab(FILE + i, { name }));
   let all = true;
   for (let i = files.length - 1; i >= 0; i--) {
-    const { name, bytes } = files[i];
-    all = keepInTab(FILE + i, { name, content: toBase64(bytes) }) && all;
+    const { name, bytes, saved } = files[i];
+    const content = toBase64(bytes);
+    all = keepInTab(FILE + i, { name, content, saved }) && all;
   }
   keepInTab(ROOM, null);
   return all;
@@ -116,7 +125,8 @@ export function filesKeptInTab() {
     const file = keptInTab(FILE + i);
     const bytes = fromBase64(file?.content);
     if (bytes) {
-      files.push({ name: String(file.name), bytes });
+      const saved = typeof file.saved === "number" && { saved: file.saved };
+      files.push({ name: String(file.name), bytes, ...saved });
     } else if (typeof file?.name === "string") {
       lost.push(file.name);
     }
@@ -336,7 +346,7 @@ export function keptAlways() {
 export function storeAircraft({ name, bytes }) {
   return quietly(
     () =>
-      inHangar("readwrite", (table) =>
+      inDatabase(HANGAR, "readwrite", (table) =>
         // The bytes alone: a view would bring all of its buffer along.
         table.put({ name, content: bytes.slice().buffer }),
       ),
@@ -352,7 +362,7 @@ export function storeAircraft({ name, bytes }) {
  */
 export function storedAircraft() {
   return quietly(
-    () => inHangar("readonly", (table) => table.getAll()),
+    () => inDatabase(HANGAR, "readonly", (table) => table.getAll()),
     [],
     (rows) =>
       rows.map((/** @type {{ name: string, content: ArrayBuffer }} */ row) => ({
@@ -371,35 +381,125 @@ export function storedAircraft() {
  */
 export async function removeAircraft(name) {
   const isDone = await quietly(
-    () => inHangar("readwrite", (table) => table.delete(name)),
+    () => inDatabase(HANGAR, "readwrite", (table) => table.delete(name)),
     false,
     () => true,
   );
   return isDone || !(await storedAircraft()).some((row) => row.name === name);
 }
 
+// ---- The browser: the last flights
+
+const COUNT = "flights";
+
+/** Whether all is being forgotten, or was: then nothing is kept any more. */
+let isForgetting = false;
+
+/**
+ * Changes the flights kept, in one step, whatever another tab does with them:
+ * change gets those there are and gives those there are to be, the same
+ * object for one that stays as it is. It gives these, null where the browser
+ * refuses or has no room.
+ *
+ * @template {{ id: string }} T
+ * @param {(before: any[]) => T[]} change
+ * @returns {Promise<T[] | null>}
+ */
+export function changeFlights(change) {
+  if (isForgetting) {
+    return Promise.resolve(null);
+  }
+  /** @type {T[] | null} */
+  let now = null;
+  return quietly(
+    () =>
+      inDatabase(FLIGHTS, "readwrite", (table) => {
+        const all = table.getAll();
+        all.addEventListener("success", () => {
+          try {
+            const before = all.result;
+            now = change(before);
+            const ids = now.map(({ id }) => id);
+            for (const { id } of before) {
+              if (!ids.includes(id)) {
+                table.delete(id);
+              }
+            }
+            for (const one of now) {
+              if (!before.includes(one)) {
+                table.put(one);
+              }
+            }
+          } catch {
+            // As they were, all of them.
+            table.transaction.abort();
+          }
+        });
+        return all;
+      }),
+    null,
+    () => now,
+  );
+}
+
+/**
+ * The flights kept, maybe of another version of the page, null where the
+ * browser refuses.
+ *
+ * @returns {Promise<any[] | null>}
+ */
+export const flightsKept = () =>
+  quietly(
+    () => inDatabase(FLIGHTS, "readonly", (table) => table.getAll()),
+    /** @type {any[] | null} */ (null),
+    (rows) => rows,
+  );
+
+/**
+ * Keeps how many there are, for the start page to be as it stays at once.
+ *
+ * @param {number} count
+ */
+export const countFlights = (count) =>
+  !isForgetting && put(browserStorage, COUNT, count > 0 ? count : null);
+
+/** How many there were last. */
+export function flightsCounted() {
+  const count = get(browserStorage, COUNT);
+  return Number.isInteger(count) ? Math.max(0, count) : 0;
+}
+
 // ---- All of it
 
 /**
- * Forgets everything the page kept in this browser: the aircraft, the names
- * of points, the pilot's own distances, runways, rates and prices, whether
- * the forecast comes by itself, the SimBrief user and what is open. It says
- * whether all is gone.
+ * Forgets everything the page kept in this browser: the last flights, the
+ * aircraft, the names of points, the pilot's own distances, runways, rates
+ * and prices, whether the forecast comes by itself, the SimBrief user and
+ * what is open. It says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */
 export async function forgetEverything() {
+  isForgetting = true;
   const storages = [tabStorage, browserStorage].map((storage) =>
     forgetKeys(storage, ""),
   );
-  const isDone = await quietly(
-    () => done(indexedDB.deleteDatabase(DATABASE)),
+  const isGone = [
+    (await removeDatabase(HANGAR)) || (await storedAircraft()).length === 0,
+    (await removeDatabase(FLIGHTS)) || !(await flightsKept())?.length,
+    ...storages,
+  ].every(Boolean);
+  isForgetting = isGone;
+  return isGone;
+}
+
+/** @param {{ database: string }} its */
+const removeDatabase = ({ database }) =>
+  quietly(
+    () => done(indexedDB.deleteDatabase(PREFIX + database)),
     false,
     () => true,
   );
-  const hangar = isDone || (await storedAircraft()).length === 0;
-  return hangar && storages.every(Boolean);
-}
 
 // ---- The browser's side
 
@@ -472,25 +572,26 @@ function forgetKeys(storage, start) {
 }
 
 /**
- * Does something with the table of the aircraft and gives its result once
+ * Does something with the table of a database and gives its result once
  * that is written. The database is opened for each: Safari loses one that
  * stays open while the page is in the background, and one open in another
  * tab would hold up forgetEverything.
  *
  * @template T
+ * @param {typeof HANGAR} its
  * @param {IDBTransactionMode} mode
  * @param {(table: IDBObjectStore) => IDBRequest<T>} act
  * @returns {Promise<T>}
  */
-async function inHangar(mode, act) {
-  const opening = indexedDB.open(DATABASE, VERSION);
+async function inDatabase({ database: name, table, key }, mode, act) {
+  const opening = indexedDB.open(PREFIX + name, VERSION);
   opening.onupgradeneeded = () => {
-    opening.result.createObjectStore(AIRCRAFT, { keyPath: "name" });
+    opening.result.createObjectStore(table, { keyPath: key });
   };
   const database = await done(opening);
   try {
-    const transaction = database.transaction(AIRCRAFT, mode);
-    const request = act(transaction.objectStore(AIRCRAFT));
+    const transaction = database.transaction(table, mode);
+    const request = act(transaction.objectStore(table));
     await new Promise((resolve, reject) => {
       transaction.oncomplete = resolve;
       // Without room for it: the request was fine, its end isn't.

@@ -5,7 +5,11 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import {
+  changeFlights,
+  countFlights,
   filesKeptInTab,
+  flightsCounted,
+  flightsKept,
   forgetEverything,
   forgetUser,
   keepAlways,
@@ -105,6 +109,18 @@ test("a value of the page is kept in the tab until it is null", () => {
   assert.deepEqual(Object.keys(tab), []);
 });
 
+test("without a database no flight is kept, and none is said to be", async () => {
+  assert.equal(await changeFlights((before) => before), null);
+  assert.equal(await flightsKept(), null);
+  assert.equal(flightsCounted(), 0);
+  countFlights(3);
+  assert.equal(flightsCounted(), 3);
+  countFlights(0);
+  assert.equal(PREFIX + "flights" in localStorage, false);
+  localStorage.setItem(PREFIX + "flights", "many");
+  assert.equal(flightsCounted(), 0);
+});
+
 test("open files come back as they were, in their order", () => {
   // Every byte there is, and more than are turned into text at once.
   const all = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
@@ -112,6 +128,7 @@ test("open files come back as they were, in their order", () => {
     { name: "EDKB-EDFE.flightplan", bytes: all },
     ...Array.from({ length: 11 }, (_, i) => file(`${i}.aircraft`, i)),
     file("empty.aircraft"),
+    { ...file("saved.flightplan"), saved: 1_750_000_000_000 },
   ];
   assert.equal(keepFilesInTab(files), true);
   assert.deepEqual(filesKeptInTab(), { files, lost: [] });

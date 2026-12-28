@@ -701,7 +701,12 @@ ask it for anything.
   most; and no redirect is followed. So text in a file, e.g. a route's
   name, that got into the page as markup could neither run a script nor
   load anything from elsewhere. The page uses no code of others but Go's.
-- **What it keeps.** The aircraft you opened, in the browser's IndexedDB;
+- **What it keeps.** Your last five flights, up to 20 MB, in the browser's
+  IndexedDB: each with its files whole, so with the names and weights of
+  the people in them, or, in a SimBrief plan, your name and pilot ID, and
+  with what you picked, until you forget it, or newer ones take its place;
+  how many they are, in its localStorage; the aircraft you opened, in its
+  IndexedDB;
   the names and positions of the waypoints in the files and SimBrief plans
   you opened, and the distances, runways, hourly rates and fuel prices you
   entered, by the aircraft's name and registration, the airfield's code and

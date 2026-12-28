@@ -28,6 +28,7 @@ import {
   tap,
   tappable,
   textOf,
+  startAnew,
 } from "./pilot.js";
 
 const ROUTE = "EDKB-EDFE.flightplan";
@@ -191,11 +192,7 @@ browserTest(
   "a finger that is on a button for files is on the browser's field for them",
   { reducedMotion: "reduce", wrong: FAILED },
   async ({ page, url }) => {
-    await page.addInitScript(() => {
-      if (location.protocol !== "about:") {
-        sessionStorage.clear();
-      }
-    });
+    await startAnew(page);
     for (const [place, go] of Object.entries(PLACES)) {
       await page.goto("about:blank");
       await page.goto(url);
@@ -310,7 +307,7 @@ browserTest(
         await page.waitForTimeout(100);
       }
     };
-    const flights = page.locator(".now .flight");
+    const flights = page.locator(".last button.flight");
     const isAt = async (hash) =>
       assert.equal(new URL(page.url()).hash, hash && "#" + hash);
 
@@ -329,11 +326,12 @@ browserTest(
     await isAt("plan");
     await tap(page, "another");
     assert.equal(await flights.count(), 2);
-    const close = page.getByRole("button", { name: /^Close/ });
-    await twice(close.first());
+    // In its place comes the way back.
+    const forget = page.getByRole("button", { name: /^Forget/ });
+    await twice(forget.first());
     assert.equal(await flights.count(), 1);
-    // In the last one's place comes the link to the example.
-    await twice(close.first());
+    assert.equal(await page.getByText("Forgotten on this device").count(), 1);
+    await twice(forget.first());
     assert.equal(await flights.count(), 0);
     await isAt("");
 

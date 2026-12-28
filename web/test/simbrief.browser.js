@@ -308,7 +308,7 @@ simbriefTest(
     assert.equal(await length(), before);
     assert.equal(await page.locator("dialog[open]").count(), 0);
     await page.goBack();
-    await headline(page).getByText("Plan and compare").waitFor();
+    await headline(page).getByText("Your flights").waitFor();
   },
 );
 

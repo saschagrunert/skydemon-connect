@@ -1,15 +1,24 @@
 /**
  * The start page: what the planner does, the ways in, and a link to an
  * example for a pilot without a file at hand. Its words stand in index.html,
- * so that it is there before any script has run. In the link's place stands
- * what is open, once the pilot has opened something.
+ * so that it is there before any script has run. Once the pilot has opened
+ * something it has their last flights instead of all that, see last.js.
  */
 
 /** @import { App, View } from "./types.d.ts" */
-/** @import { Session } from "./session.js" */
 
 import { fill, find, h, hold, refill } from "./dom.js";
-import { closeFlight, closedWith } from "./files.js";
+import { closeFiles } from "./files.js";
+import {
+  bringLast,
+  forgetLast,
+  isOpeningLast,
+  lastFlights,
+  leaveLast,
+  openLast,
+} from "./last.js";
+import { expected, keepsFlights, keptOf, lastCount } from "./lastkept.js";
+import { linesOf } from "./lastwords.js";
 import {
   endImport,
   importAsks,
@@ -17,12 +26,12 @@ import {
   importPart,
   isImporting,
 } from "./simbrief.js";
-import { distance } from "./text.js";
-import { sourceOf } from "./trip.js";
 
 /** The page as index.html has it: taken out of the page and put back. */
 const section = find("#main .start");
 const places = {
+  todo: find(".todo", section),
+  heard: find(".heard", section),
   ways: find(".do", section),
   // It stays, as its picker may be open since before the scripts ran.
   files: find(".do .file", section),
@@ -30,19 +39,28 @@ const places = {
   example: find("[data-do=example]", section),
   waits: find(".todo > [role=status]", section),
 };
+/** What it holds for a pilot who is here for the first time. */
+const first = {
+  all: [...section.children],
+  todo: [...places.todo.children],
+};
 /** What the example's link says while nobody has pressed it. */
 const TRY = find("span", places.example).textContent;
-/** Stands in the link's place while the pilot has flights open. */
-const now = h("section", { class: "now" });
-/** What it holds before they are open again, with app.js's line of it. */
-const coming = [h("h2", null, "Open now"), h("div", { class: "coming" })];
+/** The pilot's last flights. */
+const flights = h("ul", { class: "last" });
+const now = h(
+  "section",
+  { class: "now" },
+  h("h1", null, "Your flights"),
+  flights,
+);
+const AGAIN = [places.heard, now, ...first.all.slice(1)];
 
 /**
  * @param {App} app
- * @param {Session} session
  * @returns {View}
  */
-export function startView(app, session) {
+export function startView(app) {
   places.import.onclick = () => importLatest(app);
   places.example.onclick = () => void openExample(app);
   for (const button of [places.import, places.example]) {
@@ -54,26 +72,18 @@ export function startView(app, session) {
     const isAsking = importAsks();
     places.files.classList.toggle("main", !isAsking);
     hold(places.ways, [places.files, importPart(app) ?? places.import]);
+    const rows = flightRows(app);
+    showLast(rows);
     // Not while files are being opened, which would take its place.
     const isBusy = app.state.busy !== "";
     places.example.hidden = isBusy;
-    const isOpen = app.state.list.flights.length > 0 && !session.isExample;
     const hasGoneOn =
       (isAsking && !wasAsking) || (isImporting() && !wasImporting);
-    if (isBusy || isOpen || hasGoneOn) {
+    if (isBusy || rows.length > 0 || hasGoneOn) {
       endOpening();
     }
     wasAsking = isAsking;
     wasImporting = isImporting();
-    if (isOpen) {
-      fill(now, openNow(app));
-      places.example.replaceWith(now);
-    } else if (app.isReopening) {
-      hold(now, coming);
-      places.example.replaceWith(now);
-    } else {
-      now.replaceWith(places.example);
-    }
     return true;
   };
   update();
@@ -88,55 +98,131 @@ export function startView(app, session) {
       // It is made anew by a tap on Plan, which ends nothing.
       if (app.state.page !== "start") {
         endOpening();
+        leaveLast();
       }
     },
   };
 }
 
-// ---- What is open
+// ---- The last flights
 
-/** @param {App} app */
-const openNow = (app) => [
-  h("h2", null, "Open now"),
-  h(
-    "ul",
-    null,
-    app.state.list.flights.map((flight) => {
-      const { what, name } = closedWith(app, flight);
-      return h(
-        "li",
-        null,
+/**
+ * Has the page be that of a pilot who was here before, or, without rows,
+ * that of one who wasn't, see .again in style.css.
+ *
+ * @param {Element[]} rows
+ */
+function showLast(rows) {
+  const isAgain = rows.length > 0;
+  const { classList } = document.documentElement;
+  classList.toggle("again", isAgain);
+  // As first.js had it until here.
+  classList.remove("soon");
+  fill(flights, rows);
+  hold(section, isAgain ? AGAIN : first.all);
+  const { example, heard, waits } = places;
+  hold(
+    places.todo,
+    first.todo.filter(
+      (one) => !isAgain || ![example, heard, waits].some((its) => its === one),
+    ),
+  );
+}
+
+/**
+ * A row for each of the last flights. As long as nobody knows them, there is
+ * an empty one for each there was, so that nothing moves as they come.
+ *
+ * @param {App} app
+ */
+function flightRows(app) {
+  const all = lastFlights(app);
+  const { isReopening } = app;
+  if (all.length === 0 && (isReopening || lastCount() === null)) {
+    // One in a browser that keeps none. app.js has its line in the first.
+    const length = lastCount() === null ? expected() : 0;
+    return Array.from(
+      { length: Math.max(length, isReopening ? 1 : 0) },
+      (_, i) =>
         h(
-          "button",
-          {
-            type: "button",
-            class: "flight",
-            "data-do": "show " + flight.id,
-            onclick: () => app.go("plan", { flight: flight.id }),
-          },
-          h("b", null, flight.title),
+          "li",
+          null,
           h(
-            "span",
-            null,
-            `${distance(flight.routes[0].nm)}, `,
-            sourceOf(app, flight, [flight]),
+            "div",
+            { class: "flight" },
+            isReopening && i === 0 && h("span", { class: "coming" }),
           ),
         ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            "data-do": "close " + flight.id,
-            "aria-label": `Close ${name}`,
-            onclick: () => closeFlight(app, flight.id),
-          },
-          h("span", null, ["Close", what].filter(Boolean).join(" ")),
+    );
+  }
+  const lines = linesOf(
+    all.map(({ last }) => last),
+    Date.now(),
+  );
+  return all.map((one, i) => flightRow(app, one, lines[i]));
+}
+
+/**
+ * @param {App} app
+ * @param {ReturnType<typeof lastFlights>[number]} one
+ * @param {ReturnType<typeof linesOf>[number]} line
+ */
+function flightRow(app, { last, isGone }, { title, about }) {
+  const act = (
+    /** @type {string} */ name,
+    /** @type {string} */ words,
+    /** @type {() => void} */ onclick,
+  ) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "link",
+        "data-do": `${name} ${last.id}`,
+        "aria-label": `${words} ${title}`,
+        onclick,
+      },
+      h("span", null, words),
+    );
+  if (isGone) {
+    return h(
+      "li",
+      { class: "gone" },
+      h(
+        "p",
+        { class: "flight", role: "status" },
+        h("b", null, title),
+        h("span", null, "Forgotten on this device"),
+      ),
+      act("bring", "Undo", () => void bringLast(app, last)),
+    );
+  }
+  return h(
+    "li",
+    null,
+    h(
+      "button",
+      {
+        type: "button",
+        class: "flight",
+        "data-do": "show " + last.id,
+        onclick: () => void openLast(app, last),
+      },
+      h("b", null, title),
+      isOpeningLast(last.id)
+        ? h("span", { class: "coming" })
+        : h("span", null, about),
+    ),
+    keepsFlights() || keptOf(last.id)
+      ? act("forget-flight", "Forget", () => void forgetLast(app, last))
+      : act("close", "Close", () =>
+          closeFiles(
+            app,
+            last.files.map(({ id }) => id),
+          ),
         ),
-      );
-    }),
-  ),
-];
+  );
+}
 
 // ---- The example
 

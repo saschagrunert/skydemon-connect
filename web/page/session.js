@@ -168,9 +168,11 @@ export class Session {
    *   called with what is open by then, and with the versions replaced so
    *   far, before the pilot's turn comes: what is tapped is asked of that.
    *   Not after each file, as many would each draw the page
+   * @param {boolean} [isAlone] whether the flights open before are closed,
+   *   but where none of the files can be opened
    * @returns {Promise<FilesOpened>}
    */
-  open(sources, step, took = () => {}) {
+  open(sources, step, took = () => {}, isAlone = false) {
     return this.#inTurn(async () => {
       const planner = await this.started;
       await this.#waitForNames();
@@ -193,6 +195,7 @@ export class Session {
         this.#recallMine(planner);
       }
       const before = planner.ask("list", {});
+      const aside = isAlone ? this.#putAside(planner, before) : [];
       /** @type {Opened[]} */
       const opened = [];
       /** @type {FilesOpened["replaced"]} */
@@ -207,14 +210,15 @@ export class Session {
           took(planner.ask("list", {}), replaced);
           step(opened.length + wrong.length);
         });
-        const { name } = file;
+        const { name, saved } = file;
         const one = openOne(planner, file);
         if (one.answer?.names) {
           opened.push(one.answer);
           named.set(one.answer, { name, bytes: one.bytes });
         } else if (one.answer) {
           opened.push(one.answer);
-          const before = this.#put(one.answer, { name, bytes: one.bytes });
+          const content = { name, bytes: one.bytes, saved };
+          const before = this.#put(one.answer, content);
           replaced.push(...(before ? [before] : []));
         } else {
           wrong.push({ name, problem: one.problem });
@@ -224,6 +228,12 @@ export class Session {
         // The routes the names are for may have been opened after them.
         for (const [answer, { name, bytes }] of named) {
           Object.assign(answer, planner.ask("open", { name }, bytes));
+        }
+      }
+      for (const file of opened.length === 0 ? aside : []) {
+        const { answer } = openOne(planner, file);
+        if (answer) {
+          this.#put(answer, file);
         }
       }
       this.keep();
@@ -241,6 +251,32 @@ export class Session {
         list: planner.ask("list", {}),
       };
     });
+  }
+
+  /**
+   * Closes the files that have flights, and gives their contents.
+   *
+   * @param {Planner} planner
+   * @param {Listing} list
+   */
+  #putAside(planner, { files }) {
+    return files
+      .filter(({ flights }) => flights.length > 0)
+      .flatMap(({ id }) => {
+        const content = this.#contents.get(id);
+        planner.ask("close", { file: id });
+        this.#contents.delete(id);
+        return content ?? [];
+      });
+  }
+
+  /**
+   * The content of a file of the pilot's that is open, null for none.
+   *
+   * @param {string} id OpenFile.id
+   */
+  contentOf(id) {
+    return this.#contents.get(id) ?? null;
   }
 
   /**
@@ -425,7 +461,9 @@ export class Session {
     if (files.length + lost.length === 0) {
       return null;
     }
-    const sources = files.map(({ name, bytes }) => sourceOf(name, bytes));
+    const sources = files.map(({ name, bytes, saved }) =>
+      sourceOf(name, bytes, saved),
+    );
     const { wrong, ...opening } = await this.open(sources, step);
     // They were fine before: a newer version of the page may say no.
     return { ...opening, lost: [...lost, ...wrong.map(({ name }) => name)] };
@@ -746,11 +784,13 @@ export class Session {
  *
  * @param {string} name
  * @param {Uint8Array} bytes
+ * @param {number | null} [saved] Source.saved
  * @returns {Source}
  */
-export const sourceOf = (name, bytes) => ({
+export const sourceOf = (name, bytes, saved) => ({
   name,
   size: bytes.length,
+  saved: saved ?? undefined,
   read: async () => bytes,
 });
 
@@ -763,6 +803,7 @@ export const sourceOf = (name, bytes) => ({
  *   name: string,
  *   bytes: Uint8Array | null,
  *   size?: number,
+ *   saved?: number,
  *   open?: Source["open"],
  * }} FileRead
  */
@@ -771,8 +812,8 @@ export const sourceOf = (name, bytes) => ({
  * @param {Source} source
  * @returns {Promise<FileRead>}
  */
-const readOne = async ({ name, size, read, open }) => ({
-  ...{ name, size, open },
+const readOne = async ({ name, size, saved, read, open }) => ({
+  ...{ name, size, saved, open },
   bytes: size > MOST ? null : await read().catch(() => null),
 });
 

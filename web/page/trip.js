@@ -23,13 +23,15 @@ import { isLittle } from "../draw/scene.js";
 import { tripCost } from "./cost.js";
 import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
+import { daysOf } from "./lastwords.js";
 import { dot, link, nb } from "./parts.js";
 import { flightOf, laterIn, markOf, tripOf } from "./picks.js";
 import { age, clock, counted, fuel, listed, unbroken, weight } from "./text.js";
 import { overOf } from "./weight.js";
 
 /**
- * Where a flight is from, e.g. "3 SkyDemon routes".
+ * Where a flight is from, e.g. "3 SkyDemon routes", and from when, where that
+ * wasn't today: one opened again may be older than SkyDemon's.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -50,8 +52,17 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
   }
   const routes = together
     .flatMap((each) => each.routes)
-    .filter(({ source }) => source === "skydemon").length;
-  return routes === 1 ? "SkyDemon route" : counted(routes, "SkyDemon route");
+    .filter(({ source }) => source === "skydemon");
+  const days = daysOf(
+    routes.map(({ file }) => app.contentOf(file) ?? {}),
+    Date.now(),
+  );
+  return [
+    routes.length === 1
+      ? "SkyDemon route"
+      : counted(routes.length, "SkyDemon route"),
+    ...(days && days !== "today" ? [`saved\u00a0${days}`] : []),
+  ].join(", ");
 }
 
 /**
@@ -77,12 +88,11 @@ function flightsWith({ state: { list } }, flight) {
  * @param {TripTotals | null} totals its trip's
  */
 export function flightsPart(app, flight, totals) {
-  const { list, example } = app.state;
+  const { list } = app.state;
   if (list.flights.length < 2) {
     return null;
   }
   const trip = tripOf(list, flight.id);
-  const { what, name } = closedWith(app, flight);
   const chips = h(
     "div",
     {
@@ -98,15 +108,27 @@ export function flightsPart(app, flight, totals) {
     { class: "trip" },
     h("div", { class: "flights" }, chips, onward(chips, -1), onward(chips, 1)),
     trip && h("p", { class: "both" }, tripWords(app, trip, totals)),
-    !example &&
-      link(
-        "close-flight",
-        ["Close ", nb(what || name)],
-        () => closeFlight(app, flight.id),
-        "shut",
-      ),
+    flightClose(app, flight, "shut", flight.title + markOf(flight)),
   );
 }
+
+/**
+ * Closes the flight shown, null for one alone and in the example.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {string} place its class, see .shut in style.css
+ * @param {string} name what the flight is called where it goes alone
+ */
+export const flightClose = (app, flight, place, name) =>
+  app.state.list.flights.length > 1 && !app.state.example
+    ? link(
+        "close-flight",
+        ["Close ", nb(closedWith(app, flight) || name)],
+        () => closeFlight(app, flight.id),
+        place,
+      )
+    : null;
 
 /**
  * All flights in the order they were opened, but those of a trip together,

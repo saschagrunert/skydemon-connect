@@ -356,15 +356,13 @@ browserTest(
     assert.equal(await act(page, "close-route").count(), 0);
 
     // All routes of a flight together say how many go.
-    await page.locator(".brand").click();
-    await open(page, THERE, NORTH);
-    // Once they are open the page goes to their flight.
-    await facts(page).waitFor();
-    await page.locator(".brand").click();
-    const close = page.getByRole("button", { name: "Close 3 routes, EDKB" });
-    assert.equal(await textOf(close), "Close 3 routes");
-    await close.click();
-    await act(page, "example").waitFor();
+    await open(page, THERE, NORTH, BACK);
+    await page.locator(".leg").nth(1).waitFor();
+    await page.locator(".leg").first().click();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    await page.getByRole("button", { name: "Close 3 routes" }).click();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    assert.deepEqual(await files(page), [BACK]);
   },
 );
 
@@ -378,7 +376,7 @@ browserTest(
     await tap(page, "close-flight");
     await headline(page).getByText("EDKB-EDFE").waitFor();
     await page.goBack();
-    await headline(page).getByText("Plan and compare").waitFor();
+    await headline(page).getByText("Your flights").waitFor();
     await page.goForward();
     await headline(page).getByText("EDKB-EDFE").waitFor();
   },

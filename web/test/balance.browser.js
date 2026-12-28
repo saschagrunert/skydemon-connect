@@ -20,6 +20,7 @@ import {
   row,
   settled,
   textOf,
+  startAnew,
 } from "./pilot.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -236,7 +237,7 @@ const STATES = {
 /** Opens a flight of one of them: a file of its own each time. */
 async function fly(page, url, changes, ...others) {
   // Nothing of the flight before comes back.
-  await page.addInitScript(() => sessionStorage.clear());
+  await startAnew(page);
   await page.goto(url);
   const files = [
     changes.length > 0 ? await changedRoute(...changes) : THERE,

@@ -107,6 +107,55 @@ export interface FieldPicked extends FieldPick {
   at: string;
 }
 
+/**
+ * What was open together, a flight or a trip, as this device keeps it, see
+ * last.js.
+ */
+export interface LastFlight {
+  /** Of its files, see idOf of lastwords.js. */
+  id: string;
+  /** When it was shown last. */
+  used: number;
+  /** Flight.id of its flight that was. */
+  shown: string;
+  files: {
+    /** OpenFile.id. */
+    id: string;
+    name: string;
+    /** See Source.saved, of a SimBrief plan when it was made. */
+    saved: number | null;
+    /** Its content, only where it is read to be opened. */
+    bytes?: Uint8Array;
+  }[];
+  /** Its flights, those of a trip in the order flown. */
+  flights: LastPart[];
+  /** What the pilot did with them, by Flight.id. */
+  did: Record<string, FlightState>;
+  /** The aircraft picked in that, by Aircraft.id. */
+  crafts: Record<string, { name: string; registration: string }>;
+}
+
+/** What is known of a flight without opening it, as Flight has it. */
+export interface LastPart {
+  id: string;
+  title: string;
+  /** Airfield.id. */
+  from: string;
+  to: string;
+  simulatorOnly: boolean;
+  routes: {
+    id: string;
+    file: string;
+    nm: number;
+    source: "skydemon" | "simbrief";
+    /** The aircraft's. */
+    name: string;
+    registration: string;
+    /** Whether the file has all of it, see RouteAircraft.from. */
+    isWhole: boolean;
+  }[];
+}
+
 /** A hand-over, for the button's place to say it. */
 export interface Done {
   at: number;
@@ -202,6 +251,8 @@ export interface App {
   readonly planner: Planner | null;
   /** Whether flights of the pilot's are being opened again after a reload. */
   readonly isReopening: boolean;
+  /** Whether what is open is the pilot's own, be it nothing. */
+  readonly isOwn: boolean;
   /**
    * The Go part once it runs, with all open again that this tab had. It
    * fails where that can't be loaded, which the page then says itself.
@@ -227,6 +278,8 @@ export interface App {
    * the focus where it was. It also remembers the state for a reload.
    */
   draw(): void;
+  /** Draws what the pilot didn't ask for just now, see unpressed. */
+  drawLate(): void;
   /** Takes what the Go part said is open and kept, and draws. */
   take(list: Listing): void;
   /**
@@ -238,11 +291,19 @@ export interface App {
    * Opens files beside the pilot's own, also SimBrief's answer, see
    * Session.open: showOpened of files.js then shows what they are.
    */
-  open(sources: Source[], step?: (done: number) => void): Promise<Opening>;
+  open(
+    sources: Source[],
+    step?: (done: number) => void,
+    isAlone?: boolean,
+  ): Promise<Opening>;
+  /** An open file as it was opened, by OpenFile.id, null for none. */
+  contentOf(file: string): StoredFile | null;
   /** Shows what the page waits for, and how much is done: see State. */
   wait(busy: string, done?: number): void;
   /** What the pilot did with a flight, made if new. */
   flightState(flight: string): FlightState;
+  /** Takes what the pilot did with flights before, by Flight.id. */
+  takeFlights(flights: Record<string, FlightState>): void;
   /** Picks an answer of a question for the flight shown, see pickFor. */
   pick(question: Question, id: string): void;
 
@@ -312,6 +373,8 @@ export interface Source {
   /** Its name, "" for SimBrief's answer. */
   name: string;
   size: number;
+  /** When it was saved, as the device has it, missing where that isn't known. */
+  saved?: number;
   /** Gives the content, and fails where the device doesn't have it. */
   read(): Promise<Uint8Array>;
   /** How the Go part opens it, as a file if not said. */

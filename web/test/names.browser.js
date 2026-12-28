@@ -264,7 +264,7 @@ browserTest(
 
     // From the start page, too.
     await tap(page, "another");
-    await headline(page).getByText("Plan and compare").waitFor();
+    await headline(page).getByText("Your flights").waitFor();
     await open(page, gpx(BONN, RHINE, BEACON, FOREST, EGELSBACH));
     await headline(page).getByText("EDKB").waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#plan");
@@ -278,7 +278,7 @@ browserTest(
       .locator(".told")
       .getByText("None is a waypoint of a route open here.")
       .waitFor();
-    await headline(page).getByText("Plan and compare").waitFor();
+    await headline(page).getByText("Your flights").waitFor();
   },
 );
 
@@ -384,7 +384,7 @@ browserTest(
 
     // From the start page to that one, also with another route of it.
     await page.locator(".brand").click();
-    await headline(page).getByText("Plan and compare").waitFor();
+    await headline(page).getByText("Your flights").waitFor();
     await open(page, gpx(RHINE));
     await headline(page).getByText("EDKB").waitFor();
     assert.match(await notice(page), /^The waypoints have their names now\./);

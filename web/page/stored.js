@@ -11,6 +11,7 @@
 import { isAlways, setAlways } from "./always.js";
 import { h } from "./dom.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
+import { isInLast, keepsFlights, lastCount } from "./lastkept.js";
 import { button, dot, link, nb } from "./parts.js";
 import { forgetUser, keepsMine, keepsNames, keptUser } from "./store.js";
 import { listed } from "./text.js";
@@ -71,9 +72,11 @@ export function keepingOf(app, aircraft) {
  * @param {Aircraft} aircraft
  */
 function askToForget(app, { id, name, registration }) {
-  const isOfRoute = app.state.list.files.some(
-    ({ kind, aircraft }) => kind !== "aircraft" && aircraft === id,
-  );
+  const isOfRoute =
+    isInLast({ name, registration }) ||
+    app.state.list.files.some(
+      ({ kind, aircraft }) => kind !== "aircraft" && aircraft === id,
+    );
   app.sheet("Forget this aircraft", () =>
     question({
       title: ["Forget ", nb(registration || name), "?"],
@@ -159,6 +162,7 @@ function alwaysLine(app) {
  */
 function whatStays({ state: { keeps } }) {
   const all = /** @type {[string, boolean][]} */ ([
+    ["your last flights", keepsFlights() || (lastCount() ?? 0) > 0],
     ["your aircraft", keeps],
     ["your distances, runways and rates", keepsMine()],
     ["the names of waypoints", keepsNames()],
@@ -169,7 +173,7 @@ function whatStays({ state: { keeps } }) {
   );
   return go
     ? `This browser keeps ${stay}, but ${go} only until you close or reload this page.`
-    : "Your aircraft, your distances, runways and rates, the names of waypoints, and what is open in this tab, stay in this browser.";
+    : "Your last flights, your aircraft, your distances, runways and rates, the names of waypoints, and what is open in this tab, stay in this browser.";
 }
 
 /** @param {App} app */
@@ -177,7 +181,7 @@ const askToForgetAll = (app) =>
   app.sheet("Forget everything", () =>
     question({
       title: "Forget everything?",
-      lead: "The aircraft, your own distances, runways, rates and prices, the names of waypoints, your SimBrief user name, the switch of the forecast and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      lead: "Your last flights, the aircraft, your own distances, runways, rates and prices, the names of waypoints, your SimBrief user name, the switch of the forecast and what is open go from this browser. Your files in SkyDemon stay as they are.",
       yes: "Forget everything",
       nay: "Keep it all",
       act: () => void forgetAll(app),

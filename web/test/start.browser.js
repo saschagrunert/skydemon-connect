@@ -24,6 +24,8 @@ import {
   settled,
   tap,
   textOf,
+  refuseFlights,
+  lastFlights,
 } from "./pilot.js";
 
 const ROUTE = "EDKB-EDFE.flightplan";
@@ -405,9 +407,10 @@ browserTest(
 );
 
 browserTest(
-  "flights that are being opened again have their place on the start page",
+  "flights that are being opened again have their place, where none are kept",
   { ...PHONE, wrong: /planner\.wasm|ERR_FAILED|Blocked by/ },
   async ({ page, url }) => {
+    await refuseFlights(page);
     const example = act(page, "example");
     const coming = page.locator(".now").getByRole("status");
     const notes = async () => {
@@ -430,7 +433,7 @@ browserTest(
     assert.deepEqual(await faults(page, { touch: true }), []);
     const before = await notes();
     release();
-    await page.locator(".now li").first().waitFor();
+    await page.locator(".last button.flight").waitFor();
     assert.equal(await coming.count(), 0);
     assert.ok(Math.abs((await notes()) - before) <= 4);
 
@@ -446,7 +449,7 @@ browserTest(
     release();
 
     // The example's own flight isn't the pilot's.
-    await page.locator(".now li").first().waitFor();
+    await page.locator(".last button.flight").waitFor();
     await page.locator('.now [data-do^="close "]').click();
     await tap(page, "example");
     await page.locator(".facts").waitFor();
@@ -465,7 +468,7 @@ for (const [where, device] of [
   ["PC", PC],
 ]) {
   browserTest(
-    `on a ${where} the ways in stay where they are, whatever comes below them`,
+    `on a ${where} the ways in stay where they are, whatever comes with them`,
     device,
     async ({ page, url }) => {
       const places = async () => {
@@ -492,11 +495,15 @@ for (const [where, device] of [
       await open(page, ROUTE, "EDFE-EDKB.flightplan");
       await page.locator(".facts").waitFor();
       await page.evaluate(() => document.querySelector(".brand").click());
-      await page.locator(".now li").nth(1).waitFor();
-      assert.deepEqual(await places(), usual);
+      await lastFlights(page).waitFor();
       assert.equal(await act(page, "example").count(), 0);
-      const now = await page.locator(".now").boundingBox();
-      assert.ok(now.y + now.height < 700, `what is open at ${now.y} px`);
+      // The flights are first, and the ways in are in sight with them.
+      const again = await places();
+      const last = await act(page, "import").boundingBox();
+      assert.ok(last.y + last.height < 700, `the ways in at ${last.y} px`);
+      await tap(page, "import");
+      await page.locator("#simbrief-user").waitFor();
+      assert.deepEqual(await places(), again);
     },
   );
 }
