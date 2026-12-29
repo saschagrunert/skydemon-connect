@@ -64,14 +64,16 @@
    * past its end is amber, or red what is needed. Of landings on it, touched
    * is where the aircraft touched down, how far past the threshold, in metres,
    * below 0 short of it, the last one last: that is marked, and told below
-   * the runway, those before are dots alone.
+   * the runway, with beside, how far beside its centre line, see besideText,
+   * those before are dots alone.
    * @param {RunwayDrawn} end
    * @param {boolean} lands
    * @param {Room} room
    * @param {number[]} [touched]
+   * @param {string} [beside]
    */
-  function runwayOf(end, lands, room, touched = []) {
-    return new RunwayDrawing(end, lands, room, touched).drawing();
+  function runwayOf(end, lands, room, touched = [], beside = "") {
+    return new RunwayDrawing(end, lands, room, touched, beside).drawing();
   }
 
   /** The drawing of a runway while it is made: see runwayOf. */
@@ -81,9 +83,11 @@
      * @param {boolean} lands
      * @param {Room} room
      * @param {number[]} touched
+     * @param {string} beside
      */
-    constructor(end, lands, room, touched) {
+    constructor(end, lands, room, touched, beside) {
       this.end = end;
+      this.beside = beside;
       this.lands = lands;
       this.room = room;
       const { w } = room;
@@ -156,7 +160,10 @@
         : "";
       const touched =
         this.touched.length > 0
-          ? ", touched down " + pastThreshold(this.touchedM).join(" ")
+          ? ", touched down " +
+            [pastThreshold(this.touchedM).join(" ")]
+              .concat(this.beside || [])
+              .join(", ")
           : "";
       return {
         w: room.w,
@@ -423,7 +430,7 @@
      * runway, before that by dots on its edge alone.
      */
     drawTouched() {
-      const { touched, touchedM, room } = this;
+      const { touched, touchedM, beside, room } = this;
       const { white, pale, card } = DRAW;
       const foot = AIR_PX + STRIP_PX;
       const size = Math.max(FEET_TEXT * room.font, DRAW_TEXT_PX);
@@ -441,10 +448,10 @@
       // With a dark edge, to be seen on every colour.
       this.marks.push(lineMark(stem, card, 8), lineMark(stem, white, 3));
       this.marks.push(...planeMarks(this.planeX, LOW_PX));
-      const all = touchedWords(touchedM, false);
       const wideOf = (/** @type {Words[]} */ of) =>
         of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
-      const words = wideOf(all) > room.w ? touchedWords(touchedM, true) : all;
+      const all = touchedWords(touchedM, beside);
+      const words = all.find((of) => wideOf(of) <= room.w) || all[3];
       const wide = wideOf(words);
       // The first of them, how far it is, below the line.
       const half = wideAs(words[0][0], size, true) / 2;
@@ -519,18 +526,28 @@
   }
 
   /**
-   * How far past the threshold metres is, see pastThreshold, or short, e.g.
+   * How far past the threshold metres is, see pastThreshold, and beside its
+   * centre line, see besideText, "" for not told: whole, and ever shorter for less
+   * room, e.g. "280 m past · 3 m left of centre", "280 m past · 3 m left" and
    * "280 m past".
    * @param {number} metres
-   * @param {boolean} short
-   * @returns {Words[]}
+   * @param {string} beside
+   * @returns {Words[][]}
    */
-  function touchedWords(metres, short) {
+  function touchedWords(metres, beside) {
     const [far, from] = pastThreshold(metres);
+    const at = far === "at";
+    const short = at ? from : from.split(" ")[0];
+    const brief = beside.replace(/ of centre| the| line/g, "");
     return [
-      [far === "at" ? "At" : far, DRAW.white, true],
-      [" " + (short ? from.split(" ")[0] : from), DRAW.pale],
-    ];
+      [from, beside],
+      [short, beside],
+      [short, brief],
+      [short, ""],
+    ].map(([past, by]) => [
+      [at ? "At" : far, DRAW.white, true],
+      [" " + past + (by && " · " + by), DRAW.pale],
+    ]);
   }
 
   /** The corners of the box from x1, y1 to x2, y2. */

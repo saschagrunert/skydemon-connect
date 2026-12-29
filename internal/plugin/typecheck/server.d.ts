@@ -137,6 +137,13 @@ interface ServerCruiseEntry {
   burn: number;
 }
 
+// route.CruiseProfile: a cruise profile of the aircraft's.
+interface ServerCruiseProfile {
+  cruise: string;
+  trueAirspeed: boolean;
+  entries: ServerCruiseEntry[] | null;
+}
+
 // route.Performance: the aircraft's performance the route is planned
 // with.
 interface ServerPerformance {
@@ -153,6 +160,7 @@ interface ServerPerformance {
   descentBurn: number;
   ceilingFt: number;
   taxiFuel: number;
+  others?: ServerCruiseProfile[];
 }
 
 // route.Profile: the aircraft's masses and fuel, to check the sim's

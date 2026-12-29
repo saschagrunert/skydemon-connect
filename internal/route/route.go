@@ -208,6 +208,18 @@ type Performance struct {
 	CeilingFt   int     `json:"ceilingFt"`
 	// TaxiFuel is the fuel planned for taxiing, in the fuel's unit.
 	TaxiFuel float64 `json:"taxiFuel"`
+	// Others are, for the EFB app, the aircraft's other cruise profiles, in
+	// its order: which of them a flight was flown at, where not at the one
+	// planned. Nil, left out, for none.
+	Others []CruiseProfile `json:"others,omitempty"`
+}
+
+// CruiseProfile is a cruise profile of an aircraft's, as Performance has the
+// one planned with.
+type CruiseProfile struct {
+	Cruise       string        `json:"cruise"`
+	TrueAirspeed bool          `json:"trueAirspeed"`
+	Entries      []CruiseEntry `json:"entries"`
 }
 
 // Profile is the route's aircraft as SkyDemon has it, for the EFB app to

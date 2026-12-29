@@ -57,7 +57,20 @@
     "descentKias": 110,
     "descentBurn": 10,
     "ceilingFt": 16400,
-    "taxiFuel": 2
+    "taxiFuel": 2,
+    "others": [
+      {
+        "cruise": "75 %",
+        "trueAirspeed": true,
+        "entries": [
+          {
+            "levelFt": 2000,
+            "kt": 125,
+            "burn": 18.7
+          }
+        ]
+      }
+    ]
   },
   "profile": {
     "emptyKg": 824.6,

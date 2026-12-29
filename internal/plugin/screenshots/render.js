@@ -75,6 +75,7 @@ const WIDTH_STATES = [
   "procedures-other",
   "procedures-plan",
   "landed",
+  "landed-ils",
   "landed-expanded",
   "circuits",
   "routes-off",

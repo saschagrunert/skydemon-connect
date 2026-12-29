@@ -402,6 +402,25 @@ test("runwayOf: where the aircraft touched down is marked on the same drawing, a
   // In the narrowest window, for which that is too long.
   const [last] = runwayOf(end(), true, ROOMS[0], [-42]).marks.slice(-1);
   assert.equal(last.words.map((w) => w[0]).join(""), "40 m short");
+  // Beside its centre line too, in the narrowest window shorter.
+  const besides = (/** @type {number} */ m, room, beside) => {
+    const drawn = runwayOf(end(), true, room, [m], beside);
+    assert.ok(drawn.label.endsWith(" the threshold, " + beside), drawn.label);
+    const { words } = drawn.marks[drawn.marks.length - 1];
+    return words.map((w) => w[0]).join("");
+  };
+  for (const [m, room, beside, words] of [
+    [
+      ...[284, WIDE, "3 m left of centre"],
+      "280 m past the threshold · 3 m left of centre",
+    ],
+    [284, ROOMS[1], "3 m left of centre", "280 m past · 3 m left of centre"],
+    [284, ROOMS[0], "12 m right of centre", "280 m past · 12 m right"],
+    [284, ROOMS[0], "on the centre line", "280 m past · on centre"],
+    [4, ROOMS[0], "12 m right of centre", "At the threshold"],
+  ]) {
+    assert.equal(besides(m, room, beside), words);
+  }
   // The number stays right behind the mark, whatever the pixels round to.
   for (let m = 200; m < 1000; m += 7) {
     const bare = end({ verdict: "none", lengthM: 3800, availableM: 3800 });
@@ -457,6 +476,8 @@ test("runwayOf: where the aircraft touched down is on the runway before its gap,
   assert.ok(line(on, WHITE).includes(100));
 });
 
+const FAR_OFF = "60 m right of centre";
+
 test("runwayOf: marked wherever, every drawing keeps to its box, its texts apart", () => {
   for (const [name, more] of Object.entries({
     ok: {},
@@ -474,8 +495,10 @@ test("runwayOf: marked wherever, every drawing keeps to its box, its texts apart
         const m = (i / 40) * (lengthM + 60) - 60 - thresholdM;
         for (const touched of [[m], [100, m], [0, 60, 110, 230, 310, 20, m]]) {
           const what = [name, room.w, touched].join(", ");
-          const drawing = runwayOf(end(more), true, room, touched);
-          checkDrawing(scope, drawing, what);
+          for (const beside of ["", "on the centre line", FAR_OFF]) {
+            const drawing = runwayOf(end(more), true, room, touched, beside);
+            checkDrawing(scope, drawing, what + beside);
+          }
         }
       }
     }
@@ -564,6 +587,12 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
   const one = landed(v, { m: 280 });
   assert.match(one, /viewBox="0 0 840 116"/);
   assert.match(one, /touched down 280 m past the threshold/);
+  // Beside how far, how far off the centre line, once.
+  const beside = { m: 280, right: -3.2, widthM: 30, zoned: true };
+  const besides = landed(v, beside);
+  assert.match(besides, /280 m past the threshold, 3 m left of centre/);
+  assert.match(besides, /past the threshold · 3\sm left of centre</);
+  assert.equal(besides.match(/left of/g).length, 2);
   assert.match(
     landed(v, { m: 280, end: end({ coolM: 420 }) }),
     />Calculated: needs 420\u2013480 of\s800\sm</,
@@ -605,7 +634,9 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
 
   const text = landed(shown(undefined), { m: 280 });
   assert.match(text, /RWY\s29, 280\sm past the threshold/);
-  assert.doesNotMatch(text, /<svg|needs/);
+  assert.doesNotMatch(text, /<svg|needs|centre/);
+  const told = landed(shown(undefined), beside);
+  assert.match(told, /past the threshold<.*>3\sm left of centre</);
 });
 
 test("view: without SVG the runways are bars", () => {

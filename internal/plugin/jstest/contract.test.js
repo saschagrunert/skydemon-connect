@@ -370,6 +370,7 @@ async function efbReads(route) {
       "fuelHeadHtml",
       "comingCells",
       "nextParts",
+      "profileHint",
     ],
   );
   const s = new scope.Sender({}, null);
@@ -403,6 +404,11 @@ async function efbReads(route) {
   await settle();
   scope.routeHtml(d, s.live.get(), 0);
   scope.nextParts(d, s.live.get());
+  // After the landing, which cruise profile was flown, by a burn far off.
+  scope.profileHint(
+    { altFt: 2000, kt: 125, kias: 120, gph: 50, flowGph: 50, minutes: 9 },
+    { route: d.route, lbsPerGallon: 6 },
+  );
   return reads;
 }
 

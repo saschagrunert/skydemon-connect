@@ -346,12 +346,19 @@ test("four circuits, of a round trip: a row for each landing, the plan left out"
     await pilot.land();
     await pilot.taxi(40);
     const said = page.said("landed");
-    assert.match(said, /^Landed at EDAA \| \d\d:\d\dZ .*4 landings \| Flight/);
-    const row = (fpm) => `\\d\\d:\\d\\dZ \\| ${fpm} \\| 58 \\| 5 \\| 9`;
     assert.match(
       said,
-      new RegExp("Landings .*" + [60, 120, 180, 240].map(row).join(" \\| ")),
+      /^Landed at EDAA \| 4 of 5 stars \| \d\d:\d\dZ .*4 landings, stars for the last \| Flight/,
     );
+    const row = ([fpm, how]) =>
+      `\\d\\d:\\d\\dZ \\| ${fpm} \\| 58 \\| 5 \\| 9 \\| ${how}`;
+    const rows = [
+      [60, "5 of 5 stars \\| : Very soft"],
+      [120, "5 of 5 stars \\| : Soft"],
+      [180, "5 of 5 stars \\| : Soft"],
+      [240, "4 of 5 stars \\| : Firm"],
+    ];
+    assert.match(said, new RegExp("Landings .*" + rows.map(row).join(" \\| ")));
     assert.doesNotMatch(said, /Planned/);
     assert.ok(!page.shown("pointsFold"));
   }));
@@ -432,7 +439,10 @@ test("a flight begun in the air: the touchdown and the airport, neither time, wa
       await pilot.land();
       await pilot.taxi(20);
       const said = page.said("landed");
-      assert.match(said, /^Landed at EDBB \| \d\d:\d\dZ .*Touchdown \| 180 /);
+      assert.match(
+        said,
+        /^Landed at EDBB \| 5 of 5 stars \| \d\d:\d\dZ .*\| 180 ft\/min /,
+      );
       assert.doesNotMatch(said, /Flight time|Distance|Planned/);
     },
   ));

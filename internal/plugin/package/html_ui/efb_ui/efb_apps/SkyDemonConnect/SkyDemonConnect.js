@@ -1023,14 +1023,42 @@
   const RUNWAY_TRACK_DEG = 30;
   const TOUCHED_NEAR_M = 300;
   const TOUCHDOWNS_LOGGED = 3;
+  // How a landing is judged, see judged: its rate is firm above FIRM_FPM,
+  // hard above HARD_FPM and too hard above TOO_HARD_FPM, and very soft up to
+  // VERY_SOFT_FPM. The touchdown zone is the first ZONE_SHARE of the runway
+  // past its threshold, ZONE_LONG_M at most, and on a short one at least
+  // ZONE_SHORT_M, some 3° from 50 ft over the threshold, but no more than half
+  // of it. Off the centre is more than CENTRE_SHARE of the runway's width beside
+  // its centre line, and than CENTRE_M. A crosswind is told from STRONG_CROSS_KT
+  // on, about what light aircraft are shown to take.
+  const VERY_SOFT_FPM = 100;
+  const FIRM_FPM = 200;
+  const HARD_FPM = 300;
+  const TOO_HARD_FPM = 500;
+  const ZONE_SHARE = 1 / 3;
+  const ZONE_LONG_M = 900;
+  const ZONE_SHORT_M = 300;
+  const CENTRE_SHARE = 1 / 4;
+  const CENTRE_M = 5;
+  const STRONG_CROSS_KT = 12;
+  // A touch is a bounce's where the aircraft was seen in the air for BOUNCE_S
+  // before, so at two looks a second apart, and came down at BOUNCE_FPM or
+  // more: as it settles on its wheels, the sim notes another within a second,
+  // of 1 ft/min as seen.
+  const BOUNCE_S = 0.8;
+  const BOUNCE_FPM = 20;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true
-  // airspeed and its burn on.
+  // airspeed and its burn on. Of profiles whose burns are within
+  // PROFILE_TWIN of each other the airspeed tells which was flown, one whose
+  // burn is off by more than PROFILE_FIT wasn't: see profileFlown.
   const SPLIT_MIN = 2;
   const LANDINGS_SHOWN = 8;
   const PROFILE_TAS_OFF = 0.03;
   const PROFILE_BURN_OFF = 0.05;
+  const PROFILE_TWIN = 0.02;
+  const PROFILE_FIT = 0.1;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;
@@ -21852,17 +21880,21 @@
    * Where the aircraft touched down: end the runway, as it landed on it, for
    * its drawing, with what the landing needed, see findSpot, of the airport
    * by its ident, "" for not known, m how far past its threshold, in metres,
-   * below 0 short of it, and off how far beside its centre line, for the log
-   * alone, as add-on scenery may draw a runway beside the sim's data of it.
-   * @typedef {{ airport: string, end: RunwayDrawn, m: number, off: number }} Spot
+   * below 0 short of it, right how far right of its centre line, below 0 left
+   * of it, widthM how wide the runway is, 0 for not known, zoned whether it has
+   * a touchdown zone and a centre line to land on, see zoneM and offCentre: not
+   * on water, nor for a helicopter, and flown how the approach to it went, null
+   * where not told, see approachTo.
+   * @typedef {{ airport: string, end: RunwayDrawn, m: number, right: number, widthM: number, zoned: boolean, flown: Approached | null }} Spot
    */
 
   /**
    * The sim's note of the last touchdown: fps its rate, in feet a second,
    * as the sim has it, lat and lon its place, spot where that was on a
-   * runway, null as long as that isn't known, and n how many came since the
-   * aircraft was in the air, e.g. of a bounce.
-   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number }} TouchdownNote
+   * runway, null as long as that isn't known, n how many came since the
+   * aircraft was in the air, e.g. of a bounce, and bounced whether it had
+   * bounced off the runway before it, see BOUNCE_S.
+   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number, bounced: boolean }} TouchdownNote
    */
 
   /**
@@ -21878,7 +21910,18 @@
       lon: Number(read("PLANE TOUCHDOWN LONGITUDE", "degrees")),
       spot: null,
       n: 0,
+      bounced: false,
     };
+  }
+
+  /**
+   * Whether the aircraft is a helicopter, which bounces off nothing and lands
+   * anywhere on a runway. UNCONFIRMED in the sim: its CATEGORY, else it is
+   * judged as an aeroplane.
+   * @param {(name: string, unit: string) => any} read
+   */
+  function helicopter(read) {
+    return /helicopter/i.test(String(read("CATEGORY", "string")));
   }
 
   /** The rate of descent note has, in feet a minute. */
@@ -21914,14 +21957,16 @@
    * Logs what the sim noted, also for the log on the PC, see keepNotes, of
    * the first TOUCHDOWNS_LOGGED of a landing. The sim sets the place together
    * with the rate, at each touchdown, also as the aircraft settles within a
-   * second of the first, metres on.
+   * second of the first, metres on. taken is the way in to it, null for a
+   * later touch, by which the approach is judged.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
    * @param {Pick<Spot, "airport" | "end">[]} needed
    * @param {TouchdownNote} note
    * @param {TouchdownNote} was
+   * @param {ReturnType<WayIn["taken"]> | null} [taken]
    */
-  async function findSpot(read, airport, needed, note, was) {
+  async function findSpot(read, airport, needed, note, was, taken = null) {
     const lat = Number(read("PLANE LATITUDE", "degrees"));
     const lon = Number(read("PLANE LONGITUDE", "degrees"));
     const track = Number(read("GPS GROUND TRUE TRACK", "degrees"));
@@ -21940,10 +21985,14 @@
         const spot = fac && runwayAt(fac.runways || [], note, track);
         if (spot) {
           spot.airport = ident(fac);
+          spot.zoned = spot.zoned && !helicopter(read);
           const same = needed.find(
             (n) => n.airport === spot.airport && n.end.name === spot.end.name,
           );
           spot.end = same ? same.end : spot.end;
+          if (taken) {
+            spot.flown = approachTo(read, taken, fac.runways, spot, note);
+          }
         }
         note.spot = spot;
         found = spot
@@ -21954,8 +22003,11 @@
             ", " +
             Math.round(spot.m) +
             " m past its threshold, " +
-            Math.round(spot.off) +
-            " m beside its centre line"
+            Math.abs(spot.right).toFixed(1) +
+            " m " +
+            (spot.right < 0 ? "left" : "right") +
+            " of its centre line, " +
+            (spot.widthM > 0 ? Math.round(spot.widthM) + " m wide" : "no width")
           : fac
             ? "on no runway of " + ident(fac)
             : "no airport there";
@@ -22028,7 +22080,16 @@
           rollM: 0,
           advisedM: 0,
         };
-        best = { airport: "", end, m, off };
+        const centre = { lat: r.latitude, lon: r.longitude };
+        best = {
+          airport: "",
+          end,
+          m,
+          right: besideLine(centre, course + 90, p).ahead,
+          widthM: r.width > 0 ? r.width : 0,
+          zoned: !WATER.includes(r.surface),
+          flown: null,
+        };
       }
     }
     return best;
@@ -22041,7 +22102,7 @@
    * @param {number} metres
    */
   function pastThreshold(metres) {
-    const m = Math.round(metres / 10) * 10;
+    const m = toTen(metres);
     return m === 0
       ? ["at", "the threshold"]
       : [
@@ -22058,6 +22119,1249 @@
   function spotHtml(spot) {
     const far = pastThreshold(spot.m).join(" ");
     return "RWY " + escapeHtml(spot.end.name) + ", " + far;
+  }
+
+  /**
+   * How far beside the centre line spot is, as the pilot lands, e.g. "3 m left
+   * of centre", and "on the centre line" below 1 m: "" without one to land on.
+   * @param {Spot} spot
+   */
+  function besideText({ right, zoned }) {
+    const m = Math.abs(right);
+    return !zoned
+      ? ""
+      : m < 1
+        ? "on the centre line"
+        : Math.round(m) + " m " + (right < 0 ? "left" : "right") + " of centre";
+  }
+
+  // ---- The landing in stars ----------------------------------------------
+
+  /**
+   * How a landing went: 1 to 5 stars, and what it was in words, e.g. "Firm,
+   * bounced once".
+   * @typedef {{ stars: number, text: string }} Judged
+   */
+
+  /**
+   * Up to how far past the threshold of end, in metres, to 10, a landing is in
+   * its touchdown zone: see ZONE_SHARE, or as far as the figures have the
+   * aircraft in the air where that is more, but for the roll left.
+   * @param {RunwayDrawn} end
+   */
+  function zoneM(end) {
+    const { availableM: there, needM, rollM } = end;
+    const zone = Math.min(
+      Math.max(there * ZONE_SHARE, Math.min(ZONE_SHORT_M, there / 2)),
+      ZONE_LONG_M,
+    );
+    const air = rollM > 0 ? Math.min(needM, there) - rollM : 0;
+    return Math.ceil(Math.max(zone, air) / 10) * 10;
+  }
+
+  /**
+   * Whether spot is clearly off the centre, to a metre as shown: by more than
+   * CENTRE_SHARE of the runway's width, and than CENTRE_M. That is wide, as
+   * add-on scenery may draw a runway beside the sim's data of it. Not where its
+   * width isn't known.
+   * @param {Spot} spot
+   */
+  function offCentre({ right, widthM, zoned }) {
+    const most = Math.max(CENTRE_M, widthM * CENTRE_SHARE);
+    return zoned && widthM > 0 && Math.round(Math.abs(right)) > most;
+  }
+
+  /**
+   * The landing l judged, by its figures as the page shows them, so that both
+   * agree: null without a rate, and what isn't known costs nothing. Of a
+   * bounce the hardest touch counts, and where it touched down first. The
+   * crosswind is only told, and its airspeed counts for nothing, as nobody
+   * knows the right one here. Where brief, as of several with their places
+   * beside them, a good place isn't told, and how far off the centre is.
+   * @param {Pick<Landing, "fpm" | "cross" | "notes">} l
+   * @param {boolean} [brief]
+   * @returns {Judged | null}
+   */
+  function judged(l, brief = false) {
+    if (l.fpm === null) {
+      return null;
+    }
+    const fpm = toTen(l.fpm);
+    const [less, rate] =
+      fpm > TOO_HARD_FPM
+        ? [3, "Too hard"]
+        : fpm > HARD_FPM
+          ? [2, "Hard"]
+          : fpm > FIRM_FPM
+            ? [1, "Firm"]
+            : [0, fpm > VERY_SOFT_FPM ? "Soft" : "Very soft"];
+    const cross = Math.round(l.cross || 0);
+    const text = [
+      rate +
+        (cross >= STRONG_CROSS_KT ? " in " + cross + " kt of crosswind" : ""),
+    ];
+    let stars = 5 - less;
+    const bounces = l.notes.filter((note) => note.bounced).length;
+    const spot = spotOf(l.notes);
+    if (spot && spot.zoned) {
+      const m = toTen(spot.m);
+      const past = m > zoneM(spot.end);
+      const beside = offCentre(spot);
+      if (m < 0 || past) {
+        stars--;
+        text.push(past ? "past the touchdown zone" : "short of the threshold");
+      } else if (bounces === 0 && !beside && !brief) {
+        text.push("in the touchdown zone");
+      }
+      if (beside) {
+        stars--;
+        const side = spot.right < 0 ? "left" : "right";
+        text.push(brief ? besideText(spot) : "well " + side + " of centre");
+      }
+    }
+    if (bounces > 0) {
+      stars--;
+      const times = ["once", "twice"][bounces - 1] || bounces + " times";
+      text.push("bounced " + times);
+    }
+    return { stars: Math.max(1, stars), text: text.join(", ") };
+  }
+
+  /**
+   * The stars of an approach and its landing together: their mean, to a half,
+   * but one more than the worse of them at most, so that it stays seen. Those of
+   * the landing alone where no approach was judged, approach null.
+   * @param {number | null} approach
+   * @param {number} landing
+   */
+  function overall(approach, landing) {
+    return approach === null
+      ? landing
+      : Math.min((approach + landing) / 2, Math.min(approach, landing) + 1);
+  }
+
+  /** v to 10, as the page shows a rate of descent and a place. */
+  function toTen(/** @type {number} */ v) {
+    return Math.round(v / 10) * 10;
+  }
+
+  // A star of a box of 24 by 24, its lines a round 2 wide, and how far the next
+  // one is: all are as high as the text beside them, see .sdc-stars.
+  const STAR = Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? 4.9 : 10.5;
+    const a = (i * Math.PI) / 5;
+    return [12 + r * Math.sin(a), 13 - r * Math.cos(a)];
+  });
+  const STAR_PX = 24;
+  const STAR_NEXT_PX = 27;
+
+  /**
+   * n of five stars, whole or a half more, as HTML, the others as outlines: in
+   * words where the engine draws none, room null.
+   * @param {number} n
+   * @param {Room | null} room
+   */
+  function starsHtml(n, room) {
+    const whole = Math.floor(n);
+    const label = whole + (n > whole ? " and a half" : "") + " of 5 stars";
+    if (!room) {
+      return '<span class="sdc-stars">' + label + "</span>";
+    }
+    /** @type {Mark[]} */
+    const marks = [];
+    [0, 1, 2, 3, 4].forEach((i) => {
+      const star = (/** @type {number[][]} */ points, stroke, fill) => {
+        const d = lineOf(points.map(([x, y]) => [x + i * STAR_NEXT_PX, y]));
+        marks.push(lineMark([], stroke, 2, { d: d + "Z", fill }));
+      };
+      if (i < whole) {
+        star(STAR, DRAW.white, DRAW.white);
+      } else {
+        star(STAR, DRAW.grey, "none");
+        if (i < n) {
+          star(STAR.slice(5).concat([STAR[0]]), DRAW.white, DRAW.white);
+        }
+      }
+    });
+    return drawnHtml(
+      "svg",
+      {
+        class: "sdc-stars",
+        viewBox: [0, 0, 4 * STAR_NEXT_PX + STAR_PX, STAR_PX].join(" "),
+        role: "img",
+        "aria-label": label,
+      },
+      marksHtml(marks),
+    );
+  }
+
+  // ---- The approach in stars ---------------------------------------------
+
+  // What is kept of the way in, see WayIn: looks up to WAY_FT above the ground,
+  // WAY_LOOKS of them. The final is the last of it that goes to the runway, up
+  // to WAY_TURN_DEG off its direction, by eye EYE_TURN_DEG, without a gap over
+  // WAY_GAP_S or a jump, e.g. of the aircraft moved: see finalOf.
+  const WAY_FT = 5000;
+  const WAY_LOOKS = 1200;
+  const WAY_GAP_S = 5;
+  const WAY_TURN_DEG = 45;
+  const EYE_TURN_DEG = 20;
+  // The heights over the threshold, in metres, from which an approach counts at
+  // the latest, by its instruments and by eye, above which it has to begin
+  // then, and to which its two sides do, where the flare begins or nears.
+  const M_PER_FT = METERS_PER_FT;
+  const GATE_M = 1000 * M_PER_FT;
+  const EYE_GATE_M = 500 * M_PER_FT;
+  const EYE_NM = 3;
+  const SIDE_TO_M = 200 * M_PER_FT;
+  const PATH_TO_M = 100 * M_PER_FT;
+  const EYE_TO_M = 75 * M_PER_FT;
+  // A dot is half of a needle's full deflection: of a glidepath, in degrees, by
+  // eye wider, from the next light of a PAPI but one to the other, and at least
+  // EYE_DOT_M high; and of a localizer the sim tells no width of, COURSE_M at
+  // the threshold, seen from BEYOND_M past the runway's end.
+  const PATH_DOT = 0.35;
+  const EYE_DOT = 0.5;
+  const EYE_DOT_M = 15 * M_PER_FT;
+  const COURSE_M = 350 * M_PER_FT;
+  const BEYOND_M = 300;
+  // Off by these dots for more than MOST of the time costs a star, two and, for
+  // MUCH of it, three: see lessFor. The last 1,000 ft count twice, and so does
+  // by eye what is low. FULL_S of a full deflection cost two, below 1,000 ft
+  // three. A side has to be off for PEAK_S to be told.
+  const NEAR_DOTS = 0.5;
+  const WIDE_DOTS = 1;
+  const FULL_DOTS = 2;
+  const MOST = 0.1;
+  const MUCH = 1 / 3;
+  const FULL_S = 5;
+  const PEAK_S = 3;
+  // What a glidepath may be: its angle, in degrees, and how high it is over the
+  // threshold, in metres; one not told is PATH_OVER_M high there. By eye it is
+  // from EYE_DEG[0] to EYE_DEG[1], and aims at the threshold or past it, up to
+  // the marks painted for that, see aimM.
+  const PATH_DEG = [2, 6.5];
+  const PATH_HIGH_M = [3, 35];
+  const PATH_OVER_M = 15;
+  const EYE_DEG = [2.7, 6];
+  // A needle is believed where it draws a straight way to the runway, within
+  // STRAIGHT_DOTS for STRAIGHT of the time: past the threshold by at most
+  // BESIDE_M, and ASKEW_DEG off the runway. Where the angle is told it has to be
+  // that, to half a dot, PATH_LIKE_DEG and COURSE_LIKE_DEG: one that hardly
+  // moves, e.g. in another unit, draws the way flown itself.
+  const STRAIGHT_DOTS = 0.25;
+  const STRAIGHT = 0.9;
+  const BESIDE_M = 60;
+  const ASKEW_DEG = 16;
+  const PATH_LIKE_DEG = 0.2;
+  const COURSE_LIKE_DEG = 0.6;
+  // How often the navigation has to be there while on final, and how many
+  // points of the way are drawn at most.
+  const HEARD = 0.9;
+  const DRAWN_MAX = 60;
+
+  /**
+   * What a NAV radio receives: mhz the frequency it is on, loc and gs how far
+   * its needles say the aircraft is off a localizer and its glideslope, in
+   * degrees, null without.
+   * @typedef {{ mhz: number, loc: number | null, gs: number | null }} NavSeen
+   */
+
+  /**
+   * The aircraft on its way in: sec when, see Look, where, ft its altitude,
+   * true, kt and track over the ground; navs what the NAV radios receive, on
+   * the one the CDI is on, 0 for GPS, null where not known; next the GPS's next
+   * point, xtk and up how far it says the aircraft is off its track and its
+   * glidepath, in metres, up null without one, and deg that one's angle.
+   * @typedef {{ sec: number, lat: number, lon: number, ft: number, kt: number, track: number, navs: NavSeen[], on: number | null, next: string, xtk: number, up: number | null, deg: number }} WayLook
+   */
+
+  /**
+   * A look on final: d how far before the threshold, off how far to the right
+   * of the centre line, and h how high over the threshold, in metres.
+   * @typedef {{ d: number, off: number, h: number, sec: number, look: WayLook }} OnFinal
+   */
+
+  /**
+   * A straight way to a runway: at how far to the right of its centre line, or
+   * how high, it is at the threshold, in metres, and by how much more each
+   * metre before that.
+   * @typedef {{ at: number, by: number }} StraightWay
+   */
+
+  /**
+   * What the way flown is measured by, in dots: a straight way seen from from
+   * metres past the threshold, dot degrees wide, and at least least metres.
+   * @typedef {StraightWay & { from: number, dot: number, least: number }} Beam
+   */
+
+  /**
+   * How an approach went, for the page: 1 to 5 stars, what it was, e.g. "ILS
+   * 26, a bit high at first", more of it, a part each, and for its drawing the
+   * way flown, each [d, h, off], see OnFinal, in whole metres, the glidepath and
+   * the localizer or the course, null by eye.
+   * @typedef {{ stars: number, text: string, more: string[], way: number[][], path: Beam, course: Beam | null }} Approached
+   */
+
+  /**
+   * Keeps the way in as it is flown, a look each second in the air, for
+   * approachFlown to judge once the aircraft touched down: nothing of it is
+   * worked out before. By slew it starts over.
+   */
+  class WayIn {
+    /** @param {(name: string, unit: string) => any} read */
+    constructor(read) {
+      this.read = read;
+      /** @type {WayLook[]} */
+      this.looks = [];
+      // How long the aircraft stood still in the air, in seconds, when it was
+      // looked at last, and whether on the ground then.
+      this.stood = 0;
+      this.sec = 0;
+      this.down = false;
+    }
+
+    /**
+     * Looks at the aircraft, in the air or not, sec since the app began to
+     * look, next the GPS's next point.
+     * @param {number} sec
+     * @param {boolean} onGround
+     * @param {string} next
+     */
+    look(sec, onGround, next) {
+      const { read } = this;
+      const slews = slewing(read);
+      // Off the ground again is another way in.
+      if (slews || (this.down && !onGround)) {
+        this.looks = [];
+      }
+      this.sec = sec;
+      this.down = onGround;
+      const { looks } = this;
+      if (
+        slews ||
+        onGround ||
+        !(read("PLANE ALT ABOVE GROUND", "feet") <= WAY_FT)
+      ) {
+        return;
+      }
+      const now = this.now(sec - this.stood, next);
+      const last = looks[looks.length - 1];
+      // An active pause isn't counted.
+      if (last && last.lat === now.lat && last.lon === now.lon) {
+        this.stood += now.sec - last.sec;
+        return;
+      }
+      // Nor is the sim's clock where it goes back a little, see secondsBetween.
+      if (last && now.sec === last.sec) {
+        return;
+      }
+      looks.push(now);
+      if (looks.length > WAY_LOOKS) {
+        looks.shift();
+      }
+    }
+
+    /**
+     * The aircraft as it is. UNCONFIRMED in the sim: which way the needles count
+     * and that they are in degrees, and metres of the GPS's, so needleWay
+     * believes none that draws no way to the runway; and that add-on avionics,
+     * e.g. TDS's, tune the sim's NAV radios and tell its GPS their next point.
+     * @param {number} sec
+     * @param {string} next
+     * @returns {WayLook}
+     */
+    now(sec, next) {
+      const { read } = this;
+      const num = (/** @type {string} */ name, /** @type {string} */ unit) =>
+        Number(read(name, unit));
+      const nav = num("AUTOPILOT NAV SELECTED", "number");
+      return {
+        sec,
+        lat: num("PLANE LATITUDE", "degrees"),
+        lon: num("PLANE LONGITUDE", "degrees"),
+        ft: num("PLANE ALTITUDE", "feet"),
+        kt: num("GROUND VELOCITY", "knots"),
+        track: num("GPS GROUND TRUE TRACK", "degrees"),
+        navs: [1, 2].map((n) => {
+          const said = (
+            /** @type {string} */ has,
+            /** @type {string} */ name,
+          ) =>
+            num(has + ":" + n, "bool") > 0
+              ? num(name + ":" + n, "degrees")
+              : null;
+          return {
+            mhz: num("NAV ACTIVE FREQUENCY:" + n, "MHz"),
+            loc: said("NAV HAS LOCALIZER", "NAV RADIAL ERROR"),
+            gs: said("NAV HAS GLIDE SLOPE", "NAV GLIDE SLOPE ERROR"),
+          };
+        }),
+        on:
+          num("GPS DRIVES NAV1", "bool") > 0
+            ? 0
+            : nav === 1 || nav === 2
+              ? nav
+              : null,
+        next,
+        xtk: num("GPS WP CROSS TRK", "meters"),
+        up:
+          num("GPS HAS GLIDEPATH", "bool") > 0
+            ? num("GPS VERTICAL ERROR", "meters")
+            : null,
+        deg: num("GPS VERTICAL ANGLE", "degrees"),
+      };
+    }
+
+    /**
+     * The way in to a touchdown now, none where its end wasn't seen, e.g. by a
+     * page asleep, and how high the ground is there.
+     */
+    taken() {
+      const { read } = this;
+      const last = this.looks[this.looks.length - 1];
+      const seen = last && this.sec - this.stood - last.sec <= WAY_GAP_S;
+      const looks = seen ? this.looks : [];
+      const ground =
+        Number(read("PLANE ALTITUDE", "feet")) -
+        Number(read("PLANE ALT ABOVE GROUND", "feet"));
+      return { looks: looks.slice(), ground };
+    }
+  }
+
+  /**
+   * The final of looks to the runway of side, see runwaySides, where the
+   * aircraft touched down at spot, the ground there ground ft high: back from
+   * there as long as it flew towards it, but not before it was highest, which is
+   * its climb where the whole flight goes there.
+   * @param {ReturnType<WayIn["taken"]>} taken
+   * @param {ReturnType<typeof runwaySides>[0]} side
+   * @param {Spot} spot
+   * @returns {OnFinal[]}
+   */
+  function finalOf({ looks, ground }, { r, i, course }, spot) {
+    const centre = { lat: r.latitude, lon: r.longitude };
+    const up = ((riseOf(r) || 0) * (i === 0 ? 1 : -1) * spot.m) / 100;
+    const threshold = spot.end.thresholdM - r.length / 2;
+    /** @type {OnFinal[]} */
+    const way = [];
+    for (let k = looks.length - 1; k >= 0; k--) {
+      const look = looks[k];
+      const after = way[way.length - 1];
+      const now = {
+        d: threshold - besideLine(centre, course, look).ahead,
+        off: besideLine(centre, course + 90, look).ahead,
+        h: (look.ft - ground) * M_PER_FT + up,
+        sec: look.sec,
+        look,
+      };
+      if (
+        !Number.isFinite(now.d + now.off + now.h + look.track) ||
+        degreesApart(look.track, course) > WAY_TURN_DEG ||
+        (after && !leadsTo(now, after))
+      ) {
+        break;
+      }
+      way.push(now);
+    }
+    const top = way.reduce((most, p) => Math.max(most, p.h), -Infinity);
+    return way.reverse().slice(
+      Math.max(
+        0,
+        way.findIndex((p) => p.h === top),
+      ),
+    );
+  }
+
+  /** Whether the aircraft flew from a to b, the next look, by its speed. */
+  function leadsTo(/** @type {OnFinal} */ a, /** @type {OnFinal} */ b) {
+    const sec = b.sec - a.sec;
+    const far = Math.sqrt(Math.pow(a.d - b.d, 2) + Math.pow(a.off - b.off, 2));
+    const flew = (a.look.kt / KT_PER_MPS) * sec;
+    return (
+      sec > 0 && sec <= WAY_GAP_S && a.d > b.d - 5 && far <= 1.5 * flew + 50
+    );
+  }
+
+  /**
+   * How many dots p is off beam, the way at v metres there: to the right, or
+   * high, above 0. To a tenth, so that rounding costs nothing.
+   * @param {Beam} beam
+   * @param {{ d: number }} p
+   * @param {number} v
+   */
+  function dotsOff(beam, p, v) {
+    return Math.round(((v - wayAt(beam, p.d)) / dotM(beam, p.d)) * 10) / 10;
+  }
+
+  /** Where way is, d metres before the threshold. */
+  function wayAt(/** @type {StraightWay} */ way, /** @type {number} */ d) {
+    return way.at + way.by * d;
+  }
+
+  /** How many metres a dot of beam is, d metres before the threshold. */
+  function dotM(/** @type {Beam} */ beam, /** @type {number} */ d) {
+    const far = Math.max(0, d + beam.from);
+    return Math.max(beam.least, far * Math.tan((beam.dot * Math.PI) / 180), 1);
+  }
+
+  /** deg as metres each metre. */
+  function perMetre(/** @type {number} */ deg) {
+    return Math.tan((deg * Math.PI) / 180);
+  }
+
+  /**
+   * The way a needle draws, that says the aircraft was at places, each [d, v],
+   * said off it, in the unit times makes metres of there: null unless it is
+   * straight, see STRAIGHT_DOTS, and moved at all. The sign doesn't matter: the
+   * wrong one draws no straight way, but where the aircraft was as far off all
+   * the way: the one nearer beam, the way expected, is right then.
+   * @param {OnFinal[]} way
+   * @param {(p: OnFinal) => number} place
+   * @param {(p: OnFinal) => number | null} said
+   * @param {Beam} beam
+   * @returns {StraightWay | null}
+   */
+  function needleWay(way, place, said, beam) {
+    const says = way.map((p) => Number(said(p)));
+    if (!(Math.max(...says) - Math.min(...says) > 0)) {
+      return null;
+    }
+    /** @type {StraightWay | null} */
+    let best = null;
+    const apart = (/** @type {StraightWay} */ line) =>
+      Math.abs(wayAt(line, way[0].d) - wayAt(beam, way[0].d));
+    for (const sign of [1, -1]) {
+      const drawn = way.map((p, i) => [p.d, place(p) - sign * says[i]]);
+      const line = lineThrough(drawn);
+      const near = drawn.filter(
+        ([d, v]) =>
+          Math.abs(v - wayAt(line, d)) <= STRAIGHT_DOTS * dotM(beam, d),
+      ).length;
+      if (
+        near >= STRAIGHT * way.length &&
+        (!best || apart(line) < apart(best))
+      ) {
+        best = line;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The straight line nearest points, each [d, v].
+   * @param {number[][]} points
+   * @returns {StraightWay}
+   */
+  function lineThrough(points) {
+    const mean = (/** @type {number} */ k) =>
+      points.reduce((sum, p) => sum + p[k], 0) / points.length;
+    const [d, v] = [mean(0), mean(1)];
+    const sum = (/** @type {(p: number[]) => number} */ of) =>
+      points.reduce((all, p) => all + of(p), 0);
+    const by =
+      sum((p) => (p[0] - d) * (p[1] - v)) /
+      (sum((p) => Math.pow(p[0] - d, 2)) || 1);
+    return { at: v - by * d, by };
+  }
+
+  /**
+   * Whether way is a glidepath to a runway, as steep as told, null for not told.
+   * @param {StraightWay | null} way
+   * @param {StraightWay | null} [told]
+   */
+  function isPath(way, told = null) {
+    const [least, most] = PATH_DEG.map(perMetre);
+    return (
+      !!way &&
+      way.by >= least &&
+      way.by <= most &&
+      (!told || Math.abs(way.by - told.by) <= perMetre(PATH_LIKE_DEG)) &&
+      way.at >= PATH_HIGH_M[0] &&
+      way.at <= PATH_HIGH_M[1]
+    );
+  }
+
+  /**
+   * Whether way is a localizer's, or a course, to a runway, up to askew degrees
+   * off it.
+   * @param {StraightWay | null} way
+   * @param {number} [askew]
+   */
+  function isCourse(way, askew = ASKEW_DEG) {
+    return (
+      !!way &&
+      Math.abs(way.at) <= BESIDE_M &&
+      Math.abs(way.by) <= perMetre(askew)
+    );
+  }
+
+  /** way as a glidepath's beam, from where it meets the ground. */
+  function pathBeam(/** @type {StraightWay} */ way) {
+    const from = way.at / way.by;
+    return { at: way.at, by: way.by, from, dot: PATH_DOT, least: 0 };
+  }
+
+  /**
+   * The beam of a localizer along the centre line of end, as wide as ils tells,
+   * the sim's of it, null without.
+   * @param {RunwayDrawn} end
+   * @param {any} ils
+   * @returns {Beam}
+   */
+  function courseBeam(end, ils) {
+    const from = end.lengthM - end.thresholdM + BEYOND_M;
+    const wide = ils ? Number(ils.localizerWidth) : NaN;
+    const full =
+      wide >= 2.5 && wide <= 6.5
+        ? wide / 2
+        : (Math.atan(COURSE_M / from) * 180) / Math.PI;
+    const dot = Math.max(1.25, Math.min(full, 3)) / FULL_DOTS;
+    return { at: 0, by: 0, from, dot, least: 0 };
+  }
+
+  /**
+   * How the approach along way to the runway of side went, by the first that
+   * holds: an ILS received on a NAV radio, a GPS approach, by eye. null where
+   * it can't be told. found takes what was found, for the log.
+   * @param {OnFinal[]} way
+   * @param {ReturnType<typeof runwaySides>[0]} side
+   * @param {RunwayDrawn} end
+   * @param {string[]} found
+   * @returns {Approached | null}
+   */
+  function approachFlown(way, side, end, found) {
+    return (
+      byILS(way, side, end, found) ||
+      byGPS(way, side, end, found) ||
+      byEye(way, side, end)
+    );
+  }
+
+  /**
+   * That of an ILS to end: received, both its needles, while on final, on a NAV
+   * radio, the CDI's first, on its frequency, or with needles that lead there.
+   * The CDI on GPS is no ILS's where the GPS leads to the runway. Its two ways
+   * are those its needles draw, else those the sim's data tell.
+   * @param {OnFinal[]} way
+   * @param {ReturnType<typeof runwaySides>[0]} side
+   * @param {RunwayDrawn} end
+   * @param {string[]} found
+   */
+  function byILS(way, { r, i, course }, end, found) {
+    const has = [r.primaryILSFrequency, r.secondaryILSFrequency][i];
+    const ils = has && has.freqMHz > 0 ? has : null;
+    const wide = courseBeam(end, ils);
+    const mid = way[Math.floor(way.length / 2)];
+    const on = mid ? mid.look.on : null;
+    const told = ils ? dataWays(ils, r, course, end) : null;
+    const usual = { at: PATH_OVER_M, by: perMetre(3) };
+    for (const n of on === 2 ? [1, 0] : [0, 1]) {
+      const seen = (/** @type {OnFinal} */ p) => p.look.navs[n];
+      const heard = (/** @type {OnFinal} */ p) =>
+        seen(p).loc !== null && seen(p).gs !== null;
+      const from = way.slice(Math.max(0, way.findIndex(heard)));
+      const got = from.filter((p) => p.h > SIDE_TO_M);
+      if (
+        got.length === 0 ||
+        got.filter(heard).length < HEARD * got.length ||
+        (on === 0 && leadsGPS(way, end))
+      ) {
+        continue;
+      }
+      const all = got.filter(heard);
+      const tuned =
+        !!ils && Math.abs(seen(all[0]).mhz - ils.freqMHz) < FREQ_TOLERANCE_MHZ;
+      const lines = [
+        needleWay(
+          all,
+          (p) => p.off,
+          (p) => perMetre(Number(seen(p).loc)) * (p.d + wide.from),
+          wide,
+        ),
+        needleWay(
+          all,
+          (p) => p.h,
+          (p) => perMetre(Number(seen(p).gs)) * (p.d + BEYOND_M),
+          pathBeam((told && told.path) || usual),
+        ),
+      ];
+      const good = [
+        isCourse(
+          lines[0],
+          told && told.line ? told.off + COURSE_LIKE_DEG : ASKEW_DEG,
+        ),
+        isPath(lines[1], told && told.path),
+      ];
+      found.push(
+        "NAV" +
+          (n + 1) +
+          " " +
+          seen(all[0]).mhz.toFixed(2) +
+          (tuned ? ", its ILS" : ", not its ILS") +
+          ", localizer needle " +
+          wayText(lines[0], good[0], false) +
+          ", glideslope needle " +
+          wayText(lines[1], good[1], true),
+      );
+      if (!tuned && !(good[0] && good[1])) {
+        continue;
+      }
+      const line = good[0] ? lines[0] : told && told.line;
+      const path = good[1] ? lines[1] : told && told.path;
+      const flown =
+        line &&
+        path &&
+        byBeams(from, Object.assign({}, wide, line), pathBeam(path), [
+          "ILS " + end.name,
+          "localizer",
+          "glideslope",
+        ]);
+      if (flown) {
+        return flown;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The localizer and the glideslope of ils, by the sim's data, to the end of r
+   * flown at course: the runway's centre line, null for one offset, as its
+   * place isn't told, and the angle from where the glideslope's transmitter
+   * stands, null without one; off how many degrees it is off the runway's.
+   * @param {any} ils
+   * @param {any} r
+   * @param {number} course
+   * @param {RunwayDrawn} end
+   * @returns {{ line: StraightWay | null, path: StraightWay | null, off: number }}
+   */
+  function dataWays(ils, r, course, end) {
+    // UNCONFIRMED in the sim: magnetic, as its SDK has it, and the variation's
+    // sign, so whichever is the runway's.
+    const [of, by] = [Number(ils.localizerCourse), Number(ils.magvar) || 0];
+    const off = Math.min(
+      ...[of, of + by, of - by].map((c) => degreesApart(c, course)),
+    );
+    const centre = { lat: r.latitude, lon: r.longitude };
+    const at = { lat: ils.glideslopeLat, lon: ils.glideslopeLon };
+    const past =
+      besideLine(centre, course, at).ahead + r.length / 2 - end.thresholdM;
+    const deg = perMetre(Number(ils.glideslopeAngle));
+    const stands = { at: past * deg, by: deg };
+    const path =
+      [stands, { at: PATH_OVER_M, by: deg }].find((w) => isPath(w)) || null;
+    return {
+      line: off <= 1.5 ? { at: 0, by: 0 } : null,
+      path: ils.hasGlideslope ? path : null,
+      off,
+    };
+  }
+
+  /** Whether the GPS led to the threshold of end in the last 1,000 ft of way. */
+  function leadsGPS(
+    /** @type {OnFinal[]} */ way,
+    /** @type {RunwayDrawn} */ end,
+  ) {
+    const last = way.filter((p) => p.h <= GATE_M && p.h >= SIDE_TO_M);
+    const to = last.filter((p) => p.look.next === "RW" + end.name);
+    return last.length > 0 && to.length >= last.length / 2;
+  }
+
+  /**
+   * That of a GPS approach to end, whose next point is the runway's: along the
+   * track and the glidepath the GPS's needles draw, else along the runway's
+   * centre line and the angle the GPS tells, else down the aircraft's own steady
+   * path, see steadyPath, as nobody knows which was asked for.
+   * @param {OnFinal[]} way
+   * @param {ReturnType<typeof runwaySides>[0]} side
+   * @param {RunwayDrawn} end
+   * @param {string[]} found
+   */
+  function byGPS(way, { r, i }, end, found) {
+    if (!leadsGPS(way, end)) {
+      return null;
+    }
+    const ils = [r.primaryILSFrequency, r.secondaryILSFrequency][i];
+    const wide = courseBeam(end, ils && ils.freqMHz > 0 ? ils : null);
+    const got = way.filter(
+      (p) => p.h > SIDE_TO_M && p.look.next === "RW" + end.name,
+    );
+    const guided = got.filter((p) => p.look.up !== null);
+    const { deg } = got[got.length - 1].look;
+    const told = { at: PATH_OVER_M, by: perMetre(deg) };
+    const usual = { at: PATH_OVER_M, by: perMetre(3) };
+    const lines = [
+      needleWay(
+        got,
+        (p) => p.off,
+        (p) => p.look.xtk,
+        wide,
+      ),
+      guided.length >= HEARD * got.length
+        ? needleWay(
+            guided,
+            (p) => p.h,
+            (p) => p.look.up,
+            pathBeam(isPath(told) ? told : usual),
+          )
+        : null,
+    ];
+    const good = [
+      isCourse(lines[0]),
+      isPath(lines[1], isPath(told) ? told : null),
+    ];
+    found.push(
+      "GPS to RW" +
+        end.name +
+        ", track needle " +
+        wayText(lines[0], good[0], false) +
+        ", glidepath needle " +
+        wayText(lines[1], good[1], true),
+    );
+    const path = good[1]
+      ? lines[1]
+      : guided.length > 0 && isPath(told)
+        ? told
+        : null;
+    const line = Object.assign({}, wide, good[0] && lines[0]);
+    const names = ["GPS approach " + end.name, "course", "glidepath"];
+    if (path) {
+      return byBeams(way, line, pathBeam(path), names);
+    }
+    const own = steadyPath(
+      way.filter((p) => p.h >= EYE_TO_M && p.h <= 2 * GATE_M),
+      end,
+    );
+    return own && byBeams(way, line, own, [names[0], names[1], "descent"]);
+  }
+
+  /**
+   * way, a needle's, for the log, ok whether it is believed.
+   * @param {StraightWay | null} way
+   * @param {boolean} ok
+   * @param {boolean} path
+   */
+  function wayText(way, ok, path) {
+    return way
+      ? ((Math.atan(way.by) * 180) / Math.PI).toFixed(1) +
+          "\u00b0, " +
+          Math.round(way.at) +
+          (path ? " m over" : " m beside") +
+          " the threshold" +
+          (ok ? "" : ", not taken")
+      : "none";
+  }
+
+  /**
+   * How the approach along way went, by its course and path, names what it was
+   * and what those are called: from where the aircraft was within a dot of
+   * both, established, from 1,000 ft over the threshold at the latest, above
+   * which it was on final already. null where neither needle was off its stop
+   * at 500 ft or higher: it was flown another way then.
+   * @param {OnFinal[]} way
+   * @param {Beam} course
+   * @param {Beam} path
+   * @param {string[]} names
+   * @returns {Approached | null}
+   */
+  function byBeams(way, course, path, [name, side, down]) {
+    const sides = (/** @type {OnFinal} */ p) => dotsOff(course, p, p.off);
+    const heights = (/** @type {OnFinal} */ p) => dotsOff(path, p, p.h);
+    const within = (/** @type {number} */ dots) =>
+      way.findIndex(
+        (p) =>
+          Math.max(Math.abs(sides(p)), Math.abs(heights(p))) <= dots &&
+          p.h >= EYE_GATE_M,
+      );
+    const begun = within(WIDE_DOTS);
+    const gate = way.findIndex((p) => p.h < GATE_M);
+    if (gate < 1 || within(FULL_DOTS - 0.1) < 0) {
+      return null;
+    }
+    const flown = way.slice(begun < 0 ? gate : Math.min(begun, gate));
+    const weight = (/** @type {OnFinal} */ p) => (p.h < GATE_M ? 2 : 1);
+    const parts = [
+      flownBeside(flown, sides, weight, SIDE_TO_M, ["right", "left"]),
+      flownBeside(
+        flown,
+        heights,
+        weight,
+        PATH_TO_M,
+        ["high", "low"],
+        path.dot === EYE_DOT,
+      ),
+    ];
+    const worse = parts[1].less >= parts[0].less ? parts[1] : parts[0];
+    return {
+      stars: Math.max(1, 5 - worse.less),
+      text: name + ", " + (worse.less > 0 ? worse.how : "on the path"),
+      more: [side + " " + parts[0].far, down + " " + parts[1].far],
+      way: drawnWay(flown, way),
+      path,
+      course,
+    };
+  }
+
+  /**
+   * That by eye to end, down the one steady path nearest the way flown, see
+   * steadyPath: from where the aircraft was within a dot of it, from 500 ft
+   * over the threshold at the latest, within EYE_NM, or as far as a flat one
+   * was that low. null for one that was straight only below that.
+   * @param {OnFinal[]} final
+   * @param {ReturnType<typeof runwaySides>[0]} side
+   * @param {RunwayDrawn} end
+   * @returns {Approached | null}
+   */
+  function byEye(final, { course }, end) {
+    let from = final.length;
+    while (
+      from > 0 &&
+      (final[from - 1].d <= EYE_NM * METERS_PER_NM ||
+        (from < final.length && final[from].h < EYE_GATE_M)) &&
+      degreesApart(final[from - 1].look.track, course) <= EYE_TURN_DEG
+    ) {
+      from--;
+    }
+    const way = final.slice(from);
+    const gate = way.findIndex((p) => p.h < EYE_GATE_M);
+    const path =
+      gate > 0
+        ? steadyPath(
+            way.filter((p) => p.h >= EYE_TO_M),
+            end,
+          )
+        : null;
+    if (!path) {
+      return null;
+    }
+    const heights = (/** @type {OnFinal} */ p) => dotsOff(path, p, p.h);
+    const begun = way.findIndex((p) => Math.abs(heights(p)) <= WIDE_DOTS);
+    const flown = way.slice(begun < 0 ? gate : Math.min(begun, gate));
+    const weight = (/** @type {OnFinal} */ p) => (heights(p) < 0 ? 2 : 1);
+    const { less, how, far } = flownBeside(
+      flown,
+      heights,
+      weight,
+      EYE_TO_M,
+      ["high", "low"],
+      true,
+    );
+    const own = ownWay(flown, path);
+    const steep = !!own && own.by > path.by;
+    const deg = degText(own || path);
+    const aim = own ? own.at / own.by : path.from;
+    const ft = Math.round(flown[0].h / M_PER_FT / 100) * 100;
+    return {
+      stars: Math.max(1, 5 - less),
+      text:
+        "By eye, " +
+        (less === 0
+          ? "steady " + deg + (aim <= 50 ? " to the threshold" : "")
+          : own
+            ? (steep ? "steep at " : "flat at ") + deg
+            : how),
+      // Nothing steep is off one side of the path alone.
+      more: (less > 0 && steep
+        ? []
+        : [(less === 0 ? "descent " : own ? "" : deg + " path ") + far]
+      ).concat("from " + thousands(ft) + " ft"),
+      way: drawnWay(flown, final),
+      path,
+      course: null,
+    };
+  }
+
+  /**
+   * The straight way flown by eye was itself, where that is flatter or steeper
+   * than path, as flat or steep as EYE_DEG has any, null for none: its angle is
+   * then told.
+   * @param {OnFinal[]} flown
+   * @param {Beam} path
+   */
+  function ownWay(flown, path) {
+    const own = lineThrough(flown.map((p) => [p.d, p.h]));
+    const off = (/** @type {OnFinal} */ p) =>
+      Math.abs(p.h - wayAt(own, p.d)) / dotM(path, p.d);
+    const [least, most] = [EYE_DEG[0] + 0.01, EYE_DEG[1] - 0.01].map(perMetre);
+    const isPast =
+      (path.by < least && own.by < path.by) ||
+      (path.by > most && own.by > path.by);
+    return isPast &&
+      flown.filter((p) => off(p) > NEAR_DOTS).length <= MOST * flown.length
+      ? own
+      : null;
+  }
+
+  /** The angle of path, e.g. "3.4\u00b0". */
+  function degText(/** @type {StraightWay} */ path) {
+    return ((Math.atan(path.by) * 180) / Math.PI).toFixed(1) + "\u00b0";
+  }
+
+  /**
+   * How far past its threshold the way down to end may aim by eye, in metres:
+   * the marks painted there for it, by the runway's length, where a PAPI's path
+   * ends too. The sim's data the EFB reads have no PAPI.
+   * @param {RunwayDrawn} end
+   */
+  function aimM({ availableM: m }) {
+    return m < 800 ? 150 : m < 1200 ? 250 : m < 2400 ? 300 : 400;
+  }
+
+  /**
+   * The steady path to end nearest way, by eye: of all from the threshold to
+   * aimM past it and as steep as EYE_DEG, that with the least dots off, those
+   * over one no more, so that the way to it doesn't bend it. null without a way.
+   * @param {OnFinal[]} way
+   * @param {RunwayDrawn} end
+   * @returns {Beam | null}
+   */
+  function steadyPath(way, end) {
+    /** @type {Beam | null} */
+    let best = null;
+    let least = Infinity;
+    for (let from = 0; way.length > 0 && from <= aimM(end); from += 25) {
+      for (let deg = EYE_DEG[0]; deg <= EYE_DEG[1] + 0.01; deg += 0.1) {
+        const by = perMetre(deg);
+        const beam = {
+          at: from * by,
+          by,
+          from,
+          dot: EYE_DOT,
+          least: EYE_DOT_M,
+        };
+        const sum = way.reduce((all, p) => {
+          const off = Math.abs(p.h - wayAt(beam, p.d)) / dotM(beam, p.d);
+          return all + Math.min(off, WIDE_DOTS) * (p.h < EYE_GATE_M ? 2 : 1);
+        }, 0);
+        if (sum < least) {
+          least = sum;
+          best = beam;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * How flown went beside a beam, off which off tells the dots, to lowest: how
+   * many stars it costs, see lessFor, how, in words of the names of its sides,
+   * above and below 0, e.g. "a bit high at first", and how far off at most, e.g.
+   * "up to 1.4 dots high", by eye in degrees, as no needle showed dots.
+   * @param {OnFinal[]} flown
+   * @param {(p: OnFinal) => number} off
+   * @param {(p: OnFinal) => number} weight
+   * @param {number} lowest
+   * @param {string[]} sides
+   * @param {boolean} [byDeg]
+   */
+  function flownBeside(flown, off, weight, lowest, sides, byDeg = false) {
+    /** @type {Beside[]} */
+    const all = [];
+    flown.forEach((p, i) => {
+      if (p.h >= lowest) {
+        const next = flown[i + 1];
+        const sec = next ? next.sec - p.sec : 1;
+        all.push({ sec, weight: weight(p), off: off(p), h: p.h });
+      }
+    });
+    const less = lessFor(all);
+    const { how, signs } = howFlown(all, sides);
+    // Of what cost a star, that side is told.
+    const most = mostOff(all, less > 0 ? signs : [1, -1]);
+    return {
+      less,
+      how,
+      far: farText(Math.abs(most), sides[most < 0 ? 1 : 0], byDeg),
+    };
+  }
+
+  /**
+   * How far off dots is, on side, see flownBeside.
+   * @param {number} dots
+   * @param {string} side
+   * @param {boolean} byDeg
+   */
+  function farText(dots, side, byDeg) {
+    if (dots <= WIDE_DOTS) {
+      const near = dots <= NEAR_DOTS;
+      return (
+        "within " +
+        (byDeg
+          ? near
+            ? "\u00bc\u00b0"
+            : "\u00bd\u00b0"
+          : near
+            ? "\u00bd dot"
+            : "1 dot")
+      );
+    }
+    if (byDeg) {
+      return "up to " + (dots * EYE_DOT).toFixed(1) + "\u00b0 " + side;
+    }
+    return dots >= FULL_DOTS
+      ? "up to full deflection " + side
+      : "up to " + dots.toFixed(1) + " dots " + side;
+  }
+
+  /**
+   * A look beside a beam: sec how long it stands for, weight how much it
+   * counts, off its dots off, and h how high.
+   * @typedef {{ sec: number, weight: number, off: number, h: number }} Beside
+   */
+
+  /**
+   * How many stars all costs: none within half a dot for nine tenths of the
+   * time, one within a dot, else two, and three beyond that for more than a
+   * third of it. A full deflection for FULL_S costs two, below 1,000 ft three,
+   * and four with that third.
+   * @param {Beside[]} all
+   */
+  function lessFor(all) {
+    const share = (/** @type {number} */ dots) => {
+      const sum = (/** @type {Beside[]} */ of) =>
+        of.reduce((s, b) => s + b.sec * b.weight, 0);
+      return sum(all.filter((b) => Math.abs(b.off) > dots)) / (sum(all) || 1);
+    };
+    const wide = share(WIDE_DOTS);
+    const less =
+      wide > MUCH ? 3 : wide > MOST ? 2 : share(NEAR_DOTS) > MOST ? 1 : 0;
+    let [full, low, sec] = [0, 0, 0];
+    for (const b of all) {
+      sec = Math.abs(b.off) >= FULL_DOTS ? sec + b.sec : 0;
+      full = Math.max(full, sec);
+      low = b.h < GATE_M ? Math.max(low, sec) : low;
+    }
+    return low >= FULL_S
+      ? Math.max(3, wide > MUCH ? 4 : 0)
+      : Math.max(less, full >= FULL_S ? 2 : 0);
+  }
+
+  /**
+   * The most dots off, for PEAK_S on one side, of all, the sides signs has: 0
+   * for none.
+   * @param {Beside[]} all
+   * @param {number[]} signs
+   */
+  function mostOff(all, signs) {
+    let most = 0;
+    for (const sign of signs) {
+      for (let i = 0; i + PEAK_S <= all.length; i++) {
+        const least = Math.min(
+          ...all.slice(i, i + PEAK_S).map((b) => sign * b.off),
+        );
+        if (least > Math.abs(most)) {
+          most = sign * least;
+        }
+      }
+    }
+    return most;
+  }
+
+  /**
+   * How all went that cost a star, in words, and on which sides, 1 above 0 and
+   * -1 below: where most of it was, by what is off over half a dot, in thirds of
+   * the looks, and by its two sides.
+   * @param {Beside[]} all
+   * @param {string[]} sides
+   */
+  function howFlown(all, [above, below]) {
+    const parts = [0, 0, 0];
+    const by = [0, 0];
+    const partOf = (/** @type {number} */ i) =>
+      Math.floor((3 * i) / all.length);
+    all.forEach((b, i) => {
+      const over = Math.max(0, Math.abs(b.off) - NEAR_DOTS) * b.sec * b.weight;
+      parts[partOf(i)] += over;
+      by[b.off < 0 ? 1 : 0] += over;
+    });
+    const sum = by[0] + by[1];
+    const upright = above === "high";
+    if (Math.min(...by) > sum / 3) {
+      const how = upright ? "up and down" : "from side to side";
+      return { how, signs: [1, -1] };
+    }
+    const most = Math.max(...parts);
+    const part = most > sum / 2 ? parts.indexOf(most) : -1;
+    const signs = [by[0] >= by[1] ? 1 : -1];
+    const there = all.filter((_, i) => part < 0 || partOf(i) === part);
+    const dots = Math.abs(mostOff(there, signs));
+    return {
+      how:
+        (dots >= FULL_DOTS
+          ? upright
+            ? "very "
+            : "far "
+          : dots > 1.5
+            ? ""
+            : "a bit ") +
+        (signs[0] > 0 ? above : below) +
+        (part < 0 ? "" : [" at first", " in the middle", " at the end"][part]),
+      signs,
+    };
+  }
+
+  /**
+   * flown for its drawing, and on to the touchdown by way, see Approached: at
+   * most DRAWN_MAX points of it.
+   * @param {OnFinal[]} flown
+   * @param {OnFinal[]} way
+   */
+  function drawnWay(flown, way) {
+    const all = way.slice(way.indexOf(flown[0]));
+    const every = Math.ceil(all.length / DRAWN_MAX);
+    return all
+      .filter((_, i) => (all.length - 1 - i) % every === 0)
+      .map((p) => [p.d, p.h, p.off].map(Math.round));
+  }
+
+  /**
+   * How the approach taken to the touchdown at spot, on one of runways, went,
+   * null where it isn't told: on water, or of a helicopter, see Spot.zoned, or a
+   * glider, whose finals are steep by its spoilers. Logs what was found, once a
+   * landing.
+   * @param {(name: string, unit: string) => any} read
+   * @param {ReturnType<WayIn["taken"]>} taken
+   * @param {any[]} runways
+   * @param {Spot} spot
+   * @param {{ lat: number, lon: number }} at
+   * @returns {Approached | null}
+   */
+  function approachTo(read, taken, runways, spot, at) {
+    // The one runwayAt found: of twins by a name the one it is on.
+    const [side] = runwaySides(runways, at)
+      .filter((s) => s.name === spot.end.name)
+      .sort((a, b) => a.off - b.off);
+    if (
+      !side ||
+      !spot.zoned ||
+      !(Number(read("NUMBER OF ENGINES", "number")) > 0)
+    ) {
+      return null;
+    }
+    const way = finalOf(taken, side, spot);
+    /** @type {string[]} */
+    const found = [];
+    const flown =
+      way.length > 0 ? approachFlown(way, side, spot.end, found) : null;
+    const text =
+      "approach to RWY " +
+      spot.end.name +
+      ": " +
+      (way.length > 0
+        ? "straight from " +
+          Math.round(way[0].h / M_PER_FT) +
+          " ft, " +
+          (way[0].d / METERS_PER_NM).toFixed(1) +
+          " NM"
+        : "no final seen") +
+      "; " +
+      found.concat("").join("; ") +
+      (flown
+        ? flown.stars + " stars: " + [flown.text].concat(flown.more).join(", ")
+        : "not judged");
+    console.log("[SkyDemonConnect] " + text);
+    keepNotes([text], false);
+    return flown;
   }
 
   // ---- Measured in flight ------------------------------------------------
@@ -22245,6 +23549,8 @@
       // note is the sim's of the last touchdown, as of the last look at it, in
       // the air still of an earlier one, see touchdown.
       this.note = touchdownNote(() => NaN);
+      // wayIn keeps the way in, for how the approach went, see approachTo.
+      this.wayIn = new WayIn(read);
       // looks are the last looks at the way flown, see lookAt, and place
       // where the aircraft was at the last; kias the airspeed indicated as
       // of the last look in the air, null before one, and touchdowns how
@@ -22257,6 +23563,12 @@
       this.touchdowns = 0;
       // firstTakeoff is the flight's own first one in Blocks.takeoffs.
       this.firstTakeoff = 0;
+      // offAt is when the aircraft was first seen in the air since it touched
+      // the ground, see Look.sec, null on it, and air for how long it was seen
+      // there, or was before it touched down last: see touchdown.
+      /** @type {number | null} */
+      this.offAt = null;
+      this.air = 0;
       this.keeper = new LevelKeeper();
     }
 
@@ -22377,6 +23689,7 @@
         this.off = this.lookAt(t.takeoff);
       }
       this.notePoints(tracker);
+      this.wayIn.look(now.sec, onGround, tracker.gps.next);
       this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
@@ -22572,7 +23885,14 @@
       if (note) {
         // Anew: stood and the summary keep those they have.
         const last = landings[landings.length - 1];
+        note.bounced = note.bounced && last.notes.length > 0;
         last.notes = last.notes.concat(note);
+      }
+      if (onGround) {
+        this.offAt = null;
+      } else {
+        this.offAt = this.offAt === null || note ? now.sec : this.offAt;
+        this.air = now.sec - this.offAt;
       }
     }
 
@@ -22768,7 +24088,8 @@
      * The sim's own note of a touchdown, a new one as its rate changes, whose
      * spot is then looked up, see findSpot, for the summary too where that is
      * shown already: null where the sim has no rate, or still an earlier
-     * one's, e.g. as MSFS moved the aircraft to the ground.
+     * one's, e.g. as MSFS moved the aircraft to the ground. It tells a bounce
+     * by the time in the air before, see BOUNCE_S, also a landing's first.
      * @returns {TouchdownNote | null}
      */
     touchdown() {
@@ -22783,8 +24104,13 @@
       if (!(fpm >= 1 && fpm < Infinity)) {
         return null;
       }
+      note.bounced =
+        this.air >= BOUNCE_S && fpm >= BOUNCE_FPM && !helicopter(this.read);
+      this.air = 0;
       const needed = this.needed();
-      findSpot(this.read, this.airport, needed, note, was).then(() => {
+      const { notes } = this.landings[this.landings.length - 1];
+      const taken = notes.length === 0 ? this.wayIn.taken() : null;
+      findSpot(this.read, this.airport, needed, note, was, taken).then(() => {
         const flown = this.flown.get();
         if (flown && note.spot) {
           this.flown.set(Object.assign({}, flown));
@@ -38443,14 +39769,16 @@
    * past its end is amber, or red what is needed. Of landings on it, touched
    * is where the aircraft touched down, how far past the threshold, in metres,
    * below 0 short of it, the last one last: that is marked, and told below
-   * the runway, those before are dots alone.
+   * the runway, with beside, how far beside its centre line, see besideText,
+   * those before are dots alone.
    * @param {RunwayDrawn} end
    * @param {boolean} lands
    * @param {Room} room
    * @param {number[]} [touched]
+   * @param {string} [beside]
    */
-  function runwayOf(end, lands, room, touched = []) {
-    return new RunwayDrawing(end, lands, room, touched).drawing();
+  function runwayOf(end, lands, room, touched = [], beside = "") {
+    return new RunwayDrawing(end, lands, room, touched, beside).drawing();
   }
 
   /** The drawing of a runway while it is made: see runwayOf. */
@@ -38460,9 +39788,11 @@
      * @param {boolean} lands
      * @param {Room} room
      * @param {number[]} touched
+     * @param {string} beside
      */
-    constructor(end, lands, room, touched) {
+    constructor(end, lands, room, touched, beside) {
       this.end = end;
+      this.beside = beside;
       this.lands = lands;
       this.room = room;
       const { w } = room;
@@ -38535,7 +39865,10 @@
         : "";
       const touched =
         this.touched.length > 0
-          ? ", touched down " + pastThreshold(this.touchedM).join(" ")
+          ? ", touched down " +
+            [pastThreshold(this.touchedM).join(" ")]
+              .concat(this.beside || [])
+              .join(", ")
           : "";
       return {
         w: room.w,
@@ -38802,7 +40135,7 @@
      * runway, before that by dots on its edge alone.
      */
     drawTouched() {
-      const { touched, touchedM, room } = this;
+      const { touched, touchedM, beside, room } = this;
       const { white, pale, card } = DRAW;
       const foot = AIR_PX + STRIP_PX;
       const size = Math.max(FEET_TEXT * room.font, DRAW_TEXT_PX);
@@ -38820,10 +40153,10 @@
       // With a dark edge, to be seen on every colour.
       this.marks.push(lineMark(stem, card, 8), lineMark(stem, white, 3));
       this.marks.push(...planeMarks(this.planeX, LOW_PX));
-      const all = touchedWords(touchedM, false);
       const wideOf = (/** @type {Words[]} */ of) =>
         of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
-      const words = wideOf(all) > room.w ? touchedWords(touchedM, true) : all;
+      const all = touchedWords(touchedM, beside);
+      const words = all.find((of) => wideOf(of) <= room.w) || all[3];
       const wide = wideOf(words);
       // The first of them, how far it is, below the line.
       const half = wideAs(words[0][0], size, true) / 2;
@@ -38898,18 +40231,28 @@
   }
 
   /**
-   * How far past the threshold metres is, see pastThreshold, or short, e.g.
+   * How far past the threshold metres is, see pastThreshold, and beside its
+   * centre line, see besideText, "" for not told: whole, and ever shorter for less
+   * room, e.g. "280 m past · 3 m left of centre", "280 m past · 3 m left" and
    * "280 m past".
    * @param {number} metres
-   * @param {boolean} short
-   * @returns {Words[]}
+   * @param {string} beside
+   * @returns {Words[][]}
    */
-  function touchedWords(metres, short) {
+  function touchedWords(metres, beside) {
     const [far, from] = pastThreshold(metres);
+    const at = far === "at";
+    const short = at ? from : from.split(" ")[0];
+    const brief = beside.replace(/ of centre| the| line/g, "");
     return [
-      [far === "at" ? "At" : far, DRAW.white, true],
-      [" " + (short ? from.split(" ")[0] : from), DRAW.pale],
-    ];
+      [from, beside],
+      [short, beside],
+      [short, brief],
+      [short, ""],
+    ].map(([past, by]) => [
+      [at ? "At" : far, DRAW.white, true],
+      [" " + past + (by && " · " + by), DRAW.pale],
+    ]);
   }
 
   /** The corners of the box from x1, y1 to x2, y2. */
@@ -39002,6 +40345,259 @@
           key(RUNWAY_AIR, "in the air, below " + FEET)
         : key(RUNWAY_AIR, "ground and air, to " + FEET)) +
       key(DRAW.room, "advised beyond it", [strokes]) +
+      "</div>"
+    );
+  }
+
+  // ---- The approach as it was flown --------------------------------------
+
+  // The drawing, in the EFB's px: the way down from the side, SIDE_PX high over
+  // the ground, the miles below that, and of an approach with a course that from
+  // above, ABOVE_PX high, a dot of it ABOVE_DOT_PX at the beginning. AFTER_M is
+  // how much is drawn past the threshold at least.
+  const SIDE_TOP_PX = 8;
+  const SIDE_PX = 104;
+  const MILES_PX = 30;
+  const ABOVE_PX = 52;
+  const ABOVE_DOT_PX = 13;
+  const AFTER_M = 450;
+  const WEDGE_PARTS = 24;
+  // What counts as right there, a dot either way of the path.
+  const FINAL_RIGHT = "#46607a";
+
+  /**
+   * The approach flown to end as a drawing in room, from the left: from the side
+   * the way down, on what counts as right, a dot either way of its path, which
+   * ends where that aims, and, of one with a course, the way from above alike.
+   * Where it was farther off it is amber. The runway is the bar at the end,
+   * where the aircraft touched down touchedM past the threshold the dot.
+   * @param {Approached} flown
+   * @param {RunwayDrawn} end
+   * @param {number} touchedM
+   * @param {Room} room
+   * @returns {Drawing}
+   */
+  function finalOn({ way, path, course, more }, end, touchedM, room) {
+    const { w } = room;
+    const size = Math.max(FEET_TEXT * room.font, DRAW_TEXT_PX);
+    const from = way[0][0];
+    const all = from + Math.max(AFTER_M, touchedM + 150, path.from + 100);
+    const x = (/** @type {number} */ d) => (w * (from - d)) / all;
+    const ground = SIDE_TOP_PX + SIDE_PX;
+    const high = Math.max(
+      ...way.map((p) => p[1]),
+      wayAt(path, from) + dotM(path, from),
+    );
+    const y = (/** @type {number} */ h) => ground - (SIDE_PX * h) / high;
+    const flat = Math.max(-end.availableM, from - all);
+    /** @type {Mark[]} */
+    const marks = [
+      wedgeMark(path, from, -path.from, x, (h) => y(Math.max(0, h))),
+      lineMark(
+        [
+          [0, ground],
+          [w, ground],
+        ],
+        DRAW.ground,
+        2,
+      ),
+    ];
+    const runway = (/** @type {number} */ at) =>
+      lineMark(
+        [
+          [x(0), at],
+          [x(flat), at],
+        ],
+        DRAW.pale,
+        6,
+      );
+    marks.push(
+      runway(ground),
+      ...wayMarks(way, 1, path, PATH_TO_M, x, y),
+      ...milesMarks(from, end.name, x, ground + size + 4, size, w),
+      ...heightMarks(way[0], x, y, ground, size),
+    );
+    let h = ground + MILES_PX;
+    if (course) {
+      const mid = h + ABOVE_PX / 2;
+      const each = ABOVE_DOT_PX / dotM(course, from);
+      const across = (/** @type {number} */ off) =>
+        mid +
+        Math.max(-ABOVE_PX / 2 + 3, Math.min(ABOVE_PX / 2 - 3, off * each));
+      marks.push(
+        wedgeMark(course, from, 0, x, across),
+        runway(mid),
+        ...wayMarks(way, 2, course, SIDE_TO_M, x, across),
+      );
+      h += ABOVE_PX;
+    }
+    const nm = (from / METERS_PER_NM).toFixed(1);
+    return {
+      w,
+      h,
+      scale: room.scale,
+      label:
+        "The approach from the side" +
+        (course ? " and from above" : "") +
+        ", from " +
+        nm +
+        " NM: " +
+        more.join(", "),
+      marks,
+    };
+  }
+
+  /**
+   * What counts as right of beam, from from metres before the threshold to to,
+   * a dot either way, x and y where that is drawn.
+   * @param {Beam} beam
+   * @param {number} from
+   * @param {number} to
+   * @param {(d: number) => number} x
+   * @param {(v: number) => number} y
+   * @returns {Mark}
+   */
+  function wedgeMark(beam, from, to, x, y) {
+    const side = (/** @type {number} */ sign) =>
+      Array.from({ length: WEDGE_PARTS + 1 }, (_, i) => {
+        const d = from + ((to - from) * i) / WEDGE_PARTS;
+        return [x(d), y(wayAt(beam, d) + sign * dotM(beam, d))];
+      });
+    const d = lineOf(side(1).concat(side(-1).reverse())) + "Z";
+    return { tag: "path", at: { d, fill: FINAL_RIGHT } };
+  }
+
+  /**
+   * Whether a point of a way, its height or its side, by k, was more than a dot
+   * off beam, as low as that counts.
+   * @param {Beam} beam
+   * @param {number} k
+   * @param {number} lowest
+   * @returns {(p: number[]) => boolean}
+   */
+  function isBeyond(beam, k, lowest) {
+    return (p) =>
+      p[1] >= lowest && Math.abs(dotsOff(beam, { d: p[0] }, p[k])) > WIDE_DOTS;
+  }
+
+  /**
+   * The way flown, its height or its side, by k, on beam: amber where it was
+   * more than a dot off, as low as that counts, and a dot where it ends.
+   * @param {number[][]} way
+   * @param {number} k
+   * @param {Beam} beam
+   * @param {number} lowest
+   * @param {(d: number) => number} x
+   * @param {(v: number) => number} y
+   */
+  function wayMarks(way, k, beam, lowest, x, y) {
+    const at = (/** @type {number[]} */ p) => [x(p[0]), y(p[k])];
+    const isOff = isBeyond(beam, k, lowest);
+    const ends = { "stroke-linecap": "round" };
+    /** @type {Mark[]} */
+    const marks = [lineMark(way.map(at), DRAW.sky, 4, ends)];
+    /** @type {number[][]} */
+    let off = [];
+    for (const p of way.concat([[0, 0, 0]])) {
+      if (isOff(p)) {
+        off.push(at(p));
+      } else {
+        if (off.length > 1) {
+          marks.push(lineMark(off, DRAW.amber, 4, ends));
+        }
+        off = [];
+      }
+    }
+    if (k === 1) {
+      const [cx, cy] = at(way[way.length - 1]);
+      const edge = { stroke: DRAW.card, "stroke-width": 3 };
+      marks.push({
+        tag: "circle",
+        at: Object.assign({ cx, cy: cy - 3, r: 7, fill: DRAW.white }, edge),
+      });
+    }
+    return marks;
+  }
+
+  /**
+   * The miles to the threshold on the line at, each or, of more than six, each
+   * second one, and name, the runway's, there.
+   * @param {number} from
+   * @param {string} name
+   * @param {(d: number) => number} x
+   * @param {number} at
+   * @param {number} size
+   * @param {number} w
+   */
+  function milesMarks(from, name, x, at, size, w) {
+    const wide = wideAs(name, size, true);
+    const nameX = Math.min(x(0), w - wide);
+    const marks = [
+      textMark(nameX, at, [[name, DRAW.white, true]], "start", size),
+    ];
+    const every = from > 6.5 * METERS_PER_NM ? 2 : 1;
+    for (let nm = every; nm * METERS_PER_NM <= from; nm += every) {
+      const words = nm + " NM";
+      const half = wideAs(words, size) / 2;
+      const mid = x(nm * METERS_PER_NM);
+      if (mid - half >= 0 && mid + half <= nameX - size) {
+        marks.push(textMark(mid, at, [[words, DRAW.dim]], "middle", size));
+      }
+    }
+    return marks;
+  }
+
+  /**
+   * How high the way begins, first, below it, at a post from there down.
+   * @param {number[]} first
+   * @param {(d: number) => number} x
+   * @param {(h: number) => number} y
+   * @param {number} ground
+   * @param {number} size
+   */
+  function heightMarks(first, x, y, ground, size) {
+    const ft = Math.round(first[1] / METERS_PER_FT / 100) * 100;
+    const words = thousands(ft) + " ft";
+    const at = [x(first[0]), y(first[1])];
+    return at[1] + 3 * size > ground
+      ? []
+      : [
+          lineMark(
+            [
+              [1, at[1]],
+              [1, ground],
+            ],
+            DRAW.grey,
+            2,
+          ),
+          textMark(9, ground - 12, [[words, DRAW.pale]], "start", size),
+        ];
+  }
+
+  /**
+   * What the parts of flown's drawing are, as HTML.
+   * @param {Approached} flown
+   */
+  function finalKeyHtml(flown) {
+    const box = lineOf(roundBox(0, 0, 18, 18)) + "Z";
+    const bar = lineOf(roundBox(0, 6, 18, 12)) + "Z";
+    const key = (d, fill, words) =>
+      '<div><svg class="sdc-key" viewBox="0 0 18 18">' +
+      marksHtml([{ tag: "path", at: { d, fill } }]) +
+      "</svg><span>" +
+      words +
+      "</span></div>";
+    const right = flown.path.dot === EYE_DOT ? "\u00bd\u00b0" : "a dot";
+    // As far as wayMarks draws it, from one point to the next.
+    const isDrawn = (/** @type {(p: number[]) => boolean} */ off) =>
+      flown.way.some((p, i) => i > 0 && off(p) && off(flown.way[i - 1]));
+    const isOff =
+      isDrawn(isBeyond(flown.path, 1, PATH_TO_M)) ||
+      (flown.course && isDrawn(isBeyond(flown.course, 2, SIDE_TO_M)));
+    return (
+      '<div class="sdc-hint sdc-keys">' +
+      key(box, FINAL_RIGHT, "within " + right) +
+      (isOff ? key(bar, DRAW.amber, "farther off") : "") +
       "</div>"
     );
   }
@@ -39709,7 +41305,21 @@
 .skydemon-connect .sdc-narrow .sdc-field .sdc-fold .sdc-dim, .skydemon-connect .sdc-wide .sdc-field .sdc-fold .sdc-dim, .skydemon-connect .sdc-narrow .sdc-field .sdc-fold > .sdc-wind, .skydemon-connect .sdc-wide .sdc-field .sdc-fold > .sdc-wind { font-size: 0.8571em; }
 .skydemon-connect .sdc-field .sdc-drawing { margin-bottom: 4px; }
 .skydemon-connect .sdc-touched { margin-top: 16px; }
+.skydemon-connect .sdc-rated { display: flex; flex-wrap: wrap; align-items: center; }
+.skydemon-connect .sdc-rated > .sdc-title { margin-right: 0.8em; }
+.skydemon-connect .sdc-stars { flex: none; height: 1em; }
+.skydemon-connect svg.sdc-stars { width: 5.5em; margin-right: 0.5em; }
+.skydemon-connect .sdc-rated > .sdc-stars { height: 1.3em; }
+.skydemon-connect .sdc-rated > svg.sdc-stars { width: 7.15em; }
+.skydemon-connect .sdc-judged { display: flex; flex-wrap: wrap; align-items: flex-start; margin-top: 14px; }
+.skydemon-connect .sdc-judged > .sdc-label { flex: none; width: 5.2em; line-height: 1.68em; }
+.skydemon-connect .sdc-judged > svg { margin: 0.08em 0.7em 0 0; }
+.skydemon-connect .sdc-judged > div:last-child { flex: 1 1 14em; }
+.skydemon-connect .sdc-stage { display: flex; }
+.skydemon-connect .sdc-stage > svg { margin-top: 0.12em; }
+.skydemon-connect .sdc-stage > div:first-child:not(:last-child) { flex: none; width: 4.9em; }
 .skydemon-connect .sdc-touched .sdc-drawing { margin-bottom: 10px; }
+.skydemon-connect .sdc-keys + .sdc-drawing { margin-top: 20px; }
 .skydemon-connect .sdc-keys { display: flex; flex-wrap: wrap; padding-top: 8px; }
 .skydemon-connect .sdc-keys > div { display: flex; align-items: center; margin-right: 24px; }
 .skydemon-connect .sdc-key { flex: none; width: 18px; height: 18px; margin-right: 8px; }
@@ -41180,12 +42790,12 @@
    * and the flight summed up, see Measured, as the HTML of the page
    * Flight's first card: of a route flown from its start to its
    * destination beside what that planned, see comparedHtml, else each
-   * value alone; how long it was off blocks, by the block times t, the
-   * touchdown, of several landings each, see landingsHtml, and the block
-   * times themselves, for the logbook; "" until it is summed up, flown
-   * null, so that the page stays as it is at a touch and go. room is that of
-   * the drawing of the runway, see touchedHtml, null where the engine draws
-   * none.
+   * value alone; above it how the last landing and its approach went, see
+   * ratingOf, of several landings each, see landingsHtml, below it the approach
+   * and the runway drawn, and the block times t, for the logbook; "" until it
+   * is summed up, flown null, so that the page stays as it is at a touch and
+   * go. room is that of the drawings, see starsHtml and touchedHtml, null where
+   * the engine draws none.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
    * @param {Flown | null} flown
@@ -41200,8 +42810,11 @@
       said.push(nameHtml(at.full));
     }
     const landings = flown.landings;
+    const rating = ratingOf(landings[landings.length - 1]);
     if (landings.length > 1) {
-      said.push(landings.length + " landings");
+      said.push(
+        landings.length + " landings" + (rating ? ", stars for the last" : ""),
+      );
     }
     /** @type {Figure[]} */
     const figures = [];
@@ -41212,7 +42825,7 @@
     if (alone && t.takeoff !== null) {
       figure("Flight time", spanText(t.takeoff, t.landing));
     }
-    if (t.offBlocks !== null && t.onBlocks !== null) {
+    if (alone && t.offBlocks !== null && t.onBlocks !== null) {
       figure("Block time", spanText(t.offBlocks, t.onBlocks));
     }
     if (alone && flown.fuelGal !== null) {
@@ -41231,26 +42844,19 @@
     if (alone && flown.nm !== null) {
       figure("Distance", Math.round(flown.nm) + " NM");
     }
-    if (landings.length === 1 && landings[0].fpm !== null) {
-      // Its place, where it isn't drawn, on a line of its own, so that it stays
-      // beside the block time.
-      const spot = spotOf(landings[0].notes);
-      figure(
-        "Touchdown",
-        touchdownText(landings[0].fpm) + " ft/min",
-        (spot && !drawn ? spotHtml(spot) : "") +
-          listHtml(touchdownNotes(landings[0])),
-      );
-    }
     return (
+      '<div class="sdc-rated">' +
       titleHtml("Landed" + (at ? " at " + nameHtml(at.name) : "")) +
+      (rating ? starsHtml(rating, room) : "") +
+      "</div>" +
       '<div class="sdc-label">' +
       listHtml(said) +
       "</div>" +
-      (alone ? "" : comparedHtml(t, flown)) +
-      figuresHtml(figures) +
-      (alone ? cruiseHtml(flown) : "") +
-      (landings.length > 1 ? landingsHtml(t.landing, landings) : "") +
+      (landings.length === 1 ? partsHtml(landings[0], room, !drawn) : "") +
+      (alone
+        ? figuresHtml(figures) + cruiseHtml(flown)
+        : comparedHtml(t, flown)) +
+      (landings.length > 1 ? landingsHtml(t.landing, landings, room) : "") +
       drawn +
       '<div class="sdc-rule"></div>' +
       timesHtml(t, true)
@@ -41258,7 +42864,8 @@
   }
 
   /**
-   * The runway the last of landings was on, as HTML, drawn as what its landing
+   * The approach to the last of landings, where it was judged, see finalOn, and
+   * the runway that was on, as HTML, drawn as what its landing
    * needed is, with where the aircraft touched down, that time and, of those
    * landingsHtml shows, on the same runway before; below it the figure of what
    * was needed, told as calculated, as nobody measures how far the aircraft
@@ -41281,9 +42888,14 @@
         touched.push(s.m);
       }
     }
+    const { flown } = last;
     return (
       '<div class="sdc-touched">' +
-      drawingHtml(runwayOf(last.end, true, room, touched)) +
+      (flown
+        ? drawingHtml(finalOn(flown, last.end, last.m, room)) +
+          finalKeyHtml(flown)
+        : "") +
+      drawingHtml(runwayOf(last.end, true, room, touched, besideText(last))) +
       (verdict === "none"
         ? ""
         : '<div class="sdc-hint">Calculated: needs ' +
@@ -41340,9 +42952,96 @@
     );
   }
 
+  /** How the approach to l went, null where it wasn't judged. */
+  function approachOfLanding(/** @type {Landing} */ l) {
+    const spot = spotOf(l.notes);
+    return spot && spot.flown;
+  }
+
+  /**
+   * The stars of the landing l and its approach together, see overall, null
+   * where the landing has none.
+   * @param {Landing} l
+   */
+  function ratingOf(l) {
+    const how = judged(l);
+    const flown = approachOfLanding(l);
+    return how && overall(flown && flown.stars, how.stars);
+  }
+
+  /**
+   * How the one landing l of a flight and its approach went, as HTML: a line for
+   * each, its stars, what it was, and small what tells that, the approach's
+   * misses and the touchdown's figures, with its place where told. Without an
+   * approach judged its stars are those beside the title alone. "" for neither.
+   * @param {Landing} l
+   * @param {Room | null} room
+   * @param {boolean} told
+   */
+  function partsHtml(l, room, told) {
+    const flown = approachOfLanding(l);
+    const how = judged(l);
+    const spot = spotOf(l.notes);
+    const part = (
+      /** @type {string} */ name,
+      /** @type {Judged} */ { stars, text },
+      /** @type {string[]} */ more,
+    ) =>
+      '<div class="sdc-judged">' +
+      (flown
+        ? '<div class="sdc-label">' + name + "</div>" + starsHtml(stars, room)
+        : "") +
+      "<div>" +
+      (flown && !room ? ": " : "") +
+      escapeHtml(text) +
+      '<div class="sdc-label">' +
+      listHtml(more) +
+      "</div></div></div>";
+    const figures =
+      l.fpm === null
+        ? []
+        : [touchdownText(l.fpm) + " ft/min"].concat(
+            spot && told ? [spotHtml(spot)].concat(besideText(spot) || []) : [],
+            touchdownNotes(l),
+          );
+    return (
+      (flown ? part("Approach", flown, flown.more.map(escapeHtml)) : "") +
+      (how ? part("Landing", how, figures) : "")
+    );
+  }
+
+  /**
+   * How the landing l and its approach went, for the table of several, as HTML,
+   * a line for each, its stars first, the landing's with its place: "" where
+   * nothing is known.
+   * @param {Landing} l
+   * @param {Room | null} room
+   */
+  function judgedHtml(l, room) {
+    const flown = approachOfLanding(l);
+    const how = judged(l, true);
+    const spot = spotOf(l.notes);
+    const line = (
+      /** @type {string} */ name,
+      /** @type {Judged | null} */ it,
+      /** @type {string[]} */ more,
+    ) =>
+      '<div class="sdc-stage">' +
+      (flown ? "<div>" + name + "</div>" : "") +
+      (it ? starsHtml(it.stars, room) : "") +
+      listHtml(
+        (it ? [(room ? "" : ": ") + escapeHtml(it.text)] : []).concat(more),
+      ) +
+      "</div>";
+    return (
+      (flown ? line("Approach", flown, []) : "") +
+      (how || spot ? line("Landing", how, spot ? [spotHtml(spot)] : []) : "")
+    );
+  }
+
   /** A rate of descent as the page shows it, to 10 ft/min. */
   function touchdownText(fpm) {
-    return thousands(Math.round(fpm / 10) * 10);
+    return thousands(toTen(fpm));
   }
 
   /**
@@ -41369,9 +43068,8 @@
   /**
    * The flight f by a route, flown beside planned, as HTML, a row for each
    * value known: their difference is that of the two as shown, so that each
-   * row adds up. t are its block times. Below, what to type into SkyDemon's
-   * cruise profile, where the cruise measured is off that by more than
-   * PROFILE_TAS_OFF or PROFILE_BURN_OFF.
+   * row adds up. t are its block times. Below, what the cruise measured is to
+   * SkyDemon's cruise profile, see profileHint.
    * @param {BlockTimes} t
    * @param {Flown} f
    */
@@ -41443,6 +43141,10 @@
         splitHtml(f.parts, by),
       );
     }
+    if (t.offBlocks !== null && t.onBlocks !== null) {
+      const span = spanText(t.offBlocks, t.onBlocks);
+      row("Block time", "", [span, "\u2013", ""], "");
+    }
     if (f.fuelGal !== null) {
       const plan =
         planned.fuel === null ? null : shownAmount(planned.fuel, route);
@@ -41489,33 +43191,119 @@
             ),
         off,
       );
-      /** @type {(a: number, b: number | null, share: number) => boolean} */
-      const differs = (a, b, share) =>
-        b !== null && Math.abs(a - b) > share * b;
-      if (
-        perf &&
-        !off &&
-        !flowText(f) &&
-        (differs(kt, planKt, PROFILE_TAS_OFF) ||
-          differs(burn, planBurn, PROFILE_BURN_OFF))
-      ) {
-        hint =
-          '<div class="sdc-hint">To plan with it, type ' +
+      hint = off || flowText(f) ? "" : profileHint(level, f);
+    }
+    return html + "</table>" + hint;
+  }
+
+  /**
+   * What the profile p of route has at the level flown, flown beside planned:
+   * kt the airspeed measured, true or indicated as p has them, burn what it
+   * burnt, in the unit shown, and ktOff and burnOff how far off p's they are,
+   * as a share of those, each null where p has none.
+   * @param {ServerCruiseProfile} p
+   * @param {CruiseLevel} level
+   * @param {Flown} f
+   */
+  function besideProfile(p, level, f) {
+    const route = f.route || NO_ROUTE;
+    const plan = cruiseAt(p, level.altFt);
+    const kt = p.trueAirspeed ? level.kt : level.kias;
+    const burn = fuelIn(level.gph, shownUnit(route), f.lbsPerGallon);
+    /** @type {(is: number, by: number) => number | null} */
+    const off = (is, by) => (by > 0 ? Math.abs(is - by) / by : null);
+    return {
+      name: p.cruise,
+      speed: p.trueAirspeed ? "kt TAS" : "KIAS",
+      kt,
+      burn,
+      ktOff: plan && off(kt, plan.kt),
+      burnOff: plan && off(burn, shownAmount(plan.burn, route)),
+    };
+  }
+
+  /**
+   * Of others, the aircraft's other cruise profiles beside the flight, see
+   * besideProfile, the one flown rather than the one planned with, where that
+   * one's burn is off: whose burn is within PROFILE_FIT and no more than half as
+   * far off, and whose airspeed is no farther off than that one's, as it is
+   * where only the sim's burn differs. Of twins, see PROFILE_TWIN, the one
+   * nearest in airspeed. null for none.
+   * @param {ReturnType<typeof besideProfile>} planned
+   * @param {ReturnType<typeof besideProfile>[]} others
+   */
+  function profileFlown(planned, others) {
+    if (planned.burnOff === null || planned.burnOff <= PROFILE_BURN_OFF) {
+      return null;
+    }
+    const most = Math.min(PROFILE_FIT, planned.burnOff / 2);
+    const far = (/** @type {number | null} */ off) =>
+      off === null ? Infinity : off;
+    const fit = others.filter(
+      (o) => far(o.burnOff) <= most && far(o.ktOff) <= far(planned.ktOff),
+    );
+    const least = Math.min(...fit.map((o) => far(o.burnOff)));
+    return fit
+      .filter((o) => far(o.burnOff) <= least + PROFILE_TWIN)
+      .reduce(
+        (best, o) => (best && far(best.ktOff) <= far(o.ktOff) ? best : o),
+        /** @type {ReturnType<typeof besideProfile> | null} */ (null),
+      );
+  }
+
+  /**
+   * What the cruise measured at level is to SkyDemon's cruise profiles, as
+   * HTML: which one was flown, where another than planned with, see
+   * profileFlown, and what to type into that one, where the cruise is off it by
+   * more than PROFILE_TAS_OFF or PROFILE_BURN_OFF. "" for neither.
+   * @param {CruiseLevel} level
+   * @param {Flown} f
+   */
+  function profileHint(level, f) {
+    const route = f.route || NO_ROUTE;
+    const perf = route.performance;
+    if (!perf) {
+      return "";
+    }
+    const planned = besideProfile(perf, level, f);
+    const flown = profileFlown(
+      planned,
+      (perf.others || []).map((p) => besideProfile(p, level, f)),
+    );
+    const { name, speed, kt, burn, ktOff, burnOff } = flown || planned;
+    const text = [];
+    if (flown) {
+      text.push(
+        "You flew " +
+          (/^\d/.test(name) ? "at about " : "about as with ") +
+          name +
+          ", planned with " +
+          (perf.cruise || "another cruise profile"),
+      );
+    }
+    if ((ktOff || 0) > PROFILE_TAS_OFF || (burnOff || 0) > PROFILE_BURN_OFF) {
+      text.push(
+        "To plan with it, type " +
           Math.round(kt) +
           " " +
           speed +
           " and " +
           tenthText(burn) +
           " " +
-          fuelUnitText(unit) +
+          fuelUnitText(shownUnit(route)) +
           "/h at " +
-          alt +
-          " into SkyDemon's cruise profile" +
-          (perf.cruise ? " " + escapeHtml(perf.cruise) : "") +
-          "</div>";
-      }
+          thousands(level.altFt) +
+          " ft into SkyDemon's cruise profile" +
+          (name ? " " + name : ""),
+      );
+    } else if (flown) {
+      text.push("Plan with the one flown: its figures fit, nothing to type");
     }
-    return html + "</table>" + hint;
+    return text.length > 0
+      ? '<div class="sdc-hint">' +
+          escapeHtml(text.join(". ").replace(/ %/g, "\u00a0%")) +
+          "</div>"
+      : "";
   }
 
   /** sec in whole minutes, as duration shows it. */
@@ -41647,11 +43435,12 @@
   /**
    * The landings of a flight, the last at landing, as HTML, the latest
    * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0. Below
-   * each, where it touched down, where that is known.
+   * each, how it went and where it touched down, as far as that is known.
    * @param {number} landing
    * @param {Landing[]} landings
+   * @param {Room | null} room
    */
-  function landingsHtml(landing, landings) {
+  function landingsHtml(landing, landings, room) {
     const head = (/** @type {string} */ a, /** @type {string} */ b) =>
       "<td>" + a + below(b) + "</td>";
     const whole = (/** @type {number | null} */ v) => {
@@ -41673,7 +43462,7 @@
       landings
         .slice(-LANDINGS_SHOWN)
         .map((l) => {
-          const spot = spotOf(l.notes);
+          const below = judgedHtml(l, room);
           return (
             "<tr>" +
             [
@@ -41686,10 +43475,8 @@
               .map((text) => "<td>" + text + "</td>")
               .join("") +
             "</tr>" +
-            (spot
-              ? '<tr class="sdc-label"><td colspan="5">' +
-                spotHtml(spot) +
-                "</td></tr>"
+            (below
+              ? '<tr class="sdc-label"><td colspan="5">' + below + "</td></tr>"
               : "")
           );
         })

@@ -282,12 +282,15 @@ On the way to the alternate.
 
 <img src="images/efb/landed-936.png" width="420"
 alt="The page Flight after the landing: the ATIS, tower and ground of EDFE
-as buttons; Landed at EDFE, 15:34Z; a table of the flight time, fuel used,
+as buttons; Landed at EDFE with five stars, 15:34Z; the approach, five stars, by
+eye, steady 3.4 degrees to the threshold; the landing, five stars, soft, in the
+touchdown zone, 160 ft/min; a table of the flight and block time, fuel used,
 distance, cruise and fuel burn, flown, planned and their difference, 8
-minutes more for the headwind, a longer way and a slower airspeed; the
-block time and the touchdown, 160 ft/min; runway 26 to scale, the aircraft
-where it touched down, 280 m past the threshold, and what the landing was
-calculated to need, 580 of 1,400 m; the block times; Next: EDFE-EDKB,
+minutes more for the headwind and a longer way; the approach from the side, on
+its path all the way down; runway 26 to scale, the aircraft
+where it touched down, 280 m past the threshold and 2 m left of centre, and
+what the landing was calculated to need, 580 of 1,400 m; the block times;
+Next: EDFE-EDKB,
 route 2 of 2, with its distance, time and fuel, and to set the parking
 brake and stop the engine; its pilot log">
 
@@ -675,18 +678,94 @@ by the route from its start to its destination, it compares:
   SkyDemon's cruise profile there. A climb isn't measured: it changes too
   much with the weight, speed and air.
 
-Below are the block time, the **Touchdown** and the block times. The
-touchdown has how fast the aircraft came down, of a bounce the hardest touch,
-its airspeed, and the wind across and along its nose, both as it first touched
-down. Below it is the runway to scale, as
-[Takeoff and landing](#takeoff-and-landing) draws it, with the aircraft
-where it first touched down, e.g. `280 m past the threshold`: where the darker
-blue ends is where the figures had it touch down. They are those of your
-route's destination or alternate as you landed, told below it, e.g.
-`Calculated: needs 580 of 1,400 m`; elsewhere, or for an aircraft without
-figures, it is the runway alone. The bright part, on the ground, is as
-calculated too: how far you rolled isn't measured. The runway is left out
-where MSFS has none there.
+- **Block time**, which a route doesn't plan.
+
+Beside where you landed are the stars of the flight's end, the approach and
+the landing together, and below them each of the two with its own stars and a
+line that says why it has fewer than five:
+
+```text
+Landed at EDFE  ★★★½☆
+Approach  ★★★★☆  ILS 26, a bit high at first
+                 localizer within 1 dot · glideslope up to 1.3 dots high
+Landing   ★★★☆☆  Firm, bounced once
+                 270 ft/min · 62 KIAS · 2 kt crosswind · 14 kt headwind
+```
+
+The stars at the top are the mean of both, in half stars, but one star more
+than the worse of them at most. Your time, fuel and distance don't count, as
+wind and a change of plan move them. The stars say how near you were to the
+usual way down, no more: they are no judgement of safety.
+
+| Landing                                             | Stars it costs |
+| --------------------------------------------------- | -------------- |
+| `Very soft`, up to 100 ft/min, `Soft`, up to 200    | none           |
+| `Firm`                                              | 1              |
+| `Hard`, over 300 ft/min                             | 2              |
+| `Too hard`, over 500 ft/min                         | 3              |
+| `bounced once`, or more often                       | 1 more         |
+| `past the touchdown zone`, `short of the threshold` | 1 more         |
+| `well left of centre`, `well right of centre`       | 1 more         |
+
+| Approach, most of the time                | Stars it costs           |
+| ----------------------------------------- | ------------------------ |
+| within ½ dot, by eye ¼°                   | none                     |
+| within 1 dot, by eye ½°                   | 1                        |
+| farther off, for over a tenth of the time | 2                        |
+| farther off, for over a third of it       | 3                        |
+| at full deflection for 5 seconds          | 2, below 1,000 ft 3 or 4 |
+
+A dot is half the needle's full deflection. The 4 is for one farther off for
+over a third of the time, too. One star is always left. How an approach is
+told, by the first that holds:
+
+- **ILS**: a NAV radio received the runway's localizer and glideslope.
+- **GPS approach**, e.g. an LPV: the GPS led to the runway. Without a
+  glidepath your own steady descent is the measure. The sim doesn't say which
+  kind it was, so the card doesn't either.
+- **By eye**: the one straight way down nearest to yours is the measure, so a
+  steady 4° is as good as 3°. It is 2.7° to 6° steep and ends between the
+  threshold and the marks to aim at, some 300 m on, where a PAPI leads, on a
+  short runway nearer. `to the threshold` says it ended there. MSFS doesn't
+  tell the page of a PAPI, so the card never names one.
+
+The worse of the two sides counts, the course down to 200 ft and the path to
+100 ft. An ILS or a GPS approach counts from where you were established, at
+the latest from 1,000 ft, below which it counts twice. By eye it is from where
+you were on your path, at most 3 NM out and at the latest from 500 ft, and low
+counts twice. So joining high from a circuit costs little, and a go-around
+nothing. A moment's wobble costs none. There are no stars for an approach
+where it can't be told: straight for less than the last 500 ft, in a
+helicopter or a glider, or where the page didn't see it whole, e.g. after a
+slew. The landing's stars then stand alone.
+
+The touchdown zone is the first third of the runway past its threshold, and at
+most 900 m of it. On a short runway it is 300 m, but no more than half of it,
+and always as far as the calculated figures have you in the air. Well off the
+centre is where you first touched down more than a quarter of the runway's
+width beside its centre line, and more than 5 m: 11 m on one 45 m wide. The
+limit is that wide as add-on scenery may draw a runway beside where MSFS's
+data has it. A crosswind of 12 kt or more is told, e.g. `Soft in 15 kt of
+crosswind`, but neither it nor your airspeed costs a star. A hop of less than
+about a second is no bounce: the wheels settle like that. Where the runway
+isn't known the place isn't judged, nor on water or for a helicopter, nor the
+centre line where MSFS has no width of the runway, and without a rate there
+are no stars. The rate is, of a bounce, that of the hardest touch, the
+airspeed and the wind across and along the nose as you first touched down.
+
+Below the table the approach is drawn from the side, down to the runway: your
+way in blue on the band of what counts as right, a dot either way, by eye ½°,
+and amber where you were farther off. An ILS or a GPS approach has the same
+from above below it, left of the course up. Then comes the runway to scale, as
+[Takeoff and landing](#takeoff-and-landing) draws it, with the aircraft where
+it first touched down, e.g. `280 m past the threshold · 2 m left of centre`,
+left as you land: where the darker blue ends is where the figures had it touch
+down. They are those of your route's destination or alternate as you landed,
+told below it, e.g. `Calculated: needs 580 of 1,400 m`; elsewhere, or for an
+aircraft without figures, it is the runway alone. The bright part, on the
+ground, is as calculated too: how far you rolled isn't measured. The runway is
+left out where MSFS has none there. Last are the block times.
+
 **Point by point** unfolds when you passed each point of the route, how
 far that was off the plan and why, and the fuel left there. A point you
 didn't come near shows `–`, and its part counts to the next one's. The
@@ -696,7 +775,11 @@ the avionics' flight plan had other points, e.g. an approach's.
 Where the cruise is off SkyDemon's, the card says what to type into the
 cruise profile of your SkyDemon aircraft: SkyDemonConnect never changes
 one. It is what the aircraft did that day, with its weight, power and
-temperature, so type it in if you fly that way again. Where the tanks and
+temperature, so type it in if you fly that way again. Where the burn fits
+another cruise profile of your aircraft much better than the one planned
+with, it names that one, e.g. `You flew at about 75 % (25/2500), planned with
+65 % (23/2300)`, and what to type is for it: nothing where its figures fit,
+so plan with it next time. Where the tanks and
 the engines' fuel flow disagree by more than a tenth, the card says so in
 amber: plan with the tanks', as they are what runs dry. SkyDemonConnect
 keeps the cruises measured of each aircraft for
@@ -708,9 +791,10 @@ the next one in flight. Without a route, landed elsewhere, or with touch
 and goes or short stops on the way, nothing is compared, nor by a route
 from an airport back to it without a point between: the card has the
 flight's figures and each altitude you cruised at, and of two landings or
-more a table with the touchdown, its place, speed and wind of each, the
-latest 8, above the runway of the last, where a dot marks each one before
-on it.
+more a table with the stars, touchdown, place, speed and wind of each, the
+latest 8, and how far off the centre where that cost a star, above the
+approach and the runway of the last, where a dot marks each one
+before on it. The stars beside the title are the last one's.
 With MSFS's unlimited fuel there is neither fuel used nor a cruise.
 
 **Next** is a card below, once you landed where the next route starts, at

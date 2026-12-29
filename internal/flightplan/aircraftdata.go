@@ -77,6 +77,32 @@ func performance(d *doc, rdoc *routeDoc) *Performance {
 	if i >= 0 {
 		c := a.Cruise[i].profile()
 		out.TrueAirspeed, out.Entries = c.TrueAirspeed, c.Entries
+		out.Others = a.others(i)
+	}
+
+	return out
+}
+
+// maxOthers is how many of an aircraft's other cruise profiles the plugins
+// get at most: more than any has, as each answer carries them.
+const maxOthers = 12
+
+// others are a's cruise profiles but the one planned with, planned, as far as
+// a flight can be told to be flown at them: with a burn and a name, not that
+// of the one planned.
+func (a *aircraftDoc) others(planned int) []route.CruiseProfile {
+	var out []route.CruiseProfile
+
+	for i := range a.Cruise {
+		c := a.Cruise[i].profile()
+		if c.Name == a.Cruise[planned].Name || c.Name == "" || len(out) == maxOthers ||
+			!slices.ContainsFunc(c.Entries, func(e route.CruiseEntry) bool { return e.Burn > 0 }) {
+			continue
+		}
+
+		out = append(out, route.CruiseProfile{
+			Cruise: c.Name, TrueAirspeed: c.TrueAirspeed, Entries: c.Entries,
+		})
 	}
 
 	return out
@@ -98,6 +124,7 @@ func (a *aircraftDoc) flown() route.Performance {
 		DescentBurn:      number(a.Descent.FuelBurn),
 		CeilingFt:        ceiling(a.ServiceCeiling),
 		TaxiFuel:         number(a.TaxiFuel),
+		Others:           nil,
 	}
 }
 

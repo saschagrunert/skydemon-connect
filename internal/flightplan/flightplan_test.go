@@ -824,6 +824,62 @@ func TestParsePerformance(t *testing.T) {
 	}
 }
 
+// The aircraft's other cruise profiles come with the one planned with, in the
+// aircraft's order, but for those without a name or a burn.
+func TestParsePerformanceOthers(t *testing.T) {
+	t.Parallel()
+
+	const (
+		nameless = `<CruiseProfile Name="" Airspeed="90" FuelBurn="15" />`
+		burnless = `<CruiseProfile Name="Glide" Airspeed="60" />`
+		truly    = `<CruiseProfile Name="75 %" AirspeedType="True" Airspeed="130" FuelBurn="40">` +
+			`<Entry Level="4000" Airspeed="134" FuelBurn="41" />` +
+			`<Entry Level="2000" Airspeed="131" FuelBurn="40" /></CruiseProfile>`
+	)
+
+	slow := route.CruiseProfile{
+		Cruise: "Eco", Entries: []route.CruiseEntry{{LevelFt: 0, Kt: 100, Burn: 20}},
+	}
+	quick := route.CruiseProfile{
+		Cruise: "Fast", Entries: []route.CruiseEntry{{LevelFt: 0, Kt: 120, Burn: 30}},
+	}
+	trueOne := route.CruiseProfile{
+		Cruise: "75 %", TrueAirspeed: true, Entries: []route.CruiseEntry{
+			{LevelFt: 2000, Kt: 131, Burn: 40}, {LevelFt: 4000, Kt: 134, Burn: 41},
+		},
+	}
+	all := eco + fast + nameless + burnless + truly
+
+	for _, tc := range []struct {
+		profile, profiles string
+		want              []route.CruiseProfile
+	}{
+		{"Fast", all, []route.CruiseProfile{slow, trueOne}},
+		{"75 %", all, []route.CruiseProfile{slow, quick}},
+		// The first is flown for one gone.
+		{"Gone", all, []route.CruiseProfile{quick, trueOne}},
+		{"Eco", eco, nil},
+		// Nor one of the same name.
+		{"Eco", eco + eco + fast, []route.CruiseProfile{quick}},
+		{"Eco", "", nil},
+		{"Eco", eco + strings.Repeat(fast, 20), slices.Repeat([]route.CruiseProfile{quick}, 12)},
+	} {
+		r, err := parsePlan(strings.NewReader(`<DivelementsFlightPlanner>` +
+			`<Aircraft Name="X"><CruiseProfiles>` + tc.profiles +
+			`</CruiseProfiles></Aircraft>` +
+			`<PrimaryRoute Start="N450000.00 E0110000.00" CruiseProfile="` + tc.profile + `">` +
+			`<RhumbLineRoute To="N451000.00 E0110000.00" /></PrimaryRoute>` +
+			`</DivelementsFlightPlanner>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := r.Performance.Others; !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%q: %+v, want %+v", tc.profile, got, tc.want)
+		}
+	}
+}
+
 // The cruise profile's entries come by level, whatever their order in the
 // file.
 func TestParsePerformanceByLevel(t *testing.T) {
