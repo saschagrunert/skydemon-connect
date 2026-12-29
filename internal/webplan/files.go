@@ -38,6 +38,8 @@ func (p *Planner) openData(name string, data []byte) (Opened, error) {
 
 	if f.SimBrief != nil {
 		p.known.addPlan(f.SimBrief)
+
+		f.Powers = p.mine.Powers
 	}
 
 	p.files = append(p.files, f)
@@ -129,8 +131,15 @@ func readFile(name string, data []byte) (*opened, error) {
 			Flights: nil, Aircraft: nil, Routes: 0, Skipped: nil, Generated: nil,
 			SimulatorOnly: kind == FileSimBrief || kind == FileRoute && ofSimBrief(name),
 		},
-		Data: data, Parsed: nil, ParsedWith: "", Routes: nil, Craft: nil, SimBrief: nil, Mixed: nil,
-		Names: nil,
+		Data:       data,
+		Parsed:     nil,
+		ParsedWith: "",
+		Routes:     nil,
+		Craft:      nil,
+		SimBrief:   nil,
+		Powers:     nil,
+		Mixed:      nil,
+		Names:      nil,
 	}
 
 	err = f.read()

@@ -68,15 +68,16 @@ func exampleCraft(t *testing.T, name string, with ...string) *craft {
 }
 
 // The route of a SimBrief plan is the one SkyDemon would open, with all of
-// the pilot's aircraft in it, its cruise profile nearest to SimBrief's
-// airspeed, SimBrief's fuel and payload, and what was done told.
+// the pilot's aircraft in it, of its cruise profiles about as fast as
+// SimBrief's cruise the one of the nearest burn, SimBrief's fuel and payload,
+// and what was done told.
 func TestSimBriefRoute(t *testing.T) {
 	t.Parallel()
 
 	da40 := exampleCraft(t, exampleDA40)
 
 	made, err := simbriefRoute(examplePlan(t),
-		[]*craft{exampleCraft(t, exampleC172), da40})
+		[]*craft{exampleCraft(t, exampleC172), da40}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestSimBriefRoute(t *testing.T) {
 	r := made.Route
 	if made.Craft != da40 || r.Profile == nil || r.AircraftReferred ||
 		!bytes.Contains(made.Data, da40.XML) || len(r.Points) != 3 || r.LevelFt != 4500 ||
-		r.CruiseProfile != "75 %" || len(r.Alternates) != 1 || !r.VFR ||
+		r.CruiseProfile != "65 %" || len(r.Alternates) != 1 || !r.VFR ||
 		!r.Departure.Equal(exampleNow().Add(time.Hour)) {
 		t.Errorf("%+v of\n%s", r, made.Data)
 	}
@@ -106,7 +107,7 @@ func TestSimBriefRoute(t *testing.T) {
 		{NoteAircraft, "Your Diamond DA40D (D-EXXX), by SimBrief's registration.", false},
 		{
 			NoteCruise,
-			"Cruise profile: 75 %, 123 kt at 4,500 ft, closest to SimBrief's 120 kt.",
+			"Cruise profile: 65 %, 115 kt at 4,500 ft, closest to SimBrief's 120 kt and 17.9 L/h.",
 			false,
 		},
 		{
@@ -128,7 +129,7 @@ func TestSimBriefRouteCompared(t *testing.T) {
 	plan := examplePlan(t)
 	plan.MaxTakeoffKg = 1400
 
-	made, err := simbriefRoute(plan, []*craft{exampleCraft(t, exampleDA40)})
+	made, err := simbriefRoute(plan, []*craft{exampleCraft(t, exampleDA40)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +169,7 @@ func TestSimBriefRouteWithout(t *testing.T) {
 				"Open its file to see time and fuel.",
 		},
 	} {
-		made, err := simbriefRoute(examplePlan(t), tc.crafts)
+		made, err := simbriefRoute(examplePlan(t), tc.crafts, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,9 +323,23 @@ func TestSimBriefNotes(t *testing.T) {
 				"Diamond DA40D in SkyDemon is 123 kt: check the aircraft.", true},
 		},
 		"no airspeed": {
-			func(p *simbrief.Plan) { p.CruiseKt = 0 }, cruiseNotes,
+			func(p *simbrief.Plan) { p.CruiseKt = 0 },
+			func(p *simbrief.Plan, plane *flightplan.Aircraft) []told {
+				return cruiseNotes(p, plane, nil)
+			},
 			Note{NoteCruise, "SimBrief's plan gives no cruise airspeed, so your aircraft's " +
 				"first cruise profile is taken.", true},
+		},
+		"burn": {
+			func(p *simbrief.Plan) { p.BurnKg = 16 },
+			func(p *simbrief.Plan, plane *flightplan.Aircraft) []told {
+				inGallons := *plane
+				inGallons.FuelShown = flightplan.FuelShownUSGallons
+
+				return cruiseNotes(p, &inGallons, nil)
+			},
+			Note{NoteCruise, "Cruise profile: 75 %, 123 kt at 4,500 ft, closest to SimBrief's " +
+				"120 kt and 5 gal/h.", false},
 		},
 		"no loads": {
 			func(p *simbrief.Plan) {

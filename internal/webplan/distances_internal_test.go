@@ -374,6 +374,11 @@ func TestMine(t *testing.T) {
 		{"fuel":"jet","price":1,"per":"kg"},
 		{"fuel":"diesel","price":0,"per":"L"},
 		null
+	],"powers":[
+		{"name":"A","registration":"","power":"75 %"},
+		{"name":"","registration":"","power":"75 %"},
+		{"name":"B","registration":"","power":""},
+		{"name":"C","registration":"","power":75}
 	]}`)
 
 	kept := make([]string, 0, len(p.mine.Distances))
@@ -393,8 +398,12 @@ func TestMine(t *testing.T) {
 		kept = append(kept, fmt.Sprint(one.Fuel, one.Price, one.Per))
 	}
 
+	for _, one := range p.mine.Powers {
+		kept = append(kept, one.Name+one.Power)
+	}
+
 	if got := strings.Join(kept, " "); got !=
-		"A G A:08 B:26L C: A180.5 D-EXXA1e+06 avgas2.9L 11USG" {
+		"A G A:08 B:26L C: A180.5 D-EXXA1e+06 avgas2.9L 11USG A75 %" {
 		t.Error(got)
 	}
 
@@ -406,7 +415,8 @@ func TestMine(t *testing.T) {
 
 	// Without an entry it is as none, not null.
 	b, err := json.Marshal(Mine{})
-	if err != nil || string(b) != `{"distances":[],"runways":[],"rates":[],"prices":[]}` {
+	if err != nil ||
+		string(b) != `{"distances":[],"runways":[],"rates":[],"prices":[],"powers":[]}` {
 		t.Errorf("%s, %v", b, err)
 	}
 }

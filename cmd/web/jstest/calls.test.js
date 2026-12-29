@@ -831,7 +831,7 @@ test("aircraft are kept, brought back, forgotten and compared", () => {
       assert.ok(page.balance.missing.length > 0 || page.balance.empty);
       assert.ok(page.simbrief?.file === file || file === "");
       assert.equal(page.beside, page.simbrief ? "simbrief" : "");
-      const order = ["different", "same", "unknown"];
+      const order = ["different", "same", "about", "unknown"];
       const states = page.rows.map((row) => order.indexOf(row.state));
       assert.deepEqual(
         states,
@@ -1171,6 +1171,7 @@ test("the pilot's own distances and runways", () => {
     ],
     rates: [],
     prices: [],
+    powers: [],
   };
   desk.ask("mine", mine);
   const plan = planOf(desk, flight, {});
@@ -1193,7 +1194,9 @@ test("the pilot's own distances and runways", () => {
   assert.equal(picked.sums.why, "picked");
   assert.match(picked.sums.ends[0].about, /wet/);
 
-  desk.ask("mine", { distances: [], runways: [], rates: [], prices: [] });
+  desk.ask("mine", {
+    ...{ distances: [], runways: [], rates: [], prices: [], powers: [] },
+  });
   assert.deepEqual(planOf(desk, flight, {}), book);
 });
 
@@ -1227,6 +1230,7 @@ test("what a flight costs, by SkyDemon's rate and by the pilot's own", () => {
     runways: [],
     rates: [{ name, registration, hourly: 120, withFuel: false }],
     prices: [],
+    powers: [],
   };
   desk.ask("mine", mine);
   assert.deepEqual([costs().flown.cost, costs().trip], [null, null]);

@@ -30,9 +30,12 @@ type simbriefMade struct {
 // simbriefRoute is plan as the route SkyDemon gets, with the one of crafts
 // that is its aircraft: as the app's import makes it, but with the whole
 // aircraft in it instead of its name, so that it opens on a tablet that
-// doesn't have it. The page has no routes of the pilot's to
-// take the cruise profile of: it is the closest to SimBrief's airspeed.
-func simbriefRoute(plan *simbrief.Plan, crafts []*craft) (*simbriefMade, error) {
+// doesn't have it. The page has no routes of the pilot's to take the cruise
+// profile of: it is the one of powers, those picked by hand last, else the
+// closest to SimBrief's cruise.
+func simbriefRoute(
+	plan *simbrief.Plan, crafts []*craft, powers []MyPower,
+) (*simbriefMade, error) {
 	// PickCruise notes the cruise in it.
 	p := *plan
 	taken, notes := matchedCraft(&p, crafts)
@@ -42,7 +45,7 @@ func simbriefRoute(plan *simbrief.Plan, crafts []*craft) (*simbriefMade, error) 
 	if taken != nil {
 		plane = taken.Plane
 		notes = append(notes, comparedNotes(&p, plane)...)
-		notes = append(notes, cruiseNotes(&p, plane)...)
+		notes = append(notes, cruiseNotes(&p, plane, powers)...)
 		notes = append(notes, loadNotes(&p, plane)...)
 	}
 
@@ -166,9 +169,11 @@ func comparedNotes(p *simbrief.Plan, plane *flightplan.Aircraft) []told {
 	return noted(QuestionAircraft, code, text, true)
 }
 
-// cruiseNotes pick the cruise profile of plane for p, and tell which.
-func cruiseNotes(p *simbrief.Plan, plane *flightplan.Aircraft) []told {
-	text := simbrief.PickCruise(p, plane, simbrief.RouteCruise{})
+// cruiseNotes pick the cruise profile of plane for p, see pickCruise, and tell
+// which: with a code of its own where the pilot's own pick led to it, as the
+// page has SimBrief's airspeed and burn to look for a reason in.
+func cruiseNotes(p *simbrief.Plan, plane *flightplan.Aircraft, powers []MyPower) []told {
+	text, byPilot := pickCruise(p, plane, powers)
 	if text != "" && p.Cruise.Profile == "" {
 		return noted(
 			QuestionPower,
@@ -179,7 +184,12 @@ func cruiseNotes(p *simbrief.Plan, plane *flightplan.Aircraft) []told {
 		)
 	}
 
-	return noted(QuestionPower, NoteCruise, text, false)
+	code := NoteCruise
+	if byPilot {
+		code = NotePower
+	}
+
+	return noted(QuestionPower, code, inPageUnits(text), false)
 }
 
 // loadNotes tell what of p's fuel and payload plane takes. More than the
@@ -189,11 +199,12 @@ func loadNotes(p *simbrief.Plan, plane *flightplan.Aircraft) []told {
 	whole := strings.HasPrefix(text, " Fuel and payload from SimBrief:") &&
 		!strings.Contains(text, ". ")
 
-	// The app's words, with the page's unit, see unitWord.
-	text = strings.ReplaceAll(text, " US gal", " gal")
-
-	return noted(QuestionAircraft, NoteFuel, text, !whole)
+	return noted(QuestionAircraft, NoteFuel, inPageUnits(text), !whole)
 }
+
+// inPageUnits is a text of the app's with the page's word for its unit of
+// fuel, see unitWord.
+func inPageUnits(text string) string { return strings.ReplaceAll(text, " US gal", " gal") }
 
 // planNotes are what to tell of p whatever its aircraft, but for its age,
 // see ageNote.

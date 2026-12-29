@@ -183,10 +183,10 @@ func TestAircraftPage(t *testing.T) {
 			"different | empty-weight | 825 kg | 905 kg | 80 | likely with the pilot\n" +
 				"different | maximum-weight | 1150 kg | 1200 kg | 50 | \n" +
 				"different | taxi-fuel | 8 L, 2.1 USG | 6 L, 1.6 USG | -2 | \n" +
-				"different | cruise@4500 | 123 kt, true, at 75 % | 120 kt, true | -3 | " +
-				"SimBrief's DA40 is slower\n" +
-				"different | burn@4500 | 19.7 L/h, 5.2 USG/h | 17.9 L/h, 4.7 USG/h | -1.8 | " +
-				"SimBrief's DA40 burns less\n" +
+				"different | cruise@4500 | 115 kt, true, at 65 % | 120 kt, true | 5 | " +
+				"SimBrief's DA40 is faster\n" +
+				"different | burn@4500 | 16.7 L/h, 4.4 USG/h | 17.9 L/h, 4.7 USG/h | 1.2 | " +
+				"SimBrief's DA40 burns more\n" +
 				"different | equipment | DGLOVY/S | SDFGY/S |  | only SimBrief has F\n" +
 				"same | type | DA40 | DA40 |  | \n" +
 				"same | registration | D-EXXX | DEXXX |  | without the dash\n" +
@@ -202,14 +202,13 @@ func TestAircraftPage(t *testing.T) {
 			"different | maximum-weight | 1150 kg | 1225 kg | 75 | SimBrief's own DA40\n" +
 				"different | usable-fuel | 148 L, 39.1 USG | 162 L, 42.8 USG | 14 | " +
 				"SimBrief's own DA40\n" +
-				"different | burn@4500 | 19.7 L/h, 5.2 USG/h | 20 L/h, 5.3 USG/h | 0.3 | " +
-				"SimBrief's DA40 burns more\n" +
 				"different | equipment | DGLOVY/S | SDGRY/S |  | only SimBrief has R\n" +
 				"same | type | DA40 | DA40 |  | \n" +
 				"same | registration | D-EXXX | DEXXX |  | without the dash\n" +
 				"same | empty-weight | 825 kg | 826 kg | 1 | \n" +
 				"same | taxi-fuel | 8 L, 2.1 USG | 8.1 L, 2.1 USG | 0.1 | \n" +
-				"same | cruise@4500 | 123 kt, true, at 75 % | 122 kt, true | -1 | \n",
+				"same | cruise@4500 | 123 kt, true, at 75 % | 122 kt, true | -1 | \n" +
+				"about | burn@4500 | 19.7 L/h, 5.2 USG/h | 20 L/h, 5.3 USG/h | 0.3 | \n",
 		},
 		{
 			"a plan that tells little",

@@ -98,6 +98,20 @@ test("choices are asked for anew once other files are open", () => {
   assert.equal(go.asked.length, 4);
 });
 
+test("a power kept leaves the choices as they are, a rate doesn't", () => {
+  const go = goPart(() => ({ choices: [] }));
+  const planner = new Planner(go);
+  const mine = { rates: [], powers: [] };
+  const asks = (own) => {
+    planner.ask("mine", own);
+    planner.choices(flight("f"), "power", {});
+    return go.asked.filter(([name]) => name === "choices").length;
+  };
+  assert.equal(asks(mine), 1);
+  assert.equal(asks({ ...mine, powers: [{ power: "75 %" }] }), 1);
+  assert.equal(asks({ ...mine, rates: [{ hourly: 9 }] }), 2);
+});
+
 /** What pickFor needs of the page. */
 function pageOf(flights, trips = []) {
   const states = {};

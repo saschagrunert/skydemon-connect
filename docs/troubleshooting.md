@@ -1251,7 +1251,8 @@ The EFB app shows most of them too.
   then what it took, e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC.`,
   `SimBrief plans 176 NM with the SID and STAR, the route has 151 NM.`,
   `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
-  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`,
+  `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`
+  or `… closest to SimBrief's 120 kt and 5 US gal/h.`,
   `Fuel and payload from SimBrief: 108 kg (150 L), 2 passengers of 80 kg, the pilot among them, 30 kg of baggage.`,
   `SimBrief's alternate EDDL is set as the route's alternate.` or
   `The alternate EDDL is left out: no valid position.`,

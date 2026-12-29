@@ -164,7 +164,7 @@ function whatStays({ state: { keeps } }) {
   const all = /** @type {[string, boolean][]} */ ([
     ["your last flights", keepsFlights() || (lastCount() ?? 0) > 0],
     ["your aircraft", keeps],
-    ["your distances, runways and rates", keepsMine()],
+    ["your distances, runways, rates and powers", keepsMine()],
     ["the names of waypoints", keepsNames()],
     ["what is open in this tab", true],
   ]);
@@ -173,7 +173,7 @@ function whatStays({ state: { keeps } }) {
   );
   return go
     ? `This browser keeps ${stay}, but ${go} only until you close or reload this page.`
-    : "Your last flights, your aircraft, your distances, runways and rates, the names of waypoints, and what is open in this tab, stay in this browser.";
+    : "Your last flights, your aircraft, your distances, runways, rates and powers, the names of waypoints, and what is open in this tab, stay in this browser.";
 }
 
 /** @param {App} app */
@@ -181,7 +181,7 @@ const askToForgetAll = (app) =>
   app.sheet("Forget everything", () =>
     question({
       title: "Forget everything?",
-      lead: "Your last flights, the aircraft, your own distances, runways, rates and prices, the names of waypoints, your SimBrief user name, the switch of the forecast and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      lead: "Your last flights, the aircraft, your own distances, runways, rates and prices, the power you picked last for each aircraft, the names of waypoints, your SimBrief user name, the switch of the forecast and what is open go from this browser. Your files in SkyDemon stay as they are.",
       yes: "Forget everything",
       nay: "Keep it all",
       act: () => void forgetAll(app),

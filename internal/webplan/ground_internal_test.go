@@ -387,13 +387,13 @@ func TestGroundTimes(t *testing.T) {
 	exampleOpen(t, p, exampleDA40)
 	openAnswer(t, p).SimBrief.AlternateTime = 90 * time.Minute
 
-	if got := minutes(p, calm); got != "0 39 129" {
+	if got := minutes(p, calm); got != "0 41 131" {
 		t.Errorf("SimBrief's: %s", got)
 	}
 
 	p.flights[0].Routes[0].File.SimBrief.AlternateTime = 0
 
-	if got := minutes(p, calm); got != "0 39 ?" {
+	if got := minutes(p, calm); got != "0 41 ?" {
 		t.Errorf("SimBrief's, not known: %s", got)
 	}
 }

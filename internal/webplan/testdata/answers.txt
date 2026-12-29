@@ -139,7 +139,7 @@ list.flights[2].id "ts#8.1"
 list.flights[2].known true
 list.flights[2].offersBack true
 list.flights[2].otherPower false
-list.flights[2].planned {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
+list.flights[2].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"s#8.1"}
 list.flights[2].questions ["altitude","power","aircraft"]
 list.flights[2].routes[0].aircraft {"from":"file","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[2].routes[0].alternate {"coded":true,"id":"EDFM","name":"","near":""}
@@ -848,15 +848,15 @@ plan.balance.envelope.corners[3] [2550,1150]
 plan.balance.envelope.corners[4] [2550,780]
 plan.balance.envelope.lateral false
 plan.balance.envelope.maxKg 1150
-plan.balance.landing {"kg":1041,"mm":2441}
+plan.balance.landing {"kg":1042,"mm":2441}
 plan.balance.missing []
 plan.balance.noFuel {"kg":995,"mm":2432}
 plan.balance.outside []
-plan.balance.path [9,[2443.2,1052.9],[2441.1,1041.3]]
-plan.balance.rest [9,[2441.1,1041.3],[2432.2,994.6]]
+plan.balance.path [9,[2443.2,1052.9],[2441.2,1041.9]]
+plan.balance.rest [9,[2441.2,1041.9],[2432.2,994.6]]
 plan.balance.room[0] {"by":17,"limit":"forward","min":0}
 plan.balance.room[1] {"by":97,"limit":"heavy","min":0}
-plan.balance.room[2] {"by":261,"limit":"light","min":39}
+plan.balance.room[2] {"by":262,"limit":"light","min":41}
 plan.balance.room[3] {"by":107,"limit":"aft","min":0}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1053,"mm":2443}
@@ -937,7 +937,7 @@ plan.fields[1].sums.ends[0].own false
 plan.fields[1].sums.ends[0].reason ""
 plan.fields[1].sums.ends[0].rollM 290
 plan.fields[1].sums.ends[0].slope "0.3 % down"
-plan.fields[1].sums.ends[0].steps[0] {"m":712,"text":"Handbook, flaps LDG: 1,041 kg, 30 °C, 391 ft pressure altitude","total":true}
+plan.fields[1].sums.ends[0].steps[0] {"m":713,"text":"Handbook, flaps LDG: 1,042 kg, 30 °C, 391 ft pressure altitude","total":true}
 plan.fields[1].sums.ends[0].steps[1] {"m":10,"text":"Slope 0.3 % down","total":false}
 plan.fields[1].sums.ends[0].steps[2] {"m":7,"text":"Added: a reading of the chart may be off","total":false}
 plan.fields[1].sums.ends[0].steps[3] {"m":730,"text":"From 50 ft, 290 m of it on the ground","total":true}
@@ -976,27 +976,27 @@ plan.fields[2].tempC null
 plan.fields[2].worse null
 plan.flight "ts#8.1"
 plan.flown.balance "inside"
-plan.flown.burns {"climb":29.1,"cruise":19.7,"descent":13.6}
+plan.flown.burns {"climb":29.1,"cruise":16.7,"descent":13.6}
 plan.flown.climbEnd {"min":9}
-plan.flown.cost 156
-plan.flown.descent {"min":35,"toGo":9}
+plan.flown.cost 164
+plan.flown.descent {"min":37,"toGo":9}
 plan.flown.dist 73.8
 plan.flown.elev [197,384]
 plan.flown.ground [null,null]
 plan.flown.id "planned"
-plan.flown.kt 123
-plan.flown.left 49.6
-plan.flown.leftMin 151
+plan.flown.kt 115
+plan.flown.left 50.3
+plan.flown.leftMin 181
 plan.flown.levelUnits ["ft","ft"]
 plan.flown.levels [4500,4500]
 plan.flown.limit null
 plan.flown.maxKg 1150
-plan.flown.minutes 39
+plan.flown.minutes 41
 plan.flown.name "4,500 ft"
 plan.flown.needed null
 plan.flown.note []
 plan.flown.outside []
-plan.flown.path [36,[0,197,0,0,"climb"],[73.8074,1384,39.3429,13.8319,"descent"]]
+plan.flown.path [36,[0,197,0,0,"climb"],[73.8074,1384,41.2854,13.0642,"descent"]]
 plan.flown.plain false
 plan.flown.plan true
 plan.flown.planned true
@@ -1008,29 +1008,29 @@ plan.flown.short "4,500"
 plan.flown.sub []
 plan.flown.takeoffKg 1053
 plan.flown.top 4500
-plan.flown.trip 13.8
+plan.flown.trip 13.1
 plan.flown.uncounted []
 plan.flown.usable 63.4
 plan.flown.wind null
-plan.fuel {"burn":19.7,"climb":4.2,"cruise":8.6,"descent":1,"empty":null,"from":"route","left":49.6,"leftMin":151,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":77.4,"taxi":8,"trip":13.8,"unit":"L","unusable":6,"usable":71.4}
+plan.fuel {"burn":16.7,"climb":4.2,"cruise":7.9,"descent":1,"empty":null,"from":"route","left":50.3,"leftMin":181,"other":"USG","otherPerUnit":0.26417205235814845,"tanks":77.4,"taxi":8,"trip":13.1,"unit":"L","unusable":6,"usable":71.4}
 plan.known.book {"landingM":750,"takeoffM":650}
 plan.known.by "By the DA40 D's handbook, revision 5"
 plan.known.maxKg 1150
 plan.known.own {"landingM":0,"takeoffM":0}
 plan.notes[0] {"check":false,"code":"aircraft","text":"Your Diamond DA40D (D-EXXX), by SimBrief's registration."}
-plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 75 %, 123 kt at 4,500 ft, closest to SimBrief's 120 kt."}
+plan.notes[1] {"check":false,"code":"cruise","text":"Cruise profile: 65 %, 115 kt at 4,500 ft, closest to SimBrief's 120 kt and 17.9 L/h."}
 plan.notes[2] {"check":false,"code":"fuel","text":"Fuel and payload from SimBrief: 60 kg (71.4 L) plus its 6 L unusable, 1 passenger of 80 kg besides the pilot, 10 kg of baggage."}
 plan.notes[3] {"check":false,"code":"alternate","text":"SimBrief's alternate EDFM is the route's alternate."}
-plan.picks {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
-plan.planned {"cost":156,"left":49.6,"leftMin":151,"minutes":39,"takeoffKg":1053,"trip":13.8}
+plan.picks {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"s#8.1"}
+plan.planned {"cost":164,"left":50.3,"leftMin":181,"minutes":41,"takeoffKg":1053,"trip":13.1}
 plan.points[0] {"coded":true,"ft":197,"id":"EDKB","kind":"Aerodrome","left":63.4,"leg":null,"min":0,"name":"Bonn-Hangelar","nameless":false,"near":""}
 plan.points[1].coded true
 plan.points[1].ft 4500
 plan.points[1].id "SGB"
 plan.points[1].kind "Radio aid"
-plan.points[1].left 56
-plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":18,"nm":31,"track":128,"wind":null}
-plan.points[1].min 18
+plan.points[1].left 56.3
+plan.points[1].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":19,"nm":31,"track":128,"wind":null}
+plan.points[1].min 19
 plan.points[1].name ""
 plan.points[1].nameless false
 plan.points[1].near ""
@@ -1038,9 +1038,9 @@ plan.points[2].coded true
 plan.points[2].ft 1384
 plan.points[2].id "EDFE"
 plan.points[2].kind "Aerodrome"
-plan.points[2].left 49.6
-plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":21,"nm":42.8,"track":132,"wind":null}
-plan.points[2].min 39
+plan.points[2].left 50.3
+plan.points[2].leg {"flightLevel":false,"levelAtEnd":false,"levelFt":4500,"minutes":22,"nm":42.8,"track":132,"wind":null}
+plan.points[2].min 41
 plan.points[2].name "Frankfurt-Egelsbach"
 plan.points[2].nameless false
 plan.points[2].near ""
@@ -1048,7 +1048,7 @@ plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemo
 plan.still null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 58
-plan.weight.landingKg 1041
+plan.weight.landingKg 1042
 plan.weight.loads[0] {"kg":80,"name":"Pilot"}
 plan.weight.loads[1] {"kg":80,"name":"Front Passenger"}
 plan.weight.loads[2] {"kg":10,"name":"Baggage"}
@@ -1115,7 +1115,7 @@ aircraft.performance.levelsFt [500,1000,1500,2000,2500,3000,3500,4000,4500,5000,
 aircraft.performance.lowerFt 3500
 aircraft.performance.near ["55 %","65 %","75 %"]
 aircraft.performance.plannedFt 4500
-aircraft.performance.plannedPower "75 %"
+aircraft.performance.plannedPower "65 %"
 aircraft.performance.powerOf "simbrief"
 aircraft.performance.powers[0].burn 13.8
 aircraft.performance.powers[0].fromFt 1000
@@ -1160,22 +1160,22 @@ aircraft.rows[1].simbrief[0] {"number":1200,"text":"","unit":"kg"}
 aircraft.rows[1].skydemon[0] {"number":1150,"text":"","unit":"kg"}
 aircraft.rows[1].state "different"
 aircraft.rows[1].what "maximum-weight"
-aircraft.rows[2].difference -3
+aircraft.rows[2].difference 5
 aircraft.rows[2].levelFt 4500
-aircraft.rows[2].note "SimBrief's DA40 is slower"
+aircraft.rows[2].note "SimBrief's DA40 is faster"
 aircraft.rows[2].simbrief[0] {"number":120,"text":"","unit":"kt"}
 aircraft.rows[2].simbrief[1] {"number":null,"text":"true","unit":""}
-aircraft.rows[2].skydemon[0] {"number":123,"text":"","unit":"kt"}
-aircraft.rows[2].skydemon[1] {"number":null,"text":"true, at 75 %","unit":""}
+aircraft.rows[2].skydemon[0] {"number":115,"text":"","unit":"kt"}
+aircraft.rows[2].skydemon[1] {"number":null,"text":"true, at 65 %","unit":""}
 aircraft.rows[2].state "different"
 aircraft.rows[2].what "cruise"
-aircraft.rows[3].difference -1.8
+aircraft.rows[3].difference 1.2
 aircraft.rows[3].levelFt 4500
-aircraft.rows[3].note "SimBrief's DA40 burns less"
+aircraft.rows[3].note "SimBrief's DA40 burns more"
 aircraft.rows[3].simbrief[0] {"number":17.9,"text":"","unit":"L/h"}
 aircraft.rows[3].simbrief[1] {"number":4.7,"text":"","unit":"USG/h"}
-aircraft.rows[3].skydemon[0] {"number":19.7,"text":"","unit":"L/h"}
-aircraft.rows[3].skydemon[1] {"number":5.2,"text":"","unit":"USG/h"}
+aircraft.rows[3].skydemon[0] {"number":16.7,"text":"","unit":"L/h"}
+aircraft.rows[3].skydemon[1] {"number":4.4,"text":"","unit":"USG/h"}
 aircraft.rows[3].state "different"
 aircraft.rows[3].what "burn"
 aircraft.rows[4].difference null

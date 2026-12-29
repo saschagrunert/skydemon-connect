@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { titleOf } from "../page/aircraft.js";
-import { figures, rowName } from "../page/compare.js";
+import { figures, rowName, sameWords } from "../page/compare.js";
 import { highest, knownOf } from "../page/mini.js";
 import { sentence } from "../page/starter.js";
 
@@ -42,6 +42,24 @@ test("the head counts what differs from SimBrief's plan", () => {
   assert.equal(titleOf({ ...BOTH, rows: one }), "1 value differs");
   const none = ROWS.filter(({ state }) => state !== "different");
   assert.equal(titleOf({ ...BOTH, rows: none }), "Nothing differs");
+  const about = [...none, row("cruise", "about")];
+  assert.equal(titleOf({ ...BOTH, rows: about }), "Nothing differs much");
+  assert.equal(
+    titleOf({ ...BOTH, rows: [...about, ...one] }),
+    "1 value differs",
+  );
+});
+
+test("what is the same is counted apart from what is about", () => {
+  for (const [same, about, words] of [
+    [1, 0, "1 is the same"],
+    [6, 0, "6 are the same"],
+    [6, 2, "6 are the same, 2 about the same"],
+    [0, 1, "1 is about the same"],
+    [0, 2, "2 are about the same"],
+  ]) {
+    assert.equal(sameWords(same, about), words);
+  }
 });
 
 test("beside nothing or another aircraft the head is the aircraft's name", () => {

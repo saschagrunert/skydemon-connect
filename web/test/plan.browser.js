@@ -363,6 +363,20 @@ const isPickedSeen = (page) =>
     );
   });
 
+/**
+ * Where the last of what selector finds is, looked up and measured at once:
+ * the page may draw it anew at any time, e.g. as names come.
+ */
+const boxOf = (page, selector) =>
+  page.evaluate(
+    (selector) =>
+      [...document.querySelectorAll(selector)]
+        .at(-1)
+        .getBoundingClientRect()
+        .toJSON(),
+    selector,
+  );
+
 // As many as fit two rows, and as don't, however wide a browser's letters
 // are: Chromium's are wider by a tenth where it rounds each to full pixels.
 for (const [device, settings, sea, few, many] of [
@@ -375,11 +389,10 @@ for (const [device, settings, sea, few, many] of [
     async ({ page, url }) => {
       const files = await flightsTo(sea, many);
       const touch = settings.hasTouch ?? false;
-      const chips = page.locator(".chips");
       await fly(page, url, ...files.slice(0, few));
       await settled(page);
       assert.equal(await page.locator(".flights.row").count(), 0);
-      const { height } = await chips.boundingBox();
+      const { height } = await boxOf(page, ".chips");
       assert.ok(height > 60 && height < 100, `two rows: ${height} px`);
       assert.equal(await page.locator(".onward:visible").count(), 0);
 
@@ -389,7 +402,7 @@ for (const [device, settings, sea, few, many] of [
       }
       await open(page, ...files.slice(few));
       await page.locator(".flights.row").waitFor();
-      assert.ok((await chips.boundingBox()).height < 60);
+      assert.ok((await boxOf(page, ".chips")).height < 60);
       assert.equal(await isPickedSeen(page), true);
       assert.deepEqual(await faults(page, { touch, cuts: true }), []);
 
@@ -411,13 +424,13 @@ for (const [device, settings, sea, few, many] of [
       await toEnd(on);
       assert.equal(await back.isVisible(), true);
       const last = page.locator(".leg").last();
-      const { x } = await last.boundingBox();
+      const { x } = await boxOf(page, ".leg");
       await last.click();
       await headline(page).getByText(`${sea} ${many}`).waitFor();
       // Nothing moves away from the finger, nor with what is picked next.
-      assert.equal((await last.boundingBox()).x, x);
+      assert.equal((await boxOf(page, ".leg")).x, x);
       await row(page, "3,500 ft").click();
-      assert.equal((await last.boundingBox()).x, x);
+      assert.equal((await boxOf(page, ".leg")).x, x);
 
       // The keys go through them, and see where they are.
       await page.locator(".leg input:checked").focus();
@@ -782,10 +795,10 @@ browserTest(
   },
 );
 
-// The page has 39 min for the plan as it is, and more than an hour from
+// The page has 41 min for the plan as it is, and more than an hour from
 // further west.
 for (const [form, west, own, time] of [
-  ["minutes", "7.163931", "SimBrief plans 97 min", /^Time 39 min/],
+  ["minutes", "7.163931", "SimBrief plans 97 min", /^Time 41 min/],
   ["hours", "4.700000", "SimBrief plans 1 h 37 min", /^Time 1 h \d\d min/],
 ]) {
   browserTest(
@@ -906,7 +919,7 @@ browserTest(
     await page
       .getByText(/SimBrief's maximum is 1,200.kg, yours 1,150.kg/)
       .waitFor();
-    assert.match(await answers(page), /^Time 39 min in still air/);
+    assert.match(await answers(page), /^Time 41 min in still air/);
     // The pilot's own flight is as it was left.
     await page.locator(".leg").first().click();
     assert.equal(await page.locator(".only").count(), 0);
@@ -932,7 +945,7 @@ browserTest(
     await facts
       .getByText(/SimBrief plans 45\smin and 27\.4\sL, with its wind/)
       .waitFor();
-    assert.match(await answers(page), /^Time 39 min in still air/);
+    assert.match(await answers(page), /^Time 41 min in still air/);
     // The way to its alternate isn't in them.
     assert.match(
       await textOf(page.locator(".limits")),

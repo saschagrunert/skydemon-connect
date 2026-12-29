@@ -443,7 +443,7 @@ func TestPerformanceOdd(t *testing.T) {
 				"climb -, descent -, ceiling 9000, fastest -, glide - -\n",
 		},
 	} {
-		c := compare(&craft{Plane: &tc.plane}, nil)
+		c := compare(&craft{Plane: &tc.plane}, nil, nil)
 		c.LevelFt = tc.start
 
 		l := ladderOf(tc.start, stepTop(c.Plane, tc.start))
@@ -543,7 +543,7 @@ func TestPerformanceNear(t *testing.T) {
 		flown int
 		want  string
 	}{{-1, "345678"}, {0, "123456"}, {3, "234567"}, {8, "456789"}} {
-		c := compare(&craft{Plane: a}, nil)
+		c := compare(&craft{Plane: a}, nil, nil)
 		if tc.flown >= 0 {
 			c.Flown = &a.Cruise[tc.flown]
 		}
@@ -738,7 +738,7 @@ func TestPairRows(t *testing.T) {
 		{&poor, &short, all},
 		{&poor, &dry, strings.NewReplacer("full ", "", "usable-fuel payload ", "").Replace(all)},
 	} {
-		c := compare(&craft{Plane: tc.first}, nil)
+		c := compare(&craft{Plane: tc.first}, nil, nil)
 		steps, both := c.pairLadder(tc.second)
 
 		for _, level := range steps.levels(steps.at(nil)) {
@@ -812,7 +812,7 @@ func TestPairPowers(t *testing.T) {
 		{turbo, craftOf("a", "b", "c"), "75 %", "75 % c 65 % -"},
 		{craftOf("a", "b", "c"), turbo, "c", "c 75 % b -"},
 	} {
-		c := compare(tc.first, nil)
+		c := compare(tc.first, nil, nil)
 		steps, both := c.pairLadder(tc.second.Plane)
 
 		for _, level := range []*int{nil, new(24_000)} {
@@ -843,7 +843,7 @@ func TestPairUnits(t *testing.T) {
 	light.FuelKgPerL = 0
 
 	rowsOf := func(second *flightplan.Aircraft) string {
-		c := compare(first, nil)
+		c := compare(first, nil, nil)
 		steps, both := c.pairLadder(second)
 		text := pairText(c.pair(&craft{Plane: second}, steps.at(nil), both, ""))
 		_, text, _ = strings.Cut(text, "\n")
@@ -921,7 +921,7 @@ func TestPairLacks(t *testing.T) {
 		{&still, &still, "[climb descent taxi-fuel]", ""},
 		{&still, &odd, "[ceiling-rate]", "not-filled-in, ft"},
 	} {
-		c := compare(&craft{Plane: tc.of}, nil)
+		c := compare(&craft{Plane: tc.of}, nil, nil)
 		steps, both := c.pairLadder(tc.second)
 		got := c.pair(&craft{Plane: tc.second}, steps.at(nil), both, "")
 

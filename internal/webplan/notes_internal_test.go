@@ -33,7 +33,7 @@ func TestNotesAsPicked(t *testing.T) {
 	const (
 		mass = "SimBrief plans with 1,400 kg maximum takeoff weight"
 		// matched, profile and loads are of the aircraft, the power and the fuel.
-		matched, profile, loads = "by SimBrief's registration", "Cruise profile: 75 %",
+		matched, profile, loads = "by SimBrief's registration", "Cruise profile: 65 %",
 			"Fuel and payload from SimBrief"
 		alternate = "SimBrief's alternate EDFM"
 	)

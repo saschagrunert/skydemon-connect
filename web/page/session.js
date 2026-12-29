@@ -73,7 +73,13 @@ const FORECASTS = 12;
 const REPORTS = 24;
 
 /** @type {Mine} */
-const NOTHING_OWN = { distances: [], runways: [], rates: [], prices: [] };
+const NOTHING_OWN = {
+  distances: [],
+  runways: [],
+  rates: [],
+  prices: [],
+  powers: [],
+};
 
 /** The kinds of files that have names of points, see OpenFile.kind. */
 const BRINGS_NAMES = new Set(["names", "simbrief"]);
@@ -336,7 +342,8 @@ export class Session {
   }
 
   /**
-   * The same for the pilot's own distances, runways, rates and prices.
+   * The same for the pilot's own distances, runways, rates, prices and
+   * powers.
    *
    * @param {Planner} planner
    */

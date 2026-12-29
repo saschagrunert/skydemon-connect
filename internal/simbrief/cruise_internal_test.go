@@ -167,6 +167,176 @@ func TestPickCruise(t *testing.T) {
 	}
 }
 
+// burning is a true cruise profile of the name at every level, kt and burn
+// an hour as SkyDemon saves it.
+func burning(name string, kt, burn float64) flightplan.CruiseProfile {
+	return flightplan.CruiseProfile{
+		Name: name, TrueAirspeed: true, Entries: []route.CruiseEntry{{Kt: kt, Burn: burn}},
+	}
+}
+
+// Of the profiles about as fast as SimBrief's cruise, the one whose burn is
+// closest to SimBrief's is picked, in the aircraft's unit, and the text says
+// so. By the airspeed alone it is where a burn or the fuel's mass isn't
+// known, where the burns tell nothing, or for those further off.
+func TestPickCruiseBurn(t *testing.T) {
+	t.Parallel()
+
+	// 1 US gal is 3.785 L, and 1 L of avgas 0.72 kg.
+	const gal, avgas = litresPerUSG, 0.72
+
+	gallons := flightplan.Aircraft{
+		FuelUnitKnown: true, FuelKgPerL: avgas, FuelShown: flightplan.FuelShownUSGallons,
+	}
+	litres := gallons
+	litres.FuelShown = flightplan.FuelShownLitres
+	pounds := flightplan.Aircraft{
+		FuelUnitKnown: true, FuelMass: true, FuelShown: flightplan.FuelShownLb,
+	}
+	noMass, noUnit := gallons, gallons
+	noMass.FuelKgPerL, noUnit.FuelUnitKnown = 0, false
+
+	single := []flightplan.CruiseProfile{
+		burning("55 %", 130, 9.5*gal), burning("65 %", 140, 11.2*gal),
+		burning("75 %", 150, 13.4*gal),
+	}
+	byMass := []flightplan.CruiseProfile{
+		burning("65 %", 140, 30.5), burning("75 %", 150, 36.5),
+	}
+	// Both of the airspeed and burn at 2000 ft and at 6000 ft.
+	levels := func(name string, kt, burn, kt6000, burn6000 float64) flightplan.CruiseProfile {
+		return flightplan.CruiseProfile{
+			Name:         name,
+			TrueAirspeed: true,
+			Entries: []route.CruiseEntry{
+				{LevelFt: 2000, Kt: kt, Burn: burn}, {LevelFt: 6000, Kt: kt6000, Burn: burn6000},
+			},
+		}
+	}
+	// The richer one burns more low, the leaner one high.
+	crossing := []flightplan.CruiseProfile{
+		levels("A", 120, 30, 130, 40), levels("B", 122, 40, 132, 30),
+	}
+	indicated := []flightplan.CruiseProfile{burning("IAS 95", 95, 24), burning("IAS 100", 100, 30)}
+	indicated[0].TrueAirspeed, indicated[1].TrueAirspeed = false, false
+
+	for _, tc := range []struct {
+		name     string
+		a        flightplan.Aircraft
+		profiles []flightplan.CruiseProfile
+		levelFt  int
+		// kt and burn are SimBrief's, the burn in kg.
+		kt, burn float64
+		want     string
+		because  string
+	}{
+		{
+			"the burn's", gallons, single, 4000, 144, 14 * gal * avgas, "75 %",
+			"150 kt at 4,000 ft, closest to SimBrief's 144 kt and 14 US gal/h.",
+		},
+		{
+			"both the same", gallons, single, 4000, 144, 11.4 * gal * avgas, "65 %",
+			"140 kt at 4,000 ft, closest to SimBrief's 144 kt and 11.4 US gal/h.",
+		},
+		{
+			"shown in litres", litres, single, 4000, 144, 38, "75 %",
+			"150 kt at 4,000 ft, closest to SimBrief's 144 kt and 52.8 L/h.",
+		},
+		{
+			"by mass", pounds, byMass, 4000, 144, 84 * kgPerLb, "75 %",
+			"150 kt at 4,000 ft, closest to SimBrief's 144 kt and 84 lb/h.",
+		},
+		{
+			"no burn of SimBrief's", gallons, single, 4000, 144, 0, "65 %",
+			"140 kt at 4,000 ft, closest to SimBrief's 144 kt.",
+		},
+		{
+			"no burn of one", gallons,
+			[]flightplan.CruiseProfile{burning("65 %", 140, 0), single[2]},
+			4000, 144, 38, "65 %", "140 kt at 4,000 ft, closest to SimBrief's 144 kt.",
+		},
+		{
+			"no burn of one at a level", litres,
+			[]flightplan.CruiseProfile{levels("Gap", 120, 0, 130, 40), levels("Whole", 122, 30, 132, 36)},
+			4000, 124, 20 * avgas, "Gap", "125 kt at 4,000 ft, closest to SimBrief's 124 kt.",
+		},
+		{
+			"no known density", noMass, single, 4000, 144, 38, "65 %",
+			"140 kt at 4,000 ft, closest to SimBrief's 144 kt.",
+		},
+		{
+			"no known unit", noUnit, single, 4000, 144, 38, "65 %",
+			"140 kt at 4,000 ft, closest to SimBrief's 144 kt.",
+		},
+		// 8 kt off is about as close, 9 kt isn't, however wrong the burn.
+		{
+			"a wrong burn, too much", gallons, single, 4000, 142, 500, "75 %",
+			"150 kt at 4,000 ft, closest to SimBrief's 142 kt and 183.5 US gal/h.",
+		},
+		{
+			"a wrong burn, the next too fast", gallons, single, 4000, 141, 500, "65 %",
+			"140 kt at 4,000 ft, closest to SimBrief's 141 kt.",
+		},
+		{
+			"none about as fast", gallons, single, 4000, 170, 10, "75 %",
+			"150 kt at 4,000 ft, closest to SimBrief's 170 kt.",
+		},
+		{
+			"one", gallons, single[:1], 4000, 130, 50, "55 %",
+			"130 kt at 4,000 ft, closest to SimBrief's 130 kt.",
+		},
+		{
+			"alike", gallons,
+			[]flightplan.CruiseProfile{burning("First", 170, 60), burning("Second", 170, 60)},
+			4000, 172, 50, "First", "170 kt at 4,000 ft, closest to SimBrief's 172 kt.",
+		},
+		{
+			"alike but for the airspeed", gallons,
+			[]flightplan.CruiseProfile{burning("Slow", 165, 60), burning("Fast", 170, 60)},
+			4000, 172, 50, "Fast", "170 kt at 4,000 ft, closest to SimBrief's 172 kt.",
+		},
+		{
+			"two of the burn", gallons,
+			[]flightplan.CruiseProfile{
+				burning("Lean", 170, 50), burning("Slow", 165, 60), burning("Fast", 169, 60),
+			},
+			4000, 170, 60 * avgas, "Fast",
+			"169 kt at 4,000 ft, closest to SimBrief's 170 kt and 15.9 US gal/h.",
+		},
+		{
+			"below the entries", litres, crossing, 500, 120, 39 * avgas, "B",
+			"122 kt at 500 ft, closest to SimBrief's 120 kt and 39 L/h.",
+		},
+		{
+			"above the entries", litres, crossing, 9000, 132, 39 * avgas, "A",
+			"130 kt at 9,000 ft, closest to SimBrief's 132 kt and 39 L/h.",
+		},
+		// 104.5 and 110 KTAS at 5000 ft.
+		{
+			"indicated", litres, indicated, 5000, 109, 25 * avgas, "IAS 95",
+			"105 kt at 5,000 ft, closest to SimBrief's 109 kt and 25 L/h.",
+		},
+	} {
+		p := &Plan{LevelFt: tc.levelFt, CruiseKt: tc.kt, BurnKg: tc.burn}
+		tc.a.Cruise = tc.profiles
+
+		told := PickCruise(p, &tc.a, RouteCruise{})
+		if want := "Cruise profile: " + tc.want + ", " + tc.because; p.Cruise.Profile != tc.want ||
+			told != want {
+			t.Errorf("%s: %+v, %q, want %q", tc.name, p.Cruise, told, want)
+		}
+	}
+
+	// The newest route's still comes first.
+	gallons.Cruise = single
+
+	p := &Plan{LevelFt: 4000, CruiseKt: 144, BurnKg: 38}
+	if told := PickCruise(p, &gallons, RouteCruise{Profile: "55 %"}); p.Cruise.Profile != "55 %" ||
+		strings.Contains(told, "SimBrief") {
+		t.Errorf("newest: %+v, %q", p.Cruise, told)
+	}
+}
+
 // The same profile is the first of the name; none of another name.
 func TestSameCruise(t *testing.T) {
 	t.Parallel()
@@ -259,6 +429,13 @@ func TestPickCruiseNewest(t *testing.T) {
 				"route with Test Single (D-EZZZ)." {
 			t.Errorf("%v kt: %+v, %q", simbriefKt, p.Cruise, told)
 		}
+	}
+
+	picked := RouteCruise{Profile: "75 % (25/2500)", ByHand: true}
+	if told := PickCruise(&Plan{LevelFt: 6000, CruiseKt: 120}, a, picked); told !=
+		"Cruise profile: 75 % (25/2500), 142 kt at 6,000 ft, as you picked last for "+
+			"Test Single (D-EZZZ)." {
+		t.Errorf("by hand: %q", told)
 	}
 
 	// Of an aircraft without a registration, its name.

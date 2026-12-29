@@ -25,6 +25,7 @@ import { mount } from "../draw.js";
 import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
 import { isBlown, isInHours, moneyOf } from "../draw/scene.js";
+import { watchSize } from "../draw/sizes.js";
 import { windStatus } from "./air.js";
 import {
   alternateFact,
@@ -80,6 +81,7 @@ import {
   unpick,
 } from "./picks.js";
 import { QUESTIONS } from "./planner.js";
+import { unpickPower } from "./powers.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
 import {
@@ -138,8 +140,8 @@ class PlanPage {
   #air = /** @type {Air | null} */ (null);
   /** The figures of its trip, null for a flight alone. */
   #totals = /** @type {TripTotals | null} */ (null);
-  /** Sees the page change its width, e.g. as a tablet is turned. */
-  #sizes = /** @type {ResizeObserver | null} */ (null);
+  /** Ends what sees the page change its width, e.g. as a tablet is turned. */
+  #stopSizes = /** @type {(() => void) | null} */ (null);
   /** Whether all notes are shown on a small screen. */
   #allNotes = false;
   /** Whether the flight's times are in hours, as in the drawing. */
@@ -241,17 +243,16 @@ class PlanPage {
     // Of the ruler, not of the drawing: that changes its own height as it
     // hears of a width, which a browser takes for a loop. In the next frame,
     // when the drawing is done with it.
-    this.#sizes = new ResizeObserver(() =>
+    this.#stopSizes = watchSize(this.ruler, () =>
       requestAnimationFrame(() => this.#fit()),
     );
-    this.#sizes.observe(this.ruler);
     watchReports(this.app, this.runways);
     void document.fonts.ready.then(() => this.#fit());
   }
 
   gone() {
     leaveReports(this.app);
-    this.#sizes?.disconnect();
+    this.#stopSizes?.();
     this.#drawing?.destroy();
     this.#drawing = null;
     this.#gravity?.destroy();
@@ -826,6 +827,7 @@ const undo = (app, flight, plan) =>
     "undo",
     "Back to the plan",
     () => {
+      unpickPower(app, flight.id);
       if (!flight.known && plan.changed.length > 1) {
         const { aircraft } = plan.picks;
         app.flightState(flight.id).picks = { aircraft };

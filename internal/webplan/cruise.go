@@ -4,8 +4,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // maxPowers is how many cruise profiles are compared.
@@ -204,4 +206,31 @@ func atPlace(count, theirs, index int) int {
 
 	// The nearest one, the lower of two as near.
 	return (2*index*(count-1) + last - 1) / (2 * last) //nolint:mnd // the half
+}
+
+// valid reports whether m is a power of an aircraft.
+func (m *MyPower) valid() bool { return m.Name+m.Registration != "" && m.Power != "" }
+
+// pickedLast is the cruise profile that powers, the pilot's own, have for a,
+// as simbrief.PickCruise takes it: none without.
+func pickedLast(powers []MyPower, a *flightplan.Aircraft) simbrief.RouteCruise {
+	for _, one := range powers {
+		if (distances.OwnOf{Name: one.Name, Registration: one.Registration}).
+			Is(a.Name, a.Registration) {
+			return simbrief.RouteCruise{Profile: one.Power, File: "", ByHand: true}
+		}
+	}
+
+	return simbrief.RouteCruise{}
+}
+
+// pickCruise notes the cruise profile of a in p, see simbrief.PickCruise, and
+// says why: the one the pilot picked last for it counts first. The second is
+// whether p's own figures would have led to another one.
+func pickCruise(p *simbrief.Plan, a *flightplan.Aircraft, powers []MyPower) (string, bool) {
+	plain := *p
+	simbrief.PickCruise(&plain, a, simbrief.RouteCruise{})
+	text := simbrief.PickCruise(p, a, pickedLast(powers, a))
+
+	return text, p.Cruise.Profile != plain.Cruise.Profile
 }

@@ -33,7 +33,8 @@ export const rowName = ({ what, levelFt }) =>
   NAMES[what](levelFt === null ? "" : altitudeText(levelFt, "ft"));
 
 /**
- * Both side by side. What is the same stands folded: that it is, says enough.
+ * Both side by side. What is the same, or about, stands folded: that it is,
+ * says enough.
  *
  * @param {AircraftPage} page with both
  * @param {Room} room
@@ -44,17 +45,34 @@ export function sideBySide({ rows }, room, look) {
     rows.filter((row) => row.state === state).map((row) => bothRow(row, room));
   return [
     group("Different", of("different"), true),
-    samePart(of("same"), look),
+    samePart(of("same"), of("about"), look),
     group("Only one of them knows", of("unknown")),
   ];
 }
 
 /**
- * @param {Child[]} rows
+ * How many are the same, and how many about.
+ *
+ * @param {number} same
+ * @param {number} about
+ */
+export function sameWords(same, about) {
+  const are = (/** @type {number} */ count) => (count === 1 ? "is" : "are");
+  if (about === 0) {
+    return `${same} ${are(same)} the same`;
+  }
+  return same === 0
+    ? `${about} ${are(about)} about the same`
+    : `${same} ${are(same)} the same, ${about} about the same`;
+}
+
+/**
+ * @param {Child[]} same
+ * @param {Child[]} about
  * @param {Look} look
  */
-function samePart(rows, look) {
-  if (rows.length === 0) {
+function samePart(same, about, look) {
+  if (same.length + about.length === 0) {
     return null;
   }
   const part = h(
@@ -66,12 +84,9 @@ function samePart(rows, look) {
         look.same = part.open;
       },
     },
-    h(
-      "summary",
-      { "data-do": "same" },
-      rows.length === 1 ? "1 is the same" : `${rows.length} are the same`,
-    ),
-    rows,
+    h("summary", { "data-do": "same" }, sameWords(same.length, about.length)),
+    same,
+    about,
   );
   return part;
 }
@@ -182,7 +197,11 @@ function value(row, of, narrow, beside = null) {
     return h("div", { class: "val none" }, program, "not known");
   }
   const [figure, small] = figures(row[of], narrow);
-  const note = of === "simbrief" && row.state === "same" ? row.note : "";
+  const more = { same: row.note, about: differenceText(row) };
+  const note =
+    of === "simbrief" && (row.state === "same" || row.state === "about")
+      ? more[row.state]
+      : "";
   return h(
     "div",
     { class: "val" },
@@ -208,21 +227,28 @@ export function figures(values, narrow) {
 }
 
 /**
- * By how much SimBrief's value differs.
+ * By how much SimBrief's value differs, e.g. "+2 kt".
+ *
+ * @param {AircraftRow} row
+ */
+const differenceText = ({ difference, skydemon }) =>
+  difference === null
+    ? "differs"
+    : signed(difference, (size) =>
+        valueText({ number: size, unit: skydemon[0].unit, text: "" }),
+      );
+
+/**
+ * The same, marked.
  *
  * @param {AircraftRow} row
  */
 function badge(row) {
-  const { difference, skydemon } = row;
   const heavy = isTooHeavy(row);
   return h(
     "b",
     { class: classes("badge", heavy && "full") },
     !heavy && dot(),
-    difference === null
-      ? "differs"
-      : signed(difference, (size) =>
-          valueText({ number: size, unit: skydemon[0].unit, text: "" }),
-        ),
+    differenceText(row),
   );
 }

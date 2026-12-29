@@ -152,7 +152,7 @@ func (f *opened) parse(all []*craft) {
 // simbriefRoutes is the route of the SimBrief plan f is, with its aircraft
 // of crafts.
 func (f *opened) simbriefRoutes(crafts []*craft) []*planned {
-	made, err := simbriefRoute(f.SimBrief, crafts)
+	made, err := simbriefRoute(f.SimBrief, crafts, f.Powers)
 	if err != nil {
 		// Of points SkyDemon's file can't have: told as any route that
 		// can't be flown.
