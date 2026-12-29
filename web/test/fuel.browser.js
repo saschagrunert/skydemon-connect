@@ -553,21 +553,21 @@ for (const [device, settings] of [
         await page.locator(".facts").waitFor();
         await settled(page);
       };
-      await show(withSID);
+      await show(withUntoldSID);
       assert.match(
         await alternateFact(page),
         /^Alternate EDFM, 30 NM, 17 min, 6\.0 L by SimBrief$/,
       );
-      assert.match(await answers(page), /3 h 01 min without SID\/STAR Takeoff/);
+      assert.match(await answers(page), /3 h 01 min without SID Takeoff/);
       assert.match(
         await textOf(card(page)),
-        /The way of a SID and a STAR isn't counted\./,
+        /The way of the SID isn't counted\./,
       );
       // It stands above, and once.
       assert.doesNotMatch(await textOf(card(page)), /Alternate/);
       assert.match(
         await textOf(page.locator(".limits")),
-        /^Not counted: reserve, SID\/STAR, circuit, alternate EDFM\./,
+        /^Not counted: reserve, SID, circuit, alternate EDFM\./,
       );
       assert.doesNotMatch(await textOf(card(page)), /[Ee]nough/);
       // Beside SimBrief's own figures, too, and beside a smaller title.
@@ -592,8 +592,16 @@ for (const [device, settings] of [
       assert.doesNotMatch(await answers(page), /SID/);
       assert.match(await textOf(card(page)), /No alternate planned\./);
 
-      // Where the line above has no room for all of it, the card has it.
+      // One whose points it has is counted.
       await show(withSID);
+      assert.doesNotMatch(await answers(page), /SID/);
+      assert.doesNotMatch(await textOf(card(page)), /SID/);
+      assert.match(
+        await textOf(page.locator(".limits")),
+        /^Not counted: reserve, circuit, alternate EDFM\./,
+      );
+
+      // Where the line above has no room for all of it, the card has it.
       const seen = new Set();
       for (const width of [280, 320, 390, 820, 1440]) {
         await page.setViewportSize({ width, height: 900 });
@@ -615,13 +623,19 @@ for (const [device, settings] of [
   );
 }
 
-/** An IFR plan with a SID, whose way its route lacks. */
+/** An IFR plan with a SID. */
 const withSID = ({ atc, navlog }) => {
   atc.flight_rules = "I";
   const [, first, second] = navlog.fix;
   for (const fix of [first, second]) {
     Object.assign(fix, { via_airway: "KUMI3G", is_sid_star: "1" });
   }
+};
+
+/** The same with a point of too long an ident, so that the SID isn't counted. */
+const withUntoldSID = (plan) => {
+  withSID(plan);
+  plan.navlog.fix[1].ident = "SGBIIIIII";
 };
 
 browserTest(

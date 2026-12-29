@@ -59,17 +59,18 @@ func (r *planned) pieces() []piece {
 
 func (r *planned) cut() []piece {
 	along, tracks := r.lengths()
+	points := r.way()
 
 	var out []piece
 
-	for i := range r.Route.Points[1:] {
-		from, dist := &r.Route.Points[i], along[i+1]-along[i]
+	for i := range points[1:] {
+		from, dist := &points[i].Point, along[i+1]-along[i]
 		sin, cos := math.Sincos(tracks[i+1] / position.DegPerRad)
 		n := max(math.Ceil(dist/pieceNM), 1)
 
 		for k := range int(n) {
 			middle := (float64(k) + 0.5) / n //nolint:mnd // the half
-			lat, lon := partOf(from, &r.Route.Points[i+1], middle)
+			lat, lon := partOf(from, &points[i+1].Point, middle)
 			out = append(out, piece{
 				Middle: along[i] + dist*middle, End: along[i] + dist*float64(k+1)/n,
 				Sin: sin, Cos: cos, At: cornerOf(lat, lon),

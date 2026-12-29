@@ -39,6 +39,8 @@ export const alternateName = ({ id, coded, name, near }) =>
 /** @type {Record<Choice["uncounted"][number], Omit<Uncounted, "brief">>} */
 const PARTS = {
   procedures: { name: "SID/STAR", way: "the way of a SID and a STAR" },
+  SID: { name: "its SID", way: "the way of the SID" },
+  STAR: { name: "its STAR", way: "the way of the STAR" },
   climb: { name: "its climb", way: "the climb" },
   alternate: { name: "the alternate", way: "the way to the alternate" },
 };

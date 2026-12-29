@@ -24,32 +24,32 @@ const (
 	endID   = "End"
 )
 
-// pointsOf are the names of r's points: those a SimBrief plan has itself, else
-// as pointOf has them, its ends as the flight has them, see airfield. They are
-// made once, as regroup makes r anew whenever they may be others.
+// pointsOf are the names of the points of r's way: those a SimBrief plan has
+// itself, else as pointOf has them, its ends as the flight has them, see
+// airfield. They are made once, as regroup makes r anew whenever they may be
+// others.
 func (p *Planner) pointsOf(r *planned) []pointName {
 	if r.names != nil {
 		return r.names
 	}
 
-	points := r.Route.Points
+	points := r.way()
 	last := len(points) - 1
 	r.names = make([]pointName, len(points))
 
 	for i := range points {
-		one := &r.names[i]
+		one, point := &r.names[i], &points[i].Point
 
-		if plan := r.File.SimBrief; plan != nil && i < len(plan.Points) &&
-			plan.Points[i].Ident != "" {
-			*one = p.byPlace(&points[i], pointKind(&points[i]))
-			one.ID, one.Coded = plan.Points[i].Ident, true
+		if id := points[i].Ident; id != "" {
+			*one = p.byPlace(point, pointKind(point))
+			one.ID, one.Coded = id, true
 
 			continue
 		}
 
-		*one = p.pointOf(&points[i])
+		*one = p.pointOf(point)
 
-		if end := p.airfield(&points[i]); end.Coded && (i == 0 || i == last) {
+		if end := p.airfield(point); end.Coded && (i == 0 || i == last) {
 			one.ID, one.Coded, one.Name = end.ID, true, end.Name
 		}
 
@@ -347,37 +347,6 @@ func pointKind(point *flightplan.Point) PointKind {
 	}
 
 	return PointWaypoint
-}
-
-// lengths are how far each point of r is from its start, in NM, and the
-// tracks of the legs to them, 0 for the start, which has none.
-func (r *planned) lengths() ([]float64, []float64) {
-	points := r.Route.Points
-	along, tracks := make([]float64, len(points)), make([]float64, len(points))
-
-	for i := range points[1:] {
-		from, to := &points[i], &points[i+1]
-		m, track := position.RhumbLine(from.Lat, from.Lon, to.Lat, to.Lon)
-		along[i+1], tracks[i+1] = along[i]+m/position.MetersPerNM, track
-	}
-
-	return along, tracks
-}
-
-// legs are the legs of r to fly at levels, see legLevels.
-func (r *planned) legs(levels []int) []leg {
-	along, _ := r.lengths()
-	out := make([]leg, len(levels))
-
-	for i := range out {
-		out[i] = leg{
-			NM:        along[i+1] - along[i],
-			LevelFt:   levels[i],
-			FromStart: r.Route.Points[i+1].LevelAtEnd,
-		}
-	}
-
-	return out
 }
 
 // trackOf is a track as it is shown, from 1 to 360.

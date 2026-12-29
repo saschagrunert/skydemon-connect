@@ -20,21 +20,22 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 	s.Fields = fields
 
 	out := Plan{
-		Flight:  picked.Flight.Head.ID,
-		Picks:   picked.Taken,
-		Changed: picked.Changed,
-		Flown:   p.choiceOf(s),
-		Planned: nil,
-		Still:   s.still(),
-		Points:  p.planPoints(s),
-		Fuel:    nil,
-		Weight:  s.Weight,
-		Balance: s.Balance,
-		Fields:  s.Fields,
-		Asks:    asks,
-		Known:   figures.Known(),
-		Rate:    p.rateOf(picked.Craft),
-		Notes:   notesOf(s, now),
+		Flight:     picked.Flight.Head.ID,
+		Picks:      picked.Taken,
+		Changed:    picked.Changed,
+		Flown:      p.choiceOf(s),
+		Planned:    nil,
+		Still:      s.still(),
+		Points:     p.planPoints(s),
+		Procedures: picked.Route.planProcedures(s.Way),
+		Fuel:       nil,
+		Weight:     s.Weight,
+		Balance:    s.Balance,
+		Fields:     s.Fields,
+		Asks:       asks,
+		Known:      figures.Known(),
+		Rate:       p.rateOf(picked.Craft),
+		Notes:      notesOf(s, now),
 	}
 
 	rows := []Choice{out.Flown}
@@ -68,19 +69,19 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 // planPoints are the points of s, for the table of legs. What is left at
 // each is the usable fuel at the takeoff less what is burned, both as shown.
 func (p *Planner) planPoints(s *sums) []PlanPoint {
-	r := s.Pick.Route
-	names := p.pointsOf(r)
+	names := p.pointsOf(s.Pick.Route)
 	out := make([]PlanPoint, len(names))
 
 	for i, name := range names {
 		one := PlanPoint{
 			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name, Near: "",
-			Nameless: false, Leg: nil, Ft: nil, Min: nil, Left: nil,
+			Nameless: false, Procedure: s.procedureAt(i), Extra: s.Way[i].Extra,
+			Leg: nil, Ft: nil, Min: nil, Left: nil,
 		}
 
 		if !name.Coded {
-			one.Near = p.near(&r.Route.Points[i])
-			one.Nameless = p.nameless(&r.Route.Points[i])
+			one.Near = p.near(&s.Way[i].Point)
+			one.Nameless = p.nameless(&s.Way[i].Point)
 		}
 
 		if i > 0 {
@@ -102,17 +103,25 @@ func (p *Planner) planPoints(s *sums) []PlanPoint {
 	return out
 }
 
+// procedureAt is the SID or the STAR on whose way the leg to the point i is, nil
+// for neither.
+func (s *sums) procedureAt(i int) *string {
+	if s.Way[i].Procedure == "" {
+		return nil
+	}
+
+	return &s.Way[i].Procedure
+}
+
 // legTo is the leg to the point i.
 func (s *sums) legTo(i int) *Leg {
-	point := &s.Pick.Route.Route.Points[i]
-
 	out := &Leg{
 		NM:          tenth(s.NM[i] - s.NM[i-1]),
 		Track:       trackOf(s.Tracks[i]),
 		LevelFt:     s.Levels[i-1],
 		FlightLevel: s.Units[i-1] == LevelFlightLevel,
 		// One altitude picked for all legs has no change on the way.
-		LevelAtEnd: point.LevelAtEnd && s.Pick.LevelFt == 0,
+		LevelAtEnd: s.Way[i].LevelAtEnd && s.Pick.LevelFt == 0,
 		Minutes:    nil,
 		Wind:       nil,
 	}

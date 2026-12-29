@@ -209,24 +209,7 @@ func inPageUnits(text string) string { return strings.ReplaceAll(text, " US gal"
 // planNotes are what to tell of p whatever its aircraft, but for its age,
 // see ageNote.
 func planNotes(p *simbrief.Plan) []told {
-	var out []told
-
-	if proc := p.Procedures.String(); proc != "" {
-		// Where they join the route, not only "between", as proc may say
-		// between which points either goes itself.
-		isnt := " aren't in the route: it has the points from where the SID ends to where " +
-			"the STAR begins."
-
-		switch {
-		case p.Procedures.STAR == "":
-			isnt = " isn't in the route: it has the points from where the SID ends."
-		case p.Procedures.SID == "":
-			isnt = " isn't in the route: it has the points to where the STAR begins."
-		}
-
-		out = noted("", NoteProcedures, "SimBrief's "+proc+isnt, false)
-	}
-
+	out := procedureNotes(p)
 	out = append(out, noted(QuestionAltitude, NoteLevel, p.StepsText(), p.StepsErr != nil)...)
 
 	if alt := p.Alternate; alt != nil {

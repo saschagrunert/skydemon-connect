@@ -66,7 +66,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[RouteAircraft](), reflect.TypeFor[Flight](), reflect.TypeFor[Choices](),
 		reflect.TypeFor[Choice](), reflect.TypeFor[ChoicePoint](), reflect.TypeFor[ClimbEnd](),
 		reflect.TypeFor[DescentStart](), reflect.TypeFor[Burns](), reflect.TypeFor[Plan](),
-		reflect.TypeFor[Totals](), reflect.TypeFor[PlanPoint](), reflect.TypeFor[Leg](),
+		reflect.TypeFor[Totals](), reflect.TypeFor[PlanPoint](), reflect.TypeFor[PlanProcedure](), reflect.TypeFor[Leg](),
 		reflect.TypeFor[Fuel](), reflect.TypeFor[Empty](), reflect.TypeFor[Weight](),
 		reflect.TypeFor[Load](), reflect.TypeFor[Note](), reflect.TypeFor[TripTotals](),
 		reflect.TypeFor[TripFlight](), reflect.TypeFor[SkyDemonFile](),

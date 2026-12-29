@@ -551,6 +551,8 @@ type Uncounted string
 // The parts, in the order they are told.
 const (
 	UncountedProcedures Uncounted = "procedures"
+	UncountedSID        Uncounted = "SID"
+	UncountedSTAR       Uncounted = "STAR"
 	UncountedClimb      Uncounted = "climb"
 	UncountedAlternate  Uncounted = "alternate"
 )
@@ -621,13 +623,15 @@ type ChoiceWind struct {
 
 // ChoicePoint is a point of a choice's route.
 type ChoicePoint struct {
-	ID    string    `json:"id"`
-	Coded bool      `json:"coded"`
-	Kind  PointKind `json:"kind"`
-	NM    float64   `json:"nm"`
-	Leg   float64   `json:"leg"`
-	Track *int      `json:"track"`
-	Wind  *LegWind  `json:"wind"`
+	ID        string    `json:"id"`
+	Coded     bool      `json:"coded"`
+	Kind      PointKind `json:"kind"`
+	NM        float64   `json:"nm"`
+	Leg       float64   `json:"leg"`
+	Track     *int      `json:"track"`
+	Wind      *LegWind  `json:"wind"`
+	Procedure *string   `json:"procedure"`
+	Extra     bool      `json:"extra"`
 }
 
 // PointKind is what SkyDemon has a point as, in the drawing's words.
@@ -695,21 +699,22 @@ func (p PathPoint) MarshalJSON() ([]byte, error) {
 
 // Plan is a flight as picked, with all the page shows of it.
 type Plan struct {
-	Flight  string          `json:"flight"`
-	Picks   Picks           `json:"picks"`
-	Changed []Question      `json:"changed"`
-	Flown   Choice          `json:"flown"`
-	Planned *Totals         `json:"planned"`
-	Still   *StillAir       `json:"still"`
-	Points  []PlanPoint     `json:"points"`
-	Fuel    *Fuel           `json:"fuel"`
-	Weight  *Weight         `json:"weight"`
-	Balance *Balance        `json:"balance"`
-	Fields  []PlanField     `json:"fields"`
-	Asks    []ReportAsk     `json:"asks"`
-	Known   distances.Known `json:"known"`
-	Rate    *Rate           `json:"rate"`
-	Notes   []Note          `json:"notes"`
+	Flight     string          `json:"flight"`
+	Picks      Picks           `json:"picks"`
+	Changed    []Question      `json:"changed"`
+	Flown      Choice          `json:"flown"`
+	Planned    *Totals         `json:"planned"`
+	Still      *StillAir       `json:"still"`
+	Points     []PlanPoint     `json:"points"`
+	Procedures []PlanProcedure `json:"procedures"`
+	Fuel       *Fuel           `json:"fuel"`
+	Weight     *Weight         `json:"weight"`
+	Balance    *Balance        `json:"balance"`
+	Fields     []PlanField     `json:"fields"`
+	Asks       []ReportAsk     `json:"asks"`
+	Known      distances.Known `json:"known"`
+	Rate       *Rate           `json:"rate"`
+	Notes      []Note          `json:"notes"`
 }
 
 // FieldRole is what an airfield is to a flight.
@@ -843,16 +848,26 @@ type StillAir struct {
 
 // PlanPoint is a point, and the leg to it.
 type PlanPoint struct {
-	ID       string    `json:"id"`
-	Coded    bool      `json:"coded"`
-	Kind     PointKind `json:"kind"`
-	Name     string    `json:"name"`
-	Near     string    `json:"near"`
-	Nameless bool      `json:"nameless"`
-	Leg      *Leg      `json:"leg"`
-	Ft       *int      `json:"ft"`
-	Min      *int      `json:"min"`
-	Left     *float64  `json:"left"`
+	ID        string    `json:"id"`
+	Coded     bool      `json:"coded"`
+	Kind      PointKind `json:"kind"`
+	Name      string    `json:"name"`
+	Near      string    `json:"near"`
+	Nameless  bool      `json:"nameless"`
+	Procedure *string   `json:"procedure"`
+	Extra     bool      `json:"extra"`
+	Leg       *Leg      `json:"leg"`
+	Ft        *int      `json:"ft"`
+	Min       *int      `json:"min"`
+	Left      *float64  `json:"left"`
+}
+
+// PlanProcedure is a SID or a STAR of SimBrief's whose points a plan has.
+type PlanProcedure struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Ends   string `json:"ends"`
+	Runway string `json:"runway"`
 }
 
 // Leg is the line from the point before.

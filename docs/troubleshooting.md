@@ -1837,17 +1837,18 @@ figures. How they are made is in
 
   Pick the one you fly under **Power**.
 
-- `SimBrief's SID … isn't in the route: it has the points from where the SID ends.`,
-  `SimBrief's STAR … isn't in the route: it has the points to where the STAR begins.`
+- `SimBrief's SID LAVAA5 and STAR HELNS5 are counted here. Load them in the avionics: SkyDemon's route is without them, so 12 NM shorter.`,
+  `SimBrief's SID …: the way of the SID isn't counted here, as the plan doesn't tell its points. Load both in the avionics.`
   or
-  `SimBrief's SID …, STAR … aren't in the route: it has the points from where the SID ends to where the STAR begins.`,
+  `SimBrief's SID … isn't counted here, as the plan doesn't tell its points. Load it in the avionics.`,
   `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
   `SimBrief's alternate EDFM is the route's alternate.`,
   `The alternate EDFM is left out: …`
 
   Load the SID and the STAR in the avionics, by
-  [the points named](simbrief.md#the-sid-and-the-star). An alternate left
-  out you can add in SkyDemon.
+  [their points](simbrief.md#the-sid-and-the-star): the page has these under
+  **Legs**. SkyDemon's own distance, time and fuel are without them. An
+  alternate left out you can add in SkyDemon.
 
 - `This route was made of a SimBrief plan: if that had a SID or a STAR, their way isn't in it.`
 

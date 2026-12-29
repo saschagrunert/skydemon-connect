@@ -667,6 +667,7 @@ func planOf(ofp *apiOFP) (*Plan, error) {
 	// A VFR plan has no procedures: its fixes stay as they are.
 	if !p.VFR {
 		legs, p.Procedures = procedures(navlog)
+		p.SIDFixes, p.STARFixes = procedureFixes(navlog)
 		p.Procedures.Runway = ident.Code(string(ofp.Origin.Runway), maxCode)
 		p.Procedures.ArrivalRunway = ident.Code(string(ofp.Destination.Runway), maxCode)
 	}
@@ -1096,7 +1097,19 @@ var (
 // maxWayPoints, or an ident the page can't read. Their altitudes in the navlog
 // are the climb and the descent planned, no limits of a chart, so not told.
 func wayText(fixes []navFix) string {
-	var parts []string
+	points := wayPoints(fixes)
+	parts := make([]string, len(points))
+
+	for i := range points {
+		parts[i] = fmt.Sprintf(".%s_%.4f_%.4f", points[i].Ident, points[i].Lat, points[i].Lon)
+	}
+
+	return strings.Join(parts, "~")
+}
+
+// wayPoints are the points wayText tells, nil for "".
+func wayPoints(fixes []navFix) []Point {
+	var out []Point
 
 	for i := range fixes {
 		f := &fixes[i]
@@ -1105,17 +1118,32 @@ func wayText(fixes []navFix) string {
 		case runwayFix.MatchString(f.Ident) || i > 0 && samePosition(fixes[i-1].Point, f.Point):
 			continue
 		case !wayIdent.MatchString(f.Ident):
-			return ""
+			return nil
 		}
 
-		parts = append(parts, fmt.Sprintf(".%s_%.4f_%.4f", f.Ident, f.Lat, f.Lon))
+		out = append(out, f.Point)
 	}
 
-	if len(parts) > maxWayPoints {
-		return ""
+	if len(out) > maxWayPoints {
+		return nil
 	}
 
-	return strings.Join(parts, "~")
+	return out
+}
+
+// procedureFixes are the points Procedures.SIDPoints and STARPoints tell of
+// fixes, see procedures.
+func procedureFixes(fixes []navFix) ([]Point, []Point) {
+	start := sidEnd(fixes)
+	end := starStart(fixes, start)
+	sid := wayPoints(fixes[:start])
+
+	// One that starts at no fix isn't told.
+	if end == 0 || end == len(fixes) {
+		return sid, nil
+	}
+
+	return sid, wayPoints(fixes[end-1:])
 }
 
 // passed are the idents first and last of the fixes a SID or a STAR starts

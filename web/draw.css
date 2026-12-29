@@ -259,6 +259,12 @@ path.fd-was {
   stroke: var(--fd-page);
   stroke-width: 2;
 }
+/* One of a SID or a STAR of SimBrief's plan, which its route hasn't got. */
+.fd-dot.fd-extra {
+  fill: var(--fd-page);
+  stroke: var(--fd-text);
+  stroke-width: 1.5;
+}
 /* One of very many points. */
 .fd-speck {
   fill: var(--fd-text);

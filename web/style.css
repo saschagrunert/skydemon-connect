@@ -2127,6 +2127,41 @@ noscript p {
   display: none;
 }
 
+/* On the way of a SID or a STAR of SimBrief's plan, which the file for SkyDemon
+   hasn't got: dashed as in the EFB app, below a line that names it. */
+.legs .dashed > :first-child::after {
+  background: repeating-linear-gradient(var(--dim) 0 3px, transparent 3px 6px);
+}
+
+.legs .extra .ic {
+  opacity: 0.6;
+}
+
+.legs .extra td:first-child > b {
+  font-weight: 400;
+}
+
+.legs .by th {
+  position: relative;
+  width: auto;
+  padding: 7px 0 3px 28px;
+  text-align: left;
+  white-space: normal;
+}
+
+.legs .by b {
+  color: var(--ink);
+}
+
+.legs .by th::after {
+  position: absolute;
+  top: calc(0.625em - 3px);
+  bottom: calc(3px - 0.625em);
+  left: 9.25px;
+  width: 1.5px;
+  content: "";
+}
+
 .legs td::before {
   position: absolute;
   top: 0;
@@ -4643,6 +4678,11 @@ noscript p {
 
   .legs td:first-child {
     flex: 0 0 100%;
+    padding: 0;
+  }
+
+  .legs .by th {
+    position: static;
     padding: 0;
   }
 

@@ -789,7 +789,8 @@ function waypointsNamed({ planner }, { flight, route }, whose, until) {
         air: null,
         now,
       })
-      .points.slice(1, -1) ?? [];
+      .points.slice(1, -1)
+      .filter(({ extra }) => !extra) ?? [];
   if (waypoints.length === 0) {
     return said(`The airfields${whose} have their names now${until}.`, "");
   }

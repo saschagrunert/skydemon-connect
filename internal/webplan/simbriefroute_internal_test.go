@@ -279,8 +279,9 @@ func TestPlanNotes(t *testing.T) {
 
 	want := []Note{
 		{
-			NoteProcedures, "SimBrief's SID ABCDE1A via FGHIJ to ABCDE (runway 29) isn't in " +
-				"the route: it has the points from where the SID ends.", false,
+			NoteProcedures, "SimBrief's SID ABCDE1A via FGHIJ to ABCDE (runway 29) isn't " +
+				"counted here, as the plan doesn't tell its points. Load it in the avionics.",
+			false,
 		},
 		{NoteAlternate, "The alternate ZZZZ is left out: it isn't one route.", true},
 	}
@@ -293,8 +294,8 @@ func TestPlanNotes(t *testing.T) {
 		STAR: "UVWXY2B", Via: "UVWXY", STARTo: "KLMNO", ArrivalRunway: "11",
 	}
 
-	want[0].Text = "SimBrief's STAR UVWXY2B via UVWXY to KLMNO isn't in the route: it has the " +
-		"points to where the STAR begins."
+	want[0].Text = "SimBrief's STAR UVWXY2B via UVWXY to KLMNO isn't counted here, as the " +
+		"plan doesn't tell its points. Load it in the avionics."
 	if got := textsOf(planNotes(p)); !slices.Equal(got, want) {
 		t.Errorf("a STAR alone: %+v", got)
 	}

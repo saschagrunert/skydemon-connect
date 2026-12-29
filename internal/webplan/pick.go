@@ -176,8 +176,8 @@ func (k *pick) otherCraft() bool {
 	return k.Craft != nil && (k.Route.Craft == nil || k.Craft.Head.ID != k.Route.Craft.Head.ID)
 }
 
-// levels are the altitudes of the legs as picked, in ft, and what each is
-// shown in.
+// levels are the altitudes of the route's legs as picked, in ft, and what each
+// is shown in.
 func (k *pick) levels() ([]int, []LevelUnit) {
 	levels, units := legLevels(k.Flight, k.Route)
 

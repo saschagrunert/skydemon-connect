@@ -451,7 +451,11 @@ function* everyPick(
   }
 }
 
-/** The file for SkyDemon has the flight as picked, as another desk reads it. */
+/**
+ * The file for SkyDemon has the flight as picked, as another desk reads it,
+ * but for the points of a SimBrief plan's SID and STAR: without them it is no
+ * longer. How long it is.
+ */
 function checkMade(desk, other, flight, plan, originals) {
   const { picks, flown } = plan;
   const said = `${flight.title} ${JSON.stringify(picks)}, made`;
@@ -477,17 +481,20 @@ function checkMade(desk, other, flight, plan, originals) {
   const flights = back.list.flights.filter(({ id }) =>
     back.file.flights.includes(id),
   );
+  const isWhole = !flown.points.some(({ extra }) => extra);
+  /** What there is of each leg, but of those to a point the file hasn't got. */
+  const legs = ({ points }, all) => all.filter((_, i) => !points[i + 1].extra);
   const shown = (row, unit) =>
     JSON.stringify([
-      row.levels,
-      row.levelUnits,
-      row.minutes,
+      legs(row, row.levels),
+      legs(row, row.levelUnits),
+      isWhole ? row.minutes : null,
       row.kt,
-      row.top,
+      isWhole ? row.top : null,
       row.takeoffKg,
       row.maxKg,
       // In another unit the figures are others.
-      unit === flight.fuelUnit ? [row.trip, row.left] : null,
+      isWhole && unit === flight.fuelUnit ? [row.trip, row.left] : null,
       // A plan of SimBrief's has reserves of its own, its file has not.
       unit === flight.fuelUnit && own.source === "skydemon" ? row.needed : null,
     ]);
@@ -495,20 +502,33 @@ function checkMade(desk, other, flight, plan, originals) {
     row: planOf(other, one, {}).flown,
     unit: one.fuelUnit,
   }));
-  const { unit } = all.find(({ row }) => row.dist === flown.dist) ?? {};
+  const { unit } =
+    all.find(({ row }) => !isWhole || row.dist === flown.dist) ?? {};
   // A file of several routes that is the pilot's own has them all.
+  const same = all.find(
+    (one) => shown(one.row, one.unit) === shown(flown, unit),
+  );
   assert.ok(
-    all.some((one) => shown(one.row, one.unit) === shown(flown, unit)),
+    same,
     `${said}: ${shown(flown, unit)}, not ${all.map((one) => shown(one.row, one.unit))}`,
   );
+  if (!isWhole) {
+    assert.ok(same.row.dist <= flown.dist, said);
+    assert.ok(
+      same.row.points.every(({ extra }) => !extra),
+      said,
+    );
+    assert.deepEqual(same.row.uncounted, [...flown.uncounted, "procedures"]);
+  }
   other.ask("close", { file: back.file.id });
+  return same.row.dist;
 }
 
 /**
- * The way back of the flight as picked is as long, the other way around, and
- * closed again it leaves all as it was.
+ * The way back of the flight as picked is as long as its file for SkyDemon,
+ * dist, the other way around, and closed again it leaves all as it was.
  */
-function checkBack(desk, flight, { picks, flown }) {
+function checkBack(desk, flight, { picks }, dist) {
   const said = `${flight.title} ${JSON.stringify(picks)}, way back`;
   const before = desk.ask("list");
   const arg = { flight: flight.id, picks, departure: NOW };
@@ -532,7 +552,7 @@ function checkBack(desk, flight, { picks, flown }) {
     (one) => one.file === file.id,
   );
   assert.equal(wayBack, true, said);
-  near(planOf(desk, back, { route }).flown.dist, flown.dist, said);
+  near(planOf(desk, back, { route }).flown.dist, dist, said);
   desk.ask("close", { file: file.id });
   assert.deepEqual(desk.ask("list"), before, said);
 }
@@ -580,9 +600,9 @@ async function flyAll(t, names, contentOf = read) {
           );
           assert.deepEqual(row.path, plan.flown.path, question);
         }
-        checkMade(desk, other, flight, plan, originals);
+        const dist = checkMade(desk, other, flight, plan, originals);
         if (flight.offersBack) {
-          checkBack(desk, flight, plan);
+          checkBack(desk, flight, plan, dist);
         }
         checkLink(desk, flight, picks);
       }

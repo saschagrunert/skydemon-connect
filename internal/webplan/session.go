@@ -64,6 +64,9 @@ type planned struct {
 	// Seatings are those of its loads in the aircraft it was counted with,
 	// see pick.seating.
 	Seatings map[*craft]seating
+	// Way are the points it is flown by, made the first time they are asked
+	// for, see way.
+	Way []wayPoint
 	// Pieces are its way, cut for the wind the first time they are asked
 	// for, see pieces.
 	Pieces []piece

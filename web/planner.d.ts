@@ -837,11 +837,11 @@ export interface Route {
 /** What SimBrief itself plans, with its winds and its aircraft. */
 export interface SimBriefFigures {
   /**
-   * Its whole way, where it is clearly longer than the route's, which has no
-   * SID and no STAR, else null.
+   * Its whole way, where it is clearly longer than that of SkyDemon's file,
+   * which has no SID and no STAR, else null.
    */
   nm: number | null;
-  /** The procedures these figures have and the route doesn't. */
+  /** The procedures these figures have and the page's don't: mostly none. */
   procedures: ("SID" | "STAR")[];
   /** From the takeoff to the landing, null where the plan has none. */
   minutes: number | null;
@@ -1051,12 +1051,13 @@ export interface Choice {
   wind: ChoiceWind | null;
   /**
    * What belongs to the flight, but isn't in its figures, so that enough fuel
-   * isn't enough without saying so: "procedures", the way of a SID or a STAR,
-   * see Note, "climb", that of the flight and of the way to the alternate, for
-   * an aircraft without figures for it, and "alternate", the way to one that
-   * can't be read. Empty where nothing is counted.
+   * isn't enough without saying so: "procedures", the way of a SID and a STAR
+   * whose points nobody can tell, see Note, "SID" or "STAR", that of the one of
+   * a plan whose points it doesn't tell, "climb", that of the flight and of
+   * the way to the alternate, for an aircraft without figures for it, and
+   * "alternate", the way to one that can't be read. Empty where nothing is counted.
    */
-  uncounted: ("procedures" | "climb" | "alternate")[];
+  uncounted: ("procedures" | "SID" | "STAR" | "climb" | "alternate")[];
   /**
    * The fuel it needs with its reserves, null where nobody knows: where
    * nothing is counted, see limit and Flight.known, where the wind is too
@@ -1204,6 +1205,9 @@ export interface ChoicePoint {
   /** The leg's track and its wind, as Leg has them: null for the start. */
   track: number | null;
   wind: LegWind | null;
+  /** As of PlanPoint. */
+  procedure: "SID" | "STAR" | null;
+  extra: boolean;
 }
 
 /**
@@ -1270,6 +1274,8 @@ export interface Plan {
   still: StillAir | null;
   /** The points, from the start on, for the table of legs. */
   points: PlanPoint[];
+  /** The SID and the STAR among these, for the line above their points. */
+  procedures: PlanProcedure[];
   /**
    * null without a known aircraft, with flown.limit "wind", or where nobody
    * knows what is in the tanks: neither the route has fuel nor SkyDemon the
@@ -1628,6 +1634,13 @@ export interface PlanPoint {
    * there is none to get.
    */
   nameless: boolean;
+  /** For a leg to it on the way of a SimBrief plan's SID or STAR, else null. */
+  procedure: "SID" | "STAR" | null;
+  /**
+   * Whether the point is only on that way: neither the file for SkyDemon nor
+   * any other made of the plan has it, as the avionics add it.
+   */
+  extra: boolean;
   /** The leg to it, null for the start. */
   leg: Leg | null;
   /**
@@ -1639,6 +1652,17 @@ export interface PlanPoint {
   min: number | null;
   /** The usable fuel left there: at the start that at the takeoff. */
   left: number | null;
+}
+
+/** A SID or a STAR of SimBrief's whose way is counted, see PlanPoint. */
+export interface PlanProcedure {
+  kind: "SID" | "STAR";
+  /** E.g. "LAVAA5". */
+  name: string;
+  /** Where the SID ends or the STAR starts, e.g. "to BBBBB", "" for not told. */
+  ends: string;
+  /** E.g. "10R", "" for not told. */
+  runway: string;
 }
 
 export interface Leg {
@@ -1949,9 +1973,9 @@ export interface Note {
    * - "fuel": that the route has no fuel or loads, and what was taken,
    *   that nobody knows the fuel, or that another aircraft has too few
    *   places for the people or the baggage.
-   * - "procedures": the SID and STAR SimBrief has, which aren't in the
-   *   file, or that a file made of a SimBrief plan has none, should that have
-   *   had one: of both, enough fuel isn't enough without saying so.
+   * - "procedures": the SID and STAR SimBrief has, whether they are counted,
+   *   and that SkyDemon's file is without them, or that a file made of a
+   *   SimBrief plan has none, should that have had one.
    * - "alternate": the alternate and what is odd about it: that it is the
    *   destination itself, that the route has others, which aren't counted, or
    *   one that can't be read, or that the wind there is too strong.

@@ -3,7 +3,7 @@
  * and its place in the drawing point at each other.
  */
 
-/** @import { Flight, LegWind, Plan, PlanPoint, PointKind } from "../planner.d.ts" */
+/** @import { Flight, LegWind, Plan, PlanPoint, PlanProcedure, PointKind } from "../planner.d.ts" */
 /** @import { Place } from "../draw/types.d.ts" */
 /** @import { App, State } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
@@ -33,7 +33,7 @@ import {
  *   place, null for none
  */
 export function legsTable(app, flight, plan, inHours, probe) {
-  const { points } = plan;
+  const { points, procedures } = plan;
   const levels = points.some(({ leg }) => leg?.flightLevel);
   const isWindy = points.some(({ leg }) => leg?.wind);
   // Neither without an aircraft nor in too strong a wind.
@@ -43,6 +43,7 @@ export function legsTable(app, flight, plan, inHours, probe) {
   );
   // Nobody may know what is in the tanks.
   const isFueled = points.some(({ left }) => left !== null);
+  const columns = 3 + [isWindy, isTimed, isFueled].filter(Boolean).length;
   const table = h(
     "table",
     {
@@ -76,23 +77,63 @@ export function legsTable(app, flight, plan, inHours, probe) {
       null,
       points.map((point, i) => {
         const isOther = isChange(points[i - 1], point);
-        return h(
-          "tr",
-          {
-            "data-leg": i,
-            class: classes(
-              i === points.length - 1 && "end",
-              isOther && point.leg?.levelAtEnd && "late",
-            ),
-          },
-          cells(point, flight, { levels, isWindy, isOther, inHours }),
+        const begins = procedures.find(
+          ({ kind }) =>
+            kind === point.procedure && kind !== points[i - 1]?.procedure,
         );
+        return [
+          begins && procedureLine(begins, columns, isLeft(points, i)),
+          h(
+            "tr",
+            {
+              "data-leg": i,
+              class: classes(
+                i === points.length - 1 && "end",
+                isOther && point.leg?.levelAtEnd && "late",
+                point.extra && "extra",
+                isLeft(points, i + 1) && "dashed",
+              ),
+            },
+            cells(point, flight, { levels, isWindy, isOther, inHours }),
+          ),
+        ];
       }),
     ),
   );
   pointAt(app, table, plan, probe);
   return table;
 }
+
+/**
+ * Whether the file for SkyDemon hasn't got the leg to a point: it goes straight
+ * between those of the SID or the STAR that it has.
+ *
+ * @param {PlanPoint[]} points
+ * @param {number} i
+ */
+const isLeft = (points, i) =>
+  Boolean(points[i]?.extra || (points[i] && points[i - 1]?.extra));
+
+/**
+ * The line above the points of a SID or a STAR of SimBrief's plan, e.g. "SID
+ * LAVAA5 to BBBBB, runway 10R".
+ *
+ * @param {PlanProcedure} procedure
+ * @param {number} columns
+ * @param {boolean} dashed
+ */
+const procedureLine = ({ kind, name, ends, runway }, columns, dashed) =>
+  h(
+    "tr",
+    { class: classes("by", dashed && "dashed") },
+    h(
+      "th",
+      { colspan: columns, scope: "colgroup" },
+      h("b", null, `${kind} ${name}`),
+      ends && ` ${ends}`,
+      runway && `, runway\u00a0${runway}`,
+    ),
+  );
 
 /**
  * Whether a column has a figure of three digits.
@@ -258,7 +299,7 @@ export const unnamed = ({ list, townless }, points) =>
  * @param {HTMLElement} legs
  */
 export function fitNames(legs) {
-  const rows = [...legs.querySelectorAll("tbody tr")];
+  const rows = [...legs.querySelectorAll("tr[data-leg]")];
   rows.forEach((row) => row.classList.remove("clipped"));
   // Measured all at once, as each change has the table laid out anew.
   const isCut = rows.map((row) => {
@@ -364,7 +405,7 @@ const rowOf = ({ target }) =>
  * @param {number} row the line's index, -1 for none
  */
 export function markLeg(table, row) {
-  table.querySelectorAll("tbody tr").forEach((line, i) => {
+  table.querySelectorAll("tr[data-leg]").forEach((line, i) => {
     line.classList.toggle("on", i === row);
   });
 }
