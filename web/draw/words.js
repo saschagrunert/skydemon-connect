@@ -148,6 +148,22 @@ export const isGusty = ({ kt, gustKt }) =>
   gustKt !== null && gustKt - kt >= GUSTY;
 
 /**
+ * Where a wind is from, to ten degrees, as a METAR has it: "010°" to "360°".
+ *
+ * @param {number} deg
+ */
+export const fromText = (deg) =>
+  `${String(Math.round(deg / 10) * 10 || 360).padStart(3, "0")}°`;
+
+/**
+ * A wind in short, e.g. "270°/25".
+ *
+ * @param {{ from: number, kt: number }} wind
+ */
+export const windText = ({ from, kt }) =>
+  kt === 0 ? "calm" : `${fromText(from)}/${kt}`;
+
+/**
  * Minutes, e.g. "41 min" or "1 h 45 min".
  *
  * @param {number} minutes

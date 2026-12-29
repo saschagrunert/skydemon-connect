@@ -1047,12 +1047,12 @@ func TestFavoured(t *testing.T) {
 	}
 
 	for _, tc := range all {
-		at := field(Landing, tc.Ends...)
-		at.Wind = &tc.Wind
-		got := For(dieselStar(), Own{}).Sums(at)
+		there := field(Landing, tc.Ends...)
+		there.Wind = &tc.Wind
+		got := For(dieselStar(), Own{}).Sums(there)
 
 		if tc.Favours == "" {
-			if got.Why == ByWind {
+			if got.Why == ByWind || Favoured(there) != "" {
 				t.Errorf("%s: %s", tc.What, got.Ends[0].Name)
 			}
 
@@ -1060,6 +1060,10 @@ func TestFavoured(t *testing.T) {
 		}
 
 		first := &got.Ends[0]
+		if Favoured(there) != first.Name || *first.Across(there.Wind) != *first.CrossKt {
+			t.Errorf("%s: %s, %d across", tc.What, Favoured(there), *first.Across(there.Wind))
+		}
+
 		if got.Why != ByWind || !slices.Contains(strings.Split(tc.Favours, "/"), first.Name) ||
 			*first.HeadKt != tc.HeadKt || *first.CrossKt != tc.CrossKt {
 			t.Errorf("%s: %s of %q, %d kt ahead, %d across", tc.What, first.Name, got.Why,

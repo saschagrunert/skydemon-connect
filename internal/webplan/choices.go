@@ -201,12 +201,9 @@ func (p *Planner) choiceOf(s *sums) Choice {
 		Limit:      s.Limit,
 	}
 
-	for i, one := range p.pointsOf(picked.Route) {
-		out.Points = append(out.Points, ChoicePoint{
-			ID: one.ID, Coded: one.Coded, Kind: one.Kind, NM: tenth(s.NM[i]),
-			Leg: tenth(s.NM[i] - s.NM[max(i-1, 0)]),
-		})
-	}
+	air := s.groundAir()
+	out.Ground = [2]*FieldWind{air.From.wind(), air.To.wind()}
+	out.Points = p.choicePoints(s)
 
 	if s.Weight != nil {
 		out.TakeoffKg = &s.Weight.TakeoffKg
@@ -244,6 +241,28 @@ func (p *Planner) choiceOf(s *sums) Choice {
 	}
 	out.Burns, out.Path, out.Wind = s.burns(), s.path(), s.wind()
 	out.Uncounted, out.Needed, out.Cost = s.uncounted(), s.Needed, p.costOf(s)
+
+	return out
+}
+
+// choicePoints are s's points, each but the first with its leg.
+func (p *Planner) choicePoints(s *sums) []ChoicePoint {
+	points := p.pointsOf(s.Pick.Route)
+	out := make([]ChoicePoint, len(points))
+
+	for i, one := range points {
+		out[i] = ChoicePoint{
+			ID: one.ID, Coded: one.Coded, Kind: one.Kind, NM: tenth(s.NM[i]),
+			Leg: tenth(s.NM[i] - s.NM[max(i-1, 0)]), Track: nil, Wind: nil,
+		}
+
+		if i > 0 {
+			out[i].Track = new(trackOf(s.Tracks[i]))
+			if s.Flown != nil {
+				out[i].Wind = s.legWind(i)
+			}
+		}
+	}
 
 	return out
 }

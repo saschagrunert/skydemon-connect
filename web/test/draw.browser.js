@@ -654,21 +654,30 @@ browserTest("the sky says what a flight does", PC, async ({ page, url }) => {
       "Climb 4.2 L, cruise 7.9 L, descent 1.0 L",
     ),
   );
-  // An altitude stands at its own climb, not beyond that of the others.
+  // An altitude stands at its own line, not beyond the climb of the others.
   await words("transition", { width: 680, picks: { altitude: "7000" } });
-  const [end, up] = await page.evaluate(() => {
+  const [own, between] = await page.evaluate(() => {
     const { el } = window;
     const name = [...el.querySelectorAll(".fd-words text")]
       .find((word) => word.textContent === "FL70")
       .getBBox();
-    const line = el.querySelector(".fd-line");
-    const places = Array.from({ length: line.getTotalLength() }, (_, at) =>
-      line.getPointAtLength(at),
+    const places = (path) =>
+      Array.from({ length: path.getTotalLength() }, (_, at) =>
+        path.getPointAtLength(at),
+      ).filter(({ x }) => x > name.x && x < name.x + name.width);
+    const line = Math.min(
+      ...places(el.querySelector(".fd-line")).map(({ y }) => y),
     );
-    const top = Math.min(...places.map(({ y }) => y));
-    return [name.x + name.width, places.find(({ y }) => y < top + 0.1).x];
+    const middle = name.y + name.height / 2;
+    const others = [...el.querySelectorAll(".fd-hair, path.fd-was")];
+    return [
+      line - middle,
+      others.flatMap(places).filter(({ y }) => y > middle && y < line - 2)
+        .length,
+    ];
   });
-  assert.ok(end < up, `FL70 ends at ${end} px, the climb at ${up} px`);
+  assert.ok(own > 0 && own < 25, `FL70 stands ${own} px above its line`);
+  assert.equal(between, 0, "of the others between FL70 and its line");
 
   // Between high fields the sky begins below them, not at the sea.
   assert.ok((await words("alps")).line > 70);

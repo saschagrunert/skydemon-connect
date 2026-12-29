@@ -509,6 +509,7 @@ type Choice struct {
 	Points     []ChoicePoint `json:"points"`
 	Dist       float64       `json:"dist"`
 	Elev       [2]int        `json:"elev"`
+	Ground     [2]*FieldWind `json:"ground"`
 	Levels     []int         `json:"levels"`
 	LevelUnits []LevelUnit   `json:"levelUnits"`
 	Top        int           `json:"top"`
@@ -615,6 +616,8 @@ type ChoicePoint struct {
 	Kind  PointKind `json:"kind"`
 	NM    float64   `json:"nm"`
 	Leg   float64   `json:"leg"`
+	Track *int      `json:"track"`
+	Wind  *LegWind  `json:"wind"`
 }
 
 // PointKind is what SkyDemon has a point as, in the drawing's words.
@@ -719,6 +722,10 @@ type PlanField struct {
 	Dry      bool           `json:"dry"`
 	Sums     distances.Sums `json:"sums"`
 	Air      *FieldAir      `json:"air"`
+	Course   *int           `json:"course"`
+	Best     string         `json:"best"`
+	// CrossGustKt is one for each of Sums.Ends.
+	CrossGustKt []*int `json:"crossGustKt"`
 }
 
 // FieldAir is the forecast at an airfield.

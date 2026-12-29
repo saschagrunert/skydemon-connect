@@ -35,6 +35,7 @@ export function stageOf(el) {
   const options = svg("g", { class: "fd-options", role: "radiogroup" });
   const stillWords = svg("g");
   const lateWords = svg("g", { class: "fd-late" });
+  const legs = mute("fd-legs fd-late");
   const readout = mute("fd-readout");
   const plot = svg("rect", {
     class: "fd-plot",
@@ -56,6 +57,7 @@ export function stageOf(el) {
     ownWind,
     options,
     svg("g", { class: "fd-words" }, stillWords, lateWords),
+    legs,
     readout,
     plot,
   );
@@ -82,6 +84,7 @@ export function stageOf(el) {
     options,
     stillWords,
     lateWords,
+    legs,
     readout,
     plot,
   };

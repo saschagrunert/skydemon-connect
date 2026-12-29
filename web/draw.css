@@ -188,6 +188,28 @@ path.fd-was {
 .fd-wind.fd-calm {
   fill: var(--fd-low);
 }
+/* The wind on a leg blows over a piece of the flight's line, that at an
+   airfield stands below its name. */
+.fd .fd-air {
+  fill: var(--fd-text);
+}
+.fd .fd-pale {
+  fill: var(--fd-pale);
+}
+.fd-end {
+  text-anchor: end;
+}
+.fd-way {
+  stroke: var(--fd-sky);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.fd-wind.fd-turned {
+  stroke: var(--fd-page);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
 /* Those of the others may be on the plan's line, which ends beside them. */
 .fd-wind.fd-other {
   stroke: var(--fd-page);

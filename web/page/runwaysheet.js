@@ -14,6 +14,7 @@
 /** @import { Child } from "./dom.js" */
 
 import { alternateName } from "./alternate.js";
+import { compass, galePart } from "./compass.js";
 import { h } from "./dom.js";
 import { freeSheet, holdSheet, settleTaps } from "./frame.js";
 import {
@@ -40,6 +41,7 @@ import {
   needed,
   runwayName,
   sentence,
+  tailDot,
   windWords,
 } from "./runwaywords.js";
 import { counted, number, signed, unbroken } from "./text.js";
@@ -172,29 +174,18 @@ function list(app, field) {
   const { airfield, sums, code } = field;
   const [taken] = sums.ends;
   const all = inOrder(sums.ends);
-  const shown = sheet.isAll || all.length <= FEW + 2 ? all : fewOf(sums.ends);
+  const shown = sheet.isAll || all.length <= FEW + 2 ? all : fewOf(field);
   const hasOwn = all.some(({ own }) => own);
   return h(
     "div",
     { class: "panel strips" },
     h("h2", null, "Runway at ", nb(alternateName(airfield))),
-    taken &&
-      h(
-        "p",
-        { class: "lead" },
-        `${runwayName(taken)}. ${WHY[sums.why]}`,
-        sums.why === "picked" && [
-          " ",
-          link("runway-auto", "Choose for me", () =>
-            pick(app, field, { end: "" }),
-          ),
-        ],
-      ),
+    airPart(field, taken && whyPart(app, field, taken)),
     h(
       "div",
       { class: "all-ends", role: "radiogroup", "aria-label": "Runway" },
       shown.map((end) =>
-        endRow(field.role, end, end === taken, () =>
+        endRow(field, end, end === taken, () =>
           pick(app, field, { end: end.name }),
         ),
       ),
@@ -230,6 +221,7 @@ function list(app, field) {
       "p",
       { class: "fine" },
       [
+        field.air && "Directions are true, not magnetic.",
         farWords([field]),
         taken?.needM && sums.source && sentence(sums.source),
         taken?.needM && sums.assumed.map(sentence).join(" "),
@@ -241,6 +233,38 @@ function list(app, field) {
     ),
   );
 }
+
+/**
+ * The wind with its compass, beside why it is this runway.
+ *
+ * @param {PlanField} field
+ * @param {Child} lead
+ */
+const airPart = (field, lead) =>
+  field.air
+    ? h(
+        "div",
+        { class: "aired" },
+        compass(field, field.air.wind),
+        h("div", null, galePart(field.air), lead),
+      )
+    : lead;
+
+/**
+ * @param {App} app
+ * @param {PlanField} field
+ * @param {EndSums} taken
+ */
+const whyPart = (app, field, taken) =>
+  h(
+    "p",
+    { class: "lead" },
+    `${runwayName(taken)}. ${WHY[field.sums.why]}`,
+    field.sums.why === "picked" && [
+      " ",
+      link("runway-auto", "Choose for me", () => pick(app, field, { end: "" })),
+    ],
+  );
 
 /**
  * The runway's condition, with what the forecast has to say.
@@ -282,16 +306,18 @@ const inOrder = (ends) =>
   );
 
 /**
- * Those of many to show at first: the one taken, the pilot's own, and those
- * with the most wind from ahead, else the longest. Their condition changes
- * neither.
+ * Those of many to show at first: the one taken, the pilot's own, the best
+ * in this wind, and those with the most wind from ahead, else the longest.
+ * Their condition changes neither.
  *
- * @param {EndSums[]} ends
+ * @param {PlanField} field
  */
-function fewOf([taken, ...others]) {
+function fewOf({ best: favoured, sums }) {
+  const [taken, ...others] = sums.ends;
   const best = others.sort(
     (a, b) =>
       Number(b.own) - Number(a.own) ||
+      Number(b.name === favoured) - Number(a.name === favoured) ||
       (b.headKt ?? 0) - (a.headKt ?? 0) ||
       b.lengthM - a.lengthM,
   );
@@ -301,12 +327,13 @@ function fewOf([taken, ...others]) {
 /**
  * A runway to pick, with how much of it there is to land on.
  *
- * @param {PlanField["role"]} role
+ * @param {PlanField} field
  * @param {EndSums} end
  * @param {boolean} isTaken
  * @param {() => void} act
  */
-function endRow(role, end, isTaken, act) {
+function endRow(field, end, isTaken, act) {
+  const { role, best } = field;
   const { name, own, lengthM, thresholdM, availableM, surface } = end;
   const { needM, verdict } = end;
   const isNamed = name !== "" && name !== "yours";
@@ -327,8 +354,20 @@ function endRow(role, end, isTaken, act) {
       disabled: name === "",
       onchange: act,
     }),
-    h("b", null, isNamed ? name : "?"),
-    h("span", { class: "made" }, what, h("small", null, windWords(end))),
+    h(
+      "b",
+      null,
+      h("span", { class: "end" }, isNamed ? name : "?"),
+      isNamed &&
+        name === best &&
+        h("small", null, "best", h("span", { class: "sr" }, " in this wind")),
+    ),
+    h(
+      "span",
+      { class: "made" },
+      what,
+      h("small", null, tailDot(end), windWords(field, end)),
+    ),
     needM > 0
       ? h(
           "span",

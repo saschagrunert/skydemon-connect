@@ -25,7 +25,7 @@ const SHARE = 0.36;
 const MOVES = [0, 7, -7, 12, -12, 17, -17];
 
 /** @type {(tail: number) => string} */
-const windClass = (tail) =>
+export const windClass = (tail) =>
   Math.abs(tail) < CALM ? "fd-calm" : tail > 0 ? "fd-tail" : "fd-headwind";
 
 /**

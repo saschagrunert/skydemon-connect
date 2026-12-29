@@ -28,14 +28,27 @@ const (
 
 // along is the wind on e, from ahead and from the right, in knots: not ok is
 // one, or a course, that isn't known.
-func (e *End) along(wind *Wind) (float64, float64, bool) {
-	if wind == nil || e.Course == nil || !known(*e.Course) {
+func (e *End) along(wind *Wind) (float64, float64, bool) { return wind.along(e.Course) }
+
+// along is w on a runway of a true course: see End.along.
+func (w *Wind) along(course *float64) (float64, float64, bool) {
+	if w == nil || course == nil || !known(*course) {
 		return 0, 0, false
 	}
 
-	by := (float64(wind.Deg) - *e.Course) * math.Pi / halfTurn
+	by := (float64(w.Deg) - *course) * math.Pi / halfTurn
 
-	return float64(wind.Kt) * math.Cos(by), float64(wind.Kt) * math.Sin(by), true
+	return float64(w.Kt) * math.Cos(by), float64(w.Kt) * math.Sin(by), true
+}
+
+// Across is CrossKt in another wind, as in gusts.
+func (e *EndSums) Across(wind *Wind) *int {
+	_, cross, ok := wind.along(e.Course)
+	if !ok {
+		return nil
+	}
+
+	return new(int(math.Round(cross)))
 }
 
 // usable is how much of e there is for op: past its displaced threshold for
@@ -149,6 +162,24 @@ func betterEnd(field *Field, ends []End, i int, need func(i int) (int, bool)) in
 	}
 
 	return i
+}
+
+// runways are f's ends, but for helipads.
+func (f *Field) runways() []End {
+	return slices.DeleteFunc(slices.Clone(f.Ends), func(e End) bool {
+		return !e.Own && !(e.usable(f.Op) >= runwayMinM)
+	})
+}
+
+// Favoured is the name of the end that the wind favours at a field, whatever
+// is picked or planned there, "" for none.
+func Favoured(field *Field) string {
+	ends := field.runways()
+	if i := favoured(field, ends); i >= 0 {
+		return ends[i].Name
+	}
+
+	return ""
 }
 
 // favoured is the one of ends that the wind favours, below 0 for none.

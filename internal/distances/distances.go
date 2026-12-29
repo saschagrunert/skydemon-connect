@@ -202,6 +202,8 @@ type EndSums struct {
 	Name    string  `json:"name"`
 	Own     bool    `json:"own"`
 	Surface Surface `json:"surface"`
+	// Course is End.Course, which the simulator's app has no use for.
+	Course *float64 `json:"-"`
 	// About is what was counted of it, e.g. "asphalt, wet, 0.3 % up", and
 	// Ground, "asphalt, wet", and Slope, "0.3 % up", its parts: Slope is ""
 	// for not known, which About says.

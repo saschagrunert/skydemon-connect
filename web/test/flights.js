@@ -265,6 +265,28 @@ function thinned(path) {
 const SLOWEST = 20;
 
 /**
+ * The points of a way with the track of each leg, and in a wind that of the
+ * leg to it, which blows a little across.
+ */
+const withLegs = (way, levels, wind) =>
+  way.map((point, i) => {
+    if (i === 0) {
+      return { ...point, track: null, wind: null };
+    }
+    const track = 100 + 20 * (i % 4);
+    const tail = wind?.(levels[i - 1], (way[i - 1].nm + point.nm) / 2) ?? null;
+    const from = (track + (tail < 0 ? 330 : 150) + 40 * (i % 3)) % 360 || 360;
+    const kt = Math.round(Math.abs(tail) * 1.2);
+    return { ...point, track, wind: wind && { tail, from, kt } };
+  });
+
+/** The wind at the ground of both airfields, the first one's with gusts. */
+const GROUND = [
+  { from: 280, kt: 12, gustKt: 20 },
+  { from: 303, kt: 9, gustKt: null },
+];
+
+/**
  * A flight as flown in a wind over the same places: each step of its path
  * takes as long as that leaves it. null where that gets it nowhere.
  */
@@ -419,7 +441,11 @@ export function flightOf({
     const levels = legs.map(({ ft }) => ft);
     const levelUnits = legs.map((leg) => leg.unit);
     const dist = last(way).nm;
-    const common = { points: way, dist, elev, levels, levelUnits };
+    const common = {
+      points: withLegs(way, levels, wind),
+      ground: wind ? GROUND : [null, null],
+      ...{ dist, elev, levels, levelUnits },
+    };
     const highest = Math.max(...levels);
     if (!known) {
       return { ...UNKNOWN, ...common, top: highest };

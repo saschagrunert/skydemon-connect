@@ -173,6 +173,8 @@ export interface Frame {
   /** The clock's axis, the names below it, the flags' words above. */
   axis: number;
   names: number;
+  /** The line of the winds below the names, null without a forecast. */
+  wind: number | null;
   flag: number;
   /** Where the sky begins, below the flags or the control. */
   sky: number;

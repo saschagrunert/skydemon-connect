@@ -96,11 +96,14 @@ browserTest(
   "an aircraft forgotten in another tab is kept again once it is opened",
   PC,
   async ({ page, url }) => {
-    const files = [DA40, "EDKB-EDFE.flightplan"];
+    const files = [
+      [DA40, ".air-head"],
+      ["EDKB-EDFE.flightplan", ".plan .facts"],
+    ];
     await page.goto(url);
-    for (const file of files) {
+    for (const [file, opened] of files) {
       await open(page, file);
-      await page.locator(".air-head, .plan .facts").waitFor();
+      await page.locator(opened).waitFor();
       const other = await page.context().newPage();
       await other.goto(url + "#aircraft");
       await says(other, "Diamond DA40D");

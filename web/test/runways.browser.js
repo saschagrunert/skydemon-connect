@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
-import { faults } from "./measures.js";
+import { arrows, faults, isAlong } from "./measures.js";
 import {
   CESSNA,
   PC,
@@ -109,7 +109,7 @@ browserTest(
     assert.equal(await page.locator(".assumed").count(), 0);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m asphalt, level, \d+ kt headwind(, \d+ from the (left|right))?, gusts 17, 15 °C, by ICON-D2 Rain is forecast, but the figures are for a dry runway\. Set condition$/,
+      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m N 290° 10 kt, gusts 17 ICON-D2 10 kt headwind asphalt, level, 15 °C Rain is forecast, but the figures are for a dry runway\. Set condition$/,
     );
     const now = await picture(page, 0).getAttribute("aria-label");
     const metres = (label) =>
@@ -117,7 +117,7 @@ browserTest(
     assert.ok(metres(now) < Number(hot), `${now}, before: ${still}`);
     assert.match(
       await says(page, 1),
-      /^Landing EDFE Runway 26 .*1,400 m asphalt, .* from the right, gusts 17, 15 °C, by ICON-D2/,
+      /^Landing EDFE Runway 26 .*1,400 m N 290° 10 kt, gusts 17 ICON-D2 9 kt headwind, 4 from the right, 7 in gusts asphalt, 0\.3 % \w+, 15 °C/,
     );
     // A landing begins at the threshold, which is farther in here.
     assert.match(
@@ -137,6 +137,209 @@ browserTest(
       `${await leftAt(0)} m left at EDKB, ${await leftAt(1)} m at EDFE, if dry Runways`,
     );
     assert.equal(await page.locator(".strip-line .dot.open").count(), 1);
+  },
+);
+
+/** How a part of the compass is turned, in degrees, null for none. */
+const turnIn = async (page, part, i = 0) => {
+  const one = lanes(page).nth(i).locator(`.compass .${part}`);
+  return (await one.count()) === 0
+    ? null
+    : Number(
+        /rotate\((\d+)/.exec(await one.first().getAttribute("transform"))[1],
+      );
+};
+/** From where the runway in the compass begins to its middle, degrees. */
+const runwayIn = (page) =>
+  page.evaluate(() => {
+    const [keys, ring] = [".keys", "circle"].map((part) => {
+      const { left, right, top, bottom } = document
+        .querySelector(`.compass ${part}`)
+        .getBoundingClientRect();
+      return [(left + right) / 2, (top + bottom) / 2];
+    });
+    const up = Math.atan2(ring[0] - keys[0], keys[1] - ring[1]);
+    return ((up * 180) / Math.PI + 360) % 360;
+  });
+/** The first weathers of a sky, one after the other. */
+const windsOf = (...all) => {
+  const next = all.map(([weather, gusts]) => (request) => {
+    const answer = windOf(weather)(request);
+    return gusts || !answer
+      ? answer
+      : { ...answer, body: answer.body.replace(/wind_gusts/g, "none") };
+  });
+  let i = 0;
+  return {
+    answer: (request) => next[i](request),
+    begin: () => void (i = 0),
+    turn: () => void i++,
+  };
+};
+const skies = windsOf(
+  [always(320, 12), true],
+  [always(100, 12), true],
+  [always(320, 12), false],
+  [always(320, 0), true],
+  [always(20, 12), true],
+  [always(292, 12), true],
+  [always(20, 5), true],
+);
+
+browserTest(
+  "a compass has the runway, the aircraft and the wind, and the words the same",
+  { ...PC, answer: skies.answer },
+  async ({ page, url }) => {
+    // The same ones in each browser.
+    skies.begin();
+    // Without a forecast there is none.
+    await fly(page, url);
+    assert.equal(await page.locator(".compass").count(), 0);
+    const again = async () => {
+      skies.turn();
+      await tap(page, "wind");
+      await tappable(page);
+      await tap(page, "wind-get");
+      await pane(page).getByText("got just now").waitFor();
+      await close(page);
+      await settled(page);
+    };
+    const told = (i) => textOf(lanes(page).nth(i).locator(".breeze > div"));
+
+    // From 30 degrees to the right of 290.
+    await addWind(page);
+    for (const [part, degrees] of [
+      ["lies", 290],
+      ["plane", 290],
+      ["gust", 320],
+    ]) {
+      assert.equal(await turnIn(page, part), degrees, part);
+    }
+    // So it is seen: the wind blows to the southeast, onto a runway to the
+    // west.
+    const [blows] = await arrows(page, ".compass .gust");
+    assert.ok(isAlong(blows, 140), `the wind blows to ${blows}`);
+    const begins = await runwayIn(page);
+    assert.ok(isAlong(begins, 290), `the runway goes to ${begins}`);
+    assert.equal(
+      await told(0),
+      "320° 12 kt, gusts 20 ICON-D2 10 kt headwind, 6 from the right, 10 in gusts asphalt, level, 15 °C",
+    );
+    assert.equal(await turnIn(page, "lies", 1), 264);
+    assert.match(
+      await told(1),
+      / 7 kt headwind, 10 from the right, 17 in gusts asphalt/,
+    );
+    const compass = lanes(page).first().locator(".compass");
+    assert.equal(await compass.getAttribute("aria-hidden"), "true");
+
+    // Which end is taken turns it, and a tailwind has a dot and its word.
+    await tap(page, "runway-from");
+    const rows = pane(page).locator(".strip-of");
+    assert.deepEqual(
+      await rows.evaluateAll((all) =>
+        all.map((one) => one.querySelector("b").textContent),
+      ),
+      ["11", "29best in this wind"],
+    );
+    assert.match(
+      await textOf(rows.first()),
+      /10 kt tailwind, 6 from the left, 10 in gusts/,
+    );
+    assert.equal(await rows.first().locator(".made .dot.amber").count(), 1);
+    assert.equal(await rows.last().locator(".made .dot").count(), 0);
+    assert.match(
+      await textOf(pane(page)),
+      /Directions are true, not magnetic\./,
+    );
+    await rows.first().click();
+    // It stays the best.
+    assert.match(await textOf(rows.last()), /^29 best in this wind /);
+    await close(page);
+    assert.equal(await turnIn(page, "lies"), 110);
+    assert.equal(await turnIn(page, "gust"), 320);
+    await tap(page, "runway-from");
+    await tap(page, "runway-auto");
+    await close(page);
+    // Each has its own gusts: those of 26 are 17 kt.
+    await tap(page, "runway-to");
+    assert.match(
+      await textOf(rows.filter({ hasText: "26L" })),
+      / 7 kt headwind, 10 from the right, 16 in gusts/,
+    );
+    await close(page);
+
+    // Of a wind from 100 degrees 11 is the best, and is taken.
+    await again();
+    assert.equal(await turnIn(page, "lies"), 110);
+    assert.equal(await turnIn(page, "gust"), 100);
+    assert.match(
+      await told(0),
+      /^100° 12 kt, gusts 20 ICON-D2 12 kt headwind, 2 from the left, 3 in gusts/,
+    );
+
+    // Without its gusts nothing is said of them but that.
+    await again();
+    assert.match(
+      await told(0),
+      /^320° 12 kt, gusts not known ICON-D2 10 kt headwind, 6 from the right asphalt/,
+    );
+
+    // Nor does a calm blow from anywhere, or favour a runway.
+    await again();
+    assert.match(await told(0), /^Calm ICON-D2 asphalt/);
+    assert.equal(await turnIn(page, "gust"), null);
+    await tap(page, "runway-from");
+    assert.match(await textOf(rows.first()), /no wind/);
+    assert.doesNotMatch(await textOf(pane(page)), /best/);
+    await close(page);
+
+    // Only from the side, and from there only in gusts.
+    await again();
+    assert.match(
+      await told(0),
+      /^020° 12 kt, gusts 20 ICON-D2 12 kt from the (right|left), 20 in gusts asphalt/,
+    );
+    await again();
+    assert.match(
+      await told(0),
+      /^290° 12 kt, gusts 20 ICON-D2 12 kt headwind, 1 from the right in gusts asphalt/,
+    );
+    // Hardly any gusts aren't told, nor what they are from the side.
+    await again();
+    assert.match(
+      await told(0),
+      /^020° 5 kt ICON-D2 5 kt from the (right|left) asphalt/,
+    );
+  },
+);
+
+browserTest(
+  "the wind is there without a runway, and without its direction",
+  { ...PHONE, answer: windOf(always(320, 12)) },
+  async ({ page, url }) => {
+    // At a place without an airfield, and at one with an own runway.
+    await fly(page, url, alternate("N500000.00 E0080000.00"));
+    await addWind(page);
+    await ownRunway(page, "from", "700", "Grass");
+    await close(page);
+    for (const [i, words] of [
+      [0, /^320° 12 kt, gusts 20 ICON-D2 yours, grass, slope not known/],
+      [2, /^320° 12 kt, gusts 20 ICON-D2$/],
+    ]) {
+      assert.equal(await turnIn(page, "lies", i), null);
+      assert.equal(await turnIn(page, "plane", i), null);
+      assert.equal(await turnIn(page, "gust", i), 320);
+      assert.match(
+        await textOf(lanes(page).nth(i).locator(".breeze > div")),
+        words,
+      );
+    }
+    for (const width of [320, 375, 430, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      assert.deepEqual(await faults(page), [], `${width} px`);
+    }
   },
 );
 
@@ -206,7 +409,7 @@ browserTest(
     await close(page);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Your runway \d+ m too short needs \d+ m 400 m yours, grass, slope not known, 15 °C, by ICON-D2 Direction of the runway not known, no wind counted\. Rain/,
+      /^Takeoff EDKB Your runway \d+ m too short needs \d+ m 400 m N 290° 10 kt, gusts 17 ICON-D2 yours, grass, slope not known, 15 °C Direction of the runway not known, no wind counted\. Rain/,
     );
     assert.match(
       await picture(page, 0).getAttribute("aria-label"),
@@ -220,7 +423,7 @@ browserTest(
     await close(page);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left \d+ m advised needs \d+ m 600 m yours, paved, .* headwind.*, gusts 17, 15 °C, by ICON-D2/,
+      /^Takeoff EDKB Runway 29 \d+ m left \d+ m advised needs \d+ m 600 m N 290° 10 kt, gusts 17 ICON-D2 10 kt headwind yours, paved, .*15 °C/,
     );
     assert.match(await notes(page), /EDKB is tight\. Runways/);
 
@@ -453,7 +656,7 @@ browserTest(
       name: "Runway",
       exact: true,
     });
-    const names = () => ends.locator(".strip-of > b").allInnerTexts();
+    const names = () => ends.locator(".strip-of .end").allInnerTexts();
     assert.deepEqual(await names(), ["08", "08R", "26", "26L"]);
     assert.match(await textOf(pane(page)), /Runway 26\. The wind favours it\./);
     // To land on is what is past the threshold.

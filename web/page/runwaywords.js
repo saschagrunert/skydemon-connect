@@ -7,7 +7,8 @@
 /** @import { Child } from "./dom.js" */
 
 import { isGusty } from "../draw/words.js";
-import { h, s } from "./dom.js";
+import { h } from "./dom.js";
+import { dot, nb } from "./parts.js";
 import { number } from "./text.js";
 
 /** What can be on a runway, as the Go part has it, by what it is called. */
@@ -82,38 +83,50 @@ export function aboutWords({ about, own }, state) {
 }
 
 /**
- * The wind along a runway, null for not known, with an arrow as it blows
- * onto one that is flown to the right.
+ * The wind along a runway and across it, null for not known, e.g. "10 kt
+ * headwind, 6 from the right, 10 in gusts": the gusts where they are told,
+ * and blow more across it.
  *
- * @param {Pick<EndSums, "headKt" | "crossKt">} end
+ * @param {Pick<PlanField, "air" | "sums" | "crossGustKt">} field
+ * @param {EndSums} end one of its runways
  * @returns {Child}
  */
-export function windWords({ headKt, crossKt }) {
+export function windWords({ air, sums, crossGustKt }, end) {
+  const { headKt, crossKt } = end;
   if (headKt === null || crossKt === null) {
     return null;
   }
-  const across = Math.abs(crossKt);
-  const from = `from the ${crossKt > 0 ? "right" : "left"}`;
-  if (headKt === 0) {
-    return across === 0
-      ? "no wind"
-      : [arrow(headKt, crossKt), `${number(across)}\u00a0kt ${from}`];
-  }
-  return h(
-    "span",
-    { class: headKt < 0 && "behind" },
-    h(
-      "span",
-      { class: "nb" },
-      arrow(headKt, crossKt),
-      `${number(Math.abs(headKt))}\u00a0kt ${headKt > 0 ? "headwind" : "tailwind"}`,
-    ),
-    across > 0 && [
-      ", ",
-      h("span", { class: "nb" }, `${number(across)} ${from}`),
-    ],
-  );
+  const gustKt = crossGustKt[sums.ends.indexOf(end)] ?? 0;
+  const [across, most] = [crossKt, gustKt].map(Math.abs);
+  const isMore = air !== null && isGusty(air.wind) && most > across;
+  const from = `from the ${(crossKt || gustKt) > 0 ? "right" : "left"}`;
+  const unit = headKt === 0 ? "\u00a0kt" : "";
+  const along = headKt > 0 ? "headwind" : "tailwind";
+  const beside = [
+    across > 0 && `${number(across)}${unit} ${from}`,
+    isMore && `${number(most)}${across > 0 ? "" : ` ${from}`} in gusts`,
+  ].filter(Boolean);
+  // The line rather breaks between the two than within what is from the side.
+  const parts = [
+    headKt !== 0 && nb(`${number(Math.abs(headKt))}\u00a0kt ${along}`),
+    beside.length > 0 &&
+      h(
+        "span",
+        { class: "beside" },
+        beside.map((part, i) => [i > 0 && ", ", nb(part || "")]),
+      ),
+  ].filter(Boolean);
+  return parts.length === 0
+    ? "no wind"
+    : parts.map((part, i) => [i > 0 && ", ", part]);
 }
+
+/**
+ * What a tailwind has before its words, as it takes more runway.
+ *
+ * @param {Pick<EndSums, "headKt">} end
+ */
+export const tailDot = ({ headKt }) => (headKt ?? 0) < 0 && dot("amber");
 
 /**
  * The gusts behind a wind, where they are told, or not known.
@@ -124,19 +137,5 @@ export function windWords({ headKt, crossKt }) {
 export const gustWords = (wind) =>
   (wind.gustKt === null || isGusty(wind)) && [
     ", ",
-    h("span", { class: "nb" }, `gusts ${wind.gustKt ?? "not known"}`),
+    nb(`gusts ${wind.gustKt ?? "not known"}`),
   ];
-
-/**
- * @param {number} headKt
- * @param {number} crossKt
- */
-const arrow = (headKt, crossKt) =>
-  s(
-    "svg",
-    { class: "blow", viewBox: "0 0 14 14", "aria-hidden": "true" },
-    s("path", {
-      transform: `rotate(${((Math.atan2(crossKt, headKt) * 180) / Math.PI).toFixed()} 7 7)`,
-      d: "M12.5 7H2M5.6 3.2 1.6 7l4 3.8",
-    }),
-  );

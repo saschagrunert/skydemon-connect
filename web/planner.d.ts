@@ -955,6 +955,11 @@ export interface Choice {
   dist: number;
   /** The elevations of the start and the end, ft: 0 where not known. */
   elev: [number, number];
+  /**
+   * The wind at the ground at the start as it takes off, and at the end as it
+   * lands: null in still air, and where it isn't known.
+   */
+  ground: [FieldWind | null, FieldWind | null];
   /** The altitude of each leg, ft. */
   levels: number[];
   /**
@@ -1171,6 +1176,9 @@ export interface ChoicePoint {
   nm: number;
   /** NM of the leg to it, as Leg.nm, 0 for the start. */
   leg: number;
+  /** The leg's track and its wind, as Leg has them: null for the start. */
+  track: number | null;
+  wind: LegWind | null;
 }
 
 /**
@@ -1298,6 +1306,22 @@ export interface PlanField {
   sums: Sums;
   /** Null in still air, and where the wind there isn't known. */
   air: FieldAir | null;
+  /**
+   * Where the runway taken goes, sums.ends[0], 1 to 360 degrees true, null for
+   * none, or not known.
+   */
+  course: number | null;
+  /**
+   * The runway to mark as the best in this wind, by EndSums.name, whatever is
+   * picked: "" for none, as in less than 5 kt, or where it is too short or
+   * has a reason for no figure.
+   */
+  best: string;
+  /**
+   * EndSums.crossKt as it is in gusts from the same direction, for each of
+   * sums.ends: [] in a calm, and where the gusts aren't known.
+   */
+  crossGustKt: (number | null)[];
 }
 
 /** The forecast at an airfield, for a takeoff or a landing. */

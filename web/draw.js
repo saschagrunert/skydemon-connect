@@ -63,6 +63,7 @@ import {
   symbolScale,
   wayElements,
 } from "./draw/sky.js";
+import { legWinds } from "./draw/legwinds.js";
 import { stageOf } from "./draw/stage.js";
 import { forgetWidths, setAttributes, svg, through } from "./draw/svg.js";
 import { isWindy, windElements } from "./draw/wind.js";
@@ -468,6 +469,8 @@ class View {
     this.#labels = labels;
     this.#blow(labels.places);
     stage.ground.replaceChildren(...labels.axis);
+    const xs = spotsOf(frame, pick, shape).map(({ x }) => x);
+    stage.legs.replaceChildren(...legWinds(frame, pick, xs, this.#names));
     stage.stillGaps.replaceChildren(...labels.places.gaps.map(gapElement));
     stage.lateGaps.replaceChildren(...labels.places.lateGaps.map(gapElement));
     stage.stillWords.replaceChildren(...labels.words);

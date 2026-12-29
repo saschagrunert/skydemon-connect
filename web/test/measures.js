@@ -15,6 +15,44 @@
  */
 export const faults = (page, how = {}) => page.evaluate(faultsIn, how);
 
+/**
+ * Where the arrows of a selector point on the page, by their shape: degrees
+ * clockwise from up. An arrow is widest at its head.
+ *
+ * @param {import("playwright").Page} page
+ * @param {string} selector
+ */
+export const arrows = (page, selector) =>
+  page.evaluate(
+    (which) =>
+      [...document.querySelectorAll(which)].map((path) => {
+        const length = path.getTotalLength();
+        const outline = Array.from({ length: 100 }, (_, i) =>
+          path
+            .getPointAtLength((length * i) / 100)
+            .matrixTransform(path.getScreenCTM()),
+        );
+        const apart = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+        const farthest = (from) =>
+          outline.reduce((a, b) => (apart(from, b) > apart(from, a) ? b : a));
+        const tail = farthest(farthest(outline[0]));
+        const ends = [tail, farthest(tail)];
+        const beside = ({ x, y }) =>
+          Math.abs(
+            (ends[1].x - ends[0].x) * (y - ends[0].y) -
+              (ends[1].y - ends[0].y) * (x - ends[0].x),
+          );
+        const wing = outline.reduce((a, b) => (beside(b) > beside(a) ? b : a));
+        const [from, to] = ends.sort((a, b) => apart(wing, b) - apart(wing, a));
+        const up = Math.atan2(to.x - from.x, from.y - to.y);
+        return ((up * 180) / Math.PI + 360) % 360;
+      }),
+    selector,
+  );
+
+/** Whether two directions are the same, as far as a shape tells them. */
+export const isAlong = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < 5;
+
 /** Runs in the page, and so has all it needs in it. */
 function faultsIn({ touch = false, cuts = false }) {
   /** What a finger hits, in px, as Apple and Google have it. */

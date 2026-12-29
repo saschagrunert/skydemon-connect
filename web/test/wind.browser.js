@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
-import { faults } from "./measures.js";
+import { arrows, faults, isAlong } from "./measures.js";
 import {
   CESSNA,
   DA40,
@@ -58,10 +58,7 @@ import {
 } from "./weather.js";
 
 /** What a runway's line says of its wind, and of whose it is. */
-const blows = async (page, i) =>
-  /, (\d+ kt \w+wind\b.*, by [^.]*?)(?= The | Rain |$)/.exec(
-    await textOf(page.locator(".tells").nth(i)),
-  )?.[1];
+const blows = async (page, i) => textOf(page.locator(".breeze > div").nth(i));
 /** Whose forecast counts, below the drawing. */
 const credit = async (page) =>
   /Weather data by Open-Meteo\.com(.*?\.)/.exec(
@@ -129,7 +126,7 @@ windTest(
     );
     assert.match(
       await drawn(page.locator(".fd-foot").last()),
-      /^Wind forecast for 14:00Z/,
+      /^Wind for 14:00Z/,
     );
     assert.match(await textOf(page.locator(".limits")), /Open-Meteo/);
 
@@ -150,6 +147,74 @@ windTest(
     );
     await goTo(page, "plan");
     assert.equal(sky.asked.length, 1);
+  },
+);
+
+/** The line below the points: its words, and how its arrows are turned. */
+const legLine = (page) =>
+  page.evaluate(() => {
+    const all = (what) => [...document.querySelectorAll(`.fd-legs ${what}`)];
+    return {
+      words: all("text").map((one) => one.textContent),
+      turns: all("path.fd-wind").map((one) =>
+        Number(/rotate\((\d+)/.exec(one.getAttribute("transform"))[1]),
+      ),
+    };
+  });
+
+windTest(
+  "the line below the points has the wind at both airfields and on the legs",
+  PC,
+  async ({ page, sky }) => {
+    sky.answer = windOf(({ ft }) => (ft < 100 ? [280, 12] : [270, 25]));
+    assert.deepEqual(await legLine(page), { words: [], turns: [] });
+    await addWind(page);
+    await settled(page);
+    // Onto tracks of 128 and 130 degrees from behind on the right: to the
+    // right and up.
+    const line = {
+      words: ["280°/12 G20", "280°/12 G20", "270°/25", "270°/25"],
+      turns: [322, 320],
+    };
+    assert.deepEqual(await legLine(page), line);
+    // So it is seen: up is 0, the flight's way 90.
+    const seen = await arrows(page, ".fd-legs path.fd-wind");
+    assert.ok(isAlong(seen[0], 52) && isAlong(seen[1], 50), seen.join());
+    // It is there for each question.
+    await row(page, "Power").click();
+    await settled(page);
+    assert.deepEqual(await legLine(page), line);
+    // Where there is little room the legs' words give way, the gusts don't.
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await settled(page);
+    const { words, turns } = line;
+    assert.deepEqual(await legLine(page), { words: words.slice(0, 2), turns });
+  },
+);
+
+windTest(
+  "a leg's wind is that at its own altitude, also with the steps moved",
+  { ...PC, files: ["EDKB-EDFE Rhine.flightplan"] },
+  async ({ page, sky }) => {
+    sky.answer = windOf(({ ft }) => [270, ft / 200]);
+    await addWind(page);
+    const seen = new Set();
+    for (const name of [/^Steps/, /^1,000 ft higher/, /^2,000 ft higher/]) {
+      await page.locator(".hero").getByRole("radio", { name }).click();
+      await settled(page);
+      const { words } = await legLine(page);
+      const legs = words.slice(2);
+      assert.ok(legs.length >= 2, words.join());
+      // As in the table of the legs, each its own.
+      const table = await textOf(page.locator(".legs"));
+      const places = legs.map((one) => table.indexOf(one));
+      assert.ok(
+        places.every((at, i) => at > (places[i - 1] ?? -1)),
+        `${legs}, not as in ${table}`,
+      );
+      seen.add(legs.join());
+    }
+    assert.equal(seen.size, 3);
   },
 );
 
@@ -308,11 +373,11 @@ windTest(
     const check = async () => {
       assert.match(
         await blows(page, 0),
-        /^20 kt headwind, gusts 33, 15 °C, by ICON-D2$/,
+        /^290° 20 kt, gusts 33 ICON-D2 20 kt headwind asphalt, .* 15 °C$/,
       );
       assert.match(
         await blows(page, 1),
-        /^\d+ kt headwind, \d+ from the right, gusts 33, 15 °C, by ICON-EU$/,
+        /^290° 20 kt, gusts 33 ICON-EU 18 kt headwind, 9 from the right, 14 in gusts asphalt, .* 15 °C$/,
       );
       assert.equal(
         await credit(page),
@@ -344,7 +409,7 @@ windTest(
     const { searchParams } = new URL(sky.fields[0].url());
     assert.match(searchParams.get("models"), /^dwd_icon_d2_native,/);
     const check = async () => {
-      assert.match(await blows(page, 0), /, by ICON-EU$/);
+      assert.match(await blows(page, 0), / ICON-EU \d+ kt /);
       assert.equal(
         await credit(page),
         ": GFS on the way, ICON-EU at the airfields.",
@@ -383,7 +448,7 @@ windTest(
     const check = async (/** @type {string} */ i) => {
       assert.match(
         await blows(page, 0),
-        /, gusts not known, 15 °C, by GFS$/,
+        /^\d+° \d+ kt, gusts not known GFS \d+ kt headwind(, \d+ from the \w+)? asphalt/,
         i,
       );
       assert.equal(await credit(page), ": GFS.", i);

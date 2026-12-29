@@ -2241,7 +2241,7 @@ noscript p {
 
 /* A long name goes on up to the wind alone, then below itself. */
 .legs.windy td:first-child > span {
-  max-width: calc(100% + var(--fig) * 2.5);
+  max-width: calc(100% + var(--fig) * 1.8);
   white-space: normal;
 }
 
@@ -2830,25 +2830,126 @@ noscript p {
   display: block;
 }
 
-/* The wind onto a runway that is flown to the right. */
-.blow {
-  width: 0.95em;
-  height: 0.95em;
-  margin-right: 0.35em;
-  vertical-align: -0.12em;
+/* The wind at an airfield: a compass, and beside it what that says. */
+.breeze {
+  grid-column: 1 / -1;
 }
 
-.blow path {
+.aired {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 16px;
+}
+
+.breeze.aired {
+  margin-top: 6px;
+}
+
+/* No room beside the compass: a text twice as large on a phone. */
+@media (max-width: 15em) {
+  .aired {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.strips .aired {
+  margin: 10px 0 14px;
+}
+
+.strips .aired .lead {
+  margin: 2px 0 0;
+}
+
+.gale {
+  color: var(--ink);
+  font-size: var(--t5);
+}
+
+.gale .by {
+  color: var(--dim);
+  font-size: var(--t6);
+}
+
+.beside {
+  display: inline-block;
+}
+
+.gale .dot,
+.strip-of small .dot {
+  margin-right: 6px;
+}
+
+/* --behind is the ground's colour, for the halo of the wind and the aircraft. */
+.compass {
+  --behind: var(--page);
+
+  display: block;
+  overflow: visible;
+  width: 4.125rem;
+  height: 4.4rem;
+}
+
+.pane .compass {
+  --behind: var(--raised);
+}
+
+.compass .ring {
   fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke: var(--idle);
 }
 
-/* From behind it takes more runway. */
-.behind .blow path {
-  stroke: var(--amber);
+.compass .gap {
+  stroke: var(--behind);
+  stroke-width: 3;
+}
+
+.compass text {
+  fill: var(--dim);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.compass rect {
+  fill: var(--tar);
+}
+
+.compass .green rect {
+  fill: var(--grass);
+}
+
+.compass .mid {
+  stroke: #fff;
+  stroke-dasharray: 4 3;
+  opacity: 0.6;
+}
+
+.compass .keys {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.1;
+}
+
+.compass .green .mid,
+.compass .green .keys {
+  display: none;
+}
+
+.compass .plane,
+.compass .gust {
+  fill: var(--sky);
+  stroke: var(--behind);
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+  paint-order: stroke;
+}
+
+.compass .gust {
+  fill: var(--ink);
+}
+
+.compass .gust.behind {
+  fill: var(--amber);
 }
 
 /* The models of a forecast. */
@@ -3202,7 +3303,7 @@ noscript p {
     line-height: 1.45;
   }
 
-  .tells {
+  .breeze {
     grid-area: 2 / 2;
   }
 }
@@ -3265,11 +3366,11 @@ noscript p {
   position: relative;
   display: grid;
   /* Fixed, or its words wrap anew as the figures change. */
-  grid-template-columns: 2.75rem 1fr 4.5rem;
+  grid-template-columns: 3rem 1fr 4.5rem;
   align-items: center;
-  gap: 0 8px;
+  gap: 0 4px;
   min-height: 56px;
-  padding: 7px 10px;
+  padding: 7px 8px;
   border: 1px solid var(--idle);
   border-radius: 10px;
   cursor: pointer;
@@ -3311,6 +3412,12 @@ noscript p {
   font-size: var(--t3);
 }
 
+.strip-of > b small {
+  color: var(--ink);
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
 .strip-of .made,
 .strip-of .to {
   font-size: var(--t5);
@@ -3329,6 +3436,7 @@ noscript p {
 
 /* Why there is no figure, in a line of its own: the last column has room for
    one only. */
+.strip-of .made:has(+ .why),
 .strip-of .why {
   grid-column: 2 / -1;
 }
@@ -4719,7 +4827,8 @@ noscript p {
   .key,
   .dot,
   .ground,
-  .needs svg {
+  .needs svg,
+  .compass {
     forced-color-adjust: none;
   }
 
@@ -4850,12 +4959,6 @@ noscript p {
     display: none;
   }
 
-  /* The wind at three airfields, with its gusts and its model, needs a line
-     more than there is room for. */
-  body:has(.limits .apart):has(.lane:nth-child(3)) {
-    zoom: 0.585;
-  }
-
   /* On the screen the bar may have moved one down. */
   .log,
   .side {
@@ -4898,6 +5001,23 @@ noscript p {
   .lane {
     align-content: start;
     padding: 8px 0 6px;
+  }
+
+  /* The wind at three airfields takes the room of two lines more: a smaller
+     compass gives some of it, and all of the sheet the rest. */
+  .breeze.aired {
+    gap: 0 12px;
+    margin-top: 0;
+    line-height: 1.3;
+  }
+
+  .compass {
+    width: 3rem;
+    height: 3.2rem;
+  }
+
+  body:has(.lane:nth-child(3) .aired) {
+    zoom: 0.57;
   }
 
   /* In a line with whose figures they are. */
