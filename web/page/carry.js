@@ -49,7 +49,7 @@ export function carryOver({ state, planner }, now, versions) {
       state.flight = to.id;
     }
     if (planner && to && did[flight.id] && !carried[to.id]) {
-      const { picks, question, fields, air, departure, isStill } =
+      const { picks, power, question, fields, air, departure, isStill } =
         did[flight.id];
       const { simbrief, skydemon } = did[flight.id];
       // Those that mean nothing any more are gone by asking, and those that
@@ -84,6 +84,7 @@ export function carryOver({ state, planner }, now, versions) {
       carried[to.id] = {
         question,
         picks: picksOf(plan),
+        power,
         fields,
         // Where that wind isn't for all of it, checkAir in air.js says so.
         air,

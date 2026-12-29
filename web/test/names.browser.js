@@ -223,7 +223,7 @@ browserTest(
     await goTo(page, "aircraft");
     assert.match(
       await textOf(page.locator(".stored")),
-      /but your distances, runways and rates and the names of waypoints only until you close or reload this page\./,
+      /but your distances, runways, rates and powers and the names of waypoints only until you close or reload this page\./,
     );
   },
 );

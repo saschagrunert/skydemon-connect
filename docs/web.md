@@ -129,6 +129,13 @@ how much that is. A power the route names and its aircraft doesn't have is
 taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
+A SimBrief plan names no power: it gets the one you last picked under
+**Power** for that aircraft, and the page says so where SimBrief's figures
+mean another; else the one closest to SimBrief's airspeed and burn. A pick
+you take back doesn't count unless you saved it for SkyDemon. SkyDemon's
+routes keep their power, and so does an open SimBrief plan until the page is
+loaded again.
+
 **Add forecast** counts the flight in what is forecast for its
 departure: the wind, and at the airfields the gusts, the temperature, the
 pressure and the rain, see [the runways](#takeoff-and-landing). The line
@@ -417,6 +424,10 @@ on Plan, moved with the steps where it has some, and marks its power.
   slowest to its fastest at sea level. One that doesn't climb as high says
   so.
 - **SimBrief's plan**, first what differs, to copy SkyDemon's values over.
+  The power is the one the next flight made of the plan gets. An airspeed
+  or a burn in cruise within 3 % counts as about the same: SimBrief has one
+  model of the type, no field for its airspeed, and one fuel factor for all
+  altitudes.
 
 For an aircraft SkyDemon doesn't have yet, a SimBrief plan makes a starter
 one, for the simulator, with a list of what you have to add. On a PC, put
@@ -445,8 +456,8 @@ choose to forget it there:
 - the aircraft you opened, for the next time,
 - the names of waypoints in the files and SimBrief plans you opened, with
   their positions, likewise,
-- the distances, runways, hourly rates and fuel prices you entered, and the
-  currency, likewise,
+- the distances, runways, hourly rates and fuel prices you entered, the
+  currency, and the power you picked last for each aircraft, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - whether each flight gets its forecast by itself, likewise,

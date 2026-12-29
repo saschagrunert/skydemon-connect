@@ -38,6 +38,7 @@ import {
   samePicks,
 } from "./picks.js";
 import { CallError } from "./planner.js";
+import { savedPower } from "./powers.js";
 import { importLatest } from "./simbrief.js";
 import { cut, isShort, listed, zulu, zuluOfDay } from "./text.js";
 
@@ -499,6 +500,7 @@ function saveFile(app, flight, plan) {
     name: answer.name,
     whole: answer.wholeAircraft,
   };
+  savedPower(app, flight.id);
   showDone(app, "save-file");
 }
 

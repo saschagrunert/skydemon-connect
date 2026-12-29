@@ -88,6 +88,8 @@ export class CallError extends Error {
 export class Planner {
   /** The choices by flight, question and the other picks, see choices. */
   #choices = /** @type {Map<string, Choice[]>} */ (new Map());
+  /** The pilot's own as Go has them, but for the powers, as JSON. */
+  #mine = "";
 
   /** @param {Pick<Calling, "call">} go */
   constructor(go) {
@@ -123,10 +125,23 @@ export class Planner {
     if (answer.error) {
       throw new CallError(answer.error);
     }
-    if (CHANGING.has(name)) {
+    if (CHANGING.has(name) && !(name === "mine" && this.#isMine(arg))) {
       this.#choices.clear();
     }
     return { answer, bytes: raw.bytes ?? new Uint8Array() };
+  }
+
+  /**
+   * Notes the pilot's own, and says whether no choice changes with them: not
+   * with the powers, which are for the next SimBrief plan. The drawing would
+   * make all its rows anew under the finger that picks one.
+   *
+   * @param {object} arg
+   */
+  #isMine(arg) {
+    const before = this.#mine;
+    this.#mine = JSON.stringify({ ...arg, powers: [] });
+    return this.#mine === before;
   }
 
   /**

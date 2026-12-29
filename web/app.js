@@ -40,6 +40,7 @@ import { drawn } from "./page/pace.js";
 import { nb, noticeBox } from "./page/parts.js";
 import { flightOf, pickFor } from "./page/picks.js";
 import { planView } from "./page/plan.js";
+import { pickPower } from "./page/powers.js";
 import { Session } from "./page/session.js";
 import { importLatest, isImporting } from "./page/simbrief.js";
 import { isOpeningExample, startView } from "./page/start.js";
@@ -240,6 +241,7 @@ const app = {
     return (state.flights[flight] ??= {
       question: null,
       picks: {},
+      power: null,
       fields: {},
       air: null,
       departure: null,
@@ -251,7 +253,11 @@ const app = {
   takeFlights,
 
   pick(question, id) {
-    pickFor(app, state.flight, question, id);
+    if (question === "power") {
+      pickPower(app, state.flight, id);
+    } else {
+      pickFor(app, state.flight, question, id);
+    }
   },
 
   nameless: (error) =>
@@ -608,12 +614,13 @@ function takeState(kept) {
 function takeFlights(flights) {
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
-    const { question, picks, fields, air, departure, isStill } = did;
+    const { question, picks, power, fields, air, departure, isStill } = did;
     const { simbrief, skydemon } = did;
     if (typeof picks === "object" && picks !== null) {
       state.flights[id] = {
         question: question ?? null,
         picks,
+        power: power ?? null,
         fields: fields ?? {},
         air: isAir(air) ? air : null,
         departure: typeof departure === "number" ? departure : null,

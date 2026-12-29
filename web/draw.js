@@ -64,6 +64,7 @@ import {
   wayElements,
 } from "./draw/sky.js";
 import { legWinds } from "./draw/legwinds.js";
+import { watchSize } from "./draw/sizes.js";
 import { stageOf } from "./draw/stage.js";
 import { forgetWidths, setAttributes, svg, through } from "./draw/svg.js";
 import { isWindy, windElements } from "./draw/wind.js";
@@ -131,13 +132,12 @@ class View {
     this.#draw();
 
     // Its own width, and the size of the reader's text.
-    this.sizes = new ResizeObserver(() => {
+    this.stopSizes = watchSize(this.stage.ruler, () => {
       const px = el.clientWidth;
       if (px !== this.#width || textScale(px) !== this.#frame.scale) {
         this.redraw();
       }
     });
-    this.sizes.observe(this.stage.ruler);
     void document.fonts.ready.then(this.#measureAnew);
     if (document.readyState !== "complete") {
       // The page's styles may come later than its scripts, and without them
@@ -164,7 +164,7 @@ class View {
   }
 
   destroy() {
-    this.sizes.disconnect();
+    this.stopSizes();
     document.removeEventListener("pointerdown", this.#pressedElsewhere);
     cancelAnimationFrame(this.#animation);
     this.stopTimer();

@@ -24,6 +24,12 @@ const (
 	// differ by and be as good as the same.
 	sameKg = 1
 	sameKt = 1
+	// aboutSame is the part of SimBrief's airspeed or burn in cruise by which
+	// SkyDemon's may be off and be about the same: SimBrief has one model of the
+	// type, no field for its airspeed, and one factor for its burn at every
+	// altitude, so the pilot can't close such a gap. A step of the power is
+	// more, some 5 % of the airspeed and 15 % of the burn.
+	aboutSame = 0.03
 	// roundedBy is how many of its unit, kg or lb, SimBrief's fuel is off
 	// by at most, which it rounds to whole ones.
 	roundedBy = 0.501
@@ -145,7 +151,7 @@ func (p *Planner) comparison(
 	ours *craft,
 	theirs *opened,
 ) (*compared, error) {
-	out := compare(ours, theirs)
+	out := compare(ours, theirs, p.mine.Powers)
 	if theirs != nil || arg.Flight == "" {
 		return out, nil
 	}
@@ -223,8 +229,9 @@ func (f *opened) airframe() simbrief.Airframe {
 	return *a
 }
 
-// compare is ours beside the aircraft of theirs, either nil for none.
-func compare(ours *craft, theirs *opened) *compared {
+// compare is ours beside the aircraft of theirs, either nil for none, whose
+// plan has the cruise profile a route of it gets now, with the pilot's powers.
+func compare(ours *craft, theirs *opened, powers []MyPower) *compared {
 	out := &compared{
 		Plane: &flightplan.Aircraft{}, Plan: &simbrief.Plan{}, Frame: simbrief.Airframe{},
 		LevelFt: comparedFt, LevelOf: WhoseNobodys, Flown: nil, PowerOf: WhoseNobodys,
@@ -235,12 +242,16 @@ func compare(ours *craft, theirs *opened) *compared {
 	}
 
 	if theirs != nil {
-		// PickCruise notes the cruise in it.
+		// pickCruise notes the cruise in it.
 		plan := *theirs.SimBrief
 		out.Plan, out.Frame, out.PowerOf = &plan, theirs.airframe(), WhoseSimBrief
 
 		if plan.LevelFt > 0 {
 			out.LevelFt, out.LevelOf = plan.LevelFt, WhoseSimBrief
+		}
+
+		if _, byPilot := pickCruise(&plan, out.Plane, powers); byPilot {
+			out.PowerOf = WhoseLast
 		}
 	}
 
@@ -277,7 +288,7 @@ func (c *compared) rows() []AircraftRow {
 		cruise, burn, c.equipmentRow(),
 	}
 
-	order := []RowState{RowDifferent, RowSame, RowUnknown}
+	order := []RowState{RowDifferent, RowSame, RowAbout, RowUnknown}
 
 	slices.SortStableFunc(out, func(a, b AircraftRow) int {
 		return cmp.Compare(slices.Index(order, a.State), slices.Index(order, b.State))
@@ -309,13 +320,6 @@ func row(what AircraftWhat, ours, theirs []Value, same bool, note string) Aircra
 	}
 
 	return out
-}
-
-// at is r, of a value at the altitude compared at.
-func (c *compared) at(r AircraftRow) AircraftRow {
-	r.LevelFt = &c.LevelFt
-
-	return r
 }
 
 // typeRow is of the types, of which one model may have several, e.g. T182
@@ -408,17 +412,29 @@ func (c *compared) taxiRow() AircraftRow {
 		c.sameFuel(ours, theirs), "")
 }
 
-// unlessSame is r without its note where both are the same.
+// unlessSame is r without its note where both are the same, or about.
 func (r AircraftRow) unlessSame() AircraftRow {
-	if r.State == RowSame {
+	if r.State != RowDifferent {
 		r.Note = ""
 	}
 
 	return r
 }
 
+// inCruise is r, of an airspeed or a burn at the altitude compared at, which
+// ours and theirs are in one unit: about the same within aboutSame.
+func (c *compared) inCruise(r AircraftRow, ours, theirs float64) AircraftRow {
+	if r.State == RowDifferent && math.Abs(ours-theirs) <= aboutSame*theirs {
+		r.State = RowAbout
+	}
+
+	r.LevelFt = &c.LevelFt
+
+	return r.unlessSame()
+}
+
 // cruise are the rows of the airspeed and the burn in cruise: SkyDemon's of
-// the profile closest to the plan's, as a route of it has, of the flight's
+// the profile a route of the plan gets, see pickCruise, of the flight's
 // without a plan, or of the middle one without either.
 func (c *compared) cruise() (AircraftRow, AircraftRow) {
 	all := profiles(c.Plane)
@@ -443,16 +459,14 @@ func (c *compared) cruise() (AircraftRow, AircraftRow) {
 }
 
 // planned is the cruise profile c's aircraft is planned with: that of the
-// flight, or the one closest to the plan's, as a route of it has. nil without
-// either, or where the plan tells no airspeed.
+// flight, or the one a route of the plan gets, see pickCruise. nil without
+// either, or where nothing tells which.
 func (c *compared) planned() *flightplan.CruiseProfile {
 	all := profiles(c.Plane)
 
 	switch {
 	case len(all) == 0:
-	case c.Plan.CruiseKt > 0:
-		simbrief.PickCruise(c.Plan, c.Plane, simbrief.RouteCruise{})
-
+	case c.Plan.Cruise.Profile != "":
 		return cruiseOf(c.Plane, c.Plan.Cruise.Profile)
 	case c.Flown != nil:
 		// The flight's aircraft may be another version of it.
@@ -500,18 +514,22 @@ func (c *compared) cruiseRow(ours []Value, speed float64) AircraftRow {
 		note = "SimBrief's " + c.model() + " is slower"
 	}
 
-	return c.at(row(WhatCruise, ours, theirs, max(faster, -faster) <= sameKt, note).unlessSame())
+	return c.inCruise(row(WhatCruise, ours, theirs, max(faster, -faster) <= sameKt, note),
+		speed, c.Plan.CruiseKt)
 }
 
 // burnRow is of the burn in cruise, SkyDemon's in the unit it saves.
 func (c *compared) burnRow(ours float64) AircraftRow {
 	note := "SimBrief's " + c.model() + " burns more"
-	if c.Plan.BurnKg < ours*kgPerSaved(c.Plane) {
+	burnKg := ours * kgPerSaved(c.Plane)
+
+	if c.Plan.BurnKg < burnKg {
 		note = "SimBrief's " + c.model() + " burns less"
 	}
 
-	return c.at(row(WhatBurn, fuelOf(c.Plane, ours, PerHour), c.fuelOfPlan(c.Plan.BurnKg, PerHour),
-		c.sameFuel(ours, c.Plan.BurnKg), note).unlessSame())
+	return c.inCruise(row(WhatBurn, fuelOf(c.Plane, ours, PerHour),
+		c.fuelOfPlan(c.Plan.BurnKg, PerHour), c.sameFuel(ours, c.Plan.BurnKg), note),
+		burnKg, c.Plan.BurnKg)
 }
 
 // sameFuel reports whether ours, of SkyDemon's aircraft as it saves fuel,

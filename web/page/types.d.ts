@@ -7,6 +7,7 @@ import type {
   Flight,
   Listing,
   Mine,
+  MyPower,
   Opened,
   PartialPicks,
   PlanField,
@@ -75,6 +76,12 @@ export interface FlightState {
   question: Question | null;
   /** What is picked otherwise than planned, nothing else. */
   picks: PartialPicks;
+  /**
+   * The power picked here for an aircraft, and the one kept for that before,
+   * "" for none, or saved since, to take it back, see powers.js. null without
+   * one.
+   */
+  power: (MyPower & { before: string }) | null;
   /** What is picked for its airfields, nothing else, see runways.js. */
   fields: Partial<Record<PlanField["role"], FieldPicked>>;
   /** The wind it is counted in, null for still air, see air.js. */
@@ -307,7 +314,10 @@ export interface App {
   flightState(flight: string): FlightState;
   /** Takes what the pilot did with flights before, by Flight.id. */
   takeFlights(flights: Record<string, FlightState>): void;
-  /** Picks an answer of a question for the flight shown, see pickFor. */
+  /**
+   * Picks an answer of a question for the flight shown, see pickFor, and
+   * pickPower.
+   */
   pick(question: Question, id: string): void;
 
   /**
@@ -341,8 +351,8 @@ export interface App {
    */
   readReport(ask: ReportAsk, answer: Answer, got: number): void;
   /**
-   * The pilot's own distances, runways, rates and prices, or those tried in
-   * the example.
+   * The pilot's own distances, runways, rates, prices and powers, or those
+   * tried in the example.
    */
   mine(): Mine;
   /**

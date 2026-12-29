@@ -558,7 +558,7 @@ for (const [device, settings] of [
         await alternateFact(page),
         /^Alternate EDFM, 30 NM, 17 min, 6\.0 L by SimBrief$/,
       );
-      assert.match(await answers(page), /2 h 31 min without SID\/STAR Takeoff/);
+      assert.match(await answers(page), /3 h 01 min without SID\/STAR Takeoff/);
       assert.match(
         await textOf(card(page)),
         /The way of a SID and a STAR isn't counted\./,
@@ -640,7 +640,7 @@ browserTest(
     await open(page, { name, mimeType: "application/xml", buffer });
     await page.locator(".facts").waitFor();
     await settled(page);
-    assert.match(await answers(page), /2 h 31 min without SID\/STAR Takeoff/);
+    assert.match(await answers(page), /3 h 01 min without SID\/STAR Takeoff/);
     assert.match(
       await verdict(page),
       /^Enough without SID\/STAR, 2\d\.\d L above Covers .*, but the way of a SID and a STAR isn't counted\.$/,

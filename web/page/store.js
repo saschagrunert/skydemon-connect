@@ -6,8 +6,9 @@
  *   until the pilot forgets them or later ones take their places, and in
  *   localStorage how many, for first.js,
  * - the names of points that files had, in localStorage, likewise,
- * - the pilot's own distances, runways, rates and prices, and the currency of
- *   these, in localStorage, likewise,
+ * - the pilot's own distances, runways, rates and prices, the currency of
+ *   these, and the power picked last for each aircraft, in localStorage,
+ *   likewise,
  * - whether each flight gets its forecast by itself, in localStorage,
  *   likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
@@ -290,10 +291,16 @@ export function keptNames() {
   return Array.isArray(names) ? names : [];
 }
 
-// ---- The browser: the pilot's own distances, runways, rates and prices
+// ---- The browser: the pilot's own distances, runways, rates, prices, powers
 
 /** The parts of Mine, each a key. */
-const MINE = /** @type {const} */ (["distances", "runways", "rates", "prices"]);
+const MINE = /** @type {const} */ ([
+  "distances",
+  "runways",
+  "rates",
+  "prices",
+  "powers",
+]);
 /** The most of each: those changed last. */
 const MOST = 200;
 
@@ -301,8 +308,8 @@ const MOST = 200;
 let hasRoomForMine = true;
 
 /**
- * Keeps the pilot's own distances, runways, rates and prices, instead of
- * those before. It says whether they are kept.
+ * Keeps the pilot's own distances, runways, rates, prices and powers, instead
+ * of those before. It says whether they are kept.
  *
  * @param {Mine} mine those changed last at the end
  */
@@ -336,13 +343,13 @@ export const keepsMine = () =>
  * @returns {Mine}
  */
 export function keptMine() {
-  const [distances, runways, rates, prices] = MINE.map((key) => {
+  const [distances, runways, rates, prices, powers] = MINE.map((key) => {
     const all = get(browserStorage, key);
     return Array.isArray(all)
       ? all.filter((one) => typeof one === "object" && one !== null)
       : [];
   });
-  return { distances, runways, rates, prices };
+  return { distances, runways, rates, prices, powers };
 }
 
 const CURRENCY = "currency";
@@ -517,9 +524,9 @@ export function flightsCounted() {
 
 /**
  * Forgets everything the page kept in this browser: the last flights, the
- * aircraft, the names of points, the pilot's own distances, runways, rates
- * and prices, whether the forecast comes by itself, the SimBrief user and
- * what is open. It says whether all is gone.
+ * aircraft, the names of points, the pilot's own distances, runways, rates,
+ * prices and powers, whether the forecast comes by itself, the SimBrief user
+ * and what is open. It says whether all is gone.
  *
  * @returns {Promise<boolean>}
  */

@@ -122,7 +122,7 @@ func OtherType(p *Plan, a *flightplan.Aircraft) bool {
 // design cruise. Second, for the log's line of the import, are the values
 // of both, 0 for none, with a space before and a semicolon after.
 func Compare(p *Plan, a *flightplan.Aircraft) (string, string) {
-	cruise, _ := closest(a.Cruise, p.LevelFt, p.FlightLevel, p.CruiseKt)
+	cruise, _, _ := closest(p, a)
 	name := shortName(a)
 	planned, own := weightText(p.MaxTakeoffKg, p.Pounds), weightText(a.MaxKg, p.Pounds)
 

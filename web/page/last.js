@@ -588,6 +588,8 @@ function takeBack(app, { files, flights, did, crafts, shown }) {
     all[flight] = {
       ...one,
       picks,
+      // Other flights may have been picked for since.
+      power: null,
       air: one.air && app.winds(one.air.winds) ? one.air : null,
       simbrief: isFresh(one.simbrief),
       skydemon: isFresh(one.skydemon),

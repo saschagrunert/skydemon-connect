@@ -197,7 +197,7 @@ browserTest(
     await page.locator(".chip").getByText("D-EXXX").click();
     await withPlan(page);
     assert.equal(await said(output), "4,500 ft SimBrief's");
-    assert.match((await powers(page))[2], /^75 % like SimBrief's /);
+    assert.match((await powers(page))[1], /^65 % like SimBrief's /);
   },
 );
 

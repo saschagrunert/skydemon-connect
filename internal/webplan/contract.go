@@ -172,6 +172,14 @@ type Mine struct {
 	Runways   []MyRunway        `json:"runways"`
 	Rates     []MyRate          `json:"rates"`
 	Prices    []FuelPrice       `json:"prices"`
+	Powers    []MyPower         `json:"powers"`
+}
+
+// MyPower is the cruise profile the pilot picked last for an aircraft.
+type MyPower struct {
+	Name         string `json:"name"`
+	Registration string `json:"registration"`
+	Power        string `json:"power"`
 }
 
 // MyRate is what an hour of an aircraft costs the pilot.
@@ -953,6 +961,7 @@ const (
 	NoteAircraft   NoteCode = "aircraft"
 	NoteWeight     NoteCode = "weight"
 	NoteCruise     NoteCode = "cruise"
+	NotePower      NoteCode = "power"
 	NoteFuel       NoteCode = "fuel"
 	NoteProcedures NoteCode = "procedures"
 	NoteAlternate  NoteCode = "alternate"
@@ -1132,11 +1141,12 @@ type AircraftPage struct {
 type Whose string
 
 // Whose it may be: as the flight's route has it, as the pilot picked it on
-// Plan, or of a SimBrief plan.
+// Plan, now or last for the aircraft, or of a SimBrief plan.
 const (
 	WhoseNobodys  Whose = ""
 	WhoseFlight   Whose = "flight"
 	WhosePick     Whose = "pick"
+	WhoseLast     Whose = "last"
 	WhoseSimBrief Whose = "simbrief"
 )
 
@@ -1383,6 +1393,7 @@ type RowState string
 const (
 	RowDifferent RowState = "different"
 	RowSame      RowState = "same"
+	RowAbout     RowState = "about"
 	RowUnknown   RowState = "unknown"
 )
 

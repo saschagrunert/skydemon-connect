@@ -267,7 +267,15 @@ test("the names of points are kept on the device until there are none", () => {
   assert.equal(keepsNames(), true);
 });
 
-test("the pilot's own distances, runways, rates and prices are kept, those changed last", () => {
+const NOTHING = {
+  distances: [],
+  runways: [],
+  rates: [],
+  prices: [],
+  powers: [],
+};
+
+test("the pilot's own of all kinds are kept, those changed last", () => {
   const runway = (code) => ({ code, name: "", lengthM: 600, surface: "grass" });
   const own = {
     name: "Cessna 172",
@@ -275,8 +283,7 @@ test("the pilot's own distances, runways, rates and prices are kept, those chang
     takeoffM: 500,
     landingM: 0,
   };
-  const nothing = { distances: [], runways: [], rates: [], prices: [] };
-  assert.deepEqual(keptMine(), nothing);
+  assert.deepEqual(keptMine(), NOTHING);
   const mine = {
     distances: [own],
     runways: [runway("EDXX")],
@@ -284,6 +291,7 @@ test("the pilot's own distances, runways, rates and prices are kept, those chang
       { name: "Cessna 172", registration: "", hourly: 180, withFuel: false },
     ],
     prices: [{ fuel: "avgas", price: 2.9, per: "L" }],
+    powers: [{ name: "Cessna 172", registration: "D-EXXA", power: "65 %" }],
   };
   assert.equal(keepMine(mine), true);
   assert.deepEqual(keptMine(), mine);
@@ -293,16 +301,17 @@ test("the pilot's own distances, runways, rates and prices are kept, those chang
     PREFIX + "runways",
     PREFIX + "rates",
     PREFIX + "prices",
+    PREFIX + "powers",
   ]);
 
   const many = Array.from({ length: 201 }, (_, i) => runway(`X${i}`));
-  keepMine({ ...nothing, runways: many });
-  assert.deepEqual(keptMine(), { ...nothing, runways: many.slice(1) });
+  keepMine({ ...NOTHING, runways: many });
+  assert.deepEqual(keptMine(), { ...NOTHING, runways: many.slice(1) });
   assert.deepEqual(Object.keys(browser), [PREFIX + "runways"]);
 
   browser[PREFIX + "distances"] = "{}";
   browser[PREFIX + "runways"] = "[null, 1]";
-  assert.deepEqual(keptMine(), nothing);
+  assert.deepEqual(keptMine(), NOTHING);
   storages(tab, new FakeStorage(50));
   assert.equal(keepMine(mine), false);
   // Until there is room again.
@@ -349,6 +358,7 @@ test("everything of the page is forgotten, nothing of another one's", async () =
     runways: [{ code: "EDXX" }],
     rates: [{ name: "" }],
     prices: [{ fuel: "" }],
+    powers: [{ name: "" }],
   });
   keepCurrency("EUR");
   keepAlways(true);
@@ -374,9 +384,8 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.equal(keepNames([]), false);
   assert.deepEqual(keptNames(), []);
   assert.equal(keepsMine(), false);
-  const nothing = { distances: [], runways: [], rates: [], prices: [] };
-  assert.equal(keepMine(nothing), false);
-  assert.deepEqual(keptMine(), nothing);
+  assert.equal(keepMine(NOTHING), false);
+  assert.deepEqual(keptMine(), NOTHING);
   assert.equal(keepCurrency("EUR"), false);
   assert.equal(keptCurrency(), null);
   assert.equal(keepAlways(true), false);

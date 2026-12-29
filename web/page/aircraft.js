@@ -371,7 +371,9 @@ export function titleOf({ skydemon, beside, rows }) {
   const count = rows.filter(({ state }) => state === "different").length;
   switch (count) {
     case 0:
-      return "Nothing differs";
+      return rows.some(({ state }) => state === "about")
+        ? "Nothing differs much"
+        : "Nothing differs";
     case 1:
       return "1 value differs";
     default:

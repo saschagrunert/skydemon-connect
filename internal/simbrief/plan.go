@@ -59,7 +59,7 @@ type Plan struct {
 	StepsErr error
 	// CruiseKt is the cruise's true airspeed planned, in knots, 0
 	// without; Cruise is the cruise profile of SkyDemon's aircraft
-	// closest to it at LevelFt, see PickCruise, none without.
+	// picked for it at LevelFt, see PickCruise, none without.
 	CruiseKt float64
 	Cruise   Cruise
 	// VFR is whether it is planned for VFR, else IFR.

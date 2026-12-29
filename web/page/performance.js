@@ -31,6 +31,7 @@ const LEVEL_OF = {
   "": "",
   flight: "planned",
   pick: "as on Plan",
+  last: "picked last",
   simbrief: "SimBrief's",
 };
 /** The same of a power: SimBrief's plan has no name for its own. */

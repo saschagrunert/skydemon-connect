@@ -32,27 +32,38 @@ type Cruise struct {
 	// Below is whether that level is below those the profile has an
 	// airspeed for: Kt is of its lowest then.
 	Below bool
+	// Burn is its burn an hour there, in litres, or kg by mass, as SkyDemon
+	// saves it, 0 where a level of the profile has none.
+	Burn float64
 }
+
+// cruiseClose is how far a cruise profile's airspeed may be off SimBrief's,
+// as a part of it, for the burn to tell which profile is meant, see closest.
+// A step of the power, e.g. from 65 % to 75 %, changes the airspeed by about
+// 5 %, as it goes by the power's cube root, but the burn by about 15 %. So
+// both neighbours of an airspeed between them count, a wrong burn can't lead
+// further off than that, and a part fits slow and fast aircraft alike.
+const cruiseClose = 0.06
 
 // PickCruise notes in p the cruise profile of SkyDemon's aircraft a as
 // the route's CruiseProfile, see Cruise, and says which, and why, a
 // sentence: newest's, the one the pilot's newest route with a names,
-// see NewestCruise, the sentence naming a, see AircraftName, unless
-// none; else the one whose true airspeed at the route's level is
-// closest to SimBrief's planned one, p.CruiseKt, of two as close the
-// first. Without the pilot's and SimBrief's airspeed or a profile of
-// one, none is, as before, SkyDemonConnect and the EFB app then taking
-// the aircraft's first, as SkyDemon does too, UNCONFIRMED. An indicated
-// airspeed is made true by the usual 2 % per 1000 ft, see
-// flightplan.CruiseProfile.TrueAirspeedAt. "" says nothing, also
-// without SimBrief's airspeed for an aircraft of less than two profiles
-// to pick from.
+// see NewestCruise, or the one picked by hand for a last, the sentence
+// naming a, see AircraftName, unless none; else the one closest to
+// SimBrief's planned airspeed at the route's level, p.CruiseKt, or, of
+// those about as close, to its burn, p.BurnKg, see closest. Without the
+// pilot's and SimBrief's airspeed or a profile of one, none is, as before,
+// SkyDemonConnect and the EFB app then taking the aircraft's first, as
+// SkyDemon does too, UNCONFIRMED. An indicated airspeed is made true by
+// the usual 2 % per 1000 ft, see flightplan.CruiseProfile.TrueAirspeedAt.
+// "" says nothing, also without SimBrief's airspeed for an aircraft of
+// less than two profiles to pick from.
 func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 	p.Cruise = Cruise{}
 
 	var (
-		ok  bool
-		why string
+		ok, byBurn bool
+		why        string
 	)
 
 	if newest.Profile != "" {
@@ -61,7 +72,12 @@ func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 
 	switch {
 	case ok:
-		why = "as your newest route with " + AircraftName(a)
+		why = "as your newest route with "
+		if newest.ByHand {
+			why = "as you picked last for "
+		}
+
+		why += AircraftName(a)
 	case p.CruiseKt <= 0:
 		if pickable(a.Cruise) < minPickable {
 			return ""
@@ -70,12 +86,15 @@ func PickCruise(p *Plan, a *flightplan.Aircraft, newest RouteCruise) string {
 		return "SimBrief's plan gives no cruise airspeed, so the route names no cruise " +
 			"profile: SkyDemonConnect takes the aircraft's first."
 	default:
-		p.Cruise, ok = closest(a.Cruise, p.LevelFt, p.FlightLevel, p.CruiseKt)
+		p.Cruise, byBurn, ok = closest(p, a)
 		if !ok {
 			return ""
 		}
 
 		why = "closest to SimBrief's " + ktText(p.CruiseKt)
+		if byBurn {
+			why += " and " + fuelText(burnOf(p, a), a) + "/h"
+		}
 	}
 
 	return "Cruise profile: " + p.Cruise.String() + ", " + why + "."
@@ -87,6 +106,9 @@ type RouteCruise struct {
 	// Profile names it, as SkyDemon's routes do, e.g. "75 % (25/2500)";
 	// File is the route's path.
 	Profile, File string
+	// ByHand is whether the pilot picked it on the planner's page instead,
+	// for the aircraft: no route names it.
+	ByHand bool
 }
 
 // maxRoutesRead is how many of the pilot's routes NewestCruise and
@@ -311,47 +333,98 @@ func cruiseAt(c *flightplan.CruiseProfile, levelFt int, atFlightLevel bool) (Cru
 		return Cruise{}, false
 	}
 
+	entry, _ := c.CruiseAt(levelFt)
+	if slices.ContainsFunc(c.Entries, func(e route.CruiseEntry) bool { return e.Burn <= 0 }) {
+		// One worked out between levels would be too low.
+		entry.Burn = 0
+	}
+
 	return Cruise{
 		Profile: c.Name, Kt: tas, LevelFt: levelFt, FlightLevel: atFlightLevel,
-		Below: levelFt < c.Entries[0].LevelFt,
+		Below: levelFt < c.Entries[0].LevelFt, Burn: entry.Burn,
 	}, true
 }
 
-// closest is the one of profiles whose true airspeed at levelFt, a flight
-// level or not, is closest to plannedKt, of two as close the first; ok is
-// false without one of an airspeed there. One without a name, which no
-// route can name, is none, as is one of a name of one before, as a route
-// of the name is planned with the first, see flightplan.ParseRoutes.
-func closest(
+// closest is the one of a's cruise profiles that p's cruise is closest to at
+// its level: by the true airspeed, or, of those within cruiseClose of it, by
+// the burn, then the airspeed; of two as close the first. The first bool is
+// whether the burn told: not where p or one of these has none, where a's fuel
+// has no known mass, or where all are as close by it. The second is false
+// without a profile of an airspeed there.
+func closest(p *Plan, a *flightplan.Aircraft) (Cruise, bool, bool) {
+	all := profilesAt(a.Cruise, p.LevelFt, p.FlightLevel)
+	if len(all) == 0 {
+		return Cruise{}, false, false
+	}
+
+	planned := p.CruiseKt
+	airspeed := func(x, y Cruise) int {
+		return cmp.Compare(math.Abs(x.Kt-planned), math.Abs(y.Kt-planned))
+	}
+	byKt := slices.MinFunc(all, airspeed)
+
+	near := slices.DeleteFunc(
+		all,
+		func(c Cruise) bool { return offBy(c.Kt, planned) > cruiseClose },
+	)
+
+	plannedBurn := burnOf(p, a)
+	if len(near) == 0 || plannedBurn <= 0 ||
+		slices.ContainsFunc(near, func(c Cruise) bool { return c.Burn <= 0 }) {
+		return byKt, false, true
+	}
+
+	burn := func(x, y Cruise) int {
+		return cmp.Compare(math.Abs(x.Burn-plannedBurn), math.Abs(y.Burn-plannedBurn))
+	}
+
+	best := slices.MinFunc(
+		near,
+		func(x, y Cruise) int { return cmp.Or(burn(x, y), airspeed(x, y)) },
+	)
+
+	return best, burn(best, slices.MaxFunc(near, burn)) != 0, true
+}
+
+// burnOf is p's burn an hour in cruise as SkyDemon saves a's fuel, see
+// Cruise.Burn: 0 where p has none, or the mass of a's fuel isn't known.
+func burnOf(p *Plan, a *flightplan.Aircraft) float64 {
+	perUnit := kgPerUnit(a)
+	if !a.FuelUnitKnown || perUnit <= 0 {
+		return 0
+	}
+
+	return p.BurnKg / perUnit
+}
+
+// profilesAt are those of profiles a route can name that have an airspeed at
+// levelFt, a flight level or not. One without a name, which no route can
+// name, is none, nor is one of a name of one before, as a route of the name
+// is planned with the first, see flightplan.ParseRoutes.
+func profilesAt(
 	profiles []flightplan.CruiseProfile,
 	levelFt int,
 	atFlightLevel bool,
-	plannedKt float64,
-) (Cruise, bool) {
+) []Cruise {
 	var (
-		best  Cruise
-		off   = math.Inf(1)
-		found bool
-		seen  = map[string]bool{}
+		out  []Cruise
+		seen = map[string]bool{"": true}
 	)
 
 	for i := range profiles {
 		name := profiles[i].Name
-		if name == "" || seen[name] {
+		if seen[name] {
 			continue
 		}
 
 		seen[name] = true
 
-		c, ok := cruiseAt(&profiles[i], levelFt, atFlightLevel)
-		if !ok || math.Abs(c.Kt-plannedKt) >= off {
-			continue
+		if c, ok := cruiseAt(&profiles[i], levelFt, atFlightLevel); ok {
+			out = append(out, c)
 		}
-
-		best, off, found = c, math.Abs(c.Kt-plannedKt), true
 	}
 
-	return best, found
+	return out
 }
 
 // String is c as the import tells it, e.g. "75 % (25/2500), 183 kt at

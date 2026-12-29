@@ -104,9 +104,10 @@ export interface Calls {
    */
   remember: { arg: Names; answer: Listing };
   /**
-   * Takes the pilot's own distances, runways, rates and prices, instead of
-   * those it had: after loading and on each change. An entry that can't be one
-   * is left out.
+   * Takes the pilot's own distances, runways, rates, prices and powers,
+   * instead of those it had: after loading and on each change. An entry that
+   * can't be one is left out. A SimBrief plan open keeps the powers it was
+   * opened with.
    */
   mine: { arg: Mine; answer: None };
   /**
@@ -454,6 +455,20 @@ export interface Mine {
   rates: MyRate[];
   /** The price of each kind of fuel, one entry each. */
   prices: FuelPrice[];
+  /** The power picked last for an aircraft, one entry each. */
+  powers: MyPower[];
+}
+
+/**
+ * The power the pilot picked last for an aircraft, by the name and the
+ * registration of Aircraft: the next SimBrief plan with it is planned with
+ * that, where it has a cruise profile of the name.
+ */
+export interface MyPower {
+  name: string;
+  registration: string;
+  /** The Choice.id. */
+  power: string;
 }
 
 /**
@@ -1929,6 +1944,8 @@ export interface Note {
    * - "weight": SimBrief's weights and the aircraft's differ.
    * - "cruise": which cruise profile was taken, or that the planned one is
    *   none of the aircraft's.
+   * - "power": the same of the one the pilot picked last for the aircraft, see
+   *   MyPower, where SimBrief's figures alone had led to another.
    * - "fuel": that the route has no fuel or loads, and what was taken,
    *   that nobody knows the fuel, or that another aircraft has too few
    *   places for the people or the baggage.
@@ -1959,6 +1976,7 @@ export interface Note {
     | "aircraft"
     | "weight"
     | "cruise"
+    | "power"
     | "fuel"
     | "procedures"
     | "alternate"
@@ -2261,10 +2279,12 @@ export interface AircraftPage {
 
 /**
  * Whose an altitude or a power is: "flight" as the flight's route has it,
- * "pick" as the pilot picked it on Plan, "simbrief" of SimBrief's plan, of
- * a power the one closest to it, and "" for nobody's.
+ * "pick" as the pilot picked it on Plan, "last" a power picked there last for
+ * the aircraft, see MyPower, where SimBrief's plan is closest to another,
+ * "simbrief" of SimBrief's plan, of a power the one closest to it, and "" for
+ * nobody's.
  */
-export type Whose = "" | "flight" | "pick" | "simbrief";
+export type Whose = "" | "flight" | "pick" | "last" | "simbrief";
 
 /**
  * What SkyDemon has no value for, and so the figures are without: the climb
@@ -2565,11 +2585,12 @@ export interface AircraftRow {
   /** What SimBrief's plan has. Empty: not known. */
   simbrief: Value[];
   /**
-   * "different" and "same", also as good as the same; "unknown" where
+   * "different" and "same", also as good as the same; "about" for an
+   * airspeed or a burn in cruise about the same, within 3 %; "unknown" where
    * either doesn't have it, e.g. all of them where nothing of SimBrief's
    * is compared.
    */
-  state: "different" | "same" | "unknown";
+  state: "different" | "same" | "about" | "unknown";
   /** SimBrief's less SkyDemon's, in skydemon[0]'s unit, null for texts. */
   difference: number | null;
   /**

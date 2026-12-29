@@ -19,6 +19,7 @@ import {
   hold,
   lastFlights,
   open,
+  settled,
   tap,
 } from "./pilot.js";
 
@@ -161,6 +162,77 @@ browserTest(
     );
   },
 );
+
+for (const [file, place] of [
+  [DA40, ".wb"],
+  [THERE, ".fd"],
+]) {
+  browserTest(
+    `${file} may come just as the browser tells of sizes`,
+    PC,
+    async ({ page, url }) => {
+      // As in Safari, by chance: what waits for a file goes on among the
+      // observers, once they are told.
+      await page.addInitScript(() => {
+        // Of this error Chromium tells nobody outside the page.
+        window.wrong = [];
+        window.addEventListener("error", ({ message }) =>
+          window.wrong.push(message),
+        );
+        let come = null;
+        const { arrayBuffer } = Blob.prototype;
+        Blob.prototype.arrayBuffer = async function () {
+          const bytes = await arrayBuffer.call(this);
+          if (window.isLate) {
+            await new Promise((resolve) => {
+              come = resolve;
+              window.isRead = true;
+            });
+          }
+          return bytes;
+        };
+        window.ResizeObserver = class extends window.ResizeObserver {
+          constructor(tell) {
+            super((...all) => {
+              tell(...all);
+              come?.();
+            });
+          }
+        };
+      });
+      await page.goto(url);
+      await open(page, DA40);
+      await page.locator(".air-head").waitFor();
+      await open(page, file);
+      const picture = page.locator(place + " > svg");
+      await picture.waitFor();
+      await settled(page);
+      await picture.evaluate((svg) => {
+        svg.dataset.was = "";
+        window.isLate = true;
+      });
+      await drop(page, file);
+      await page.waitForFunction(() => window.isRead);
+      await page.setViewportSize({ width: 1300, height: 900 });
+      await page.locator(place + " > svg:not([data-was])").waitFor();
+      await settled(page);
+
+      // It is told of its own size as well: no frame shows it with another.
+      const [wide, before] = await picture.evaluate(async (svg) => {
+        const { width } = svg.getBoundingClientRect();
+        document.querySelector("#main").style.width = "900px";
+        for (let i = 0; i < 2; i++) {
+          await new Promise(requestAnimationFrame);
+        }
+        const now = svg.getBoundingClientRect().width;
+        return [now - svg.parentElement.clientWidth, width - now];
+      });
+      assert.equal(wide, 0);
+      assert.ok(before > 0, `${before} px narrower`);
+      assert.deepEqual(await page.evaluate(() => window.wrong), []);
+    },
+  );
+}
 
 browserTest(
   "a file far too large isn't even read",

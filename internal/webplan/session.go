@@ -30,6 +30,9 @@ type opened struct {
 	Craft *craft
 	// SimBrief is the SimBrief plan it is, nil for SkyDemon's files.
 	SimBrief *simbrief.Plan
+	// Powers are the pilot's own as such a plan was opened, see Mine: what is
+	// picked later doesn't move what it is compared with under the finger.
+	Powers []MyPower
 	// Mixed are the numbers of its routes that SkyDemon has as VFR and IFR,
 	// which flightplan has as IFR.
 	Mixed []int

@@ -8,6 +8,7 @@
 
 import { cornersPicture } from "./corners.js";
 import { gravityPicture } from "./gravity.js";
+import { watchSize } from "./sizes.js";
 import { forgetWidths, html, setAttributes, svg } from "./svg.js";
 
 /** How long a flight takes from one pick to the next, ms, as in draw.js. */
@@ -172,13 +173,12 @@ class Place {
     el.classList.add("wb");
     el.replaceChildren(this.picture, this.ruler);
     // Of the ruler, not of el, whose height is the picture's.
-    this.sizes = new ResizeObserver(() => {
+    this.stopSizes = watchSize(this.ruler, () => {
       const [width, text] = this.#room();
       if (width !== this.#drawn[0] || text !== this.#drawn[1]) {
         this.#draw();
       }
     });
-    this.sizes.observe(this.ruler);
     void document.fonts.ready.then(() => {
       forgetWidths();
       this.#draw();
@@ -186,7 +186,7 @@ class Place {
   }
 
   destroy() {
-    this.sizes.disconnect();
+    this.stopSizes();
     this.#paint = null;
     this.el.replaceChildren();
     this.el.classList.remove("wb");

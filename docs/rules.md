@@ -1152,7 +1152,7 @@ The EFB app imports 6 times an hour at most.
    plan's ICAO type, else the only one of its model; then those within
    3 % of your saved SimBrief airframe's maximum takeoff weight, if the
    others' are 3 % further off; then your newest route's, of your 50
-   newest, else the first by file name; of none, e.g. SimBrief's own
+   newest, else the first by name; of none, e.g. SimBrief's own
    airframes, the only one of the plan's type. The text says where it
    may not be yours, or is 5 % off that weight or, not below its
    profile's levels, 20 % off that airframe's cruise airspeed.
@@ -1160,13 +1160,13 @@ The EFB app imports 6 times an hour at most.
    one maker and two or more of one within the other's, e.g.
    `Beechcraft Bonanza G36` and BE36; a name's avionics or engine power
    make none.
-3. The cruise profile is the newest route's with that aircraft, of your
-   50 newest; else that closest to SimBrief's cruise airspeed at the
-   route's level; else the first.
+3. The cruise profile is the newest route's with the aircraft, of your
+   50 newest; else, of those within 6 % of SimBrief's airspeed at the
+   route's level, the closest to its burn, else airspeed; else the first.
 4. The block fuel, `plan_ramp`, goes in by the fuel's usual density,
    e.g. 0.84 kg/L for diesel, or by weight, plus the aircraft's unusable
-   fuel, as SimBrief plans usable fuel: main tanks first, then centre, aux,
-   tip, external and the rest, each to capacity; more is left out.
+   fuel, as SimBrief plans usable fuel: main tanks, then centre, aux, tip,
+   external, others, each to capacity; more is left out.
 5. Passengers, `pax_count` of `pax_weight`, sit front first, those beyond
    the seats on the last. Where SimBrief's empty weight, `oew`, is 50 kg or
    more above SkyDemon's, it holds the crew, and they sit besides the
@@ -1176,8 +1176,8 @@ The EFB app imports 6 times an hour at most.
    limit. Other loading points, and fuel or payload not in kg or lb, keep
    SkyDemon's defaults. The text says where the takeoff weight, by rule 8
    of [Fuel and payload](#fuel-and-payload), is then over 5 kg above the
-   aircraft's maximum, its unusable fuel, which its empty
-   weight may hold, and what SimBrief's `taxi` fuel is above SkyDemon's.
+   aircraft's maximum, its unusable fuel, which its empty weight may hold,
+   and what SimBrief's `taxi` fuel is above SkyDemon's.
 7. SimBrief's first alternate is the route's, at its cruise altitude
    there, else the route's; the block fuel has its fuel. The EFB app's
    page **Plan** has the SID and STAR, their ends and `plan_rwy`, on the
@@ -1211,7 +1211,7 @@ The EFB app imports 6 times an hour at most.
 12. After a failure it waits a minute, each further one twice as long, at
     most an hour, or 5 minutes for a plan that can't be saved; an hour
     after a refusal, a 401, 403, 429, unknown user or other error, also of
-    your import, or as its `Retry-After` says, a day at most.
+    your import, or its `Retry-After`, a day at most.
 13. It imports a plan made after the latest seen, unless too old by rule
     8, you saved a route in SkyDemon since, or it has the ends of a
     route **Plan in SimBrief** opened in the 12 hours before, an end
@@ -1221,7 +1221,7 @@ The EFB app imports 6 times an hour at most.
     `stepclimb_string`'s, which must agree; where not both have any, the
     navlog must fit. Each begins at its point; one on the SID at its
     last fix, none on the STAR. If any can't be read or placed, all are
-    left out, and the text says so.
+    left out; the text says so.
 
 ## SimBrief's files
 
@@ -1272,8 +1272,8 @@ SkyDemon's route, what it doesn't have left out:
 3. A link too long leaves out the changes of altitude, then fuel and
    baggage, then the alternate; beyond about 90 points no page opens.
 4. Where the airframe's empty weight, as imported, holds the crew, the
-   pilot isn't counted; alone he gets one passenger. SimBrief likely adds
-   its airframe's bags: set them to 0.
+   pilot isn't counted; alone they get one passenger. SimBrief likely adds
+   its airframe's bags: set 0.
 5. The route has its changes of altitude, e.g. `NVO/F070`, all to flight
    levels at points it names, where the first leg is at `fl`, else
    none.

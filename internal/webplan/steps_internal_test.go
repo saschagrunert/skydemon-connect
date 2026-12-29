@@ -93,7 +93,7 @@ func TestSimBriefSteps(t *testing.T) {
 	}
 
 	// Both procedures, and the way that SimBrief plans with them.
-	made, err := simbriefRoute(plan, nil)
+	made, err := simbriefRoute(plan, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestSimBriefSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	made, err = simbriefRoute(plan, nil)
+	made, err = simbriefRoute(plan, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

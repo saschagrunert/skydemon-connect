@@ -515,9 +515,9 @@ may edit at OurAirports. Of those it checks one large airport, and
 small for a finger, by the page's elements.
 
 CI runs it when an input of the page changed, and always on `main`, in
-four jobs beside each other, `web-part (1)` to `web-part (4)`, each with a
-part of the tests: `make test-web WEB_PART=2/4` runs the second of four,
-a quarter of each file's tests, where a test counts once for each browser,
+six jobs beside each other, `web-part (1)` to `web-part (6)`, each with a
+part of the tests: `make test-web WEB_PART=2/6` runs the second of six,
+a sixth of each file's tests, where a test counts once for each browser,
 and about as many of each browser.
 The check to require is `web`: it is there in every run, and passes when
 all parts did or weren't needed.

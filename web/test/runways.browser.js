@@ -641,7 +641,7 @@ browserTest(
     await goTo(page, "aircraft");
     assert.match(
       await textOf(page.locator(".stored")),
-      /but your distances, runways and rates.* only until you close/,
+      /but your distances, runways, rates and powers.* only until you close/,
     );
   },
 );
@@ -969,7 +969,7 @@ browserTest(
     await goTo(page, "aircraft");
     assert.match(
       await textOf(page.locator(".stored")),
-      /your distances, runways and rates/,
+      /your distances, runways, rates and powers/,
     );
     await tap(page, "forget-all");
     await pane(page)
