@@ -11,6 +11,7 @@ import {
   act,
   answered,
   answers,
+  becomesTrue,
   changed,
   drop,
   goOn,
@@ -33,13 +34,14 @@ import {
   addWind,
   button,
   close,
+  held,
   leaveAt,
   openSheet,
   sheet,
   until,
   windTest,
 } from "./skies.js";
-import { asksForFields, windOf } from "./weather.js";
+import { windOf } from "./weather.js";
 
 const MINUTE = 60_000;
 /** What the route's times count, 100 ns each. */
@@ -107,18 +109,6 @@ const fillTab = (page, letters) =>
       setItem.call(this, key, value);
     };
   }, letters);
-
-/** Has the answers wait: next answers the last request. */
-function heldBack(sky) {
-  const waiting = [];
-  sky.answer = (request) =>
-    asksForFields(request)
-      ? windOf()(request)
-      : new Promise((resolve) => {
-          waiting.push(() => resolve(windOf()(request)));
-        });
-  return { next: () => waiting.pop()() };
-}
 
 windTest(
   "every row is counted for the departure shown",
@@ -267,7 +257,7 @@ windTest(
   async ({ page, sky }) => {
     await addWind(page);
     await dateIs(page.context(), NOW + MINUTE);
-    const held = heldBack(sky);
+    const next = held(sky);
     await openSheet(page);
     // The list was open as the tap came: its pick is still to be heard.
     const time = sheet(page).locator('[data-do="wind-time"]');
@@ -282,7 +272,7 @@ windTest(
       NOW + 78 * MINUTE,
     );
     await until(page, "counted");
-    held.next();
+    await next();
     await page.waitForTimeout(200);
     await sheet(page).getByText("got 1 min ago").waitFor();
     await page.locator(".facts").getByText("15:00Z").waitFor();
@@ -394,12 +384,11 @@ windTest(
   async ({ page, sky }) => {
     await addWind(page);
     await dateIs(page.context(), NOW + HOUR);
-    const held = heldBack(sky);
+    const next = held(sky);
     await openSheet(page);
     await act(page, "wind-get").dblclick();
     await until(page, "asking");
-    assert.equal(sky.asked.length, 2);
-    held.next();
+    await next();
     await sheet(page).getByText("got just now").waitFor();
     assert.equal(sky.asked.length, 2);
   },
@@ -487,7 +476,7 @@ windTest(
     // The first flight's is the oldest of twelve by now.
     await flightNamed(page, "EDKB").click();
     await until(page, "counted");
-    const held = heldBack(sky);
+    const next = held(sky);
     await openSheet(page);
     await tap(page, "wind-get");
     await until(page, "asking");
@@ -496,7 +485,10 @@ windTest(
     const { x, y, width, height } = await act(page, "wind-get").boundingBox();
     await page.mouse.move(x + width / 2, y + height / 2);
     await page.mouse.down();
-    held.next();
+    const { length } = sky.fields;
+    await next();
+    // It is read once the airfields' own is there, too.
+    await becomesTrue(() => sky.fields.length > length);
     await page.waitForTimeout(400);
     await page.mouse.up();
     await page.waitForTimeout(100);
@@ -520,7 +512,7 @@ windTest(
     // This is asked for too, as what is here lacks EDDK's own air.
     await addWind(page);
     await dateIs(page.context(), NOW + HOUR);
-    const held = heldBack(sky);
+    const next = held(sky);
     await openSheet(page);
     await tap(page, "wind-get");
     await until(page, "asking");
@@ -530,7 +522,7 @@ windTest(
     await openSheet(page);
     await tap(page, "wind-off");
     await until(page, "still");
-    held.next();
+    await next();
     await flightNamed(page, "EDDK").click();
     await until(page, "counted");
     await openSheet(page);
@@ -544,13 +536,13 @@ windTest(
   PC,
   async ({ page, sky }) => {
     const still = await answers(page);
-    const held = heldBack(sky);
+    const next = held(sky);
     await button(page).click();
     await until(page, "asking");
     // Beside all there is to press. A file can be dropped meanwhile.
     await page.mouse.move(2, 2);
     await page.mouse.down();
-    held.next();
+    await next();
     await page.waitForTimeout(300);
     await drop(page, NORTH);
     await page.locator(".src").getByText("2 SkyDemon routes").waitFor();
@@ -572,7 +564,7 @@ windTest(
     const cologne = await fromCologne();
     await open(page, cologne);
     await flightNamed(page, "EDDK").waitFor();
-    const held = heldBack(sky);
+    const next = held(sky);
     await button(page).click();
     await until(page, "asking");
     await tap(page, "close-flight");
@@ -580,7 +572,7 @@ windTest(
     // Its answer isn't for the same flight opened again.
     await open(page, cologne);
     await flightNamed(page, "EDDK").waitFor();
-    held.next();
+    await next();
     await page.waitForTimeout(200);
     await until(page, "still");
     assert.equal(await status(page), "");
@@ -626,6 +618,8 @@ windTest(
     // Also where the page is drawn before all files are open.
     await drop(page, THERE);
     await notice(page, LESS).waitFor({ state: "detached" });
+    // The notice goes as the file is read, before that is open.
+    await page.locator(".facts").getByText("74 NM").waitFor();
     await addWind(page);
     await stopAfter(page, 1);
     await drop(page, away, BACK);
@@ -661,16 +655,16 @@ windTest(
     await addWind(page);
     await open(page, NORTH);
     await notice(page, LESS).waitFor();
-    const held = heldBack(sky);
+    const next = held(sky);
     await page
       .locator(".told")
       .getByRole("button", { name: "Add forecast", exact: true })
       .dblclick();
     await until(page, "asking");
     await page.waitForTimeout(100);
-    assert.equal(sky.asked.length, 2);
-    held.next();
+    await next();
     await until(page, "counted");
+    assert.equal(sky.asked.length, 2);
     assert.equal(await sheet(page).count(), 0);
   },
 );

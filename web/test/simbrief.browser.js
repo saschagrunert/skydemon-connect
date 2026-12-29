@@ -10,6 +10,7 @@ import {
   act,
   answerOf,
   answered,
+  becomesTrue,
   exampleFile,
   goTo,
   headline,
@@ -43,6 +44,15 @@ function simbriefTest(name, options, fn) {
       return fn({ page, url, simbrief });
     },
   );
+}
+
+/**
+ * Waits until SimBrief was asked so many times in all: the page says that it
+ * asks before the test hears of it.
+ */
+async function asks(simbrief, times) {
+  await becomesTrue(() => simbrief.asked.length >= times);
+  assert.equal(simbrief.asked.length, times);
 }
 
 const said = (page) => page.locator(".said");
@@ -175,12 +185,13 @@ simbriefTest(
     await tap(page, "import");
     await importAs(page, "pilot");
     await page.getByText("Asking SimBrief for pilot").waitFor();
+    await asks(simbrief, 1);
     await tap(page, "import-stop");
     await page.locator("#simbrief-user").waitFor();
-    assert.equal(simbrief.asked.length, 1);
 
     await tap(page, "import-go");
     await page.getByText("Asking SimBrief for pilot").waitFor();
+    await asks(simbrief, 2);
     await page.clock.runFor(21_000);
     await said(page).getByText("SimBrief doesn't answer.").waitFor();
     assert.equal(simbrief.asked.length, 2);
@@ -236,6 +247,7 @@ simbriefTest(
     await goTo(page, "plan");
     await asking.waitFor();
     assert.equal(await page.locator(".told").count(), 0);
+    await asks(simbrief, 1);
     answer(await answerOf(PLAN));
     await page.locator(".facts").waitFor();
   },

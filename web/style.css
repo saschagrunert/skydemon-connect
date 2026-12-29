@@ -514,6 +514,8 @@ main {
   padding: 7px var(--pad) calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
   background: var(--raised);
+  /* An iPhone's Safari shows a strip of the page below its end. */
+  box-shadow: 0 2rem var(--raised);
 }
 
 :root:has(.bar .done) {
@@ -4699,6 +4701,7 @@ noscript p {
   .bar {
     position: static;
     flex-wrap: wrap;
+    box-shadow: none;
   }
 
   .bar .done {
@@ -4834,6 +4837,7 @@ noscript p {
 @media (max-height: 30em) {
   .bar {
     position: static;
+    box-shadow: none;
   }
 }
 

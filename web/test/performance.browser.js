@@ -369,6 +369,7 @@ browserTest(
           ' Name="Diamond DA40 NG" Registration',
         );
     await open(page, await changed(DA40, third));
+    await page.locator(".chip").getByText("D-EZZZ").waitFor();
     await page.locator(".chip").getByText("D-EXXX").click();
     await page.setViewportSize({ width: 1024, height: 900 });
     await settled(page);

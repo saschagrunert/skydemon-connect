@@ -720,9 +720,12 @@ const STATES = {
   ],
 };
 
+// Each a test of its own: all in one come near a test's limit on a busy PC.
 for (const [device, settings, widths] of [
-  ["a phone", PHONE, [195, 320, 348, 359, 360, 390, 430]],
-  ["wider screens", PC, [744, 768, 1024, 1160, 1180, 1440]],
+  ["a small phone", PHONE, [195, 320, 348, 359]],
+  ["a phone", PHONE, [360, 390, 430]],
+  ["a tablet", PC, [744, 768, 1024]],
+  ["a PC", PC, [1160, 1180, 1440]],
 ]) {
   browserTest(
     `every verdict on the fuel has room on ${device}`,

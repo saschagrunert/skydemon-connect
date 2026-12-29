@@ -21,6 +21,7 @@ import {
   PC,
   PHONE,
   act,
+  aircraftStored,
   changed,
   exampleFile,
   goTo,
@@ -38,6 +39,7 @@ browserTest(
   async ({ page, url }) => {
     await withDA40(page, url);
     await page.locator(".from").getByText("Kept on this device").waitFor();
+    await aircraftStored(page);
 
     // Another tab has it too, without any file open.
     const other = await page.context().newPage();
@@ -77,6 +79,7 @@ browserTest(
     await page.locator(".told").getByText("is the new one now").waitFor();
     await cell(page, "Empty").getByText("835").waitFor();
     await page.locator(".src").getByText("Kept on this device").waitFor();
+    await aircraftStored(page, 'EmptyWeight="834');
     const other = await page.context().newPage();
     await other.goto(url + "#aircraft");
     await cell(other, "Empty").getByText("835").waitFor();
@@ -87,6 +90,7 @@ browserTest(
     await tap(other, "Take the older one back");
     await cell(other, "Empty").getByText("835").waitFor();
     assert.equal(await other.locator(".told").count(), 0);
+    await aircraftStored(other, 'EmptyWeight="834');
     await other.reload();
     await cell(other, "Empty").getByText("835").waitFor();
   },
@@ -104,6 +108,7 @@ browserTest(
     for (const [file, opened] of files) {
       await open(page, file);
       await page.locator(opened).waitFor();
+      await aircraftStored(page);
       const other = await page.context().newPage();
       await other.goto(url + "#aircraft");
       await says(other, "Diamond DA40D");
@@ -114,7 +119,7 @@ browserTest(
       await says(other, "No aircraft yet");
 
       await open(page, file);
-      await page.waitForTimeout(500);
+      await aircraftStored(page);
       await other.reload();
       await says(other, "Diamond DA40D");
 
@@ -124,6 +129,7 @@ browserTest(
       );
       await open(other, newer);
       await cell(other, "Empty").getByText("835").waitFor();
+      await aircraftStored(other, 'EmptyWeight="834');
       await open(page, file);
       await page.waitForTimeout(500);
       await other.reload();
@@ -312,6 +318,7 @@ browserTest(
     // Opened here, it isn't what another starter is made for: neither beside
     // the plan it is of, nor alone.
     await open(page, { name, mimeType: "", buffer: Buffer.from(text) });
+    await aircraftStored(page);
     const alone = await page.context().newPage();
     await alone.goto(url + "#aircraft");
     await says(alone, "DA40 (SimBrief, sim only)");

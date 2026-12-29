@@ -41,6 +41,7 @@ import {
   button,
   close,
   drawn,
+  held,
   leaveAt,
   openSheet,
   roomInLegs,
@@ -236,11 +237,7 @@ windTest(
 );
 
 windTest("a wind on its way can be stopped", PC, async ({ page, sky }) => {
-  let answer;
-  sky.answer = () =>
-    new Promise((resolve) => {
-      answer = resolve;
-    });
+  const next = held(sky);
   const still = await answers(page);
   await button(page).click();
   await until(page, "asking");
@@ -251,7 +248,7 @@ windTest("a wind on its way can be stopped", PC, async ({ page, sky }) => {
   await page.waitForTimeout(550);
   await button(page).click();
   await until(page, "still");
-  answer(windOf()(sky.asked[0]));
+  await next();
   await page.waitForTimeout(100);
   assert.equal(await answers(page), still);
   await until(page, "still");
@@ -510,16 +507,12 @@ windTest(
   "a failure leaves alone what the pilot is at, the button says it",
   { ...PC, wrong: FAILED },
   async ({ page, sky }) => {
-    let answer;
-    sky.answer = () =>
-      new Promise((resolve) => {
-        answer = resolve;
-      });
+    const next = held(sky, () => answered("[]", 200));
     await button(page).click();
     await until(page, "asking");
     await tap(page, "import");
     await page.locator("#simbrief-user").waitFor();
-    answer(answered("[]", 200));
+    await next();
     await page.locator('[data-wind="failed"]').waitFor({ state: "attached" });
     assert.equal(
       await page.getByText("Open-Meteo's answer can't be read").count(),

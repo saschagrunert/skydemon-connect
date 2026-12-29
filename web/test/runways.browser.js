@@ -200,6 +200,8 @@ browserTest(
       await tap(page, "wind");
       await tappable(page);
       await tap(page, "wind-get");
+      // The one before says so, too, until that is on its way.
+      await act(page, "wind-get").getByText("Get the newest").waitFor();
       await pane(page).getByText("got just now").waitFor();
       await close(page);
       await settled(page);
@@ -693,6 +695,7 @@ browserTest(
     await lanes(page).first().waitFor();
     assert.match(await says(page, 1), picked);
     await drop(page, await changed(THERE, (text) => alternate()(text) + " "));
+    await page.locator(".told").getByText("is the new one now").waitFor();
     await settled(page);
     assert.match(await says(page, 1), picked);
 
@@ -895,6 +898,7 @@ browserTest(
       page,
       await changed(THERE, (text) => alternate("N495736 E0083828")(text)),
     );
+    await lanes(page).nth(2).getByText("EDFE").waitFor();
     await settled(page);
     assert.match(await says(page, 2), /^Alternate EDFE .*asphalt, 0\.3/);
   },
