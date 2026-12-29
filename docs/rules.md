@@ -979,18 +979,16 @@ frequencies.js -->
 1. NAV1 and NAV2 leapfrog the route's first three VORs, NAV1's flip-flop
    tuning the next past the first; the MFD shows the actives' idents. A side
    without one stays.
-2. Without a VOR to tune, the line says why of two of the route's radio
-   aids, by number from the departure.
-3. The heading bug goes to the first leg's true course less MSFS's
-   magnetic variation there, but lined up to
-   [the runway's heading](#the-heading-bug); so does NAV1's course without
-   a route plugin or a VOR.
-4. Each NAV radio's course goes to that of the route's leg to the VOR on
-   its active, by the station's declination, else MSFS's variation; without
-   a VOR, the first leg's. One other than the heading bug's is on the EFB
-   app's page, not the MFD.
+2. Without a tunable VOR, the line says why of two of the route's radio
+   aids, numbered from the departure.
+3. The heading bug goes to the first leg's magnetic course, by MSFS's
+   variation; lined up, it and NAV1's course go as in
+   [The heading bug](#the-heading-bug).
+4. Each NAV radio's course goes to that of the route's leg to its active's
+   VOR, by the station's declination, else MSFS's variation; without a VOR,
+   the first leg's. One not the bug's is on the EFB app alone.
 5. A first leg of no length sets neither bug nor course.
-6. ADF standby goes to the route's first NDB.
+6. ADF standby: the route's first NDB.
 
 ## The altimeter
 
@@ -1049,28 +1047,31 @@ efb/course.js -->
 
 Guide: [The heading bug](cockpit-setup.md#the-heading-bug).
 
-1. With its switch on and 5 seconds of avionics power it goes, once each, to
-   the magnetic heading of the runway you line up on and, by a route plugin
-   alone, to the final course of the approach loaded, a back course's as
-   flown.
+1. Switched on, 5 seconds into avionics power, it goes, once each, to the
+   lined-up runway's magnetic heading and, by a route plugin alone, to the
+   loaded approach's final course, a back course's as flown.
 2. Lined up: within 10° of a runway, on its width, or within 60 m where MSFS
-   has you on one, standing 3 seconds or from 30 kt; after a landing only
-   once off it. Whichever sets up the cockpit does it, also with that off.
+   has you on one, standing 3 seconds or from 30 kt; after a landing once
+   off it. Whichever sets up the cockpit does it, also with that off.
 3. On final: 5 seconds within 15° and 0.5 NM of its course, from 5 NM before
-   the final approach fix, below 5,000 ft above the ground, not climbing.
-   Broken off, or 1 NM or 90° off, the next counts anew.
-4. Never in HDG mode, also the flight director's: once it is off. At takeoff
-   not over a bug you turned on the ground.
-5. It is read back as a preset, once.
-6. Without a route plugin NAV1's course goes along, and from 400 ft above
-   the ground to each GPS leg's desired track, once, also in HDG mode.
-7. That track counts 8 seconds steady within 5° of the course between the
-   leg's points; else that course, 5 seconds flown; else, not in holds, the
+   the final approach fix, below 5,000 ft above ground, not climbing.
+   Broken off, 1 NM or 90° off, the next counts anew.
+4. Only once HDG mode, also the flight director's, is off; at takeoff not
+   over one turned on the ground.
+5. Read back as a preset, once.
+6. Without a route plugin NAV1's course goes too, and from 400 ft above
+   ground, the CDI on GPS, once to each GPS leg's desired track, also in HDG
+   mode or on a VOR.
+7. That track counts 8 seconds steady within 5° of the course between its
+   points; else that course, 5 seconds flown; else, not in holds, the
    track, 20 seconds steady and flown. Arcs have none.
-8. Never in OBS mode, with NAV1 on a VOR of the route or one tapped, or over
-   a course you turned: that stays for the leg, two in a row for the flight.
-   In flight only with the CDI on GPS and no localizer received or tuned
-   since takeoff; lined up not with it on a receiving NAV1.
+8. A course you turned stays for the leg, two in a row on GPS for the
+   flight; any in OBS mode, in flight with a localizer received or tuned
+   since takeoff, and lined up with the CDI on NAV1, receiving or on a VOR
+   of the route or tapped.
+9. CDI 3 seconds off GPS in flight, a course so set goes once to the
+   set-up route's leg to NAV1's VOR; not past it, nor where the GPS's leads
+   to or from it over 5° off. Back on GPS, the leg's.
 
 ## Arrival presets
 

@@ -4238,6 +4238,29 @@
     return magneticCourse(heading360(initialCourse(b, a) + 180), variation);
   }
 
+  /**
+   * The VORs of w's route, in its order, for NAV1's course back to one, see
+   * CourseFollow.toVor: each its frequency, ident and place, with the course,
+   * true, and magnetic of the leg to it, see vorLegCourse; without one of no
+   * such leg.
+   * @param {SetupFor} w
+   */
+  function vorLegs(w) {
+    /** @type {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }[]} */
+    const legs = [];
+    for (const fac of routeNavaids(w.fixes).vors) {
+      const to = vorLegCourse(w, fac);
+      if (to) {
+        const { course, magnetic } = to;
+        const at = w.route.points[w.fixes.indexOf(fac) + 1];
+        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const name = ident(fac);
+        legs.push({ mhz, name, at, course, magnetic });
+      }
+    }
+    return legs;
+  }
+
   /** The initial true course of the great circle from a to b, 0 to 360. */
   function initialCourse(a, b) {
     const rad = Math.PI / 180;
@@ -5204,9 +5227,10 @@
    * whether the route had an altitude; before, the values of SETUP_VARS
    * right before the set-up, by key; alone, it set up the airport alone,
    * see airportRoute; told, what a set again last said stays, by step
-   * key, see sayStays; reread, its first read again read the values, and
-   * settled, its late one is over, see CockpitSetup.wentBack.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, reread: boolean, settled: boolean }} SetupApplied
+   * key, see sayStays; vors, the route's, see vorLegs; reread, its first
+   * read again read the values, and settled, its late one is over, see
+   * CockpitSetup.wentBack.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, vors: ReturnType<typeof vorLegs>, reread: boolean, settled: boolean }} SetupApplied
    */
 
   /**
@@ -5296,7 +5320,9 @@
    * told by, see radioFlipped, and a set again a fresh side's change by.
    * over: whether it is set over a value, any without, e.g. not over a
    * code ATC assigned, see transponderSteps.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
+   * byGps: NAV1's course, to the runway's though the route has a VOR, see
+   * courseSteps.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, byGps?: boolean, over?: (v: number) => boolean }} SetupStep
    */
 
   /**
@@ -8048,6 +8074,7 @@
         before: d.now,
         alone: d.alone,
         told: new Map(),
+        vors: vorLegs(d.w),
         reread: false,
         settled: false,
       };
@@ -9096,6 +9123,7 @@
     applied.vfr = vfr;
     const level = applied.level;
     applied.level = !!firstLegLevel(found.route);
+    applied.vors = vorLegs(found);
     /** @type {SetAgain} */
     const a = {
       applied,
@@ -9292,6 +9320,7 @@
       if (
         was.follows &&
         radio &&
+        !st.byGps &&
         sameSetupVar(radio.key, now[radio.key], radio.want) &&
         !heldAlready(a, st)
       ) {
@@ -10641,9 +10670,10 @@
    * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
    * vorLegCourse, else to the first leg's, but NAV1's to that runway's with
-   * the bug where the pilot turns it by hand, see HeadingBug.course: in the
-   * summary as CRS1 or CRS2 where it differs from the bug, see summaryParts.
-   * See CockpitSetup.attempt for steps and skipped.
+   * the bug where the pilot turns it by hand, see HeadingBug.course, also
+   * with a VOR while the CDI is on GPS: in the summary as CRS1 or CRS2
+   * where it differs from the bug, see summaryParts. See
+   * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -10708,8 +10738,10 @@
     const { vors } = routeNavaids(w.fixes);
     for (const n of navs) {
       const vor = vors[n - 1];
-      const to = vor ? vorLegCourse(w, vor) : null;
-      const along = n === 1 && !vor && autopilot && r && r.hand ? r : null;
+      const hand = n === 1 && autopilot && r && r.hand;
+      const gps = !!SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool");
+      const along = hand && (!vor || gps) ? r : null;
+      const to = vor && !along ? vorLegCourse(w, vor) : null;
       const step = add(
         n,
         to || along || c,
@@ -10722,6 +10754,8 @@
       // Set again only with its radio on that VOR, see again.
       if (to) {
         step.follows = { key: "nav" + n, vor: ident(vor) };
+      } else if (vor && along) {
+        step.byGps = true;
       }
     }
     if (navs.length === 0) {
@@ -20510,11 +20544,13 @@
   // The pilot turned the course on so many legs in a row that were to have
   // theirs: it is left alone for the flight.
   const TURNED_LEGS = 2;
+  // The CDI is on GPS, or off it, once it is at so many looks in a row.
+  const CDI_LOOKS = 3;
 
   /**
    * The leg of the sim's GPS: the idents of the point before and the next,
-   * "" for none, and where they are, null where the sim doesn't tell.
-   * UNCONFIRMED: that a TDS GTN tells where, only the idents were seen.
+   * "" for none, and where they are, null where the sim doesn't tell. A TDS
+   * GTN tells both, also of a SID's.
    */
   function gpsLeg() {
     const [prev, next] = ["PREV", "NEXT"].map((which) => {
@@ -20588,12 +20624,12 @@
    * Has NAV1's course, which the pilot of an aircraft without a route plugin
    * turns by hand on its HSI, go with the heading bug to the runway lined up
    * on, see along, and in flight to each leg of the GPS's, once, see look. Of
-   * the desired track the sim tells, magnetic by its documentation, only
-   * where it is plausible, see finds. Only while the GPS drives NAV1's
-   * indicator, so that an autopilot that takes the course too gets the leg
-   * it flies: UNCONFIRMED in the sim, as is that a TDS GTN tells its desired
-   * track. NAV2's course, of another indicator, stays. By the bug's switch,
-   * see HeadingBug.course.
+   * the desired track the sim tells, magnetic, as a TDS GTN does, only where
+   * it is plausible, see finds. Only while the GPS drives NAV1's indicator,
+   * also with NAV1 on a VOR of the route, so that an autopilot that takes the
+   * course too gets the leg it flies: UNCONFIRMED in the sim. As the CDI goes
+   * to NAV1, a GTN's VLOC, back to that VOR's, see toVor. NAV2's course, of
+   * another indicator, stays. By the bug's switch, see HeadingBug.course.
    */
   class CourseFollow {
     /**
@@ -20610,6 +20646,11 @@
       this.seen = NaN;
       this.shownBy = 0;
       this.nav1 = NaN;
+      this.ours = NaN;
+      /** @type {boolean | null} */
+      this.gps = null;
+      this.cdiLooks = 0;
+      this.toNav = false;
       this.leg = "";
       this.at = "";
       this.looks = 0;
@@ -20629,13 +20670,20 @@
       // leg is one under way, whose course may be the pilot's; own: the
       // course as it isn't the pilot's, NaN before, seen: as of the last look,
       // shownBy: see HeadingBug; nav1: NAV1's frequency as last on the
-      // ground, NaN before.
+      // ground, NaN before; ours: the course as SkyDemonConnect set it, NaN
+      // for none; gps: the CDI is on GPS, null before the first look,
+      // cdiLooks: at which it was not where gps has it, toNav: it went to
+      // NAV1 since, see toVor.
       this.line = "";
       this.ground = false;
       this.own = NaN;
       this.seen = NaN;
       this.shownBy = 0;
       this.nav1 = NaN;
+      this.ours = NaN;
+      this.gps = null;
+      this.cdiLooks = 0;
+      this.toNav = false;
       this.nextFlight();
     }
 
@@ -20645,18 +20693,22 @@
         this.own = NaN;
       }
       // leg: the one flown, by its idents, "" before; done: its course is set
-      // or stays; due: it was the GPS's on that leg, see whyNot; turns: on how
-      // many such legs in a row the pilot turned it; off: left alone for the
-      // flight; notified: the pilot was told that it follows; said: what the
-      // log was told of, see says.
+      // or stays; due: it is the GPS's on that leg, see whyNot, or was as the
+      // pilot turned it, null before; turns: on how many such legs in a row
+      // the pilot turned it; off: left alone for the flight; notified: the
+      // pilot was told that it follows; said: what the log was told of, see
+      // says; past: the points the GPS's legs led from since the takeoff.
       this.leg = "";
       this.done = false;
-      this.due = false;
+      /** @type {boolean | null} */
+      this.due = null;
       this.turns = 0;
       this.off = false;
       this.notified = false;
       /** @type {Set<string>} */
       this.said = new Set();
+      /** @type {Set<string>} */
+      this.past = new Set();
       this.startLeg("", null, NaN);
     }
 
@@ -20698,6 +20750,7 @@
       const step = steps.find((s) => s.key === "crs1");
       if (step) {
         this.own = step.want;
+        this.ours = step.want;
         this.shownBy = Date.now() + BUG_SHOWN_MS;
         this.line = "";
       }
@@ -20705,7 +20758,8 @@
 
     /**
      * Whether NAV1 is on a VOR of the route's, as the set-up tuned them, or on
-     * one the pilot tapped on the page: its course is that VOR's.
+     * one the pilot tapped on the page: its course is that VOR's while the CDI
+     * isn't on GPS.
      */
     onVor() {
       const { applied } = this.setup;
@@ -20734,15 +20788,16 @@
       const receives = ["NAV HAS NAV:1", "NAV HAS LOCALIZER:1"].some(
         (name) => !!SimVar.GetSimVarValue(name, "bool"),
       );
-      const why = this.onVor()
-        ? "NAV1 is on a VOR of the route"
-        : this.turned(crs)
-          ? setupVarText("crs1", crs) + "° is the pilot's"
-          : receives && !SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool")
-            ? "the CDI is on NAV1"
-            : gpsOnCourse()
-              ? "the GPS is in OBS mode"
-              : "";
+      const why =
+        !this.gps && this.onVor()
+          ? "NAV1 is on a VOR of the route"
+          : this.turned(crs)
+            ? setupVarText("crs1", crs) + "° is the pilot's"
+            : receives && !this.gps
+              ? "the CDI is on NAV1"
+              : gpsOnCourse()
+                ? "the GPS is in OBS mode"
+                : "";
       if (!why) {
         return courseStep(m.magnetic, ", " + m.of);
       }
@@ -20755,15 +20810,16 @@
 
     /**
      * Looks at the GPS's leg, each second of a flight, after the bug's look,
-     * and sets the course to a new one's, once: returns what to tell, null
-     * for nothing. The first set of a flight alone is notified; the page has
-     * each.
+     * and sets the course to a new one's, once, or to a VOR's, see toVor:
+     * returns what to tell, null for nothing. The first leg's of a flight
+     * alone is notified; the page has each.
      * @returns {Promise<ArrivalTold | null> | null}
      */
     look() {
       const { bug } = this.setup;
       const crs = setupVar("crs1");
       this.lookCourse(crs, bug.settled);
+      this.lookCdi();
       const air = flying();
       if (onGround()) {
         // After a takeoff also the leg it was set to before, whose looks
@@ -20772,6 +20828,7 @@
         this.done = false;
         this.looks = Math.min(this.looks, LEG_LOOKS);
         this.nav1 = setupVar("nav1");
+        this.past.clear();
       }
       const leg = gpsLeg();
       const key = legKey(leg);
@@ -20781,11 +20838,11 @@
       const v = this.values(leg);
       if (air) {
         this.count(v);
+        this.past.add(leg.prev);
       }
       if (
-        !key ||
-        key !== this.leg ||
         !air ||
+        this.cdiLooks > 0 ||
         this.off ||
         this.shownBy ||
         !(bug.on && bug.mine && bug.settled) ||
@@ -20797,13 +20854,20 @@
       ) {
         return null;
       }
+      const back = this.toVor(crs, leg.to);
+      if (back) {
+        return this.set(back, crs);
+      }
+      if (!key || key !== this.leg) {
+        return null;
+      }
       const not = this.whyNot();
-      this.due = this.due || !not;
+      const turned = this.turned(crs);
+      this.due = turned && this.due !== null ? this.due : !not;
       if (this.done) {
         return null;
       }
       const found = this.finds(v);
-      const turned = this.turned(crs);
       const there =
         !!found && degreesApart(crs, found.magnetic) <= (turned ? OWN_DEG : 1);
       const why =
@@ -20821,10 +20885,70 @@
       const to = ", leg to " + leg.next;
       if (there) {
         this.own = crs;
+        this.ours = turned ? NaN : crs;
         this.line = courseStep(Math.round(crs) || 360, to).line;
         return null;
       }
       return this.set(courseStep(found.magnetic, to), crs);
+    }
+
+    /** Notes where the CDI is, see CDI_LOOKS, so that a flicker is none. */
+    lookCdi() {
+      const gps = !!SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool");
+      this.cdiLooks = gps === this.gps ? 0 : this.cdiLooks + 1;
+      if (this.gps === null || this.cdiLooks >= CDI_LOOKS) {
+        this.toNav = !!this.gps;
+        this.gps = gps;
+        this.cdiLooks = 0;
+      }
+    }
+
+    /**
+     * NAV1's step back to the course of the route's leg to the VOR it is on,
+     * once as the CDI went from GPS to NAV1, also before the takeoff, null for
+     * none: not without a set-up since the last landing, whose route it goes
+     * by; nor from crs, the course now, unless SkyDemonConnect set it; nor to
+     * a VOR passed, by the leg to it or the GPS's; nor from a crs which
+     * by to, where the GPS's leg goes, leads to or from the VOR another way
+     * than the route's, e.g. Direct-To or on a VOR approach, by which the
+     * autopilot may fly on. The leg's is due again then, for the CDI back on
+     * GPS.
+     * @param {number} crs
+     * @param {{ lat: number, lon: number } | null} to
+     * @returns {SetupStep | null}
+     */
+    toVor(crs, to) {
+      const went = this.toNav;
+      this.toNav = false;
+      const { applied } = this.setup;
+      if (!went || !applied || !sameSetupVar("crs1", crs, this.ours)) {
+        return null;
+      }
+      const mhz = setupVar("nav1");
+      const here = planePosition();
+      const vor = applied.vors.find(
+        (v) =>
+          sameSetupVar("nav1", mhz, v.mhz) &&
+          !this.past.has(v.name) &&
+          besideLine(v.at, v.course, here).ahead < 0,
+      );
+      if (!vor || degreesApart(crs, vor.magnetic) < 1) {
+        return null;
+      }
+      const course = crs + simVariation();
+      const { ahead, off } = besideLine(vor.at, course, to || here);
+      const near = Math.abs(ahead) * Math.tan((TOLD_DEG * Math.PI) / 180);
+      if (
+        degreesApart(course, vor.course) > TOLD_DEG &&
+        off <= Math.max(near, FLOWN_OFF_M)
+      ) {
+        return null;
+      }
+      this.done = false;
+      return Object.assign(
+        courseStep(vor.magnetic, ", leg to the VOR " + vor.name),
+        { follows: { key: "nav1", vor: vor.name } },
+      );
     }
 
     /**
@@ -20884,7 +21008,7 @@
         this.own = this.handed;
       }
       this.done = false;
-      this.due = false;
+      this.due = null;
       if (this.turns >= TURNED_LEGS && !this.off) {
         this.off = true;
         setupNote(
@@ -20952,14 +21076,11 @@
 
     /** Why the course isn't the GPS's now, "" where it is. */
     whyNot() {
-      if (!SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool")) {
+      if (!this.gps) {
         return "the CDI isn't on GPS";
       }
       if (gpsOnCourse()) {
         return "the GPS is in OBS mode";
-      }
-      if (this.onVor()) {
-        return "NAV1 is on a VOR of the route";
       }
       // Its course is dialled before it is received.
       const mhz = setupVar("nav1");
@@ -21038,8 +21159,8 @@
 
     /**
      * Sets the course by step, from crs, and returns what to tell, null for
-     * nothing: the first of a flight, and one not taken, after which it is
-     * left alone. Never fails.
+     * nothing: the first leg's of a flight, and one not taken, after which it
+     * is left alone. Never fails.
      * @param {SetupStep} step
      * @param {number} crs
      * @returns {Promise<ArrivalTold | null>}
@@ -21054,7 +21175,7 @@
       const ok = step.result !== "not";
       this.line = String(step.shown);
       this.off = this.off || !ok;
-      if (ok && this.notified) {
+      if (ok && (this.notified || step.follows)) {
         return null;
       }
       this.notified = true;

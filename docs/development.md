@@ -403,9 +403,9 @@ Not yet confirmed in the sim, of
 [NAV1's course](cockpit-setup.md#the-heading-bug) along the GPS's legs, see
 `course.js` of the EFB app; the log's `GPS leg from … to …` tells the values:
 
-- that a TDS GTN writes `GPS WP DESIRED TRACK`, magnetic, where the leg's
-  points are, `GPS DRIVES NAV1`, also as its CDI goes to VLOC, and
-  `GPS OBS ACTIVE`: only the points' idents were seen;
+- that a TDS GTN writes `GPS OBS ACTIVE`: seen were `GPS DRIVES NAV1`, 1 with
+  its CDI on GPS and 0 on VLOC, `GPS WP DESIRED TRACK`, magnetic, and the
+  points' idents and places, also of a SID's legs;
 - how an autopilot in NAV takes the HSI's course while the GPS drives it.
 
 Not yet confirmed in the sim, of [the approach's card](efb.md#the-approach),

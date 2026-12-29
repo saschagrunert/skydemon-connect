@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { session } = require("./world.js");
 const { EDAA, EDBB, route } = require("./places.js");
 const { along, courseTo, distanceNm } = require("./sim.js");
+const { simFac } = require("../jstest/efb-helpers.js");
 
 const BUG = "AUTOPILOT HEADING LOCK DIR:1";
 const HDG = "AUTOPILOT HEADING LOCK";
@@ -98,9 +99,9 @@ const shown = (a, b) => Math.round(magnetic(courseTo(a, b)));
  * A flight of world up to runway 09, lined up, its set-up done, the
  * navigator nav on the leg from the runway to WP1, the CDI on GPS.
  */
-async function toRunway(world, nav, vars = {}) {
+async function toRunway(world, nav, vars = {}, planned = route(EDAA, EDBB)) {
   const { pilot, skyDemon } = world;
-  skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+  skyDemon.save(planned, { ago: 3600 });
   pilot.set(Object.assign({ "GPS DRIVES NAV1": 1 }, vars));
   await pilot.prepare();
   pilot.startEngine();
@@ -650,6 +651,341 @@ flight(
     skyDemonConnect.start();
     await nav.fly(WP3, WP4);
     assert.equal(cockpit.read(COURSE), 177);
+  },
+);
+
+// A route by two VORs, which a SID leads to: the leg to INN is 069°, on to
+// LEG 137°.
+const vor = (ident, freqMHz, at) =>
+  Object.assign(simFac("V", ident, at.lat, at.lon), { ident, freqMHz });
+const INN = vor("INN", 115, along(WP2, 45, 6));
+const LEG = vor("LEG", 112.3, along(INN, 140, 6));
+// The way on past INN, and the final of an approach by it, 020° true, which
+// ends short of it.
+const WP5 = Object.assign(along(INN, 90, 8), { ident: "WP5" });
+const WP6 = Object.assign(along(WP5, 180, 5), { ident: "WP6" });
+const FAF = Object.assign(along(INN, 200, 8), { ident: "FAF" });
+const MAP = Object.assign(along(INN, 200, 3), { ident: "MAP" });
+const NAV1 = "NAV ACTIVE FREQUENCY:1";
+const CDI = "GPS DRIVES NAV1";
+const [TO_INN, TO_LEG] = [shown(EDAA, INN), shown(INN, LEG)];
+
+/** Has world's sim know the VORs, and returns the route by them. */
+function byVors(world) {
+  world.sim.facilities.push(INN, LEG);
+  const points = [EDAA, INN, LEG, EDBB].map(({ lat, lon }, i) => ({
+    lat,
+    lon,
+    type: i % 3 === 0 ? "Aerodrome" : "RadioAid",
+  }));
+  return route(EDAA, EDBB, { points });
+}
+
+/** toRunway, on the route by the VORs, the first of which NAV1 is on. */
+async function toRunwayByVors(world, nav, vars) {
+  const { cockpit } = world;
+  await toRunway(world, nav, vars, byVors(world));
+  assert.deepEqual([cockpit.read(NAV1), cockpit.read(COURSE)], [115, TO_INN]);
+}
+
+flight(
+  "a route by VORs, NAV1 on its first: on GPS the course goes to the runway and each leg's of the SID, on NAV1 to the VOR's",
+  async (world, pilot) => {
+    const { cockpit, efb } = world;
+    const page = efb.open();
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    const cdi = (gps) => pilot.set({ [CDI]: gps });
+    assert.deepEqual([TO_INN, TO_LEG], [69, 137]);
+    await toRunwayByVors(world, nav);
+    await linesUp(pilot);
+    assert.deepEqual([cockpit.read(BUG), course()], [87, 87]);
+    efb.notifications.told(AT_TAKEOFF);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1, { seconds: 60 });
+    assert.equal(course(), 57);
+    efb.notifications.told(
+      "NAV1 course 057°, leg to WP1: it follows the GPS's legs",
+    );
+
+    // A flicker is no switch.
+    const before = sets(world).length;
+    cdi(0);
+    await nav.fly(RW, WP1, { seconds: 2 });
+    cdi(1);
+    await nav.fly(RW, WP1, { seconds: 10 });
+    assert.equal(sets(world).length, before);
+
+    // Nor does a new leg's course come within one.
+    nav.leg(WP1, WP4);
+    await world.run(7);
+    cdi(0);
+    await world.run(2);
+    assert.equal(sets(world).length, before);
+    cdi(1);
+    nav.leg(RW, WP1);
+    await world.run(10);
+    assert.equal(course(), 57);
+
+    // To INN's, once, also over a new leg; back on GPS, to that one's.
+    cdi(0);
+    await nav.fly(RW, WP1, { seconds: 10 });
+    assert.equal(course(), TO_INN);
+    assert.match(
+      page.said("setupValues"),
+      /NAV1 course \| 069° \| leg to the VOR INN/,
+    );
+    await nav.fly(RW, WP1);
+    await nav.fly(WP1, WP2, { seconds: 30 });
+    assert.equal(course(), TO_INN);
+    cdi(1);
+    await nav.fly(WP1, WP2, { seconds: 1 });
+    assert.equal(course(), TO_INN);
+    await nav.fly(WP1, WP2, { seconds: 9 });
+    assert.equal(course(), 117);
+    // The same leg's again, too, and the second VOR's, flipped to.
+    pilot.set({ [NAV1]: 112.3 });
+    cdi(0);
+    await nav.fly(WP1, WP2, { seconds: 10 });
+    assert.equal(course(), TO_LEG);
+    // Only as the CDI goes there, not as NAV1 is flipped later.
+    pilot.set({ [NAV1]: 115 });
+    await nav.fly(WP1, WP2, { seconds: 10 });
+    assert.equal(course(), TO_LEG);
+    cdi(1);
+    await nav.fly(WP1, WP2, { seconds: 10 });
+    assert.equal(course(), 117);
+    assert.equal(sets(world).length, before + 4);
+    await nav.fly(WP1, WP2);
+
+    // On the way to INN by another course than the route's, that one stays.
+    await nav.fly(WP2, INN, { seconds: 30 });
+    assert.equal(course(), shown(WP2, INN));
+    cdi(0);
+    await nav.fly(WP2, INN, { seconds: 10 });
+    assert.equal(course(), shown(WP2, INN));
+    cdi(1);
+    await nav.fly(WP2, INN, { nm: 1.5 });
+
+    // Past it, as the GPS goes on before it or by where it is, the course of
+    // the leg away from it stays, and before it that of an approach by it.
+    for (const [from, to] of [
+      [INN, WP5],
+      [WP5, WP6],
+      [WP6, WP4],
+      [WP4, FAF],
+    ]) {
+      await nav.fly(from, to, { seconds: 10 });
+      assert.equal(course(), shown(from, to));
+      cdi(0);
+      await nav.fly(from, to, { seconds: 10 });
+      assert.equal(course(), shown(from, to));
+      cdi(1);
+      await nav.fly(from, to);
+    }
+    await nav.fly(FAF, MAP, { seconds: 30 });
+    assert.equal(course(), 17);
+    cdi(0);
+    await nav.fly(FAF, MAP, { seconds: 10 });
+    assert.equal(course(), 17);
+    efb.notifications.toldNoMore(TOLD);
+    assert.deepEqual(
+      logged(world).map((l) => l.replace(/^GPS leg.*magnetic: /, "")),
+      [
+        "NAV1 course follows it as told",
+        "NAV1 course left alone, the CDI isn't on GPS",
+      ],
+    );
+  },
+);
+
+flight(
+  "by VORs, a course the pilot turned stays as the CDI goes to NAV1 and back, until the next leg; so does one with a localizer tuned",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    await toRunwayByVors(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1, { seconds: 60 });
+    // Before the CDI goes to NAV1, and, on the next leg, after.
+    pilot.set({ [COURSE]: 200 });
+    await nav.fly(RW, WP1, { seconds: 5 });
+    pilot.set({ [CDI]: 0 });
+    await nav.fly(RW, WP1, { seconds: 10 });
+    assert.equal(course(), 200);
+    pilot.set({ [CDI]: 1 });
+    await nav.fly(RW, WP1);
+    assert.equal(course(), 200);
+    // Nor as the next leg came and the CDI went at once.
+    nav.leg(WP1, WP2);
+    await world.run(5);
+    pilot.set({ [CDI]: 0 });
+    await nav.fly(WP1, WP2, { seconds: 30 });
+    assert.equal(course(), 200);
+    pilot.set({ [CDI]: 1 });
+    await nav.fly(WP1, WP2, { seconds: 30 });
+    assert.equal(course(), 117);
+    pilot.set({ [CDI]: 0 });
+    await nav.fly(WP1, WP2, { seconds: 10 });
+    assert.equal(course(), TO_INN);
+    pilot.set({ [COURSE]: 80 });
+    await nav.fly(WP1, WP2, { seconds: 10 });
+    pilot.set({ [CDI]: 1 });
+    await nav.fly(WP1, WP2);
+    assert.equal(course(), 80);
+    await nav.fly(WP2, WP3, { seconds: 30 });
+    assert.equal(course(), 87);
+    // An ILS tuned, its course yet to be dialled: no VOR's.
+    pilot.set({ [NAV1]: 110.3, "NAV HAS LOCALIZER:1": 1, [CDI]: 0 });
+    await nav.fly(WP2, WP3, { seconds: 30 });
+    assert.equal(course(), 87);
+  },
+);
+
+flight(
+  "by VORs, one tapped on the page and flipped to has the course of its leg on NAV1, one that isn't on the route none",
+  async (world, pilot) => {
+    const { cockpit, efb } = world;
+    const page = efb.open();
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    await toRunwayByVors(world, nav);
+    page.tapIn("log", "data-point", "2");
+    page.tapIn("log", "data-tune", "nav 112.30");
+    await pilot.stand(3);
+    pilot.set({ [NAV1]: cockpit.read("NAV STANDBY FREQUENCY:1") });
+    await linesUp(pilot);
+    assert.equal(course(), 87);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1, { seconds: 60 });
+    assert.equal(course(), 57);
+    pilot.set({ [CDI]: 0 });
+    await nav.fly(RW, WP1);
+    assert.equal(course(), TO_LEG);
+    pilot.set({ [CDI]: 1, [NAV1]: 113.9 });
+    await nav.fly(WP1, WP2, { seconds: 30 });
+    assert.equal(course(), 117);
+    pilot.set({ [CDI]: 0 });
+    await nav.fly(WP1, WP2, { seconds: 30 });
+    assert.equal(course(), 117);
+  },
+);
+
+flight(
+  "by VORs with the CDI on NAV1 the course stays the first's, also lined up; on GPS at the line-up and on NAV1 before the lift-off, it goes back in the air",
+  async (world, pilot) => {
+    const { cockpit, efb } = world;
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    await toRunwayByVors(world, nav, { [CDI]: 0 });
+    await linesUp(pilot);
+    assert.deepEqual([cockpit.read(BUG), course()], [87, TO_INN]);
+    efb.notifications.told("Heading bug 087°, runway 09");
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    // Past INN, which the flight after the landing goes to again.
+    await nav.fly(INN, WP5, { seconds: 10 });
+    assert.equal(sets(world).length, 1);
+    assert.ok(
+      logged(world).includes(
+        "NAV1 course not set for runway 09: NAV1 is on a VOR of the route",
+      ),
+    );
+
+    await pilot.land();
+    const { lat, lon } = along(EDAA, 0, 0.3);
+    pilot.set({
+      "PLANE LATITUDE": lat,
+      "PLANE LONGITUDE": lon,
+      "ON ANY RUNWAY": 1,
+      [CDI]: 1,
+    });
+    await pilot.stand(5);
+    // The set-up's again, which the landing had it forget.
+    pilot.tapSetUp();
+    nav.leg(RW, WP1);
+    await pilot.stand(30);
+    await linesUp(pilot);
+    assert.equal(course(), 87);
+    pilot.set({ [CDI]: 0 });
+    await pilot.stand(10);
+    assert.equal(course(), 87);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    assert.equal(course(), TO_INN);
+  },
+);
+
+flight(
+  "by VORs, set up as it is lined up, the course goes to the runway on GPS, to the VOR's on NAV1, as a route saved again finds the CDI",
+  async (world, pilot) => {
+    const { cockpit, skyDemon } = world;
+    const course = () => cockpit.read(COURSE);
+    const planned = byVors(world);
+    const again = async (levelFt) => {
+      skyDemon.save(Object.assign({}, planned, { levelFt }));
+      await pilot.stand(30);
+    };
+    pilot.set({ [CDI]: 1 });
+    await linesUp(pilot);
+    skyDemon.save(planned, { ago: 3600 });
+    await pilot.prepare();
+    assert.deepEqual([cockpit.read(NAV1), course()], [115, 87]);
+    pilot.set({ [CDI]: 0 });
+    await again(4000);
+    assert.equal(course(), TO_INN);
+    pilot.set({ [CDI]: 1 });
+    await again(5000);
+    assert.equal(course(), 87);
+  },
+);
+
+flight(
+  "by VORs, on the first's leg by another variation than the station's its course is the station's; on vectors to an approach by it that one's stays, also from the side; on a leg 8° off, the VOR's",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    const cdi = (gps) => pilot.set({ [CDI]: gps });
+    INN.magneticVariation = 5; // 5° west, the sim's variation 3° east
+    try {
+      await toRunway(world, nav, {}, byVors(world));
+      const to = TO_INN + 8;
+      assert.equal(course(), to);
+      await linesUp(pilot);
+      await takesOff(pilot);
+      await nav.fly(EDAA, INN, { seconds: 30 });
+      assert.equal(course(), TO_INN);
+      cdi(0);
+      await nav.fly(EDAA, INN, { seconds: 10 });
+      assert.equal(course(), to);
+      cdi(1);
+
+      // A leg that ends well before INN and leads by it.
+      const by = courseTo(world.sim.position(), INN) - 8;
+      const WP7 = along(world.sim.position(), by, 2);
+      WP7.ident = "WP7";
+      await nav.fly(null, WP7, { seconds: 30 });
+      assert.equal(course(), Math.round(magnetic(by)));
+      cdi(0);
+      await nav.fly(null, WP7, { seconds: 10 });
+      assert.equal(course(), to);
+      cdi(1);
+
+      // The final's, 4 NM off it.
+      nav.leg(FAF, MAP);
+      const { lat, lon } = along(FAF, 290, 4);
+      pilot.set({ "PLANE LATITUDE": lat, "PLANE LONGITUDE": lon });
+      await world.run(10);
+      assert.equal(course(), 17);
+      cdi(0);
+      await world.run(10);
+      assert.equal(course(), 17);
+    } finally {
+      delete INN.magneticVariation;
+    }
   },
 );
 
