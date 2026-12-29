@@ -1871,7 +1871,8 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   // Beside the plan, each difference that of the values as shown; the
   // cruise held longest.
   assert.deepEqual(text(t, { name: "AD02", full: "ad02" }, flown), [
-    "Landed at AD02 \u00b7 01:41Z",
+    "Landed at AD02 5 of 5 stars \u00b7 01:41Z",
+    "Soft \u00b7 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
     "| Flown | Planned | Difference",
     "Flight time | 0:41 | 0:35 | +6 min",
     "headwind +5 min \u00b7 climb +1 min",
@@ -1882,7 +1883,6 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
     "Fuel burn L/h | 30.3 | 30.0 | +0.3",
     "at 6,500 ft, over 25 min \u00b7 8.0 gal/h, planned 7.9",
     "To plan with it, type 117 kt TAS and 30.3 L/h at 6,500 ft into SkyDemon's cruise profile &lt;b&gt;",
-    "Touchdown 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
   ]);
   // Without the plan's times, fuel or cruise: a dash, no difference.
   assert.deepEqual(
@@ -1925,10 +1925,10 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   // SkyDemon.
   const alone = Object.assign({}, flown, { planned: null, route: null });
   assert.deepEqual(text(t, null, alone).slice(1), [
+    "Soft \u00b7 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
     "Flight time 0:41",
     "Fuel used 24.2 L \u00b7 6.4 gal",
     "Distance 73 NM",
-    "Touchdown 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
     "At 4,500 ft, over 13 min 115 kt TAS, 31.8 L/h \u00b7 8.4 gal/h",
     "At 6,500 ft, over 25 min 117 kt TAS, 30.3 L/h \u00b7 8.0 gal/h",
   ]);
@@ -1948,7 +1948,7 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
     "Landing",
     "On blocks",
   ]);
-  assert.ok(text(t, null, flown).includes("Block time 0:51"));
+  assert.ok(text(t, null, flown).includes("Block time | 0:51 | \u2013 |"));
   // Started in the air: no flight time.
   t.offBlocks = t.onBlocks = t.takeoff = null;
   assert.deepEqual(text(t, null, Object.assign({}, FLOWN, { fuelGal: 6.4 })), [

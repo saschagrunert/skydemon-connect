@@ -464,14 +464,42 @@
   const RUNWAY_TRACK_DEG = 30;
   const TOUCHED_NEAR_M = 300;
   const TOUCHDOWNS_LOGGED = 3;
+  // How a landing is judged, see judged: its rate is firm above FIRM_FPM,
+  // hard above HARD_FPM and too hard above TOO_HARD_FPM, and very soft up to
+  // VERY_SOFT_FPM. The touchdown zone is the first ZONE_SHARE of the runway
+  // past its threshold, ZONE_LONG_M at most, and on a short one at least
+  // ZONE_SHORT_M, some 3° from 50 ft over the threshold, but no more than half
+  // of it. Off the centre is more than CENTRE_SHARE of the runway's width beside
+  // its centre line, and than CENTRE_M. A crosswind is told from STRONG_CROSS_KT
+  // on, about what light aircraft are shown to take.
+  const VERY_SOFT_FPM = 100;
+  const FIRM_FPM = 200;
+  const HARD_FPM = 300;
+  const TOO_HARD_FPM = 500;
+  const ZONE_SHARE = 1 / 3;
+  const ZONE_LONG_M = 900;
+  const ZONE_SHORT_M = 300;
+  const CENTRE_SHARE = 1 / 4;
+  const CENTRE_M = 5;
+  const STRONG_CROSS_KT = 12;
+  // A touch is a bounce's where the aircraft was seen in the air for BOUNCE_S
+  // before, so at two looks a second apart, and came down at BOUNCE_FPM or
+  // more: as it settles on its wheels, the sim notes another within a second,
+  // of 1 ft/min as seen.
+  const BOUNCE_S = 0.8;
+  const BOUNCE_FPM = 20;
   // What the page says of a flight: why it took longer or shorter from
   // SPLIT_MIN minutes on, its last LANDINGS_SHOWN landings, and what to
   // type into SkyDemon's cruise profile from these shares of its true
-  // airspeed and its burn on.
+  // airspeed and its burn on. Of profiles whose burns are within
+  // PROFILE_TWIN of each other the airspeed tells which was flown, one whose
+  // burn is off by more than PROFILE_FIT wasn't: see profileFlown.
   const SPLIT_MIN = 2;
   const LANDINGS_SHOWN = 8;
   const PROFILE_TAS_OFF = 0.03;
   const PROFILE_BURN_OFF = 0.05;
+  const PROFILE_TWIN = 0.02;
+  const PROFILE_FIT = 0.1;
   // How much of the strings an aircraft made of the sim's sends, in
   // characters: SkyDemonConnect cuts them shorter.
   const MAX_SENT_TEXT = 200;

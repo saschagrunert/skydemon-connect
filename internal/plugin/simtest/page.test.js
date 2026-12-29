@@ -1428,7 +1428,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDBB);
         await pilot.shutDown();
         const landed =
-          /^Landed at EDBB \| .* \| Flight time \| 0:0\d \| 0:07 \| .* \| Fuel used \| L \| [\d.]+ \| 3\.2 \| .* \| Block time \| 0:09 \| Engine start \| /;
+          /^Landed at EDBB \| .* \| Flight time \| 0:0\d \| 0:07 \| .* \| Block time \| 0:09 \| . \| Fuel used \| L \| [\d.]+ \| 3\.2 \| .* \| Engine start \| /;
         assert.match(page.said("landed"), landed);
         const times = (text) => text.replace(/\b\d\d(:\d\dZ)/g, "$1");
         const was = page.said("landed");
@@ -1619,15 +1619,17 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.arrive(EDBB);
 
           const LANDED =
-            "Landed at EDBB | \\d\\d:\\d\\dZ" +
+            "Landed at EDBB | 5 of 5 stars | \\d\\d:\\d\\dZ" +
+            (planned ? "" : " | · | Bb airfield") +
+            " | Soft | 160 ft/min | · | 0 kt crosswind | · | 0 kt headwind" +
             (planned
               ? " | Flown | Planned | Difference" +
                 " | Flight time | 0:0\\d | 0:07 | \\S+( min)?" +
+                " | Block time | \\d:\\d\\d | \u2013" +
                 " | Fuel used | L | [\\d.]+ | 7\\.2 | \\S+" +
                 " | [\\d.]+ gal, planned 1\\.9" +
-                " | Distance | NM | 1\\d | 14 | \\S+" +
-                " | Block time | \\d:\\d\\d"
-              : " | · | Bb airfield | Flight time | \\d:\\d\\d" +
+                " | Distance | NM | 1\\d | 14 | \\S+"
+              : " | Flight time | \\d:\\d\\d" +
                 " | Block time | \\d:\\d\\d" +
                 " | Fuel used | [\\d.]+ L | [\\d.]+ gal" +
                 " | Distance | \\d+ NM");
@@ -1639,7 +1641,6 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             "On blocks",
           ].map((name) => " | " + name + " | \\d\\d:\\d\\dZ");
           const REST =
-            " | Touchdown | 160 ft/min | 0 kt crosswind | · | 0 kt headwind" +
             (planned
               ? ""
               : " | At 3,500 ft, over \\d+ min" +
@@ -1686,7 +1687,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.shutDown();
           assert.match(
             page.said("landed"),
-            /^Landed at EDCC .* \| Flight time \| 0:\d\d \| 0:1\d \| .* \| Fuel used \| L \| [\d.]+ \| [\d.]+ \| .* \| Block time \| 0:1\d \| /,
+            /^Landed at EDCC .* \| Flight time \| 0:\d\d \| 0:1\d \| .* \| Block time \| 0:1\d \| . \| Fuel used \| L \| [\d.]+ \| [\d.]+ \| /,
           );
         }),
     );

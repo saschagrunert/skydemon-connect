@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain, settle } = require("./load.js");
-const { app, landedLines } = require("./efb-helpers.js");
+const { app, landedLines, landingSaid } = require("./efb-helpers.js");
 
 const PARKED = {
   "SIM ON GROUND": 1,
@@ -99,10 +99,16 @@ function pilot(route, globals) {
   };
   const flown = () => measured.flown.get();
   // What the page says of it, see landedHtml and landedLines, below its
-  // title, without the head of the table, and what unfolds of its points.
+  // title, without the head of the table and how the one landing was, which
+  // landing says, see landingSaid, and what unfolds of its points.
+  const lines = () =>
+    landedLines(scope.landedHtml(tracker.times, null, flown()));
+  const landing = () => landingSaid(lines());
   const text = () =>
-    landedLines(scope.landedHtml(tracker.times, null, flown())).filter(
-      (line) => !/^(Landed|\| Flown|Block time)/.test(line),
+    lines().filter(
+      (line) =>
+        !/^(Landed|\| Flown|Block time)/.test(line) &&
+        !(landing()[1] && line.endsWith(landing()[1])),
     );
   const points = () =>
     landedLines(scope.pointsHtml(tracker.times.takeoff, flown()).more).slice(1);
@@ -120,6 +126,7 @@ function pilot(route, globals) {
     take,
     flown,
     text,
+    landing,
     points,
     largest,
   };
@@ -150,8 +157,9 @@ const STOP = {
   "ENG FUEL FLOW GPH:1": 0,
 };
 
+const SOFT = "5 of 5 stars: Soft";
 const TOUCHDOWN =
-  "Touchdown 180 ft/min \u00b7 108 KIAS \u00b7 0 kt crosswind \u00b7 0 kt headwind";
+  "180 ft/min \u00b7 108 KIAS \u00b7 0 kt crosswind \u00b7 0 kt headwind";
 
 /** Flies p from its stand to EDBB's runway, taxiing at its end. */
 function flight(p) {
@@ -181,9 +189,9 @@ test("a flight is summed up after its landing, beside the route's plan", () => {
     "at 5,500 ft, over 19 min \u00b7 8.2 gal/h, planned 6.9",
     "To plan with it, type 118 kt TAS and 31.0 L/h at 5,500 ft into" +
       " SkyDemon's cruise profile Normal",
-    TOUCHDOWN,
   ];
   assert.deepEqual(p.text(), summed("2.8"));
+  assert.deepEqual(p.landing(), [SOFT, TOUCHDOWN]);
   const planned = plain(p.flown().planned);
   assert.ok(Math.abs(planned.sec - 1263) < 5, planned.sec);
 
@@ -256,7 +264,6 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
     "Flight time 0:19",
     "Fuel used 10.5 L \u00b7 2.8 gal",
     "Distance 38 NM",
-    TOUCHDOWN,
     "At 5,500 ft, over 19 min 118 kt TAS, 31.0 L/h \u00b7 8.2 gal/h",
   ]);
 
@@ -271,7 +278,6 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
     "Flight time 0:10",
     "Fuel used 5.6 L \u00b7 1.5 gal",
     "Distance 20 NM",
-    TOUCHDOWN,
     "At 5,500 ft, over 10 min 118 kt TAS, 31.0 L/h \u00b7 8.2 gal/h" +
       " \u00b7 SkyDemon's Normal: 110 kt TAS, 26.0 L/h (6.9 gal/h)",
   ]);
@@ -582,7 +588,8 @@ test("no touchdown without the sim's figure, no flight time without a takeoff", 
   air.fly(10, LAND);
   air.fly(10, TAXI);
   air.fly(5, STOP);
-  assert.deepEqual(air.text(), [TOUCHDOWN]);
+  assert.deepEqual(air.text(), []);
+  assert.deepEqual(air.landing(), [SOFT, TOUCHDOWN]);
 });
 
 test("a flight after a long stand, the engines running, has its own fuel", () => {
@@ -1082,7 +1089,7 @@ test("the fuel flow is told where the tanks lost over 10 % more or less, and the
     );
     assert.match(
       run(share),
-      /\nBy the tanks: the fuel flow says 31\.0 L\/h \(8\.2 gal\/h\)\n/,
+      /\nBy the tanks: the fuel flow says 31\.0 L\/h \(8\.2 gal\/h\)$/,
       share,
     );
     assert.doesNotMatch(run(share), /To plan with it/, share);
@@ -1090,7 +1097,7 @@ test("the fuel flow is told where the tanks lost over 10 % more or less, and the
   // In its own unit alone where that is US gallons.
   assert.match(
     run(1.2, Object.assign({}, ROUTE, { fuelShown: "USG" })),
-    /the fuel flow says 2\.7 gal\n[^]*the fuel flow says 8\.2 gal\/h\n/,
+    /the fuel flow says 2\.7 gal\n[^]*the fuel flow says 8\.2 gal\/h$/,
   );
   // Also of a flight by no route.
   assert.match(
@@ -1170,6 +1177,129 @@ test("what to type into the cruise profile only where the cruise is over 3 % or 
   assert.match(run(110, 6.5), /and 24\.6 L\/h/);
 });
 
+test("the cruise profile flown, where another than planned with fits: what to type into that one, or that nothing is", () => {
+  const profile = (cruise, kt, burn, trueAirspeed = true) => ({
+    cruise,
+    trueAirspeed,
+    entries: [{ levelFt: 0, kt, burn }],
+  });
+  // Flown at 118 kt true, 108 indicated, and 8.2 gal/h, 31.0 L/h, planned as
+  // more says; the hint without what to type, and what that is into.
+  const said = (others, more) => {
+    const performance = Object.assign({}, ROUTE.performance, { others }, more);
+    const p = pilot(Object.assign({}, ROUTE, { performance }));
+    flight(p);
+    const line = p.text().find((l) => /^(You flew|To plan)/.test(l)) || "";
+    // Its number and the percent sign stay on one line.
+    assert.doesNotMatch(line, / %/);
+    return line
+      .replaceAll("\u00a0", " ")
+      .replace(/type .* into SkyDemon's cruise profile/, "type");
+  };
+  const typed = (name) => "To plan with it, type " + name;
+  const flew = (name, at = "at about") =>
+    "You flew " + at + " " + name + ", planned with Normal. ";
+  const fits = "Plan with the one flown: its figures fit, nothing to type";
+  const SLOW = profile("55 %", 100, 22);
+  for (const [name, want, others, more] of [
+    ["no others", typed("Normal"), undefined],
+    ["none that fits", typed("Normal"), [SLOW, profile("90 %", 125, 36)]],
+    ["one that fits", flew("75 %") + fits, [SLOW, profile("75 %", 117, 30.5)]],
+    [
+      "one whose speed is off",
+      flew("75 %") + typed("75 %"),
+      [profile("75 %", 114, 30.5)],
+    ],
+    [
+      "one whose burn is off, but far less than the planned one's",
+      flew("75 %") + typed("75 %"),
+      [profile("75 %", 118, 28.8)],
+    ],
+    [
+      "one hardly nearer than the planned one",
+      typed("Normal"),
+      [profile("75 %", 118, 34.5)],
+    ],
+    [
+      "by a word",
+      flew("Fast", "about as with") + fits,
+      [profile("Fast", 117, 30.5)],
+    ],
+    [
+      "by indicated airspeed",
+      flew("75 %") + fits,
+      [profile("75 %", 107, 30.5, false)],
+    ],
+    [
+      "an indicated airspeed that is a true one's",
+      flew("75 %") + typed("75 %"),
+      [profile("75 %", 113, 30.5, false)],
+    ],
+    // Flown as fast as planned, only the sim's aircraft burns more.
+    [
+      "the burn of one, the speed of the planned one",
+      typed("Normal"),
+      [profile("75 %", 128, 31)],
+      { entries: [{ levelFt: 0, kt: 118, burn: 26 }] },
+    ],
+    [
+      "twins of nearly the same burn: by the speed",
+      flew("75 % (23)") + fits,
+      [profile("75 % (25)", 112, 31), profile("75 % (23)", 118, 30.7)],
+    ],
+    [
+      "twins of the same figures: the first",
+      flew("75 % (25)") + fits,
+      [profile("75 % (25)", 117, 31), profile("75 % (23)", 117, 31)],
+    ],
+    [
+      "a twin of the planned one, which fits",
+      "",
+      [profile("75 %", 118, 31)],
+      { entries: [{ levelFt: 0, kt: 117, burn: 30 }] },
+    ],
+    [
+      "without airspeeds",
+      flew("75 %") + fits,
+      [profile("75 %", 0, 31)],
+      { entries: [{ levelFt: 0, kt: 0, burn: 26 }] },
+    ],
+    [
+      "planned without a burn",
+      typed("Normal"),
+      [profile("75 %", 118, 31)],
+      {
+        entries: [{ levelFt: 0, kt: 110, burn: 0 }],
+      },
+    ],
+    [
+      "without entries",
+      typed("Normal"),
+      [{ cruise: "75 %", trueAirspeed: true, entries: null }],
+    ],
+  ]) {
+    assert.equal(said(others, more), want, name);
+  }
+  // As typed, each in its own unit.
+  const performance = Object.assign({}, ROUTE.performance, {
+    others: [profile("<i>", 102, 30, false)],
+  });
+  const p = pilot(Object.assign({}, ROUTE, { performance }));
+  flight(p);
+  assert.equal(
+    p.text().find((l) => /^You flew/.test(l)),
+    "You flew about as with &lt;i&gt;, planned with Normal. To plan with it," +
+      " type 108 KIAS and 31.0 L/h at 5,500 ft into SkyDemon's cruise profile &lt;i&gt;",
+  );
+  // Nor any where the fuel flow says another burn than the tanks.
+  const off = pilot(Object.assign({}, ROUTE, { performance }));
+  off.fly(60, START);
+  off.fly(1160, CRUISE, { burn: 10 });
+  off.fly(5, LAND);
+  off.fly(30, TAXI);
+  assert.doesNotMatch(off.text().join(), /You flew|To plan/);
+});
+
 /** Lands p with the wind given, rolling at gs on track. */
 function touch(p, wind, more) {
   p.fly(
@@ -1197,9 +1327,9 @@ test("the touchdown: its speed right before it, the wind across from either side
     // The indicated airspeed falls as it brakes.
     touch(p, wind, Object.assign({ "AIRSPEED INDICATED": 40 }, more));
     p.fly(10, TAXI);
-    return p.text().find((line) => /^Touchdown/.test(line));
+    return p.landing()[1];
   };
-  const said = (rest) => "Touchdown 180 ft/min \u00b7 58 KIAS" + rest;
+  const said = (rest) => "180 ft/min \u00b7 58 KIAS" + rest;
   const across = " \u00b7 6 kt crosswind \u00b7 10 kt ";
   assert.equal(land([300, 12]), said(across + "headwind"));
   assert.equal(land([240, 12]), said(across + "headwind"));
@@ -1234,9 +1364,13 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
   assert.deepEqual(lines.slice(from + 1), [
     "| Touchdown / ft/min | Speed / KIAS | Crosswind / kt | Headwind / kt",
     "10:05Z | 60 | 50 | 6 | \u221210",
+    "5 of 5 stars: Very soft",
     "10:10Z | 120 | 51 | 6 | 10",
+    SOFT,
     "10:15Z | 180 | 52 | 6 | 10",
+    SOFT,
     "10:20Z | 240 | 53 | 6 | 10",
+    "4 of 5 stars: Firm",
   ]);
   assert.doesNotMatch(lines.slice(0, from).join("\n"), /Touchdown|planned/);
   assert.equal(p.flown().planned, null);
@@ -1283,6 +1417,8 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
     ],
   );
 
+  assert.deepEqual(b.text().slice(-1), ["3 of 5 stars: Firm, bounced once"]);
+
   const ten = circuits(10);
   assert.equal(ten.flown().landings.length, 10);
   const rows = ten.text().filter((line) => /^\d\d:\d\dZ/.test(line));
@@ -1295,7 +1431,7 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
     q.fly(5, { "AIRSPEED INDICATED": NaN, "PLANE ALT ABOVE GROUND": 8 });
     touch(q, [300, NaN]);
   });
-  assert.match(none.text().at(-1), /Z \| 180 \| \u2013 \| \u2013 \| \u2013$/);
+  assert.match(none.text().at(-2), /Z \| 180 \| \u2013 \| \u2013 \| \u2013$/);
 });
 
 test("MSFS's unlimited fuel leaves the time, the way and the touchdown in the table", () => {
@@ -1308,7 +1444,6 @@ test("MSFS's unlimited fuel leaves the time, the way and the touchdown in the ta
   assert.deepEqual(p.text(), [
     "Flight time | 0:21 | 0:21 | 0",
     "Distance NM | 39 | 39 | 0",
-    TOUCHDOWN,
   ]);
   for (const line of p.points()) {
     assert.match(line, /\| \u2013/);

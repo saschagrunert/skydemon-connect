@@ -674,13 +674,18 @@
   /**
    * The whole flight's ticks, each a second after the other, from the taxi
    * out, see TAXI_OUT, and the takeoff at 14:45Z on along legs, each { to, altFt, kt,
-   * head, gph, gps }: to where, at which altitude, how fast through the air and
-   * how much slower over the ground, 116 kt and 0 unless given, what it
+   * head, gph, gps }: to where, at which altitude, how fast through the air
+   * and how much slower over the ground, 116 kt and 0 unless given, what it
    * burns, 8 gal/h, and the GPS's waypoints, [previous, next]. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias,
-   * past } is a landing, with its rate of descent and speed, past metres on
-   * from there as the sim notes it, off again but for the last; then it
-   * taxies in for two minutes and stops, the engine running, unless a last
-   * leg is { off: true }; with { air: true } it ends in the air.
+   * past, right, bounced } is a landing, with its rate of descent and speed,
+   * past metres on from there as the sim notes it, right metres right of the
+   * centre line, where bounced after a softer touch and a bounce, off again but
+   * for the last; then it taxies in for two minutes and stops, the engine
+   * running, unless a last leg is { off: true }; with { air: true } it ends in the air. A leg { final,
+   * course, nm, kt } is the straight way down to the threshold final, from nm
+   * before it, see finalTo: d metres before it the aircraft is high(d) metres
+   * over it and right(d) right of its centre line, and says(d, h, right) is what
+   * the sim says there.
    */
   function wholeFlightSteps(get, legs) {
     const steps = [];
@@ -688,7 +693,7 @@
     let fuel = 140 / LITRES_PER_GALLON - 0.1;
     let at = START;
     let track = 0;
-    let alt = 200;
+    let alt = GROUND_FT;
     /** One second on, burning gph. */
     const second = (gph, values) => {
       fuel -= gph / 3600;
@@ -714,6 +719,7 @@
           "SIM ON GROUND": 1,
           "GROUND VELOCITY": kt,
           "AIRSPEED TRUE": 0,
+          "PLANE ALTITUDE": GROUND_FT,
           "PLANE ALT ABOVE GROUND": 0,
           "VERTICAL SPEED": 0,
         },
@@ -724,17 +730,49 @@
       if (leg.fpm) {
         const kias = { "AIRSPEED INDICATED": leg.kias };
         second(3, Object.assign({ "PLANE ALT ABOVE GROUND": 8 }, kias));
-        const { lat, lon } = onward(at, track, leg.past);
-        seconds(
-          12,
-          3,
-          down(50, {
-            "PLANE TOUCHDOWN NORMAL VELOCITY": leg.fpm / 60,
+        const touch = (sec, fpm, past) => {
+          const { lat, lon } = onward(
+            onward(at, track, past),
+            track + 90,
+            leg.right,
+          );
+          const noted = {
+            "PLANE LATITUDE": lat,
+            "PLANE LONGITUDE": lon,
+            "PLANE TOUCHDOWN NORMAL VELOCITY": fpm / 60,
             "PLANE TOUCHDOWN LATITUDE": lat,
             "PLANE TOUCHDOWN LONGITUDE": lon,
-          }),
-        );
-        alt = 200;
+          };
+          seconds(sec, 3, down(50, noted));
+        };
+        if (leg.bounced) {
+          touch(1, leg.fpm / 2, leg.past);
+          seconds(2, 3, { "SIM ON GROUND": 0, "PLANE ALT ABOVE GROUND": 6 });
+        }
+        touch(12, leg.fpm, leg.past + (leg.bounced ? 80 : 0));
+        alt = GROUND_FT;
+        continue;
+      }
+      if (leg.final) {
+        const { course, kt, high, right, says } = leg;
+        track = course;
+        at = leg.final;
+        for (let d = leg.nm * 1852; d > 0; d -= (kt * 1852) / 3600) {
+          const { lat, lon } = onward(
+            onward(at, course + 180, d),
+            course + 90,
+            right(d),
+          );
+          second(4, {
+            ...says(d, high(d), right(d)),
+            "PLANE LATITUDE": lat,
+            "PLANE LONGITUDE": lon,
+            "GPS GROUND TRUE TRACK": track,
+            "GROUND VELOCITY": kt,
+            "PLANE ALTITUDE": GROUND_FT + high(d) / 0.3048,
+            "PLANE ALT ABOVE GROUND": high(d) / 0.3048,
+          });
+        }
         continue;
       }
       const from = at;
@@ -763,7 +801,7 @@
           "AIRSPEED TRUE": kt,
           "AIRSPEED INDICATED": kt * 0.92,
           "VERTICAL SPEED": fpm,
-          "PLANE ALT ABOVE GROUND": Math.max(60, alt - 200),
+          "PLANE ALT ABOVE GROUND": Math.max(60, alt - GROUND_FT),
           "INDICATED ALTITUDE": alt,
           "PLANE ALTITUDE": alt,
         });
@@ -781,6 +819,9 @@
     return steps;
   }
 
+  // How high the ground is everywhere, in feet.
+  const GROUND_FT = 200;
+
   /** m metres from p along the true course. */
   const onward = (p, course, m) => {
     const rad = Math.PI / 180;
@@ -792,10 +833,10 @@
   };
 
   /**
-   * An airport's runway of m metres as the sim has it, whose second end is
-   * at p, on course.
+   * An airport's runway of m metres, width wide, as the sim has it, whose
+   * second end is at p, on course.
    */
-  const runwayFrom = (p, designation, course, m) => {
+  const runwayFrom = (p, designation, course, m, width) => {
     const middle = onward(p, course, m / 2);
     return {
       designation,
@@ -803,6 +844,7 @@
       latitude: middle.lat,
       longitude: middle.lon,
       length: m,
+      width,
       surface: 4,
       primaryThresholdLength: 0,
       secondaryThresholdLength: 0,
@@ -815,9 +857,62 @@
     lon: a.lon + (b.lon - a.lon) * f + lon,
   });
 
+  const tan = (/** @type {number} */ deg) => Math.tan((deg * Math.PI) / 180);
+  // A swell of by around d metres before the threshold, wide metres long.
+  const swell = (/** @type {number} */ by, at, wide) => (d) =>
+    by * Math.exp(-Math.pow((d - at) / wide, 2));
+
+  /**
+   * The way to the runway whose threshold is p, on course, from nm before it:
+   * there, then down a path of deg that aims from metres past the threshold, by
+   * off(d) higher and right(d) to the right.
+   */
+  const finalTo = (p, course, nm, deg, from, more = {}) => {
+    const { off = () => 0, right = () => 0, says = () => ({}) } = more;
+    const high = (d) => (d + from) * tan(deg) + off(d);
+    const to = onward(
+      onward(p, course + 180, nm * 1852),
+      course + 90,
+      right(nm * 1852),
+    );
+    const altFt = GROUND_FT + high(nm * 1852) / 0.3048;
+    return [
+      { to, altFt, kt: 85 },
+      { final: p, course, nm, kt: 68, high, right, says },
+    ];
+  };
+
+  const [, ECHO, SGB, NOVEMBER, EDFE] = ROUTE.points;
+
+  // The ILS to EDFE's runway 26, made up, as NAV2 receives it.
+  const ILS_26 = {
+    freqMHz: 110.3,
+    hasGlideslope: true,
+    glideslopeAngle: 3,
+    localizerCourse: 257,
+    localizerWidth: 5,
+    magvar: 3,
+  };
+  const onILS = (d, h, right) => ({
+    "NAV ACTIVE FREQUENCY:2": 110.3,
+    "AUTOPILOT NAV SELECTED": 2,
+    "NAV HAS LOCALIZER:2": 1,
+    "NAV HAS GLIDE SLOPE:2": 1,
+    "NAV RADIAL ERROR:2": (Math.atan(right / (d + 1700)) * 180) / Math.PI,
+    "NAV GLIDE SLOPE ERROR:2": (Math.atan(h / (d + 286)) * 180) / Math.PI - 3,
+  });
+  // Flown by hand: high as the glideslope came in, then on it.
+  const ILS_FLOWN = finalTo(EDFE, 260, 6, 3, 286, {
+    off: (d) =>
+      swell(74, 9200, 1300)(d) -
+      swell(9, 5200, 900)(d) +
+      swell(5, 3000, 700)(d),
+    right: (d) => swell(130, 9000, 1500)(d) - swell(70, 5600, 1200)(d),
+    says: onILS,
+  });
+
   // The flight to EDFE: against the wind, around on the third leg and to
   // the runway, in cruise at kt burning gph.
-  const [, ECHO, SGB, NOVEMBER, EDFE] = ROUTE.points;
   const toEDFE = (kt, gph) => [
     { to: ECHO, altFt: 2500, head: 4 },
     { to: SGB, altFt: 4500, head: 14, kt, gph },
@@ -830,23 +925,30 @@
     },
     { to: NOVEMBER, altFt: 3500, head: 11 },
     { to: beside(EDFE, EDFE, 0, 0.03, 0.02), altFt: 1500, kt: 100, head: 2 },
-    { to: beside(EDFE, EDFE, 0, 0.005, 0.046), altFt: 1200, kt: 85 },
-    { to: EDFE, altFt: 500, kt: 72, head: 8 },
-    { fpm: 163, kias: 58, past: 280 },
+    ...finalTo(EDFE, 260, 1.8, 3.4, 20, {
+      off: (d) => swell(9, 3200, 500)(d) - swell(3, 1700, 400)(d),
+    }),
+    { fpm: 163, kias: 58, past: 280, right: -2 },
   ];
 
-  // A circuit at the start, each with its landing.
-  const circuit = (fpm, kias, past) => [
+  // A circuit at the start, each with its landing, down a path of deg, by
+  // off(d) higher.
+  const circuit = (fpm, kias, past, right, bounced, deg, off) => [
     { to: beside(START, START, 0, 0.02, -0.03), altFt: 1000 },
-    { to: beside(START, START, 0, -0.008, 0.037), altFt: 1000, kt: 95 },
-    { to: START, altFt: 350, kt: 75 },
-    { fpm, kias, past },
+    { to: beside(START, START, 0, 0.012, 0.06), altFt: 1000, kt: 95 },
+    ...finalTo(START, 290, 1.6, deg, 80, { off }),
+    { fpm, kias, past, right, bounced },
   ];
 
   // The airports where both land, with their runway.
   const LANDED_ON = [
-    [FACILITIES[0], runwayFrom(START, "11-29", 290, 800)],
-    [FACILITIES[4], runwayFrom(EDFE, "8-26", 260, 1400)],
+    [FACILITIES[0], runwayFrom(START, "11-29", 290, 800, 20)],
+    [
+      FACILITIES[4],
+      Object.assign(runwayFrom(EDFE, "8-26", 260, 1400, 30), {
+        secondaryILSFrequency: ILS_26,
+      }),
+    ],
   ].map(([fac, runway]) => Object.assign({}, fac, { runways: [runway] }));
 
   /**
@@ -1610,16 +1712,45 @@
         sender.refreshPage();
       },
     },
-    // The same after the last landing, the engine stopped, its cruise off
-    // SkyDemon's, the points of the route unfolded: in US gallons, whose
-    // heads are the widest.
+    // The same down an ILS, firmly landed after a bounce: what each costs.
+    "landed-ils": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await sentAtStart(app);
+        landed(app, [
+          ...toEDFE(116, 8).slice(0, 4),
+          ...ILS_FLOWN,
+          { fpm: 270, kias: 62, past: 420, right: 4, bounced: true },
+        ]);
+        app.sender.refreshPage();
+      },
+    },
+    // The same after the last landing, the engine stopped, flown at another of
+    // SkyDemon's cruise profiles than planned with, the points of the route
+    // unfolded: in US gallons, whose heads are the widest.
     "landed-expanded": {
       widths: TABLET,
       simVars: AIRCRAFT,
       async setup(app) {
         const { sender, view } = app;
-        await sentAtStart(app, Object.assign({}, ROUTE, { fuelShown: "USG" }));
-        landed(app, toEDFE(109, 8.8).concat({ off: true }));
+        const performance = Object.assign({}, ROUTE.performance, {
+          cruise: "65 % (23/2300)",
+          others: [
+            ["55 % (21/2100)", 104, 26.4],
+            ["75 % (25/2500)", 121, 35],
+          ].map(([cruise, kt, burn]) => ({
+            cruise,
+            trueAirspeed: true,
+            entries: [{ levelFt: 0, kt, burn }],
+          })),
+        });
+        const route = Object.assign({}, ROUTE, {
+          fuelShown: "USG",
+          performance,
+        });
+        await sentAtStart(app, route);
+        landed(app, toEDFE(126, 9.4).concat({ off: true }));
         sender.sent.set(false);
         sender.say(
           "EDKB-EDFE flown. For the next flight, save its route in SkyDemon",
@@ -1643,10 +1774,10 @@
         sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR", info);
         sender.update(null, false, false, "");
         landed(app, [
-          ...circuit(240, 62, 110),
-          ...circuit(190, 60, 230),
-          ...circuit(310, 54, 60),
-          ...circuit(130, 57, 280),
+          ...circuit(240, 62, 110, 1, false, 3.6, swell(-22, 1500, 500)),
+          ...circuit(190, 60, 230, 3, true, 3.8, swell(24, 2700, 500)),
+          ...circuit(310, 54, 60, -8, false, 3.5, swell(-34, 1100, 500)),
+          ...circuit(130, 57, 280, -1.4, false, 3.7, swell(4, 1900, 500)),
         ]);
         sender.nameLanding();
         sender.refreshPage();

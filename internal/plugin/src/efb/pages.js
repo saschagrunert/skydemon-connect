@@ -1249,12 +1249,12 @@
    * and the flight summed up, see Measured, as the HTML of the page
    * Flight's first card: of a route flown from its start to its
    * destination beside what that planned, see comparedHtml, else each
-   * value alone; how long it was off blocks, by the block times t, the
-   * touchdown, of several landings each, see landingsHtml, and the block
-   * times themselves, for the logbook; "" until it is summed up, flown
-   * null, so that the page stays as it is at a touch and go. room is that of
-   * the drawing of the runway, see touchedHtml, null where the engine draws
-   * none.
+   * value alone; above it how the last landing and its approach went, see
+   * ratingOf, of several landings each, see landingsHtml, below it the approach
+   * and the runway drawn, and the block times t, for the logbook; "" until it
+   * is summed up, flown null, so that the page stays as it is at a touch and
+   * go. room is that of the drawings, see starsHtml and touchedHtml, null where
+   * the engine draws none.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
    * @param {Flown | null} flown
@@ -1269,8 +1269,11 @@
       said.push(nameHtml(at.full));
     }
     const landings = flown.landings;
+    const rating = ratingOf(landings[landings.length - 1]);
     if (landings.length > 1) {
-      said.push(landings.length + " landings");
+      said.push(
+        landings.length + " landings" + (rating ? ", stars for the last" : ""),
+      );
     }
     /** @type {Figure[]} */
     const figures = [];
@@ -1281,7 +1284,7 @@
     if (alone && t.takeoff !== null) {
       figure("Flight time", spanText(t.takeoff, t.landing));
     }
-    if (t.offBlocks !== null && t.onBlocks !== null) {
+    if (alone && t.offBlocks !== null && t.onBlocks !== null) {
       figure("Block time", spanText(t.offBlocks, t.onBlocks));
     }
     if (alone && flown.fuelGal !== null) {
@@ -1300,26 +1303,19 @@
     if (alone && flown.nm !== null) {
       figure("Distance", Math.round(flown.nm) + " NM");
     }
-    if (landings.length === 1 && landings[0].fpm !== null) {
-      // Its place, where it isn't drawn, on a line of its own, so that it stays
-      // beside the block time.
-      const spot = spotOf(landings[0].notes);
-      figure(
-        "Touchdown",
-        touchdownText(landings[0].fpm) + " ft/min",
-        (spot && !drawn ? spotHtml(spot) : "") +
-          listHtml(touchdownNotes(landings[0])),
-      );
-    }
     return (
+      '<div class="sdc-rated">' +
       titleHtml("Landed" + (at ? " at " + nameHtml(at.name) : "")) +
+      (rating ? starsHtml(rating, room) : "") +
+      "</div>" +
       '<div class="sdc-label">' +
       listHtml(said) +
       "</div>" +
-      (alone ? "" : comparedHtml(t, flown)) +
-      figuresHtml(figures) +
-      (alone ? cruiseHtml(flown) : "") +
-      (landings.length > 1 ? landingsHtml(t.landing, landings) : "") +
+      (landings.length === 1 ? partsHtml(landings[0], room, !drawn) : "") +
+      (alone
+        ? figuresHtml(figures) + cruiseHtml(flown)
+        : comparedHtml(t, flown)) +
+      (landings.length > 1 ? landingsHtml(t.landing, landings, room) : "") +
       drawn +
       '<div class="sdc-rule"></div>' +
       timesHtml(t, true)
@@ -1327,7 +1323,8 @@
   }
 
   /**
-   * The runway the last of landings was on, as HTML, drawn as what its landing
+   * The approach to the last of landings, where it was judged, see finalOn, and
+   * the runway that was on, as HTML, drawn as what its landing
    * needed is, with where the aircraft touched down, that time and, of those
    * landingsHtml shows, on the same runway before; below it the figure of what
    * was needed, told as calculated, as nobody measures how far the aircraft
@@ -1350,9 +1347,14 @@
         touched.push(s.m);
       }
     }
+    const { flown } = last;
     return (
       '<div class="sdc-touched">' +
-      drawingHtml(runwayOf(last.end, true, room, touched)) +
+      (flown
+        ? drawingHtml(finalOn(flown, last.end, last.m, room)) +
+          finalKeyHtml(flown)
+        : "") +
+      drawingHtml(runwayOf(last.end, true, room, touched, besideText(last))) +
       (verdict === "none"
         ? ""
         : '<div class="sdc-hint">Calculated: needs ' +
@@ -1409,9 +1411,96 @@
     );
   }
 
+  /** How the approach to l went, null where it wasn't judged. */
+  function approachOfLanding(/** @type {Landing} */ l) {
+    const spot = spotOf(l.notes);
+    return spot && spot.flown;
+  }
+
+  /**
+   * The stars of the landing l and its approach together, see overall, null
+   * where the landing has none.
+   * @param {Landing} l
+   */
+  function ratingOf(l) {
+    const how = judged(l);
+    const flown = approachOfLanding(l);
+    return how && overall(flown && flown.stars, how.stars);
+  }
+
+  /**
+   * How the one landing l of a flight and its approach went, as HTML: a line for
+   * each, its stars, what it was, and small what tells that, the approach's
+   * misses and the touchdown's figures, with its place where told. Without an
+   * approach judged its stars are those beside the title alone. "" for neither.
+   * @param {Landing} l
+   * @param {Room | null} room
+   * @param {boolean} told
+   */
+  function partsHtml(l, room, told) {
+    const flown = approachOfLanding(l);
+    const how = judged(l);
+    const spot = spotOf(l.notes);
+    const part = (
+      /** @type {string} */ name,
+      /** @type {Judged} */ { stars, text },
+      /** @type {string[]} */ more,
+    ) =>
+      '<div class="sdc-judged">' +
+      (flown
+        ? '<div class="sdc-label">' + name + "</div>" + starsHtml(stars, room)
+        : "") +
+      "<div>" +
+      (flown && !room ? ": " : "") +
+      escapeHtml(text) +
+      '<div class="sdc-label">' +
+      listHtml(more) +
+      "</div></div></div>";
+    const figures =
+      l.fpm === null
+        ? []
+        : [touchdownText(l.fpm) + " ft/min"].concat(
+            spot && told ? [spotHtml(spot)].concat(besideText(spot) || []) : [],
+            touchdownNotes(l),
+          );
+    return (
+      (flown ? part("Approach", flown, flown.more.map(escapeHtml)) : "") +
+      (how ? part("Landing", how, figures) : "")
+    );
+  }
+
+  /**
+   * How the landing l and its approach went, for the table of several, as HTML,
+   * a line for each, its stars first, the landing's with its place: "" where
+   * nothing is known.
+   * @param {Landing} l
+   * @param {Room | null} room
+   */
+  function judgedHtml(l, room) {
+    const flown = approachOfLanding(l);
+    const how = judged(l, true);
+    const spot = spotOf(l.notes);
+    const line = (
+      /** @type {string} */ name,
+      /** @type {Judged | null} */ it,
+      /** @type {string[]} */ more,
+    ) =>
+      '<div class="sdc-stage">' +
+      (flown ? "<div>" + name + "</div>" : "") +
+      (it ? starsHtml(it.stars, room) : "") +
+      listHtml(
+        (it ? [(room ? "" : ": ") + escapeHtml(it.text)] : []).concat(more),
+      ) +
+      "</div>";
+    return (
+      (flown ? line("Approach", flown, []) : "") +
+      (how || spot ? line("Landing", how, spot ? [spotHtml(spot)] : []) : "")
+    );
+  }
+
   /** A rate of descent as the page shows it, to 10 ft/min. */
   function touchdownText(fpm) {
-    return thousands(Math.round(fpm / 10) * 10);
+    return thousands(toTen(fpm));
   }
 
   /**
@@ -1438,9 +1527,8 @@
   /**
    * The flight f by a route, flown beside planned, as HTML, a row for each
    * value known: their difference is that of the two as shown, so that each
-   * row adds up. t are its block times. Below, what to type into SkyDemon's
-   * cruise profile, where the cruise measured is off that by more than
-   * PROFILE_TAS_OFF or PROFILE_BURN_OFF.
+   * row adds up. t are its block times. Below, what the cruise measured is to
+   * SkyDemon's cruise profile, see profileHint.
    * @param {BlockTimes} t
    * @param {Flown} f
    */
@@ -1512,6 +1600,10 @@
         splitHtml(f.parts, by),
       );
     }
+    if (t.offBlocks !== null && t.onBlocks !== null) {
+      const span = spanText(t.offBlocks, t.onBlocks);
+      row("Block time", "", [span, "\u2013", ""], "");
+    }
     if (f.fuelGal !== null) {
       const plan =
         planned.fuel === null ? null : shownAmount(planned.fuel, route);
@@ -1558,33 +1650,119 @@
             ),
         off,
       );
-      /** @type {(a: number, b: number | null, share: number) => boolean} */
-      const differs = (a, b, share) =>
-        b !== null && Math.abs(a - b) > share * b;
-      if (
-        perf &&
-        !off &&
-        !flowText(f) &&
-        (differs(kt, planKt, PROFILE_TAS_OFF) ||
-          differs(burn, planBurn, PROFILE_BURN_OFF))
-      ) {
-        hint =
-          '<div class="sdc-hint">To plan with it, type ' +
+      hint = off || flowText(f) ? "" : profileHint(level, f);
+    }
+    return html + "</table>" + hint;
+  }
+
+  /**
+   * What the profile p of route has at the level flown, flown beside planned:
+   * kt the airspeed measured, true or indicated as p has them, burn what it
+   * burnt, in the unit shown, and ktOff and burnOff how far off p's they are,
+   * as a share of those, each null where p has none.
+   * @param {ServerCruiseProfile} p
+   * @param {CruiseLevel} level
+   * @param {Flown} f
+   */
+  function besideProfile(p, level, f) {
+    const route = f.route || NO_ROUTE;
+    const plan = cruiseAt(p, level.altFt);
+    const kt = p.trueAirspeed ? level.kt : level.kias;
+    const burn = fuelIn(level.gph, shownUnit(route), f.lbsPerGallon);
+    /** @type {(is: number, by: number) => number | null} */
+    const off = (is, by) => (by > 0 ? Math.abs(is - by) / by : null);
+    return {
+      name: p.cruise,
+      speed: p.trueAirspeed ? "kt TAS" : "KIAS",
+      kt,
+      burn,
+      ktOff: plan && off(kt, plan.kt),
+      burnOff: plan && off(burn, shownAmount(plan.burn, route)),
+    };
+  }
+
+  /**
+   * Of others, the aircraft's other cruise profiles beside the flight, see
+   * besideProfile, the one flown rather than the one planned with, where that
+   * one's burn is off: whose burn is within PROFILE_FIT and no more than half as
+   * far off, and whose airspeed is no farther off than that one's, as it is
+   * where only the sim's burn differs. Of twins, see PROFILE_TWIN, the one
+   * nearest in airspeed. null for none.
+   * @param {ReturnType<typeof besideProfile>} planned
+   * @param {ReturnType<typeof besideProfile>[]} others
+   */
+  function profileFlown(planned, others) {
+    if (planned.burnOff === null || planned.burnOff <= PROFILE_BURN_OFF) {
+      return null;
+    }
+    const most = Math.min(PROFILE_FIT, planned.burnOff / 2);
+    const far = (/** @type {number | null} */ off) =>
+      off === null ? Infinity : off;
+    const fit = others.filter(
+      (o) => far(o.burnOff) <= most && far(o.ktOff) <= far(planned.ktOff),
+    );
+    const least = Math.min(...fit.map((o) => far(o.burnOff)));
+    return fit
+      .filter((o) => far(o.burnOff) <= least + PROFILE_TWIN)
+      .reduce(
+        (best, o) => (best && far(best.ktOff) <= far(o.ktOff) ? best : o),
+        /** @type {ReturnType<typeof besideProfile> | null} */ (null),
+      );
+  }
+
+  /**
+   * What the cruise measured at level is to SkyDemon's cruise profiles, as
+   * HTML: which one was flown, where another than planned with, see
+   * profileFlown, and what to type into that one, where the cruise is off it by
+   * more than PROFILE_TAS_OFF or PROFILE_BURN_OFF. "" for neither.
+   * @param {CruiseLevel} level
+   * @param {Flown} f
+   */
+  function profileHint(level, f) {
+    const route = f.route || NO_ROUTE;
+    const perf = route.performance;
+    if (!perf) {
+      return "";
+    }
+    const planned = besideProfile(perf, level, f);
+    const flown = profileFlown(
+      planned,
+      (perf.others || []).map((p) => besideProfile(p, level, f)),
+    );
+    const { name, speed, kt, burn, ktOff, burnOff } = flown || planned;
+    const text = [];
+    if (flown) {
+      text.push(
+        "You flew " +
+          (/^\d/.test(name) ? "at about " : "about as with ") +
+          name +
+          ", planned with " +
+          (perf.cruise || "another cruise profile"),
+      );
+    }
+    if ((ktOff || 0) > PROFILE_TAS_OFF || (burnOff || 0) > PROFILE_BURN_OFF) {
+      text.push(
+        "To plan with it, type " +
           Math.round(kt) +
           " " +
           speed +
           " and " +
           tenthText(burn) +
           " " +
-          fuelUnitText(unit) +
+          fuelUnitText(shownUnit(route)) +
           "/h at " +
-          alt +
-          " into SkyDemon's cruise profile" +
-          (perf.cruise ? " " + escapeHtml(perf.cruise) : "") +
-          "</div>";
-      }
+          thousands(level.altFt) +
+          " ft into SkyDemon's cruise profile" +
+          (name ? " " + name : ""),
+      );
+    } else if (flown) {
+      text.push("Plan with the one flown: its figures fit, nothing to type");
     }
-    return html + "</table>" + hint;
+    return text.length > 0
+      ? '<div class="sdc-hint">' +
+          escapeHtml(text.join(". ").replace(/ %/g, "\u00a0%")) +
+          "</div>"
+      : "";
   }
 
   /** sec in whole minutes, as duration shows it. */
@@ -1716,11 +1894,12 @@
   /**
    * The landings of a flight, the last at landing, as HTML, the latest
    * LANDINGS_SHOWN: a value not known is a dash, a tailwind below 0. Below
-   * each, where it touched down, where that is known.
+   * each, how it went and where it touched down, as far as that is known.
    * @param {number} landing
    * @param {Landing[]} landings
+   * @param {Room | null} room
    */
-  function landingsHtml(landing, landings) {
+  function landingsHtml(landing, landings, room) {
     const head = (/** @type {string} */ a, /** @type {string} */ b) =>
       "<td>" + a + below(b) + "</td>";
     const whole = (/** @type {number | null} */ v) => {
@@ -1742,7 +1921,7 @@
       landings
         .slice(-LANDINGS_SHOWN)
         .map((l) => {
-          const spot = spotOf(l.notes);
+          const below = judgedHtml(l, room);
           return (
             "<tr>" +
             [
@@ -1755,10 +1934,8 @@
               .map((text) => "<td>" + text + "</td>")
               .join("") +
             "</tr>" +
-            (spot
-              ? '<tr class="sdc-label"><td colspan="5">' +
-                spotHtml(spot) +
-                "</td></tr>"
+            (below
+              ? '<tr class="sdc-label"><td colspan="5">' + below + "</td></tr>"
               : "")
           );
         })

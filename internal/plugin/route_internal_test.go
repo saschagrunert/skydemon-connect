@@ -75,6 +75,10 @@ func fullRoute() route.Route {
 			DescentBurn:      10,
 			CeilingFt:        16400,
 			TaxiFuel:         2,
+			Others: []route.CruiseProfile{{
+				Cruise: "75 %", TrueAirspeed: true,
+				Entries: []route.CruiseEntry{{LevelFt: 2000, Kt: 125, Burn: 18.7}},
+			}},
 		},
 		FuelUnitAssumed: true,
 		Profile: &route.Profile{

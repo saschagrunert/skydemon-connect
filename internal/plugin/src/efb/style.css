@@ -439,8 +439,67 @@
 .skydemon-connect .sdc-touched {
   margin-top: 16px;
 }
+
+/* Where the aircraft landed, with the stars of how, beside it or, where it is
+   long, below it; the stars as wide as their drawing is, of 132 by 24. */
+.skydemon-connect .sdc-rated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.skydemon-connect .sdc-rated > .sdc-title {
+  margin-right: 0.8em;
+}
+.skydemon-connect .sdc-stars {
+  flex: none;
+  height: 1em;
+}
+.skydemon-connect svg.sdc-stars {
+  width: 5.5em;
+  margin-right: 0.5em;
+}
+.skydemon-connect .sdc-rated > .sdc-stars {
+  height: 1.3em;
+}
+.skydemon-connect .sdc-rated > svg.sdc-stars {
+  width: 7.15em;
+}
+
+/* How the approach and the landing went, a line each, see partsHtml: what it
+   is, its stars, and beside them, or below where that is narrow, what it was.
+   Of several landings the table's lines below each, see judgedHtml. */
+.skydemon-connect .sdc-judged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  margin-top: 14px;
+}
+.skydemon-connect .sdc-judged > .sdc-label {
+  flex: none;
+  width: 5.2em;
+  line-height: 1.68em;
+}
+.skydemon-connect .sdc-judged > svg {
+  margin: 0.08em 0.7em 0 0;
+}
+.skydemon-connect .sdc-judged > div:last-child {
+  flex: 1 1 14em;
+}
+.skydemon-connect .sdc-stage {
+  display: flex;
+}
+.skydemon-connect .sdc-stage > svg {
+  margin-top: 0.12em;
+}
+.skydemon-connect .sdc-stage > div:first-child:not(:last-child) {
+  flex: none;
+  width: 4.9em;
+}
 .skydemon-connect .sdc-touched .sdc-drawing {
   margin-bottom: 10px;
+}
+.skydemon-connect .sdc-keys + .sdc-drawing {
+  margin-top: 20px;
 }
 .skydemon-connect .sdc-keys {
   display: flex;

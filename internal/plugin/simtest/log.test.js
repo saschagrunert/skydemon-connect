@@ -343,7 +343,7 @@ test("landed at the destination, another route's from there saved in the air who
     // With this flight's block times, not told twice.
     assert.match(
       page.said("landed"),
-      /^Landed at EDBB \| \d\d:\d\dZ .*\| Block time \| 0:\d\d \| Engine start \| .*\| Engine stop \| \d\d:\d\dZ$/,
+      /^Landed at EDBB \| \d\d:\d\dZ .*\| Block time \| 0:\d\d \| .*\| Engine start \| .*\| Engine stop \| \d\d:\d\dZ$/,
     );
     assert.equal(page.said("times"), "");
   }).finally(() => AIRPORTS.pop());

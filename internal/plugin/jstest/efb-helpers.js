@@ -131,6 +131,10 @@ function app(values, globals, token) {
       "pathOf",
       "noRouteYetText",
       "landedHtml",
+      "judged",
+      "besideText",
+      "overall",
+      "starsHtml",
       "pointsHtml",
       "splitHtml",
       "nextRouteHtml",
@@ -792,16 +796,39 @@ function routeDetails(scope, route) {
 function landedLines(html) {
   return html
     .split('<div class="sdc-rule">')[0]
+    .replace(/<div class="sdc-(judged|stage)"><div>/g, "\n")
+    .replace(
+      /(?<!div>)<div class="sdc-label"><div class="sdc-dots">/g,
+      " \u00b7 ",
+    )
+    .replace(/<span class="sdc-stars">/g, " ")
+    .replace(/<\/span><div>/g, "")
     .replace(/<\/td><td[^>]*>/g, " | ")
     .replace(/<\/div><div class="sdc-value">/g, " ")
     .replace(/<\/div><div class="sdc-label">/g, " \u00b7 ")
     .replace(/<div class="sdc-pos">|<div>(?!<span)/g, " / ")
-    .replace(/<div class="sdc-(figure|hint|head)|<tr|<\/table>/g, "\n$&")
+    .replace(/<div class="sdc-(figure|hint|head|judged)|<tr|<\/table>/g, "\n$&")
     .replace(/<[^>]*>/g, "")
     .replace(/&#39;/g, "'")
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
+}
+
+/**
+ * How the one landing of a flight was, of landedLines: its stars with its words,
+ * e.g. "5 of 5 stars: Soft", and what else is said of it, "" where nothing is.
+ */
+function landingSaid(lines) {
+  const said = lines.find((l) =>
+    /^(Very soft|Soft|Firm|Hard|Too hard)\b/.test(l),
+  );
+  if (!said) {
+    return [];
+  }
+  const [how, ...more] = said.split(" \u00b7 ");
+  const [stars] = /\d of 5 stars/.exec(lines[0]) || ["no stars"];
+  return [stars + ": " + how, more.join(" \u00b7 ")];
 }
 
 // A flight summed up, by no route, of which nothing else is known.
@@ -857,6 +884,7 @@ module.exports = {
   DRAWS,
   checkDrawing,
   landedLines,
+  landingSaid,
   nextHtml,
   pageState,
   Subject,

@@ -4,17 +4,21 @@
    * Where the aircraft touched down: end the runway, as it landed on it, for
    * its drawing, with what the landing needed, see findSpot, of the airport
    * by its ident, "" for not known, m how far past its threshold, in metres,
-   * below 0 short of it, and off how far beside its centre line, for the log
-   * alone, as add-on scenery may draw a runway beside the sim's data of it.
-   * @typedef {{ airport: string, end: RunwayDrawn, m: number, off: number }} Spot
+   * below 0 short of it, right how far right of its centre line, below 0 left
+   * of it, widthM how wide the runway is, 0 for not known, zoned whether it has
+   * a touchdown zone and a centre line to land on, see zoneM and offCentre: not
+   * on water, nor for a helicopter, and flown how the approach to it went, null
+   * where not told, see approachTo.
+   * @typedef {{ airport: string, end: RunwayDrawn, m: number, right: number, widthM: number, zoned: boolean, flown: Approached | null }} Spot
    */
 
   /**
    * The sim's note of the last touchdown: fps its rate, in feet a second,
    * as the sim has it, lat and lon its place, spot where that was on a
-   * runway, null as long as that isn't known, and n how many came since the
-   * aircraft was in the air, e.g. of a bounce.
-   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number }} TouchdownNote
+   * runway, null as long as that isn't known, n how many came since the
+   * aircraft was in the air, e.g. of a bounce, and bounced whether it had
+   * bounced off the runway before it, see BOUNCE_S.
+   * @typedef {{ fps: number, lat: number, lon: number, spot: Spot | null, n: number, bounced: boolean }} TouchdownNote
    */
 
   /**
@@ -30,7 +34,18 @@
       lon: Number(read("PLANE TOUCHDOWN LONGITUDE", "degrees")),
       spot: null,
       n: 0,
+      bounced: false,
     };
+  }
+
+  /**
+   * Whether the aircraft is a helicopter, which bounces off nothing and lands
+   * anywhere on a runway. UNCONFIRMED in the sim: its CATEGORY, else it is
+   * judged as an aeroplane.
+   * @param {(name: string, unit: string) => any} read
+   */
+  function helicopter(read) {
+    return /helicopter/i.test(String(read("CATEGORY", "string")));
   }
 
   /** The rate of descent note has, in feet a minute. */
@@ -66,14 +81,16 @@
    * Logs what the sim noted, also for the log on the PC, see keepNotes, of
    * the first TOUCHDOWNS_LOGGED of a landing. The sim sets the place together
    * with the rate, at each touchdown, also as the aircraft settles within a
-   * second of the first, metres on.
+   * second of the first, metres on. taken is the way in to it, null for a
+   * later touch, by which the approach is judged.
    * @param {(name: string, unit: string) => any} read
    * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
    * @param {Pick<Spot, "airport" | "end">[]} needed
    * @param {TouchdownNote} note
    * @param {TouchdownNote} was
+   * @param {ReturnType<WayIn["taken"]> | null} [taken]
    */
-  async function findSpot(read, airport, needed, note, was) {
+  async function findSpot(read, airport, needed, note, was, taken = null) {
     const lat = Number(read("PLANE LATITUDE", "degrees"));
     const lon = Number(read("PLANE LONGITUDE", "degrees"));
     const track = Number(read("GPS GROUND TRUE TRACK", "degrees"));
@@ -92,10 +109,14 @@
         const spot = fac && runwayAt(fac.runways || [], note, track);
         if (spot) {
           spot.airport = ident(fac);
+          spot.zoned = spot.zoned && !helicopter(read);
           const same = needed.find(
             (n) => n.airport === spot.airport && n.end.name === spot.end.name,
           );
           spot.end = same ? same.end : spot.end;
+          if (taken) {
+            spot.flown = approachTo(read, taken, fac.runways, spot, note);
+          }
         }
         note.spot = spot;
         found = spot
@@ -106,8 +127,11 @@
             ", " +
             Math.round(spot.m) +
             " m past its threshold, " +
-            Math.round(spot.off) +
-            " m beside its centre line"
+            Math.abs(spot.right).toFixed(1) +
+            " m " +
+            (spot.right < 0 ? "left" : "right") +
+            " of its centre line, " +
+            (spot.widthM > 0 ? Math.round(spot.widthM) + " m wide" : "no width")
           : fac
             ? "on no runway of " + ident(fac)
             : "no airport there";
@@ -180,7 +204,16 @@
           rollM: 0,
           advisedM: 0,
         };
-        best = { airport: "", end, m, off };
+        const centre = { lat: r.latitude, lon: r.longitude };
+        best = {
+          airport: "",
+          end,
+          m,
+          right: besideLine(centre, course + 90, p).ahead,
+          widthM: r.width > 0 ? r.width : 0,
+          zoned: !WATER.includes(r.surface),
+          flown: null,
+        };
       }
     }
     return best;
@@ -193,7 +226,7 @@
    * @param {number} metres
    */
   function pastThreshold(metres) {
-    const m = Math.round(metres / 10) * 10;
+    const m = toTen(metres);
     return m === 0
       ? ["at", "the threshold"]
       : [
@@ -210,4 +243,178 @@
   function spotHtml(spot) {
     const far = pastThreshold(spot.m).join(" ");
     return "RWY " + escapeHtml(spot.end.name) + ", " + far;
+  }
+
+  /**
+   * How far beside the centre line spot is, as the pilot lands, e.g. "3 m left
+   * of centre", and "on the centre line" below 1 m: "" without one to land on.
+   * @param {Spot} spot
+   */
+  function besideText({ right, zoned }) {
+    const m = Math.abs(right);
+    return !zoned
+      ? ""
+      : m < 1
+        ? "on the centre line"
+        : Math.round(m) + " m " + (right < 0 ? "left" : "right") + " of centre";
+  }
+
+  // ---- The landing in stars ----------------------------------------------
+
+  /**
+   * How a landing went: 1 to 5 stars, and what it was in words, e.g. "Firm,
+   * bounced once".
+   * @typedef {{ stars: number, text: string }} Judged
+   */
+
+  /**
+   * Up to how far past the threshold of end, in metres, to 10, a landing is in
+   * its touchdown zone: see ZONE_SHARE, or as far as the figures have the
+   * aircraft in the air where that is more, but for the roll left.
+   * @param {RunwayDrawn} end
+   */
+  function zoneM(end) {
+    const { availableM: there, needM, rollM } = end;
+    const zone = Math.min(
+      Math.max(there * ZONE_SHARE, Math.min(ZONE_SHORT_M, there / 2)),
+      ZONE_LONG_M,
+    );
+    const air = rollM > 0 ? Math.min(needM, there) - rollM : 0;
+    return Math.ceil(Math.max(zone, air) / 10) * 10;
+  }
+
+  /**
+   * Whether spot is clearly off the centre, to a metre as shown: by more than
+   * CENTRE_SHARE of the runway's width, and than CENTRE_M. That is wide, as
+   * add-on scenery may draw a runway beside the sim's data of it. Not where its
+   * width isn't known.
+   * @param {Spot} spot
+   */
+  function offCentre({ right, widthM, zoned }) {
+    const most = Math.max(CENTRE_M, widthM * CENTRE_SHARE);
+    return zoned && widthM > 0 && Math.round(Math.abs(right)) > most;
+  }
+
+  /**
+   * The landing l judged, by its figures as the page shows them, so that both
+   * agree: null without a rate, and what isn't known costs nothing. Of a
+   * bounce the hardest touch counts, and where it touched down first. The
+   * crosswind is only told, and its airspeed counts for nothing, as nobody
+   * knows the right one here. Where brief, as of several with their places
+   * beside them, a good place isn't told, and how far off the centre is.
+   * @param {Pick<Landing, "fpm" | "cross" | "notes">} l
+   * @param {boolean} [brief]
+   * @returns {Judged | null}
+   */
+  function judged(l, brief = false) {
+    if (l.fpm === null) {
+      return null;
+    }
+    const fpm = toTen(l.fpm);
+    const [less, rate] =
+      fpm > TOO_HARD_FPM
+        ? [3, "Too hard"]
+        : fpm > HARD_FPM
+          ? [2, "Hard"]
+          : fpm > FIRM_FPM
+            ? [1, "Firm"]
+            : [0, fpm > VERY_SOFT_FPM ? "Soft" : "Very soft"];
+    const cross = Math.round(l.cross || 0);
+    const text = [
+      rate +
+        (cross >= STRONG_CROSS_KT ? " in " + cross + " kt of crosswind" : ""),
+    ];
+    let stars = 5 - less;
+    const bounces = l.notes.filter((note) => note.bounced).length;
+    const spot = spotOf(l.notes);
+    if (spot && spot.zoned) {
+      const m = toTen(spot.m);
+      const past = m > zoneM(spot.end);
+      const beside = offCentre(spot);
+      if (m < 0 || past) {
+        stars--;
+        text.push(past ? "past the touchdown zone" : "short of the threshold");
+      } else if (bounces === 0 && !beside && !brief) {
+        text.push("in the touchdown zone");
+      }
+      if (beside) {
+        stars--;
+        const side = spot.right < 0 ? "left" : "right";
+        text.push(brief ? besideText(spot) : "well " + side + " of centre");
+      }
+    }
+    if (bounces > 0) {
+      stars--;
+      const times = ["once", "twice"][bounces - 1] || bounces + " times";
+      text.push("bounced " + times);
+    }
+    return { stars: Math.max(1, stars), text: text.join(", ") };
+  }
+
+  /**
+   * The stars of an approach and its landing together: their mean, to a half,
+   * but one more than the worse of them at most, so that it stays seen. Those of
+   * the landing alone where no approach was judged, approach null.
+   * @param {number | null} approach
+   * @param {number} landing
+   */
+  function overall(approach, landing) {
+    return approach === null
+      ? landing
+      : Math.min((approach + landing) / 2, Math.min(approach, landing) + 1);
+  }
+
+  /** v to 10, as the page shows a rate of descent and a place. */
+  function toTen(/** @type {number} */ v) {
+    return Math.round(v / 10) * 10;
+  }
+
+  // A star of a box of 24 by 24, its lines a round 2 wide, and how far the next
+  // one is: all are as high as the text beside them, see .sdc-stars.
+  const STAR = Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? 4.9 : 10.5;
+    const a = (i * Math.PI) / 5;
+    return [12 + r * Math.sin(a), 13 - r * Math.cos(a)];
+  });
+  const STAR_PX = 24;
+  const STAR_NEXT_PX = 27;
+
+  /**
+   * n of five stars, whole or a half more, as HTML, the others as outlines: in
+   * words where the engine draws none, room null.
+   * @param {number} n
+   * @param {Room | null} room
+   */
+  function starsHtml(n, room) {
+    const whole = Math.floor(n);
+    const label = whole + (n > whole ? " and a half" : "") + " of 5 stars";
+    if (!room) {
+      return '<span class="sdc-stars">' + label + "</span>";
+    }
+    /** @type {Mark[]} */
+    const marks = [];
+    [0, 1, 2, 3, 4].forEach((i) => {
+      const star = (/** @type {number[][]} */ points, stroke, fill) => {
+        const d = lineOf(points.map(([x, y]) => [x + i * STAR_NEXT_PX, y]));
+        marks.push(lineMark([], stroke, 2, { d: d + "Z", fill }));
+      };
+      if (i < whole) {
+        star(STAR, DRAW.white, DRAW.white);
+      } else {
+        star(STAR, DRAW.grey, "none");
+        if (i < n) {
+          star(STAR.slice(5).concat([STAR[0]]), DRAW.white, DRAW.white);
+        }
+      }
+    });
+    return drawnHtml(
+      "svg",
+      {
+        class: "sdc-stars",
+        viewBox: [0, 0, 4 * STAR_NEXT_PX + STAR_PX, STAR_PX].join(" "),
+        role: "img",
+        "aria-label": label,
+      },
+      marksHtml(marks),
+    );
   }

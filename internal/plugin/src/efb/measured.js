@@ -183,6 +183,8 @@
       // note is the sim's of the last touchdown, as of the last look at it, in
       // the air still of an earlier one, see touchdown.
       this.note = touchdownNote(() => NaN);
+      // wayIn keeps the way in, for how the approach went, see approachTo.
+      this.wayIn = new WayIn(read);
       // looks are the last looks at the way flown, see lookAt, and place
       // where the aircraft was at the last; kias the airspeed indicated as
       // of the last look in the air, null before one, and touchdowns how
@@ -195,6 +197,12 @@
       this.touchdowns = 0;
       // firstTakeoff is the flight's own first one in Blocks.takeoffs.
       this.firstTakeoff = 0;
+      // offAt is when the aircraft was first seen in the air since it touched
+      // the ground, see Look.sec, null on it, and air for how long it was seen
+      // there, or was before it touched down last: see touchdown.
+      /** @type {number | null} */
+      this.offAt = null;
+      this.air = 0;
       this.keeper = new LevelKeeper();
     }
 
@@ -315,6 +323,7 @@
         this.off = this.lookAt(t.takeoff);
       }
       this.notePoints(tracker);
+      this.wayIn.look(now.sec, onGround, tracker.gps.next);
       this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
@@ -510,7 +519,14 @@
       if (note) {
         // Anew: stood and the summary keep those they have.
         const last = landings[landings.length - 1];
+        note.bounced = note.bounced && last.notes.length > 0;
         last.notes = last.notes.concat(note);
+      }
+      if (onGround) {
+        this.offAt = null;
+      } else {
+        this.offAt = this.offAt === null || note ? now.sec : this.offAt;
+        this.air = now.sec - this.offAt;
       }
     }
 
@@ -706,7 +722,8 @@
      * The sim's own note of a touchdown, a new one as its rate changes, whose
      * spot is then looked up, see findSpot, for the summary too where that is
      * shown already: null where the sim has no rate, or still an earlier
-     * one's, e.g. as MSFS moved the aircraft to the ground.
+     * one's, e.g. as MSFS moved the aircraft to the ground. It tells a bounce
+     * by the time in the air before, see BOUNCE_S, also a landing's first.
      * @returns {TouchdownNote | null}
      */
     touchdown() {
@@ -721,8 +738,13 @@
       if (!(fpm >= 1 && fpm < Infinity)) {
         return null;
       }
+      note.bounced =
+        this.air >= BOUNCE_S && fpm >= BOUNCE_FPM && !helicopter(this.read);
+      this.air = 0;
       const needed = this.needed();
-      findSpot(this.read, this.airport, needed, note, was).then(() => {
+      const { notes } = this.landings[this.landings.length - 1];
+      const taken = notes.length === 0 ? this.wayIn.taken() : null;
+      findSpot(this.read, this.airport, needed, note, was, taken).then(() => {
         const flown = this.flown.get();
         if (flown && note.spot) {
           this.flown.set(Object.assign({}, flown));
