@@ -733,30 +733,57 @@ test("Sender: in flight a course not taken is told once, and left for the flight
   );
 });
 
-test("Sender: not while NAV1 is on a VOR of the route, nor on one tapped on the page, as the set-up put its course to that", async () => {
+test("Sender: with NAV1 on a VOR of the route the course goes along the GPS's legs while the CDI is on GPS, and back to that VOR's as it goes to NAV1", async () => {
   const t = departing(false);
   await poll(t.s);
   await poll(t.s);
   assert.deepEqual(COURSES(t.all), [93]);
   assert.equal(t.values["NAV ACTIVE FREQUENCY:1"], 115);
+  // The CDI on NAV1: the VOR's, also lined up.
   t.lineUp();
   await t.look(10);
   assert.deepEqual(COURSES(t.all), [93]);
   assert.deepEqual(plain(t.notices), [[TO_25, "info"]]);
   legTo(t, "A", "B", { "GPS WP DESIRED TRACK": 96 });
   await t.look(20);
-  // The route's second, as the pilot flipped to it.
-  t.values["NAV ACTIVE FREQUENCY:1"] = t.values["NAV ACTIVE FREQUENCY:2"];
-  await t.look(20);
-  assert.deepEqual(COURSES(t.all), [93]);
-  t.values["NAV ACTIVE FREQUENCY:1"] = 110.5;
-  t.s.setup.takeOwn("nav1s", 110.5);
-  await t.look(20);
-  assert.deepEqual(COURSES(t.all), [93]);
-  // On none, the leg's.
-  t.values["NAV ACTIVE FREQUENCY:1"] = 113.9;
-  await t.look(10);
   assert.deepEqual(COURSES(t.all), [93, 96]);
+  t.values["GPS DRIVES NAV1"] = 0;
+  await t.look(20);
+  assert.deepEqual(COURSES(t.all), [93, 96, 93]);
+  assert.equal(t.s.courseSaid.get(), "NAV1 course 093°, leg to the VOR INN");
+  t.values["GPS DRIVES NAV1"] = 1;
+  await t.look(20);
+  assert.deepEqual(COURSES(t.all), [93, 96, 93, 96]);
+  // One tapped on the page, not of the route: no course of it is known.
+  t.values["NAV ACTIVE FREQUENCY:1"] = 110.4;
+  t.s.setup.takeOwn("nav1s", 110.4);
+  legTo(t, "B", "C", { "GPS WP DESIRED TRACK": 94 });
+  await t.look(20);
+  t.values["GPS DRIVES NAV1"] = 0;
+  await t.look(20);
+  assert.deepEqual(COURSES(t.all), [93, 96, 93, 96, 94]);
+  assert.deepEqual(plain(t.notices), [[TO_25, "info"]]);
+});
+
+test("Sender: a VOR's course not taken as the CDI goes to NAV1 is told, and the course left for the flight", async () => {
+  const t = departing(false);
+  t.s.notify = (text, style) =>
+    /NAV1/.test(text) && t.notices.push([text, style]);
+  await poll(t.s);
+  await poll(t.s);
+  await t.look(1);
+  legTo(t, "A", "B", { "GPS WP DESIRED TRACK": 96 });
+  await t.look(20);
+  Object.defineProperty(t.values, "NAV OBS:1", { get: () => 96, set() {} });
+  t.values["GPS DRIVES NAV1"] = 0;
+  await t.look(20);
+  t.values["GPS DRIVES NAV1"] = 1;
+  legTo(t, "B", "C", { "GPS WP DESIRED TRACK": 95 });
+  await t.look(20);
+  assert.deepEqual(COURSES(t.all), [93, 96, 93]);
+  assert.deepEqual(plain(t.notices).slice(-1), [
+    ["NAV1 course 093° not taken by this aircraft", "warning"],
+  ]);
 });
 
 test("Sender: not taken is notified as a warning; what a route plugin set is told once a line, the app setting nothing", async () => {

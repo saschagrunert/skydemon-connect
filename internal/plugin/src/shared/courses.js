@@ -86,6 +86,29 @@
     return magneticCourse(heading360(initialCourse(b, a) + 180), variation);
   }
 
+  /**
+   * The VORs of w's route, in its order, for NAV1's course back to one, see
+   * CourseFollow.toVor: each its frequency, ident and place, with the course,
+   * true, and magnetic of the leg to it, see vorLegCourse; without one of no
+   * such leg.
+   * @param {SetupFor} w
+   */
+  function vorLegs(w) {
+    /** @type {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }[]} */
+    const legs = [];
+    for (const fac of routeNavaids(w.fixes).vors) {
+      const to = vorLegCourse(w, fac);
+      if (to) {
+        const { course, magnetic } = to;
+        const at = w.route.points[w.fixes.indexOf(fac) + 1];
+        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const name = ident(fac);
+        legs.push({ mhz, name, at, course, magnetic });
+      }
+    }
+    return legs;
+  }
+
   /** The initial true course of the great circle from a to b, 0 to 360. */
   function initialCourse(a, b) {
     const rad = Math.PI / 180;

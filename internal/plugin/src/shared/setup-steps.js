@@ -823,9 +823,10 @@
    * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
    * vorLegCourse, else to the first leg's, but NAV1's to that runway's with
-   * the bug where the pilot turns it by hand, see HeadingBug.course: in the
-   * summary as CRS1 or CRS2 where it differs from the bug, see summaryParts.
-   * See CockpitSetup.attempt for steps and skipped.
+   * the bug where the pilot turns it by hand, see HeadingBug.course, also
+   * with a VOR while the CDI is on GPS: in the summary as CRS1 or CRS2
+   * where it differs from the bug, see summaryParts. See
+   * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -890,8 +891,10 @@
     const { vors } = routeNavaids(w.fixes);
     for (const n of navs) {
       const vor = vors[n - 1];
-      const to = vor ? vorLegCourse(w, vor) : null;
-      const along = n === 1 && !vor && autopilot && r && r.hand ? r : null;
+      const hand = n === 1 && autopilot && r && r.hand;
+      const gps = !!SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool");
+      const along = hand && (!vor || gps) ? r : null;
+      const to = vor && !along ? vorLegCourse(w, vor) : null;
       const step = add(
         n,
         to || along || c,
@@ -904,6 +907,8 @@
       // Set again only with its radio on that VOR, see again.
       if (to) {
         step.follows = { key: "nav" + n, vor: ident(vor) };
+      } else if (vor && along) {
+        step.byGps = true;
       }
     }
     if (navs.length === 0) {

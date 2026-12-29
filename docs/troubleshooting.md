@@ -324,8 +324,9 @@ With the EFB app's words in brackets, where they differ.
 
   Set as you lined up or were established on final, for **HDG** to fly on
   straight ahead, and the course for an HSI, from the first leg on to each of
-  the GPS's; turn one not taken yourself. To have none set, turn off **Heading bug and course** below the
-  last line of the EFB app's page **Cockpit**.
+  the GPS's while the CDI is on GPS; turn one not taken yourself. To have
+  none set, turn off **Heading bug and course** below the last line of the
+  EFB app's page **Cockpit**.
   [Why](rules.md#the-heading-bug)
 
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`

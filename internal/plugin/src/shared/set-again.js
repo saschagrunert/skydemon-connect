@@ -37,6 +37,7 @@
     applied.vfr = vfr;
     const level = applied.level;
     applied.level = !!firstLegLevel(found.route);
+    applied.vors = vorLegs(found);
     /** @type {SetAgain} */
     const a = {
       applied,
@@ -233,6 +234,7 @@
       if (
         was.follows &&
         radio &&
+        !st.byGps &&
         sameSetupVar(radio.key, now[radio.key], radio.want) &&
         !heldAlready(a, st)
       ) {

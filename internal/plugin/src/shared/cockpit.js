@@ -27,9 +27,10 @@
    * whether the route had an altitude; before, the values of SETUP_VARS
    * right before the set-up, by key; alone, it set up the airport alone,
    * see airportRoute; told, what a set again last said stays, by step
-   * key, see sayStays; reread, its first read again read the values, and
-   * settled, its late one is over, see CockpitSetup.wentBack.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, reread: boolean, settled: boolean }} SetupApplied
+   * key, see sayStays; vors, the route's, see vorLegs; reread, its first
+   * read again read the values, and settled, its late one is over, see
+   * CockpitSetup.wentBack.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, vors: ReturnType<typeof vorLegs>, reread: boolean, settled: boolean }} SetupApplied
    */
 
   /**
@@ -119,7 +120,9 @@
    * told by, see radioFlipped, and a set again a fresh side's change by.
    * over: whether it is set over a value, any without, e.g. not over a
    * code ATC assigned, see transponderSteps.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
+   * byGps: NAV1's course, to the runway's though the route has a VOR, see
+   * courseSteps.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, byGps?: boolean, over?: (v: number) => boolean }} SetupStep
    */
 
   /**
@@ -2871,6 +2874,7 @@
         before: d.now,
         alone: d.alone,
         told: new Map(),
+        vors: vorLegs(d.w),
         reread: false,
         settled: false,
       };

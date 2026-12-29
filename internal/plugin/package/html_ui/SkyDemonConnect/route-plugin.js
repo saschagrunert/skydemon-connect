@@ -7479,6 +7479,29 @@
     return magneticCourse(heading360(initialCourse(b, a) + 180), variation);
   }
 
+  /**
+   * The VORs of w's route, in its order, for NAV1's course back to one, see
+   * CourseFollow.toVor: each its frequency, ident and place, with the course,
+   * true, and magnetic of the leg to it, see vorLegCourse; without one of no
+   * such leg.
+   * @param {SetupFor} w
+   */
+  function vorLegs(w) {
+    /** @type {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }[]} */
+    const legs = [];
+    for (const fac of routeNavaids(w.fixes).vors) {
+      const to = vorLegCourse(w, fac);
+      if (to) {
+        const { course, magnetic } = to;
+        const at = w.route.points[w.fixes.indexOf(fac) + 1];
+        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const name = ident(fac);
+        legs.push({ mhz, name, at, course, magnetic });
+      }
+    }
+    return legs;
+  }
+
   /** The initial true course of the great circle from a to b, 0 to 360. */
   function initialCourse(a, b) {
     const rad = Math.PI / 180;
@@ -8445,9 +8468,10 @@
    * whether the route had an altitude; before, the values of SETUP_VARS
    * right before the set-up, by key; alone, it set up the airport alone,
    * see airportRoute; told, what a set again last said stays, by step
-   * key, see sayStays; reread, its first read again read the values, and
-   * settled, its late one is over, see CockpitSetup.wentBack.
-   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, reread: boolean, settled: boolean }} SetupApplied
+   * key, see sayStays; vors, the route's, see vorLegs; reread, its first
+   * read again read the values, and settled, its late one is over, see
+   * CockpitSetup.wentBack.
+   * @typedef {{ steps: Map<string, SetupStep>, departure: any, vfr: boolean, level: boolean, before: Record<string, number>, alone: boolean, told: Map<string, string>, vors: ReturnType<typeof vorLegs>, reread: boolean, settled: boolean }} SetupApplied
    */
 
   /**
@@ -8537,7 +8561,9 @@
    * told by, see radioFlipped, and a set again a fresh side's change by.
    * over: whether it is set over a value, any without, e.g. not over a
    * code ATC assigned, see transponderSteps.
-   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, over?: (v: number) => boolean }} SetupStep
+   * byGps: NAV1's course, to the runway's though the route has a VOR, see
+   * courseSteps.
+   * @typedef {{ key: string, want: number, set: (live: () => boolean) => Promise<unknown>, group: string, part: string, label: string, keeper: string, what: string, text: (v: number) => string, line: string, notTaken: string, result?: string, got?: number, shown?: string, back?: number, byKnob?: boolean, stepped?: boolean, near?: number, inHg?: boolean, unselected?: boolean, side?: number, follows?: { key: string, vor: string }, byGps?: boolean, over?: (v: number) => boolean }} SetupStep
    */
 
   /**
@@ -11289,6 +11315,7 @@
         before: d.now,
         alone: d.alone,
         told: new Map(),
+        vors: vorLegs(d.w),
         reread: false,
         settled: false,
       };
@@ -12337,6 +12364,7 @@
     applied.vfr = vfr;
     const level = applied.level;
     applied.level = !!firstLegLevel(found.route);
+    applied.vors = vorLegs(found);
     /** @type {SetAgain} */
     const a = {
       applied,
@@ -12533,6 +12561,7 @@
       if (
         was.follows &&
         radio &&
+        !st.byGps &&
         sameSetupVar(radio.key, now[radio.key], radio.want) &&
         !heldAlready(a, st)
       ) {
@@ -13882,9 +13911,10 @@
    * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
    * vorLegCourse, else to the first leg's, but NAV1's to that runway's with
-   * the bug where the pilot turns it by hand, see HeadingBug.course: in the
-   * summary as CRS1 or CRS2 where it differs from the bug, see summaryParts.
-   * See CockpitSetup.attempt for steps and skipped.
+   * the bug where the pilot turns it by hand, see HeadingBug.course, also
+   * with a VOR while the CDI is on GPS: in the summary as CRS1 or CRS2
+   * where it differs from the bug, see summaryParts. See
+   * CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -13949,8 +13979,10 @@
     const { vors } = routeNavaids(w.fixes);
     for (const n of navs) {
       const vor = vors[n - 1];
-      const to = vor ? vorLegCourse(w, vor) : null;
-      const along = n === 1 && !vor && autopilot && r && r.hand ? r : null;
+      const hand = n === 1 && autopilot && r && r.hand;
+      const gps = !!SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool");
+      const along = hand && (!vor || gps) ? r : null;
+      const to = vor && !along ? vorLegCourse(w, vor) : null;
       const step = add(
         n,
         to || along || c,
@@ -13963,6 +13995,8 @@
       // Set again only with its radio on that VOR, see again.
       if (to) {
         step.follows = { key: "nav" + n, vor: ident(vor) };
+      } else if (vor && along) {
+        step.byGps = true;
       }
     }
     if (navs.length === 0) {

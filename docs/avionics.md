@@ -183,7 +183,8 @@ What it can't do:
   [Read back and set again](cockpit-setup.md#read-back-and-set-again).
 
 On an HSI whose course you turn by hand, NAV1's course goes to the runway
-as you line up and then follows the GPS's legs, also those of a TDS GTN, see
+as you line up and then follows the GPS's legs, also those of a TDS GTN, while
+the CDI is on GPS, also with NAV1 on a VOR, see
 [The heading bug](cockpit-setup.md#the-heading-bug).
 
 In an aircraft whose G1000, G3000 or G3X Touch loads the routes, the app
