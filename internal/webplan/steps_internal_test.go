@@ -25,14 +25,24 @@ func TestSimBriefSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// SkyDemon's file has no names for points that aren't airfields.
+	legs := []string{
+		"6000/true/false", "6000/true/false", "7000/true/true", "7000/true/false",
+		"8000/true/true", "8000/true/false",
+	}
+
+	// SkyDemon's file has no names for points that aren't airfields, and no SID
+	// or STAR: their legs are at the altitude of the one they are a part of.
 	for name, tc := range map[string]struct {
 		data          []byte
 		first, second string
+		legs          []string
 	}{
-		"SimBrief-answer.xml": {[]byte(asXML(t, answer)), "FGHIJ", "PQRST"},
+		"SimBrief-answer.xml": {
+			[]byte(asXML(t, answer)), "FGHIJ", "PQRST",
+			slices.Concat(legs[:1], legs, legs[5:]),
+		},
 		simbrief.FileName: {
-			simbrief.FlightPlan(plan, nil), "501800N0115400E", "493000N0115400E",
+			simbrief.FlightPlan(plan, nil), "501800N0115400E", "493000N0115400E", legs,
 		},
 	} {
 		p := openedPlanner(t)
@@ -57,16 +67,13 @@ func TestSimBriefSteps(t *testing.T) {
 			legs = append(legs, fmt.Sprintf("%d/%v/%v", l.LevelFt, l.FlightLevel, l.LevelAtEnd))
 		}
 
-		if want := []string{
-			"6000/true/false", "6000/true/false", "7000/true/true", "7000/true/false",
-			"8000/true/true", "8000/true/false",
-		}; !slices.Equal(legs, want) {
+		if !slices.Equal(legs, tc.legs) {
 			t.Errorf("%s: legs %q", name, legs)
 		}
 
 		own := p.flights[0].Head.Routes[0].SimBrief
 		if name != simbrief.FileName && (own == nil || own.NM == nil || *own.NM != 176 ||
-			!slices.Equal(own.Procedures, []string{"SID", "STAR"})) {
+			len(own.Procedures) > 0) {
 			t.Errorf("%s: SimBrief's own %+v", name, own)
 		}
 
@@ -99,9 +106,8 @@ func TestSimBriefSteps(t *testing.T) {
 	}
 
 	if !slices.Contains(textsOf(made.Notes), Note{
-		NoteProcedures, "SimBrief's SID ABCDE3N via XX261 to ABCDE (runway 26R), STAR UVWXY2B " +
-			"via UVWXY to YY401 aren't in the route: it has the points from where the SID ends " +
-			"to where the STAR begins.", false,
+		NoteProcedures, "SimBrief's SID ABCDE3N and STAR UVWXY2B are counted here. Load them " +
+			"in the avionics: SkyDemon's route is without them, so 4 NM shorter.", false,
 	}) {
 		t.Errorf("notes: %+v", made.Notes)
 	}

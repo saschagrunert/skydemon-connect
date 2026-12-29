@@ -56,6 +56,7 @@ begins a descent only so as to be down at the next point.
 Without the points of the SID and the STAR, SkyDemon counts a shorter way
 than SimBrief. Where it clearly is, the text has both, e.g.
 `SimBrief plans 176 NM with the SID and STAR, the route has 151 NM.`
+The [planner in the browser](web.md) counts the SID and the STAR, too.
 
 To file such a plan on VATSIM, use SimBrief's own prefile: the imported
 route has no airways, SID or STAR, so **File on VATSIM** would file DCT

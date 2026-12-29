@@ -748,7 +748,7 @@ const viaWords = (name) =>
 
 /**
  * What SimBrief's figures have and the page's don't: with its own way also the
- * procedures that make it longer.
+ * procedures whose points it doesn't tell, which make that longer.
  *
  * @param {Flight} flight
  * @param {Plan} plan

@@ -307,6 +307,8 @@ export const belowMinimum = ({ needed }) => Math.max(0, -(needed?.spare ?? 0));
 /** What Choice.uncounted is called, in the fewest words. */
 export const UNCOUNTED = {
   procedures: "SID/STAR",
+  SID: "SID",
+  STAR: "STAR",
   climb: "climb",
   alternate: "alternate",
 };

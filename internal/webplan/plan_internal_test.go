@@ -69,8 +69,9 @@ func checkPlan(tb testing.TB, got *Plan) {
 	}
 
 	minutes := 0
-	for _, point := range got.Points[1:] {
-		minutes += *point.Leg.Minutes
+
+	for i := range got.Points[1:] {
+		minutes += *got.Points[i+1].Leg.Minutes
 	}
 
 	fuel := got.Fuel

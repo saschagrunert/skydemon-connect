@@ -421,7 +421,7 @@ func (r *planned) simbriefFigures(unit string) *SimBriefFigures {
 
 	per := kgPerUnit(plane, unit)
 	out := &SimBriefFigures{
-		NM: nil, Procedures: plan.Procedures.Names(),
+		NM: nil, Procedures: r.withoutProcedures(),
 		Minutes: minutesOf(plan.Enroute), Trip: fuelIn(plan.EnrouteKg, per),
 		AlternateMinutes: nil, Diversion: nil,
 	}
@@ -615,7 +615,7 @@ func (f *flight) via(p *Planner) {
 // middle, a radio aid before another, and one that is in no other of the
 // routes, which has how many of them are by each name, before one they share.
 func (r *planned) via(names []pointName, routes map[string]int) *string {
-	if len(names) <= minPoints {
+	if len(r.Route.Points) <= minPoints {
 		return new("")
 	}
 
@@ -625,14 +625,14 @@ func (r *planned) via(names []pointName, routes map[string]int) *string {
 	)
 
 	along, _ := r.lengths()
-	end := along[len(along)-1]
+	way, end := r.way(), along[len(along)-1]
 
 	// A round trip isn't via where it starts.
 	ends := []string{names[0].ID, names[len(names)-1].ID}
 
 	for j := range names {
 		name := &names[j]
-		if !name.tells() || slices.Contains(ends, name.ID) {
+		if !name.tells() || way[j].Extra || slices.Contains(ends, name.ID) {
 			continue
 		}
 

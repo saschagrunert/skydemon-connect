@@ -88,6 +88,9 @@ type Plan struct {
 	// leave out but for the SID's last fix, where it ends; the STAR
 	// starts at the point before its fixes, Via.
 	Procedures Procedures
+	// SIDFixes and STARFixes are the points of Procedures.SIDPoints and
+	// STARPoints with all of their places: none where these are "". See Way.
+	SIDFixes, STARFixes []Point
 	// Generated is when SimBrief made the plan, and Departure when it
 	// plans off blocks, else the takeoff, UTC, the zero time for none.
 	Generated time.Time
@@ -167,11 +170,11 @@ type Procedures struct {
 func (p *Procedures) Names() []string {
 	names := []string{}
 	if p.SID != "" {
-		names = append(names, "SID")
+		names = append(names, SID)
 	}
 
 	if p.STAR != "" {
-		names = append(names, "STAR")
+		names = append(names, STAR)
 	}
 
 	return names

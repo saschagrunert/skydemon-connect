@@ -100,8 +100,12 @@ export function wayElements(frame, pick, shape, { named, gaps }) {
     if (full.has(i)) {
       return [symbol(pick.points[i].kind, isField(i) ? sharp(x) : x, y, scale)];
     }
-    if (!isFree(i, 14 * scale)) {
+    const { extra } = pick.points[i];
+    if (!isFree(i, (extra ? 11 : 14) * scale)) {
       return [];
+    }
+    if (extra) {
+      return [svg("circle", { class: "fd-dot fd-extra", cx: x, cy: y, r: 3 })];
     }
     return spots.length > CROWD
       ? [svg("circle", { class: "fd-speck", cx: x, cy: y, r: 1.6 * scale })]
@@ -200,7 +204,8 @@ export const CROWD = 20;
 
 /**
  * The points with room for their symbol, those with a name below the clock
- * first. Among very many the others have none, or they would hide the line.
+ * first. Among very many the others have none, or they would hide the line, nor
+ * do those of a SID or a STAR, which the route hasn't got.
  *
  * @param {Frame} frame
  * @param {Spot[]} spots
@@ -214,6 +219,7 @@ function withSymbol(frame, spots, points, named) {
   for (const first of points.length > CROWD ? [true] : [true, false]) {
     spots.forEach((spot, i) => {
       if (
+        !points[i].extra &&
         named.has(i) === first &&
         [...full].every((j) => distance(frame, spots[j], spot) >= px)
       ) {
@@ -305,7 +311,7 @@ export function otherElements(frame, scene) {
             : through(hairline(frame, scene, choice)),
       });
       const points = isDotted(frame, scene, choice)
-        ? choice.points.slice(1, -1)
+        ? choice.points.slice(1, -1).filter(({ extra }) => !extra)
         : [];
       return [
         line,

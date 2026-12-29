@@ -412,17 +412,18 @@ func TestUncounted(t *testing.T) {
 		}
 	}
 
-	// SimBrief's plan has a SID and an alternate only in its notes.
+	// SimBrief's plan tells of a SID, but not its points, and of an alternate
+	// only in its notes.
 	p := New("test")
 	exampleOpen(t, p, exampleDA40)
 	openAnswer(t, p)
 
 	r := p.flights[0].Routes[0]
 	r.Route.Alternates = nil
-	r.Notes = append(r.Notes, noted("", NoteProcedures, "a SID", false)...)
+	r.File.SimBrief.Procedures.SID = "ABCDE1A"
 	r.Notes = append(r.Notes, noted("", NoteAlternate, "an alternate", true)...)
 
-	want := []Uncounted{UncountedProcedures, UncountedAlternate}
+	want := []Uncounted{UncountedSID, UncountedAlternate}
 	if got := planOf(t, p, 0, Picks{}).Flown.Uncounted; !slices.Equal(got, want) {
 		t.Errorf("SimBrief's plan lacks %v", got)
 	}

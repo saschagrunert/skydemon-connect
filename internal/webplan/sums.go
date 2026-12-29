@@ -16,9 +16,11 @@ const pathDecimals = 1e4
 // the flight's unit, to a tenth.
 type sums struct {
 	Pick *pick
-	// Levels are the altitudes of the legs, in Units, NM how far each point
-	// is from the start and Tracks those of the legs to them, see
+	// Way are the points it is flown by, see planned.way. Levels are the
+	// altitudes of the legs between them, in Units, NM how far each point is
+	// from the start and Tracks those of the legs to them, see
 	// planned.lengths.
+	Way        []wayPoint
 	Levels     []int
 	Units      []LevelUnit
 	NM, Tracks []float64
@@ -69,7 +71,9 @@ type sums struct {
 // sumsOf works out the flight picked.
 func sumsOf(picked *pick) (*sums, error) {
 	s := &sums{Pick: picked}
-	s.Levels, s.Units = picked.levels()
+	s.Way = picked.Route.way()
+	levels, units := picked.levels()
+	s.Levels, s.Units = eachLeg(s.Way, levels), eachLeg(s.Way, units)
 	s.NM, s.Tracks = picked.Route.lengths()
 
 	if picked.Cruise == nil {

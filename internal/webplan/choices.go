@@ -254,6 +254,7 @@ func (p *Planner) choicePoints(s *sums) []ChoicePoint {
 		out[i] = ChoicePoint{
 			ID: one.ID, Coded: one.Coded, Kind: one.Kind, NM: tenth(s.NM[i]),
 			Leg: tenth(s.NM[i] - s.NM[max(i-1, 0)]), Track: nil, Wind: nil,
+			Procedure: s.procedureAt(i), Extra: s.Way[i].Extra,
 		}
 
 		if i > 0 {
@@ -277,7 +278,11 @@ func (s *sums) uncounted() []Uncounted {
 		return slices.ContainsFunc(r.Notes, func(one told) bool { return one.Code == code })
 	}
 
-	if tells(NoteProcedures) {
+	// Of a plan's own the note tells them, too, where they are counted.
+	switch without := r.withoutProcedures(); {
+	case len(without) == 1:
+		out = append(out, Uncounted(without[0]))
+	case len(without) > 1 || r.File.SimBrief == nil && tells(NoteProcedures):
 		out = append(out, UncountedProcedures)
 	}
 

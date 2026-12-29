@@ -1003,7 +1003,7 @@ for (const [device, settings] of [
       await importAs(page, "pilot");
       assert.match(
         await textOf(page.locator(".facts")),
-        /\b151\sNM, .*SimBrief plans 176\sNM and 1\sh\s20\smin, with its SID, STAR and wind$/,
+        /\b155\sNM, .*SimBrief plans 176\sNM and 1\sh\s20\smin, with its wind$/,
       );
 
       // SimBrief has no aircraft of the pilot's, for the figures.
@@ -1013,7 +1013,7 @@ for (const [device, settings] of [
       await page.locator(".legs.full").waitFor();
 
       // Only a new altitude stands there.
-      const legs = page.locator(".legs tbody tr");
+      const legs = page.locator(".legs tr[data-leg]");
       const levels = await legs
         .locator(".alt")
         .evaluateAll((cells) =>
@@ -1022,11 +1022,41 @@ for (const [device, settings] of [
       assert.deepEqual(levels, [
         "FL60",
         "",
+        "",
         "FL70 from its start",
         "",
         "FL80 from its start",
         "",
+        "",
       ]);
+
+      // The points of the SID and the STAR, which only the plan has, stand
+      // below what these are.
+      const lines = await page.locator(".legs tbody tr").evaluateAll((rows) =>
+        rows.map((row) => {
+          const words = row.querySelector("td > b, th").textContent;
+          return `${words.replace(/\s/g, " ")}: ${row.className}`;
+        }),
+      );
+      assert.deepEqual(lines, [
+        "EDXX: dashed",
+        "SID ABCDE3N to ABCDE, runway 26R: by dashed",
+        "XX261: extra dashed",
+        "ABCDE: ",
+        "FGHIJ: ",
+        "KLMNO: late",
+        "PQRST: ",
+        "UVWXY: late dashed",
+        "STAR UVWXY2B via UVWXY, runway 26R: by dashed",
+        "YY401: extra dashed",
+        "EDYY: end",
+      ]);
+      assert.equal(await page.locator(".fd .fd-extra").count(), 2);
+      // Their names leave first, so the route's own stay.
+      const drawn = await page.locator(".fd").first().textContent();
+      for (const id of ["ABCDE", "FGHIJ", "KLMNO", "PQRST", "UVWXY"]) {
+        assert.ok(drawn.includes(id), id);
+      }
 
       // What a point with a code is only a screen reader says beside its
       // symbol, and all lines are in line with those that have two.
@@ -1037,7 +1067,7 @@ for (const [device, settings] of [
         ),
         [
           "Aerodrome false",
-          ...Array.from({ length: 5 }, () => "Waypoint false"),
+          ...Array.from({ length: 7 }, () => "Waypoint false"),
           "Aerodrome false",
         ],
       );
@@ -1056,14 +1086,15 @@ for (const [device, settings] of [
       );
       assert.equal(new Set(offsets.map(String)).size, 1, String(offsets));
 
-      // Between which points the SID and the STAR go, for the avionics.
+      // They are counted, and for the avionics.
       if (await act(page, "more-notes").count()) {
         await tap(page, "more-notes");
       }
       await page
         .getByText(
-          "SimBrief's SID ABCDE3N via XX261 to ABCDE (runway 26R), STAR " +
-            "UVWXY2B via UVWXY to YY401 aren't in the route",
+          "SimBrief's SID ABCDE3N and STAR UVWXY2B are counted here. Load " +
+            "them in the avionics: SkyDemon's route is without them, so 4 NM " +
+            "shorter.",
         )
         .waitFor();
 

@@ -162,6 +162,11 @@ test("enough without a part that isn't counted says so", () => {
     "Covers the trip and the reserves, but the way of a SID and a STAR and " +
       "the way to the alternate aren't counted.",
   ]);
+  assert.deepEqual(short(["SID"], needed(15.5, null, ALONE)), [
+    "open",
+    "Enough without its SID, 15.5 L above",
+    "Covers the trip and the reserves, but the way of the SID isn't counted.",
+  ]);
   assert.deepEqual(short(["alternate"], needed(-3.2, "final", ALONE)), [
     "amber",
     "3.2 L below the minimum",

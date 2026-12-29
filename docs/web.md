@@ -72,13 +72,16 @@ aircraft, its day and Forget, and beside them the ways to open more">
 A SimBrief plan is for the simulator only, as SimBrief itself is. The
 page says so with the plan and with every file made of it. SimBrief's own
 time and fuel stand above the drawing: they have its wind and its aircraft
-in them, the page's have yours. The route leaves out the points of the SID
-and the STAR, so the page's way, time and fuel are without them: where
-that makes the way clearly shorter, SimBrief's stands there too, e.g.
-`SimBrief plans 176 NM, 1 h 20 min and 11.2 gal, with its SID, STAR and wind`.
-A note names both, and between which points they go, to choose
-[the right transition](simbrief.md#the-sid-and-the-star) in the avionics,
-e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R)`.
+in them, the page's have yours, e.g.
+`SimBrief plans 176 NM, 1 h 20 min and 11.2 gal, with its wind`.
+
+The page counts the way of the plan's SID and STAR, too: in the distance, the
+time, the fuel, the wind and the cost. Their points stand under **Legs** on a
+dashed line, below the name and the runway, e.g.
+`SID LAVAA5 to BBBBB, runway 10R`, and as small rings in the drawing. The file
+for SkyDemon and all others leave these points out, as
+[you load both in the avionics](simbrief.md#the-sid-and-the-star). So SkyDemon
+counts a shorter way: a note says by how much.
 
 Where SimBrief changes the altitude on the way, so does the route. The
 table **Legs** has an altitude where it changes, the length of each leg, and
@@ -247,9 +250,10 @@ Fuel", from the taxi fuel to the final reserve, but none that is 0.
 - A SimBrief plan has reserves of its own, so nothing is said of them for
   it. Its alternate has SimBrief's own time and fuel, unless you pick
   another aircraft than the plan's.
-- **without SID/STAR** tells that the way of these isn't counted, as the
-  route here lacks it: with a SimBrief plan that has one, and with a file
-  the page made of a plan for IFR, where nobody can tell any more.
+- **without SID/STAR** tells that the way of these isn't counted: with a file
+  made of a SimBrief plan for IFR, which lacks it, and with a plan that
+  doesn't tell their points. Where it is only one of them, it reads
+  **without SID** or **without STAR**.
 - **without climb** tells that the aircraft has no climb figures in
   SkyDemon. Its flight, and the way to the alternate, take more fuel than the
   page counts.

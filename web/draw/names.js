@@ -20,8 +20,9 @@ const WIDEST = 110;
 
 /**
  * The names that have room, each near its point. In a crowd the ones that
- * are closest together stay out, those of points without a name before all
- * others, and among very many all of those: the table of legs has them.
+ * are closest together stay out, those of points without a name, and of a
+ * SID's or a STAR's, before all others, and among very many all of those: the
+ * table of legs has them.
  *
  * @param {Frame} frame
  * @param {Scene} scene
@@ -50,7 +51,7 @@ export function pointNames(frame, scene) {
   let ids = points.map((_, i) => i);
   let crowded = places.find((xs) => !fitted(xs, ids));
   if (crowded && points.length > CROWD) {
-    ids = ids.filter((i) => isEnd(points, i) || points[i].coded);
+    ids = ids.filter((i) => isEnd(points, i) || isNamed(points[i]));
     crowded = places.find((xs) => !fitted(xs, ids));
   }
   while (crowded) {
@@ -92,9 +93,16 @@ const NAMED = 10_000;
 const isEnd = (points, i) => i === 0 || i === points.length - 1;
 
 /**
+ * Whether a point has a name to keep, not one of a SID or a STAR alone.
+ *
+ * @param {ChoicePoint} point
+ */
+const isNamed = ({ coded, extra }) => coded && !extra;
+
+/**
  * The point that stands closest to its neighbours among ids: one without a
- * name before all others, and a radio aid last, as many a route is named by
- * one.
+ * name, or of a SID or a STAR, before all others, and a radio aid last, as many
+ * a route is named by one.
  *
  * @param {number[]} xs
  * @param {number[]} ids
@@ -105,7 +113,7 @@ function closest(xs, ids, points) {
   for (let k = 1; k < ids.length - 1; k++) {
     const room =
       Math.min(xs[ids[k]] - xs[ids[k - 1]], xs[ids[k + 1]] - xs[ids[k]]) +
-      (points[ids[k]].coded ? NAMED : 0) +
+      (isNamed(points[ids[k]]) ? NAMED : 0) +
       (points[ids[k]].kind === "Radio aid" ? 6 : 0);
     if (room < least) {
       [out, least] = [ids[k], room];
@@ -121,7 +129,7 @@ function closest(xs, ids, points) {
  * @param {ChoicePoint} point
  */
 function nameOf(frame, point) {
-  const quiet = !point.coded;
+  const quiet = !isNamed(point);
   const size = quiet ? frame.small : frame.size;
   const bold = isBold(point);
   const words = cut(point.id, WIDEST, size, bold);
