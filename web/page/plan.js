@@ -46,7 +46,7 @@ import {
   handover,
   isDone,
   isOfSimBrief,
-  newInFile,
+  isNewFile,
   openCraft,
   openSaved,
   savedAs,
@@ -91,6 +91,7 @@ import {
   sourceOf,
   tripTotals,
 } from "./trip.js";
+import { wayBack } from "./wayback.js";
 import { isTooHeavy, otherMaximum, weightCard } from "./weight.js";
 
 /**
@@ -382,6 +383,7 @@ class PlanPage {
         "div",
         { class: "over" },
         h("h2", null, "Legs"),
+        wayBack(app, flight, plan),
         routeClose(app, flight, plan),
         flightClose(app, flight, "shut-low", "this flight"),
       ),
@@ -1227,7 +1229,7 @@ const changeWords = (flight, plan) =>
 function afterSaving(app, flight, plan) {
   return savedAs(app, flight, plan) &&
     !isOfSimBrief(flight, plan) &&
-    newInFile(plan).length > 0
+    isNewFile(flight, plan)
     ? [openSaved(app), ". "]
     : null;
 }
@@ -1243,7 +1245,7 @@ function hint(app, flight, plan) {
   if (
     !isCounted(plan) ||
     isOfSimBrief(flight, plan) ||
-    newInFile(plan).length > 0 ||
+    isNewFile(flight, plan) ||
     isDone(app, flight, plan)
   ) {
     return "";

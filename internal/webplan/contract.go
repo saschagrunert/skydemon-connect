@@ -423,6 +423,7 @@ type Route struct {
 	Alternate *Airfield        `json:"alternate"`
 	Onward    *float64         `json:"onward"`
 	Aircraft  RouteAircraft    `json:"aircraft"`
+	WayBack   bool             `json:"wayBack"`
 }
 
 // SimBriefFigures are SimBrief's own way, time and fuel of its plan, and the
@@ -487,6 +488,7 @@ type Flight struct {
 	To            Airfield    `json:"to"`
 	Routes        []Route     `json:"routes"`
 	SimulatorOnly bool        `json:"simulatorOnly"`
+	OffersBack    bool        `json:"offersBack"`
 }
 
 // Choices are a question's rows.
@@ -880,6 +882,7 @@ const (
 	NoteElevation  NoteCode = "elevation"
 	NoteRoutes     NoteCode = "routes"
 	NoteRunway     NoteCode = "runway"
+	NoteWayBack    NoteCode = "way-back"
 )
 
 // Note is something to tell, in the app's words.
@@ -928,6 +931,19 @@ type SkyDemonFile struct {
 	Same          bool   `json:"same"`
 	WholeAircraft bool   `json:"wholeAircraft"`
 	SimulatorOnly bool   `json:"simulatorOnly"`
+}
+
+// WayBackArg names a flight with what is picked of it, and when it leaves, in
+// ms, nil for no time.
+type WayBackArg struct {
+	Flight    string `json:"flight"`
+	Picks     Picks  `json:"picks"`
+	Departure *int64 `json:"departure"`
+}
+
+// WayBackFile is the file made of a flight's way back.
+type WayBackFile struct {
+	Name string `json:"name"`
 }
 
 // LeftOut is what SimBrief's page can't be told.

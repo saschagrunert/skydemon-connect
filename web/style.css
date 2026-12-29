@@ -1277,8 +1277,12 @@ noscript p {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 0 16px;
+  justify-content: flex-end;
+  gap: 26px 16px;
+}
+
+.over h2 {
+  margin-right: auto;
 }
 
 .only {

@@ -129,8 +129,8 @@ function openOne(app, ids) {
     .filter(({ routes }) => routes.some(({ file }) => ids.includes(file)))
     .map(({ id, title, from, to, simulatorOnly, routes }) => ({
       ...{ id, title, from: from.id, to: to.id, simulatorOnly },
-      routes: routes.map(({ id, file, nm, source, aircraft }) => ({
-        ...{ id, file, nm, source },
+      routes: routes.map(({ id, file, nm, source, wayBack, aircraft }) => ({
+        ...{ id, file, nm, source, wayBack },
         name: aircraft.name,
         registration: aircraft.registration,
         isWhole: aircraft.from === "route",

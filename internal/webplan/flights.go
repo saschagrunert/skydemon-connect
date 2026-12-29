@@ -48,25 +48,33 @@ func (p *Planner) regroup() {
 	}
 
 	p.trips = p.tripsOf()
+
+	for _, f := range p.flights {
+		f.Head.OffersBack = p.offersBack(f)
+		p.tellLoads(f)
+	}
 }
 
 // crafts are all aircraft open and kept, the version to prefer first: that
 // of the .aircraft file opened last, then the kept one, and only then one
-// that another route's file holds, which is as old as that route may be.
+// that another route's file holds, which is as old as that route may be: last
+// that of a way back the page made, a copy of what is here.
 func (p *Planner) crafts() []*craft {
-	var files, held []*craft
+	var files, held, copied []*craft
 
 	for _, f := range slices.Backward(p.files) {
 		switch {
 		case f.Craft == nil:
 		case f.Head.Kind == FileAircraft:
 			files = append(files, f.Craft)
+		case f.Back != nil:
+			copied = append(copied, f.Craft)
 		default:
 			held = append(held, f.Craft)
 		}
 	}
 
-	return slices.Concat(files, p.kept, held)
+	return slices.Concat(files, p.kept, held, copied)
 }
 
 // once are the aircraft of all, each name and registration once, the first
@@ -198,6 +206,8 @@ func (r *planned) head() Route {
 		},
 	}
 
+	out.WayBack = r.File.Back != nil
+
 	switch {
 	case r.Route.VFR:
 		out.Rules = RulesVFR
@@ -235,10 +245,12 @@ func (r *planned) notes() []told {
 	var out []told
 
 	// What the plan had, nothing in its file tells: only a VFR one has none.
-	if ofSimBrief(r.File.Head.Name) && r.Head.Rules != RulesVFR {
+	if r.File.Back == nil && ofSimBrief(r.File.Head.Name) && r.Head.Rules != RulesVFR {
 		out = noted("", NoteProcedures, "This route was made of a SimBrief plan: if that had a "+
 			"SID or a STAR, their way isn't in it.", false)
 	}
+
+	out = append(out, r.backNote()...)
 
 	n := len(r.File.Head.Skipped)
 	if n == 0 {
@@ -682,13 +694,16 @@ func (p *Planner) tripsOf() []journey {
 		}
 	}
 
-	for _, f := range fromTheStart(p.flights) {
+	// The ways back only come after them, so that one changes no trip.
+	backs, others := p.waysBack()
+
+	for _, f := range fromTheStart(others) {
 		if !taken[f] {
-			add(f.chain(p.flights, taken))
+			add(f.chain(others, taken))
 		}
 	}
 
-	return out
+	return goingBack(out, others, backs, taken)
 }
 
 // minTrip is how many flights a trip has at least.
@@ -793,7 +808,10 @@ func (f *flight) comesAfter(all []*flight) int {
 func (f *flight) leadsTo(next *flight) bool {
 	a, b := f.Routes[0], next.Routes[0]
 
-	return a.alike(b) && near(a.end(), b.start())
+	// The way back of a SimBrief plan is a file for SkyDemon.
+	made := (f.isMade() || next.isMade()) && a.simulatorOnly() == b.simulatorOnly()
+
+	return (a.alike(b) || made) && near(a.end(), b.start())
 }
 
 // never is before's for a flight that isn't later.
@@ -831,3 +849,6 @@ func (f *flight) next(all []*flight, ok func(*flight) bool) *flight {
 
 	return out
 }
+
+// isMade reports whether f is planned as a way back the page made.
+func (f *flight) isMade() bool { return f.Routes[0].File.Back != nil }

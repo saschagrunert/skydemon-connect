@@ -172,6 +172,15 @@ each other are added up as a trip, one a file flies twice with both its
 numbers, e.g. **1, 3**. **Close this route**, at the legs, takes one of
 several away.
 
+**Add the way back**, at the legs, adds the flight in the other direction as
+the next one of the trip: the points and altitudes of the route you see in
+reverse order, in the same aircraft with the same people, baggage and fuel,
+half an hour after the landing. Flight levels go up by FL10, as the other
+direction has others, or down by FL10 where the aircraft doesn't get there or
+a VFR flight would come above FL100. Altitudes in feet stay. A SID, a STAR and
+an alternate are left out. The page says what it did. From then on it is a
+flight of its own: pick what you like, take it along, or close it.
+
 <p>
 <img src="images/web/phone-390.png" width="300"
 alt="The planner on a phone: three routes from EDKB to EDFE compared, via
@@ -342,7 +351,8 @@ and the AIP decide.
   Downloads in SkyDemon. On an iPhone or iPad, tap it in Downloads, then the
   share icon, and choose SkyDemon: Safari's Downloads are in the app Files,
   another browser may save it elsewhere. On an Android tablet or phone, tap
-  it in Downloads.
+  it in Downloads. SkyDemon doesn't have a way back you added until you save
+  it and open it there.
 
 Where a phone has both ways side by side, they are called **To SimBrief**
 and **Save file**.
@@ -488,6 +498,9 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   says so above the highest, and more than 1,000 ft below the lowest.
   Without a ceiling the climb rate at sea level counts all the way up: the
   climb takes longer than that.
+- **The flight levels of a way back** are moved without looking at its track
+  or a country's rule: whatever these are, the opposite direction has the
+  other levels. Look at airspace, airways and terrain yourself.
 - Terrain and airspace aren't looked at, nor other weather than the wind,
   and for the takeoff and the landing the temperature, the pressure and the
   rain. That an altitude is in the list doesn't say it is allowed or safe,

@@ -214,7 +214,7 @@ func departure(t time.Time) string {
 		return ""
 	}
 
-	return ` Time="` + strconv.FormatInt(toFileTime(t), 10) + `"`
+	return ` Time="` + TimeAttr(t) + `"`
 }
 
 // What SkyDemon's Time counts in: a Windows FILETIME, 100 ns ticks since
@@ -282,3 +282,6 @@ func Attr(s string) string {
 
 	return b.String()
 }
+
+// TimeAttr is a departure as SkyDemon's Time has it.
+func TimeAttr(t time.Time) string { return strconv.FormatInt(toFileTime(t), 10) }

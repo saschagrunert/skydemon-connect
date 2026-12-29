@@ -74,6 +74,7 @@ func FuzzSkyDemon(f *testing.F) {
 			} {
 				testFuzzPick(t, p, flight.pick(one), one)
 				testFuzzShift(t, flight.pick(one))
+				testFuzzBack(t, p, flight, one)
 			}
 
 			testFuzzPage(t, p, &AircraftPageArg{Flight: flight.Head.ID, Power: power})
@@ -83,6 +84,25 @@ func FuzzSkyDemon(f *testing.F) {
 			t.Error("the pilot's file is changed")
 		}
 	})
+}
+
+// testFuzzBack has the way back of f made as want picks, and opens it.
+func testFuzzBack(t *testing.T, p *Planner, f *flight, want Picks) {
+	t.Helper()
+
+	made, out, err := p.wayBack(
+		WayBackArg{Flight: f.Head.ID, Picks: want, Departure: new(int64(testNow))},
+	)
+	if err != nil {
+		notInternal(t, err)
+
+		return
+	}
+
+	back := testOpen(t, New("dev"), made.Name, out)
+	if len(back.Routes) != 1 || back.Back == nil {
+		t.Errorf("%+v: %d routes, made here: %t", want, len(back.Routes), back.Back != nil)
+	}
 }
 
 // shuffled is an XML file with a few of its tags and attributes left out,

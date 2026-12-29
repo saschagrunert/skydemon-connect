@@ -59,6 +59,7 @@ list.flights[0].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 list.flights[0].fuelUnit "L"
 list.flights[0].id "tf#1.1"
 list.flights[0].known true
+list.flights[0].offersBack false
 list.flights[0].otherPower false
 list.flights[0].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#1.1"}
 list.flights[0].questions ["altitude","power","route","aircraft"]
@@ -74,6 +75,7 @@ list.flights[0].routes[0].rules "VFR"
 list.flights[0].routes[0].simbrief null
 list.flights[0].routes[0].source "skydemon"
 list.flights[0].routes[0].via "SGB"
+list.flights[0].routes[0].wayBack false
 list.flights[0].routes[1].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[0].routes[1].alternate null
 list.flights[0].routes[1].file "f#5"
@@ -86,6 +88,7 @@ list.flights[0].routes[1].rules "VFR"
 list.flights[0].routes[1].simbrief null
 list.flights[0].routes[1].source "skydemon"
 list.flights[0].routes[1].via "KOBLN"
+list.flights[0].routes[1].wayBack false
 list.flights[0].routes[2].aircraft {"from":"route","id":"a#2","name":"Diamond DA40D","registration":"D-EXXX"}
 list.flights[0].routes[2].alternate null
 list.flights[0].routes[2].file "f#6"
@@ -98,6 +101,7 @@ list.flights[0].routes[2].rules "VFR"
 list.flights[0].routes[2].simbrief null
 list.flights[0].routes[2].source "skydemon"
 list.flights[0].routes[2].via "GIESN"
+list.flights[0].routes[2].wayBack false
 list.flights[0].simulatorOnly false
 list.flights[0].title "EDKB-EDFE"
 list.flights[0].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
@@ -107,6 +111,7 @@ list.flights[1].from {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","nea
 list.flights[1].fuelUnit "L"
 list.flights[1].id "tf#7.1"
 list.flights[1].known true
+list.flights[1].offersBack false
 list.flights[1].otherPower false
 list.flights[1].planned {"aircraft":"a#2","altitude":"planned","power":"65 %","route":"f#7.1"}
 list.flights[1].questions ["altitude","power","aircraft"]
@@ -122,6 +127,7 @@ list.flights[1].routes[0].rules "VFR"
 list.flights[1].routes[0].simbrief null
 list.flights[1].routes[0].source "skydemon"
 list.flights[1].routes[0].via "SGB"
+list.flights[1].routes[0].wayBack false
 list.flights[1].simulatorOnly false
 list.flights[1].title "EDFE-EDKB"
 list.flights[1].to {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
@@ -131,6 +137,7 @@ list.flights[2].from {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 list.flights[2].fuelUnit "L"
 list.flights[2].id "ts#8.1"
 list.flights[2].known true
+list.flights[2].offersBack true
 list.flights[2].otherPower false
 list.flights[2].planned {"aircraft":"a#2","altitude":"planned","power":"75 %","route":"s#8.1"}
 list.flights[2].questions ["altitude","power","aircraft"]
@@ -146,6 +153,7 @@ list.flights[2].routes[0].rules "VFR"
 list.flights[2].routes[0].simbrief {"alternateMinutes":17,"diversion":6,"minutes":45,"nm":null,"procedures":[],"trip":13.1}
 list.flights[2].routes[0].source "simbrief"
 list.flights[2].routes[0].via "SGB"
+list.flights[2].routes[0].wayBack false
 list.flights[2].simulatorOnly true
 list.flights[2].title "EDKB-EDFE"
 list.flights[2].to {"coded":true,"id":"EDFE","name":"Frankfurt-Egelsbach","near":""}
@@ -155,6 +163,7 @@ list.flights[3].from {"coded":true,"id":"KAAA","name":"","near":""}
 list.flights[3].fuelUnit "L"
 list.flights[3].id "ts#9.1"
 list.flights[3].known false
+list.flights[3].offersBack true
 list.flights[3].otherPower false
 list.flights[3].planned {"aircraft":"","altitude":"planned","power":"","route":"s#9.1"}
 list.flights[3].questions ["altitude","aircraft"]
@@ -175,6 +184,7 @@ list.flights[3].routes[0].simbrief.procedures ["SID","STAR"]
 list.flights[3].routes[0].simbrief.trip null
 list.flights[3].routes[0].source "simbrief"
 list.flights[3].routes[0].via "CHRLY"
+list.flights[3].routes[0].wayBack false
 list.flights[3].simulatorOnly true
 list.flights[3].title "KAAA-KBBB"
 list.flights[3].to {"coded":true,"id":"KBBB","name":"","near":""}

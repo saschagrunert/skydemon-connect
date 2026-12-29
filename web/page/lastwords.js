@@ -82,7 +82,8 @@ export function without(last, isGone) {
     }
     return [{ ...flight, id, routes }];
   });
-  if (flights.length === 0) {
+  // Nor does a way back by itself: with one tap it is made again.
+  if (flights.every(({ routes }) => routes.every(({ wayBack }) => wayBack))) {
     return [];
   }
   const isShown = flights.some(({ id }) => id === last.shown);

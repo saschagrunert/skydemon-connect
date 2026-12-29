@@ -120,6 +120,27 @@ test("what stays without a file is a flight of its own", () => {
   assert.deepEqual(it.did, { "c.1": { picks: {} } });
 });
 
+test("a way back the page made doesn't stay by itself", () => {
+  const made = part("EDFE", "EDKB", route("b.1", { wayBack: true }));
+  const all = last([THERE, made]);
+  assert.deepEqual(
+    without(all, (file) => file === "a"),
+    [],
+  );
+  const [there] = without(all, (file) => file === "b");
+  assert.equal(titleOf(there), "EDKB-EDFE");
+  // Where it is open alone, it is one of those as any other.
+  const alone = last([made]);
+  assert.deepEqual(
+    without(alone, () => false),
+    [alone],
+  );
+  // With a route of the pilot's beside it, it does.
+  const own = part("EDFE", "EDKB", ...made.routes, route("c.1"));
+  const [both] = without(last([THERE, own]), (file) => file === "a");
+  assert.equal(titleOf(both), "EDFE-EDKB");
+});
+
 test("the last five are kept, and no more than there is room for", () => {
   const all = Array.from({ length: 7 }, (_, i) => ({
     ...last([THERE]),

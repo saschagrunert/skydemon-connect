@@ -70,6 +70,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[Fuel](), reflect.TypeFor[Empty](), reflect.TypeFor[Weight](),
 		reflect.TypeFor[Load](), reflect.TypeFor[Note](), reflect.TypeFor[TripTotals](),
 		reflect.TypeFor[TripFlight](), reflect.TypeFor[SkyDemonFile](),
+		reflect.TypeFor[WayBackArg](), reflect.TypeFor[WayBackFile](),
 		reflect.TypeFor[SimBriefLink](), reflect.TypeFor[Value](),
 		reflect.TypeFor[SimBriefRequest](), reflect.TypeFor[AirportsRead](),
 		reflect.TypeFor[AircraftPage](), reflect.TypeFor[SimBriefAircraft](),

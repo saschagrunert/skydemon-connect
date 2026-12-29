@@ -322,6 +322,8 @@ func (f *opened) readRoutes() error {
 		}
 	}
 
+	f.Back, _ = doc.readBack()
+
 	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(f.Data), nil)
 	if err != nil {
 		return problem(ProblemNoRoute, err.Error())
