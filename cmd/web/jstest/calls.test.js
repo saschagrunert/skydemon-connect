@@ -1081,6 +1081,70 @@ test("flights in the wind, with every pick", () => {
   assert.equal(desk.ask("trip", { ...trip, air: storm }).minutes, null);
 });
 
+test("the METARs and TAFs of a flight's airfields, or of those beside them", () => {
+  const desk = Desk.start();
+  desk.airports();
+  for (const name of [AIRCRAFT[0], `${EXAMPLE}EDKB-EDFE.flightplan`]) {
+    desk.open(name);
+  }
+  const [flight] = desk.ask("list").flights;
+  const arg = { flight: flight.id, departures: {}, now: NOW };
+  const { url, departures } = desk.ask("windsRequest", arg);
+  assert.deepEqual(planOf(desk, flight, {}).asks, []);
+  const { id } = desk.ask(
+    "winds",
+    { url, status: 200, got: NOW },
+    forecastFor(url, 270, 12),
+  );
+  const air = { winds: id, departure: departures[flight.id] };
+  const plan = () => planOf(desk, flight, {}, air);
+  const before = plan();
+  const sent = {
+    "metar EDDK": "EDDK 201220Z 29006KT 9999 FEW042 15/08 Q1018",
+    "taf EDDK": "TAF EDDK 201100Z 2012/2118 28007KT CAVOK",
+    "taf EDFE":
+      "TAF EDFE 201100Z 2012/2118 19014G25KT CAVOK TEMPO 2014/2018 TS",
+  };
+  let asked = 0;
+  for (let { asks } = before; asks.length > 0; { asks } = plan()) {
+    for (const { kind, station, url } of asks) {
+      assert.equal(url, `https://metars.eu/api/${kind}s/${station}`);
+      const rawText = sent[`${kind} ${station}`];
+      const { kept } = desk.ask(
+        "report",
+        { kind, station, status: rawText ? 200 : 404, got: NOW },
+        new TextEncoder().encode(JSON.stringify([{ station, rawText }])),
+      );
+      assert.equal(kept !== "", rawText !== undefined, station);
+      asked++;
+    }
+  }
+  assert.equal(asked, 6);
+  const [from, to] = plan().fields;
+  assert.deepEqual(
+    [from.metar.station, from.metar.nm, from.taf.station],
+    ["EDDK", 6, "EDDK"],
+  );
+  assert.deepEqual([to.taf.nm, to.taf.sent.length], [null, 2]);
+  assert.equal(to.counted[0].by, "TAF EDFE");
+  assert.ok(to.worse.clear);
+  // All but the airfields is as before.
+  const after = plan();
+  for (const name of Object.keys(before)) {
+    if (!["fields", "asks", "notes"].includes(name)) {
+      assert.deepEqual(after[name], before[name], name);
+    }
+  }
+  assert.equal(
+    desk.problem(
+      "report",
+      { kind: "taf", station: "EDDK", status: 500, got: NOW },
+      new Uint8Array(),
+    ),
+    "report-answer",
+  );
+});
+
 test("the pilot's own distances and runways", () => {
   const desk = Desk.start();
   desk.airports();

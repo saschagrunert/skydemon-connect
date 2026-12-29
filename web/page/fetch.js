@@ -1,6 +1,6 @@
 /**
- * The page's requests to others: SimBrief, each for a tap, and Open-Meteo,
- * for a tap or as always.js has it.
+ * The page's requests to others: SimBrief, each for a tap, Open-Meteo, for a
+ * tap or as always.js has it, and with that metars.eu, see reports.js.
  */
 
 /** Both may take a while to put an answer together, but not longer, ms. */

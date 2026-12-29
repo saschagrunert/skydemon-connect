@@ -94,6 +94,19 @@ export const act = (page, name) =>
 /** Taps what does name. */
 export const tap = (page, name) => act(page, name).click();
 
+/**
+ * Has the METARs and TAFs shown that come with a forecast: by a tap, where
+ * they would move what is in sight.
+ */
+export async function showReports(page) {
+  await page.locator('.reports, [data-do="reports"]').first().waitFor();
+  if (await page.locator('[data-do="reports"]').isVisible()) {
+    await tap(page, "reports");
+  }
+  await page.locator(".reports").first().waitFor();
+  await settled(page);
+}
+
 /** The files given, each by its name or as exampleFile has one. */
 const filesOf = (given) =>
   Promise.all(
@@ -240,13 +253,19 @@ export const headline = (page) => page.locator("#main h1");
  * Done once the page stands as it stays: its fonts are there, and it has
  * drawn itself anew for them and for its size, which takes it a frame to
  * hear of, one to fit, and one to show, however long a busy PC needs for
- * each.
+ * each. Before that the METARs and TAFs of a forecast are there, or none.
  */
 export const settled = (page) =>
   page.evaluate(async () => {
     await document.fonts.ready;
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    const line = () => document.querySelector(".reporting")?.textContent;
+    while (line()?.startsWith("Getting")) {
+      await frame();
+    }
     for (let i = 0; i < 3; i++) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await frame();
     }
   });
 

@@ -273,6 +273,7 @@ const app = {
 
   readWinds: (url, answer, fields) => session.forecast(url, answer, fields),
   winds: (id) => session.winds(id),
+  readReport: (ask, answer, got) => session.report(ask, answer, got),
   mine: () => session.mine,
   changeMine: (change) => session.changeMine(change),
   get currency() {
@@ -644,6 +645,7 @@ const OPENING = "Opening your files";
 async function reopen() {
   try {
     await session.recallWinds();
+    await session.recallReports();
     if (state.example) {
       session.keepOpen();
       const planner = await session.example();

@@ -33,6 +33,7 @@ import {
   twoButtons,
 } from "./lengthform.js";
 import { button, classes, dot, link, nb } from "./parts.js";
+import { countedWords } from "./reportwords.js";
 import {
   GROUNDS,
   hintWords,
@@ -42,6 +43,7 @@ import {
   runwayName,
   sentence,
   tailDot,
+  windAt,
   windWords,
 } from "./runwaywords.js";
 import { counted, number, signed, unbroken } from "./text.js";
@@ -223,6 +225,7 @@ function list(app, field) {
       [
         field.air && "Directions are true, not magnetic.",
         farWords([field]),
+        all.length > 0 && countedWords(field),
         taken?.needM && sums.source && sentence(sums.source),
         taken?.needM && sums.assumed.map(sentence).join(" "),
         all.some(({ own }) => !own) &&
@@ -240,15 +243,17 @@ function list(app, field) {
  * @param {PlanField} field
  * @param {Child} lead
  */
-const airPart = (field, lead) =>
-  field.air
+function airPart(field, lead) {
+  const wind = windAt(field);
+  return wind
     ? h(
         "div",
         { class: "aired" },
-        compass(field, field.air.wind),
-        h("div", null, galePart(field.air), lead),
+        compass(field, wind),
+        h("div", null, galePart(wind), lead),
       )
     : lead;
+}
 
 /**
  * @param {App} app
@@ -336,6 +341,7 @@ function endRow(field, end, isTaken, act) {
   const { role, best } = field;
   const { name, own, lengthM, thresholdM, availableM, surface } = end;
   const { needM, verdict } = end;
+  const by = windAt(field, end)?.by;
   const isNamed = name !== "" && name !== "yours";
   const long =
     role !== "from" && thresholdM > 0
@@ -366,7 +372,14 @@ function endRow(field, end, isTaken, act) {
       "span",
       { class: "made" },
       what,
-      h("small", null, tailDot(end), windWords(field, end)),
+      h(
+        "small",
+        null,
+        tailDot(end),
+        windWords(field, end),
+        // Of another one than beside the compass.
+        by !== windAt(field)?.by && [", ", nb(by ?? "")],
+      ),
     ),
     needM > 0
       ? h(

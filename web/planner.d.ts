@@ -31,9 +31,9 @@
 // - The page writes the sentences. The ones Go gives, a Note's text and
 //   the names of choices, are the ones SkyDemonConnect has too, or depend
 //   on more than the page is told.
-// - Go keeps the opened files, the kept aircraft and the forecasts in
-//   memory only: the page stores what it wants to have after a reload, see
-//   Kept and Winds.
+// - Go keeps the opened files, the kept aircraft, the forecasts, the METARs
+//   and the TAFs in memory only: the page stores what it wants to have after
+//   a reload, see Kept, Winds and ReportRead.
 
 /** The one global. */
 export interface Planner {
@@ -159,6 +159,13 @@ export interface Calls {
    * Problems: wind-gone, bad-call, and those of winds.
    */
   fieldWinds: { arg: FieldWindsArg; answer: None };
+  /**
+   * Reads what metars.eu answered to one of Plan.asks, bytes in, and keeps it,
+   * with the 47 others got last, whatever files are open: also that the
+   * station has no such report, a 404's or an empty list's. So plan answers
+   * anew. Problems: report-answer, too-large, bad-call.
+   */
+  report: { arg: ReportArg; answer: ReportRead };
 
   // SimBrief, the airports and the aircraft's page.
   /**
@@ -577,6 +584,8 @@ export interface Problem {
    *   detail.
    * - "wind-gone": the forecast isn't here any more, or not for all of the
    *   flight: count it in still air, or ask windsRequest again.
+   * - "report-answer": metars.eu's answer isn't a METAR or TAF as asked for,
+   *   see detail.
    * - "bad-call": the page asked wrongly, see detail: a mistake of ours.
    * - "internal": a mistake of ours, see detail.
    */
@@ -600,6 +609,7 @@ export interface Problem {
     | "wind-refused"
     | "wind-answer"
     | "wind-gone"
+    | "report-answer"
     | "bad-call"
     | "internal";
   /** The file it is about, by its name, "" for none. */
@@ -1267,6 +1277,12 @@ export interface Plan {
    * without a known aircraft: then without figures, but for the pilot's own.
    */
   fields: PlanField[];
+  /**
+   * The METARs and TAFs to ask metars.eu for now, each once: with what came,
+   * plan may name more of them, as an airfield without gets those of the next
+   * one near it. Empty in still air, and for a flight too far ahead.
+   */
+  asks: ReportAsk[];
   /** What the form for the pilot's own distances of the aircraft starts from. */
   known: Known;
   /** What the aircraft costs, null without a known one. */
@@ -1286,16 +1302,18 @@ export interface PlanField {
    */
   code: string;
   /**
-   * The temperature forecast there for that takeoff or landing, in °C, null in
-   * still air, and where the forecast has none: then a hot day is counted, see
+   * The temperature counted there for that takeoff or landing, in °C: the
+   * forecast's, or a higher one of the METAR, see tempBy. null in still air,
+   * and where the forecast has none: then a hot day is counted, see
    * Sums.assumed.
    */
   tempC: number | null;
-  /** The pressure forecast there for then, in hPa, null likewise. */
+  /** The pressure counted there for then, in hPa, the lower one likewise. */
   qnh: number | null;
   /**
-   * "Rain is forecast." or "Snow is forecast.", else "". It changes nothing:
-   * what is on the runway is the pilot's to say, see FieldPick.state.
+   * "Rain is forecast." or "Snow is forecast.", else "", also by the TAF, or
+   * "… is reported." by the METAR alone. It changes nothing: what is on the
+   * runway is the pilot's to say, see FieldPick.state.
    */
   hint: string;
   /**
@@ -1304,7 +1322,10 @@ export interface PlanField {
    */
   dry: boolean;
   sums: Sums;
-  /** Null in still air, and where the wind there isn't known. */
+  /**
+   * The model's, also where a report counts, see counted. Null in still air,
+   * and where the wind there isn't known.
+   */
   air: FieldAir | null;
   /**
    * Where the runway taken goes, sums.ends[0], 1 to 360 degrees true, null for
@@ -1322,6 +1343,106 @@ export interface PlanField {
    * sums.ends: [] in a calm, and where the gusts aren't known.
    */
   crossGustKt: (number | null)[];
+  /** When the flight is there, null in still air, or where nobody knows. */
+  at: number | null;
+  /**
+   * What to show of the METAR and the TAF of the airfield, or of a station near
+   * it, each null for none.
+   */
+  metar: FieldReport | null;
+  taf: FieldReport | null;
+  /**
+   * The wind that counts, for each of sums.ends: of the model's, the TAF's and
+   * the METAR's the one with the least from ahead there. Empty where the
+   * model's isn't known.
+   */
+  counted: CountedWind[];
+  /** What to say of the runway taken where a report's wind counts there. */
+  worse: WorseWind | null;
+  /**
+   * What to say where a wind of the TAF for a time only needs more, e.g. "For
+   * a time it may need 740 m, by the TAF", else null. It isn't counted.
+   */
+  forATime: WorseWind | null;
+  /** "METAR" where tempC is its own, else "". */
+  tempBy: string;
+}
+
+export type ReportKind = "metar" | "taf";
+
+/** A METAR or a TAF to ask for. */
+export interface ReportAsk {
+  kind: ReportKind;
+  /** The ICAO code. */
+  station: string;
+  /** Where to GET it. */
+  url: string;
+}
+
+/** What came of a ReportAsk. */
+export interface ReportArg {
+  kind: ReportKind;
+  station: string;
+  /** The answer's HTTP status. */
+  status: number;
+  /** When it came. */
+  got: number;
+}
+
+export interface ReportRead {
+  /**
+   * What of the answer to keep for reading it again, as bytes, with the same
+   * argument: "" where the station has none, which a status 404 tells again.
+   */
+  kept: string;
+}
+
+/** A METAR or a TAF in words, its text from outside: never to be markup. */
+export interface FieldReport {
+  /** Its station's ICAO code and name, "" for a name not known. */
+  station: string;
+  name: string;
+  /** How far away that is, in NM, null for the airfield itself. */
+  nm: number | null;
+  /** Whether it is near enough for its weather to count at the airfield. */
+  counts: boolean;
+  /** What it is, "METAR 13:20Z" or "TAF". */
+  head: string;
+  /**
+   * What it says in plain words, of a TAF at PlanField.at: words that Go
+   * doesn't know are as sent, in quotes.
+   */
+  said: string;
+  /** Its text as sent, of a TAF part by part. */
+  sent: SentPart[];
+}
+
+export interface SentPart {
+  text: string;
+  /** Whether it is a part of a TAF that applies at PlanField.at. */
+  now: boolean;
+}
+
+/** The wind that counts on a runway. */
+export interface CountedWind {
+  /** Where it is from, true, null for from any side. */
+  from: number | null;
+  kt: number;
+  /** null for not known, and kt where a report has none. */
+  gustKt: number | null;
+  /** Whose it is, e.g. "ICON-D2", "TAF EDDK" or "METAR EDDK". */
+  by: string;
+}
+
+/** What is said of a wind that is worse than another one. */
+export interface WorseWind {
+  /** E.g. "Worse than ICON-D2's 270° 12 kt". */
+  words: string;
+  /**
+   * Whether it is to be seen: a wind that counts is worse by much, or one for
+   * a time makes the runway tight, too short or without a figure.
+   */
+  clear: boolean;
 }
 
 /** The forecast at an airfield, for a takeoff or a landing. */

@@ -10,7 +10,9 @@ import { env } from "node:process";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { TODAY, dateFrom } from "./date.js";
+import { answered } from "./pilot.js";
 import { serve } from "./serve.js";
+import { asksForReport } from "./weather.js";
 
 // Of tools/js, by NODE_PATH, which import doesn't look at.
 const { chromium, webkit } = createRequire(import.meta.url)("playwright");
@@ -69,7 +71,8 @@ after(async () => {
  *
  * No request leaves the PC, so that no test asks SimBrief: one to another
  * host is answered by options.answer, given Playwright's request, with
- * what its route.fulfill takes, else refused, and counts as wrong.
+ * what its route.fulfill takes, else refused, and counts as wrong: but there
+ * is no METAR nor TAF then.
  * options.wrong is a RegExp of what may go wrong in this test, options.only
  * the name of the one browser for what takes too long in both.
  */
@@ -90,7 +93,10 @@ export function browserTest(name, options, fn) {
       await context.route(
         (to) => !to.href.startsWith(url),
         async (route) => {
-          const given = await answer(route.request());
+          // No test is about METARs and TAFs but those that answer them.
+          const given =
+            (await answer(route.request())) ??
+            (asksForReport(route.request()) ? answered("[]", 200) : null);
           if (given) {
             await route.fulfill(given);
             return;

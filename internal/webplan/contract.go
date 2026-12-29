@@ -267,6 +267,8 @@ const (
 	ProblemWindRefused ProblemCode = "wind-refused"
 	ProblemWindAnswer  ProblemCode = "wind-answer"
 	ProblemWindGone    ProblemCode = "wind-gone"
+	// ProblemReport is one with a METAR or a TAF.
+	ProblemReport ProblemCode = "report-answer"
 )
 
 // The mistakes of ours.
@@ -696,6 +698,7 @@ type Plan struct {
 	Weight  *Weight         `json:"weight"`
 	Balance *Balance        `json:"balance"`
 	Fields  []PlanField     `json:"fields"`
+	Asks    []ReportAsk     `json:"asks"`
 	Known   distances.Known `json:"known"`
 	Rate    *Rate           `json:"rate"`
 	Notes   []Note          `json:"notes"`
@@ -726,6 +729,76 @@ type PlanField struct {
 	Best     string         `json:"best"`
 	// CrossGustKt is one for each of Sums.Ends.
 	CrossGustKt []*int `json:"crossGustKt"`
+	// At is when the flight is there, in ms.
+	At    *int64       `json:"at"`
+	METAR *FieldReport `json:"metar"`
+	TAF   *FieldReport `json:"taf"`
+	// Counted is one for each of Sums.Ends, too.
+	Counted  []CountedWind `json:"counted"`
+	Worse    *WorseWind    `json:"worse"`
+	ForATime *WorseWind    `json:"forATime"`
+	TempBy   string        `json:"tempBy"`
+}
+
+// ReportKind is a METAR or a TAF.
+type ReportKind string
+
+// The reports.
+const (
+	KindMETAR ReportKind = "metar"
+	KindTAF   ReportKind = "taf"
+)
+
+// ReportAsk is a report to ask metars.eu for.
+type ReportAsk struct {
+	Kind    ReportKind `json:"kind"`
+	Station string     `json:"station"`
+	URL     string     `json:"url"`
+}
+
+// ReportArg is report's argument.
+type ReportArg struct {
+	Kind    ReportKind `json:"kind"`
+	Station string     `json:"station"`
+	Status  int        `json:"status"`
+	Got     int64      `json:"got"`
+}
+
+// ReportRead is a report read.
+type ReportRead struct {
+	Kept string `json:"kept"`
+}
+
+// FieldReport is a METAR or a TAF of an airfield, or of a station near it.
+type FieldReport struct {
+	Station string     `json:"station"`
+	Name    string     `json:"name"`
+	NM      *int       `json:"nm"`
+	Counts  bool       `json:"counts"`
+	Head    string     `json:"head"`
+	Said    string     `json:"said"`
+	Sent    []SentPart `json:"sent"`
+}
+
+// SentPart is a part of a report as sent.
+type SentPart struct {
+	Text string `json:"text"`
+	Now  bool   `json:"now"`
+}
+
+// CountedWind is the wind that counts on a runway: GustKt is nil for not known,
+// and Kt where a report has none.
+type CountedWind struct {
+	From   *int   `json:"from"`
+	Kt     int    `json:"kt"`
+	GustKt *int   `json:"gustKt"`
+	By     string `json:"by"`
+}
+
+// WorseWind is what is said of a wind that is worse than another one.
+type WorseWind struct {
+	Words string `json:"words"`
+	Clear bool   `json:"clear"`
 }
 
 // FieldAir is the forecast at an airfield.

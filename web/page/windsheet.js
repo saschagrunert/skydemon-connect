@@ -32,8 +32,9 @@ import { isAlways, isUnkept, setAlways } from "./always.js";
 import { addFor, isComing } from "./byitself.js";
 import { h, s } from "./dom.js";
 import { settleTaps } from "./frame.js";
-import { button, classes, dot, link } from "./parts.js";
+import { away, button, classes, dot, link } from "./parts.js";
 import { flightOf, planOf } from "./picks.js";
+import { askedWords, hasReports } from "./reportwords.js";
 import { zuluOfDay } from "./text.js";
 import { outOfOrder } from "./trip.js";
 import {
@@ -457,9 +458,7 @@ function departurePanel(app, flight) {
     notes.map((text) =>
       h("p", { class: "note" }, dot("open"), h("span", null, text)),
     ),
-    winds &&
-      !isWanted &&
-      sourceWords(winds, planOf(app, flight, null).fields, now),
+    winds && !isWanted && sourceWords(winds, planOf(app, flight, null), now),
     h(
       "div",
       { class: "two" },
@@ -498,7 +497,7 @@ const alwaysPart = (app) =>
       h(
         "small",
         null,
-        "Every flight you open gets it by itself, and a newer one when you come back after 6\u00a0hours. Off, it comes only when you tap.",
+        "Every flight you open gets it by itself, with METAR and TAF, and a newer one when you come back after 6\u00a0hours. Off, it comes only when you tap.",
         isUnkept() &&
           " This browser keeps that only until you close or reload the page.",
       ),
@@ -682,10 +681,10 @@ const select = (name, label, { options, shown, isBusy, pick }) =>
  * Whose forecast it is, how old, and what was sent for it.
  *
  * @param {Winds} winds
- * @param {Plan["fields"]} fields
+ * @param {Pick<Plan, "fields" | "asks">} plan
  * @param {number} now
  */
-const sourceWords = ({ got, places }, fields, now) => [
+const sourceWords = ({ got, places }, { fields, asks }, now) => [
   h(
     "dl",
     { class: "models" },
@@ -709,13 +708,6 @@ const sourceWords = ({ got, places }, fields, now) => [
     away("https://creativecommons.org/licenses/by/4.0/", "CC\u00a0BY\u00a04.0"),
     ", counted for your route.",
   ),
+  (asks.length > 0 || hasReports(fields)) &&
+    h("p", { class: "of" }, askedWords()),
 ];
-
-/**
- * A link to another page, which isn't told this one's address.
- *
- * @param {string} href
- * @param {string} text
- */
-export const away = (href, text) =>
-  h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);

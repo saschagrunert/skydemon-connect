@@ -307,8 +307,11 @@ SimBrief's page with the flight. For the wind near your routes, and the
 wind, temperature, pressure and rain at your airfields and alternates, it
 asks [Open-Meteo](https://open-meteo.com), which can tell which airfields
 these are, first as you tap **Add forecast**, and from then on for each
-flight you open on that device, until you turn that off, see [What stays on
-your device](docs/web.md#what-stays-on-your-device).
+flight you open on that device, until you turn that off. With it, for a
+flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of
+your airfields and alternates, and of airports near them, for their METARs
+and TAFs. Both see your IP address. See [What stays on your
+device](docs/web.md#what-stays-on-your-device).
 
 The page keeps your last five flights in that browser, as whole files, also
 with the names and weights of people in them, until you forget them there.

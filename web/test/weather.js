@@ -1,5 +1,6 @@
 /**
- * A made-up answer of Open-Meteo's, as no test asks it, nor do the pictures.
+ * Made-up answers of Open-Meteo and metars.eu, as no test asks them, nor do
+ * the pictures.
  */
 import { answered } from "./pilot.js";
 
@@ -153,4 +154,44 @@ export const windWithout = (model, isWithout, weather) => (request) => {
     }
   }
   return { ...answer, body: JSON.stringify(places) };
+};
+
+/** Whether a request is one for a METAR or a TAF. */
+export const asksForReport = (request) =>
+  request.url().startsWith("https://metars.eu/api/");
+
+/** Which one, e.g. "taf EDDK". */
+export const whichReport = (request) => {
+  const [kind, station] = request.url().split("/").slice(-2);
+  return `${kind.slice(0, -1)} ${station}`;
+};
+
+/**
+ * What metars.eu has of some stations, by what whichReport calls them, as
+ * windTest's report: of all others none, as a station without gets a 404,
+ * which tests/browsers.js would count as wrong.
+ *
+ * @param {Record<string, string>} texts as sent, e.g. "EDXA 201320Z …"
+ */
+export const reportsOf = (texts) => (request) => {
+  const which = whichReport(request);
+  const [, station] = which.split(" ");
+  const rawText = texts[which];
+  return answered(
+    JSON.stringify(rawText === undefined ? [] : [{ station, rawText }]),
+    200,
+  );
+};
+
+/**
+ * Those of the example's flight on the day of the tests, 20 June at 13:42Z:
+ * EDKB has none, nor has EDFE, so they are of the airports beside them.
+ */
+export const REPORTS = {
+  "metar EDDK": "EDDK 201320Z AUTO 29006KT 9999 FEW042 15/08 Q1018 NOSIG",
+  "taf EDDK":
+    "TAF EDDK 201100Z 2012/2118 28007KT 9999 SCT040 BECMG 2018/2020 25008KT",
+  "metar EDDF": "EDDF 201320Z 26008KT 9999 FEW040 SCT060 17/09 Q1017 NOSIG",
+  "taf EDDF":
+    "TAF EDDF 201100Z 2012/2118 27010KT 9999 SCT045 BECMG 2018/2020 25008KT",
 };

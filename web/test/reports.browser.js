@@ -1,0 +1,683 @@
+/**
+ * The METAR and the TAF at each airfield, with this test in metars.eu's place:
+ * what is shown of them, when and of whom it is asked for, what they change,
+ * and that nothing else does, and nothing moves. How they are read and counted
+ * internal/webplan tests.
+ */
+import assert from "node:assert/strict";
+import { dateIs } from "./date.js";
+import { faults } from "./measures.js";
+import {
+  PC,
+  PHONE,
+  answered,
+  changed,
+  open,
+  settled,
+  showReports,
+  tap,
+  tappable,
+  textOf,
+} from "./pilot.js";
+import {
+  BACK,
+  DAY,
+  FAILED,
+  HOUR,
+  NOW,
+  THERE,
+  addWind,
+  close,
+  leaveAt,
+  openSheet,
+  sheet,
+  until,
+  windTest,
+} from "./skies.js";
+import {
+  REPORTS,
+  always,
+  asksForReport,
+  asksForWind,
+  reportsOf,
+  windOf,
+} from "./weather.js";
+
+/** A TAF with another wind than the one from ahead, and with a storm. */
+const STORM = {
+  ...REPORTS,
+  "taf EDDF":
+    "TAF AMD EDDF 201245Z 2013/2118 19014G25KT 9999 SCT045 TEMPO 2014/2018 25025G40KT 3000 TSRA BKN025CB BECMG 2018/2020 25008KT",
+};
+
+/** What is asked for the example's flight, where the airports' own have some. */
+const ASKED = [
+  "metar EDDF",
+  "metar EDDK",
+  "metar EDFE",
+  "metar EDKB",
+  "taf EDDF",
+  "taf EDDK",
+  "taf EDFE",
+];
+
+const lane = (page, i) => page.locator(".lane").nth(i);
+const reports = (page, i) => lane(page, i).locator(".reports");
+const summary = (page, i) => reports(page, i).locator("summary");
+const line = (page) => page.locator(".reporting");
+const says = (page, i) => textOf(lane(page, i));
+
+/** Counts the forecast, and has what comes with it shown. */
+async function addAll(page, texts, sky) {
+  sky.report = reportsOf(texts);
+  await addWind(page);
+  await showReports(page);
+}
+
+/** Once nothing is asked for any more. */
+const quiet = async (page) => {
+  await page.waitForTimeout(300);
+  await line(page)
+    .getByText("Getting METAR and TAF")
+    .waitFor({ state: "detached" });
+};
+
+windTest(
+  "each airfield has its METAR and TAF in words, or those of the next station",
+  PC,
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(290, 5));
+    await addAll(page, REPORTS, sky);
+    assert.match(
+      await says(page, 0),
+      / 290° 5 kt ICON-D2 5 kt headwind asphalt, level, 15 °C Cologne Bonn \(EDDK\), 6 NM away METAR 13:20Z: 290° 6 kt, 10 km or more, few clouds 4,200 ft, 15 °C, 1018 hPa TAF: 280° 7 kt, 10 km or more, scattered clouds 4,000 ft As sent$/,
+    );
+    assert.match(
+      await says(page, 1),
+      / Frankfurt Main \(EDDF\), 4 NM away METAR 13:20Z: .* TAF: 270° 10 kt, 10 km or more, scattered clouds 4,500 ft As sent$/,
+    );
+    // The fewest that do: EDKB isn't likely to have any, so it is asked for
+    // its METAR alone.
+    assert.deepEqual([...sky.reports].sort(), ASKED);
+    assert.match(
+      await textOf(page.locator(".runways > .fine").last()),
+      / METAR and TAF of NOAA, by metars\.eu, clouds above ground\. A guide: /,
+    );
+
+    // With the airfield's own nothing says whose they are, as they do.
+    sky.report = reportsOf({
+      "metar EDFE": "EDFE 201320Z 29006KT CAVOK 15/08 Q1018",
+      "taf EDFE": "TAF EDFE 201100Z 2012/2118 28007KT CAVOK",
+    });
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await open(page, THERE);
+    await addWind(page);
+    await showReports(page);
+    assert.match(
+      await says(page, 1),
+      /°C METAR 13:20Z: 290° 6 kt, CAVOK, 15 °C, 1018 hPa TAF: 280° 7 kt, CAVOK As sent$/,
+    );
+    assert.equal(await reports(page, 0).count(), 0);
+  },
+);
+
+windTest(
+  "a tap, or a key, opens the texts as sent, with what applies marked",
+  PC,
+  async ({ page, sky }) => {
+    await addAll(page, STORM, sky);
+    const sent = reports(page, 1).locator(".sent");
+    const key = page.locator(".now-key");
+    assert.equal(await sent.isVisible(), false);
+    assert.equal(await key.isVisible(), false);
+    const tops = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".lane, .reports summary > span")]
+          .map((one) => Math.round(one.getBoundingClientRect().top))
+          .join(),
+      );
+    await summary(page, 1).scrollIntoViewIfNeeded();
+    const before = await tops();
+    await summary(page, 1).click();
+    await sent.waitFor();
+    // Only what is below it.
+    assert.equal(await tops(), before);
+    assert.ok(await key.isVisible());
+    assert.deepEqual(await sent.locator("p").count(), 2);
+    assert.deepEqual(await sent.locator(".now").allTextContents(), [
+      "At 14:36Z: TAF AMD EDDF 201245Z 2013/2118 19014G25KT 9999 SCT045",
+      "At 14:36Z: TEMPO 2014/2018 25025G40KT 3000 TSRA BKN025CB",
+    ]);
+    assert.match(
+      await textOf(sent),
+      /^METAR EDDF 201320Z 26008KT .*NOSIG .* BECMG 2018\/2020 25008KT$|^EDDF 201320Z 26008KT .*NOSIG .* BECMG 2018\/2020 25008KT$/,
+    );
+    // Not by its colour alone.
+    const widths = await sent
+      .locator("p:last-child > span")
+      .evaluateAll((all) =>
+        all.map((one) => getComputedStyle(one).borderLeftWidth),
+      );
+    assert.deepEqual(widths, ["3px", "3px", "0px"]);
+
+    // It stays open as the page is drawn anew, and the focus on it.
+    await summary(page, 1).focus();
+    await tap(page, "runway-to");
+    await sheet(page).locator(".strip-of").first().click();
+    await sheet(page).locator("[data-do=close]").click();
+    assert.ok(await sent.isVisible());
+    await summary(page, 1).focus();
+    await page.keyboard.press("Enter");
+    await sent.waitFor({ state: "hidden" });
+    assert.equal(await key.isVisible(), false);
+    await page.keyboard.press("Enter");
+    await sent.waitFor();
+    assert.equal(await reports(page, 0).locator(".sent").isVisible(), false);
+  },
+);
+
+windTest(
+  "a worse wind of the TAF counts, by its name, and in each figure",
+  { ...PC, forcedColors: "none" },
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(270, 12));
+    sky.report = reportsOf({});
+    await addWind(page);
+    await quiet(page);
+    const leftAt = async (i) => /([\d,]+) m left/.exec(await says(page, i))[1];
+    const note = () => textOf(page.locator(".strip-line"));
+    const [model, legs, facts] = [
+      await leftAt(1),
+      await textOf(page.locator(".legs")),
+      await textOf(page.locator(".facts")),
+    ];
+    assert.match(await note(), new RegExp(`left at EDKB, ${model} m at EDFE`));
+
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await open(page, THERE);
+    await addAll(page, STORM, sky);
+    assert.match(
+      await says(page, 1),
+      / 190° 14 kt, gusts 25 TAF EDDF 4 kt headwind, 13 from the left, 24 in gusts Worse than ICON-D2's 270° 12 kt asphalt, .* TAF: wind as above, .* At times 250° 25 kt, gusts 40, 3 km, thunderstorm with rain, broken CB 2,500 ft/,
+    );
+    assert.equal(await lane(page, 1).locator(".says .dot.amber").count(), 1);
+    const gust = lane(page, 1).locator(".compass .gust");
+    assert.match(await gust.getAttribute("transform"), /^rotate\(190 /);
+    const left = await leftAt(1);
+    assert.ok(Number(left) < Number(model), `${left}, by the model ${model}`);
+    assert.match(await note(), new RegExp(`left at EDKB, ${left} m at EDFE`));
+    // The rest stays the model's.
+    assert.equal(await textOf(page.locator(".legs")), legs);
+    assert.equal(
+      await textOf(page.locator(".facts")),
+      `${facts}, rain at EDFE`,
+    );
+    assert.match(
+      await textOf(page.locator(".limits")),
+      /ICON-D2 at the airfields\./,
+    );
+
+    // The sheet has the same, and names the wind of a runway that has another.
+    await tap(page, "runway-to");
+    const pane = sheet(page);
+    assert.match(
+      await textOf(pane),
+      new RegExp(` 190° 14 kt, gusts 25 TAF EDDF .* ${left} m left `),
+    );
+    const rows = pane.locator(".strip-of");
+    assert.match(
+      await textOf(rows.filter({ hasText: "08" }).first()),
+      /12 kt tailwind.*, ICON-D2/,
+    );
+    assert.doesNotMatch(
+      await textOf(rows.filter({ hasText: "26L" })),
+      /ICON-D2|TAF/,
+    );
+    assert.match(
+      await textOf(pane),
+      /Each runway counts the worst of ICON-D2, the TAF and a METAR of about that time\./,
+    );
+  },
+);
+
+windTest(
+  "a wind from any side is no headwind, and has no arrow",
+  PC,
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(290, 10));
+    await addAll(
+      page,
+      {
+        "metar EDDK": "EDDK 201320Z VRB03KT CAVOK 15/08 Q1018",
+        "taf EDDK": "TAF EDDK 201100Z 2012/2118 29010KT CAVOK",
+      },
+      sky,
+    );
+    assert.match(
+      await says(page, 0),
+      / N 3 kt from any side METAR EDDK Worse than ICON-D2's 290° 10 kt asphalt.* METAR 13:20Z: wind as above, CAVOK/,
+    );
+    assert.equal(await lane(page, 0).locator(".compass .gust").count(), 0);
+  },
+);
+
+windTest(
+  "only a flight in the next hours has them, and none in still air",
+  { ...PC, now: NOW - 2 * DAY },
+  async ({ page, sky }) => {
+    sky.report = reportsOf(REPORTS);
+    await page.waitForTimeout(500);
+    await addWind(page);
+    await page.waitForTimeout(500);
+    assert.deepEqual(sky.reports, []);
+    assert.equal(await line(page).count(), 0);
+    await openSheet(page);
+    assert.doesNotMatch(await textOf(sheet(page)), /metars/);
+
+    // Some hours before there are only the TAFs that reach it.
+    await dateIs(page.context(), NOW - 5 * HOUR);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await open(page, THERE);
+    await page.waitForTimeout(500);
+    assert.deepEqual(sky.reports, []);
+    sky.report = reportsOf({
+      "taf EDDK": "TAF EDDK 200800Z 2009/2115 28007KT CAVOK",
+      // It ends before.
+      "taf EDDF": "TAF EDDF 200800Z 2009/2012 28007KT CAVOK",
+    });
+    await addWind(page);
+    await showReports(page);
+    assert.match(await says(page, 0), / away TAF: 280° 7 kt, CAVOK As sent$/);
+    assert.equal(await reports(page, 1).count(), 0);
+    assert.deepEqual(
+      sky.reports.filter((one) => one.startsWith("metar")),
+      [],
+    );
+    await openSheet(page);
+    assert.match(
+      await textOf(sheet(page)),
+      /METAR and TAF are from metars\.eu, which has them from NOAA\. It gets the codes of your airfields and alternates, and of airports near them\./,
+    );
+  },
+);
+
+windTest(
+  "another takeoff takes another part of the same TAF",
+  PC,
+  async ({ page, sky }) => {
+    await addAll(page, STORM, sky);
+    const asked = sky.reports.length;
+    await openSheet(page);
+    await leaveAt(page, NOW + 5.3 * HOUR);
+    await tappable(page);
+    await tap(page, "wind-get");
+    await sheet(page).getByText("got just now", { exact: false }).waitFor();
+    await close(page);
+    assert.match(
+      await says(page, 1),
+      /TAF: wind as above, .* By 20:00Z 250° 8 kt As sent$/,
+    );
+    // The METAR is of another time by then.
+    assert.doesNotMatch(await says(page, 1), /METAR 13/);
+    assert.equal(sky.reports.length, asked);
+  },
+);
+
+windTest(
+  "nothing is asked twice within ten minutes, also after a reload",
+  {
+    ...PC,
+    always: true,
+    begin: (sky) => {
+      sky.report = reportsOf(REPORTS);
+    },
+  },
+  async ({ page, sky }) => {
+    await until(page, "counted");
+    await showReports(page);
+    assert.deepEqual([...sky.reports].sort(), ASKED);
+    const told = await says(page, 0);
+    for (const now of [NOW, NOW + 9 * 60_000]) {
+      await dateIs(page.context(), now);
+      await page.reload();
+      await reports(page, 0).waitFor();
+      await quiet(page);
+      assert.equal(await says(page, 0), told);
+      assert.equal(await line(page).count(), 0);
+    }
+    assert.equal(sky.reports.length, ASKED.length);
+
+    // The way back has the same stations.
+    await open(page, BACK);
+    await page.locator(".leg").nth(1).click();
+    await until(page, "counted");
+    await quiet(page);
+    assert.equal(sky.reports.length, ASKED.length);
+
+    // Then only the METARs, not the TAFs, nor of the airfields without any.
+    await dateIs(page.context(), NOW + 11 * 60_000);
+    await page.reload();
+    await reports(page, 0).waitFor();
+    await quiet(page);
+    assert.deepEqual(sky.reports.slice(ASKED.length).sort(), [
+      "metar EDDF",
+      "metar EDDK",
+    ]);
+  },
+);
+
+windTest(
+  "with all of them there nothing is said of asking a station without again",
+  {
+    ...PC,
+    now: NOW - HOUR,
+    always: true,
+    begin: (sky) => {
+      sky.report = reportsOf(REPORTS);
+    },
+  },
+  async ({ page, sky }) => {
+    await until(page, "counted");
+    await showReports(page);
+    const asked = sky.reports.length;
+    /** What the line said, as soon as it said it. */
+    await page.addInitScript(() => {
+      globalThis.lines = [];
+      new MutationObserver(() => {
+        const line = document.querySelector(".reporting");
+        if (line) {
+          globalThis.lines.push(line.textContent);
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await dateIs(page.context(), NOW + 60_000);
+    await page.reload();
+    await reports(page, 1).waitFor();
+    await quiet(page);
+    assert.ok(sky.reports.slice(asked).includes("metar EDKB"));
+    assert.deepEqual(await page.evaluate(() => globalThis.lines), []);
+  },
+);
+
+windTest(
+  "what comes only with a tap asks for no newer ones later",
+  PC,
+  async ({ page, sky }) => {
+    await addAll(page, REPORTS, sky);
+    await dateIs(page.context(), NOW + 11 * 60_000);
+    await page.reload();
+    await reports(page, 0).waitFor();
+    await quiet(page);
+    assert.equal(sky.reports.length, ASKED.length);
+  },
+);
+
+windTest(
+  "without an answer the page is as without them, and asks no more",
+  { ...PC, always: true, wrong: FAILED },
+  async ({ page, sky }) => {
+    const text = (rawText) => JSON.stringify([{ station: "EDDK", rawText }]);
+    await until(page, "counted");
+    await quiet(page);
+    const bare = [await says(page, 0), await says(page, 1)];
+    // None anywhere: up to the last of the stations beside each.
+    assert.deepEqual([...sky.reports].sort(), ASKED);
+    for (const [what, answer] of [
+      ["a server that fails", answered("", 503)],
+      ["too many requests", answered("[]", 429)],
+      ["a page of HTML", answered("<!doctype html><b>Sign in</b>", 200)],
+      ["half an answer", answered('[{"station":"EDKB",', 200)],
+      ["an object", answered("{}", 200)],
+      ["one far too large", answered(`[${"0,".repeat(2 ** 20)}0]`, 200)],
+      ["another station's", answered(text("EDDK 201320Z 29006KT"), 200)],
+    ]) {
+      sky.report = () => answer;
+      sky.reports = [];
+      await page.evaluate(() => {
+        sessionStorage.removeItem("skydemonconnect.planner.reports");
+      });
+      await page.reload();
+      await until(page, "counted");
+      await quiet(page);
+      assert.deepEqual([await says(page, 0), await says(page, 1)], bare, what);
+      assert.ok(sky.reports.length > 0, what);
+      assert.ok(sky.reports.length <= 3, `${what}: ${sky.reports}`);
+      const asked = sky.reports.length;
+      await tap(page, "runway-from");
+      await close(page);
+      await page.locator(".fd-option").first().click();
+      await page.waitForTimeout(300);
+      assert.equal(sky.reports.length, asked, what);
+      assert.equal(await page.locator(".told").count(), 0, what);
+    }
+  },
+);
+
+windTest(
+  "an answer from elsewhere isn't fetched",
+  // Playwright can't redirect in WebKit.
+  { ...PC, wrong: FAILED, only: "chromium" },
+  async ({ page, sky }) => {
+    const others = [];
+    page.on("request", (request) => {
+      if (!asksForReport(request) && !asksForWind(request)) {
+        others.push(request.url());
+      }
+    });
+    sky.report = () => ({
+      ...answered("", 302),
+      headers: {
+        "access-control-allow-origin": "*",
+        location: "https://www.simbrief.com/api/xml.fetcher.php",
+      },
+    });
+    await addWind(page);
+    await quiet(page);
+    assert.ok(sky.reports.length > 0);
+    assert.deepEqual(others, []);
+    assert.equal(await reports(page, 0).count(), 0);
+  },
+);
+
+windTest(
+  "a slow answer holds nothing up, and has an end",
+  { ...PHONE, wrong: FAILED },
+  async ({ page, sky }) => {
+    sky.report = () => new Promise(() => {});
+    await addWind(page);
+    await page.locator(".runways").scrollIntoViewIfNeeded();
+    assert.equal(await textOf(line(page)), "Getting METAR and TAF");
+    assert.match(await says(page, 0), /ICON-D2/);
+    await line(page)
+      .getByText("No METAR or TAF came")
+      .waitFor({ timeout: 8000 });
+    assert.equal(await reports(page, 0).count(), 0);
+  },
+);
+
+windTest(
+  "a station without any, by a 404, gives way to the next one",
+  { ...PC, wrong: FAILED },
+  async ({ page, sky }) => {
+    const some = reportsOf(REPORTS);
+    sky.report = (request) => {
+      const answer = some(request);
+      return answer.body === "[]"
+        ? answered('{"error":"Not found"}', 404)
+        : answer;
+    };
+    await addWind(page);
+    await showReports(page);
+    assert.match(await says(page, 0), /Cologne Bonn \(EDDK\)/);
+    assert.deepEqual([...sky.reports].sort(), ASKED);
+  },
+);
+
+/** Where all that is in sight is, by what it says. */
+const places = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("#main *")]
+      .filter((one) => !one.closest(".reporting"))
+      .map((one) => ({ one, box: one.getBoundingClientRect() }))
+      .filter(
+        ({ box }) =>
+          box.height > 0 && box.bottom > 0 && box.top < window.innerHeight,
+      )
+      .map(({ one, box }) => {
+        const words = one.children.length === 0 ? one.textContent : "";
+        return `${one.localName} ${words} ${Math.round(box.top)}`;
+      }),
+  );
+
+windTest(
+  "nothing in sight moves or changes as they come, but at a tap",
+  PHONE,
+  async ({ page, sky }) => {
+    const waits = [];
+    const some = reportsOf(STORM);
+    sky.report = (request) =>
+      new Promise((resolve) => {
+        waits.push(() => resolve(some(request)));
+      });
+    /** Answers all that is asked for. */
+    const answerAll = async () => {
+      for (let asked = 0; asked < ASKED.length; await page.waitForTimeout(50)) {
+        asked += waits.length;
+        for (const answer of waits.splice(0)) {
+          answer();
+        }
+      }
+    };
+    await addWind(page);
+    await page.evaluate(() =>
+      document.querySelector(".lane").scrollIntoView({ block: "center" }),
+    );
+    await line(page).getByText("Getting METAR and TAF").waitFor();
+    // Not settled, which waits for the answers.
+    await page.evaluate(() => document.fonts.ready.then(() => {}));
+    await page.waitForTimeout(100);
+    const before = await places(page);
+    await answerAll();
+    await page.locator('[data-do="reports"]').waitFor();
+    assert.deepEqual(await places(page), before);
+    assert.equal(await reports(page, 0).count(), 0);
+    assert.equal(await textOf(line(page)), "Show METAR and TAF");
+    await tap(page, "reports");
+    await reports(page, 1).waitFor();
+    assert.equal(await line(page).count(), 0);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.localName),
+      "summary",
+    );
+
+    // Out of sight they are there by themselves, once it is.
+    await page.evaluate(() => {
+      sessionStorage.removeItem("skydemonconnect.planner.reports");
+    });
+    await page.reload();
+    await page.locator(".lane").first().waitFor();
+    await page.evaluate(() =>
+      document.querySelector(".lane").scrollIntoView({ block: "center" }),
+    );
+    await line(page).getByText("Getting METAR and TAF").waitFor();
+    await answerAll();
+    await page.locator('[data-do="reports"]').waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await reports(page, 1).waitFor();
+    assert.equal(await line(page).count(), 0);
+  },
+);
+
+windTest(
+  "a newer one takes the old one's place only out of sight",
+  {
+    ...PHONE,
+    always: true,
+    begin: (sky) => {
+      sky.report = reportsOf(REPORTS);
+    },
+  },
+  async ({ page, sky }) => {
+    await until(page, "counted");
+    await showReports(page);
+    await dateIs(page.context(), NOW + 12 * 60_000);
+    sky.report = reportsOf({
+      ...REPORTS,
+      "metar EDDK": "EDDK 201350Z 30007KT 9999 FEW044 15/08 Q1018",
+    });
+    await page.reload();
+    await page.locator(".lane").first().waitFor();
+    await page.evaluate(() =>
+      document.querySelector(".lane").scrollIntoView({ block: "center" }),
+    );
+    await quiet(page);
+    // Whether it came before the page was scrolled or not: never a line of it.
+    assert.equal(await line(page).count(), 0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await summary(page, 0).getByText("METAR 13:50Z").waitFor();
+  },
+);
+
+windTest("its text is never markup", PC, async ({ page, sky }) => {
+  await addAll(
+    page,
+    {
+      "metar EDDK": "EDDK 201320Z 29006KT 9999 <IMG> <B>FEW</B> 15/08 Q1018",
+      "taf EDDK": "TAF EDDK 201100Z 2012/2118 28007KT <SCRIPT>",
+    },
+    sky,
+  );
+  assert.match(await says(page, 0), /“<IMG>”/);
+  assert.equal(await reports(page, 0).locator("b, img, script").count(), 0);
+  await summary(page, 0).click();
+  assert.match(await says(page, 0), /28007KT <SCRIPT>/);
+});
+
+windTest(
+  "all of it has room on a phone, also with its text twice as large",
+  PHONE,
+  async ({ page, sky }) => {
+    await addAll(page, STORM, sky);
+    await summary(page, 1).click();
+    for (const width of [390, 320, 195]) {
+      await page.setViewportSize({ width, height: 844 });
+      await reports(page, 1).waitFor();
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: true }), [], `${width} px`);
+    }
+  },
+);
+
+windTest(
+  "a flight with them goes on one sheet, decoded",
+  { ...PC, only: "chromium" },
+  async ({ page, sky }) => {
+    const side = "10mm";
+    const margin = { top: side, right: side, bottom: side, left: side };
+    const diverted = await changed(THERE, (text) =>
+      text.replace(
+        "</PrimaryRoute>",
+        '<Alternate To="N504607.54 E0070950.15" ToType="Aerodrome" /></PrimaryRoute>',
+      ),
+    );
+    for (const route of [THERE, diverted]) {
+      await page.evaluate(() => sessionStorage.clear());
+      await page.reload();
+      await open(page, route);
+      await addAll(page, STORM, sky);
+      await summary(page, 1).click();
+      await page.emulateMedia({ media: "print" });
+      assert.equal(await reports(page, 1).locator(".sent").isVisible(), false);
+      assert.ok(await summary(page, 1).isVisible());
+      await page.emulateMedia({ media: null });
+      for (const format of ["A4", "Letter"]) {
+        const pdf = await page.pdf({ format, margin });
+        const sheets = pdf.toString("latin1").match(/\/Type \/Page\b/g);
+        assert.equal(sheets.length, 1, `${format}, ${typeof route}`);
+      }
+    }
+  },
+);

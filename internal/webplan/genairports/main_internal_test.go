@@ -115,7 +115,7 @@ func TestRun(t *testing.T) {
 			testRunway("EDXH", "50", "CON", "0", "H1,,,", ",,,"))
 
 	want := `airports	2026-06-20
-A	FAXX	South	-10.500	-7.123	197
+M	FAXX	South	-10.500	-7.123	197
 H	EDXH	Roof	50.200	7.100	197
 A	EDXD	Twice	50.301	7.100	197
 A	X1	Local	50.400	7.100	197
@@ -127,8 +127,8 @@ A	EDXA	North Field	51.000	7.100	197	08 1400 asphalt 4 4  234,08R 670 grass 6  12
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 
-	if !strings.HasPrefix(told, "genairports: 6 airfields and 1 radio aids of 2026-06-20, "+
-		"11 lines left out; 3 runways, 2 left out; airports.csv SHA-256 ") {
+	if !strings.HasPrefix(told, "genairports: 6 airfields, 1 of them likely to have METARs, "+
+		"and 1 radio aids of 2026-06-20, 11 lines left out; 3 runways, 2 left out; airports.csv SHA-256 ") {
 		t.Errorf("told %s", told)
 	}
 

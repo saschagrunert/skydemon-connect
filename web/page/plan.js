@@ -53,8 +53,18 @@ import {
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
-import { classes, dot, fileInput, fileLink, forms, link, nb } from "./parts.js";
-import { OPEN_METEO, away, fitSky, windPart } from "./windsheet.js";
+import {
+  away,
+  classes,
+  dot,
+  fileInput,
+  fileLink,
+  forms,
+  link,
+  nb,
+} from "./parts.js";
+import { askReports, leaveReports, watchReports } from "./reports.js";
+import { OPEN_METEO, fitSky, windPart } from "./windsheet.js";
 import { USUAL_CREDIT, creditWords } from "./windwords.js";
 import {
   aircraftOf,
@@ -235,10 +245,12 @@ class PlanPage {
       requestAnimationFrame(() => this.#fit()),
     );
     this.#sizes.observe(this.ruler);
+    watchReports(this.app, this.runways);
     void document.fonts.ready.then(() => this.#fit());
   }
 
   gone() {
+    leaveReports(this.app);
     this.#sizes?.disconnect();
     this.#drawing?.destroy();
     this.#drawing = null;
@@ -393,6 +405,8 @@ class PlanPage {
       lacksNames(app, flight, plan) && namesPart(app, flight, plan),
     );
     fill(this.side, this.#sideParts());
+    // Before what says that they are on their way.
+    askReports(app, flight, plan);
     fill(this.runways, runwaysPart(app, flight, plan));
   }
 

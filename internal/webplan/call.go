@@ -28,6 +28,8 @@ type Planner struct {
 	mine Mine
 	// forecasts are the answers of Open-Meteo kept, the newest first.
 	forecasts []*winds
+	// reports are the METARs and TAFs kept, see reports.go.
+	reports map[reportKey]*report
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -47,6 +49,7 @@ func New(version string) *Planner {
 		known:     &knownNames{Points: nil, Own: nil},
 		mine:      Mine{Distances: nil, Runways: nil, Rates: nil, Prices: nil},
 		forecasts: nil,
+		reports:   map[reportKey]*report{},
 		flights:   nil,
 		trips:     nil,
 		calls:     calls(),
@@ -82,6 +85,7 @@ func calls() map[string]handler {
 		"windsRequest": plain((*Planner).windsRequest),
 		"winds":        reads((*Planner).winds),
 		"fieldWinds":   reads((*Planner).fieldWinds),
+		"report":       reads((*Planner).report),
 
 		"simbriefRequest": plain((*Planner).simbriefRequest),
 		"simbriefAnswer":  reads((*Planner).simbriefAnswer),

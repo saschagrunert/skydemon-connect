@@ -8,11 +8,13 @@
 // SkyDemon's files name none of a route's points, only where they are and
 // whether one is an airfield or a radio aid. Of each airfield in use it
 // keeps the code, the name, the position, the elevation and the runways, see
-// runways.go, of each radio aid the first three. An airfield without a code is left out, as there is
-// nothing to show it by, and so are balloons' and, of the heliports and the
-// water aerodromes, those without an ICAO code: there are more hospital
-// roofs than airfields. Of two in one place, the bigger one stays. Lines
-// left out are counted.
+// runways.go, of each radio aid the first three. An airfield without a code is
+// left out, as there is nothing to show it by, and so are balloons' and, of
+// the heliports and the water aerodromes, those without an ICAO code: there
+// are more hospital roofs than airfields. Of two in one place, the bigger one
+// stays. Lines left out are counted. A large or medium airport with an ICAO
+// code has a kind of its own, as it is likely to have METARs and TAFs: no list
+// here says which has.
 package main
 
 import (
@@ -119,17 +121,27 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		return "", fmt.Errorf("write: %w", err)
 	}
 
-	return fmt.Sprintf("genairports: %d airfields and %d radio aids of %s, %d lines left out; "+
+	likely := 0
+
+	for i := range kept {
+		if kept[i].kind == "M" {
+			likely++
+		}
+	}
+
+	return fmt.Sprintf("genairports: %d airfields, %d of them likely to have METARs, and "+
+		"%d radio aids of %s, %d lines left out; "+
 		"%d runways, %d left out; airports.csv SHA-256 %x, navaids.csv SHA-256 %x, "+
-		"runways.csv SHA-256 %x", len(kept)-len(aids.kept), len(aids.kept),
+		"runways.csv SHA-256 %x", len(kept)-len(aids.kept), likely, len(aids.kept),
 		day.Format(time.DateOnly), fields.skipped+aids.skipped+twins, len(runways.kept),
 		runways.skipped, fields.sum, aids.sum, runways.sum), nil
 }
 
 // place is a line of the file.
 type place struct {
-	// kind is as webplan's placeKind reads it: A for an airfield, H for a
-	// heliport or water aerodrome, V for a radio aid.
+	// kind is as webplan's placeKind reads it: A for an airfield, M for one
+	// likely to have METARs, H for a heliport or water aerodrome, V for a
+	// radio aid.
 	kind, code, name string
 	lat, lon         float64
 	// elevation is in feet, "" where not known, or not needed.
@@ -230,6 +242,9 @@ func (l *list[T]) read(lines *csv.Reader, head []string, parse func(r row) (T, b
 // codeRE matches a code to show: letters and digits.
 var codeRE = regexp.MustCompile(`^[A-Z0-9]{1,7}$`)
 
+// icaoRE matches a code that METARs may be of.
+var icaoRE = regexp.MustCompile(`^[A-Z]{4}$`)
+
 // How big a type of OurAirports' is: 0 for one without runways, and how
 // good a code is: ICAO's before one a GPS has it by, and that before its
 // country's.
@@ -258,13 +273,17 @@ func airfieldOf(r row) (place, bool) {
 	code, good := r("icao_code"), icaoCode
 
 	kind := "A"
-	if size == 0 {
+
+	switch {
+	case size == 0:
 		kind = "H"
-	} else if code == "" {
+	case code == "":
 		code, good = cmp.Or(r("gps_code"), r("local_code")), gpsCode
 		if r("gps_code") == "" {
 			good = localCode
 		}
+	case size > sizes()["small_airport"] && icaoRE.MatchString(code):
+		kind = "M"
 	}
 
 	p, ok := placeOf(r, kind, code, shortName(r("name")))

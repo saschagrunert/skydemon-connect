@@ -288,8 +288,8 @@ func TestPage(t *testing.T) {
 }
 
 // The policy lets nothing in but the page's own files and the answers of
-// SimBrief and Open-Meteo: a source more is to be thought about, and told
-// in SECURITY.md.
+// SimBrief, Open-Meteo and metars.eu: a source more is to be thought about,
+// and told in SECURITY.md.
 func TestPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -303,7 +303,8 @@ func TestPolicy(t *testing.T) {
 
 	want := []string{
 		"base-uri 'none'",
-		"connect-src 'self' https://www.simbrief.com https://api.open-meteo.com",
+		"connect-src 'self' https://www.simbrief.com https://api.open-meteo.com " +
+			"https://metars.eu",
 		"default-src 'none'",
 		"font-src 'self'",
 		"form-action 'none'",

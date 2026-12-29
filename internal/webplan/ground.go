@@ -218,17 +218,19 @@ func (a *airfieldAir) hint(tempC *float64) string {
 // groundAirs is the air at the airfields of a flight, each when it is there.
 type groundAirs struct{ From, To, Alternate *airfieldAir }
 
-// groundAir is that of s: none in still air, and none for a landing where
-// nobody knows when that is.
-func (s *sums) groundAir() groundAirs {
-	var out groundAirs
+// fieldTimes are when a flight is at its airfields, each nil where nobody
+// knows, and all in still air, as a flight has no time then.
+type fieldTimes struct{ From, To, Alternate *time.Time }
 
-	air, way := s.Pick.Air, s.Pick.Route
+func (s *sums) fieldTimes() fieldTimes {
+	var out fieldTimes
+
+	air := s.Pick.Air
 	if air == nil {
 		return out
 	}
 
-	out.From = air.Winds.groundAt(way.start(), air.Off)
+	out.From = &air.Off
 
 	// In a wind that is too strong it is about as long as in still air.
 	flown := s.Flown
@@ -241,12 +243,33 @@ func (s *sums) groundAir() groundAirs {
 	}
 
 	lands := air.later(flown.end().Min)
-	out.To = air.Winds.groundAt(way.end(), lands.Off)
+	out.To = &lands.Off
 
-	if onward := way.diversion(); onward != nil {
+	if s.Pick.Route.diversion() != nil {
 		if took := s.onwardMin(); took > 0 {
-			out.Alternate = air.Winds.groundAt(onward.end(), lands.later(took).Off)
+			out.Alternate = &lands.later(took).Off
 		}
+	}
+
+	return out
+}
+
+// groundAir is that of s: none in still air, and none for a landing where
+// nobody knows when that is.
+func (s *sums) groundAir() groundAirs {
+	var out groundAirs
+
+	air, way, times := s.Pick.Air, s.Pick.Route, s.fieldTimes()
+	if times.From != nil {
+		out.From = air.Winds.groundAt(way.start(), *times.From)
+	}
+
+	if times.To != nil {
+		out.To = air.Winds.groundAt(way.end(), *times.To)
+	}
+
+	if times.Alternate != nil {
+		out.Alternate = air.Winds.groundAt(way.diversion().end(), *times.Alternate)
 	}
 
 	return out

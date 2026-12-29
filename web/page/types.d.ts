@@ -12,6 +12,7 @@ import type {
   PlanField,
   Problem,
   Question,
+  ReportAsk,
   Winds,
 } from "../planner.d.ts";
 import type { Child } from "./dom.js";
@@ -333,6 +334,12 @@ export interface App {
   ): Promise<Winds>;
   /** A forecast by Winds.id, null for one that isn't here any more. */
   winds(id: string): Winds | null;
+  /**
+   * Reads what metars.eu answered to one of Plan.asks at a time, and keeps it
+   * for a reload, see Session.report. It throws a CallError where that is no
+   * METAR or TAF, and draws nothing.
+   */
+  readReport(ask: ReportAsk, answer: Answer, got: number): void;
   /**
    * The pilot's own distances, runways, rates and prices, or those tried in
    * the example.

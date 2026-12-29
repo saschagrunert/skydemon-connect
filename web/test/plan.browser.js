@@ -1379,7 +1379,7 @@ browserTest(
     assert.match(await words(), /Your files are in Documents, SkyDemon\./);
     assert.match(
       await words(),
-      /Only when you click, SimBrief gets .* its aircraft, load and time\. For the forecast, Open-Meteo gets your airfields and alternates, places near the route, the altitudes and the time: first when you click, from then on for each flight you open, until you turn that off\./,
+      /Only when you click, SimBrief gets .* its aircraft, load and time\. For the forecast, Open-Meteo gets your airfields and alternates, places near the route, the altitudes and the time: first when you click, from then on for each flight you open, until you turn that off\. With it, for a flight within 30 hours, metars\.eu gets the codes of your airfields and alternates, and of airports near them\./,
     );
     assert.doesNotMatch(await words(), /Share/);
     assert.equal(

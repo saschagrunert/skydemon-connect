@@ -26,9 +26,26 @@ const (
 	halfTurn = 180
 )
 
-// along is the wind on e, from ahead and from the right, in knots: not ok is
-// one, or a course, that isn't known.
-func (e *End) along(wind *Wind) (float64, float64, bool) { return wind.along(e.Course) }
+// along is the wind on e, its own or else its field's, from ahead and from the
+// right, in knots: not ok is one, or a course, that isn't known.
+func (e *End) along(field *Wind) (float64, float64, bool) { return e.in(field).along(e.Course) }
+
+// in is the wind that counts on e, of its field's and its own.
+func (e *End) in(field *Wind) *Wind {
+	if e.Wind != nil {
+		return e.Wind
+	}
+
+	return field
+}
+
+// Ahead is w on a runway of a true course, from ahead, below 0 from behind,
+// in knots: not ok is a wind, or a course, that isn't known.
+func (w *Wind) Ahead(course *float64) (float64, bool) {
+	head, _, ok := w.along(course)
+
+	return head, ok
+}
 
 // along is w on a runway of a true course: see End.along.
 func (w *Wind) along(course *float64) (float64, float64, bool) {
@@ -184,10 +201,6 @@ func Favoured(field *Field) string {
 
 // favoured is the one of ends that the wind favours, below 0 for none.
 func favoured(field *Field, ends []End) int {
-	if field.Wind == nil || field.Wind.Kt < favoursKt {
-		return -1
-	}
-
 	type ahead struct {
 		at     int
 		head   float64
@@ -197,11 +210,14 @@ func favoured(field *Field, ends []End) int {
 	var all []ahead
 
 	for i := range ends {
-		e := &ends[i]
+		end := &ends[i]
+		if wind := end.in(field.Wind); wind == nil || wind.Kt < favoursKt {
+			continue
+		}
 
-		head, _, ok := e.along(field.Wind)
+		head, _, ok := end.along(field.Wind)
 		if ok && math.Round(head) > 0 {
-			all = append(all, ahead{at: i, head: head, metres: nearTen(e.usable(field.Op))})
+			all = append(all, ahead{at: i, head: head, metres: nearTen(end.usable(field.Op))})
 		}
 	}
 

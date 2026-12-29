@@ -297,7 +297,7 @@ as right as they are. It is no replacement for the aircraft's own handbook.
 Below the legs stands, for the takeoff, the landing and the alternate, how
 much runway the flight needs to or from 50 ft, and how much is **left** or
 **too short**. A line above the drawing has what is left at each, e.g.
-`290 m left at EDKB, 530 m at EDFE`, or which one is too short or tight, and
+`290 m left at EDKB, 520 m at EDFE`, or which one is too short or tight, and
 leads there. A ring before it marks what isn't sure, as long as the wind or
 the temperature isn't known, rain is forecast but the figures are for a dry
 runway, or an airfield isn't checked. All runways are drawn to one scale, as
@@ -308,7 +308,8 @@ you fly them, from the left to the right.
 alt="Runway 29 of EDKB, 800 m long, with what the takeoff needs of it on the
 ground and in the air, 130 m left and an amber dot; below it the landing on
 runway 26 of EDFE, from its displaced threshold on, with more than 500 m left;
-under each a compass with the runway, the aircraft and the wind, and its words">
+under each a compass with the runway, the aircraft and the wind, its words,
+and the METAR and the TAF of the airport beside the airfield">
 </p>
 
 - **Tight**, with an amber dot, is a runway that is long enough, but has
@@ -320,12 +321,39 @@ under each a compass with the runway, the aircraft and the wind, and its words">
   that is, e.g. ICON-D2. Directions are true, as in a METAR: a runway's
   number and what a tower says are magnetic. Gusts are told from 5 kt above
   the wind on. The figures count the wind, not the gusts.
+- Below the compass stand the **METAR** and the **TAF** in plain words, for
+  a flight in a forecast: the METAR where it takes off within 3 hours, the
+  TAF up to 30 hours ahead, as far as it reaches. An airfield without its own
+  shows those of the nearest airport within 30 NM that has some, e.g.
+  `Cologne Bonn (EDDK), 6 NM away`. Of the TAF only what applies as you are
+  there is said, and what is only for a time by itself, e.g.
+  `At times 250° 25 kt, gusts 40, 3 km, thunderstorm with rain`. Clouds are
+  above the airport, not above sea level. A word the page doesn't know stands
+  there as it was sent.
+  - **A tap on them** opens the texts as sent. The parts of the TAF that apply
+    then have a bar beside them.
+  - Where the page is just at them as they come, it says
+    **Show METAR and TAF**: they would move what you look at.
+- **The worst counts.** Of the forecast, the TAF and the METAR each runway
+  takes the wind that leaves it the least headwind or the most tailwind, and
+  of the METAR also a higher temperature or a lower pressure. So no figure is
+  better than by the forecast alone. Beside the compass stands whose wind it
+  is, e.g. `TAF EDDF`, and below it
+  `Worse than ICON-D2's 270° 12 kt` where it needs more.
+  - A METAR counts within 90 minutes of the takeoff or landing. One of
+    another airport, and its TAF, count where that is within 15 NM and 500 ft
+    of the airfield's elevation; else they are shown, `not counted`.
+  - What is only for a time isn't counted, but told where it needs more, e.g.
+    `For a time it may need 740 m, by the TAF`. A wind from any side counts as
+    none.
+  - The time, the fuel, the altitudes and the drawing go by the forecast
+    alone.
 - **Runway 29** opens the runways of the airfield, each with its headwind and
   its crosswind, and the **best** in this wind marked, to take another one, to
   set its condition, from dry to snow, and to see line by line how its
-  figure comes about. The forecast may say that rain or snow falls, but
-  the runway's condition is yours to set: until then the figures are for a
-  dry one, and the page says so.
+  figure comes about. The forecast, the TAF or the METAR may say that rain
+  or snow falls, but the runway's condition is yours to set: until then the
+  figures are for a dry one, and the page says so.
 - **Enter another one**, there, is for a runway that isn't listed or that
   is shorter than listed. It counts for each flight from or to there. A
   displaced threshold listed for its number still counts for the landing.
@@ -422,14 +450,15 @@ choose to forget it there:
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - whether each flight gets its forecast by itself, likewise,
-- what is open, and the forecasts you got for it, until you close the tab.
+- what is open, and the forecasts, METARs and TAFs you got for it, until you
+  close the tab.
 
 Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again
 brings its aircraft along.
 
-It sends something to SimBrief only as you tap, and to Open-Meteo first
-as you tap, then by itself, too:
+It sends something to SimBrief only as you tap, and to Open-Meteo and
+metars.eu first as you tap, then by itself, too:
 
 - **Import latest SimBrief plan** sends your SimBrief user.
 - **Plan in SimBrief** opens SimBrief's page with the flight in its
@@ -444,15 +473,22 @@ as you tap, then by itself, too:
   (up to 20 NM off), the altitudes and the hours. Not your file, your other
   points or your aircraft. It sees your IP address and may keep such requests
   in its logs for 90 days.
+- With such a forecast, for a flight within the next 30 hours, the page asks
+  [metars.eu](https://metars.eu/) for the METARs and TAFs. It gets the
+  **codes of your airfields and alternates**, and of airports near them,
+  three stations for each at most, and nothing else of the flight. It sees
+  your IP address, and says that it keeps such requests in its logs, with
+  the browser and the time. The page asks for none again within 10 minutes.
 - After your first **Add forecast** on a device the page asks Open-Meteo the
-  same by itself, for the flight you look at and the others of its trip: when
-  it has no forecast, when its route, departure or trip changes to one its
-  forecast isn't for, and when you come back to one that is 6 hours old. Where
-  none came it doesn't ask for the same again within 6 hours, unless there was
-  no connection, or you left or reloaded the page meanwhile. It begins none
-  while the page is hidden, and none any more once you turn off **Always add
-  the forecast**. **Forget everything** turns it off, too: then it waits for
-  your tap again.
+  same by itself, for the flight you look at and the others of its trip:
+  when it has no forecast, when its route, departure or trip changes to one
+  its forecast isn't for, and when you come back to one that is 6 hours old.
+  Where none came it doesn't ask for the same again within 6 hours, unless
+  there was no connection, or you left or reloaded the page meanwhile.
+  METARs and TAFs it asks for with each, and again as you go on once they
+  are 10 and 30 minutes old. It begins none while the page is hidden, and
+  none any more once you turn off **Always add the forecast**. **Forget
+  everything** turns it off, too: then it waits for your tap again.
 
 GitHub serves the page and so sees your IP address, as every website
 does, and SimBrief sees it as you tap one of its two. See also the
@@ -513,9 +549,10 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   other levels. Look at airspace, airways and terrain yourself.
 - Terrain and airspace aren't looked at, nor other weather than the wind,
   and for the takeoff and the landing the temperature, the pressure and the
-  rain. That an altitude is in the list doesn't say it is allowed or safe,
-  nor that steps made for an airspace or a mountain still fit it once they
-  are moved.
+  rain: visibility, clouds and thunderstorms the METAR and the TAF tell, but
+  nothing is counted by them. That an altitude is in the list doesn't say it
+  is allowed or safe, nor that steps made for an airspace or a mountain
+  still fit it once they are moved.
 
 Waypoints are called as in the files and SimBrief plans you
 [opened](#names-of-waypoints). Else the names of airfields and radio aids
@@ -528,4 +565,6 @@ the towns' names, which it does only for a route with a town or such an
 alternate. These are © GeoNames, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind is
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
-licence.
+licence. METARs and TAFs are those of NOAA's Aviation Weather Center, by
+[metars.eu](https://metars.eu/), which says that they aren't for operational
+flight use: get your briefing where you always do.

@@ -614,7 +614,7 @@ test-web: web web-image ## Build the planner's page and test it in Chromium and 
 	$(if $(filter %.browser.js,$(WEB_TESTS)),,$(error no tests of the page found in web/test))
 	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 && $$7 ~ /^[0-9]+[A-Z]? [0-9]+ / { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
 		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position, the elevation or the runways of EDDF" >&2; exit 1; }
-	grep -E '^(airports|A)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
+	grep -E '^(airports|A|M)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
 	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS)
 
 # The committed pictures of the page, docs/images/web, which docs/web.md
