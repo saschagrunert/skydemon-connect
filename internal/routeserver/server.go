@@ -1089,8 +1089,8 @@ func (s *Server) logFreqs(client, text string) {
 // set-up: ALT 700 stepped by K:AP_ALT_VAR_SET_ENGLISH: 11 x, ALT now
 // 4500", and once that those past them aren't. A line of HooksNote is
 // logged as client's hooks, e.g. "route: the G3000's hooks: dialog open
-// (openPopup), …: found", and one of ErrorNote as its error, see
-// logScriptError.
+// (openPopup), …: found", one of FlownNote as its pilot log, and one of
+// ErrorNote as its error, see logScriptError.
 func (s *Server) logNotes(client, text string) {
 	for line := range strings.SplitSeq(cleanText(text, MaxNotes), "\n") {
 		line = strings.TrimSpace(line)
@@ -1106,11 +1106,11 @@ func (s *Server) logNotes(client, text string) {
 
 		logIt, until := s.once.noteTaken(client, time.Now(), maxNoteLines)
 		if logIt {
-			if hooks, ok := strings.CutPrefix(line, HooksNote); ok {
-				s.log.Printf("route: %s's hooks: %s", client, hooks)
-			} else {
-				s.log.Printf("route: %s's cockpit set-up: %s", client, line)
+			if !strings.HasPrefix(line, HooksNote) && !strings.HasPrefix(line, FlownNote) {
+				line = "cockpit set-up: " + line
 			}
+
+			s.log.Printf("route: %s's %s", client, line)
 		}
 
 		if !until.IsZero() {

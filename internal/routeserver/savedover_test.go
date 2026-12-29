@@ -132,7 +132,9 @@ func newPlannedTest(t *testing.T) *plannedTest {
 		record: filepath.Join(t.TempDir(), "simbrief-written.json"),
 	}
 	env.flight.moved(kamenzLat, kamenzLon)
-	env.imports(simbrief.Procedures(testProcedures()))
+
+	procedures := testProcedures()
+	env.imports(&procedures)
 
 	return env
 }
@@ -141,16 +143,18 @@ func newPlannedTest(t *testing.T) *plannedTest {
 func testProcedures() route.Procedures {
 	return route.Procedures{
 		SID: "ABCDE3N", SIDVia: "FGHIJ", SIDTo: "ABCDE", Runway: "26R",
-		STAR: "UVWXY2B", Via: "UVWXY", STARTo: "KLMNO", ArrivalRunway: "08L",
+		SIDPoints: ".FGHIJ_51.2900_14.2000~.ABCDE_51.2700_14.3000",
+		STAR:      "UVWXY2B", Via: "UVWXY", STARTo: "KLMNO", ArrivalRunway: "08L",
+		STARPoints: ".UVWXY_51.2500_14.4000~.KLMNO_51.2300_14.4500",
 	}
 }
 
 // imports has the import save the plan with procedures.
-func (env *plannedTest) imports(procedures simbrief.Procedures) {
+func (env *plannedTest) imports(procedures *route.Procedures) {
 	env.t.Helper()
 
 	plan := planToBautzen()
-	plan.VFR, plan.Procedures = false, procedures
+	plan.VFR, plan.Procedures = false, simbrief.Procedures(*procedures)
 
 	err := env.writer.Save(env.dir, plan, nil, env.record, testutil.Log(env.t))
 	if err != nil {
@@ -243,7 +247,7 @@ func TestPlannedAlone(t *testing.T) {
 		{STAR: "UVWXY2B"},
 	} {
 		env := newPlannedTest(t)
-		env.imports(simbrief.Procedures(want))
+		env.imports(&want)
 
 		got := served(t, env.server(&env.writer)).Procedures
 		if got == nil || *got != want {
@@ -252,7 +256,7 @@ func TestPlannedAlone(t *testing.T) {
 	}
 
 	env := newPlannedTest(t)
-	env.imports(simbrief.Procedures{Runway: "26R", ArrivalRunway: "08L"})
+	env.imports(&route.Procedures{Runway: "26R", ArrivalRunway: "08L"})
 
 	if got := served(t, env.server(&env.writer)).Procedures; got != nil {
 		t.Errorf("runways alone: %+v", got)

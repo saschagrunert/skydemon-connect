@@ -401,6 +401,140 @@ test("with a G3X Touch, which loads no SID and no STAR, the page Plan has SimBri
     assert.equal(page.said("planHead"), before);
   }));
 
+// The same as SkyDemonConnect tells them of a SimBrief plan: the STAR's second
+// south of the route.
+const way = (points) =>
+  points
+    .map((p) => `.${p.ident}_${p.lat.toFixed(4)}_${p.lon.toFixed(4)}`)
+    .join("~");
+const [FIRST, LAST] = [4, 10].map((nm, i) =>
+  Object.assign(
+    { ident: ["COLAX", "VOLAR"][i] },
+    along(along(EDAA, 90, nm), 0, 1),
+  ),
+);
+const LIMAB = Object.assign({ ident: "LIMAB" }, along(EDAA, 100, 11.5));
+const DRAWN = Object.assign({}, SIMBRIEF, {
+  sidPoints: way([SID[0], FIRST]),
+  starPoints: way([LAST, LIMAB]),
+});
+
+/** The GPS of an aircraft without a route plugin names its waypoints. */
+const gps = ({ pilot }, prev, next) => {
+  pilot.did("has the GPS fly from " + (prev || "here") + " to " + next);
+  pilot.set({ "GPS WP PREV ID": prev, "GPS WP NEXT ID": next });
+};
+
+test("with avionics that tell no flight plan, e.g. a GTN, the pilot log has the points of SimBrief's SID and STAR, and follows the GPS's", () =>
+  session({ avionics: "" }, async (world) => {
+    const { pilot, skyDemon, efb } = world;
+    const page = efb.open();
+    skyDemon.save(planned(DRAWN), { ago: 3600 });
+    await pilot.prepare();
+    await world.run(HEARD_S);
+    assert.match(
+      page.said("log"),
+      /EDAA .*\| SID \| COLAX1A \| to COLAX \| · \| runway 09 \| · \| SimBrief plan \| KILOA \|.*\| VRP01 \|.*\| VRP02 \|.*\| STAR \| VOLAR2B \| via VOLAR \| · \| runway 09 \| · \| SimBrief plan \| VRP03 \|.*\| LIMAB \|.*\| EDBB \|.*With the SimBrief plan's SID and STAR \d\d NM/,
+    );
+    // The page Plan has them by name, and nothing of the avionics.
+    assert.doesNotMatch(page.said("planHead"), /Avionics/);
+    gps(world, "RW09", "KILOA");
+    await world.run(3);
+    assert.match(page.said("log"), /SimBrief plan \| · \| GPS to KILOA \|/);
+
+    await pilot.depart(EDBB);
+    assert.match(page.said("nextCard"), /^Next \| KILOA/);
+    await pilot.flyTo(along(EDAA, 90, 2.7));
+    gps(world, "KILOA", "VRP01");
+    await world.run(2);
+    assert.match(page.said("nextCard"), /^Next \| VRP01/);
+    gps(world, "VRP01", "VRP02");
+    await pilot.flyTo(along(along(EDAA, 90, 7), 0, 1));
+    assert.match(page.said("nextCard"), /^Next \| VRP02/);
+    gps(world, "VRP02", "VRP03");
+    await pilot.flyTo(LAST);
+    assert.match(page.said("nextCard"), /^Next \| VRP03/);
+    gps(world, "VRP03", "LIMAB");
+    await pilot.flyTo(LIMAB);
+    assert.match(page.said("nextCard"), /^Next \| LIMAB/);
+    gps(world, "LIMAB", "RW09");
+    await pilot.arrive(EDBB);
+    await pilot.shutDown();
+    const log = page.said("log");
+    assert.match(log, /SID .*KILOA .*STAR .*LIMAB .*EDBB/);
+    assert.doesNotMatch(log, /not followed/);
+  }));
+
+test("with avionics that tell no flight plan, another STAR flown: SimBrief's is out of the pilot log, which says so and flies on to the destination", () =>
+  session({ avionics: "" }, async (world) => {
+    const { pilot, skyDemon, efb } = world;
+    const page = efb.open();
+    skyDemon.save(planned(DRAWN), { ago: 3600 });
+    await pilot.prepare();
+    gps(world, "RW09", "KILOA");
+    await pilot.depart(EDBB);
+    await pilot.flyTo(along(EDAA, 90, 3));
+    gps(world, "KILOA", "VRP01");
+    await pilot.flyTo(FIRST);
+    gps(world, "VRP01", "VRP02");
+    await pilot.flyTo(LAST);
+    gps(world, "VRP02", "VRP03");
+    await world.run(2);
+    assert.match(page.said("log"), /STAR \| VOLAR2B .*\| LIMAB \|/);
+    gps(world, "VRP03", "OSPAK");
+    await pilot.flyTo(along(EDBB, 0, 4));
+    assert.match(
+      page.said("log"),
+      /VOLAR2B \| · \| SimBrief plan, not followed \| · \| GPS to OSPAK/,
+    );
+    assert.doesNotMatch(page.said("log"), /LIMAB/);
+    assert.match(page.said("nextCard"), /^Next \| EDBB/);
+    await pilot.arrive(EDBB);
+    await pilot.shutDown();
+  }));
+
+test("with avionics that tell no flight plan, neither SimBrief's SID nor its STAR flown: once landed the flight summed up has all the pilot log had", () =>
+  session({ avionics: "" }, async (world) => {
+    const { pilot, skyDemon, efb } = world;
+    const page = efb.open();
+    skyDemon.save(planned(DRAWN), { ago: 3600 });
+    await pilot.prepare();
+    gps(world, "EDAA", "VRP01");
+    await pilot.depart(EDBB);
+    await pilot.flyTo(FIRST);
+    gps(world, "VRP01", "VRP02");
+    await pilot.flyTo(LAST);
+    gps(world, "VRP03", "EDBB");
+    await world.run(HEARD_S);
+    assert.match(page.said("nextCard"), /^Next \| EDBB/);
+    assert.match(
+      page.said("log"),
+      /VOLAR2B \| · \| SimBrief plan, not followed/,
+    );
+    await pilot.arrive(EDBB);
+    await pilot.shutDown();
+    await pilot.stand(5);
+    assert.match(page.said("landed"), /^Landed at EDBB /);
+    assert.equal(page.said("log"), "");
+  }));
+
+test("with a G1000, SimBrief's points stay out of the pilot log: what the avionics tell counts", () =>
+  session({ avionics: "G1000" }, async (world) => {
+    const { pilot, skyDemon, efb, avionics: unit } = world;
+    const page = efb.open();
+    skyDemon.save(planned(DRAWN), { ago: 3600 });
+    await pilot.prepare();
+    assert.doesNotMatch(page.said("log"), /SID|STAR|LIMAB|SimBrief/);
+    unit.loadProcedure(
+      "departure",
+      { name: "COLA1A", fix: "COLAX", runway: "9" },
+      SID,
+    );
+    await world.run(HEARD_S);
+    assert.match(page.said("log"), /\| SID \| COLA1A .*\| KILOA \|/);
+    assert.doesNotMatch(page.said("log"), /LIMAB|SimBrief/);
+  }));
+
 for (const avionics of AVIONICS) {
   test(
     "with a " +

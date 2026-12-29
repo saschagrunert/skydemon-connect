@@ -262,9 +262,9 @@ func TestNotesLogged(t *testing.T) {
 	})
 }
 
-// A note of the hooks a script found, see HooksNote, is logged as its
-// hooks, not as what its cockpit set-up did, among the lines of the
-// set-up's notes, each client's as its own.
+// A note of the hooks a script found, see HooksNote, and one of its pilot
+// log, see FlownNote, are logged as these, not as what its cockpit set-up
+// did, among the lines of the set-up's notes, each client's as its own.
 func TestHooksNoteLogged(t *testing.T) {
 	t.Parallel()
 
@@ -278,14 +278,17 @@ func TestHooksNoteLogged(t *testing.T) {
 		routeserver.ClientParam + "=" + routeserver.ClientG3000
 
 	get(t, s, routeserver.Addr, g3000+notes(routeserver.HooksNote+hooks+"\nALT 700 stepped"), coui)
-	get(t, s, routeserver.Addr, efbAsks(notes(routeserver.HooksNote+"notifications: found")), coui)
+	get(t, s, routeserver.Addr, efbAsks(notes(routeserver.HooksNote+"notifications: found\n"+
+		routeserver.FlownNote+"has SimBrief's SID TESTA1N again")), coui)
 
 	log := out.String()
 	for text, n := range map[string]int{
-		"route: the G3000's hooks: " + hooks + "\n":            1,
-		"route: the G3000's cockpit set-up: ALT 700 stepped\n": 1,
-		"route: the EFB's hooks: notifications: found\n":       1,
-		"cockpit set-up: " + routeserver.HooksNote:             0,
+		"route: the G3000's hooks: " + hooks + "\n":                      1,
+		"route: the G3000's cockpit set-up: ALT 700 stepped\n":           1,
+		"route: the EFB's hooks: notifications: found\n":                 1,
+		"route: the EFB's pilot log: has SimBrief's SID TESTA1N again\n": 1,
+		"cockpit set-up: " + routeserver.HooksNote:                       0,
+		"cockpit set-up: " + routeserver.FlownNote:                       0,
 	} {
 		if got := strings.Count(log, text); got != n {
 			t.Errorf("%q logged %d times, not %d:\n%s", text, got, n, log)

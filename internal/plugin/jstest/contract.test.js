@@ -394,6 +394,10 @@ async function efbReads(route) {
   values["PLANE LATITUDE"] = 50.001;
   values["PLANE LONGITUDE"] = 7.05;
   s.tick();
+  // As with avionics that tell no flight plan, see Sender.flownLog.
+  s.planTold.at = 0;
+  s.planLog.way.alone = true;
+  s.tick();
   await settle();
   clock.on = false;
   await settle();

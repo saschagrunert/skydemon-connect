@@ -91,6 +91,10 @@ runway, e.g. `Arrival runway 16L`.
 A point no chart shows, e.g. a runway or `D261H`, isn't named: then it is
 `SID LAVAA5 to BBBBB`, or `SID LAVAA5` alone. So it is for the STAR.
 
+With avionics that don't tell their flight plan, e.g. a TDS GTNXi, the
+page **Flight** has their points too, and follows along, see
+[The SID and the STAR without the avionics' plan](efb.md#the-sid-and-the-star-without-the-avionics-plan).
+
 Once you loaded one in the G1000 or the G3000, the line below says what
 they have: `Avionics: the same`, or, where its name, transition or runway
 is another, in full, e.g. `Avionics: SID LAVAA6 to BBBBB · runway 28L`.

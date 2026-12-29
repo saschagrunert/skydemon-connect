@@ -72,10 +72,12 @@ interface ServerProcedures {
   sid?: string;
   sidVia?: string;
   sidTo?: string;
+  sidPoints?: string;
   runway?: string;
   star?: string;
   via?: string;
   starTo?: string;
+  starPoints?: string;
   arrivalRunway?: string;
 }
 

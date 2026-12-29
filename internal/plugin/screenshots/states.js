@@ -435,7 +435,8 @@
    * facilities at its points, facs, looked up.
    */
   function withRoute({ sender, get }, route = ROUTE, facs = FACILITIES) {
-    const idents = facs === FACILITIES ? IDENTS : facs.map(() => null);
+    const known = route === DRAWN ? DRAWN_IDENTS : IDENTS;
+    const idents = facs === FACILITIES ? known : facs.map(() => null);
     sender.away = false;
     sender.flight = 1;
     // Asked before, so that the status line offers what it can do.
@@ -514,29 +515,20 @@
    * Takes the SimVars of each step, a tick of a second or more apart, and
    * ticks the app's tracker with them, then shows its live log, with the
    * nearest of METARS, FIS in flight, and block times, as the Sender's
-   * tick does, and the pilot log by what its planHeard tells: of next's
-   * route then, shown with the facilities facs, where given.
+   * tick does, and the pilot log by its flownLog: of next's route then,
+   * shown with the facilities facs, where given.
    */
   function track(app, steps, next = null) {
     const { sender, values } = app;
     let t = null;
     // Along the route shown, none without one.
     const d = sender.details.get();
-    const heard = sender.planHeard();
     for (const step of steps) {
       Object.assign(values, step);
       t = sender.tracker.tick(
         d && d.route,
-        null,
-        (now) =>
-          d &&
-          sender.planLog.look(
-            d,
-            heard.text,
-            sender.tracker,
-            now,
-            heard.procedures,
-          ),
+        d && [d.legs.from].concat(d.legs.legs.map((l) => l.to)),
+        (now) => d && sender.flownLog(d, now),
         d && d.legs,
       );
       sender.measured.tick(sender.tracker, d);
@@ -547,7 +539,7 @@
     }
     sender.tracking = true;
     t.live.fis = values["SIM ON GROUND"] ? null : FIS;
-    sender.procedures.set(heard.procedures);
+    sender.procedures.set(sender.planHeard().procedures);
     sender.log.set(t.log);
     sender.times.set(Object.assign({}, t.times));
     sender.taxiing.look();
@@ -682,9 +674,9 @@
   /**
    * The whole flight's ticks, each a second after the other, from the taxi
    * out, see TAXI_OUT, and the takeoff at 14:45Z on along legs, each { to, altFt, kt,
-   * head, gph }: to where, at which altitude, how fast through the air and
-   * how much slower over the ground, 116 kt and 0 unless given, and what it
-   * burns, 8 gal/h. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias,
+   * head, gph, gps }: to where, at which altitude, how fast through the air and
+   * how much slower over the ground, 116 kt and 0 unless given, what it
+   * burns, 8 gal/h, and the GPS's waypoints, [previous, next]. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias,
    * past } is a landing, with its rate of descent and speed, past metres on
    * from there as the sim notes it, off again but for the last; then it
    * taxies in for two minutes and stops, the engine running, unless a last
@@ -759,7 +751,10 @@
           lat: from.lat + ((leg.to.lat - from.lat) * gone) / nm,
           lon: from.lon + ((leg.to.lon - from.lon) * gone) / nm,
         };
+        const [prev, next] = leg.gps || ["", ""];
         second(climbs ? 11.6 : leg.gph || 8, {
+          "GPS WP PREV ID": prev,
+          "GPS WP NEXT ID": next,
           "PLANE LATITUDE": at.lat,
           "PLANE LONGITUDE": at.lon,
           "GPS GROUND TRUE TRACK": track,
@@ -900,10 +895,10 @@
     sender.refreshPage();
   }
 
-  /** The flight in the air along legs, see wholeFlightSteps. */
-  async function flyingAlong(app, legs) {
+  /** The flight in the air along legs, see wholeFlightSteps, of route. */
+  async function flyingAlong(app, legs, route = ROUTE) {
     const { sender, get, values } = app;
-    await sentAtStart(app);
+    await sentAtStart(app, route);
     values["BRAKE PARKING POSITION"] = 0;
     values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
     const steps = wholeFlightSteps(get, legs.concat({ air: true }));
@@ -1037,6 +1032,28 @@
       arrivalRunway: "26",
     },
   });
+
+  // The same with the points of its SID and its STAR, made up, whose ends are
+  // the route's: for avionics that tell no flight plan.
+  const TESTU = { lat: 50.76, lon: 7.09 };
+  const XX512 = { lat: 50.69, lon: 7.14 };
+  const XX524 = { lat: 50, lon: 8.7 };
+  const TESTE = { lat: 49.97, lon: 8.8 };
+  /** points, by ident, as SkyDemonConnect tells them. */
+  const wayText = (points) =>
+    Object.entries(points)
+      .map(([ident, p]) => `.${ident}_${p.lat.toFixed(4)}_${p.lon.toFixed(4)}`)
+      .join("~");
+  const DRAWN = Object.assign({}, IMPORTED, {
+    points: ROUTE.points.map((p) =>
+      p === ECHO || p === NOVEMBER ? Object.assign({}, p, { name: "" }) : p,
+    ),
+    procedures: Object.assign({}, IMPORTED.procedures, {
+      sidPoints: wayText({ TESTU, XX512, TESTA: ECHO }),
+      starPoints: wayText({ TESTO: NOVEMBER, XX524, TESTE }),
+    }),
+  });
+  const DRAWN_IDENTS = [null, "TESTA", null, "TESTO", null];
 
   // Its SID and its STAR loaded in the avionics, their points made up, the
   // STAR that of another AIRAC cycle, as the route plugin tells them.
@@ -1493,7 +1510,51 @@
         sender.refreshPage();
       },
     },
-    // The same flight's page Plan: below what SimBrief planned what the
+    // The same with avionics that tell no flight plan, e.g. a GTN: the SID and
+    // the STAR of SimBrief's plan, the GPS on its way to the SID's first point.
+    "procedures-simbrief": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        const { sender, values } = app;
+        await sentAtStart(app, DRAWN);
+        values["BRAKE PARKING POSITION"] = 0;
+        values["FUEL TOTAL QUANTITY"] = 140 / LITRES_PER_GALLON;
+        values["GPS WP PREV ID"] = "RW29";
+        values["GPS WP NEXT ID"] = "TESTU";
+        sender.planLog.way.alone = true;
+        track(app, TAXI_OUT);
+        sender.refreshPage();
+      },
+    },
+    // The same flight past the STAR's first point, from which the GPS flies
+    // another one.
+    "procedures-other": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        app.sender.planLog.way.alone = true;
+        const testi = { lat: 49.98, lon: 8.45 };
+        await flyingAlong(
+          app,
+          [
+            { to: TESTU, altFt: 2000, gps: ["RW29", "TESTU"] },
+            { to: XX512, altFt: 2500, gps: ["TESTU", "XX512"] },
+            { to: ECHO, altFt: 3000, head: 4, gps: ["XX512", "TESTA"] },
+            { to: SGB, altFt: 4500, head: 14, gps: ["TESTA", "SGB"] },
+            { to: NOVEMBER, altFt: 3500, head: 11, gps: ["SGB", "TESTO"] },
+            {
+              to: beside(NOVEMBER, testi, 0.4, 0, 0),
+              altFt: 3000,
+              head: 8,
+              gps: ["TESTO", "TESTI"],
+            },
+          ],
+          DRAWN,
+        );
+      },
+    },
+    // The first flight's page Plan: below what SimBrief planned what the
     // avionics have.
     "procedures-plan": {
       widths: TABLET,
