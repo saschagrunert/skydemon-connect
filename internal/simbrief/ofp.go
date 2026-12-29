@@ -1045,7 +1045,7 @@ func beforeEnd(navlog []apiFix, destination string) []apiFix {
 // among them, as an airway's aren't, and only of a name: one reached by
 // DCT, which the avionics can't load by name, keeps its fixes. One run
 // alone, of one name, is a SID. Between which fixes either goes is told as
-// passed has it.
+// passed has it, by which points as wayText.
 func procedures(fixes []navFix) ([]navFix, Procedures) {
 	var proc Procedures
 
@@ -1057,6 +1057,7 @@ func procedures(fixes []navFix) ([]navFix, Procedures) {
 		proc.SID = fixes[0].via
 		first = start - 1
 		proc.SIDVia, proc.SIDTo = passed(fixes[0].Ident, fixes[first].Ident)
+		proc.SIDPoints = wayText(fixes[:start])
 	}
 
 	if end < len(fixes) {
@@ -1070,10 +1071,51 @@ func procedures(fixes []navFix) ([]navFix, Procedures) {
 			}
 
 			_, proc.STARTo = passed(entry, fixes[len(fixes)-1].Ident)
+			proc.STARPoints = wayText(fixes[end-1:])
 		}
 	}
 
 	return fixes[first:end], proc
+}
+
+// maxWayPoints bounds the points of a SID or a STAR told, more than one has,
+// so that maxRecorded files' stay below maxRecordFile.
+const maxWayPoints = 24
+
+var (
+	// runwayFix matches the ident of a runway in the navlog, e.g. RW10R.
+	runwayFix = regexp.MustCompile(`^RW\d{2}[A-Z]?$`)
+	// wayIdent matches an ident wayText tells.
+	wayIdent = regexp.MustCompile(`^[A-Z0-9]{1,8}$`)
+)
+
+// wayText is the way by fixes as the EFB app's page reads it, a point as the
+// route plugin tells the avionics' own, e.g.
+// ".XX148_50.7600_7.0900~.BBBBB_50.7300_7.2000", see PlannedWay there: without
+// runways and a fix at the place of the one before. "" for more than
+// maxWayPoints, or an ident the page can't read. Their altitudes in the navlog
+// are the climb and the descent planned, no limits of a chart, so not told.
+func wayText(fixes []navFix) string {
+	var parts []string
+
+	for i := range fixes {
+		f := &fixes[i]
+
+		switch {
+		case runwayFix.MatchString(f.Ident) || i > 0 && samePosition(fixes[i-1].Point, f.Point):
+			continue
+		case !wayIdent.MatchString(f.Ident):
+			return ""
+		}
+
+		parts = append(parts, fmt.Sprintf(".%s_%.4f_%.4f", f.Ident, f.Lat, f.Lon))
+	}
+
+	if len(parts) > maxWayPoints {
+		return ""
+	}
+
+	return strings.Join(parts, "~")
 }
 
 // passed are the idents first and last of the fixes a SID or a STAR starts

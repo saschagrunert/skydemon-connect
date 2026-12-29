@@ -13,7 +13,13 @@ func ifrPlan(places string) *Plan {
 	p := overPlan(places)
 	p.VFR = false
 	p.Procedures = Procedures{
-		SID: places + "1A", Runway: "26R", STAR: places + "2B", Via: "ENTRY", ArrivalRunway: "08L",
+		SID:           places + "1A",
+		SIDPoints:     wayBy("XX148", "FIRST"),
+		Runway:        "26R",
+		STAR:          places + "2B",
+		Via:           "ENTRY",
+		STARPoints:    wayBy("ENTRY", "TTTTT"),
+		ArrivalRunway: "08L",
 	}
 
 	return p

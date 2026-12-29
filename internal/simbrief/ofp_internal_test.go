@@ -240,7 +240,10 @@ func TestDecodeOFPSIDStarMarks(t *testing.T) {
 			"EDLN:Aerodrome", Procedures{}
 		if tc.sid {
 			want, proc = "EDKB:Aerodrome > BBBBB:Unknown > CCCCC:Unknown > EDLN:Aerodrome",
-				Procedures{SID: "PROC1", SIDVia: "AAAAA", SIDTo: "BBBBB"}
+				Procedures{
+					SID: "PROC1", SIDVia: "AAAAA", SIDTo: "BBBBB",
+					SIDPoints: ".AAAAA_50.9000_7.0000~.BBBBB_51.0000_7.0000",
+				}
 		}
 
 		if got := identsOf(p.Points); got != want || p.Procedures != proc {

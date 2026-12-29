@@ -2,7 +2,9 @@ package simbrief
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +37,15 @@ func TestDecodeOFPProcedures(t *testing.T) {
 		t.Errorf("the arrival's runway %q", got)
 	}
 
+	if got := p.Procedures.SIDPoints; got != ".ALPHA_46.9000_-121.8000~.BRAVO_46.8000_-121.5000" {
+		t.Errorf("the SID's points %q", got)
+	}
+
+	if got := p.Procedures.STARPoints; got != ".DELTA_45.9000_-119.6000~"+
+		".ECHOO_45.5000_-118.9000~.FOXXY_45.2000_-118.4000" {
+		t.Errorf("the STAR's points %q", got)
+	}
+
 	p, err = DecodePlan(bytes.Replace(b, []byte(`"flight_rules": "I"`),
 		[]byte(`"flight_rules": "V"`), 1))
 	if err != nil {
@@ -48,6 +59,28 @@ func TestDecodeOFPProcedures(t *testing.T) {
 	}
 }
 
+// fixAt is where the fix of an ident is, another for each.
+func fixAt(id string) (float64, float64) {
+	sum := 0
+	for i, c := range []byte(id) {
+		sum += (i + 1) * int(c)
+	}
+
+	return 50, float64(sum) / 100
+}
+
+// wayBy is what wayText tells of the fixes of the idents.
+func wayBy(idents ...string) string {
+	parts := make([]string, 0, len(idents))
+
+	for _, id := range idents {
+		lat, lon := fixAt(id)
+		parts = append(parts, fmt.Sprintf(".%s_%.4f_%.4f", id, lat, lon))
+	}
+
+	return strings.Join(parts, "~")
+}
+
 // navFixes are fixes of the idents, those after a * a SID's or STAR's,
 // each reached by via.
 func navFixes(via string, idents ...string) []navFix {
@@ -59,7 +92,8 @@ func navFixes(via string, idents ...string) []navFix {
 			id = id[1:]
 		}
 
-		out = append(out, navFix{Ident: id, sidStar: sidStar, via: via})
+		lat, lon := fixAt(id)
+		out = append(out, navFix{Ident: id, Lat: lat, Lon: lon, sidStar: sidStar, via: via})
 	}
 
 	return out
@@ -105,7 +139,11 @@ func TestProcedures(t *testing.T) {
 				navFixes("J2", "EC"), navFixes("STAR2", "*T1", "*T2"),
 			),
 			[]string{"S3", "EA", "EB", "EC"},
-			Procedures{SID: "SID1", STAR: "STAR2", Via: "EC"},
+			Procedures{
+				SID: "SID1", STAR: "STAR2", Via: "EC",
+				SIDPoints:  wayBy("S1", "S2", "S3"),
+				STARPoints: wayBy("EC", "T1", "T2"),
+			},
 		},
 		// One reached via a SID's or STAR's name between its flagged
 		// ones is one of its fixes too.
@@ -115,7 +153,11 @@ func TestProcedures(t *testing.T) {
 				navFixes("STAR2", "T1", "*T2", "T3", "*T4"),
 			),
 			[]string{"S4", "EA"},
-			Procedures{SID: "SID1", STAR: "STAR2", Via: "EA"},
+			Procedures{
+				SID: "SID1", STAR: "STAR2", Via: "EA",
+				SIDPoints:  wayBy("S1", "S2", "S3", "S4"),
+				STARPoints: wayBy("EA", "T1", "T2", "T3", "T4"),
+			},
 		},
 		{
 			"SID's last and STAR's entry flagged", navlog(
@@ -123,7 +165,11 @@ func TestProcedures(t *testing.T) {
 				navFixes("STAR2", "*T1", "*T2"),
 			),
 			[]string{"S2", "EA", "EB"},
-			Procedures{SID: "SID1", STAR: "STAR2", Via: "EB"},
+			Procedures{
+				SID: "SID1", STAR: "STAR2", Via: "EB",
+				SIDPoints:  wayBy("S1", "S2"),
+				STARPoints: wayBy("EB", "T1", "T2"),
+			},
 		},
 		{
 			"SID and STAR", navlog(
@@ -131,19 +177,29 @@ func TestProcedures(t *testing.T) {
 				navFixes("STAR2", "*T1", "*T2"),
 			),
 			[]string{"S2", "EA"},
-			Procedures{SID: "SID1", STAR: "STAR2", Via: "EA"},
+			Procedures{
+				SID: "SID1", STAR: "STAR2", Via: "EA",
+				SIDPoints:  wayBy("S1", "S2"),
+				STARPoints: wayBy("EA", "T1", "T2"),
+			},
 		},
 		{
 			"SID alone", navFixes("SID1", "*S1", "*S2"),
 			[]string{"S2"},
-			Procedures{SID: "SID1"},
+			Procedures{
+				SID:       "SID1",
+				SIDPoints: wayBy("S1", "S2"),
+			},
 		},
 		{
 			"SID alone, its last not flagged", navlog(
 				navFixes("SID1", "*S1", "S2"), navFixes("J1", "E1"),
 			),
 			[]string{"S2", "E1"},
-			Procedures{SID: "SID1"},
+			Procedures{
+				SID:       "SID1",
+				SIDPoints: wayBy("S1", "S2"),
+			},
 		},
 		// A run of one name is a procedure's with any of its fixes
 		// flagged, not only the first or the last.
@@ -152,7 +208,10 @@ func TestProcedures(t *testing.T) {
 				navFixes("SID1", "S1", "*S2", "S3"), navFixes("J1", "E1"),
 			),
 			[]string{"S3", "E1"},
-			Procedures{SID: "SID1"},
+			Procedures{
+				SID:       "SID1",
+				SIDPoints: wayBy("S1", "S2", "S3"),
+			},
 		},
 		// Only the SID's name is the SID's: a fix reached via it later
 		// on stays.
@@ -161,19 +220,28 @@ func TestProcedures(t *testing.T) {
 				navFixes("SID1", "*S1"), navFixes("J1", "E1"), navFixes("SID1", "X"),
 			),
 			[]string{"S1", "E1", "X"},
-			Procedures{SID: "SID1"},
+			Procedures{
+				SID:       "SID1",
+				SIDPoints: wayBy("S1"),
+			},
 		},
 		{
 			"STAR alone", navlog(navFixes("DCT", "EA"), navFixes("STAR2", "*T1", "*T2")),
 			[]string{"EA"},
-			Procedures{STAR: "STAR2", Via: "EA"},
+			Procedures{
+				STAR: "STAR2", Via: "EA",
+				STARPoints: wayBy("EA", "T1", "T2"),
+			},
 		},
 		{
 			"STAR's last not flagged", navlog(
 				navFixes("J1", "EA"), navFixes("STAR2", "*T1", "T2"),
 			),
 			[]string{"EA"},
-			Procedures{STAR: "STAR2", Via: "EA"},
+			Procedures{
+				STAR: "STAR2", Via: "EA",
+				STARPoints: wayBy("EA", "T1", "T2"),
+			},
 		},
 		// A procedure's fix elsewhere is en route.
 		{
@@ -188,7 +256,10 @@ func TestProcedures(t *testing.T) {
 				navFixes("J1", "EA"), navFixes("PROC1", "*XX"), navFixes("STAR2", "*T1", "*T2"),
 			),
 			[]string{"EA", "XX"},
-			Procedures{STAR: "STAR2", Via: "XX"},
+			Procedures{
+				STAR: "STAR2", Via: "XX",
+				STARPoints: wayBy("XX", "T1", "T2"),
+			},
 		},
 		// The STAR starts at the SID's last fix.
 		{
@@ -198,6 +269,8 @@ func TestProcedures(t *testing.T) {
 			[]string{"BB"},
 			Procedures{
 				SID: "SID1", SIDVia: "A", SIDTo: "BB", STAR: "STAR1", Via: "BB", STARTo: "D",
+				SIDPoints:  wayBy("A", "BB"),
+				STARPoints: wayBy("BB", "C", "D"),
 			},
 		},
 		{
@@ -207,6 +280,8 @@ func TestProcedures(t *testing.T) {
 			[]string{"BB"},
 			Procedures{
 				SID: "SID1", SIDVia: "A", SIDTo: "BB", STAR: "STAR1", Via: "BB", STARTo: "D",
+				SIDPoints:  wayBy("A", "BB"),
+				STARPoints: wayBy("BB", "C", "D"),
 			},
 		},
 		// A procedure reached direct, which the avionics can't load by
@@ -321,6 +396,79 @@ func TestProceduresBetween(t *testing.T) {
 	} {
 		if _, got := procedures(tc.fixes); got.String() != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got.String(), tc.want)
+		}
+	}
+}
+
+// The points told of the SID, to its last, and of the STAR, from where it is
+// joined: without runways and repeats, and none at all where the page
+// couldn't read them, the names all the same.
+func TestProceduresPoints(t *testing.T) {
+	t.Parallel()
+
+	enroute := navFixes("J1", "BRAVO", "ENTRY")
+	many := func(n int) []string {
+		out := make([]string, 0, n)
+		for i := range n {
+			out = append(out, fmt.Sprintf("*XX%d", 100+i))
+		}
+
+		return out
+	}
+	unmarked := func(idents []string) []string {
+		out := make([]string, 0, len(idents))
+		for _, id := range idents {
+			out = append(out, id[1:])
+		}
+
+		return out
+	}
+
+	for _, tc := range []struct {
+		name      string
+		fixes     []navFix
+		sid, star string
+	}{
+		{
+			"from a runway", navlog(navFixes("SID1A", "*RW29", "*AAAAA", "BBBBB"), enroute),
+			wayBy("AAAAA", "BBBBB"), "",
+		},
+		{
+			"to a runway", navlog(enroute, navFixes("STAR2B", "*TTTTT", "*RW08L")),
+			"", wayBy("ENTRY", "TTTTT"),
+		},
+		{
+			"by a fix made up", navlog(navFixes("SID1A", "*D261H", "BBBBB"), enroute),
+			wayBy("D261H", "BBBBB"), "",
+		},
+		{
+			"a fix twice", navlog(navFixes("SID1A", "*AAAAA", "*AAAAA", "BBBBB"), enroute),
+			wayBy("AAAAA", "BBBBB"), "",
+		},
+		{
+			"of vectors alone", navlog(navFixes("SID1A", "*RW29", "BBBBB"), enroute),
+			wayBy("BBBBB"), "",
+		},
+		{
+			"by a position", navlog(navFixes("SID1A", "*5033N00710E", "BBBBB"), enroute),
+			"", "",
+		},
+		{
+			"as many as there may be",
+			navlog(navFixes("SID1A", many(maxWayPoints)...), enroute),
+			wayBy(unmarked(many(maxWayPoints))...), "",
+		},
+		{"too many", navlog(navFixes("SID1A", many(maxWayPoints+1)...), enroute), "", ""},
+		{"without a procedure", enroute, "", ""},
+	} {
+		_, got := procedures(tc.fixes)
+		if got.SIDPoints != tc.sid || got.STARPoints != tc.star {
+			t.Errorf("%s: %q, %q, want %q, %q", tc.name, got.SIDPoints, got.STARPoints,
+				tc.sid, tc.star)
+		}
+
+		if tc.name != "without a procedure" && got.SID == "" && got.STAR == "" {
+			t.Errorf("%s: no name", tc.name)
 		}
 	}
 }

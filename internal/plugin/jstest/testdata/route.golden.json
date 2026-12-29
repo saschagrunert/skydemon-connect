@@ -105,10 +105,12 @@
     "sid": "LAVAA5",
     "sidVia": "AAAAA",
     "sidTo": "BBBBB",
+    "sidPoints": ".AAAAA_50.9000_7.2000~.BBBBB_51.0000_7.1000",
     "runway": "10R",
     "star": "HELNS5",
     "via": "SEA",
     "starTo": "CCCCC",
+    "starPoints": ".SEA_51.1000_6.9000~.CCCCC_51.2000_6.6000",
     "arrivalRunway": "16L"
   },
   "formRoutes": [

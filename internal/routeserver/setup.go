@@ -82,11 +82,13 @@ const (
 // next request that SkyDemonConnect answers: at most MaxNotes bytes are
 // taken. A line that starts with HooksNote says instead which hooks into
 // the avionics or the EFB the script found as it started, see logNotes,
-// and one with ErrorNote an error of the script's.
+// one with FlownNote what the EFB app's pilot log does with the SID and the
+// STAR of a SimBrief plan, and one with ErrorNote an error of the script's.
 const (
 	NotesParam = "notes"
 	MaxNotes   = 4608
 	HooksNote  = "hooks: "
+	FlownNote  = "pilot log: "
 )
 
 // maxNoteLines is how many lines of NotesParam are logged at most within

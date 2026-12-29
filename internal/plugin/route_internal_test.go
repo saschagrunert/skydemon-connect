@@ -116,7 +116,9 @@ func fullRoute() route.Route {
 			"Close it in SkyDemon, then import again.",
 		Procedures: &route.Procedures{
 			SID: "LAVAA5", SIDVia: "AAAAA", SIDTo: "BBBBB", Runway: "10R",
-			STAR: "HELNS5", Via: "SEA", STARTo: "CCCCC", ArrivalRunway: "16L",
+			SIDPoints: ".AAAAA_50.9000_7.2000~.BBBBB_51.0000_7.1000",
+			STAR:      "HELNS5", Via: "SEA", STARTo: "CCCCC", ArrivalRunway: "16L",
+			STARPoints: ".SEA_51.1000_6.9000~.CCCCC_51.2000_6.6000",
 		},
 		FormRoutes: []route.FormRoute{
 			{Number: 1, Name: "EDDK-EDLN"},

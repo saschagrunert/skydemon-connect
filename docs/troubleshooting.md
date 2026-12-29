@@ -807,6 +807,24 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Add the time and fuel yourself: the ETAs and the fuel left ahead are
   without. [Why](efb.md#the-avionics-flight-plan)
 
+- `SID TESTA1N to TESTA · runway 29 · SimBrief plan · GPS from RW11 to TESTU`
+
+  Check the runway in the avionics: they fly from another than SimBrief
+  planned. [Why](efb.md#the-sid-and-the-star-without-the-avionics-plan)
+
+- `STAR TESTO2B · SimBrief plan, not followed · GPS to TESTI`,
+  `SID TESTA1N · SimBrief plan, not followed after XX512`
+
+  Nothing to do where you were cleared for another. Else fly to the next
+  point of it in the avionics: the log then has its points again.
+  [Why](efb.md#the-sid-and-the-star-without-the-avionics-plan)
+
+- `With the SimBrief plan's SID and STAR 92 NM`, `SkyDemon's plan 75 NM`
+
+  Nothing to do: the ETAs and the fuel left count the longer way, the fuel
+  planned doesn't.
+  [Why](efb.md#the-sid-and-the-star-without-the-avionics-plan)
+
 - `Set the parking brake and stop the engine: the cockpit, fuel and payload are then set`,
   `… it is then sent`, `… it is then loaded`, `… the G1000 then asks whether to load it`;
   `Set the parking brake and stand for 30 seconds: …`, below
@@ -1537,6 +1555,14 @@ What each line means is in
 
   Nothing to do: you changed the flight plan there, or loaded a route
   since. [Why](efb.md#the-avionics-flight-plan)
+
+- `route: the EFB's pilot log: leaves out SimBrief's SID TESTA1N: the GPS flies to XX710`,
+  `route: the EFB's pilot log: leaves out SimBrief's STAR …: flown elsewhere`,
+  `route: the EFB's pilot log: has SimBrief's SID TESTA1N again`
+
+  Nothing to do where you flew another one. If you flew this one, please
+  report it with the log.
+  [Why](efb.md#the-sid-and-the-star-without-the-avionics-plan)
 
 - `skydemon: SkyDemon.exe listens on UDP port 49002`,
   `skydemon: SkyDemon.exe doesn't listen on UDP port 49002 or 4000 …`,

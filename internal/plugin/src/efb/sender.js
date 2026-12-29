@@ -185,11 +185,12 @@
       this.tracker = new Tracker(readSim);
       /** @type {Subject<Live | null>} */
       this.live = emptySubject();
-      // log is the pilot log by the avionics' flight plan, null while that
-      // is the route as loaded, see PlanLog; planTold what the route plugin
-      // told of it last, and when it was last heard, and procedures its SID
-      // and STAR, with the limits, as text, see proceduresOf, "" for none: for
-      // the page Plan too, which shows the two beside those SimBrief planned.
+      // log is the pilot log by the avionics' flight plan, or with SimBrief's
+      // SID and STAR, see flownLog, null while that is the route as loaded, see
+      // PlanLog; planTold what the route plugin told of it last, and when it
+      // was last heard, and procedures its SID and STAR, with the limits, as
+      // text, see proceduresOf, "" for none: for the page Plan too, which shows
+      // the two beside those SimBrief planned.
       /** @type {Subject<RouteDetails | null>} */
       this.log = emptySubject();
       this.planLog = new PlanLog();
@@ -622,6 +623,25 @@
     }
 
     /**
+     * The pilot log for d by the avionics' flight plan, see PlanLog.look, or,
+     * where no route plugin told of one in this flight nor may yet, with the
+     * SID and the STAR of SimBrief's plan, see PlannedWay.
+     * @param {RouteDetails} d
+     * @param {Parameters<PlanLog["look"]>[3]} now
+     */
+    flownLog(d, now) {
+      const { planLog, tracker } = this;
+      const way = planLog.way;
+      const planned =
+        way.alone && this.planTold.at === 0
+          ? way.look(d.route, tracker, planLog, now)
+          : null;
+      const { text, procedures } = planned || this.planHeard();
+      const sure = !!planned && planned.sure;
+      return planLog.look(d, text, tracker, now, procedures, sure);
+    }
+
+    /**
      * The tracker, each second of a flight; each flight starts over. A
      * flight left ends here, see leaveFlight, also between two polls, which
      * come every RETRY_MS while SkyDemonConnect doesn't answer: a flight
@@ -662,16 +682,7 @@
             d && d.legs
               ? [d.legs.from].concat(d.legs.legs.map((l) => l.to))
               : null,
-            d
-              ? (now) =>
-                  this.planLog.look(
-                    d,
-                    heard.text,
-                    this.tracker,
-                    now,
-                    heard.procedures,
-                  )
-              : undefined,
+            d ? (now) => this.flownLog(d, now) : undefined,
             d && d.legs ? d.legs : undefined,
           );
           this.setup.lookPower(this.tracker.blocks);
@@ -1823,21 +1834,27 @@
     /**
      * Whether the pilot log has nothing the flight summed up hasn't: it is
      * of the route just flown, whose points that has, see pointsHtml, not
-     * by the avionics' flight plan, whose approach that hasn't, nor of the
-     * next one, which may be the same, see nextRoute.
+     * by the avionics' flight plan, whose approach that hasn't, nor with
+     * points of SimBrief's SID or STAR, nor of the next one, which may be the
+     * same, see nextRoute.
      */
     logRepeats() {
       const flown = this.measured.flown.get();
       const shown = this.details.get();
       const d =
         this.routeFlown() || (shown && this.shows(shown.route) ? shown : null);
+      const { planned, loaded = [] } = this.log.get() || { planned: null };
       return (
         !!flown &&
         !!flown.points &&
         this.times.get().landing !== null &&
         !!d &&
         d.route.id === this.tracker.landedOn &&
-        this.log.get() === null &&
+        // Of those alone where they, but no points of theirs, are in it.
+        (this.log.get() === null ||
+          (planned === null &&
+            loaded.length > 0 &&
+            loaded.every((p) => p.planned !== ""))) &&
         this.nextRoute() === null
       );
     }

@@ -338,6 +338,8 @@ test("its line stays above the points still shown once its first is passed", () 
 test("proceduresOf reads the SID and the STAR the route plugin tells, and nothing odd", () => {
   const { proceduresOf } = app({});
   const read = (text) => plain(proceduresOf(text));
+  // Those SimBrief planned alone have more, see planned-way.test.js.
+  const loaded = { planned: "", gps: "", from: "" };
   const sid = {
     kind: "SID",
     at: 1,
@@ -345,8 +347,17 @@ test("proceduresOf reads the SID and the STAR the route plugin tells, and nothin
     name: "LAVAA5",
     fix: "BBBBB",
     runway: "10R",
+    ...loaded,
   };
-  const star = { kind: "STAR", at: 4, end: 4, name: "", fix: "", runway: "" };
+  const star = {
+    kind: "STAR",
+    at: 4,
+    end: 4,
+    name: "",
+    fix: "",
+    runway: "",
+    ...loaded,
+  };
   assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~4_4___"), {
     route: "r1",
     loaded: [sid, star],
@@ -361,6 +372,16 @@ test("proceduresOf reads the SID and the STAR the route plugin tells, and nothin
   });
   assert.deepEqual(read("r1~~4_4___").loaded, [star]);
   assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R~").loaded, [sid]);
+  for (const [behind, more] of [
+    ["_p", { planned: "p" }],
+    ["_x", { planned: "x" }],
+    ["_pXX148", { planned: "p", gps: "XX148" }],
+    ["_pXX148_RW10L", { planned: "p", gps: "XX148", from: "RW10L" }],
+  ]) {
+    assert.deepEqual(read("r1~1_2_LAVAA5_BBBBB_10R" + behind + "~").loaded, [
+      Object.assign({}, sid, more),
+    ]);
+  }
   for (const odd of [
     "",
     "r1",
@@ -368,6 +389,9 @@ test("proceduresOf reads the SID and the STAR the route plugin tells, and nothin
     "r1~0_2_LAVAA5_BBBBB_10R~",
     "r1~1_2_LAVAA5_BBBBB~x_4___",
     "r1~1_2_LAVAA5_BB BB_10R~",
+    "r1~1_2_LAVAA5_BBBBB_10R_y~",
+    "r1~1_2_LAVAA5_BBBBB_10R_pXX 48~",
+    "r1~1_2_LAVAA5_BBBBB_10R_pXX148_RW10L_~",
   ]) {
     assert.deepEqual(read(odd).loaded, [], odd);
   }

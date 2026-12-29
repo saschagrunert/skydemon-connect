@@ -71,6 +71,8 @@ const WIDTH_STATES = [
   "approach",
   "diverted",
   "procedures",
+  "procedures-simbrief",
+  "procedures-other",
   "procedures-plan",
   "landed",
   "landed-expanded",

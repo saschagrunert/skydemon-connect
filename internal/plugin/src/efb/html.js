@@ -837,7 +837,8 @@
    * read. The headings name a time to go and an estimate only while a row
    * has one: none has either below MIN_LIVE_KT, e.g. taxiing. By the
    * avionics' flight plan, see logOf, it has a line each above the points of
-   * the SID, the STAR and the approach, the points' marks, and both totals.
+   * the SID, the STAR and the approach, the points' marks, and both totals. So
+   * it has with those SimBrief planned, see PlannedWay, dashed.
    * called is the point open by itself, see calledPoint, null for none. On a
    * diversion the alternate has a row of its own below the others, the one
    * marked then, by the way straight there, see StraightTo, and those not
@@ -916,6 +917,7 @@
       }
       const cls = [
         PART_CLASSES[parts[i]],
+        isPlanned(d, i) && PLANNED_CLASS,
         isBehind(i) || (alternate && i <= legs.length)
           ? ahead && "sdc-passed"
           : i === next && "sdc-active",
@@ -1121,20 +1123,40 @@
   /**
    * The rows of the pilot log above point i of d's route: of a SID, a STAR and
    * an approach that begin there, the first two unless all of their points are
-   * among the first passed, folded.
+   * among the first passed, folded. Of one SimBrief planned that isn't
+   * followed there is another line where its points are left out, until the
+   * next one is among those.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {number} passed
    */
-  function procedureRows({ loaded, approach }, i, passed) {
-    const rows = (loaded || [])
-      .filter((p) => i === p.at && p.end >= passed)
-      .map((p) =>
-        procedureRow(
-          p.kind.toLowerCase(),
-          procedureParts(p.kind, p.name, loadedWay(p), p.runway),
-        ),
-      );
+  function procedureRows({ loaded, approach, legs }, i, passed) {
+    const rows = [];
+    for (const p of loaded || []) {
+      const { kind, name, at, end, planned } = p;
+      if (i === at && end >= Math.max(at, passed)) {
+        const way = procedureParts(kind, name, loadedWay(p), p.runway);
+        rows.push(
+          procedureRow(
+            kind.toLowerCase(),
+            way.concat(planned ? "SimBrief plan" : [], gpsParts(p)),
+            planned ? PLANNED_CLASS : "",
+          ),
+        );
+      }
+      if (planned === "x" && i === end + 1 && i >= passed) {
+        // Its last point there is, but for where the STAR begins.
+        const flown = end - (kind === "STAR" ? 1 : 0) >= at;
+        rows.push(
+          procedureRow("", [
+            namedHtml(kind, name),
+            "SimBrief plan, not followed" +
+              (flown ? " after " + nameHtml(legs.legs[end - 1].to) : ""),
+            ...gpsParts(p, true),
+          ]),
+        );
+      }
+    }
     if (approach && i === approach.at) {
       rows.push(
         procedureRow("approach", [namedHtml("Approach", approach.name)]),
@@ -1144,14 +1166,40 @@
   }
 
   /**
-   * The row of the pilot log above the points of part, a SID, a STAR or an
-   * approach, see partsOf, by its parts, see listHtml.
+   * What the GPS flies to, e.g. "GPS to XX148", as p, SimBrief's, tells it, see
+   * proceduresOf, as listHtml's parts: beside a SID planned whether that is
+   * loaded, else, elsewhere, why it isn't followed.
+   * @param {LoadedProcedure} p
+   * @param {boolean} [elsewhere]
    */
-  function procedureRow(part, parts) {
+  function gpsParts({ planned, gps, from }, elsewhere = false) {
+    return gps && elsewhere === (planned === "x")
+      ? ["GPS " + (from ? "from " + from + " " : "") + "to " + gps]
+      : [];
+  }
+
+  // The class of the rows of a SID or a STAR SimBrief planned.
+  const PLANNED_CLASS = "sdc-planned";
+
+  /**
+   * Whether point i of the pilot log d is of one, see PlannedWay.
+   * @param {RouteDetails} d
+   * @param {number} i
+   */
+  function isPlanned({ loaded }, i) {
+    return (loaded || []).some((p) => p.planned && i >= p.at && i <= p.end);
+  }
+
+  /**
+   * The row of the pilot log above the points of part, a SID, a STAR or an
+   * approach, see partsOf, "" for none, by its parts, see listHtml, more a
+   * class of its own.
+   */
+  function procedureRow(part, parts, more = "") {
     return (
       '<tr class="sdc-gap"><td colspan="6"></td></tr>' +
-      '<tr class="sdc-procedure ' +
-      PART_CLASSES[part] +
+      '<tr class="' +
+      ["sdc-procedure", PART_CLASSES[part], more].filter(Boolean).join(" ") +
       '"><td colspan="6">' +
       listHtml(parts) +
       "</td></tr>"
@@ -1202,8 +1250,8 @@
 
   /**
    * How far the pilot log of d goes, how long and with how much fuel, as
-   * SkyDemon planned it; by the avionics' flight plan, see logOf, how far
-   * that goes, above that.
+   * SkyDemon planned it; by the avionics' flight plan, see logOf, or with the
+   * SID and the STAR SimBrief planned, how far that goes, above that.
    * @param {RouteDetails} d
    */
   function totalHtml(d) {
@@ -1218,11 +1266,29 @@
       parts.push(plannedText(fuel, d.route));
     }
     return d.planned
-      ? "Avionics' flight plan " +
-          d.legs.nm.toFixed(0) +
-          " NM" +
-          below(listHtml(parts))
+      ? longerText(d) + d.legs.nm.toFixed(0) + " NM" + below(listHtml(parts))
       : listHtml(parts);
+  }
+
+  /**
+   * What makes the way of the pilot log d another than SkyDemon's: the
+   * avionics' flight plan, or those of SimBrief's SID and STAR whose own points
+   * it has.
+   * @param {RouteDetails} d
+   */
+  function longerText({ loaded }) {
+    const planned = (loaded || []).filter((p) => p.planned);
+    if (planned.length === 0) {
+      return "Avionics' flight plan ";
+    }
+    // One followed has the route's point there too, as has the STAR always.
+    const kinds = planned
+      .filter(
+        ({ kind, at, end, planned: is }) =>
+          end - at >= (kind === "STAR" || is === "p" ? 1 : 0),
+      )
+      .map(({ kind }) => kind);
+    return "With the SimBrief plan's " + kinds.join(" and ") + " ";
   }
 
   /**

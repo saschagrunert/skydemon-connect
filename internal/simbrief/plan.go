@@ -147,20 +147,24 @@ const noCode = "ZZZZ"
 // first fix, SIDVia, and its last, SIDTo, where the route goes on, and STAR,
 // with the fix it is joined at, Via, its last, STARTo, and the ArrivalRunway
 // after it: "" for those the plan doesn't tell, or not clearly, see passed.
-// The record keeps them, see recorded.
+// SIDPoints are the SID's fixes, to its last, and STARPoints the one the STAR
+// is joined at and its fixes, see wayText. The record keeps them all, see
+// recorded.
 type Procedures struct {
 	SID           string `json:"sid,omitempty"`
 	SIDVia        string `json:"sidVia,omitempty"`
 	SIDTo         string `json:"sidTo,omitempty"`
+	SIDPoints     string `json:"sidPoints,omitempty"`
 	Runway        string `json:"runway,omitempty"`
 	STAR          string `json:"star,omitempty"`
 	Via           string `json:"via,omitempty"`
 	STARTo        string `json:"starTo,omitempty"`
+	STARPoints    string `json:"starPoints,omitempty"`
 	ArrivalRunway string `json:"arrivalRunway,omitempty"`
 }
 
 // Names are the procedures there are, by their kind: "SID", "STAR".
-func (p Procedures) Names() []string {
+func (p *Procedures) Names() []string {
 	names := []string{}
 	if p.SID != "" {
 		names = append(names, "SID")
@@ -177,7 +181,7 @@ func (p Procedures) Names() []string {
 // AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC": "" for none.
 // The runway of the arrival is on the EFB app's page only, see
 // Writer.Planned.
-func (p Procedures) String() string {
+func (p *Procedures) String() string {
 	var parts []string
 
 	if p.SID != "" {

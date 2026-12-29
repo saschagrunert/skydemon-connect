@@ -2670,6 +2670,87 @@ test("Sender: the pilot log follows the avionics' flight plan the route plugin t
   assert.equal(log(), "");
 });
 
+// ROUTE with a SID and a STAR of a SimBrief plan, a point of its own each.
+const PLANNED = Object.assign({}, ROUTE, {
+  points: [
+    ROUTE.points[0],
+    { lat: 50, lon: 7.2, type: "ReportingPoint" },
+    { lat: 50, lon: 7.8, type: "ReportingPoint" },
+    ROUTE.points[2],
+  ],
+  procedures: {
+    sid: "TESTA1N",
+    sidPoints: ".XX510_49.9500_7.1000~.TESTA_50.0000_7.2000",
+    star: "TESTO3B",
+    starPoints: ".TESTO_50.0000_7.8000~.TESTE_49.9500_7.9000",
+  },
+});
+
+test("Sender: the pilot log has the points of SimBrief's SID and STAR where no route plugin tells the avionics' flight plan", async () => {
+  const box = { route: PLANNED, g1000: false, timers: [15000] };
+  const { s, clock } = routeSender(box);
+  const log = () => {
+    s.tick();
+    const d = s.log.get();
+    return d ? d.legs.legs.map((l) => l.to).join() : "";
+  };
+  await poll(s);
+  await poll(s);
+  assert.match(log(), /^XX510,.*,TESTE,/);
+  assert.deepEqual(
+    Array.from(s.log.get().loaded, (p) => p.name + " " + p.planned),
+    ["TESTA1N p", "TESTO3B p"],
+  );
+  // The page Plan tells of the avionics' alone.
+  assert.equal(s.procedures.get(), "");
+  // They stay while SkyDemonConnect starts again.
+  box.offline = true;
+  clock.now += 90000;
+  await poll(s);
+  assert.match(log(), /^XX510,/);
+  box.offline = false;
+
+  // A route plugin tells after all: its alone, also once it is silent.
+  box.g1000 = true;
+  box.route = Object.assign({}, PLANNED, {
+    avionicsPlan: "r~1~~~0~.KRESO_50.2000_7.4000~1-3",
+    avionicsProcedures: "r~1_1_COLA1A_KRESO_09~",
+  });
+  await poll(s);
+  assert.match(log(), /^KRESO,/);
+  assert.equal(s.log.get().loaded[0].name, "COLA1A");
+  assert.notEqual(s.procedures.get(), "");
+  box.offline = true;
+  clock.now += 90000;
+  await poll(s);
+  assert.equal(log(), "");
+  box.offline = false;
+  box.g1000 = false;
+  box.route = PLANNED;
+  await poll(s);
+  assert.equal(log(), "");
+
+  // The next flight starts over.
+  box.state = 1;
+  s.tick();
+  box.state = 3;
+  assert.equal(log(), "");
+  await poll(s);
+  await poll(s);
+  await poll(s);
+  assert.match(log(), /^XX510,/);
+});
+
+test("Sender: SimBrief's SID and STAR stay out of the pilot log with a route plugin, also one that tells no flight plan", async () => {
+  const box = { route: PLANNED, g1000: true, timers: [15000] };
+  const { s } = routeSender(box);
+  for (let i = 0; i < 4; i++) {
+    await poll(s);
+    s.tick();
+    assert.equal(s.log.get(), null);
+  }
+});
+
 test("Sender: the live log stops with the flight", () => {
   // No next tick by itself.
   const box = { timers: [] };

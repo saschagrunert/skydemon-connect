@@ -110,15 +110,22 @@
   }
 
   // Of the SID or the STAR in proceduresOf's text: the numbers of its first
-  // and its last point, its name, its fix and its runway.
-  const PROCEDURE = /^(\d+)_(\d+)_([^_]*)_(\w*)_(\w*)$/;
+  // and its last point, its name, its fix and its runway; of one SimBrief
+  // planned, see PlannedWay, whether it is followed, with what the GPS flies
+  // to, and the runway the GPS has.
+  const PROCEDURE =
+    /^(\d+)_(\d+)_([^_]*)_([^\W_]*)_([^\W_]*)(?:_([px])([^\W_]*)(?:_([^\W_]*))?)?$/;
 
   /**
    * A SID or a STAR loaded in the avionics, by kind, "SID" or "STAR": its
    * points in their flight plan, from at to end, or of one without any of its
    * own the next after it, its name, the fix a SID ends at or a STAR begins
-   * at, and its runway, each "" where they don't tell it.
-   * @typedef {{ kind: string, at: number, end: number, name: string, fix: string, runway: string }} LoadedProcedure
+   * at, and its runway, each "" where they don't tell it. Not loaded but
+   * SimBrief's with planned: "p", or "x" once it isn't followed, whose points
+   * are those flown before that, none with end before at. gps is what the GPS
+   * flies to then, and from its runway where that isn't the one planned, each
+   * "" for nothing to say.
+   * @typedef {{ kind: string, at: number, end: number, name: string, fix: string, runway: string, planned: string, gps: string, from: string }} LoadedProcedure
    */
 
   // One of the limits behind them: the number of its point, its altitude, in
@@ -198,6 +205,9 @@
           name: m[3],
           fix: m[4],
           runway: m[5],
+          planned: m[6] || "",
+          gps: m[7] || "",
+          from: m[8] || "",
         });
       }
     });
@@ -345,6 +355,8 @@
    */
   class PlanLog {
     constructor() {
+      // way has the SID and the STAR of SimBrief's plan, see Sender.flownLog.
+      this.way = new PlannedWay();
       // made is the last log made, { d, told, name, log }, name those of its
       // approach, SID and STAR with the limits, read the last text read,
       // { text, plan }.
@@ -392,6 +404,9 @@
       this.farOut = false;
       /** @type {boolean | null} */
       this.ended = null;
+      // sure: see look. flying is the point the log flies to, by its key.
+      this.sure = false;
+      this.flying = "";
     }
 
     /**
@@ -401,15 +416,19 @@
      * it had a Direct-To to, which the avionics stay with, until they fly to
      * something else. Once landed at its end it stays as it was, whatever the
      * avionics do then. zulu, ac, null without a position, onGround and set, by
-     * how much the sim's clock was set, are the tracker's.
+     * how much the sim's clock was set, are the tracker's. sure: text's point
+     * flown to is one the GPS names, which goes on by itself, see PlannedWay:
+     * it is passed without that only once the aircraft was near it, e.g. not
+     * by a takeoff away from the SID.
      * @param {RouteDetails} d
      * @param {string} text
      * @param {Tracker} tracker
      * @param {{ zulu: number, onGround: boolean, ac: { lat: number, lon: number } | null, set: number }} now
      * @param {string} [procedures]
+     * @param {boolean} [sure]
      * @returns {FlownLog | null}
      */
-    look(d, text, tracker, now, procedures = "") {
+    look(d, text, tracker, now, procedures = "", sure = false) {
       if (this.routeId !== d.route.id || tracker.holding) {
         this.restart(d.route.id);
       }
@@ -433,6 +452,7 @@
         return this.shown;
       }
 
+      this.sure = sure;
       if (this.read.text !== text) {
         this.read = { text, plan: planOf(text) };
       }
@@ -546,6 +566,7 @@
         this.left = this.left || this.leaves(plan, points, ac);
       }
       this.behind = keys.slice(0, i);
+      this.flying = keys[i];
       return i;
     }
 
@@ -635,6 +656,12 @@
       );
     }
 
+    /** Whether the aircraft was near the point key, flown past or to. */
+    flew(key) {
+      const near = key === this.flying ? this.closest.get(key) : undefined;
+      return this.passed.has(key) || (!!near && near.nm <= NEAR_NM);
+    }
+
     /** Times those of the points keys flown past, as another leg begins. */
     timed(keys) {
       for (const key of keys) {
@@ -658,7 +685,8 @@
      * or where it is vectored there, by no leg. Or for AWAY_NM, as that route
      * joins a later leg, which it takes where they went back to the point,
      * for the aircraft to turn back too. Not where the avionics hold or turn,
-     * nor past a Direct-To they don't go on after.
+     * nor past a Direct-To they don't go on after, nor one named for sure, see
+     * look, before the aircraft was near it.
      * @param {AvionicsFlown} plan
      * @param {ServerPoint[]} points
      * @param {number} i
@@ -669,7 +697,12 @@
       const { key, mark } = plan.points[i];
       const vectored = mark === VECTORS_MARK;
       const near = this.closest.get(key);
-      if (!near || plan.how === "o" || (mark && !vectored)) {
+      if (
+        !near ||
+        plan.how === "o" ||
+        (mark && !vectored) ||
+        (this.sure && i === plan.to && near.nm > NEAR_NM)
+      ) {
         return i;
       }
       const on = legAfter(ac, track, points, i);

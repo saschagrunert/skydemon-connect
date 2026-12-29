@@ -1220,7 +1220,12 @@
   border-top: 1px solid var(--dim);
 }
 
-/* The bar along the points of a SID, a STAR or an approach, in its colour. */
+/* The bar along the points of a SID, a STAR or an approach, in its colour:
+   dashed for one SimBrief planned, not loaded in the avionics. UNCONFIRMED in
+   the sim: that its engine dashes it; the line above them says so too. */
+.skydemon-connect .sdc-legs .sdc-planned td:first-child {
+  border-left-style: dashed;
+}
 .skydemon-connect .sdc-legs .sdc-sid td:first-child {
   border-left-color: var(--departure);
 }

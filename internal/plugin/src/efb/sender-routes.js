@@ -312,6 +312,8 @@
      * @param {() => boolean} current
      */
     setNextCall(alone, route, reason, current) {
+      // For the rest of the flight: also while SkyDemonConnect starts again.
+      this.planLog.way.alone = this.planLog.way.alone || alone;
       const mine = alone && (!!route || noneKind(reason) === "none");
       this.setup.bug.mine = mine;
       if (!mine) {
@@ -378,6 +380,7 @@
       this.fieldLooks.start("", this.flight);
       this.taxiing.end();
       this.planTold = { text: "", procedures: "", approach: "", at: 0 };
+      this.planLog.way = new PlannedWay();
       this.withdraw();
       // Nor does a route wait for its start or the aircraft's position:
       // the next flight's offer takes it anew, and whether it counts.

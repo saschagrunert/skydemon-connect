@@ -269,9 +269,8 @@ The plugin, the route plugin with the EFB app:
 
 8. SkyDemonConnect installs it as the package `skydemon-connect-plugin`
    in each MSFS 2024's Community folder, but leaves
-   another package of that name, or a link to one, alone; the log's
-   `route: MSFS plugin …` lines say what it did. MSFS loads it at its
-   next start.
+   another package of that name, or a link to one, alone. MSFS loads it
+   at its next start.
 9. It is updated where its files or version changed, only while MSFS is
    closed: as SkyDemonConnect starts or MSFS closes. If that fails,
    which the log and a balloon say, it waits for the next.
@@ -399,8 +398,7 @@ The user waypoints, `%PROGRAMDATA%\TDS\GTNXi\user.wpt`:
 4. Every other point goes by its position, which the GTN names after a
    user waypoint there, else `USRnnn`. So the file has one at each,
    named as for [MSFS's flight plans](#msfss-flight-plans), with the
-   comment `SDC` and the point's name in capitals, cut to 25 characters,
-   e.g. `SDC ECHO EDXY`.
+   comment `SDC` and the point's name in capitals, cut to 25 characters.
 5. With several landings it holds every route's points; a name used
    already gets another, e.g. `E2`.
 6. It is written once the names from openAIP, the sim and GeoNames came, or
@@ -475,7 +473,7 @@ Guide: [The EFB app](efb.md).
 ## The pilot log
 
 <!-- efb/html.js, route.js, tuning.js, tracker.js, climb.js, plan-log.js,
-weather.js, runway.js, tanks.js, constants.js, approach.js;
+planned-way.js, weather.js, runway.js, tanks.js, constants.js, approach.js;
 route-plugin/avionics-plan.js, approach.js -->
 
 Guide: [The pilot log](efb.md#the-pilot-log).
@@ -565,12 +563,8 @@ How it follows the flight:
    hold or a procedure turn. It goes back once they fly to another
    point, you are before it again, or turn round, unless within 2 NM of
    it since they fly there. One they go back to is next for 3 NM, but
-   not the fix of vectors to final activated past it. After an
-   approach's points the destination has no altitude. A SID, STAR or
-   approach is named above its points until all fold, in its colour, as
-   its way in the trip. The limits there are the chart's in the
-   avionics' data, or yours, to 10 ft, in words below where an altitude
-   is planned; none at a runway, a missed approach point or a visual
+   not the fix of vectors to final activated past it. A chart's limits
+   are to 10 ft; none at a runway, a missed approach point or a visual
    approach's, nor any should all exceed 640 characters.
 10. The METAR: the start's until takeoff, the destination's, diverting
     the alternate's, else the one nearest it, else you; those near you looked
@@ -588,6 +582,11 @@ How it follows the flight:
     fix. Past it, once so near, the trip leads down to the runway, if any,
     with its glidepath's rate from 30 kt, until such a climb, missed
     approach or landing.
+12. Where no route plugin loads the routes, the log has SimBrief's SID and
+    STAR, at most 24 points each, that join the route within 1 NM. Next is
+    the one the GPS names, one passed only if ahead. Those not flown go
+    once it names another fix for 10 seconds, or none while you are over
+    5 NM off them for a minute, until flown to.
 
 ## The block times
 
@@ -638,8 +637,8 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    20 kt. Its drawing has the destination's or alternate's figures before it.
 9. Above it, until a turnaround, takeoff or move, stand its airport's
    frequencies, no Approach beside a Tower, also after an EFB reload.
-10. It replaces its route's pilot log, unless by the avionics' flight
-    plan or without points.
+10. It replaces its route's pilot log, unless that has the avionics'
+    flight plan or SimBrief's SID or STAR, or no points.
 
 ## Fuel and payload
 
@@ -1226,7 +1225,7 @@ In `%LOCALAPPDATA%\SkyDemonConnect` unless said:
 - `SimBrief.flightplan`, in SkyDemon's Routes folder: the last plan, its
   routes named by their ends, e.g. `EDDK-EDLN`
 - `SimBrief (your changes).flightplan`, numbered, there too: your changed
-  route, kept as a newer plan replaced it, named alike
+  route
 - `simbrief-written.json`: the last 20 files written, with a checksum: one
   unchanged isn't your route; a plan's SID, STAR and payload, and what
   it replaced
@@ -1493,7 +1492,7 @@ Guide: [Names of your user waypoints](names.md#names-of-your-user-waypoints).
    nearest within 25 m.
 4. The ident is the waypoint's identifier in capitals, where that has up
    to 5 letters and digits, else one made short of the identifier or the
-   name, e.g. `Test 1` becomes `TEST1`. VATSIM's form and SimBrief's page
+   name. VATSIM's form and SimBrief's page
    keep the point's coordinates.
 
 ## The tray and the log
@@ -1592,7 +1591,7 @@ Guide: [Traffic](reference.md#traffic),
    15,500 lb without an engine a glider, the others by maximum gross
    weight light, small, large or heavy, light where MSFS doesn't tell.
 3. The label is the flight ID where MSFS gives the airline as a 3-letter
-   ICAO code and a flight number, at most 8 characters, e.g. `EZY45AB`;
+   ICAO code and a flight number, at most 8 characters;
    else the ATC ID, mostly the registration; else `T` and its made-up
    ICAO address. GDL90 sends its letters and digits, upper case.
 4. An aircraft MSFS keeps in place, at once in a pause, else after
@@ -1648,7 +1647,7 @@ Guide: [Settings](reference.md#settings).
    which the tray offers at once, with the options of this one, but not
    for the openAIP key alone.
 6. A Routes folder that doesn't answer at once, e.g. on a server off, is
-   taken unchecked, as the balloon says.
+   taken unchecked.
 7. `auto` covers every network adapter with IPv4 and broadcast, also
    e.g. Hyper-V's or WSL's, public Wi-Fi, and VPNs whose adapter looks
    like Ethernet to Windows; not dial-up or tunnel adapters.
@@ -1730,9 +1729,10 @@ The pilot log:
     (along a later leg), `by the GPS's next waypoint`,
     `picked anew in the air, …` (a new route) or `landed near it`.
 11. `route: the EFB reads the GPS's waypoints: from LOMED to OSMOX`:
-    `from none to none` throughout, the avionics don't give them, e.g.
-    the TDS GTNXi. `route: the G1000's flight plan differs from the route: …`:
-    the log follows that, until it `no longer follows` it.
+    `from none to none` throughout, the avionics don't give them.
+    `route: the G1000's flight plan differs from the route: …`: the log
+    follows that, until it `no longer follows` it.
+    `route: the EFB's pilot log: leaves out SimBrief's SID …`: [why](#the-pilot-log).
 
 The METARs near the aircraft:
 

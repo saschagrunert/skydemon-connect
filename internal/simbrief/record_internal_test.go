@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -758,5 +759,55 @@ func TestKeepChangesUnknown(t *testing.T) {
 		if got := testutil.ReadFile(t, env.dir, KeptName); got != "mine" {
 			t.Errorf("copy %q", got)
 		}
+	}
+}
+
+// A full record, of maxRecorded files with the most points a SID and a STAR
+// may have, and the most routes of before one keeps, is read again, by an
+// earlier version too, which has the same limit.
+func TestRecordFull(t *testing.T) {
+	t.Parallel()
+
+	way := strings.TrimSuffix(strings.Repeat(".ABCDEFGH_-89.1234_-179.1234~", maxWayPoints), "~")
+	points := slices.Repeat([]string{"S891234.56 W1791234.56"}, maxPoints)
+	files := make([]recorded, 0, maxRecorded)
+
+	for i := range maxRecorded {
+		files = append(files, recorded{
+			Path:   fmt.Sprintf("%s %d", strings.Repeat("d", 200), i),
+			SHA256: sum(nil), Name: "ABCD-EFGH", Ends: points[:2], Plan: "1234567@1790000000",
+			Procedures: &Procedures{
+				SID:           "ABCDEFGH1A",
+				SIDVia:        "ABCDE",
+				SIDTo:         "ABCDE",
+				SIDPoints:     way,
+				Runway:        "10R",
+				STAR:          "ABCDEFGH1A",
+				Via:           "ABCDE",
+				STARTo:        "ABCDE",
+				STARPoints:    way,
+				ArrivalRunway: "10R",
+			},
+			Payload: &Payload{},
+		})
+	}
+
+	routes := slices.Repeat(
+		[]former{{SHA256: sum(nil), Name: "ABCD-EFGH", Points: points}},
+		maxFormers,
+	)
+	files[maxRecorded-1].Before = &before{Points: points, Routes: routes}
+
+	path := filepath.Join(t.TempDir(), "simbrief-written.json")
+
+	err := record{Files: files}.write(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loadRecord(path)
+	if err != nil || len(got.Files) != maxRecorded ||
+		*got.Files[0].Procedures != *files[0].Procedures {
+		t.Errorf("%d files of %d bytes: %v", len(got.Files), len(testutil.ReadFile(t, path)), err)
 	}
 }

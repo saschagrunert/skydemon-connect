@@ -117,6 +117,7 @@ func efbParts() []string {
 		"efb/loads.js",
 		"shared/blocks.js",
 		"efb/plan-log.js",
+		"efb/planned-way.js",
 		"efb/approach.js",
 		"efb/tracker.js",
 		"efb/errors.js",

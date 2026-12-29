@@ -469,6 +469,57 @@ The fuel and payload, the flight summed up after the landing and SkyDemon
 itself keep SkyDemon's plan. Load the route again, and the log is
 SkyDemon's again.
 
+### The SID and the STAR without the avionics' plan
+
+Avionics without a route plugin, e.g. a TDS GTNXi, don't tell their flight
+plan. For a route [imported from SimBrief](simbrief.md) the pilot log then has
+the points of the SID and the STAR SimBrief planned, beside a dashed bar, each
+below a line that says `SimBrief plan`. The ETAs and the fuel left count that
+way, as does the distance below the log, `With the SimBrief plan's SID and
+STAR`. The time and fuel planned stay SkyDemon's.
+
+Load both in the avionics as you are cleared: the log can't tell which you
+loaded, only the point the GPS flies to. Until the takeoff the SID's line says
+it, to check against your loading: `GPS to TESTU`, and `GPS from RW11 to TESTU`
+where the runway there is another than planned. No `GPS to`: the avionics name
+none, e.g. as nothing is loaded.
+
+From then on the log follows the GPS's next point, also back to one, or on
+after a Direct-To. Vectors, a turn or a takeoff the other way change nothing.
+Where the avionics never name a point, it goes by where you fly.
+
+<img src="images/efb/procedures-simbrief-936.png" width="420"
+alt="The EFB app's page Flight on the tablet, taxiing to an IFR flight with
+avionics that tell no flight plan: the trip from the side, its line rose along
+the SID, sky blue between and olive green along the STAR; in the pilot log the
+line SID TESTA1N to TESTA, runway 29, SimBrief plan, GPS to TESTU, then beside a
+dashed rose bar its points TESTU, the next, XX512 and TESTA; further down the
+line STAR TESTO2B via TESTO, runway 26, SimBrief plan, then beside a dashed
+olive green bar TESTO, XX524 and TESTE, and the destination EDFE; below them With
+the SimBrief plan's SID and STAR 92 NM and SkyDemon's plan 75 NM">
+
+SimBrief's SID and STAR, which the avionics didn't tell.
+
+Once the GPS flies elsewhere for 10 seconds, e.g. along another STAR or straight
+to an approach, the points you didn't fly are left out, and the line says so:
+`STAR TESTO2B · SimBrief plan, not followed · GPS to TESTI`. The log then counts
+straight on to the route's next point, so the way of the other STAR isn't in it.
+The points come back as the GPS flies to one of them.
+
+<img src="images/efb/procedures-other-936.png" width="420"
+alt="The EFB app's page Flight on the tablet, in flight past TESTO: next EDFE;
+in the pilot log, below 6 points passed, the line STAR TESTO2B, SimBrief plan,
+not followed, GPS to TESTI, then the destination EDFE; below it With the SimBrief
+plan's SID 82 NM and SkyDemon's plan 75 NM">
+
+Another STAR flown than SimBrief planned.
+
+They are a plan, not a clearance, and SimBrief's navigation data may be of
+another AIRAC cycle than the avionics': fly what these show. SimBrief doesn't
+tell the limits of the charts, so the log has none here. The SID shows as long
+as SkyDemon's route goes from the start to the SID's last point, the STAR as
+long as it goes from the STAR's first point to the destination.
+
 ### The approach
 
 Load an approach in the G1000, the G3000 or the G3X Touch, and from 30 NM

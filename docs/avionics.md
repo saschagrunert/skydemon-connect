@@ -119,6 +119,10 @@ its points' names to the GTN's user waypoints,
    file is: a route of airports only has none.
 5. Open the flight plan catalog and choose **Menu → Import → SKYDEMON**.
 6. Check the plan's points on the GTN's map.
+7. For an IFR flight, load the SID, the STAR and the approach there, as the
+   file can't have them. Of a [SimBrief plan](simbrief.md#the-sid-and-the-star)
+   the EFB app shows the points of the SID and the STAR planned, and
+   [follows along](efb.md#the-sid-and-the-star-without-the-avionics-plan).
 
 Of a plan with [several landings](routes.md#routes-with-several-landings),
 the user waypoints hold every route's points: at a stop, only import
@@ -164,6 +168,10 @@ avionics that take routes from the EFB:
   notification: open the app and tap **Send to avionics**. **Send
   again** sends it once more, e.g. after you changed the flight plan in
   the avionics.
+
+Load the SID and the STAR in the avionics: the EFB app
+[shows SimBrief's](efb.md#the-sid-and-the-star-without-the-avionics-plan), as
+these avionics don't tell theirs.
 
 What it can't do:
 
