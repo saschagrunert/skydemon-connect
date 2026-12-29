@@ -84,6 +84,9 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[WindsRequest](), reflect.TypeFor[Winds](), reflect.TypeFor[ChoiceWind](),
 		reflect.TypeFor[LegWind](), reflect.TypeFor[StillAir](),
 		reflect.TypeFor[FieldWindsArg](), reflect.TypeFor[FieldAir](), reflect.TypeFor[FieldWind](),
+		reflect.TypeFor[ReportArg](), reflect.TypeFor[ReportRead](), reflect.TypeFor[ReportAsk](),
+		reflect.TypeFor[FieldReport](), reflect.TypeFor[SentPart](),
+		reflect.TypeFor[CountedWind](), reflect.TypeFor[WorseWind](),
 		reflect.TypeFor[Performance](),
 		reflect.TypeFor[PowerFigures](), reflect.TypeFor[PowerGap](), reflect.TypeFor[Hundred](),
 		reflect.TypeFor[FullTanks](),
@@ -205,7 +208,7 @@ func kindIn(text string) string {
 	case strings.Contains(text, `"`), slices.Contains(
 		[]string{
 			"Question", "PointKind", "FuelUnit", "BalanceState", "BalanceLimit", "Whose",
-			"RunwaySurface",
+			"RunwaySurface", "ReportKind",
 		}, text):
 		return "string"
 	}
@@ -264,6 +267,7 @@ func TestContractCodes(t *testing.T) {
 		"MissingWhat":  {`(?s)export interface BalanceMissing \{.*?what:([^;]*);`},
 		"BalanceLimit": {`(?s)export type BalanceLimit =([^;]*);`},
 		"FieldRole":    {`(?s)export interface PlanField \{.*?role:([^;]*);`},
+		"ReportKind":   {`export type ReportKind = ([^;]*);`},
 		"Verdict":      {`(?s)export interface EndSums \{.*?verdict:([^;]*);`},
 		"Why":          {`(?s)export interface Sums \{.*?why:([^;]*);`},
 		"State":        {`export type RunwayState =([^;]*);`},

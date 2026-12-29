@@ -109,7 +109,7 @@ browserTest(
     assert.equal(await page.locator(".assumed").count(), 0);
     assert.match(
       await says(page, 0),
-      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m N 290° 10 kt, gusts 17 ICON-D2 10 kt headwind asphalt, level, 15 °C Rain is forecast, but the figures are for a dry runway\. Set condition$/,
+      /^Takeoff EDKB Runway 29 \d+ m left needs [\d,]+ m 800 m N 290° 10 kt, gusts 17 ICON-D2 10 kt headwind asphalt, level, 15 °C Rain, counted dry\. Set condition$/,
     );
     const now = await picture(page, 0).getAttribute("aria-label");
     const metres = (label) =>
@@ -539,8 +539,7 @@ browserTest(
   async ({ page, url }) => {
     await fly(page, url);
     await addWind(page);
-    const asks =
-      /Rain is forecast, but the figures are for a dry runway\. Set condition/;
+    const asks = /Rain, counted dry\. Set condition/;
     assert.match(await says(page, 0), asks);
     await tap(page, "ground-from");
     const ground = pane(page).getByRole("radiogroup", {
@@ -555,13 +554,13 @@ browserTest(
     assert.equal(await ground.locator(":checked").inputValue(), "dry");
     assert.doesNotMatch(await textOf(pane(page)), /figures are for/);
     await close(page);
-    assert.doesNotMatch(await says(page, 0), /forecast/);
+    assert.doesNotMatch(await says(page, 0), /Rain/);
     // Of the other one nobody has said it.
     assert.match(await says(page, 1), asks);
     await page.reload();
     await lanes(page).first().waitFor();
     assert.match(await says(page, 1), asks);
-    assert.doesNotMatch(await says(page, 0), /forecast/);
+    assert.doesNotMatch(await says(page, 0), /Rain/);
   },
 );
 
@@ -1079,7 +1078,7 @@ browserTest(
       const text = await (await request.fetch()).text();
       // Its places are by their latitude.
       const body = text.replace(
-        "A\tEDKB",
+        "M\tEDDF",
         "A\tEDXX\tNowhere\t50.000\t7.933\t500\n$&",
       );
       await request.fulfill({ body });

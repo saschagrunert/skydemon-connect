@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
@@ -132,9 +134,10 @@ func (p *Planner) figuresOf(picked *pick) *distances.Figures {
 // the alternate, where it has one, with what is picked for them. goingOnKg is
 // the takeoff's weight without refuelling, for a flight later in a trip: it
 // counts where it is more, as nobody knows here whether the pilot refuels.
+// METARs and TAFs are those of now, with which of them to ask for.
 func (p *Planner) fieldsOf(
-	s *sums, want *FieldPicks, goingOnKg *int, figures *distances.Figures,
-) []PlanField {
+	s *sums, want *FieldPicks, goingOnKg *int, figures *distances.Figures, now time.Time,
+) ([]PlanField, []ReportAsk) {
 	if want == nil {
 		want = &FieldPicks{}
 	}
@@ -159,24 +162,34 @@ func (p *Planner) fieldsOf(
 		planned = plan.Procedures
 	}
 
+	way, times := picked.Route, s.fieldTimes()
+	reporter := &reporter{p: p, now: now, off: times.From, Asks: []ReportAsk{}}
+	reports := func(field *Airfield, point *flightplan.Point, at *time.Time) *fieldReports {
+		out := reporter.at(field, point.Lat, point.Lon, at)
+
+		return &out
+	}
+
 	from, dest := &picked.Flight.Head.From, &picked.Flight.Head.To
 	out := []PlanField{
-		p.fieldOf(RoleFrom, from, want.From, planned.Runway, takeoffKg, air.From, figures),
-		p.fieldOf(RoleTo, dest, want.To, planned.ArrivalRunway, landingKg, air.To, figures),
+		p.fieldOf(RoleFrom, from, want.From, planned.Runway, takeoffKg, figures,
+			air.From, reports(from, way.start(), times.From)),
+		p.fieldOf(RoleTo, dest, want.To, planned.ArrivalRunway, landingKg, figures,
+			air.To, reports(dest, way.end(), times.To)),
 	}
 
 	// The landing's weight is on the safe side for it.
-	if alternate := picked.Route.Head.Alternate; alternate != nil {
+	if alternate := way.Head.Alternate; alternate != nil {
 		out = append(out,
-			p.fieldOf(RoleAlternate, alternate, want.Alternate, "", landingKg, air.Alternate,
-				figures))
+			p.fieldOf(RoleAlternate, alternate, want.Alternate, "", landingKg, figures,
+				air.Alternate, reports(alternate, way.diversion().end(), times.Alternate)))
 	}
 
 	if more > 0 {
 		sayHeavier(out, takeoffKg)
 	}
 
-	return out
+	return out, reporter.Asks
 }
 
 // sayHeavier says at each field with a figure that so many kg at takeoff are
@@ -194,7 +207,7 @@ func sayHeavier(fields []PlanField, takeoffKg int) {
 // runway, "" for none, weight 0 one that isn't known, and air nil for none.
 func (p *Planner) fieldOf(
 	role FieldRole, field *Airfield, want *FieldPick, planned string, weight int,
-	air *airfieldAir, figures *distances.Figures,
+	figures *distances.Figures, air *airfieldAir, reports *fieldReports,
 ) PlanField {
 	if want == nil {
 		want = &FieldPick{}
@@ -207,6 +220,7 @@ func (p *Planner) fieldOf(
 	out := PlanField{
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
 		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil,
+		At: nil, METAR: nil, TAF: nil, Counted: nil, Worse: nil, ForATime: nil, TempBy: "",
 	}
 	if field.Coded {
 		out.Code = field.ID
@@ -224,25 +238,36 @@ func (p *Planner) fieldOf(
 		ask.ElevationFt = new(float64(*ft))
 	}
 
+	worst := worstOf(air, reports)
+
 	if air != nil {
 		ask.TempC, ask.QNH, ask.Wind = air.tempAt(field.ElevationFt), air.QNH, air.Wind
-		out.Hint = air.hint(ask.TempC)
+		out.Hint = worst.hint(air.hint(ask.TempC))
+		model := ask.TempC
+		worst.count(ask)
 
-		if air.QNH != nil {
-			out.QNH = new(whole(*air.QNH))
+		if ask.TempC != nil && whole(*ask.TempC) > whole(*model) {
+			out.TempBy = "METAR"
 		}
 	}
 
-	if ask.TempC != nil {
-		out.TempC = new(whole(*ask.TempC))
-	}
-
+	out.TempC, out.QNH = wholeAt(ask.TempC), wholeAt(ask.QNH)
 	out.Sums = figures.Sums(ask)
 	out.Dry = slices.Contains(out.Sums.Assumed, distances.WetNotCounted)
 	out.Course, out.Best = courseOf(out.Sums.Ends), bestOf(ask, &out.Sums)
-	out.CrossGustKt = crossGusts(out.Air, out.Sums.Ends)
+	worst.told(&out, ask, figures)
+	reports.told(&out)
 
 	return out
+}
+
+// wholeAt is what v points to as it is shown, nil for not known.
+func wholeAt(v *float64) *int {
+	if v == nil {
+		return nil
+	}
+
+	return new(whole(*v))
 }
 
 // courseOf is where the first of ends goes, the one taken, nil for none, or not
@@ -267,23 +292,6 @@ func bestOf(field *distances.Field, sums *distances.Sums) string {
 	}
 
 	return ""
-}
-
-// crossGusts is the crosswind in the gusts of air on each of ends, nil where
-// they aren't known, or in a calm, which has no direction.
-func crossGusts(air *FieldAir, ends []distances.EndSums) []*int {
-	if air == nil || air.Wind.GustKt == nil || air.Wind.Kt == 0 {
-		return nil
-	}
-
-	gust := &distances.Wind{Deg: air.Wind.From, Kt: *air.Wind.GustKt}
-	out := make([]*int, len(ends))
-
-	for i := range ends {
-		out[i] = ends[i].Across(gust)
-	}
-
-	return out
 }
 
 // endsOf are the runways of a field, each in both directions, with the

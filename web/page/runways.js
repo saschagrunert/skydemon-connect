@@ -17,16 +17,24 @@ import { h, s } from "./dom.js";
 import { key, percent } from "./gauge.js";
 import { classes, dot, link } from "./parts.js";
 import { craftOf } from "./picks.js";
+import { reportsLine } from "./reports.js";
+import {
+  barKey,
+  reportSource,
+  reportsPart,
+  worseWords,
+} from "./reportwords.js";
 import { openRunway, pickedAt } from "./runwaysheet.js";
 import {
   aboutWords,
-  hintWords,
+  briefHint,
   leftWords,
   m,
   needed,
   runwayName,
   sentence,
   tailDot,
+  windAt,
   windWords,
 } from "./runwaywords.js";
 import { listed, number, unbroken } from "./text.js";
@@ -65,6 +73,7 @@ export function runwaysPart(app, flight, plan) {
     ),
     reason && lacksPart(app, reason, canKeep),
     assumed.length > 0 && assumedPart(app, flight, assumed),
+    reportsLine(app, plan),
     h(
       "ul",
       { class: "lanes" },
@@ -72,11 +81,13 @@ export function runwaysPart(app, flight, plan) {
         lanePart(app, field, whole, { reason, assumed, canKeep }),
       ),
     ),
-    fields.some(({ sums }) => sums.ends[0]?.needM) && keysPart(fields),
+    keysPart(fields),
     h(
       "p",
       { class: "fine" },
-      [farWords(fields), ...sourcesOf(fields), GUIDE].filter(Boolean).join(" "),
+      [farWords(fields), ...sourcesOf(fields), reportSource(fields), GUIDE]
+        .filter(Boolean)
+        .map((part, i) => [i > 0 && " ", part]),
     ),
   ];
 }
@@ -316,6 +327,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
     end && end.needM > 0 && sparePart(end),
     end ? picture(role, end, whole) : lacksRunway(field),
     toldPart(app, field, { own, others, canKeep }),
+    reportsPart(field),
   );
 }
 
@@ -331,23 +343,24 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
  * @param {boolean} said.canKeep see lanePart
  */
 function toldPart(app, field, said) {
-  const { air, sums } = field;
   /** @type {EndSums | undefined} */
-  const end = sums.ends[0];
-  if (!air) {
+  const end = field.sums.ends[0];
+  const wind = windAt(field);
+  if (!wind) {
     return (
       end && h("div", { class: "breeze" }, aboutPart(app, field, end, said))
     );
   }
-  const isBlown = end && end.headKt !== null && air.wind.kt > 0;
+  const isBlown =
+    end && end.headKt !== null && wind.kt > 0 && wind.from !== null;
   return h(
     "div",
     { class: "breeze aired" },
-    compass(field, air.wind),
+    compass(field, wind),
     h(
       "div",
       null,
-      galePart(air),
+      galePart(wind),
       isBlown && h("p", { class: "gale" }, tailDot(end), windWords(field, end)),
       end && aboutPart(app, field, end, said),
     ),
@@ -365,6 +378,7 @@ const aboutPart = (app, field, end, { own, others, canKeep }) =>
   h(
     "p",
     { class: "tells" },
+    worseWords(field),
     end.reason &&
       h("span", { class: "says" }, dot(), h("b", null, unbroken(end.reason))),
     own.map((one) =>
@@ -379,7 +393,12 @@ const aboutPart = (app, field, end, { own, others, canKeep }) =>
     aboutWords(end, pickedAt(app, field).state),
     field.tempC !== null && [
       ", ",
-      h("span", { class: "nb" }, `${number(field.tempC)}\u00a0°C`),
+      h(
+        "span",
+        { class: "nb" },
+        `${number(field.tempC)}\u00a0°C`,
+        field.tempBy && ` by ${field.tempBy}`,
+      ),
     ],
     others.map((one) =>
       h("span", { class: "says" }, dot("open"), sentence(one)),
@@ -390,7 +409,7 @@ const aboutPart = (app, field, end, { own, others, canKeep }) =>
         "span",
         { class: "says" },
         dot("open"),
-        `${hintWords(field, "")} `,
+        `${briefHint(field)} `,
         link("ground-" + field.role, "Set condition", () =>
           openRunway(app, field.role),
         ),
@@ -669,15 +688,20 @@ const keysPart = (/** @type {PlanField[]} */ fields) => {
       `${hasRoll ? "both" : "ground and air"}: how much of each isn't known`,
       isBlind,
     ],
-    ["adv", "advised beyond it", true],
+    ["adv", "advised beyond it", ends.length > 0],
   ];
-  return h(
-    "p",
-    { class: "fine keys" },
-    all.map(
-      ([name, words, isThere]) =>
-        isThere && [h("span", null, key(name), words), " "],
-    ),
+  const bar = barKey(fields);
+  return (
+    (ends.length > 0 || bar) &&
+    h(
+      "p",
+      { class: "fine keys" },
+      all.map(
+        ([name, words, isThere]) =>
+          isThere && [h("span", null, key(name), words), " "],
+      ),
+      bar,
+    )
   );
 };
 

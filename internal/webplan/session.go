@@ -162,6 +162,9 @@ type place struct {
 	// Small is whether it is an airfield without runways: a heliport or a
 	// water aerodrome.
 	Small bool
+	// Reports is whether it is likely to have METARs and TAFs: a large or
+	// medium airport with an ICAO code.
+	Reports bool
 	// Code is e.g. "EDKB", Name e.g. "Bonn-Hangelar".
 	Code, Name string
 	Lat, Lon   float64

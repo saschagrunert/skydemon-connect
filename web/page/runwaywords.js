@@ -3,7 +3,15 @@
  * section and in its sheets alike.
  */
 
-/** @import { EndSums, FieldPick, FieldWind, PlanField } from "../planner.d.ts" */
+/**
+ * @import {
+ *   CountedWind,
+ *   EndSums,
+ *   FieldPick,
+ *   FieldWind,
+ *   PlanField,
+ * } from "../planner.d.ts"
+ */
 /** @import { Child } from "./dom.js" */
 
 import { isGusty } from "../draw/words.js";
@@ -62,6 +70,26 @@ export const hintWords = ({ hint, sums }, state) =>
     : hint;
 
 /**
+ * The same beside an airfield's figures, where its METAR and TAF stand below:
+ * short.
+ *
+ * @param {Pick<PlanField, "hint" | "sums">} field
+ */
+export const briefHint = ({ hint, sums }) =>
+  sums.ends[0]?.needM ? `${hint.split(" ")[0]}, counted dry.` : hint;
+
+/**
+ * The wind that counts on a runway of an airfield, without any there the
+ * model's, null for not known.
+ *
+ * @param {Pick<PlanField, "air" | "counted" | "sums">} field
+ * @param {EndSums} [end] the one taken without
+ * @returns {CountedWind | null}
+ */
+export const windAt = ({ air, counted, sums }, end = sums.ends[0]) =>
+  counted[sums.ends.indexOf(end)] ?? (air && { ...air.wind, by: air.model });
+
+/**
  * What EndSums.about says of a runway, with the condition the pilot set to be
  * seen.
  *
@@ -87,18 +115,22 @@ export function aboutWords({ about, own }, state) {
  * headwind, 6 from the right, 10 in gusts": the gusts where they are told,
  * and blow more across it.
  *
- * @param {Pick<PlanField, "air" | "sums" | "crossGustKt">} field
+ * @param {Pick<PlanField, "air" | "counted" | "sums" | "crossGustKt">} field
  * @param {EndSums} end one of its runways
  * @returns {Child}
  */
-export function windWords({ air, sums, crossGustKt }, end) {
+export function windWords(field, end) {
   const { headKt, crossKt } = end;
+  const wind = windAt(field, end);
+  if (wind?.from === null) {
+    return anySide(wind);
+  }
   if (headKt === null || crossKt === null) {
     return null;
   }
-  const gustKt = crossGustKt[sums.ends.indexOf(end)] ?? 0;
+  const gustKt = field.crossGustKt[field.sums.ends.indexOf(end)] ?? 0;
   const [across, most] = [crossKt, gustKt].map(Math.abs);
-  const isMore = air !== null && isGusty(air.wind) && most > across;
+  const isMore = wind !== null && isGusty(wind) && most > across;
   const from = `from the ${(crossKt || gustKt) > 0 ? "right" : "left"}`;
   const unit = headKt === 0 ? "\u00a0kt" : "";
   const along = headKt > 0 ? "headwind" : "tailwind";
@@ -122,6 +154,13 @@ export function windWords({ air, sums, crossGustKt }, end) {
 }
 
 /**
+ * A wind without a direction of its own.
+ *
+ * @param {Pick<CountedWind, "kt">} wind
+ */
+export const anySide = ({ kt }) => nb(`${number(kt)}\u00a0kt from any side`);
+
+/**
  * What a tailwind has before its words, as it takes more runway.
  *
  * @param {Pick<EndSums, "headKt">} end
@@ -131,7 +170,7 @@ export const tailDot = ({ headKt }) => (headKt ?? 0) < 0 && dot("amber");
 /**
  * The gusts behind a wind, where they are told, or not known.
  *
- * @param {FieldWind} wind
+ * @param {Pick<FieldWind, "kt" | "gustKt">} wind
  * @returns {Child}
  */
 export const gustWords = (wind) =>

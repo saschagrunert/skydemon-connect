@@ -167,6 +167,9 @@ type End struct {
 	UpPercent *float64 `json:"upPercent"`
 	// Own is one the pilot typed in.
 	Own bool `json:"own"`
+	// Wind counts here in place of Field.Wind, nil for that one: the planner's
+	// page counts the worst of several on each runway.
+	Wind *Wind `json:"-"`
 }
 
 // Field is an airfield for one takeoff or landing. nil is not known.

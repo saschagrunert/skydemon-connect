@@ -78,6 +78,15 @@ export const link = (name, text, act, more) =>
   );
 
 /**
+ * A link to another page, which isn't told this one's address.
+ *
+ * @param {string} href
+ * @param {string} text
+ */
+export const away = (href, text) =>
+  h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+
+/**
  * The words of a button in full, and those for where it is one of two on a
  * phone, see .fl in style.css.
  *

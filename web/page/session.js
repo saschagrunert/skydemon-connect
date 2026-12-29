@@ -4,10 +4,20 @@
  * shows no aircraft of theirs, nor theirs one of the example's.
  */
 
-/** @import { Listing, Mine, NamedPoint, Opened, Problem, Winds } from "../planner.d.ts" */
+/**
+ * @import {
+ *   Listing,
+ *   Mine,
+ *   NamedPoint,
+ *   Opened,
+ *   Problem,
+ *   ReportAsk,
+ *   Winds,
+ * } from "../planner.d.ts"
+ */
 /** @import { FilesOpened, Source } from "./types.d.ts" */
 /** @import { Answer } from "./fetch.js" */
-/** @import { StoredFile, StoredWinds } from "./store.js" */
+/** @import { StoredFile, StoredReport, StoredWinds } from "./store.js" */
 
 import { LoadError, load, loadUngzipped } from "./load.js";
 import { isCurrency, usualCurrency } from "./money.js";
@@ -19,12 +29,14 @@ import {
   keepFilesInTab,
   keepMine,
   keepNames,
+  keepReportsInTab,
   keepWindsInTab,
   keepsMine,
   keepsNames,
   keptCurrency,
   keptMine,
   keptNames,
+  reportsKeptInTab,
   storedAircraft,
   windsKeptInTab,
 } from "./store.js";
@@ -56,6 +68,9 @@ const MOST = 8 * 2 ** 20;
 
 /** How many forecasts there are at most, as the Go part has it: see winds. */
 const FORECASTS = 12;
+
+/** How many METARs and TAFs are kept for a reload: those of some flights. */
+const REPORTS = 24;
 
 /** @type {Mine} */
 const NOTHING_OWN = { distances: [], runways: [], rates: [], prices: [] };
@@ -93,6 +108,8 @@ export class Session {
    * example's flights too, as they are nobody's.
    */
   #winds = /** @type {{ read: Winds, kept: StoredWinds }[]} */ ([]);
+  /** The METARs and TAFs got last, the newest at the end. */
+  #reports = /** @type {StoredReport[]} */ ([]);
   /** The names of points as kept last, null until they are read. */
   #names = /** @type {NamedPoint[] | null} */ (null);
   /** The pilot's own of all kinds, see App.mine, null until they are read. */
@@ -548,6 +565,53 @@ export class Session {
   }
 
   /**
+   * Has the Go part read what metars.eu answered for a station, and keeps it
+   * for a reload. Not in a turn: whatever files are open, it is the same. It
+   * throws a CallError where that is no METAR or TAF.
+   *
+   * @param {ReportAsk} ask
+   * @param {Answer} answer
+   * @param {number} got when it came
+   */
+  report({ kind, station }, { status, bytes }, got) {
+    this.#read({ kind, station, got }, status, bytes);
+    keepReportsInTab(this.#reports);
+  }
+
+  /**
+   * @param {Omit<StoredReport, "kept">} its
+   * @param {number} status
+   * @param {Uint8Array} bytes
+   */
+  #read(its, status, bytes) {
+    const { kind, station } = its;
+    const read = this.planner?.ask("report", { ...its, status }, bytes);
+    this.#reports = [
+      ...this.#reports.filter(
+        (one) => one.kind !== kind || one.station !== station,
+      ),
+      ...(read ? [{ ...its, kept: read.kept }] : []),
+    ].slice(-REPORTS);
+  }
+
+  /** As recallWinds, for the METARs and TAFs. */
+  async recallReports() {
+    const all = reportsKeptInTab();
+    if (all.length === 0) {
+      return;
+    }
+    await this.started;
+    for (const { kept, ...its } of all) {
+      try {
+        const bytes = new TextEncoder().encode(kept);
+        this.#read(its, kept ? 200 : 404, bytes);
+      } catch {
+        // It is asked for again.
+      }
+    }
+  }
+
+  /**
    * Notes a forecast as the newest, and forgets the one that is too many.
    *
    * @param {Winds} read
@@ -810,12 +874,14 @@ export class Session {
     return this.#named;
   }
 
-  /** Keeps the open files, and the forecasts, for a reload. */
+  /** Keeps the open files, the forecasts and the reports for a reload. */
   keep() {
-    // No forecast takes the room of a file.
+    // None of these takes the room of a file.
+    keepReportsInTab([]);
     keepWindsInTab([]);
     keepFilesInTab([...this.#contents.values()]);
     keepWindsInTab(this.#winds.map(({ kept }) => kept));
+    keepReportsInTab(this.#reports);
   }
 }
 

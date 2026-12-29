@@ -159,7 +159,7 @@ func TestAirportsCall(t *testing.T) {
 	}
 
 	got, err := New("dev").airports(None{}, b)
-	if err != nil || got.Count != 2 {
+	if err != nil || got.Count != 4 {
 		t.Errorf("%+v, %v", got, err)
 	}
 }

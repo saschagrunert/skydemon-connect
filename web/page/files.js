@@ -540,6 +540,7 @@ function filesOf(app, flight) {
  *   | "wind-refused"
  *   | "wind-answer"
  *   | "wind-gone"
+ *   | "report-answer"
  *   | "bad-call"
  *   | "internal"} NoFile
  */

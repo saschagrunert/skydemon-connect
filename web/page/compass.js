@@ -4,12 +4,12 @@
  * beside it say the same, so a screen reader isn't told of it.
  */
 
-/** @import { EndSums, FieldAir, FieldWind, PlanField } from "../planner.d.ts" */
+/** @import { CountedWind, EndSums, PlanField } from "../planner.d.ts" */
 
 import { fromText } from "../draw/words.js";
 import { h, s } from "./dom.js";
 import { classes } from "./parts.js";
-import { gustWords } from "./runwaywords.js";
+import { anySide, gustWords } from "./runwaywords.js";
 import { number } from "./text.js";
 
 /** Its middle, and how far from there its ring is, px. */
@@ -36,17 +36,17 @@ const TICKS = Array.from({ length: 11 }, (_, i) => {
 
 /**
  * With the runway taken. Without one, or without its course, the wind blows
- * over the middle.
+ * over the middle, and one from any side isn't drawn.
  *
  * @param {PlanField} field
- * @param {FieldWind} wind
+ * @param {Pick<CountedWind, "from" | "kt">} wind
  */
 export function compass({ course, sums }, { from, kt }) {
   /** @type {EndSums | undefined} */
   const end = sums.ends[0];
   const isTail = (end?.headKt ?? 0) < 0;
   const isGrass = end?.surface === "grass";
-  const isNorth = Math.min(from, 360 - from) < 20;
+  const isNorth = from !== null && Math.min(from, 360 - from) < 20;
   const long = SHORT + (LONG - SHORT) * Math.min(1, kt / FULL);
   const length = course === null ? long + 8 : isNorth ? NORTH : long;
   const tip = course === null ? Y + length / 2 : Y - NEAR;
@@ -78,6 +78,7 @@ export function compass({ course, sums }, { from, kt }) {
       }),
     ],
     kt > 0 &&
+      from !== null &&
       s("path", {
         class: classes("gust", isTail && "behind"),
         transform: `rotate(${from} ${X} ${Y})`,
@@ -87,12 +88,11 @@ export function compass({ course, sums }, { from, kt }) {
 }
 
 /**
- * The wind in words, and whose forecast it is, e.g. "280° 12 kt, gusts 20
- * ICON-D2".
+ * The wind in words, and whose it is, e.g. "280° 12 kt, gusts 20 ICON-D2".
  *
- * @param {FieldAir} air
+ * @param {CountedWind} wind
  */
-export const galePart = ({ wind, model }) =>
+export const galePart = (wind) =>
   h(
     "p",
     { class: "gale" },
@@ -101,10 +101,12 @@ export const galePart = ({ wind, model }) =>
       { class: "nb" },
       wind.kt === 0
         ? "Calm"
-        : `${fromText(wind.from)} ${number(wind.kt)}\u00a0kt`,
+        : wind.from === null
+          ? anySide(wind)
+          : `${fromText(wind.from)} ${number(wind.kt)}\u00a0kt`,
     ),
     gustWords(wind),
     // Wider than a space, and gone where the line breaks.
     "\u2002",
-    h("span", { class: "by nb" }, model),
+    h("span", { class: "by nb" }, wind.by),
   );

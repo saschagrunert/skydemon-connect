@@ -34,15 +34,19 @@ const (
 )
 
 // kindSmall is an airfield without runways in the file, a heliport or a
-// water aerodrome, see place.Small.
-const kindSmall = "H"
+// water aerodrome, see place.Small, and kindReports one that is likely to have
+// METARs and TAFs, see place.Reports.
+const (
+	kindSmall   = "H"
+	kindReports = "M"
+)
 
 // placeKind is the kind of a place in the file. The page's own, see
 // genairports, has airfields and radio aids; the example's has the other
 // points of its routes too, which SkyDemon's files give no names of.
 func placeKind(s string) (PointKind, bool) {
 	switch s {
-	case "A", kindSmall:
+	case "A", kindSmall, kindReports:
 		return PointAerodrome, true
 	case "V":
 		return PointRadioAid, true
@@ -125,6 +129,7 @@ func placeOf(line string) (place, bool) {
 	out := place{
 		Kind:        kind,
 		Small:       fields[placeKindAt] == kindSmall,
+		Reports:     fields[placeKindAt] == kindReports,
 		Code:        fields[placeCodeAt],
 		Name:        fields[placeNameAt],
 		Lat:         lat,
@@ -203,6 +208,36 @@ func (a *places) band(lat, within float64) []place {
 	})
 
 	return a.All[south : south+north]
+}
+
+// reporting are the airfields with reports at most within meters of a
+// position, the nearest first, and how far each is.
+func (a *places) reporting(lat, lon, within float64) []station {
+	if a == nil {
+		return nil
+	}
+
+	var out []station
+
+	band := a.band(lat, within)
+
+	for i := range band {
+		one := &band[i]
+		if !one.Reports {
+			continue
+		}
+
+		if away := position.DistanceM(lat, lon, one.Lat, one.Lon); away <= within {
+			out = append(out, station{
+				Code: one.Code, Name: one.Name, AwayM: away, ElevationFt: one.ElevationFt,
+				Known: true, Own: false,
+			})
+		}
+	}
+
+	slices.SortStableFunc(out, func(a, b station) int { return cmp.Compare(a.AwayM, b.AwayM) })
+
+	return out
 }
 
 // airports answers airports.

@@ -18,6 +18,7 @@ import {
   keepInTab,
   keepMine,
   keepNames,
+  keepReportsInTab,
   keepUser,
   keepWindsInTab,
   keepsMine,
@@ -28,6 +29,7 @@ import {
   keptMine,
   keptNames,
   keptUser,
+  reportsKeptInTab,
   leaveTab,
   removeAircraft,
   storeAircraft,
@@ -188,6 +190,27 @@ test("where not all forecasts have room, the newest stay", () => {
   assert.ok(length > 0 && length < 3, `${length} of 3`);
   assert.equal(windsKeptInTab().at(-1).got, 3);
   assert.equal(keptInTab("state"), 1);
+});
+
+test("METARs and TAFs come back, as far as there is room for them", () => {
+  const all = [
+    { kind: "metar", station: "EDXA", got: 1, kept: "[]" },
+    { kind: "taf", station: "EDXA", got: 2, kept: "" },
+  ];
+  keepReportsInTab(all);
+  assert.deepEqual(reportsKeptInTab(), all);
+  assert.deepEqual(Object.keys(browser), []);
+  keepReportsInTab([]);
+  assert.deepEqual(Object.keys(tab), []);
+  tab[PREFIX + "reports"] =
+    '[null,1,{"kind":"x","station":"EDXA","got":1,"kept":""}]';
+  assert.deepEqual(reportsKeptInTab(), []);
+  // Those before go, too, where the new ones have no room.
+  storages(new FakeStorage(1000), browser);
+  keepReportsInTab(all);
+  assert.deepEqual(reportsKeptInTab(), all);
+  keepReportsInTab([{ ...all[0], kept: "x".repeat(2000) }]);
+  assert.deepEqual(reportsKeptInTab(), []);
 });
 
 test("what another version of the page kept does no harm", () => {

@@ -40,11 +40,11 @@ browserTest(
 );
 
 browserTest(
-  "the policy lets the page ask SimBrief and Open-Meteo, and nobody else",
+  "the policy lets the page ask SimBrief, Open-Meteo and metars.eu, and nobody else",
   {
-    // Nothing leaves the PC: this stands in for both.
+    // Nothing leaves the PC: this stands in for them.
     answer: (request) =>
-      /^https:\/\/(www\.simbrief|api\.open-meteo)\.com\//.test(
+      /^https:\/\/(www\.simbrief\.com|api\.open-meteo\.com|metars\.eu)\//.test(
         request.url(),
       ) && {
         body: "{}",
@@ -67,6 +67,7 @@ browserTest(
       const results = {
         simbrief: await fails("https://www.simbrief.com/api/"),
         openMeteo: await fails("https://api.open-meteo.com/v1/forecast"),
+        metars: await fails("https://metars.eu/api/metars/EDXA"),
         other: await fails("https://example.com/"),
         data: await fails("data:text/plain,"),
       };
@@ -82,6 +83,7 @@ browserTest(
     assert.deepEqual(refused, {
       simbrief: false,
       openMeteo: false,
+      metars: false,
       other: true,
       data: true,
       inline: false,

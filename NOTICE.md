@@ -112,6 +112,12 @@ Once you added a forecast the planner shows weather data by
 (NOAA), ICON-D2 and ICON-EU (DWD) and IFS (ECMWF), which the page
 interpolates. Neither the page nor the source contains any of it.
 
+With a forecast it shows METARs and TAFs of the Aviation Weather Center of
+NOAA, which are in the public domain, as [metars.eu](https://metars.eu/)
+gives them. Neither the page nor the source contains any: those of the tests
+are made up.
+
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
-(SimBrief), VATSIM, openAIP, GeoNames, OurAirports or Open-Meteo.
+(SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA or
+metars.eu.

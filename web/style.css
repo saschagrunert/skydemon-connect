@@ -970,6 +970,7 @@ main {
 }
 
 .windy a,
+.runways a,
 .limits a {
   color: inherit;
   text-underline-offset: 3px;
@@ -3266,6 +3267,122 @@ noscript p {
   border-top: 1px solid var(--rule);
 }
 
+/* The reports of an airfield, below its compass: decoded, and at a tap as
+   they were sent. */
+.reports {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+/* All of it is to be tapped, so nothing of it is as high as a finger. */
+.reports summary {
+  min-height: 44px;
+  padding: 3px 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.reports summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Only the first line has less room by it. */
+.reports summary::before {
+  float: right;
+  width: 7px;
+  height: 7px;
+  margin: 0.35em 5px 0 12px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.reports[open] summary::before {
+  margin-top: 0.65em;
+  transform: rotate(225deg);
+}
+
+.reports summary > span:not(.sr) {
+  display: block;
+}
+
+.reports .where,
+.reports .which {
+  color: var(--dim);
+}
+
+/* Two texts of some lines are told apart. */
+.reports summary > span:not(.where) + span:not(.sr) {
+  margin-top: 3px;
+}
+
+/* As sent, a line for each part, a wrapped one farther in. */
+.sent {
+  padding: 2px 0 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sent p {
+  padding-left: calc(11px + 1em);
+  text-indent: -1em;
+}
+
+.sent p + p {
+  margin-top: 4px;
+}
+
+.sent span {
+  display: block;
+}
+
+/* What of the TAF applies: a shape, not only its colour. */
+.sent .now {
+  margin-left: calc(-11px - 1em);
+  padding-left: calc(8px + 1em);
+  border-left: 3px solid var(--blue);
+  color: var(--ink);
+}
+
+/* Its key, only while one is open. */
+.runways:not(:has(.reports[open] .now)) .now-key {
+  display: none;
+}
+
+.now-key i {
+  display: inline-block;
+  width: 3px;
+  height: 0.9em;
+  margin-right: 7px;
+  background: var(--blue);
+  vertical-align: -0.1em;
+}
+
+@media (hover: hover) {
+  .reports summary:hover {
+    color: var(--ink);
+  }
+}
+
+/* One line, whatever it says, so that nothing below it moves. */
+.reporting {
+  display: flex;
+  align-items: center;
+  height: 1.5em;
+  margin-top: 6px;
+  color: var(--pale);
+  font-size: var(--t6);
+}
+
+.reporting .link {
+  margin: -13px 0;
+  color: var(--ink);
+  font-size: inherit;
+}
+
 @media screen and (min-width: 45em) {
   /* An airfield, its runway, and what is left, each in a column. */
   .lane {
@@ -3305,6 +3422,10 @@ noscript p {
 
   .breeze {
     grid-area: 2 / 2;
+  }
+
+  .reports {
+    grid-area: 3 / 2 / auto / -1;
   }
 }
 
@@ -4828,7 +4949,8 @@ noscript p {
   .dot,
   .ground,
   .needs svg,
-  .compass {
+  .compass,
+  .now-key i {
     forced-color-adjust: none;
   }
 
@@ -4856,6 +4978,9 @@ noscript p {
   .aside,
   .onward,
   .log .fine,
+  .reporting,
+  .sent,
+  .now-key,
   .trip .flights {
     display: none !important;
   }
@@ -4882,6 +5007,21 @@ noscript p {
   }
 
   .rwy .opens {
+    display: none;
+  }
+
+  /* Decoded only, also of an open one: both have no room on one sheet. */
+  .reports {
+    margin-top: 0;
+    line-height: 1.3;
+  }
+
+  .reports summary {
+    min-height: 0;
+    padding: 2px 0 0;
+  }
+
+  .reports summary::before {
     display: none;
   }
 
@@ -5018,6 +5158,15 @@ noscript p {
 
   body:has(.lane:nth-child(3) .aired) {
     zoom: 0.57;
+  }
+
+  /* And a little smaller again for METARs and TAFs. */
+  body:has(.reports) {
+    zoom: 0.55;
+  }
+
+  body:has(.lane:nth-child(3) .reports) {
+    zoom: 0.53;
   }
 
   /* In a line with whose figures they are. */

@@ -1696,6 +1696,15 @@ figures. How they are made is in
   The wind and the air at the runways are those of the GFS model at a place up
   to 20 NM off. Tap **Forecast** and then **Get the newest** to ask again.
 
+- `No METAR or TAF came`, `No other METAR or TAF came`
+
+  metars.eu has none within 30 NM of your airfields, or can't be reached: all
+  else is as without them. Allow `metars.eu` in an ad blocker, and tap
+  **Forecast** and then **Get the newest** after 10 minutes, as the page asks
+  for none before. None are shown for a flight later than some 30 hours
+  ahead, nor before a forecast was added, nor is a METAR for a takeoff more
+  than 3 hours away.
+
 - `The forecast doesn't cover all of this flight now. The figures are in still air.`
 
   A route opened later goes elsewhere. Tap **Add forecast** again.

@@ -11,10 +11,10 @@
  * - whether each flight gets its forecast by itself, in localStorage,
  *   likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
- * - what is open, the forecasts got last, and who SimBrief was asked for
- *   last, in sessionStorage, so that a reload brings it back, and a tablet
- *   that threw the tab away while the pilot was in SimBrief. It goes with
- *   the tab.
+ * - what is open, the forecasts, the METARs and the TAFs got last, and who
+ *   SimBrief was asked for last, in sessionStorage, so that a reload brings it
+ *   back, and a tablet that threw the tab away while the pilot was in SimBrief.
+ *   It goes with the tab.
  *
  * A browser may refuse all of it, e.g. in a private window, or have no
  * room. Then nothing is kept, and nothing here throws: what stores says
@@ -24,7 +24,7 @@
  * share this one's storage.
  */
 
-/** @import { Mine, NamedPoint } from "../planner.d.ts" */
+/** @import { Mine, NamedPoint, ReportKind } from "../planner.d.ts" */
 
 const PREFIX = "skydemonconnect.planner.";
 
@@ -183,6 +183,44 @@ export const windsKeptInTab = () =>
         typeof kept.got === "number" &&
         typeof kept.answer === "string",
     );
+
+/** Under which the METARs and TAFs are. */
+const REPORTS = "reports";
+
+/**
+ * A METAR or a TAF, when it came and what of it, see ReportRead, "" for none
+ * there.
+ *
+ * @typedef {{ kind: ReportKind, station: string, got: number, kept: string }} StoredReport
+ */
+
+/**
+ * Keeps the METARs and TAFs for this tab, instead of those before, where there
+ * is room for them.
+ *
+ * @param {StoredReport[]} reports
+ */
+export const keepReportsInTab = (reports) =>
+  keepInTab(REPORTS, reports.length > 0 ? reports : null) ||
+  keepInTab(REPORTS, null);
+
+/**
+ * Those keepReportsInTab kept.
+ *
+ * @returns {StoredReport[]}
+ */
+export function reportsKeptInTab() {
+  const all = keptInTab(REPORTS);
+  return Array.isArray(all)
+    ? all.filter(
+        (one) =>
+          (one?.kind === "metar" || one?.kind === "taf") &&
+          typeof one.station === "string" &&
+          typeof one.got === "number" &&
+          typeof one.kept === "string",
+      )
+    : [];
+}
 
 // ---- The SimBrief user, of the tab or of the browser
 

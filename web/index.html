@@ -3,13 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <!-- What the page may load and ask: its own files, SimBrief once
-         tapped, and Open-Meteo once wanted, see page/always.js. GitHub Pages
-         sends no headers of ours, so it stands here, before all it holds for.
+         tapped, and Open-Meteo and metars.eu once wanted, see page/always.js.
+         GitHub Pages sends no headers of ours, so it stands here, before all
+         it holds for.
          A style="…" in HTML is refused too: set element.style instead.
          SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'"
     />
     <!-- It runs before app.js, if it comes in time, but holds up neither
          that nor the page where it never does: app.js is async for it. -->
@@ -225,7 +226,9 @@
               route, the altitudes and the time: first when you
               <span class="by-mouse">click</span
               ><span class="by-finger">tap</span>, from then on for each flight
-              you open, until you turn that off.
+              you open, until you turn that off. With it, for a flight within 30
+              hours, metars.eu gets the codes of your airfields and alternates,
+              and of airports near them.
             </p>
             <p>
               Your last five flights stay in this browser, as whole files, also

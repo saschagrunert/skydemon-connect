@@ -22,10 +22,11 @@ import {
   importAs,
   lastFlights,
   open,
+  showReports,
   tap,
 } from "./pilot.js";
 import { serve } from "./serve.js";
-import { windOf } from "./weather.js";
+import { REPORTS, asksForReport, reportsOf, windOf } from "./weather.js";
 
 // Of tools/js, by NODE_PATH, which import doesn't look at.
 const { resolve } = createRequire(import.meta.url);
@@ -81,6 +82,10 @@ async function comeBack(page) {
 const pick = (page, name) =>
   page.locator(".hero").getByRole("radio", { name }).click();
 
+/** Those of the airports beside the flight's airfields. */
+const reportsAt = (request) =>
+  asksForReport(request) ? reportsOf(REPORTS)(request) : null;
+
 /** What a picture of a part of the page has around it, px. */
 const MARGIN = 24;
 
@@ -111,6 +116,8 @@ const PICTURES = {
       await openExample(page);
       await tap(page, "wind");
       await page.locator('[data-wind="counted"]').waitFor();
+      // What is left at the airfields is by these, too.
+      await page.locator(".reports").first().waitFor();
       await pick(page, /^6,500 ft/);
     },
   },
@@ -121,6 +128,7 @@ const PICTURES = {
       await openExample(page);
       await tap(page, "wind");
       await page.locator('[data-wind="counted"]').waitFor();
+      await showReports(page);
       // For one of them to be tight.
       await tap(page, "runway-from");
       await page
@@ -187,7 +195,9 @@ async function pictureOf(browser, url, picture) {
     (to) => !to.href.startsWith(url),
     async (route) =>
       route.fulfill(
-        (await windOf()(route.request())) ?? (await answerOf(PLAN)),
+        windOf()(route.request()) ??
+          reportsAt(route.request()) ??
+          (await answerOf(PLAN)),
       ),
   );
   const page = await context.newPage();

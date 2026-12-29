@@ -294,6 +294,8 @@ windTest(
   PC,
   async ({ page }) => {
     await addWind(page);
+    // The reports that come with it would draw it anew.
+    await settled(page);
     await dateIs(page.context(), NOW + 8 * HOUR);
     await until(page, "counted");
     await page.evaluate(() =>
