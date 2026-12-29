@@ -4,15 +4,16 @@ package exexml
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/testutil"
 )
 
-// A read-only exe.xml is reported as such at once, not retried as busy,
-// also a blank one, and isn't settable.
+// A read-only exe.xml, also a blank one, is reported as such before
+// anything is written, also no backup, and isn't settable. Writing it would
+// be retried as busy and end in access denied instead.
 func TestSetReadOnly(t *testing.T) {
 	t.Parallel()
 
@@ -36,15 +37,20 @@ func TestSetReadOnly(t *testing.T) {
 
 			t.Cleanup(func() { _ = os.Chmod(store, 0o600) })
 
-			start := time.Now()
-
 			_, err = (Installs{store}).Set(true, `C:\x.exe`)
-			if !errors.Is(err, errReadOnly) || time.Since(start) >= 100*time.Millisecond {
-				t.Errorf("after %v: %v", time.Since(start), err)
+			if !errors.Is(err, errReadOnly) {
+				t.Errorf("%v, want %v", err, errReadOnly)
 			}
 
 			if got := testutil.ReadFile(t, store); got != content {
 				t.Error("the read-only file was changed")
+			}
+
+			for _, ext := range []string{backupExt, prevExt} {
+				_, err = os.Stat(store + ext)
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("%s: %v, want none", ext, err)
+				}
 			}
 
 			if _, _, ok := settable(store, exe{path: `C:\x.exe`, short: ""}); ok {
