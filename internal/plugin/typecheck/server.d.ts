@@ -237,8 +237,8 @@ interface ImportResult {
 }
 
 // routeserver.SetupState: whether the cockpit set-up, the fuel and payload
-// in it, the next frequency on standby and the heading bug at takeoff and on
-// final are on, as /cockpit-setup answers.
+// in it, the next frequency on standby and the heading bug and course are
+// on, as /cockpit-setup answers.
 interface SetupResult {
   cockpitSetup: boolean;
   cockpitLoads: boolean;

@@ -192,7 +192,7 @@
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; loads alike whether it loads the fuel and payload, and
    * next whether the next frequency goes on standby, see NextCall, bug
-   * whether the heading bug is set at takeoff and on final, see HeadingBug,
+   * whether the heading bug and course are set, see HeadingBug,
    * and bugDone, for the EFB app, what the route plugin did of it, "" for
    * nothing; setupDone, for the EFB app, what its set-up did, also
    * with a 404, "" for nothing, see CockpitSetup, setupRun the number of

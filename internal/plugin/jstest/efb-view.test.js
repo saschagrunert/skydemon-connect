@@ -4588,7 +4588,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   );
   assert.equal(
     text("bugSwitch"),
-    "|Heading bug at takeoff and on final|To the runway&#39;s heading, then to the approach&#39;s course|On|",
+    "|Heading bug and course|To the runway and the final; an HSI&#39;s course to each GPS leg|On|",
   );
   assert.match(r.setupSwitch.instance.innerHTML, /sdc-track sdc-on/);
   sender.setupSwitch.on.set(false);
@@ -4614,7 +4614,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   assert.equal(
     text("toolsLine"),
     LINE +
-      "Off: cockpit set-up, fuel and payload, next frequency on standby, heading bug at takeoff and on final|",
+      "Off: cockpit set-up, fuel and payload, next frequency on standby, heading bug and course|",
   );
   r.toolsFold.instance.listeners.click();
   assert.equal(r.toolsMore.instance.style.display, "");

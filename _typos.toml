@@ -12,6 +12,8 @@ extend-ignore-re = [
 [default.extend-words]
 # VOR, the VHF omnidirectional range, and the SDK's FacilitySearchType.Vor.
 vor = "vor"
+# HSI, the horizontal situation indicator.
+hsi = "hsi"
 
 [default.extend-identifiers]
 # NDBs, non-directional beacons, which split by case would read as ND.

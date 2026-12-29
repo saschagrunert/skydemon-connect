@@ -1271,26 +1271,31 @@
 
     /**
      * Looks for the app's own heading bug at takeoff, see HeadingBug.look, and
-     * tells what it came to, if anything, in the flight it was for: as an EFB
-     * notification, a warning where the aircraft didn't take it, and, until a
-     * set-up sets it anew, with what the set-up did, see bugSaid.
+     * then for NAV1's course, see CourseFollow.look, and tells what either came
+     * to, if anything, in the flight it was for: as an EFB notification, a
+     * warning where the aircraft didn't take it, and, until a set-up sets it
+     * anew, with what the set-up did, see bugSaid and courseSaid.
      */
     sayHeadingBug() {
+      const { course, flight } = this;
       const { bug } = this.setup;
-      const flight = this.flight;
-      const trying = bug.look();
+      const trying = [bug.look(), course.look()];
       // One a set-up set since is that one's to tell.
-      if (!this.avionics) {
-        this.bugSaid.set(bug.line);
-      }
-      return (
-        trying &&
-        trying.then((told) => {
+      const lines = () => {
+        if (!this.avionics) {
+          this.bugSaid.set(bug.line);
+          this.courseSaid.set(course.line);
+        }
+      };
+      lines();
+      return Promise.all(
+        trying.map(async (of) => {
+          const told = await of;
           if (told && this.flight === flight) {
-            this.bugSaid.set(bug.line);
+            lines();
             this.notify(told.line, told.ok ? "info" : "warning");
           }
-        })
+        }),
       );
     }
 
@@ -1448,7 +1453,7 @@
       return this.nextSwitch.toggle();
     }
 
-    /** Turns the heading bug at takeoff and on final on or off alike. */
+    /** Turns the heading bug and course on or off alike, see HeadingBug. */
     toggleBug() {
       return this.bugSwitch.toggle();
     }

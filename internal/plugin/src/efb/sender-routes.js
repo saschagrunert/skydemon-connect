@@ -471,6 +471,7 @@
       this.setupWas = null;
       this.arrivalSaid = "";
       this.bugSaid.set("");
+      this.courseSaid.set("");
       this.setupsRunning = 0;
       this.resyncFor = null;
       this.resyncWhy = "";

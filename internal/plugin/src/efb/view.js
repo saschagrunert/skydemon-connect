@@ -91,8 +91,8 @@
     ],
     [
       "bugSwitch",
-      "Heading bug at takeoff and on final",
-      "To the runway's heading, then to the approach's course",
+      "Heading bug and course",
+      "To the runway and the final; an HSI's course to each GPS leg",
     ],
   ]);
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
@@ -723,6 +723,7 @@
           sender.steps,
           sender.loadStatus,
           sender.bugSaid,
+          sender.courseSaid,
         ],
         setup,
       );
@@ -1552,10 +1553,11 @@
       const done = !setup.waiting;
       // Not where the fuel and payload alone are yet to load.
       const next = steps && !steps.loads ? steps : null;
-      // The heading bug at takeoff or on final, in the place of its lines.
-      const bug = next ? "" : s.bugSaid.get();
+      // The heading bug at takeoff or on final, and NAV1's course since, in the
+      // place of their lines.
+      const since = next ? [] : [s.bugSaid.get(), s.courseSaid.get()];
       const cells = setupCells(
-        withBug(done && !next ? setup.lines : [], bug),
+        withSince(done && !next ? setup.lines : [], since),
         s.setUpLoads,
         next ? [] : setup.earlier,
       );
@@ -1655,7 +1657,7 @@
       const all = (
         next && !next.back && setup.summary ? [setup.summary] : []
       ).concat(
-        done ? withBug(lines, bug) : lines,
+        done ? withSince(lines, since) : lines,
         setup.earlier.length > 0 ? ["Set before:"] : [],
         setup.earlier,
       );

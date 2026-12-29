@@ -1,0 +1,677 @@
+// NAV1's course in an aircraft without a route plugin, whose pilot turns it by
+// hand on an HSI, e.g. with a TDS GTN: with the heading bug to the runway
+// lined up on, then along the GPS's legs, over whole flights.
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { session } = require("./world.js");
+const { EDAA, EDBB, route } = require("./places.js");
+const { along, courseTo, distanceNm } = require("./sim.js");
+
+const BUG = "AUTOPILOT HEADING LOCK DIR:1";
+const HDG = "AUTOPILOT HEADING LOCK";
+const COURSE = "NAV OBS:1";
+const KEY = "K:VOR1_SET";
+const TOLD = /NAV1 course|Heading bug/;
+const VARIATION = 3;
+
+// 3° east of variation: runway 09's magnetic heading is 087°, the route's
+// first leg's course 078°.
+const AT_TAKEOFF = "Heading bug and course 087°, runway 09";
+
+// The way out of EDAA, a SID's: 060° and 120° true, then due east.
+const [A, RW09] = [EDAA, along(EDAA, 90, 0.4)];
+const WP1 = Object.assign(along(RW09, 60, 5), { ident: "WP1" });
+const WP2 = Object.assign(along(WP1, 120, 5), { ident: "WP2" });
+const WP3 = Object.assign(along(WP2, 90, 5), { ident: "WP3" });
+const WP4 = Object.assign(along(WP3, 180, 5), { ident: "WP4" });
+const RW = Object.assign({}, RW09, { ident: "RW09" });
+
+/** Runs flight with a runway 09, 1200 m long, at EDAA. */
+async function withRunway(flight) {
+  EDAA.facility.runways = [
+    {
+      latitude: A.lat,
+      longitude: A.lon,
+      designation: "9-27",
+      direction: 90,
+      length: 1200,
+      width: 30,
+      surface: 4,
+      primaryThresholdLength: 0,
+      secondaryThresholdLength: 0,
+      designatorCharPrimary: 0,
+      designatorCharSecondary: 0,
+    },
+  ];
+  try {
+    await flight();
+  } finally {
+    EDAA.facility.runways = [];
+  }
+}
+
+const magnetic = (course) => (course - VARIATION + 360) % 360;
+
+/**
+ * The navigator of the aircraft of world, which tells the sim the point
+ * before and the next, and, by tells, what the desired track is of from and
+ * to, magnetic as the sim has it unless given.
+ */
+function navigator(world, tells = (from, to) => magnetic(courseTo(from, to))) {
+  const { pilot } = world;
+  const leg = (from, to) => {
+    // Without a point before it, as on a Direct-To, from where it is.
+    const start = from || world.sim.position();
+    pilot.set({
+      "GPS WP PREV ID": from ? from.ident : "",
+      "GPS WP PREV LAT": from ? from.lat : 0,
+      "GPS WP PREV LON": from ? from.lon : 0,
+      "GPS WP NEXT ID": to.ident,
+      "GPS WP NEXT LAT": to.lat,
+      "GPS WP NEXT LON": to.lon,
+      "GPS WP DESIRED TRACK": tells(start, to),
+    });
+  };
+  /** Flies to to, nm short of it, the leg from from, for seconds at most. */
+  const fly = async (from, to, { seconds = Infinity, nm = 0.1 } = {}) => {
+    leg(from, to);
+    pilot.set({ "GROUND VELOCITY": 120 });
+    world.sim.climb = { toFt: 3000, fpm: 700 };
+    for (let s = 0; s < seconds; s++) {
+      const here = world.sim.position();
+      if (distanceNm(here, to) <= nm) {
+        return;
+      }
+      pilot.set({ "GPS GROUND TRUE TRACK": courseTo(here, to) });
+      await world.run(1);
+    }
+  };
+  return { leg, fly };
+}
+
+/** Whole degrees of the magnetic course from a to b, as the HSI shows it. */
+const shown = (a, b) => Math.round(magnetic(courseTo(a, b)));
+
+/**
+ * A flight of world up to runway 09, lined up, its set-up done, the
+ * navigator nav on the leg from the runway to WP1, the CDI on GPS.
+ */
+async function toRunway(world, nav, vars = {}) {
+  const { pilot, skyDemon } = world;
+  skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+  pilot.set(Object.assign({ "GPS DRIVES NAV1": 1 }, vars));
+  await pilot.prepare();
+  pilot.startEngine();
+  nav.leg(RW, WP1);
+  await pilot.taxi(60, 0);
+}
+
+async function linesUp(pilot, seconds = 10) {
+  const { lat, lon } = along(EDAA, 270, 0.25);
+  pilot.set({
+    "PLANE LATITUDE": lat,
+    "PLANE LONGITUDE": lon,
+    "PLANE HEADING DEGREES TRUE": 90,
+    "GPS GROUND TRUE TRACK": 90,
+    "GROUND VELOCITY": 0,
+    "ON ANY RUNWAY": 1,
+  });
+  await pilot.stand(seconds);
+}
+
+async function takesOff(pilot) {
+  await pilot.takeOff(90);
+  pilot.set({ "ON ANY RUNWAY": 0 });
+}
+
+/** What NAV1's course was set to, in order. */
+const sets = (world) =>
+  world.cockpit.keys.filter(([key]) => key === KEY).map(([, v]) => v);
+
+/** What the app logged of the GPS's legs. */
+const logged = (world) =>
+  world.logs
+    .get("EFB")
+    .texts.map((e) => e.text)
+    .filter((l) => /GPS leg from|NAV1 course (?:not set|left)/.test(l))
+    .map((l) => l.replace(/^cockpit set-up: /, ""));
+
+const flight = (name, fly, options = {}) =>
+  test(name, () =>
+    withRunway(() =>
+      session(Object.assign({ avionics: null }, options), (world) =>
+        fly(world, world.pilot),
+      ),
+    ),
+  );
+
+flight(
+  "a whole flight: the course goes with the bug to the runway, then to each leg's, once, a Direct-To's too; NAV2's and the bug stay",
+  async (world, pilot) => {
+    const { cockpit, efb } = world;
+    const page = efb.open();
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    await toRunway(world, nav);
+    assert.deepEqual(sets(world), [78]);
+    await linesUp(pilot);
+    assert.deepEqual([cockpit.read(BUG), course()], [87, 87]);
+    efb.notifications.told(AT_TAKEOFF);
+    assert.match(
+      page.said("setupValues"),
+      /Heading, course \| 087° \| runway 09 \| NAV2 course \| 078°/,
+    );
+
+    // Not before 400 ft above the ground, 34 s after the lift-off.
+    await takesOff(pilot);
+    assert.equal(course(), 87);
+    await nav.fly(RW, WP1);
+    assert.equal(course(), shown(RW, WP1));
+    efb.notifications.told(
+      "NAV1 course 057°, leg to WP1: it follows the GPS's legs",
+    );
+    assert.match(
+      page.said("setupValues"),
+      /Heading \| 087° \| runway 09 \| NAV1 course \| 057° \| leg to WP1/,
+    );
+    assert.equal(sets(world).length, 3);
+
+    // The next, a few seconds after it came, and only once.
+    await nav.fly(WP1, WP2, { seconds: 4 });
+    assert.equal(course(), 57);
+    await nav.fly(WP1, WP2, { seconds: 6 });
+    assert.equal(course(), 117);
+    await nav.fly(WP1, WP2);
+    assert.equal(sets(world).length, 4);
+    assert.match(page.said("setupValues"), /NAV1 course \| 117° \| leg to WP2/);
+
+    // Direct to a point two on, without one before it.
+    const from = world.sim.position();
+    await nav.fly(null, WP4, { seconds: 60 });
+    assert.equal(course(), shown(from, WP4));
+    await nav.fly(null, WP4);
+    assert.equal(sets(world).length, 5);
+
+    // In HDG mode, too: it isn't what the course is for.
+    pilot.set({ [HDG]: 1 });
+    await nav.fly(WP4, WP3, { seconds: 30 });
+    assert.equal(course(), 357);
+    assert.deepEqual([cockpit.read("NAV OBS:2"), cockpit.read(BUG)], [78, 87]);
+    efb.notifications.toldNoMore(TOLD);
+    assert.deepEqual(logged(world), [
+      "GPS leg from RW09 to WP1: desired track 56.9°, by its points 56.9° magnetic, 59.9° true, flown 57.6° magnetic: NAV1 course follows it as told",
+    ]);
+  },
+);
+
+flight(
+  "a course the pilot turned stays until the next leg; turned on two in a row, for the flight",
+  async (world, pilot) => {
+    const { cockpit, efb } = world;
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1, { seconds: 60 });
+    assert.equal(course(), 57);
+    pilot.set({ [COURSE]: 200 });
+    await nav.fly(RW, WP1);
+    assert.equal(course(), 200);
+    await nav.fly(WP1, WP2);
+    assert.equal(course(), 117);
+    // Turned and turned back, it isn't the pilot's.
+    pilot.set({ [COURSE]: 130 });
+    await nav.fly(WP1, WP2, { seconds: 3, nm: 0 });
+    pilot.set({ [COURSE]: 117 });
+    await nav.fly(WP2, WP3);
+    assert.equal(course(), 87);
+    // The pilot's own as the leg came is that leg's, too.
+    nav.leg(WP3, WP4);
+    await world.run(2);
+    pilot.set({ [COURSE]: 40 });
+    await nav.fly(WP3, WP4);
+    assert.equal(course(), 40);
+    await nav.fly(WP4, WP3, { seconds: 30 });
+    assert.equal(course(), 357);
+    pilot.set({ [COURSE]: 10 });
+    await nav.fly(WP4, WP3);
+    for (const [a, b] of [
+      [WP3, WP2],
+      [WP2, WP1],
+    ]) {
+      await nav.fly(a, b);
+      assert.equal(course(), 10, b.ident);
+    }
+    assert.ok(
+      logged(world).includes(
+        "NAV1 course left to the pilot for this flight: turned on 2 legs in a row",
+      ),
+    );
+    efb.notifications.never(/not taken/);
+  },
+);
+
+flight(
+  "the pilot who turns it to each leg's own is never in its way",
+  async (world, pilot) => {
+    const nav = navigator(world);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    const before = sets(world).length;
+    for (const [a, b, to] of [
+      [WP1, WP2, 118],
+      [WP2, WP3, 86],
+      [WP3, WP4, 177],
+    ]) {
+      nav.leg(a, b);
+      await world.run(2);
+      pilot.set({ [COURSE]: to });
+      await nav.fly(a, b);
+      assert.equal(world.cockpit.read(COURSE), to);
+    }
+    assert.equal(sets(world).length, before);
+    await nav.fly(WP4, WP3, { seconds: 30 });
+    assert.equal(world.cockpit.read(COURSE), 357);
+  },
+);
+
+flight(
+  "turned before takeoff, e.g. to a radial, it stays at the line-up and through the first leg",
+  async (world, pilot) => {
+    const { cockpit, efb } = world;
+    const nav = navigator(world);
+    await toRunway(world, nav);
+    pilot.set({ [COURSE]: 200 });
+    await pilot.taxi(30, 0);
+    await linesUp(pilot);
+    assert.deepEqual([cockpit.read(BUG), cockpit.read(COURSE)], [87, 200]);
+    efb.notifications.told("Heading bug 087°, runway 09");
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    assert.equal(cockpit.read(COURSE), 200);
+    await nav.fly(WP1, WP2);
+    assert.equal(cockpit.read(COURSE), 117);
+    assert.ok(
+      logged(world).includes(
+        "NAV1 course not set for runway 09: 200° is the pilot's",
+      ),
+    );
+  },
+);
+
+flight(
+  "the CDI on NAV1, or a localizer on it: the course is the pilot's; back on GPS it goes to the leg's",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    const nav = navigator(world);
+    const course = () => cockpit.read(COURSE);
+    // On the ground, on a VOR received with the CDI on it.
+    await toRunway(world, nav, { "GPS DRIVES NAV1": 0, "NAV HAS NAV:1": 1 });
+    await linesUp(pilot);
+    assert.deepEqual([cockpit.read(BUG), course()], [87, 78]);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    assert.equal(course(), 78);
+    pilot.set({ "GPS DRIVES NAV1": 1 });
+    await nav.fly(WP1, WP2, { seconds: 60 });
+    assert.equal(course(), 117);
+
+    // The ILS tuned and its course dialled, on GPS until it is captured, over
+    // two more points.
+    pilot.set({ "NAV HAS LOCALIZER:1": 1, [COURSE]: 88 });
+    await nav.fly(WP1, WP2);
+    await nav.fly(WP2, WP3);
+    await nav.fly(WP3, WP4, { seconds: 60 });
+    pilot.set({ "GPS DRIVES NAV1": 0 });
+    await nav.fly(WP3, WP4);
+    assert.equal(course(), 88);
+    assert.deepEqual(
+      logged(world).map((l) => l.replace(/^GPS leg.*magnetic: /, "")),
+      [
+        "NAV1 course not set for runway 09: the CDI is on NAV1",
+        "NAV1 course left alone, the CDI isn't on GPS",
+        "NAV1 course follows it as told",
+        "NAV1 course left alone, NAV1 receives a localizer",
+      ],
+    );
+  },
+);
+
+for (const [name, tells, by, track] of [
+  [
+    "none told",
+    () => 0,
+    "NAV1 course follows the points",
+    /desired track not told/,
+  ],
+  [
+    "a wrong one told",
+    () => 300,
+    "NAV1 course follows the points",
+    /desired track 300\.0°/,
+  ],
+  [
+    "a true one told",
+    (from, to) => courseTo(from, to),
+    "NAV1 course follows it, told as a true one",
+    /desired track 59\.9°/,
+  ],
+]) {
+  flight(
+    "the desired track, " + name + ": the course is the points' all the same",
+    async (world, pilot) => {
+      const nav = navigator(world, tells);
+      await toRunway(world, nav);
+      await linesUp(pilot);
+      await takesOff(pilot);
+      await nav.fly(RW, WP1);
+      assert.equal(world.cockpit.read(COURSE), 57);
+      await nav.fly(WP1, WP2);
+      assert.equal(world.cockpit.read(COURSE), 117);
+      const [line, ...more] = logged(world);
+      assert.ok(line.endsWith(": " + by), line);
+      assert.match(line, track);
+      assert.deepEqual(more, []);
+    },
+  );
+}
+
+flight(
+  "the log calls a leg not plausible only a minute into the air, not after a long taxi",
+  async (world, pilot) => {
+    const nav = navigator(world, () => 300);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    // Off the leg's line at first, straight out, past 400 ft.
+    pilot.set({ "GROUND VELOCITY": 90, "GPS GROUND TRUE TRACK": 90 });
+    world.sim.climb = { toFt: 3000, fpm: 700 };
+    await world.run(15);
+    assert.ok(world.cockpit.read("PLANE ALT ABOVE GROUND") > 400);
+    assert.deepEqual(logged(world), []);
+    await world.run(45);
+    assert.match(logged(world)[0], /left alone, not plausible$/);
+  },
+);
+
+flight(
+  "without where the points are, the one told, once steady and flown; one that fits nothing leaves the course, and the log says so",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    let wrong = false;
+    const nav = navigator(world, (from, to) =>
+      wrong ? 300 : magnetic(courseTo(from, to)),
+    );
+    const [first, second, third] = [WP1, WP2, WP3].map((p) => ({
+      ident: p.ident,
+      lat: p.lat,
+      lon: p.lon,
+    }));
+    // The navigator flies to them, and tells the sim their idents alone.
+    const flies = async (a, b) => {
+      nav.leg(a, b);
+      pilot.set({
+        "GPS WP PREV LAT": 0,
+        "GPS WP PREV LON": 0,
+        "GPS WP NEXT LAT": 0,
+        "GPS WP NEXT LON": 0,
+        "GPS GROUND TRUE TRACK": courseTo(world.sim.position(), b),
+        "GROUND VELOCITY": 120,
+      });
+      await world.run(100);
+    };
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    world.sim.climb = { toFt: 3000, fpm: 700 };
+    await flies(RW, first);
+    assert.equal(cockpit.read(COURSE), 57);
+    wrong = true;
+    await flies(first, second);
+    await flies(second, third);
+    assert.equal(cockpit.read(COURSE), 57);
+    assert.deepEqual(
+      logged(world).map((l) => l.replace(/, flown .* magnetic: /, ": ")),
+      [
+        "GPS leg from RW09 to WP1: desired track 56.9°, by its points not known: NAV1 course follows it as told and flown",
+        "GPS leg from WP1 to WP2: desired track 300.0°, by its points not known: NAV1 course left alone, not plausible",
+      ],
+    );
+  },
+);
+
+flight("on an arc the course hunts not", async (world, pilot) => {
+  const nav = navigator(world);
+  await toRunway(world, nav);
+  await linesUp(pilot);
+  await takesOff(pilot);
+  await nav.fly(RW, WP1);
+  const before = sets(world).length;
+  // A quarter of a circle, 5 NM around, from WP1, its desired track along it.
+  const centre = along(WP1, 180, 5);
+  const end = Object.assign(along(centre, 90, 5), { ident: "ARC" });
+  nav.leg(WP1, end);
+  for (let deg = 0; deg < 90; deg += 0.4) {
+    const track = 90 + deg;
+    pilot.set({
+      "GPS GROUND TRUE TRACK": track,
+      "GPS WP DESIRED TRACK": magnetic(track),
+    });
+    await world.run(1);
+  }
+  assert.deepEqual(sets(world).slice(before), []);
+  await nav.fly(end, WP4, { seconds: 60 });
+  assert.equal(world.cockpit.read(COURSE), shown(end, WP4));
+});
+
+flight(
+  "an arc whose desired track is told in whole degrees, a wide one, and a hold leave the course",
+  async (world, pilot) => {
+    const nav = navigator(world);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    const before = sets(world).length;
+    const flies = async (track, told, seconds) => {
+      pilot.set({
+        "GPS GROUND TRUE TRACK": track,
+        "GPS WP DESIRED TRACK": told,
+      });
+      await world.run(seconds);
+    };
+    const centre = along(WP1, 180, 12);
+    nav.leg(WP1, Object.assign(along(centre, 60, 12), { ident: "ARC" }));
+    for (let deg = 0; deg < 60; deg += 0.159) {
+      await flies(90 + deg, Math.round(magnetic(90 + deg)), 1);
+    }
+    // To where it began, out and in, each a minute.
+    nav.leg(WP2, WP2);
+    for (const track of [270, 90, 270]) {
+      await flies(track, magnetic(track), 60);
+    }
+    assert.deepEqual(sets(world).slice(before), []);
+  },
+);
+
+flight(
+  "points without a name, all USR, are each a leg's of their own",
+  async (world, pilot) => {
+    const nav = navigator(world);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    const [a, b, c, d] = [WP1, WP2, WP3, WP4].map((p) =>
+      Object.assign({}, p, { ident: "USR" }),
+    );
+    for (const [from, to] of [
+      [a, b],
+      [b, c],
+      [c, d],
+    ]) {
+      await nav.fly(from, to);
+      assert.equal(world.cockpit.read(COURSE), shown(from, to));
+    }
+  },
+);
+
+flight(
+  "an ILS tuned and dialled out of its range, or the GPS in OBS mode: the course is the pilot's, over more than one point",
+  async (world, pilot) => {
+    const course = () => world.cockpit.read(COURSE);
+    const nav = navigator(world);
+    // One on NAV1 since the stand is not the pilot's for the approach.
+    await toRunway(world, nav, { "NAV ACTIVE FREQUENCY:1": 110.5 });
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    assert.equal(course(), 57);
+    pilot.set({ "NAV ACTIVE FREQUENCY:1": 111.35, [COURSE]: 271 });
+    await nav.fly(WP1, WP2);
+    await nav.fly(WP2, WP3);
+    await nav.fly(WP3, WP4);
+    assert.equal(course(), 271);
+    // Off it again, on no localizer's: turned on one leg of the GPS's alone.
+    pilot.set({ "NAV ACTIVE FREQUENCY:1": 111.2 });
+    await nav.fly(WP4, WP3);
+    assert.equal(course(), 357);
+    pilot.set({ "GPS OBS ACTIVE": 1, [COURSE]: 30 });
+    await nav.fly(WP3, WP2);
+    await nav.fly(WP2, WP1);
+    assert.equal(course(), 30);
+  },
+);
+
+flight(
+  "legs flown by a VOR, its radials turned on each, don't leave the course to the pilot for the flight",
+  async (world, pilot) => {
+    const nav = navigator(world);
+    await toRunway(world, nav, { "GPS DRIVES NAV1": 0, "NAV HAS NAV:1": 1 });
+    await linesUp(pilot);
+    await takesOff(pilot);
+    for (const [from, to, radial] of [
+      [RW, WP1, 50],
+      [WP1, WP2, 110],
+      [WP2, WP3, 80],
+    ]) {
+      await nav.fly(from, to, { seconds: 20 });
+      pilot.set({ [COURSE]: radial });
+      await nav.fly(from, to);
+      assert.equal(world.cockpit.read(COURSE), radial);
+    }
+    pilot.set({ "GPS DRIVES NAV1": 1 });
+    await nav.fly(WP3, WP4);
+    assert.equal(world.cockpit.read(COURSE), 177);
+  },
+);
+
+flight(
+  "after a touch and go it stays the pilot's; after a landing and another line-up it goes to the same leg again",
+  async (world, pilot) => {
+    const { cockpit } = world;
+    const nav = navigator(world);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1, { seconds: 60 });
+    assert.equal(cockpit.read(COURSE), 57);
+    const before = sets(world).length;
+    pilot.set({ [COURSE]: 200 });
+    await pilot.touchAndGo();
+    await nav.fly(RW, WP1, { seconds: 60 });
+    assert.equal(cockpit.read(COURSE), 200);
+    assert.equal(sets(world).length, before);
+    pilot.set({ [COURSE]: 57 });
+    await pilot.land();
+    // Off the runway, and back to its beginning.
+    const { lat, lon } = along(EDAA, 0, 0.3);
+    pilot.set({
+      "PLANE LATITUDE": lat,
+      "PLANE LONGITUDE": lon,
+      "ON ANY RUNWAY": 1,
+    });
+    await pilot.stand(5);
+    await linesUp(pilot);
+    assert.equal(cockpit.read(COURSE), 87);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    assert.equal(cockpit.read(COURSE), 57);
+  },
+);
+
+flight(
+  "the app started again in flight leaves the leg's course, which may be the pilot's, and follows the next",
+  async (world, pilot) => {
+    const { cockpit, skyDemon } = world;
+    const nav = navigator(world);
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    pilot.powerOn();
+    pilot.startEngine();
+    pilot.set({
+      "SIM ON GROUND": 0,
+      "PLANE ALT ABOVE GROUND": 3000,
+      "GPS DRIVES NAV1": 1,
+      [COURSE]: 200,
+      "PLANE LATITUDE": WP1.lat,
+      "PLANE LONGITUDE": WP1.lon,
+    });
+    await nav.fly(WP1, WP2);
+    assert.deepEqual(sets(world), []);
+    await nav.fly(WP2, WP3);
+    assert.equal(cockpit.read(COURSE), 87);
+  },
+  { begunInAir: true },
+);
+
+flight(
+  "switched off, neither goes to the runway nor along the legs; SkyDemonConnect started again meanwhile stops neither",
+  async (world, pilot) => {
+    const { cockpit, server, skyDemonConnect } = world;
+    const nav = navigator(world);
+    server.cockpitBug = false;
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    assert.deepEqual([cockpit.read(BUG), cockpit.read(COURSE)], [78, 78]);
+    server.cockpitBug = true;
+    await nav.fly(WP1, WP2, { seconds: 60 });
+    assert.equal(cockpit.read(COURSE), 117);
+    skyDemonConnect.quit();
+    await nav.fly(WP1, WP2);
+    await nav.fly(WP2, WP3);
+    assert.equal(cockpit.read(COURSE), 87);
+    skyDemonConnect.start();
+    await nav.fly(WP3, WP4);
+    assert.equal(cockpit.read(COURSE), 177);
+  },
+);
+
+for (const avionics of ["G1000", "G3000", "G3X Touch"]) {
+  flight(
+    "with a " + avionics + " the course is the avionics'",
+    async (world, pilot) => {
+      const nav = navigator(world);
+      await toRunway(world, nav);
+      await linesUp(pilot);
+      world.efb.notifications.told(/Heading bug 087°, runway 09$/);
+      await takesOff(pilot);
+      await nav.fly(RW, WP1);
+      await nav.fly(WP1, WP2);
+      // Nor until its route plugin asks SkyDemonConnect again.
+      world.skyDemonConnect.quit();
+      await world.run(2);
+      world.skyDemonConnect.start();
+      await nav.fly(WP2, WP3);
+      assert.deepEqual(sets(world), [78]);
+      assert.deepEqual(logged(world), []);
+    },
+    { avionics },
+  );
+}

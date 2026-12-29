@@ -23,7 +23,7 @@ loading fuel and payload by hand in [The EFB app](efb.md).
   [without a route](#without-a-route)
 - [Arrival presets](#arrival-presets)
 - [The next call](#the-next-call)
-- [The heading bug at takeoff and on final](#the-heading-bug)
+- [The heading bug and course from takeoff on](#the-heading-bug)
 
 ## What it sets
 
@@ -43,13 +43,13 @@ of the airport at the route's first point:
 | NAV2                                             | the route's second VOR, standby its third                                                                                                                                                              | the route                                   | without that VOR                                                                                                                                                                                           |
 | ADF standby                                      | the route's first NDB                                                                                                                                                                                  | the route                                   | without an NDB                                                                                                                                                                                             |
 | Heading bug                                      | the first leg's magnetic course; lined up on a runway, its magnetic heading                                                                                                                            | the route, MSFS's magnetic variation        | without an autopilot                                                                                                                                                                                       |
-| Course of NAV1 and NAV2                          | the course to the VOR on its active, else the first leg's                                                                                                                                              | the route, the VOR's declination            | without a NAV radio                                                                                                                                                                                        |
+| Course of NAV1 and NAV2                          | the course to the VOR on its active, else the first leg's; NAV1's lined up on a runway, [set by hand](#the-heading-bug), its heading                                                                   | the route, the VOR's declination            | without a NAV radio                                                                                                                                                                                        |
 | Altimeter                                        | the QNH, rounded down, in hPa or in inHg as the field gives it; also on the other altimeters, e.g. the COWS DA40's standby one                                                                         | MSFS's sea-level pressure                   | below 900 or above 1100 hPa                                                                                                                                                                                |
 | Autopilot's altitude                             | VFR: the first leg's altitude; IFR: the filed level                                                                                                                                                    | the route                                   | while an altitude hold is engaged, without an autopilot, or for a route without an altitude                                                                                                                |
 | Transponder's code                               | VFR: 1200 in Canada and the USA with Alaska, Hawaii, Guam, Puerto Rico and the US Virgin Islands, 7000 where the code starts with E or L, most of Europe, and in the Canary Islands, Ceuta and Melilla | the departure's ICAO code or region         | elsewhere; IFR; over a code ATC may have assigned; after the first set-up, but for a new place after a move; in a turnaround                                                                               |
 | COM standby for the arrival, in flight           | see [Arrival presets](#arrival-presets)                                                                                                                                                                | MSFS's airport data of the destination      | what you tuned already, and all of it on a circuit                                                                                                                                                         |
 | COM1 standby, whom you call next                 | see [The next call](#the-next-call)                                                                                                                                                                    | MSFS's airport data; a FIS also openAIP's   | what you tuned already                                                                                                                                                                                     |
-| Heading bug, at takeoff and on final             | see [The heading bug](#the-heading-bug)                                                                                                                                                                | MSFS's runway, the approach in the avionics | in HDG mode; over the bug you turned before takeoff                                                                                                                                                        |
+| Heading bug and course, from takeoff on          | see [The heading bug](#the-heading-bug)                                                                                                                                                                | MSFS's runway, the approach in the avionics | the bug in HDG mode; over what you turned yourself                                                                                                                                                         |
 
 What isn't set stays as it is, and so does a radio the aircraft lacks.
 Where no route counts for the flight, only the altimeter and the COM
@@ -69,7 +69,7 @@ came from, e.g. Autopilot altitude 2,500 ft: the route's first leg, the
 Heading 110 degrees with runway 11, set at takeoff, and what it didn't set
 and why, e.g. ADF not set: no NDB on the route; below Set-up switches,
 create aircraft the switches Cockpit set-up, With fuel and payload,
-Next frequency on standby and Heading bug at takeoff and on final, all on,
+Next frequency on standby and Heading bug and course, all on,
 Create SkyDemon aircraft, and SkyDemonConnect's version">
 
 The page **Cockpit**, both its lines tapped.
@@ -155,7 +155,7 @@ payload** still loads them, and the check
 [before takeoff](efb.md#before-takeoff) still compares them.
 
 **Next frequency on standby** turns [the next call](#the-next-call) off
-and on, and **Heading bug at takeoff and on final**
+and on, and **Heading bug and course**
 [the heading bug](#the-heading-bug) then, each on its own: both also work
 with **Cockpit set-up** off.
 
@@ -324,13 +324,36 @@ Each comes once: turn the bug after it, and it stays. On the ground, a bug
 you turned yourself stays too, e.g. to the heading ATC gave you. It is never
 set while **HDG** is on, also with the flight director alone: on vectors it
 follows once the localizer is captured. A go-around leaves it, and the next
-final sets it anew. Only the bug is set, never a mode, a course or an
-altitude, and in other avionics, whose approach SkyDemonConnect can't see,
-only at takeoff.
+final sets it anew. Never set are a mode or an altitude, and in other
+avionics, whose approach SkyDemonConnect can't see, the bug only at takeoff.
 
-A notification says so, e.g. `Heading bug 247°, runway 25`, or that the
-aircraft didn't take it, then turn it yourself; the page **Cockpit** shows
-it as **Heading**. To set it all by hand, turn **Heading bug at takeoff and
-on final** off on that page.
+In those, without a route plugin, e.g. with a TDS GTN and an HSI whose
+course you turn by hand, NAV1's course goes along:
+
+- lined up for takeoff, with the bug to the runway's heading;
+- from 400 ft above the ground on, to the desired track of each leg of the
+  GPS, once, some ten seconds after the leg came, also in **HDG**.
+
+The course is yours, and stays:
+
+- once you turned it: before takeoff through the first leg, in flight until
+  the next leg, and on two legs in a row for the flight;
+- with NAV1 on a VOR of the route, as the set-up tunes the first, or on one
+  you tapped, also with the CDI on GPS;
+- in flight with the CDI on NAV1, or with a localizer that NAV1 receives or
+  you tuned since the takeoff; lined up with the CDI on NAV1 where that
+  receives a station;
+- with the GPS in OBS mode, and along an arc.
+
+NAV2's course stays. The GPS's desired track counts only where it fits its
+points or the track you fly. UNCONFIRMED in the sim: that a GTN tells all
+this, and how an autopilot in **NAV** takes the course; the log says once a
+flight what the GPS told.
+
+A notification says so, e.g. `Heading bug 247°, runway 25` or
+`Heading bug and course 247°, runway 25`, of the legs the first alone, or
+that the aircraft didn't take it, then turn it yourself; the page **Cockpit**
+shows them as **Heading** and **NAV1 course**. To set it all by hand, turn
+**Heading bug and course** off on that page.
 
 The exact rules: [The heading bug](rules.md#the-heading-bug).

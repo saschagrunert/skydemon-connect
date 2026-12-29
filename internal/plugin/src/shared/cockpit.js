@@ -201,7 +201,7 @@
       this.loadsOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
-      // bug: the heading bug, at takeoff and on final.
+      // bug: the heading bug, at takeoff and on final, with NAV1's course.
       this.bug = new HeadingBug(this);
       // looking: a set-up looks for its departure, see setUp.
       this.looking = false;

@@ -644,8 +644,8 @@
       (m) => ({ label: "Heading", value: m[1], note: m[2] || m[3] }),
     ],
     [
-      /^(NAV[12]) course (\d+°)/,
-      (m) => ({ label: m[1] + " course", value: m[2] }),
+      /^(NAV[12]) course (\d+°)(?:, (.*)|: (runway \w+)'s)?/,
+      (m) => ({ label: m[1] + " course", value: m[2], note: m[3] || m[4] }),
     ],
     [
       /^Altimeter (?:set to )?QNH ([\d.]+ \w+)/,
@@ -857,9 +857,9 @@
         continue;
       }
       const figure = setupFigure(l);
-      // Not the heading bug's at takeoff or on final, see withBug, which says
-      // itself what it was set to.
-      const since = /^Heading bug \d+°, /.test(l);
+      // Not the heading bug's or NAV1's course's since, see withSince, which
+      // say themselves what they were set to.
+      const since = /^(?:Heading bug|NAV1 course) \d+°, /.test(l);
       if (figure && !since && earlier.length > 0 && n >= earlier.length) {
         figure.note = [figure.note, "changed"].filter(Boolean).join(", ");
       }
@@ -884,20 +884,20 @@
   }
 
   /**
-   * lines, those of a cockpit set-up, with bug, what the heading bug was set to
-   * since, see HeadingBug, "" for nothing, in the place of theirs of it, else
-   * last.
+   * lines, those of a cockpit set-up, with those of since, what the heading bug
+   * and NAV1's course were set to since, see HeadingBug and CourseFollow, ""
+   * for nothing, each in the place of theirs of it, else last.
    * @param {string[]} lines
-   * @param {string} bug
+   * @param {string[]} since
    */
-  function withBug(lines, bug) {
-    if (!bug) {
-      return lines;
-    }
-    const at = lines.findIndex((l) => labelOf(l) === "Heading");
-    const others = lines.filter((l) => labelOf(l) !== "Heading");
-    others.splice(at < 0 ? others.length : at, 0, bug);
-    return others;
+  function withSince(lines, since) {
+    return since.filter(Boolean).reduce((all, line) => {
+      const label = labelOf(line.replace(NOT_TAKEN, ""));
+      const at = all.findIndex((l) => labelOf(l) === label);
+      const others = all.filter((l) => labelOf(l) !== label);
+      others.splice(at < 0 ? others.length : at, 0, line);
+      return others;
+    }, lines);
   }
 
   /**

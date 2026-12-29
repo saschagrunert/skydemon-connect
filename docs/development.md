@@ -378,7 +378,7 @@ script's fragments, in the order it lists them, a blank line apart:
   `recheck.js`, the reads again after it, `setup-steps.js`, its steps and
   summary, `arrival.js`, the arrival presets, `next-call.js`, the
   frequency called next, and `heading-bug.js`, the heading bug at takeoff
-  and on final.
+  and on final; NAV1's course after it is the EFB app's `course.js`.
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
   e.g. the avionics, the loads, the levels, the tracker, the sender, the
   HTML and the view.
@@ -398,6 +398,15 @@ pull request (`.gitattributes`). Should
 `make format` change a script, make the same change in its fragment.
 The tests' coverage for Codecov, of `make test-js JS_COVERAGE=1`, is of
 the scripts too, so a shared fragment's lines count in each.
+
+Not yet confirmed in the sim, of
+[NAV1's course](cockpit-setup.md#the-heading-bug) along the GPS's legs, see
+`course.js` of the EFB app; the log's `GPS leg from … to …` tells the values:
+
+- that a TDS GTN writes `GPS WP DESIRED TRACK`, magnetic, where the leg's
+  points are, `GPS DRIVES NAV1`, also as its CDI goes to VLOC, and
+  `GPS OBS ACTIVE`: only the points' idents were seen;
+- how an autopilot in NAV takes the HSI's course while the GPS drives it.
 
 Not yet confirmed in the sim, of [the approach's card](efb.md#the-approach),
 see `approach.js` of the route plugin and of the EFB app:

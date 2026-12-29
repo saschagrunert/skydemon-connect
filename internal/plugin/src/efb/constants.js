@@ -68,8 +68,8 @@
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
   // the fuel and payload in it, with SETUP_LOADS_PARAM alike, the next
-  // frequency on standby, with SETUP_NEXT_PARAM, or the heading bug at
-  // takeoff and on final, with SETUP_BUG_PARAM: SkyDemonConnect keeps
+  // frequency on standby, with SETUP_NEXT_PARAM, or the heading bug
+  // and course, with SETUP_BUG_PARAM: SkyDemonConnect keeps
   // them, and tells them with each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";

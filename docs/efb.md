@@ -192,7 +192,9 @@ below a tap. What asks for something stands above them.
   airport has it, and why. **All it set, and why** lists each value with
   where it came from, what else it didn't set, and when the route was handed
   to the avionics, with **Send again**.
-  Set again for a changed route, it marks what changed. From
+  Set again for a changed route, it marks what changed; the
+  [heading bug and course](cockpit-setup.md#the-heading-bug) set since show
+  in their places. From
   [the turnaround](cockpit-setup.md#a-turnaround) after a landing on, it
   is of the next set-up, or says what that waits for.
 - **Set-up switches, create aircraft,** tapped:

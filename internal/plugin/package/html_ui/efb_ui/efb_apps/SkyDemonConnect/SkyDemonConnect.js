@@ -627,8 +627,8 @@
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
   // the fuel and payload in it, with SETUP_LOADS_PARAM alike, the next
-  // frequency on standby, with SETUP_NEXT_PARAM, or the heading bug at
-  // takeoff and on final, with SETUP_BUG_PARAM: SkyDemonConnect keeps
+  // frequency on standby, with SETUP_NEXT_PARAM, or the heading bug
+  // and course, with SETUP_BUG_PARAM: SkyDemonConnect keeps
   // them, and tells them with each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
@@ -1284,7 +1284,7 @@
    * cockpit set-up is on, as it is unless the answer says it's off, also
    * from an older one; loads alike whether it loads the fuel and payload, and
    * next whether the next frequency goes on standby, see NextCall, bug
-   * whether the heading bug is set at takeoff and on final, see HeadingBug,
+   * whether the heading bug and course are set, see HeadingBug,
    * and bugDone, for the EFB app, what the route plugin did of it, "" for
    * nothing; setupDone, for the EFB app, what its set-up did, also
    * with a 404, "" for nothing, see CockpitSetup, setupRun the number of
@@ -5350,7 +5350,7 @@
       this.loadsOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
-      // bug: the heading bug, at takeoff and on final.
+      // bug: the heading bug, at takeoff and on final, with NAV1's course.
       this.bug = new HeadingBug(this);
       // looking: a set-up looks for its departure, see setUp.
       this.looking = false;
@@ -10612,9 +10612,10 @@
    * magnetic course, and the course selector of each NAV radio the aircraft
    * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
-   * vorLegCourse, else to the first leg's: in the summary as CRS1 or
-   * CRS2 where it differs from the bug, see summaryParts. See
-   * CockpitSetup.attempt for steps and skipped.
+   * vorLegCourse, else to the first leg's, but NAV1's to that runway's with
+   * the bug where the pilot turns it by hand, see HeadingBug.course: in the
+   * summary as CRS1 or CRS2 where it differs from the bug, see summaryParts.
+   * See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -10662,7 +10663,12 @@
         keeper: "NAV radio",
         what,
         text: (v) => setupVarText(key, v) + "°",
-        line: what + ": " + leg + " magnetic course, " + variation(course),
+        line:
+          what +
+          ": " +
+          leg +
+          (course === r ? " magnetic heading, " : " magnetic course, ") +
+          variation(course),
         notTaken: what + " not taken by this aircraft",
       };
       steps.push(step);
@@ -10675,10 +10681,15 @@
     for (const n of navs) {
       const vor = vors[n - 1];
       const to = vor ? vorLegCourse(w, vor) : null;
+      const along = n === 1 && !vor && autopilot && r && r.hand ? r : null;
       const step = add(
         n,
-        to || c,
-        to ? "the leg to " + ident(vor) + "'s" : "the first leg's",
+        to || along || c,
+        to
+          ? "the leg to " + ident(vor) + "'s"
+          : along
+            ? "runway " + along.name + "'s"
+            : "the first leg's",
       );
       // Set again only with its radio on that VOR, see again.
       if (to) {
@@ -13390,8 +13401,8 @@
   /**
    * The runway the aircraft is lined up on, see linedUp: key, the airport's
    * and its own name, which name has alone, and its heading as magneticCourse
-   * has it.
-   * @typedef {{ key: string, name: string, magnetic: number, course: number, variation: number }} LinedUp
+   * has it; hand, NAV1's course goes there too, see HeadingBug.course.
+   * @typedef {{ key: string, name: string, magnetic: number, course: number, variation: number, hand?: boolean }} LinedUp
    */
 
   /**
@@ -13474,12 +13485,39 @@
   }
 
   /**
+   * What to tell of steps, the bug's and NAV1's course's, or either's, read
+   * back: one line for both where they are alike, e.g. "Heading bug and course
+   * 019°, runway 02"; null for nothing.
+   * @param {SetupStep[]} steps
+   * @returns {ArrivalTold | null}
+   */
+  function bugTold(steps) {
+    const told = steps.filter((s) => s.result !== "");
+    const [bug, course] = told.map((s) => String(s.shown));
+    if (!bug) {
+      return null;
+    }
+    const both = course && bug.replace("Heading bug", "NAV1 course") === course;
+    const line = both
+      ? bug.replace("Heading bug", "Heading bug and course")
+      : bug + (course ? "; " + course : "");
+    return { line, summary: line, ok: told.every((s) => s.result !== "not") };
+  }
+
+  /**
+   * What follows NAV1's course where the pilot turns it by hand, see
+   * CourseFollow, the EFB app's.
+   * @typedef {{ line: string, reset: () => void, nextFlight: () => void, sets: (steps: SetupStep[]) => void, along: (m: { key: string, magnetic: number, of: string }) => SetupStep | null }} HandCourse
+   */
+
+  /**
    * Sets the heading bug at two moments: as the aircraft lined up for
    * takeoff, see atTakeoff, to that runway's heading, and as it is
    * established on the final of the approach loaded, see atFinal, to its
    * course: so that HDG goes on straight ahead there. Once at each, and
-   * nothing but the bug; never while HDG mode flies it. At a takeoff not over
-   * a bug the pilot turned on the ground, e.g. to ATC's heading. The takeoff
+   * nothing but the bug, at a takeoff with NAV1's course where the pilot turns
+   * that by hand, see course; never while HDG mode flies it. At a takeoff not
+   * over a bug the pilot turned on the ground, e.g. to ATC's heading. The takeoff
    * by the one of the EFB app and the route plugin that sets up the cockpit,
    * see mine, the final by the plugin alone, which knows the approach. The
    * set-up owns it, see CockpitSetup, but its switch doesn't turn it off.
@@ -13494,9 +13532,15 @@
       this.on = false;
       /** @type {() => ApproachFinal | null} */
       this.final = () => null;
+      // course: NAV1's, which the pilot turns by hand, the EFB app's alone,
+      // null in a route plugin, whose avionics turn theirs.
+      /** @type {HandCourse | null} */
+      this.course = null;
       // flight counts the sim's flights; setting: a set not read back yet.
       this.flight = 0;
       this.setting = false;
+      // settled: the avionics have had power for SETUP_POWER_MS, see look.
+      this.settled = false;
       // Set by reset and nextFlight, here too for their types.
       this.mine = false;
       this.line = "";
@@ -13521,6 +13565,9 @@
       this.powerAt = 0;
       this.shownBy = 0;
       this.nextFlight();
+      if (this.course) {
+        this.course.reset();
+      }
     }
 
     /** Starts the next flight, see CockpitSetup.nextFlight. */
@@ -13543,6 +13590,9 @@
       /** @type {{ at: { lat: number, lon: number }, fac: any, tries: number, asks: boolean } | null} */
       this.field = null;
       this.said = "";
+      if (this.course) {
+        this.course.nextFlight();
+      }
     }
 
     /**
@@ -13551,7 +13601,8 @@
      * @param {any} fac
      */
     linedUpAt(fac) {
-      return this.on ? linedUp(fac) : null;
+      const runway = this.on ? linedUp(fac) : null;
+      return runway && Object.assign(runway, { hand: !!this.course });
     }
 
     /**
@@ -13569,6 +13620,9 @@
         this.line = "";
         this.takeoff = runway ? runway.key : this.takeoff;
       }
+      if (this.course) {
+        this.course.sets(steps);
+      }
     }
 
     /**
@@ -13579,14 +13633,15 @@
      * @returns {Promise<ArrivalTold | null> | null}
      */
     look() {
-      if (!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
-        return null;
-      }
       const now = Date.now();
-      const bug = setupVar("hdg");
       const powered = avionicsPowered(this.setup.busSeen || avionicsBusSeen());
       this.powerAt = powered ? this.powerAt || now : 0;
       const settled = powered && now - this.powerAt >= SETUP_POWER_MS;
+      this.settled = settled;
+      if (!SimVar.GetSimVarValue("AUTOPILOT AVAILABLE", "bool")) {
+        return null;
+      }
+      const bug = setupVar("hdg");
       const ground = onGround();
       if (this.shownBy) {
         // Shown or not taken: from now on, one that changes is the pilot's.
@@ -13757,12 +13812,12 @@
     /**
      * Sets the bug, now, to m's, once, but not in HDG mode, which m waits
      * for to end, nor, for a takeoff, over the pilot's, nor where it is there
-     * already: why not goes to the log, once. Read back, not set again, and
-     * left to the pilot from then on: no read again nor set again of the
-     * set-up puts its own back. The framework's directors tell the sim of
-     * HDG mode, also as the flight director's alone, and of TRK mode alike.
-     * UNCONFIRMED: that aircraft with an autopilot of their own do. Returns
-     * what to tell, null for nothing. Never fails.
+     * already: why not goes to the log, once. At a takeoff NAV1's course
+     * alike, see course, but where the bug is the pilot's. The framework's
+     * directors tell the sim of HDG mode, also as the flight director's
+     * alone, and of TRK mode alike. UNCONFIRMED: that aircraft with an
+     * autopilot of their own do. Returns what to tell, null for nothing.
+     * Never fails.
      * @param {{ key: string, magnetic: number, of: string }} m
      * @param {number} now
      * @returns {Promise<ArrivalTold | null>}
@@ -13771,9 +13826,10 @@
       const takeoff = onGround();
       const step = headingStep(m.magnetic, ", " + m.of);
       const hdg = SimVar.GetSimVarValue("AUTOPILOT HEADING LOCK", "bool");
+      const own = takeoff && !sameSetupVar("hdg", now, this.own);
       const why = hdg
         ? "HDG mode is on"
-        : takeoff && !sameSetupVar("hdg", now, this.own)
+        : own
           ? step.text(now) + " is the pilot's"
           : sameSetupVar("hdg", now, m.magnetic)
             ? "there already"
@@ -13781,39 +13837,61 @@
       if (!hdg) {
         this[takeoff ? "takeoff" : "arrival"] = m.key;
       }
-      if (why) {
-        if (this.said !== m.key + why) {
-          this.said = m.key + why;
-          setupNote(step.what + " not set for " + m.of + ": " + why);
-        }
+      if (why && this.said !== m.key + why) {
+        this.said = m.key + why;
+        setupNote(step.what + " not set for " + m.of + ": " + why);
+      }
+      const course =
+        takeoff && !hdg && !own && this.course ? this.course.along(m) : null;
+      const steps = (why ? [] : [step]).concat(course || []);
+      if (
+        steps.length === 0 ||
+        !(await this.put(steps, { hdg: now, crs1: setupVar("crs1") }))
+      ) {
         return null;
       }
+      if (step.result) {
+        this.line = String(step.shown);
+      }
+      if (course && this.course && course.result) {
+        this.course.line = String(course.shown);
+      }
+      return bugTold(steps);
+    }
+
+    /**
+     * Sets steps, the aircraft holding now before, by key: read back, not set
+     * again, and left to the pilot from then on: no read again nor set again
+     * of the set-up puts its own back. Whether it did, not once the flight
+     * was left. Never fails.
+     * @param {SetupStep[]} steps
+     * @param {Record<string, number>} now
+     */
+    async put(steps, now) {
       const { flight } = this;
       const live = () => this.flight === flight;
       this.setting = true;
       try {
         const { applied } = this.setup;
-        const was = applied && applied.steps.get("hdg");
-        if (applied && was) {
-          applied.steps.set("hdg", Object.assign({}, was, { result: "kept" }));
+        for (const { key } of steps) {
+          const was = applied && applied.steps.get(key);
+          if (applied && was) {
+            applied.steps.set(key, Object.assign({}, was, { result: "kept" }));
+          }
         }
-        this.sets([step]);
-        const reads = await Promise.all(setAndRead([step], live, readBacks()));
+        this.sets(steps);
+        const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (!live()) {
-          return null;
+          return false;
         }
-        readSteps([step], { hdg: now }, reads);
-        const ok = step.result !== "not";
-        const line = String(step.shown);
-        setupNote(line, !ok);
-        if (step.result === "") {
-          return null;
+        readSteps(steps, now, reads);
+        for (const s of steps) {
+          setupNote(String(s.shown), s.result === "not");
         }
-        this.line = line;
-        return { line, summary: line, ok };
+        return true;
       } catch (e) {
         console.error("[SkyDemonConnect] heading bug: " + errorText(e));
-        return null;
+        return false;
       } finally {
         this.setting = false;
       }
@@ -20372,6 +20450,591 @@
     return d > 180 ? d - 360 : d < -180 ? d + 360 : d;
   }
 
+  // ---- NAV1's course along the GPS's legs --------------------------------
+
+  // A leg of the GPS's counts once it is the same at so many looks in a row,
+  // a second apart; NAV1's course goes to it from this high above the ground
+  // on. Design values, as all below.
+  const LEG_LOOKS = 5;
+  const COURSE_AGL_FT = 400;
+  // The desired track told is the leg's this near the course between its
+  // points, and a true one this near the true course, but not the magnetic
+  // one.
+  const TOLD_DEG = 5;
+  const TOLD_TRUE_DEG = 1;
+  // It is steady while within STEADY_DEG, STEADY_LOOKS where the points
+  // agree, ALONE_LOOKS without: not on an arc some 12 NM around, which turns
+  // it by more, also where it comes in whole degrees.
+  const STEADY_DEG = 0.5;
+  const STEADY_LOOKS = 8;
+  const ALONE_LOOKS = 20;
+  // The aircraft flies a course with its track this near, and a leg's line
+  // this near it, FLOWN_LOOKS in a row.
+  const FLOWN_DEG = 10;
+  const FLOWN_OFF_M = 0.5 * METERS_PER_NM;
+  const FLOWN_LOOKS = 5;
+  // A course the pilot turned this near the leg's is the leg's.
+  const OWN_DEG = 3;
+  // A leg of no such length has no course.
+  const LEG_MIN_M = 500;
+  // After so many looks without a course for a leg, the log says so.
+  const NO_COURSE_LOOKS = 60;
+  // The pilot turned the course on so many legs in a row that were to have
+  // theirs: it is left alone for the flight.
+  const TURNED_LEGS = 2;
+
+  /**
+   * The leg of the sim's GPS: the idents of the point before and the next,
+   * "" for none, and where they are, null where the sim doesn't tell.
+   * UNCONFIRMED: that a TDS GTN tells where, only the idents were seen.
+   */
+  function gpsLeg() {
+    const [prev, next] = ["PREV", "NEXT"].map((which) => {
+      const p = {
+        lat: Number(SimVar.GetSimVarValue(`GPS WP ${which} LAT`, "degrees")),
+        lon: Number(SimVar.GetSimVarValue(`GPS WP ${which} LON`, "degrees")),
+      };
+      const ident = gpsIdent(
+        SimVar.GetSimVarValue(`GPS WP ${which} ID`, "string"),
+      );
+      return { ident, at: ident && onGlobe(p) ? p : null };
+    });
+    return { prev: prev.ident, next: next.ident, from: prev.at, to: next.at };
+  }
+
+  /**
+   * What tells leg, of gpsLeg, from others, "" for none: its idents, and where
+   * they are one, as a GTN names each point without a name USR, where it goes.
+   * Not of others, whose next point may move, e.g. on a heading.
+   * @param {ReturnType<typeof gpsLeg>} leg
+   */
+  function legKey({ prev, next, to }) {
+    const at =
+      prev === next && to
+        ? " " + to.lat.toFixed(2) + " " + to.lon.toFixed(2)
+        : "";
+    return next && prev + " to " + next + at;
+  }
+
+  /**
+   * Whether the GPS goes by the HSI's course, in OBS mode: it is the pilot's
+   * then. UNCONFIRMED: that a TDS GTN tells the sim.
+   */
+  function gpsOnCourse() {
+    return !!SimVar.GetSimVarValue("GPS OBS ACTIVE", "bool");
+  }
+
+  /**
+   * Whether mhz is a localizer's: 108.10 to 111.95, its tenths odd.
+   * @param {number} mhz
+   */
+  function localizerMhz(mhz) {
+    const tenths = Math.floor(mhz * 10 + 0.01);
+    return tenths > 1080 && tenths < 1120 && tenths % 2 === 1;
+  }
+
+  /**
+   * The step of NAV1's course to course, line telling it, see SetupStep.
+   * @param {number} course
+   * @param {string} line
+   * @returns {SetupStep}
+   */
+  function courseStep(course, line) {
+    const what = "NAV1 course " + degreesText(course) + "°";
+    return {
+      key: "crs1",
+      want: course,
+      set: keySetter("K:VOR1_SET", "number", course),
+      group: "CRS1",
+      part: "CRS1",
+      label: "CRS1",
+      keeper: "NAV radio",
+      what,
+      text: (v) => setupVarText("crs1", v) + "°",
+      line: what + line,
+      notTaken: what + " not taken by this aircraft",
+    };
+  }
+
+  /**
+   * Has NAV1's course, which the pilot of an aircraft without a route plugin
+   * turns by hand on its HSI, go with the heading bug to the runway lined up
+   * on, see along, and in flight to each leg of the GPS's, once, see look. Of
+   * the desired track the sim tells, magnetic by its documentation, only
+   * where it is plausible, see finds. Only while the GPS drives NAV1's
+   * indicator, so that an autopilot that takes the course too gets the leg
+   * it flies: UNCONFIRMED in the sim, as is that a TDS GTN tells its desired
+   * track. NAV2's course, of another indicator, stays. By the bug's switch,
+   * see HeadingBug.course.
+   */
+  class CourseFollow {
+    /**
+     * That of setup's bug from now on, see HeadingBug.course.
+     * @param {CockpitSetup} setup
+     */
+    constructor(setup) {
+      this.setup = setup;
+      setup.bug.course = this;
+      // Set by reset and nextFlight, here too for their types.
+      this.line = "";
+      this.ground = false;
+      this.own = NaN;
+      this.seen = NaN;
+      this.shownBy = 0;
+      this.nav1 = NaN;
+      this.leg = "";
+      this.at = "";
+      this.looks = 0;
+      this.flown = 0;
+      this.fits = 0;
+      this.steady = 0;
+      this.told = NaN;
+      this.handed = NaN;
+      this.turns = 0;
+      this.reset();
+    }
+
+    /** Starts over with the sim's flight, see HeadingBug.reset. */
+    reset() {
+      // line: what it did last, for the page, "" once a set-up set the course
+      // since; ground: the aircraft was on the ground since, else the first
+      // leg is one under way, whose course may be the pilot's; own: the
+      // course as it isn't the pilot's, NaN before, seen: as of the last look,
+      // shownBy: see HeadingBug; nav1: NAV1's frequency as last on the
+      // ground, NaN before.
+      this.line = "";
+      this.ground = false;
+      this.own = NaN;
+      this.seen = NaN;
+      this.shownBy = 0;
+      this.nav1 = NaN;
+      this.nextFlight();
+    }
+
+    /** Starts the next flight, see HeadingBug.nextFlight. */
+    nextFlight() {
+      if (onGround()) {
+        this.own = NaN;
+      }
+      // leg: the one flown, by its idents, "" before; done: its course is set
+      // or stays; due: it was the GPS's on that leg, see whyNot; turns: on how
+      // many such legs in a row the pilot turned it; off: left alone for the
+      // flight; notified: the pilot was told that it follows; said: what the
+      // log was told of, see says.
+      this.leg = "";
+      this.done = false;
+      this.due = false;
+      this.turns = 0;
+      this.off = false;
+      this.notified = false;
+      /** @type {Set<string>} */
+      this.said = new Set();
+      this.startLeg("", null, NaN);
+    }
+
+    /**
+     * Notes a leg, key, that may be the next: from, where the aircraft is as
+     * it came without a point before it, e.g. a Direct-To, null else;
+     * handed, the pilot's course until then, NaN for none.
+     * @param {string} key
+     * @param {{ lat: number, lon: number } | null} from
+     * @param {number} handed
+     */
+    startLeg(key, from, handed) {
+      // looks: at it in a row; steady: at which its desired track,
+      // told, stayed; flown and fits: at which the aircraft flew its line, and
+      // that track.
+      this.at = key;
+      this.from = from;
+      this.handed = handed;
+      this.looks = 0;
+      this.steady = 0;
+      this.told = NaN;
+      this.flown = 0;
+      this.fits = 0;
+    }
+
+    /**
+     * Whether the pilot turned crs, the course now.
+     * @param {number} crs
+     */
+    turned(crs) {
+      return !this.shownBy && !sameSetupVar("crs1", crs, this.own);
+    }
+
+    /**
+     * Notes that SkyDemonConnect sets steps now, see HeadingBug.sets.
+     * @param {SetupStep[]} steps
+     */
+    sets(steps) {
+      const step = steps.find((s) => s.key === "crs1");
+      if (step) {
+        this.own = step.want;
+        this.shownBy = Date.now() + BUG_SHOWN_MS;
+        this.line = "";
+      }
+    }
+
+    /**
+     * Whether NAV1 is on a VOR of the route's, as the set-up tuned them, or on
+     * one the pilot tapped on the page: its course is that VOR's.
+     */
+    onVor() {
+      const { applied } = this.setup;
+      const now = setupVar("nav1");
+      return ["nav1", "nav1s", "nav2", "nav2s"]
+        .map((key) => applied && applied.steps.get(key))
+        .map((step) => (step ? step.want : NaN))
+        .concat(this.setup.tapsOf("nav1s") || [])
+        .some((mhz) => sameSetupVar("nav1", now, mhz));
+    }
+
+    /**
+     * NAV1's step to the runway of m, which the bug goes to, null where its
+     * course stays, the log saying why.
+     * @param {{ key: string, magnetic: number, of: string }} m
+     * @returns {SetupStep | null}
+     */
+    along(m) {
+      const crs = setupVar("crs1");
+      if (
+        !SimVar.GetSimVarValue("NAV AVAILABLE:1", "bool") ||
+        sameSetupVar("crs1", crs, m.magnetic)
+      ) {
+        return null;
+      }
+      const receives = ["NAV HAS NAV:1", "NAV HAS LOCALIZER:1"].some(
+        (name) => !!SimVar.GetSimVarValue(name, "bool"),
+      );
+      const why = this.onVor()
+        ? "NAV1 is on a VOR of the route"
+        : this.turned(crs)
+          ? setupVarText("crs1", crs) + "° is the pilot's"
+          : receives && !SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool")
+            ? "the CDI is on NAV1"
+            : gpsOnCourse()
+              ? "the GPS is in OBS mode"
+              : "";
+      if (!why) {
+        return courseStep(m.magnetic, ", " + m.of);
+      }
+      if (!this.said.has(m.key + why)) {
+        this.said.add(m.key + why);
+        setupNote("NAV1 course not set for " + m.of + ": " + why);
+      }
+      return null;
+    }
+
+    /**
+     * Looks at the GPS's leg, each second of a flight, after the bug's look,
+     * and sets the course to a new one's, once: returns what to tell, null
+     * for nothing. The first set of a flight alone is notified; the page has
+     * each.
+     * @returns {Promise<ArrivalTold | null> | null}
+     */
+    look() {
+      const { bug } = this.setup;
+      const crs = setupVar("crs1");
+      this.lookCourse(crs, bug.settled);
+      const air = flying();
+      if (onGround()) {
+        // After a takeoff also the leg it was set to before, whose looks
+        // count anew for NO_COURSE_LOOKS.
+        this.ground = true;
+        this.done = false;
+        this.looks = Math.min(this.looks, LEG_LOOKS);
+        this.nav1 = setupVar("nav1");
+      }
+      const leg = gpsLeg();
+      const key = legKey(leg);
+      if (key) {
+        this.lookLeg(key, leg.prev, crs, air);
+      }
+      const v = this.values(leg);
+      if (air) {
+        this.count(v);
+      }
+      if (
+        !key ||
+        key !== this.leg ||
+        !air ||
+        this.off ||
+        this.shownBy ||
+        !(bug.on && bug.mine && bug.settled) ||
+        bug.setting ||
+        this.setup.runs() ||
+        !positionKnown() ||
+        !SimVar.GetSimVarValue("NAV AVAILABLE:1", "bool") ||
+        SimVar.GetSimVarValue("PLANE ALT ABOVE GROUND", "feet") < COURSE_AGL_FT
+      ) {
+        return null;
+      }
+      const not = this.whyNot();
+      this.due = this.due || !not;
+      if (this.done) {
+        return null;
+      }
+      const found = this.finds(v);
+      const turned = this.turned(crs);
+      const there =
+        !!found && degreesApart(crs, found.magnetic) <= (turned ? OWN_DEG : 1);
+      const why =
+        not ||
+        (turned && !there ? "turned by the pilot" : "") ||
+        (!found && this.looks >= NO_COURSE_LOOKS ? "not plausible" : "");
+      if (why || !found) {
+        if (why) {
+          this.says(leg, v, "NAV1 course left alone, " + why);
+        }
+        return null;
+      }
+      this.says(leg, v, "NAV1 course follows " + found.by);
+      this.done = true;
+      const to = ", leg to " + leg.next;
+      if (there) {
+        this.own = crs;
+        this.line = courseStep(Math.round(crs) || 360, to).line;
+        return null;
+      }
+      return this.set(courseStep(found.magnetic, to), crs);
+    }
+
+    /**
+     * Notes whose the course, crs, is: see HeadingBug.look.
+     * @param {number} crs
+     * @param {boolean} settled
+     */
+    lookCourse(crs, settled) {
+      if (this.shownBy) {
+        const shows = sameSetupVar("crs1", crs, this.own);
+        if (shows || Date.now() >= this.shownBy) {
+          this.own = crs;
+          this.shownBy = 0;
+        }
+      } else if (
+        isNaN(this.own) ||
+        (!settled && !sameSetupVar("crs1", crs, this.seen))
+      ) {
+        this.own = crs;
+      }
+      this.seen = crs;
+    }
+
+    /**
+     * Counts the looks at the leg of key, whose point before is prev, and
+     * begins it at LEG_LOOKS: a course the pilot turned stays until the leg
+     * after, one turned on the ground through the first.
+     * @param {string} key
+     * @param {string} prev
+     * @param {number} crs
+     * @param {boolean} air
+     */
+    lookLeg(key, prev, crs, air) {
+      if (key !== this.at) {
+        this.startLeg(
+          key,
+          air && !prev && positionKnown() ? planePosition() : null,
+          this.turned(crs) ? crs : NaN,
+        );
+      }
+      this.looks++;
+      if (this.looks < LEG_LOOKS || key === this.leg) {
+        return;
+      }
+      const first = this.leg === "";
+      this.leg = key;
+      if (!air || first) {
+        this.done = air && !this.ground;
+        return;
+      }
+      const turned = !isNaN(this.handed);
+      if (!this.due || (this.done && !turned)) {
+        this.turns = 0;
+      }
+      if (turned) {
+        this.turns += this.due ? 1 : 0;
+        this.own = this.handed;
+      }
+      this.done = false;
+      this.due = false;
+      if (this.turns >= TURNED_LEGS && !this.off) {
+        this.off = true;
+        setupNote(
+          "NAV1 course left to the pilot for this flight: turned on " +
+            TURNED_LEGS +
+            " legs in a row",
+        );
+      }
+    }
+
+    /**
+     * What tells the course of leg: told, the desired track the sim tells,
+     * NaN for none; line, that between its points, from where it came
+     * without one before it, null where they aren't known, see
+     * magneticCourse, with from; magnetic, line's to a fraction; hold, it goes
+     * back to its point before; and track, the one flown, true, and variation.
+     * @param {ReturnType<typeof gpsLeg>} leg
+     */
+    values(leg) {
+      const variation = simVariation();
+      const told = heading360(
+        Number(SimVar.GetSimVarValue("GPS WP DESIRED TRACK", "degrees")),
+      );
+      const from = leg.prev ? leg.from : this.from;
+      const { to } = leg;
+      const length =
+        from && to ? distanceM(from.lat, from.lon, to.lat, to.lon) : NaN;
+      const line =
+        from && to && length >= LEG_MIN_M
+          ? Object.assign(
+              { from },
+              magneticCourse(initialCourse(from, to), variation),
+            )
+          : null;
+      return {
+        // 0 is none, also where it is north: the points tell then.
+        told: told >= 0.05 ? told : NaN,
+        line,
+        hold: leg.prev === leg.next || length < LEG_MIN_M,
+        magnetic: line ? heading360(line.course - variation) : NaN,
+        track: Number(
+          SimVar.GetSimVarValue("GPS GROUND TRUE TRACK", "degrees"),
+        ),
+        variation,
+      };
+    }
+
+    /**
+     * Counts the looks in a row at which v, see values, says the same.
+     * @param {ReturnType<CourseFollow["values"]>} v
+     */
+    count(v) {
+      const same = degreesApart(v.told, this.told) <= STEADY_DEG;
+      this.steady = same ? this.steady + 1 : v.told >= 0 ? 1 : 0;
+      this.told = same ? this.told : v.told;
+      const { line, track } = v;
+      const flies =
+        !!line &&
+        degreesApart(track, line.course) <= FLOWN_DEG &&
+        besideLine(line.from, line.course, planePosition()).off <= FLOWN_OFF_M;
+      this.flown = flies ? this.flown + 1 : 0;
+      const fits = degreesApart(track - v.variation, v.told) <= FLOWN_DEG;
+      this.fits = fits ? this.fits + 1 : 0;
+    }
+
+    /** Why the course isn't the GPS's now, "" where it is. */
+    whyNot() {
+      if (!SimVar.GetSimVarValue("GPS DRIVES NAV1", "bool")) {
+        return "the CDI isn't on GPS";
+      }
+      if (gpsOnCourse()) {
+        return "the GPS is in OBS mode";
+      }
+      if (this.onVor()) {
+        return "NAV1 is on a VOR of the route";
+      }
+      // Its course is dialled before it is received.
+      const mhz = setupVar("nav1");
+      if (localizerMhz(mhz) && !sameSetupVar("nav1", mhz, this.nav1)) {
+        return "NAV1 was tuned to a localizer in flight";
+      }
+      return SimVar.GetSimVarValue("NAV HAS LOCALIZER:1", "bool")
+        ? "NAV1 receives a localizer"
+        : "";
+    }
+
+    /**
+     * The course of the leg of v, see values, magnetic, in whole degrees, and
+     * what it is by, null while none is plausible: the desired track told
+     * where it is the one between the points, as a true one taken for what
+     * it is; else that, once the aircraft flies it, but not where the one told
+     * turns, as along an arc; else the one told, once it was steady and flown
+     * for a while, but not in a hold, which flies two.
+     * @param {ReturnType<CourseFollow["values"]>} v
+     * @returns {{ magnetic: number, by: string } | null}
+     */
+    finds(v) {
+      const { told, line } = v;
+      const magnetic = Math.round(told) || 360;
+      const steady = this.steady >= STEADY_LOOKS;
+      if (line && steady) {
+        const off = degreesApart(told, v.magnetic);
+        if (
+          off > TOLD_TRUE_DEG &&
+          degreesApart(told, line.course) <= TOLD_TRUE_DEG
+        ) {
+          return { magnetic: line.magnetic, by: "it, told as a true one" };
+        }
+        if (off <= TOLD_DEG) {
+          return { magnetic, by: "it as told" };
+        }
+      }
+      if (line && this.flown >= FLOWN_LOOKS && (steady || isNaN(told))) {
+        return { magnetic: line.magnetic, by: "the points" };
+      }
+      return !v.hold && this.steady >= ALONE_LOOKS && this.fits >= FLOWN_LOOKS
+        ? { magnetic, by: "it as told and flown" }
+        : null;
+    }
+
+    /**
+     * Tells the log what the sim says of leg, v, see values, and what came of
+     * it, each what once a flight.
+     * @param {ReturnType<typeof gpsLeg>} leg
+     * @param {ReturnType<CourseFollow["values"]>} v
+     * @param {string} what
+     */
+    says(leg, v, what) {
+      if (this.said.has(what)) {
+        return;
+      }
+      this.said.add(what);
+      const deg = (/** @type {number} */ d) => d.toFixed(1) + "°";
+      setupNote(
+        "GPS leg from " +
+          (leg.prev || "none") +
+          " to " +
+          leg.next +
+          ": desired track " +
+          (v.told >= 0 ? deg(v.told) : "not told") +
+          ", by its points " +
+          (v.line
+            ? deg(v.magnetic) + " magnetic, " + deg(v.line.course) + " true"
+            : "not known") +
+          ", flown " +
+          deg(heading360(v.track - v.variation)) +
+          " magnetic: " +
+          what,
+      );
+    }
+
+    /**
+     * Sets the course by step, from crs, and returns what to tell, null for
+     * nothing: the first of a flight, and one not taken, after which it is
+     * left alone. Never fails.
+     * @param {SetupStep} step
+     * @param {number} crs
+     * @returns {Promise<ArrivalTold | null>}
+     */
+    async set(step, crs) {
+      if (
+        !(await this.setup.bug.put([step], { crs1: crs })) ||
+        step.result === ""
+      ) {
+        return null;
+      }
+      const ok = step.result !== "not";
+      this.line = String(step.shown);
+      this.off = this.off || !ok;
+      if (ok && this.notified) {
+        return null;
+      }
+      this.notified = true;
+      const line = this.line + (ok ? ": it follows the GPS's legs" : "");
+      return { line, summary: line, ok };
+    }
+  }
+
   // What pilots are told of a failure of the app's own code, rather than
   // of MSFS's, whose details go to the console.
   const OWN_ERROR_TEXT = "an error of this app";
@@ -22770,7 +23433,7 @@
     },
     bug: {
       param: SETUP_BUG_PARAM,
-      what: "heading bug at takeoff and on final",
+      what: "heading bug and course",
       isOn: (done) => done.cockpitBug,
     },
   };
@@ -22778,7 +23441,7 @@
   /**
    * A switch of the cockpit set-up on the app's page, of the set-up, of the
    * fuel and payload in it, of the next frequency on COM1's standby or of the
-   * heading bug at takeoff and on final, see COCKPIT_SWITCHES, which
+   * heading bug and course, see COCKPIT_SWITCHES and HeadingBug, which
    * SkyDemonConnect keeps across flights, for the route plugin too, see
    * CockpitSetup: on as its answers tell it, see takeIn, until a tap turns
    * it over with a POST to SETUP_URL, see toggle. status says what failed,
@@ -27647,12 +28310,7 @@
       // in tuned.
       this.tuner = new Tuner(this.setup);
       this.tuned = this.tuner.tuned;
-      // Why a tap on Send didn't set up anew, once its set-up waited.
-      this.setup.onNotAnew = (why) => this.sayNotAnew(why);
-      // Load, or a load again, running: a set-up waits for it.
-      this.setup.loading = () => this.loader.loading;
-      // Even a partial load by the set-up replaces the previous one.
-      this.setup.onLoad = () => this.loader.forget();
+      this.tieSetup();
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -27734,6 +28392,10 @@
       // none, or once a set-up set it since: see sayHeadingBug.
       /** @type {Subject<string>} */
       this.bugSaid = sdk.Subject.create("");
+      // courseSaid is alike what course, the app's own alone, set NAV1's to.
+      this.course = new CourseFollow(this.setup);
+      /** @type {Subject<string>} */
+      this.courseSaid = sdk.Subject.create("");
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing, see
       // begins, and taxiStatus says what differed, see checkTaxi; taxiOf:
@@ -27968,6 +28630,16 @@
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
+    }
+
+    /** Ties the cockpit set-up to the page and to Load. */
+    tieSetup() {
+      // Why a tap on Send didn't set up anew, once its set-up waited.
+      this.setup.onNotAnew = (why) => this.sayNotAnew(why);
+      // Load, or a load again, running: a set-up waits for it.
+      this.setup.loading = () => this.loader.loading;
+      // Even a partial load by the set-up replaces the previous one.
+      this.setup.onLoad = () => this.loader.forget();
     }
 
     /**
@@ -30565,6 +31237,7 @@
       this.setupWas = null;
       this.arrivalSaid = "";
       this.bugSaid.set("");
+      this.courseSaid.set("");
       this.setupsRunning = 0;
       this.resyncFor = null;
       this.resyncWhy = "";
@@ -32863,26 +33536,31 @@
 
     /**
      * Looks for the app's own heading bug at takeoff, see HeadingBug.look, and
-     * tells what it came to, if anything, in the flight it was for: as an EFB
-     * notification, a warning where the aircraft didn't take it, and, until a
-     * set-up sets it anew, with what the set-up did, see bugSaid.
+     * then for NAV1's course, see CourseFollow.look, and tells what either came
+     * to, if anything, in the flight it was for: as an EFB notification, a
+     * warning where the aircraft didn't take it, and, until a set-up sets it
+     * anew, with what the set-up did, see bugSaid and courseSaid.
      */
     sayHeadingBug() {
+      const { course, flight } = this;
       const { bug } = this.setup;
-      const flight = this.flight;
-      const trying = bug.look();
+      const trying = [bug.look(), course.look()];
       // One a set-up set since is that one's to tell.
-      if (!this.avionics) {
-        this.bugSaid.set(bug.line);
-      }
-      return (
-        trying &&
-        trying.then((told) => {
+      const lines = () => {
+        if (!this.avionics) {
+          this.bugSaid.set(bug.line);
+          this.courseSaid.set(course.line);
+        }
+      };
+      lines();
+      return Promise.all(
+        trying.map(async (of) => {
+          const told = await of;
           if (told && this.flight === flight) {
-            this.bugSaid.set(bug.line);
+            lines();
             this.notify(told.line, told.ok ? "info" : "warning");
           }
-        })
+        }),
       );
     }
 
@@ -33040,7 +33718,7 @@
       return this.nextSwitch.toggle();
     }
 
-    /** Turns the heading bug at takeoff and on final on or off alike. */
+    /** Turns the heading bug and course on or off alike, see HeadingBug. */
     toggleBug() {
       return this.bugSwitch.toggle();
     }
@@ -39897,8 +40575,8 @@
       (m) => ({ label: "Heading", value: m[1], note: m[2] || m[3] }),
     ],
     [
-      /^(NAV[12]) course (\d+°)/,
-      (m) => ({ label: m[1] + " course", value: m[2] }),
+      /^(NAV[12]) course (\d+°)(?:, (.*)|: (runway \w+)'s)?/,
+      (m) => ({ label: m[1] + " course", value: m[2], note: m[3] || m[4] }),
     ],
     [
       /^Altimeter (?:set to )?QNH ([\d.]+ \w+)/,
@@ -40110,9 +40788,9 @@
         continue;
       }
       const figure = setupFigure(l);
-      // Not the heading bug's at takeoff or on final, see withBug, which says
-      // itself what it was set to.
-      const since = /^Heading bug \d+°, /.test(l);
+      // Not the heading bug's or NAV1's course's since, see withSince, which
+      // say themselves what they were set to.
+      const since = /^(?:Heading bug|NAV1 course) \d+°, /.test(l);
       if (figure && !since && earlier.length > 0 && n >= earlier.length) {
         figure.note = [figure.note, "changed"].filter(Boolean).join(", ");
       }
@@ -40137,20 +40815,20 @@
   }
 
   /**
-   * lines, those of a cockpit set-up, with bug, what the heading bug was set to
-   * since, see HeadingBug, "" for nothing, in the place of theirs of it, else
-   * last.
+   * lines, those of a cockpit set-up, with those of since, what the heading bug
+   * and NAV1's course were set to since, see HeadingBug and CourseFollow, ""
+   * for nothing, each in the place of theirs of it, else last.
    * @param {string[]} lines
-   * @param {string} bug
+   * @param {string[]} since
    */
-  function withBug(lines, bug) {
-    if (!bug) {
-      return lines;
-    }
-    const at = lines.findIndex((l) => labelOf(l) === "Heading");
-    const others = lines.filter((l) => labelOf(l) !== "Heading");
-    others.splice(at < 0 ? others.length : at, 0, bug);
-    return others;
+  function withSince(lines, since) {
+    return since.filter(Boolean).reduce((all, line) => {
+      const label = labelOf(line.replace(NOT_TAKEN, ""));
+      const at = all.findIndex((l) => labelOf(l) === label);
+      const others = all.filter((l) => labelOf(l) !== label);
+      others.splice(at < 0 ? others.length : at, 0, line);
+      return others;
+    }, lines);
   }
 
   /**
@@ -41230,8 +41908,8 @@
     ],
     [
       "bugSwitch",
-      "Heading bug at takeoff and on final",
-      "To the runway's heading, then to the approach's course",
+      "Heading bug and course",
+      "To the runway and the final; an HSI's course to each GPS leg",
     ],
   ]);
   const CREATE_HINT = "Makes a SkyDemon aircraft of this one, on the PC";
@@ -41862,6 +42540,7 @@
           sender.steps,
           sender.loadStatus,
           sender.bugSaid,
+          sender.courseSaid,
         ],
         setup,
       );
@@ -42691,10 +43370,11 @@
       const done = !setup.waiting;
       // Not where the fuel and payload alone are yet to load.
       const next = steps && !steps.loads ? steps : null;
-      // The heading bug at takeoff or on final, in the place of its lines.
-      const bug = next ? "" : s.bugSaid.get();
+      // The heading bug at takeoff or on final, and NAV1's course since, in the
+      // place of their lines.
+      const since = next ? [] : [s.bugSaid.get(), s.courseSaid.get()];
       const cells = setupCells(
-        withBug(done && !next ? setup.lines : [], bug),
+        withSince(done && !next ? setup.lines : [], since),
         s.setUpLoads,
         next ? [] : setup.earlier,
       );
@@ -42794,7 +43474,7 @@
       const all = (
         next && !next.back && setup.summary ? [setup.summary] : []
       ).concat(
-        done ? withBug(lines, bug) : lines,
+        done ? withSince(lines, since) : lines,
         setup.earlier.length > 0 ? ["Set before:"] : [],
         setup.earlier,
       );

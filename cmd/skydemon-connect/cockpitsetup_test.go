@@ -248,8 +248,8 @@ func TestCockpitLoadsKeptApart(t *testing.T) {
 	}
 }
 
-// The next frequency on standby, and the heading bug at takeoff and on
-// final, are kept alike, each apart from the rest.
+// The next frequency on standby, and the heading bug and course, are kept
+// alike, each apart from the rest.
 func TestCockpitNextAndBugKeptApart(t *testing.T) {
 	t.Parallel()
 
@@ -259,7 +259,7 @@ func TestCockpitNextAndBugKeptApart(t *testing.T) {
 		rest             func(string, *log.Logger) *cockpitSetup
 	}{
 		{"next", cockpitNextFile, "the next frequency on standby", newCockpitNext, newCockpitBug},
-		{"bug", cockpitBugFile, "the heading bug at takeoff and on final", newCockpitBug, newCockpitNext},
+		{"bug", cockpitBugFile, "the heading bug and course", newCockpitBug, newCockpitNext},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
