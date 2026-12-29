@@ -75,8 +75,18 @@ export const isOfSimBrief = (flight, plan) =>
  *
  * @param {Plan} plan
  */
-export const newInFile = ({ changed }) =>
+const newInFile = ({ changed }) =>
   changed.filter((question) => question !== "route");
+
+/**
+ * Whether a file for SkyDemon would be a new one: the pilot has none of a way
+ * back the page made either.
+ *
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export const isNewFile = (flight, plan) =>
+  routeOf(flight, plan).wayBack || newInFile(plan).length > 0;
 
 /** Where SkyDemon has its aircraft on a PC. */
 export const AIRCRAFT_FOLDER = "Documents, SkyDemon, Aircraft";
@@ -132,7 +142,7 @@ export function isDone(app, flight, plan) {
  */
 function toSimBrief(app, flight, plan, missing) {
   const { big } = app.room;
-  const quiet = isCounted(plan) && newInFile(plan).length > 0;
+  const quiet = isCounted(plan) && isNewFile(flight, plan);
   const more = quiet ? newFile(app, flight, plan) : null;
   const { simbrief } = app.flightState(flight.id);
   // A big screen says it below the buttons. What was done last leads on.
@@ -407,7 +417,9 @@ function newFile(app, flight, plan) {
       ? saved.name
       : isShort(file)
         ? file
-        : `with ${listed(names)}`;
+        : names.length > 0
+          ? `with ${listed(names)}`
+          : "new file";
     const time = zulu(saved.at);
     return button(
       "new-file",
@@ -423,14 +435,20 @@ function newFile(app, flight, plan) {
   const asNew = ", as a new file";
   return button("new-file", saveFor(), save, {
     class: "quiet",
-    small: forms(
-      [
-        "with ",
-        names.flatMap((name, i) => [i > 0 ? ", " : "", nb(name)]),
-        h("span", { class: app.room.big ? null : "sr" }, asNew),
-      ],
-      heard(brief(names, "as picked"), `with ${names.join(", ")}${asNew}`),
-    ),
+    small:
+      names.length === 0
+        ? forms(app.room.big ? "as a new file" : "new file", "new file")
+        : forms(
+            [
+              "with ",
+              names.flatMap((name, i) => [i > 0 ? ", " : "", nb(name)]),
+              h("span", { class: app.room.big ? null : "sr" }, asNew),
+            ],
+            heard(
+              brief(names, "as picked"),
+              `with ${names.join(", ")}${asNew}`,
+            ),
+          ),
   });
 }
 

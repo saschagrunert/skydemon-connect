@@ -33,6 +33,8 @@ type opened struct {
 	// Mixed are the numbers of its routes that SkyDemon has as VFR and IFR,
 	// which flightplan has as IFR.
 	Mixed []int
+	// Back is what is told of a way back the page made, nil for others.
+	Back *back
 	// Names are those it has of points, nil for any other file.
 	Names *knownNames
 }

@@ -148,6 +148,8 @@ export interface LastPart {
     file: string;
     nm: number;
     source: "skydemon" | "simbrief";
+    /** See Route.wayBack: not there in one kept by an older page. */
+    wayBack?: boolean;
     /** The aircraft's. */
     name: string;
     registration: string;

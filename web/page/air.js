@@ -288,6 +288,8 @@ export function pickedTime(app, flight) {
  * @typedef {object} How
  * @property {number | null} [departure] another than so far
  * @property {boolean} [isNewest] whether to ask in any case
+ * @property {boolean} [isSame] whether all leave as they are counted, see
+ *   windsRequest: as for the newest one, unless said
  * @property {ByItself} [byItself] only of what the page asks by itself
  */
 
@@ -334,8 +336,8 @@ export async function getWind(app, flight, how) {
  */
 export function seek(app, flight, how = {}) {
   const { departure = null, isNewest = false } = how;
+  const { isSame = isNewest && departure === null } = how;
   stopWind(REPLACED);
-  const isSame = isNewest && departure === null;
   const request = windsRequest(app, flight, departure, isSame);
   const { url, why, departures } = request;
   const flights = Object.keys(departures);

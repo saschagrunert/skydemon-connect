@@ -70,6 +70,7 @@ func calls() map[string]handler {
 		"restore":  reads((*Planner).restore),
 		"forget":   plain((*Planner).forget),
 		"skydemon": writes((*Planner).skydemon),
+		"wayBack":  writes((*Planner).wayBack),
 		"names":    plain((*Planner).names),
 		"remember": plain((*Planner).remember),
 		"mine":     plain((*Planner).takeMine),

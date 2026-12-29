@@ -1769,6 +1769,22 @@ figures. How they are made is in
   So the time and the fuel, and the fuel left at the landing, are without
   that way. Import the plan itself to see which SID and STAR it has.
 
+- `Added FL10 higher than the way there, for the other direction.`,
+  `Added FL10 lower than the way there, for the other direction: check it against the ground.`,
+  `Added at the flight levels of the way there: those for the other direction are too high or too low.`,
+  `Added at the altitudes of the way there: check that they suit this direction.`,
+  `Added without the SID and STAR of the way there.`
+
+  What [a way back you added](web.md#compare) has otherwise than the way
+  there, also once you picked another altitude: `…, without its SID, STAR and alternate`
+  names what was left out. Pick another under **Altitude**, or change it in
+  SkyDemon.
+
+- `The way there has other people, baggage or fuel by now. To have them here, too, close this flight and add it again.`
+
+  You opened the way there again after you added its way back, which keeps
+  what it was made with.
+
 - `SimBrief made this plan more than 12 hours ago: check that it is the one you fly.`
 
   If not, generate a new one in SimBrief and import it again.

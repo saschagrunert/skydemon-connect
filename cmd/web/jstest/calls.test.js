@@ -156,7 +156,7 @@ class Desk {
     }
     assert.deepEqual(contract.wrongIn(name, answer), [], said);
     assert.deepEqual(tooFine(answer, name), [], said);
-    const makes = ["keep", "skydemon", "starter"].includes(name);
+    const makes = ["keep", "skydemon", "starter", "wayBack"].includes(name);
     assert.equal(raw.bytes instanceof Uint8Array, makes, said);
     return { answer, bytes: raw.bytes };
   }
@@ -504,6 +504,39 @@ function checkMade(desk, other, flight, plan, originals) {
   other.ask("close", { file: back.file.id });
 }
 
+/**
+ * The way back of the flight as picked is as long, the other way around, and
+ * closed again it leaves all as it was.
+ */
+function checkBack(desk, flight, { picks, flown }) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, way back`;
+  const before = desk.ask("list");
+  const arg = { flight: flight.id, picks, departure: NOW };
+  const { answer: made, bytes } = desk.call("wayBack", arg);
+  assert.ok(made, said);
+  assert.match(made.name, /^[^/\\:*?"<>|]+\.flightplan$/, said);
+
+  const { file, list } = desk.open(made.name, bytes);
+  const [back, ...more] = list.flights.filter(({ id }) =>
+    file.flights.includes(id),
+  );
+  assert.deepEqual(more, [], said);
+  // A file for SkyDemon has positions, whose codes are those in airports.txt.
+  for (const [now, then] of [
+    [back.from, flight.to],
+    [back.to, flight.from],
+  ]) {
+    assert.equal(now.coded ? now.id : then.id, then.id, said);
+  }
+  const { id: route, wayBack } = back.routes.find(
+    (one) => one.file === file.id,
+  );
+  assert.equal(wayBack, true, said);
+  near(planOf(desk, back, { route }).flown.dist, flown.dist, said);
+  desk.ask("close", { file: file.id });
+  assert.deepEqual(desk.ask("list"), before, said);
+}
+
 /** The link to SimBrief's page: only what it says is in it, and a page. */
 function checkLink(desk, flight, picks) {
   const said = `${flight.title} ${JSON.stringify(picks)}, link`;
@@ -548,6 +581,9 @@ async function flyAll(t, names, contentOf = read) {
           assert.deepEqual(row.path, plan.flown.path, question);
         }
         checkMade(desk, other, flight, plan, originals);
+        if (flight.offersBack) {
+          checkBack(desk, flight, plan);
+        }
         checkLink(desk, flight, picks);
       }
     });
@@ -1163,6 +1199,12 @@ test("every call says what is wrong with it", () => {
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],
     ["skydemon", { ...flight, now }, undefined, "gone"],
+    [
+      "wayBack",
+      { flight: "t1", picks: {}, departure: null },
+      undefined,
+      "gone",
+    ],
     ["plan", { ...flight, now }, undefined, "gone"],
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],

@@ -381,12 +381,7 @@ func (r *planned) compare(out []byte, w *wanted) error {
 		return err
 	}
 
-	var here hangar
-	if r.Craft != nil {
-		here = hangar{r.Craft}
-	}
-
-	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(out), here)
+	routes, _, err := flightplan.ParseRoutes(bytes.NewReader(out), r.folder())
 	if err != nil {
 		return fmt.Errorf("read again: %w", err)
 	}
@@ -416,6 +411,15 @@ func (r *planned) compare(out []byte, w *wanted) error {
 	}
 
 	return r.kept(out, w)
+}
+
+// folder has r's aircraft, to read a file with that only names it.
+func (r *planned) folder() hangar {
+	if r.Craft == nil {
+		return nil
+	}
+
+	return hangar{r.Craft}
 }
 
 // alternates are r's alternates in the route want: one at the route's

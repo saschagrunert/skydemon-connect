@@ -117,6 +117,14 @@ export interface Calls {
    * difference to it. Problems: gone, changed.
    */
   skydemon: { arg: FlightArg; answer: SkyDemonFile };
+  /**
+   * The way back of the flight as picked, see Flight.offersBack, as a file for
+   * open, bytes out: its route the other way around, without SID, STAR and
+   * alternate, its flight levels those of the other direction. Another
+   * aircraft picked isn't in it, nor its power: the page picks these for it,
+   * too. Problems: gone, changed.
+   */
+  wayBack: { arg: WayBackArg; answer: WayBackFile };
 
   // The sums.
   /**
@@ -236,6 +244,18 @@ export interface FlightArg {
   air: Air | null;
   /** The time, for plan's note that a SimBrief plan is old, "age". */
   now: number;
+}
+
+export interface WayBackArg {
+  /** Flight.id. */
+  flight: string;
+  /** What is picked. {} is as planned. */
+  picks: PartialPicks;
+  /**
+   * When the flight leaves, null for no time: the way back leaves half an hour
+   * after it lands in still air.
+   */
+  departure: number | null;
 }
 
 /** What is picked for the airfields of a flight, each null for nothing. */
@@ -785,6 +805,8 @@ export interface Route {
   onward: number | null;
   /** The aircraft it is planned with. */
   aircraft: RouteAircraft;
+  /** Whether the page made it, see wayBack: SkyDemon doesn't have it. */
+  wayBack: boolean;
 }
 
 /** What SimBrief itself plans, with its winds and its aircraft. */
@@ -887,6 +909,11 @@ export interface Flight {
    * routes are never among those of a flight of the pilot's own.
    */
   simulatorOnly: boolean;
+  /**
+   * Whether wayBack can make the next flight of its trip: it doesn't end where
+   * it starts, its trip ends where it does, and no flight open leads back.
+   */
+  offersBack: boolean;
 }
 
 export interface Choices {
@@ -1780,6 +1807,8 @@ export interface Note {
    *   counted from sea level.
    * - "routes": that routes of the file were left out.
    * - "runway": which runways are too short, or shorter than advised.
+   * - "way-back": what a way back the page made has otherwise than the way
+   *   there, and that this has other loads by now.
    */
   code:
     | "aircraft"
@@ -1793,7 +1822,8 @@ export interface Note {
     | "level"
     | "elevation"
     | "routes"
-    | "runway";
+    | "runway"
+    | "way-back";
   /** The sentence, or two. */
   text: string;
   /** Whether the pilot has something to check: shown first, marked. */
@@ -1895,6 +1925,12 @@ export interface SkyDemonFile {
   wholeAircraft: boolean;
   /** Whether it is for the simulator only, as its name says then too. */
   simulatorOnly: boolean;
+}
+
+/** A way back, its content beside it. */
+export interface WayBackFile {
+  /** E.g. "EDFE-EDKB.flightplan", as SkyDemonFile.name is. */
+  name: string;
 }
 
 /** SimBrief's dispatch page, filled in with the flight. */
