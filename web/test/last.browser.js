@@ -14,6 +14,7 @@ import {
   PHONE,
   PLAN,
   act,
+  aircraftStored,
   answerOf,
   answers,
   awake,
@@ -87,9 +88,21 @@ const stored = (page) =>
     DATABASE,
   );
 
+/**
+ * Waits until the page has written all it was to: a change waits for the one
+ * before, which a look at what is stored may well come between.
+ */
+const written = (page) =>
+  page.evaluate(async () => {
+    const { src } = document.querySelector('script[src$="/app.js"]');
+    const { allWritten } = await import(new URL("page/lastkept.js", src).href);
+    await allWritten();
+  });
+
 /** Waits until so many are stored, and nothing else is on its way. */
 async function keeps(page, count) {
   for (let i = 0; i < 100; i++) {
+    await written(page);
     if ((await stored(page)).length === count) {
       return;
     }
@@ -104,8 +117,9 @@ async function comeBack(page, url) {
   await page.goto(url);
 }
 
-/** Has the page be gone, with its tab. */
+/** Has the page be gone, with its tab, once all is written. */
 async function close(page) {
+  await written(page);
   await page.evaluate(() => sessionStorage.clear());
   await page.goto("about:blank");
 }
@@ -391,7 +405,6 @@ browserTest(
       await comeBack(page, url);
       await open(page, file);
       await facts(page).waitFor();
-      await page.waitForTimeout(200);
     }
     await keeps(page, 5);
     await comeBack(page, url);
@@ -453,11 +466,11 @@ browserTest(
     await open(
       page,
       await changed(CESSNA, (xml) =>
-        xml.replace(/EmptyWeight="(\d+)/, (_, kg) => `EmptyWeight="${kg - 20}`),
+        xml.replace('EmptyWeight="779', 'EmptyWeight="759'),
       ),
     );
     await page.locator(".air-head").waitFor();
-    await page.waitForTimeout(300);
+    await aircraftStored(page, 'EmptyWeight="759');
     await comeBack(page, url);
     await flight(page, "EDKB-EDFE").click();
     await page.locator(".craft").getByText("D-EYYY").waitFor();
@@ -494,6 +507,25 @@ browserTest(
 );
 
 browserTest(
+  "nothing moves as first.js comes after the page is there",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await keeps(page, 1);
+    await comeBack(page, url);
+    await flight(page, "EDKB-EDFE").waitFor();
+    const place = () => page.locator(".do .file").boundingBox();
+    const before = await place();
+    // Once more, now: held back, it holds up app.js at times in WebKit.
+    const first = page.locator('script[src$="/first.js"]');
+    await page.addScriptTag({ url: await first.getAttribute("src") });
+    await settled(page);
+    const after = await place();
+    assert.ok(Math.abs(after.y - before.y) < 24, `${before.y}, ${after.y}`);
+  },
+);
+
+browserTest(
   "nothing moves as the tab's files are opened again after a reload",
   PHONE,
   async ({ page, url }) => {
@@ -507,12 +539,13 @@ browserTest(
     await facts(page).waitFor();
     await tap(page, "another");
     await flight(page, "Route 2").waitFor();
-    // All places the way in had, from when on the scripts have the page.
+    // All places the way in had, from when on app.js has the page: a frame
+    // may be drawn before first.js knows of the flights.
     await page.addInitScript(() => {
       globalThis.places = new Set();
       const look = () => {
         const way = document.querySelector(".do .file");
-        if (way && !document.documentElement.classList.contains("soon")) {
+        if (way && !document.querySelector(".stuck")) {
           globalThis.places.add(Math.round(way.getBoundingClientRect().y));
         }
         requestAnimationFrame(look);

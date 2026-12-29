@@ -136,12 +136,13 @@
 
   // Whoever was here before has their last flights in place of what is for
   // the first time, see .again and .soon in style.css: how many page/store.js
-  // knows. From the start, so that nothing moves as the scripts come.
+  // knows. From the start, so that nothing moves as the scripts come. Not
+  // once app.js has taken the notice away: it has taken .soon away, too.
   try {
     const { classList, style } = document.documentElement;
     const key = "skydemonconnect.planner.flights";
     const count = Number(localStorage.getItem(key));
-    if (count > 0) {
+    if (notice && count > 0) {
       classList.add("again", "soon");
       style.setProperty("--flights", String(count));
     }

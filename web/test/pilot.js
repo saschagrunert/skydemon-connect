@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as after } from "node:timers/promises";
 
 const repo = new URL("../../", import.meta.url);
 
@@ -236,6 +237,22 @@ export const flightsKept = (page, count) =>
   );
 
 /**
+ * Waits until the browser has stored an aircraft whose file has the text, for
+ * the next page to read: this one says that it is kept before.
+ */
+export const aircraftStored = (page, text = "") =>
+  becomesTrue(() =>
+    page.evaluate(async (text) => {
+      const { src } = document.querySelector('script[src$="/app.js"]');
+      const { href } = new URL("page/store.js", src);
+      const { storedAircraft } = await import(href);
+      return (await storedAircraft()).some(({ bytes }) =>
+        new TextDecoder().decode(bytes).includes(text),
+      );
+    }, text),
+  );
+
+/**
  * Waits until what a tap opened takes the next one, see settleTaps. Playwright
  * waits for that too, but scrolls what it is to tap to and fro meanwhile: a
  * sheet may be left scrolled.
@@ -268,6 +285,19 @@ export const settled = (page) =>
       await frame();
     }
   });
+
+/**
+ * Waits until what isSo looks at is so, where Playwright has no wait for it:
+ * its waitForFunction takes a promise for true. No longer than that waits, so
+ * that the test fails then, where a loop without an end would hang the run.
+ */
+export async function becomesTrue(isSo) {
+  const end = Date.now() + 30_000;
+  while (!(await isSo())) {
+    assert.ok(Date.now() < end, `not so in 30 s: ${isSo}`);
+    await after(10);
+  }
+}
 
 /** The content of a file the page saves in act, with its name. */
 export async function savedBy(page, act) {

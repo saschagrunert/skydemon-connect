@@ -4,7 +4,7 @@
  */
 import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
-import { PLAN, answerOf, open } from "./pilot.js";
+import { PLAN, answerOf, becomesTrue, open } from "./pilot.js";
 import {
   asksForFields,
   asksForReport,
@@ -75,6 +75,25 @@ export function windTest(name, options, fn) {
       await fn({ page, url, sky });
     },
   );
+}
+
+/**
+ * Has each answer but the airfields' own wait for the returned function, one
+ * after the other. That waits for the request: the page says that it asks
+ * before the test hears of it.
+ */
+export function held(sky, answer = windOf()) {
+  const waiting = [];
+  sky.answer = (request) =>
+    asksForFields(request)
+      ? windOf()(request)
+      : new Promise((resolve) => {
+          waiting.push(() => resolve(answer(request)));
+        });
+  return async () => {
+    await becomesTrue(() => waiting.length > 0);
+    waiting.shift()();
+  };
 }
 
 const ALWAYS = "skydemonconnect.planner.forecast";

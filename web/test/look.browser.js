@@ -91,6 +91,28 @@ browserTest(
 );
 
 browserTest(
+  "nothing of the page shows below the bar, where it isn't the end",
+  // Playwright brings a style of its own for a picture.
+  { ...PHONE, wrong: /Refused to apply a stylesheet/ },
+  async ({ page, url }) => {
+    await plan(page, url);
+    // As an iPhone's Safari has it, which draws the page past its end.
+    const { width, height } = page.viewportSize();
+    const below = { x: 0, y: height - 16, width, height: 16 };
+    const see = () => page.screenshot({ clip: below });
+    await page.evaluate(() => {
+      document.querySelector(".bar").style.bottom = "16px";
+      window.scrollTo(0, 200);
+    });
+    const seen = await see();
+    await page.evaluate(() => {
+      document.querySelector("main").style.visibility = "hidden";
+    });
+    assert.ok(seen.equals(await see()));
+  },
+);
+
+browserTest(
   "on paper are the figures, and nothing to press",
   PC,
   async ({ page, url }) => {

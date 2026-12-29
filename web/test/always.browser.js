@@ -17,6 +17,7 @@ import {
   answered,
   answers,
   awake,
+  becomesTrue,
   changed,
   goTo,
   headline,
@@ -38,6 +39,7 @@ import {
   always,
   button,
   close,
+  held,
   openSheet,
   setAlways,
   sheet,
@@ -72,18 +74,6 @@ const leave = (page, isHidden, click = "") =>
     },
     [[isHidden].flat(), click],
   );
-
-/** Has each answer but the airfields' own wait for the returned function. */
-function held(sky) {
-  const waiting = [];
-  sky.answer = (request) =>
-    asksForFields(request)
-      ? windOf()(request)
-      : new Promise((resolve) => {
-          waiting.push(() => resolve(windOf()(request)));
-        });
-  return () => waiting.shift()();
-}
 
 /** The sky of a test that opens the page itself. */
 const sky = { answer: () => null };
@@ -187,7 +177,7 @@ windTest(
     await page.waitForTimeout(500);
     assert.equal(sky.asked.length, 1);
 
-    sky.next();
+    await sky.next();
     await until(page, "counted");
     await settled(page);
     assert.deepEqual(await places(), before);
@@ -334,7 +324,7 @@ windTest(
     assert.equal(await line(page), before.replace("Forecast", "Getting it"));
     assert.equal(await page.locator(".nums.waits").count(), 0);
     await page.waitForTimeout(600);
-    next();
+    await next();
     await until(page, "counted");
     await leave(page, true);
     await leave(page, false);
@@ -509,7 +499,7 @@ windTest(
     });
     await act(page, "forget-all").click();
     await act(page, "forget-yes").click();
-    next();
+    await next();
     await page.waitForTimeout(PASSED);
     await awake(page);
     assert.equal(await always(page), null);
@@ -568,14 +558,14 @@ windTest(
     await leave(page, false, '[data-wind="asking"]');
     await until(page, "asking");
     await page.waitForTimeout(1000);
+    await becomesTrue(() => sky.asked.length > 0);
     await button(page).click();
     await until(page, "still");
-    const { length } = sky.asked;
     await page.waitForTimeout(PASSED);
     await leave(page, true);
     await leave(page, false);
     await page.waitForTimeout(PASSED);
-    assert.equal(sky.asked.length, length);
+    assert.equal(sky.asked.length, 1);
     await until(page, "still");
   },
 );
@@ -706,7 +696,7 @@ browserTest(
     await until(page, "asking");
     await page.goBack();
     await act(page, "example").waitFor();
-    next();
+    await next();
     await page.waitForTimeout(PASSED);
     assert.equal(await always(page), null);
   },

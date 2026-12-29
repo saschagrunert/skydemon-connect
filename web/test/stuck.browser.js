@@ -34,6 +34,20 @@ const waitLong = (page) =>
     document.getAnimations().forEach((animation) => animation.finish()),
   );
 
+/** Waits until a file of the page has come, whether or not it runs yet. */
+const came = (page, name) =>
+  page.waitForFunction(
+    (end) =>
+      performance
+        .getEntriesByType("resource")
+        .some((answer) => answer.name.endsWith(end)),
+    "/" + name,
+  );
+
+/** Waits until the first script runs: then the notice names what is to come. */
+const firstRuns = (page) =>
+  page.getByText("No answer:").waitFor({ state: "attached" });
+
 browserTest(
   "a page whose scripts are held back says so by its style alone",
   // Which doesn't move, so less motion doesn't hide it.
@@ -171,6 +185,7 @@ const REASONS = {
     says: /Error: Not now\.$/,
   },
   "an error before the first script ran": {
+    isUnheard: true,
     arrange: async (page) => {
       const thrown = new Promise((resolve) => page.once("pageerror", resolve));
       await page.addInitScript(takeOut, "#main");
@@ -184,7 +199,8 @@ const REASONS = {
   },
   "scripts that never answer": {
     arrange: (page) => page.route(/\/draw\/\w+\.js$/, () => {}),
-    meanwhile: async () => {},
+    // Of that alone the page hears nothing as it comes.
+    meanwhile: (page) => came(page, "app.js"),
     says: /^No answer: draw\/altitudes\.js, draw\/balance\.js, draw\/blocks\.js and \d+ more\.$/,
   },
   "an extension's error": {
@@ -199,13 +215,19 @@ browserTest(
   { ...PHONE, wrong: REFUSED },
   async ({ page, url }) => {
     for (const [name, reason] of Object.entries(REASONS)) {
-      const { arrange, meanwhile, says } = reason;
+      const { arrange, meanwhile, isUnheard, says } = reason;
       const other = await page.context().newPage();
       await arrange(other);
+      if (!isUnheard) {
+        // It hears only of what goes wrong once it runs.
+        await other.route("**/app.js", async (route) => {
+          await firstRuns(other);
+          await route.fallback();
+        });
+      }
       await other.goto(url, { waitUntil: meanwhile ? "commit" : "load" });
       if (meanwhile) {
-        // The first script runs.
-        await other.getByText("No answer:").waitFor({ state: "attached" });
+        await firstRuns(other);
         await meanwhile(other);
         assert.equal(await stuck(other).isVisible(), false, name);
         await waitLong(other);
@@ -255,7 +277,8 @@ const STOOD = {
     const { addEventListener } = window.EventTarget.prototype;
     let isFirst = true;
     window.EventTarget.prototype.addEventListener = function (...all) {
-      if (isFirst) {
+      // One of first.js, also where that is late: a module isn't currentScript.
+      if (isFirst && document.currentScript) {
         isFirst = false;
         throw new Error("Not now");
       }
