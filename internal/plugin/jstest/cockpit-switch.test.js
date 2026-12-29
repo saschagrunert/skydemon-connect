@@ -163,7 +163,7 @@ test("switch of the next frequency on standby: a tap turns it off alone, as each
   assert.match(s.nextSwitch.status.get(), /^Not changed \(/);
 });
 
-test("switch of the heading bug at takeoff and on final: a tap turns it off alone, as each answer has it", async () => {
+test("switch of the heading bug and course: a tap turns it off alone, as each answer has it", async () => {
   const net = {};
   const s = sender(net);
   let asked = "";

@@ -295,7 +295,7 @@ func TestSetupNextSwitched(t *testing.T) {
 	}
 }
 
-// The heading bug at takeoff and on final has one alike, turned with
+// The heading bug and course have one alike, turned with
 // SetupBugParam.
 func TestSetupBugSwitched(t *testing.T) {
 	t.Parallel()
@@ -317,7 +317,7 @@ func TestSetupBugSwitched(t *testing.T) {
 	}
 
 	if !strings.Contains(out.String(),
-		"the EFB turned the heading bug at takeoff and on final off") {
+		"the EFB turned the heading bug and course off") {
 		t.Errorf("logged:\n%s", out)
 	}
 }

@@ -247,12 +247,7 @@
       // in tuned.
       this.tuner = new Tuner(this.setup);
       this.tuned = this.tuner.tuned;
-      // Why a tap on Send didn't set up anew, once its set-up waited.
-      this.setup.onNotAnew = (why) => this.sayNotAnew(why);
-      // Load, or a load again, running: a set-up waits for it.
-      this.setup.loading = () => this.loader.loading;
-      // Even a partial load by the set-up replaces the previous one.
-      this.setup.onLoad = () => this.loader.forget();
+      this.tieSetup();
       /** @type {string | null} */
       this.setupFor = null;
       // setupWhy: why setupFor is set up, for the log, see send.
@@ -334,6 +329,10 @@
       // none, or once a set-up set it since: see sayHeadingBug.
       /** @type {Subject<string>} */
       this.bugSaid = sdk.Subject.create("");
+      // courseSaid is alike what course, the app's own alone, set NAV1's to.
+      this.course = new CourseFollow(this.setup);
+      /** @type {Subject<string>} */
+      this.courseSaid = sdk.Subject.create("");
       // taxiChecked: the fuel and payload were checked before takeoff in
       // this flight, or since the set-up started over after a landing, see
       // begins, and taxiStatus says what differed, see checkTaxi; taxiOf:
@@ -568,6 +567,16 @@
       // window hands the page over to its window in the PC's browser, and
       // does the taps there.
       this.window = new WindowFeed(this);
+    }
+
+    /** Ties the cockpit set-up to the page and to Load. */
+    tieSetup() {
+      // Why a tap on Send didn't set up anew, once its set-up waited.
+      this.setup.onNotAnew = (why) => this.sayNotAnew(why);
+      // Load, or a load again, running: a set-up waits for it.
+      this.setup.loading = () => this.loader.loading;
+      // Even a partial load by the set-up replaces the previous one.
+      this.setup.onLoad = () => this.loader.forget();
     }
 
     /**

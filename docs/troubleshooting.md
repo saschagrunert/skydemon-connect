@@ -318,12 +318,15 @@ With the EFB app's words in brackets, where they differ.
   EFB app's page **Cockpit**. [Why](rules.md#the-next-call)
 
 - `Heading bug 247°, runway 25`, `Heading bug 259°, final of ILS 26`, or
-  `Heading bug 247° not taken by this aircraft`
+  `Heading bug 247° not taken by this aircraft`; without a route plugin also
+  `Heading bug and course 247°, runway 25`,
+  `NAV1 course 155°, leg to OSMOX: it follows the GPS's legs`
 
   Set as you lined up or were established on final, for **HDG** to fly on
-  straight ahead; turn one not taken yourself. To have none set, turn off
-  **Heading bug at takeoff and on final** below the last line of the EFB
-  app's page **Cockpit**. [Why](rules.md#the-heading-bug)
+  straight ahead, and the course for an HSI, from the first leg on to each of
+  the GPS's; turn one not taken yourself. To have none set, turn off **Heading bug and course** below the
+  last line of the EFB app's page **Cockpit**.
+  [Why](rules.md#the-heading-bug)
 
 - `SkyDemonConnect isn't answering: start it, and tick Start with MSFS`
 

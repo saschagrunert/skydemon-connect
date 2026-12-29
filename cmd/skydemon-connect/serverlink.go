@@ -117,8 +117,8 @@ type serverLink struct {
 	// setupNext keeps alike the switch of the next frequency on standby,
 	// see cockpitNextOf.
 	setupNext routeserver.Setup
-	// setupBug keeps alike the switch of the heading bug at takeoff and on
-	// final, see cockpitBugOf.
+	// setupBug keeps alike the switch of the heading bug and course, see
+	// cockpitBugOf.
 	setupBug routeserver.Setup
 	// simFlight is the flight the sim runs, see
 	// routeserver.Config.SimFlight, nil for none. Set before the route

@@ -285,8 +285,8 @@ func cockpitNextOf(next routeserver.Setup, l *log.Logger) routeserver.Setup {
 	return newCockpitNext(appDir(), l)
 }
 
-// cockpitBugOf is bug, the switch of the heading bug at takeoff and on final
-// a test gives, else the one in appDir, see newCockpitBug.
+// cockpitBugOf is bug, the switch of the heading bug and course a test gives,
+// else the one in appDir, see newCockpitBug.
 func cockpitBugOf(bug routeserver.Setup, l *log.Logger) routeserver.Setup {
 	if bug != nil {
 		return bug

@@ -236,7 +236,7 @@ type Told struct {
 	// cockpit at the route's start, and CockpitLoads whether they load the
 	// fuel and payload then, CockpitNext whether they put the frequency
 	// called next on COM1's standby, and CockpitBug whether they set the
-	// heading bug at takeoff and on final, settings of SkyDemonConnect's, and
+	// heading bug and course, settings of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
 	// did, as its page shows it, "" for nothing, CockpitSetupRun the
 	// number of that set-up, see routeserver.SetupRunParam, and

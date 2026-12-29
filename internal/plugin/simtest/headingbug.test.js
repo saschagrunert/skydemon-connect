@@ -17,6 +17,8 @@ const TOLD = /^(The \S+( Touch)?: )?Heading bug /;
 // 3° east of variation: runway 09's magnetic heading is 087°, the ILS's
 // course a degree off it, and the first leg's 078°.
 const AT_TAKEOFF = "Heading bug 087°, runway 09";
+// Without a route plugin NAV1's course goes there too, see course.test.js.
+const BOTH = "Heading bug and course 087°, runway 09";
 const ON_FINAL = "Heading bug 088°, final of ILS 09";
 const POINTS = [
   Object.assign({ ident: "TAGIL" }, along(EDBB, 270, 8)),
@@ -96,8 +98,13 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
           await linesUp(pilot, 8);
           assert.equal(bug(), 87);
           await pilot.stand(12);
-          assert.match(tile(), /Heading \| 087° \| runway 09/);
-          efb.notifications.told(by + AT_TAKEOFF);
+          assert.match(
+            tile(),
+            avionics
+              ? /Heading \| 087° \| runway 09/
+              : /Heading, course \| 087° \| runway 09/,
+          );
+          efb.notifications.told(avionics ? by + AT_TAKEOFF : BOTH);
           if (avionics) {
             unit.mfd.told(AT_TAKEOFF);
           }
@@ -171,7 +178,9 @@ for (const avionics of ["G1000", "G3000", "G3X Touch", null]) {
           assert.equal(cockpit.keys.filter(([key]) => key === KEY).length, 1);
           assert.match(
             page.said("setupValues"),
-            /Heading \| 087° \| runway 09 \| NAV1 course \| 078°/,
+            avionics
+              ? /Heading \| 087° \| runway 09 \| NAV1 course \| 078°/
+              : /Heading, course \| 087° \| runway 09 \| NAV2 course \| 078°/,
           );
           efb.notifications.never(TOLD);
         }),

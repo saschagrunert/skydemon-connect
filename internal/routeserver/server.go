@@ -285,8 +285,8 @@ type Config struct {
 	// SetupNext keeps alike whether the next frequency goes on COM1's
 	// standby.
 	SetupNext Setup
-	// SetupBug keeps alike whether the heading bug is set at takeoff and on
-	// final.
+	// SetupBug keeps alike whether the heading bug and course are set at takeoff
+	// and after it.
 	SetupBug Setup
 	// Weather takes the sim's METARs the EFB app's POST to WeatherPath
 	// hands over, for GDL90, while it wants them, which each answer tells

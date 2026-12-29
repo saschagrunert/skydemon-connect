@@ -822,9 +822,10 @@
    * magnetic course, and the course selector of each NAV radio the aircraft
    * has to the course in to the VOR its active tunes, see navaidSteps, NAV1's
    * the route's first, NAV2's its second, on the leg to it, see
-   * vorLegCourse, else to the first leg's: in the summary as CRS1 or
-   * CRS2 where it differs from the bug, see summaryParts. See
-   * CockpitSetup.attempt for steps and skipped.
+   * vorLegCourse, else to the first leg's, but NAV1's to that runway's with
+   * the bug where the pilot turns it by hand, see HeadingBug.course: in the
+   * summary as CRS1 or CRS2 where it differs from the bug, see summaryParts.
+   * See CockpitSetup.attempt for steps and skipped.
    * @param {SetupFor} w
    * @param {SetupStep[]} steps
    * @param {string[]} skipped
@@ -872,7 +873,12 @@
         keeper: "NAV radio",
         what,
         text: (v) => setupVarText(key, v) + "°",
-        line: what + ": " + leg + " magnetic course, " + variation(course),
+        line:
+          what +
+          ": " +
+          leg +
+          (course === r ? " magnetic heading, " : " magnetic course, ") +
+          variation(course),
         notTaken: what + " not taken by this aircraft",
       };
       steps.push(step);
@@ -885,10 +891,15 @@
     for (const n of navs) {
       const vor = vors[n - 1];
       const to = vor ? vorLegCourse(w, vor) : null;
+      const along = n === 1 && !vor && autopilot && r && r.hand ? r : null;
       const step = add(
         n,
-        to || c,
-        to ? "the leg to " + ident(vor) + "'s" : "the first leg's",
+        to || along || c,
+        to
+          ? "the leg to " + ident(vor) + "'s"
+          : along
+            ? "runway " + along.name + "'s"
+            : "the first leg's",
       );
       // Set again only with its radio on that VOR, see again.
       if (to) {

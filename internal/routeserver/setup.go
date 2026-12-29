@@ -19,8 +19,8 @@ import (
 // route.Route.CockpitSetup. With SetupLoadsParam instead, it turns the
 // fuel and payload in it on or off alike, see route.Route.CockpitLoads,
 // with SetupNextParam the next frequency on COM1's standby, see
-// route.Route.CockpitNext, and with SetupBugParam the heading bug at
-// takeoff and on final, see route.Route.CockpitBug. The answer is
+// route.Route.CockpitNext, and with SetupBugParam the heading bug and
+// course, see route.Route.CockpitBug. The answer is
 // SetupState's JSON, or why not as text.
 const (
 	SetupPath       = "/cockpit-setup"
@@ -169,7 +169,7 @@ type Setup interface {
 
 // SetupState is the answer to a POST to SetupPath: whether the cockpit
 // set-up, the fuel and payload in it, the next frequency on standby and the
-// heading bug at takeoff and on final are on now.
+// heading bug and course are on now.
 type SetupState struct {
 	On    bool `json:"cockpitSetup"`
 	Loads bool `json:"cockpitLoads"`
@@ -200,7 +200,7 @@ func (s *Server) switchOf(query url.Values) (Setup, string, string) {
 	case s.cfg.SetupNext != nil && query.Has(SetupNextParam):
 		return s.cfg.SetupNext, SetupNextParam, "the next frequency on standby"
 	case s.cfg.SetupBug != nil && query.Has(SetupBugParam):
-		return s.cfg.SetupBug, SetupBugParam, "the heading bug at takeoff and on final"
+		return s.cfg.SetupBug, SetupBugParam, "the heading bug and course"
 	}
 
 	return s.cfg.Setup, SetupParam, "the cockpit set-up"

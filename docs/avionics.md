@@ -182,6 +182,10 @@ What it can't do:
   app says what wasn't taken, see
   [Read back and set again](cockpit-setup.md#read-back-and-set-again).
 
+On an HSI whose course you turn by hand, NAV1's course goes to the runway
+as you line up and then follows the GPS's legs, also those of a TDS GTN, see
+[The heading bug](cockpit-setup.md#the-heading-bug).
+
 In an aircraft whose G1000, G3000 or G3X Touch loads the routes, the app
 sends nothing and says what became of the newest: loaded, asked about,
 or not loaded, why and what to do. In Black Square's Bonanza the cockpit
