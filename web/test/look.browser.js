@@ -118,7 +118,8 @@ browserTest(
 // Only Chromium prints for a test.
 browserTest(
   "a flight goes on one sheet, and is printed as it stands",
-  { ...PC, only: "chromium", answer: windOf(always(290, 10)) },
+  // With all that is told of a wind: from the side, and in gusts.
+  { ...PC, only: "chromium", answer: windOf(always(320, 12)) },
   async ({ page, url }) => {
     const margin = Object.fromEntries(
       ["top", "right", "bottom", "left"].map((side) => [side, "10mm"]),

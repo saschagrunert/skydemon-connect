@@ -206,7 +206,7 @@ func (p *Planner) fieldOf(
 
 	out := PlanField{
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
-		Air: air.told(),
+		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil,
 	}
 	if field.Coded {
 		out.Code = field.ID
@@ -239,6 +239,49 @@ func (p *Planner) fieldOf(
 
 	out.Sums = figures.Sums(ask)
 	out.Dry = slices.Contains(out.Sums.Assumed, distances.WetNotCounted)
+	out.Course, out.Best = courseOf(out.Sums.Ends), bestOf(ask, &out.Sums)
+	out.CrossGustKt = crossGusts(out.Air, out.Sums.Ends)
+
+	return out
+}
+
+// courseOf is where the first of ends goes, the one taken, nil for none, or not
+// known.
+func courseOf(ends []distances.EndSums) *int {
+	if len(ends) == 0 || ends[0].Course == nil {
+		return nil
+	}
+
+	return new(trackOf(*ends[0].Course))
+}
+
+// bestOf is the end of a field that the wind favours, "" for none: nor is one
+// the best that is too short, or that has no figure, e.g. as it is of snow.
+func bestOf(field *distances.Field, sums *distances.Sums) string {
+	name := distances.Favoured(field)
+
+	if slices.ContainsFunc(sums.Ends, func(end distances.EndSums) bool {
+		return end.Name == name && end.Verdict != distances.Short && end.Reason == ""
+	}) {
+		return name
+	}
+
+	return ""
+}
+
+// crossGusts is the crosswind in the gusts of air on each of ends, nil where
+// they aren't known, or in a calm, which has no direction.
+func crossGusts(air *FieldAir, ends []distances.EndSums) []*int {
+	if air == nil || air.Wind.GustKt == nil || air.Wind.Kt == 0 {
+		return nil
+	}
+
+	gust := &distances.Wind{Deg: air.Wind.From, Kt: *air.Wind.GustKt}
+	out := make([]*int, len(ends))
+
+	for i := range ends {
+		out[i] = ends[i].Across(gust)
+	}
 
 	return out
 }

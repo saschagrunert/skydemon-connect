@@ -59,9 +59,7 @@ func (f *Figures) Sums(field *Field) Sums {
 	t := f.table(field.Op)
 	out := Sums{Ends: []EndSums{}, Assumed: []string{}, By: t.by(), Source: t.source(field.Op)}
 
-	ends := slices.DeleteFunc(slices.Clone(field.Ends), func(e End) bool {
-		return !e.Own && !(e.usable(field.Op) >= runwayMinM)
-	})
+	ends := field.runways()
 
 	switch {
 	case len(ends) == 0:
@@ -139,7 +137,7 @@ func (f *Figures) end(t *table, field *Field, way *End) EndSums {
 	left := way.usable(field.Op) - float64(max(field.LessM, 0))
 	ground, slope := groundText(way, field.State), riseText(way.UpPercent)
 	out := EndSums{
-		Name: way.Name, Own: way.Own, Surface: way.Surface,
+		Name: way.Name, Own: way.Own, Surface: way.Surface, Course: way.Course,
 		About: about(ground, slope), Ground: ground, Slope: slope,
 		LengthM: metres(math.Floor(way.LengthM)), ThresholdM: metres(math.Ceil(way.ThresholdM)),
 		AvailableM: downTen(max(finite(left), 0)), Verdict: None, Steps: []Step{},

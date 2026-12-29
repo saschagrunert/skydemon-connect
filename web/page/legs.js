@@ -9,6 +9,7 @@
 /** @import { Child } from "./dom.js" */
 
 import { symbolParts } from "../draw/sky.js";
+import { windText } from "../draw/words.js";
 import { h, s } from "./dom.js";
 import { classes } from "./parts.js";
 import {
@@ -189,7 +190,7 @@ function cells(point, flight, { levels, isWindy, isOther, inHours }) {
  * @param {LegWind} wind
  * @returns {Child}
  */
-const windOf = ({ tail, from, kt }) => [
+const windOf = ({ tail, ...wind }) => [
   Math.abs(tail) > 1 &&
     s(
       "svg",
@@ -208,7 +209,7 @@ const windOf = ({ tail, from, kt }) => [
     { class: "sr" },
     tail > 0 ? " kt tail" : tail < 0 ? " kt head" : " kt",
   ),
-  h("span", null, `${String(from).padStart(3, "0")}/${number(kt)}`),
+  h("span", null, windText(wind)),
 ];
 
 /**

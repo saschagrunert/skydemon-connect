@@ -102,7 +102,9 @@ const APART = 60;
  *
  * @param {Frame} frame
  */
-export function headElements({ rows, names, options, small }) {
+export function headElements(frame) {
+  const { rows, options, small } = frame;
+  const names = frame.wind ?? frame.names;
   const y =
     rows && rows.pitch > APART
       ? Math.max(names, options + (rows.pitch - rows.slab) / 2 - 9)
@@ -145,7 +147,7 @@ export function footElements(frame, { pick, others, windOf }, unit) {
   }
   const room = width - (sums ? widthOf(sums, small) + 24 : 0);
   const notes = fittingLines(
-    isBlown ? [`Wind forecast for ${windOf}.`] : footForms(pick, windOf),
+    isBlown ? [`Wind for ${windOf}.`] : footForms(pick, windOf),
     room,
     small,
     lines,
@@ -181,7 +183,6 @@ export function footElements(frame, { pick, others, windOf }, unit) {
 function footForms(pick, windOf) {
   const arrows = "Arrows to the left: headwind.";
   const short = [
-    `Wind forecast for ${windOf}. ${arrows}`,
     `Wind for ${windOf}. ${arrows}`,
     `Wind for ${windOf}. Left: headwind.`,
   ];
@@ -194,7 +195,7 @@ function footForms(pick, windOf) {
   const over = `${number(above)} ft above ${pick.elev[1] ? field : "sea level"}`;
   if (windOf !== null) {
     return [
-      `Wind forecast for ${windOf}, to ${over}. ${arrows} Area of a block: its fuel.`,
+      `Wind for ${windOf}, to ${over}. ${arrows} Area of a block: its fuel.`,
       ...short,
     ];
   }

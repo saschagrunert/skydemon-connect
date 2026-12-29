@@ -277,8 +277,17 @@ func (a *airfieldAir) told() *FieldAir {
 
 	return &FieldAir{
 		Model: a.Of.Name, By: a.Of.By, Km: a.Of.Km, Near: a.Near,
-		Wind: FieldWind{From: a.Wind.Deg, Kt: a.Wind.Kt, GustKt: a.gustKt()},
+		Wind: *a.wind(),
 	}
+}
+
+// wind is a's for the page, nil for not known.
+func (a *airfieldAir) wind() *FieldWind {
+	if a == nil || a.Wind == nil {
+		return nil
+	}
+
+	return &FieldWind{From: a.Wind.Deg, Kt: a.Wind.Kt, GustKt: a.gustKt()}
 }
 
 // gustKt is a's gust, never less than its wind, nil for not known.

@@ -136,11 +136,16 @@ beside it says what that is, e.g. "20 kt tailwind, takeoff at 15 °C, QNH
 1018". A headwind costs time and fuel, a tailwind saves both, and
 another altitude may have another wind. Each row then says how much of
 it is with the flight or against it, on average in level flight, and the
-drawing has arrows, to the left for a headwind. A tap on **Forecast** names
-the weather models behind it, and takes another departure, the newest
-forecast, or goes back to still air. The forecasts reach a week ahead. The
-flights of a trip get their wind together: where it is too strong for one,
-the trip has no total, and says which flight that is.
+drawing has arrows, to the left for a headwind. The line below the points
+has the wind of each leg at its altitude, as far as there is room, e.g.
+`270°/25`, 25 kt from 270° true. Its arrow is turned as the wind blows onto
+the flight, which goes to the right: one that points up is from the right.
+At both ends stands the wind at the ground, e.g. `280°/12 G20`, with gusts
+of 20 kt. A tap on **Forecast** names the weather models behind it, and
+takes another departure, the newest forecast, or goes back to still air. The
+forecasts reach a week ahead. The flights of a trip get their wind together:
+where it is too strong for one, the trip has no total, and says which flight
+that is.
 
 From the first forecast you added on, each flight you open on that
 device gets its own by itself, also after another route or departure,
@@ -302,16 +307,21 @@ you fly them, from the left to the right.
 <img src="images/web/runways-1440.png" width="720"
 alt="Runway 29 of EDKB, 800 m long, with what the takeoff needs of it on the
 ground and in the air, 130 m left and an amber dot; below it the landing on
-runway 26 of EDFE, from its displaced threshold on, with more than 500 m left">
+runway 26 of EDFE, from its displaced threshold on, with more than 500 m left;
+under each a compass with the runway, the aircraft and the wind, and its words">
 </p>
 
 - **Tight**, with an amber dot, is a runway that is long enough, but has
   less left than is **advised**: a third more for a takeoff, 43 % more for a
   landing. The hatching ends where that does.
-- With a forecast it says the wind there, e.g. 12 kt headwind, 2 from the
-  left, gusts 20, and by which weather model, e.g. ICON-D2. Gusts are told
-  from 5 kt above the wind on. The figures count the wind, not the gusts.
-- **Runway 29** opens the runways of the airfield, to take another one, to
+- With a forecast a small compass, north up, has the runway as it lies, the
+  aircraft on it and the wind. Beside it stands e.g. **280° 12 kt**, gusts
+  20, 12 kt headwind, 2 from the left, 3 in gusts, and by which weather model
+  that is, e.g. ICON-D2. Directions are true, as in a METAR: a runway's
+  number and what a tower says are magnetic. Gusts are told from 5 kt above
+  the wind on. The figures count the wind, not the gusts.
+- **Runway 29** opens the runways of the airfield, each with its headwind and
+  its crosswind, and the **best** in this wind marked, to take another one, to
   set its condition, from dry to snow, and to see line by line how its
   figure comes about. The forecast may say that rain or snow falls, but
   the runway's condition is yours to set: until then the figures are for a

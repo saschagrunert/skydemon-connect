@@ -13,6 +13,7 @@ import {
   bold,
   capital,
   clock,
+  fromText,
   fuelText,
   levelText,
   pointText,
@@ -106,7 +107,7 @@ function windWords(pick, minutes) {
     return "";
   }
   const by = Math.round(Math.abs(wind.tail));
-  const from = `${String(Math.round(wind.from)).padStart(3, "0")}°/${Math.round(wind.kt)}`;
+  const from = `${fromText(wind.from)}/${Math.round(wind.kt)}`;
   return by === 0
     ? `${from}, no headwind`
     : rich`${from}, ${bold(`${by} kt`)} ${wind.tail > 0 ? "tail" : "head"}`;

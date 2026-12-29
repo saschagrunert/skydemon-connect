@@ -24,6 +24,9 @@ export const LINE_HEIGHT = 17;
 /** The space between two keys without the aircraft. */
 const BLANK_GAP = 4;
 
+/** How high the line of the winds is, see legWinds, px. */
+const WIND_LINE = 21;
+
 /** @typedef {{ question: Question, list: Choice[] }[]} Lists */
 
 /** The narrowest drawing: where there is less, a large text gives way. */
@@ -85,6 +88,7 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
     top,
     axis: 0,
     names: 0,
+    wind: null,
     flag: 0,
     sky: 0,
     ask: { y: 0, height: 0, width: 0, wraps: false },
@@ -180,8 +184,11 @@ function placeRows(frame, flight, scene, lists, touch) {
   frame.say = 27;
   frame.flag = FINGER + 26;
   frame.sky = FINGER + 4;
-  placeSky(frame, frame.flag + 14, 144);
+  // The sky gives the winds their line, so that a forecast moves nothing.
+  const windy = scene.windOf === null ? 0 : WIND_LINE;
+  placeSky(frame, frame.flag + 14, 144 - windy);
   frame.names = frame.axis + 25;
+  frame.wind = windy ? frame.names + windy : null;
   // The rows of all questions stand in one field, in its middle, so that it
   // is as high whatever is asked.
   const most = Math.max(...all.map((rows) => rows.length));
@@ -191,7 +198,8 @@ function placeRows(frame, flight, scene, lists, touch) {
     return touch ? FINGER : two ? 40 : most > 6 ? 32 : 34;
   };
   const heights = all.map((rows) => rows.length * leastPitch(rows));
-  const field = { y: frame.names + 13, height: Math.max(...heights) };
+  const below = (frame.wind ?? frame.names) + 13;
+  const field = { y: below, height: Math.max(...heights) };
   const pitch = clamp(field.height / list.length, leastPitch(list), 84);
   const slab = Math.min(pitch, 48);
   Object.assign(columns, { field, pitch, slab });
@@ -218,11 +226,14 @@ function placeRows(frame, flight, scene, lists, touch) {
 function placeKeys(frame, flight, scene, picks, lists, adds) {
   frame.flag = 12;
   frame.sky = 16;
-  placeSky(frame, 23, 78);
+  // The sky gives the winds their line, see placeRows.
+  const windy = scene.windOf === null ? 0 : WIND_LINE;
+  placeSky(frame, 23, 99 - windy);
   frame.names = frame.axis + 22;
   const most = mostBurn(lists.flatMap(({ list }) => list));
   frame.thick = Math.min(30 / (scene.plan.burns?.climb || most), 36 / most);
-  const words = frame.names + 23;
+  frame.wind = windy ? frame.names + windy : null;
+  const words = (frame.wind ?? frame.names) + 23;
   const strip = {
     words,
     y: words + 6,

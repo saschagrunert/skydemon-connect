@@ -11,6 +11,7 @@
 
 import { alternateName } from "./alternate.js";
 import { isComing } from "./byitself.js";
+import { compass, galePart } from "./compass.js";
 import { openOwn } from "./distancesheet.js";
 import { h, s } from "./dom.js";
 import { key, percent } from "./gauge.js";
@@ -19,13 +20,13 @@ import { craftOf } from "./picks.js";
 import { openRunway, pickedAt } from "./runwaysheet.js";
 import {
   aboutWords,
-  gustWords,
   hintWords,
   leftWords,
   m,
   needed,
   runwayName,
   sentence,
+  tailDot,
   windWords,
 } from "./runwaywords.js";
 import { listed, number, unbroken } from "./text.js";
@@ -296,7 +297,7 @@ const VERDICTS = {
  *   is said for all of them, and whether the aircraft can have own distances
  */
 function lanePart(app, field, whole, { reason, assumed, canKeep }) {
-  const { role, airfield, sums, air } = field;
+  const { role, airfield, sums } = field;
   /** @type {EndSums | undefined} */
   const end = sums.ends[0];
   const own = reasonsOf(field).filter((one) => one !== reason);
@@ -314,51 +315,87 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
     ),
     end && end.needM > 0 && sparePart(end),
     end ? picture(role, end, whole) : lacksRunway(field),
-    end &&
-      h(
-        "p",
-        { class: "tells" },
-        end.reason &&
-          h(
-            "span",
-            { class: "says" },
-            dot(),
-            h("b", null, unbroken(end.reason)),
-          ),
-        own.map((one) =>
-          h(
-            "span",
-            { class: "says" },
-            dot("open"),
-            `${one}. `,
-            canKeep && link("own-" + role, "Enter it", () => openOwn(app)),
-          ),
-        ),
-        aboutWords(end, pickedAt(app, field).state),
-        end.headKt !== null && [", ", windWords(end)],
-        end.headKt !== null && air && gustWords(air.wind),
-        field.tempC !== null && [
-          ", ",
-          h("span", { class: "nb" }, `${number(field.tempC)}\u00a0°C`),
-        ],
-        air && [", ", h("span", { class: "nb" }, `by ${air.model}`)],
-        others.map((one) =>
-          h("span", { class: "says" }, dot("open"), sentence(one)),
-        ),
-        field.hint &&
-          !pickedAt(app, field).state &&
-          h(
-            "span",
-            { class: "says" },
-            dot("open"),
-            `${hintWords(field, "")} `,
-            link("ground-" + role, "Set condition", () =>
-              openRunway(app, role),
-            ),
-          ),
-      ),
+    toldPart(app, field, { own, others, canKeep }),
   );
 }
+
+/**
+ * What the wind does at an airfield, with its compass, and of what the figure
+ * of its runway is.
+ *
+ * @param {App} app
+ * @param {PlanField} field
+ * @param {object} said
+ * @param {string[]} said.own why there is no figure
+ * @param {string[]} said.others what is assumed here alone
+ * @param {boolean} said.canKeep see lanePart
+ */
+function toldPart(app, field, said) {
+  const { air, sums } = field;
+  /** @type {EndSums | undefined} */
+  const end = sums.ends[0];
+  if (!air) {
+    return (
+      end && h("div", { class: "breeze" }, aboutPart(app, field, end, said))
+    );
+  }
+  const isBlown = end && end.headKt !== null && air.wind.kt > 0;
+  return h(
+    "div",
+    { class: "breeze aired" },
+    compass(field, air.wind),
+    h(
+      "div",
+      null,
+      galePart(air),
+      isBlown && h("p", { class: "gale" }, tailDot(end), windWords(field, end)),
+      end && aboutPart(app, field, end, said),
+    ),
+  );
+}
+
+/**
+ * @param {App} app
+ * @param {PlanField} field
+ * @param {EndSums} end
+ * @param {{ own: string[], others: string[], canKeep: boolean }} said see
+ *   toldPart
+ */
+const aboutPart = (app, field, end, { own, others, canKeep }) =>
+  h(
+    "p",
+    { class: "tells" },
+    end.reason &&
+      h("span", { class: "says" }, dot(), h("b", null, unbroken(end.reason))),
+    own.map((one) =>
+      h(
+        "span",
+        { class: "says" },
+        dot("open"),
+        `${one}. `,
+        canKeep && link("own-" + field.role, "Enter it", () => openOwn(app)),
+      ),
+    ),
+    aboutWords(end, pickedAt(app, field).state),
+    field.tempC !== null && [
+      ", ",
+      h("span", { class: "nb" }, `${number(field.tempC)}\u00a0°C`),
+    ],
+    others.map((one) =>
+      h("span", { class: "says" }, dot("open"), sentence(one)),
+    ),
+    field.hint &&
+      !pickedAt(app, field).state &&
+      h(
+        "span",
+        { class: "says" },
+        dot("open"),
+        `${hintWords(field, "")} `,
+        link("ground-" + field.role, "Set condition", () =>
+          openRunway(app, field.role),
+        ),
+      ),
+  );
 
 /** @param {PlanField} field */
 const lacksRunway = ({ code, sums }) =>

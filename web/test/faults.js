@@ -235,8 +235,16 @@ class Picture {
       isSeen(arrow, this.el),
     );
     const boxOf = (arrow) => {
-      const { x, y, width, height } = arrow.getBBox();
-      return box(x, y, x + width, y + height);
+      // As it is seen: those of the legs are turned.
+      const seen = arrow.getBoundingClientRect();
+      const [x, y] = [seen.left - this.edge.left, seen.top - this.edge.top];
+      const { scale } = this;
+      return box(
+        x / scale,
+        y / scale,
+        (x + seen.width) / scale,
+        (y + seen.height) / scale,
+      );
     };
     const touches = (a, b) =>
       a.left < b.right &&
@@ -246,7 +254,12 @@ class Picture {
     const symbols = this.symbols();
     const line = this.all(".fd-line").flatMap((path) => this.along(path));
     const words = this.words.filter(({ element }) => element.closest("svg"));
-    return arrows.flatMap((arrow, i) => {
+    // The pieces of the line below the legs' arrows.
+    const ways = this.all(".fd-way")
+      .map(boxOf)
+      .flatMap((way) => words.filter((word) => touches(way, word)))
+      .map(({ text }) => `a piece of the line on ${text}`);
+    const blown = arrows.flatMap((arrow, i) => {
       const own = boxOf(arrow);
       const at = `${Math.round(own.left)} ${Math.round(own.top)}`;
       const faults = words
@@ -266,6 +279,7 @@ class Picture {
       }
       return faults;
     });
+    return [...ways, ...blown];
   }
 
   /** The words among the lines: not the flags above, nor the row below. */

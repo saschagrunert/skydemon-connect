@@ -27,6 +27,7 @@ import {
   spokenChoice,
   warningsOf,
 } from "../draw/scene.js";
+import { groundText, turnOf } from "../draw/legwinds.js";
 import { optionBoxes } from "../draw/options.js";
 import { sentenceOf } from "../draw/sentence.js";
 import { between, shapeOf } from "../draw/shape.js";
@@ -988,5 +989,36 @@ test("half the way to another pick a line is halfway there in all", () => {
   for (const [i, [minutes]] of start.line.entries()) {
     const was = px(from.line[i][0], from);
     assert.ok(Math.abs(px(minutes, start) - was) < 1e-9, `${i}: ${was} px`);
+  }
+});
+
+test("the arrow of a leg blows onto a flight to the right as onto its track", () => {
+  // Turned clockwise from pointing to the right.
+  for (const [from, track, turn, blows] of [
+    [120, 120, 180, "from ahead: to the left"],
+    [300, 120, 0, "from behind: to the right"],
+    [210, 120, 270, "from the right: up"],
+    [30, 120, 90, "from the left: down"],
+    [270, 120, 330, "from behind on the right: to the right and up"],
+    [340, 20, 140, "from ahead on the left, over north: to the left and down"],
+    [10, 350, 200, "from ahead on the right, over north: to the left and up"],
+  ]) {
+    assert.equal(turnOf(from, track), turn, blows);
+  }
+});
+
+test("a wind at the ground says its gusts where they are 5 kt more", () => {
+  const wind = (kt, gustKt, from = 280) => ({ from, kt, gustKt });
+  for (const [one, words] of [
+    [wind(12, 20), "280°/12 G20"],
+    [wind(12, 17), "280°/12 G17"],
+    [wind(12, 16), "280°/12"],
+    [wind(12, null), "280°/12"],
+    [wind(9, null, 4), "360°/9"],
+    [wind(9, null, 84), "080°/9"],
+    [wind(0, 3), "calm"],
+    [wind(0, 8), "calm G8"],
+  ]) {
+    assert.equal(groundText(one), words);
   }
 });
