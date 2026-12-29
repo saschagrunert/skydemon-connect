@@ -1,12 +1,8 @@
   // ---- shared: next-call ----
-  // How long COM1's active stays on a frequency of a field's before the
-  // one called after it goes on its standby, as the pilot may flip back
-  // while nobody answers, and how much later it may still go there, e.g.
-  // as SkyDemonConnect didn't answer meanwhile.
-  const NEXT_CALL_MS = 10000;
+  // How much later than NEXT_CALL_MS the one called next may still go on
+  // standby, e.g. as SkyDemonConnect didn't answer meanwhile.
   const NEXT_CALL_LATE_MS = 60000;
-  // How the log's line, the EFB's notification and the MFD's message of it
-  // start.
+  // How what is told of it starts, see StandbyWatch.puts.
   const NEXT_CALL_HEAD = "Next call: ";
   // How the MFD's names those out of the zone, whose calls have no part.
   /** @type {Record<string, string>} */
@@ -108,52 +104,24 @@
    * and the route plugin that sets up the cockpit sets, see tick, but both
    * look.
    */
-  class NextCall {
+  class NextCall extends StandbyWatch {
     /** @param {CockpitSetup} setup */
     constructor(setup) {
-      this.setup = setup;
-      // on: its switch, as SkyDemonConnect's last answer had it.
+      super(setup, "com1");
+      // on: its switch, as SkyDemonConnect's last answer had it, NextVor's
+      // too.
       this.on = true;
       this.busy = false;
-      // Set by reset and nextFlight, here too for their types.
-      this.chosen = false;
-      this.settled = false;
-      this.own = { mhz: NaN, until: 0 };
-      this.ownActive = { mhz: NaN, until: 0 };
-      this.changedAt = 0;
+      // Set by nextFlight, here too for its type.
       this.enteredAt = 0;
       this.reset();
     }
 
-    /** Starts over with the sim's flight. */
-    reset() {
-      // com: COM1's active and standby at the last look with power, null
-      // before; chosen: that standby is the pilot's; powerAt: since when
-      // the avionics have power, by Date.now, 0 without; settled: it
-      // lasted at the last look; tap: what TAPPED_VARS held at the first
-      // look, then the last tapped that came; own and ownActive: what
-      // SkyDemonConnect sets the standby and the active to, until when,
-      // see sets; flip: when the last flip was, what chosen was before it,
-      // and whether a change was pending, null without one to flip back.
-      /** @type {{ active: number, standby: number } | null} */
-      this.com = null;
-      this.chosen = false;
-      this.powerAt = 0;
-      this.settled = false;
-      this.tap = 0;
-      this.own = { mhz: NaN, until: 0 };
-      this.ownActive = { mhz: NaN, until: 0 };
-      /** @type {{ at: number, chosen: boolean, pending: boolean } | null} */
-      this.flip = null;
-      this.nextFlight();
-    }
-
     /** Starts the next flight, see CockpitSetup.nextFlight. */
     nextFlight() {
-      // changedAt: when the active changed, by Date.now, 0 once decided
-      // or with nothing to; enteredAt: changedAt where only the arrival
-      // began, see follow; done: what was set in this flight, by field and
-      // call; out: how far the aircraft flew from the start, by its
+      // changedAt: 0 also once decided; enteredAt: changedAt where only the
+      // arrival began, see follow; done: what was set in this flight, by
+      // field and call; out: how far the aircraft flew from the start, by its
       // arrivalKey; inbound: the destination it came to, alike, and
       // reached: the one it was within NEAR_START_M of, "" before; side:
       // which of the two fields holds, null before the first look for it;
@@ -169,98 +137,6 @@
       this.side = null;
       /** @type {Map<string, any>} */
       this.airports = new Map();
-    }
-
-    /**
-     * Notes that SkyDemonConnect sets steps now: COM1's active and standby
-     * of them aren't the pilot's.
-     * @param {SetupStep[]} steps
-     */
-    sets(steps) {
-      const until = Date.now() + AP_SET_MS;
-      const active = steps.find((st) => st.key === "com1");
-      if (active) {
-        this.ownActive = { mhz: active.want, until };
-      }
-      const s = steps.find((st) => st.key === "com1s");
-      if (s) {
-        this.own = { mhz: s.want, until };
-        this.chosen =
-          this.chosen &&
-          !!this.com &&
-          !isTapped(s.key, this.com.standby, [s.want]);
-      }
-    }
-
-    /**
-     * Looks at COM1, each second of a flight, once the avionics' power
-     * lasted SETUP_POWER_MS, as they may restore frequencies of their own
-     * until then: an active that changed counts from now on, see tick, but
-     * one SkyDemonConnect set, or, while a set-up runs, any but a flip's. A
-     * standby that changed is the pilot's, tuned, tapped or an ATC
-     * program's, but the former active, as a flip leaves there, and one
-     * SkyDemonConnect set, see sets; so is any tapped, also one there
-     * already, and the first seen in flight, e.g. after a reload. One the
-     * pilot flips back to standby, nothing else changed since, is the
-     * pilot's as before; within NEXT_CALL_MS such a flip back is no change.
-     */
-    look() {
-      const now = Date.now();
-      if (!avionicsPowered(this.setup.busSeen || avionicsBusSeen())) {
-        this.powerAt = 0;
-        this.settled = false;
-        return;
-      }
-      this.powerAt = this.powerAt || now;
-      if (now - this.powerAt < SETUP_POWER_MS) {
-        return;
-      }
-      const com = { active: setupVar("com1"), standby: setupVar("com1s") };
-      const was = this.com;
-      const same = (/** @type {number} */ a, /** @type {number} */ b) =>
-        sameComFrequency(a, b);
-      const tap = Number(
-        SimVar.GetSimVarValue(TAPPED_VARS.com1s.last, "number"),
-      );
-      const tapped = tap !== this.tap && isTapped("com1s", com.standby, [tap]);
-      const chosen = this.chosen;
-      this.com = com;
-      // 0 once a set-up forgot it: the same one may be tapped again.
-      this.tap = !was || tapped || !tap ? tap : this.tap;
-      if (!was) {
-        this.chosen = tapped || !onGround();
-      } else if (!same(com.standby, was.standby)) {
-        const own =
-          now < this.own.until &&
-          isTapped("com1s", com.standby, [this.own.mhz]);
-        this.chosen =
-          tapped || (this.settled && !own && !same(com.standby, was.active));
-        this.own.until = own ? 0 : this.own.until;
-      } else if (tapped) {
-        this.chosen = true;
-      }
-      if (was && !same(com.active, was.active)) {
-        const own =
-          now < this.ownActive.until &&
-          isTapped("com1", com.active, [this.ownActive.mhz]);
-        const flipped =
-          same(com.active, was.standby) && same(com.standby, was.active);
-        const pending = this.changedAt !== 0;
-        const counts = flipped && !own && this.settled;
-        const undone = counts ? this.flip : null;
-        this.changedAt =
-          own || !this.settled || (this.setup.runs() && !flipped) ? 0 : now;
-        this.flip = counts && !undone ? { at: now, chosen, pending } : null;
-        if (undone) {
-          this.chosen = tapped || undone.chosen;
-          if (now - undone.at < NEXT_CALL_MS) {
-            this.changedAt = undone.pending ? now : 0;
-          }
-        }
-      } else if (was && !same(com.standby, was.standby)) {
-        this.flip = null;
-      }
-      this.settled = true;
     }
 
     /**
@@ -512,10 +388,8 @@
     /**
      * Sets COM1's standby to call, key's, see done, unless it was in this
      * flight, a COM radio holds it already, COM1's standby also as it
-     * rounded it, or the standby is the pilot's;
-     * and leaves both sides of COM1 to the pilot from then on, as one
-     * tapped, so that no read again nor set again of the set-up puts its
-     * own back. Returns what to tell, null for nothing.
+     * rounded it, or the standby is the pilot's; see puts. Returns what to
+     * tell, null for nothing.
      * @param {Call} call
      * @param {string} key
      * @param {() => boolean} live
@@ -549,26 +423,7 @@
           : " " + (call.from ? OPENAIP_PART : "of the sim's airport data");
       const part = call.part || NEXT_CALL_PARTS[call.what] || call.what;
       const step = radioStep("com1s", call.mhz, what, "NEXT", part, from);
-      const { applied } = this.setup;
-      for (const side of ["com1", "com1s"]) {
-        const was = applied && applied.steps.get(side);
-        if (applied && was) {
-          applied.steps.set(side, Object.assign({}, was, { result: "kept" }));
-        }
-      }
-      this.sets([step]);
-      const reads = await Promise.all(setAndRead([step], live, readBacks()));
-      // Flipped to it already, it was taken: nothing to tell.
-      if (!live() || isTapped("com1", reads[0].side, [call.mhz])) {
-        return null;
-      }
-      readSteps([step], now, reads);
-      const ok = step.result !== "not";
-      const line = NEXT_CALL_HEAD + step.shown;
-      setupNote(line, !ok);
-      return step.result === ""
-        ? null
-        : { line, summary: nextSummary(step), ok };
+      return this.puts(step, now, live, NEXT_CALL_HEAD);
     }
   }
 
@@ -579,21 +434,5 @@
   function planeFrom(p) {
     const at = planePosition();
     return distanceM(at.lat, at.lon, p.lat, p.lon);
-  }
-
-  /**
-   * The MFD's line of step, the next call's, read back, see readStep: e.g.
-   * "Next call: STBY TWR 118.305", or "Next call: TWR 118.305; not taken:
-   * COM1 STBY".
-   * @param {SetupStep} step
-   */
-  function nextSummary(step) {
-    const what = step.part + " " + step.text(step.want);
-    return (
-      NEXT_CALL_HEAD +
-      (step.result === "set"
-        ? "STBY " + what
-        : what + "; not taken: " + step.label)
-    );
   }
   // ---- end shared: next-call ----

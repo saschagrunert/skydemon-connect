@@ -310,7 +310,7 @@
     if (l.fpm === null) {
       return null;
     }
-    const fpm = toTen(l.fpm);
+    const fpm = Math.round(l.fpm);
     const [less, rate] =
       fpm > TOO_HARD_FPM
         ? [3, "Too hard"]
@@ -364,7 +364,7 @@
       : Math.min((approach + landing) / 2, Math.min(approach, landing) + 1);
   }
 
-  /** v to 10, as the page shows a rate of descent and a place. */
+  /** v to 10, as the page shows a place. */
   function toTen(/** @type {number} */ v) {
     return Math.round(v / 10) * 10;
   }

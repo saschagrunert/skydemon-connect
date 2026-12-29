@@ -301,11 +301,12 @@
     }
 
     /**
-     * Puts the frequency called next on COM1's standby, see NextCall.tick,
-     * by route, the newest, where it counts, else without one; only alone,
-     * no route plugin doing so, and not while the answer, by its reason,
-     * tells of none yet, nor with SkyDemon routes off, see noneKind. So is
-     * the heading bug at takeoff's, see HeadingBug.mine.
+     * Puts the frequency called next on COM1's standby, see NextCall.tick, and
+     * the next VOR on NAV1's, see NextVor.tick, by route, the newest, where it
+     * counts, else without one; only alone, no route plugin doing so, and not
+     * while the answer, by its reason, tells of none yet, nor with SkyDemon
+     * routes off, see noneKind. So is the heading bug at takeoff's, see
+     * HeadingBug.mine.
      * @param {boolean} alone
      * @param {ServerRoute | null} route
      * @param {string} reason
@@ -326,6 +327,7 @@
           current,
         ),
       );
+      this.sayNextCall(this.setup.nextVor.tick(current));
     }
 
     /**

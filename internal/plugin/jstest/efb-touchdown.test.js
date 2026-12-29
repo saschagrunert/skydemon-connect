@@ -260,16 +260,16 @@ test("a landing in stars: its rate, its place on the runway and a bounce, and th
   const late = ", past the touchdown zone";
   for (const [l, stars, text] of [
     [at(70, 160), 5, "Very soft" + zone],
-    [at(104, 0), 5, "Very soft" + zone],
-    [at(106, -4), 5, "Soft" + zone],
+    [at(100.4, 0), 5, "Very soft" + zone],
+    [at(100.6, -4), 5, "Soft" + zone],
     [at(150), 5, "Soft"],
-    // As shown, 200 ft/min, and 210.
-    [at(204, 160), 5, "Soft" + zone],
-    [at(206, 160), 4, "Firm" + zone],
-    [at(304, 160), 4, "Firm" + zone],
-    [at(306, 160), 3, "Hard" + zone],
-    [at(504, 160), 3, "Hard" + zone],
-    [at(506, 160), 2, "Too hard" + zone],
+    // As shown, 200 ft/min, and 201.
+    [at(200.4, 160), 5, "Soft" + zone],
+    [at(200.6, 160), 4, "Firm" + zone],
+    [at(300.4, 160), 4, "Firm" + zone],
+    [at(300.6, 160), 3, "Hard" + zone],
+    [at(500.4, 160), 3, "Hard" + zone],
+    [at(500.6, 160), 2, "Too hard" + zone],
     [at(1500), 2, "Too hard"],
     // The first third of 1,400 m, to 10 m.
     [at(70, 474), 5, "Very soft" + zone],

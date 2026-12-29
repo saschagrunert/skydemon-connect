@@ -317,6 +317,15 @@ With the EFB app's words in brackets, where they differ.
   set, turn off **Next frequency on standby** below the last line of the
   EFB app's page **Cockpit**. [Why](rules.md#the-next-call)
 
+- `Next VOR: STBY RDG 114.70` (EFB: `Next VOR: NAV1 standby 114.70 RDG`), or
+  `Next VOR: RDG 114.70; not taken: NAV1 STBY` (EFB:
+  `Next VOR: NAV1 standby 114.70 RDG not taken by this aircraft`)
+
+  The same with the next VOR along the pilot log. Where your standby or a
+  localizer kept one out, the log says so, e.g.
+  `Next VOR: not 114.70 RDG: NAV1 standby 116.90 is the pilot's`.
+  [Why](cockpit-setup.md#the-next-vor)
+
 - `Heading bug 247°, runway 25`, `Heading bug 259°, final of ILS 26`, or
   `Heading bug 247° not taken by this aircraft`; without a route plugin also
   `Heading bug and course 247°, runway 25`,

@@ -40,19 +40,25 @@
   const FULL_S = 5;
   const PEAK_S = 3;
   // What a glidepath may be: its angle, in degrees, and how high it is over the
-  // threshold, in metres; one not told is PATH_OVER_M high there. By eye it is
-  // from EYE_DEG[0] to EYE_DEG[1], and aims at the threshold or past it, up to
-  // the marks painted for that, see aimM.
+  // threshold, in metres; one not told is PATH_OVER_M high there. An ILS's
+  // needle may lead in higher where the sim has its station too high, as at
+  // some on a slope, up to PATH_TOP_M: 200 ft, from where it would lead over
+  // the runway, no more to it, see byILS. By eye it is from EYE_DEG[0] to
+  // EYE_DEG[1], and aims at the threshold or past it, up to the marks painted
+  // for that, see aimM.
   const PATH_DEG = [2, 6.5];
   const PATH_HIGH_M = [3, 35];
   const PATH_OVER_M = 15;
+  const PATH_TOP_M = 200 * M_PER_FT;
   const EYE_DEG = [2.7, 6];
   // A needle is believed where it draws a straight way to the runway, within
   // STRAIGHT_DOTS for STRAIGHT of the time: past the threshold by at most
   // BESIDE_M, and ASKEW_DEG off the runway. Where the angle is told it has to be
   // that, to half a dot, PATH_LIKE_DEG and COURSE_LIKE_DEG: one that hardly
-  // moves, e.g. in another unit, draws the way flown itself.
+  // moves, e.g. in another unit, draws the way flown itself. Two ways bent by
+  // less than BENT_DOTS on average are as straight, see needleWay.
   const STRAIGHT_DOTS = 0.25;
+  const BENT_DOTS = 0.01;
   const STRAIGHT = 0.9;
   const BESIDE_M = 60;
   const ASKEW_DEG = 16;
@@ -94,8 +100,10 @@
 
   /**
    * What the way flown is measured by, in dots: a straight way seen from from
-   * metres past the threshold, dot degrees wide, and at least least metres.
-   * @typedef {StraightWay & { from: number, dot: number, least: number }} Beam
+   * metres past the threshold, dot degrees wide, and at least least metres. Of
+   * one with also, another, whatever is between the two is on it.
+   * @typedef {StraightWay & { from: number, dot: number, least: number }} OneBeam
+   * @typedef {OneBeam & { also?: OneBeam }} Beam
    */
 
   /**
@@ -294,7 +302,16 @@
    * @param {number} v
    */
   function dotsOff(beam, p, v) {
-    return Math.round(((v - wayAt(beam, p.d)) / dotM(beam, p.d)) * 10) / 10;
+    const off = (/** @type {OneBeam} */ b) =>
+      Math.round(((v - wayAt(b, p.d)) / dotM(b, p.d)) * 10) / 10;
+    const one = off(beam);
+    const two = beam.also ? off(beam.also) : one;
+    return one * two <= 0 ? 0 : Math.abs(two) < Math.abs(one) ? two : one;
+  }
+
+  /** beam and the other one it goes to, see Beam. */
+  function beamsOf(/** @type {Beam} */ beam) {
+    return beam.also ? [beam, beam.also] : [beam];
   }
 
   /** Where way is, d metres before the threshold. */
@@ -303,7 +320,7 @@
   }
 
   /** How many metres a dot of beam is, d metres before the threshold. */
-  function dotM(/** @type {Beam} */ beam, /** @type {number} */ d) {
+  function dotM(/** @type {OneBeam} */ beam, /** @type {number} */ d) {
     const far = Math.max(0, d + beam.from);
     return Math.max(beam.least, far * Math.tan((beam.dot * Math.PI) / 180), 1);
   }
@@ -317,8 +334,9 @@
    * The way a needle draws, that says the aircraft was at places, each [d, v],
    * said off it, in the unit times makes metres of there: null unless it is
    * straight, see STRAIGHT_DOTS, and moved at all. The sign doesn't matter: the
-   * wrong one draws no straight way, but where the aircraft was as far off all
-   * the way: the one nearer beam, the way expected, is right then.
+   * wrong one doubles each wobble of the aircraft's, so the one that draws the
+   * way clearly straighter is right, else, for one as far off all the way, the
+   * one nearer beam, the way expected.
    * @param {OnFinal[]} way
    * @param {(p: OnFinal) => number} place
    * @param {(p: OnFinal) => number | null} said
@@ -330,25 +348,27 @@
     if (!(Math.max(...says) - Math.min(...says) > 0)) {
       return null;
     }
-    /** @type {StraightWay | null} */
+    /** @type {{ line: StraightWay, bent: number, apart: number } | null} */
     let best = null;
-    const apart = (/** @type {StraightWay} */ line) =>
-      Math.abs(wayAt(line, way[0].d) - wayAt(beam, way[0].d));
     for (const sign of [1, -1]) {
       const drawn = way.map((p, i) => [p.d, place(p) - sign * says[i]]);
       const line = lineThrough(drawn);
-      const near = drawn.filter(
-        ([d, v]) =>
-          Math.abs(v - wayAt(line, d)) <= STRAIGHT_DOTS * dotM(beam, d),
-      ).length;
+      const off = drawn.map(
+        ([d, v]) => Math.abs(v - wayAt(line, d)) / dotM(beam, d),
+      );
+      const near = off.filter((dots) => dots <= STRAIGHT_DOTS).length;
+      const bent = off.reduce((a, b) => a + b, 0) / off.length + BENT_DOTS;
+      const apart = Math.abs(wayAt(line, way[0].d) - wayAt(beam, way[0].d));
       if (
         near >= STRAIGHT * way.length &&
-        (!best || apart(line) < apart(best))
+        (!best ||
+          2 * bent < best.bent ||
+          (bent < 2 * best.bent && apart < best.apart))
       ) {
-        best = line;
+        best = { line, bent, apart };
       }
     }
-    return best;
+    return best && best.line;
   }
 
   /**
@@ -369,11 +389,13 @@
   }
 
   /**
-   * Whether way is a glidepath to a runway, as steep as told, null for not told.
+   * Whether way is a glidepath to a runway, as steep as told, null for not told,
+   * and over its threshold no higher than top, in metres.
    * @param {StraightWay | null} way
    * @param {StraightWay | null} [told]
+   * @param {number} [top]
    */
-  function isPath(way, told = null) {
+  function isPath(way, told = null, top = PATH_HIGH_M[1]) {
     const [least, most] = PATH_DEG.map(perMetre);
     return (
       !!way &&
@@ -381,7 +403,7 @@
       way.by <= most &&
       (!told || Math.abs(way.by - told.by) <= perMetre(PATH_LIKE_DEG)) &&
       way.at >= PATH_HIGH_M[0] &&
-      way.at <= PATH_HIGH_M[1]
+      way.at <= top
     );
   }
 
@@ -445,7 +467,9 @@
    * That of an ILS to end: received, both its needles, while on final, on a NAV
    * radio, the CDI's first, on its frequency, or with needles that lead there.
    * The CDI on GPS is no ILS's where the GPS leads to the runway. Its two ways
-   * are those its needles draw, else those the sim's data tell.
+   * are those its needles draw, else those the sim's data tell. A needle as
+   * steep as the data have it but too high, see PATH_TOP_M, is right too: then
+   * all from the path of the data up to it counts as on it.
    * @param {OnFinal[]} way
    * @param {ReturnType<typeof runwaySides>[0]} side
    * @param {RunwayDrawn} end
@@ -496,6 +520,12 @@
         ),
         isPath(lines[1], told && told.path),
       ];
+      const high =
+        tuned &&
+        !good[1] &&
+        !!told &&
+        !!told.path &&
+        isPath(lines[1], told.path, PATH_TOP_M);
       found.push(
         "NAV" +
           (n + 1) +
@@ -505,21 +535,24 @@
           ", localizer needle " +
           wayText(lines[0], good[0], false) +
           ", glideslope needle " +
-          wayText(lines[1], good[1], true),
+          wayText(lines[1], good[1] || high, true) +
+          (high ? ", too high: from the usual path up to it is right" : ""),
       );
       if (!tuned && !(good[0] && good[1])) {
         continue;
       }
       const line = good[0] ? lines[0] : told && told.line;
       const path = good[1] ? lines[1] : told && told.path;
+      const also = high && lines[1] ? { also: pathBeam(lines[1]) } : {};
       const flown =
         line &&
         path &&
-        byBeams(from, Object.assign({}, wide, line), pathBeam(path), [
-          "ILS " + end.name,
-          "localizer",
-          "glideslope",
-        ]);
+        byBeams(
+          from,
+          Object.assign({}, wide, line),
+          Object.assign(pathBeam(path), also),
+          ["ILS " + end.name, "localizer", "glideslope"],
+        );
       if (flown) {
         return flown;
       }

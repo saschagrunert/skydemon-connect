@@ -136,9 +136,10 @@ const FRAME_MS = 33;
  * point.
  *
  * loadApproach(name, points, by) is the pilot's approach at the destination,
- * by points, each { ident, lat, lon, hold, vectors, limit }, hold for one
- * the avionics hold at, vectors for the one that vectors to final fly to,
- * limit what its chart limits the aircraft to there, { altDesc, ft, kt },
+ * by points, each { ident, lat, lon, vor, hold, vectors, limit }, vor for a
+ * VOR, hold for one the avionics hold at, vectors for the one that vectors to
+ * final fly to, limit what its chart limits the aircraft to there, { altDesc,
+ * ft, kt },
  * by the framework's AltitudeRestrictionType, ft one altitude or two, kt
  * at most, the last the runway, e.g. RW36: the airport's leg goes to the
  * end of the enroute ones then, as the Garmin FMS puts it in flight, and
@@ -412,7 +413,10 @@ function fmsOf(world, who, alone = false) {
   const calculated = (type, p) => ({
     leg: {
       type,
-      fixIcao: (/^RW/.test(p.ident) ? "R" : "W") + "ED    " + p.ident.padEnd(5),
+      fixIcao:
+        (/^RW/.test(p.ident) ? "R" : p.vor ? "V" : "W") +
+        "ED    " +
+        p.ident.padEnd(5),
     },
     flags: 0,
     calculated: { endLat: p.lat, endLon: p.lon },

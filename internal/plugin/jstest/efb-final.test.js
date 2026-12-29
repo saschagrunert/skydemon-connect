@@ -285,6 +285,76 @@ test("needles that lead nowhere, or stand still, are not believed: the data are"
   );
 });
 
+test("a glideslope too high in the sim: from the usual path up to its needle is right", async () => {
+  // Its station up metres higher than the runway's threshold, as on a slope.
+  const above =
+    (up, deg = 3, sign = 1) =>
+    (p) =>
+      Object.assign(says(p), {
+        "NAV GLIDE SLOPE ERROR:1":
+          sign *
+          ((Math.atan((p.h - up) / Math.max(p.d + 290, 1)) * 180) / Math.PI -
+            deg),
+      });
+  const wobbles = (up) => (d, sec) =>
+    high(d) + up + dots(0.4 * Math.sin(sec / 9), d);
+  const flown = async (up, o, deg) => {
+    const flight = onILS();
+    const got = await flownOn(flight, { says: above(up, deg), ...o });
+    return { got, log: flight.log()[0], page: flight.page() };
+  };
+  // Down the needle, the usual path, and between the two.
+  for (const by of [29, 0, 15]) {
+    const { got, log, page } = await flown(29, { high: wobbles(by) });
+    assert.deepEqual(
+      [got.stars, got.text, got.more[1]],
+      [5, "ILS 26, on the path", "glideslope within \u00bd dot"],
+      String(by),
+    );
+    assert.match(
+      log,
+      /glideslope needle 3\.0\u00b0, 4[45] m over the threshold, too high: from the usual path up to it is right; 5 stars/,
+    );
+    assert.doesNotMatch(page, /farther off/);
+    assert.doesNotMatch(page, /NaN|undefined|Infinity/);
+  }
+  // Between the two by a steady hand, where the needle by the wrong sign draws
+  // a way straight enough too, nearer the usual one.
+  for (const [by, sign] of [
+    [10, 1],
+    [20, 1],
+    [10, -1],
+    [20, -1],
+  ]) {
+    const steady = wobble(3, 0.1);
+    const { got, log } = await flown(29, {
+      high: (d, sec) => high(d) + by + dots(steady(sec), d),
+      says: above(29, 3, sign),
+    });
+    assert.match(log, /needle 3\.0\u00b0, 44 m over the threshold, too high/);
+    assert.deepEqual([got.stars, got.text], [5, "ILS 26, on the path"]);
+  }
+  // Beyond the two the dots count, from the nearer one.
+  const off = async (by) =>
+    (await flown(29, { high: (d) => high(d) + by(d) })).got;
+  const over = await off((d) => 29 + dots(1.3, d + 550));
+  assert.deepEqual([over.stars, over.text], [2, "ILS 26, a bit high"]);
+  assert.match(over.more[1], /^glideslope up to 1\.3 dots high$/);
+  const under = await off((d) => -dots(1.3, d));
+  assert.deepEqual([under.stars, under.text], [2, "ILS 26, a bit low"]);
+  // Up to 200 ft over the threshold, and only as steep as the data have it.
+  for (const [up, deg] of [
+    [50, 3],
+    [29, 3.5],
+  ]) {
+    const steep = path(deg);
+    const o = { high: (d, sec) => steep(d) + up + 4 * Math.sin(sec / 9) };
+    const { got, log } = await flown(up, o, deg);
+    assert.match(log, /glideslope needle 3\.[05]\u00b0, \d\d m .*, not taken;/);
+    assert.ok(got.stars < 5, got.text);
+  }
+});
+
 test("needles that hardly move, as in another unit, don't make the way flown the path", async () => {
   const off = {
     high: (d) => high(d) - dots(1.3, d),

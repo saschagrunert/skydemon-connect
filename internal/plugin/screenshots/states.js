@@ -928,7 +928,7 @@
     ...finalTo(EDFE, 260, 1.8, 3.4, 20, {
       off: (d) => swell(9, 3200, 500)(d) - swell(3, 1700, 400)(d),
     }),
-    { fpm: 163, kias: 58, past: 280, right: -2 },
+    { fpm: 160, kias: 58, past: 280, right: -2 },
   ];
 
   // A circuit at the start, each with its landing, down a path of deg, by

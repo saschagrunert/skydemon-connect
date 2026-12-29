@@ -1498,9 +1498,9 @@
     );
   }
 
-  /** A rate of descent as the page shows it, to 10 ft/min. */
+  /** A touchdown's rate of descent as the page shows it, to 1 ft/min. */
   function touchdownText(fpm) {
-    return thousands(toTen(fpm));
+    return thousands(Math.round(fpm));
   }
 
   /**

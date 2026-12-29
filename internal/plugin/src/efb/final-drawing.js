@@ -30,18 +30,16 @@
     const { w } = room;
     const size = Math.max(FEET_TEXT * room.font, DRAW_TEXT_PX);
     const from = way[0][0];
-    const all = from + Math.max(AFTER_M, touchedM + 150, path.from + 100);
+    const aims = Math.max(...beamsOf(path).map((b) => b.from));
+    const all = from + Math.max(AFTER_M, touchedM + 150, aims + 100);
     const x = (/** @type {number} */ d) => (w * (from - d)) / all;
     const ground = SIDE_TOP_PX + SIDE_PX;
-    const high = Math.max(
-      ...way.map((p) => p[1]),
-      wayAt(path, from) + dotM(path, from),
-    );
+    const high = Math.max(...way.map((p) => p[1]), edgeOf(path, from, 1));
     const y = (/** @type {number} */ h) => ground - (SIDE_PX * h) / high;
     const flat = Math.max(-end.availableM, from - all);
     /** @type {Mark[]} */
     const marks = [
-      wedgeMark(path, from, -path.from, x, (h) => y(Math.max(0, h))),
+      wedgeMark(path, from, -aims, x, (h) => y(Math.max(0, h))),
       lineMark(
         [
           [0, ground],
@@ -96,6 +94,16 @@
     };
   }
 
+  /** Where what counts as right of beam ends, above for sign 1, below for -1. */
+  function edgeOf(
+    /** @type {Beam} */ beam,
+    /** @type {number} */ d,
+    /** @type {number} */ sign,
+  ) {
+    const edges = beamsOf(beam).map((b) => sign * wayAt(b, d) + dotM(b, d));
+    return sign * Math.max(...edges);
+  }
+
   /**
    * What counts as right of beam, from from metres before the threshold to to,
    * a dot either way, x and y where that is drawn.
@@ -110,7 +118,7 @@
     const side = (/** @type {number} */ sign) =>
       Array.from({ length: WEDGE_PARTS + 1 }, (_, i) => {
         const d = from + ((to - from) * i) / WEDGE_PARTS;
-        return [x(d), y(wayAt(beam, d) + sign * dotM(beam, d))];
+        return [x(d), y(edgeOf(beam, d, sign))];
       });
     const d = lineOf(side(1).concat(side(-1).reverse())) + "Z";
     return { tag: "path", at: { d, fill: FINAL_RIGHT } };

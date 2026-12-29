@@ -22,7 +22,7 @@ loading fuel and payload by hand in [The EFB app](efb.md).
   [anew with a tap](#anew-with-a-tap), [a turnaround](#a-turnaround),
   [without a route](#without-a-route)
 - [Arrival presets](#arrival-presets)
-- [The next call](#the-next-call)
+- [The next call](#the-next-call) and [the next VOR](#the-next-vor)
 - [The heading bug and course from takeoff on](#the-heading-bug)
 
 ## What it sets
@@ -49,6 +49,7 @@ of the airport at the route's first point:
 | Transponder's code                               | VFR: 1200 in Canada and the USA with Alaska, Hawaii, Guam, Puerto Rico and the US Virgin Islands, 7000 where the code starts with E or L, most of Europe, and in the Canary Islands, Ceuta and Melilla | the departure's ICAO code or region         | elsewhere; IFR; over a code ATC may have assigned; after the first set-up, but for a new place after a move; in a turnaround                                                                               |
 | COM standby for the arrival, in flight           | see [Arrival presets](#arrival-presets)                                                                                                                                                                | MSFS's airport data of the destination      | what you tuned already, and all of it on a circuit                                                                                                                                                         |
 | COM1 standby, whom you call next                 | see [The next call](#the-next-call)                                                                                                                                                                    | MSFS's airport data; a FIS also openAIP's   | what you tuned already                                                                                                                                                                                     |
+| NAV1 standby, the next VOR, in flight            | see [The next VOR](#the-next-vor)                                                                                                                                                                      | the pilot log, MSFS's data of the VOR       | what you tuned already; a localizer; with an approach loaded                                                                                                                                               |
 | Heading bug and course, from takeoff on          | see [The heading bug](#the-heading-bug)                                                                                                                                                                | MSFS's runway, the approach in the avionics | the bug in HDG mode; over what you turned yourself                                                                                                                                                         |
 
 What isn't set stays as it is, and so does a radio the aircraft lacks.
@@ -137,7 +138,8 @@ you set stays for the flight, also when the route is loaded or sent
 again, but for the cases below, a new place after a
 [move on the ground](rules.md#words-used-on-this-page), e.g. with MSFS's
 airport selection, the [arrival presets](#arrival-presets),
-[the next call](#the-next-call) and [the heading bug](#the-heading-bug).
+[the next call](#the-next-call), [the next VOR](#the-next-vor) and
+[the heading bug](#the-heading-bug).
 **Restart flight** starts a new flight, which sets up again.
 
 The exact rules:
@@ -154,8 +156,8 @@ for an aircraft that loads them with a tablet of its own. **Load fuel and
 payload** still loads them, and the check
 [before takeoff](efb.md#before-takeoff) still compares them.
 
-**Next frequency on standby** turns [the next call](#the-next-call) off
-and on, and **Heading bug and course**
+**Next frequency on standby** turns [the next call](#the-next-call) and
+[the next VOR](#the-next-vor) off and on, and **Heading bug and course**
 [the heading bug](#the-heading-bug) then, each on its own: both also work
 with **Cockpit set-up** off.
 
@@ -308,6 +310,35 @@ app's page **Cockpit**.
 
 The exact rules: [The next call](rules.md#the-next-call).
 
+## The next VOR
+
+The set-up tunes the route's first three VORs. In flight the next one goes
+on NAV1's standby, so that you only flip-flop there too: 10 seconds after
+you passed the one before, or flipped NAV1 to it, unless a NAV radio has it
+already. On the way in the last one before the destination comes the same
+way.
+
+It is the next along the pilot log: the route's, and those of the SID and
+the STAR, which SkyDemon's route lacks, where the log has them from the
+G1000's or the G3000's flight plan or from the
+[SimBrief plan](simbrief.md). Fly a Direct-To past one or load another
+route, and it is the next on that way. One whose frequency MSFS doesn't know
+is left out.
+
+Never touched are an active frequency, a standby you or another program
+tuned or you tapped, and one on a localizer, 108.10 to 111.95 with an odd
+tenth: the VOR waits until that is gone. An ILS is yours or the
+avionics', so none comes while NAV1 receives a localizer, or is on one you
+tuned since the start, nor while an approach is loaded in the G1000, the
+G3000 or the G3X Touch. Started in flight, SkyDemonConnect takes the standby
+it finds for yours. Each comes once a flight, with a notification, e.g.
+`Next VOR: NAV1 standby 114.70 RDG`, or that the aircraft didn't take it,
+then tune it yourself.
+
+It has the switch of the next call, **Next frequency on standby**.
+
+The exact rules: [The next call](rules.md#the-next-call), 9 and 10.
+
 ## The heading bug
 
 After takeoff **HDG** should fly straight ahead, not turn to a first leg
@@ -336,16 +367,17 @@ course you turn by hand, NAV1's course goes along:
   **HDG**.
 
 That is while the CDI is on GPS, also with NAV1 on a VOR. Switch the CDI to
-NAV1, a GTN's VLOC, in flight, on a VOR of the route, and 3 seconds later the
-course goes, once, to that of the leg to that VOR, of the route as it was set
-up, also with an autopilot in **NAV**; back on GPS, to that of the leg flown.
+NAV1, a GTN's VLOC, in flight, on a VOR of the route or
+[the next one](#the-next-vor), and 3 seconds later the course goes, once, to
+that of the leg to that VOR, of the route as it was set up or of the pilot
+log's SID or STAR, also with an autopilot in **NAV**; back on GPS, to that of
+the leg flown.
 It stays as the GPS had it, for you to check:
 
 - past that VOR;
 - where the GPS's leg leads to or from the VOR by another course than the
   route's, e.g. on a Direct-To or a VOR approach;
-- on a VOR that isn't on the route, or with nothing set up since the last
-  landing.
+- on any other VOR, or with nothing set up since the last landing.
 
 The course is yours, and stays:
 
@@ -361,7 +393,7 @@ NAV2's course stays. The GPS's desired track counts only where it fits its
 points or the track you fly. A TDS GTN tells the sim that track, its points
 and whether its CDI is on GPS or VLOC. UNCONFIRMED in the sim: that it tells
 of OBS mode, and how an autopilot in **NAV** takes the course; the log says
-once a flight what the GPS told.
+what the GPS told, and names each leg whose course went along.
 
 A notification says so, e.g. `Heading bug 247°, runway 25` or
 `Heading bug and course 247°, runway 25`, of the legs the first alone, of a

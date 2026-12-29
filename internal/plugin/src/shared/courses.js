@@ -67,7 +67,17 @@
     const at = w.fixes.indexOf(fac);
     const a = at >= 0 ? w.route.points[at] : undefined;
     const b = at >= 0 ? w.route.points[at + 1] : undefined;
-    if (!a || !b || distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
+    return a && b ? courseToVor(a, b, fac) : null;
+  }
+
+  /**
+   * vorLegCourse of the leg from a to b, where fac is.
+   * @param {{ lat: number, lon: number }} a
+   * @param {{ lat: number, lon: number }} b
+   * @param {any} fac
+   */
+  function courseToVor(a, b, fac) {
+    if (distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
       return null;
     }
     // The station's own declination, which its radials go by, west
@@ -87,6 +97,11 @@
   }
 
   /**
+   * A VOR and the leg to it, see vorLegs.
+   * @typedef {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }} VorLeg
+   */
+
+  /**
    * The VORs of w's route, in its order, for NAV1's course back to one, see
    * CourseFollow.toVor: each its frequency, ident and place, with the course,
    * true, and magnetic of the leg to it, see vorLegCourse; without one of no
@@ -94,14 +109,14 @@
    * @param {SetupFor} w
    */
   function vorLegs(w) {
-    /** @type {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }[]} */
+    /** @type {VorLeg[]} */
     const legs = [];
     for (const fac of routeNavaids(w.fixes).vors) {
       const to = vorLegCourse(w, fac);
       if (to) {
         const { course, magnetic } = to;
         const at = w.route.points[w.fixes.indexOf(fac) + 1];
-        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const mhz = vorMhz(fac);
         const name = ident(fac);
         legs.push({ mhz, name, at, course, magnetic });
       }

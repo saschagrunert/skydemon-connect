@@ -1255,8 +1255,8 @@
     }
 
     /**
-     * Tells what the app's own next frequency on COM1's standby, trying,
-     * came to, if anything, in the flight it was for, see NextCall.tick, as
+     * Tells what the app's own next frequency on COM1's or NAV1's standby,
+     * trying, came to, if anything, in the flight it was for, see tick, as
      * an EFB notification, a warning where the aircraft didn't take it.
      * @param {Promise<ArrivalTold | null>} trying
      */

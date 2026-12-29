@@ -204,6 +204,8 @@
       this.loadsOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
+      // nextVor: the VOR flown to next, on NAV1's.
+      this.nextVor = new NextVor(this);
       // bug: the heading bug, at takeoff and on final, with NAV1's course.
       this.bug = new HeadingBug(this);
       // looking: a set-up looks for its departure, see setUp.
@@ -556,6 +558,7 @@
       // on the way to its end: see arrive and arrivalOf.
       this.nextFlight();
       this.next.reset();
+      this.nextVor.reset();
       this.bug.reset();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
@@ -1038,8 +1041,8 @@
 
     /**
      * Starts the next flight for the arrival presets, see arrive, the
-     * frequency called next, see NextCall, and the heading bug, see
-     * HeadingBug, at a turnaround, see flown, or a takeoff after a long
+     * frequency called next and the next VOR, see NextCall and NextVor, and
+     * the heading bug, see HeadingBug, at a turnaround, see flown, or a takeoff after a long
      * stand on blocks with the engines running, see Blocks.flightTakeoff:
      * its destination is preset anew, also one reached before in this flight
      * of the sim's. Not at a landing alone, e.g. a touch and go, after which
@@ -1055,6 +1058,7 @@
       this.arrivalRoute = null;
       this.arrivalAir = false;
       this.next.nextFlight();
+      this.nextVor.nextFlight();
       this.bug.nextFlight();
     }
 
@@ -2523,6 +2527,7 @@
       // Each read back after its own set, see readBacks.
       const after = readBacks();
       this.next.sets(steps);
+      this.nextVor.sets(steps);
       this.bug.sets(steps, d.w.runway);
       const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
@@ -3263,6 +3268,7 @@
         }
         // Each read back after its own set, see readBacks.
         this.next.sets(steps);
+        this.nextVor.sets(steps);
         this.bug.sets(steps, found.runway);
         const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
@@ -3540,6 +3546,7 @@
           const setAt = Date.now();
           const sets = again.filter((s) => !pass.replaced(s));
           this.next.sets(sets);
+          this.nextVor.sets(sets);
           this.bug.sets(sets);
           await Promise.all(
             again.map((s) => s.set(() => !pass.replaced(s) && pass.live())),

@@ -31,6 +31,20 @@
     );
   }
 
+  /** The frequency of fac, a VOR, in MHz, to 10 kHz. */
+  function vorMhz(/** @type {any} */ fac) {
+    return Math.round(Number(fac.freqMHz) * 100) / 100;
+  }
+
+  /**
+   * Whether mhz is a localizer's: 108.10 to 111.95, its tenths odd.
+   * @param {number} mhz
+   */
+  function localizerMhz(mhz) {
+    const tenths = Math.floor(mhz * 10 + 0.01);
+    return tenths > 1080 && tenths < 1120 && tenths % 2 === 1;
+  }
+
   /**
    * Why the route's point p, its nth, a radio aid, gives the NAV radios
    * no VOR, fac the sim's facility of it, null for none, e.g. as the

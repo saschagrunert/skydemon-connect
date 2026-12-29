@@ -376,8 +376,9 @@ script's fragments, in the order it lists them, a blank line apart:
   `setup-routes.js`, the route or airport it is for, `cockpit.js`, the
   class that runs it, `set-again.js`, what another route there changes,
   `recheck.js`, the reads again after it, `setup-steps.js`, its steps and
-  summary, `arrival.js`, the arrival presets, `next-call.js`, the
-  frequency called next, and `heading-bug.js`, the heading bug at takeoff
+  summary, `arrival.js`, the arrival presets, `standby.js`, what the
+  pilot chose on a standby, `next-call.js`, the frequency called next,
+  `next-vor.js`, the next VOR, and `heading-bug.js`, the heading bug at takeoff
   and on final; NAV1's course after it is the EFB app's `course.js`.
 - `src/route-plugin` and `src/efb` hold what only one has, by concern,
   e.g. the avionics, the loads, the levels, the tracker, the sender, the

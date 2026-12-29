@@ -565,9 +565,9 @@
     }
 
     /**
-     * Says on the MFD what the next frequency on COM1's standby, trying,
-     * came to, if anything, see NextCall.tick: a warning where the aircraft
-     * didn't take it. Of a flight left meanwhile, nothing.
+     * Says on the MFD what the next frequency on COM1's or NAV1's standby,
+     * trying, came to, if anything, see NextCall.tick and NextVor: a warning
+     * where the aircraft didn't take it. Of a flight left meanwhile, nothing.
      * @param {Promise<ArrivalTold | null>} trying
      */
     sayNextCall(trying) {

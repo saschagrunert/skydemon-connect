@@ -1784,7 +1784,7 @@
           }
           continue;
         }
-        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const mhz = vorMhz(fac);
         steps.push(
           radioStep(
             "nav" + n + (standby ? "s" : ""),
