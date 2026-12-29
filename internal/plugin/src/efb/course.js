@@ -27,6 +27,9 @@
   const LEG_MIN_M = 500;
   // After so many looks without a course for a leg, the log says so.
   const NO_COURSE_LOOKS = 60;
+  // The log has at most so many lines a flight of legs whose course wasn't set,
+  // as it was there or was left alone: one set has its own.
+  const LEGS_LOGGED = 40;
   // The pilot turned the course on so many legs in a row that were to have
   // theirs: it is left alone for the flight.
   const TURNED_LEGS = 2;
@@ -72,15 +75,6 @@
    */
   function gpsOnCourse() {
     return !!SimVar.GetSimVarValue("GPS OBS ACTIVE", "bool");
-  }
-
-  /**
-   * Whether mhz is a localizer's: 108.10 to 111.95, its tenths odd.
-   * @param {number} mhz
-   */
-  function localizerMhz(mhz) {
-    const tenths = Math.floor(mhz * 10 + 0.01);
-    return tenths > 1080 && tenths < 1120 && tenths % 2 === 1;
   }
 
   /**
@@ -146,6 +140,7 @@
       this.told = NaN;
       this.handed = NaN;
       this.turns = 0;
+      this.legNotes = 0;
       this.reset();
     }
 
@@ -183,7 +178,8 @@
       // pilot turned it, null before; turns: on how many such legs in a row
       // the pilot turned it; off: left alone for the flight; notified: the
       // pilot was told that it follows; said: what the log was told of, see
-      // says; past: the points the GPS's legs led from since the takeoff.
+      // says; legNotes: how many of legs alone, see notes; past: the points
+      // the GPS's legs led from since the takeoff.
       this.leg = "";
       this.done = false;
       /** @type {boolean | null} */
@@ -193,6 +189,7 @@
       this.notified = false;
       /** @type {Set<string>} */
       this.said = new Set();
+      this.legNotes = 0;
       /** @type {Set<string>} */
       this.past = new Set();
       this.startLeg("", null, NaN);
@@ -373,6 +370,7 @@
         this.own = crs;
         this.ours = turned ? NaN : crs;
         this.line = courseStep(Math.round(crs) || 360, to).line;
+        this.notes(this.line + ": there already");
         return null;
       }
       return this.set(courseStep(found.magnetic, to), crs);
@@ -614,16 +612,21 @@
 
     /**
      * Tells the log what the sim says of leg, v, see values, and what came of
-     * it, each what once a flight.
+     * it, each what once a flight; of the legs after it left alone alike, only
+     * that. One set is told as it is, see HeadingBug.put.
      * @param {ReturnType<typeof gpsLeg>} leg
      * @param {ReturnType<CourseFollow["values"]>} v
      * @param {string} what
      */
     says(leg, v, what) {
       if (this.said.has(what)) {
+        if (!what.includes("follows")) {
+          this.notes(what + ", leg to " + leg.next);
+        }
         return;
       }
       this.said.add(what);
+      this.said.add(what + ", leg to " + leg.next);
       const deg = (/** @type {number} */ d) => d.toFixed(1) + "°";
       setupNote(
         "GPS leg from " +
@@ -641,6 +644,15 @@
           " magnetic: " +
           what,
       );
+    }
+
+    /** Tells the log text, of a leg, once a flight, see LEGS_LOGGED. */
+    notes(/** @type {string} */ text) {
+      if (!this.said.has(text) && this.legNotes < LEGS_LOGGED) {
+        this.said.add(text);
+        this.legNotes++;
+        setupNote(text);
+      }
     }
 
     /**

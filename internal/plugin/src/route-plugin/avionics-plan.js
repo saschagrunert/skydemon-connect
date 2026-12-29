@@ -60,6 +60,11 @@
     }[icao.charAt(0)];
   }
 
+  /** icao where it is a VOR's, else "". */
+  function vorIcao(/** @type {string} */ icao) {
+    return facilityTypeOf(icao) === sdk.FacilityType.VOR ? icao : "";
+  }
+
   /** Whether leg is one of types, of an older framework maybe undefined. */
   function legIs(leg, types) {
     return leg.type !== undefined && types.includes(leg.type);
@@ -624,6 +629,9 @@
       this.approach = "";
       /** @type {ApproachFinal | null} */
       this.final = null;
+      // flown is what was read of it last, see readPlan, null for nothing.
+      /** @type {ReturnType<typeof readPlan>} */
+      this.flown = null;
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -666,9 +674,39 @@
       } catch (e) {
         this.told = "";
         this.procedures = "";
+        this.flown = null;
         this.fails(e);
       }
       return this.told;
+    }
+
+    /**
+     * The way ahead of fms by the last read, for NextVor: its VORs by their
+     * ICAO, to the point flown to alone where the avionics don't go on after
+     * it. null without a route of ours, or with an approach loaded.
+     * @param {Fms | null} fms
+     * @returns {ReturnType<NextVor["way"]>}
+     */
+    wayAhead(fms) {
+      const { flown, loaded } = this;
+      if (!fms || !flown || !loaded || !fms.hasPrimaryFlightPlan()) {
+        return null;
+      }
+      const fpl = fms.getPrimaryFlightPlan();
+      if (flown.approach >= 0 || loadedApproach(fpl) || visualRunway(fpl)) {
+        return null;
+      }
+      const { points, to, direct } = flown;
+      return {
+        to,
+        points: points
+          .slice(0, direct === "o" ? to + 1 : undefined)
+          .map(({ icao, index }) => {
+            const of =
+              index === undefined ? undefined : loaded.route.points[index];
+            return { at: of || null, of, icao: vorIcao(icao) };
+          }),
+      };
     }
 
     /** approachText's, "" should it not be read, and final. */
@@ -721,6 +759,7 @@
         was.to = read.to;
         was.next = next && next.index ? next.index : was.next;
       }
+      this.flown = read;
       return read;
     }
 

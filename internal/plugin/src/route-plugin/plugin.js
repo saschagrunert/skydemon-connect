@@ -157,6 +157,7 @@
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
       this.setup.bug.final = () => this.avionicsPlan.final;
+      this.setup.nextVor.way = () => this.avionicsPlan.wayAhead(this.fms());
       // Why a tap's set-up left what was set up as it is, once it waited.
       this.setup.onNotAnew = (why) => {
         message("Cockpit not set up anew: " + why, true);
@@ -354,19 +355,19 @@
     }
 
     /**
-     * Looks at the aircraft for its block times, see Blocks.lookNow, in
-     * a flight, at the avionics' power after a landing, see
-     * CockpitSetup.lookPower, at COM1, see NextCall.look, and for the
-     * heading bug, see HeadingBug.look. A takeoff
-     * after a long stand on blocks with the engines running is so told
-     * between two polls, and decided with the next answer that tells, see
-     * liftPending.
+     * Looks at the aircraft for its block times, see Blocks.lookNow, in a
+     * flight, at the avionics' power after a landing, see
+     * CockpitSetup.lookPower, at COM1 and NAV1, see StandbyWatch.look, and for
+     * the heading bug, see HeadingBug.look. A takeoff after a long stand on
+     * blocks with the engines running is so told between two polls, and decided
+     * with the next answer that tells, see liftPending.
      */
     lookBlocks() {
       if (inFlight()) {
         this.blocks.lookNow();
         this.setup.lookPower(this.blocks);
         this.setup.next.look();
+        this.setup.nextVor.look();
         this.sayHeadingBug(this.setup.bug.look());
       }
     }

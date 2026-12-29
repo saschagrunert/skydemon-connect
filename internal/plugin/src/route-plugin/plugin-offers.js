@@ -666,12 +666,13 @@
     }
 
     /**
-     * Puts the frequency called next on COM1's standby, see NextCall.tick,
-     * and says so, by route, the newest, where it counts, else without one:
-     * not while the answer, by its reason, tells of none yet, nor with
-     * SkyDemon routes off, see noneKind. As presetArrival, never both this
-     * plugin and the EFB app: so is the heading bug at takeoff's, see
-     * HeadingBug.mine. Not waited for.
+     * Puts the frequency called next on COM1's standby, see NextCall.tick, and
+     * the next VOR of the avionics' flight plan on NAV1's, see NextVor.tick,
+     * and says so, by route, the newest, where it counts, else without one: not
+     * while the answer, by its reason, tells of none yet, nor with SkyDemon
+     * routes off, see noneKind. As presetArrival, never both this plugin and
+     * the EFB app: so is the heading bug at takeoff's, see HeadingBug.mine. Not
+     * waited for.
      * @param {ServerRoute | null} route
      * @param {string} reason
      * @param {number} flight
@@ -684,13 +685,15 @@
       if (!mine) {
         return;
       }
+      const current = () => this.flight === flight && inFlight();
       this.sayNextCall(
         this.setup.next.tick(
           route && this.elsewhere !== route.id ? route : null,
           this.blocks,
-          () => this.flight === flight && inFlight(),
+          current,
         ),
       );
+      this.sayNextCall(this.setup.nextVor.tick(current));
     }
 
     /**

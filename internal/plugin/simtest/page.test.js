@@ -1621,7 +1621,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           const LANDED =
             "Landed at EDBB | 5 of 5 stars | \\d\\d:\\d\\dZ" +
             (planned ? "" : " | · | Bb airfield") +
-            " | Soft | 160 ft/min | · | 0 kt crosswind | · | 0 kt headwind" +
+            " | Soft | 162 ft/min | · | 0 kt crosswind | · | 0 kt headwind" +
             (planned
               ? " | Flown | Planned | Difference" +
                 " | Flight time | 0:0\\d | 0:07 | \\S+( min)?" +

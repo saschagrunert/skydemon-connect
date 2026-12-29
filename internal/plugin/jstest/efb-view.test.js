@@ -1872,7 +1872,7 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   // cruise held longest.
   assert.deepEqual(text(t, { name: "AD02", full: "ad02" }, flown), [
     "Landed at AD02 5 of 5 stars \u00b7 01:41Z",
-    "Soft \u00b7 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "Soft \u00b7 163 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
     "| Flown | Planned | Difference",
     "Flight time | 0:41 | 0:35 | +6 min",
     "headwind +5 min \u00b7 climb +1 min",
@@ -1925,7 +1925,7 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   // SkyDemon.
   const alone = Object.assign({}, flown, { planned: null, route: null });
   assert.deepEqual(text(t, null, alone).slice(1), [
-    "Soft \u00b7 160 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "Soft \u00b7 163 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
     "Flight time 0:41",
     "Fuel used 24.2 L \u00b7 6.4 gal",
     "Distance 73 NM",

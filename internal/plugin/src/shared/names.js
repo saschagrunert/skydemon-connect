@@ -109,9 +109,17 @@
    * @param {SetupFor} w
    */
   function navaidText(w, fac) {
-    const id = ident(fac);
     const at = w.fixes.indexOf(fac);
-    const p = at >= 0 ? w.route.points[at + 1] : undefined;
+    return stationText(at >= 0 ? w.route.points[at + 1] : undefined, fac);
+  }
+
+  /**
+   * navaidText of fac, at p, a point of the route, undefined for none.
+   * @param {ServerPoint | undefined} p
+   * @param {any} fac
+   */
+  function stationText(p, fac) {
+    const id = ident(fac);
     let name = navaidFullName(p, fac);
     if (name.length > STATION_NAME_MAX) {
       name = name.substring(0, STATION_NAME_MAX - 1).replace(/\s+$/, "") + "…";

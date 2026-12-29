@@ -45,7 +45,7 @@ for (const avionics of ["G1000", null]) {
         await pilot.taxi(40);
         // 0.1 NM short of the airport's position, the runway's middle.
         const said =
-          /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : By eye, a bit low at first \| .* \| Landing \| 5 of 5 stars \| : Soft, in the touchdown zone \| 160 ft\/min \| \u00b7 \| RWY 09, 2\d0 m past the threshold \| \u00b7 \| on the centre line \| \u00b7 \| 0 kt crosswind/;
+          /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : By eye, a bit low at first \| .* \| Landing \| 5 of 5 stars \| : Soft, in the touchdown zone \| 162 ft\/min \| \u00b7 \| RWY 09, 2\d0 m past the threshold \| \u00b7 \| on the centre line \| \u00b7 \| 0 kt crosswind/;
         assert.match(page.said("landed"), said);
         efb.log.told(
           /^touchdown: the sim notes 162 ft\/min at 50\.0\d+ 7\.34\d+, .* on track 90: RWY 09 of EDBB, 2\d\d m past /,
@@ -84,60 +84,85 @@ test("a bounce costs the landing a star, not the aircraft settling on its wheels
     assert.match(efb.open().said("landed"), said);
   }));
 
+/**
+ * Flies world to EDBB by the needles of its ILS, whose glideslope of 3.0°
+ * begins aimM behind the threshold, off its path by off, in metres, at d
+ * metres from the threshold, and lands. Returns the app's page.
+ * @param {(d: number) => number} off
+ */
+async function byIls(world, aimM, off) {
+  const { pilot, skyDemon, sim, efb } = world;
+  const RAD = Math.PI / 180;
+  const ils = {
+    freqMHz: 110.3,
+    hasGlideslope: true,
+    glideslopeAngle: 3,
+    localizerCourse: 90,
+    localizerWidth: 5,
+    magvar: 0,
+  };
+  withRunway(world, EDBB, { primaryILSFrequency: ils });
+  const page = efb.open();
+  skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+  await pilot.prepare();
+  await pilot.depart(EDBB);
+  pilot.touchdownFps = 1.5;
+  await pilot.flyTo(along(EDBB, 270, 5));
+  // The displaced threshold, 400 m before the middle.
+  const threshold = along(EDBB, 270, 400 / 1852);
+  const left = () =>
+    (threshold.lon - sim.position().lon) *
+    111195 *
+    Math.cos(threshold.lat * RAD);
+  pilot.set({ "GROUND VELOCITY": 75, "GPS GROUND TRUE TRACK": 90 });
+  for (let d = left(); d > 60; d = left()) {
+    const h = (d + aimM) * Math.tan(3 * RAD) + off(d);
+    pilot.set({
+      "PLANE ALT ABOVE GROUND": h / 0.3048,
+      "NAV ACTIVE FREQUENCY:1": 110.3,
+      "NAV HAS LOCALIZER:1": 1,
+      "NAV HAS GLIDE SLOPE:1": 1,
+      "NAV RADIAL ERROR:1": 0,
+      "NAV GLIDE SLOPE ERROR:1": 3 - Math.atan(h / (d + aimM)) / RAD,
+    });
+    await world.run(1);
+  }
+  pilot.set({ "PLANE ALT ABOVE GROUND": 30 });
+  await world.run(6);
+  pilot.set({ "PLANE ALTITUDE": 500 });
+  pilot.touchDown();
+  await world.run(3);
+  await pilot.taxi(60);
+  return page;
+}
+
 test("an ILS flown to the runway: the approach's stars beside the landing's, and both together, the page opened again too", () =>
   session({ avionics: null }, async (world) => {
-    const { pilot, skyDemon, sim, efb } = world;
-    const RAD = Math.PI / 180;
-    const ils = {
-      freqMHz: 110.3,
-      hasGlideslope: true,
-      glideslopeAngle: 3,
-      localizerCourse: 90,
-      localizerWidth: 5,
-      magvar: 0,
-    };
-    withRunway(world, EDBB, { primaryILSFrequency: ils });
-    const page = efb.open();
-    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
-    await pilot.prepare();
-    await pilot.depart(EDBB);
-    pilot.touchdownFps = 1.5;
-    await pilot.flyTo(along(EDBB, 270, 5));
-    // The displaced threshold, 400 m before the middle.
-    const threshold = along(EDBB, 270, 400 / 1852);
-    const left = () =>
-      (threshold.lon - sim.position().lon) *
-      111195 *
-      Math.cos(threshold.lat * RAD);
+    const { efb } = world;
     // By hand: high as the glideslope came in.
-    const high = (/** @type {number} */ d) =>
-      (d + 290) * Math.tan(3 * RAD) +
-      58 * Math.exp(-Math.pow((d - 7400) / 900, 2));
-    pilot.set({ "GROUND VELOCITY": 75, "GPS GROUND TRUE TRACK": 90 });
-    for (let d = left(); d > 60; d = left()) {
-      const h = high(d);
-      pilot.set({
-        "PLANE ALT ABOVE GROUND": h / 0.3048,
-        "NAV ACTIVE FREQUENCY:1": 110.3,
-        "NAV HAS LOCALIZER:1": 1,
-        "NAV HAS GLIDE SLOPE:1": 1,
-        "NAV RADIAL ERROR:1": 0,
-        "NAV GLIDE SLOPE ERROR:1": 3 - Math.atan(h / (d + 290)) / RAD,
-      });
-      await world.run(1);
-    }
-    pilot.set({ "PLANE ALT ABOVE GROUND": 30 });
-    await world.run(6);
-    pilot.set({ "PLANE ALTITUDE": 500 });
-    pilot.touchDown();
-    await world.run(3);
-    await pilot.taxi(60);
+    const page = await byIls(
+      world,
+      290,
+      (d) => 58 * Math.exp(-Math.pow((d - 7400) / 900, 2)),
+    );
     const said =
       /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : ILS 09, a bit high at first \| localizer within \u00bd dot \| \u00b7 \| glideslope up to 1\.\d dots high \| Landing \| 5 of 5 stars \| : Very soft, in the touchdown zone \| 90 ft\/min/;
     assert.match(page.said("landed"), said);
     assert.match(efb.open().said("landed"), said);
     efb.log.told(
       /^approach to RWY 09: straight from \d+ ft, \d\.\d NM; NAV1 110\.30, its ILS, localizer needle none, glideslope needle 3\.0\u00b0, 1\d m over the threshold; 4 stars: ILS 09, /,
+    );
+  }));
+
+test("an ILS whose glideslope crosses the threshold at 44 m in the sim, flown by its needle: the approach isn't high, and the log says why", () =>
+  session({ avionics: null }, async (world) => {
+    const page = await byIls(world, 840, () => 0);
+    assert.match(
+      page.said("landed"),
+      / Approach \| 5 of 5 stars \| : ILS 09, [^|]*\| localizer within ½ dot \| · \| glideslope within ½ dot /,
+    );
+    world.efb.log.told(
+      /glideslope needle 3\.0°, 4\d m over the threshold, too high: from the usual path up to it is right; 5 stars: ILS 09, /,
     );
   }));
 

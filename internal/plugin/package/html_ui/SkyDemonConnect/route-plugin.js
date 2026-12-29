@@ -4627,6 +4627,11 @@
     }[icao.charAt(0)];
   }
 
+  /** icao where it is a VOR's, else "". */
+  function vorIcao(/** @type {string} */ icao) {
+    return facilityTypeOf(icao) === sdk.FacilityType.VOR ? icao : "";
+  }
+
   /** Whether leg is one of types, of an older framework maybe undefined. */
   function legIs(leg, types) {
     return leg.type !== undefined && types.includes(leg.type);
@@ -5191,6 +5196,9 @@
       this.approach = "";
       /** @type {ApproachFinal | null} */
       this.final = null;
+      // flown is what was read of it last, see readPlan, null for nothing.
+      /** @type {ReturnType<typeof readPlan>} */
+      this.flown = null;
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
@@ -5233,9 +5241,39 @@
       } catch (e) {
         this.told = "";
         this.procedures = "";
+        this.flown = null;
         this.fails(e);
       }
       return this.told;
+    }
+
+    /**
+     * The way ahead of fms by the last read, for NextVor: its VORs by their
+     * ICAO, to the point flown to alone where the avionics don't go on after
+     * it. null without a route of ours, or with an approach loaded.
+     * @param {Fms | null} fms
+     * @returns {ReturnType<NextVor["way"]>}
+     */
+    wayAhead(fms) {
+      const { flown, loaded } = this;
+      if (!fms || !flown || !loaded || !fms.hasPrimaryFlightPlan()) {
+        return null;
+      }
+      const fpl = fms.getPrimaryFlightPlan();
+      if (flown.approach >= 0 || loadedApproach(fpl) || visualRunway(fpl)) {
+        return null;
+      }
+      const { points, to, direct } = flown;
+      return {
+        to,
+        points: points
+          .slice(0, direct === "o" ? to + 1 : undefined)
+          .map(({ icao, index }) => {
+            const of =
+              index === undefined ? undefined : loaded.route.points[index];
+            return { at: of || null, of, icao: vorIcao(icao) };
+          }),
+      };
     }
 
     /** approachText's, "" should it not be read, and final. */
@@ -5288,6 +5326,7 @@
         was.to = read.to;
         was.next = next && next.index ? next.index : was.next;
       }
+      this.flown = read;
       return read;
     }
 
@@ -6047,9 +6086,17 @@
    * @param {SetupFor} w
    */
   function navaidText(w, fac) {
-    const id = ident(fac);
     const at = w.fixes.indexOf(fac);
-    const p = at >= 0 ? w.route.points[at + 1] : undefined;
+    return stationText(at >= 0 ? w.route.points[at + 1] : undefined, fac);
+  }
+
+  /**
+   * navaidText of fac, at p, a point of the route, undefined for none.
+   * @param {ServerPoint | undefined} p
+   * @param {any} fac
+   */
+  function stationText(p, fac) {
+    const id = ident(fac);
     let name = navaidFullName(p, fac);
     if (name.length > STATION_NAME_MAX) {
       name = name.substring(0, STATION_NAME_MAX - 1).replace(/\s+$/, "") + "…";
@@ -7460,7 +7507,17 @@
     const at = w.fixes.indexOf(fac);
     const a = at >= 0 ? w.route.points[at] : undefined;
     const b = at >= 0 ? w.route.points[at + 1] : undefined;
-    if (!a || !b || distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
+    return a && b ? courseToVor(a, b, fac) : null;
+  }
+
+  /**
+   * vorLegCourse of the leg from a to b, where fac is.
+   * @param {{ lat: number, lon: number }} a
+   * @param {{ lat: number, lon: number }} b
+   * @param {any} fac
+   */
+  function courseToVor(a, b, fac) {
+    if (distanceM(a.lat, a.lon, b.lat, b.lon) < 1) {
       return null;
     }
     // The station's own declination, which its radials go by, west
@@ -7480,6 +7537,11 @@
   }
 
   /**
+   * A VOR and the leg to it, see vorLegs.
+   * @typedef {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }} VorLeg
+   */
+
+  /**
    * The VORs of w's route, in its order, for NAV1's course back to one, see
    * CourseFollow.toVor: each its frequency, ident and place, with the course,
    * true, and magnetic of the leg to it, see vorLegCourse; without one of no
@@ -7487,14 +7549,14 @@
    * @param {SetupFor} w
    */
   function vorLegs(w) {
-    /** @type {{ mhz: number, name: string, at: { lat: number, lon: number }, course: number, magnetic: number }[]} */
+    /** @type {VorLeg[]} */
     const legs = [];
     for (const fac of routeNavaids(w.fixes).vors) {
       const to = vorLegCourse(w, fac);
       if (to) {
         const { course, magnetic } = to;
         const at = w.route.points[w.fixes.indexOf(fac) + 1];
-        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const mhz = vorMhz(fac);
         const name = ident(fac);
         legs.push({ mhz, name, at, course, magnetic });
       }
@@ -7635,6 +7697,20 @@
       f < NAV_MAX_MHZ &&
       !NO_VOR_TYPES.has(fac.type)
     );
+  }
+
+  /** The frequency of fac, a VOR, in MHz, to 10 kHz. */
+  function vorMhz(/** @type {any} */ fac) {
+    return Math.round(Number(fac.freqMHz) * 100) / 100;
+  }
+
+  /**
+   * Whether mhz is a localizer's: 108.10 to 111.95, its tenths odd.
+   * @param {number} mhz
+   */
+  function localizerMhz(mhz) {
+    const tenths = Math.floor(mhz * 10 + 0.01);
+    return tenths > 1080 && tenths < 1120 && tenths % 2 === 1;
   }
 
   /**
@@ -8645,6 +8721,8 @@
       this.loadsOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
+      // nextVor: the VOR flown to next, on NAV1's.
+      this.nextVor = new NextVor(this);
       // bug: the heading bug, at takeoff and on final, with NAV1's course.
       this.bug = new HeadingBug(this);
       // looking: a set-up looks for its departure, see setUp.
@@ -8997,6 +9075,7 @@
       // on the way to its end: see arrive and arrivalOf.
       this.nextFlight();
       this.next.reset();
+      this.nextVor.reset();
       this.bug.reset();
       // airportAt: the landing, as landing counts them, 0 for the
       // flight's start, whose turnaround the airport where the aircraft
@@ -9479,8 +9558,8 @@
 
     /**
      * Starts the next flight for the arrival presets, see arrive, the
-     * frequency called next, see NextCall, and the heading bug, see
-     * HeadingBug, at a turnaround, see flown, or a takeoff after a long
+     * frequency called next and the next VOR, see NextCall and NextVor, and
+     * the heading bug, see HeadingBug, at a turnaround, see flown, or a takeoff after a long
      * stand on blocks with the engines running, see Blocks.flightTakeoff:
      * its destination is preset anew, also one reached before in this flight
      * of the sim's. Not at a landing alone, e.g. a touch and go, after which
@@ -9496,6 +9575,7 @@
       this.arrivalRoute = null;
       this.arrivalAir = false;
       this.next.nextFlight();
+      this.nextVor.nextFlight();
       this.bug.nextFlight();
     }
 
@@ -10964,6 +11044,7 @@
       // Each read back after its own set, see readBacks.
       const after = readBacks();
       this.next.sets(steps);
+      this.nextVor.sets(steps);
       this.bug.sets(steps, d.w.runway);
       const reading = setAndRead(steps, live, after);
       /** @type {Promise<unknown>[]} */
@@ -11704,6 +11785,7 @@
         }
         // Each read back after its own set, see readBacks.
         this.next.sets(steps);
+        this.nextVor.sets(steps);
         this.bug.sets(steps, found.runway);
         const reads = await Promise.all(setAndRead(steps, live, readBacks()));
         if (generation !== this.generation || !current()) {
@@ -11981,6 +12063,7 @@
           const setAt = Date.now();
           const sets = again.filter((s) => !pass.replaced(s));
           this.next.sets(sets);
+          this.nextVor.sets(sets);
           this.bug.sets(sets);
           await Promise.all(
             again.map((s) => s.set(() => !pass.replaced(s) && pass.live())),
@@ -14872,7 +14955,7 @@
           }
           continue;
         }
-        const mhz = Math.round(Number(fac.freqMHz) * 100) / 100;
+        const mhz = vorMhz(fac);
         steps.push(
           radioStep(
             "nav" + n + (standby ? "s" : ""),
@@ -16075,15 +16158,217 @@
   }
   // ---- end shared: arrival ----
 
-  // ---- shared: next-call ----
-  // How long COM1's active stays on a frequency of a field's before the
-  // one called after it goes on its standby, as the pilot may flip back
-  // while nobody answers, and how much later it may still go there, e.g.
-  // as SkyDemonConnect didn't answer meanwhile.
+  // ---- shared: standby ----
+  // How long an active stays on a frequency before what comes after it goes
+  // on its standby, as the pilot may flip back, e.g. while nobody answers.
   const NEXT_CALL_MS = 10000;
+
+  /**
+   * Watches the active and the standby of a radio, by key, "com1" or "nav1",
+   * for what goes on its standby in flight, see NextCall and NextVor: which
+   * of them the pilot chose. The set-up owns it.
+   */
+  class StandbyWatch {
+    /**
+     * @param {CockpitSetup} setup
+     * @param {"com1" | "nav1"} key
+     */
+    constructor(setup, key) {
+      this.setup = setup;
+      this.key = key;
+      this.standby = key + "s";
+      /** @type {(a: number, b: number) => boolean} */
+      this.same =
+        key === "com1" ? sameComFrequency : (a, b) => sameSetupVar(key, a, b);
+      // Set by reset, here too for their types.
+      this.chosen = false;
+      this.settled = false;
+      this.own = { mhz: NaN, until: 0 };
+      this.ownActive = { mhz: NaN, until: 0 };
+      this.changedAt = 0;
+    }
+
+    /** Starts over with the sim's flight. */
+    reset() {
+      // com: the active and the standby at the last look with power, null
+      // before; chosen: that standby is the pilot's; powerAt: since when
+      // the avionics have power, by Date.now, 0 without; settled: it
+      // lasted at the last look; tap: what TAPPED_VARS held at the first
+      // look, then the last tapped that came; own and ownActive: what
+      // SkyDemonConnect sets the standby and the active to, until when,
+      // see sets; flip: when the last flip was, what chosen was before it,
+      // and whether a change was pending, null without one to flip back;
+      // changedAt: when the active changed, by Date.now, 0 with nothing to,
+      // also once nextFlight begins another flight.
+      /** @type {{ active: number, standby: number } | null} */
+      this.com = null;
+      this.chosen = false;
+      this.powerAt = 0;
+      this.settled = false;
+      this.tap = 0;
+      this.own = { mhz: NaN, until: 0 };
+      this.ownActive = { mhz: NaN, until: 0 };
+      /** @type {{ at: number, chosen: boolean, pending: boolean } | null} */
+      this.flip = null;
+      this.nextFlight();
+    }
+
+    /** Starts the next flight, see CockpitSetup.nextFlight. */
+    nextFlight() {
+      this.changedAt = 0;
+    }
+
+    /**
+     * Notes that SkyDemonConnect sets steps now: the radio's active and
+     * standby of them aren't the pilot's.
+     * @param {SetupStep[]} steps
+     */
+    sets(steps) {
+      const until = Date.now() + AP_SET_MS;
+      const active = steps.find((st) => st.key === this.key);
+      if (active) {
+        this.ownActive = { mhz: active.want, until };
+      }
+      const s = steps.find((st) => st.key === this.standby);
+      if (s) {
+        this.own = { mhz: s.want, until };
+        this.chosen =
+          this.chosen &&
+          !!this.com &&
+          !isTapped(s.key, this.com.standby, [s.want]);
+      }
+    }
+
+    /**
+     * Looks at the radio, each second of a flight, once the avionics' power
+     * lasted SETUP_POWER_MS, as they may restore frequencies of their own
+     * until then: an active that changed counts from now on, see changedAt,
+     * but one SkyDemonConnect set, or, while a set-up runs, any but a flip's.
+     * A standby that changed is the pilot's, tuned, tapped or another
+     * program's, but the former active, as a flip leaves there, and one
+     * SkyDemonConnect set, see sets; so is any tapped, also one there
+     * already, and the first seen in flight, e.g. after a reload. One the
+     * pilot flips back to standby, nothing else changed since, is the
+     * pilot's as before; within NEXT_CALL_MS such a flip back is no change.
+     */
+    look() {
+      const now = Date.now();
+      if (!avionicsPowered(this.setup.busSeen || avionicsBusSeen())) {
+        this.powerAt = 0;
+        this.settled = false;
+        return;
+      }
+      this.powerAt = this.powerAt || now;
+      if (now - this.powerAt < SETUP_POWER_MS) {
+        return;
+      }
+      const { standby } = this;
+      const com = { active: setupVar(this.key), standby: setupVar(standby) };
+      const was = this.com;
+      const { same } = this;
+      const tap = Number(
+        SimVar.GetSimVarValue(TAPPED_VARS[standby].last, "number"),
+      );
+      const tapped = tap !== this.tap && isTapped(standby, com.standby, [tap]);
+      const chosen = this.chosen;
+      this.com = com;
+      // 0 once a set-up forgot it: the same one may be tapped again.
+      this.tap = !was || tapped || !tap ? tap : this.tap;
+      if (!was) {
+        this.chosen = tapped || !onGround();
+      } else if (!same(com.standby, was.standby)) {
+        const own =
+          now < this.own.until &&
+          isTapped(standby, com.standby, [this.own.mhz]);
+        this.chosen =
+          tapped || (this.settled && !own && !same(com.standby, was.active));
+        this.own.until = own ? 0 : this.own.until;
+      } else if (tapped) {
+        this.chosen = true;
+      }
+      if (was && !same(com.active, was.active)) {
+        const own =
+          now < this.ownActive.until &&
+          isTapped(this.key, com.active, [this.ownActive.mhz]);
+        const flipped =
+          same(com.active, was.standby) && same(com.standby, was.active);
+        const pending = this.changedAt !== 0;
+        const counts = flipped && !own && this.settled;
+        const undone = counts ? this.flip : null;
+        this.changedAt =
+          own || !this.settled || (this.setup.runs() && !flipped) ? 0 : now;
+        this.flip = counts && !undone ? { at: now, chosen, pending } : null;
+        if (undone) {
+          this.chosen = tapped || undone.chosen;
+          if (now - undone.at < NEXT_CALL_MS) {
+            this.changedAt = undone.pending ? now : 0;
+          }
+        }
+      } else if (was && !same(com.standby, was.standby)) {
+        this.flip = null;
+      }
+      this.settled = true;
+    }
+
+    /**
+     * Puts step on the standby, the radios holding now before: read back,
+     * but not set again, and both sides of the radio left to the pilot from
+     * then on, as one tapped, so that no read again nor set again of the
+     * set-up puts its own back. Returns what to tell, after head, and logs
+     * it, null for nothing.
+     * @param {SetupStep} step
+     * @param {Record<string, number>} now
+     * @param {() => boolean} live
+     * @param {string} head
+     * @returns {Promise<ArrivalTold | null>}
+     */
+    async puts(step, now, live, head) {
+      const { applied } = this.setup;
+      for (const side of [this.key, this.standby]) {
+        const was = applied && applied.steps.get(side);
+        if (applied && was) {
+          applied.steps.set(side, Object.assign({}, was, { result: "kept" }));
+        }
+      }
+      this.sets([step]);
+      const reads = await Promise.all(setAndRead([step], live, readBacks()));
+      // Flipped to it already, it was taken: nothing to tell.
+      if (!live() || isTapped(this.key, reads[0].side, [step.want])) {
+        return null;
+      }
+      readSteps([step], now, reads);
+      const ok = step.result !== "not";
+      const line = head + step.shown;
+      setupNote(line, !ok);
+      return step.result === ""
+        ? null
+        : { line, summary: standbySummary(step, head), ok };
+    }
+  }
+
+  /**
+   * The MFD's line of step, on a standby, after head, read back, see
+   * readStep: e.g. "Next call: STBY TWR 118.305", or "Next call: TWR 118.305;
+   * not taken: COM1 STBY".
+   * @param {SetupStep} step
+   * @param {string} head
+   */
+  function standbySummary(step, head) {
+    const what = step.part + " " + step.text(step.want);
+    return (
+      head +
+      (step.result === "set"
+        ? "STBY " + what
+        : what + "; not taken: " + step.label)
+    );
+  }
+  // ---- end shared: standby ----
+
+  // ---- shared: next-call ----
+  // How much later than NEXT_CALL_MS the one called next may still go on
+  // standby, e.g. as SkyDemonConnect didn't answer meanwhile.
   const NEXT_CALL_LATE_MS = 60000;
-  // How the log's line, the EFB's notification and the MFD's message of it
-  // start.
+  // How what is told of it starts, see StandbyWatch.puts.
   const NEXT_CALL_HEAD = "Next call: ";
   // How the MFD's names those out of the zone, whose calls have no part.
   /** @type {Record<string, string>} */
@@ -16185,52 +16470,24 @@
    * and the route plugin that sets up the cockpit sets, see tick, but both
    * look.
    */
-  class NextCall {
+  class NextCall extends StandbyWatch {
     /** @param {CockpitSetup} setup */
     constructor(setup) {
-      this.setup = setup;
-      // on: its switch, as SkyDemonConnect's last answer had it.
+      super(setup, "com1");
+      // on: its switch, as SkyDemonConnect's last answer had it, NextVor's
+      // too.
       this.on = true;
       this.busy = false;
-      // Set by reset and nextFlight, here too for their types.
-      this.chosen = false;
-      this.settled = false;
-      this.own = { mhz: NaN, until: 0 };
-      this.ownActive = { mhz: NaN, until: 0 };
-      this.changedAt = 0;
+      // Set by nextFlight, here too for its type.
       this.enteredAt = 0;
       this.reset();
     }
 
-    /** Starts over with the sim's flight. */
-    reset() {
-      // com: COM1's active and standby at the last look with power, null
-      // before; chosen: that standby is the pilot's; powerAt: since when
-      // the avionics have power, by Date.now, 0 without; settled: it
-      // lasted at the last look; tap: what TAPPED_VARS held at the first
-      // look, then the last tapped that came; own and ownActive: what
-      // SkyDemonConnect sets the standby and the active to, until when,
-      // see sets; flip: when the last flip was, what chosen was before it,
-      // and whether a change was pending, null without one to flip back.
-      /** @type {{ active: number, standby: number } | null} */
-      this.com = null;
-      this.chosen = false;
-      this.powerAt = 0;
-      this.settled = false;
-      this.tap = 0;
-      this.own = { mhz: NaN, until: 0 };
-      this.ownActive = { mhz: NaN, until: 0 };
-      /** @type {{ at: number, chosen: boolean, pending: boolean } | null} */
-      this.flip = null;
-      this.nextFlight();
-    }
-
     /** Starts the next flight, see CockpitSetup.nextFlight. */
     nextFlight() {
-      // changedAt: when the active changed, by Date.now, 0 once decided
-      // or with nothing to; enteredAt: changedAt where only the arrival
-      // began, see follow; done: what was set in this flight, by field and
-      // call; out: how far the aircraft flew from the start, by its
+      // changedAt: 0 also once decided; enteredAt: changedAt where only the
+      // arrival began, see follow; done: what was set in this flight, by
+      // field and call; out: how far the aircraft flew from the start, by its
       // arrivalKey; inbound: the destination it came to, alike, and
       // reached: the one it was within NEAR_START_M of, "" before; side:
       // which of the two fields holds, null before the first look for it;
@@ -16246,98 +16503,6 @@
       this.side = null;
       /** @type {Map<string, any>} */
       this.airports = new Map();
-    }
-
-    /**
-     * Notes that SkyDemonConnect sets steps now: COM1's active and standby
-     * of them aren't the pilot's.
-     * @param {SetupStep[]} steps
-     */
-    sets(steps) {
-      const until = Date.now() + AP_SET_MS;
-      const active = steps.find((st) => st.key === "com1");
-      if (active) {
-        this.ownActive = { mhz: active.want, until };
-      }
-      const s = steps.find((st) => st.key === "com1s");
-      if (s) {
-        this.own = { mhz: s.want, until };
-        this.chosen =
-          this.chosen &&
-          !!this.com &&
-          !isTapped(s.key, this.com.standby, [s.want]);
-      }
-    }
-
-    /**
-     * Looks at COM1, each second of a flight, once the avionics' power
-     * lasted SETUP_POWER_MS, as they may restore frequencies of their own
-     * until then: an active that changed counts from now on, see tick, but
-     * one SkyDemonConnect set, or, while a set-up runs, any but a flip's. A
-     * standby that changed is the pilot's, tuned, tapped or an ATC
-     * program's, but the former active, as a flip leaves there, and one
-     * SkyDemonConnect set, see sets; so is any tapped, also one there
-     * already, and the first seen in flight, e.g. after a reload. One the
-     * pilot flips back to standby, nothing else changed since, is the
-     * pilot's as before; within NEXT_CALL_MS such a flip back is no change.
-     */
-    look() {
-      const now = Date.now();
-      if (!avionicsPowered(this.setup.busSeen || avionicsBusSeen())) {
-        this.powerAt = 0;
-        this.settled = false;
-        return;
-      }
-      this.powerAt = this.powerAt || now;
-      if (now - this.powerAt < SETUP_POWER_MS) {
-        return;
-      }
-      const com = { active: setupVar("com1"), standby: setupVar("com1s") };
-      const was = this.com;
-      const same = (/** @type {number} */ a, /** @type {number} */ b) =>
-        sameComFrequency(a, b);
-      const tap = Number(
-        SimVar.GetSimVarValue(TAPPED_VARS.com1s.last, "number"),
-      );
-      const tapped = tap !== this.tap && isTapped("com1s", com.standby, [tap]);
-      const chosen = this.chosen;
-      this.com = com;
-      // 0 once a set-up forgot it: the same one may be tapped again.
-      this.tap = !was || tapped || !tap ? tap : this.tap;
-      if (!was) {
-        this.chosen = tapped || !onGround();
-      } else if (!same(com.standby, was.standby)) {
-        const own =
-          now < this.own.until &&
-          isTapped("com1s", com.standby, [this.own.mhz]);
-        this.chosen =
-          tapped || (this.settled && !own && !same(com.standby, was.active));
-        this.own.until = own ? 0 : this.own.until;
-      } else if (tapped) {
-        this.chosen = true;
-      }
-      if (was && !same(com.active, was.active)) {
-        const own =
-          now < this.ownActive.until &&
-          isTapped("com1", com.active, [this.ownActive.mhz]);
-        const flipped =
-          same(com.active, was.standby) && same(com.standby, was.active);
-        const pending = this.changedAt !== 0;
-        const counts = flipped && !own && this.settled;
-        const undone = counts ? this.flip : null;
-        this.changedAt =
-          own || !this.settled || (this.setup.runs() && !flipped) ? 0 : now;
-        this.flip = counts && !undone ? { at: now, chosen, pending } : null;
-        if (undone) {
-          this.chosen = tapped || undone.chosen;
-          if (now - undone.at < NEXT_CALL_MS) {
-            this.changedAt = undone.pending ? now : 0;
-          }
-        }
-      } else if (was && !same(com.standby, was.standby)) {
-        this.flip = null;
-      }
-      this.settled = true;
     }
 
     /**
@@ -16589,10 +16754,8 @@
     /**
      * Sets COM1's standby to call, key's, see done, unless it was in this
      * flight, a COM radio holds it already, COM1's standby also as it
-     * rounded it, or the standby is the pilot's;
-     * and leaves both sides of COM1 to the pilot from then on, as one
-     * tapped, so that no read again nor set again of the set-up puts its
-     * own back. Returns what to tell, null for nothing.
+     * rounded it, or the standby is the pilot's; see puts. Returns what to
+     * tell, null for nothing.
      * @param {Call} call
      * @param {string} key
      * @param {() => boolean} live
@@ -16626,26 +16789,7 @@
           : " " + (call.from ? OPENAIP_PART : "of the sim's airport data");
       const part = call.part || NEXT_CALL_PARTS[call.what] || call.what;
       const step = radioStep("com1s", call.mhz, what, "NEXT", part, from);
-      const { applied } = this.setup;
-      for (const side of ["com1", "com1s"]) {
-        const was = applied && applied.steps.get(side);
-        if (applied && was) {
-          applied.steps.set(side, Object.assign({}, was, { result: "kept" }));
-        }
-      }
-      this.sets([step]);
-      const reads = await Promise.all(setAndRead([step], live, readBacks()));
-      // Flipped to it already, it was taken: nothing to tell.
-      if (!live() || isTapped("com1", reads[0].side, [call.mhz])) {
-        return null;
-      }
-      readSteps([step], now, reads);
-      const ok = step.result !== "not";
-      const line = NEXT_CALL_HEAD + step.shown;
-      setupNote(line, !ok);
-      return step.result === ""
-        ? null
-        : { line, summary: nextSummary(step), ok };
+      return this.puts(step, now, live, NEXT_CALL_HEAD);
     }
   }
 
@@ -16657,23 +16801,281 @@
     const at = planePosition();
     return distanceM(at.lat, at.lon, p.lat, p.lon);
   }
+  // ---- end shared: next-call ----
+
+  // ---- shared: next-vor ----
+  // How what is told of it starts, see StandbyWatch.puts, and how often the
+  // sim is asked for a station it doesn't answer for.
+  const NEXT_VOR_HEAD = "Next VOR: ";
+  const VOR_TRIES = 3;
 
   /**
-   * The MFD's line of step, the next call's, read back, see readStep: e.g.
-   * "Next call: STBY TWR 118.305", or "Next call: TWR 118.305; not taken:
-   * COM1 STBY".
-   * @param {SetupStep} step
+   * A point of the way ahead, see NextVor.way: where it is, null where that
+   * isn't known, and which VOR it may be, by its ICAO, or any there of this
+   * ident, or any at all with radio, a radio aid of the route's; else none. of
+   * is the route's point it is, for its name.
+   * @typedef {{ at: { lat: number, lon: number } | null, icao?: string, ident?: string, radio?: boolean, of?: ServerPoint }} VorPoint
    */
-  function nextSummary(step) {
-    const what = step.part + " " + step.text(step.want);
-    return (
-      NEXT_CALL_HEAD +
-      (step.result === "set"
-        ? "STBY " + what
-        : what + "; not taken: " + step.label)
-    );
+
+  /**
+   * Puts the VOR that comes next along the way on NAV1's standby in flight,
+   * where the set-up tuned the first ones of SkyDemon's route alone: once no
+   * radio has the next one ahead any more, as those before it were passed, or
+   * once the pilot flipped NAV1 to one ahead, the one after that. It never
+   * touches an active, sets none a NAV radio has already, nor over a standby
+   * the pilot chose, see StandbyWatch.look, or on a localizer, which with the
+   * approach is the avionics', nor while NAV1 is on one, see nextOf. Each once a
+   * flight, by NextCall's switch, and, as that, by the one that sets up the
+   * cockpit.
+   */
+  class NextVor extends StandbyWatch {
+    /** @param {CockpitSetup} setup */
+    constructor(setup) {
+      super(setup, "nav1");
+      this.busy = false;
+      /**
+       * The way ahead, its owner's: its points, the way to the first one
+       * flown before it, and the one flown to; null for none known, or with
+       * an approach loaded.
+       * @type {() => { points: VorPoint[], to: number } | null}
+       */
+      this.way = () => null;
+      this.reset();
+    }
+
+    /** Starts the next flight, see CockpitSetup.nextFlight. */
+    nextFlight() {
+      super.nextFlight();
+      // done: the VORs decided in this flight, by name; held: which is wanted
+      // since when, and on what NAV1 is, see tick; stations: the sim's, null
+      // for none, by point, and tries how often it didn't answer; said: what
+      // the log was told.
+      /** @type {Set<string>} */
+      this.done = new Set();
+      this.held = { key: "", since: 0 };
+      /** @type {Map<string, any>} */
+      this.stations = new Map();
+      /** @type {Map<string, number>} */
+      this.tries = new Map();
+      /** @type {Set<string>} */
+      this.said = new Set();
+    }
+
+    /**
+     * Sets the next VOR, with each poll, once it is the same one, NAV1's
+     * active too, for NEXT_CALL_MS. current tells whether the flight it was
+     * for still runs. Returns what to tell, null for nothing. Never fails.
+     * @param {() => boolean} current
+     * @returns {Promise<ArrivalTold | null>}
+     */
+    async tick(current) {
+      if (this.busy) {
+        return null;
+      }
+      const { setup, done } = this;
+      const live = () => current() && this.done === done;
+      const ready = () => flying() && setup.next.on && !setup.runs();
+      this.busy = true;
+      try {
+        const way = ready() ? this.way() : null;
+        const ahead = way && (await this.vorsOf(way));
+        this.look();
+        if (!live()) {
+          return null;
+        }
+        const has = !!SimVar.GetSimVarValue("NAV AVAILABLE:1", "bool");
+        const want =
+          ahead && has && this.com && this.settled && ready()
+            ? this.nextOf(ahead, this.com.active)
+            : null;
+        const key =
+          want && this.com ? want.leg.name + " " + this.com.active : "";
+        if (key !== this.held.key) {
+          this.held = { key, since: Date.now() };
+        }
+        return want && Date.now() - this.held.since >= NEXT_CALL_MS
+          ? await this.set(want, live)
+          : null;
+      } catch (e) {
+        console.error("[SkyDemonConnect] next VOR: " + errorText(e));
+        return null;
+      } finally {
+        this.busy = false;
+      }
+    }
+
+    /**
+     * The one of ahead wanted on standby, NAV1 on active: the next, or, where
+     * the pilot put NAV1 on one of them, that after it. null for none, also
+     * with NAV1 on a localizer received or tuned in this flight: one it only
+     * was on from the start, by chance, is no approach's.
+     * @param {VorAhead[]} ahead
+     * @param {number} active
+     */
+    nextOf(ahead, active) {
+      if (
+        localizerMhz(active) &&
+        (this.changedAt || SimVar.GetSimVarValue("NAV HAS LOCALIZER:1", "bool"))
+      ) {
+        return null;
+      }
+      const on = this.changedAt
+        ? ahead.findIndex(({ leg }) => this.same(active, leg.mhz))
+        : -1;
+      return ahead[on + 1] || null;
+    }
+
+    /**
+     * The VORs of way ahead, in its order, with the leg to each, which NAV1's
+     * course goes back to, see CourseFollow.toVor, as to those the set-up
+     * tuned. null where the sim didn't answer for one yet.
+     * @param {{ points: VorPoint[], to: number }} way
+     * @returns {Promise<VorAhead[] | null>}
+     */
+    async vorsOf({ points, to }) {
+      /** @type {VorAhead[]} */
+      const ahead = [];
+      for (const [i, p] of points.entries()) {
+        const fac = i >= to ? await this.vorAt(p) : null;
+        if (fac === undefined) {
+          return null;
+        }
+        if (fac) {
+          const from = points[i - 1] && points[i - 1].at;
+          const at = p.at || { lat: fac.lat, lon: fac.lon };
+          const course = from && courseToVor(from, at, fac);
+          const leg = Object.assign(
+            { mhz: vorMhz(fac), name: ident(fac), at },
+            course,
+          );
+          ahead.push({ fac, of: p.of, leg });
+          this.keepLeg(leg);
+        }
+      }
+      return ahead;
+    }
+
+    /** Has the set-up's VORs have that of leg too, see vorLegs. */
+    keepLeg(/** @type {VorAhead["leg"]} */ leg) {
+      const { applied } = this.setup;
+      if (
+        applied &&
+        leg.magnetic !== undefined &&
+        !applied.vors.some((v) => v.name === leg.name && v.mhz === leg.mhz)
+      ) {
+        applied.vors.push(/** @type {VorLeg} */ (leg));
+      }
+    }
+
+    /**
+     * The sim's VOR to tune at p, null for none, looked up once a flight,
+     * undefined where the sim didn't answer, VOR_TRIES times at most.
+     * @param {VorPoint} p
+     */
+    async vorAt(p) {
+      const { at, icao, ident: id = "", radio } = p;
+      const key = icao || (at ? [id, at.lat, at.lon].join(" ") : "");
+      if (!key || !(icao || id || radio)) {
+        return null;
+      }
+      const { stations, tries } = this;
+      if (!stations.has(key)) {
+        const loader = this.setup.facLoader();
+        if (!loader) {
+          return undefined;
+        }
+        try {
+          stations.set(key, await vorNear(loader, p));
+        } catch (e) {
+          const n = (tries.get(key) || 0) + 1;
+          tries.set(key, n);
+          console.log(
+            "[SkyDemonConnect] next VOR: " + key + ": " + errorText(e),
+          );
+          if (n < VOR_TRIES) {
+            return undefined;
+          }
+          stations.set(key, null);
+        }
+      }
+      return stations.get(key);
+    }
+
+    /**
+     * Puts want on NAV1's standby, see puts, unless that was decided in this
+     * flight, a NAV radio has it already, or the standby isn't free: once it
+     * is, it goes there still. Returns what to tell, null for nothing.
+     * @param {VorAhead} want
+     * @param {() => boolean} live
+     * @returns {Promise<ArrivalTold | null>}
+     */
+    async set({ fac, of, leg: { mhz, name } }, live) {
+      if (this.done.has(name)) {
+        return null;
+      }
+      const now = this.setup.values();
+      const on = ["nav1", "nav1s", "nav2", "nav2s"].find(
+        (key) =>
+          (key < "nav2" || SimVar.GetSimVarValue("NAV AVAILABLE:2", "bool")) &&
+          isTapped(key, now[key], [mhz]),
+      );
+      const what = navText(mhz) + " " + stationText(of, fac);
+      const why = on
+        ? "a NAV radio has it already"
+        : localizerMhz(now.nav1s)
+          ? "NAV1 standby " + navText(now.nav1s) + " is a localizer"
+          : this.chosen
+            ? "NAV1 standby " + navText(now.nav1s) + " is the pilot's"
+            : "";
+      if (on || !why) {
+        this.done.add(name);
+      }
+      if (why) {
+        const text = NEXT_VOR_HEAD + "not " + what + ": " + why;
+        if (on) {
+          console.log("[SkyDemonConnect] " + text);
+        } else if (!this.said.has(text)) {
+          this.said.add(text);
+          setupNote(text);
+        }
+        return null;
+      }
+      const step = radioStep("nav1s", mhz, what, "NEXT", name, "");
+      return this.puts(step, now, live, NEXT_VOR_HEAD);
+    }
   }
-  // ---- end shared: next-call ----
+
+  /**
+   * A VOR ahead: the sim's, the route's point it is, if any, and the leg to it,
+   * see vorLegs, whose course isn't known without the point before.
+   * @typedef {{ fac: any, of: ServerPoint | undefined, leg: Pick<VorLeg, "mhz" | "name" | "at"> & Partial<VorLeg> }} VorAhead
+   */
+
+  /**
+   * The sim's VOR of p to tune, null for none. Fails where the sim doesn't
+   * answer.
+   * @param {FacilityLoader} loader
+   * @param {VorPoint} p
+   */
+  async function vorNear(loader, p) {
+    const { VOR } = sdk.FacilityType;
+    const near = p.icao
+      ? { fac: await within(facility(loader, VOR, p.icao), SEARCH_MS) }
+      : p.at &&
+        (await nearestFacility(
+          loader,
+          p.at,
+          sdk.FacilitySearchType.Vor,
+          VOR,
+          NAVAID_MATCH_M,
+          SEARCH_MS,
+        ));
+    const fac = near && near.fac;
+    return fac && tunableVor(fac) && (!p.ident || ident(fac) === p.ident)
+      ? fac
+      : null;
+  }
+  // ---- end shared: next-vor ----
 
   // ---- shared: heading-bug ----
   // Lined up for takeoff: the nose within LINED_UP_DEG of a runway's
@@ -18150,6 +18552,7 @@
       // isn't initialised, see altSelectInitialized.
       this.setup.altInitialized = () => this.altSelectInitialized();
       this.setup.bug.final = () => this.avionicsPlan.final;
+      this.setup.nextVor.way = () => this.avionicsPlan.wayAhead(this.fms());
       // Why a tap's set-up left what was set up as it is, once it waited.
       this.setup.onNotAnew = (why) => {
         message("Cockpit not set up anew: " + why, true);
@@ -18347,19 +18750,19 @@
     }
 
     /**
-     * Looks at the aircraft for its block times, see Blocks.lookNow, in
-     * a flight, at the avionics' power after a landing, see
-     * CockpitSetup.lookPower, at COM1, see NextCall.look, and for the
-     * heading bug, see HeadingBug.look. A takeoff
-     * after a long stand on blocks with the engines running is so told
-     * between two polls, and decided with the next answer that tells, see
-     * liftPending.
+     * Looks at the aircraft for its block times, see Blocks.lookNow, in a
+     * flight, at the avionics' power after a landing, see
+     * CockpitSetup.lookPower, at COM1 and NAV1, see StandbyWatch.look, and for
+     * the heading bug, see HeadingBug.look. A takeoff after a long stand on
+     * blocks with the engines running is so told between two polls, and decided
+     * with the next answer that tells, see liftPending.
      */
     lookBlocks() {
       if (inFlight()) {
         this.blocks.lookNow();
         this.setup.lookPower(this.blocks);
         this.setup.next.look();
+        this.setup.nextVor.look();
         this.sayHeadingBug(this.setup.bug.look());
       }
     }
@@ -19535,12 +19938,13 @@
     }
 
     /**
-     * Puts the frequency called next on COM1's standby, see NextCall.tick,
-     * and says so, by route, the newest, where it counts, else without one:
-     * not while the answer, by its reason, tells of none yet, nor with
-     * SkyDemon routes off, see noneKind. As presetArrival, never both this
-     * plugin and the EFB app: so is the heading bug at takeoff's, see
-     * HeadingBug.mine. Not waited for.
+     * Puts the frequency called next on COM1's standby, see NextCall.tick, and
+     * the next VOR of the avionics' flight plan on NAV1's, see NextVor.tick,
+     * and says so, by route, the newest, where it counts, else without one: not
+     * while the answer, by its reason, tells of none yet, nor with SkyDemon
+     * routes off, see noneKind. As presetArrival, never both this plugin and
+     * the EFB app: so is the heading bug at takeoff's, see HeadingBug.mine. Not
+     * waited for.
      * @param {ServerRoute | null} route
      * @param {string} reason
      * @param {number} flight
@@ -19553,13 +19957,15 @@
       if (!mine) {
         return;
       }
+      const current = () => this.flight === flight && inFlight();
       this.sayNextCall(
         this.setup.next.tick(
           route && this.elsewhere !== route.id ? route : null,
           this.blocks,
-          () => this.flight === flight && inFlight(),
+          current,
         ),
       );
+      this.sayNextCall(this.setup.nextVor.tick(current));
     }
 
     /**
@@ -21580,9 +21986,9 @@
     }
 
     /**
-     * Says on the MFD what the next frequency on COM1's standby, trying,
-     * came to, if anything, see NextCall.tick: a warning where the aircraft
-     * didn't take it. Of a flight left meanwhile, nothing.
+     * Says on the MFD what the next frequency on COM1's or NAV1's standby,
+     * trying, came to, if anything, see NextCall.tick and NextVor: a warning
+     * where the aircraft didn't take it. Of a flight left meanwhile, nothing.
      * @param {Promise<ArrivalTold | null>} trying
      */
     sayNextCall(trying) {

@@ -719,7 +719,10 @@ A dot is half the needle's full deflection. The 4 is for one farther off for
 over a third of the time, too. One star is always left. How an approach is
 told, by the first that holds:
 
-- **ILS**: a NAV radio received the runway's localizer and glideslope.
+- **ILS**: a NAV radio received the runway's localizer and glideslope. At
+  some airports MSFS's glideslope crosses the threshold too high, e.g. at
+  44 m instead of 15 m. Up to 60 m, all from the usual path up to the needle
+  is right then.
 - **GPS approach**, e.g. an LPV: the GPS led to the runway. Without a
   glidepath your own steady descent is the measure. The sim doesn't say which
   kind it was, so the card doesn't either.
@@ -755,7 +758,8 @@ airspeed and the wind across and along the nose as you first touched down.
 
 Below the table the approach is drawn from the side, down to the runway: your
 way in blue on the band of what counts as right, a dot either way, by eye ½°,
-and amber where you were farther off. An ILS or a GPS approach has the same
+and amber where you were farther off. With a glideslope too high in MSFS
+the band is wider, up to its needle. An ILS or a GPS approach has the same
 from above below it, left of the course up. Then comes the runway to scale, as
 [Takeoff and landing](#takeoff-and-landing) draws it, with the aircraft where
 it first touched down, e.g. `280 m past the threshold · 2 m left of centre`,

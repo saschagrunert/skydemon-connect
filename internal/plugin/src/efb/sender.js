@@ -571,6 +571,8 @@
 
     /** Ties the cockpit set-up to the page and to Load. */
     tieSetup() {
+      // The next VOR's way is the pilot log's.
+      this.setup.nextVor.way = () => this.wayAhead();
       // Why a tap on Send didn't set up anew, once its set-up waited.
       this.setup.onNotAnew = (why) => this.sayNotAnew(why);
       // Load, or a load again, running: a set-up waits for it.
@@ -680,10 +682,7 @@
           // them, by which the tracker knows the GPS's waypoints. None
           // that is no route for this flight, see countRoute: the block
           // times alone, as without a route.
-          const shown = this.details.get();
-          const d =
-            this.routeFlown() ||
-            (shown && this.shows(shown.route) ? shown : null);
+          const d = this.followed();
           const heard = this.planHeard();
           this.procedures.set(heard.procedures);
           const t = this.tracker.tick(
@@ -696,6 +695,7 @@
           );
           this.setup.lookPower(this.tracker.blocks);
           this.setup.next.look();
+          this.setup.nextVor.look();
           this.sayHeadingBug();
           // Taken off after a long stand on blocks with the engines
           // running: the next flight, whose route is decided anew.
@@ -1819,6 +1819,53 @@
     }
 
     /**
+     * The route the pilot log goes by: the one flown, see routeFlown, else the
+     * one shown, where it is this flight's, see shows. null without.
+     * @returns {RouteDetails | null}
+     */
+    followed() {
+      const shown = this.details.get();
+      return (
+        this.routeFlown() || (shown && this.shows(shown.route) ? shown : null)
+      );
+    }
+
+    /**
+     * The way ahead by the pilot log, for NextVor: the route's points, with
+     * SimBrief's SID and STAR, see PlannedWay, or the avionics' flight plan, a
+     * point of whose own is a VOR where it is named as one. null while the
+     * tracker follows none, or with an approach loaded.
+     * @returns {ReturnType<NextVor["way"]>}
+     */
+    wayAhead() {
+      const d = this.followed();
+      const { tracker, planLog } = this;
+      if (
+        !d ||
+        tracker.routeId !== d.route.id ||
+        tracker.legIndex === null ||
+        this.planHeard().approach
+      ) {
+        return null;
+      }
+      const { shown, read } = planLog;
+      const log = shown && read.plan ? { shown, plan: read.plan } : null;
+      const { points } = log ? log.shown.d.route : d.route;
+      return {
+        to: log ? log.shown.legIndex : tracker.legIndex,
+        points: points.map((at, i) => {
+          const told = log && log.plan.points[i];
+          const index = log ? (told ? told.index : null) : i;
+          const name = told ? told.name : "";
+          const of = index === null ? undefined : d.route.points[index];
+          return of
+            ? { at, of, radio: isRadioAid(of) }
+            : { at, ident: /^[A-Z]{2,3}$/.test(name) ? name : "" };
+        }),
+      };
+    }
+
+    /**
      * Where the aircraft landed last, for the page: at its route's
      * destination as it landed, see nearestEnd, else at the airport
      * nameLanding found, or on whose runway, see nameRunway, null for none,
@@ -1849,9 +1896,7 @@
      */
     logRepeats() {
       const flown = this.measured.flown.get();
-      const shown = this.details.get();
-      const d =
-        this.routeFlown() || (shown && this.shows(shown.route) ? shown : null);
+      const d = this.followed();
       const { planned, loaded = [] } = this.log.get() || { planned: null };
       return (
         !!flown &&

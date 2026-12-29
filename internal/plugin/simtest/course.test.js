@@ -131,13 +131,16 @@ async function takesOff(pilot) {
 const sets = (world) =>
   world.cockpit.keys.filter(([key]) => key === KEY).map(([, v]) => v);
 
-/** What the app logged of the GPS's legs. */
-const logged = (world) =>
+/** What the app logged of the GPS's legs, or by of its lines of the set-up. */
+const logged = (world, by = /^GPS leg from|^NAV1 course (?:not set|left)/) =>
   world.logs
     .get("EFB")
     .texts.map((e) => e.text)
-    .filter((l) => /GPS leg from|NAV1 course (?:not set|left)/.test(l))
-    .map((l) => l.replace(/^cockpit set-up: /, ""));
+    .filter((l) => l.startsWith("cockpit set-up: "))
+    .map((l) => l.replace("cockpit set-up: ", ""))
+    .filter((l) => by.test(l));
+/** What it logged of each leg's course, once there. */
+const LEGS = /^NAV1 course \d+°, leg to/;
 
 const flight = (name, fly, options = {}) =>
   test(name, () =>
@@ -204,6 +207,43 @@ flight(
     assert.deepEqual(logged(world), [
       "GPS leg from RW09 to WP1: desired track 56.9°, by its points 56.9° magnetic, 59.9° true, flown 57.6° magnetic: NAV1 course follows it as told",
     ]);
+    assert.deepEqual(logged(world, LEGS), [
+      "NAV1 course 057°, leg to WP1",
+      "NAV1 course 117°, leg to WP2",
+      `NAV1 course ${String(shown(from, WP4)).padStart(3, "0")}°, leg to WP4`,
+      "NAV1 course 357°, leg to WP3",
+    ]);
+  },
+);
+
+flight(
+  "the log names each leg whose course is right, also one straight on, of a long route a limited number",
+  async (world, pilot) => {
+    const nav = navigator(world);
+    await toRunway(world, nav);
+    await linesUp(pilot);
+    await takesOff(pilot);
+    await nav.fly(RW, WP1);
+    const S1 = Object.assign(along(WP1, 60, 5), { ident: "S1" });
+    await nav.fly(WP1, S1);
+    await nav.fly(S1, WP4, { seconds: 30 });
+    assert.deepEqual(logged(world, LEGS), [
+      "NAV1 course 057°, leg to WP1",
+      "NAV1 course 057°, leg to S1: there already",
+      `NAV1 course ${shown(S1, WP4)}°, leg to WP4`,
+    ]);
+    // On and on straight ahead, from where it is.
+    const by = courseTo(S1, WP4);
+    for (let n = 1; n <= 50; n++) {
+      const here = world.sim.position();
+      await nav.fly(
+        Object.assign({}, here, { ident: "P" + n }),
+        Object.assign(along(here, by, 5), { ident: "Q" + n }),
+        { seconds: 20 },
+      );
+    }
+    const there = logged(world, LEGS).filter((l) => /already/.test(l));
+    assert.equal(there.length, 40);
   },
 );
 
@@ -338,6 +378,9 @@ flight(
         "NAV1 course left alone, the CDI isn't on GPS",
         "NAV1 course follows it as told",
         "NAV1 course left alone, NAV1 receives a localizer",
+        // Of a leg after it only that.
+        "NAV1 course left alone, NAV1 receives a localizer, leg to WP4",
+        "NAV1 course left alone, the CDI isn't on GPS, leg to WP4",
       ],
     );
   },
@@ -441,6 +484,7 @@ flight(
       [
         "GPS leg from RW09 to WP1: desired track 56.9°, by its points not known: NAV1 course follows it as told and flown",
         "GPS leg from WP1 to WP2: desired track 300.0°, by its points not known: NAV1 course left alone, not plausible",
+        "NAV1 course left alone, not plausible, leg to WP3",
       ],
     );
   },
@@ -794,6 +838,7 @@ flight(
       [
         "NAV1 course follows it as told",
         "NAV1 course left alone, the CDI isn't on GPS",
+        "NAV1 course left alone, the CDI isn't on GPS, leg to WP2",
       ],
     );
   },
