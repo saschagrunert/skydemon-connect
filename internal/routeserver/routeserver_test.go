@@ -198,10 +198,10 @@ func TestRouteLoads(t *testing.T) {
 		t.Errorf("performance %+v", r.Performance)
 	}
 
-	// For the EFB app's check against the sim's aircraft.
+	// For the EFB app's checks of the sim's aircraft and the fuel left.
 	if p := r.Profile; p == nil || *p != (route.Profile{
 		EmptyKg: 824.6, MaxKg: 1150, EnvelopeMaxKg: 1150, FuelCapacity: 154, FuelUnusable: 6,
-		FuelKgPerL: 0.84,
+		FuelKgPerL: 0.84, ReserveMin: 45,
 	}) {
 		t.Errorf("profile %+v", r.Profile)
 	}

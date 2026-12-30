@@ -686,11 +686,12 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   In red, take some fuel or payload out. [Why](rules.md#fuel-and-payload)
 
-- `Less than 30 min of usable fuel left there`, `No usable fuel left there`
+- `Less than 45 min of usable fuel left there`, `No usable fuel left there`
 
   With the wind now you reach the destination with too little: land on the
-  way for fuel, or burn less. On the page **Plan**, it is of the alternate
-  as planned: take more fuel.
+  way for fuel, or burn less. The minutes are your aircraft's holding time
+  and final reserve in SkyDemon, at least 30. On the page **Plan**, it is
+  of the alternate as planned: take more fuel.
   [Why](rules.md#the-pilot-log)
 
 - `MSFS: unlimited fuel is on`, below the fuel on board

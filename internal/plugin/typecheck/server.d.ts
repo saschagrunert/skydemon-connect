@@ -163,8 +163,8 @@ interface ServerPerformance {
   others?: ServerCruiseProfile[];
 }
 
-// route.Profile: the aircraft's masses and fuel, to check the sim's
-// aircraft against.
+// route.Profile: the aircraft's masses, fuel and reserves, to check the
+// sim's aircraft and the fuel left against.
 interface ServerProfile {
   emptyKg: number;
   maxKg: number;
@@ -172,6 +172,7 @@ interface ServerProfile {
   fuelCapacity: number;
   fuelUnusable: number;
   fuelKgPerL: number;
+  reserveMin: number;
 }
 
 // aircraft.Sim: the sim's aircraft as the EFB app sends it to /aircraft.

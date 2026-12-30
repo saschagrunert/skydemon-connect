@@ -18,10 +18,22 @@
   }
 
   /**
+   * For how many minutes the fuel left at the destination of route is to
+   * last: those of its aircraft's holding time and final reserve in
+   * SkyDemon, whole, as the page says them, but never less than RESERVE_MIN,
+   * also without any, as from an older SkyDemonConnect.
+   * @param {ServerRoute} route
+   */
+  function reserveMinutes(route) {
+    const own = (route.profile && Number(route.profile.reserveMin)) || 0;
+    return Math.max(RESERVE_MIN, Math.round(own));
+  }
+
+  /**
    * Whether the fuel left at the destination of route, left, in the unit
    * the route shows fuel in, is too little: "sdc-low", red, at or below
-   * the unusable fuel, "sdc-warn", amber, below RESERVE_MIN on top of it
-   * at the cruise burn SkyDemon plans with, each with more minutes on
+   * the unusable fuel, "sdc-warn", amber, below reserveMinutes on top of
+   * it at the cruise burn SkyDemon plans with, each with more minutes on
    * top, else "". In the sim's new fuel system left is usable already, as
    * its total is, see the route plugin's usableFuel. Not by the flow now,
    * which would tell less as the pilot throttles back; nothing without a
@@ -47,7 +59,7 @@
     if (left <= least(0)) {
       return "sdc-low";
     }
-    return left < least(RESERVE_MIN) ? "sdc-warn" : "";
+    return left < least(reserveMinutes(route)) ? "sdc-warn" : "";
   }
 
   /**

@@ -236,15 +236,17 @@ set-up at the route's start waits, e.g. for the avionics' power.
   the takeoff the track (**TRK**); below it
   [the trip from the side](#the-trip-from-the-side), then the destination,
   how far and how long it is, its ETA and the fuel left there, in amber with
-  `Less than 30 min of usable fuel left there`, by the burn SkyDemon
-  plans, in red with `No usable fuel left there`; and below that the
-  route's alternate, how far on it is from there and the fuel left if you
-  climb again and fly on to it, in amber and red alike. Divert to it on the
-  last leg, and a few miles on it is the next point, straight from where
-  you are, with its ETA and the fuel left there, until you turn back to the
-  destination or to a point of its approach; the destination has the small
-  line then, with what would be left if you did. After the landing,
-  [the flight summed up](#the-flight-summed-up) instead and the next route.
+  `Less than 45 min of usable fuel left there`, by the burn SkyDemon
+  plans and the holding time and final reserve your aircraft has there, at
+  least 30 minutes, in red with `No usable fuel left there`; and below
+  that the route's alternate, how far on it is from there and the fuel
+  left if you climb again and fly on to it, in amber and red alike. Divert
+  to it on the last leg, and a few miles on it is the next point, straight
+  from where you are, with its ETA and the fuel left there, until you turn
+  back to the destination or to a point of its approach; the destination
+  has the small line then, with what would be left if you did. After the
+  landing, [the flight summed up](#the-flight-summed-up) instead and the
+  next route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
   aircraft, the fuel on board and its flow, once an engine runs, and
   whether MSFS's unlimited fuel is on. The arrows below the wind show how

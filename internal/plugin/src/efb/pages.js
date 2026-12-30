@@ -568,7 +568,7 @@
         ? '<div class="sdc-side">' + drawingHtml(trip) + "</div>"
         : figuresHtml(figures)) +
       proceduresHtml(r, had) +
-      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
+      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low, r) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
         : "")
@@ -981,18 +981,23 @@
     );
   }
 
-  // What the page says of too little fuel at the destination, by its
-  // colour, see Live.low.
-  const LOW_FUEL_TEXT = {
-    "sdc-low": "No usable fuel left there",
-    "sdc-warn": "Less than " + RESERVE_MIN + " min of usable fuel left there",
-  };
-
-  /** low in words, as HTML, "" for none. */
-  function lowFuelHtml(low) {
-    return low
-      ? '<div class="' + low + '">' + LOW_FUEL_TEXT[low] + "</div>"
-      : "";
+  /**
+   * What the page says of too little fuel at the destination of route or its
+   * alternate, low, see Live.low, as HTML, "" for none.
+   * @param {LowFuel} low
+   * @param {ServerRoute} route
+   */
+  function lowFuelHtml(low, route) {
+    if (!low) {
+      return "";
+    }
+    const text =
+      low === "sdc-low"
+        ? "No usable fuel left there"
+        : "Less than " +
+          reserveMinutes(route) +
+          " min of usable fuel left there";
+    return '<div class="' + low + '">' + text + "</div>";
   }
 
   /** A distance ahead, in whole NM, below 10 to a tenth. */
@@ -1101,7 +1106,7 @@
             : ""),
       );
     }
-    let below = listHtml(last) + lowFuelHtml(low);
+    let below = listHtml(last) + lowFuelHtml(low, d.route);
     if (alternate && live.alternate) {
       const there = amount(live.alternate.fuel);
       // On a last leg below 30 kt, the alternate alone.
@@ -1114,7 +1119,7 @@
                 : [],
             ),
           ) +
-          lowFuelHtml(live.alternate.low) +
+          lowFuelHtml(live.alternate.low, d.route) +
           '<div class="sdc-alternate">' +
           below +
           "</div>";

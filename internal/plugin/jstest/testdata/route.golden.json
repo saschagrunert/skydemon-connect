@@ -78,7 +78,8 @@
     "envelopeMaxKg": 1150,
     "fuelCapacity": 154,
     "fuelUnusable": 6,
-    "fuelKgPerL": 0.84
+    "fuelKgPerL": 0.84,
+    "reserveMin": 45
   },
   "aircraftKey": "9b1f04c2d7e6a835",
   "cockpitSetup": true,

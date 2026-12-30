@@ -1700,17 +1700,21 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       ", little fuel left at the destination is told in the air, not in the climb nor on the ground, by the planned cruise burn alone",
     async () => {
       // 34 L in half an hour of the cruise planned, 10 L of the tanks'
-      // unusable: amber below 44 L left, red below 10 L.
+      // unusable: amber below 44 L left, red below 10 L. By a reserve of 45
+      // minutes in SkyDemon, amber below 61 L.
       const performance = {
         trueAirspeed: true,
         entries: [{ levelFt: 0, kt: 110, burn: 68 }],
       };
       const profile = { fuelUnusable: 10 };
+      const more = { fuelUnusable: 10, reserveMin: 45 };
       const AMBER = "Less than 30 min of usable fuel left there";
+      const AMBER_45 = "Less than 45 min of usable fuel left there";
       const RED = "No usable fuel left there";
       for (const [planned, litres, told] of [
         [{ performance, profile }, 60, ""],
         [{ performance, profile }, 40, AMBER],
+        [{ performance, profile: more }, 60, AMBER_45],
         [{ performance, profile }, 12, RED],
         [{ profile }, 12, ""],
       ]) {
@@ -1725,7 +1729,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           // What the card says, "" for nothing of the fuel.
           const says = () => {
             const said = page.said("nextCard");
-            const words = [AMBER, RED].filter((w) => said.includes(w));
+            const words = [AMBER, AMBER_45, RED].filter((w) =>
+              said.includes(w),
+            );
             return words.join();
           };
           const quiet = async (seconds) => {
@@ -1743,7 +1749,10 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.flyTo(along(EDAA, 90, 11.5), 120, 1500);
           assert.match(page.said("nextCard"), /^Next \| EDBB/);
           assert.equal(says(), told);
-          assert.equal(page.amber("nextCard"), told === AMBER);
+          assert.equal(
+            page.amber("nextCard"),
+            told === AMBER || told === AMBER_45,
+          );
           await pilot.arrive(EDBB);
           assert.equal(says(), "");
         });
