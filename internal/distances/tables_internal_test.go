@@ -435,6 +435,10 @@ func TestFind(t *testing.T) {
 		{"DA20", "Katana", 730, avgas, "DA20-A1", ""},
 		{"DV20", "DA20-C1", 750, avgas, "", ""},
 		{"BE36", "Beech A36TC", 1656, avgas, "A36TC", ""},
+		// With tip tanks it may weigh more.
+		{"BE36", "Beech A36TC", 1828, avgas, "A36TC", ""},
+		{"BE36", "Bonanza", 1828, avgas, "", "A36TC"},
+		{"BE36", "Beech A36TC", 1831, avgas, "", ""},
 		{"BE36", "Bonanza G36", 1656, avgas, "", "A36TC"},
 		{"BE36", "Bonanza B36TC", 1656, avgas, "", "A36TC"},
 		{"C182", "Cessna 182T", 1406, avgas, "Cessna 182T", ""},

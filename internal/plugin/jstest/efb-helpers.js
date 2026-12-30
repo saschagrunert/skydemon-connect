@@ -119,6 +119,7 @@ function app(values, globals, token) {
       "tripOf",
       "ftAt",
       "wideAs",
+      "ownHtml",
       "runwayOf",
       "runwayKeyHtml",
       "envelopeOf",

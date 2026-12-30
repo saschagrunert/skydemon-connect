@@ -2,7 +2,7 @@
   "name": "A36TC",
   "handbook": "A36TC POH 36-590003-3, 1998",
   "revision": "revision A13",
-  "match": {"type": ["BE36"], "fuel": "petrol", "maxKg": [1600, 1660], "word": ["A36TC"]},
+  "match": {"type": ["BE36"], "fuel": "petrol", "maxKg": [1600, 1830], "word": ["A36TC"]},
   "takeoff": {
     "setting": "flaps up",
     "temps": [0, 10, 20, 30, 40],

@@ -320,7 +320,10 @@ much runway the flight needs to or from 50 ft, and how much is **left** or
 leads there. A ring before it marks what isn't sure, as long as the wind or
 the temperature isn't known, rain is forecast but the figures are for a dry
 runway, or an airfield isn't checked. All runways are drawn to one scale, as
-you fly them, from the left to the right.
+you fly them, from the left to the right. One of more than 2,000 m that is
+also much longer than you need has a **break** before its far end. Arrows are
+before a displaced threshold: you may take off from there, but not land
+there.
 
 <p>
 <img src="images/web/runways-1440.png" width="720"

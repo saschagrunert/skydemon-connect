@@ -263,9 +263,15 @@ function sourcesOf(fields) {
 
 // ---- An airfield
 
+/** The least there is room for, m, where a longer runway is cut. */
+const ROOM_M = 1600;
+/** How much longer than the room one is that is cut: less isn't worth it. */
+const CUT_FROM = 1.25;
+
 /**
  * How much ground all pictures have room for, m: all of the longest runway,
- * but at most twice what is needed, or a long one has the others as stubs.
+ * but for those much longer than twice what is needed. They are cut, or they
+ * have the others as stubs.
  *
  * @param {PlanField[]} fields
  */
@@ -277,10 +283,11 @@ function wholeOf(fields) {
     end.needM > 0 ? startOf(role, end) + end.advisedM : 0,
   );
   const most = Math.max(...needs, 0);
-  const longest = Math.max(...taken.map(({ end }) => end.lengthM), 0);
-  return most > 0
-    ? Math.max(most * 1.02, Math.min(longest, most * 2))
-    : longest;
+  const room = Math.max(most * 2, ROOM_M);
+  const drawn = taken.map(({ end }) =>
+    end.lengthM > room * CUT_FROM ? room : end.lengthM,
+  );
+  return Math.max(most * 1.02, ...drawn);
 }
 
 /**
@@ -486,6 +493,8 @@ function picture(role, end, whole) {
   const { name, surface, lengthM, needM, availableM, verdict } = end;
   const from = startOf(role, end);
   const seen = Math.min(lengthM, whole);
+  // A pilot's own length may be without what is before the threshold.
+  const threshold = role === "from" && end.own ? 0 : end.thresholdM;
   return h(
     "div",
     {
@@ -513,13 +522,14 @@ function picture(role, end, whole) {
         from > 0 && h("u", { style: { width: percent(from, seen) } }),
       ),
       needM > 0 && blocks(role, end, whole),
+      threshold > 0 && arrows(percent(threshold, whole)),
       h(
         "div",
         {
           class: "paint",
           style: {
-            left: percent(from, whole),
-            width: percent(seen - from, whole),
+            left: percent(threshold, whole),
+            width: percent(Math.max(0, seen - threshold), whole),
           },
         },
         h("s"),
@@ -539,6 +549,29 @@ function picture(role, end, whole) {
     ),
   );
 }
+
+/**
+ * The arrows before a displaced threshold, as they are painted there, as many
+ * as there is room for.
+ *
+ * @param {string} width
+ */
+const arrows = (width) =>
+  h(
+    "div",
+    { class: "arrows", style: { width } },
+    s(
+      "svg",
+      { "aria-hidden": "true" },
+      s(
+        "pattern",
+        // The same for each runway.
+        { id: "arrows", width: 24, height: 34, patternUnits: "userSpaceOnUse" },
+        s("path", { d: "M5 17H19M14 12l5 5-5 5" }),
+      ),
+      s("rect", { width: "100%", height: "100%", fill: "url(#arrows)" }),
+    ),
+  );
 
 /**
  * Where what is needed begins and ends, m from the runway's near end, and

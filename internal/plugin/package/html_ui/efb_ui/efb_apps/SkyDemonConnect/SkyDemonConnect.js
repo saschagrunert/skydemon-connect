@@ -29239,7 +29239,9 @@
           '<div class="sdc-here' +
           (own[of] ? "" : " sdc-dim") +
           '">' +
-          metresText(ownFrom(own, known, of)) +
+          (own[of] || known.book[of]
+            ? metresText(ownFrom(own, known, of))
+            : "none") +
           "</div>" +
           fieldButton("own " + op + " 10", "+" + NBSP + "10") +
           fieldButton("own " + op + " 100", "+" + NBSP + "100"),

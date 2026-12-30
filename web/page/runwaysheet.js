@@ -228,6 +228,11 @@ function list(app, field) {
         all.length > 0 && countedWords(field),
         taken?.needM && sums.source && sentence(sums.source),
         taken?.needM && sums.assumed.map(sentence).join(" "),
+        field.role === "from" &&
+          taken &&
+          taken.thresholdM > 0 &&
+          !taken.own &&
+          `The ${m(taken.thresholdM)} before the displaced threshold count for a takeoff. That is right with arrows on them, not with chevrons or crosses.`,
         all.some(({ own }) => !own) &&
           "Length, displaced thresholds, surface and slope are by OurAirports, which lacks some: check them in the AIP.",
       ]
