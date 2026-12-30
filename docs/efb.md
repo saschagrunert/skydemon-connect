@@ -969,7 +969,9 @@ the set-up or a tap on it didn't load them, and where they differ
 [before takeoff](#before-takeoff); else it is on **Plan** below **Tanks and
 seats**, tapped. Until the set-up loads them, the card says `Will be loaded
 with the cockpit set-up`, or why it won't, e.g. as the engines run, then
-`Loaded with the cockpit set-up`, until the takeoff. Changed in SkyDemon
+`Loaded with the cockpit set-up`, until the takeoff. At a stop with
+[**Refuel at stops**](cockpit-setup.md#the-switch) off it loads the payload
+alone, and the card says that the fuel aboard stays. Changed in SkyDemon
 since, and not loaded again, the card says so and the button is on both
 pages.
 
@@ -1018,7 +1020,7 @@ decides. What you change in MSFS alone isn't in it. Without an envelope
 there is no card; where only an arm or the like is missing, **Tanks and
 seats** says which.
 
-The exact rule: [Fuel and payload](rules.md#fuel-and-payload), 14.
+The exact rule: [Fuel and payload](rules.md#fuel-and-payload), 15.
 
 ## Before takeoff
 
@@ -1030,6 +1032,12 @@ for **Load fuel and payload**. Load them, or change them in SkyDemon, and
 the line goes. It checks again as you taxi out or lift off to a hover, and
 warns once more only of what it didn't warn of yet, e.g. as you saved the
 route with other fuel after the engine start.
+
+Where the cockpit set-up kept the fuel aboard at a stop, with
+[**Refuel at stops**](cockpit-setup.md#the-switch) off, other fuel than
+planned is what you want: it then warns only where that is too little for
+the leg, e.g. `Fuel 30.3 L, planned 113.6 L: only 15.3 L left at EDFE`, or
+makes the aircraft too heavy.
 
 Where they agree but the [balance](#the-balance-as-planned) is outside, it
 says that instead, e.g. `Balance 9 mm too far aft after 2:25 h`: tap it for

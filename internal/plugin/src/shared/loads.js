@@ -1037,6 +1037,15 @@
   const ASSUMED_TEXT =
     "assumed litres: the aircraft is neither in the route nor in SkyDemon's Aircraft folder";
 
+  // Why the fuel stays as it is at a stop, see CockpitSetup.keepsFuel.
+  const KEPT_WHY = "Refuel at stops is off";
+
+  /**
+   * A loadPlan as the set-up, or a load again, loads it, see loadsPlan:
+   * kept, its fuel where that aboard is kept, fuel null then.
+   * @typedef {ReturnType<typeof loadPlan> & { kept?: ReturnType<typeof loadPlan>["fuel"] }} LoadsPlan
+   */
+
   /** The stations of a plan's others, as text: Copilot 77 kg, … */
   function othersText(others) {
     return others.map((s) => s.name + " " + thousands(s.kg) + " kg").join(", ");
@@ -1087,7 +1096,18 @@
     let ok = true;
     let fuelTaken = false;
 
-    if (plan.fuel) {
+    if (plan.kept) {
+      const held = plan.kept.tanks.reduce(
+        (sum, t) => sum + SimVar.GetSimVarValue(t.simvar, "gallons"),
+        0,
+      );
+      out.push(
+        "fuel " +
+          fuelText(held, plan.kept.shown, plan.kept.lbsPerGallon, true) +
+          ", kept: " +
+          KEPT_WHY,
+      );
+    } else if (plan.fuel) {
       let held = 0;
       let set = 0;
       for (const t of plan.fuel.tanks) {

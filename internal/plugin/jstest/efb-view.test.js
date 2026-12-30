@@ -4590,6 +4590,17 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   sender.setupLines.set(["Fuel and payload, SkyDemon's: payload on 1 station"]);
   assert.equal(text("loadedLine"), "Loaded with the cockpit set-up");
   assert.ok(!shown("needCard"));
+  // Not the fuel, where Refuel at stops keeps that aboard.
+  sender.setupLines.set([
+    "Fuel and payload, SkyDemon's: fuel 40 L, kept: Refuel at stops is off; payload on 1 station",
+  ]);
+  sender.page.set(pageState());
+  assert.equal(
+    text("loadedLine"),
+    "Payload loaded with the cockpit set-up, the fuel aboard stays",
+  );
+  sender.setupLines.set(["Fuel and payload, SkyDemon's: payload on 1 station"]);
+  sender.page.set(pageState());
 
   // Where the aircraft differ, said on the line to tap.
   const d = routeDetails(scope, ROUTE);
@@ -4608,6 +4619,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   sender.toggleLoads = () => toggled.push("loads");
   sender.toggleNext = () => toggled.push("next");
   sender.toggleBug = () => toggled.push("bug");
+  sender.toggleRefuel = () => toggled.push("refuel");
   const text = (name) =>
     r[name].instance.innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
   assert.match(
@@ -4617,6 +4629,10 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   assert.equal(
     text("loadsSwitch"),
     "|With fuel and payload|Off: you load them yourself|On|",
+  );
+  assert.equal(
+    text("refuelSwitch"),
+    "|Refuel at stops|Off: after a landing the fuel aboard stays, only the payload loads|On|",
   );
   assert.equal(
     text("nextSwitch"),
@@ -4643,7 +4659,8 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   sender.bugSwitch.on.set(false);
   assert.match(text("bugSwitch"), /\|Off\|$/);
   r.bugSwitch.instance.listeners.click();
-  assert.deepEqual(toggled, ["setup", "loads", "next", "bug"]);
+  r.refuelSwitch.instance.listeners.click();
+  assert.deepEqual(toggled, ["setup", "loads", "next", "bug", "refuel"]);
   // Below a tap, but which are off is seen without it.
   assert.equal(r.toolsMore.instance.style.display, "none");
   const LINE = "|Set-up switches, create aircraft|";
@@ -4660,6 +4677,12 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   sender.nextSwitch.on.set(true);
   sender.bugSwitch.on.set(true);
   assert.equal(text("toolsLine"), LINE + "Off: fuel and payload|");
+  sender.refuelSwitch.on.set(false);
+  assert.equal(
+    text("toolsLine"),
+    LINE + "Off: fuel and payload, refuel at stops|",
+  );
+  sender.refuelSwitch.on.set(true);
   // Closed with the flight, too.
   r.toolsFold.instance.listeners.click();
   assert.equal(text("toolsLine"), LINE);
@@ -5256,7 +5279,7 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
     s.takeSetup(
       { setup: true, setupDone: done, setupRun },
       "G1000",
-      s.setupSwitch.version,
+      s.switched(),
     );
   take(1, "Cockpit set: ALT 4500, LOAD\nAutopilot altitude 4,500 ft");
   assert.equal(
@@ -5277,7 +5300,7 @@ test("Sender: the route plugin's set-up on the status line at the time it was fi
   );
   assert.equal(s.setupWarn, true);
   // Started over, without what it did between: another, its own time.
-  s.takeSetup({ setup: true }, "G1000", s.setupSwitch.version);
+  s.takeSetup({ setup: true }, "G1000", s.switched());
   assert.equal(s.setupStatus.get(), "");
   take(2, "Cockpit set-up not taken: ALT");
   assert.equal(

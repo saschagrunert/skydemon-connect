@@ -232,8 +232,10 @@ func TestSetupLoadsSwitched(t *testing.T) {
 		}
 	}
 
-	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true,"cockpitBug":true`,
-		`"cockpitSetup":true,"cockpitLoads":false,"cockpitNext":true,"cockpitBug":true`
+	const rest = `,"cockpitNext":true,"cockpitBug":true,"cockpitRefuel":true`
+
+	const loaded, left = `"cockpitSetup":true,"cockpitLoads":true` + rest,
+		`"cockpitSetup":true,"cockpitLoads":false` + rest
 
 	tells(s, http.StatusNotFound, loaded)
 
@@ -270,7 +272,8 @@ func TestSetupNextSwitched(t *testing.T) {
 	setup, next := &setupSwitch{on: true}, &setupSwitch{on: true}
 	s, out := aircraftServerOf(t, &routeserver.Config{Setup: setup, SetupNext: next})
 
-	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":false,"cockpitBug":true`
+	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":false,"cockpitBug":true,` +
+		`"cockpitRefuel":true`
 
 	got := postSwitch(t, s, routeserver.SetupNextParam+"=0", file())
 	if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+off+"}" ||
@@ -295,30 +298,52 @@ func TestSetupNextSwitched(t *testing.T) {
 	}
 }
 
-// The heading bug and course have one alike, turned with
-// SetupBugParam.
-func TestSetupBugSwitched(t *testing.T) {
+// The heading bug and course, and the fuel at a stop, have one alike each,
+// turned with SetupBugParam and SetupRefuelParam.
+func TestSetupOthersSwitched(t *testing.T) {
 	t.Parallel()
 
-	setup, bug := &setupSwitch{on: true}, &setupSwitch{on: true}
-	s, out := aircraftServerOf(t, &routeserver.Config{Setup: setup, SetupBug: bug})
+	for param, test := range map[string]struct {
+		config func(*routeserver.Config, routeserver.Setup)
+		off    string
+		what   string
+	}{
+		routeserver.SetupBugParam: {
+			config: func(c *routeserver.Config, s routeserver.Setup) { c.SetupBug = s },
+			off:    `"cockpitBug":false,"cockpitRefuel":true`,
+			what:   "the heading bug and course",
+		},
+		routeserver.SetupRefuelParam: {
+			config: func(c *routeserver.Config, s routeserver.Setup) { c.SetupRefuel = s },
+			off:    `"cockpitBug":true,"cockpitRefuel":false`,
+			what:   "refuel at stops",
+		},
+	} {
+		t.Run(param, func(t *testing.T) {
+			t.Parallel()
 
-	const off = `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true,"cockpitBug":false`
+			setup, other := &setupSwitch{on: true}, &setupSwitch{on: true}
+			config := &routeserver.Config{Setup: setup}
+			test.config(config, other)
+			s, out := aircraftServerOf(t, config)
 
-	got := postSwitch(t, s, routeserver.SetupBugParam+"=0", file())
-	if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+off+"}" ||
-		bug.saves != 1 || setup.saves != 0 {
-		t.Errorf("turned off: %d %s", got.code, got.body)
-	}
+			off := `"cockpitSetup":true,"cockpitLoads":true,"cockpitNext":true,` + test.off
 
-	rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
-	if !strings.Contains(rec.Body.String(), off) {
-		t.Errorf("%s, want %s", rec.Body, off)
-	}
+			got := postSwitch(t, s, param+"=0", file())
+			if got.code != http.StatusOK || strings.TrimSpace(got.body) != "{"+off+"}" ||
+				other.saves != 1 || setup.saves != 0 {
+				t.Errorf("turned off: %d %s", got.code, got.body)
+			}
 
-	if !strings.Contains(out.String(),
-		"the EFB turned the heading bug and course off") {
-		t.Errorf("logged:\n%s", out)
+			rec := get(t, s, routeserver.Addr, "/route?plugin="+plugin, coui)
+			if !strings.Contains(rec.Body.String(), off) {
+				t.Errorf("%s, want %s", rec.Body, off)
+			}
+
+			if !strings.Contains(out.String(), "the EFB turned "+test.what+" off") {
+				t.Errorf("logged:\n%s", out)
+			}
+		})
 	}
 }
 

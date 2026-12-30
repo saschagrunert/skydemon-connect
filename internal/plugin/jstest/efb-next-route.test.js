@@ -334,6 +334,12 @@ test("Sender: what to do for the next route, and what then happens, by what send
       STOP + "the cockpit and payload are then set",
     ],
     ["loads off", noLoads, {}, COCKPIT_SET],
+    [
+      "no refuel at stops",
+      off({ cockpitRefuel: false }),
+      {},
+      STOP + "the cockpit and payload are then set",
+    ],
     ["set-up off, sent", noSetup, {}, ""],
     [
       "not sent",

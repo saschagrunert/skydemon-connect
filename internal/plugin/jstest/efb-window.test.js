@@ -401,6 +401,10 @@ const TAPS = {
     clicks: [["nextSwitch"]],
     changes: [(s) => s.nextSwitch.on.set(false)],
   },
+  toggleRefuel: {
+    clicks: [["refuelSwitch"]],
+    changes: [(s) => s.refuelSwitch.on.set(false)],
+  },
   toggleSetup: {
     clicks: [["setupSwitch"]],
     changes: [(s) => s.setupSwitch.on.set(false)],

@@ -35,6 +35,7 @@
     "bugSwitch",
     "loadsSwitch",
     "nextSwitch",
+    "refuelSwitch",
     "setupSwitch",
   ]);
 
@@ -148,6 +149,10 @@
     [
       "toggleNext",
       { tap: (s) => s.toggleNext(), seen: (s) => s.nextSwitch.on.get() },
+    ],
+    [
+      "toggleRefuel",
+      { tap: (s) => s.toggleRefuel(), seen: (s) => s.refuelSwitch.on.get() },
     ],
     [
       "toggleSetup",

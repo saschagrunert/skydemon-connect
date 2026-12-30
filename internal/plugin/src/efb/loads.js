@@ -213,10 +213,14 @@
    * they hold, of which up to the taxi fuel planned may be burnt by now,
    * and the payload on plan's stations against SkyDemon's, each told
    * apart as the aircraft check does, see differ. Fuel in assumed litres,
-   * see assumedLitres, isn't compared: it may be kg.
+   * see assumedLitres, isn't compared: it may be kg. keptText tells of
+   * fuel that differs what there is to say, in gallons held and planned, ""
+   * for nothing, where the pilot keeps that aboard, see keptFuelText, null
+   * where not.
    * @param {ServerRoute} route
+   * @param {(held: number, planned: number) => string | null} [keptText]
    */
-  function taxiCheck(route, plan) {
+  function taxiCheck(route, plan, keptText = () => null) {
     const out = [];
     const fuel = plan.fuel;
     if (fuel && !fuel.assumed) {
@@ -236,7 +240,12 @@
         differ(low, held) &&
         differ(planned, held)
       ) {
-        out.push("Fuel " + text(held) + ", planned " + text(planned));
+        const kept = keptText(held, planned);
+        if (kept === null || kept !== "") {
+          out.push(
+            "Fuel " + text(held) + ", planned " + text(planned) + (kept || ""),
+          );
+        }
       }
     }
     if (plan.stations.length > 0) {
@@ -262,6 +271,57 @@
       }
     }
     return out;
+  }
+
+  /**
+   * What there is to say of the fuel kept at a stop, held, in place of what
+   * d's route plans, planned, both in gallons: of less, how much is left in
+   * still air at the alternate, else the destination, where that is too
+   * little, see lowFuel; of more, the mass at takeoff, less the taxi fuel,
+   * where it is over the maximum, SkyDemon's or the sim's, the lower. ""
+   * for enough and not too much, null where that can't be told: the check
+   * then says that it differs, as of any other fuel.
+   * @param {RouteDetails} d
+   * @param {number} held
+   * @param {number} planned
+   * @returns {string | null}
+   */
+  function keptFuelText(d, held, planned) {
+    const { route, plan } = d;
+    const { shown, lbsPerGallon } = plan.fuel;
+    if (held > planned) {
+      const mass = totalMass();
+      const maxKg = Math.min(
+        ...[route.profile && Number(route.profile.maxKg), mass && mass.maxKg]
+          .map(Number)
+          .filter((kg) => kg > 0),
+      );
+      if (!mass || !Number.isFinite(maxKg)) {
+        return null;
+      }
+      const taxi = gallonsOf(taxiFuel(route), route.fuelUnit, lbsPerGallon);
+      const kg = mass.kg - (taxi * lbsPerGallon) / POUNDS_PER_KG;
+      return Math.round(kg) > Math.round(maxKg)
+        ? ": " + kgText(kg) + ", over the " + kgText(maxKg) + " allowed"
+        : "";
+    }
+    const to = alternateOf(d);
+    const legs = d.legs.legs;
+    const end = to ? to.fuel : plannedLeft(d)[legs.length];
+    if (legs.length === 0 || end === null || end === undefined) {
+      return null;
+    }
+    const left = end - fuelIn(planned - held, shown, lbsPerGallon);
+    if (lowFuel(left, route, 0, true) === "") {
+      return "";
+    }
+    const name = to ? to.name : legs[legs.length - 1].to;
+    return left > 0
+      ? ": only " +
+          withFuelUnit(tenthText(left), shown, []) +
+          " left at " +
+          name
+      : ": not enough to " + name;
   }
 
   /**

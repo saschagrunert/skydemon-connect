@@ -29,6 +29,10 @@ const cockpitNextFile = "cockpit-next.txt"
 // course are set at takeoff and after it, see heading-bug.js.
 const cockpitBugFile = "cockpit-bug.txt"
 
+// cockpitRefuelFile, in appDir, holds alike whether the cockpit set-up loads
+// the route's fuel at a stop too, not only at the flight's start.
+const cockpitRefuelFile = "cockpit-refuel.txt"
+
 // cockpitSetup keeps whether the cockpit set-up, or what of it file is
 // for, is on in file, for the route server: read as it is made, else once
 // it could be, as the answers ask with each request, and written as it
@@ -84,6 +88,13 @@ func newCockpitNext(dir string, l *log.Logger) *cockpitSetup {
 // cockpitBugFile, alike.
 func newCockpitBug(dir string, l *log.Logger) *cockpitSetup {
 	return keptIn(dir, cockpitBugFile, "the heading bug and course", l,
+		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
+}
+
+// newCockpitRefuel keeps whether the cockpit set-up loads the fuel at a stop
+// in dir's cockpitRefuelFile, alike.
+func newCockpitRefuel(dir string, l *log.Logger) *cockpitSetup {
+	return keptIn(dir, cockpitRefuelFile, "refuel at stops", l,
 		userfolders.ReadAppFileOnce, userfolders.ReadAppFile)
 }
 

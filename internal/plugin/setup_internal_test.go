@@ -39,7 +39,7 @@ func TestSetupGolden(t *testing.T) {
 		Dir:   t.TempDir(),
 		Log:   log.New(&strings.Builder{}, "", 0),
 		Setup: &offSwitch{}, SetupLoads: &offSwitch{}, SetupNext: &offSwitch{},
-		SetupBug: &offSwitch{},
+		SetupBug: &offSwitch{}, SetupRefuel: &offSwitch{},
 	})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,

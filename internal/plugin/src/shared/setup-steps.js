@@ -1979,18 +1979,24 @@
    * changed them since, see ownWhy. Fuel alone, or payload alone, in the
    * route, as of one SkyDemon has 0 throughout, see planned in route.go,
    * is loaded, and skipped says that the aircraft keeps its own of the
-   * other.
+   * other. With keeps, see CockpitSetup.keepsFuel, the fuel planned is kept
+   * in the plan as kept, in place of fuel, and isn't loaded.
    * @param {SetupFor} w
    * @param {LoadsRecord | null} record
    * @param {string[]} skipped
+   * @param {boolean} [keeps]
+   * @returns {LoadsPlan | null}
    */
-  function loadsPlan(w, record, skipped) {
+  function loadsPlan(w, record, skipped, keeps = false) {
     let why = loadsHeldUp(w.route, record);
-    /** @type {ReturnType<typeof loadPlan> | null} */
+    /** @type {LoadsPlan | null} */
     let plan = null;
     if (!why) {
       try {
         const all = loadPlan(w.route);
+        if (keeps && all.fuel) {
+          return Object.assign({}, all, { fuel: null, kept: all.fuel });
+        }
         // Fuel in assumed litres may be kg: the payload goes alone.
         const assumed = !!all.fuel && all.fuel.assumed;
         if (assumed) {
@@ -2260,15 +2266,15 @@
   /**
    * What the set-up says of plan's fuel and payload, put in and read
    * back, see loadedParts: { line, ok, fuel }, ok where all of it was
-   * taken, fuel where its fuel was.
-   * @param {ReturnType<typeof loadPlan>} plan
+   * taken, fuel where its fuel was, kept where it was left as it is.
+   * @param {LoadsPlan} plan
    */
   function loadedLine(plan) {
     const read = loadedParts(plan);
     const line =
       (read.ok ? LOADED_LINE_START : "Fuel and payload only partly loaded: ") +
       read.parts.join("; ");
-    return { line, ok: read.ok, fuel: read.fuel };
+    return { line, ok: read.ok, fuel: read.fuel, kept: !!plan.kept };
   }
 
   /**
@@ -2311,15 +2317,16 @@
   /**
    * The summary's parts of the steps set, by their group in the order of
    * the steps, COM1's before COM2's, and of the fuel and payload, if
-   * loaded: [name, value], e.g. ["ALT", "5500"], ["HDG/CRS", "075"],
-   * ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
+   * loaded, the payload alone where the fuel was kept: [name, value], e.g.
+   * ["ALT", "5500"], ["HDG/CRS", "075"], ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
    * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
    * @param {ServerRoute} route
+   * @param {boolean} [kept]
    * @returns {[string, string][]}
    */
-  function summaryParts(steps, loaded, route) {
+  function summaryParts(steps, loaded, route, kept = false) {
     /** @type {[string, string][]} */
     const out = [];
     const set = steps.filter((s) => s.result === "set");
@@ -2364,7 +2371,11 @@
       }
     }
     if (loaded) {
-      out.push([skipsFuel(route) ? "PAYLOAD" : "FUEL/PAYLOAD", ""]);
+      const fuel = !kept && !skipsFuel(route);
+      // Of fuel alone, kept, nothing was loaded.
+      if (!kept || (route.loads || []).some((l) => !l.fuel)) {
+        out.push([fuel ? "FUEL/PAYLOAD" : "PAYLOAD", ""]);
+      }
     }
     return out;
   }

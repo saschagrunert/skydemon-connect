@@ -85,6 +85,11 @@
     ],
     ["loadsSwitch", "With fuel and payload", "Off: you load them yourself"],
     [
+      "refuelSwitch",
+      "Refuel at stops",
+      "Off: after a landing the fuel aboard stays, only the payload loads",
+    ],
+    [
       "nextSwitch",
       "Next frequency on standby",
       "On COM1, e.g. the Tower while you talk to Ground",
@@ -481,6 +486,7 @@
         "tools",
         div("setupSwitch", "sdc-switch"),
         div("loadsSwitch", "sdc-switch"),
+        div("refuelSwitch", "sdc-switch"),
         div("nextSwitch", "sdc-switch"),
         div("bugSwitch", "sdc-switch"),
         div(
@@ -649,6 +655,7 @@
       tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
+      tap("refuelSwitch", () => sender.toggleRefuel());
       tap("nextSwitch", () => sender.toggleNext());
       tap("bugSwitch", () => sender.toggleBug());
       r.log.instance.addEventListener("click", (e) => this.tapLog(e));
@@ -778,6 +785,8 @@
           sender.setupSwitch.status,
           sender.loadsSwitch.on,
           sender.loadsSwitch.status,
+          sender.refuelSwitch.on,
+          sender.refuelSwitch.status,
           sender.nextSwitch.on,
           sender.nextSwitch.status,
           sender.bugSwitch.on,
@@ -1767,7 +1776,18 @@
         (s.loadsEarly() === "loaded" ||
           (s.setUpSaid() !== "" && s.setUpHolds(s.route || d.route)))
       ) {
-        loaded = markedHtml("ok", "Loaded with the cockpit set-up");
+        // The fuel beside it is the planned one, not that kept at a stop.
+        const kept = (
+          s.setupState.get() || s.setupLines.get().join("\n")
+        ).includes("kept: " + KEPT_WHY);
+        loaded = markedHtml(
+          "ok",
+          !kept
+            ? "Loaded with the cockpit set-up"
+            : (d.route.loads || []).some((l) => !l.fuel)
+              ? "Payload loaded with the cockpit set-up, the fuel aboard stays"
+              : "The fuel aboard stays: " + KEPT_WHY,
+        );
       }
       this.part("loadedLine", d ? loaded : "");
       // Else below the line of the loads, where it has one: nothing is left to
@@ -1910,6 +1930,7 @@
         escapeHtml(
           s.setupSwitch.status.get() ||
             s.loadsSwitch.status.get() ||
+            s.refuelSwitch.status.get() ||
             s.nextSwitch.status.get() ||
             s.bugSwitch.status.get(),
         ),

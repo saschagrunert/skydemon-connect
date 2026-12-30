@@ -705,10 +705,13 @@ Loaded by the cockpit set-up:
     avionics switched before the set-up is the aircraft's: they load
     once more, the engines off, as any not taken yet. Fuel moved between
     tanks isn't seen.
+14. With **Refuel at stops** off, a set-up after a landing in this flight,
+    without a move since, loads the payload alone. A change of the fuel
+    isn't yours by rule 12 then. **Load** still loads both.
 
 The balance planned:
 
-14. It is the route in its SkyDemon aircraft's envelope, takeoff to
+15. It is the route in its SkyDemon aircraft's envelope, takeoff to
     landing, by SkyDemon's arms and limits, in still air, all tanks used
     alike: red outside, amber where the tanks' order, or flying on, takes it
     there. No envelope, no card; lacking another figure, **Tanks and seats**
@@ -731,8 +734,14 @@ Guide: [Before takeoff](efb.md#before-takeoff).
 3. Loaded after that, or saved again with others, the line goes, as at the
    takeoff, or says what differs, without notifying; not after changes in
    MSFS's settings.
-4. With just what is planned aboard, the line tells a balance planned
-   outside, by rule 14 of [Fuel and payload](#fuel-and-payload), without
+4. Fuel kept by rule 14 of [Fuel and payload](#fuel-and-payload) differs
+   only where less than planned leaves under the aircraft's reserve, see
+   [The pilot log](#the-pilot-log), at the alternate, else the
+   destination, or where more takes the aircraft, less the taxi fuel,
+   over the lower of SkyDemon's and the sim's maximum; by rule 2 where
+   the burn or the mass isn't known. The balance is still told as planned.
+5. With just what is planned aboard, the line tells a balance planned
+   outside, by rule 15 of [Fuel and payload](#fuel-and-payload), without
    **Load**.
 
 ## Create SkyDemon aircraft
@@ -1659,8 +1668,8 @@ Guide: [Settings](reference.md#settings).
    or installed without `-updates`.
 4. The SimBrief user, the openAIP key and the cockpit set-up's switches
    are in `simbrief-user.txt`, `openaip-key.txt`,
-   `cockpit-setup.txt`, `cockpit-loads.txt`, `cockpit-next.txt` and
-   `cockpit-bug.txt` (`off` while off) beside it, each on its first line not
+   `cockpit-setup.txt`, `cockpit-loads.txt`, `cockpit-refuel.txt`,
+   `cockpit-next.txt` and `cockpit-bug.txt` (`off` while off) beside it, each on its first line not
    blank. One that can't be read leaves its field empty, or its switch off
    until it can.
 5. A change by hand applies at the next start, `updates=` at the next check.

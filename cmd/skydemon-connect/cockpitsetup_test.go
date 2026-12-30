@@ -248,9 +248,9 @@ func TestCockpitLoadsKeptApart(t *testing.T) {
 	}
 }
 
-// The next frequency on standby, and the heading bug and course, are kept
-// alike, each apart from the rest.
-func TestCockpitNextAndBugKeptApart(t *testing.T) {
+// The next frequency on standby, the heading bug and course, and the fuel at
+// a stop are kept alike, each apart from the rest.
+func TestCockpitOthersKeptApart(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
@@ -260,6 +260,7 @@ func TestCockpitNextAndBugKeptApart(t *testing.T) {
 	}{
 		{"next", cockpitNextFile, "the next frequency on standby", newCockpitNext, newCockpitBug},
 		{"bug", cockpitBugFile, "the heading bug and course", newCockpitBug, newCockpitNext},
+		{"refuel", cockpitRefuelFile, "refuel at stops", newCockpitRefuel, newCockpitBug},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

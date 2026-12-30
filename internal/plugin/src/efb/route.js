@@ -7,6 +7,7 @@
     "cockpitLoads",
     "cockpitNext",
     "cockpitBug",
+    "cockpitRefuel",
     "cockpitBugDone",
     "cockpitSetupDone",
     "cockpitSetupRun",

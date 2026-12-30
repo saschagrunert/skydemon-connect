@@ -301,3 +301,29 @@ test("cockpit set-up's switch: a fault of the page's as it takes a change isn't 
     quiet.logged.error.join("\n"),
   );
 });
+
+test("switch of the fuel at a stop: a tap turns it off alone, as each answer has it", async () => {
+  const net = {};
+  const s = sender(net);
+  let asked = "";
+  net.fetch = (url) => {
+    asked = url.replace(/nonce=[0-9a-f]{32}$/, "nonce=N");
+    return Promise.resolve(
+      response(
+        200,
+        '{"cockpitSetup":true,"cockpitLoads":true,"cockpitRefuel":false}\n',
+      ),
+    );
+  };
+  await s.toggleRefuel();
+  assert.equal(asked, "http://127.0.0.1:49080/cockpit-setup?refuel=0&nonce=N");
+  assert.equal(s.refuelSwitch.on.get(), false);
+  assert.equal(s.setup.refuelOn, false);
+  assert.equal(s.setup.loadsOn, true);
+  assert.equal(s.setup.on, true);
+  // An older one takes no such switch.
+  net.fetch = () => Promise.resolve(response(400, "on must be 1 or 0\n"));
+  await s.toggleRefuel();
+  assert.equal(s.refuelSwitch.on.get(), false);
+  assert.match(s.refuelSwitch.status.get(), /^Not changed \(/);
+});

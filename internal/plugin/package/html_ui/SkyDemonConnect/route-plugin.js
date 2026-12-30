@@ -1662,6 +1662,7 @@
       loads: from.cockpitLoads !== false,
       next: from.cockpitNext !== false,
       bug: from.cockpitBug !== false,
+      refuel: from.cockpitRefuel !== false,
       bugDone: textOf(from.cockpitBugDone),
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
@@ -7144,6 +7145,15 @@
   const ASSUMED_TEXT =
     "assumed litres: the aircraft is neither in the route nor in SkyDemon's Aircraft folder";
 
+  // Why the fuel stays as it is at a stop, see CockpitSetup.keepsFuel.
+  const KEPT_WHY = "Refuel at stops is off";
+
+  /**
+   * A loadPlan as the set-up, or a load again, loads it, see loadsPlan:
+   * kept, its fuel where that aboard is kept, fuel null then.
+   * @typedef {ReturnType<typeof loadPlan> & { kept?: ReturnType<typeof loadPlan>["fuel"] }} LoadsPlan
+   */
+
   /** The stations of a plan's others, as text: Copilot 77 kg, … */
   function othersText(others) {
     return others.map((s) => s.name + " " + thousands(s.kg) + " kg").join(", ");
@@ -7194,7 +7204,18 @@
     let ok = true;
     let fuelTaken = false;
 
-    if (plan.fuel) {
+    if (plan.kept) {
+      const held = plan.kept.tanks.reduce(
+        (sum, t) => sum + SimVar.GetSimVarValue(t.simvar, "gallons"),
+        0,
+      );
+      out.push(
+        "fuel " +
+          fuelText(held, plan.kept.shown, plan.kept.lbsPerGallon, true) +
+          ", kept: " +
+          KEPT_WHY,
+      );
+    } else if (plan.fuel) {
       let held = 0;
       let set = 0;
       for (const t of plan.fuel.tanks) {
@@ -8502,6 +8523,7 @@
       cockpitLoads: true,
       cockpitNext: true,
       cockpitBug: true,
+      cockpitRefuel: true,
     };
   }
 
@@ -8715,10 +8737,12 @@
       // fisAt: openAIP's FIS at an airport, see openaipFis, a test's.
       this.fisAt = openaipFis;
       // on: the switch, as SkyDemonConnect's last answer had it, loadsOn
-      // the fuel and payload's own. The rest is the flight's, see reset,
+      // the fuel and payload's own, refuelOn that of the fuel at a stop,
+      // see keepsFuel. The rest is the flight's, see reset,
       // set here too for their types.
       this.on = true;
       this.loadsOn = true;
+      this.refuelOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
       // nextVor: the VOR flown to next, on NAV1's.
@@ -9882,6 +9906,7 @@
      * Stations added or gone are the aircraft's, taken as they are, and so
      * is what changed since the early load as the power came on, see
      * booting: the record is taken anew, and they are loaded once more.
+     * Where the fuel is kept, see keepsFuel, any change of it is followed.
      */
     lookLoads() {
       const r = this.loads;
@@ -9923,7 +9948,10 @@
       // time since, also where they started meanwhile, the rest carried
       // to the next look: more than the tolerance is the pilot's.
       const gone = r.gallons - now.gallons;
-      if (gone < -FUEL_TOLERANCE_GAL) {
+      if (this.keepsFuel()) {
+        // The pilot's to refuel, with the payload still loaded.
+        r.gallons = now.gallons;
+      } else if (gone < -FUEL_TOLERANCE_GAL) {
         mark();
       } else if (gone > 0 && r.ran) {
         // Looked at each second then, see lookPower: no engine's burn.
@@ -10554,7 +10582,9 @@
       return this.tellMore(
         base,
         base.lines.filter((b) => !b.startsWith(LOADS_NOT_TEXT)).concat(news),
-        base.parts.concat(summaryParts([], !!line && line.ok, route)),
+        base.parts.concat(
+          summaryParts([], !!line && line.ok, route, !!line && line.kept),
+        ),
         base.failed.concat(line && !line.ok ? ["LOAD"] : []),
         route,
       );
@@ -10804,7 +10834,7 @@
       }
       /** @type {string[]} */
       const skipped = [];
-      const plan = loadsPlan(w, this.loads, skipped);
+      const plan = loadsPlan(w, this.loads, skipped, this.keepsFuel());
       /** @type {EarlyLoads} */
       const early = {
         route,
@@ -11284,6 +11314,17 @@
     }
 
     /**
+     * Whether the fuel aboard stays, and only the payload loads: at a stop,
+     * after a landing of this flight and no move since, with the switch
+     * Refuel at stops off. Load with a tap loads both all the same.
+     */
+    keepsFuel() {
+      return (
+        !this.refuelOn && this.landing > 0 && this.movedFor !== this.landing
+      );
+    }
+
+    /**
      * Whether a set-up no longer sets the transponder: once in the flight,
      * not in a turnaround, see transponderSteps.
      */
@@ -11319,7 +11360,7 @@
         // Its own read back would see these as the pilot's change.
         skipped.push(LOADS_NOT_TEXT + LOAD_RUNS_WHY);
       } else if (!alone) {
-        plan = loadsPlan(found, this.loads, skipped);
+        plan = loadsPlan(found, this.loads, skipped, this.keepsFuel());
       }
       // The flight's first set-up that loads none: what the aircraft
       // holds is the record from now on, also with the engines running;
@@ -11384,7 +11425,7 @@
       const told = setupTold(
         route,
         head.concat(lines, loads.lines, own.lines, d.skipped),
-        summaryParts(steps, !!load && load.ok, route),
+        summaryParts(steps, !!load && load.ok, route, !!load && load.kept),
         failed,
       );
       this.tell(told, bad.concat(loads.bad));
@@ -15150,18 +15191,24 @@
    * changed them since, see ownWhy. Fuel alone, or payload alone, in the
    * route, as of one SkyDemon has 0 throughout, see planned in route.go,
    * is loaded, and skipped says that the aircraft keeps its own of the
-   * other.
+   * other. With keeps, see CockpitSetup.keepsFuel, the fuel planned is kept
+   * in the plan as kept, in place of fuel, and isn't loaded.
    * @param {SetupFor} w
    * @param {LoadsRecord | null} record
    * @param {string[]} skipped
+   * @param {boolean} [keeps]
+   * @returns {LoadsPlan | null}
    */
-  function loadsPlan(w, record, skipped) {
+  function loadsPlan(w, record, skipped, keeps = false) {
     let why = loadsHeldUp(w.route, record);
-    /** @type {ReturnType<typeof loadPlan> | null} */
+    /** @type {LoadsPlan | null} */
     let plan = null;
     if (!why) {
       try {
         const all = loadPlan(w.route);
+        if (keeps && all.fuel) {
+          return Object.assign({}, all, { fuel: null, kept: all.fuel });
+        }
         // Fuel in assumed litres may be kg: the payload goes alone.
         const assumed = !!all.fuel && all.fuel.assumed;
         if (assumed) {
@@ -15431,15 +15478,15 @@
   /**
    * What the set-up says of plan's fuel and payload, put in and read
    * back, see loadedParts: { line, ok, fuel }, ok where all of it was
-   * taken, fuel where its fuel was.
-   * @param {ReturnType<typeof loadPlan>} plan
+   * taken, fuel where its fuel was, kept where it was left as it is.
+   * @param {LoadsPlan} plan
    */
   function loadedLine(plan) {
     const read = loadedParts(plan);
     const line =
       (read.ok ? LOADED_LINE_START : "Fuel and payload only partly loaded: ") +
       read.parts.join("; ");
-    return { line, ok: read.ok, fuel: read.fuel };
+    return { line, ok: read.ok, fuel: read.fuel, kept: !!plan.kept };
   }
 
   /**
@@ -15482,15 +15529,16 @@
   /**
    * The summary's parts of the steps set, by their group in the order of
    * the steps, COM1's before COM2's, and of the fuel and payload, if
-   * loaded: [name, value], e.g. ["ALT", "5500"], ["HDG/CRS", "075"],
-   * ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
+   * loaded, the payload alone where the fuel was kept: [name, value], e.g.
+   * ["ALT", "5500"], ["HDG/CRS", "075"], ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
    * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
    * @param {ServerRoute} route
+   * @param {boolean} [kept]
    * @returns {[string, string][]}
    */
-  function summaryParts(steps, loaded, route) {
+  function summaryParts(steps, loaded, route, kept = false) {
     /** @type {[string, string][]} */
     const out = [];
     const set = steps.filter((s) => s.result === "set");
@@ -15535,7 +15583,11 @@
       }
     }
     if (loaded) {
-      out.push([skipsFuel(route) ? "PAYLOAD" : "FUEL/PAYLOAD", ""]);
+      const fuel = !kept && !skipsFuel(route);
+      // Of fuel alone, kept, nothing was loaded.
+      if (!kept || (route.loads || []).some((l) => !l.fuel)) {
+        out.push([fuel ? "FUEL/PAYLOAD" : "PAYLOAD", ""]);
+      }
     }
     return out;
   }
@@ -19581,9 +19633,10 @@
      * see dropSetup.
      * @param {ReturnType<typeof routeOf>} answer
      */
-    followSetup({ route, reason, setup, loads, next, bug }) {
+    followSetup({ route, reason, setup, loads, refuel, next, bug }) {
       this.setup.on = setup;
       this.setup.loadsOn = loads;
+      this.setup.refuelOn = refuel;
       this.setup.next.on = next;
       this.setup.bug.on = bug && noneKind(reason) !== "off";
       this.setup.refreshWaiting(route);

@@ -627,14 +627,16 @@
   // A POST there, with the header and without a body, turns the cockpit
   // set-up on, with SETUP_PARAM 1, or off, with 0, see CockpitSwitch, or
   // the fuel and payload in it, with SETUP_LOADS_PARAM alike, the next
-  // frequency on standby, with SETUP_NEXT_PARAM, or the heading bug
-  // and course, with SETUP_BUG_PARAM: SkyDemonConnect keeps
-  // them, and tells them with each answer.
+  // frequency on standby, with SETUP_NEXT_PARAM, the heading bug and
+  // course, with SETUP_BUG_PARAM, or the fuel at a stop, with
+  // SETUP_REFUEL_PARAM: SkyDemonConnect keeps them, and tells them with
+  // each answer.
   const SETUP_URL = "http://127.0.0.1:49080/cockpit-setup";
   const SETUP_PARAM = "on";
   const SETUP_LOADS_PARAM = "loads";
   const SETUP_NEXT_PARAM = "next";
   const SETUP_BUG_PARAM = "bug";
+  const SETUP_REFUEL_PARAM = "refuel";
   // A POST there, with the header and the sim's METARs as JSON, hands them
   // to SkyDemonConnect, which sends them on with GDL90 while it says it
   // wants them, see SimWeather: MAX_METARS at most, each of MAX_METAR_TEXT
@@ -1384,6 +1386,7 @@
       loads: from.cockpitLoads !== false,
       next: from.cockpitNext !== false,
       bug: from.cockpitBug !== false,
+      refuel: from.cockpitRefuel !== false,
       bugDone: textOf(from.cockpitBugDone),
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),
@@ -3545,6 +3548,7 @@
     "cockpitLoads",
     "cockpitNext",
     "cockpitBug",
+    "cockpitRefuel",
     "cockpitBugDone",
     "cockpitSetupDone",
     "cockpitSetupRun",
@@ -5222,6 +5226,7 @@
       cockpitLoads: true,
       cockpitNext: true,
       cockpitBug: true,
+      cockpitRefuel: true,
     };
   }
 
@@ -5435,10 +5440,12 @@
       // fisAt: openAIP's FIS at an airport, see openaipFis, a test's.
       this.fisAt = openaipFis;
       // on: the switch, as SkyDemonConnect's last answer had it, loadsOn
-      // the fuel and payload's own. The rest is the flight's, see reset,
+      // the fuel and payload's own, refuelOn that of the fuel at a stop,
+      // see keepsFuel. The rest is the flight's, see reset,
       // set here too for their types.
       this.on = true;
       this.loadsOn = true;
+      this.refuelOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
       // nextVor: the VOR flown to next, on NAV1's.
@@ -6602,6 +6609,7 @@
      * Stations added or gone are the aircraft's, taken as they are, and so
      * is what changed since the early load as the power came on, see
      * booting: the record is taken anew, and they are loaded once more.
+     * Where the fuel is kept, see keepsFuel, any change of it is followed.
      */
     lookLoads() {
       const r = this.loads;
@@ -6643,7 +6651,10 @@
       // time since, also where they started meanwhile, the rest carried
       // to the next look: more than the tolerance is the pilot's.
       const gone = r.gallons - now.gallons;
-      if (gone < -FUEL_TOLERANCE_GAL) {
+      if (this.keepsFuel()) {
+        // The pilot's to refuel, with the payload still loaded.
+        r.gallons = now.gallons;
+      } else if (gone < -FUEL_TOLERANCE_GAL) {
         mark();
       } else if (gone > 0 && r.ran) {
         // Looked at each second then, see lookPower: no engine's burn.
@@ -7274,7 +7285,9 @@
       return this.tellMore(
         base,
         base.lines.filter((b) => !b.startsWith(LOADS_NOT_TEXT)).concat(news),
-        base.parts.concat(summaryParts([], !!line && line.ok, route)),
+        base.parts.concat(
+          summaryParts([], !!line && line.ok, route, !!line && line.kept),
+        ),
         base.failed.concat(line && !line.ok ? ["LOAD"] : []),
         route,
       );
@@ -7524,7 +7537,7 @@
       }
       /** @type {string[]} */
       const skipped = [];
-      const plan = loadsPlan(w, this.loads, skipped);
+      const plan = loadsPlan(w, this.loads, skipped, this.keepsFuel());
       /** @type {EarlyLoads} */
       const early = {
         route,
@@ -8004,6 +8017,17 @@
     }
 
     /**
+     * Whether the fuel aboard stays, and only the payload loads: at a stop,
+     * after a landing of this flight and no move since, with the switch
+     * Refuel at stops off. Load with a tap loads both all the same.
+     */
+    keepsFuel() {
+      return (
+        !this.refuelOn && this.landing > 0 && this.movedFor !== this.landing
+      );
+    }
+
+    /**
      * Whether a set-up no longer sets the transponder: once in the flight,
      * not in a turnaround, see transponderSteps.
      */
@@ -8039,7 +8063,7 @@
         // Its own read back would see these as the pilot's change.
         skipped.push(LOADS_NOT_TEXT + LOAD_RUNS_WHY);
       } else if (!alone) {
-        plan = loadsPlan(found, this.loads, skipped);
+        plan = loadsPlan(found, this.loads, skipped, this.keepsFuel());
       }
       // The flight's first set-up that loads none: what the aircraft
       // holds is the record from now on, also with the engines running;
@@ -8104,7 +8128,7 @@
       const told = setupTold(
         route,
         head.concat(lines, loads.lines, own.lines, d.skipped),
-        summaryParts(steps, !!load && load.ok, route),
+        summaryParts(steps, !!load && load.ok, route, !!load && load.kept),
         failed,
       );
       this.tell(told, bad.concat(loads.bad));
@@ -11870,18 +11894,24 @@
    * changed them since, see ownWhy. Fuel alone, or payload alone, in the
    * route, as of one SkyDemon has 0 throughout, see planned in route.go,
    * is loaded, and skipped says that the aircraft keeps its own of the
-   * other.
+   * other. With keeps, see CockpitSetup.keepsFuel, the fuel planned is kept
+   * in the plan as kept, in place of fuel, and isn't loaded.
    * @param {SetupFor} w
    * @param {LoadsRecord | null} record
    * @param {string[]} skipped
+   * @param {boolean} [keeps]
+   * @returns {LoadsPlan | null}
    */
-  function loadsPlan(w, record, skipped) {
+  function loadsPlan(w, record, skipped, keeps = false) {
     let why = loadsHeldUp(w.route, record);
-    /** @type {ReturnType<typeof loadPlan> | null} */
+    /** @type {LoadsPlan | null} */
     let plan = null;
     if (!why) {
       try {
         const all = loadPlan(w.route);
+        if (keeps && all.fuel) {
+          return Object.assign({}, all, { fuel: null, kept: all.fuel });
+        }
         // Fuel in assumed litres may be kg: the payload goes alone.
         const assumed = !!all.fuel && all.fuel.assumed;
         if (assumed) {
@@ -12151,15 +12181,15 @@
   /**
    * What the set-up says of plan's fuel and payload, put in and read
    * back, see loadedParts: { line, ok, fuel }, ok where all of it was
-   * taken, fuel where its fuel was.
-   * @param {ReturnType<typeof loadPlan>} plan
+   * taken, fuel where its fuel was, kept where it was left as it is.
+   * @param {LoadsPlan} plan
    */
   function loadedLine(plan) {
     const read = loadedParts(plan);
     const line =
       (read.ok ? LOADED_LINE_START : "Fuel and payload only partly loaded: ") +
       read.parts.join("; ");
-    return { line, ok: read.ok, fuel: read.fuel };
+    return { line, ok: read.ok, fuel: read.fuel, kept: !!plan.kept };
   }
 
   /**
@@ -12202,15 +12232,16 @@
   /**
    * The summary's parts of the steps set, by their group in the order of
    * the steps, COM1's before COM2's, and of the fuel and payload, if
-   * loaded: [name, value], e.g. ["ALT", "5500"], ["HDG/CRS", "075"],
-   * ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
+   * loaded, the payload alone where the fuel was kept: [name, value], e.g.
+   * ["ALT", "5500"], ["HDG/CRS", "075"], ["CRS2", "120"], a NAV radio's own course, see courseSteps, ["COM",
    * "DEL/ATIS"], ["NAV", "INN/LEG"], the NAV radios' actives.
    * @param {SetupStep[]} steps
    * @param {boolean} loaded
    * @param {ServerRoute} route
+   * @param {boolean} [kept]
    * @returns {[string, string][]}
    */
-  function summaryParts(steps, loaded, route) {
+  function summaryParts(steps, loaded, route, kept = false) {
     /** @type {[string, string][]} */
     const out = [];
     const set = steps.filter((s) => s.result === "set");
@@ -12255,7 +12286,11 @@
       }
     }
     if (loaded) {
-      out.push([skipsFuel(route) ? "PAYLOAD" : "FUEL/PAYLOAD", ""]);
+      const fuel = !kept && !skipsFuel(route);
+      // Of fuel alone, kept, nothing was loaded.
+      if (!kept || (route.loads || []).some((l) => !l.fuel)) {
+        out.push([fuel ? "FUEL/PAYLOAD" : "PAYLOAD", ""]);
+      }
     }
     return out;
   }
@@ -15893,6 +15928,15 @@
   const ASSUMED_TEXT =
     "assumed litres: the aircraft is neither in the route nor in SkyDemon's Aircraft folder";
 
+  // Why the fuel stays as it is at a stop, see CockpitSetup.keepsFuel.
+  const KEPT_WHY = "Refuel at stops is off";
+
+  /**
+   * A loadPlan as the set-up, or a load again, loads it, see loadsPlan:
+   * kept, its fuel where that aboard is kept, fuel null then.
+   * @typedef {ReturnType<typeof loadPlan> & { kept?: ReturnType<typeof loadPlan>["fuel"] }} LoadsPlan
+   */
+
   /** The stations of a plan's others, as text: Copilot 77 kg, … */
   function othersText(others) {
     return others.map((s) => s.name + " " + thousands(s.kg) + " kg").join(", ");
@@ -15943,7 +15987,18 @@
     let ok = true;
     let fuelTaken = false;
 
-    if (plan.fuel) {
+    if (plan.kept) {
+      const held = plan.kept.tanks.reduce(
+        (sum, t) => sum + SimVar.GetSimVarValue(t.simvar, "gallons"),
+        0,
+      );
+      out.push(
+        "fuel " +
+          fuelText(held, plan.kept.shown, plan.kept.lbsPerGallon, true) +
+          ", kept: " +
+          KEPT_WHY,
+      );
+    } else if (plan.fuel) {
       let held = 0;
       let set = 0;
       for (const t of plan.fuel.tanks) {
@@ -16279,10 +16334,14 @@
    * they hold, of which up to the taxi fuel planned may be burnt by now,
    * and the payload on plan's stations against SkyDemon's, each told
    * apart as the aircraft check does, see differ. Fuel in assumed litres,
-   * see assumedLitres, isn't compared: it may be kg.
+   * see assumedLitres, isn't compared: it may be kg. keptText tells of
+   * fuel that differs what there is to say, in gallons held and planned, ""
+   * for nothing, where the pilot keeps that aboard, see keptFuelText, null
+   * where not.
    * @param {ServerRoute} route
+   * @param {(held: number, planned: number) => string | null} [keptText]
    */
-  function taxiCheck(route, plan) {
+  function taxiCheck(route, plan, keptText = () => null) {
     const out = [];
     const fuel = plan.fuel;
     if (fuel && !fuel.assumed) {
@@ -16302,7 +16361,12 @@
         differ(low, held) &&
         differ(planned, held)
       ) {
-        out.push("Fuel " + text(held) + ", planned " + text(planned));
+        const kept = keptText(held, planned);
+        if (kept === null || kept !== "") {
+          out.push(
+            "Fuel " + text(held) + ", planned " + text(planned) + (kept || ""),
+          );
+        }
       }
     }
     if (plan.stations.length > 0) {
@@ -16328,6 +16392,57 @@
       }
     }
     return out;
+  }
+
+  /**
+   * What there is to say of the fuel kept at a stop, held, in place of what
+   * d's route plans, planned, both in gallons: of less, how much is left in
+   * still air at the alternate, else the destination, where that is too
+   * little, see lowFuel; of more, the mass at takeoff, less the taxi fuel,
+   * where it is over the maximum, SkyDemon's or the sim's, the lower. ""
+   * for enough and not too much, null where that can't be told: the check
+   * then says that it differs, as of any other fuel.
+   * @param {RouteDetails} d
+   * @param {number} held
+   * @param {number} planned
+   * @returns {string | null}
+   */
+  function keptFuelText(d, held, planned) {
+    const { route, plan } = d;
+    const { shown, lbsPerGallon } = plan.fuel;
+    if (held > planned) {
+      const mass = totalMass();
+      const maxKg = Math.min(
+        ...[route.profile && Number(route.profile.maxKg), mass && mass.maxKg]
+          .map(Number)
+          .filter((kg) => kg > 0),
+      );
+      if (!mass || !Number.isFinite(maxKg)) {
+        return null;
+      }
+      const taxi = gallonsOf(taxiFuel(route), route.fuelUnit, lbsPerGallon);
+      const kg = mass.kg - (taxi * lbsPerGallon) / POUNDS_PER_KG;
+      return Math.round(kg) > Math.round(maxKg)
+        ? ": " + kgText(kg) + ", over the " + kgText(maxKg) + " allowed"
+        : "";
+    }
+    const to = alternateOf(d);
+    const legs = d.legs.legs;
+    const end = to ? to.fuel : plannedLeft(d)[legs.length];
+    if (legs.length === 0 || end === null || end === undefined) {
+      return null;
+    }
+    const left = end - fuelIn(planned - held, shown, lbsPerGallon);
+    if (lowFuel(left, route, 0, true) === "") {
+      return "";
+    }
+    const name = to ? to.name : legs[legs.length - 1].to;
+    return left > 0
+      ? ": only " +
+          withFuelUnit(tenthText(left), shown, []) +
+          " left at " +
+          name
+      : ": not enough to " + name;
   }
 
   /**
@@ -25312,7 +25427,7 @@
   /**
    * The switches of the cockpit set-up, by name: param, SETUP_URL's; what,
    * as the log says it; isOn, the switch in its answer.
-   * @type {Record<"setup" | "loads" | "next" | "bug", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
+   * @type {Record<"setup" | "loads" | "refuel" | "next" | "bug", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
    */
   const COCKPIT_SWITCHES = {
     setup: {
@@ -25324,6 +25439,11 @@
       param: SETUP_LOADS_PARAM,
       what: "fuel and payload in the cockpit set-up",
       isOn: (done) => done.cockpitLoads,
+    },
+    refuel: {
+      param: SETUP_REFUEL_PARAM,
+      what: "refuel at stops",
+      isOn: (done) => done.cockpitRefuel,
     },
     next: {
       param: SETUP_NEXT_PARAM,
@@ -25339,9 +25459,9 @@
 
   /**
    * A switch of the cockpit set-up on the app's page, of the set-up, of the
-   * fuel and payload in it, of the next frequency on COM1's standby or of the
-   * heading bug and course, see COCKPIT_SWITCHES and HeadingBug, which
-   * SkyDemonConnect keeps across flights, for the route plugin too, see
+   * fuel and payload in it, of the fuel at a stop, of the next frequency on
+   * COM1's standby or of the heading bug and course, see
+   * COCKPIT_SWITCHES and HeadingBug, which SkyDemonConnect keeps across flights, for the route plugin too, see
    * CockpitSetup: on as its answers tell it, see takeIn, until a tap turns
    * it over with a POST to SETUP_URL, see toggle. status says what failed,
    * "" while nothing did; changed is called with the switch as
@@ -25449,7 +25569,8 @@
 
   /**
    * The switch of the page of s for of, see COCKPIT_SWITCHES, whose set-up
-   * then has it: see switchSetup, switchLoads, NextCall and HeadingBug.
+   * then has it: see switchSetup, switchLoads, switchRefuel, NextCall and
+   * HeadingBug.
    * @param {Sender} s
    * @param {keyof typeof COCKPIT_SWITCHES} of
    */
@@ -25457,6 +25578,7 @@
     const changed = {
       setup: (/** @type {boolean} */ on) => s.switchSetup(on),
       loads: (/** @type {boolean} */ on) => s.switchLoads(on),
+      refuel: (/** @type {boolean} */ on) => s.switchRefuel(on),
       next: (/** @type {boolean} */ on) => {
         s.setup.next.on = on;
       },
@@ -29542,7 +29664,7 @@
      * says so, as Load does, and returns what it did, "" for nothing.
      * Never fails.
      * @param {ServerRoute} route
-     * @param {ReturnType<typeof loadPlan>} plan
+     * @param {LoadsPlan} plan
      * @param {number} flight
      * @returns {Promise<string>}
      */
@@ -29562,11 +29684,12 @@
         }
         const loaded = reading(() => loadedParts(plan));
         this.readBack(route, plan);
-        const all = loaded.ok && !skipsFuel(route);
+        // Fuel kept at a stop is left out as the pilot wants it.
+        const all = loaded.ok && (!!plan.kept || !skipsFuel(route));
+        const what = plan.kept ? "Payload" : "Fuel and payload";
         const text =
-          (all
-            ? "Fuel and payload loaded again at "
-            : "Fuel and payload only partly loaded again at ") +
+          what +
+          (all ? " loaded again at " : " only partly loaded again at ") +
           zuluNow() +
           ", changed in SkyDemon: " +
           loaded.parts.join("; ");
@@ -29576,7 +29699,8 @@
         }
         console[all ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
-          "Fuel and payload of " +
+          what +
+            " of " +
             this.nameOf(route) +
             (all ? " loaded again" : " only partly loaded again") +
             ", changed in SkyDemon",
@@ -30128,7 +30252,6 @@
         () => this.setup.takeLoads(),
       );
       this.loader.legs = () => this.tracker.blocks.takeoffs.length;
-      this.loader.landing = () => this.setup.landing;
       this.loadStatus = this.loader.status;
       this.loadMark = this.loader.mark;
       this.mass = this.loader.mass;
@@ -30308,16 +30431,15 @@
       this.pluginFor = null;
       /** @type {string[]} */
       this.pluginEarlier = [];
-      // arrivalSaid is the line of the arrival presets last notified in
-      // this flight, the app's own or a route plugin's, "" for none: see
-      // sayArrival and notifyArrival.
+      // arrivalSaid is the arrival presets' line last notified in this
+      // flight, "" for none: see sayArrival and notifyArrival.
       this.arrivalSaid = "";
-      // setupsRunning counts the app's own set-ups tried that haven't
-      // said yet how they went, see saySetup: one may have put its values
-      // and loads in, not yet read back.
+      // setupsRunning counts the app's own set-ups tried that haven't said
+      // how they went, see saySetup: what they put in may not be read back.
       this.setupsRunning = 0;
       this.setupSwitch = cockpitSwitch(this, "setup");
       this.loadsSwitch = cockpitSwitch(this, "loads");
+      this.refuelSwitch = cockpitSwitch(this, "refuel");
       this.nextSwitch = cockpitSwitch(this, "next");
       this.bugSwitch = cockpitSwitch(this, "bug");
       // bugSaid is what the heading bug was last set to at takeoff or on
@@ -30575,6 +30697,7 @@
       this.setup.loading = () => this.loader.loading;
       // Even a partial load by the set-up replaces the previous one.
       this.setup.onLoad = () => this.loader.forget();
+      this.loader.landing = () => this.setup.landing;
     }
 
     /**
@@ -30584,6 +30707,15 @@
      */
     switchLoads(on) {
       this.setup.loadsOn = on;
+      this.refreshPage();
+    }
+
+    /**
+     * Turns the fuel at a stop on or off alike, see CockpitSetup.keepsFuel.
+     * @param {boolean} on
+     */
+    switchRefuel(on) {
+      this.setup.refuelOn = on;
       this.refreshPage();
     }
 
@@ -31343,6 +31475,7 @@
             next,
             this.loadsSwitch.on.get() && !steps.noLoads && !steps.early,
             steps.coded,
+            this.setup.keepsFuel(),
           );
         }
       } catch (e) {
@@ -31998,7 +32131,11 @@
       const loads =
         this.loadsSwitch.on.get() &&
         !(record && record.own && ownWhy(record, route));
-      const fuel = loads && plannedFuel(route) !== null && !skipsFuel(route);
+      const fuel =
+        loads &&
+        plannedFuel(route) !== null &&
+        !skipsFuel(route) &&
+        !s.keepsFuel();
       const payload = loads && (route.loads || []).some((l) => !l.fuel);
       const sets = !this.setupSwitch.on.get()
         ? ""
@@ -32330,7 +32467,9 @@
         const not = steps ? steps.noLoads : this.noLoads(route);
         return not
           ? "The cockpit set-up won't load them: " + not
-          : "Will be loaded with the cockpit set-up";
+          : this.setup.keepsFuel()
+            ? "The payload will be loaded with the cockpit set-up, the fuel aboard stays"
+            : "Will be loaded with the cockpit set-up";
       }
       return this.toldLoads(route) ? "" : this.setupLater(route);
     }
@@ -32839,10 +32978,7 @@
 
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
-      const switched = this.setupSwitch.version;
-      const loadsSwitched = this.loadsSwitch.version;
-      const nextSwitched = this.nextSwitch.version;
-      const bugSwitched = this.bugSwitch.version;
+      const switched = this.switched();
       // What the set-up logged goes with it, kept for the next where
       // SkyDemonConnect doesn't answer: see setupNote.
       const notes = takeNotes();
@@ -32925,8 +33061,8 @@
       if (!settling) {
         this.first = false;
       }
-      this.takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched);
-      this.takeHeadingBug(answer, avionics, bugSwitched);
+      this.takeSetup(answer, avionics, switched);
+      this.takeHeadingBug(answer, avionics, switched.bug);
       // Moved on the ground far beyond a taxi, not flown: as at a start,
       // the set-up starts over, and which route counts is decided anew
       // with the first answer that tells, see movePending and
@@ -33798,24 +33934,36 @@
       }
     }
 
+    /** The switches' versions now, see CockpitSwitch.takeIn. */
+    switched() {
+      return {
+        setup: this.setupSwitch.version,
+        loads: this.loadsSwitch.version,
+        refuel: this.refuelSwitch.version,
+        next: this.nextSwitch.version,
+        bug: this.bugSwitch.version,
+      };
+    }
+
     /**
      * Takes what an answer, of routeOf, says of the cockpit set-up: the
      * switch, unless the request was asked before a tap on it was done,
-     * at switched, see CockpitSwitch.takeIn, that of the fuel and payload
-     * alike, at loadsSwitched, and that of the next frequency, at
-     * nextSwitched, and, while avionics, a route
-     * plugin's name, load the routes, what its set-up did, its summary,
-     * see pluginSetupText, at the time it was first seen, and its lines,
-     * see setupText, shown until the flight ends or it starts over, else
-     * what it does, see showSetupState; and what the plugin did with the
-     * route, see pluginRoute.
+     * at switched, see CockpitSwitch.takeIn, those of the fuel and payload,
+     * of the fuel at a stop and of the next frequency alike, and, while
+     * avionics, a route plugin's name, load the routes, what its set-up
+     * did, its summary, see pluginSetupText, at the time it was first
+     * seen, and its lines, see setupText, shown until the flight ends or
+     * it starts over, else what it does, see showSetupState; and what the
+     * plugin did with the route, see pluginRoute.
      */
-    takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched) {
-      this.setupSwitch.takeIn(answer.setup, switched);
+    takeSetup(answer, avionics, switched) {
+      this.setupSwitch.takeIn(answer.setup, switched.setup);
       this.setup.on = this.setupSwitch.on.get();
-      this.loadsSwitch.takeIn(answer.loads, loadsSwitched);
+      this.loadsSwitch.takeIn(answer.loads, switched.loads);
       this.setup.loadsOn = this.loadsSwitch.on.get();
-      this.nextSwitch.takeIn(answer.next, nextSwitched);
+      this.refuelSwitch.takeIn(answer.refuel, switched.refuel);
+      this.setup.refuelOn = this.refuelSwitch.on.get();
+      this.nextSwitch.takeIn(answer.next, switched.next);
       this.setup.next.on = this.nextSwitch.on.get();
       this.pluginState = avionics ? answer.setupState || "" : "";
       this.pluginRoute = {
@@ -35645,6 +35793,7 @@
           { route, departure: null, fixes: [] },
           s.loads,
           skipped,
+          s.keepsFuel(),
         );
         this.resyncWhy =
           skipped.find((l) => l.startsWith("Fuel not loaded: ")) || "";
@@ -35652,6 +35801,13 @@
           .filter((l) => l.startsWith(LOADS_NOT_TEXT))
           .map((l) => l.slice(LOADS_NOT_TEXT.length))
           .join("; ");
+      }
+      if (plan && plan.kept && plan.stations.length === 0) {
+        // The fuel alone, which stays: nothing to load.
+        this.resyncWhy = "SkyDemon's fuel changed: not loaded, " + KEPT_WHY;
+        this.loadReport = this.resyncWhy;
+        console.log("[SkyDemonConnect] " + this.resyncWhy);
+        return;
       }
       if (!plan) {
         if (why) {
@@ -35691,6 +35847,11 @@
     /** Turns the fuel and payload in the cockpit set-up on or off alike. */
     toggleLoads() {
       return this.loadsSwitch.toggle();
+    }
+
+    /** Turns the fuel at a stop on or off alike: see CockpitSetup.keepsFuel. */
+    toggleRefuel() {
+      return this.refuelSwitch.toggle();
     }
 
     /** Turns the next frequency on COM1's standby on or off alike. */
@@ -35777,7 +35938,9 @@
         console.log(
           "[SkyDemonConnect] " +
             (rolls ? "taxiing out" : "engine running") +
-            ": fuel and payload as planned",
+            (this.setup.keepsFuel()
+              ? ": payload as planned, and the fuel kept is enough"
+              : ": fuel and payload as planned"),
         );
       }
       this.sayTaxi(text, true);
@@ -35854,7 +36017,7 @@
       this.sayTaxi(text);
       console.log(
         "[SkyDemonConnect] checked again before takeoff: " +
-          (text || "fuel and payload as planned"),
+          (text || "nothing differs any more"),
       );
     }
 
@@ -35863,8 +36026,8 @@
      * of, see recheckTaxi, as one text: how many loads of the app's own
      * ended, the start and the loads of route, not its other changes as
      * it is saved again, what a route plugin's cockpit set-up last loaded,
-     * see pluginLoads, and what there is to say of its balance, of the
-     * details d.
+     * see pluginLoads, what there is to say of its balance, and whether the
+     * fuel aboard is kept, see CockpitSetup.keepsFuel, of the details d.
      * @param {RouteDetails} d
      */
     taxiNow(d) {
@@ -35876,6 +36039,7 @@
         loadsKey(route),
         this.pluginLoads,
         this.balanceWarned(d),
+        this.setup.keepsFuel(),
       ]);
     }
 
@@ -35899,7 +36063,9 @@
      */
     taxiText(d) {
       try {
-        const found = taxiCheck(d.route, d.plan);
+        const found = taxiCheck(d.route, d.plan, (held, planned) =>
+          this.setup.keepsFuel() ? keptFuelText(d, held, planned) : null,
+        );
         return found.length === 0 ? this.balanceWarned(d) : found.join("; ");
       } catch (e) {
         console.error(
@@ -36095,6 +36261,7 @@
     "bugSwitch",
     "loadsSwitch",
     "nextSwitch",
+    "refuelSwitch",
     "setupSwitch",
   ]);
 
@@ -36208,6 +36375,10 @@
     [
       "toggleNext",
       { tap: (s) => s.toggleNext(), seen: (s) => s.nextSwitch.on.get() },
+    ],
+    [
+      "toggleRefuel",
+      { tap: (s) => s.toggleRefuel(), seen: (s) => s.refuelSwitch.on.get() },
     ],
     [
       "toggleSetup",
@@ -43190,13 +43361,15 @@
    * figures, texts, the altitude, heading and QNH of now, the frequencies the
    * radios get, but on standby, the transponder's code, unless coded, that
    * it won't be set, see CockpitSetup.transponderDone, and, with loads, the
-   * fuel and payload; not, why the transponder won't be, in words.
+   * fuel and payload, the fuel but where it keeps that aboard, see
+   * CockpitSetup.keepsFuel; not, why the transponder won't be, in words.
    * @param {SetupFor} w
    * @param {boolean} loads
    * @param {boolean} [coded]
+   * @param {boolean} [keeps]
    * @returns {{ figures: Figure[], not: string[] }}
    */
-  function comingCells(w, loads, coded = false) {
+  function comingCells(w, loads, coded = false, keeps = false) {
     const r = w.route;
     /** @type {SetupStep[]} */
     const steps = [];
@@ -43225,7 +43398,7 @@
     );
     const planned = loads ? r.loads || [] : [];
     const fuel = plannedFuel(r);
-    if (loads && fuel !== null) {
+    if (loads && fuel !== null && !keeps) {
       figures.push({ label: "Fuel", value: plannedText(fuel, r) });
     }
     const payload = planned.filter((l) => !l.fuel);
@@ -44441,6 +44614,11 @@
     ],
     ["loadsSwitch", "With fuel and payload", "Off: you load them yourself"],
     [
+      "refuelSwitch",
+      "Refuel at stops",
+      "Off: after a landing the fuel aboard stays, only the payload loads",
+    ],
+    [
       "nextSwitch",
       "Next frequency on standby",
       "On COM1, e.g. the Tower while you talk to Ground",
@@ -44837,6 +45015,7 @@
         "tools",
         div("setupSwitch", "sdc-switch"),
         div("loadsSwitch", "sdc-switch"),
+        div("refuelSwitch", "sdc-switch"),
         div("nextSwitch", "sdc-switch"),
         div("bugSwitch", "sdc-switch"),
         div(
@@ -45005,6 +45184,7 @@
       tap("open", () => sender.openInSkyDemon());
       tap("setupSwitch", () => sender.toggleSetup());
       tap("loadsSwitch", () => sender.toggleLoads());
+      tap("refuelSwitch", () => sender.toggleRefuel());
       tap("nextSwitch", () => sender.toggleNext());
       tap("bugSwitch", () => sender.toggleBug());
       r.log.instance.addEventListener("click", (e) => this.tapLog(e));
@@ -45134,6 +45314,8 @@
           sender.setupSwitch.status,
           sender.loadsSwitch.on,
           sender.loadsSwitch.status,
+          sender.refuelSwitch.on,
+          sender.refuelSwitch.status,
           sender.nextSwitch.on,
           sender.nextSwitch.status,
           sender.bugSwitch.on,
@@ -46123,7 +46305,18 @@
         (s.loadsEarly() === "loaded" ||
           (s.setUpSaid() !== "" && s.setUpHolds(s.route || d.route)))
       ) {
-        loaded = markedHtml("ok", "Loaded with the cockpit set-up");
+        // The fuel beside it is the planned one, not that kept at a stop.
+        const kept = (
+          s.setupState.get() || s.setupLines.get().join("\n")
+        ).includes("kept: " + KEPT_WHY);
+        loaded = markedHtml(
+          "ok",
+          !kept
+            ? "Loaded with the cockpit set-up"
+            : (d.route.loads || []).some((l) => !l.fuel)
+              ? "Payload loaded with the cockpit set-up, the fuel aboard stays"
+              : "The fuel aboard stays: " + KEPT_WHY,
+        );
       }
       this.part("loadedLine", d ? loaded : "");
       // Else below the line of the loads, where it has one: nothing is left to
@@ -46266,6 +46459,7 @@
         escapeHtml(
           s.setupSwitch.status.get() ||
             s.loadsSwitch.status.get() ||
+            s.refuelSwitch.status.get() ||
             s.nextSwitch.status.get() ||
             s.bugSwitch.status.get(),
         ),

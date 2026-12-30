@@ -2,5 +2,6 @@
   "cockpitSetup": false,
   "cockpitLoads": true,
   "cockpitNext": true,
-  "cockpitBug": true
+  "cockpitBug": true,
+  "cockpitRefuel": true
 }

@@ -97,7 +97,7 @@ release, so please check with the latest one.
   plain text, which programs running as you can read; the key is never
   in the settings file or the log. The cockpit set-up's switches are
   there too, in `cockpit-setup.txt`, `cockpit-loads.txt`,
-  `cockpit-next.txt` and `cockpit-bug.txt`, and the cruise
+  `cockpit-refuel.txt`, `cockpit-next.txt` and `cockpit-bug.txt`, and the cruise
   measured in your flights, by the aircraft's name in the sim, in
   `measured.json`, your own takeoff and landing distances, by SkyDemon's
   aircraft, in `distances.json`, when the MSFS started that the EFB page's
@@ -279,24 +279,24 @@ so often; your clicks in the tray menu aren't counted. With SkyDemon
 routes off, all but `/weather`, `/efb-page`, `/fis` and `/script-error`
 are refused.
 
-| Request            | Takes                                     | Does                                              | At most                                             |
-| ------------------ | ----------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
-| `/vatsim`          | the route's number and the save it is of  | opens VATSIM's form                               | 20 an hour                                          |
-| `/simbrief`        | the same                                  | opens SimBrief's page                             | 20 an hour                                          |
-| `/aircraft`        | a body: the sim's values of the aircraft  | writes a new file, and may ask SimBrief           | one at a time, every 2 s, 30 an hour, 6 to SimBrief |
-| `/measured`        | a body: the cruise at up to 8 altitudes   | writes `measured.json`, of 50 aircraft at most    | every 2 s, 30 an hour                               |
-| `/distances`       | a body: runways, their air, your figures  | tells what is needed; may write `distances.json`  | your figures every second, 120 an hour              |
-| `/simbrief-import` | nothing                                   | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
-| `/simbrief-answer` | a question's ID, `replace=1` or `=0`      | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
-| `/simbrief-open`   | nothing                                   | opens `SimBrief.flightplan` in SkyDemon           | every 5 s, 20 an hour                               |
-| `/cockpit-setup`   | `on=`, `loads=`, `next=`, `bug=`: 1 or 0  | writes the switch's file, e.g. `cockpit-next.txt` | 60 an hour                                          |
-| `/pick-route`      | the route's number and the save it is of  | hands out that route of the newest file           | every second, 60 an hour                            |
-| `/ask-plugin`      | `do=load` with the route's ID, `do=setup` | has the route plugin load the route or set up     | every second, 60 an hour                            |
-| `/weather`         | a body: up to 30 METARs, and `notes`      | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |
-| `/efb-page`        | a body: what the EFB app's page shows     | shows it in the page's window                     | while one is open, 4 a second                       |
-| `/balance`         | the route's ID, and two elevations        | tells the route's balance, as planned             | as often as asked                                   |
-| `/fis`             | a position, and an ICAO code or altitude  | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
-| `/script-error`    | which script didn't start, and why        | writes a line of the log                          | 100 an hour of each script, as it changes           |
+| Request            | Takes                                               | Does                                              | At most                                             |
+| ------------------ | --------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
+| `/vatsim`          | the route's number and the save it is of            | opens VATSIM's form                               | 20 an hour                                          |
+| `/simbrief`        | the same                                            | opens SimBrief's page                             | 20 an hour                                          |
+| `/aircraft`        | a body: the sim's values of the aircraft            | writes a new file, and may ask SimBrief           | one at a time, every 2 s, 30 an hour, 6 to SimBrief |
+| `/measured`        | a body: the cruise at up to 8 altitudes             | writes `measured.json`, of 50 aircraft at most    | every 2 s, 30 an hour                               |
+| `/distances`       | a body: runways, their air, your figures            | tells what is needed; may write `distances.json`  | your figures every second, 120 an hour              |
+| `/simbrief-import` | nothing                                             | imports your latest SimBrief plan                 | one at a time, every 5 s, 6 an hour                 |
+| `/simbrief-answer` | a question's ID, `replace=1` or `=0`                | replaces your changed plan, or keeps it           | every second, 40 an hour                            |
+| `/simbrief-open`   | nothing                                             | opens `SimBrief.flightplan` in SkyDemon           | every 5 s, 20 an hour                               |
+| `/cockpit-setup`   | `on=`, `loads=`, `refuel=`, `next=`, `bug=`: 1 or 0 | writes the switch's file, e.g. `cockpit-next.txt` | 60 an hour                                          |
+| `/pick-route`      | the route's number and the save it is of            | hands out that route of the newest file           | every second, 60 an hour                            |
+| `/ask-plugin`      | `do=load` with the route's ID, `do=setup`           | has the route plugin load the route or set up     | every second, 60 an hour                            |
+| `/weather`         | a body: up to 30 METARs, and `notes`                | sends the METARs out with GDL90                   | every 2 s, 60 an hour                               |
+| `/efb-page`        | a body: what the EFB app's page shows               | shows it in the page's window                     | while one is open, 4 a second                       |
+| `/balance`         | the route's ID, and two elevations                  | tells the route's balance, as planned             | as often as asked                                   |
+| `/fis`             | a position, and an ICAO code or altitude            | asks openAIP for the sectors there, with your key | 60 new positions an hour, 300 asked again           |
+| `/script-error`    | which script didn't start, and why                  | writes a line of the log                          | 100 an hour of each script, as it changes           |
 
 A body, which only `/aircraft`, `/measured`, `/distances`, `/weather` and
 `/efb-page` have, is of at most 32 KiB, that of `/efb-page` 1 MiB, and must
@@ -327,7 +327,7 @@ come within 5 seconds.
   with a program whose path names SkyDemon.
 - `/cockpit-setup` turns the
   [cockpit set-up](docs/cockpit-setup.md#the-switch), or the fuel and
-  payload in it, on or off, and writes the file only as that changes; its
+  payload in it, or the fuel at stops, on or off, and writes the file only as that changes; its
   answers name no folder by a full path.
 - `/pick-route` picks
   [which route of the newest file](docs/routes.md#routes-with-several-landings)
@@ -515,7 +515,7 @@ it to the EFB app in MSFS, and a click on the window's pin.
   change a post on its way, nor send one seen before once more. What isn't
   proven is refused before its body is read, and a body that isn't the
   one proven after.
-- **What a tap may do** is a fixed list of 14 names, those of the page's
+- **What a tap may do** is a fixed list of 18 names, those of the page's
   buttons, e.g. to send the route, set up the cockpit, tune a frequency the
   page shows or import the SimBrief plan: never a value to set, a file, an
   address or a command. The app does each as a tap on its own page, with
