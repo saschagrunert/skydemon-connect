@@ -345,7 +345,13 @@ function heard(app) {
     return wanted === null ? "" : NOT_HERE;
   }
   const words = windStatus(flight.id);
-  return words && `${words} for ${zuluOfDay(air.departure, Date.now())}`;
+  return (
+    words &&
+    [
+      `${words} for ${zuluOfDay(air.departure, Date.now())}`,
+      ...daylightOf(app, flight),
+    ].join(". ")
+  );
 }
 
 /**
@@ -427,6 +433,18 @@ function failurePanel(app, flight, failure) {
 }
 
 /**
+ * What the plan says of a takeoff or a landing in the dark, as here is where
+ * its time is picked.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ */
+const daylightOf = (app, flight) =>
+  planOf(app, flight, null)
+    .notes.filter(({ code }) => code === "daylight")
+    .map(({ text }) => text);
+
+/**
  * When the flight leaves, and the forecast for it.
  *
  * @param {App} app
@@ -448,6 +466,7 @@ function departurePanel(app, flight) {
           : [
               ...setAside(app, flight).map((one) => asideWords(one, now)),
               ...outOfOrder(app, flight.id),
+              ...daylightOf(app, flight),
             ]),
       ];
   return h(

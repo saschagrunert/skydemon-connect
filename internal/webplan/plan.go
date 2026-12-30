@@ -17,25 +17,26 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 	figures := p.figuresOf(picked)
 	now := time.UnixMilli(arg.Now)
 	fields, asks := p.fieldsOf(s, arg.Fields, arg.GoingOnKg, figures, now)
-	s.Fields = fields
+	s.Fields, s.CrossLimitKt = fields, figures.CrossLimitKt
 
 	out := Plan{
-		Flight:     picked.Flight.Head.ID,
-		Picks:      picked.Taken,
-		Changed:    picked.Changed,
-		Flown:      p.choiceOf(s),
-		Planned:    nil,
-		Still:      s.still(),
-		Points:     p.planPoints(s),
-		Procedures: picked.Route.planProcedures(s.Way),
-		Fuel:       nil,
-		Weight:     s.Weight,
-		Balance:    s.Balance,
-		Fields:     s.Fields,
-		Asks:       asks,
-		Known:      figures.Known(),
-		Rate:       p.rateOf(picked.Craft),
-		Notes:      notesOf(s, now),
+		Flight:       picked.Flight.Head.ID,
+		Picks:        picked.Taken,
+		Changed:      picked.Changed,
+		Flown:        p.choiceOf(s),
+		Planned:      nil,
+		Still:        s.still(),
+		Points:       p.planPoints(s),
+		Procedures:   picked.Route.planProcedures(s.Way),
+		Fuel:         nil,
+		Weight:       s.Weight,
+		Balance:      s.Balance,
+		Fields:       s.Fields,
+		Asks:         asks,
+		Known:        figures.Known(),
+		CrossLimitKt: s.CrossLimitKt,
+		Rate:         p.rateOf(picked.Craft),
+		Notes:        notesOf(s, now),
 	}
 
 	rows := []Choice{out.Flown}

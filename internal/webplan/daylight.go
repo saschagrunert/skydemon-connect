@@ -1,0 +1,203 @@
+package webplan
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+)
+
+// longestTaxi is how much later than counted a SimBrief plan's flight may
+// land, whose time is the one off blocks.
+const longestTaxi = 30 * time.Minute
+
+// daylightNote tells of a VFR flight that takes off or lands between sunset
+// and sunrise: only that, as what counts as night is another thing in each
+// country, and the pilot may well want it. Nothing is said without a time, nor
+// of a route that is IFR in part, as nobody knows here in which.
+func daylightNote(s *sums, add adder) {
+	r, head := s.Pick.Route, &s.Pick.Flight.Head
+
+	off, ok := s.leaves()
+	if !ok || r.Head.Rules != RulesVFR {
+		return
+	}
+
+	start := darkAt(r.start(), called(RoleFrom, &head.From), off)
+
+	var end *dark
+
+	if s.Flown != nil {
+		lands := off.Add(time.Duration(s.Minutes) * time.Minute)
+		end = darkAt(r.end(), called(RoleTo, &head.To), lands)
+	}
+
+	verb, least := "Takes off ", ""
+	if r.Head.Source == SourceSimBrief {
+		verb, least, end = "Off blocks ", "at least ", end.orLater()
+	}
+
+	switch {
+	case start == nil && end == nil:
+	case end == nil:
+		add(NoteDaylight, false, "%s%s.", verb, start.text(""))
+	case start == nil:
+		add(NoteDaylight, false, "Lands %s.", end.text(least))
+	default:
+		add(NoteDaylight, false, "%s%s.", verb, bothText(start, end, least))
+	}
+}
+
+// bothText is what start and end are in one sentence, with least before the
+// figure of the end, e.g. "12 min and lands 53 min after sunset (EDKB 19:48Z,
+// EDFE 19:38Z)". No time goes to another line than its place.
+func bothText(start, end *dark, least string) string {
+	side, ok := nearerSide(start, end)
+	if !ok {
+		return start.text("") + " and lands " + end.text(least)
+	}
+
+	first, last := start.Turns[side], end.Turns[side]
+	where := start.Place + nbsp + first.clock()
+
+	if start.Place != end.Place || first.clock() != last.clock() {
+		where += ", " + end.Place + nbsp + last.clock()
+	}
+
+	return fmt.Sprintf("%s and lands %s%s %s (%s)",
+		hoursText(first.Far), least, hoursText(last.Far), side, where)
+}
+
+// leaves is when s leaves, as the page tells it: as its wind is for, else by
+// its route, not ok where neither says so.
+func (s *sums) leaves() (time.Time, bool) {
+	var off time.Time
+
+	switch own := s.Pick.Route.Head.OffBlocks; {
+	case s.Pick.Air != nil:
+		off = s.Pick.Air.Off
+	case own != nil:
+		off = time.UnixMilli(*own)
+	default:
+		return off, false
+	}
+
+	return off.Truncate(time.Minute), true
+}
+
+// sunSide is on which side of a night a time is told from, as it is said.
+type sunSide string
+
+const (
+	afterSunset   sunSide = "after sunset"
+	beforeSunrise sunSide = "before sunrise"
+)
+
+// turn is a sunset or a sunrise, and how Far from it a time is.
+type turn struct {
+	At  time.Time
+	Far time.Duration
+}
+
+func (t turn) clock() string { return t.At.Format("15:04") + "Z" }
+
+// dark is a time between sunset and sunrise at an airfield that is called Place
+// in a sentence: Turns has these two, or only one, or none where the sun isn't
+// up at all around then.
+type dark struct {
+	Place string
+	Turns map[sunSide]turn
+}
+
+// darkAt is that of a time, in whole minutes, nil by day.
+func darkAt(point *flightplan.Point, place string, when time.Time) *dark {
+	around, ok := nightAt(point.Lat, point.Lon, when)
+	if !ok {
+		return nil
+	}
+
+	out := &dark{Place: place, Turns: map[sunSide]turn{}}
+
+	if !around.Sunset.IsZero() {
+		out.Turns[afterSunset] = turn{At: around.Sunset, Far: when.Sub(around.Sunset)}
+	}
+
+	if !around.Sunrise.IsZero() {
+		out.Turns[beforeSunrise] = turn{At: around.Sunrise, Far: around.Sunrise.Sub(when)}
+	}
+
+	for _, one := range out.Turns {
+		if one.Far < time.Minute {
+			return nil
+		}
+	}
+
+	return out
+}
+
+// orLater is d of a flight that may be there a while later: only how long after
+// the sunset it is stays true, and nothing where the sun may be up by then.
+func (d *dark) orLater() *dark {
+	if d == nil || len(d.Turns) == 0 {
+		return d
+	}
+
+	behind, ok := d.Turns[afterSunset]
+	if ahead, has := d.Turns[beforeSunrise]; !ok || has && ahead.Far <= longestTaxi {
+		return nil
+	}
+
+	return &dark{Place: d.Place, Turns: map[sunSide]turn{afterSunset: behind}}
+}
+
+// text is d in a sentence, from the nearer side, e.g. "14 min after sunset at
+// EDFE (19:38Z)", with least before the figure.
+func (d *dark) text(least string) string {
+	side, ok := nearerSide(d, d)
+	if !ok {
+		return "in the polar night at " + d.Place
+	}
+
+	one := d.Turns[side]
+
+	return fmt.Sprintf("%s%s %s at %s (%s)", least, hoursText(one.Far), side, d.Place, one.clock())
+}
+
+// nearerSide is the side of one night that two times are told from, the one that is
+// nearer to one of them, not ok where they have none in common.
+func nearerSide(a, b *dark) (sunSide, bool) {
+	var (
+		out     sunSide
+		nearest time.Duration
+	)
+
+	for _, side := range []sunSide{afterSunset, beforeSunrise} {
+		one, hasOne := a.Turns[side]
+		other, hasOther := b.Turns[side]
+
+		if !hasOne || !hasOther || one.At.Sub(other.At).Abs() > solarDay/2 {
+			continue
+		}
+
+		if far := min(one.Far, other.Far); out == "" || far < nearest {
+			out, nearest = side, far
+		}
+	}
+
+	return out, out != ""
+}
+
+// hoursText is a time to the minute, e.g. "14 min" or "2 h 5 min".
+func hoursText(long time.Duration) string {
+	all := int(long / time.Minute)
+	hours, rest := all/minutesPerHour, all%minutesPerHour
+
+	switch {
+	case hours == 0:
+		return fmt.Sprintf("%d min", rest)
+	case rest == 0:
+		return fmt.Sprintf("%d h", hours)
+	}
+
+	return fmt.Sprintf("%d h %d min", hours, rest)
+}

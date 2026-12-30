@@ -282,6 +282,7 @@ test("the pilot's own of all kinds are kept, those changed last", () => {
     registration: "D-EXXA",
     takeoffM: 500,
     landingM: 0,
+    crossLimitKt: 15,
   };
   assert.deepEqual(keptMine(), NOTHING);
   const mine = {

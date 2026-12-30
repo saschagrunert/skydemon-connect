@@ -60,6 +60,23 @@ export function metresOf(text) {
     : null;
 }
 
+/** The most of a limit for the crosswind, kt, as Go has it. */
+const MOST_KT = 99;
+
+export const RANGE_KT = `1 to ${MOST_KT}\u00a0kt, please.`;
+
+/**
+ * What is typed as knots, also as "15 kt", null for what can't be a limit.
+ *
+ * @param {string} text
+ */
+export function knotsOf(text) {
+  const knots = Number(text.replace(/\s*(kt|kts|kn)$/i, "").trim() || NaN);
+  return Number.isInteger(knots) && knots >= 1 && knots <= MOST_KT
+    ? knots
+    : null;
+}
+
 /**
  * How long what is typed in stays.
  *

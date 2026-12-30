@@ -411,6 +411,7 @@ plan.balance.room[3] {"by":105,"limit":"aft","min":0}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1050,"mm":2445}
 plan.changed []
+plan.crossLimitKt 0
 plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 plan.fields[0].at null
@@ -418,11 +419,13 @@ plan.fields[0].best ""
 plan.fields[0].code "EDKB"
 plan.fields[0].counted []
 plan.fields[0].course 110
+plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
+plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
@@ -463,11 +466,13 @@ plan.fields[1].best ""
 plan.fields[1].code "EDFE"
 plan.fields[1].counted []
 plan.fields[1].course 264
+plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
+plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
@@ -636,6 +641,7 @@ plan.balance.room[3] {"by":331,"limit":"light","min":42}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1026,"mm":1031}
 plan.changed ["altitude","aircraft"]
+plan.crossLimitKt 0
 plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 plan.fields[0].at null
@@ -643,11 +649,13 @@ plan.fields[0].best ""
 plan.fields[0].code "EDKB"
 plan.fields[0].counted []
 plan.fields[0].course 110
+plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
+plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sums.assumed []
@@ -668,11 +676,13 @@ plan.fields[1].best ""
 plan.fields[1].code "EDFE"
 plan.fields[1].counted []
 plan.fields[1].course 84
+plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
+plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sums.assumed []
@@ -874,6 +884,7 @@ plan.balance.room[3] {"by":107,"limit":"aft","min":0}
 plan.balance.state "inside"
 plan.balance.takeoff {"kg":1053,"mm":2443}
 plan.changed []
+plan.crossLimitKt 0
 plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"EDKB","name":"Bonn-Hangelar","near":""}
 plan.fields[0].at null
@@ -881,11 +892,13 @@ plan.fields[0].best ""
 plan.fields[0].code "EDKB"
 plan.fields[0].counted []
 plan.fields[0].course 110
+plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
+plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
@@ -926,11 +939,13 @@ plan.fields[1].best ""
 plan.fields[1].code "EDFE"
 plan.fields[1].counted []
 plan.fields[1].course 264
+plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
+plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sums.assumed ["wind not known, none counted","temperature not known, 15 to 30 °C counted","pressure not known, 1013 hPa counted"]
@@ -975,11 +990,13 @@ plan.fields[2].best ""
 plan.fields[2].code "EDFM"
 plan.fields[2].counted []
 plan.fields[2].course null
+plan.fields[2].crossForATime null
 plan.fields[2].crossGustKt []
 plan.fields[2].dry false
 plan.fields[2].forATime null
 plan.fields[2].hint ""
 plan.fields[2].metar null
+plan.fields[2].overCross []
 plan.fields[2].qnh null
 plan.fields[2].role "alternate"
 plan.fields[2].sums {"assumed":[],"by":"By the DA40 D's handbook, revision 5","ends":[],"reason":"No runway known","source":"DA 40 D Flughandbuch 6.01.05, 2008, revision 5; 1 % more, for what a reading of its chart may be off","why":""}
@@ -1258,6 +1275,7 @@ aircraft.weights.tankArms [2630]
 plan.asks []
 plan.balance null
 plan.changed []
+plan.crossLimitKt 0
 plan.fields[0].air null
 plan.fields[0].airfield {"coded":true,"id":"KAAA","name":"","near":""}
 plan.fields[0].at null
@@ -1265,11 +1283,13 @@ plan.fields[0].best ""
 plan.fields[0].code "KAAA"
 plan.fields[0].counted []
 plan.fields[0].course null
+plan.fields[0].crossForATime null
 plan.fields[0].crossGustKt []
 plan.fields[0].dry false
 plan.fields[0].forATime null
 plan.fields[0].hint ""
 plan.fields[0].metar null
+plan.fields[0].overCross []
 plan.fields[0].qnh null
 plan.fields[0].role "from"
 plan.fields[0].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
@@ -1284,11 +1304,13 @@ plan.fields[1].best ""
 plan.fields[1].code "KBBB"
 plan.fields[1].counted []
 plan.fields[1].course null
+plan.fields[1].crossForATime null
 plan.fields[1].crossGustKt []
 plan.fields[1].dry false
 plan.fields[1].forATime null
 plan.fields[1].hint ""
 plan.fields[1].metar null
+plan.fields[1].overCross []
 plan.fields[1].qnh null
 plan.fields[1].role "to"
 plan.fields[1].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}
@@ -1303,11 +1325,13 @@ plan.fields[2].best ""
 plan.fields[2].code "KCCC"
 plan.fields[2].counted []
 plan.fields[2].course null
+plan.fields[2].crossForATime null
 plan.fields[2].crossGustKt []
 plan.fields[2].dry false
 plan.fields[2].forATime null
 plan.fields[2].hint ""
 plan.fields[2].metar null
+plan.fields[2].overCross []
 plan.fields[2].qnh null
 plan.fields[2].role "alternate"
 plan.fields[2].sums {"assumed":[],"by":"","ends":[],"reason":"No runway known","source":"","why":""}

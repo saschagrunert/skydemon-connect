@@ -941,6 +941,55 @@ windTest(
   },
 );
 
+/** What is said of a takeoff or a landing in the dark. */
+const dark = async (lines) =>
+  (await lines.allTextContents())
+    .filter((text) => /sunset|sunrise/.test(text))
+    .map((text) => text.replace(/\s+/g, " "));
+
+windTest(
+  "a VFR flight in the dark says so, as its hour is picked, too",
+  PC,
+  async ({ page, sky }) => {
+    const notes = page.locator(".notes p");
+    sky.answer = windOf(always(120, 30));
+    await addWind(page);
+    assert.deepEqual(await dark(notes), []);
+    await openSheet(page);
+    assert.deepEqual(await dark(sheet(page).locator(".note")), []);
+    await leaveAt(page, NOW + 5.3 * HOUR);
+    await page.locator(".facts").getByText("19:00Z").waitFor();
+    const [late] = await dark(notes);
+    assert.match(late, /^Lands \d+ min after sunset at EDFE \(19:38Z\)\.$/);
+    assert.deepEqual(await dark(sheet(page).locator(".note")), [late]);
+    await sheet(page)
+      .getByText(`Forecast counted for 19:00Z. ${late}`)
+      .waitFor({ state: "attached" });
+    // It is to know, not to check.
+    const line = notes.filter({ hasText: "sunset" });
+    assert.equal(await line.locator(".dot.open").count(), 1);
+    assert.equal(await line.locator(".dot.amber").count(), 0);
+
+    await leaveAt(page, NOW + 6.3 * HOUR);
+    await page.locator(".facts").getByText("20:00Z").waitFor();
+    const [both] = await dark(notes);
+    assert.match(
+      both,
+      /^Takes off 12 min and lands (1 h )?\d+ min after sunset \(EDKB 19:48Z, EDFE 19:38Z\)\.$/,
+    );
+    await close(page);
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [320, 390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        assert.deepEqual(await faults(page), [], `${colorScheme}, ${width} px`);
+        assert.deepEqual(await dark(notes), [both]);
+      }
+    }
+  },
+);
+
 windTest(
   "a SimBrief plan leaves off blocks, and says whose wind is whose",
   PC,
@@ -1349,7 +1398,8 @@ windTest(
     assert.deepEqual(await places(), still);
     await openSheet(page);
     await tap(page, "wind-off");
-    await dateIs(page.context(), NOW + 7 * HOUR);
+    // A day later, in daylight as well: a flight in the dark has one note more.
+    await dateIs(page.context(), NOW + 24 * HOUR);
     sky.answer = windOf(always(130, 130));
     await addWind(page);
     assert.match(await answers(page), /^Time none/);

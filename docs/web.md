@@ -189,6 +189,11 @@ Amber marks what to check first: fuel that doesn't last, that is
 minutes after the landing, a weight over the maximum, and a balance
 outside of its limits, or one that depends on the tanks.
 
+A VFR flight that takes off or lands between sunset and sunrise says so
+beside a ring, also below the time in **Forecast**, e.g.
+`Lands 14 min after sunset at EDFE (19:38Z)`. That is all it says: what counts
+as night differs by country.
+
 To compare routes, open several between the same two airfields, the next one
 with **Add a route or aircraft** beside the question. Routes that follow
 each other are added up as a trip, one a file flies twice with both its
@@ -381,8 +386,17 @@ and the METAR and the TAF of the airport beside the airfield">
   displaced threshold listed for its number still counts for the landing.
 - A flight later in a trip may weigh more **without refuelling** than in its
   own file: then that counts, and the page says so.
-- **Your own distances** takes those of your aircraft's handbook, for
-  aircraft the page has none of, and in place of one it has.
+- **Your own figures** takes the distances of your aircraft's handbook, for
+  aircraft the page has none of, and in place of one it has. **Most
+  crosswind**, there, is your own limit, or the one demonstrated in the
+  handbook: where the crosswind or its gusts are over it, an amber dot and
+  e.g. `over your 15 kt` say so, and in the runways to pick from each of those
+  has the dot. Each of the forecast, the TAF and the METAR that counts is
+  compared, not only the wind of the figures, e.g.
+  `METAR EDDK: 14 kt from the right, 21 in gusts, over your 12 kt`. What is
+  only for a time is told where the others are within it, e.g.
+  `For a time crosswind may be over your 12 kt, by the TAF`. The runway taken
+  stays the same. Without a limit nothing is marked.
 - The runways are OurAirports', which lacks some values: a displaced
   threshold it lacks counts as none, see
   [what isn't counted](distances.md#what-isnt-counted). Check them in the
@@ -471,8 +485,8 @@ choose to forget it there:
 - the aircraft you opened, for the next time,
 - the names of waypoints in the files and SimBrief plans you opened, with
   their positions, likewise,
-- the distances, runways, hourly rates and fuel prices you entered, the
-  currency, and the power you picked last for each aircraft, likewise,
+- the distances, crosswind limits, runways, hourly rates and fuel prices you
+  entered, the currency, and the power you picked last for each aircraft, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - whether each flight gets its forecast by itself, likewise,
@@ -559,6 +573,10 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   its own limits, see [above](#weight-and-balance).
 - **Takeoff and landing** are your aircraft's by its handbook or your own
   figures, see [Takeoff and landing distances](distances.md).
+- **Sunset and sunrise** are worked out on your device for each airfield, for
+  a level horizon, good to a minute or two. The takeoff is that shown, and
+  the landing is so long after it as the time shown. A SimBrief plan has the
+  time off blocks, so it lands `at least` so long after sunset.
 - **The performance on Aircraft** is counted as a flight is. Full tanks
   start at sea level with all that is usable less the taxi fuel, climb,
   cruise until the rest is what the descent takes, and descend to sea level.

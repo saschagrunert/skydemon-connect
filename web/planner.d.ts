@@ -450,7 +450,7 @@ export interface NamedPoint {
 
 /** What the page keeps of the pilot's own, see Calls.mine. */
 export interface Mine {
-  /** The distances of an aircraft, one entry each. */
+  /** The distances of an aircraft and its crosswind limit, one entry each. */
   distances: OwnOf[];
   /** The runway of an airfield, one entry each. */
   runways: MyRunway[];
@@ -525,6 +525,11 @@ export interface OwnOf {
   registration: string;
   takeoffM: number;
   landingM: number;
+  /**
+   * The most crosswind the pilot wants with it, in whole kt, 1 to 99, 0 for no
+   * limit. One kept by an older version of the page is without, which is 0.
+   */
+  crossLimitKt: number;
 }
 
 /** A runway the pilot has typed in. */
@@ -1309,6 +1314,8 @@ export interface Plan {
   asks: ReportAsk[];
   /** What the form for the pilot's own distances of the aircraft starts from. */
   known: Known;
+  /** The pilot's own limit for the crosswind, see OwnOf, 0 for none. */
+  crossLimitKt: number;
   /** What the aircraft costs, null without a known one. */
   rate: Rate | null;
   /** What to tell beside the figures, the ones to check first. */
@@ -1367,6 +1374,14 @@ export interface PlanField {
    * sums.ends: [] in a calm, and where the gusts aren't known.
    */
   crossGustKt: (number | null)[];
+  /**
+   * Where the crosswind, or that in gusts, is over Plan.crossLimitKt, for
+   * each of sums.ends: "" by the wind in counted, and where only another one
+   * that may count is over it, that in words, e.g. "METAR EDDK: 14 kt from the
+   * left, 21 in gusts". null for within the limit, [] without one. Of a wind
+   * from any side all of it counts.
+   */
+  overCross: (string | null)[];
   /** When the flight is there, null in still air, or where nobody knows. */
   at: number | null;
   /**
@@ -1388,6 +1403,11 @@ export interface PlanField {
    * a time it may need 740 m, by the TAF", else null. It isn't counted.
    */
   forATime: WorseWind | null;
+  /**
+   * Likewise where only such a wind is over Plan.crossLimitKt: "For a time
+   * crosswind may be over your 12 kt, by the TAF".
+   */
+  crossForATime: WorseWind | null;
   /** "METAR" where tempC is its own, else "". */
   tempBy: string;
 }
@@ -1995,9 +2015,12 @@ export interface Note {
    * - "elevation": that a field's elevation isn't known, so the climb is
    *   counted from sea level.
    * - "routes": that routes of the file were left out.
-   * - "runway": which runways are too short, or shorter than advised.
+   * - "runway": which runways are too short, or shorter than advised, and
+   *   where the crosswind is over Plan.crossLimitKt.
    * - "way-back": what a way back the page made has otherwise than the way
    *   there, and that this has other loads by now.
+   * - "daylight": that a VFR flight takes off or lands between sunset and
+   *   sunrise, which nobody has to check.
    */
   code:
     | "aircraft"
@@ -2013,7 +2036,8 @@ export interface Note {
     | "elevation"
     | "routes"
     | "runway"
-    | "way-back";
+    | "way-back"
+    | "daylight";
   /** The sentence, or two. */
   text: string;
   /** Whether the pilot has something to check: shown first, marked. */
