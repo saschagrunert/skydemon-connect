@@ -15,6 +15,9 @@ const (
 	// sunRim is how high the middle of the sun is, in degrees, as its upper
 	// limb is just at the horizon: half of its width and the usual refraction.
 	sunRim = -0.833
+	// sunDeep is that as the civil twilight ends in the evening, or begins in
+	// the morning: between these it is night by the rules of the air.
+	sunDeep = -6
 	// degPerHour is how far the sun goes in an hour.
 	degPerHour = 15
 	solarDay   = 24 * time.Hour
@@ -57,13 +60,17 @@ func sunAt(at time.Time) (float64, float64) {
 }
 
 // isLight reports whether any of the sun is above the horizon of a place.
-func isLight(lat, lon float64, at time.Time) bool {
+func isLight(lat, lon float64, at time.Time) bool { return isAbove(sunRim, lat, lon, at) }
+
+// isAbove reports whether the middle of the sun is so many degrees high at a
+// place, or higher.
+func isAbove(deg, lat, lon float64, at time.Time) bool {
 	north, west := sunAt(at)
 	sinLat, cosLat := math.Sincos(lat / position.DegPerRad)
 	sinSun, cosSun := math.Sincos(north / position.DegPerRad)
 	high := sinLat*sinSun + cosLat*cosSun*math.Cos((west+lon)/position.DegPerRad)
 
-	return high >= math.Sin(sunRim/position.DegPerRad)
+	return high >= math.Sin(deg/position.DegPerRad)
 }
 
 // night is a time between sunset and sunrise: when these are, to the minute,

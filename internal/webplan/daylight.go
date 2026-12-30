@@ -5,15 +5,20 @@ import (
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 )
 
 // longestTaxi is how much later than counted a SimBrief plan's flight may
 // land, whose time is the one off blocks.
 const longestTaxi = 30 * time.Minute
 
+// nightPlan is for a VFR flight at night, by SERA.4001 and SERA.5005: nearly
+// all that a route is saved for leave the vicinity of their airfield.
+const nightPlan = " In Europe, VFR at night needs a flight plan."
+
 // daylightNote tells of a VFR flight that takes off or lands between sunset
-// and sunrise: only that, as what counts as night is another thing in each
-// country, and the pilot may well want it. Nothing is said without a time, nor
+// and sunrise, and that it needs a flight plan where some of it is at night: no
+// more, as the pilot may well want it. Nothing is said without a time, nor
 // of a route that is IFR in part, as nobody knows here in which.
 func daylightNote(s *sums, add adder) {
 	r, head := s.Pick.Route, &s.Pick.Flight.Head
@@ -23,29 +28,51 @@ func daylightNote(s *sums, add adder) {
 		return
 	}
 
-	start := darkAt(r.start(), called(RoleFrom, &head.From), off)
+	from, last, lands := r.start(), r.start(), off
+	start := darkAt(from, called(RoleFrom, &head.From), off)
 
 	var end *dark
 
 	if s.Flown != nil {
-		lands := off.Add(time.Duration(s.Minutes) * time.Minute)
-		end = darkAt(r.end(), called(RoleTo, &head.To), lands)
+		last, lands = r.end(), off.Add(time.Duration(s.Minutes)*time.Minute)
+		end = darkAt(last, called(RoleTo, &head.To), lands)
 	}
 
 	verb, least := "Takes off ", ""
 	if r.Head.Source == SourceSimBrief {
 		verb, least, end = "Off blocks ", "at least ", end.orLater()
+		// The flight may be at night only by how long it taxies.
+		lands = lands.Add(longestTaxi)
 	}
+
+	plan := planAtNight(from, last, off, lands)
 
 	switch {
 	case start == nil && end == nil:
 	case end == nil:
-		add(NoteDaylight, false, "%s%s.", verb, start.text(""))
+		add(NoteDaylight, false, "%s%s.%s", verb, start.text(""), plan)
 	case start == nil:
-		add(NoteDaylight, false, "Lands %s.", end.text(least))
+		add(NoteDaylight, false, "Lands %s.%s", end.text(least), plan)
 	default:
-		add(NoteDaylight, false, "%s%s.", verb, bothText(start, end, least))
+		add(NoteDaylight, false, "%s%s.%s", verb, bothText(start, end, least), plan)
 	}
+}
+
+// planAtNight is nightPlan where the civil twilight is over at any minute of a
+// flight, straight from one point to another, else "": a short night of the
+// summer may begin and end on the way.
+func planAtNight(from, last *flightplan.Point, off, lands time.Time) string {
+	north, east := last.Lat-from.Lat, position.Norm180(last.Lon-from.Lon)
+	long := max(lands.Sub(off), time.Minute)
+
+	for at := off; !at.After(lands); at = at.Add(time.Minute) {
+		part := float64(at.Sub(off)) / float64(long)
+		if !isAbove(sunDeep, from.Lat+part*north, from.Lon+part*east, at) {
+			return nightPlan
+		}
+	}
+
+	return ""
 }
 
 // bothText is what start and end are in one sentence, with least before the

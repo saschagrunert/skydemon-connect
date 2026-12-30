@@ -1702,6 +1702,12 @@ figures. How they are made is in
   The page has no airfield there. From a high one, the climb is shorter
   than counted.
 
+- `Lands 51 min after sunset at EDFE (19:38Z). In Europe, VFR at night needs a flight plan.`
+
+  Some of the flight is after the evening's civil twilight, or before the
+  morning's. File a flight plan if you leave the vicinity of the airfield,
+  or take off earlier.
+
 - `The names and elevations of airfields are missing.`
 
   The page couldn't load its list of airfields. Tap **Load them again**:

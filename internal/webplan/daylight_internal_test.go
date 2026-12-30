@@ -55,14 +55,19 @@ func TestNoteOfDaylight(t *testing.T) {
 		// At the sunset itself it isn't behind it.
 		{exampleAt(18, 57), ""},
 		{exampleAt(18, 58), "Lands 1 min after sunset at EDFE (19:38Z)."},
-		{exampleAt(19, 48), "Lands 51 min after sunset at EDFE (19:38Z)."},
+		// The civil twilight ends there at 20:22Z.
+		{exampleAt(19, 41), "Lands 44 min after sunset at EDFE (19:38Z)."},
+		{exampleAt(19, 42), "Lands 45 min after sunset at EDFE (19:38Z)." + nightPlan},
+		{exampleAt(19, 48), "Lands 51 min after sunset at EDFE (19:38Z)." + nightPlan},
 		{
 			exampleAt(20, 0),
-			"Takes off 12 min and lands 1 h 3 min after sunset (EDKB 19:48Z, EDFE 19:38Z).",
+			"Takes off 12 min and lands 1 h 3 min after sunset (EDKB 19:48Z, EDFE 19:38Z)." +
+				nightPlan,
 		},
 		{
 			exampleAt(1, 30),
-			"Takes off 1 h 48 min and lands 1 h 5 min before sunrise (EDKB 03:18Z, EDFE 03:16Z).",
+			"Takes off 1 h 48 min and lands 1 h 5 min before sunrise (EDKB 03:18Z, EDFE 03:16Z)." +
+				nightPlan,
 		},
 		{exampleAt(3, 0), "Takes off 18 min before sunrise at EDKB (03:18Z)."},
 		{exampleAt(3, 18), ""},
@@ -104,7 +109,7 @@ func TestNoteOfDaylightInWind(t *testing.T) {
 		want string
 	}{
 		"behind":  {300, "Lands 26 min after sunset at EDFE (19:38Z)."},
-		"against": {120, "Lands 45 min after sunset at EDFE (19:38Z)."},
+		"against": {120, "Lands 45 min after sunset at EDFE (19:38Z)." + nightPlan},
 	} {
 		p := openedPlanner(t, opening{Name: exampleFile})
 		air := airIn(t, p, exampleAt(19, 30), exampleAt(10, 42),
@@ -139,13 +144,15 @@ func TestNoteOfDaylightSimBrief(t *testing.T) {
 		want string
 	}{
 		{exampleAt(18, 50), ""},
-		{exampleAt(19, 30), "Lands at least 33 min after sunset at EDFE (19:38Z)."},
+		// Half an hour of taxiing may put the landing at night, from 20:22Z.
+		{exampleAt(19, 10), "Lands at least 13 min after sunset at EDFE (19:38Z)."},
+		{exampleAt(19, 30), "Lands at least 33 min after sunset at EDFE (19:38Z)." + nightPlan},
 		{
 			exampleAt(20, 0),
 			"Off blocks 12 min and lands at least 1 h 3 min after sunset" +
-				" (EDKB 19:48Z, EDFE 19:38Z).",
+				" (EDKB 19:48Z, EDFE 19:38Z)." + nightPlan,
 		},
-		{exampleAt(2, 20), "Off blocks 58 min before sunrise at EDKB (03:18Z)."},
+		{exampleAt(2, 20), "Off blocks 58 min before sunrise at EDKB (03:18Z)." + nightPlan},
 	} {
 		if got := daylightOf(t, p, tc.off, Picks{}); got != tc.want {
 			t.Errorf("at %v: %q", tc.off, got)
@@ -201,6 +208,36 @@ func TestDarkAt(t *testing.T) {
 	}
 }
 
+// Far enough north all of a short night may be on the way, with the takeoff and
+// the landing in the twilight.
+func TestPlanAtNight(t *testing.T) {
+	t.Parallel()
+
+	// Stockholm and Turku.
+	from := &flightplan.Point{Lat: 59.4, Lon: 17.9}
+	last := &flightplan.Point{Lat: 60.5, Lon: 22.3}
+
+	for _, tc := range []struct {
+		off, long int
+		want      string
+	}{
+		{21, 0, ""},
+		{21, 180, nightPlan},
+		{23, 0, nightPlan},
+		{24, 0, ""},
+		{24, 180, ""},
+	} {
+		off := exampleAt(tc.off, 0)
+		if got := planAtNight(from, last, off, exampleAt(tc.off, tc.long)); got != tc.want {
+			t.Errorf("%d min from %v: %q", tc.long, off, got)
+		}
+	}
+
+	if lands := exampleAt(24, 0); planAtNight(last, last, lands, lands) != "" {
+		t.Error("the landing is at night, too")
+	}
+}
+
 // The way back within a night begins and ends at the same airfield as the one
 // there: when that has its sunset stands there once.
 func TestNoteOfRoundFlight(t *testing.T) {
@@ -212,7 +249,7 @@ func TestNoteOfRoundFlight(t *testing.T) {
 	points[len(points)-1] = points[0]
 	f.Head.To = f.Head.From
 
-	const want = "Takes off 12 min and lands 53 min after sunset (EDKB 19:48Z)."
+	const want = "Takes off 12 min and lands 53 min after sunset (EDKB 19:48Z)." + nightPlan
 	if got := daylightOf(t, p, exampleAt(20, 0), Picks{}); got != want {
 		t.Errorf("%q", got)
 	}
