@@ -174,10 +174,11 @@ out until you [pick that](routes.md#routes-with-several-landings) too.
 
 The plan generated stays in SimBrief, e.g. for BeyondATC or Navigraph
 Charts (Flights → Import from SimBrief): your SkyDemon route stays the
-one the avionics get. To fly SimBrief's plan instead, use **Import
-latest SimBrief plan**. But where you change the departure or destination
-on SimBrief's page, or it opened with neither, the plan
-[comes in by itself](#new-plans-by-themselves).
+one the avionics get. For BeyondATC, see also
+[VFR with BeyondATC](flight-plans.md#vfr-with-beyondatc). To fly
+SimBrief's plan instead, use **Import latest SimBrief plan**. But where
+you change the departure or destination on SimBrief's page, or it opened
+with neither, the plan [comes in by itself](#new-plans-by-themselves).
 
 Where the altitude changes on the way, the page gets the changes in the
 route, e.g. `NVO/F070`, but only if all are to flight levels, and the
