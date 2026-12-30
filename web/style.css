@@ -1933,6 +1933,14 @@ noscript p {
   margin-top: 12px;
 }
 
+/* The drawing's own first line has room above it, and what to compare below
+   it is to be seen above the bar of a small phone. */
+@media (max-width: 44.99em) {
+  .hero {
+    margin-top: 0;
+  }
+}
+
 /* As wide as the drawing and as high as the reader's text: its size alone
    says when the page is to be fitted anew. */
 .ruler {

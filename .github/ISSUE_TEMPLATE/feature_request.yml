@@ -6,14 +6,14 @@ body:
     id: problem
     attributes:
       label: What you'd like to do
-      description: What you are trying to do in MSFS or SkyDemon, and what gets in the way.
+      description: What you are trying to do in MSFS, in SkyDemon or in the planner in the browser, and what gets in the way.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
       label: How it could work
-      description: What SkyDemonConnect, the avionics, the EFB app or the tray menu could do.
+      description: What SkyDemonConnect, the avionics, the EFB app, the tray menu or the planner in the browser could do.
   - type: input
     id: aircraft
     attributes:

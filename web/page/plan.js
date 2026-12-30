@@ -99,6 +99,7 @@ import {
   zuluOfDay,
 } from "./text.js";
 import {
+  bothPart,
   fitFlights,
   flightClose,
   flightsPart,
@@ -168,6 +169,8 @@ class PlanPage {
     this.answers = h("div", { class: "nums", "aria-live": "polite" });
     this.draw = h("div", { class: "draw" });
     this.limits = h("p", { class: "limits" });
+    // Kept, for the line of the trip below the drawing of a phone.
+    this.trip = h("div");
     this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
     this.legs = h("section", { class: "log" });
     this.side = h("aside", { class: "side" });
@@ -183,7 +186,9 @@ class PlanPage {
         "section",
         { class: "hero", "aria-label": "The flight" },
         this.draw,
+        // Its words go on the drawing's own, see followDrawing.
         this.limits,
+        this.trip,
         this.ruler,
       ),
       this.legs,
@@ -393,6 +398,7 @@ class PlanPage {
       isComing(flight.id) && this.did.air === null,
     );
     fill(this.limits, limitsWords(app, flight, plan));
+    fill(this.trip, !app.room.tablet && bothPart(app, flight, this.#totals));
     fill(
       this.legs,
       h(

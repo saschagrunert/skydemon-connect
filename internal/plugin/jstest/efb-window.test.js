@@ -495,7 +495,7 @@ test("window: the pilot log of the route flown while the newest route is the nex
   );
   view.onAfterRender(view.render());
   const [here, there] = [pages[0], view.refs].map(
-    (refs) => refs.log.instance.innerHTML,
+    (refs) => refs.log.instance.innerHTML + refs.calls.instance.innerHTML,
   );
   assert.match(there, />Z<.*>Y<.*>AD01<.*data-tune="com 126\.950"/);
   assert.equal(there, here);
@@ -512,6 +512,7 @@ test("window: what is open by itself in the pilot log is so there too, and close
   );
   view.onAfterRender(view.render());
   const [here, log] = [pages[0], view.refs].map((refs) => refs.log.instance);
+  const calls = view.refs.calls.instance;
   const other = view.props.sender;
   const say = (called) => {
     sender.called.set(called);
@@ -519,7 +520,7 @@ test("window: what is open by itself in the pilot log is so there too, and close
     view.showAll();
   };
   const start = { of: "start", name: "", info: "" };
-  assert.match(log.innerHTML, /AD03<.*>TWR\s119\.355</);
+  assert.match(calls.innerHTML, /AD03<.*>TWR\s119\.355</);
   say(start);
   assert.match(log.innerHTML, />TWR\s118\.755</);
   assert.doesNotMatch(log.innerHTML, /AD03/);

@@ -21,6 +21,8 @@ const (
 	sums = "SHA256SUMS"
 	// entry is the page's first script, which index.html starts.
 	entry = "app.js"
+	// planner is the page's Go part.
+	planner = "planner.wasm"
 	// headEnd is where index.html's head ends.
 	headEnd = "  </head>\n"
 	// hashLen is how many characters of the hash name the folder: enough
@@ -36,6 +38,9 @@ var (
 	importRE = regexp.MustCompile(`(?m)^(?:import|export)\b(?:[^;"]*\bfrom)? "(\.[^"]+)"`)
 	// versionRE is where index.html has the version.
 	versionRE = regexp.MustCompile(`(<meta name="version" content=")[^"]*(" />)`)
+	// sizeRE is where it has how many bytes planner.wasm is, for the page to
+	// say how much of it came: the server only says it of what it packed.
+	sizeRE = regexp.MustCompile(`(<meta name="planner-size" content=")[^"]*(" />)`)
 
 	errNoIndex   = errors.New("no " + index)
 	errNoVersion = errors.New(index + ` needs one <meta name="version" content="" />`)
@@ -52,7 +57,7 @@ func shipped(p string) bool {
 // steady is whether the file name keeps its address in every version, see
 // the command's comment.
 func steady(name string) bool {
-	return name == "manifest.webmanifest" || name == "social.png" ||
+	return name == "manifest.webmanifest" || name == "social.png" || name == "sw.js" ||
 		strings.HasPrefix(name, "icons/")
 }
 
@@ -158,6 +163,8 @@ func pageOf(page, version, folder string, out, app files) (string, error) {
 
 		return around[1] + html.EscapeString(version) + around[2]
 	})
+
+	page = sizeRE.ReplaceAllString(page, fmt.Sprintf("${1}%d${2}", len(app[planner])))
 
 	var err error
 

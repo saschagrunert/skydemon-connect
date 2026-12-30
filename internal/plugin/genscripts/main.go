@@ -10,11 +10,16 @@
 //	go generate ./internal/plugin
 //
 // A test of it fails while a script differs from what it would make.
+//
+// With -split, it writes what changed in the scripts back into their
+// fragments, for make format, and with -strip and a folder, the scripts
+// without their comments there, for the exe, see make build.
 package main
 
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -144,16 +149,17 @@ func efbParts() []string {
 		"efb/fields.js",
 		"efb/loader.js",
 		"efb/steps.js",
+		"efb/flight-airports.js",
 		"efb/sender.js",
 		"shared/poll.js",
-		"efb/sender-routes.js",
-		"efb/sender-sends.js",
 	}, efbPageParts()...)
 }
 
-// efbPageParts are those of its page, the last.
+// efbPageParts are the last, mostly those of its page.
 func efbPageParts() []string {
 	return []string{
+		"efb/sender-routes.js",
+		"efb/sender-sends.js",
 		"efb/window.js",
 		"efb/html.js",
 		"efb/draw.js",
@@ -271,7 +277,23 @@ func generate(src fs.FS) (map[string][]byte, error) {
 }
 
 func main() {
-	err := write(".")
+	dir := flag.String("dir", ".", "internal/plugin's `folder`")
+	back := flag.Bool("split", false, "write the scripts' changes back into their fragments")
+	bare := flag.String("strip", "", "write the scripts without comments into this `folder`")
+
+	flag.Parse()
+
+	var err error
+
+	switch {
+	case *back:
+		err = split(*dir)
+	case *bare != "":
+		err = strip(*dir, *bare)
+	default:
+		err = write(*dir)
+	}
+
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "genscripts:", err)
 

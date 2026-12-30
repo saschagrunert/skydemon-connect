@@ -28,10 +28,13 @@ const GO = "wasm_exec.js";
  * its global, planner, is there from then on. It throws a LoadError where
  * the file doesn't come, or the browser can't run it.
  *
+ * @param {(share: number) => void} came called with how much of the file
+ *   came, 1 for all of it, also where nobody can tell how much
  * @returns {Promise<Calling>}
  */
-export async function startPlanner() {
+export async function startPlanner(came) {
   const [response] = await Promise.all([loaded(WASM), loadGo()]);
+  void count(response, came);
   const go = new Go();
   try {
     const module = await compiled(response);
@@ -49,6 +52,38 @@ export async function startPlanner() {
     );
   }
   return globalThis.planner;
+}
+
+/**
+ * Counts the bytes of the file as they come, of a copy: the browser compiles
+ * the answer itself, which it may have kept compiled.
+ *
+ * @param {Response} response
+ * @param {(share: number) => void} came
+ */
+async function count(response, came) {
+  const size = Number(
+    document
+      .querySelector("meta[name=planner-size]")
+      ?.getAttribute("content") ?? 0,
+  );
+  try {
+    const reader = response.clone().body?.getReader();
+    let bytes = 0;
+    for (;;) {
+      const { done = true, value } = (await reader?.read()) ?? {};
+      if (done) {
+        break;
+      }
+      bytes += value?.length ?? 0;
+      if (size > 0) {
+        came(Math.min(bytes / size, 1));
+      }
+    }
+  } catch {
+    // Whoever waits for the file is told.
+  }
+  came(1);
 }
 
 /**

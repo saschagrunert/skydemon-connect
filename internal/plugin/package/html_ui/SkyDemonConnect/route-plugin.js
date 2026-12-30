@@ -506,6 +506,11 @@
   // So does the set-up without a route its search for the airport where
   // the aircraft stands, see CockpitSetup.airportRetry.
   const ARRIVAL_TRIES = 3;
+  // A lookup for the page or the avionics' plan that the sim didn't answer is
+  // asked again, LOOKUP_TRIES times in all, LOOKUP_AGAIN_MS apart: see
+  // LookupTries.
+  const LOOKUP_TRIES = 3;
+  const LOOKUP_AGAIN_MS = 30000;
   // The hPa of one inHg, for a METAR's altimeter setting in inHg alone,
   // see metarQnh.
   const HPA_PER_INHG = 33.8639;
@@ -3227,7 +3232,7 @@
    * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
    * route's start, but among those with a runway first, in a new search
    * session unless kept, which the EFB app's names of a flight without a
-   * route search in, see Sender.nameFrom; null without. Nearest to at
+   * route search in, see FlightAirports.nameFrom; null without. Nearest to at
    * instead, where given, e.g. where the aircraft lifted off. Fails after
    * limitMs without an answer.
    * @param {FacilityLoader} loader
@@ -3393,6 +3398,39 @@
       near = "no answer to a search within " + radius + ": " + errorText(e);
     }
     return { fac: null, how: near + byCode };
+  }
+
+  /**
+   * The lookups that failed, by a key of each, e.g. an ICAO: those the sim
+   * didn't answer, e.g. as it still loaded, not those it has nothing for.
+   * One is due again LOOKUP_AGAIN_MS later, LOOKUP_TRIES times in all.
+   */
+  class LookupTries {
+    constructor() {
+      /** @type {Map<string, { n: number, at: number }>} */
+      this.failed = new Map();
+    }
+
+    /**
+     * Whether the lookup of key may start, now or again.
+     * @param {string} key
+     */
+    due(key) {
+      const last = this.failed.get(key);
+      return (
+        !last ||
+        (last.n < LOOKUP_TRIES && Date.now() - last.at >= LOOKUP_AGAIN_MS)
+      );
+    }
+
+    /**
+     * Counts that the lookup of key failed.
+     * @param {string} key
+     */
+    fail(key) {
+      const last = this.failed.get(key);
+      this.failed.set(key, { n: last ? last.n + 1 : 1, at: Date.now() });
+    }
   }
 
   /**
@@ -5203,6 +5241,7 @@
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
+      this.tries = new LookupTries();
       this.failed = false;
     }
 
@@ -5511,14 +5550,25 @@
       return fac ? known(fac.lat, fac.lon) : null;
     }
 
-    /** The sim's facility of icao once it answered, looked up once. */
+    /**
+     * The sim's facility of icao once it answered, null before, and where it
+     * has none: looked up once, but again where the sim didn't answer, see
+     * LookupTries.
+     */
     facilityOf(fms, icao) {
       const type = facilityTypeOf(icao);
-      if (!this.facilities.has(icao) && type !== undefined && fms.facLoader) {
+      if (
+        !this.facilities.has(icao) &&
+        type !== undefined &&
+        fms.facLoader &&
+        this.tries.due(icao)
+      ) {
         this.facilities.set(icao, null);
-        facility(fms.facLoader, type, icao)
+        within(facility(fms.facLoader, type, icao), SEARCH_MS)
           .then((fac) => this.facilities.set(icao, fac))
           .catch((e) => {
+            this.facilities.delete(icao);
+            this.tries.fail(icao);
             console.log(
               "[SkyDemonConnect] " +
                 icao +

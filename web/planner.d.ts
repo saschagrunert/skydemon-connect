@@ -544,8 +544,8 @@ export interface MyRunway {
   name: string;
   /** In whole metres, 50 to 5,000. */
   lengthM: number;
-  /** "paved" also for asphalt and concrete, "" for not known. */
-  surface: "paved" | "grass" | "";
+  /** "paved" also for asphalt and concrete, "snow" for ice, "" for not known. */
+  surface: "paved" | "grass" | "snow" | "";
 }
 
 /** What a flight can be flown otherwise by. */

@@ -807,14 +807,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   It couldn't be told: straight only below 200 ft, not seen whole, or to no
   runway MSFS knows. The log's `approach to RWY …` says what was seen of it,
   e.g. the needles of an ILS.
-  [How it is told](efb.md#the-flight-summed-up)
+  [How it is told](rules.md#the-stars)
 
 - `By eye, …` or `GPS approach 26, …`, though you flew an ILS
 
   No NAV radio of the sim's had both needles on the way in, e.g. as add-on
   avionics tune their own, or the CDI was on GPS. The log's
   `approach to RWY …` says what they received.
-  [How it is told](efb.md#the-flight-summed-up)
+  [How it is told](rules.md#the-stars)
 
 - A landing without its runway and `280 m past the threshold`
 
@@ -827,7 +827,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Add-on scenery draws the runway beside where MSFS's data has it: each landing
   there is as far off. The log's `touchdown: …` says how far, and how wide the
   runway is.
-  [What costs a star](efb.md#the-flight-summed-up)
+  [What costs a star](rules.md#the-stars)
 
 - The landing has another rate than the log's last `touchdown: …`
 
@@ -839,7 +839,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `ILS 26, a bit low at the end`, `By eye, flat at 2.1°`, beside the stars
 
   Why your landing or approach has fewer than five.
-  [What costs a star](efb.md#the-flight-summed-up)
+  [What costs a star](rules.md#the-stars)
 
 - `Needs 150 ft/min to 1,400 ft at EDFE`, on the final approach
 

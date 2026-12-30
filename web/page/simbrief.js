@@ -70,6 +70,8 @@ export function importLatest(app) {
   }
   const { name, onDevice } = keptUser();
   importing.failure = null;
+  // It is of another way in, e.g. a file that couldn't be read.
+  app.state.notice = null;
   if (name) {
     importing.user = name;
     importing.remember = onDevice;

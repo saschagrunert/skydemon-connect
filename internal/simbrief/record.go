@@ -224,24 +224,24 @@ func keptName(n int) string {
 
 // KeepChanges copies FileName in SkyDemon's routes folder dir, as the
 // pilot changed it since the import wrote it, of whichever plan, as the
-// record at recordPath has it, before a newer plan replaces FileName,
-// and returns the copy's name, "" for none: KeptName, replacing an
-// older copy of the record's, but not one the pilot saved since, e.g.
-// in SkyDemon, nor any other file, which take the next of keptName's
-// numbers; with all of them taken, the oldest copy, see keptPath. It
-// writes the copy whole or not at all, as Save writes, and neither from
-// nor over a link: FileName is read as a regular file only, see
-// changedEntry. The copy keeps FileName's modification time unless too
-// close to the next save or in the future, so that the import is the
-// newest route, which the route server hands out; and it goes into the
-// record as written here, so that it isn't the pilot's newest route
-// either, see NewestCruise, until saved in SkyDemon. A record that can't
-// be written then is ErrNotRecorded: the copy is there. FileName of the
-// record that can't be read, e.g. held by another program for more than a
-// moment, is an error, as is any copy not written: FileName is then not to
-// be replaced. Without an entry for FileName, e.g. after a move to a new
-// PC or with a damaged record, it is copied too, its plan's airports not
-// known, see EndCodes, unless it still matches this writer's last save.
+// record at recordPath has it, before a newer plan replaces FileName, and
+// returns the copy's name, "" for none: the first free of keptName's,
+// beside the earlier copies, of which the oldest makes room once there are
+// maxOwnKept, but not one the pilot saved since, e.g. in SkyDemon, nor any
+// other file while a name is free, see keptPath. It writes the copy whole
+// or not at all, as Save writes, and neither from nor over a link:
+// FileName is read as a regular file only, see changedEntry. The copy
+// keeps FileName's modification time unless too close to the next save or
+// in the future, so that the import is the newest route, which the route
+// server hands out; and it goes into the record as written here, so that
+// it isn't the pilot's newest route either, see NewestCruise, until saved
+// in SkyDemon. A record that can't be written then is ErrNotRecorded: the
+// copy is there. FileName of the record that can't be read, e.g. held by
+// another program for more than a moment, is an error, as is any copy not
+// written: FileName is then not to be replaced. Without an entry for
+// FileName, e.g. after a move to a new PC or with a damaged record, it is
+// copied too, its plan's airports not known, see EndCodes, unless it still
+// matches this writer's last save.
 func (w *Writer) KeepChanges(dir, recordPath string) (string, error) {
 	return w.keepChanges(dir, recordPath, fileio.InCloud, record.write)
 }
@@ -274,7 +274,7 @@ func (w *Writer) keepChanges(
 		return "", nil
 	}
 
-	kept, err := rec.keptPath(dir, inCloud)
+	kept, err := rec.keptPath(dir, data, inCloud)
 	if err == nil {
 		err = fileio.WriteDated(kept, data, copyTime(info.ModTime(), time.Now()))
 	}
@@ -384,19 +384,51 @@ func nonNil(data []byte) []byte { return append([]byte{}, data...) }
 var errNoKeptName = fmt.Errorf("%s to %d of its numbers unavailable", KeptName,
 	maxKept)
 
-// keptPath is where KeepChanges keeps its copy in dir: the first of
-// keptName's names that is free, or r's copy as written here, see
-// matches. With none of those, the oldest copy, by its modification
-// time, as the pilot saved it, the first by its number of those as old:
-// copies drop out of r, e.g. as r begins anew or keeps its newest files
-// only, and the pilot's own copies stay, so that the names would run
-// out, and each import then fail. Never a folder, link or cloud-only
-// file, which only a download could tell from the pilot's.
-func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, error) {
-	var (
-		oldest   string
-		oldestAt time.Time
-	)
+// maxOwnKept is how many copies written here, unchanged since, KeepChanges
+// leaves beside each other, before the oldest of them makes room: enough
+// for the plans of a day, fewer than maxRecorded, beyond which r wouldn't
+// know its own.
+const maxOwnKept = 5
+
+// keptPath is where KeepChanges keeps its copy of data in dir: r's copy
+// that holds the same, else the first of keptName's names that is free,
+// but with maxOwnKept of r's copies as written here, see matches, the
+// oldest of those. With no name free, the oldest copy, r's own first, by
+// its modification time, as the pilot saved it, the first by its number of
+// those as old: copies drop out of r, e.g. as r begins anew or keeps its
+// newest files only, and the pilot's own copies stay, so that the names
+// would run out, and each import then fail. Never a folder, link or
+// cloud-only file, which only a download could tell from the pilot's.
+func (r record) keptPath(dir string, data []byte, inCloud func(fs.FileInfo) bool) (string, error) {
+	names, same := r.namesIn(dir, data, inCloud)
+
+	switch {
+	case same != "":
+		return same, nil
+	case names.own.count >= maxOwnKept, names.free == "" && names.own.count > 0:
+		return names.own.path, nil
+	case names.free != "":
+		return names.free, nil
+	case names.others.count > 0:
+		return names.others.path, nil
+	}
+
+	return "", errNoKeptName
+}
+
+// keptNames are what keptName's names in a folder hold: the first free, "" for
+// none, r's own copies as written here, and the others that may be replaced.
+type keptNames struct {
+	free        string
+	own, others oldest
+}
+
+// namesIn are keptName's names in dir, and the path of the copy of r's that
+// holds data already, "" for none.
+func (r record) namesIn(
+	dir string, data []byte, inCloud func(fs.FileInfo) bool,
+) (keptNames, string) {
+	var names keptNames
 
 	for n := 1; n <= maxKept; n++ {
 		path := filepath.Join(dir, keptName(n))
@@ -405,21 +437,39 @@ func (r record) keptPath(dir string, inCloud func(fs.FileInfo) bool) (string, er
 
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return path, nil
+			if names.free == "" {
+				names.free = path
+			}
 		case err != nil || !fileio.IsFile(info.Mode()) || inCloud(info):
 			continue
-		case r.matches(path):
-			return path, nil
-		case oldest == "" || info.ModTime().Before(oldestAt):
-			oldest, oldestAt = path, info.ModTime()
+		case !r.matches(path):
+			names.others.add(path, info.ModTime())
+		default:
+			if entry, _ := r.entryOf(path); entry.SHA256 == sum(data) {
+				return names, path
+			}
+
+			names.own.add(path, info.ModTime())
 		}
 	}
 
-	if oldest == "" {
-		return "", errNoKeptName
+	return names, ""
+}
+
+// oldest is the oldest of some files, the first added of those as old, and
+// how many there are.
+type oldest struct {
+	path  string
+	at    time.Time
+	count int
+}
+
+func (o *oldest) add(path string, at time.Time) {
+	if o.count == 0 || at.Before(o.at) {
+		o.path, o.at = path, at
 	}
 
-	return oldest, nil
+	o.count++
 }
 
 // Imported reports whether the file at path is the import's by its name,

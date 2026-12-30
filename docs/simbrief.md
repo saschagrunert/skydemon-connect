@@ -65,8 +65,10 @@ between its points.
 Each import replaces `SimBrief.flightplan`: to keep a plan, save it in
 SkyDemon under another name (**Save As**). Where you changed the file in
 SkyDemon, a newer plan keeps yours first as
-`SimBrief (your changes).flightplan`, and the same plan again asks
-before it replaces yours. The EFB app's import needs SkyDemon routes on
+`SimBrief (your changes).flightplan`, the next ones numbered, e.g.
+`SimBrief (your changes 2).flightplan`: up to 5 of them, then the
+oldest makes room, unless you saved it since. The same plan again asks before it
+replaces yours. The EFB app's import needs SkyDemon routes on
 and runs 6 times an hour at most; the tray's always works.
 
 Close `SimBrief.flightplan` in SkyDemon before you import: left open,

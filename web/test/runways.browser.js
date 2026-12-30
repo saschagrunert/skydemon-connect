@@ -505,6 +505,38 @@ browserTest(
 );
 
 browserTest(
+  "a runway of snow gets no figure by typing in another length",
+  { ...PC },
+  async ({ page, url }) => {
+    await page.route("**/airports.txt", async (request) => {
+      const answer = await request.fetch();
+      const body = (await answer.text()).replace(
+        "\t11 800 asphalt",
+        "\t11 800 snow",
+      );
+      await request.fulfill({ response: answer, body });
+    });
+    await fly(page, url);
+    const none = /No figure for snow or ice as a surface/;
+    assert.match(await says(page, 0), none);
+    await tap(page, "runway-from");
+    await tap(page, "own-runway");
+    await page.locator("#own-length").fill("640");
+    await tap(page, "keep-runway");
+    await close(page);
+    assert.match(await says(page, 0), none);
+    // The pilot may say that it is another.
+    await ownRunway(page, "from", "640", "Grass");
+    await close(page);
+    assert.doesNotMatch(await says(page, 0), none);
+    // Else it isn't offered.
+    await tap(page, "runway-to");
+    await tap(page, "own-runway");
+    assert.equal(await pane(page).getByText("Snow or ice").count(), 0);
+  },
+);
+
+browserTest(
   "an own runway has the displaced threshold of the one listed",
   { ...PC },
   async ({ page, url }) => {

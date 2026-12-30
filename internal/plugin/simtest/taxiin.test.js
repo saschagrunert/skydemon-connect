@@ -49,8 +49,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await world.run(2);
       // Rolling out nothing moves.
       assert.equal(page.said("taxiIn"), "");
-      assert.ok(page.said("log").includes(AT_EDBB));
+      assert.ok(page.said("calls").includes(AT_EDBB));
       await pilot.taxi(20);
+      assert.equal(page.said("calls"), "");
       assert.equal(page.said("taxiIn"), AT_EDBB);
       assert.match(page.said("landed"), /^Landed at EDBB/);
       assert.ok(page.shown("pointsFold"));

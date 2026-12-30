@@ -1250,7 +1250,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.flyTo(along(EDAA, 90, 5));
         assert.deepEqual(shown(), [false, false]);
         await pilot.flyTo(along(EDAA, 90, 8));
-        assert.deepEqual(shown(), [false, true]);
+        // Above the log then.
+        assert.deepEqual(shown("calls"), [false, true]);
+        assert.deepEqual(shown(), [false, false]);
         await pilot.flyTo(EDBB);
         await pilot.land();
         // Clear of the runway, and on to the stand: above all, once the
@@ -1347,28 +1349,28 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             for (let flight = 0; flight < 2; flight++) {
               await pilot.takeOff(flight ? 270 : 90);
               await pilot.flyTo(flight ? EDAA : EDBB);
-              // Once, with openAIP's credit of it, also below no pilot log.
-              const said = page.said("log");
-              assert.equal(said.split("FIS 126.950").length, 2, said);
-              assert.match(
-                said,
-                // Back without a route.
-                saved && !flight
-                  ? /\| FIS 126\.950 \| Total .*\| FIS: Muenchen Information · .*openAIP/
-                  : /FIS 126\.950 \| FIS: Muenchen Information · .*openAIP/,
-              );
-              page.tapIn("log", "data-tune", "com 126.950");
-              await pilot.world.run(3);
+              // Once, behind the destination's as it arrives, back without a
+              // route in the log's place, which has openAIP's credit of it.
+              const where = saved && !flight ? "calls" : "log";
+              const both = () => page.said("calls") + page.said("log");
+              assert.equal(both().split("FIS 126.950").length, 2, both());
+              assert.match(page.said(where), /FIS 126\.950/);
               assert.match(
                 page.said("log"),
-                /FIS 126\.950 \| COM1 standby 126\.950 · Muenchen Information \| (Total|FIS:) /,
+                /FIS: Muenchen Information · .*openAIP/,
+              );
+              page.tapIn(where, "data-tune", "com 126.950");
+              await pilot.world.run(3);
+              assert.match(
+                page.said(where),
+                /FIS 126\.950 \| COM1 standby 126\.950 · Muenchen Information( \| FIS: |$)/,
               );
               assert.equal(cockpit.read(STBY), 126.95);
-              assert.equal(page.said("log").split("COM1").length, 2);
+              assert.equal(both().split("COM1").length, 2);
               await pilot.land();
               // Down: nothing of it, up to the next takeoff.
               await pilot.world.run(1);
-              assert.doesNotMatch(page.said("log"), /FIS/);
+              assert.doesNotMatch(both(), /FIS/);
               await pilot.park();
               await pilot.shutDown();
               assert.doesNotMatch(page.said("log"), /FIS/);

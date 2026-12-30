@@ -14,6 +14,7 @@ pages its [More](../README.md#more) lists.
   [the type check](#the-type-check),
   [the planner's page](#the-planners-page),
   [after an update of MSFS](#after-an-update-of-msfs),
+  [to try in the sim](#to-try-in-the-sim),
   [CI's artifacts](#cis-artifacts),
   [the fuzz tests](#the-fuzz-tests), [newer tools](#newer-tools),
   [simulated flights](#simulated-flights),
@@ -112,7 +113,7 @@ wiring of the packages below into the tray's run and the console's.
   `os.OpenFile`, `os.OpenInRoot` and `os.ReadFile`, also an `os.Root`'s,
   outside it, `internal/testutil` and the tests. The dev tool
   `internal/plugin/genscripts` is the exception: it reads the fragments
-  with `fs.ReadFile` of an `os.DirFS`.
+  and the scripts with `fs.ReadFile` of an `os.DirFS`.
 - `internal/fisb`: the sim's METARs as FIS-B, the weather of ADS-B
   receivers, for GDL90's Uplink Data messages.
 - `internal/flightplan`: reads and writes SkyDemon's `.flightplan`
@@ -235,7 +236,7 @@ such as `make version` and `make last-release`.
 | ------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `make build`             | builds `build/SkyDemonConnect.exe`, cross-compiled                                                 | Go                                                                               |
 | `make test`              | runs `make test-js`, `make test-wasm` (not on Windows), then `make test-go`                        | what those need                                                                  |
-| `make test-go`           | runs the Go tests with the race detector and coverage                                              | a C compiler for the race detector (`make test-go RACE=` without)                |
+| `make test-go`           | runs the Go tests with coverage and, but for `internal/webplan`, the race detector                 | a C compiler for the race detector (`make test-go RACE=` without)                |
 | `make test-js`           | checks the plugin's scripts are up to date (with Go), runs their tests and the simulated flights   | node 20.11 or newer, or podman alone with `make test-js NODE='$(NODE_IN_IMAGE)'` |
 | `make test-wasm`         | runs the tests of the planner's Go part as WebAssembly, and asks it what the page asks             | Go and node 20.11 or newer, or podman as for `make test-js`; not on Windows      |
 | `make test-sim`          | flies the simulated flights against the real route server, and fails unless they flew              | node 16.9 or newer and what `make test-go` needs; not on Windows                 |
@@ -247,7 +248,7 @@ such as `make version` and `make last-release`.
 | `make actionlint`        | checks the GitHub workflows with actionlint and shellcheck, and tools/ci's scripts with shellcheck | Go, curl and tar (Windows' own tar on Windows)                                   |
 | `make verify-format`     | checks the Markdown, YAML, JSON and JavaScript with Prettier                                       | podman                                                                           |
 | `make verify-js`         | runs `verify-format`, `lint-js` and `typecheck-js` at once                                         | podman                                                                           |
-| `make format`            | formats them                                                                                       | podman                                                                           |
+| `make format`            | formats them, and the plugin's fragments by its scripts                                            | Go and podman                                                                    |
 | `make verify-tidy`       | checks go.mod and tools/go.mod are tidy and pin the same Go                                        | Go                                                                               |
 | `make typos`             | checks the spelling with the pinned typos, as CI does                                              | curl and tar (Windows' own tar on Windows)                                       |
 | `make zizmor`            | audits the GitHub workflows with zizmor of `ci.yml`'s version, offline unless `GH_TOKEN` is set    | podman                                                                           |
@@ -395,8 +396,17 @@ embeds them, and node, ESLint, Prettier and `make typecheck-js` check
 them; the fragments, indented as in the scripts and no scripts on their
 own, are left out (`.prettierignore`, `eslint.config.mjs`), but for the
 style sheet, which Prettier checks. GitHub folds the scripts' changes in a
-pull request (`.gitattributes`). Should
-`make format` change a script, make the same change in its fragment.
+pull request (`.gitattributes`). `make format` lays out the scripts, and
+writes what it changed in one back into its fragment, by
+`genscripts -split`: no other change to a script counts.
+
+`make build` leaves the comments out of the scripts it puts into the exe,
+nearly half of them (`genscripts -strip`, into `build/scripts`): MSFS
+reads less, and as the lines stay, a line that a log names is the same
+line in `internal/plugin/package`. `make test-js` runs some of the tests of
+those scripts too, `BARE_TESTS`. Every other build, e.g. `go run`, has them
+with their comments.
+
 The tests' coverage for Codecov, of `make test-js JS_COVERAGE=1`, is of
 the scripts too, so a shared fragment's lines count in each.
 
@@ -472,7 +482,7 @@ as the release zip has it (`make places` alone), which the page loads only
 for a route with a town, the Inter of the screenshots, and what
 `internal/webplan/gensite` makes of them with `web/`:
 
-- `index.html`, the manifest, `social.png` and the icons, made of
+- `index.html`, `sw.js`, the manifest, `social.png` and the icons, made of
   `internal/icon`, keep their addresses, as others have them.
 - All else goes into `app-<hash>/`, named by its content, as GitHub Pages
   lets a browser keep each file for 10 minutes: two versions never mix. So
@@ -502,6 +512,24 @@ Nothing of the page's Go part may import `net/http`, which would make it
 twice as large: `internal/simbrief` leaves its `Client` out of a build for
 a browser, where the page itself asks SimBrief.
 
+`web/sw.js`, a service worker, has the page start without a connection. It
+keeps `index.html` and the files of its folder in the browser's cache, all
+but `places.bin.gz`, which it keeps once a route asked for it, and drops the
+version before only once the new one is there whole. The page comes from the
+network, as long as that answers within 3 seconds, else as kept; a file of a
+folder, which never changes, as kept. It has to stay at its address and to be
+served by every version from now on: to take it back, publish one that
+unregisters itself, as a browser that has it goes on with it. The tests run
+without it, but for those of `offline.browser.js`, which say so with
+`serviceWorkers: "allow"`: they switch the server off, or publish another
+version beside it.
+
+As Go's part is the largest file, `gensite` writes its size into
+`index.html`, and the page counts what came of it: a file opened, or the
+example tapped, before it is there says so much of it is loaded. The airports
+come only after it. A test sees that with a server that holds a file back
+half way, see `half` in `web/test/serve.js`.
+
 `make test-web` runs `web/test/*.test.js` in node and then
 `web/test/*.browser.js` with `browserTest` of `browsers.js`, each in the
 Chromium and the WebKit of [the screenshots'](#the-screenshots) image: it
@@ -515,7 +543,9 @@ may edit at OurAirports. Of those it checks one large airport, and
 `measures.js` finds words that touch, are cut or faint, and buttons too
 small for a finger, by the page's elements.
 
-CI runs it when an input of the page changed, and always on `main`, in
+CI runs it when an input of the page changed, and on `main`, also once a
+week, but not again for a pull request merged with just the files its own
+run passed with (`tools/ci/tested.sh`), as for the screenshots. It takes
 six jobs beside each other, `web-part (1)` to `web-part (6)`, each with a
 part of the tests: `make test-web WEB_PART=2/6` runs the second of six,
 a sixth of each file's tests, where a test counts once for each browser,
@@ -577,6 +607,90 @@ Start each of the avionics and the EFB once, and look in the log for:
   [simulated flights](#simulated-flights) takes the parts away one by
   one, and fails where neither the route arrives nor the log says so: add
   a part the scripts start to use to its list.
+
+Then fly once with it, before the next release:
+
+1. Save a VFR route in SkyDemon and start a flight in the G1000 NXi at its
+   first airfield, cold and dark: the route is in the MFD, and the fuel, the
+   radios, the altimeter and the heading bug are set.
+2. Open the EFB app: the pages **Plan**, **Cockpit** and **Flight** show the
+   route, and a tap on a frequency tunes it.
+3. Take off and fly the first leg: SkyDemon moves smoothly, the pilot log has
+   live times, and the heading bug goes along at the first point.
+4. Land at any airfield: the card with the flight summed up comes.
+5. Load the same route once in the G3000 and the G3X Touch.
+6. Quit MSFS: SkyDemonConnect quits too, where MSFS started it, and its log
+   tells of no error.
+
+Note the version and the build of the log's `connected to "SunRise"` line:
+the next release's notes name it, see [Releasing](#releasing).
+
+### To try in the sim
+
+What the code takes from documents, or from others' files, and nobody has seen
+yet. Each is marked where it counts, mostly with `UNCONFIRMED`: once you tried one, say so
+there and take it off here.
+
+In MSFS, with any aircraft:
+
+- The page of the EFB draws SVG, dashes the bar beside planned legs, and shows
+  a button pressed as you tap it (`efb/draw.js`, `efb/style.css`).
+- With slew, what the ground speed and the height read (`shared/helpers.js`);
+  in an active pause, that the speeds stay as they were (`efb/measured.js`).
+- Setting the time of day moves the UTC alone; a pause and the sim's rate
+  change both clocks alike (`shared/blocks.js`).
+- `UNLIMITED FUEL` follows MSFS's assistance as it is switched in flight, and
+  the calibrated altitude is that of the sim's pressure, whatever is set
+  (`efb/tracker.js`).
+- `ON ANY RUNWAY` is true on add-on scenery's runways, too
+  (`shared/heading-bug.js`).
+- The runway's localizer course is magnetic, the sign of its variation, and
+  which way and in what unit the needles count (`efb/final.js`).
+- A helicopter's `CATEGORY` says so (`efb/touchdown.js`).
+- An airport without a region gets its altimeter's unit by its place
+  (`shared/setup-steps.js`); Bahamian airfields use inHg, by their AIP
+  (`shared/constants.js`).
+- SimConnect gives the pressure altitude, of other aircraft their own, and
+  the flags and the unit of a VOR and a DME (`internal/simconnect`).
+- Links open where Explorer is set to open folders in a process of their own,
+  also VATSIM's longest (`internal/win/open_windows.go`).
+
+With particular avionics or aircraft:
+
+- G1000 NXi: `BAROMETRIC` sets it below 18,000 ft off STD; a direct-to is kept
+  as another route is loaded; its own visual approach has the legs the final's
+  course is read of (`shared/setup-steps.js`, `route-plugin/direct-to.js`,
+  `route-plugin/approach.js`).
+- Two altimeters: `KOHLSMAN_SET` without an index sets only the first; and
+  why an autopilot's altitude selector didn't take what was set
+  (`shared/setup-steps.js`).
+- TDS GTN: that it tells the sim of OBS mode, how it names a point no chart
+  shows, and that it tunes the sim's NAV radios (`efb/course.js`,
+  `efb/planned-way.js`, `efb/final.js`).
+- An autopilot in **NAV** takes a course that moves with the legs
+  (`efb/course.js`).
+- An aircraft with an autopilot of its own tells the sim of HDG mode
+  (`shared/heading-bug.js`); one with a fuel system of its own keeps MSFS's
+  left and right quantities (`efb/tanks.js`).
+- COWS DA40, any livery: its `TITLE`, the L:var of the NG's engine once it is
+  stopped, and the one the standby altimeter goes by (`shared/constants.js`,
+  `shared/setup-vars.js`, `efb/tanks.js`). Black Square's Bonanza: its
+  `TITLE` (`shared/constants.js`).
+
+In SkyDemon on a PC, open a file the planner or the SimBrief import saved, see
+`internal/flightplan/write.go`. Does it take, as written there:
+
+- the aircraft of the file, found by its name and registration,
+- people, baggage and fuel, also of tanks that hold different amounts,
+- flight levels, and legs that move with the route's level,
+- the cruise profile, also of a second route in the file,
+- the alternate,
+- the departure's time,
+- a leg that climbs or descends only from its start on?
+
+What only SimBrief's or openAIP's answers can show is marked in
+`internal/simbrief`, `internal/forms` and `internal/openaip`, and what
+SkyDemon counts as reserve in `internal/webplan/needed.go`.
 
 ### CI's artifacts
 
@@ -1063,6 +1177,11 @@ The release notes:
   **Internal**, see [`.github/release.yml`](../.github/release.yml). So
   each change a pilot notices needs the label and a title they
   understand.
+- **The MSFS version tried**: put a line on top, of the flight of
+  [After an update of MSFS](#after-an-update-of-msfs), e.g.
+  `Last tried with MSFS 2024 <version>`, so that a pilot can tell whether a
+  new update of the sim came since. Without such a flight leave the line out,
+  rather than name a version nobody tried.
 - **For notes users can read**, publish a release on GitHub's page, which
   also makes the tag on `main`, or save a draft for the tag before
   pushing it. With **Generate release notes** there, pick the `v*` tag

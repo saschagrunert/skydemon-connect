@@ -213,9 +213,9 @@ test("fisHtml: the FIS to tap without a pilot log, with what the tap did and its
   );
 });
 
-test("routeHtml: the FIS in one group with the frequencies open at the pilot log's last point, else below that, with what the tap did once", () => {
+test("routeHtml: the FIS in one group with the frequencies open at the pilot log's last point, above it as the aircraft arrives, else below that, with what the tap did once", () => {
   const scope = app();
-  const { routeHtml } = scope;
+  const { routeHtml, callsHtml } = scope;
   const d = routeDetails(scope, ROUTE);
   Object.assign(d.legs.legs[1], {
     toPos: "",
@@ -228,7 +228,13 @@ test("routeHtml: the FIS in one group with the frequencies open at the pilot log
   const BY_FIS = sdcFreq("com 126.950", FIS, NAME);
   const called = (more) =>
     Object.assign(
-      { of: "end", name: "", info: "", at: 2, open: true },
+      {
+        of: "end",
+        name: "",
+        info: d.legs.legs[1].toInfo,
+        at: 2,
+        open: false,
+      },
       more || {},
     );
   const there = called({
@@ -255,34 +261,33 @@ test("routeHtml: the FIS in one group with the frequencies open at the pilot log
   // Nothing open there: by itself, also with another point open.
   assert.deepEqual(group(HERE, null, null), ["2", BY_FIS, ""]);
   assert.deepEqual(group(HERE, 1, null), ["2", BY_FIS, ""]);
-  assert.deepEqual(group(HERE, null, called({ open: false }), TUNED), [
-    "2",
-    BY_FIS,
-    DID,
-  ]);
-  // Behind the destination's, opened by a tap or by itself, or the
-  // alternate's, with what the tap on any of them did below all.
+  const start = called({ of: "start", info: "TWR 119.005", at: 0 });
+  assert.deepEqual(group(HERE, null, start, TUNED), ["2", BY_FIS, DID]);
+  // Behind the destination's opened by a tap, with what the tap on any of
+  // them did below all.
   const ATIS = { of: "atis 126.105", text: "COM2", warn: false };
-  for (const [open, by] of [
-    [2, null],
-    [null, called()],
-  ]) {
-    const all = END.concat(BY_FIS).join("");
-    assert.deepEqual(group(HERE, open, by), ["2", all, ""]);
-    assert.deepEqual(group(HERE, open, by, TUNED)[2], DID);
-    assert.deepEqual(group(HERE, open, by, ATIS)[2], "<div>COM2</div>");
-  }
+  const all = END.concat(BY_FIS).join("");
+  assert.deepEqual(group(HERE, 2, null), ["2", all, ""]);
+  assert.deepEqual(group(HERE, 2, null, TUNED)[2], DID);
+  assert.deepEqual(group(HERE, 2, null, ATIS)[2], "<div>COM2</div>");
+  // Behind those of where the aircraft arrives above the log, and not in it.
   const TWR = sdcFreq("com 119.355", "TWR 119.355");
-  assert.deepEqual(group(HERE, null, there), ["3", TWR + BY_FIS, ""]);
-  // Below the alternate's row, not in the destination's.
-  assert.deepEqual(
-    group(HERE, 2, Object.assign({}, there, { open: false }), TUNED),
-    ["3", BY_FIS, DID],
-  );
+  assert.equal(group(HERE, null, called()), null);
+  assert.deepEqual(group(HERE, 2, called()), ["2", END.join(""), ""]);
+  const above = (/** @type {any} */ by, tuned = null) =>
+    callsHtml(d, by, HERE.fis, tuned);
+  const box = (name, freqs, did = "") =>
+    `<div class="sdc-label">${name}</div>` +
+    `<div class="sdc-buttons sdc-freqs">${freqs}</div>${did}`;
+  assert.equal(above(called()), box(d.legs.legs[1].to, all));
+  assert.equal(above(there, TUNED), box("AD03", TWR + BY_FIS, DID));
+  assert.equal(above(start), "");
+  assert.equal(above(null), "");
   // Once, on every way, and its credit below the log.
   for (const open of [null, 0, 1, 2]) {
     for (const by of [null, called(), there]) {
-      const html = routeHtml(d, HERE, open, TUNED, null, by);
+      const log = routeHtml(d, HERE, open, TUNED, null, by);
+      const html = above(by, TUNED) + log;
       assert.equal(html.split(BY_FIS).length, 2);
       assert.equal(html.split("COM1").length, 2);
       assert.match(

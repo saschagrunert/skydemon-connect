@@ -128,6 +128,11 @@ Of a plan with [several landings](routes.md#routes-with-several-landings),
 the user waypoints hold every route's points: at a stop, only import
 SKYDEMON (step 5).
 
+Not tried in the sim yet: whether the [HSI's
+course](cockpit-setup.md#the-heading-bug) stays yours with the GTN in OBS
+mode, and how an autopilot in **NAV** takes a course that goes along with its
+legs.
+
 When something goes wrong:
 
 - **The tray's `GTN: SKYDEMON … ready` line is gone:** save the route

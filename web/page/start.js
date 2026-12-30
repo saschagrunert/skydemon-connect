@@ -77,6 +77,9 @@ export function startView(app) {
     // Not while files are being opened, which would take its place.
     const isBusy = app.state.busy !== "";
     places.example.hidden = isBusy;
+    if (opening) {
+      wait(app, waiting);
+    }
     const hasGoneOn =
       (isAsking && !wasAsking) || (isImporting() && !wasImporting);
     if (isBusy || rows.length > 0 || hasGoneOn) {
@@ -234,6 +237,8 @@ const PATIENCE = 10_000;
  * it takes long, 0 if it isn't.
  */
 let opening = 0;
+/** What its link says meanwhile. */
+let waiting = "";
 
 /** For the page to wait for it. */
 export const isOpeningExample = () => opening !== 0;
@@ -251,9 +256,26 @@ function endOpening() {
  * @param {string} words "" once it doesn't wait
  */
 function say(words) {
+  waiting = words;
   places.example.classList.toggle("waits", words !== "");
   fill(find("span", places.example), words || TRY);
   refill(places.waits, words || null);
+}
+
+/**
+ * As say, with how much of what it waits for came: too often for a screen
+ * reader.
+ *
+ * @param {App} app
+ * @param {string} words
+ */
+function wait({ comes }, words) {
+  say(words);
+  if (comes) {
+    find("span", places.example).append(
+      h("span", { "aria-hidden": "true" }, `, ${comes}`),
+    );
+  }
 }
 
 /**
@@ -266,11 +288,11 @@ async function openExample(app) {
     return;
   }
   const mine = setTimeout(
-    () => say("Still loading, longer than usual"),
+    () => wait(app, "Still loading, longer than usual"),
     PATIENCE,
   );
   opening = mine;
-  say("Loading");
+  wait(app, "Loading");
   const planner = await app.example().catch((error) => {
     if (opening === mine) {
       endOpening();

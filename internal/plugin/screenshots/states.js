@@ -1771,7 +1771,7 @@
         sender.flight = 1;
         // As the sim's search would find it.
         const info = get("facilityInfo")(FACILITIES[0]);
-        sender.lookAirport = (took) => took("EDKB", "BONN-HANGELAR", info);
+        sender.airports.look = (took) => took("EDKB", "BONN-HANGELAR", info);
         sender.update(null, false, false, "");
         landed(app, [
           ...circuit(240, 62, 110, 1, false, 3.6, swell(-22, 1500, 500)),
@@ -1779,7 +1779,7 @@
           ...circuit(310, 54, 60, -8, false, 3.5, swell(-34, 1100, 500)),
           ...circuit(130, 57, 280, -1.4, false, 3.7, swell(4, 1900, 500)),
         ]);
-        sender.nameLanding();
+        sender.airports.nameLanding();
         sender.refreshPage();
         sender.aircraft.set(get("ownLoads")());
       },
@@ -1903,7 +1903,7 @@
         sender.lastId = ROUTE.id;
         sender.decidedFor = ROUTE.id;
         sender.elsewhere = ROUTE.id;
-        sender.fromAirport = "EDDK";
+        sender.airports.from = "EDDK";
         sender.waiting = { start: true, savedBefore: true };
         sender.say(sender.notSentText(ROUTE));
         sender.setup.tick(() => true, false);
@@ -2164,7 +2164,7 @@
         // A flight without a route: named by EDKB, where the aircraft
         // stands, as the sim's search would find it, with the aircraft's
         // own fuel and weight; no cockpit set-up with SkyDemon routes off.
-        sender.lookAirport = (took) => took("EDKB");
+        sender.airports.look = (took) => took("EDKB");
         sender.update(
           null,
           false,

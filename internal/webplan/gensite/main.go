@@ -17,7 +17,8 @@
 // a page still open: tools/ci/page.sh gets it by its list, SHA256SUMS. What
 // others keep the address of stays outside the folder, under the same
 // address in every version: the manifest and the icons, which an installed
-// page has, and social.png, which links to the page show. So it needs no
+// page has, sw.js, which browsers ask for anew there, and social.png, which
+// links to the page show. So it needs no
 // bundler, and the scripts import each other as they are in web.
 package main
 

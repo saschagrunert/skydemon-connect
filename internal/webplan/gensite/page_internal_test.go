@@ -143,6 +143,7 @@ func built(t *testing.T, style string) (string, files, string) {
 	given["planner.wasm"] = []byte("Go")
 	// Neither has a link of its own.
 	given["social.png"] = []byte("a PNG")
+	given["sw.js"] = nil
 	given["manifest.webmanifest"] = []byte(`{"icons": [{"src": "icons/maskable-192.png"}]}`)
 	given["icons/maskable-192.png"] = []byte("a PNG")
 

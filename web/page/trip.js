@@ -110,9 +110,22 @@ export function flightsPart(app, flight, totals) {
     "div",
     { class: "trip" },
     h("div", { class: "flights" }, chips, onward(chips, -1), onward(chips, 1)),
-    trip && h("p", { class: "both" }, tripWords(app, trip, totals)),
+    app.room.tablet && bothPart(app, flight, totals),
     flightClose(app, flight, "shut", flight.title + markOf(flight)),
   );
+}
+
+/**
+ * The line of a flight's trip as a whole, null for a flight alone. A phone
+ * has it below the drawing, which is then seen with what to compare.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {TripTotals | null} totals its trip's
+ */
+export function bothPart(app, flight, totals) {
+  const trip = tripOf(app.state.list, flight.id);
+  return trip && h("p", { class: "both" }, tripWords(app, trip, totals));
 }
 
 /**

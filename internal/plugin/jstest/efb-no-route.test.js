@@ -1234,6 +1234,30 @@ test("Sender: a flight without a route is named by its airports in the pilot log
   await poll(n.s);
   assert.equal(n.s.noRoute.get(), "EDBB → no airport (no route)");
 
+  // The sim doesn't answer: not known, asked again a few times.
+  const down = { route: OLD_ROUTE, timers: [15000], down: true, caught: {} };
+  const d = routeSender(down);
+  d.values["PLANE LONGITUDE"] = 8;
+  await poll(d.s);
+  assert.equal(d.s.noRoute.get(), "… (no route)");
+  const again = async () => {
+    const fn = down.caught[30000];
+    delete down.caught[30000];
+    if (fn) {
+      fn();
+      await poll(d.s);
+    }
+    return !!fn;
+  };
+  assert.equal(await again(), true);
+  assert.equal(d.s.noRoute.get(), "… (no route)");
+  down.down = false;
+  // Of where it stood.
+  d.values["PLANE LONGITUDE"] = 8.01;
+  assert.equal(await again(), true);
+  assert.equal(d.s.noRoute.get(), "EDBB (no route)");
+  assert.equal(await again(), false);
+
   // Without any route: named so too; a route that counts: not.
   const empty = { route: null, timers: [15000] };
   const e = routeSender(empty);
@@ -1968,10 +1992,10 @@ test("Sender: without a route, the airport where the aircraft stands is looked f
   noRouteWith(box, {});
   const { s } = routeSender(box);
   await poll(s);
-  const seq = s.nameSeq;
+  const seq = s.airports.seq;
   await poll(s);
   await poll(s);
-  assert.equal(s.nameSeq, seq);
+  assert.equal(s.airports.seq, seq);
 });
 
 test("CockpitSetup.airportDue: not while a set-up looks for its departure, nor in the air", async () => {

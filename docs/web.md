@@ -7,9 +7,10 @@ tablet or a phone, needs neither SkyDemonConnect nor MSFS, and there is
 nothing to install. Without a file at hand, **Try it with an example**
 shows what it does.
 
-You need a connection each time you open it, and a browser of 2024 or
-newer. On an iPhone or iPad, iOS 16 or iPadOS 16 is enough. Where
-something doesn't work,
+You need a connection the first time you open it. From then on it also starts
+without one, in the same browser: only SimBrief, the forecast and the weather
+need one each time. It takes a browser of 2024 or newer; on an iPhone or iPad,
+iOS 16 or iPadOS 16 is enough. Where something doesn't work,
 [report it](https://github.com/saschagrunert/skydemon-connect/issues/new?template=planner.yml).
 
 <p>
@@ -25,15 +26,30 @@ is made of, and the takeoff, the landing and no fuel in the aircraft's
 envelope, each with its weight">
 </p>
 
-- [Open a route](#open-a-route)
-- [Compare](#compare)
+- [Your first comparison](#your-first-comparison)
+- [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints)
+- [Compare](#compare): [forecast](#forecast), [night](#night),
+  [trips and the way back](#trips-and-the-way-back), [cost](#cost)
 - [Fuel and reserves](#fuel-and-reserves)
 - [Weight and balance](#weight-and-balance)
-- [Takeoff and landing](#takeoff-and-landing)
+- [Takeoff and landing](#takeoff-and-landing):
+  [METAR and TAF](#metar-and-taf), [crosswind limit](#crosswind-limit)
 - [Take it along](#take-it-along)
 - [Aircraft](#aircraft)
 - [What stays on your device](#what-stays-on-your-device)
 - [How the figures are made](#how-the-figures-are-made)
+
+## Your first comparison
+
+1. In SkyDemon, save a route. On a tablet or phone, choose **Route**,
+   **Share**, and save the file.
+2. Open [the planner](https://saschagrunert.de/skydemon-connect/), tap **Open
+   SkyDemon files** and pick the route. While the planner still loads,
+   the page says how much of it came.
+3. Tap another **Altitude** or **Power** above the drawing: each row says how
+   much time, fuel and money it takes more or less.
+4. Tap **Add forecast** to count the wind.
+5. Tap **Save for SkyDemon** and open the file in SkyDemon, to fly it that way.
 
 ## Open a route
 
@@ -158,6 +174,13 @@ you take back doesn't count unless you saved it for SkyDemon. SkyDemon's
 routes keep their power, and so does an open SimBrief plan until the page is
 loaded again.
 
+Amber marks what to check first: fuel that doesn't last, that is
+[below the minimum](#fuel-and-reserves), or that lasts less than 30
+minutes after the landing, a weight over the maximum, and a balance
+outside of its limits, or one that depends on the tanks.
+
+### Forecast
+
 **Add forecast** counts the flight in what is forecast for its
 departure: the wind, and at the airfields the gusts, the temperature, the
 pressure and the rain, see [the runways](#takeoff-and-landing). The line
@@ -195,10 +218,7 @@ the tailwind at each altitude, more of it higher up, and each row says how
 many knots it is, with its time and fuel">
 </p>
 
-Amber marks what to check first: fuel that doesn't last, that is
-[below the minimum](#fuel-and-reserves), or that lasts less than 30
-minutes after the landing, a weight over the maximum, and a balance
-outside of its limits, or one that depends on the tanks.
+### Night
 
 A VFR flight that takes off or lands between sunset and sunrise says so
 beside a ring, also below the time in **Forecast**, e.g.
@@ -208,11 +228,14 @@ if you leave the vicinity of the airfield, and night is from the end of the
 evening's civil twilight, in Germany 30 to 60 minutes after sunset, to the
 beginning of the morning's.
 
+### Trips and the way back
+
 To compare routes, open several between the same two airfields, the next one
 with **Add a route or aircraft** beside the question. Routes that follow
 each other are added up as a trip, one a file flies twice with both its
-numbers, e.g. **1, 3**. **Close this route**, at the legs, takes one of
-several away.
+numbers, e.g. **1, 3**. The trip's totals, **Both:** for two flights, stand
+above the drawing, on a phone below it. **Close this route**, at the legs,
+takes one of several away.
 
 **Add the way back**, at the legs, adds the flight in the other direction as
 the next one of the trip: the points and altitudes of the route you see in
@@ -362,6 +385,37 @@ and the METAR and the TAF of the airport beside the airfield">
   that is, e.g. ICON-D2. Directions are true, as in a METAR: a runway's
   number and what a tower says are magnetic. Gusts are told from 5 kt above
   the wind on. The figures count the wind, not the gusts.
+- **Runway 29** opens the runways of the airfield, each with its headwind and
+  its crosswind, and the **best** in this wind marked, to take another one, to
+  set its condition, from dry to snow, and to see line by line how its
+  figure comes about. Above the runways stands why the page took this one,
+  where there is a reason. The forecast, the TAF or the METAR may say that rain
+  or snow falls, but the runway's condition is yours to set: until then the
+  figures are for a dry one, and the page says so.
+- **Enter another one**, there, is for a runway that isn't listed or that
+  is shorter than listed. It counts for each flight from or to there. A
+  displaced threshold listed for its number still counts for the landing. One
+  listed as snow or ice stays without a figure, until you pick another
+  surface.
+- A flight later in a trip may weigh more **without refuelling** than in its
+  own file: then that counts, and the page says so.
+- **Your own figures** takes the distances of your aircraft's handbook, for
+  aircraft the page has none of, and in place of one it has.
+- The runways are OurAirports', which lacks some values: a displaced
+  threshold it lacks counts as none, see
+  [what isn't counted](distances.md#what-isnt-counted). Check them in the
+  AIP.
+- Before **Add forecast** it counts without a wind, and shows what 15 to 30 °C
+  need, e.g. **needs 530–590 m**: what is left is that of 30 °C, which is
+  more than on most days. The forecast brings the temperature and the
+  pressure, too, and then it is one figure.
+
+What counts, and by which handbooks:
+[Takeoff and landing distances](distances.md). It is a guide: your handbook
+and the AIP decide.
+
+### METAR and TAF
+
 - Below the compass stand the **METAR** and the **TAF** in plain words, for
   a flight in a forecast: the METAR where it takes off within 3 hours, the
   TAF up to 30 hours ahead, as far as it reaches. An airfield without its own
@@ -389,41 +443,19 @@ and the METAR and the TAF of the airport beside the airfield">
     none.
   - The time, the fuel, the altitudes and the drawing go by the forecast
     alone.
-- **Runway 29** opens the runways of the airfield, each with its headwind and
-  its crosswind, and the **best** in this wind marked, to take another one, to
-  set its condition, from dry to snow, and to see line by line how its
-  figure comes about. Above the runways stands why the page took this one,
-  where there is a reason. The forecast, the TAF or the METAR may say that rain
-  or snow falls, but the runway's condition is yours to set: until then the
-  figures are for a dry one, and the page says so.
-- **Enter another one**, there, is for a runway that isn't listed or that
-  is shorter than listed. It counts for each flight from or to there. A
-  displaced threshold listed for its number still counts for the landing.
-- A flight later in a trip may weigh more **without refuelling** than in its
-  own file: then that counts, and the page says so.
-- **Your own figures** takes the distances of your aircraft's handbook, for
-  aircraft the page has none of, and in place of one it has. **Most
-  crosswind**, there, is your own limit, or the one demonstrated in the
-  handbook: where the crosswind or its gusts are over it, an amber dot and
-  e.g. `over your 15 kt` say so, and in the runways to pick from each of those
-  has the dot. Each of the forecast, the TAF and the METAR that counts is
-  compared, not only the wind of the figures, e.g.
-  `METAR EDDK: 14 kt from the right, 21 in gusts, over your 12 kt`. What is
-  only for a time is told where the others are within it, e.g.
-  `For a time crosswind may be over your 12 kt, by the TAF`. The runway taken
-  stays the same. Without a limit nothing is marked.
-- The runways are OurAirports', which lacks some values: a displaced
-  threshold it lacks counts as none, see
-  [what isn't counted](distances.md#what-isnt-counted). Check them in the
-  AIP.
-- Before **Add forecast** it counts without a wind, and shows what 15 to 30 °C
-  need, e.g. **needs 530–590 m**: what is left is that of 30 °C, which is
-  more than on most days. The forecast brings the temperature and the
-  pressure, too, and then it is one figure.
 
-What counts, and by which handbooks:
-[Takeoff and landing distances](distances.md). It is a guide: your handbook
-and the AIP decide.
+### Crosswind limit
+
+**Most crosswind**, under **Your own figures** of a runway, is your own limit,
+or the one demonstrated in the handbook: where the crosswind or its gusts are
+over it, an amber dot and e.g. `over your 15 kt` say so, and in the runways to
+pick from each of those has the dot. Each of the forecast, the TAF and the
+METAR that counts is compared, not only the wind of the figures, e.g. `METAR
+EDDK: 14 kt from the right, 21 in gusts, over your 12 kt`. Of a wind that
+varies, e.g. `250V330`, it is the most across between the two. What is only
+for a time is told where the others are within it, e.g. `For a time crosswind
+may be over your 12 kt, by the TAF`. The runway taken stays the same. Without
+a limit nothing is marked.
 
 ## Take it along
 
@@ -491,7 +523,8 @@ copy into SimBrief">
 
 Your files are read in the browser and not uploaded. The page has no
 account, no cookies and no statistics. It keeps in this browser, until you
-choose to forget it there:
+choose to forget it there, all at once with **Forget everything** at the foot
+of the page **Aircraft**:
 
 - your last five flights, each with its files whole, so with the names and
   weights of the people in them, or, in a SimBrief plan, your name and pilot
@@ -507,6 +540,10 @@ choose to forget it there:
 - whether each flight gets its forecast by itself, likewise,
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
   close the tab.
+
+It also keeps itself, some 10 MB, to start without a connection. That has
+nothing of yours in it, and stays until you clear the browser's data for the
+site.
 
 Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again

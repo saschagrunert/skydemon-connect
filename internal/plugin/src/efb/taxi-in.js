@@ -157,7 +157,7 @@
         return;
       }
       this.askAt = now + TAXI_IN_ASK_MS;
-      this.sender.lookAirport((code, name, info) => {
+      this.sender.airports.look((code, name, info) => {
         if (this.due && !this.shown.get()) {
           this.show(info);
         }

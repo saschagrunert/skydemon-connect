@@ -2343,7 +2343,7 @@ test("facilityInfo: an airport's frequencies in the order called, at the start a
   }
 });
 
-test("view: the point of the airport called now is open by itself, unless the pilot closed it, and moves nothing during a tap", () => {
+test("view: the start's point is open by itself while it is called, unless the pilot closed it, the frequencies of where the aircraft arrives stand above the log, and nothing moves during a tap", () => {
   const { scope, sender, r, timers } = viewed();
   const d = routeDetails(scope, ROUTE);
   Object.assign(d.legs, { fromPos: "", fromInfo: "GND 121.905" });
@@ -2360,6 +2360,13 @@ test("view: the point of the airport called now is open by itself, unless the pi
         /data-point="(\d)">(?:(?!<tr).)*<tr class="sdc-more/g,
       ),
     ].map((m) => m[1]);
+  // The airport and the frequencies above the log, null for none.
+  const calls = () => {
+    const { innerHTML, style } = r.calls.instance;
+    const [, name] = /sdc-label">([^<]*)</.exec(innerHTML) || [];
+    const tune = [...innerHTML.matchAll(/data-tune="([^"]*)"/g)];
+    return style.display === "none" ? null : [name, ...tune.map((m) => m[1])];
+  };
   const called = (of, more) =>
     sender.called.set(
       of && Object.assign({ of, name: "", info: "" }, more || {}),
@@ -2367,6 +2374,7 @@ test("view: the point of the airport called now is open by itself, unless the pi
   assert.deepEqual(open(), []);
   called("start");
   assert.deepEqual(open(), ["0"]);
+  assert.equal(calls(), null);
   // Another beside it, which stays as it closes by itself.
   tap("1");
   assert.deepEqual(open(), ["0", "1"]);
@@ -2388,15 +2396,26 @@ test("view: the point of the airport called now is open by itself, unless the pi
   const root = r.root.instance;
   root.listeners.mousedown();
   called("end");
-  assert.deepEqual(open(), []);
+  assert.equal(calls(), null);
   root.listeners.mouseup();
   timers.at(-1)[0]();
+  const END = [d.legs.legs[1].to, "com 118.755"];
+  assert.deepEqual(calls(), END);
+  assert.deepEqual(open(), []);
+  tap("2");
   assert.deepEqual(open(), ["2"]);
   tap("2");
-  assert.deepEqual(open(), []);
+  // With the FIS behind them, in the log no more.
+  sender.live.set({ fis: { mhz: 126.95, name: "Info" }, gs: 90 });
+  assert.deepEqual(calls(), END.concat("com 126.950"));
+  assert.doesNotMatch(log.innerHTML, /126\.950/);
+  sender.live.set(null);
   // The alternate below the others, only while it is called.
   const info = "ATIS 126.105 · TWR 119.355 · 289 ft";
   called("alternate", { name: "AD03", info });
+  assert.deepEqual(calls(), ["AD03", "atis 126.105", "com 119.355"]);
+  assert.deepEqual(open(), []);
+  tap("3");
   assert.deepEqual(open(), ["3"]);
   assert.match(log.innerHTML, />AD03<.*>Alternate<.*289\sft.*>TWR\s119\.355</);
   tap("3");
@@ -2404,7 +2423,7 @@ test("view: the point of the airport called now is open by itself, unless the pi
   assert.match(log.innerHTML, />AD03</);
   // One the sim knows nothing of has no row.
   called("alternate", { name: "AD03" });
-  assert.deepEqual(open(), []);
+  assert.equal(calls(), null);
   assert.doesNotMatch(log.innerHTML, />AD03</);
   called("alternate", { name: "AD03", info });
   // Ahead, as the others flown to.
@@ -2422,12 +2441,12 @@ test("view: the point of the airport called now is open by itself, unless the pi
   assert.match(log.innerHTML, /<tr class="sdc-leg" data-point="3">/);
   sender.live.set(null);
   called("end");
-  assert.deepEqual(open(), ["2"]);
+  assert.deepEqual(calls(), END);
   assert.doesNotMatch(log.innerHTML, />AD03</);
   // None without a frequency to tap.
   d.legs.legs[1].toInfo = "189 ft";
   sender.details.set(Object.assign({}, d));
-  assert.deepEqual(open(), []);
+  assert.equal(calls(), null);
   // Each flight anew.
   called("start");
   tap("0");
@@ -5499,6 +5518,7 @@ const [FLIGHT_LEFT, FLIGHT_RIGHT] = [
     "nextRouteCard",
     "nextCard",
     "live",
+    "calls",
     "approachCard",
     "fieldNow",
   ],
@@ -5525,7 +5545,15 @@ test("view: in one column each page's cards are in one order, in two where what 
       ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
-      ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
+      [
+        "landedCard",
+        "nextCard",
+        "live",
+        "calls",
+        "fieldNow",
+        "metarCard",
+        "times",
+      ],
       ["nextRouteCard", "approachCard", "logBox"],
     ]);
   };
@@ -5535,7 +5563,7 @@ test("view: in one column each page's cards are in one order, in two where what 
       ["balanceCard", "fieldsCard"],
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
-      ["landedCard", "nextCard", "live", "fieldNow"],
+      ["landedCard", "nextCard", "live", "calls", "fieldNow"],
       ["nextRouteCard", "approachCard", "logBox", "metarCard", "times"],
     ]);
   };
@@ -5609,7 +5637,7 @@ test("view: the pilot log isn't shown where the flight summed up has it all, but
   assert.ok(!shown("logBox"));
   assert.match(r.landedCredits.instance.innerHTML, /openAIP/);
   const cards = [
-    ["landedCard", "nextCard", "fieldNow"],
+    ["landedCard", "nextCard", "calls", "fieldNow"],
     ["nextRouteCard", "approachCard", "live", "metarCard", "times", "logBox"],
   ];
   assert.deepEqual(cardsOf(r, "flight"), cards);

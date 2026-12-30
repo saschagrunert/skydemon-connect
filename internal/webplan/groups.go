@@ -66,6 +66,8 @@ type blowing struct {
 	// Gust is nil for none, and GustOver as Over.
 	Gust     *int
 	GustOver bool
+	// Between is between which directions it is, clockwise, nil for not told.
+	Between *[2]int
 }
 
 // counted is w for the distances, nil where it can't be counted. One from any
@@ -265,14 +267,20 @@ func (r *reading) takeTurns(word string) int {
 		return 0
 	}
 
-	from, to := numberOf(m[1]), numberOf(m[2])
-	if !isCourse(from) || !isCourse(to) {
+	from, until := numberOf(m[1]), numberOf(m[2])
+	if !isCourse(from) || !isCourse(until) {
 		return 0
 	}
 
-	r.Turns = degreesOfWind(from) + " to" + nbsp + degreesOfWind(to)
+	r.Turns = turnsText(from, until)
+	r.Wind.Between = &[2]int{from, until}
 
 	return 1
+}
+
+// turnsText is e.g. "250° to 330°".
+func turnsText(from, to int) string {
+	return degreesOfWind(from) + " to" + nbsp + degreesOfWind(to)
 }
 
 func isCourse(deg int) bool { return deg > 0 && deg <= 360 }

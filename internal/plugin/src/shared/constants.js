@@ -477,6 +477,11 @@
   // So does the set-up without a route its search for the airport where
   // the aircraft stands, see CockpitSetup.airportRetry.
   const ARRIVAL_TRIES = 3;
+  // A lookup for the page or the avionics' plan that the sim didn't answer is
+  // asked again, LOOKUP_TRIES times in all, LOOKUP_AGAIN_MS apart: see
+  // LookupTries.
+  const LOOKUP_TRIES = 3;
+  const LOOKUP_AGAIN_MS = 30000;
   // The hPa of one inHg, for a METAR's altimeter setting in inHg alone,
   // see metarQnh.
   const HPA_PER_INHG = 33.8639;

@@ -833,7 +833,7 @@ const brokenIn = (page, selector) =>
 
 /** What a trip's line says, without the words that only keep its room. */
 const both = (page) =>
-  page.locator(".trip .both").evaluate((line) => {
+  page.locator("p.both").evaluate((line) => {
     const said = line.querySelector(".longest")?.previousElementSibling;
     return (said ?? line).textContent.replace(/\s+/g, " ").trim();
   });

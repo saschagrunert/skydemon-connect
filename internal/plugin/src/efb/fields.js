@@ -420,6 +420,8 @@
       /** @type {(FieldPlace | null)[]} */
       this.places = [null, null, null];
       this.alternateAsked = false;
+      /** @type {LookupTries} */
+      this.tries = new LookupTries();
       this.unknown = false;
       // own are the pilot's own figures to keep, null for none, not before
       // ownAt, and ownSaid why the last weren't.
@@ -540,7 +542,7 @@
         this.place(1, facs[points.length - 1], destinationOf(d).name);
       }
       const alternate = alternatePoint(d.route);
-      if (alternate && !this.alternateAsked) {
+      if (alternate && !this.alternateAsked && this.tries.due("alternate")) {
         this.alternateAsked = true;
         this.findAlternate(alternate);
       }
@@ -581,19 +583,25 @@
 
     /**
      * Looks up the sim's airport at to, the route's alternate, once a
-     * route.
+     * route, but again where the sim didn't answer, see LookupTries.
      * @param {NonNullable<ReturnType<typeof alternatePoint>>} to
      */
     async findAlternate(to) {
       const { id, flight } = this;
-      const { fac } = await airportAgain(
+      const { fac, how } = await airportAgain(
         this.sender.facLoader,
         to,
         to.code,
         SEARCH_MS,
       );
-      if (id === this.id && flight === this.flight && fac) {
+      if (id !== this.id || flight !== this.flight) {
+        return;
+      }
+      if (fac) {
         this.place(2, fac, to.code || ident(fac));
+      } else if (/\banswer\b/.test(how)) {
+        this.tries.fail("alternate");
+        this.alternateAsked = false;
       }
     }
 

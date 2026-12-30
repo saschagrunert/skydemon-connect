@@ -263,6 +263,8 @@ export interface App {
   readonly isReopening: boolean;
   /** Whether what is open is the pilot's own, be it nothing. */
   readonly isOwn: boolean;
+  /** How much of the Go part came, e.g. "40 %", "" for nothing to say. */
+  readonly comes: string;
   /**
    * The Go part once it runs, with all open again that this tab had. It
    * fails where that can't be loaded, which the page then says itself.
