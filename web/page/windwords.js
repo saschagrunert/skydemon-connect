@@ -285,7 +285,7 @@ export function failureWords({ code, detail }) {
     case "wind-limit":
       return {
         text: "Open-Meteo takes no more requests from this connection for now. Try again later.",
-        brief: ["Open-Meteo ", "takes no more now"],
+        brief: ["Open-Meteo's ", "limit is reached"],
         again,
       };
     case "often":

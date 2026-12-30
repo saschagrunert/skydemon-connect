@@ -36,6 +36,12 @@ export class Places {
     this.spent = 0;
   }
 
+  /** The pick's lines as they were, and what is seen of each other line. */
+  #kept = {
+    lines: /** @type {Line[]} */ ([]),
+    seen: /** @type {Map<Line, { x: number, y: number }[]>} */ (new Map()),
+  };
+
   /**
    * The box of words, y their baseline.
    *
@@ -152,11 +158,20 @@ export class Places {
         !beside(line) ||
         !this.lines.some((picks) => alike(picks, line) && beside(picks)),
     );
+    // Each line is asked up to three times, and the answer costs a walk.
+    /** @type {Map<Line, number>} */
+    const known = new Map();
     /** @type {(line: Line) => number} */
-    const far = (line) =>
-      beside(line)
-        ? Math.max(line.y1 - box.base, top - line.y1, 0)
-        : this.farOfSlope(line, letters);
+    const far = (line) => {
+      let is = known.get(line);
+      if (is === undefined) {
+        is = beside(line)
+          ? Math.max(line.y1 - box.base, top - line.y1, 0)
+          : this.farOfSlope(line, letters);
+        known.set(line, is);
+      }
+      return is;
+    };
     const level = free.some(
       (line) => line.choice === own && beside(line) && far(line) < 11.5,
     );
@@ -187,19 +202,45 @@ export class Places {
    */
   farOfSlope(line, box) {
     let least = 99;
-    for (let step = 0; step <= 10; step++) {
-      const x = lerp(line.x1, line.x2, step / 10);
-      const y = lerp(line.y1, line.y2, step / 10);
+    for (const { x, y } of this.#seenOf(line)) {
       const far = Math.hypot(
         Math.max(box.left - x, 0, x - box.right),
         Math.max(box.top - y, 0, y - box.bottom),
       );
-      const here = grown({ left: x, top: y, right: x, bottom: y }, 3);
-      if (far < least && !this.lines.some((picks) => crosses(picks, here))) {
-        least = far;
-      }
+      least = Math.min(least, far);
     }
     return least;
+  }
+
+  /**
+   * The points along a line where it is seen beside the pick's. Every place
+   * of every name asks for them, so they are kept until the pick's lines
+   * change.
+   *
+   * @param {Line} line
+   */
+  #seenOf(line) {
+    const { lines } = this;
+    if (
+      lines.length !== this.#kept.lines.length ||
+      lines.some((picks, at) => picks !== this.#kept.lines[at])
+    ) {
+      this.#kept = { lines: [...lines], seen: new Map() };
+    }
+    let seen = this.#kept.seen.get(line);
+    if (!seen) {
+      seen = [];
+      for (let step = 0; step <= 10; step++) {
+        const x = lerp(line.x1, line.x2, step / 10);
+        const y = lerp(line.y1, line.y2, step / 10);
+        const here = grown({ left: x, top: y, right: x, bottom: y }, 3);
+        if (!lines.some((picks) => crosses(picks, here))) {
+          seen.push({ x, y });
+        }
+      }
+      this.#kept.seen.set(line, seen);
+    }
+    return seen;
   }
 
   /**

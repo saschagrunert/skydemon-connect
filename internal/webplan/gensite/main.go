@@ -19,7 +19,8 @@
 // address in every version: the manifest and the icons, which an installed
 // page has, sw.js, which browsers ask for anew there, and social.png, which
 // links to the page show. So it needs no
-// bundler, and the scripts import each other as they are in web.
+// bundler, and the scripts import each other as they are in web: only
+// their comments stay behind, see barejs.
 package main
 
 import (
@@ -30,6 +31,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/barejs"
 )
 
 const (
@@ -110,6 +113,11 @@ func gather(web string, more []string) (files, error) {
 		return nil, err
 	}
 
+	err = given.bare()
+	if err != nil {
+		return nil, err
+	}
+
 	for _, arg := range more {
 		from, name, ok := strings.Cut(arg, "=")
 		if !ok {
@@ -131,6 +139,26 @@ func gather(web string, more []string) (files, error) {
 
 // files are a folder's, by their paths in it with a slash.
 type files map[string][]byte
+
+// bare takes the comments out of the scripts, the page's own by now: a
+// third of them is for who reads web, and a browser would load it with
+// every version. Their lines stay, for an error that names one.
+func (f files) bare() error {
+	for name, data := range f {
+		if path.Ext(name) != ".js" {
+			continue
+		}
+
+		text, err := barejs.WithoutComments(string(data))
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+
+		f[name] = []byte(text)
+	}
+
+	return nil
+}
 
 // add adds one, unless there is one of its name.
 func (f files) add(name string, data []byte) error {

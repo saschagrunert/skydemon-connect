@@ -429,14 +429,15 @@ function newFile(app, flight, plan) {
           ? `with ${listed(names)}`
           : "new file";
     const time = zulu(saved.at);
+    const done = saved.shared ? "Shared" : "Saved";
     return button(
       "new-file",
-      [tick(), "Saved", forms([" ", h("b", null, time)], "")],
+      [tick(), done, forms([" ", h("b", null, time)], "")],
       save,
       {
         class: "quiet",
         small: forms(name, time),
-        label: `Saved: ${saved.name}. Once more`,
+        label: `${done}: ${saved.name}. Once more`,
       },
     );
   }
@@ -500,15 +501,20 @@ function saveFile(app, flight, plan) {
     return;
   }
   const { answer, bytes } = made;
-  app.save(answer.name, bytes);
-  app.flightState(flight.id).skydemon = {
-    at: Date.now(),
-    picks,
-    name: answer.name,
-    whole: answer.wholeAircraft,
-  };
-  savedPower(app, flight.id);
-  showDone(app, "save-file");
+  void app.save(answer.name, bytes).then((how) => {
+    if (how === "") {
+      return;
+    }
+    app.flightState(flight.id).skydemon = {
+      at: Date.now(),
+      picks,
+      name: answer.name,
+      whole: answer.wholeAircraft,
+      shared: how === "shared",
+    };
+    savedPower(app, flight.id);
+    showDone(app, "save-file");
+  });
 }
 
 /**
@@ -538,22 +544,27 @@ function notMade(error) {
  * @param {App} app
  * @param {Done} done
  */
-const fileSaid = (app, { at, name, whole }) =>
-  said("Saved", at, [
-    openSaved(app, h("span", { class: "called" }, bare(name))),
+const fileSaid = (app, { at, name, whole, shared }) =>
+  said(shared ? "Shared" : "Saved", at, [
+    openSaved(app, h("span", { class: "called" }, bare(name)), shared),
     !whole && ". Without aircraft, fuel and people: set them in SkyDemon.",
   ]);
 
 /**
  * How a file that was saved gets into SkyDemon: a tablet or phone has no
  * folder in SkyDemon to open it from, and on an iPhone or iPad a tap alone
- * doesn't open it there.
+ * doesn't open it there. One that went to the share sheet is there by now,
+ * or wherever else the pilot chose.
  *
  * @param {App} app
  * @param {Child} [file] what it is called
+ * @param {boolean} [shared] whether it went to the share sheet, see Saved
  * @returns {Child[]}
  */
-export function openSaved(app, file = "it") {
+export function openSaved(app, file = "it", shared = false) {
+  if (shared) {
+    return ["SkyDemon has ", file, ", if you chose it"];
+  }
   if (!app.room.touch) {
     return ["In SkyDemon, open ", file, " from Downloads"];
   }

@@ -233,15 +233,17 @@ class PlanPage {
     this.#drawing = mount(this.draw, this.#drawnFlight(planner), {
       question: this.did.question ?? undefined,
       picks: this.plan.picks,
+      // The drawing has it by now, and the rest of the page takes longer
+      // than that: it follows once the pick is seen.
       onPick: (question, id) => {
         this.app.pick(question, id);
         this.#drawn = this.#key();
-        this.app.draw();
+        this.app.drawSoon();
       },
       onQuestion: (question) => {
         this.did.question = question;
         this.#drawn = this.#key();
-        this.app.draw();
+        this.app.drawSoon();
       },
       onProbe: (place) => this.#point(place),
       // Not in the example, which the pilot's own files would close.
@@ -1315,10 +1317,9 @@ const changeWords = (flight, plan) =>
  * @returns {Child}
  */
 function afterSaving(app, flight, plan) {
-  return savedAs(app, flight, plan) &&
-    !isOfSimBrief(flight, plan) &&
-    isNewFile(flight, plan)
-    ? [openSaved(app), ". "]
+  const saved = savedAs(app, flight, plan);
+  return saved && !isOfSimBrief(flight, plan) && isNewFile(flight, plan)
+    ? [openSaved(app, "it", saved.shared), ". "]
     : null;
 }
 

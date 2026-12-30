@@ -140,7 +140,7 @@ test("the reason is said in a line, too", () => {
   assert.equal(said("offline"), "No connection");
   assert.equal(said("late"), "Open-Meteo doesn't answer");
   assert.equal(said("unreachable"), "Open-Meteo can't be reached");
-  assert.equal(said("wind-limit"), "Open-Meteo takes no more now");
+  assert.equal(said("wind-limit"), "Open-Meteo's limit is reached");
   assert.equal(said("often"), "Many asked for just now");
   assert.equal(said("wind-refused"), "Open-Meteo refused");
   assert.equal(said("wind-answer"), "The answer can't be read");

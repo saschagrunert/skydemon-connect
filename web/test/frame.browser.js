@@ -50,7 +50,7 @@ browserTest(
         body: "{}",
         headers: { "Access-Control-Allow-Origin": "*" },
       },
-    wrong: /Content[ -]Security[ -]Policy|due to access control/,
+    wrong: /Content[ -]Security[ -]Policy|due to access control|Trusted/,
   },
   async ({ page, url }) => {
     await page.goto(url);
@@ -72,14 +72,36 @@ browserTest(
         data: await fails("data:text/plain,"),
       };
       const line = document.createElement("p");
-      line.innerHTML = '<b style="color: red">styled</b>';
+      line.setAttribute("style", "color: red");
       document.body.append(line);
+      const throws = (act) => {
+        try {
+          act();
+          return false;
+        } catch {
+          return true;
+        }
+      };
       const script = document.createElement("script");
-      script.textContent = "globalThis.inline = true";
+      const typed = {
+        html: throws(() => (line.innerHTML = "<b>written</b>")),
+        script: throws(() => (script.textContent = "globalThis.inline = 1")),
+        address: throws(() => (script.src = "app.js")),
+        policy: throws(() => globalThis.trustedTypes.createPolicy("other", {})),
+      };
       document.body.append(script);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      return { ...results, inline: "inline" in globalThis, directives };
+      return {
+        ...results,
+        inline: "inline" in globalThis,
+        typed,
+        knows: "trustedTypes" in globalThis,
+        directives,
+      };
     });
+    // Trusted Types, where the browser knows them: then no script comes to
+    // be from words, else the policy refuses the one that did.
+    const { knows } = refused;
     assert.deepEqual(refused, {
       simbrief: false,
       openMeteo: false,
@@ -87,11 +109,20 @@ browserTest(
       other: true,
       data: true,
       inline: false,
+      typed: { html: knows, script: knows, address: knows, policy: true },
+      knows,
       directives: [
         "connect-src",
         "connect-src",
         "style-src-attr",
-        "script-src-elem",
+        ...(knows
+          ? [
+              "require-trusted-types-for",
+              "require-trusted-types-for",
+              "require-trusted-types-for",
+              "trusted-types",
+            ]
+          : ["script-src-elem"]),
       ],
     });
   },

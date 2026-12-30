@@ -267,7 +267,7 @@ such as `make version` and `make last-release`.
 | `make places`            | builds only `places.bin.gz`, the towns, of GeoNames' cities500                                     | curl                                                                             |
 | `make web`               | builds [the planner's page](#the-planners-page) into `build/web`                                   | Go and curl                                                                      |
 | `make web-serve`         | builds it and shows it on this PC, `http://127.0.0.1:8080/skydemon-connect/`                       | Go, curl and node 20.11 or newer                                                 |
-| `make test-web`          | builds it and tests it in Chromium and WebKit                                                      | Go, curl and podman                                                              |
+| `make test-web`          | builds it and tests it in Chromium, WebKit and Firefox                                             | Go, curl and podman                                                              |
 | `make web-pictures`      | builds it and takes its pictures, `docs/images/web` and `web/social.png`                           | Go, curl and podman                                                              |
 
 Where podman is needed, `CONTAINER_RUNTIME=docker` uses docker instead.
@@ -492,6 +492,8 @@ one or two files a flight goes over, the Inter of the screenshots, and what
 
 - `index.html`, `sw.js`, the manifest, `social.png` and the icons, made of
   `internal/icon`, keep their addresses, as others have them.
+- The scripts go without their comments, a third of them, on the same lines,
+  see `internal/barejs`: an error names the line of `web/`.
 - All else goes into `app-<hash>/`, named by its content, as GitHub Pages
   lets a browser keep each file for 10 minutes: two versions never mix. So
   a script finds a file from its own address, see `addressOf` in
@@ -540,11 +542,16 @@ half way, see `half` in `web/test/serve.js`.
 
 `make test-web` runs `web/test/*.test.js` in node and then
 `web/test/*.browser.js` with `browserTest` of `browsers.js`, each in the
-Chromium and the WebKit of [the screenshots'](#the-screenshots) image: it
+Chromium and the WebKit of [the screenshots'](#the-screenshots) image, and
+those of `firefox.browser.js` in its Firefox: it
 fails for each error or warning in the console, a refusal of the policy
 among them, and lets no request out: a test answers in SimBrief's place, in
 Open-Meteo's with a made-up wind, and in metars.eu's with made-up METARs and
 TAFs, else that there are none, see `weather.js`.
+With `WEB_COVERAGE=1` Chromium counts the lines of the scripts that the
+tests run, into `build/web-coverage`, with a table by folder and
+`lcov.info` there, see `web/test/coverage.js`. CI shows that table on a
+run's page, job `web-coverage`; it is no check, and Codecov doesn't get it.
 In its container the example's airfields lie over the day's, which anybody
 may edit at OurAirports. Of those it checks one large airport, and
 `gensite` that the page can read them.

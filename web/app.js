@@ -14,6 +14,7 @@ import { aircraftView } from "./page/aircraft.js";
 import { addByItself } from "./page/byitself.js";
 import { carryOver, flightBefore, isGone } from "./page/carry.js";
 import {
+  afterPaint,
   onRoomChange,
   room,
   save,
@@ -31,10 +32,12 @@ import {
 import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
 import {
   closeSheet,
+  dismissSheet,
   drawSheet,
   openSheet,
   sheetOpen,
   showFrame,
+  watchSheet,
   wireFrame,
 } from "./page/frame.js";
 import { keepOpen, outdate, recallLast, reopenLast } from "./page/last.js";
@@ -121,6 +124,8 @@ const session = new Session({
 let view = /** @type {View | null} */ (null);
 /** Which page view is, and of what: with another one all is made anew. */
 let shown = "";
+/** What takes back the draw that waits for a pick to be seen, see drawSoon. */
+let soon = /** @type {(() => void) | null} */ (null);
 
 /** Done once all is open again that this tab had: start calls haveReopened. */
 let haveReopened = () => {};
@@ -212,7 +217,16 @@ const app = {
 
   drawLate: () => unpressed(app.draw),
 
+  drawSoon() {
+    settle();
+    remember(false);
+    keepState();
+    soon ??= afterPaint(app.draw);
+  },
+
   draw() {
+    soon?.();
+    soon = null;
     settle();
     remember(false);
     keepState();
@@ -377,6 +391,8 @@ const subject = () =>
 
 /** Makes the page anew. */
 function show() {
+  soon?.();
+  soon = null;
   keepState();
   view?.gone?.();
   shown = subject();
@@ -538,13 +554,88 @@ function remember(isStep) {
   if (isOther || history.state?.flight !== flight) {
     const isNew = isStep && (isOther || page === "plan");
     step += isNew ? 1 : 0;
-    const how = isNew ? "pushState" : "replaceState";
+    // Another page takes the place of a sheet's step, as nothing is at that
+    // one any more. What changes on the page below keeps it a sheet's, for
+    // Back to lead on from it.
+    const sheet = atSheet && !isNew;
+    const how = isNew && !atSheet ? "pushState" : "replaceState";
     try {
-      history[how]({ flight, step }, "", addressOfPage());
+      history[how](
+        sheet ? { flight, step, sheet } : { flight, step },
+        "",
+        addressOfPage(),
+      );
+      atSheet = sheet;
     } catch {
       // Refused: then the page goes on without its address.
     }
   }
+}
+
+/**
+ * Whether the step shown is one made for a sheet, with the address and the
+ * flight of the page below it: a step back from it closes the sheet and
+ * leaves the page as it is. A sheet closed otherwise leaves its step the
+ * newest, where the next sheet takes it, or the next page.
+ */
+let atSheet = history.state?.sheet === true;
+/** How many steps back of the page's own, from such a step, are on their way. */
+let bouncing = 0;
+
+/** Gives a sheet that opens its step, unless the one shown is one. */
+function stepIntoSheet() {
+  if (atSheet) {
+    return;
+  }
+  try {
+    // The page's own step is known by its number, see steppedBySheet: one
+    // the browser made has none yet.
+    const below = history.state ?? { flight: state.flight, step };
+    history.replaceState(below, "");
+    history.pushState({ ...below, sheet: true }, "");
+    atSheet = true;
+  } catch {
+    // Refused: then a step back leaves the page, as without one.
+  }
+}
+
+/**
+ * Does what a step back or forward is for where it is from or to the step
+ * of a sheet.
+ *
+ * @param {PopStateEvent} event
+ * @returns {boolean} whether that was all of it, and the page stays
+ */
+function steppedBySheet(event) {
+  const was = atSheet;
+  atSheet = event.state?.sheet === true;
+  if (bouncing > 0) {
+    bouncing--;
+    return true;
+  }
+  // Of another page, also the step of a sheet that a step back from a later
+  // page leads to: that page is to be shown.
+  if (!event.state || Number(event.state.step ?? 0) !== step) {
+    return false;
+  }
+  if (atSheet) {
+    // Forward, to the step of a sheet that Back closed: nothing is there.
+    bouncing++;
+    history.back();
+    return true;
+  }
+  if (!was) {
+    return false;
+  }
+  // Back to the page the sheet is over, which closes it. From the step of
+  // one that is closed already, the pilot wants to where that page came
+  // from.
+  if (sheetOpen() !== "") {
+    dismissSheet();
+  } else {
+    history.back();
+  }
+  return true;
 }
 
 /**
@@ -637,10 +728,11 @@ function takeLinked() {
  */
 function followAddress(event) {
   if (hasFiles(location.hash)) {
-    // The browser made a step of its own for it.
+    // The browser made a step of its own for it, which is no sheet's.
     step++;
+    atSheet = false;
     openLinked(app, takeLinked());
-  } else {
+  } else if (!steppedBySheet(event)) {
     showStep(event);
   }
 }
@@ -860,12 +952,62 @@ function showAge() {
   }
 }
 
+/** The page's worker, see sw.js. */
+const WORKER = "sw.js";
+
+/**
+ * What a browser with Trusted Types has for the rule below. To the page's
+ * types the address it makes stays text.
+ *
+ * @typedef {{ createScriptURL(url: string): string }} ScriptRule
+ * @typedef {{ createPolicy(name: string, rule: ScriptRule): ScriptRule }} Trust
+ */
+
+/**
+ * The page's policy takes no text for the address of a script, see
+ * index.html: this rule, the only one it allows, makes the worker's, and
+ * no other. Made as the script starts, not when the worker is asked for:
+ * of a page that is left by then, WebKit refuses it in the console of the
+ * next one.
+ *
+ * @returns {ScriptRule | null} null where the browser has no such rules
+ */
+function workerRule() {
+  try {
+    const { trustedTypes } = /** @type {{ trustedTypes?: Trust }} */ (
+      globalThis
+    );
+    return (
+      trustedTypes?.createPolicy("worker", {
+        createScriptURL(url) {
+          if (url !== WORKER) {
+            throw new TypeError(`${url} is no script of the page`);
+          }
+          return url;
+        },
+      }) ?? null
+    );
+  } catch {
+    // Refused: then the browser refuses the worker too.
+    return null;
+  }
+}
+
+const rule = workerRule();
+
 /**
  * Has the browser keep the page, to start without a connection, see sw.js.
  * One that refuses, e.g. in a private window, has it from the net alone.
  */
-const keepPage = () =>
-  void navigator.serviceWorker?.register("sw.js").catch(() => {});
+const keepPage = async () => {
+  try {
+    await navigator.serviceWorker?.register(
+      rule ? rule.createScriptURL(WORKER) : WORKER,
+    );
+  } catch {
+    // Refused: then the page comes from the net alone.
+  }
+};
 
 /** Shows the page, first what stands without the Go part. */
 async function start() {
@@ -880,11 +1022,18 @@ async function start() {
   const fields = fileFields();
   show();
   wireFrame(app, () => importLatest(app));
+  watchSheet(stepIntoSheet);
   // The page stands, so index.html needn't say that it doesn't: what goes
   // wrong from here on it says itself.
   document.querySelector(".stuck")?.remove();
   for (const act of [
     () => watchErrors(warn),
+    // Whatever the pilot does next is of the page as their pick left it.
+    () => {
+      for (const next of ["pointerdown", "keydown", "beforeprint"]) {
+        addEventListener(next, () => soon && app.draw(), { capture: true });
+      }
+    },
     () => watchTaps(warn),
     watchKeys,
     watchPresses,

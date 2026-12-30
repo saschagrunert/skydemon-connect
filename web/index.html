@@ -7,10 +7,13 @@
          GitHub Pages sends no headers of ours, so it stands here, before all
          it holds for.
          A style="…" in HTML is refused too: set element.style instead.
+         Where a browser knows Trusted Types, text is no markup either, e.g.
+         by innerHTML, and no address of a script but by the one rule in
+         app.js, for sw.js.
          SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types worker"
     />
     <!-- It runs before app.js, if it comes in time, but holds up neither
          that nor the page where it never does: app.js is async for it. -->
@@ -63,6 +66,25 @@
       content="A route from EDKB to EDFE drawn from the side, with its time, fuel and weight at six altitudes"
     />
     <meta name="twitter:card" content="summary_large_image" />
+    <!-- For search engines: the one address of the page, whatever is behind
+         its "?" or "#", and what the page is. The policy takes it for no
+         script, as it is none that runs. -->
+    <link rel="canonical" href="https://saschagrunert.de/skydemon-connect/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SkyDemonConnect: plan and compare",
+        "url": "https://saschagrunert.de/skydemon-connect/",
+        "image": "https://saschagrunert.de/skydemon-connect/social.png",
+        "description": "Compare altitude, power, route and aircraft of your SkyDemon routes: time, fuel, weight and legs. Your files stay on your device.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript and WebAssembly",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+      }
+    </script>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon-32.png" sizes="32x32" type="image/png" />
     <link
@@ -187,10 +209,11 @@
               <span>Import latest SimBrief plan</span>
             </button>
           </div>
-          <button class="link try" type="button" data-do="example" disabled>
+          <button class="btn try" type="button" data-do="example" disabled>
             <span>Try it with an example</span>
+            <small>Bonn to Frankfurt, no file needed</small>
           </button>
-          <!-- What the link says while it waits, for a screen reader, which
+          <!-- What the button says while it waits, for a screen reader, which
                reads out only what was there before it changed. -->
           <p class="sr" role="status"></p>
         </div>
@@ -238,6 +261,16 @@
             </p>
           </div>
         </div>
+        <p class="about">
+          Also a Windows app: SkyDemon as the moving map of Microsoft Flight
+          Simulator 2024.
+          <a
+            href="https://github.com/saschagrunert/skydemon-connect#readme"
+            target="_blank"
+            rel="noopener"
+            >Get the app</a
+          >
+        </p>
         <p class="about">
           Free and open source, not affiliated with SkyDemon or SimBrief.
           <a

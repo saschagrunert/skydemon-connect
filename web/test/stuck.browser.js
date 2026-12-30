@@ -318,6 +318,8 @@ const STOOD = {
       }
     });
   },
+  // The page's policy refuses that where the browser knows Trusted Types,
+  // so it throws there, on each change of the page.
   "scripts taken out and put back": () => {
     const again = () => {
       for (const one of document.querySelectorAll("script:not([data-again])")) {

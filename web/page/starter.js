@@ -21,6 +21,8 @@ import { listed, zulu } from "./text.js";
 
 /** When the starters were saved, by OpenFile.id of their plans. */
 const saved = /** @type {Map<string, number>} */ (new Map());
+/** Those of them that went to the device's share sheet, see Saved. */
+const shared = /** @type {Set<string>} */ (new Set());
 
 /**
  * What is in it, or isn't, in words. Two of the same words are said once:
@@ -184,7 +186,7 @@ export function sentence(these, others) {
 function saving(app, file, main) {
   const at = saved.get(file);
   return [
-    at !== undefined && saidDone(app, at),
+    at !== undefined && saidDone(app, at, shared.has(file)),
     button(
       "starter-save",
       at === undefined ? "Save starter aircraft" : "Save again",
@@ -197,21 +199,28 @@ function saving(app, file, main) {
 /**
  * What was done, and what comes next: SkyDemon on a tablet takes an
  * aircraft from its cloud alone, where one on a PC puts it. An iPhone or
- * iPad sends the file as openSaved has it, but not to SkyDemon there.
+ * iPad sends the file as openSaved has it, but not to SkyDemon there. One
+ * that went to the share sheet may be on its way to the PC by now.
  *
  * @param {App} app
  * @param {number} at
+ * @param {boolean} sent whether it went to the share sheet
  */
-const saidDone = (app, at) =>
+const saidDone = (app, at, sent) =>
   h(
     "div",
     { class: "done", role: "status" },
-    h("p", null, tick(), h("span", null, "Saved ", h("b", null, zulu(at)))),
+    h(
+      "p",
+      null,
+      tick(),
+      h("span", null, sent ? "Shared " : "Saved ", h("b", null, zulu(at))),
+    ),
     h(
       "p",
       { class: "next" },
       app.room.touch
-        ? `${whereSaved(app)}, ${app.room.apple ? "tap it, then the share icon," : "choose it"} and send it to your PC. There, put it into ${AIRCRAFT_FOLDER}, start SkyDemon again, and choose Save to Cloud. Then choose Load from Cloud here.`
+        ? `${sent ? "Get it" : `${whereSaved(app)}, ${app.room.apple ? "tap it, then the share icon," : "choose it"} and send it`} to your PC. There, put it into ${AIRCRAFT_FOLDER}, start SkyDemon again, and choose Save to Cloud. Then choose Load from Cloud here.`
         : `Put it into ${AIRCRAFT_FOLDER}, and start SkyDemon again.`,
       " Fill in what is empty before you use its weight and balance.",
     ),
@@ -228,7 +237,12 @@ function save(app, file) {
     return;
   }
   const { answer, bytes } = app.planner.make("starter", { file });
-  app.save(answer.name, bytes);
-  saved.set(file, Date.now());
-  app.draw();
+  void app.save(answer.name, bytes).then((how) => {
+    if (how === "") {
+      return;
+    }
+    saved.set(file, Date.now());
+    shared[how === "shared" ? "add" : "delete"](file);
+    app.draw();
+  });
 }

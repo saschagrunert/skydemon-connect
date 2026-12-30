@@ -99,10 +99,15 @@
     }
     const late = listed("No answer", missing());
     const lost = listed("Not loaded", [...failed]);
-    why.textContent =
+    const words =
       [error, lost, late].filter(Boolean).join(" ") ||
       // One from before this script ran isn't known.
       "All files came. No error was heard of.";
+    // Only new words: an extension that hears of each change here and
+    // throws on it would be told of by the next, without end.
+    if (why.textContent !== words) {
+      why.textContent = words;
+    }
     // The page has loaded, so app.js would have run before.
     notice.classList.toggle("at-once", document.readyState === "complete");
   };

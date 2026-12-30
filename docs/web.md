@@ -535,11 +535,11 @@ a limit nothing is marked.
   altitude once you opened it.
 - **Save for SkyDemon** saves the route with what you picked as a file. It
   is a new one: your own file stays as it is. On a PC, open it from
-  Downloads in SkyDemon. On an iPhone or iPad, tap it in Downloads, then the
-  share icon, and choose SkyDemon: Safari's Downloads are in the app Files,
-  another browser may save it elsewhere. On an Android tablet or phone, tap
-  it in Downloads. SkyDemon doesn't have a way back you added until you save
-  it and open it there.
+  Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose
+  SkyDemon there. A browser that shares no files saves it instead: tap it in
+  Downloads, then the share icon, and choose SkyDemon. On an Android tablet
+  or phone, tap it in Downloads. SkyDemon doesn't have a way back you added
+  until you save it and open it there.
 
 Where a phone has both ways side by side, they are called **To SimBrief**
 and **Save file**.

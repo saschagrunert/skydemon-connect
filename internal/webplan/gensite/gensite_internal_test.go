@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/barejs"
 )
 
 // root is the checkout's, from this package's folder.
@@ -289,6 +291,35 @@ func TestPage(t *testing.T) {
 	if width != meta(t, page, "og:image:width") || height != meta(t, page, "og:image:height") {
 		t.Errorf("%s: %s x %s", picture, width, height)
 	}
+
+	// What search engines read says the same as what a link shows.
+	if !strings.Contains(page, `<link rel="canonical" href="`+address+`"`) {
+		t.Errorf("the page isn't told to be at %s alone", address)
+	}
+
+	var told struct {
+		URL         string `json:"url"`
+		Image       string `json:"image"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+
+	data := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).
+		FindStringSubmatch(page)
+	if data == nil {
+		t.Fatal("nothing for search engines")
+	}
+
+	err = json.Unmarshal([]byte(data[1]), &told)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	title := regexp.MustCompile(`<title>(.*?)</title>`).FindStringSubmatch(page)
+	if told.URL != address || told.Image != meta(t, page, "og:image") ||
+		title == nil || told.Name != title[1] || told.Description != meta(t, page, "description") {
+		t.Errorf("search engines are told %+v", told)
+	}
 }
 
 // The policy lets nothing in but the page's own files and the answers of
@@ -314,8 +345,10 @@ func TestPolicy(t *testing.T) {
 		"form-action 'none'",
 		"img-src 'self'",
 		"manifest-src 'self'",
+		"require-trusted-types-for 'script'",
 		"script-src 'self' 'wasm-unsafe-eval'",
 		"style-src 'self'",
+		"trusted-types worker",
 		"worker-src 'self'",
 	}
 
@@ -359,6 +392,36 @@ func TestRunErrors(t *testing.T) {
 	}
 }
 
+// The page's scripts are published without their comments, on their lines,
+// and what Go built beside them as it is.
+func TestBare(t *testing.T) {
+	t.Parallel()
+
+	_, folder := made(t)
+
+	was := read(t, root+"/web/app.js")
+	got := read(t, filepath.Join(folder, "app.js"))
+
+	if a, b := strings.Count(was, "\n"), strings.Count(got, "\n"); a != b {
+		t.Errorf("app.js: %d lines, want %d", b, a)
+	}
+
+	if strings.Contains(got, "@param") || strings.Contains(got, "// ") || len(got) > len(was)*4/5 {
+		t.Errorf("app.js: %d bytes of %d, with comments", len(got), len(was))
+	}
+
+	if got := read(t, filepath.Join(folder, "wasm_exec.js")); got != "a stand-in" {
+		t.Errorf("wasm_exec.js: %q", got)
+	}
+
+	given := files{"a.js": []byte("a(); /* b"), "c.css": []byte("/* d */")}
+
+	err := given.bare()
+	if !errors.Is(err, barejs.ErrOpen) || !strings.Contains(err.Error(), "a.js") {
+		t.Errorf("a comment without an end: %v", err)
+	}
+}
+
 // read is the text of the file at p, a path with slashes.
 func read(t *testing.T, p string) string {
 	t.Helper()
@@ -383,7 +446,7 @@ func pngSize(t *testing.T, p string) (string, string) {
 	return strconv.Itoa(c.Width), strconv.Itoa(c.Height)
 }
 
-// meta is what page has for the property.
+// meta is what page has for the property, or for the name.
 func meta(t *testing.T, page, property string) string {
 	t.Helper()
 

@@ -113,7 +113,7 @@ browserTest(
     const example = act(page, "example");
     await example.getByText(TRY).waitFor();
     await page.clock.runFor(10_100);
-    assert.equal(await textOf(example), TRY);
+    assert.equal(await textOf(example.locator("span")), TRY);
     assert.equal(await textOf(page.getByRole("status")), "");
   },
 );

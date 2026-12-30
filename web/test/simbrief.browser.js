@@ -335,7 +335,8 @@ simbriefTest(
     await tap(page, "import");
     await importAs(page, "pilot");
     await page.locator(".air-head").waitFor();
-    assert.equal(await length(), before);
+    // One more only for the sheet that asked, which Back passes.
+    assert.equal(await length(), before + 1);
     assert.equal(await page.locator("dialog[open]").count(), 0);
     await page.goBack();
     await headline(page).getByText("Your flights").waitFor();

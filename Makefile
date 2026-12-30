@@ -606,8 +606,9 @@ test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in 
 	$(NODE) $(RUN_JS_TESTS) $(WASM_JS_TESTS)
 
 # The planner's page as it is published, in the Chromium and the WebKit of
-# Playwright's image, see web/test/browsers.js, after the tests of its
-# scripts in that image's node, *.test.js there.
+# Playwright's image, and a few tests in its Firefox, see
+# web/test/browsers.js, after the tests of its scripts in that image's node,
+# *.test.js there.
 # WEB_TOOL is node there, which finds Playwright, of tools/js, by NODE_PATH.
 # DRAW_SWEEP=full, given to make, has it look at every drawing, see
 # web/test/draw.browser.js. WEB_PART=2/4 has it run the second of four
@@ -615,6 +616,14 @@ test-wasm: web-wasm ## Run the tests of the planner's Go part as WebAssembly in 
 # web/test/browsers.js: those of the scripts, a second in all, are in the
 # first.
 WEB_PART ?=
+# WEB_COVERAGE=1, given to make, has Chromium count the lines of the page's
+# scripts that the tests run, see web/test/coverage.js: each test file leaves
+# its counts in build/web-coverage, and, where all of them ran, not a part,
+# they are added up there as lcov.info, with a table of it.
+WEB_COVERAGE ?=
+WEB_COVERAGE_DIR := $(BUILD_DIR)/web-coverage
+WEB_COVERAGE_FLAGS = -e WEB_COVERAGE=/cov -v "$(CURDIR)/$(WEB_COVERAGE_DIR):/cov:rw,z"
+WEB_COVERAGE_MOUNT = $(if $(WEB_COVERAGE),$(WEB_COVERAGE_FLAGS))
 WEB_TOOL = $(call JS_TOOL,node,$(1),-e NODE_PATH=/tmp/js/node_modules -e DRAW_SWEEP -e WEB_PART $(2),$(PLAYWRIGHT_IMAGE_CHECKED))
 WEB_TESTS = $(if $(filter-out 1/%,$(WEB_PART)),,$(sort $(wildcard web/test/*.test.js))) \
 	$(sort $(wildcard web/test/*.browser.js))
@@ -637,12 +646,14 @@ web-image:
 		$(CONTAINER_RUNTIME) pull -q $(PLAYWRIGHT_IMAGE_CHECKED) || true
 
 .PHONY: test-web
-test-web: web web-image ## Build the planner's page and test it in Chromium and WebKit (needs curl, and podman or CONTAINER_RUNTIME=docker)
+test-web: web web-image ## Build the planner's page and test it in Chromium, WebKit and Firefox (needs curl, and podman or CONTAINER_RUNTIME=docker)
 	$(if $(filter %.browser.js,$(WEB_TESTS)),,$(error no tests of the page found in web/test))
 	@awk -F '\t' '$$2 == "EDDF" && $$3 && $$4 > 50 && $$5 > 8 && $$6 > 300 && $$7 ~ /^[0-9]+[A-Z]? [0-9]+ / { ok = 1 } END { exit !ok }' $(WEB_AIRPORTS) || \
 		{ echo "ERROR: $(WEB_AIRPORTS) lacks the name, the position, the elevation or the runways of EDDF" >&2; exit 1; }
 	grep -E '^(airports|A|M)\b' $(WEB_EXAMPLE)/airports.txt > $(WEB_TEST_AIRPORTS)
-	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS)
+	$(if $(WEB_COVERAGE),rm -rf $(WEB_COVERAGE_DIR) && mkdir -p $(WEB_COVERAGE_DIR))
+	$(call WEB_TOOL,ro,$(WEB_TEST_MOUNT) $(WEB_COVERAGE_MOUNT)) $(RUN_JS_TESTS) $(WEB_TESTS)
+	$(if $(WEB_COVERAGE),$(if $(WEB_PART),,$(call WEB_TOOL,ro,$(WEB_COVERAGE_MOUNT)) web/test/coverage.js /cov /cov/lcov.info))
 
 # The committed pictures of the page, docs/images/web, which docs/web.md
 # shows, and web/social.png, which links to the page show: to be taken

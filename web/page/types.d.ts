@@ -177,7 +177,16 @@ export interface Done {
   name: string;
   /** Whether SkyDemon got the aircraft with it, true for a link. */
   whole: boolean;
+  /** Whether the file went to the device's share sheet, see Saved. */
+  shared?: boolean;
 }
+
+/**
+ * How a file left the page: to the browser's downloads, to the share sheet
+ * of a tablet or phone, where the pilot chose an app for it, or, "", not at
+ * all, as the pilot closed that sheet.
+ */
+export type Saved = "saved" | "shared" | "";
 
 /** What went wrong, or what to know, and the ways on. */
 export interface Notice {
@@ -297,6 +306,13 @@ export interface App {
   draw(): void;
   /** Draws what the pilot didn't ask for just now, see unpressed. */
   drawLate(): void;
+  /**
+   * As draw, but only once the browser has painted: for a pick, which the
+   * drawing shows by itself, and which is to answer the finger before the
+   * rest of the page follows. The state is remembered at once, and whatever
+   * the pilot does next finds the page drawn.
+   */
+  drawSoon(): void;
   /** Takes what the Go part said is open and kept, and draws. */
   take(list: Listing): void;
   /**
@@ -384,8 +400,11 @@ export interface App {
   /** What a kept aircraft is stored under, by Aircraft.id, "" for none. */
   storedName(id: string): string;
   setStored(id: string, name: string): void;
-  /** Saves a file to the browser's downloads. */
-  save(name: string, bytes: Uint8Array): void;
+  /**
+   * Saves a file to the browser's downloads, or hands it to the share sheet
+   * of a tablet or phone that shares such a file, and says which.
+   */
+  save(name: string, bytes: Uint8Array): Promise<Saved>;
 
   /**
    * Opens a sheet over the page, or shows it anew: make is called again

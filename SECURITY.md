@@ -723,7 +723,10 @@ ask it for anything.
   ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
   plain text; and no redirect is followed. So text in a file, e.g. a route's
   name, that got into the page as markup could neither run a script nor load
-  anything from elsewhere. The page uses no code of others but Go's.
+  anything from elsewhere. A browser that knows Trusted Types is told more:
+  to take no text for markup at all, and none for the address of a script
+  but the service worker's, by the page's one rule for it. The page uses no
+  code of others but Go's.
 - **What it keeps.** Its own files, in the browser's cache, for a service
   worker, `sw.js`, to start the page without a connection: only those GitHub
   Pages served it, none of yours and no answer of another site. It takes the
