@@ -461,7 +461,11 @@ const SURFACES = /** @type {[MyRunway["surface"], string][]} */ ([
   ["paved", "Paved"],
   ["grass", "Grass"],
   ["", "Not known"],
+  ["snow", "Snow or ice"],
 ]);
+
+/** @param {EndSums | undefined} end */
+const isSnowy = (end) => end?.surface === "snow" || end?.surface === "ice";
 
 /**
  * What the form starts with: the pilot's own runway, else the one taken, as
@@ -483,7 +487,14 @@ function typedOf(app, { code, sums }) {
   return {
     name: end?.name ?? "",
     length: end ? String(end.lengthM) : "",
-    surface: isHard ? "paved" : end?.surface === "grass" ? "grass" : "",
+    // There is no figure for snow or ice: as not known it would count as grass.
+    surface: isSnowy(end)
+      ? "snow"
+      : isHard
+        ? "paved"
+        : end?.surface === "grass"
+          ? "grass"
+          : "",
     wrong: "",
   };
 }
@@ -610,7 +621,10 @@ function typePanel(app, field, typed) {
     h(
       "div",
       { class: "chips", role: "radiogroup", "aria-labelledby": "made-of" },
-      SURFACES.map(([id, words]) =>
+      // Snow or ice only where the runway is listed as such.
+      SURFACES.filter(
+        ([id]) => id !== "snow" || field.sums.ends.some(isSnowy),
+      ).map(([id, words]) =>
         chip("surface", id, words, id === typed.surface, () => {
           typed.surface = id;
         }),

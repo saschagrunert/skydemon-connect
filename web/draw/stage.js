@@ -44,6 +44,9 @@ export function stageOf(el) {
     tabindex: "0",
     "aria-label": "A place along the flight",
     "aria-valuemin": "0",
+    // Until the flight is drawn, which says the place.
+    "aria-valuenow": "0",
+    "aria-valuetext": "The start",
   });
   // The same places at the fuel below: the slider has them for the keys.
   const bar = svg("rect", { class: "fd-bar", "aria-hidden": "true" });

@@ -1274,6 +1274,22 @@
 .skydemon-connect .sdc-taxi-in > .sdc-buttons + * {
   margin-bottom: 12px;
 }
+/* Those of the airport the aircraft arrives at, below what it does now. */
+.skydemon-connect .sdc-calls {
+  margin-bottom: 8px;
+  color: var(--pale);
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-calls > .sdc-label {
+  margin-bottom: 6px;
+}
+.skydemon-connect .sdc-calls .sdc-button {
+  padding: 14px 20px;
+  white-space: nowrap;
+}
+.skydemon-connect .sdc-narrow .sdc-calls .sdc-button {
+  padding: 12px 10px;
+}
 .skydemon-connect .sdc-legs .sdc-total td {
   padding-top: 10px;
   border-top: 1px solid var(--dim);
@@ -1515,4 +1531,17 @@
 }
 .skydemon-connect .sdc-warn {
   color: var(--amber);
+}
+
+/* What is under the finger, which its tap acts on: dimmed until it is let
+   go, as the EFB may take a moment to show what a tap did. UNCONFIRMED in the
+   sim: that its engine tells of :active by touch. */
+.skydemon-connect .sdc-tab:active,
+.skydemon-connect .sdc-status:active,
+.skydemon-connect .sdc-button:active,
+.skydemon-connect .sdc-switch:active,
+.skydemon-connect .sdc-fold:active,
+.skydemon-connect .sdc-leg:active,
+.skydemon-connect .sdc-behind:active {
+  opacity: 0.55;
 }

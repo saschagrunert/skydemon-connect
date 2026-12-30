@@ -705,33 +705,38 @@ ask it for anything.
   the browser adds the site it is on, `https://saschagrunert.de`. GitHub sees
   the requests for the page's files, as for any site, and SimBrief,
   Open-Meteo and metars.eu those to them, each with your IP address.
-- **What may run in it.** The page's policy (Content-Security-Policy)
-  lets it run only script files of its own site, none written into the
-  page, and load from nowhere but that site, `www.simbrief.com`,
-  `api.open-meteo.com` and `metars.eu`. Of a forecast only numbers are read,
-  up to a size; why Open-Meteo refused one is shown as plain text, 200
-  letters of it at most; of a METAR or TAF only its text, printable ASCII up
-  to 400 and 1,600 characters, is read, group by group, and shown as plain
-  text; and no redirect is followed. So text in a file, e.g. a route's
-  name, that got into the page as markup could neither run a script nor
-  load anything from elsewhere. The page uses no code of others but Go's.
-- **What it keeps.** Your last five flights, up to 20 MB, in the browser's
-  IndexedDB: each with its files whole, so with the names and weights of
-  the people in them, or, in a SimBrief plan, your name and pilot ID, and
-  with what you picked, until you forget it, or newer ones take its place;
-  how many they are, in its localStorage; the aircraft you opened, in its
-  IndexedDB;
-  the names and positions of the waypoints in the files and SimBrief plans
-  you opened, and the distances, runways, hourly rates and fuel prices you
-  entered, by the aircraft's name and registration, the airfield's code and
-  the kind of fuel, with the currency, and whether each flight gets its
-  forecast by itself, in its localStorage; your SimBrief user, what is
-  open, the last twelve forecasts of Open-Meteo's, with those places, and
-  the last 24 METARs and TAFs in its sessionStorage, until the tab is
-  closed; and that user in its localStorage, too, while **Remember it on
-  this device** is ticked, as it is at first; all of it unencrypted. A
-  browser keeps these per site, not per folder: the other pages on
-  `saschagrunert.de`, the repository owner's, could read them.
+- **What may run in it.** The page's policy (Content-Security-Policy) lets it
+  run only script files of its own site, its service worker among them, none
+  written into the page, and load from nowhere but that site,
+  `www.simbrief.com`, `api.open-meteo.com` and `metars.eu`. Of a forecast only
+  numbers are read, up to a size; why Open-Meteo refused one is shown as plain
+  text, 200 letters of it at most; of a METAR or TAF only its text, printable
+  ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
+  plain text; and no redirect is followed. So text in a file, e.g. a route's
+  name, that got into the page as markup could neither run a script nor load
+  anything from elsewhere. The page uses no code of others but Go's.
+- **What it keeps.** Its own files, in the browser's cache, for a service
+  worker, `sw.js`, to start the page without a connection: only those GitHub
+  Pages served it, none of yours and no answer of another site. It takes the
+  page published by now wherever that comes within 3 seconds, and keeps it in
+  place of the one before. Your last five flights, up to 20 MB, in the
+  browser's IndexedDB: each with its files whole, so with the names and
+  weights of the people in them, or, in a SimBrief plan, your name and pilot
+  ID, and with what you picked, until you forget it, or newer ones take its
+  place; how many they are, in its localStorage; the aircraft you opened, in
+  its IndexedDB; the power you picked last and the most crosswind you entered,
+  by the aircraft's name and registration, in its localStorage; the names and
+  positions of the waypoints in the files and SimBrief plans you opened, and
+  the distances, runways, hourly rates and fuel prices you entered, by the
+  aircraft's name and registration, the airfield's code and the kind of fuel,
+  with the currency, and whether each flight gets its forecast by itself, in
+  its localStorage; your SimBrief user, what is open, the last twelve
+  forecasts of Open-Meteo's, with those places, and the last 24 METARs and
+  TAFs in its sessionStorage, until the tab is closed; and that user in its
+  localStorage, too, while **Remember it on this device** is ticked, as it is
+  at first; all of it unencrypted. A browser keeps these per site, not per
+  folder: the other pages on `saschagrunert.de`, the repository owner's, could
+  read them.
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:

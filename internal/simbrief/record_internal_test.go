@@ -357,52 +357,34 @@ func (env *keptEnv) keep(want string) {
 	}
 }
 
-// Another plan written, changed again, the record's copy is replaced; one
-// the pilot saved since in SkyDemon stays, and the next copy is numbered,
-// which in turn is replaced as the record's. A folder of a copy's name is
-// no copy either.
+// Another plan written, changed again, the copy is numbered beside the one
+// before, but for the same changes; one the pilot saved since in SkyDemon
+// stays. A folder of a copy's name is no copy either.
 func TestKeepChangesNumbered(t *testing.T) {
 	t.Parallel()
 
 	env := newKeptEnv(t)
-	kept := filepath.Join(env.dir, KeptName)
+	first, second := `<DivelementsFlightPlanner />`, `<DivelementsFlightPlanner Changed="1" />`
 
-	env.edit("<DivelementsFlightPlanner />")
+	env.edit(first)
 	env.keep(KeptName)
-	env.resave()
-	env.edit(`<DivelementsFlightPlanner Changed="1" />`)
-	env.keep(KeptName)
-
-	if got := testutil.ReadFile(t, env.dir, KeptName); !strings.Contains(got, "Changed") {
-		t.Errorf("copy again %q", got)
-	}
-
-	err := os.WriteFile(kept, []byte(`<DivelementsFlightPlanner Mine="1" />`), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	second := keptName(2)
 
 	for range 2 {
 		env.resave()
-		env.edit(`<DivelementsFlightPlanner Changed="2" />`)
-		env.keep(second)
+		env.edit(second)
+		env.keep(keptName(2))
 	}
 
-	if got := testutil.ReadFile(t, env.dir, KeptName); !strings.Contains(got, "Mine") {
-		t.Errorf("the pilot's copy %q", got)
+	if keptName(2) != "SimBrief (your changes 2).flightplan" ||
+		testutil.ReadFile(t, env.dir, KeptName) != first ||
+		testutil.ReadFile(t, env.dir, keptName(2)) != second {
+		t.Errorf("numbered %q", keptName(2))
 	}
 
-	if second != "SimBrief (your changes 2).flightplan" ||
-		testutil.ReadFile(t, env.dir, second) != `<DivelementsFlightPlanner Changed="2" />` {
-		t.Errorf("numbered %q", second)
-	}
-
-	err = os.Mkdir(filepath.Join(env.dir, keptName(3)), 0o700)
+	err := os.WriteFile(filepath.Join(env.dir, keptName(2)),
+		[]byte(`<DivelementsFlightPlanner Mine="1" />`), 0o600)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(env.dir, second), []byte("<DivelementsFlightPlanner />"),
-			0o600)
+		err = os.Mkdir(filepath.Join(env.dir, keptName(3)), 0o700)
 	}
 
 	if err != nil {
@@ -410,8 +392,48 @@ func TestKeepChangesNumbered(t *testing.T) {
 	}
 
 	env.resave()
-	env.edit(`<DivelementsFlightPlanner Changed="4" />`)
+	env.edit(second)
 	env.keep(keptName(4))
+
+	if got := testutil.ReadFile(t, env.dir, keptName(2)); !strings.Contains(got, "Mine") {
+		t.Errorf("the pilot's copy %q", got)
+	}
+}
+
+// Of maxOwnKept copies as written, the oldest makes room for the next, not
+// the pilot's own, which is older.
+func TestKeepChangesOldestMakesRoom(t *testing.T) {
+	t.Parallel()
+
+	env := newKeptEnv(t)
+	changed := func(n int) string {
+		return fmt.Sprintf(`<DivelementsFlightPlanner Changed="%d" />`, n)
+	}
+
+	mine := filepath.Join(env.dir, KeptName)
+
+	err := os.WriteFile(mine, []byte(changed(0)), 0o600)
+	if err == nil {
+		err = os.Chtimes(mine, env.saved.Add(-time.Hour), env.saved.Add(-time.Hour))
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for n := range maxOwnKept + 2 {
+		env.saved = env.saved.Add(time.Minute)
+		env.edit(changed(n + 1))
+		env.keep(keptName(n%maxOwnKept + 2))
+		env.resave()
+	}
+
+	want := []string{changed(0), changed(6), changed(7), changed(3), changed(4), changed(5)}
+	for i, text := range want {
+		if got := testutil.ReadFile(t, env.dir, keptName(i+1)); got != text {
+			t.Errorf("%s has %q, want %q", keptName(i+1), got, text)
+		}
+	}
 }
 
 // With each of the copies' names taken by the pilot's files, the oldest
@@ -486,7 +508,7 @@ func TestKeepChangesAllTaken(t *testing.T) {
 		}
 	}
 
-	_, err := record{}.keptPath(only, func(fs.FileInfo) bool { return false })
+	_, err := record{}.keptPath(only, nil, func(fs.FileInfo) bool { return false })
 	if !errors.Is(err, errNoKeptName) {
 		t.Errorf("folders only: %v", err)
 	}
@@ -514,7 +536,7 @@ func TestKeptPathLastName(t *testing.T) {
 		}
 	}
 
-	got, err := record{}.keptPath(dir, func(fs.FileInfo) bool { return false })
+	got, err := record{}.keptPath(dir, nil, func(fs.FileInfo) bool { return false })
 	if want := filepath.Join(dir, keptName(maxKept)); got != want || err != nil {
 		t.Errorf("kept in %q, %v; want %q", got, err, want)
 	}

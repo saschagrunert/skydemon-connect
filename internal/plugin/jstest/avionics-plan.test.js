@@ -24,10 +24,12 @@ const VECTORED = { type: 100 };
 function plugin(garmin, framework = {}) {
   const { console, logged } = quietConsole();
   const vars = { "SIM ON GROUND": 0 };
+  const clock = { now: 1e12 };
   const scope = load(
     "SkyDemonConnect/route-plugin.js",
     {
       console,
+      Date: { now: () => clock.now },
       SimVar: simVar(vars),
       garminsdk: garmin,
       msfssdk: Object.assign(
@@ -48,7 +50,7 @@ function plugin(garmin, framework = {}) {
     },
     ["AvionicsPlan"],
   );
-  return Object.assign(scope, { logged, vars });
+  return Object.assign(scope, { logged, vars, clock });
 }
 
 const airport = (id) => "AED    " + id.padEnd(5);
@@ -1652,6 +1654,42 @@ test("the final of the approach loaded is known for the heading bug, its course 
   gone.fms.getPrimaryFlightPlan().procedureDetails = {};
   gone.text();
   assert.equal(gone.plan.final, null);
+});
+
+test("an approach whose airport the sim didn't answer for is asked again, a few times", async () => {
+  /** Has the first fails lookups of EDBB fail, and tells the approach then. */
+  const failing = async (fails) => {
+    const l = await approachTold(
+      {},
+      {
+        before: ({ fms }) => {
+          const { getFacility } = fms.facLoader;
+          let n = 0;
+          fms.facLoader.getFacility = async (type, icao) => {
+            if (icao === airport("EDBB") && n++ < fails) {
+              throw new Error("busy");
+            }
+            return getFacility(type, icao);
+          };
+          l0 = { asked: () => n };
+        },
+      },
+    );
+    const { asked } = l0;
+    assert.equal(l.plan.approach, "");
+    assert.equal(asked(), 1);
+    for (let poll = 0; poll < 12; poll++) {
+      // Not with each poll.
+      l.s.clock.now += 10000;
+      l.text();
+      await settle();
+    }
+    l.text();
+    return { told: l.plan.approach, asked: asked() };
+  };
+  let l0;
+  assert.deepEqual(await failing(2), { told: TOLD("na", BY_ILS), asked: 3 });
+  assert.deepEqual(await failing(9), { told: "", asked: 3 });
 });
 
 test("an approach is told without a route of SkyDemon's, behind what else is", async () => {

@@ -358,6 +358,7 @@ func TestMine(t *testing.T) {
 		{"code":"G","name":"08","lengthM":49,"surface":""},
 		{"code":"H","name":"08","lengthM":5001,"surface":""},
 		{"code":"I","name":"08","lengthM":600,"surface":"ice"},
+		{"code":"K","name":"09","lengthM":600,"surface":"snow"},
 		"no", {"code":"J","length":600}
 	],"rates":[
 		{"name":"A","registration":"","hourly":180.5,"withFuel":true},
@@ -403,7 +404,7 @@ func TestMine(t *testing.T) {
 	}
 
 	if got := strings.Join(kept, " "); got !=
-		"A G A:08 B:26L C: A180.5 D-EXXA1e+06 avgas2.9L 11USG A75 %" {
+		"A G A:08 B:26L C: K:09 A180.5 D-EXXA1e+06 avgas2.9L 11USG A75 %" {
 		t.Error(got)
 	}
 

@@ -257,15 +257,22 @@ jobs:
   # Not for a release, which tests the DLL of its bundle itself, and for
   # which bundle doesn't run. The pages the zip ships aren't inputs of the
   # DLL's test. Whether the screenshots of the EFB app are to be checked,
-  # and the planner's page tested, too: see screenshots and web.
+  # and the planner's page tested, too: see screenshots and web. Neither is
+  # for a push whose files a pull request's run passed with, see tested.sh.
   changes:
     if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
+    # For tested.sh: a push's pull request and its runs.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     timeout-minutes: 5
     outputs:
       test-dll: ${{ steps.changed.outputs.test-dll }}
       screenshots: ${{ steps.changed.outputs.screenshots }}
       web: ${{ steps.changed.outputs.web }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,6 +290,10 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/ci/changes.sh
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/tested.sh
 
   # The release zip, with SimConnect.dll from the pinned MSFS SDK installer
   # (650 MB): built weekly, on demand, on every push to main, and for a pull
@@ -405,7 +416,7 @@ jobs:
   screenshots:
     needs: changes
     if: >-
-      !cancelled() && !inputs.release &&
+      !cancelled() && !inputs.release && needs.changes.outputs.tested != 'true' &&
       (needs.changes.result != 'success' || needs.changes.outputs.screenshots == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -428,8 +439,9 @@ jobs:
   # newest airports and towns, and tried in the Chromium and the WebKit of
   # Playwright's image: its policy, its files and its scripts, which no Go
   # test sees. When changes says an input of it changed, also should
-  # changes fail, and always on main, so weekly too, as the airports' and
-  # the towns' lists change without us. It uploads no coverage, as
+  # changes fail, and on main, so weekly too, as the airports' and the
+  # towns' lists change without us, but for a push whose files passed as a
+  # pull request's just before. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
   # In parts beside each other, as all tests take some 30 minutes: every
   # test's browsers go to the parts in turn, and each part gets about as
@@ -440,7 +452,7 @@ jobs:
   web-part:
     needs: changes
     if: >-
-      !cancelled() && !inputs.release &&
+      !cancelled() && !inputs.release && needs.changes.outputs.tested != 'true' &&
       (github.ref == 'refs/heads/main' || needs.changes.result != 'success' ||
       needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
@@ -466,7 +478,7 @@ jobs:
 
   # The one check to require for the page's tests, always there but for a
   # release: it fails unless each part passed, or all were skipped as no
-  # input of the page changed.
+  # input of the page changed, or as a pull request's run passed with it.
   web:
     needs: [changes, web-part]
     if: always() && !inputs.release
@@ -477,12 +489,13 @@ jobs:
       - env:
           CHANGES: ${{ needs.changes.result }}
           CHANGED: ${{ needs.changes.outputs.web }}
+          TESTED: ${{ needs.changes.outputs.tested }}
           PARTS: ${{ needs.web-part.result }}
         run: |
           echo "changes: $CHANGES, an input changed: ${CHANGED:-false}, the parts: $PARTS"
           [[ "$PARTS" != success ]] || exit 0
-          if [[ "$PARTS" == skipped && "$CHANGES" == success && "$CHANGED" != true &&
-            "$GITHUB_REF" != refs/heads/main ]]; then
+          if [[ "$PARTS" == skipped && "$CHANGES" == success ]] &&
+            [[ "$TESTED" == true || ("$CHANGED" != true && "$GITHUB_REF" != refs/heads/main) ]]; then
             exit 0
           fi
           echo "::error::the tests of the planner's page didn't pass, or didn't run"

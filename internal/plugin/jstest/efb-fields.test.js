@@ -320,6 +320,46 @@ test("fields: what is asked for: the runways, the air, and the masses SkyDemon p
   assert.equal(named, true);
 });
 
+test("fields: the alternate is asked for again where the sim didn't answer, but not where it has none", async () => {
+  const EDFZ = airport("EDFZ", 49.97, 8.15, runway("07-25", 75));
+  /** How often it was asked in two minutes, and whether it is there. */
+  const asked = async (answer, none = false) => {
+    const t = looking({
+      route: Object.assign({}, ROUTE, {
+        alternate: { lat: 49.97, lon: 8.15, code: "EDFZ" },
+      }),
+    });
+    let n = 0;
+    Object.assign(t.sender.facLoader, {
+      // By its code, then by a search.
+      getFacility: async () => {
+        const found = answer(++n);
+        if (!found) {
+          throw new Error("none");
+        }
+        return found;
+      },
+      startNearestSearchSession: async () => ({
+        searchNearest: async () => {
+          if (!none) {
+            throw new Error("busy");
+          }
+          return { added: [], removed: [] };
+        },
+      }),
+    });
+    for (let i = 0; i < 24; i++) {
+      await t.at(5000);
+    }
+    return [n, !!t.looks.places[2]];
+  };
+  const late = (from) => (n) => (n < from ? null : EDFZ);
+  assert.deepEqual(await asked(late(1)), [1, true]);
+  assert.deepEqual(await asked(late(3)), [3, true]);
+  assert.deepEqual(await asked(late(4)), [3, false]);
+  assert.deepEqual(await asked(late(2), true), [1, false]);
+});
+
 test("fields: without a METAR of its own, the air is the nearest station's, which is named", async () => {
   const text = "EDDF 151450Z AUTO 25011KT 9999 M02/M05 Q1009 NOSIG";
   const t = looking({ near: { ident: "EDDF", name: "", text, m: 11112 } });

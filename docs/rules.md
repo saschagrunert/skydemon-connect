@@ -11,7 +11,7 @@ text.
   [TDS GTNXi's files](#the-tds-gtnxis-files)
 - EFB page: [the page](#the-efb-apps-page),
   [pilot log](#the-pilot-log), [block times](#the-block-times),
-  [flight summed up](#the-flight-summed-up),
+  [flight summed up](#the-flight-summed-up), [stars](#the-stars),
   [fuel and payload](#fuel-and-payload), [before takeoff](#before-takeoff),
   [Create SkyDemon aircraft](#create-skydemon-aircraft)
 - Cockpit set-up: [when](#when-the-cockpit-is-set-up),
@@ -140,8 +140,8 @@ Where no route counts:
 10. The pilot log names the flight by the nearest airports MSFS has,
     those with a runway first, within 5 NM of where the aircraft stood as
     this was decided (at a hot turnaround, the stand's) and, once landed,
-    of the touchdown, `no airport` for none, with the
-    [block times](#the-block-times) only.
+    of the touchdown, `no airport` for none and `…` while MSFS hasn't
+    answered, with the [block times](#the-block-times) only.
 11. The fuel and payload are the aircraft's own, in US gallons,
     without **Load fuel and payload** or the check
     [before takeoff](#before-takeoff).
@@ -631,15 +631,77 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
    frequencies, no Approach beside a Tower, also after an EFB reload.
 10. It replaces its route's pilot log, unless that has the avionics'
     flight plan or SimBrief's SID or STAR, or no points.
-11. The [stars](efb.md#the-flight-summed-up) go by figures as shown. A
-    bounce is a touch from 20 ft/min after 0.8 s airborne. Water and
-    helicopters have neither touchdown zone nor centre line.
+11. The [stars](#the-stars) go by figures as shown. A bounce is a touch from
+    20 ft/min after 0.8 s airborne. Water and helicopters have neither
+    touchdown zone nor centre line.
 12. The approach is an ILS's, by either radio, else a GPS's to the runway,
     else by eye. Needles count drawing a straight way there at the angle told,
     else MSFS's ILS data or the GPS's angle. A dot is 0.35° of the path, by
     eye ½° or 15 ft, and a quarter of the localizer. An ILS's path up to 200
     ft over the threshold widens the usual. The final begins after 5 s unseen
     or a turn of 45°; by eye 20°, above 500 ft, or 200 ft after a turn.
+
+### The stars
+
+| Landing                                             | Stars it costs |
+| --------------------------------------------------- | -------------- |
+| `Very soft`, up to 100 ft/min, `Soft`, up to 200    | none           |
+| `Firm`                                              | 1              |
+| `Hard`, over 300 ft/min                             | 2              |
+| `Too hard`, over 500 ft/min                         | 3              |
+| `bounced once`, or more often                       | 1 more         |
+| `past the touchdown zone`, `short of the threshold` | 1 more         |
+| `well left of centre`, `well right of centre`       | 1 more         |
+
+| Approach, most of the time                | Stars it costs           |
+| ----------------------------------------- | ------------------------ |
+| within ½ dot, by eye ¼°                   | none                     |
+| within 1 dot, by eye ½°                   | 1                        |
+| farther off, for over a tenth of the time | 2                        |
+| farther off, for over a third of it       | 3                        |
+| at full deflection for 5 seconds          | 2, below 1,000 ft 3 or 4 |
+
+A dot is half the needle's full deflection. The 4 is for one farther off for
+over a third of the time, too. One star is always left. How an approach is
+told, by the first that holds:
+
+- **ILS**: a NAV radio received the runway's localizer and glideslope. At
+  some airports MSFS's glideslope crosses the threshold too high, e.g. at
+  44 m instead of 15 m. Up to 60 m, all from the usual path up to the needle
+  is right then.
+- **GPS approach**, e.g. an LPV: the GPS led to the runway. Without a
+  glidepath your own steady descent is the measure. The sim doesn't say which
+  kind it was, so the card doesn't either.
+- **By eye**: the one straight way down nearest to yours is the measure, so a
+  steady 4° is as good as 3°. It is 2.7° to 6° steep and ends between the
+  threshold and the marks to aim at, some 300 m on, where a PAPI leads, on a
+  short runway nearer. `to the threshold` says it ended there. MSFS doesn't
+  tell the page of a PAPI, so the card never names one.
+
+The worse of the two sides counts, the course down to 200 ft and the path to
+100 ft. An ILS or a GPS approach counts from where you were established, at
+the latest from 1,000 ft, below which it counts twice. By eye it is from where
+you were on your path, at most 3 NM out and at the latest from 500 ft, and low
+counts twice. A shorter final, as from a circuit, counts from where you were
+straight, e.g. `from 300 ft`. So joining high from a circuit costs little, and
+a go-around nothing. A moment's wobble costs none. There are no stars for an
+approach where it can't be told: straight for less than the last 200 ft, in a
+helicopter or a glider, or where the page didn't see it whole, e.g. after a
+slew. The landing's stars then stand alone.
+
+The touchdown zone is the first third of the runway past its threshold, and at
+most 900 m of it. On a short runway it is 300 m, but no more than half of it,
+and always as far as the calculated figures have you in the air. Well off the
+centre is where you first touched down more than a quarter of the runway's
+width beside its centre line, and more than 5 m: 11 m on one 45 m wide. The
+limit is that wide as add-on scenery may draw a runway beside where MSFS's
+data has it. A crosswind of 12 kt or more is told, e.g. `Soft in 15 kt of
+crosswind`, but neither it nor your airspeed costs a star. A hop of less than
+0.8 s is no bounce: the wheels settle like that. Where the runway
+isn't known the place isn't judged, nor on water or for a helicopter, nor the
+centre line where MSFS has no width of the runway, and without a rate there
+are no stars. The rate is, of a bounce, that of the hardest touch, the
+airspeed and the wind across and along the nose as you first touched down.
 
 ## Fuel and payload
 
@@ -1206,9 +1268,10 @@ The EFB app imports 6 times an hour at most.
 9. Where you changed `SimBrief.flightplan`, the same plan again, by
    SimBrief's ID and time, makes it ask: the EFB app's card keeps yours
    after about 2 minutes. A newer plan replaces it, once yours is kept
-   as `SimBrief (your changes).flightplan`, over an older copy of its
-   own, else numbered; where none can be written, nothing is saved. The
-   copy is no newest route until you save it. A route in the file before
+   as `SimBrief (your changes).flightplan`, numbered beside earlier
+   ones: of 5 such copies you didn't save since, the oldest makes room.
+   Where none can be written, nothing is saved. The copy is no newest
+   route until you save it. A route in the file before
    the plan, or before one of 3 more imported in a row, is told once
    SkyDemon saves it over the plan: its ends are the same, no point is
    the plan's alone, and, where it starts or ends as the plan or is its

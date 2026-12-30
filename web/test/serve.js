@@ -29,9 +29,10 @@ const TYPES = {
 
 /**
  * Serves dir on this PC only, at port, 0 for any free one. It gives the
- * page's address and what stops it.
+ * page's address and what stops it. Of the file that half names it gives half,
+ * and the rest once half.rest is done.
  */
-export async function serve(dir, port) {
+export async function serve(dir, port, half = null) {
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
     if (pathname === "/") {
@@ -55,6 +56,12 @@ export async function serve(dir, port) {
         // to a build made anew at once.
         "Cache-Control": name === "index.html" ? "no-cache" : "max-age=600",
       });
+      if (half?.name === path.basename(name)) {
+        response.write(data.subarray(0, data.length / 2));
+        await half.rest;
+        response.end(data.subarray(data.length / 2));
+        return;
+      }
       response.end(data);
     } catch (e) {
       response.writeHead(404, { "Content-Type": "text/plain" });

@@ -501,7 +501,9 @@ func crashEach(t *testing.T, scene crashScene, fail int) *crasher {
 		check = startsWhole(scene.removed)
 	}
 
-	for crash := 1; ; crash++ {
+	// A crash before the fail-th step is the one of a run without a failure,
+	// which was tried: the files of each try take most of the time on Windows.
+	for crash := fail + 1; ; crash++ {
 		dir, j := scene.setup(t)
 		inUse := map[string]bool{}
 

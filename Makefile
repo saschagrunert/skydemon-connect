@@ -273,6 +273,11 @@ help: ## Display this help
 	@awk 'BEGIN { FS = ":.*##"; printf "\nUsage:\n  make $(COLOR)<target>$(NOCOLOR)\n\n" } \
 		/^[a-zA-Z0-9_-]+:.*?##/ { printf "  $(COLOR)%-17s$(NOCOLOR) %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
+# The exe has the plugin's scripts without their comments, nearly half of
+# them, on the same lines: go build takes these in the place of the
+# package's, which every other build, and the tests, use as they are.
+BARE_SCRIPTS = $(BUILD_DIR)/scripts
+
 .PHONY: build $(BINARY)
 build: $(BINARY) ## Build build/SkyDemonConnect.exe (Windows, GUI subsystem)
 
@@ -290,7 +295,8 @@ $(BINARY): $(BUILD_DIR)/go-winres$(EXE)
 		--original-filename SkyDemonConnect.exe --copyright "The SkyDemonConnect Authors" \
 		--product-version "$(VERSION)" --file-version $(FILE_VERSION) \
 		--out cmd/skydemon-connect/rsrc && \
-	$(WINDOWS_GO) build -trimpath -buildvcs=false \
+	$(HOST_GO) run ./internal/plugin/genscripts -dir internal/plugin -strip $(BARE_SCRIPTS) && \
+	$(WINDOWS_GO) build -trimpath -buildvcs=false -overlay $(BARE_SCRIPTS)/overlay.json \
 		-ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/skydemon-connect
 
 $(BUILD_DIR)/go-winres$(EXE): tools/go.mod tools/go.sum
@@ -451,7 +457,8 @@ RACE ?= -race
 # What test-go builds the tests with: the race detector, and the coverage
 # of every package, see below. test-sim builds with the same, so that
 # after test-go it compiles nothing anew.
-GO_TEST_BUILD = $(RACE) -coverpkg=./... -covermode=atomic
+GO_COVER = -coverpkg=./... -covermode=atomic
+GO_TEST_BUILD = $(RACE) $(GO_COVER)
 
 # Without test-wasm on Windows, whose paths Go's script for node can't take.
 .PHONY: test
@@ -470,11 +477,21 @@ test: test-js $(if $(filter windows,$(HOST_OS)),,test-wasm) test-go ## Run test-
 # go test starts the packages in the order given, and tests one named twice
 # once: those that take longest first, internal/update on Windows, the
 # others on Linux, not alone at the end.
-SLOW_PACKAGES = ./internal/update ./internal/webplan ./internal/plugin/simtest ./internal/routeserver/formopen
+SLOW_PACKAGES = ./internal/update ./internal/plugin/simtest ./internal/routeserver/formopen
+# UNRACED_PACKAGES run first, without the race detector: they start no
+# goroutine, so that it finds nothing in them, and it took internal/webplan
+# six times as long, near the -timeout. Their profile goes behind the
+# others', without its first line, the mode: a block that is in it twice
+# counts once, as those of two packages' tests do already.
+UNRACED_PACKAGES = ./internal/webplan
 test-go: ## Run the Go tests with the race detector and coverage
 	@mkdir -p $(BUILD_DIR)
+	$(GO) test $(GO_COVER) -count=1 -shuffle=on -timeout 5m \
+		-coverprofile=$(BUILD_DIR)/coverage-unraced.out $(UNRACED_PACKAGES)
 	$(GO) test $(GO_TEST_BUILD) -count=1 -shuffle=on -timeout 5m \
-		-coverprofile=$(BUILD_DIR)/coverage.out $(SLOW_PACKAGES) ./...
+		-coverprofile=$(BUILD_DIR)/coverage.out $(SLOW_PACKAGES) \
+		$$($(GO) list ./... | grep -vxF "$$($(GO) list $(UNRACED_PACKAGES))")
+	tail -n +2 $(BUILD_DIR)/coverage-unraced.out >> $(BUILD_DIR)/coverage.out
 
 # The plugin's JavaScript runs in the sim only. node checks the syntax of
 # every script of the package and runs the unit tests in
@@ -493,6 +510,9 @@ NODE_IN_IMAGE = $(CONTAINER_RUNTIME) run --rm --network none -v "$(CURDIR)":/w:z
 JS_FILES = $(shell find internal/plugin/package -name '*.js' | sort)
 JS_TESTS = $(sort $(wildcard internal/plugin/jstest/*.test.js)) \
 	$(sort $(wildcard internal/plugin/simtest/*.test.js))
+# BARE_TESTS run once more, of the scripts without their comments, see
+# BARE_SCRIPTS: the largest of each script.
+BARE_TESTS = $(patsubst %,internal/plugin/jstest/%.test.js,route-plugin g3000-g3x efb-view efb-sender)
 JS_COVERAGE ?=
 # JS_TEST_TIMEOUT, in ms, ends a test that still runs after it, e.g. as it
 # waits for a timer it doesn't run, and names it, rather than leave it to
@@ -535,6 +555,13 @@ test-js: ## Check the plugin's JavaScript, run its unit tests and fly its simula
 	@set -e; for f in $(JS_FILES); do echo "node --check $$f"; $(NODE) --check "$$f"; done
 	@$(if $(JS_COVERAGE),mkdir -p $(BUILD_DIR))
 	$(NODE) $(RUN_JS_TESTS) $(if $(JS_COVERAGE),$(JS_COVERAGE_FLAGS)) $(JS_TESTS)
+	@if command -v $(firstword $(GO)) >/dev/null; then \
+		$(HOST_GO) run ./internal/plugin/genscripts -dir internal/plugin -strip $(BARE_SCRIPTS); \
+	fi
+	@if [ -d $(BARE_SCRIPTS) ]; then \
+		echo "Some of the scripts as the exe has them, see BARE_SCRIPTS:"; \
+		$(NODE) --require ./internal/plugin/jstest/bare.js $(RUN_JS_TESTS) $(BARE_TESTS); \
+	fi
 
 # The simulated flights of internal/plugin/simtest, see
 # docs/development.md, fly in two tiers. test-js flies the first, in node
@@ -712,7 +739,9 @@ verify-format: ## Verify the Markdown, YAML, JSON and JavaScript are formatted (
 
 .PHONY: format
 format: ## Format the Markdown, YAML, JSON and JavaScript with Prettier (needs podman or CONTAINER_RUNTIME=docker)
+	$(HOST_GO) generate ./internal/plugin
 	$(call prettier_files,rw) --write
+	$(HOST_GO) run ./internal/plugin/genscripts -dir internal/plugin -split
 
 # ESLint follows eslint.config.mjs, which imports nothing.
 .PHONY: lint-js

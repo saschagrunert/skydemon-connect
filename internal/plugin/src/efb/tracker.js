@@ -11,6 +11,19 @@
   }
 
   /**
+   * The moment Tracker.tick looks at: where the aircraft is, located where
+   * the sim says so, zulu the sim's UTC, in seconds of the day, and kept as
+   * the route just flown stays, see Tracker.kept.
+   * @typedef {{ ac: { lat: number, lon: number }, located: boolean, onGround: boolean, zulu: number, kept: boolean }} LiveMoment
+   */
+
+  /**
+   * Whether a fuel at a point, was as seen before, is low: see
+   * Tracker.lookAtFuel.
+   * @typedef {(was: { low: LowFuel, worse: number }, gallons: number | null) => LowFuel} FuelLook
+   */
+
+  /**
    * How far a point ahead is, and the times and fuel there, see
    * Tracker.ahead: along the route from the aircraft, nm, in seconds, eta
    * the sim's UTC, fuel in gallons, each of these null where not known.
@@ -443,98 +456,142 @@
       // Not before the route was followed where the sim had the aircraft's
       // position, see follow.
       if (following && this.routeId === route.id && this.legIndex !== null) {
-        const on = flown ? flown.d.route : route;
-        const ends = flown ? flown.d.legs : fields;
-        const leg = flown ? flown.legIndex : this.legIndex;
-        live.routeId = on.id;
-        live.legIndex = leg;
-        // To a point ATC vectors the aircraft to, the heading is ATC's.
-        const direct = !!flown && flown.direct && located;
-        const from = direct ? ac : on.points[leg - 1];
-        if (!flown || direct || (flown.d.marks || [])[leg] !== VECTORS_MARK) {
-          live.heading = headingFor(
-            rhumbLine(from, on.points[leg]).track,
-            wind,
-            read("AIRSPEED TRUE", "knots"),
-            from,
-          );
-        }
-        if (located && !kept) {
-          live.at = this.ahead(on, zulu, gs, fob, ac, leg, ends);
-          live.trip = this.tripOn(on, leg, ends, onGround);
-        }
-        const look = (was, gallons) =>
-          this.lookAtFuel(was, gallons, on, live, onGround);
-        const final = on.points.length - 1;
-        const there = live.at[final];
-        const left = there ? there.fuel : null;
-        const { asNow, asCruise } = this;
-        const endFuel = left !== null ? Math.min(asCruise, asNow) : null;
-        live.low = worst(look(this.endFuel, endFuel), look(this.endLeft, left));
-        const last = route.points.length - 1;
-        const end = route.points[last];
-        const alternate = alternatePoint(on);
-        if (!alternate && alternatePoint(route)) {
-          live.endsAtAlternate = true;
-        }
-        // Not on a SID, which may lead away from the only leg; started anew
-        // off the route, the leg flown isn't known.
-        const looks = this.reached
-          ? this.legIndex === last
-          : this.passed[0] === null;
-        if (!looks) {
-          this.diversion = noDiversion("");
-        }
-        const here =
-          alternate &&
-          there &&
-          looks &&
-          this.diverts(ac, end, alternate, on.points[leg])
-            ? ac
-            : undefined;
-        // Landed at the alternate, it stays the next point, as a destination
-        // does, until the flight is summed up.
-        const landed = onGround && t.landing !== null && !here;
-        const fuel =
-          alternate && left !== null
-            ? (here ? fob : left) - this.burnTo(on, alternate, ends, here)
-            : null;
-        const alternateFuel =
-          alternate && left !== null
-            ? (here ? fob : asCruise) -
-              this.burnTo(on, alternate, undefined, here)
-            : null;
-        const low = worst(
-          look(this.alternateFuel, alternateFuel),
-          look(this.alternateLeft, fuel),
-        );
-        live.alternate = null;
-        if (alternate && there && !landed) {
-          live.alternate = { fuel, low };
-          if (here) {
-            const to = this.straightTo(on, alternate, ends, ac, live);
-            to.ata =
-              onGround && to.nm * METERS_PER_NM <= NEAR_START_M
-                ? t.landing
-                : null;
-            live.alternate.to = to;
-          }
-        }
-        // The destination's ATA is the landing near it on the last leg,
-        // which the leg flown never moves past, also as the aircraft lands
-        // elsewhere: on this route, not one of the route before, e.g. at
-        // the start of a direct route after it.
-        if (
-          this.legIndex === last &&
-          this.landedOn === route.id &&
-          !kept &&
-          distanceM(ac.lat, ac.lon, end.lat, end.lon) <= NEAR_START_M
-        ) {
-          this.passed[last] = t.landing;
-        }
-        live.passed = flown ? flown.passed : this.passed.slice();
+        const here = { ac, located, onGround, zulu, kept };
+        this.liveWay(live, route, this.legIndex, flown, fields, here);
       }
       return { live, times: t, log };
+    }
+
+    /**
+     * What live tells of the way ahead on the route followed: the heading,
+     * each point's time and fuel, the fuel at its end and the alternate, as
+     * tick gives it. flown is the pilot log by the avionics' flight plan,
+     * null without, legIndex the leg flown of route, fields the elevations
+     * of its ends, and at the moment.
+     * @param {Live} live
+     * @param {ServerRoute} route
+     * @param {number} legIndex
+     * @param {FlownLog | null} flown
+     * @param {Fields} fields
+     * @param {LiveMoment} at
+     */
+    liveWay(live, route, legIndex, flown, fields, at) {
+      const { ac, located, onGround, zulu, kept } = at;
+      const { gs, fob, wind } = live;
+      const on = flown ? flown.d.route : route;
+      const ends = flown ? flown.d.legs : fields;
+      const leg = flown ? flown.legIndex : legIndex;
+      live.routeId = on.id;
+      live.legIndex = leg;
+      // To a point ATC vectors the aircraft to, the heading is ATC's.
+      const direct = !!flown && flown.direct && located;
+      const from = direct ? ac : on.points[leg - 1];
+      if (!flown || direct || (flown.d.marks || [])[leg] !== VECTORS_MARK) {
+        live.heading = headingFor(
+          rhumbLine(from, on.points[leg]).track,
+          wind,
+          this.read("AIRSPEED TRUE", "knots"),
+          from,
+        );
+      }
+      if (located && !kept) {
+        live.at = this.ahead(on, zulu, gs, fob, ac, leg, ends);
+        live.trip = this.tripOn(on, leg, ends, onGround);
+      }
+      /** @type {FuelLook} */
+      const look = (was, gallons) =>
+        this.lookAtFuel(was, gallons, on, live, onGround);
+      const final = on.points.length - 1;
+      const there = live.at[final];
+      const left = there ? there.fuel : null;
+      const endFuel =
+        left !== null ? Math.min(this.asCruise, this.asNow) : null;
+      live.low = worst(look(this.endFuel, endFuel), look(this.endLeft, left));
+      const last = route.points.length - 1;
+      const end = route.points[last];
+      this.liveAlternate(live, route, on, leg, ends, look, at);
+      // The destination's ATA is the landing near it on the last leg,
+      // which the leg flown never moves past, also as the aircraft lands
+      // elsewhere: on this route, not one of the route before, e.g. at
+      // the start of a direct route after it.
+      if (
+        this.legIndex === last &&
+        this.landedOn === route.id &&
+        !kept &&
+        distanceM(ac.lat, ac.lon, end.lat, end.lon) <= NEAR_START_M
+      ) {
+        this.passed[last] = this.times.landing;
+      }
+      live.passed = flown ? flown.passed : this.passed.slice();
+    }
+
+    /**
+     * What live tells of the alternate of on, the route or the avionics'
+     * flight plan followed for route: the fuel there, and the way there
+     * once the aircraft diverts, see diverts. leg is the leg flown of on,
+     * look tells whether the fuel at a point is low, see lookAtFuel.
+     * @param {Live} live
+     * @param {ServerRoute} route
+     * @param {ServerRoute} on
+     * @param {number} leg
+     * @param {Fields} ends
+     * @param {FuelLook} look
+     * @param {LiveMoment} at
+     */
+    liveAlternate(live, route, on, leg, ends, look, at) {
+      const { ac, onGround } = at;
+      const { fob } = live;
+      const last = route.points.length - 1;
+      const end = route.points[last];
+      const there = live.at[on.points.length - 1];
+      const left = there ? there.fuel : null;
+      const alternate = alternatePoint(on);
+      if (!alternate && alternatePoint(route)) {
+        live.endsAtAlternate = true;
+      }
+      // Not on a SID, which may lead away from the only leg; started anew
+      // off the route, the leg flown isn't known.
+      const looks = this.reached
+        ? this.legIndex === last
+        : this.passed[0] === null;
+      if (!looks) {
+        this.diversion = noDiversion("");
+      }
+      const here =
+        alternate &&
+        there &&
+        looks &&
+        this.diverts(ac, end, alternate, on.points[leg])
+          ? ac
+          : undefined;
+      // Landed at the alternate, it stays the next point, as a destination
+      // does, until the flight is summed up.
+      const landed = onGround && this.times.landing !== null && !here;
+      const fuel =
+        alternate && left !== null
+          ? (here ? fob : left) - this.burnTo(on, alternate, ends, here)
+          : null;
+      const alternateFuel =
+        alternate && left !== null
+          ? (here ? fob : this.asCruise) -
+            this.burnTo(on, alternate, undefined, here)
+          : null;
+      const low = worst(
+        look(this.alternateFuel, alternateFuel),
+        look(this.alternateLeft, fuel),
+      );
+      live.alternate = null;
+      if (alternate && there && !landed) {
+        live.alternate = { fuel, low };
+        if (here) {
+          const to = this.straightTo(on, alternate, ends, ac, live);
+          to.ata =
+            onGround && to.nm * METERS_PER_NM <= NEAR_START_M
+              ? this.times.landing
+              : null;
+          live.alternate.to = to;
+        }
+      }
     }
 
     /**

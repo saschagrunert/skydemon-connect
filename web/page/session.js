@@ -89,6 +89,7 @@ const BRINGS_NAMES = new Set(["names", "simbrief"]);
  *
  * @typedef {object} Told
  * @property {() => void} changed what is open has other names
+ * @property {(share: number) => void} coming how much of the Go part came
  * @property {() => void} left the example was closed for the pilot's own
  *   files, or they for the example: nothing on the page is open any more
  * @property {(error: unknown) => void} nameless the names of places can't
@@ -129,6 +130,13 @@ export class Session {
   #stored = /** @type {Map<string, string>} */ (new Map());
   /** The contents of the example's files, null until they are asked for. */
   #example = /** @type {Promise<Uint8Array[]> | null} */ (null);
+  /** Done once all of the Go part came, by #came. */
+  #came = () => {};
+  #hasCome = /** @type {Promise<void>} */ (
+    new Promise((resolve) => {
+      this.#came = resolve;
+    })
+  );
   /** Done once the airports came or didn't, null where nobody asks. */
   #asking = /** @type {Promise<void> | null} */ (null);
   /** The airports, null until they are there. */
@@ -149,7 +157,12 @@ export class Session {
   /** @param {Told} told */
   constructor(told) {
     this.told = told;
-    this.started = startPlanner().then((go) => {
+    this.started = startPlanner((share) => {
+      told.coming(share);
+      if (share === 1) {
+        this.#came();
+      }
+    }).then((go) => {
       this.planner = new Planner(go);
       return this.planner;
     });
@@ -642,29 +655,34 @@ export class Session {
 
   /**
    * Begins to load the airports' names, as the Go part knows only positions
-   * of a pilot's file without them. It doesn't hold up what the page needs
-   * first.
+   * of a pilot's file without them. Only behind the Go part, which a slow
+   * connection would else bring later: nothing starts without that.
+   *
+   * @returns {Promise<void>} done once they came or didn't
    */
   fetchNames() {
-    this.#asking ??= load(AIRPORTS, { priority: "low" }).then(
-      (bytes) => {
-        this.#airports = bytes;
-        this.#nameless = null;
-        void this.#toldLate(() => {
-          if (this.planner && this.#name(this.planner)) {
-            this.told.changed();
-          } else if (this.#nameless) {
-            this.told.nameless(this.#nameless);
-          }
-        });
-      },
-      (error) => {
-        // The next file asks again.
-        this.#asking = null;
-        this.#nameless = error;
-        void this.#toldLate(() => this.told.nameless(error));
-      },
-    );
+    this.#asking ??= this.#hasCome
+      .then(() => load(AIRPORTS, { priority: "low" }))
+      .then(
+        (bytes) => {
+          this.#airports = bytes;
+          this.#nameless = null;
+          void this.#toldLate(() => {
+            if (this.planner && this.#name(this.planner)) {
+              this.told.changed();
+            } else if (this.#nameless) {
+              this.told.nameless(this.#nameless);
+            }
+          });
+        },
+        (error) => {
+          // The next file asks again.
+          this.#asking = null;
+          this.#nameless = error;
+          void this.#toldLate(() => this.told.nameless(error));
+        },
+      );
+    return this.#asking;
   }
 
   /** Loads the names once more, for files that are open without them. */

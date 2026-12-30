@@ -123,6 +123,17 @@ func TestCrossLimitOfEach(t *testing.T) {
 			"METAR EDXA: 8 kt from any side, 15 in gusts", "",
 		},
 		{
+			"as it turns", airOf(290, 8, 15, 1018), "29010G20KT 250V330", "",
+			"METAR EDXA: up to 13 kt across, as it turns 250° to 330°", "",
+		},
+		{
+			"as it turns through north, all across", airOf(290, 8, 15, 1018), "32014KT 280V030", "",
+			"METAR EDXA: up to 14 kt across, as it turns 280° to 030°", "",
+		},
+		{
+			"as it turns, but within", airOf(290, 8, 15, 1018), "29010KT 250V330", "", "-", "",
+		},
+		{
 			"for a time", airOf(290, 8, 15, 1018), "29008KT", "28007KT TEMPO 2013/2018 01025G40KT",
 			"-", forATime,
 		},

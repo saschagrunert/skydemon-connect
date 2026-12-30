@@ -422,7 +422,7 @@ browserTest(
     await comeBack(page, url);
     await flight(page, "EDKB-EDFE-EDKB").click();
     await page.locator(".leg").nth(1).waitFor();
-    await page.locator(".trip .both").waitFor();
+    await page.locator("p.both").waitFor();
     await tap(page, "close-flight");
     await page.locator(".leg").first().waitFor({ state: "detached" });
     await page.locator(".brand").click();

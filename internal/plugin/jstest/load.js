@@ -20,7 +20,11 @@ const { createHash, createHmac } = require("node:crypto");
 const { URL } = require("node:url");
 const { Buffer } = require("node:buffer");
 
-const HTML_UI = path.join(__dirname, "..", "package", "html_ui");
+// Another package's with JSTEST_PACKAGE, see bare.js.
+const HTML_UI = path.join(
+  process.env.JSTEST_PACKAGE || path.join(__dirname, "..", "package"),
+  "html_ui",
+);
 const END = "})();";
 // The line added before END: a getter of the script's names by direct
 // eval, which sees the scope it is in.

@@ -439,7 +439,7 @@
    * code of AIRPORT_IDENT, as nearestAirport finds the airport at a
    * route's start, but among those with a runway first, in a new search
    * session unless kept, which the EFB app's names of a flight without a
-   * route search in, see Sender.nameFrom; null without. Nearest to at
+   * route search in, see FlightAirports.nameFrom; null without. Nearest to at
    * instead, where given, e.g. where the aircraft lifted off. Fails after
    * limitMs without an answer.
    * @param {FacilityLoader} loader
@@ -605,6 +605,39 @@
       near = "no answer to a search within " + radius + ": " + errorText(e);
     }
     return { fac: null, how: near + byCode };
+  }
+
+  /**
+   * The lookups that failed, by a key of each, e.g. an ICAO: those the sim
+   * didn't answer, e.g. as it still loaded, not those it has nothing for.
+   * One is due again LOOKUP_AGAIN_MS later, LOOKUP_TRIES times in all.
+   */
+  class LookupTries {
+    constructor() {
+      /** @type {Map<string, { n: number, at: number }>} */
+      this.failed = new Map();
+    }
+
+    /**
+     * Whether the lookup of key may start, now or again.
+     * @param {string} key
+     */
+    due(key) {
+      const last = this.failed.get(key);
+      return (
+        !last ||
+        (last.n < LOOKUP_TRIES && Date.now() - last.at >= LOOKUP_AGAIN_MS)
+      );
+    }
+
+    /**
+     * Counts that the lookup of key failed.
+     * @param {string} key
+     */
+    fail(key) {
+      const last = this.failed.get(key);
+      this.failed.set(key, { n: last ? last.n + 1 : 1, at: Date.now() });
+    }
   }
 
   /**

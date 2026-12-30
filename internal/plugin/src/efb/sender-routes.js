@@ -157,22 +157,7 @@
       }
       const route = answer.route;
       const avionics = avionicsLoading(resp.headers.get(G1000_HEADER));
-      // The route plugin loaded the routes until this answer, which no
-      // longer says so: it may have stopped, or failed to load the route,
-      // but SkyDemonConnect may also have just started again, not asked by
-      // the plugin yet. So the route stays the plugin's for PLUGIN_HOLD_MS,
-      // see update, and none goes out by itself, see settleUntil: held
-      // once, from the first such answer, as settleUntil is 0 while the
-      // plugin loads the routes.
-      if (avionics) {
-        this.settleUntil = 0;
-        this.planTold = Object.assign(
-          { text: answer.avionicsPlan, at: Date.now() },
-          proceduresApart(answer.procedures),
-        );
-      } else if (this.avionics && !this.settleUntil) {
-        this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
-      }
+      this.tellSettling(answer, avionics);
       const settling = !avionics && Date.now() < this.settleUntil;
       const first = this.first;
       if (!settling) {
@@ -180,39 +165,8 @@
       }
       this.takeSetup(answer, avionics, switched);
       this.takeHeadingBug(answer, avionics, switched.bug);
-      // Moved on the ground far beyond a taxi, not flown: as at a start,
-      // the set-up starts over, and which route counts is decided anew
-      // with the first answer that tells, see movePending and
-      // decideMoved; where, at once, so that the move counts once.
       if (this.movedOnGround(flew)) {
-        console.log(
-          "[SkyDemonConnect] the aircraft moved on the ground, not flown," +
-            " to " +
-            whereText() +
-            ": which route counts is decided anew there",
-        );
-        // A set-up done before the move starts over, see
-        // CockpitSetup.moved: the route sent before sets up at its start
-        // there, also once no longer settling, see setUpThere, or after
-        // another move, from a place where none ran. One tapped keeps
-        // its "tap", which another tap that fails doesn't undo, see send.
-        if (this.setup.moved() && this.setUpThere !== "tap") {
-          this.setUpThere = "move";
-        } else if (this.setUpThere === "turnaround") {
-          this.setUpThere = "";
-        }
-        this.decidedPos = planePosition();
-        this.movePending = true;
-        this.countedRoutes.clear();
-        this.sendTapped = null;
-        // Told before the move: the next answer tells anew.
-        this.pluginRoute.chosen = false;
-        // The check before takeoff was of the place left, and so was the
-        // flight about to begin.
-        this.begins.after = -1;
-        this.taxiChecked = false;
-        this.taxiOf = null;
-        this.sayTaxi("");
+        this.startOverMoved();
       }
       // Not SkyDemonConnect's: a fault of the page's.
       try {
@@ -241,41 +195,12 @@
       if (route && !avionics && !settling) {
         this.armSentAtStart(route, flight);
       }
-      // In a turnaround, once: whether a route counts at the stand, see
-      // decide, the airport where the aircraft stands set up where none
-      // does.
       if (
         !settling &&
         (route || noneKind(answer.reason) !== "wait") &&
         this.setup.turnaroundNew(this.tracker.blocks)
       ) {
-        // Still shown, its pilot log and its fuel and payload, until the
-        // next takeoff, see keptFlown.
-        const flown = this.flownNow(route);
-        this.countedRoutes.clear();
-        this.decide(route, "here");
-        if (route && !this.counts(route)) {
-          if (flown) {
-            this.keptFlown = {
-              id: route.id,
-              takeoffs: this.tracker.blocks.takeoffs.length,
-            };
-          }
-          this.notOffered(route);
-          this.turnedElsewhere(route);
-        } else if (route && !nearStart(route)) {
-          // Sent with a tap, see chose: set up once at its start.
-          this.turnedElsewhere(route);
-          this.setup.nextCame();
-        }
-        if (
-          !avionics &&
-          (route
-            ? !this.counts(route) || !nearStart(route)
-            : noneKind(answer.reason) === "none")
-        ) {
-          this.setUpAirport(this.noRouteWhy(route));
-        }
+        this.decideTurnaround(route, avionics, answer.reason);
       }
       // The flight from here has a route: see hasNext and planned.
       if (route && nearStart(route)) {
@@ -295,6 +220,104 @@
       this.refreshPage();
       this.window.told(answer.window);
       return POLL_MS;
+    }
+
+    /**
+     * Moved on the ground far beyond a taxi, not flown: as at a start,
+     * the set-up starts over, and which route counts is decided anew
+     * with the first answer that tells, see movePending and decideMoved;
+     * where, at once, so that the move counts once.
+     */
+    startOverMoved() {
+      console.log(
+        "[SkyDemonConnect] the aircraft moved on the ground, not flown," +
+          " to " +
+          whereText() +
+          ": which route counts is decided anew there",
+      );
+      // A set-up done before the move starts over, see
+      // CockpitSetup.moved: the route sent before sets up at its start
+      // there, also once no longer settling, see setUpThere, or after
+      // another move, from a place where none ran. One tapped keeps
+      // its "tap", which another tap that fails doesn't undo, see send.
+      if (this.setup.moved() && this.setUpThere !== "tap") {
+        this.setUpThere = "move";
+      } else if (this.setUpThere === "turnaround") {
+        this.setUpThere = "";
+      }
+      this.decidedPos = planePosition();
+      this.movePending = true;
+      this.countedRoutes.clear();
+      this.sendTapped = null;
+      // Told before the move: the next answer tells anew.
+      this.pluginRoute.chosen = false;
+      // The check before takeoff was of the place left, and so was the
+      // flight about to begin.
+      this.begins.after = -1;
+      this.taxiChecked = false;
+      this.taxiOf = null;
+      this.sayTaxi("");
+    }
+
+    /**
+     * The route plugin loaded the routes until this answer, which no
+     * longer says so: it may have stopped, or failed to load the route,
+     * but SkyDemonConnect may also have just started again, not asked by
+     * the plugin yet. So the route stays the plugin's for PLUGIN_HOLD_MS,
+     * see update, and none goes out by itself, see settleUntil: held
+     * once, from the first such answer, as settleUntil is 0 while the
+     * plugin loads the routes, whose flight plan it keeps then.
+     * @param {ReturnType<typeof routeOf>} answer
+     * @param {ReturnType<typeof avionicsLoading>} avionics
+     */
+    tellSettling(answer, avionics) {
+      if (avionics) {
+        this.settleUntil = 0;
+        this.planTold = Object.assign(
+          { text: answer.avionicsPlan, at: Date.now() },
+          proceduresApart(answer.procedures),
+        );
+      } else if (this.avionics && !this.settleUntil) {
+        this.settleUntil = Date.now() + PLUGIN_HOLD_MS;
+      }
+    }
+
+    /**
+     * In a turnaround, once: whether a route counts at the stand, see
+     * decide, the airport where the aircraft stands set up where none
+     * does.
+     * @param {ServerRoute | null} route
+     * @param {ReturnType<typeof avionicsLoading>} avionics
+     * @param {string} reason
+     */
+    decideTurnaround(route, avionics, reason) {
+      // Still shown, its pilot log and its fuel and payload, until the
+      // next takeoff, see keptFlown.
+      const flown = this.flownNow(route);
+      this.countedRoutes.clear();
+      this.decide(route, "here");
+      if (route && !this.counts(route)) {
+        if (flown) {
+          this.keptFlown = {
+            id: route.id,
+            takeoffs: this.tracker.blocks.takeoffs.length,
+          };
+        }
+        this.notOffered(route);
+        this.turnedElsewhere(route);
+      } else if (route && !nearStart(route)) {
+        // Sent with a tap, see chose: set up once at its start.
+        this.turnedElsewhere(route);
+        this.setup.nextCame();
+      }
+      if (
+        !avionics &&
+        (route
+          ? !this.counts(route) || !nearStart(route)
+          : noneKind(reason) === "none")
+      ) {
+        this.setUpAirport(this.noRouteWhy(route));
+      }
     }
 
     /**
@@ -396,7 +419,7 @@
       this.setUpThere = "";
       this.movePending = false;
       this.countedRoutes.clear();
-      this.nameSeq++;
+      this.airports.seq++;
       this.canSend.set(false);
       this.canLoad.set(false);
       this.canFile.set(false);
@@ -452,8 +475,7 @@
       this.seen = notFlown();
       this.asker.forget();
       this.heldSeen = this.tracker.heldRestarts;
-      this.fromAirport = null;
-      this.toAirport = null;
+      this.airports.forget();
       this.sentId = null;
       this.startRoute = null;
       this.sentSaid = "";
@@ -933,7 +955,7 @@
      * @param {ServerRoute | null} route
      */
     decideLifted(route) {
-      const stand = this.flightName() !== "" ? this.toAirport : null;
+      const stand = this.airports.flightName() !== "" ? this.airports.to : null;
       this.countedRoutes.clear();
       this.keptFlown = null;
       this.decide(route, "lifted");
@@ -991,8 +1013,8 @@
       }
       // Named by the stand at once, not by the search decide started.
       if (!this.counts(route) && stand !== null) {
-        this.nameSeq++;
-        this.fromAirport = stand;
+        this.airports.seq++;
+        this.airports.from = stand;
       }
       this.refreshPage();
     }

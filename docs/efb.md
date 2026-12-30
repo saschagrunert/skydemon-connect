@@ -86,9 +86,9 @@ with a triangle at its end shows more below it when tapped.
 <img src="images/efb/flight-1280.png" width="480"
 alt="The EFB app's page Flight in a window 1280 px wide: on the left the
 next point with the trip from the side, what the aircraft does now in one
-row, and the landing at the destination, with the METAR nearest it, and at the
-alternate; on the right the pilot log with the FIS there below the
-destination's frequencies, and the block times">
+row, the destination's frequencies and the FIS there, and the landing at the
+destination, with the METAR nearest it, and at the alternate; on the right the
+pilot log and the block times">
 </p>
 
 The page Flight in a window 1280 px wide: two columns.
@@ -589,13 +589,14 @@ as you land.
 
 ### Tap a frequency
 
-The pilot log shows the frequencies you need now by themselves, in the
-order you call them: the start's from the engine start to the takeoff,
-e.g. **DEL**, **GND**, **TWR** and **ATIS**, and, of a route that isn't
-VFR, **DEP**; the destination's from 30 NM out until you land, the ATIS
-first, then e.g. **APP**, **TWR** and **GND**, or, as soon as you divert, the
-alternate's, in a row of its own below the others. Tap the point to close
-them, or any other point to see its own.
+The page shows the frequencies you need now by themselves, in the order you
+call them. The start's are open in the pilot log from the engine start to the
+takeoff, e.g. **DEL**, **GND**, **TWR** and **ATIS**, and, of a route that
+isn't VFR, **DEP**. The destination's stand above the approach and the
+runways, below the wind and the fuel, from 30 NM out until you land: the
+ATIS first, then e.g. **APP**, **TWR** and **GND**. As soon as you divert, the
+alternate's do. Tap any point of the pilot log to see its own, and again to
+close them.
 
 While you taxi in, those of the airport you landed at stand at the top of
 the page, above [the flight summed up](#the-flight-summed-up), until you stop
@@ -636,16 +637,15 @@ one in use.
 
 ### The FIS where you are
 
-With an [openAIP key](names.md#names-from-openaip), the page shows in
-flight whom to call for flight information, of openAIP's sectors, e.g.
-**FIS 126.950**: below the pilot log's last point, behind the destination's
-or the alternate's frequencies while they show. Tap it to put it on COM1's
-standby; the line below says its name too, e.g.
-`COM1 standby 126.950 · Muenchen Information`, as does the last line of the
-log, and the PC's browser with the mouse on the button.
-It changes as you fly into another sector, up to 2 minutes later; where
-there is none, nothing shows. It stays while SkyDemonConnect starts
-again, up to 20 NM on.
+With an [openAIP key](names.md#names-from-openaip), the page shows in flight
+whom to call for flight information, of openAIP's sectors, e.g. **FIS
+126.950**: below the pilot log's last point, or behind the destination's or
+the alternate's frequencies while they show. Tap it to put it on COM1's
+standby; the line below says its name too, e.g. `COM1 standby 126.950 ·
+Muenchen Information`, as does the last line of the log, and the PC's browser
+with the mouse on the button. It changes as you fly into another sector, up to
+2 minutes later; where there is none, nothing shows. It stays while
+SkyDemonConnect starts again, up to 20 NM on.
 
 ### The block times
 
@@ -700,67 +700,14 @@ than the worse of them at most. Your time, fuel and distance don't count, as
 wind and a change of plan move them. The stars say how near you were to the
 usual way down, no more: they are no judgement of safety.
 
-| Landing                                             | Stars it costs |
-| --------------------------------------------------- | -------------- |
-| `Very soft`, up to 100 ft/min, `Soft`, up to 200    | none           |
-| `Firm`                                              | 1              |
-| `Hard`, over 300 ft/min                             | 2              |
-| `Too hard`, over 500 ft/min                         | 3              |
-| `bounced once`, or more often                       | 1 more         |
-| `past the touchdown zone`, `short of the threshold` | 1 more         |
-| `well left of centre`, `well right of centre`       | 1 more         |
+A soft landing within the first third of the runway, near its centre line and
+without a bounce costs none, nor does an approach within half a dot of the
+glideslope and the localizer, or by eye of one straight way down. A crosswind,
+your airspeed, a go-around and a moment's wobble cost none either. What each
+costs, how an approach is told, by ILS, GPS or eye, and when there are no
+stars: [The stars](rules.md#the-stars).
 
-| Approach, most of the time                | Stars it costs           |
-| ----------------------------------------- | ------------------------ |
-| within ½ dot, by eye ¼°                   | none                     |
-| within 1 dot, by eye ½°                   | 1                        |
-| farther off, for over a tenth of the time | 2                        |
-| farther off, for over a third of it       | 3                        |
-| at full deflection for 5 seconds          | 2, below 1,000 ft 3 or 4 |
-
-A dot is half the needle's full deflection. The 4 is for one farther off for
-over a third of the time, too. One star is always left. How an approach is
-told, by the first that holds:
-
-- **ILS**: a NAV radio received the runway's localizer and glideslope. At
-  some airports MSFS's glideslope crosses the threshold too high, e.g. at
-  44 m instead of 15 m. Up to 60 m, all from the usual path up to the needle
-  is right then.
-- **GPS approach**, e.g. an LPV: the GPS led to the runway. Without a
-  glidepath your own steady descent is the measure. The sim doesn't say which
-  kind it was, so the card doesn't either.
-- **By eye**: the one straight way down nearest to yours is the measure, so a
-  steady 4° is as good as 3°. It is 2.7° to 6° steep and ends between the
-  threshold and the marks to aim at, some 300 m on, where a PAPI leads, on a
-  short runway nearer. `to the threshold` says it ended there. MSFS doesn't
-  tell the page of a PAPI, so the card never names one.
-
-The worse of the two sides counts, the course down to 200 ft and the path to
-100 ft. An ILS or a GPS approach counts from where you were established, at
-the latest from 1,000 ft, below which it counts twice. By eye it is from where
-you were on your path, at most 3 NM out and at the latest from 500 ft, and low
-counts twice. A shorter final, as from a circuit, counts from where you were
-straight, e.g. `from 300 ft`. So joining high from a circuit costs little, and
-a go-around nothing. A moment's wobble costs none. There are no stars for an
-approach where it can't be told: straight for less than the last 200 ft, in a
-helicopter or a glider, or where the page didn't see it whole, e.g. after a
-slew. The landing's stars then stand alone.
-
-The touchdown zone is the first third of the runway past its threshold, and at
-most 900 m of it. On a short runway it is 300 m, but no more than half of it,
-and always as far as the calculated figures have you in the air. Well off the
-centre is where you first touched down more than a quarter of the runway's
-width beside its centre line, and more than 5 m: 11 m on one 45 m wide. The
-limit is that wide as add-on scenery may draw a runway beside where MSFS's
-data has it. A crosswind of 12 kt or more is told, e.g. `Soft in 15 kt of
-crosswind`, but neither it nor your airspeed costs a star. A hop of less than
-about a second is no bounce: the wheels settle like that. Where the runway
-isn't known the place isn't judged, nor on water or for a helicopter, nor the
-centre line where MSFS has no width of the runway, and without a rate there
-are no stars. The rate is, of a bounce, that of the hardest touch, the
-airspeed and the wind across and along the nose as you first touched down.
-
-Below the table the approach is drawn from the side, down to the runway: your
+Below them the approach is drawn from the side, down to the runway: your
 way in blue on the band of what counts as right, a dot either way, by eye ½°,
 and amber where you were farther off. With a glideslope too high in MSFS
 the band is wider, up to its needle. An ILS or a GPS approach has the same
@@ -816,7 +763,8 @@ is, the fuel planned beside what is left on board, and what to do for it,
 e.g. `Set the parking brake and stop the engine: the cockpit, fuel and
 payload are then set`.
 
-The exact rules: [The flight summed up](rules.md#the-flight-summed-up).
+The exact rules: [The flight summed up](rules.md#the-flight-summed-up) and
+[The stars](rules.md#the-stars).
 
 ## A window in the PC's browser
 

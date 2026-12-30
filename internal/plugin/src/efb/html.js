@@ -909,7 +909,9 @@
       legs.length + (alternate ? 1 : 0),
       called ? called.at : 0,
     );
-    const fis = fisParts(live && live.fis);
+    // callsHtml has it then.
+    const arrives = called !== null && called.of !== "start";
+    const fis = arrives ? [] : fisParts(live && live.fis);
     const parts = partsOf(d);
     const row = (i, cells) => {
       if (i < passed && !unfolded) {
@@ -1518,15 +1520,16 @@
   /**
    * The point of the pilot log open by itself, see calledPoint: Called, with
    * at, its number from the start, the alternate's one more than the last's
-   * but where the log ends there, see alternatePoint, and open, unless the
-   * pilot closed it.
+   * but where the log ends there, see alternatePoint, and open, as the
+   * start's is unless the pilot closed it.
    * @typedef {Called & { at: number, open: boolean }} CalledPoint
    */
 
   /**
    * The point of d's route whose airport the pilot calls now, by called,
-   * see FieldLooks.calling, open but where the pilot closed that, shut; null
-   * for none, and for one without a frequency to tap.
+   * see FieldLooks.calling: the start's open, but where the pilot closed
+   * that, shut, the others' not, as callsHtml has theirs; null for none, and
+   * for one without a frequency to tap.
    * @param {RouteDetails} d
    * @param {Called | null} called
    * @param {string} shut
@@ -1543,8 +1546,30 @@
     const at = of === "start" ? 0 : beyond ? last + 1 : last;
     const info = of === "alternate" ? called.info : pointInfo(d, at);
     return info.split(" · ").some(tunable)
-      ? { of, name, info, at, open: of !== shut }
+      ? { of, name, info, at, open: of === "start" && of !== shut }
       : null;
+  }
+
+  /**
+   * The frequencies of the airport the aircraft arrives at, called, on d's
+   * route, and behind them the FIS, fis, above the pilot log, as HTML, with
+   * what the last tap did, tuned: "" while it calls the start or none.
+   * @param {RouteDetails} d
+   * @param {CalledPoint | null} called
+   * @param {AreaFis | null | undefined} fis
+   * @param {Tuned | null} tuned
+   */
+  function callsHtml(d, called, fis, tuned) {
+    if (!called || called.of === "start") {
+      return "";
+    }
+    const name = called.name || d.legs.legs[d.legs.legs.length - 1].to;
+    return (
+      '<div class="sdc-label">' +
+      escapeHtml(name) +
+      "</div>" +
+      freqsHtml(freqsOf(called.info).concat(fisParts(fis)), tuned)
+    );
   }
 
   /**

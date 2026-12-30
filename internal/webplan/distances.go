@@ -51,7 +51,7 @@ func (p *Planner) takeMine(mine Mine) (None, error) {
 
 		if one.Code != "" && one.LengthM >= myMinM && one.LengthM <= myMaxM &&
 			slices.Contains([]distances.Surface{
-				distances.Paved, distances.Grass, distances.Unknown,
+				distances.Paved, distances.Grass, distances.Unknown, distances.Snow,
 			}, one.Surface) {
 			valid = append(valid, one)
 		}

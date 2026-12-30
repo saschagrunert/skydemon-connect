@@ -17,7 +17,7 @@ import { asksForReport } from "./weather.js";
 // Of tools/js, by NODE_PATH, which import doesn't look at.
 const { chromium, webkit } = createRequire(import.meta.url)("playwright");
 
-const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
+export const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
 
 /**
  * Where nobody listens, for all but the page: what a browser opens by
@@ -73,11 +73,21 @@ after(async () => {
  * host is answered by options.answer, given Playwright's request, with
  * what its route.fulfill takes, else refused, and counts as wrong: but there
  * is no METAR nor TAF then.
+ * options.from gives another server, serve's, for this test alone, which fn
+ * gets too. The browser keeps the page, see sw.js, only with
+ * options.serviceWorkers "allow": else it would answer in the place of what a
+ * test has answer.
  * options.wrong is a RegExp of what may go wrong in this test, options.only
  * the name of the one browser for what takes too long in both.
  */
 export function browserTest(name, options, fn) {
-  const { answer = () => null, wrong = null, only = "", ...settings } = options;
+  const {
+    answer = () => null,
+    from = null,
+    wrong = null,
+    only = "",
+    ...settings
+  } = options;
   for (const type of [chromium, webkit].filter((one) =>
     one.name().startsWith(only),
   )) {
@@ -85,8 +95,11 @@ export function browserTest(name, options, fn) {
       continue;
     }
     test(`${name}, in ${type.name()}`, async () => {
-      const { url } = await (served ??= serve(DIR, 0));
-      const context = await (await browserOf(type)).newContext(settings);
+      const server = await (from ? from() : (served ??= serve(DIR, 0)));
+      const { url } = server;
+      const context = await (
+        await browserOf(type)
+      ).newContext({ serviceWorkers: "block", ...settings });
       await dateFrom(context, TODAY);
       const problems = [];
       const page = await context.newPage();
@@ -107,7 +120,11 @@ export function browserTest(name, options, fn) {
       );
       page.on("pageerror", (e) => problems.push(String(e)));
       page.on("console", (message) => {
-        if (["error", "warning"].includes(message.type())) {
+        // Playwright's own word of it.
+        if (
+          ["error", "warning"].includes(message.type()) &&
+          !/^Service Worker registration blocked/.test(message.text())
+        ) {
           problems.push(message.text());
         }
       });
@@ -118,13 +135,16 @@ export function browserTest(name, options, fn) {
       });
       const others = () => problems.filter((text) => !wrong?.test(text));
       try {
-        await fn({ page, url });
+        await fn({ page, url, server });
       } catch (error) {
         // What it waited for in vain says less than what the page threw.
         const [first] = others();
         throw first ? new Error(others().join("\n"), { cause: error }) : error;
       } finally {
         await context.close();
+        if (from) {
+          server.stop();
+        }
       }
       assert.deepEqual(others(), []);
     });

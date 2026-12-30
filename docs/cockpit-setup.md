@@ -400,9 +400,11 @@ The course is yours, and stays:
 
 NAV2's course stays. The GPS's desired track counts only where it fits its
 points or the track you fly. A TDS GTN tells the sim that track, its points
-and whether its CDI is on GPS or VLOC. UNCONFIRMED in the sim: that it tells
-of OBS mode, and how an autopilot in **NAV** takes the course; the log says
-what the GPS told, and names each leg whose course went along.
+and whether its CDI is on GPS or VLOC. With a GTN, two things aren't tried in
+the sim yet: whether the course stays yours in OBS mode, and how an autopilot
+in **NAV** takes a course that moves. Where yours does something odd, turn
+**Heading bug and course** off and send the log, which says what the GPS told
+and names each leg whose course went along.
 
 A notification says so, e.g. `Heading bug 247°, runway 25` or
 `Heading bug and course 247°, runway 25`, of the legs the first alone, of a

@@ -276,6 +276,10 @@ func TestPage(t *testing.T) {
 		t.Errorf("pages.yml doesn't ask %s", address)
 	}
 
+	if size := meta(t, page, "planner-size"); size != strconv.Itoa(len("a stand-in")) {
+		t.Errorf("planner.wasm of %s bytes", size)
+	}
+
 	picture, ok := strings.CutPrefix(meta(t, page, "og:image"), address)
 	if !ok || !steady(picture) {
 		t.Errorf("the picture %s isn't at an address that stays", picture)
@@ -312,6 +316,7 @@ func TestPolicy(t *testing.T) {
 		"manifest-src 'self'",
 		"script-src 'self' 'wasm-unsafe-eval'",
 		"style-src 'self'",
+		"worker-src 'self'",
 	}
 
 	got := strings.Split(policy[1], "; ")
@@ -382,7 +387,7 @@ func pngSize(t *testing.T, p string) (string, string) {
 func meta(t *testing.T, page, property string) string {
 	t.Helper()
 
-	content := regexp.MustCompile(`property="` + property + `"\s+content="([^"]+)"`).
+	content := regexp.MustCompile(`(?:property|name)="` + property + `"\s+content="([^"]+)"`).
 		FindStringSubmatch(page)
 	if content == nil {
 		t.Fatalf("no %s", property)

@@ -367,10 +367,8 @@ test("with a G1000, a Direct-To to the alternate: the pilot log ends there, and 
     await world.run(HEARD_S);
     for (const nm of [5, 9]) {
       const [end] = page.said("log").split("Avionics'").slice(0, 1);
-      assert.match(
-        end,
-        / \| EDCC \| 360 \| 12 \| .* \| est \| .*RADIO 123\.650/,
-      );
+      assert.match(end, / \| EDCC \| 360 \| 12 \| .* \| est \| /);
+      assert.match(page.said("calls"), /^EDCC \| .*RADIO 123\.650/);
       // Once, not in a row of its own as well.
       assert.doesNotMatch(end, /Alternate/);
       assert.match(page.said("nextCard"), /^Next \| EDCC \| /);

@@ -114,6 +114,7 @@ case "$1" in
     get_folder "$3" "$tmp" || failed=1
     # What keeps its address, see gensite's steady, has no hash.
     get manifest.webmanifest "$tmp/manifest" || failed=1
+    get sw.js "$tmp/sw.js" || failed=1
     while read -r name; do
       get "$name" "$tmp/$name" || failed=1
     done < <(grep -shoE 'icons/[^"]+|social\.png' "$index" "$tmp/manifest" | sort -u)

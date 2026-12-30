@@ -79,6 +79,24 @@ simbriefTest(
 );
 
 simbriefTest(
+  "what was wrong with a file is said no more once SimBrief is asked",
+  {},
+  async ({ page, url }) => {
+    await page.goto(url);
+    await open(page, {
+      name: "notes.flightplan",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("no plan"),
+    });
+    const wrong = page.locator("#main").getByText("notes.flightplan");
+    await wrong.waitFor();
+    await tap(page, "import");
+    await page.locator("#simbrief-remember").waitFor();
+    assert.equal(await wrong.count(), 0);
+  },
+);
+
+simbriefTest(
   "the user is remembered as ticked, and then not asked for again",
   {},
   async ({ page, url, simbrief }) => {

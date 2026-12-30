@@ -49,6 +49,8 @@ type blows struct {
 	Kt  int
 	// Gust is nil for not known, and Kt for a report without any.
 	Gust *int
+	// Between is as in blowing: it counts for the crosswind only.
+	Between *[2]int
 	// By is its name beside the compass, and Whose that in a sentence.
 	By, Whose string
 }
@@ -89,7 +91,7 @@ func worstOf(air *airfieldAir, reports *fieldReports) *worst {
 
 	out.Winds = []blows{{
 		Wind: *air.Wind, Any: false, Kt: air.Wind.Kt, Gust: air.gustKt(),
-		By: air.Of.Name, Whose: air.Of.Name,
+		Between: nil, By: air.Of.Name, Whose: air.Of.Name,
 	}}
 
 	if out.TAF != nil {
@@ -122,12 +124,13 @@ func blowsOf(one *blowing, name, whose string) []blows {
 	}
 
 	return []blows{{
-		Wind:  *wind,
-		Any:   one.Any && *one.Kt > 0,
-		Kt:    *one.Kt,
-		Gust:  one.mostKt(),
-		By:    name,
-		Whose: whose,
+		Wind:    *wind,
+		Any:     one.Any && *one.Kt > 0,
+		Kt:      *one.Kt,
+		Gust:    one.mostKt(),
+		Between: one.Between,
+		By:      name,
+		Whose:   whose,
 	}}
 }
 
@@ -306,6 +309,30 @@ func (b *blows) mostAcross(end *distances.EndSums) int {
 	return most
 }
 
+// turnedAcross is the most that b may be across a runway while it turns between
+// the directions a report has, in its gusts, 0 for none told.
+func (b *blows) turnedAcross(end *distances.EndSums) int {
+	if b.Between == nil || b.Any || end.Course == nil {
+		return 0
+	}
+
+	most, strongest := 0, b.Kt
+	if b.Gust != nil {
+		strongest = max(strongest, *b.Gust)
+	}
+
+	from := b.Between[0]
+	turn := (b.Between[1] - from + position.FullCircle) % position.FullCircle
+
+	for by := range turn + 1 {
+		if one := end.Across(&distances.Wind{Deg: from + by, Kt: strongest}); one != nil {
+			most = max(most, *one, -*one)
+		}
+	}
+
+	return most
+}
+
 // acrossWords are b's where mostAcross isn't 0, e.g. "METAR EDDK: 14 kt from the
 // left, 21 in gusts".
 func (b *blows) acrossWords(end *distances.EndSums) string {
@@ -347,22 +374,41 @@ func (w *worst) toldCross(out *PlanField, limitKt int) {
 			continue
 		}
 
-		most := limitKt
-
-		for k := range w.Winds {
-			if kt := w.Winds[k].mostAcross(&ends[i]); kt > most {
-				out.OverCross[i], most = new(w.Winds[k].acrossWords(&ends[i])), kt
-			}
-		}
+		out.OverCross[i] = w.otherAcross(&ends[i], limitKt)
 	}
 
 	if len(ends) > 0 && out.OverCross[0] == nil && slices.ContainsFunc(w.AtTimes,
-		func(b blows) bool { return b.mostAcross(&ends[0]) > limitKt }) {
+		func(b blows) bool {
+			return max(b.mostAcross(&ends[0]), b.turnedAcross(&ends[0])) > limitKt
+		}) {
 		out.CrossForATime = &WorseWind{
 			Words: "For a time crosswind may be over your " + knots(limitKt) + ", by the TAF",
 			Clear: true,
 		}
 	}
+}
+
+// otherAcross are the words of the wind that is the most across a runway, or may
+// be as it turns, nil for none over limitKt.
+func (w *worst) otherAcross(end *distances.EndSums, limitKt int) *string {
+	var out *string
+
+	most := limitKt
+
+	for i := range w.Winds {
+		one := &w.Winds[i]
+
+		if kt := one.mostAcross(end); kt > most {
+			out, most = new(one.acrossWords(end)), kt
+		}
+
+		if kt := one.turnedAcross(end); kt > most {
+			out, most = new(one.By+": up to "+knots(kt)+" across, as it turns "+
+				turnsText(one.Between[0], one.Between[1])), kt
+		}
+	}
+
+	return out
 }
 
 // opposite is what is said where the runway taken has the wind from behind and

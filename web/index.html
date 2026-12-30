@@ -10,7 +10,7 @@
          SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'"
     />
     <!-- It runs before app.js, if it comes in time, but holds up neither
          that nor the page where it never does: app.js is async for it. -->
@@ -28,6 +28,8 @@
     <!-- make web puts the version here, which pages.yml looks for once the
          page is published. -->
     <meta name="version" content="dev" />
+    <!-- And here how many bytes planner.wasm is. -->
+    <meta name="planner-size" content="0" />
     <meta name="color-scheme" content="dark light" />
     <meta
       name="theme-color"

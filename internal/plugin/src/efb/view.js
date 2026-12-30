@@ -39,7 +39,8 @@
     },
     // The runways about to be used are high: what is looked at less then goes
     // below the pilot log, else beside it, as that may be long. The approach
-    // comes before them, and above the log, as both may be out of sight.
+    // comes before them, and above the log, as both may be out of sight, and
+    // so do the frequencies to call as the aircraft arrives.
     flight: {
       by: ["fieldNow"],
       one: [
@@ -48,21 +49,30 @@
           "nextRouteCard",
           "nextCard",
           "live",
+          "calls",
           "approachCard",
           "fieldNow",
         ],
         ["logBox", "metarCard", "times"],
       ],
       two: [
-        ["landedCard", "nextCard", "live", "fieldNow"],
+        ["landedCard", "nextCard", "live", "calls", "fieldNow"],
         ["nextRouteCard", "approachCard", "logBox", "metarCard", "times"],
       ],
       bare: [
-        ["landedCard", "nextCard", "live", "fieldNow", "metarCard", "times"],
+        [
+          "landedCard",
+          "nextCard",
+          "live",
+          "calls",
+          "fieldNow",
+          "metarCard",
+          "times",
+        ],
         ["nextRouteCard", "approachCard", "logBox"],
       ],
       over: [
-        ["landedCard", "nextCard", "fieldNow"],
+        ["landedCard", "nextCard", "calls", "fieldNow"],
         [
           "nextRouteCard",
           "approachCard",
@@ -577,9 +587,9 @@
 
     /**
      * The Flight page: while taxiing in the frequencies there, then the
-     * landing and the next route, the next point, what the aircraft does now
-     * and the approach, then the pilot log, the nearest METAR and the block
-     * times: elsewhere in two columns, see PLACES.
+     * landing and the next route, the next point, what the aircraft does now,
+     * the frequencies as it arrives and the approach, then the pilot log, the
+     * nearest METAR and the block times: elsewhere in two columns, see PLACES.
      */
     flightPage() {
       const div = this.div.bind(this);
@@ -607,6 +617,7 @@
               div("nextEnd", "sdc-last"),
             ),
             div("live", "sdc-plain"),
+            div("calls", "sdc-calls"),
             div("approachCard", "sdc-card"),
             div("fieldNow", "sdc-card"),
           ],
@@ -1998,7 +2009,7 @@
       const d = this.logShown();
       const logged = !!d && logsLive(live, d.route);
       // A flight without a route has its name alone, see
-      // Sender.flightName.
+      // FlightAirports.flightName.
       const name = this.sender.noRoute.get();
       const tuned = this.sender.tuned.get();
       // Over, the flight is looked at whole.
@@ -2072,13 +2083,17 @@
               : '<div class="sdc-plain">No route yet</div>') +
               fisHtml(live && live.fis, tuned),
       );
+      this.part(
+        "calls",
+        d ? callsHtml(d, called, live && live.fis, tuned) : "",
+      );
     }
 
     /**
      * The details of the route the page shows, see Sender.details:
      * only of a route the page shows as this flight's, see Sender.shows,
      * also while SkyDemonConnect doesn't answer; without, the flight's
-     * name, see Sender.flightName, names it by its airports instead.
+     * name, see FlightAirports.flightName, names it by its airports instead.
      * @returns {RouteDetails | null}
      */
     routeShown() {

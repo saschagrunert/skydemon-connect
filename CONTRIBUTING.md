@@ -22,40 +22,40 @@ To report a security problem, don't describe it in an issue: see
 
 ## Building and testing
 
-The exe builds from any OS: `make build`, `make test`, `make lint` and
-`make verify-format` cover most changes. A change to the plugin's
-JavaScript also needs `make lint-js typecheck-js` (or `make verify-js`
-for those and `verify-format` at once), and one to go.mod or
-tools/go.mod `make verify-tidy`.
+The exe builds from any OS, with `make build`. Run what fits your change:
+
+| You changed                                    | Run                                                               | It needs                  |
+| ---------------------------------------------- | ----------------------------------------------------------------- | ------------------------- |
+| Go code                                        | `make lint test-go`                                               | Go, and a C compiler      |
+| the plugin's fragments, `internal/plugin/src`  | `go generate ./internal/plugin`, then `make verify-js test-js`    | Go, node and podman       |
+| the look or the texts of the EFB app's page    | the same, and `make screenshots`: commit the images it changes    | Go, node and podman       |
+| the planner's page, `web/`                     | `make verify-js test-web`                                         | Go, curl and podman       |
+| the look of the planner's page                 | the same, and `make web-pictures`: commit the pictures it changes | Go, curl and podman       |
+| what the planner works out, `internal/webplan` | `make lint test-go test-wasm test-web`                            | Go, node, curl and podman |
+| the golden files, `go test … -update`          | `make format`                                                     | Go and podman             |
+| Markdown, YAML or JSON                         | `make verify-format typos`, and `go test ./internal/doclinks`     | Go, curl and podman       |
+| the workflows or `tools/ci`                    | `make actionlint zizmor`                                          | Go, curl and podman       |
+| `go.mod` or `tools/go.mod`                     | `make verify-tidy`                                                | Go                        |
+
+`CONTAINER_RUNTIME=docker` uses docker in podman's place. CI fails where an
+image of the EFB app's page differs; the planner's pictures nothing checks.
 [Build, test and release](docs/development.md#build-test-and-release)
-lists the targets and what each needs; `make help` lists the main ones.
-The plugin's two scripts are made of the fragments in
-`internal/plugin/src`: edit those and run `go generate ./internal/plugin`,
-see [the layout](docs/development.md#the-plugins-scripts). After
-`go test ./internal/plugin -update`, run `make format`: the golden files
-it writes are checked by `make verify-format`. A change to
-the EFB app's page, its HTML, styles or texts, also needs
-`make screenshots` (with podman, or `CONTAINER_RUNTIME=docker`), which
-renders the images in `docs/images/efb` anew: commit those it changes,
-as CI fails on any difference. A change to
-[the planner's page](docs/development.md#the-planners-page), `web/`, or
-to what it is built of, also needs `make lint-js typecheck-js` and
-`make test-web`, with podman too.
+lists all targets and what each needs, `make help` the main ones, and
+[the plugin's scripts](docs/development.md#the-plugins-scripts) and
+[the planner's page](docs/development.md#the-planners-page) say how those are
+laid out.
 
 The Makefile uses the Go of go.mod's `toolchain` line. The root module has
-no dependencies; please keep it that way. CI also checks spelling with
-[typos](https://github.com/crate-ci/typos) (`make typos`; `_typos.toml`
-holds the exceptions), checks the workflows with
-[actionlint](https://github.com/rhysd/actionlint) (`make actionlint`),
-audits them with [zizmor](https://github.com/zizmorcore/zizmor)
-(`make zizmor`) and runs the tests on Windows, which only a Windows
-machine or CI can do for the Windows-only code.
+no dependencies; please keep it that way. `_typos.toml` holds the exceptions
+of [typos](https://github.com/crate-ci/typos). CI also runs the tests on
+Windows, which only a Windows machine or CI can do for the Windows-only
+code.
 
 ## Pull requests
 
 - Keep a change to one topic, with tests for what it changes.
 - Label a change pilots will notice `for pilots`, and give it a title
-  they understand: the release notes list those first.
+  they understand, without a prefix: the release notes list those first.
 - Match the code around it: short comments that say why, doc comments on
   identifiers, table tests.
 - The route plugin and the EFB app are plain browser JavaScript, without
@@ -67,7 +67,8 @@ machine or CI can do for the Windows-only code.
   full only in the message list,
   [The message list](docs/troubleshooting.md#the-message-list).
 - Commits follow the existing style, see `git log`: a short subject in the
-  imperative, without a prefix or a trailing period, then a blank line and
+  imperative, with `feat:` or `fix:` before it for what pilots notice and
+  without a trailing period, then a blank line and
   a body wrapped at 72 columns, often a list of `- area: what and why`.
 - Things that need MSFS, e.g. a new aircraft or avionics, can't be tested
   in CI: say in the pull request what you tried in the sim, see

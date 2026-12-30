@@ -59,12 +59,25 @@ These pages are of the newest code, which may do more than the latest
 release: for the pages of that version, follow the links on
 [its page](https://github.com/saschagrunert/skydemon-connect/releases/latest).
 
+- [What you need](#what-you-need)
 - [Tablets and phones](#tablets-and-phones)
 - [Questions](#questions): X-Plane, MSFS 2020, Store or Steam, SkyDemon
   devices, aircraft and names
 - [More](#more): the map of the pages
 - [Code signing policy](#code-signing-policy),
   [privacy policy](#privacy-policy) and [license](#license)
+
+## What you need
+
+- **Windows** 10 or 11, 64-bit.
+- **MSFS 2024**, from the Microsoft Store or Steam.
+- **SkyDemon**: a tablet or phone is enough to see where you fly. For your
+  routes in the avionics and in the EFB you also need it on this PC.
+- For the route in the avionics, an aircraft with a G1000 NXi, G3000, G3X
+  Touch or TDS GTNXi; in others the EFB app shows it and sends it, see
+  [Which aircraft get the route?](#which-aircraft-get-the-route)
+
+[The planner in the browser](docs/web.md) needs none of these.
 
 ## Install
 
@@ -314,8 +327,10 @@ these are, first as you tap **Add forecast**, and from then on for each
 flight you open on that device, until you turn that off. With it, for a
 flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of
 your airfields and alternates, and of airports near them, for their METARs
-and TAFs. Both see your IP address. See [What stays on your
-device](docs/web.md#what-stays-on-your-device).
+and TAFs. Both see your IP address. What the page keeps stays in your
+browser, and **Forget everything**, at the foot of its page **Aircraft**,
+deletes it: see
+[What stays on your device](docs/web.md#what-stays-on-your-device).
 
 The page keeps your last five flights in that browser, as whole files, also
 with the names and weights of people in them, until you forget them there.

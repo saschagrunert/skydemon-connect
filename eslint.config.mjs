@@ -358,7 +358,8 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
-      globals: pageGlobals,
+      // caches is of web/sw.js alone.
+      globals: { ...pageGlobals, ...readonly("caches") },
     },
     rules: {
       ...rules,
@@ -377,7 +378,7 @@ export default [
       sourceType: "module",
       globals: {
         ...pageGlobals,
-        ...readonly("Buffer", "DataTransfer", "DragEvent", "process"),
+        ...readonly("Buffer", "DataTransfer", "DragEvent", "caches", "process"),
       },
     },
     rules,

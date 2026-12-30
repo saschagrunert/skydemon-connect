@@ -73,9 +73,21 @@ const state = {
   townless: false,
 };
 
+/** How much of the Go part came, e.g. "40 %", "" for nothing to say. */
+let comes = "";
+
 const session = new Session({
   changed: () =>
     unpressed(() => app.take(session.planner?.ask("list", {}) ?? state.list)),
+  coming(share) {
+    const percent = Math.floor(share * 100);
+    // Nor once all is there: then it starts.
+    const words = percent > 0 && share < 1 ? `${percent}\u00a0%` : "";
+    if (words !== comes) {
+      comes = words;
+      showComing();
+    }
+  },
   left() {
     state.list = NOTHING_OPEN;
     state.flights = {};
@@ -129,6 +141,9 @@ const app = {
   },
   get isOwn() {
     return session.isOwn;
+  },
+  get comes() {
+    return comes;
   },
 
   async ready() {
@@ -438,6 +453,10 @@ function showNotice() {
     busy,
     // Too often for a screen reader.
     done > 0 && h("span", { "aria-hidden": "true" }, `, ${number(done)} done`),
+    busy &&
+      done === 0 &&
+      comes &&
+      h("span", { "aria-hidden": "true" }, `, ${comes} loaded`),
   );
   // The start page has its place for it, beside the buttons.
   const place =
@@ -455,6 +474,16 @@ function showNotice() {
   hold(place, coming ? [said.box] : [said.box, line]);
   if (coming) {
     hold(coming, [line]);
+  }
+}
+
+/** Says how much of the Go part came, wherever the page waits for that. */
+function showComing() {
+  if (state.page === "start" && isOpeningExample()) {
+    view?.update?.();
+  }
+  if (said.busy.isConnected) {
+    showNotice();
   }
 }
 
@@ -786,6 +815,13 @@ function showAge() {
   }
 }
 
+/**
+ * Has the browser keep the page, to start without a connection, see sw.js.
+ * One that refuses, e.g. in a private window, has it from the net alone.
+ */
+const keepPage = () =>
+  void navigator.serviceWorker?.register("sw.js").catch(() => {});
+
 /** Shows the page, first what stands without the Go part. */
 async function start() {
   takeState(keptInTab(KEPT));
@@ -820,7 +856,10 @@ async function start() {
 
   void watchStart();
   void recallLast(app);
-  void drawn().then(() => session.fetchNames());
+  void drawn()
+    .then(() => session.fetchNames())
+    // Once all is there that the page needs first.
+    .then(keepPage);
   const reopening = reopen();
   // What was picked so far waits for what is opened again.
   void apart(() => watchPicks(app, fields));

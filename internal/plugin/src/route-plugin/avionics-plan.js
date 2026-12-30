@@ -635,6 +635,7 @@
       this.nowhere = 0;
       /** @type {Map<string, any>} */
       this.facilities = new Map();
+      this.tries = new LookupTries();
       this.failed = false;
     }
 
@@ -943,14 +944,25 @@
       return fac ? known(fac.lat, fac.lon) : null;
     }
 
-    /** The sim's facility of icao once it answered, looked up once. */
+    /**
+     * The sim's facility of icao once it answered, null before, and where it
+     * has none: looked up once, but again where the sim didn't answer, see
+     * LookupTries.
+     */
     facilityOf(fms, icao) {
       const type = facilityTypeOf(icao);
-      if (!this.facilities.has(icao) && type !== undefined && fms.facLoader) {
+      if (
+        !this.facilities.has(icao) &&
+        type !== undefined &&
+        fms.facLoader &&
+        this.tries.due(icao)
+      ) {
         this.facilities.set(icao, null);
-        facility(fms.facLoader, type, icao)
+        within(facility(fms.facLoader, type, icao), SEARCH_MS)
           .then((fac) => this.facilities.set(icao, fac))
           .catch((e) => {
+            this.facilities.delete(icao);
+            this.tries.fail(icao);
             console.log(
               "[SkyDemonConnect] " +
                 icao +
