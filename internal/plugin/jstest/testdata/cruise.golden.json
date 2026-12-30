@@ -80,7 +80,8 @@
         "envelopeMaxKg": 0,
         "fuelCapacity": 0,
         "fuelUnusable": 10,
-        "fuelKgPerL": 0
+        "fuelKgPerL": 0,
+        "reserveMin": 0
       }
     },
     "speedKt": 123,
@@ -167,7 +168,8 @@
         "envelopeMaxKg": 0,
         "fuelCapacity": 0,
         "fuelUnusable": 10,
-        "fuelKgPerL": 0
+        "fuelKgPerL": 0,
+        "reserveMin": 0
       }
     },
     "speedKt": 112,
@@ -254,7 +256,8 @@
         "envelopeMaxKg": 0,
         "fuelCapacity": 0,
         "fuelUnusable": 0,
-        "fuelKgPerL": 0
+        "fuelKgPerL": 0,
+        "reserveMin": 0
       }
     },
     "speedKt": 121,
@@ -341,7 +344,8 @@
         "envelopeMaxKg": 0,
         "fuelCapacity": 0,
         "fuelUnusable": 2,
-        "fuelKgPerL": 0
+        "fuelKgPerL": 0,
+        "reserveMin": 0
       }
     },
     "speedKt": 102,
@@ -423,7 +427,8 @@
         "envelopeMaxKg": 0,
         "fuelCapacity": 0,
         "fuelUnusable": 4,
-        "fuelKgPerL": 0
+        "fuelKgPerL": 0,
+        "reserveMin": 0
       }
     },
     "speedKt": 106,
@@ -505,7 +510,8 @@
         "envelopeMaxKg": 0,
         "fuelCapacity": 0,
         "fuelUnusable": 0,
-        "fuelKgPerL": 0
+        "fuelKgPerL": 0,
+        "reserveMin": 0
       }
     },
     "speedKt": 90,

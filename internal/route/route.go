@@ -224,8 +224,8 @@ type CruiseProfile struct {
 }
 
 // Profile is the route's aircraft as SkyDemon has it, for the EFB app to
-// check the sim's aircraft against: its masses in kg, its fuel in
-// Route.FuelUnit, each 0 where SkyDemon has none.
+// check the sim's aircraft and the fuel left against: its masses in kg, its
+// fuel in Route.FuelUnit, each 0 where SkyDemon has none.
 type Profile struct {
 	EmptyKg float64 `json:"emptyKg"`
 	// MaxKg is the maximum take-off mass, EnvelopeMaxKg the highest mass
@@ -240,6 +240,9 @@ type Profile struct {
 	// FuelKgPerL is the density of its fuel, to tell a capacity in kg as
 	// a volume: 0 for a fuel of no known density.
 	FuelKgPerL float64 `json:"fuelKgPerL"`
+	// ReserveMin is how long its reserves last, in minutes: SkyDemon's
+	// holding time and final reserve.
+	ReserveMin float64 `json:"reserveMin"`
 }
 
 // Told is what every answer to the plugins tells of SkyDemonConnect,

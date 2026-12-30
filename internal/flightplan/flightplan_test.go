@@ -672,6 +672,16 @@ func TestParseProfile(t *testing.T) {
 			want: &route.Profile{FuelCapacity: 0, FuelUnusable: 6},
 		},
 		{
+			name:     "a holding time and a final reserve",
+			aircraft: `<Aircraft Name="X" HoldingMinutes="15" FinalReserveMinutes="30" />`,
+			want:     &route.Profile{ReserveMin: 45},
+		},
+		{
+			name:     "a final reserve, and a holding time that is none",
+			aircraft: `<Aircraft Name="X" HoldingMinutes="-5" FinalReserveMinutes="60" />`,
+			want:     &route.Profile{ReserveMin: 60},
+		},
+		{
 			name:     "diesel",
 			aircraft: `<Aircraft Name="X" FuelType="MoDiesel" />`,
 			want:     &route.Profile{FuelKgPerL: 0.84},

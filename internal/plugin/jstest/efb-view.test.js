@@ -257,6 +257,24 @@ test("the fuel left at the destination: too little below 30 minutes at the plann
   const gal = Object.assign({}, route, { fuelShown: "USG" });
   assert.equal(lowFuel(5.82, gal), "");
   assert.equal(lowFuel(5.8, gal), "sdc-warn");
+  // The aircraft's own reserve, never less than 30 minutes: 24 L/h are
+  // 0.4 L a minute.
+  for (const [reserveMin, least] of [
+    [undefined, 22],
+    [NaN, 22],
+    [0, 22],
+    [20, 22],
+    [45, 28],
+    [44.6, 28],
+    [90, 46],
+  ]) {
+    const own = Object.assign({}, route, {
+      profile: { fuelUnusable: 10, reserveMin },
+    });
+    assert.equal(lowFuel(least + 0.1, own), "", "over " + reserveMin);
+    assert.equal(lowFuel(least - 0.1, own), "sdc-warn", "below " + reserveMin);
+    assert.equal(lowFuel(10, own), "sdc-low", "none at " + reserveMin);
+  }
   // The new fuel system's total has no unusable fuel: amber below 12 L.
   const modular = app({ "NEW FUEL SYSTEM": 1 });
   for (const [left, want] of [
@@ -320,6 +338,17 @@ test("the fuel left at the destination: what is too little in its colour and sai
     "sdc-warn: Less than 30 min of usable fuel left there",
     ["", "sdc-warn"],
   ]);
+  // By the aircraft's own reserve, where that is more.
+  for (const [reserveMin, said] of [
+    [45, 45],
+    [20, 30],
+  ]) {
+    Object.assign(route, { profile: { reserveMin } });
+    assert.equal(
+      of(21.9, "sdc-warn")[1],
+      "sdc-warn: Less than " + said + " min of usable fuel left there",
+    );
+  }
   assert.deepEqual(of(9.9, "sdc-low"), [
     "sdc-low",
     "sdc-low: No usable fuel left there",
@@ -726,6 +755,13 @@ test("planHtml: the alternate, how far it is from the destination and the fuel p
       "Alternate AD03 · 30 NM on · sdc-warn(17.5 L left there)|" + warn,
     );
   }
+  // By the aircraft's own reserve, 45 min, 22.5 L.
+  const own = Object.assign(fuel(44), { profile: { reserveMin: 45 } });
+  assert.equal(
+    plan(at, own),
+    "Alternate AD03 · 30 NM on · sdc-warn(21.5 L left there)|" +
+      "Less than 45 min of usable fuel left there",
+  );
   assert.equal(
     plan(at, fuel(20)),
     "Alternate AD03 · 30 NM on · sdc-low(-2.5 L left there)|" +

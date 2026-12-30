@@ -898,14 +898,14 @@
   // this long at most, as the set-up tells of it only some polls later, a
   // route plugin's by way of SkyDemonConnect.
   const SETUP_BACK_MS = 15000;
-  // Too little fuel at the destination: less than for RESERVE_MIN minutes
-  // on top of the unusable fuel, see lowFuel. Told once it was so for
-  // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
-  // and which a climb of CLIMB_FPM or more counts back, until there is
-  // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
-  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it neither climbs
-  // nor descends, from CLIMB_FPM on it does, and between the two in part:
-  // see climbShare.
+  // Too little fuel at the destination: less than for the aircraft's own
+  // reserve, but at least RESERVE_MIN minutes, on top of the unusable fuel,
+  // see reserveMinutes and lowFuel. Told once it was so for LOW_FUEL_S
+  // seconds, in which the fuel flow and the ground speed settle and which a
+  // climb of CLIMB_FPM or more counts back, until there is enough for
+  // LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings with the wind:
+  // see Tracker.lookAtFuel. Up to LEVEL_FPM it neither climbs nor descends,
+  // from CLIMB_FPM on it does, and between the two in part: see climbShare.
   const RESERVE_MIN = 30;
   const CLIMB_FPM = 150;
   const LEVEL_FPM = 50;
@@ -16084,10 +16084,22 @@
   }
 
   /**
+   * For how many minutes the fuel left at the destination of route is to
+   * last: those of its aircraft's holding time and final reserve in
+   * SkyDemon, whole, as the page says them, but never less than RESERVE_MIN,
+   * also without any, as from an older SkyDemonConnect.
+   * @param {ServerRoute} route
+   */
+  function reserveMinutes(route) {
+    const own = (route.profile && Number(route.profile.reserveMin)) || 0;
+    return Math.max(RESERVE_MIN, Math.round(own));
+  }
+
+  /**
    * Whether the fuel left at the destination of route, left, in the unit
    * the route shows fuel in, is too little: "sdc-low", red, at or below
-   * the unusable fuel, "sdc-warn", amber, below RESERVE_MIN on top of it
-   * at the cruise burn SkyDemon plans with, each with more minutes on
+   * the unusable fuel, "sdc-warn", amber, below reserveMinutes on top of
+   * it at the cruise burn SkyDemon plans with, each with more minutes on
    * top, else "". In the sim's new fuel system left is usable already, as
    * its total is, see the route plugin's usableFuel. Not by the flow now,
    * which would tell less as the pilot throttles back; nothing without a
@@ -16113,7 +16125,7 @@
     if (left <= least(0)) {
       return "sdc-low";
     }
-    return left < least(RESERVE_MIN) ? "sdc-warn" : "";
+    return left < least(reserveMinutes(route)) ? "sdc-warn" : "";
   }
 
   /**
@@ -42839,7 +42851,7 @@
         ? '<div class="sdc-side">' + drawingHtml(trip) + "</div>"
         : figuresHtml(figures)) +
       proceduresHtml(r, had) +
-      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low) : "") +
+      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low, r) : "") +
       (r.noAirfield
         ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
         : "")
@@ -43252,18 +43264,23 @@
     );
   }
 
-  // What the page says of too little fuel at the destination, by its
-  // colour, see Live.low.
-  const LOW_FUEL_TEXT = {
-    "sdc-low": "No usable fuel left there",
-    "sdc-warn": "Less than " + RESERVE_MIN + " min of usable fuel left there",
-  };
-
-  /** low in words, as HTML, "" for none. */
-  function lowFuelHtml(low) {
-    return low
-      ? '<div class="' + low + '">' + LOW_FUEL_TEXT[low] + "</div>"
-      : "";
+  /**
+   * What the page says of too little fuel at the destination of route or its
+   * alternate, low, see Live.low, as HTML, "" for none.
+   * @param {LowFuel} low
+   * @param {ServerRoute} route
+   */
+  function lowFuelHtml(low, route) {
+    if (!low) {
+      return "";
+    }
+    const text =
+      low === "sdc-low"
+        ? "No usable fuel left there"
+        : "Less than " +
+          reserveMinutes(route) +
+          " min of usable fuel left there";
+    return '<div class="' + low + '">' + text + "</div>";
   }
 
   /** A distance ahead, in whole NM, below 10 to a tenth. */
@@ -43372,7 +43389,7 @@
             : ""),
       );
     }
-    let below = listHtml(last) + lowFuelHtml(low);
+    let below = listHtml(last) + lowFuelHtml(low, d.route);
     if (alternate && live.alternate) {
       const there = amount(live.alternate.fuel);
       // On a last leg below 30 kt, the alternate alone.
@@ -43385,7 +43402,7 @@
                 : [],
             ),
           ) +
-          lowFuelHtml(live.alternate.low) +
+          lowFuelHtml(live.alternate.low, d.route) +
           '<div class="sdc-alternate">' +
           below +
           "</div>";

@@ -164,9 +164,9 @@ func (c *cruiseDoc) profile() CruiseProfile {
 	return out
 }
 
-// profile is the aircraft's masses and fuel capacity, 0 where one of its
-// tanks has none, as the others' alone isn't all it holds: nil without the
-// route's aircraft.
+// profile is the aircraft's masses, reserves and fuel capacity, 0 where one
+// of its tanks has none, as the others' alone isn't all it holds: nil
+// without the route's aircraft.
 func profile(d *doc) *route.Profile {
 	a := d.Aircraft
 	if a == nil {
@@ -180,6 +180,7 @@ func profile(d *doc) *route.Profile {
 		FuelCapacity:  0,
 		FuelUnusable:  a.fuelUnusable(),
 		FuelKgPerL:    fuelDensity(a.FuelType),
+		ReserveMin:    number(a.HoldingMinutes) + number(a.FinalReserveMinutes),
 	}
 
 	for _, t := range a.tanks() {

@@ -59,7 +59,7 @@ text.
 - 6 s, 12 s: an MFD text shows at least; at most
 - 5 min: a turnaround without engines or brake; METARs looked up; VATSIM's
   off-block time rounded; a cruise measured; the EFB page opened with MSFS
-- 30 min: the METAR kept
+- 30 min: the METAR kept; the least fuel left at the destination
 - 0.2 gal, 1 gal: a change that sets the fuel totalizer, fuel added; fuel
   taken out
 - 3 %, 10 %: a steady cruise: true airspeed; fuel flow
@@ -507,20 +507,21 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    flip-flopped.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
    the unusable included, as on board. The fuel left at the destination
-   is in amber below 30 minutes at the cruise burn planned, at the filed
-   level, plus the unusable fuel, unless MSFS's newer fuel system counts
-   usable fuel alone, in red at or below that, as shown, all in cruise
-   or flown as now; only with a burn planned, airborne, without
-   unlimited fuel, once so for a minute, counted back in a climb from
-   150 ft/min, until enough for 2 minutes more. Likewise the first
-   alternate, as shown or in cruise; the way there has the climb to its
-   level, the descent and the cruise held or planned, whichever burns
-   more; on **Plan** as planned. It is **Next**, also in the log, on the
-   last leg once the way there, less the destination's, fell by 7 NM,
-   until it rose as much or you track to a nearer destination or
-   approach point. Change tanks: of the two largest, alike, of one
-   engine, no DA40 NG's or TDI's, the one that fell alone for a minute
-   holds 30 minutes' average burn less.
+   is in amber below the aircraft's reserve, SkyDemon's holding time and
+   final reserve together, at least 30 minutes, at the cruise burn
+   planned, at the filed level, plus the unusable fuel, unless MSFS's
+   newer fuel system counts usable fuel alone, in red at or below that,
+   as shown, all in cruise or flown as now; only with a burn planned,
+   airborne, without unlimited fuel, once so for a minute, counted back
+   in a climb from 150 ft/min, until enough for 2 minutes more. Likewise
+   the first alternate, as shown or in cruise; the way there has the
+   climb to its level, the descent and the cruise held or planned,
+   whichever burns more; on **Plan** as planned. It is **Next**, also in
+   the log, on the last leg once the way there, less the destination's,
+   fell by 7 NM, until it rose as much or you track to a nearer
+   destination or approach point. Change tanks: of the two largest,
+   alike, of one engine, no DA40 NG's or TDI's, the one that fell alone
+   for a minute holds 30 minutes' average burn less.
 
 How it follows the flight:
 

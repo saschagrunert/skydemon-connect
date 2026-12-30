@@ -339,14 +339,14 @@
   // this long at most, as the set-up tells of it only some polls later, a
   // route plugin's by way of SkyDemonConnect.
   const SETUP_BACK_MS = 15000;
-  // Too little fuel at the destination: less than for RESERVE_MIN minutes
-  // on top of the unusable fuel, see lowFuel. Told once it was so for
-  // LOW_FUEL_S seconds, in which the fuel flow and the ground speed settle
-  // and which a climb of CLIMB_FPM or more counts back, until there is
-  // enough for LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings
-  // with the wind: see Tracker.lookAtFuel. Up to LEVEL_FPM it neither climbs
-  // nor descends, from CLIMB_FPM on it does, and between the two in part:
-  // see climbShare.
+  // Too little fuel at the destination: less than for the aircraft's own
+  // reserve, but at least RESERVE_MIN minutes, on top of the unusable fuel,
+  // see reserveMinutes and lowFuel. Told once it was so for LOW_FUEL_S
+  // seconds, in which the fuel flow and the ground speed settle and which a
+  // climb of CLIMB_FPM or more counts back, until there is enough for
+  // LOW_FUEL_CLEAR_MIN minutes more, as the estimate swings with the wind:
+  // see Tracker.lookAtFuel. Up to LEVEL_FPM it neither climbs nor descends,
+  // from CLIMB_FPM on it does, and between the two in part: see climbShare.
   const RESERVE_MIN = 30;
   const CLIMB_FPM = 150;
   const LEVEL_FPM = 50;
