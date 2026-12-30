@@ -1,6 +1,7 @@
 package webplan
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ type worst struct {
 	// Winds has the model's first, empty where that isn't known.
 	Winds []blows
 	// AtTimes are those of the TAF for a time only.
-	AtTimes []distances.Wind
+	AtTimes []blows
 	// METAR is the one that counts, nil for none.
 	METAR *metar
 	// TAF is what counts of the TAF, nil for none.
@@ -96,38 +97,38 @@ func worstOf(air *airfieldAir, reports *fieldReports) *worst {
 	}
 
 	if out.METAR != nil {
-		out.add(out.METAR.Says.Wind, "METAR "+reports.METAR.Of.Code, "the METAR")
+		out.Winds = append(out.Winds,
+			blowsOf(out.METAR.Says.Wind, "METAR "+reports.METAR.Of.Code, "the METAR")...)
 	}
 
 	return out
 }
 
-func (w *worst) addTAF(by string) {
+func (w *worst) addTAF(name string) {
 	for _, one := range w.TAF.winds() {
-		w.add(one, by, "the TAF")
+		w.Winds = append(w.Winds, blowsOf(one, name, "the TAF")...)
 	}
 
 	for _, one := range w.TAF.AtTimes {
-		if wind := one.Says.Wind.counted(); wind != nil {
-			w.AtTimes = append(w.AtTimes, *wind)
-		}
+		w.AtTimes = append(w.AtTimes, blowsOf(one.Says.Wind, name, "the TAF")...)
 	}
 }
 
-func (w *worst) add(one *blowing, name, whose string) {
+// blowsOf is a report's wind, none for one that can't count.
+func blowsOf(one *blowing, name, whose string) []blows {
 	wind := one.counted()
 	if wind == nil {
-		return
+		return nil
 	}
 
-	w.Winds = append(w.Winds, blows{
+	return []blows{{
 		Wind:  *wind,
 		Any:   one.Any && *one.Kt > 0,
 		Kt:    *one.Kt,
 		Gust:  one.mostKt(),
 		By:    name,
 		Whose: whose,
-	})
+	}}
 }
 
 // on is the wind that counts on a runway of a true course: that with the least
@@ -214,8 +215,9 @@ func (w *worst) hint(model string) string {
 
 // told fills in what the page tells of w at a field, whose sums are those of
 // ask.
-func (w *worst) told(out *PlanField, ask *distances.Field, figures *distances.Figures) {
+func (w *worst) told(out *PlanField, ask *distances.Field, figures *craftFigures) {
 	out.Counted, out.CrossGustKt = w.counted(out.Sums.Ends)
+	w.toldCross(out, figures.CrossLimitKt)
 
 	if len(w.Winds) == 0 || len(out.Sums.Ends) == 0 {
 		return
@@ -265,7 +267,7 @@ func (w *worst) counted(ends []distances.EndSums) ([]CountedWind, []*int) {
 
 		if one.Gust != nil && one.Kt > 0 && !one.Any {
 			gusty = true
-			across[i] = ends[i].Across(&distances.Wind{Deg: one.Wind.Deg, Kt: *one.Gust})
+			_, across[i] = one.across(&ends[i])
 		}
 	}
 
@@ -274,6 +276,93 @@ func (w *worst) counted(ends []distances.EndSums) ([]CountedWind, []*int) {
 	}
 
 	return all, across
+}
+
+// across is the crosswind that b is on a runway, and that in its gusts, nil for
+// not known, or in a calm, which has no direction. Of a wind from any side all of
+// it may be across.
+func (b *blows) across(end *distances.EndSums) (*int, *int) {
+	switch {
+	case b.Any:
+		return &b.Kt, b.Gust
+	case b.Gust == nil || b.Kt == 0:
+		return end.Across(&b.Wind), nil
+	}
+
+	return end.Across(&b.Wind), end.Across(&distances.Wind{Deg: b.Wind.Deg, Kt: *b.Gust})
+}
+
+// mostAcross is the more of these two, from whatever side, 0 for not known.
+func (b *blows) mostAcross(end *distances.EndSums) int {
+	most := 0
+
+	kt, gust := b.across(end)
+	for _, one := range []*int{kt, gust} {
+		if one != nil {
+			most = max(most, *one, -*one)
+		}
+	}
+
+	return most
+}
+
+// acrossWords are b's where mostAcross isn't 0, e.g. "METAR EDDK: 14 kt from the
+// left, 21 in gusts".
+func (b *blows) acrossWords(end *distances.EndSums) string {
+	side, gust := b.across(end)
+	from := "the left"
+
+	switch {
+	case b.Any:
+		from = "any side"
+	case *side > 0 || *side == 0 && *gust > 0:
+		from = "the right"
+	}
+
+	steady := max(*side, -*side)
+	out := b.By + ": " + knots(steady) + " from " + from
+
+	if most := b.mostAcross(end); most > steady {
+		out += fmt.Sprintf(", %d in gusts", most)
+	}
+
+	return out
+}
+
+// toldCross fills in where the crosswind is over the pilot's own limit, 0 for
+// none. Unlike the length it goes by each wind that may count: one with more
+// from ahead often has more from the side, too.
+func (w *worst) toldCross(out *PlanField, limitKt int) {
+	if limitKt == 0 {
+		return
+	}
+
+	ends := out.Sums.Ends
+	out.OverCross = make([]*string, len(ends))
+
+	for i := range ends {
+		if one := w.on(ends[i].Course); one != nil && one.mostAcross(&ends[i]) > limitKt {
+			out.OverCross[i] = new("")
+
+			continue
+		}
+
+		most := limitKt
+
+		for k := range w.Winds {
+			if kt := w.Winds[k].mostAcross(&ends[i]); kt > most {
+				out.OverCross[i], most = new(w.Winds[k].acrossWords(&ends[i])), kt
+			}
+		}
+	}
+
+	if len(ends) > 0 && out.OverCross[0] == nil && slices.ContainsFunc(w.AtTimes,
+		func(b blows) bool { return b.mostAcross(&ends[0]) > limitKt }) {
+		out.CrossForATime = &WorseWind{
+			Words: "For a time crosswind may be over your " + knots(limitKt) + ", by the TAF",
+			Clear: true,
+		}
+	}
 }
 
 // opposite is what is said where the runway taken has the wind from behind and
@@ -368,7 +457,7 @@ func (w *worst) forATime(
 	most := taken
 
 	for i := range w.AtTimes {
-		one := sumsIn(&w.AtTimes[i])
+		one := sumsIn(&w.AtTimes[i].Wind)
 		if one.Verdict == distances.None {
 			return &WorseWind{
 				Words: "For a time tailwind beyond the handbook, by the TAF", Clear: true,

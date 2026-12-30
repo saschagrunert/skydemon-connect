@@ -37,9 +37,11 @@ import { countedWords } from "./reportwords.js";
 import {
   GROUNDS,
   hintWords,
+  isOverCross,
   leftWords,
   m,
   needed,
+  otherCross,
   runwayName,
   sentence,
   tailDot,
@@ -147,9 +149,10 @@ const fieldOf = (app, role) =>
  * @param {App} app
  */
 function heard(app) {
-  const end = sheet.own ? null : fieldOf(app, sheet.role)?.sums.ends[0];
-  return end
-    ? `${runwayName(end)}: ${end.needM > 0 ? `needs ${needed(end, " to ")} of ${m(end.availableM)}, ${leftOf(end)}` : unbroken(end.reason)}`
+  const field = sheet.own ? null : fieldOf(app, sheet.role);
+  const end = field?.sums.ends[0];
+  return field && end
+    ? `${runwayName(end)}: ${end.needM > 0 ? `needs ${needed(end, " to ")} of ${m(end.availableM)}, ${leftOf(end)}` : unbroken(end.reason)}${isOverCross(field) ? ", crosswind over your limit" : ""}`
     : "";
 }
 
@@ -347,6 +350,8 @@ function endRow(field, end, isTaken, act) {
   const { name, own, lengthM, thresholdM, availableM, surface } = end;
   const { needM, verdict } = end;
   const by = windAt(field, end)?.by;
+  const over = h("span", { class: "sr" }, ", over your limit for crosswind");
+  const other = otherCross(field, end, over);
   const isNamed = name !== "" && name !== "yours";
   const long =
     role !== "from" && thresholdM > 0
@@ -381,10 +386,11 @@ function endRow(field, end, isTaken, act) {
         "small",
         null,
         tailDot(end),
-        windWords(field, end),
+        windWords(field, end, over),
         // Of another one than beside the compass.
         by !== windAt(field)?.by && [", ", nb(by ?? "")],
       ),
+      other && h("small", null, other),
     ),
     needM > 0
       ? h(

@@ -92,7 +92,7 @@ browserTest(
     // What isn't known counts for the worse, which is said once for all.
     assert.match(
       await textOf(page.locator(".runways")),
-      /^Takeoff and landing Your own distances Wind not known, none counted\. Temperature not known, 15 to 30 °C counted\. Pressure not known, 1013 hPa counted\. Add forecast Takeoff EDKB/,
+      /^Takeoff and landing Your own figures Wind not known, none counted\. Temperature not known, 15 to 30 °C counted\. Pressure not known, 1013 hPa counted\. Add forecast Takeoff EDKB/,
     );
     assert.equal(await lanes(page).count(), 2);
     // From a cooler day's to a hot one's, which what is left goes by.
@@ -913,7 +913,7 @@ browserTest(
     await tap(page, "own");
     assert.match(
       await textOf(pane(page)),
-      /Distances of D-EXXX .*At 1,150 kg, sea level, 15 °C, no wind, paved, dry and level\..*Kept in this browser\.$/,
+      /Your figures for D-EXXX .*At 1,150 kg, sea level, 15 °C, no wind, paved, dry and level\..*Kept in this browser\.$/,
     );
     const takeoff = page.locator("#own-takeoff");
     const landing = page.locator("#own-landing");
@@ -943,6 +943,7 @@ browserTest(
         registration: "D-EXXX",
         takeoffM: 1100,
         landingM: 0,
+        crossLimitKt: 0,
       },
     ]);
     await ownRunway(page, "to", "1000", "Not known");
@@ -973,13 +974,213 @@ browserTest(
     );
     await tap(page, "forget-all");
     await pane(page)
-      .getByText("your own distances, runways, rates and prices")
+      .getByText("your own distances, crosswind limits, runways, rates")
       .waitFor();
     await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
     await headline(page).getByText("Plan and compare").waitFor();
     assert.deepEqual((await kept(page)).browser, {});
     await fly(page, url);
     assert.match(await says(page, 1), /^Landing EDFE Runway 26/);
+  },
+);
+
+/** From the right on both runways, more of it in gusts at EDFE. */
+const beside = windOf(always(320, 12));
+/** Types in the most crosswind the pilot wants. */
+async function limitTo(page, knots) {
+  await tap(page, "own");
+  await page.locator("#own-cross").fill(knots);
+  await tap(page, "keep-own");
+}
+/** The wind at an airfield in words, with a "(!)" for each amber dot. */
+const winds = (page, i) =>
+  lanes(page)
+    .nth(i)
+    .locator(".gale")
+    .last()
+    .evaluate((one) => {
+      const copy = /** @type {HTMLElement} */ (one.cloneNode(true));
+      for (const dot of copy.querySelectorAll(".dot.amber")) {
+        dot.replaceWith("(!)");
+      }
+      return copy.textContent.replace(/\s+/g, " ");
+    });
+
+browserTest(
+  "more crosswind than the pilot wants is marked, and none without a limit",
+  { ...PC, answer: beside },
+  async ({ page, url }) => {
+    await fly(page, url, alternate());
+    await addWind(page);
+    await page.getByText("Getting METAR").waitFor({ state: "detached" });
+    const before = await textOf(page.locator(".plan"));
+    const own = await keptOwn(page);
+    const [there, dest] = [await winds(page, 0), await winds(page, 1)];
+    assert.doesNotMatch(before, /over your|Crosswind/);
+    const [, across, most] = /, (\d+) from the right, (\d+) in gusts$/.exec(
+      dest,
+    );
+    assert.ok(Number(across) < Number(most), dest);
+
+    // What can't be is said, and nothing kept.
+    await limitTo(page, "100");
+    assert.match(await textOf(pane(page)), /1 to 99 kt, please\./);
+    assert.equal(
+      await page.evaluate(() => document.activeElement.id),
+      "own-cross",
+    );
+    assert.deepEqual(await keptOwn(page), own);
+
+    // Exactly at it is within it.
+    await page.locator("#own-cross").fill(`${most} kt`);
+    await tap(page, "keep-own");
+    assert.equal(await textOf(page.locator(".plan")), before);
+
+    const limit = Number(most) - 1;
+    await limitTo(page, String(limit));
+    assert.equal(await winds(page, 0), there);
+    assert.equal(
+      await winds(page, 1),
+      dest.replace(", ", ", (!)") + `, over your ${limit} kt`,
+    );
+    assert.equal(
+      await notes(page),
+      `EDKB is tight. Crosswind at EDFE is over your ${limit} kt. Runways`,
+    );
+    assert.equal(await page.locator(".strip-line .dot.amber").count(), 1);
+
+    // It is told of each runway there is to pick, and the one taken stays.
+    const taken = await textOf(lanes(page).nth(1).locator(".rwy"));
+    await tap(page, "runway-to");
+    const rows = pane(page).locator(".strip-of");
+    assert.match(
+      await textOf(rows.filter({ hasText: "26" }).first()),
+      /, over your limit for crosswind/,
+    );
+    assert.equal(
+      await rows.locator(".beside .dot.amber").count(),
+      await rows.getByText("over your limit").count(),
+    );
+    await close(page);
+    assert.equal(await textOf(lanes(page).nth(1).locator(".rwy")), taken);
+
+    // At all of them, after a reload, too, and on a phone in short.
+    await limitTo(page, "3");
+    await page.reload();
+    await lanes(page).first().waitFor();
+    assert.match(await winds(page, 0), /over your 3 kt$/);
+    assert.match(await winds(page, 2), /over your 3 kt$/);
+    assert.match(
+      await notes(page),
+      /^EDKB is tight\. Crosswind at EDKB and EDFE is over your 3 kt\. Runways$/,
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settled(page);
+    assert.match(
+      await notes(page),
+      /^EDKB tight\. Crosswind EDKB and EDFE\. Runways$/,
+    );
+
+    // The handbook's distances leave it, and an empty field takes it away.
+    await tap(page, "own");
+    assert.equal(await page.locator("#own-cross").inputValue(), "3");
+    assert.equal(await act(page, "drop-own").count(), 0);
+    await page.locator("#own-takeoff").fill("700");
+    await tap(page, "keep-own");
+    await tap(page, "own");
+    await tap(page, "drop-own");
+    assert.match(await winds(page, 0), /over your 3 kt$/);
+    await limitTo(page, "");
+    assert.deepEqual(await keptOwn(page), own);
+    assert.equal(await page.getByText("over your").count(), 0);
+  },
+);
+
+/** Checks that the line of the runways isn't cut. */
+async function isWhole(page) {
+  const line = page.locator(".strip-line > span").first();
+  assert.ok(
+    await line.evaluate((one) => one.scrollWidth <= one.clientWidth),
+    `${page.viewportSize().width} px: ${await notes(page)}`,
+  );
+}
+
+browserTest(
+  "too much crosswind fits beside all else at every width",
+  { ...PC, answer: windOf(always(20, 14)) },
+  async ({ page, url }) => {
+    await fly(page, url, alternate());
+    await addWind(page);
+    await ownRunway(page, "from", "400", "Grass", "11");
+    await close(page);
+    await limitTo(page, "8");
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [320, 390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        assert.deepEqual(await faults(page), [], `${colorScheme}, ${width} px`);
+        assert.match(await notes(page), /too short\. Crosswind .*EDFE/);
+        await isWhole(page);
+        for (const name of ["own", "runway-to"]) {
+          await tap(page, name);
+          assert.deepEqual(await faults(page), [], `${name}, ${width} px`);
+          await close(page);
+        }
+      }
+    }
+    // And where both are too short.
+    await ownRunway(page, "to", "300", "Grass", "26");
+    await close(page);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settled(page);
+    assert.match(
+      await notes(page),
+      /^EDKB and EDFE too short\. Crosswind >8 kt\. Runways/,
+    );
+    await isWhole(page);
+    await limitTo(page, "12");
+    assert.match(await notes(page), /Crosswind >12 kt\. Runways$/);
+    await isWhole(page);
+  },
+);
+
+browserTest(
+  "the line of the crosswind is whole on any phone, with an alternate, too",
+  { ...PC, answer: windOf(always(20, 14)) },
+  async ({ page, url }) => {
+    // Cologne Bonn, a third airfield.
+    await fly(page, url, alternate("N505157.20 E0070833.79"));
+    await addWind(page);
+    await limitTo(page, "8");
+    const lineAt = async (width) => {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      await isWhole(page);
+      return (await notes(page)).replace(/ Runways$/, "");
+    };
+    const all = "Crosswind EDKB, EDFE and EDDK over 8 kt.";
+    assert.equal(await lineAt(430), all);
+    assert.equal(await lineAt(360), "Crosswind over your 8 kt.");
+    assert.equal(await lineAt(344), "Crosswind over your 8 kt.");
+
+    await page.setViewportSize(PC.viewport);
+    await ownRunway(page, "from", "400", "Grass", "11");
+    await close(page);
+    for (const width of [344, 360, 375, 390]) {
+      const line = await lineAt(width);
+      assert.equal(line, "EDKB too short. Crosswind >8 kt.");
+    }
+
+    await page.setViewportSize(PC.viewport);
+    await limitTo(page, "12");
+    await ownRunway(page, "to", "300", "Grass", "26");
+    await close(page);
+    assert.match(await lineAt(430), /^EDKB and EDFE too short\. Crosswind >/);
+    for (const width of [344, 360]) {
+      const line = await lineAt(width);
+      assert.equal(line, "Some too short. Crosswind >12 kt.");
+    }
   },
 );
 

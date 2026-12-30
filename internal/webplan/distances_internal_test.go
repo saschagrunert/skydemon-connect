@@ -438,6 +438,13 @@ func TestNoteOfRunways(t *testing.T) {
 		}
 	}
 
+	crossed := func(code string) PlanField {
+		out := field(code, distances.OK, 200)
+		out.OverCross = []*string{new(""), nil}
+
+		return out
+	}
+
 	fine, none := field("EDKB", distances.OK, 200), field("EDFE", distances.None, 0)
 
 	for _, tc := range []struct {
@@ -480,10 +487,21 @@ func TestNoteOfRunways(t *testing.T) {
 			"EDKB is tight.",
 		},
 		{"no code", []PlanField{field("", distances.Tight, 20)}, "The destination is tight."},
+		{"crosswind", []PlanField{fine, crossed("EDFE")}, "Crosswind at EDFE is over your 15 kt."},
+		{
+			"crosswind there and back",
+			[]PlanField{crossed("EDKB"), crossed("EDKB")},
+			"Crosswind at EDKB is over your 15 kt.",
+		},
+		{
+			"all",
+			[]PlanField{field("EDKB", distances.Short, -20), crossed("EDFE"), crossed("")},
+			"EDKB is 20 m too short. Crosswind at EDFE and the destination is over your 15 kt.",
+		},
 	} {
 		var got []Note
 
-		runwayNote(tc.fields, func(code NoteCode, check bool, format string, args ...any) {
+		runwayNote(tc.fields, 15, func(code NoteCode, check bool, format string, args ...any) {
 			got = append(got, Note{Code: code, Text: fmt.Sprintf(format, args...), Check: check})
 		})
 

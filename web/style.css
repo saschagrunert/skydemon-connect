@@ -3777,6 +3777,15 @@ noscript p {
   font-size: var(--t5);
 }
 
+/* As wide as one of the two above it. */
+.crossed .meters {
+  width: calc(50% - 5px);
+}
+
+.crossed + .two {
+  margin-top: 18px;
+}
+
 .panel .chips + .two {
   margin-top: 18px;
 }

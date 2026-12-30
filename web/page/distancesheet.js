@@ -1,6 +1,7 @@
 /**
- * The sheet for the pilot's own distances of an aircraft, as its handbook
- * has them for one weight, which count instead of those known here.
+ * The sheet for the pilot's own figures of an aircraft: its distances, as its
+ * handbook has them for one weight, which count instead of those known here,
+ * and the most crosswind the pilot wants with it.
  */
 
 /** @import { Flight, OwnOf, Plan } from "../planner.d.ts" */
@@ -14,12 +15,15 @@ import {
   form,
   keepOwn,
   keptPart,
+  knotsOf,
   leave,
   lengthField,
   metresOf,
   RANGE,
+  RANGE_KT,
   shownOf,
   submit,
+  textField,
   twoButtons,
 } from "./lengthform.js";
 import { button, nb } from "./parts.js";
@@ -31,6 +35,7 @@ import { weight as weightText } from "./text.js";
  * @typedef {object} DistancesTyped
  * @property {string} takeoff
  * @property {string} landing
+ * @property {string} cross
  * @property {string[]} wrong which of them can't be
  */
 
@@ -42,7 +47,7 @@ const TASKS = /** @type {const} */ ([
 ]);
 
 /**
- * Opens the form for the pilot's own distances of the aircraft flown.
+ * Opens the form for the pilot's own figures of the aircraft flown.
  *
  * @param {App} app
  */
@@ -51,16 +56,18 @@ export function openOwn(app) {
   if (!shown) {
     return;
   }
-  const { own, book } = shown.plan.known;
-  const text = (/** @type {number} */ metres) =>
-    metres > 0 ? String(metres) : "";
+  const { crossLimitKt, known } = shown.plan;
+  const { own, book } = known;
+  const text = (/** @type {number} */ figure) =>
+    figure > 0 ? String(figure) : "";
   typed = {
     takeoff: text(own.takeoffM || book.takeoffM),
     landing: text(own.landingM || book.landingM),
+    cross: text(crossLimitKt),
     wrong: [],
   };
   app.sheet(
-    "Your own distances",
+    "Your own figures",
     () => {
       const now = shownOf(app);
       return now && typed && ownPanel(app, now, typed);
@@ -70,18 +77,18 @@ export function openOwn(app) {
 }
 
 /**
- * Keeps the pilot's own distances of an aircraft, 0 for one there is none
+ * Keeps the pilot's own figures of an aircraft, 0 for one there is none
  * of, and goes back to the page.
  *
  * @param {App} app
  * @param {Pick<OwnOf, "name" | "registration">} craft
- * @param {Pick<OwnOf, "takeoffM" | "landingM">} next
+ * @param {Omit<OwnOf, "name" | "registration">} next
  */
 function change(app, { name, registration }, next) {
   const isDone = keepOwn(app, ({ distances, ...others }) => ({
     distances: [
       ...distances.filter((one) => !isSameCraft(one, { name, registration })),
-      ...(next.takeoffM > 0 || next.landingM > 0
+      ...(next.takeoffM > 0 || next.landingM > 0 || next.crossLimitKt > 0
         ? [{ name, registration, ...next }]
         : []),
     ],
@@ -102,7 +109,8 @@ function change(app, { name, registration }, next) {
  * @param {DistancesTyped} typed
  */
 function ownPanel(app, { flight, plan }, typed) {
-  const { by, maxKg, book, own } = plan.known;
+  const { crossLimitKt, known } = plan;
+  const { by, maxKg, book, own } = known;
   // It may have none at the maximum weight, but for less.
   const hasBook = by !== "";
   const hasFigure = book.takeoffM > 0 || book.landingM > 0;
@@ -115,20 +123,21 @@ function ownPanel(app, { flight, plan }, typed) {
       // One left as it was stays the handbook's, with all its table has.
       return metres === book[key] ? 0 : metres;
     });
-    typed.wrong = TASKS.map(([task]) => task).filter(
-      (_, i) => [takeoffM, landingM][i] === null,
+    const cross = typed.cross.trim() === "" ? 0 : knotsOf(typed.cross);
+    typed.wrong = ["takeoff", "landing", "cross"].filter(
+      (_, i) => [takeoffM, landingM, cross][i] === null,
     );
-    if (takeoffM === null || landingM === null) {
+    if (takeoffM === null || landingM === null || cross === null) {
       app.draw();
       focusField("own-" + typed.wrong[0]);
       return;
     }
-    change(app, craft, { takeoffM, landingM });
+    change(app, craft, { takeoffM, landingM, crossLimitKt: cross });
   };
   return form(
     "own",
     keep,
-    h("h2", null, "Distances of ", nb(craftName(app, flight, plan))),
+    h("h2", null, "Your figures for ", nb(craftName(app, flight, plan))),
     h(
       "p",
       { class: "lead" },
@@ -164,13 +173,38 @@ function ownPanel(app, { flight, plan }, typed) {
       h("b", null, maxKg > 0 ? weightText(maxKg) : "the maximum weight"),
       ", sea level, 15\u00a0°C, no wind, paved, dry and level.",
     ),
+    crossField(typed),
     twoButtons(
       submit("keep-own", "Keep"),
-      hasOwn &&
+      (hasOwn || (!hasBook && crossLimitKt > 0)) &&
+        // The handbook's distances: the limit isn't one of them.
         button("drop-own", hasBook ? "Use the handbook" : "Remove them", () =>
-          change(app, craft, { takeoffM: 0, landingM: 0 }),
+          change(app, craft, {
+            takeoffM: 0,
+            landingM: 0,
+            crossLimitKt: hasBook ? crossLimitKt : 0,
+          }),
         ),
     ),
     keptPart(app),
   );
 }
+
+/** @param {DistancesTyped} typed */
+const crossField = (typed) =>
+  h(
+    "div",
+    { class: "crossed" },
+    textField({
+      id: "own-cross",
+      label: "Most crosswind",
+      value: typed.cross,
+      hear: (text) => {
+        typed.cross = text;
+      },
+      wrong: typed.wrong.includes("cross") ? RANGE_KT : "",
+      note: "Marks a runway with more. Your own limit, or the handbook's demonstrated one.",
+      unit: "kt",
+      more: { inputmode: "numeric" },
+    }),
+  );

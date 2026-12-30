@@ -9,6 +9,7 @@
  *   EndSums,
  *   FieldPick,
  *   FieldWind,
+ *   Plan,
  *   PlanField,
  * } from "../planner.d.ts"
  */
@@ -113,24 +114,33 @@ export function aboutWords({ about, own }, state) {
 /**
  * The wind along a runway and across it, null for not known, e.g. "10 kt
  * headwind, 6 from the right, 10 in gusts": the gusts where they are told,
- * and blow more across it.
+ * and blow more across it. What is from the side has a dot where it is over
+ * the pilot's limit, and says so.
  *
- * @param {Pick<PlanField, "air" | "counted" | "sums" | "crossGustKt">} field
+ * @param {Pick<PlanField, "air" | "counted" | "sums" | "crossGustKt" | "overCross">} field
  * @param {EndSums} end one of its runways
+ * @param {Child} over what is said then, see overWords
  * @returns {Child}
  */
-export function windWords(field, end) {
+export function windWords(field, end, over) {
   const { headKt, crossKt } = end;
   const wind = windAt(field, end);
+  const isOver = field.overCross[field.sums.ends.indexOf(end)] === "";
   if (wind?.from === null) {
-    return anySide(wind);
+    const isGust = isOver && (wind.gustKt ?? 0) > wind.kt;
+    return [
+      isOver && dot("amber"),
+      anySide(wind),
+      isGust && [", ", nb(`${number(wind.gustKt ?? 0)} in gusts`)],
+      isOver && over,
+    ];
   }
   if (headKt === null || crossKt === null) {
     return null;
   }
   const gustKt = field.crossGustKt[field.sums.ends.indexOf(end)] ?? 0;
   const [across, most] = [crossKt, gustKt].map(Math.abs);
-  const isMore = wind !== null && isGusty(wind) && most > across;
+  const isMore = wind !== null && (isGusty(wind) || isOver) && most > across;
   const from = `from the ${(crossKt || gustKt) > 0 ? "right" : "left"}`;
   const unit = headKt === 0 ? "\u00a0kt" : "";
   const along = headKt > 0 ? "headwind" : "tailwind";
@@ -145,13 +155,48 @@ export function windWords(field, end) {
       h(
         "span",
         { class: "beside" },
+        isOver && dot("amber"),
         beside.map((part, i) => [i > 0 && ", ", nb(part || "")]),
+        isOver && over,
       ),
   ].filter(Boolean);
   return parts.length === 0
     ? "no wind"
     : parts.map((part, i) => [i > 0 && ", ", part]);
 }
+
+/**
+ * The crosswind on a runway over the pilot's limit by another wind than that of
+ * windWords, null for none.
+ *
+ * @param {Pick<PlanField, "sums" | "overCross">} field
+ * @param {EndSums | undefined} end
+ * @param {Child} over see windWords
+ * @returns {Child}
+ */
+export function otherCross({ sums, overCross }, end, over) {
+  const words = end && overCross[sums.ends.indexOf(end)];
+  return words ? [dot("amber"), words, over] : null;
+}
+
+/**
+ * Whether there is more crosswind on a runway than the pilot wants.
+ *
+ * @param {Pick<PlanField, "sums" | "overCross">} field
+ * @param {EndSums} [end] the one taken without
+ */
+export const isOverCross = ({ sums, overCross }, end = sums.ends[0]) =>
+  typeof overCross[sums.ends.indexOf(end)] === "string";
+
+/**
+ * What stands behind such a crosswind.
+ *
+ * @param {Pick<Plan, "crossLimitKt">} plan
+ */
+export const overWords = ({ crossLimitKt }) => [
+  ", ",
+  nb(`over your ${crossLimitKt}\u00a0kt`),
+];
 
 /**
  * A wind without a direction of its own.

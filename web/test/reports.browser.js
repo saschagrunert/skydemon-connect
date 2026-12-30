@@ -243,6 +243,63 @@ windTest(
 );
 
 windTest(
+  "a crosswind over the pilot's limit is told of each report, also for a time",
+  PC,
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(270, 10));
+    // At EDKB the METAR has more from ahead, so that it doesn't count for the
+    // length, and at EDFE the TAF has its storm only at times.
+    const texts = {
+      ...STORM,
+      "metar EDDK": "EDDK 201320Z 34018G28KT 9999 FEW042 15/08 Q1018",
+      "taf EDDF":
+        "TAF EDDF 201100Z 2012/2118 27010KT CAVOK TEMPO 2013/2018 01025G40KT",
+    };
+    await addAll(page, texts, sky);
+    assert.doesNotMatch(await textOf(page.locator(".plan")), /over your/);
+    await tap(page, "own");
+    await page.locator("#own-cross").fill("12");
+    await tap(page, "keep-own");
+
+    // Behind what the wind that counts is worse than.
+    const over = lane(page, 0).locator(".says", { hasText: "over your" });
+    assert.match(
+      await says(page, 0),
+      /7 kt headwind, 1 from the left Worse than ICON-D2's 270° 10 kt METAR EDDK: 14 kt from the right, 21 in gusts, over your 12 kt/,
+    );
+    assert.equal(await over.locator(".dot.amber").count(), 1);
+    assert.match(
+      await says(page, 1),
+      / For a time crosswind may be over your 12 kt, by the TAF /,
+    );
+    assert.doesNotMatch(await says(page, 1), /, over your/);
+    assert.match(
+      await textOf(page.locator(".strip-line")),
+      /^Crosswind at EDKB is over your 12 kt\./,
+    );
+
+    await tap(page, "runway-from");
+    const rows = sheet(page).locator(".strip-of");
+    assert.match(
+      await textOf(rows.filter({ hasText: "29" })),
+      /1 from the left METAR EDDK: 14 kt from the right, 21 in gusts ?, over your limit for crosswind/,
+    );
+    assert.equal(await rows.locator(".made .dot.amber").count(), 3);
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      assert.deepEqual(await faults(page), [], `the sheet, ${width} px`);
+    }
+    await close(page);
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      assert.deepEqual(await faults(page), [], `${width} px`);
+    }
+  },
+);
+
+windTest(
   "a wind from any side is no headwind, and has no arrow",
   PC,
   async ({ page, sky }) => {
@@ -260,6 +317,29 @@ windTest(
       / N 3 kt from any side METAR EDDK Worse than ICON-D2's 290° 10 kt asphalt.* METAR 13:20Z: wind as above, CAVOK/,
     );
     assert.equal(await lane(page, 0).locator(".compass .gust").count(), 0);
+  },
+);
+
+windTest(
+  "gusts from any side over the pilot's limit are told beside its dot",
+  PC,
+  async ({ page, sky }) => {
+    sky.answer = windOf(always(290, 8));
+    const metar = "EDDK 201320Z VRB03G16KT 9999 FEW042 15/08 Q1018";
+    await addAll(page, { "metar EDDK": metar }, sky);
+    const row = sheet(page).locator(".strip-of").filter({ hasText: "29" });
+    await tap(page, "runway-from");
+    assert.match(await textOf(row), / 3 kt from any side [\d,]+ m left/);
+    await close(page);
+    await tap(page, "own");
+    await page.locator("#own-cross").fill("12");
+    await tap(page, "keep-own");
+    await tap(page, "runway-from");
+    assert.match(
+      await textOf(row),
+      / 3 kt from any side, 16 in gusts ?, over your limit for crosswind/,
+    );
+    assert.equal(await row.locator(".dot.amber").count(), 1);
   },
 );
 

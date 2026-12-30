@@ -107,13 +107,15 @@ const whereLine = ({ station, name, nm, counts }) =>
 
 /**
  * What a report's wind changes: that it counts, being worse than the model's,
- * and that another one may need more for a time.
+ * that another one has too much crosswind, and that one may need more for a
+ * time, or have that.
  *
  * @param {PlanField} field
+ * @param {Child} other see otherCross
  * @returns {Child}
  */
-export const worseWords = ({ worse, forATime }) =>
-  [worse, forATime].map(
+export function worseWords({ worse, forATime, crossForATime }, other) {
+  const [first, ...later] = [worse, forATime, crossForATime].map(
     (one) =>
       one &&
       h(
@@ -123,6 +125,8 @@ export const worseWords = ({ worse, forATime }) =>
         one.words,
       ),
   );
+  return [first, other && h("span", { class: "says" }, other), later];
+}
 
 /** What the bar beside a part of a TAF is, only seen while one is open. */
 export const barKey = (/** @type {PlanField[]} */ fields) =>

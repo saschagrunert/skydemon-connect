@@ -1182,6 +1182,7 @@ test("the pilot's own distances and runways", () => {
   const own = { name: craft.name, registration: craft.registration };
   const mine = {
     distances: [
+      // As a page without a limit for the crosswind has kept it.
       { ...own, takeoffM: 700, landingM: 0 },
       { ...own, name: "Another", takeoffM: 10, landingM: 0 },
     ],
@@ -1196,6 +1197,7 @@ test("the pilot's own distances and runways", () => {
   desk.ask("mine", mine);
   const plan = planOf(desk, flight, {});
   assert.deepEqual(plan.known.own, { takeoffM: 700, landingM: 0 });
+  assert.equal(plan.crossLimitKt, 0);
   const [{ sums: at }] = plan.fields;
   assert.deepEqual(
     [at.why, at.ends[0].own, at.ends[0].lengthM, at.ends[0].verdict],

@@ -23,8 +23,9 @@ func notesOf(s *sums, now time.Time) []Note {
 		out = append(out, Note{Code: code, Text: fmt.Sprintf(format, args...), Check: check})
 	}
 
-	runwayNote(s.Fields, add)
+	runwayNote(s.Fields, s.CrossLimitKt, add)
 	ageNote(picked.Route.File.SimBrief, now, add)
+	daylightNote(s, add)
 
 	if s.Flown != nil {
 		powerNote(picked, add)
@@ -90,8 +91,9 @@ type adder func(code NoteCode, check bool, format string, args ...any)
 
 // runwayNote tells which runways are too short, and which are long enough but
 // not for what is advised, each airfield once: one that a flight starts and
-// ends at by what it lacks most.
-func runwayNote(fields []PlanField, add adder) {
+// ends at by what it lacks most. Then it tells where the crosswind is over the
+// pilot's own limit, limitKt.
+func runwayNote(fields []PlanField, limitKt int, add adder) {
 	short, lacks := fieldsWith(fields, distances.Short)
 	tight, _ := fieldsWith(fields, distances.Tight)
 	tight = slices.DeleteFunc(tight, func(name string) bool { return slices.Contains(short, name) })
@@ -108,6 +110,11 @@ func runwayNote(fields []PlanField, add adder) {
 		sentences = append(sentences, tight[0]+" is tight.")
 	default:
 		sentences = append(sentences, prose.Listed(tight)+" are tight.")
+	}
+
+	if over := crossed(fields); len(over) > 0 {
+		sentences = append(sentences,
+			fmt.Sprintf("Crosswind at %s is over your %d kt.", prose.Listed(over), limitKt))
 	}
 
 	if len(sentences) > 0 {
@@ -139,20 +146,50 @@ func fieldsWith(fields []PlanField, verdict distances.Verdict) ([]string, map[st
 	return names, lacks
 }
 
-// called is what a sentence calls f: a position is none to read.
-func (f *PlanField) called() string {
-	switch {
-	case f.Airfield.Coded:
-		return f.Airfield.ID
-	case f.Airfield.Name != "":
-		return f.Airfield.Name
-	case f.Role == RoleFrom:
-		return "The departure"
-	case f.Role == RoleTo:
-		return "The destination"
+// crossed are the fields whose runway taken has more crosswind than the pilot
+// wants, as within a sentence, each once.
+func crossed(fields []PlanField) []string {
+	var names []string
+
+	for i := range fields {
+		f := &fields[i]
+		if len(f.OverCross) == 0 || f.OverCross[0] == nil {
+			continue
+		}
+
+		if name := called(f.Role, &f.Airfield); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 
-	return "The alternate"
+	return names
+}
+
+// called is what a sentence calls f as it begins.
+func (f *PlanField) called() string {
+	name := called(f.Role, &f.Airfield)
+	if f.Airfield.Coded || f.Airfield.Name != "" {
+		return name
+	}
+
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// called is what a sentence calls an airfield of a flight: a position is none
+// to read.
+func called(role FieldRole, field *Airfield) string {
+	switch {
+	case field.Coded:
+		return field.ID
+	case field.Name != "":
+		return field.Name
+	case role == RoleFrom:
+		return "the departure"
+	case role == RoleTo:
+		return "the destination"
+	}
+
+	return "the alternate"
 }
 
 // ageNote tells of a SimBrief plan, nil for none, that is likely another

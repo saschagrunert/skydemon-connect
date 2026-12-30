@@ -64,8 +64,10 @@ type sums struct {
 	Onward *onward
 	Needed *Needed
 	// Fields are the takeoff and the landings, which only plan fills in: they
-	// are the same for all altitudes compared.
-	Fields []PlanField
+	// are the same for all altitudes compared. CrossLimitKt is the pilot's own
+	// limit for their crosswind, 0 for none.
+	Fields       []PlanField
+	CrossLimitKt int
 }
 
 // sumsOf works out the flight picked.

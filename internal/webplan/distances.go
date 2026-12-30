@@ -24,6 +24,8 @@ const (
 	// The least and the most length of an own runway, in metres.
 	myMinM = 50
 	myMaxM = 5000
+	// The most of an own limit for the crosswind, in kt.
+	mostLimitKt = 99
 	// heavierText is said of a weight without refuelling, as the flight's own
 	// file has less fuel.
 	heavierText = "heavier without refuelling, %s kg at takeoff counted"
@@ -32,10 +34,7 @@ const (
 // takeMine answers mine: what isn't valid is left out, as one kept by another
 // version of the page mustn't stop it.
 func (p *Planner) takeMine(mine Mine) (None, error) {
-	mine.Distances = slices.DeleteFunc(mine.Distances, func(o distances.OwnOf) bool {
-		return o.Name+o.Registration == "" ||
-			!(distances.Own{TakeoffM: o.TakeoffM, LandingM: o.LandingM}).Valid()
-	})
+	mine.Distances = slices.DeleteFunc(mine.Distances, func(o OwnOf) bool { return !o.valid() })
 
 	valid := make([]MyRunway, 0, len(mine.Runways))
 
@@ -83,7 +82,7 @@ func (m *Mine) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("mine: %w", err)
 	}
 
-	m.Distances = readable[distances.OwnOf](all.Distances)
+	m.Distances = readable[OwnOf](all.Distances)
 	m.Runways = readable[MyRunway](all.Runways)
 	m.Rates = readable[MyRate](all.Rates)
 	m.Prices = readable[FuelPrice](all.Prices)
@@ -106,31 +105,57 @@ func readable[T any](all []jsontext.Value) []T {
 	return out
 }
 
-// figuresOf are the figures of the aircraft picked, also of one that isn't
-// here but that the route names, as the pilot may have typed in some.
-func (p *Planner) figuresOf(picked *pick) *distances.Figures {
-	craft, own := distances.Aircraft{}, distances.Own{}
-	head := picked.Route.Head.Aircraft
-	name, registration := head.Name, head.Registration
-	craft.Name = name
+// valid reports whether o are figures of an aircraft that the page takes.
+func (o *OwnOf) valid() bool {
+	return o.Name+o.Registration != "" && o.distances().Valid() &&
+		o.CrossLimitKt >= 0 && o.CrossLimitKt <= mostLimitKt
+}
 
+// distances are those of o.
+func (o *OwnOf) distances() distances.Own {
+	return distances.Own{TakeoffM: o.TakeoffM, LandingM: o.LandingM}
+}
+
+// ownOf are the pilot's own figures of the aircraft picked, also of one that
+// isn't here but that the route names.
+func (p *Planner) ownOf(picked *pick) OwnOf {
+	name, registration := picked.Route.Head.Aircraft.Name, picked.Route.Head.Aircraft.Registration
 	if c := picked.Craft; c != nil {
 		name, registration = c.Head.Name, c.Head.Registration
+	}
+
+	for _, one := range p.mine.Distances {
+		if (distances.OwnOf{Name: one.Name, Registration: one.Registration}).
+			Is(name, registration) {
+			return one
+		}
+	}
+
+	return OwnOf{}
+}
+
+// craftFigures are the figures of an aircraft, with the pilot's own: its
+// distances, and OwnOf.CrossLimitKt.
+type craftFigures struct {
+	*distances.Figures
+
+	CrossLimitKt int
+}
+
+// figuresOf are the figures of the aircraft picked.
+func (p *Planner) figuresOf(picked *pick) *craftFigures {
+	craft, own := distances.Aircraft{Name: picked.Route.Head.Aircraft.Name}, p.ownOf(picked)
+
+	if c := picked.Craft; c != nil {
 		craft = distances.Aircraft{
-			Type: simbrief.TypeOf(c.Plane), Name: name,
+			Type: simbrief.TypeOf(c.Plane), Name: c.Head.Name,
 			MaxKg: c.Plane.MaxKg, FuelKgPerL: c.Plane.FuelKgPerL,
 		}
 	}
 
-	for _, one := range p.mine.Distances {
-		if one.Is(name, registration) {
-			own = distances.Own{TakeoffM: one.TakeoffM, LandingM: one.LandingM}
-
-			break
-		}
+	return &craftFigures{
+		Figures: distances.For(craft, own.distances()), CrossLimitKt: own.CrossLimitKt,
 	}
-
-	return distances.For(craft, own)
 }
 
 // fieldsOf are the takeoff of s and its landings, at the destination and at
@@ -139,7 +164,7 @@ func (p *Planner) figuresOf(picked *pick) *distances.Figures {
 // counts where it is more, as nobody knows here whether the pilot refuels.
 // METARs and TAFs are those of now, with which of them to ask for.
 func (p *Planner) fieldsOf(
-	s *sums, want *FieldPicks, goingOnKg *int, figures *distances.Figures, now time.Time,
+	s *sums, want *FieldPicks, goingOnKg *int, figures *craftFigures, now time.Time,
 ) ([]PlanField, []ReportAsk) {
 	if want == nil {
 		want = &FieldPicks{}
@@ -210,7 +235,7 @@ func sayHeavier(fields []PlanField, takeoffKg int) {
 // runway, "" for none, weight 0 one that isn't known, and air nil for none.
 func (p *Planner) fieldOf(
 	role FieldRole, field *Airfield, want *FieldPick, planned string, weight int,
-	figures *distances.Figures, air *airfieldAir, reports *fieldReports,
+	figures *craftFigures, air *airfieldAir, reports *fieldReports,
 ) PlanField {
 	if want == nil {
 		want = &FieldPick{}
@@ -222,8 +247,9 @@ func (p *Planner) fieldOf(
 
 	out := PlanField{
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
-		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil,
-		At: nil, METAR: nil, TAF: nil, Counted: nil, Worse: nil, ForATime: nil, TempBy: "",
+		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil, OverCross: nil,
+		At: nil, METAR: nil, TAF: nil, Counted: nil, Worse: nil, ForATime: nil,
+		CrossForATime: nil, TempBy: "",
 	}
 	if field.Coded {
 		out.Code = field.ID

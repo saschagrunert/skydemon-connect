@@ -168,11 +168,22 @@ type NamedPoint struct {
 
 // Mine is what the browser keeps of the pilot's own: mine's argument.
 type Mine struct {
-	Distances []distances.OwnOf `json:"distances"`
-	Runways   []MyRunway        `json:"runways"`
-	Rates     []MyRate          `json:"rates"`
-	Prices    []FuelPrice       `json:"prices"`
-	Powers    []MyPower         `json:"powers"`
+	Distances []OwnOf     `json:"distances"`
+	Runways   []MyRunway  `json:"runways"`
+	Rates     []MyRate    `json:"rates"`
+	Prices    []FuelPrice `json:"prices"`
+	Powers    []MyPower   `json:"powers"`
+}
+
+// OwnOf are the pilot's own figures of an aircraft, 0 for none: its distances,
+// as distances.OwnOf has them, and the most crosswind the pilot wants with it,
+// which is the page's alone.
+type OwnOf struct {
+	Name         string `json:"name"`
+	Registration string `json:"registration"`
+	TakeoffM     int    `json:"takeoffM"`
+	LandingM     int    `json:"landingM"`
+	CrossLimitKt int    `json:"crossLimitKt"`
 }
 
 // MyPower is the cruise profile the pilot picked last for an aircraft.
@@ -713,8 +724,10 @@ type Plan struct {
 	Fields     []PlanField     `json:"fields"`
 	Asks       []ReportAsk     `json:"asks"`
 	Known      distances.Known `json:"known"`
-	Rate       *Rate           `json:"rate"`
-	Notes      []Note          `json:"notes"`
+	// CrossLimitKt is OwnOf.CrossLimitKt of the aircraft.
+	CrossLimitKt int    `json:"crossLimitKt"`
+	Rate         *Rate  `json:"rate"`
+	Notes        []Note `json:"notes"`
 }
 
 // FieldRole is what an airfield is to a flight.
@@ -742,6 +755,10 @@ type PlanField struct {
 	Best     string         `json:"best"`
 	// CrossGustKt is one for each of Sums.Ends.
 	CrossGustKt []*int `json:"crossGustKt"`
+	// OverCross is one for each of Sums.Ends, too: nil for a crosswind within
+	// Plan.CrossLimitKt, "" for more of the wind in Counted, and what to say of
+	// another one that has more.
+	OverCross []*string `json:"overCross"`
 	// At is when the flight is there, in ms.
 	At    *int64       `json:"at"`
 	METAR *FieldReport `json:"metar"`
@@ -750,7 +767,9 @@ type PlanField struct {
 	Counted  []CountedWind `json:"counted"`
 	Worse    *WorseWind    `json:"worse"`
 	ForATime *WorseWind    `json:"forATime"`
-	TempBy   string        `json:"tempBy"`
+	// CrossForATime is that for the crosswind.
+	CrossForATime *WorseWind `json:"crossForATime"`
+	TempBy        string     `json:"tempBy"`
 }
 
 // ReportKind is a METAR or a TAF.
@@ -987,6 +1006,7 @@ const (
 	NoteRoutes     NoteCode = "routes"
 	NoteRunway     NoteCode = "runway"
 	NoteWayBack    NoteCode = "way-back"
+	NoteDaylight   NoteCode = "daylight"
 )
 
 // Note is something to tell, in the app's words.

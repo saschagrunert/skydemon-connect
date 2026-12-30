@@ -618,7 +618,8 @@ function withPlan(list) {
 /**
  * What the note of the runways says in the one line of a phone: "EDKB 90 m
  * too short. EDFE tight.", and of several only which: "EDKB and EDEL too
- * short." The section below has by how much.
+ * short." The section below has by how much. What it says of the crosswind
+ * stays, see runwaysLine.
  *
  * @param {string} text
  */
@@ -630,7 +631,7 @@ function brief(text) {
     parts.length > 1
       ? `${listed(parts)} too short. `
       : text.slice(0, text.length - rest.length).replace(" is ", " ");
-  return short + rest.replace(/ (?:is|are) (?=tight\.$)/, " ");
+  return short + rest.replace(/ (?:is|are) (?=(?:tight|too short)\.)/, " ");
 }
 
 /** How many notes are shown of many. */

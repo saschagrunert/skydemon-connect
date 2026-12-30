@@ -29,8 +29,11 @@ import {
   aboutWords,
   briefHint,
   leftWords,
+  isOverCross,
   m,
   needed,
+  otherCross,
+  overWords,
   runwayName,
   sentence,
   tailDot,
@@ -67,9 +70,7 @@ export function runwaysPart(app, flight, plan) {
       { class: "over" },
       // A way to it from a note, see toRunways of plan.js.
       h("h2", { tabindex: -1 }, "Takeoff and landing"),
-      canKeep &&
-        !reason &&
-        link("own", "Your own distances", () => openOwn(app)),
+      canKeep && !reason && link("own", "Your own figures", () => openOwn(app)),
     ),
     reason && lacksPart(app, reason, canKeep),
     assumed.length > 0 && assumedPart(app, flight, assumed),
@@ -78,7 +79,12 @@ export function runwaysPart(app, flight, plan) {
       "ul",
       { class: "lanes" },
       fields.map((field) =>
-        lanePart(app, field, whole, { reason, assumed, canKeep }),
+        lanePart(app, field, whole, {
+          reason,
+          assumed,
+          canKeep,
+          over: overWords(plan),
+        }),
       ),
     ),
     keysPart(fields),
@@ -109,7 +115,7 @@ export function runwaysLine({ notes, fields }, isDry) {
   const note = notes.find(({ code }) => code === "runway");
   if (note) {
     const { text } = note;
-    return { text, less: text, least: text, mark: "amber" };
+    return { text, ...inShort(text), mark: "amber" };
   }
   /** What is left at each, once where a flight starts and ends at one. */
   const left = /** @type {Map<string, number>} */ (new Map());
@@ -158,6 +164,38 @@ export function runwaysLine({ notes, fields }, isDry) {
       ...open.map((name) => `${name} ?`),
     ].join(", "),
     mark: isKnown && unknown.length + dry.length === 0 ? null : "open",
+  };
+}
+
+/**
+ * What the note of the runways says in fewer words where it tells of the
+ * crosswind, for runwaysLine: beside too short a runway without the limit, and
+ * beside several without where. At last there is room for it on any phone:
+ * without where, and of several runways only that some are too short.
+ *
+ * @param {string} text
+ */
+function inShort(text) {
+  const over = /Crosswind at (.+) is over your (.+)\.$/;
+  const at = text.search(over);
+  if (at <= 0) {
+    return {
+      less: text.replace(over, "Crosswind $1 over $2."),
+      least: text.replace(over, "Crosswind over your $2."),
+    };
+  }
+  const others = text.slice(0, at);
+  if (/ are | is .* is /.test(others)) {
+    const some = others.includes("too short") ? "too short" : "tight";
+    return {
+      less: text.replace(over, "Crosswind >$2."),
+      least: text.slice(at).replace(over, `Some ${some}. Crosswind >$2.`),
+    };
+  }
+  const one = text.replace(/ is [\d,]+ m too short/, " is too short");
+  return {
+    less: one.replace(over, "Crosswind $1."),
+    least: one.replace(over, "Crosswind >$2."),
   };
 }
 
@@ -311,10 +349,11 @@ const VERDICTS = {
  * @param {App} app
  * @param {PlanField} field
  * @param {number} whole see wholeOf
- * @param {{ reason: string, assumed: string[], canKeep: boolean }} said what
- *   is said for all of them, and whether the aircraft can have own distances
+ * @param {{ reason: string, assumed: string[], canKeep: boolean, over: Child }} said
+ *   what is said for all of them, whether the aircraft can have own distances,
+ *   and what is said of too much crosswind
  */
-function lanePart(app, field, whole, { reason, assumed, canKeep }) {
+function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
   const { role, airfield, sums } = field;
   /** @type {EndSums | undefined} */
   const end = sums.ends[0];
@@ -333,7 +372,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
     ),
     end && end.needM > 0 && sparePart(end),
     end ? picture(role, end, whole) : lacksRunway(field),
-    toldPart(app, field, { own, others, canKeep }),
+    toldPart(app, field, { own, others, canKeep, over }),
     reportsPart(field),
   );
 }
@@ -348,6 +387,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep }) {
  * @param {string[]} said.own why there is no figure
  * @param {string[]} said.others what is assumed here alone
  * @param {boolean} said.canKeep see lanePart
+ * @param {Child} said.over
  */
 function toldPart(app, field, said) {
   /** @type {EndSums | undefined} */
@@ -360,6 +400,7 @@ function toldPart(app, field, said) {
   }
   const isBlown =
     end && end.headKt !== null && wind.kt > 0 && wind.from !== null;
+  const other = otherCross(field, end, said.over);
   return h(
     "div",
     { class: "breeze aired" },
@@ -368,7 +409,18 @@ function toldPart(app, field, said) {
       "div",
       null,
       galePart(wind),
-      isBlown && h("p", { class: "gale" }, tailDot(end), windWords(field, end)),
+      isBlown &&
+        h(
+          "p",
+          { class: "gale" },
+          tailDot(end),
+          windWords(field, end, said.over),
+        ),
+      // The wind from any side stands above, and all of it may be across.
+      wind.from === null &&
+        !other &&
+        isOverCross(field) &&
+        h("p", { class: "gale" }, dot("amber"), "maybe across", said.over),
       end && aboutPart(app, field, end, said),
     ),
   );
@@ -378,14 +430,14 @@ function toldPart(app, field, said) {
  * @param {App} app
  * @param {PlanField} field
  * @param {EndSums} end
- * @param {{ own: string[], others: string[], canKeep: boolean }} said see
- *   toldPart
+ * @param {{ own: string[], others: string[], canKeep: boolean, over: Child }} said
+ *   see toldPart
  */
-const aboutPart = (app, field, end, { own, others, canKeep }) =>
+const aboutPart = (app, field, end, { own, others, canKeep, over }) =>
   h(
     "p",
     { class: "tells" },
-    worseWords(field),
+    worseWords(field, otherCross(field, end, over)),
     end.reason &&
       h("span", { class: "says" }, dot(), h("b", null, unbroken(end.reason))),
     own.map((one) =>
