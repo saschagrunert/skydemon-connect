@@ -1010,10 +1010,22 @@ main {
   min-height: 52px;
 }
 
+/* A button as the ways in are, below them: for a pilot without a file at
+   hand it is the only one. */
 .try {
-  display: flex;
-  justify-content: center;
-  margin: 8px auto 0;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 8px;
+}
+
+/* What it waits for stands in its first line alone. */
+.try.waits small {
+  display: none;
+}
+
+/* The two sentences below, each with its links, belong together. */
+.about + .about {
+  margin-top: -12px;
 }
 
 .fine-print {
@@ -4608,7 +4620,8 @@ noscript p {
     display: none;
   }
 
-  .do .btn {
+  .do .btn,
+  .try {
     min-height: 56px;
   }
 

@@ -437,9 +437,10 @@ jobs:
 
   # The planner's web page, built as pages.yml publishes it, with the
   # newest airports and towns, and tried in the Chromium and the WebKit of
-  # Playwright's image: its policy, its files and its scripts, which no Go
-  # test sees. When changes says an input of it changed, also should
-  # changes fail, and on main, so weekly too, as the airports' and the
+  # Playwright's image, and a little in its Firefox: its policy, its files
+  # and its scripts, which no Go test sees. When changes says an input of
+  # it changed, also should changes fail, and on main, so weekly too, as the
+  # airports' and the
   # towns' lists change without us, but for a push whose files passed as a
   # pull request's just before. It uploads no coverage, as
   # codecov.yml waits for three. Not for a release, which has no page.
@@ -470,11 +471,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # -j builds the page's files, and gets the image, at once.
-      - run: make -j test-web
+      # -j builds the page's files, and gets the image, at once. Chromium
+      # counts the lines of the page's scripts it runs, for web-coverage.
+      - run: make -j test-web WEB_COVERAGE=1
         env:
           CONTAINER_RUNTIME: docker
           WEB_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-coverage-${{ matrix.part }}
+          path: build/web-coverage/*.json
+          if-no-files-found: error
+          retention-days: 1
 
   # The one check to require for the page's tests, always there but for a
   # release: it fails unless each part passed, or all were skipped as no
@@ -500,6 +508,30 @@ jobs:
           fi
           echo "::error::the tests of the planner's page didn't pass, or didn't run"
           exit 1
+
+  # How much of the page's scripts its tests ran in Chromium, all parts
+  # together, as a table on the run's page and as lcov: for a look, not a
+  # check, and not for Codecov, as codecov.yml waits for three uploads and
+  # the page's tests don't run with every push.
+  web-coverage:
+    needs: web-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: web-coverage-*
+          path: build/web-coverage
+          merge-multiple: true
+      - run: node web/test/coverage.js build/web-coverage build/web-lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-lcov
+          path: build/web-lcov.info
+          retention-days: 7
 
   # The Makefile's Windows-host path (.exe tools, the zipped golangci-lint,
   # Windows' own tar), in Git Bash as a contributor on Windows would run

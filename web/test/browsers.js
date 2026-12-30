@@ -2,20 +2,23 @@
  * What the tests of the page in a browser share, each a *.browser.js here:
  * make test-web runs them in Playwright's image, on build/web as make web
  * built it, in Chromium and in WebKit, which is the nearest to Safari on
- * an iPhone or iPad there is outside one.
+ * an iPhone or iPad there is outside one, and a few of them in Firefox.
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { env } from "node:process";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { count, keep } from "./coverage.js";
 import { TODAY, dateFrom } from "./date.js";
 import { answered } from "./pilot.js";
 import { serve } from "./serve.js";
 import { asksForReport } from "./weather.js";
 
 // Of tools/js, by NODE_PATH, which import doesn't look at.
-const { chromium, webkit } = createRequire(import.meta.url)("playwright");
+const { chromium, webkit, firefox } = createRequire(import.meta.url)(
+  "playwright",
+);
 
 export const DIR = fileURLToPath(new URL("../../build/web", import.meta.url));
 
@@ -60,7 +63,78 @@ after(async () => {
     await (await browser).close();
   }
   (await served)?.stop();
+  await keep();
 });
+
+/**
+ * Whether the lines the page's scripts run are counted, see coverage.js:
+ * only Chromium does that, and only of a page that may run scripts.
+ */
+const counts = (type, settings) =>
+  Boolean(env.WEB_COVERAGE) &&
+  type === chromium &&
+  settings.javaScriptEnabled !== false;
+
+/** How long a page has to follow what a test did to it, ms. */
+const FOLLOWS = 500;
+
+/**
+ * Done once a page has followed what a test did to it: a pick is drawn at
+ * once, but the rest of the page only once that is painted, see
+ * App.drawSoon, and of the browsers only Chromium answers a click that late.
+ * The page's own timer of that frame is older than this one. Not for
+ * longer than FOLLOWS, as a page may be gone by now, or its time stand
+ * still.
+ */
+async function followed(page) {
+  let timer;
+  await Promise.race([
+    page
+      .evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => setTimeout(() => setTimeout(done))),
+          ),
+      )
+      .catch(() => {}),
+    new Promise((done) => {
+      timer = setTimeout(done, FOLLOWS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+/** What a test does to a page by an element of it, or by its keys. */
+const ACTS = ["click", "dblclick", "tap", "press", "check", "dispatchEvent"];
+
+/**
+ * Has each of them wait until the page has followed.
+ *
+ * @param {object} doer a Locator's prototype, or a page's keyboard
+ * @param {(doer: object) => import("playwright").Page} pageOf
+ */
+function waitAfter(doer, pageOf) {
+  for (const name of ACTS.filter((one) => typeof doer[one] === "function")) {
+    const act = doer[name];
+    doer[name] = async function (...given) {
+      const done = await act.apply(this, given);
+      await followed(pageOf(this));
+      return done;
+    };
+  }
+}
+
+/** Whether Playwright's elements wait so by now: they are of one kind. */
+let waits = false;
+
+/** Has what a test does to a page, and to those it opens, wait so. */
+function patient(page) {
+  if (!waits) {
+    waits = true;
+    waitAfter(Object.getPrototypeOf(page.locator("html")), (one) => one.page());
+  }
+  waitAfter(page.keyboard, () => page);
+}
 
 /**
  * Tests the page in each browser, as name: fn gets a page of a new
@@ -78,7 +152,8 @@ after(async () => {
  * options.serviceWorkers "allow": else it would answer in the place of what a
  * test has answer.
  * options.wrong is a RegExp of what may go wrong in this test, options.only
- * the name of the one browser for what takes too long in both.
+ * the name of the one browser for what takes too long in both, or
+ * "firefox", which is asked only so, see firefox.browser.js.
  */
 export function browserTest(name, options, fn) {
   const {
@@ -88,8 +163,8 @@ export function browserTest(name, options, fn) {
     only = "",
     ...settings
   } = options;
-  for (const type of [chromium, webkit].filter((one) =>
-    one.name().startsWith(only),
+  for (const type of [chromium, webkit, firefox].filter((one) =>
+    only ? one.name() === only : one !== firefox,
   )) {
     if (!inPart()) {
       continue;
@@ -102,6 +177,7 @@ export function browserTest(name, options, fn) {
       ).newContext({ serviceWorkers: "block", ...settings });
       await dateFrom(context, TODAY);
       const problems = [];
+      context.on("page", patient);
       const page = await context.newPage();
       await context.route(
         (to) => !to.href.startsWith(url),
@@ -134,8 +210,14 @@ export function browserTest(name, options, fn) {
         }
       });
       const others = () => problems.filter((text) => !wrong?.test(text));
+      if (counts(type, settings)) {
+        await page.coverage.startJSCoverage({ resetOnNavigation: false });
+      }
       try {
         await fn({ page, url, server });
+        if (counts(type, settings) && !page.isClosed()) {
+          count(await page.coverage.stopJSCoverage(), url);
+        }
       } catch (error) {
         // What it waited for in vain says less than what the page threw.
         const [first] = others();

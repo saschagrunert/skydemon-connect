@@ -382,6 +382,24 @@ export const endsOf = (power, levelsFt) =>
     .filter(Boolean);
 
 /**
+ * The head of a column: one without words, the bars', is none for a screen
+ * reader, as its cells are none, see figures.
+ *
+ * @param {readonly [text: string, name: string]} head
+ */
+const columnHead = ([text, name]) =>
+  h(
+    "th",
+    {
+      role: "columnheader",
+      scope: "col",
+      class: name,
+      "aria-hidden": text === "" && "true",
+    },
+    name === "n" ? h("span", { class: "sr" }, text) : text,
+  );
+
+/**
  * @param {App} app
  * @param {Look} look
  * @param {Performance} performance
@@ -420,13 +438,7 @@ function powersPart(app, look, performance, hasFull, payload) {
         h(
           "tr",
           { role: "row" },
-          HEADS.slice(0, hasFull ? undefined : -1).map(([text, name]) =>
-            h(
-              "th",
-              { role: "columnheader", scope: "col", class: name },
-              name === "n" ? h("span", { class: "sr" }, text) : text,
-            ),
-          ),
+          HEADS.slice(0, hasFull ? undefined : -1).map(columnHead),
         ),
       ),
       h(
@@ -555,7 +567,13 @@ function figures({ unit, powers }, power, hasFull, longest, highest) {
   return [
     td("s", large(kt, "kt")),
     td("b", large(burn, `${unit}/h`), small(perUnit, `NM/${unit}`)),
-    td("bl", !alone && block(1 / kt / longest, burn / highest)),
+    // Told by the figures beside it: no column of the table for a screen
+    // reader, which would find its head and each of its cells empty.
+    h(
+      "td",
+      { role: "cell", class: "bl", "aria-hidden": "true" },
+      !alone && block(1 / kt / longest, burn / highest),
+    ),
     td("h", h("b", null, clock(hundred.min, false)), small(hundred.fuel, unit)),
     hasFull &&
       td(

@@ -517,9 +517,13 @@ browserTest(
     }
     assert.equal(await page.evaluate(() => globalThis.calls), calls);
 
-    // An open sheet goes with the page it is of.
+    // An open sheet is a step of its own: Back closes it, and only the next
+    // one leaves the page it is of.
     await tap(page, "rate");
     await page.locator("dialog[open]").waitFor();
+    await page.goBack();
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+    await headline(page).getByText("EDKB-EDFE").waitFor();
     await page.goBack();
     await headline(page).getByText("Your flights").waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);

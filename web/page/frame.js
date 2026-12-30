@@ -51,6 +51,16 @@ export function showFrame(app, view) {
       : link("another", "Open another", to("start")),
   );
   fillAny(".bar .acts", view.acts);
+  // A landmark as long as it holds something: a screen reader finds the
+  // buttons at a small screen's foot by it, as it finds the pages.
+  const acts = document.querySelector(".bar .acts");
+  if (acts?.hasChildNodes()) {
+    acts.setAttribute("role", "region");
+    acts.setAttribute("aria-label", "Actions");
+  } else {
+    acts?.removeAttribute("role");
+    acts?.removeAttribute("aria-label");
+  }
 }
 
 /**
@@ -133,6 +143,19 @@ let open = null;
 /** @type {ReturnType<typeof makeSheet> | null} */
 let made = null;
 
+/** What the page does as a sheet opens, see watchSheet. */
+let opening = () => {};
+
+/**
+ * Has the page told as a sheet opens: app.js gives it a step in the
+ * browser's history then, so that a step back closes it.
+ *
+ * @param {() => void} opened
+ */
+export function watchSheet(opened) {
+  opening = opened;
+}
+
 /** The sheet's elements, made when they are first asked for. */
 const parts = () => (made ??= makeSheet());
 
@@ -151,14 +174,14 @@ function makeSheet() {
       tabindex: -1,
       onclick: (/** @type {Event} */ event) => {
         if (event.target === box && !isSettling()) {
-          dismiss();
+          dismissSheet();
         }
       },
       // Escape, or a phone's Back, but not of a picker for files in it.
       oncancel: (/** @type {Event} */ event) => {
         if (event.target === box) {
           event.preventDefault();
-          dismiss();
+          dismissSheet();
         }
       },
     },
@@ -193,6 +216,7 @@ export function openSheet(label, make, closed = () => {}, hear = () => "") {
   }
   if (!box.open) {
     settleTaps();
+    opening();
     box.showModal();
     // Not "Close", the first: what the sheet is comes first.
     box.scrollTop = 0;
@@ -204,7 +228,7 @@ export function openSheet(label, make, closed = () => {}, hear = () => "") {
 export function drawSheet() {
   if (open) {
     const { heard, held } = parts();
-    fill(held, link("close", "Close", dismiss, "x"), open.make());
+    fill(held, link("close", "Close", dismissSheet, "x"), open.make());
     refill(heard, open.hear());
   }
 }
@@ -254,7 +278,7 @@ export function closeSheet() {
 }
 
 /** Closes the sheet, as the pilot does. */
-function dismiss() {
+export function dismissSheet() {
   const closed = open?.closed;
   closeSheet();
   closed?.();

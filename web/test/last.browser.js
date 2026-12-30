@@ -510,6 +510,20 @@ browserTest(
   "nothing moves as first.js comes after the page is there",
   PHONE,
   async ({ page, url }) => {
+    // Without Trusted Types in the page's policy, which let no script but
+    // the page's own add one, as the test does below.
+    await page.route(
+      (to) => to.href.split(/[?#]/)[0] === url,
+      async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /; require-trusted-types-for[^"]*/,
+          "",
+        );
+        assert.doesNotMatch(body, /trusted-types/);
+        await route.fulfill({ response, body });
+      },
+    );
     await fly(page, url, THERE);
     await keeps(page, 1);
     await comeBack(page, url);

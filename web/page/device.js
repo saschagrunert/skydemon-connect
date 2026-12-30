@@ -3,7 +3,7 @@
  * points, and how a file leaves the page.
  */
 
-/** @import { Room } from "./types.d.ts" */
+/** @import { Room, Saved } from "./types.d.ts" */
 
 import { h } from "./dom.js";
 
@@ -117,21 +117,59 @@ export function unpressed(draw) {
 }
 
 /**
+ * Does something once the browser has painted what is there by now, so that
+ * what a finger pressed answers first.
+ *
+ * @param {() => void} act
+ * @returns {() => void} what takes it back, while it isn't done
+ */
+export function afterPaint(act) {
+  let timer = 0;
+  // A frame's callbacks run before it is painted, a timer of theirs after.
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(act);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
+/**
  * Saves a file, see App.save.
  *
  * @param {string} name
  * @param {Uint8Array} bytes
+ * @returns {Promise<Saved>}
  */
-export function save(name, bytes) {
+export async function save(name, bytes) {
   // Of no type in particular, so that no browser adds an ending of its own
   // to SkyDemon's. The bytes are never of memory that is shared, which a
   // Blob doesn't take.
-  const blob = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (bytes)], {
-    type: "application/octet-stream",
-  });
-  const url = URL.createObjectURL(blob);
+  const parts = [/** @type {Uint8Array<ArrayBuffer>} */ (bytes)];
+  const type = "application/octet-stream";
+  // A tablet or phone that shares such a file, as an iPhone or iPad does,
+  // hands it to an app at once, with no folder to look for it in between.
+  // Android's browsers share only the kinds of files they know.
+  if (room.touch) {
+    const files = [new File(parts, name, { type })];
+    if (navigator.canShare?.({ files })) {
+      try {
+        await navigator.share({ files });
+        return "shared";
+      } catch (error) {
+        // The pilot closed the sheet: nothing is saved.
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return "";
+        }
+        // Refused after all: saved as everywhere else.
+      }
+    }
+  }
+  const url = URL.createObjectURL(new Blob(parts, { type }));
   h("a", { href: url, download: name }).click();
   // The browser reads it after the click: some only once the pilot said
   // where to.
   setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+  return "saved";
 }

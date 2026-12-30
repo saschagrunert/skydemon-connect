@@ -290,7 +290,7 @@ windTest(
     await open(page, BACK);
     await page.locator(".leg").nth(1).waitFor();
     await until(page, "failed");
-    assert.match(await line(page), /takes no more now Try again$/);
+    assert.match(await line(page), /limit is reached Try again$/);
     await page.waitForTimeout(PASSED);
     assert.equal(sky.asked.length, 2);
     sky.answer = windOf();

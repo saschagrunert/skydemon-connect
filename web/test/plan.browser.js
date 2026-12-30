@@ -771,6 +771,107 @@ browserTest(
   },
 );
 
+browserTest(
+  "a pick is drawn at once, and the figures follow before anything else is done",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    // All in one task of the page's, as nothing is painted meanwhile.
+    const click = (/** @type {string} */ id, /** @type {boolean} */ key) =>
+      page.evaluate(async ([id, key]) => {
+        const figures = () => document.querySelector(".nums")?.textContent;
+        const before = figures();
+        const row = document.querySelector(`.fd-option[data-id="${id}"]`);
+        row?.dispatchEvent(
+          new globalThis.MouseEvent("click", { bubbles: true }),
+        );
+        const at = [row?.getAttribute("aria-checked"), figures() === before];
+        if (key) {
+          document.dispatchEvent(
+            new globalThis.KeyboardEvent("keydown", { key: "F1" }),
+          );
+        } else {
+          await new Promise((done) =>
+            requestAnimationFrame(() => setTimeout(done)),
+          );
+          // After the page's own timer of that frame.
+          await new Promise((done) => setTimeout(done));
+        }
+        return [...at, figures() === before];
+      }, /** @type {const} */ ([id, key]));
+    const ids = await page
+      .locator(".fd-option[aria-checked=false]")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-id")));
+    assert.deepEqual(await click(ids[0], false), ["true", true, false]);
+    assert.deepEqual(await click(ids[1], true), ["true", true, false]);
+  },
+);
+
+browserTest(
+  "the browser's Back closes a sheet and leaves the plan as it is",
+  PC,
+  async ({ page, url }) => {
+    const pane = page.locator(".pane");
+    const steps = () => page.evaluate(() => history.length);
+    await fly(page, url, THERE, BACK);
+    const before = await steps();
+    await tap(page, "rate");
+    await pane.getByText("An hour of flight").waitFor();
+    await page.goBack();
+    await pane.waitFor({ state: "hidden" });
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    // Forward leads to no sheet, and leaves the plan, too.
+    await page.goForward();
+    await page.waitForFunction(() => history.state?.sheet !== true);
+    assert.equal(await pane.isVisible(), false);
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    // The next sheet takes the same step, however it is closed.
+    await tap(page, "own");
+    await pane.getByText("Takeoff over 50 ft").waitFor();
+    await page.keyboard.press("Escape");
+    await pane.waitFor({ state: "hidden" });
+    await tap(page, "rate");
+    await pane.getByText("An hour of flight").waitFor();
+    assert.equal(await steps(), before + 1);
+    await tap(page, "close");
+    await pane.waitFor({ state: "hidden" });
+    // From the step of a closed sheet, Back leaves the plan with one tap.
+    await page.goBack();
+    await page.locator(".now").waitFor();
+    await page.goForward();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+  },
+);
+
+browserTest(
+  "another page takes the step of a sheet that is closed",
+  PC,
+  async ({ page, url }) => {
+    const pane = page.locator(".pane");
+    await fly(page, url, THERE);
+    await tap(page, "rate");
+    await pane.getByText("An hour of flight").waitFor();
+    await tap(page, "close");
+    await pane.waitFor({ state: "hidden" });
+    await goTo(page, "aircraft");
+    await page.locator(".air-head").waitFor();
+    await page.goBack();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    await page.goBack();
+    await page.locator(".now").waitFor();
+    // A sheet open through a reload is closed by it: Back leaves the plan.
+    await page.goForward();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    await tap(page, "rate");
+    await pane.getByText("An hour of flight").waitFor();
+    await page.reload();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    assert.equal(await pane.isVisible(), false);
+    await page.goBack();
+    await page.locator(".now").waitFor();
+  },
+);
+
 /** The example's route as a PC saves it: it only names its aircraft. */
 const named = (name = "Diamond DA40D", registration = "D-EXXX") =>
   changed(THERE, (text) =>
@@ -1662,6 +1763,52 @@ for (const [name, agent, words] of [
     },
   );
 }
+
+browserTest(
+  "an iPad that shares files hands the new one to its share sheet, and has saved none once that is closed",
+  {
+    ...PHONE,
+    viewport: { width: 1180, height: 820 },
+    userAgent: `Mozilla/5.0 ${AS_PC} ${WEBKIT} Version/18.1 Safari/605.1.15`,
+  },
+  async ({ page, url }) => {
+    await page.addInitScript(() => {
+      globalThis.sent = [];
+      navigator.canShare = (data) => data?.files?.length === 1;
+      navigator.share = async ({ files: [file] }) => {
+        if (globalThis.closes) {
+          throw new DOMException("closed", "AbortError");
+        }
+        globalThis.sent.push([file.name, file.type, await file.text()]);
+      };
+    });
+    await fly(page, url, THERE);
+    await row(page, "6,500 ft").click();
+    await page.evaluate(() => {
+      globalThis.closes = true;
+    });
+    await tap(page, "new-file");
+    await page.evaluate(() => {
+      globalThis.closes = false;
+    });
+    // Nothing is said to be saved, and the same button is there still.
+    assert.equal(await page.getByText("Shared").count(), 0);
+    await tap(page, "new-file");
+    await act(page, "new-file").getByText("Shared").waitFor();
+    const said = page.locator(".slot");
+    assert.ok(
+      (await textOf(said)).startsWith("SkyDemon has it, if you chose it."),
+      await textOf(said),
+    );
+    const [[name, type, text], ...more] = await page.evaluate(
+      () => globalThis.sent,
+    );
+    assert.deepEqual(
+      [name.endsWith(".flightplan"), type, text.includes("6500"), more],
+      [true, "application/octet-stream", true, []],
+    );
+  },
+);
 
 browserTest(
   "a long name takes the smaller letters of the headline",

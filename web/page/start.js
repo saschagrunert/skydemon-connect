@@ -1,5 +1,5 @@
 /**
- * The start page: what the planner does, the ways in, and a link to an
+ * The start page: what the planner does, the ways in, and a button for an
  * example for a pilot without a file at hand. Its words stand in index.html,
  * so that it is there before any script has run. Once the pilot has opened
  * something it has their last flights instead of all that, see last.js.
@@ -44,7 +44,7 @@ const first = {
   all: [...section.children],
   todo: [...places.todo.children],
 };
-/** What the example's link says while nobody has pressed it. */
+/** What the example's button says while nobody has pressed it. */
 const TRY = find("span", places.example).textContent;
 /** The pilot's last flights. */
 const flights = h("ul", { class: "last" });
@@ -229,7 +229,7 @@ function flightRow(app, { last, isGone }, { title, about }) {
 
 // ---- The example
 
-/** How long its link says only that it loads, ms. */
+/** How long its button says only that it loads, ms. */
 const PATIENCE = 10_000;
 
 /**
@@ -237,7 +237,7 @@ const PATIENCE = 10_000;
  * it takes long, 0 if it isn't.
  */
 let opening = 0;
-/** What its link says meanwhile. */
+/** What its button says meanwhile. */
 let waiting = "";
 
 /** For the page to wait for it. */
@@ -251,7 +251,7 @@ function endOpening() {
 }
 
 /**
- * Has the example's link say what it waits for, for a screen reader, too.
+ * Has the example's button say what it waits for, for a screen reader, too.
  *
  * @param {string} words "" once it doesn't wait
  */
