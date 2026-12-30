@@ -22,7 +22,12 @@ import {
 } from "./page/device.js";
 import { fill, find, h, hold, refill } from "./page/dom.js";
 import { watchErrors, watchTaps } from "./page/errors.js";
-import { fileFields, watchDrops, watchPicks } from "./page/files.js";
+import {
+  fileFields,
+  openLinked,
+  watchDrops,
+  watchPicks,
+} from "./page/files.js";
 import { focusTitle, keepingPlace, watchKeys } from "./page/focus.js";
 import {
   closeSheet,
@@ -35,6 +40,7 @@ import {
 import { keepOpen, outdate, recallLast, reopenLast } from "./page/last.js";
 import { hasLast, lastWith } from "./page/lastkept.js";
 import { titleOf } from "./page/lastwords.js";
+import { hasFiles } from "./page/link.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn } from "./page/pace.js";
 import { nb, noticeBox } from "./page/parts.js";
@@ -600,6 +606,41 @@ function showStep(event, isOpen = false) {
   }
 }
 
+/**
+ * Takes the files out of the page's address, "" for none: they are in it but
+ * once, so that a reload, Back or a bookmark doesn't open them again, nor
+ * shows the address whom they name.
+ */
+function takeLinked() {
+  const { hash } = location;
+  if (!hasFiles(hash)) {
+    return "";
+  }
+  try {
+    const { pathname, search } = location;
+    history.replaceState({ flight: state.flight, step }, "", pathname + search);
+  } catch {
+    // Refused: then they open all the same.
+  }
+  return hash;
+}
+
+/**
+ * Goes a step back or forward, or opens the files of a link that came while
+ * the page is open.
+ *
+ * @param {PopStateEvent} event
+ */
+function followAddress(event) {
+  if (hasFiles(location.hash)) {
+    // The browser made a step of its own for it.
+    step++;
+    openLinked(app, takeLinked());
+  } else {
+    showStep(event);
+  }
+}
+
 // ---- What a reload brings back
 
 /** Under which the state is kept in the tab, see store.js. */
@@ -825,6 +866,7 @@ const keepPage = () =>
 /** Shows the page, first what stands without the Go part. */
 async function start() {
   takeState(keptInTab(KEPT));
+  const linked = takeLinked();
 
   const wanted = pageOfAddress();
   state.page = wanted;
@@ -844,7 +886,7 @@ async function start() {
     watchPresses,
     () => watchDrops(app),
     () => onRoomChange(() => app.draw()),
-    () => addEventListener("popstate", (event) => showStep(event)),
+    () => addEventListener("popstate", followAddress),
     () => document.addEventListener("visibilitychange", showAge),
     () => addEventListener("online", showAge),
     // Safari shows a finger that a button is pressed only where a page
@@ -863,6 +905,9 @@ async function start() {
   const reopening = reopen();
   // What was picked so far waits for what is opened again.
   void apart(() => watchPicks(app, fields));
+  if (linked) {
+    void apart(() => openLinked(app, linked));
+  }
   await reopening;
   haveReopened();
   // The last flights can be tapped by then, as ever.

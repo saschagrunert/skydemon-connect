@@ -12,6 +12,7 @@ import { settleTaps } from "./frame.js";
 import { keepNewAircraft } from "./keep.js";
 import { closeUnlike, openBefore, openedAgain } from "./last.js";
 import { closedByPilot } from "./lastkept.js";
+import { filesOf as filesOfLink, notWhole } from "./link.js";
 import { nb } from "./parts.js";
 import { flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
@@ -177,6 +178,27 @@ export function watchDrops(app) {
     },
     { capture: true },
   );
+}
+
+/**
+ * Opens the files of the page's address, see link.js.
+ *
+ * @param {App} app
+ * @param {string} hash
+ */
+export function openLinked(app, hash) {
+  let sources;
+  try {
+    sources = filesOfLink(hash);
+  } catch {
+    sources = /** @type {Source[]} */ ([]);
+  }
+  app.closeSheet();
+  if (sources.length > 0) {
+    void openSources(app, sources, {});
+  } else {
+    app.tell(notWhole());
+  }
 }
 
 /**

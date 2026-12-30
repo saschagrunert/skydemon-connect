@@ -1,0 +1,75 @@
+/** The files of an address, see page/link.js. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { filesOf, hasFiles } from "../page/link.js";
+import { linkTo, zipOf } from "./zip.js";
+
+const ROUTE = {
+  name: "Köln - Bonn.flightplan",
+  buffer: Buffer.from("<route/>".repeat(500)),
+};
+const NAMES = { name: "Köln - Bonn.gpx", buffer: Buffer.from("<gpx/>") };
+const OTHER = { name: "Pilot log.pdf", buffer: Buffer.from("%PDF") };
+
+const read = async (hash) =>
+  Promise.all(
+    filesOf(hash).map(async ({ name, read }) => ({
+      name,
+      buffer: Buffer.from(await read()),
+    })),
+  );
+
+test("only an address with files has some", () => {
+  assert.ok(hasFiles(linkTo([ROUTE])));
+  for (const hash of ["", "#plan", "#open"]) {
+    assert.ok(!hasFiles(hash), hash);
+  }
+});
+
+test("the files come as they were, packed or not", async () => {
+  assert.deepEqual(await read(linkTo([ROUTE, NAMES])), [ROUTE, NAMES]);
+  const stored = { ...NAMES, isStored: true };
+  assert.deepEqual(await read(linkTo([ROUTE, stored])), [ROUTE, NAMES]);
+});
+
+test("Base64 is read with line ends, escaped, and as an address has it", async () => {
+  const letters = zipOf([ROUTE]).toString("base64");
+  const lines = letters.replace(/.{76}/g, "$&\r\n");
+  for (const written of [
+    lines,
+    encodeURIComponent(lines),
+    letters.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""),
+  ]) {
+    assert.deepEqual(await read("#open=" + written), [ROUTE]);
+  }
+});
+
+test("of all SkyDemon shares it takes what the page can open", async () => {
+  const folder = { name: "Route/", buffer: Buffer.alloc(0) };
+  const inFolder = { ...ROUTE, name: "Route/" + ROUTE.name };
+  const mac = { ...OTHER, name: "__MACOSX/._" + ROUTE.name };
+  const link = linkTo([OTHER, folder, inFolder, mac, NAMES]);
+  assert.deepEqual(await read(link), [ROUTE, NAMES]);
+  // The page says that it is none of SkyDemon's.
+  assert.deepEqual(await read(linkTo([OTHER])), [OTHER]);
+});
+
+test("an address that isn't whole is refused", () => {
+  const link = linkTo([ROUTE, NAMES]);
+  for (const cut of [
+    "#open=",
+    "#open=%",
+    "#open=!",
+    link.slice(0, link.length / 2),
+    "#open=" + zipOf([ROUTE]).subarray(40).toString("base64"),
+  ]) {
+    assert.throws(() => filesOf(cut), cut);
+  }
+});
+
+test("a file of another size than it says is refused", async () => {
+  for (const size of [10, ROUTE.buffer.length + 1]) {
+    const [file] = filesOf(linkTo([{ ...ROUTE, size }]));
+    await assert.rejects(file.read(), /than it says/);
+  }
+});
