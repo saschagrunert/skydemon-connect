@@ -767,7 +767,8 @@ function namesRead(app, { opened, keepsNames }, shown) {
     const other =
       flight.id === shown ? " of another route" : ` of ${flight.title}`;
     const whose = route.id === picked ? "" : other;
-    return { ...waypointsNamed(app, one, whose, until), isFine: true };
+    const named = waypointsNamed(app, one, whose, until);
+    return named && { ...named, isFine: true };
   }
   const [{ points }] = files;
   // Several files may well name the same points.
@@ -790,13 +791,15 @@ function namesRead(app, { opened, keepsNames }, shown) {
 /**
  * How many waypoints of a route have a name now that files with names were
  * opened that go over some, or over both ends of a direct one. A town whose
- * name is still to come has none, see Notice.anew.
+ * name is still to come has none, see Notice.anew. It is null where all of the
+ * route shown have one, for good: that is seen.
  *
  * @param {App} app
  * @param {{ flight: Flight, route: Route }} one
  * @param {string} whose what to call the route, " of EDKB-EDFE", or "" for
  *   the one shown
  * @param {string} until how long, "" for always
+ * @returns {Notice | null}
  */
 function waypointsNamed({ planner }, { flight, route }, whose, until) {
   const picks = { route: route.id };
@@ -813,10 +816,13 @@ function waypointsNamed({ planner }, { flight, route }, whose, until) {
       })
       .points.slice(1, -1)
       .filter(({ extra }) => !extra) ?? [];
+  const without = waypoints.filter(({ coded }) => !coded);
+  if (without.length === 0 && whose === "" && until === "") {
+    return null;
+  }
   if (waypoints.length === 0) {
     return said(`The airfields${whose} have their names now${until}.`, "");
   }
-  const without = waypoints.filter(({ coded }) => !coded);
   const [all, named] = [waypoints.length, waypoints.length - without.length];
   if (named === all) {
     return said(

@@ -244,7 +244,8 @@ const app = {
 
   take(list) {
     app.relist(list);
-    state.notice = state.notice?.anew?.() ?? state.notice;
+    const { notice } = state;
+    state.notice = notice?.anew ? notice.anew() : notice;
     app.draw();
   },
 

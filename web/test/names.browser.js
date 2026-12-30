@@ -76,7 +76,8 @@ const points = async (page) => {
   return (await rows.allTextContents()).slice(1, -1);
 };
 
-const notice = (page) => textOf(page.locator(".told"));
+const told = (page) => page.locator(".told");
+const notice = (page) => textOf(told(page));
 const hint = (page) =>
   page.locator(".log").getByText("Export the route as GPX, too.");
 
@@ -109,10 +110,8 @@ browserTest(
 
     await drop(page, gpx(FIX));
     await page.locator(".legs").getByText("ECHOX").waitFor();
-    assert.match(
-      await notice(page),
-      /^The waypoints have their names now\. Close/,
-    );
+    // That all have one is seen: nothing is said of it.
+    assert.equal(await told(page).count(), 0);
     assert.equal(await hint(page).count(), 0);
     const drawn = page.locator(".draw svg text");
     await drawn.getByText("ECHOX", { exact: true }).first().waitFor();
@@ -175,7 +174,7 @@ browserTest(
     await page.goto(url);
     await open(page, gpx(MILL, FIX, NEUAU), await route());
     assert.deepEqual(await points(page), [MILL[2], "ECHOX", "Neuau"]);
-    assert.match(await notice(page), /^The waypoints have their names now\./);
+    assert.equal(await told(page).count(), 0);
 
     await open(page, gpx([10, 10, "Elsewhere", ""]));
     const none = "None is a waypoint of a route open here.";
@@ -269,7 +268,7 @@ browserTest(
     await headline(page).getByText("EDKB").waitFor();
     assert.equal(await page.evaluate(() => location.hash), "#plan");
     assert.deepEqual(await points(page), [RHINE[2], "ABC", "ECHOX"]);
-    assert.match(await notice(page), /^The waypoints have their names now\./);
+    assert.equal(await told(page).count(), 0);
 
     // Another route's file, from the same airfield: the wrong one.
     await tap(page, "another");
@@ -398,7 +397,7 @@ browserTest(
     await headline(page).getByText("Your flights").waitFor();
     await open(page, gpx(RHINE));
     await headline(page).getByText("EDKB").waitFor();
-    assert.match(await notice(page), /^The waypoints have their names now\./);
+    assert.equal(await told(page).count(), 0);
     await open(page, "EDKB-EDFE north.flightplan");
     await open(page, gpx([50.71529, 7.46825, "", "TARGO"]));
     const more = "1 of 4 waypoints of another route has a name now.";
@@ -437,13 +436,13 @@ browserTest(
     await page.locator(".told").getByText(none).waitFor();
     await open(page, gpx(PADOVA, TREVISO));
     await page.locator(".legs").waitFor();
-    assert.match(await notice(page), /^The airfields have their names now\./);
+    assert.equal(await told(page).count(), 0);
     assert.deepEqual(await over(), ["probe eins", "probe zwei"]);
 
     await tap(page, "another");
     await open(page, await route(FIELDS), gpx(...OVER_FIELDS));
     await headline(page).getByText("EDDP").waitFor();
-    assert.match(await notice(page), /^The waypoints have their names now\./);
+    assert.equal(await told(page).count(), 0);
     assert.deepEqual(
       await over(),
       OVER_FIELDS.map(([, , name]) => name.toLowerCase()),
@@ -474,9 +473,29 @@ browserTest("a town counts as named once it is", PC, async ({ page, url }) => {
   await hint(page).waitFor();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await open(page, gpx(NEUAU));
-  await said("The waypoints have their names now.");
+  await page.locator(".legs").getByText("Neuau").waitFor();
+  assert.equal(await told(page).count(), 0);
   assert.equal(await hint(page).count(), 0);
 });
+
+browserTest(
+  "once a town is the last to get its name, nothing is said any more",
+  PC,
+  async ({ page, url }) => {
+    let come;
+    const [lat, lon, name] = MILL;
+    const body = new Promise((done) => (come = done));
+    await page.route("**/places.bin.gz", async (request) =>
+      request.fulfill({ contentType: "application/gzip", body: await body }),
+    );
+    await page.goto(url);
+    await open(page, await route(), gpx(FIX, NEUAU));
+    await told(page).getByText("2 of 3 waypoints have a name now.").waitFor();
+    come(places.placesFile([[name, lat, lon]]));
+    await page.locator(".legs").getByText(name).waitFor();
+    assert.equal(await told(page).count(), 0);
+  },
+);
 
 browserTest(
   "where no names of towns come the page says how to get them",
