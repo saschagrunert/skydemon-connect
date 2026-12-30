@@ -305,16 +305,23 @@ async function tappedFlight(world) {
   await pilot.stand(30);
   browser.open();
   await pilot.stand(5);
-  const switches = ["setupSwitch", "loadsSwitch", "nextSwitch", "bugSwitch"];
+  const switches = [
+    "setupSwitch",
+    "loadsSwitch",
+    "refuelSwitch",
+    "nextSwitch",
+    "bugSwitch",
+  ];
   for (const name of switches) {
     await does(name);
     assert.match(browser.page.said(name), /\| Off/);
     await does(name);
     assert.match(browser.page.said(name), /\| On/);
   }
-  // All one after the other, which the app fetches at once.
+  // Four one after the other, as many as wait at most, see efbwindow's
+  // maxTaps, which the app fetches at once.
   for (const state of [/\| Off/, /\| On/]) {
-    const taps = switches.map((name) => ({
+    const taps = switches.slice(0, 4).map((name) => ({
       name,
       id: browser.tap(name),
     }));

@@ -448,6 +448,16 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Nothing to do: the page then says `Route loaded, cockpit set 14:32Z`,
   `Loaded with the cockpit set-up`.
 
+- `Payload loaded with the cockpit set-up, the fuel aboard stays`,
+  `The payload will be loaded with the cockpit set-up, the fuel aboard stays`,
+  `The fuel aboard stays: Refuel at stops is off`,
+  `fuel 75.7 L (20.0 gal), kept: Refuel at stops is off`,
+  `SkyDemon's fuel changed: not loaded, Refuel at stops is off`
+
+  At a stop with that [switch](cockpit-setup.md#the-switch) off, the fuel is
+  left to you: tap **Load fuel and payload** for the fuel planned.
+  [Why](rules.md#fuel-and-payload)
+
 - `Cockpit set 14:32Z, avionics off`, before the flight
 
   Nothing to do: what was set stays, and nothing is set twice. Once the
@@ -713,6 +723,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
   Checked once an engine runs and the cockpit is set, and as you taxi
   out: tap **Load fuel and payload**, or change the route's.
+  [Why](rules.md#before-takeoff)
+
+- `Fuel 30.3 L, planned 113.6 L: only 15.3 L left at EDFE`,
+  `…: not enough to EDFE`, `…: 1,179 kg, over the 1,157 kg allowed`
+  (notification: `Before takeoff: …`)
+
+  The fuel kept at a stop is too little for the leg with the aircraft's
+  reserve, or too heavy: tap **Load fuel and payload**, or refuel or drain by hand.
   [Why](rules.md#before-takeoff)
 
 - `Balance 9 mm too far aft after 2:25 h`,

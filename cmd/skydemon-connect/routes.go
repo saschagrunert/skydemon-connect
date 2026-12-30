@@ -295,6 +295,16 @@ func cockpitBugOf(bug routeserver.Setup, l *log.Logger) routeserver.Setup {
 	return newCockpitBug(appDir(), l)
 }
 
+// cockpitRefuelOf is refuel, the switch of the fuel at a stop a test gives,
+// else the one in appDir, see newCockpitRefuel.
+func cockpitRefuelOf(refuel routeserver.Setup, l *log.Logger) routeserver.Setup {
+	if refuel != nil {
+		return refuel
+	}
+
+	return newCockpitRefuel(appDir(), l)
+}
+
 // runRoutesOffWith serves, on env.addr until ctx is done, why the route
 // plugin and the EFB app get no routes, reason, see offConfig: they would
 // say else that SkyDemonConnect doesn't run. The answers are proven with
@@ -387,17 +397,18 @@ func serveNoFolder(
 // routeserver.Config.NotConnected.
 func commonConfig(links routeLinks, l *log.Logger) routeserver.Config {
 	return routeserver.Config{
-		Log:        l,
-		Setup:      cockpitSetupOf(links.server.setup, l),
-		SetupLoads: cockpitLoadsOf(links.server.setupLoads, l),
-		SetupNext:  cockpitNextOf(links.server.setupNext, l),
-		SetupBug:   cockpitBugOf(links.server.setupBug, l),
-		FirstAsked: links.problems.restarted,
-		Notices:    efbNotices(links.notices),
-		SimFlight:  links.server.simFlight,
-		Weather:    links.server.weather,
-		Window:     links.server.pageWindow(),
-		Version:    version,
+		Log:         l,
+		Setup:       cockpitSetupOf(links.server.setup, l),
+		SetupLoads:  cockpitLoadsOf(links.server.setupLoads, l),
+		SetupNext:   cockpitNextOf(links.server.setupNext, l),
+		SetupBug:    cockpitBugOf(links.server.setupBug, l),
+		SetupRefuel: cockpitRefuelOf(links.server.setupRefuel, l),
+		FirstAsked:  links.problems.restarted,
+		Notices:     efbNotices(links.notices),
+		SimFlight:   links.server.simFlight,
+		Weather:     links.server.weather,
+		Window:      links.server.pageWindow(),
+		Version:     version,
 
 		NotConnected: links.server.notConnected,
 	}

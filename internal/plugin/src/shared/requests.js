@@ -264,6 +264,7 @@
       loads: from.cockpitLoads !== false,
       next: from.cockpitNext !== false,
       bug: from.cockpitBug !== false,
+      refuel: from.cockpitRefuel !== false,
       bugDone: textOf(from.cockpitBugDone),
       setupDone: textOf(from.cockpitSetupDone),
       setupRun: countOf(from.cockpitSetupRun),

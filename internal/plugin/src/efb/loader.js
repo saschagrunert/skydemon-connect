@@ -207,7 +207,7 @@
      * says so, as Load does, and returns what it did, "" for nothing.
      * Never fails.
      * @param {ServerRoute} route
-     * @param {ReturnType<typeof loadPlan>} plan
+     * @param {LoadsPlan} plan
      * @param {number} flight
      * @returns {Promise<string>}
      */
@@ -227,11 +227,12 @@
         }
         const loaded = reading(() => loadedParts(plan));
         this.readBack(route, plan);
-        const all = loaded.ok && !skipsFuel(route);
+        // Fuel kept at a stop is left out as the pilot wants it.
+        const all = loaded.ok && (!!plan.kept || !skipsFuel(route));
+        const what = plan.kept ? "Payload" : "Fuel and payload";
         const text =
-          (all
-            ? "Fuel and payload loaded again at "
-            : "Fuel and payload only partly loaded again at ") +
+          what +
+          (all ? " loaded again at " : " only partly loaded again at ") +
           zuluNow() +
           ", changed in SkyDemon: " +
           loaded.parts.join("; ");
@@ -241,7 +242,8 @@
         }
         console[all ? "log" : "error"]("[SkyDemonConnect] " + text);
         this.notify(
-          "Fuel and payload of " +
+          what +
+            " of " +
             this.nameOf(route) +
             (all ? " loaded again" : " only partly loaded again") +
             ", changed in SkyDemon",

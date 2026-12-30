@@ -907,13 +907,15 @@
    * figures, texts, the altitude, heading and QNH of now, the frequencies the
    * radios get, but on standby, the transponder's code, unless coded, that
    * it won't be set, see CockpitSetup.transponderDone, and, with loads, the
-   * fuel and payload; not, why the transponder won't be, in words.
+   * fuel and payload, the fuel but where it keeps that aboard, see
+   * CockpitSetup.keepsFuel; not, why the transponder won't be, in words.
    * @param {SetupFor} w
    * @param {boolean} loads
    * @param {boolean} [coded]
+   * @param {boolean} [keeps]
    * @returns {{ figures: Figure[], not: string[] }}
    */
-  function comingCells(w, loads, coded = false) {
+  function comingCells(w, loads, coded = false, keeps = false) {
     const r = w.route;
     /** @type {SetupStep[]} */
     const steps = [];
@@ -942,7 +944,7 @@
     );
     const planned = loads ? r.loads || [] : [];
     const fuel = plannedFuel(r);
-    if (loads && fuel !== null) {
+    if (loads && fuel !== null && !keeps) {
       figures.push({ label: "Fuel", value: plannedText(fuel, r) });
     }
     const payload = planned.filter((l) => !l.fuel);

@@ -1400,6 +1400,7 @@
           { route, departure: null, fixes: [] },
           s.loads,
           skipped,
+          s.keepsFuel(),
         );
         this.resyncWhy =
           skipped.find((l) => l.startsWith("Fuel not loaded: ")) || "";
@@ -1407,6 +1408,13 @@
           .filter((l) => l.startsWith(LOADS_NOT_TEXT))
           .map((l) => l.slice(LOADS_NOT_TEXT.length))
           .join("; ");
+      }
+      if (plan && plan.kept && plan.stations.length === 0) {
+        // The fuel alone, which stays: nothing to load.
+        this.resyncWhy = "SkyDemon's fuel changed: not loaded, " + KEPT_WHY;
+        this.loadReport = this.resyncWhy;
+        console.log("[SkyDemonConnect] " + this.resyncWhy);
+        return;
       }
       if (!plan) {
         if (why) {
@@ -1446,6 +1454,11 @@
     /** Turns the fuel and payload in the cockpit set-up on or off alike. */
     toggleLoads() {
       return this.loadsSwitch.toggle();
+    }
+
+    /** Turns the fuel at a stop on or off alike: see CockpitSetup.keepsFuel. */
+    toggleRefuel() {
+      return this.refuelSwitch.toggle();
     }
 
     /** Turns the next frequency on COM1's standby on or off alike. */
@@ -1532,7 +1545,9 @@
         console.log(
           "[SkyDemonConnect] " +
             (rolls ? "taxiing out" : "engine running") +
-            ": fuel and payload as planned",
+            (this.setup.keepsFuel()
+              ? ": payload as planned, and the fuel kept is enough"
+              : ": fuel and payload as planned"),
         );
       }
       this.sayTaxi(text, true);
@@ -1609,7 +1624,7 @@
       this.sayTaxi(text);
       console.log(
         "[SkyDemonConnect] checked again before takeoff: " +
-          (text || "fuel and payload as planned"),
+          (text || "nothing differs any more"),
       );
     }
 
@@ -1618,8 +1633,8 @@
      * of, see recheckTaxi, as one text: how many loads of the app's own
      * ended, the start and the loads of route, not its other changes as
      * it is saved again, what a route plugin's cockpit set-up last loaded,
-     * see pluginLoads, and what there is to say of its balance, of the
-     * details d.
+     * see pluginLoads, what there is to say of its balance, and whether the
+     * fuel aboard is kept, see CockpitSetup.keepsFuel, of the details d.
      * @param {RouteDetails} d
      */
     taxiNow(d) {
@@ -1631,6 +1646,7 @@
         loadsKey(route),
         this.pluginLoads,
         this.balanceWarned(d),
+        this.setup.keepsFuel(),
       ]);
     }
 
@@ -1654,7 +1670,9 @@
      */
     taxiText(d) {
       try {
-        const found = taxiCheck(d.route, d.plan);
+        const found = taxiCheck(d.route, d.plan, (held, planned) =>
+          this.setup.keepsFuel() ? keptFuelText(d, held, planned) : null,
+        );
         return found.length === 0 ? this.balanceWarned(d) : found.join("; ");
       } catch (e) {
         console.error(

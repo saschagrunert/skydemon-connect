@@ -1,4 +1,32 @@
 {
+  "cockpitSetup": true,
+  "cockpitLoads": true,
+  "cockpitNext": true,
+  "cockpitBug": true,
+  "cockpitRefuel": true,
+  "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
+  "cockpitSetupRun": 1766400000000,
+  "cockpitSetupPlan": 3735928559,
+  "cockpitSetupState": "Cockpit set-up waits for the avionics' power",
+  "cockpitBugDone": "Heading bug 247°, runway 25",
+  "avionicsPlan": "3F2A~2~d~3_ILS 23~0-2~.KRESO_51.0500_7.1000_h~3",
+  "avionicsProcedures": "3F2A~1_1_COLA1A_KRESO_13L~~3o250ku210",
+  "notices": [
+    {
+      "id": 1764500000001,
+      "text": "openAIP refused the API key, …4f2a.",
+      "warning": true
+    }
+  ],
+  "simFlight": 2,
+  "gdl90Weather": 3,
+  "wanted": {
+    "do": "load",
+    "route": "3F2A"
+  },
+  "version": "v0.9.1-31-gbcaddc6",
+  "window": "c0ffee",
+  "notConnected": "SkyDemon isn't connected: Go Flying, Connect to X-Plane",
   "id": "4f2a9c1e7b3d5a60",
   "name": "Padova - TrevisoS.Angelo",
   "routeNumber": 2,
@@ -82,29 +110,9 @@
     "reserveMin": 45
   },
   "aircraftKey": "9b1f04c2d7e6a835",
-  "cockpitSetup": true,
-  "cockpitLoads": true,
-  "cockpitNext": true,
-  "cockpitBug": true,
-  "cockpitSetupDone": "Cockpit set: ALT 5500\nAutopilot altitude 5,500 ft: the route's first leg",
-  "cockpitSetupRun": 1766400000000,
-  "cockpitSetupPlan": 3735928559,
-  "cockpitSetupState": "Cockpit set-up waits for the avionics' power",
-  "cockpitBugDone": "Heading bug 247°, runway 25",
-  "avionicsPlan": "3F2A~2~d~3_ILS 23~0-2~.KRESO_51.0500_7.1000_h~3",
-  "avionicsProcedures": "3F2A~1_1_COLA1A_KRESO_13L~~3o250ku210",
   "routeState": "loaded",
   "routeText": "EDDK-EDLN loaded without 1 altitude",
   "routeChosen": true,
-  "notices": [
-    {
-      "id": 1764500000001,
-      "text": "openAIP refused the API key, …4f2a.",
-      "warning": true
-    }
-  ],
-  "simFlight": 2,
-  "gdl90Weather": 3,
   "alternate": {
     "code": "EDLN",
     "lat": 51.2303,
@@ -141,12 +149,5 @@
       "name": "EDDL-EDDK"
     }
   ],
-  "formRevision": "ABC123",
-  "wanted": {
-    "do": "load",
-    "route": "3F2A"
-  },
-  "version": "v0.9.1-31-gbcaddc6",
-  "window": "c0ffee",
-  "notConnected": "SkyDemon isn't connected: Go Flying, Connect to X-Plane"
+  "formRevision": "ABC123"
 }

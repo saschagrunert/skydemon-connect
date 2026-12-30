@@ -1,6 +1,7 @@
 // The fuel a pilot puts in at the stand after a landing: it stays, though
 // a route saved there plans other fuel, also after a flight without one;
-// nor does the EFB app load that of a route it leaves alone.
+// nor does the EFB app load that of a route it leaves alone; and all that
+// is aboard, with Refuel at stops off.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -60,6 +61,46 @@ for (const avionics of ["G1000", null]) {
         skyDemon.save(route(EDBB, EDCC, LITRES(100)));
         await pilot.stand(60);
         assert.equal(Math.round(cockpit.fuelLitres()), 100);
+      }),
+  );
+
+  test(
+    whose +
+      ", with Refuel at stops off, only the payload of the next route loads",
+    () =>
+      session({ avionics }, async (world) => {
+        const { pilot, skyDemon, cockpit, server, efb } = world;
+        const loads = (fuel, kg) => ({
+          loads: [
+            ...LITRES(fuel).loads,
+            { name: "Pilot & passenger", fuel: false, amount: kg },
+          ],
+        });
+        server.cockpitRefuel = false;
+        skyDemon.save(route(EDAA, EDBB, loads(140, 160)), { ago: 3600 });
+        await pilot.prepare();
+        // At the flight's start both load.
+        assert.equal(Math.round(cockpit.fuelLitres()), 140);
+        await pilot.depart(EDBB);
+        await pilot.arrive(EDBB);
+        await pilot.shutDown();
+        const left = cockpit.fuelLitres();
+        skyDemon.save(route(EDBB, EDCC, loads(100, 90)));
+        await pilot.stand(60);
+        assert.equal(cockpit.fuelLitres(), left);
+        assert.ok(
+          efb
+            .setupLines()
+            .some((l) =>
+              /kept: Refuel at stops is off; payload on 2 stations$/.test(l),
+            ),
+          efb.setupLines().join("\n"),
+        );
+        // More than planned, but not too heavy: nothing to warn of.
+        pilot.set({ "TOTAL WEIGHT": 2300, "MAX GROSS WEIGHT": 2550 });
+        await pilot.depart(EDCC);
+        efb.log.told(/: payload as planned, and the fuel kept is enough$/);
+        efb.notifications.never(/^Before takeoff: /);
       }),
   );
 

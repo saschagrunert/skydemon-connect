@@ -309,9 +309,10 @@
      * see dropSetup.
      * @param {ReturnType<typeof routeOf>} answer
      */
-    followSetup({ route, reason, setup, loads, next, bug }) {
+    followSetup({ route, reason, setup, loads, refuel, next, bug }) {
       this.setup.on = setup;
       this.setup.loadsOn = loads;
+      this.setup.refuelOn = refuel;
       this.setup.next.on = next;
       this.setup.bug.on = bug && noneKind(reason) !== "off";
       this.setup.refreshWaiting(route);

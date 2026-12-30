@@ -251,8 +251,9 @@ type Told struct {
 	// CockpitSetup is whether the route plugin and the EFB app set up the
 	// cockpit at the route's start, and CockpitLoads whether they load the
 	// fuel and payload then, CockpitNext whether they put the frequency
-	// called next on COM1's standby, and CockpitBug whether they set the
-	// heading bug and course, settings of SkyDemonConnect's, and
+	// called next on COM1's standby, CockpitBug whether they set the
+	// heading bug and course, and CockpitRefuel whether they load the fuel
+	// after a landing too, settings of SkyDemonConnect's, and
 	// CockpitSetupDone, for the EFB app, what the route plugin's set-up
 	// did, as its page shows it, "" for nothing, CockpitSetupRun the
 	// number of that set-up, see routeserver.SetupRunParam, and
@@ -266,6 +267,7 @@ type Told struct {
 	CockpitLoads      bool   `json:"cockpitLoads"`
 	CockpitNext       bool   `json:"cockpitNext"`
 	CockpitBug        bool   `json:"cockpitBug"`
+	CockpitRefuel     bool   `json:"cockpitRefuel"`
 	CockpitSetupDone  string `json:"cockpitSetupDone,omitempty"`
 	CockpitSetupRun   int64  `json:"cockpitSetupRun,omitempty"`
 	CockpitSetupPlan  int64  `json:"cockpitSetupPlan,omitempty"`

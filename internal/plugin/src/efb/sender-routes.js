@@ -95,10 +95,7 @@
 
       // An answer to a request asked before a tap on the switch was done
       // doesn't take it back: see takeSetup.
-      const switched = this.setupSwitch.version;
-      const loadsSwitched = this.loadsSwitch.version;
-      const nextSwitched = this.nextSwitch.version;
-      const bugSwitched = this.bugSwitch.version;
+      const switched = this.switched();
       // What the set-up logged goes with it, kept for the next where
       // SkyDemonConnect doesn't answer: see setupNote.
       const notes = takeNotes();
@@ -181,8 +178,8 @@
       if (!settling) {
         this.first = false;
       }
-      this.takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched);
-      this.takeHeadingBug(answer, avionics, bugSwitched);
+      this.takeSetup(answer, avionics, switched);
+      this.takeHeadingBug(answer, avionics, switched.bug);
       // Moved on the ground far beyond a taxi, not flown: as at a start,
       // the set-up starts over, and which route counts is decided anew
       // with the first answer that tells, see movePending and
@@ -1054,24 +1051,36 @@
       }
     }
 
+    /** The switches' versions now, see CockpitSwitch.takeIn. */
+    switched() {
+      return {
+        setup: this.setupSwitch.version,
+        loads: this.loadsSwitch.version,
+        refuel: this.refuelSwitch.version,
+        next: this.nextSwitch.version,
+        bug: this.bugSwitch.version,
+      };
+    }
+
     /**
      * Takes what an answer, of routeOf, says of the cockpit set-up: the
      * switch, unless the request was asked before a tap on it was done,
-     * at switched, see CockpitSwitch.takeIn, that of the fuel and payload
-     * alike, at loadsSwitched, and that of the next frequency, at
-     * nextSwitched, and, while avionics, a route
-     * plugin's name, load the routes, what its set-up did, its summary,
-     * see pluginSetupText, at the time it was first seen, and its lines,
-     * see setupText, shown until the flight ends or it starts over, else
-     * what it does, see showSetupState; and what the plugin did with the
-     * route, see pluginRoute.
+     * at switched, see CockpitSwitch.takeIn, those of the fuel and payload,
+     * of the fuel at a stop and of the next frequency alike, and, while
+     * avionics, a route plugin's name, load the routes, what its set-up
+     * did, its summary, see pluginSetupText, at the time it was first
+     * seen, and its lines, see setupText, shown until the flight ends or
+     * it starts over, else what it does, see showSetupState; and what the
+     * plugin did with the route, see pluginRoute.
      */
-    takeSetup(answer, avionics, switched, loadsSwitched, nextSwitched) {
-      this.setupSwitch.takeIn(answer.setup, switched);
+    takeSetup(answer, avionics, switched) {
+      this.setupSwitch.takeIn(answer.setup, switched.setup);
       this.setup.on = this.setupSwitch.on.get();
-      this.loadsSwitch.takeIn(answer.loads, loadsSwitched);
+      this.loadsSwitch.takeIn(answer.loads, switched.loads);
       this.setup.loadsOn = this.loadsSwitch.on.get();
-      this.nextSwitch.takeIn(answer.next, nextSwitched);
+      this.refuelSwitch.takeIn(answer.refuel, switched.refuel);
+      this.setup.refuelOn = this.refuelSwitch.on.get();
+      this.nextSwitch.takeIn(answer.next, switched.next);
       this.setup.next.on = this.nextSwitch.on.get();
       this.pluginState = avionics ? answer.setupState || "" : "";
       this.pluginRoute = {

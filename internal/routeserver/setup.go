@@ -19,15 +19,17 @@ import (
 // route.Route.CockpitSetup. With SetupLoadsParam instead, it turns the
 // fuel and payload in it on or off alike, see route.Route.CockpitLoads,
 // with SetupNextParam the next frequency on COM1's standby, see
-// route.Route.CockpitNext, and with SetupBugParam the heading bug and
-// course, see route.Route.CockpitBug. The answer is
-// SetupState's JSON, or why not as text.
+// route.Route.CockpitNext, with SetupBugParam the heading bug and course,
+// see route.Route.CockpitBug, and with SetupRefuelParam the fuel at a
+// stop, see route.Route.CockpitRefuel. The answer is SetupState's JSON, or
+// why not as text.
 const (
-	SetupPath       = "/cockpit-setup"
-	SetupParam      = "on"
-	SetupLoadsParam = "loads"
-	SetupNextParam  = "next"
-	SetupBugParam   = "bug"
+	SetupPath        = "/cockpit-setup"
+	SetupParam       = "on"
+	SetupLoadsParam  = "loads"
+	SetupNextParam   = "next"
+	SetupBugParam    = "bug"
+	SetupRefuelParam = "refuel"
 )
 
 // BugSetParam is what the route plugin last set the heading bug to at
@@ -168,30 +170,33 @@ type Setup interface {
 }
 
 // SetupState is the answer to a POST to SetupPath: whether the cockpit
-// set-up, the fuel and payload in it, the next frequency on standby and the
-// heading bug and course are on now.
+// set-up, the fuel and payload in it, the next frequency on standby, the
+// heading bug and course and the fuel at a stop are on now.
 type SetupState struct {
-	On    bool `json:"cockpitSetup"`
-	Loads bool `json:"cockpitLoads"`
-	Next  bool `json:"cockpitNext"`
-	Bug   bool `json:"cockpitBug"`
+	On     bool `json:"cockpitSetup"`
+	Loads  bool `json:"cockpitLoads"`
+	Next   bool `json:"cockpitNext"`
+	Bug    bool `json:"cockpitBug"`
+	Refuel bool `json:"cockpitRefuel"`
 }
 
 // setupState is SetupState now: on without Config's Setup, SetupLoads,
-// SetupNext and SetupBug, as by default.
+// SetupNext, SetupBug and SetupRefuel, as by default.
 func (s *Server) setupState() SetupState {
 	return SetupState{
-		On:    s.cfg.Setup == nil || s.cfg.Setup.On(),
-		Loads: s.cfg.SetupLoads == nil || s.cfg.SetupLoads.On(),
-		Next:  s.cfg.SetupNext == nil || s.cfg.SetupNext.On(),
-		Bug:   s.cfg.SetupBug == nil || s.cfg.SetupBug.On(),
+		On:     s.cfg.Setup == nil || s.cfg.Setup.On(),
+		Loads:  s.cfg.SetupLoads == nil || s.cfg.SetupLoads.On(),
+		Next:   s.cfg.SetupNext == nil || s.cfg.SetupNext.On(),
+		Bug:    s.cfg.SetupBug == nil || s.cfg.SetupBug.On(),
+		Refuel: s.cfg.SetupRefuel == nil || s.cfg.SetupRefuel.On(),
 	}
 }
 
 // switchOf is the switch a POST of query turns, with its parameter and what
 // the log calls it: the fuel and payload's of SetupLoadsParam, the next
-// frequency's of SetupNextParam, the heading bug's of SetupBugParam, but
-// with SetupParam, or none of them, the cockpit set-up's.
+// frequency's of SetupNextParam, the heading bug's of SetupBugParam, that
+// of the fuel at a stop of SetupRefuelParam, but with SetupParam, or none of
+// them, the cockpit set-up's.
 func (s *Server) switchOf(query url.Values) (Setup, string, string) {
 	switch {
 	case query.Has(SetupParam):
@@ -201,6 +206,8 @@ func (s *Server) switchOf(query url.Values) (Setup, string, string) {
 		return s.cfg.SetupNext, SetupNextParam, "the next frequency on standby"
 	case s.cfg.SetupBug != nil && query.Has(SetupBugParam):
 		return s.cfg.SetupBug, SetupBugParam, "the heading bug and course"
+	case s.cfg.SetupRefuel != nil && query.Has(SetupRefuelParam):
+		return s.cfg.SetupRefuel, SetupRefuelParam, "refuel at stops"
 	}
 
 	return s.cfg.Setup, SetupParam, "the cockpit set-up"

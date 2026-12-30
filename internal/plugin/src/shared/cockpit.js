@@ -198,10 +198,12 @@
       // fisAt: openAIP's FIS at an airport, see openaipFis, a test's.
       this.fisAt = openaipFis;
       // on: the switch, as SkyDemonConnect's last answer had it, loadsOn
-      // the fuel and payload's own. The rest is the flight's, see reset,
+      // the fuel and payload's own, refuelOn that of the fuel at a stop,
+      // see keepsFuel. The rest is the flight's, see reset,
       // set here too for their types.
       this.on = true;
       this.loadsOn = true;
+      this.refuelOn = true;
       // next: the frequency called next, on COM1's standby.
       this.next = new NextCall(this);
       // nextVor: the VOR flown to next, on NAV1's.
@@ -1365,6 +1367,7 @@
      * Stations added or gone are the aircraft's, taken as they are, and so
      * is what changed since the early load as the power came on, see
      * booting: the record is taken anew, and they are loaded once more.
+     * Where the fuel is kept, see keepsFuel, any change of it is followed.
      */
     lookLoads() {
       const r = this.loads;
@@ -1406,7 +1409,10 @@
       // time since, also where they started meanwhile, the rest carried
       // to the next look: more than the tolerance is the pilot's.
       const gone = r.gallons - now.gallons;
-      if (gone < -FUEL_TOLERANCE_GAL) {
+      if (this.keepsFuel()) {
+        // The pilot's to refuel, with the payload still loaded.
+        r.gallons = now.gallons;
+      } else if (gone < -FUEL_TOLERANCE_GAL) {
         mark();
       } else if (gone > 0 && r.ran) {
         // Looked at each second then, see lookPower: no engine's burn.
@@ -2037,7 +2043,9 @@
       return this.tellMore(
         base,
         base.lines.filter((b) => !b.startsWith(LOADS_NOT_TEXT)).concat(news),
-        base.parts.concat(summaryParts([], !!line && line.ok, route)),
+        base.parts.concat(
+          summaryParts([], !!line && line.ok, route, !!line && line.kept),
+        ),
         base.failed.concat(line && !line.ok ? ["LOAD"] : []),
         route,
       );
@@ -2287,7 +2295,7 @@
       }
       /** @type {string[]} */
       const skipped = [];
-      const plan = loadsPlan(w, this.loads, skipped);
+      const plan = loadsPlan(w, this.loads, skipped, this.keepsFuel());
       /** @type {EarlyLoads} */
       const early = {
         route,
@@ -2767,6 +2775,17 @@
     }
 
     /**
+     * Whether the fuel aboard stays, and only the payload loads: at a stop,
+     * after a landing of this flight and no move since, with the switch
+     * Refuel at stops off. Load with a tap loads both all the same.
+     */
+    keepsFuel() {
+      return (
+        !this.refuelOn && this.landing > 0 && this.movedFor !== this.landing
+      );
+    }
+
+    /**
      * Whether a set-up no longer sets the transponder: once in the flight,
      * not in a turnaround, see transponderSteps.
      */
@@ -2802,7 +2821,7 @@
         // Its own read back would see these as the pilot's change.
         skipped.push(LOADS_NOT_TEXT + LOAD_RUNS_WHY);
       } else if (!alone) {
-        plan = loadsPlan(found, this.loads, skipped);
+        plan = loadsPlan(found, this.loads, skipped, this.keepsFuel());
       }
       // The flight's first set-up that loads none: what the aircraft
       // holds is the record from now on, also with the engines running;
@@ -2867,7 +2886,7 @@
       const told = setupTold(
         route,
         head.concat(lines, loads.lines, own.lines, d.skipped),
-        summaryParts(steps, !!load && load.ok, route),
+        summaryParts(steps, !!load && load.ok, route, !!load && load.kept),
         failed,
       );
       this.tell(told, bad.concat(loads.bad));

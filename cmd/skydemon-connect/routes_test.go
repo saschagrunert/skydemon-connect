@@ -134,6 +134,7 @@ func testLinks(t *testing.T, w *gtn.Writer) routeLinks {
 	server := testLink(testutil.Log(t))
 	server.setup, server.setupLoads = offSetup{}, offSetup{}
 	server.setupNext, server.setupBug = offSetup{}, offSetup{}
+	server.setupRefuel = offSetup{}
 
 	return routeLinks{
 		gtn:        w,
@@ -930,7 +931,8 @@ func TestRunRoutesKeepsToken(t *testing.T) {
 		}
 
 		// The cockpit set-up's switch as the app keeps it.
-		off := `"cockpitSetup":false,"cockpitLoads":false,"cockpitNext":false,"cockpitBug":false`
+		off := `"cockpitSetup":false,"cockpitLoads":false,"cockpitNext":false,"cockpitBug":false,` +
+			`"cockpitRefuel":false`
 		if !strings.Contains(string(answers[i].Body), off) {
 			t.Errorf("start %d: %s", i+1, answers[i].Body)
 		}
@@ -997,6 +999,7 @@ func testRunRoutesOff(t *testing.T, reason, want string) {
 	link.simFlight = func() int { return 3 }
 	link.setup, link.setupLoads = offSetup{}, offSetup{}
 	link.setupNext, link.setupBug = offSetup{}, offSetup{}
+	link.setupRefuel = offSetup{}
 
 	go func() {
 		runRoutesOffWith(ctx, l, env, routeLinks{server: link, problems: problems}, reason)
@@ -1018,6 +1021,7 @@ func testRunRoutesOff(t *testing.T, reason, want string) {
 		!strings.Contains(string(answer.Body), want) ||
 		!strings.Contains(string(answer.Body), `"cockpitSetup":false,"cockpitLoads":false`) ||
 		!strings.Contains(string(answer.Body), `"cockpitNext":false,"cockpitBug":false`) ||
+		!strings.Contains(string(answer.Body), `"cockpitRefuel":false`) ||
 		!strings.Contains(string(answer.Body), `"simFlight":3`) ||
 		!strings.Contains(string(answer.Body), `"version":"`+version+`"`) ||
 		proof != routeserver.Proof(stampToken(t, communityOf(t, script)), answer) {
@@ -1055,6 +1059,7 @@ func TestRunRoutesOffUnserved(t *testing.T) {
 		link := testLink(l)
 		link.setup, link.setupLoads = offSetup{}, offSetup{}
 		link.setupNext, link.setupBug = offSetup{}, offSetup{}
+		link.setupRefuel = offSetup{}
 
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -1297,6 +1302,7 @@ func TestRunRoutesOffOwners(t *testing.T) {
 	link := testLink(l)
 	link.setup, link.setupLoads = offSetup{}, offSetup{}
 	link.setupNext, link.setupBug = offSetup{}, offSetup{}
+	link.setupRefuel = offSetup{}
 
 	// Done at once: only the token is read, and nothing served.
 	ctx, cancel := context.WithCancel(t.Context())

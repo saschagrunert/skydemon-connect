@@ -3,7 +3,7 @@
   /**
    * The switches of the cockpit set-up, by name: param, SETUP_URL's; what,
    * as the log says it; isOn, the switch in its answer.
-   * @type {Record<"setup" | "loads" | "next" | "bug", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
+   * @type {Record<"setup" | "loads" | "refuel" | "next" | "bug", { param: string, what: string, isOn: (done: SetupResult) => boolean }>}
    */
   const COCKPIT_SWITCHES = {
     setup: {
@@ -15,6 +15,11 @@
       param: SETUP_LOADS_PARAM,
       what: "fuel and payload in the cockpit set-up",
       isOn: (done) => done.cockpitLoads,
+    },
+    refuel: {
+      param: SETUP_REFUEL_PARAM,
+      what: "refuel at stops",
+      isOn: (done) => done.cockpitRefuel,
     },
     next: {
       param: SETUP_NEXT_PARAM,
@@ -30,9 +35,9 @@
 
   /**
    * A switch of the cockpit set-up on the app's page, of the set-up, of the
-   * fuel and payload in it, of the next frequency on COM1's standby or of the
-   * heading bug and course, see COCKPIT_SWITCHES and HeadingBug, which
-   * SkyDemonConnect keeps across flights, for the route plugin too, see
+   * fuel and payload in it, of the fuel at a stop, of the next frequency on
+   * COM1's standby or of the heading bug and course, see
+   * COCKPIT_SWITCHES and HeadingBug, which SkyDemonConnect keeps across flights, for the route plugin too, see
    * CockpitSetup: on as its answers tell it, see takeIn, until a tap turns
    * it over with a POST to SETUP_URL, see toggle. status says what failed,
    * "" while nothing did; changed is called with the switch as
@@ -140,7 +145,8 @@
 
   /**
    * The switch of the page of s for of, see COCKPIT_SWITCHES, whose set-up
-   * then has it: see switchSetup, switchLoads, NextCall and HeadingBug.
+   * then has it: see switchSetup, switchLoads, switchRefuel, NextCall and
+   * HeadingBug.
    * @param {Sender} s
    * @param {keyof typeof COCKPIT_SWITCHES} of
    */
@@ -148,6 +154,7 @@
     const changed = {
       setup: (/** @type {boolean} */ on) => s.switchSetup(on),
       loads: (/** @type {boolean} */ on) => s.switchLoads(on),
+      refuel: (/** @type {boolean} */ on) => s.switchRefuel(on),
       next: (/** @type {boolean} */ on) => {
         s.setup.next.on = on;
       },

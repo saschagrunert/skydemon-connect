@@ -122,6 +122,9 @@ type serverLink struct {
 	// setupBug keeps alike the switch of the heading bug and course, see
 	// cockpitBugOf.
 	setupBug routeserver.Setup
+	// setupRefuel keeps alike the switch of the fuel at a stop, see
+	// cockpitRefuelOf.
+	setupRefuel routeserver.Setup
 	// simFlight is the flight the sim runs, see
 	// routeserver.Config.SimFlight, nil for none. Set before the route
 	// server is made.

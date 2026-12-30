@@ -132,7 +132,6 @@
         () => this.setup.takeLoads(),
       );
       this.loader.legs = () => this.tracker.blocks.takeoffs.length;
-      this.loader.landing = () => this.setup.landing;
       this.loadStatus = this.loader.status;
       this.loadMark = this.loader.mark;
       this.mass = this.loader.mass;
@@ -312,16 +311,15 @@
       this.pluginFor = null;
       /** @type {string[]} */
       this.pluginEarlier = [];
-      // arrivalSaid is the line of the arrival presets last notified in
-      // this flight, the app's own or a route plugin's, "" for none: see
-      // sayArrival and notifyArrival.
+      // arrivalSaid is the arrival presets' line last notified in this
+      // flight, "" for none: see sayArrival and notifyArrival.
       this.arrivalSaid = "";
-      // setupsRunning counts the app's own set-ups tried that haven't
-      // said yet how they went, see saySetup: one may have put its values
-      // and loads in, not yet read back.
+      // setupsRunning counts the app's own set-ups tried that haven't said
+      // how they went, see saySetup: what they put in may not be read back.
       this.setupsRunning = 0;
       this.setupSwitch = cockpitSwitch(this, "setup");
       this.loadsSwitch = cockpitSwitch(this, "loads");
+      this.refuelSwitch = cockpitSwitch(this, "refuel");
       this.nextSwitch = cockpitSwitch(this, "next");
       this.bugSwitch = cockpitSwitch(this, "bug");
       // bugSaid is what the heading bug was last set to at takeoff or on
@@ -579,6 +577,7 @@
       this.setup.loading = () => this.loader.loading;
       // Even a partial load by the set-up replaces the previous one.
       this.setup.onLoad = () => this.loader.forget();
+      this.loader.landing = () => this.setup.landing;
     }
 
     /**
@@ -588,6 +587,15 @@
      */
     switchLoads(on) {
       this.setup.loadsOn = on;
+      this.refreshPage();
+    }
+
+    /**
+     * Turns the fuel at a stop on or off alike, see CockpitSetup.keepsFuel.
+     * @param {boolean} on
+     */
+    switchRefuel(on) {
+      this.setup.refuelOn = on;
       this.refreshPage();
     }
 
@@ -1347,6 +1355,7 @@
             next,
             this.loadsSwitch.on.get() && !steps.noLoads && !steps.early,
             steps.coded,
+            this.setup.keepsFuel(),
           );
         }
       } catch (e) {
@@ -2002,7 +2011,11 @@
       const loads =
         this.loadsSwitch.on.get() &&
         !(record && record.own && ownWhy(record, route));
-      const fuel = loads && plannedFuel(route) !== null && !skipsFuel(route);
+      const fuel =
+        loads &&
+        plannedFuel(route) !== null &&
+        !skipsFuel(route) &&
+        !s.keepsFuel();
       const payload = loads && (route.loads || []).some((l) => !l.fuel);
       const sets = !this.setupSwitch.on.get()
         ? ""
@@ -2334,7 +2347,9 @@
         const not = steps ? steps.noLoads : this.noLoads(route);
         return not
           ? "The cockpit set-up won't load them: " + not
-          : "Will be loaded with the cockpit set-up";
+          : this.setup.keepsFuel()
+            ? "The payload will be loaded with the cockpit set-up, the fuel aboard stays"
+            : "Will be loaded with the cockpit set-up";
       }
       return this.toldLoads(route) ? "" : this.setupLater(route);
     }
