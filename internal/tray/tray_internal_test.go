@@ -371,6 +371,45 @@ func TestCommandRoutes(t *testing.T) {
 	}
 }
 
+// Copy ICAO flight plan hands its route on as File on VATSIM does, with the
+// revision the menu showed, and the tray's report; without, nothing
+// happens.
+func TestCommandCopyPlan(t *testing.T) {
+	t.Parallel()
+
+	var copied []string
+
+	clicked := &tray{
+		opts: Options{
+			Log:  testutil.Log(t),
+			Feed: feed.New(feed.Outputs{}, testutil.Log(t)),
+			CopyPlan: func(route int, revision string, report func(string, bool)) {
+				copied = append(copied, strconv.Itoa(route)+revision)
+
+				report("copied", false)
+			},
+			FormRoutes: func() ([]FormRoute, string) {
+				return []FormRoute{{Number: 1, Now: true}, {Number: 2}}, "save"
+			},
+		},
+		notes: make(chan note, 8),
+		ui:    &fakeUI{onMenu: func([]menuItem) int { return idCopyRoute + 2 }},
+	}
+	clicked.window.Store(fakeHWND)
+
+	clicked.showMenu()
+	clicked.command(idCopyPlan)
+
+	clicked.opts.CopyPlan = nil
+
+	clicked.showMenu()
+	clicked.command(idCopyPlan)
+
+	if !slices.Equal(copied, []string{"2save", "0"}) {
+		t.Errorf("copied %q", copied)
+	}
+}
+
 // Open log without a log, which the menu greys out, still only tells why.
 func TestCommandOpenLogWithoutLog(t *testing.T) {
 	t.Parallel()

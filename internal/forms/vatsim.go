@@ -315,7 +315,38 @@ const (
 	equipmentUnknown = "N"
 	speedUnknown     = "N0000"
 	levelUnknown     = "A000"
+	timeUnknown      = "0000"
 )
+
+// Message is the plan as an ICAO flight plan message, an item a line, for
+// the pilot to paste where a network takes one, e.g. IVAO: with the points
+// in item 15, and placeholders for what Missing tells. As ICAO's, it has
+// no item 19, so neither Endurance nor Passengers.
+func (p *Plan) Message() string { return p.message(p.Route) }
+
+// Missing is what the plan doesn't know and Message has a placeholder for,
+// each with that, e.g. "aircraft type (ZZZZ)", for the pilot to correct.
+func (p *Plan) Missing() []string {
+	var out []string
+
+	for _, item := range []struct {
+		missing    bool
+		name, with string
+	}{
+		{p.Type == "", "aircraft type", typeUnknown},
+		{p.Wake == "", "wake category", wakeUnknown},
+		{p.Equipment == "", "equipment", equipmentUnknown},
+		{p.speed() == "", "speed", speedUnknown},
+		{p.level() == "", "level", levelUnknown},
+		{duration(p.EET) == "", "flight time", timeUnknown},
+	} {
+		if item.missing {
+			out = append(out, item.name+" ("+item.with+")")
+		}
+	}
+
+	return out
+}
 
 // message is the plan as an ICAO flight plan message, an item a line,
 // with route as item 15's route, and placeholders where the plan doesn't
@@ -344,9 +375,9 @@ func (p *Plan) message(route string) string {
 		p.Callsign, rules,
 		or(p.Type, typeUnknown), or(p.Wake, wakeUnknown),
 		or(p.Equipment, equipmentUnknown), or(p.Transponder, equipmentUnknown),
-		p.Departure, or(clock(p, "1504"), "0000"),
+		p.Departure, or(clock(p, "1504"), timeUnknown),
 		or(p.speed(), speedUnknown), or(p.level(), levelUnknown), route,
-		p.Destination, or(duration(p.EET), "0000"), alternate, other)
+		p.Destination, or(duration(p.EET), timeUnknown), alternate, other)
 }
 
 // name fills in the codes of r's aerodromes, among airports and codes, see

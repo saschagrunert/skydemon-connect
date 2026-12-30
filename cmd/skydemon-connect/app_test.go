@@ -811,16 +811,18 @@ func TestStartFeedRoutes(t *testing.T) {
 
 			synctest.Wait()
 
-			// The tray's File on VATSIM, Plan in SimBrief, Route for the
-			// avionics and Save route for MSFS, off with -no-route.
+			// The tray's File on VATSIM, Copy ICAO flight plan, Plan in
+			// SimBrief, Route for the avionics and Save route for MSFS, off with -no-route.
 			updates := appupdate.New(updateConfig(c, "", r.settings, notRunning, testutil.Log(t)))
 
 			opts := trayOptions(c, r, updates, "", "", testutil.Log(t))
 			if (opts.VATSIM == nil) != noRoute || (opts.SimBrief == nil) != noRoute ||
-				(opts.UseRoute == nil) != noRoute || (opts.MSFSPlan == nil) != noRoute {
-				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, avionics %v, MSFS %v", noRoute,
+				(opts.UseRoute == nil) != noRoute || (opts.MSFSPlan == nil) != noRoute ||
+				(opts.CopyPlan == nil) != noRoute {
+				t.Errorf("-no-route %v: VATSIM %v, SimBrief %v, avionics %v, MSFS %v, "+
+					"copy %v", noRoute,
 					opts.VATSIM != nil, opts.SimBrief != nil, opts.UseRoute != nil,
-					opts.MSFSPlan != nil)
+					opts.MSFSPlan != nil, opts.CopyPlan != nil)
 			}
 
 			select {

@@ -1122,8 +1122,8 @@ a menu line says why the routes don't reach the avionics while it lasts.
 
   See **Open log**, e.g. for security software.
 
-- `File on VATSIM (SkyDemon routes are off)`, so **Plan in SimBrief** and
-  **Save route for MSFS**
+- `File on VATSIM (SkyDemon routes are off)`, so **Copy ICAO flight plan**,
+  **Plan in SimBrief** and **Save route for MSFS**
 
   Turn SkyDemon routes on. [Why](rules.md#the-tray-and-the-log)
 
@@ -1490,10 +1490,24 @@ The EFB app shows most of them too.
 - `No flight plan for VATSIM: SkyDemon's aircraft has no registration for the callsign`,
   `… makes a callsign longer than the 7 characters of a flight plan`,
   `… the route has too many points for VATSIM's form`,
-  `No plan for SimBrief: the route has too many points for SimBrief's dispatch page`
+  `No plan for SimBrief: the route has too many points for SimBrief's dispatch page`,
+  `No ICAO flight plan: …`
 
   Set the registration in SkyDemon, or split the route.
   [Why](rules.md#vatsims-form)
+
+- `Copied the ICAO flight plan of …, … to …, off blocks at …. Paste it on your network's site, check it and file it there.`,
+  with
+  `SkyDemon doesn't tell the …: correct what stands in for it there.` and
+  `It holds neither the persons on board nor the endurance (…): type them in there.`
+
+  Do so, see
+  [Filing on IVAO and other networks](flight-plans.md#filing-on-ivao-and-other-networks).
+  [Why](rules.md#the-icao-flight-plan)
+
+- `Couldn't copy the ICAO flight plan: another program is using the clipboard.`
+
+  Click again; if it stays, quit clipboard managers and remote desktops.
 
 - `Saved … in …: load it in MSFS's World Map.`, with
   `Its aerodromes are user waypoints until MSFS gives its airports: start a flight in MSFS once, then click Save route for MSFS again.`;

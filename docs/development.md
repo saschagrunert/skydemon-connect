@@ -119,8 +119,8 @@ wiring of the packages below into the tray's run and the console's.
   files, and knows SkyDemon's Aircraft and Waypoints folders beside
   Routes.
 - `internal/foreflight`: the ForeFlight simulator messages SkyDemon reads.
-- `internal/forms`: fills in VATSIM's flight plan form and SimBrief's
-  dispatch page.
+- `internal/forms`: makes the ICAO flight plan, and fills in VATSIM's
+  flight plan form and SimBrief's dispatch page.
 - `internal/gdl90`: the GDL90 messages of the own aircraft, the traffic
   and the weather.
 - `internal/geoid`: how far mean sea level is from the WGS-84 ellipsoid,

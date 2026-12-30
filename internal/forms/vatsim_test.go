@@ -178,7 +178,7 @@ func TestFixtures(t *testing.T) {
 			p := newPlan(t, &r, tc.airports, now())
 			p.EET = tc.eet
 
-			if got := p.FPL(); got != tc.fpl {
+			if got := p.Message(); got != tc.fpl {
 				t.Errorf("FPL\n%s\nwant\n%s", got, tc.fpl)
 			}
 
@@ -326,9 +326,38 @@ func TestTransponderOnly(t *testing.T) {
 	p := newPlan(t, &r, nil, now())
 
 	q := query(t, &p)
-	if lines := strings.Split(p.FPL(), "\n-"); lines[1] != "DA40/L-N/S" ||
+	if lines := strings.Split(p.Message(), "\n-"); lines[1] != "DA40/L-N/S" ||
 		q.Get("equipment") != "" || q.Get("transponder") != "S" {
-		t.Errorf("FPL %q, query %v", p.FPL(), q)
+		t.Errorf("FPL %q, query %v", p.Message(), q)
+	}
+}
+
+// Missing tells each placeholder of the message, and nothing of a plan
+// that has everything; a VFR one's level is VFR, never missing.
+func TestMissing(t *testing.T) {
+	t.Parallel()
+
+	full := parseFile(t, "LeipzigHalle - Karlovy Vary.flightplan")
+	known := newPlan(t, &full, airports(), now())
+	known.EET = time.Hour
+
+	for _, tc := range []struct {
+		name string
+		plan forms.Plan
+		want []string
+	}{
+		{"everything known", known, nil},
+		{"VFR", forms.Plan{VFR: true}, []string{
+			"aircraft type (ZZZZ)", "wake category (L)", "equipment (N)", "speed (N0000)",
+			"flight time (0000)",
+		}},
+		{"IFR", forms.Plan{
+			Type: "C172", Wake: "L", Equipment: "S", SpeedKt: 100, EET: time.Hour,
+		}, []string{"level (A000)"}},
+	} {
+		if got := tc.plan.Missing(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -341,7 +370,7 @@ func TestWithoutOther(t *testing.T) {
 		Destination: "EDDP", Route: "DCT",
 	}
 
-	if fpl := p.FPL(); !strings.HasSuffix(fpl, "\n-0)") {
+	if fpl := p.Message(); !strings.HasSuffix(fpl, "\n-0)") {
 		t.Errorf("FPL %q", fpl)
 	}
 }
@@ -367,7 +396,7 @@ func TestMessageTime(t *testing.T) {
 				Destination: "EDDP", Route: "DCT", OffBlock: tc.off,
 			}
 
-			if fpl := p.FPL(); !strings.Contains(fpl, tc.want) {
+			if fpl := p.Message(); !strings.Contains(fpl, tc.want) {
 				t.Errorf("FPL %q, want %q in it", fpl, tc.want)
 			}
 		})
@@ -508,7 +537,7 @@ func TestCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if p.Route != tc.route || !strings.Contains(p.FPL(), "-N0000VFR "+tc.route+"\n") ||
+		if p.Route != tc.route || !strings.Contains(p.Message(), "-N0000VFR "+tc.route+"\n") ||
 			query(t, &p).Get("route") != tc.route {
 			t.Errorf("%s: route %q, want %q", tc.name, p.Route, tc.route)
 		}
@@ -612,7 +641,7 @@ func TestAlternate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		fpl := p.FPL()
+		fpl := p.Message()
 		other := strings.Contains(fpl, " ALTN/5030N00715E)")
 
 		if q := query(t, &p); p.Alternate != tc.want || q.Get("alternate") != tc.want ||
@@ -766,11 +795,11 @@ func TestAircraft(t *testing.T) {
 			r := parse(t, tc.aircraft, ifr(tc.level))
 			p := newPlan(t, &r, nil, now())
 			p.EET = tc.eet
-			lines := strings.Split(p.FPL(), "\n-")
+			lines := strings.Split(p.Message(), "\n-")
 
 			if len(lines) != 6 || lines[1] != tc.item9 || lines[3] != tc.item15 ||
 				lines[4] != tc.item16 {
-				t.Errorf("FPL %q", p.FPL())
+				t.Errorf("FPL %q", p.Message())
 			}
 
 			other := slices.DeleteFunc(slices.Clone(p.Other), func(s string) bool {
@@ -806,10 +835,10 @@ func TestOffBlock(t *testing.T) {
 		{time.Date(2027, 1, 1, 0, 30, 0, 0, time.FixedZone("CET", 3600)), "2345", "261231"},
 	} {
 		p := newPlan(t, &r, nil, tc.now)
-		lines := strings.Split(p.FPL(), "\n-")
+		lines := strings.Split(p.Message(), "\n-")
 
 		if lines[2] != "ZZZZ"+tc.time || !slices.Contains(p.Other, "DOF/"+tc.dof) {
-			t.Errorf("%v: %q", tc.now, p.FPL())
+			t.Errorf("%v: %q", tc.now, p.Message())
 		}
 	}
 
@@ -940,9 +969,9 @@ func TestIFRLevels(t *testing.T) {
 				` Rules="Ifr" CruiseProfile="Cruise">`+tc.legs+`</PrimaryRoute>`)
 			p := newPlan(t, &r, nil, now())
 
-			lines := strings.Split(p.FPL(), "\n-")
+			lines := strings.Split(p.Message(), "\n-")
 			if len(lines) != 6 || lines[3] != tc.item15 || lines[1] != "ZZZZ/L-N/N" {
-				t.Errorf("FPL %q", p.FPL())
+				t.Errorf("FPL %q", p.Message())
 			}
 
 			q := query(t, &p)

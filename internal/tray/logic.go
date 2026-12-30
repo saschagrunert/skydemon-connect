@@ -24,21 +24,24 @@ const (
 	idCheck    = 106
 	idWindow   = 107
 	idHelp     = 108
+	idCopyPlan = 109
 	idQuit     = 999
-	// idVATSIMRoute, idSimBriefRoute and idUseRoute are File on VATSIM's,
-	// Plan in SimBrief's and Route for the avionics' items of the route of
-	// each number, see Options.FormRoutes, as their IDs plus the number,
-	// which maxMenuRoute keeps below the next's.
+	// idVATSIMRoute, idSimBriefRoute, idUseRoute and idCopyRoute are File
+	// on VATSIM's, Plan in SimBrief's, Route for the avionics' and Copy
+	// ICAO flight plan's items of the route of each number, see
+	// Options.FormRoutes, as their IDs plus the number, which maxMenuRoute
+	// keeps below the next's.
 	idVATSIMRoute   = 1000
 	idSimBriefRoute = 2000
 	idUseRoute      = 3000
+	idCopyRoute     = 4000
 	maxMenuRoute    = 999
 )
 
 // routeCommand is the submenu's ID and the route number of the command
 // cmd of a route's item, see idVATSIMRoute, ok false for another command.
 func routeCommand(cmd int) (int, int, bool) {
-	for _, base := range []int{idVATSIMRoute, idSimBriefRoute, idUseRoute} {
+	for _, base := range []int{idVATSIMRoute, idSimBriefRoute, idUseRoute, idCopyRoute} {
 		if n := cmd - base; n >= 1 && n <= maxMenuRoute {
 			return base, n, true
 		}
@@ -243,6 +246,11 @@ const (
 	// SkyDemon's folder.
 	vatsimText    = "File on VATSIM…"
 	noVATSIMStart = "File on VATSIM ("
+	// copyPlanText copies the ICAO flight plan of the route to the
+	// clipboard, for the networks without a form here; greyed out as
+	// vatsimText, and a submenu of the same text for several routes.
+	copyPlanText    = "Copy ICAO flight plan"
+	noCopyPlanStart = "Copy ICAO flight plan ("
 	// simbriefText opens SimBrief's dispatch page, filled in, as
 	// vatsimText VATSIM's form.
 	simbriefText    = "Plan in SimBrief…"
@@ -287,6 +295,8 @@ type menuState struct {
 	// noVATSIM is why File on VATSIM can't work, "" when it can, and
 	// noSimBrief why Plan in SimBrief can't.
 	noVATSIM, noSimBrief string
+	// noCopyPlan is why Copy ICAO flight plan can't work, "" when it can.
+	noCopyPlan string
 	// routes are the newest file's routes for the forms, see
 	// Options.FormRoutes: with two or more, each form's item is a submenu.
 	routes []FormRoute
@@ -326,6 +336,8 @@ func menu(s *menuState) []menuItem {
 
 	file := formItem(menuItem{text: vatsimText, id: idVATSIM}, noVATSIMStart, s.noVATSIM,
 		vatsimRoutesText, idVATSIMRoute, s.routes)
+	copyPlan := formItem(menuItem{text: copyPlanText, id: idCopyPlan}, noCopyPlanStart,
+		s.noCopyPlan, copyPlanText, idCopyRoute, s.routes)
 	plan := formItem(menuItem{text: simbriefText, id: idSimBrief}, noSimBriefStart,
 		s.noSimBrief, simbriefRoutesText, idSimBriefRoute, s.routes)
 
@@ -347,6 +359,7 @@ func menu(s *menuState) []menuItem {
 
 	items = append(items,
 		file,
+		copyPlan,
 		plan,
 		importPlan,
 		msfsPlan,
@@ -362,7 +375,8 @@ func menu(s *menuState) []menuItem {
 	)
 }
 
-// formItem is a form's item, File on VATSIM's or Plan in SimBrief's:
+// formItem is a form's item, File on VATSIM's, Copy ICAO flight plan's or
+// Plan in SimBrief's:
 // plain, greyed out with why it can't, after noStart, or, of a file of
 // several routes, the submenu of routes, see routeItems, of routesText,
 // their IDs from base.

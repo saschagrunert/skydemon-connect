@@ -76,8 +76,8 @@ func TestSimBrief(t *testing.T) {
 	if q.Get("aircraft") != "DA40" || q.Get("altitude") != "2300" ||
 		q.Get("route") != "DCT EDKB DCT 5034N00710E DCT 5037N00645E DCT 5041N00636E"+
 			" DCT 5042N00625E DCT NVO" ||
-		!strings.HasPrefix(p.FPL(), "(FPL-DEXXE-VG\n-DA40/L-N/N\n-EDDK1225\n") {
-		t.Errorf("VATSIM's form %v, FPL %q", q, p.FPL())
+		!strings.HasPrefix(p.Message(), "(FPL-DEXXE-VG\n-DA40/L-N/N\n-EDDK1225\n") {
+		t.Errorf("VATSIM's form %v, FPL %q", q, p.Message())
 	}
 }
 
@@ -555,8 +555,8 @@ func TestDraft(t *testing.T) {
 	p := newPlan(t, &r, airports(), now())
 
 	d, err := forms.Draft(&r, airports(), nil, now())
-	if err != nil || d.FPL() != p.FPL() {
-		t.Errorf("draft %q, plan %q, %v", d.FPL(), p.FPL(), err)
+	if err != nil || d.Message() != p.Message() {
+		t.Errorf("draft %q, plan %q, %v", d.Message(), p.Message(), err)
 	}
 
 	r.Aircraft.Registration = ""

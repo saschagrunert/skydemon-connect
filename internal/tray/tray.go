@@ -177,15 +177,21 @@ type Options struct {
 	// item's submenu, see FormRoutes, 0 for the route handed out. Nil,
 	// with -no-route, greys the item out.
 	VATSIM func(route int, revision string, report func(text string, isErr bool))
+	// CopyPlan, called by "Copy ICAO flight plan", copies the ICAO flight
+	// plan of the newest route to the clipboard in the background, and
+	// hands what to tell to report as VATSIM does, also once copied. Nil,
+	// with -no-route, greys the item out.
+	CopyPlan func(route int, revision string, report func(text string, isErr bool))
 	// SimBrief, called by "Plan in SimBrief…", opens SimBrief's dispatch
 	// page filled in with the newest route as VATSIM opens VATSIM's form.
 	// Nil, with -no-route, greys the item out.
 	SimBrief func(route int, revision string, report func(text string, isErr bool))
 	// FormRoutes, if set, returns the routes of the newest file VATSIM's
 	// form and SimBrief's page can be filled in with, asked each time the
-	// menu opens: with two or more, File on VATSIM and Plan in SimBrief
-	// are submenus of them. Each item sends its Number and the revision
-	// returned with the list to VATSIM, SimBrief or UseRoute. Now marks
+	// menu opens: with two or more, File on VATSIM, Copy ICAO flight plan
+	// and Plan in SimBrief are submenus of them. Each item sends its Number
+	// and the revision returned with the list to VATSIM, CopyPlan, SimBrief
+	// or UseRoute. Now marks
 	// the route handed out.
 	FormRoutes func() ([]FormRoute, string)
 	// UseRoute, called by an item of "Route for the avionics", there while
