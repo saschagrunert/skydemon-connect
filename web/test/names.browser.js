@@ -331,6 +331,17 @@ browserTest(
       const all = await faults(page, { cuts: true });
       assert.deepEqual(all, [], `at ${width} px`);
     }
+
+    // Nothing is cut on paper, nor needs a gap there.
+    await page.setViewportSize({ width: 744, height: 844 });
+    await page.locator(".legs .clipped").waitFor();
+    await page.emulateMedia({ media: "print" });
+    const gaps = await rows
+      .locator("td:first-child > b")
+      .evaluateAll((names) =>
+        names.map((name) => getComputedStyle(name).marginRight),
+      );
+    assert.deepEqual([...new Set(gaps)], ["0px"]);
   },
 );
 

@@ -267,7 +267,9 @@ browserTest(
       await row(page, name)
         .and(page.locator('[aria-checked="true"]'))
         .waitFor();
-      const shown = await page.locator(".legs td.alt").allInnerTexts();
+      const shown = await page
+        .locator(".legs td.alt:not(.as-before)")
+        .allInnerTexts();
       assert.deepEqual(shown.join(" ").match(/\d,\d{3}/g), levels);
     };
     const asPlanned = ["1,500", "2,500", "3,500"];
