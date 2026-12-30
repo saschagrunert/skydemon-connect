@@ -8,6 +8,7 @@ which names its points go by is in
 
 - [Filing on VATSIM](#filing-on-vatsim)
 - [Flight plans for MSFS](#flight-plans-for-msfs)
+- [VFR with BeyondATC](#vfr-with-beyondatc)
 
 ## Filing on VATSIM
 
@@ -51,3 +52,27 @@ got their names, e.g. the first time a country is flown in. Delete the
 plans you no longer need.
 
 The exact rules: [MSFS's flight plans](rules.md#msfss-flight-plans).
+
+## VFR with BeyondATC
+
+BeyondATC needs a flight plan for a VFR flight too, and takes it from a
+file, SimBrief or MSFS's World Map, see
+[its wiki](https://wiki.beyondatc.net/vfr/setting-up/). From SkyDemon,
+the file is the shortest way:
+
+1. Click **Save route for MSFS** in the tray menu, as for
+   [MSFS](#flight-plans-for-msfs). If the box says that the plan has no
+   sim airports, save it again once you started a flight: BeyondATC may
+   not know the departure and the destination without them.
+2. In BeyondATC's main menu, select VFR, choose the file import and pick
+   that `.pln` file.
+
+Or generate the plan [in SimBrief](simbrief.md#planning-in-simbrief),
+check that its flight rules are VFR, and choose SimBrief in BeyondATC.
+
+BeyondATC's wiki says that it takes `.pln` files, but SkyDemonConnect's
+are untried in it, so check the departure and the destination it shows.
+Don't count on it knowing the points between, e.g. reporting points: the
+wiki says that VFR doesn't use routes yet, nor binds you to the plan. The
+wiki has VFR guides for the United States, the United Kingdom and
+Australia so far.

@@ -39,7 +39,8 @@ brings:
   [SimBrief](docs/simbrief.md):** their forms filled in with the route,
   and your new SimBrief plans as SkyDemon routes, by themselves.
 - [**MSFS's World Map:**](docs/flight-plans.md#flight-plans-for-msfs) the
-  route as a flight plan for MSFS.
+  route as a flight plan for MSFS, also for
+  [VFR with BeyondATC](docs/flight-plans.md#vfr-with-beyondatc).
 - [**A planner in the browser:**](docs/web.md) your SkyDemon routes
   compared by altitude, power, route and aircraft, also on a tablet or
   phone and without the app:
