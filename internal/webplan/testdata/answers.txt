@@ -610,6 +610,10 @@ plan.points[4].procedure null
 plan.procedures []
 plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemon":240,"skydemonWithFuel":true,"withFuel":true}
 plan.still null
+plan.terrain.files ["N40E000.gz"]
+plan.terrain.highest null
+plan.terrain.low []
+plan.terrain.tightest null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 55
 plan.weight.landingKg 1039
@@ -798,6 +802,10 @@ plan.points[4].procedure null
 plan.procedures []
 plan.rate {"fuel":"avgas","hourly":195,"own":false,"per":"L","price":0,"skydemon":195,"skydemonWithFuel":true,"withFuel":true}
 plan.still null
+plan.terrain.files ["N40E000.gz"]
+plan.terrain.highest null
+plan.terrain.low []
+plan.terrain.tightest null
 plan.weight.emptyKg 779
 plan.weight.fuelKg 77
 plan.weight.landingKg 1011
@@ -1081,6 +1089,10 @@ plan.points[2].procedure null
 plan.procedures []
 plan.rate {"fuel":"diesel","hourly":240,"own":false,"per":"L","price":0,"skydemon":240,"skydemonWithFuel":true,"withFuel":true}
 plan.still null
+plan.terrain.files ["N40E000.gz"]
+plan.terrain.highest null
+plan.terrain.low []
+plan.terrain.tightest null
 plan.weight.emptyKg 825
 plan.weight.fuelKg 58
 plan.weight.landingKg 1042
@@ -1481,6 +1493,10 @@ plan.procedures[0] {"ends":"to BRAVO","kind":"SID","name":"ALPHA2","runway":"16R
 plan.procedures[1] {"ends":"via DELTA","kind":"STAR","name":"DELTA3","runway":"21"}
 plan.rate null
 plan.still null
+plan.terrain.files ["N40W140.gz","N40W120.gz"]
+plan.terrain.highest null
+plan.terrain.low []
+plan.terrain.tightest null
 plan.weight null
 
 simbriefLink {"departure":1781961300000,"left":[],"level":"FL330","planned":false,"steps":false,"url":"https://dispatch.simbrief.com/options/custom?orig=KAAA&dest=KBBB&altn=KCCC&type=BE36&reg=N123AB&callsign=N123AB&pax=3&units=LBS&minfob=0.500&minfob_units=wgt&cargo=0.060&fl=33000&flightrules=i&date=20JUN26&deph=13&depm=15&route=BRAVO+DCT+CHRLY+DCT+DELTA"}

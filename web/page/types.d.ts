@@ -249,6 +249,11 @@ export interface View {
    * false where it can't, then the page is made again.
    */
   update?(): boolean;
+  /**
+   * Shows the ground as it came. Alone, as it comes by itself, so that the
+   * rest isn't made anew while the pilot uses it.
+   */
+  updateTerrain?(): void;
   /** Called before it goes. */
   gone?(): void;
 }
@@ -332,6 +337,11 @@ export interface App {
    * error: see Opening.nameless.
    */
   nameless(error: unknown): Notice | null;
+  /**
+   * Loads files of the ground, PlanTerrain.files, and then has the page show
+   * it, see View.updateTerrain and Session.fetchTerrain.
+   */
+  fetchTerrain(files: string[]): void;
   /** What to say where the example can't be opened, by what example threw. */
   noExample(error: unknown): Notice;
   /**

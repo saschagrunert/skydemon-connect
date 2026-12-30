@@ -663,7 +663,8 @@ main {
 .told .dot,
 .need .dot,
 .notes .dot,
-.said .dot {
+.said .dot,
+.terrain .dot {
   margin-top: 0.42em;
 }
 
@@ -1966,6 +1967,18 @@ noscript p {
   color: var(--dim);
   font-size: var(--t6);
   line-height: 1.38;
+}
+
+.terrain {
+  display: flex;
+  margin-top: 8px;
+  color: var(--dim);
+  font-size: var(--t6);
+  line-height: 1.38;
+}
+
+.terrain.low {
+  color: inherit;
 }
 
 /* ---- The legs: a strip with the drawing's symbols */
@@ -5277,13 +5290,13 @@ noscript p {
   }
 
   .plan .hero {
-    margin-top: 10px !important;
+    margin-top: 6px !important;
   }
 
   /* With its symbol and the line to the next one, and what stands below its
      figures on the screen beside them: a line less for each point. */
   .legs td {
-    padding: 3px 0;
+    padding: 2px 0;
   }
 
   .legs td:first-child {
@@ -5326,10 +5339,27 @@ noscript p {
     display: none;
   }
 
+  /* In one paragraph with what isn't checked, for a line less. */
+  .limits,
+  .over-ground,
+  .terrain,
+  .terrain > span {
+    display: inline;
+  }
+
+  .over-ground::before {
+    content: " ";
+  }
+
+  .terrain .dot {
+    display: inline-block;
+    margin-block: 0;
+  }
+
   /* On the screen the bar may have moved one down. */
   .log,
   .side {
-    margin-top: 12px !important;
+    margin-top: 8px !important;
   }
 
   .cards {
@@ -5343,13 +5373,13 @@ noscript p {
   }
 
   .card {
-    padding: 10px 14px;
+    padding: 8px 14px;
   }
 
   /* Beside each other, too, and still to one scale. Never without what is
      said below them: they rather go on another sheet with it. */
   .runways {
-    margin-top: 10px;
+    margin-top: 6px;
     break-inside: avoid;
   }
 

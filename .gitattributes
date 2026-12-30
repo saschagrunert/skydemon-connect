@@ -5,6 +5,7 @@
 *.png binary
 *.woff2 binary
 *.bin binary
+*.gz binary
 *.ico binary
 *.syso binary
 # Made of the fragments in internal/plugin/src, see its genscripts: GitHub

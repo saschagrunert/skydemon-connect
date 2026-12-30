@@ -109,6 +109,7 @@ const session = new Session({
       state.notice ??= app.nameless(error);
       app.draw();
     }),
+  terrain: () => unpressed(() => keepingPlace(() => view?.updateTerrain?.())),
   townless: () =>
     unpressed(() => {
       state.townless = true;
@@ -307,6 +308,8 @@ const app = {
     return session.currency;
   },
   changeCurrency: (currency) => session.changeCurrency(currency),
+
+  fetchTerrain: (files) => void session.fetchTerrain(files),
 
   close(files) {
     session.close(files);

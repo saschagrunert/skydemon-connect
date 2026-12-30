@@ -725,9 +725,27 @@ type Plan struct {
 	Asks       []ReportAsk     `json:"asks"`
 	Known      distances.Known `json:"known"`
 	// CrossLimitKt is OwnOf.CrossLimitKt of the aircraft.
-	CrossLimitKt int    `json:"crossLimitKt"`
-	Rate         *Rate  `json:"rate"`
-	Notes        []Note `json:"notes"`
+	CrossLimitKt int         `json:"crossLimitKt"`
+	Rate         *Rate       `json:"rate"`
+	Terrain      PlanTerrain `json:"terrain"`
+	Notes        []Note      `json:"notes"`
+}
+
+// PlanTerrain is the ground below a flight, and what of it isn't read yet.
+type PlanTerrain struct {
+	Files    []string    `json:"files"`
+	Highest  *TerrainLeg `json:"highest"`
+	Tightest *TerrainLeg `json:"tightest"`
+	Low      []string    `json:"low"`
+}
+
+// TerrainLeg is the highest ground of a leg, and its altitude above that.
+type TerrainLeg struct {
+	To          int  `json:"to"`
+	Ft          int  `json:"ft"`
+	LevelFt     int  `json:"levelFt"`
+	FlightLevel bool `json:"flightLevel"`
+	Above       int  `json:"above"`
 }
 
 // FieldRole is what an airfield is to a flight.

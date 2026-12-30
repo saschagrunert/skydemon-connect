@@ -81,7 +81,7 @@ import {
   picksOf,
   unpick,
 } from "./picks.js";
-import { QUESTIONS } from "./planner.js";
+import { CallError, QUESTIONS } from "./planner.js";
 import { unpickPower } from "./powers.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
@@ -98,6 +98,7 @@ import {
   zuluAfter,
   zuluOfDay,
 } from "./text.js";
+import { terrainLine } from "./terrain.js";
 import {
   bothPart,
   fitFlights,
@@ -129,6 +130,7 @@ export function planView(app) {
     },
     shown: () => page.shown(),
     update: () => page.update(),
+    updateTerrain: () => page.updateTerrain(),
     gone: () => page.gone(),
   };
 }
@@ -169,6 +171,7 @@ class PlanPage {
     this.answers = h("div", { class: "nums", "aria-live": "polite" });
     this.draw = h("div", { class: "draw" });
     this.limits = h("p", { class: "limits" });
+    this.terrain = h("div", { class: "over-ground" });
     // Kept, for the line of the trip below the drawing of a phone.
     this.trip = h("div");
     this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
@@ -188,6 +191,7 @@ class PlanPage {
         this.draw,
         // Its words go on the drawing's own, see followDrawing.
         this.limits,
+        this.terrain,
         this.trip,
         this.ruler,
       ),
@@ -398,6 +402,7 @@ class PlanPage {
       isComing(flight.id) && this.did.air === null,
     );
     fill(this.limits, limitsWords(app, flight, plan));
+    this.#writeTerrain();
     fill(this.trip, !app.room.tablet && bothPart(app, flight, this.#totals));
     fill(
       this.legs,
@@ -418,6 +423,26 @@ class PlanPage {
     // Before what says that they are on their way.
     askReports(app, flight, plan);
     fill(this.runways, runwaysPart(app, flight, plan));
+  }
+
+  updateTerrain() {
+    try {
+      this.plan = this.#planned();
+    } catch (error) {
+      // Closed already for files that are being opened: once they are, the
+      // page is drawn with them, and their ground.
+      if (error instanceof CallError && error.problem.code === "gone") {
+        return;
+      }
+      throw error;
+    }
+    this.#writeTerrain();
+  }
+
+  /** Writes what is known of the ground, and has the rest of it loaded. */
+  #writeTerrain() {
+    this.app.fetchTerrain(this.plan.terrain.files);
+    fill(this.terrain, terrainLine(this.plan));
   }
 
   /** @returns {Child[]} */

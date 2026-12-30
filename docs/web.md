@@ -176,6 +176,9 @@ how much that is. A power the route names and its aircraft doesn't have is
 taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
+Under the altitudes stands the [highest ground](#the-highest-ground) near the
+route, with how far the picked altitude is above it.
+
 Below the route's name stand the takeoff and the landing in UTC, e.g.
 `Takeoff 14:00Z, landing 14:36Z`: the landing is later by the time shown, so
 it moves with what you pick and with the wind. Where the line has no room for
@@ -277,6 +280,37 @@ alt="The planner on a phone: three routes from EDKB to EDFE compared, via
 SGB, via KOBLN and via GIESN, each with its distance, time, fuel and cost,
 and the way back as the second flight of a trip">
 </p>
+
+### The highest ground
+
+Below the drawing the page tells the highest ground within 5 NM of the route,
+on which leg that is, and how far the altitude is above it, e.g.
+`Highest ground within 5 NM: 2,900 ft, on the leg to SGB. 4,500 ft is 1,600 ft
+above it.` An altitude less than 1,000 ft above has an amber dot, and
+the others to pick that are as low are named behind it. A route of several
+altitudes is told by the leg that is the least above its own ground.
+
+**It is a hint, not a check**: that nothing is marked doesn't make an altitude
+safe, and terrain stays among what is `Not checked`. Look at the chart.
+
+- **Masts, wind turbines and cables** mostly aren't in the data. It has the
+  ground with its woods and larger buildings, as it was measured from 2010
+  to 2015.
+- **The climb and the descent aren't looked at**, only the altitudes of the
+  legs, or how high the flight gets where that is lower.
+- **Flight levels** are taken as altitudes. With a QNH below 1013 you
+  are lower than that, about 30 ft for each hPa, and in cold air lower still,
+  also at an altitude.
+- 1,000 ft is only where the page draws its line. In the mountains, in wind and
+  by the rules you may need more.
+- The figure is rather too high than too low. The world is cut into cells of 3 by
+  about 2 NM in Central Europe. Each counts by its highest place, rounded up
+  to 100 ft, as soon as a part of it is within 5 NM. A sharp summit alone can be
+  higher than the data has it, by up to a few hundred feet.
+
+The page loads the ground for the part of the world you fly in, about
+46 KB for Central Europe, and keeps it to start without a connection. Where that
+doesn't come, the line isn't there.
 
 ### Cost
 
@@ -608,7 +642,9 @@ metars.eu first as you tap, then by itself, too:
   everything** turns it off, too: then it waits for your tap again.
 
 GitHub serves the page and so sees your IP address, as every website
-does, and SimBrief sees it as you tap one of its two. See also the
+does, and SimBrief sees it as you tap one of its two. Of a flight GitHub can
+tell the part of the world, 20° by 20°, as the page loads the
+[ground](#the-highest-ground) there. See also the
 [privacy policy](../README.md#privacy-policy).
 
 ## How the figures are made
@@ -669,7 +705,10 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
 - **The flight levels of a way back** are moved without looking at its track
   or a country's rule: whatever these are, the opposite direction has the
   other levels. Look at airspace, airways and terrain yourself.
-- Terrain and airspace aren't looked at, nor other weather than the wind,
+- **The highest ground** is that of Copernicus DEM GLO-90, see
+  [what it doesn't tell](#the-highest-ground). No altitude is left out or
+  marked in the drawing by it.
+- Airspace isn't looked at, nor other weather than the wind,
   and for the takeoff and the landing the temperature, the pressure and the
   rain: visibility, clouds and thunderstorms the METAR and the TAF tell, but
   nothing is counted by them. That an altitude is in the list doesn't say it
@@ -689,4 +728,6 @@ alternate. These are © GeoNames, under
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
 licence. METARs and TAFs are those of NOAA's Aviation Weather Center, by
 [metars.eu](https://metars.eu/), which says that they aren't for operational
-flight use: get your briefing where you always do.
+flight use: get your briefing where you always do. The ground is made of Copernicus
+DEM, whose notice is among the page's
+[licences](../NOTICE.md#third-party-files).

@@ -318,7 +318,8 @@ SkyDemonConnect and its version, e.g. `SkyDemonConnect/v1.2.0`, as the
 user agent. Those services' own privacy policies apply to what they get.
 
 [The planner in the browser](docs/web.md) is a page GitHub serves, which
-sees your IP address. Your files stay in the browser: only as you tap
+sees your IP address and, by the ground the page loads, in which part of the
+world, 20° by 20°, a flight is. Your files stay in the browser: only as you tap
 does the page send your SimBrief username or pilot ID to SimBrief, or open
 SimBrief's page with the flight. For the wind near your routes, and the
 wind, temperature, pressure and rain at your airfields and alternates, it
