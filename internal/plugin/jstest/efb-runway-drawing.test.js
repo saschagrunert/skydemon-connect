@@ -478,6 +478,65 @@ test("runwayOf: where the aircraft touched down is on the runway before its gap,
 
 const FAR_OFF = "60 m right of centre";
 
+test("runwayOf: the runway ahead has each touchdown as far beside the centre line as it was, to scale", () => {
+  const drawn = (m, beside, across, room = WIDE) =>
+    runwayOf(end(), true, room, m, beside, across);
+  const dots = (...of) =>
+    Array.from(drawn(...of).marks)
+      .filter(({ tag }) => tag === "circle")
+      .map(({ at }) => [Math.round(at.cx), at.cy, at.fill]);
+  const by = (share, isFar = false) => ({ share, isFar });
+  const beside = "3 m left of centre";
+  // Its middle is at 736 px, and there it is 101.6 px wide.
+  assert.deepEqual(dots([150], beside, [by(0)]), [[736, 122, WHITE]]);
+  assert.deepEqual(dots([150], beside, [by(-0.25)]), [[711, 122, WHITE]]);
+  assert.deepEqual(dots([150], beside, [by(0.25, true)]), [
+    [761, 122, "#ffc040"],
+  ]);
+  // Beside the runway, on its edge.
+  assert.deepEqual(dots([150], beside, [by(-3, true)]), [
+    [685, 122, "#ffc040"],
+  ]);
+  // Those before are on the edge of the other, too.
+  assert.deepEqual(dots([40, 300, 150], beside, [by(0.25), null, by(-0.25)]), [
+    [40, 84, "#c3c9d4"],
+    [300, 84, "#c3c9d4"],
+    [761, 122, "#c3c9d4"],
+    [711, 122, WHITE],
+  ]);
+  assert.equal(drawn([150], beside, [by(0)]).h, 134);
+  // There is none where that isn't known, nor without room for the words.
+  assert.deepEqual(dots([150], "", [null]), []);
+  assert.equal(drawn([150], beside, [null]).h, 116);
+  assert.deepEqual(dots([284], beside, [by(0)], ROOMS[0]), []);
+  // The words keep clear of it, at the runway's far end, too.
+  const [told] = drawn([700], beside, [by(0)]).marks.filter(
+    (m) => m.words && m.words[0][0] === "700 m",
+  );
+  const wide = told.words.reduce(
+    (sum, [text, , isBold]) =>
+      sum + scope.wideAs(text, told.at["font-size"], isBold),
+    0,
+  );
+  assert.ok(told.at.x + wide <= 800 - 128 - 20 + 0.01, `${told.at.x + wide}`);
+  // It is of what the runway is of.
+  const ahead = (surface) =>
+    runwayOf(end({ surface }), true, WIDE, [150], beside, [by(0)]).marks.filter(
+      ({ tag, at }) => tag === "path" && /^M672 134|L672 134/.test(at.d),
+    );
+  assert.equal(ahead("grass")[0].at.fill, "#3d5434");
+  assert.equal(ahead("asphalt")[0].at.fill, "#434a57");
+  // They tell in short how far beside where there is less room.
+  const words = (room) => {
+    const text = drawn([284], beside, [by(0)], room).marks.find(
+      (m) => m.words && m.words[0][0] === "280 m",
+    );
+    return text.words.map(([part]) => part).join("");
+  };
+  assert.equal(words(WIDE), "280 m past the threshold · 3 m left of centre");
+  assert.equal(words(ROOMS[1]), "280 m past · 3 m left");
+});
+
 test("runwayOf: marked wherever, every drawing keeps to its box, its texts apart", () => {
   for (const [name, more] of Object.entries({
     ok: {},
@@ -496,8 +555,16 @@ test("runwayOf: marked wherever, every drawing keeps to its box, its texts apart
         for (const touched of [[m], [100, m], [0, 60, 110, 230, 310, 20, m]]) {
           const what = [name, room.w, touched].join(", ");
           for (const beside of ["", "on the centre line", FAR_OFF]) {
-            const drawing = runwayOf(end(more), true, room, touched, beside);
-            checkDrawing(scope, drawing, what + beside);
+            const across = touched.map((_, i) => ({
+              share: (i % 3) / 2 - 0.5,
+              isFar: i % 2 === 0,
+            }));
+            for (const of of [[], beside ? across : []]) {
+              const drawing = runwayOf(
+                ...[end(more), true, room, touched, beside, of],
+              );
+              checkDrawing(scope, drawing, what + beside);
+            }
           }
         }
       }
@@ -593,6 +660,15 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
   assert.match(besides, /280 m past the threshold, 3 m left of centre/);
   assert.match(besides, /past the threshold · 3\sm left of centre</);
   assert.equal(besides.match(/left of/g).length, 2);
+  // 3.2 m of 30 left of the middle, white; far off it amber, and none without
+  // a width, or on water.
+  const dot = (html) =>
+    /<circle[^>]*cx="([\d.]+)"[^>]*fill="([^"]*)"/.exec(html)?.slice(1);
+  assert.deepEqual(dot(besides), ["765.2", "#fff"]);
+  const but = (of) => landed(v, Object.assign({}, beside, of));
+  assert.deepEqual(dot(but({ right: 12 })), ["816.6", "#ffc040"]);
+  assert.equal(dot(but({ widthM: 0 })), undefined);
+  assert.equal(dot(but({ zoned: false })), undefined);
   assert.match(
     landed(v, { m: 280, end: end({ coolM: 420 }) }),
     />Calculated: needs 420\u2013480 of\s800\sm</,

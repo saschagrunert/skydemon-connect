@@ -1342,9 +1342,12 @@
     const { verdict, availableM } = last.end;
     /** @type {number[]} */
     const touched = [];
+    /** @type {(Across | null)[]} */
+    const across = [];
     for (const s of spots) {
       if (s && s.airport === last.airport && s.end.name === last.end.name) {
         touched.push(s.m);
+        across.push(acrossOf(s));
       }
     }
     const { flown } = last;
@@ -1354,7 +1357,9 @@
         ? drawingHtml(finalOn(flown, last.end, last.m, room)) +
           finalKeyHtml(flown)
         : "") +
-      drawingHtml(runwayOf(last.end, true, room, touched, besideText(last))) +
+      drawingHtml(
+        runwayOf(last.end, true, room, touched, besideText(last), across),
+      ) +
       (verdict === "none"
         ? ""
         : '<div class="sdc-hint">Calculated: needs ' +
