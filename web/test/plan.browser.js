@@ -1332,13 +1332,10 @@ for (const [device, settings] of [
       const [hour, minute] = ["deph", "depm"].map((name) =>
         to.searchParams.get(name).padStart(2, "0"),
       );
-      assert.match(await textOf(link), new RegExp(`only ${level} ft, D-EXXX$`));
+      assert.match(await textOf(link), /EDKB-EDFE, D-EXXX$/);
       const words = await textOf(said);
       assert.ok(
-        words.includes(
-          `SimBrief gets only one altitude: ${level} ft. ` +
-            `It gets ${hour}:${minute}Z as departure, not `,
-        ),
+        words.includes(`SimBrief gets ${hour}:${minute}Z as departure, not `),
         words,
       );
       assert.match(words, /not .*14:00Z\. It plans with its own DA40, so /);
@@ -1349,13 +1346,33 @@ for (const [device, settings] of [
       await holdLinks(page);
       await link.dispatchEvent("click");
       await page
-        .getByText(/^Check altitude, departure, people and fuel there\./)
+        .locator(".done .next")
+        .getByText(`It got only one altitude: ${level} ft.`)
         .waitFor();
       const again = new URL(await link.getAttribute("href"));
       assert.equal(again.searchParams.get("date"), "02JAN30");
     },
   );
 }
+
+browserTest(
+  "a phone says after SimBrief was opened only what that wasn't told",
+  PHONE,
+  async ({ page, url }) => {
+    await fly(
+      page,
+      url,
+      await changed(THERE, (text) =>
+        text.replace(/<Aircraft [^]*<\/Aircraft>/, ""),
+      ),
+    );
+    await holdLinks(page);
+    await act(page, "to-simbrief").click();
+    const next = page.locator(".bar .done .next");
+    await next.waitFor();
+    assert.equal(await textOf(next), "Pick the aircraft's type there.");
+  },
+);
 
 browserTest(
   "a route too long for SimBrief's link says so, and can still be saved",
@@ -1463,7 +1480,8 @@ browserTest(
     await holdLinks(page);
     await act(page, "to-simbrief").click();
     await act(page, "import").waitFor();
-    assert.match(await textOf(next), /^Check altitude, /);
+    // It takes one line.
+    assert.equal(await next.count(), 0);
     await savedBy(page, () => tap(page, "new-file"));
     assert.equal(await textOf(next), words);
     assert.equal(await done.count(), 2);
