@@ -33,6 +33,9 @@
   /* The wind with the flight, and against it: the arrows' way says it, too. */
   --fd-tailwind: #30c060;
   --fd-headwind: #e58fa6;
+  /* The ground, and what of it is less than 1,000 ft below the flight. */
+  --fd-hills: rgb(196 164 124 / 24%);
+  --fd-steep: rgb(255 192 64 / 30%);
 
   position: relative;
   color: var(--fd-text);
@@ -65,6 +68,8 @@
     --fd-warning: #b86e00;
     --fd-tailwind: #15803d;
     --fd-headwind: #b84265;
+    --fd-hills: rgb(139 109 72 / 24%);
+    --fd-steep: rgb(224 142 0 / 40%);
   }
 }
 
@@ -123,6 +128,18 @@
 }
 
 /* The sky. */
+
+.fd-hills path {
+  fill: var(--fd-hills);
+}
+.fd-hills .fd-steep {
+  fill: var(--fd-steep);
+}
+.fd-hills .fd-ridge {
+  fill: none;
+  stroke: var(--fd-warning);
+  stroke-width: 1.5;
+}
 
 .fd-axis,
 .fd-lead {

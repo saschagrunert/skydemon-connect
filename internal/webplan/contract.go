@@ -70,6 +70,19 @@ type ChoicesArg struct {
 	Air      *Air     `json:"air"`
 }
 
+// GroundArg names a flight, of whose picks only the route counts.
+type GroundArg struct {
+	Flight string `json:"flight"`
+	Picks  Picks  `json:"picks"`
+}
+
+// Ground is the highest ground along a flight, as its drawing has it: each of
+// Ft at one of NM.
+type Ground struct {
+	NM []float64 `json:"nm"`
+	Ft []int     `json:"ft"`
+}
+
 // TripArg names a trip, with the picks and the air of its flights by their
 // IDs.
 type TripArg struct {
@@ -734,18 +747,14 @@ type Plan struct {
 // PlanTerrain is the ground below a flight, and what of it isn't read yet.
 type PlanTerrain struct {
 	Files    []string    `json:"files"`
-	Highest  *TerrainLeg `json:"highest"`
+	Highest  *int        `json:"highest"`
 	Tightest *TerrainLeg `json:"tightest"`
-	Low      []string    `json:"low"`
 }
 
-// TerrainLeg is the highest ground of a leg, and its altitude above that.
+// TerrainLeg is how far the altitude of a leg is above its highest ground.
 type TerrainLeg struct {
-	To          int  `json:"to"`
-	Ft          int  `json:"ft"`
-	LevelFt     int  `json:"levelFt"`
-	FlightLevel bool `json:"flightLevel"`
-	Above       int  `json:"above"`
+	To    int `json:"to"`
+	Above int `json:"above"`
 }
 
 // FieldRole is what an airfield is to a flight.

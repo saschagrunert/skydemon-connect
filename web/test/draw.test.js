@@ -28,10 +28,11 @@ import {
   spokenChoice,
   warningsOf,
 } from "../draw/scene.js";
+import { capsOf } from "../draw/hills.js";
 import { groundText, turnOf } from "../draw/legwinds.js";
 import { optionBoxes } from "../draw/options.js";
 import { sentenceOf } from "../draw/sentence.js";
-import { between, shapeOf } from "../draw/shape.js";
+import { alongOf, between, shapeOf } from "../draw/shape.js";
 import { hasLine } from "../draw/sky.js";
 import {
   aboutFeet,
@@ -1044,4 +1045,50 @@ test("each minute is in the block that is flown then", () => {
     assert.equal(blockAt(choice, lasts(choice)), last, name);
     assert.equal(blockAt(choice, lasts(choice) + 5), last, name);
   }
+});
+
+test("what of the hills is above a height ends on their outline", () => {
+  /** @type {[number, number][]} */
+  const tops = [
+    [0, 10],
+    [10, 30],
+    [20, 50],
+    [30, 30],
+    [40, 30],
+    [50, 10],
+  ];
+  assert.deepEqual(capsOf(tops, 20), [
+    {
+      y: 20,
+      row: [
+        [0, 10],
+        [5, 20],
+      ],
+    },
+    {
+      y: 20,
+      row: [
+        [45, 20],
+        [50, 10],
+      ],
+    },
+  ]);
+  assert.deepEqual(capsOf(tops, 10), []);
+  assert.deepEqual(capsOf(tops, 60), [{ y: 60, row: tops }]);
+  assert.deepEqual(capsOf([], 10), []);
+});
+
+test("a place along the way moves with the line", () => {
+  const frame = { scaleX: 6, left: 9.5 };
+  const [low, high] = ["2500", "7500"].map((id) =>
+    vfr.choices("altitude", {}).find((choice) => choice.id === id),
+  );
+  const [from, to] = [shapeOf(frame, low), shapeOf(frame, high)];
+  const nm = low.dist / 2;
+  const at = (shape) => alongOf(high, shape)(nm);
+  assert.ok(near(at(to)[0], atDistance(high, nm).min, 0.01));
+  assert.ok(near(at(to)[1], 7500, 1));
+  const half = at(between(from, to, 0.5));
+  assert.ok(half[1] > 2500 && half[1] < 7500, String(half));
+  assert.deepEqual(at(between(from, to, 1)), at(to));
 });

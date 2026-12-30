@@ -98,6 +98,26 @@ test("choices are asked for anew once other files are open", () => {
   assert.equal(go.asked.length, 4);
 });
 
+test("the ground is asked for once a route, and anew once more is read", () => {
+  const go = goPart(() => ({ nm: [], ft: [] }));
+  const planner = new Planner(go);
+  const drawn = planner.drawn(flight("f"), null, "");
+  const first = drawn.ground({});
+  for (const picks of [{ route: "r1" }, { altitude: "6500", power: "75" }]) {
+    assert.equal(drawn.ground(picks), first);
+  }
+  assert.equal(go.asked.length, 1);
+  drawn.ground({ route: "r2" });
+  planner.ground(flight("g"), {});
+  assert.equal(go.asked.length, 3);
+
+  planner.ask("terrain", {}, new Uint8Array());
+  assert.notEqual(drawn.ground({}), first);
+  planner.ask("open", { name: "x" }, new Uint8Array());
+  drawn.ground({});
+  assert.equal(go.asked.length, 7);
+});
+
 test("a power kept leaves the choices as they are, a rate doesn't", () => {
   const go = goPart(() => ({ choices: [] }));
   const planner = new Planner(go);

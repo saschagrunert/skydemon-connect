@@ -739,18 +739,23 @@ test("a plan tells of the ground once its files are read", () => {
   const [flight] = list.flights;
   const { files, highest } = planOf(desk, flight, {}).terrain;
   assert.deepEqual([files, highest], [["N40E000.gz"], null]);
+  assert.deepEqual(desk.ask("ground", { flight: flight.id, picks: {} }), {
+    nm: [],
+    ft: [],
+  });
 
   const file = read("web/terrain/" + files[0]);
   assert.deepEqual(desk.ask("terrain", {}, file), {});
-  const { terrain, points } = planOf(desk, flight, {});
+  const { terrain, points, flown } = planOf(desk, flight, {});
   assert.deepEqual(terrain.files, []);
   // The Taunus and the Westerwald.
-  assert.ok(terrain.highest.ft >= 1500 && terrain.highest.ft <= 3000);
-  assert.ok(terrain.highest.to < points.length);
-  assert.equal(
-    terrain.tightest.above,
-    terrain.tightest.levelFt - terrain.tightest.ft,
-  );
+  assert.ok(terrain.highest >= 1500 && terrain.highest <= 3000);
+  assert.ok(terrain.tightest.to < points.length);
+  assert.equal(terrain.tightest.above, flown.levels[0] - terrain.highest);
+  const drawn = desk.ask("ground", { flight: flight.id, picks: {} });
+  assert.equal(drawn.nm.length, drawn.ft.length);
+  assert.equal(Math.max(...drawn.ft), terrain.highest);
+  assert.deepEqual([drawn.nm.at(0), drawn.nm.at(-1)], [0, flown.dist]);
   // As the page has it where the browser ungzips.
   assert.deepEqual(desk.ask("terrain", {}, gunzipSync(file)), {});
 });
@@ -1321,6 +1326,7 @@ test("every call says what is wrong with it", () => {
     ],
     ["plan", { ...flight, now }, undefined, "gone"],
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
+    ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],
     [

@@ -428,6 +428,7 @@ class PlanPage {
   updateTerrain() {
     try {
       this.plan = this.#planned();
+      this.#drawing?.updateGround();
     } catch (error) {
       // Closed already for files that are being opened: once they are, the
       // page is drawn with them, and their ground.

@@ -1972,13 +1972,8 @@ noscript p {
 .terrain {
   display: flex;
   margin-top: 8px;
-  color: var(--dim);
   font-size: var(--t6);
   line-height: 1.38;
-}
-
-.terrain.low {
-  color: inherit;
 }
 
 /* ---- The legs: a strip with the drawing's symbols */

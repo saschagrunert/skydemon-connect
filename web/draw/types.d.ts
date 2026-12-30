@@ -14,6 +14,8 @@ export interface DrawnFlight extends Flight {
    * same choices, with the same paths, until the flight itself changes.
    */
   choices(question: Question, picks: PartialPicks): Choice[];
+  /** The ground along the route picked, empty as long as nobody knows it. */
+  ground(picks: PartialPicks): Ground;
 }
 
 /** What the page may want of the drawing, see mount. */
@@ -47,6 +49,8 @@ export interface Drawing {
     question?: Question;
     picks?: PartialPicks;
   }): void;
+  /** Asks for the flight's ground again, once more of it is known. */
+  updateGround(): void;
   /** Reads out the place so many NM after the start, null for none. */
   probe(nm: number | null): void;
   /** How high it is, in px. */
