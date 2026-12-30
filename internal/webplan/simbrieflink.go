@@ -150,9 +150,10 @@ func asPlanned(plan *forms.Plan, own *simbrief.Plan, known bool) {
 // pick of the route from, and after them its first alternate's, as
 // forms.Draft takes them. A SimBrief plan has SimBrief's own; SkyDemon's
 // files have none, so its airfields and radio aids are looked up, and its
-// fixes for IFR are those of names kept, see fixAt. Its other points go by
-// their coordinates, as a reporting point's name is nothing SimBrief would
-// know, or worse, another point's.
+// fixes for IFR and its reporting points' numbers, e.g. VP205, are those of
+// names kept, see fixAt. Its other points go by their coordinates, as a
+// reporting point's name is nothing SimBrief would know, or worse, another
+// point's.
 func (p *Planner) codesOf(from *planned, r *flightplan.Route) []string {
 	codes := make([]string, 0, len(r.Points)+1)
 

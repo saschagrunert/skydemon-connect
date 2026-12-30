@@ -8,6 +8,7 @@
 package ident
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -75,6 +76,12 @@ func ValidUpTo(s string, n int) bool {
 }
 
 func isIdentRune(r rune) bool { return r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' }
+
+var vfrRE = regexp.MustCompile(`^VP\d{3}$`)
+
+// VFR reports whether id is one the sim and SimBrief number a reporting
+// point for VFR by, e.g. VP205 for a NOVEMBER 2, as its charts call it.
+func VFR(id string) bool { return vfrRE.MatchString(id) }
 
 // phonetic is the ICAO spelling alphabet, with the spellings in use: each
 // word stands for its first letter.

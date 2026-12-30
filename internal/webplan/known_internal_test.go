@@ -189,6 +189,14 @@ func TestNamedPoints(t *testing.T) {
 			codes: "EDAA CCC    COL EDBB",
 		},
 		{
+			why:   "a SimBrief plan's number of a reporting point, which SkyDemon names",
+			plan:  planOver(over('C', 0, "VP205", route.TypeUnknown)),
+			files: []string{testGPX(over('C', 0, "N2", ""))},
+			want: "N2: Reporting point\n(2: Waypoint)\n(3: Town)\n(4: User waypoint)\n" +
+				"COL: Radio aid, Cola",
+			codes: "EDAA VP205    COL EDBB",
+		},
+		{
 			// 0.4 NM beside a point is another one, and what SkyDemon has
 			// there stands before the plan's.
 			why: "a fix beside each",

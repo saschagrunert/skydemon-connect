@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/saschagrunert/skydemon-connect/internal/forms"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/routeserver/formopen"
@@ -94,6 +95,20 @@ func (s *Server) codes(r *loaded) []string {
 	return out
 }
 
+// vfrIdents are the idents of the sim's reporting points for VFR among
+// points, see formopen.Route.VFR.
+func vfrIdents(points []route.Point) []string {
+	out := make([]string, len(points))
+
+	for i, p := range points {
+		if p.Fix != nil && ident.VFR(p.Fix.Ident) {
+			out[i] = p.Fix.Ident
+		}
+	}
+
+	return out
+}
+
 // alternateCode is the official code of r's first alternate, as peeked has
 // it, "" without one. Without mu held.
 func (s *Server) alternateCode(r *loaded) string {
@@ -160,6 +175,7 @@ func (s *Server) formRouteOf(number int, revision string) (*formopen.Route, erro
 	return &formopen.Route{
 		Plan:   &r.plan,
 		Codes:  s.codes(r),
+		VFR:    vfrIdents(r.Points),
 		Title:  r.Title(),
 		Number: r.RouteNumber,
 		Count:  r.RouteCount,

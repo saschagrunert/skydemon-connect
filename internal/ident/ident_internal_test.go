@@ -213,3 +213,16 @@ func TestPlain(t *testing.T) {
 		}
 	}
 }
+
+func TestVFR(t *testing.T) {
+	t.Parallel()
+
+	for id, want := range map[string]bool{
+		"VP205": true, "VP047": true, "VPBRT": false, "VP20": false, "VP2051": false,
+		"XVP205": false, "VP20A": false, "": false,
+	} {
+		if VFR(id) != want {
+			t.Errorf("VFR(%q) = %v", id, !want)
+		}
+	}
+}

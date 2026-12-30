@@ -1031,11 +1031,12 @@ func TestVATSIMSimCodes(t *testing.T) {
 
 	l := log.New(&testutil.Buffer{}, "", 0)
 	store := simfixes.NewStore("", l)
-	// On the reporting points of the route's third and fourth points, and
-	// on its radio aid.
+	// On the reporting points that are the route's third to fifth points,
+	// and on its radio aid.
 	store.SetFor(store.Session(), simfixes.Waypoint, []simfixes.Fix{
 		fix(simfixes.Waypoint, "TESTA", 50+33/60.0+38/3600.0, 7+10/60.0+29/3600.0),
 		fix(simfixes.Waypoint, "TS12A", 50+36/60.0+30/3600.0, 6+45/60.0+9.2/3600.0),
+		fix(simfixes.Waypoint, "VP205", 50+40/60.0+50/3600.0, 6+35/60.0+47/3600.0),
 	})
 	store.SetFor(store.Session(), simfixes.VOR, []simfixes.Fix{
 		fix(simfixes.VOR, "TSU", 50+49/60.0+21.6/3600.0, 6+38/60.0+11.5/3600.0),
@@ -1077,6 +1078,13 @@ func TestVATSIMSimCodes(t *testing.T) {
 			" DCT 5042N00625E DCT TSU"
 		if err != nil || formRoute(t, form) != want {
 			t.Errorf("VATSIM: %v, %s", err, formRoute(t, form))
+		}
+
+		// SimBrief knows a reporting point for VFR by its number, too.
+		form, err = s.SimBrief(time.Now())
+		if got := formRoute(t, form); err != nil || !strings.Contains(got, " DCT VP205 DCT ") ||
+			strings.Contains(got, "TS12A") {
+			t.Errorf("SimBrief: %v, %s", err, got)
 		}
 	})
 }

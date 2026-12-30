@@ -441,7 +441,10 @@ export interface NamedPoint {
    * waypoints in SkyDemon, or a SimBrief plan.
    */
   from: "gpx" | "fpl" | "gfp" | "other" | "own" | "simbrief";
-  /** Whether ident is one of a fix that SimBrief knows it by. */
+  /**
+   * Whether ident is one of a fix that SimBrief knows it by; not set for a
+   * reporting point's number, e.g. VP205, which SimBrief knows too.
+   */
   fix: boolean;
 }
 
