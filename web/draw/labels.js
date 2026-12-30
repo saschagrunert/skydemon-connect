@@ -1,7 +1,7 @@
 // All the words but those of the choices: in the sky each only where it
 // touches nothing, the ones with the fewest places first.
 
-/** @import { PartialPicks } from "../planner.d.ts" */
+/** @import { Ground, PartialPicks } from "../planner.d.ts" */
 /** @import { DrawnFlight, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
 /** @import { Gap } from "./altitudes.js" */
 
@@ -10,6 +10,7 @@ import { footElements, headElements, phaseElements } from "./captions.js";
 import { setClock } from "./clock.js";
 import { addRoom } from "./control.js";
 import { flagElements } from "./flags.js";
+import { setPeak } from "./hills.js";
 import { lasts, lineOf } from "./flight.js";
 import { LINE_HEIGHT } from "./frame.js";
 import { setLineNames } from "./linenames.js";
@@ -29,8 +30,8 @@ import { fittingLines, text, widthOf } from "./svg.js";
 /**
  * What the words stand among: the pick's line as it will be, the points
  * with a symbol, those with a name, the points of other routes, and the
- * room for the altitudes in their own line, and whether the control has a
- * button to add a file.
+ * room for the altitudes in their own line, the ground, and whether the
+ * control has a button to add a file.
  *
  * @typedef {{
  *   shape: Shape | null,
@@ -38,6 +39,7 @@ import { fittingLines, text, widthOf } from "./svg.js";
  *   names: PointName[],
  *   dots: [number, number][],
  *   gaps: Gap[],
+ *   ground: Ground,
  *   adds: boolean,
  * }} Surroundings
  */
@@ -79,6 +81,7 @@ export function labelsOf(frame, flight, scene, picks, around) {
   if (shape) {
     setLineNames(places, scene);
   }
+  setPeak(places, pick, shape, around.ground);
   places.sweep();
 
   const forms = sentenceOf(flight, scene, picks);

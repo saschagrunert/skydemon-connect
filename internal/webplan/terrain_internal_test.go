@@ -2,8 +2,9 @@ package webplan
 
 import (
 	"fmt"
+	"math"
+	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/terrain"
@@ -43,16 +44,11 @@ func testTerrain(tb testing.TB, hills ...hill) []byte {
 
 // terrainText is what a plan tells of the ground.
 func terrainText(got PlanTerrain) string {
-	leg := func(l *TerrainLeg) string {
-		if l == nil {
-			return "-"
-		}
-
-		return fmt.Sprintf("%d ft to %d, %d below %s", l.Ft, l.To, l.Above,
-			levelText(l.LevelFt, levelUnit(l.FlightLevel)))
+	if got.Highest == nil || got.Tightest == nil {
+		return "-"
 	}
 
-	return leg(got.Highest) + "; " + leg(got.Tightest) + "; " + strings.Join(got.Low, " ")
+	return fmt.Sprintf("%d ft, %d above to %d", *got.Highest, got.Tightest.Above, got.Tightest.To)
 }
 
 func TestTerrain(t *testing.T) {
@@ -71,30 +67,27 @@ func TestTerrain(t *testing.T) {
 	}{
 		"one altitude": {
 			levels: even, hills: []hill{onSecond(2900), onThird(2600), farOff(4000)},
-			want: "2900 ft to 2, 1600 below 4,500 ft; 2900 ft to 2, 1600 below 4,500 ft; " +
-				"2,500 ft 3,500 ft",
+			want: "2900 ft, 1600 above to 2",
 		},
 		"just enough": {
 			levels: even, hills: []hill{onSecond(2500)},
-			want: "2500 ft to 2, 2000 below 4,500 ft; 2500 ft to 2, 2000 below 4,500 ft; 2,500 ft",
+			want: "2500 ft, 2000 above to 2",
 		},
 		"a lower one picked": {
 			levels: even, picks: Picks{Altitude: "2500"}, hills: []hill{onSecond(2900)},
-			want: "2900 ft to 2, -400 below 2,500 ft; 2900 ft to 2, -400 below 2,500 ft; 3,500 ft",
+			want: "2900 ft, -400 above to 2",
 		},
 		"the lower leg over the lower ground": {
 			levels: steps, hills: []hill{onSecond(3300), onThird(2600)},
-			want: "3300 ft to 2, 2200 below 5,500 ft; 2600 ft to 3, 900 below 3,500 ft; " +
-				"−2,000 ft −1,000 ft",
+			want: "3300 ft, 900 above to 3",
 		},
 		"moved": {
 			levels: steps, picks: Picks{Altitude: "4500"}, hills: []hill{onThird(2600)},
-			want: "2600 ft to 3, 1900 below 4,500 ft; 2600 ft to 3, 1900 below 4,500 ft; " +
-				"−2,000 ft −1,000 ft Steps",
+			want: "2600 ft, 1900 above to 3",
 		},
 		"flight levels": {
 			levels: "FL65/FL65/FL65/FL65/FL65", hills: []hill{onSecond(3900)},
-			want: "3900 ft to 2, 2600 below FL65; 3900 ft to 2, 2600 below FL65; 2,500 ft 4,500 ft",
+			want: "3900 ft, 2600 above to 2",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -104,7 +97,7 @@ func TestTerrain(t *testing.T) {
 
 			got := planOf(t, p, 0, tc.picks).Terrain
 			if want := []string{"N40E000.gz"}; !slices.Equal(got.Files, want) ||
-				terrainText(got) != "-; -; " {
+				terrainText(got) != "-" {
 				t.Errorf("before: %q, %s", got.Files, terrainText(got))
 			}
 
@@ -133,9 +126,10 @@ func TestTerrainNotReached(t *testing.T) {
 	}
 
 	plan := planOf(t, p, 0, Picks{})
-	if got := plan.Terrain.Highest; plan.Flown.Reached || got.FlightLevel ||
-		got.LevelFt%100 != 0 || got.LevelFt > plan.Flown.Top || plan.Flown.Top-got.LevelFt > 100 {
-		t.Errorf("%+v with the top at %d ft", got, plan.Flown.Top)
+	// To 100 ft below.
+	top := plan.Terrain.Tightest.Above + 2900
+	if plan.Flown.Reached || top%100 != 0 || top > plan.Flown.Top || plan.Flown.Top-top > 100 {
+		t.Errorf("%+v with the top at %d ft", plan.Terrain.Tightest, plan.Flown.Top)
 	}
 }
 
@@ -154,5 +148,89 @@ func TestTerrainDamaged(t *testing.T) {
 
 	if got := planOf(t, p, 0, Picks{}).Terrain; len(got.Files) != 1 || got.Highest != nil {
 		t.Errorf("%+v", got)
+	}
+}
+
+// The ground for the drawing goes from field to field, each at its elevation,
+// and is that of the route picked, whatever else is.
+func TestTerrainDrawn(t *testing.T) {
+	t.Parallel()
+
+	p := steppedPlanner(t, "4500/4500/4500/4500/4500")
+	flight := p.listing().Flights[0]
+
+	ask := func() Ground {
+		t.Helper()
+
+		got, err := p.groundOf(GroundArg{Flight: flight.ID, Picks: Picks{Altitude: "2500"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return got
+	}
+
+	if got := ask(); len(got.NM)+len(got.Ft) != 0 {
+		t.Errorf("before: %+v", got)
+	}
+
+	_, err := p.readTerrain(None{}, testTerrain(t, onSecond(2900)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := ask()
+	plan := planOf(t, p, 0, Picks{})
+	last := len(got.NM) - 1
+
+	if len(got.Ft) != len(got.NM) || !slices.IsSorted(got.NM) || got.NM[0] != 0 ||
+		math.Abs(got.NM[last]-plan.Flown.Dist) > 0.1 {
+		t.Errorf("%+v along %.1f NM", got, plan.Flown.Dist)
+	}
+
+	if slices.Max(got.Ft) != 2900 || got.Ft[0] != *flight.From.ElevationFt ||
+		got.Ft[last] != *flight.To.ElevationFt {
+		t.Errorf("%v", got.Ft)
+	}
+	// Only what is near to its one hill, whose cell is 3 NM high.
+	from := got.NM[slices.Index(got.Ft, 2900)]
+	for i, ft := range got.Ft[1:last] {
+		if ft == 2900 && got.NM[i+1]-from > 2*terrainWithinNM+3 {
+			t.Errorf("%d ft from %.1f to %.1f NM", ft, from, got.NM[i+1])
+		}
+	}
+
+	_, err = p.groundOf(GroundArg{Flight: "t9", Picks: Picks{}})
+	if code := problemOf(err).Code; code != ProblemGone {
+		t.Errorf("%s", code)
+	}
+}
+
+func TestTerrainDrawnFewer(t *testing.T) {
+	t.Parallel()
+
+	all := make([]below, 0, 12)
+	for i, ft := range []int{100, 200, 700, 300, 400, 500, 900, 600, 0, 0, 800, 150} {
+		// The first leg ends after 4 NM.
+		all = append(all, below{NM: float64(i), Ft: ft, Leg: min(i/5, 1)})
+	}
+
+	for most, want := range map[int]Ground{
+		12: {
+			NM: []float64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+			Ft: []int{100, 200, 700, 300, 400, 500, 900, 600, 0, 0, 800, 150},
+		},
+		4: {
+			NM: []float64{0, 2, 4, 6, 10, 11},
+			Ft: []int{100, 700, 400, 900, 800, 150},
+		},
+		6: {
+			NM: []float64{0, 2, 3, 4, 6, 7, 10, 11},
+			Ft: []int{100, 700, 300, 400, 900, 600, 800, 150},
+		},
+	} {
+		if got := drawnGround(all, most); !reflect.DeepEqual(got, want) {
+			t.Errorf("%d: %+v", most, got)
+		}
 	}
 }

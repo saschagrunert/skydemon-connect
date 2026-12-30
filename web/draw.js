@@ -7,6 +7,7 @@
 //   draw/options.js   the choices, as rows (rows.js) or as keys (keys.js)
 //   draw/control.js   the questions, of HTML
 //   draw/sky.js       the pick's line with its points, the other lines
+//   draw/hills.js     the ground below it
 //   draw/wind.js      the wind on the lines, and beside the choices
 //   draw/labels.js    all words around it, see the files it imports
 //   draw/shape.js     the line on its way from one pick to the next
@@ -17,7 +18,7 @@
 // The page needs draw.css beside it. All names, e.g. of a pilot's file, get
 // into the page as the text of an element, never as HTML.
 
-/** @import { PartialPicks, Question } from "./planner.d.ts" */
+/** @import { Ground, PartialPicks, Question } from "./planner.d.ts" */
 /**
  * @import {
  *   Box,
@@ -40,6 +41,7 @@ import { controlElements, fitAdd } from "./draw/control.js";
 import { atDistance, blockAt, blocks, lasts } from "./draw/flight.js";
 import { frameOf, textScale } from "./draw/frame.js";
 import { clamp, crosses, grown, meets } from "./draw/geometry.js";
+import { hillElements } from "./draw/hills.js";
 import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
 import { pointNames } from "./draw/names.js";
 import {
@@ -91,6 +93,7 @@ export function mount(el, flight, options = {}) {
   const view = new View(el, flight, options);
   return {
     update: (change) => view.update(change),
+    updateGround: () => view.updateGround(),
     probe: (nm) => view.probe(nm),
     get height() {
       return view.height;
@@ -112,6 +115,7 @@ class View {
   #block = -1;
   #names = /** @type {PointName[]} */ ([]);
   #gaps = /** @type {Gap[]} */ ([]);
+  #ground = /** @type {Ground} */ ({ nm: [], ft: [] });
   /** The points with a symbol. */
   #full = /** @type {Set<number>} */ (new Set());
   /** The words in the sky, and how to read the figures, at the foot. */
@@ -284,6 +288,14 @@ class View {
       this.#move(before, this.#shape, !sameList);
     } else {
       this.stage.el.classList.remove("fd-moving");
+    }
+  }
+
+  /** Draws the ground, too, but nothing the pilot may be about to press. */
+  updateGround() {
+    this.#draw();
+    if (this.#probed !== null) {
+      this.#point(this.#probed, false, false);
     }
   }
 
@@ -463,6 +475,7 @@ class View {
     // The names come first: they decide which points have a symbol.
     const shape = pick.path.length > 0 ? shapeOf(frame, pick) : null;
     this.#names = pointNames(frame, scene);
+    this.#ground = flight.ground({ ...this.picks, [scene.question]: pick.id });
     this.#gaps = shape
       ? []
       : altitudeGaps(
@@ -478,6 +491,7 @@ class View {
       names: this.#names,
       dots: others.dots,
       gaps: this.#gaps,
+      ground: this.#ground,
       adds: this.#adds(),
     });
     this.#labels = labels;
@@ -571,7 +585,7 @@ class View {
   }
 
   /**
-   * Draws the pick's line and its points.
+   * Draws the pick's line and its points, and the ground below them.
    *
    * @param {Shape | null} shape
    */
@@ -584,6 +598,9 @@ class View {
       { named: new Set(this.#names.map(({ at }) => at)), gaps: this.#gaps },
     );
     this.#full = full;
+    this.stage.hills.replaceChildren(
+      ...hillElements(this.#frame, this.#scene.pick, shape, this.#ground),
+    );
     this.stage.way.replaceChildren(...line, this.stage.crumbs, ...points);
     this.#markBlock(this.#block);
   }

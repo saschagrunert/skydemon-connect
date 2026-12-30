@@ -9,16 +9,26 @@ import (
 )
 
 const (
-	// terrainWithinNM is how far to each side of a leg, and around its ends,
-	// the ground counts.
+	// terrainWithinNM is how far to each side of the way the ground counts.
+	// Nearer to the start and the end than that it is only as far as they
+	// are: all flights are below the hills around a field there.
 	terrainWithinNM = 5
 	// terrainStepNM is how far apart the places of a leg are around which the
 	// ground is looked at: so near that what is between two of them, that far
 	// to the side, is off by 50 m at most.
 	terrainStepNM = 1
-	// terrainClearFt is the least above the ground that isn't told as low.
-	terrainClearFt = 1000
+	// mostGround is about the most places of the ground for the drawing: more
+	// than it has px between on a phone.
+	mostGround = 300
 )
+
+// below is the highest ground around a place NM from the start, on the leg
+// with the index Leg.
+type below struct {
+	NM  float64
+	Ft  int
+	Leg int
+}
 
 // readTerrain answers terrain.
 func (p *Planner) readTerrain(_ None, data []byte) (None, error) {
@@ -32,105 +42,129 @@ func (p *Planner) readTerrain(_ None, data []byte) (None, error) {
 	return None{}, nil
 }
 
-// terrainOf is the ground below s, and which of the other altitudes compared
-// are low above it.
-func (p *Planner) terrainOf(s *sums) PlanTerrain {
-	out := PlanTerrain{Files: nil, Highest: nil, Tightest: nil, Low: nil}
-	ground := p.groundOf(s.Way, func(c terrain.Corner) {
-		if name := c.Name(); !slices.Contains(out.Files, name) {
-			out.Files = append(out.Files, name)
-		}
-	})
-
-	// Not of a part of the route: that would be lower than all of it.
-	if len(out.Files) > 0 {
-		return out
+// groundOf answers ground.
+func (p *Planner) groundOf(arg GroundArg) (Ground, error) {
+	f, err := p.flightOf(arg.Flight)
+	if err != nil {
+		return Ground{}, err
 	}
 
-	levels, units := s.Levels, s.Units
-	if s.Flown != nil && !s.Flown.Reached {
-		levels, units = slices.Clone(levels), slices.Clone(units)
+	all, _ := p.groundBelow(f.pick(arg.Picks))
 
-		for i, top := range levels {
-			// Rounded down, as it is about as high as that.
-			if most := int(s.Flown.TopFt) / terrain.UnitFt * terrain.UnitFt; top > most {
-				levels[i], units[i] = most, LevelFeet
+	return drawnGround(all, mostGround), nil
+}
+
+// drawnGround is all of it as the drawing has it: of more than most places the
+// highest of a few in a row, but the ends of the legs as they are.
+func drawnGround(all []below, most int) Ground {
+	out := Ground{NM: nil, Ft: nil}
+	few := (len(all) + most - 1) / most
+
+	// How many the last one of out is of, 0 for an end, which takes no more.
+	held := 0
+
+	for i, one := range all {
+		isEnd := i == 0 || i == len(all)-1 || all[i+1].Leg != one.Leg
+		if last := len(out.Ft) - 1; !isEnd && held > 0 && held < few {
+			if one.Ft > out.Ft[last] {
+				out.NM[last], out.Ft[last] = tenth(one.NM), one.Ft
 			}
-		}
-	}
 
-	leg := func(i int) *TerrainLeg {
-		return &TerrainLeg{
-			To: i + 1, Ft: ground[i], LevelFt: levels[i],
-			FlightLevel: units[i] == LevelFlightLevel, Above: levels[i] - ground[i],
-		}
-	}
+			held++
 
-	out.Highest = leg(slices.Index(ground, slices.Max(ground)))
-	out.Tightest = leg(tightest(levels, ground))
-	out.Low = lowLevels(s, ground)
-
-	return out
-}
-
-// groundOf is the highest ground of each leg of way, in ft. missing is called
-// for each tile it lacks.
-func (p *Planner) groundOf(way []wayPoint, missing func(terrain.Corner)) []int {
-	out := make([]int, len(way)-1)
-
-	for i := range out {
-		from, to := &way[i].Point, &way[i+1].Point
-		m, _ := position.RhumbLine(from.Lat, from.Lon, to.Lat, to.Lon)
-		n := max(math.Ceil(m/position.MetersPerNM/terrainStepNM), 1)
-
-		for k := range int(n) + 1 {
-			lat, lon := partOf(from, to, float64(k)/n)
-			out[i] = max(out[i], p.ground.Highest(
-				lat, lon, terrainWithinNM*position.MetersPerNM, missing))
-		}
-	}
-
-	return out
-}
-
-// tightest is the leg whose altitude is the least above its ground.
-func tightest(levels, ground []int) int {
-	least := 0
-
-	for i := range levels {
-		if levels[i]-ground[i] < levels[least]-ground[least] {
-			least = i
-		}
-	}
-
-	return least
-}
-
-// lowLevels are the names of the altitudes compared, but for the one picked,
-// that are less than terrainClearFt above the ground of one of their legs, the
-// lowest first.
-func lowLevels(s *sums, ground []int) []string {
-	var out []string
-
-	for _, id := range altitudeIDs(s.Pick) {
-		if id == s.Pick.Taken.Altitude {
 			continue
 		}
 
-		// The other picks as taken, whose altitudes these are.
-		other := *s.Pick
-		other.LevelFt, other.ShiftFt = 0, 0
-		other.climb(id)
+		out.NM = append(out.NM, tenth(one.NM))
+		out.Ft = append(out.Ft, one.Ft)
 
-		levels, units := other.levels()
-		one := &sums{
-			Pick: &other, Levels: eachLeg(s.Way, levels), Units: eachLeg(s.Way, units),
-		}
-
-		if least := tightest(one.Levels, ground); one.Levels[least]-ground[least] < terrainClearFt {
-			out = append(out, levelsName(one))
+		held = 1
+		if isEnd {
+			held = 0
 		}
 	}
 
 	return out
+}
+
+// terrainOf is the highest ground below s, and where s is the least above it.
+func (p *Planner) terrainOf(s *sums) PlanTerrain {
+	out := PlanTerrain{Files: nil, Highest: nil, Tightest: nil}
+
+	ground, files := p.groundBelow(s.Pick)
+	if len(files) > 0 {
+		out.Files = files
+
+		return out
+	}
+
+	for _, one := range ground {
+		level := s.Levels[one.Leg]
+		if s.Flown != nil && !s.Flown.Reached {
+			// Rounded down, as it is about as high as that.
+			level = min(level, int(s.Flown.TopFt)/terrain.UnitFt*terrain.UnitFt)
+		}
+
+		if out.Highest == nil || one.Ft > *out.Highest {
+			out.Highest = &one.Ft
+		}
+
+		if above := level - one.Ft; out.Tightest == nil || above < out.Tightest.Above {
+			out.Tightest = &TerrainLeg{To: one.Leg + 1, Above: above}
+		}
+	}
+
+	return out
+}
+
+// groundBelow is the ground along the way of picked, from its start to its
+// end, or the files it lacks for that: a part of the way would be lower than
+// all of it.
+func (p *Planner) groundBelow(picked *pick) ([]below, []string) {
+	var (
+		out   []below
+		files []string
+	)
+
+	way := picked.Route.way()
+	along, _ := picked.Route.lengths()
+	end := along[len(along)-1]
+
+	missing := func(c terrain.Corner) {
+		if name := c.Name(); !slices.Contains(files, name) {
+			files = append(files, name)
+		}
+	}
+
+	add := func(leg int, part float64) {
+		nm := along[leg] + part*(along[leg+1]-along[leg])
+		within := min(terrainWithinNM, nm, end-nm)
+		lat, lon := partOf(&way[leg].Point, &way[leg+1].Point, part)
+		ft := p.ground.Highest(lat, lon, max(within, 0)*position.MetersPerNM, missing)
+		out = append(out, below{NM: nm, Ft: ft, Leg: leg})
+	}
+
+	add(0, 0)
+
+	for leg := range way[1:] {
+		n := max(math.Ceil((along[leg+1]-along[leg])/terrainStepNM), 1)
+		for k := range int(n) {
+			add(leg, float64(k+1)/n)
+		}
+	}
+
+	if len(files) > 0 {
+		return nil, files
+	}
+
+	// The fields themselves are known better than by their cells.
+	for i, field := range map[int]*Airfield{
+		0: &picked.Flight.Head.From, len(out) - 1: &picked.Flight.Head.To,
+	} {
+		if field.ElevationFt != nil {
+			out[i].Ft = field.elevation()
+		}
+	}
+
+	return out, nil
 }

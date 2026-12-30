@@ -8,6 +8,7 @@
  *   Air,
  *   Calls,
  *   Flight,
+ *   Ground,
  *   PartialPicks,
  *   Planner as Calling,
  *   Problem,
@@ -117,12 +118,14 @@ export class CallError extends Error {
 }
 
 /**
- * Go's calls with their JSON read and written, and the choices of each
- * flight remembered.
+ * Go's calls with their JSON read and written, and the choices and the ground
+ * of each flight remembered.
  */
 export class Planner {
   /** The choices by flight, question and the other picks, see choices. */
   #choices = /** @type {Map<string, Choice[]>} */ (new Map());
+  /** The ground by flight and route, see ground. */
+  #ground = /** @type {Map<string, Ground>} */ (new Map());
   /** The pilot's own as Go has them, but for the powers, as JSON. */
   #mine = "";
 
@@ -162,6 +165,9 @@ export class Planner {
     }
     if (CHANGING.has(name) && !(name === "mine" && this.#isMine(arg))) {
       this.#choices.clear();
+      this.#ground.clear();
+    } else if (name === "terrain") {
+      this.#ground.clear();
     }
     return { answer, bytes: raw.bytes ?? new Uint8Array() };
   }
@@ -212,7 +218,26 @@ export class Planner {
   }
 
   /**
-   * A flight as the drawing takes it: with its choices.
+   * The ground along the route picked, kept as the choices are.
+   *
+   * @param {Flight} flight
+   * @param {PartialPicks} picks
+   */
+  ground(flight, picks) {
+    const key = JSON.stringify([
+      flight.id,
+      picks.route ?? flight.planned.route,
+    ]);
+    let ground = this.#ground.get(key);
+    if (!ground) {
+      ground = this.ask("ground", { flight: flight.id, picks });
+      this.#ground.set(key, ground);
+    }
+    return ground;
+  }
+
+  /**
+   * A flight as the drawing takes it: with its choices and its ground.
    *
    * @param {Flight} flight
    * @param {Air | null} air
@@ -225,6 +250,7 @@ export class Planner {
       windOf: air && zulu(air.departure),
       currency,
       choices: (question, picks) => this.choices(flight, question, picks, air),
+      ground: (picks) => this.ground(flight, picks),
     };
   }
 }

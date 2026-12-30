@@ -29,6 +29,8 @@ export function stageOf(el) {
   // line has moved.
   const lateGaps = svg("g", { class: "fd-late" });
   const stillGaps = svg("g");
+  // Over the gaps, which are in the page's colour.
+  const hills = mute("fd-hills");
   const way = mute();
   // Between its line and its points, what closes the line beside an arrow.
   const crumbs = svg("g", { class: "fd-late" });
@@ -58,6 +60,7 @@ export function stageOf(el) {
     wind,
     peek,
     mute("", stillGaps, lateGaps),
+    hills,
     way,
     ownWind,
     options,
@@ -85,6 +88,7 @@ export function stageOf(el) {
     peek,
     stillGaps,
     lateGaps,
+    hills,
     way,
     crumbs,
     options,

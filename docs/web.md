@@ -18,7 +18,7 @@ iOS 16 or iPadOS 16 is enough. Where something doesn't work,
 alt="The planner on a PC, 1440 px wide: the route EDKB-EDFE at 6,500 ft in
 place of 4,500 ft, with its time and cost, the fuel left at landing, how
 much of it is above the minimum, and the takeoff weight; the flight drawn
-over time with its climb, cruise and descent, below it a row for each
+over time with its climb, cruise and descent, the hills below it, and a row for each
 altitude from 2,500 to 7,500 ft with its time, its fuel, its cost and how
 much more or less that is; on the right the buttons Plan in SimBrief and
 Save for SkyDemon, and the card Weight and balance: what the takeoff weight
@@ -176,8 +176,8 @@ how much that is. A power the route names and its aircraft doesn't have is
 taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
-Under the altitudes stands the [highest ground](#the-highest-ground) near the
-route, with how far the picked altitude is above it.
+Below the flight's line stand the hills on its way, amber where they are less
+than 1,000 ft below it, see [the highest ground](#the-highest-ground).
 
 Below the route's name stand the takeoff and the landing in UTC, e.g.
 `Takeoff 14:00Z, landing 14:36Z`: the landing is later by the time shown, so
@@ -278,17 +278,19 @@ flight of its own: pick what you like, take it along, or close it.
 <img src="images/web/phone-390.png" width="300"
 alt="The planner on a phone: three routes from EDKB to EDFE compared, via
 SGB, via KOBLN and via GIESN, each with its distance, time, fuel and cost,
-and the way back as the second flight of a trip">
+the flight drawn above the hills on its way, and the way back as the second flight of a trip">
 </p>
 
 ### The highest ground
 
-Below the drawing the page tells the highest ground within 5 NM of the route,
-on which leg that is, and how far the altitude is above it, e.g.
-`Highest ground within 5 NM: 2,900 ft, on the leg to SGB. 4,500 ft is 1,600 ft
-above it.` An altitude less than 1,000 ft above has an amber dot, and
-the others to pick that are as low are named behind it. A route of several
-altitudes is told by the leg that is the least above its own ground.
+The drawing has the ground as hills below the flight's line: at each place of
+the way the highest within 5 NM of it, and `▲ 2,900 ft` at the highest of
+all. Nearer to the two airfields it is only what is nearer to you than they are.
+
+What of it is less than 1,000 ft below the altitude of the leg is amber. Only
+then the page also says how low you are, e.g.
+`400 ft below the highest ground within 5 NM.`, for a route of several
+altitudes with the leg where that is the least.
 
 **It is a hint, not a check**: that nothing is marked doesn't make an altitude
 safe, and terrain stays among what is `Not checked`. Look at the chart.
@@ -296,8 +298,10 @@ safe, and terrain stays among what is `Not checked`. Look at the chart.
 - **Masts, wind turbines and cables** mostly aren't in the data. It has the
   ground with its woods and larger buildings, as it was measured from 2010
   to 2015.
-- **The climb and the descent aren't looked at**, only the altitudes of the
-  legs, or how high the flight gets where that is lower.
+- **The climb and the descent aren't looked at**: amber goes by the altitudes of
+  the legs alone, or by how high the flight gets where that is lower.
+- **The hills are what is beside you, too**, not only what you fly over: one
+  drawn above the line may be 5 NM to the side.
 - **Flight levels** are taken as altitudes. With a QNH below 1013 you
   are lower than that, about 30 ft for each hPa, and in cold air lower still,
   also at an altitude.
@@ -310,7 +314,7 @@ safe, and terrain stays among what is `Not checked`. Look at the chart.
 
 The page loads the ground for the part of the world you fly in, about
 46 KB for Central Europe, and keeps it to start without a connection. Where that
-doesn't come, the line isn't there.
+doesn't come, the drawing has no hills.
 
 ### Cost
 
@@ -707,8 +711,7 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   or a country's rule: whatever these are, the opposite direction has the
   other levels. Look at airspace, airways and terrain yourself.
 - **The highest ground** is that of Copernicus DEM GLO-90, see
-  [what it doesn't tell](#the-highest-ground). No altitude is left out or
-  marked in the drawing by it.
+  [what it doesn't tell](#the-highest-ground). No altitude is left out by it.
 - Airspace isn't looked at, nor other weather than the wind,
   and for the takeoff and the landing the temperature, the pressure and the
   rain: visibility, clouds and thunderstorms the METAR and the TAF tell, but

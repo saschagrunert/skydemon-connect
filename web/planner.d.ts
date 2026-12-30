@@ -206,6 +206,8 @@ export interface Calls {
    * plan answers anew. Problem: damaged.
    */
   terrain: { arg: None; answer: None };
+  /** The ground along a flight, once its files are read. Problem: gone. */
+  ground: { arg: GroundArg; answer: Ground };
   /**
    * An aircraft in SkyDemon beside the one of a SimBrief plan. Problem:
    * gone.
@@ -1331,10 +1333,11 @@ export interface Plan {
 }
 
 /**
- * The highest ground within 5 NM of the legs, of Copernicus DEM GLO-90: a hint,
- * and no check. It has trees and most buildings in it, but no mast or cable,
- * and is told for the altitudes of the legs alone, not for the climb and the
- * descent: never say that an altitude is safe or clear by it.
+ * The highest ground within 5 NM of the way, of Copernicus DEM GLO-90: a hint,
+ * and no check. Nearer to the start and the end than that it is only the ground
+ * as near as they are. It has trees and most buildings in it, but no mast or
+ * cable, and is told for the altitudes of the legs alone, not for the climb and
+ * the descent: never say that an altitude is safe or clear by it.
  */
 export interface PlanTerrain {
   /**
@@ -1342,29 +1345,35 @@ export interface PlanTerrain {
    * names: as long as there are any, nothing else is known.
    */
   files: string[];
-  /** The leg with the highest ground, the first of several. */
-  highest: TerrainLeg | null;
+  /** The highest ground, ft above the sea, rounded up to 100. */
+  highest: number | null;
   /** The leg whose altitude is the least above its ground, the first of several. */
   tightest: TerrainLeg | null;
-  /**
-   * The names of the other altitudes to pick, see Choice.name, that are less
-   * than 1,000 ft above the ground on a leg, the lowest first.
-   */
-  low: string[];
+}
+
+/** A flight, of whose picks only the route counts. */
+export interface GroundArg {
+  flight: string;
+  picks: PartialPicks;
+}
+
+/**
+ * The ground of PlanTerrain from the start to the end, for the drawing: ft, the
+ * highest around each of the places nm from the start. Both are empty as long as
+ * files of it aren't read.
+ */
+export interface Ground {
+  nm: number[];
+  ft: number[];
 }
 
 export interface TerrainLeg {
   /** The point it leads to, by its place in Plan.points. */
   to: number;
-  /** Its highest ground, ft above the sea, rounded up to 100. */
-  ft: number;
   /**
-   * Its altitude, or the highest the flight gets where that is lower, and
-   * whether to show it as a flight level.
+   * How far its altitude is above its highest ground, ft, or the highest the
+   * flight gets where that is lower: below 0 the ground is higher.
    */
-  levelFt: number;
-  flightLevel: boolean;
-  /** levelFt less ft: below 0 the ground is higher. */
   above: number;
 }
 

@@ -128,7 +128,7 @@ export function spotsOf(frame, choice, shape) {
     }));
   }
   const { line } = shape;
-  const goal = samples(choice);
+  const along = alongOf(choice, shape);
   return choice.points.map((point, i) => {
     if (i === 0) {
       return { x: frame.x(line[0][0]), ft: choice.elev[0] };
@@ -136,19 +136,35 @@ export function spotsOf(frame, choice, shape) {
     if (i === last) {
       return { x: frame.x(line[line.length - 1][0]), ft: choice.elev[1] };
     }
-    // Between the same two samples as on the line where it will stand.
-    const { min } = atDistance(choice, point.nm);
+    const [minutes, ft] = along(point.nm);
+    return { x: frame.x(minutes), ft };
+  });
+}
+
+/**
+ * Says where on a flight's line as it is a place so many NM from the start is,
+ * in minutes and feet: between the same two samples as on the line where it
+ * will stand.
+ *
+ * @param {Choice} choice
+ * @param {Shape} shape
+ * @returns {(nm: number) => [number, number]}
+ */
+export function alongOf(choice, { line }) {
+  const goal = samples(choice);
+  return (nm) => {
+    const { min } = atDistance(choice, nm);
     let k = 1;
     while (k < goal.length - 1 && goal[k][0] < min) {
       k++;
     }
     const [a, b] = [goal[k - 1][0], goal[k][0]];
     const share = clamp((min - a) / (b - a || 1), 0, 1);
-    return {
-      x: frame.x(lerp(line[k - 1][0], line[k][0], share)),
-      ft: lerp(line[k - 1][1], line[k][1], share),
-    };
-  });
+    return [
+      lerp(line[k - 1][0], line[k][0], share),
+      lerp(line[k - 1][1], line[k][1], share),
+    ];
+  };
 }
 
 /**

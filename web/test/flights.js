@@ -363,6 +363,8 @@ const clock = (minutes) =>
  *   rates     what an hour of an aircraft costs, by its name, none for one
  *             without a rate
  *   currency  as of DrawnFlight
+ *   hills     the ground along any of its routes, none for one nobody knows:
+ *             after how much of the way it is how high, ft
  *   lent      true where the aircraft is another than the route's own, so
  *             that none is the planned one, and nothing is as planned
  */
@@ -383,6 +385,7 @@ export function flightOf({
   rates = {},
   currency = "",
   lent = false,
+  hills = [],
 }) {
   const all = { ...AIRCRAFT, ...hangar };
   const planned = {
@@ -695,6 +698,10 @@ export function flightOf({
     windOf: wind && "14:00Z",
     currency,
     choices,
+    ground: ({ route = planned.route }) => ({
+      nm: hills.map(([share]) => share * last(points[route]).nm),
+      ft: hills.map(([, ft]) => ft),
+    }),
     routes: Object.keys(routes).map(() => ({ simbrief: null })),
   };
 }
@@ -734,9 +741,24 @@ const VIA_GIESN = [
   [3500, 5500, 5500, 4500, 4500],
 ];
 
+/** Low hills, with one that is higher after two thirds of the way. */
+const HILLS = [
+  [0, 197],
+  [0.05, 900],
+  [0.3, 1400],
+  [0.5, 1200],
+  [0.6, 2400],
+  [0.63, 2900],
+  [0.72, 2900],
+  [0.75, 1800],
+  [0.95, 1000],
+  [1, 384],
+];
+
 /** Flights of every kind the drawing was designed for. */
 export const FLIGHTS = {
   vfr: flightOf({
+    hills: HILLS,
     aircraft: ["D-EXXX", "D-EYYY"],
     routes: {
       "via SGB": VIA_SGB,
@@ -760,6 +782,7 @@ export const FLIGHTS = {
   steps: flightOf({
     title: "EDLN-EDQN",
     elev: [125, 994],
+    hills: HILLS,
     usable: 110,
     routes: {
       "via MIKE": [
@@ -1006,6 +1029,14 @@ export const EXTREMES = {
   // Altitudes: high fields, and up where a level has three figures.
   alps: flightOf({
     elev: [5600, 5050],
+    hills: [
+      [0, 5600],
+      [0.1, 8800],
+      [0.4, 13200],
+      [0.45, 13200],
+      [0.8, 7600],
+      [1, 5050],
+    ],
     levels: [8500, 9500, 10500, 11500],
     routes: { "via P01": [manyPoints(5, 66), 9500] },
   }),
@@ -1039,7 +1070,11 @@ export const EXTREMES = {
     levels: [2500, 3500, 4500, 5500, 6500],
     routes: { ...viaSGB, high: [VIA_SGB[0], 6500] },
   }),
-  unknownSteps: flightOf({ known: false, routes: { "via KOBLN": IN_STEPS } }),
+  unknownSteps: flightOf({
+    known: false,
+    hills: HILLS,
+    routes: { "via KOBLN": IN_STEPS },
+  }),
   hop: flightOf({
     routes: {
       "via SGB": [VIA_SGB[0], [2500, 9500, 2500, 2500]],
