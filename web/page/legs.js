@@ -22,8 +22,8 @@ import {
 } from "./text.js";
 
 /**
- * The table: the altitude only where it is another than before, and the time
- * since the takeoff, as in the EFB app's pilot log.
+ * The table: each leg's altitude, quieter where it is that of the leg before,
+ * and the time since the takeoff, as in the EFB app's pilot log.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -41,19 +41,23 @@ export function legsTable(app, flight, plan, inHours, probe) {
   const isLow = points.every(
     ({ leg }) => !leg || (leg.flightLevel && leg.levelFt < 10_000),
   );
+  const isHigh = points.some(
+    ({ leg }) => leg && !leg.flightLevel && leg.levelFt >= 10_000,
+  );
   // Nobody may know what is in the tanks.
   const isFueled = points.some(({ left }) => left !== null);
   const columns = 3 + [isWindy, isTimed, isFueled].filter(Boolean).length;
   const table = h(
     "table",
     {
-      // What of it needs room: figures of three digits, and the wind, but
-      // not a flight level of two.
+      // What of it needs room: figures of three digits, feet of five, and the
+      // wind, but not a flight level of two.
       class: classes(
         "legs",
         isFueled && "full",
         isWindy && "windy",
         isLow && "low-levels",
+        isHigh && "high",
         isLong(points.map(({ leg }) => leg?.nm)) && "long-nm",
         isLong(points.map(({ left }) => left)) && "long-left",
       ),
@@ -172,7 +176,8 @@ const heading = (name, text) => h("th", { class: name, scope: "col" }, text);
  * @param {object} its
  * @param {boolean} its.levels whether the column has flight levels
  * @param {boolean} its.isWindy whether there is a column of the wind
- * @param {boolean} its.isOther whether the leg's altitude is to be told
+ * @param {boolean} its.isOther whether the leg is at another altitude than the
+ *   one before it
  * @param {boolean} its.inHours as of clock
  * @returns {Child}
  */
@@ -197,14 +202,16 @@ function cells(point, flight, { levels, isWindy, isOther, inHours }) {
     ),
     h(
       "td",
-      { class: "alt", "data-u": leg && !leg.flightLevel ? " ft" : "" },
-      isOther &&
-        leg && [
-          leg.flightLevel
-            ? altitudeText(leg.levelFt, "FL")
-            : inFeet(leg.levelFt, levels),
-          leg.levelAtEnd && h("span", null, "from its start"),
-        ],
+      {
+        class: classes("alt", leg && !isOther && "as-before"),
+        "data-u": leg && !leg.flightLevel ? " ft" : "",
+      },
+      leg && [
+        leg.flightLevel
+          ? altitudeText(leg.levelFt, "FL")
+          : inFeet(leg.levelFt, levels),
+        isOther && leg.levelAtEnd && h("span", null, "from its start"),
+      ],
     ),
     isWindy &&
       h("td", { class: "blows", "data-u": "" }, leg?.wind && windOf(leg.wind)),

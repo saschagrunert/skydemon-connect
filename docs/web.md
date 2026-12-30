@@ -84,9 +84,12 @@ for SkyDemon and all others leave these points out, as
 counts a shorter way: a note says by how much.
 
 Where SimBrief changes the altitude on the way, so does the route. The
-table **Legs** has an altitude where it changes, the length of each leg, and
-**Over**: how long after the takeoff you are over the point, e.g.
-`+17 min`, as in the [pilot log](efb.md#the-pilot-log) of the EFB app.
+table **Legs** has for each point the altitude of the leg to it, the length
+of that leg, and **Over**: how long after the takeoff you are over the point,
+e.g. `+17 min`, as in the [pilot log](efb.md#the-pilot-log) of the EFB app.
+An altitude is grey where the leg before has the same. With `from its start`
+the climb or descent to it begins at the start of that leg. Without, it is
+done by then, if the leg before is long enough.
 
 For time, fuel and weight the page needs your aircraft. A route shared
 from a tablet brings it along. One saved on the PC often only names it,

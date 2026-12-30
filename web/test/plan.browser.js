@@ -93,12 +93,15 @@ browserTest(
       await textOf(page.locator(".legs thead")),
       "Point ft NM Over L left",
     );
-    // The altitude stands once, and the time is since the takeoff.
+    // The time is since the takeoff.
     assert.equal(
       await textOf(legs.nth(1)),
       "1 Reporting point 4,500 7 +6 min 57.3",
     );
-    assert.equal(await textOf(legs.nth(2)), "2 Radio aid 24 +19 min 52.9");
+    assert.equal(
+      await textOf(legs.nth(2)),
+      "2 Radio aid 4,500 24 +19 min 52.9",
+    );
     assert.match(
       await textOf(page.locator(".card.oil")),
       /Taxi 8\.0 L Trip 41 min 13\.1 L .* Minimum 9\.8 gal 37\.1 L Usable 18\.0 gal 68\.0 L/,
@@ -148,7 +151,7 @@ browserTest(
 );
 
 browserTest(
-  "an altitude stands where it changes, in the unit it was planned in",
+  "each leg has its altitude in the unit planned, a new one stands out",
   PC,
   async ({ page, url }) => {
     const route = await changed(THERE, (text) =>
@@ -163,8 +166,17 @@ browserTest(
       "4,500 ft",
       "FL65",
       "4,500 ft",
-      "",
+      "4,500 ft",
     ]);
+    const colors = await legs
+      .locator(".alt")
+      .evaluateAll((cells) =>
+        cells.slice(1).map((cell) => getComputedStyle(cell).color),
+      );
+    assert.deepEqual(
+      colors.map((color) => color === colors[0]),
+      [true, true, true, false],
+    );
     const drawn = await page.locator(".hero .fd-words").textContent();
     assert.match(drawn, /4,500 ft/);
     assert.match(drawn, /FL65/);
@@ -954,6 +966,67 @@ browserTest(
   },
 );
 
+for (const ft of [4500, 10_500]) {
+  browserTest(
+    `an altitude of ${ft} ft stays clear of what is beside it on a phone`,
+    { ...PHONE, answer: windOf() },
+    async ({ page, url }) => {
+      // Bad Ems just fits, the others don't, and the last is far.
+      const towns = [
+        "N504113.00 E0073842.00",
+        "N502017.00 E0074236.00",
+        "N484400.00 E0111100.00",
+      ];
+      const route = await changed(THERE, (text) =>
+        text
+          .replaceAll(
+            /To="[^"]*" ToType="(?:ReportingPoint|RadioAid)"/g,
+            () => `To="${towns.shift()}" ToType="Town"`,
+          )
+          .replace('Level="4500"', `Level="${ft}"`),
+      );
+      await fly(page, url, route);
+      await page.locator(".legs b").getByText("Bad Ems").waitFor();
+      const names = page.locator(".legs td:first-child > b");
+      for (const isWindy of [false, true]) {
+        if (isWindy) {
+          await addWind(page);
+        }
+        for (const width of [320, 360, 390, 430]) {
+          await page.setViewportSize({ width, height: 844 });
+          await settled(page);
+          const gaps = await names.evaluateAll((all) =>
+            all.slice(1).flatMap((name) => {
+              const boxOf = (node) => {
+                const text = document.createRange();
+                text.selectNodeContents(node);
+                return text.getBoundingClientRect();
+              };
+              const line = name.closest("tr");
+              const figure = boxOf(line.querySelector(".alt"));
+              // The wind's arrow: what is below goes on to its left.
+              const arrow = line.querySelector(".blows svg");
+              const next = arrow
+                ? arrow.getBoundingClientRect()
+                : boxOf(line.querySelector(".nm"));
+              // What is cut ends where its place does.
+              const end = Math.min(
+                boxOf(name).right,
+                name.getBoundingClientRect().right,
+              );
+              return [figure.left - end, next.left - figure.right].map(
+                Math.round,
+              );
+            }),
+          );
+          const at = `${width} px, ${isWindy ? "wind" : "no wind"}: ${gaps}`;
+          assert.ok(Math.min(...gaps) >= 2, at);
+        }
+      }
+    },
+  );
+}
+
 /** SimBrief's plan of a flight that climbs on the way, twice. */
 const answerWithSteps = async () => {
   const { body, status } = await answerOf(
@@ -1012,7 +1085,7 @@ for (const [device, settings] of [
       await (await chooser).setFiles(await exampleFile(DA40));
       await page.locator(".legs.full").waitFor();
 
-      // Only a new altitude stands there.
+      // Only a new altitude says where it begins.
       const legs = page.locator(".legs tr[data-leg]");
       const levels = await legs
         .locator(".alt")
@@ -1021,13 +1094,13 @@ for (const [device, settings] of [
         );
       assert.deepEqual(levels, [
         "FL60",
-        "",
-        "",
+        "FL60",
+        "FL60",
         "FL70 from its start",
-        "",
+        "FL70",
         "FL80 from its start",
-        "",
-        "",
+        "FL80",
+        "FL80",
       ]);
 
       // The points of the SID and the STAR, which only the plan has, stand
@@ -1106,8 +1179,10 @@ for (const [device, settings] of [
         if (again) {
           await page.reload();
         }
-        await legs.locator(".alt").getByText("FL100").waitFor();
-        const shown = await legs.locator(".alt").allInnerTexts();
+        await legs.locator(".alt:not(.as-before)").getByText("FL100").waitFor();
+        const shown = await legs
+          .locator(".alt:not(.as-before)")
+          .allInnerTexts();
         const higher = ["FL80", "FL90", "FL100"];
         assert.deepEqual(shown.join(" ").match(/FL\d+/g), higher);
         const save = () => tap(page, "save-file");

@@ -2073,6 +2073,11 @@ noscript p {
   line-height: 1.35;
 }
 
+/* As on the leg before, so that a change stands out. */
+.legs .as-before {
+  color: var(--dim);
+}
+
 /* Clear of what stands below the point: it goes on to the right. */
 .legs .alt > span {
   margin-left: 8px;
@@ -2089,6 +2094,11 @@ noscript p {
 
 .legs .late td:first-child > span {
   max-width: 100%;
+}
+
+/* Clear of the altitude beside it. */
+.legs tr.clipped td:first-child > b {
+  margin-right: 8px;
 }
 
 /* There, too, a name goes on that is cut above, see fitNames in legs.js. */
@@ -2211,6 +2221,15 @@ noscript p {
     display: none;
   }
 
+  /* 10,500 beside 105 NM. */
+  .legs.high th.alt {
+    width: 18%;
+  }
+
+  .legs.high th.since {
+    width: 21%;
+  }
+
   .legs.windy {
     --fig: max(1rem, 4.4vw);
   }
@@ -2241,7 +2260,12 @@ noscript p {
 
   /* Room for a code, of which the altitude beside it needs none. */
   .legs.windy td:first-child > b {
-    margin-right: -4px;
+    margin-right: -2px;
+  }
+
+  /* 10,500 needs all of its column. */
+  .legs.windy.high td:first-child > b {
+    margin-right: 4px;
   }
 
   .legs.windy.long-nm th.nm {
@@ -5109,6 +5133,7 @@ noscript p {
   }
 
   .legs td:first-child > b,
+  .legs tr.clipped td:first-child > b,
   .legs td:first-child > span:not(.sr),
   .legs .blows > span:not(.sr) {
     display: inline;
