@@ -940,7 +940,7 @@ browserTest(
     await fly(page, url, []);
     assert.match(
       await textOf(card(page).locator(".rows")),
-      /^Empty 825 kg .* Fuel, 66\.0 L 55 kg$/,
+      /^Empty 825 kg .* Fuel at takeoff, 66\.0 L 55 kg$/,
     );
     const { height } = await card(page).locator("svg").boundingBox();
     assert.equal(height, 0);

@@ -35,8 +35,9 @@
 /** @import { Places } from "./draw/places.js" */
 
 import { altitudeGaps } from "./draw/altitudes.js";
+import { burnElement } from "./draw/captions.js";
 import { controlElements, fitAdd } from "./draw/control.js";
-import { atDistance, lasts } from "./draw/flight.js";
+import { atDistance, blockAt, blocks, lasts } from "./draw/flight.js";
 import { frameOf, textScale } from "./draw/frame.js";
 import { clamp, crosses, grown, meets } from "./draw/geometry.js";
 import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
@@ -75,6 +76,8 @@ const MOVES = 250;
 /** How near the mouse is to a line it is on, px, and how far from the pick's. */
 const ON_LINE = 6;
 const OFF_PICK = 9;
+/** How far the bar to point at goes up from its words' line, px. */
+const BAR_WORDS = 14;
 
 /**
  * Draws a flight into an element of the page, which it takes for its own.
@@ -105,6 +108,8 @@ class View {
   #shape = /** @type {Shape | null} */ (null);
   /** The place read out, px from the left. */
   #probed = /** @type {number | null} */ (null);
+  /** The block of the fuel it is in, see blockAt. */
+  #block = -1;
   #names = /** @type {PointName[]} */ ([]);
   #gaps = /** @type {Gap[]} */ ([]);
   /** The points with a symbol. */
@@ -180,7 +185,7 @@ class View {
 
   /** Listens to all of the drawing, and returns what stops its timer. */
   #listen() {
-    const { ask, options, plot } = this.stage;
+    const { ask, options, plot, bar } = this.stage;
     listenToControl(ask, (question) => this.#turn(question));
     listenToChoices(options, {
       shown: () => ({ frame: this.#frame, scene: this.#scene }),
@@ -193,6 +198,7 @@ class View {
     document.addEventListener("pointerdown", this.#pressedElsewhere);
     return listenToPlot({
       plot,
+      bar,
       place: (event) => this.#placeOf(event),
       point: (x, exact) => this.#point(x, exact, true),
       leave: () => this.#leave(),
@@ -354,7 +360,7 @@ class View {
 
   /** Lays all out, sets what no pick changes, and returns the frame. */
   #layout() {
-    const { el, picture, options, plot } = this.stage;
+    const { el, picture, options, plot, bar } = this.stage;
     this.#width = el.clientWidth;
     const { flight } = this;
     const frame = frameOf(flight, this.#scene, this.picks, {
@@ -374,6 +380,14 @@ class View {
       y: frame.sky,
       width: width - frame.left - frame.right + 16,
       height: frame.axis - frame.sky + 6,
+    });
+    // The words above the blocks, too, for a finger.
+    const { strip } = frame;
+    setAttributes(bar, {
+      x: frame.left - 8,
+      y: strip ? strip.words - BAR_WORDS : 0,
+      width: strip ? width - frame.left - frame.right + 16 : 0,
+      height: strip ? strip.y - strip.words + strip.height + BAR_WORDS + 6 : 0,
     });
     el.classList.toggle("fd-rows", frame.form === "rows");
     el.classList.toggle("fd-unknown", frame.form === "blank");
@@ -571,6 +585,20 @@ class View {
     );
     this.#full = full;
     this.stage.way.replaceChildren(...line, this.stage.crumbs, ...points);
+    this.#markBlock(this.#block);
+  }
+
+  /**
+   * Has one block of the strip stand out while a place is read out.
+   *
+   * @param {number} at its index, -1 for none
+   */
+  #markBlock(at) {
+    this.#block = at;
+    for (const part of this.stage.way.querySelectorAll(".fd-strip > *")) {
+      const isHere = part.getAttribute("data-block") === String(at);
+      part.classList.toggle("fd-here", isHere);
+    }
   }
 
   /**
@@ -653,8 +681,15 @@ class View {
     const reading = readingAt(frame, flight, pick, this.#shape, x, exact);
     const start = sentenceStart(frame);
     const words = readoutWords(frame, flight, pick, reading.words, start);
+    // By the finger, not by the point near it that is read out.
+    const at = this.#shape
+      ? blockAt(pick, (x - frame.left) / frame.scaleX)
+      : -1;
+    this.#markBlock(at);
+    const burn = burnElement(frame, blocks(pick)[at], flight.fuelUnit);
     readout.replaceChildren(
       ...words.elements,
+      ...(burn ? [burn.element] : []),
       ...pointerElements(frame, reading, {
         said: this.#labels?.places.said ?? [],
         hasSymbol: this.#full.has(reading.at),
@@ -677,7 +712,9 @@ class View {
     el.classList.toggle("fd-covered", covers);
     setAttributes(plot, {
       "aria-valuenow": Math.round((reading.x - frame.left) / frame.scaleX),
-      "aria-valuetext": reading.words.map(plain).join(", "),
+      "aria-valuetext": [...reading.words, ...(burn ? [burn.words] : [])]
+        .map(plain)
+        .join(", "),
     });
     if (tells) {
       this.options.onProbe?.(reading.place);
@@ -706,6 +743,7 @@ class View {
       return;
     }
     this.#probed = null;
+    this.#markBlock(-1);
     this.stage.readout.replaceChildren();
     this.stage.el.classList.remove("fd-probing", "fd-covered");
     this.#tellStart();

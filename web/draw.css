@@ -584,6 +584,11 @@ path.fd-was {
   cursor: crosshair;
   touch-action: pan-y pinch-zoom;
 }
+.fd-bar {
+  fill: transparent;
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+}
 .fd-plot.fd-over {
   cursor: pointer;
 }
@@ -610,10 +615,13 @@ path.fd-was {
 /* What makes room for its words, and an altitude it says itself. */
 .fd-late,
 .fd-top,
+.fd-phase,
+.fd-strip .fd-fuel,
 .fd-say {
   transition: opacity 0.15s;
 }
 .fd-probing .fd-top,
+.fd-probing .fd-phase,
 .fd-probing.fd-rows .fd-say,
 .fd-probing.fd-unknown .fd-say,
 .fd-probing.fd-covered .fd-words .fd-late {
@@ -622,6 +630,10 @@ path.fd-was {
 .fd-moving .fd-late {
   opacity: 0;
   transition: none;
+}
+/* The block of the fuel whose words stand above it. */
+.fd-probing .fd-strip .fd-fuel:not(.fd-here) {
+  opacity: 0.4;
 }
 
 /* The balance's envelope, see draw/balance.js, in the page's own colours. */

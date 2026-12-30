@@ -135,6 +135,11 @@ how much that is. A power the route names and its aircraft doesn't have is
 taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
+**Slide along the drawing**, or move the mouse over it, to read the time,
+the altitude, the fuel left and the distance to go at that spot. On a phone
+the bar below it does the same, and says what the climb, cruise or descent
+there burns, e.g. **Cruise 2.6 gal** in 9 min, at 15.1 gal/h.
+
 A SimBrief plan names no power: it gets the one you last picked under
 **Power** for that aircraft, and the page says so where SimBrief's figures
 mean another; else the one closest to SimBrief's airspeed and burn. A pick
