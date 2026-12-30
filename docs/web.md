@@ -202,8 +202,11 @@ outside of its limits, or one that depends on the tanks.
 
 A VFR flight that takes off or lands between sunset and sunrise says so
 beside a ring, also below the time in **Forecast**, e.g.
-`Lands 14 min after sunset at EDFE (19:38Z)`. That is all it says: what counts
-as night differs by country.
+`Lands 14 min after sunset at EDFE (19:38Z)`. Where some of the flight is at
+night, it adds that this needs a flight plan in Europe. By the rules it does
+if you leave the vicinity of the airfield, and night is from the end of the
+evening's civil twilight, in Germany 30 to 60 minutes after sunset, to the
+beginning of the morning's.
 
 To compare routes, open several between the same two airfields, the next one
 with **Add a route or aircraft** beside the question. Routes that follow
@@ -588,7 +591,8 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
 - **Sunset and sunrise** are worked out on your device for each airfield, for
   a level horizon, good to a minute or two. The takeoff is that shown, and
   the landing is so long after it as the time shown. A SimBrief plan has the
-  time off blocks, so it lands `at least` so long after sunset.
+  time off blocks, so it lands `at least` so long after sunset, and up to
+  half an hour of taxiing counts for whether some of it is at night.
 - **The performance on Aircraft** is counted as a flight is. Full tanks
   start at sea level with all that is usable less the taxi fuel, climb,
   cruise until the rest is what the descent takes, and descend to sea level.

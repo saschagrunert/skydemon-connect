@@ -2021,7 +2021,8 @@ export interface Note {
    * - "way-back": what a way back the page made has otherwise than the way
    *   there, and that this has other loads by now.
    * - "daylight": that a VFR flight takes off or lands between sunset and
-   *   sunrise, which nobody has to check.
+   *   sunrise, and that it needs a flight plan at night, which nobody has to
+   *   check.
    */
   code:
     | "aircraft"

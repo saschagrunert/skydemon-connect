@@ -975,7 +975,7 @@ windTest(
     const [both] = await dark(notes);
     assert.match(
       both,
-      /^Takes off 12 min and lands (1 h )?\d+ min after sunset \(EDKB 19:48Z, EDFE 19:38Z\)\.$/,
+      /^Takes off 12 min and lands (1 h )?\d+ min after sunset \(EDKB 19:48Z, EDFE 19:38Z\)\. In Europe, VFR at night needs a flight plan\.$/,
     );
     await close(page);
     for (const colorScheme of ["dark", "light"]) {
