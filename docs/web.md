@@ -525,7 +525,8 @@ a limit nothing is marked.
   as you moved them, where all are to flight levels and the first leg is at
   the route's own, or at the highest where no leg is at the route's own,
   else that one altitude for all of the route, and no departure in the past:
-  where that isn't as you planned, the page says what SimBrief gets.
+  where that isn't as you planned, the page says what SimBrief gets, of the
+  altitude once you opened it.
 - **Save for SkyDemon** saves the route with what you picked as a file. It
   is a new one: your own file stays as it is. On a PC, open it from
   Downloads in SkyDemon. On an iPhone or iPad, tap it in Downloads, then the

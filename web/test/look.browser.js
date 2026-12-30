@@ -616,14 +616,14 @@ async function assertHeard(page, ...names) {
 }
 
 browserTest(
-  "each of two buttons says what was picked that goes there",
+  "of two buttons the one for a file says what was picked, both to a screen reader",
   PHONE,
   async ({ page, url }) => {
     await plan(page, url);
-    const says = async (toSimBrief, toSkyDemon, heard, file) => {
+    const says = async (toSkyDemon, heard, file) => {
       await settled(page);
       assert.deepEqual(await words(page), [
-        ["To SimBrief", toSimBrief],
+        ["To SimBrief"],
         ["Save file", toSkyDemon],
       ]);
       // On a smaller phone, too, whose buttons have fewer words.
@@ -638,30 +638,30 @@ browserTest(
     };
     await ask(page, "Aircraft");
     await pick(page, "D-EYYY");
-    await says("D-EYYY", "D-EYYY", "EDKB-EDFE, 4,500 ft, D-EYYY", "D-EYYY");
+    await says("D-EYYY", "EDKB-EDFE, 4,500 ft, D-EYYY", "D-EYYY");
     await ask(page, "Altitude");
     await pick(page, "6,500");
     const both = "6,500 ft, D-EYYY";
-    await says("as picked", "as picked", `EDKB-EDFE, ${both}`, both);
+    await says("as picked", `EDKB-EDFE, ${both}`, both);
     // SimBrief plans with a power of its own.
     await ask(page, "Power");
     await pick(page, "75 %");
     const less = `EDKB-EDFE, ${both}, not 75 %`;
-    await says("not 75 %", "as picked", less, "6,500 ft, 75 %, D-EYYY");
+    await says("as picked", less, "6,500 ft, 75 %, D-EYYY");
     await tap(page, "undo");
     await ask(page, "Power");
     await pick(page, "75 %");
     const own = "EDKB-EDFE, 4,500 ft, D-EXXX, not 75 %";
-    await says("4,500 ft", "75 %", own, "75 %");
-    // It gets one altitude of a route of several.
+    await says("75 %", own, "75 %");
+    // It gets one altitude of a route of several, which is said afterwards.
     await ask(page, "Route");
     await pick(page, "north");
-    const north = "north, only 5,500 ft, D-EXXX, not 75 %";
-    await says("only 5,500 ft", "75 %", north, "75 %");
+    const north = "north, D-EXXX, not 75 %";
+    await says("75 %", north, "75 %");
     await ask(page, "Aircraft");
     await pick(page, "D-EYYY");
-    const other = "north, only 5,500 ft, D-EYYY, not 75 %";
-    await says("only 5,500 ft", "as picked", other, "75 %, D-EYYY");
+    const other = "north, D-EYYY, not 75 %";
+    await says("as picked", other, "75 %, D-EYYY");
   },
 );
 
@@ -697,29 +697,33 @@ browserTest(
 );
 
 browserTest(
-  "the one button says that SimBrief gets one altitude, whatever the name",
+  "that SimBrief got one altitude of several is said once it has it",
   PHONE,
   async ({ page, url }) => {
     await page.goto(url);
     await open(page, ROUTES[0], ROUTES[1], await longRoute());
     await page.locator(".plan .facts").waitFor();
     await ask(page, "Route");
-    for (const [name, line, whole] of [
-      ["north", /^north, only 5,500 ft/, "north, only 5,500 ft, D-EXXX"],
-      ["over", /^only 3,500 ft, over the/, ""],
+    await holdLinks(page);
+    for (const [name, line, level] of [
+      ["north", /^north, D-EXXX$/, "5,500 ft"],
+      ["over", /^over the/, "3,500 ft"],
     ]) {
       await pick(page, name);
-      for (const width of [320, 360, 390]) {
+      const [[main, small]] = await words(page);
+      assert.equal(main, "Plan in SimBrief");
+      assert.match(small, line);
+      const fine = await textOf(page.locator(".limits"));
+      assert.doesNotMatch(fine, /altitude/);
+      await act(page, "to-simbrief").dispatchEvent("click");
+      const next = page.locator(".bar .done .next");
+      await next.waitFor();
+      const got = `It got only one altitude: ${level}.`;
+      assert.equal(await textOf(next), got);
+      for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 664 });
         await settled(page);
-        const [[main, small]] = await words(page);
-        assert.equal(main, "Plan in SimBrief");
-        assert.match(small, line);
-        assert.ok(width === 320 || !whole || small === whole, small);
-        const isCut = await page
-          .locator(".bar small")
-          .evaluate((line) => line.scrollWidth > line.clientWidth);
-        assert.equal(isCut, !whole, `${name} at ${width} px`);
+        assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
       }
     }
   },
@@ -767,8 +771,8 @@ browserTest(
     const [tabs, done, main, second] = tops;
     assert.ok(tabs < done && done < main && main < second, String(tops));
     assert.match(
-      await textOf(page.locator(".bar .done .next")),
-      / If you saved D-EXXX there, its values count\.$/,
+      await textOf(page.locator(".bar .done")),
+      /^Opened in SimBrief \d\d:\d\dZ ?Again$/,
     );
   },
 );

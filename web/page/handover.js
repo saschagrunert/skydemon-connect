@@ -299,7 +299,6 @@ export function forSimBrief(app, flight, plan, isWindy) {
   const now = Date.now();
   const past = notSent(to, departureOf(app, flight, plan));
   return [
-    to.steps && `gets only one altitude: ${to.level}`,
     past !== null &&
       `gets ${zuluOfDay(to.departure ?? now, now)} as departure, not ${zuluOfDay(past, now)}`,
     to.left.includes("aircraft") &&
@@ -336,7 +335,8 @@ const LEFT = /** @type {Record<SimBriefLink["left"][number], string>} */ ({
 });
 
 /**
- * What to do in SimBrief.
+ * What to do in SimBrief. A small screen says only what SimBrief wasn't told:
+ * its bar has the page's room, and stays.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -345,6 +345,13 @@ const LEFT = /** @type {Record<SimBriefLink["left"][number], string>} */ ({
  * @returns {Child}
  */
 function whatNext(app, flight, plan, to) {
+  const left = [
+    to.steps && ` It got only one altitude: ${to.level}.`,
+    ...to.left.map((what) => LEFT[what]),
+  ].filter(Boolean);
+  if (!app.room.big) {
+    return left.length > 0 && left;
+  }
   const craft = craftName(app, flight, plan);
   const past = notSent(to, departureOf(app, flight, plan));
   const time = past === null ? "" : "departure, ";
@@ -352,8 +359,8 @@ function whatNext(app, flight, plan, to) {
     `Check altitude, ${time}people and fuel there.`,
     craft &&
       h("span", null, " If you saved ", nb(craft), " there, its values count."),
-    to.left.map((what) => LEFT[what]),
-    app.room.big && " Generate the plan, then take it back here.",
+    left,
+    " Generate the plan, then take it back here.",
   ];
 }
 
@@ -597,9 +604,9 @@ const said = (text, at, next, way = null) =>
 /**
  * What a button does with the flight, e.g. "EDKB-EDFE, 6,500 ft, D-EXXX",
  * without a long title or one beside a route's name: that is the page's
- * headline anyway. One of two on a phone says what was picked alone, as the
- * other one does, or, of several, what SimBrief doesn't get of them, and the
- * rest to a screen reader.
+ * headline anyway. Beside another button on a phone it is said to a screen
+ * reader alone: the page shows it. That SimBrief gets one altitude of several
+ * is said once it has it, see whatNext.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -611,50 +618,24 @@ function aboutFlight(app, flight, plan, to = null) {
   const via = plan.changed.includes("route")
     ? cut(pickedName(app, flight, plan, "route"))
     : "";
-  const steps = to?.steps ? `only ${to.level}` : "";
   const isPlain = new Set(plan.flown.levels).size < 2;
-  // What SimBrief gets, before what was picked: it may get one altitude of
-  // steps that were moved.
   const level =
-    steps ||
-    (isPlain || plan.changed.includes("altitude") ? plan.flown.name : "");
+    !to?.steps && (isPlain || plan.changed.includes("altitude"))
+      ? plan.flown.name
+      : "";
   const craft = cut(craftName(app, flight, plan));
-  // Of what is too long for the button the end is cut: never the altitude
-  // that is the only one.
-  const isLast = steps && via.length > TINY;
-  const parts = [...(isLast ? [level, via] : [via, level]), craft].filter(
-    Boolean,
-  );
-  // Beside both of them the smallest phones have no room for the aircraft.
-  const isLess = via && steps;
+  const parts = [via, level, craft].filter(Boolean);
   const title = isShort(flight.title) && !via ? flight.title : "";
   const full = [
     title && h("span", { class: "who" }, nb(title), ", "),
-    parts.map((part, i) =>
-      h(
-        "span",
-        { class: isLess && part === craft ? "who" : null },
-        i > 0 && ", ",
-        nb(part),
-      ),
-    ),
+    parts.map((part, i) => h("span", null, i > 0 && ", ", nb(part))),
   ];
 
   // SimBrief plans with a power of its own.
   const isOwn = to !== null && plan.changed.includes("power");
   const less = isOwn && `not ${pickedName(app, flight, plan, "power")}`;
-  const sent = plan.changed.filter((one) => !isOwn || one !== "power");
-  const short =
-    steps && String(sent) !== "aircraft"
-      ? [roomy("only "), to?.level]
-      : sent.length > 0
-        ? brief(
-            sent.map((one) => cut(pickedName(app, flight, plan, one))),
-            less ? (less.length <= TINY ? less : "own power") : "as picked",
-          )
-        : level || craft;
   const said = [title, ...parts, less].filter(Boolean).join(", ");
-  return { small: forms(full, heard(short, said)) };
+  return { small: forms(full, heard("", said)) };
 }
 
 /** How many characters one of two buttons of a phone has room for. */
