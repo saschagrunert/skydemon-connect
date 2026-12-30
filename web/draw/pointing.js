@@ -1,12 +1,13 @@
-// The mouse, the finger and the keys on the sky, to read out one place: a
-// finger that slides along reads out, one that goes up or down scrolls the
-// page.
+// The mouse, the finger and the keys on the sky, and on the fuel below it, to
+// read out one place: a finger that slides along reads out, one that goes up
+// or down scrolls the page.
 
 /**
  * What of the drawing they need, all lengths in its own px.
  *
  * @typedef {{
  *   plot: SVGElement,
+ *   bar: SVGElement,
  *   place(event: PointerEvent): { x: number, y: number },
  *   point(x: number, exact: boolean): void,
  *   leave(): void,
@@ -26,16 +27,18 @@ const SLIDES = 6;
 const TAPS = 10;
 
 /**
- * Listens to the plot, and returns what stops the one timer it may have
- * running.
+ * Listens to the plot and the bar of the fuel, and returns what stops the one
+ * timer they may have running.
  *
  * @param {Sky} sky
  * @returns {() => void}
  */
 export function listenToPlot(sky) {
-  const { plot } = sky;
+  const { plot, bar } = sky;
   listenToMouse(sky);
   const stop = listenToFinger(sky);
+  // Else a press on the bar takes the focus off the plot, which ends it.
+  bar.addEventListener("mousedown", (event) => event.preventDefault());
   plot.addEventListener("blur", sky.leave);
   plot.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
@@ -53,6 +56,19 @@ export function listenToPlot(sky) {
 }
 
 /**
+ * Listens to the plot and the bar alike.
+ *
+ * @param {Sky} sky
+ * @param {"pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "pointerleave"} type
+ * @param {(event: PointerEvent, on: SVGElement) => void} act
+ */
+function onBoth({ plot, bar }, type, act) {
+  for (const on of [plot, bar]) {
+    on.addEventListener(type, (event) => act(event, on));
+  }
+}
+
+/**
  * The mouse reads out where it is, and shows and picks the line it is on.
  *
  * @param {Sky} sky
@@ -61,7 +77,7 @@ function listenToMouse(sky) {
   const { plot } = sky;
   /** @type {(type: "pointerdown" | "pointermove" | "pointerleave", act: (event: PointerEvent) => void) => void} */
   const on = (type, act) =>
-    plot.addEventListener(type, (event) => {
+    onBoth(sky, type, (event) => {
       if (event.pointerType === "mouse") {
         act(event);
       }
@@ -95,20 +111,19 @@ function listenToMouse(sky) {
  * @returns {() => void}
  */
 function listenToFinger(sky) {
-  const { plot } = sky;
   let timer = 0;
   const stop = () => clearTimeout(timer);
   /** @type {{ id: number, x: number, y: number, slides: boolean } | null} */
   let finger = null;
 
-  plot.addEventListener("pointerdown", (event) => {
+  onBoth(sky, "pointerdown", (event) => {
     stop();
     if (event.pointerType !== "mouse") {
       const { pointerId: id, clientX: x, clientY: y } = event;
       finger = { id, x, y, slides: false };
     }
   });
-  plot.addEventListener("pointermove", (event) => {
+  onBoth(sky, "pointermove", (event, on) => {
     if (finger?.id !== event.pointerId) {
       return;
     }
@@ -116,13 +131,13 @@ function listenToFinger(sky) {
     const along = Math.abs(event.clientY - finger.y);
     if (!finger.slides && across > SLIDES && across > along) {
       finger.slides = true;
-      plot.setPointerCapture(event.pointerId);
+      on.setPointerCapture(event.pointerId);
     }
     if (finger.slides) {
       sky.point(sky.place(event).x, false);
     }
   });
-  plot.addEventListener("pointerup", (event) => {
+  onBoth(sky, "pointerup", (event) => {
     if (event.pointerType === "mouse" || !finger) {
       return;
     }
@@ -134,7 +149,7 @@ function listenToFinger(sky) {
     stop();
     timer = setTimeout(sky.leave, LINGERS);
   });
-  plot.addEventListener("pointercancel", () => {
+  onBoth(sky, "pointercancel", () => {
     finger = null;
     sky.leave();
   });

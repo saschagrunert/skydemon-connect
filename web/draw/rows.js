@@ -1,7 +1,7 @@
 // The choices as rows, each on the flight's own clock, on a PC or a tablet.
 
 /** @import { Choice, FuelUnit } from "../planner.d.ts" */
-/** @import { Frame, RowsFrame, Scene, Words } from "./types.d.ts" */
+/** @import { Block, Frame, RowsFrame, Scene, Words } from "./types.d.ts" */
 
 import { blockElements } from "./blocks.js";
 import { blocks, emptyAt } from "./flight.js";
@@ -210,6 +210,24 @@ function noteForm(list, unit, width, room) {
   };
   const widest = Math.max(...list.map((choice) => width(within(choice, room))));
   return (choice) => within(choice, widest);
+}
+
+/**
+ * A block's fuel, its time and its burn an hour, each in words.
+ *
+ * @param {Block} block
+ * @param {FuelUnit} unit
+ * @param {boolean} inHours see Scene
+ * @returns {{ fuel: string, time: string, burn: string }}
+ */
+export function blockFacts(block, unit, inHours) {
+  const minutes = Math.round(block.to - block.from);
+  return {
+    fuel:
+      block.fuel > 0 ? fuelText(block.fuel, unit) : `< ${fuelText(0.1, unit)}`,
+    time: minutes > 0 ? clock(minutes, inHours) : "< 1 min",
+    burn: `${fuelText(block.burn, unit)}/h`,
+  };
 }
 
 /** @type {(scene: Scene, choice: Choice) => string} */

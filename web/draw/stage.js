@@ -45,6 +45,8 @@ export function stageOf(el) {
     "aria-label": "A place along the flight",
     "aria-valuemin": "0",
   });
+  // The same places at the fuel below: the slider has them for the keys.
+  const bar = svg("rect", { class: "fd-bar", "aria-hidden": "true" });
   const picture = svg(
     "svg",
     {},
@@ -60,6 +62,7 @@ export function stageOf(el) {
     legs,
     readout,
     plot,
+    bar,
   );
   const ask = html("div", { class: "fd-ask" });
   // It changes with the drawing's width and the reader's text size, but,
@@ -87,6 +90,7 @@ export function stageOf(el) {
     legs,
     readout,
     plot,
+    bar,
   };
 }
 

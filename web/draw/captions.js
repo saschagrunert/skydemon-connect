@@ -2,11 +2,11 @@
 // columns, and how to read the figures.
 
 /** @import { Choice, FuelUnit } from "../planner.d.ts" */
-/** @import { Frame, Phase, Scene, Span, Words } from "./types.d.ts" */
+/** @import { Block, Frame, Phase, Scene, Span, Words } from "./types.d.ts" */
 
 import { blocks, endOf, lasts, longestOf, phases } from "./flight.js";
 import { clamp } from "./geometry.js";
-import { PHASES, blockWords } from "./rows.js";
+import { PHASES, blockFacts, blockWords } from "./rows.js";
 import { LINE_HEIGHT } from "./frame.js";
 import { fittingLines, text, widthOf } from "./svg.js";
 import { bold, fuelTail, fuelText, number, plain, rich } from "./words.js";
@@ -87,10 +87,54 @@ export function phaseElements(frame, pick, unit) {
       );
     }
     return text(place.x, strip.words, words, {
+      class: "fd-phase",
       "text-anchor": place.anchor,
       "font-size": small,
     });
   });
+}
+
+/**
+ * What one block of the strip burns, above it in the place of the phases, as
+ * much of it as there is room for: null where there is no strip.
+ *
+ * @param {Frame} frame
+ * @param {Block | undefined} block
+ * @param {FuelUnit} unit
+ * @returns {{ words: Words, element: SVGElement } | null}
+ */
+export function burnElement(frame, block, unit) {
+  const { strip, small, left, right, width, inHours } = frame;
+  if (!strip || !block) {
+    return null;
+  }
+  const { fuel, time, burn } = blockFacts(block, unit, inHours);
+  const phase = PHASES[block.phase];
+  const forms = [
+    rich`${phase} ${bold(fuel)} in ${time}, at ${burn}`,
+    rich`${phase} ${bold(fuel)} in ${time}`,
+    rich`${phase} ${bold(fuel)}`,
+    bold(fuel),
+  ];
+  const room = width - left - right;
+  const words =
+    forms.find((form) => widthOf(form, small) <= room) ??
+    forms[forms.length - 1];
+  const half = widthOf(words, small) / 2;
+  const middle = (frame.x(block.from) + frame.x(block.to)) / 2;
+  const x = clamp(
+    middle,
+    left + half,
+    Math.max(left + half, width - right - half),
+  );
+  return {
+    words,
+    element: text(x, strip.words, words, {
+      class: "fd-burn",
+      "text-anchor": "middle",
+      "font-size": small,
+    }),
+  };
 }
 
 /** How high a row is at least of so few that they stand apart, px. */

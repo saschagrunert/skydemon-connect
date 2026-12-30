@@ -8,6 +8,7 @@ import { clockStep } from "../draw/clock.js";
 import {
   atDistance,
   atMinute,
+  blockAt,
   blocks,
   emptyAt,
   lasts,
@@ -118,6 +119,14 @@ test("the parts of a flight add up to what is shown", () => {
     assert.ok(near(sum(blocks(choice)), choice.trip), `${name}: the blocks`);
     assert.ok(near(sum(phases(choice)), choice.trip), `${name}: the phases`);
     const all = blocks(choice);
+    for (const { phase, fuel } of phases(choice)) {
+      const alike = all.filter((block) => block.phase === phase);
+      assert.ok(near(sum(alike), fuel), `${name}: the ${phase}`);
+    }
+    assert.ok(
+      all.every(({ fuel }) => fuel >= 0),
+      name,
+    );
     assert.equal(all[0].from, 0, name);
     // One of a second or so is left out.
     assert.ok(near(all[all.length - 1].to, lasts(choice), 0.03), name);
@@ -1020,5 +1029,19 @@ test("a wind at the ground says its gusts where they are 5 kt more", () => {
     [wind(0, 8), "calm G8"],
   ]) {
     assert.equal(groundText(one), words);
+  }
+});
+
+test("each minute is in the block that is flown then", () => {
+  for (const [name, choice] of choices) {
+    const all = blocks(choice);
+    all.forEach(({ from, to }, i) => {
+      assert.equal(blockAt(choice, from), i, `${name}: the start of ${i}`);
+      assert.equal(blockAt(choice, (from + to) / 2), i, `${name}: in ${i}`);
+    });
+    const last = all.length - 1;
+    assert.equal(blockAt(choice, 0), 0, name);
+    assert.equal(blockAt(choice, lasts(choice)), last, name);
+    assert.equal(blockAt(choice, lasts(choice) + 5), last, name);
   }
 });

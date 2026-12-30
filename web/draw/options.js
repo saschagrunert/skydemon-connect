@@ -6,10 +6,9 @@
 
 import { blocks } from "./flight.js";
 import { keyElements } from "./keys.js";
-import { PHASES, rowElements } from "./rows.js";
+import { PHASES, blockFacts, rowElements } from "./rows.js";
 import { spokenChoice } from "./scene.js";
 import { cut, svg, text } from "./svg.js";
-import { clock, fuelText } from "./words.js";
 
 /** The room left and right of a name alone in a key, px. */
 const NAME_PAD = 4;
@@ -155,8 +154,6 @@ export function blockNote(choice, i, unit, inHours) {
     return null;
   }
   const phase = PHASES[block.phase].toLowerCase();
-  const time = clock(Math.round(block.to - block.from), inHours);
-  const fuel = fuelText(block.fuel, unit);
-  const burn = fuelText(block.burn, unit);
-  return `${choice.name}: ${phase} ${fuel} in ${time}, at ${burn}/h`;
+  const { fuel, time, burn } = blockFacts(block, unit, inHours);
+  return `${choice.name}: ${phase} ${fuel} in ${time}, at ${burn}`;
 }

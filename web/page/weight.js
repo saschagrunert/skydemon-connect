@@ -151,7 +151,7 @@ function loadsPart({ fuel: tanks, balance }, weight) {
       // Its colours in the bar: without a landing there is but one.
       [
         key(landingKg === null ? "rest" : "mixed"),
-        atTakeoff ? `Fuel, ${atTakeoff}` : "Fuel",
+        atTakeoff ? `Fuel at takeoff, ${atTakeoff}` : "Fuel at takeoff",
       ],
       [weightText(fuelKg)],
     ),

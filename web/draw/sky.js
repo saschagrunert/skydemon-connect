@@ -156,12 +156,18 @@ function lineElements(frame, pick, shape) {
       }),
     ),
     ...(frame.strip
-      ? blockElements(
-          frame,
-          shape.strip,
-          frame.strip.y + frame.strip.height / 2,
-          shape.dry < shape.end ? shape.dry : Infinity,
-        )
+      ? [
+          svg(
+            "g",
+            { class: "fd-strip" },
+            ...blockElements(
+              frame,
+              shape.strip,
+              frame.strip.y + frame.strip.height / 2,
+              shape.dry < shape.end ? shape.dry : Infinity,
+            ),
+          ),
+        ]
       : []),
   ].filter((element) => element !== false);
 }

@@ -602,6 +602,74 @@ browserTest("a finger picks and reads out", PHONE, async ({ page, url }) => {
   assert.equal(await read(page), "");
 });
 
+browserTest(
+  "a finger on the fuel reads out its block",
+  PHONE,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: NARROW, touch: true });
+    const bar = page.locator(".fd-strip .fd-fuel");
+    const seen = () =>
+      page
+        .locator(".fd-phase")
+        .evaluateAll((all) =>
+          all
+            .filter((one) => getComputedStyle(one).opacity === "1")
+            .map((one) => one.textContent),
+        );
+    const phases = ["Climb 4.2 L", "Cruise 7.9 L", "Descent 1.0 L"];
+    assert.deepEqual(await seen(), phases);
+
+    const words = [
+      "Climb 4.2 L in 9 min, at 29.1 L/h",
+      "Cruise 7.9 L in 28 min, at 16.7 L/h",
+      "Descent 1.0 L in 4 min, at 13.6 L/h",
+    ];
+    assert.equal(await bar.count(), words.length);
+    for (const [i, text] of words.entries()) {
+      const { x, y, width, height } = await bar.nth(i).boundingBox();
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+      assert.deepEqual(await texts(page, ".fd-burn"), [text]);
+      assert.match(await read(page), /min.* ft.* L left.* NM to go$/);
+      const here = page.locator(".fd-here");
+      assert.equal(await here.getAttribute("data-block"), String(i));
+      await page.waitForFunction(
+        () =>
+          getComputedStyle(document.querySelector(".fd-phase")).opacity === "0",
+      );
+      // The slider says it, too.
+      const value = page.locator(".fd-plot");
+      assert.ok((await value.getAttribute("aria-valuetext")).endsWith(text));
+    }
+
+    // Also right after a tap on the sky, which takes the focus.
+    const { x, y } = await placeAt(page, 0.5);
+    await page.touchscreen.tap(x, y);
+    const last = await bar.last().boundingBox();
+    await page.touchscreen.tap(last.x + 4, last.y + 4);
+    assert.deepEqual(await texts(page, ".fd-burn"), words.slice(-1));
+    await page.locator(".fd-plot").press("Home");
+    assert.deepEqual(await texts(page, ".fd-burn"), words.slice(0, 1));
+    await page.locator(".fd-plot").press("End");
+    assert.deepEqual(await texts(page, ".fd-burn"), words.slice(-1));
+    await page.touchscreen.tap(200, 800);
+    assert.deepEqual(await texts(page, ".fd-burn"), []);
+    assert.equal(await page.locator(".fd-here").count(), 0);
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(document.querySelector(".fd-phase")).opacity === "1",
+    );
+    assert.deepEqual(await seen(), phases);
+
+    // The control below keeps its taps.
+    await question(page, "power").tap();
+    assert.deepEqual(await texts(page, ".fd-burn"), []);
+    assert.equal(
+      await question(page, "power").getAttribute("aria-checked"),
+      "true",
+    );
+  },
+);
+
 browserTest("the sky says what a flight does", PC, async ({ page, url }) => {
   await draw(page, url, "vfr", { width: WIDE });
   /** The words of a drawing, those of its choices, and its line's height. */

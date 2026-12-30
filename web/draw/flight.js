@@ -116,8 +116,8 @@ export const emptyAt = (choice) =>
 
 /**
  * A flight's parts in one phase, in the order flown. Their fuel is rounded
- * so that it adds up to the trip fuel shown: the longest cruise takes the
- * rest.
+ * so that it adds up to that of each phase, and so to the trip fuel shown:
+ * the longest part of a phase takes the rest.
  *
  * @param {Choice} choice
  */
@@ -146,13 +146,29 @@ export const blocks = (choice) =>
     for (const block of seen) {
       block.fuel = tenth(block.fuel);
     }
-    const longest = longestOf(seen);
-    if (longest) {
-      const sum = seen.reduce((total, block) => total + block.fuel, 0);
-      longest.fuel = tenth(longest.fuel + (choice.trip ?? 0) - sum);
+    for (const { phase, fuel } of phases(choice)) {
+      const alike = seen.filter((block) => block.phase === phase);
+      const longest = longerOf(alike);
+      if (longest) {
+        const sum = alike.reduce((total, block) => total + block.fuel, 0);
+        longest.fuel = Math.max(0, tenth(longest.fuel + fuel - sum));
+      }
     }
     return seen;
   });
+
+/**
+ * The index of the block a flight is in after so many minutes, of two there
+ * the one that begins, -1 without any.
+ *
+ * @param {Choice} choice
+ * @param {number} minutes
+ */
+export function blockAt(choice, minutes) {
+  const all = blocks(choice);
+  const at = all.findIndex(({ to }) => minutes < to - 1e-6);
+  return at < 0 ? all.length - 1 : at;
+}
 
 /**
  * The longest cruise of a flight's blocks, the first of two as long. Where
@@ -163,14 +179,20 @@ export const blocks = (choice) =>
 export function longestOf(all) {
   const cruise = all.find((block) => block.phase === "cruise");
   const phase = (cruise ?? all[0])?.phase;
-  return all
-    .filter((block) => block.phase === phase)
-    .reduce(
-      (/** @type {Block | null} */ most, block) =>
-        most && most.to - most.from >= block.to - block.from ? most : block,
-      null,
-    );
+  return longerOf(all.filter((block) => block.phase === phase));
 }
+
+/**
+ * The longest of some blocks, the first of two as long, null for none.
+ *
+ * @param {Block[]} some
+ */
+const longerOf = (some) =>
+  some.reduce(
+    (/** @type {Block | null} */ most, block) =>
+      most && most.to - most.from >= block.to - block.from ? most : block,
+    null,
+  );
 
 /**
  * The fuel of each phase a flight has, rounded so that it adds up to the
