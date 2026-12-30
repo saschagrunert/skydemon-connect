@@ -92,13 +92,16 @@ const (
 type Why string
 
 // The reasons, in the order they count: the pilot picked it, or typed it in,
-// the approach loaded or SimBrief has it, the wind favours it, it is the longest.
+// the approach loaded or SimBrief has it, the wind favours it, it is longer
+// than each other one, or none has more from ahead of a wind that is too
+// little to favour one. NoneOfThem is also for one end as good as another.
 const (
 	Picked     Why = "picked"
 	Typed      Why = "own"
 	Planned    Why = "planned"
 	ByWind     Why = "wind"
 	Longest    Why = "longest"
+	FromAhead  Why = "ahead"
 	NoneOfThem Why = ""
 )
 

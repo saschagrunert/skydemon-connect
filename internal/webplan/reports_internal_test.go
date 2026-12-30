@@ -199,8 +199,13 @@ func TestReportHours(t *testing.T) {
 
 	p := reportedPlanner(t)
 	off := exampleAt(14, 0)
-	// It lands so long after it, to a millisecond.
-	lands := time.UnixMilli(*planAt(t, p, off, off).Fields[1].At).Sub(off) + time.Millisecond
+	plan := planAt(t, p, off, off)
+
+	// It lands the minutes shown later, as the page says above the drawing.
+	lands := time.UnixMilli(*plan.Fields[1].At).Sub(off)
+	if shown := time.Duration(*plan.Flown.Minutes) * time.Minute; lands != shown {
+		t.Errorf("lands after %s, not %s", lands, shown)
+	}
 
 	for _, tc := range []struct {
 		why  string

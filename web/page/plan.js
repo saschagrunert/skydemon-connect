@@ -26,7 +26,7 @@ import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
 import { isBlown, isInHours, moneyOf } from "../draw/scene.js";
 import { watchSize } from "../draw/sizes.js";
-import { windStatus } from "./air.js";
+import { windStatus, windsOf } from "./air.js";
 import {
   alternateFact,
   alternateName,
@@ -72,6 +72,7 @@ import {
   craftName,
   craftOf,
   departureOf,
+  landingOf,
   flightOf,
   isCounted,
   pickedName,
@@ -87,12 +88,14 @@ import { pickedAt } from "./runwaysheet.js";
 import {
   clock,
   cut,
+  dateOf,
   distance,
   fuel as fuelText,
   listed,
   shortClock,
   unbroken,
   weight as weightText,
+  zuluAfter,
   zuluOfDay,
 } from "./text.js";
 import {
@@ -665,9 +668,10 @@ const namesOf = ({ from, to }) =>
   from.name && to.name && h("span", { class: "far" }, `, ${fromTo(from, to)}`);
 
 /**
- * E.g. "Takeoff 14:00Z" and "74 NM, VFR, via GIESN", below the button of the
- * forecast for then with what that has, and what SimBrief itself has for a
- * plan of its own, and the alternate, which a big screen has beside this.
+ * E.g. "Takeoff 14:00Z, landing 14:36Z" and "74 NM, VFR, via GIESN", below
+ * the button of the forecast for then with what that has, and what SimBrief
+ * itself has for a plan of its own, and the alternate, which a big screen has
+ * beside this.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -699,6 +703,7 @@ function factsPart(app, flight, plan, only, inHours) {
       // A route without a time gets one with the forecast: behind the rest,
       // which stays where it is.
       route.offBlocks === null && departure,
+      paperPart(app, flight, plan),
     ),
     isCounted(plan) && windPart(app, flight, plan),
     own.length > 0 &&
@@ -712,8 +717,30 @@ function factsPart(app, flight, plan, only, inHours) {
 }
 
 /**
- * When the flight leaves: a SkyDemon route has its takeoff, a SimBrief plan
- * the time off blocks. With a wind it is the time that is for.
+ * What only a sheet of paper needs, as nobody sees there when it was printed:
+ * the date of the flight, and since when its forecast is known.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+function paperPart(app, flight, plan) {
+  const at = departureOf(app, flight, plan);
+  const winds = windsOf(app, flight.id);
+  return (
+    at !== null &&
+    h(
+      "p",
+      { class: "paper" },
+      dateOf(at),
+      winds && `, forecast got ${zuluOfDay(winds.got, at)}`,
+    )
+  );
+}
+
+/**
+ * When the flight leaves and lands: a SkyDemon route has its takeoff, a
+ * SimBrief plan the time off blocks. With a wind it is the time that is for.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -721,22 +748,34 @@ function factsPart(app, flight, plan, only, inHours) {
  */
 function departureWords(app, flight, plan) {
   const at = departureOf(app, flight, plan);
-  const [when, hour] = at === null ? [] : zuluOfDay(at, Date.now()).split(", ");
+  if (at === null) {
+    return null;
+  }
+  const now = Date.now();
+  const [when, hour] = zuluOfDay(at, now).split(", ");
   const what = isOfSimBrief(flight, plan) ? "Off blocks" : "Takeoff";
-  return (
-    at !== null &&
-    h(
-      "p",
-      { class: "leaves" },
-      h("span", { class: "called" }, what),
-      // Where there is no room for that, see fitDeparture.
-      h("span", { class: "off", "aria-hidden": "true" }, "Off"),
-      "\u00a0",
-      when,
-      hour && h("span", { class: "hour" }, `, ${hour}`),
-    )
+  const lands = landingOf(app, flight, plan);
+  return h(
+    "p",
+    { class: "leaves" },
+    h("span", { class: "called" }, what),
+    // Where there is no room for that, see fitDeparture.
+    h("span", { class: "off", "aria-hidden": "true" }, "Off"),
+    "\u00a0",
+    when,
+    hour && h("span", { class: "hour" }, `, ${hour}`),
+    lands !== null && landingPart(zuluAfter(lands, at, now)),
   );
 }
+
+/** @param {ReturnType<typeof zuluAfter>} time */
+const landingPart = ({ words, isNext }) =>
+  h(
+    "span",
+    { class: "lands" },
+    `, landing\u00a0${words}`,
+    isNext && h("span", { class: "sr" }, " the next day"),
+  );
 
 /**
  * The name of a route within a sentence: "via GIESN", "direct", or that of
@@ -1350,29 +1389,45 @@ function followDrawing(draw, limits) {
 }
 
 /**
- * Has the time of departure say what it is of in a word, where that leaves
- * the line's rest beside it: else "Off" alone, for both, and on a phone the
- * line without its rules, then without the hour of another week's day, so
- * that the drawing begins at one height for any departure. A large text may
- * have it below all the same, and then in full, as may a SimBrief plan,
- * whose line says more: its hour stays.
+ * Has the line say when the flight lands, and what the time of departure is of
+ * in a word, where that leaves the line's rest beside it: else first not the
+ * landing, which a screen reader still says, then "Off" alone, for both, and
+ * on a phone the line without its rules, then without the hour of another
+ * week's day, so that the drawing begins at one height for any departure. A
+ * large text may have it below all the same, and then in full, as may a
+ * SimBrief plan, whose line says more: its hour stays. The landing does only
+ * where a line has room for it.
  *
  * @param {HTMLElement} head
  * @param {boolean} big
  */
 function fitDeparture(head, big) {
   const line = head.querySelector(".line");
-  const last = line?.lastElementChild;
-  if (!line || !last) {
+  if (!line) {
     return;
   }
+  const parts = [...line.children].filter((part) => !part.matches(".paper"));
+  const [first] = parts;
+  const last = parts[parts.length - 1];
+  const isTooWide = () =>
+    parts.some(
+      (part) =>
+        part.getBoundingClientRect().right >
+        line.getBoundingClientRect().right + 1,
+    );
   const isWrapped = () =>
     last.scrollWidth > last.clientWidth + 1 ||
     last.getBoundingClientRect().top >
-      (line.firstElementChild ?? last).getBoundingClientRect().bottom - 1;
+      first.getBoundingClientRect().bottom - 1 ||
+    isTooWide();
+  const lands = line.querySelector(".lands")?.classList;
   const forms = big ? 1 : line.querySelector(".only") ? 2 : 3;
   const all = ["short", "ruleless", "hourless"].slice(0, forms);
   line.classList.remove(...all);
+  lands?.remove("sr");
+  if (isWrapped()) {
+    lands?.add("sr");
+  }
   for (const less of all) {
     if (!isWrapped()) {
       return;
@@ -1381,6 +1436,8 @@ function fitDeparture(head, big) {
   }
   if (isWrapped()) {
     line.classList.remove(...all);
+    lands?.remove("sr");
+    lands?.toggle("sr", isTooWide());
   }
 }
 

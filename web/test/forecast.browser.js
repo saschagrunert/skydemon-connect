@@ -72,8 +72,8 @@ async function departures(page) {
   const times = [];
   for (const name of ["EDKB-EDFE", "EDFE-EDKB"]) {
     await flightNamed(page, name).click();
-    const facts = page.locator(".facts").getByText(/\dZ/);
-    times.push(/\d\d:\d\dZ/.exec(await textOf(facts.first()))[0]);
+    const leaves = await textOf(page.locator(".leaves"));
+    times.push(/\d\d:\d\dZ/.exec(leaves)[0]);
   }
   return times;
 }

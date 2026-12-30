@@ -314,7 +314,7 @@ func TestFieldsInWind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if s := text(&got); s != "from ? longest 3, to ? longest 3, alternate ?  0" {
+	if s := text(&got); s != "from ?  3, to ? longest 3, alternate ?  0" {
 		t.Errorf("in still air: %s", s)
 	}
 

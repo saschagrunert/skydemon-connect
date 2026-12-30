@@ -1125,6 +1125,13 @@ func TestTaken(t *testing.T) {
 
 		return ends
 	}
+	large := func() []End {
+		return slices.Concat(
+			strip("07C", "07R", "18"),
+			long(strip("07L", "25R"), 900),
+			strip("25L", "25C"),
+		)
+	}
 	four := func() []End { return slices.Concat(strip("08", "26"), long(strip("17", "35"), 1400)) }
 
 	for _, tc := range []struct {
@@ -1160,14 +1167,27 @@ func TestTaken(t *testing.T) {
 			"", "", "35 08 26 17", Longest,
 		},
 		{"longest, alike", four(), nil, "", "", "17 08 26 35", Longest},
-		{"longest, straight across", strip("08", "26"), &Wind{Deg: 170, Kt: 20}, "", "", "08 26", Longest},
+		{"longest, straight across", strip("08", "26"), &Wind{Deg: 170, Kt: 20}, "", "", "08 26", NoneOfThem},
 		{
 			"of parallel ones its own other end", rising(strip("08L", "08R", "26L", "26R"), 0), &Wind{Deg: 260, Kt: 3},
-			"", "", "26R 08L 08R 26L", Longest,
+			"", "", "26R 08L 08R 26L", FromAhead,
 		},
 		{
 			"helipads left out", slices.Concat(long(strip("01", "19"), 149), strip("26")), nil,
-			"01", "", "26", Longest,
+			"01", "", "26", NoneOfThem,
+		},
+		// The only runway is no longest one: the wind has it, or nothing.
+		{"the only one, little wind", strip("08", "26"), &Wind{Deg: 280, Kt: 3}, "", "", "26 08", FromAhead},
+		{"the only one, hardly any wind", strip("08", "26"), &Wind{Deg: 345, Kt: 2}, "", "", "26 08", NoneOfThem},
+		{"the only one, no wind", strip("08", "26"), nil, "", "", "08 26", NoneOfThem},
+		{"the only one, uphill", rising(strip("08", "26"), -1), nil, "", "", "26 08", NoneOfThem},
+		{"without a number", strip(""), nil, "", "", "", NoneOfThem},
+		{"two as long", strip("08", "26", "17", "35"), nil, "", "", "08 26 17 35", NoneOfThem},
+		{"two as long, and a shorter one", large(), nil, "", "", "07C 07R 18 07L 25R 25L 25C", NoneOfThem},
+		{"the same, little wind", large(), &Wind{Deg: 250, Kt: 3}, "", "", "25C 07C 07R 18 07L 25R 25L", FromAhead},
+		{
+			"the same, more of it on another one", large(), &Wind{Deg: 180, Kt: 3},
+			"", "", "25C 07C 07R 18 07L 25R 25L", NoneOfThem,
 		},
 	} {
 		at := field(Takeoff, tc.ends...)
@@ -1186,6 +1206,37 @@ func TestTaken(t *testing.T) {
 
 		if all := strings.Join(names, " "); all != tc.want || got.Why != tc.why {
 			t.Errorf("%s: %s of %q, not %s of %q", tc.what, all, got.Why, tc.want, tc.why)
+		}
+	}
+}
+
+// A landing may take a runway from the side that has less of it.
+func TestTakenDisplaced(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		otherM float64
+		want   Why
+	}{{900, FromAhead}, {600, Longest}} {
+		ends := strip("08", "26", "17", "35")
+		ends[1].ThresholdM = 300
+		ends[2].LengthM, ends[3].LengthM = tc.otherM, tc.otherM
+
+		landing := field(Landing, ends...)
+		landing.Wind = &Wind{Deg: 260, Kt: 3}
+
+		if got := For(
+			dieselStar(),
+			Own{},
+		).Sums(landing); got.Ends[0].Name != "26" ||
+			got.Why != tc.want {
+			t.Errorf(
+				"beside %v m: %s of %q, not 26 of %q",
+				tc.otherM,
+				got.Ends[0].Name,
+				got.Why,
+				tc.want,
+			)
 		}
 	}
 }

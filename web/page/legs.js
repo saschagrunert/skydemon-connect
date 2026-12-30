@@ -166,10 +166,10 @@ const heading = (name, text) => h("th", { class: name, scope: "col" }, text);
 
 /**
  * The line of a point. data-u is the figure's unit, for a screen where the
- * table's head has no room, and data-name what the second line begins with
- * where the first cuts it, see style.css. What a point with a code is stands
- * there only for a screen reader: its symbol tells the others. The point is
- * what each figure of the line is of.
+ * table's head has no room, but for an altitude's, see inFeet, and data-name
+ * what the second line begins with where the first cuts it, see style.css.
+ * What a point with a code is stands there only for a screen reader: its
+ * symbol tells the others. The point is what each figure of the line is of.
  *
  * @param {PlanPoint} point
  * @param {Flight} flight
@@ -202,10 +202,7 @@ function cells(point, flight, { levels, isWindy, isOther, inHours }) {
     ),
     h(
       "td",
-      {
-        class: classes("alt", leg && !isOther && "as-before"),
-        "data-u": leg && !leg.flightLevel ? " ft" : "",
-      },
+      { class: classes("alt", leg && !isOther && "as-before"), "data-u": "" },
       leg && [
         leg.flightLevel
           ? altitudeText(leg.levelFt, "FL")
@@ -261,7 +258,9 @@ const windOf = ({ tail, ...wind }) => [
 ];
 
 /**
- * An altitude in feet, with its unit among flight levels where there is room.
+ * An altitude in feet, with its unit among flight levels where there is room,
+ * and where the table's head has none, see style.css: there it is right behind
+ * the figure, whatever stands below that.
  *
  * @param {number} ft
  * @param {boolean} levels
@@ -269,7 +268,7 @@ const windOf = ({ tail, ...wind }) => [
  */
 const inFeet = (ft, levels) => [
   number(ft),
-  levels && h("small", { class: "unit" }, " ft"),
+  h("small", { class: classes("unit", !levels && "headed") }, " ft"),
 ];
 
 /**

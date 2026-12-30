@@ -1340,7 +1340,12 @@ noscript p {
   display: none;
 }
 
-.facts .trail:not(:last-child) {
+/* For print alone. */
+.paper {
+  display: none;
+}
+
+.facts .trail:has(+ .leaves) {
   flex: none;
 }
 
@@ -2073,6 +2078,11 @@ noscript p {
   line-height: 1.35;
 }
 
+/* The head of the table has it. */
+.legs .unit.headed {
+  display: none;
+}
+
 /* As on the leg before, so that a change stands out. */
 .legs .as-before {
   color: var(--dim);
@@ -2762,13 +2772,27 @@ noscript p {
   margin-top: 10px;
 }
 
-/* A phone: which one and how much is left, its picture, what it is of. */
+/* A phone: which one and how much is left, the latter below it where the
+   runway's button leaves it no room, its picture, what it is of. */
 .lane {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 0 12px;
   padding: 14px 0 12px;
   border-top: 1px solid var(--rule);
+}
+
+.lane > * {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.lane > .ident {
+  flex: 1 1 min-content;
+}
+
+.lane > .spare {
+  flex: none;
 }
 
 .lane .role {
@@ -2778,7 +2802,6 @@ noscript p {
 }
 
 .lane .ident {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -3211,8 +3234,31 @@ noscript p {
   );
 }
 
+/* It leaves out what is painted there, from the threshold to behind the number:
+   that is hardly to be read on it. Where it ends still shows above and below. */
 .ground > .adv {
+  --painted: 38px;
+  --clear:
+    linear-gradient(#000 3px, transparent 0 calc(100% - 3px), #000 0) right /
+      2px 100% no-repeat,
+    linear-gradient(
+      90deg,
+      #000 var(--threshold, 100%),
+      transparent 0 calc(var(--threshold, 100%) + var(--painted)),
+      #000 0
+    );
+
   border-right: 2px solid #fff;
+}
+
+.ground > .adv:not(.past) {
+  -webkit-mask: var(--clear);
+  mask: var(--clear);
+}
+
+.grass .adv,
+.unknown .adv {
+  --painted: 25px;
 }
 
 .ground > .adv:has(+ .adv.past) {
@@ -3309,11 +3355,21 @@ noscript p {
   content: attr(data-name);
 }
 
+.paint span {
+  position: absolute;
+  inset: 0;
+}
+
+.unknown .paint .beyond {
+  color: var(--dim);
+}
+
 .paint em {
   position: absolute;
   top: 50%;
   left: 27px;
-  font-size: 0.8125rem;
+  /* As fixed as the runway it is on: its button has it in the text's size. */
+  font-size: 13px;
   font-style: normal;
   font-weight: 700;
   line-height: 1;
@@ -3484,6 +3540,7 @@ noscript p {
 @media screen and (min-width: 45em) {
   /* An airfield, its runway, and what is left, each in a column. */
   .lane {
+    display: grid;
     grid-template-columns: 9.5rem minmax(0, 1fr) 7.5rem;
     gap: 0 24px;
     padding: 18px 0 14px;
@@ -3529,8 +3586,8 @@ noscript p {
 
 /* A large text on a phone has no room beside the runway. */
 @media (max-width: 19em) {
-  .lane {
-    grid-template-columns: 1fr;
+  .lane > .ident {
+    flex-basis: 100%;
   }
 
   .spare {
@@ -3579,6 +3636,11 @@ noscript p {
 .all-ends {
   display: grid;
   gap: 8px;
+}
+
+/* Without a reason for one, see runwaysheet.js. */
+.strips > h2 + .all-ends {
+  margin-top: 14px;
 }
 
 .strip-of {
@@ -4771,11 +4833,19 @@ noscript p {
     left: 1px;
   }
 
-  .legs td:nth-child(n + 2)::after {
+  .legs td:nth-child(n + 2)::after,
+  .legs .alt .unit {
     color: var(--dim);
     font-size: var(--t6);
     font-weight: 400;
+  }
+
+  .legs td:nth-child(n + 2)::after {
     content: attr(data-u);
+  }
+
+  .legs .alt .unit {
+    display: inline;
   }
 
   .legs .blows > span:not(.sr) {
@@ -4783,6 +4853,7 @@ noscript p {
     margin-left: 6px;
   }
 
+  .legs .alt > span,
   .legs.windy .alt > span {
     margin: 0;
   }
@@ -5106,6 +5177,39 @@ noscript p {
 
   .facts .only {
     margin-bottom: 0;
+  }
+
+  /* A small screen had no room for all of it, see fitDeparture. */
+  .leaves {
+    flex: 0 1 auto;
+    white-space: normal;
+  }
+
+  .leaves > .lands {
+    position: static;
+    width: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .short .leaves .called,
+  .ruleless .rules,
+  .hourless .hour {
+    display: inline;
+  }
+
+  .short .leaves .off {
+    display: none;
+  }
+
+  .facts .trail {
+    flex-grow: 0;
+  }
+
+  .paper {
+    display: block;
+    flex: none;
+    color: var(--dim);
   }
 
   .hero,
