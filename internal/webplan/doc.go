@@ -44,7 +44,8 @@
 //     a flight costs, by its aircraft's rate or the pilot's own. notes.go
 //     tells what the figures don't. eet.go and balanceof.go are of the exe,
 //     not of the page: the time of a flight for VATSIM's form, and its balance
-//     for the EFB app.
+//     for the EFB app. terrain.go finds the highest ground below a
+//     flight, in the tiles of internal/terrain the page has loaded.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes

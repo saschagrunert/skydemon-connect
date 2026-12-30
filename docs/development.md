@@ -185,6 +185,13 @@ wiring of the packages below into the tray's run and the console's.
   its ident, with no type to tell it by, which the namer leaves out by
   its ident, as the plugin's search leaves it out by its type.
 - `internal/targets`: turns `-udp` into UDP destinations.
+- `internal/terrain`: the highest ground of each cell of a twentieth of a
+  degree, for the planner's page. Its files, `web/terrain`, one for each 20°
+  by 20°, are committed and only in the page, not in the exe. `genterrain` in
+  it made them of Copernicus DEM GLO-90,
+  [as Amazon has it](https://registry.opendata.aws/copernicus-dem/):
+  `go run ./internal/terrain/genterrain web/terrain`. That reads about
+  70 GB, so it is only for another format.
 - `internal/testutil`: helpers the tests share.
 - `internal/throttle`: spaces the requests to openAIP and GeoNames.
 - `internal/tray`: the tray icon and menu; its logic is portable, and
@@ -479,7 +486,8 @@ OurAirports' newest lists, with their runways of `runways.csv`
 (`make web-airports` alone, which `internal/webplan/genairports` makes
 smaller), the towns' `places.bin.gz`
 as the release zip has it (`make places` alone), which the page loads only
-for a route with a town, the Inter of the screenshots, and what
+for a route with a town, the ground of `web/terrain`, of which it loads the
+one or two files a flight goes over, the Inter of the screenshots, and what
 `internal/webplan/gensite` makes of them with `web/`:
 
 - `index.html`, `sw.js`, the manifest, `social.png` and the icons, made of
@@ -514,8 +522,8 @@ a browser, where the page itself asks SimBrief.
 
 `web/sw.js`, a service worker, has the page start without a connection. It
 keeps `index.html` and the files of its folder in the browser's cache, all
-but `places.bin.gz`, which it keeps once a route asked for it, and drops the
-version before only once the new one is there whole. The page comes from the
+but `places.bin.gz` and the ground, which it keeps once a route asked for them,
+and drops the version before only once the new one is there whole. The page comes from the
 network, as long as that answers within 3 seconds, else as kept; a file of a
 folder, which never changes, as kept. It has to stay at its address and to be
 served by every version from now on: to take it back, publish one that

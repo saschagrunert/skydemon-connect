@@ -68,8 +68,10 @@ browserTest(
     ...PHONE,
     from: published,
     serviceWorkers: "allow",
-    // What isn't kept: the icons. And what a stopped server says.
-    wrong: /icons|Failed to load resource|Could not connect/,
+    // What isn't kept: the icons, and the ground no route asked for. And what
+    // a stopped server says, and WebKit where sw.js gets nothing of it.
+    wrong:
+      /icons|terrain|Failed to load resource|Could not connect|FetchEvent\.respondWith received an error: TypeError: Load failed/,
   },
   async ({ page, url, server }) => {
     await page.goto(url);
@@ -78,7 +80,7 @@ browserTest(
     assert.ok(all.some((one) => one.endsWith("/planner.wasm")));
     assert.ok(all.some((one) => one.endsWith("/airports.txt")));
     // Only once a route asks for them.
-    assert.ok(!all.some((one) => one.endsWith("/places.bin.gz")));
+    assert.ok(!all.some((one) => /\/(places\.bin\.gz|terrain\/.*)$/.test(one)));
 
     const newer = await server.next();
     await page.reload();

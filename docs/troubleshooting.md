@@ -1807,8 +1807,8 @@ figures. How they are made is in
   `The way is too short to get down to 1,000 ft above the destination.`,
   `14,500 ft is above this aircraft's ceiling of 13,900 ft in SkyDemon.`
 
-  Check the altitude, or the aircraft's ceiling in SkyDemon. The page
-  doesn't know the terrain on the way.
+  Check the altitude, or the aircraft's ceiling in SkyDemon. For the
+  terrain on the way the page has [a hint](web.md#the-highest-ground).
 
 - `The way at 9,500 ft is too short to get that high: the flight gets up to about 5,300 ft.`,
   `The way at 2,500 ft is too short to get that low: the flight gets down to about 5,900 ft.`

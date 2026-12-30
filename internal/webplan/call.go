@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
+	"github.com/saschagrunert/skydemon-connect/internal/terrain"
 )
 
 // Planner answers the page's calls. It is for one caller at a time, as a
@@ -30,6 +31,8 @@ type Planner struct {
 	forecasts []*winds
 	// reports are the METARs and TAFs kept, see reports.go.
 	reports map[reportKey]*report
+	// ground is what was read of the terrain.
+	ground terrain.Ground
 	// flights and trips are what files, kept and places make, see regroup.
 	flights []*flight
 	trips   []journey
@@ -50,6 +53,7 @@ func New(version string) *Planner {
 		mine:      Mine{Distances: nil, Runways: nil, Rates: nil, Prices: nil, Powers: nil},
 		forecasts: nil,
 		reports:   map[reportKey]*report{},
+		ground:    terrain.Ground{},
 		flights:   nil,
 		trips:     nil,
 		calls:     calls(),
@@ -92,6 +96,7 @@ func calls() map[string]handler {
 		"simbriefLink":    plain((*Planner).simbriefLink),
 		"airports":        reads((*Planner).airports),
 		"towns":           reads((*Planner).towns),
+		"terrain":         reads((*Planner).readTerrain),
 		"aircraft":        plain(large((*Planner).aircraft)),
 		"starter":         writes((*Planner).starter),
 	}

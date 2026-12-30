@@ -30,3 +30,4 @@ ignore:
   - internal/geoid/gengeoid
   - internal/icon/genpng
   - internal/places/genplaces
+  - internal/terrain/genterrain

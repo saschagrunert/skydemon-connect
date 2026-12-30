@@ -201,6 +201,12 @@ export interface Calls {
    */
   towns: { arg: None; answer: Listing };
   /**
+   * Reads a file of the folder terrain beside the page, bytes in, gzipped or
+   * not: one of PlanTerrain.files. It is kept beside those read before, and
+   * plan answers anew. Problem: damaged.
+   */
+  terrain: { arg: None; answer: None };
+  /**
    * An aircraft in SkyDemon beside the one of a SimBrief plan. Problem:
    * gone.
    */
@@ -1318,8 +1324,48 @@ export interface Plan {
   crossLimitKt: number;
   /** What the aircraft costs, null without a known one. */
   rate: Rate | null;
+  /** The ground below the flight as picked. */
+  terrain: PlanTerrain;
   /** What to tell beside the figures, the ones to check first. */
   notes: Note[];
+}
+
+/**
+ * The highest ground within 5 NM of the legs, of Copernicus DEM GLO-90: a hint,
+ * and no check. It has trees and most buildings in it, but no mast or cable,
+ * and is told for the altitudes of the legs alone, not for the climb and the
+ * descent: never say that an altitude is safe or clear by it.
+ */
+export interface PlanTerrain {
+  /**
+   * The files of the folder terrain to load for the call terrain, by their
+   * names: as long as there are any, nothing else is known.
+   */
+  files: string[];
+  /** The leg with the highest ground, the first of several. */
+  highest: TerrainLeg | null;
+  /** The leg whose altitude is the least above its ground, the first of several. */
+  tightest: TerrainLeg | null;
+  /**
+   * The names of the other altitudes to pick, see Choice.name, that are less
+   * than 1,000 ft above the ground on a leg, the lowest first.
+   */
+  low: string[];
+}
+
+export interface TerrainLeg {
+  /** The point it leads to, by its place in Plan.points. */
+  to: number;
+  /** Its highest ground, ft above the sea, rounded up to 100. */
+  ft: number;
+  /**
+   * Its altitude, or the highest the flight gets where that is lower, and
+   * whether to show it as a flight level.
+   */
+  levelFt: number;
+  flightLevel: boolean;
+  /** levelFt less ft: below 0 the ground is higher. */
+  above: number;
 }
 
 /** The takeoff or the landing at an airfield. */

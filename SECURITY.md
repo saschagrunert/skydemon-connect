@@ -703,8 +703,9 @@ ask it for anything.
   for nothing in the 10 minutes after a request that failed, unless the page
   is loaded anew. To the requests to SimBrief, to Open-Meteo and to metars.eu
   the browser adds the site it is on, `https://saschagrunert.de`. GitHub sees
-  the requests for the page's files, as for any site, and SimBrief,
-  Open-Meteo and metars.eu those to them, each with your IP address.
+  the requests for the page's files, as for any site: of the flight shown that
+  tells the part of the world, 20° by 20°, whose ground the page loads. SimBrief,
+  Open-Meteo and metars.eu see those to them, each with your IP address.
 - **What a link can open.** An address of the page with `#open=` has files
   in it, for [the share sheet of an iPhone or
   iPad](docs/web.md#from-the-share-sheet): the page opens them without a

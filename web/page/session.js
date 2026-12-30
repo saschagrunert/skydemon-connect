@@ -95,6 +95,8 @@ const BRINGS_NAMES = new Set(["names", "simbrief"]);
  * @property {(error: unknown) => void} nameless the names of places can't
  *   be loaded
  * @property {() => void} townless those of towns can't be loaded
+ * @property {() => void} terrain what was asked for of the ground
+ *   came, or didn't
  */
 
 export class Session {
@@ -151,6 +153,10 @@ export class Session {
   #isNaming = false;
   /** What was open as they were asked for last. */
   #townsFor = "";
+  /** Whether files of the ground are on their way, see fetchTerrain. */
+  #isTerrainComing = false;
+  /** Those asked for last. */
+  #terrainFor = "";
   /** Done once what was asked for last is: one thing after the other. */
   #turn = /** @type {Promise<unknown>} */ (Promise.resolve());
 
@@ -753,6 +759,37 @@ export class Session {
     } finally {
       this.#isNaming = false;
     }
+  }
+
+  /**
+   * Loads files of the ground below a flight, once the browser has drawn it.
+   * Those that don't come aren't asked for again before other ones are, and
+   * nobody is told: the page then says nothing of the ground, but that the
+   * terrain isn't checked, as it always does.
+   *
+   * @param {string[]} files PlanTerrain.files
+   */
+  async fetchTerrain(files) {
+    const wanted = files.join(" ");
+    if (!wanted || this.#isTerrainComing || wanted === this.#terrainFor) {
+      return;
+    }
+    this.#isTerrainComing = true;
+    this.#terrainFor = wanted;
+    try {
+      await drawn();
+      const all = await Promise.all(
+        files.map((name) => loadUngzipped("terrain/" + name)),
+      );
+      for (const bytes of all) {
+        this.planner?.ask("terrain", {}, bytes);
+      }
+    } catch {
+      // Drawn all the same: another flight may wait for its own meanwhile.
+    } finally {
+      this.#isTerrainComing = false;
+    }
+    this.told.terrain();
   }
 
   /**

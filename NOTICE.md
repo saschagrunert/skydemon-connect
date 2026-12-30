@@ -2,7 +2,7 @@
 
 [The planner in the browser](docs/web.md) links this page as its
 **Licences**. Of what follows it contains parts of Go, the font Inter, and
-data of GeoNames and of OurAirports.
+data of GeoNames, of OurAirports and of Copernicus DEM.
 
 The release zip contains `SimConnect.dll`, unmodified, from the
 Microsoft Flight Simulator 2024 SDK. It is Microsoft's, under the SDK
@@ -106,6 +106,18 @@ displaced thresholds and surfaces. OurAirports put them into
 the public domain, with no warranty of their accuracy. The source
 contains none of them: the test data is made up.
 
+The planner in the browser and the source contain the highest ground of
+each cell of a twentieth of a degree, the files of `web/terrain`, produced
+using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and
+Space GmbH 2014-2018 provided under COPERNICUS by the European Union and
+ESA; all rights reserved. It is modified: reduced to the highest elevation of
+each cell, rounded up to 100 ft, in a format of SkyDemonConnect's own. It is
+not covered by SkyDemonConnect's Apache License 2.0, but by the
+[licence of Copernicus DEM](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM),
+which whoever passes these files on has to pass on, too. The organisations
+in charge of the Copernicus programme by law or by delegation do not incur
+any liability for any use of the Copernicus WorldDEM-90.
+
 Once you added a forecast the planner shows weather data by
 [Open-Meteo.com](https://open-meteo.com/), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), of the models GFS
@@ -119,5 +131,5 @@ are made up.
 
 SkyDemonConnect is not affiliated with or endorsed by Microsoft, SkyDemon
 (Divelements Ltd), ForeFlight, Garmin, Working Title, TDS, Navigraph
-(SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA or
-metars.eu.
+(SimBrief), VATSIM, openAIP, GeoNames, OurAirports, Open-Meteo, NOAA,
+metars.eu or the Copernicus programme.

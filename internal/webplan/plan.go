@@ -36,6 +36,7 @@ func (p *Planner) plan(arg FlightArg) (Plan, error) {
 		Known:        figures.Known(),
 		CrossLimitKt: s.CrossLimitKt,
 		Rate:         p.rateOf(picked.Craft),
+		Terrain:      p.terrainOf(s),
 		Notes:        notesOf(s, now),
 	}
 

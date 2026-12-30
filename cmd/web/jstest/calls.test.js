@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
+const { gunzipSync } = require("node:zlib");
 const { Contract } = require("./contract.js");
 const { placesFile } = require("./places.js");
 
@@ -732,6 +733,28 @@ test("the towns have names once these are read", () => {
   assert.equal(row.points[1].id, "Mühlwiese an der Probe");
 });
 
+test("a plan tells of the ground once its files are read", () => {
+  const desk = Desk.start();
+  const { list } = desk.open(ROUTES[0]);
+  const [flight] = list.flights;
+  const { files, highest } = planOf(desk, flight, {}).terrain;
+  assert.deepEqual([files, highest], [["N40E000.gz"], null]);
+
+  const file = read("web/terrain/" + files[0]);
+  assert.deepEqual(desk.ask("terrain", {}, file), {});
+  const { terrain, points } = planOf(desk, flight, {});
+  assert.deepEqual(terrain.files, []);
+  // The Taunus and the Westerwald.
+  assert.ok(terrain.highest.ft >= 1500 && terrain.highest.ft <= 3000);
+  assert.ok(terrain.highest.to < points.length);
+  assert.equal(
+    terrain.tightest.above,
+    terrain.tightest.levelFt - terrain.tightest.ft,
+  );
+  // As the page has it where the browser ungzips.
+  assert.deepEqual(desk.ask("terrain", {}, gunzipSync(file)), {});
+});
+
 test("a file of SkyDemon's that names the points of a route", () => {
   const desk = Desk.start();
   desk.airports();
@@ -1285,6 +1308,7 @@ test("every call says what is wrong with it", () => {
     ["airports", {}, text("nothing"), "damaged"],
     ["towns", {}, text("nothing"), "damaged"],
     ["towns", {}, TOWNS.subarray(0, -20), "damaged"],
+    ["terrain", {}, text("nothing"), "damaged"],
     ["close", { file: "f1" }, undefined, "gone"],
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],

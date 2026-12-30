@@ -68,6 +68,9 @@ export async function serve(dir, port, half = null) {
       response.end("Not found: " + e.message);
     }
   });
+  // Else it closes a connection after 5 seconds without a request, at times
+  // just as the page asks for the next file, e.g. the ground, over it.
+  server.keepAliveTimeout = 0;
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
