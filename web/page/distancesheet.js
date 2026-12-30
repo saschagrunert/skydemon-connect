@@ -103,7 +103,9 @@ function change(app, { name, registration }, next) {
  */
 function ownPanel(app, { flight, plan }, typed) {
   const { by, maxKg, book, own } = plan.known;
-  const hasBook = book.takeoffM > 0 || book.landingM > 0;
+  // It may have none at the maximum weight, but for less.
+  const hasBook = by !== "";
+  const hasFigure = book.takeoffM > 0 || book.landingM > 0;
   const hasOwn = own.takeoffM > 0 || own.landingM > 0;
   const craft = craftOf(app, flight, plan);
   const keep = () => {
@@ -131,7 +133,7 @@ function ownPanel(app, { flight, plan }, typed) {
       "p",
       { class: "lead" },
       hasBook
-        ? `${by}, unless you enter another one. One of yours counts with general rules for the rest.`
+        ? `${by}, ${hasFigure ? "unless you enter another one" : `which has none at ${weightText(maxKg)}`}. One of yours counts with general rules for the rest.`
         : "No handbook of this aircraft is here. Enter what yours says: general rules do the rest.",
     ),
     h(
@@ -149,7 +151,9 @@ function ownPanel(app, { flight, plan }, typed) {
           note:
             own[key] > 0 && book[key] > 0
               ? `Yours. The handbook has ${m(book[key])}.`
-              : "",
+              : hasFigure && book[key] === 0
+                ? `The handbook has none at ${weightText(maxKg)}.`
+                : "",
         }),
       ),
     ),

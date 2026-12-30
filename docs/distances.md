@@ -61,6 +61,8 @@ figure, and none where 30 °C is beyond the handbook.
   handbook yet: do so before you trust it, or enter your own.
 - The A36TC and the Cessnas land with the brakes full on, the Cessnas as on a
   short field.
+- The A36TC's are without tip tanks and end at 1,656 kg. One with tip tanks
+  that may weigh more, up to 1,830 kg, has them up to 1,656 kg.
 - The DA40-180's revision 4 has longer distances than revision 10: hence
   what is added. For the others that is for reading a chart.
 - The Cessna 182T's landing at 1,000 ft and 0 °C is printed as 1,265 ft,
@@ -88,8 +90,12 @@ the DA40 D's takes 916 m instead of 744 m.
 Declared distances, such as the LDA: neither MSFS nor OurAirports, whose
 runways the planner has, tells them. OurAirports lacks some displaced
 thresholds, too: the planner then counts the whole runway for the landing.
-A takeoff counts the part before a displaced threshold, though chevrons or
-crosses on it mean that it may not be used for one. Nor does either tell of
+A takeoff counts the part before a displaced threshold, as with arrows on it.
+With chevrons, a blast pad or an overrun, or with crosses it may not be used,
+and OurAirports' lengths may have such parts: nothing tells them apart. Enter
+a shorter runway of your own then, for the landing there without its number:
+with it, what is before the displaced threshold is off that length, too. Nor
+does either tell of
 a shorter takeoff run or landing distance the AIP publishes. Check all of
 it in the AIP, which decides.
 

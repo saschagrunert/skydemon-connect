@@ -1205,6 +1205,32 @@ test("fields: the pilot's own figures are kept 1.5 s after the last tap, each al
   assert.deepEqual(t.asked[3].own, { takeoffM: 0, landingM: 0 });
 });
 
+test("fields: where nobody has a figure yet there is none to see", () => {
+  const { ownHtml } = looking().scope;
+  const known = (takeoffM, landingM) => ({
+    ...ANSWER.known,
+    book: { takeoffM, landingM },
+  });
+  const said = (more) =>
+    Array.from(
+      ownHtml({ named: true, own: null, said: "", ...more }).matchAll(
+        /<div class="(sdc-here[^"]*)">([^<]*)</g,
+      ),
+      ([, cls, text]) => [cls, plain(text).replace(/\u00a0/g, " ")],
+    );
+  assert.deepEqual(said({ known: known(650, 0) }), [
+    ["sdc-here sdc-dim", "650 m"],
+    ["sdc-here sdc-dim", "none"],
+  ]);
+  assert.deepEqual(
+    said({ known: known(0, 0), own: { takeoffM: 0, landingM: 510 } }),
+    [
+      ["sdc-here sdc-dim", "none"],
+      ["sdc-here", "510 m"],
+    ],
+  );
+});
+
 test("fields: own figures that aren't kept say why, and go out again after a minute", async () => {
   const t = looking();
   await t.look();

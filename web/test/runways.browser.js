@@ -984,6 +984,172 @@ browserTest(
 );
 
 browserTest(
+  "a handbook that ends below the maximum weight counts for less",
+  { ...PC },
+  async ({ page, url }) => {
+    await fly(page, url, (text) =>
+      text
+        .replace('Name="Diamond DA40D"', 'Name="Beechcraft Bonanza A36TC"')
+        .replace('Type="DA40"', 'Type="BE36"')
+        .replace('"MoDiesel" AlternateFuelType="JetA"', '"AvGas100LL"')
+        .replace('MaximumWeight="1150.', 'MaximumWeight="1828.'),
+    );
+    const before = await says(page, 0);
+    assert.match(before, /needs \d+–\d+ m/);
+    await tap(page, "own");
+    const said = () => textOf(pane(page));
+    assert.match(
+      await said(),
+      /By the A36TC's handbook, revision A13, which has none at 1,828 kg\. One of yours counts with general rules for the rest\./,
+    );
+    assert.doesNotMatch(await said(), /No handbook/);
+    assert.equal(await page.locator("#own-takeoff").inputValue(), "");
+    await page.locator("#own-takeoff").fill("900");
+    await tap(page, "keep-own");
+    assert.match(await says(page, 0), /too short/);
+    await tap(page, "own");
+    assert.match(await said(), /Use the handbook/);
+    await tap(page, "drop-own");
+    assert.equal(await says(page, 0), before);
+  },
+);
+
+browserTest(
+  "a handbook with only one of the distances says which it lacks",
+  { ...PC },
+  async ({ page, url }) => {
+    await fly(page, url, (text) =>
+      text
+        .replace('Name="Diamond DA40D"', 'Name="Cessna 182T"')
+        .replace('Type="DA40"', 'Type="C182"')
+        .replace('"MoDiesel" AlternateFuelType="JetA"', '"AvGas100LL"')
+        .replace('MaximumWeight="1150.', 'MaximumWeight="1406.'),
+    );
+    await tap(page, "own");
+    const said = await textOf(pane(page));
+    assert.match(said, /unless you enter another one/);
+    assert.equal(said.match(/The handbook has none at 1,406 kg\./g)?.length, 1);
+    assert.notEqual(await page.locator("#own-takeoff").inputValue(), "");
+    assert.equal(await page.locator("#own-landing").inputValue(), "");
+  },
+);
+
+browserTest(
+  "a runway that is much longer is cut, and the others aren't stubs",
+  { ...PC },
+  async ({ page, url }) => {
+    /** The part of the picture each runway fills, and whether it is cut. */
+    const drawn = () =>
+      lanes(page).evaluateAll((all) =>
+        all.map((lane) => {
+          const [ground, strip] = [".ground", ".strip"].map((one) =>
+            lane.querySelector(one).getBoundingClientRect(),
+          );
+          const line = getComputedStyle(
+            lane.querySelector(".ground"),
+            "::after",
+          );
+          return [
+            Math.round((strip.width / ground.width) * 100),
+            line.content !== "none",
+          ];
+        }),
+      );
+    await fly(page, url);
+    assert.deepEqual((await drawn())[1], [100, false]);
+    await ownRunway(page, "to", "3600", "Paved");
+    await close(page);
+    const [[share, isCut], long] = await drawn();
+    assert.ok(share > 35, `${share} %`);
+    assert.equal(isCut, false);
+    assert.deepEqual(long, [100, true]);
+    assert.match(await textOf(lanes(page).nth(1)), /3,600 m/);
+    assert.deepEqual(await faults(page), []);
+
+    // Also of an aircraft whose distances nobody knows, but not up to 2,000 m.
+    const unknown = (text) => text.replace('Type="DA40"', 'Type="ZZZZ"');
+    await open(page, await changed(THERE, unknown));
+    await page.locator(".lane .bare").first().waitFor();
+    await settled(page);
+    assert.deepEqual(await drawn(), [
+      [50, false],
+      [100, true],
+    ]);
+    await ownRunway(page, "to", "2000", "Paved");
+    await close(page);
+    assert.deepEqual(await drawn(), [
+      [40, false],
+      [100, false],
+    ]);
+  },
+);
+
+browserTest(
+  "before a displaced threshold are arrows: to take off from, not to land on",
+  { ...PC },
+  async ({ page, url }) => {
+    await fly(page, url);
+    // EDFE's 26 has one, EDKB's 29 none.
+    const arrows = lanes(page).locator(".arrows");
+    /** How many px its arrows have, and how far they and the paint begin. */
+    const drawn = () =>
+      arrows.evaluate((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        const seen = el.querySelector("svg").getBoundingClientRect();
+        const paint = el.parentElement.querySelector(".paint");
+        return {
+          whole: seen.width / 24,
+          high: seen.height,
+          spare: seen.left - left,
+          ends: right - seen.right,
+          paint: paint.getBoundingClientRect().left - right,
+        };
+      });
+    const checkArrows = async () => {
+      const { whole, high, spare, ends, paint } = await drawn();
+      assert.ok(whole >= 2, `${whole}`);
+      assert.ok(Math.abs(whole - Math.round(whole)) < 0.05, `${whole}`);
+      assert.ok(high > 30 && spare >= 0 && spare < 24.1, `${high}, ${spare}`);
+      assert.ok(Math.abs(ends) < 0.6 && Math.abs(paint) < 0.6, `${paint}`);
+    };
+    assert.equal(await arrows.count(), 1);
+    await checkArrows();
+    // Its landing isn't there: that is darker.
+    assert.equal(await lanes(page).locator(".strip u").count(), 1);
+
+    await open(page, await exampleFile("EDFE-EDKB.flightplan"));
+    await lanes(page).first().getByText("EDFE").waitFor();
+    await settled(page);
+    assert.equal(await arrows.count(), 0);
+    await tap(page, "runway-from");
+    const row = (name) =>
+      pane(page).locator(`.strip-of:has([value="${name}"])`);
+    const note =
+      /The 234 m before the displaced threshold count for a takeoff\. That is right with arrows on them, not with chevrons or crosses\./;
+    await row("26").click();
+    assert.match(await textOf(pane(page)), note);
+    // Drawn as it is, and counted from the runway's end on.
+    await checkArrows();
+    assert.equal(await lanes(page).locator(".strip u").count(), 0);
+    const [ground, roll] = await lanes(page)
+      .first()
+      .evaluate((el) =>
+        [".ground", ".ground > i"].map(
+          (at) => el.querySelector(at).getBoundingClientRect().left,
+        ),
+      );
+    assert.ok(Math.abs(ground - roll) < 0.6, `${ground}, ${roll}`);
+    await row("08").click();
+    assert.doesNotMatch(await textOf(pane(page)), /displaced threshold count/);
+    await close(page);
+    // The pilot's own length may be without that part.
+    await ownRunway(page, "from", "1000", "Paved", "26");
+    assert.doesNotMatch(await textOf(pane(page)), /displaced threshold count/);
+    assert.equal(await arrows.count(), 0);
+  },
+);
+
+browserTest(
   "in the example they are only tried, and an own one stays as it was",
   { ...PC },
   async ({ page, url }) => {

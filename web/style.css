@@ -3149,21 +3149,30 @@ noscript p {
   background: none;
 }
 
-/* One that goes on past the picture. */
-.cut .strip {
-  -webkit-mask-image: linear-gradient(to left, transparent, #000 48px);
-  mask-image: linear-gradient(to left, transparent, #000 48px);
+/* The break of one that is much longer than drawn, before its far end. */
+.cut .ground::after {
+  position: absolute;
+  z-index: 1;
+  top: -2px;
+  right: 34px;
+  bottom: -2px;
+  width: 9px;
+  border: solid var(--dim);
+  border-width: 0 1.5px;
+  background: var(--page);
+  transform: skewX(-16deg);
+  content: "";
 }
 
 /* Not to land on: before a threshold farther in. */
 .strip u {
   position: absolute;
   inset: 0 auto 0 0;
-  background: repeating-linear-gradient(
-    115deg,
-    transparent 0 9px,
-    rgb(255 255 255 / 22%) 9px 11px
-  );
+  background: rgb(0 0 0 / 25%);
+}
+
+.unknown .strip u {
+  background: none;
 }
 
 /* Its edges show what it is of. */
@@ -3256,6 +3265,38 @@ noscript p {
   color: #fff;
 }
 
+/* Before a displaced threshold: to take off from, but not to land on. Only
+   whole arrows, the last of them right before it. */
+.arrows {
+  position: absolute;
+  overflow: hidden;
+  inset: 0 auto 0 0;
+}
+
+.arrows svg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: round(down, 100%, 24px);
+  height: 100%;
+}
+
+.arrows path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5px;
+}
+
+.unknown.bare .paint {
+  color: var(--dim);
+}
+
+/* There is nothing behind them there, but what a takeoff needs. */
+.unknown.bare .arrows path,
+.unknown .strip:has(u) ~ .arrows path {
+  stroke: var(--outline);
+}
+
 .paint::before {
   position: absolute;
   inset: 3px auto 3px 4px;
@@ -3301,10 +3342,6 @@ noscript p {
 .grass .paint em,
 .unknown .paint em {
   left: 14px;
-}
-
-.cut .paint s {
-  right: 48px;
 }
 
 .feet {

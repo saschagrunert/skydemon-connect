@@ -350,6 +350,35 @@ func TestAssumedDry(t *testing.T) {
 	}
 }
 
+// An aircraft that may weigh more than the handbook's last weight, e.g. with
+// tip tanks, has the handbook's figures up to that one, and none above.
+func TestHeavierThanTheHandbook(t *testing.T) {
+	t.Parallel()
+
+	need := func(maxKg, kg float64) EndSums {
+		asked := field(Takeoff, strip("08")...)
+		asked.Kg = kg
+
+		a := Aircraft{Type: "BE36", Name: "A36TC", MaxKg: maxKg, FuelKgPerL: 0.72}
+
+		return For(a, Own{}).Sums(asked).Ends[0]
+	}
+
+	for _, kg := range []float64{1250, 1500, 1656} {
+		if own, tips := need(1656, kg), need(1828, kg); tips.NeedM == 0 || tips.NeedM != own.NeedM {
+			t.Errorf("%.0f kg: %d m, with tip tanks %d", kg, own.NeedM, tips.NeedM)
+		}
+	}
+
+	// Without a weight the maximum counts.
+	for _, kg := range []float64{1657, 1828, 0} {
+		got := need(1828, kg)
+		if got.NeedM != 0 || !strings.HasPrefix(got.Reason, "Above the handbook's table: 1,") {
+			t.Errorf("%.0f kg: %d m, %q", kg, got.NeedM, got.Reason)
+		}
+	}
+}
+
 // Each reason there is no figure for an end, or for the field.
 func TestReasons(t *testing.T) {
 	t.Parallel()
