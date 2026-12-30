@@ -27,7 +27,8 @@ envelope, each with its weight">
 </p>
 
 - [Your first comparison](#your-first-comparison)
-- [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints)
+- [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
+  [from the share sheet](#from-the-share-sheet)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
   [trips and the way back](#trips-and-the-way-back), [cost](#cost)
 - [Fuel and reserves](#fuel-and-reserves)
@@ -60,7 +61,8 @@ envelope, each with its weight">
     drop them on the page.
   - On a tablet or phone, choose **Route**, **Share** in SkyDemon, or
     **Send by Email** on Android, save the file, and open it here. An
-    aircraft shared by itself, as an `.aircraft` file, opens as well.
+    aircraft shared by itself, as an `.aircraft` file, opens as well. An
+    iPhone or iPad can do it [in one tap](#from-the-share-sheet).
   - To change people, baggage, fuel or the route, do so in SkyDemon and
     open the file here again. Under the same name it takes the place of
     the one before, and what you picked stays. **Keep both** brings the
@@ -134,6 +136,29 @@ airfields without a code, towns and your own waypoints; SkyDemon's `.gpx`
 of your user waypoints names these alone. A plan imported from SimBrief
 brings its names itself, and later routes have them, too. Another program's
 GPX names only what has no name otherwise.
+
+### From the share sheet
+
+On an iPhone or iPad, SkyDemon's **Share** can open the route here directly,
+with the names of its waypoints. iOS lists no web page there, so the app
+Shortcuts, which is Apple's own, hands it over. It takes iOS or iPadOS 16.4,
+and this once:
+
+1. In Shortcuts, tap **+** and name the new shortcut, e.g. `SkyDemonConnect`.
+   In its details, **ⓘ**, turn on **Show in Share Sheet**.
+2. Add these actions, in this order. Each takes what the one before gives:
+   1. **Filter Files**: those of the **Shortcut Input** where **Any** is true:
+      **File Extension** is `flightplan`, **File Extension** is `gpx`.
+   2. **Make Archive**, as `.zip`.
+   3. **Base64 Encode**, with **Line Breaks** at **None**.
+   4. **Open URLs**, with `https://saschagrunert.de/skydemon-connect/#open=`
+      and, right behind it, the variable **Base64 Encoded**.
+
+From then on: **Route**, **Share** in SkyDemon, then your shortcut. It opens
+the page in Safari, also where you have the page on the Home Screen: what
+that one keeps is its own. The files are in the address behind the `#`, which
+a browser doesn't send, and the page takes them out of it as it opens them.
+Safari's history may still have that address.
 
 ## Compare
 

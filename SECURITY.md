@@ -705,6 +705,14 @@ ask it for anything.
   the browser adds the site it is on, `https://saschagrunert.de`. GitHub sees
   the requests for the page's files, as for any site, and SimBrief,
   Open-Meteo and metars.eu those to them, each with your IP address.
+- **What a link can open.** An address of the page with `#open=` has files
+  in it, for [the share sheet of an iPhone or
+  iPad](docs/web.md#from-the-share-sheet): the page opens them without a
+  tap, as if you had picked them, and takes them out of the address. A
+  browser doesn't send that part, but may keep it in its history. Anybody can
+  make such a link. It can do no more than a file you open: it may take the
+  place of the oldest of your last flights, and of an aircraft you have
+  here, which the page says, with a way back.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,
