@@ -44,6 +44,21 @@ test("Base64 is read with line ends, escaped, and as an address has it", async (
   }
 });
 
+test("the = at the end may be there, in part or not at all", async () => {
+  const ends = new Set();
+  for (const length of [1, 2, 3]) {
+    const file = { name: "a.gpx", buffer: Buffer.alloc(length, "x") };
+    const link = linkTo([{ ...file, isStored: true }]);
+    const [end] = /=*$/.exec(link);
+    ends.add(end);
+    for (let left = 0; left <= end.length; left++) {
+      const cut = link.slice(0, link.length - left);
+      assert.deepEqual(await read(cut), [file], cut);
+    }
+  }
+  assert.deepEqual([...ends].sort(), ["", "=", "=="]);
+});
+
 test("of all SkyDemon shares it takes what the page can open", async () => {
   const folder = { name: "Route/", buffer: Buffer.alloc(0) };
   const inFolder = { ...ROUTE, name: "Route/" + ROUTE.name };
@@ -56,14 +71,14 @@ test("of all SkyDemon shares it takes what the page can open", async () => {
 
 test("an address that isn't whole is refused", () => {
   const link = linkTo([ROUTE, NAMES]);
-  for (const cut of [
-    "#open=",
-    "#open=%",
-    "#open=!",
-    link.slice(0, link.length / 2),
-    "#open=" + zipOf([ROUTE]).subarray(40).toString("base64"),
+  for (const [cut, why] of [
+    ["#open=", "no zip"],
+    ["#open=%", "no Base64"],
+    ["#open=!", "no Base64"],
+    [link.slice(0, 200), "no zip"],
+    ["#open=" + zipOf([ROUTE]).subarray(40).toString("base64"), "no whole zip"],
   ]) {
-    assert.throws(() => filesOf(cut), cut);
+    assert.throws(() => filesOf(cut), { message: why }, cut);
   }
 });
 

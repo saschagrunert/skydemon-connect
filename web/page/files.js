@@ -187,17 +187,19 @@ export function watchDrops(app) {
  * @param {string} hash
  */
 export function openLinked(app, hash) {
-  let sources;
+  let sources = /** @type {Source[]} */ ([]);
+  /** @type {unknown} */
+  let wrong;
   try {
     sources = filesOfLink(hash);
-  } catch {
-    sources = /** @type {Source[]} */ ([]);
+  } catch (error) {
+    wrong = error;
   }
   app.closeSheet();
   if (sources.length > 0) {
     void openSources(app, sources, {});
   } else {
-    app.tell(notWhole());
+    app.tell(notWhole(hash, wrong));
   }
 }
 

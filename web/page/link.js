@@ -7,6 +7,8 @@
 
 /** @import { Notice, Source } from "./types.d.ts" */
 
+import { inBrackets, number } from "./text.js";
+
 const OPEN = "#open=";
 
 /** Those of a zip the page has a use for. */
@@ -34,17 +36,33 @@ export const hasFiles = (hash) => hash.startsWith(OPEN);
  * @returns {Source[]}
  */
 export function filesOf(hash) {
-  const letters = decodeURIComponent(hash.slice(OPEN.length))
-    .replaceAll("-", "+")
-    .replaceAll("_", "/");
-  // It leaves out line ends, which Shortcuts adds if not told otherwise.
-  const bytes = Uint8Array.from(atob(letters), (letter) =>
-    letter.charCodeAt(0),
-  );
-  const all = unzipped(bytes);
+  const all = unzipped(decoded(hash.slice(OPEN.length)));
   const useful = all.filter(({ name }) => USEFUL.test(name));
   // Else the page says of them that they are no SkyDemon files.
   return (useful.length > 0 ? useful : all).slice(0, FILES);
+}
+
+/**
+ * The bytes of Base64, also as an address has it.
+ *
+ * @param {string} written
+ */
+function decoded(written) {
+  let bytes;
+  try {
+    // Without the = at its end, which atob takes in full or not at all: what
+    // hands an address on may drop one of two. Nor with line ends, which
+    // Shortcuts adds if not told otherwise.
+    const letters = decodeURIComponent(written)
+      .replaceAll("-", "+")
+      .replaceAll("_", "/")
+      .replace(/[=\s]+/g, "");
+    bytes = atob(letters);
+  } catch {
+    // Each browser has a sentence of its own for it.
+    throw new Error("no Base64");
+  }
+  return Uint8Array.from(bytes, (byte) => byte.charCodeAt(0));
 }
 
 /**
@@ -149,12 +167,23 @@ async function inflated(bytes, size) {
 }
 
 /**
- * What to say of an address whose files can't be read.
+ * What to say of an address whose files can't be read, with what is known of
+ * it: where a Shortcut goes wrong the pilot sees nothing else.
  *
+ * @param {string} hash
+ * @param {unknown} [error] none where it has no files
  * @returns {Notice}
  */
-export const notWhole = () => ({
-  lines: ["The files in this link can't be read."],
-  more: "Share the route from SkyDemon again. If that doesn't help, save the files there and open them here.",
-  ways: [],
-});
+export function notWhole(hash, error) {
+  const letters = hash.length - OPEN.length;
+  const why = error instanceof Error ? error.message : "";
+  return {
+    lines: [
+      letters === 0 || !error
+        ? "No files came with this link."
+        : `The files in this link can't be read${inBrackets(`${number(letters)} characters: ${why}`)}.`,
+    ],
+    more: "Save them from SkyDemon's Share, and open them here.",
+    ways: [],
+  };
+}
