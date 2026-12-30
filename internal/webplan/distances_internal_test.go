@@ -66,7 +66,7 @@ func TestFields(t *testing.T) {
 	t.Parallel()
 
 	const (
-		start = "from EDKB: longest 11, asphalt, level, 590 of 800 m, ok"
+		start = "from EDKB:  11, asphalt, level, 590 of 800 m, ok"
 		dest  = "to EDFE: longest 26, asphalt, 0.3 % down, 730 of 1160 m, ok"
 	)
 
@@ -97,7 +97,7 @@ func TestFields(t *testing.T) {
 	checkFields(t, "picked", p, &FieldPicks{
 		From: &FieldPick{State: "water"}, To: &FieldPick{End: "26L", State: "wet"},
 	},
-		"from EDKB: longest 11, asphalt, water or slush, level, 770 of 800 m, tight",
+		"from EDKB:  11, asphalt, water or slush, level, 770 of 800 m, tight",
 		"to EDFE: picked 26L, grass, wet, slope not known, 950 of 480 m, short")
 	checkFields(t, "one that isn't there", p, &FieldPicks{To: &FieldPick{End: "18"}}, start, dest)
 
@@ -128,7 +128,7 @@ func TestFieldsNotKnown(t *testing.T) {
 		Name: exampleFile, With: []string{exampleLast, exampleLast + eastAlternate},
 	})
 	got := checkFields(t, "an alternate", p, nil,
-		"from EDKB: longest 11, asphalt, level, 590 of 800 m, ok",
+		"from EDKB:  11, asphalt, level, 590 of 800 m, ok",
 		"to EDFE: longest 26, asphalt, 0.3 % down, 730 of 1160 m, ok",
 		"alternate : No runway known")
 
@@ -155,7 +155,7 @@ func TestFieldsNotKnown(t *testing.T) {
 	p = openedPlanner(t, opening{Name: exampleFile})
 	p.flights[0].Head.From.ElevationFt = nil
 	checkFields(t, "no elevation", p, nil,
-		"from EDKB: longest 11, asphalt, level, 0 of 800 m, noneElevation not known",
+		"from EDKB:  11, asphalt, level, 0 of 800 m, noneElevation not known",
 		"to EDFE: longest 26, asphalt, 0.3 % down, 730 of 1160 m, ok")
 
 	// Without airports nothing is known, and nothing fails.
@@ -234,7 +234,7 @@ func TestOwnRunway(t *testing.T) {
 			name, length, surface)
 	}
 
-	const start = "from EDKB: longest 11, asphalt, level, 590 of 800 m, ok"
+	const start = "from EDKB:  11, asphalt, level, 590 of 800 m, ok"
 
 	names := func(plan *Plan) string {
 		out := make([]string, 0, len(plan.Fields[1].Sums.Ends))
@@ -306,7 +306,7 @@ func TestOwnDistances(t *testing.T) {
 	takeMine(t, p, own)
 
 	got := checkFields(t, "own takeoff", p, nil,
-		"from EDKB: longest 11, asphalt, level, 830 of 800 m, short",
+		"from EDKB:  11, asphalt, level, 830 of 800 m, short",
 		"to EDFE: longest 26, asphalt, 0.3 % down, 730 of 1160 m, ok")
 	if got.Known.Own != (distances.Own{TakeoffM: 700, LandingM: 0}) ||
 		got.Known.Book.TakeoffM == 0 ||

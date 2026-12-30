@@ -334,7 +334,8 @@ interface SimMETAR {
 type DistancesOp = "takeoff" | "landing";
 type DistancesState = "dry" | "wet" | "water" | "wetsnow" | "drysnow";
 type DistancesVerdict = "ok" | "tight" | "short" | "none";
-type DistancesWhy = "picked" | "own" | "planned" | "wind" | "longest" | "";
+type DistancesWhy =
+  "picked" | "own" | "planned" | "wind" | "longest" | "ahead" | "";
 
 // distances.Own: the pilot's own figures over 50 ft, in metres, 0 for the
 // handbook's.

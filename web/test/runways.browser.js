@@ -1351,6 +1351,177 @@ browserTest(
 );
 
 browserTest(
+  "what is painted on a runway stands on no hatching",
+  // Playwright brings a style of its own for a picture.
+  { ...PC, wrong: /Refused to apply a stylesheet/ },
+  async ({ page, url }) => {
+    // Of EDFE's 26 a takeoff has 234 m before the threshold: it needs less.
+    const file = await exampleFile("EDFE-EDKB.flightplan");
+    await fly(page, url);
+    await open(page, file);
+    await lanes(page).first().getByText("EDFE").waitFor();
+    await tap(page, "runway-from");
+    await pane(page).locator('.strip-of:has([value="26"])').click();
+    await close(page);
+    const ground = lanes(page).first().locator(".ground");
+    const hide = (selector) =>
+      ground.evaluate((one, which) => {
+        for (const part of one.querySelectorAll(".paint, .adv, .feet")) {
+          part.style.visibility = part.matches(which) ? "hidden" : "";
+        }
+      }, selector);
+    for (const metres of ["190", "210", "240"]) {
+      await tap(page, "own");
+      await page.locator("#own-takeoff").fill(metres);
+      await page.locator("#own-takeoff").press("Enter");
+      await pane(page).waitFor({ state: "hidden" });
+      for (const [width, colorScheme] of [
+        [390, "dark"],
+        [1440, "light"],
+      ]) {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const number = ground.locator("em").first();
+        await number.scrollIntoViewIfNeeded();
+        const clip = await number.boundingBox();
+        await hide(".paint");
+        const hatched = await page.screenshot({ clip });
+        await hide(".paint, .adv");
+        const bare = await page.screenshot({ clip });
+        await hide("none");
+        const how = `${metres} m, ${width} px`;
+        assert.ok(hatched.equals(bare), how);
+        assert.ok(!bare.equals(await page.screenshot({ clip })), how);
+      }
+    }
+  },
+);
+
+browserTest(
+  "beyond a runway's end the hatching is whole",
+  { ...PC, wrong: /Refused to apply a stylesheet/ },
+  async ({ page, url }) => {
+    // It ends 46 m behind the threshold of EDFE's 26, and 50 m are needed.
+    await fly(page, url);
+    await ownRunway(page, "to", "280", "Paved", "26");
+    await close(page);
+    await tap(page, "own");
+    await page.locator("#own-landing").fill("50");
+    await page.locator("#own-landing").press("Enter");
+    await pane(page).waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settled(page);
+    const past = lanes(page).nth(1).locator(".adv.past");
+    await past.scrollIntoViewIfNeeded();
+    const clip = await past.boundingBox();
+    const seen = await page.screenshot({ clip });
+    await past.evaluate((one) => {
+      one.style.mask = "none";
+    });
+    assert.ok(seen.equals(await page.screenshot({ clip })));
+  },
+);
+
+browserTest(
+  "why it is this runway is true of the only one, too",
+  { ...PC, answer: windOf(always(290, 3)) },
+  async ({ page, url }) => {
+    await fly(page, url);
+    const lead = async (role) => {
+      await tap(page, "runway-" + role);
+      const said = await pane(page).locator(".lead").allTextContents();
+      await close(page);
+      return said;
+    };
+    // EDFE has a shorter one of grass, EDKB none: which it is its row says.
+    assert.deepEqual(await lead("from"), []);
+    assert.deepEqual(await lead("to"), ["Runway 26. It is the longest."]);
+    await addWind(page);
+    assert.deepEqual(await lead("from"), [
+      "Runway 29. It has more of the wind from ahead.",
+    ]);
+    assert.deepEqual(await lead("to"), ["Runway 26. It is the longest."]);
+  },
+);
+
+browserTest(
+  "each part of the page has a name of its own",
+  { ...PC },
+  async ({ page, url }) => {
+    // The alternate has the displaced threshold of the destination.
+    await fly(page, url, alternate("N495818.91 E0083749.22"));
+    assert.equal(await lanes(page).locator(".arrows").count(), 2);
+    const ids = await page
+      .locator("[id]")
+      .evaluateAll((all) => all.map(({ id }) => id));
+    assert.deepEqual(ids, [...new Set(ids)]);
+  },
+);
+
+browserTest(
+  "with a large text what is left stands clear of the runway's button",
+  { ...PHONE, viewport: { width: 320, height: 700 } },
+  async ({ page, url }) => {
+    await fly(page, url);
+    await ownRunway(page, "to", "3600", "Paved");
+    await close(page);
+    for (const size of ["16px", "20px", "24px", "32px"]) {
+      await page.evaluate((px) => {
+        document.documentElement.style.fontSize = px;
+      }, size);
+      await settled(page);
+      const over = await lanes(page).evaluateAll((all) =>
+        all.map((lane) => {
+          const [button, left] = [".rwy > span", ".spare"].map((one) =>
+            lane.querySelector(one).getBoundingClientRect(),
+          );
+          // Half a pixel is rounding.
+          const isBeside = left.left > button.right - 0.5;
+          const isBelow = left.top > button.bottom - 0.5;
+          return isBeside || isBelow
+            ? []
+            : [button, left].map((one) => JSON.stringify(one));
+        }),
+      );
+      assert.deepEqual(over, [[], []], size);
+    }
+  },
+);
+
+browserTest(
+  "with a large text a runway's number still fits on it",
+  { ...PHONE },
+  async ({ page, url }) => {
+    await fly(page, url);
+    const textSize = (px) =>
+      page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, px);
+    for (const surface of ["Paved", "Grass", "Not known"]) {
+      await textSize("");
+      await ownRunway(page, "to", "900", surface, "26L");
+      await close(page);
+      await textSize("32px");
+      await settled(page);
+      const [ground, number] = await lanes(page)
+        .nth(1)
+        .locator(".ground, .paint em")
+        .evaluateAll((all) =>
+          all.map((one) => {
+            const { top, bottom } = one.getBoundingClientRect();
+            return { top, bottom };
+          }),
+        );
+      const how = `${surface}: ${JSON.stringify([ground, number])}`;
+      assert.ok(number.bottom - number.top > 15, how);
+      assert.ok(number.top >= ground.top, how);
+      assert.ok(number.bottom <= ground.bottom, how);
+    }
+  },
+);
+
+browserTest(
   "in the example they are only tried, and an own one stays as it was",
   { ...PC },
   async ({ page, url }) => {

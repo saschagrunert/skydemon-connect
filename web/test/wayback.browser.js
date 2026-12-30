@@ -71,7 +71,10 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await says(page, "EDFE-EDKB");
       assert.deepEqual(await flights(page), ["1 EDKB-EDFE", "2 EDFE-EDKB"]);
       assert.match(await source(page), /^Way back, added here/);
-      assert.match(await facts(page), /^Takeoff 20 Jun, 15:15Z 74 NM, VFR/);
+      assert.match(
+        await facts(page),
+        /^Takeoff 20 Jun, 15:15Z ?, landing 15:56Z 74 NM, VFR/,
+      );
       assert.match(await answers(page), /^Time 41 min as planned/);
       assert.match(
         await notes(page),

@@ -166,6 +166,7 @@ const WHY = {
   planned: "SimBrief plans it.",
   wind: "The wind favours it.",
   longest: "It is the longest.",
+  ahead: "It has more of the wind from ahead.",
   "": "",
 };
 
@@ -181,11 +182,13 @@ function list(app, field) {
   const all = inOrder(sums.ends);
   const shown = sheet.isAll || all.length <= FEW + 2 ? all : fewOf(field);
   const hasOwn = all.some(({ own }) => own);
+  // Without a reason its name alone says something only beside a compass.
+  const hasLead = taken && (sums.why !== "" || windAt(field) !== null);
   return h(
     "div",
     { class: "panel strips" },
     h("h2", null, "Runway at ", nb(alternateName(airfield))),
-    airPart(field, taken && whyPart(app, field, taken)),
+    airPart(field, hasLead && whyPart(app, field, taken)),
     h(
       "div",
       { class: "all-ends", role: "radiogroup", "aria-label": "Runway" },
@@ -272,7 +275,7 @@ const whyPart = (app, field, taken) =>
   h(
     "p",
     { class: "lead" },
-    `${runwayName(taken)}. ${WHY[field.sums.why]}`,
+    `${runwayName(taken)}. ${WHY[field.sums.why]}`.trimEnd(),
     field.sums.why === "picked" && [
       " ",
       link("runway-auto", "Choose for me", () => pick(app, field, { end: "" })),

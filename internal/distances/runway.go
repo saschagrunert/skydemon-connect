@@ -145,7 +145,50 @@ func taken(field *Field, ends []End, need func(i int) (int, bool)) (int, Why) {
 		}
 	}
 
-	return betterEnd(field, ends, longest, need), Longest
+	better := betterEnd(field, ends, longest, need)
+
+	// Of the only runway, or of several as long, that says nothing.
+	switch end := &ends[better]; {
+	case end.isLongest(field.Op, ends):
+		return better, Longest
+	case end.isMostAhead(field.Wind, ends):
+		return better, FromAhead
+	}
+
+	return better, NoneOfThem
+}
+
+// isLongest reports whether there are other runways than e's among ends, and
+// each has less for task.
+func (e *End) isLongest(task Op, ends []End) bool {
+	others := slices.DeleteFunc(slices.Clone(ends), func(other End) bool {
+		return other.Name == e.Name || other.isOther(e)
+	})
+
+	// A metre is none, as in isOther.
+	return len(others) > 0 && !slices.ContainsFunc(others, func(other End) bool {
+		return e.usable(task)-other.usable(task) < 1
+	})
+}
+
+// isMostAhead reports whether the wind on e is from ahead, and on none of ends
+// more so, as it is shown.
+func (e *End) isMostAhead(field *Wind, ends []End) bool {
+	most, _, _ := e.along(field)
+
+	return e.isAhead(field) && !slices.ContainsFunc(ends, func(other End) bool {
+		head, _, ok := other.along(field)
+
+		return ok && math.Round(head) > math.Round(most)
+	})
+}
+
+// isAhead reports whether the wind on e is from ahead, by a knot or more as it
+// is shown.
+func (e *End) isAhead(field *Wind) bool {
+	head, _, ok := e.along(field)
+
+	return ok && math.Round(head) > 0
 }
 
 // betterEnd is the end to take of the runway that has the one at i: that with
@@ -215,8 +258,7 @@ func favoured(field *Field, ends []End) int {
 			continue
 		}
 
-		head, _, ok := end.along(field.Wind)
-		if ok && math.Round(head) > 0 {
+		if head, _, _ := end.along(field.Wind); end.isAhead(field.Wind) {
 			all = append(all, ahead{at: i, head: head, metres: nearTen(end.usable(field.Op))})
 		}
 	}

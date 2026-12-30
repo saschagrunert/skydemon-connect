@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  dateOf,
+  zuluAfter,
   age,
   counted,
   cut,
@@ -67,6 +69,24 @@ test("a time has its day where that isn't today, and its year long ago", () => {
     plain(zuluOfDay(Date.UTC(2024, 0, 2, 6, 30), NOW)),
     "2 Jan 2024, 06:30Z",
   );
+});
+
+test("a landing has its day where the takeoff's would be taken for it", () => {
+  const lands = (from, minutes, now = NOW) => {
+    const { words, isNext } = zuluAfter(from + minutes * 60_000, from, now);
+    return plain(words) + (isNext ? " next day" : "");
+  };
+  const late = Date.UTC(2026, 5, 20, 23, 30);
+  assert.equal(lands(NOW, 36), "13:41Z");
+  assert.equal(lands(NOW + 24 * HOUR, 36), "13:41Z");
+  // Tonight's is clear, one behind another day isn't.
+  assert.equal(lands(late, 29), "23:59Z");
+  assert.equal(lands(late, 30), "00:00Z next day");
+  assert.equal(lands(late + 24 * HOUR, 36), "Mon 00:06Z");
+  assert.equal(lands(late - 7 * 24 * HOUR, 36), "14 Jun, 00:06Z");
+  assert.equal(lands(late - 24 * HOUR, 36), "00:06Z next day");
+  assert.equal(lands(NOW, 24 * 60), "Sun 13:05Z");
+  assert.equal(plain(dateOf(late)), "20 Jun 2026");
 });
 
 test("a plan is as old as it says, and never from the future", () => {

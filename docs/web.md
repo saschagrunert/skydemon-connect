@@ -135,6 +135,17 @@ how much that is. A power the route names and its aircraft doesn't have is
 taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
+Below the route's name stand the takeoff and the landing in UTC, e.g.
+`Takeoff 14:00Z, landing 14:36Z`: the landing is later by the time shown, so
+it moves with what you pick and with the wind. Where the line has no room for
+it, as on a small phone, the landing is left out. It isn't there for a SimBrief
+plan either, which has the time off the blocks, not that of the takeoff. A
+route without a time has neither until you add a forecast.
+
+On paper, with your browser's **Print**, a flight mostly fits on one sheet,
+with its date and when the forecast was got, e.g.
+`20 Jun 2026, forecast got 13:42Z`.
+
 **Slide along the drawing**, or move the mouse over it, to read the time,
 the altitude, the fuel left and the distance to go at that spot. On a phone
 the bar below it does the same, and says what the climb, cruise or descent
@@ -378,7 +389,8 @@ and the METAR and the TAF of the airport beside the airfield">
 - **Runway 29** opens the runways of the airfield, each with its headwind and
   its crosswind, and the **best** in this wind marked, to take another one, to
   set its condition, from dry to snow, and to see line by line how its
-  figure comes about. The forecast, the TAF or the METAR may say that rain
+  figure comes about. Above the runways stands why the page took this one,
+  where there is a reason. The forecast, the TAF or the METAR may say that rain
   or snow falls, but the runway's condition is yours to set: until then the
   figures are for a dry one, and the page says so.
 - **Enter another one**, there, is for a runway that isn't listed or that

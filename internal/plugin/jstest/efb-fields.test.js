@@ -849,6 +849,14 @@ test("fields: whose runway it is, and in amber a tailwind of 5 kt or more on one
     "Runway, your pick",
     "",
   ]);
+  // Of the only runway: a label says nothing where nothing is to be said.
+  for (const [why, label] of [
+    ["longest", "Runway, the longest"],
+    ["ahead", "Runway, more of the wind from ahead"],
+    ["", "Runway"],
+  ]) {
+    assert.deepEqual(await says(why, 2, ""), [label, ""]);
+  }
   // Its hint names the tailwind already.
   const beyond = { verdict: "none", reason: "Tailwind beyond the handbook" };
   assert.deepEqual(

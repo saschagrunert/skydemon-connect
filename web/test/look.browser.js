@@ -137,6 +137,68 @@ browserTest(
   },
 );
 
+browserTest(
+  "on paper stand the flight's date and the forecast's age, on no screen",
+  { ...PHONE, viewport: { width: 320, height: 700 }, answer: windOf() },
+  async ({ page, url }) => {
+    const paper = page.locator(".paper");
+    await dateIs(page.context(), Date.parse("2026-06-20T13:42:00Z"));
+    await plan(page, url);
+    assert.equal(await paper.isVisible(), false);
+    const print = async () => {
+      await page.emulateMedia({ media: "print" });
+      await settled(page);
+      const said = await textOf(paper);
+      // It has room for the landing, too.
+      const { width } = await page.locator(".lands").boundingBox();
+      assert.ok(width > 60, `${width}`);
+      await page.emulateMedia({ media: "screen" });
+      return said;
+    };
+    assert.equal(await print(), "20 Jun 2026");
+    await tap(page, "wind");
+    await page.locator('[data-wind="counted"]').waitFor();
+    assert.equal(await print(), "20 Jun 2026, forecast got 13:42Z");
+    assert.equal(await paper.isVisible(), false);
+  },
+);
+
+browserTest(
+  "what a phone has no room for beside the takeoff is on paper",
+  { ...PHONE, viewport: { width: 360, height: 700 } },
+  async ({ page, url }) => {
+    await dateIs(page.context(), Date.parse("2026-06-20T13:42:00Z"));
+    await page.goto(url);
+    await open(
+      page,
+      // On 30 June, at 23:30Z.
+      await changed(ROUTES[0], (text) =>
+        text.replace("134264376000000000", "134273358000000000"),
+      ),
+    );
+    await page.locator(".plan .facts").waitFor();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await settled(page);
+    const left = [".leaves .called", ".leaves .hour", ".facts .rules"];
+    assert.deepEqual(await shown(page, [...left, ".off"]), [".off"]);
+    await page.emulateMedia({ media: "print" });
+    assert.deepEqual(await shown(page, [...left, ".off"]), left);
+    assert.match(
+      await textOf(page.locator(".facts .line")),
+      /^Takeoff 30 Jun, 23:30Z, landing 1 Jul, 00:11Z 74 NM, VFR 30 Jun 2026$/,
+    );
+    // It breaks rather than running into what is beside it.
+    const [line, leaves] = await page
+      .locator(".facts .line, .leaves")
+      .evaluateAll((all) =>
+        all.map((one) => one.getBoundingClientRect().right),
+      );
+    assert.ok(leaves < line + 1, `${leaves} of ${line}`);
+  },
+);
+
 // Only Chromium prints for a test.
 browserTest(
   "a flight goes on one sheet, and is printed as it stands",

@@ -80,7 +80,7 @@ browserTest(
     assert.equal(await page.title(), "EDKB-EDFE: SkyDemonConnect");
     assert.match(
       await textOf(page.locator(".facts")),
-      /^Takeoff .*14:00Z 74 NM, VFR Add forecast Still air\. Once added, all flights get it$/,
+      /^Takeoff .*14:00Z, landing 14:41Z 74 NM, VFR Add forecast Still air\. Once added, all flights get it$/,
     );
     assert.equal(
       await answers(page),
@@ -181,6 +181,126 @@ browserTest(
     assert.match(drawn, /4,500 ft/);
     assert.match(drawn, /FL65/);
     assert.deepEqual(await faults(page), []);
+  },
+);
+
+browserTest(
+  "with a large text an altitude has its unit behind it, not below",
+  PHONE,
+  async ({ page, url }) => {
+    const route = await changed(THERE, (text) =>
+      text.replace(
+        /(ToType="RadioAid" Level=")MSL(" LevelChange=")[^"]*/,
+        "$110500$2F",
+      ),
+    );
+    await fly(page, url, route);
+    const alt = page.locator(".legs tbody tr .alt").nth(2);
+    assert.equal(await textOf(alt), "10,500 from its start");
+    for (const width of [195, 300]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      assert.equal(await textOf(alt), "10,500 ft from its start");
+      // Nothing is said behind that.
+      const behind = await alt.evaluate(
+        (cell) => getComputedStyle(cell, "::after").content,
+      );
+      assert.match(behind, /^(""|none|normal)$/);
+      assert.deepEqual(await faults(page), [], `${width} px`);
+    }
+  },
+);
+
+/** The line with the time of departure, as it is seen, and as it is heard. */
+const leaving = async (page) => {
+  const line = page.locator(".leaves");
+  const lands = line.locator(".lands");
+  const isSeen =
+    (await lands.count()) > 0 &&
+    !(await lands.evaluate((one) => one.classList.contains("sr")));
+  return { isSeen, heard: await textOf(line) };
+};
+
+browserTest(
+  "when the flight lands stands behind its takeoff, by the time shown",
+  { ...PC, answer: windOf() },
+  async ({ page, url }) => {
+    await dateIs(page.context(), Date.parse("2026-06-20T13:42:00Z"));
+    await fly(page, url, THERE);
+    const time = async () =>
+      Number(/^Time (\d+) min/.exec(await answers(page))[1]);
+    const check = async () => {
+      const lands = `14:${await time()}Z`;
+      assert.deepEqual(await leaving(page), {
+        isSeen: true,
+        heard: `Takeoff 14:00Z, landing ${lands}`,
+      });
+      return lands;
+    };
+    const still = await check();
+    await row(page, "2,500").click();
+    await page.locator('.fd [data-question="power"]').click();
+    await row(page, "55 %").click();
+    assert.notEqual(await check(), still);
+    // The landing's METAR and TAF are of the same time, see TestReportHours.
+    await addWind(page);
+    assert.notEqual(await check(), still);
+
+    // Where there is no room it is only heard, and the line stays one.
+    for (const width of [320, 390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const { isSeen, heard } = await leaving(page);
+      assert.equal(isSeen, width > 320, `${width} px`);
+      assert.match(heard, /landing 14:\d\dZ$/);
+      const { height } = await page.locator(".facts .line").boundingBox();
+      assert.ok(height < 32, `${width} px: ${height}`);
+      assert.deepEqual(await faults(page), [], `${width} px`);
+    }
+  },
+);
+
+browserTest(
+  "a landing after midnight has its day where the takeoff has one",
+  PHONE,
+  async ({ page, url }) => {
+    const late = await changed(THERE, (text) =>
+      text.replace("134264376000000000", "134264718000000000"),
+    );
+    await dateIs(page.context(), Date.parse("2026-06-20T13:42:00Z"));
+    await fly(page, url, late);
+    assert.deepEqual(await leaving(page), {
+      isSeen: true,
+      heard: "Takeoff 23:30Z, landing 00:11Z the next day",
+    });
+    await page.setViewportSize({ width: 820, height: 900 });
+    await dateIs(page.context(), Date.parse("2026-06-19T13:42:00Z"));
+    await fly(page, url, late);
+    assert.deepEqual(await leaving(page), {
+      isSeen: true,
+      heard: "Takeoff Sat 23:30Z, landing Sun 00:11Z",
+    });
+    // Nobody knows when it lands without a time, or an aircraft's.
+    await fly(
+      page,
+      url,
+      await changed(THERE, (text) => text.replace(/ Time="[^"]*"/, "")),
+    );
+    assert.equal(await page.locator(".leaves").count(), 0);
+  },
+);
+
+browserTest(
+  "a SimBrief plan doesn't say when it lands, as nobody knows how it taxies",
+  { ...PC, answer },
+  async ({ page, url }) => {
+    await dateIs(page.context(), Date.parse("2026-06-20T13:42:00Z"));
+    await fly(page, url, DA40, THERE);
+    await tap(page, "import");
+    await importAs(page, "pilot");
+    await page.locator(".only").waitFor();
+    assert.match(await answers(page), /^Time \d+ min/);
+    assert.equal(await textOf(page.locator(".leaves")), "Off blocks 14:00Z");
   },
 );
 

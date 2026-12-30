@@ -1519,10 +1519,11 @@ export interface FieldWind {
 export interface Sums {
   /**
    * Why the first of ends is the one taken: the pilot picked it, or typed it
-   * in, SimBrief planned it, the wind favours it, or it is the longest, "" for
-   * none.
+   * in, SimBrief planned it, the wind favours it, it is longer than
+   * each other one, or, "ahead", none has more from ahead of what little
+   * wind there is. "" is for no such reason, and for none taken.
    */
-  why: "picked" | "own" | "planned" | "wind" | "longest" | "";
+  why: "picked" | "own" | "planned" | "wind" | "longest" | "ahead" | "";
   /** Each runway in each direction, the one taken first, empty for none. */
   ends: EndSums[];
   /** What wasn't known, and what was counted instead, each a few words. */

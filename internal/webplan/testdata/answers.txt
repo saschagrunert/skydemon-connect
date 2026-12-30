@@ -454,7 +454,7 @@ plan.fields[0].sums.ends[0].verdict "ok"
 plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":790,"availableM":800,"coolM":530,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":210,"lengthM":800,"name":"29","needM":590,"own":false,"reason":"","rollM":310,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
 plan.fields[0].sums.reason ""
 plan.fields[0].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5"
-plan.fields[0].sums.why "longest"
+plan.fields[0].sums.why ""
 plan.fields[0].taf null
 plan.fields[0].tempBy ""
 plan.fields[0].tempC null
@@ -664,7 +664,7 @@ plan.fields[0].sums.ends[0] {"about":"asphalt, level","advisedM":0,"availableM":
 plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":0,"availableM":800,"coolM":0,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":0,"lengthM":800,"name":"29","needM":0,"own":false,"reason":"","rollM":0,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"none"}
 plan.fields[0].sums.reason "No distances known for a Cessna 172: enter your own"
 plan.fields[0].sums.source ""
-plan.fields[0].sums.why "longest"
+plan.fields[0].sums.why ""
 plan.fields[0].taf null
 plan.fields[0].tempBy ""
 plan.fields[0].tempC null
@@ -927,7 +927,7 @@ plan.fields[0].sums.ends[0].verdict "ok"
 plan.fields[0].sums.ends[1] {"about":"asphalt, level","advisedM":800,"availableM":800,"coolM":530,"crossKt":null,"ground":"asphalt","headKt":null,"leftM":200,"lengthM":800,"name":"29","needM":600,"own":false,"reason":"","rollM":320,"slope":"level","steps":[],"surface":"asphalt","thresholdM":0,"verdict":"ok"}
 plan.fields[0].sums.reason ""
 plan.fields[0].sums.source "DA 40 D Flughandbuch 6.01.05, 2008, revision 5"
-plan.fields[0].sums.why "longest"
+plan.fields[0].sums.why ""
 plan.fields[0].taf null
 plan.fields[0].tempBy ""
 plan.fields[0].tempC null

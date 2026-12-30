@@ -23,6 +23,8 @@
 import { isBlown } from "../draw/scene.js";
 import { QUESTIONS } from "./planner.js";
 
+const MINUTE = 60_000;
+
 /**
  * The flight of an ID, null for one that isn't open any more.
  *
@@ -296,3 +298,21 @@ export const routeOf = (flight, plan) =>
  */
 export const departureOf = (app, flight, plan) =>
   app.flightState(flight.id).air?.departure ?? routeOf(flight, plan).offBlocks;
+
+/**
+ * When a flight lands, to the minute of the time shown, as PlanField.at has it
+ * in a forecast: null where nobody knows. A SimBrief plan has the time off
+ * blocks only, and not how long it taxies.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+export function landingOf(app, flight, plan) {
+  const leaves = departureOf(app, flight, plan);
+  const { minutes } = plan.flown;
+  const isKnown = routeOf(flight, plan).source === "skydemon";
+  return isKnown && leaves !== null && minutes !== null
+    ? leaves + minutes * MINUTE
+    : null;
+}

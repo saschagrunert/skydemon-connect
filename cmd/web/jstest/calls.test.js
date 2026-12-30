@@ -403,7 +403,7 @@ function checkFields(plan, flight, picks, air, said) {
   for (const { role, code, airfield, tempC, sums } of plan.fields) {
     const at = `${said}: ${role}`;
     assert.equal(code, airfield.coded ? airfield.id : "", at);
-    assert.equal(sums.ends.length === 0, sums.why === "", at);
+    assert.ok(sums.ends.length > 0 || sums.why === "", at);
     assert.ok(sums.ends.length > 0 || sums.reason, at);
     // Without a forecast a hot day is counted, and that is said.
     const isKnown = sums.assumed.every((one) => !one.startsWith("temperature"));

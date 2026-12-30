@@ -573,8 +573,8 @@ function picture(role, end, whole) {
         { class: "strip", style: { width: percent(seen, whole) } },
         from > 0 && h("u", { style: { width: percent(from, seen) } }),
       ),
-      needM > 0 && blocks(role, end, whole),
-      threshold > 0 && arrows(percent(threshold, whole)),
+      needM > 0 && blocks(role, end, whole, threshold),
+      threshold > 0 && arrows(role, percent(threshold, whole)),
       h(
         "div",
         {
@@ -586,7 +586,13 @@ function picture(role, end, whole) {
         },
         h("s"),
         // As the button has it: here it is only drawn.
-        /^\d/.test(name) && h("em", { "data-name": name }),
+        /^\d/.test(name) &&
+          painted(
+            name,
+            needM > 0
+              ? percent(partsOf(role, end).to - threshold, seen - threshold)
+              : "100%",
+          ),
       ),
     ),
     h(
@@ -603,12 +609,32 @@ function picture(role, end, whole) {
 }
 
 /**
+ * The runway's number, in two parts, as it may be across the blocks' end: that
+ * on them, and that beyond them, on the ground, which may need another colour.
+ *
+ * @param {string} name
+ * @param {string} to how far the blocks go from the threshold on
+ */
+const painted = (name, to) =>
+  [
+    `inset(-9px calc(100% - ${to}) -9px -9px)`,
+    `inset(-9px -9px -9px ${to})`,
+  ].map((clip, i) =>
+    h(
+      "span",
+      { class: i > 0 && "beyond", style: { "clip-path": clip } },
+      h("em", { "data-name": name }),
+    ),
+  );
+
+/**
  * The arrows before a displaced threshold, as they are painted there, as many
  * as there is room for.
  *
+ * @param {PlanField["role"]} role
  * @param {string} width
  */
-const arrows = (width) =>
+const arrows = (role, width) =>
   h(
     "div",
     { class: "arrows", style: { width } },
@@ -617,11 +643,19 @@ const arrows = (width) =>
       { "aria-hidden": "true" },
       s(
         "pattern",
-        // The same for each runway.
-        { id: "arrows", width: 24, height: 34, patternUnits: "userSpaceOnUse" },
+        {
+          id: `arrows-${role}`,
+          width: 24,
+          height: 34,
+          patternUnits: "userSpaceOnUse",
+        },
         s("path", { d: "M5 17H19M14 12l5 5-5 5" }),
       ),
-      s("rect", { width: "100%", height: "100%", fill: "url(#arrows)" }),
+      s("rect", {
+        width: "100%",
+        height: "100%",
+        fill: `url(#arrows-${role})`,
+      }),
     ),
   );
 
@@ -640,13 +674,15 @@ function partsOf(role, end) {
 }
 
 /**
- * The blocks on the runway, each cut where that ends.
+ * The blocks on the runway, each cut where that ends. Each knows where its
+ * threshold is, whose paint the hatching leaves out, see style.css.
  *
  * @param {PlanField["role"]} role
  * @param {EndSums} end
  * @param {number} whole
+ * @param {number} threshold as it is drawn
  */
-function blocks(role, end, whole) {
+function blocks(role, end, whole, threshold) {
   const { from, between, to } = partsOf(role, end);
   const isTakeoff = role === "from";
   /** @type {[string, number, number][]} */
@@ -669,7 +705,11 @@ function blocks(role, end, whole) {
     .map(({ name, a, b }) =>
       h("i", {
         class: name,
-        style: { left: percent(a, whole), width: percent(b - a, whole) },
+        style: {
+          left: percent(a, whole),
+          width: percent(b - a, whole),
+          "--threshold": percent(threshold - a, b - a),
+        },
       }),
     );
 }

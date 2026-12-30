@@ -1510,6 +1510,8 @@
         return ", the wind favours " + escapeHtml(name);
       case "longest":
         return ", the longest";
+      case "ahead":
+        return ", more of the wind from ahead";
       default:
         return "";
     }

@@ -136,6 +136,37 @@ export function zuluOfDay(ms, now) {
 }
 
 /**
+ * The time of day a flight lands, behind that of its takeoff, see zuluOfDay:
+ * with its day only where one would take it for another. isNext is that it is
+ * the day after, and nothing says so.
+ *
+ * @param {number} ms
+ * @param {number} from when it took off
+ * @param {number} now
+ */
+export function zuluAfter(ms, from, now) {
+  const days = daysAhead(ms, from);
+  const isPlain = days === 0 || (daysAhead(from, now) === 0 && ms - from < DAY);
+  const words = isPlain ? zulu(ms) : zuluOfDay(ms, now);
+  return { words, isNext: days === 1 && words === zulu(ms) };
+}
+
+/**
+ * A day with its year, e.g. "20 Jun 2026".
+ *
+ * @param {number} ms
+ */
+export const dateOf = (ms) =>
+  new Date(ms)
+    .toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    })
+    .replaceAll(" ", "\u00a0");
+
+/**
  * A day within the next week, e.g. "Sat 20 Jun".
  *
  * @param {number} ms

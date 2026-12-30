@@ -219,7 +219,8 @@ func (a *airfieldAir) hint(tempC *float64) string {
 type groundAirs struct{ From, To, Alternate *airfieldAir }
 
 // fieldTimes are when a flight is at its airfields, each nil where nobody
-// knows, and all in still air, as a flight has no time then.
+// knows, and all in still air, as a flight has no time then. They go by the
+// whole minutes the page shows, which has the landing's above the drawing.
 type fieldTimes struct{ From, To, Alternate *time.Time }
 
 func (s *sums) fieldTimes() fieldTimes {
@@ -242,12 +243,12 @@ func (s *sums) fieldTimes() fieldTimes {
 		return out
 	}
 
-	lands := air.later(flown.end().Min)
+	lands := air.later(float64(minutes(flown.end())))
 	out.To = &lands.Off
 
 	if s.Pick.Route.diversion() != nil {
 		if took := s.onwardMin(); took > 0 {
-			out.Alternate = &lands.later(took).Off
+			out.Alternate = &lands.later(float64(whole(took))).Off
 		}
 	}
 
