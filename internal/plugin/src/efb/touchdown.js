@@ -296,6 +296,19 @@
   }
 
   /**
+   * Where across its runway spot is, for the drawing: null without a centre
+   * line to land on, or a width.
+   * @param {Spot} spot
+   * @returns {Across | null}
+   */
+  function acrossOf(spot) {
+    const { right, widthM, zoned } = spot;
+    return zoned && widthM > 0
+      ? { share: right / widthM, isFar: offCentre(spot) }
+      : null;
+  }
+
+  /**
    * The landing l judged, by its figures as the page shows them, so that both
    * agree: null without a rate, and what isn't known costs nothing. Of a
    * bounce the hardest touch counts, and where it touched down first. The

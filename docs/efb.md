@@ -288,7 +288,8 @@ touchdown zone, 160 ft/min; a table of the flight and block time, fuel used,
 distance, cruise and fuel burn, flown, planned and their difference, 8
 minutes more for the headwind and a longer way; the approach from the side, on
 its path all the way down; runway 26 to scale, the aircraft
-where it touched down, 280 m past the threshold and 2 m left of centre, and
+where it touched down, 280 m past the threshold and 2 m left of centre, that
+also as a dot on a small runway ahead, and
 what the landing was calculated to need, 580 of 1,400 m; the block times;
 Next: EDFE-EDKB,
 route 2 of 2, with its distance, time and fuel, and to set the parking
@@ -767,7 +768,10 @@ left as you land: where the darker blue ends is where the figures had it touch
 down. They are those of your route's destination or alternate as you landed,
 told below it, e.g. `Calculated: needs 580 of 1,400 m`; elsewhere, or for an
 aircraft without figures, it is the runway alone. The bright part, on the
-ground, is as calculated too: how far you rolled isn't measured. The runway is
+ground, is as calculated too: how far you rolled isn't measured. Below its far
+end, where there is room, is the runway ahead as you see it, with a dot as far
+beside its centre line as you touched down, to scale: amber where that takes a
+star. Your landings there before, e.g. of a circuit, have paler ones. The runway is
 left out where MSFS has none there. Last are the block times.
 
 **Point by point** unfolds when you passed each point of the route, how

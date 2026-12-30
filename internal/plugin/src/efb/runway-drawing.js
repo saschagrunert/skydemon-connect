@@ -31,6 +31,17 @@
   const TOLD_PX = 28;
   const NAME_APART_PX = 16;
   const PLANE_PX = 23;
+  // The runway ahead, as the pilot sees it, beside those words: how wide it is
+  // at its foot and at its top, how high, how far below the runway and beside
+  // the words, how much higher it makes the drawing, and how far down it, of
+  // its height, the aircraft touched down.
+  const AHEAD_PX = 128;
+  const AHEAD_TOP_PX = 40;
+  const AHEAD_HIGH_PX = 40;
+  const AHEAD_BELOW_PX = 10;
+  const AHEAD_APART_PX = 20;
+  const AHEAD_MORE_PX = 18;
+  const AHEAD_TOUCHED = 0.7;
   // The way through the air is drawn in this many straight parts, so that it
   // can be cut where the runway ends.
   const AIR_PARTS = 14;
@@ -65,16 +76,27 @@
    * is where the aircraft touched down, how far past the threshold, in metres,
    * below 0 short of it, the last one last: that is marked, and told below
    * the runway, with beside, how far beside its centre line, see besideText,
-   * those before are dots alone.
+   * those before are dots alone. Where there is room a small one, ahead of the
+   * aircraft, has them as far left and right as across, of the same landings,
+   * says.
    * @param {RunwayDrawn} end
    * @param {boolean} lands
    * @param {Room} room
    * @param {number[]} [touched]
    * @param {string} [beside]
+   * @param {(Across | null)[]} [across]
    */
-  function runwayOf(end, lands, room, touched = [], beside = "") {
-    return new RunwayDrawing(end, lands, room, touched, beside).drawing();
+  function runwayOf(end, lands, room, touched = [], beside = "", across = []) {
+    const drawn = new RunwayDrawing(end, lands, room, touched, beside);
+    drawn.across = across;
+    return drawn.drawing();
   }
+
+  /**
+   * How far right of its centre line on a runway, below 0 left, of the width
+   * of that, and whether that is well off it, see offCentre.
+   * @typedef {{ share: number, isFar: boolean }} Across
+   */
 
   /** The drawing of a runway while it is made: see runwayOf. */
   class RunwayDrawing {
@@ -122,6 +144,9 @@
       const roll = this.rolls ? Math.min(end.rollM, needM) : 0;
       this.touched = touched.map((m) => x(from + m));
       this.touchedM = touched[touched.length - 1];
+      /** @type {(Across | null)[]} */
+      this.across = [];
+      this.hasAhead = false;
       // The middle of the aircraft drawn there, NaN for none.
       const last = this.touched[touched.length - 1];
       this.planeX = Math.max(PLANE_PX, Math.min(last, w - PLANE_PX));
@@ -165,9 +190,10 @@
               .concat(this.beside || [])
               .join(", ")
           : "";
+      const told = TOLD_PX + (this.hasAhead ? AHEAD_MORE_PX : 0);
       return {
         w: room.w,
-        h: AIR_PX + STRIP_PX + END_PX + (touched ? TOLD_PX : 0),
+        h: AIR_PX + STRIP_PX + END_PX + (touched ? told : 0),
         scale: room.scale,
         label: "Runway " + end.name + says + touched,
         marks: this.marks,
@@ -436,10 +462,7 @@
       const size = Math.max(FEET_TEXT * room.font, DRAW_TEXT_PX);
       const last = touched[touched.length - 1];
       for (const x of touched.slice(0, -1)) {
-        const cx = Math.max(7, Math.min(x, room.w - 7));
-        const edge = { stroke: card, "stroke-width": 3 };
-        const at = Object.assign({ cx, cy: foot, r: 5, fill: pale }, edge);
-        this.marks.push({ tag: "circle", at });
+        this.dot(Math.max(7, Math.min(x, room.w - 7)), foot, 5, pale);
       }
       const stem = [
         [Math.max(4, last), AIR_PX],
@@ -451,13 +474,70 @@
       const wideOf = (/** @type {Words[]} */ of) =>
         of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
       const all = touchedWords(touchedM, beside);
-      const words = all.find((of) => wideOf(of) <= room.w) || all[3];
+      const spare = room.w - AHEAD_PX - AHEAD_APART_PX;
+      // Beside the runway ahead all is told but how far beside in short.
+      const near =
+        beside && this.across[touched.length - 1]
+          ? all.slice(0, 3).find((of) => wideOf(of) <= spare)
+          : undefined;
+      this.hasAhead = near !== undefined;
+      const words = near || all.find((of) => wideOf(of) <= room.w) || all[3];
       const wide = wideOf(words);
       // The first of them, how far it is, below the line.
       const half = wideAs(words[0][0], size, true) / 2;
-      const x = Math.max(0, Math.min(last - half, room.w - wide));
+      const most = (near ? spare : room.w) - wide;
+      const x = Math.max(0, Math.min(last - half, most));
       const y = foot + END_PX + TOLD_PX - 6;
       this.marks.push(textMark(x, y, words, "start", size));
+      if (near) {
+        this.drawAhead();
+      }
+    }
+
+    /** A dot of the radius r, with a dark edge. */
+    dot(cx, cy, r, fill) {
+      const edge = { stroke: DRAW.card, "stroke-width": 3 };
+      const at = Object.assign({ cx, cy, r, fill }, edge);
+      this.marks.push({ tag: "circle", at });
+    }
+
+    /**
+     * The runway ahead, as the pilot sees it, with how far left or right of its
+     * centre line the aircraft touched down, to the scale of its width: amber
+     * where that is far off, the times before pale.
+     */
+    drawAhead() {
+      const { across, room } = this;
+      const { white, pale, amber } = DRAW;
+      const mid = room.w - AHEAD_PX / 2;
+      const top = AIR_PX + STRIP_PX + AHEAD_BELOW_PX;
+      const wideAt = (share) =>
+        AHEAD_TOP_PX + (AHEAD_PX - AHEAD_TOP_PX) * share;
+      const y = (share) => top + AHEAD_HIGH_PX * share;
+      const edges = [-1, 1].map((side) =>
+        [0, 1].map((share) => [mid + (side * wideAt(share)) / 2, y(share)]),
+      );
+      const outline = edges[0].concat(edges[1].slice().reverse());
+      this.fill([outline], this.soft ? RUNWAY_GRASS : DRAW.room);
+      this.lines(edges, white, 2, { "stroke-opacity": "0.45" });
+      const dashes = [
+        [0.04, 0.16],
+        [0.28, 0.46],
+        [0.62, 1],
+      ].map(([from, to]) => [
+        [mid, y(from)],
+        [mid, y(to)],
+      ]);
+      this.lines(dashes, white, 3, { "stroke-opacity": "0.45" });
+      across.forEach((one, i) => {
+        if (one) {
+          const isLast = i === across.length - 1;
+          const share = Math.max(-0.5, Math.min(one.share, 0.5));
+          const x = mid + share * wideAt(AHEAD_TOUCHED);
+          const fill = one.isFar ? amber : isLast ? white : pale;
+          this.dot(x, y(AHEAD_TOUCHED), isLast ? 7 : 5, fill);
+        }
+      });
     }
 
     /** The way over it, red past the runway's end, and where it is at 50 ft. */
