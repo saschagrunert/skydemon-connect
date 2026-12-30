@@ -173,7 +173,7 @@ for (const avionics of AVIONICS) {
         await pilot.shutDown();
         assert.match(
           page.said("log"),
-          /straight line \| \d\d:\d\dZ \| EDBB \| 360 \| 6 \| \d\d:\d\dZ \|/,
+          /straight line \| \d\d:\d\dZ \| EDBB \| 492 \| 360 \| 6 \| \d\d:\d\dZ \|/,
         );
       }),
   );

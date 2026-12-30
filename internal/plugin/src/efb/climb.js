@@ -119,8 +119,8 @@
 
   /**
    * The elevations of a route's ends in feet, 0 where not known, and whether
-   * the destination's, toFt, is known.
-   * @typedef {{ fromFt: number, toFt: number, toKnown?: boolean }} Fields
+   * each is known, the destination's toFt.
+   * @typedef {{ fromFt: number, toFt: number, fromKnown?: boolean, toKnown?: boolean }} Fields
    */
 
   /** @type {Fields} */

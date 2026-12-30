@@ -1723,6 +1723,11 @@ export interface PlanPoint {
   /** The leg to it, null for the start. */
   leg: Leg | null;
   /**
+   * The elevation of the airfield there, ft: of the start and the end, null
+   * where it isn't known, and for the points between them.
+   */
+  fieldFt: number | null;
+  /**
    * The altitude over it, ft: the start's is its field's, the end's 1,000
    * ft above its field, where the counting ends.
    */

@@ -2132,7 +2132,7 @@ test("routeHtml: short legs, the fuel planned to be left, ATD, fuel below 0", ()
   }
 });
 
-test("routeHtml: a navaid's frequency below its ident, an airport's frequencies and elevation at a tap", () => {
+test("routeHtml: a navaid's frequency below its ident, an airport's frequencies at a tap", () => {
   const { routeHtml, legsOf, facilityInfo } = app();
   const airport = {
     icao: "A      EDDP ",
@@ -2245,10 +2245,10 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
   };
   const legs = legsOf(route, [airport, vor, ndb]);
   const html = routeHtml({ route, legs }, null, 0);
+  // Its elevation is in its row, see below.
   assert.ok(
     html.includes(
       '<tr class="sdc-more"><td colspan="6">' +
-        sdcList("463 ft") +
         '<div class="sdc-buttons sdc-freqs">' +
         sdcFreq("com 121.100", "TWR 121.100") +
         sdcFreq("atis 126.105", "ATIS 126.105") +
@@ -2260,6 +2260,65 @@ test("routeHtml: a navaid's frequency below its ident, an airport's frequencies 
     html.includes('LEG<div class="sdc-pos">' + sdcList("115.95") + "</div>"),
     html,
   );
+});
+
+test("routeHtml: the elevations of the route's ends among its altitudes, dim, where known", () => {
+  const { routeHtml, legsOf } = app();
+  const field = (altitude) => ({ icao: "A      EDAA ", altitude });
+  const [low, between, high] = [field(141), field(200), field(396.24)];
+  const point = (lon, levelFt) => ({ lat: 0, lon, levelFt, aerodrome: true });
+  // The rows' cells of the altitude, and what is open below the point.
+  const shown = (facs, open = null, levelFt = 4500, details = {}) => {
+    const points = [point(0, 0), point(1, 4500), point(2, levelFt)];
+    const route = { id: "r", name: "Test", points };
+    const d = Object.assign({ route, legs: legsOf(route, facs) }, details);
+    const html = routeHtml(d, null, open);
+    const cells = html
+      .split('<tr class="sdc-leg"')
+      .slice(1)
+      .map((row) => row.split("<td")[2].replace(/^[^>]*>|<\/td>$/g, ""));
+    const more = /<tr class="sdc-more">.*?<\/tr>/.exec(html);
+    return { html, cells, more: more ? more[0] : "" };
+  };
+  const dim = (text) => '<span class="sdc-dim">' + text + "</span>";
+  const all = [low, between, high];
+  const { html, cells } = shown(all);
+  assert.deepEqual(cells, [
+    dim("463"),
+    "4,500",
+    '4,500<div class="sdc-pos">' + dim("1,300") + "</div>",
+  ]);
+  // The name of the last ends before it.
+  assert.equal(html.split(" sdc-lands").length, 2);
+  assert.match(
+    html.split('data-point="2"')[1],
+    /^><td class="sdc-to sdc-lands/,
+  );
+  // On the first line without an altitude to fly at.
+  const without = shown(all, null, 0);
+  assert.equal(without.cells[2], dim("1,300"));
+  assert.doesNotMatch(without.html, /sdc-lands/);
+  // Not said again below the row, but of a point between them.
+  assert.doesNotMatch(shown(all, 0).more, / ft</);
+  assert.match(shown(all, 1).more, />656 ft</);
+  assert.doesNotMatch(shown(all, 2).more, / ft</);
+  // At sea level, and below it.
+  assert.deepEqual(shown([field(0), between, field(-3.35)], null, 0).cells, [
+    dim("0"),
+    "4,500",
+    dim("-11"),
+  ]);
+  // Not known.
+  const unknown = shown([null, null, null]);
+  assert.deepEqual(unknown.cells, ["", "4,500", "4,500"]);
+  assert.doesNotMatch(unknown.html, /sdc-lands/);
+  // A limit has its place: then it is said below the row.
+  const ft = { ft: 1350, flightLevel: false };
+  const limits = [null, null, { over: ft, under: ft, speed: null }];
+  const limited = shown(all, 2, 0, { limits });
+  assert.match(limited.cells[2], /^<div class="sdc-limit">/);
+  assert.doesNotMatch(limited.cells[2], /1,300/);
+  assert.match(limited.more, />1,300 ft</);
 });
 
 test("facilityInfo: an airport's frequencies in the order called, at the start and elsewhere, by the set-up's rules, each once", () => {

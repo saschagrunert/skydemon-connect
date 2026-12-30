@@ -903,6 +903,7 @@ type PlanPoint struct {
 	Procedure *string   `json:"procedure"`
 	Extra     bool      `json:"extra"`
 	Leg       *Leg      `json:"leg"`
+	FieldFt   *int      `json:"fieldFt"`
 	Ft        *int      `json:"ft"`
 	Min       *int      `json:"min"`
 	Left      *float64  `json:"left"`

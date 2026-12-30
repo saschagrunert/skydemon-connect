@@ -359,9 +359,10 @@ Higher than planned: the descent begins before the plan's.
 The pilot log has each point and the altitude, track and distance of the
 leg to it, how long after the takeoff you are there in still air, and the
 fuel planned to remain. **ft** is the leg's altitude, not the one the
-G1000 crosses the point at, see [Altitudes](rules.md#altitudes). Tap a
-point for the leg's true airspeed, time and fuel, and the point's
-position, or its elevation and its
+G1000 crosses the point at, see [Altitudes](rules.md#altitudes). In grey
+there are the elevations MSFS has of the departure and the destination. Tap
+a point for the leg's true airspeed, time and fuel, and the point's
+position, or an airport's elevation, where its row hasn't got it, and its
 [frequencies to tune](#tap-a-frequency). Times planned and to go are in
 minutes, from an hour on as `1:05 h`, times flown as in a logbook,
 `0:42`.

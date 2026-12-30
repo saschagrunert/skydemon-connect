@@ -162,12 +162,12 @@ browserTest(
     );
     await fly(page, url, route);
     const legs = page.locator(".legs tbody tr");
-    assert.deepEqual((await legs.locator(".alt").allInnerTexts()).slice(1), [
-      "4,500 ft",
-      "FL65",
-      "4,500 ft",
-      "4,500 ft",
-    ]);
+    const levels = await legs.locator(".alt").allInnerTexts();
+    // Below the last is the elevation.
+    assert.deepEqual(
+      levels.slice(1).map((text) => text.split("\n")[0]),
+      ["4,500 ft", "FL65", "4,500 ft", "4,500 ft"],
+    );
     const colors = await legs
       .locator(".alt")
       .evaluateAll((cells) =>
@@ -181,6 +181,105 @@ browserTest(
     assert.match(drawn, /4,500 ft/);
     assert.match(drawn, /FL65/);
     assert.deepEqual(await faults(page), []);
+  },
+);
+
+/** The cells of the legs' altitudes, as they are read. */
+const altitudes = async (page) =>
+  (await page.locator(".legs tbody .alt").allTextContents()).map((text) =>
+    text.replace(/\s/g, " "),
+  );
+
+browserTest(
+  "the airfields have their elevations, quieter than an altitude",
+  { ...PHONE, answer: windOf() },
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    assert.deepEqual(await altitudes(page), [
+      "Elevation 197 ft",
+      ...Array(3).fill("4,500 ft"),
+      "4,500 ftElevation 384 ft",
+    ]);
+    const [start, end] = await page
+      .locator(".legs .field")
+      .evaluateAll((all) => all.map((one) => getComputedStyle(one).color));
+    const own = page.locator(".legs .alt:not(.as-before)").nth(1);
+    assert.equal(start, end);
+    assert.notEqual(
+      start,
+      await own.evaluate((cell) => getComputedStyle(cell).color),
+    );
+    // Neither the name nor the wind runs into one, and each is in its line.
+    const areClear = () =>
+      page.locator(".legs").evaluate((legs) => {
+        const boxesOf = (node) => {
+          const text = document.createRange();
+          text.selectNodeContents(node);
+          const heard = node.querySelector(".sr");
+          if (heard) {
+            text.setStartAfter(heard);
+          }
+          return [...text.getClientRects()];
+        };
+        return [...legs.querySelectorAll(".field")].map((field) => {
+          const row = field.closest("tr");
+          const others = row.querySelectorAll(
+            "td:first-child > :not(svg), .blows > span:not(.sr)",
+          );
+          const { top, bottom } = row.getBoundingClientRect();
+          const isIn = boxesOf(field).every(
+            (own) => own.top >= top - 1 && own.bottom <= bottom + 1,
+          );
+          return (
+            isIn &&
+            [...others]
+              .flatMap(boxesOf)
+              .every((other) =>
+                boxesOf(field).every(
+                  (own) =>
+                    other.right <= own.left ||
+                    other.left >= own.right ||
+                    other.bottom <= own.top + 1 ||
+                    other.top >= own.bottom - 1,
+                ),
+              )
+          );
+        });
+      });
+    for (const isWindy of [false, true]) {
+      if (isWindy) {
+        await addWind(page);
+      }
+      for (const width of [195, 320, 390, 744, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        const at = `${width} px, ${isWindy ? "wind" : "no wind"}`;
+        assert.deepEqual(await faults(page), [], at);
+        assert.deepEqual(await areClear(), [true, true], at);
+      }
+      // As wide as a sheet.
+      await page.setViewportSize({ width: 1196, height: 844 });
+      await page.emulateMedia({ media: "print" });
+      await settled(page);
+      assert.deepEqual(await areClear(), [true, true], "on paper");
+      await page.emulateMedia({ media: "screen" });
+    }
+  },
+);
+
+browserTest(
+  "an airfield of no known elevation has none in the legs",
+  PC,
+  async ({ page, url }) => {
+    // Nowhere near any airfield.
+    const route = await changed(THERE, (text) =>
+      text.replace("N495818.92 E0083749.24", "N495200.00 E0085000.00"),
+    );
+    await fly(page, url, route);
+    assert.deepEqual(await altitudes(page), [
+      "Elevation 197 ft",
+      ...Array(4).fill("4,500 ft"),
+    ]);
   },
 );
 
@@ -1120,6 +1219,11 @@ for (const ft of [4500, 10_500]) {
               const boxOf = (node) => {
                 const text = document.createRange();
                 text.selectNodeContents(node);
+                // Below the last altitude, see the test of the elevations.
+                const field = node.querySelector(".field");
+                if (field) {
+                  text.setEndBefore(field);
+                }
                 return text.getBoundingClientRect();
               };
               const line = name.closest("tr");

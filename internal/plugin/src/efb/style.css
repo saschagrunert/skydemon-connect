@@ -1173,8 +1173,8 @@
 }
 
 /* A point's name in full runs on over the ft, Trk and NM cells, whose second
-   line is empty, and must stay so, but for .sdc-beside: 2.4 times its cell's
-   24 % end before Over, which starts at 60 %. */
+   line is empty, and must stay so, but for .sdc-beside and .sdc-lands: 2.4
+   times its cell's 24 % end before Over, which starts at 60 %. */
 .skydemon-connect .sdc-legs .sdc-to .sdc-pos {
   width: 240%;
 }
@@ -1413,6 +1413,10 @@
 /* Not below a limit, which has lines of its own. */
 .skydemon-connect .sdc-legs .sdc-to.sdc-beside .sdc-pos {
   width: 100%;
+}
+/* Up to the destination's elevation, at the right of its cell. */
+.skydemon-connect .sdc-legs .sdc-to.sdc-lands .sdc-pos {
+  width: 125%;
 }
 .skydemon-connect .sdc-wide .sdc-point {
   width: 25.5%;

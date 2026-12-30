@@ -303,6 +303,7 @@
       {
         fromFt: d.legs.fromFt,
         toFt: there ? d.legs.toFt : 0,
+        fromKnown: d.legs.fromKnown,
         toKnown: there && d.legs.toKnown,
       },
     );

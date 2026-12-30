@@ -2122,6 +2122,22 @@ noscript p {
   max-width: 100%;
 }
 
+/* The elevation of the start, on the line of its name: as large as the
+   altitudes below it, but as quiet as what is only below them. */
+.legs tbody tr:first-child .field {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* That of the destination is where a long name would go on to: that has only
+   what four digits leave of it. */
+.legs .at-field td:first-child > span:not(.sr) {
+  max-width: calc(100% + var(--fig) * 0.65);
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+
 /* Clear of the altitude beside it. */
 .legs tr.clipped td:first-child > b {
   margin-right: 8px;
@@ -2345,6 +2361,10 @@ noscript p {
 
 .legs.windy .alt > span {
   margin: 1.35em 0 0 -32px;
+}
+
+.legs.windy .alt > span + .field {
+  margin-top: 0;
 }
 
 .legs .blows svg {
@@ -5309,6 +5329,15 @@ noscript p {
   .legs td:first-child > b + span:not(.sr),
   .legs .blows > span:not(.sr) {
     margin-left: 8px;
+  }
+
+  /* Before the altitude, for the same. */
+  .legs .at-field .alt > .field {
+    position: absolute;
+    top: 2px;
+    right: 5.5em;
+    margin: 0;
+    line-height: calc(var(--fig) * 1.25);
   }
 
   /* Nothing of it is cut here. */
