@@ -31,7 +31,8 @@ func Clean(s string) string { return prose.OneLine(s, MaxName) }
 // letters shortened in a name of nothing else but numbers, e.g.
 // "NOVEMBER 1" to N1 but "Victor Harbor" to VICTO, and the rest cut to 5
 // characters, keeping a number of up to 3 characters at the end, e.g.
-// "AUTOBAHN 3" to AUTO3 and "AUTOBAHN 2A" to AUT2A.
+// "AUTOBAHN 3" to AUTO3 and "AUTOBAHN 2A" to AUT2A. The number may be
+// written to the word, e.g. "NOVEMBER1" is N1, too.
 func Of(name string) string { return identOf(Clean(name), true) }
 
 // OfPlace is Of for the name of a place, e.g. a town: without spelled
@@ -90,7 +91,7 @@ func identOf(name string, spell bool) string {
 	s := fold(strings.ToUpper(dropBrackets(name)))
 	s = strings.ReplaceAll(s, "X-RAY", "XRAY")
 
-	words := strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) })
+	words := apart(strings.FieldsFunc(s, func(r rune) bool { return !isIdentRune(r) }))
 	spelled := strings.Fields(phonetic)
 
 	// Only a name of spelled letters and numbers is spelled, e.g.
@@ -118,6 +119,24 @@ func identOf(name string, spell bool) string {
 	}
 
 	return id[:maxIdent]
+}
+
+// apart is words with each number, see isNumber, apart from the letters it
+// is written to, e.g. NOVEMBER 1 for NOVEMBER1. One letter keeps it, e.g. a
+// road's, A2.
+func apart(words []string) []string {
+	var all []string
+
+	for _, w := range words {
+		i := strings.IndexAny(w, "0123456789")
+		if i > 1 && len(w)-i <= maxDigits+1 && isNumber(w[i:]) {
+			all = append(all, w[:i], w[i:])
+		} else {
+			all = append(all, w)
+		}
+	}
+
+	return all
 }
 
 // isNumber reports whether w, a word of an ident's runes, is a number,

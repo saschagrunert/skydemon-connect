@@ -785,7 +785,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - No `Approach` and its stars above the landing's
 
-  It couldn't be told: straight only below 500 ft, not seen whole, or to no
+  It couldn't be told: straight only below 200 ft, not seen whole, or to no
   runway MSFS knows. The log's `approach to RWY …` says what was seen of it,
   e.g. the needles of an ILS.
   [How it is told](efb.md#the-flight-summed-up)

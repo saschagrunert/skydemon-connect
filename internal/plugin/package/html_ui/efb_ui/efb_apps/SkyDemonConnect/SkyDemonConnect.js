@@ -22809,18 +22809,24 @@
   // What is kept of the way in, see WayIn: looks up to WAY_FT above the ground,
   // WAY_LOOKS of them. The final is the last of it that goes to the runway, up
   // to WAY_TURN_DEG off its direction, by eye EYE_TURN_DEG, without a gap over
-  // WAY_GAP_S or a jump, e.g. of the aircraft moved: see finalOf.
+  // WAY_GAP_S or a jump, e.g. of the aircraft moved: see finalOf. A turn onto it
+  // that goes too far has PASS_LOOKS at most within EYE_TURN_DEG on its way.
   const WAY_FT = 5000;
   const WAY_LOOKS = 1200;
   const WAY_GAP_S = 5;
   const WAY_TURN_DEG = 45;
+  const WAY_TOP_M = 15;
+  const PASS_LOOKS = 15;
   const EYE_TURN_DEG = 20;
   // The heights over the threshold, in metres, from which an approach counts at
   // the latest, by its instruments and by eye, above which it has to begin
-  // then, and to which its two sides do, where the flare begins or nears.
+  // then, by eye above EYE_LATE_M where the aircraft turned onto it below that,
+  // as from a circuit; and to which its two sides count, where the flare begins
+  // or nears.
   const M_PER_FT = METERS_PER_FT;
   const GATE_M = 1000 * M_PER_FT;
   const EYE_GATE_M = 500 * M_PER_FT;
+  const EYE_LATE_M = 200 * M_PER_FT;
   const EYE_NM = 3;
   const SIDE_TO_M = 200 * M_PER_FT;
   const PATH_TO_M = 100 * M_PER_FT;
@@ -23050,7 +23056,8 @@
    * The final of looks to the runway of side, see runwaySides, where the
    * aircraft touched down at spot, the ground there ground ft high: back from
    * there as long as it flew towards it, but not before it was highest, which is
-   * its climb where the whole flight goes there.
+   * its climb where the whole flight goes there. One all below 500 ft begins
+   * within WAY_TOP_M of that: a circuit's altitude is held to some metres.
    * @param {ReturnType<WayIn["taken"]>} taken
    * @param {ReturnType<typeof runwaySides>[0]} side
    * @param {Spot} spot
@@ -23085,7 +23092,7 @@
     return way.reverse().slice(
       Math.max(
         0,
-        way.findIndex((p) => p.h === top),
+        way.findIndex((p) => p.h >= top - (top < EYE_GATE_M ? WAY_TOP_M : 0)),
       ),
     );
   }
@@ -23548,7 +23555,9 @@
    * That by eye to end, down the one steady path nearest the way flown, see
    * steadyPath: from where the aircraft was within a dot of it, from 500 ft
    * over the threshold at the latest, within EYE_NM, or as far as a flat one
-   * was that low. null for one that was straight only below that.
+   * was that low; all of one it turned onto lower, as from a circuit. null for
+   * one from below 200 ft, not seen from 500 ft or that turn on, or left and
+   * joined again that low.
    * @param {OnFinal[]} final
    * @param {ReturnType<typeof runwaySides>[0]} side
    * @param {RunwayDrawn} end
@@ -23566,8 +23575,14 @@
     }
     const way = final.slice(from);
     const gate = way.findIndex((p) => p.h < EYE_GATE_M);
+    const isTurnedOnto =
+      from > 0 &&
+      final
+        .slice(0, from)
+        .filter((p) => degreesApart(p.look.track, course) <= EYE_TURN_DEG)
+        .length <= PASS_LOOKS;
     const path =
-      gate > 0
+      gate > 0 || (gate === 0 && isTurnedOnto && way[0].h >= EYE_LATE_M)
         ? steadyPath(
             way.filter((p) => p.h >= EYE_TO_M),
             end,
@@ -23588,7 +23603,10 @@
       ["high", "low"],
       true,
     );
-    const own = ownWay(flown, path);
+    const own = ownWay(
+      flown.filter((p) => p.h >= EYE_TO_M),
+      path,
+    );
     const steep = !!own && own.by > path.by;
     const deg = degText(own || path);
     const aim = own ? own.at / own.by : path.from;
@@ -23625,9 +23643,10 @@
     const off = (/** @type {OnFinal} */ p) =>
       Math.abs(p.h - wayAt(own, p.d)) / dotM(path, p.d);
     const [least, most] = [EYE_DEG[0] + 0.01, EYE_DEG[1] - 0.01].map(perMetre);
+    // By as much as its angle shows.
     const isPast =
-      (path.by < least && own.by < path.by) ||
-      (path.by > most && own.by > path.by);
+      (path.by < least && own.by < perMetre(EYE_DEG[0] - 0.05)) ||
+      (path.by > most && own.by > perMetre(EYE_DEG[1] + 0.05));
     return isPast &&
       flown.filter((p) => off(p) > NEAR_DOTS).length <= MOST * flown.length
       ? own
@@ -27245,8 +27264,9 @@
   const FINAL_AGL_FT = 500;
 
   // What a runway is made of, by the sim's number, see the SDK's
-  // RunwaySurfaceType: of one not here nothing is said. WATER are those of
-  // the water runways.
+  // RunwaySurfaceType: of one not here nothing is said. Those it counts as hard
+  // without a name here are paved: urban, steel mats, brick, macadam, planks and
+  // paint. WATER are those of the water runways.
   /** @type {Record<number, string>} */
   const SURFACES = {
     0: "concrete",
@@ -27258,11 +27278,17 @@
     7: "grass",
     8: "snow",
     9: "ice",
+    10: "paved",
     12: "dirt",
     14: "gravel",
+    16: "paved",
     17: "asphalt",
+    18: "paved",
+    19: "paved",
+    20: "paved",
     21: "sand",
     23: "asphalt",
+    32: "paved",
   };
   const WATER = [2, 26, 27, 28, 29, 30, 31];
 
@@ -27614,6 +27640,28 @@
     return Number.isFinite(n) && n >= least && n <= most
       ? Math.round(n / step) * step + 0
       : null;
+  }
+
+  // What noteSurfaces told already.
+  /** @type {Set<string>} */
+  const surfacesTold = new Set();
+
+  /**
+   * Tells the log on the PC, see keepNotes, the sim's numbers of the surfaces
+   * of runways, at name, that SURFACES lacks, once each: they count as grass.
+   * @param {string} name
+   * @param {RunwayEnd[]} runways
+   */
+  function noteSurfaces(name, runways) {
+    const unknown = runways.filter((r) => !SURFACES[r.surface]);
+    if (unknown.length > 0) {
+      const said = unknown.map((r) => r.name + " has " + r.surface);
+      const text = "surface not known at " + name + ": " + said.join(", ");
+      if (!surfacesTold.has(text)) {
+        surfacesTold.add(text);
+        keepNotes([text], false);
+      }
+    }
   }
 
   /**
@@ -28059,6 +28107,7 @@
         this.places[at] = null;
       } else if (!was || was.fac !== fac) {
         const runways = runwayEnds(fac);
+        noteSurfaces(name, runways);
         this.places[at] = {
           name,
           fac,

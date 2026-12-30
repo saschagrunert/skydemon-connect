@@ -522,7 +522,89 @@ test("a short runway is aimed at nearer its threshold", async () => {
   assert.ok(flown.path.from <= 150, String(flown.path.from));
 });
 
-test("a final joined below 500 ft has no stars, the landing its own", async () => {
+test("by eye the short final of a circuit counts, from the turn onto it", async () => {
+  const turned = (at) => (d) => (d > at ? Math.pow(d - at, 2) / 400 : 0);
+  const o = { nm: 0.9, high: path(3.4, 150) };
+  assert.deepEqual(
+    await said(byEye(), Object.assign({ right: turned(1300) }, o)),
+    [
+      5,
+      "By eye, steady 3.4\u00b0",
+      "descent within \u00bc\u00b0 \u00b7 from 300 ft",
+    ],
+  );
+  const low = await flownOn(byEye(), {
+    nm: 0.9,
+    high: (d) => path(3.4, 150)(d) + swell(-22, 700, 200)(d),
+    right: turned(1300),
+  });
+  assert.ok(low.stars < 5, low.text);
+  assert.match(low.text, /low/);
+  // Turned onto below 200 ft it can't be told.
+  const late = Object.assign({ right: turned(500) }, o);
+  assert.equal(await flownOn(byEye(), late), null);
+  // Nor one left and joined again that low.
+  const aside = {
+    nm: 2.5,
+    high: path(3.2, 150),
+    right: (d) => 200 / (1 + Math.exp((1200 - d) / 60)),
+  };
+  assert.equal(await flownOn(byEye(), aside), null);
+});
+
+test("by eye a circuit's altitude may be held through the turn, to some metres", async () => {
+  for (const seed of seeds) {
+    const up = wobble(seed, 2, 30);
+    const flown = await flownOn(byEye(), {
+      nm: 1.05,
+      high: (d, sec) => Math.min(90 + up(sec), path(3.5, 200)(d)),
+      right: (d) => (d > 1550 ? Math.pow(d - 1550, 2) / 400 : 0),
+    });
+    assert.ok(flown && flown.stars >= 3, seed + ": " + (flown && flown.text));
+  }
+});
+
+test("by eye a turn onto a circuit's final may go too far first", async () => {
+  // Through the runway's direction to 30\u00b0 off it, and back.
+  const flown = await flownOn(byEye(), {
+    nm: 0.95,
+    high: path(3.4, 150),
+    right: (d) => {
+      const past = Math.max(0, d - 1000);
+      return past * 0.58 - Math.pow(past / 27, 2) * 1.05;
+    },
+  });
+  assert.equal(flown.text, "By eye, steady 3.4\u00b0");
+});
+
+test("an altitude held at 1,000 ft, up to 30 ft off it, isn't the approach yet", async () => {
+  const up = wobble(2, 9, 60);
+  const flown = await flownOn(onILS(), {
+    nm: 5,
+    kt: 90,
+    high: (d, sec) => Math.min(311 + up(sec), high(d)),
+    says,
+  });
+  assert.deepEqual([flown.stars, flown.text], [5, "ILS 26, on the path"]);
+});
+
+test("by eye a usual angle to far down the runway is told as high, not steep", async () => {
+  const flown = await flownOn(byEye(), { nm: 2, high: path(6, 500) });
+  assert.match(flown.text, /high/);
+});
+
+test("by eye a short steep final is told as steep, not low where it flares", async () => {
+  for (const deg of [7, 8]) {
+    const flown = await flownOn(byEye(), {
+      nm: 0.7,
+      high: path(deg, 50),
+      right: (d) => (d > 900 ? Math.pow(d - 900, 2) / 400 : 0),
+    });
+    assert.equal(flown.text, "By eye, steep at " + deg + ".0\u00b0");
+  }
+});
+
+test("a final not seen from 500 ft on has no stars, the landing its own", async () => {
   const flight = byEye();
   assert.equal(await flownOn(flight, { nm: 1.1, high: path(3, 200) }), null);
   assert.match(flight.log()[0], /; not judged$/);
@@ -533,9 +615,9 @@ test("a final joined below 500 ft has no stars, the landing its own", async () =
 
 test("no verdict on a way that isn't straight, seen whole or an aeroplane's", async () => {
   const o = { nm: 2.5, high: path(3.2, 150) };
-  // A curve to the last 400 ft.
+  // A curve to the last 200 ft.
   const curved = Object.assign({}, o, {
-    right: (d) => (d > 1900 ? Math.pow(d - 1900, 2) / 900 : 0),
+    right: (d) => (d > 600 ? Math.pow(d - 600, 2) / 900 : 0),
   });
   assert.equal(await flownOn(byEye(), curved), null, "curved");
   const at = (h, then) =>

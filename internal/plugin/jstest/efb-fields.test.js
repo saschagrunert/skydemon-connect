@@ -159,7 +159,7 @@ function looking(more) {
     ready: () => box.ready || false,
     flight: 1,
     route: box.route,
-    facs: { id: box.route.id, result: { facs: [EDKB, EDFE] } },
+    facs: { id: box.route.id, result: { facs: box.facs || [EDKB, EDFE] } },
     times: { get: () => box.times || NO_TIMES },
     // What the block times keep besides, see Blocks.
     tracker: {
@@ -403,6 +403,44 @@ test("fields: where rain freezes, there is no figure, until the pilot says what 
   assert.deepEqual(
     [surfaces(last().from), last().from.state],
     ["asphalt", "wet"],
+  );
+});
+
+test("fields: a runway of any hard surface of the sim is paved, never unknown", () => {
+  const { distancesEnds, SURFACES, WATER } = app();
+  const end = (/** @type {number} */ surface) =>
+    distancesEnds([
+      { name: "26", course: 260, lengthM: 800, thresholdM: 0, surface },
+    ])[0].surface;
+  // The hard ones of the SDK's RunwayUtils, but ice.
+  for (const hard of [0, 4, 10, 16, 17, 18, 19, 20, 23, 32]) {
+    assert.match(end(hard), /^(concrete|asphalt|paved)$/, String(hard));
+  }
+  assert.equal(end(32), "paved");
+  assert.equal(end(12), "earth");
+  assert.equal(end(13), "", "coral");
+  assert.ok(WATER.every((w) => !(w in SURFACES)));
+});
+
+test("fields: the log has the sim's number of a surface that isn't known", async () => {
+  const strange = airport(
+    "EDKB",
+    50.7689,
+    7.1636,
+    runway("11-29", 108, { surface: 40 }),
+  );
+  const t = looking({ facs: [strange, EDFE] });
+  await t.look();
+  // Once, though looked up anew.
+  t.sender.facs = {
+    id: "r1",
+    result: { facs: [Object.assign({}, strange), EDFE] },
+  };
+  await t.look();
+  const notes = Array.from(t.scope.takeNotes());
+  assert.deepEqual(
+    notes.filter((n) => n.startsWith("surface")),
+    ["surface not known at EDKB: 11 has 40, 29 has 40"],
   );
 });
 
