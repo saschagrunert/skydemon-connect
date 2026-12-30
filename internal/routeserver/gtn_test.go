@@ -34,9 +34,9 @@ const fixesRoute = `<?xml version="1.0" encoding="utf-8"?>
 
 // A reporting point that is the sim's waypoint by the route plugin's
 // rules goes in the GTN's plan by the waypoint's ident and position, and
-// has no user waypoint, though openAIP's name goes first everywhere
-// else; one 0.2 NM from the sim's waypoint, and a town next to one, are
-// user waypoints.
+// has no user waypoint, though openAIP's name goes first everywhere else
+// but in SimBrief's route, which has its ident too; one 0.2 NM from the
+// sim's waypoint, and a town next to one, are user waypoints.
 func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 	t.Parallel()
 
@@ -121,6 +121,13 @@ func TestGTNSimFixesUnderOpenAIPNames(t *testing.T) {
 		if p := last.Points[1]; p.Name != "MIKE 3 (TEST)" || p.Ident != "M3" ||
 			p.NameFrom != route.FromOpenAIP || p.Fix == nil || p.Fix.Ident != "VP047" {
 			t.Errorf("point %+v", p)
+		}
+
+		// SimBrief takes the sim's number of it, too, not openAIP's M3.
+		form, err := s.SimBrief(time.Now())
+		if got := formRoute(t, form); err != nil || !strings.HasPrefix(got, "VP047 DCT 5052") ||
+			strings.Contains(got, "TESTT") {
+			t.Errorf("SimBrief: %v, %s", err, got)
 		}
 
 		plan, _ := gtn.GFP(last, nil)

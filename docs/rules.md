@@ -1263,8 +1263,8 @@ SkyDemon's route, what it doesn't have left out:
 - `units`: as your latest SimBrief plan, else `LBS` for fuel in pounds or an
   N registration, else `KGS`; weights in thousands
 - `fl`, `flightrules`: VATSIM's form's level in feet; VFR or IFR
-- `date`, `deph`, `depm`: the off-block time, as on VATSIM's form
-- `route`: VATSIM's form's route, positions to the second
+- `date`, `deph`, `depm`: off-block time, as on VATSIM's form
+- `route`: VATSIM's form's route, positions to the second or `VP205`
 
 1. Your newest SimBrief airframe of SkyDemon's registration and model
    goes by its Internal ID as `type`, without `reg`; SimBrief's own by
@@ -1450,17 +1450,17 @@ Guide: [The FIS of an airport](names.md#the-fis-of-an-airport).
 
 Guide: [Names from the sim's navigation data](names.md#names-from-the-sims-navigation-data).
 
-1. On connecting MSFS is asked for all its waypoints, VORs and NDBs.
+1. On connecting MSFS is asked for all waypoints, VORs and NDBs.
 2. Name and ident are the sim's ident. A waypoint's ident of five letters,
-   and a VOR's or NDB's of two or three, go in VATSIM's form and SimBrief's
-   page.
+   and a VOR's or NDB's of two or three, go to VATSIM and SimBrief, one like
+   `VP205` to SimBrief only.
 3. Of the sim's VOR or NDB without openAIP's name of the same ident, the
    pilot log shows MSFS's name of the station below its ident, e.g.
    `RODING` below `RDG`, and the cockpit set-up's NAV and ADF lines after
    it, cut at 20 characters; the MFD's line has the ident alone.
 4. The lists are kept in `%LOCALAPPDATA%\SkyDemonConnect\fixes` and name a
-   route until MSFS's of the session replace them. With MSFS connected but
-   none kept, names wait for MSFS's up to a minute.
+   route until the session's replace them. With MSFS connected but none
+   kept, names wait up to a minute.
 
 ## GeoNames' towns
 

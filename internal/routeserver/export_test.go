@@ -64,13 +64,18 @@ func Reasons() []string {
 
 // VATSIM is VATSIM's flight plan form filled in with the newest route,
 // to go off blocks shortly after now, or why there is none.
-func (s *Server) VATSIM(now time.Time) (string, error) {
+func (s *Server) VATSIM(now time.Time) (string, error) { return s.form(formopen.VATSIM, now) }
+
+// SimBrief is VATSIM of SimBrief's page.
+func (s *Server) SimBrief(now time.Time) (string, error) { return s.form(formopen.SimBrief, now) }
+
+func (s *Server) form(f formopen.Form, now time.Time) (string, error) {
 	route, err := s.formRouteOf(0, "")
 	if err != nil {
 		return "", err
 	}
 
-	return formopen.VATSIM.URL(route, s.airportsNow(), now)
+	return f.URL(route, s.airportsNow(), now)
 }
 
 // RunOn serves on addr until ctx is done, see Listen and Serve.

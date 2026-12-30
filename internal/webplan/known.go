@@ -181,7 +181,8 @@ func (k *knownNames) addPlan(plan *simbrief.Plan) {
 			Lat: rounded(point.Lat), Lon: rounded(point.Lon), Ident: id, Name: "",
 			Kind: kind, From: NameSimBrief,
 			// One with a digit is of an airfield's procedure, which SimBrief
-			// may not find outside that.
+			// may not find outside that, or a reporting point's number, which
+			// it does, see fixAt.
 			Fix: isFix(id) || kind == PointRadioAid,
 		})
 	}

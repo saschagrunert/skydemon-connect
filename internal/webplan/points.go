@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/route"
 	"github.com/saschagrunert/skydemon-connect/internal/userwaypoints"
@@ -310,7 +311,8 @@ func (p *Planner) byTown(point *flightplan.Point, kind PointKind) pointName {
 // fixAt is the ident SimBrief knows a point of SkyDemon's by, "" for none, and
 // for a town and the pilot's own waypoint: that of a fix for IFR of SkyDemon's
 // own files, or what a SimBrief plan had there, but not where SkyDemon's file
-// has something else.
+// has something else, unless the plan has a reporting point's number, which
+// SkyDemon's files don't.
 func (p *Planner) fixAt(point *flightplan.Point) string {
 	kind := pointKind(point)
 	if point.IsOwn() || kind == PointAerodrome {
@@ -323,7 +325,13 @@ func (p *Planner) fixAt(point *flightplan.Point) string {
 	}
 
 	said := p.fromPlan(point, kind)
-	if said == nil || !said.Fix || exported != nil && exported.Ident != said.Ident {
+
+	switch {
+	case said == nil:
+		return ""
+	case ident.VFR(said.Ident):
+		return said.Ident
+	case !said.Fix, exported != nil && exported.Ident != said.Ident:
 		return ""
 	}
 

@@ -5,11 +5,13 @@
 package formopen
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -85,12 +87,26 @@ type Route struct {
 	// name for errors, see route.Route.Title.
 	Plan  *flightplan.Route
 	Codes []string
+	// VFR are the sim's idents of the reporting points for VFR among them,
+	// e.g. VP205, by the same index, "" for the others, and no longer than
+	// Codes. Only SimBrief takes them.
+	VFR   []string
 	Title string
 	// Number is which of its file's Count routes it is, from 1, and Name
 	// names it among them for the log once its form opened, by the sim's
 	// airports known then.
 	Number, Count int
 	Name          func() string
+}
+
+// simbriefCodes are Codes, and VFR for the points without one.
+func (r *Route) simbriefCodes() []string {
+	codes := slices.Clone(r.Codes)
+	for i, id := range r.VFR {
+		codes[i] = cmp.Or(codes[i], id)
+	}
+
+	return codes
 }
 
 // Config is what an Opener opens forms with, taken as New makes it. Its
@@ -181,14 +197,14 @@ func (f Form) filled(
 	now time.Time,
 	extra simbriefFill,
 ) (string, *forms.Plan, []string, error) {
-	fill := forms.New
+	fill, codes := forms.New, route.Codes
 	if f == SimBrief {
-		fill = forms.Draft
+		fill, codes = forms.Draft, route.simbriefCodes()
 	}
 
 	// No form for the route, e.g. one without a registration, or with
 	// too many points.
-	p, err := fill(route.Plan, airports, route.Codes, now)
+	p, err := fill(route.Plan, airports, codes, now)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("%s: %w", route.Title, err)
 	}
