@@ -13,6 +13,15 @@ func TestIdentOf(t *testing.T) {
 		{"ECHO", "E"},
 		{"NOVEMBER 1", "N1"},
 		{"Sierra 2", "S2"},
+		// The number may be written to the word.
+		{"NOVEMBER1", "N1"},
+		{"NOVEMBER2 (EDXY)", "N2"},
+		{"NOVEMBER12B", "N12B"},
+		{"AUTOBAHN3", "AUTO3"},
+		{"AUTOBAHN2A", "AUT2A"},
+		{"VP205", "VP205"},
+		{"DLH4AL", "DLH4A"},
+		{"KREUZUNG12345", "KREUZ"},
 		{"WHISKY-1", "W1"},
 		{"X-RAY", "X"},
 		{"ALFA BRAVO", "AB"},
@@ -97,6 +106,7 @@ func TestOfPlace(t *testing.T) {
 		{"Victor Harbor", "VICTO"},
 		{"Mühlwiese", "MUHLW"},
 		{"AUTOBAHN 2A", "AUT2A"},
+		{"Kolkhoz3", "KOLK3"},
 		{"Kilo 12 (EDXY)", "KIL12"},
 		{"", ""},
 	} {

@@ -101,6 +101,28 @@
       : null;
   }
 
+  // What noteSurfaces told already.
+  /** @type {Set<string>} */
+  const surfacesTold = new Set();
+
+  /**
+   * Tells the log on the PC, see keepNotes, the sim's numbers of the surfaces
+   * of runways, at name, that SURFACES lacks, once each: they count as grass.
+   * @param {string} name
+   * @param {RunwayEnd[]} runways
+   */
+  function noteSurfaces(name, runways) {
+    const unknown = runways.filter((r) => !SURFACES[r.surface]);
+    if (unknown.length > 0) {
+      const said = unknown.map((r) => r.name + " has " + r.surface);
+      const text = "surface not known at " + name + ": " + said.join(", ");
+      if (!surfacesTold.has(text)) {
+        surfacesTold.add(text);
+        keepNotes([text], false);
+      }
+    }
+  }
+
   /**
    * runways, see runwayEnds, as SkyDemonConnect takes them.
    * @param {RunwayEnd[]} runways
@@ -544,6 +566,7 @@
         this.places[at] = null;
       } else if (!was || was.fac !== fac) {
         const runways = runwayEnds(fac);
+        noteSurfaces(name, runways);
         this.places[at] = {
           name,
           fac,

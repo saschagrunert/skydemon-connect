@@ -737,9 +737,10 @@ The worse of the two sides counts, the course down to 200 ft and the path to
 100 ft. An ILS or a GPS approach counts from where you were established, at
 the latest from 1,000 ft, below which it counts twice. By eye it is from where
 you were on your path, at most 3 NM out and at the latest from 500 ft, and low
-counts twice. So joining high from a circuit costs little, and a go-around
-nothing. A moment's wobble costs none. There are no stars for an approach
-where it can't be told: straight for less than the last 500 ft, in a
+counts twice. A shorter final, as from a circuit, counts from where you were
+straight, e.g. `from 300 ft`. So joining high from a circuit costs little, and
+a go-around nothing. A moment's wobble costs none. There are no stars for an
+approach where it can't be told: straight for less than the last 200 ft, in a
 helicopter or a glider, or where the page didn't see it whole, e.g. after a
 slew. The landing's stars then stand alone.
 

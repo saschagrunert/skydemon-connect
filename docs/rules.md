@@ -633,13 +633,12 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
 11. The [stars](efb.md#the-flight-summed-up) go by figures as shown. A
     bounce is a touch from 20 ft/min after 0.8 s airborne. Water and
     helicopters have neither touchdown zone nor centre line.
-12. The approach is an ILS's, by either NAV radio, else a GPS's whose next
-    point is the runway, else by eye. Needles count where they draw a
-    straight way there at the angle told, else MSFS's ILS data or the GPS's
-    angle. A dot is 0.35° of the path, by eye ½° or 15 ft, and a quarter of
-    the localizer. An ILS's path up to 200 ft over the threshold widens the
-    usual one. The final begins after a gap of 5 s or a turn of 45°, by eye
-    20°.
+12. The approach is an ILS's, by either radio, else a GPS's to the runway,
+    else by eye. Needles count drawing a straight way there at the angle told,
+    else MSFS's ILS data or the GPS's angle. A dot is 0.35° of the path, by
+    eye ½° or 15 ft, and a quarter of the localizer. An ILS's path up to 200
+    ft over the threshold widens the usual. The final begins after 5 s unseen
+    or a turn of 45°; by eye 20°, above 500 ft, or 200 ft after a turn.
 
 ## Fuel and payload
 

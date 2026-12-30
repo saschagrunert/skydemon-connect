@@ -15,8 +15,9 @@
   const FINAL_AGL_FT = 500;
 
   // What a runway is made of, by the sim's number, see the SDK's
-  // RunwaySurfaceType: of one not here nothing is said. WATER are those of
-  // the water runways.
+  // RunwaySurfaceType: of one not here nothing is said. Those it counts as hard
+  // without a name here are paved: urban, steel mats, brick, macadam, planks and
+  // paint. WATER are those of the water runways.
   /** @type {Record<number, string>} */
   const SURFACES = {
     0: "concrete",
@@ -28,11 +29,17 @@
     7: "grass",
     8: "snow",
     9: "ice",
+    10: "paved",
     12: "dirt",
     14: "gravel",
+    16: "paved",
     17: "asphalt",
+    18: "paved",
+    19: "paved",
+    20: "paved",
     21: "sand",
     23: "asphalt",
+    32: "paved",
   };
   const WATER = [2, 26, 27, 28, 29, 30, 31];
 
