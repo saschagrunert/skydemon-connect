@@ -611,6 +611,14 @@
     return flightLevel ? levelText(feet, true) : thousands(Math.round(feet));
   }
 
+  /**
+   * The elevation of the route's field at ft in the log's column of
+   * altitudes, dim, as it is none to fly at; "" where it isn't known.
+   */
+  function fieldText(/** @type {number} */ ft, /** @type {boolean} */ known) {
+    return known ? '<span class="sdc-dim">' + thousands(ft) + "</span>" : "";
+  }
+
   /** What limit says in words, its altitude and its speed, those it has. */
   function limitWords(/** @type {Limit} */ limit) {
     const { over, under, speed } = limit;
@@ -946,7 +954,8 @@
     let rows = row(
       0,
       pointCell(d.legs.from, d.legs.fromName, d.legs.fromInfo) +
-        "<td></td>".repeat(3) +
+        cell(fieldText(d.legs.fromFt, d.legs.fromKnown), "") +
+        "<td></td>".repeat(2) +
         (takeoff !== null ? cell(zuluText(takeoff), "ATD") : cell("", "")) +
         fuelCell(0, null),
     );
@@ -969,16 +978,12 @@
         over = cell(after !== null ? "+" + timeText(after) : "", "");
       }
       const mark = (d.marks || [])[i] || "";
-      const limit = (d.limits || [])[i];
-      const planned =
-        leg.levelFt > 0 ? altText(leg.levelFt, leg.flightLevel) : "";
       // To a point ATC vectors the aircraft to, no one knows the way.
       const vectored = mark === VECTORS_MARK;
       rows += procedureRows(d, i, unfolded ? 0 : passed);
       rows += row(
         i,
-        pointCell(leg.to, leg.toName, leg.toInfo, mark, limit, !!planned) +
-          (limit && !planned ? limitCell(limit) : cell(planned, "")) +
+        toCells(d, i, mark, cell) +
           cell(
             vectored
               ? ""
@@ -1043,6 +1048,30 @@
       "</td></tr></table>" +
       '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
       creditsHtml(r.points, live && live.fis)
+    );
+  }
+
+  /**
+   * The cells of point i of d's route, not its first, with mark, and of the
+   * altitude of the leg to it, below which the last has its elevation. See
+   * routeHtml, whose cell is given.
+   * @param {RouteDetails} d
+   * @param {number} i
+   * @param {string} mark
+   * @param {(top: string, bottom: string) => string} cell
+   */
+  function toCells(d, i, mark, cell) {
+    const { legs, toFt, toKnown } = d.legs;
+    const { to, toName, toInfo, levelFt, flightLevel } = legs[i - 1];
+    const limit = (d.limits || [])[i];
+    const planned = levelFt > 0 ? altText(levelFt, flightLevel) : "";
+    const field = i === legs.length ? fieldText(toFt, toKnown) : "";
+    const lands = !!planned && !!field;
+    return (
+      pointCell(to, toName, toInfo, mark, limit, !!planned, lands) +
+      (limit && !planned
+        ? limitCell(limit)
+        : cell(planned || field, planned && field))
     );
   }
 
@@ -1326,15 +1355,25 @@
    * or NDB, by info, see facilityInfo, its frequency; then what its mark by
    * the avionics' flight plan says, see MARK_TEXTS. limit is that there: in
    * words before them all where the column of altitudes has the one planned,
-   * else in that column, below which they don't run on then.
+   * else in that column, below which they don't run on then, nor far where
+   * lands says that the elevation is there, too.
    * @param {string} name
    * @param {string} full
    * @param {string} info
    * @param {string} [mark]
    * @param {Limit} [limit]
    * @param {boolean} [planned]
+   * @param {boolean} [lands]
    */
-  function pointCell(name, full, info, mark = "", limit, planned = false) {
+  function pointCell(
+    name,
+    full,
+    info,
+    mark = "",
+    limit,
+    planned = false,
+    lands = false,
+  ) {
     const parts = limit && planned ? limitWords(limit) : [];
     // Not the ident again, e.g. of the sim's waypoint OBOLA.
     if (full && !sameName(full, name)) {
@@ -1348,7 +1387,7 @@
     }
     return (
       '<td class="sdc-to' +
-      (limit && !planned ? " sdc-beside" : "") +
+      (limit && !planned ? " sdc-beside" : lands ? " sdc-lands" : "") +
       '">' +
       nameHtml(name) +
       (parts.length > 0 ? below(listHtml(parts)) : "") +
@@ -1449,10 +1488,10 @@
    * What else the pilot log knows of point i of d's route and the leg to
    * it, as HTML, below its row: its limit in words, see limitWords, the
    * leg's true airspeed, its time and fuel in still air, the point's
-   * position, of one without a facility, else its elevation and its
-   * frequencies, see facilityInfo, those to tap in a row of their own, with
-   * what the last tap did, tuned, see freqsHtml, and behind them those of
-   * more, e.g. the FIS.
+   * position, of one without a facility, else its elevation, where its row
+   * hasn't got it, and its frequencies, see facilityInfo, those to tap in a
+   * row of their own, with what the last tap did, tuned, see freqsHtml, and
+   * behind them those of more, e.g. the FIS.
    * @param {RouteDetails} d
    * @param {number} i
    * @param {Tuned | null} [tuned]
@@ -1476,7 +1515,14 @@
     if (pos) {
       parts.push(escapeHtml(pos));
     }
-    return infoHtml(parts, pos ? "" : pointInfo(d, i), tuned, more);
+    // An end's row says its elevation already, but where a limit has its place.
+    const { legs, fromKnown, toKnown } = d.legs;
+    const said = i > 0 ? i === legs.length && toKnown && !limit : fromKnown;
+    const info = pointInfo(d, i)
+      .split(" · ")
+      .filter((part) => !said || !/ ft$/.test(part))
+      .join(" · ");
+    return infoHtml(parts, pos ? "" : info, tuned, more);
   }
 
   /** The facilityInfo of point i of d's route, "" for none. */

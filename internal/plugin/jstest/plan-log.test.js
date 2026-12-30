@@ -699,7 +699,12 @@ test("a climb is planned where SkyDemon has it, also with a point added on its l
     descentKias: 90,
     descentBurn: 5,
   };
-  const fields = { fromFt: 1200, toFt: 1400, toKnown: true };
+  const fields = {
+    fromFt: 1200,
+    toFt: 1400,
+    fromKnown: true,
+    toKnown: true,
+  };
   const minutes = (legs) => legs.legs.map((l) => (l.sec / 60).toFixed(1));
   // Up to 4,500 ft before BRAVO's leg, or from its start on.
   for (const [levelAtEnd, toAlfa] of [
@@ -715,15 +720,16 @@ test("a climb is planned where SkyDemon has it, also with a point added on its l
     f.plan("r1~1~~~0~1~.KRESO_50.3000_10.0000~2~3");
     const { legs } = f.t.log;
     assert.deepEqual([legs.fromFt, legs.toFt], [1200, 1400]);
-    assert.equal(legs.toKnown, true);
+    assert.deepEqual([legs.fromKnown, legs.toKnown], [true, true]);
     assert.equal(minutes(legs)[0], toAlfa);
     assert.ok(Math.abs(legs.sec - f.d.legs.sec) < 1, String(legs.sec));
     // Another airport's elevation isn't known, so the estimate there is
     // the same whatever the destination's.
     const elsewhere = "r1~1~~3_~0-2~.EDZZ_50.6500_10.1000";
     f.plan(elsewhere);
-    const { fromFt, toFt, toKnown } = f.t.log.legs;
-    assert.deepEqual([fromFt, toFt, toKnown], [1200, 0, false]);
+    const { fromFt, toFt, fromKnown, toKnown } = f.t.log.legs;
+    assert.deepEqual([fromFt, toFt], [1200, 0]);
+    assert.deepEqual([fromKnown, toKnown], [true, false]);
     const low = { performance, fields: { fromFt: 1200, toFt: 0 } };
     const other = flight(points, low).takeOff();
     other.plan("r1~1~~~0~1~.KRESO_50.3000_10.0000~2~3");

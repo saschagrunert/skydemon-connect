@@ -30,12 +30,13 @@
       facs[i] ? facilityInfo(facs[i], i === 0, !!route.vfr) : "";
     const full = (i) => fullName(route.points[i], facs[i]);
     const { points, performance: perf } = route;
-    const elevation = (i) => (facs[i] && elevationFt(facs[i])) || 0;
-    const end = facs[points.length - 1];
-    const { fromFt, toFt, toKnown } = fields || {
-      fromFt: elevation(0),
-      toFt: elevation(points.length - 1),
-      toKnown: !!end && Number.isFinite(elevationFt(end)),
+    const elevation = (i) => (facs[i] ? elevationFt(facs[i]) : NaN);
+    const ends = [elevation(0), elevation(points.length - 1)];
+    const { fromFt, toFt, fromKnown, toKnown } = fields || {
+      fromFt: ends[0] || 0,
+      toFt: ends[1] || 0,
+      fromKnown: Number.isFinite(ends[0]),
+      toKnown: Number.isFinite(ends[1]),
     };
     const lines = points.slice(1).map((to, i) => rhumbLine(points[i], to));
     const slopes = slopesOf(perf);
@@ -105,6 +106,7 @@
       fuel: legs.length > 0 ? fuel : null,
       fromFt,
       toFt,
+      fromKnown: !!fromKnown,
       toKnown: !!toKnown,
       path: pathOf(
         slopes,

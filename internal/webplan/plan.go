@@ -78,7 +78,7 @@ func (p *Planner) planPoints(s *sums) []PlanPoint {
 		one := PlanPoint{
 			ID: name.ID, Coded: name.Coded, Kind: name.Kind, Name: name.Name, Near: "",
 			Nameless: false, Procedure: s.procedureAt(i), Extra: s.Way[i].Extra,
-			Leg: nil, Ft: nil, Min: nil, Left: nil,
+			Leg: nil, FieldFt: nil, Ft: nil, Min: nil, Left: nil,
 		}
 
 		if !name.Coded {
@@ -101,6 +101,9 @@ func (p *Planner) planPoints(s *sums) []PlanPoint {
 
 		out[i] = one
 	}
+
+	head := &s.Pick.Flight.Head
+	out[0].FieldFt, out[len(out)-1].FieldFt = head.From.ElevationFt, head.To.ElevationFt
 
 	return out
 }

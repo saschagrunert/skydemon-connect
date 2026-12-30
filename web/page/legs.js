@@ -23,7 +23,8 @@ import {
 
 /**
  * The table: each leg's altitude, quieter where it is that of the leg before,
- * and the time since the takeoff, as in the EFB app's pilot log.
+ * the elevations of the airfields, that of the first where it has no leg, and
+ * the time since the takeoff, as in the EFB app's pilot log.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -95,6 +96,7 @@ export function legsTable(app, flight, plan, inHours, probe) {
                 i === points.length - 1 && "end",
                 isOther && point.leg?.levelAtEnd && "late",
                 point.extra && "extra",
+                point.leg && point.fieldFt !== null && "at-field",
                 isLeft(points, i + 1) && "dashed",
               ),
             },
@@ -182,7 +184,7 @@ const heading = (name, text) => h("th", { class: name, scope: "col" }, text);
  * @returns {Child}
  */
 function cells(point, flight, { levels, isWindy, isOther, inHours }) {
-  const { leg, min, left } = point;
+  const { leg, fieldFt, min, left } = point;
   return [
     h(
       "td",
@@ -209,6 +211,13 @@ function cells(point, flight, { levels, isWindy, isOther, inHours }) {
           : inFeet(leg.levelFt, levels),
         isOther && leg.levelAtEnd && h("span", null, "from its start"),
       ],
+      fieldFt !== null &&
+        h(
+          "span",
+          { class: "field" },
+          h("span", { class: "sr" }, "Elevation\u00a0"),
+          inFeet(fieldFt, levels),
+        ),
     ),
     isWindy &&
       h("td", { class: "blows", "data-u": "" }, leg?.wind && windOf(leg.wind)),
