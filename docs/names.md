@@ -48,7 +48,8 @@ openAIP's `ECHO (EDXY)`, which the sim doesn't have:
 | [VATSIM's form](flight-plans.md#filing-on-vatsim), [SimBrief's page](simbrief.md#planning-in-simbrief)         | openAIP's code, e.g. `EDKB` or `NVO`, else the sim's ident, e.g. `UMVEG`, else the position | openAIP's code, else the position |
 
 The forms never take a name, only codes. A number such as `VP047` goes to
-SimBrief alone; VATSIM's form has the position there.
+SimBrief alone; VATSIM's form has the position there, and so has the
+[ICAO flight plan](flight-plans.md#filing-on-ivao-and-other-networks) copied.
 
 ## Names from openAIP
 

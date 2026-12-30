@@ -518,6 +518,7 @@ func trayOptions(
 		Destinations: destinationsOf(r.feed),
 		RouteStatus:  routeStatus(link, r.links.gtn, r.links.problems),
 		VATSIM:       link.forTray(vatsimTray(), c.noRoute),
+		CopyPlan:     link.copyForTray(c.noRoute),
 		SimBrief:     link.forTray(simbriefTray(), c.noRoute),
 		FormRoutes:   link.formRoutes,
 		UseRoute:     link.forTray(avionicsTray(), c.noRoute),

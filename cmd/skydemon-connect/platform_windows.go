@@ -510,6 +510,9 @@ func udpProcesses() ([]win.UDPProcess, error) { return win.UDPProcesses() }
 // msfsStarted is when the MSFS 2024 running started, see win.MSFSStarted.
 func msfsStarted() (int64, error) { return win.MSFSStarted() }
 
+// copyText puts text on the clipboard.
+func copyText(text string) error { return win.CopyText(text) }
+
 // openBrowser opens a URL in the default browser.
 func openBrowser(u string) error { return win.OpenURL(u) }
 

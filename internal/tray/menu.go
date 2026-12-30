@@ -34,6 +34,10 @@ func (t *tray) showMenu() {
 		state.noVATSIM = routesOffText
 	}
 
+	if t.opts.CopyPlan == nil {
+		state.noCopyPlan = routesOffText
+	}
+
 	if t.opts.SimBrief == nil {
 		state.noSimBrief = routesOffText
 	}
@@ -79,6 +83,8 @@ func (t *tray) menuCommand(cmd int, revision string) {
 		t.fileOnVATSIM(number, revision)
 	case base == idUseRoute:
 		t.useRoute(number, revision)
+	case base == idCopyRoute:
+		t.copyPlan(number, revision)
 	default:
 		t.planInSimBrief(number, revision)
 	}
@@ -93,6 +99,7 @@ func (t *tray) command(cmd int) {
 		idWindow:   t.openWindow,
 		idHelp:     t.openHelp,
 		idVATSIM:   func() { t.fileOnVATSIM(0, "") },
+		idCopyPlan: func() { t.copyPlan(0, "") },
 		idSimBrief: func() { t.planInSimBrief(0, "") },
 		idImport:   t.importFromSimBrief,
 		idMSFSPlan: t.saveForMSFS,
@@ -240,6 +247,14 @@ func (t *tray) openWindow() {
 func (t *tray) fileOnVATSIM(route int, revision string) {
 	if t.opts.VATSIM != nil {
 		t.opts.VATSIM(route, revision, t.report)
+	}
+}
+
+// copyPlan copies the ICAO flight plan of the newest route, or that
+// numbered route, as fileOnVATSIM, to the clipboard, in the background.
+func (t *tray) copyPlan(route int, revision string) {
+	if t.opts.CopyPlan != nil {
+		t.opts.CopyPlan(route, revision, t.report)
 	}
 }
 

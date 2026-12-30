@@ -42,8 +42,9 @@ The [EFB app](efb.md) shows the route as a pilot log, and sends it to
 [other avionics](avionics.md#other-avionics) by itself at the route's
 start, otherwise when you tap **Send to avionics**. The
 [TDS GTNXi](avionics.md#the-tds-gtnxi) gets it as a flight plan file to
-import. **File on VATSIM**, **Plan in SimBrief** and **Save route for
-MSFS** take it too, see [Flight plans for VATSIM and MSFS](flight-plans.md) and
+import. **File on VATSIM**, **Copy ICAO flight plan**, **Plan in SimBrief**
+and **Save route for MSFS** take it too, see
+[Flight plans for VATSIM and MSFS](flight-plans.md) and
 [Planning in SimBrief](simbrief.md#planning-in-simbrief).
 
 The exact rules: [Loading and sending](rules.md#loading-and-sending).
@@ -74,8 +75,8 @@ file: one for each flight, from one landing to the next, each with its
 own altitude, rules, cruise profile, fuel and payload. SkyDemonConnect
 hands out one of them at a time, the one you fly: to the avionics, the
 EFB app, the GTN, VATSIM's form, SimBrief's page and **Save route for
-MSFS** alike. VATSIM's form and SimBrief's page can be of another route
-of the file alone, see
+MSFS** alike. VATSIM's form, the ICAO flight plan copied and SimBrief's
+page can be of another route of the file alone, see
 [Planning in SimBrief](simbrief.md#planning-in-simbrief). In short:
 
 1. At first it hands out the first route that starts where the aircraft

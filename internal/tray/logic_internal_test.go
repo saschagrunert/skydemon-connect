@@ -130,8 +130,8 @@ func TestMenu(t *testing.T) {
 
 	if !slices.Equal(ids,
 		[]int{
-			idVATSIM, idSimBrief, idImport, idMSFSPlan, idWindow, idSettings, idCheck, idLog,
-			idHelp, idQuit,
+			idVATSIM, idCopyPlan, idSimBrief, idImport, idMSFSPlan, idWindow, idSettings,
+			idCheck, idLog, idHelp, idQuit,
 		}) {
 		t.Errorf("command IDs %v", ids)
 	}
@@ -145,6 +145,7 @@ func TestMenu(t *testing.T) {
 		"GTN: SKYDEMON ready",
 		"",
 		vatsimText,
+		copyPlanText,
 		simbriefText,
 		importText,
 		msfsPlanText,
@@ -184,29 +185,36 @@ func TestMenuNoLog(t *testing.T) {
 	}
 }
 
-// With -no-route, File on VATSIM and Plan in SimBrief, right after it, are
-// greyed out and say why.
+// With -no-route, File on VATSIM, Copy ICAO flight plan, right after it,
+// and Plan in SimBrief, after that, are greyed out and say why.
 func TestMenuVATSIM(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		why        string
-		file, plan menuItem
+		why              string
+		file, copy, plan menuItem
 	}{
-		{"", menuItem{text: vatsimText, id: idVATSIM}, menuItem{text: simbriefText, id: idSimBrief}},
+		{
+			"",
+			menuItem{text: vatsimText, id: idVATSIM},
+			menuItem{text: copyPlanText, id: idCopyPlan},
+			menuItem{text: simbriefText, id: idSimBrief},
+		},
 		{
 			routesOffText,
 			menuItem{text: "File on VATSIM (SkyDemon routes are off)"},
+			menuItem{text: "Copy ICAO flight plan (SkyDemon routes are off)"},
 			menuItem{text: "Plan in SimBrief (SkyDemon routes are off)"},
 		},
 	} {
-		items := menu(&menuState{noVATSIM: tc.why, noSimBrief: tc.why})
+		items := menu(&menuState{noVATSIM: tc.why, noCopyPlan: tc.why, noSimBrief: tc.why})
 
 		i := slices.IndexFunc(items, func(m menuItem) bool {
 			return strings.HasPrefix(m.text, "File on VATSIM")
 		})
-		if i < 0 || i+1 >= len(items) || items[i] != tc.file || items[i+1] != tc.plan {
-			t.Errorf("menu %+v, want %+v and %+v", items, tc.file, tc.plan)
+		if want := []menuItem{tc.file, tc.copy, tc.plan}; i < 0 || i+3 > len(items) ||
+			!slices.Equal(items[i:i+3], want) {
+			t.Errorf("menu %+v, want %+v in it", items, want)
 		}
 	}
 
@@ -218,8 +226,8 @@ func TestMenuVATSIM(t *testing.T) {
 	}
 }
 
-// Of a file of several routes, File on VATSIM and Plan in SimBrief are
-// submenus of them, one item for each, the route handed out marked, one
+// Of a file of several routes, File on VATSIM, Copy ICAO flight plan and
+// Plan in SimBrief are submenus of them, one item for each, the route handed out marked, one
 // without a name by its number alone; of one, plain items as before;
 // greyed out, as before, whatever the routes.
 func TestMenuRoutes(t *testing.T) {
@@ -234,15 +242,16 @@ func TestMenuRoutes(t *testing.T) {
 	items := menu(&menuState{routes: two})
 
 	i := slices.IndexFunc(items, func(m menuItem) bool { return m.text == vatsimRoutesText })
-	if i < 0 || i+1 >= len(items) || items[i].id != 0 || items[i].sub == nil ||
-		items[i+1].text != simbriefRoutesText || items[i+1].sub == nil {
+	if i < 0 || i+2 >= len(items) || items[i].id != 0 || items[i].sub == nil ||
+		items[i+1].text != copyPlanText || items[i+1].sub == nil ||
+		items[i+2].text != simbriefRoutesText || items[i+2].sub == nil {
 		t.Fatalf("menu %+v", items)
 	}
 
 	for _, tc := range []struct {
 		item menuItem
 		base int
-	}{{items[i], idVATSIMRoute}, {items[i+1], idSimBriefRoute}} {
+	}{{items[i], idVATSIMRoute}, {items[i+1], idCopyRoute}, {items[i+2], idSimBriefRoute}} {
 		want := []menuItem{
 			{text: "Route 1: EDMK-EDNV (handed out)", id: tc.base + 1},
 			{text: "Route 2: EDNV-EDMK", id: tc.base + 2},
@@ -307,7 +316,9 @@ func TestRouteCommand(t *testing.T) {
 		{idVATSIMRoute, 0, 0, false},
 		{idSimBriefRoute, 0, 0, false},
 		{idUseRoute + 3, idUseRoute, 3, true},
-		{idUseRoute + maxMenuRoute + 1, 0, 0, false},
+		{idCopyRoute, 0, 0, false},
+		{idCopyRoute + 4, idCopyRoute, 4, true},
+		{idCopyRoute + maxMenuRoute + 1, 0, 0, false},
 		{idVATSIM, 0, 0, false},
 		{idQuit, 0, 0, false},
 	} {

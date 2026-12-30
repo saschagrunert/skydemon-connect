@@ -108,6 +108,11 @@ func msfsStarted() (int64, error) { return 0, nil }
 
 var errNoBrowser = errors.New("no browser to open outside Windows")
 
+var errNoClipboard = errors.New("no clipboard outside Windows")
+
+// copyText copies nothing outside Windows.
+func copyText(string) error { return errNoClipboard }
+
 // openBrowser opens nothing outside Windows, where the app runs for tests.
 func openBrowser(string) error { return errNoBrowser }
 

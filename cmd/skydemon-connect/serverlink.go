@@ -21,8 +21,8 @@ import (
 // folder.
 var errFormsNoRoutes = errors.New("SkyDemon's Routes folder not found")
 
-// formsReadyText is what the tray's File on VATSIM, Plan in SimBrief and
-// Save route for MSFS tell before the route server runs.
+// formsReadyText is what the tray's File on VATSIM, Copy ICAO flight plan,
+// Plan in SimBrief and Save route for MSFS tell before the route server runs.
 const formsReadyText = "SkyDemon's routes aren't ready yet; try again in a moment."
 
 // trayForm is a form the tray opens in the browser, or, see avionicsTray,
@@ -80,6 +80,8 @@ type serverLink struct {
 	log *log.Logger
 	// open opens a URL in the browser: openBrowser, or a test's.
 	open func(string) error
+	// copyText puts a text on the clipboard: copyText, or a test's.
+	copyText func(string) error
 	// docs is the Documents folder, for userfolders.BlockedText:
 	// documentsDir, or a test's.
 	docs func() (string, error)
@@ -159,7 +161,8 @@ type serverLink struct {
 // none.
 func newServerLink(airports *airportStore, dir string, l *log.Logger) *serverLink {
 	return &serverLink{
-		log: l, open: openBrowser, docs: documentsDir, airports: airports,
+		log: l, open: openBrowser, copyText: copyText, docs: documentsDir,
+		airports:  airports,
 		airframes: simbriefimport.NewAirframes(dir, l), appDir: dir,
 	}
 }

@@ -303,8 +303,9 @@ func define(fs *flag.FlagSet, c *config, opts *given) map[string]bool {
 		"don't send GDL90 to port "+strconv.Itoa(gdl90.Port)+" of the UDP targets, for EFBs "+
 			"that read it, e.g. SkyDemon's GDL90 Compatible device")
 	fs.BoolVar(&c.noRoute, optNoRoute, false,
-		"turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, "+
-			"Save route for MSFS; the plugin isn't installed or updated")
+		"turn routes off: avionics, EFB app, File on VATSIM, "+
+			"Copy ICAO flight plan, Plan in SimBrief, Save route for MSFS; "+
+			"the plugin isn't installed or updated")
 	fs.StringVar(&c.routes, optRoutes, "",
 		`full path of the folder SkyDemon saves its routes to, if not its own "SkyDemon\Routes" `+
 			`in Documents; aircraft and the names of user waypoints are read from "Aircraft" and `+

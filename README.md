@@ -38,6 +38,8 @@ brings:
 - [**VATSIM**](docs/flight-plans.md#filing-on-vatsim) **and
   [SimBrief](docs/simbrief.md):** their forms filled in with the route,
   and your new SimBrief plans as SkyDemon routes, by themselves.
+- [**IVAO and other networks:**](docs/flight-plans.md#filing-on-ivao-and-other-networks)
+  the route copied as an ICAO flight plan, to paste on their sites.
 - [**MSFS's World Map:**](docs/flight-plans.md#flight-plans-for-msfs) the
   route as a flight plan for MSFS.
 - [**A planner in the browser:**](docs/web.md) your SkyDemon routes

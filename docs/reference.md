@@ -50,6 +50,7 @@ GTN: SKYDEMON + 3 user waypoints ready
 ─────────────────────────────
 Route for the avionics        ▸
 File on VATSIM                ▸
+Copy ICAO flight plan         ▸
 Plan in SimBrief              ▸
 Import latest SimBrief plan
 Save route for MSFS
@@ -78,8 +79,10 @@ Quit
 - [**File on VATSIM…**](flight-plans.md#filing-on-vatsim) fills in
   VATSIM's flight plan form,
   [**Plan in SimBrief…**](simbrief.md#planning-in-simbrief) SimBrief's
-  dispatch page; of a file of several routes, both are submenus of its
-  routes, as above.
+  dispatch page, and
+  [**Copy ICAO flight plan**](flight-plans.md#filing-on-ivao-and-other-networks)
+  copies the plan to paste on IVAO's or another network's site; of a file
+  of several routes, the three are submenus of its routes, as above.
 - [**Import latest SimBrief plan**](simbrief.md#importing-from-simbrief)
   saves your latest SimBrief plan as a SkyDemon route.
 - [**Save route for MSFS**](flight-plans.md#flight-plans-for-msfs) saves
@@ -372,28 +375,28 @@ fill in the others. To keep one for every start, also MSFS's, set it in
 **Settings…**, or start the exe with it and tick **Start with MSFS**
 there, which saves it as a setting.
 
-| Option              | Default  | Meaning                                                                                                                          |
-| ------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-udp`              | `auto`   | where to send the UDP messages, see below                                                                                        |
-| `-no-xatt`          | off      | don't send attitude messages                                                                                                     |
-| `-no-traffic`       | off      | don't send the aircraft around yours                                                                                             |
-| `-no-gdl90`         | off      | don't send [GDL90](#gdl90) to port 4000                                                                                          |
-| `-no-route`         | off      | turn routes off: avionics, EFB app, File on VATSIM, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
-| `-routes`           |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                             |
-| `-name`             | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                             |
-| `-efb-window`       | off      | open the EFB app's page in [the PC's browser](efb.md#a-window-in-the-pcs-browser) as MSFS starts                                 |
-| `-no-simbrief-auto` | off      | don't import new SimBrief plans [by themselves](simbrief.md#new-plans-by-themselves), only when you click                        |
-| `-updates`          | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                              |
-| `-demo`             | off      | fly a 100 kt circle without MSFS                                                                                                 |
-| `-demo-lat`         | 51.4239  | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                          |
-| `-demo-lon`         | 12.2364  |                                                                                                                                  |
-| `-test-traffic`     | off      | three made-up aircraft around yours, instead of MSFS's traffic                                                                   |
-| `-console`          | off      | a console window with a live status line instead of the tray                                                                     |
-| `-quiet`            | off      | with `-console`: no status line                                                                                                  |
-| `-auto`             | off      | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                           |
-| `-logon`            | off      | used by [**Start with Windows**](#start-with-windows): don't add it yourself                                                     |
-| `-finish-update`    |          | used by the [update](#updates) itself: don't add it yourself                                                                     |
-| `-version`          |          | show the version                                                                                                                 |
+| Option              | Default  | Meaning                                                                                                                                                 |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-udp`              | `auto`   | where to send the UDP messages, see below                                                                                                               |
+| `-no-xatt`          | off      | don't send attitude messages                                                                                                                            |
+| `-no-traffic`       | off      | don't send the aircraft around yours                                                                                                                    |
+| `-no-gdl90`         | off      | don't send [GDL90](#gdl90) to port 4000                                                                                                                 |
+| `-no-route`         | off      | turn routes off: avionics, EFB app, File on VATSIM, Copy ICAO flight plan, Plan in SimBrief, Save route for MSFS; the plugin isn't installed or updated |
+| `-routes`           |          | full path of the folder SkyDemon saves routes to, if not `Documents\SkyDemon\Routes`                                                                    |
+| `-name`             | MSFS     | simulator name in the messages, up to 32 ASCII characters, no commas                                                                                    |
+| `-efb-window`       | off      | open the EFB app's page in [the PC's browser](efb.md#a-window-in-the-pcs-browser) as MSFS starts                                                        |
+| `-no-simbrief-auto` | off      | don't import new SimBrief plans [by themselves](simbrief.md#new-plans-by-themselves), only when you click                                               |
+| `-updates`          | releases | what SkyDemonConnect [updates itself](#updates) to: `releases`, `unstable` or `off`                                                                     |
+| `-demo`             | off      | fly a 100 kt circle without MSFS                                                                                                                        |
+| `-demo-lat`         | 51.4239  | centre of the demo circle (Leipzig/Halle), with `-demo`                                                                                                 |
+| `-demo-lon`         | 12.2364  |                                                                                                                                                         |
+| `-test-traffic`     | off      | three made-up aircraft around yours, instead of MSFS's traffic                                                                                          |
+| `-console`          | off      | a console window with a live status line instead of the tray                                                                                            |
+| `-quiet`            | off      | with `-console`: no status line                                                                                                                         |
+| `-auto`             | off      | used by [**Start with MSFS**](#start-with-msfs): don't add it yourself                                                                                  |
+| `-logon`            | off      | used by [**Start with Windows**](#start-with-windows): don't add it yourself                                                                            |
+| `-finish-update`    |          | used by the [update](#updates) itself: don't add it yourself                                                                                            |
+| `-version`          |          | show the version                                                                                                                                        |
 
 `-udp` takes comma-separated `host` or `host:port` targets (port 49002 if
 left out). `auto` is this PC and every local network.

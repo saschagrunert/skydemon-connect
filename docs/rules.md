@@ -23,7 +23,7 @@ text.
   [arrival presets](#arrival-presets), [next call](#the-next-call)
 - SimBrief and plans: [import](#simbriefs-import),
   [files](#simbriefs-files), [Plan in SimBrief](#plan-in-simbrief),
-  [VATSIM](#vatsims-form),
+  [VATSIM](#vatsims-form), [ICAO flight plan](#the-icao-flight-plan),
   [MSFS's flight plans](#msfss-flight-plans)
 - Names: [in order](#names-of-the-routes-points),
   [matched](#points-matched-to-the-sims),
@@ -1320,6 +1320,27 @@ From SkyDemon's route and aircraft:
    corrected in SkyDemon, for another route, or with the points' codes
    come.
 
+## The ICAO flight plan
+
+<!-- routeserver/icaoplan.go; forms/vatsim.go Message, Missing;
+cmd/skydemon-connect/icaoplan.go; win/clipboard_windows.go -->
+
+Guide: [Filing on IVAO and other
+networks](flight-plans.md#filing-on-ivao-and-other-networks).
+
+1. It has what [VATSIM's form](#vatsims-form) has, as ICAO's message
+   writes it: items 7 to 10, 13, 15, 16 and 18, in ICAO's order.
+2. The level of a VFR flight is `VFR`, without its altitude.
+3. Without the persons on board and the endurance: they are item 19,
+   which the message doesn't have.
+4. What isn't known has a placeholder, which the box names: type `ZZZZ`,
+   wake category `L`, equipment `N`, speed `N0000`, level `A000`, flight
+   time `0000`.
+5. As VATSIM's form, not without a registration, nor for a callsign over 7
+   characters; but of any number of points, and as often as you click.
+6. It goes to the clipboard alone, in place of what that held; the log
+   says only from where to where.
+
 ## MSFS's flight plans
 
 <!-- routeserver/msfs.go MSFSPlan; pln/pln.go, save.go;
@@ -1517,11 +1538,11 @@ Guide: [Settings, tray and options](reference.md#tray-icon).
 3. The menu names the route as the MFD, one just saved as it next opens.
 4. A line why the routes don't reach the avionics stays; a balloon tells it
    once.
-5. Greyed out: **File on VATSIM…**, **Plan in SimBrief…** and **Save
-   route for MSFS** with the routes off; **Open log** where no folder
-   for the log was writable; **Check for updates now** with updates off,
-   in a development build, with the settings file unreadable, or by rule 7 of
-   [Updates](#updates). Without a route the three say so once clicked.
+5. Greyed out: **File on VATSIM…**, **Copy ICAO flight plan**, **Plan in
+   SimBrief…** and **Save route for MSFS** with the routes off; **Open
+   log** where no folder for the log was writable; **Check for updates
+   now** with updates off, in a development build, with the settings file
+   unreadable, or by rule 7 of [Updates](#updates). Without a route the four say so once clicked.
 6. Run as administrator, it opens browser and files without those rights.
 7. While MSFS runs, a balloon also tells of routes not served, answers that
    can't be proven, or a new plugin MSFS hasn't loaded.
