@@ -86,8 +86,15 @@ browserTest(
     await settled(page);
     assert.match(
       await textOf(page.locator(".told")),
-      /^The files in this link can't be read\. Share the route/,
+      /^The files in this link can't be read \(194 characters: no zip\)\. Save them/,
     );
     assert.equal(await hash(page), "");
+
+    for (const none of ["#open=", linkTo([])]) {
+      await page.goto("about:blank");
+      await page.goto(url + none);
+      const nothing = "No files came with this link.";
+      await page.locator(".told").getByText(nothing).waitFor();
+    }
   },
 );
