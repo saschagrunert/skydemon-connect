@@ -172,6 +172,145 @@ func TestSendAircraft(t *testing.T) {
 	}
 }
 
+// checklists are an aircraft's with an item of the name.
+func checklists(name string) string {
+	return "  <ChecklistBundle>\r\n    <Checklist Name=\"Köln\"><Section>" +
+		strings.Repeat(`<CheckItem Challenge="`+name+`" Response="On" />`, 100) +
+		"</Section></Checklist>\r\n  </ChecklistBundle>\r\n"
+}
+
+// withLists is the example's file with checklists, "" for none, and other
+// values of its aircraft in pairs, see opening.
+func withLists(lists string, with ...string) opening {
+	const end = "</Aircraft>"
+
+	return opening{Name: exampleFile, With: append([]string{end, lists + end}, with...)}
+}
+
+// sentFile is the file in the link of the example with the checklists.
+func sentFile(t *testing.T, file opening) []byte {
+	t.Helper()
+
+	p := openedPlanner(t, file)
+
+	_, data, err := p.send(FlightArg{Flight: p.flights[0].Head.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	in, err := files.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := io.ReadAll(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return text
+}
+
+// The aircraft's checklists, which can be most of a file and of no use to the
+// page, don't go along, and the file opened has no trace of that.
+func TestSendWithoutChecklists(t *testing.T) {
+	t.Parallel()
+
+	file := withLists(checklists("Fuel"))
+
+	if sent := sentFile(t, file); bytes.Contains(sent, []byte("Check")) ||
+		bytes.Count(sent, []byte(checklistsMark)) != 1 {
+		t.Errorf("sent %s", sent)
+	}
+
+	p := openedPlanner(t, file)
+
+	said, there := sendFlight(t, p, 0, Picks{})
+	if !said.WholeAircraft || bytes.Contains(there.files[0].Data, []byte(checklistsMark)) {
+		t.Errorf("%+v, opened %s", said, there.files[0].Data)
+	}
+
+	if a, b := flownText(t, p, 0, Picks{}), flownText(t, there, 0, Picks{}); a != b {
+		t.Errorf("sent %s\nopened %s", a, b)
+	}
+}
+
+// Where the aircraft is, the flight of a link has its checklists again: opened
+// where it was sent it is the file that is open, byte for byte.
+func TestSendToOwnChecklists(t *testing.T) {
+	t.Parallel()
+
+	mine, sent := withLists(checklists("Fuel")), sentFile(t, withLists(checklists("Fuel")))
+
+	p := openedPlanner(t, withLists(checklists("Oil")), mine)
+	if len(p.files) != 1 {
+		t.Fatalf("%d files", len(p.files))
+	}
+
+	again, err := p.openData(exampleFile, sent)
+	if err != nil || !again.Again {
+		t.Errorf("opened at the sender's: %+v, %v", again, err)
+	}
+
+	// Only the aircraft is kept.
+	_, craft, err := p.keep(AircraftArg{Aircraft: p.files[0].Craft.Head.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	there := openedPlanner(t)
+
+	_, err = there.restore(RestoreArg{Name: "kept.aircraft"}, craft)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f := testOpen(t, there, exampleFile, sent)
+	if f.Craft.Head.Kept != KeptSame || !bytes.Contains(f.Data, []byte(checklists("Fuel"))) {
+		t.Errorf("where it is kept: %+v", f.Craft.Head)
+	}
+
+	// Another version is that with the checklists, so that keeping it
+	// doesn't lose them.
+	other := sentFile(t, withLists(checklists("Fuel"), `Type="DA40"`, `Type="DA42"`))
+
+	f = testOpen(t, there, exampleFile, other)
+	if f.Craft.Head.Kept != KeptOther || !bytes.Contains(f.Craft.XML, []byte(`Challenge="Fuel"`)) {
+		t.Errorf("another version: %+v", f.Craft.Head)
+	}
+}
+
+// However a file is saved, that of its link is it again where it is open.
+func TestSendChecklistsEncoded(t *testing.T) {
+	t.Parallel()
+
+	text := string(openedPlanner(t, withLists(checklists("Fuel"))).files[0].Data)
+
+	for name, encode := range encodings() {
+		if name == "not said ANSI" {
+			// Without its umlauts nothing tells what it is in.
+			continue
+		}
+
+		p := New("test")
+		mine := testOpen(t, p, exampleFile, encode(text))
+
+		sent, err := withoutChecklists(mine.Data)
+		if err != nil || strings.Contains(decode(name, sent), "Check") {
+			t.Errorf("%s: %v, sent %s", name, err, sent)
+		}
+
+		if !bytes.Equal(p.withChecklists(exampleFile, sent), mine.Data) {
+			t.Errorf("%s: another file", name)
+		}
+	}
+}
+
 // Of a file with several routes one is sent alone, as it is a flight of its
 // own that whoever opens the link asked for.
 func TestSendOneOfSeveral(t *testing.T) {

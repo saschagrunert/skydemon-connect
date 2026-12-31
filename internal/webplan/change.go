@@ -25,6 +25,7 @@ const (
 	alternateElement  = "Alternate"
 	balanceElement    = "WeightBalance"
 	loadElement       = "LoadingPoint"
+	checklistsElement = "ChecklistBundle"
 	airfieldsElement  = "ReferencedAirfields"
 
 	nameAttr    = "Name"
