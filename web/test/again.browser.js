@@ -22,6 +22,7 @@ import {
   load,
   open,
   row,
+  settled,
   stopAfter,
   tap,
   textOf,
@@ -421,6 +422,72 @@ browserTest(
 );
 
 browserTest(
+  "an altitude that one route is not moved to stays picked for the others",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, RHINE);
+    await pick(page, "3,500 ft");
+    const before = await answers(page);
+    await ask(page, "Route");
+    await pick(page, "Rhine");
+    await settled(page);
+    // This one stays at its own altitudes: the pick isn't lost with another
+    // file, nor as the drawing is made anew.
+    await open(page, CESSNA);
+    await goTo(page, "plan");
+    await facts(page).waitFor();
+    await page.reload();
+    await facts(page).waitFor();
+    await pick(page, "EDKB-EDFE,");
+    await settled(page);
+    assert.equal(await answers(page), before);
+    await ask(page, "Altitude");
+    assert.equal(
+      await row(page, "3,500 ft").getAttribute("aria-checked"),
+      "true",
+    );
+  },
+);
+
+for (const [first, second, plan] of [
+  // Rhine is planned, and as planned: it isn't moved to 3,500 ft.
+  [RHINE, THERE, "Rhine, planned"],
+  // The other is planned, and lower than that.
+  [THERE, RHINE, "EDKB-EDFE, (?!planned)"],
+]) {
+  browserTest(
+    `in another aircraft a row is planned where it is flown so, ${first} first`,
+    PC,
+    async ({ page, url }) => {
+      const other = (name) =>
+        changed(name, (text) =>
+          text.replace(
+            /<Aircraft [\s\S]*?<\/Aircraft>/,
+            '<AircraftReference Name="Robin DR400" Registration="D-EZYX" />',
+          ),
+        );
+      await page.goto(url);
+      await open(page, DA40);
+      await goTo(page, "plan");
+      await open(page, await other(first), await other(second));
+      const need = page.locator(".need");
+      await need.getByRole("button", { name: "D-EXXX" }).click();
+      await ask(page, "Route");
+      await pick(page, "EDKB-EDFE,");
+      await ask(page, "Altitude");
+      await pick(page, "3,500 ft");
+      await ask(page, "Route");
+      await pick(page, "Rhine");
+      await row(page, plan).waitFor();
+      await settled(page);
+      await page.reload();
+      await facts(page).waitFor();
+      await row(page, plan).waitFor();
+    },
+  );
+}
+
+browserTest(
   "Back goes on past a flight that is closed",
   PC,
   async ({ page, url }) => {
@@ -433,6 +500,26 @@ browserTest(
     await headline(page).getByText("Your flights").waitFor();
     await page.goForward();
     await headline(page).getByText("EDKB-EDFE").waitFor();
+  },
+);
+
+browserTest(
+  "Back leads past a closed route also after a sheet and a reload",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, NORTH);
+    // Its step has the flight that is open now below it.
+    await tap(page, "rate");
+    await page.locator("dialog[open]").getByText("Close").click();
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+    await tap(page, "close-route");
+    await settled(page);
+    await page.reload();
+    await facts(page).waitFor();
+    await goTo(page, "aircraft");
+    await page.goBack();
+    await facts(page).waitFor();
+    assert.deepEqual(await files(page), [NORTH]);
   },
 );
 

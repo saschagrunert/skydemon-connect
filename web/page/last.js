@@ -35,7 +35,7 @@ import { nb } from "./parts.js";
 import { aircraftOf, flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
 import { endImport } from "./simbrief.js";
-import { keepInTab, keptInTab } from "./store.js";
+import { idsInTab, keepInTab } from "./store.js";
 
 /** How long what was handed over counts as such after the tab was closed, ms. */
 const FRESH = 12 * 60 * 60_000;
@@ -81,15 +81,6 @@ export async function recallLast(app) {
     app.drawLate();
   }
   keepOpen(app);
-}
-
-/**
- * @param {string} key
- * @returns {string[]} OpenFile.id of each
- */
-function idsInTab(key) {
-  const ids = keptInTab(key);
-  return Array.isArray(ids) ? ids : [];
 }
 
 // ---- What is open

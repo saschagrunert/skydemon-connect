@@ -24,7 +24,7 @@
 import { mount } from "../draw.js";
 import { mountGravity } from "../draw/balance.js";
 import { clamp } from "../draw/geometry.js";
-import { isBlown, isInHours, moneyOf } from "../draw/scene.js";
+import { isBlown, isInHours, moneyOf, pickOf } from "../draw/scene.js";
 import { watchSize } from "../draw/sizes.js";
 import { windStatus, windsOf } from "./air.js";
 import {
@@ -224,6 +224,14 @@ class PlanPage {
     return this.app.flightState(this.flight.id);
   }
 
+  /**
+   * What is picked, as the drawing takes it: an altitude this route has as
+   * its own, or can't be moved to, is still a pick for the other routes.
+   */
+  get picks() {
+    return { ...this.plan.picks, ...this.did.picks };
+  }
+
   /** Draws the flight, once there is a place to draw in. */
   shown() {
     const { planner } = this.app;
@@ -232,7 +240,7 @@ class PlanPage {
     }
     this.#drawing = mount(this.draw, this.#drawnFlight(planner), {
       question: this.did.question ?? undefined,
-      picks: this.plan.picks,
+      picks: this.picks,
       // The drawing has it by now, and the rest of the page takes longer
       // than that: it follows once the pick is seen.
       onPick: (question, id) => {
@@ -318,12 +326,20 @@ class PlanPage {
         // The drawing also asks without picks, for what to compare with.
         const all = { aircraft: this.plan.picks.aircraft, ...picks };
         const list = planner.choices(flight, question, all, air);
-        const isPlan = QUESTIONS.every(
-          (one) =>
+        // The planned route's row is the one marked, whichever is picked.
+        const there = { ...all, route: flight.planned.route };
+        const isPlan = QUESTIONS.every((one) => {
+          const [asked, planned] = [all[one], flight.planned[one]];
+          return (
             one === question ||
             one === "aircraft" ||
-            (all[one] ?? flight.planned[one]) === flight.planned[one],
-        );
+            (asked ?? planned) === planned ||
+            // Of one it doesn't have, as an altitude of another route.
+            (one !== "route" &&
+              pickOf(planner.choices(flight, one, there, air), asked).id ===
+                planned)
+          );
+        });
         return isPlan && question !== "aircraft" ? withPlan(list) : list;
       },
     };
@@ -350,7 +366,7 @@ class PlanPage {
       this.#drawing.update({
         flight: isOther ? this.#drawnFlight(app.planner) : undefined,
         question: this.did.question ?? undefined,
-        picks: this.plan.picks,
+        picks: this.picks,
       });
     }
     this.#showBalance();
@@ -375,8 +391,8 @@ class PlanPage {
     const { app, flight, plan, big } = this;
     refill(this.said, windStatus(flight.id));
     const drawn = app.planner && this.#drawnFlight(app.planner);
-    this.#inHours = drawn !== null && isInHours(drawn, plan.picks);
-    this.#money = drawn && moneyOf(drawn, plan.picks);
+    this.#inHours = drawn !== null && isInHours(drawn, this.picks);
+    this.#money = drawn && moneyOf(drawn, this.picks);
     const isPlan = plan.changed.length === 0;
     refill(
       this.answers,

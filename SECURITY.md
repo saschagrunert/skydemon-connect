@@ -327,8 +327,9 @@ come within 5 seconds.
   with a program whose path names SkyDemon.
 - `/cockpit-setup` turns the
   [cockpit set-up](docs/cockpit-setup.md#the-switch), or the fuel and
-  payload in it, or the fuel at stops, on or off, and writes the file only as that changes; its
-  answers name no folder by a full path.
+  payload in it, the fuel at stops, the next frequency or the heading bug,
+  on or off, and writes the file only as that changes; its answers name no
+  folder by a full path.
 - `/pick-route` picks
   [which route of the newest file](docs/routes.md#routes-with-several-landings)
   is handed out.
