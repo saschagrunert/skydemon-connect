@@ -86,6 +86,13 @@ const pick = (page, name) =>
 const reportsAt = (request) =>
   asksForReport(request) ? reportsOf(REPORTS)(request) : null;
 
+/** Clouds that end on the way, and 0 °C above them. */
+const SKY = {
+  cloud_cover: ({ ft, longitude }) =>
+    longitude < 8.2 && ft > 3700 && ft < 5300 ? 90 : 10,
+  freezing_level_height: 2150,
+};
+
 /** What a picture of a part of the page has around it, px. */
 const MARGIN = 24;
 
@@ -204,7 +211,7 @@ async function pictureOf(browser, url, picture) {
     (to) => !to.href.startsWith(url),
     async (route) =>
       route.fulfill(
-        windOf()(route.request()) ??
+        windOf(undefined, SKY)(route.request()) ??
           reportsAt(route.request()) ??
           (await answerOf(PLAN)),
       ),

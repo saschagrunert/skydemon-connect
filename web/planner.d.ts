@@ -236,6 +236,11 @@ export interface Calls {
   /** A small map of a flight's routes. Problem: gone. */
   map: { arg: MapArg; answer: RouteMap };
   /**
+   * The night, the clouds and 0 °C on the way of a flight, for its drawing.
+   * Problems: gone, wind-gone.
+   */
+  drawnAir: { arg: DrawnAirArg; answer: DrawnAir };
+  /**
    * An aircraft in SkyDemon beside the one of a SimBrief plan. Problem:
    * gone.
    */
@@ -1516,6 +1521,66 @@ export interface MapField {
 export interface MapGround {
   across: number;
   ft: number[];
+}
+
+/** A flight as picked, and the minutes its drawing has, all choices' at once. */
+export interface DrawnAirArg {
+  flight: string;
+  picks: PartialPicks;
+  air: Air | null;
+  minutes: number;
+}
+
+/**
+ * What the drawing has behind the line of a flight: nothing without a known
+ * aircraft, or with a wind too strong for it, no night without a time to
+ * leave, and neither clouds nor 0 °C in still air.
+ */
+export interface DrawnAir {
+  /** From the start on, each next to the one before or after a day. */
+  dark: Dark[];
+  turns: SunTurn[];
+  clouds: CloudBand[];
+  zero: ZeroLine;
+}
+
+/**
+ * Minutes after the start between sunset and sunrise where the flight is by
+ * then, after its end where that is.
+ */
+export interface Dark {
+  from: number;
+  to: number;
+  /** Whether the civil twilight is over: that is night by the rules. */
+  deep: boolean;
+}
+
+/** A sunset, or a sunrise. */
+export interface SunTurn {
+  /** The minute after the start. */
+  min: number;
+  /** When it is, to the minute. */
+  at: number;
+  rises: boolean;
+}
+
+/**
+ * Where a model has clouds over half of the sky or more, by the humidity: a
+ * hint, and no ceiling. It has them for a grid of half a degree and some 700 ft.
+ */
+export interface CloudBand {
+  /** NM from the start. */
+  from: number;
+  to: number;
+  /** Ft above the sea. */
+  base: number;
+  top: number;
+}
+
+/** How high it is 0 °C, ft above the sea, null where that is below the ground. */
+export interface ZeroLine {
+  nm: number[];
+  ft: (number | null)[];
 }
 
 export interface TerrainLeg {

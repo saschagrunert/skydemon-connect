@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clockStep } from "../draw/clock.js";
+import { cloudWords } from "../draw/clouds.js";
+import { darkWords } from "../draw/daylight.js";
 import {
   atDistance,
   atMinute,
@@ -34,6 +36,7 @@ import { optionBoxes } from "../draw/options.js";
 import { sentenceOf } from "../draw/sentence.js";
 import { alongOf, between, shapeOf } from "../draw/shape.js";
 import { hasLine } from "../draw/sky.js";
+import { lowAt, lowWords } from "../draw/slopes.js";
 import {
   aboutFeet,
   altitudeText,
@@ -1107,6 +1110,83 @@ test("what of the hills is above a height ends on their outline", () => {
   assert.deepEqual(capsOf(tops, 10), []);
   assert.deepEqual(capsOf(tops, 60), [{ y: 60, row: tops }]);
   assert.deepEqual(capsOf([], 10), []);
+});
+
+test("only the climb and the descent are low by the hills", () => {
+  const { morning } = FLIGHTS;
+  const pick = morning.choices("altitude", {}).find(({ planned }) => planned);
+  const ground = morning.ground({});
+  /** Each way it is, with its altitudes there: 10 a minute. */
+  const lows = (hills) => {
+    const found = [];
+    for (let i = 0; i <= lasts(pick) * 10; i++) {
+      const low = lowAt(pick, hills, i / 10);
+      const { ft } = atMinute(pick, i / 10);
+      const phase = blocks(pick)[blockAt(pick, i / 10)].phase;
+      const last = found[found.length - 1];
+      if (last?.low === low && last.phase === phase) {
+        last.to = ft;
+      } else {
+        found.push({ low, phase, from: ft, to: ft });
+      }
+    }
+    return found.filter(({ low }) => low);
+  };
+  const all = lows(ground);
+  assert.deepEqual(
+    [...new Set(all.map(({ phase, low }) => `${phase} ${low}`))].sort(),
+    ["climb near", "climb under", "descent near", "descent under"],
+  );
+  // Beside the airfield, in the circuit, nothing is near.
+  for (const { phase, low, from, to } of all) {
+    const field = pick.elev[phase === "climb" ? 0 : 1];
+    assert.ok(Math.min(from, to) >= field + 1000, `${phase} ${low}`);
+  }
+
+  // Not over flat ground, nor without any.
+  const flat = { nm: [0, pick.dist], ft: [197, 384] };
+  assert.deepEqual([lows(flat), lows({ nm: [], ft: [] })], [[], []]);
+  // Of a field whose elevation isn't known the ground counts.
+  const strip = { nm: [0, pick.dist], ft: [2500, 2500] };
+  const unknown = { ...pick, elev: [0, 0] };
+  assert.equal(lowAt(unknown, strip, 5), null);
+  // In level flight the hills say it.
+  const high = {
+    nm: [0, 0.5, pick.dist - 0.5, pick.dist],
+    ft: [197, 9000, 9000, 384],
+  };
+  assert.deepEqual(
+    lows(high).map(({ phase }) => phase),
+    ["climb", "descent"],
+  );
+  assert.equal(lowWords(pick, high, 1), "");
+  assert.equal(lowWords(pick, high, 3), "below the hills");
+  assert.equal(lowWords(pick, high, lasts(pick) / 2), "");
+  assert.equal(lowWords(pick, high, lasts(pick) + 9), "");
+});
+
+test("a place in the clouds or at night is told as one", () => {
+  const air = {
+    dark: [
+      { from: 10, to: 20, deep: false },
+      { from: 20, to: 40, deep: true },
+    ],
+    clouds: [{ from: 5, to: 9, base: 2000, top: 3000 }],
+  };
+  assert.deepEqual(
+    [9, 10, 20, 21, 41].map((minutes) => darkWords(air, minutes)),
+    ["", "in the twilight", "in the twilight", "at night", ""],
+  );
+  assert.deepEqual(
+    [
+      [4, 2500],
+      [5, 2000],
+      [9, 3000],
+      [7, 3001],
+      [7, 1999],
+    ].map(([nm, ft]) => cloudWords(air, nm, ft) !== ""),
+    [false, true, true, false, false],
+  );
 });
 
 test("a place along the way moves with the line", () => {

@@ -130,8 +130,10 @@ type winds struct {
 	Asked *request
 	// Corners are the winds above each corner asked for, by the hour.
 	Corners map[corner][]profile
-	// Ground is the air at the ground of the same corners.
+	// Ground is the air at the ground of the same corners, and Clouds what is
+	// drawn of the sky above them, by the hour.
 	Ground map[corner]*ground
+	Clouds map[corner][]cloudsAt
 	// Fields is the air at the airfields by their own places, each with the
 	// models that are told of it, the one to take first first: nil until that
 	// has come, see fieldWinds.
@@ -180,6 +182,7 @@ func (p *Planner) winds(arg WindsArg, data []byte) (Winds, error) {
 		Asked:   asked,
 		Corners: map[corner][]profile{},
 		Ground:  map[corner]*ground{},
+		Clouds:  map[corner][]cloudsAt{},
 		Fields:  nil,
 	}
 
@@ -289,6 +292,11 @@ func (w *winds) read(data []byte) error {
 		}
 
 		w.Ground[c], err = all[i].ground(w.Asked.hours(), "")
+		if err != nil {
+			return fmt.Errorf("place %d: %w", i+1, err)
+		}
+
+		w.Clouds[c], err = w.Asked.cloudsOf(&all[i])
 		if err != nil {
 			return fmt.Errorf("place %d: %w", i+1, err)
 		}

@@ -41,7 +41,7 @@ func placesIn(r *request, blows weather) []map[string]any {
 
 			for name, value := range map[string]float64{
 				groundTemp: 18 + when.Sub(exampleAt(14, 0)).Hours(), groundQNH: 1023,
-				groundSpeed: speed, groundDirection: from, groundRain: 0,
+				groundSpeed: speed, groundDirection: from, groundRain: 0, groundZero: 3000,
 			} {
 				units[name] = groundUnits()[name]
 				hourly[name] = append(hourly[name], value)
@@ -58,6 +58,7 @@ func placesIn(r *request, blows weather) []map[string]any {
 					{windSpeed, "kn", speed},
 					{windDirection, "°", from},
 					{levelHeight, "m", height * position.FeetToMeters},
+					{levelCover, "%", 0},
 				} {
 					name := one.name + pressureName(hPa)
 					units[name], hourly[name] = one.unit, append(hourly[name], one.value)
@@ -78,7 +79,15 @@ func placesIn(r *request, blows weather) []map[string]any {
 func groundUnits() map[string]string {
 	return map[string]string{
 		groundTemp: "°C", groundQNH: "hPa", groundSpeed: "kn", groundDirection: "°",
-		groundRain: "mm",
+		groundRain: "mm", groundZero: "m",
+	}
+}
+
+// emptyWinds are those of r before an answer is read.
+func emptyWinds(r *request) *winds {
+	return &winds{
+		Asked: r, Corners: map[corner][]profile{}, Ground: map[corner]*ground{},
+		Clouds: map[corner][]cloudsAt{},
 	}
 }
 
@@ -154,6 +163,7 @@ const exampleURL = "https://api.open-meteo.com/v1/forecast?" +
 	"latitude=50,50,50,50.5,50.5,50.5,50.5,51&longitude=7.5,8,8.5,7,7.5,8,8.5,7" +
 	"&cell_selection=nearest&models=ncep_gfs_global&hourly=" +
 	"temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,precipitation," +
+	"freezing_level_height," +
 	"wind_speed_1000hPa,wind_speed_975hPa,wind_speed_950hPa,wind_speed_925hPa," +
 	"wind_speed_900hPa,wind_speed_875hPa,wind_speed_850hPa,wind_speed_825hPa," +
 	"wind_speed_800hPa,wind_speed_775hPa,wind_speed_750hPa,wind_speed_725hPa," +
@@ -167,7 +177,11 @@ const exampleURL = "https://api.open-meteo.com/v1/forecast?" +
 	"geopotential_height_925hPa,geopotential_height_900hPa,geopotential_height_875hPa," +
 	"geopotential_height_850hPa,geopotential_height_825hPa,geopotential_height_800hPa," +
 	"geopotential_height_775hPa,geopotential_height_750hPa,geopotential_height_725hPa," +
-	"geopotential_height_700hPa,geopotential_height_675hPa" +
+	"geopotential_height_700hPa,geopotential_height_675hPa," +
+	"cloud_cover_1000hPa,cloud_cover_975hPa,cloud_cover_950hPa,cloud_cover_925hPa," +
+	"cloud_cover_900hPa,cloud_cover_875hPa,cloud_cover_850hPa,cloud_cover_825hPa," +
+	"cloud_cover_800hPa,cloud_cover_775hPa,cloud_cover_750hPa,cloud_cover_725hPa," +
+	"cloud_cover_700hPa,cloud_cover_675hPa" +
 	"&wind_speed_unit=kn&timeformat=unixtime" +
 	"&start_hour=2026-06-20T10:00&end_hour=2026-06-21T10:00"
 
@@ -978,7 +992,7 @@ func TestWindsBounds(t *testing.T) {
 			places := placesIn(r, fresh)
 			eachList(tc.name, firstValue(value))(places)
 
-			got := &winds{Asked: r, Corners: map[corner][]profile{}, Ground: map[corner]*ground{}}
+			got := emptyWinds(r)
 
 			err := got.read(answerJSONOf(t, places))
 			if err != nil {

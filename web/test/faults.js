@@ -13,6 +13,7 @@ const grown = ({ left, top, right, bottom }, px) =>
 const holds = ({ left, top, right, bottom }, [x, y]) =>
   x > left && x < right && y > top && y < bottom;
 const attribute = (element, name) => Number(element.getAttribute(name));
+const numbersOf = (text) => text.match(/[\d.-]+/g).map(Number);
 
 /** Whether a reader sees an element: neither it nor what holds it is away. */
 function isSeen(element, within) {
@@ -196,15 +197,23 @@ class Picture {
         "on a symbol",
         1,
       ),
+      ...covered(
+        this.all(".fd-ceiling").flatMap((cloud) => {
+          const [x, y] = numbersOf(cloud.getAttribute("transform"));
+          return [-8, -4, 0, 4, 8].flatMap((by) => [
+            [x + by, y],
+            [x + by / 2, y - 7],
+          ]);
+        }),
+        "on a cloud",
+        0.5,
+      ),
     ];
   }
 
   symbols() {
     return this.all(".fd-symbol").map((symbol) => {
-      const [x, y, scale] = symbol
-        .getAttribute("transform")
-        .match(/[\d.-]+/g)
-        .map(Number);
+      const [x, y, scale] = numbersOf(symbol.getAttribute("transform"));
       return { x, y, scale };
     });
   }
@@ -303,9 +312,9 @@ class Picture {
       return grown(box(x, y, x + width, y + height), 0.1);
     });
     const words = this.wordsOfSky();
-    const places = this.all(".fd-hair, path.fd-was").flatMap((path) =>
-      this.along(path),
-    );
+    const places = this.all(
+      ".fd-hair, path.fd-was, .fd-zero, .fd-turn",
+    ).flatMap((path) => this.along(path));
     return words
       .filter(({ left, right, top, base }) =>
         places.some(

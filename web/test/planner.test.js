@@ -132,6 +132,26 @@ test("a map is asked for once a shape, and anew once more is read", () => {
   assert.equal(go.asked.length, 6);
 });
 
+test("the night and the clouds are asked for once for each pick", () => {
+  const go = goPart(() => ({ dark: [], turns: [], clouds: [], zero: {} }));
+  const planner = new Planner(go);
+  const wind = { winds: "w1", departure: 1 };
+  const drawn = planner.drawn(flight("f"), wind, "");
+  const first = drawn.air({}, 50);
+  assert.equal(drawn.air({ altitude: "4500" }, 50), first);
+  assert.deepEqual(go.asked, [
+    ["drawnAir", { flight: "f", picks: {}, air: wind, minutes: 50 }, undefined],
+  ]);
+  drawn.air({ altitude: "6500" }, 50);
+  drawn.air({}, 60);
+  planner.drawn(flight("f"), null, "").air({}, 50);
+  planner.air(flight("f"), {}, 50, { ...wind, departure: 2 });
+  assert.equal(go.asked.length, 5);
+
+  planner.ask("open", { name: "x" }, new Uint8Array());
+  assert.notEqual(drawn.air({}, 50), first);
+});
+
 test("a power kept leaves the choices as they are, a rate doesn't", () => {
   const go = goPart(() => ({ choices: [] }));
   const planner = new Planner(go);

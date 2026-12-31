@@ -36,7 +36,13 @@ const METRES = 0.3048;
  * The air at the ground, everywhere the same: a mild and dry day. Its wind is
  * the weather's there.
  */
-const MILD = { temperature_2m: 15, pressure_msl: 1018, precipitation: 0 };
+const MILD = {
+  temperature_2m: 15,
+  pressure_msl: 1018,
+  precipitation: 0,
+  cloud_cover: 0,
+  freezing_level_height: 3500,
+};
 
 /** By how many times its gusts are stronger than a wind. */
 const GUSTY = 1.65;
@@ -46,6 +52,8 @@ const UNITS = {
   temperature_2m: "°C",
   pressure_msl: "hPa",
   precipitation: "mm",
+  cloud_cover: "%",
+  freezing_level_height: "m",
   wind_speed: "kn",
   wind_gusts: "kn",
   wind_direction: "°",
@@ -57,7 +65,8 @@ const UNITS = {
  *
  * @param {string} address
  * @param {Weather} [weather]
- * @param {Partial<typeof MILD>} [ground]
+ * @param {Partial<typeof MILD> & { cloud_cover?: (at: object) => number }} [ground]
+ *   the clouds as a number everywhere, or by the place as a weather is
  */
 function forecastFor(address, weather = WESTERLY, ground = {}) {
   const asked = new URL(address).searchParams;
@@ -91,6 +100,9 @@ function forecastFor(address, weather = WESTERLY, ground = {}) {
         const at = { ft: metres / METRES, latitude, longitude };
         const values = time.map((_, hours) => {
           const [from, kt] = weather({ ...at, hours });
+          if (what === "cloud_cover" && typeof ground[what] === "function") {
+            return ground[what]({ ...at, hours });
+          }
           return (
             {
               ...MILD,

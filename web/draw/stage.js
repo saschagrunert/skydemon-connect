@@ -20,6 +20,8 @@ const mute = (name, ...children) =>
  */
 export function stageOf(el) {
   const ground = mute();
+  // The lines of 0 °C and of the sunset, with gaps for the words, too.
+  const marks = mute();
   const others = mute();
   // The wind waits until the line has moved: on the pick's own above it.
   const wind = mute("fd-late");
@@ -29,7 +31,9 @@ export function stageOf(el) {
   // line has moved.
   const lateGaps = svg("g", { class: "fd-late" });
   const stillGaps = svg("g");
-  // Over the gaps, which are in the page's colour.
+  // Over the gaps, which are in the page's colour: the night and the clouds,
+  // and before them the hills.
+  const air = mute();
   const hills = mute("fd-hills");
   const way = mute();
   // Between its line and its points, what closes the line beside an arrow.
@@ -56,10 +60,12 @@ export function stageOf(el) {
     "svg",
     {},
     ground,
+    marks,
     others,
     wind,
     peek,
     mute("", stillGaps, lateGaps),
+    air,
     hills,
     way,
     ownWind,
@@ -82,12 +88,14 @@ export function stageOf(el) {
     picture,
     ruler,
     ground,
+    marks,
     others,
     wind,
     ownWind,
     peek,
     stillGaps,
     lateGaps,
+    air,
     hills,
     way,
     crumbs,

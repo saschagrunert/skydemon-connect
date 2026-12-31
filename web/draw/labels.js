@@ -1,14 +1,16 @@
 // All the words but those of the choices: in the sky each only where it
 // touches nothing, the ones with the fewest places first.
 
-/** @import { Ground, PartialPicks } from "../planner.d.ts" */
+/** @import { DrawnAir, Ground, PartialPicks } from "../planner.d.ts" */
 /** @import { DrawnFlight, Frame, Line, PointName, Scene, Shape, Words } from "./types.d.ts" */
 /** @import { Gap } from "./altitudes.js" */
 
 import { setAltitudes, setTop } from "./altitudes.js";
 import { footElements, headElements, phaseElements } from "./captions.js";
 import { setClock } from "./clock.js";
+import { ceilingBoxes, setZero } from "./clouds.js";
 import { addRoom } from "./control.js";
+import { setTurns } from "./daylight.js";
 import { flagElements } from "./flags.js";
 import { setPeak } from "./hills.js";
 import { lasts, lineOf } from "./flight.js";
@@ -30,8 +32,8 @@ import { fittingLines, text, widthOf } from "./svg.js";
 /**
  * What the words stand among: the pick's line as it will be, the points
  * with a symbol, those with a name, the points of other routes, and the
- * room for the altitudes in their own line, the ground, and whether the
- * control has a button to add a file.
+ * room for the altitudes in their own line, the ground, the air and the
+ * ceilings, and whether the control has a button to add a file.
  *
  * @typedef {{
  *   shape: Shape | null,
@@ -40,6 +42,8 @@ import { fittingLines, text, widthOf } from "./svg.js";
  *   dots: [number, number][],
  *   gaps: Gap[],
  *   ground: Ground,
+ *   air: DrawnAir,
+ *   ceilings: (number | null)[],
  *   adds: boolean,
  * }} Surroundings
  */
@@ -82,6 +86,8 @@ export function labelsOf(frame, flight, scene, picks, around) {
     setLineNames(places, scene);
   }
   setPeak(places, pick, shape, around.ground);
+  setTurns(places, around.air);
+  setZero(places, pick, shape, around.air);
   places.sweep();
 
   const forms = sentenceOf(flight, scene, picks);
@@ -154,7 +160,7 @@ function sentenceElements(frame, forms, adds) {
  * @param {{ x: number, ft: number }[]} spots the points of the pick
  * @param {Surroundings} around
  */
-function placesIn(frame, scene, spots, { full, dots }) {
+function placesIn(frame, scene, spots, { shape, full, dots, ceilings }) {
   const { pick, question, others } = scene;
   const places = new Places(frame);
   const square = (
@@ -167,6 +173,7 @@ function placesIn(frame, scene, spots, { full, dots }) {
     places.taken.push(square(x, frame.y(ft), half));
   });
   places.taken.push(...dots.map(([x, y]) => square(x, y, DOT_RADIUS)));
+  places.taken.push(...ceilingBoxes(frame, shape, ceilings));
 
   const ground = frame.axis - 3;
   places.lines.push({ x1: 0, y1: ground, x2: frame.width, y2: ground });

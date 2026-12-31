@@ -12,6 +12,7 @@
  *   Note,
  *   PartialPicks,
  *   Plan,
+ *   PlanPoint,
  *   Question,
  *   TripTotals,
  * } from "../planner.d.ts"
@@ -159,6 +160,8 @@ class PlanPage {
   #money = /** @type {Money | null} */ (null);
   /** The rates, the prices and the currency the drawing has. */
   #costs = "";
+  /** The ceilings the drawing has. */
+  #capped = "";
 
   /** @param {App} app */
   constructor(app) {
@@ -313,7 +316,14 @@ class PlanPage {
     const { air } = this.did;
     this.#air = air;
     this.#costs = this.#rates();
-    const drawn = planner.drawn(flight, air, this.app.currency);
+    const drawn = {
+      ...planner.drawn(flight, air, this.app.currency),
+      ceilings: () => {
+        const ceilings = this.#ceilings();
+        this.#capped = JSON.stringify(ceilings);
+        return ceilings;
+      },
+    };
     if (flight.known) {
       return drawn;
     }
@@ -351,6 +361,8 @@ class PlanPage {
         });
         return isPlan && question !== "aircraft" ? withPlan(list) : list;
       },
+      air: (picks, minutes) =>
+        planner.air(flight, { aircraft, ...picks }, minutes, air),
     };
   }
 
@@ -377,6 +389,9 @@ class PlanPage {
         question: this.did.question ?? undefined,
         picks: this.picks,
       });
+    } else if (JSON.stringify(this.#ceilings()) !== this.#capped) {
+      // Without a stop to the line on its way, or to what is read out.
+      this.#drawing?.updateGround();
     }
     this.#showBalance();
     this.#fit();
@@ -387,6 +402,23 @@ class PlanPage {
   #rates() {
     const { rates, prices } = this.app.mine();
     return JSON.stringify([rates, prices, this.app.currency]);
+  }
+
+  /**
+   * The ceilings of the METAR and the TAF that count, see DrawnFlight: they may
+   * come after all else, or be other ones for another landing. Of an airfield
+   * whose elevation isn't known nobody can say where one is.
+   *
+   * @returns {[number | null, number | null]}
+   */
+  #ceilings() {
+    const { fields, points } = this.plan;
+    /** @type {(role: "from" | "to", point?: PlanPoint) => number | null} */
+    const over = (role, point) =>
+      (point?.fieldFt ?? null) === null
+        ? null
+        : (fields.find((one) => one.role === role)?.sky.ceilingFt ?? null);
+    return [over("from", points[0]), over("to", points[points.length - 1])];
   }
 
   /** What the drawing shows of the flight. */

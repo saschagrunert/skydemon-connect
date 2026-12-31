@@ -8,6 +8,9 @@
 //   draw/control.js   the questions, of HTML
 //   draw/sky.js       the pick's line with its points, the other lines
 //   draw/hills.js     the ground below it
+//   draw/slopes.js    where the climb and the descent are near to that
+//   draw/daylight.js  the night behind it
+//   draw/clouds.js    and the clouds
 //   draw/wind.js      the wind on the lines, and beside the choices
 //   draw/labels.js    all words around it, see the files it imports
 //   draw/shape.js     the line on its way from one pick to the next
@@ -18,7 +21,7 @@
 // The page needs draw.css beside it. All names, e.g. of a pilot's file, get
 // into the page as the text of an element, never as HTML.
 
-/** @import { Ground, PartialPicks, Question } from "./planner.d.ts" */
+/** @import { DrawnAir, Ground, PartialPicks, Question } from "./planner.d.ts" */
 /**
  * @import {
  *   Box,
@@ -26,6 +29,7 @@
  *   DrawnFlight,
  *   Frame,
  *   Options,
+ *   Place,
  *   PointName,
  *   Scene,
  *   Shape,
@@ -37,7 +41,14 @@
 
 import { altitudeGaps } from "./draw/altitudes.js";
 import { burnElement } from "./draw/captions.js";
+import {
+  ceilingElements,
+  cloudElements,
+  cloudWords,
+  zeroElements,
+} from "./draw/clouds.js";
 import { controlElements, fitAdd } from "./draw/control.js";
+import { darkWords, nightElements, turnElements } from "./draw/daylight.js";
 import { atDistance, blockAt, blocks, lasts } from "./draw/flight.js";
 import { frameOf, textScale } from "./draw/frame.js";
 import { clamp, crosses, grown, meets } from "./draw/geometry.js";
@@ -56,6 +67,7 @@ import { listenToPlot } from "./draw/pointing.js";
 import { pointerElements, readingAt, readoutWords } from "./draw/readout.js";
 import { QUESTIONS, pickOf, sceneOf } from "./draw/scene.js";
 import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
+import { lowElements, lowWords } from "./draw/slopes.js";
 import {
   SYMBOL_RADIUS,
   farFrom,
@@ -72,6 +84,14 @@ import { stageOf } from "./draw/stage.js";
 import { forgetWidths, setAttributes, svg, through } from "./draw/svg.js";
 import { isWindy, windElements } from "./draw/wind.js";
 import { plain } from "./draw/words.js";
+
+/** The air without a forecast, and without the aircraft. */
+const NO_AIR = /** @type {DrawnAir} */ ({
+  dark: [],
+  turns: [],
+  clouds: [],
+  zero: { nm: [], ft: [] },
+});
 
 /** How long the line takes from one pick to the next, ms. */
 const MOVES = 250;
@@ -116,6 +136,9 @@ class View {
   #names = /** @type {PointName[]} */ ([]);
   #gaps = /** @type {Gap[]} */ ([]);
   #ground = /** @type {Ground} */ ({ nm: [], ft: [] });
+  #air = NO_AIR;
+  /** The ceilings at the start and the end, ft above the sea. */
+  #ceilings = /** @type {(number | null)[]} */ ([]);
   /** The points with a symbol. */
   #full = /** @type {Set<number>} */ (new Set());
   /** The words in the sky, and how to read the figures, at the foot. */
@@ -475,7 +498,12 @@ class View {
     // The names come first: they decide which points have a symbol.
     const shape = pick.path.length > 0 ? shapeOf(frame, pick) : null;
     this.#names = pointNames(frame, scene);
-    this.#ground = flight.ground({ ...this.picks, [scene.question]: pick.id });
+    const picks = { ...this.picks, [scene.question]: pick.id };
+    this.#ground = flight.ground(picks);
+    this.#air = shape ? flight.air(picks, Math.ceil(frame.span)) : NO_AIR;
+    this.#ceilings = flight
+      .ceilings()
+      .map((ft, i) => (ft === null ? null : ft + pick.elev[i]));
     this.#gaps = shape
       ? []
       : altitudeGaps(
@@ -492,11 +520,22 @@ class View {
       dots: others.dots,
       gaps: this.#gaps,
       ground: this.#ground,
+      air: this.#air,
+      ceilings: this.#ceilings,
       adds: this.#adds(),
     });
     this.#labels = labels;
     this.#blow(labels.places);
     stage.ground.replaceChildren(...labels.axis);
+    stage.marks.replaceChildren(
+      ...turnElements(frame, this.#air),
+      ...zeroElements(frame, pick, shape, this.#air),
+    );
+    stage.air.replaceChildren(
+      ...nightElements(frame, this.#air),
+      ...cloudElements(frame, pick, shape, this.#air),
+      ...ceilingElements(frame, shape, this.#ceilings),
+    );
     const xs = spotsOf(frame, pick, shape).map(({ x }) => x);
     stage.legs.replaceChildren(...legWinds(frame, pick, xs, this.#names));
     stage.stillGaps.replaceChildren(...labels.places.gaps.map(gapElement));
@@ -601,7 +640,12 @@ class View {
     this.stage.hills.replaceChildren(
       ...hillElements(this.#frame, this.#scene.pick, shape, this.#ground),
     );
-    this.stage.way.replaceChildren(...line, this.stage.crumbs, ...points);
+    this.stage.way.replaceChildren(
+      ...line,
+      ...lowElements(this.#frame, this.#scene.pick, shape, this.#ground),
+      this.stage.crumbs,
+      ...points,
+    );
     this.#markBlock(this.#block);
   }
 
@@ -729,13 +773,32 @@ class View {
     el.classList.toggle("fd-covered", covers);
     setAttributes(plot, {
       "aria-valuenow": Math.round((reading.x - frame.left) / frame.scaleX),
-      "aria-valuetext": [...reading.words, ...(burn ? [burn.words] : [])]
+      "aria-valuetext": [
+        ...reading.words,
+        ...(burn ? [burn.words] : []),
+        ...this.#aroundWords(reading.place),
+      ]
         .map(plain)
         .join(", "),
     });
     if (tells) {
       this.options.onProbe?.(reading.place);
     }
+  }
+
+  /**
+   * What the drawing shows around the flight at a place, for a screen reader.
+   *
+   * @param {Place} place
+   */
+  #aroundWords({ nm, ft, min }) {
+    return min === null
+      ? []
+      : [
+          lowWords(this.#scene.pick, this.#ground, min),
+          cloudWords(this.#air, nm, ft),
+          darkWords(this.#air, min),
+        ].filter(Boolean);
   }
 
   /** Where the pick's blocks end below, null without. */

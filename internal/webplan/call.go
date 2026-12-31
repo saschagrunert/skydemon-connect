@@ -110,6 +110,7 @@ func calls() map[string]handler {
 		"terrain":         reads((*Planner).readTerrain),
 		"ground":          plain((*Planner).groundOf),
 		"map":             plain((*Planner).mapOf),
+		"drawnAir":        plain((*Planner).drawnAir),
 		"aircraft":        plain(large((*Planner).aircraft)),
 		"starter":         writes((*Planner).starter),
 	}

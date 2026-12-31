@@ -30,12 +30,19 @@
   --fd-asked: rgb(255 255 255 / 17%);
   /* What is wrong: fuel that doesn't last, too much weight. */
   --fd-warning: #ffc040;
+  --fd-bad: #ff6470;
   /* The wind with the flight, and against it: the arrows' way says it, too. */
   --fd-tailwind: #30c060;
   --fd-headwind: #e58fa6;
   /* The ground, and what of it is less than 1,000 ft below the flight. */
   --fd-hills: rgb(196 164 124 / 24%);
   --fd-steep: rgb(255 192 64 / 30%);
+  /* The sky from sunset on, and once the civil twilight is over, too. */
+  --fd-dusk: rgb(84 104 214 / 13%);
+  --fd-night: rgb(84 104 214 / 27%);
+  /* The clouds, and those of a METAR or a TAF at an airfield. */
+  --fd-cloud: rgb(200 210 226 / 17%);
+  --fd-ceiling: #c3c9d4;
 
   position: relative;
   color: var(--fd-text);
@@ -66,10 +73,15 @@
     --fd-questions: #e4e8ed;
     --fd-asked: #fff;
     --fd-warning: #b86e00;
+    --fd-bad: #b3122e;
     --fd-tailwind: #15803d;
     --fd-headwind: #b84265;
     --fd-hills: rgb(139 109 72 / 24%);
     --fd-steep: rgb(224 142 0 / 40%);
+    --fd-dusk: rgb(44 62 160 / 8%);
+    --fd-night: rgb(44 62 160 / 15%);
+    --fd-cloud: rgb(84 98 122 / 17%);
+    --fd-ceiling: #586171;
   }
 }
 
@@ -129,6 +141,33 @@
 
 /* The sky. */
 
+.fd-dusk {
+  fill: var(--fd-dusk);
+}
+.fd-night {
+  fill: var(--fd-night);
+}
+.fd-turn {
+  fill: none;
+  stroke: var(--fd-axis);
+  shape-rendering: crispedges;
+}
+.fd-cloud {
+  fill: var(--fd-cloud);
+}
+.fd-zero {
+  fill: none;
+  stroke: var(--fd-dim);
+  stroke-dasharray: 2 4;
+}
+.fd-ceiling path {
+  fill: var(--fd-ceiling);
+}
+.fd-ceiling .fd-base {
+  stroke: var(--fd-ceiling);
+  stroke-width: 1.5;
+}
+
 .fd-hills path {
   fill: var(--fd-hills);
 }
@@ -187,6 +226,13 @@ path.fd-was {
 }
 .fd-rows .fd-line {
   stroke-width: 3.5;
+}
+/* A climb or a descent less than 1,000 ft above the hills, or below them. */
+.fd-line.fd-near {
+  stroke: var(--fd-warning);
+}
+.fd-line.fd-under {
+  stroke: var(--fd-bad);
 }
 /* From where the tanks are empty. */
 .fd-line.fd-missing {
