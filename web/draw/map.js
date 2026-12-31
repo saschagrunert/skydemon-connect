@@ -36,10 +36,10 @@ const SCALE_STEP = 8;
  * The colours of the ground, for a light page as for a dark one, as they let it
  * through: the highest hill has all of LAND, the lowest valley a little of it.
  */
-const LAND = [176, 142, 98];
+const LAND = [128, 132, 138];
 const SEA = [58, 130, 190];
 const SEA_ALPHA = 0.3;
-const [VALLEY, HILL] = [0.06, 0.62];
+const [VALLEY, HILL] = [0.03, 0.45];
 /** What counts as high at least above the lowest, ft: flat country is flat. */
 const LEAST_RISE = 1500;
 
@@ -108,17 +108,17 @@ export function mapElement(map, how) {
 
   const symbols = withSymbols(own.points, at);
   names.lines.push(...linesOf(own.points.map(at)));
-  for (const point of [...map.fields, ...symbols]) {
-    names.taken.push(around(at(point), 7));
-  }
+  /** @type {(point: { x: number, y: number }) => Box} */
+  const boxOf = (point) => around(at(point), 7);
+  names.taken.push(...map.fields.map(boxOf));
   // The rings of the other airfields, too: no name stands on one, nor the
   // scale, and each has room for its own beside it. But the names of the
   // flight's ends and the scale are always there: where one of them has no
   // other place, as among many airfields on a narrow map, the rings below it
-  // give way.
+  // give way, and it may touch the symbols of the points between.
   /** @type {(field: MapField) => Box} */
   const ringOf = (field) => around(at(field), OTHER + 1);
-  names.yielding = map.others.map(ringOf);
+  names.yielding = [...map.others.map(ringOf), ...symbols.map(boxOf)];
   const before = names.taken.length;
 
   // Its ends first, then the scale, which has other corners, and the
@@ -136,7 +136,7 @@ export function mapElement(map, how) {
     (field) => !set.some((box) => meets(ringOf(field), box)),
   );
   names.yielding = [];
-  names.taken.push(...rings.map(ringOf));
+  names.taken.push(...rings.map(ringOf), ...symbols.map(boxOf));
   named.forEach((field, i) => {
     if (!isEnd[i]) {
       names.set(at(field), field.id, SMALL, "fd-pale");

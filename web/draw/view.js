@@ -20,8 +20,12 @@ export const WHOLE = { x: 0, y: 0, share: 1 };
 const TILE = 256;
 /** The levels the chart has with what a pilot looks for. */
 const [FIRST, LAST] = [7, 12];
-/** How much smaller than made for the tiles of the first one are shown. */
-const LEAST = 0.7;
+/**
+ * How much smaller than made for the tiles of the first one are shown: there
+ * are none of a level before. Its words are too small by then, its borders and
+ * airspaces not, and it takes a phone's small map 45 tiles at most, some 3 MB.
+ */
+const LEAST = 0.2;
 /** How much larger those of the last one are at most: blurred, but read. */
 const MOST = 2;
 

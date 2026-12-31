@@ -422,7 +422,7 @@ doesn't come, the drawing has no hills, and neither has a way longer than
 <img src="images/web/map-1440.png" width="720"
 alt="The map: the route from EDKB to EDFE via SGB in blue, those via KOBLN and
 via GIESN in grey, over the hills of the Westerwald and the Taunus, with a scale
-of 50 NM">
+of 50 NM, and the chart off">
 </p>
 
 Above the legs is a small map, north up. The route picked is blue, the flight's
@@ -430,7 +430,7 @@ other routes are grey: tap one to pick it. What the drawing reads out, or the le
 you point at, has a dot on it.
 
 Around the routes are other airfields, those with weather reports with their code,
-and each with its runways' directions. The browner the ground, the higher it is
+and each with its runways' directions. The greyer the ground, the higher it is
 among what the map shows. Blue is the sea, or land below its level.
 
 Without the chart it is for a first look, and made of what the page has: **no
@@ -445,14 +445,15 @@ move it with a finger or the mouse, and look closer with two fingers, the wheel,
 
 **Chart**, on both, puts the aeronautical chart of
 [open flightmaps](https://www.openflightmaps.org/) below your routes, with
-airspace, frequencies, reporting points and towns. It is off until you turn it
-on, and then on for each flight on this device until you turn it off.
+airspace, frequencies, reporting points and towns. It is on from the start, and
+once you turn it off it stays off on this device until you turn it on again.
 
 - It covers [much of Europe](https://www.openflightmaps.org/), and a few regions
   elsewhere. Where it has nothing, or without a connection, you see the map as it
   is without it.
-- On a long flight the small map is too far away for it: open it, and look
-  closer.
+- The longer the flight, the smaller it is: its words need the large map, and
+  you look closer there. On a phone the small map has it up to some 350 NM, for
+  0.3 to 3 MB to load.
 - It is to look at: **the planner still checks no airspace**, and open flightmaps
   says that its data isn't for navigating. **Report a mistake**, below the large
   map, is its own form for that.
@@ -840,8 +841,9 @@ Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again
 brings its aircraft along.
 
-It sends something to SimBrief and VATSIM only as you tap, and to Open-Meteo,
-metars.eu and open flightmaps first as you tap, then by itself, too:
+It sends something to SimBrief and VATSIM only as you tap, to Open-Meteo and
+metars.eu first as you tap, then by itself, too, and to open flightmaps by
+itself until you turn that off:
 
 - **Import latest SimBrief plan** sends your SimBrief user.
 - **Plan in SimBrief** opens SimBrief's page with the flight in its
@@ -878,14 +880,14 @@ metars.eu and open flightmaps first as you tap, then by itself, too:
   are 10 and 30 minutes old. It begins none while the page is hidden, and
   none any more once you turn off **Always add the forecast**. **Forget
   everything** turns it off, too: then it waits for your tap again.
-- While **Chart** is on, the page loads the pictures of
-  [the chart](#the-map) from the server of
+- The page loads the pictures of [the chart](#the-map) from the server of
   [open flightmaps](https://www.openflightmaps.org/)
   (`nwy-tiles-api.prod.newaydata.com`), for the map of each flight you open and
-  for where you look on the large one. It sees your IP address and **which part
-  of the chart you look at, so about where the flight goes**, and nothing else
-  of it. While it is off, as at first, nothing is asked there. **Forget
-  everything** turns it off, too.
+  for where you look on the large one, without a tap. It sees your IP address
+  and **which part of the chart you look at, so about where the flight goes**,
+  and nothing else of it. Turn off **Chart** on the map and nothing is asked
+  there any more. **Forget everything** forgets that, too: with the next flight
+  you open it is on, as at first.
 
 GitHub serves the page and so sees your IP address, as every website
 does, and SimBrief and VATSIM see it as you go there. Of a flight GitHub can

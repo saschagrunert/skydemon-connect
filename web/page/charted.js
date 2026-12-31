@@ -1,7 +1,6 @@
 /**
- * Whether the maps have the aeronautical chart below: only once the pilot
- * turned that on, on this device, until they turn it off. Before that nothing
- * is asked of who has the chart.
+ * Whether the maps have the aeronautical chart below: from the start, until the
+ * pilot turns that off on this device. Then nothing is asked of who has it.
  */
 
 /** @import { ChartState } from "../draw/chart.js" */
@@ -20,15 +19,15 @@ const MISTAKES =
 /** Whose it is, in short. */
 export const WHOSE = "© open flightmaps, OpenStreetMap";
 
-/** What the browser didn't keep: it holds until the page is closed. */
-let unkept = false;
+/** Whether it is off, and the browser didn't keep that: until the page closes. */
+let isOff = false;
 
 /** Read each time, as another tab may have changed it. */
-export const isCharted = () => keptCharted() || unkept;
+export const isCharted = () => keptCharted() && !isOff;
 
 /** @param {boolean} isOn */
 export function setCharted(isOn) {
-  unkept = !keepCharted(isOn) && isOn;
+  isOff = !keepCharted(isOn) && !isOn;
 }
 
 /**

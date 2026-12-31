@@ -330,12 +330,12 @@ airfields these are, first as you tap **Add forecast**, and from then on for eac
 flight you open on that device, until you turn that off. With it, for a
 flight within 30 hours, [metars.eu](https://metars.eu/) gets the codes of
 your airfields and alternates, and of airports near them, for their METARs
-and TAFs. Both see your IP address. Once you turn on **Chart** on the map of
-your routes, and until you turn it off, the page loads that from the server of
-[open flightmaps](https://www.openflightmaps.org/), which sees your IP address
-and about where your flights go. What the page keeps stays in your
-browser, and **Forget everything**, at the foot of its page **Aircraft**,
-deletes it: see
+and TAFs. Both see your IP address. The aeronautical chart on the map of your
+routes comes from the server of [open
+flightmaps](https://www.openflightmaps.org/), for each flight you open and
+without a tap, until you turn off **Chart** there: it sees your IP address and
+about where your flights go. What the page keeps stays in your browser, and
+**Forget everything**, at the foot of its page **Aircraft**, deletes it: see
 [What stays on your device](docs/web.md#what-stays-on-your-device).
 
 The page keeps your last five flights in that browser, as whole files, also

@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { asksForTile } from "./charts.js";
 import { TODAY } from "./date.js";
 import {
   PLAN,
@@ -34,6 +35,10 @@ function simbriefTest(name, options, fn) {
     {
       ...options,
       answer: (request) => {
+        // The chart of the plan's map is none of SimBrief's.
+        if (asksForTile(request)) {
+          return null;
+        }
         simbrief.asked.push(request);
         return simbrief.answer(request);
       },

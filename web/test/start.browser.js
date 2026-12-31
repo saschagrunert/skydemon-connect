@@ -12,6 +12,7 @@ import {
   PC,
   PHONE,
   act,
+  aircraftStored,
   answers,
   awake,
   drop,
@@ -399,6 +400,8 @@ browserTest(
     await page.goto(url);
     await open(page, ROUTE);
     await page.locator(".facts").waitFor();
+    // Before it is, the page comes back without the quick flight.
+    await aircraftStored(page, "D-EXXX");
 
     let release = await comeBack();
     await coming.getByText("Opening your files").waitFor();

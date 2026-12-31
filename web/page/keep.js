@@ -203,7 +203,8 @@ export async function forgetAll(app) {
   const isGone = await forgetEverything();
   // Once more: a forecast that came meanwhile may have turned it on.
   forgetAlways();
-  setCharted(false);
+  // As at first, too.
+  setCharted(true);
   if (!isGone) {
     app.closeSheet();
     app.state.notice = notForgotten("everything");

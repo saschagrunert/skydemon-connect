@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { CLEAR, TILES, asksForTile, tileOf } from "./charts.js";
 import { faults } from "./measures.js";
 import {
   PC,
@@ -19,6 +20,7 @@ import {
 
 const FILES = "**/terrain/*";
 const map = (page) => page.locator(".fd-map");
+const note = (page) => page.locator(".map .chart-note");
 const label = (page) => map(page).getAttribute("aria-label");
 const names = (page) => map(page).locator("text").allTextContents();
 const line = (page) => map(page).locator(".fd-line").last().getAttribute("d");
@@ -27,6 +29,8 @@ async function openExample(page, url) {
   await page.goto(url);
   await tap(page, "example");
   await map(page).locator("canvas").waitFor();
+  // The lines are drawn anew as the chart comes, or doesn't.
+  await note(page).waitFor();
 }
 
 browserTest(
@@ -97,9 +101,13 @@ browserTest(
       await page.setViewportSize({ width, height: 844 });
       await settled(page);
       assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
-      const box = await map(page).boundingBox();
-      const drawn = await map(page).locator("svg").boundingBox();
-      assert.ok(Math.abs(box.width - drawn.width) < 1, String(width));
+      // Both at once, as its lines may be drawn anew at any time.
+      const apart = await map(page).evaluate(
+        (box) =>
+          box.getBoundingClientRect().width -
+          box.querySelector("svg").getBoundingClientRect().width,
+      );
+      assert.ok(Math.abs(apart) < 1, `${apart} at ${width}`);
     }
   },
 );
@@ -177,17 +185,9 @@ browserTest(
   },
 );
 
-/** The server of the chart's tiles, and what one is asked for by. */
-const TILES = "https://nwy-tiles-api.prod.newaydata.com/tiles/";
+/** What one of the chart's tiles is asked for by. */
 const TILE =
   /^(\d+)\/(\d+)\/(\d+)\.(jpg|png)\?path=latest\/(base|aero)\/latest$/;
-
-/** What the server answers where it has no chart, a clear picture, and a fault. */
-const CLEAR = {
-  contentType: "image/svg+xml",
-  headers: { "access-control-allow-origin": "*" },
-  body: '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"/>',
-};
 const FAULT = { status: 503, body: "" };
 
 /**
@@ -201,7 +201,7 @@ function chartTest(name, options, fn, missing = null) {
     {
       ...options,
       answer: (request) => {
-        if (!request.url().startsWith(TILES)) {
+        if (!asksForTile(request)) {
           return null;
         }
         const tile = request.url().slice(TILES.length);
@@ -209,13 +209,11 @@ function chartTest(name, options, fn, missing = null) {
         // Not told the page's address.
         assert.equal(request.headers().referer, undefined);
         asked.push(tile);
-        return !missing
-          ? {
-              contentType: "image/svg+xml",
-              headers: { "access-control-allow-origin": "*" },
-              body: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><path fill="${tile.includes("base") ? "#dfe8d8" : "none"}" stroke="#223" d="M1 1h510v510H1z"/></svg>`,
-            }
-          : missing;
+        const fill = tile.includes("base") ? "#dfe8d8" : "none";
+        return (
+          missing ??
+          tileOf(`<path fill="${fill}" stroke="#223" d="M1 1h510v510H1z"/>`)
+        );
       },
     },
     async (all) => {
@@ -226,7 +224,6 @@ function chartTest(name, options, fn, missing = null) {
 }
 
 const large = (page) => page.locator(".big-map");
-const note = (page) => page.locator(".map .chart-note");
 const levelOf = (tile) => Number(tile.split("/")[0]);
 /** The share of the large map that is seen, by its ground. */
 const shareSeen = (page) =>
@@ -251,35 +248,25 @@ const withSiegerland = (page) =>
   });
 
 chartTest(
-  "the chart is below the map once it is turned on, and stays so",
+  "the chart is below the map until it is turned off, and stays so",
   PHONE,
   async ({ page, url, asked }) => {
     await withSiegerland(page);
     await openExample(page, url);
-    await settled(page);
-    assert.deepEqual(asked, []);
-    const button = act(page, "chart");
-    assert.equal(await button.getAttribute("aria-pressed"), "false");
-    const others = () => map(page).locator(".fd-far").count();
-    assert.ok((await others()) > 0);
-
-    await tap(page, "chart");
     await note(page).getByText("© open flightmaps, OpenStreetMap").waitFor();
+    const button = act(page, "chart");
     assert.equal(await button.getAttribute("aria-pressed"), "true");
     assert.ok(asked.length > 0);
     assert.equal(new Set(asked).size, asked.length);
     // The chart has the other airfields itself. The ground is below it still.
+    const others = () => map(page).locator(".fd-far").count();
     assert.equal(await others(), 0);
     assert.equal(await map(page).locator("canvas").count(), 1);
     assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
 
-    const before = asked.length;
-    await page.reload();
-    await note(page).getByText("© open flightmaps").waitFor();
-    assert.ok(asked.length >= before);
-
     await tap(page, "chart");
     await note(page).waitFor({ state: "hidden" });
+    assert.equal(await button.getAttribute("aria-pressed"), "false");
     assert.ok((await others()) > 0);
     assert.equal(await map(page).locator(".fd-chart img").count(), 0);
     const last = asked.length;
@@ -287,6 +274,11 @@ chartTest(
     await map(page).locator("canvas").waitFor();
     await settled(page);
     assert.equal(asked.length, last);
+
+    await tap(page, "chart");
+    await note(page).getByText("© open flightmaps").waitFor();
+    await page.reload();
+    await note(page).getByText("© open flightmaps").waitFor();
   },
 );
 
@@ -300,13 +292,14 @@ for (const [why, missing, words] of [
     async ({ page, url }) => {
       await withSiegerland(page);
       await openExample(page, url);
-      const before = await names(page);
-      await tap(page, "chart");
       await note(page).getByText(words).waitFor();
       assert.equal(await map(page).locator(".fd-ground").count(), 1);
       assert.equal(await map(page).locator(".fd-chart img").count(), 0);
-      assert.deepEqual((await names(page)).sort(), before.sort());
       assert.deepEqual(await faults(page, { touch: true, cuts: true }), []);
+      const shown = await names(page);
+      await tap(page, "chart");
+      await note(page).waitFor({ state: "hidden" });
+      assert.deepEqual((await names(page)).sort(), shown.sort());
     },
     missing,
   );
@@ -325,11 +318,8 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       const sized = await large(page).locator(".fd-map").boundingBox();
       const small = await page.locator(".map .fd-map").boundingBox();
       assert.ok(sized.height > 2 * small.height, String(sized.height));
-      assert.deepEqual(asked, []);
 
-      await tap(page, "chart-large");
       const button = act(page, "chart-large");
-      await becomesTrue(async () => asked.length > 0);
       assert.equal(await button.getAttribute("aria-pressed"), "true");
       await large(page)
         .getByRole("link", { name: "open flightmaps" })
@@ -337,9 +327,15 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await large(page)
         .getByRole("link", { name: "Report a mistake" })
         .waitFor();
-      // It is as large as before, with whose it is below it.
+      await tap(page, "chart-large");
+      const credit = large(page).locator(".credit");
+      await credit.waitFor({ state: "hidden" });
+      assert.equal(await button.getAttribute("aria-pressed"), "false");
+      // It is as large without whose it is below it.
       const now = await large(page).locator(".fd-map").boundingBox();
       assert.deepEqual(now, sized);
+      await tap(page, "chart-large");
+      await credit.waitFor();
       await settled(page);
       assert.deepEqual(
         await faults(page, { touch: options === PHONE, cuts: true }),

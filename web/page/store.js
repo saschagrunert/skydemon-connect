@@ -406,14 +406,15 @@ export function keptAlways() {
 const CHART = "chart";
 
 /**
- * Keeps whether they do. It says whether that is kept.
+ * Keeps whether they do. It says whether that is kept: only a no has to be.
  *
  * @param {boolean} isOn
  */
-export const keepCharted = (isOn) => put(browserStorage, CHART, isOn || null);
+export const keepCharted = (isOn) =>
+  put(browserStorage, CHART, isOn ? null : false);
 
-/** That, false for never said. */
-export const keptCharted = () => get(browserStorage, CHART) === true;
+/** That, true for never said. */
+export const keptCharted = () => get(browserStorage, CHART) !== false;
 
 // ---- The browser: the aircraft
 

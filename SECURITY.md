@@ -709,16 +709,16 @@ ask it for anything.
   after a forecast that came by a tap. It asks again for a METAR after 10
   minutes, for a TAF after 30 and for one that a station lacks after 60, and
   for nothing in the 10 minutes after a request that failed, unless the page
-  is loaded anew. While **Chart** is on, on the map of the routes, which it
-  is only once you turned it on, the page loads the chart's pictures from
-  the server of open flightmaps (`nwy-tiles-api.prod.newaydata.com`): those
-  of the squares that the map has, or that you look at on the large one,
-  some 6 to 200 km wide, so it can tell about where the flight goes. It gets
-  nothing else. To the requests to SimBrief, to Open-Meteo, to metars.eu and
-  to open flightmaps the browser adds the site it is on,
-  `https://saschagrunert.de`. GitHub sees the requests for the page's files,
-  as for any site: of the flight shown that tells the part of the world, 20°
-  by 20°, whose ground the page loads, and after an update those of flights
+  is loaded anew. For the map of the routes the page loads the pictures of an
+  aeronautical chart from the server of open flightmaps
+  (`nwy-tiles-api.prod.newaydata.com`), by itself with each flight shown, until
+  you turn off **Chart** there: those of the squares that the map has, or that
+  you look at on the large one, some 6 to 200 km wide, so it can tell about
+  where the flight goes. It gets nothing else. To the requests to SimBrief, to
+  Open-Meteo, to metars.eu and to open flightmaps the browser adds the site it
+  is on, `https://saschagrunert.de`. GitHub sees the requests for the page's
+  files, as for any site: of the flight shown that tells the part of the world,
+  20° by 20°, whose ground the page loads, and after an update those of flights
   before, where the ground changed. SimBrief, Open-Meteo, metars.eu and open
   flightmaps see those to them, each with your IP address.
 - **What a link can open.** An address of the page with `#open=` has files

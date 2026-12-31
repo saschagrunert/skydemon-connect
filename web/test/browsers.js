@@ -11,6 +11,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { count, keep } from "./coverage.js";
 import { TODAY, dateFrom } from "./date.js";
+import { CLEAR, asksForTile } from "./charts.js";
 import { answered } from "./pilot.js";
 import { serve } from "./serve.js";
 import { asksForReport } from "./weather.js";
@@ -182,10 +183,12 @@ export function browserTest(name, options, fn) {
       await context.route(
         (to) => !to.href.startsWith(url),
         async (route) => {
-          // No test is about METARs and TAFs but those that answer them.
+          // No test is about METARs, TAFs and the chart but those that answer
+          // them.
           const given =
             (await answer(route.request())) ??
-            (asksForReport(route.request()) ? answered("[]", 200) : null);
+            (asksForReport(route.request()) ? answered("[]", 200) : null) ??
+            (asksForTile(route.request()) ? CLEAR : null);
           if (given) {
             await route.fulfill(given);
             return;

@@ -96,8 +96,11 @@ test("the tiles are those of the map of the world", () => {
 
 test("a view from too far away has no tiles, one from closer has", () => {
   const europe = { x: 0.5, y: 0.3, across: 0.04, down: 0.02 };
-  assert.equal(tilesOf(europe, WHOLE, 390), null);
-  assert.equal(tilesOf(europe, { x: 0, y: 0, share: 0.4 }, 390)?.[0].level, 7);
+  assert.equal(tilesOf(europe, WHOLE, 250), null);
+  // The small map of a phone, for a flight of some 350 NM.
+  const tiles = tilesOf(europe, WHOLE, 390);
+  assert.equal(tiles?.[0].level, 7);
+  assert.ok(tiles.length <= 45, String(tiles.length));
 });
 
 test("a map across 180° has the tiles of both sides, and none beyond a pole", () => {
