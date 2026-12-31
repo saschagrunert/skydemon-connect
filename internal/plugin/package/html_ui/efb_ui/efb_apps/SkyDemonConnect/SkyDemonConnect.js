@@ -2488,11 +2488,14 @@
    * it, see PlannedLevel in performance.go, which contract.test.js checks:
    * the route's own where a leg is flown at it, as SkyDemon may keep that
    * where the pilot changed all its legs, else its highest leg's, as
-   * highest has it.
+   * highest has it. 5500 ft and FL55 are two levels.
    * @param {ServerRoute} route
    */
   function plannedLevel(route) {
-    const own = (p) => p.levelFt > 0 && p.levelFt === route.levelFt;
+    const own = (p) =>
+      p.levelFt > 0 &&
+      p.levelFt === route.levelFt &&
+      !!p.flightLevel === !!route.flightLevel;
     return route.points.some(own)
       ? { feet: route.levelFt, flightLevel: !!route.flightLevel }
       : highest(route);
@@ -27798,7 +27801,8 @@
   // the SDK's MetarPhenomenonType: drizzle, rain and showers; snow grains
   // and snow; hail, small hail and ice pellets. And the bits of AMBIENT
   // PRECIP STATE.
-  const RAINS = [4, 15, 18];
+  const SHOWERS = 18;
+  const RAINS = [4, 15, SHOWERS];
   const SNOWS = [17, 19];
   const HAILS = [8, 9, 12];
   const SIM_RAIN = 4;
@@ -27978,7 +27982,8 @@
 
   /**
    * What phenomena, a METAR's, leave at its field, the worst of them, null
-   * for nothing: not those in its vicinity, or that come and go.
+   * for nothing: not those in its vicinity, or that come and go. Showers
+   * with snow are of that, not of rain.
    * @param {any} phenomena
    * @param {number | null} tempC
    * @returns {Fallen | null}
@@ -27990,7 +27995,9 @@
     const some = (of) => there.some((p) => of.includes(p.phenom));
     const freezing = there.some((p) => RAINS.includes(p.phenom) && p.freezing);
     if (freezing || !some(HAILS)) {
-      return fallenBy(some(RAINS), some(SNOWS), tempC, freezing);
+      const snow = some(SNOWS);
+      const rain = some(snow ? RAINS.filter((of) => of !== SHOWERS) : RAINS);
+      return fallenBy(rain, snow, tempC, freezing);
     }
     return { state: "wetsnow", why: "hail" };
   }
@@ -38108,7 +38115,7 @@
     const at = ata !== null ? ata : eta;
     return (
       point +
-      cell(altText(to.levelFt, to.flightLevel), "") +
+      cell(to.levelFt > 0 ? altText(to.levelFt, to.flightLevel) : "", "") +
       cell(String(track.deg).padStart(3, "0"), "") +
       cell(began.nm.toFixed(0), "") +
       cell(

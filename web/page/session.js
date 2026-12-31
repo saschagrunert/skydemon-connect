@@ -214,11 +214,12 @@ export class Session {
    *   called with what is open by then, and with the versions replaced so
    *   far, before the pilot's turn comes: what is tapped is asked of that.
    *   Not after each file, as many would each draw the page
-   * @param {boolean} [isAlone] whether the flights open before are closed,
-   *   but where none of the files can be opened
+   * @param {(before: Listing) => boolean} [isAlone] whether the flights open
+   *   before are closed, but where none of the files can be opened: asked
+   *   once it is the turn of these, as others may be opened until then
    * @returns {Promise<FilesOpened>}
    */
-  open(sources, step, took = () => {}, isAlone = false) {
+  open(sources, step, took = () => {}, isAlone = () => false) {
     return this.#inTurn(async () => {
       const planner = await this.started;
       await this.#waitForNames();
@@ -241,7 +242,7 @@ export class Session {
         this.#recallMine(planner);
       }
       const before = planner.ask("list", {});
-      const aside = isAlone ? this.#putAside(planner, before) : [];
+      const aside = isAlone(before) ? this.#putAside(planner, before) : [];
       /** @type {Opened[]} */
       const opened = [];
       /** @type {FilesOpened["replaced"]} */

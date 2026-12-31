@@ -30,9 +30,12 @@ const TYPES = {
 /**
  * Serves dir on this PC only, at port, 0 for any free one. It gives the
  * page's address and what stops it. Of the file that half names it gives half,
- * and the rest once half.rest is done.
+ * and the rest once half.rest is done. Files whose names are in refused are
+ * answered 503, without a word, and it counts how often.
  */
 export async function serve(dir, port, half = null) {
+  /** @type {Map<string, number>} */
+  const refused = new Map();
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
     if (pathname === "/") {
@@ -48,6 +51,12 @@ export async function serve(dir, port, half = null) {
       const file = path.join(dir, name);
       if (path.relative(dir, file).startsWith("..")) {
         throw new Error("outside " + dir);
+      }
+      const times = refused.get(path.basename(name));
+      if (times !== undefined) {
+        refused.set(path.basename(name), times + 1);
+        response.writeHead(503).end();
+        return;
       }
       const data = await readFile(file);
       response.writeHead(200, {
@@ -76,6 +85,7 @@ export async function serve(dir, port, half = null) {
     server.listen(port, "127.0.0.1", resolve);
   });
   return {
+    refused,
     url: `http://127.0.0.1:${server.address().port}${FOLDER}`,
     stop() {
       server.close();

@@ -104,12 +104,12 @@ func (r *Route) PlannedLevelFt() int {
 // PlannedLevel is PlannedLevelFt and whether that level is a flight level,
 // the first leg's of the highest. SkyDemon may keep a route's level where the
 // pilot changed all its legs, none flown at it any more: it is planned at
-// that only where no leg has any.
+// that only where no leg has any. 5500 ft and FL55 are two levels.
 func (r *Route) PlannedLevel() (int, bool) {
 	highest, isFL := 0, false
 
 	for _, p := range r.Points {
-		if p.LevelFt > 0 && p.LevelFt == r.LevelFt {
+		if p.LevelFt > 0 && p.LevelFt == r.LevelFt && p.FlightLevel == r.FlightLevel {
 			return r.LevelFt, r.FlightLevel
 		}
 

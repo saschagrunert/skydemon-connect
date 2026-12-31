@@ -1,6 +1,7 @@
 package routeserver
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -211,6 +212,34 @@ func TestWaitLooks(t *testing.T) {
 			t.Errorf("waited %v for a look that hangs", waited)
 		}
 	})
+}
+
+// SECURITY.md tells of the plugins' texts that go to the EFB app, but for
+// those of a set-up and of the route, which it describes.
+func TestTextsInSecurity(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile("../../SECURITY.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(b)
+	_, passed, _ := strings.Cut(strings.ReplaceAll(text, "\n", " "), "The first two, ")
+	passed, _, _ = strings.Cut(passed, " also go to the EFB app")
+
+	for name, size := range map[string]string{
+		PlanParam:       fmt.Sprintf("%d KiB", MaxPlan>>10),
+		ProceduresParam: fmt.Sprintf("%d bytes", MaxProcedures),
+		BugSetParam:     fmt.Sprintf("%d bytes", MaxBugSet),
+	} {
+		_, row, _ := strings.Cut(text, "\n| `"+name+"`: ")
+		row, _, _ = strings.Cut(row, "\n")
+
+		if !strings.Contains(row, "| "+size+" ") || !strings.Contains(passed, "`"+name+"`") {
+			t.Errorf("%s of %s: %q, those passed on: %s", name, size, row, passed)
+		}
+	}
 }
 
 // SECURITY.md tells of each POST what it does, and which of them have a body.

@@ -10,6 +10,7 @@
  * is stored then, and one that another tab forgot isn't kept again by a pick.
  */
 
+/** @import { Listing } from "../planner.d.ts" */
 /** @import { App, FilesOpened, FlightState, LastFlight, Source } from "./types.d.ts" */
 
 import { isInSteps, isSameCraft, planOf } from "./carry.js";
@@ -477,8 +478,12 @@ async function openAlone(app, last) {
   if (!whole) {
     return null;
   }
-  // What the browser doesn't keep would be lost.
-  const isAlone = openNow(app).every(({ id }) => keepsFlights() && keptOf(id));
+  // What the browser doesn't keep would be lost: also of a file whose turn
+  // came before this one's.
+  const isAlone = (/** @type {Listing} */ list) =>
+    groupsOf(list).every(
+      (ids) => keepsFlights() && keptOf(idOf(ids)) !== undefined,
+    );
   const { files, flight, lost } = await openWhole(app, whole, isAlone);
   const notice = noticeOf(app, files, null, flight);
   return { flight, notice: notice ?? (lost ? craftless(lost) : null) };
@@ -500,7 +505,7 @@ const craftless = (craft) => ({
  *
  * @param {App} app
  * @param {LastFlight} whole with its files' contents
- * @param {boolean} isAlone whether in place of what is open
+ * @param {(list: Listing) => boolean} [isAlone] see Session.open
  */
 async function openWhole(app, whole, isAlone) {
   coming++;
@@ -628,7 +633,7 @@ export async function openBefore(app, sources) {
   for (const { id } of same) {
     const whole = await wholeOf(id);
     if (whole) {
-      const { flight } = await openWhole(app, whole, false);
+      const { flight } = await openWhole(app, whole);
       state.flight ||= flight;
       opened.push(whole);
     } else {

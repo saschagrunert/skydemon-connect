@@ -136,6 +136,101 @@ func TestWorkflowVersions(t *testing.T) {
 	}
 }
 
+// permitted is what the permissions of text at indent grant, by scope, and
+// whether there are any: a map, or {} for none.
+func permitted(text, indent string) (map[string]string, bool) {
+	_, block, found := strings.Cut("\n"+text, "\n"+indent+"permissions:")
+	if !found {
+		return nil, false
+	}
+
+	all := map[string]string{}
+
+	for _, line := range strings.Split(block, "\n")[1:] {
+		m := regexp.MustCompile(`^` + indent + `  ([a-z-]+): ([a-z]+)`).FindStringSubmatch(line)
+		if m == nil {
+			break
+		}
+
+		all[m[1]] = m[2]
+	}
+
+	return all, true
+}
+
+// jobs are the jobs of a workflow's text, each with its own.
+func jobs(text string) map[string]string {
+	_, text, _ = strings.Cut(text, "\njobs:\n")
+	names := regexp.MustCompile(`(?m)^ {2}([a-z][a-z-]*):$`)
+	out := map[string]string{}
+	at := names.FindAllStringSubmatchIndex(text, -1)
+
+	for i, name := range at {
+		end := len(text)
+		if i+1 < len(at) {
+			end = at[i+1][0]
+		}
+
+		out[text[name[2]:name[3]]] = text[name[1]:end]
+	}
+
+	return out
+}
+
+// GitHub refuses a whole run at its start where a job of a workflow that it
+// calls asks for more than the calling job grants, also a job the call skips.
+func TestWorkflowCallPermissions(t *testing.T) {
+	t.Parallel()
+
+	call := regexp.MustCompile(`(?m)^ {4}uses: \./\.github/workflows/(.+)$`)
+	ranks := []string{"", "none", "read", "write"}
+	calls := 0
+
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		name := filepath.Base(file)
+		text := workflow(t, name)
+
+		for job, body := range jobs(text) {
+			called := call.FindStringSubmatch(body)
+			if called == nil {
+				continue
+			}
+
+			calls++
+
+			granted, own := permitted(body, "    ")
+			if !own {
+				granted, _ = permitted(text, "")
+			}
+
+			callee := workflow(t, called[1])
+
+			for asking, body := range jobs(callee) {
+				asked, own := permitted(body, "    ")
+				if !own {
+					asked, _ = permitted(callee, "")
+				}
+
+				for scope, access := range asked {
+					if slices.Index(ranks, access) > slices.Index(ranks, granted[scope]) {
+						t.Errorf("%s: %s grants %s: %q, but %s of %s asks for %s",
+							name, job, scope, granted[scope], asking, called[1], access)
+					}
+				}
+			}
+		}
+	}
+
+	if calls == 0 {
+		t.Error("no workflow calls another")
+	}
+}
+
 // make zizmor runs the image tools/zizmor/Containerfile pins, of the
 // version ci.yml's zizmor-action installs, and fails while the two
 // differ; CI runs the action, and make -n zizmor, which checks that the

@@ -2664,11 +2664,14 @@
    * it, see PlannedLevel in performance.go, which contract.test.js checks:
    * the route's own where a leg is flown at it, as SkyDemon may keep that
    * where the pilot changed all its legs, else its highest leg's, as
-   * highest has it.
+   * highest has it. 5500 ft and FL55 are two levels.
    * @param {ServerRoute} route
    */
   function plannedLevel(route) {
-    const own = (p) => p.levelFt > 0 && p.levelFt === route.levelFt;
+    const own = (p) =>
+      p.levelFt > 0 &&
+      p.levelFt === route.levelFt &&
+      !!p.flightLevel === !!route.flightLevel;
     return route.points.some(own)
       ? { feet: route.levelFt, flightLevel: !!route.flightLevel }
       : highest(route);

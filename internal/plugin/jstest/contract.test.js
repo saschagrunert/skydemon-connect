@@ -450,6 +450,12 @@ test("the EFB's pilot log has the cruise of VATSIM's form", () => {
     },
     ["cruiseAt", "trueAirspeed", "plannedLevel", "enduranceOf"],
   );
+  // As PlannedLevel has it: 5500 ft and FL55 are two levels.
+  for (const flightLevel of [false, true]) {
+    const leg = { levelFt: 5500, flightLevel };
+    const route = { levelFt: 5500, flightLevel: !flightLevel, points: [leg] };
+    assert.equal(plannedLevel(route).flightLevel, flightLevel);
+  }
   assert.ok(cruiseGolden.length > 0, "no routes in the golden file");
   for (const [i, c] of cruiseGolden.entries()) {
     const level = plannedLevel(c.route).feet;

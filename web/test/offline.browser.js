@@ -165,6 +165,45 @@ browserTest(
   },
 );
 
+browserTest(
+  "an update whose list doesn't come leaves the version before as it is",
+  {
+    ...PHONE,
+    from: published,
+    serviceWorkers: "allow",
+    wrong:
+      /icons|Failed to load resource|Could not connect|FetchEvent\.respondWith received an error: TypeError: Load failed/,
+  },
+  async ({ page, url, server }) => {
+    await page.goto(url);
+    await awake(page);
+    const all = await kept(page, server.folder);
+
+    server.refused.set("SHA256SUMS", 0);
+    const newer = await server.next();
+    await page.reload();
+    await awake(page);
+    assert.equal(String(await folderOf(page)), newer);
+    while (server.refused.get("SHA256SUMS") === 0) {
+      await page.waitForTimeout(50);
+    }
+    // What it would do with that list takes less.
+    await page.waitForTimeout(1000);
+    const now = await page.evaluate(async () => {
+      const cache = await caches.open("skydemonconnect-planner");
+      return (await cache.keys()).map(({ url }) => url);
+    });
+    assert.deepEqual(
+      all.filter((one) => !now.includes(one)),
+      [],
+    );
+    server.stop();
+    await page.goto(url);
+    await awake(page);
+    assert.equal(String(await folderOf(page)), server.folder);
+  },
+);
+
 let release = () => {};
 browserTest(
   "over a slow connection the page says how much of the planner came, and asks for the airfields only then",

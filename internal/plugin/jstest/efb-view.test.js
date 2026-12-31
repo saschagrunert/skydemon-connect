@@ -1752,7 +1752,7 @@ test("routeHtml: on a diversion the alternate's row is the one flown to, with it
   const route = Object.assign({}, ROUTE, {
     alternate: { code: "AD03", lat: 0, lon: 3, levelFt: 4500 },
   });
-  const d = routeDetails(scope, route);
+  let d = routeDetails(scope, route);
   const to = {
     ata: null,
     nm: 12.3,
@@ -1818,6 +1818,17 @@ test("routeHtml: on a diversion the alternate's row is the one flown to, with it
   assert.match(rows({}, {}, 3)[n + 1][1], /^Nothing else known/);
   // On the way to the destination it has none.
   assert.equal(at(rows({}, { to: undefined })), -1);
+  // Of a route without any altitude, neither has it one.
+  const { alternate, points } = route;
+  const level = (p) => Object.assign({}, p, { levelFt: 0 });
+  d = routeDetails(
+    scope,
+    Object.assign(level(route), {
+      points: points.map(level),
+      alternate: level(alternate),
+    }),
+  );
+  assert.match(rows()[n][1], /^AD03 Alternate\|\|009\|/);
 });
 
 test("view: the METAR is with its field's runway while that shows, else in its own card", () => {

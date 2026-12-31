@@ -1118,7 +1118,7 @@
     const at = ata !== null ? ata : eta;
     return (
       point +
-      cell(altText(to.levelFt, to.flightLevel), "") +
+      cell(to.levelFt > 0 ? altText(to.levelFt, to.flightLevel) : "", "") +
       cell(String(track.deg).padStart(3, "0"), "") +
       cell(began.nm.toFixed(0), "") +
       cell(

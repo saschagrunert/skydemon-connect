@@ -199,13 +199,23 @@ export const isTooHigh = ({ question, list }, choice) =>
     (question !== "power" && list.some((other) => other.reached)));
 
 /**
- * Why a choice doesn't get to its altitude, see Choice.limit.
+ * What keeps a choice from its altitude, see Choice.limit, as it is told: one
+ * in steps is at that for some legs only, whatever all of the way is too
+ * short for.
+ *
+ * @param {Pick<Choice, "limit" | "levels">} choice
+ */
+export const toldLimit = ({ limit, levels }) =>
+  limit === "distance" && new Set(levels).size > 1 ? "leg" : limit;
+
+/**
+ * Why a choice doesn't get to its altitude.
  *
  * @param {Choice} choice
  * @returns {Words}
  */
-export function whyTooHigh({ limit, dist }) {
-  switch (limit) {
+export function whyTooHigh(choice) {
+  switch (toldLimit(choice)) {
     case "ceiling":
       return "above the aircraft's ceiling";
     case "leg":
@@ -213,7 +223,7 @@ export function whyTooHigh({ limit, dist }) {
     case "wind":
       return "too strong a wind";
     default:
-      return rich`too high for ${bold(`${Math.round(dist)} NM`)}`;
+      return rich`too high for ${bold(`${Math.round(choice.dist)} NM`)}`;
   }
 }
 
