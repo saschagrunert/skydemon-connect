@@ -201,6 +201,22 @@ export class Session {
   }
 
   /**
+   * The same with the airports too, by which the page knows the codes of
+   * airfields: where these don't come it fails. Files don't wait for them.
+   */
+  async named() {
+    await this.own();
+    await this.fetchNames();
+    return this.#inTurn(async () => {
+      const planner = await this.#own(await this.started);
+      if (!this.#named) {
+        throw this.#nameless;
+      }
+      return planner;
+    });
+  }
+
+  /**
    * Opens files beside the pilot's own, one after the other, and remembers
    * them for a reload, each in the place of the version of it that was open
    * before. All in one turn, as the example asked for meanwhile would close
@@ -797,6 +813,23 @@ export class Session {
       this.#isTerrainComing = false;
     }
     this.told.terrain();
+  }
+
+  /**
+   * Loads files of the ground for a flight that isn't there yet, whose altitude
+   * goes by it, but doesn't wait for them for long: without them it is flown
+   * without.
+   *
+   * @param {string[]} files QuickFile.terrain
+   */
+  async loadGround(files) {
+    const all = await Promise.race([
+      Promise.all(files.map((name) => this.#loadLate("terrain/" + name))),
+      after(PATIENCE).then(() => []),
+    ]).catch(() => []);
+    for (const bytes of all) {
+      this.planner?.ask("terrain", {}, bytes);
+    }
   }
 
   /**

@@ -121,12 +121,14 @@ function openOne(app, ids) {
     .filter(({ routes }) => routes.some(({ file }) => ids.includes(file)))
     .map(({ id, title, from, to, simulatorOnly, routes }) => ({
       ...{ id, title, from: from.id, to: to.id, simulatorOnly },
-      routes: routes.map(({ id, file, nm, source, wayBack, aircraft }) => ({
-        ...{ id, file, nm, source, wayBack },
-        name: aircraft.name,
-        registration: aircraft.registration,
-        isWhole: aircraft.from === "route",
-      })),
+      routes: routes.map(
+        ({ id, file, nm, source, wayBack, direct, aircraft }) => ({
+          ...{ id, file, nm, source, wayBack, direct },
+          name: aircraft.name,
+          registration: aircraft.registration,
+          isWhole: aircraft.from === "route",
+        }),
+      ),
     }));
   /** @type {LastFlight["did"]} */
   const did = {};
@@ -469,16 +471,22 @@ async function openAlone(app, last) {
   if (!whole) {
     return null;
   }
-  // What the browser doesn't keep would be lost: also of a file whose turn
-  // came before this one's.
-  const isAlone = (/** @type {Listing} */ list) =>
-    groupsOf(list).every(
-      (ids) => keepsFlights() && keptOf(idOf(ids)) !== undefined,
-    );
-  const { files, flight, lost } = await openWhole(app, whole, isAlone);
+  const { files, flight, lost } = await openWhole(app, whole, areKept);
   const notice = noticeOf(app, files, null, flight);
   return { flight, notice: notice ?? (lost ? craftless(lost) : null) };
 }
+
+/**
+ * Whether the browser keeps all flights that are open, for another one to take
+ * their place: else they would be lost. It is asked once it is the turn of the
+ * other's files, see Session.open.
+ *
+ * @param {Listing} list
+ */
+export const areKept = (list) =>
+  groupsOf(list).every(
+    (ids) => keepsFlights() && keptOf(idOf(ids)) !== undefined,
+  );
 
 /**
  * Where the aircraft it was flown in was forgotten.

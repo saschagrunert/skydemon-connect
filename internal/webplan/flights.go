@@ -58,7 +58,7 @@ func (p *Planner) regroup() {
 // crafts are all aircraft open and kept, the version to prefer first: that
 // of the .aircraft file opened last, then the kept one, and only then one
 // that another route's file holds, which is as old as that route may be: last
-// that of a way back the page made, a copy of what is here.
+// that of a file the page made, a copy of what is here.
 func (p *Planner) crafts() []*craft {
 	var files, held, copied []*craft
 
@@ -67,7 +67,7 @@ func (p *Planner) crafts() []*craft {
 		case f.Craft == nil:
 		case f.Head.Kind == FileAircraft:
 			files = append(files, f.Craft)
-		case f.Back != nil:
+		case f.isMade():
 			copied = append(copied, f.Craft)
 		default:
 			held = append(held, f.Craft)
@@ -206,7 +206,7 @@ func (r *planned) head() Route {
 		},
 	}
 
-	out.WayBack = r.File.Back != nil
+	out.WayBack, out.Direct = r.File.Back != nil, r.File.Direct
 
 	switch {
 	case r.Route.VFR:
@@ -250,6 +250,7 @@ func (r *planned) notes() []told {
 			"SID or a STAR, their way isn't in it.", false)
 	}
 
+	out = append(out, r.directNote()...)
 	out = append(out, r.backNote()...)
 
 	n := len(r.File.Head.Skipped)
@@ -280,7 +281,8 @@ func (r *planned) alike(other *planned) bool {
 }
 
 // group puts r into the flight it is a choice of, else into one of its own.
-// Of several SimBrief plans the newest is the flight's plan.
+// Of several SimBrief plans the newest is the flight's plan, and a direct line
+// the page made never is where the pilot has a route.
 func (p *Planner) group(r *planned) {
 	i := slices.IndexFunc(p.flights, func(f *flight) bool {
 		first := f.Routes[0]
@@ -302,6 +304,11 @@ func (p *Planner) group(r *planned) {
 		slices.SortStableFunc(f.Routes, func(a, b *planned) int {
 			return b.File.SimBrief.Generated.Compare(a.File.SimBrief.Generated)
 		})
+	} else if !r.File.Direct {
+		i := slices.IndexFunc(f.Routes, func(o *planned) bool { return o.File.Direct })
+		if i >= 0 {
+			f.Routes = slices.Insert(f.Routes[:len(f.Routes)-1], i, r)
+		}
 	}
 }
 

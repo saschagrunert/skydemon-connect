@@ -25,6 +25,12 @@ const AIRCRAFT = [
   `${EXAMPLE}Cessna 172 (D-EYYY).aircraft`,
 ];
 
+/** The calls that make a file. */
+const MAKERS = ["keep", "quick", "send", "skydemon", "starter", "wayBack"];
+
+/** The ends of a quick flight. */
+const LINE = { from: "edkb", to: "EDFE" };
+
 /** A route over two towns, and made-up names a few hundred metres off them. */
 const TOWNS_ROUTE = "internal/flightplan/testdata/Plauen - Zwickau.flightplan";
 const TOWNS = placesFile([
@@ -157,9 +163,7 @@ class Desk {
     }
     assert.deepEqual(contract.wrongIn(name, answer), [], said);
     assert.deepEqual(tooFine(answer, name), [], said);
-    const makes = ["keep", "send", "skydemon", "starter", "wayBack"].includes(
-      name,
-    );
+    const makes = MAKERS.includes(name);
     assert.equal(raw.bytes instanceof Uint8Array, makes, said);
     return { answer, bytes: raw.bytes };
   }
@@ -1421,6 +1425,7 @@ test("every call says what is wrong with it", () => {
       undefined,
       "gone",
     ],
+    ["quick", { ...LINE, aircraft: "a1" }, undefined, "gone"],
     ["plan", { ...flight, now }, undefined, "gone"],
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
@@ -1461,6 +1466,41 @@ test("every call says what is wrong with it", () => {
     assert.equal(desk.problem(name, arg, bytes), code, name);
   }
   assert.ok(desk.ask("version").version);
+});
+
+test("a quick flight is the direct line between two airfields", () => {
+  const desk = Desk.start();
+  const codes = { from: LINE.from, to: LINE.to };
+  // Without the airports there is none.
+  assert.deepEqual(desk.ask("quickEnds", codes), { from: null, to: null });
+  desk.airports();
+  AIRCRAFT.forEach((name) => desk.open(name));
+  const { from, to } = desk.ask("quickEnds", codes);
+  assert.deepEqual([from.id, to.id], ["EDKB", "EDFE"]);
+
+  const { aircraft } = desk.ask("list");
+  for (const { id, registration } of aircraft) {
+    const arg = { ...LINE, aircraft: id };
+    const { answer: made, bytes } = desk.call("quick", arg);
+    assert.equal(made.name, "EDKB-EDFE direct.flightplan");
+    const { file, list } = desk.open(made.name, bytes);
+    const [flight] = list.flights;
+    const [route] = flight.routes;
+    assert.equal(route.direct, true);
+    assert.equal(route.aircraft.registration, registration);
+    const { flown, notes } = planOf(desk, flight, {});
+    assert.ok(notes.some(({ code, check }) => code === "direct" && check));
+    checkBack(desk, flight, { picks: {} }, flown.dist);
+    checkLink(desk, flight, {});
+    desk.ask("close", { file: file.id });
+  }
+  const [{ id }] = aircraft;
+  for (const [ends, code] of [
+    [{ from: "EDXX", to: "EDFE" }, "gone"],
+    [{ from: "EDFE", to: "EDFE" }, "bad-call"],
+  ]) {
+    assert.equal(desk.problem("quick", { ...ends, aircraft: id }), code);
+  }
 });
 
 // What is read by calls as deep would throw, as the stack of a browser is

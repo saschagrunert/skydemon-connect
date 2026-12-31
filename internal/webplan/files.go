@@ -140,6 +140,8 @@ func readFile(name string, data []byte) (*opened, error) {
 		Powers:     nil,
 		Mixed:      nil,
 		Names:      nil,
+		Back:       nil,
+		Direct:     false,
 	}
 
 	err = f.read()
@@ -173,6 +175,10 @@ func (f *opened) read() error {
 
 	return err
 }
+
+// isMade reports whether the page made f, so that the pilot has it nowhere
+// else: a way back or a direct line.
+func (f *opened) isMade() bool { return f.Back != nil || f.Direct }
 
 // ofSimBrief reports whether a .flightplan of the name is one made of a
 // SimBrief plan, by the page or by the app's import, which both say so in
@@ -331,7 +337,7 @@ func (f *opened) readRoutes() error {
 		}
 	}
 
-	f.Back, _ = doc.readBack()
+	f.Back, f.Direct, _ = doc.readMark()
 
 	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(f.Data), nil)
 	if err != nil {

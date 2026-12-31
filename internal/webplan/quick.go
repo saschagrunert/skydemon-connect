@@ -1,0 +1,264 @@
+package webplan
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
+)
+
+// A quick flight is the straight line between two airfields the pilot names
+// by their codes, in an aircraft that is here, to see about what it takes
+// before SkyDemon has a route. It is a file for open, as a way back is, so
+// that all the page has works with it. Nobody planned its way: it leads
+// through any airspace, which a note says as long as it is that line.
+
+const (
+	// quickAboveFt is the least a quick flight is above its airfields: a
+	// usual altitude for a short one, where the ground asks for no more.
+	quickAboveFt = 2000
+	// halfCircle is where the tracks of the other direction begin, in degrees.
+	halfCircle = 180
+)
+
+// markDirectLine is behind the root's end of a quick flight, see markRE.
+const markDirectLine = "\n<!-- SkyDemonConnect: direct line -->"
+
+// quickName is in the name of a direct line's file, so that it never takes the
+// place of the pilot's own route between the two.
+const quickName = "direct"
+
+// quickEnds answers quickEnds.
+func (p *Planner) quickEnds(arg QuickEndsArg) (QuickEnds, error) {
+	out := QuickEnds{}
+
+	from, dest := p.places.ends(arg.From, arg.To)
+	if from != nil {
+		field := p.airfield(from.point())
+		out.From = &field
+	}
+
+	if dest != nil {
+		field := p.airfield(dest.point())
+		out.To = &field
+	}
+
+	return out, nil
+}
+
+// quick answers quick.
+func (p *Planner) quick(arg QuickArg) (QuickFile, []byte, error) {
+	c, err := p.craftOf(arg.Aircraft)
+	if err != nil {
+		return QuickFile{}, nil, err
+	}
+
+	from, dest := p.places.ends(arg.From, arg.To)
+	if from == nil || dest == nil {
+		return QuickFile{}, nil, problem(ProblemGone, "airfields "+arg.From+", "+arg.To)
+	}
+
+	if near(from.point(), dest.point()) {
+		return QuickFile{}, nil, problem(ProblemBadCall, "too near")
+	}
+
+	r := &flightplan.Route{
+		Points: []flightplan.Point{*from.point(), *dest.point()},
+		VFR:    true, AircraftReferred: true, Aircraft: c.Plane.Aircraft,
+	}
+
+	if cruise := cruiseOf(c.Plane, pickedLast(p.mine.Powers, c.Plane).Profile); cruise != nil {
+		r.CruiseProfile = cruise.Name
+	}
+
+	level, files := p.quickLevel(r, c.Plane.Flown.CeilingFt)
+	r.LevelFt, r.Points[1].LevelFt = level, level
+
+	data, err := quickFile(r, c)
+	if err != nil {
+		return QuickFile{}, nil, problem(ProblemInternal, err.Error())
+	}
+
+	last := quickName
+	if c.Head.SimulatorOnly {
+		last += " " + simOnly
+	}
+
+	name := fileName(from.Code+"-"+dest.Code, last, routeExt)
+
+	return QuickFile{Name: name, Terrain: files}, data, nil
+}
+
+// quickFile is r, in c, as a .flightplan with all of c in it and with its mark:
+// so it stays as it is once c is forgotten, and opens where SkyDemon lacks it.
+func quickFile(r *flightplan.Route, c *craft) ([]byte, error) {
+	data, err := putAircraft(flightplan.FormatRoutes(r), c.XML)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err = asDirectLine(data)
+	if err != nil {
+		return nil, err
+	}
+
+	routes, skipped, err := flightplan.ParseRoutes(bytes.NewReader(data), nil)
+	if err != nil || len(routes) != 1 {
+		return nil, fmt.Errorf("read the quick flight: %w",
+			errors.Join(append(skipped, err, errNoOneRoute)...))
+	}
+
+	return data, nil
+}
+
+// asDirectLine is data, a .flightplan without a mark, with that of a direct line.
+func asDirectLine(data []byte) ([]byte, error) {
+	doc, err := readDocument(data)
+	if err != nil {
+		return nil, problem(ProblemInternal, err.Error())
+	}
+
+	return doc.with([]edit{{From: doc.root.To, To: doc.root.To, Text: markDirectLine}})
+}
+
+// quickLevel is the altitude r, a quick flight, is flown at by an aircraft of
+// the ceiling, 0 for one not known: the lowest VFR cruising level of its
+// direction, as ICAO has them, that is clearFt above the highest ground within
+// terrainWithinNM and quickAboveFt above its airfields. The second are the
+// files of the ground it lacks: without them only the airfields count.
+func (p *Planner) quickLevel(r *flightplan.Route, ceilingFt int) (int, []string) {
+	start, end := &r.Points[0], &r.Points[1]
+	line := &flight{Head: Flight{From: p.airfield(start), To: p.airfield(end)}}
+	from, to := elevations(line)
+	fields := max(from, to, 0)
+	least := fields + quickAboveFt
+
+	ground, files := p.groundBelow(&pick{Flight: line, Route: &planned{Route: r}})
+	for _, one := range ground {
+		least = max(least, one.Ft+clearFt)
+	}
+
+	_, track := position.RhumbLine(start.Lat, start.Lon, end.Lat, end.Lon)
+
+	return cruisingLevel(track, least, fields+clearFt, ceilingFt), files
+}
+
+// cruisingLevel is the lowest VFR cruising level of a track that isn't below
+// least: odd thousands and 500 ft to the east, even ones to the west. Where
+// that is above the ceiling, 0 for none, it is the highest one that isn't, but
+// not below lowest.
+func cruisingLevel(track float64, least, lowest, ceiling int) int {
+	const (
+		apart = 2 * levelStepFt
+		east  = levelStepFt + roundFt
+		west  = apart + roundFt
+	)
+
+	level := east
+	if track >= halfCircle {
+		level = west
+	}
+
+	for level < least {
+		level += apart
+	}
+
+	if ceiling <= 0 {
+		return level
+	}
+
+	for level > ceiling && level-apart >= lowest {
+		level -= apart
+	}
+
+	if level > ceiling {
+		// No level of that direction is between the two.
+		level = min((lowest+roundFt-1)/roundFt*roundFt, flightplan.MaxLevelFt)
+	}
+
+	return level
+}
+
+// ends are the airfields of two codes, each nil where there is none. Of
+// several with one code, as a few small fields far apart have, it is the two
+// nearest to each other.
+func (a *places) ends(from, to string) (*place, *place) {
+	starts, stops := a.coded(from), a.coded(to)
+	if len(starts) == 0 || len(stops) == 0 {
+		return first(starts), first(stops)
+	}
+
+	best := [2]*place{starts[0], stops[0]}
+	least := math.Inf(1)
+
+	for _, start := range starts {
+		for _, stop := range stops {
+			m := position.DistanceM(start.Lat, start.Lon, stop.Lat, stop.Lon)
+			if m < least {
+				best, least = [2]*place{start, stop}, m
+			}
+		}
+	}
+
+	return best[0], best[1]
+}
+
+// first is the first of all, nil for none.
+func first(all []*place) *place {
+	if len(all) == 0 {
+		return nil
+	}
+
+	return all[0]
+}
+
+// coded are the airfields of a code, however it is typed, those without runways
+// only where no other has it: none for "", and with a nil a.
+func (a *places) coded(code string) []*place {
+	code = strings.TrimSpace(code)
+	if a == nil || code == "" {
+		return nil
+	}
+
+	var out []*place
+
+	for i := range a.All {
+		if one := &a.All[i]; one.Kind == PointAerodrome && strings.EqualFold(one.Code, code) {
+			out = append(out, one)
+		}
+	}
+
+	if slices.ContainsFunc(out, func(one *place) bool { return !one.Small }) {
+		out = slices.DeleteFunc(out, func(one *place) bool { return one.Small })
+	}
+
+	return out
+}
+
+// point is p as a route starts or ends there.
+func (p *place) point() *flightplan.Point {
+	return &flightplan.Point{Lat: p.Lat, Lon: p.Lon, Type: "Aerodrome", Aerodrome: true}
+}
+
+// directName is what the name of a file made of f has behind its airfields.
+func (f *opened) directName() string {
+	if !f.Direct {
+		return ""
+	}
+
+	return " " + quickName
+}
+
+// directNote says of r, where it is a direct line, what nobody looked at.
+func (r *planned) directNote() []told {
+	if !r.File.Direct {
+		return nil
+	}
+
+	return noted("", NoteDirect, "Direct line: airspace isn't checked.", true)
+}

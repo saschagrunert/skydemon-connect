@@ -38,6 +38,9 @@ type opened struct {
 	Mixed []int
 	// Back is what is told of a way back the page made, nil for others.
 	Back *back
+	// Direct is whether it is a direct line the page made, see quick, or the way
+	// back of one.
+	Direct bool
 	// Names are those it has of points, nil for any other file.
 	Names *knownNames
 }

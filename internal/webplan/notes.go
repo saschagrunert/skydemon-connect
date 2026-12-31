@@ -279,22 +279,44 @@ func loadNote(s *sums, add adder) {
 		return
 	}
 
-	fuel := fuelText(s.Tanks, picked.Flight.Head.FuelUnit)
+	usual := usualText(s)
 
-	from := "SkyDemon's usual fuel for this aircraft"
-	if picked.FuelFrom == FuelFromFull {
-		from = "full tanks"
+	if picked.Route.File.Direct {
+		usualNote(noFuel, noLoads, usual, add)
+
+		return
 	}
 
 	switch {
 	case noFuel && noLoads:
-		add(NoteFuel, true, "The route has no fuel and no loads. Counted with %s, %s, and its"+
-			" usual loads.", from, fuel)
+		add(NoteFuel, true, "The route has no fuel and no loads. Counted with %s, and its usual"+
+			" loads.", usual)
 	case noFuel:
-		add(NoteFuel, true, "The route has no fuel. Counted with %s, %s.", from, fuel)
+		add(NoteFuel, true, "The route has no fuel. Counted with %s.", usual)
 	case noLoads:
 		add(NoteFuel, true, "The route has no people or baggage. Counted with SkyDemon's usual"+
 			" loads for this aircraft.")
+	}
+}
+
+// usualText is the fuel counted where the route has none.
+func usualText(s *sums) string {
+	from := "SkyDemon's usual fuel for this aircraft"
+	if s.Pick.FuelFrom == FuelFromFull {
+		from = "full tanks"
+	}
+
+	return from + ", " + fuelText(s.Tanks, s.Pick.Flight.Head.FuelUnit)
+}
+
+// usualNote is the same for a direct line the page made: it never has any, so
+// that there is nothing to check.
+func usualNote(noFuel, noLoads bool, usual string, add adder) {
+	switch {
+	case noFuel && noLoads:
+		add(NoteFuel, false, "Counted with %s, and its usual loads.", usual)
+	case noFuel:
+		add(NoteFuel, false, "Counted with %s.", usual)
 	}
 }
 

@@ -158,6 +158,8 @@ export interface LastPart {
     source: "skydemon" | "simbrief";
     /** See Route.wayBack: not there in one kept by an older page. */
     wayBack?: boolean;
+    /** The same of Route.direct. */
+    direct?: boolean;
     /** The aircraft's. */
     name: string;
     registration: string;
@@ -288,6 +290,11 @@ export interface App {
    * closed, the kept aircraft are there. Before anything of theirs. */
   own(): Promise<Planner>;
   /**
+   * The same once it has the airports too, for what the pilot types as an
+   * airfield's code. It throws why they didn't come: nameless has the words.
+   */
+  named(): Promise<Planner>;
+  /**
    * The Go part with the example open, once both are loaded, null where the
    * pilot opened something of their own meanwhile. Where it fails noExample
    * has the words.
@@ -358,6 +365,8 @@ export interface App {
    * it, see View.updateTerrain and Session.fetchTerrain.
    */
   fetchTerrain(files: string[]): void;
+  /** Loads some for a flight to be made, but not for long, and shows nothing. */
+  loadGround(files: string[]): Promise<void>;
   /** What to say where the example can't be opened, by what example threw. */
   noExample(error: unknown): Notice;
   /**

@@ -172,6 +172,14 @@ const app = {
     return planner;
   },
 
+  async named() {
+    // As own does it, before what may take longer.
+    await app.own();
+    const planner = await session.named();
+    app.relist(planner.ask("list", {}));
+    return planner;
+  },
+
   async example() {
     await reopened;
     return session.example();
@@ -327,6 +335,7 @@ const app = {
   changeCurrency: (currency) => session.changeCurrency(currency),
 
   fetchTerrain: (files) => void session.fetchTerrain(files),
+  loadGround: (files) => session.loadGround(files),
 
   close(files) {
     session.close(files);

@@ -81,13 +81,15 @@ const newInFile = ({ changed }) =>
 
 /**
  * Whether a file for SkyDemon would be a new one: the pilot has none of a way
- * back the page made either.
+ * back or a direct line the page made either.
  *
  * @param {Flight} flight
  * @param {Plan} plan
  */
-export const isNewFile = (flight, plan) =>
-  routeOf(flight, plan).wayBack || newInFile(plan).length > 0;
+export const isNewFile = (flight, plan) => {
+  const { wayBack, direct } = routeOf(flight, plan);
+  return wayBack || direct || newInFile(plan).length > 0;
+};
 
 /** Where SkyDemon has its aircraft on a PC. */
 export const AIRCRAFT_FOLDER = "Documents, SkyDemon, Aircraft";

@@ -19,6 +19,7 @@ import {
 } from "./last.js";
 import { expected, keepsFlights, keptOf, lastCount } from "./lastkept.js";
 import { linesOf } from "./lastwords.js";
+import { quickPart } from "./quick.js";
 import {
   endImport,
   importAsks,
@@ -73,7 +74,7 @@ export function startView(app) {
     places.files.classList.toggle("main", !isAsking);
     hold(places.ways, [places.files, importPart(app) ?? places.import]);
     const rows = flightRows(app);
-    showLast(rows);
+    showLast(rows, quickPart(app));
     // Not while files are being opened, which would take its place.
     const isBusy = app.state.busy !== "";
     places.example.hidden = isBusy;
@@ -114,8 +115,9 @@ export function startView(app) {
  * that of one who wasn't, see .again in style.css.
  *
  * @param {Element[]} rows
+ * @param {Element | null} quick the form of the quick flight, below the ways in
  */
-function showLast(rows) {
+function showLast(rows, quick) {
   const isAgain = rows.length > 0;
   const { classList } = document.documentElement;
   classList.toggle("again", isAgain);
@@ -124,12 +126,12 @@ function showLast(rows) {
   fill(flights, rows);
   hold(section, isAgain ? AGAIN : first.all);
   const { example, heard, waits } = places;
-  hold(
-    places.todo,
-    first.todo.filter(
+  hold(places.todo, [
+    ...first.todo.filter(
       (one) => !isAgain || ![example, heard, waits].some((its) => its === one),
     ),
-  );
+    quick,
+  ]);
 }
 
 /**
