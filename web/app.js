@@ -177,7 +177,7 @@ const app = {
     return session.example();
   },
 
-  async open(sources, step = () => {}, isAlone = false) {
+  async open(sources, step = () => {}, isAlone = () => false) {
     await reopened;
     let lost = "";
     /** @type {Parameters<Session["open"]>[2]} */

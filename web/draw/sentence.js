@@ -13,6 +13,7 @@ import {
   isBlown,
   nameOfPlan,
   pickOf,
+  toldLimit,
   whyTooHigh,
 } from "./scene.js";
 import {
@@ -183,7 +184,9 @@ function tooHigh({ question, list, pick }) {
   }
   const first = pick.reached ? unreached[0] : pick;
   // What goes for the first may not for one with another reason.
-  const alike = unreached.filter(({ limit }) => limit === first.limit);
+  const alike = unreached.filter(
+    (choice) => toldLimit(choice) === toldLimit(first),
+  );
   const which = pick.reached
     ? inOneUnit(alike).join(alike.length === 2 ? " and " : ", ")
     : isBlown(pick)

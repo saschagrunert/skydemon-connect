@@ -61,6 +61,10 @@ async function keep(response) {
   if (!(await cache.match(list))) {
     coming = folder;
     const sums = await fetch(list);
+    if (!sums.ok) {
+      // Else what is kept would be a folder without its files.
+      return;
+    }
     const files = await filesIn(sums.clone());
     const names = [...files.keys()].filter((name) => !LATER.test(name));
     await cache.addAll(names.map((name) => PAGE + folder + name));

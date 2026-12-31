@@ -179,4 +179,16 @@ func TestPlannedLevelOfLegs(t *testing.T) {
 			t.Errorf("%s: %d, a flight level %v", tc.name, ft, isFL)
 		}
 	}
+
+	// 5500 ft and FL55 are two levels.
+	for _, isFL := range []bool{false, true} {
+		r := flightplan.Route{
+			LevelFt: 5500, FlightLevel: !isFL,
+			Points: []flightplan.Point{{Aerodrome: true}, {LevelFt: 5500, FlightLevel: isFL}},
+		}
+
+		if ft, got := r.PlannedLevel(); ft != 5500 || got != isFL {
+			t.Errorf("%d, a flight level %v, the leg's %v", ft, got, isFL)
+		}
+	}
 }

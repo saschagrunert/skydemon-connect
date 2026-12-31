@@ -89,6 +89,12 @@ jobs:
   ci:
     needs: check
     uses: ./.github/workflows/ci.yml
+    # What ci's jobs ask for, also of one a release skips: with less GitHub
+    # refuses the whole run at its start.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     with:
       release: true
 

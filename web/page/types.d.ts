@@ -327,7 +327,7 @@ export interface App {
   open(
     sources: Source[],
     step?: (done: number) => void,
-    isAlone?: boolean,
+    isAlone?: (list: Listing) => boolean,
   ): Promise<Opening>;
   /** An open file as it was opened, by OpenFile.id, null for none. */
   contentOf(file: string): StoredFile | null;

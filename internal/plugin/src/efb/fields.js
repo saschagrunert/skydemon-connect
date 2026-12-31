@@ -25,7 +25,8 @@
   // the SDK's MetarPhenomenonType: drizzle, rain and showers; snow grains
   // and snow; hail, small hail and ice pellets. And the bits of AMBIENT
   // PRECIP STATE.
-  const RAINS = [4, 15, 18];
+  const SHOWERS = 18;
+  const RAINS = [4, 15, SHOWERS];
   const SNOWS = [17, 19];
   const HAILS = [8, 9, 12];
   const SIM_RAIN = 4;
@@ -205,7 +206,8 @@
 
   /**
    * What phenomena, a METAR's, leave at its field, the worst of them, null
-   * for nothing: not those in its vicinity, or that come and go.
+   * for nothing: not those in its vicinity, or that come and go. Showers
+   * with snow are of that, not of rain.
    * @param {any} phenomena
    * @param {number | null} tempC
    * @returns {Fallen | null}
@@ -217,7 +219,9 @@
     const some = (of) => there.some((p) => of.includes(p.phenom));
     const freezing = there.some((p) => RAINS.includes(p.phenom) && p.freezing);
     if (freezing || !some(HAILS)) {
-      return fallenBy(some(RAINS), some(SNOWS), tempC, freezing);
+      const snow = some(SNOWS);
+      const rain = some(snow ? RAINS.filter((of) => of !== SHOWERS) : RAINS);
+      return fallenBy(rain, snow, tempC, freezing);
     }
     return { state: "wetsnow", why: "hail" };
   }

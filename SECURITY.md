@@ -368,14 +368,17 @@ text in a plugin's place, and so write it into the log:
 | `notes`: how a set-up set the cockpit, and a script's errors | 4.5 KiB       |
 | `freqs`: the departure's frequencies as a set-up read them   | 3 KiB         |
 | `plan`: the avionics' flight plan where you changed it       | 3 KiB         |
+| `procedures`: the SID, STAR and approach loaded, with limits | 900 bytes     |
+| `bugSet`: what the route plugin last set the heading bug to  | 512 bytes     |
 | the EFB app's pilot-log leg                                  | 1 KiB         |
 | the GPS's last and next waypoints                            | 64 bytes each |
 | the number of the EFB app's flight                           | 1 to 100000   |
 
-The first two and `plan` also go to the EFB app, whose page shows them as
-text, never as markup; the others are only logged. `plan`, points with
-their positions, isn't logged, and dropped, not cut, where it is longer
-or needs cleaning. `notes` are logged line by
+The first two, `plan`, `procedures` and `bugSet` also go to the EFB app,
+whose page shows them as text, never as markup; the others are only logged.
+`plan`, `procedures` and `bugSet` aren't logged. `plan`, points with their
+positions, and `procedures` are dropped, not cut, where they are longer or
+need cleaning. `notes` are logged line by
 line, whether changed or not, up to 100 lines an hour of each plugin,
 and 30 errors, each of 600 bytes at most. Past those, the log says once
 that they stop. An error is logged without the token below, the user name

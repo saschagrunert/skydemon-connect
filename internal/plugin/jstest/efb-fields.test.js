@@ -393,6 +393,12 @@ test("fields: what falls there wets the runway or covers it, not what is in the 
   assert.equal(of(5, { phenom: 15, vicinity: true }), null);
   assert.equal(of(5, { phenom: 15, tempo: true }), null);
   assert.equal(of(5, { phenom: 1 }), null);
+  // Showers of snow are snow, showers alone rain.
+  assert.equal(of(-2, { phenom: 18 }, { phenom: 19 }), "drysnow");
+  assert.equal(of(1, { phenom: 18 }, { phenom: 19 }), "wetsnow");
+  assert.equal(of(-2, { phenom: 18 }, { phenom: 15 }, { phenom: 19 }), "ice");
+  assert.equal(of(-2, { phenom: 18 }), "ice");
+  assert.equal(of(5, { phenom: 18 }), "wet");
   // Rain that freezes is ice, and hail, small hail and ice pellets lie there
   // as snow does, whatever falls with them.
   assert.equal(of(1, { phenom: 15, freezing: true }), "ice");

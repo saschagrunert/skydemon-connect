@@ -467,8 +467,39 @@ test("an altitude the flight doesn't get to is told with its reason", () => {
     sentence(hop, "altitude", { altitude: "10500" }),
     /^10,500 ft: too high for such a short leg, about [\d,]+ ft at most$/,
   );
-  // One with a reason of its own isn't told by another's: 12,500 ft is too
-  // high for all of the way, too.
+  // Nor, as it is at that altitude for one leg only, by all of its miles
+  // where these are too few, too.
+  assert.match(
+    sentence(
+      flightOf({
+        routes: {
+          "via ECHO": [
+            "EDKB:A:0 ECHO:R:7 FOXTROT:R:7 EDKX:A:6",
+            [2500, 9500, 2500],
+          ],
+        },
+      }),
+      "altitude",
+    ),
+    /^9,500 ft: too high for such a short leg, about [\d,]+ ft at most$/,
+  );
+  // All that are too high for a leg are told, whether they are for all of the
+  // way, too, or not.
+  assert.equal(
+    sentence(
+      flightOf({
+        routes: {
+          "via ECHO": [
+            "EDKB:A:0 ECHO:R:12 FOXTROT:R:12 EDKX:A:12",
+            [2500, 5500, 2500],
+          ],
+        },
+      }),
+      "altitude",
+    ).replace(/[\d,]+ ft at most$/, "…"),
+    "+1,000, +2,000, +3,000 ft: too high for such a short leg, about …",
+  );
+  // The highest, 12,500 ft, is too high for all of the way, too.
   const { list } = sceneOf(hop, "altitude", {});
   assert.deepEqual(
     list.map(({ name, limit }) => [name, limit]),

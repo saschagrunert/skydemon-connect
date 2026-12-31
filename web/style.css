@@ -2689,7 +2689,8 @@ noscript p {
   line-height: 1.3;
 }
 
-.rows.parts li > :first-child:has(.key) {
+.rows li > :first-child:has(.key) {
+  line-height: 1.3;
   padding-left: calc(0.625rem + 8px);
   text-indent: calc(-0.625rem - 8px);
 }
@@ -3717,6 +3718,17 @@ noscript p {
   }
 }
 
+/* A large text on a phone: the figure stands below the words. */
+@media (max-width: 15em) {
+  .all-ends {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strip-of {
+    grid-template-columns: 3rem minmax(0, 1fr);
+  }
+}
+
 .strip-of:active {
   background: var(--press);
 }
@@ -3766,6 +3778,13 @@ noscript p {
 
 .strip-of .to {
   text-align: right;
+}
+
+@media (max-width: 15em) {
+  .strip-of .to {
+    grid-column: 2;
+    text-align: left;
+  }
 }
 
 /* Why there is no figure, in a line of its own: the last column has room for

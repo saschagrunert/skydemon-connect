@@ -854,6 +854,28 @@ browserTest(
   },
 );
 
+browserTest(
+  "a file dropped just before one is tapped is open and kept beside it",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE);
+    await keeps(page, 1);
+    await close(page);
+    const release = await hold(page, "airports.txt");
+    await page.goto(url);
+    await flight(page, "EDKB-EDFE").waitFor();
+    await drop(page, await exampleFile(BACK));
+    await flight(page, "EDKB-EDFE").click();
+    release();
+    await facts(page).waitFor();
+    // There and back, as a trip, in the place of the one kept before.
+    await page.locator(".leg").nth(1).waitFor();
+    await written(page);
+    const [{ files }] = await stored(page);
+    assert.deepEqual(files.sort(), [BACK, THERE].sort());
+  },
+);
+
 browserTest("the example isn't one of them", PC, async ({ page, url }) => {
   await page.goto(url);
   await awake(page);

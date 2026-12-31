@@ -402,6 +402,24 @@ browserTest(
 );
 
 browserTest(
+  "with a text of twice the size a runway's sheet is no wider than a phone",
+  { ...PHONE, viewport: { width: 187, height: 422 }, answer: wind },
+  async ({ page, url }) => {
+    await fly(page, url, alternate());
+    await addWind(page);
+    for (const role of ["from", "to", "alternate"]) {
+      await tap(page, "runway-" + role);
+      await settled(page);
+      const [has, needs] = await page
+        .locator("dialog[open]")
+        .evaluate((one) => [one.clientWidth, one.scrollWidth]);
+      assert.ok(needs <= has, `${role}: ${needs} px in ${has}`);
+      await close(page);
+    }
+  },
+);
+
+browserTest(
   "one too short or tight is noted, and the note leads to it",
   { ...PC, answer: wind },
   async ({ page, url }) => {
