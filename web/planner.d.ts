@@ -133,6 +133,19 @@ export interface Calls {
    * too. Problems: gone, changed.
    */
   wayBack: { arg: WayBackArg; answer: WayBackFile };
+  /**
+   * Which airfields two codes are, once the airports are read. Of several with
+   * one code it is the two nearest to each other.
+   */
+  quickEnds: { arg: QuickEndsArg; answer: QuickEnds };
+  /**
+   * The direct line between two airfields, as a file for open, bytes out: VFR,
+   * with all of the aircraft in it, its power picked last and its usual load, at
+   * the lowest cruising level of its direction that is 1,000 ft above the ground
+   * within 5 NM and 2,000 ft above the airfields. Problems: gone, of the
+   * aircraft or an airfield, and bad-call for two less than 2 NM apart.
+   */
+  quick: { arg: QuickArg; answer: QuickFile };
 
   // The sums.
   /**
@@ -284,6 +297,26 @@ export interface WayBackArg {
    * after it lands in still air.
    */
   departure: number | null;
+}
+
+export interface QuickEndsArg {
+  /** Codes as typed, e.g. "edkb". */
+  from: string;
+  to: string;
+}
+
+/** The airfields of two codes, null for one that nobody knows. */
+export interface QuickEnds {
+  from: Airfield | null;
+  to: Airfield | null;
+}
+
+export interface QuickArg {
+  /** As in QuickEndsArg. */
+  from: string;
+  to: string;
+  /** Aircraft.id. */
+  aircraft: string;
 }
 
 /** What is picked for the airfields of a flight, each null for nothing. */
@@ -863,6 +896,11 @@ export interface Route {
   aircraft: RouteAircraft;
   /** Whether the page made it, see wayBack: SkyDemon doesn't have it. */
   wayBack: boolean;
+  /**
+   * Whether it is a direct line the page made, see quick, or the way back of
+   * one: SkyDemon doesn't have it, and nobody looked at the airspace.
+   */
+  direct: boolean;
 }
 
 /** What SimBrief itself plans, with its winds and its aircraft. */
@@ -2098,6 +2136,7 @@ export interface Note {
    * - "daylight": that a VFR flight takes off or lands between sunset and
    *   sunrise, and that it needs a flight plan at night, which nobody has to
    *   check.
+   * - "direct": that nobody looked at the airspace, see Route.direct.
    */
   code:
     | "aircraft"
@@ -2114,7 +2153,8 @@ export interface Note {
     | "routes"
     | "runway"
     | "way-back"
-    | "daylight";
+    | "daylight"
+    | "direct";
   /** The sentence, or two. */
   text: string;
   /** Whether the pilot has something to check: shown first, marked. */
@@ -2222,6 +2262,17 @@ export interface SkyDemonFile {
 export interface WayBackFile {
   /** E.g. "EDFE-EDKB.flightplan", as SkyDemonFile.name is. */
   name: string;
+}
+
+/** A quick flight, its content beside it. */
+export interface QuickFile {
+  /** E.g. "EDKB-EDFE direct.flightplan", as SkyDemonFile.name is. */
+  name: string;
+  /**
+   * The files of the ground on its way that aren't read, see
+   * PlanTerrain.files: its altitude is without that ground then.
+   */
+  terrain: string[];
 }
 
 /** SimBrief's dispatch page, filled in with the flight. */

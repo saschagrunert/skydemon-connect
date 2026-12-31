@@ -236,6 +236,14 @@ test("below it stand its aircraft, its length and the day of its file", () => {
   );
 });
 
+test("a direct line the page made says so", () => {
+  const flight = part("EDKB", "EDFE", route("a.1", { direct: true }));
+  assert.equal(
+    plain(aboutOf(last([flight]), NOW)),
+    "D-EXXX, direct line, 74 NM, saved yesterday",
+  );
+});
+
 test("a plan of SimBrief's says so, and one made of it", () => {
   const plan = route("s.1", { source: "simbrief" });
   const its = { ...part("EDKB", "EDFE", plan), simulatorOnly: true };

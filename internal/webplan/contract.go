@@ -463,6 +463,7 @@ type Route struct {
 	Onward    *float64         `json:"onward"`
 	Aircraft  RouteAircraft    `json:"aircraft"`
 	WayBack   bool             `json:"wayBack"`
+	Direct    bool             `json:"direct"`
 }
 
 // SimBriefFigures are SimBrief's own way, time and fuel of its plan, and the
@@ -1040,6 +1041,7 @@ const (
 	NoteRunway     NoteCode = "runway"
 	NoteWayBack    NoteCode = "way-back"
 	NoteDaylight   NoteCode = "daylight"
+	NoteDirect     NoteCode = "direct"
 )
 
 // Note is something to tell, in the app's words.
@@ -1101,6 +1103,31 @@ type WayBackArg struct {
 // WayBackFile is the file made of a flight's way back.
 type WayBackFile struct {
 	Name string `json:"name"`
+}
+
+// QuickEndsArg are the codes of two airfields, as typed.
+type QuickEndsArg struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// QuickEnds are the airfields of these, nil where there is none.
+type QuickEnds struct {
+	From *Airfield `json:"from"`
+	To   *Airfield `json:"to"`
+}
+
+// QuickArg asks for the direct line between two airfields in an aircraft.
+type QuickArg struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Aircraft string `json:"aircraft"`
+}
+
+// QuickFile is the file made of it, and the files of the ground it lacks.
+type QuickFile struct {
+	Name    string   `json:"name"`
+	Terrain []string `json:"terrain"`
 }
 
 // LeftOut is what SimBrief's page can't be told.

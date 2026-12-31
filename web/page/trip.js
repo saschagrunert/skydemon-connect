@@ -47,6 +47,9 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
   if (flight.routes.every(({ wayBack }) => wayBack)) {
     return "Way back, added here";
   }
+  if (flight.routes.every(({ direct }) => direct)) {
+    return "Direct line";
+  }
   if (first.source === "simbrief") {
     const file = list.files.find(({ id }) => id === first.file);
     return file?.generated
@@ -55,7 +58,10 @@ export function sourceOf(app, flight, together = flightsWith(app, flight)) {
   }
   const routes = together
     .flatMap((each) => each.routes)
-    .filter(({ source, wayBack }) => source === "skydemon" && !wayBack);
+    .filter(
+      ({ source, wayBack, direct }) =>
+        source === "skydemon" && !wayBack && !direct,
+    );
   const days = daysOf(
     routes.map(({ file }) => app.contentOf(file) ?? {}),
     Date.now(),

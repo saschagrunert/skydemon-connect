@@ -42,25 +42,36 @@ const (
 	markSID       = "sid"
 	markSTAR      = "star"
 	markAlternate = "alternate"
+	markDirect    = "direct"
 )
 
-// markRE is what tells a way back this page made, behind the root's end:
-// SkyDemon never gets it, see unmarked.
-var markRE = regexp.MustCompile(`^\s*<!-- SkyDemonConnect: way back((?: [a-z]+)*) -->`)
+// markRE is what tells a way back or a direct line this page made, behind the
+// root's end: SkyDemon never gets it, see unmarked.
+var markRE = regexp.MustCompile(
+	`^\s*<!-- SkyDemonConnect: (?:way back((?: [a-z]+)*)|direct line) -->`)
 
 // back is what is told of a way back the page made, nil for any other route.
 type back struct{ Words []string }
 
 func (b *back) has(word string) bool { return b != nil && slices.Contains(b.Words, word) }
 
-// readBack reads d's mark, nil without one, and where that ends.
-func (d *document) readBack() (*back, int) {
-	m := markRE.FindSubmatch(d.text[d.root.To:])
-	if m == nil {
-		return nil, d.root.To
+// readMark reads d's mark: what is told of a way back, nil for any other route,
+// whether it is a direct line, see quick, also the way back of one, and where
+// the mark ends.
+func (d *document) readMark() (*back, bool, int) {
+	mark := markRE.FindSubmatch(d.text[d.root.To:])
+	if mark == nil {
+		return nil, false, d.root.To
 	}
 
-	return &back{Words: strings.Fields(string(m[1]))}, d.root.To + len(m[0])
+	end := d.root.To + len(mark[0])
+	if mark[1] == nil {
+		return nil, true, end
+	}
+
+	words := strings.Fields(string(mark[1]))
+
+	return &back{Words: words}, slices.Contains(words, markDirect), end
 }
 
 // unmarked is data without its mark.
@@ -70,7 +81,7 @@ func unmarked(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	_, end := d.readBack()
+	_, _, end := d.readMark()
 
 	return d.with([]edit{{From: d.root.To, To: end, Text: ""}})
 }
@@ -116,9 +127,9 @@ func (k *pick) leavesBack(departure *int64) (time.Time, error) {
 
 // backName is what the file of the way back is called.
 func (k *pick) backName() string {
-	last := ""
+	last := k.Route.File.directName()
 	if k.Route.simulatorOnly() {
-		last = simOnly
+		last += " " + simOnly
 	}
 
 	head := &k.Flight.Head
@@ -170,7 +181,7 @@ func (k *pick) reversed(off time.Time) ([]byte, error) {
 	c.remove(alternates)
 	c.leave(off)
 
-	_, end := doc.readBack()
+	_, _, end := doc.readMark()
 	c.edits = append(c.edits, edit{
 		From: doc.root.To, To: end,
 		Text: "\n<!-- SkyDemonConnect: way back" + k.markOf(moved, len(alternates) > 0) + " -->",
@@ -187,6 +198,10 @@ func (k *pick) reversed(off time.Time) ([]byte, error) {
 // markOf are the words of the mark.
 func (k *pick) markOf(moved string, hasAlternate bool) string {
 	var words []string
+
+	if k.Route.File.Direct {
+		words = append(words, markDirect)
+	}
 
 	if moved != "" {
 		words = append(words, moved)

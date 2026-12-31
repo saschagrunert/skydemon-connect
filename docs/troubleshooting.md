@@ -1905,6 +1905,18 @@ figures. How they are made is in
   names what was left out. Pick another under **Altitude**, or change it in
   SkyDemon.
 
+- `Direct line: airspace isn't checked.`
+
+  [A quick flight](web.md#a-quick-flight) is the straight line between its
+  airfields. Plan the way around airspace in SkyDemon, save the route, and
+  open it here.
+
+- `No airfield EDXX`
+
+  No airfield in the page's data has that code. It takes the code
+  [OurAirports](https://ourairports.com) has for the airfield, which for a
+  small one may be another than SkyDemon's.
+
 - `The way there has other people, baggage or fuel by now. To have them here, too, close this flight and add it again.`
 
   You opened the way there again after you added its way back, which keeps

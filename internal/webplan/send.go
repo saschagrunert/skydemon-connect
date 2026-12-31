@@ -34,23 +34,22 @@ func (p *Planner) send(arg FlightArg) (SentFlight, []byte, error) {
 	}
 
 	r := picked.Route
-	if file.Same && (!file.WholeAircraft || r.File.Head.Routes > 1) {
+	switch {
+	case file.Same && (!file.WholeAircraft || r.File.Head.Routes > 1):
 		data, file.WholeAircraft, err = picked.alone()
-		if err != nil {
-			return SentFlight{}, nil, err
-		}
+	case r.File.Direct:
+		// Who gets it has to know, too, that nobody looked at its airspace.
+		data, err = asDirectLine(data)
+	}
+
+	if err != nil {
+		return SentFlight{}, nil, err
 	}
 
 	out := SentFlight{
-		Aboard:        nil,
+		Aboard:        picked.aboard(),
 		Registration:  picked.asRoute().Aircraft.Registration,
 		WholeAircraft: file.WholeAircraft,
-	}
-
-	for _, l := range picked.Loads {
-		if isPayload(l) {
-			out.Aboard = append(out.Aboard, Load{Name: l.Name, Kg: whole(l.Amount)})
-		}
 	}
 
 	files := []zipped{{Name: file.Name, Data: data}}
@@ -63,6 +62,19 @@ func (p *Planner) send(arg FlightArg) (SentFlight, []byte, error) {
 	data, err = zipOf(files)
 
 	return out, data, err
+}
+
+// aboard are the people and the baggage of k, as its file has them.
+func (k *pick) aboard() []Load {
+	var out []Load
+
+	for _, l := range k.Loads {
+		if isPayload(l) {
+			out = append(out, Load{Name: l.Name, Kg: whole(l.Amount)})
+		}
+	}
+
+	return out
 }
 
 // alone is the file of k's route, which is as the pilot has it, with this route

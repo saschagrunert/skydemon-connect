@@ -31,7 +31,7 @@ func (p *Planner) skydemon(arg FlightArg) (SkyDemonFile, []byte, error) {
 	}
 
 	data, whole, err := r.handedOver(want)
-	if err == nil && r.File.Back != nil {
+	if err == nil && r.File.isMade() {
 		data, err = unmarked(data)
 	}
 
@@ -46,14 +46,14 @@ func (p *Planner) skydemon(arg FlightArg) (SkyDemonFile, []byte, error) {
 }
 
 // asOpened reports whether the file of k's route is what w wants, as the
-// pilot has it: one of a SimBrief plan, or of a way back the page made, he
-// has none of. Of several routes that is so for another one than planned only
-// where the file opens with it.
+// pilot has it: one of a SimBrief plan, or one the page made, he has none of.
+// Of several routes that is so for another one than planned only where the file
+// opens with it.
 func (k *pick) asOpened(w *wanted) bool {
 	r := k.Route
 	was := r.Route
 
-	return r.File.SimBrief == nil && r.File.Back == nil && w.Craft == nil &&
+	return r.File.SimBrief == nil && !r.File.isMade() && w.Craft == nil &&
 		sameLevels(w.Route, was) && w.Route.CruiseProfile == was.CruiseProfile &&
 		(!w.Alone || was.Selected || !slices.Contains(k.Changed, QuestionRoute))
 }
@@ -149,6 +149,8 @@ func (k *pick) fileName(simulatorOnly bool) string {
 	if simulatorOnly {
 		last = simOnly
 	}
+
+	name += k.Route.File.directName()
 
 	if len(parts) > 0 {
 		between := " "

@@ -28,7 +28,8 @@ envelope, each with its weight">
 
 - [Your first comparison](#your-first-comparison)
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
-  [from the share sheet](#from-the-share-sheet)
+  [from the share sheet](#from-the-share-sheet),
+  [a quick flight](#a-quick-flight)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
   [trips and the way back](#trips-and-the-way-back), [cost](#cost)
 - [Fuel and reserves](#fuel-and-reserves)
@@ -162,6 +163,28 @@ the page in Safari, also where you have the page on the Home Screen: what
 that one keeps is its own. The files are in the address behind the `#`, which
 a browser doesn't send, and the page takes them out of it as it opens them.
 Safari's history may still have that address.
+
+### A quick flight
+
+To see about how long a flight takes and what it costs before you plan it,
+type the codes of its two airfields on the start page, e.g. `EDKB` and
+`EDFE`, and tap **Quick flight**. It is there once the page has an aircraft
+of yours, from a file you opened before. With several, pick one below the
+fields; at first it is that of the flight you used last.
+
+It opens as any flight, with the aircraft's usual fuel and loads in SkyDemon
+and the power you picked last for it, and stays among your last flights as
+`direct line`.
+
+**It is the straight line between the two, and nobody looked at its
+airspace**: the real way is longer where it leads around some. The page says
+so with the flight, also to whoever gets it [as a link](#send-it-as-a-link).
+
+Its altitude is the lowest VFR cruising level of the direction (odd thousands
+and 500 ft to the east, even ones to the west) that is 1,000 ft above the
+highest ground within 5 NM and 2,000 ft above the airfields, as far as the
+aircraft's ceiling allows. Pick another under **Altitude**, and plan the route
+itself in SkyDemon.
 
 ## Compare
 
@@ -542,8 +565,8 @@ a limit nothing is marked.
   Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose
   SkyDemon there. A browser that shares no files saves it instead: tap it in
   Downloads, then the share icon, and choose SkyDemon. On an Android tablet
-  or phone, tap it in Downloads. SkyDemon doesn't have a way back you added
-  until you save it and open it there.
+  or phone, tap it in Downloads. SkyDemon doesn't have a way back you added,
+  or a quick flight, until you save it and open it there.
 
 Where a phone has both ways side by side, they are called **To SimBrief**
 and **Save file**.
