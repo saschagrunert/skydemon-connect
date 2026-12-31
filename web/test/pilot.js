@@ -348,3 +348,21 @@ export const kept = (page) =>
     tab: { ...sessionStorage },
     browser: { ...localStorage },
   }));
+
+/** Stands in for the clipboard, which not every browser gives a test. */
+export const fakeClipboard = (page) =>
+  page.addInitScript(() => {
+    globalThis.copied = [];
+    globalThis.refuses = false;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          if (globalThis.refuses) {
+            throw new DOMException("no", "NotAllowedError");
+          }
+          globalThis.copied.push(text);
+        },
+      },
+    });
+    document.execCommand = () => false;
+  });

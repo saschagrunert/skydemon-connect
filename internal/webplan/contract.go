@@ -293,6 +293,11 @@ const (
 	ProblemNoFuelFlow          ProblemCode = "no-fuel-flow"
 )
 
+// ProblemNoCallsign is one with a flight plan for VATSIM and others.
+const (
+	ProblemNoCallsign ProblemCode = "no-callsign"
+)
+
 // The problems with a forecast.
 const (
 	ProblemWindLimit   ProblemCode = "wind-limit"
@@ -1118,6 +1123,25 @@ type SimBriefLink struct {
 	Steps     bool      `json:"steps"`
 	Departure *int64    `json:"departure"`
 	Planned   bool      `json:"planned"`
+}
+
+// FlightPlan is a flight as an ICAO flight plan, and VATSIM's form filled in
+// with it.
+type FlightPlan struct {
+	VATSIM           *string  `json:"vatsim"`
+	WithoutAlternate bool     `json:"withoutAlternate"`
+	Message          string   `json:"message"`
+	Missing          []string `json:"missing"`
+	Departure        int64    `json:"departure"`
+	EnduranceMin     *int     `json:"enduranceMin"`
+	Aboard           *int     `json:"aboard"`
+}
+
+// SentFlight is a flight to send as a link.
+type SentFlight struct {
+	Aboard        []Load `json:"aboard"`
+	Registration  string `json:"registration"`
+	WholeAircraft bool   `json:"wholeAircraft"`
 }
 
 // The units of a Value besides those of fuel, see

@@ -1,12 +1,13 @@
 /**
  * Files in the page's address, #open= and a zip of them in Base64: an iPhone
  * or iPad has no other way for its share sheet to open them in a page. A
- * Shortcut makes it, see docs/web.md. What stands behind the # isn't sent
- * to the server.
+ * Shortcut makes it, see docs/web.md, and so does the page itself of a flight
+ * to send, see send.js. What stands behind the # isn't sent to the server.
  */
 
 /** @import { Notice, Source } from "./types.d.ts" */
 
+import { toBase64 } from "./store.js";
 import { inBrackets, number } from "./text.js";
 
 const OPEN = "#open=";
@@ -28,6 +29,18 @@ const DEFLATED = 8;
 
 /** @param {string} hash that of an address */
 export const hasFiles = (hash) => hash.startsWith(OPEN);
+
+/**
+ * The address of this page with the files of a zip. Its Base64 is as an
+ * address has it, for what sends it on not to end it at a + or a =.
+ *
+ * @param {Uint8Array} zip
+ */
+export const linkOf = (zip) =>
+  location.origin +
+  location.pathname +
+  OPEN +
+  toBase64(zip).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
 /**
  * The files of an address. It throws where that isn't whole.

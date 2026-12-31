@@ -119,6 +119,13 @@ export interface Calls {
    */
   skydemon: { arg: FlightArg; answer: SkyDemonFile };
   /**
+   * The flight as picked to send as a link, bytes out: a zip of what skydemon
+   * makes, but of one route alone and with its aircraft where that is known,
+   * and of a .gpx with the names of its points that no other device knows. The
+   * air makes no difference to it. Problems: gone, changed.
+   */
+  send: { arg: FlightArg; answer: SentFlight };
+  /**
    * The way back of the flight as picked, see Flight.offersBack, as a file for
    * open, bytes out: its route the other way around, without SID, STAR and
    * alternate, its flight levels those of the other direction. Another
@@ -185,6 +192,11 @@ export interface Calls {
    * picked. Problems: gone, wind-gone, link-too-long.
    */
   simbriefLink: { arg: SimBriefLinkArg; answer: SimBriefLink };
+  /**
+   * The flight as picked as an ICAO flight plan, and VATSIM's form filled in
+   * with it. Problems: gone, wind-gone, no-callsign.
+   */
+  flightPlan: { arg: SimBriefLinkArg; answer: FlightPlan };
   /**
    * Reads a file of airports, bytes in, see internal/webplan's
    * airports.go: the page's own after the first drawing, or the example's
@@ -606,6 +618,8 @@ export interface Problem {
    * - "simbrief-refused": SimBrief said no otherwise, see detail.
    * - "simbrief-answer": SimBrief's answer can't be read, see detail.
    * - "link-too-long": the route is too long for SimBrief's page.
+   * - "no-callsign": the aircraft has no registration for the callsign of a
+   *   flight plan, or one of more than its 7 characters, see detail.
    * - "no-fuel-flow": the SimBrief plan has no fuel flow, so no aircraft
    *   is made of it.
    * - "wind-limit": Open-Meteo was asked too often from this connection.
@@ -636,6 +650,7 @@ export interface Problem {
     | "simbrief-answer"
     | "link-too-long"
     | "no-fuel-flow"
+    | "no-callsign"
     | "wind-limit"
     | "wind-refused"
     | "wind-answer"
@@ -2241,6 +2256,45 @@ export interface SimBriefLink {
    * planned was sent, and for another one of an Air.
    */
   planned: boolean;
+}
+
+/** A flight as an ICAO flight plan. */
+export interface FlightPlan {
+  /**
+   * VATSIM's flight plan form, filled in: nothing is filed until the pilot
+   * does it there. null for a route too long for a link.
+   */
+  vatsim: string | null;
+  /** Whether that is without the alternate, as it is too long with it. */
+  withoutAlternate: boolean;
+  /** The ICAO flight plan message, an item a line. */
+  message: string;
+  /**
+   * What the message has a placeholder for, as nobody told it, e.g. "aircraft
+   * type (ZZZZ)".
+   */
+  missing: string[];
+  /**
+   * The time off blocks: as in SimBriefLink.departure, but there always is
+   * one, in some 15 minutes where the route's is past or a day away.
+   */
+  departure: number;
+  /**
+   * What the message has no place for, and the pilot types in: how long the
+   * fuel lasts, and how many are aboard, the pilot too. null for not known.
+   */
+  enduranceMin: number | null;
+  aboard: number | null;
+}
+
+/** A flight to send as a link: what of it is of people, for the page to say. */
+export interface SentFlight {
+  /** The people and the baggage in it, by their places' names. */
+  aboard: Load[];
+  /** The aircraft's, "" for none. */
+  registration: string;
+  /** Whether it has all of the aircraft, not only its name. */
+  wholeAircraft: boolean;
 }
 
 /** A value to show: a number with its unit, or a text. */

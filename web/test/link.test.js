@@ -1,7 +1,7 @@
 /** The files of an address, see page/link.js. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filesOf, hasFiles } from "../page/link.js";
+import { filesOf, hasFiles, linkOf } from "../page/link.js";
 import { linkTo, zipOf } from "./zip.js";
 
 const ROUTE = {
@@ -30,6 +30,18 @@ test("the files come as they were, packed or not", async () => {
   assert.deepEqual(await read(linkTo([ROUTE, NAMES])), [ROUTE, NAMES]);
   const stored = { ...NAMES, isStored: true };
   assert.deepEqual(await read(linkTo([ROUTE, stored])), [ROUTE, NAMES]);
+});
+
+test("the page's own link has nothing an address is cut at", async () => {
+  globalThis.location = { origin: "https://a.b", pathname: "/planner/" };
+  // Of all sizes, as Base64 ends otherwise by them, and with all letters.
+  for (let size = 0; size < 6; size++) {
+    const all = { name: "a.gpx", buffer: Buffer.alloc(500 + size, "~?>ÿ") };
+    const link = linkOf(zipOf([{ ...all, isStored: true }]));
+    assert.match(link, /^https:\/\/a\.b\/planner\/#open=[\w-]+$/);
+    assert.deepEqual(await read(new URL(link).hash), [all]);
+  }
+  delete globalThis.location;
 });
 
 test("Base64 is read with line ends, escaped, and as an address has it", async () => {

@@ -560,6 +560,7 @@ function filesOf(app, flight) {
  *   | "simbrief-user"
  *   | "link-too-long"
  *   | "no-fuel-flow"
+ *   | "no-callsign"
  *   | "wind-limit"
  *   | "wind-refused"
  *   | "wind-answer"

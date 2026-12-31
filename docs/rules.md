@@ -1355,7 +1355,7 @@ SkyDemon's route, what it doesn't have left out:
 
 ## VATSIM's form
 
-<!-- forms/vatsim.go; webplan/eet.go; routeserver/formopen -->
+<!-- forms/vatsim.go; webplan/eet.go, flightplan.go; routeserver/formopen -->
 
 Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 
@@ -1392,6 +1392,11 @@ From SkyDemon's route and aircraft:
    most, opens neither the form nor SimBrief's page again, but once
    corrected in SkyDemon, for another route, or with the points' codes
    come.
+5. [In the web planner](web.md#file-it) it has what is picked there, the EET
+   the page shows, in the wind of a forecast, and is off blocks when that is
+   for, also more than a day ahead. A radio aid is named only as by a file or
+   SimBrief plan opened there. Beyond some 100 points it first goes without
+   its alternate, which the page says, then there is none.
 
 ## The ICAO flight plan
 

@@ -908,6 +908,23 @@ func TestOffBlock(t *testing.T) {
 	}
 }
 
+// A plan told to leave at another time has that in the message and VATSIM's
+// form, with its date.
+func TestLeaveAt(t *testing.T) {
+	t.Parallel()
+
+	r := parseFile(t, "Padova - TrevisoS.Angelo.flightplan")
+	p := newPlan(t, &r, nil, time.Date(2026, 11, 28, 12, 10, 0, 0, time.UTC))
+
+	p.LeaveAt(time.Date(2026, 12, 1, 0, 30, 50, 0, time.FixedZone("CET", 3600)))
+
+	message := p.Message()
+	if !strings.Contains(message, "-ZZZZ2330\n") || !strings.Contains(message, " DOF/261130 ") ||
+		strings.Count(message, "DOF/") != 1 || query(t, &p).Get("raw") != message {
+		t.Errorf("%s\n%s", message, query(t, &p).Get("raw"))
+	}
+}
+
 // Only an ICAO code is one: the sim has codes of its own for strips
 // without, and an airport over a nautical mile away is another.
 func TestAerodromes(t *testing.T) {

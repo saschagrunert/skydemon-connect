@@ -25,11 +25,17 @@ func (p *Planner) simbriefLink(arg SimBriefLinkArg) (SimBriefLink, error) {
 // linkOf is SimBrief's dispatch page filled in with picked at the time now,
 // as the app's Plan in SimBrief fills it in, see forms.Plan.SimBriefLink.
 func (p *Planner) linkOf(picked *pick, now time.Time) (SimBriefLink, error) {
+	return p.linkOfRoute(picked, p.formRoute(picked), now)
+}
+
+// formRoute is picked as the route a form is filled in with, SimBrief's or
+// VATSIM's.
+func (p *Planner) formRoute(picked *pick) *flightplan.Route {
 	r := picked.asRoute()
 	// As counted here, also where the route itself has none.
 	r.Loads = picked.Loads
 
-	// SimBrief plans for the time the wind here is of.
+	// It is planned for the time the wind here is of.
 	if picked.Air != nil {
 		r.Departure = picked.Air.Off.UTC()
 	}
@@ -45,7 +51,16 @@ func (p *Planner) linkOf(picked *pick, now time.Time) (SimBriefLink, error) {
 		r.Aircraft.Registration, r.Aircraft.Type = plan.Registration, plan.AircraftType
 	}
 
-	return p.linkOfRoute(picked, r, now)
+	return r
+}
+
+// leaveAsPicked has plan leave when the wind of picked is of: the pilot picked
+// that time, so it is this flight's however far ahead, where a route's own a
+// day away may be a past flight's.
+func leaveAsPicked(plan *forms.Plan, picked *pick) {
+	if air := picked.Air; air != nil && air.Off.After(plan.OffBlock) {
+		plan.LeaveAt(air.Off)
+	}
 }
 
 // linkOfRoute is linkOf's of r, which is picked as a route.
@@ -63,11 +78,7 @@ func (p *Planner) linkOfRoute(
 		asPlanned(&plan, own, picked.Craft != nil)
 	}
 
-	// The pilot picked the time the wind is of, so it is this flight's
-	// however far ahead: a route's own a day away may be a past flight's.
-	if air := picked.Air; air != nil && air.Off.After(plan.OffBlock) {
-		plan.OffBlock = air.Off.UTC().Truncate(time.Minute)
-	}
+	leaveAsPicked(&plan, picked)
 
 	plan.SimBriefPounds = p.pounds(r)
 	plan.SimBriefAirframes = p.airframesOf(r.Aircraft.Registration)

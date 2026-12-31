@@ -50,7 +50,9 @@
 //     with only the picked values replaced: document.go and outline.go know
 //     where in it these are, change.go replaces them and compares what comes
 //     out, names.go names it. wayback.go makes the way back of a flight, a
-//     file to open here. simbrieflink.go fills in SimBrief's page.
+//     file to open here, and send.go packs a flight for a link.
+//     simbrieflink.go fills in SimBrief's page, and flightplan.go VATSIM's
+//     form and the ICAO flight plan.
 //   - The aircraft's page: aircraft.go compares SkyDemon's with SimBrief's,
 //     starter.go makes one for SkyDemon of SimBrief's, and values.go has the
 //     values both tell of. performance.go says what one does at an altitude,

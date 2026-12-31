@@ -35,7 +35,8 @@ envelope, each with its weight">
 - [Weight and balance](#weight-and-balance)
 - [Takeoff and landing](#takeoff-and-landing):
   [METAR and TAF](#metar-and-taf), [crosswind limit](#crosswind-limit)
-- [Take it along](#take-it-along)
+- [Take it along](#take-it-along): [send it as a link](#send-it-as-a-link),
+  [file it](#file-it)
 - [Aircraft](#aircraft)
 - [What stays on your device](#what-stays-on-your-device)
 - [How the figures are made](#how-the-figures-are-made)
@@ -547,6 +548,39 @@ a limit nothing is marked.
 Where a phone has both ways side by side, they are called **To SimBrief**
 and **Save file**.
 
+**Send or file**, on a PC below these, on a tablet or phone at the foot of the
+page, has the other ways:
+
+### Send it as a link
+
+**Send as a link**, or **Copy the link**, makes a link that holds the flight
+as you picked it: open it on your PC, or give it to another pilot. It opens
+in the planner of whoever has it, with the names of the waypoints and with the
+aircraft, where you have that open or kept. The forecast isn't in it: that is
+got anew there.
+
+**Whoever has the link sees who is aboard:** the names and the weights in the
+route, and the aircraft's registration. The page lists them above the button.
+To send a flight without them, change them in SkyDemon first. Nothing is
+uploaded, so a link can't be taken back either. It is long, some 2,000
+characters for the example: an app that cuts it breaks it, and the page
+then says so.
+
+### File it
+
+- **File on VATSIM** opens VATSIM's form, filled in with the flight as you
+  picked it, also with a way back. Log in there, check it, and press File.
+- **Copy the ICAO flight plan** copies the same as an ICAO message, for
+  [IVAO and other networks](flight-plans.md#filing-on-ivao-and-other-networks).
+  Type in the endurance and the people aboard there: the button names them once
+  you tapped it.
+
+Both have the time in the air the page shows, and leave when the forecast is
+for, or when the route does, but not in the past nor, without a forecast,
+more than a day ahead: then it is in some 15 minutes. They need the aircraft's
+registration, for the callsign, of at most 7 characters without its dash. What
+the form has otherwise is in [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
+
 ## Aircraft
 
 **Aircraft** shows what your aircraft does, by its values in SkyDemon: a
@@ -618,14 +652,19 @@ Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again
 brings its aircraft along.
 
-It sends something to SimBrief only as you tap, and to Open-Meteo and
-metars.eu first as you tap, then by itself, too:
+It sends something to SimBrief and VATSIM only as you tap, and to Open-Meteo
+and metars.eu first as you tap, then by itself, too:
 
 - **Import latest SimBrief plan** sends your SimBrief user.
 - **Plan in SimBrief** opens SimBrief's page with the flight in its
   address: the route, its altitude and departure, the callsign, people,
   baggage and fuel, and the aircraft with its registration or, for one you
   saved in SimBrief, by its ID there, which holds your pilot ID.
+- **File on VATSIM** opens VATSIM's form with the flight in its address: the
+  route, its altitude, departure and times, and the aircraft with its
+  registration, equipment and Mode S address, not who is aboard.
+- **Send as a link** and **Copy the link** send nothing themselves: the
+  [link](#send-it-as-a-link) goes where you send it, with who is aboard.
 - **Add forecast**, **Get this forecast**, **Get the newest** and **Try
   again** ask [Open-Meteo](https://open-meteo.com) for the wind, and for the
   air at the ground for the takeoff and the landing. It gets your airfields
@@ -652,7 +691,7 @@ metars.eu first as you tap, then by itself, too:
   everything** turns it off, too: then it waits for your tap again.
 
 GitHub serves the page and so sees your IP address, as every website
-does, and SimBrief sees it as you tap one of its two. Of a flight GitHub can
+does, and SimBrief and VATSIM see it as you go there. Of a flight GitHub can
 tell the part of the world, 20° by 20°, as the page loads the
 [ground](#the-highest-ground) there. See also the
 [privacy policy](../README.md#privacy-policy).

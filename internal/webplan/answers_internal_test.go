@@ -65,17 +65,23 @@ func TestAnswers(t *testing.T) {
 	ask("plan", FlightArg{Flight: mine, Picks: picked, Now: now})
 	ask("skydemon", FlightArg{Flight: mine, Picks: picked, Now: now})
 	ask("simbriefLink", SimBriefLinkArg{Flight: mine, Picks: picked, Now: now})
+	ask("flightPlan", SimBriefLinkArg{Flight: mine, Picks: picked, Now: now})
+	ask("send", FlightArg{Flight: mine, Picks: picked, Now: now})
 	ask("trip", TripArg{Trip: p.trips[0].Head.ID})
 
 	for _, f := range p.flights {
-		if plan := f.Routes[0].File.SimBrief; plan != nil {
-			ask("plan", FlightArg{Flight: f.Head.ID, Now: now})
-			ask("simbriefLink", SimBriefLinkArg{Flight: f.Head.ID, Now: now})
-			ask("starter", FileArg{f.Routes[0].File.Head.ID})
-			ask("aircraft", AircraftPageArg{
-				Aircraft: f.Head.Planned.Aircraft, File: f.Routes[0].File.Head.ID,
-			})
+		if f.Routes[0].File.SimBrief == nil {
+			continue
 		}
+
+		ask("plan", FlightArg{Flight: f.Head.ID, Now: now})
+		ask("simbriefLink", SimBriefLinkArg{Flight: f.Head.ID, Now: now})
+		ask("flightPlan", SimBriefLinkArg{Flight: f.Head.ID, Now: now})
+		ask("send", FlightArg{Flight: f.Head.ID, Now: now})
+		ask("starter", FileArg{f.Routes[0].File.Head.ID})
+		ask("aircraft", AircraftPageArg{
+			Aircraft: f.Head.Planned.Aircraft, File: f.Routes[0].File.Head.ID,
+		})
 	}
 
 	ask("aircraft", AircraftPageArg{

@@ -24,6 +24,7 @@ import {
   aircraftStored,
   changed,
   exampleFile,
+  fakeClipboard,
   goTo,
   kept,
   open,
@@ -206,24 +207,6 @@ browserTest(
     await registration.getByText("D-EYYY").waitFor();
   },
 );
-
-/** Stands in for the clipboard, which not every browser gives a test. */
-const fakeClipboard = (page) =>
-  page.addInitScript(() => {
-    globalThis.copied = [];
-    globalThis.refuses = false;
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (text) => {
-          if (globalThis.refuses) {
-            throw new DOMException("no", "NotAllowedError");
-          }
-          globalThis.copied.push(text);
-        },
-      },
-    });
-    document.execCommand = () => false;
-  });
 
 browserTest(
   "each value goes to SimBrief by one tap",

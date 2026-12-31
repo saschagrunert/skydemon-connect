@@ -674,7 +674,11 @@ ask it for anything.
   or pilot ID and SkyDemonConnect's name and version as `client=`.
   **Plan in SimBrief** opens SimBrief's page with the flight in its
   address: the route, its times, the aircraft and its load, or your
-  SimBrief airframe's Internal ID, which holds your pilot ID. As you tap
+  SimBrief airframe's Internal ID, which holds your pilot ID. **File on
+  VATSIM** opens VATSIM's form (`my.vatsim.net`) with the flight in its
+  address: the route, its times and its endurance, the callsign, and the
+  aircraft with its equipment and, where SkyDemon has it, its Mode S address,
+  but not who is aboard. Neither is told the page's address. As you tap
   **Add forecast**, **Get this forecast**, **Get the newest** or **Try
   again**, the page asks Open-Meteo (`api.open-meteo.com`) for the wind,
   and for the air and the rain at the ground: at places on a grid of
@@ -712,12 +716,20 @@ ask it for anything.
   Open-Meteo and metars.eu see those to them, each with your IP address.
 - **What a link can open.** An address of the page with `#open=` has files
   in it, for [the share sheet of an iPhone or
-  iPad](docs/web.md#from-the-share-sheet): the page opens them without a
+  iPad](docs/web.md#from-the-share-sheet) and for a flight [sent as a
+  link](docs/web.md#send-it-as-a-link): the page opens them without a
   tap, as if you had picked them, and takes them out of the address. A
   browser doesn't send that part, but may keep it in its history. Anybody can
   make such a link. It can do no more than a file you open: it may take the
   place of the oldest of your last flights, and of an aircraft you have
   here, which the page says, with a way back.
+- **What a link you send holds.** **Send or file** makes such a link of a
+  flight: its route's file whole, so with the names and weights of the people
+  in it, and the aircraft with its registration, and the names of its
+  waypoints. The page lists the people, their weights and the registration
+  before you send it. The link isn't encrypted and has no end: whoever gets it,
+  and each service it is sent by, can read the flight. The page itself uploads
+  nothing of it.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,
