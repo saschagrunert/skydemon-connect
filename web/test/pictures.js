@@ -218,6 +218,10 @@ async function pictureOf(browser, url, picture) {
   );
   const page = await context.newPage();
   await dateIs(page.context(), NOW);
+  // The chart isn't the project's own.
+  await page.addInitScript(() =>
+    localStorage.setItem("skydemonconnect.planner.chart", "false"),
+  );
   await page.goto(url);
   await awake(page);
   await act(page);

@@ -77,6 +77,9 @@ export function clearBeyond(data, width) {
   }
 }
 
+/** What pictures are read with, one after the other: each new one takes 1 MB. */
+let reader = /** @type {CanvasRenderingContext2D | null} */ (null);
+
 /**
  * A picture of the chart as it is to be seen: itself, one without what is
  * beyond the chart, or null for nothing.
@@ -86,19 +89,30 @@ export function clearBeyond(data, width) {
  */
 export function withoutBeyond(image) {
   const { naturalWidth: width, naturalHeight: height } = image;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const pen = canvas.getContext("2d", { willReadFrequently: true });
-  if (!pen) {
+  reader ??= penOf(width, height, { willReadFrequently: true });
+  if (!reader) {
     return image;
   }
-  pen.drawImage(image, 0, 0);
-  const pixels = pen.getImageData(0, 0, width, height);
+  // It is clear again by that, too.
+  Object.assign(reader.canvas, { width, height });
+  reader.drawImage(image, 0, 0);
+  const pixels = reader.getImageData(0, 0, width, height);
   const left = clearBeyond(pixels.data, width);
   if (left === "cut") {
-    pen.putImageData(pixels, 0, 0);
-    return canvas;
+    const pen = penOf(width, height);
+    pen?.putImageData(pixels, 0, 0);
+    return pen?.canvas ?? null;
   }
   return left === "whole" ? image : null;
+}
+
+/**
+ * @param {number} width
+ * @param {number} height
+ * @param {CanvasRenderingContext2DSettings} [settings]
+ */
+function penOf(width, height, settings) {
+  const canvas = document.createElement("canvas");
+  Object.assign(canvas, { width, height });
+  return canvas.getContext("2d", settings);
 }

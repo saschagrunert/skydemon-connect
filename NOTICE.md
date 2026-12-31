@@ -124,12 +124,12 @@ Once you added a forecast the planner shows weather data by
 (NOAA), ICON-D2 and ICON-EU (DWD) and IFS (ECMWF), which the page
 interpolates. Neither the page nor the source contains any of it.
 
-Once you turn on the chart the planner shows that of the open flightmaps
-association, [openflightmaps.org](https://www.openflightmaps.org/), under the
-OFMA General Users' License, with the ground of © OpenStreetMap contributors,
-under the [Open Database License](https://www.openstreetmap.org/copyright), and
-elevation data of NASA. It isn't certified, and never a primary source for
-navigation. Neither the page nor the source contains any of it.
+On its maps the planner shows the chart of the open flightmaps association,
+[openflightmaps.org](https://www.openflightmaps.org/), under the OFMA General
+Users' License, with the ground of © OpenStreetMap contributors, under the
+[Open Database License](https://www.openstreetmap.org/copyright), and elevation
+data of NASA. It isn't certified, and never a primary source for navigation.
+Neither the page nor the source contains any of it.
 
 With a forecast it shows METARs and TAFs of the Aviation Weather Center of
 NOAA, which are in the public domain, as [metars.eu](https://metars.eu/)
