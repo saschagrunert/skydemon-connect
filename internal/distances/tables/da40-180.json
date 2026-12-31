@@ -29,6 +29,11 @@
       {"mass": 1200, "ft": 8000, "roll": [679, 775, 885, 1019, 1220], "over": [1011, 1148, 1282, null, null]}
     ]
   },
+  "rotates": [
+    {"flaps": true, "rows": [
+      {"mass": 1200, "kt": [59, 59]}
+    ]}
+  ],
   "landing": {
     "setting": "flaps LDG",
     "temps": [0, 10, 20, 30, 40],

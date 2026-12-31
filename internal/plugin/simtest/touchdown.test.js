@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { session } = require("./world.js");
 const { EDAA, EDBB, route } = require("./places.js");
-const { along } = require("./sim.js");
+const { along, courseTo } = require("./sim.js");
 
 /** Gives airport a runway 09/27, 1000 m long, in the sim of world, with more. */
 function withRunway(world, airport, more = {}) {
@@ -82,6 +82,32 @@ test("a bounce costs the landing a star, not the aircraft settling on its wheels
       /^Landed at EDBB \| 3 and a half of 5 stars \| .* \| Landing \| 3 of 5 stars \| : Firm, bounced once \| RWY 09, 2\d0 m past .* \| 240 \| ft\/min/;
     assert.match(page.said("landed"), said);
     assert.match(efb.open().said("landed"), said);
+  }));
+
+test("the takeoff has its line in the summary, and the log what was seen of it, from the roll to 500 ft", () =>
+  session({ avionics: null }, async (world) => {
+    const { pilot, skyDemon, efb } = world;
+    const course = courseTo(EDAA, EDBB);
+    // It taxies 300 m before it rolls.
+    const { lat, lon } = along(EDAA, course, 700 / 1852);
+    const more = { latitude: lat, longitude: lon, direction: course };
+    withRunway(world, EDAA, { ...more, width: 30, primaryThresholdLength: 0 });
+    withRunway(world, EDBB);
+    const page = efb.open();
+    skyDemon.save(route(EDAA, EDBB), { ago: 3600 });
+    await pilot.prepare();
+    await pilot.depart(EDBB);
+    pilot.touchdownFps = 2.7;
+    await pilot.flyTo(EDBB);
+    await pilot.land();
+    await pilot.taxi(40);
+    assert.match(
+      page.said("landed"),
+      /^Landed at EDBB \| .* \| Takeoff \| 5 of 5 stars \| : Straight \| 0 kt crosswind .* \| Approach \| .* \| Landing \| /,
+    );
+    efb.log.told(
+      /^takeoff: RWY \d\d of EDAA: 5 stars: Straight, .* m rolled, /,
+    );
   }));
 
 /**

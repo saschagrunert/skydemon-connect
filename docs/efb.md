@@ -330,14 +330,16 @@ On the way to the alternate.
 alt="The page Flight after the landing: the ground, ATIS and tower of EDFE
 as buttons; Next: EDFE-EDKB, route 2 of 2, with its distance, time and fuel,
 and to set the parking brake and stop the engine; Landed at EDFE with five
-stars, 15:34Z; the approach, five stars, by eye, steady 3.4 degrees to the
+stars, 15:35Z; the takeoff, five stars, straight, on speed; the approach, five stars, by eye, steady 3.4 degrees to the
 threshold; the landing, five stars, soft, in the touchdown zone; 160 ft/min on a
 scale from soft over firm to hard; the approach from the side, on its path all
 the way down; runway 26 to scale, the aircraft where it touched down, 280 m past
 the threshold and 2 m left of centre, that also as a dot on a small runway
-ahead, and what the landing was calculated to need, 580 of 1,400 m; a table of
+ahead, and what the landing was calculated to need, 580 of 1,400 m; runway 29 of the
+takeoff at EDKB alike, 380 m on the ground and up to 2 m left of centre,
+calculated to need 260 m on the ground and 480 m to 50 ft; a table of
 the flight and block time, fuel used, distance, cruise and fuel burn, flown,
-planned and their difference, with bars of the time and the fuel, 8 minutes more
+planned and their difference, with bars of the time and the fuel, 9 minutes more
 for the headwind and a longer way; the block times; and the next route's pilot
 log">
 
@@ -732,12 +734,14 @@ by the route from its start to its destination, it compares:
 
 - **Block time**, which a route doesn't plan.
 
-Beside where you landed are the stars of the flight's end, the approach and
-the landing together, and below them each of the two with its own stars and a
-line that says why it has fewer than five:
+Beside where you landed are the stars of the flight, the takeoff, the approach
+and the landing together, and below them each of the three with its own stars
+and a line that says why it has fewer than five:
 
 ```text
 Landed at EDFE  ★★★½☆
+Takeoff   ★★★★☆  Rotated 7 kt early
+                 rotated at 62 KIAS · off at 71 · handbook 69 · 4 kt crosswind · 1 kt headwind
 Approach  ★★★★☆  ILS 26, a bit high at first
                  localizer within 1 dot · glideslope up to 1.3 dots high
 Landing   ★★★☆☆  Firm, bounced once
@@ -747,10 +751,17 @@ Landing   ★★★☆☆  Firm, bounced once
 Below them is how fast you touched down, e.g. **270 ft/min**, on a scale from
 soft over firm to hard, whose steps are [the stars'](rules.md#the-stars).
 
-The stars at the top are the mean of both, in half stars, but one star more
-than the worse of them at most. Your time, fuel and distance don't count, as
+The stars at the top are the mean of all, in half stars, but one star more
+than the worst of them at most. Your time, fuel and distance don't count, as
 wind and a change of plan move them. The stars say how near you were to the
-usual way down, no more: they are no judgement of safety.
+usual way up and down, no more: they are no judgement of safety.
+
+A takeoff near the runway's centre line, at about the handbook's speed, without
+settling back or sinking, and straight on until 500 ft above the ground costs
+none. Some drift in a crosswind is fine. MSFS doesn't tell when you rotate, so
+it is told by the nose coming up. For an aircraft without
+[speeds of its handbook](distances.md#the-handbooks) yours are shown, but cost
+nothing.
 
 A soft landing within the first third of the runway, near its centre line and
 without a bounce costs none, nor does an approach within half a dot of the
@@ -774,7 +785,11 @@ ground, is as calculated too: how far you rolled isn't measured. Below its far
 end, where there is room, is the runway ahead as you see it, with a dot as far
 beside its centre line as you touched down, to scale: amber where that takes a
 star. Your landings there before, e.g. of a circuit, have paler ones. The runway is
-left out where MSFS has none there. Last are the figures compared, with a bar
+left out where MSFS has none there. Below it is the runway you took off from,
+from where you began to roll, with the aircraft where it left the ground, e.g.
+`380 m on the ground · up to 2 m left of centre`, the most in the whole roll,
+on what the figures had it need, e.g. `Calculated: 260 m on the ground, 480 m to
+50 ft`. How long you rolled costs no star. Last are the figures compared, with a bar
 each of the time and the fuel, and the block times.
 
 **Point by point** unfolds when you passed each point of the route, how
@@ -805,7 +820,8 @@ flight's figures and each altitude you cruised at, and of two landings or
 more a table with the stars, touchdown, place, speed and wind of each, the
 latest 8, and how far off the centre where that cost a star, above the
 approach and the runway of the last, where a dot marks each one
-before on it. The stars beside the title are the last one's.
+before on it. The stars beside the title are the last one's, and the takeoff
+is the flight's first.
 With MSFS's unlimited fuel there is neither fuel used nor a cruise.
 
 **Next** is a card above this one, once you landed where the next route starts, at

@@ -215,7 +215,8 @@
       /** @param {{ lat: number, lon: number }} at */
       const here = (at) => this.airportAt(at);
       const needed = () => this.fieldLooks.landings();
-      this.measured = new Measured(this.tracker.read, here, needed);
+      const leaving = () => this.fieldLooks.leaving();
+      this.measured = new Measured(this.tracker.read, here, needed, leaving);
       this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";

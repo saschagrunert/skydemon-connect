@@ -1449,10 +1449,10 @@
    * Where and when the aircraft landed, at, null where no airport is near, and
    * the flight summed up, see Measured, as the HTML of the page Flight's first
    * card: of a route flown from its start to its destination beside what that
-   * planned, see comparedHtml, else each value alone; above it how the last
-   * landing and its approach went, see ratingOf, of several landings each, see
-   * landingsHtml, then how hard the one was, see rateHtml, the approach and the
-   * runway drawn, below them the figures, and the block times t, for the
+   * planned, see comparedHtml, else each value alone; above it how the takeoff,
+   * the approach and the landing went, see ratingOf, of several landings each,
+   * see landingsHtml, then how hard the one was, see rateHtml, the approach and
+   * the runways drawn, below them the figures, and the block times t, for the
    * logbook; "" until it is summed up, flown null, so that the page stays as it
    * is at a touch and go. room is that of the drawings, see starsHtml and
    * touchedHtml, null where the engine draws none.
@@ -1470,7 +1470,12 @@
       said.push(nameHtml(at.full));
     }
     const landings = flown.landings;
-    const rating = ratingOf(landings[landings.length - 1]);
+    const takeoff = flown.takeoff || null;
+    // Of several landings the last one's, as the takeoff was another circuit's.
+    const rating = ratingOf(
+      landings[landings.length - 1],
+      landings.length > 1 ? null : takeoff,
+    );
     if (landings.length > 1) {
       said.push(
         landings.length + " landings" + (rating ? ", stars for the last" : ""),
@@ -1481,6 +1486,8 @@
     const figure = (label, value, note = "") =>
       figures.push({ label, value, note });
     const drawn = touchedHtml(landings, room);
+    const lands = spotOf(landings[landings.length - 1].notes);
+    const keyed = !!drawn && !!lands && lands.end.verdict !== "none";
     const alone = !flown.planned;
     if (alone && t.takeoff !== null) {
       figure("Flight time", spanText(t.takeoff, t.landing));
@@ -1508,10 +1515,13 @@
       '<div class="sdc-label">' +
       listHtml(said) +
       "</div>" +
+      (takeoff ? partHtml("Takeoff", takeoff, takeoff.more, room) : "") +
       (landings.length === 1
-        ? partsHtml(landings[0], room, !drawn) + rateHtml(landings[0])
+        ? partsHtml(landings[0], room, !drawn, !!takeoff) +
+          rateHtml(landings[0])
         : landingsHtml(t.landing, landings, room)) +
       drawn +
+      (takeoff ? rolledHtml(takeoff.spot, room, !keyed) : "") +
       (alone
         ? figuresHtml(figures) + cruiseHtml(flown)
         : comparedHtml(t, flown)) +
@@ -1567,6 +1577,39 @@
           metresText(availableM) +
           "</div>") +
       runwayKeyHtml(last.end) +
+      "</div>"
+    );
+  }
+
+  /**
+   * The runway of the takeoff at spot, see TakenOff, as HTML, drawn from where
+   * the aircraft began to roll, with where it left the ground and how far beside
+   * the centre line it was at most, on what that was calculated to need; keyed
+   * whether what its parts are is told below, as a landing's drawing has it
+   * already. "" without room, as the engine draws none.
+   * @param {Spot} spot
+   * @param {Room | null} room
+   * @param {boolean} keyed
+   */
+  function rolledHtml(spot, room, keyed) {
+    if (!room) {
+      return "";
+    }
+    const { end, m } = spot;
+    const beside = besideText(spot).replace(/^(?=\d)/, "up to ");
+    const need = neededText(end) + NBSP + "m to" + NBSP + "50" + NBSP + "ft";
+    return (
+      '<div class="sdc-touched"><div class="sdc-label">Takeoff' +
+      (spot.airport ? " at " + escapeHtml(spot.airport) : "") +
+      "</div>" +
+      drawingHtml(runwayOf(end, false, room, [m], beside, [acrossOf(spot)])) +
+      (end.verdict === "none"
+        ? ""
+        : '<div class="sdc-hint">Calculated: ' +
+          (end.rollM > 0 ? metresText(end.rollM) + " on the ground, " : "") +
+          need +
+          "</div>") +
+      (keyed ? runwayKeyHtml(end) : "") +
       "</div>"
     );
   }
@@ -1662,45 +1705,58 @@
   }
 
   /**
-   * The stars of the landing l and its approach together, see overall, null
-   * where the landing has none.
+   * The stars of the landing l, its approach and the takeoff, null for none,
+   * together, see overall, null where the landing has none.
    * @param {Landing} l
+   * @param {TakenOff | null} takeoff
    */
-  function ratingOf(l) {
+  function ratingOf(l, takeoff) {
     const how = judged(l);
     const flown = approachOfLanding(l);
-    return how && overall(flown && flown.stars, how.stars);
+    return (
+      how && overall(takeoff && takeoff.stars, flown && flown.stars, how.stars)
+    );
+  }
+
+  /**
+   * How a part of the flight went, as HTML, a line: its name, its stars, what
+   * it was, and small more, HTML, what tells that. "" for a name leaves out the
+   * stars too.
+   * @param {string} name
+   * @param {Judged} how
+   * @param {string[]} more
+   * @param {Room | null} room
+   */
+  function partHtml(name, { stars, text }, more, room) {
+    return (
+      '<div class="sdc-judged">' +
+      (name
+        ? '<div class="sdc-label">' + name + "</div>" + starsHtml(stars, room)
+        : "") +
+      "<div>" +
+      (name && !room ? ": " : "") +
+      escapeHtml(text) +
+      '<div class="sdc-label">' +
+      listHtml(more) +
+      "</div></div></div>"
+    );
   }
 
   /**
    * How the one landing l of a flight and its approach went, as HTML: a line
    * for each, its stars, what it was, and small what tells that, the approach's
    * misses and the touchdown's figures but its rate, see rateHtml, with its
-   * place where told. Without an approach judged its stars are those beside the
-   * title alone. "" for neither.
+   * place where told. Without an approach judged, or another part, more, its
+   * stars are those beside the title alone. "" for neither.
    * @param {Landing} l
    * @param {Room | null} room
    * @param {boolean} told
+   * @param {boolean} more
    */
-  function partsHtml(l, room, told) {
+  function partsHtml(l, room, told, more) {
     const flown = approachOfLanding(l);
     const how = judged(l);
     const spot = spotOf(l.notes);
-    const part = (
-      /** @type {string} */ name,
-      /** @type {Judged} */ { stars, text },
-      /** @type {string[]} */ more,
-    ) =>
-      '<div class="sdc-judged">' +
-      (flown
-        ? '<div class="sdc-label">' + name + "</div>" + starsHtml(stars, room)
-        : "") +
-      "<div>" +
-      (flown && !room ? ": " : "") +
-      escapeHtml(text) +
-      '<div class="sdc-label">' +
-      listHtml(more) +
-      "</div></div></div>";
     const figures =
       l.fpm === null
         ? []
@@ -1709,8 +1765,10 @@
             : []
           ).concat(touchdownNotes(l));
     return (
-      (flown ? part("Approach", flown, flown.more.map(escapeHtml)) : "") +
-      (how ? part("Landing", how, figures) : "")
+      (flown
+        ? partHtml("Approach", flown, flown.more.map(escapeHtml), room)
+        : "") +
+      (how ? partHtml(flown || more ? "Landing" : "", how, figures, room) : "")
     );
   }
 
@@ -1757,14 +1815,21 @@
     if (l.kias !== null) {
       notes.push(Math.round(l.kias) + " KIAS");
     }
-    if (l.cross !== null) {
-      notes.push(Math.round(l.cross) + " kt crosswind");
+    return notes.concat(windNotes(l));
+  }
+
+  /**
+   * The wind across the way of the aircraft and along it.
+   * @param {Pick<Landing, "cross" | "head">} wind
+   */
+  function windNotes({ cross, head }) {
+    const notes = [];
+    if (cross !== null) {
+      notes.push(Math.round(cross) + " kt crosswind");
     }
-    if (l.head !== null) {
-      const head = Math.round(l.head);
-      notes.push(
-        Math.abs(head) + " kt " + (head < 0 ? "tailwind" : "headwind"),
-      );
+    if (head !== null) {
+      const kt = Math.round(head);
+      notes.push(Math.abs(kt) + " kt " + (kt < 0 ? "tailwind" : "headwind"));
     }
     return notes;
   }

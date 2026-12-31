@@ -72,6 +72,20 @@ figure, and none where 30 °C is beyond the handbook.
 - The Cessna 172N's are one figure each, at sea level, the longer of two
   copies. The rules above count for the rest.
 
+The speeds to rotate at, which
+[the flight summed up](efb.md#the-flight-summed-up) measures your takeoff by,
+in KIAS:
+
+| Aircraft      | Flaps up                      | Flaps set                                    |
+| ------------- | ----------------------------- | -------------------------------------------- |
+| DA40-180, XLT |                               | 59                                           |
+| DA40 D        |                               | 49 at 850 kg, 55 at 1,000 kg, 59 at 1,150 kg |
+| DA20-A1       |                               | 51 to 57                                     |
+| A36TC         | 67 at 1,270 to 74 at 1,656 kg | 57 at 1,270 to 68 at 1,656 kg                |
+| Cessna 182T   | 50 to 60                      | 42 to 60 at 1,043 kg, 49 to 60 at 1,406 kg   |
+
+Between two weights it is in proportion. The others have none yet.
+
 An aircraft is known by its type, fuel and maximum weight in SkyDemon. A
 Cessna, an A36TC and a DA40-180 of up to 1,150 kg also need it in their
 name, e.g. `182T`.

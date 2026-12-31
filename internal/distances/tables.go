@@ -49,6 +49,9 @@ type table struct {
 	Longer  string   `json:"longer"`
 	Takeoff *figures `json:"takeoff"`
 	Landing *figures `json:"landing"`
+	// Rotates is at which speeds the nose wheel is lifted at takeoff, none
+	// where nobody looked them up in the handbook.
+	Rotates []rotates `json:"rotates"`
 	// Examples are the handbook's worked ones, for the tests, and Corrected
 	// what isn't as it is printed.
 	Examples  []example `json:"examples"`

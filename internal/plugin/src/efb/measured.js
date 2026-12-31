@@ -63,12 +63,13 @@
    * Measured.arrived; fuelGal the fuel used so far, until the engines stop,
    * null where it isn't known, and flowGal what the engines' fuel flow
    * makes of it, 0 without; nm how far it flew, null where not known;
+   * takeoff how its takeoff went, null where that isn't told, see takeoffOf;
    * landings its landings, in order; levels the cruise measured; parts why
    * it took longer than planned, and points the route's points, each null
    * where not known; route the one planned is of, else the route followed
    * last, null without one, for its units and its cruise profile;
    * lbsPerGallon the fuel's weight.
-   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, flowGal: number, nm: number | null, landings: Landing[], levels: CruiseLevel[], parts: TimeParts | null, points: PointFlown[] | null, route: ServerRoute | null, lbsPerGallon: number }} Flown
+   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, flowGal: number, nm: number | null, takeoff: TakenOff | null, landings: Landing[], levels: CruiseLevel[], parts: TimeParts | null, points: PointFlown[] | null, route: ServerRoute | null, lbsPerGallon: number }} Flown
    */
 
   /**
@@ -151,19 +152,21 @@
    * the weight, the power, the speed flown and the air's own rise and
    * fall, none of which a flight holds for long. The levels measured go to
    * SkyDemonConnect once landed, see LevelKeeper. airport looks up the
-   * sim's airport at a touchdown, and needed says what the landing there
-   * needed, see findSpot.
+   * sim's airport at a touchdown and a takeoff, needed says what the landing
+   * there needed, see findSpot, and leaving what the takeoff did.
    */
   class Measured {
     /**
      * @param {(name: string, unit: string) => any} read
      * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
      * @param {() => Pick<Spot, "airport" | "end">[]} [needed]
+     * @param {() => Leaving} [leaving]
      */
     constructor(
       read,
       airport = () => Promise.resolve(null),
       needed = () => [],
+      leaving = () => ({ rotates: [], ends: [] }),
     ) {
       this.read = read;
       this.airport = airport;
@@ -185,6 +188,10 @@
       this.note = touchdownNote(() => NaN);
       // wayIn keeps the way in, for how the approach went, see approachTo.
       this.wayIn = new WayIn(read);
+      // takeoffs watches for the takeoffs, of which run is the flight's.
+      this.takeoffs = new TakeoffWatch(read, () =>
+        Object.assign({ needs: leaving() }, this.runwayWind()),
+      );
       // looks are the last looks at the way flown, see lookAt, and place
       // where the aircraft was at the last; kias the airspeed indicated as
       // of the last look in the air, null before one, and touchdowns how
@@ -248,6 +255,14 @@
       this.on = null;
       /** @type {(Look | null)[] | null} */
       this.at = [];
+      // run is its takeoff, the first after which it climbed, climbed whether
+      // it did, and takeoff how it went, null until that is known, see
+      // lookAtTakeoff.
+      /** @type {TakeoffRun | null} */
+      this.run = null;
+      this.climbed = false;
+      /** @type {TakenOff | null} */
+      this.takeoff = null;
       /** @type {number[] | null} */
       this.places = null;
       /** @type {string | null | undefined} */
@@ -324,6 +339,7 @@
       }
       this.notePoints(tracker);
       this.wayIn.look(now.sec, onGround, tracker.gps.next);
+      this.lookAtTakeoff(t, now.sec, onGround);
       this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
@@ -475,6 +491,43 @@
     }
 
     /**
+     * Notes the takeoff of the flight of block times t: not one that began in
+     * the air, nor a touch and go's. Judges it once it is over, for the summary
+     * too where that is shown already.
+     * @param {BlockTimes} t
+     * @param {number} sec
+     * @param {boolean} onGround
+     */
+    lookAtTakeoff(t, sec, onGround) {
+      const { takeoffs } = this;
+      takeoffs.look(sec, onGround);
+      const { run } = takeoffs;
+      if (t.takeoff !== null && !this.climbed) {
+        this.run = run;
+        this.climbed =
+          !onGround &&
+          this.read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT;
+      }
+      const own = this.run;
+      if (!own || !own.done) {
+        return;
+      }
+      this.run = null;
+      this.climbed = true;
+      takeoffOf(this.read, this.airport, own).then((takeoff) => {
+        // Not another flight's since.
+        if (this.times !== t) {
+          return;
+        }
+        this.takeoff = takeoff;
+        const flown = this.flown.get();
+        if (flown && takeoff) {
+          this.flown.set(Object.assign({}, flown, { takeoff }));
+        }
+      });
+    }
+
+    /**
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
      * one's; those between a stand and the next climb are of the takeoff
@@ -605,6 +658,7 @@
         Object.assign(this.fuelUsed(t), {
           planned: d && plannedFor(d, t),
           nm: known ? on.nm - off.nm : null,
+          takeoff: this.takeoff,
           landings: this.landings.map((l) => ({
             ago: on ? on.sec - l.sec : 0,
             fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,

@@ -667,6 +667,9 @@ In MSFS, with any aircraft:
 - The runway's localizer course is magnetic, the sign of its variation, and
   which way and in what unit the needles count (`efb/final.js`).
 - A helicopter's `CATEGORY` says so (`efb/touchdown.js`).
+- `PLANE PITCH DEGREES` is below 0 with the nose up, and `FLAPS HANDLE INDEX`
+  above 0 with the flaps set for the takeoff (`efb/takeoff.js`): the log's
+  `takeoff: …` has the nose of the last seconds before the lift-off.
 - An airport without a region gets its altimeter's unit by its place
   (`shared/setup-steps.js`); Bahamian airfields use inHg, by their AIP
   (`shared/constants.js`).

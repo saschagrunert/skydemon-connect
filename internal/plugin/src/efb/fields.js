@@ -1083,9 +1083,30 @@
      * @returns {Pick<Spot, "airport" | "end">[]}
      */
     landings() {
+      return this.needs([1, 2]);
+    }
+
+    /**
+     * What the takeoff needs on each runway of the start, and the handbook's
+     * speeds to rotate at, for the flight's summary: see Leaving.
+     * @returns {Leaving}
+     */
+    leaving() {
+      const told = this.lost < FIELDS_LOST ? this.told : null;
+      return {
+        rotates: (told && told.answer.rotates) || [],
+        ends: this.needs([0]),
+      };
+    }
+
+    /**
+     * What is needed on each runway of the fields at places, as told last.
+     * @param {number[]} places
+     */
+    needs(places) {
       /** @type {Pick<Spot, "airport" | "end">[]} */
       const out = [];
-      for (const i of this.lost < FIELDS_LOST ? [1, 2] : []) {
+      for (const i of this.lost < FIELDS_LOST ? places : []) {
         const p = this.places[i];
         const sums = this.told && this.told.answer[FIELD_PLACES[i]];
         if (p && sums) {

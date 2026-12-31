@@ -39,6 +39,16 @@
       {"mass": 3100, "ft": 8000, "roll": [1480, 1595, 1720, null, null], "over": [3175, 3500, 3880, null, null]}
     ]
   },
+  "rotates": [
+    {"flaps": false, "rows": [
+      {"mass": 3100, "kt": [50, 60]}
+    ]},
+    {"flaps": true, "rows": [
+      {"mass": 2300, "kt": [42, 60]},
+      {"mass": 2700, "kt": [45, 60]},
+      {"mass": 3100, "kt": [49, 60]}
+    ]}
+  ],
   "landing": {
     "setting": "full flaps, short field, maximum braking",
     "temps": [0, 10, 20, 30, 40],
