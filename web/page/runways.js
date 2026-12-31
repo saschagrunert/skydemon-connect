@@ -18,7 +18,7 @@ import { h, s } from "./dom.js";
 import { fold } from "./fold.js";
 import { key, percent } from "./gauge.js";
 import { skyPart } from "./minima.js";
-import { classes, dot, link } from "./parts.js";
+import { classes, dot, goes, link, sign } from "./parts.js";
 import { craftOf } from "./picks.js";
 import { reportsLine } from "./reports.js";
 import {
@@ -73,7 +73,7 @@ export function runwaysPart(app, flight, plan) {
       { class: "over" },
       // A way to it from a note, see toRunways of plan.js.
       h("h2", { tabindex: -1 }, "Takeoff and landing"),
-      canKeep && !reason && link("own", "Your own figures", () => openOwn(app)),
+      canKeep && !reason && goes("own", "Your own figures", () => openOwn(app)),
     ),
     reason && lacksPart(app, reason, canKeep),
     assumed.length > 0 && assumedPart(app, flight, assumed),
@@ -267,8 +267,7 @@ const lacksPart = (app, reason, canKeep) =>
       dot("open"),
       h("span", null, canKeep ? `${reason}.` : NAMELESS),
     ),
-    canKeep &&
-      link("own", "Enter your own distances", () => openOwn(app), "strong"),
+    canKeep && goes("own", "Enter your own distances", () => openOwn(app)),
   );
 
 /** What the Go part says where a forecast would tell, e.g. "none". */
@@ -405,7 +404,12 @@ function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
     h(
       "div",
       { class: "ident" },
-      h("span", { class: "role" }, ROLES[role]),
+      h(
+        "span",
+        { class: "role" },
+        role !== "alternate" && sign(role === "from" ? "takeoff" : "landing"),
+        ROLES[role],
+      ),
       h("b", null, h("bdi", null, alternateName(airfield))),
       " ",
       (end || field.code) && runwayButton(app, field),
@@ -492,7 +496,7 @@ const aboutPart = (app, field, end, { own, others, canKeep, over }) =>
         { class: "says" },
         dot("open"),
         `${one}. `,
-        canKeep && link("own-" + field.role, "Enter it", () => openOwn(app)),
+        canKeep && goes("own-" + field.role, "Enter it", () => openOwn(app)),
       ),
     ),
     aboutWords(end, pickedAt(app, field).state),
@@ -515,7 +519,7 @@ const aboutPart = (app, field, end, { own, others, canKeep, over }) =>
         { class: "says" },
         dot("open"),
         `${briefHint(field)} `,
-        link("ground-" + field.role, "Set condition", () =>
+        goes("ground-" + field.role, "Set condition", () =>
           openRunway(app, field.role),
         ),
       ),

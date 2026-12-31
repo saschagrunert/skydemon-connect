@@ -20,7 +20,7 @@ import { unpressed } from "./device.js";
 import { h } from "./dom.js";
 import { answerOf } from "./fetch.js";
 import { settleTaps } from "./frame.js";
-import { link } from "./parts.js";
+import { goes } from "./parts.js";
 import { flightOf, planOf } from "./picks.js";
 import { CallError } from "./planner.js";
 
@@ -289,7 +289,7 @@ export function reportsLine(app, { fields }) {
     coming.size > 0
       ? "Getting METAR and TAF"
       : held.length > 0
-        ? link("reports", "Show METAR and TAF", () => {
+        ? goes("reports", "Show METAR and TAF", () => {
             settleTaps();
             show(app, true);
           })

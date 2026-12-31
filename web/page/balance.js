@@ -21,7 +21,7 @@
 import { extentOf } from "../draw/envelope.js";
 import { balanceWords, beyond, beyondBy, nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
-import { dot, heard, roomy } from "./parts.js";
+import { dot, heard, roomy, tick } from "./parts.js";
 import { clock, fuel, listed, number, unbroken } from "./text.js";
 
 /**
@@ -309,6 +309,7 @@ export function balanceLine({ room }, flown) {
     "span",
     { class: "s", "aria-live": isFine ? "off" : null },
     mark && dot(mark),
+    room.big && flown.balance === "inside" && tick(),
     room.big ? full : short === full ? shown : heard(shown, full),
   );
 }

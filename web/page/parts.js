@@ -78,6 +78,16 @@ export const link = (name, text, act, more) =>
   );
 
 /**
+ * One that leads to a sheet, or to another place of the page, as its angle
+ * says.
+ *
+ * @param {string} name
+ * @param {Child} text
+ * @param {(event: Event) => void} act
+ */
+export const goes = (name, text, act) => link(name, text, act, "goes");
+
+/**
  * A link to another page, which isn't told this one's address.
  *
  * @param {string} href
@@ -233,6 +243,26 @@ export const tick = () =>
       "aria-hidden": "true",
     },
     s("path", { d: "M2.5 8.5 6.4 12.3 13.5 4.2" }),
+  );
+
+/** The way of an aircraft off the ground, and onto it. */
+const SIGNS = {
+  takeoff: "M2 13.5h12M3 10.5 12 4M7.6 3.6 12 4l-.9 4.3",
+  landing: "M2 13.5h12M3 3.5l8.6 6.6M7 10.4l4.6-.3-.6-4.5",
+};
+
+/** @param {keyof typeof SIGNS} name */
+export const sign = (name) =>
+  s(
+    "svg",
+    {
+      class: "sign",
+      width: 16,
+      height: 16,
+      viewBox: "0 0 16 16",
+      "aria-hidden": "true",
+    },
+    s("path", { d: SIGNS[name] }),
   );
 
 /**

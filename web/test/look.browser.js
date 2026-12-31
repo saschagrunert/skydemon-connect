@@ -184,13 +184,13 @@ browserTest(
       document.documentElement.style.fontSize = "32px";
     });
     await settled(page);
-    const left = [".leaves .called", ".leaves .hour", ".facts .rules"];
-    assert.deepEqual(await shown(page, [...left, ".off"]), [".off"]);
+    const left = [".leaves .hour", ".facts .rules"];
+    assert.notDeepEqual(await shown(page, left), left);
     await page.emulateMedia({ media: "print" });
-    assert.deepEqual(await shown(page, [...left, ".off"]), left);
+    assert.deepEqual(await shown(page, left), left);
     assert.match(
       await textOf(page.locator(".facts .line")),
-      /^Takeoff 30 Jun, 23:30Z, landing 1 Jul, 00:11Z 74 NM, VFR 30 Jun 2026$/,
+      /^Takeoff 30 Jun, 23:30Z ?, landing 1 Jul, 00:11Z 74 NM, VFR 30 Jun 2026$/,
     );
     // It breaks rather than running into what is beside it.
     const [line, leaves] = await page

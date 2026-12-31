@@ -383,7 +383,9 @@ browserTest(
 const seen = (page) =>
   page.locator(".nums .num:nth-child(2) .s").evaluateAll((all) =>
     all
-      .map((line) => (line.querySelector("[aria-hidden]") ?? line).textContent)
+      .map(
+        (line) => (line.querySelector("span[aria-hidden]") ?? line).textContent,
+      )
       .join(" ")
       .replace(/\s+/g, " ")
       .trim(),
@@ -799,7 +801,11 @@ const gapOf = (page, isPhone) =>
       const boxes = (answer) =>
         [...answer.querySelectorAll(".s")].map((one) => {
           const range = document.createRange();
-          range.selectNodeContents(one.querySelector("[aria-hidden]") ?? one);
+          range.selectNodeContents(one);
+          const shown = one.querySelector("span[aria-hidden]");
+          if (shown) {
+            range.setEndAfter(shown);
+          }
           const rows = [...range.getClientRects()].filter(
             ({ width }) => width > 1,
           );

@@ -12,7 +12,7 @@
 .badge.full {
   padding: 0 7px;
   border-radius: 6px;
-  background: #ffc040;
+  background: #ffc24a;
   color: #1a1d24;
 }
 
@@ -80,10 +80,10 @@
   width: 100%;
   min-height: 44px;
   padding: 0 32px 0 12px;
-  border: 1px solid var(--idle);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   appearance: none;
-  background: none;
+  background: var(--seg);
   color: var(--ink);
   font: inherit;
   /* Below 16 px Safari on an iPhone draws the page near as it is tapped. */
@@ -110,7 +110,6 @@
 /* How much a program knows of a flight. The picture is stretched to its
    column, its lines and words are not. */
 .mini {
-  --climb: #86c8f2;
   position: relative;
   max-width: 13.75rem;
   height: 4.375rem;
@@ -156,7 +155,7 @@
 }
 
 .mini .full.climb {
-  fill: var(--climb);
+  fill: var(--way);
 }
 
 .mini .none {
@@ -351,7 +350,7 @@
   display: flex;
   align-items: center;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--seg);
 }
 
@@ -360,7 +359,7 @@
   flex: none;
   width: 44px;
   min-height: 40px;
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--ink);
   font-size: 1.25rem;
   line-height: 1;
@@ -914,12 +913,6 @@ dialog .panel .btn.stay {
   text-underline-offset: 3px;
 }
 
-@media (prefers-color-scheme: light) {
-  .mini {
-    --climb: #135f94;
-  }
-}
-
 /* A phone: fixed columns, so that no step moves them. A long name stands
    above its figures, and on the narrowest each does. */
 @media (max-width: 44.99em) {
@@ -1226,8 +1219,9 @@ dialog .panel .btn.stay {
   .aside .panel {
     --page: var(--card);
     padding: 20px;
-    border-radius: 12px;
+    border-radius: 16px;
     background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--hairline);
   }
 
   .aside .copy {
@@ -1308,8 +1302,9 @@ dialog .panel .btn.stay {
     justify-content: center;
     margin: 0;
     padding: 56px 28px;
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--hairline);
   }
 }
 

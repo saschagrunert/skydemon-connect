@@ -64,8 +64,11 @@ import {
   fileInput,
   fileLink,
   forms,
+  goes,
   link,
   nb,
+  sign,
+  tick,
 } from "./parts.js";
 import { askReports, leaveReports, watchReports } from "./reports.js";
 import { OPEN_METEO, fitSky, windPart } from "./windsheet.js";
@@ -90,6 +93,7 @@ import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
 import { sendButton } from "./send.js";
 import { sincePart } from "./since.js";
+import { runwaysState } from "./state.js";
 import {
   clock,
   cut,
@@ -603,14 +607,14 @@ class PlanPage {
     return h(
       "p",
       { class: "strip-line" },
-      mark && dot(mark),
+      mark ? dot(mark) : runwaysState(plan) === "ok" && tick(),
       h(
         "span",
         null,
         forms(app.room.tablet ? text : brief(text), brief(less)),
         h("span", { class: "tiny" }, brief(least)),
       ),
-      link("to-runways", "Runways", () => goToPart("runways")),
+      goes("to-runways", "Runways", () => goToPart("runways")),
     );
   }
 
@@ -855,15 +859,18 @@ function departureWords(app, flight, plan) {
   }
   const now = Date.now();
   const [when, hour] = zuluOfDay(at, now).split(", ");
-  const what = isOfSimBrief(flight, plan) ? "Off blocks" : "Takeoff";
   const lands = landingOf(app, flight, plan);
   return h(
     "p",
     { class: "leaves" },
-    h("span", { class: "called" }, what),
-    // Where there is no room for that, see fitDeparture.
-    h("span", { class: "off", "aria-hidden": "true" }, "Off"),
-    "\u00a0",
+    isOfSimBrief(flight, plan)
+      ? [
+          h("span", { class: "called" }, "Off blocks"),
+          // Where there is no room for that, see fitDeparture.
+          h("span", { class: "off", "aria-hidden": "true" }, "Off"),
+          "\u00a0",
+        ]
+      : [sign("takeoff"), h("span", { class: "sr" }, "Takeoff\u00a0")],
     when,
     hour && h("span", { class: "hour" }, `, ${hour}`),
     lands !== null && landingPart(zuluAfter(lands, at, now)),
@@ -875,7 +882,9 @@ const landingPart = ({ words, isNext }) =>
   h(
     "span",
     { class: "lands" },
-    `, landing\u00a0${words}`,
+    h("span", { class: "sr" }, ", landing\u00a0"),
+    sign("landing"),
+    words,
     isNext && h("span", { class: "sr" }, " the next day"),
   );
 

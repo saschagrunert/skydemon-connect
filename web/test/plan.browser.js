@@ -83,7 +83,7 @@ browserTest(
     assert.equal(await page.title(), "EDKB-EDFE: SkyDemonConnect");
     assert.match(
       await textOf(page.locator(".facts")),
-      /^Takeoff .*14:00Z, landing 14:41Z 74 NM, VFR Add forecast Still air\. Once added, all flights get it$/,
+      /^Takeoff .*14:00Z ?, landing 14:41Z 74 NM, VFR Add forecast Still air\. Once added, all flights get it$/,
     );
     assert.equal(
       await answers(page),
@@ -324,7 +324,8 @@ const leaving = async (page) => {
   const isSeen =
     (await lands.count()) > 0 &&
     !(await lands.evaluate((one) => one.classList.contains("sr")));
-  return { isSeen, heard: await textOf(line) };
+  // What is only heard has a line of its own for innerText.
+  return { isSeen, heard: (await textOf(line)).replace(" ,", ",") };
 };
 
 browserTest(
@@ -352,12 +353,12 @@ browserTest(
     await addWind(page);
     assert.notEqual(await check(), still);
 
-    // Where there is no room it is only heard, and the line stays one.
+    // There is room for it on any screen, and the line stays one.
     for (const width of [320, 390, 820, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       const { isSeen, heard } = await leaving(page);
-      assert.equal(isSeen, width > 320, `${width} px`);
+      assert.ok(isSeen, `${width} px`);
       assert.match(heard, /landing 14:\d\dZ$/);
       const { height } = await page.locator(".facts .line").boundingBox();
       assert.ok(height < 32, `${width} px: ${height}`);

@@ -31,7 +31,8 @@ import {
   uncounted,
   uncountedWords,
 } from "./alternate.js";
-import { classes, dot, heard, withoutRefuelling } from "./parts.js";
+import { classes, dot, heard, tick, withoutRefuelling } from "./parts.js";
+import { fuelState } from "./state.js";
 import {
   clock,
   distance,
@@ -180,7 +181,12 @@ function neededCard(app, plan, needed, about) {
       h(
         "p",
         { class: classes("verdict", sign) },
-        h("b", null, sign && dot(sign), unbroken(first)),
+        h(
+          "b",
+          null,
+          sign ? dot(sign) : fuelState(plan) === "ok" && tick(),
+          unbroken(first),
+        ),
         h("span", null, unbroken(second)),
         goingOn &&
           goingOn.spare !== null &&
@@ -531,6 +537,7 @@ export function minimumLine({ room }, { flown, fuel, changed }, unit) {
     { class: "s", "aria-live": spare < 0 ? null : "off" },
     // Below fuel that doesn't last, which has it, it says no more than how much.
     spare < 0 && (left ?? 0) >= 0 && dot("red"),
+    room.big && fuelState({ flown, fuel }) === "ok" && tick(),
     shown === said ? said : heard(shown, said),
   );
 }

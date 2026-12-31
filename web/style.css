@@ -23,35 +23,39 @@
   color-scheme: dark;
   --page: #1a1d24;
   --ink: #fff;
-  --pale: #c3c9d4;
-  --dim: #a2aaba;
+  --pale: #c6ccd7;
+  --dim: #aab2c0;
   --outline: #8b95a6;
-  --idle: #606a7a;
+  --idle: #5b6575;
   --rule: #3a404c;
-  --card: #23262e;
+  --card: #2a2e37;
   --wb-in: #323741;
-  --raised: #262a32;
+  --raised: #20242b;
+  /* The hairline around a card, and what a button that isn't the one to press
+     is filled with. */
+  --hairline: rgb(255 255 255 / 7%);
+  --tonal: rgb(255 255 255 / 10%);
   /* A switch and its picked part, alike on the page, a card and the bar. */
-  --seg: rgb(255 255 255 / 8%);
+  --seg: rgb(255 255 255 / 7%);
   --tab: rgb(255 255 255 / 17%);
-  --blue: #0078c0;
-  --blue-hover: #0a6cab;
+  /* What to press, and nothing else. */
+  --blue: #0b76c4;
+  --blue-hover: #0a6ab0;
   --blue-press: #08568a;
-  --sky: #3aa0e0;
-  --picked: #1f4159;
-  --green: #30c060;
-  /* The wind against a flight, as the drawing has it; with it it is green. */
-  --against: #e58fa6;
-  --amber: #ffc040;
+  /* What is picked, and what else can be pressed. */
+  --sky: #55b4f2;
+  --picked: #17405c;
+  --green: #3fcf8e;
+  --amber: #ffc24a;
   /* Not enough, or beyond a limit. */
-  --red: #ff6470;
+  --red: #ff6b70;
   --danger: #c22c3c;
   --lack: #4a2730;
   /* What is to spare. */
   --fine: #24513a;
   --need: #3f3520;
-  --rest: #3b75a1;
-  --way: #86c8f2;
+  --rest: #2f6c98;
+  --way: #9bd3f8;
   --hover: rgb(255 255 255 / 5%);
   --press: rgb(255 255 255 / 10%);
   --focus: #fff;
@@ -64,7 +68,7 @@
   --w5: #6e7889;
 
   /* What a runway is made of. */
-  --tar: #434a57;
+  --tar: #3c4350;
   --grass: #35513f;
   --mown: #3b5a46;
 
@@ -95,23 +99,24 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --page: #fff;
-    --ink: #14181f;
-    --pale: #3d4654;
-    --dim: #586171;
+    --page: #f2f4f7;
+    --ink: #12161c;
+    --pale: #3a4350;
+    --dim: #535d6d;
     --outline: #7b8595;
     --idle: #8b95a3;
-    --rule: #dce0e6;
-    --card: #f4f6f8;
-    --wb-in: #fff;
-    --raised: #f7f8fa;
-    --seg: #e4e8ed;
+    --rule: #d9dee6;
+    --card: #fff;
+    --wb-in: #f2f4f7;
+    --raised: #fff;
+    --hairline: rgb(18 22 28 / 9%);
+    --tonal: rgb(24 48 88 / 9%);
+    --seg: #e3e7ed;
     --tab: #fff;
-    --sky: #1a74b2;
-    --picked: #d8ecf9;
-    --against: #b84265;
-    --green: #15803d;
-    --amber: #b86e00;
+    --sky: #0e6cb0;
+    --picked: #d9ebf9;
+    --green: #177a45;
+    --amber: #a66000;
     --red: #b3122e;
     --danger: #b3122e;
     --lack: #fbe3e6;
@@ -121,7 +126,7 @@
     --way: #135f94;
     --hover: rgb(20 24 31 / 4.5%);
     --press: rgb(20 24 31 / 8%);
-    --focus: #14181f;
+    --focus: #12161c;
     --w1: #878f9d;
     --w2: #6b7584;
     --w3: #3f4855;
@@ -352,6 +357,40 @@ h1:focus {
   stroke-linejoin: round;
 }
 
+.sign {
+  flex: none;
+  margin-right: 5px;
+  fill: none;
+  stroke: var(--sky);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -2.5px;
+}
+
+/* A hairline, and nothing moves for it. */
+.card,
+.tile,
+.last,
+.ask,
+.lacks,
+.need.plain,
+.told:not(.brief, :has(.amber)) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+/* Before a text, as large as its letters. */
+:is(.num, .verdict, .strip-line) .ok {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  margin-right: 5px;
+  vertical-align: -0.08em;
+}
+
+.strip-line .ok {
+  margin-top: 0.25em;
+}
+
 /* ---- Buttons and links */
 
 .btn {
@@ -363,8 +402,9 @@ h1:focus {
   min-width: 0;
   min-height: 48px;
   padding: 5px 12px;
-  border: 1px solid var(--outline);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--tonal);
   color: inherit;
   font-weight: 700;
   line-height: 1.2;
@@ -409,21 +449,27 @@ h1:focus {
   align-items: center;
   min-width: 44px;
   min-height: 44px;
-  color: var(--pale);
+  color: var(--sky);
   font-size: var(--t5);
   text-align: left;
   text-decoration: none;
 }
 
-.link span {
-  text-decoration: underline;
-  text-decoration-color: var(--idle);
+.link > span {
   text-underline-offset: 4px;
 }
 
-/* A part of a link's text is underlined with it, not once more. */
-.link span span {
-  text-decoration: none;
+/* It leads to a sheet, or to another place. */
+.link.goes > span::after {
+  content: "";
+  display: inline-block;
+  width: 0.42em;
+  height: 0.42em;
+  margin: 0 0.12em 0 0.3em;
+  border: solid currentcolor;
+  border-width: 1.5px 1.5px 0 0;
+  vertical-align: 0.12em;
+  transform: rotate(45deg);
 }
 
 /* What opens files: over the button's words, and over its border, lies the
@@ -489,7 +535,7 @@ button:enabled {
 /* A finger leaves what it only touched hovered: the mouse alone. */
 @media (hover: hover) {
   .btn:hover {
-    background: var(--hover);
+    background-image: linear-gradient(var(--hover) 0 0);
   }
 
   .btn.main:hover {
@@ -497,19 +543,18 @@ button:enabled {
     background: var(--blue-hover);
   }
 
-  .link:hover,
   .tab:hover {
     color: var(--ink);
   }
 
-  .link:hover span {
-    text-decoration-color: currentcolor;
+  .link:hover > span {
+    text-decoration: underline;
   }
 }
 
 /* What is pressed says so at once: the browser's own sign of it is off. */
 .btn:active {
-  background: var(--press);
+  background-image: linear-gradient(var(--press) 0 0);
 }
 
 .btn.main:active {
@@ -517,13 +562,12 @@ button:enabled {
   background: var(--blue-press);
 }
 
-.link:active,
 .tab:active {
   color: var(--ink);
 }
 
-.link:active span {
-  text-decoration-color: currentcolor;
+.link:active > span {
+  text-decoration: underline;
 }
 
 /* ---- The frame */
@@ -579,7 +623,7 @@ main {
   flex-wrap: wrap-reverse;
   gap: 8px;
   padding: 7px var(--right) calc(8px + env(safe-area-inset-bottom)) var(--left);
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--hairline);
   background: var(--raised);
   /* An iPhone's Safari shows a strip of the page below its end. */
   box-shadow: 0 2rem var(--raised);
@@ -659,7 +703,7 @@ main {
 .tabs {
   display: flex;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--seg);
 }
 
@@ -670,7 +714,7 @@ main {
   align-items: center;
   justify-content: center;
   min-height: 40px;
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--pale);
   font-weight: 700;
   text-decoration: none;
@@ -741,7 +785,7 @@ main {
 .told {
   margin: 4px 0 12px;
   padding: 12px 14px 2px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--need);
 }
 
@@ -1038,7 +1082,7 @@ main {
   min-height: 48px;
   padding: 0 10px;
   border: 1px solid var(--outline);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--raised);
 }
 
@@ -1072,15 +1116,6 @@ main {
 
 .windy .failed p + p {
   margin-top: 6px;
-}
-
-/* As its buttons' borders, on its lighter ground. */
-.pane .chip {
-  border-color: var(--outline);
-}
-
-.pane .chip:has(:checked) {
-  border-color: var(--sky);
 }
 
 .pane .two {
@@ -1239,7 +1274,7 @@ main {
 }
 
 .steps svg,
-.who-sees summary svg {
+.fine-print summary svg {
   flex: none;
   width: 22px;
   height: 22px;
@@ -1258,6 +1293,36 @@ main {
 .do .btn {
   width: 100%;
   min-height: 52px;
+}
+
+/* Its words stay in the middle. */
+.do .btn,
+.try {
+  position: relative;
+}
+
+.start .btn > svg {
+  position: absolute;
+  top: calc(50% - 10px);
+  left: 16px;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--sky);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.start .btn.main > svg {
+  stroke: #fff;
+}
+
+/* No room beside the words. */
+@media (max-width: 22em) {
+  .start .btn > svg {
+    display: none;
+  }
 }
 
 /* A button as the ways in are, below them: for a pilot without a file at
@@ -1288,8 +1353,8 @@ main {
   height: 52px;
   padding: 0 8px;
   border: 1px solid var(--outline);
-  border-radius: 10px;
-  background: var(--page);
+  border-radius: 12px;
+  background: var(--raised);
   text-transform: uppercase;
 }
 
@@ -1401,7 +1466,7 @@ main {
   transform: rotate(225deg);
 }
 
-.who-sees summary svg {
+.fine-print summary svg {
   width: 18px;
   height: 18px;
 }
@@ -1468,7 +1533,7 @@ main {
 noscript p {
   margin-bottom: 12px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--need);
 }
 
@@ -1591,6 +1656,7 @@ noscript p {
   --page: var(--raised);
   padding: 12px 0 0;
   background: none;
+  box-shadow: none;
 }
 
 .said {
@@ -1602,7 +1668,7 @@ noscript p {
   height: 48px;
   padding: 0 14px;
   border: 1px solid var(--outline);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--page);
 }
 
@@ -1707,6 +1773,10 @@ noscript p {
   flex: none;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.lands .sign {
+  margin-left: 10px;
 }
 
 .leaves .off,
@@ -1841,14 +1911,14 @@ noscript p {
   min-width: 7.75rem;
   min-height: 28px;
   padding: 2px 10px 2px 8px;
-  border: 1px solid var(--outline);
+  border: 1px solid transparent;
   border-radius: 99px;
+  background: var(--tonal);
   line-height: 1.3;
   white-space: nowrap;
 }
 
 .wind.on > span {
-  border-color: transparent;
   background: var(--picked);
 }
 
@@ -1860,7 +1930,7 @@ noscript p {
 
 .wind path {
   fill: none;
-  stroke: currentcolor;
+  stroke: var(--sky);
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -1913,7 +1983,7 @@ noscript p {
 .need {
   margin-top: 12px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--need);
 }
 
@@ -1931,8 +2001,9 @@ noscript p {
   position: relative;
   display: flex;
   align-items: center;
-  border: 1px solid var(--idle);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--seg);
   cursor: pointer;
 }
 
@@ -1945,14 +2016,13 @@ noscript p {
 @media (hover: hover) {
   .leg:hover,
   .chip:hover {
-    border-color: var(--outline);
-    background: var(--hover);
+    background-image: linear-gradient(var(--hover) 0 0);
   }
 }
 
 .leg:active,
 .chip:active {
-  background: var(--press);
+  background-image: linear-gradient(var(--press) 0 0);
 }
 
 .leg:has(:checked),
@@ -2049,7 +2119,7 @@ noscript p {
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .row.before .back {
@@ -2260,7 +2330,7 @@ noscript p {
   min-width: 0;
   min-height: 64px;
   padding: 6px 8px 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--card);
   text-align: start;
 }
@@ -2559,6 +2629,14 @@ noscript p {
 @media (pointer: coarse) {
   .notes .link {
     margin-block: 0;
+  }
+
+  .notes .strip-line:has(.link) {
+    align-items: center;
+  }
+
+  .notes .strip-line:has(.link) > :is(.dot, .ok) {
+    margin-top: 0;
   }
 }
 
@@ -3021,7 +3099,7 @@ noscript p {
   margin-right: 0.25em;
   /* In the middle of the figures, which are 0.73em high. */
   vertical-align: 0.07em;
-  fill: var(--against);
+  fill: var(--pale);
 }
 
 .legs .blows .tail {
@@ -3040,6 +3118,7 @@ noscript p {
 
 .legs tbody tr.on {
   background: var(--picked);
+  box-shadow: -3px 0 0 var(--sky);
 }
 
 .legs tr.on .ic {
@@ -3061,7 +3140,7 @@ noscript p {
 .card {
   --page: var(--card);
   padding: 16px;
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--card);
 }
 
@@ -3114,7 +3193,7 @@ noscript p {
   display: flex;
   overflow: hidden;
   height: 16px;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 
 /* The gap is of the part behind it, so that all end where they should. */
@@ -3135,7 +3214,7 @@ noscript p {
 .gauge > .spare {
   top: 0;
   height: 16px;
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 8px 8px 0;
   background: var(--fine);
 }
 
@@ -3314,7 +3393,7 @@ noscript p {
 .rows .sum {
   margin-top: 3px;
   padding-top: 3px;
-  border-top: 1px solid var(--outline);
+  border-top: 1px solid var(--idle);
   font-weight: 700;
 }
 
@@ -3455,7 +3534,6 @@ noscript p {
 .assumed .link,
 .tells .link {
   margin: -13px 0;
-  color: var(--ink);
   font-size: inherit;
 }
 
@@ -3463,7 +3541,7 @@ noscript p {
 .lacks {
   margin-top: 10px;
   padding: 12px 14px 4px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--card);
 }
 
@@ -3478,7 +3556,6 @@ noscript p {
 
 .lacks .link {
   margin-left: 17px;
-  color: var(--ink);
 }
 
 .lanes {
@@ -3539,14 +3616,14 @@ noscript p {
   align-items: center;
   min-height: 28px;
   padding: 2px 10px;
-  border: 1px solid var(--outline);
+  border: 1px solid transparent;
   border-radius: 99px;
+  background: var(--tonal);
   line-height: 1.3;
   white-space: nowrap;
 }
 
 .rwy.on > span {
-  border-color: transparent;
   background: var(--picked);
 }
 
@@ -3831,7 +3908,7 @@ noscript p {
 
 .flown .air {
   fill: var(--sky);
-  opacity: 0.13;
+  opacity: 0.18;
 }
 
 .flown .past .line {
@@ -3886,7 +3963,7 @@ noscript p {
   position: absolute;
   overflow: hidden;
   inset: 0 auto 0 0;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--tar);
   /* Its end is seen on any screen. */
   box-shadow: inset 0 0 0 1px var(--idle);
@@ -4221,7 +4298,7 @@ noscript p {
 .fact {
   padding: 1px 7px;
   border-radius: 7px;
-  background: var(--card);
+  background: var(--seg);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -4414,15 +4491,15 @@ noscript p {
   gap: 0 4px;
   min-height: 56px;
   padding: 7px 8px;
-  border: 1px solid var(--idle);
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--seg);
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .strip-of:hover {
-    border-color: var(--outline);
-    background: var(--hover);
+    background-image: linear-gradient(var(--hover) 0 0);
   }
 }
 
@@ -4438,7 +4515,7 @@ noscript p {
 }
 
 .strip-of:active {
-  background: var(--press);
+  background-image: linear-gradient(var(--press) 0 0);
 }
 
 .strip-of:has(:checked) {
@@ -4448,7 +4525,8 @@ noscript p {
 }
 
 .strip-of:has(:disabled) {
-  border-style: dashed;
+  border: 1px dashed var(--idle);
+  background: none;
   cursor: default;
 }
 
@@ -4578,7 +4656,7 @@ noscript p {
   height: 48px;
   padding: 0 12px;
   border: 1px solid var(--outline);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--page);
   font-variant-numeric: tabular-nums;
 }
@@ -5380,8 +5458,15 @@ noscript p {
   }
 }
 
-/* What a button is about fits below its name in the narrower column. */
 @media (min-width: 64em) and (max-width: 73.74em) {
+  /* Three answers side by side, each with its tick, leave little between. */
+  .nums .s .ok {
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 2px;
+  }
+
+  /* What a button is about fits below its name in the narrower column. */
   .side .btn.main {
     padding-inline: 6px;
   }
@@ -6031,7 +6116,7 @@ noscript p {
 .seen {
   margin: 10px 0 12px;
   padding: 10px 14px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--need);
   font-size: var(--t5);
   line-height: 1.36;
@@ -6059,6 +6144,19 @@ noscript p {
   border-radius: 7px;
   background: var(--seg);
   overflow-wrap: anywhere;
+}
+
+/* White paper with grey cards, not the other way round. */
+@media print and (prefers-color-scheme: light) {
+  :root {
+    --page: #fff;
+    --card: #f4f6f8;
+  }
+
+  .fd {
+    --fd-page: #fff;
+    --fd-key: #f4f6f8;
+  }
 }
 
 /* ---- On paper: the figures without what is only there to press */

@@ -11,7 +11,7 @@ import { belowMinimum, isBlown, isLittle, whyTooHigh } from "../draw/scene.js";
 import { HOUR, plain } from "../draw/words.js";
 import { balanceLine } from "./balance.js";
 import { h } from "./dom.js";
-import { dot, heard, roomy } from "./parts.js";
+import { dot, heard, roomy, tick } from "./parts.js";
 import {
   clock,
   fuel,
@@ -233,5 +233,6 @@ function weightWords({ room }, { takeoffKg, maxKg }) {
   if (over > 0) {
     return [dot("red"), by, " over ", than];
   }
-  return over === 0 ? ["at ", than] : [by, " below ", than];
+  // A small screen has its tiles for that.
+  return over === 0 ? ["at ", than] : [room.big && tick(), by, " below ", than];
 }
