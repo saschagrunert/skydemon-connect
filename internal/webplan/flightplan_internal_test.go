@@ -3,12 +3,14 @@ package webplan
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/route"
+	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
 // askPlan is the flight plan of p's flight at index as picked, in air.
@@ -207,6 +209,128 @@ func TestFlightPlanWithoutAircraft(t *testing.T) {
 	if !slices.Equal(got.Missing, want) || got.EnduranceMin != nil || got.Aboard != nil ||
 		got.VATSIM == nil {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A route SkyDemon has as VFR and IFR is IFR in the message, which is told:
+// whether it is Y or Z, the route doesn't say.
+func TestFlightPlanMixedRules(t *testing.T) {
+	t.Parallel()
+
+	for rules, want := range map[string][]string{
+		"Mixed": {"flight rules Y or Z (I)"},
+		"Vfr":   nil,
+		"Ifr":   nil,
+	} {
+		p := openedPlanner(t, opening{
+			Name: exampleFile, With: []string{`Rules="Vfr"`, `Rules="` + rules + `"`},
+		})
+
+		got, err := askPlan(p, 0, Picks{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if isVFR := strings.Contains(got.Message, "(FPL-DEXXX-VG\n"); isVFR != (rules == "Vfr") ||
+			!slices.Equal(got.Missing, want) {
+			t.Errorf("%s: missing %q, want %q, in\n%s", rules, got.Missing, want, got.Message)
+		}
+	}
+}
+
+// An IFR SimBrief plan lacks no flight rules, wherever its route comes from:
+// the page and the app's import write it as VFR and IFR for SkyDemon, as a
+// link, as a way back, as the file saved for SkyDemon, and as the one in its
+// folder.
+func TestFlightPlanRulesOfSimBrief(t *testing.T) {
+	t.Parallel()
+
+	ofp, err := os.ReadFile("../simbrief/testdata/ofp-ifr.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := openedPlanner(t, opening{Name: exampleC172})
+
+	_, err = p.simbriefAnswer(SimBriefAnswerArg{Status: http200}, ofp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	picks := Picks{Aircraft: craftNamed(t, p, "D-EYYY").Head.ID}
+	_, there := sendFlight(t, p, 0, picks)
+	back := addBack(t, p, 0, picks)
+
+	saved, data, err := p.skydemon(FlightArg{Flight: p.flights[0].Head.ID, Picks: picks})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	taken := New("test")
+	testOpen(t, taken, saved.Name, data)
+
+	imported := openedPlanner(t, opening{Name: exampleC172})
+	testOpen(t, imported, simbrief.FileName,
+		simbrief.FlightPlan(p.flights[0].Routes[0].File.SimBrief, craftNamed(t, p, "D-EYYY").Plane))
+
+	for _, tc := range []struct {
+		why   string
+		p     *Planner
+		index int
+		picks Picks
+		// mixed is whether its file has it as VFR and IFR.
+		mixed bool
+	}{
+		{"the plan", p, 0, picks, false},
+		{"as a link", there, 0, Picks{}, true},
+		{"its way back", p, slices.Index(p.flights, back), picks, true},
+		{"saved for SkyDemon", taken, 0, Picks{}, true},
+		{"the app's import", imported, 0, picks, true},
+	} {
+		got, err := askPlan(tc.p, tc.index, tc.picks, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.why, err)
+		}
+
+		r := tc.p.flights[tc.index].Routes[0]
+		if isMixed := r.Head.Rules == RulesMixed; isMixed != tc.mixed {
+			t.Errorf("%s: rules %s in %s", tc.why, r.Head.Rules, r.File.Head.Name)
+		}
+
+		if !strings.HasPrefix(got.Message, "(FPL-DEYYY-IG\n") || len(got.Missing) > 0 {
+			t.Errorf("%s: missing %q in\n%s", tc.why, got.Missing, got.Message)
+		}
+	}
+}
+
+// The pilot's own route of both rules still lacks them at whoever gets it as a
+// link, and as a way back.
+func TestFlightPlanMixedRulesSent(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{
+		Name: exampleFile, With: []string{`Rules="Vfr"`, `Rules="Mixed"`},
+	})
+
+	_, there := sendFlight(t, p, 0, Picks{})
+	back := addBack(t, p, 0, Picks{})
+
+	for _, tc := range []struct {
+		why   string
+		p     *Planner
+		index int
+	}{
+		{"as a link", there, 0},
+		{"its way back", p, slices.Index(p.flights, back)},
+	} {
+		got, err := askPlan(tc.p, tc.index, Picks{}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.why, err)
+		}
+
+		if want := []string{rulesNotTold}; !slices.Equal(got.Missing, want) {
+			t.Errorf("%s: missing %q, want %q", tc.why, got.Missing, want)
+		}
 	}
 }
 

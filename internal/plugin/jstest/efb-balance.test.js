@@ -530,6 +530,12 @@ test("view: the line of the balance before the takeoff opens the page Plan, that
     /Balance 40\u00a0kg too heavy from takeoff on/,
   );
   assert.match(html("statusBar"), /sdc-chevron/);
+  // As red as the balance's card, on the line and on the tab of that page.
+  const { classes } = r.statusBar.instance;
+  assert.match(html("balanceSaid"), /sdc-mark bad/);
+  assert.match(html("statusBar"), /sdc-mark bad/);
+  assert.ok(classes.has("sdc-low") && !classes.has("sdc-warn"));
+  assert.match(html("planMark"), /sdc-mark bad/);
   r.statusBar.instance.listeners.click();
   assert.equal(at(), "plan");
   assert.doesNotMatch(html("statusBar"), /sdc-chevron/);
@@ -553,7 +559,11 @@ test("view: the line of the balance before the takeoff opens the page Plan, that
   r.root.instance.listeners.mouseup();
   assert.equal(at(), "plan");
   assert.equal(scrolled(), 1448);
+  // What differs is amber, whatever the balance.
   sender.taxiStatus.set("Payload 0 kg, planned 9 kg");
+  assert.match(html("statusBar"), /sdc-mark warn/);
+  assert.ok(classes.has("sdc-warn") && !classes.has("sdc-low"));
+  assert.match(html("cockpitMark"), /sdc-mark warn/);
   r.statusBar.instance.listeners.click();
   assert.equal(at(), "cockpit");
 });

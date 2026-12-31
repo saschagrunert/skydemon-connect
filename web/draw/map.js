@@ -21,9 +21,16 @@ const APART = 9;
 const SCALE = 0.8;
 /** The px between two symbols of points, at least. */
 const SYMBOL_GAP = 13;
+/** The radius of the ring of an airfield that isn't the flight's, px. */
+const OTHER = 3;
 
-/** Lengths of the scale, NM: the longest that takes less than a quarter. */
+/**
+ * Lengths of the scale, NM: the longest that takes less than a quarter, and
+ * has a place.
+ */
 const SCALES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000];
+/** How far apart the places are that the scale has between two corners, px. */
+const SCALE_STEP = 8;
 
 /**
  * The colours of the ground, for a light page as for a dark one, as they let it
@@ -100,9 +107,18 @@ export function mapElement(map, { width, height, picked, nameOf, pick }) {
   for (const point of [...map.fields, ...symbols]) {
     names.taken.push(around(at(point), 7));
   }
-  const scale = scaleOf(map.nm, width, height, names);
+  // The rings of the other airfields, too: no name stands on one, nor the
+  // scale, and each has room for its own beside it. But the names of the
+  // flight's ends and the scale are always there: where one of them has no
+  // other place, as among many airfields on a narrow map, the rings below it
+  // give way.
+  /** @type {(field: MapField) => Box} */
+  const ringOf = (field) => around(at(field), OTHER + 1);
+  names.yielding = map.others.map(ringOf);
+  const before = names.taken.length;
 
-  // Its ends first, then the alternates.
+  // Its ends first, then the scale, which has other corners, and the
+  // alternates.
   const named = map.fields.filter(({ coded }) => coded);
   const isEnd = named.map((field) => ends.some((end) => isSame(end, field)));
   named.forEach((field, i) => {
@@ -110,6 +126,13 @@ export function mapElement(map, { width, height, picked, nameOf, pick }) {
       names.set(at(field), field.id, ENDS, "fd-bold");
     }
   });
+  const scale = scaleOf(map.nm, width, height, names);
+  const set = names.taken.slice(before);
+  const rings = map.others.filter(
+    (field) => !set.some((box) => meets(ringOf(field), box)),
+  );
+  names.yielding = [];
+  names.taken.push(...rings.map(ringOf));
   named.forEach((field, i) => {
     if (!isEnd[i]) {
       names.set(at(field), field.id, SMALL, "fd-pale");
@@ -124,7 +147,7 @@ export function mapElement(map, { width, height, picked, nameOf, pick }) {
       names.set(at(point), point.id, SMALL, "fd-pale");
     }
   }
-  const shown = map.others.filter(({ coded }) => coded);
+  const shown = rings.filter(({ coded }) => coded);
   for (const field of shown) {
     names.set(at(field), field.id, SMALL, "fd-d");
   }
@@ -132,7 +155,7 @@ export function mapElement(map, { width, height, picked, nameOf, pick }) {
   return svg(
     "svg",
     { width, height, viewBox: `0 0 ${round(width)} ${round(height)}` },
-    ...map.others.map((field) => fieldElement(field, at(field), 3)),
+    ...rings.map((field) => fieldElement(field, at(field), OTHER)),
     ...others.map(({ points }) =>
       svg("path", { class: "fd-hair fd-few", d: through(points.map(at)) }),
     ),
@@ -239,7 +262,11 @@ function fieldElement({ courses }, [x, y], radius) {
 }
 
 /**
- * How long some NM are, in a corner where nothing else is, null without one.
+ * How long some NM are, in a corner where nothing else is, else between two of
+ * them, at the lower edge or the upper one: there on what gives way where it
+ * has no other place. Only without any it is at the right edge or the left
+ * one, as beside a flight to the north on a narrow map, and a shorter one
+ * where the longest has no place at all. null without any.
  *
  * @param {number} nm how wide the map is
  * @param {number} width
@@ -248,18 +275,62 @@ function fieldElement({ courses }, [x, y], radius) {
  */
 function scaleOf(nm, width, height, names) {
   const least = SCALES.filter((one) => one / nm < 0.25);
-  const length = least[least.length - 1] ?? SCALES[0];
+  const lengths = least.length > 0 ? least.reverse() : [SCALES[0]];
+  for (const length of lengths) {
+    const scale = scaleOfLength(length, nm, width, height, names);
+    if (scale) {
+      return scale;
+    }
+  }
+  return null;
+}
+
+/**
+ * The scale of one length, see scaleOf, null without a place for it.
+ *
+ * @param {number} length NM
+ * @param {number} nm
+ * @param {number} width
+ * @param {number} height
+ * @param {Names} names
+ */
+function scaleOfLength(length, nm, width, height, names) {
   const px = (length / nm) * width;
   const words = `${length} NM`;
   const all = px + 6 + widthOf(words, SMALL);
-  for (const [x, y] of [
-    [width - all - 10, height - 10],
-    [10, height - 10],
-    [width - all - 10, 18],
-    [10, 18],
-  ]) {
+  const [left, right] = [10, width - all - 10];
+  const [low, high] = [height - 10, 18];
+  /** @type {number[]} */
+  const between = [];
+  for (let x = right - SCALE_STEP; x > left; x -= SCALE_STEP) {
+    between.push(x);
+  }
+  /** @type {number[]} */
+  const beside = [];
+  for (let y = low - SCALE_STEP; y > high; y -= SCALE_STEP) {
+    beside.push(y);
+  }
+  const edges = [
+    [right, low],
+    [left, low],
+    [right, high],
+    [left, high],
+    ...between.map((x) => [x, low]),
+    ...between.map((x) => [x, high]),
+  ];
+  const sides = [
+    ...beside.map((y) => [right, y]),
+    ...beside.map((y) => [left, y]),
+  ];
+  // Each kind of place first where nothing is, then on what gives way.
+  const tries = [edges, sides].flatMap((places) =>
+    [false, true].flatMap((isOver) =>
+      places.map(([x, y]) => ({ x, y, isOver })),
+    ),
+  );
+  for (const { x, y, isOver } of tries) {
     const box = { left: x, top: y - SMALL, right: x + all, bottom: y + 3 };
-    if (names.isFree(box)) {
+    if (names.isFree(box, isOver)) {
       names.taken.push(box);
       return svg(
         "g",
@@ -292,6 +363,8 @@ class Names {
   /** The boxes nothing may touch, and the lines. */
   taken = /** @type {Box[]} */ ([]);
   lines = /** @type {Line[]} */ ([]);
+  /** Those that give way to what has no other place, see isFree. */
+  yielding = /** @type {Box[]} */ ([]);
   elements = /** @type {Element[]} */ ([]);
 
   /**
@@ -303,20 +376,25 @@ class Names {
     this.height = height;
   }
 
-  /** @param {Box} box */
-  isFree(box) {
+  /**
+   * @param {Box} box
+   * @param {boolean} [isOver] whether it may be on what gives way
+   */
+  isFree(box, isOver = false) {
+    const kept = isOver ? this.taken : [...this.taken, ...this.yielding];
     return (
       box.left >= 3 &&
       box.top >= 1 &&
       box.right <= this.width - 3 &&
       box.bottom <= this.height - 1 &&
-      !this.taken.some((other) => meets(grown(box, 1), other)) &&
+      !kept.some((other) => meets(grown(box, 1), other)) &&
       !this.lines.some((line) => crosses(line, grown(box, 2)))
     );
   }
 
   /**
-   * Sets a name beside a place, or nowhere where none is free.
+   * Sets a name beside a place, or nowhere where none is free: on what gives
+   * way only where it has no other place.
    *
    * @param {[number, number]} place
    * @param {string} words
@@ -328,7 +406,7 @@ class Names {
     const wide = widthOf(name, size, as === "fd-bold");
     const beside = APART + wide / 2;
     // Right and left of it, then above and below, and at its corners.
-    for (const [across, down] of [
+    const places = [
       [beside, 0],
       [-beside, 0],
       [0, -1],
@@ -337,7 +415,9 @@ class Names {
       [-wide / 2, -1],
       [wide / 2, 1],
       [-wide / 2, 1],
-    ]) {
+    ];
+    // All of them where nothing is, then again on what gives way.
+    for (const [i, [across, down]] of [...places, ...places].entries()) {
       const left = x + across - wide / 2;
       // A capital letter is 0.72 of its size high, and others go below it.
       const apart = APART + (down < 0 ? 3 : 1) + size * 0.36;
@@ -348,7 +428,7 @@ class Names {
         right: left + wide,
         bottom: base + size * 0.22,
       };
-      if (this.isFree(box)) {
+      if (this.isFree(box, i >= places.length)) {
         this.taken.push(box);
         this.elements.push(
           text(left, base, name, { class: as, "font-size": size }),

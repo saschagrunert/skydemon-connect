@@ -98,7 +98,7 @@ func (p *Planner) wayBack(arg WayBackArg) (WayBackFile, []byte, error) {
 		return WayBackFile{}, nil, err
 	}
 
-	data, err := picked.reversed(off)
+	data, err := picked.reversed(off, p.lineBack(picked))
 	if err != nil {
 		return WayBackFile{}, nil,
 			about(picked.Route.File.Head.Name, problem(ProblemChanged, err.Error()))
@@ -154,8 +154,9 @@ func (k *pick) turning() *wanted {
 	return out
 }
 
-// reversed is k's file with its route alone in it, the other way around.
-func (k *pick) reversed(off time.Time) ([]byte, error) {
+// reversed is k's file with its route alone in it, the other way around: at
+// lineFt, see lineBack, or for 0 at the altitudes of the way there.
+func (k *pick) reversed(off time.Time, lineFt int) ([]byte, error) {
 	r, w := k.Route, k.turning()
 
 	data, err := r.rewrite(w)
@@ -169,7 +170,7 @@ func (k *pick) reversed(off time.Time) ([]byte, error) {
 	}
 
 	was := w.Route
-	want, moved := k.otherWay(was)
+	want, moved := k.otherWay(was, lineFt)
 
 	c := &change{doc: doc, route: doc.route(w.number(r)), edits: nil}
 	if c.route == nil || len(legs(c.route)) != len(want.Points)-1 {
@@ -284,12 +285,27 @@ func (k *pick) mostBack(isLowVFR bool) int {
 }
 
 // otherWay is was the other way around, its flight levels those of the other
-// direction, see byOtherWay, and the mark's word for these.
-func (k *pick) otherWay(was *flightplan.Route) (*flightplan.Route, string) {
+// direction, see byOtherWay, and the mark's word for these. With lineFt it is
+// all at that altitude, which is the other direction's, see lineBack.
+func (k *pick) otherWay(was *flightplan.Route, lineFt int) (*flightplan.Route, string) {
 	out := *was
 	n := len(was.Points)
 	out.Points, out.Alternates, out.AlternatesLost = slices.Clone(was.Points), nil, 0
 	slices.Reverse(out.Points)
+
+	if lineFt > 0 {
+		out.LevelFt, out.FlightLevel = lineFt, false
+
+		for i := range out.Points {
+			here := &out.Points[i]
+			here.LevelFt, here.FlightLevel, here.LevelAtEnd = lineFt, false, false
+		}
+
+		// A route begins at no altitude.
+		out.Points[0].LevelFt = 0
+
+		return &out, ""
+	}
 
 	higherFt, moved := k.byOtherWay(was)
 

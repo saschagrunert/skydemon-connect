@@ -318,8 +318,9 @@ function opener(browser, states) {
  * where the balance's words need a line more than others, see checkSaid; and
  * where a runway's line, of the page as it is, takes a second one, or, in two
  * columns, what the aircraft does now, but with imperial gallons, and where
- * the Plan page's figures of the route do, and where the page has not as many
- * columns as its size is to have.
+ * the Plan page's figures of the route do, where the page has not as many
+ * columns as its size is to have, and where the status line's mark on a tab
+ * meets that tab's name or leaves the tab.
  * Fails too where the pages of WIDTH_STATES are wider than their window, see
  * opener.
  */
@@ -348,6 +349,26 @@ async function checkValues(open) {
       const found = [];
       if (!!document.querySelector(".sdc-wide") !== two) {
         found.push("its cards, in " + (two ? "one column" : "two"));
+      }
+      // A tab's name is clear of the status line's mark on it, the widest
+      // there is, which stays on the tab.
+      for (const tab of document.querySelectorAll(".sdc-tab")) {
+        const name = document.createRange();
+        name.selectNode(tab.firstChild);
+        const mark = tab.querySelector(".sdc-tab-mark");
+        const { display } = mark.style;
+        const was = mark.innerHTML;
+        mark.innerHTML = __get("markHtml")("warn");
+        mark.style.display = "";
+        const box = mark.getBoundingClientRect();
+        if (
+          box.left < name.getBoundingClientRect().right ||
+          box.right > tab.getBoundingClientRect().right
+        ) {
+          found.push(tab.textContent + " and the mark on its tab");
+        }
+        mark.innerHTML = was;
+        mark.style.display = display;
       }
       for (const el of document.querySelectorAll(".sdc-field .sdc-fold")) {
         const name = el.querySelector(".sdc-to");
@@ -713,10 +734,14 @@ async function windowProblems(page) {
           wrong.push("too small, " + size + " px: " + el.textContent);
         }
       }
-      const cockpit = document.getElementById("efb-cockpitTab");
-      const opens = !cockpit.classList.contains("sdc-on");
+      // A hand on the status line where a click opens another page, the one
+      // whose tab has its mark: wherever it has an angle, too.
+      const marked = document.querySelector(".sdc-tab .sdc-mark");
+      const opens =
+        !!marked && !marked.closest(".sdc-tab").classList.contains("sdc-on");
       for (const el of all(".sdc-status")) {
-        if ((window.getComputedStyle(el).cursor === "pointer") !== opens) {
+        const hand = window.getComputedStyle(el).cursor === "pointer";
+        if (hand !== opens || (el.querySelector(".sdc-chevron") && !hand)) {
           wrong.push("the status line's hand");
         }
       }

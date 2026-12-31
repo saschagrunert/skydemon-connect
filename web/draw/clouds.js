@@ -96,33 +96,53 @@ function cloudOf(frame, xOf, { from, to, base, top }) {
 }
 
 /**
- * The parts of the line of 0 °C in the sky: to both ends as it is in the middle
- * of the first and the last piece of the way.
+ * The edges of the pieces of the way that the line of 0 °C has the middles of,
+ * NM: they lie side by side from the start to the end, so that each ends as far
+ * behind its middle as it begins before it, see webplan's clouds.
  *
- * @param {Frame} frame
+ * @param {number[]} nm
+ * @param {number} dist
+ */
+function edgesOf(nm, dist) {
+  const edges = [0];
+  nm.forEach((middle, i) => {
+    // The middles are rounded: no piece ends beyond the next one's.
+    const end = clamp(2 * middle - edges[i], middle, nm[i + 1] ?? dist);
+    edges.push(i === nm.length - 1 ? dist : end);
+  });
+  return edges;
+}
+
+/**
+ * The parts of the line of 0 °C in the sky: each from where its first piece of
+ * the way begins to where its last one ends, at their middles as high as there.
+ *
+ * @param {Pick<Frame, "y" | "sky" | "axis">} frame
  * @param {(nm: number) => number} xOf
  * @param {ZeroLine} zero
  * @param {number} dist
  */
-function zeroRows(frame, xOf, { nm, ft }, dist) {
+export function zeroRows(frame, xOf, { nm, ft }, dist) {
+  const edges = edgesOf(nm, dist);
+  /** Where each piece has it, px, null for one that isn't in the sky. */
+  const ys = ft.map((height) => {
+    const y = height === null ? -Infinity : frame.y(height);
+    return y < frame.sky || y > frame.axis ? null : y;
+  });
   /** @type {[number, number][][]} */
   const rows = [];
-  let isOpen = false;
   nm.forEach((far, i) => {
-    const height = ft[i];
-    const y = height === null ? -Infinity : frame.y(height);
-    if (y < frame.sky || y > frame.axis) {
-      isOpen = false;
+    const y = ys[i];
+    if (y === null) {
       return;
     }
-    if (!isOpen) {
-      rows.push(i === 0 ? [[xOf(0), y]] : []);
-      isOpen = true;
+    if (i === 0 || ys[i - 1] === null) {
+      rows.push([[xOf(edges[i]), y]]);
     }
     const row = rows[rows.length - 1];
     row.push([xOf(far), y]);
-    if (i === nm.length - 1) {
-      row.push([xOf(dist), y]);
+    if (i === nm.length - 1 || ys[i + 1] === null) {
+      row.push([xOf(edges[i + 1]), y]);
     }
   });
   return rows;

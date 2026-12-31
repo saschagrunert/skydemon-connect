@@ -153,6 +153,12 @@ export interface Scene {
   inHours: boolean;
   /** How costs are written, null where there are none, see moneyOf. */
   money: Money | null;
+  /**
+   * The picks the list is of, and DrawnFlight.ground, which says with them
+   * which of its choices are low above the ground: see isLow.
+   */
+  picks: PartialPicks;
+  ground: DrawnFlight["ground"];
 }
 
 /** How the costs of a flight are written: all alike. */

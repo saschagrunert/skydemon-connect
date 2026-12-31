@@ -65,6 +65,9 @@ export function pointNames(el, { points }) {
     .filter((name) => points.some((point) => point.id === name));
 }
 
+/** The width of the drawing on the smallest phone, px. */
+const SMALLEST = 288;
+
 /** From so many px on nobody takes a name for that of a line. */
 const FAR = 20;
 
@@ -185,10 +188,11 @@ class Picture {
         .flatMap((path) => covered(this.along(path), what, px));
     return [
       ...lines(".fd-line, .fd-guess, .fd-circuit", "on the line", 1.5),
-      // The height of the highest hill is always there: a large text may have
-      // it across a thin line.
+      // The height of the highest hill is always there: a large text that
+      // leaves it less room than the smallest phone may have it across a thin
+      // line, and only that.
       ...lines(".fd-lead", "on a leader", 0.5).filter(
-        (fault) => !fault.includes(": ▲ "),
+        (fault) => !fault.includes(": ▲ ") || this.width >= SMALLEST,
       ),
       ...lines(".fd-readout path:not(.fd-notch)", "under the pointer", 0.5),
       ...covered(

@@ -205,7 +205,8 @@ type Ground map[Corner]*Tile
 
 // Highest is the highest ground, in ft, of the cells that are at least in
 // part within meters of the position, 0 for the sea. missing is called for
-// each tile with such a cell that isn't read, and that cell is left out.
+// each tile with such a cell that isn't read, maybe more than once, and its
+// cells are left out.
 func (g Ground) Highest(lat, lon, within float64, missing func(Corner)) int {
 	highest := uint16(0)
 	reach := within / position.LatDistanceM(0, 1)
@@ -227,8 +228,12 @@ func (g Ground) Highest(lat, lon, within float64, missing func(Corner)) int {
 			count = min(colOf(lon+wide)-west+1, world)
 		}
 
-		for col := range count {
+		// A tile's cells of the row at once: one that isn't read is looked for
+		// once, however many of its cells are within reach.
+		for col := 0; col < count; {
 			corner, i := cellAt(row, west+col)
+			cells := min(Side-i%Side, count-col)
+			col += cells
 
 			tile, ok := g[corner]
 			if !ok {
@@ -237,7 +242,9 @@ func (g Ground) Highest(lat, lon, within float64, missing func(Corner)) int {
 				continue
 			}
 
-			highest = max(highest, tile[i])
+			for _, units := range tile[i : i+cells] {
+				highest = max(highest, units)
+			}
 		}
 	}
 

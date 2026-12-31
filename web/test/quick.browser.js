@@ -13,6 +13,7 @@ import {
   act,
   aircraftStored,
   awake,
+  becomesTrue,
   drop,
   flightsKept,
   headline,
@@ -177,6 +178,60 @@ browserTest(
 );
 
 browserTest(
+  "a visit anew has the aircraft of the flight used last",
+  PC,
+  async ({ page, url }) => {
+    await again(page, url, CESSNA);
+    /** Waits until the flight the browser keeps as used last is flown in it. */
+    const usedLast = (registration) =>
+      becomesTrue(() =>
+        page.evaluate(async (registration) => {
+          const { src } = document.querySelector('script[src$="/app.js"]');
+          const { href } = new URL("page/store.js", src);
+          const { flightsKept } = await import(href);
+          const [last] = ((await flightsKept()) ?? []).sort(
+            (a, b) => b.used - a.used,
+          );
+          return (last?.flights ?? []).some((flight) =>
+            flight.routes.some((route) => route.registration === registration),
+          );
+        }, registration),
+      );
+    /** The aircraft of the form in a tab that knows only what is kept. */
+    const anew = async (registration) => {
+      await usedLast(registration);
+      await page.evaluate(() => sessionStorage.clear());
+      await page.goto("about:blank");
+      await page.goto(url);
+      await lastFlights(page).nth(1).waitFor();
+      await field(page, "from").focus();
+      const pick = act(page, "quick-aircraft");
+      await pick.waitFor();
+      assert.equal(
+        await pick.evaluate((one) => one.selectedOptions[0].textContent),
+        registration,
+      );
+    };
+    await field(page, "from").focus();
+    await act(page, "quick-aircraft").selectOption({ label: "D-EYYY" });
+    await type(page, "EDKB", "EDFE");
+    await tap(page, "quick");
+    await page.locator(".facts").waitFor();
+    await flightsKept(page, 2);
+    await anew("D-EYYY");
+
+    // The browser has them in an order of its own: either is the first once.
+    await lastFlights(page)
+      .filter({ hasText: "saved today" })
+      .locator("button.flight")
+      .click();
+    await page.locator(".facts").waitFor();
+    await settled(page);
+    await anew("D-EXXX");
+  },
+);
+
+browserTest(
   "the file for SkyDemon has a name of its own",
   PC,
   async ({ page, url }) => {
@@ -206,5 +261,55 @@ browserTest(
     await page.unroute(names);
     await tap(page, "quick");
     await says(page, "EDKB-EDFE");
+  },
+);
+
+browserTest(
+  "a large text leaves both codes their room, and a wrong one has its mark",
+  PHONE,
+  async ({ page, url }) => {
+    await again(page, url);
+    // A phone's with its text twice as large has room for a code as most
+    // are, a narrow one for the widest letters, in the test's list no
+    // airfield's.
+    for (const [width, from] of [
+      [195, "EDFE"],
+      [320, "MMMX"],
+    ]) {
+      await page.setViewportSize({ width, height: 740 });
+      await type(page, from, "EDKB");
+      await below(page, "to", "Bonn-Hangelar");
+      await settled(page);
+      assert.deepEqual(await faults(page, { touch: true }), [], `${width} px`);
+      const cut = await form(page)
+        .locator("input")
+        .evaluateAll((all) =>
+          all
+            .filter((one) => one.scrollWidth > one.clientWidth)
+            .map((one) => one.value),
+        );
+      assert.deepEqual(cut, [], `${width} px`);
+    }
+    await tap(page, "quick");
+    await below(page, "from", "No airfield MMMX");
+    await settled(page);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+    // The triangle of every wrong field, which the styles draw here.
+    const marks = await form(page)
+      .locator(".is")
+      .evaluateAll((all) =>
+        all.map((one) => {
+          const { content, clipPath, width } = getComputedStyle(
+            one,
+            "::before",
+          );
+          return (
+            content !== "none" &&
+            clipPath.startsWith("polygon") &&
+            parseFloat(width) > 8
+          );
+        }),
+      );
+    assert.deepEqual(marks, [true, false]);
   },
 );

@@ -2,6 +2,7 @@ package webplan
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,10 @@ const (
 	// The most of own minima.
 	mostCeilingFt   = 10000
 	mostVisibilityM = 10000
+	// toldBelowFt is below where a report has to name its clouds, as ICAO has
+	// it: CAVOK and "no significant clouds" say that none are there, and
+	// nothing of those above.
+	toldBelowFt = 5000
 
 	forATimeWords = " for a time"
 )
@@ -77,6 +82,8 @@ func lower(a, b *int) *int {
 
 // skies are what the reports of an airfield say.
 type skies struct {
+	// MinimumFt is the ceiling that they are compared with.
+	MinimumFt      int
 	Ceiling, Sight least
 	// Thunder has the words of each thunderstorm, once.
 	Thunder []string
@@ -84,7 +91,7 @@ type skies struct {
 
 // sky is what f says of a field, against minima.
 func (f *fieldReports) sky(field *Airfield, minima *PlanMinima) FieldSky {
-	var all skies
+	all := skies{MinimumFt: minima.CeilingFt}
 
 	if one := f.METAR; one != nil && one.METAR.fits(*f.At) {
 		all.take(one, one.METAR.Says, field, true)
@@ -105,7 +112,7 @@ func (f *fieldReports) sky(field *Airfield, minima *PlanMinima) FieldSky {
 		})
 	}
 
-	if words := all.Sight.below(minima.VisibilityM, metresText); words != "" {
+	if words := all.Sight.below(minima.VisibilityM, sightText); words != "" {
 		out.Marks = append(out.Marks, SkyMark{
 			Words: "visibility " + words,
 			Than:  than(metresText(minima.VisibilityM), minima.OwnVisibility),
@@ -140,9 +147,16 @@ func than(minimum string, isOwn bool) string {
 	return "below " + minimum + " for VFR"
 }
 
-// takeTAF takes what a TAF says of the time it is asked for.
+// takeTAF takes what a TAF says of the time it is asked for. Of one whose
+// times aren't sure, nobody knows what applies then: only the thunderstorms of
+// its parts are told, of each as its kind has it.
 func (s *skies) takeTAF(from *shownReport, now *tafAt, field *Airfield) {
 	if now.Steady == nil {
+		for i := range from.TAF.Parts {
+			one := &from.TAF.Parts[i]
+			s.thunder(from, one.Says, one.Kind != partAtTimes)
+		}
+
 		return
 	}
 
@@ -166,15 +180,20 @@ func (s *skies) take(from *shownReport, says *reading, field *Airfield, isSure b
 		return
 	}
 
-	ceiling := says.ceilingFt()
+	ceiling, minimum := says.ceilingFt(), s.MinimumFt
 
-	// Of a station below the airfield the clouds are nearer to that.
-	if own, its := field.ElevationFt, from.Of.ElevationFt; ceiling != nil &&
-		own != nil && its != nil && *own > *its {
-		ceiling = new(max(*ceiling-(*own-*its), 0) / ftPerLevel * ftPerLevel)
+	// Of a station below the airfield the clouds are nearer to that, and so is
+	// the height up to which the report names them: the minimum is that much
+	// higher above the station.
+	if own, its := field.ElevationFt, from.Of.ElevationFt; own != nil && its != nil && *own > *its {
+		minimum += *own - *its
+
+		if ceiling != nil {
+			ceiling = new(max(*ceiling-(*own-*its), 0) / ftPerLevel * ftPerLevel)
+		}
 	}
 
-	s.Ceiling.take(ceiling, says.saysSky(), isSure)
+	s.Ceiling.take(ceiling, says.saysSky(minimum), isSure)
 	s.Ceiling.Hidden = s.Ceiling.Hidden || isSure && says.hidesCeiling()
 	s.Sight.take(says.SightM, says.SightM != nil, isSure)
 }
@@ -203,8 +222,16 @@ func (r *reading) ceilingFt() *int {
 	return out
 }
 
-// saysSky reports whether r says how much of the sky is covered.
-func (r *reading) saysSky() bool {
+// saysSky reports whether r says how much of the sky is covered, as far up as
+// a minimum of the ceiling asks. Above toldBelowFt it does so only with a
+// ceiling, or with a sky that is clear: any other one may leave out what is
+// higher.
+func (r *reading) saysSky(minimumFt int) bool {
+	if minimumFt > toldBelowFt {
+		return r.Sky != "" && r.Sky != noClouds ||
+			slices.ContainsFunc(r.Clouds, func(one layer) bool { return one.ceils() })
+	}
+
 	return r.Sky != "" ||
 		slices.ContainsFunc(r.Clouds, func(one layer) bool { return one.Amount != "" })
 }
@@ -217,18 +244,28 @@ func (r *reading) hidesCeiling() bool {
 	)
 }
 
-// thunder notes the thunderstorms of a report.
+// stormRE is a word nobody here knows that still tells of a thunderstorm, with
+// what stands for one nearby: TS and what falls from it, e.g. VCTSRA, or TSDZ,
+// which aren't pairs that ICAO has, see weatherOf, and what hides the view
+// beside it, as in TSFG or TSRABR, or a station left out, as in TS//. Any
+// other word that begins so tells of none: TSNO is a station that can't see
+// one.
+var stormRE = regexp.MustCompile(
+	`^[+-]?(VC)?TS(?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|SS|DS|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|/)*$`,
+)
+
+// thunder notes the thunderstorms of a report, also those in its words that
+// nobody here knows.
 func (s *skies) thunder(from *shownReport, says *reading, isSure bool) {
-	const storm = "thunderstorm"
+	const (
+		storm  = "thunderstorm"
+		nearby = "nearby"
+	)
 
-	for _, one := range says.Weather {
-		if !strings.HasPrefix(one.Text, storm) {
-			continue
-		}
-
+	tell := func(isNearby bool) {
 		words := storm
-		if strings.HasSuffix(one.Text, "nearby") {
-			words += " nearby"
+		if isNearby {
+			words += " " + nearby
 		}
 
 		if !from.Counts {
@@ -236,6 +273,18 @@ func (s *skies) thunder(from *shownReport, says *reading, isSure bool) {
 		}
 
 		s.storm(words, isSure)
+	}
+
+	for _, one := range says.Weather {
+		if strings.HasPrefix(one.Text, storm) {
+			tell(strings.HasSuffix(one.Text, nearby))
+		}
+	}
+
+	for _, one := range says.Unread {
+		if parts := stormRE.FindStringSubmatch(one.Word); parts != nil {
+			tell(parts[1] != "")
+		}
 	}
 }
 
@@ -271,6 +320,16 @@ func (l *least) below(minimum int, text func(int) string) string {
 	}
 
 	return ""
+}
+
+// sightText is a visibility in words: one that isn't on a step of a METAR's
+// metres was sent in miles, and is told as roughly as the report's line has it.
+func sightText(metres int) string {
+	if !isSight(metres) {
+		return shortText(metres)
+	}
+
+	return metresText(metres)
 }
 
 // ceilingText is a ceiling in words.

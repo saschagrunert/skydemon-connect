@@ -1,8 +1,10 @@
 package webplan
 
 import (
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -242,6 +244,7 @@ func TestMapOthers(t *testing.T) {
 
 	p.places, err = readPlaces([]byte("airports\t2026-12-24\n" +
 		"A\tFAR\tOff the map\t48\t8\t\t09 900\n" +
+		"A\tEAST\tOff it to the east\t49.95\t12\t\t09 900\n" +
 		"A\tSHORT\tShort\t50\t8.5\t\t09 600\n" +
 		"A\tLONG\tLong\t50.01\t8.5\t\t09 3000\n" +
 		"M\tBIG\tBig\t50.2\t8\t\t09 2000 asphalt 0,18 900 grass 2,09R 900\n" +
@@ -263,5 +266,39 @@ func TestMapOthers(t *testing.T) {
 
 	if !got[0].Coded || got[1].Coded || !slices.Equal(got[0].Courses, []int{90, 2}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A map has no more other airfields than it has room for.
+func TestMapOthersMost(t *testing.T) {
+	t.Parallel()
+
+	const rows, cols, apart = 6, 8, 0.15
+
+	var lines strings.Builder
+
+	for row := range rows {
+		for col := range cols {
+			fmt.Fprintf(&lines, "A\tF%d%d\tField\t%.2f\t%.2f\t\t09 900\n",
+				row, col, 0.1+apart*float64(row), 7.2+apart*float64(col))
+		}
+	}
+
+	p := New("test")
+
+	var err error
+
+	p.places, err = readPlaces([]byte("airports\t2026-12-24\n" + lines.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shown := frameOf([][]flightplan.Point{{{Lat: 0, Lon: 7}, {Lat: 1, Lon: 8.5}}}, 1.5)
+	if all := p.otherFields(shown); len(all) != rows*cols {
+		t.Fatalf("%d of %d on the map", len(all), rows*cols)
+	}
+
+	if got := p.mapOthers(shown, nil); len(got) != mostOthers {
+		t.Errorf("%d airfields, want %d", len(got), mostOthers)
 	}
 }

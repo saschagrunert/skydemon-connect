@@ -90,6 +90,12 @@
 .skydemon-connect .sdc-tab-mark .sdc-mark {
   top: 50%;
 }
+/* On a narrow page the nearer the tab's edge the narrower that is, so that it
+   is clear of the longest name down to a page of 530 px: 12 px from it at 800
+   px, as on a wider one, 3 px at 530. */
+.skydemon-connect .sdc-narrow .sdc-tab-mark {
+  right: calc(10% - 12px);
+}
 .skydemon-connect .sdc-tab + .sdc-tab {
   margin-left: 8px;
 }

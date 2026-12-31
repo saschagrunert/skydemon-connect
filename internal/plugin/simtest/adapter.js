@@ -164,11 +164,13 @@ function htmlOf(el) {
 }
 
 /**
- * A page rendered, of view: { names, html, said, tells, shown, amber, banded,
- * busy, needed, tap, tapIn }. names are those of its elements, the view's refs,
- * and html what one has; said is the text of its element of name, one of the
- * view's refs, its lines with " | " between, "" while it is hidden or has none,
- * and tells the same, or what the page says in its place where it says it once:
+ * A page rendered, of view: { names, html, said, holds, tells, shown, amber,
+ * banded, busy, needed, tap, tapIn }. names are those of its elements, the
+ * view's refs, and html what one has; said is the text of its element of name,
+ * one of the view's refs, its lines with " | " between, "" while it is hidden
+ * or has none, holds the same also while it is hidden, as the status line is
+ * in the air while all is well, for what that isn't to say then, and tells as
+ * said, or what the page says in its place where it says it once:
  * of the route below what was set, else its status line; shown whether it isn't
  * hidden itself; amber whether it warns, banded whether over its whole width,
  * busy whether its mark is blue, and needed whether it is filled, as the button
@@ -177,23 +179,22 @@ function htmlOf(el) {
  */
 function pageOf(view) {
   const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
-  const said = (name) => {
-    const el = element(name).instance;
-    return el.style.display === "none"
-      ? ""
-      : htmlOf(el)
-          // What a frequency is and its number are on one line.
-          .replaceAll('</span> <span class="sdc-mhz">', " ")
-          .replace(/<[^>]*>/g, "|")
-          .replace(/(\s*\|\s*)+/g, " | ")
-          .replace(/^ \| | \| $/g, "")
-          .replace(/&#39;/g, "'")
-          .replace(/\u00a0/g, " ");
-  };
+  const holds = (name) =>
+    htmlOf(element(name).instance)
+      // What a frequency is and its number are on one line.
+      .replaceAll('</span> <span class="sdc-mhz">', " ")
+      .replace(/<[^>]*>/g, "|")
+      .replace(/(\s*\|\s*)+/g, " | ")
+      .replace(/^ \| | \| $/g, "")
+      .replace(/&#39;/g, "'")
+      .replace(/\u00a0/g, " ");
+  const said = (name) =>
+    element(name).instance.style.display === "none" ? "" : holds(name);
   return {
     names: Object.keys(view.refs),
     html: (name) => htmlOf(element(name).instance),
     said,
+    holds,
     tells: (name) =>
       said(name) ||
       (name === "routeLine" && said("sentLine")) ||

@@ -1390,7 +1390,8 @@ function limitsWords(app, flight, plan) {
     h("p", { class: "reads" }),
     checks,
     credit,
-    others && [h("br"), others],
+    // The space is for paper, which has them in one paragraph.
+    others && [" ", h("br"), others],
   ];
 }
 

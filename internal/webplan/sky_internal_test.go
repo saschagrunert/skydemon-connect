@@ -59,6 +59,12 @@ func TestSky(t *testing.T) {
 			"look - 1500: visibility 1.5 km (below 5 km for VFR)",
 		},
 		{"miles", "29006KT 2SM OVC030", "", "look 3000 3218: visibility 3.2 km (below 5 km for VFR)"},
+		// As roughly as the report's line has them, never to the metre.
+		{
+			"under a part of a mile", "29006KT M1/4SM OVC030", "",
+			"look 3000 401: visibility 400 m (below 5 km for VFR)",
+		},
+		{"a part of a mile", "", "28007KT 1/2SM OVC030", "look 3000 804: visibility 800 m (below 5 km for VFR)"},
 		{
 			"fog", "00000KT 0000 FG VV001", "",
 			"look 100 0: ceiling 100 ft (below 1,500 ft for VFR); " +
@@ -85,6 +91,29 @@ func TestSky(t *testing.T) {
 			"look - 10000: " + storm,
 		},
 		{"nearby", "29006KT 9999 VCTS FEW030CB", "", "look - 10000: " + storm + " nearby"},
+		// Words that aren't ICAO's pairs still tell of one.
+		{"nearby, with rain", "29006KT 9999 VCTSRA BKN030CB", "", "look 3000 10000: " + storm + " nearby"},
+		{"with drizzle", "29006KT 9999 TSDZ BKN030CB", "", "look 3000 10000: " + storm},
+		{"with rain and drizzle", "29006KT 9999 +TSRADZ BKN030CB", "", "look 3000 10000: " + storm},
+		{"with fog", "29006KT 9999 TSFG BKN030CB", "", "look 3000 10000: " + storm},
+		{"with rain and mist", "29006KT 9999 -TSRABR BKN030CB", "", "look 3000 10000: " + storm},
+		{"with what a station left out", "29006KT 9999 TS// BKN030CB", "", "look 3000 10000: " + storm},
+		// Other words that begin as one: a station that sees none, and what a
+		// remark has of when one began and ended.
+		{"no sensor", "29006KT 10SM TSNO CLR", "", "fine - 10000"},
+		{"a word of its own", "29006KT 9999 TSTM BKN030", "", "fine 3000 10000"},
+		{"when it began", "29006KT 9999 TSB12 BKN030", "", "fine 3000 10000"},
+		{"when it ended", "29006KT 9999 TSE12 BKN030", "", "fine 3000 10000"},
+		{
+			"at times, in a TAF whose times aren't sure", "",
+			"28007KT 9999 SCT040 PROB40 TEMPO 2014/2016 3000 TSRA BKN008CB TEMPO 2016/2020 FM1700 4000",
+			"look - -: " + storm + " for a time",
+		},
+		{
+			"all the time, in a TAF whose times aren't sure", "",
+			"28007KT 9999 TSRA SCT040CB TEMPO 2016/2020 FM1700 4000", "look - -: " + storm,
+		},
+		{"a TAF whose times aren't sure", "", "28007KT 9999 SCT040 TEMPO 2016/2020 FM1700 4000", "unknown - -"},
 		{"nothing measured", "29006KT //// //////", "", "unknown - -"},
 		{"a ceiling of unknown height", "29006KT 9999 OVC///", "", "unknown - 10000"},
 		{"and a TAF that has none", "29006KT 9999 OVC///", "28007KT 9999 SCT040", "unknown - 10000"},
@@ -101,6 +130,80 @@ func TestSky(t *testing.T) {
 		sky := reports.sky(&Airfield{}, &minima)
 		if got := skyText(&sky); got != tc.want {
 			t.Errorf("%s: %q, not %q", tc.why, got, tc.want)
+		}
+	}
+}
+
+// A report has to name only the clouds below 5,000 ft: with a higher minimum
+// the ceiling is known only of one that names it, or a clear sky.
+func TestSkyAboveWhatIsTold(t *testing.T) {
+	t.Parallel()
+
+	const high, told = 8000, 5000
+
+	for _, tc := range []struct {
+		minimum     int
+		metar, want string
+	}{
+		{high, "9999 BKN060", "look 6000 10000: ceiling 6,000 ft (below your 8,000 ft)"},
+		{high, "9999 FEW030 BKN090", "fine 9000 10000"},
+		{high, "CAVOK", "unknown - 10000"},
+		{high, "9999 NSC", "unknown - 10000"},
+		{high, "9999 FEW030", "unknown - 10000"},
+		{high, "9999 SKC", "fine - 10000"},
+		{high, "9999 NCD", "fine - 10000"},
+		{high, "10SM CLR", "fine - 10000"},
+		{told, "CAVOK", "fine - 10000"},
+		{told, "9999 NSC", "fine - 10000"},
+		{told, "9999 FEW030", "fine - 10000"},
+	} {
+		reports := reportsOf(t, june20(14, 0), "201320Z", "29006KT "+tc.metar, "")
+
+		sky := reports.sky(&Airfield{}, &PlanMinima{CeilingFt: tc.minimum, OwnCeiling: true})
+		if got := skyText(&sky); got != tc.want {
+			t.Errorf("%s over %d ft: %q, not %q", tc.metar, tc.minimum, got, tc.want)
+		}
+	}
+}
+
+// What a report has to name ends 5,000 ft above its station: above an airfield
+// that lies higher than that, so much lower.
+func TestSkyAboveWhatIsToldAtStation(t *testing.T) {
+	t.Parallel()
+
+	const (
+		minimum = 4800
+		unknown = "unknown - 10000"
+		fine    = "fine - 10000"
+	)
+
+	for _, tc := range []struct {
+		field, station int
+		metar, want    string
+	}{
+		{800, 300, "CAVOK", unknown},
+		{800, 300, "9999 NSC", unknown},
+		{800, 300, "9999 FEW030", unknown},
+		{800, 300, "9999 BKN049", "look 4400 10000: ceiling 4,400 ft (below your 4,800 ft)"},
+		{800, 300, "9999 BKN053", "fine 4800 10000"},
+		{800, 300, "9999 SKC", fine},
+		// 5,000 ft above the station are just the minimum above the airfield.
+		{500, 300, "CAVOK", fine},
+		{501, 300, "CAVOK", unknown},
+		// A station above the airfield names what is still higher.
+		{300, 800, "CAVOK", fine},
+	} {
+		reports := reportsOf(t, june20(14, 0), "201320Z", "29006KT "+tc.metar, "")
+		field := &Airfield{ElevationFt: &tc.field}
+
+		one := reports.METAR
+		one.Of.ElevationFt, one.Of.AwayM = &tc.station, 5*1852
+		one.Counts = one.Of.near(field)
+
+		sky := reports.sky(field, &PlanMinima{CeilingFt: minimum, OwnCeiling: true})
+		if got := skyText(&sky); got != tc.want {
+			t.Errorf("%s at %d ft, station at %d ft: %q, not %q", tc.metar, tc.field,
+				tc.station, got, tc.want)
 		}
 	}
 }

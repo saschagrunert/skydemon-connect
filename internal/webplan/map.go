@@ -307,13 +307,8 @@ func (p *Planner) otherFields(shown *frame) []otherField {
 func (p *Planner) mapGround(shown *frame) (*MapGround, []string) {
 	down := min(max(whole(groundAcross*shown.Up/shown.Across), 1), mostGroundDown)
 	out := &MapGround{Across: groundAcross, Ft: make([]int, 0, groundAcross*down)}
-	files := []string{}
 
-	missing := func(c terrain.Corner) {
-		if name := c.Name(); !slices.Contains(files, name) {
-			files = append(files, name)
-		}
-	}
+	var lacks lackedTiles
 
 	const middle = 0.5
 
@@ -322,18 +317,20 @@ func (p *Planner) mapGround(shown *frame) (*MapGround, []string) {
 
 		for col := range groundAcross {
 			lon := shown.West + shown.Across*(float64(col)+middle)/groundAcross
-			out.Ft = append(out.Ft, p.heightAt(lat, lon, missing))
+			out.Ft = append(out.Ft, p.heightAt(lat, lon, lacks.add))
+		}
+
+		// No more of them is loaded, so the rest needs no look.
+		if len(lacks) > mostMapFiles {
+			return nil, []string{}
 		}
 	}
 
-	switch {
-	case len(files) > mostMapFiles:
-		return nil, []string{}
-	case len(files) > 0:
-		return nil, files
+	if len(lacks) > 0 {
+		return nil, lacks.files()
 	}
 
-	return out, files
+	return out, []string{}
 }
 
 // heightAt is about how high the ground at a position is, in ft: between the

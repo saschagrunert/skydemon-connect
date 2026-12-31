@@ -20,16 +20,18 @@ import {
   PC,
   PHONE,
   PLAN,
+  row,
   savedBy,
   settled,
+  showReports,
   tap,
   tappable,
   textOf,
   startAnew,
   limitsOf,
 } from "./pilot.js";
-import { setAlways } from "./skies.js";
-import { always, windOf } from "./weather.js";
+import { addWind, setAlways, windTest } from "./skies.js";
+import { REPORTS, always, reportsOf, windOf } from "./weather.js";
 
 const ROUTES = ["EDKB-EDFE.flightplan", "EDKB-EDFE north.flightplan"];
 
@@ -202,6 +204,55 @@ browserTest(
   },
 );
 
+browserTest(
+  "on paper a phone's sentences below the drawing stand apart",
+  { ...PHONE, answer: windOf() },
+  async ({ page, url }) => {
+    await plan(page, url);
+    await tap(page, "wind");
+    await page.locator('[data-wind="counted"]').waitFor();
+    await page.emulateMedia({ media: "print" });
+    // As wide as a sheet of A4, where they are one paragraph, and with a
+    // text so large that the drawing leaves its words to them.
+    await page.setViewportSize({ width: 794, height: 1123 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await settled(page);
+    assert.match(await textOf(page.locator(".limits .reads")), /^Wind for /);
+    const joined = await page.locator(".limits").evaluate((limits) => {
+      // In one line, where each begins to the right of the one before.
+      limits.style.whiteSpace = "nowrap";
+      const texts = document.createTreeWalker(
+        limits,
+        window.NodeFilter.SHOW_TEXT,
+      );
+      const parts = [];
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const words = node.data.trim();
+        const range = document.createRange();
+        range.setStart(node, node.data.indexOf(words));
+        range.setEnd(node, node.data.indexOf(words) + words.length);
+        const boxes = [...range.getClientRects()].filter((box) => box.width);
+        if (words && boxes.length > 0) {
+          const { top, right } = boxes.at(-1);
+          parts.push({ words, left: boxes[0].left, top, right });
+        }
+      }
+      return parts.flatMap(({ words, top, right }, i) => {
+        const next = parts[i + 1];
+        return words.endsWith(".") &&
+          next &&
+          Math.abs(next.top - top) < 2 &&
+          next.left - right < 1
+          ? [`${words.slice(-12)}|${next.words.slice(0, 12)}`]
+          : [];
+      });
+    });
+    assert.deepEqual(joined, []);
+  },
+);
+
 // Only Chromium prints for a test.
 browserTest(
   "a flight goes on one sheet, and is printed as it stands",
@@ -279,6 +330,90 @@ browserTest(
 );
 
 browserTest(
+  "a contrast theme frames the four tiles, and shows how full their bars are",
+  { ...PHONE, forcedColors: "active" },
+  async ({ page, url }) => {
+    await plan(page, url);
+    const frames = await page
+      .locator(".tile")
+      .evaluateAll((all) =>
+        all.map((one) => getComputedStyle(one).borderTopWidth),
+      );
+    assert.deepEqual(frames, ["1px", "1px", "1px", "1px"]);
+    // Its frame, and in it what is filled and the mark of the limit.
+    const bars = await page.locator(".meter").evaluateAll((all) =>
+      all.map((bar) => {
+        const fill = (one) => getComputedStyle(one).backgroundColor;
+        const parts = [...bar.children].map(fill);
+        return [
+          getComputedStyle(bar).borderTopWidth,
+          new Set([fill(bar), ...parts]).size === 1 + parts.length,
+        ].join();
+      }),
+    );
+    assert.ok(bars.length > 0);
+    assert.deepEqual([...new Set(bars)], ["1px,true"]);
+    // The frames take room, and all still fits. How the theme's colours stand
+    // out from each other is its own matter: each engine has others for it.
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await settled(page);
+      const found = await faults(page, { touch: true });
+      assert.deepEqual(
+        found.filter((fault) => !fault.startsWith("faint, ")),
+        [],
+        `${width} px`,
+      );
+    }
+  },
+);
+
+browserTest(
+  "a notice that only confirms is there at once where nothing is to move",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await open(page, DA40, CESSNA);
+    await page.locator(".air-head").waitFor();
+    await tap(page, "forget");
+    await tap(page, "forget-yes");
+    const notice = page.locator(".told.brief");
+    await notice.waitFor();
+    const moves = () =>
+      notice.evaluate((one) => getComputedStyle(one).animationName);
+    assert.equal(await moves(), "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    assert.equal(await moves(), "rises");
+  },
+);
+
+windTest(
+  "what marks the part of a TAF that applies isn't the blue of what to press",
+  PC,
+  async ({ page, sky }) => {
+    sky.report = reportsOf(REPORTS);
+    await addWind(page);
+    await showReports(page);
+    await page.locator(".reports summary").last().click();
+    await page.locator(".reports[open] .now").first().waitFor();
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const { press, now, key } = await page.evaluate(() => {
+        const of = (selector, name) =>
+          getComputedStyle(document.querySelector(selector))[name];
+        return {
+          press: of(".btn.main", "backgroundColor"),
+          now: of(".reports[open] .now", "borderLeftColor"),
+          key: of(".now-key i", "backgroundColor"),
+        };
+      });
+      assert.equal(key, now, colorScheme);
+      assert.notEqual(now, press, colorScheme);
+    }
+  },
+);
+
+browserTest(
   "the leg the mouse is at can be read as well as the others",
   PC,
   async ({ page, url }) => {
@@ -311,6 +446,72 @@ browserTest(
       await page.setViewportSize({ width, height: 844 });
       await settled(page);
       assert.deepEqual(await faults(page, { touch: true }), [], `${width} px`);
+    }
+  },
+);
+
+browserTest(
+  "the words that open more notes stay with their note's lines on a phone",
+  PHONE,
+  async ({ page, url }) => {
+    // Three notes: SimBrief's plan is old, its aircraft heavier, and its
+    // power is the one picked last, see powers.browser.js.
+    const { buffer, ...file } = await planFile();
+    const later = buffer.toString().replaceAll("100001", "2");
+    await page.goto(url);
+    await open(page, DA40, { ...file, buffer });
+    await page.locator(".plan .facts").waitFor();
+    await page.locator('.fd-ask [data-question="power"]').click();
+    await row(page, "75 %").click();
+    await settled(page);
+    // A tab that has only what the browser keeps, as the next visit.
+    const next = await page.context().newPage();
+    await next.goto(url);
+    await open(next, { ...file, name: "2.json", buffer: Buffer.from(later) });
+    const more = act(next, "more-notes");
+    await more.waitFor();
+    // Of two lines and more, and of one.
+    for (const width of [320, 390, 700]) {
+      await next.setViewportSize({ width, height: 844 });
+      await settled(next);
+      const { lines, off } = await more.evaluate((link) => {
+        const note = link.closest("p");
+        const boxOf = (one) => one.getBoundingClientRect();
+        const texts = document.createTreeWalker(
+          note,
+          window.NodeFilter.SHOW_TEXT,
+        );
+        const tops = new Set();
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const { top, width } of range.getClientRects()) {
+            if (width > 0) {
+              tops.add(Math.round(top));
+            }
+          }
+        }
+        const lines = [...tops].sort((a, b) => a - b);
+        const steps = lines.slice(1).map((top, i) => top - lines[i]);
+        const high = parseFloat(getComputedStyle(note).lineHeight);
+        const mark = boxOf(note.querySelector(".dot"));
+        const middle = (mark.top + mark.bottom) / 2;
+        const [room, all] = [boxOf(link), boxOf(note)];
+        const off = [
+          steps.some((step) => Math.abs(step - high) > 1) &&
+            `apart: ${steps} of ${high}`,
+          (middle < lines[0] || middle > lines[0] + mark.height * 2) &&
+            `mark at ${middle}, line at ${lines[0]}`,
+          // A finger's room reaches into nothing else there.
+          matchMedia("(pointer: coarse)").matches &&
+            (room.top < all.top - 0.5 || room.bottom > all.bottom + 0.5) &&
+            `reaches ${all.top - room.top}, ${room.bottom - all.bottom}`,
+        ];
+        return { lines: lines.length, off: off.filter(Boolean) };
+      });
+      assert.deepEqual(off, [], `${width} px`);
+      assert.equal(lines > 1, width < 700, `${width} px: ${lines}`);
+      assert.deepEqual(await faults(next, { touch: true }), [], `${width} px`);
     }
   },
 );
@@ -875,7 +1076,7 @@ const aroundForecast = (page) =>
     const edges = [];
     const walker = document.createTreeWalker(
       document.querySelector(".head"),
-      globalThis.NodeFilter.SHOW_TEXT,
+      globalThis.window.NodeFilter.SHOW_TEXT,
     );
     while (walker.nextNode()) {
       const { currentNode: node } = walker;

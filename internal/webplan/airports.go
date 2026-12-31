@@ -71,7 +71,12 @@ const (
 
 // places are those of a file of airports, by latitude, the southernmost
 // first.
-type places struct{ All []place }
+type places struct {
+	All []place
+	// Example is that they are the example's own, which has the other points of
+	// its routes, too, see placeKind: what it names, no other page knows.
+	Example bool
+}
 
 // readPlaces reads a file of airports. An error is a problemError.
 func readPlaces(data []byte) (*places, error) {
@@ -104,6 +109,10 @@ func readPlaces(data []byte) (*places, error) {
 	if !slices.IsSortedFunc(out.All, byLat) {
 		return nil, problem(ProblemDamaged, "airports not by latitude")
 	}
+
+	out.Example = slices.ContainsFunc(out.All, func(one place) bool {
+		return one.Kind != PointAerodrome && one.Kind != PointRadioAid
+	})
 
 	return out, nil
 }

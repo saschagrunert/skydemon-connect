@@ -155,7 +155,7 @@ for (const avionics of ["G1000", null]) {
           );
           assert.match(
             page.said("needStatus"),
-            /^Loaded at \d\d:\d\dZ: only part of the fuel, .* \| Aboard \| /,
+            /^Loaded at \d\d:\d\dZ: more fuel than planned, .* \| Aboard \| 113\.6 L \| , planned 100\.0 L$/,
           );
           assert.equal(page.said("loadStatus"), page.said("needStatus"));
           for (const name of ["needLine", "loadedLine", "setupBad"]) {
@@ -186,7 +186,7 @@ for (const avionics of ["G1000", null]) {
         skyDemon.save(route(EDAA, EDBB, PLANNED(100)), { ago: 3600 });
         await pilot.prepare();
         const says = (name) =>
-          /the aircraft holds |only part of the fuel/.test(page.said(name));
+          /the aircraft holds |more fuel than planned/.test(page.said(name));
         const once = (where) => {
           assert.equal(
             page.said("statusBar"),

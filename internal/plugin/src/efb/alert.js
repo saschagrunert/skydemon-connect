@@ -4,8 +4,8 @@
    * Something wrong that the status line says on every page: mark, "bad"
    * where there isn't enough of something, "warn" where it is tight, see
    * markedHtml; text; page and part, where a tap on it leads, by the names
-   * SkyDemonConnectView has; and flies, whether it is of the flight, not of
-   * its plan.
+   * SkyDemonConnectView has; and flies, whether it is of the flight or of the
+   * aircraft as it is, not of its plan.
    * @typedef {{ mark: "warn" | "bad", text: string, page: string, part: string, flies: boolean }} Alert
    */
 
@@ -70,6 +70,26 @@
   }
 
   /**
+   * That the aircraft weighs more than its maximum, by mass, its mass of now
+   * as the page Plan says it once loaded, see massHtml, or without a route,
+   * see ownLoadsHtml: null for not, or without either.
+   * @param {{ kg: number, maxKg: number } | null} mass
+   * @returns {Alert | null}
+   */
+  function massAlert(mass) {
+    const over = mass && mass.maxKg > 0 ? overKg(mass) : 0;
+    return over > 0
+      ? {
+          mark: "bad",
+          text: "Weight now " + marginText(over),
+          page: "plan",
+          part: "fuelCard",
+          flies: true,
+        }
+      : null;
+  }
+
+  /**
    * The worst of what is wrong with the plan d as the page Plan shows it, for
    * before the engine start: the fuel at its end, its weight, a runway of f,
    * see FieldLooks.shown, and answer, its balance. null for nothing. That of
@@ -119,9 +139,13 @@
     });
     const b = answer && answer.balance;
     if (b && b.tone !== "ok") {
+      // One sentence of what its card says in two parts, each with a capital.
+      const lower = (/** @type {string} */ t) =>
+        t[0].toLowerCase() + t.slice(1);
       add(
         b.tone === "bad",
-        balanceWarning(answer) || "Balance: " + b.says + ", " + b.where,
+        balanceWarning(answer) ||
+          "Balance: " + lower(b.says) + " " + lower(b.where),
         "balanceCard",
       );
     }

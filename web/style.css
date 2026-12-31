@@ -299,8 +299,11 @@ h1:focus {
 
 /* What stands before a text, each of a shape of its own: an amber triangle
    says look, a red disc with a cross that it isn't enough, or beyond a limit,
-   an open ring only tells. --cut is what is behind them. */
-.dot {
+   an open ring only tells. --cut is what is behind them. What the quick
+   flight says of a wrong code is filled by its script, so its triangle is
+   drawn here. */
+.dot,
+.quick .is.wrong::before {
   --cut: var(--page);
 
   display: inline-block;
@@ -311,7 +314,8 @@ h1:focus {
   vertical-align: -0.04em;
 }
 
-.dot.amber {
+.dot.amber,
+.quick .is.wrong::before {
   background:
     linear-gradient(var(--cut) 0 0) 50% 36% / 1.5px 32% no-repeat,
     linear-gradient(var(--cut) 0 0) 50% 84% / 1.5px 1.5px no-repeat,
@@ -1391,6 +1395,11 @@ main {
   font-weight: 600;
 }
 
+/* The triangle every other wrong field has, see .dot. */
+.quick .is.wrong::before {
+  content: "";
+}
+
 #quick-from-is {
   grid-column: 1 / 3;
 }
@@ -1421,6 +1430,23 @@ main {
 /* Safari zooms the page for a smaller one. */
 .quick select {
   font-size: 1rem;
+}
+
+/* A narrow phone, or a large text on one: the button beside them would leave
+   the two codes no room, so it stands below them and what is said of them. */
+@media (max-width: 22em) {
+  .quick {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .quick .btn {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
+  .quick .more {
+    order: 2;
+  }
 }
 
 /* The two sentences below, each with its links, belong together. */
@@ -2452,13 +2478,15 @@ noscript p {
   background: var(--ink);
 }
 
+/* Only one that opens something answers to the pointer: one without a card
+   is no button. */
 @media (hover: hover) {
-  .tile:hover {
+  button.tile:hover {
     background-image: linear-gradient(var(--hover) 0 0);
   }
 }
 
-.tile:active {
+button.tile:active {
   background-image: linear-gradient(var(--press) 0 0);
 }
 
@@ -2632,6 +2660,16 @@ noscript p {
 @media (pointer: coarse) {
   .notes .link {
     margin-block: 0;
+  }
+
+  /* A note has that room above itself, not above its last line: the words
+     that open the others stay with its lines, and its mark at its first. */
+  .notes p:not(.strip-line):has(.link) {
+    padding-top: 13px;
+  }
+
+  .notes p:not(.strip-line) .link {
+    margin-top: -13px;
   }
 
   .notes .strip-line:has(.link) {
@@ -4335,7 +4373,7 @@ noscript p {
 .sent .now {
   margin-left: calc(-11px - 1em);
   padding-left: calc(8px + 1em);
-  border-left: 3px solid var(--blue);
+  border-left: 3px solid var(--sky);
   color: var(--ink);
 }
 
@@ -4349,7 +4387,7 @@ noscript p {
   width: 3px;
   height: 0.9em;
   margin-right: 7px;
-  background: var(--blue);
+  background: var(--sky);
   vertical-align: -0.1em;
 }
 
@@ -4849,7 +4887,7 @@ noscript p {
   }
 
   .map .fd-map {
-    height: 280px;
+    height: 17.5rem;
   }
 
   .hero {
@@ -6027,6 +6065,12 @@ noscript p {
   * {
     transition: none !important;
   }
+
+  /* What confirms is there at once. The other animations are timers, and
+     move nothing. */
+  .told.brief {
+    animation: none;
+  }
 }
 
 /* ---- Contrast themes, e.g. of Windows: they take every background, so
@@ -6069,6 +6113,16 @@ noscript p {
     border: 1px solid CanvasText;
   }
 
+  /* A tile has the frame of a button, which it is wherever it has a card, and
+     its bar tells by how much of it is filled. */
+  .tile {
+    border: 1px solid ButtonText;
+  }
+
+  .meter {
+    border: 1px solid CanvasText;
+  }
+
   .legs tbody tr.on {
     outline: 2px solid Highlight;
   }
@@ -6078,9 +6132,11 @@ noscript p {
   }
 
   .segs,
+  .meter,
   .gauge > i,
   .key,
   .dot,
+  .quick .is.wrong::before,
   .ground,
   .needs svg,
   .compass,
@@ -6391,6 +6447,13 @@ noscript p {
 
   .limits br {
     display: none;
+  }
+
+  /* Nothing stands between them in the page: a space apart, as sentences
+     are. */
+  .limits .folds::before,
+  .limits .folds > p::after {
+    content: " ";
   }
 
   .over-ground::before {

@@ -66,7 +66,7 @@ import { listenToChoices, listenToControl } from "./draw/picking.js";
 import { gapElement } from "./draw/places.js";
 import { listenToPlot } from "./draw/pointing.js";
 import { pointerElements, readingAt, readoutWords } from "./draw/readout.js";
-import { QUESTIONS, pickOf, sceneOf } from "./draw/scene.js";
+import { QUESTIONS, everyList, isLow, pickOf, sceneOf } from "./draw/scene.js";
 import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
 import { lowElements, lowWords } from "./draw/slopes.js";
 import {
@@ -150,6 +150,8 @@ class View {
   #labels = /** @type {ReturnType<typeof labelsOf> | null} */ (null);
   #animation = 0;
   #width = 0;
+  /** What #lows was as it was drawn last. */
+  #low = "";
 
   /**
    * @param {HTMLElement} el
@@ -323,8 +325,14 @@ class View {
     }
   }
 
-  /** Draws the ground, too, but nothing the pilot may be about to press. */
+  /**
+   * Draws the ground, too, but nothing the pilot may be about to press: unless
+   * a key is known to be low by now, so that another one is the best.
+   */
   updateGround() {
+    if (this.#frame.keys && this.#lows() !== this.#low) {
+      this.#frame = this.#layout();
+    }
     this.#draw();
     if (this.#probed !== null) {
       this.#point(this.#probed, false, false);
@@ -451,6 +459,19 @@ class View {
     return frame;
   }
 
+  /**
+   * Which choices of every question are low above the ground, as far as that
+   * is known: by them the keys say which one is the best, and are laid out.
+   */
+  #lows() {
+    const scene = this.#scene;
+    return everyList(this.flight, this.picks)
+      .flatMap((asked) =>
+        asked.list.map((choice) => isLow({ ...scene, ...asked }, choice)),
+      )
+      .join();
+  }
+
   /** Whether the control has a button to add a file, for another route. */
   #adds() {
     return (
@@ -501,6 +522,7 @@ class View {
     const { stage, flight } = this;
     const [frame, scene] = [this.#frame, this.#scene];
     const { pick } = scene;
+    this.#low = this.#lows();
     const others = otherElements(frame, scene);
     stage.others.replaceChildren(...others.elements);
 
@@ -792,6 +814,8 @@ class View {
         ...this.#aroundWords(reading.place),
       ]
         .map(plain)
+        // The wind has no words in a climb or a descent, see windWords.
+        .filter(Boolean)
         .join(", "),
     });
     if (tells) {
@@ -857,7 +881,7 @@ class View {
     );
     setAttributes(this.stage.plot, {
       "aria-valuenow": 0,
-      "aria-valuetext": start.words.map(plain).join(", "),
+      "aria-valuetext": start.words.map(plain).filter(Boolean).join(", "),
     });
   }
 }

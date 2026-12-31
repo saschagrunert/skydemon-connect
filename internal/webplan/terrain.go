@@ -20,7 +20,35 @@ const (
 	// mostGround is about the most places of the ground for the drawing: more
 	// than it has px between on a phone.
 	mostGround = 300
+	// mostGroundNM is the longest way whose ground is looked at: longer than
+	// the rhumb line between any two places, which is up to some 11,400 NM
+	// from far north to far south on the other side, more than half around
+	// the world. A longer one is of a file made to keep the page busy, and has
+	// none.
+	mostGroundNM = 12000
 )
+
+// lackedTiles are the tiles of the ground that aren't read, each once, in the
+// order they were looked for: by their corners, as their names take long to
+// write for every cell.
+type lackedTiles []terrain.Corner
+
+// add notes a tile.
+func (l *lackedTiles) add(c terrain.Corner) {
+	if !slices.Contains(*l, c) {
+		*l = append(*l, c)
+	}
+}
+
+// files are the names of their files.
+func (l *lackedTiles) files() []string {
+	out := make([]string, 0, len(*l))
+	for _, c := range *l {
+		out = append(out, c.Name())
+	}
+
+	return out
+}
 
 // below is the highest ground around a place NM from the start, on the leg
 // with the index Leg.
@@ -124,28 +152,26 @@ func (p *Planner) terrainOf(s *sums) PlanTerrain {
 
 // groundBelow is the ground along the way of picked, from its start to its
 // end, or the files it lacks for that: a part of the way would be lower than
-// all of it.
+// all of it. Neither of a way longer than mostGroundNM.
 func (p *Planner) groundBelow(picked *pick) ([]below, []string) {
 	var (
 		out   []below
-		files []string
+		lacks lackedTiles
 	)
 
 	way := picked.Route.way()
 	along, _ := picked.Route.lengths()
-	end := along[len(along)-1]
 
-	missing := func(c terrain.Corner) {
-		if name := c.Name(); !slices.Contains(files, name) {
-			files = append(files, name)
-		}
+	end := along[len(along)-1]
+	if end > mostGroundNM {
+		return nil, nil
 	}
 
 	add := func(leg int, part float64) {
 		nm := along[leg] + part*(along[leg+1]-along[leg])
 		within := min(terrainWithinNM, nm, end-nm)
 		lat, lon := partOf(&way[leg].Point, &way[leg+1].Point, part)
-		ft := p.ground.Highest(lat, lon, max(within, 0)*position.MetersPerNM, missing)
+		ft := p.ground.Highest(lat, lon, max(within, 0)*position.MetersPerNM, lacks.add)
 		out = append(out, below{NM: nm, Ft: ft, Leg: leg})
 	}
 
@@ -158,8 +184,8 @@ func (p *Planner) groundBelow(picked *pick) ([]below, []string) {
 		}
 	}
 
-	if len(files) > 0 {
-		return nil, files
+	if len(lacks) > 0 {
+		return nil, lacks.files()
 	}
 
 	// The fields themselves are known better than by their cells.

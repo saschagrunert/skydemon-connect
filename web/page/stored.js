@@ -13,7 +13,7 @@ import { h } from "./dom.js";
 import { fold } from "./fold.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { isInLast, keepsFlights, lastCount } from "./lastkept.js";
-import { button, dot, link, nb } from "./parts.js";
+import { button, dot, goes, link, nb } from "./parts.js";
 import { forgetUser, keepsMine, keepsNames, keptUser } from "./store.js";
 import { listed } from "./text.js";
 
@@ -44,7 +44,7 @@ export function keepingOf(app, aircraft) {
       return {
         // The browser may refuse, e.g. in a private window.
         text: keeps ? "Kept on this device" : "Kept until you close this page",
-        act: link("forget", "Forget", () => askToForget(app, aircraft)),
+        act: goes("forget", "Forget", () => askToForget(app, aircraft)),
         more: null,
       };
     case "other":
@@ -124,7 +124,7 @@ export function storedPart(app) {
         }),
       ),
     alwaysLine(app),
-    link("forget-all", "Forget everything", () => askToForgetAll(app)),
+    goes("forget-all", "Forget everything", () => askToForgetAll(app)),
   ];
   return fold(app, "stored", {
     tag: "section",

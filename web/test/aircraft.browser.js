@@ -33,6 +33,7 @@ import {
   tap,
   textOf,
   forgetAll,
+  unfold,
 } from "./pilot.js";
 
 browserTest(
@@ -392,6 +393,114 @@ browserTest(
       const button = await page.locator(".do [data-do=import]").boundingBox();
       assert.equal(Math.round(button.width), Math.round(all.width), size);
       assert.deepEqual(await faults(page), [], size);
+    }
+  },
+);
+
+/** The link that forgets the aircraft, beside what says that it is kept. */
+const forgets = (page) => page.locator('.air-head .src [data-do="forget"]');
+
+browserTest(
+  "the keys' ring around what forgets an aircraft is whole on a big screen",
+  PC,
+  async ({ page, url }) => {
+    await withDA40(page, url);
+    // From now on what has the focus shows it.
+    await page.keyboard.press("Tab");
+    for (const width of [1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await forgets(page).focus();
+      const cut = await forgets(page).evaluate((link) => {
+        const { outlineStyle, outlineWidth, outlineOffset } =
+          getComputedStyle(link);
+        if (link !== document.activeElement || outlineStyle === "none") {
+          return ["no ring"];
+        }
+        const reach = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+        const { top, bottom } = link.getBoundingClientRect();
+        const cutting = [];
+        // The line cuts what is too long for it: not what is around the link.
+        for (let box = link.parentElement; box; box = box.parentElement) {
+          const within = box.getBoundingClientRect();
+          if (
+            getComputedStyle(box).overflowY !== "visible" &&
+            (top - reach < within.top - 0.5 ||
+              bottom + reach > within.bottom + 0.5)
+          ) {
+            cutting.push(box.className);
+          }
+        }
+        return cutting;
+      });
+      assert.deepEqual(cut, [], `${width} px`);
+      assert.deepEqual(await faults(page), [], `${width} px`);
+    }
+  },
+);
+
+browserTest(
+  "on a big screen that is touched a finger has all its room there",
+  { ...PHONE, viewport: { width: 1180, height: 820 } },
+  async ({ page, url }) => {
+    await withDA40(page, url);
+    await settled(page);
+    const missed = await forgets(page).evaluate((link) => {
+      const { left, right, top, bottom } = link.getBoundingClientRect();
+      const x = (left + right) / 2;
+      const isAt = (y) =>
+        document.elementFromPoint(x, y)?.closest("[data-do]") === link;
+      return bottom - top < 43.5
+        ? [`${bottom - top} px`]
+        : [top + 2, (top + bottom) / 2, bottom - 2].filter((y) => !isAt(y));
+    });
+    assert.deepEqual(missed, []);
+    assert.deepEqual(await faults(page, { touch: true }), []);
+
+    // That room is over the lower edge of the bar's links, which keep theirs.
+    for (const width of [1024, 1366, 1180]) {
+      await page.setViewportSize({ width, height: 820 });
+      await settled(page);
+      const covered = await page.evaluate(() =>
+        [...document.querySelectorAll(".top a")].flatMap((link) => {
+          const { left, right, top, bottom } = link.getBoundingClientRect();
+          const below = [];
+          for (let y = top + 1; y < bottom; y++) {
+            const at = document.elementFromPoint((left + right) / 2, y);
+            if (at?.closest("a") !== link) {
+              below.push(
+                `${link.textContent.trim()} ${Math.round(bottom - y)} px`,
+              );
+            }
+          }
+          return below;
+        }),
+      );
+      assert.deepEqual(covered, [], `${width} px`);
+    }
+    const plan = page.locator(".top a.tab").filter({ hasText: "Plan" });
+    const box = await plan.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 1.5);
+    await page.waitForFunction(() => location.hash !== "#aircraft");
+  },
+);
+
+browserTest(
+  "what opens a sheet on the aircraft page has the angle that says so",
+  PHONE,
+  async ({ page, url }) => {
+    await withDA40(page, url);
+    await unfold(page, "stored");
+    for (const name of ["forget", "import", "forget-all"]) {
+      const link = page.locator(`.link[data-do="${name}"]`);
+      const angle = await link
+        .locator("span")
+        .evaluate((words) => getComputedStyle(words, "::after").content);
+      assert.notEqual(angle, "none", name);
+      await link.click();
+      await page.locator("dialog[open]").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
     }
   },
 );

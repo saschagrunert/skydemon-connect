@@ -362,6 +362,28 @@ browserTest("keys pick and read out", PC, async ({ page, url }) => {
 });
 
 browserTest(
+  "the slider says only what there are words for",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "helped", { width: WIDE });
+    const plot = page.locator(".fd-plot");
+    const value = () => plot.getAttribute("aria-valuetext");
+    const empty = /^, |, ,|, $/;
+    // In a climb the wind has no words, at the start and after it.
+    const start = await value();
+    assert.match(start, /^EDKB 0 min, .* NM to go$/);
+    assert.doesNotMatch(start, empty);
+    await page.evaluate(() => window.view.probe(2));
+    assert.match(await value(), /^\d min, .* NM to go$/);
+    assert.doesNotMatch(await value(), empty);
+    // In level flight it is said.
+    await page.evaluate(() => window.view.probe(40));
+    assert.match(await value(), /NM to go, \d+°\/\d+, \d+ kt tail$/);
+    assert.doesNotMatch(await value(), empty);
+  },
+);
+
+browserTest(
   "keys, rows, clock and readout have their times in one form",
   PC,
   async ({ page, url }) => {
@@ -1010,6 +1032,97 @@ browserTest(
 );
 
 browserTest(
+  "a key that turns out to be low isn't the best one any more",
+  PHONE,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: NARROW });
+    // A wind that is the weaker the lower, and a hill nobody knows of yet.
+    await page.evaluate(async () => {
+      const { flightOf } = await import("./test/flights.js");
+      const { el, mount } = window;
+      window.view.destroy();
+      const known = flightOf({
+        hills: [
+          [0, 197],
+          [0.6, 1600],
+          [1, 384],
+        ],
+        wind: (ft) => Math.round(-6 - ft / 250),
+        routes: { direct: ["EDKB:A:0 EDFE:A:74", 4500] },
+      });
+      window.isKnown = false;
+      window.flight = {
+        ...known,
+        ground: (picks) =>
+          window.isKnown ? known.ground(picks) : { nm: [], ft: [] },
+      };
+      window.view = mount(el, window.flight, { still: true, touch: true });
+    });
+    // Once it has heard of its width.
+    await page.waitForTimeout(100);
+    /** The altitudes of the keys that say they are the best, and the low. */
+    const keys = () =>
+      page.evaluate(() => {
+        const all = [...document.querySelectorAll(".fd-option")];
+        const of = (some) => some.map((one) => one.dataset.id).join();
+        return {
+          best: of(
+            all.filter((one) =>
+              [...one.querySelectorAll("text")].some((words) =>
+                /^(least|quickest|fastest)/.test(words.textContent),
+              ),
+            ),
+          ),
+          low: of(all.filter((one) => one.matches(".fd-is-low, .fd-is-under"))),
+        };
+      });
+    assert.deepEqual(await keys(), { best: "2500", low: "" });
+    assert.match(await sentence(page), /^2,500 ft is quickest and burns least/);
+
+    // A ground that says nothing new leaves the keys as they are.
+    const isSame = () =>
+      page.evaluate(
+        () => document.querySelector(".fd-option") === window.first,
+      );
+    await page.evaluate(() => {
+      window.first = document.querySelector(".fd-option");
+      window.view.updateGround();
+    });
+    assert.ok(await isSame());
+
+    await page.evaluate(() => {
+      window.isKnown = true;
+      window.view.updateGround();
+    });
+    assert.deepEqual(await keys(), { best: "3500", low: "2500" });
+    // The low one saves the most, as its key still says: no best in words.
+    assert.equal(
+      await sentence(page),
+      "2,500 to 7,500 ft: 14.3 to 20.8 L, 48 to 59 min",
+    );
+    assert.match(
+      await option(page, "2500").getAttribute("aria-label"),
+      /Only 900 ft above the highest ground/,
+    );
+    const faults = await page.evaluate(async () => {
+      const { faultsOf } = await import("./test/faults.js");
+      const shown = { flight: window.flight, question: "altitude", picks: {} };
+      return faultsOf(window.el, shown, { touch: true });
+    });
+    assert.deepEqual(faults, []);
+
+    // Nor does a pick lay them out anew, with which another question's
+    // choices are low.
+    await page.evaluate(() => {
+      window.first = document.querySelector(".fd-option");
+      window.view.update({ picks: { altitude: "2500" } });
+      window.view.updateGround();
+    });
+    assert.ok(await isSame());
+  },
+);
+
+browserTest(
   "a climb by the hills is amber, and red below them",
   { ...PC, colorScheme: "dark" },
   async ({ page, url }) => {
@@ -1023,6 +1136,52 @@ browserTest(
     assert.equal(near, "rgb(255, 194, 74)");
     assert.equal(under, "rgb(255, 107, 112)");
     assert.notEqual(clear, near);
+  },
+);
+
+browserTest(
+  "the look of the highest hill's height across a line to a word is a fault",
+  { viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" },
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: WIDE });
+    /** The faults of a line to a word drawn through the hill's height. */
+    const crossed = (width, text) =>
+      page.evaluate(
+        async ([wide, size]) => {
+          const { faultsOf } = await import("./test/faults.js");
+          const { el, flights, mount } = window;
+          const touch = wide < 700;
+          document.documentElement.style.fontSize = `${size}px`;
+          el.style.width = `${wide}px`;
+          window.view.destroy();
+          window.view = mount(el, flights.vfr, { still: true, touch });
+          const peak = el.querySelector(".fd-peak");
+          const { x, y, width: across, height } = peak.getBBox();
+          const lead = document.createElementNS(peak.namespaceURI, "path");
+          lead.setAttribute("class", "fd-lead");
+          lead.setAttribute(
+            "d",
+            `M${x + across / 2} ${y - 10}V${y + height + 10}`,
+          );
+          peak.parentNode.append(lead);
+          const shown = {
+            flight: flights.vfr,
+            question: "altitude",
+            picks: {},
+          };
+          return faultsOf(el, shown, { touch }).filter((fault) =>
+            fault.includes("▲"),
+          );
+        },
+        [width, text],
+      );
+    const fault = ["on a leader: ▲ 2,900 ft"];
+    assert.deepEqual(await crossed(WIDE, 16), fault);
+    assert.deepEqual(await crossed(NARROW, 16), fault);
+    assert.deepEqual(await crossed(1296, 32), fault);
+    assert.deepEqual(await crossed(2 * 288, 32), fault);
+    // Only a large text on a phone may have it so, see faults.js.
+    assert.deepEqual(await crossed(NARROW, 32), []);
   },
 );
 

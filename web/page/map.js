@@ -6,8 +6,10 @@
 /** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 
+import { textScale } from "../draw/frame.js";
 import { groundElement, mapElement, placeAt } from "../draw/map.js";
 import { watchSize } from "../draw/sizes.js";
+import { setAttributes } from "../draw/svg.js";
 import { fill, h } from "./dom.js";
 import { picksOf, routeOf } from "./picks.js";
 import { CallError } from "./planner.js";
@@ -92,7 +94,9 @@ export class MapPart {
     }
     const picked = routeOf(flight, plan).id;
     const names = this.#names(flight, plan);
-    const key = JSON.stringify([width, height, picked, [...names]]);
+    // As many times larger as the reader's text is, as the drawing above.
+    const scale = textScale(width);
+    const key = JSON.stringify([width, height, scale, picked, [...names]]);
     if (map === this.#map && key === this.#drawn) {
       return;
     }
@@ -102,23 +106,22 @@ export class MapPart {
     this.#map = map;
     this.#drawn = key;
     this.frame.setAttribute("role", "img");
-    this.frame.setAttribute(
-      "aria-label",
-      `Map of ${flight.title}, ${names.get(picked) ?? ""}`,
-    );
-    fill(
-      this.lines,
-      mapElement(map, {
-        width,
-        height,
-        picked,
-        nameOf: (route) => names.get(route) ?? "",
-        pick: (route) => {
-          this.app.pick("route", route);
-          this.app.draw();
-        },
-      }),
-    );
+    // A flight's only route is called as the flight itself.
+    const own = names.get(picked) ?? "";
+    const called = own && own !== flight.title ? `, ${own}` : "";
+    this.frame.setAttribute("aria-label", `Map of ${flight.title}${called}`);
+    const lines = mapElement(map, {
+      width: width / scale,
+      height: height / scale,
+      picked,
+      nameOf: (route) => names.get(route) ?? "",
+      pick: (route) => {
+        this.app.pick("route", route);
+        this.app.draw();
+      },
+    });
+    setAttributes(lines, { width, height });
+    fill(this.lines, lines);
     // On another route it is elsewhere.
     this.point(this.#at);
   }

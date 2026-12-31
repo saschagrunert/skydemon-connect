@@ -116,7 +116,8 @@ few words, after a mark:
 
 The same mark is on the tab of the page that has more of it, and the cards
 have the same marks. A tap on the line opens that page: an angle at its end
-says that there is something to do there.
+says that there is something to do there. What is to do in SkyDemon has
+neither.
 
 What to do is e.g. the next step to a set cockpit, on blue,
 `Turn on the battery`, or to answer the question on the MFD; else the line
@@ -139,8 +140,14 @@ the last time.
 Before the engine start it says what is worst in the plan, on every page:
 no usable fuel left at the destination, too heavy, a runway too short or a
 [balance](#the-balance-as-planned) outside, in red; what is only tight in
-amber, on the page **Plan** alone. In flight too little fuel comes before
-all else, on every page, and once as a notification:
+amber, on the page **Plan** alone. An aircraft that weighs more than its
+maximum once [loaded](#fuel-and-payload), or
+[without a route](#a-flight-without-a-route), comes before that and before
+what differs [before takeoff](#before-takeoff), in red,
+`Weight now 18 kg above maximum`, until the takeoff: in the air, where
+nothing can be taken out, the page **Plan** alone says so. That
+SkyDemonConnect isn't answering comes before it. In flight too little fuel
+comes before all else, on every page, and once as a notification:
 
 <img src="images/efb/low-fuel-936.png" width="420"
 alt="The page Flight short of fuel: a red disc with a cross on its tab, the
@@ -970,7 +977,8 @@ seats**, tapped. Until the set-up loads them, the card says `Will be loaded
 with the cockpit set-up`, away from the start e.g. `Loads at EDKB · 5.6 NM
 away`, or why it won't, e.g. as the engines run, then
 `Loaded with the cockpit set-up`, until the takeoff. Where the aircraft took
-only a part of the fuel, a bar shows how much of it. At a stop with
+only a part of the fuel, a bar shows how much of it; where it holds more
+than planned, the card says so. At a stop with
 [**Refuel at stops**](cockpit-setup.md#the-switch) off it loads the payload
 alone, and the card says that the fuel aboard stays. Changed in SkyDemon
 since, and not loaded again, the card says so and the button is on both
@@ -1041,8 +1049,9 @@ the leg, e.g. `Fuel 30.3 L, planned 113.6 L: only 15.3 L left at EDFE`, or
 makes the aircraft too heavy.
 
 Where they agree but the [balance](#the-balance-as-planned) is outside, it
-says that instead, e.g. `Balance 9 mm too far aft after 2:25 h`: tap it for
-the balance's card. Loading doesn't help then: change people,
+says that instead, in red as its card, e.g.
+`Balance 9 mm too far aft after 2:25 h`: tap it for the balance's card.
+Loading doesn't help then: change people,
 baggage or fuel in SkyDemon, and save the route again. It says nothing of
 the balance where MSFS's aircraft has no seat for some of the payload, too
 small tanks or a payload of its own: its balance is another then.

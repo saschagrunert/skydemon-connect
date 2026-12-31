@@ -10,12 +10,13 @@ import {
   PHONE,
   act,
   keptOwn,
+  open,
   settled,
   showReports,
   tap,
   textOf,
 } from "./pilot.js";
-import { addWind, close, sheet, windTest } from "./skies.js";
+import { THERE, addWind, close, sheet, windTest } from "./skies.js";
 import { REPORTS, reportsOf } from "./weather.js";
 
 /** With low clouds and haze at the destination, and a storm for a time. */
@@ -117,6 +118,46 @@ windTest(
     assert.match(
       await marks(page, 1),
       /^visibility 3 km, below 5 km for VFR thunderstorm/,
+    );
+  },
+);
+
+windTest(
+  "a tab keeps only what is changed in it, not what another one has kept",
+  PC,
+  async ({ page, url }) => {
+    const other = await page.context().newPage();
+    await other.goto(url);
+    await open(other, THERE);
+    await other.locator(".facts").waitFor();
+
+    await page.bringToFront();
+    await tap(page, "own");
+    await page.locator("#own-takeoff").fill("600");
+    await page.locator("#own-ceiling").fill("3000");
+    await page.locator("#own-visibility").fill("8");
+    await tap(page, "keep-own");
+    const own = (all, what) =>
+      JSON.parse(all[`skydemonconnect.planner.${what}`] ?? null);
+    const first = await keptOwn(page);
+    assert.deepEqual(own(first, "minima"), [
+      { ceilingFt: 3000, visibilityM: 8000 },
+    ]);
+
+    // The other one is as it was opened: its fields know of none of that.
+    await other.bringToFront();
+    await tap(other, "own");
+    assert.equal(await other.locator("#own-ceiling").inputValue(), "");
+    await other.locator("#own-cross").fill("12");
+    await tap(other, "keep-own");
+    const both = await keptOwn(other);
+    assert.deepEqual(own(both, "minima"), own(first, "minima"));
+    assert.deepEqual(
+      own(both, "distances").map(({ takeoffM, crossLimitKt }) => [
+        takeoffM,
+        crossLimitKt,
+      ]),
+      [[600, 12]],
     );
   },
 );
