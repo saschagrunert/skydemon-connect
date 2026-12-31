@@ -22,9 +22,9 @@ import {
 const FIREFOX = {
   ...PC,
   only: "firefox",
-  // Firefox remarks so on the plan's page, on when it runs what waits for a
-  // promise: a warning of its own, of which it doesn't say what for, and
-  // the page shows what it should, as these tests see.
+  // Firefox warns so of its own DecompressionStream, which ungzips the ground
+  // on the plan's page: also of one alone, without the page. What comes of it
+  // is whole.
   wrong: /execution of microtasks on this page was reordered/,
 };
 

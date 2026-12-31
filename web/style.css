@@ -875,6 +875,11 @@ main {
   line-height: 1.5;
 }
 
+.windy .given {
+  margin-bottom: 14px;
+  border: 0;
+}
+
 .windy .note,
 .windy .failed p:first-child {
   display: flex;

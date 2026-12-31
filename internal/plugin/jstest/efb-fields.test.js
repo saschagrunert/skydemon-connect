@@ -661,6 +661,39 @@ test("fields: the start stays as it was once the aircraft took off, and the land
   assert.equal(t.asked.length, 2);
 });
 
+test("fields: while taxiing out the landing's mass is less the planned burn, as at the stand", async () => {
+  const t = looking();
+  await t.look();
+  t.values["TOTAL WEIGHT"] = 940 * 2.20462262;
+  await t.at(10000);
+  const { kg } = t.asked[t.asked.length - 1].to;
+  t.box.times = Object.assign({}, NO_TIMES, { offBlocks: 1 });
+  // Too slow for the live log to know what is burned until there.
+  t.box.live = { fob: 30, lbsPerGallon: 6, at: [null, { fuel: null }] };
+  t.values["TOTAL WEIGHT"] = 939 * 2.20462262;
+  await t.at(10000);
+  const taxiing = t.asked[t.asked.length - 1];
+  assert.equal(taxiing.from.kg, 939);
+  assert.equal(taxiing.from.kg - taxiing.to.kg, t.asked[0].from.kg - kg);
+});
+
+test("fields: the way back's landing mass, while taxiing in, is less its planned burn", async () => {
+  const t = looking();
+  t.values["TOTAL WEIGHT"] = 952 * 2.20462262;
+  await t.look();
+  const { from, to } = t.asked[0];
+  t.box.times = Object.assign({}, NO_TIMES, {
+    offBlocks: 1,
+    takeoff: 2,
+    landing: 3,
+  });
+  await t.next("r2");
+  const back = t.asked[t.asked.length - 1];
+  assert.equal(t.asked.length, 2);
+  assert.ok(from.kg > to.kg);
+  assert.equal(back.from.kg - back.to.kg, from.kg - to.kg);
+});
+
 test("fields: on a diversion the alternate counts within 30 NM of it, by what the aircraft weighs, wherever the destination is", async () => {
   const alternate = airport("EDFZ", 49.97, 8.15, runway("07-25", 75));
   const t = looking({

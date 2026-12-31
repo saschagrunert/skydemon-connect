@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
+	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
 
@@ -83,7 +85,7 @@ type SimBriefLeftOut struct {
 // the OFP's, is given only with them, so that the link is otherwise as
 // before: LBS with SimBriefPounds, else KGS.
 func (p *Plan) SimBriefLink() (string, SimBriefLeftOut, error) {
-	plan, w, route := *p, p.simbriefWeights(), or(p.StepRoute, p.PreciseRoute)
+	plan, w, route := *p, p.simbriefWeights(), cmp.Or(p.StepRoute, p.PreciseRoute)
 	left := SimBriefLeftOut{
 		Levels: p.LevelChanges && p.StepRoute == "", Weights: false, Alternate: false,
 	}
@@ -204,7 +206,7 @@ func (p *Plan) simbriefURL(w simbriefWeights, route string) (string, error) {
 		{"depm", clock(p, "04")},
 		// The route is what lies between orig and dest, without item 15's
 		// leading DCT; a direct flight's is DCT.
-		{"route", or(strings.TrimPrefix(route, "DCT "), "DCT")},
+		{"route", cmp.Or(strings.TrimPrefix(route, "DCT "), "DCT")},
 	}
 
 	// Only those the plan has: the pilot fills in the others there.
@@ -258,7 +260,7 @@ func sameModel(a, b string) bool {
 
 // what is a for the log, e.g. "a C208 (ICAO C210)".
 func (a SimBriefAirframe) what() string {
-	name := or(a.Type, a.ICAO)
+	name := cmp.Or(a.Type, a.ICAO)
 
 	switch {
 	case name == "":
@@ -462,12 +464,7 @@ func whatList(airframes []SimBriefAirframe) string {
 		whats = append(whats, a.what())
 	}
 
-	last := len(whats) - 1
-	if last <= 0 {
-		return strings.Join(whats, "")
-	}
-
-	return strings.Join(whats[:last], ", ") + " and " + whats[last]
+	return prose.Listed(whats)
 }
 
 // A pound, in kg, and the most a weight SimBrief is given may be: more

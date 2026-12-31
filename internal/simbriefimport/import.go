@@ -543,7 +543,7 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 	}
 
 	// Once for each import, to compare with SimBrief's plan.
-	s.log.Printf("simbrief: plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
+	s.log.Printf("simbrief: plan %s as read: %s", cmp.Or(plan.ID, "-"), cmp.Or(plan.Read, "-"))
 
 	// A route of before the import, saved over the plan, is no change of
 	// the pilot's to ask about where a copy of it is kept.
@@ -555,7 +555,7 @@ func (s *Import) nowFile(ctx context.Context, how askMode) outcome {
 		}
 
 		s.log.Printf("simbrief: plan %s %s replaces the older route saved over it in %s, of "+
-			"which a copy is kept", orDash(plan.ID), plan.Name(), simbrief.FileName)
+			"which a copy is kept", cmp.Or(plan.ID, "-"), plan.Name(), simbrief.FileName)
 	}
 
 	out := s.save(ctx, dir, plan)

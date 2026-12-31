@@ -704,7 +704,8 @@ ask it for anything.
   is loaded anew. To the requests to SimBrief, to Open-Meteo and to metars.eu
   the browser adds the site it is on, `https://saschagrunert.de`. GitHub sees
   the requests for the page's files, as for any site: of the flight shown that
-  tells the part of the world, 20° by 20°, whose ground the page loads. SimBrief,
+  tells the part of the world, 20° by 20°, whose ground the page loads, and
+  after an update those of flights before, where the ground changed. SimBrief,
   Open-Meteo and metars.eu see those to them, each with your IP address.
 - **What a link can open.** An address of the page with `#open=` has files
   in it, for [the share sheet of an iPhone or
@@ -756,8 +757,9 @@ ask it for anything.
 - **How it is published.** By `pages.yml`, from `main` alone, built and
   tested with read-only rights: only the job that hands the finished files
   to GitHub Pages may write there. Each of the page's files but
-  `index.html`, the manifest and the pictures is in a folder named by the
-  hash of them all, so that no two versions mix. The folder of the version
+  `index.html`, `sw.js`, the manifest and the pictures is in a folder
+  named by the hash of them all, so that no two versions mix. The folder
+  of the version
   before stays online for pages still open. It is taken from the page as
   published, not built again, and only if all its files have the hashes
   the folder is named by.

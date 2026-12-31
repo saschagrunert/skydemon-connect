@@ -1362,9 +1362,9 @@ Guide: [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 From SkyDemon's route and aircraft:
 
 - Callsign: the registration without dashes, e.g. DEXXX, also as REG/
-- Aircraft: the type, ZZZZ with TYP/ for no ICAO designator;
-  the wake category L up to 7,000 kg maximum takeoff mass, M below 136,000
-  kg, H
+- Aircraft: the type, ZZZZ with TYP/ for no ICAO designator, and with the
+  aircraft's name there where the type itself is ZZZZ; the wake category L
+  up to 7,000 kg maximum takeoff mass, M below 136,000 kg, H
 - Equipment: SkyDemon's, and its transponder, with S added where it lists
   V, O and L; PBN/, NAV/, COM/, and the Mode S address as CODE/
 - Rules: the route's; the type of flight G

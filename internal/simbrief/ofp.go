@@ -852,22 +852,22 @@ func asRead(ofp *apiOFP, p *Plan) string {
 
 	parts := []string{
 		"initial_altitude " + numText(ofp.General.InitialAltitude) + " ft, atc level " +
-			orNone(icaoLevel(string(ofp.ATC.Route))) + ", trans_alt " +
+			cmp.Or(icaoLevel(string(ofp.ATC.Route)), "-") + ", trans_alt " +
 			numText(ofp.Origin.TransAlt) + " ft, cruise_tas " +
 			numText(ofp.General.CruiseTAS) + " kt",
-		"atc changes " + orNone(oneLine(changeWords(string(ofp.ATC.Route)), maxChanges)) +
-			", stepclimb_string " + orNone(oneLine(string(ofp.General.StepClimbs), maxChanges)) +
+		"atc changes " + cmp.Or(oneLine(changeWords(string(ofp.ATC.Route)), maxChanges), "-") +
+			", stepclimb_string " + cmp.Or(oneLine(string(ofp.General.StepClimbs), maxChanges), "-") +
 			stepsRead(p),
 		"time_generated " + madeText(ofp.Params.TimeGenerated.number, p.Generated),
 		"sched_out " + numText(ofp.Times.SchedOut.number) + ", sched_off " +
 			numText(ofp.Times.SchedOff.number) + departureText(p.Departure),
-		"SID " + orNone(proc.SID) + " via " + orNone(proc.SIDVia) + " to " +
-			orNone(proc.SIDTo) + " runway " + orNone(proc.Runway) + ", STAR " +
-			orNone(proc.STAR) + " via " + orNone(proc.Via) + " to " + orNone(proc.STARTo) +
-			" runway " + orNone(proc.ArrivalRunway),
+		"SID " + cmp.Or(proc.SID, "-") + " via " + cmp.Or(proc.SIDVia, "-") + " to " +
+			cmp.Or(proc.SIDTo, "-") + " runway " + cmp.Or(proc.Runway, "-") +
+			", STAR " + cmp.Or(proc.STAR, "-") + " via " + cmp.Or(proc.Via, "-") + " to " +
+			cmp.Or(proc.STARTo, "-") + " runway " + cmp.Or(proc.ArrivalRunway, "-"),
 		alternateRead(ofp, p),
 		// Last, so that the cap cuts them rather than the alternate's.
-		"units " + orNone(oneLine(string(ofp.Params.Units), maxCode)),
+		"units " + cmp.Or(oneLine(string(ofp.Params.Units), maxCode), "-"),
 		"fuel plan_ramp " + numText(ofp.Fuel.PlanRamp) + ", taxi " + numText(ofp.Fuel.Taxi) +
 			" (in units)",
 		"weights oew " + numText(w.OEW) + ", max_tow_struct " + numText(w.MaxTOWStruct) +
@@ -902,7 +902,7 @@ func alternateRead(ofp *apiOFP, p *Plan) string {
 		return "alternate -"
 	}
 
-	out := "alternate " + orNone(ident.Code(string(ofp.Alternate.v.ICAOCode), maxCode)) +
+	out := "alternate " + cmp.Or(ident.Code(string(ofp.Alternate.v.ICAOCode), maxCode), "-") +
 		", cruise_altitude " + numText(ofp.Alternate.v.CruiseAltitude) + " ft"
 
 	if p.AlternateErr != nil {
@@ -945,15 +945,6 @@ func departureText(t time.Time) string {
 	}
 
 	return " (" + t.Format("2006-01-02 15:04Z") + ")"
-}
-
-// orNone is s, "-" for "".
-func orNone(s string) string {
-	if s == "" {
-		return "-"
-	}
-
-	return s
 }
 
 // navFix is a point of the navlog, with whether it is a SID's or a

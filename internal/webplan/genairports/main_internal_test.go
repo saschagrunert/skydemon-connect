@@ -264,9 +264,53 @@ func TestRunwayOf(t *testing.T) {
 		got, ok := runwayOf(
 			func(column string) string { return values[slices.Index(head, column)] },
 		)
-		if got.text != tc.want || ok != (tc.want != "") || ok && got.ident != "A" {
-			t.Errorf("%s: %q, %t, want %q", name, got.text, ok, tc.want)
+		if got.text() != tc.want || ok != (tc.want != "") || ok && got.ident != "A" {
+			t.Errorf("%s: %q, %t, want %q", name, got.text(), ok, tc.want)
 		}
+	}
+}
+
+// A runway without a course has it by the others of its airfield, else by
+// those of the airfields around, also across 180 degrees, and by none far off
+// or of an airfield left out.
+func TestWithCourses(t *testing.T) {
+	t.Parallel()
+
+	const (
+		beside = "A"
+		lone   = "B"
+		far    = "C"
+		fiji   = "D"
+		east   = "E"
+	)
+
+	field := func(ident string, lat, lon float64) place {
+		return place{ident: ident, lat: lat, lon: lon}
+	}
+	strip := func(ident, name, off string) runway {
+		return runway{ident: ident, parts: []string{name, "900", "grass", off, "", "", ""}}
+	}
+	runways := []runway{
+		strip(beside, "11", "29"), strip(beside, "11G", ""), strip(beside, "", ""),
+		strip("near", "18", "22"), strip("near", "09", "23"), strip("near", "05", "9"),
+		strip(lone, "07", ""), strip(far, "07", ""),
+		strip(fiji, "03", "12"), strip(east, "03", ""),
+		strip("left out", "07", ""), strip("left out", "08", "-40"),
+	}
+
+	withCourses([]place{
+		field(beside, -44.7, 169.2), field("near", -42.5, 171.5), field(lone, -41.5, 172.5),
+		field(far, 50, 7), field(fiji, -17.5, 179.5), field(east, -17.5, -179.5),
+	}, runways)
+
+	got := make([]string, 0, len(runways))
+	for i := range runways {
+		got = append(got, runways[i].parts[courseAt])
+	}
+
+	want := []string{"29", "29", "", "22", "23", "9", "23", "", "12", "12", "", "-40"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
 

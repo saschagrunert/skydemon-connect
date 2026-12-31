@@ -121,7 +121,7 @@ export const fuelWord = (fuel) =>
   fuel === "jet" ? FUELS.jet : FUELS[fuel].toLowerCase();
 
 /** What a price is for. */
-export const PER = { L: "a\u00a0litre", USG: "a\u00a0US\u00a0gallon" };
+const PER = { L: "a\u00a0litre", USG: "a\u00a0US\u00a0gallon" };
 
 /**
  * What a fuel costs, e.g. "€2.90 a litre".

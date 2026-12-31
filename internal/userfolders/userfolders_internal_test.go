@@ -117,6 +117,12 @@ func TestHide(t *testing.T) {
 		{`C:\Users\Al|C:\Users\Al`, ProfileName + `|` + ProfileName},
 		{`\\?\C:\Users\Al\Documents\x`, `Documents\x`},
 		{`\\?\C:\Users\Alice\x`, `\\?\C:\Users\Alice\x`},
+		{`C:/Users/Al/Documents/Routes`, `Documents/Routes`},
+		{`c:/users\al/OneDrive`, ProfileName + `/OneDrive`},
+		{`"C:\\Users\\Al\\Documents\\x"`, `"Documents\\x"`},
+		{`C:/Users/Alice/x`, `C:/Users/Alice/x`},
+		{`C:\\Users\\Alice`, `C:\\Users\\Alice`},
+		{`C:Users\Al`, `C:Users\Al`},
 		{app + `\settings.txt`, LocalAppName + `\settings.txt`},
 		{app + `2\settings.txt`, ProfileName + `\AppData\Local\SkyDemonConnect2\settings.txt`},
 	} {

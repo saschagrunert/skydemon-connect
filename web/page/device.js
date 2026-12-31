@@ -101,6 +101,72 @@ export function watchPresses() {
   }
 }
 
+/** What a click is for. */
+const CLICKED = "a, button, label, summary, input[type=file]";
+
+/**
+ * What tells a button from others, also once it is made anew: some say in
+ * their text what was picked.
+ *
+ * @param {Element | null | undefined} button
+ */
+const sameness = (button) =>
+  button &&
+  `${button.tagName} ${button.getAttribute("data-do") ?? button.textContent}`;
+
+/**
+ * Draws as the pilot presses something. A mouse's press on a button that is
+ * made anew by that would have no click, as the browser knows only the one
+ * before: the new one gets it, if it is in the same place.
+ *
+ * @param {() => void} draw
+ */
+export function watchPressed(draw) {
+  /** @param {PointerEvent} event */
+  const under = ({ clientX, clientY }) =>
+    document.elementFromPoint(clientX, clientY)?.closest(CLICKED);
+  const press = (/** @type {PointerEvent} */ event) => {
+    const { target, pointerType, button } = event;
+    const old = target instanceof Element ? target : null;
+    const pressed = sameness(old?.closest(CLICKED));
+    draw();
+    const isWith =
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+    const isClick = pointerType === "mouse" && button === 0 && !isWith;
+    const anew = under(event);
+    if (
+      !isClick ||
+      old?.isConnected !== false ||
+      !anew ||
+      sameness(anew) !== pressed
+    ) {
+      return;
+    }
+    const over = new AbortController();
+    const { signal } = over;
+    let isClicked = false;
+    const click = () => {
+      isClicked = true;
+    };
+    addEventListener("click", click, { capture: true, signal });
+    // As the pilot drags a link.
+    addEventListener("pointercancel", () => over.abort(), { signal });
+    addEventListener(
+      "pointerup",
+      (up) =>
+        // The browser's own click, if there is one, comes first.
+        setTimeout(() => {
+          over.abort();
+          if (!isClicked && under(up) === anew) {
+            /** @type {HTMLElement} */ (anew).click();
+          }
+        }),
+      { capture: true, signal },
+    );
+  };
+  addEventListener("pointerdown", press, { capture: true });
+}
+
 /**
  * Draws something the pilot didn't ask for just now, e.g. names that came
  * late, but not while they press a button: made anew it would lose the

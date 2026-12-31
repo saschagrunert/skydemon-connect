@@ -102,7 +102,8 @@ routes are off`. The exact rules:
 ### Balloons and notices
 
 While MSFS runs, no balloon pops up but those answering a click, the
-welcome and the one saying to restart MSFS: the
+welcome, and those the EFB app can't show, e.g. to restart MSFS or that the
+routes aren't served: the
 [EFB app](efb.md#news-and-warnings) shows the rest in a flight, and what
 it didn't show is a balloon once MSFS closes, or at the next start
 within 24 hours. Windows holds balloons back while a game runs full

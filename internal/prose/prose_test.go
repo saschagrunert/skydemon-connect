@@ -33,6 +33,17 @@ func TestListed(t *testing.T) {
 	}
 }
 
+// Only one is without an s.
+func TestCount(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range map[int]string{0: "0 days", 1: "1 day", 2: "2 days"} {
+		if got := prose.Count(n, "day"); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
+		}
+	}
+}
+
 // A cut never splits a character, and keeps what fits as it is.
 func TestCut(t *testing.T) {
 	t.Parallel()

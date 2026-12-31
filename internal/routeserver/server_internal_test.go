@@ -37,7 +37,7 @@ func TestErrorLog(t *testing.T) {
 }
 
 // The plugins' largest request for the route fits maxHeaderBytes: the
-// EFB app's, each of its texts of the most bytes taken, all of characters
+// route plugin's, each of its texts of the most bytes taken, all of characters
 // percent-encoded, with headers of a few KB besides, gets its answer, not
 // net/http's 431.
 func TestLargestRequestFits(t *testing.T) {
@@ -60,8 +60,11 @@ func TestLargestRequestFits(t *testing.T) {
 	path := "/route?" + PluginParam + "=" + strings.Repeat("0", 64) +
 		"&" + PlanParam + "=" + text(MaxPlan) +
 		"&" + ProceduresParam + "=" + text(MaxProcedures) +
-		"&" + ClientParam + "=" + ClientEFB +
 		"&" + SetupDoneParam + "=" + text(MaxSetupDone) +
+		"&" + SetupStateParam + "=" + text(MaxSetupDone) +
+		"&" + FailedParam + "=" + strings.Repeat("0", 64) +
+		"&" + FailedWhyParam + "=" + text(maxFailedWhy) +
+		"&" + RouteTextParam + "=" + text(MaxRouteText) +
 		"&" + BugSetParam + "=" + text(MaxBugSet) +
 		"&" + FreqsParam + "=" + text(MaxFreqs) +
 		"&" + NotesParam + "=" + text(MaxNotes) +

@@ -97,6 +97,7 @@ func run(from *lists, out string, day time.Time) (string, error) {
 		return "", err
 	}
 
+	withCourses(fields.kept, runways.kept)
 	withRunways(fields.kept, runways.kept)
 	slices.SortStableFunc(fields.kept, func(a, b place) int { return cmp.Compare(a.lat, b.lat) })
 
