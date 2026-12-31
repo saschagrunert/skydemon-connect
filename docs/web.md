@@ -39,8 +39,8 @@ envelope, each with its weight">
 - [Takeoff and landing](#takeoff-and-landing):
   [METAR and TAF](#metar-and-taf), [weather minima](#weather-minima),
   [crosswind limit](#crosswind-limit)
-- [Take it along](#take-it-along): [send it as a link](#send-it-as-a-link),
-  [file it](#file-it)
+- [Take it along](#take-it-along): [open in SkyDemon](#open-in-skydemon),
+  [send it as a link](#send-it-as-a-link), [file it](#file-it)
 - [Aircraft](#aircraft)
 - [What stays on your device](#what-stays-on-your-device)
 - [How the figures are made](#how-the-figures-are-made)
@@ -56,6 +56,7 @@ envelope, each with its weight">
    much time, fuel and money it takes more or less.
 4. Tap **Add forecast** to count the wind.
 5. Tap **Save for SkyDemon** and open the file in SkyDemon, to fly it that way.
+   An iPhone or iPad needs [a shortcut](#open-in-skydemon) for that, once.
 
 ## Open a route
 
@@ -674,17 +675,31 @@ a limit nothing is marked.
 - **Save for SkyDemon** saves the route with what you picked as a file. It
   is a new one: your own file stays as it is. On a PC, open it from
   Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose
-  SkyDemon there. A browser that shares no files saves it instead: tap it in
-  Downloads, then the share icon, and choose SkyDemon. On an Android tablet
-  or phone, tap it in Downloads. SkyDemon doesn't have a way back you added,
-  or a quick flight, until you save it and open it there.
+  [your shortcut to SkyDemon](#open-in-skydemon) there. A browser that shares
+  no files saves it instead: tap it in Downloads, then the share icon, and
+  choose SkyDemon. On an Android tablet or phone, tap it in Downloads.
+  SkyDemon doesn't have a way back you added, or a quick flight, until you
+  save it and open it there.
 
 Where a phone has both ways side by side, they are called **To SimBrief**
 and **Save file**. Once you used one, its button has a tick and the time: a tap
 does it again.
 
 **Send or file**, on a PC below these, on a tablet or phone at the foot of the
-page, has the other ways:
+page, has the [link](#send-it-as-a-link) and the [flight plan](#file-it).
+
+### Open in SkyDemon
+
+On an iPhone or iPad, the share sheet of a web page doesn't list SkyDemon.
+A shortcut of your own puts it there, which takes this once:
+
+1. In the app Shortcuts, tap **+** and name the new shortcut, e.g.
+   `Open in SkyDemon`. In its details, **ⓘ**, turn on **Show in Share Sheet**.
+2. In **Receive**, at its top, pick **Files** alone.
+3. Add the action **Open File**, not **Open App**: its file is the **Shortcut
+   Input**, its app **SkyDemon**.
+
+From then on: **Save file** here, then your shortcut.
 
 ### Send it as a link
 

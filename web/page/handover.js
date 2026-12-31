@@ -19,6 +19,7 @@ import { h } from "./dom.js";
 import { settleTaps } from "./frame.js";
 import {
   across,
+  away,
   button,
   fileButton,
   forms,
@@ -90,6 +91,10 @@ export const isNewFile = (flight, plan) => {
   const { wayBack, direct } = routeOf(flight, plan);
   return wayBack || direct || newInFile(plan).length > 0;
 };
+
+/** The steps of the Shortcut that has SkyDemon in an iPhone's share sheet. */
+const STEPS =
+  "https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md#open-in-skydemon";
 
 /** Where SkyDemon has its aircraft on a PC. */
 export const AIRCRAFT_FOLDER = "Documents, SkyDemon, Aircraft";
@@ -615,7 +620,8 @@ const fileSaid = (app, { at, name, whole, shared }) =>
  * How a file that was saved gets into SkyDemon: a tablet or phone has no
  * folder in SkyDemon to open it from, and on an iPhone or iPad a tap alone
  * doesn't open it there. One that went to the share sheet is there by now,
- * or wherever else the pilot chose.
+ * or wherever else the pilot chose. But iOS doesn't list SkyDemon for a file
+ * that a page shares: that takes a Shortcut, see docs/web.md.
  *
  * @param {App} app
  * @param {Child} [file] what it is called
@@ -624,7 +630,12 @@ const fileSaid = (app, { at, name, whole, shared }) =>
  */
 export function openSaved(app, file = "it", shared = false) {
   if (shared) {
-    return ["SkyDemon has ", file, ", if you chose it"];
+    return [
+      "SkyDemon has ",
+      file,
+      ", if you chose it",
+      app.room.apple && [" (", away(STEPS, "not listed?"), ")"],
+    ];
   }
   if (!app.room.touch) {
     return ["In SkyDemon, open ", file, " from Downloads"];

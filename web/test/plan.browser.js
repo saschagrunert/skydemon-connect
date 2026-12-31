@@ -1805,8 +1805,15 @@ browserTest(
     await act(page, "new-file").getByText("Shared").waitFor();
     const said = page.locator(".slot");
     assert.ok(
-      (await textOf(said)).startsWith("SkyDemon has it, if you chose it."),
+      (await textOf(said)).startsWith(
+        "SkyDemon has it, if you chose it (not listed?).",
+      ),
       await textOf(said),
+    );
+    // To the steps of the shortcut, as the sheet has no SkyDemon by itself.
+    assert.match(
+      await said.getByText("not listed?").getAttribute("href"),
+      /\/docs\/web\.md#open-in-skydemon$/,
     );
     const [[name, type, text], ...more] = await page.evaluate(
       () => globalThis.sent,
