@@ -1321,6 +1321,7 @@ test("the pilot's own distances and runways", () => {
     rates: [],
     prices: [],
     powers: [],
+    minima: [],
   };
   desk.ask("mine", mine);
   const plan = planOf(desk, flight, {});
@@ -1345,7 +1346,14 @@ test("the pilot's own distances and runways", () => {
   assert.match(picked.sums.ends[0].about, /wet/);
 
   desk.ask("mine", {
-    ...{ distances: [], runways: [], rates: [], prices: [], powers: [] },
+    ...{
+      distances: [],
+      runways: [],
+      rates: [],
+      prices: [],
+      powers: [],
+      minima: [],
+    },
   });
   assert.deepEqual(planOf(desk, flight, {}), book);
 });
@@ -1381,6 +1389,7 @@ test("what a flight costs, by SkyDemon's rate and by the pilot's own", () => {
     rates: [{ name, registration, hourly: 120, withFuel: false }],
     prices: [],
     powers: [],
+    minima: [],
   };
   desk.ask("mine", mine);
   assert.deepEqual([costs().flown.cost, costs().trip], [null, null]);

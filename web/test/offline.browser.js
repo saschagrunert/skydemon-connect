@@ -9,7 +9,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { DIR, browserTest } from "./browsers.js";
-import { PC, PHONE, act, awake, goTo, headline, open, tap } from "./pilot.js";
+import {
+  PC,
+  PHONE,
+  act,
+  awake,
+  becomesTrue,
+  goTo,
+  headline,
+  open,
+  tap,
+} from "./pilot.js";
 import { serve } from "./serve.js";
 
 const FOLDER = /app-[0-9a-f]{12}/;
@@ -132,12 +142,16 @@ browserTest(
   async ({ page, url, server }) => {
     const hills = page.locator(".fd-hills path").first();
     const size = async (folder) => {
-      const got = await page.waitForFunction(
-        async (name) =>
-          (await (await caches.match(name))?.arrayBuffer())?.byteLength,
-        `${folder}/${GROUND}`,
-      );
-      return got.jsonValue();
+      let bytes = 0;
+      await becomesTrue(async () => {
+        bytes = await page.evaluate(
+          async (name) =>
+            (await (await caches.match(name))?.arrayBuffer())?.byteLength ?? 0,
+          `${folder}/${GROUND}`,
+        );
+        return bytes > 0;
+      });
+      return bytes;
     };
     // On the first visit, before the browser has kept the page.
     await page.goto(url);

@@ -137,6 +137,9 @@ type reading struct {
 	CAVOK bool
 	// Sight has the visibility, then that to a side where it is less.
 	Sight []string
+	// SightM is the least of these, in metres, mostVisibilityM for 10 km or
+	// more, nil for not known.
+	SightM *int
 	// Weather and Recent are empty for one that is over, see NSW.
 	Weather, Recent []phenomenon
 	// Clouds are in the text's order, and Sky what is said of none.
@@ -377,6 +380,7 @@ func (r *reading) takeSight(words []string) int {
 	}
 
 	r.Sight = append(r.Sight, text)
+	r.sees(metres)
 
 	return 1
 }
@@ -387,6 +391,7 @@ func (r *reading) takeCAVOK() int {
 	}
 
 	r.CAVOK, r.Sight, r.Weather, r.Sky = true, []string{farWords}, []phenomenon{}, noClouds
+	r.sees(mostVisibilityM)
 
 	return 1
 }
@@ -410,9 +415,25 @@ func (r *reading) takeMiles(words []string) int {
 	}
 
 	before := map[string]string{"M": "under" + nbsp, "P": overText(true)}[parts[1]]
-	r.Sight = []string{before + shortText(int((float64(more)+miles)*metresPerMile))}
+	metres := int((float64(more) + miles) * metresPerMile)
+	r.Sight = []string{before + shortText(metres)}
+	// More than that is as far as such a station says, and less isn't that.
+	r.sees(map[string]int{"P": mostVisibilityM, "M": metres - 1, "": metres}[parts[1]])
 
 	return number
+}
+
+// sees notes a visibility for SightM: 10 km or more are 10 km.
+func (r *reading) sees(metres int) {
+	if metres >= farM {
+		metres = mostVisibilityM
+	}
+
+	if r.SightM != nil {
+		metres = min(metres, *r.SightM)
+	}
+
+	r.SightM = &metres
 }
 
 // milesOf are so many miles, or parts of one, "" for whole ones.
@@ -642,7 +663,7 @@ func (r *reading) change(other *reading) {
 	}
 
 	if other.Sight != nil {
-		r.Sight, r.CAVOK = other.Sight, other.CAVOK
+		r.Sight, r.SightM, r.CAVOK = other.Sight, other.SightM, other.CAVOK
 	}
 
 	// Of CAVOK are all three, or none.

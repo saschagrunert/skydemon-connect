@@ -1,10 +1,11 @@
 /**
  * The sheet for the pilot's own figures of an aircraft: its distances, as its
  * handbook has them for one weight, which count instead of those known here,
- * and the most crosswind the pilot wants with it.
+ * and the most crosswind the pilot wants with it. Below stand the pilot's
+ * weather minima, which are for all aircraft.
  */
 
-/** @import { Flight, OwnOf, Plan } from "../planner.d.ts" */
+/** @import { Flight, Minima, OwnOf, Plan } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 
 import { isSameCraft } from "./carry.js";
@@ -26,6 +27,7 @@ import {
   textField,
   twoButtons,
 } from "./lengthform.js";
+import { minimaFields, minimaFrom, minimaTyped } from "./minima.js";
 import { button, nb } from "./parts.js";
 import { craftName, craftOf } from "./picks.js";
 import { m } from "./runwaywords.js";
@@ -36,6 +38,8 @@ import { weight as weightText } from "./text.js";
  * @property {string} takeoff
  * @property {string} landing
  * @property {string} cross
+ * @property {string} ceiling
+ * @property {string} visibility
  * @property {string[]} wrong which of them can't be
  */
 
@@ -64,6 +68,7 @@ export function openOwn(app) {
     takeoff: text(own.takeoffM || book.takeoffM),
     landing: text(own.landingM || book.landingM),
     cross: text(crossLimitKt),
+    ...minimaTyped(app.mine().minima),
     wrong: [],
   };
   app.sheet(
@@ -83,8 +88,9 @@ export function openOwn(app) {
  * @param {App} app
  * @param {Pick<OwnOf, "name" | "registration">} craft
  * @param {Omit<OwnOf, "name" | "registration">} next
+ * @param {Minima[]} [minima] those of all aircraft, as they are if not said
  */
-function change(app, { name, registration }, next) {
+function change(app, { name, registration }, next, minima) {
   const isDone = keepOwn(app, ({ distances, ...others }) => ({
     distances: [
       ...distances.filter((one) => !isSameCraft(one, { name, registration })),
@@ -93,6 +99,7 @@ function change(app, { name, registration }, next) {
         : []),
     ],
     ...others,
+    ...(minima && { minima }),
   }));
   if (!isDone) {
     app.draw();
@@ -101,6 +108,33 @@ function change(app, { name, registration }, next) {
   settleTaps();
   app.closeSheet();
   leave(app, "own");
+}
+
+/**
+ * The distances and the limit as typed, 0 for none, and which of them can't be
+ * one.
+ *
+ * @param {DistancesTyped} typed
+ * @param {Plan["known"]["book"]} book
+ */
+function figuresFrom(typed, book) {
+  const [takeoffM, landingM] = TASKS.map(([task, key]) => {
+    const text = typed[task].trim();
+    const metres = text === "" ? 0 : metresOf(text);
+    // One left as it was stays the handbook's, with all its table has.
+    return metres === book[key] ? 0 : metres;
+  });
+  const cross = typed.cross.trim() === "" ? 0 : knotsOf(typed.cross);
+  return {
+    next: {
+      takeoffM: takeoffM ?? 0,
+      landingM: landingM ?? 0,
+      crossLimitKt: cross ?? 0,
+    },
+    wrong: ["takeoff", "landing", "cross"].filter(
+      (_, i) => [takeoffM, landingM, cross][i] === null,
+    ),
+  };
 }
 
 /**
@@ -117,22 +151,15 @@ function ownPanel(app, { flight, plan }, typed) {
   const hasOwn = own.takeoffM > 0 || own.landingM > 0;
   const craft = craftOf(app, flight, plan);
   const keep = () => {
-    const [takeoffM, landingM] = TASKS.map(([task, key]) => {
-      const text = typed[task].trim();
-      const metres = text === "" ? 0 : metresOf(text);
-      // One left as it was stays the handbook's, with all its table has.
-      return metres === book[key] ? 0 : metres;
-    });
-    const cross = typed.cross.trim() === "" ? 0 : knotsOf(typed.cross);
-    typed.wrong = ["takeoff", "landing", "cross"].filter(
-      (_, i) => [takeoffM, landingM, cross][i] === null,
-    );
-    if (takeoffM === null || landingM === null || cross === null) {
+    const { minima, wrong } = minimaFrom(typed);
+    const figures = figuresFrom(typed, book);
+    typed.wrong = [...figures.wrong, ...wrong];
+    if (typed.wrong.length > 0) {
       app.draw();
       focusField("own-" + typed.wrong[0]);
       return;
     }
-    change(app, craft, { takeoffM, landingM, crossLimitKt: cross });
+    change(app, craft, figures.next, minima);
   };
   return form(
     "own",
@@ -174,6 +201,7 @@ function ownPanel(app, { flight, plan }, typed) {
       ", sea level, 15\u00a0°C, no wind, paved, dry and level.",
     ),
     crossField(typed),
+    minimaFields(typed),
     twoButtons(
       submit("keep-own", "Keep"),
       (hasOwn || (!hasBook && crossLimitKt > 0)) &&

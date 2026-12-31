@@ -40,11 +40,12 @@
 //     needs with its reserves, for plan.go, choices.go and trip.go.
 //     distances.go has internal/distances work out the takeoff and the
 //     landings, on the runways runways.go reads of the airports' file, or the
-//     pilot's own, in the worst of the weathers worst.go has. cost.go is what
-//     a flight costs, by its aircraft's rate or the pilot's own. notes.go
-//     tells what the figures don't. eet.go and balanceof.go are of the exe,
-//     not of the page: the time of a flight for VATSIM's form, and its balance
-//     for the EFB app. terrain.go finds the highest ground below a
+//     pilot's own, in the worst of the weathers worst.go has, and sky.go
+//     compares the clouds and the visibility there with the pilot's minima.
+//     cost.go is what a flight costs, by its aircraft's rate or the pilot's own.
+//     notes.go tells what the figures don't. eet.go and balanceof.go are of the
+//     exe, not of the page: the time of a flight for VATSIM's form, and its
+//     balance for the EFB app. terrain.go finds the highest ground below a
 //     flight, in the tiles of internal/terrain the page has loaded, and map.go
 //     makes the small map of its routes.
 //   - Handing over: handover.go makes the file for SkyDemon, the pilot's own

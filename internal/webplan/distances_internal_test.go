@@ -417,7 +417,9 @@ func TestMine(t *testing.T) {
 	// Without an entry it is as none, not null.
 	b, err := json.Marshal(Mine{})
 	if err != nil ||
-		string(b) != `{"distances":[],"runways":[],"rates":[],"prices":[],"powers":[]}` {
+		string(
+			b,
+		) != `{"distances":[],"runways":[],"rates":[],"prices":[],"powers":[],"minima":[]}` {
 		t.Errorf("%s, %v", b, err)
 	}
 }

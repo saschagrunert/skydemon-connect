@@ -52,6 +52,8 @@ import { flightOf, pickFor } from "./page/picks.js";
 import { planView } from "./page/plan.js";
 import { pickPower } from "./page/powers.js";
 import { Session } from "./page/session.js";
+import { hasLooked } from "./page/since.js";
+import { isLooked } from "./page/sincewords.js";
 import { importLatest, isImporting } from "./page/simbrief.js";
 import { isOpeningExample, startView } from "./page/start.js";
 import { keepInTab, keptInTab } from "./page/store.js";
@@ -249,6 +251,7 @@ const app = {
           showFrame(app, same);
           showNotice();
           nameTowns();
+          keepLooked();
         }
       });
       if (!fits) {
@@ -413,6 +416,14 @@ function show() {
   showNotice();
   view.shown?.();
   nameTowns();
+  keepLooked();
+}
+
+/** Keeps the figures just shown, for what changed the next time. */
+function keepLooked() {
+  if (hasLooked()) {
+    keepState();
+  }
 }
 
 /** Has the towns of the routes named, whose flight is drawn by now. */
@@ -836,7 +847,7 @@ function takeFlights(flights) {
   for (const [id, did] of Object.entries(flights ?? {})) {
     /** @type {FlightState} */
     const { question, picks, power, fields, air, departure, isStill } = did;
-    const { simbrief, skydemon } = did;
+    const { simbrief, skydemon, looked, since } = did;
     if (typeof picks === "object" && picks !== null) {
       state.flights[id] = {
         question: question ?? null,
@@ -848,6 +859,8 @@ function takeFlights(flights) {
         isStill: isStill === true,
         simbrief: simbrief ?? null,
         skydemon: skydemon ?? null,
+        looked: isLooked(looked) ? looked : null,
+        since: isLooked(since) ? since : null,
       };
     }
   }

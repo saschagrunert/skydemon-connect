@@ -31,12 +31,14 @@ envelope, each with its weight">
   [from the share sheet](#from-the-share-sheet),
   [a quick flight](#a-quick-flight)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
+  [what changed](#what-changed),
   [trips and the way back](#trips-and-the-way-back),
   [the highest ground](#the-highest-ground), [the map](#the-map), [cost](#cost)
 - [Fuel and reserves](#fuel-and-reserves)
 - [Weight and balance](#weight-and-balance)
 - [Takeoff and landing](#takeoff-and-landing):
-  [METAR and TAF](#metar-and-taf), [crosswind limit](#crosswind-limit)
+  [METAR and TAF](#metar-and-taf), [weather minima](#weather-minima),
+  [crosswind limit](#crosswind-limit)
 - [Take it along](#take-it-along): [send it as a link](#send-it-as-a-link),
   [file it](#file-it)
 - [Aircraft](#aircraft)
@@ -282,6 +284,16 @@ night, it adds that this needs a flight plan in Europe. By the rules it does
 if you leave the vicinity of the airfield, and night is from the end of the
 evening's civil twilight, in Germany 30 to 60 minutes after sunset, to the
 beginning of the morning's.
+
+### What changed
+
+Where you open a file here again, or one of your last flights, or a newer
+forecast comes, a line at the figures says what is different since, e.g.
+`Since 09:10Z +4 min −2.5 L left`: the time and the fuel, what is loaded, the
+altitude, the distance, the runways, and weather that is below
+[your minima](#weather-minima) now or was before. Less than 2 minutes or 2 L
+isn't said. While you try another altitude or power it is hidden, and **OK**
+takes it away.
 
 ### Trips and the way back
 
@@ -557,6 +569,24 @@ and the AIP decide.
   - The time, the fuel, the altitudes and the drawing go by the forecast
     alone.
 
+### Weather minima
+
+Where the ceiling or the visibility at an airfield is below your minima, an
+amber dot says so there, e.g. `ceiling 900 ft, below your 1,500 ft`, and a line
+above the drawing names the airfield. Type them in under **Your own figures**
+of a runway, as **Lowest ceiling** and **Least visibility**: they are for all
+your aircraft. Without your own, a VFR flight has 1,500 ft and 5 km, what a
+control zone takes, and one by IFR has none. A thunderstorm is always marked,
+also one at a station that isn't counted.
+
+- The METAR and the TAF that [count](#metar-and-taf) are compared, at the time
+  you are there, and the lowest is told. What is only `for a time` says so.
+- A ceiling is the lowest broken or overcast layer, or the vertical visibility.
+  It is above the station: where your airfield lies higher, it is taken as that
+  much lower.
+- **It never says that you can go**: the station may be some miles away, the
+  simulator may have other weather, and none is marked on the way.
+
 ### Crosswind limit
 
 **Most crosswind**, under **Your own figures** of a runway, is your own limit,
@@ -677,13 +707,14 @@ of the page **Aircraft**:
 
 - your last five flights, each with its files whole, so with the names and
   weights of the people in them, or, in a SimBrief plan, your name and pilot
-  ID, and with what you picked: until you tap **Forget** beside it on the
-  start page, or newer ones take its place,
+  ID, and with what you picked and the figures you saw last: until you tap
+  **Forget** beside it on the start page, or newer ones take its place,
 - the aircraft you opened, for the next time,
 - the names of waypoints in the files and SimBrief plans you opened, with
   their positions, likewise,
-- the distances, crosswind limits, runways, hourly rates and fuel prices you
-  entered, the currency, and the power you picked last for each aircraft, likewise,
+- the distances, crosswind limits, weather minima, runways, hourly rates and
+  fuel prices you entered, the currency, and the power you picked last for each
+  aircraft, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
 - whether each flight gets its forecast by itself, likewise,

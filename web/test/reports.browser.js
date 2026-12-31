@@ -202,7 +202,10 @@ windTest(
       await says(page, 1),
       / 190° 14 kt, gusts 25 TAF EDDF 4 kt headwind, 13 from the left, 24 in gusts Worse than ICON-D2's 270° 12 kt asphalt, .* TAF: wind as above, .* At times 250° 25 kt, gusts 40, 3 km, thunderstorm with rain, broken CB 2,500 ft/,
     );
-    assert.equal(await lane(page, 1).locator(".says .dot.amber").count(), 1);
+    assert.equal(
+      await lane(page, 1).locator(".breeze .says .dot.amber").count(),
+      1,
+    );
     const gust = lane(page, 1).locator(".compass .gust");
     assert.match(await gust.getAttribute("transform"), /^rotate\(190 /);
     const left = await leftAt(1);

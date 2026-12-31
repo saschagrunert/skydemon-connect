@@ -10,6 +10,7 @@
 /** @import { App, FilesOpened, FlightState } from "./types.d.ts" */
 
 import { aircraftOf, flownKey, picksOf, routeOf } from "./picks.js";
+import { carryLooks } from "./sincewords.js";
 
 /**
  * Puts what is open now into the state, with the pilot's picks, the flight
@@ -93,6 +94,11 @@ export function carryOver({ state, planner }, now, versions) {
         simbrief: isSame ? simbrief : null,
         skydemon: isSame ? skydemon : null,
       };
+      // Not in another aircraft than the one before.
+      if (!picks.aircraft || wanted.aircraft) {
+        const isNew = flight.routes.some(({ file }) => replaced.has(file));
+        carryLooks(did[flight.id], carried[to.id], isNew);
+      }
     }
     // One opened again is as planned.
     delete did[flight.id];
