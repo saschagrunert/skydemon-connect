@@ -118,6 +118,20 @@ test("the ground is asked for once a route, and anew once more is read", () => {
   assert.equal(go.asked.length, 7);
 });
 
+test("a map is asked for once a shape, and anew once more is read", () => {
+  const go = goPart(() => ({ files: [] }));
+  const planner = new Planner(go);
+  const first = planner.map(flight("f"), 1.8);
+  assert.equal(planner.map(flight("f"), 1.8), first);
+  planner.map(flight("f"), 3);
+  assert.equal(go.asked.length, 2);
+  for (const name of ["terrain", "airports"]) {
+    planner.ask(name, {}, new Uint8Array());
+    assert.notEqual(planner.map(flight("f"), 1.8), first);
+  }
+  assert.equal(go.asked.length, 6);
+});
+
 test("a power kept leaves the choices as they are, a rate doesn't", () => {
   const go = goPart(() => ({ choices: [] }));
   const planner = new Planner(go);

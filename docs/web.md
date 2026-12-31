@@ -30,7 +30,8 @@ envelope, each with its weight">
 - [Open a route](#open-a-route), [names of waypoints](#names-of-waypoints),
   [from the share sheet](#from-the-share-sheet)
 - [Compare](#compare): [forecast](#forecast), [night](#night),
-  [trips and the way back](#trips-and-the-way-back), [cost](#cost)
+  [trips and the way back](#trips-and-the-way-back),
+  [the highest ground](#the-highest-ground), [the map](#the-map), [cost](#cost)
 - [Fuel and reserves](#fuel-and-reserves)
 - [Weight and balance](#weight-and-balance)
 - [Takeoff and landing](#takeoff-and-landing):
@@ -318,6 +319,28 @@ safe, and terrain stays among what is `Not checked`. Look at the chart.
 The page loads the ground for the part of the world you fly in, about
 46 KB for Central Europe, and keeps it to start without a connection. Where that
 doesn't come, the drawing has no hills.
+
+### The map
+
+<p>
+<img src="images/web/map-1440.png" width="720"
+alt="The map: the route from EDKB to EDFE via SGB in blue, those via KOBLN and
+via GIESN in grey, over the hills of the Westerwald and the Taunus, with a scale
+of 50 NM">
+</p>
+
+Above the legs is a small map, north up. The route picked is blue, the flight's
+other routes are grey: tap one to pick it. What the drawing reads out, or the leg
+you point at, has a dot on it.
+
+Around the routes are other airfields, those with weather reports with their code,
+and each with its runways' directions. The browner the ground, the higher it is
+among what the map shows. Blue is the sea, or land below its level.
+
+It is for a first look, and made of what the page has: **no airspace, no towns, no
+borders**, and coasts only as fine as the [ground's cells](#the-highest-ground),
+so a small island may be missing, and lakes are. On a flight across an ocean it may have
+no ground, as that would be too much to load. It isn't printed.
 
 ### Cost
 

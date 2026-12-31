@@ -54,6 +54,7 @@ import {
 } from "./handover.js";
 import { keepAircraft } from "./keep.js";
 import { fitNames, legAt, legsTable, markLeg, unnamed } from "./legs.js";
+import { MapPart } from "./map.js";
 import {
   away,
   classes,
@@ -176,6 +177,7 @@ class PlanPage {
     // Kept, for the line of the trip below the drawing of a phone.
     this.trip = h("div");
     this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
+    this.map = new MapPart(app);
     this.legs = h("section", { class: "log" });
     this.side = h("aside", { class: "side" });
     this.runways = h("section", { class: "runways" });
@@ -197,6 +199,7 @@ class PlanPage {
         this.trip,
         this.ruler,
       ),
+      this.map.element,
       this.legs,
       this.side,
       this.runways,
@@ -264,6 +267,7 @@ class PlanPage {
     });
     this.#drawn = this.#key();
     this.#showBalance();
+    this.map.shown();
     this.#fit();
     // Of the ruler, not of the drawing: that changes its own height as it
     // hears of a width, which a browser takes for a loop. In the next frame,
@@ -278,6 +282,7 @@ class PlanPage {
   gone() {
     leaveReports(this.app);
     this.#stopSizes?.();
+    this.map.gone();
     this.#drawing?.destroy();
     this.#drawing = null;
     this.#gravity?.destroy();
@@ -435,9 +440,10 @@ class PlanPage {
         routeClose(app, flight, plan),
         flightClose(app, flight, "shut-low", "this flight"),
       ),
-      legsTable(app, flight, plan, this.#inHours, (nm) =>
-        this.#drawing?.probe(nm),
-      ),
+      legsTable(app, flight, plan, this.#inHours, (nm) => {
+        this.#drawing?.probe(nm);
+        this.map.point(nm);
+      }),
       lacksNames(app, flight, plan) && namesPart(app, flight, plan),
     );
     fill(this.side, this.#sideParts());
@@ -461,9 +467,13 @@ class PlanPage {
     this.#writeTerrain();
   }
 
-  /** Writes what is known of the ground, and has the rest of it loaded. */
+  /**
+   * Writes what is known of the ground, on the map, too, and has the rest of it
+   * loaded.
+   */
   #writeTerrain() {
     this.app.fetchTerrain(this.plan.terrain.files);
+    this.map.show(this.flight, this.plan);
     fill(this.terrain, terrainLine(this.plan));
   }
 
@@ -624,12 +634,13 @@ class PlanPage {
   }
 
   /**
-   * Marks the leg of the place the drawing reads out.
+   * Marks the leg of the place the drawing reads out, and it on the map.
    *
    * @param {Place | null} place
    */
   #point(place) {
     markLeg(this.legs, legAt(this.plan, place));
+    this.map.point(place?.nm ?? null);
   }
 
   /** Sets what depends on how much room the words take. */

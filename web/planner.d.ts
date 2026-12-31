@@ -16,7 +16,7 @@
 // - Numbers are numbers, in the unit the field or its type names, rounded
 //   as they are shown: minutes and kg whole, fuel to a tenth of its unit,
 //   distances to a tenth of a NM. The parts of a sum are rounded so that
-//   they add up to the rounded sum. Only a path has them finer.
+//   they add up to the rounded sum. Only a path and a map have them finer.
 // - Lever arms are mm behind SkyDemon's datum, below 0 for ahead of it, so
 //   the aircraft's nose is to the left of its tail.
 // - Altitudes are feet, also for flight levels: FL90 is 9000.
@@ -220,6 +220,8 @@ export interface Calls {
   terrain: { arg: None; answer: None };
   /** The ground along a flight, once its files are read. Problem: gone. */
   ground: { arg: GroundArg; answer: Ground };
+  /** A small map of a flight's routes. Problem: gone. */
+  map: { arg: MapArg; answer: RouteMap };
   /**
    * An aircraft in SkyDemon beside the one of a SimBrief plan. Problem:
    * gone.
@@ -1379,6 +1381,75 @@ export interface GroundArg {
  */
 export interface Ground {
   nm: number[];
+  ft: number[];
+}
+
+/** A flight, all of whose routes are on the map, whatever is picked. */
+export interface MapArg {
+  flight: string;
+  /** How wide the map is by its height, e.g. 1.8. */
+  aspect: number;
+}
+
+/**
+ * A small map, north up, on which each leg is a straight line. Places on it are
+ * x from its west and y from its north, as shares of its width and its height.
+ */
+export interface RouteMap {
+  /**
+   * The files of the folder terrain to load for the call terrain, by their
+   * names, for ground. None, too, of a flight so long that they are too many.
+   */
+  files: string[];
+  /** How far it is from its west to its east, in its middle. */
+  nm: number;
+  /** All the flight can go by, the planned one first. */
+  routes: MapRoute[];
+  /** The airfields it goes from and to, and the alternates of its routes. */
+  fields: MapField[];
+  /** Some others there, those with reports first, then by their runways. */
+  others: MapField[];
+  /** null as long as files of it aren't read. */
+  ground: MapGround | null;
+}
+
+export interface MapRoute {
+  /** Route.id. */
+  id: string;
+  /** The points of its way, from the start on. */
+  points: MapPoint[];
+}
+
+export interface MapPoint {
+  x: number;
+  y: number;
+  /** From the start, as in ChoicePoint. */
+  nm: number;
+  /** As in ChoicePoint. */
+  id: string;
+  coded: boolean;
+  kind: PointKind;
+  extra: boolean;
+}
+
+export interface MapField {
+  x: number;
+  y: number;
+  /** Its code, else its position. */
+  id: string;
+  /** Whether id is a code to show: of the others only one with reports. */
+  coded: boolean;
+  /** The true courses of its runways, 0 to 179, none where not known. */
+  courses: number[];
+}
+
+/**
+ * About how high the ground is, as Ground's, but at each place itself: ft, 0
+ * for the sea or below it, in rows from the north, each of across places from
+ * the west.
+ */
+export interface MapGround {
+  across: number;
   ft: number[];
 }
 

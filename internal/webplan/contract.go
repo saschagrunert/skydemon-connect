@@ -83,6 +83,58 @@ type Ground struct {
 	Ft []int     `json:"ft"`
 }
 
+// MapArg names a flight, and how wide its map is by its height.
+type MapArg struct {
+	Flight string  `json:"flight"`
+	Aspect float64 `json:"aspect"`
+}
+
+// RouteMap is a small map of a flight's routes, with all places on it as shares
+// of its width and its height.
+type RouteMap struct {
+	// Files are those of the ground to load, by which it is nil until then.
+	Files  []string   `json:"files"`
+	NM     float64    `json:"nm"`
+	Routes []MapRoute `json:"routes"`
+	Fields []MapField `json:"fields"`
+	Others []MapField `json:"others"`
+	Ground *MapGround `json:"ground"`
+}
+
+// MapRoute is a route on a map, by the points of its way.
+type MapRoute struct {
+	ID     string     `json:"id"`
+	Points []MapPoint `json:"points"`
+}
+
+// MapPoint is a point of a route, NM from its start.
+type MapPoint struct {
+	X     float64   `json:"x"`
+	Y     float64   `json:"y"`
+	NM    float64   `json:"nm"`
+	ID    string    `json:"id"`
+	Coded bool      `json:"coded"`
+	Kind  PointKind `json:"kind"`
+	Extra bool      `json:"extra"`
+}
+
+// MapField is an airfield on a map, with the true courses of its runways.
+type MapField struct {
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	ID string  `json:"id"`
+	// Coded is whether ID is a code to be shown.
+	Coded   bool  `json:"coded"`
+	Courses []int `json:"courses"`
+}
+
+// MapGround is how high the ground of a map is, in rows from the north, each of
+// Across places from the west.
+type MapGround struct {
+	Across int   `json:"across"`
+	Ft     []int `json:"ft"`
+}
+
 // TripArg names a trip, with the picks and the air of its flights by their
 // IDs.
 type TripArg struct {

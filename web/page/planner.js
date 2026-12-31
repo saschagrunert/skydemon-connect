@@ -12,6 +12,7 @@
  *   PartialPicks,
  *   Planner as Calling,
  *   Problem,
+ *   RouteMap,
  *   Question,
  *   Choice,
  * } from "../planner.d.ts"
@@ -118,14 +119,16 @@ export class CallError extends Error {
 }
 
 /**
- * Go's calls with their JSON read and written, and the choices and the ground
- * of each flight remembered.
+ * Go's calls with their JSON read and written, and the choices, the ground
+ * and the map of each flight remembered.
  */
 export class Planner {
   /** The choices by flight, question and the other picks, see choices. */
   #choices = /** @type {Map<string, Choice[]>} */ (new Map());
   /** The ground by flight and route, see ground. */
   #ground = /** @type {Map<string, Ground>} */ (new Map());
+  /** The map by flight and shape, see map. */
+  #maps = /** @type {Map<string, RouteMap>} */ (new Map());
   /** The pilot's own as Go has them, but for the powers, as JSON. */
   #mine = "";
 
@@ -166,8 +169,10 @@ export class Planner {
     if (CHANGING.has(name) && !(name === "mine" && this.#isMine(arg))) {
       this.#choices.clear();
       this.#ground.clear();
+      this.#maps.clear();
     } else if (name === "terrain") {
       this.#ground.clear();
+      this.#maps.clear();
     }
     return { answer, bytes: raw.bytes ?? new Uint8Array() };
   }
@@ -234,6 +239,22 @@ export class Planner {
       this.#ground.set(key, ground);
     }
     return ground;
+  }
+
+  /**
+   * The map of a flight's routes, kept as the choices are.
+   *
+   * @param {Flight} flight
+   * @param {number} aspect how wide it is by its height
+   */
+  map(flight, aspect) {
+    const key = JSON.stringify([flight.id, aspect]);
+    let map = this.#maps.get(key);
+    if (!map) {
+      map = this.ask("map", { flight: flight.id, aspect });
+      this.#maps.set(key, map);
+    }
+    return map;
   }
 
   /**
