@@ -533,7 +533,9 @@ a limit nothing is marked.
   the route's own, or at the highest where no leg is at the route's own,
   else that one altitude for all of the route, and no departure in the past:
   where that isn't as you planned, the page says what SimBrief gets, of the
-  altitude once you opened it.
+  altitude once you opened it. An airfield on the way goes by its position,
+  and so does a radio aid, unless a [file or a plan](#names-of-waypoints)
+  you opened names it: SimBrief refuses a route with a name it doesn't know.
 - **Save for SkyDemon** saves the route with what you picked as a file. It
   is a new one: your own file stays as it is. On a PC, open it from
   Downloads in SkyDemon. On an iPhone or iPad, the share sheet opens: choose

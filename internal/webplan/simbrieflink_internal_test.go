@@ -53,7 +53,7 @@ func TestSimBriefLink(t *testing.T) {
 			why: "with them",
 			query: "orig=EDKB dest=EDFE type=DA40 reg=D-EXXX callsign=DEXXX pax=2 units=KGS " +
 				"minfob=0.057 minfob_units=wgt cargo=0.012 fl=4500 flightrules=v date=20JUN26 deph=14 depm=00 " +
-				"route=504149N0071833E DCT SGB DCT 500317N0083236E",
+				"route=504149N0071833E DCT 502703N0074818E DCT 500317N0083236E",
 			open: func(p *Planner) { exampleAirports(t, p) },
 			left: []LeftOut{LeftPower},
 		},
@@ -61,7 +61,7 @@ func TestSimBriefLink(t *testing.T) {
 			why: "picked otherwise",
 			query: "orig=EDKB dest=EDFE type=C172 reg=D-EYYY callsign=DEYYY pax=2 units=KGS " +
 				"minfob=0.079 minfob_units=wgt cargo=0.012 fl=6500 flightrules=v date=20JUN26 deph=14 depm=00 " +
-				"route=504149N0071833E DCT SGB DCT 500317N0083236E",
+				"route=504149N0071833E DCT 502703N0074818E DCT 500317N0083236E",
 			open: func(p *Planner) { exampleAirports(t, p) },
 			picks: func(p *Planner) Picks {
 				return Picks{Altitude: "6500", Aircraft: craftNamed(t, p, "D-EYYY").Head.ID}
@@ -74,7 +74,7 @@ func TestSimBriefLink(t *testing.T) {
 			why: "picked otherwise, by mass",
 			query: "orig=EDKB dest=EDFE type=C172 reg=D-EZZZ callsign=DEZZZ pax=2 units=KGS " +
 				"minfob=0.110 minfob_units=wgt cargo=0.012 fl=4500 flightrules=v date=20JUN26 deph=14 depm=00 " +
-				"route=504149N0071833E DCT SGB DCT 500317N0083236E",
+				"route=504149N0071833E DCT 502703N0074818E DCT 500317N0083236E",
 			open: func(p *Planner) {
 				exampleAirports(t, p)
 				testOpen(t, p, "mass.aircraft", exampleText(t, exampleC172, "D-EYYY", "D-EZZZ",
@@ -90,7 +90,7 @@ func TestSimBriefLink(t *testing.T) {
 			why: "picked otherwise, by mass in pounds",
 			query: "orig=EDKB dest=EDFE type=C172 reg=D-EZZZ callsign=DEZZZ pax=2 units=LBS " +
 				"minfob=0.243 minfob_units=wgt cargo=0.026 fl=4500 flightrules=v date=20JUN26 deph=14 depm=00 " +
-				"route=504149N0071833E DCT SGB DCT 500317N0083236E",
+				"route=504149N0071833E DCT 502703N0074818E DCT 500317N0083236E",
 			open: func(p *Planner) {
 				exampleAirports(t, p)
 				testOpen(t, p, "mass.aircraft", exampleText(t, exampleC172, append(inPounds(),
@@ -103,7 +103,7 @@ func TestSimBriefLink(t *testing.T) {
 		},
 		{
 			// One passenger less, as the airframe's empty weight has the
-			// pilot, and pounds, as that plan has them.
+			// pilot, and pounds and the name of SGB, as that plan has them.
 			why: "the pilot's airframe, in pounds",
 			query: "orig=EDKB dest=EDFE type=123456_1582090020 callsign=DEXXX pax=1 units=LBS " +
 				"minfob=0.126 minfob_units=wgt cargo=0.026 fl=4500 flightrules=v date=20JUN26 deph=14 depm=00 " +
@@ -132,7 +132,7 @@ func TestSimBriefLink(t *testing.T) {
 			},
 			query: "orig=EDKB dest=EDFE type=DA40 reg=D-EXXX callsign=DEXXX pax=1 units=KGS " +
 				"minfob=0.119 minfob_units=wgt cargo=0.005 fl=4500 flightrules=v date=20JUN26 " +
-				"deph=14 depm=00 route=504149N0071833E DCT SGB DCT 500317N0083236E",
+				"deph=14 depm=00 route=504149N0071833E DCT 502703N0074818E DCT 500317N0083236E",
 			left: []LeftOut{LeftPower},
 		},
 		{
@@ -348,26 +348,62 @@ func checkQuery(t *testing.T, link, want string) {
 }
 
 // SimBrief's page is given ICAO codes only: an airfield of another one, e.g.
-// a glider site's, is none it knows.
+// a glider site's, is none it knows. A radio aid of the places read alone may
+// be none either: the example's are made up.
 func TestSimBriefCodes(t *testing.T) {
 	t.Parallel()
 
 	p := New("dev")
 
 	_, err := p.airports(None{}, []byte("airports\t2026-12-24\n"+
-		"A\tEDAA\tAlpha\t40\t9\t\nA\tDE-0042\tBravo\t41\t9\t\nV\tCOL\tCola\t42\t9\t\n"))
+		"A\tEDAA\tAlpha\t40\t9\t\nA\tDE-0042\tBravo\t41\t9\t\nV\tCOL\tCola\t42\t9\t\n"+
+		"V\tDEL\tDelta\t43\t9\t\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for want, point := range map[string]flightplan.Point{
-		"EDAA": {Lat: 40, Lon: 9, Aerodrome: true, Type: route.TypeAerodrome},
-		"":     {Lat: 41, Lon: 9, Aerodrome: true, Type: route.TypeAerodrome},
-		"COL":  {Lat: 42, Lon: 9, Type: route.TypeRadioAid},
+	p.known.add(NamedPoint{Lat: 42, Lon: 9, Ident: "COL", Kind: PointRadioAid, From: NameFPL})
+
+	for _, tc := range []struct {
+		want  string
+		point flightplan.Point
+	}{
+		{"EDAA", flightplan.Point{Lat: 40, Lon: 9, Aerodrome: true, Type: route.TypeAerodrome}},
+		{"", flightplan.Point{Lat: 41, Lon: 9, Aerodrome: true, Type: route.TypeAerodrome}},
+		{"COL", flightplan.Point{Lat: 42, Lon: 9, Type: route.TypeRadioAid}},
+		{"", flightplan.Point{Lat: 43, Lon: 9, Type: route.TypeRadioAid}},
 	} {
-		if got := p.codeOf(&point, point.Aerodrome); got != want {
-			t.Errorf("%v: %q, want %q", point.Lat, got, want)
+		if got := p.codeOf(&tc.point, tc.point.Aerodrome); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.point.Lat, got, tc.want)
 		}
+	}
+}
+
+// An airfield flown over goes by its position, as SimBrief may not have it,
+// but the departure's or the destination's own, passed over, by its code.
+func TestSimBriefAirfieldsOnTheWay(t *testing.T) {
+	t.Parallel()
+
+	p := New("dev")
+
+	_, err := p.airports(None{}, []byte("airports\t2026-12-24\n"+
+		"A\tEDAA\tAlpha\t40\t9\t\nA\tEDBB\tBravo\t41\t9\t\nA\tEDCC\tCharlie\t42\t9\t\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := &flightplan.Route{}
+	for _, lat := range []float64{40, 41, 42, 40, 41, 42} {
+		r.Points = append(r.Points, flightplan.Point{
+			Lat: lat, Lon: 9, Aerodrome: true, Type: route.TypeAerodrome,
+		})
+	}
+
+	r.Alternates = []flightplan.Point{r.Points[1]}
+
+	got := strings.Join(p.codesOf(&planned{File: &opened{}, Route: r}, r), " ")
+	if want := "EDAA  EDCC EDAA  EDCC EDBB"; got != want {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
 
@@ -395,6 +431,10 @@ func TestSimBriefLinkLong(t *testing.T) {
 		aids[i].Lat, aids[i].Aerodrome, aids[i].Type = 50+float64(i)/10, false, route.TypeRadioAid
 		p.places.All = append(p.places.All, place{
 			Kind: PointRadioAid, Code: code, Lat: aids[i].Lat, Lon: aids[i].Lon,
+		})
+		p.known.add(NamedPoint{
+			Lat: rounded(aids[i].Lat), Lon: rounded(aids[i].Lon), Ident: code, Kind: PointRadioAid,
+			From: NameFPL,
 		})
 	}
 

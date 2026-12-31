@@ -149,11 +149,13 @@ func asPlanned(plan *forms.Plan, own *simbrief.Plan, known bool) {
 // codesOf are the codes SimBrief knows the points of r by, r being from a
 // pick of the route from, and after them its first alternate's, as
 // forms.Draft takes them. A SimBrief plan has SimBrief's own; SkyDemon's
-// files have none, so its airfields and radio aids are looked up, and its
-// fixes for IFR and its reporting points' numbers, e.g. VP205, are those of
-// names kept, see fixAt. Its other points go by their coordinates, as a
-// reporting point's name is nothing SimBrief would know, or worse, another
-// point's.
+// files have none, so the airfields at the ends are looked up, and its
+// fixes for IFR, its radio aids and its reporting points' numbers, e.g.
+// VP205, are those of names kept, see fixAt and codeOf. Its other points go by
+// their coordinates, which SimBrief always takes: it refuses the whole route
+// for one name its navigation data lack, as they may a closed radio aid or a
+// private airfield of the places read, and a reporting point's name is
+// nothing it would know, or worse, another point's.
 func (p *Planner) codesOf(from *planned, r *flightplan.Route) []string {
 	codes := make([]string, 0, len(r.Points)+1)
 
@@ -174,6 +176,14 @@ func (p *Planner) codesOf(from *planned, r *flightplan.Route) []string {
 		codes = append(codes, p.codeOf(&from.Route.Points[i], r.Points[i].Aerodrome))
 	}
 
+	for i, last := 1, len(codes)-1; i < last; i++ {
+		// The field of an end is sent as that anyway, and forms.Draft tells
+		// by its code that such a point is the end once more.
+		if r.Points[i].Aerodrome && codes[i] != codes[0] && codes[i] != codes[last] {
+			codes[i] = ""
+		}
+	}
+
 	if len(r.Alternates) > 0 {
 		codes = append(codes, p.codeOf(&r.Alternates[0], r.Alternates[0].Aerodrome))
 	}
@@ -188,7 +198,8 @@ var icaoCode = regexp.MustCompile(`^[A-Z]{4}$`)
 // the airfield beside a point that is taken for it, asField. It is "" for
 // another point, or one not known, also for a field of a code that is its
 // country's own, e.g. a glider site's, and one that SkyDemon's own files have
-// another code for than the places read: these have another field then.
+// another code for than the places read: these have another field then. A
+// radio aid has one only where SkyDemon's own files have it, too.
 func (p *Planner) codeOf(point *flightplan.Point, asField bool) string {
 	kind := pointKind(point)
 
@@ -209,7 +220,8 @@ func (p *Planner) codeOf(point *flightplan.Point, asField bool) string {
 		return known.Code
 	}
 
-	if one := p.exported(point, kind); one != nil && one.Ident != known.Code {
+	one := p.exported(point, kind)
+	if one == nil && kind == PointRadioAid || one != nil && one.Ident != known.Code {
 		return ""
 	}
 
