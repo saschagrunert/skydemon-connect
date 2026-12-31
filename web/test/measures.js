@@ -211,6 +211,21 @@ function faultsIn({ touch = false, cuts = false }) {
           : [];
       });
 
+  // An iPhone zooms in on a field with smaller letters as it is tapped, also
+  // on a list that lies unseen over its value.
+  const zooming = !touch
+    ? []
+    : [
+        ...root.querySelectorAll(
+          "input:not([type=file], [type=checkbox], [type=radio]), select, textarea",
+        ),
+      ].flatMap((field) => {
+        const px = parseFloat(getComputedStyle(field).fontSize);
+        return px < 16 && field.checkVisibility()
+          ? [`letters of ${px} px in a field: ${field.id || field.dataset.do}`]
+          : [];
+      });
+
   // The parts of a bar end where their sizes say, or what is left up to
   // its mark would be less than told.
   const bars = [...root.querySelectorAll(".segs")]
@@ -270,6 +285,14 @@ function faultsIn({ touch = false, cuts = false }) {
   });
 
   return [
-    ...new Set([...wide, ...cut, ...touching, ...small, ...bars, ...faint]),
+    ...new Set([
+      ...wide,
+      ...cut,
+      ...touching,
+      ...small,
+      ...zooming,
+      ...bars,
+      ...faint,
+    ]),
   ];
 }

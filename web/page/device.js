@@ -5,7 +5,7 @@
 
 /** @import { Room, Saved } from "./types.d.ts" */
 
-import { h } from "./dom.js";
+import { find, h } from "./dom.js";
 
 // The same widths as in style.css. In em, so that a reader's large text
 // gets the page of a smaller screen.
@@ -52,6 +52,20 @@ export const room = {
     return TOUCH.matches && SAFARI;
   },
 };
+
+/**
+ * Keeps an iPhone or iPad from zooming in as a field is tapped. Two fingers
+ * still zoom there: Safari heeds this limit for itself alone. Other devices
+ * would hold the pilot to it too, and so don't get it.
+ */
+export function keepScale() {
+  if (room.apple) {
+    const viewport = /** @type {HTMLMetaElement} */ (
+      find('meta[name="viewport"]')
+    );
+    viewport.content += ", maximum-scale=1";
+  }
+}
 
 /**
  * Calls fn when room changes, e.g. as a tablet is turned, but not for the

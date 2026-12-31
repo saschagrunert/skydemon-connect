@@ -438,6 +438,8 @@
   inset: -2px 0;
   width: 100%;
   opacity: 0;
+  /* As in .pick, also where the value has smaller letters. */
+  font-size: 1rem;
   cursor: pointer;
 }
 

@@ -15,6 +15,7 @@ import { addByItself } from "./page/byitself.js";
 import { carryOver, flightBefore, isGone } from "./page/carry.js";
 import {
   afterPaint,
+  keepScale,
   onRoomChange,
   room,
   save,
@@ -1174,6 +1175,7 @@ async function start() {
     () => watchTaps(warn),
     watchKeys,
     watchPresses,
+    keepScale,
     () => watchDrops(app),
     () => onRoomChange(() => app.draw()),
     () => addEventListener("popstate", followAddress),

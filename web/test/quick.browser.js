@@ -132,7 +132,7 @@ browserTest(
     await below(page, "to", "No airfield QQQQ");
     assert.equal(await field(page, "to").getAttribute("aria-invalid"), "true");
     await settled(page);
-    assert.deepEqual(await faults(page), []);
+    assert.deepEqual(await faults(page, { touch: true }), []);
     assert.ok(
       await field(page, "to").evaluate((one) => one === document.activeElement),
     );
