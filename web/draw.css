@@ -287,6 +287,75 @@ path.fd-was {
   fill: var(--fd-text);
 }
 
+/* The map: the ground below, in its colours of both pages, then the lines. */
+
+.fd-map {
+  height: 200px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--fd-key);
+}
+.fd-ground {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fd-map svg {
+  position: relative;
+}
+/* Names and lines stay clear of the hills behind them. */
+.fd-map text {
+  stroke: var(--fd-page);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.fd-map .fd-hair {
+  stroke: var(--fd-was);
+  stroke-width: 1.5;
+}
+.fd-map .fd-line {
+  stroke-width: 3;
+}
+.fd-map .fd-line.fd-edge {
+  stroke: var(--fd-page);
+  stroke-width: 6;
+}
+.fd-field path {
+  fill: none;
+}
+.fd-far {
+  fill: none;
+  stroke: var(--fd-dim);
+  stroke-width: 1;
+}
+.fd-scale path {
+  fill: none;
+  stroke: var(--fd-dim);
+}
+/* As wide as a finger, around the lines of the other routes. */
+.fd-map-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 24;
+  cursor: pointer;
+}
+/* The place the drawing reads out. */
+.fd-map-at {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--fd-page);
+  border-radius: 50%;
+  background: var(--fd-text);
+  pointer-events: none;
+}
+.fd-map-at[hidden] {
+  display: none;
+}
+
 /* The fuel. */
 
 .fd-fuel {
@@ -826,6 +895,9 @@ path.fd-was {
   .fd.fd .fd-option[aria-checked="true"] .fd-hit {
     stroke: Highlight;
     stroke-width: 2;
+  }
+  .fd-ground {
+    display: none;
   }
   .fd-questions,
   .fd:not(.fd-rows) .fd-add {

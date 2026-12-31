@@ -57,6 +57,8 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[AircraftArg](), reflect.TypeFor[RestoreArg](),
 		reflect.TypeFor[FlightArg](), reflect.TypeFor[ChoicesArg](), reflect.TypeFor[TripArg](),
 		reflect.TypeFor[GroundArg](), reflect.TypeFor[Ground](),
+		reflect.TypeFor[MapArg](), reflect.TypeFor[RouteMap](), reflect.TypeFor[MapRoute](),
+		reflect.TypeFor[MapPoint](), reflect.TypeFor[MapField](), reflect.TypeFor[MapGround](),
 		reflect.TypeFor[SimBriefUserArg](), reflect.TypeFor[SimBriefAnswerArg](),
 		reflect.TypeFor[SimBriefLinkArg](), reflect.TypeFor[AircraftPageArg](),
 		reflect.TypeFor[Picks](), reflect.TypeFor[Problem](), reflect.TypeFor[Version](),

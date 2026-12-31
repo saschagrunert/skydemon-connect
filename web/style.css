@@ -1993,6 +1993,12 @@ noscript p {
   line-height: 1.38;
 }
 
+/* ---- The map */
+
+.map {
+  margin-top: 24px;
+}
+
 /* ---- The legs: a strip with the drawing's symbols */
 
 .log {
@@ -4059,6 +4065,10 @@ noscript p {
     align-self: center;
   }
 
+  .map .fd-map {
+    height: 280px;
+  }
+
   .hero {
     margin-top: 20px;
   }
@@ -4327,7 +4337,7 @@ noscript p {
   /* The last row has what the right column is higher than the left one. */
   .plan {
     display: grid;
-    grid-template-rows: auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto 1fr;
     grid-template-columns: minmax(0, 1fr) var(--side);
     column-gap: var(--gap);
   }
@@ -4336,17 +4346,21 @@ noscript p {
     grid-area: 2 / 1;
   }
 
-  .plan .log {
+  .plan .map {
     grid-area: 3 / 1;
   }
 
-  .plan .runways {
+  .plan .log {
     grid-area: 4 / 1;
+  }
+
+  .plan .runways {
+    grid-area: 5 / 1;
     align-self: start;
   }
 
   .plan .side {
-    grid-area: 2 / 2 / 5 / 3;
+    grid-area: 2 / 2 / 6 / 3;
     margin-top: 24px;
   }
 
@@ -5296,6 +5310,7 @@ noscript p {
   .reporting,
   .sent,
   .now-key,
+  .map,
   .trip .flights {
     display: none !important;
   }

@@ -1404,7 +1404,7 @@ windTest(
     const places = async () => {
       await settled(page);
       return page.evaluate(() => {
-        const all = [...document.querySelectorAll(".nums .v, .fd")];
+        const all = [...document.querySelectorAll(".nums .v, .draw")];
         return all.map((one) => {
           const { left, top } = one.getBoundingClientRect();
           return [left, top].map(Math.round);

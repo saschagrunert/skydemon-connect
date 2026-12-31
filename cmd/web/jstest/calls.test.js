@@ -112,7 +112,7 @@ function tooFine(value, at) {
       ? []
       : [`${at}: ${value}`];
   }
-  const fine = ["path", "at", "otherPerUnit", "lat", "lon"];
+  const fine = ["path", "at", "otherPerUnit", "lat", "lon", "x", "y"];
   return typeof value !== "object" || value === null
     ? []
     : Object.entries(value)
@@ -829,6 +829,33 @@ test("a plan tells of the ground once its files are read", () => {
   assert.deepEqual(desk.ask("terrain", {}, gunzipSync(file)), {});
 });
 
+test("a map has the routes of a flight, and the ground once it is read", () => {
+  const desk = Desk.start();
+  desk.airports();
+  for (const name of filesIn(EXAMPLE, ".flightplan")) {
+    desk.open(name);
+  }
+  const flight = desk
+    .ask("list")
+    .flights.find(({ title }) => title === "EDKB-EDFE");
+  const ask = () => desk.ask("map", { flight: flight.id, aspect: 1.8 });
+  const { files, routes, fields, ground } = ask();
+  assert.deepEqual([files, ground], [["N40E000.gz"], null]);
+  assert.deepEqual(
+    routes.map(({ id }) => id),
+    flight.routes.map(({ id }) => id),
+  );
+  assert.deepEqual(
+    fields.map(({ id }) => id),
+    ["EDKB", "EDFE"],
+  );
+  desk.ask("terrain", {}, read("web/terrain/" + files[0]));
+  const whole = ask();
+  assert.deepEqual(whole.files, []);
+  assert.equal(whole.ground.ft.length % whole.ground.across, 0);
+  assert.ok(Math.max(...whole.ground.ft) > 1500);
+});
+
 test("a file of SkyDemon's that names the points of a route", () => {
   const desk = Desk.start();
   desk.airports();
@@ -1397,6 +1424,7 @@ test("every call says what is wrong with it", () => {
     ["plan", { ...flight, now }, undefined, "gone"],
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
+    ["map", { flight: "t1", aspect: 2 }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],
     ["flightPlan", { ...flight, now }, undefined, "gone"],

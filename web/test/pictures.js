@@ -121,6 +121,15 @@ const PICTURES = {
       await pick(page, /^6,500 ft/);
     },
   },
+  [DOCS + "map-1440.png"]: {
+    width: 1440,
+    height: 930,
+    act: async (page) => {
+      await openExample(page);
+      await page.locator(".fd-map canvas").waitFor();
+    },
+    part: ".map",
+  },
   [DOCS + "runways-1440.png"]: {
     width: 1440,
     height: 930,
