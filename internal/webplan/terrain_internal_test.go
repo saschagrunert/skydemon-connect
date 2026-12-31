@@ -22,6 +22,10 @@ func onSecond(ft int) hill { return hill{Lat: 50.6, Lon: 7.58, Ft: ft} }
 func onThird(ft int) hill  { return hill{Lat: 50.28, Lon: 8.2, Ft: ft} }
 func farOff(ft int) hill   { return hill{Lat: 50.7, Lon: 7.72, Ft: ft} }
 
+// atTurn is a hill within 5 NM of the end of the second leg, but of no place
+// on the third.
+func atTurn(ft int) hill { return hill{Lat: 50.52, Lon: 7.67, Ft: ft} }
+
 // testTerrain is a file of the ground of Central Europe with the hills.
 func testTerrain(tb testing.TB, hills ...hill) []byte {
 	tb.Helper()
@@ -80,6 +84,10 @@ func TestTerrain(t *testing.T) {
 		"the lower leg over the lower ground": {
 			levels: steps, hills: []hill{onSecond(3300), onThird(2600)},
 			want: "3300 ft, 900 above to 3",
+		},
+		"a descent begun before the ground is behind": {
+			levels: steps, hills: []hill{atTurn(3000)},
+			want: "3000 ft, 500 above to 3",
 		},
 		"moved": {
 			levels: steps, picks: Picks{Altitude: "4500"}, hills: []hill{onThird(2600)},

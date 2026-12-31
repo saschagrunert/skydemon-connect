@@ -64,26 +64,25 @@ export function carryOver({ state, planner }, now, versions) {
         lost = craft?.registration || craft?.name || "";
       }
       let plan = planOf(planner, to.id, wanted);
+      const isSameWay = to.id === flight.id && wanted.route === picks.route;
       // How far the steps of another route than the first are moved counts
       // from the first one's altitude: with another first, or in a newer file
       // that may have them moved, the same pick would move them otherwise.
-      if (
-        picks.route &&
-        (to.id !== flight.id || wanted.route !== picks.route) &&
-        isInSteps(plan)
-      ) {
+      if (picks.route && !isSameWay && isInSteps(plan)) {
         plan = planOf(planner, to.id, { ...wanted, altitude: undefined });
       }
       // What was handed over was of the route and the aircraft as they were.
       const isSame =
-        to.id === flight.id &&
-        wanted.route === picks.route &&
+        isSameWay &&
         ["", to.planned.aircraft].includes(flight.planned.aircraft);
       const { route = flight.planned.route } = picks;
       const own = flight.routes.find(({ id }) => id === route)?.offBlocks;
       carried[to.id] = {
         question,
-        picks: picksOf(plan),
+        picks: {
+          ...(isSameWay && levelElsewhere(planner, to, wanted)),
+          ...picksOf(plan),
+        },
         power,
         fields,
         // Where that wind isn't for all of it, checkAir in air.js says so.
@@ -105,6 +104,27 @@ export function carryOver({ state, planner }, now, versions) {
     }
   }
   return lost;
+}
+
+/**
+ * The altitude picked, where a route can be flown at it: the plan lacks it
+ * where the picked one has it as its own, or can't be moved to it.
+ *
+ * @param {NonNullable<App["planner"]>} planner
+ * @param {Flight} flight
+ * @param {{ [question in keyof PartialPicks]: string | undefined }} picks
+ * @returns {PartialPicks}
+ */
+function levelElsewhere(planner, flight, { altitude, aircraft }) {
+  if (!altitude || altitude === flight.planned.altitude) {
+    return {};
+  }
+  const isThere = flight.routes.some(({ id: route }) =>
+    planner
+      .choices(flight, "altitude", { route, ...(aircraft && { aircraft }) })
+      .some(({ id }) => id === altitude),
+  );
+  return isThere ? { altitude } : {};
 }
 
 /**

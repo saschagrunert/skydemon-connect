@@ -98,19 +98,24 @@ func (p *Planner) terrainOf(s *sums) PlanTerrain {
 		return out
 	}
 
-	for _, one := range ground {
-		level := s.Levels[one.Leg]
-		if s.Flown != nil && !s.Flown.Reached {
-			// Rounded down, as it is about as high as that.
-			level = min(level, int(s.Flown.TopFt)/terrain.UnitFt*terrain.UnitFt)
-		}
+	top := math.MaxInt
+	if s.Flown != nil && !s.Flown.Reached {
+		// Rounded down, as it is about as high as that.
+		top = int(s.Flown.TopFt) / terrain.UnitFt * terrain.UnitFt
+	}
 
+	for i, one := range ground {
 		if out.Highest == nil || one.Ft > *out.Highest {
 			out.Highest = &one.Ft
 		}
 
-		if above := level - one.Ft; out.Tightest == nil || above < out.Tightest.Above {
-			out.Tightest = &TerrainLeg{To: one.Leg + 1, Above: above}
+		// A point between two legs is flown over at the altitudes of both:
+		// the place after it is the next leg's.
+		for _, leg := range []int{one.Leg, ground[min(i+1, len(ground)-1)].Leg} {
+			above := min(s.Levels[leg], top) - one.Ft
+			if out.Tightest == nil || above < out.Tightest.Above {
+				out.Tightest = &TerrainLeg{To: leg + 1, Above: above}
+			}
 		}
 	}
 

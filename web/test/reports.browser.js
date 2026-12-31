@@ -543,8 +543,14 @@ windTest(
   { ...PC, wrong: FAILED, only: "chromium" },
   async ({ page, sky }) => {
     const others = [];
+    // The page's own files may still come, as the ground does.
+    const { origin } = new URL(page.url());
     page.on("request", (request) => {
-      if (!asksForReport(request) && !asksForWind(request)) {
+      if (
+        !asksForReport(request) &&
+        !asksForWind(request) &&
+        !request.url().startsWith(origin + "/")
+      ) {
         others.push(request.url());
       }
     });

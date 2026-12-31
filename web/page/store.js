@@ -82,6 +82,17 @@ export function keptInTab(key) {
   return get(tabStorage, key);
 }
 
+/**
+ * The files keepInTab kept under key, none for nothing.
+ *
+ * @param {string} key
+ * @returns {string[]} OpenFile.id of each
+ */
+export function idsInTab(key) {
+  const ids = keptInTab(key);
+  return Array.isArray(ids) ? ids : [];
+}
+
 /** Under which the open files are, each with its place in the list. */
 const FILE = "file.";
 /** Holds room for all else of the tab, e.g. the picks, among the files. */

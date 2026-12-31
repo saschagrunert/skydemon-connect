@@ -13,6 +13,8 @@ import {
   countFlights,
   flightsCounted,
   flightsKept,
+  idsInTab,
+  keepInTab,
 } from "./store.js";
 
 /** How long the browser may take to say what it has, ms: Safari may hang. */
@@ -166,18 +168,27 @@ export const isInLast = (craft) =>
     ),
   );
 
+/** Under which the tab has closed, for after a reload. */
+const CLOSED = "closed";
 /** The files the pilot closed, by OpenFile.id, until they are open again. */
-const closed = /** @type {Set<string>} */ (new Set());
+const closed = new Set(idsInTab(CLOSED));
 
 /**
  * Notes files that the pilot closed: the browser's Back leads past them.
  *
  * @param {string[]} files OpenFile.id of each
  */
-export const closedByPilot = (files) => files.forEach((id) => closed.add(id));
+export function closedByPilot(files) {
+  files.forEach((id) => closed.add(id));
+  keepInTab(CLOSED, [...closed]);
+}
 
 /** @param {string[]} files OpenFile.id of each that is open */
-export const openByNow = (files) => files.forEach((id) => closed.delete(id));
+export function openByNow(files) {
+  if (files.filter((id) => closed.delete(id)).length > 0) {
+    keepInTab(CLOSED, [...closed]);
+  }
+}
 
 /**
  * The one kept that a flight is of, for the browser's Back, null for none
