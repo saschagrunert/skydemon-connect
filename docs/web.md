@@ -158,8 +158,9 @@ and this once:
       **File Extension** is `flightplan`, **File Extension** is `gpx`.
    2. **Make Archive**, as `.zip`.
    3. **Base64 Encode**, with **Line Breaks** at **None**.
-   4. **Open URLs**, with `https://saschagrunert.de/skydemon-connect/#open=`
-      and, right behind it, the variable **Base64 Encoded**.
+   4. **URL Encode**. Without it, iOS cuts some routes short.
+   5. **Open URLs**, with `https://saschagrunert.de/skydemon-connect/#open=`
+      and, right behind it, the variable **URL Encoded Text**.
 
 From then on: **Route**, **Share** in SkyDemon, then your shortcut. It opens
 the page in Safari, also where you have the page on the Home Screen: what
