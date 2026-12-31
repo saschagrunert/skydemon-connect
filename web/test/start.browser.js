@@ -722,3 +722,26 @@ browserTest(
     assert.equal(await page.getByRole("alert").count(), 0);
   },
 );
+
+const SAFARI =
+  "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
+for (const [device, system, isHeld] of [
+  ["an iPhone", "iPhone; CPU iPhone OS 18_7 like Mac OS X", true],
+  ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", true],
+  ["another phone", "Linux; Android 10; K", false],
+]) {
+  browserTest(
+    `a tapped field ${isHeld ? "doesn't zoom" : "leaves the zoom alone"} on ${device}`,
+    { ...PHONE, userAgent: `Mozilla/5.0 (${system}) ${SAFARI}` },
+    async ({ page, url }) => {
+      await page.goto(url);
+      await awake(page);
+      const viewport = page.locator('meta[name="viewport"]');
+      assert.equal(
+        await viewport.getAttribute("content"),
+        "width=device-width, initial-scale=1, viewport-fit=cover" +
+          (isHeld ? ", maximum-scale=1" : ""),
+      );
+    },
+  );
+}
