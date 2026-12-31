@@ -43,7 +43,7 @@ body {
   margin: 4px 12px 8px;
   padding: 6px 12px;
   border-radius: 6px;
-  background: #1f4159;
+  background: #17405c;
   font-size: 12px;
   line-height: 1.4;
   white-space: pre-line;
@@ -135,7 +135,7 @@ body {
 
 /* Kept on top: upright, its head filled. */
 #pin[aria-pressed="true"] {
-  background: #1f4159;
+  background: #17405c;
   color: white;
 }
 

@@ -823,7 +823,7 @@ test("tripOf: level flight at the edge of its height doesn't scale it to and fro
     was = tripOf(d, live, ROOMS[2], was);
     plans.add(was.topFt);
     // The plan is the grey line.
-    const plan = was.marks.find(({ at }) => at.stroke === "#8b95a6");
+    const plan = was.marks.find(({ at }) => at.stroke === "#8791a2");
     plans.add(plan.at.d);
   }
   assert.ok(plans.size <= 4, [...plans].join("\n"));
@@ -874,7 +874,7 @@ test("tripOf: within 30 NM of the end it shows the last ones alone, and what cam
           trip.marks
             .find(({ at }) => at.stroke === colour && at.d)
             .at.d.match(/^M(\d+) /)[1];
-        assert.deepEqual([from("#8b95a6"), from("#5b6474")], ["0", "0"]);
+        assert.deepEqual([from("#8791a2"), from("#5b6575")], ["0", "0"]);
         const x = nearAt(69 - left, 69, w);
         assert.ok(Math.abs(planeOf(trip) - Math.min(x, w - 21)) <= 1);
       }
@@ -1041,7 +1041,7 @@ test("tripOf: away from the route's start, all of it is on the scale of the way 
     assert.ok(Math.abs(nextOf(trip).cx - x) <= 1);
     // The line ahead ends down at the field, not squeezed to a drop there.
     const line = trip.marks.find(
-      ({ at }) => at.stroke === "#3aa0e0" && at["stroke-width"] === 5,
+      ({ at }) => at.stroke === "#55b4f2" && at["stroke-width"] === 5,
     );
     const [a, b] = line.at.d
       .split("L")
@@ -1116,11 +1116,11 @@ test("tripOf: without figures of the climb and the descent what is flown of a st
   const lines = tripOf(d, live, ROOMS[2])
     .marks.filter(({ at }) => at.d && at.fill === "none")
     .map(({ at }) => at.stroke);
-  assert.deepEqual(plain(lines), ["#5b6474", "#8b95a6", "#3aa0e0"]);
+  assert.deepEqual(plain(lines), ["#5b6575", "#8791a2", "#55b4f2"]);
 });
 
 // The colours of a SID, enroute, of a STAR and of an approach.
-const [ROSE, SKY, OLIVE, ORANGE] = ["#ec8fa4", "#3aa0e0", "#b1c94e", "#e8833a"];
+const [ROSE, SKY, OLIVE, ORANGE] = ["#ec8fa4", "#55b4f2", "#b1c94e", "#e8833a"];
 
 /** A procedure loaded in the avionics, see LoadedProcedure. */
 const span = (kind, at, end) => ({ kind, at, end, name: "" });
@@ -1358,7 +1358,7 @@ test("tripOf: on final the way ahead goes down to the runway, and it says the ra
         .map((l) => l[l.length - 1]);
       assert.ok(end[1] < cy, at);
       // The plan, which ends above it, isn't drawn ahead of the aircraft.
-      const plan = trip.marks.find(({ at: a }) => a.stroke === "#8b95a6").at.d;
+      const plan = trip.marks.find(({ at: a }) => a.stroke === "#8791a2").at.d;
       const ends = Number(/([\d.]+) [\d.]+$/.exec(plan)[1]);
       assert.equal(ends, line[0][0], at);
     }

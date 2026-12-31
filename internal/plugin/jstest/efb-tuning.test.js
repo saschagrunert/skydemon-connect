@@ -254,9 +254,9 @@ test("pointMoreHtml: each frequency a COM radio or NAV1 tunes to tap, an ATIS as
       tuned,
     );
   const buttons = (html) =>
-    Array.from(html.matchAll(/data-tune="([^"]*)">([^<]*)</g)).map((m) => [
+    Array.from(html.matchAll(/data-tune="([^"]*)">(.*?)<\/div>/g)).map((m) => [
       m[1],
-      m[2],
+      m[2].replace(/<[^>]*>/g, ""),
     ]);
   for (const [info, want] of [
     [
@@ -279,7 +279,7 @@ test("pointMoreHtml: each frequency a COM radio or NAV1 tunes to tap, an ATIS as
     assert.deepEqual(buttons(html), want, info);
     // What isn't to tap still shows.
     for (const part of info.split(" · ")) {
-      assert.ok(html.includes(part), html);
+      assert.ok(html.replace(/<[^>]*>/g, "").includes(part), html);
     }
   }
   const html = (of, text, warn) =>
@@ -345,7 +345,10 @@ test("view: a tap on a frequency tunes it, also on its text, not opening nor clo
   assert.match(log(), /data-tune="com 118\.755"/);
   // What it did, in the log at once, and gone.
   sender.tuned.set({ of: "com 118.755", text: "COM1 standby", warn: false });
-  assert.match(log(), />TWR\s118\.755<span class="sdc-radio">STBY\s1</);
+  assert.match(
+    log(),
+    />TWR<.*>118\.755<\/span><span class="sdc-radio">STBY\s1</,
+  );
   sender.tuned.set(null);
   assert.doesNotMatch(log(), /STBY/);
 
@@ -361,7 +364,10 @@ test("view: a tap on a frequency tunes it, also on its text, not opening nor clo
   timers[0][0]();
   assert.equal(timers[1][1], 0);
   timers[1][0]();
-  assert.match(log(), />TWR\s118\.755<span class="sdc-radio">STBY\s1</);
+  assert.match(
+    log(),
+    />TWR<.*>118\.755<\/span><span class="sdc-radio">STBY\s1</,
+  );
   root.listeners.mousedown();
   sender.tuned.set(null);
   root.listeners.mouseup();

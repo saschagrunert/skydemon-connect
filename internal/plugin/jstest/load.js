@@ -411,7 +411,10 @@ function sdcFreq(of, text, name = "", standby = 0) {
     of +
     title +
     '">' +
-    text +
+    text.replace(
+      /^([A-Z]+) ([\d.]+)$/,
+      '<span class="sdc-what">$1</span> <span class="sdc-mhz">$2</span>',
+    ) +
     (standby ? '<span class="sdc-radio">STBY ' + standby + "</span>" : "") +
     "</div>"
   );

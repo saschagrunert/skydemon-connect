@@ -640,7 +640,7 @@
             ),
             div(
               "nextCard",
-              "sdc-card",
+              "sdc-card sdc-flown-to",
               div("nextHead", "sdc-next"),
               div("nextRow", "sdc-row"),
               div("nextTrip", "sdc-side"),

@@ -29461,7 +29461,7 @@
       none: [" sdc-dim", ""],
       short: [" sdc-alert sdc-low", "bad"],
       tight: [" sdc-alert sdc-warn", "warn"],
-    }[end.verdict] || ["", "ok"];
+    }[end.verdict] || [" sdc-fine", "ok"];
     return (
       '<div class="sdc-item sdc-rest' +
       cls +
@@ -38833,7 +38833,8 @@
 
   /**
    * The button of a frequency to tap, as HTML, with the radio that has it, by
-   * on of tuned, see radioWith: on its edge, so that it moves nothing.
+   * on of tuned, see radioWith: on its edge, so that it moves nothing. What it
+   * is and its number look different, see STYLE.
    * @param {Freq} p
    * @param {Tuned | null} [tuned]
    */
@@ -38848,7 +38849,10 @@
       p.of +
       (p.name ? '" title="' + p.name : "") +
       '">' +
-      p.text +
+      p.text.replace(
+        /^([A-Z]+) ([\d.]+)$/,
+        '<span class="sdc-what">$1</span> <span class="sdc-mhz">$2</span>',
+      ) +
       (at
         ? '<span class="sdc-radio">' +
           (at.active ? "ACT " : "STBY ") +
@@ -39666,19 +39670,19 @@
   // sizes are the EFB's px, also there, where the page is smaller.
   const DRAW = {
     white: "#fff",
-    pale: "#c3c9d4", // text between dim and white
-    dim: "#a0a8b8", // text that matters less
-    grey: "#8b95a6", // a line that is over
-    ground: "#5b6474",
-    room: "#434a57", // what there is room in, on the card
-    card: "#2c2f36", // behind the drawing: a card on the EFB's background
-    sky: "#3aa0e0", // what goes on
+    pale: "#c6ccd7", // text between dim and white
+    dim: "#aab2c0", // text that matters less
+    grey: "#8791a2", // a line that is over
+    ground: "#5b6575",
+    room: "#3c4350", // what there is room in, on the card
+    card: "#2a2e37", // behind the drawing, as style.css has it
+    sky: "#55b4f2", // what goes on
     sid: "#ec8fa4", // on a SID, as style.css has it
     star: "#b1c94e", // on a STAR
     approach: "#e8833a", // on an approach
     magenta: "#f58cf5", // the next point
-    amber: "#ffc040", // something is wrong
-    red: "#ff6060", // and dangerous
+    amber: "#ffc24a", // something is wrong
+    red: "#ff6b70", // and dangerous
   };
   // The smallest text: 11 px in the browser's window.
   const DRAW_TEXT_PX = 22;
@@ -40517,7 +40521,7 @@
       }
       if (ahead) {
         const runs = this.runsOf(ahead);
-        runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
+        runs.forEach(({ line, colour }) => this.area(line, colour, "0.22"));
         // On final not ahead: it ends 1,000 ft above the runway.
         const from = Math.max(this.before, edge);
         const to = flying && flying.final ? flownTo : end;
@@ -40529,7 +40533,7 @@
         const from = Math.max(this.before, here);
         if (from < end) {
           const runs = this.runsOf(partOf(planned, from, end));
-          runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
+          runs.forEach(({ line, colour }) => this.area(line, colour, "0.22"));
           runs.forEach(({ line, colour }) => this.way(line, colour, 5));
         }
         if (flownTo > edge) {
@@ -40591,7 +40595,7 @@
             at: {
               d: lineOf([[x1, bottom], ...line, [x2, bottom]]) + "Z",
               fill: over ? DRAW.white : colour,
-              "fill-opacity": over ? "0.05" : "0.16",
+              "fill-opacity": over ? "0.05" : "0.22",
             },
           });
           this.line(line, over ? DRAW.grey : colour, over ? 2 : 5);
@@ -41208,7 +41212,7 @@
   const FEET_TEXT = 0.7857;
   const FEET = "50 ft";
   // Its own colours, beside DRAW's: sky is on the ground.
-  const RUNWAY_AIR = "#3b75a1"; // needed, in the air
+  const RUNWAY_AIR = "#2f6c98"; // needed, in the air
   const RUNWAY_GRASS = "#3d5434";
   const RUNWAY_MOWN = "#47603c";
   const RUNWAY_UNUSED = "#31353d"; // no part of it for this
@@ -41758,7 +41762,7 @@
         }
         const ends = [points[points.length - 1][0], points[0][0]];
         const below = points.concat(ends.map((x) => [x, AIR_PX]));
-        this.fill([below], colour, { "fill-opacity": "0.16" });
+        this.fill([below], colour, { "fill-opacity": "0.22" });
         this.marks.push(
           lineMark(points, colour, 5, { "stroke-linecap": "round" }),
         );
@@ -42383,7 +42387,7 @@
 
   // How the words of a balance look, by its tone, and the mark before them.
   const BALANCE_TONES = {
-    ok: ["", "ok"],
+    ok: [" sdc-fine", "ok"],
     warn: [" sdc-alert sdc-warn", "warn"],
     bad: [" sdc-alert sdc-low", "bad"],
   };
@@ -42826,17 +42830,16 @@
   const STYLE = `.skydemon-connect { display: flex; flex-direction: column; padding: 52px 24px 0; color: white; font-size: 24px; overflow-y: auto; height: 100%; box-sizing: border-box; word-wrap: break-word; }
 .skydemon-connect > * { flex-shrink: 0; }
 .skydemon-connect .sdc-main { width: 100%; max-width: 1400px; margin-left: auto; margin-right: auto; }
-.skydemon-connect .sdc-nav { display: flex; margin: 12px 0 14px; padding: 6px; border-radius: 14px; background: rgba(255, 255, 255, 0.08); }
-.skydemon-connect .sdc-tab { flex: 1; padding: 0.4em 0; border-radius: 10px; position: relative; text-align: center; font-weight: bold; line-height: 1.35em; color: #c3c9d4; }
+.skydemon-connect .sdc-nav { display: flex; margin: 12px 0 14px; padding: 6px; border-radius: 16px; background: #2a2e37; }
+.skydemon-connect .sdc-tab { flex: 1; padding: 0.4em 0; border-radius: 12px; position: relative; text-align: center; font-weight: bold; line-height: 1.35em; color: #c6ccd7; }
 .skydemon-connect .sdc-tab-mark { position: absolute; top: 0; right: 12px; width: 24px; height: 100%; }
 .skydemon-connect .sdc-tab-mark .sdc-mark { top: 50%; }
-.skydemon-connect .sdc-tab.sdc-on .sdc-mark:not(.ok):not(.warn), .skydemon-connect .sdc-tab.sdc-on .sdc-mark.ok::before { border-color: white; }
-.skydemon-connect .sdc-tab.sdc-on .sdc-mark.busy::before { background: white; }
 .skydemon-connect .sdc-tab + .sdc-tab { margin-left: 8px; }
-.skydemon-connect .sdc-tab.sdc-on { background: #0078c0; color: white; }
+.skydemon-connect .sdc-tab.sdc-on { background: rgba(255, 255, 255, 0.13); color: white; }
+.skydemon-connect .sdc-tab.sdc-on::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: #55b4f2; }
 .skydemon-connect .sdc-status { display: flex; align-items: center; min-height: 3em; box-sizing: border-box; margin: -4px 0 14px; padding: 8px 14px; border-radius: 10px; }
 .skydemon-connect .sdc-status.sdc-low { background: #5c2529; color: white; }
-.skydemon-connect .sdc-status.sdc-todo { background: #1f4159; font-weight: bold; }
+.skydemon-connect .sdc-status.sdc-todo { background: #17405c; font-weight: bold; }
 .skydemon-connect .sdc-col > * { margin-bottom: 20px; }
 .skydemon-connect .sdc-wide .sdc-cols { display: flex; align-items: flex-start; }
 .skydemon-connect .sdc-wide .sdc-cols > .sdc-col { flex: 1; min-width: 17.5em; }
@@ -42846,7 +42849,7 @@
 .skydemon-connect .sdc-asks .sdc-head { display: none; }
 .skydemon-connect .sdc-title { font-size: 1.2857em; line-height: 1.2em; font-weight: bold; }
 .skydemon-connect .sdc-big { font-size: 1.7143em; line-height: 1.15em; font-weight: bold; }
-.skydemon-connect .sdc-label { color: #a0a8b8; font-size: 0.7857em; }
+.skydemon-connect .sdc-label { color: #aab2c0; font-size: 0.7857em; }
 .skydemon-connect .sdc-top { display: flex; flex-wrap: wrap; align-items: baseline; margin-right: -12px; }
 .skydemon-connect .sdc-top > * { margin-right: 12px; }
 .skydemon-connect .sdc-top > .sdc-big { flex: 1 1 auto; }
@@ -42857,8 +42860,8 @@
 .skydemon-connect .sdc-drawing text { white-space: pre; }
 .skydemon-connect .sdc-side { margin-top: 12px; padding-bottom: 8px; }
 .skydemon-connect .sdc-row + .sdc-side { margin-top: -4px; }
-.skydemon-connect .sdc-dim { color: #a0a8b8; }
-.skydemon-connect .sdc-hint { display: block; color: #a0a8b8; font-size: 0.7857em; }
+.skydemon-connect .sdc-dim { color: #aab2c0; }
+.skydemon-connect .sdc-hint { display: block; color: #aab2c0; font-size: 0.7857em; }
 .skydemon-connect .sdc-name { font-weight: bold; }
 .skydemon-connect .sdc-whole { white-space: nowrap; }
 .skydemon-connect .sdc-figures { display: flex; flex-wrap: wrap; margin-right: -40px; margin-bottom: -16px; }
@@ -42875,7 +42878,7 @@
 .skydemon-connect .sdc-wide .sdc-one .sdc-three .sdc-figure { width: 16.66%; }
 .skydemon-connect .sdc-two .sdc-figure { width: 50%; box-sizing: border-box; margin-right: 0; padding-right: 8px; }
 .skydemon-connect .sdc-two .sdc-value, .skydemon-connect .sdc-wind { white-space: nowrap; }
-.skydemon-connect .sdc-two .sdc-wind { color: #c3c9d4; font-size: 1.0909em; }
+.skydemon-connect .sdc-two .sdc-wind { color: #c6ccd7; font-size: 1.0909em; }
 .skydemon-connect .sdc-wide .sdc-pairs > .sdc-two { flex-basis: 100%; }
 .skydemon-connect .sdc-wide .sdc-short > .sdc-two { flex: 0 0 48.5%; }
 .skydemon-connect .sdc-wide .sdc-short > .sdc-two:first-child { flex-basis: 51.5%; }
@@ -42900,9 +42903,9 @@
 .skydemon-connect .sdc-times { flex: none; margin-right: 0; margin-bottom: 0; }
 .skydemon-connect .sdc-times .sdc-figure { width: 4.9em; min-width: 124px; margin-right: 0; }
 .skydemon-connect .sdc-field { padding-bottom: 14px; }
-.skydemon-connect .sdc-field + .sdc-field { padding-top: 14px; border-top: 1px solid #4a505c; }
+.skydemon-connect .sdc-field + .sdc-field { padding-top: 14px; border-top: 1px solid #414855; }
 .skydemon-connect .sdc-field .sdc-fold { align-items: baseline; padding: 0 0 8px; }
-.skydemon-connect .sdc-blow { flex: none; margin-left: 16px; color: #c3c9d4; }
+.skydemon-connect .sdc-blow { flex: none; margin-left: 16px; color: #c6ccd7; }
 .skydemon-connect .sdc-blow:first-child { margin-left: 0; }
 .skydemon-connect .sdc-blows { width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.14em; }
 .skydemon-connect .sdc-field .sdc-chevron { align-self: flex-start; top: 0.82em; }
@@ -42936,13 +42939,13 @@
 .skydemon-connect .sdc-rwy > div { position: absolute; top: 0; left: 0; height: 100%; }
 .skydemon-connect .sdc-rwy .sdc-strip { box-sizing: border-box; border-radius: 4px; background: #3a404c; }
 .skydemon-connect .sdc-strip.sdc-soft { background: #37482f; }
-.skydemon-connect .sdc-strip.sdc-unknown { border: 2px dashed #8b95a6; background: none; }
+.skydemon-connect .sdc-strip.sdc-unknown { border: 2px dashed #8791a2; background: none; }
 .skydemon-connect .sdc-strip > div { margin: 20px 19px 0 72px; border-top: 4px dashed rgba(255, 255, 255, 0.35); }
 .skydemon-connect .sdc-strip.sdc-unknown > div { margin-top: 18px; }
 .skydemon-connect .sdc-needs { display: flex; width: 100%; }
-.skydemon-connect .sdc-needs > div { flex: none; background: #3aa0e0; }
-.skydemon-connect .sdc-needs > .sdc-past { background: #ffc040; }
-.skydemon-connect .sdc-needs > .sdc-past.sdc-need { background: #ff6060; }
+.skydemon-connect .sdc-needs > div { flex: none; background: #55b4f2; }
+.skydemon-connect .sdc-needs > .sdc-past { background: #ffc24a; }
+.skydemon-connect .sdc-needs > .sdc-past.sdc-need { background: #ff6b70; }
 .skydemon-connect .sdc-needs > .sdc-air { opacity: 0.6; }
 .skydemon-connect .sdc-needs > .sdc-spare { opacity: 0.25; }
 .skydemon-connect .sdc-needs > .sdc-spare.sdc-past { opacity: 0.7; }
@@ -42963,92 +42966,97 @@
 .skydemon-connect .sdc-table.sdc-made td:first-child { width: 80%; white-space: normal; }
 .skydemon-connect .sdc-list > .sdc-pick .sdc-button { padding-right: 14px; padding-left: 14px; }
 .skydemon-connect .sdc-book { margin-top: 12px; }
-.skydemon-connect .sdc-coming .sdc-value { color: #a0a8b8; }
-.skydemon-connect .sdc-hand .sdc-value { color: #ffc040; }
+.skydemon-connect .sdc-coming .sdc-value { color: #aab2c0; }
+.skydemon-connect .sdc-hand .sdc-value { color: #ffc24a; }
 .skydemon-connect .sdc-dots { overflow: hidden; }
 .skydemon-connect .sdc-dots > div { margin-left: -1em; }
 .skydemon-connect .sdc-part { display: inline-block; max-width: 100%; box-sizing: border-box; padding-left: 1em; vertical-align: top; word-wrap: break-word; }
 .skydemon-connect .sdc-sep { display: inline-block; width: 1em; margin-left: -1em; text-align: center; white-space: pre; }
-.skydemon-connect .sdc-card { padding: 20px 24px 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
+.skydemon-connect .sdc-card { padding: 19px 23px 3px; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 16px; background: #2a2e37; }
 .skydemon-connect .sdc-card > *, .skydemon-connect .sdc-blocks > * { margin-bottom: 16px; }
 .skydemon-connect .sdc-card > .sdc-head, .skydemon-connect .sdc-blocks > .sdc-head { margin-bottom: 8px; }
 .skydemon-connect .sdc-card > .sdc-side { margin-bottom: 14px; padding-bottom: 0; }
 .skydemon-connect .sdc-card > .sdc-figures, .skydemon-connect .sdc-blocks > .sdc-figures, .skydemon-connect .sdc-card > .sdc-blocks, .skydemon-connect .sdc-blocks > .sdc-lines { margin-bottom: 0; }
-.skydemon-connect .sdc-blocks > .sdc-hand { margin-bottom: 16px; border-bottom: 1px solid #4a505c; }
+.skydemon-connect .sdc-blocks > .sdc-hand { margin-bottom: 16px; border-bottom: 1px solid #414855; }
 .skydemon-connect .sdc-plain { padding: 0 24px; }
 .skydemon-connect .sdc-fold { display: flex; align-items: flex-start; padding: 13px 0; }
 .skydemon-connect .sdc-card > .sdc-fold { margin: -13px 0 3px; }
 .skydemon-connect .sdc-fold > * + * { margin-left: 16px; }
-.skydemon-connect .sdc-chevron { flex: none; width: 16px; height: 16px; box-sizing: border-box; position: relative; top: 0.6em; margin-top: -12px; margin-right: 4px; border: solid #c3c9d4; border-width: 0 4px 4px 0; transform: rotate(45deg); }
+.skydemon-connect .sdc-chevron { flex: none; width: 16px; height: 16px; box-sizing: border-box; position: relative; top: 0.6em; margin-top: -12px; margin-right: 4px; border: solid #c6ccd7; border-width: 0 4px 4px 0; transform: rotate(45deg); }
 .skydemon-connect .sdc-fold.open .sdc-chevron { margin-top: -4px; transform: rotate(225deg); }
 .skydemon-connect .sdc-status .sdc-chevron { top: 0; margin-top: 0; margin-left: 16px; transform: rotate(-45deg); }
 .skydemon-connect .sdc-grow { flex: 1; min-width: 0; }
 .skydemon-connect .sdc-item { position: relative; padding-left: 32px; }
-.skydemon-connect .sdc-mark { position: absolute; left: 1px; top: 0.6em; margin-top: -10px; width: 20px; height: 20px; box-sizing: border-box; border: 4px solid #8b95a6; border-radius: 50%; }
+.skydemon-connect .sdc-mark { position: absolute; left: 1px; top: 0.6em; margin-top: -10px; width: 20px; height: 20px; box-sizing: border-box; border: 4px solid #8791a2; border-radius: 50%; }
 .skydemon-connect .sdc-mark::before, .skydemon-connect .sdc-mark.bad::after { position: absolute; box-sizing: border-box; }
 .skydemon-connect .sdc-mark.ok { border-color: transparent; }
-.skydemon-connect .sdc-mark.ok::before { content: ""; left: 2px; top: -4px; width: 9px; height: 17px; border: solid #30c060; border-width: 0 4px 4px 0; transform: rotate(45deg); }
-.skydemon-connect .sdc-mark.warn { left: 0; margin-top: -11px; width: 0; height: 0; box-sizing: content-box; border: solid transparent; border-width: 0 12px 20px; border-bottom-color: #ffc040; border-radius: 0; }
+.skydemon-connect .sdc-mark.ok::before { content: ""; left: 2px; top: -4px; width: 9px; height: 17px; border: solid #3fcf8e; border-width: 0 4px 4px 0; transform: rotate(45deg); }
+.skydemon-connect .sdc-mark.warn { left: 0; margin-top: -11px; width: 0; height: 0; box-sizing: content-box; border: solid transparent; border-width: 0 12px 20px; border-bottom-color: #ffc24a; border-radius: 0; }
 .skydemon-connect .sdc-mark.warn::before { content: ""; left: -2px; top: 6px; width: 4px; height: 10px; background: #332a10; }
-.skydemon-connect .sdc-mark.bad { width: 22px; height: 22px; margin-top: -11px; border: 0; background: #ff6060; }
+.skydemon-connect .sdc-mark.bad { width: 22px; height: 22px; margin-top: -11px; border: 0; background: #ff6b70; }
 .skydemon-connect .sdc-mark.bad::before, .skydemon-connect .sdc-mark.bad::after { content: ""; left: 4px; top: 9px; width: 14px; height: 4px; background: #3a1518; transform: rotate(45deg); }
 .skydemon-connect .sdc-mark.bad::after { transform: rotate(-45deg); }
-.skydemon-connect .sdc-mark.busy { border-color: #3aa0e0; }
-.skydemon-connect .sdc-mark.busy::before { content: ""; left: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: #3aa0e0; }
+.skydemon-connect .sdc-mark.busy { border-color: #55b4f2; }
+.skydemon-connect .sdc-mark.busy::before { content: ""; left: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: #55b4f2; }
 .skydemon-connect .sdc-alert { font-weight: bold; }
 .skydemon-connect .sdc-item.sdc-low { padding: 6px 14px 6px 46px; border-radius: 8px; background: #5c2529; color: white; }
 .skydemon-connect .sdc-item.sdc-low > .sdc-mark { left: 12px; top: calc(0.6em + 6px); }
+.skydemon-connect .sdc-item.sdc-fine { padding: 2px 14px 2px 42px; border-radius: 10px; background: rgba(63, 207, 142, 0.18); }
+.skydemon-connect .sdc-item.sdc-fine > .sdc-mark { left: 10px; top: calc(0.6em + 2px); }
+.skydemon-connect .sdc-narrow .sdc-item.sdc-fine, .skydemon-connect .sdc-wide .sdc-item.sdc-fine { padding: 2px 8px 2px 36px; margin-left: 6px; }
+.skydemon-connect .sdc-narrow .sdc-item.sdc-fine > .sdc-mark, .skydemon-connect .sdc-wide .sdc-item.sdc-fine > .sdc-mark { left: 6px; }
 .skydemon-connect .sdc-list > * + * { margin-top: 8px; }
 .skydemon-connect .sdc-steps { display: flex; }
 .skydemon-connect .sdc-step { flex: 1; min-width: 0; text-align: center; }
 .skydemon-connect .sdc-rings { display: flex; align-items: center; }
-.skydemon-connect .sdc-line { flex: 1; height: 4px; background: #5b6474; }
-.skydemon-connect .sdc-line.sdc-done { background: #30c060; }
+.skydemon-connect .sdc-line { flex: 1; height: 4px; background: #5b6575; }
+.skydemon-connect .sdc-line.sdc-done { background: #3fcf8e; }
 .skydemon-connect .sdc-line.sdc-none { background: none; }
-.skydemon-connect .sdc-ring { flex: none; width: 52px; height: 52px; box-sizing: border-box; border: 4px solid #5b6474; border-radius: 50%; }
-.skydemon-connect .sdc-step.sdc-done .sdc-ring { border-color: #30c060; background: #30c060; }
-.skydemon-connect .sdc-step.sdc-now .sdc-ring { border-color: #3aa0e0; background: #1f4159; }
+.skydemon-connect .sdc-ring { flex: none; width: 52px; height: 52px; box-sizing: border-box; border: 4px solid #5b6575; border-radius: 50%; }
+.skydemon-connect .sdc-step.sdc-done .sdc-ring { border-color: #3fcf8e; background: #3fcf8e; }
+.skydemon-connect .sdc-step.sdc-now .sdc-ring { border-color: #55b4f2; background: #17405c; }
 .skydemon-connect .sdc-tick { width: 10px; height: 20px; margin: 7px 0 0 15px; border: solid #10301c; border-width: 0 5px 5px 0; transform: rotate(45deg); }
 .skydemon-connect .sdc-step .sdc-label { margin-top: 10px; font-size: 0.7857em; }
 .skydemon-connect .sdc-narrow .sdc-steps { margin-right: -12px; margin-left: -12px; }
 .skydemon-connect .sdc-narrow .sdc-step .sdc-label { font-size: 0.7143em; }
-.skydemon-connect .sdc-step.sdc-done .sdc-label { color: #c3c9d4; }
+.skydemon-connect .sdc-step.sdc-done .sdc-label { color: #c6ccd7; }
 .skydemon-connect .sdc-step.sdc-now .sdc-label { color: white; font-weight: bold; }
 .skydemon-connect .sdc-seconds { display: flex; }
-.skydemon-connect .sdc-second { flex: 1; height: 14px; border-radius: 7px; background: #4a505c; }
+.skydemon-connect .sdc-second { flex: 1; height: 14px; border-radius: 7px; background: #414855; }
 .skydemon-connect .sdc-second + .sdc-second { margin-left: 8px; }
-.skydemon-connect .sdc-second.sdc-on { background: #3aa0e0; }
+.skydemon-connect .sdc-second.sdc-on { background: #55b4f2; }
 .skydemon-connect .sdc-buttons { display: flex; flex-wrap: wrap; margin-right: -12px; }
 .skydemon-connect .sdc-card > .sdc-buttons { margin-bottom: 4px; }
-.skydemon-connect .sdc-button { flex: 1 1 auto; max-width: 100%; box-sizing: border-box; margin: 0 12px 12px 0; padding: 10px 20px; border: 2px solid #8b95a6; border-radius: 10px; background: rgba(255, 255, 255, 0.1); text-align: center; }
+.skydemon-connect .sdc-button { flex: 1 1 auto; max-width: 100%; box-sizing: border-box; margin: 0 12px 12px 0; padding: 10px 20px; border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 12px; background: rgba(255, 255, 255, 0.09); text-align: center; }
 .skydemon-connect .sdc-split { display: flex; flex-wrap: wrap; align-items: center; margin-right: -16px; }
 .skydemon-connect .sdc-split > * { margin-right: 16px; }
 .skydemon-connect .sdc-split > .sdc-grow { flex: 1000 1 10em; }
 .skydemon-connect .sdc-split > .sdc-aside { flex: 1 0 auto; }
 .skydemon-connect .sdc-aside .sdc-button { margin: 6px 0; }
-.skydemon-connect .sdc-button.sdc-needed { background: #0078c0; border-color: #0078c0; }
-.skydemon-connect .sdc-button.sdc-route { text-align: left; background: none; }
-.skydemon-connect .sdc-button.sdc-route.sdc-picked { border-color: #3aa0e0; background: #1f4159; }
-.skydemon-connect .sdc-button.sdc-route.sdc-used { padding-left: 14px; border-left: 8px solid #30c060; }
+.skydemon-connect .sdc-button.sdc-needed { background: #0b76c4; border-color: #0b76c4; font-weight: bold; }
+.skydemon-connect .sdc-button.sdc-route { text-align: left; }
+.skydemon-connect .sdc-button.sdc-route.sdc-picked { border-color: #55b4f2; background: #17405c; }
+.skydemon-connect .sdc-button.sdc-route.sdc-used { padding-left: 14px; border-left: 8px solid #3fcf8e; }
 .skydemon-connect .sdc-switch { display: flex; align-items: center; padding: 8px 0; }
 .skydemon-connect .sdc-word { flex: none; margin: 0 16px; }
-.skydemon-connect .sdc-track { flex: none; width: 76px; height: 42px; box-sizing: border-box; padding: 3px; border-radius: 21px; border: 2px solid #8b95a6; background: #5b6474; }
-.skydemon-connect .sdc-track.sdc-on { padding-left: 37px; background: #0078c0; }
+.skydemon-connect .sdc-track { flex: none; width: 76px; height: 42px; box-sizing: border-box; padding: 3px; border-radius: 21px; border: 2px solid #8791a2; background: #5b6575; }
+.skydemon-connect .sdc-track.sdc-on { padding-left: 37px; background: #0b76c4; }
 .skydemon-connect .sdc-knob { width: 32px; height: 32px; border-radius: 50%; background: white; }
 .skydemon-connect .sdc-next { display: flex; align-items: baseline; }
 .skydemon-connect .sdc-next .sdc-to { font-size: 46px; line-height: 1.1em; color: #f58cf5; }
+.skydemon-connect .sdc-card.sdc-flown-to { padding-left: 19px; border-left: 5px solid #f58cf5; }
 .skydemon-connect .sdc-next .sdc-huge { flex: none; margin-left: 16px; line-height: 1.1em; }
-.skydemon-connect .sdc-planned.sdc-huge { color: #3aa0e0; }
+.skydemon-connect .sdc-planned.sdc-huge { color: #55b4f2; }
 .skydemon-connect .sdc-huge.sdc-sid { color: #ec8fa4; }
 .skydemon-connect .sdc-huge.sdc-star { color: #b1c94e; }
 .skydemon-connect .sdc-huge.sdc-approach { color: #e8833a; }
 .skydemon-connect .sdc-bound { display: inline-block; padding: 0 2px; line-height: 1em; border: 0 solid; }
 .skydemon-connect .sdc-bound.sdc-ceiling { border-top-width: 4px; }
 .skydemon-connect .sdc-bound.sdc-floor { border-bottom-width: 4px; }
-.skydemon-connect .sdc-off { flex: none; margin-left: 16px; color: #c3c9d4; font-size: 0.8571em; white-space: nowrap; }
+.skydemon-connect .sdc-off { flex: none; margin-left: 16px; color: #c6ccd7; font-size: 0.8571em; white-space: nowrap; }
 .skydemon-connect .sdc-off + .sdc-huge { margin-left: 12px; }
-.skydemon-connect .sdc-off .sdc-arrow::before { border-bottom-color: #c3c9d4; }
-.skydemon-connect .sdc-off .sdc-arrow::after { background: #c3c9d4; }
+.skydemon-connect .sdc-off .sdc-arrow::before { border-bottom-color: #c6ccd7; }
+.skydemon-connect .sdc-off .sdc-arrow::after { background: #c6ccd7; }
 .skydemon-connect .sdc-row { display: flex; flex-wrap: wrap; }
 .skydemon-connect .sdc-row > * { box-sizing: border-box; padding-right: 8px; }
 .skydemon-connect .sdc-row > :nth-child(1) { width: 27%; }
@@ -43061,32 +43069,33 @@
 .skydemon-connect .sdc-wide .sdc-huge, .skydemon-connect .sdc-narrow .sdc-huge { font-size: 1.29em; }
 .skydemon-connect .sdc-narrow .sdc-next .sdc-to { font-size: 1.6429em; }
 .skydemon-connect .sdc-huge span { font-size: 0.5em; font-weight: normal; }
-.skydemon-connect .sdc-last { padding-top: 14px; border-top: 1px solid #4a505c; }
+.skydemon-connect .sdc-row .sdc-huge span { color: #c6ccd7; }
+.skydemon-connect .sdc-last { padding-top: 14px; border-top: 1px solid #414855; }
 .skydemon-connect .sdc-last.sdc-drawn { padding-top: 0; border-top: 0; }
-.skydemon-connect .sdc-alternate { color: #a0a8b8; font-size: 0.8571em; }
+.skydemon-connect .sdc-alternate { color: #aab2c0; font-size: 0.8571em; }
 .skydemon-connect .sdc-loaded { margin: 2px 0 8px 1em; }
-.skydemon-connect .sdc-rule { border-top: 1px solid #4a505c; }
+.skydemon-connect .sdc-rule { border-top: 1px solid #414855; }
 .skydemon-connect .sdc-blocks.sdc-rule { padding-top: 14px; }
 .skydemon-connect table { border-collapse: collapse; }
 .skydemon-connect td { padding: 4px 24px 4px 0; }
 .skydemon-connect .sdc-table { width: 100%; }
-.skydemon-connect .sdc-table td { padding: 7px 0 6px; border-top: 1px solid #4a505c; text-align: right; vertical-align: baseline; white-space: nowrap; }
+.skydemon-connect .sdc-table td { padding: 7px 0 6px; border-top: 1px solid #414855; text-align: right; vertical-align: baseline; white-space: nowrap; }
 .skydemon-connect .sdc-table td:not(:first-child) { padding-left: 8px; }
 .skydemon-connect .sdc-table td:first-child { width: 35%; text-align: left; }
 .skydemon-connect .sdc-table td:nth-child(2) { width: 20%; font-weight: bold; }
-.skydemon-connect .sdc-table td:nth-child(3) { width: 21%; color: #a0a8b8; }
+.skydemon-connect .sdc-table td:nth-child(3) { width: 21%; color: #aab2c0; }
 .skydemon-connect .sdc-table .sdc-label td { padding-top: 0; padding-bottom: 2px; border-top: 0; font-weight: normal; }
 .skydemon-connect .sdc-table .sdc-label td[colspan] { padding: 0 0 8px; white-space: normal; }
-.skydemon-connect .sdc-bars > * { height: 10px; border-radius: 5px; background: #3aa0e0; }
-.skydemon-connect .sdc-bars > .sdc-plan { margin-bottom: 4px; background: #5b6474; }
+.skydemon-connect .sdc-bars > * { height: 10px; border-radius: 5px; background: #55b4f2; }
+.skydemon-connect .sdc-bars > .sdc-plan { margin-bottom: 4px; background: #5b6575; }
 .skydemon-connect .sdc-aboard { padding: 8px 0 0 32px; }
 .skydemon-connect .sdc-aboard .sdc-bars { margin-top: 6px; }
-.skydemon-connect .sdc-aboard .sdc-plan > div { height: 100%; border-radius: 5px; background: #ffc040; }
+.skydemon-connect .sdc-aboard .sdc-plan > div { height: 100%; border-radius: 5px; background: #ffc24a; }
 .skydemon-connect .sdc-rate { display: flex; align-items: center; margin-top: 14px; }
 .skydemon-connect .sdc-rate > .sdc-value { flex: none; margin-right: 24px; }
 .skydemon-connect .sdc-rate .sdc-label { font-weight: normal; }
 .skydemon-connect .sdc-scale { display: flex; flex: 1; position: relative; border-radius: 8px; overflow: hidden; }
-.skydemon-connect .sdc-scale > div { height: 1.7em; box-sizing: border-box; padding-left: 12px; color: #c3c9d4; font-size: 0.7857em; line-height: 1.7em; }
+.skydemon-connect .sdc-scale > div { height: 1.7em; box-sizing: border-box; padding-left: 12px; color: #c6ccd7; font-size: 0.7857em; line-height: 1.7em; }
 .skydemon-connect .sdc-zone1 { background: #235239; }
 .skydemon-connect .sdc-zone2 { background: #3f4a40; }
 .skydemon-connect .sdc-zone3 { background: #5a4a20; }
@@ -43096,7 +43105,7 @@
 .skydemon-connect .sdc-landings .sdc-label { font-size: 0.9167em; }
 .skydemon-connect .sdc-landings td:nth-child(n) { width: auto; }
 .skydemon-connect .sdc-landings td:nth-child(3) { color: inherit; }
-.skydemon-connect .sdc-most { color: #a0a8b8; font-size: 0.7857em; }
+.skydemon-connect .sdc-most { color: #aab2c0; font-size: 0.7857em; }
 .skydemon-connect .sdc-points { table-layout: fixed; font-size: 0.9167em; }
 .skydemon-connect .sdc-points td { padding: 8px 0; vertical-align: top; }
 .skydemon-connect .sdc-points .sdc-label { font-size: 0.9091em; }
@@ -43104,7 +43113,7 @@
 .skydemon-connect .sdc-points td:nth-child(2) { width: 18%; font-weight: normal; }
 .skydemon-connect .sdc-points td:nth-child(3) { width: 13%; color: inherit; font-weight: bold; }
 .skydemon-connect .sdc-points .sdc-label td:nth-child(3) { font-weight: normal; }
-.skydemon-connect .sdc-points .sdc-pos { color: #a0a8b8; }
+.skydemon-connect .sdc-points .sdc-pos { color: #aab2c0; }
 .skydemon-connect .sdc-legs { font-size: 0.9286em; width: 100%; table-layout: fixed; }
 .skydemon-connect .sdc-narrow .sdc-legs, .skydemon-connect .sdc-wide .sdc-legs { font-size: 0.7857em; }
 .skydemon-connect .sdc-legs td { padding: 8px 6px 8px 0; white-space: nowrap; vertical-align: top; text-align: right; }
@@ -43123,26 +43132,29 @@
 .skydemon-connect td:not(:first-child) > .sdc-pos { text-align: right; }
 .skydemon-connect .sdc-legs .sdc-more td { padding-top: 0; font-size: 0.8889em; }
 .skydemon-connect .sdc-freqs .sdc-button { flex: 0 1 auto; position: relative; color: white; }
-.skydemon-connect .sdc-button.sdc-active-on { border-color: #30c060; }
-.skydemon-connect .sdc-button.sdc-standby-on { border-color: #3aa0e0; }
+.skydemon-connect .sdc-what { color: #c6ccd7; }
+.skydemon-connect .sdc-mhz { font-weight: bold; }
+.skydemon-connect .sdc-narrow .sdc-mhz, .skydemon-connect .sdc-wide .sdc-mhz { font-weight: normal; }
+.skydemon-connect .sdc-button.sdc-active-on { border-color: #3fcf8e; }
+.skydemon-connect .sdc-button.sdc-standby-on { border-color: #55b4f2; }
 .skydemon-connect .sdc-radio { position: absolute; top: -14px; right: 10px; padding: 0 6px; border-radius: 6px; background: #22252b; font-size: 22px; line-height: 24px; }
-.skydemon-connect .sdc-active-on .sdc-radio { color: #30c060; }
-.skydemon-connect .sdc-standby-on .sdc-radio { color: #3aa0e0; }
+.skydemon-connect .sdc-active-on .sdc-radio { color: #3fcf8e; }
+.skydemon-connect .sdc-standby-on .sdc-radio { color: #55b4f2; }
 .skydemon-connect .sdc-fis { margin-top: 12px; }
 .skydemon-connect .sdc-fis > .sdc-hint { margin-top: 4px; }
 .skydemon-connect .sdc-more .sdc-freqs { margin-top: 10px; white-space: normal; }
 .skydemon-connect .sdc-more .sdc-button { flex-basis: calc(33.3% - 12px); max-width: 8.2em; padding: 0.62em 0.2em; font-size: 1.15em; white-space: nowrap; }
-.skydemon-connect .sdc-taxi-in { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 8px; color: #c3c9d4; font-size: 0.8571em; }
+.skydemon-connect .sdc-taxi-in { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 8px; color: #c6ccd7; font-size: 0.8571em; }
 .skydemon-connect .sdc-taxi-in > .sdc-buttons { margin-right: 0; }
 .skydemon-connect .sdc-taxi-in .sdc-button { padding: 14px 20px; white-space: nowrap; }
 .skydemon-connect .sdc-narrow .sdc-taxi-in .sdc-button { padding: 12px 10px; }
 .skydemon-connect .sdc-taxi-in > .sdc-buttons + * { margin-bottom: 12px; }
 .skydemon-connect .sdc-taxi-in, .skydemon-connect .sdc-calls { padding-top: 8px; }
-.skydemon-connect .sdc-calls { margin-bottom: 8px; color: #c3c9d4; font-size: 0.8571em; }
+.skydemon-connect .sdc-calls { margin-bottom: 8px; color: #c6ccd7; font-size: 0.8571em; }
 .skydemon-connect .sdc-calls > .sdc-label { margin-bottom: 6px; }
 .skydemon-connect .sdc-calls .sdc-button { padding: 14px 20px; white-space: nowrap; }
 .skydemon-connect .sdc-narrow .sdc-calls .sdc-button { padding: 12px 10px; }
-.skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px; border-top: 1px solid #a0a8b8; }
+.skydemon-connect .sdc-legs .sdc-total td { padding-top: 10px; border-top: 1px solid #aab2c0; }
 .skydemon-connect .sdc-legs .sdc-planned td:first-child { border-left-style: dashed; }
 .skydemon-connect .sdc-legs .sdc-sid td:first-child { border-left-color: #ec8fa4; }
 .skydemon-connect .sdc-legs .sdc-star td:first-child { border-left-color: #b1c94e; }
@@ -43153,19 +43165,19 @@
 .skydemon-connect .sdc-sid .sdc-kind { color: #ec8fa4; }
 .skydemon-connect .sdc-star .sdc-kind { color: #b1c94e; }
 .skydemon-connect .sdc-approach .sdc-kind { color: #e8833a; }
-.skydemon-connect .sdc-limits { color: #c3c9d4; }
+.skydemon-connect .sdc-limits { color: #c6ccd7; }
 .skydemon-connect .sdc-legs .sdc-limits .sdc-pos { white-space: normal; }
 .skydemon-connect .sdc-limit span { display: inline-block; padding: 0 1px; line-height: 1.15em; border: 0 solid; }
 .skydemon-connect .sdc-passed .sdc-limits { color: inherit; }
 .skydemon-connect .sdc-limit .sdc-ceiling { border-top-width: 2px; }
 .skydemon-connect .sdc-limit .sdc-floor { border-bottom-width: 2px; }
 .skydemon-connect .sdc-passed { color: #99a1b0; }
-.skydemon-connect .sdc-legs .sdc-behind td { padding: 0 6px 0 8px; color: #a0a8b8; }
+.skydemon-connect .sdc-legs .sdc-behind td { padding: 0 6px 0 8px; color: #aab2c0; }
 .skydemon-connect .sdc-behind .sdc-fold { padding: 17px 0; }
-.skydemon-connect .sdc-active { background: #3b2f42; }
+.skydemon-connect .sdc-active { background: rgba(245, 140, 245, 0.15); }
 .skydemon-connect .sdc-legs .sdc-active td:first-child { border-left-color: #f58cf5; }
 .skydemon-connect .sdc-legs ~ .sdc-hint { margin: 8px 0 0 13px; }
-.skydemon-connect .sdc-wide .sdc-log { padding: 16px 0 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
+.skydemon-connect .sdc-wide .sdc-log { padding: 15px 0 3px; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 16px; background: #2a2e37; }
 .skydemon-connect .sdc-wide .sdc-log > * { margin-bottom: 16px; }
 .skydemon-connect .sdc-wide .sdc-legs td { box-sizing: border-box; }
 .skydemon-connect .sdc-wide .sdc-legs td:first-child { padding-right: 0; padding-left: 19px; }
@@ -43182,27 +43194,27 @@
 .skydemon-connect .sdc-wide .sdc-over { width: 19.2%; }
 .skydemon-connect .sdc-wide .sdc-fuel { width: 21.5%; }
 .skydemon-connect .sdc-wide .sdc-legs .sdc-total td { padding-top: 0; border-top: 0; }
-.skydemon-connect .sdc-wide .sdc-total td::before { content: ""; display: block; margin-bottom: 10px; border-top: 1px solid #4a505c; }
-.skydemon-connect .sdc-low { color: #ff6060; }
+.skydemon-connect .sdc-wide .sdc-total td::before { content: ""; display: block; margin-bottom: 10px; border-top: 1px solid #414855; }
+.skydemon-connect .sdc-low { color: #ff6b70; }
 .skydemon-connect .sdc-fold + .sdc-list, .skydemon-connect .sdc-fold + .sdc-blocks > .sdc-list { font-size: 0.8571em; }
 .skydemon-connect .sdc-fold + .sdc-list .sdc-label, .skydemon-connect .sdc-fold + .sdc-list .sdc-hint, .skydemon-connect .sdc-fold + .sdc-blocks > .sdc-list .sdc-hint { font-size: 0.9167em; }
 .skydemon-connect .sdc-loads td { padding-right: 12px; vertical-align: top; }
 .skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum { display: block; }
 .skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-dim, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-dim { font-size: 0.8571em; }
-.skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-rest, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-rest { margin-left: 0; }
+.skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-rest, .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-rest { display: inline-block; margin: 4px 0 0; }
 .skydemon-connect .sdc-balance > .sdc-fold { margin-bottom: -9px; }
 .skydemon-connect .sdc-balance > .sdc-shape { margin-bottom: 6px; }
 .skydemon-connect .sdc-arms { margin-bottom: 10px; font-size: 0.8571em; }
 .skydemon-connect .sdc-arms td:nth-child(n) { width: auto; }
 .skydemon-connect .sdc-arms td:nth-child(3) { color: white; }
-.skydemon-connect .sdc-arms td:nth-child(4), .skydemon-connect .sdc-arms .sdc-label td:nth-child(n) { color: #a0a8b8; }
-.skydemon-connect .sdc-arms td.sdc-low:nth-child(n) { color: #ff6060; }
+.skydemon-connect .sdc-arms td:nth-child(4), .skydemon-connect .sdc-arms .sdc-label td:nth-child(n) { color: #aab2c0; }
+.skydemon-connect .sdc-arms td.sdc-low:nth-child(n) { color: #ff6b70; }
 .skydemon-connect .sdc-title.sdc-approach .sdc-dim { font-weight: normal; }
 .skydemon-connect .sdc-abreast { display: flex; align-items: center; }
 .skydemon-connect .sdc-abreast > * + * { flex: none; margin: 0 0 0 16px; }
 .skydemon-connect .sdc-hold { width: 3.5em; height: 3.5em; }
 .skydemon-connect .sdc-check { margin-top: 12px; }
-.skydemon-connect .sdc-warn { color: #ffc040; }
+.skydemon-connect .sdc-warn { color: #ffc24a; }
 .skydemon-connect .sdc-tab:active, .skydemon-connect .sdc-status:active, .skydemon-connect .sdc-button:active, .skydemon-connect .sdc-switch:active, .skydemon-connect .sdc-fold:active, .skydemon-connect .sdc-leg:active, .skydemon-connect .sdc-behind:active { opacity: 0.55; }`;
 
   // ---- The parts of the app's pages --------------------------------------
@@ -46149,7 +46161,7 @@
             ),
             div(
               "nextCard",
-              "sdc-card",
+              "sdc-card sdc-flown-to",
               div("nextHead", "sdc-next"),
               div("nextRow", "sdc-row"),
               div("nextTrip", "sdc-side"),

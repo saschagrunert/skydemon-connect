@@ -520,7 +520,7 @@ test("the stars drawn: the others as outlines, in words for a screen reader, or 
   );
   assert.deepEqual(
     fills.map((m) => m.slice(1).join()),
-    ["#fff,#fff", "#fff,#fff", "#fff,#fff", "#fff,#fff", "#8b95a6,none"],
+    ["#fff,#fff", "#fff,#fff", "#fff,#fff", "#fff,#fff", "#8791a2,none"],
   );
   assert.equal(
     starsHtml(1, null),

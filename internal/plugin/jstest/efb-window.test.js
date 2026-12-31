@@ -520,16 +520,16 @@ test("window: what is open by itself in the pilot log is so there too, and close
     view.showAll();
   };
   const start = { of: "start", name: "", info: "" };
-  assert.match(calls.innerHTML, /AD03<.*>TWR\s119\.355</);
+  assert.match(calls.innerHTML, /AD03<.*>TWR<.*>119\.355</);
   say(start);
-  assert.match(log.innerHTML, />TWR\s118\.755</);
+  assert.match(log.innerHTML, />TWR<.*>118\.755</);
   assert.doesNotMatch(log.innerHTML, /AD03/);
   const getAttribute = (n) => (n === "data-point" ? "0" : null);
   log.listeners.click({ target: { getAttribute } });
-  assert.doesNotMatch(log.innerHTML, />TWR\s118\.755</);
+  assert.doesNotMatch(log.innerHTML, />TWR<.*>118\.755</);
   say(start);
-  assert.doesNotMatch(log.innerHTML, />TWR\s118\.755</);
-  assert.match(here.innerHTML, />TWR\s118\.755</);
+  assert.doesNotMatch(log.innerHTML, />TWR<.*>118\.755</);
+  assert.match(here.innerHTML, />TWR<.*>118\.755</);
 });
 
 test("window: a tap the page doesn't have does nothing", () => {

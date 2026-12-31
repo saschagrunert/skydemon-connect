@@ -7,19 +7,19 @@
   // sizes are the EFB's px, also there, where the page is smaller.
   const DRAW = {
     white: "#fff",
-    pale: "#c3c9d4", // text between dim and white
-    dim: "#a0a8b8", // text that matters less
-    grey: "#8b95a6", // a line that is over
-    ground: "#5b6474",
-    room: "#434a57", // what there is room in, on the card
-    card: "#2c2f36", // behind the drawing: a card on the EFB's background
-    sky: "#3aa0e0", // what goes on
+    pale: "#c6ccd7", // text between dim and white
+    dim: "#aab2c0", // text that matters less
+    grey: "#8791a2", // a line that is over
+    ground: "#5b6575",
+    room: "#3c4350", // what there is room in, on the card
+    card: "#2a2e37", // behind the drawing, as style.css has it
+    sky: "#55b4f2", // what goes on
     sid: "#ec8fa4", // on a SID, as style.css has it
     star: "#b1c94e", // on a STAR
     approach: "#e8833a", // on an approach
     magenta: "#f58cf5", // the next point
-    amber: "#ffc040", // something is wrong
-    red: "#ff6060", // and dangerous
+    amber: "#ffc24a", // something is wrong
+    red: "#ff6b70", // and dangerous
   };
   // The smallest text: 11 px in the browser's window.
   const DRAW_TEXT_PX = 22;

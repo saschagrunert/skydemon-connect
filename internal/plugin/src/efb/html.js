@@ -1473,7 +1473,8 @@
 
   /**
    * The button of a frequency to tap, as HTML, with the radio that has it, by
-   * on of tuned, see radioWith: on its edge, so that it moves nothing.
+   * on of tuned, see radioWith: on its edge, so that it moves nothing. What it
+   * is and its number look different, see STYLE.
    * @param {Freq} p
    * @param {Tuned | null} [tuned]
    */
@@ -1488,7 +1489,10 @@
       p.of +
       (p.name ? '" title="' + p.name : "") +
       '">' +
-      p.text +
+      p.text.replace(
+        /^([A-Z]+) ([\d.]+)$/,
+        '<span class="sdc-what">$1</span> <span class="sdc-mhz">$2</span>',
+      ) +
       (at
         ? '<span class="sdc-radio">' +
           (at.active ? "ACT " : "STBY ") +
