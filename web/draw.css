@@ -411,11 +411,39 @@ path.fd-was {
   border-radius: 12px;
   background: var(--fd-key);
 }
-.fd-ground {
+.fd-land,
+.fd-ground,
+.fd-chart,
+.fd-chart div,
+.fd-chart img,
+.fd-chart canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+.fd-land {
+  transform-origin: 0 0;
+}
+.fd-chart {
+  overflow: hidden;
+  pointer-events: none;
+}
+.fd-chart div {
+  inset: auto;
+}
+/* The chart is as light on a dark page: so is what is drawn on it. */
+.fd-charted {
+  --fd-page: #fff;
+  --fd-text: #12161c;
+  --fd-pale: #12161c;
+  --fd-dim: #3a4350;
+  --fd-was: #3a4350;
+  --fd-sky: #0e6cb0;
+}
+.fd-charted .fd-scale path {
+  stroke: var(--fd-text);
+  stroke-width: 2;
 }
 .fd-map svg {
   position: relative;

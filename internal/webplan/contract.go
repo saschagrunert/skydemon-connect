@@ -99,6 +99,17 @@ type RouteMap struct {
 	Fields []MapField `json:"fields"`
 	Others []MapField `json:"others"`
 	Ground *MapGround `json:"ground"`
+	World  MapWorld   `json:"world"`
+}
+
+// MapWorld is where a map is on Mercator's map of the world, as wide as high,
+// from 180° west and 85° north on: all are shares of that one's width. X may be
+// outside of it, for a map across 180°.
+type MapWorld struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Across float64 `json:"across"`
+	Down   float64 `json:"down"`
 }
 
 // MapRoute is a route on a map, by the points of its way.

@@ -185,7 +185,7 @@ const askToForgetAll = (app) =>
   app.sheet("Forget everything", () =>
     question({
       title: "Forget everything?",
-      lead: "Your last flights, the aircraft, your own distances, crosswind limits, weather minima, runways, rates and prices, the power you picked last for each aircraft, the names of waypoints, your SimBrief user name, the switch of the forecast and what is open go from this browser. Your files in SkyDemon stay as they are.",
+      lead: "Your last flights, the aircraft, your own distances, crosswind limits, weather minima, runways, rates and prices, the power you picked last for each aircraft, the names of waypoints, your SimBrief user name, the switches of the forecast and of the chart, and what is open go from this browser. Your files in SkyDemon stay as they are.",
       yes: "Forget everything",
       nay: "Keep it all",
       act: () => void forgetAll(app),

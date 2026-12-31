@@ -1205,6 +1205,7 @@ main {
 .slot a,
 .windy a,
 .runways a,
+.credit a,
 .limits a {
   color: inherit;
   text-underline-offset: 3px;
@@ -2741,6 +2742,161 @@ button.tile:active {
 
 .map {
   margin-top: 24px;
+}
+
+.map,
+.map-frame {
+  position: relative;
+}
+
+.map .fd-map {
+  cursor: zoom-in;
+}
+
+/* What is on a map: its buttons, and what it says of its chart. */
+.map-tools {
+  position: absolute;
+  top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+.map-tools.on-left {
+  left: 8px;
+}
+
+.map-tools.on-right {
+  right: 8px;
+}
+
+.on-map {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 1px 4px rgb(0 0 0 / 30%);
+  color: var(--ink);
+  font-size: var(--t6);
+  font-weight: 700;
+}
+
+/* As high and as wide as a finger. */
+.on-map::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.on-map:not(:has(svg)) {
+  padding: 0 12px;
+}
+
+.on-map[aria-pressed="true"] {
+  background: var(--picked);
+  color: var(--sky);
+}
+
+.on-map[aria-disabled="true"] {
+  color: var(--idle);
+  cursor: default;
+}
+
+.on-map svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Right in its corner: a flight may end just above it. */
+.chart-note {
+  position: absolute;
+  bottom: 0;
+  max-width: calc(100% - 16px);
+  padding: 2px 8px;
+  border-radius: 6px 6px 0 0;
+  background: var(--raised);
+  font-size: var(--t6);
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.chart-note.on-left {
+  left: 0;
+  border-top-left-radius: 0;
+}
+
+.chart-note.on-right {
+  right: 0;
+  border-top-right-radius: 0;
+}
+
+.chart-note[hidden] {
+  display: none;
+}
+
+.chart-note.whose {
+  color: var(--dim);
+  font-size: 0.6875rem;
+}
+
+/* The large one, as high as its sheet can be. */
+.pane:has(.big-map) {
+  max-width: 100rem;
+}
+
+.pane .panel.big-map {
+  display: flex;
+  flex-direction: column;
+  height: 94vh;
+  height: 94dvh;
+  padding-inline: 0;
+}
+
+.pane .big-map h2 {
+  margin-inline: 0;
+}
+
+.big-map .map-frame {
+  flex: 1;
+  min-height: 0;
+  /* Go frames none narrower than half as wide as high. */
+  max-height: 200vw;
+}
+
+.big-map .fd-map {
+  height: 100%;
+  border-radius: 0;
+  cursor: grab;
+}
+
+.big-map .fd-map,
+.big-map .fd-map svg {
+  touch-action: none;
+}
+
+/* What a finger is on goes as it moves the map, and with it, on an iPhone, all
+   that the finger does from then on: so it is the map itself. */
+.big-map .fd-map > * {
+  pointer-events: none;
+}
+
+.big-map .fd-map-hit {
+  pointer-events: visiblestroke;
+}
+
+.big-map .fd-map:focus-visible {
+  outline-offset: -3px;
+}
+
+.big-map .credit {
+  margin: 8px 16px 0;
 }
 
 /* ---- The legs: a strip with the drawing's symbols */

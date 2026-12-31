@@ -134,7 +134,7 @@ function faultsIn({ touch = false, cuts = false }) {
       // What is cut on purpose may be wider than its frame, and what
       // scrolls is.
       if (
-        element.closest(".leg > span") ||
+        element.closest(".leg > span, .fd-chart") ||
         scrollerOf(element) ||
         (cuts && cutterOf(element.parentElement))
       ) {

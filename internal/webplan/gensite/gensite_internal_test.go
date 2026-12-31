@@ -323,8 +323,8 @@ func TestPage(t *testing.T) {
 }
 
 // The policy lets nothing in but the page's own files and the answers of
-// SimBrief, Open-Meteo and metars.eu: a source more is to be thought about,
-// and told in SECURITY.md.
+// SimBrief, Open-Meteo and metars.eu, and the pictures of the chart: a source
+// more is to be thought about, and told in SECURITY.md.
 func TestPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -343,7 +343,7 @@ func TestPolicy(t *testing.T) {
 		"default-src 'none'",
 		"font-src 'self'",
 		"form-action 'none'",
-		"img-src 'self'",
+		"img-src 'self' https://nwy-tiles-api.prod.newaydata.com",
 		"manifest-src 'self'",
 		"require-trusted-types-for 'script'",
 		"script-src 'self' 'wasm-unsafe-eval'",

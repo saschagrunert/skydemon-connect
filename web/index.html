@@ -13,7 +13,7 @@
          SECURITY.md has the why. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types worker"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' https://nwy-tiles-api.prod.newaydata.com; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.simbrief.com https://api.open-meteo.com https://metars.eu; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types worker"
     />
     <!-- It runs before app.js, if it comes in time, but holds up neither
          that nor the page where it never does: app.js is async for it. -->
@@ -304,7 +304,8 @@
               ><span class="by-finger">tap</span>, from then on for each flight
               you open, until you turn that off. With it, for a flight within 30
               hours, metars.eu gets the codes of your airfields and alternates,
-              and of airports near them.
+              and of airports near them. With the chart on, which is off at
+              first, open flightmaps can tell about where the flight goes.
             </p>
             <p>
               Your last five flights stay in this browser, as whole files, also

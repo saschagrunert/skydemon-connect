@@ -785,7 +785,9 @@ windTest(
     assert.equal(await always(page), true);
 
     await forgetAll(page);
-    await sheet(page).getByText("the switch of the forecast").waitFor();
+    await sheet(page)
+      .getByText("the switches of the forecast and of the chart")
+      .waitFor();
     await tap(page, "forget-yes");
     await awake(page);
     assert.equal(await always(page), null);
