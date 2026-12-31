@@ -82,7 +82,7 @@ func TestNamedPoints(t *testing.T) {
 
 	const (
 		nameless = "(1: Reporting point)\n(2: Waypoint)\n(3: Town)\n(4: User waypoint)\nCOL: Radio aid, Cola"
-		plain    = "EDAA     COL EDBB"
+		plain    = "EDAA      EDBB"
 	)
 
 	for _, tc := range []struct {
@@ -140,7 +140,7 @@ func TestNamedPoints(t *testing.T) {
 			files: []string{testFPL(over('C', 0, "DELTA", "INT-VRP"), over('D', 0, "ABAMO", "INT"))},
 			want: "DELTA: Reporting point\nABAMO: Waypoint\n(3: Town)\n(4: User waypoint)\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA  ABAMO   COL EDBB",
+			codes: "EDAA  ABAMO    EDBB",
 		},
 		{
 			why: "a reporting point that the .gpx has as a fix",
@@ -186,7 +186,7 @@ func TestNamedPoints(t *testing.T) {
 			),
 			want: "CCC: Reporting point\nDF123: Waypoint\n(3: Town)\n(4: User waypoint)\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA CCC    COL EDBB",
+			codes: "EDAA CCC     EDBB",
 		},
 		{
 			why:   "a SimBrief plan's number of a reporting point, which SkyDemon names",
@@ -194,7 +194,7 @@ func TestNamedPoints(t *testing.T) {
 			files: []string{testGPX(over('C', 0, "N2", ""))},
 			want: "N2: Reporting point\n(2: Waypoint)\n(3: Town)\n(4: User waypoint)\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA VP205    COL EDBB",
+			codes: "EDAA VP205     EDBB",
 		},
 		{
 			// 0.4 NM beside a point is another one, and what SkyDemon has
@@ -215,7 +215,7 @@ func TestNamedPoints(t *testing.T) {
 			files: []string{"FPN/RI:F:ABAMO,N42000E009000:F:TARGO,N43000E009000"},
 			want: "ABAMO: Waypoint\nTARGO: Waypoint\n(3: Town)\n(4: User waypoint)\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA ABAMO    COL EDBB",
+			codes: "EDAA ABAMO     EDBB",
 		},
 		{
 			why: "the .gpx and the .fpl of a route",
@@ -367,19 +367,19 @@ func TestNamesBeforePlaces(t *testing.T) {
 		aid      string
 		codes    string
 	}{
-		{"none", beside, nil, nil, start, cola, "EDAA     COL EDBB"},
-		{"a strip without a code", beside, nil, []string{strip}, "Mill Farm", cola, "     COL EDBB"},
-		{"its code alone", beside, nil, []string{coded}, "EDMF, ", cola, "     COL EDBB"},
-		{"both", beside, nil, []string{strip, coded}, "EDMF, Mill Farm", cola, "     COL EDBB"},
+		{"none", beside, nil, nil, start, cola, "EDAA      EDBB"},
+		{"a strip without a code", beside, nil, []string{strip}, "Mill Farm", cola, "      EDBB"},
+		{"its code alone", beside, nil, []string{coded}, "EDMF, ", cola, "      EDBB"},
+		{"both", beside, nil, []string{strip, coded}, "EDMF, Mill Farm", cola, "      EDBB"},
 		{
 			"both, one again", beside, nil,
 			[]string{coded, strip, coded, strip},
-			"EDMF, Mill Farm", cola, "     COL EDBB",
+			"EDMF, Mill Farm", cola, "      EDBB",
 		},
 		{
 			"both, the code of before", beside, nil,
 			[]string{coded, strip, testGPX(over('A', 0, "Barn", ""))},
-			"Barn", cola, "     COL EDBB",
+			"Barn", cola, "      EDBB",
 		},
 		{
 			"a radio aid of a .gpx", namedAirports, nil,
@@ -410,12 +410,12 @@ func TestNamesBeforePlaces(t *testing.T) {
 			// Rounded to a tenth of a minute.
 			"a .gfp", beside, nil,
 			[]string{"FPN/RI:F:EDMF,N40000E009000:F:NOV,N46000E009000"},
-			start, cola, "EDAA     COL EDBB",
+			start, cola, "EDAA      EDBB",
 		},
 		{
 			"others beside them", namedAirports, nil,
 			[]string{testGPX(over('A', 100, "Neu VOR", "NEU"), over('G', 100, "Nova VOR", "NOV"))},
-			start, cola, "EDAA     COL EDBB",
+			start, cola, "EDAA      EDBB",
 		},
 		{
 			"the same, a bit off", namedAirports, nil,
@@ -425,7 +425,7 @@ func TestNamesBeforePlaces(t *testing.T) {
 		{
 			"none of the places read", without, nil,
 			[]string{testGPX(over('A', 100, "Mill Farm", "EDMF"))},
-			"EDMF, Mill Farm", cola, "     COL EDBB",
+			"EDMF, Mill Farm", cola, "      EDBB",
 		},
 	} {
 		for _, isRouteFirst := range []bool{true, false} {
@@ -478,7 +478,7 @@ func TestNamesOfAnotherKind(t *testing.T) {
 			"V\tCOL\tCola\t46\t9\t\nA\tEDGG\tGolf\t46.0009\t9\t\n"
 		start = "EDAA, Alpha"
 		plain = "(1: Reporting point)\n(2: Waypoint)\n(3: Town)\n(4: User waypoint)\nCOL: Radio aid, Cola"
-		codes = "EDAA     COL EDBB"
+		codes = "EDAA      EDBB"
 	)
 
 	for _, tc := range []struct {
@@ -547,7 +547,7 @@ func TestNamesOfAnotherKind(t *testing.T) {
 			start: "EDAA, Alpha Field",
 			want: "(1: Reporting point)\n(2: Waypoint)\n(3: Town)\n(4: User waypoint)\n" +
 				"COL: Radio aid, Cola VOR",
-			codes: codes,
+			codes: "EDAA     COL EDBB",
 		},
 	} {
 		files := [][]string{tc.files}
@@ -673,7 +673,7 @@ func TestNamesOfAnotherProgram(t *testing.T) {
 			why: "alone", files: []string{numbered}, title: "EDAA-EDBB",
 			want: "WP1: Reporting point\nWP2: Waypoint\nWP3: Town\nWP4: User waypoint\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA     COL EDBB",
+			codes: "EDAA      EDBB",
 		},
 		{
 			why: "beside SkyDemon's own",
@@ -684,7 +684,7 @@ func TestNamesOfAnotherProgram(t *testing.T) {
 			title: "EDAA-EDBB",
 			want: "ABAMO: Waypoint\nMast: Waypoint\nWP3: Town\nMill: User waypoint\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA ABAMO    COL EDBB",
+			codes: "EDAA ABAMO     EDBB",
 		},
 		{
 			why:   "beside a SimBrief plan and the pilot's own waypoints",
@@ -693,27 +693,27 @@ func TestNamesOfAnotherProgram(t *testing.T) {
 			title: "EDAA-EDBB",
 			want: "ABAMO: Waypoint\nWP2: Waypoint\nWP3: Town\nMill: User waypoint\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA ABAMO    COL EDBB",
+			codes: "EDAA ABAMO     EDBB",
 		},
 		{
 			why: "its waypoints alone", files: []string{waypoints}, title: "EDAA-EDBB",
 			want: "(1: Reporting point)\n(2: Waypoint)\n(3: Town)\nWPT5: User waypoint\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA     COL EDBB",
+			codes: "EDAA      EDBB",
 		},
 		{
 			why: "its waypoints beside the pilot's own", title: "EDAA-EDBB",
 			files: []string{waypoints, testOwn(over('F', 10, "Mill at the dam", ""))},
 			want: "(1: Reporting point)\n(2: Waypoint)\n(3: Town)\nMill at the dam: User waypoint\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA     COL EDBB",
+			codes: "EDAA      EDBB",
 		},
 		{
 			why: "its waypoints beside its route", title: "EDAA-EDBB",
 			files: []string{waypoints, others(over('C', 0, "WP1", ""), over('E', 0, "WP3", ""))},
 			want: "WP1: Reporting point\n(2: Waypoint)\nWP3: Town\nWPT5: User waypoint\n" +
 				"COL: Radio aid, Cola",
-			codes: "EDAA     COL EDBB",
+			codes: "EDAA      EDBB",
 		},
 	} {
 		for range 2 {
