@@ -1196,6 +1196,9 @@ main {
   }
 }
 
+.told p a,
+.done .next a,
+.slot a,
 .windy a,
 .runways a,
 .limits a {
