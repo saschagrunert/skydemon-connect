@@ -13,6 +13,20 @@ import { html, svg } from "./svg.js";
 const mute = (name, ...children) =>
   svg("g", { class: name, "aria-hidden": "true" }, ...children);
 
+/** What is pointed at, a slider for the keys. */
+const plotOf = () =>
+  svg("rect", {
+    class: "fd-plot",
+    rx: 6,
+    role: "slider",
+    tabindex: "0",
+    "aria-label": "A place along the flight",
+    "aria-valuemin": "0",
+    // Until the flight is drawn, which says the place.
+    "aria-valuenow": "0",
+    "aria-valuetext": "The start",
+  });
+
 /**
  * The layers of the drawing.
  *
@@ -32,8 +46,9 @@ export function stageOf(el) {
   const lateGaps = svg("g", { class: "fd-late" });
   const stillGaps = svg("g");
   // Over the gaps, which are in the page's colour: the night and the clouds,
-  // and before them the hills.
+  // and before them the air below the line, and the hills.
   const air = mute();
+  const below = mute();
   const hills = mute("fd-hills");
   const way = mute();
   // Between its line and its points, what closes the line beside an arrow.
@@ -43,17 +58,7 @@ export function stageOf(el) {
   const lateWords = svg("g", { class: "fd-late" });
   const legs = mute("fd-legs fd-late");
   const readout = mute("fd-readout");
-  const plot = svg("rect", {
-    class: "fd-plot",
-    rx: 6,
-    role: "slider",
-    tabindex: "0",
-    "aria-label": "A place along the flight",
-    "aria-valuemin": "0",
-    // Until the flight is drawn, which says the place.
-    "aria-valuenow": "0",
-    "aria-valuetext": "The start",
-  });
+  const plot = plotOf();
   // The same places at the fuel below: the slider has them for the keys.
   const bar = svg("rect", { class: "fd-bar", "aria-hidden": "true" });
   const picture = svg(
@@ -66,6 +71,7 @@ export function stageOf(el) {
     peek,
     mute("", stillGaps, lateGaps),
     air,
+    below,
     hills,
     way,
     ownWind,
@@ -96,6 +102,7 @@ export function stageOf(el) {
     stillGaps,
     lateGaps,
     air,
+    below,
     hills,
     way,
     crumbs,

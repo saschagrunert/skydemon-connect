@@ -10,7 +10,7 @@
 import { limitsPart } from "./balance.js";
 import { openOwnOf } from "./distancesheet.js";
 import { h } from "./dom.js";
-import { classes, dot, link, nb } from "./parts.js";
+import { classes, dot, goes, nb } from "./parts.js";
 import { m } from "./runwaywords.js";
 import { listed, number, tenth, valueText, weight } from "./text.js";
 
@@ -181,7 +181,7 @@ export function fieldsPart(app, { skydemon, known, crossLimitKt }) {
         crossLimitKt > 0 ? `${crossLimitKt}\u00a0kt` : null,
       ),
     ]),
-    link("own", hasAny ? "Change" : "Enter them", () =>
+    goes("own", hasAny ? "Change" : "Enter them", () =>
       openOwnOf(app, skydemon.id),
     ),
   );

@@ -71,6 +71,7 @@ import { between, perNM, shapeOf, spotsOf } from "./draw/shape.js";
 import { lowElements, lowWords } from "./draw/slopes.js";
 import {
   SYMBOL_RADIUS,
+  belowElements,
   farFrom,
   hasLine,
   hairline,
@@ -648,6 +649,7 @@ class View {
       { named: new Set(this.#names.map(({ at }) => at)), gaps: this.#gaps },
     );
     this.#full = full;
+    this.stage.below.replaceChildren(...belowElements(this.#frame, shape));
     this.stage.hills.replaceChildren(
       ...hillElements(this.#frame, this.#scene.pick, shape, this.#ground),
     );

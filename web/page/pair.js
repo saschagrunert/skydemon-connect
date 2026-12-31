@@ -11,7 +11,7 @@
 
 import { NOT_FILLED_IN } from "./cells.js";
 import { fill, h } from "./dom.js";
-import { classes, dot, link, nb } from "./parts.js";
+import { classes, dot, goes, link, nb } from "./parts.js";
 import {
   BLOCKS,
   NEAREST,
@@ -252,7 +252,7 @@ function content(app, page, pair, look, step) {
       h(
         "p",
         { class: "more" },
-        link("fly-both", "Fly one route with both, on Plan", () => {
+        goes("fly-both", "Fly one route with both, on Plan", () => {
           app.flightState(flight.id).question = "aircraft";
           app.go("plan", { flight: flight.id });
         }),

@@ -291,7 +291,7 @@ const saidOn = async (page) =>
 /** What the envelope of the card shows, places in px of its picture. */
 const drawnIn = (page) =>
   card(page).evaluate((element) => {
-    const picture = element.querySelector("svg");
+    const picture = element.querySelector(".wb svg");
     const all = (names) => [...picture.querySelectorAll(names)];
     const middle = (one) => {
       const { x, y, width, height } = one.getBBox();
@@ -458,7 +458,7 @@ browserTest(
       );
       assert.equal(await card(page).locator(".wb-bad").count(), amber, name);
       assert.equal(
-        await card(page).locator("svg").count(),
+        await card(page).locator(".wb svg").count(),
         places ? 1 : 0,
         name,
       );
@@ -553,7 +553,7 @@ browserTest(
         // The drawing follows its width with the next frame.
         await settled(page);
         const outside = await card(page).evaluate((element) => {
-          const picture = element.querySelector("svg");
+          const picture = element.querySelector(".wb svg");
           const wide = Number(picture?.getAttribute("width"));
           if (picture && wide !== picture.parentElement.clientWidth) {
             return [`drawn for another width, ${wide} px`];
@@ -561,7 +561,7 @@ browserTest(
           const { left, right, bottom } = element.getBoundingClientRect();
           const pad = parseFloat(getComputedStyle(element).paddingLeft);
           const dot = element.querySelector(".wb-dry")?.getBoundingClientRect();
-          return [...element.querySelectorAll("svg text, .rows span")]
+          return [...element.querySelectorAll(".wb svg text, .rows span")]
             .filter((word) => {
               const box = word.getBoundingClientRect();
               return (
@@ -592,7 +592,7 @@ browserTest(
 /** What the envelope has behind the names of its marks, and where. */
 const namesIn = (page) =>
   card(page)
-    .locator("svg .wb-of")
+    .locator(".wb svg .wb-of")
     .evaluateAll((all) =>
       all.map((one) => [
         one.textContent.replaceAll("\u00a0", " "),
@@ -681,7 +681,7 @@ async function drawings(page, act) {
     globalThis.sees = new MutationObserver(() => {
       globalThis.drawn++;
     });
-    globalThis.sees.observe(document.querySelector(".card.kg svg"), {
+    globalThis.sees.observe(document.querySelector(".card.kg .wb svg"), {
       childList: true,
     });
   });
@@ -705,7 +705,7 @@ for (const [moves, motion] of [
     async ({ page, url }) => {
       await fly(page, url, [], CESSNA);
       const picture = () =>
-        card(page).locator("svg").getAttribute("aria-label");
+        card(page).locator(".wb svg").getAttribute("aria-label");
       const before = await picture();
       const { drawn: count, asked } = await drawings(page, () =>
         row(page, "7,500 ft").click(),
@@ -978,7 +978,7 @@ browserTest(
       await textOf(card(page).locator(".rows")),
       /^Empty 825 kg .* Fuel at takeoff, 66\.0 L 55 kg$/,
     );
-    const { height } = await card(page).locator("svg").boundingBox();
+    const { height } = await card(page).locator(".wb svg").boundingBox();
     assert.equal(height, 0);
     await row(page, "7,500 ft").click();
     assert.match(await answers(page), /42 min .* balance inside$/);
@@ -1112,7 +1112,7 @@ browserTest(
           const { gravityPicture } = await import(
             new URL("draw/gravity.js", app).toString()
           );
-          const svg = document.querySelector(".card.kg svg");
+          const svg = document.querySelector(".card.kg .wb svg");
           const seen = ({ elements }) => {
             svg.replaceChildren(...elements);
             return [...svg.querySelectorAll("text, .wb-in")].map((one) => {

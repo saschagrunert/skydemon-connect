@@ -173,6 +173,23 @@ function lineElements(frame, pick, shape) {
 }
 
 /**
+ * The air below the line of a flight, down to the clock's axis.
+ *
+ * @param {Frame} frame
+ * @param {Shape | null} shape null where the aircraft isn't known
+ */
+export function belowElements(frame, shape) {
+  if (!shape) {
+    return [];
+  }
+  const places = placesOf(frame, shape.line);
+  const foot = round(frame.axis);
+  const [[from], [to]] = [places[0], places[places.length - 1]];
+  const d = `${through(places)}V${foot}H${round(from)}Z`;
+  return to > from ? [svg("path", { class: "fd-below", d })] : [];
+}
+
+/**
  * The altitudes alone, dashed, as neither climb nor descent is known, with
  * a gap for the words of each.
  *

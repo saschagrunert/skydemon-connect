@@ -1020,8 +1020,8 @@ browserTest(
           getComputedStyle(document.querySelector(`.fd-line.${name}`)).stroke,
       ),
     );
-    assert.equal(near, "rgb(255, 192, 64)");
-    assert.equal(under, "rgb(255, 100, 112)");
+    assert.equal(near, "rgb(255, 194, 74)");
+    assert.equal(under, "rgb(255, 107, 112)");
     assert.notEqual(clear, near);
   },
 );

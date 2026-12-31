@@ -90,6 +90,10 @@ export function hillElements(frame, pick, shape, ground) {
   const torn = tornTops(frame, tops);
   return [
     svg("path", { d: areaOf(tops, frame.axis) }),
+    // Not where it is as low as the axis, whose line that is.
+    ...capsOf(tops, frame.axis).map(({ row }) =>
+      svg("path", { class: "fd-rim", d: through(row) }),
+    ),
     ...capsFrom(CLEAR).flatMap(({ y, row }) => [
       svg("path", { class: "fd-steep", d: areaOf(row, y) }),
       svg("path", { class: "fd-ridge", d: through(row) }),

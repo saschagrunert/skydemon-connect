@@ -13,7 +13,7 @@ import { moneyText, moreMoney, moreMoneyText } from "../draw/words.js";
 import { cell, cells, section } from "./cells.js";
 import { openRate } from "./costsheet.js";
 import { h } from "./dom.js";
-import { dot, link, nb } from "./parts.js";
+import { dot, goes, nb } from "./parts.js";
 import {
   FUELS,
   amountText,
@@ -98,7 +98,7 @@ export function costCard(app, flight, plan, money, inHours) {
       "div",
       { class: "over" },
       h("h2", null, "Cost"),
-      link("rate", act, () => openRate(app, craftOf(app, flight, plan))),
+      goes("rate", act, () => openRate(app, craftOf(app, flight, plan))),
     ),
     h(
       "p",
@@ -188,6 +188,6 @@ export function costPart(app, craft, rate) {
         skydemon > 0 &&
         anHour("In SkyDemon", skydemon, rate.skydemonWithFuel),
     ]),
-    link("rate", has ? "Change" : "Enter it", () => openRate(app, craft)),
+    goes("rate", has ? "Change" : "Enter it", () => openRate(app, craft)),
   );
 }

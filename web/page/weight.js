@@ -15,7 +15,7 @@ import { nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
 import { fold } from "./fold.js";
 import { gauge, key, mark, percent, row } from "./gauge.js";
-import { classes, dot, withoutRefuelling } from "./parts.js";
+import { classes, dot, tick, withoutRefuelling } from "./parts.js";
 import {
   fuel,
   number,
@@ -137,6 +137,7 @@ function insidePart({ takeoffKg, maxKg }, balance) {
     h(
       "b",
       null,
+      balance?.state === "inside" && tick(),
       spare > 0
         ? `${weightText(spare)} below the maximum`
         : "Just at the maximum",

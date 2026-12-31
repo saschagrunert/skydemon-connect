@@ -5,8 +5,8 @@
 .fd {
   --fd-page: #1a1d24;
   --fd-text: #fff;
-  --fd-pale: #c3c9d4;
-  --fd-dim: #a2aaba;
+  --fd-pale: #c6ccd7;
+  --fd-dim: #aab2c0;
   /* The clock's axis, the fields' poles, and lines to a word. */
   --fd-axis: #6b7586;
   /* The other choices in the sky, and the plan while another is picked. */
@@ -16,36 +16,37 @@
   --fd-grid: #2c313b;
   /* The flight picked: its line, cruise and descent, its climb, and words
      on those. */
-  --fd-sky: #3aa0e0;
-  --fd-climb: #86c8f2;
+  --fd-sky: #55b4f2;
+  --fd-climb: #9bd3f8;
   --fd-on: #10141b;
   /* The fuel of the choices not picked, in a row and on a key. */
   --fd-rest: #5f6979;
   --fd-low: #6b7586;
   /* Behind the pick, and behind a key. */
-  --fd-picked: #1f4159;
+  --fd-picked: #17405c;
   --fd-key: rgb(255 255 255 / 5%);
   /* The control, and the question asked. */
   --fd-questions: rgb(255 255 255 / 8%);
   --fd-asked: rgb(255 255 255 / 17%);
   /* What to look at, and what isn't enough: fuel that doesn't last, too much
      weight, the ground above the flight. */
-  --fd-warning: #ffc040;
-  --fd-bad: #ff6470;
+  --fd-warning: #ffc24a;
+  --fd-bad: #ff6b70;
   /* The wind with the flight, and against it: the arrows' way says it, too. */
-  --fd-tailwind: #30c060;
-  --fd-headwind: #e58fa6;
-  /* The ground, what of it is less than 1,000 ft below the flight, and what
-     is as high as that, or higher. */
-  --fd-hills: rgb(196 164 124 / 24%);
-  --fd-steep: rgb(255 192 64 / 30%);
+  --fd-tailwind: #3fcf8e;
+  --fd-headwind: #c6ccd7;
+  /* The ground and its outline, what of it is less than 1,000 ft below the
+     flight, and what is as high as that, or higher. */
+  --fd-hills: #413a31;
+  --fd-rim: #8a7860;
+  --fd-steep: rgb(255 194 74 / 30%);
   /* The sky from sunset on, and once the civil twilight is over, too. */
   --fd-dusk: rgb(84 104 214 / 13%);
   --fd-night: rgb(84 104 214 / 27%);
   /* The clouds, and those of a METAR or a TAF at an airfield. */
   --fd-cloud: rgb(200 210 226 / 17%);
-  --fd-ceiling: #c3c9d4;
-  --fd-under: rgb(255 100 112 / 42%);
+  --fd-ceiling: #c6ccd7;
+  --fd-under: rgb(255 107 112 / 42%);
 
   position: relative;
   color: var(--fd-text);
@@ -58,33 +59,34 @@
 
 @media (prefers-color-scheme: light) {
   .fd {
-    --fd-page: #fff;
-    --fd-text: #14181f;
-    --fd-pale: #3d4654;
-    --fd-dim: #586171;
+    --fd-page: #f2f4f7;
+    --fd-text: #12161c;
+    --fd-pale: #3a4350;
+    --fd-dim: #535d6d;
     --fd-axis: #7b8595;
     --fd-hair: #c9cfd8;
     --fd-was: #6d7685;
-    --fd-grid: #e6e9ee;
-    --fd-sky: #1a74b2;
+    --fd-grid: #dde1e8;
+    --fd-sky: #0e6cb0;
     --fd-climb: #135f94;
     --fd-on: #fff;
     --fd-rest: #8c95a3;
     --fd-low: #7b8595;
-    --fd-picked: #d8ecf9;
-    --fd-key: #f2f4f7;
-    --fd-questions: #e4e8ed;
+    --fd-picked: #d9ebf9;
+    --fd-key: #fff;
+    --fd-questions: #e3e7ed;
     --fd-asked: #fff;
-    --fd-warning: #b86e00;
+    --fd-warning: #a66000;
     --fd-bad: #b3122e;
-    --fd-tailwind: #15803d;
-    --fd-headwind: #b84265;
-    --fd-hills: rgb(139 109 72 / 24%);
+    --fd-tailwind: #177a45;
+    --fd-headwind: #3a4350;
+    --fd-hills: #e2d9ca;
+    --fd-rim: #8f7c62;
     --fd-steep: rgb(224 142 0 / 40%);
     --fd-dusk: rgb(44 62 160 / 8%);
     --fd-night: rgb(44 62 160 / 15%);
     --fd-cloud: rgb(84 98 122 / 17%);
-    --fd-ceiling: #586171;
+    --fd-ceiling: #535d6d;
     --fd-under: rgb(196 32 58 / 40%);
   }
 }
@@ -208,6 +210,10 @@
 .fd-hills path {
   fill: var(--fd-hills);
 }
+.fd-hills .fd-rim {
+  fill: none;
+  stroke: var(--fd-rim);
+}
 .fd-hills .fd-steep {
   fill: var(--fd-steep);
 }
@@ -282,9 +288,14 @@ path.fd-was {
 .fd-line {
   fill: none;
   stroke: var(--fd-sky);
-  stroke-width: 3;
+  stroke-width: 3.25;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+/* The air below it. */
+.fd-below {
+  fill: var(--fd-sky);
+  opacity: 0.14;
 }
 .fd-rows .fd-line {
   stroke-width: 3.5;
@@ -537,6 +548,11 @@ path.fd-was {
 .fd.fd .fd-option[aria-checked="true"] .fd-hit {
   fill: var(--fd-picked);
 }
+/* As a flight picked. In a row it would touch the ones beside it. */
+.fd.fd:not(.fd-rows) .fd-option[aria-checked="true"] .fd-hit {
+  stroke: var(--fd-sky);
+  stroke-width: 1.25;
+}
 .fd .fd-option .fd-off {
   fill: var(--fd-dim);
 }
@@ -617,7 +633,7 @@ path.fd-was {
   min-width: 0;
   height: 100%;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--fd-questions);
 }
 .fd-ask button,
@@ -638,7 +654,7 @@ path.fd-was {
   flex: 1 1 0;
   min-width: max-content;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 /* Names that don't fit are cut, each in as much room. */
 .fd-questions.fd-tight button {
@@ -713,15 +729,11 @@ path.fd-was {
   min-width: 7.077em;
   padding: 0 12px;
 }
-.fd-rows .fd-add,
-.fd-rows .fd-add.fd-two span {
-  text-decoration: underline;
-  text-decoration-color: var(--fd-axis);
-  text-underline-offset: 3px;
+.fd-rows .fd-ask .fd-add {
+  color: var(--fd-sky);
 }
 .fd-rows .fd-add.fd-two {
   line-height: 1.4615;
-  text-decoration: none;
 }
 .fd-probing .fd-away .fd-add {
   opacity: 0;
@@ -741,7 +753,7 @@ path.fd-was {
 .fd:not(.fd-rows) .fd-add {
   flex: 0 0 30%;
   height: 100%;
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow: inset 0 0 0 1px var(--fd-axis);
   text-align: center;
 }

@@ -215,12 +215,13 @@ the plan's own time and fuel the others have only how much more or less they
 take, green where that is less. **least fuel** and **quickest** mark the best
 of them, where nothing is wrong with it.
 
-Below the route's name stand the takeoff and the landing in UTC, e.g.
-`Takeoff 14:00Z, landing 14:36Z`: the landing is later by the time shown, so
-it moves with what you pick and with the wind. Where the line has no room for
-it, as on a small phone, the landing is left out. It isn't there for a SimBrief
-plan either, which has the time off the blocks, not that of the takeoff. A
-route without a time has neither until you add a forecast.
+Below the route's name stand the takeoff and the landing in UTC, each behind
+its sign, an arrow up from the ground or down to it: the landing is later by
+the time shown, so it moves with what you pick and with the wind. Where the
+line has no room for it, as with a large text on a phone, the landing is left
+out. It isn't there for a SimBrief plan either, which has the time off the
+blocks, not that of the takeoff. A route without a time has neither until you
+add a forecast.
 
 On paper, with your browser's **Print**, a flight mostly fits on one sheet,
 with its date and when the forecast was got, e.g.
@@ -240,7 +241,8 @@ loaded again.
 
 Four marks say how it is, by their shape as well as by their colour:
 
-- **A tick** is on what is within its limits, as far as the page knows it.
+- **A green tick** is on what is within its limits, as far as the page knows
+  it.
 - **A red cross in a ring** is on what is wrong: fuel that doesn't last or is
   [below the minimum](#fuel-and-reserves), a weight over the maximum, a
   balance outside of its limits, a runway that is too short, and an altitude

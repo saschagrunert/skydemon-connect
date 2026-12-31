@@ -87,6 +87,8 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await page.locator(".notes").getByText(NOTE).waitFor();
       await page.goto(url);
       await lastFlights(page).nth(1).waitFor();
+      // The row of what is opened again after a reload says that until then.
+      await lastFlights(page).first().getByText("direct line").waitFor();
       const rows = await Promise.all(
         (await lastFlights(page).all()).map(textOf),
       );
