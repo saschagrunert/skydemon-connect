@@ -9,7 +9,7 @@
 import { fromText } from "../draw/words.js";
 import { h, s } from "./dom.js";
 import { classes } from "./parts.js";
-import { anySide, gustWords } from "./runwaywords.js";
+import { anySide, gustWords, isTail } from "./runwaywords.js";
 import { number } from "./text.js";
 
 /** Its middle, and how far from there its ring is, px. */
@@ -44,7 +44,6 @@ const TICKS = Array.from({ length: 11 }, (_, i) => {
 export function compass({ course, sums }, { from, kt }) {
   /** @type {EndSums | undefined} */
   const end = sums.ends[0];
-  const isTail = (end?.headKt ?? 0) < 0;
   const isGrass = end?.surface === "grass";
   const isNorth = from !== null && Math.min(from, 360 - from) < 20;
   const long = SHORT + (LONG - SHORT) * Math.min(1, kt / FULL);
@@ -80,7 +79,7 @@ export function compass({ course, sums }, { from, kt }) {
     kt > 0 &&
       from !== null &&
       s("path", {
-        class: classes("gust", isTail && "behind"),
+        class: classes("gust", end && isTail(end) && "behind"),
         transform: `rotate(${from} ${X} ${Y})`,
         d: `M${X} ${tip}L${X - 5.4} ${tip - 9}H${X - 1.7}L${X - 0.6} ${tip - length}H${X + 0.6}L${X + 1.7} ${tip - 9}H${X + 5.4}Z`,
       }),
