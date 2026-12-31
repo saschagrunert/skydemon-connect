@@ -100,7 +100,7 @@ browserTest(
 );
 
 browserTest(
-  "a cut link of a Shortcut without URL Encode says to add that step",
+  "a cut link of a Shortcut without all steps says which it needs",
   PHONE,
   async ({ page, url }) => {
     const link = linkTo([await exampleFile(ROUTE)]);
@@ -111,7 +111,7 @@ browserTest(
     await settled(page);
     assert.match(
       await textOf(page.locator(".told")),
-      /cut short or changed on its way \([\d,]+ characters\)\. Your shortcut needs one more step, URL Encode\./,
+      /cut short or changed on its way \([\d,]+ characters\)\. Your shortcut needs its steps Replace Text and URL\./,
     );
     const steps = page.getByRole("link", { name: "Show the steps" });
     assert.match(

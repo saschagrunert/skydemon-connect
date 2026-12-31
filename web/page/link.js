@@ -194,8 +194,9 @@ async function inflated(bytes, size) {
 export function notWhole(hash, error) {
   const letters = hash.slice(OPEN.length);
   const isEmpty = letters === "" || !error;
-  // iOS cut an address at a / of its Base64. The page's own links have none,
-  // nor have those of a Shortcut that escapes them.
+  // iOS cut an address at a / of its Base64, where a Shortcut had it in its
+  // Open URLs. The page's own links have none, nor have those of a Shortcut
+  // with all steps.
   const isBare = !isEmpty && /[+/]/.test(letters);
   return {
     lines: [
@@ -208,7 +209,7 @@ export function notWhole(hash, error) {
         ? ""
         : `It was cut short or changed on its way (${number(letters.length)} characters). `) +
       (isBare
-        ? "Your shortcut needs one more step, URL Encode."
+        ? "Your shortcut needs its steps Replace Text and URL."
         : "Save them from SkyDemon's Share, and open them here."),
     ways: isBare ? [{ label: "Show the steps", href: STEPS }] : [],
   };
