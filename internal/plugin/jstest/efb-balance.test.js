@@ -90,7 +90,7 @@ test("envelopeOf: red is what is beyond a limit, and nothing without an engine t
   const room = { w: 840, font: 28, scale: 1 };
   const red = (name) =>
     JSON.stringify(envelopeOf(GOLDEN[name].balance, true, room)).includes(
-      "#ff6060",
+      "#ff6b70",
     );
   const beyond = BALANCES.map(([name]) => name).filter(red);
   const outside = BALANCES.filter(
@@ -112,7 +112,7 @@ test("envelopeOf: a foot that is cut has no line, one that is a limit has", () =
     const { balance } = GOLDEN[name];
     assert.equal(balance.cut, !closed);
     const drawing = envelopeOf(balance, false, room);
-    const [outline] = markedBy(drawing, "stroke", "#8b95a6");
+    const [outline] = markedBy(drawing, "stroke", "#8791a2");
     const corners = outline.at.d.slice(1).split("L");
     assert.equal(corners[0] === corners[corners.length - 1], closed, name);
   }
@@ -169,7 +169,7 @@ test("view: the balance has a card, and isn't told again beside the fuel and pay
     assert.match(html("balanceDrawn"), /^<svg class="sdc-drawing"/);
     // Never by its colour alone: amber and red are what those words are.
     const [tone, mark] = {
-      ok: ["sdc-rest", "ok"],
+      ok: ["sdc-rest sdc-fine", "ok"],
       warn: ["sdc-rest sdc-alert sdc-warn", "warn"],
       bad: ["sdc-rest sdc-alert sdc-low", "bad"],
     }[b.tone];

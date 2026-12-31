@@ -14,7 +14,7 @@
   const FEET_TEXT = 0.7857;
   const FEET = "50 ft";
   // Its own colours, beside DRAW's: sky is on the ground.
-  const RUNWAY_AIR = "#3b75a1"; // needed, in the air
+  const RUNWAY_AIR = "#2f6c98"; // needed, in the air
   const RUNWAY_GRASS = "#3d5434";
   const RUNWAY_MOWN = "#47603c";
   const RUNWAY_UNUSED = "#31353d"; // no part of it for this
@@ -564,7 +564,7 @@
         }
         const ends = [points[points.length - 1][0], points[0][0]];
         const below = points.concat(ends.map((x) => [x, AIR_PX]));
-        this.fill([below], colour, { "fill-opacity": "0.16" });
+        this.fill([below], colour, { "fill-opacity": "0.22" });
         this.marks.push(
           lineMark(points, colour, 5, { "stroke-linecap": "round" }),
         );

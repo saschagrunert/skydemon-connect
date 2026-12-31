@@ -182,6 +182,8 @@ function pageOf(view) {
     return el.style.display === "none"
       ? ""
       : htmlOf(el)
+          // What a frequency is and its number are on one line.
+          .replaceAll('</span> <span class="sdc-mhz">', " ")
           .replace(/<[^>]*>/g, "|")
           .replace(/(\s*\|\s*)+/g, " | ")
           .replace(/^ \| | \| $/g, "")

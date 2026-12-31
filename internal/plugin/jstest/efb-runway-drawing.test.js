@@ -17,10 +17,10 @@ const {
 const scope = app();
 const { fieldsHtml, runwayOf, runwayKeyHtml } = scope;
 
-const SKY = "#3aa0e0";
-const AIR = "#3b75a1";
-const RED = "#ff6060";
-const AMBER = "#ffc040";
+const SKY = "#55b4f2";
+const AIR = "#2f6c98";
+const RED = "#ff6b70";
+const AMBER = "#ffc24a";
 const WHITE = "#fff";
 const UNUSED = "#31353d";
 
@@ -72,7 +72,7 @@ const drawn = (more, lands = false, room = WIDE) =>
 /** Where what is filled in colour lies, its air below the way left out. */
 const filled = (marks, colour) =>
   marks
-    .filter((m) => m.fill === colour && m["fill-opacity"] !== "0.16")
+    .filter((m) => m.fill === colour && m["fill-opacity"] !== "0.22")
     .map((m) => m.x);
 /** Where the lines of colour, width px wide, lie. */
 const lined = (marks, colour, width) =>
@@ -203,7 +203,7 @@ test("runwayOf: what is no part of the runway is dark: before an intersection, o
   assert.deepEqual(filled(on, AIR), [[160, 360]]);
   // Its arrows: before the threshold alone.
   const arrows = (marks) =>
-    marks.filter((m) => m.stroke === "#8b95a6" && m["stroke-width"] === 3);
+    marks.filter((m) => m.stroke === "#8791a2" && m["stroke-width"] === 3);
   assert.equal(arrows(on).length, 1);
   assert.equal(arrows(out).length, 0);
   // There is told down to 10 m: nothing is left out of these.
@@ -212,7 +212,7 @@ test("runwayOf: what is no part of the runway is dark: before an intersection, o
 });
 
 test("runwayOf: one far longer than needed is cut before its end, what is left out in that part", () => {
-  const card = "#2c2f36";
+  const card = "#2a2e37";
   const long = drawn({ lengthM: 3800, availableM: 3800 });
   assert.equal(filled(long, card).length, 1);
   // What is advised is as long as on one 2.2 times as long.
@@ -440,8 +440,8 @@ test("runwayOf: of several landings the last one is the aircraft, those before d
   assert.deepEqual(
     marks.filter((m) => m.r).map((m) => [m.cx, m.cy, m.fill]),
     [
-      [40, 84, "#c3c9d4"],
-      [300, 84, "#c3c9d4"],
+      [40, 84, "#c6ccd7"],
+      [300, 84, "#c6ccd7"],
     ],
   );
   assert.equal(planes(marks).length, 2);
@@ -453,7 +453,7 @@ test("runwayOf: of several landings the last one is the aircraft, those before d
 });
 
 test("runwayOf: where the aircraft touched down is on the runway before its gap, or short of where it begins", () => {
-  const card = "#2c2f36";
+  const card = "#2a2e37";
   const long = { lengthM: 3800, availableM: 3800 };
   for (const m of [280, 1500, 2600, 3300, 3700]) {
     const marks = touchedAt(long, m);
@@ -493,17 +493,17 @@ test("runwayOf: the runway ahead has each touchdown as far beside the centre lin
   assert.deepEqual(dots([150], beside, [by(0)]), [[712, 133.2, WHITE]]);
   assert.deepEqual(dots([150], beside, [by(-0.25)]), [[677, 133.2, WHITE]]);
   assert.deepEqual(dots([150], beside, [by(0.25, true)]), [
-    [747, 133.2, "#ffc040"],
+    [747, 133.2, "#ffc24a"],
   ]);
   // Beside the runway, on its edge.
   assert.deepEqual(dots([150], beside, [by(-3, true)]), [
-    [643, 133.2, "#ffc040"],
+    [643, 133.2, "#ffc24a"],
   ]);
   // Those before are on the edge of the other, too.
   assert.deepEqual(dots([40, 300, 150], beside, [by(0.25), null, by(-0.25)]), [
-    [40, 84, "#c3c9d4"],
-    [300, 84, "#c3c9d4"],
-    [747, 133.2, "#c3c9d4"],
+    [40, 84, "#c6ccd7"],
+    [300, 84, "#c6ccd7"],
+    [747, 133.2, "#c6ccd7"],
     [677, 133.2, WHITE],
   ]);
   assert.equal(drawn([150], beside, [by(0)]).h, 150);
@@ -527,7 +527,7 @@ test("runwayOf: the runway ahead has each touchdown as far beside the centre lin
       ({ tag, at }) => tag === "path" && /^M624 150|L624 150/.test(at.d),
     );
   assert.equal(ahead("grass")[0].at.fill, "#3d5434");
-  assert.equal(ahead("asphalt")[0].at.fill, "#434a57");
+  assert.equal(ahead("asphalt")[0].at.fill, "#3c4350");
   // They tell in short how far beside where there is less room.
   const words = (room) => {
     const text = drawn([284], beside, [by(0)], room).marks.find(
@@ -668,7 +668,7 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
     /<circle[^>]*cx="([\d.]+)"[^>]*fill="([^"]*)"/.exec(html)?.slice(1);
   assert.deepEqual(dot(besides), ["737.2", "#fff"]);
   const but = (of) => landed(v, Object.assign({}, beside, of));
-  assert.deepEqual(dot(but({ right: 12 })), ["807.5", "#ffc040"]);
+  assert.deepEqual(dot(but({ right: 12 })), ["807.5", "#ffc24a"]);
   assert.equal(dot(but({ widthM: 0 })), undefined);
   assert.equal(dot(but({ zoned: false })), undefined);
   assert.match(

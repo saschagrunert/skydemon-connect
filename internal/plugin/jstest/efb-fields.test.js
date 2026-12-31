@@ -1612,7 +1612,7 @@ test("fields: on the way in only the field to land at is drawn, the other a line
   ]);
   // In the colour of its verdict, with its mark.
   for (const [verdict, leftM, cls, mark, text] of [
-    ["ok", 440, "", " ok", "440 m left"],
+    ["ok", 440, " sdc-fine", " ok", "440 m left"],
     ["tight", 40, " sdc-alert sdc-warn", " warn", "Tight, 40 m left"],
     ["short", -90, " sdc-alert sdc-low", " bad", "90 m too short"],
     ["none", 0, " sdc-dim", "", "No figure"],

@@ -3,18 +3,22 @@
 
 /* The colours used more than once. */
 :root {
-  --dim: #a0a8b8; /* text that matters less */
-  --pale: #c3c9d4; /* text between that and white */
-  --outline: #8b95a6; /* around what can be tapped */
-  --idle: #5b6474; /* a step not done, a switch off */
-  --rule: #4a505c; /* a line, a second not over */
-  --card: rgba(255, 255, 255, 0.08); /* a card, on the page */
-  --blue: #0078c0; /* the tab shown, the button needed, a switch on */
-  --sky: #3aa0e0; /* what goes on, or is picked */
-  --picked: #1f4159; /* behind that */
-  --green: #30c060; /* done */
-  --amber: #ffc040; /* something is wrong */
-  --red: #ff6060; /* and dangerous */
+  --dim: #aab2c0; /* text that matters less */
+  --pale: #c6ccd7; /* text between that and white */
+  --outline: #8791a2; /* a mark of neither */
+  --edge: rgba(255, 255, 255, 0.07); /* around a card, a pixel wide */
+  --rim: rgba(255, 255, 255, 0.14); /* around what can be tapped */
+  --tonal: rgba(255, 255, 255, 0.09); /* behind that */
+  --idle: #5b6575; /* a step not done, a switch off */
+  --rule: #414855; /* a line, a second not over */
+  --card: #2a2e37; /* a card, on the page, as the planner's */
+  --blue: #0b76c4; /* the button needed, a switch on */
+  --sky: #55b4f2; /* what goes on, or is picked */
+  --picked: #17405c; /* behind that */
+  --green: #3fcf8e; /* done, fine */
+  --fine: rgba(63, 207, 142, 0.18); /* behind what is fine */
+  --amber: #ffc24a; /* something is wrong */
+  --red: #ff6b70; /* and dangerous */
   --band: #5c2529; /* behind a line of that */
   --magenta: #f58cf5; /* the leg flown, as on a map */
   --departure: #ec8fa4; /* the points of a SID */
@@ -55,19 +59,19 @@
   margin-right: auto;
 }
 
-/* The tabs of the pages, the current one filled: 60 px high of the text's 28,
-   to tap in VR. */
+/* The tabs of the pages, the current one paler, above a bar: blue alone is what
+   to press. 60 px high of the text's 28, to tap in VR. */
 .skydemon-connect .sdc-nav {
   display: flex;
   margin: 12px 0 14px;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--card);
 }
 .skydemon-connect .sdc-tab {
   flex: 1;
   padding: 0.4em 0;
-  border-radius: 10px;
+  border-radius: 12px;
   position: relative;
   text-align: center;
   font-weight: bold;
@@ -86,19 +90,23 @@
 .skydemon-connect .sdc-tab-mark .sdc-mark {
   top: 50%;
 }
-.skydemon-connect .sdc-tab.sdc-on .sdc-mark:not(.ok):not(.warn),
-.skydemon-connect .sdc-tab.sdc-on .sdc-mark.ok::before {
-  border-color: white;
-}
-.skydemon-connect .sdc-tab.sdc-on .sdc-mark.busy::before {
-  background: white;
-}
 .skydemon-connect .sdc-tab + .sdc-tab {
   margin-left: 8px;
 }
 .skydemon-connect .sdc-tab.sdc-on {
-  background: var(--blue);
+  background: rgba(255, 255, 255, 0.13);
   color: white;
+}
+.skydemon-connect .sdc-tab.sdc-on::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 44px;
+  height: 4px;
+  margin-left: -22px;
+  border-radius: 2px;
+  background: var(--sky);
 }
 
 /* The status line, on every page, to tap: its mark and text, of two lines at
@@ -736,8 +744,9 @@
 /* A card, its blocks 16 px apart, each spaced below, also the last, which the
    card's padding there is less by; a heading closer to what belongs to it. */
 .skydemon-connect .sdc-card {
-  padding: 20px 24px 4px;
-  border-radius: 12px;
+  padding: 19px 23px 3px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
   background: var(--card);
 }
 .skydemon-connect .sdc-card > *,
@@ -922,6 +931,25 @@
   left: 12px;
   top: calc(0.6em + 6px);
 }
+/* How much of something is left where that is enough: its figure stays white. */
+.skydemon-connect .sdc-item.sdc-fine {
+  padding: 2px 14px 2px 42px;
+  border-radius: 10px;
+  background: var(--fine);
+}
+.skydemon-connect .sdc-item.sdc-fine > .sdc-mark {
+  left: 10px;
+  top: calc(0.6em + 2px);
+}
+.skydemon-connect .sdc-narrow .sdc-item.sdc-fine,
+.skydemon-connect .sdc-wide .sdc-item.sdc-fine {
+  padding: 2px 8px 2px 36px;
+  margin-left: 6px;
+}
+.skydemon-connect .sdc-narrow .sdc-item.sdc-fine > .sdc-mark,
+.skydemon-connect .sdc-wide .sdc-item.sdc-fine > .sdc-mark {
+  left: 6px;
+}
 .skydemon-connect .sdc-list > * + * {
   margin-top: 8px;
 }
@@ -1028,9 +1056,9 @@
   box-sizing: border-box;
   margin: 0 12px 12px 0;
   padding: 10px 20px;
-  border: 2px solid var(--outline);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.1);
+  border: 2px solid var(--rim);
+  border-radius: 12px;
+  background: var(--tonal);
   text-align: center;
 }
 
@@ -1058,6 +1086,7 @@
 .skydemon-connect .sdc-button.sdc-needed {
   background: var(--blue);
   border-color: var(--blue);
+  font-weight: bold;
 }
 
 /* The routes of a file of several, see fileRoutesHtml, the one picked with an
@@ -1065,7 +1094,6 @@
    the one in use with a bar at its edge. */
 .skydemon-connect .sdc-button.sdc-route {
   text-align: left;
-  background: none;
 }
 .skydemon-connect .sdc-button.sdc-route.sdc-picked {
   border-color: var(--sky);
@@ -1120,6 +1148,10 @@
   font-size: 46px;
   line-height: 1.1em;
   color: var(--magenta);
+}
+.skydemon-connect .sdc-card.sdc-flown-to {
+  padding-left: 19px;
+  border-left: 5px solid var(--magenta);
 }
 .skydemon-connect .sdc-next .sdc-huge {
   flex: none;
@@ -1216,6 +1248,9 @@
 .skydemon-connect .sdc-huge span {
   font-size: 0.5em;
   font-weight: normal;
+}
+.skydemon-connect .sdc-row .sdc-huge span {
+  color: var(--pale);
 }
 .skydemon-connect .sdc-last {
   padding-top: 14px;
@@ -1507,6 +1542,17 @@
   position: relative;
   color: white;
 }
+/* What it is, quieter, and its number: bold where the row has room for that. */
+.skydemon-connect .sdc-what {
+  color: var(--pale);
+}
+.skydemon-connect .sdc-mhz {
+  font-weight: bold;
+}
+.skydemon-connect .sdc-narrow .sdc-mhz,
+.skydemon-connect .sdc-wide .sdc-mhz {
+  font-weight: normal;
+}
 /* The radio that has it, on the button's edge: green where it is active, blue
    on standby. */
 .skydemon-connect .sdc-button.sdc-active-on {
@@ -1674,7 +1720,7 @@
   padding: 17px 0;
 }
 .skydemon-connect .sdc-active {
-  background: #3b2f42;
+  background: rgba(245, 140, 245, 0.15);
 }
 .skydemon-connect .sdc-legs .sdc-active td:first-child {
   border-left-color: var(--magenta);
@@ -1686,8 +1732,9 @@
 /* In two columns a card like those beside it: its text in line with theirs,
    the row flown from side to side. */
 .skydemon-connect .sdc-wide .sdc-log {
-  padding: 16px 0 4px;
-  border-radius: 12px;
+  padding: 15px 0 3px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
   background: var(--card);
 }
 .skydemon-connect .sdc-wide .sdc-log > * {
@@ -1787,7 +1834,8 @@
 }
 .skydemon-connect .sdc-narrow .sdc-balance > .sdc-sum .sdc-rest,
 .skydemon-connect .sdc-wide .sdc-balance > .sdc-sum .sdc-rest {
-  margin-left: 0;
+  display: inline-block;
+  margin: 4px 0 0;
 }
 
 /* The balance, see SkyDemonConnectView.balanceCard: its line to tap as high as

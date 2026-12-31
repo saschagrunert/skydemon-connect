@@ -185,7 +185,7 @@
 
   // How the words of a balance look, by its tone, and the mark before them.
   const BALANCE_TONES = {
-    ok: ["", "ok"],
+    ok: [" sdc-fine", "ok"],
     warn: [" sdc-alert sdc-warn", "warn"],
     bad: [" sdc-alert sdc-low", "bad"],
   };

@@ -1019,10 +1019,10 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   // Any part of a page may be hidden: each is spaced below, not above.
   has(".sdc-col > * { margin-bottom: 20px; }");
   // What asks for something is on blue, what is set by hand amber.
-  has(".sdc-status.sdc-todo { background: #1f4159; font-weight: bold; }");
+  has(".sdc-status.sdc-todo { background: #17405c; font-weight: bold; }");
   // Six figures side by side on the page of one column alone.
   has(".sdc-wide .sdc-one .sdc-three .sdc-figure { width: 16.66%; }");
-  has(".sdc-hand .sdc-value { color: #ffc040; }");
+  has(".sdc-hand .sdc-value { color: #ffc24a; }");
   // The names of the values in one line each, so that these line up.
   has(".sdc-three .sdc-label { white-space: nowrap; }");
   assert.match(STYLE, /\.sdc-card > \*,[^{]* \{ margin-bottom: 16px; \}/);
@@ -1053,18 +1053,20 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
     /font-size: (?!46px|22px)\d+px/,
   );
   has(".sdc-buttons { display: flex; flex-wrap: wrap; margin-right: -12px; }");
-  // Outlined, but the one the page needs.
+  // Outlined, but the one the page needs, which is bold too.
   assert.match(
     STYLE,
-    /\.sdc-button \{ flex: 1 1 auto; max-width: 100%;[^}]* border: 2px solid #8b95a6;[^}]* background: rgba\(255, 255, 255, 0\.1\);/,
+    /\.sdc-button \{ flex: 1 1 auto; max-width: 100%;[^}]* border: 2px solid rgba\(255, 255, 255, 0\.14\);[^}]* background: rgba\(255, 255, 255, 0\.09\);/,
   );
-  has(".sdc-button.sdc-route { text-align: left; background: none; }");
+  has(".sdc-button.sdc-route { text-align: left; }");
   // A switch turned off as clear on its card.
   assert.match(
     STYLE,
-    /\.sdc-track \{[^}]* border: 2px solid #8b95a6; background: #5b6474; \}/,
+    /\.sdc-track \{[^}]* border: 2px solid #8791a2; background: #5b6575; \}/,
   );
-  has(".sdc-button.sdc-needed { background: #0078c0;");
+  has(
+    ".sdc-button.sdc-needed { background: #0b76c4; border-color: #0b76c4; font-weight: bold; }",
+  );
   // A hint is a block of its own lines, also inside a line of larger
   // text.
   has(".sdc-hint { display: block;");
@@ -2493,7 +2495,10 @@ test("view: the start's point is open by itself while it is called, unless the p
   assert.deepEqual(open(), []);
   tap("3");
   assert.deepEqual(open(), ["3"]);
-  assert.match(log.innerHTML, />AD03<.*>Alternate<.*289\sft.*>TWR\s119\.355</);
+  assert.match(
+    log.innerHTML,
+    />AD03<.*>Alternate<.*289\sft.*>TWR<.*>119\.355</,
+  );
   tap("3");
   assert.deepEqual(open(), []);
   assert.match(log.innerHTML, />AD03</);
@@ -2858,7 +2863,7 @@ test("view: of a file of several, a row of its routes above File on VATSIM and P
   // The one picked filled, not as a button that does something.
   assert.match(
     scope.STYLE,
-    /\.sdc-button\.sdc-route\.sdc-picked \{ border-color: #3aa0e0; background: #1f4159; \}/,
+    /\.sdc-button\.sdc-route\.sdc-picked \{ border-color: #55b4f2; background: #17405c; \}/,
   );
 });
 
@@ -5696,7 +5701,10 @@ test("view: the frequencies while taxiing in stand above all, as buttons with wh
   assert.doesNotMatch(row.innerHTML, /384/);
   const text = "COM1 standby 121.755";
   sender.tuned.set({ of: "com 121.755", text, warn: false });
-  assert.match(row.innerHTML, />GND\s121\.755<span class="sdc-radio">STBY\s1</);
+  assert.match(
+    row.innerHTML,
+    />GND<.*>121\.755<\/span><span class="sdc-radio">STBY\s1</,
+  );
   // The turnaround, as the pilot taps.
   const root = r.root.instance;
   root.listeners.mousedown();

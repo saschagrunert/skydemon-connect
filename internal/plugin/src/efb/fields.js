@@ -1446,7 +1446,7 @@
       none: [" sdc-dim", ""],
       short: [" sdc-alert sdc-low", "bad"],
       tight: [" sdc-alert sdc-warn", "warn"],
-    }[end.verdict] || ["", "ok"];
+    }[end.verdict] || [" sdc-fine", "ok"];
     return (
       '<div class="sdc-item sdc-rest' +
       cls +

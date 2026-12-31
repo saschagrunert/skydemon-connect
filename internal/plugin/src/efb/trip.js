@@ -614,7 +614,7 @@
       }
       if (ahead) {
         const runs = this.runsOf(ahead);
-        runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
+        runs.forEach(({ line, colour }) => this.area(line, colour, "0.22"));
         // On final not ahead: it ends 1,000 ft above the runway.
         const from = Math.max(this.before, edge);
         const to = flying && flying.final ? flownTo : end;
@@ -626,7 +626,7 @@
         const from = Math.max(this.before, here);
         if (from < end) {
           const runs = this.runsOf(partOf(planned, from, end));
-          runs.forEach(({ line, colour }) => this.area(line, colour, "0.16"));
+          runs.forEach(({ line, colour }) => this.area(line, colour, "0.22"));
           runs.forEach(({ line, colour }) => this.way(line, colour, 5));
         }
         if (flownTo > edge) {
@@ -688,7 +688,7 @@
             at: {
               d: lineOf([[x1, bottom], ...line, [x2, bottom]]) + "Z",
               fill: over ? DRAW.white : colour,
-              "fill-opacity": over ? "0.05" : "0.16",
+              "fill-opacity": over ? "0.05" : "0.22",
             },
           });
           this.line(line, over ? DRAW.grey : colour, over ? 2 : 5);
