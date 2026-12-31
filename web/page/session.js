@@ -79,6 +79,7 @@ const NOTHING_OWN = {
   rates: [],
   prices: [],
   powers: [],
+  minima: [],
 };
 
 /** The kinds of files that have names of points, see OpenFile.kind. */
@@ -382,8 +383,8 @@ export class Session {
   }
 
   /**
-   * The same for the pilot's own distances, runways, rates, prices and
-   * powers.
+   * The same for the pilot's own distances, runways, rates, prices, powers
+   * and minima.
    *
    * @param {Planner} planner
    */

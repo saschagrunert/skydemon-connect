@@ -2026,6 +2026,30 @@ noscript p {
   font-size: inherit;
 }
 
+/* What changed since the last look: its place stays while other picks are
+   tried, whose figures it isn't of. */
+.differs {
+  margin: 6px 0 0;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.differs b {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.differs .link {
+  margin: -13px 0 -13px 3px;
+  font-size: inherit;
+}
+
+.differs.unseen {
+  visibility: hidden;
+}
+
 /* ---- The drawing, and what it doesn't say */
 
 .hero {
@@ -3057,6 +3081,22 @@ noscript p {
   display: block;
 }
 
+/* The weather there that is below the pilot's minima. */
+.low-sky {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  color: var(--pale);
+  font-size: var(--t5);
+}
+
+.low-sky b {
+  color: var(--ink);
+}
+
+.low-sky .says {
+  display: block;
+}
+
 /* The wind at an airfield: a compass, and beside it what that says. */
 .breeze {
   grid-column: 1 / -1;
@@ -3721,8 +3761,12 @@ noscript p {
     grid-area: 2 / 2;
   }
 
-  .reports {
+  .low-sky {
     grid-area: 3 / 2 / auto / -1;
+  }
+
+  .reports {
+    grid-area: 4 / 2 / auto / -1;
   }
 }
 
@@ -4004,7 +4048,7 @@ noscript p {
   width: calc(50% - 5px);
 }
 
-.crossed + .two {
+.for-all + .two {
   margin-top: 18px;
 }
 
@@ -5393,6 +5437,8 @@ noscript p {
   .sent,
   .now-key,
   .map,
+  .differs,
+  .low-sky,
   .trip .flights {
     display: none !important;
   }

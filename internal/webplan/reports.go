@@ -84,6 +84,9 @@ type station struct {
 	Known, Own bool
 }
 
+// nm is how far away s is, as told.
+func (s *station) nm() int { return max(int(math.Round(s.AwayM/position.MetersPerNM)), 1) }
+
 var stationRE = regexp.MustCompile(`^[A-Z0-9]*[A-Z][A-Z0-9]*$`)
 
 // isStation reports whether a code may be a station's.
@@ -418,7 +421,7 @@ func (r *shownReport) shown(when time.Time, counts *CountedWind) *FieldReport {
 	}
 
 	if !r.Of.Own {
-		out.NM = new(max(int(math.Round(r.Of.AwayM/position.MetersPerNM)), 1))
+		out.NM = new(r.Of.nm())
 	}
 
 	if one := r.METAR; one != nil {

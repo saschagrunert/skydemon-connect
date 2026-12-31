@@ -273,6 +273,7 @@ const NOTHING = {
   rates: [],
   prices: [],
   powers: [],
+  minima: [],
 };
 
 test("the pilot's own of all kinds are kept, those changed last", () => {
@@ -293,6 +294,7 @@ test("the pilot's own of all kinds are kept, those changed last", () => {
     ],
     prices: [{ fuel: "avgas", price: 2.9, per: "L" }],
     powers: [{ name: "Cessna 172", registration: "D-EXXA", power: "65 %" }],
+    minima: [{ ceilingFt: 1000, visibilityM: 0 }],
   };
   assert.equal(keepMine(mine), true);
   assert.deepEqual(keptMine(), mine);
@@ -303,6 +305,7 @@ test("the pilot's own of all kinds are kept, those changed last", () => {
     PREFIX + "rates",
     PREFIX + "prices",
     PREFIX + "powers",
+    PREFIX + "minima",
   ]);
 
   const many = Array.from({ length: 201 }, (_, i) => runway(`X${i}`));
@@ -360,6 +363,7 @@ test("everything of the page is forgotten, nothing of another one's", async () =
     rates: [{ name: "" }],
     prices: [{ fuel: "" }],
     powers: [{ name: "" }],
+    minima: [{ ceilingFt: 1000 }],
   });
   keepCurrency("EUR");
   keepAlways(true);

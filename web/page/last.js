@@ -34,6 +34,7 @@ import { groupsOf, idOf, titleOf, without } from "./lastwords.js";
 import { nb } from "./parts.js";
 import { aircraftOf, flightOf } from "./picks.js";
 import { sourceOf } from "./session.js";
+import { carryLooks } from "./sincewords.js";
 import { endImport } from "./simbrief.js";
 import { idsInTab, keepInTab } from "./store.js";
 
@@ -591,6 +592,7 @@ function takeBack(app, { files, flights, did, crafts, shown }) {
       done && Date.now() - done.at < FRESH ? done : null;
     all[flight] = {
       ...one,
+      ...{ looked: null, since: null },
       picks,
       // Other flights may have been picked for since.
       power: null,
@@ -598,6 +600,10 @@ function takeBack(app, { files, flights, did, crafts, shown }) {
       simbrief: isFresh(one.simbrief),
       skydemon: isFresh(one.skydemon),
     };
+    // Not in another aircraft than the one before.
+    if (!aircraft || picks.aircraft) {
+      carryLooks(one, all[flight], true);
+    }
   }
   app.takeFlights(all);
   // Another version of the page may call its flights otherwise.

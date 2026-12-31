@@ -26,6 +26,7 @@ import { FetchFailure, STOPPED, answerOf } from "./fetch.js";
 import { flightOf, tripOf } from "./picks.js";
 import { after } from "./pace.js";
 import { CallError } from "./planner.js";
+import { newerAir } from "./sincewords.js";
 
 const MINUTE = 60_000;
 
@@ -612,7 +613,9 @@ function count(app, { id }, { departures }, flight, departure) {
     // Closed meanwhile: its state would be there again.
     if (flightOf(app.state.list, each)) {
       const did = app.flightState(each);
-      did.air = { winds: id, departure: at };
+      const air = { winds: id, departure: at };
+      newerAir(did, air);
+      did.air = air;
       did.isStill = false;
       if (each === flight.id && departure !== null) {
         did.departure = at;

@@ -104,7 +104,7 @@ export interface Calls {
    */
   remember: { arg: Names; answer: Listing };
   /**
-   * Takes the pilot's own distances, runways, rates, prices and powers,
+   * Takes the pilot's own distances, runways, rates, prices, powers and minima,
    * instead of those it had: after loading and on each change. An entry that
    * can't be one is left out. A SimBrief plan open keeps the powers it was
    * opened with.
@@ -515,6 +515,31 @@ export interface Mine {
   prices: FuelPrice[];
   /** The power picked last for an aircraft, one entry each. */
   powers: MyPower[];
+  /** The least weather the pilot wants, for every aircraft: one entry, or none. */
+  minima: Minima[];
+}
+
+/**
+ * The least weather the pilot wants at an airfield, 0 for none of their own:
+ * see PlanMinima.
+ */
+export interface Minima {
+  /** The lowest ceiling, ft above the airfield, up to 10,000. */
+  ceilingFt: number;
+  /** The least visibility, in metres, up to 10,000. */
+  visibilityM: number;
+}
+
+/**
+ * The minima that count for a flight: the pilot's own, else for VFR those of a
+ * control zone, 1,500 ft and 5 km, and 0 for none by other rules.
+ */
+export interface PlanMinima {
+  ceilingFt: number;
+  visibilityM: number;
+  /** Whether each is the pilot's own. */
+  ownCeiling: boolean;
+  ownVisibility: boolean;
 }
 
 /**
@@ -1379,6 +1404,8 @@ export interface Plan {
   known: Known;
   /** The pilot's own limit for the crosswind, see OwnOf, 0 for none. */
   crossLimitKt: number;
+  /** What PlanField.sky is held against. */
+  minima: PlanMinima;
   /** What the aircraft costs, null without a known one. */
   rate: Rate | null;
   /** The ground below the flight as picked. */
@@ -1589,6 +1616,39 @@ export interface PlanField {
   crossForATime: WorseWind | null;
   /** "METAR" where tempC is its own, else "". */
   tempBy: string;
+  sky: FieldSky;
+}
+
+/**
+ * What the METAR and the TAF that count at an airfield say of its ceiling, its
+ * visibility and thunderstorms, see Plan.minima. It is never a go: they may be
+ * of a station 15 NM away.
+ */
+export interface FieldSky {
+  /**
+   * "look" with any marks, "fine" where the ceiling and the visibility are known
+   * and not below the minima, else "unknown", as in still air.
+   */
+  state: "fine" | "look" | "unknown";
+  /**
+   * The lowest ceiling of what isn't only for a time, ft above the airfield,
+   * null for none, or not known, and the least visibility, in metres, 10,000
+   * for all from there on.
+   */
+  ceilingFt: number | null;
+  visibilityM: number | null;
+  marks: SkyMark[];
+}
+
+/** Something to look at in the weather of an airfield. */
+export interface SkyMark {
+  /** E.g. "ceiling 900 ft, 400 ft for a time" or "thunderstorm for a time". */
+  words: string;
+  /**
+   * E.g. "below your 1,000 ft" or "below 1,500 ft for VFR", "" for a
+   * thunderstorm, which is always marked.
+   */
+  than: string;
 }
 
 export type ReportKind = "metar" | "taf";
@@ -2208,6 +2268,7 @@ export interface Note {
    *   sunrise, and that it needs a flight plan at night, which nobody has to
    *   check.
    * - "direct": that nobody looked at the airspace, see Route.direct.
+   * - "weather": the marks of PlanField.sky at each airfield.
    */
   code:
     | "aircraft"
@@ -2225,7 +2286,8 @@ export interface Note {
     | "runway"
     | "way-back"
     | "daylight"
-    | "direct";
+    | "direct"
+    | "weather";
   /** The sentence, or two. */
   text: string;
   /** Whether the pilot has something to check: shown first, marked. */

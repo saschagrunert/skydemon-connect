@@ -105,6 +105,44 @@ export interface FlightState {
   simbrief: Done | null;
   /** The file for SkyDemon made of it last, null for none. */
   skydemon: Done | null;
+  /** Its figures as they were shown last, see sincewords.js. */
+  looked?: Looked | null;
+  /** Those of before that these are compared with, null once that is read. */
+  since?: Looked | null;
+}
+
+/** The figures of a flight as they were shown, for what changed since. */
+export interface Looked {
+  /** When they came: with a forecast when that did, see got. */
+  at: number;
+  /** When the forecast came, null in still air. */
+  got: number | null;
+  /** The departure it was for, likewise. */
+  leaves: number | null;
+  /** What was picked, see keyOf. */
+  key: string;
+  nm: number;
+  /** Choice.name of its altitude, e.g. "5,500 ft". */
+  level: string;
+  /** Of all fuel here. */
+  unit: string;
+  minutes: number | null;
+  left: number | null;
+  /** All fuel in the tanks at the start. */
+  aboard: number | null;
+  /** What it weighs without its fuel. */
+  loadKg: number | null;
+  /** By which its weather was marked, see Plan.minima. */
+  minima: string;
+  /** In the order of Plan.fields, name "" for an airfield without one. */
+  fields: {
+    name: string;
+    runway: string;
+    sky: string;
+    marks: string;
+    /** Those that count there, "METAR", "TAF" or both. */
+    reports: string[];
+  }[];
 }
 
 /**
@@ -388,8 +426,8 @@ export interface App {
    */
   readReport(ask: ReportAsk, answer: Answer, got: number): void;
   /**
-   * The pilot's own distances, runways, rates, prices and powers, or those
-   * tried in the example.
+   * The pilot's own distances, runways, rates, prices, powers and minima, or
+   * those tried in the example.
    */
   mine(): Mine;
   /**

@@ -24,6 +24,7 @@ func notesOf(s *sums, now time.Time) []Note {
 	}
 
 	runwayNote(s.Fields, s.CrossLimitKt, add)
+	weatherNote(s.Fields, add)
 	ageNote(picked.Route.File.SimBrief, now, add)
 	daylightNote(s, add)
 

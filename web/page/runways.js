@@ -15,6 +15,7 @@ import { compass, galePart } from "./compass.js";
 import { openOwn } from "./distancesheet.js";
 import { h, s } from "./dom.js";
 import { key, percent } from "./gauge.js";
+import { skyPart } from "./minima.js";
 import { classes, dot, link } from "./parts.js";
 import { craftOf } from "./picks.js";
 import { reportsLine } from "./reports.js";
@@ -372,6 +373,7 @@ function lanePart(app, field, whole, { reason, assumed, canKeep, over }) {
     ),
     end && end.needM > 0 && sparePart(end),
     end ? picture(role, end, whole) : lacksRunway(field),
+    skyPart(field),
     toldPart(app, field, { own, others, canKeep, over }),
     reportsPart(field),
   );

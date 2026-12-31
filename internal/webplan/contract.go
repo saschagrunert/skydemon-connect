@@ -238,6 +238,23 @@ type Mine struct {
 	Rates     []MyRate    `json:"rates"`
 	Prices    []FuelPrice `json:"prices"`
 	Powers    []MyPower   `json:"powers"`
+	Minima    []Minima    `json:"minima"`
+}
+
+// Minima are the least weather the pilot wants at an airfield, 0 for none of
+// their own.
+type Minima struct {
+	CeilingFt   int `json:"ceilingFt"`
+	VisibilityM int `json:"visibilityM"`
+}
+
+// PlanMinima are those that count for a flight, 0 for none, and whether each
+// is the pilot's own.
+type PlanMinima struct {
+	CeilingFt     int  `json:"ceilingFt"`
+	VisibilityM   int  `json:"visibilityM"`
+	OwnCeiling    bool `json:"ownCeiling"`
+	OwnVisibility bool `json:"ownVisibility"`
 }
 
 // OwnOf are the pilot's own figures of an aircraft, 0 for none: its distances,
@@ -797,6 +814,7 @@ type Plan struct {
 	Known      distances.Known `json:"known"`
 	// CrossLimitKt is OwnOf.CrossLimitKt of the aircraft.
 	CrossLimitKt int         `json:"crossLimitKt"`
+	Minima       PlanMinima  `json:"minima"`
 	Rate         *Rate       `json:"rate"`
 	Terrain      PlanTerrain `json:"terrain"`
 	Notes        []Note      `json:"notes"`
@@ -855,6 +873,37 @@ type PlanField struct {
 	// CrossForATime is that for the crosswind.
 	CrossForATime *WorseWind `json:"crossForATime"`
 	TempBy        string     `json:"tempBy"`
+	Sky           FieldSky   `json:"sky"`
+}
+
+// SkyState is whether there is something to look at in the weather of an
+// airfield.
+type SkyState string
+
+// The states.
+const (
+	SkyFine    SkyState = "fine"
+	SkyLook    SkyState = "look"
+	SkyUnknown SkyState = "unknown"
+)
+
+// FieldSky is what the METAR and the TAF that count at an airfield say of its
+// ceiling, its visibility and thunderstorms, against Plan.Minima.
+type FieldSky struct {
+	State SkyState `json:"state"`
+	// CeilingFt is above the airfield, nil for none, or not known, and
+	// VisibilityM nil for not known, 10,000 for all from there on: the least of
+	// what isn't only for a time.
+	CeilingFt   *int      `json:"ceilingFt"`
+	VisibilityM *int      `json:"visibilityM"`
+	Marks       []SkyMark `json:"marks"`
+}
+
+// SkyMark is one thing to look at: Than is what it is below, "" for a
+// thunderstorm.
+type SkyMark struct {
+	Words string `json:"words"`
+	Than  string `json:"than"`
 }
 
 // ReportKind is a METAR or a TAF.
@@ -1094,6 +1143,7 @@ const (
 	NoteWayBack    NoteCode = "way-back"
 	NoteDaylight   NoteCode = "daylight"
 	NoteDirect     NoteCode = "direct"
+	NoteWeather    NoteCode = "weather"
 )
 
 // Note is something to tell, in the app's words.

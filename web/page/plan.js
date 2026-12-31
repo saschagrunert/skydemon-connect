@@ -87,6 +87,7 @@ import { unpickPower } from "./powers.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
 import { sendButton } from "./send.js";
+import { sincePart } from "./since.js";
 import {
   clock,
   cut,
@@ -503,6 +504,7 @@ class PlanPage {
       flightsPart(app, flight, this.#totals),
       this.#notes(notesOf(flight, plan)),
       (isCounted(plan) || big) && this.answers,
+      isCounted(plan) && sincePart(app, flight, plan),
     ];
   }
 

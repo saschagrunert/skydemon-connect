@@ -35,7 +35,7 @@ const (
 
 // takeMine answers mine: what isn't valid is left out, as one kept by another
 // version of the page mustn't stop it.
-func (p *Planner) takeMine(mine Mine) (None, error) {
+func (p *Planner) takeMine(mine Mine) (None, error) { //nolint:gocritic // as all calls take theirs
 	mine.Distances = slices.DeleteFunc(mine.Distances, func(o OwnOf) bool { return !o.valid() })
 
 	valid := make([]MyRunway, 0, len(mine.Runways))
@@ -63,6 +63,7 @@ func (p *Planner) takeMine(mine Mine) (None, error) {
 	mine.Rates = slices.DeleteFunc(mine.Rates, func(r MyRate) bool { return !r.valid() })
 	mine.Prices = slices.DeleteFunc(mine.Prices, func(f FuelPrice) bool { return !f.valid() })
 	mine.Powers = slices.DeleteFunc(mine.Powers, func(m MyPower) bool { return !m.valid() })
+	mine.Minima = slices.DeleteFunc(mine.Minima, func(m Minima) bool { return !m.valid() })
 	p.mine = mine
 
 	return None{}, nil
@@ -77,6 +78,7 @@ func (m *Mine) UnmarshalJSON(data []byte) error {
 		Rates     []jsontext.Value `json:"rates"`
 		Prices    []jsontext.Value `json:"prices"`
 		Powers    []jsontext.Value `json:"powers"`
+		Minima    []jsontext.Value `json:"minima"`
 	}
 
 	err := json.Unmarshal(data, &all, json.RejectUnknownMembers(true))
@@ -89,6 +91,7 @@ func (m *Mine) UnmarshalJSON(data []byte) error {
 	m.Rates = readable[MyRate](all.Rates)
 	m.Prices = readable[FuelPrice](all.Prices)
 	m.Powers = readable[MyPower](all.Powers)
+	m.Minima = readable[Minima](all.Minima)
 
 	return nil
 }
@@ -172,20 +175,8 @@ func (p *Planner) fieldsOf(
 		want = &FieldPicks{}
 	}
 
-	picked := s.Pick
-	takeoffKg, landingKg, more := 0, 0, 0
-	air := s.groundAir()
-
-	if s.Weight != nil {
-		if goingOnKg != nil {
-			more = max(*goingOnKg-s.Weight.TakeoffKg, 0)
-		}
-
-		takeoffKg = s.Weight.TakeoffKg + more
-		if s.Weight.LandingKg != nil {
-			landingKg = *s.Weight.LandingKg + more
-		}
-	}
+	picked, air := s.Pick, s.groundAir()
+	takeoffKg, landingKg, more := s.fieldWeights(goingOnKg)
 
 	var planned simbrief.Procedures
 	if plan := picked.Route.File.SimBrief; plan != nil {
@@ -193,9 +184,14 @@ func (p *Planner) fieldsOf(
 	}
 
 	way, times := picked.Route, s.fieldTimes()
+	minima := p.minimaOf(way.Head.Rules)
 	reporter := &reporter{p: p, now: now, off: times.From, Asks: []ReportAsk{}}
+	// Those of each field, in the order of out.
+	var seen []*fieldReports
+
 	reports := func(field *Airfield, point *flightplan.Point, at *time.Time) *fieldReports {
 		out := reporter.at(field, point.Lat, point.Lon, at)
+		seen = append(seen, &out)
 
 		return &out
 	}
@@ -215,11 +211,34 @@ func (p *Planner) fieldsOf(
 				air.Alternate, reports(alternate, way.diversion().end(), times.Alternate)))
 	}
 
+	for i := range out {
+		out[i].Sky = seen[i].sky(&out[i].Airfield, &minima)
+	}
+
 	if more > 0 {
 		sayHeavier(out, takeoffKg)
 	}
 
 	return out, reporter.Asks
+}
+
+// fieldWeights are those of the takeoff and the landing, 0 for not known, with
+// how much more than s's own they are without refuelling, see fieldsOf.
+func (s *sums) fieldWeights(goingOnKg *int) (int, int, int) {
+	if s.Weight == nil {
+		return 0, 0, 0
+	}
+
+	landingKg, more := 0, 0
+	if goingOnKg != nil {
+		more = max(*goingOnKg-s.Weight.TakeoffKg, 0)
+	}
+
+	if s.Weight.LandingKg != nil {
+		landingKg = *s.Weight.LandingKg + more
+	}
+
+	return s.Weight.TakeoffKg + more, landingKg, more
 }
 
 // sayHeavier says at each field with a figure that so many kg at takeoff are
@@ -251,7 +270,7 @@ func (p *Planner) fieldOf(
 		Role: role, Airfield: *field, Code: "", TempC: nil, QNH: nil, Hint: "", Dry: false,
 		Air: air.told(), Course: nil, Best: "", CrossGustKt: nil, OverCross: nil,
 		At: nil, METAR: nil, TAF: nil, Counted: nil, Worse: nil, ForATime: nil,
-		CrossForATime: nil, TempBy: "",
+		CrossForATime: nil, TempBy: "", Sky: FieldSky{},
 	}
 	if field.Coded {
 		out.Code = field.ID

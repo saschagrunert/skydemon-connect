@@ -44,13 +44,20 @@ type Planner struct {
 // with nothing open.
 func New(version string) *Planner {
 	return &Planner{
-		version:   version,
-		files:     nil,
-		kept:      nil,
-		places:    nil,
-		geoNames:  nil,
-		known:     &knownNames{Points: nil, Own: nil},
-		mine:      Mine{Distances: nil, Runways: nil, Rates: nil, Prices: nil, Powers: nil},
+		version:  version,
+		files:    nil,
+		kept:     nil,
+		places:   nil,
+		geoNames: nil,
+		known:    &knownNames{Points: nil, Own: nil},
+		mine: Mine{
+			Distances: nil,
+			Runways:   nil,
+			Rates:     nil,
+			Prices:    nil,
+			Powers:    nil,
+			Minima:    nil,
+		},
 		forecasts: nil,
 		reports:   map[reportKey]*report{},
 		ground:    terrain.Ground{},
