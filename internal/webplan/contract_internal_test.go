@@ -59,6 +59,7 @@ func contractTypes() map[string]reflect.Type {
 		reflect.TypeFor[GroundArg](), reflect.TypeFor[Ground](),
 		reflect.TypeFor[MapArg](), reflect.TypeFor[RouteMap](), reflect.TypeFor[MapRoute](),
 		reflect.TypeFor[MapPoint](), reflect.TypeFor[MapField](), reflect.TypeFor[MapGround](),
+		reflect.TypeFor[MapWorld](),
 		reflect.TypeFor[DrawnAirArg](), reflect.TypeFor[DrawnAir](), reflect.TypeFor[Dark](),
 		reflect.TypeFor[SunTurn](), reflect.TypeFor[CloudBand](), reflect.TypeFor[ZeroLine](),
 		reflect.TypeFor[SimBriefUserArg](), reflect.TypeFor[SimBriefAnswerArg](),

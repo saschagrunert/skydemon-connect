@@ -36,8 +36,8 @@ const (
 	// which they are drawn as one.
 	alikeDeg = 5
 	// mapPlaces is what a place on the map is rounded to: a tenth of a px of a
-	// wide one.
-	mapPlaces = 1e4
+	// wide one, looked at as closely as it goes.
+	mapPlaces = 1e6
 )
 
 // frame is the part of the world a map shows, on Mercator's, where a leg is a
@@ -66,6 +66,18 @@ func (f *frame) spot(lat, lon float64) (float64, float64) {
 	x := half + math.Remainder(lon-f.West-half, position.FullCircle)
 
 	return onMap(x / f.Across), onMap(1 - (mercator(lat)-f.South)/f.Up)
+}
+
+// world is where the frame is on the map of the world.
+func (f *frame) world() MapWorld {
+	const half = position.FullCircle / 2
+
+	return MapWorld{
+		X:      (f.West + half) / position.FullCircle,
+		Y:      (half - f.South - f.Up) / position.FullCircle,
+		Across: f.Across / position.FullCircle,
+		Down:   f.Up / position.FullCircle,
+	}
 }
 
 func onMap(share float64) float64 { return math.Round(share*mapPlaces) / mapPlaces }
@@ -139,6 +151,7 @@ func (p *Planner) mapOf(arg MapArg) (RouteMap, error) {
 		Fields: fields,
 		Others: p.mapOthers(shown, fields),
 		Ground: ground,
+		World:  shown.world(),
 	}
 	for i, r := range f.Routes {
 		out.Routes[i] = p.mapRoute(r, shown)

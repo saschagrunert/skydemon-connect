@@ -709,12 +709,18 @@ ask it for anything.
   after a forecast that came by a tap. It asks again for a METAR after 10
   minutes, for a TAF after 30 and for one that a station lacks after 60, and
   for nothing in the 10 minutes after a request that failed, unless the page
-  is loaded anew. To the requests to SimBrief, to Open-Meteo and to metars.eu
-  the browser adds the site it is on, `https://saschagrunert.de`. GitHub sees
-  the requests for the page's files, as for any site: of the flight shown that
-  tells the part of the world, 20° by 20°, whose ground the page loads, and
-  after an update those of flights before, where the ground changed. SimBrief,
-  Open-Meteo and metars.eu see those to them, each with your IP address.
+  is loaded anew. While **Chart** is on, on the map of the routes, which it
+  is only once you turned it on, the page loads the chart's pictures from
+  the server of open flightmaps (`nwy-tiles-api.prod.newaydata.com`): those
+  of the squares that the map has, or that you look at on the large one,
+  some 6 to 200 km wide, so it can tell about where the flight goes. It gets
+  nothing else. To the requests to SimBrief, to Open-Meteo, to metars.eu and
+  to open flightmaps the browser adds the site it is on,
+  `https://saschagrunert.de`. GitHub sees the requests for the page's files,
+  as for any site: of the flight shown that tells the part of the world, 20°
+  by 20°, whose ground the page loads, and after an update those of flights
+  before, where the ground changed. SimBrief, Open-Meteo, metars.eu and open
+  flightmaps see those to them, each with your IP address.
 - **What a link can open.** An address of the page with `#open=` has files
   in it, for [the share sheet of an iPhone or
   iPad](docs/web.md#from-the-share-sheet) and for a flight [sent as a
@@ -734,7 +740,8 @@ ask it for anything.
 - **What may run in it.** The page's policy (Content-Security-Policy) lets it
   run only script files of its own site, its service worker among them, none
   written into the page, and load from nowhere but that site,
-  `www.simbrief.com`, `api.open-meteo.com` and `metars.eu`. Of a forecast only
+  `www.simbrief.com`, `api.open-meteo.com` and `metars.eu`, and pictures, for
+  the chart, from `nwy-tiles-api.prod.newaydata.com`. Of a forecast only
   numbers are read, up to a size; why Open-Meteo refused one is shown as plain
   text, 200 letters of it at most; of a METAR or TAF only its text, printable
   ASCII up to 400 and 1,600 characters, is read, group by group, and shown as
@@ -758,14 +765,14 @@ ask it for anything.
   positions of the waypoints in the files and SimBrief plans you opened, and
   the distances, runways, hourly rates and fuel prices you entered, by the
   aircraft's name and registration, the airfield's code and the kind of fuel,
-  with the currency, and whether each flight gets its forecast by itself, in
-  its localStorage; your SimBrief user, what is open, the last twelve
-  forecasts of Open-Meteo's, with those places, and the last 24 METARs and
-  TAFs in its sessionStorage, until the tab is closed; and that user in its
-  localStorage, too, while **Remember it on this device** is ticked, as it is
-  at first; all of it unencrypted. A browser keeps these per site, not per
-  folder: the other pages on `saschagrunert.de`, the repository owner's, could
-  read them.
+  with the currency, whether each flight gets its forecast by itself, and
+  whether the maps have the chart, in its localStorage; your SimBrief user,
+  what is open, the last twelve forecasts of Open-Meteo's, with those places,
+  and the last 24 METARs and TAFs in its sessionStorage, until the tab is
+  closed; and that user in its localStorage, too, while **Remember it on this
+  device** is ticked, as it is at first; all of it unencrypted. A browser keeps
+  these per site, not per folder: the other pages on `saschagrunert.de`, the
+  repository owner's, could read them.
 - **What a policy in the page can't do.** GitHub Pages lets a page send
   no headers of its own, so the page can't keep another site from showing
   it in a frame. The most a click led there could do is what a tap does:

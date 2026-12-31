@@ -1,0 +1,94 @@
+// A map on the page, as much of it as is looked at: the ground, the chart over
+// that where it is wanted and there, and the lines and the names above both.
+
+/** @import { RouteMap } from "../planner.d.ts" */
+/** @import { Box } from "./types.d.ts" */
+/** @import { View } from "./view.js" */
+
+import { Chart } from "./chart.js";
+import { groundElement, mapElement } from "./map.js";
+import { html, setAttributes } from "./svg.js";
+import { seen } from "./view.js";
+
+/**
+ * How it is drawn: its size on the page, how many times larger its names are
+ * than made for, whether with the chart, and as mapElement has it.
+ *
+ * @typedef {{
+ *   width: number,
+ *   height: number,
+ *   scale: number,
+ *   charted: boolean,
+ *   picked: string,
+ *   nameOf: (route: string) => string,
+ *   pick: (route: string) => void,
+ *   taken: () => Box[],
+ * }} How
+ */
+
+export class MapView {
+  #ground = html("div", { class: "fd-land" });
+  #lines = html("div");
+  #map = /** @type {RouteMap | null} */ (null);
+  #drawLines = () => {};
+
+  /** @param {() => void} changed called as the chart's state changes later */
+  constructor(changed) {
+    this.chart = new Chart(() => {
+      // What else is on the page of it comes first: names stay clear of that.
+      changed();
+      this.#drawLines();
+    });
+    this.element = html(
+      "div",
+      { class: "fd fd-map" },
+      this.#ground,
+      this.chart.element,
+      this.#lines,
+    );
+  }
+
+  /**
+   * @param {RouteMap} map
+   * @param {View} view
+   * @param {How} how
+   * @param {() => void} [before] called before its names are set
+   */
+  show(map, view, how, before = () => {}) {
+    const { width, height, scale, charted } = how;
+    if (map !== this.#map) {
+      this.#map = map;
+      this.#ground.replaceChildren(
+        ...(map.ground ? [groundElement(map.ground)] : []),
+      );
+    }
+    const { x, y, share } = view;
+    this.#ground.style.transform = `scale(${1 / share}) translate(${-x * 100}%, ${-y * 100}%)`;
+    if (charted) {
+      this.chart.show(map.world, view, width, height);
+    } else {
+      this.chart.hide();
+    }
+    const part = seen(map, view);
+    this.#drawLines = () => {
+      // The chart has the other airfields itself, and is light on any page.
+      const isThere = this.chart.state === "there";
+      this.element.classList.toggle("fd-charted", isThere);
+      const lines = mapElement(isThere ? { ...part, others: [] } : part, {
+        ...how,
+        width: width / scale,
+        height: height / scale,
+        taken: how.taken().map(({ left, top, right, bottom }) => ({
+          left: left / scale,
+          top: top / scale,
+          right: right / scale,
+          bottom: bottom / scale,
+        })),
+      });
+      setAttributes(lines, { width, height });
+      this.#lines.replaceChildren(lines);
+    };
+    before();
+    this.#drawLines();
+  }
+}

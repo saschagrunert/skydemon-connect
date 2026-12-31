@@ -1,18 +1,31 @@
 /**
  * The small map of the plan page: where the flight's routes go, see
- * draw/map.js. It marks the place the drawing above reads out.
+ * draw/map.js. It marks the place the drawing above reads out, and a tap opens
+ * it large.
  */
 
 /** @import { Flight, Plan, RouteMap } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 
 import { textScale } from "../draw/frame.js";
-import { groundElement, mapElement, placeAt } from "../draw/map.js";
+import { placeAt } from "../draw/map.js";
+import { MapView } from "../draw/mapview.js";
 import { watchSize } from "../draw/sizes.js";
-import { setAttributes } from "../draw/svg.js";
-import { fill, h } from "./dom.js";
-import { picksOf, routeOf } from "./picks.js";
-import { CallError } from "./planner.js";
+import { WHOLE } from "../draw/view.js";
+import { BigMap } from "./bigmap.js";
+import { WHOSE, chartSwitch, isCharted, tellChart } from "./charted.js";
+import { h } from "./dom.js";
+import {
+  arrange,
+  boxesIn,
+  isOnRoute,
+  labelOf,
+  mapButton,
+  namesOf,
+  sign,
+  unlessGone,
+} from "./mapwords.js";
+import { routeOf } from "./picks.js";
 
 /** How much wider or narrower it gets before Go frames it anew. */
 const ASPECT_STEP = 0.1;
@@ -26,17 +39,40 @@ export class MapPart {
   /** The place marked, NM from the start, null for none. */
   #at = /** @type {number | null} */ (null);
   #stopSizes = /** @type {(() => void) | null} */ (null);
+  /** The large one while that is open. */
+  #large = /** @type {BigMap | null} */ (null);
+  #tellOnline = () => {
+    this.view.chart.forgive();
+    this.#drawAnew();
+  };
 
   /** @param {App} app */
   constructor(app) {
     this.app = app;
-    this.ground = h("div");
-    this.lines = h("div");
+    this.view = new MapView(() => this.#tellChart());
+    this.frame = this.view.element;
     // Over the lines, so that they needn't be drawn anew as it moves.
     this.mark = h("i", { class: "fd-map-at", hidden: true });
-    this.frame = h("div", { class: "fd fd-map" }, this.ground, this.lines);
     this.frame.append(this.mark);
+    this.frame.addEventListener("click", (event) => {
+      if (!isOnRoute(event)) {
+        this.#open();
+      }
+    });
+    this.chart = chartSwitch(app, "chart");
+    this.tools = h(
+      "div",
+      { class: "map-tools" },
+      this.chart,
+      mapButton(
+        "map",
+        { "aria-label": "Open the map large", onclick: () => this.#open() },
+        sign("M9.5 2.5h4v4M13 3 9.3 6.7M6.5 13.5h-4v-4M3 13l3.7-3.7"),
+      ),
+    );
+    this.note = h("p", { class: "chart-note", hidden: true });
     this.element = h("section", { class: "map" }, this.frame);
+    this.element.append(this.tools, this.note);
   }
 
   /** Draws it once it has a size, and whenever that changes. */
@@ -44,16 +80,15 @@ export class MapPart {
     this.#stopSizes = watchSize(this.frame, () =>
       requestAnimationFrame(() => this.#drawAgain()),
     );
-    void document.fonts.ready.then(() => {
-      // Its names are as wide as measured.
-      this.#drawn = "";
-      this.#drawAgain();
-    });
+    // Its names are as wide as measured.
+    void document.fonts.ready.then(() => this.#drawAnew());
+    addEventListener("online", this.#tellOnline);
   }
 
   gone() {
     this.#stopSizes?.();
     this.#stopSizes = null;
+    removeEventListener("online", this.#tellOnline);
   }
 
   /**
@@ -66,18 +101,17 @@ export class MapPart {
     this.#flight = flight;
     this.#plan = plan;
     this.#draw();
+    this.#large?.show(flight, plan);
   }
 
-  /** Draws it at any time, also while its flight is closed for other files. */
+  #drawAnew() {
+    this.#drawn = "";
+    this.#drawAgain();
+  }
+
+  /** Draws it at any time, see unlessGone. */
   #drawAgain() {
-    try {
-      this.#draw();
-    } catch (error) {
-      // Once these are open, the page is drawn with them.
-      if (!(error instanceof CallError && error.problem.code === "gone")) {
-        throw error;
-      }
-    }
+    unlessGone(() => this.#draw());
   }
 
   #draw() {
@@ -93,51 +127,57 @@ export class MapPart {
       this.app.fetchTerrain(map.files);
     }
     const picked = routeOf(flight, plan).id;
-    const names = this.#names(flight, plan);
+    const names = namesOf(this.app, flight, plan);
     // As many times larger as the reader's text is, as the drawing above.
     const scale = textScale(width);
-    const key = JSON.stringify([width, height, scale, picked, [...names]]);
+    const charted = isCharted();
+    const key = JSON.stringify([
+      ...[width, height, scale, picked, charted],
+      ...names,
+    ]);
     if (map === this.#map && key === this.#drawn) {
       return;
-    }
-    if (map !== this.#map) {
-      fill(this.ground, map.ground && groundElement(map.ground));
     }
     this.#map = map;
     this.#drawn = key;
     this.frame.setAttribute("role", "img");
-    // A flight's only route is called as the flight itself.
-    const own = names.get(picked) ?? "";
-    const called = own && own !== flight.title ? `, ${own}` : "";
-    this.frame.setAttribute("aria-label", `Map of ${flight.title}${called}`);
-    const lines = mapElement(map, {
-      width: width / scale,
-      height: height / scale,
-      picked,
-      nameOf: (route) => names.get(route) ?? "",
-      pick: (route) => {
-        this.app.pick("route", route);
-        this.app.draw();
+    this.frame.setAttribute("aria-label", labelOf(flight, names.get(picked)));
+    this.chart.setAttribute("aria-pressed", String(charted));
+    this.view.show(
+      map,
+      WHOLE,
+      {
+        ...{ width, height, scale, charted, picked },
+        nameOf: (route) => names.get(route) ?? "",
+        pick: (route) => {
+          this.app.pick("route", route);
+          this.app.draw();
+        },
+        taken: () => boxesIn(this.frame, this.tools, this.note),
       },
-    });
-    setAttributes(lines, { width, height });
-    fill(this.lines, lines);
+      () => this.#tellChart(),
+    );
     // On another route it is elsewhere.
     this.point(this.#at);
   }
 
-  /**
-   * What the routes are called, by their ids.
-   *
-   * @param {Flight} flight
-   * @param {Plan} plan
-   * @returns {Map<string, string>}
-   */
-  #names(flight, plan) {
-    const { air } = this.app.flightState(flight.id);
-    const choices =
-      this.app.planner?.choices(flight, "route", picksOf(plan), air) ?? [];
-    return new Map(choices.map(({ id, name }) => [id, name]));
+  #tellChart() {
+    tellChart(this.note, this.view.chart.state, {
+      far: "Open it for the chart",
+      there: WHOSE,
+    });
+    if (this.#map) {
+      arrange(this.#map, this.frame, this.tools, this.note);
+    }
+  }
+
+  /** Opens it large. */
+  #open() {
+    if (this.#flight && this.#plan) {
+      this.#large = new BigMap(this.app, this.#flight, this.#plan, () => {
+        this.#large = null;
+      });
+    }
   }
 
   /**

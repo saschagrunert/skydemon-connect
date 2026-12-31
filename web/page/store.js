@@ -11,6 +11,7 @@
  *   localStorage, likewise,
  * - whether each flight gets its forecast by itself, in localStorage,
  *   likewise,
+ * - whether the maps have the aeronautical chart, in localStorage, likewise,
  * - the SimBrief user, in localStorage, only where the pilot ticked it,
  * - what is open, the forecasts, the METARs and the TAFs got last, and who
  *   SimBrief was asked for last, in sessionStorage, so that a reload brings it
@@ -399,6 +400,20 @@ export function keptAlways() {
   const isOn = get(browserStorage, ALWAYS);
   return typeof isOn === "boolean" ? isOn : null;
 }
+
+// ---- The browser: whether the maps have the aeronautical chart
+
+const CHART = "chart";
+
+/**
+ * Keeps whether they do. It says whether that is kept.
+ *
+ * @param {boolean} isOn
+ */
+export const keepCharted = (isOn) => put(browserStorage, CHART, isOn || null);
+
+/** That, false for never said. */
+export const keptCharted = () => get(browserStorage, CHART) === true;
 
 // ---- The browser: the aircraft
 

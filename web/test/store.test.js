@@ -13,6 +13,7 @@ import {
   forgetEverything,
   forgetUser,
   keepAlways,
+  keepCharted,
   keepCurrency,
   keepFilesInTab,
   keepInTab,
@@ -24,6 +25,7 @@ import {
   keepsMine,
   keepsNames,
   keptAlways,
+  keptCharted,
   keptCurrency,
   keptInTab,
   keptMine,
@@ -354,6 +356,15 @@ test("whether each flight gets its forecast is kept, and a no at least gone", ()
   assert.equal(keptAlways(), null);
 });
 
+test("whether the maps have the chart is kept until it is off again", () => {
+  assert.equal(keptCharted(), false);
+  assert.equal(keepCharted(true), true);
+  assert.equal(keptCharted(), true);
+  assert.equal(keepCharted(false), true);
+  assert.equal(keptCharted(), false);
+  assert.deepEqual(Object.keys(browser), []);
+});
+
 test("everything of the page is forgotten, nothing of another one's", async () => {
   keepUser("pilot", true);
   keepNames([{ lat: 50, lon: 7, ident: "ECHOX", name: "", from: "gpx" }]);
@@ -367,6 +378,7 @@ test("everything of the page is forgotten, nothing of another one's", async () =
   });
   keepCurrency("EUR");
   keepAlways(true);
+  keepCharted(true);
   keepInTab("state", 1);
   keepFilesInTab([file("a", 1)]);
   tab.other = "1";
@@ -395,6 +407,8 @@ test("a browser that refuses all of it throws nothing", async () => {
   assert.equal(keptCurrency(), null);
   assert.equal(keepAlways(true), false);
   assert.equal(keptAlways(), null);
+  assert.equal(keepCharted(true), false);
+  assert.equal(keptCharted(), false);
   assert.equal(forgetUser(), false);
   assert.equal(await storeAircraft(file("a", 1)), false);
   assert.deepEqual(await storedAircraft(), []);

@@ -509,12 +509,12 @@ the Inter of the screenshots, and what
 
 The policy in `index.html`'s head refuses inline scripts and styles,
 also a `style="…"` in markup that a script inserts, and any other site
-but SimBrief, Open-Meteo and metars.eu: set a style by the element's `style`
-in the script. `TestPolicy` holds it as it is. The page is for Safari and
-iPadOS 16 or newer, as older ones refuse WebAssembly under that policy,
-and for other browsers of 2024 or newer, for the styles' `:has()`. The
-scripts are of ES2022: `web/tsconfig.json` refuses newer functions, but
-nothing checks the styles.
+but SimBrief, Open-Meteo, metars.eu and, for pictures, open flightmaps:
+set a style by the element's `style` in the script. `TestPolicy` holds it
+as it is. The page is for Safari and iPadOS 16 or newer, as older ones
+refuse WebAssembly under that policy, and for other browsers of 2024 or
+newer, for the styles' `:has()`. The scripts are of ES2022:
+`web/tsconfig.json` refuses newer functions, but nothing checks the styles.
 
 `cmd/web` alone uses `syscall/js`: `internal/webplan` is plain Go, whose
 tests `make test-go` runs, and `make test-wasm` once more as WebAssembly.

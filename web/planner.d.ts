@@ -1482,6 +1482,19 @@ export interface RouteMap {
   others: MapField[];
   /** null as long as files of it aren't read. */
   ground: MapGround | null;
+  world: MapWorld;
+}
+
+/**
+ * Where a map is on Mercator's map of the world, as wide as high, from 180°
+ * west and 85° north on, as the tiles of a chart are: all are shares of that
+ * one's width. x may be outside of it, for a map across 180°.
+ */
+export interface MapWorld {
+  x: number;
+  y: number;
+  across: number;
+  down: number;
 }
 
 export interface MapRoute {

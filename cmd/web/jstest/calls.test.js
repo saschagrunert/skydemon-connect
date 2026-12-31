@@ -118,7 +118,7 @@ function tooFine(value, at) {
       ? []
       : [`${at}: ${value}`];
   }
-  const fine = ["path", "at", "otherPerUnit", "lat", "lon", "x", "y"];
+  const fine = ["path", "at", "otherPerUnit", "lat", "lon", "x", "y", "world"];
   return typeof value !== "object" || value === null
     ? []
     : Object.entries(value)
@@ -843,7 +843,11 @@ test("a map has the routes of a flight, and the ground once it is read", () => {
     .ask("list")
     .flights.find(({ title }) => title === "EDKB-EDFE");
   const ask = () => desk.ask("map", { flight: flight.id, aspect: 1.8 });
-  const { files, routes, fields, ground } = ask();
+  const { files, routes, fields, ground, world } = ask();
+  // Around 51° north and 8° east, as wide as asked for.
+  assert.ok(world.x < 188 / 360 && world.x + world.across > 188 / 360);
+  assert.ok(world.y > 0.3 && world.y + world.down < 0.4);
+  assert.ok(Math.abs(world.across / world.down - 1.8) < 1e-9);
   assert.deepEqual([files, ground], [["N40E000.gz"], null]);
   assert.deepEqual(
     routes.map(({ id }) => id),

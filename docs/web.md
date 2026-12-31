@@ -433,10 +433,29 @@ Around the routes are other airfields, those with weather reports with their cod
 and each with its runways' directions. The browner the ground, the higher it is
 among what the map shows. Blue is the sea, or land below its level.
 
-It is for a first look, and made of what the page has: **no airspace, no towns, no
-borders**, and coasts only as fine as the [ground's cells](#the-highest-ground),
-so a small island may be missing, and lakes are. On a flight across an ocean it may have
-no ground, as that would be too much to load. It isn't printed.
+Without the chart it is for a first look, and made of what the page has: **no
+airspace, no towns, no borders**, and coasts only as fine as the
+[ground's cells](#the-highest-ground), so a small island may be missing, and
+lakes are. On a flight across an ocean it may have no ground, as that would be
+too much to load. It isn't printed.
+
+Tap the map, or the arrows on it, to open it as large as the screen. There you
+move it with a finger or the mouse, and look closer with two fingers, the wheel,
+**+** and **−**, or the keys: the arrows, + and −.
+
+**Chart**, on both, puts the aeronautical chart of
+[open flightmaps](https://www.openflightmaps.org/) below your routes, with
+airspace, frequencies, reporting points and towns. It is off until you turn it
+on, and then on for each flight on this device until you turn it off.
+
+- It covers [much of Europe](https://www.openflightmaps.org/), and a few regions
+  elsewhere. Where it has nothing, or without a connection, you see the map as it
+  is without it.
+- On a long flight the small map is too far away for it: open it, and look
+  closer.
+- It is to look at: **the planner still checks no airspace**, and open flightmaps
+  says that its data isn't for navigating. **Report a mistake**, below the large
+  map, is its own form for that.
 
 ### Cost
 
@@ -808,7 +827,8 @@ of the page **Aircraft**:
   aircraft, likewise,
 - your SimBrief user, while **Remember it on this device** is ticked, as
   it is at first; else only until you close the tab,
-- whether each flight gets its forecast by itself, likewise,
+- whether each flight gets its forecast by itself, and whether the maps have the
+  chart, likewise,
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
   close the tab.
 
@@ -820,8 +840,8 @@ Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again
 brings its aircraft along.
 
-It sends something to SimBrief and VATSIM only as you tap, and to Open-Meteo
-and metars.eu first as you tap, then by itself, too:
+It sends something to SimBrief and VATSIM only as you tap, and to Open-Meteo,
+metars.eu and open flightmaps first as you tap, then by itself, too:
 
 - **Import latest SimBrief plan** sends your SimBrief user.
 - **Plan in SimBrief** opens SimBrief's page with the flight in its
@@ -858,6 +878,14 @@ and metars.eu first as you tap, then by itself, too:
   are 10 and 30 minutes old. It begins none while the page is hidden, and
   none any more once you turn off **Always add the forecast**. **Forget
   everything** turns it off, too: then it waits for your tap again.
+- While **Chart** is on, the page loads the pictures of
+  [the chart](#the-map) from the server of
+  [open flightmaps](https://www.openflightmaps.org/)
+  (`nwy-tiles-api.prod.newaydata.com`), for the map of each flight you open and
+  for where you look on the large one. It sees your IP address and **which part
+  of the chart you look at, so about where the flight goes**, and nothing else
+  of it. While it is off, as at first, nothing is asked there. **Forget
+  everything** turns it off, too.
 
 GitHub serves the page and so sees your IP address, as every website
 does, and SimBrief and VATSIM see it as you go there. Of a flight GitHub can
@@ -947,6 +975,9 @@ and the height of 0 °C are
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
 licence. METARs and TAFs are those of NOAA's Aviation Weather Center, by
 [metars.eu](https://metars.eu/), which says that they aren't for operational
-flight use: get your briefing where you always do. The ground is made of Copernicus
+flight use: get your briefing where you always do. The chart is that of the
+[open flightmaps association](https://www.openflightmaps.org/), under its
+General Users' License, with the ground of © OpenStreetMap contributors and
+NASA's elevations. The ground without it is made of Copernicus
 DEM, whose notice is among the page's
 [licences](../NOTICE.md#third-party-files).

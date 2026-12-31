@@ -92,14 +92,18 @@ export function shades(ft) {
  *   picked: string,
  *   nameOf: (route: string) => string,
  *   pick: (route: string) => void,
- * }} how its size, the route picked, and what a tap on another one does
+ *   taken?: Box[],
+ * }} how its size, the route picked, what a tap on another one does, and where
+ *   something else is on it, so that no name is
  */
-export function mapElement(map, { width, height, picked, nameOf, pick }) {
+export function mapElement(map, how) {
+  const { width, height, picked, nameOf, pick, taken = [] } = how;
   /** @type {(place: { x: number, y: number }) => [number, number]} */
   const at = ({ x, y }) => [x * width, y * height];
   const own = map.routes.find(({ id }) => id === picked) ?? map.routes[0];
   const others = map.routes.filter((route) => route !== own);
   const names = new Names(width, height);
+  names.taken.push(...taken);
   const ends = [own.points[0], own.points[own.points.length - 1]];
 
   const symbols = withSymbols(own.points, at);
