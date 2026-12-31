@@ -79,7 +79,7 @@ browserTest(
   "a link that isn't whole says so, and what to do",
   PHONE,
   async ({ page, url }) => {
-    const link = linkTo([await exampleFile(ROUTE)]);
+    const link = linkTo([await exampleFile(ROUTE)]).replaceAll(/[+/]/g, "_");
     await page.goto(url + link.slice(0, 200));
     const told = page.getByRole("alert").getByText("can't be read");
     await told.waitFor();
@@ -96,5 +96,27 @@ browserTest(
       const nothing = "No files came with this link.";
       await page.locator(".told").getByText(nothing).waitFor();
     }
+  },
+);
+
+browserTest(
+  "a cut link of a Shortcut without URL Encode says to add that step",
+  PHONE,
+  async ({ page, url }) => {
+    const link = linkTo([await exampleFile(ROUTE)]);
+    const cut = link.slice(0, link.lastIndexOf("/"));
+    assert.match(cut, /[+/]/);
+    await page.goto(url + cut);
+    await page.getByRole("alert").getByText("can't be read").waitFor();
+    await settled(page);
+    assert.match(
+      await textOf(page.locator(".told")),
+      /cut short or changed on its way \([\d,]+ characters\)\. Your shortcut needs one more step, URL Encode\./,
+    );
+    const steps = page.getByRole("link", { name: "Show the steps" });
+    assert.match(
+      await steps.getAttribute("href"),
+      /\/docs\/web\.md#from-the-share-sheet$/,
+    );
   },
 );

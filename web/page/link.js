@@ -12,6 +12,10 @@ import { number } from "./text.js";
 
 const OPEN = "#open=";
 
+/** The Shortcut's steps, for a pilot whose own lacks one. */
+const STEPS =
+  "https://github.com/saschagrunert/skydemon-connect/blob/main/docs/web.md#from-the-share-sheet";
+
 /** Those of a zip the page has a use for. */
 const USEFUL = /\.(flightplan|aircraft|gpx)$/i;
 
@@ -188,14 +192,24 @@ async function inflated(bytes, size) {
  * @returns {Notice}
  */
 export function notWhole(hash, error) {
-  const letters = hash.length - OPEN.length;
+  const letters = hash.slice(OPEN.length);
+  const isEmpty = letters === "" || !error;
+  // iOS cut an address at a / of its Base64. The page's own links have none,
+  // nor have those of a Shortcut that escapes them.
+  const isBare = !isEmpty && /[+/]/.test(letters);
   return {
     lines: [
-      letters === 0 || !error
+      isEmpty
         ? "No files came with this link."
         : "The files in this link can't be read.",
     ],
-    more: `${letters === 0 || !error ? "" : `It was cut short or changed on its way (${number(letters)} characters). `}Save them from SkyDemon's Share, and open them here.`,
-    ways: [],
+    more:
+      (isEmpty
+        ? ""
+        : `It was cut short or changed on its way (${number(letters.length)} characters). `) +
+      (isBare
+        ? "Your shortcut needs one more step, URL Encode."
+        : "Save them from SkyDemon's Share, and open them here."),
+    ways: isBare ? [{ label: "Show the steps", href: STEPS }] : [],
   };
 }
