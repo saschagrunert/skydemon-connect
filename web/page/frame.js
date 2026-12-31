@@ -29,26 +29,33 @@ export function showFrame(app, view) {
     ? `${view.title}: SkyDemonConnect`
     : "SkyDemonConnect: plan and compare";
   fillAny(".top .from", view.from);
+  const open = flightOf(list, flight);
   for (const tab of document.querySelectorAll(".tab")) {
-    const its = page === "aircraft" ? "aircraft" : "plan";
-    if (tab.getAttribute("href") === "#" + its) {
+    const its = pageOf(tab);
+    // A big screen has no tab for the start page: it is where Plan begins.
+    const isBar = tab.closest(".bar") !== null;
+    if (its === page || (!isBar && its === "plan" && page === "start")) {
       tab.setAttribute("aria-current", "page");
     } else {
       tab.removeAttribute("aria-current");
     }
+    // Without a flight there is no plan to go to.
+    const isEmpty = isBar && its === "plan" && list.flights.length === 0;
+    if (isEmpty) {
+      tab.setAttribute("aria-disabled", "true");
+    } else {
+      tab.removeAttribute("aria-disabled");
+    }
   }
 
-  const back = page === "start" ? flightOf(list, flight) : null;
-  // Each stands where the other did.
-  const to = (/** @type {PageName} */ page) => () => {
-    settleTaps();
-    app.go(page);
-  };
   fillAny(
     ".top .way",
-    page === "start"
-      ? back && link("back", ["Back to ", nb(back.title)], to("plan"))
-      : link("another", "Open another", to("start")),
+    page === "start" &&
+      open &&
+      link("back", ["Back to ", nb(open.title)], () => {
+        settleTaps();
+        app.go("plan");
+      }),
   );
   fillAny(".bar .acts", view.acts);
   // A landmark as long as it holds something: a screen reader finds the
@@ -76,6 +83,16 @@ function fillAny(selector, child) {
   }
 }
 
+/** @type {Record<string, PageName>} */
+const PAGES = { "#": "start", "#plan": "plan", "#aircraft": "aircraft" };
+
+/**
+ * Where a tab, or the page's name in the header, leads.
+ *
+ * @param {Element} tab
+ */
+const pageOf = (tab) => PAGES[tab.getAttribute("href") ?? "#"];
+
 /**
  * Has the header's button for the import and the tabs do what they are for.
  *
@@ -83,8 +100,6 @@ function fillAny(selector, child) {
  * @param {() => void} onImport
  */
 export function wireFrame(app, onImport) {
-  /** @type {Record<string, PageName>} */
-  const pages = { "#": "start", "#plan": "plan", "#aircraft": "aircraft" };
   for (const each of document.querySelectorAll(".brand, .tab")) {
     each.addEventListener("click", (event) => {
       const { ctrlKey, metaKey, shiftKey } = /** @type {MouseEvent} */ (event);
@@ -92,7 +107,9 @@ export function wireFrame(app, onImport) {
         return; // In a tab of its own, as the pilot wants it.
       }
       event.preventDefault();
-      app.go(pages[each.getAttribute("href") ?? "#"]);
+      if (each.getAttribute("aria-disabled") !== "true") {
+        app.go(pageOf(each), {}, each.matches(".tab"));
+      }
     });
   }
   const button = document.querySelector(".top [data-do=import]");
@@ -111,10 +128,14 @@ let settling = 0;
  * Has the buttons of the bar, of a sheet and of other places that a tap
  * changed take none for a moment, see style.css: the second of a quick two is
  * for the button that was there, not for the one that came under the finger.
+ *
+ * @param {boolean} [isAnew] whether the page begins anew at its top, so that
+ *   what is there takes none either
  */
-export function settleTaps() {
+export function settleTaps(isAnew = false) {
   const { classList } = document.documentElement;
   classList.add("settling");
+  classList.toggle("anew", isAnew);
   clearTimeout(settling);
   // From when the change is made: a slow phone takes long for one, and
   // comes to the second tap only then.
@@ -186,6 +207,15 @@ function makeSheet() {
       },
     },
     heard,
+    // Kept through each draw, so that a finger can hold on to it.
+    h(
+      "div",
+      {
+        class: "grip",
+        onpointerdown: (/** @type {PointerEvent} */ event) => drag(box, event),
+      },
+      link("close", "Close", dismissSheet, "x"),
+    ),
     held,
   );
   // A turned tablet has another place for it, see holdSheet.
@@ -195,6 +225,48 @@ function makeSheet() {
     }
   });
   return { box, heard, held };
+}
+
+/** How far down a finger draws a sheet to close it, px. */
+const PULLED = 90;
+
+/**
+ * Has a sheet follow the finger at its head downwards, and close where that
+ * went far enough.
+ *
+ * @param {HTMLElement} box
+ * @param {PointerEvent} event
+ */
+function drag(box, event) {
+  const { currentTarget: grip, target, pointerId, clientY: from } = event;
+  if (
+    !(grip instanceof HTMLElement) ||
+    event.pointerType === "mouse" ||
+    (target instanceof Element && target.closest(".x"))
+  ) {
+    return;
+  }
+  const done = new AbortController();
+  const { signal } = done;
+  let by = 0;
+  grip.setPointerCapture(pointerId);
+  grip.addEventListener(
+    "pointermove",
+    ({ clientY }) => {
+      by = Math.max(0, clientY - from);
+      box.style.translate = `0 ${by}px`;
+    },
+    { signal },
+  );
+  const leave = (/** @type {boolean} */ closes) => {
+    done.abort();
+    box.style.translate = "";
+    if (closes && by > PULLED) {
+      dismissSheet();
+    }
+  };
+  grip.addEventListener("pointerup", () => leave(true), { signal });
+  grip.addEventListener("pointercancel", () => leave(false), { signal });
 }
 
 /**
@@ -228,7 +300,7 @@ export function openSheet(label, make, closed = () => {}, hear = () => "") {
 export function drawSheet() {
   if (open) {
     const { heard, held } = parts();
-    fill(held, link("close", "Close", dismissSheet, "x"), open.make());
+    fill(held, open.make());
     refill(heard, open.hear());
   }
 }

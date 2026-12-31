@@ -4,15 +4,16 @@
  * the line above still has the terrain among what nobody has checked.
  */
 
-/** @import { Plan } from "../planner.d.ts" */
+/** @import { FuelUnit, Plan } from "../planner.d.ts" */
 
+import { CLEAR } from "../draw/hills.js";
+import { faultsOf, isBlown } from "../draw/scene.js";
 import { pointText } from "../draw/words.js";
 import { h } from "./dom.js";
 import { dot } from "./parts.js";
+import { isCounted } from "./picks.js";
+import { groundState } from "./state.js";
 import { cut, feet, unbroken } from "./text.js";
-
-/** The least above the ground that isn't low, as hills.js has it, ft. */
-const CLEAR = 1000;
 
 /**
  * How far an altitude is above the ground, e.g. "Only 600 ft above".
@@ -52,20 +53,34 @@ export function terrainWords({ terrain, points, flown }) {
 }
 
 /**
- * The words of it: to be seen only of a low flight, as the drawing shows the
- * rest, which a screen reader says here.
+ * The words of it: to be seen only of a low flight whose drawing has a worse
+ * word to say, see sentenceOf, or none. It shows the rest, which a screen
+ * reader says here.
  *
  * @param {Plan} plan
+ * @param {FuelUnit} unit
  */
-export function terrainLine(plan) {
+export function terrainLine(plan, unit) {
   const words = terrainWords(plan);
   if (!words) {
     return null;
   }
-  const { isLow, ground, above } = words;
-  return [
-    h("p", { class: "sr" }, isLow ? ground : `${ground} ${above}`),
-    isLow &&
-      h("p", { class: "terrain" }, dot(), h("span", null, unbroken(above))),
-  ];
+  const { ground, above } = words;
+  const mark = groundState(plan);
+  const faults = Object.entries(faultsOf(plan.flown, unit));
+  const isSaid =
+    isCounted(plan) &&
+    !isBlown(plan.flown) &&
+    faults.every(([what, forms]) => what === "little" || forms.length === 0);
+  return mark && !isSaid
+    ? [
+        h("p", { class: "sr" }, ground),
+        h(
+          "p",
+          { class: "terrain" },
+          dot(mark),
+          h("span", null, unbroken(above)),
+        ),
+      ]
+    : h("p", { class: "sr" }, `${ground} ${above}`);
 }

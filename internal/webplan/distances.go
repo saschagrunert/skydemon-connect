@@ -124,11 +124,18 @@ func (o *OwnOf) distances() distances.Own {
 // ownOf are the pilot's own figures of the aircraft picked, also of one that
 // isn't here but that the route names.
 func (p *Planner) ownOf(picked *pick) OwnOf {
-	name, registration := picked.Route.Head.Aircraft.Name, picked.Route.Head.Aircraft.Registration
 	if c := picked.Craft; c != nil {
-		name, registration = c.Head.Name, c.Head.Registration
+		return p.ownOfNamed(c.Head.Name, c.Head.Registration)
 	}
 
+	head := &picked.Route.Head.Aircraft
+
+	return p.ownOfNamed(head.Name, head.Registration)
+}
+
+// ownOfNamed are the pilot's own figures of an aircraft by its name and
+// registration.
+func (p *Planner) ownOfNamed(name, registration string) OwnOf {
 	for _, one := range p.mine.Distances {
 		if (distances.OwnOf{Name: one.Name, Registration: one.Registration}).
 			Is(name, registration) {
@@ -149,13 +156,23 @@ type craftFigures struct {
 
 // figuresOf are the figures of the aircraft picked.
 func (p *Planner) figuresOf(picked *pick) *craftFigures {
+	if picked.Craft != nil {
+		return p.figuresOfCraft(picked.Craft)
+	}
+
 	craft, own := distances.Aircraft{Name: picked.Route.Head.Aircraft.Name}, p.ownOf(picked)
 
-	if c := picked.Craft; c != nil {
-		craft = distances.Aircraft{
-			Type: simbrief.TypeOf(c.Plane), Name: c.Head.Name,
-			MaxKg: c.Plane.MaxKg, FuelKgPerL: c.Plane.FuelKgPerL,
-		}
+	return &craftFigures{
+		Figures: distances.For(craft, own.distances()), CrossLimitKt: own.CrossLimitKt,
+	}
+}
+
+// figuresOfCraft are the figures of an aircraft that is here.
+func (p *Planner) figuresOfCraft(c *craft) *craftFigures {
+	own := p.ownOfNamed(c.Head.Name, c.Head.Registration)
+	craft := distances.Aircraft{
+		Type: simbrief.TypeOf(c.Plane), Name: c.Head.Name,
+		MaxKg: c.Plane.MaxKg, FuelKgPerL: c.Plane.FuelKgPerL,
 	}
 
 	return &craftFigures{

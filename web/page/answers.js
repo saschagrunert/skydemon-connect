@@ -71,6 +71,9 @@ function timeFigure(minutes, inHours) {
   ];
 }
 
+/** What stands below the time of a flight that is as SkyDemon has it. */
+export const PLANNED = "as planned";
+
 /** What stands for a figure that nobody knows. */
 const UNKNOWN = "not known";
 /** And for the time of a flight that gets nowhere. */
@@ -102,14 +105,19 @@ export function answers(
   minimum,
   cost,
 ) {
+  const { big } = app.room;
+  const isOver = (flown.takeoffKg ?? 0) > (flown.maxKg ?? Infinity);
+  const isOut = flown.balance === "outside" || flown.balance === "tanks";
+  const balance = balanceLine(app, flown);
   const mass = answer(
     "Takeoff weight",
     weightFigure(flown),
-    weightWords(app, flown),
-    { last: balanceLine(app, flown) },
+    // The tiles below the numbers have the rest, but on a big screen.
+    big || isOver || !isOut ? weightWords(app, flown) : undefined,
+    { last: (big || (isOut && !isOver)) && balance },
   );
   if (isBlown(flown)) {
-    const why = [dot(), plain(whyTooHigh(flown))];
+    const why = [dot("red"), plain(whyTooHigh(flown))];
     return [
       // On a line: there is nothing below the next figure.
       answer("Time", h("i", null, NONE), why, { of: "s whole" }),
@@ -122,20 +130,23 @@ export function answers(
       answer(label, h("i", null, UNKNOWN)),
     );
   }
+  const time =
+    planned === null ? basis : againstPlan(app, flown.minutes, planned);
+  // That it is as planned says nothing: what it costs has its line then.
+  const isPlain = !big && time === PLANNED && cost;
+  const isBelow = (flown.left ?? 0) >= 0 && belowMinimum(flown) > 0;
   return [
     answer(
       "Time",
       timeFigure(flown.minutes, inHours),
-      planned === null ? basis : againstPlan(app, flown.minutes, planned),
-      { last: cost },
+      isPlain ? undefined : time,
+      { last: (big || isPlain) && cost },
     ),
     answer(
       "Left at landing",
       leftFigure(flown, unit),
-      leftWords(app, flown, unit),
-      {
-        last: minimum,
-      },
+      big || !isBelow ? leftWords(app, flown, unit) : undefined,
+      { last: (big || isBelow) && minimum },
     ),
     mass,
   ];
@@ -185,7 +196,7 @@ function leftWords({ room }, flown, unit) {
     const short = shortOf({ left }, unit);
     // The longest unit has no room, and stands right above it.
     return [
-      dot(),
+      dot("red"),
       room.big || fuelUnit(unit).length <= 3
         ? short
         : heard(`${tenth(-left)} short`, short),
@@ -220,7 +231,7 @@ function weightWords({ room }, { takeoffKg, maxKg }) {
         h("span", { class: "sr unit" }, "\u00a0kg"),
       ];
   if (over > 0) {
-    return [dot(), by, " over ", than];
+    return [dot("red"), by, " over ", than];
   }
   return over === 0 ? ["at ", than] : [by, " below ", than];
 }

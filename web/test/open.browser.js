@@ -21,6 +21,7 @@ import {
   open,
   settled,
   tap,
+  forgetAll,
 } from "./pilot.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -635,7 +636,7 @@ browserTest(
     await tap(page, "forget-yes");
     await notice(page).getByText("didn't delete the aircraft").waitFor();
     await tap(page, "close-notice");
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await tap(page, "forget-yes");
     await notice(page).getByText("didn't delete everything").waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);

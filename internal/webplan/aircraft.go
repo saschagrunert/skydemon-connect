@@ -80,6 +80,9 @@ func (p *Planner) aircraft(arg *AircraftPageArg) (AircraftPage, error) {
 		both.show(&out, ours, second, arg)
 		out.Copy = copied(ours.Plane, p.poundsFor(ours.Plane))
 		out.Rate = p.rateOf(ours)
+		figures := p.figuresOfCraft(ours)
+		known := figures.Known()
+		out.Known, out.CrossLimitKt = &known, figures.CrossLimitKt
 	}
 
 	return out, nil

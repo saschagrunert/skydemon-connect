@@ -448,6 +448,13 @@ func TestNoteOfRunways(t *testing.T) {
 		return out
 	}
 
+	alternate := func(code string, verdict distances.Verdict, left int) PlanField {
+		out := field(code, verdict, left)
+		out.Role = RoleAlternate
+
+		return out
+	}
+
 	fine, none := field("EDKB", distances.OK, 200), field("EDFE", distances.None, 0)
 
 	for _, tc := range []struct {
@@ -490,6 +497,37 @@ func TestNoteOfRunways(t *testing.T) {
 			"EDKB is tight.",
 		},
 		{"no code", []PlanField{field("", distances.Tight, 20)}, "The destination is tight."},
+		// The flight starts there, too, which is all right.
+		{
+			"back to where it started",
+			[]PlanField{fine, alternate("EDKB", distances.Short, -20)},
+			"Alternate EDKB is 20 m too short.",
+		},
+		{
+			"back to where it started, both tight",
+			[]PlanField{field("EDKB", distances.Tight, 20), alternate("EDKB", distances.Tight, 10)},
+			"EDKB is tight.",
+		},
+		{
+			"back to where it started, better",
+			[]PlanField{field("EDKB", distances.Short, -20), alternate("EDKB", distances.Tight, 10)},
+			"EDKB is 20 m too short.",
+		},
+		{
+			"back to where it started, worse",
+			[]PlanField{field("EDKB", distances.Tight, 20), alternate("EDKB", distances.Short, -10)},
+			"Alternate EDKB is 10 m too short. EDKB is tight.",
+		},
+		{
+			"destination and alternate",
+			[]PlanField{field("EDFE", distances.Tight, 20), alternate("EDKB", distances.Tight, 10)},
+			"EDFE and alternate EDKB are tight.",
+		},
+		{
+			"an alternate without a code",
+			[]PlanField{field("EDFE", distances.Tight, 20), alternate("", distances.Tight, 10)},
+			"EDFE and the alternate are tight.",
+		},
 		{"crosswind", []PlanField{fine, crossed("EDFE")}, "Crosswind at EDFE is over your 15 kt."},
 		{
 			"crosswind there and back",

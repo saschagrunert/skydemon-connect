@@ -460,7 +460,7 @@ function figures(what, { values, why }, by) {
   const isNone = what === "payload" && (first.number ?? 0) < 0;
   return [
     line(0, isNone ? "none" : textOf(what, first), by[0]),
-    isNone && line(1, [dot(), `${valueText(positive(first))} too heavy`]),
+    isNone && line(1, [dot("red"), `${valueText(positive(first))} too heavy`]),
     rest.map((value, i) => line(i + 1, valueText(value), by[i + 1])),
   ];
 }

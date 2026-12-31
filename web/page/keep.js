@@ -9,6 +9,7 @@
 
 import { forgetAlways } from "./always.js";
 import { isSameCraft } from "./carry.js";
+import { nb } from "./parts.js";
 import { aircraftOf } from "./picks.js";
 import {
   forgetEverything,
@@ -136,6 +137,9 @@ async function keepAgain(app, ids) {
 export async function forgetAircraft(app, id) {
   const planner = await app.own();
   const name = app.storedName(id);
+  const craft = aircraftOf(app.state.list, id);
+  // For the way back.
+  const copy = craft && planner.make("keep", { aircraft: id });
   // First, as a reload right after the page says so must find it gone.
   const isGone = !name || (await removeAircraft(name));
   const { files, aircraft } = app.state.list;
@@ -149,10 +153,43 @@ export async function forgetAircraft(app, id) {
   );
   app.relist(planner.ask("forget", { aircraft: id }));
   app.close(its.map((file) => file.id));
-  if (!isGone) {
-    app.state.notice = notForgotten("the aircraft");
-  }
+  app.state.notice = isGone
+    ? copy && {
+        isFine: true,
+        lines: [
+          [
+            nb(craft.registration || craft.name),
+            " is forgotten on this device.",
+          ],
+        ],
+        more: "",
+        ways: [
+          {
+            label: "Undo",
+            act: () => bringBack(app, copy.answer.name, copy.bytes),
+          },
+        ],
+      }
+    : notForgotten("the aircraft");
   app.draw();
+}
+
+/**
+ * Keeps an aircraft again that was just forgotten.
+ *
+ * @param {App} app
+ * @param {string} name as it was stored
+ * @param {Uint8Array} bytes
+ */
+async function bringBack(app, name, bytes) {
+  const planner = await app.own();
+  const { aircraft } = planner.ask("restore", { name }, bytes);
+  app.setStored(aircraft.id, name);
+  app.relist(planner.ask("list", {}));
+  app.state.aircraft = aircraft.id;
+  app.state.notice = null;
+  app.draw();
+  await storeAircraft({ name, bytes });
 }
 
 /**

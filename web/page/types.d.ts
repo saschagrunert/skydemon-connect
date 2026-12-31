@@ -232,6 +232,8 @@ export type Saved = "saved" | "shared" | "";
 export interface Notice {
   /** Whether nothing went wrong: then it isn't marked in amber. */
   isFine?: boolean;
+  /** Whether it says what to do next, and so stays, though it is fine. */
+  stays?: boolean;
   /** One line for each, e.g. of a file that can't be read. */
   lines: Child[];
   /** What to do about it, "" for nothing. */
@@ -280,7 +282,7 @@ export interface View {
   title: string;
   /**
    * Where what is shown is from, e.g. "3 SkyDemon routes": in the header
-   * of a small screen, beside "Open another". "" for the page's name.
+   * of a small screen. "" for the page's name.
    */
   from: string;
   /** What the main part holds. */
@@ -343,7 +345,7 @@ export interface App {
    * Goes to a page, from its top: a step the browser's Back undoes.
    * Without a flight the plan is the start page.
    */
-  go(page: PageName, change?: Partial<State>): void;
+  go(page: PageName, change?: Partial<State>, isTab?: boolean): void;
   /**
    * Shows the state after a change, where the page is scrolled to and with
    * the focus where it was. It also remembers the state for a reload.

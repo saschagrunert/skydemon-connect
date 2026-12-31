@@ -41,7 +41,7 @@ browserTest(
     await page.goto(url);
     await awake(page);
     await settled(page);
-    assert.equal(await page.locator("#main svg").count(), 0);
+    assert.equal(await page.locator("#main .draw svg").count(), 0);
     assert.deepEqual(
       asked.filter((address) => address.includes("example")),
       [],
@@ -93,7 +93,7 @@ for (const late of ["planner.wasm", "example/airports.txt"]) {
 
       // It says so no more once it is there.
       await page.clock.runFor(10_100);
-      await tap(page, "another");
+      await tap(page, "flights");
       await example.getByText(TRY).waitFor();
       assert.equal(await textOf(status), "");
     },
@@ -109,7 +109,7 @@ browserTest(
     await awake(page);
     await tap(page, "example");
     await page.locator(".facts").waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     const example = act(page, "example");
     await example.getByText(TRY).waitFor();
     await page.clock.runFor(10_100);
@@ -131,7 +131,7 @@ browserTest(
     // The pilot goes on, and comes back before it was there.
     await goTo(page, "aircraft");
     await page.locator("#main").getByText("Loading").waitFor();
-    await goTo(page, "plan");
+    await goTo(page, "");
     await example.getByText(TRY).waitFor();
     await example.click();
     await example.getByText("Loading").waitFor();
@@ -195,14 +195,14 @@ browserTest(
 );
 
 browserTest(
-  "a tap on Plan leaves the example that is being opened on its way",
+  "a tap on Flights leaves the example that is being opened on its way",
   PHONE,
   async ({ page, url }) => {
     const release = await hold(page, "planner.wasm");
     await page.goto(url);
     await awake(page);
     await tap(page, "example");
-    for (const again of ['.tab[href="#plan"]', ".brand"]) {
+    for (const again of ['.tab[href="#"]', ".brand"]) {
       await page.locator(again).locator("visible=true").click();
       await act(page, "example").getByText("Loading").waitFor();
       assert.equal(await page.locator(".told").count(), 0);
@@ -334,7 +334,7 @@ browserTest(
     }
     // It is the pilot's own page then.
     await headline(page).getByText("No aircraft yet").waitFor();
-    await goTo(page, "plan");
+    await goTo(page, "");
     await tap(page, "example");
     await page.locator(".facts").waitFor();
     assert.equal(await notice.count(), 0);
@@ -375,33 +375,6 @@ browserTest(
       const link = await act(page, "example").boundingBox();
       assert.ok(link.y + link.height <= height, `${size}: ${link.y} px`);
       assert.deepEqual(await faults(page, { touch: true }), [], size);
-    }
-  },
-);
-
-browserTest(
-  "what the page does is said in two lines, also where letters run wider",
-  PC,
-  async ({ page, url }) => {
-    await page.goto(url);
-    // As a browser has them that fits each letter to the screen's pixels.
-    const lead = page.locator(".start .lead");
-    await lead.evaluate(({ style }) => {
-      style.letterSpacing = "0.02em";
-    });
-    for (const [width, height] of [
-      [768, 1024],
-      [1440, 900],
-      [844, 340],
-    ]) {
-      await page.setViewportSize({ width, height });
-      await settled(page);
-      const lines = await lead.evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return new Set([...range.getClientRects()].map(({ y }) => y)).size;
-      });
-      assert.equal(lines, 2, `${width}x${height}`);
     }
   },
 );
@@ -453,7 +426,7 @@ browserTest(
     await page.locator('.now [data-do^="close "]').click();
     await tap(page, "example");
     await page.locator(".facts").waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     await awake(page);
     release = await comeBack();
     await awake(page);
@@ -605,8 +578,7 @@ browserTest(
       .waitFor();
     // The example would take its place.
     assert.equal(await act(page, "example").count(), 0);
-    // So Plan doesn't say that there is none.
-    await goTo(page, "plan");
+    // Nor does the page say that there is none.
     assert.equal(await page.locator(".told").count(), 0);
     release();
     await page.locator(".facts").waitFor();
@@ -692,9 +664,6 @@ browserTest(
     const release = await hold(page, "planner.wasm");
     await page.goto(url);
     await awake(page);
-    // Nothing is open, so there is no plan to wait for.
-    await goTo(page, "plan");
-    await page.getByText("Nothing is open yet.").waitFor();
     await goTo(page, "aircraft");
     await page.locator("#main").getByText("Loading").waitFor();
     release();

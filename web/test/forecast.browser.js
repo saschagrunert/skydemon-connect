@@ -22,6 +22,7 @@ import {
   stopAfter,
   tap,
   textOf,
+  limitsOf,
 } from "./pilot.js";
 import {
   BACK,
@@ -431,7 +432,7 @@ for (const always of [false, true]) {
       const check = async () => {
         await until(page, "counted");
         assert.match(
-          await textOf(page.locator(".limits")),
+          await limitsOf(page),
           /: GFS on the way, GFS at .*, ICON-D2 at EDFE\./,
         );
         assert.equal(await notice(page, "No forecast").count(), 0);

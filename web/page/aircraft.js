@@ -7,7 +7,7 @@
 /** @import { App, Look, View } from "./types.d.ts" */
 
 import { mountCorners } from "../draw/balance.js";
-import { flightPlanPart, fuelPart, weightsPart } from "./cells.js";
+import { flightPlanPart, fuelPart, weightsPart, fieldsPart } from "./cells.js";
 import { alone, sideBySide } from "./compare.js";
 import { copyPanel } from "./copy.js";
 import { costPart } from "./cost.js";
@@ -20,6 +20,7 @@ import {
   across,
   button,
   fileButton,
+  fileInput,
   fileLink,
   forms,
   heard,
@@ -95,6 +96,7 @@ export function aircraftView(app) {
             page.skydemon &&
               page.rate &&
               costPart(app, page.skydemon, page.rate),
+            page.skydemon && page.known && fieldsPart(app, page),
             page.weights && weightsPart(page.weights, page.balance, envelope),
             page.skydemon && page.beside === "" && flightPlanPart(page),
           ],
@@ -265,12 +267,21 @@ function headPart(app, crafts, craft, page) {
   const title = titleOf(page);
   // A plan has no name for it, and alone it has the headline.
   const name = craft.name || (page.simbrief?.type ?? "");
+  // The example's go once a pilot's own file is opened.
+  const add =
+    !app.state.example &&
+    h(
+      "div",
+      { class: "chip file add" },
+      h("span", { "aria-hidden": "true" }, "+ Aircraft"),
+      fileInput("add-craft", "Add an aircraft: open its file from SkyDemon"),
+    );
   const model = name === title && craft.registration ? "" : name;
   return h(
     "section",
     { class: "head air-head" },
     h("div", { class: "src" }, text, big && act),
-    several && chips(app, crafts, craft),
+    several && chips(app, crafts, craft, add),
     h(
       "div",
       { class: "name" },
@@ -291,6 +302,7 @@ function headPart(app, crafts, craft, page) {
       "div",
       { class: "craft" },
       besidePart(app, crafts, craft, page),
+      !several && add,
       !big && act,
     ),
     more && h("p", { class: "keeping" }, more),
@@ -321,7 +333,7 @@ function besidePart(app, crafts, craft, page) {
     (other) => other.aircraft !== null && other !== craft,
   );
   if (others.length === 0 && !page.simbrief) {
-    return h("p", { class: "alone" }, "No SimBrief plan to compare with");
+    return null;
   }
   const options = [
     ["", "nothing"],
@@ -388,8 +400,9 @@ export function titleOf({ skydemon, beside, rows }) {
  * @param {App} app
  * @param {Craft[]} crafts
  * @param {Craft} shown
+ * @param {import("./dom.js").Child} add the way to one more
  */
-const chips = (app, crafts, shown) =>
+const chips = (app, crafts, shown, add) =>
   h(
     "div",
     { class: "kept", role: "radiogroup", "aria-label": "Your aircraft" },
@@ -415,6 +428,7 @@ const chips = (app, crafts, shown) =>
         ),
       ),
     ),
+    add,
   );
 
 /**

@@ -7,6 +7,7 @@
 
 /** @import { EndSums, Flight, Plan, PlanField } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
+/** @import { Mark } from "./parts.js" */
 /** @import { Child } from "./dom.js" */
 
 import { alternateName } from "./alternate.js";
@@ -14,6 +15,7 @@ import { isComing } from "./byitself.js";
 import { compass, galePart } from "./compass.js";
 import { openOwn } from "./distancesheet.js";
 import { h, s } from "./dom.js";
+import { fold } from "./fold.js";
 import { key, percent } from "./gauge.js";
 import { skyPart } from "./minima.js";
 import { classes, dot, link } from "./parts.js";
@@ -88,14 +90,26 @@ export function runwaysPart(app, flight, plan) {
         }),
       ),
     ),
-    keysPart(fields),
-    h(
-      "p",
-      { class: "fine" },
-      [farWords(fields), ...sourcesOf(fields), reportSource(fields), GUIDE]
-        .filter(Boolean)
-        .map((part, i) => [i > 0 && " ", part]),
-    ),
+    fold(app, "keys", {
+      tag: "div",
+      of: "guide",
+      head: (open) => !app.room.big && open(GUIDE),
+      more: [
+        keysPart(fields),
+        h(
+          "p",
+          { class: "fine" },
+          [
+            farWords(fields),
+            ...sourcesOf(fields),
+            reportSource(fields),
+            app.room.big && GUIDE,
+          ]
+            .filter(Boolean)
+            .map((part, i) => [i > 0 && " ", part]),
+        ),
+      ],
+    }),
   ];
 }
 
@@ -110,13 +124,16 @@ export function runwaysPart(app, flight, plan) {
  * @param {Plan} plan
  * @param {(field: PlanField) => boolean} isDry whether a dry runway is counted
  *   though the forecast, or the pilot, says that it isn't
- * @returns {{ text: string, less: string, least: string, mark: "amber" | "open" | null }}
+ * @returns {{ text: string, less: string, least: string, mark: Mark | null }}
  */
 export function runwaysLine({ notes, fields }, isDry) {
   const note = notes.find(({ code }) => code === "runway");
   if (note) {
     const { text } = note;
-    return { text, ...inShort(text), mark: "amber" };
+    const isShort = fields.some(
+      ({ sums }) => sums.ends[0]?.verdict === "short",
+    );
+    return { text, ...inShort(text), mark: isShort ? "red" : "amber" };
   }
   /** What is left at each, once where a flight starts and ends at one. */
   const left = /** @type {Map<string, number>} */ (new Map());
@@ -254,6 +271,28 @@ const lacksPart = (app, reason, canKeep) =>
       link("own", "Enter your own distances", () => openOwn(app), "strong"),
   );
 
+/** What the Go part says where a forecast would tell, e.g. "none". */
+const COUNTED = /^(?:wind|temperature|pressure) not known, (.+) counted$/;
+
+/**
+ * What was counted in place of what nobody knows, the weather's in one line.
+ *
+ * @param {string[]} assumed
+ */
+function inPlaceOf(assumed) {
+  const weather = assumed.flatMap((one) => COUNTED.exec(one)?.[1] ?? []);
+  const others = assumed.filter((one) => !COUNTED.test(one));
+  return [
+    weather.length > 0 &&
+      sentence(
+        `${weather.map((one) => (one === "none" ? "no wind" : one)).join(", ")} counted`,
+      ),
+    ...others.map(sentence),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * What was counted for want of a forecast, and the way to one.
  *
@@ -269,7 +308,7 @@ const assumedPart = (app, flight, assumed) =>
     h(
       "span",
       null,
-      `${assumed.map(sentence).join(" ")} `,
+      `${inPlaceOf(assumed)} `,
       app.flightState(flight.id).air === null &&
         (isComing(flight.id)
           ? "Getting the forecast."
@@ -441,7 +480,12 @@ const aboutPart = (app, field, end, { own, others, canKeep, over }) =>
     { class: "tells" },
     worseWords(field, otherCross(field, end, over)),
     end.reason &&
-      h("span", { class: "says" }, dot(), h("b", null, unbroken(end.reason))),
+      h(
+        "span",
+        { class: "says" },
+        dot(end.verdict === "short" ? "red" : "amber"),
+        h("b", null, unbroken(end.reason)),
+      ),
     own.map((one) =>
       h(
         "span",

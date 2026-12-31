@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/saschagrunert/skydemon-connect/internal/distances"
 )
 
 // exampleOpen opens the example's files of the names in p.
@@ -496,6 +498,33 @@ func TestCopied(t *testing.T) {
 		); got !=
 			tc.want {
 			t.Errorf("%s: %s, want %s", tc.why, got, tc.want)
+		}
+	}
+}
+
+// The aircraft page has the distances and the crosswind the plan counts with.
+func TestAircraftPageDistances(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile}, opening{Name: exampleC172})
+	takeMine(t, p, `{"distances":[{"name":"Diamond DA40D","registration":"D-EXXX",`+
+		`"takeoffM":700,"landingM":0,"crossLimitKt":15}],"runways":[]}`)
+
+	for registration, want := range map[string]struct {
+		own     distances.Own
+		limitKt int
+	}{
+		"D-EXXX": {distances.Own{TakeoffM: 700, LandingM: 0}, 15},
+		"D-EYYY": {distances.Own{}, 0},
+	} {
+		page, err := p.aircraft(&AircraftPageArg{Aircraft: craftNamed(t, p, registration).Head.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if page.Known == nil || page.Known.Own != want.own || page.Known.MaxKg == 0 ||
+			page.CrossLimitKt != want.limitKt {
+			t.Errorf("%s: %+v, %d kt", registration, page.Known, page.CrossLimitKt)
 		}
 	}
 }

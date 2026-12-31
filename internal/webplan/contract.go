@@ -1395,7 +1395,10 @@ type AircraftPage struct {
 	Tanks       *AircraftTanks    `json:"tanks"`
 	Weights     *AircraftWeights  `json:"weights"`
 	Rate        *Rate             `json:"rate"`
-	Pair        *AircraftPair     `json:"pair"`
+	// Known and CrossLimitKt are as in Plan.
+	Known        *distances.Known `json:"known"`
+	CrossLimitKt int              `json:"crossLimitKt"`
+	Pair         *AircraftPair    `json:"pair"`
 }
 
 // Whose is whose an altitude or a power is, "" for nobody's.

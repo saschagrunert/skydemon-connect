@@ -20,6 +20,7 @@ import {
   settled,
   tap,
   textOf,
+  forgetAll,
 } from "./pilot.js";
 
 const KEY = "skydemonconnect.planner.powers";
@@ -153,7 +154,7 @@ browserTest(
 
     await goTo(again, "aircraft");
     await again.getByText("rates and powers, the names").waitFor();
-    await tap(again, "forget-all");
+    await forgetAll(again);
     await again.getByText("the power you picked last for each").waitFor();
     await Promise.all([again.waitForEvent("load"), tap(again, "forget-yes")]);
     await headline(again).getByText("Plan and compare").waitFor();

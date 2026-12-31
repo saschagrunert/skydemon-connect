@@ -300,7 +300,7 @@ func weatherNote(fields []PlanField, add adder) {
 			words[k] = mark.Words
 		}
 
-		text := one.called() + ": " + strings.Join(words, ", ") + "."
+		text := begun(called(one.Role, &one.Airfield)) + ": " + strings.Join(words, ", ") + "."
 		if !seen[text] {
 			seen[text] = true
 

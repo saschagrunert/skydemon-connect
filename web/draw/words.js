@@ -206,32 +206,42 @@ export function pointText({ id, coded }) {
 export const bold = (text) => [{ text, as: "bold" }];
 
 /**
- * What stands before a warning, so that it isn't told by its colour, with
- * a space that doesn't break.
+ * What stands before a warning, before what isn't enough, and before what is
+ * only to know, each with a space that doesn't break: of a shape of its own,
+ * as the page's marks, so that none is told by its colour alone.
  */
-const DOT = "●\u2002";
-/** And before what is only to know, as the page's open dot. */
-const RING = "○\u2002";
+const MARKS = { warning: "▲\u2002", bad: "⊗\u2002", open: "○\u2002" };
+
+/** @typedef {(text: string) => Span[]} Marked */
 
 /**
- * A warning, for a template of rich: only its dot is amber.
+ * A warning, for a template of rich: only its mark is amber.
  *
- * @param {string} text
- * @returns {Span[]}
+ * @type {Marked}
  */
 export const warning = (text) => [
-  { text: DOT, as: "warning" },
+  { text: MARKS.warning, as: "warning" },
+  { text, as: "clear" },
+];
+
+/**
+ * What isn't enough, or beyond a limit, for a template of rich: its mark is
+ * red.
+ *
+ * @type {Marked}
+ */
+export const bad = (text) => [
+  { text: MARKS.bad, as: "bad" },
   { text, as: "clear" },
 ];
 
 /**
  * What is to know of a figure that is right, for a template of rich.
  *
- * @param {string} text
- * @returns {Span[]}
+ * @type {Marked}
  */
 export const known = (text) => [
-  { text: RING, as: "open" },
+  { text: MARKS.open, as: "open" },
   { text, as: "clear" },
 ];
 
@@ -266,10 +276,9 @@ export const spans = (words) =>
  */
 export const plain = (words) =>
   spans(words)
+    .filter(({ as }) => !(as in MARKS))
     .map((span) => span.text)
-    .join("")
-    .replaceAll(DOT, "")
-    .replaceAll(RING, "");
+    .join("");
 
 /**
  * words with the texts of its spans changed.

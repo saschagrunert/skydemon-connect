@@ -15,6 +15,7 @@
  */
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
+/** @import { Mark } from "./parts.js" */
 /** @import { GoingOn } from "./trip.js" */
 
 import { extentOf } from "../draw/envelope.js";
@@ -27,7 +28,8 @@ import { clock, fuel, listed, number, unbroken } from "./text.js";
  * What there is to say of a balance beside its picture.
  *
  * @typedef {object} Verdict
- * @property {"amber" | "open"} mark the dot before it
+ * @property {Mark} mark what stands before it: red where it is outside,
+ *   amber where that depends on the tanks
  * @property {string} first
  * @property {string} second "" for nothing more
  */
@@ -71,7 +73,7 @@ export function goingOnWords({ balance, outside, room }, unit, over) {
       const own = besideOver(outside, over).filter(({ tanks }) => !tanks);
       return {
         words: own.length > 0 ? `balance ${listed(own.map(beyondBy))}` : "",
-        mark: "amber",
+        mark: "red",
       };
     }
   }
@@ -141,7 +143,7 @@ export function verdictOf(balance, minutes, unit, inHours, over) {
             second: `At worst ${outside.map(beyondBy).join(", or ")}.`,
           }
         : {
-            mark: "amber",
+            mark: "red",
             first: `Outside, ${beyondBy(outside[0])}`,
             second: [
               outsideWords(outside, minutes, inHours),
@@ -302,7 +304,7 @@ export function limitsPart(balance, picture) {
 export function balanceLine({ room }, flown) {
   const { full, short, least, mark } = briefly(flown);
   const shown = least === short ? short : roomy(short, least);
-  const isFine = mark !== "amber";
+  const isFine = mark === null || mark === "open";
   return h(
     "span",
     { class: "s", "aria-live": isFine ? "off" : null },
@@ -345,5 +347,6 @@ function briefly(flown) {
     alone: "balance outside",
     short: "balance outside",
   };
-  return { full: unbroken(alone), short, least: short, mark: "amber" };
+  const mark = flown.balance === "tanks" ? "amber" : "red";
+  return { full: unbroken(alone), short, least: short, mark };
 }

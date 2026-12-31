@@ -7,6 +7,8 @@
 import { emptyAt, phases } from "./flight.js";
 import { clamp } from "./geometry.js";
 import {
+  bestAt,
+  besidePlanned,
   costText,
   differenceText,
   factsOf,
@@ -37,6 +39,12 @@ const LEAST_WIDTH = 44;
 const NAME_WIDTH = 90;
 /** The bar's height. */
 const BAR = 8;
+/** What a key is the best at, by how much room there is for that. */
+const BEST = {
+  fuel: ["least fuel", "least"],
+  time: ["quickest", "fastest"],
+  "": [""],
+};
 /** What a key says in the place of its figures, a word each. */
 const BLOWN = ["wind", "too", "strong"];
 
@@ -67,6 +75,18 @@ const fuelWidth = (size, unit) => (choice) =>
   widthOf(fuelText(choice.trip ?? 0, unit), size, true);
 
 /**
+ * The width of the time and the fuel below each other, see besidePlanned.
+ *
+ * @type {(scene: Scene, size: number, unit: FuelUnit) => Width}
+ */
+const besideWidth = (scene, size, unit) => (choice) => {
+  const { time, fuel } = besidePlanned(scene, choice, unit);
+  return Math.max(
+    ...[time, fuel].map(({ words }) => widthOf(words, size, true)),
+  );
+};
+
+/**
  * What a choice costs, without its currency where that has no room. No head
  * says what it is, as over the rows, so where nothing else does a word.
  *
@@ -83,6 +103,35 @@ const costWords = (scene, choice, hasUnit) => {
 /** @type {(scene: Scene, size: number, hasUnit: boolean) => Width} */
 const costWidth = (scene, size, hasUnit) => (choice) =>
   widthOf(costWords(scene, choice, hasUnit), size, true);
+
+/** @type {(scene: Scene, size: number) => Width} */
+const moreCostWidth = (scene, size) => (choice) =>
+  hasCostLine(scene, true)
+    ? widthOf(
+        moreCostText(scene, choice) || costWords(scene, choice, false),
+        size,
+        true,
+      )
+    : 0;
+
+/**
+ * Whether the keys have a line for what the choices cost. Narrow ones only
+ * where that differs, as they say by how much, and has a sign that tells it
+ * from the other figures.
+ *
+ * @param {Pick<Scene, "list" | "money" | "plan">} scene
+ * @param {boolean} stacked
+ */
+export const hasCostLine = (scene, stacked) =>
+  hasCosts(scene.list) &&
+  (!stacked ||
+    (scene.money?.currency !== "" &&
+      scene.list.some((choice) =>
+        // Of a plan without a cost nobody knows by how much.
+        scene.plan.cost === null
+          ? choice.cost !== null
+          : /[1-9]/.test(moreCostText(scene, choice)),
+      )));
 
 /**
  * How much of what the choices cost there is room for: first goes how that
@@ -114,7 +163,7 @@ const warningWidth =
   (choice) => {
     const warnings = factsOf(choice, unit, scene.list)
       ? []
-      : warningsOf(choice, unit, scene.list);
+      : warningsOf(choice, unit, scene.list, true);
     return widthOf(formAt(warnings, form), SMALL);
   };
 
@@ -131,6 +180,38 @@ const lastWidth = (scene, unit, tag, form) => (choice) =>
         widthOf(choice.plan ? tag : differenceText(scene, choice, unit), SMALL),
         warningWidth(scene, unit, form)(choice),
       );
+
+/**
+ * The same of a narrow key, which says there what its choice is best at.
+ *
+ * @type {(scene: Scene, unit: FuelUnit, tag: string) => Width}
+ */
+const markedWidth = (scene, unit, tag) => (choice) =>
+  isBlown(choice)
+    ? widthOf(BLOWN[2], SMALL)
+    : Math.max(
+        widthOf(markWords(scene, choice, unit, tag)[1], SMALL, true),
+        warningWidth(scene, unit)(choice),
+      );
+
+/**
+ * What a narrow key says below its figures, and that in its shortest form.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {string} tag
+ */
+function markWords(scene, choice, unit, tag) {
+  if (choice.plan) {
+    return [tag, tag];
+  }
+  if (isTooHigh(scene, choice)) {
+    return ["too high", "too high"];
+  }
+  const forms = BEST[bestAt(scene, choice, unit)];
+  return [forms[0], forms[forms.length - 1]];
+}
 
 /**
  * The width of a choice's facts below each other, in their shortest form.
@@ -180,11 +261,10 @@ export function keyLines(width, scene, unit) {
  */
 const narrowWidth = (scene, unit, size, tag, named) => (choice) =>
   Math.max(
-    lastWidth(scene, unit, tag)(choice),
+    markedWidth(scene, unit, tag)(choice),
     nameWidth(size, named)(choice),
-    timeWidth(scene, size)(choice),
-    fuelWidth(size, unit)(choice),
-    costWidth(scene, size, false)(choice),
+    besideWidth(scene, size, unit)(choice),
+    moreCostWidth(scene, size)(choice),
     // Those of steps, which no other second line has to show in full.
     scene.question === "altitude"
       ? widthOf(formAt(choice.sub, Infinity), SMALL)
@@ -207,7 +287,7 @@ export function keyForm(full, scene, unit, lines) {
   const columns = Math.ceil(list.length / lines);
   const gap = gapOf(columns, full < 350);
   const width = (full - gap * (columns - 1)) / columns;
-  const planned = widest(list, lastWidth(scene, unit, "planned"));
+  const planned = widest(list, markedWidth(scene, unit, "planned"));
   const tag = columns > 5 && width - planned < 6 ? "plan" : "planned";
   // In a wide key a long name is cut, rather than standing at its edges.
   const named = width < 80 ? NAME_WIDTH : width - 16;
@@ -218,16 +298,16 @@ export function keyForm(full, scene, unit, lines) {
       widest(list, factsWidth(unit, list)),
     );
   /** @type {(size: number) => number} */
-  const besideWidth = (size) =>
+  const inOneLine = (size) =>
     widest(
       list,
       (choice) =>
         timeWidth(scene, size)(choice) + fuelWidth(size, unit)(choice),
     ) + 10;
 
-  let pad = width < 112 ? 8 : 10;
-  let size = besideWidth(13) > width - 2 * pad ? 12 : 13;
-  const stacked = columns > 3 || besideWidth(size) > width - 2 * pad;
+  let pad = width < 150 ? 8 : 10;
+  let size = inOneLine(13) > width - 2 * pad ? 12 : 13;
+  const stacked = columns > 3 || inOneLine(size) > width - 2 * pad;
   let close = false;
   if (stacked) {
     size = width - stackedWidth(13) < 7 ? 12 : 13;
@@ -239,14 +319,17 @@ export function keyForm(full, scene, unit, lines) {
     pad = clamp(Math.min(even, most), CLOSER, 8);
   }
   const room = width - 2 * pad;
-  const tagWidth = lastWidth(scene, unit, tag);
+  const tagWidth = stacked
+    ? markedWidth(scene, unit, tag)
+    : lastWidth(scene, unit, tag);
   const lasts = WARNING_FORMS.map((one) => lastWidth(scene, unit, tag, one));
   const sub = subPlace(list, columns, room, nameWidth(size), lasts);
   const facts = factPlace(list, columns, room, unit, tagWidth);
   // Where the plan itself has a warning, every key has a line for its own.
   // Else it stands in the place of the difference.
   const warned =
-    facts.facts === "none" && warningsOf(scene.plan, unit, list).length > 0;
+    facts.facts === "none" &&
+    warningsOf(scene.plan, unit, list, true).length > 0;
   const factLines = { none: 0, beside: 1, below: 2 }[facts.facts];
   return {
     columns,
@@ -459,18 +542,18 @@ export function keyElements(form, scene, choice, unit, left, top) {
         })),
   );
   y += BAR + 17;
-  const time = shortClock(choice.minutes ?? 0, scene.inHours);
-  elements.push(start(time, form.size, main));
-  y += form.stacked ? KEY_LINE : 0;
-  elements.push(
-    (form.stacked ? start : end)(
-      fuelText(choice.trip ?? 0, unit),
-      form.size,
-      main,
-    ),
-  );
+  const figures = form.stacked
+    ? besidePlannedLines(scene, choice, unit, main)
+    : [[shortClock(choice.minutes ?? 0, scene.inHours), main]];
+  figures.forEach(([words, of], i) => {
+    y += i > 0 ? KEY_LINE : 0;
+    elements.push(start(words, form.size, of));
+  });
+  if (!form.stacked) {
+    elements.push(end(fuelText(choice.trip ?? 0, unit), form.size, main));
+  }
 
-  if (hasCosts(scene.list)) {
+  if (hasCostLine(scene, form.stacked)) {
     y += KEY_LINE;
     const [cost, more] = costOf(form, scene, choice);
     elements.push(
@@ -492,16 +575,36 @@ export function keyElements(form, scene, choice, unit, left, top) {
 }
 
 /**
+ * The time and the fuel of a narrow key, each with its class.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {string} main
+ * @returns {[Words, string][]}
+ */
+function besidePlannedLines(scene, choice, unit, main) {
+  const { time, fuel } = besidePlanned(scene, choice, unit);
+  return [time, fuel].map(({ words, isLess }) => [
+    words,
+    isLess ? "fd-main fd-less" : main,
+  ]);
+}
+
+/**
  * What a key's choice costs, and how that compares where there is room.
  *
  * @param {KeyForm} form
  * @param {Scene} scene
  * @param {Choice} choice
  */
-const costOf = ({ costUnit, costMore }, scene, choice) => [
-  costWords(scene, choice, costUnit),
-  costMore ? moreCostText(scene, choice) : "",
-];
+const costOf = ({ stacked, costUnit, costMore }, scene, choice) =>
+  stacked
+    ? [moreCostText(scene, choice) || costWords(scene, choice, costUnit), ""]
+    : [
+        costWords(scene, choice, costUnit),
+        costMore ? moreCostText(scene, choice) : "",
+      ];
 
 /**
  * What a key says below its figures: how it compares, what is wrong, and
@@ -515,9 +618,11 @@ const costOf = ({ costUnit, costMore }, scene, choice) => [
  * @returns {{ words: Words, of: string, below?: boolean, right?: boolean }[]}
  */
 function lastLines(form, scene, choice, unit, room) {
-  const compared = choice.plan
-    ? { words: form.tag, of: "fd-tag" }
-    : { words: differenceText(scene, choice, unit), of: "fd-d" };
+  const compared = form.stacked
+    ? marked(scene, choice, unit, form.tag, room)
+    : choice.plan
+      ? { words: form.tag, of: "fd-tag" }
+      : { words: differenceText(scene, choice, unit), of: "fd-d" };
   const facts = factsOf(choice, unit, scene.list);
   if (facts) {
     const left = formAt(facts.left, form.leftForm);
@@ -529,7 +634,7 @@ function lastLines(form, scene, choice, unit, room) {
       { words: mass, of: "fd-d", below: true },
     ];
   }
-  const warnings = warningsOf(choice, unit, scene.list);
+  const warnings = warningsOf(choice, unit, scene.list, true);
   if (warnings.length === 0) {
     return [compared];
   }
@@ -537,6 +642,24 @@ function lastLines(form, scene, choice, unit, room) {
   return form.warned
     ? [compared, { words, of: "fd-d", below: true }]
     : [{ words, of: "fd-d" }];
+}
+
+/**
+ * What markWords has, as large a form as there is room for.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {string} tag
+ * @param {number} room
+ */
+function marked(scene, choice, unit, tag, room) {
+  const forms = markWords(scene, choice, unit, tag);
+  const isBest = !choice.plan && !isTooHigh(scene, choice);
+  return {
+    words: firstFitting(forms, room, SMALL, isBest),
+    of: choice.plan ? "fd-tag" : isBest ? "fd-less fd-best" : "fd-d",
+  };
 }
 
 /**

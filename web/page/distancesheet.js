@@ -5,7 +5,7 @@
  * weather minima, which are for all aircraft.
  */
 
-/** @import { Flight, Minima, OwnOf, Plan } from "../planner.d.ts" */
+/** @import { Known, Minima, OwnOf } from "../planner.d.ts" */
 /** @import { App } from "./types.d.ts" */
 
 import { isSameCraft } from "./carry.js";
@@ -29,7 +29,7 @@ import {
 } from "./lengthform.js";
 import { minimaFields, minimaFrom, minimaTyped } from "./minima.js";
 import { button, nb } from "./parts.js";
-import { craftName, craftOf } from "./picks.js";
+import { aircraftOf, craftOf } from "./picks.js";
 import { m } from "./runwaywords.js";
 import { weight as weightText } from "./text.js";
 
@@ -41,6 +41,15 @@ import { weight as weightText } from "./text.js";
  * @property {string} ceiling
  * @property {string} visibility
  * @property {string[]} wrong which of them can't be
+ */
+
+/**
+ * The aircraft whose figures they are, with those known.
+ *
+ * @typedef {object} CraftOwn
+ * @property {Pick<OwnOf, "name" | "registration">} craft
+ * @property {Known} known
+ * @property {number} crossLimitKt
  */
 
 let typed = /** @type {DistancesTyped | null} */ (null);
@@ -55,12 +64,48 @@ const TASKS = /** @type {const} */ ([
  *
  * @param {App} app
  */
-export function openOwn(app) {
-  const shown = shownOf(app);
+export const openOwn = (app) =>
+  openFigures(app, () => {
+    const shown = shownOf(app);
+    return (
+      shown && {
+        craft: craftOf(app, shown.flight, shown.plan),
+        known: shown.plan.known,
+        crossLimitKt: shown.plan.crossLimitKt,
+      }
+    );
+  });
+
+/**
+ * The same of an aircraft on its own page.
+ *
+ * @param {App} app
+ * @param {string} id Aircraft.id
+ */
+export const openOwnOf = (app, id) =>
+  openFigures(app, () => {
+    const craft = aircraftOf(app.state.list, id);
+    const page =
+      craft &&
+      app.planner?.ask("aircraft", {
+        ...{ aircraft: id, file: "", flight: "", picks: {} },
+        ...{ beside: "", levelFt: null, power: "" },
+      });
+    return craft && page?.known
+      ? { craft, known: page.known, crossLimitKt: page.crossLimitKt }
+      : null;
+  });
+
+/**
+ * @param {App} app
+ * @param {() => CraftOwn | null} ask asks anew, null once it is gone
+ */
+function openFigures(app, ask) {
+  const shown = ask();
   if (!shown) {
     return;
   }
-  const { crossLimitKt, known } = shown.plan;
+  const { crossLimitKt, known } = shown;
   const { own, book } = known;
   const text = (/** @type {number} */ figure) =>
     figure > 0 ? String(figure) : "";
@@ -74,7 +119,7 @@ export function openOwn(app) {
   app.sheet(
     "Your own figures",
     () => {
-      const now = shownOf(app);
+      const now = ask();
       return now && typed && ownPanel(app, now, typed);
     },
     () => leave(app, "own"),
@@ -115,7 +160,7 @@ function change(app, { name, registration }, next, minima) {
  * one.
  *
  * @param {DistancesTyped} typed
- * @param {Plan["known"]["book"]} book
+ * @param {Known["book"]} book
  */
 function figuresFrom(typed, book) {
   const [takeoffM, landingM] = TASKS.map(([task, key]) => {
@@ -139,17 +184,15 @@ function figuresFrom(typed, book) {
 
 /**
  * @param {App} app
- * @param {{ flight: Flight, plan: Plan }} shown
+ * @param {CraftOwn} shown
  * @param {DistancesTyped} typed
  */
-function ownPanel(app, { flight, plan }, typed) {
-  const { crossLimitKt, known } = plan;
+function ownPanel(app, { craft, known, crossLimitKt }, typed) {
   const { by, maxKg, book, own } = known;
   // It may have none at the maximum weight, but for less.
   const hasBook = by !== "";
   const hasFigure = book.takeoffM > 0 || book.landingM > 0;
   const hasOwn = own.takeoffM > 0 || own.landingM > 0;
-  const craft = craftOf(app, flight, plan);
   const keep = () => {
     const { minima, wrong } = minimaFrom(typed);
     const figures = figuresFrom(typed, book);
@@ -164,7 +207,7 @@ function ownPanel(app, { flight, plan }, typed) {
   return form(
     "own",
     keep,
-    h("h2", null, "Your figures for ", nb(craftName(app, flight, plan))),
+    h("h2", null, "Your figures for ", nb(craft.registration || craft.name)),
     h(
       "p",
       { class: "lead" },

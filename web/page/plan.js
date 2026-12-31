@@ -34,7 +34,7 @@ import {
   fitAlternate,
   uncounted,
 } from "./alternate.js";
-import { answers } from "./answers.js";
+import { PLANNED, answers } from "./answers.js";
 import { isLookedAt, some } from "./balance.js";
 import { isComing } from "./byitself.js";
 import { costCard, costLine } from "./cost.js";
@@ -42,6 +42,7 @@ import { fill, find, h, refill } from "./dom.js";
 import { closeRoute, isAlone } from "./files.js";
 import { fitParts, fuelCard, minimumLine } from "./fuel.js";
 import { focusTitle } from "./focus.js";
+import { fold, goToPart } from "./fold.js";
 import {
   AIRCRAFT_FOLDER,
   forSimBrief,
@@ -103,8 +104,8 @@ import {
   zuluOfDay,
 } from "./text.js";
 import { terrainLine } from "./terrain.js";
+import { tilesPart } from "./tiles.js";
 import {
-  bothPart,
   fitFlights,
   flightClose,
   flightsPart,
@@ -176,15 +177,16 @@ class PlanPage {
     // Kept, so that a screen reader says what a pick changes.
     this.answers = h("div", { class: "nums", "aria-live": "polite" });
     this.draw = h("div", { class: "draw" });
-    this.limits = h("p", { class: "limits" });
+    this.limits = h("div");
     this.terrain = h("div", { class: "over-ground" });
-    // Kept, for the line of the trip below the drawing of a phone.
-    this.trip = h("div");
     this.ruler = h("span", { class: "ruler", "aria-hidden": "true" });
     this.map = new MapPart(app);
     this.legs = h("section", { class: "log" });
     this.side = h("aside", { class: "side" });
-    this.runways = h("section", { class: "runways" });
+    this.runways = h("section", {
+      class: "runways",
+      "data-part": "runways",
+    });
     this.sends = h("section", { class: "sends" }, !this.big && sendButton(app));
     // Kept, so that a pick moves the flight in it.
     this.envelope = h("div");
@@ -200,7 +202,6 @@ class PlanPage {
         // Its words go on the drawing's own, see followDrawing.
         this.limits,
         this.terrain,
-        this.trip,
         this.ruler,
       ),
       this.map.element,
@@ -460,9 +461,8 @@ class PlanPage {
       "waits",
       isComing(flight.id) && this.did.air === null,
     );
-    fill(this.limits, limitsWords(app, flight, plan));
+    fill(this.limits, limitsPart(app, flight, plan));
     this.#writeTerrain();
-    fill(this.trip, !app.room.tablet && bothPart(app, flight, this.#totals));
     fill(
       this.legs,
       h(
@@ -507,7 +507,7 @@ class PlanPage {
   #writeTerrain() {
     this.app.fetchTerrain(this.plan.terrain.files);
     this.map.show(this.flight, this.plan);
-    fill(this.terrain, terrainLine(this.plan));
+    fill(this.terrain, terrainLine(this.plan, this.flight.fuelUnit));
   }
 
   /** @returns {Child[]} */
@@ -537,6 +537,7 @@ class PlanPage {
       this.#notes(notesOf(flight, plan)),
       (isCounted(plan) || big) && this.answers,
       isCounted(plan) && sincePart(app, flight, plan),
+      isCounted(plan) && !big && tilesPart(app, flight, plan),
     ];
   }
 
@@ -586,9 +587,11 @@ class PlanPage {
    */
   #runwaysNote() {
     const { app, plan } = this;
+    // A phone has a tile for it, where its aircraft is known.
     if (
-      !isCounted(plan) &&
-      !plan.fields.some(({ sums }) => sums.ends[0]?.needM)
+      isCounted(plan)
+        ? !app.room.big
+        : !plan.fields.some(({ sums }) => sums.ends[0]?.needM)
     ) {
       return null;
     }
@@ -607,15 +610,8 @@ class PlanPage {
         forms(app.room.tablet ? text : brief(text), brief(less)),
         h("span", { class: "tiny" }, brief(least)),
       ),
-      link("to-runways", "Runways", () => this.#toRunways()),
+      link("to-runways", "Runways", () => goToPart("runways")),
     );
-  }
-
-  /** Goes down to the runways, from the line that tells of them. */
-  #toRunways() {
-    const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    find("h2", this.runways).focus({ preventScroll: true });
-    this.runways.scrollIntoView({ behavior: isCalm ? "auto" : "smooth" });
   }
 
   /** @returns {Child[]} */
@@ -626,6 +622,25 @@ class PlanPage {
     const isHeavy = isTooHeavy(plan.weight);
     const isOut = isLookedAt(plan.balance);
     const goesOn = goingOn(app, flight, plan, this.#totals);
+    const cards = [
+      fuelCard(app, plan, {
+        unit: flight.fuelUnit,
+        craft: craftName(app, flight, plan),
+        change: isHeavy || isOut ? "" : change,
+        route: routeOf(flight, plan),
+        inHours: this.#inHours,
+        isWindy: this.did.air !== null,
+        goingOn: goesOn,
+      }),
+      (plan.fuel || plan.weight) &&
+        weightCard(app, plan, {
+          unit: flight.fuelUnit,
+          picture: this.envelope,
+          change,
+          inHours: this.#inHours,
+          goingOn: goesOn,
+        }),
+    ];
     return [
       big && h("div", { class: "go" }, handover(app, flight, plan)),
       big &&
@@ -645,23 +660,10 @@ class PlanPage {
         h(
           "div",
           { class: "cards" },
-          (plan.fuel || plan.weight) &&
-            weightCard(plan, {
-              unit: flight.fuelUnit,
-              picture: this.envelope,
-              change,
-              inHours: this.#inHours,
-              goingOn: goesOn,
-            }),
-          fuelCard(plan, {
-            unit: flight.fuelUnit,
-            craft: craftName(app, flight, plan),
-            change: isHeavy || isOut ? "" : change,
-            route: routeOf(flight, plan),
-            inHours: this.#inHours,
-            isWindy: this.did.air !== null,
-            goingOn: goesOn,
-          }),
+          // What a pick brings makes the fuel's higher or lower: last on a big
+          // screen, or it would move the other. Whether it is enough stands
+          // above, below what is left.
+          big ? cards.reverse() : cards,
           costCard(app, flight, plan, this.#money, this.#inHours),
         ),
     ];
@@ -691,6 +693,7 @@ class PlanPage {
     fitNames(this.legs);
     fitParts(this.side);
     fitRunways(this.runways);
+    refill(find(".reads", this.limits), this.#drawing?.unsaid ?? "");
     followDrawing(this.draw, this.limits);
     keepBlocksWhole(this.app, this.element);
   }
@@ -942,13 +945,18 @@ function basisWords(flight, plan, inHours) {
     const still = inHours ? time : time.replace(/ min$/, "");
     // A phone has no room for all of it behind hours, nor a small one ever.
     const inside = h("span", { class: inHours ? "mins" : "ample" }, " in");
-    // The narrowest has it in two lines, not in one for each word.
-    return [nb(still), inside, " still\u00a0air"];
+    // The narrowest has one line for it, which behind hours has less room.
+    return [
+      nb(still),
+      inside,
+      h("span", { class: "windless" }, " still\u00a0air"),
+      inHours && h("span", { class: "calm" }, " calm"),
+    ];
   }
   if (!flight.known || isOfSimBrief(flight, plan)) {
     return "in still air";
   }
-  return flight.otherPower ? `at ${cut(plan.picks.power)}` : "as planned";
+  return flight.otherPower ? `at ${cut(plan.picks.power)}` : PLANNED;
 }
 
 /**
@@ -1108,13 +1116,20 @@ function needBox(app, flight, plan) {
   const others = flight.questions.includes("aircraft")
     ? (app.planner?.choices(flight, "aircraft", picksOf(plan)) ?? [])
     : [];
+  // SimBrief's plan has its own time and fuel, so that is only to know.
+  const isKnown = flight.unknown !== "cruise" && isOfSimBrief(flight, plan);
   return h(
     "div",
-    { class: "need" },
+    { class: classes("need", isKnown && "plain") },
     h(
       "div",
       null,
-      h("p", null, dot(), h("span", null, needWords(app, flight, plan))),
+      h(
+        "p",
+        null,
+        dot(isKnown ? "open" : "amber"),
+        h("span", null, needWords(app, flight, plan)),
+      ),
       others.length > 0 &&
         h(
           "p",
@@ -1172,11 +1187,14 @@ function needWords({ room }, flight, plan) {
         : `open its file from ${AIRCRAFT_FOLDER}.`,
     ];
   }
-  const who = !craft
-    ? "The route doesn't say which aircraft it is for."
-    : isOfSimBrief(flight, plan)
-      ? ["SimBrief planned it for ", craft, "."]
-      : ["The route is for ", craft, ", which isn't here yet."];
+  if (isOfSimBrief(flight, plan)) {
+    return craft
+      ? [craft, " isn't here: its file brings time, fuel and weight."]
+      : "The aircraft's file brings time, fuel and weight.";
+  }
+  const who = craft
+    ? ["The route is for ", craft, ", which isn't here yet."]
+    : "The route doesn't say which aircraft it is for.";
   return [
     who,
     " For time, fuel and weight, ",
@@ -1273,7 +1291,43 @@ const hasWindWords = (app, flight) =>
   app.flightState(flight.id).air !== null || isComing(flight.id);
 
 /**
- * What the figures don't have in them, and what nobody has checked.
+ * What the figures don't have in them, what nobody has checked, and whose the
+ * weather is: folded but for what isn't checked, but on a big screen.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ */
+const limitsPart = (app, flight, plan) =>
+  fold(app, "limits", {
+    tag: "div",
+    of: "limits",
+    head: (open) => !app.room.big && open(uncheckedWords(app, flight, plan)),
+    more: limitsWords(app, flight, plan),
+  });
+
+/**
+ * What nobody has checked.
+ *
+ * @param {App} app
+ * @param {Flight} flight
+ * @param {Plan} plan
+ * @returns {Child}
+ */
+function uncheckedWords(app, flight, plan) {
+  const balance = uncheckedBalance(app, flight, plan);
+  return [
+    "Not checked: ",
+    balance && [balance, ", "],
+    isCounted(plan) &&
+      plan.fields.some(({ sums }) => !sums.ends[0]?.needM) &&
+      "runways, ",
+    "terrain, airspace.",
+  ];
+}
+
+/**
+ * What the figures don't have in them.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -1285,15 +1339,8 @@ function limitsWords(app, flight, plan) {
   const isNeeded = plan.flown.needed !== null;
   const route = routeOf(flight, plan);
   const { alternate } = route;
-  const balance = uncheckedBalance(app, flight, plan);
-  const unchecked = [
-    "Not checked: ",
-    balance && [balance, ", "],
-    isCounted(plan) &&
-      plan.fields.some(({ sums }) => !sums.ends[0]?.needM) &&
-      "runways, ",
-    "terrain, airspace.",
-  ];
+  // Else it is what opens this.
+  const unchecked = app.room.big ? uncheckedWords(app, flight, plan) : "";
   const isWindy = app.flightState(flight.id).air !== null;
   const isWindyNext = hasWindWords(app, flight);
   const left = [
@@ -1329,7 +1376,13 @@ function limitsWords(app, flight, plan) {
       models.split(/(ICON-\w+)/).map((some, i) => (i % 2 ? nb(some) : some)),
     ),
   ];
-  return [checks, credit, others && [h("br"), others]];
+  return [
+    // What the drawing has no room for, see #fit.
+    h("p", { class: "reads" }),
+    checks,
+    credit,
+    others && [h("br"), others],
+  ];
 }
 
 /**

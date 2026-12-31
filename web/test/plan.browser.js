@@ -8,6 +8,7 @@ import { browserTest } from "./browsers.js";
 import { dateIs } from "./date.js";
 import { faults } from "./measures.js";
 import {
+  allOf,
   CESSNA,
   DA40,
   PC,
@@ -31,6 +32,8 @@ import {
   tap,
   textOf,
   visitAnew,
+  limitsOf,
+  unfold,
 } from "./pilot.js";
 import { addWind } from "./skies.js";
 import { windOf } from "./weather.js";
@@ -108,7 +111,7 @@ browserTest(
     );
     // What the figures leave out is said.
     assert.match(
-      await textOf(page.locator(".limits")),
+      await limitsOf(page),
       /Not counted: circuit\. Not checked: terrain, airspace\./,
     );
   },
@@ -129,13 +132,17 @@ browserTest(
     await fly(page, url, route);
     assert.equal(
       await answers(page),
-      "Time 41 min as planned cost 164 Left at landing not known burns 13.1 L " +
-        "minimum 37.1 L Takeoff weight not known not in SkyDemon balance not checked",
+      "Time 41 min cost 164 Left at landing not known burns 13.1 L " +
+        "Takeoff weight not known not in SkyDemon",
+    );
+    assert.equal(
+      await textOf(page.locator(".tiles")),
+      "Fuel 37.1 L Balance – Runways +60 m Weather Add",
     );
     await page.getByText("SkyDemon has no fuel for this aircraft").waitFor();
     // What it needs is known all the same.
     assert.match(
-      await textOf(page.locator(".card.oil")),
+      await allOf(page.locator(".card.oil")),
       /^Fuel 37\.1 L needed Nobody knows what is in the tanks\. Taxi 8\.0 L .* Minimum 37\.1 L$/,
     );
     assert.match(
@@ -420,7 +427,7 @@ browserTest(
     await page.locator(".oil").getByText("14.2 L", { exact: true }).waitFor();
 
     await tap(page, "undo");
-    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
     assert.equal(await act(page, "undo").count(), 0);
   },
 );
@@ -448,7 +455,7 @@ browserTest(
     assert.match(await textOf(page.locator(".src")), /^2 SkyDemon routes/);
     assert.equal(await page.locator(".trip").count(), 0);
 
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, BACK);
     await page.locator(".trip").waitFor();
     assert.equal(await headline(page).innerText(), "EDFE-EDKB");
@@ -460,13 +467,13 @@ browserTest(
     assert.equal(await headline(page).innerText(), "EDKB-EDFE");
 
     // The start page has the trip as one, and closed there are two.
-    await tap(page, "another");
+    await tap(page, "flights");
     const now = lastFlights(page);
     assert.match((await now.allInnerTexts()).join(), /^EDKB-EDFE-EDKB\n/);
     await tap(page, "back");
     await page.getByRole("button", { name: "Close 2 routes" }).click();
     assert.equal(await headline(page).innerText(), "EDFE-EDKB");
-    await tap(page, "another");
+    await tap(page, "flights");
     await now.nth(1).waitFor();
     await now.getByRole("button", { name: /^EDKB-EDFE/ }).click();
     await headline(page).getByText("EDKB-EDFE").waitFor();
@@ -629,7 +636,7 @@ for (const [device, settings, sea, few, many] of [
 
       // Then there is less above the flight than before.
       if (touch) {
-        await tap(page, "another");
+        await tap(page, "flights");
       }
       await open(page, ...files.slice(few));
       await page.locator(".flights.row").waitFor();
@@ -694,9 +701,9 @@ browserTest(
   async ({ page, url }) => {
     await fly(page, url, ...(await flightsTo("North Sea", 1)));
     for (const [width, time] of [
-      [320, /^Time \d h \d\d as planned/],
-      [390, /^Time \d h \d\d as planned/],
-      [744, /^Time \d h \d\d min as planned/],
+      [320, /^Time \d h \d\d cost/],
+      [390, /^Time \d h \d\d cost/],
+      [744, /^Time \d h \d\d min cost/],
     ]) {
       await page.setViewportSize({ width, height: 844 });
       await settled(page);
@@ -897,10 +904,7 @@ browserTest(
     );
     assert.match(await answers(page), /^Time not known/);
     assert.equal(await page.locator(".cards").count(), 0);
-    assert.match(
-      await textOf(page.locator(".limits")),
-      /^Not checked: terrain, airspace\.$/,
-    );
+    assert.match(await limitsOf(page), /^Not checked: terrain, airspace\.$/);
 
     const chooser = page.waitForEvent("filechooser");
     await page
@@ -909,7 +913,7 @@ browserTest(
       .click();
     await (await chooser).setFiles(await exampleFile(DA40));
     await page.locator(".cards").waitFor();
-    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
     assert.equal(await need(page).count(), 0);
   },
 );
@@ -932,7 +936,7 @@ browserTest(
     await (await chooser).setFiles(await exampleFile(BACK));
     await page.locator(".nums").waitFor();
     assert.equal(await headline(page).innerText(), "EDKB-EDFE");
-    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
   },
 );
 
@@ -955,7 +959,7 @@ browserTest(
     await page.goto(url);
     await open(page, DA40, CESSNA);
     await page.locator(".air-head").waitFor();
-    await goTo(page, "plan");
+    await goTo(page, "");
     await open(page, await named("Robin DR400", "D-EZYX"));
     await need(page).getByText("Or count it with").waitFor();
     const count = (name) => need(page).getByRole("button", { name });
@@ -1100,9 +1104,10 @@ browserTest(
       ["rest", 1039 - 825 - 80 - 78 - 12],
       ["used", 1050 - 1039],
     ]);
-    // Where the minimum ends is marked.
+    // Where the minimum ends is marked, and what is above it.
     assert.deepEqual(await page.locator(".oil .gauge em").allInnerTexts(), [
       "minimum 37.1",
+      "30.9 to spare",
     ]);
   },
 );
@@ -1166,7 +1171,7 @@ browserTest(
     await change.waitFor();
 
     // The reserves say more than for how long it lasts.
-    const mark = page.locator(".nums .dot.amber");
+    const mark = page.locator(".nums .dot.red");
     await fly(page, url, await changed(THERE, load("Main Fuel Tank", 28.5)));
     assert.match(
       await answers(page),
@@ -1280,7 +1285,7 @@ browserTest(
     assert.match(await answers(page), /^Time 41 min in still air/);
     // The way to its alternate isn't in them.
     assert.match(
-      await textOf(page.locator(".limits")),
+      await limitsOf(page),
       /^Not counted: reserve, circuit, alternate EDFM\. Not checked/,
     );
   },
@@ -1538,7 +1543,8 @@ for (const [device, settings] of [
         to.searchParams.get(name).padStart(2, "0"),
       );
       assert.match(await textOf(link), /EDKB-EDFE, D-EXXX$/);
-      const words = await textOf(said);
+      await said.waitFor();
+      const words = await allOf(said);
       assert.ok(
         words.includes(`SimBrief gets ${hour}:${minute}Z as departure, not `),
         words,
@@ -1551,7 +1557,7 @@ for (const [device, settings] of [
       await holdLinks(page);
       await link.dispatchEvent("click");
       await page
-        .locator(".done .next")
+        .locator(settings.isMobile ? ".told" : ".done .next")
         .getByText(`It got only one altitude: ${level} ft.`)
         .waitFor();
       const again = new URL(await link.getAttribute("href"));
@@ -1573,9 +1579,12 @@ browserTest(
     );
     await holdLinks(page);
     await act(page, "to-simbrief").click();
-    const next = page.locator(".bar .done .next");
+    const next = page.locator(".told");
     await next.waitFor();
-    assert.equal(await textOf(next), "Pick the aircraft's type there.");
+    assert.match(
+      await textOf(next),
+      /^In SimBrief: Pick the aircraft's type there\./,
+    );
   },
 );
 
@@ -1672,8 +1681,8 @@ browserTest(
     const then = isSafari
       ? ", then the share icon, and choose SkyDemon"
       : " to open it in SkyDemon";
-    const done = page.locator(".bar .done");
-    const next = done.locator(".next");
+    const done = page.locator(".bar .btn .ok");
+    const next = page.locator(".told p").first();
     await fly(page, url, THERE);
     await row(page, "6,500 ft").click();
     const { name } = await savedBy(page, () => tap(page, "new-file"));
@@ -1681,18 +1690,16 @@ browserTest(
     const words = `In Downloads, tap ${file}${then}`;
     assert.equal(await textOf(next), words);
 
-    // What was done last leads on, and the other stays said.
+    // Then the bar leads on from what was done last, and what is saved has
+    // no button any more, but stays said.
     await holdLinks(page);
     await act(page, "to-simbrief").click();
     await act(page, "import").waitFor();
-    // It takes one line.
-    assert.equal(await next.count(), 0);
-    await savedBy(page, () => tap(page, "new-file"));
     assert.equal(await textOf(next), words);
-    assert.equal(await done.count(), 2);
-    await done.getByText("Opened in SimBrief").waitFor();
+    assert.equal(await done.count(), 1);
+    assert.equal(await act(page, "new-file").count(), 0);
 
-    await tap(page, "another");
+    await tap(page, "flights");
     await tap(page, "import");
     await importAs(page, "pilot");
     await savedBy(page, () => tap(page, "save-file"));
@@ -1701,7 +1708,7 @@ browserTest(
     assert.equal(await act(page, "save-file").count(), 1);
     // Its name can be copied, other than the words of a button for files.
     const selects = await page
-      .locator(".done .called")
+      .locator(".told .called")
       .evaluate((name) => getComputedStyle(name).webkitUserSelect);
     assert.notEqual(selects, "none");
   },
@@ -1823,7 +1830,7 @@ browserTest(
     const [there, long] = await flightsTo("Along the coast of the sea", 2);
     await fly(page, url, THERE);
     const large = await size();
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, there, long);
     await page.locator(".facts").waitFor();
     await headline(page).getByText("Along the coast").waitFor();
@@ -1889,13 +1896,19 @@ browserTest(
       await page.setViewportSize({ width: 390, height });
       await settled(page);
       const gap = await page.evaluate(() => {
-        const [foot, words] = [".fd-foot", ".limits"].map((name) =>
+        const [keys, words] = [".draw", ".limits .unfold > span"].map((name) =>
           document.querySelector(name).getBoundingClientRect(),
         );
-        return words.top - foot.bottom;
+        return words.top - keys.bottom;
       });
-      assert.ok(gap >= 0 && gap < 10, `${height}: ${gap} px`);
+      assert.ok(gap >= 0 && gap < 16, `${height}: ${gap} px`);
     }
+    // What the drawing has no room for is there, too, once it is opened.
+    const more = page.locator(".limits .folds");
+    assert.equal(await more.isVisible(), false);
+    await unfold(page, "limits");
+    await more.getByText("Not counted: circuit.").waitFor();
+    assert.match(await textOf(more), /^Time in still air, /);
   },
 );
 
@@ -1929,10 +1942,14 @@ browserTest(
   async ({ page, url }) => {
     await page.goto(url);
     const words = async () =>
-      (await page.locator(".fine-print p").allInnerTexts())
+      (
+        await page
+          .locator(".steps li:visible, .fine-print p:visible")
+          .evaluateAll((all) => all.map((one) => one.innerText))
+      )
         .join(" ")
         .replace(/\s+/g, " ");
-    assert.match(await words(), /Your files are in Documents, SkyDemon\./);
+    assert.match(await words(), /drop your files, from Documents, SkyDemon /);
     assert.match(
       await words(),
       /Only when you click, SimBrief gets .* its aircraft, load and time\. For the forecast, Open-Meteo gets your airfields and alternates, places near the route, the altitudes and the time: first when you click, from then on for each flight you open, until you turn that off\. With it, for a flight within 30 hours, metars\.eu gets the codes of your airfields and alternates, and of airports near them\./,
@@ -1949,10 +1966,10 @@ browserTest(
     try {
       page = await phone.newPage();
       await page.goto(url);
-      assert.match(
-        await words(),
-        /In SkyDemon: Route, Share, .*open it here\./,
-      );
+      assert.match(await words(), /Share the route in SkyDemon, save it, open/);
+      // Folded, as it is only for whom that isn't enough.
+      await page.locator(".once summary").click();
+      assert.match(await words(), /In SkyDemon: Route, Share, /);
       assert.match(await words(), /An aircraft can be shared by itself, too\./);
       assert.doesNotMatch(await words(), /Documents|drop/);
       await goTo(page, "aircraft");

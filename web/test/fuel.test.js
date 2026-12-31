@@ -72,7 +72,7 @@ test("fuel that is enough says for what, and by how much", () => {
 test("fuel that isn't enough says what it doesn't cover", () => {
   const covers = (short, more) => {
     const [mark, first, second] = said(needed(-3.2, short, more));
-    assert.deepEqual([mark, first], ["amber", "3.2 L below the minimum"]);
+    assert.deepEqual([mark, first], ["red", "3.2 L below the minimum"]);
     return second;
   };
   assert.equal(
@@ -112,13 +112,13 @@ test("fuel that doesn't get there says so before its reserves", () => {
   assert.deepEqual(
     said(needed(-40, "trip"), { empty: "Empty after 33 min." }),
     [
-      "amber",
+      "red",
       "8.0 L short for the trip",
       "Empty after 33 min. 40.0 L below the minimum.",
     ],
   );
   assert.deepEqual(said(needed(-55, "taxi")), [
-    "amber",
+    "red",
     "23.0 L short for the trip",
     "Not enough to taxi. 55.0 L below the minimum.",
   ]);
@@ -134,7 +134,7 @@ test("without a reserve set, enough isn't called enough", () => {
     `Covers the trip and the way to EDFM. ${none}`,
   ]);
   assert.deepEqual(said(needed(-2, "landing", { ...bare, final: 0 })), [
-    "amber",
+    "red",
     "2.0 L below the minimum",
     `Covers the trip and the way to EDFM, but not the landing fuel. ${none}`,
   ]);
@@ -168,7 +168,7 @@ test("enough without a part that isn't counted says so", () => {
     "Covers the trip and the reserves, but the way of the SID isn't counted.",
   ]);
   assert.deepEqual(short(["alternate"], needed(-3.2, "final", ALONE)), [
-    "amber",
+    "red",
     "3.2 L below the minimum",
     "Covers all but part of the final reserve. The way to the alternate " +
       "isn't counted.",

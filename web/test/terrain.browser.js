@@ -17,6 +17,7 @@ import {
   stopAfter,
   tap,
   textOf,
+  limitsOf,
 } from "./pilot.js";
 
 /** The folder of the files, and the one with the example's flights. */
@@ -26,8 +27,11 @@ const CENTRAL_EUROPE = "N40E000.gz";
 const hills = (page) => page.locator(".fd-hills path").first();
 /** What of them is near to the altitude, and the words then. */
 const steep = (page) => page.locator(".fd-hills .fd-steep").first();
-const low = (page) => page.locator(".terrain");
-const limits = (page) => textOf(page.locator(".limits"));
+const low = (page) =>
+  page
+    .locator(".draw .fd-say")
+    .filter({ hasText: / the highest ground within 5 NM/ });
+const limits = (page) => limitsOf(page);
 
 /** The names of the files asked for, each answered by answer, else as it is. */
 async function filesBy(page, answer = (route) => route.continue()) {
@@ -75,11 +79,12 @@ browserTest(
       .locator(".draw")
       .getByRole("radio", { name: /2,500 ft/ })
       .click();
-    await low(page).locator(".dot.amber").waitFor();
+    // The drawing says it, and only it.
     assert.match(
-      await textOf(low(page)),
-      /^(Only \d00 ft above|\d00 ft below|No higher than) the highest ground within 5 NM\.$/,
+      (await low(page).textContent()).replace(/\s/g, " "),
+      /^(⊗ \d00 ft below|⊗ As low as|▲ Only \d00 ft above) the highest ground within 5 NM$/,
     );
+    assert.equal(await page.locator(".terrain").count(), 0);
     await steep(page).waitFor();
     assert.deepEqual(asked, [CENTRAL_EUROPE]);
   },

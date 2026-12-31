@@ -1,14 +1,17 @@
 // The choices of the question asked: a row for each, or a key, as buttons
 // of which one is on.
 
-/** @import { Choice, FuelUnit } from "../planner.d.ts" */
+/** @import { Choice, FuelUnit, Ground } from "../planner.d.ts" */
 /** @import { Box, Frame, Scene } from "./types.d.ts" */
 
 import { blocks } from "./flight.js";
+import { aboveGround, groundMark } from "./hills.js";
 import { keyElements } from "./keys.js";
 import { PHASES, blockFacts, rowElements } from "./rows.js";
 import { spokenChoice } from "./scene.js";
+import { nearGround } from "./sentence.js";
 import { cut, svg, text } from "./svg.js";
+import { bad, plain } from "./words.js";
 
 /** The room left and right of a name alone in a key, px. */
 const NAME_PAD = 4;
@@ -90,8 +93,65 @@ export const optionElements = (frame, scene, unit) =>
         rx: 8,
       }),
       ...contentOf(frame, scene, choice, unit, box),
+      ...lowMarks(frame, box, middle - slab / 2),
     );
   });
+
+/** Where the mark of a low choice is from the edge of its key, px. */
+const MARK_IN = 9;
+
+/**
+ * The marks of a choice that is low above the ground, or no higher than that,
+ * of which markGround shows one: at the edge of its place, so that they take
+ * no room from its words.
+ *
+ * @param {Frame} frame
+ * @param {Box} box
+ * @param {number} top of what is seen of its place
+ */
+function lowMarks(frame, { left, right }, top) {
+  const at = frame.rows
+    ? `translate(${left + 1} ${top + 7})`
+    : `translate(${right - MARK_IN} ${top + 1})`;
+  return [
+    svg(
+      "g",
+      { class: "fd-low-mark", transform: at },
+      svg("path", { d: "M0-5.6 5.6 4.4H-5.6Z" }),
+    ),
+    svg(
+      "g",
+      { class: "fd-under-mark", transform: at },
+      svg("circle", { r: 5.2 }),
+      svg("path", { d: "M-2-2 2 2M2-2-2 2" }),
+    ),
+  ];
+}
+
+/**
+ * Marks the choices that are low above the ground, once that is known, for the
+ * eye and a screen reader.
+ *
+ * @param {Element} group
+ * @param {Scene} scene
+ * @param {FuelUnit} unit
+ * @param {(choice: Choice) => Ground} groundOf
+ */
+export function markGround(group, scene, unit, groundOf) {
+  for (const option of group.children) {
+    const id = option.getAttribute("data-id");
+    const choice = scene.list.find((one) => one.id === id);
+    const above = choice ? aboveGround(choice, groundOf(choice)) : null;
+    const mark = groundMark(above);
+    option.classList.toggle("fd-is-under", mark === bad);
+    option.classList.toggle("fd-is-low", Boolean(mark) && mark !== bad);
+    if (choice) {
+      const [, near = ""] = nearGround(above) ?? [];
+      const all = [spokenChoice(scene, choice, unit), plain(near)];
+      option.setAttribute("aria-label", all.filter(Boolean).join(", "));
+    }
+  }
+}
 
 /**
  * What stands in a choice's place.

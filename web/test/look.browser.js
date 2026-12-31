@@ -26,6 +26,7 @@ import {
   tappable,
   textOf,
   startAnew,
+  limitsOf,
 } from "./pilot.js";
 import { setAlways } from "./skies.js";
 import { always, windOf } from "./weather.js";
@@ -69,7 +70,9 @@ browserTest(
       const bar = document.querySelector(".bar");
       const bottomOf = (element) => element.getBoundingClientRect().bottom;
       return [...document.querySelectorAll("main [data-do], main [tabindex]")]
-        .filter((element) => element.checkVisibility())
+        .filter((element) =>
+          element.checkVisibility({ visibilityProperty: true }),
+        )
         .flatMap((element) => {
           // Where the bar is, so that the browser sees it on the page.
           window.scrollBy(0, bottomOf(element) - window.innerHeight);
@@ -350,7 +353,7 @@ browserTest(
     await fits("the aircraft of a route");
 
     // One without a registration goes by its name everywhere.
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, await changed(DA40, called(long, "")));
     await goTo(page, "aircraft");
     await page.locator(".chip").getByText(long).first().click();
@@ -360,16 +363,16 @@ browserTest(
 
 /**
  * The bar as it stands, px: the tabs from the window's left edge and foot,
- * the tops and heights of all that is in their row, how high the bar is
- * without the lines on what was done, and the sizes of its names. Then the
+ * the tops and heights of all that is in their row, how high the bar is, and
+ * the sizes of the tabs' names. Then those of the buttons, the
  * widths of the tabs and of the buttons, how far the last ends before the bar
  * does, whether what the keys focus stays clear of it, and how much of the
  * buttons' second lines is cut.
  */
 const footer = (page) =>
   page.evaluate(() => {
-    const [bar, tabs, done] = [".bar", ".tabs", ".done"].map((name) =>
-      document.querySelector(name === ".bar" ? name : `.bar ${name}`),
+    const [bar, tabs] = [".bar", ".bar .tabs"].map((name) =>
+      document.querySelector(name),
     );
     const boxOf = (element) => element.getBoundingClientRect();
     const only = (list) => [...new Set(list)];
@@ -377,7 +380,12 @@ const footer = (page) =>
     const buttons = [...bar.querySelectorAll(".btn")];
     const row = [tabs, ...buttons];
     const padding = getComputedStyle(document.documentElement);
-    const names = [...bar.querySelectorAll(".tab, .btn > span")];
+    const sizesOf = (names) =>
+      only(
+        [...bar.querySelectorAll(names)].map(
+          (one) => getComputedStyle(one).fontSize,
+        ),
+      );
     return {
       tabs: [left, innerHeight - top, width].map(Math.round),
       row: only(
@@ -385,10 +393,9 @@ const footer = (page) =>
           [boxOf(one).top - top, boxOf(one).height].map(Math.round).join(),
         ),
       ),
-      height: Math.round(
-        boxOf(bar).height - (done ? top - boxOf(done).top : 0),
-      ),
-      sizes: only(names.map((one) => getComputedStyle(one).fontSize)),
+      height: Math.round(boxOf(bar).height),
+      sizes: sizesOf(".tab"),
+      names: sizesOf(".btn > span:not(.sr)"),
       halves: [...tabs.children].map((one) => Math.round(boxOf(one).width)),
       widths: buttons.map((one) => Math.round(boxOf(one).width)),
       end: Math.round(boxOf(bar).right - boxOf(row.at(-1)).right),
@@ -405,7 +412,7 @@ const footer = (page) =>
 /** Whether the stop or comma behind a file's name is on the name's line. */
 const isStopAtName = (page) =>
   page.evaluate(() => {
-    const name = document.querySelector(".bar .done .called");
+    const name = document.querySelector(".told .called");
     const next = name?.nextSibling;
     // A word behind it may well begin the next line.
     if (!next || next.data.startsWith(" ")) {
@@ -462,19 +469,19 @@ const STATES = {
   "the start page": holdLinks,
   "no aircraft": (page) => goTo(page, "aircraft"),
   "a route without its aircraft": async (page) => {
-    await goTo(page, "plan");
+    await tap(page, "flights");
     await open(page, await changed(ROUTES[0], BARE));
     await act(page, "craft-file").waitFor();
   },
   "that in SimBrief": (page) => act(page, "to-simbrief").dispatchEvent("click"),
   "a SimBrief plan without aircraft": async (page) => {
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, await planFile());
     await page.locator(".only").waitFor();
   },
   "that in SkyDemon": async (page) => {
     await tap(page, "save-file");
-    await page.locator(".bar .done").waitFor();
+    await act(page, "save-file").locator("small .ok").waitFor();
   },
   "SimBrief's aircraft": async (page) => {
     await goTo(page, "aircraft");
@@ -482,7 +489,7 @@ const STATES = {
   },
   "a trip as planned": async (page) => {
     await goTo(page, "plan");
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, ROUTES[0], "EDFE-EDKB.flightplan", CESSNA);
     await page.locator(".leg").nth(1).waitFor();
     await page.locator(".leg").first().click();
@@ -506,17 +513,17 @@ const STATES = {
   },
   "a SimBrief plan": async (page) => {
     await goTo(page, "plan");
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, await planFile());
     await page.locator(".only").waitFor();
     await act(page, "save-file").waitFor();
   },
   "that plan in SkyDemon": async (page) => {
     await tap(page, "save-file");
-    await page.locator(".bar .done").waitFor();
+    await act(page, "save-file").locator("small .ok").waitFor();
   },
   "a route picked": async (page) => {
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, ...ROUTES, await longRoute());
     await page.locator(".plan .facts").waitFor();
     await ask(page, "Route");
@@ -541,7 +548,7 @@ const STATES = {
     await ask(page, "Altitude");
     await pick(page, "2,000 ft higher");
     await tap(page, "new-file");
-    await page.locator(".bar .done").waitFor();
+    await act(page, "new-file").locator(".ok").waitFor();
   },
 };
 
@@ -549,24 +556,27 @@ browserTest(
   "the tabs and the buttons have one place in the bar",
   PHONE,
   async ({ page, url }) => {
+    // The buttons say when: in wide digits.
+    await dateIs(page.context(), Date.parse("2026-06-20T20:48:00Z"));
     await page.goto(url);
     await awake(page);
     const first = new Map();
     for (const [state, go] of Object.entries(STATES)) {
       await go(page);
       await tappable(page);
-      for (const width of [320, 360, 380, 384, 390, 430, 720, 820]) {
+      for (const width of [320, 360, 380, 384, 390, 420, 450, 720, 820]) {
         // Low as in a phone's browser, and high.
         for (const height of width === 390 ? [664, 844] : [664]) {
           await page.setViewportSize({ width, height });
           await settled(page);
           const where = `${state} at ${width} px`;
-          const { halves, widths, end, isClear, cut, ...bar } =
+          const { names, halves, widths, end, isClear, cut, ...bar } =
             await footer(page);
           first.set(width, first.get(width) ?? bar);
           assert.deepEqual(bar, first.get(width), where);
           assert.deepEqual(bar.row, ["0,48"], where);
           assert.equal(bar.sizes.length, 1, where);
+          assert.ok(names.length <= 1, `${where}: ${names}`);
           assert.equal(bar.height, 64, where);
           assert.ok(isClear, where);
           assert.ok(await isStopAtName(page), where);
@@ -676,13 +686,14 @@ browserTest(
       await page.setViewportSize({ width, height: 664 });
       await assertHeard(page, "Save file for SkyDemon without aircraft");
     }
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, DA40);
     await goTo(page, "aircraft");
     await act(page, "to-skydemon").waitFor();
     for (const [width, ...seen] of [
       [360, ["SimBrief", "7 to copy"], ["SkyDemon", "new aircraft"]],
-      [390, ["To SimBrief", "7 to copy"], ["To SkyDemon", "starter aircraft"]],
+      [390, ["SimBrief", "7 to copy"], ["SkyDemon", "starter aircraft"]],
+      [430, ["To SimBrief", "7 to copy"], ["To SkyDemon", "starter aircraft"]],
     ]) {
       await page.setViewportSize({ width, height: 664 });
       await settled(page);
@@ -713,12 +724,12 @@ browserTest(
       const [[main, small]] = await words(page);
       assert.equal(main, "Plan in SimBrief");
       assert.match(small, line);
-      const fine = await textOf(page.locator(".limits"));
+      const fine = await limitsOf(page);
       assert.doesNotMatch(fine, /altitude/);
       await act(page, "to-simbrief").dispatchEvent("click");
-      const next = page.locator(".bar .done .next");
+      const next = page.locator(".told");
       await next.waitFor();
-      const got = `It got only one altitude: ${level}.`;
+      const got = `In SimBrief: It got only one altitude: ${level}. Close`;
       assert.equal(await textOf(next), got);
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 664 });
@@ -761,19 +772,23 @@ browserTest(
         );
       }
     }
-    // What was done stands above what comes next.
+    // What was done is on its button, which is one to do it again.
     await holdLinks(page);
     await act(page, "to-simbrief").dispatchEvent("click");
-    await page.locator(".bar .done").waitFor();
+    // There is room for two: first for the file, as long as it isn't saved.
+    await page.locator('.bar [data-do="import"]').waitFor();
+    assert.equal(await page.locator(".bar .opened").count(), 0);
+    await tap(page, "new-file");
+    await page.locator(".bar .opened").waitFor();
     const tops = await page
-      .locator(".bar :is(.done, .btn, .tabs)")
+      .locator(".bar :is(.btn, .tabs)")
       .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
-    const [tabs, done, main, second] = tops;
-    assert.ok(tabs < done && done < main && main < second, String(tops));
-    assert.match(
-      await textOf(page.locator(".bar .done")),
-      /^Opened in SimBrief \d\d:\d\dZ ?Again$/,
-    );
+    const [tabs, main, second] = tops;
+    assert.ok(tabs < main && main < second, String(tops));
+    const [[name, when]] = await words(page);
+    assert.equal(name, "SimBrief");
+    assert.match(when, /^\d\d:\d\dZ$/);
+    await assertHeard(page, /^Opened in SimBrief \d\d:\d\dZ\. Again$/);
   },
 );
 

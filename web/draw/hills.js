@@ -8,17 +8,62 @@
 import { clamp, lerp } from "./geometry.js";
 import { alongOf, perNM } from "./shape.js";
 import { svg, through } from "./svg.js";
-import { number } from "./words.js";
+import { bad, number, warning } from "./words.js";
 
-/** The least above the ground that isn't low, as terrain.js has it, ft. */
+/** The least above the ground that isn't low, ft. */
 export const CLEAR = 1000;
+
+/** How far a place of the ground may be from a point it is at, NM. */
+const AT_POINT = 0.06;
+
+/**
+ * The highest a choice gets, down to a hundred feet, as it is only about as
+ * high as that, Infinity where it reaches its altitudes.
+ *
+ * @param {Choice} pick
+ */
+const mostOf = (pick) =>
+  pick.reached ? Infinity : Math.floor(pick.top / 100) * 100;
+
+/**
+ * How far a choice's altitudes are above the ground where that is the least,
+ * ft, below 0 the ground is higher, null as long as nobody knows it: as Go has
+ * it of the flight as picked, see TerrainLeg.
+ *
+ * @param {Choice} choice
+ * @param {Ground} ground of its route
+ */
+export function aboveGround(choice, { nm, ft }) {
+  const { points, levels } = choice;
+  const most = mostOf(choice);
+  const all = levels.flatMap((level, i) =>
+    ft
+      .filter(
+        (_, k) =>
+          nm[k] >= points[i].nm - AT_POINT &&
+          nm[k] <= points[i + 1].nm + AT_POINT,
+      )
+      .map((top) => Math.min(level, most) - top),
+  );
+  return all.length > 0 ? Math.min(...all) : null;
+}
+
+/**
+ * The mark of a flight so far above the ground, null for none: a hint, which
+ * never says that an altitude is clear.
+ *
+ * @param {number | null} above
+ */
+export const groundMark = (above) =>
+  above === null || above >= CLEAR ? null : above > 0 ? warning : bad;
 
 /** A mountain before the height of the highest hill. */
 const PEAK = "▲ ";
 
 /**
  * The hills, and in amber what of them is less than CLEAR below the altitude
- * of the leg above it, or how high the flight gets below that.
+ * of the leg above it, or how high the flight gets below that, in red what is
+ * as high as that, or higher.
  *
  * @param {Frame} frame
  * @param {Choice} pick
@@ -30,22 +75,67 @@ export function hillElements(frame, pick, shape, ground) {
   if (tops.length === 0) {
     return [];
   }
-  const most = pick.reached ? Infinity : Math.floor(pick.top / 100) * 100;
-  const caps = pick.levels.flatMap((level, i) => {
-    const [from, to] = [pick.points[i].nm, pick.points[i + 1].nm];
-    const over = tops.filter(
-      (_, k) => ground.nm[k] >= from && ground.nm[k] <= to,
-    );
-    const low = frame.y(Math.min(level, most) - CLEAR);
-    return capsOf(over, clamp(low, frame.sky, frame.axis));
-  });
+  const most = mostOf(pick);
+  /** @type {(less: number) => ReturnType<typeof capsOf>} */
+  const capsFrom = (less) =>
+    pick.levels.flatMap((level, i) => {
+      const [from, to] = [pick.points[i].nm, pick.points[i + 1].nm];
+      const over = tops.filter(
+        (_, k) => ground.nm[k] >= from && ground.nm[k] <= to,
+      );
+      const low = frame.y(Math.min(level, most) - less);
+      return capsOf(over, clamp(low, frame.sky, frame.axis));
+    });
+  // The hill is torn off where it is higher than the sky.
+  const torn = tornTops(frame, tops);
   return [
     svg("path", { d: areaOf(tops, frame.axis) }),
-    ...caps.flatMap(({ y, row }) => [
+    ...capsFrom(CLEAR).flatMap(({ y, row }) => [
       svg("path", { class: "fd-steep", d: areaOf(row, y) }),
       svg("path", { class: "fd-ridge", d: through(row) }),
     ]),
+    ...capsFrom(0).flatMap(({ y, row }) => [
+      svg("path", { class: "fd-under", d: areaOf(row, y) }),
+      svg("path", { class: "fd-ridge fd-over", d: through(row) }),
+    ]),
+    ...torn.map((d) => svg("path", { class: "fd-torn", d })),
   ];
+}
+
+/** How wide and how high a tooth of a hill's torn edge is, px. */
+const TOOTH = { width: 5, height: 4 };
+
+/**
+ * The jagged edges of what is higher than the sky, which is cut off there:
+ * without them it looks like a plateau.
+ *
+ * @param {Frame} frame
+ * @param {[number, number][]} tops
+ */
+function tornTops({ sky }, tops) {
+  /** @type {[number, number][]} */
+  const spans = [];
+  tops.forEach(([x, y], i) => {
+    if (y > sky) {
+      return;
+    }
+    if (i > 0 && tops[i - 1][1] <= sky) {
+      spans[spans.length - 1][1] = x;
+    } else {
+      spans.push([x, x]);
+    }
+  });
+  return spans
+    .filter(([from, to]) => to - from >= 2 * TOOTH.width)
+    .map(([from, to]) => {
+      const count = Math.round((to - from) / TOOTH.width);
+      /** @type {[number, number][]} */
+      const teeth = Array.from({ length: count + 1 }, (_, i) => [
+        lerp(from, to, i / count),
+        sky + (i % 2) * TOOTH.height,
+      ]);
+      return areaOf(teeth, sky - TOOTH.height / 2);
+    });
 }
 
 /**
@@ -107,7 +197,9 @@ const crossing = ([x1, y1], [x2, y2], y) => [
 ];
 
 /**
- * Sets the height of the highest hill at it, where nothing else is.
+ * Sets the height of the highest hill at it, where nothing else is, or as
+ * near to that as there is room: it is always told. It has the mark's colour
+ * where the flight is low there.
  *
  * @param {Places} places
  * @param {Choice} pick
@@ -130,6 +222,8 @@ export function setPeak(places, pick, shape, ground) {
   const [from, y] = tops[first];
   const [to] = tops[last];
   const words = `${PEAK}${number(most)} ft`;
+  const mark = groundMark(aboveGround(pick, ground));
+  const of = classes(mark);
   /** @type {Candidate[]} */
   const candidates = [];
   // Rather right below its top than on it, else deeper in the hill, and rather
@@ -153,5 +247,33 @@ export function setPeak(places, pick, shape, ground) {
       });
     }
   }
-  places.place(candidates, { size: small });
+  if (places.place(candidates, { size: small, of })) {
+    return;
+  }
+  // Rather beside the hill than nowhere, and rather across a line than that.
+  const middle = (from + to) / 2;
+  const anywhere = () => {
+    /** @type {Candidate[]} */
+    const all = [];
+    for (let base = frame.sky + small + 2; base < frame.axis; base += 4) {
+      for (let px = 0; px <= frame.width / 2; px += 6) {
+        for (const x of [middle - px, middle + px]) {
+          const cost = px / 20 + Math.abs(base - y) / 40;
+          all.push({ cost, x, y: base, words, anchor: "middle" });
+        }
+      }
+    }
+    return all;
+  };
+  if (!places.place(anywhere(), { size: small, of })) {
+    places.place(anywhere(), { size: small, of, crosses: true });
+  }
 }
+
+/**
+ * The class of the highest hill's height by the mark of the flight above it.
+ *
+ * @param {ReturnType<typeof groundMark>} mark
+ */
+const classes = (mark) =>
+  `fd-peak${mark === bad ? " fd-over" : mark ? " fd-near" : ""}`;

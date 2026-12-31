@@ -259,7 +259,7 @@ export const aircraftStored = (page, text = "") =>
  */
 export const tappable = (page) => page.locator("html:not(.settling)").waitFor();
 
-/** Goes to a page by its tab, "plan" or "aircraft". */
+/** Goes to a page by its tab: "plan", "aircraft", or "" for the flights. */
 export const goTo = (page, name) =>
   page.locator(`.tab[href="#${name}"]`).locator("visible=true").click();
 
@@ -311,6 +311,55 @@ export async function savedBy(page, act) {
 /** A text of the page with its fixed spaces as plain ones, in one line. */
 export const textOf = async (locator) =>
   (await locator.innerText()).replace(/\s+/g, " ").trim();
+
+/** The same of a part that may be folded, with all there is in it. */
+export const allOf = (locator) =>
+  locator.evaluate((element) => {
+    const isFolded = element.classList.contains("folded");
+    element.classList.remove("folded");
+    const words = element.innerText.replace(/\s+/g, " ").trim();
+    element.classList.toggle("folded", isFolded);
+    return words;
+  });
+
+/** Opens a part of the page that a phone has folded, e.g. "fuel". */
+export const unfold = async (page, name) => {
+  await page.locator(`[data-part="${name}"]`).waitFor();
+  const button = page.locator(`.folded [data-do="fold-${name}"]`);
+  if (await button.isVisible()) {
+    await button.click();
+  }
+};
+
+/** Asks to forget everything, at the foot of the aircraft page. */
+export const forgetAll = async (page) => {
+  await unfold(page, "stored");
+  await tap(page, "forget-all");
+};
+
+/** What the page says of what isn't counted or checked. */
+export const limitsOf = (page) => allOf(page.locator(".limits"));
+
+/**
+ * What is said of the runways above the drawing, and with which mark: in a
+ * line, or aloud by the tile a smaller screen has.
+ */
+export const runwaysSaid = (page) =>
+  page.evaluate(() => {
+    const tile = document.querySelector('[data-do="tile-runways"]');
+    const line = document.querySelector(".strip-line");
+    const dot = (tile ?? line).querySelector(".dot");
+    const words = tile
+      ? tile.getAttribute("aria-label").replace(/^Runways: /, "")
+      : line.innerText;
+    return {
+      words: words
+        .replace(/\s+/g, " ")
+        .replace(/ Runways$/, "")
+        .trim(),
+      mark: dot ? dot.className.replace("dot ", "") : "",
+    };
+  });
 
 /** The page's three answers and what is said below them. */
 export const answers = (page) => textOf(page.locator(".nums"));
@@ -366,3 +415,10 @@ export const fakeClipboard = (page) =>
     });
     document.execCommand = () => false;
   });
+
+/** Where the runways' figures are from, also where that is folded. */
+export const sourcesOf = async (page) =>
+  (await page.locator(".runways .fine").last().textContent()).replace(
+    /\s+/g,
+    " ",
+  );

@@ -10,6 +10,7 @@
 
 import { isAlways, setAlways } from "./always.js";
 import { h } from "./dom.js";
+import { fold } from "./fold.js";
 import { forgetAircraft, forgetAll, keepAircraft } from "./keep.js";
 import { isInLast, keepsFlights, lastCount } from "./lastkept.js";
 import { button, dot, link, nb } from "./parts.js";
@@ -99,10 +100,7 @@ function askToForget(app, { id, name, registration }) {
  */
 export function storedPart(app) {
   const { name: user, onDevice } = keptUser();
-  return h(
-    "section",
-    { class: "stored" },
-    h("h2", null, "On this device"),
+  const more = [
     h(
       "p",
       { class: "fine" },
@@ -127,7 +125,13 @@ export function storedPart(app) {
       ),
     alwaysLine(app),
     link("forget-all", "Forget everything", () => askToForgetAll(app)),
-  );
+  ];
+  return fold(app, "stored", {
+    tag: "section",
+    of: "stored",
+    head: (open) => h("h2", null, open("On this device")),
+    more,
+  });
 }
 
 /**
@@ -200,6 +204,6 @@ const question = ({ title, lead, yes, nay, act, no }) =>
     { class: "panel question" },
     h("h2", null, title),
     h("p", { class: "lead" }, lead),
-    button("forget-yes", yes, act, { main: true }),
+    button("forget-yes", yes, act, { class: "danger" }),
     button("forget-no", nay, no),
   );

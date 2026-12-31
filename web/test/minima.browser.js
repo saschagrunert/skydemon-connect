@@ -58,6 +58,12 @@ windTest(
       await textOf(page.locator(".notes")),
       /EDFE: ceiling 1,200 ft, visibility 3 km, thunderstorm for a time/,
     );
+    const tile = act(page, "tile-weather");
+    assert.equal(await tile.locator(".dot.amber").count(), 1);
+    assert.match(
+      await tile.getAttribute("aria-label"),
+      /^Weather: EDFE ceiling 1,200.ft, \d+ kt/,
+    );
     await settled(page);
     assert.deepEqual(await faults(page), []);
   },

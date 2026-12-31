@@ -22,6 +22,7 @@ import {
   tap,
   textOf,
   keptOwn,
+  forgetAll,
 } from "./pilot.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -186,7 +187,7 @@ browserTest(
     assert.equal((await kept(page)).browser[PREFIX + "rates"], undefined);
 
     await goTo(page, "aircraft");
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
     assert.deepEqual((await kept(page)).browser, {});
   },
@@ -231,7 +232,7 @@ browserTest(
   async ({ page, url }) => {
     await example(page, url);
     // Nobody knows the currency here, so a word says what it is.
-    assert.match(await answers(page), /as planned cost 164 /);
+    assert.match(await answers(page), /^Time 41 min cost 164 /);
     await tap(page, "rate");
     await page.locator("#rate-hourly").fill("300");
     await page.locator("#rate-currency").selectOption("GBP");
@@ -239,12 +240,13 @@ browserTest(
     assert.deepEqual(await faults(page, { touch: true }), []);
     await tap(page, "keep-rate");
     await pane(page).waitFor({ state: "hidden" });
-    assert.match(await answers(page), /as planned £205 /);
+    assert.match(await answers(page), /^Time 41 min £205 /);
     assert.deepEqual((await kept(page)).browser, {});
     await row(page, "Aircraft").click();
     await row(page, "D-EYYY").click();
-    // As much as there is room for.
-    assert.match(await answers(page), /\+1 min £137, −£68 /);
+    // The choice itself has what it costs, and has it once.
+    assert.match(await answers(page), /^Time 42 min \+1 min Left at /);
+    assert.match(await row(page, "D-EYYY").textContent(), /£137\s?−£68/);
     assert.deepEqual(await faults(page, { touch: true }), []);
   },
 );

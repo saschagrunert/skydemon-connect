@@ -58,9 +58,9 @@ export function reportsPart(field) {
         report.station !== all[i - 1]?.station && whereLine(report),
         h(
           "span",
-          null,
+          { class: "report" },
           h("span", { class: "which" }, `${report.head}: `),
-          report.said,
+          factsOf(report.said),
           " ",
         ),
       ]),
@@ -88,6 +88,33 @@ export function reportsPart(field) {
       ),
     ),
   );
+}
+
+/**
+ * What a report says of now, each fact by itself, and behind them what it
+ * says of later, or doesn't tell. What only has a meaning with the fact before
+ * it stays with that, as gusts do.
+ *
+ * @param {string} said
+ */
+function factsOf(said) {
+  const [now, ...later] = said.split(/\. (?=[A-Z])/);
+  const facts = now.split(/, (?!gusts |\d{3}° to )/);
+  return [
+    h(
+      "span",
+      { class: "facts-now" },
+      facts.map((fact, i) => [
+        i > 0 && h("span", { class: "sr comma" }, ", "),
+        h("span", { class: "fact" }, fact),
+      ]),
+    ),
+    later.length > 0 && [
+      h("span", { class: "sr comma" }, ". "),
+      " ",
+      later.join(". "),
+    ],
+  ];
 }
 
 /**

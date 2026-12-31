@@ -31,7 +31,7 @@ const SIMBRIEF = "https://dispatch.simbrief.com/";
  * Why there is no plan.
  *
  * @typedef {object} Failure
- * @property {Problem["code"] | FetchCode} code
+ * @property {Problem["code"] | FetchCode | "no-user"} code
  * @property {string} detail what else is known of it, "" for nothing
  */
 
@@ -263,7 +263,7 @@ function wordsOf({ code, detail }) {
     case "late":
       return {
         text: "SimBrief doesn't answer.",
-        more: "Try again in a minute. SkyDemon files open without it.",
+        more: "Try again in a minute.",
         file: true,
       };
     case "unreachable":
@@ -271,6 +271,13 @@ function wordsOf({ code, detail }) {
         text: "SimBrief can't be reached from this page.",
         more: "It may be down, or a blocker in this browser keeps the page from it.",
         file: true,
+      };
+    case "no-user":
+      return {
+        text: "Type your SimBrief user name first.",
+        more: "",
+        who: true,
+        none: true,
       };
     case "simbrief-user":
       return {
@@ -350,9 +357,14 @@ function panel(app) {
     "form",
     {
       class: "ask",
+      novalidate: true,
       /** @param {Event} event */
       onsubmit: (event) => {
         event.preventDefault();
+        if (importing.user.trim() === "") {
+          fail(app, { code: "no-user", detail: "" });
+          return;
+        }
         void ask(app);
       },
     },
@@ -361,7 +373,11 @@ function panel(app) {
     h(
       "button",
       { class: "btn main", type: "submit", "data-do": "import-go" },
-      h("span", null, words ? "Try again" : "Import"),
+      h(
+        "span",
+        null,
+        words && importing.failure?.code !== "no-user" ? "Try again" : "Import",
+      ),
     ),
     words?.plan &&
       button("open-simbrief", "Open SimBrief", () => {}, {
@@ -369,6 +385,12 @@ function panel(app) {
         href: SIMBRIEF,
       }),
     words && !words.none && asFile(words),
+    // A sheet has its own way out.
+    app.state.page === "start" &&
+      link("import-cancel", "Cancel", () => {
+        rest();
+        app.draw();
+      }),
   );
 }
 
@@ -378,7 +400,7 @@ const said = ({ text, more }) =>
     "div",
     { class: "said", role: "alert" },
     h("p", null, dot(), h("span", null, text)),
-    h("p", { class: "then" }, more),
+    more && h("p", { class: "then" }, more),
   );
 
 /** Who the pilot is at SimBrief, and whether to remember it. */
@@ -432,7 +454,7 @@ function asFile({ file }) {
     h(
       "p",
       { class: "fine" },
-      "Or bring it as a file: ",
+      "Or ",
       h(
         "a",
         {
@@ -441,9 +463,9 @@ function asFile({ file }) {
           rel: "noopener noreferrer",
           "data-do": "import-address",
         },
-        "show the plan",
+        "show it in a new tab",
       ),
-      " in a new tab, save that page, then open it here.",
+      ", save that page, and open it here.",
     ),
     pick,
   );

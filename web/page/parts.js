@@ -195,11 +195,13 @@ export const nb = (...text) =>
   h("span", { class: classes("nb", !isShort(text.join("")) && "own") }, text);
 
 /**
- * A dot before a text: amber for what to look at, red for what isn't enough,
- * open for what to know.
+ * What stands before a text: an amber triangle for what to look at, a red
+ * disc for what isn't enough or beyond a limit, an open ring for what to know.
  *
- * @param {"amber" | "red" | "open"} [kind]
+ * @typedef {"amber" | "red" | "open"} Mark
  */
+
+/** @param {Mark} [kind] */
 export const dot = (kind = "amber") => h("i", { class: "dot " + kind });
 
 /**
@@ -208,7 +210,7 @@ export const dot = (kind = "amber") => h("i", { class: "dot " + kind });
  *
  * @param {string} after the title of the one before
  * @param {string} words
- * @param {"amber" | "open" | null} [mark] the dot before it
+ * @param {Mark | null} [mark] what stands before it
  * @returns {Child}
  */
 export const withoutRefuelling = (after, words, mark = null) => [
@@ -234,6 +236,15 @@ export const tick = () =>
   );
 
 /**
+ * Whether a notice only confirms what was done, so that it needn't stay: not
+ * one that a flight lacks its wind, nor one with what to do next.
+ *
+ * @param {Notice} notice
+ */
+export const isBrief = ({ isFine, stays, before, more }) =>
+  isFine === true && !stays && before === undefined && !more;
+
+/**
  * What went wrong, or what there is to know, with the ways on.
  *
  * @param {Notice} notice
@@ -243,12 +254,15 @@ export const noticeBox = (notice, close) =>
   h(
     "div",
     // Not "notice", as extensions take away what is called so.
-    { class: "told", role: notice.isFine ? "status" : "alert" },
+    {
+      class: classes("told", isBrief(notice) && "brief"),
+      role: notice.isFine ? "status" : "alert",
+    },
     notice.lines.map((line) =>
       h(
         "p",
         null,
-        dot(notice.isFine ? "open" : "amber"),
+        isBrief(notice) ? tick() : dot(notice.isFine ? "open" : "amber"),
         h("span", null, line),
       ),
     ),

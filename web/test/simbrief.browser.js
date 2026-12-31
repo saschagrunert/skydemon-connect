@@ -181,9 +181,8 @@ simbriefTest(
   async ({ page, url, simbrief }) => {
     await page.goto(url);
     await tap(page, "import");
-    // Nothing typed: the browser says so itself.
     await tap(page, "import-go");
-    assert.equal(await said(page).count(), 0);
+    await said(page).getByText("Type your SimBrief user name first.").waitFor();
     await importAs(page, "a b/c");
     await said(page).getByText("can't be a SimBrief user name").waitFor();
     assert.equal(simbrief.asked.length, 0);

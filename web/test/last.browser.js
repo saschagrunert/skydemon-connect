@@ -33,6 +33,8 @@ import {
   tap,
   textOf,
   refuseFlights,
+  forgetAll,
+  unfold,
 } from "./pilot.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -164,8 +166,12 @@ browserTest(
     assert.equal(await headline(page).textContent(), "Your flights");
     assert.equal(await page.locator(".start .lead").count(), 0);
     assert.equal(await act(page, "example").count(), 0);
-    const fine = await textOf(page.locator(".fine-print"));
-    assert.match(fine, /^Files stay on this device\. .* until you forget them/);
+    // Folded, for one who has read it.
+    const fine = page.locator(".fine-print");
+    assert.equal(await textOf(fine), "Files stay on this device What is sent");
+    await fine.locator("summary").getByText("What is sent").click();
+    await fine.getByText("until you forget them").waitFor();
+    await fine.locator("summary").getByText("What is sent").click();
     assert.ok(await act(page, "open").isVisible());
     assert.ok(await act(page, "import").isVisible());
 
@@ -440,7 +446,7 @@ browserTest(
     // One that is open is closed by it.
     await flight(page, "EDKB-EDFE").click();
     await facts(page).waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     await forget(page, "EDKB-EDFE").click();
     await page.getByText("Forgotten on this device").waitFor();
     assert.equal(await act(page, "back").count(), 0);
@@ -452,7 +458,7 @@ browserTest(
     await forget(page, "Route 5").click();
     await goTo(page, "aircraft");
     await headline(page).getByText("Diamond DA40D").waitFor();
-    await goTo(page, "plan");
+    await goTo(page, "");
     await act(page, "example").waitFor();
     await headline(page).getByText("Plan and compare").waitFor();
     assert.deepEqual(await stored(page), []);
@@ -616,7 +622,7 @@ browserTest(
     await page.goto(url);
     await flight(page, "Route 2").click();
     await facts(page).waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     await flight(page, "Route 2").waitFor();
     // All places the way in had, from when on app.js has the page: a frame
     // may be drawn before first.js knows of the flights.
@@ -854,7 +860,7 @@ browserTest(
       document.addEventListener("click", (event) => event.preventDefault()),
     );
     await act(page, "to-simbrief").click();
-    const done = page.getByText("Opened in SimBrief");
+    const done = page.getByRole("link", { name: /^Opened in SimBrief/ });
     await done.waitFor();
     await keeps(page, 1);
     await comeBack(page, url);
@@ -1038,11 +1044,12 @@ browserTest(
     await fly(page, url, THERE);
     await keeps(page, 1);
     await goTo(page, "aircraft");
+    await unfold(page, "stored");
     await page
       .locator(".stored")
       .getByText("Your last flights, your aircraft, your distances")
       .waitFor();
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await page.getByText("Your last flights, the aircraft,").waitFor();
     await tap(page, "forget-yes");
     await act(page, "example").waitFor();
@@ -1060,7 +1067,7 @@ browserTest(
   async ({ page, url }) => {
     await refuseFlights(page);
     await fly(page, url, THERE, await elsewhere(5));
-    await tap(page, "another");
+    await tap(page, "flights");
     await flight(page, "EDKB-EDFE").waitFor();
     assert.equal(await notice(page).count(), 0);
     assert.equal(await lastFlights(page).count(), 2);
@@ -1073,6 +1080,7 @@ browserTest(
     await flight(page, "EDKB-EDFE").click();
     await facts(page).waitFor();
     await goTo(page, "aircraft");
+    await unfold(page, "stored");
     await page
       .locator(".stored")
       .getByText("but your last flights only until you close or reload")

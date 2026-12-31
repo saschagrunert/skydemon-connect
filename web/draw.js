@@ -57,6 +57,7 @@ import { labelsOf, linesThrough, sentenceStart } from "./draw/labels.js";
 import { pointNames } from "./draw/names.js";
 import {
   blockNote,
+  markGround,
   markPick,
   optionBoxes,
   optionElements,
@@ -117,6 +118,9 @@ export function mount(el, flight, options = {}) {
     probe: (nm) => view.probe(nm),
     get height() {
       return view.height;
+    },
+    get unsaid() {
+      return view.unsaid;
     },
     destroy: () => view.destroy(),
   };
@@ -193,6 +197,10 @@ class View {
 
   get height() {
     return this.#frame.height * this.#frame.scale;
+  }
+
+  get unsaid() {
+    return this.#frame.keys ? (this.#labels?.note ?? "") : "";
   }
 
   destroy() {
@@ -504,6 +512,9 @@ class View {
     this.#ceilings = flight
       .ceilings()
       .map((ft, i) => (ft === null ? null : ft + pick.elev[i]));
+    markGround(stage.options, scene, flight.fuelUnit, (choice) =>
+      flight.ground({ ...this.picks, [scene.question]: choice.id }),
+    );
     this.#gaps = shape
       ? []
       : altitudeGaps(
