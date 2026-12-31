@@ -25778,15 +25778,23 @@
   /**
    * The radio of on that has the frequency of, as Tuner.tune takes it: its
    * number, and whether it is active there or on standby; one where it is
-   * active first. null for none.
+   * active first. null for none. A COM radio has it where it tunes the same,
+   * see sameComFrequency: one of 25 kHz steps reads 121.850 for the channel
+   * 121.855, and the tap counts that as set.
    * @param {string} of
    * @param {Radios | null | undefined} on
    */
   function radioWith(of, on) {
     const [kind, value] = of.split(" ");
-    const radios = on ? (kind === "nav" ? on.nav : on.com) : [];
+    const nav = kind === "nav";
+    const radios = on ? (nav ? on.nav : on.com) : [];
+    /** @type {(text: string) => boolean} */
+    const has = (text) =>
+      nav
+        ? text === value
+        : text !== "" && sameComFrequency(Number(text), Number(value));
     for (const side of [0, 1]) {
-      const i = radios.findIndex((r) => r[side] === value);
+      const i = radios.findIndex((r) => has(r[side]));
       if (i >= 0) {
         return { radio: i + 1, active: side === 0 };
       }
@@ -26434,8 +26442,8 @@
    * Something wrong that the status line says on every page: mark, "bad"
    * where there isn't enough of something, "warn" where it is tight, see
    * markedHtml; text; page and part, where a tap on it leads, by the names
-   * SkyDemonConnectView has; and flies, whether it is of the flight, not of
-   * its plan.
+   * SkyDemonConnectView has; and flies, whether it is of the flight or of the
+   * aircraft as it is, not of its plan.
    * @typedef {{ mark: "warn" | "bad", text: string, page: string, part: string, flies: boolean }} Alert
    */
 
@@ -26500,6 +26508,26 @@
   }
 
   /**
+   * That the aircraft weighs more than its maximum, by mass, its mass of now
+   * as the page Plan says it once loaded, see massHtml, or without a route,
+   * see ownLoadsHtml: null for not, or without either.
+   * @param {{ kg: number, maxKg: number } | null} mass
+   * @returns {Alert | null}
+   */
+  function massAlert(mass) {
+    const over = mass && mass.maxKg > 0 ? overKg(mass) : 0;
+    return over > 0
+      ? {
+          mark: "bad",
+          text: "Weight now " + marginText(over),
+          page: "plan",
+          part: "fuelCard",
+          flies: true,
+        }
+      : null;
+  }
+
+  /**
    * The worst of what is wrong with the plan d as the page Plan shows it, for
    * before the engine start: the fuel at its end, its weight, a runway of f,
    * see FieldLooks.shown, and answer, its balance. null for nothing. That of
@@ -26549,9 +26577,13 @@
     });
     const b = answer && answer.balance;
     if (b && b.tone !== "ok") {
+      // One sentence of what its card says in two parts, each with a capital.
+      const lower = (/** @type {string} */ t) =>
+        t[0].toLowerCase() + t.slice(1);
       add(
         b.tone === "bad",
-        balanceWarning(answer) || "Balance: " + b.says + ", " + b.where,
+        balanceWarning(answer) ||
+          "Balance: " + lower(b.says) + " " + lower(b.where),
         "balanceCard",
       );
     }
@@ -42834,6 +42866,7 @@
 .skydemon-connect .sdc-tab { flex: 1; padding: 0.4em 0; border-radius: 12px; position: relative; text-align: center; font-weight: bold; line-height: 1.35em; color: #c6ccd7; }
 .skydemon-connect .sdc-tab-mark { position: absolute; top: 0; right: 12px; width: 24px; height: 100%; }
 .skydemon-connect .sdc-tab-mark .sdc-mark { top: 50%; }
+.skydemon-connect .sdc-narrow .sdc-tab-mark { right: calc(10% - 12px); }
 .skydemon-connect .sdc-tab + .sdc-tab { margin-left: 8px; }
 .skydemon-connect .sdc-tab.sdc-on { background: rgba(255, 255, 255, 0.13); color: white; }
 .skydemon-connect .sdc-tab.sdc-on::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: #55b4f2; }
@@ -43356,48 +43389,59 @@
   }
 
   // What a load says of fuel the aircraft didn't take as planned, see
-  // loadedParts: what it holds and what was to go in, and what of it stays to
-  // say beside a bar of the two.
-  /** @type {[RegExp, string][]} */
+  // loadedParts: what it holds and what was to go in, each in a unit as
+  // fuelUnitText has them, and what of it stays to say beside the two: where
+  // it holds less, with a bar of them, and where it holds more, "" where it
+  // can't.
+  /** @type {[pattern: RegExp, less: string, more: string][]} */
   const PARTLY_FUEL = [
     [
-      /the aircraft holds ([\d.,]+)( \S+)(?: \([^)]*\))? of fuel, not the ([\d.,]+) \S+(?: \([^)]*\))? set: it/i,
+      /the aircraft holds ([\d.,]+)( (?:imp )?\S+)(?: \([^)]*\))? of fuel, not the ([\d.,]+) (?:imp )?\S+(?: \([^)]*\))? set: it/i,
       "only part of the fuel, the aircraft",
+      "more fuel than planned, the aircraft",
     ],
     [
-      /fuel ([\d.,]+)( \S+)(?: \([^)]*\))?, all its tanks hold, not the ([\d.,]+) \S+(?: \([^)]*\))? planned/i,
+      /fuel ([\d.,]+)( (?:imp )?\S+)(?: \([^)]*\))?, all its tanks hold, not the ([\d.,]+) (?:imp )?\S+(?: \([^)]*\))? planned/i,
       "only part of the fuel, its tanks are full",
+      "",
     ],
   ];
 
   /**
    * What a load said, text after its mark, as HTML, with a bar of the fuel
    * aboard of that planned in place of the words where it took only a part of
-   * it, see PARTLY_FUEL.
+   * it, see PARTLY_FUEL; where it holds more than that, both without a bar.
    * @param {string} mark
    * @param {string} text
    */
   function loadSaidHtml(mark, text) {
-    for (const [pattern, says] of PARTLY_FUEL) {
+    for (const [pattern, less, more] of PARTLY_FUEL) {
       const m = pattern.exec(text);
       if (m) {
         const [held, planned] = [m[1], m[3]].map((v) =>
           Number(v.replace(/,/g, "")),
         );
-        const share = Math.min(1, planned > 0 ? held / planned : 1);
+        const says = held < planned ? less : held > planned ? more : "";
+        if (!says) {
+          break;
+        }
+        const aboard =
+          'Aboard <span class="sdc-name">' + m[1] + m[2] + "</span>";
         return (
           markedHtml(mark, sentence(text.replace(m[0], says))) +
-          '<div class="sdc-aboard"><div>Aboard <span class="sdc-name">' +
-          m[1] +
-          m[2] +
-          "</span> of " +
-          m[3] +
-          m[2] +
-          ' planned</div><div class="sdc-bars"><div class="sdc-plan"><div ' +
-          WIDTH_ATTR +
-          '="' +
-          (100 * share).toFixed(2) +
-          '"></div></div></div></div>'
+          '<div class="sdc-aboard"><div>' +
+          (held < planned
+            ? aboard +
+              " of " +
+              m[3] +
+              m[2] +
+              ' planned</div><div class="sdc-bars"><div class="sdc-plan"><div ' +
+              WIDTH_ATTR +
+              '="' +
+              ((100 * held) / planned).toFixed(2) +
+              '"></div></div></div>'
+            : aboard + ", planned " + m[3] + m[2] + "</div>") +
+          "</div>"
         );
       }
     }
@@ -43468,25 +43512,29 @@
    * hand; undefined of all else, see SkyDemonConnectView.warnsUntil; alert,
    * what it warns of, see Alert, the one given. next, whether the page says
    * what to do for the next route, see nextRouteHtml. status, page, steps and
-   * taxi are the Sender's, sent, whether the avionics have the newest route,
+   * taxi are the Sender's, taxiBad, whether taxi is of a balance outside its
+   * envelope, sent, whether the avionics have the newest route,
    * for this flight, counts, whether that is one for it, see Sender.counts,
    * skyDemon, that SkyDemon isn't connected, "" for nothing, failing, whether
    * SkyDemonConnect doesn't answer, setup what the set-up did or does, see
    * SkyDemonConnectView.setupShown, and of what it is, see Sender.setupOf.
-   * @param {{ alert: Alert | null, status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
+   * @param {{ alert: Alert | null, status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, taxiBad?: boolean, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
    * @returns {{ mark: string, text: string, step?: boolean, quiet?: boolean, alert?: Alert }}
    */
   function statusOf(s) {
     const { alert, status, setup, steps } = s;
-    if (alert && alert.flies) {
+    // The fuel in flight before all else; the weight after an app that
+    // doesn't answer.
+    if (alert && alert.flies && (alert.page === "flight" || !s.failing)) {
       return { mark: alert.mark, text: alert.text, alert };
     }
     if (s.failing) {
       return { mark: "warn", text: status };
     }
-    // Before takeoff the fuel and payload that differ.
+    // Before takeoff the fuel and payload that differ, or the balance, as
+    // red as its card has it.
     if (s.taxi) {
-      return { mark: "warn", text: s.taxi };
+      return { mark: s.taxiBad ? "bad" : "warn", text: s.taxi };
     }
     if (alert) {
       return { mark: alert.mark, text: alert.text, alert };
@@ -46922,15 +46970,31 @@
      * What is wrong, for the status line, see Alert: with the fuel in flight,
      * until the landing is summed up, and before the engines run with the plan
      * of the route shown: what is bad on every page, if that route counts for
-     * the flight, the rest on the page Plan alone. null for nothing.
+     * the flight, the rest on the page Plan alone; before the plan, and after
+     * the fuel in flight, that the aircraft weighs more than its maximum, see
+     * massAlert, where the page Plan says so, after a load or without a
+     * route, see ownShown: on the ground before the takeoff alone, as nothing
+     * can be taken out of it in the air, nor on a touch-and-go or the landing
+     * roll. null for nothing.
      * @returns {Alert | null}
      */
     alertNow() {
       const s = this.sender;
       const live = s.live.get();
       const page = s.page.get();
+      const own = this.ownShown();
+      const { takeoff, landing } = s.times.get();
+      const before = !page.airborne && takeoff === null && landing === null;
+      const heavy = before
+        ? massAlert(s.mass.get() || (own && own.mass))
+        : null;
       if (live || page.flown) {
-        return this.landedShown() ? null : fuelAlert(this.logShown(), live);
+        return this.landedShown()
+          ? null
+          : fuelAlert(this.logShown(), live) || heavy;
+      }
+      if (heavy) {
+        return heavy;
       }
       const d = this.routeShown();
       if (!d || !d.legs || d.legs.legs.length === 0) {
@@ -46975,6 +47039,7 @@
         counts: s.counts(s.route),
         failing: s.failing !== null,
         taxi: s.taxiStatus.get(),
+        taxiBad: this.taxiOfBalance() && this.balanceTone() === "bad",
         skyDemon,
         // Checked as it taxied out, that check tells of the loads.
         page: s.taxiChecked ? Object.assign({}, page, { load: null }) : page,
@@ -46996,11 +47061,12 @@
       }
       this.alert = line.alert || null;
       // An angle where the pilot has something to do on the page a tap
-      // opens, not in SkyDemon.
+      // opens, not in SkyDemon: no page has more of that, so no tab its mark.
       const leads = this.statusPage();
+      const there = line.text !== "" && line.text !== skyDemon;
       const more =
         this.shownPage !== leads &&
-        line.text !== skyDemon &&
+        there &&
         ["warn", "bad", "busy"].includes(line.mark);
       this.html("statusBar", statusLineHtml(line, more));
       const { classList } = this.refs.statusBar.instance;
@@ -47014,7 +47080,7 @@
       for (const [name] of PAGES) {
         this.part(
           name + "Mark",
-          name === leads && line.text !== "" ? markHtml(line.mark) : "",
+          name === leads && there ? markHtml(line.mark) : "",
         );
       }
       const shows = line.text !== "" && !(page.airborne && line.mark === "ok");
@@ -47100,6 +47166,12 @@
     balanceShown() {
       const d = this.routeShown();
       return balanceFor(this.sender.balance.get(), d && d.route);
+    }
+
+    /** The tone of the balance of the route the page shows, "" without. */
+    balanceTone() {
+      const answer = this.balanceShown();
+      return answer && answer.balance ? answer.balance.tone : "";
     }
 
     /** Whether the line before the takeoff is of the balance: see taxiText. */
@@ -47376,8 +47448,7 @@
       const need = s.page.get().load;
       const said = s.loadStatus.get();
       const why = need && !saidPartly(said, need) ? need : "";
-      const own =
-        !d && s.noRoute.get() !== "" ? ownLoadsHtml(s.aircraft.get()) : "";
+      const own = ownLoadsHtml(this.ownShown());
       const { missing = "" } = this.balanceShown() || {};
       const more = d ? loadsHtml(d, missing) : "";
       const differs = !!d && (d.plan.differences || []).length > 0;
@@ -47731,6 +47802,19 @@
     }
 
     /**
+     * What the aircraft holds, see OwnLoads, where the page shows that in the
+     * place of a route's fuel and payload: while no route counts for the
+     * flight, see Sender.countRoute, and none is shown; null else.
+     * @returns {OwnLoads | null}
+     */
+    ownShown() {
+      const s = this.sender;
+      return !this.routeShown() && s.noRoute.get() !== ""
+        ? s.aircraft.get()
+        : null;
+    }
+
+    /**
      * The details of the route the pilot log shows: the one flown while the
      * newest is the next route, see Sender.routeFlown, or that by the
      * avionics' flight plan, see Sender.log.
@@ -47892,6 +47976,7 @@
       }
       this.showNext();
       this.part("times", this.landedShown() ? "" : timesHtml(times));
+      this.showAlert();
     }
 
     /** The next route after the landing, once the flight is summed up. */

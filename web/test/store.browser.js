@@ -1,9 +1,10 @@
 /**
- * The aircraft in the browser's store, IndexedDB, which node hasn't. The
- * rest of page/store.js is in store.test.js.
+ * The aircraft in the browser's store, IndexedDB, which node hasn't, and what
+ * the page takes back of a tab. The rest of page/store.js is in store.test.js.
  */
 import assert from "node:assert/strict";
 import { browserTest } from "./browsers.js";
+import { PHONE, open } from "./pilot.js";
 
 /** Calls a function of page/store.js in the page. */
 const store = (page, name, ...args) =>
@@ -85,5 +86,21 @@ browserTest(
     assert.deepEqual(await store(page, "storedAircraft"), []);
     // Nothing is there, which is all that is asked for.
     assert.equal(await store(page, "removeAircraft", "a"), true);
+  },
+);
+
+browserTest(
+  "what a tab kept otherwise of its flights doesn't stop the page",
+  PHONE,
+  async ({ page, url }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem(
+        "skydemonconnect.planner.state",
+        JSON.stringify({ flight: "y", flights: { x: 5, y: null, z: {} } }),
+      ),
+    );
+    await page.goto(url);
+    await open(page, "EDKB-EDFE.flightplan");
+    await page.locator(".facts").waitFor();
   },
 );

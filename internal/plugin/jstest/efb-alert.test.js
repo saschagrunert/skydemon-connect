@@ -15,6 +15,9 @@ const {
   viewed,
 } = require("./efb-helpers.js");
 
+// The balances as SkyDemonConnect answers them, which a Go test writes.
+const BALANCES = require("./testdata/balance.golden.json");
+
 const PERFORMANCE = {
   trueAirspeed: true,
   entries: [{ levelFt: 0, kt: 120, burn: 30 }],
@@ -155,10 +158,183 @@ test("plannedAlert: the worst of the plan: the fuel left, the weight, a runway, 
     said({}, null, balance("bad", "too far aft")),
     "bad | Too far aft | plan | balanceCard",
   );
-  assert.equal(
-    said({}, null, balance("warn", "")),
-    "warn | Balance: outside, At takeoff | plan | balanceCard",
+  // One sentence of what its card says in two parts, as the balance has them.
+  const later = (says, where) => ({
+    balance: { tone: "warn", warn: "", says, where },
+  });
+  for (const [says, where, text] of [
+    [
+      "Too far aft",
+      "With less than 96 L left",
+      "Balance: too far aft with less than 96 L left",
+    ],
+    [
+      "Too far forward",
+      "With the last of the usable fuel",
+      "Balance: too far forward with the last of the usable fuel",
+    ],
+    [
+      "4 mm too far aft",
+      "At worst, by tank",
+      "Balance: 4 mm too far aft at worst, by tank",
+    ],
+  ]) {
+    assert.equal(
+      said({}, null, later(says, where)),
+      "warn | " + text + " | plan | balanceCard",
+    );
+  }
+});
+
+test("massAlert: red where the aircraft now weighs more than its maximum, null at it, below it or without either", () => {
+  const { massAlert } = app();
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(massAlert({ kg: 1129, maxKg: 1111 }))),
+    {
+      mark: "bad",
+      text: "Weight now 18 kg above maximum",
+      page: "plan",
+      part: "fuelCard",
+      flies: true,
+    },
   );
+  for (const mass of [
+    { kg: 1111, maxKg: 1111 },
+    { kg: 1038, maxKg: 1111 },
+    { kg: 1129, maxKg: 0 },
+    null,
+  ]) {
+    assert.equal(massAlert(mass), null);
+  }
+});
+
+test("view: the aircraft above its maximum once loaded is red on the status line of every page and on the Plan tab, until the takeoff: before what differs and the plan, after too little fuel and an app that doesn't answer", () => {
+  const { scope, sender, r, view } = viewed();
+  const bar = r.statusBar.instance;
+  const line = () =>
+    bar.innerHTML.replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");
+  const marks = () =>
+    ["plan", "cockpit", "flight"].map(
+      (name) =>
+        (/sdc-mark (\w+)/.exec(r[name + "Mark"].instance.innerHTML) || [])[1],
+    );
+  sender.route = Object.assign({}, ROUTE, { performance: PERFORMANCE });
+  sender.details.set(detailsOf(scope, {}));
+  // Taxiing out with part of the fuel: amber, on the Cockpit page.
+  sender.live.set(flying("", { gs: 5, fob: 20, flow: 5 }));
+  sender.taxiStatus.set("Fuel 37.9 L, planned 140.0 L");
+  assert.equal(line(), "Fuel 37.9 L, planned 140.0 L");
+  assert.deepEqual(marks(), [undefined, "warn", undefined]);
+  const HEAVY = "Weight now 18 kg above maximum";
+  sender.mass.set({ kg: 1129, maxKg: 1111 });
+  assert.match(r.mass.instance.innerHTML, /sdc-low.*18\skg above maximum/);
+  for (const page of ["flight", "cockpit"]) {
+    r[page + "Tab"].instance.listeners.click();
+    assert.equal(line(), HEAVY, page);
+    assert.ok(bar.classes.has("sdc-low") && !bar.classes.has("sdc-warn"));
+    assert.match(bar.innerHTML, /sdc-chevron/);
+    assert.deepEqual(marks(), ["bad", undefined, undefined]);
+  }
+  // A tap leads to where the page Plan says it.
+  for (const [name, top] of [
+    ["main", 100],
+    ["fuelCard", 460],
+  ]) {
+    r[name].instance.getBoundingClientRect = () => ({ top, width: 0 });
+  }
+  bar.listeners.click();
+  assert.equal(view.shownPage, "plan");
+  assert.ok(r.root.instance.scrollTop > 300);
+  assert.doesNotMatch(bar.innerHTML, /sdc-chevron/);
+  // Too little fuel in flight comes first.
+  sender.live.set(flying("sdc-warn", { gs: 90, fob: 20, flow: 5 }));
+  assert.match(line(), /^Less than 30 min of usable fuel left at AD02$/);
+  // Before the engine start too, before what is wrong with the plan.
+  sender.live.set(null);
+  sender.taxiStatus.set("");
+  sender.balance.set({ id: ROUTE.id, answer: BALANCES.leaves });
+  assert.equal(line(), HEAVY);
+  // An app that doesn't answer comes before it, on every page, as before:
+  // the Cockpit page has more of that, and no tab a mark of the weight.
+  sender.failing = "x";
+  sender.status.set("SkyDemonConnect isn't answering");
+  for (const page of ["flight", "cockpit", "plan"]) {
+    r[page + "Tab"].instance.listeners.click();
+    assert.equal(
+      line().replace("&#39;", "'"),
+      "SkyDemonConnect isn't answering",
+      page,
+    );
+    assert.ok(bar.classes.has("sdc-warn") && !bar.classes.has("sdc-low"));
+    assert.deepEqual(marks(), [undefined, "warn", undefined]);
+  }
+  assert.equal(view.statusPage(), "cockpit");
+  sender.failing = null;
+  sender.status.set("");
+  assert.equal(line(), HEAVY);
+  // Not in the air, where nothing can be taken out: the page Plan alone
+  // says it there.
+  sender.live.set(flying("", { gs: 90, fob: 20, flow: 5 }));
+  assert.equal(line(), HEAVY);
+  sender.page.set(pageState({ phase: "flight", flown: true, airborne: true }));
+  assert.equal(line(), "");
+  assert.deepEqual(marks(), [undefined, undefined, undefined]);
+  assert.match(r.mass.instance.innerHTML, /sdc-low.*18\skg above maximum/);
+  sender.live.set(flying("sdc-warn", { gs: 90, fob: 20, flow: 5 }));
+  assert.match(line(), /^Less than 30 min of usable fuel left at AD02$/);
+  // Nor on the ground after the takeoff, on a touch-and-go or the landing
+  // roll.
+  sender.live.set(flying("", { gs: 60, fob: 20, flow: 5 }));
+  sender.page.set(pageState({ phase: "flight", flown: true }));
+  sender.times.set(Object.assign(scope.noTimes(), { takeoff: 3000 }));
+  assert.equal(line(), "");
+  sender.times.set(
+    Object.assign(scope.noTimes(), { takeoff: 3000, landing: 5400 }),
+  );
+  assert.equal(line(), "");
+  assert.deepEqual(marks(), [undefined, undefined, undefined]);
+  // Before the engine start it is as before.
+  sender.times.set(scope.noTimes());
+  sender.live.set(null);
+  sender.page.set(pageState({}));
+  assert.equal(line(), HEAVY);
+  // It goes with what the page says.
+  sender.mass.set({ kg: 1111, maxKg: 1111 });
+  assert.equal(line(), "Balance 9 mm too far aft after 2:25 h");
+  assert.deepEqual(marks(), ["bad", undefined, undefined]);
+});
+
+test("view: the aircraft above its maximum without a route is red on the status line as on the page Plan, on the ground, not below it nor once a route counts", () => {
+  const { scope, sender, r, view } = viewed();
+  const bar = r.statusBar.instance;
+  const line = () =>
+    bar.innerHTML.replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");
+  const HEAVY = "Weight now 100 kg above maximum";
+  sender.status.set("AD01 - AD02 starts 54 NM away");
+  sender.noRoute.set("EDAA (no route)");
+  sender.aircraft.set({ gallons: 40, mass: { kg: 1200, maxKg: 1200 } });
+  assert.equal(line(), "AD01 - AD02 starts 54 NM away");
+  sender.aircraft.set({ gallons: 40, mass: { kg: 1300, maxKg: 1200 } });
+  assert.match(r.fuelHead.instance.innerHTML, /sdc-low">1,300/);
+  assert.equal(line(), HEAVY);
+  assert.ok(bar.classes.has("sdc-low"));
+  assert.match(r.planMark.instance.innerHTML, /sdc-mark bad/);
+  assert.equal(view.statusPage(), "plan");
+  assert.notEqual(r.fuelCard.instance.style.display, "none");
+  // In the air the page Plan alone says it.
+  sender.page.set(pageState({ phase: "flight", airborne: true }));
+  assert.equal(line(), "AD01 - AD02 starts 54 NM away");
+  assert.match(r.fuelHead.instance.innerHTML, /sdc-low">1,300/);
+  sender.page.set(pageState({}));
+  assert.equal(line(), HEAVY);
+  // With a route that counts the page shows that one's fuel and payload.
+  sender.route = Object.assign({}, ROUTE, { performance: PERFORMANCE });
+  sender.details.set(detailsOf(scope, {}));
+  // Shown already, before it counts.
+  assert.equal(line(), "AD01 - AD02 starts 54 NM away");
+  sender.noRoute.set("");
+  assert.doesNotMatch(r.fuelHead.instance.innerHTML, /1,300/);
+  assert.equal(line(), "AD01 - AD02 starts 54 NM away");
 });
 
 test("view: little fuel on the status line of every page, whose tap leads to the next point, its tab marked; nothing on it in the air where all is well", () => {

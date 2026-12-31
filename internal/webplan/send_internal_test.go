@@ -188,6 +188,37 @@ func TestSendOneOfSeveral(t *testing.T) {
 	}
 }
 
+// So is one of a file that has its aircraft whole, as SkyDemon shares it from a
+// tablet: as the pilot has it, it would be all of its flights.
+func TestSendOneOfSeveralWithAircraft(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile(exampleDir + exampleFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	craft := regexp.MustCompile(`(?s)<Aircraft .*?</Aircraft>`).Find(text)
+	if craft == nil {
+		t.Fatal("no aircraft in the example")
+	}
+
+	p := New("test")
+	testOpen(t, p, "trip.flightplan", []byte(testRoute(string(craft), 0, "AB", "BC")))
+
+	if len(p.flights) != 2 {
+		t.Fatalf("%d flights opened", len(p.flights))
+	}
+
+	for i := range p.flights {
+		said, there := sendFlight(t, p, i, Picks{})
+		if !said.WholeAircraft || len(there.flights) != 1 ||
+			there.flights[0].Head.From.ID != p.flights[i].Head.From.ID {
+			t.Errorf("flight %d: %d flights, %+v", i, len(there.flights), said)
+		}
+	}
+}
+
 // The names SkyDemon's .gpx has of a route's points go along, those every
 // page knows by itself don't, and the points are called there as here.
 func TestSendNames(t *testing.T) {
@@ -219,6 +250,35 @@ func TestSendNames(t *testing.T) {
 		if names := p.namesToSend(p.files[0].Routes[0]); len(names) != tc.names {
 			t.Errorf("%s: %d sent, want %d: %+v", tc.why, len(names), tc.names, names)
 		}
+	}
+}
+
+// The example's own names of its points go along: a page that has only its
+// airfields, as any other one does, calls them as the example does.
+func TestSendNamesOfExample(t *testing.T) {
+	t.Parallel()
+
+	p := openedPlanner(t, opening{Name: exampleFile})
+
+	_, there := sendFlight(t, p, 0, Picks{})
+
+	airports, err := os.ReadFile(exampleDir + "airports.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// As the page's own file is: without the other points of the routes.
+	own := regexp.MustCompile(`(?m)^[RWV]\t.*\n`).ReplaceAll(airports, nil)
+
+	_, err = there.airports(None{}, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "ECHO: Reporting point\nSGB: Radio aid\nNOVEM: Reporting point"
+	if mine, theirs := pointsText(p), pointsText(there); mine != want || theirs != want ||
+		there.places.Example || !p.places.Example {
+		t.Errorf("sent\n%s\nopened\n%s", mine, theirs)
 	}
 }
 

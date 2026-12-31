@@ -489,7 +489,8 @@ OurAirports' newest lists, with their runways of `runways.csv`
 smaller), the towns' `places.bin.gz`
 as the release zip has it (`make places` alone), which the page loads only
 for a route with a town, the ground of `web/terrain`, of which it loads the
-one or two files a flight goes over, the Inter of the screenshots, and what
+files a flight goes over, mostly one or two, and up to six more for its map,
+the Inter of the screenshots, and what
 `internal/webplan/gensite` makes of them with `web/`:
 
 - `index.html`, `sw.js`, the manifest, `social.png` and the icons, made of

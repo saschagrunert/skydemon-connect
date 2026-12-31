@@ -3,6 +3,7 @@ package webplan
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
@@ -10,6 +11,19 @@ import (
 	"github.com/saschagrunert/skydemon-connect/internal/ident"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
+
+// rulesNotTold is what a plan lacks of a route that the pilot has as VFR and
+// IFR in SkyDemon, as forms.Plan's Missing would say it: the message has such
+// a route as IFR, and which of Y and Z it is, the route doesn't tell.
+const rulesNotTold = "flight rules Y or Z (I)"
+
+// mixedByPilot reports whether r is VFR and IFR as the pilot planned it in
+// SkyDemon. One made of a SimBrief plan isn't: the page and the app's import
+// write every IFR plan so, see flightplan.FormatRoutes, which only the file's
+// name tells, see ofSimBrief.
+func (r *planned) mixedByPilot() bool {
+	return slices.Contains(r.File.Mixed, r.Route.Number) && !ofSimBrief(r.File.Head.Name)
+}
 
 // flightPlan answers flightPlan.
 func (p *Planner) flightPlan(arg SimBriefLinkArg) (FlightPlan, error) {
@@ -27,9 +41,14 @@ func (p *Planner) flightPlan(arg SimBriefLinkArg) (FlightPlan, error) {
 		return FlightPlan{}, err
 	}
 
+	missing := plan.Missing()
+	if picked.Route.mixedByPilot() {
+		missing = append(missing, rulesNotTold)
+	}
+
 	out := FlightPlan{
 		VATSIM: nil, WithoutAlternate: false,
-		Message: plan.Message(), Missing: plan.Missing(),
+		Message: plan.Message(), Missing: missing,
 		Departure: plan.OffBlock.UnixMilli(), EnduranceMin: nil, Aboard: nil,
 	}
 	if plan.Endurance > 0 {

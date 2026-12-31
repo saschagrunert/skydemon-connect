@@ -67,17 +67,19 @@ export function carryLooks(before, now, isNew) {
 
 /**
  * Has a flight be compared with what its forecast before gave, as another one
- * for the same time takes its place: not one it was never shown in.
+ * for the same time takes its place: not one it was never shown in. A time
+ * that is past is the same as the one it was moved on to, as changesOf has it.
  *
  * @param {FlightState} did still with the forecast before
  * @param {{ winds: string, departure: number }} air the other one
+ * @param {number} [now]
  */
-export function newerAir(did, air) {
+export function newerAir(did, air, now = Date.now()) {
   const { air: before, looked } = did;
   if (
     before &&
     before.winds !== air.winds &&
-    before.departure === air.departure &&
+    (before.departure === air.departure || before.departure < now) &&
     looked?.key === keyOf(did) &&
     looked.got !== null &&
     !isUnread(did.since, looked)
@@ -87,15 +89,15 @@ export function newerAir(did, air) {
 }
 
 /**
- * Whether the line has something to say already, or may have with the picks
- * it is of: that isn't lost.
+ * Whether the line has something to say already with the picks shown: that
+ * isn't lost. One of other picks gives way, as no forecast to come would say
+ * anything before those are back.
  *
  * @param {Looked | null | undefined} since
  * @param {Looked} looked
  */
 const isUnread = (since, looked) =>
-  Boolean(since) &&
-  (since?.key !== looked.key || changesOf(since, looked).length > 0);
+  since?.key === looked.key && changesOf(since, looked).length > 0;
 
 /**
  * Whether what a tab or the browser kept is one, also one of another version

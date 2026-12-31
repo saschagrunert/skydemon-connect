@@ -152,11 +152,13 @@ func (w *winds) hour(at float64) (int, float64) {
 }
 
 // covers reports whether w has the wind for all of an area, for a flight
-// that leaves at off.
+// that leaves at off: never of one that takes longer than is ever asked for,
+// whose corners nobody looked at, see planned.area.
 func (w *winds) covers(a *area, off time.Time) bool {
 	levels, first, last := w.Asked.Levels, w.Asked.First, w.Asked.Last
 
-	return !off.Before(first) && !off.Add(a.longest()).After(last) &&
+	return a.longest() <= mostHours*time.Hour &&
+		!off.Before(first) && !off.Add(a.longest()).After(last) &&
 		levels[len(levels)-1] <= a.pressure() &&
 		!slices.ContainsFunc(a.Corners, func(c corner) bool { return w.Corners[c] == nil })
 }

@@ -37,7 +37,8 @@ import { addWind } from "./windsheet.js";
  * @property {string} unit
  * @property {string} said all of it, for a screen reader
  * @property {Child} picture
- * @property {() => void} act
+ * @property {(() => void) | null} act null where the page has nothing of it to
+ *   go to: then it is no button
  */
 
 /**
@@ -62,13 +63,17 @@ export const tilesPart = (app, flight, plan) =>
 /** @param {Tile} tile */
 const tile = ({ name, state, figure, unit, said, picture, act }) =>
   h(
-    "button",
+    act ? "button" : "div",
     {
-      type: "button",
       class: classes("tile", state),
-      "data-do": "tile-" + name.toLowerCase(),
       "aria-label": `${name}: ${said}`,
-      onclick: act,
+      ...(act
+        ? {
+            type: "button",
+            "data-do": "tile-" + name.toLowerCase(),
+            onclick: act,
+          }
+        : { role: "group" }),
     },
     h(
       "span",
@@ -108,7 +113,8 @@ const bar = (part, limit) =>
 function fuelTile({ fuelUnit: unit }, plan) {
   const { needed, usable } = plan.flown;
   const spare = needed?.spare ?? null;
-  const act = () => goToPart("fuel");
+  // Without either there is no card, see fuelCard.
+  const act = needed || plan.fuel ? () => goToPart("fuel") : null;
   // The longest has no room, and stands with what is left above.
   const shown = fuelUnit(unit).length <= 3 ? fuelUnit(unit) : "";
   const rest = { name: "Fuel", state: fuelState(plan), act };
@@ -148,7 +154,8 @@ function fuelTile({ fuelUnit: unit }, plan) {
  */
 function balanceTile(plan) {
   const { balance, weight: mass } = plan;
-  const act = () => goToPart("weight");
+  // Nor has plan.js one of the weight where nothing is known of the fuel.
+  const act = mass || plan.fuel ? () => goToPart("weight") : null;
   const rest = {
     name: "Balance",
     state: weightState(plan),

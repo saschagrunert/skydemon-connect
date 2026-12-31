@@ -72,10 +72,11 @@ export function weightCard(
 ) {
   const { weight, balance, flown } = plan;
   if (!weight) {
+    // The tile leads here as to the card that it is otherwise.
     return h(
       "section",
-      { class: "card kg" },
-      h("h2", null, "Weight and balance"),
+      { class: "card kg", "data-part": "weight" },
+      h("h2", { tabindex: -1 }, "Weight and balance"),
       h(
         "p",
         { class: "fine look" },

@@ -19,9 +19,10 @@ import {
   open,
   settled,
   tap,
+  textOf,
 } from "./pilot.js";
 import { NOW } from "./skies.js";
-import { windOf } from "./weather.js";
+import { always, windOf } from "./weather.js";
 
 const THERE = "EDKB-EDFE.flightplan";
 
@@ -115,6 +116,57 @@ browserTest(
       /^Fuel: \d+\.\d L short for the trip$/,
     );
     assert.equal(await tile(page, "fuel").locator(".dot.red").count(), 1);
+  },
+);
+
+browserTest(
+  "a tile of what isn't checked leads to why, and is no button without a card",
+  { ...PHONE, answer: windOf(always(120, 250)) },
+  async ({ page, url }) => {
+    const bare = (text) =>
+      text.replace(/EmptyWeight="[^"]*"/, 'EmptyWeight="0"');
+    await fly(page, url, changed(THERE, bare));
+    assert.equal(await said(page, "balance"), "Balance: not checked");
+    await tile(page, "balance").click();
+    await page.waitForFunction(() => {
+      const { top } = document
+        .querySelector('[data-part="weight"]')
+        .getBoundingClientRect();
+      return top > -5 && top < 400;
+    });
+    const its = page.locator('[data-part="weight"]');
+    assert.match(
+      await textOf(its),
+      /Not checked\. SkyDemon has no empty weight/,
+    );
+    assert.ok(
+      await its.evaluate((one) => one.contains(document.activeElement)),
+    );
+
+    // In a wind too strong to fly in the page has no card of the fuel.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await tile(page, "fuel").waitFor();
+    await tile(page, "weather").click();
+    await page.keyboard.press("Escape");
+    const plain = page.getByRole("group", { name: "Fuel: not checked" });
+    await plain.waitFor();
+    assert.equal(await page.locator('[data-part="fuel"]').count(), 0);
+    assert.equal(await tile(page, "fuel").count(), 0);
+
+    // Nor does it answer a press as one, which a tile with a card does.
+    const pressed = async (one) => {
+      const { x, y, width, height } = await one.boundingBox();
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      const shade = await one.evaluate(
+        (element) => getComputedStyle(element).backgroundImage,
+      );
+      await page.mouse.up();
+      return shade;
+    };
+    assert.equal(await pressed(plain), "none");
+    assert.notEqual(await pressed(tile(page, "weather")), "none");
+    await page.keyboard.press("Escape");
   },
 );
 

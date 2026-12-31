@@ -23,8 +23,8 @@ import {
   fileInput,
   fileLink,
   forms,
+  goes,
   heard,
-  link,
   nb,
   roomy,
 } from "./parts.js";
@@ -550,7 +550,9 @@ const withoutPlan = (app, { registration, name }) =>
       " to see SimBrief's values beside these.",
     ),
     !app.room.big &&
-      link("import", "Import latest SimBrief plan", () => importLatest(app)),
+      // Here it is always a sheet: it asks who the pilot is, or says that
+      // SimBrief is being asked.
+      goes("import", "Import latest SimBrief plan", () => importLatest(app)),
   );
 
 /**

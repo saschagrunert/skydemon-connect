@@ -652,6 +652,30 @@ test("radiosNow, radioWith and radioTuned: which radio has a frequency, active o
   assert.equal(radioTuned("nav 115.95", tuned), null);
   assert.equal(radioTuned("nav 113.10", { ...tuned, warn: true }), null);
   assert.equal(radioTuned("nav 113.10", null), null);
+  // A COM radio has a channel where it tunes the same: one of 25 kHz steps
+  // reads 121.850 for 121.855, another 135.158 for 135.160.
+  const coarse = {
+    com: [
+      ["121.850", "135.158"],
+      ["126.100", ""],
+    ],
+    nav: [
+      ["115.95", ""],
+      ["", ""],
+    ],
+  };
+  for (const [of, want] of [
+    ["com 121.855", { radio: 1, active: true }],
+    ["com 135.160", { radio: 1, active: false }],
+    ["atis 126.105", { radio: 2, active: true }],
+    ["com 121.860", null],
+    ["com 121.875", null],
+    // A NAV radio's by its text alone.
+    ["nav 115.90", null],
+    ["nav 115.955", null],
+  ]) {
+    assert.deepEqual(plain(radioWith(of, coarse)), want, of);
+  }
   // By what the radios have, without a tap; that wins over the tap's own.
   const fis = { mhz: 121.9, name: "" };
   const badge = (t) =>

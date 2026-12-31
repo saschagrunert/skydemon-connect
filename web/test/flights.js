@@ -423,6 +423,7 @@ export function flightOf({
     Object.entries(routes).map(([name, [way]]) => [name, pointsOf(way)]),
   );
   const made = new Map();
+  const grounds = {};
 
   /** The flight of a pick for each question, the same one each time. */
   function flown(picks) {
@@ -704,10 +705,12 @@ export function flightOf({
     windOf: wind && "14:00Z",
     currency,
     choices,
-    ground: ({ route = planned.route }) => ({
-      nm: hills.map(([share]) => share * last(points[route]).nm),
-      ft: hills.map(([, ft]) => ft),
-    }),
+    // The same one each time, as the page keeps it.
+    ground: ({ route = planned.route }) =>
+      (grounds[route] ??= {
+        nm: hills.map(([share]) => share * last(points[route]).nm),
+        ft: hills.map(([, ft]) => ft),
+      }),
     air: ({ route = planned.route }) =>
       airOn(last(points[route] ?? points[planned.route]).nm, air),
     ceilings: () => ceilings,

@@ -3,10 +3,14 @@ package webplan
 import (
 	"fmt"
 	"math"
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 	"github.com/saschagrunert/skydemon-connect/internal/terrain"
 )
 
@@ -240,5 +244,207 @@ func TestTerrainDrawnFewer(t *testing.T) {
 		if got := drawnGround(all, most); !reflect.DeepEqual(got, want) {
 			t.Errorf("%d: %+v", most, got)
 		}
+	}
+}
+
+// wideFile is the example's route with so many points, each far from the one
+// before: round the world many times, as a file made to keep the page busy.
+func wideFile(tb testing.TB, points int) []byte {
+	tb.Helper()
+
+	data, err := os.ReadFile(exampleDir + exampleFile)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	before, rest, _ := strings.Cut(string(data), "<RhumbLineRoute")
+	_, after, _ := strings.Cut(rest, "<ReferencedAirfields")
+
+	var legs strings.Builder
+
+	for i := 1; i < points; i++ {
+		at := flightplan.Position(float64(i*37%160-80), float64(i*91%340-170))
+		legs.WriteString(`<RhumbLineRoute To="` + at + `" ToType="ReportingPoint" Level="MSL" />`)
+	}
+
+	return []byte(before + legs.String() + "<ReferencedAirfields" + after)
+}
+
+// A way longer than any flight has no ground, and asks for none, nor for a
+// forecast, and its night is only that of a week: the page would stand still
+// for minutes while it looks at each mile and minute of it.
+func TestWayRoundTheWorld(t *testing.T) {
+	t.Parallel()
+
+	// Far more than it takes, also on a machine that is busy: it was minutes.
+	const patience = 20 * time.Second
+
+	p := New("test")
+	testOpen(t, p, "wide.flightplan", wideFile(t, maxPoints))
+
+	id := p.flights[0].Head.ID
+	began := time.Now()
+	plan := planOf(t, p, 0, Picks{})
+
+	ground, err := p.groundOf(GroundArg{Flight: id, Picks: Picks{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	drawn, err := p.mapOf(MapArg{Flight: id, Aspect: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	asked, err := p.windsRequest(WindsRequestArg{
+		Flight: id, Departures: map[string]int64{}, Now: exampleNow().UnixMilli(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Its way isn't cut for a forecast that nobody asks for.
+	isCut := p.flights[0].Routes[0].Pieces != nil
+
+	air := drawnAirOf(t, p, Picks{}, nil, 0)
+
+	if took := time.Since(began); took > patience {
+		t.Errorf("took %s", took)
+	}
+
+	if got := plan.Terrain; len(got.Files) > 0 || got.Highest != nil || len(ground.Ft) > 0 ||
+		drawn.Ground != nil || len(drawn.Files) > 0 {
+		t.Errorf("%+v, %d places, map %v", got, len(ground.Ft), drawn.Files)
+	}
+
+	if asked.URL != nil || asked.Why == nil || *asked.Why != WindsFar || isCut {
+		t.Errorf("%+v, cut for it: %v", asked, isCut)
+	}
+
+	if last := air.Dark[len(air.Dark)-1]; plan.Flown.Minutes == nil ||
+		*plan.Flown.Minutes <= longestDark || last.To > longestDark {
+		t.Errorf("night until %d min", last.To)
+	}
+}
+
+// A flight across an ocean still has its ground, and asks for its files in the
+// order of its way.
+func TestTerrainOfLongWay(t *testing.T) {
+	t.Parallel()
+
+	const text = `<DivelementsFlightPlanner><PrimaryRoute Start="N500200.00 E0083400.00" Level="FL350">` +
+		`<RhumbLineRoute To="N520000.00 W0200000.00" /><RhumbLineRoute To="N403800.00 W0734700.00" />` +
+		`</PrimaryRoute></DivelementsFlightPlanner>`
+
+	p := New("test")
+	testOpen(t, p, "ocean.flightplan", []byte(text))
+
+	want := []string{"N40E000.gz", "N40W020.gz", "N40W040.gz", "N40W060.gz", "N40W080.gz"}
+	if got := planOf(t, p, 0, Picks{}).Terrain; !slices.Equal(got.Files, want) {
+		t.Fatalf("%q, want %q", got.Files, want)
+	}
+
+	for _, corner := range terrain.Corners() {
+		data, err := terrain.Encode(corner, new(terrain.Tile))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = p.readTerrain(None{}, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := planOf(t, p, 0, Picks{}).Terrain
+	if len(got.Files) > 0 || got.Highest == nil || *got.Highest != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The longest flights there are still have their ground, and a quick one its
+// level above it: also to the other side of the world, which is farther by the
+// line of one track than half around it.
+func TestTerrainOfFarthestWay(t *testing.T) {
+	t.Parallel()
+
+	// Hills everywhere, higher than any airfield here.
+	const hillsFt = 9000
+
+	for _, tc := range []struct {
+		from, to        string
+		leastNM, mostNM float64
+	}{
+		{"EDDF", "YSSY", 7000, 10000},
+		{"LEMD", "NZWN", 180 * 60, mostGroundNM},
+	} {
+		p := openedPlanner(t, opening{Name: "Diamond DA40D (D-EXXX).aircraft"})
+
+		_, err := p.airports(None{}, []byte("airports\t2026-06-20\n"+
+			"A\tNZWN\tWellington\t-41.327\t174.805\t41\t\n"+
+			"A\tYSSY\tSydney\t-33.946\t151.177\t21\t\n"+
+			"A\tLEMD\tMadrid\t40.472\t-3.561\t1998\t\n"+
+			"A\tEDDF\tFrankfurt\t50.033\t8.570\t364\t\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		hills := new(terrain.Tile)
+		for i := range hills {
+			hills[i] = hillsFt / terrain.UnitFt
+		}
+
+		for _, corner := range terrain.Corners() {
+			p.ground[corner] = hills
+		}
+
+		made, data, err := p.quick(QuickArg{
+			From: tc.from, To: tc.to, Aircraft: p.listing().Aircraft[0].ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		f := testOpen(t, p, made.Name, data)
+		plan := planOf(t, p, 0, Picks{})
+
+		// To the east, 1,000 ft above the hills.
+		if nm := p.flights[0].Head.Routes[0].NM; nm < tc.leastNM || nm > tc.mostNM ||
+			len(made.Terrain) > 0 || f.Parsed[0].LevelFt != 11500 ||
+			plan.Terrain.Highest == nil || *plan.Terrain.Highest != hillsFt {
+			t.Errorf("%s-%s: %.0f NM at %d ft, %+v", tc.from, tc.to, nm, f.Parsed[0].LevelFt,
+				plan.Terrain)
+		}
+	}
+}
+
+// BenchmarkGround is the ground of a flight as each draw asks for it: the
+// example's with its file and without, a flight across an ocean, and a way of
+// a hundred points round the world.
+func BenchmarkGround(b *testing.B) {
+	for _, tc := range []struct {
+		why  string
+		open func(p *Planner)
+	}{
+		{"read", func(p *Planner) {
+			_, err := p.readTerrain(None{}, testTerrain(b, onSecond(2900)))
+			if err != nil {
+				b.Fatal(err)
+			}
+		}},
+		{"lacking", func(*Planner) {}},
+		{"across an ocean", func(p *Planner) { testOpen(b, p, "ocean.flightplan", wideFile(b, 2)) }},
+		{"round the world", func(p *Planner) { testOpen(b, p, "wide.flightplan", wideFile(b, 100)) }},
+	} {
+		b.Run(tc.why, func(b *testing.B) {
+			p := openedPlanner(b, opening{Name: exampleFile})
+			tc.open(p)
+
+			picked := p.flights[len(p.flights)-1].pick(Picks{})
+
+			for b.Loop() {
+				p.groundBelow(picked)
+			}
+		})
 	}
 }

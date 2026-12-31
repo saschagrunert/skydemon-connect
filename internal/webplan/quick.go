@@ -129,8 +129,11 @@ func asDirectLine(data []byte) ([]byte, error) {
 // quickLevel is the altitude r, a quick flight, is flown at by an aircraft of
 // the ceiling, 0 for one not known: the lowest VFR cruising level of its
 // direction, as ICAO has them, that is clearFt above the highest ground within
-// terrainWithinNM and quickAboveFt above its airfields. The second are the
-// files of the ground it lacks: without them only the airfields count.
+// terrainWithinNM and quickAboveFt above its airfields. The direction is the
+// true track, as the page has no magnetic variation: nearly north or south,
+// the magnetic track, which the rule goes by, may ask for the other level,
+// which the docs say. The second are the files of the ground it lacks: without
+// them only the airfields count.
 func (p *Planner) quickLevel(r *flightplan.Route, ceilingFt int) (int, []string) {
 	start, end := &r.Points[0], &r.Points[1]
 	line := &flight{Head: Flight{From: p.airfield(start), To: p.airfield(end)}}
@@ -146,6 +149,39 @@ func (p *Planner) quickLevel(r *flightplan.Route, ceilingFt int) (int, []string)
 	_, track := position.RhumbLine(start.Lat, start.Lon, end.Lat, end.Lon)
 
 	return cruisingLevel(track, least, fields+clearFt, ceilingFt), files
+}
+
+// lineBack is the altitude of the way back of picked where that is a direct
+// line still at the level of its own direction: what quickLevel gives the
+// other one, in the aircraft flown. 0 is for any other route, whose way back
+// keeps its altitudes: also for a line at another altitude, picked now or
+// written into its file when it was added or sent, and for one whose ground
+// isn't read, as the level below that of the way there may be too low.
+func (p *Planner) lineBack(picked *pick) int {
+	r := picked.Route
+	if !r.File.Direct || !picked.ownLevels() || len(r.Route.Points) != minPoints {
+		return 0
+	}
+
+	ceiling := 0
+	if picked.Craft != nil {
+		ceiling = picked.Craft.Plane.Flown.CeilingFt
+	}
+
+	there, lacks := p.quickLevel(r.Route, ceiling)
+	if len(lacks) > 0 || r.Route.Points[1].LevelFt != there {
+		return 0
+	}
+
+	back := *r.Route
+	back.Points = []flightplan.Point{r.Route.Points[1], r.Route.Points[0]}
+
+	level, lacks := p.quickLevel(&back, ceiling)
+	if len(lacks) > 0 {
+		return 0
+	}
+
+	return level
 }
 
 // cruisingLevel is the lowest VFR cruising level of a track that isn't below

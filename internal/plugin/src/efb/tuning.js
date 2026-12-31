@@ -79,15 +79,23 @@
   /**
    * The radio of on that has the frequency of, as Tuner.tune takes it: its
    * number, and whether it is active there or on standby; one where it is
-   * active first. null for none.
+   * active first. null for none. A COM radio has it where it tunes the same,
+   * see sameComFrequency: one of 25 kHz steps reads 121.850 for the channel
+   * 121.855, and the tap counts that as set.
    * @param {string} of
    * @param {Radios | null | undefined} on
    */
   function radioWith(of, on) {
     const [kind, value] = of.split(" ");
-    const radios = on ? (kind === "nav" ? on.nav : on.com) : [];
+    const nav = kind === "nav";
+    const radios = on ? (nav ? on.nav : on.com) : [];
+    /** @type {(text: string) => boolean} */
+    const has = (text) =>
+      nav
+        ? text === value
+        : text !== "" && sameComFrequency(Number(text), Number(value));
     for (const side of [0, 1]) {
-      const i = radios.findIndex((r) => r[side] === value);
+      const i = radios.findIndex((r) => has(r[side]));
       if (i >= 0) {
         return { radio: i + 1, active: side === 0 };
       }

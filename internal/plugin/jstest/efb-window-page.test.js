@@ -41,13 +41,18 @@ function element() {
   };
 }
 
-/** A button of text or, with a hint, a switch named so. */
-function control(text, hint) {
+/**
+ * A button of text or, with a hint, a switch named so; with a radio, a
+ * frequency's, with that after its text as the radio that has it.
+ */
+function control(text, hint, radio) {
   const name = hint && { textContent: text };
+  const badge = radio && { textContent: radio };
   return {
     ...element(),
-    textContent: text + (hint || ""),
-    querySelector: (of) => (of === ".sdc-name" && name) || null,
+    textContent: text + (hint || "") + (radio || ""),
+    querySelector: (of) =>
+      (of === ".sdc-name" && name) || (of === ".sdc-radio" && badge) || null,
   };
 }
 
@@ -550,6 +555,28 @@ test("window page: a tap that didn't arrive, wasn't done, or of which nobody tol
     await page.pass(21000);
     assert.equal(page.saysTap(), "", name);
     assert.ok(!page.bad(), name);
+  }
+});
+
+test("window page: a frequency's tap gone wrong is named without the radio that has it", async () => {
+  const it = await tappable(() => Promise.resolve({ ok: false, status: 504 }));
+  const { page } = it;
+  const tap = { do: "tune", of: "atis 126.105", seen: "s1" };
+  for (const [button, name] of [
+    [control("ATIS 126.105", "", "STBY 2"), "ATIS 126.105"],
+    [control("ATIS 126.105"), "ATIS 126.105"],
+    // A name that ends as a radio's does stays whole.
+    [
+      control("With fuel STBY 2", "SkyDemon's, ...", "STBY 2"),
+      "With fuel STBY 2",
+    ],
+  ]) {
+    page.click(tap, button);
+    await page.pass(100);
+    assert.ok(
+      page.saysTap().startsWith("Not done: " + name + ". The EFB app "),
+      page.saysTap(),
+    );
   }
 });
 

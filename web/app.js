@@ -903,6 +903,9 @@ function takeState(kept) {
  */
 function takeFlights(flights) {
   for (const [id, did] of Object.entries(flights ?? {})) {
+    if (typeof did !== "object" || did === null) {
+      continue;
+    }
     /** @type {FlightState} */
     const { question, picks, power, fields, air, departure, isStill } = did;
     const { simbrief, skydemon, looked, since } = did;

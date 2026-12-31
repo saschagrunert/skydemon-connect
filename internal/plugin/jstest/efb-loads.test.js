@@ -2623,6 +2623,78 @@ test("Sender: tick weighs the aircraft each second while weighing", () => {
   assert.deepEqual(plain(s.mass.get()), { kg: 800, maxKg: 0 });
 });
 
+test("loadSaidHtml: a bar and only part of the fuel where the aircraft holds less than planned, in every unit; more said as more, without a bar", () => {
+  const { loadSaidHtml, fuelText } = app();
+  const said = (text) => {
+    const html = loadSaidHtml("warn", text);
+    const width = /data-w="([^"]*)"/.exec(html);
+    return [
+      html
+        .replace(/<[^>]*>/g, "|")
+        .replace(/\|+/g, "|")
+        .replace(/\u00a0/g, " "),
+      width ? width[1] : "no bar",
+    ];
+  };
+  // As loadedParts says it of an aircraft that keeps its own fuel.
+  const kept = (held, set, unit) =>
+    "Loaded at 14:32Z: the aircraft holds " +
+    fuelText(held, unit, 6, true) +
+    " of fuel, not the " +
+    fuelText(set, unit, 6, true) +
+    " set: it may manage its fuel itself; payload on 3 stations";
+  const PART =
+    "|Loaded at 14:32Z: only part of the fuel, the aircraft may manage its fuel itself; payload on 3 stations.|Aboard |";
+  for (const [unit, aboard, width] of [
+    ["L", "75.7 L| of 140.1 L planned|", "54.03"],
+    ["USG", "20.0 gal| of 37.0 gal planned|", "54.05"],
+    // A unit of two words.
+    ["IG", "16.7 imp gal| of 30.8 imp gal planned|", "54.22"],
+    ["kg", "54.4 kg| of 100.7 kg planned|", "54.02"],
+    ["lb", "120.0 lb| of 222.0 lb planned|", "54.05"],
+  ]) {
+    assert.deepEqual(said(kept(20, 37, unit)), [PART + aboard, width], unit);
+  }
+  // More than was set isn't a part of it: no bar, which would be full.
+  const MORE =
+    "|Loaded at 14:32Z: more fuel than planned, the aircraft may manage its fuel itself; payload on 3 stations.|Aboard |";
+  for (const [unit, aboard] of [
+    ["L", "199.9 L|, planned 140.1 L|"],
+    ["IG", "44.0 imp gal|, planned 30.8 imp gal|"],
+  ]) {
+    assert.deepEqual(
+      said(kept(52.8, 37, unit)),
+      [MORE + aboard, "no bar"],
+      unit,
+    );
+  }
+  // The same by what is shown: the sentence as it is.
+  const same = kept(37.01, 37, "L");
+  assert.deepEqual(said(same), ["|" + same + "|", "no bar"]);
+  // Tanks too small for the plan.
+  const full = (unit) =>
+    "Loaded at 14:32Z: fuel " +
+    fuelText(40, unit, 6, true) +
+    ", all its tanks hold, not the " +
+    fuelText(60, unit, 6, true) +
+    " planned; payload on 3 stations";
+  const FULL =
+    "|Loaded at 14:32Z: only part of the fuel, its tanks are full; payload on 3 stations.|Aboard |";
+  assert.deepEqual(said(full("L")), [
+    FULL + "151.4 L| of 227.1 L planned|",
+    "66.67",
+  ]);
+  assert.deepEqual(said(full("IG")), [
+    FULL + "33.3 imp gal| of 50.0 imp gal planned|",
+    "66.60",
+  ]);
+  // Anything else as it is, after its mark.
+  assert.deepEqual(said("Loaded at 14:32Z: fuel 140.0 L (37.0 gal)"), [
+    "|Loaded at 14:32Z: fuel 140.0 L (37.0 gal)|",
+    "no bar",
+  ]);
+});
+
 test("loadsHtml: a payload as the route plans it, not as the sim holds it", () => {
   // Read back as pounds after Load: 82 kg are 180.8 lb.
   const values = Object.assign({}, C172, {

@@ -53,6 +53,17 @@ import { weight as weightText } from "./text.js";
  */
 
 let typed = /** @type {DistancesTyped | null} */ (null);
+/**
+ * What the sheet was filled with as it opened. Only what the pilot changed
+ * since is kept: of the rest another tab may have kept other figures.
+ */
+let filled = /** @type {DistancesTyped | null} */ (null);
+
+/**
+ * @param {DistancesTyped} typed
+ * @param {Exclude<keyof DistancesTyped, "wrong">} field
+ */
+const isChanged = (typed, field) => typed[field] !== filled?.[field];
 
 const TASKS = /** @type {const} */ ([
   ["takeoff", "takeoffM", "Takeoff over 50\u00a0ft"],
@@ -116,6 +127,7 @@ function openFigures(app, ask) {
     ...minimaTyped(app.mine().minima),
     wrong: [],
   };
+  filled = { ...typed };
   app.sheet(
     "Your own figures",
     () => {
@@ -128,24 +140,33 @@ function openFigures(app, ask) {
 
 /**
  * Keeps the pilot's own figures of an aircraft, 0 for one there is none
- * of, and goes back to the page.
+ * of, and goes back to the page. What isn't said stays as it is kept.
  *
  * @param {App} app
  * @param {Pick<OwnOf, "name" | "registration">} craft
- * @param {Omit<OwnOf, "name" | "registration">} next
- * @param {Minima[]} [minima] those of all aircraft, as they are if not said
+ * @param {Partial<Omit<OwnOf, "name" | "registration">>} next
+ * @param {Minima[]} [minima] those of all aircraft
  */
 function change(app, { name, registration }, next, minima) {
-  const isDone = keepOwn(app, ({ distances, ...others }) => ({
-    distances: [
-      ...distances.filter((one) => !isSameCraft(one, { name, registration })),
-      ...(next.takeoffM > 0 || next.landingM > 0 || next.crossLimitKt > 0
-        ? [{ name, registration, ...next }]
-        : []),
-    ],
-    ...others,
-    ...(minima && { minima }),
-  }));
+  const isDone = keepOwn(app, ({ distances, ...others }) => {
+    const isIts = (/** @type {OwnOf} */ one) =>
+      isSameCraft(one, { name, registration });
+    const {
+      takeoffM = 0,
+      landingM = 0,
+      crossLimitKt = 0,
+    } = { ...distances.find(isIts), ...next };
+    return {
+      distances: [
+        ...distances.filter((one) => !isIts(one)),
+        ...(takeoffM > 0 || landingM > 0 || crossLimitKt > 0
+          ? [{ name, registration, takeoffM, landingM, crossLimitKt }]
+          : []),
+      ],
+      ...others,
+      ...(minima && { minima }),
+    };
+  });
   if (!isDone) {
     app.draw();
     return;
@@ -156,8 +177,8 @@ function change(app, { name, registration }, next, minima) {
 }
 
 /**
- * The distances and the limit as typed, 0 for none, and which of them can't be
- * one.
+ * The distances and the limit as typed, 0 for none, without what the pilot
+ * left as it was, and which of them can't be one.
  *
  * @param {DistancesTyped} typed
  * @param {Known["book"]} book
@@ -172,9 +193,9 @@ function figuresFrom(typed, book) {
   const cross = typed.cross.trim() === "" ? 0 : knotsOf(typed.cross);
   return {
     next: {
-      takeoffM: takeoffM ?? 0,
-      landingM: landingM ?? 0,
-      crossLimitKt: cross ?? 0,
+      ...(isChanged(typed, "takeoff") && { takeoffM: takeoffM ?? 0 }),
+      ...(isChanged(typed, "landing") && { landingM: landingM ?? 0 }),
+      ...(isChanged(typed, "cross") && { crossLimitKt: cross ?? 0 }),
     },
     wrong: ["takeoff", "landing", "cross"].filter(
       (_, i) => [takeoffM, landingM, cross][i] === null,
@@ -202,7 +223,9 @@ function ownPanel(app, { craft, known, crossLimitKt }, typed) {
       focusField("own-" + typed.wrong[0]);
       return;
     }
-    change(app, craft, figures.next, minima);
+    const isOther =
+      isChanged(typed, "ceiling") || isChanged(typed, "visibility");
+    change(app, craft, figures.next, isOther ? minima : undefined);
   };
   return form(
     "own",
@@ -253,7 +276,7 @@ function ownPanel(app, { craft, known, crossLimitKt }, typed) {
           change(app, craft, {
             takeoffM: 0,
             landingM: 0,
-            crossLimitKt: hasBook ? crossLimitKt : 0,
+            ...(!hasBook && { crossLimitKt: 0 }),
           }),
         ),
     ),

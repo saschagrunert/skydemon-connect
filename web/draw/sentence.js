@@ -13,6 +13,7 @@ import {
   faultsOf,
   isAlikeInBalance,
   isBlown,
+  mayBeBest,
   nameOfPlan,
   pickOf,
   toldLimit,
@@ -382,15 +383,19 @@ const LEAST = "is quickest and burns least";
 /**
  * Which choice is the quickest in the wind and which burns the least, or
  * that none is worth it. In nearly the same time they are told as in still
- * air.
+ * air. Beside the plan only those count that may be the best, see mayBeBest:
+ * none that is low above the ground, or short of fuel. Where one of those
+ * left out is quicker or burns less than the best of them, nothing is said of
+ * a best: its figures stand beside the sentence.
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @returns {Words[] | null}
  */
-function bestInWind({ fuelUnit }, { question, list, plan, windOf, inHours }) {
+function bestInWind({ fuelUnit }, scene) {
+  const { question, list, plan, windOf, inHours } = scene;
   const all = list
-    .filter((choice) => choice.reached)
+    .filter((choice) => choice === plan || mayBeBest(scene, choice, fuelUnit))
     .map((choice) => ({
       choice,
       minutes: choice.minutes ?? 0,
@@ -412,6 +417,20 @@ function bestInWind({ fuelUnit }, { question, list, plan, windOf, inHours }) {
   );
   const [, slowest] = bounds(all.map(({ minutes }) => minutes));
   if (slowest - quick.minutes < ENOUGH) {
+    return null;
+  }
+  // What is left out has its figures all the same, beside the sentence: but
+  // for one the wind is too strong for, which has none.
+  const out = list.filter(
+    (choice) => !all.some((one) => one.choice === choice),
+  );
+  if (
+    out.some(
+      (choice) =>
+        (choice.minutes ?? Infinity) < quick.minutes ||
+        tenth(choice.trip ?? Infinity) < thrifty.trip,
+    )
+  ) {
     return null;
   }
   const trip = tenth(plan.trip ?? 0);
@@ -510,13 +529,16 @@ function besideOtherAircraft(flight, { question, list, pick }) {
 }
 
 /**
- * The shortest route, and whether it burns the least.
+ * The shortest route, and which one burns the least of those that may be the
+ * best, see mayBeBest: of one that is low above the ground only how long it
+ * is, and nothing of the fuel where one of those left out burns less.
  *
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @returns {Words[] | null}
  */
-function shortestRoute({ fuelUnit }, { question, list }) {
+function shortestRoute({ fuelUnit }, scene) {
+  const { question, list } = scene;
   const near = list.reduce((a, b) => (miles(b) < miles(a) ? b : a));
   const far = list.reduce((a, b) => (miles(b) > miles(a) ? b : a));
   if (
@@ -529,19 +551,23 @@ function shortestRoute({ fuelUnit }, { question, list }) {
   const rest = list.filter((choice) => choice !== near);
   /** @type {(choice: Choice) => number} */
   const trip = (choice) => choice.trip ?? 0;
-  const thrifty = list.reduce((a, b) => (trip(b) < trip(a) ? b : a), near);
+  const right = list.filter((choice) => mayBeBest(scene, choice, fuelUnit));
+  const thrifty = right.reduce((a, b) => (trip(b) < trip(a) ? b : a), near);
+  const isLeast = list.every(
+    (choice) => tenth(trip(choice)) >= tenth(trip(thrifty)),
+  );
   const [lessNM, mostNM] = bounds(rest.map((c) => miles(c) - miles(near)));
   const [lessFuel, mostFuel] = bounds(
     rest.map((choice) => tenth(trip(choice) - trip(near))),
   );
   /** @type {Words[]} */
   const forms = [];
-  if (thrifty !== near) {
+  if (thrifty !== near && isLeast) {
     const saved = fuelText(tenth(trip(near) - trip(thrifty)), fuelUnit);
     forms.push(
       rich`${nameOf(near)} is the shortest, ${nameOf(thrifty)} burns least: ${bold(saved)} less`,
     );
-  } else if (lessNM > 0 && lessFuel > 0) {
+  } else if (right.includes(near) && lessNM > 0 && lessFuel > 0) {
     const nm = `${lessNM === mostNM ? "" : `${lessNM} to `}${mostNM} NM`;
     const tail = fuelTail(fuelUnit);
     const fuel =

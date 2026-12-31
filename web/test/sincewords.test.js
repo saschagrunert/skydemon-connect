@@ -57,6 +57,12 @@ test("another time and fuel are, by how much", () => {
   assert.deepEqual(changes({ aboard: 70, left: 56.9 }), [
     "70.0 L aboard, +10.0",
   ]);
+  // Each unit has its own least, as a litre is little and a gallon much.
+  const gallons = { unit: "USG", left: 12 };
+  assert.deepEqual(changes({ ...gallons, left: 12.4 }, gallons), []);
+  assert.deepEqual(changes({ ...gallons, left: 12.5 }, gallons), [
+    "+0.5 gal left",
+  ]);
   // By another unit nothing is compared.
   assert.deepEqual(changes({ unit: "USG", aboard: 18, left: 14 }), []);
   assert.deepEqual(changes({ minutes: null, left: null, aboard: null }), []);
@@ -68,6 +74,7 @@ test("another version of the route is, by what is in it", () => {
     "5,500 ft, was 4,500 ft",
     "80 NM, +6",
   ]);
+  assert.deepEqual(changes({ loadKg: 198 }), ["−2 kg load"]);
 });
 
 test("a forecast isn't compared with still air", () => {
@@ -145,22 +152,29 @@ test("a newer forecast is compared with the one before it", () => {
     return { ...did, looked: { ...WAS, key: keyOf(did) }, ...change };
   };
   const next = { winds: "w2", departure: 5 };
-  const after = (did, to = next) => {
-    newerAir(did, to);
+  const after = (did, to = next, now = 4) => {
+    newerAir(did, to, now);
     return did.since;
   };
   const did = flown({});
   assert.equal(after(did), did.looked);
   assert.equal(after(flown({}), air), undefined);
-  assert.equal(after(flown({}), { ...next, departure: 6 }), undefined);
+  // Another departure is the pilot's own doing, but where the first is past:
+  // that one was moved on.
+  const later = { ...next, departure: 9 };
+  assert.equal(after(flown({}), later), undefined);
+  assert.equal(after(flown({}), later, 5), undefined);
+  const moved = flown({});
+  assert.equal(after(moved, later, 6), moved.looked);
   assert.equal(after(flown({ air: null })), undefined);
   assert.equal(after(flown({ looked: undefined })), undefined);
-  // What isn't read yet stays, and what says nothing gives way.
+  // What isn't read yet stays, and what says nothing gives way, as does
+  // what is of other picks: else nothing newer were said with these.
   const { looked } = did;
   const unread = { ...looked, minutes: 30 };
   assert.equal(after(flown({ since: unread })), unread);
   const others = { ...unread, key: "of other picks" };
-  assert.equal(after(flown({ since: others })), others);
+  assert.deepEqual(after(flown({ since: others })), looked);
   const read = { ...looked, at: 1 };
   assert.deepEqual(after(flown({ since: read })), looked);
 });

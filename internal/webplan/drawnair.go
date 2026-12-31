@@ -23,6 +23,10 @@ const (
 	leastCover = 50
 	// longestDrawn is the longest time drawn, in minutes.
 	longestDrawn = 48 * minutesPerHour
+	// longestDark is the longest flight whose night is looked at, a week in
+	// minutes: no aircraft stays up that long, and a flight is drawn to its
+	// end, also beyond longestDrawn.
+	longestDark = 7 * 24 * minutesPerHour
 )
 
 // cloudLevel is how much of the sky has clouds at an altitude, in %.
@@ -185,8 +189,8 @@ func lightAt(lat, lon float64, at time.Time) light {
 
 // darkness is where on the clock of s it isn't day, and its sunsets and
 // sunrises, each where the flight is by then: for so many minutes, or as many
-// as it takes, above its end once it is there. Nobody knows it without a time
-// to leave.
+// as it takes, above its end once it is there, but for longestDark at most.
+// Nobody knows it without a time to leave.
 func (s *sums) darkness(minutes int) ([]Dark, []SunTurn) {
 	off, ok := s.leaves()
 	if !ok {
@@ -199,7 +203,9 @@ func (s *sums) darkness(minutes int) ([]Dark, []SunTurn) {
 	)
 
 	moments, was := s.Flown.moments(), lightDay
-	last := max(minutes, int(math.Ceil(s.Flown.end().Min)))
+	// All of the flight, as all of it is drawn, but not each minute of a way
+	// that is made to keep the page busy.
+	last := min(max(minutes, int(math.Ceil(s.Flown.end().Min))), longestDark)
 
 	for minute := range last + 1 {
 		at := off.Add(time.Duration(minute) * time.Minute)

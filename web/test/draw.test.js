@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clockStep } from "../draw/clock.js";
-import { cloudWords } from "../draw/clouds.js";
+import { cloudWords, zeroRows } from "../draw/clouds.js";
 import { darkWords } from "../draw/daylight.js";
 import {
   atDistance,
@@ -21,6 +21,7 @@ import {
 } from "../draw/flight.js";
 import { crosses, meets, spread } from "../draw/geometry.js";
 import {
+  bestAt,
   costText,
   differenceText,
   factsOf,
@@ -30,7 +31,7 @@ import {
   spokenChoice,
   warningsOf,
 } from "../draw/scene.js";
-import { capsOf } from "../draw/hills.js";
+import { aboveGround, capsOf } from "../draw/hills.js";
 import { groundText, turnOf } from "../draw/legwinds.js";
 import { optionBoxes } from "../draw/options.js";
 import { sentenceOf } from "../draw/sentence.js";
@@ -413,6 +414,161 @@ test("in the wind a shorter sentence is no less true", () => {
   assert.match(
     forms(...sceneIn((ft) => (ft - 2500) / 500)).join(),
     /^2,500 to 7,500 ft: \S+ to \S+ L, 40 to 41 min/,
+  );
+});
+
+test("nothing low above the ground or short of fuel is called the best", () => {
+  /** A hill after more than half of the way. */
+  const hill = (ft) => [
+    [0, 197],
+    [0.6, ft],
+    [1, 384],
+  ];
+  const direct = ["EDKB:A:0 EDFE:A:74", 4500];
+  /** A wind against the flight that is the weaker the lower. */
+  const down = (ft) => Math.round(-6 - ft / 250);
+  const up = (ft) => Math.round(-40 + ft / 250);
+  const blown = (wind, more) => flightOf({ wind, routes: { direct }, ...more });
+  /** What the sentence says, and what the keys of the best say. */
+  const said = (flight, question = "altitude") => {
+    const scene = sceneOf(flight, question, {});
+    const above = aboveGround(scene.pick, flight.ground({}));
+    const best = scene.list
+      .map((one) => [one.name, bestAt(scene, one, flight.fuelUnit)])
+      .filter(([, at]) => at);
+    return [plain(sentenceOf(flight, scene, {}, above)[0]), best.flat().join()];
+  };
+  const lowest =
+    "2,500 ft is quickest and burns least: 4 min and 2.2 L less than planned";
+  /** Nothing of a best: only from where to where the figures go. */
+  const range = "2,500 to 7,500 ft: 14.3 to 20.8 L, 48 to 59 min";
+  /** One with the flight that is the stronger the higher. */
+  const tail = (ft) => Math.round(ft / 100);
+  /** One against it that is a little weaker just above the plan. */
+  const dip = (lowest) => (ft) =>
+    ({ 2500: lowest, 3500: -25, 5500: -14, 6500: -30, 7500: -40 })[ft] ?? -20;
+  /** One that is weak at the top, and against the lowest as said. */
+  const calm = (lowest) => (ft) =>
+    ({ 2500: lowest, 6500: -22, 7500: 0 })[ft] ?? -30;
+  const cases = [
+    // As long as nobody knows the ground.
+    [blown(down), lowest, "2,500 ft,fuel"],
+    // The lowest has the triangle and saves the most, as its figures say: the
+    // next one has the key's word, and the sentence none of a best.
+    [blown(down, { hills: hill(1600) }), range, "3,500 ft,fuel"],
+    // One has the cross and one the triangle, and both are quicker than the
+    // plan, which is the best of the rest.
+    [blown(down, { hills: hill(2900) }), range, ""],
+    // Those that are low save nothing: the best of the rest is that of all.
+    [
+      blown(tail, { hills: hill(2900) }),
+      "7,500 ft is quickest: 3 min less, 0.1 L more than planned",
+      "7,500 ft,time",
+    ],
+    // Hardly anything is saved, but by the lowest, which has the triangle.
+    [
+      blown(dip(-40), { hills: hill(1600) }),
+      "No other altitude saves more than 1 min or 0.1 L",
+      "3,500 ft,fuel,5,500 ft,time",
+    ],
+    [
+      blown(dip(-5), { hills: hill(1600) }),
+      "2,500 to 7,500 ft: 13.5 to 20.4 L, 44 to 59 min",
+      "3,500 ft,fuel,5,500 ft,time",
+    ],
+    // One is the quickest and another burns the least, but for the lowest.
+    [
+      blown(calm(-40), { hills: hill(1600) }),
+      "Quickest: 7,500 ft, 55 min. Least fuel: 3,500 ft, 18.1 L",
+      "3,500 ft,fuel,7,500 ft,time",
+    ],
+    [
+      blown(calm(-5), { hills: hill(1600) }),
+      "2,500 to 7,500 ft: 14.1 to 20.2 L, 46 to 59 min",
+      "3,500 ft,fuel,7,500 ft,time",
+    ],
+    // All are low, as the pick is.
+    [
+      blown(down, { hills: hill(9000) }),
+      "4,500 ft below the highest ground within 5 NM",
+      "",
+    ],
+    // The one that burns least is low, and the quickest hardly quicker.
+    [
+      blown(up),
+      "Quickest: 6,500 ft, 54 min. Least fuel: 2,500 ft, 17.7 L",
+      "2,500 ft,fuel,6,500 ft,time",
+    ],
+    [
+      blown(up, { hills: hill(2900) }),
+      "2,500 to 7,500 ft: 17.7 to 19.4 L, 58 to 54 min",
+      "6,500 ft,time",
+    ],
+    // The lowest has the triangle and burns the least, but is the slowest.
+    [
+      blown(up, { hills: hill(1600) }),
+      "2,500 to 7,500 ft: 17.7 to 19.4 L, 58 to 54 min",
+      "3,500 ft,fuel,6,500 ft,time",
+    ],
+  ];
+  for (const [flight, words, best] of cases) {
+    assert.deepEqual(said(flight), [words, best]);
+  }
+
+  // The quickest power is short of fuel, and the others have little left.
+  const tanks = (usable) => said(blown(down, { usable }), "power");
+  assert.deepEqual(tanks(null), [
+    "Quickest: 75 %, 49 min. Least fuel: 55 %, 15.3 L",
+    "55 %,fuel,75 %,time",
+  ]);
+  assert.deepEqual(tanks(17), ["55 to 75 %: 15.3 to 17.3 L, 54 to 49 min", ""]);
+  // Only the quickest is short of its reserves: it burns the most.
+  assert.deepEqual(tanks(25), [
+    "55 to 75 %: 15.3 to 17.3 L, 54 to 49 min",
+    "55 %,fuel",
+  ]);
+
+  // A route has its own ground: of a low one only how long it is.
+  const routes = { direct, low: ["EDKB:A:0 SGB:V:40 EDFE:A:36", 2500] };
+  const ways = (more) => said(flightOf({ routes, ...more }), "route");
+  assert.deepEqual(ways({ wind: down }), [
+    "low is quickest and burns least: 3 min and 1.9 L less than planned",
+    "low,fuel",
+  ]);
+  assert.deepEqual(ways({}), [
+    "direct is the shortest, low burns least: 0.6 L less",
+    "low,fuel",
+  ]);
+  const shortest = "direct is the shortest: 2 NM less than low";
+  assert.deepEqual(ways({ wind: down, hills: hill(2000) }), [shortest, ""]);
+  assert.deepEqual(ways({ hills: hill(2000) }), [shortest, ""]);
+  // Nor of one that is too heavy, in the wind as in still air.
+  const loads = [{}, { takeoffKg: 1200 }];
+  assert.deepEqual(ways({ wind: down, loads }), [shortest, ""]);
+  assert.deepEqual(ways({ loads }), [shortest, ""]);
+
+  // Between the two a third one burns less than the shortest: it is said to
+  // burn the least only as long as the low one's figures don't say otherwise.
+  const three = {
+    direct,
+    mid: ["EDKB:A:0 COL:V:38 EDFE:A:37", 3500],
+    low: routes.low,
+  };
+  const of3 = (more) => said(flightOf({ routes: three, ...more }), "route");
+  assert.deepEqual(of3({ hills: hill(1400) }), [
+    "direct is the shortest, low burns least: 0.6 L less",
+    "low,fuel",
+  ]);
+  assert.deepEqual(of3({ hills: hill(2000) }), [shortest, "mid,fuel"]);
+  assert.deepEqual(of3({ wind: down, hills: hill(2000) }), [
+    shortest,
+    "mid,fuel",
+  ]);
+  // A low one that is the longest and saves nothing takes nothing back.
+  const far = { ...three, low: ["EDKB:A:0 SGB:V:45 EDFE:A:40", 2500] };
+  assert.deepEqual(
+    said(flightOf({ routes: far, hills: hill(2000) }), "route"),
+    ["direct is the shortest, mid burns least: 0.3 L less", "mid,fuel"],
   );
 });
 
@@ -1163,6 +1319,163 @@ test("only the climb and the descent are low by the hills", () => {
   assert.equal(lowWords(pick, high, 3), "below the hills");
   assert.equal(lowWords(pick, high, lasts(pick) / 2), "");
   assert.equal(lowWords(pick, high, lasts(pick) + 9), "");
+});
+
+test("a climb is near to hills by its height above them and its airfield", () => {
+  const planned = (flight) =>
+    flight.choices("altitude", {}).find((one) => one.planned);
+  /**
+   * How low a flight is at a minute over ground so many ft below it there:
+   * that at the start is as high as the airfield, or as said.
+   */
+  const lowOver = (pick, minutes, clear, start = pick.elev[0]) => {
+    const { nm, ft } = atMinute(pick, minutes);
+    const ground = {
+      nm: [0, nm, pick.dist],
+      ft: [start, ft - clear, pick.elev[1]],
+    };
+    return lowAt(pick, ground, minutes);
+  };
+  /** The minute of a block at which the flight is at an altitude. */
+  const minuteAt = (pick, { from, to }, ft) => {
+    const rises = atMinute(pick, to).ft > atMinute(pick, from).ft;
+    for (let minutes = from; minutes <= to; minutes += 0.02) {
+      if (atMinute(pick, minutes).ft >= ft === rises) {
+        return minutes;
+      }
+    }
+    throw new Error(`never at ${ft} ft`);
+  };
+
+  const pick = planned(vfr);
+  const [climb] = blocks(pick);
+  const descent = blocks(pick).at(-1);
+  assert.deepEqual([climb.phase, descent.phase], ["climb", "descent"]);
+  for (const [block, field] of [
+    [climb, pick.elev[0]],
+    [descent, pick.elev[1]],
+  ]) {
+    // High above the airfield less than 1,000 ft are near, and no more.
+    const high = minuteAt(pick, block, field + 3000);
+    assert.equal(lowOver(pick, high, 1100), null);
+    assert.equal(lowOver(pick, high, 900), "near");
+    assert.equal(lowOver(pick, high, 0), "near");
+    assert.equal(lowOver(pick, high, -100), "under");
+    // At 1,500 ft above it only less than half of that.
+    const half = minuteAt(pick, block, field + 1500);
+    assert.equal(lowOver(pick, half, 900), null);
+    assert.equal(lowOver(pick, half, 600), "near");
+    assert.equal(lowOver(pick, half, -100), "under");
+  }
+  // In the circuit nothing is said, whatever the ground: the descent ends
+  // above it.
+  const circuit = minuteAt(pick, climb, pick.elev[0] + 800);
+  assert.equal(lowOver(pick, circuit, -100), null);
+
+  // A climb from one altitude to the next has no airfield below it: however
+  // high the ground at the start is, less than 1,000 ft are near.
+  const steps = planned(FLIGHTS.steps);
+  const step = blocks(steps).find(
+    (block, i) => i > 0 && block.phase === "climb",
+  );
+  const between = (step.from + step.to) / 2;
+  const there = atMinute(steps, between).ft;
+  for (const start of [steps.elev[0], there - 1200, there - 500]) {
+    assert.equal(lowOver(steps, between, 900, start), "near", String(start));
+    assert.equal(lowOver(steps, between, 1100, start), null, String(start));
+  }
+});
+
+test("the line of 0 °C goes from edge to edge of its pieces of the way", () => {
+  /** A sky from 10,000 ft down to the sea, a px for each 100 ft and NM. */
+  const frame = { sky: 0, axis: 100, y: (ft) => 100 - ft / 100 };
+  /** The rows of a line, by the middles of its pieces and how high it is. */
+  const rows = (zero, dist = 100) =>
+    zeroRows(
+      frame,
+      (nm) => nm,
+      { nm: zero.map(([nm]) => nm), ft: zero.map(([, ft]) => ft) },
+      dist,
+    );
+  const out = 12000;
+  // All of the way, with a bend at each middle.
+  assert.deepEqual(rows([[25, 7000]]), [
+    [
+      [0, 30],
+      [25, 30],
+      [100, 30],
+    ],
+  ]);
+  assert.deepEqual(
+    rows([
+      [10, 7000],
+      [30, 6000],
+      [70, 5000],
+    ]),
+    [
+      [
+        [0, 30],
+        [10, 30],
+        [30, 40],
+        [70, 50],
+        [100, 50],
+      ],
+    ],
+  );
+  // A piece alone in the sky has its line, from where it begins to its end.
+  assert.deepEqual(
+    rows([
+      [10, out],
+      [30, out],
+      [50, 7300],
+      [70, null],
+      [90, out],
+    ]),
+    [
+      [
+        [40, 27],
+        [50, 27],
+        [60, 27],
+      ],
+    ],
+  );
+  // It ends where its piece does, and begins there, not at the middles: the
+  // pieces are as long as they are, here 50, 10 and 40 NM.
+  assert.deepEqual(
+    rows([
+      [25, 7000],
+      [55, out],
+      [80, 5000],
+    ]),
+    [
+      [
+        [0, 30],
+        [25, 30],
+        [50, 30],
+      ],
+      [
+        [60, 50],
+        [80, 50],
+        [100, 50],
+      ],
+    ],
+  );
+  // Rounded middles put no edge beyond the middle of the next piece.
+  assert.deepEqual(
+    rows([
+      [10, 7000],
+      [15, out],
+      [60, out],
+    ]),
+    [
+      [
+        [0, 30],
+        [10, 30],
+        [15, 30],
+      ],
+    ],
+  );
+  assert.deepEqual(rows([]), []);
 });
 
 test("a place in the clouds or at night is told as one", () => {

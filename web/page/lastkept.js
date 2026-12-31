@@ -98,12 +98,15 @@ export function missLast(id) {
 }
 
 /**
- * Notes those kept now, without the contents.
+ * Notes those kept now, without the contents: the browser gives them in an
+ * order of its own.
  *
  * @param {LastFlight[]} rows
  */
 function know(rows) {
-  all = rows.map((one) => ({ ...one, files: one.files.map(lean) }));
+  all = rows
+    .map((one) => ({ ...one, files: one.files.map(lean) }))
+    .sort((a, b) => b.used - a.used);
   countFlights(all.length);
 }
 

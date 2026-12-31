@@ -304,8 +304,15 @@
     const step = tap.do === "pickField" ? STEP.exec(tap.of) : null;
     const of = JSON.stringify(step ? { ...tap, of: step[1] } : tap);
     // A switch and a route have a name in their button's text, which may be
-    // another once this is told.
-    const name = (clicked.querySelector(".sdc-name") || clicked).textContent;
+    // another once this is told; a frequency's is that before the radio that
+    // has it.
+    const named = clicked.querySelector(".sdc-name");
+    const radio = named ? null : clicked.querySelector(".sdc-radio");
+    const text = (named || clicked).textContent;
+    const name =
+      radio && text.endsWith(radio.textContent)
+        ? text.slice(0, -radio.textContent.length)
+        : text;
     const button = { el: clicked, name };
     if ([...taps.values()].some((t) => t.of === of)) {
       if (step) {

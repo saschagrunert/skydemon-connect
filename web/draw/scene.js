@@ -1,11 +1,12 @@
 // What is shown: the choices of the question asked, the one picked, the
 // plan they are compared with, and what is wrong with one.
 
-/** @import { Choice, FuelUnit, PartialPicks, Question } from "../planner.d.ts" */
+/** @import { Choice, FuelUnit, Ground, PartialPicks, Question } from "../planner.d.ts" */
 /** @import { DrawnFlight, Money, Scene, Words } from "./types.d.ts" */
 /** @import { Marked } from "./words.js" */
 
 import { tenth } from "./geometry.js";
+import { aboveGround, groundMark } from "./hills.js";
 import { balanceWords } from "./limits.js";
 import { formAt } from "./svg.js";
 import {
@@ -83,7 +84,18 @@ export function sceneOf(flight, asked, picks) {
   const inHours = isInHours(flight, picks);
   const money = moneyOf(flight, picks);
   const { windOf } = flight;
-  return { question, list, pick, plan, others, windOf, inHours, money };
+  return {
+    question,
+    list,
+    pick,
+    plan,
+    others,
+    windOf,
+    inHours,
+    money,
+    picks,
+    ground: (of) => flight.ground(of),
+  };
 }
 
 /**
@@ -93,19 +105,25 @@ export function sceneOf(flight, asked, picks) {
  *
  * @param {DrawnFlight} flight
  * @param {PartialPicks} picks
- * @returns {{ question: Question, list: Choice[] }[]}
+ * @returns {{ question: Question, list: Choice[], picks: PartialPicks }[]}
+ *   each with the picks it is of, as a scene has them
  */
 export function everyList(flight, picks) {
   const lists = questionsOf(flight).map((question) => ({
     question,
     list: flight.choices(question, picks),
+    picks,
   }));
   for (const route of flight.questions.includes("route")
     ? flight.choices("route", picks)
     : []) {
     const question = /** @type {const} */ ("altitude");
     const others = { ...picks, route: route.id };
-    lists.push({ question, list: flight.choices(question, others) });
+    lists.push({
+      question,
+      list: flight.choices(question, others),
+      picks: others,
+    });
   }
   return lists;
 }
@@ -231,6 +249,47 @@ export function whyTooHigh(choice) {
 }
 
 /**
+ * Whether each choice is low above a ground, as isLow found it: the keys ask
+ * that of every choice many times as they are laid out.
+ *
+ * @type {WeakMap<Choice, { below: Ground, low: boolean }>}
+ */
+const lows = new WeakMap();
+
+/**
+ * Whether a choice has a mark for the ground of its route, which it is low
+ * above, or no higher than: see groundMark.
+ *
+ * @param {Pick<Scene, "question" | "picks" | "ground">} scene
+ * @param {Choice} choice
+ */
+export function isLow({ question, picks, ground }, choice) {
+  const below = ground({ ...picks, [question]: choice.id });
+  const known = lows.get(choice);
+  if (known?.below === below) {
+    return known.low;
+  }
+  const low = groundMark(aboveGround(choice, below)) !== null;
+  lows.set(choice, { below, low });
+  return low;
+}
+
+/**
+ * Whether a choice may be called the best of its list at something: it gets
+ * where it is to, nothing is wrong with it, and it has no mark for the ground.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ */
+export const mayBeBest = (scene, choice, unit) =>
+  choice.reached &&
+  !isBlown(choice) &&
+  choice.minutes !== null &&
+  warningsOf(choice, unit, scene.list, true).length === 0 &&
+  !isLow(scene, choice);
+
+/**
  * How much fuel a choice needs more than the plan, below 0 less.
  *
  * @param {Scene} scene
@@ -295,7 +354,7 @@ export function besidePlanned(scene, choice, unit) {
 
 /**
  * What a choice is the best of a list at, "" for none: only where it saves
- * something of the plan, gets where it is to, and nothing is wrong with it.
+ * something of the plan, and of those that may be the best, see mayBeBest.
  *
  * @param {Scene} scene
  * @param {Choice} choice
@@ -304,13 +363,7 @@ export function besidePlanned(scene, choice, unit) {
  */
 export function bestAt(scene, choice, unit) {
   const { plan, list } = scene;
-  const right = list.filter(
-    (one) =>
-      one.reached &&
-      !isBlown(one) &&
-      one.minutes !== null &&
-      warningsOf(one, unit, list, true).length === 0,
-  );
+  const right = list.filter((one) => mayBeBest(scene, one, unit));
   if (!right.includes(choice) || plan.minutes === null) {
     return "";
   }

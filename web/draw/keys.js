@@ -658,7 +658,7 @@ function marked(scene, choice, unit, tag, room) {
   const isBest = !choice.plan && !isTooHigh(scene, choice);
   return {
     words: firstFitting(forms, room, SMALL, isBest),
-    of: choice.plan ? "fd-tag" : isBest ? "fd-less fd-best" : "fd-d",
+    of: choice.plan ? "fd-tag" : isBest ? "fd-less" : "fd-d",
   };
 }
 

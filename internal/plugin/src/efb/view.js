@@ -1401,15 +1401,31 @@
      * What is wrong, for the status line, see Alert: with the fuel in flight,
      * until the landing is summed up, and before the engines run with the plan
      * of the route shown: what is bad on every page, if that route counts for
-     * the flight, the rest on the page Plan alone. null for nothing.
+     * the flight, the rest on the page Plan alone; before the plan, and after
+     * the fuel in flight, that the aircraft weighs more than its maximum, see
+     * massAlert, where the page Plan says so, after a load or without a
+     * route, see ownShown: on the ground before the takeoff alone, as nothing
+     * can be taken out of it in the air, nor on a touch-and-go or the landing
+     * roll. null for nothing.
      * @returns {Alert | null}
      */
     alertNow() {
       const s = this.sender;
       const live = s.live.get();
       const page = s.page.get();
+      const own = this.ownShown();
+      const { takeoff, landing } = s.times.get();
+      const before = !page.airborne && takeoff === null && landing === null;
+      const heavy = before
+        ? massAlert(s.mass.get() || (own && own.mass))
+        : null;
       if (live || page.flown) {
-        return this.landedShown() ? null : fuelAlert(this.logShown(), live);
+        return this.landedShown()
+          ? null
+          : fuelAlert(this.logShown(), live) || heavy;
+      }
+      if (heavy) {
+        return heavy;
       }
       const d = this.routeShown();
       if (!d || !d.legs || d.legs.legs.length === 0) {
@@ -1454,6 +1470,7 @@
         counts: s.counts(s.route),
         failing: s.failing !== null,
         taxi: s.taxiStatus.get(),
+        taxiBad: this.taxiOfBalance() && this.balanceTone() === "bad",
         skyDemon,
         // Checked as it taxied out, that check tells of the loads.
         page: s.taxiChecked ? Object.assign({}, page, { load: null }) : page,
@@ -1475,11 +1492,12 @@
       }
       this.alert = line.alert || null;
       // An angle where the pilot has something to do on the page a tap
-      // opens, not in SkyDemon.
+      // opens, not in SkyDemon: no page has more of that, so no tab its mark.
       const leads = this.statusPage();
+      const there = line.text !== "" && line.text !== skyDemon;
       const more =
         this.shownPage !== leads &&
-        line.text !== skyDemon &&
+        there &&
         ["warn", "bad", "busy"].includes(line.mark);
       this.html("statusBar", statusLineHtml(line, more));
       const { classList } = this.refs.statusBar.instance;
@@ -1493,7 +1511,7 @@
       for (const [name] of PAGES) {
         this.part(
           name + "Mark",
-          name === leads && line.text !== "" ? markHtml(line.mark) : "",
+          name === leads && there ? markHtml(line.mark) : "",
         );
       }
       const shows = line.text !== "" && !(page.airborne && line.mark === "ok");
@@ -1579,6 +1597,12 @@
     balanceShown() {
       const d = this.routeShown();
       return balanceFor(this.sender.balance.get(), d && d.route);
+    }
+
+    /** The tone of the balance of the route the page shows, "" without. */
+    balanceTone() {
+      const answer = this.balanceShown();
+      return answer && answer.balance ? answer.balance.tone : "";
     }
 
     /** Whether the line before the takeoff is of the balance: see taxiText. */
@@ -1855,8 +1879,7 @@
       const need = s.page.get().load;
       const said = s.loadStatus.get();
       const why = need && !saidPartly(said, need) ? need : "";
-      const own =
-        !d && s.noRoute.get() !== "" ? ownLoadsHtml(s.aircraft.get()) : "";
+      const own = ownLoadsHtml(this.ownShown());
       const { missing = "" } = this.balanceShown() || {};
       const more = d ? loadsHtml(d, missing) : "";
       const differs = !!d && (d.plan.differences || []).length > 0;
@@ -2210,6 +2233,19 @@
     }
 
     /**
+     * What the aircraft holds, see OwnLoads, where the page shows that in the
+     * place of a route's fuel and payload: while no route counts for the
+     * flight, see Sender.countRoute, and none is shown; null else.
+     * @returns {OwnLoads | null}
+     */
+    ownShown() {
+      const s = this.sender;
+      return !this.routeShown() && s.noRoute.get() !== ""
+        ? s.aircraft.get()
+        : null;
+    }
+
+    /**
      * The details of the route the pilot log shows: the one flown while the
      * newest is the next route, see Sender.routeFlown, or that by the
      * avionics' flight plan, see Sender.log.
@@ -2371,6 +2407,7 @@
       }
       this.showNext();
       this.part("times", this.landedShown() ? "" : timesHtml(times));
+      this.showAlert();
     }
 
     /** The next route after the landing, once the flight is summed up. */

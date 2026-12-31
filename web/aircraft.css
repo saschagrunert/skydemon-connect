@@ -1114,6 +1114,13 @@ dialog .panel .btn.stay {
     margin-left: 12px;
   }
 
+  /* The line cuts what is too long for it, see .src in style.css: it is
+     higher than its words by the ring of the keys' focus around the link. */
+  .air-head .src {
+    margin-block: -5px -3px;
+    padding-block: 5px;
+  }
+
   /* However many aircraft there are, the first stand level with the title:
      what they need more than that goes below it. */
   .air-head {
@@ -1318,6 +1325,21 @@ dialog .panel .btn.stay {
   .air-head .src .link {
     min-height: 44px;
     margin-block: -12px;
+  }
+
+  /* And by the finger's room around it, which it would cut as well, above
+     the title, which would lie over that room's lower part. */
+  .air-head .src {
+    position: relative;
+    margin-block: -17px -15px;
+    padding-block: 17px;
+    pointer-events: none;
+  }
+
+  /* That room also lies over the lower edge of the bar's links above it: only
+     the link takes a tap, so that they keep theirs. */
+  .air-head .src .link {
+    pointer-events: auto;
   }
 }
 

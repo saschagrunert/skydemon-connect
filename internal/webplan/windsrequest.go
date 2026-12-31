@@ -272,8 +272,16 @@ func (f *flight) asks(much extent) *area {
 	return out
 }
 
-// area is that of r alone, up to an altitude, a corner for each piece.
+// area is that of r alone, up to an altitude, a corner for each piece: none of
+// a way that takes longer than the hours of any forecast, which is neither
+// asked for, see asking, nor covered, see winds.covers. To cut it into its
+// pieces would only keep the page busy.
 func (r *planned) area(highestFt int) *area {
+	along, _ := r.lengths()
+	if nm := along[len(along)-1]; nm > mostHours*slowestKt {
+		return &area{Corners: nil, HighestFt: highestFt, NM: nm}
+	}
+
 	pieces := r.pieces()
 	out := &area{
 		Corners: make([]corner, len(pieces)), HighestFt: highestFt, NM: pieces[len(pieces)-1].End,

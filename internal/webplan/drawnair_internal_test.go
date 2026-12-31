@@ -108,6 +108,25 @@ func TestDrawnNightLongest(t *testing.T) {
 	}
 }
 
+// A flight of days has its night to its end, also beyond what is drawn of any
+// other: one of 63 hours, from Germany to the south of Chile, is in its third
+// night from hour 54 on.
+func TestDrawnNightOfDays(t *testing.T) {
+	t.Parallel()
+
+	p := New("test")
+	testOpen(t, p, "far.flightplan", wideFile(t, 2))
+	p.flights[0].Routes[0].Head.OffBlocks = new(exampleAt(16, 0).UnixMilli())
+
+	minutes := *planOf(t, p, 0, Picks{}).Flown.Minutes
+	got := drawnAirOf(t, p, Picks{}, nil, 0)
+
+	if last := got.Dark[len(got.Dark)-1]; minutes != 3793 || !last.Deep ||
+		last.From != 3238 || last.To != minutes {
+		t.Errorf("%d min: %s", minutes, darkText(&got))
+	}
+}
+
 // skyIn is the air of the first flight of p as in airIn, with an answer changed.
 func skyIn(
 	tb testing.TB, p *Planner, off time.Time, change func([]map[string]any) any,
@@ -193,7 +212,26 @@ func TestDrawnClouds(t *testing.T) {
 		t.Errorf("until 14:30Z to %.1f of %.1f NM", last, dist)
 	}
 
-	_, err := p.drawnAir(DrawnAirArg{Flight: "t9", Picks: Picks{}, Air: nil, Minutes: 1})
+	// They end where the flight is then, to a piece of its way, and not where
+	// the next place of the forecast begins.
+	picked, err := p.pickOf(p.flights[0].Head.ID, Picks{}, air)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	flown, err := sumsOf(picked)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const halfHour = 30
+
+	then := nmAt(flown.Flown.moments(), halfHour)
+	if last := got.Clouds[len(got.Clouds)-1].To; last < then-pieceNM || last > then+pieceNM {
+		t.Errorf("until 14:30Z to %.1f NM, at %.1f NM then", last, then)
+	}
+
+	_, err = p.drawnAir(DrawnAirArg{Flight: "t9", Picks: Picks{}, Air: nil, Minutes: 1})
 	if code := problemOf(err).Code; code != ProblemGone {
 		t.Errorf("%s", code)
 	}

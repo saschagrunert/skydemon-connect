@@ -439,11 +439,16 @@ Guide: [The EFB app](efb.md).
    on every page, only of a route that counts for the flight, no usable fuel
    at the destination, a takeoff weight above the maximum, the takeoff or the
    landing at the destination too short and the balance outside; else in
-   amber on the page **Plan**, also of the alternate. In flight, until the
+   amber on the page **Plan**, also of the alternate. On the ground, until
+   the takeoff, that the aircraft weighs more than its maximum comes in red
+   before the plan and what differs before takeoff, where the page **Plan**
+   says so, below what loading said or without a route that counts; that
+   SkyDemonConnect isn't answering comes before it. In flight, until the
    landing is summed up, too little fuel at the destination or the alternate
    comes before all else, by [rule 4 there](#the-pilot-log); a notification
    tells it once a flight for each, and once more without usable fuel. No card
-   repeats it: **Route** shows with more to tell or its button needed,
+   repeats what the line says of the route: **Route** shows with more to tell
+   or its button needed,
    else below **All it set, and why**. It says `avionics off` before the
    flight after 10 seconds without power, sooner without the route.
    From rule 1's **Flight** to the takeoff it tells of a SkyDemon on this PC

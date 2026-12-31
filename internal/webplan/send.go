@@ -97,7 +97,7 @@ func (k *pick) alone() ([]byte, bool, error) {
 
 // namesToSend are the names of r's points and alternates as shown here, as a
 // .gpx of SkyDemon's has them, without those of the airfields, the radio aids
-// and the towns every page knows.
+// and the towns every page knows, see everywhere.
 func (p *Planner) namesToSend(r *planned) []gpxPoint {
 	var (
 		out []gpxPoint
@@ -118,8 +118,7 @@ func (p *Planner) namesToSend(r *planned) []gpxPoint {
 		}
 
 		// A mere position says less than its number, see nameIn.
-		if nameIn(one.ID) == "" || one.ID == p.byPlace(&point, kind).ID ||
-			one.ID == p.byTown(&point, kind).ID {
+		if nameIn(one.ID) == "" || p.everywhere(&point, kind, one.ID) {
 			continue
 		}
 
@@ -127,6 +126,16 @@ func (p *Planner) namesToSend(r *planned) []gpxPoint {
 	}
 
 	return out
+}
+
+// everywhere reports whether every page calls a point by an ID: by its town, or
+// by the places read, but for the example's own, which no other page has.
+func (p *Planner) everywhere(point *flightplan.Point, kind PointKind, id string) bool {
+	if id == p.byTown(point, kind).ID {
+		return true
+	}
+
+	return (p.places == nil || !p.places.Example) && id == p.byPlace(point, kind).ID
 }
 
 // sentAs is a point by its name one as a .gpx of SkyDemon's has it.

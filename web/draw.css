@@ -162,11 +162,6 @@
 .fd-is-under .fd-under-mark {
   display: inline;
 }
-/* Nothing low is offered as the better one. */
-.fd-is-low .fd-best,
-.fd-is-under .fd-best {
-  display: none;
-}
 .fd-low-mark {
   fill: var(--fd-warning);
   stroke-linejoin: round;
@@ -406,10 +401,12 @@ path.fd-was {
   fill: var(--fd-text);
 }
 
-/* The map: the ground below, in its colours of both pages, then the lines. */
+/* The map: the ground below, in its colours of both pages, then the lines. It
+   is as many times higher as the reader's text is larger, as its names are,
+   which have room in it so. */
 
 .fd-map {
-  height: 200px;
+  height: 12.5rem;
   overflow: hidden;
   border-radius: 12px;
   background: var(--fd-key);

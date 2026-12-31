@@ -27,7 +27,7 @@ const BLANK_GAP = 4;
 /** How high the line of the winds is, see legWinds, px. */
 const WIND_LINE = 21;
 
-/** @typedef {{ question: Question, list: Choice[] }[]} Lists */
+/** @typedef {{ question: Question, list: Choice[], picks: PartialPicks }[]} Lists */
 
 /** The narrowest drawing: where there is less, a large text gives way. */
 const LEAST_WIDTH = 156;

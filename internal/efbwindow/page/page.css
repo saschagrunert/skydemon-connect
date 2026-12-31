@@ -158,8 +158,8 @@ body {
   opacity: 0.5;
 }
 
-/* What a click opens: the status line the Cockpit page, unless that is
-   shown. */
+/* What a click opens: the status line the page whose tab has its mark, unless
+   that is shown. */
 #page .sdc-tab,
 #page .sdc-fold,
 #page .sdc-shape,
@@ -168,6 +168,6 @@ body {
   cursor: pointer;
 }
 
-#page .sdc-main:not(:has(#efb-cockpitTab.sdc-on)) .sdc-status {
+#page .sdc-main:has(.sdc-tab:not(.sdc-on) .sdc-mark) .sdc-status {
   cursor: pointer;
 }

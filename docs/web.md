@@ -187,8 +187,9 @@ so with the flight, also to whoever gets it [as a link](#send-it-as-a-link).
 Its altitude is the lowest VFR cruising level of the direction (odd thousands
 and 500 ft to the east, even ones to the west) that is 1,000 ft above the
 highest ground within 5 NM and 2,000 ft above the airfields, as far as the
-aircraft's ceiling allows. Pick another under **Altitude**, and plan the route
-itself in SkyDemon.
+aircraft's ceiling allows. The direction is the true track: nearly north or
+south, the magnetic track may ask for the other level. Pick another under
+**Altitude**, and plan the route itself in SkyDemon.
 
 ## Compare
 
@@ -214,7 +215,7 @@ the sky is blue at [night](#night), and with a forecast has its
 Where there is no room for rows, as on a phone, each choice is a key. Beside
 the plan's own time and fuel the others have only how much more or less they
 take, green where that is less. **least fuel** and **quickest** mark the best
-of them, where nothing is wrong with it.
+of them, where nothing is wrong with it and it isn't low above the ground.
 
 Below the route's name stand the takeoff and the landing in UTC, each behind
 its sign, an arrow up from the ground or down to it: the landing is later by
@@ -355,9 +356,12 @@ the next one of the trip: the points and altitudes of the route you see in
 reverse order, in the same aircraft with the same people, baggage and fuel,
 half an hour after the landing. Flight levels go up by FL10, as the other
 direction has others, or down by FL10 where the aircraft doesn't get there or
-a VFR flight would come above FL100. Altitudes in feet stay. A SID, a STAR and
-an alternate are left out. The page says what it did. From then on it is a
-flight of its own: pick what you like, take it along, or close it.
+a VFR flight would come above FL100. Altitudes in feet stay, but that of a
+[direct line](#a-quick-flight) you didn't change: its way back gets the level
+of its own direction, if the page knew the ground when it made the line. A
+SID, a STAR and an alternate are left out. The page says what it did. From
+then on it is a flight of its own: pick what you like, take it along, or close
+it.
 
 <p>
 <img src="images/web/phone-390.png" width="300"
@@ -404,7 +408,8 @@ safe, and terrain stays among what is `Not checked`. Look at the chart.
 
 The page loads the ground for the part of the world you fly in, about
 46 KB for Central Europe, and keeps it to start without a connection. Where that
-doesn't come, the drawing has no hills.
+doesn't come, the drawing has no hills, and neither has a way longer than
+12,000 NM: no two places are that far apart.
 
 ### The map
 
@@ -641,7 +646,9 @@ also one at a station that isn't counted.
   you are there, and the lowest is told. What is only `for a time` says so.
 - A ceiling is the lowest broken or overcast layer, or the vertical visibility.
   It is above the station: where your airfield lies higher, it is taken as that
-  much lower.
+  much lower. A report has to name only the clouds below 5,000 ft: with a
+  minimum of yours above that, the ceiling is known only where a report names
+  one, or a clear sky, and not by `CAVOK` or a few clouds below.
 - **It never says that you can go**: the station may be some miles away, the
   simulator may have other weather, and none is marked on the way.
 
@@ -713,8 +720,12 @@ then says so.
 Both have the time in the air the page shows, and leave when the forecast is
 for, or when the route does, but not in the past nor, without a forecast,
 more than a day ahead: then it is in some 15 minutes. They need the aircraft's
-registration, for the callsign, of at most 7 characters without its dash. What
-the form has otherwise is in [Filing on VATSIM](flight-plans.md#filing-on-vatsim).
+registration, for the callsign, of at most 7 characters without its dash. A
+route that SkyDemon has as VFR and IFR is written as IFR, and the page says
+`Not known: flight rules Y or Z (I)`: which of the two it is, the route doesn't
+tell. Not so one made of a SimBrief plan, as long as its file's name has
+`SimBrief` in it: that is IFR. What the form has otherwise is in
+[Filing on VATSIM](flight-plans.md#filing-on-vatsim).
 
 ## Aircraft
 
@@ -910,7 +921,8 @@ the town it is near, or by its position where there is none. Other points
 keep a number, with the nearest town beside it where the page has loaded
 the towns' names, which it does only for a route with a town or such an
 alternate. These are © GeoNames, under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind is
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The wind, the clouds
+and the height of 0 °C are
 [weather data by Open-Meteo.com](https://open-meteo.com/), under the same
 licence. METARs and TAFs are those of NOAA's Aviation Weather Center, by
 [metars.eu](https://metars.eu/), which says that they aren't for operational

@@ -474,12 +474,15 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   The aircraft leaves its weight and balance envelope as planned: do so.
   [What the card shows](efb.md#the-balance-as-planned)
 
-- `At worst, by tank`, `It depends on which tank is used first.`
+- `At worst, by tank`, `It depends on which tank is used first.`; in the
+  status line before the engine start
+  `Balance: 4 mm too far aft at worst, by tank`
 
   Used in another order than all alike, the tanks take the aircraft out of
   its limits: choose the first one by that, or load otherwise.
 
-- `With less than 96 L left`, `Too far aft`
+- `With less than 96 L left`, `Too far aft`; in the status line before the
+  engine start `Balance: too far aft with less than 96 L left`
 
   You land within the limits as planned. Don't fly on with less fuel than
   that. With `96 L usable left` add the unusable fuel to compare it with the
@@ -693,7 +696,8 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   [Why](rules.md#fuel-and-payload)
 
 - `The aircraft now weighs 1,121 kg, 79 kg below maximum`, `at maximum`,
-  `22 kg above maximum`; `Takeoff weight 22 kg above maximum`
+  `22 kg above maximum`; `Takeoff weight 22 kg above maximum`,
+  `Weight now 22 kg above maximum`
 
   Above it, in red, take some fuel or payload out, of the route in SkyDemon.
   [Why](rules.md#fuel-and-payload)
@@ -768,11 +772,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
 
 - `Loaded at 14:40Z: only part of the fuel, the aircraft may manage its fuel itself; …`
   or `… only part of the fuel, its tanks are full`, with
-  `Aboard 37.9 L of 140.0 L planned`; in the log
+  `Aboard 37.9 L of 140.0 L planned`;
+  `… more fuel than planned, the aircraft may manage its fuel itself; …`, with
+  `Aboard 199.9 L, planned 140.0 L`; in the log
   `the aircraft holds 37.9 L (10.0 gal) of fuel, not the 140.0 L (37.0 gal) set: …`
 
-  The aircraft didn't take all of it: load the rest its own way, e.g. on
-  its own tablet. [Why](rules.md#fuel-and-payload)
+  The aircraft didn't take it as set: load the rest, or take out what is too
+  much, its own way, e.g. on its own tablet.
+  [Why](rules.md#fuel-and-payload)
 
 - `Loaded at 14:40Z: …; no seat for Dog`,
   `fuel not loaded: no tanks found`; `no such seat`, `no such tank` or

@@ -3655,11 +3655,18 @@ test("view: the status line, amber where something is wrong, a triangle where th
   sender.taxiStatus.set("Fuel <x>");
   assert.equal(text(), "|Fuel &lt;x&gt;|");
   assert.ok(more() && bar.classes.has("sdc-warn"));
-  // Nothing to do on the Cockpit page where SkyDemon isn't connected.
+  const marked = () =>
+    ["plan", "cockpit", "flight"].filter(
+      (name) => r[name + "Mark"].instance.innerHTML !== "",
+    );
+  assert.deepEqual(marked(), ["cockpit"]);
+  // Nothing to do on the Cockpit page where SkyDemon isn't connected: no
+  // angle, and no mark on its tab.
   sender.taxiStatus.set("");
   sender.skyDemonStatus.set("SkyDemon isn't connected: <x>");
   assert.match(text(), /^\|SkyDemon isn.*t connected: &lt;x&gt;\|$/);
   assert.ok(!more() && bar.classes.has("sdc-warn"));
+  assert.deepEqual(marked(), []);
   sender.skyDemonStatus.set("");
   sender.taxiStatus.set("Fuel <x>");
   // On the page it opens, no triangle.
@@ -3927,8 +3934,32 @@ test("statusOf: the most urgent of what the app has to say, else what happened t
     setup: { summary: "Set up now: waits", warn: false, waiting: true },
   };
   assert.equal(of(all), "warn|SkyDemonConnect isn't answering|");
+  // Too little fuel in flight comes before that, the aircraft above its
+  // maximum after it and before the rest.
+  const alert = (page, text) => ({
+    alert: { mark: "bad", text, page, part: "", flies: true },
+  });
+  const low = alert("flight", "No usable fuel left at AD02");
+  const heavy = alert("plan", "Weight now 18 kg above maximum");
+  assert.equal(
+    of(Object.assign({}, all, low)),
+    "bad|No usable fuel left at AD02|",
+  );
+  assert.equal(
+    of(Object.assign({}, all, heavy)),
+    "warn|SkyDemonConnect isn't answering|",
+  );
   all.failing = false;
+  assert.equal(
+    of(Object.assign({}, all, heavy)),
+    "bad|Weight now 18 kg above maximum|",
+  );
   assert.equal(of(all), "warn|Fuel x|");
+  // Of a balance outside, as red as its card.
+  assert.equal(
+    of(Object.assign({}, all, { taxi: "Balance x", taxiBad: true })),
+    "bad|Balance x|",
+  );
   all.taxi = "";
   all.status = "Not sent: a new route";
   assert.equal(of(all), "busy|Turn on the battery|step");

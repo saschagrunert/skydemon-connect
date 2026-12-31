@@ -137,48 +137,59 @@
   }
 
   // What a load says of fuel the aircraft didn't take as planned, see
-  // loadedParts: what it holds and what was to go in, and what of it stays to
-  // say beside a bar of the two.
-  /** @type {[RegExp, string][]} */
+  // loadedParts: what it holds and what was to go in, each in a unit as
+  // fuelUnitText has them, and what of it stays to say beside the two: where
+  // it holds less, with a bar of them, and where it holds more, "" where it
+  // can't.
+  /** @type {[pattern: RegExp, less: string, more: string][]} */
   const PARTLY_FUEL = [
     [
-      /the aircraft holds ([\d.,]+)( \S+)(?: \([^)]*\))? of fuel, not the ([\d.,]+) \S+(?: \([^)]*\))? set: it/i,
+      /the aircraft holds ([\d.,]+)( (?:imp )?\S+)(?: \([^)]*\))? of fuel, not the ([\d.,]+) (?:imp )?\S+(?: \([^)]*\))? set: it/i,
       "only part of the fuel, the aircraft",
+      "more fuel than planned, the aircraft",
     ],
     [
-      /fuel ([\d.,]+)( \S+)(?: \([^)]*\))?, all its tanks hold, not the ([\d.,]+) \S+(?: \([^)]*\))? planned/i,
+      /fuel ([\d.,]+)( (?:imp )?\S+)(?: \([^)]*\))?, all its tanks hold, not the ([\d.,]+) (?:imp )?\S+(?: \([^)]*\))? planned/i,
       "only part of the fuel, its tanks are full",
+      "",
     ],
   ];
 
   /**
    * What a load said, text after its mark, as HTML, with a bar of the fuel
    * aboard of that planned in place of the words where it took only a part of
-   * it, see PARTLY_FUEL.
+   * it, see PARTLY_FUEL; where it holds more than that, both without a bar.
    * @param {string} mark
    * @param {string} text
    */
   function loadSaidHtml(mark, text) {
-    for (const [pattern, says] of PARTLY_FUEL) {
+    for (const [pattern, less, more] of PARTLY_FUEL) {
       const m = pattern.exec(text);
       if (m) {
         const [held, planned] = [m[1], m[3]].map((v) =>
           Number(v.replace(/,/g, "")),
         );
-        const share = Math.min(1, planned > 0 ? held / planned : 1);
+        const says = held < planned ? less : held > planned ? more : "";
+        if (!says) {
+          break;
+        }
+        const aboard =
+          'Aboard <span class="sdc-name">' + m[1] + m[2] + "</span>";
         return (
           markedHtml(mark, sentence(text.replace(m[0], says))) +
-          '<div class="sdc-aboard"><div>Aboard <span class="sdc-name">' +
-          m[1] +
-          m[2] +
-          "</span> of " +
-          m[3] +
-          m[2] +
-          ' planned</div><div class="sdc-bars"><div class="sdc-plan"><div ' +
-          WIDTH_ATTR +
-          '="' +
-          (100 * share).toFixed(2) +
-          '"></div></div></div></div>'
+          '<div class="sdc-aboard"><div>' +
+          (held < planned
+            ? aboard +
+              " of " +
+              m[3] +
+              m[2] +
+              ' planned</div><div class="sdc-bars"><div class="sdc-plan"><div ' +
+              WIDTH_ATTR +
+              '="' +
+              ((100 * held) / planned).toFixed(2) +
+              '"></div></div></div>'
+            : aboard + ", planned " + m[3] + m[2] + "</div>") +
+          "</div>"
         );
       }
     }
@@ -249,25 +260,29 @@
    * hand; undefined of all else, see SkyDemonConnectView.warnsUntil; alert,
    * what it warns of, see Alert, the one given. next, whether the page says
    * what to do for the next route, see nextRouteHtml. status, page, steps and
-   * taxi are the Sender's, sent, whether the avionics have the newest route,
+   * taxi are the Sender's, taxiBad, whether taxi is of a balance outside its
+   * envelope, sent, whether the avionics have the newest route,
    * for this flight, counts, whether that is one for it, see Sender.counts,
    * skyDemon, that SkyDemon isn't connected, "" for nothing, failing, whether
    * SkyDemonConnect doesn't answer, setup what the set-up did or does, see
    * SkyDemonConnectView.setupShown, and of what it is, see Sender.setupOf.
-   * @param {{ alert: Alert | null, status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
+   * @param {{ alert: Alert | null, status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, taxiBad?: boolean, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
    * @returns {{ mark: string, text: string, step?: boolean, quiet?: boolean, alert?: Alert }}
    */
   function statusOf(s) {
     const { alert, status, setup, steps } = s;
-    if (alert && alert.flies) {
+    // The fuel in flight before all else; the weight after an app that
+    // doesn't answer.
+    if (alert && alert.flies && (alert.page === "flight" || !s.failing)) {
       return { mark: alert.mark, text: alert.text, alert };
     }
     if (s.failing) {
       return { mark: "warn", text: status };
     }
-    // Before takeoff the fuel and payload that differ.
+    // Before takeoff the fuel and payload that differ, or the balance, as
+    // red as its card has it.
     if (s.taxi) {
-      return { mark: "warn", text: s.taxi };
+      return { mark: s.taxiBad ? "bad" : "warn", text: s.taxi };
     }
     if (alert) {
       return { mark: alert.mark, text: alert.text, alert };

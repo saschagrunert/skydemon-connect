@@ -133,7 +133,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.world.run(60);
         assert.equal(cockpit.read(ALTITUDE), 3000);
         assert.equal(page.said("stepsCard"), "");
-        assert.doesNotMatch(page.said("statusBar"), SET);
+        // In the air the line is hidden while all is well: what it holds.
+        assert.match(
+          page.holds("statusBar"),
+          /loaded$|^Handed to the avionics/,
+        );
+        assert.doesNotMatch(page.holds("statusBar"), SET);
         assert.doesNotMatch(page.said("setupHead"), /Will be set|set again/);
       }),
   );
