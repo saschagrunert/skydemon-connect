@@ -206,6 +206,7 @@ const app = {
   },
 
   go(page, change = {}) {
+    went++;
     state.notice = null;
     Object.assign(state, change, { page });
     settle();
@@ -538,6 +539,8 @@ const addressOfPage = () =>
 let step = Number(history.state?.step ?? 0);
 /** How many steps wait for their flight, whose address stays meanwhile. */
 let stepping = 0;
+/** How often the pilot went to a page otherwise than by such a step. */
+let went = 0;
 
 /**
  * Has the browser's history tell the page, by its address, and the flight:
@@ -550,7 +553,11 @@ function remember(isStep) {
   const { page, flight } = state;
   const isOther = addressNow() !== addressOfPage();
   if (stepping > 0) {
-    return;
+    if (!isStep) {
+      return;
+    }
+    // The pilot goes on from where the browser is, not from the page shown.
+    step = Number(history.state?.step ?? step + 1);
   }
   if (isOther || history.state?.flight !== flight) {
     const isNew = isStep && (isOther || page === "plan");
@@ -639,64 +646,102 @@ function steppedBySheet(event) {
   return true;
 }
 
+/** @typedef {Pick<PopStateEvent, "state">} Step */
+
 /**
- * Opens a flight again that a step back or forward leads to, as another was
- * opened in its place, and shows it then.
+ * Shows the page of a step back or forward only once its flight is there.
+ *
+ * @param {Step} event
+ * @param {Promise<void>} opened
+ * @param {() => void} showIt
+ */
+async function stepAfter(event, opened, showIt) {
+  const before = went;
+  stepping++;
+  await opened;
+  stepping--;
+  const { state: now } = history;
+  // Another page is shown already, also a flight the pilot went on to, unless
+  // the one opened now closed that.
+  const isThere =
+    pageOfAddress() !== "plan" ||
+    (went !== before && flightOf(state.list, now?.flight));
+  if (stepping > 0 || isThere) {
+    // Of several steps that wait the last one shows its page.
+    app.draw();
+  } else if (now?.step === event.state?.step) {
+    showIt();
+  } else {
+    // Of a step since, whose flight the one opened now may have closed.
+    showStep({ state: now });
+  }
+}
+
+/**
+ * Opens a flight again that a step leads to, as another was opened in its
+ * place.
  *
  * @param {LastFlight} last
- * @param {PopStateEvent} event
  */
-async function stepTo(last, event) {
-  stepping++;
+async function openAgain(last) {
   const busy = `Opening ${titleOf(last)}`;
   app.wait(busy);
   await reopenLast(app, last);
-  stepping--;
   if (state.busy === busy) {
     app.wait("");
-  }
-  // Not where the pilot went on.
-  if (history.state?.step === event.state?.step) {
-    showStep(event, true);
-  } else {
-    app.draw();
   }
 }
 
 /**
  * Shows the page of a step back or forward.
  *
- * @param {PopStateEvent} event
+ * @param {Step} event
  * @param {boolean} [isOpen] whether its flight is as open as it gets
+ * @param {Notice | null} [notice] what is to be said there
  */
-function showStep(event, isOpen = false) {
+function showStep(event, isOpen = false, notice = null) {
   const flight = event.state?.flight;
-  const last =
-    isOpen || isReopening || pageOfAddress() !== "plan"
-      ? null
-      : flightOf(state.list, flight)
-        ? null
-        : lastWith(flight);
-  if (last) {
-    void stepTo(last, event);
-    return;
+  if (!isOpen && pageOfAddress() === "plan") {
+    if (isReopening) {
+      state.notice = null;
+      // Which flights are open shows only then, and what became of them.
+      void stepAfter(event, reopened, () =>
+        showStep(event, false, state.notice),
+      );
+      return;
+    }
+    const last = flightOf(state.list, flight) ? null : lastWith(flight);
+    if (last) {
+      void stepAfter(event, openAgain(last), () => showStep(event, true));
+      return;
+    }
   }
   const to = Number(event.state?.step ?? step + 1);
   const way = Math.sign(to - step);
   const before = subject();
+  const isClosed = pageOfAddress() === "plan" && !flightOf(state.list, flight);
+  // Steps in a row may lead to the page shown without one that is closed.
+  const isNext = Math.abs(to - step) === 1;
   step = to;
   state.page = pageOfAddress();
   if (typeof flight === "string" && flightOf(state.list, flight)) {
     state.flight = flight;
   }
-  state.notice = null;
+  state.notice = notice;
   settle();
   closeSheet();
   remember(false);
   // The browser itself scrolls to where that page was.
   show();
   focusTitle();
-  if (event.state && way !== 0 && step > 0 && subject() === before) {
+  if (
+    event.state &&
+    way !== 0 &&
+    step > 0 &&
+    (isNext || isClosed) &&
+    startup !== "failed" &&
+    subject() === before
+  ) {
     // The step was to a flight that is closed: Back would seem to do nothing.
     history.go(way);
   }
@@ -1068,6 +1113,11 @@ async function start() {
     .then(() => session.fetchNames())
     // Once all is there that the page needs first.
     .then(keepPage);
+  const { flight } = history.state ?? {};
+  if (wanted === "plan" && flight && state.flight && flight !== state.flight) {
+    // Back from another site may lead to another step than the one shown last.
+    showStep({ state: history.state });
+  }
   const reopening = reopen();
   // What was picked so far waits for what is opened again.
   void apart(() => watchPicks(app, fields));
