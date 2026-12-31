@@ -110,7 +110,7 @@ jobs:
   js:
     runs-on: ubuntu-latest
     # Weekly, its own flights take about five minutes more, see below.
-    timeout-minutes: ${{ github.event_name == 'schedule' && 20 || 10 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 20 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -447,7 +447,8 @@ jobs:
   # In parts beside each other, as all tests take some 30 minutes: every
   # test's browsers go to the parts in turn, and each part gets about as
   # many of WebKit, which takes longer, so that these take about as long as
-  # each other, whatever is added, some six minutes now. Each
+  # each other, whatever is added, some six minutes now, and up to nine on
+  # a slow runner. Each
   # builds the page itself, in less time than a job before them would take
   # to start and hand it over.
   web-part:
@@ -457,7 +458,7 @@ jobs:
       (github.ref == 'refs/heads/main' || needs.changes.result != 'success' ||
       needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

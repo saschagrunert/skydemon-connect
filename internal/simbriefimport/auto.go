@@ -1,6 +1,7 @@
 package simbriefimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -359,7 +360,12 @@ func (s *Import) consider(ctx context.Context, plan *simbrief.Plan, u simbrief.U
 	}
 
 	s.noteSeen(plan, u, false)
-	s.log.Printf("simbrief: new plan %s %s not imported: %s", orDash(plan.ID), plan.Name(), why)
+	s.log.Printf(
+		"simbrief: new plan %s %s not imported: %s",
+		cmp.Or(plan.ID, "-"),
+		plan.Name(),
+		why,
+	)
 
 	return nil
 }
@@ -393,7 +399,7 @@ func (s *Import) importNew(
 
 	if _, away := s.awayNM(plan); away {
 		text := fmt.Sprintf("simbrief: new plan %s %s waits: the aircraft is on the ground, but "+
-			"not at its departure", orDash(plan.ID), plan.Name())
+			"not at its departure", cmp.Or(plan.ID, "-"), plan.Name())
 		if s.fails.waits.Changed(text) {
 			s.log.Print(text)
 		}
@@ -406,7 +412,7 @@ func (s *Import) importNew(
 		return importError(out.text)
 	}
 
-	s.log.Printf("simbrief: new plan %s as read: %s", orDash(plan.ID), orDash(plan.Read))
+	s.log.Printf("simbrief: new plan %s as read: %s", cmp.Or(plan.ID, "-"), cmp.Or(plan.Read, "-"))
 	s.noteSeen(plan, u, true)
 
 	// Where the pilot's changes are is news also after another import.

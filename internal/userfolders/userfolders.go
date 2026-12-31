@@ -86,18 +86,18 @@ func withoutFolder(text, dir, name string) string {
 	return replaceFold(text, dir, name)
 }
 
-// replaceFold is text with each old, whatever its case, as repl, where
-// old ends at a folder's end, see endsFolder: C:\Users\Al isn't in
-// C:\Users\Alice, nor is a Documents folder in Documents2.
+// replaceFold is text with each old, whatever its case and its separators,
+// see foldedLen, as repl, where old ends at a folder's end, see endsFolder:
+// C:\Users\Al isn't in C:\Users\Alice, nor is a Documents folder in
+// Documents2.
 func replaceFold(text, old, repl string) string {
 	var b strings.Builder
 
 	for i := 0; i < len(text); {
-		if end := i + len(old); end <= len(text) && strings.EqualFold(text[i:end], old) &&
-			endsFolder(old, text[end:]) {
+		if n := foldedLen(text[i:], old); n > 0 && endsFolder(old, text[i+n:]) {
 			b.WriteString(repl)
 
-			i = end
+			i += n
 
 			continue
 		}
@@ -107,6 +107,38 @@ func replaceFold(text, old, repl string) string {
 	}
 
 	return b.String()
+}
+
+// foldedLen is how many bytes old takes at the start of text, 0 where text
+// doesn't start with it, whatever its case. A separator of old may be a slash
+// there, as a pilot may write one in settings.txt, or two backslashes, as in a
+// text quoted by %q.
+func foldedLen(text, old string) int {
+	taken := 0
+
+	for part := range strings.SplitAfterSeq(old, `\`) {
+		name := strings.TrimSuffix(part, `\`)
+		if len(text)-taken < len(name) || !strings.EqualFold(text[taken:taken+len(name)], name) {
+			return 0
+		}
+
+		taken += len(name)
+		if name == part {
+			continue
+		}
+
+		switch rest := text[taken:]; {
+		// The first two of \\?\ stand as they are, one for each of old's.
+		case name != "" && strings.HasPrefix(rest, `\\`):
+			taken += len(`\\`)
+		case strings.HasPrefix(rest, `\`), strings.HasPrefix(rest, "/"):
+			taken++
+		default:
+			return 0
+		}
+	}
+
+	return taken
 }
 
 // nameEnd are the characters that may end a name in a text, e.g. a

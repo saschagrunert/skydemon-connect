@@ -20,6 +20,7 @@
 package forms
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -373,11 +374,11 @@ func (p *Plan) message(route string) string {
 	// asks.
 	return fmt.Sprintf("(FPL-%s-%sG\n-%s/%s-%s/%s\n-%s%s\n-%s%s %s\n-%s%s%s\n-%s)",
 		p.Callsign, rules,
-		or(p.Type, typeUnknown), or(p.Wake, wakeUnknown),
-		or(p.Equipment, equipmentUnknown), or(p.Transponder, equipmentUnknown),
-		p.Departure, or(clock(p, "1504"), timeUnknown),
-		or(p.speed(), speedUnknown), or(p.level(), levelUnknown), route,
-		p.Destination, or(duration(p.EET), timeUnknown), alternate, other)
+		cmp.Or(p.Type, typeUnknown), cmp.Or(p.Wake, wakeUnknown),
+		cmp.Or(p.Equipment, equipmentUnknown), cmp.Or(p.Transponder, equipmentUnknown),
+		p.Departure, cmp.Or(clock(p, "1504"), timeUnknown),
+		cmp.Or(p.speed(), speedUnknown), cmp.Or(p.level(), levelUnknown), route,
+		p.Destination, cmp.Or(duration(p.EET), timeUnknown), alternate, other)
 }
 
 // name fills in the codes of r's aerodromes, among airports and codes, see
@@ -392,7 +393,7 @@ func (p *Plan) name(r *flightplan.Route, airports []position.Airport, codes []st
 	alt, altPos := Alternate(r, codeAt(codes, len(r.Points)), airports)
 	p.Alternate = alt
 
-	typ, typText := aircraftType(r.Aircraft.Type)
+	typ, typText := aircraftType(r.Aircraft.Type, r.Aircraft.Name)
 	p.Type = typ
 
 	e := r.Equipment
@@ -419,15 +420,6 @@ func Alternate(
 	}
 
 	return aerodrome(*alt, code, airports)
-}
-
-// or is s, else the placeholder.
-func or(s, placeholder string) string {
-	if s == "" {
-		return placeholder
-	}
-
-	return s
 }
 
 // offBlock is the route's departure time planned, to the minute, in UTC,
@@ -532,18 +524,25 @@ func registration(r string) string {
 var typeRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,3}$`)
 
 // aircraftType is the type for item 9, and for TYP/ one that is no ICAO
-// designator, e.g. SkyDemon's "DA 40": ZZZZ then.
-func aircraftType(s string) (string, string) {
+// designator, e.g. SkyDemon's "DA 40": ZZZZ then. Where the pilot
+// entered ZZZZ itself, TYP/ has the aircraft's name. Without a text for TYP/,
+// which ICAO asks for beside ZZZZ, no type is known.
+func aircraftType(s, name string) (string, string) {
 	s = strings.ToUpper(strings.TrimSpace(s))
 
 	switch {
-	case s == "":
-		return "", ""
+	case s == zzzz:
+		s = name
 	case typeRE.MatchString(s):
 		return s, ""
-	default:
-		return zzzz, text(s)
 	}
+
+	s = text(s)
+	if s == "" {
+		return "", ""
+	}
+
+	return zzzz, s
 }
 
 // wake is the wake turbulence category of a maximum take-off mass, "" when

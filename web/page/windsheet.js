@@ -696,8 +696,11 @@ const select = (name, label, { options, shown, isBusy, pick }) =>
     ),
   );
 
+/** Whether the pilot has it open, for the sheet as it is drawn anew. */
+let isSentOpen = false;
+
 /**
- * Whose forecast it is, how old, and what was sent for it.
+ * Whose forecast it is and how old, and what was sent for it, at a tap.
  *
  * @param {Winds} winds
  * @param {Pick<Plan, "fields" | "asks">} plan
@@ -721,12 +724,25 @@ const sourceWords = ({ got, places }, { fields, asks }, now) => [
     { class: "of" },
     fields.some(({ air }) => air?.near === false) &&
       "The airfields' own forecast didn't come. ",
-    `Got ${agoWords(got, now)} from `,
-    away(OPEN_METEO, "Open-Meteo"),
-    `. It was sent ${sentWords(places)} Weather data by Open-Meteo.com, `,
+    "Weather data by ",
+    away(OPEN_METEO, "Open-Meteo.com"),
+    ", ",
     away("https://creativecommons.org/licenses/by/4.0/", "CC\u00a0BY\u00a04.0"),
-    ", counted for your route.",
+    `, got ${agoWords(got, now)}, counted for your route.`,
   ),
-  (asks.length > 0 || hasReports(fields)) &&
-    h("p", { class: "of" }, askedWords()),
+  h(
+    "details",
+    {
+      class: "same given",
+      open: isSentOpen,
+      /** @param {Event} event */
+      ontoggle({ target }) {
+        isSentOpen = /** @type {HTMLDetailsElement} */ (target).open;
+      },
+    },
+    h("summary", { "data-do": "wind-sent" }, "What was sent"),
+    h("p", { class: "of" }, `Open-Meteo got ${sentWords(places)}`),
+    (asks.length > 0 || hasReports(fields)) &&
+      h("p", { class: "of" }, askedWords()),
+  ),
 ];

@@ -123,7 +123,8 @@ func TestRunwayWinds(t *testing.T) {
 			"264, best , 26 0 0 -, 08 0 0 -, 08R 0 0 -, 26L 0 0 -",
 		},
 		// The pilot's own have the course of the listed one of their number,
-		// else ten times that, and none without one.
+		// else ten times that and what the listed ones are off theirs, and none
+		// without one.
 		"own": {
 			280, 12, 20, nil,
 			[]MyRunway{
@@ -140,6 +141,13 @@ func TestRunwayWinds(t *testing.T) {
 			[]MyRunway{{Code: "EDKB", Name: "25", LengthM: 900, Surface: distances.Paved}},
 			"250, best 25, 25 10 6 10, 07 -10 -6 -10, 11 -12 2 3, 29 12 -2 -3",
 			"264, best 26, 26 12 3 6, 08 -12 -3 -6, 08R -12 -3 -5, 26L 12 3 5",
+		},
+		// As far off its number as the listed ones there, 4 degrees.
+		"own of another number, off it": {
+			280, 12, 20, nil,
+			[]MyRunway{{Code: "EDFE", Name: "25", LengthM: 1400, Surface: distances.Paved}},
+			"290, best 29, 29 12 -2 -3, 11 -12 2 3",
+			"254, best 25, 25 11 5 9, 07 -11 -5 -9, 08 -12 -3 -6, 26 12 3 6, 08R -12 -3 -5, 26L 12 3 5",
 		},
 		// Too short a runway isn't the best.
 		"own too short": {

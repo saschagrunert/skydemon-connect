@@ -28517,7 +28517,11 @@
       const mass = totalMass();
       const start = planned || mass;
       const now = goes && mass ? mass : start;
-      const burn = goes ? burnKg(live) : tripKg(d);
+      // Until the takeoff the live log may not know yet what is burned, e.g.
+      // while taxiing: the plan does.
+      const left = goes ? burnKg(live) : null;
+      const isLeft = goes && (left !== null || flew || airStart);
+      const burn = isLeft ? left : tripKg(d);
       const [from, to, alternate] = this.places;
       const { runway, arrivalRunway } = d.route.procedures || {};
       if (from && !((flew || !ground) && this.base[0])) {

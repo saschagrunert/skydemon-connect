@@ -724,6 +724,25 @@ windTest(
   },
 );
 
+windTest(
+  "a trip's flight isn't left on the wind of days before the one ahead of it",
+  { ...PC, files: [THERE, BACK] },
+  async ({ page }) => {
+    const both = page.locator(".both");
+    await addWind(page);
+    assert.doesNotMatch(await textOf(both), /still air/);
+    await openSheet(page);
+    // As far ahead as there is a forecast: the way back is beyond it.
+    await sheet(page).locator("select").first().selectOption({ index: 7 });
+    await tap(page, "wind-get");
+    await both.getByText("Both, in still air: ").first().waitFor();
+    await close(page);
+    assert.doesNotMatch(await textOf(page.locator("#main")), /leaves before/);
+    await page.locator(".leg").nth(1).click();
+    await until(page, "still");
+  },
+);
+
 for (const [against, from, kt, words] of [
   ["the way back", 310, 75, /^No total: too strong a wind for flight\s2$/],
   ["the way there", 130, 75, /^No total: too strong a wind for flight\s1$/],

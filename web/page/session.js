@@ -157,6 +157,10 @@ export class Session {
   #isTerrainComing = false;
   /** Those asked for last. */
   #terrainFor = "";
+  /** Whether some of them didn't come. */
+  #lacksTerrain = false;
+  /** The files that came for a route without sw.js, see loadAgain. */
+  #late = /** @type {Set<string>} */ (new Set());
   /** Done once what was asked for last is: one thing after the other. */
   #turn = /** @type {Promise<unknown>} */ (Promise.resolve());
 
@@ -741,7 +745,7 @@ export class Session {
     this.#townsFor = files;
     try {
       await drawn();
-      const bytes = await loadUngzipped("places.bin.gz");
+      const bytes = await this.#loadLate("places.bin.gz");
       // Not while a finger's tap or a pick's movement waits for it.
       await drawn();
       await this.#inTurn(async () => {
@@ -763,9 +767,9 @@ export class Session {
 
   /**
    * Loads files of the ground below a flight, once the browser has drawn it.
-   * Those that don't come aren't asked for again before other ones are, and
-   * nobody is told: the page then says nothing of the ground, but that the
-   * terrain isn't checked, as it always does.
+   * Those that don't come aren't asked for again with each pick, but see
+   * terrainAgain, and nobody is told: the page then says nothing of the
+   * ground, but that the terrain isn't checked, as it always does.
    *
    * @param {string[]} files PlanTerrain.files
    */
@@ -779,17 +783,56 @@ export class Session {
     try {
       await drawn();
       const all = await Promise.all(
-        files.map((name) => loadUngzipped("terrain/" + name)),
+        files.map((name) => this.#loadLate("terrain/" + name)),
       );
       for (const bytes of all) {
         this.planner?.ask("terrain", {}, bytes);
       }
+      this.#lacksTerrain = false;
     } catch {
       // Drawn all the same: another flight may wait for its own meanwhile.
+      this.#lacksTerrain = true;
     } finally {
       this.#isTerrainComing = false;
     }
     this.told.terrain();
+  }
+
+  /**
+   * A file for a route, which sw.js is to keep, also where it was asked for
+   * before the first visit's worker was there.
+   *
+   * @param {string} name
+   */
+  async #loadLate(name) {
+    const isKept = () => Boolean(navigator.serviceWorker?.controller);
+    const wasKept = isKept();
+    const bytes = await loadUngzipped(name);
+    if (!wasKept) {
+      this.#late.add(name);
+      if (isKept()) {
+        this.loadAgain();
+      }
+    }
+    return bytes;
+  }
+
+  /**
+   * Loads the files that came without sw.js once more, from the browser's own
+   * store as a rule, so that it can keep them.
+   */
+  loadAgain() {
+    for (const name of this.#late) {
+      load(name).catch(() => {});
+    }
+    this.#late.clear();
+  }
+
+  /** Has the ground that didn't come asked for once more, as next drawn. */
+  terrainAgain() {
+    if (this.#lacksTerrain) {
+      this.#terrainFor = "";
+    }
   }
 
   /**

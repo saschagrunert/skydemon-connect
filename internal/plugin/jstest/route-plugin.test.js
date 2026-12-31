@@ -510,7 +510,8 @@ test("a route is saved before the flight by the time the flight started", async 
   assert.deepEqual(asked, ["during"]);
 });
 
-test("setLevels: a flight level goes to the G1000 as one", () => {
+/** What setLevels tells the G1000 of points 1 on, by the levels of their legs. */
+function levelsSet(points) {
   const { setLevels } = plugin(
     {},
     {},
@@ -518,7 +519,13 @@ test("setLevels: a flight level goes to the G1000 as one", () => {
       FlightPlanSegmentType: { Enroute: 2, Destination: 3 },
     },
   );
-  const legs = [1, 2, 3].map(() => ({ leg: { type: 1 } }));
+  const route = {
+    points: [{}]
+      .concat(points)
+      .map((p, i) => Object.assign({ lat: 50, lon: 7 + i }, p)),
+  };
+  const indices = points.map((_, i) => i + 1);
+  const legs = indices.map(() => ({ leg: { type: 1 } }));
   const set = [];
   const fms = {
     getPrimaryFlightPlan: () => ({
@@ -526,36 +533,63 @@ test("setLevels: a flight level goes to the G1000 as one", () => {
     }),
     setUserConstraintAdvanced: (...args) => set.push(args),
   };
-  // A climb to 3000 ft, which goes on to FL55 only after the point.
-  const route = {
-    points: [
-      { lat: 50, lon: 7 },
-      { lat: 50, lon: 8, levelFt: 3000 },
-      { lat: 50, lon: 9, levelFt: 5500, flightLevel: true, levelAtEnd: true },
-      { lat: 50, lon: 10, levelFt: 5500, flightLevel: true },
-    ],
-  };
   const plan = {
     destination: null,
-    legs: [1, 2, 3].map((index) => ({ index, inserted: true })),
+    legs: indices.map((index) => ({ index, inserted: true })),
   };
   const { missing, dropped } = setLevels(fms, route, plan);
   assert.equal(missing, 0);
   assert.equal(dropped, 0);
+  return plain(set).map(([seg, leg, phase, at, m, fl]) => [
+    seg,
+    leg,
+    phase,
+    at,
+    Math.round(m / 0.3048),
+    fl,
+  ]);
+}
+
+test("setLevels: a flight level goes to the G1000 as one", () => {
+  // A climb to 3000 ft, which goes on to FL55 only after the point.
   assert.deepEqual(
-    plain(set).map(([seg, leg, phase, at, m, fl]) => [
-      seg,
-      leg,
-      phase,
-      at,
-      Math.round(m / 0.3048),
-      fl,
+    levelsSet([
+      { levelFt: 3000 },
+      { levelFt: 5500, flightLevel: true, levelAtEnd: true },
+      { levelFt: 5500, flightLevel: true },
     ]),
     [
       [1, 0, "Climb", 1, 3000, false],
       [1, 1, "Descent", 1, 5500, true],
     ],
   );
+});
+
+test("setLevels: an altitude is a flight level where its own leg's is, not another one's of as many feet", () => {
+  const feet = { levelFt: 5500 };
+  const level = { levelFt: 5500, flightLevel: true };
+  const none = {};
+  const last = (points) => {
+    const [, leg, , , ft, fl] = levelsSet(points).pop();
+    return [leg, ft, fl];
+  };
+  assert.deepEqual(last([feet, level, level]), [0, 5500, true]);
+  assert.deepEqual(last([level, feet, feet]), [0, 5500, false]);
+  assert.deepEqual(
+    last([level, Object.assign({ levelAtEnd: true }, feet), feet]),
+    [0, 5500, true],
+  );
+  assert.deepEqual(last([feet, { levelFt: 3500 }, level, level]), [
+    1,
+    5500,
+    true,
+  ]);
+  // A leg without one keeps that of the leg before.
+  assert.deepEqual(last([{ levelFt: 3000 }, level, none, none]), [
+    0,
+    5500,
+    true,
+  ]);
 });
 
 test("a failed route is tried again once, then when saved again", async () => {

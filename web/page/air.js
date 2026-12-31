@@ -626,12 +626,35 @@ function count(app, { id }, { departures }, flight, departure) {
       uncovered.delete(each);
     }
   }
+  leaveBehind(app, flight.id, departures);
   const { notice } = app.state;
   if (notice?.before !== undefined) {
     // It said that the figures are in still air.
     app.state.notice = notice.before;
   }
   say("Forecast counted", Object.keys(departures));
+}
+
+/**
+ * Puts the flights of a trip that a forecast was too short for back to still
+ * air where they would now leave out of the order flown, on another day's
+ * wind.
+ *
+ * @param {App} app
+ * @param {string} flight Flight.id of one it is for
+ * @param {Record<string, number>} departures of all it is for
+ */
+function leaveBehind(app, flight, departures) {
+  const trip = together(app, flight);
+  for (const [i, id] of trip.entries()) {
+    const did = app.flightState(id);
+    if (did.air && !(id in departures)) {
+      const isLater = i > trip.indexOf(flight);
+      if (isLater !== did.air.departure > departures[flight]) {
+        withoutAir(did, id, "less");
+      }
+    }
+  }
 }
 
 /**

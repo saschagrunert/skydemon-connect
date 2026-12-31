@@ -37,9 +37,10 @@ const (
 	// maxFormers is how many routes of before the record keeps: those of
 	// plans imported in a row while SkyDemon has the first one open.
 	maxFormers = 4
-	// maxPoints is how many points it keeps of a route, see shortened: far
-	// fewer than fill maxRecordFile.
-	maxPoints = 30
+	// maxPoints is how many points it keeps of a route, see shortened: more
+	// than nearly any plan has, as two plans may differ in the last few
+	// alone, and fewer than fill maxRecordFile.
+	maxPoints = 100
 )
 
 // before is what p is to replace in the file at path, r the record before,

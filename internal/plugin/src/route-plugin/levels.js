@@ -31,6 +31,21 @@
   }
 
   /**
+   * The leg whose level point i is crossed at, by the index of the point it
+   * goes to: see crossings for that and for the arguments.
+   */
+  function crossedBy(levels, atEnd, i) {
+    if (i + 1 < levels.length && levels[i + 1] > 0 && !atEnd[i + 1]) {
+      return i + 1;
+    }
+    let leg = i;
+    while (leg > 0 && !(levels[leg] > 0)) {
+      leg--;
+    }
+    return leg;
+  }
+
+  /**
    * The altitude constraints for a route's levels, as a map from the index
    * of the point to { climb, feet }, and how many altitudes were dropped:
    * see crossings for the arguments. along holds, for each point, the
@@ -175,6 +190,7 @@
    */
   function setLevels(fms, route, plan) {
     const levels = route.points.map((p) => p.levelFt || 0);
+    const atEnd = route.points.map((p) => !!p.levelAtEnd);
     // The distance of each point from the start, along the route.
     let meters = 0;
     const along = route.points.map((p, i) => {
@@ -184,20 +200,11 @@
     });
     const { constraints, dropped } = levelConstraints(
       levels,
-      route.points.map((p) => !!p.levelAtEnd),
+      atEnd,
       plan.destination ? elevationFt(plan.destination) : NaN,
       along,
     );
     const at = fixes(fms.getPrimaryFlightPlan(), route, plan);
-    // Whether an altitude is a flight level, as the leg's of that level;
-    // the destination's, its circuit altitude, is none, also where a leg
-    // has the same as a flight level.
-    const flightLevel = new Map();
-    for (const p of route.points) {
-      if (p.levelFt > 0 && !flightLevel.has(p.levelFt)) {
-        flightLevel.set(p.levelFt, !!p.flightLevel);
-      }
-    }
 
     // setUserConstraintAdvanced returns nothing to count by: it throws
     // only for an altitude that is no number.
@@ -207,14 +214,17 @@
       if (!fix) {
         continue;
       }
+      // An altitude is a flight level where its leg's is one, though another
+      // leg may have as many feet; the destination's circuit altitude is none.
       const circuit = !!plan.destination && i === route.points.length - 1;
+      const leg = route.points[crossedBy(levels, atEnd, i)];
       fms.setUserConstraintAdvanced(
         fix.segment,
         fix.leg,
         c.climb ? PHASE.Climb : PHASE.Descent,
         AT,
         c.feet * METERS_PER_FT,
-        !circuit && !!flightLevel.get(c.feet),
+        !circuit && !!leg.flightLevel,
       );
       set++;
     }

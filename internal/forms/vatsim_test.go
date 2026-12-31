@@ -818,6 +818,39 @@ func TestAircraft(t *testing.T) {
 	}
 }
 
+// A type is ZZZZ with TYP/ where it is no designator, also where the pilot
+// entered ZZZZ itself: then it is the aircraft's name, and without one no type
+// is known, which the pilot is told.
+func TestAircraftType(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, typ, want, typ18 string }{
+		{"Savannah S", "ZZZZ", "ZZZZ", "TYP/SAVANNAH S"},
+		{"Savannah S", " zzzz ", "ZZZZ", "TYP/SAVANNAH S"},
+		{"Savannah S", "DA 40", "ZZZZ", "TYP/DA 40"},
+		{"Savannah S", "DA40", "DA40", ""},
+		{"", "ZZZZ", "", ""},
+		{"?", "ZZZZ", "", ""},
+		{"Savannah S", "?", "", ""},
+	} {
+		r := parse(
+			t,
+			`<Aircraft Name="`+tc.name+`" Registration="D-MXYZ" Type="`+tc.typ+`" />`,
+			ifr("5000"),
+		)
+		p := newPlan(t, &r, nil, now())
+
+		at := slices.IndexFunc(p.Other, func(s string) bool { return strings.HasPrefix(s, "TYP/") })
+		if p.Type != tc.want || at < 0 != (tc.typ18 == "") || at >= 0 && p.Other[at] != tc.typ18 {
+			t.Errorf("%q, %q: %q, %q", tc.typ, tc.name, p.Type, p.Other)
+		}
+
+		if told := slices.Contains(p.Missing(), "aircraft type (ZZZZ)"); told != (tc.want == "") {
+			t.Errorf("%q, %q: missing %q", tc.typ, tc.name, p.Missing())
+		}
+	}
+}
+
 // Off blocks 15 minutes from now, rounded up to 5, in UTC, with its date;
 // the route's departure time instead, if it is that late, within a day.
 func TestOffBlock(t *testing.T) {

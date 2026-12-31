@@ -3,14 +3,18 @@
  * page/planner.js, in a browser.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { cp, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { DIR, browserTest } from "./browsers.js";
-import { PHONE, act, awake, goTo, headline, tap } from "./pilot.js";
+import { PC, PHONE, act, awake, goTo, headline, open, tap } from "./pilot.js";
 import { serve } from "./serve.js";
 
 const FOLDER = /app-[0-9a-f]{12}/;
+/** The ground below EDKB-EDFE. */
+const GROUND = "terrain/N40E000.gz";
 
 /** A copy of the page, with its server, and its next version once asked. */
 async function published() {
@@ -27,13 +31,31 @@ async function published() {
   ]) {
     await cp(path.join(DIR, name), path.join(dir, name), { recursive: true });
   }
+  let now = folder;
   return {
     ...(await serve(dir, 0)),
     folder,
-    async next() {
-      const newer = "app-0123456789ab";
-      await rename(path.join(dir, folder), path.join(dir, newer));
+    /**
+     * The next version. Its GROUND has more bytes than the first one's, but
+     * its list says so only if asked to: else who has it is to keep that.
+     */
+    async next(newer = "app-0123456789ab", isListed = false) {
+      const [ground, sums] = [GROUND, "SHA256SUMS"].map((name) =>
+        path.join(dir, now, name),
+      );
+      const bytes = gzipSync(gunzipSync(await readFile(ground)), { level: 1 });
+      await writeFile(ground, bytes);
+      if (isListed) {
+        const sum = createHash("sha256").update(bytes).digest("hex");
+        const lines = await readFile(sums, "utf8");
+        await writeFile(
+          sums,
+          lines.replace(new RegExp(`.{64}(?=  ${GROUND}\n)`), sum),
+        );
+      }
+      await rename(path.join(dir, now), path.join(dir, newer));
       await writeFile(index, page.replaceAll(folder, newer));
+      now = newer;
       return newer;
     },
   };
@@ -95,6 +117,51 @@ browserTest(
     await tap(page, "example");
     await page.locator(".facts").waitFor();
     assert.equal(await headline(page).textContent(), "EDKB-EDFE");
+  },
+);
+
+browserTest(
+  "without a connection the ground is there of a flight seen before, also after an update",
+  {
+    ...PC,
+    from: published,
+    serviceWorkers: "allow",
+    wrong:
+      /icons|Failed to load resource|Could not connect|FetchEvent\.respondWith received an error: TypeError: Load failed/,
+  },
+  async ({ page, url, server }) => {
+    const hills = page.locator(".fd-hills path").first();
+    const size = async (folder) => {
+      const got = await page.waitForFunction(
+        async (name) =>
+          (await (await caches.match(name))?.arrayBuffer())?.byteLength,
+        `${folder}/${GROUND}`,
+      );
+      return got.jsonValue();
+    };
+    // On the first visit, before the browser has kept the page.
+    await page.goto(url);
+    await open(page, "EDKB-EDFE.flightplan");
+    await hills.waitFor();
+    await kept(page, server.folder);
+    const first = await size(server.folder);
+
+    // Then only the start page of the next versions.
+    const see = async (newer) => {
+      await page.goto(url);
+      await awake(page);
+      await kept(page, newer);
+      return size(newer);
+    };
+    assert.equal(await see(await server.next()), first);
+    const changed = await see(await server.next("app-210123456789", true));
+    assert.ok(changed > first, `${changed} bytes, not more than ${first}`);
+
+    server.stop();
+    await page.goto(url);
+    await awake(page);
+    await open(page, "EDKB-EDFE.flightplan");
+    await hills.waitFor();
   },
 );
 

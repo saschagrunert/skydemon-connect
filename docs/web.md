@@ -468,8 +468,9 @@ and the METAR and the TAF of the airport beside the airfield">
   aircraft the page has none of, and in place of one it has.
 - The runways are OurAirports', which lacks some values: a displaced
   threshold it lacks counts as none, see
-  [what isn't counted](distances.md#what-isnt-counted). Check them in the
-  AIP.
+  [what isn't counted](distances.md#what-isnt-counted), and a direction it
+  lacks is worked out from the runway's number and the variation of others
+  nearby. Check them in the AIP.
 - Before **Add forecast** it counts without a wind, and shows what 15 to 30 °C
   need, e.g. **needs 530–590 m**: what is left is that of 30 °C, which is
   more than on most days. The forecast brings the temperature and the
@@ -607,9 +608,9 @@ of the page **Aircraft**:
 - what is open, and the forecasts, METARs and TAFs you got for it, until you
   close the tab.
 
-It also keeps itself, some 10 MB, to start without a connection. That has
-nothing of yours in it, and stays until you clear the browser's data for the
-site.
+It also keeps itself, some 13 MB, to start without a connection, and the
+ground and the places your routes asked for, a few MB more. That stays until
+you clear the browser's data for the site.
 
 Safari, the browser of iPhones and iPads, clears this after a week without
 a visit. SkyDemon still has your aircraft, and a route you share again

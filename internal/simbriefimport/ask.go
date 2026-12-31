@@ -1,6 +1,7 @@
 package simbriefimport
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -84,7 +85,7 @@ func (s *Import) keepOrAsk(
 	}
 
 	s.log.Printf("simbrief: plan %s %s not saved again yet: %s holds %s; the pilot is asked "+
-		"whether to replace it", orDash(plan.ID), plan.Name(), simbrief.FileName, holds)
+		"whether to replace it", cmp.Or(plan.ID, "-"), plan.Name(), simbrief.FileName, holds)
 
 	return outcome{text: text, isErr: false, ask: asked.id}
 }
@@ -109,7 +110,7 @@ func (s *Import) expire(asked *question) {
 // logNotAnswered logs that asked wasn't answered in time, see expire.
 func (s *Import) logNotAnswered(asked *question) {
 	s.log.Printf("simbrief: plan %s %s not replaced: the question wasn't answered in time, so %s "+
-		"keeps %s", orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName, asked.keeps())
+		"keeps %s", cmp.Or(asked.plan.ID, "-"), asked.plan.Name(), simbrief.FileName, asked.keeps())
 }
 
 // dropQuestion is the question of id, see keepOrAsk, no longer open
@@ -167,7 +168,7 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (outcome, 
 		return outcome{}, routeserver.ErrNoQuestion
 	case !replace:
 		s.log.Printf("simbrief: plan %s %s not replaced, as the pilot answered: %s keeps %s",
-			orDash(asked.plan.ID), asked.plan.Name(), simbrief.FileName, asked.keeps())
+			cmp.Or(asked.plan.ID, "-"), asked.plan.Name(), simbrief.FileName, asked.keeps())
 
 		text := keptText
 		if asked.older {
@@ -184,7 +185,7 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (outcome, 
 	if err != nil || u.Key() != asked.user.Key() {
 		s.log.Printf(
 			"simbrief: plan %s %s not replaced: the SimBrief user changed since it was asked",
-			orDash(asked.plan.ID),
+			cmp.Or(asked.plan.ID, "-"),
 			asked.plan.Name(),
 		)
 
@@ -201,8 +202,12 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (outcome, 
 		return outcome{}, importError(out.text)
 	}
 
-	s.log.Printf("simbrief: plan %s %s replaced %s, as the pilot answered", orDash(asked.plan.ID),
-		asked.plan.Name(), simbrief.FileName)
+	s.log.Printf(
+		"simbrief: plan %s %s replaced %s, as the pilot answered",
+		cmp.Or(asked.plan.ID, "-"),
+		asked.plan.Name(),
+		simbrief.FileName,
+	)
 
 	return out, nil
 }
@@ -222,7 +227,7 @@ func (s *Import) answerTray(
 	case !answered:
 		if asked := s.dropQuestion(id); asked != nil {
 			s.log.Printf("simbrief: plan %s %s not replaced: the question wasn't shown, or the "+
-				"app quits, so %s keeps %s", orDash(asked.plan.ID), asked.plan.Name(),
+				"app quits, so %s keeps %s", cmp.Or(asked.plan.ID, "-"), asked.plan.Name(),
 				simbrief.FileName, asked.keeps())
 		}
 
@@ -247,7 +252,7 @@ func (s *Import) answerTray(
 	}, func() outcome {
 		if asked := s.dropQuestion(id); asked != nil {
 			s.log.Printf("simbrief: plan %s %s not replaced: another import ran as the pilot "+
-				"answered, so %s keeps %s", orDash(asked.plan.ID), asked.plan.Name(),
+				"answered, so %s keeps %s", cmp.Or(asked.plan.ID, "-"), asked.plan.Name(),
 				simbrief.FileName, asked.keeps())
 		}
 

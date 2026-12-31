@@ -581,7 +581,8 @@ func (r record) matches(path string) bool {
 
 // write writes r to path, whole or not at all, making its folder.
 func (r record) write(path string) error {
-	b, err := json.MarshalIndent(r, "", "  ")
+	// Not indented, which takes a third more of maxRecordFile.
+	b, err := json.Marshal(r)
 	if err != nil {
 		return fmt.Errorf("record: %w", err)
 	}

@@ -41,9 +41,19 @@ func runwayColumns() []string {
 type runway struct {
 	ident   string
 	lengthM int
-	// text is it as the file has it, see webplan's runwaysOf.
-	text string
+	// parts are it as the file has it, see webplan's runwaysOf.
+	parts []string
 }
+
+// The parts of a runway that others need: its number, "" where not known, and
+// by how many degrees its course is more than that says, see courseOff.
+const (
+	nameAt   = 0
+	courseAt = 3
+)
+
+// text is r as the file has it, without the empty parts at its end.
+func (r *runway) text() string { return strings.TrimRight(strings.Join(r.parts, " "), " ") }
 
 // runwayOf is the runway of a line of runways.csv: one that isn't of use to
 // an aircraft with wheels is left out.
@@ -80,15 +90,12 @@ func runwayOf(r row) (runway, bool) {
 	}
 
 	if lower.number != 0 {
-		parts[0] = fmt.Sprintf("%02d%s", lower.number, lower.side)
-		parts[3] = courseOff(&lower, &higher)
+		parts[nameAt] = fmt.Sprintf("%02d%s", lower.number, lower.side)
+		parts[courseAt] = courseOff(&lower, &higher)
 		parts[4] = higherBy(&lower, &higher)
 	}
 
-	return runway{
-		ident: r("airport_ident"), lengthM: length,
-		text: strings.TrimRight(strings.Join(parts, " "), " "),
-	}, true
+	return runway{ident: r("airport_ident"), lengthM: length, parts: parts}, true
 }
 
 // end is one of a runway's, with a number of 0 where that isn't known, and
@@ -184,6 +191,104 @@ func number(s string) *float64 {
 	return &v
 }
 
+// cell is a square of a degree.
+type cell struct{ lat, lon int }
+
+// cellOf is that of p.
+func cellOf(p *place) cell { return cell{int(math.Floor(p.lat)), int(math.Floor(p.lon))} }
+
+// near are the cells around c, itself too, across 180 degrees as well.
+func (c cell) near() []cell {
+	const (
+		around = 3
+		east   = 180
+	)
+
+	var out []cell
+
+	for lat := c.lat - around; lat <= c.lat+around; lat++ {
+		for lon := c.lon - around; lon <= c.lon+around; lon++ {
+			wrapped := (lon+east+position.FullCircle)%position.FullCircle - east
+			out = append(out, cell{lat, wrapped})
+		}
+	}
+
+	return out
+}
+
+// withCourses gives each runway of places whose course isn't known, but its
+// number, by how much the others there are off theirs, else those of the
+// airfields around: a number is magnetic, and the variation, up to 25 degrees
+// and more, is about the same for all of them. Without others it stays not
+// known. Half of the runways of the list have no course.
+func withCourses(places []place, runways []runway) {
+	cells := make(map[string]cell, len(places))
+	for i := range places {
+		cells[places[i].ident] = cellOf(&places[i])
+	}
+
+	known := offs{fields: map[string][]int{}, cells: map[cell][]int{}}
+
+	var lacking []*runway
+
+	for i := range runways {
+		one := &runways[i]
+
+		where, ok := cells[one.ident]
+		if !ok || one.parts[nameAt] == "" {
+			continue
+		}
+
+		off, err := strconv.Atoi(one.parts[courseAt])
+		if err == nil {
+			known.fields[one.ident] = append(known.fields[one.ident], off)
+			known.cells[where] = append(known.cells[where], off)
+		} else {
+			lacking = append(lacking, one)
+		}
+	}
+
+	// The same for all of a cell.
+	regions := map[cell]string{}
+
+	for _, one := range lacking {
+		where := cells[one.ident]
+		if _, ok := regions[where]; !ok {
+			regions[where] = known.around(where)
+		}
+
+		one.parts[courseAt] = cmp.Or(middle(known.fields[one.ident]), regions[where])
+	}
+}
+
+// offs are by how many degrees courses are more than their numbers say, by
+// OurAirports' ident of the airfield, and by its cell.
+type offs struct {
+	fields map[string][]int
+	cells  map[cell][]int
+}
+
+// around is the median of those around c, "" for none.
+func (o *offs) around(c cell) string {
+	var all []int
+	for _, one := range c.near() {
+		all = append(all, o.cells[one]...)
+	}
+
+	return middle(all)
+}
+
+// middle is the median of values, "" for none.
+func middle(values []int) string {
+	if len(values) == 0 {
+		return ""
+	}
+
+	slices.Sort(values)
+
+	return strconv.Itoa(values[len(values)/2])
+}
+
 // withRunways gives places their runways, the longest first.
 func withRunways(places []place, runways []runway) {
 	slices.SortStableFunc(
@@ -193,7 +298,7 @@ func withRunways(places []place, runways []runway) {
 
 	byIdent := map[string][]string{}
 	for _, one := range runways {
-		byIdent[one.ident] = append(byIdent[one.ident], one.text)
+		byIdent[one.ident] = append(byIdent[one.ident], one.text())
 	}
 
 	for i := range places {

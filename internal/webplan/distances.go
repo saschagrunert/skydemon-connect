@@ -5,12 +5,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/saschagrunert/skydemon-connect/internal/distances"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
+	"github.com/saschagrunert/skydemon-connect/internal/position"
 	"github.com/saschagrunert/skydemon-connect/internal/prose"
 	"github.com/saschagrunert/skydemon-connect/internal/simbrief"
 )
@@ -339,8 +341,16 @@ func (p *Planner) endsOf(field *Airfield) []distances.End {
 
 	// The direction, the slope and the displaced threshold stay, as the pilot
 	// has typed in none: the length is then all of the runway, and a landing
-	// never gets more of it than what is past the threshold.
+	// never gets more of it than what is past the threshold. One of a number
+	// that isn't listed is as far off that as the longest listed: a number is
+	// magnetic.
+	off := courseOff(ends)
+
 	for i := range own {
+		if own[i].Course != nil {
+			own[i].Course = new(position.Norm360(*own[i].Course + off))
+		}
+
 		same := slices.IndexFunc(ends, func(e distances.End) bool { return e.Name == own[i].Name })
 		if same >= 0 {
 			own[i].UpPercent, own[i].ThresholdM = ends[same].UpPercent, ends[same].ThresholdM
@@ -353,6 +363,18 @@ func (p *Planner) endsOf(field *Airfield) []distances.End {
 	}
 
 	return append(own, ends...)
+}
+
+// courseOff is by how many degrees the course of the first of ends that has one
+// is more than its number says, 0 without any.
+func courseOff(ends []distances.End) float64 {
+	for i := range ends {
+		if number, _, ok := runwayNumber(ends[i].Name); ok && ends[i].Course != nil {
+			return math.Remainder(*ends[i].Course-float64(number*tenDegrees), position.FullCircle)
+		}
+	}
+
+	return 0
 }
 
 // ends are r's, the one of its number first.

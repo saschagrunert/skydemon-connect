@@ -141,15 +141,6 @@ func (s *Import) saved(plan *simbrief.Plan, name string, notes []string) outcome
 	}
 }
 
-// orDash is s, "-" for "".
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-
-	return s
-}
-
 // planText is plan as savedText names it: its departure and
 // destination, and how long ago SimBrief made it, if it says, e.g.
 // "EDDK-EDLN, made 3 days ago,".
@@ -170,21 +161,12 @@ func ageText(d time.Duration) string {
 	case d < time.Minute:
 		return "just now"
 	case d < time.Hour:
-		return countText(int(d/time.Minute), "minute") + " ago"
+		return prose.Count(int(d/time.Minute), "minute") + " ago"
 	case d < 2*day:
-		return countText(int(d/time.Hour), "hour") + " ago"
+		return prose.Count(int(d/time.Hour), "hour") + " ago"
 	}
 
-	return countText(int(d/day), "day") + " ago"
-}
-
-// countText is n of what, e.g. "1 hour" or "3 days".
-func countText(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-
-	return strconv.Itoa(n) + " " + what + "s"
+	return prose.Count(int(d/day), "day") + " ago"
 }
 
 // check warns of a plan that may not be the one the pilot means to fly,

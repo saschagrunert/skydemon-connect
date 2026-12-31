@@ -1814,10 +1814,12 @@ browserTest(
   "a long name takes the smaller letters of the headline",
   PHONE,
   async ({ page, url }) => {
-    const size = () =>
-      headline(page).evaluate((title) =>
+    const size = async () => {
+      await settled(page);
+      return headline(page).evaluate((title) =>
         Number.parseFloat(getComputedStyle(title).fontSize),
       );
+    };
     const [there, long] = await flightsTo("Along the coast of the sea", 2);
     await fly(page, url, THERE);
     const large = await size();
@@ -1825,9 +1827,55 @@ browserTest(
     await open(page, there, long);
     await page.locator(".facts").waitFor();
     await headline(page).getByText("Along the coast").waitFor();
-    assert.ok((await size()) < large);
+    const small = await size();
+    // Said in full, as it failed once in WebKit, and never again to look at.
+    const html = await headline(page).evaluate((title) => title.outerHTML);
+    assert.ok(small < large, `${small} px, not less than ${large}: ${html}`);
     await page.locator(".leg").first().click();
     assert.equal(await size(), large);
+  },
+);
+
+browserTest(
+  "what is clicked right after a pick isn't lost as the page is drawn anew",
+  PC,
+  async ({ page, url }) => {
+    await page.goto(url);
+    await open(page, THERE, BACK);
+    await page.locator(".facts").waitFor();
+    await settled(page);
+    // The rest of the page follows a pick only at the next press.
+    await page.evaluate(() => {
+      globalThis.requestAnimationFrame = () => 0;
+      // It would lead to SimBrief.
+      globalThis.addEventListener("click", (event) => {
+        const link = event.target.closest("a");
+        if (link) {
+          event.preventDefault();
+          globalThis.clicked = link.dataset.do;
+        }
+      });
+    });
+    const middle = async (locator) => {
+      const { x, y, width, height } = await locator.boundingBox();
+      return [x + width / 2, y + height / 2];
+    };
+    const onRow = await middle(row(page, "7,500 ft"));
+    const onLeg = await middle(page.locator(".leg").nth(1));
+    const link = act(page, "to-simbrief");
+    const onLink = await middle(link);
+    const said = await textOf(link);
+    // Its text is another one by the pick.
+    await page.mouse.click(...onRow);
+    await page.mouse.click(...onLink);
+    await page.waitForFunction(() => globalThis.clicked === "to-simbrief");
+    assert.notEqual(await textOf(link), said);
+    const [before] = await page.locator(".leg").nth(1).elementHandles();
+    const onOther = await middle(row(page, "5,500 ft"));
+    await page.mouse.click(...onOther);
+    await page.mouse.click(...onLeg);
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    assert.equal(await before.evaluate((leg) => leg.isConnected), false);
   },
 );
 

@@ -655,7 +655,7 @@ func seatRest(out []route.Load, seats []seatSlot, pilot, left int, each float64)
 
 	out[last].Amount += float64(left) * each
 
-	return []string{countText(left, "passenger") + " of SimBrief's " + haveNoSeat(left) +
+	return []string{prose.Count(left, "passenger") + " of SimBrief's " + haveNoSeat(left) +
 		" in SkyDemon's aircraft: " + theirWeight(left) + " on " + out[last].Name + "."}
 }
 
@@ -756,7 +756,7 @@ func passengersText(n int, each float64, pounds, crew bool) string {
 		return "no passengers"
 	}
 
-	text := countText(n, "passenger") + " of " + weightText(each, pounds)
+	text := prose.Count(n, "passenger") + " of " + weightText(each, pounds)
 
 	switch {
 	case crew:
@@ -776,15 +776,6 @@ func baggageText(kg float64, lb bool) string {
 	}
 
 	return weightText(kg, lb) + " of baggage"
-}
-
-// countText is n of what, e.g. "1 passenger" or "3 passengers".
-func countText(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-
-	return strconv.Itoa(n) + " " + what + "s"
 }
 
 // haveNoSeat is "has no seat", or "have no seat" of more than one.

@@ -160,5 +160,11 @@ browserTest(
     assert.equal(await page.locator(".told, .busy").count(), 0);
     assert.match(await limits(page), /Not checked: .*terrain, airspace\./);
     assert.deepEqual(asked, [CENTRAL_EUROPE]);
+    // Once there is a connection again it is.
+    await page.unroute(FILES);
+    await page.evaluate(() =>
+      globalThis.dispatchEvent(new globalThis.Event("online")),
+    );
+    await hills(page).waitFor();
   },
 );

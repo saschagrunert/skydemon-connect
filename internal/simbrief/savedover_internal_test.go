@@ -435,7 +435,7 @@ func TestSavedOverLongPlan(t *testing.T) {
 	}
 
 	info, err := os.Stat(env.record)
-	if err != nil || info.Size() > maxRecordFile/5 {
+	if err != nil || info.Size() > maxRecordFile/4 {
 		t.Errorf("record %v, %v", info, err)
 	}
 
@@ -443,5 +443,61 @@ func TestSavedOverLongPlan(t *testing.T) {
 
 	if got := new(Writer).SavedOver(env.path, env.record); got != "EDXD-EDXF" {
 		t.Errorf("told of %q", got)
+	}
+}
+
+// Two plans of many points that differ in the last few alone, as by another
+// STAR, are told apart: the first one saved over the second isn't that.
+func TestSavedOverLateChange(t *testing.T) {
+	t.Parallel()
+
+	const (
+		points = 60
+		moved  = 3
+	)
+
+	plan := func(id, star string, off float64) *Plan {
+		out := &Plan{
+			ID: id, Generated: time.Date(2026, time.December, 24, 9, 0, 0, 0, time.UTC),
+			Origin: "EDXA", Destination: "EDXC", LevelFt: 9000, FlightLevel: true,
+			Procedures: Procedures{STAR: star, Via: "AAAAA"},
+		}
+
+		for i := range points {
+			pt := Point{Lat: 45 + float64(i)/5, Lon: 10, Type: route.TypeUnknown}
+
+			switch {
+			case i == 0 || i == points-1:
+				pt.Type = route.TypeAerodrome
+			case i >= points-1-moved:
+				pt.Lon += off
+			}
+
+			out.Points = append(out.Points, pt)
+		}
+
+		return out
+	}
+
+	env := newOverEnv(t)
+	first, second := plan("1", "STARA1", 0), plan("2", "STARB2", 0.5)
+
+	for _, one := range []*Plan{first, second} {
+		err := env.writer.Save(env.dir, one, nil, env.record, testutil.Log(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if env.writer.last.Before == nil {
+		t.Error("the first plan isn't noted as before the second")
+	}
+
+	again := saved(string(FlightPlan(first, nil)))
+	env.saves(again)
+
+	routes := routesIn([]byte(again))
+	if got := env.writer.Planned(env.path, env.record)(&routes[0]).STAR; got != "" {
+		t.Errorf("the second plan's STAR %q for the first", got)
 	}
 }

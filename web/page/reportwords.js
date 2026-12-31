@@ -12,7 +12,7 @@ import { away, dot } from "./parts.js";
 import { listed, zulu } from "./text.js";
 
 /** Whose they are. */
-export const METARS_EU = "https://metars.eu/";
+const METARS_EU = "https://metars.eu/";
 
 /** Those opened, by the airfield and what happens there, for this visit. */
 const opened = /** @type {Set<string>} */ (new Set());

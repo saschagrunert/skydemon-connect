@@ -14,7 +14,10 @@ const CACHE = "skydemonconnect-planner";
 const PATIENCE = 3000;
 /** The list of a folder's files. Kept last, it says that all are there. */
 const SUMS = "SHA256SUMS";
-/** Large, and for some routes only: kept once a page asked for it. */
+/**
+ * Large, and for some routes only: kept once a page asked for it, and of the
+ * versions after that too.
+ */
 const LATER = /^(?:places\.bin\.gz$|terrain\/)/;
 
 /** The page's address, and that of its folders. */
@@ -23,6 +26,23 @@ const FOLDER = /^app-[0-9a-f]+\//;
 
 /** Null where the browser refuses it, e.g. of a private window. */
 const opened = () => caches.open(CACHE).catch(() => null);
+
+/** The folder that is being kept, or was last, "" for none. */
+let coming = "";
+
+/**
+ * The files of a folder's list, each with its hash.
+ *
+ * @param {Response} [sums]
+ */
+const filesIn = async (sums) =>
+  new Map(
+    ((await sums?.text()) ?? "")
+      .split("\n")
+      .filter(Boolean)
+      // Between the two are two spaces.
+      .map((line) => [line.slice(66), line.slice(0, 64)]),
+  );
 
 /**
  * Keeps the page and all of its folder, in the place of the version before:
@@ -39,13 +59,12 @@ async function keep(response) {
   }
   const list = PAGE + folder + SUMS;
   if (!(await cache.match(list))) {
+    coming = folder;
     const sums = await fetch(list);
-    const names = (await sums.clone().text())
-      .split("\n")
-      // Behind the hash and two spaces.
-      .map((line) => line.slice(66))
-      .filter((name) => name && !LATER.test(name));
+    const files = await filesIn(sums.clone());
+    const names = [...files.keys()].filter((name) => !LATER.test(name));
     await cache.addAll(names.map((name) => PAGE + folder + name));
+    await keepLate(cache, folder, files);
     await cache.put(list, sums);
   }
   await cache.put(
@@ -55,6 +74,32 @@ async function keep(response) {
   for (const { url } of await cache.keys()) {
     if (url !== PAGE && !url.startsWith(PAGE + folder)) {
       await cache.delete(url);
+    }
+  }
+}
+
+/**
+ * Keeps of a folder what routes asked for of the version before, without
+ * asking for it again where it is the same. What doesn't come waits for a
+ * route.
+ *
+ * @param {Cache} cache
+ * @param {string} folder
+ * @param {Map<string, string>} files see filesIn
+ */
+async function keepLate(cache, folder, files) {
+  for (const { url } of await cache.keys()) {
+    const name = url.slice(PAGE.length);
+    const [before] = FOLDER.exec(name) ?? [];
+    const file = name.slice(before?.length);
+    if (before && before !== folder && LATER.test(file) && files.has(file)) {
+      const had = await filesIn(await cache.match(PAGE + before + SUMS));
+      const same =
+        had.get(file) === files.get(file) ? await cache.match(url) : null;
+      const address = PAGE + folder + file;
+      await (same ? cache.put(address, same) : cache.add(address)).catch(
+        () => {},
+      );
     }
   }
 }
@@ -82,7 +127,7 @@ async function page(published) {
 
 /**
  * A file of a version's folder, which never changes: the one kept, else as
- * it comes, which is kept then where that version is.
+ * it comes, which is kept then where that version is, or is about to be.
  *
  * @param {Request} request
  * @param {string} folder
@@ -94,7 +139,10 @@ async function file(request, folder) {
     return kept;
   }
   const response = await fetch(request);
-  if (response.ok && (await cache?.match(PAGE + folder + SUMS))) {
+  if (
+    response.ok &&
+    (folder === coming || (await cache?.match(PAGE + folder + SUMS)))
+  ) {
     // Without room for it, it is asked for again.
     await cache?.put(request.url, response.clone()).catch(() => {});
   }
@@ -105,6 +153,11 @@ worker.addEventListener("install", (/** @type {any} */ event) => {
   worker.skipWaiting();
   event.waitUntil(fetch(PAGE).then(keep));
 });
+
+// The page of the first visit goes by it too, see keepPage in app.js.
+worker.addEventListener("activate", (/** @type {any} */ event) =>
+  event.waitUntil(worker.clients.claim()),
+);
 
 worker.addEventListener("fetch", (/** @type {any} */ event) => {
   const { request } = event;

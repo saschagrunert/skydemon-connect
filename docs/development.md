@@ -65,6 +65,8 @@ wiring of the packages below into the tray's run and the console's.
 - `internal/balloon`: a balloon of the tray icon and the size of its
   text, apart from the tray, for what tells the pilot something in one,
   e.g. `internal/simbriefimport`.
+- `internal/barejs`: a script without its comments, on the same lines, for
+  the exe's plugin and the planner's page.
 - `internal/charset`: reads Windows-1252, ISO-8859-1, the ANSI code page
   and text a user wrote in Notepad, whichever its encoding.
 - `internal/demo`: a fake flight, a circle, to test SkyDemon without
@@ -523,16 +525,16 @@ twice as large: `internal/simbrief` leaves its `Client` out of a build for
 a browser, where the page itself asks SimBrief.
 
 `web/sw.js`, a service worker, has the page start without a connection. It
-keeps `index.html` and the files of its folder in the browser's cache, all
-but `places.bin.gz` and the ground, which it keeps once a route asked for them,
-and drops the version before only once the new one is there whole. The page comes from the
-network, as long as that answers within 3 seconds, else as kept; a file of a
-folder, which never changes, as kept. It has to stay at its address and to be
-served by every version from now on: to take it back, publish one that
-unregisters itself, as a browser that has it goes on with it. The tests run
-without it, but for those of `offline.browser.js`, which say so with
-`serviceWorkers: "allow"`: they switch the server off, or publish another
-version beside it.
+keeps `index.html` and the files of its folder in the browser's cache, all but
+`places.bin.gz` and the ground, which it keeps once a route asked for them, of
+later versions too, and drops the version before only once the new one is
+there whole. The page comes from the network, as long as that answers within 3
+seconds, else as kept; a file of a folder, which never changes, as kept. It
+has to stay at its address and to be served by every version from now on: to
+take it back, publish one that unregisters itself, as a browser that has it
+goes on with it. The tests run without it, but for those of
+`offline.browser.js`, which say so with `serviceWorkers: "allow"`: they switch
+the server off, or publish another version beside it.
 
 As Go's part is the largest file, `gensite` writes its size into
 `index.html`, and the page counts what came of it: a file opened, or the

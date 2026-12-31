@@ -37,13 +37,14 @@ const Addr = "127.0.0.1:49080"
 const (
 	readHeaderTimeout = 5 * time.Second
 	// maxHeaderBytes bounds a request's line and headers: the plugins'
-	// are some 50 KB at most, their texts, of MaxSetupDone, MaxBugSet,
-	// MaxFreqs, MaxNotes, MaxPlan, MaxProcedures, MaxRouteText, MaxLeg and
-	// MaxGPSIdent bytes, percent-encoded, three bytes each, with room for
-	// the sim's headers. A larger one gets net/http's 431, as not answered,
+	// are some 67 KB at most, their texts, of MaxSetupDone, once for what is
+	// set and once for its state, MaxBugSet, MaxFreqs, MaxNotes, MaxPlan,
+	// MaxProcedures, MaxRouteText, maxFailedWhy, MaxLeg and MaxGPSIdent
+	// bytes, percent-encoded, three bytes each, with room for the sim's
+	// headers. A larger one gets net/http's 431, as not answered,
 	// and the plugin keeps its notes; net/http's 1 MB would only let a
 	// program hold more.
-	maxHeaderBytes = 64 << 10
+	maxHeaderBytes = 80 << 10
 	// idleTimeout closes a kept-alive connection the plugins left: they
 	// ask every few seconds, and the sim's browser engine keeps few.
 	idleTimeout = 60 * time.Second

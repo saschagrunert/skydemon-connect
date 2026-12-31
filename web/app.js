@@ -19,6 +19,7 @@ import {
   room,
   save,
   unpressed,
+  watchPressed,
   watchPresses,
 } from "./page/device.js";
 import { fill, find, h, hold, refill } from "./page/dom.js";
@@ -944,12 +945,14 @@ function warn(notice) {
  * is old by then, or had no connection, is asked for anew, see byitself.js.
  */
 function showAge() {
-  if (!document.hidden && state.page !== "aircraft") {
+  if (document.hidden) {
+    return;
+  }
+  session.terrainAgain();
+  if (state.page !== "aircraft") {
     app.draw();
   }
-  if (!document.hidden) {
-    void recallLast(app);
-  }
+  void recallLast(app);
 }
 
 /** The page's worker, see sw.js. */
@@ -1001,6 +1004,14 @@ const rule = workerRule();
  */
 const keepPage = async () => {
   try {
+    if (!navigator.serviceWorker?.controller) {
+      // The first visit's worker comes after what a route has asked for.
+      navigator.serviceWorker?.addEventListener(
+        "controllerchange",
+        () => session.loadAgain(),
+        { once: true },
+      );
+    }
     await navigator.serviceWorker?.register(
       rule ? rule.createScriptURL(WORKER) : WORKER,
     );
@@ -1030,9 +1041,11 @@ async function start() {
     () => watchErrors(warn),
     // Whatever the pilot does next is of the page as their pick left it.
     () => {
-      for (const next of ["pointerdown", "keydown", "beforeprint"]) {
-        addEventListener(next, () => soon && app.draw(), { capture: true });
+      const drawNow = () => soon && app.draw();
+      for (const next of ["keydown", "beforeprint"]) {
+        addEventListener(next, drawNow, { capture: true });
       }
+      watchPressed(drawNow);
     },
     () => watchTaps(warn),
     watchKeys,

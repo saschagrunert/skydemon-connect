@@ -125,6 +125,15 @@ func Thousands(n int) string {
 	return sign + s
 }
 
+// Count is n of what, e.g. "1 passenger" or "3 days".
+func Count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
 // Listed are texts in a sentence, none for none, e.g. "Rear Left and Rear
 // Right".
 func Listed(texts []string) string {
