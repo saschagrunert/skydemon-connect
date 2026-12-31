@@ -318,13 +318,15 @@ test("fieldsHtml: drawn where the engine draws, else the bar, with the same word
       .replace(/<[^>]*>/g, "");
   const svg = fieldsHtml(f, [0, 1, 2], null, WIDE);
   const bar = fieldsHtml(f, [0, 1, 2], null, null);
-  assert.equal(svg.match(/<svg/g).length, 3);
+  assert.equal(svg.match(/<svg class="sdc-drawing/g).length, 3);
+  // The wind's arrow, as the runway lies there.
+  assert.equal(svg.match(/<svg class="sdc-blows"/g).length, 3);
   assert.doesNotMatch(svg, /sdc-rwy|data-w/);
   assert.doesNotMatch(bar, /<svg|sdc-keys/);
   assert.equal(bar.match(/class="sdc-rwy"/g).length, 3);
   assert.equal(said(svg), said(bar));
   // An alternate is landed at.
-  const drawings = svg.match(/<svg.*?<\/svg>/g);
+  const drawings = svg.match(/<svg class="sdc-drawing.*?<\/svg>/g);
   assert.notEqual(drawings[0], drawings[1]);
   assert.equal(drawings[1], drawings[2]);
 });
@@ -415,8 +417,8 @@ test("runwayOf: where the aircraft touched down is marked on the same drawing, a
       "280 m past the threshold · 3 m left of centre",
     ],
     [284, ROOMS[1], "3 m left of centre", "280 m past · 3 m left of centre"],
-    [284, ROOMS[0], "12 m right of centre", "280 m past · 12 m right"],
-    [284, ROOMS[0], "on the centre line", "280 m past · on centre"],
+    [284, ROOMS[0], "12 m right of centre", "280 m · 12 m right"],
+    [284, ROOMS[0], "on the centre line", "280 m · on centre"],
     [4, ROOMS[0], "12 m right of centre", "At the threshold"],
   ]) {
     assert.equal(besides(m, room, beside), words);
@@ -487,24 +489,24 @@ test("runwayOf: the runway ahead has each touchdown as far beside the centre lin
       .map(({ at }) => [Math.round(at.cx), at.cy, at.fill]);
   const by = (share, isFar = false) => ({ share, isFar });
   const beside = "3 m left of centre";
-  // Its middle is at 736 px, and there it is 101.6 px wide.
-  assert.deepEqual(dots([150], beside, [by(0)]), [[736, 122, WHITE]]);
-  assert.deepEqual(dots([150], beside, [by(-0.25)]), [[711, 122, WHITE]]);
+  // Its middle is at 712 px, and there it is 138.8 px wide.
+  assert.deepEqual(dots([150], beside, [by(0)]), [[712, 133.2, WHITE]]);
+  assert.deepEqual(dots([150], beside, [by(-0.25)]), [[677, 133.2, WHITE]]);
   assert.deepEqual(dots([150], beside, [by(0.25, true)]), [
-    [761, 122, "#ffc040"],
+    [747, 133.2, "#ffc040"],
   ]);
   // Beside the runway, on its edge.
   assert.deepEqual(dots([150], beside, [by(-3, true)]), [
-    [685, 122, "#ffc040"],
+    [643, 133.2, "#ffc040"],
   ]);
   // Those before are on the edge of the other, too.
   assert.deepEqual(dots([40, 300, 150], beside, [by(0.25), null, by(-0.25)]), [
     [40, 84, "#c3c9d4"],
     [300, 84, "#c3c9d4"],
-    [761, 122, "#c3c9d4"],
-    [711, 122, WHITE],
+    [747, 133.2, "#c3c9d4"],
+    [677, 133.2, WHITE],
   ]);
-  assert.equal(drawn([150], beside, [by(0)]).h, 134);
+  assert.equal(drawn([150], beside, [by(0)]).h, 150);
   // There is none where that isn't known, nor without room for the words.
   assert.deepEqual(dots([150], "", [null]), []);
   assert.equal(drawn([150], beside, [null]).h, 116);
@@ -518,11 +520,11 @@ test("runwayOf: the runway ahead has each touchdown as far beside the centre lin
       sum + scope.wideAs(text, told.at["font-size"], isBold),
     0,
   );
-  assert.ok(told.at.x + wide <= 800 - 128 - 20 + 0.01, `${told.at.x + wide}`);
+  assert.ok(told.at.x + wide <= 800 - 176 - 20 + 0.01, `${told.at.x + wide}`);
   // It is of what the runway is of.
   const ahead = (surface) =>
     runwayOf(end({ surface }), true, WIDE, [150], beside, [by(0)]).marks.filter(
-      ({ tag, at }) => tag === "path" && /^M672 134|L672 134/.test(at.d),
+      ({ tag, at }) => tag === "path" && /^M624 150|L624 150/.test(at.d),
     );
   assert.equal(ahead("grass")[0].at.fill, "#3d5434");
   assert.equal(ahead("asphalt")[0].at.fill, "#434a57");
@@ -664,16 +666,16 @@ test("view: a landing on the page Flight, drawn where the engine draws, else tol
   // a width, or on water.
   const dot = (html) =>
     /<circle[^>]*cx="([\d.]+)"[^>]*fill="([^"]*)"/.exec(html)?.slice(1);
-  assert.deepEqual(dot(besides), ["765.2", "#fff"]);
+  assert.deepEqual(dot(besides), ["737.2", "#fff"]);
   const but = (of) => landed(v, Object.assign({}, beside, of));
-  assert.deepEqual(dot(but({ right: 12 })), ["816.6", "#ffc040"]);
+  assert.deepEqual(dot(but({ right: 12 })), ["807.5", "#ffc040"]);
   assert.equal(dot(but({ widthM: 0 })), undefined);
   assert.equal(dot(but({ zoned: false })), undefined);
   assert.match(
     landed(v, { m: 280, end: end({ coolM: 420 }) }),
     />Calculated: needs 420\u2013480 of\s800\sm</,
   );
-  assert.match(one, />160\sft\/min</);
+  assert.match(one, /class="sdc-value">160\s<span class="sdc-label">ft\/min</);
   assert.match(one, />Calculated: needs 480 of\s800\sm</);
   assert.match(one, />on the ground<.*>in the air, below/);
   assert.doesNotMatch(one, /RWY/);

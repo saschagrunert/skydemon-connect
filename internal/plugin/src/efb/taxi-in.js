@@ -100,8 +100,9 @@
     }
 
     /**
-     * Shows info, the airport's, without its Approach beside a Tower: nobody
-     * calls that on the ground.
+     * Shows info, the airport's, its Ground first, as the pilot calls that
+     * next, and without its Approach beside a Tower: nobody calls that on the
+     * ground.
      * @param {string} info
      */
     show(info) {
@@ -109,7 +110,9 @@
       const parts = info
         .split(" · ")
         .filter((part) => !towered || !part.startsWith("APP "));
-      this.shown.set(parts.join(" · "));
+      const first = parts.filter((part) => part.startsWith("GND "));
+      const rest = parts.filter((part) => !part.startsWith("GND "));
+      this.shown.set(first.concat(rest).join(" · "));
     }
 
     /**

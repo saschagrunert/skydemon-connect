@@ -284,7 +284,7 @@
   // window may be resized, and as the window or the EFB's panel says it was.
   const WIDE_PX = 1140;
   // Below this width the next point's figures are smaller, see STYLE.
-  const NARROW_PX = 640;
+  const NARROW_PX = 800;
   const MEASURE_MS = 1000;
   // Of STYLE: how far a card's content is from its side, and two columns
   // from each other.

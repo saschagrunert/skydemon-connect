@@ -43,7 +43,7 @@ test("the runway the wind favours shows below the destination's own METAR on the
     },
     async ({ pilot, sim, efb }, page) => {
       const favours =
-        " | 121850Z 24010KT CAVOK Q1016 | " +
+        " | 24010KT | CAVOK | Q1016 | 121850Z | " +
         "Wind favours RWY 26: | 9 | 4 | kt | , 800 m grass";
       Object.assign(sim.vars, {
         "AMBIENT WIND DIRECTION": 250,
@@ -60,7 +60,7 @@ test("the runway the wind favours shows below the destination's own METAR on the
       // Gone with a variable one.
       sim.metars.EDBB = "EDBB 121920Z VRB10KT CAVOK Q1016";
       await pilot.world.run(70);
-      assert.match(page.said("metarCard"), /VRB10KT CAVOK Q1016/);
+      assert.match(page.said("metarCard"), /VRB10KT \| CAVOK \| Q1016/);
       assert.doesNotMatch(page.said("metarCard"), /RWY/);
       sim.metars.EDBB = "EDBB 121850Z 24010KT CAVOK Q1016";
       await pilot.world.run(70);
@@ -165,7 +165,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch"]) {
     () =>
       arriving(METARS, avionics, async (world, page, says) => {
         const { pilot, avionics: unit, efb } = world;
-        const metar = " | METAR | " + WEST;
+        const metar = " | METAR | 26010KT | CAVOK | Q1016 | 121850Z";
         const loads = async (name, course) => {
           unit.loadApproach(name, final(EDBB, course), { type: RNAV });
           await world.run(HEARD_S);
@@ -197,7 +197,7 @@ for (const avionics of ["G1000", "G3000", "G3X Touch"]) {
         assert.ok(!page.shown("fieldNow"));
         assert.equal(
           page.said("metarCard"),
-          "METAR Bb airfield (EDBB) | " + WEST,
+          "METAR Bb airfield (EDBB) | 26010KT | CAVOK | Q1016 | 121850Z",
         );
         assert.equal(efb.fields().rows[1].sums.ends[0].name, "08");
       }),
@@ -288,7 +288,7 @@ test("without a METAR for the destination, the one nearest it is with the landin
     assert.deepEqual(says(), ["26 wind", "34 wind"]);
     assert.match(
       page.said("fieldNow"),
-      / \| METAR Yy airfield \(EDYY\), \d\.\d NM from it \| 121850Z 26010KT/,
+      / \| METAR EDYY, \d\.\d NM \| 26010KT \| CAVOK \| Q1016 \| 121850Z/,
     );
   });
 });
@@ -318,10 +318,10 @@ for (const avionics of ["G1000", null]) {
         // Its name, when, how long to go and the fuel left there.
         assert.match(
           page.said("log").split("Alternate")[1],
-          /^ \| 3,000 \| 31\d \| 1\d \| \d\d:\d\dZ \| \d+:\d\d min \| \d+\.\d \| est/,
+          /^ \| 3,000 \| 31\d \| 1\d \| \d\d:\d\dZ \| \d+:\d\d min \| \d+\.\d \| /,
         );
         assert.equal(says()[0], "16 wind");
-        const own = "METAR | 121850Z 16008KT Q1015";
+        const own = "METAR | 16008KT | Q1015 | 121850Z";
         assert.ok(page.said("fieldNow").includes(own));
         assert.equal(page.said("fieldNow").split("METAR").length, 2);
         if (unit) {
@@ -347,7 +347,7 @@ for (const avionics of ["G1000", null]) {
         const metar = "METAR Cc airfield (EDCC)";
         assert.equal(
           page.said("metarCard"),
-          metar + " | 121850Z 16008KT Q1015",
+          metar + " | 16008KT | Q1015 | 121850Z",
         );
         // For the next flight from there, not that of the route's start.
         await pilot.stopEngine();
@@ -367,13 +367,13 @@ test("with a G1000, a Direct-To to the alternate: the pilot log ends there, and 
     await world.run(HEARD_S);
     for (const nm of [5, 9]) {
       const [end] = page.said("log").split("Avionics'").slice(0, 1);
-      assert.match(end, / \| EDCC \| 360 \| 12 \| .* \| est \| /);
+      assert.match(end, / \| EDCC \| 360 \| 12 \| .* min \| [\d.]+ \| /);
       assert.match(page.said("calls"), /^EDCC \| .*RADIO 123\.650/);
       // Once, not in a row of its own as well.
       assert.doesNotMatch(end, /Alternate/);
       assert.match(page.said("nextCard"), /^Next \| EDCC \| /);
       assert.deepEqual(says(), ["16 wind", "26 wind"]);
-      const own = "METAR | 121850Z 16008KT Q1015";
+      const own = "METAR | 16008KT | Q1015 | 121850Z";
       assert.ok(page.said("fieldNow").includes(own));
       await pilot.flyTo(along(EDBB, course, nm));
     }

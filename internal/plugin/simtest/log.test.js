@@ -97,7 +97,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           );
           if (when === "taxiing in") {
             // The destination's frequencies are above all until then.
-            assert.equal(page.said("taxiIn"), "RADIO 122.500");
+            assert.equal(page.said("taxiIn"), "RADIO 122.500 | STBY 1");
             await pilot.park();
             await pilot.shutDown();
             assert.equal(page.said("taxiIn"), "");
@@ -359,8 +359,7 @@ test("the FIS shown stays while SkyDemonConnect starts again in flight, and the 
     await pilot.depart(EDBB);
     pilot.set({ "GROUND VELOCITY": 120 });
     // Its frequency and its name.
-    const fis = () =>
-      /FIS ([\d.]+) \| .*FIS: ([^·]+) · /.exec(page.said("log"));
+    const fis = () => /FIS ([\d.]+) \| .*FIS ([^:]+): /.exec(page.said("log"));
     await world.run(60);
     assert.deepEqual(fis().slice(1), ["126.950", "Muenchen Information"]);
     // Down for 30 s, as the FIS is asked for again, 2 minutes later.
@@ -510,14 +509,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           assert.equal(
             card(),
             "METAR for EDAA: Xx airfield (EDXX), 9.0 NM from it" +
-              " | 121850Z 24008KT CAVOK Q1016",
+              " | 24008KT | CAVOK | Q1016 | 121850Z",
           );
           await pilot.depart(EDBB);
           const there =
             (own
               ? "METAR Bb airfield (EDBB)"
               : "METAR for EDBB: Yy airfield (EDYY), 3.0 NM from it") +
-            " | 121850Z 09022G35KT 2000 Q1002";
+            " | 09022G35KT | 2000 | Q1002 | 121850Z";
           // The nearest is the one abeam.
           for (const nm of [2, 6, 8.5]) {
             await pilot.flyTo(along(EDAA, 90, nm));

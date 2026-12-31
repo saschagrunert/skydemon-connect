@@ -6,7 +6,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain, cockpitKeys, sdcFreq, settle } = require("./load.js");
+const { plain, cockpitKeys, sdcAlert, sdcFreq, settle } = require("./load.js");
 const { app, ROUTE, poll, routeDetails, viewed } = require("./efb-helpers.js");
 const {
   NAV_ROUTE,
@@ -284,23 +284,29 @@ test("pointMoreHtml: each frequency a COM radio or NAV1 tunes to tap, an ATIS as
   }
   const html = (of, text, warn) =>
     more("TWR 118.755 · ATIS 123.780", { of, text, warn });
-  const row =
-    sdcFreq("com 118.755", "TWR 118.755") +
+  const row = (standby = 0) =>
+    sdcFreq("com 118.755", "TWR 118.755", "", standby) +
     sdcFreq("atis 123.780", "ATIS 123.780") +
     "</div>";
+  // One it took says so on its button alone.
   assert.ok(
-    html("com 118.755", "COM1 <118.755>", false).endsWith(
-      row + "<div>COM1 &lt;118.755&gt;</div>",
-    ),
+    html("com 118.755", "COM1 standby 118.755", false).endsWith(row(1)),
   );
   assert.ok(
-    html("atis 123.780", "not taken", true).endsWith(
-      row + '<div class="sdc-warn">not taken</div>',
+    html("atis 123.780", "<not> taken", true).endsWith(
+      row() + sdcAlert("&lt;not&gt; taken"),
+    ),
+  );
+  // But for what it took otherwise.
+  const otherwise = "COM1 standby 118.755 (taken as 118.750)";
+  assert.ok(
+    html("com 118.755", otherwise, false).endsWith(
+      row(1) + "<div>" + otherwise + "</div>",
     ),
   );
   // Of another point's frequency, also the same as another kind.
-  assert.ok(html("com 121.900", "COM1", false).endsWith(row));
-  assert.ok(html("com 123.780", "COM1", false).endsWith(row));
+  assert.ok(html("com 121.900", "COM1", false).endsWith(row()));
+  assert.ok(html("com 123.780", "COM1", false).endsWith(row()));
 });
 
 test("view: a tap on a frequency tunes it, also on its text, not opening nor closing a point, and the pilot log says so; nothing is made anew under the finger", () => {
@@ -339,9 +345,9 @@ test("view: a tap on a frequency tunes it, also on its text, not opening nor clo
   assert.match(log(), /data-tune="com 118\.755"/);
   // What it did, in the log at once, and gone.
   sender.tuned.set({ of: "com 118.755", text: "COM1 standby", warn: false });
-  assert.match(log(), /<div>COM1 standby</);
+  assert.match(log(), />TWR\s118\.755<span class="sdc-radio">STBY\s1</);
   sender.tuned.set(null);
-  assert.doesNotMatch(log(), /COM1/);
+  assert.doesNotMatch(log(), /STBY/);
 
   // While the finger is down, the log stays, and shows once it is up,
   // after the click, or by one timer.
@@ -355,12 +361,12 @@ test("view: a tap on a frequency tunes it, also on its text, not opening nor clo
   timers[0][0]();
   assert.equal(timers[1][1], 0);
   timers[1][0]();
-  assert.match(log(), /<div>COM1 standby</);
+  assert.match(log(), />TWR\s118\.755<span class="sdc-radio">STBY\s1</);
   root.listeners.mousedown();
   sender.tuned.set(null);
   root.listeners.mouseup();
   timers.at(-1)[0]();
-  assert.doesNotMatch(log(), /COM1/);
+  assert.doesNotMatch(log(), /STBY/);
 });
 
 test("Sender: what the pilot tapped stays, by the set-up's reads again and with the route saved again, unless the aircraft didn't take it", async () => {
@@ -592,4 +598,70 @@ test("Sender: a tap the aircraft didn't take leaves the set-up's record as it wa
   s.setup.applied = null;
   s.setup.takeOwn("com1s", 118.755)();
   assert.equal(values["COM STANDBY FREQUENCY:1"], 121.9);
+});
+
+test("radiosNow, radioWith and radioTuned: which radio has a frequency, active or on standby, on a button's edge", () => {
+  const values = {
+    "COM AVAILABLE:1": 1,
+    "COM AVAILABLE:2": 1,
+    "NAV AVAILABLE:1": 1,
+    "COM ACTIVE FREQUENCY:1": 121.9,
+    "COM STANDBY FREQUENCY:1": 118.755,
+    "COM ACTIVE FREQUENCY:2": 126.105,
+    "COM STANDBY FREQUENCY:2": 121.9,
+    "NAV ACTIVE FREQUENCY:1": 115.95,
+    "NAV STANDBY FREQUENCY:1": 0,
+    // Not there, whatever is read of it.
+    "NAV ACTIVE FREQUENCY:2": 113.1,
+  };
+  const { radiosNow, radioWith, radioTuned, fisHtml } = app(values);
+  const on = radiosNow();
+  assert.deepEqual(plain(on), {
+    com: [
+      ["121.900", "118.755"],
+      ["126.105", "121.900"],
+    ],
+    nav: [
+      ["115.95", ""],
+      ["", ""],
+    ],
+  });
+  for (const [of, want] of [
+    ["com 118.755", { radio: 1, active: false }],
+    ["atis 126.105", { radio: 2, active: true }],
+    // Active before on standby.
+    ["com 121.900", { radio: 1, active: true }],
+    ["nav 115.95", { radio: 1, active: true }],
+    ["nav 113.10", null],
+    ["com 119.000", null],
+  ]) {
+    assert.deepEqual(plain(radioWith(of, on)), want, of);
+    assert.equal(radioWith(of, null), null);
+  }
+  const tuned = { of: "nav 113.10", text: "NAV1 standby 113.10", warn: false };
+  assert.deepEqual(plain(radioTuned("nav 113.10", tuned)), {
+    radio: 1,
+    active: false,
+  });
+  assert.equal(radioTuned("nav 115.95", tuned), null);
+  assert.equal(radioTuned("nav 113.10", { ...tuned, warn: true }), null);
+  assert.equal(radioTuned("nav 113.10", null), null);
+  // By what the radios have, without a tap; that wins over the tap's own.
+  const fis = { mhz: 121.9, name: "" };
+  const badge = (t) =>
+    /<div class="([^"]*)" data-tune.*?sdc-radio">([^<]*)</
+      .exec(fisHtml(fis, t))
+      ?.slice(1)
+      .map((v) => v.replace(/\s/g, " "));
+  assert.deepEqual(badge({ of: "", text: "", warn: false, on }), [
+    "sdc-button sdc-active-on",
+    "ACT 1",
+  ]);
+  const tap = { of: "com 121.900", text: "COM1 standby 121.900", warn: false };
+  assert.deepEqual(badge(tap), ["sdc-button sdc-standby-on", "STBY 1"]);
+  assert.deepEqual(badge({ ...tap, on }), [
+    "sdc-button sdc-active-on",
+    "ACT 1",
+  ]);
+  assert.equal(badge(null), undefined);
 });

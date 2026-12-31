@@ -1512,10 +1512,7 @@ test("Sender: once the cockpit set-up ran for a route, a later one's fuel from e
   assert.equal(s.canLoad.get(), true);
   // The aircraft gets there by a move alone, which has it set up anew.
   assert.equal(s.page.get().load, null);
-  assert.match(
-    s.page.get().later,
-    /^Will be loaded at the route's start \(\d+ NM away\)$/,
-  );
+  assert.match(s.page.get().later, /^Loads at AD01 \u00b7 \d+ NM away$/);
 });
 
 test("Sender: what the app's own cockpit set-up did stays through an answer without a route, and as a route comes that changes nothing it set, until one from elsewhere comes", async () => {

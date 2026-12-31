@@ -143,18 +143,18 @@ async function nextOfTheFile(world) {
   assert.ok(!page.shown("nextRouteCard"));
   await pilot.taxi(40);
   const card =
-    /^Next: EDBB-EDCC \| Route 2 of 2 \| Distance \| 18 NM \| Fuel planned \| 120\.0 L \| [\d.]+ L on board/;
+    /^Next: EDBB-EDCC \| Route 2 of 2 \| 18 NM \| · \| 120\.0 L planned, [\d.]+ L on board/;
   // Not the fuel: of an aircraft SkyDemonConnect doesn't have, its unit
   // isn't known.
   const all = "the engine: the cockpit and payload are then set";
   assert.match(page.said("nextRouteCard"), card);
   assert.ok(page.said("nextRouteCard").endsWith(all));
   // Its pilot log took over: where it landed, the pilot still calls.
-  assert.equal(page.said("taxiIn"), "RADIO 122.500");
+  assert.equal(page.said("taxiIn"), "RADIO 122.500 | STBY 1");
   assert.doesNotMatch(page.said("statusBar"), /waiting until/);
   browser.shows(page);
   await pilot.park();
-  assert.equal(page.said("taxiIn"), "RADIO 122.500");
+  assert.equal(page.said("taxiIn"), "RADIO 122.500 | STBY 1");
   await pilot.shutDown();
   assert.equal(page.said("taxiIn"), "");
   assert.match(page.said("nextRouteCard"), card);
@@ -386,7 +386,7 @@ async function tappedFlight(world) {
   await does("send");
   assert.equal(loads(), loaded + 1);
   pilot.set({ "KOHLSMAN SETTING MB:1": 990 });
-  await does("setUp");
+  await does("setUpAgain");
   await pilot.stand(20);
   assert.equal(cockpit.read("KOHLSMAN SETTING MB:1"), 1013);
   assert.notEqual(Math.round(cockpit.fuelLitres()), 100);

@@ -491,6 +491,25 @@ test("how far off the centre line it first touched down, left and right as the p
   );
 });
 
+test("the touchdown's rate on a scale of soft, firm and hard, its needle at the end above that", () => {
+  const { rateHtml } = app();
+  const scale = (fpm) => {
+    const html = rateHtml({ fpm });
+    return [
+      /sdc-value">([^ ]*) /.exec(html)[1],
+      /sdc-needle" data-w="([\d.]*)"/.exec(html)[1],
+      ...Array.from(
+        html.matchAll(/sdc-zone\d" data-w="([\d.]*)">([^<]*)</g),
+        (m) => m[2] + " " + m[1],
+      ),
+    ];
+  };
+  const zones = ["soft 33.33", "firm 16.67", "hard 33.33", " 16.67"];
+  assert.deepEqual(scale(150), ["150", "25.00", ...zones]);
+  assert.deepEqual(scale(900), ["900", "100.00", ...zones]);
+  assert.equal(rateHtml({ fpm: null }), "");
+});
+
 test("the stars drawn: the others as outlines, in words for a screen reader, or alone where the engine draws none", () => {
   const { starsHtml } = app();
   const html = starsHtml(4, { w: 840, font: 28, scale: 0.5 });

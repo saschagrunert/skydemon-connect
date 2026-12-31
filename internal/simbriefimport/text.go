@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +66,13 @@ const (
 		"one you generate there."
 	keptOlderText = "%s keeps the older route: SimBrief's plan %s isn't imported again, only a " +
 		"new one you generate there."
+	// savedBriefText, askBriefText, askOlderBriefText and keptBriefText are
+	// savedText, of the plan, see planText, askText, askOlderText and keptText
+	// for the EFB app, see briefly.
+	savedBriefText    = "SimBrief %s imported%s."
+	askBriefText      = "You changed the imported plan in SkyDemon. Replace it?"
+	askOlderBriefText = "SkyDemon saved an older route over the imported plan. Replace it?"
+	keptBriefText     = "Yours is kept."
 )
 
 // efbText is text, of now, for the EFB app: the Documents folder as
@@ -139,6 +147,22 @@ func (s *Import) saved(plan *simbrief.Plan, name string, notes []string) outcome
 	return outcome{
 		text: text, box: box, warns: check != "", opens: s.canOpen(), isErr: false, ask: "",
 	}
+}
+
+// briefly is what the EFB app shows of plan saved, on lines of their own:
+// check's warning, that it is imported, with kept, see outcome, and each of
+// toCheck, what the pilot has to look at, not what the page shows with the
+// route, as its SID and STAR, its fuel, its payload and its alternate.
+func (s *Import) briefly(plan *simbrief.Plan, kept string, toCheck []string) string {
+	made := strings.TrimSuffix(strings.TrimPrefix(s.planText(plan), plan.Name()), ",")
+	saved := fmt.Sprintf(savedBriefText, plan.Name(), made) + kept
+	lines := slices.Concat([]string{s.check(plan), saved}, toCheck)
+
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+
+	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")
 }
 
 // planText is plan as savedText names it: its departure and

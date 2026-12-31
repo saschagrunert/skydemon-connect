@@ -32,6 +32,7 @@ function app(values) {
       "legsOf",
       "routeHtml",
       "nextParts",
+      "fuelAlert",
       "planOf",
       "proceduresOf",
       "partsOf",
@@ -178,7 +179,14 @@ function flight(points = NORTH, { fuel = 30, performance, fields } = {}) {
       return f.t;
     },
     shown: () => f.t.log || f.d,
-    page: () => textOf(E.routeHtml(f.shown(), f.t.live)),
+    // The fuel planned, grey there, as "2.9 plan".
+    page: () =>
+      textOf(
+        E.routeHtml(f.shown(), f.t.live).replace(
+          /<span class="sdc-dim">([-\d.]+)<\/span>/g,
+          "$1 plan",
+        ),
+      ),
     next: () => textOf(nextHtml(E, f.shown(), f.t.live)),
     // The names of the log's points, and the one flown to.
     names: () => {
@@ -296,7 +304,7 @@ test("an approach: its points before the destination, which keeps its plan", () 
   // Estimates alone, and no altitude.
   assert.match(
     rowOf(page, "TAGIL"),
-    /TAGIL Hold: time not counted \| 0\d\d \| 10 \| 10:09Z 9 min \| [\d.]+ est/,
+    /TAGIL Hold: time not counted \| 0\d\d \| 10 \| 10:09Z 9 min \| [\d.]+ \|/,
   );
   // To TAGIL with the wind from the west behind, from there into it.
   const { at } = f.t.live;
@@ -306,7 +314,10 @@ test("an approach: its points before the destination, which keeps its plan", () 
     );
   assert.deepEqual([kt(3), kt(4), kt(5)], [108, 92, 92]);
   assert.doesNotMatch(rowOf(page, "TAGIL"), /plan|4,500/);
-  assert.match(rowOf(page, "EDBB"), new RegExp(" est " + planned + " plan"));
+  assert.match(
+    rowOf(page, "EDBB"),
+    new RegExp(" [\\d.]+ " + planned + " plan"),
+  );
   assert.match(
     page,
     /Avionics' flight plan 43 NM SkyDemon's plan 36 NM · 22 min · 2\.9 L/,
@@ -315,7 +326,7 @@ test("an approach: its points before the destination, which keeps its plan", () 
   assert.equal(log.route.points[5].lat, 50.59);
   assert.match(f.next(), /Next BRAVO/);
   assert.match(f.next(), /plan 4,500 ft/);
-  assert.match(f.next(), /EDBB · 25 NM · \d+ min · 10:\d\dZ/);
+  assert.match(f.next(), /EDBB 25 NM \| \d+ min · 10:\d\dZ/);
   // The name late, or none: the line all the same.
   f.plan(APPROACH.replace("ILS 36", ""));
   assert.match(f.page(), /\n Approach \| *\n/);
@@ -741,8 +752,8 @@ test("a climb is planned where SkyDemon has it, also with a point added on its l
 test("an approach at another airport: the log ends there, without a plan", () => {
   const f = flight().takeOff();
   f.plan("r1~1~~3_~0-2~.OSPAK_50.5500_10.1000~.EDZZ_50.6500_10.1000");
-  assert.match(f.next(), /\| EDZZ · /);
-  assert.doesNotMatch(f.next(), /\(plan/);
+  assert.match(f.next(), /\| EDZZ 39 NM \|/);
+  assert.doesNotMatch(f.next(), /left [+\u2212]/);
   assert.equal(rowOf(f.page(), "EDBB"), "");
 });
 
@@ -906,7 +917,10 @@ test("the fuel warning is of the log shown", () => {
     f.tick();
   }
   assert.notEqual(f.t.live.low, "");
-  assert.match(f.next(), /usable fuel left there/);
+  assert.match(
+    app({}).fuelAlert(f.shown(), f.t.live).text,
+    /usable fuel left at EDBB$/,
+  );
 });
 
 test("a Direct-To off the route flown over and left: SkyDemon's log until the avionics fly elsewhere", () => {
@@ -1072,7 +1086,6 @@ test("suspended over the final approach fix, the log goes on to the destination 
   f.plan(VECTORED);
   flies(f, [50.45, 9.95], [50.47, 10], [50.499, 10]);
   assert.equal(f.flownTo(), "OSPAK");
-  const planned = rowOf(f.page(), "EDBB").match(/([\d.]+) plan/)[1];
   flies(f, [50.52, 10]);
   assert.equal(f.flownTo(), "EDBB");
   assert.match(f.next(), /Next EDBB/);
@@ -1080,7 +1093,7 @@ test("suspended over the final approach fix, the log goes on to the destination 
   assert.match(rowOf(f.page(), "OSPAK"), /\| 10:\d\dZ \|/);
   // SkyDemon's cruise altitude is none on final, its fuel is.
   assert.doesNotMatch(f.next(), /plan 4,500/);
-  assert.match(f.next(), new RegExp("\\(plan " + planned + "\\)"));
+  assert.match(f.next(), / L left \+95\.0 \|/);
   assert.doesNotMatch(rowOf(f.page(), "EDBB"), /4,500/);
   flies(f, [50.599, 10]);
   f.land();

@@ -165,11 +165,17 @@ test("view: the balance has a card, and isn't told again beside the fuel and pay
     assert.ok(there("balanceCard"));
     assert.doesNotMatch(html("fuelHead"), /Balance/, name);
     assert.equal(textOf(html("balanceLine")), "Balance as planned");
-    assert.equal(textOf(html("balanceSaid")), b.where + " " + b.says);
+    assert.equal(textOf(html("balanceSaid")), b.where + " " + b.says, name);
     assert.match(html("balanceDrawn"), /^<svg class="sdc-drawing"/);
     // Never by its colour alone: amber and red are what those words are.
-    const tone = { ok: "", warn: "sdc-warn", bad: "sdc-low" }[b.tone];
-    assert.ok(html("balanceSaid").includes("sdc-rest " + tone + '"'), name);
+    const [tone, mark] = {
+      ok: ["sdc-rest", "ok"],
+      warn: ["sdc-rest sdc-alert sdc-warn", "warn"],
+      bad: ["sdc-rest sdc-alert sdc-low", "bad"],
+    }[b.tone];
+    const said = html("balanceSaid");
+    assert.ok(said.includes('"sdc-item ' + tone + '"'), name);
+    assert.ok(said.includes('"sdc-mark ' + mark + '"'), name);
     assert.ok(!there("balanceMore"));
   }
 });

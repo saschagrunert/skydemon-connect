@@ -14,17 +14,11 @@
   const NOT_ANSWERED_TEXT = "Not answered in time: yours is kept.";
 
   /**
-   * What the card says of done: SkyDemonConnect's text without its line of
-   * the SID and the STAR, which the page has with the route, see
-   * proceduresHtml.
+   * What the card says of done: SkyDemonConnect's text in brief, else whole.
    * @param {ImportResult} done
    */
   function importedText(done) {
-    return done.text
-      .split("\n")
-      .filter((line) => line !== done.procedures)
-      .join("\n")
-      .trim();
+    return done.brief || done.text;
   }
 
   /**

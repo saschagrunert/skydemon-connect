@@ -688,11 +688,15 @@ test("window: a point opened there alone closes two points on, by what it is han
     ]
       .map((m) => m[1] + (m[2] ? "+" : ""))
       .join();
-  // Whether the next point's card warns, which is the tablet's.
+  // Whether the status line warns, which is the tablet's.
   const warned = () => {
-    const card = there.nextEnd.instance.innerHTML;
-    assert.equal(card, r.nextEnd.instance.innerHTML);
-    return /<div class="sdc-warn">Less than 30\smin of usable\s/.test(card);
+    const line = there.statusBar.instance.innerHTML;
+    assert.equal(line, r.statusBar.instance.innerHTML);
+    assert.equal(
+      there.nextEnd.instance.innerHTML,
+      r.nextEnd.instance.innerHTML,
+    );
+    return /Less than 30\smin of usable\s/.test(line);
   };
   there.log.instance.listeners.click({
     target: { getAttribute: (n) => (n === "data-point" ? "0" : null) },

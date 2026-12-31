@@ -197,7 +197,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.stand(1);
           assert.match(
             page.said("stepsCard"),
-            /Avionics \| Cockpit set \| The cockpit is set by itself once /,
+            /Avionics \| Cockpit set( \| On already\? .*)?$/,
           );
           assert.equal(page.said("setupHead"), "Will be set again");
           assert.match(page.said("setupValues"), /^Altitude \| 5,000 ft \| /);

@@ -31,8 +31,9 @@
    * without that seen, see Tracker.left; flight, the flight it is of, see
    * Sender.flight; swapped, that the newest route ends here, see
    * Sender.swapped; off, whether the avionics are off again before the
-   * flight, see Sender.avionicsOff.
-   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null, off: boolean }} PageState
+   * flight, see Sender.avionicsOff; airborne, whether the aircraft flies, by
+   * its block times.
+   * @typedef {{ phase: string, send: boolean, setUp: boolean, load: string | null, later: string, asked: boolean, asks: string, loading: boolean, of: string, told: boolean, missed: boolean, flown: boolean, left: number, flight: number, swapped: { text: string, warn: boolean } | null, off: boolean, airborne: boolean }} PageState
    */
 
   /**
@@ -57,6 +58,7 @@
       flight: 0,
       swapped: null,
       off: false,
+      airborne: false,
     };
   }
 
@@ -122,7 +124,7 @@
       this.balances = new BalanceAsker();
       this.balance = this.balances.balance;
       // loader loads the fuel and payload, and says how it went in
-      // loadStatus, its dot in loadMark, and what the aircraft weighs then
+      // loadStatus, its mark in loadMark, and what the aircraft weighs then
       // in mass. What the aircraft holds once a load ended is the cockpit
       // set-up's record of the fuel and payload, see CockpitSetup.loads.
       this.loader = new Loader(
@@ -137,7 +139,7 @@
       this.mass = this.loader.mass;
       // files opens VATSIM's form or SimBrief's page: canFile, whether
       // there is a route to open them with, and fileStatus, what happened,
-      // its dot in fileMark; of a file of several, fileRoutes are its
+      // its mark in fileMark; of a file of several, fileRoutes are its
       // routes they can be filled in with, and filePicked the number of the
       // one they open with, canUse whether that isn't the one handed out:
       // once it is, see useFileRoute, the route is asked for at once.
@@ -149,14 +151,14 @@
       this.filePicked = this.files.picked;
       this.canUse = this.files.canUse;
       // creator makes a SkyDemon aircraft of the sim's on the PC: what
-      // happened in createStatus, its dot in createMark, what it made in
+      // happened in createStatus, its mark in createMark, what it made in
       // created.
       this.creator = new AircraftCreator();
       this.createStatus = this.creator.status;
       this.createMark = this.creator.mark;
       this.created = this.creator.result;
       // importer imports the latest SimBrief plan on the PC, and says how
-      // it went in importStatus, its dot in importMark, or asks
+      // it went in importStatus, its mark in importMark, or asks
       // importQuestion; the route saved is asked for at once.
       this.importer = new SimBriefImporter(() => this.pollNow());
       this.importStatus = this.importer.status;
@@ -174,6 +176,13 @@
       this.flightFis = new FlightFis();
       // tanks tells when to change tanks in flight.
       this.tanks = new TankWatch((text, style) => this.notify(text, style));
+      // fuelAlerts tells once that the fuel runs low, see tick, and radios is
+      // what the aircraft's radios have, null without a flight.
+      this.fuelAlerts = new FuelAlerts((text, style) =>
+        this.notify(text, style),
+      );
+      /** @type {Subject<Radios | null>} */
+      this.radios = emptySubject();
       // connectVersion is SkyDemonConnect's version, as its answer read
       // last tells it, for the page, "" for none, also once it is down.
       this.connectVersion = sdk.Subject.create("");
@@ -665,6 +674,7 @@
             this.log.set(null);
             this.procedures.set("");
             this.approach.set(null);
+            this.radios.set(null);
           }
         } else {
           if (!this.tracking) {
@@ -722,6 +732,13 @@
           }
           this.log.set(t.log);
           this.live.set(t.live);
+          if (t.times.landing === null) {
+            this.fuelAlerts.look(fuelAlert(t.log || d, t.live), this.flight);
+          }
+          const radios = radiosNow();
+          if (JSON.stringify(radios) !== JSON.stringify(this.radios.get())) {
+            this.radios.set(radios);
+          }
           // A copy when they changed, so that a change is one.
           const times = JSON.stringify(t.times);
           if (times !== this.timesShown) {
@@ -884,11 +901,20 @@
         flight: this.flight,
         swapped: this.swapped(),
         off: this.avionicsOff(),
+        airborne: this.airborne(),
       };
       now.missed = this.loadsMissed(now.load);
       if (JSON.stringify(now) !== JSON.stringify(was)) {
         this.page.set(now);
       }
+    }
+
+    /** Whether the aircraft flies: not while it bounces, see Blocks. */
+    airborne() {
+      const { takeoff, landing } = this.times.get();
+      return (
+        landing === null && (takeoff !== null || !!this.tracker.blocks.airStart)
+      );
     }
 
     /**
@@ -2480,10 +2506,15 @@
             ((w && w.start && route.id === this.lastId) ||
               this.setsUpThere(route) !== "")))
       ) {
+        const d = this.details.get();
+        const known = !!d && d.route.id === route.id && !!d.legs;
+        const start = known && route.points[0].aerodrome ? d.legs.from : "";
         return (
-          "Will be loaded at the route's start (" +
+          "Loads at " +
+          (start || "the route's start") +
+          " \u00b7 " +
           nmText(distanceFromStart(route)) +
-          " NM away)"
+          " NM away"
         );
       }
       return "";

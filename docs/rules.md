@@ -433,7 +433,16 @@ Guide: [The EFB app](efb.md).
    [When the cockpit is set up](#when-the-cockpit-is-set-up).
 3. Each notice shows once, also after the app reloads.
 4. The status line is amber where something is wrong; of values not
-   taken only for 5 minutes, and from the takeoff on only its dot. No card
+   taken only for 5 minutes, and from the takeoff on only its mark. In the
+   air it shows while something is wrong or asks for you. Before the engines
+   run it has the worst of the plan, by the same rules as the cards: in red,
+   on every page, only of a route that counts for the flight, no usable fuel
+   at the destination, a takeoff weight above the maximum, the takeoff or the
+   landing at the destination too short and the balance outside; else in
+   amber on the page **Plan**, also of the alternate. In flight, until the
+   landing is summed up, too little fuel at the destination or the alternate
+   comes before all else, by [rule 4 there](#the-pilot-log); a notification
+   tells it once a flight for each, and once more without usable fuel. No card
    repeats it: **Route** shows with more to tell or its button needed,
    else below **All it set, and why**. It says `avionics off` before the
    flight after 10 seconds without power, sooner without the route.
@@ -504,7 +513,8 @@ Guide: [The pilot log](efb.md#the-pilot-log).
    within 30 NM of the end, or diverting, until
    [summed up](#the-flight-summed-up). An ATIS tapped goes to COM2, else
    COM1. Only a set-up anew or the presets set over one tapped, also
-   flip-flopped.
+   flip-flopped. A button says which radio has its frequency, `ACT` before
+   `STBY`, COM1 before COM2, looked up each second.
 4. The fuel planned to remain is after the taxi fuel, in red below 0,
    the unusable included, as on board. The fuel left at the destination
    is in amber below the aircraft's reserve, SkyDemon's holding time and

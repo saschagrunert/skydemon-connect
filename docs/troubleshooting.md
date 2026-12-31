@@ -252,7 +252,7 @@ With the EFB app's words in brackets, where they differ.
   `Cockpit set-up 14:32Z`, `Set by hand, not taken by this aircraft:`)
 
   The aircraft didn't take those, also when set again: set them
-  yourself. From the takeoff on only the line's dot is amber, and five
+  yourself. From the takeoff on only the line's mark is amber, and five
   minutes after you could first see it, the line says what became of the
   route again. The EFB app's page **Cockpit** goes on saying which and
   why, e.g.
@@ -659,7 +659,7 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   `…: you may have changed them since the last set-up, so they stay`;
   `Fuel and payload only partly loaded: …`, in the status line without
   what the aircraft holds, `Fuel not loaded: its unit unknown, …`,
-  `Will be loaded at the route's start (5.6 NM away)`,
+  `Loads at EDKB · 5.6 NM away`, `Loads at the route's start · 5.6 NM away`,
   `The G1000 loads them at the route's start`,
   `The cockpit set-up won't load them: the engines run` or
   `Not the fuel and payload: the engines run`
@@ -692,16 +692,26 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Tap **Load fuel and payload**, or keep yours.
   [Why](rules.md#fuel-and-payload)
 
-- `The aircraft now weighs 1,121 of 1,200 kg`
+- `The aircraft now weighs 1,121 kg, 79 kg below maximum`, `at maximum`,
+  `22 kg above maximum`; `Takeoff weight 22 kg above maximum`
 
-  In red, take some fuel or payload out. [Why](rules.md#fuel-and-payload)
+  Above it, in red, take some fuel or payload out, of the route in SkyDemon.
+  [Why](rules.md#fuel-and-payload)
 
-- `Less than 45 min of usable fuel left there`, `No usable fuel left there`
+- `Less than 45 min of usable fuel left at EDFE`,
+  `No usable fuel left at EDFE` (notification: the same, once a flight each)
 
-  With the wind now you reach the destination with too little: land on the
-  way for fuel, or burn less. The minutes are your aircraft's holding time
-  and final reserve in SkyDemon, at least 30. On the page **Plan**, it is
-  of the alternate as planned: take more fuel.
+  With the wind now you reach the destination, or the alternate, with too
+  little: land on the way for fuel, or burn less. The minutes are your
+  aircraft's holding time and final reserve in SkyDemon, at least 30. On the
+  page **Plan**, and before the engine start, it is as planned: take more
+  fuel. [Why](rules.md#the-pilot-log)
+
+- `EDKB runway 29: 90 m too short`, `EDKB runway 29: tight, 70 m left`, in
+  the status line before the engine start
+
+  Tap it for the runway and how much it needs: take less, another runway or
+  another field. [Takeoff and landing distances](distances.md)
   [Why](rules.md#the-pilot-log)
 
 - `MSFS: unlimited fuel is on`, below the fuel on board
@@ -756,7 +766,10 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   Land first; for the second, load it the aircraft's own way.
   [Why](rules.md#fuel-and-payload)
 
-- `Loaded at 14:40Z: the aircraft holds 37.9 L (10.0 gal) of fuel, not the 140.0 L (37.0 gal) set: it may manage its fuel itself; …`
+- `Loaded at 14:40Z: only part of the fuel, the aircraft may manage its fuel itself; …`
+  or `… only part of the fuel, its tanks are full`, with
+  `Aboard 37.9 L of 140.0 L planned`; in the log
+  `the aircraft holds 37.9 L (10.0 gal) of fuel, not the 140.0 L (37.0 gal) set: …`
 
   The aircraft didn't take all of it: load the rest its own way, e.g. on
   its own tablet. [Why](rules.md#fuel-and-payload)
@@ -769,14 +782,14 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   load it the aircraft's own way, or change the route's loads in
   SkyDemon. [Why](rules.md#fuel-and-payload)
 
-- `COM1 standby 118.755`, `COM1 standby 121.855 (taken as 121.850)`,
-  `COM1 121.855, flipped by you`,
+- `STBY 1`, `ACT 2` on the edge of a frequency's button; below one you tapped
+  `COM1 standby 121.855 (taken as 121.850)`, `COM1 121.855, flipped by you`,
   `COM1 standby 118.755: changed to 121.500 meanwhile`,
   `COM1 standby 118.755 not taken: tune it on the radio`,
-  `This aircraft has no COM1`, below a frequency you tapped; for an ATIS
-  `COM2 standby 126.105`, for a VOR `NAV1 standby 115.95`
+  `This aircraft has no COM1`; for an ATIS `COM2 …`, for a VOR `NAV1 …`
 
-  Flip-flop when it is time; tune one not taken, or changed, yourself.
+  COM1 or NAV1 has it on standby, or COM2 or NAV2 as the active one. Flip-flop
+  when it is time; tune one not taken, or changed, yourself.
   [Why](rules.md#the-pilot-log)
 
 - `Wind favours RWY 26: ↓ 9 → 4 kt, 1,400 m asphalt`, below the
@@ -1276,7 +1289,7 @@ The EFB app shows most of them too.
   [Why](rules.md#points-matched-to-the-sims)
 
 - `Saved SimBrief's plan EDDK-EDLN, made 3 hours ago, as SimBrief.flightplan in SkyDemon's Routes folder: open it in SkyDemon.`,
-  then what it took, e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC.`,
+  on the EFB app's page `SimBrief EDDK-EDLN imported, made 3 hours ago.`, then what it took, e.g. `SID LAVAA5 via AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC.`,
   `SimBrief plans 176 NM with the SID and STAR, the route has 151 NM.`,
   `Altitudes: FL60, FL70 from NVO, FL80 from SGB.`,
   `Cruise profile: 75 % (25/2500), 125 kt at 6,000 ft, as your newest route with Diamond DA40D (D-EXXX).`
@@ -1286,9 +1299,10 @@ The EFB app shows most of them too.
   `The alternate EDDL is left out: no valid position.`,
   `It is now the route the avionics and the EFB app get.`
 
-  Open it in SkyDemon and check what it names. The SID and the STAR are
-  [with the route](simbrief.md#the-sid-and-the-star) on the EFB app's page
-  **Plan**, not in this text there. [Why](rules.md#simbriefs-import)
+  Open it in SkyDemon and check what it names. The EFB app's page **Plan**
+  shows the fuel, the alternate and
+  [the SID and the STAR](simbrief.md#the-sid-and-the-star) with the route, so
+  its text has only what to check. [Why](rules.md#simbriefs-import)
 
 - `SimBrief's changes of altitude are left out, as it isn't clear where on the way one is (NVO): set them in SkyDemon.`,
   or as `one can't be read (…)`,
@@ -1397,7 +1411,9 @@ The EFB app shows most of them too.
   [Why](rules.md#simbriefs-import)
 
 - `SimBrief's plan … is already imported as SimBrief.flightplan, and you changed it in SkyDemon since (e.g. fuel or payload). Replace it with SimBrief's plan?`,
-  `SimBrief.flightplan holds an older route, which SkyDemon saved over your SimBrief plan EDDK-EDLE. Replace it with SimBrief's plan?`
+  `SimBrief.flightplan holds an older route, which SkyDemon saved over your SimBrief plan EDDK-EDLE. Replace it with SimBrief's plan?`;
+  on the EFB app's page `You changed the imported plan in SkyDemon. Replace it?`,
+  `SkyDemon saved an older route over the imported plan. Replace it?`
 
   **Replace with SimBrief's plan** (**Yes**) or **Keep mine** (**No**).
   [Why](rules.md#simbriefs-import)
@@ -1436,10 +1452,11 @@ The EFB app shows most of them too.
   let it be written again where it is read-only. Then import again.
 
 - `SimBrief.flightplan keeps your changes: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`,
-  `SimBrief.flightplan keeps the older route: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`
+  `SimBrief.flightplan keeps the older route: SimBrief's plan LOWI-LIPB isn't imported again, only a new one you generate there.`;
+  on the EFB app's page `Yours is kept.`
 
-  Nothing to do: yours is kept. Import again to be asked again.
-  [Why](rules.md#simbriefs-import)
+  Nothing to do: only a new plan you generate at SimBrief is imported. Import
+  again to be asked again. [Why](rules.md#simbriefs-import)
 
 - `SkyDemonConnect stopped unexpectedly` (the balloon's title),
   `SkyDemonConnect stopped unexpectedly in an earlier run. Unless the PC crashed or you ended it yourself, please report it with SkyDemonConnect.crash.log, next to SkyDemonConnect.log.`

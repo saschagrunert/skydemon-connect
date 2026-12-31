@@ -22,7 +22,7 @@ const SET = /^Route loaded, cockpit set/;
 const WITH_SETUP = /^Loaded with the cockpit set-up/;
 // Of a route from elsewhere, by the app's set-up or the G1000's.
 const AT_START =
-  /^(The G1000 loads them at the route's start|Will be loaded at the route's start \(\d+ NM away\))$/;
+  /^(The G1000 loads them at the route's start|Loads at ED[A-Z]{2} · \d+ NM away)$/;
 
 // The aircraft with a G1000, whose route plugin sets the cockpit up, and
 // one without, where the app does.
@@ -110,8 +110,9 @@ for (const [where, to] of [
         pilot.answer("LOAD");
         await pilot.world.run(10);
 
-        const told = () => {
-          assert.equal(page.said("statusBar"), loaded);
+        // Nothing of it in the air, where all is well.
+        const told = (says) => {
+          assert.equal(page.said("statusBar"), says);
           assert.doesNotMatch(page.said("loadedLine"), WITH_SETUP);
           // Of the arrival's presets alone, where near it.
           assert.match(
@@ -119,14 +120,14 @@ for (const [where, to] of [
             /^(The G1000: Cockpit set \d\d:\d\dZ, for the route before|Arrival .*)$/,
           );
         };
-        told();
+        told("");
         if (!to) {
           return;
         }
         // A turnaround with the engine running sets nothing up.
         await pilot.arrive(EDBB);
         await pilot.stand(120);
-        told();
+        told(loaded);
         // Parked with it stopped, its own set-up is told.
         await pilot.shutDown();
         assert.match(page.said("statusBar"), SET);
@@ -306,11 +307,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         pilot.powerOn();
         await pilot.stand(30);
         assert.match(page.said("statusBar"), SET);
-        assert.equal(page.shown("setUpButtons"), true);
+        assert.equal(page.shown("againButtons"), true);
         // Also as they are switched off again, for one more.
         pilot.powerOff();
         await pilot.stand(30);
-        assert.equal(page.shown("setUpButtons"), true);
+        assert.equal(page.shown("againButtons"), true);
+        assert.equal(page.shown("setUpButtons"), false);
       }),
   );
 
@@ -418,7 +420,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
 
 // Its fuel changed since, and its fuel and payload once in the aircraft.
 const changed = [loads[0], Object.assign({}, loads[1], { amount: 70 })];
-const LATER = /^Will be loaded at the route's start \(\d+ NM away\)$/;
+const LATER = /^Loads at ED[A-Z]{2} · \d+ NM away$/;
 const WILL_LOAD = "Will be loaded with the cockpit set-up";
 
 /** The litres of fuel the aircraft holds, rounded. */
@@ -1185,17 +1187,17 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         page.tapIn("log", "data-point", "0");
         assert.match(
           page.said("log"),
-          /GND 121\.900 \| TWR 118\.300 \| ATIS 123\.130/,
+          /GND 121\.900 \| (ACT 1 \| )?TWR 118\.300 \| STBY 1 \| ATIS 123\.130/,
         );
         page.tapIn("log", "data-tune", "atis 123.130");
         await pilot.stand(3);
-        assert.match(page.said("log"), /\| COM2 standby 123\.130 \|/);
+        assert.match(page.said("log"), /ATIS 123\.130 \| (ACT|STBY) 2 \|/);
         assert.equal(cockpit.read(STBY2), 123.13);
         assert.equal(cockpit.read(STBY), 118.3);
         page.tapIn("log", "data-point", "2");
         page.tapIn("log", "data-tune", "com 122.500");
         await pilot.stand(3);
-        assert.match(page.said("log"), /\| COM1 standby 122\.500 \|/);
+        assert.match(page.said("log"), /RADIO 122\.500 \| STBY 1 \|/);
         assert.equal(cockpit.read(STBY), 122.5);
         assert.equal(cockpit.read(COM1), 121.9);
         // Flip-flopped at once: whoever set up reads its radios again
@@ -1208,8 +1210,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.equal(cockpit.read(STBY2), 123.13);
         assert.equal(page.said("setupValues"), set);
         assert.match(page.said("statusBar"), SET);
-        assert.match(page.said("log"), /RADIO 122\.500/);
-        assert.doesNotMatch(page.said("log"), /COM\d/);
+        assert.match(page.said("log"), /RADIO 122\.500 \| ACT 1/);
 
         // In flight, the log made anew each second.
         await pilot.depart(EDBB);
@@ -1217,7 +1218,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         assert.match(page.said("log"), /TWR 118\.300/);
         page.tapIn("log", "data-tune", "com 118.300");
         await pilot.world.run(3);
-        assert.match(page.said("log"), /\| COM1 standby 118\.300 \|/);
+        assert.match(page.said("log"), /TWR 118\.300 \| STBY 1 \|/);
         assert.equal(cockpit.read(STBY), 118.3);
         assert.equal(cockpit.read(COM1), 122.5);
         await pilot.arrive(EDBB);
@@ -1357,16 +1358,16 @@ for (const [aircraft, avionics] of AIRCRAFT) {
               assert.match(page.said(where), /FIS 126\.950/);
               assert.match(
                 page.said("log"),
-                /FIS: Muenchen Information · .*openAIP/,
+                /FIS Muenchen Information: .*openAIP/,
               );
               page.tapIn(where, "data-tune", "com 126.950");
               await pilot.world.run(3);
               assert.match(
                 page.said(where),
-                /FIS 126\.950 \| COM1 standby 126\.950 · Muenchen Information( \| FIS: |$)/,
+                /FIS 126\.950 \| STBY 1 \| Muenchen Information( \| FIS |$)/,
               );
               assert.equal(cockpit.read(STBY), 126.95);
-              assert.equal(both().split("COM1").length, 2);
+              assert.equal(both().split("| STBY 1").length, 2);
               await pilot.land();
               // Down: nothing of it, up to the next takeoff.
               await pilot.world.run(1);
@@ -1579,7 +1580,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           const none = () =>
             assert.match(
               page.said("landed"),
-              /\d\dZ \| 540 \| .* \| \d\d:\d\dZ \| \u2013 \| \u2013 \| \u2013 \| \u2013 \| Engine/,
+              /\d\dZ \| 540 \| .* \| \d\d:\d\dZ \| \u2013 \| \u2013 \| \u2013 \| \u2013 \| Flight time/,
             );
           none();
           pilot.stopEngine();
@@ -1623,17 +1624,17 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           const LANDED =
             "Landed at EDBB | 5 of 5 stars | \\d\\d:\\d\\dZ" +
             (planned ? "" : " | · | Bb airfield") +
-            " | Soft | 162 ft/min | · | 0 kt crosswind | · | 0 kt headwind" +
+            " | Soft | 0 kt crosswind | · | 0 kt headwind" +
+            " | 162 | ft/min | soft | firm | hard" +
             (planned
               ? " | Flown | Planned | Difference" +
                 " | Flight time | 0:0\\d | 0:07 | \\S+( min)?" +
                 " | Block time | \\d:\\d\\d | \u2013" +
                 " | Fuel used | L | [\\d.]+ | 7\\.2 | \\S+" +
-                " | [\\d.]+ gal, planned 1\\.9" +
                 " | Distance | NM | 1\\d | 14 | \\S+"
               : " | Flight time | \\d:\\d\\d" +
                 " | Block time | \\d:\\d\\d" +
-                " | Fuel used | [\\d.]+ L | [\\d.]+ gal" +
+                " | Fuel used | [\\d.]+ L" +
                 " | Distance | \\d+ NM");
           const TIMES = [
             "Engine start",
@@ -1646,7 +1647,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             (planned
               ? ""
               : " | At 3,500 ft, over \\d+ min" +
-                " | 120 kt TAS, [\\d.]+ L/h | [\\d.]+ gal/h") +
+                " | 120 kt TAS, [\\d.]+ L/h") +
             TIMES.join("") +
             "( | Engine stop | \\d\\d:\\d\\dZ)?";
           const says = (text) =>
@@ -1710,9 +1711,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       };
       const profile = { fuelUnusable: 10 };
       const more = { fuelUnusable: 10, reserveMin: 45 };
-      const AMBER = "Less than 30 min of usable fuel left there";
-      const AMBER_45 = "Less than 45 min of usable fuel left there";
-      const RED = "No usable fuel left there";
+      const AMBER = "Less than 30 min of usable fuel left at EDBB";
+      const AMBER_45 = "Less than 45 min of usable fuel left at EDBB";
+      const RED = "No usable fuel left at EDBB";
       for (const [planned, litres, told] of [
         [{ performance, profile }, 60, ""],
         [{ performance, profile }, 40, AMBER],
@@ -1722,15 +1723,18 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       ]) {
         await session({ avionics }, async ({ pilot, skyDemon, efb }) => {
           const page = efb.open();
+          if (told) {
+            efb.log.expectError(told);
+          }
           skyDemon.save(route(EDAA, EDBB, planned), { ago: 3600 });
           pilot.set({
             "FUEL TANK LEFT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
             "FUEL TANK RIGHT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
           });
           await pilot.prepare();
-          // What the card says, "" for nothing of the fuel.
+          // What the status line says, "" for nothing of the fuel.
           const says = () => {
-            const said = page.said("nextCard");
+            const said = page.said("statusBar");
             const words = [AMBER, AMBER_45, RED].filter((w) =>
               said.includes(w),
             );
@@ -1751,10 +1755,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           await pilot.flyTo(along(EDAA, 90, 11.5), 120, 1500);
           assert.match(page.said("nextCard"), /^Next \| EDBB/);
           assert.equal(says(), told);
-          assert.equal(
-            page.amber("nextCard"),
-            told === AMBER || told === AMBER_45,
-          );
+          assert.equal(page.amber("nextCard"), told !== "");
+          // And once in a notification.
+          assert.equal(efb.notifications.count(told), told ? 1 : 0);
           await pilot.arrive(EDBB);
           assert.equal(says(), "");
         });
@@ -1787,8 +1790,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
             "FUEL TANK RIGHT MAIN QUANTITY": litres / LITRES_PER_GALLON / 2,
           });
         fill(52);
-        const AMBER = "Less than 30 min of usable fuel left there";
-        const warned = () => page.said("nextCard").includes(AMBER);
+        const AMBER = "Less than 30 min of usable fuel left at AD01";
+        efb.log.expectError(AMBER);
+        const warned = () => page.said("statusBar").includes(AMBER);
         const left = () =>
           Number(/([\d.]+) L left/.exec(page.said("nextCard"))[1]);
         await pilot.prepare();
@@ -1800,7 +1804,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         for (let s = 0; s < 480; s++) {
           await world.run(1);
           least = Math.min(least, left());
-          assert.ok(!warned(), s + ": " + page.said("nextCard"));
+          assert.ok(!warned(), s + ": " + page.said("statusBar"));
         }
         assert.ok(least < 22, String(least));
         // Level, with a wind that swings by 2 kt.

@@ -14,6 +14,8 @@
   --picked: #1f4159; /* behind that */
   --green: #30c060; /* done */
   --amber: #ffc040; /* something is wrong */
+  --red: #ff6060; /* and dangerous */
+  --band: #5c2529; /* behind a line of that */
   --magenta: #f58cf5; /* the leg flown, as on a map */
   --departure: #ec8fa4; /* the points of a SID */
   --arrival: #b1c94e; /* those of a STAR */
@@ -57,7 +59,7 @@
    to tap in VR. */
 .skydemon-connect .sdc-nav {
   display: flex;
-  margin-top: 12px;
+  margin: 12px 0 14px;
   padding: 6px;
   border-radius: 14px;
   background: var(--card);
@@ -66,10 +68,30 @@
   flex: 1;
   padding: 0.4em 0;
   border-radius: 10px;
+  position: relative;
   text-align: center;
   font-weight: bold;
   line-height: 1.35em;
   color: var(--pale);
+}
+/* The status line's mark on the tab it leads to, beside its name, which it
+   doesn't move. */
+.skydemon-connect .sdc-tab-mark {
+  position: absolute;
+  top: 0;
+  right: 12px;
+  width: 24px;
+  height: 100%;
+}
+.skydemon-connect .sdc-tab-mark .sdc-mark {
+  top: 50%;
+}
+.skydemon-connect .sdc-tab.sdc-on .sdc-mark:not(.ok):not(.warn),
+.skydemon-connect .sdc-tab.sdc-on .sdc-mark.ok::before {
+  border-color: white;
+}
+.skydemon-connect .sdc-tab.sdc-on .sdc-mark.busy::before {
+  background: white;
 }
 .skydemon-connect .sdc-tab + .sdc-tab {
   margin-left: 8px;
@@ -79,19 +101,22 @@
   color: white;
 }
 
-/* The status line, on every page, to tap: its dot and text; amber where
-   something is wrong, blue for the step to do now to have the cockpit set. */
+/* The status line, on every page, to tap: its mark and text, of two lines at
+   most, for which it leaves room, so that nothing below it moves; amber where
+   something is wrong, in a red band where that is dangerous, blue for the step
+   to do now to have the cockpit set. */
 .skydemon-connect .sdc-status {
   display: flex;
   align-items: center;
-  min-height: 2.1em;
+  min-height: 3em;
   box-sizing: border-box;
-  margin: 10px 0 14px;
+  margin: -4px 0 14px;
   padding: 8px 14px;
   border-radius: 10px;
 }
-.skydemon-connect .sdc-status.sdc-bad {
-  background: #4a3c1c;
+.skydemon-connect .sdc-status.sdc-low {
+  background: var(--band);
+  color: white;
 }
 .skydemon-connect .sdc-status.sdc-todo {
   background: var(--picked);
@@ -126,8 +151,8 @@
 }
 
 /* The sizes of text, of the page's 28 px on the tablet: a card's title 36, a
-   route's name 48, what flying needs most 46, a label 20, a value 32, a hint
-   22. */
+   route's name 48, what flying needs most 46, a value 32, a label and a hint
+   22, below which nothing goes that has a number or tells how something is. */
 .skydemon-connect .sdc-head {
   font-weight: bold;
 }
@@ -146,7 +171,7 @@
 }
 .skydemon-connect .sdc-label {
   color: var(--dim);
-  font-size: 0.7143em;
+  font-size: 0.7857em;
 }
 
 /* The route's name with its distance and time beside it, or below where it is
@@ -219,6 +244,9 @@
   margin-right: -40px;
   margin-bottom: -16px;
 }
+.skydemon-connect .sdc-figures + .sdc-alert {
+  margin-top: 16px;
+}
 .skydemon-connect .sdc-label + .sdc-figures {
   margin-top: 14px;
 }
@@ -273,10 +301,10 @@
 .skydemon-connect .sdc-wind {
   white-space: nowrap;
 }
-/* The gallons there are read in flight, at half the size in a window. */
-.skydemon-connect .sdc-two .sdc-value + .sdc-label {
+/* What the wind does is read in flight; the gallons are to check by, small. */
+.skydemon-connect .sdc-two .sdc-wind {
   color: var(--pale);
-  font-size: 0.8571em;
+  font-size: 1.0909em;
 }
 
 /* In two columns all four in one row, smaller, each as wide as the widest of
@@ -307,8 +335,8 @@
 .skydemon-connect .sdc-wide .sdc-short .sdc-value {
   font-size: 0.8571em;
 }
-.skydemon-connect .sdc-wide .sdc-short .sdc-value + .sdc-label {
-  font-size: 0.7857em;
+.skydemon-connect .sdc-wide .sdc-short .sdc-wind {
+  font-size: 1em;
 }
 .skydemon-connect .sdc-wide .sdc-short .sdc-wind > * + * {
   margin-left: 0.2em;
@@ -401,6 +429,21 @@
   align-items: baseline;
   padding: 0 0 8px;
 }
+/* The wind on it, after its arrow, which is drawn as the runway is. */
+.skydemon-connect .sdc-blow {
+  flex: none;
+  margin-left: 16px;
+  color: var(--pale);
+}
+.skydemon-connect .sdc-blow:first-child {
+  margin-left: 0;
+}
+.skydemon-connect .sdc-blows {
+  width: 1em;
+  height: 1em;
+  margin-right: 8px;
+  vertical-align: -0.14em;
+}
 .skydemon-connect .sdc-field .sdc-chevron {
   align-self: flex-start;
   top: 0.82em;
@@ -409,9 +452,6 @@
 .skydemon-connect .sdc-field .sdc-brief {
   margin: -13px 0;
   padding: 13px 0;
-}
-.skydemon-connect .sdc-field .sdc-wind {
-  flex: none;
 }
 .skydemon-connect .sdc-field .sdc-to {
   font-size: 1.2857em;
@@ -425,11 +465,18 @@
 .skydemon-connect .sdc-wide .sdc-slope {
   display: none;
 }
-.skydemon-connect .sdc-narrow .sdc-field .sdc-fold .sdc-dim,
-.skydemon-connect .sdc-wide .sdc-field .sdc-fold .sdc-dim,
-.skydemon-connect .sdc-narrow .sdc-field .sdc-fold > .sdc-wind,
-.skydemon-connect .sdc-wide .sdc-field .sdc-fold > .sdc-wind {
+.skydemon-connect .sdc-narrow .sdc-field .sdc-sum,
+.skydemon-connect .sdc-wide .sdc-field .sdc-sum {
   font-size: 0.8571em;
+}
+
+.skydemon-connect .sdc-narrow .sdc-field .sdc-to,
+.skydemon-connect .sdc-wide .sdc-field .sdc-to {
+  font-size: 1.1429em;
+}
+.skydemon-connect .sdc-narrow .sdc-field .sdc-fold .sdc-dim,
+.skydemon-connect .sdc-wide .sdc-field .sdc-fold .sdc-dim {
+  font-size: 0.7857em;
 }
 
 /* A runway drawn, see runwayOf, and what its colours are, in an opened row. */
@@ -563,7 +610,7 @@
   background: var(--amber);
 }
 .skydemon-connect .sdc-needs > .sdc-past.sdc-need {
-  background: #ff6060;
+  background: var(--red);
 }
 .skydemon-connect .sdc-needs > .sdc-air {
   opacity: 0.6;
@@ -601,21 +648,21 @@
   margin-left: 16px;
   font-weight: bold;
 }
-/* A runway planned against the wind, see againstWind, and the METAR below it. */
-.skydemon-connect .sdc-against {
+/* A runway planned against the wind, see againstWind, and the METAR below it,
+   smaller, for one line. */
+.skydemon-connect .sdc-field .sdc-alert {
   margin-top: 4px;
-  font-weight: bold;
 }
 .skydemon-connect .sdc-metar {
   margin-top: 6px;
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-metar .sdc-label {
+  font-size: 0.9167em;
 }
 /* Two figures of what is needed, see neededText, stay on one line. */
 .skydemon-connect .sdc-range .sdc-value {
   white-space: nowrap;
-}
-.skydemon-connect .sdc-narrow .sdc-range,
-.skydemon-connect .sdc-wide .sdc-range {
-  font-size: 0.8571em;
 }
 
 /* What can be picked of a field, below what it is, then how its figure comes
@@ -722,13 +769,13 @@
   padding: 0 24px;
 }
 
-/* A line to tap, its triangle at its end, which points down while what the
-   line holds shows below it: drawn by borders, as the EFB's font may lack one.
-   Taps, not hovers: the EFB is also touched in VR. The triangle beside the
-   line's first line, also where it wraps: at the middle of its capitals, as
-   sdc-item's dot, its 18 px, or 12 px open, centred there. With a padding, so
-   that one line alone is 60 px high to tap on the tablet, which the margins
-   take back. */
+/* A line to tap, its angle at its end, which points down, and up while what the
+   line holds shows below it: two borders of a box turned, as the EFB's font may
+   lack one. Taps, not hovers: the EFB is also touched in VR. The angle beside
+   the line's first line, also where it wraps: at the middle of its capitals, as
+   sdc-item's mark. That of the status line, which leads to another page, points
+   there, to the right. With a padding, so that one line alone is 60 px high to
+   tap on the tablet, which the margins take back. */
 .skydemon-connect .sdc-fold {
   display: flex;
   align-items: flex-start;
@@ -742,57 +789,138 @@
 }
 .skydemon-connect .sdc-chevron {
   flex: none;
-  width: 0;
-  height: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
   position: relative;
   top: 0.6em;
-  margin-top: -9px;
-  border-top: 9px solid transparent;
-  border-bottom: 9px solid transparent;
-  border-left: 12px solid var(--dim);
+  margin-top: -12px;
+  margin-right: 4px;
+  border: solid var(--pale);
+  border-width: 0 4px 4px 0;
+  transform: rotate(45deg);
 }
 .skydemon-connect .sdc-fold.open .sdc-chevron {
-  margin-top: -6px;
-  border-left: 9px solid transparent;
-  border-right: 9px solid transparent;
-  border-top: 12px solid var(--dim);
-  border-bottom: 0;
+  margin-top: -4px;
+  transform: rotate(225deg);
 }
 .skydemon-connect .sdc-status .sdc-chevron {
   top: 0;
   margin-top: 0;
   margin-left: 16px;
+  transform: rotate(-45deg);
 }
 .skydemon-connect .sdc-grow {
   flex: 1;
   min-width: 0;
 }
 
-/* A line after its dot, see markedHtml: drawn, as the EFB's font may lack a
-   check mark, its text right of it, so that its lines wrap below its text: the
-   dot placed in its padding, at the middle of its first line's capitals. */
+/* A line after its mark, see markHtml, each of a shape of its own, drawn by
+   borders, as the EFB's font may lack them, its text right of it, so that its
+   lines wrap below its text: the mark placed in its padding, in a box of 20 px,
+   at the middle of its first line's capitals. A grey ring for what is neither
+   so nor so, a green tick, an amber triangle, a red disc with a cross, and a
+   blue ring with a dot. */
 .skydemon-connect .sdc-item {
   position: relative;
-  padding-left: 28px;
+  padding-left: 32px;
 }
 .skydemon-connect .sdc-mark {
   position: absolute;
-  left: 0;
+  left: 1px;
   top: 0.6em;
-  margin-top: -7px;
-  width: 14px;
-  height: 14px;
+  margin-top: -10px;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 4px solid var(--outline);
   border-radius: 50%;
-  background: #808898;
+}
+.skydemon-connect .sdc-mark::before,
+.skydemon-connect .sdc-mark.bad::after {
+  position: absolute;
+  box-sizing: border-box;
 }
 .skydemon-connect .sdc-mark.ok {
-  background: var(--green);
+  border-color: transparent;
+}
+.skydemon-connect .sdc-mark.ok::before {
+  content: "";
+  left: 2px;
+  top: -4px;
+  width: 9px;
+  height: 17px;
+  border: solid var(--green);
+  border-width: 0 4px 4px 0;
+  transform: rotate(45deg);
 }
 .skydemon-connect .sdc-mark.warn {
-  background: var(--amber);
+  left: 0;
+  margin-top: -11px;
+  width: 0;
+  height: 0;
+  box-sizing: content-box;
+  border: solid transparent;
+  border-width: 0 12px 20px;
+  border-bottom-color: var(--amber);
+  border-radius: 0;
+}
+.skydemon-connect .sdc-mark.warn::before {
+  content: "";
+  left: -2px;
+  top: 6px;
+  width: 4px;
+  height: 10px;
+  background: #332a10;
+}
+.skydemon-connect .sdc-mark.bad {
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border: 0;
+  background: var(--red);
+}
+.skydemon-connect .sdc-mark.bad::before,
+.skydemon-connect .sdc-mark.bad::after {
+  content: "";
+  left: 4px;
+  top: 9px;
+  width: 14px;
+  height: 4px;
+  background: #3a1518;
+  transform: rotate(45deg);
+}
+.skydemon-connect .sdc-mark.bad::after {
+  transform: rotate(-45deg);
 }
 .skydemon-connect .sdc-mark.busy {
+  border-color: var(--sky);
+}
+.skydemon-connect .sdc-mark.busy::before {
+  content: "";
+  left: 3px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--sky);
+}
+
+/* That something is wrong, see alertHtml, the same everywhere: bold after its
+   mark, amber where it is worth a look, white in a red band where there isn't
+   enough of something. */
+.skydemon-connect .sdc-alert {
+  font-weight: bold;
+}
+.skydemon-connect .sdc-item.sdc-low {
+  padding: 6px 14px 6px 46px;
+  border-radius: 8px;
+  background: var(--band);
+  color: white;
+}
+.skydemon-connect .sdc-item.sdc-low > .sdc-mark {
+  left: 12px;
+  top: calc(0.6em + 6px);
 }
 .skydemon-connect .sdc-list > * + * {
   margin-top: 8px;
@@ -932,8 +1060,9 @@
   border-color: var(--blue);
 }
 
-/* The routes of a file of several, see fileRoutesHtml, the one picked filled,
-   not as a button that does something. */
+/* The routes of a file of several, see fileRoutesHtml, the one picked with an
+   outline and a ground of its own, not as a button that does something, and
+   the one in use with a bar at its edge. */
 .skydemon-connect .sdc-button.sdc-route {
   text-align: left;
   background: none;
@@ -941,6 +1070,10 @@
 .skydemon-connect .sdc-button.sdc-route.sdc-picked {
   border-color: var(--sky);
   background: var(--picked);
+}
+.skydemon-connect .sdc-button.sdc-route.sdc-used {
+  padding-left: 14px;
+  border-left: 8px solid var(--green);
 }
 
 /* A switch, see switchHtml: a knob on its track, at the right and blue while
@@ -976,13 +1109,15 @@
 }
 
 /* The next point, see nextParts, magenta as the leg flown on a map, the leg's
-   altitude at the end of its line. */
+   altitude at the end of its line, blue, as planned, or as the chart limits
+   it, in the colour of what that is of, with the limit's lines; before it how
+   far the aircraft is off it. */
 .skydemon-connect .sdc-next {
   display: flex;
   align-items: baseline;
 }
 .skydemon-connect .sdc-next .sdc-to {
-  font-size: 1.6429em;
+  font-size: 46px;
   line-height: 1.1em;
   color: var(--magenta);
 }
@@ -991,13 +1126,79 @@
   margin-left: 16px;
   line-height: 1.1em;
 }
+.skydemon-connect .sdc-planned.sdc-huge {
+  color: var(--sky);
+}
+.skydemon-connect .sdc-huge.sdc-sid {
+  color: var(--departure);
+}
+.skydemon-connect .sdc-huge.sdc-star {
+  color: var(--arrival);
+}
+.skydemon-connect .sdc-huge.sdc-approach {
+  color: var(--approach);
+}
+.skydemon-connect .sdc-bound {
+  display: inline-block;
+  padding: 0 2px;
+  line-height: 1em;
+  border: 0 solid;
+}
+.skydemon-connect .sdc-bound.sdc-ceiling {
+  border-top-width: 4px;
+}
+.skydemon-connect .sdc-bound.sdc-floor {
+  border-bottom-width: 4px;
+}
+.skydemon-connect .sdc-off {
+  flex: none;
+  margin-left: 16px;
+  color: var(--pale);
+  font-size: 0.8571em;
+  white-space: nowrap;
+}
+.skydemon-connect .sdc-off + .sdc-huge {
+  margin-left: 12px;
+}
+.skydemon-connect .sdc-off .sdc-arrow::before {
+  border-bottom-color: var(--pale);
+}
+.skydemon-connect .sdc-off .sdc-arrow::after {
+  background: var(--pale);
+}
+
+/* Its figures, and below them the destination's, in the same three columns. */
 .skydemon-connect .sdc-row {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
 }
+.skydemon-connect .sdc-row > * {
+  box-sizing: border-box;
+  padding-right: 8px;
+}
+.skydemon-connect .sdc-row > :nth-child(1) {
+  width: 27%;
+}
+.skydemon-connect .sdc-row > :nth-child(2) {
+  width: 39%;
+}
+.skydemon-connect .sdc-row > :nth-child(3) {
+  width: 34%;
+  padding-right: 0;
+}
+.skydemon-connect .sdc-there {
+  align-items: baseline;
+}
+.skydemon-connect .sdc-wide .sdc-there,
+.skydemon-connect .sdc-narrow .sdc-there {
+  font-size: 0.8571em;
+}
+.skydemon-connect .sdc-there .sdc-more-than {
+  white-space: nowrap;
+}
+/* As large in a tall narrow window as on the tablet, whose text is larger. */
 .skydemon-connect .sdc-huge {
-  font-size: 1.6429em;
+  font-size: 46px;
   line-height: 1.2em;
   font-weight: bold;
   white-space: nowrap;
@@ -1008,6 +1209,9 @@
 .skydemon-connect .sdc-wide .sdc-huge,
 .skydemon-connect .sdc-narrow .sdc-huge {
   font-size: 1.29em;
+}
+.skydemon-connect .sdc-narrow .sdc-next .sdc-to {
+  font-size: 1.6429em;
 }
 .skydemon-connect .sdc-huge span {
   font-size: 0.5em;
@@ -1088,12 +1292,84 @@
   padding: 0 0 8px;
   white-space: normal;
 }
+/* A bar of what was flown below one of what was planned, see barsHtml, in the
+   whole of its width; and of the fuel aboard in that planned, see
+   loadSaidHtml. */
+.skydemon-connect .sdc-bars > * {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--sky);
+}
+.skydemon-connect .sdc-bars > .sdc-plan {
+  margin-bottom: 4px;
+  background: var(--idle);
+}
+.skydemon-connect .sdc-aboard {
+  padding: 8px 0 0 32px;
+}
+.skydemon-connect .sdc-aboard .sdc-bars {
+  margin-top: 6px;
+}
+.skydemon-connect .sdc-aboard .sdc-plan > div {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--amber);
+}
+
+/* How hard the aircraft touched down, see rateHtml: its rate, and that on a
+   scale from soft to too hard. */
+.skydemon-connect .sdc-rate {
+  display: flex;
+  align-items: center;
+  margin-top: 14px;
+}
+.skydemon-connect .sdc-rate > .sdc-value {
+  flex: none;
+  margin-right: 24px;
+}
+.skydemon-connect .sdc-rate .sdc-label {
+  font-weight: normal;
+}
+.skydemon-connect .sdc-scale {
+  display: flex;
+  flex: 1;
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.skydemon-connect .sdc-scale > div {
+  height: 1.7em;
+  box-sizing: border-box;
+  padding-left: 12px;
+  color: var(--pale);
+  font-size: 0.7857em;
+  line-height: 1.7em;
+}
+.skydemon-connect .sdc-zone1 {
+  background: #235239;
+}
+.skydemon-connect .sdc-zone2 {
+  background: #3f4a40;
+}
+.skydemon-connect .sdc-zone3 {
+  background: #5a4a20;
+}
+.skydemon-connect .sdc-zone4 {
+  background: var(--band);
+}
+.skydemon-connect .sdc-scale > .sdc-needle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-right: 6px solid white;
+}
+
 /* Its heads just fit a column of 530 px, so each is as wide as it needs. */
 .skydemon-connect .sdc-landings {
   font-size: 0.8571em;
 }
 .skydemon-connect .sdc-landings .sdc-label {
-  font-size: 0.8333em;
+  font-size: 0.9167em;
 }
 .skydemon-connect .sdc-landings td:nth-child(n) {
   width: auto;
@@ -1144,9 +1420,13 @@
    heading's lines, which don't wrap. The points' names may, also within a
    word. */
 .skydemon-connect .sdc-legs {
-  font-size: 0.7857em;
+  font-size: 0.9286em;
   width: 100%;
   table-layout: fixed;
+}
+.skydemon-connect .sdc-narrow .sdc-legs,
+.skydemon-connect .sdc-wide .sdc-legs {
+  font-size: 0.7857em;
 }
 .skydemon-connect .sdc-legs td {
   padding: 8px 6px 8px 0;
@@ -1156,7 +1436,7 @@
 }
 .skydemon-connect .sdc-legs .sdc-heads td {
   padding: 4px 6px 6px 0;
-  font-size: 0.9091em;
+  font-size: 0.8462em;
 }
 
 /* A row to tap, as high as a finger needs, its left edge for the bar of the
@@ -1196,10 +1476,6 @@
 .skydemon-connect .sdc-fuel {
   width: 21%;
 }
-.skydemon-connect .sdc-tag {
-  font-weight: normal;
-  font-size: 0.8em;
-}
 .skydemon-connect .sdc-to {
   font-weight: bold;
 }
@@ -1211,7 +1487,7 @@
 .skydemon-connect .sdc-pos {
   width: 100%;
   font-weight: normal;
-  font-size: 0.8889em;
+  font-size: 0.8571em;
 }
 .skydemon-connect td:not(:first-child) > .sdc-pos {
   text-align: right;
@@ -1228,7 +1504,32 @@
    about 530. */
 .skydemon-connect .sdc-freqs .sdc-button {
   flex: 0 1 auto;
+  position: relative;
   color: white;
+}
+/* The radio that has it, on the button's edge: green where it is active, blue
+   on standby. */
+.skydemon-connect .sdc-button.sdc-active-on {
+  border-color: var(--green);
+}
+.skydemon-connect .sdc-button.sdc-standby-on {
+  border-color: var(--sky);
+}
+.skydemon-connect .sdc-radio {
+  position: absolute;
+  top: -14px;
+  right: 10px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #22252b;
+  font-size: 22px;
+  line-height: 24px;
+}
+.skydemon-connect .sdc-active-on .sdc-radio {
+  color: var(--green);
+}
+.skydemon-connect .sdc-standby-on .sdc-radio {
+  color: var(--sky);
 }
 /* The FIS below the flight's name alone, see fisHtml, and its credit. */
 .skydemon-connect .sdc-fis {
@@ -1273,6 +1574,10 @@
 }
 .skydemon-connect .sdc-taxi-in > .sdc-buttons + * {
   margin-bottom: 12px;
+}
+.skydemon-connect .sdc-taxi-in,
+.skydemon-connect .sdc-calls {
+  padding-top: 8px;
 }
 /* Those of the airport the aircraft arrives at, below what it does now. */
 .skydemon-connect .sdc-calls {
@@ -1447,7 +1752,7 @@
   border-top: 1px solid var(--rule);
 }
 .skydemon-connect .sdc-low {
-  color: #ff6060;
+  color: var(--red);
 }
 
 /* What a fold opens, smaller than what it is of, 24 px, the pilot log's rows
@@ -1455,6 +1760,11 @@
 .skydemon-connect .sdc-fold + .sdc-list,
 .skydemon-connect .sdc-fold + .sdc-blocks > .sdc-list {
   font-size: 0.8571em;
+}
+.skydemon-connect .sdc-fold + .sdc-list .sdc-label,
+.skydemon-connect .sdc-fold + .sdc-list .sdc-hint,
+.skydemon-connect .sdc-fold + .sdc-blocks > .sdc-list .sdc-hint {
+  font-size: 0.9167em;
 }
 
 /* The fuel and payload's cells from their top, where a name or a note wraps.
@@ -1505,16 +1815,13 @@
   color: var(--dim);
 }
 .skydemon-connect .sdc-arms td.sdc-low:nth-child(n) {
-  color: #ff6060;
+  color: var(--red);
 }
 
 /* The approach, see approachHtml: beside its name the button of its frequency,
    and beside its missed approach the hold drawn. */
 .skydemon-connect .sdc-title.sdc-approach .sdc-dim {
   font-weight: normal;
-}
-.skydemon-connect .sdc-cdi.sdc-warn {
-  font-weight: bold;
 }
 .skydemon-connect .sdc-abreast {
   display: flex;

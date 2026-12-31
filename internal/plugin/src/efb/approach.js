@@ -418,14 +418,12 @@
       "</span>" +
       (a.airport ? ' <span class="sdc-dim">' + a.airport + "</span>" : "") +
       "</div>" +
-      freqs.map(freqButton).join("") +
+      freqs.map((p) => freqButton(p, tuned)).join("") +
       "</div>" +
       (a.cdi
-        ? '<div class="sdc-cdi ' +
-          (a.warn ? "sdc-warn" : "sdc-dim") +
-          '">' +
-          markedHtml(a.warn ? "warn" : "", a.cdi) +
-          "</div>"
+        ? a.warn
+          ? alertHtml("sdc-warn", escapeHtml(a.cdi))
+          : '<div class="sdc-dim">' + markedHtml("", a.cdi) + "</div>"
         : "") +
       tunedHtml(freqs, tuned) +
       figuresHtml(figures, "sdc-three") +

@@ -480,7 +480,7 @@ for (const [aircraft, avionics] of [
         await pilot.arrive(EDBB);
         await pilot.stand(10);
         assert.equal(page.needed("send"), true);
-        assert.equal(page.shown("setUpButtons"), true);
+        assert.equal(page.shown("againButtons"), true);
         assert.equal(page.needed("setUp"), false);
         if (avionics) {
           pilot.tapLoad();

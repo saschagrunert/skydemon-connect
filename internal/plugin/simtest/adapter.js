@@ -164,17 +164,16 @@ function htmlOf(el) {
 }
 
 /**
- * A page rendered, of view: { names, html, said, tells, shown, amber,
- * banded, busy, needed, tap, tapIn }. names are those of its elements, the view's
- * refs, and html what one has; said is the text of its element of name, one
- * of the view's refs, its lines with " | " between, "" while it is hidden or
- * has none, and tells the same, or what the page says in its place where it
- * says it once: of the route below what was set, else its status line;
- * shown whether it isn't hidden itself; amber whether it warns,
- * banded whether over its whole width, busy whether its dot is blue, and
- * needed whether it is filled, as the button the page needs; tap taps
- * it, and tapIn what it has with that value of an attribute, e.g. a button,
- * the click going on to the page around it.
+ * A page rendered, of view: { names, html, said, tells, shown, amber, banded,
+ * busy, needed, tap, tapIn }. names are those of its elements, the view's refs,
+ * and html what one has; said is the text of its element of name, one of the
+ * view's refs, its lines with " | " between, "" while it is hidden or has none,
+ * and tells the same, or what the page says in its place where it says it once:
+ * of the route below what was set, else its status line; shown whether it isn't
+ * hidden itself; amber whether it warns, banded whether over its whole width,
+ * busy whether its mark is blue, and needed whether it is filled, as the button
+ * the page needs; tap taps it, and tapIn what it has with that value of an
+ * attribute, e.g. a button, the click going on to the page around it.
  */
 function pageOf(view) {
   const element = (name) => fieldsOf(view.refs, "the page", [name])[name];
@@ -201,10 +200,14 @@ function pageOf(view) {
     amber: (name) => {
       const el = element(name).instance;
       return (
-        el.classes.has("sdc-bad") || /sdc-(?:warn|mark warn)"/.test(htmlOf(el))
+        ["sdc-warn", "sdc-low"].some((c) => el.classes.has(c)) ||
+        /sdc-(?:warn|low|mark warn|mark bad)"/.test(htmlOf(el))
       );
     },
-    banded: (name) => element(name).instance.classes.has("sdc-bad"),
+    banded: (name) =>
+      ["sdc-warn", "sdc-low"].some((c) =>
+        element(name).instance.classes.has(c),
+      ),
     busy: (name) => /sdc-mark busy"/.test(element(name).instance.innerHTML),
     needed: (name) => element(name).instance.classes.has("sdc-needed"),
     tap: (name) => element(name).instance.listeners.click(),

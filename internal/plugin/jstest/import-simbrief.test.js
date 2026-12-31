@@ -64,12 +64,8 @@ const DONE = fs.readFileSync(
   path.join(__dirname, "testdata", "import.golden.json"),
   "utf8",
 );
-// What the page says of it: without the SID and the STAR, which it has with
-// the route.
-const DONE_TEXT = JSON.parse(DONE).text.replace(
-  "SID LAVAA5 via AAAAA to BBBBB (runway 10R), STAR HELNS5 via SEA to CCCCC.\n",
-  "",
-);
+// What the page says of it: in brief, without what it has with the route.
+const DONE_TEXT = JSON.parse(DONE).brief;
 
 /** A Sender asking net, whose polls asked for at once count in polled. */
 function sender(net, token) {
@@ -106,8 +102,7 @@ test("Import latest SimBrief plan: says it imports, then what SkyDemonConnect sa
   assert.equal(init.method, "POST");
   assert.deepEqual(plain(init.headers), { "Skydemonconnect-File": "1" });
   assert.equal(init.body, undefined);
-  // The tray's text, as SkyDemonConnect says it, but for the SID and the
-  // STAR.
+  // Not the tray's text, which has more, e.g. the SID and the STAR.
   assert.match(JSON.parse(DONE).text, /\n\nSID .*\n/);
   assert.doesNotMatch(DONE_TEXT, /SID/);
   assert.equal(s.importStatus.get(), DONE_TEXT);
@@ -115,7 +110,7 @@ test("Import latest SimBrief plan: says it imports, then what SkyDemonConnect sa
   assert.equal(s.importMark.get(), "warn");
   assert.match(
     DONE_TEXT,
-    /^Check it is the plan you want: .*\.\n\nSaved SimBrief's plan .* as SimBrief\.flightplan /,
+    /^Check it is the plan you want: .*\.\nSimBrief EDDK-EDLN imported, made 3 days ago\./,
   );
   assert.equal(polled.n, 1);
 
@@ -318,12 +313,16 @@ test("view: Import latest SimBrief plan in a card of its own on the Plan page, s
   // Shown with no route too.
   const card = view.refs.importCard.instance;
   assert.equal(card.props.class, "sdc-card");
-  assert.equal(card.children[0].props.class, "sdc-buttons");
-  assert.deepEqual(card.children[0].children, [button]);
+  const part = view.refs.importPart.instance;
+  assert.ok(card.children.includes(part));
+  assert.equal(part.children[0].props.class, "sdc-buttons");
+  assert.ok(part.children[0].children.includes(button));
+  assert.equal(part.children[0].children.length, 1);
   assert.equal(card.style.display, "");
+  assert.equal(part.style.display, "");
   // Below it, once it says it, what happened, escaped.
   const line = view.refs.importLine.instance;
-  assert.ok(card.children[1] === line);
+  assert.ok(part.children[1] === line);
   assert.equal(line.style.display, "none");
   sender.importStatus.set("Saved <EDDK-EDLN>");
   assert.equal(line.innerHTML, sdcItem("", "Saved &lt;EDDK-EDLN&gt;"));
@@ -334,11 +333,15 @@ test("view: Import latest SimBrief plan in a card of its own on the Plan page, s
 
 // What the route server answers for an import that asks, as
 // routeserver.Imported has it, see TestServerTypes.
-const QUESTION =
-  "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan," +
-  " and you changed it in SkyDemon since (e.g. fuel or payload). Replace it" +
-  " with SimBrief's plan?";
-const ASKED = JSON.stringify({ text: QUESTION, ask: "Q2Z7" });
+const QUESTION = "You changed the imported plan in SkyDemon. Replace it?";
+const ASKED = JSON.stringify({
+  text:
+    "SimBrief's plan EDDK-EDLN is already imported as SimBrief.flightplan," +
+    " and you changed it in SkyDemon since (e.g. fuel or payload). Replace it" +
+    " with SimBrief's plan?",
+  brief: QUESTION,
+  ask: "Q2Z7",
+});
 
 /**
  * A Sender asking net, as sender's, with the timers it sets in timers,
@@ -380,10 +383,13 @@ test("Import latest SimBrief plan: asks whether to replace the pilot's changes, 
   assert.equal(buttons.style.display, "none");
   assert.deepEqual(replace.children, ["Replace with SimBrief's plan"]);
   assert.deepEqual(keep.children, ["Keep mine"]);
-  assert.deepEqual(buttons.children, [replace, keep]);
+  // Keep first, and filled: what loses nothing.
+  assert.ok(buttons.children[0] === keep && buttons.children[1] === replace);
+  assert.match(keep.props.class, /sdc-needed/);
+  assert.doesNotMatch(replace.props.class, /sdc-needed/);
   // Below the import's line.
-  const card = view.refs.importCard.instance;
-  assert.ok(card.children[2] === buttons);
+  const part = view.refs.importPart.instance;
+  assert.ok(part.children[2] === buttons);
 
   await s.importSimBrief();
   assert.equal(s.importStatus.get(), QUESTION);
@@ -581,15 +587,15 @@ test("Import latest SimBrief plan: a question whose 110 s run out while an answe
   assert.equal(s.importQuestion.get(), "");
 });
 
-test("view: a plan imported on a line for each thing: that it may not be the one wanted in amber, then what was saved in green, the rest dimmed", async () => {
+test("view: a plan imported on a line for each thing: that it may not be the one wanted in amber, then what was saved in green, then what is left to do", async () => {
   const net = {};
   const { s, view } = asker(net);
   const line = view.refs.importLine.instance;
-  const dim = (html) => '<div class="sdc-dim">' + html + "</div>";
-  const [check, saved, alternate] = DONE_TEXT.split("\n\n").map(escaped);
+  const [check, saved, ...rest] = DONE_TEXT.split("\n").map(escaped);
+  assert.equal(rest.length, 0);
   net.fetch = () => Promise.resolve(response(200, DONE));
   await s.importSimBrief();
-  const warned = sdcItem("warn", check) + sdcItem("ok", saved) + dim(alternate);
+  const warned = sdcItem("warn", check) + sdcItem("ok", saved);
   assert.equal(line.innerHTML.replace(/\u00a0/g, " "), warned);
   // Also of one that replaced the pilot's changes.
   net.fetch = () => Promise.resolve(response(200, ASKED));
@@ -600,23 +606,18 @@ test("view: a plan imported on a line for each thing: that it may not be the one
   // Without the warning, what was saved first.
   net.fetch = () =>
     Promise.resolve(
-      response(200, JSON.stringify({ text: "Saved\n\nFuel <a>\nCruise" })),
+      response(
+        200,
+        JSON.stringify({ text: "All", brief: "Saved\nFuel <a>\nCruise" }),
+      ),
     );
   await s.importSimBrief();
   assert.equal(
     line.innerHTML,
-    sdcItem("ok", "Saved") + dim("Fuel &lt;a&gt;") + dim("Cruise"),
+    sdcItem("ok", "Saved") +
+      sdcItem("busy", "Fuel &lt;a&gt;") +
+      sdcItem("busy", "Cruise"),
   );
-  // The SID alone below it: nothing is left there.
-  net.fetch = () =>
-    Promise.resolve(
-      response(
-        200,
-        JSON.stringify({ text: "Saved\n\nSID A1B.", procedures: "SID A1B." }),
-      ),
-    );
-  await s.importSimBrief();
-  assert.equal(line.innerHTML, sdcItem("ok", "Saved"));
 });
 
 test("Open in SkyDemon: offered with a plan saved that SkyDemonConnect can open, on the ground only, opens it, and says so below its button", async () => {

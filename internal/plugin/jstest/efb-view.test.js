@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const {
   plain,
   sdcList,
+  sdcAlert,
   sdcFreq,
   sdcFlat,
   sdcItem,
@@ -65,7 +66,7 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
     passed: [null, 3000, null],
   };
   const sub = (v) => '<div class="sdc-pos">' + v + "</div>";
-  const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
+  const dim = (v) => '<span class="sdc-dim">' + v + "</span>";
   // The two lines of the headings of the last two columns.
   const headings = (html) =>
     ["over", "fuel"].map((c) =>
@@ -92,13 +93,12 @@ test("routeHtml: the pilot log as planned, and in flight with the times and fuel
   const html = routeHtml(d, live, null, null, true);
   for (const text of [
     '<tr class="sdc-leg sdc-passed" data-point="1">',
-    "<td>60</td><td>00:50Z</td><td>45.0" + word("plan") + "</td></tr>",
+    "<td>60</td><td>00:50Z</td><td>" + dim("45.0") + "</td></tr>",
     '<tr class="sdc-leg sdc-active" data-point="2">',
     "<td>60</td><td>01:00Z" +
       sub("10:00 min") +
       "</td><td>37.9" +
-      word("est") +
-      sub("30.0" + word("plan")) +
+      sub(dim("30.0")) +
       "</td></tr>",
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
@@ -302,8 +302,9 @@ test("the fuel left at the destination: what is too little in its colour and sai
   };
   const d = { route, legs: legsOf(route, [null, null, null]) };
   const LITRES = 3.785411784;
-  // The class and the words of the card, and the classes of the log's
-  // estimates, the next point's and the destination's.
+  // The class of the card's amount, what the status line says of it, as its
+  // mark and its words, and the classes of the log's estimates, the next
+  // point's and the destination's.
   const of = (litres, low) => {
     const live = {
       routeId: "r",
@@ -320,14 +321,16 @@ test("the fuel left at the destination: what is too little in its colour and sai
       heading: null,
     };
     const card = nextHtml(scope, d, live);
-    const said = /<div class="(sdc-(?:low|warn))">([^<]*)<\/div>/.exec(card);
+    // Said once: not in the card too.
+    assert.doesNotMatch(card, /sdc-alert/);
+    const said = scope.fuelAlert(d, live);
     const amount = /(?:<span class="(sdc-\w+)">)?[-\d.]+ L left/.exec(card);
     return [
       amount[1] || "",
-      said ? said[1] + ": " + said[2] : "",
+      said ? said.mark + ": " + said.text : "",
       [
         ...routeHtml(d, live).matchAll(
-          /(?:<span class="(sdc-(?:low|warn))">)?[-\d.]+ <span class="sdc-tag">est/g,
+          /<td>(?:<span class="(sdc-(?:low|warn))">)?[-\d.]+(?:<\/span>)?<\/td><\/tr>/g,
         ),
       ].map((m) => m[1] || ""),
     ];
@@ -335,7 +338,7 @@ test("the fuel left at the destination: what is too little in its colour and sai
   assert.deepEqual(of(5, ""), ["", "", ["", ""]]);
   assert.deepEqual(of(21.9, "sdc-warn"), [
     "sdc-warn",
-    "sdc-warn: Less than 30 min of usable fuel left there",
+    "warn: Less than 30 min of usable fuel left at N0000.0 E00200.0",
     ["", "sdc-warn"],
   ]);
   // By the aircraft's own reserve, where that is more.
@@ -346,12 +349,14 @@ test("the fuel left at the destination: what is too little in its colour and sai
     Object.assign(route, { profile: { reserveMin } });
     assert.equal(
       of(21.9, "sdc-warn")[1],
-      "sdc-warn: Less than " + said + " min of usable fuel left there",
+      "warn: Less than " +
+        said +
+        " min of usable fuel left at N0000.0 E00200.0",
     );
   }
   assert.deepEqual(of(9.9, "sdc-low"), [
     "sdc-low",
-    "sdc-low: No usable fuel left there",
+    "bad: No usable fuel left at N0000.0 E00200.0",
     ["", "sdc-low"],
   ]);
   // Below 0 it is red as ever.
@@ -520,7 +525,7 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
   // Where MSFS has no airfield, last, in amber.
   assert.equal(
     page(Object.assign({}, route, { noAirfield: "MSFS has <none>" })),
-    page(route) + '<div class="sdc-warn">MSFS has &lt;none&gt;</div>',
+    page(route) + sdcAlert("MSFS has &lt;none&gt;"),
   );
   // The SID and the STAR SimBrief planned below its figures, a line each,
   // with what is known of them, escaped; of one of them alone, the other's
@@ -662,7 +667,7 @@ test("planHtml: the route's name, its ends and their places, its distance, time 
     page(Object.assign({}, route, { savedOver: "SkyDemon saved <it>" })),
     page(route).replace(
       '<div class="sdc-figures">',
-      '<div class="sdc-warn">SkyDemon saved &lt;it&gt;</div>$&',
+      sdcAlert("SkyDemon saved &lt;it&gt;") + "$&",
     ),
   );
 });
@@ -743,7 +748,7 @@ test("planHtml: the alternate, how far it is from the destination and the fuel p
   assert.match(plan(Object.assign({}, at, { code: "<b>" })), /&lt;b&gt;/);
   // Less than 30 min, 15 L, on top of the unusable fuel, which SkyDemon's
   // plan holds also in an aircraft whose tanks the sim counts without it.
-  const warn = "Less than 30 min of usable fuel left there";
+  const warn = "Less than 30 min of usable fuel left at AD03";
   assert.equal(
     plan(at, fuel(37)),
     "Alternate AD03 · 30 NM on · sdc-warn(14.5 L left there)|" + warn,
@@ -760,12 +765,12 @@ test("planHtml: the alternate, how far it is from the destination and the fuel p
   assert.equal(
     plan(at, own),
     "Alternate AD03 · 30 NM on · sdc-warn(21.5 L left there)|" +
-      "Less than 45 min of usable fuel left there",
+      "Less than 45 min of usable fuel left at AD03",
   );
   assert.equal(
     plan(at, fuel(20)),
     "Alternate AD03 · 30 NM on · sdc-low(-2.5 L left there)|" +
-      "No usable fuel left there",
+      "No usable fuel left at AD03",
   );
   // None: as without one in SkyDemon or from an older SkyDemonConnect, or
   // where it is the destination.
@@ -791,7 +796,7 @@ test("view: the Plan page credits the names of the route's ends alone", () => {
   show("Ost", "", "West");
   assert.match(
     credits.innerHTML,
-    /^<div class="sdc-hint">Town names: &copy; GeoNames/,
+    /^<div class="sdc-hint">.*>Town names: &copy; GeoNames/,
   );
   assert.equal(credits.style.display, "");
   show("", "Mitte", "");
@@ -1033,21 +1038,19 @@ test("STYLE: the page's parts keep their height, a cell's lines its side", () =>
   has(".sdc-card > .sdc-fold { margin: -13px 0 3px; }");
   // A row of the pilot log too.
   has(".sdc-legs .sdc-leg td { height: 2em; }");
-  // The word after a fuel amount small, so that a wide one fits.
-  has(".sdc-tag { font-weight: normal; font-size: 0.8em; }");
   // A word wider than its line, e.g. a file's path, wraps within.
   assert.match(STYLE, /\.skydemon-connect \{ [^}]* word-wrap: break-word; \}/);
-  // The triangle, the dots and the ticks drawn, not of the EFB's font.
-  has(".sdc-chevron { flex: none; width: 0; height: 0;");
+  // The angle, the dots and the ticks drawn, not of the EFB's font.
+  has(".sdc-chevron { flex: none; width: 16px; height: 16px;");
   has(".sdc-fold.open .sdc-chevron {");
   has(".sdc-tick { width: 10px; height: 20px;");
   // A line after its dot wraps below its text, not its dot.
-  has(".sdc-item { position: relative; padding-left: 28px; }");
-  has(".sdc-mark { position: absolute; left: 0;");
-  // Sized with the page's text, see fontFor.
+  has(".sdc-item { position: relative; padding-left: 32px; }");
+  has(".sdc-mark { position: absolute; left: 1px;");
+  // Sized with the page's text, see fontFor, but the largest and the smallest.
   assert.doesNotMatch(
     STYLE.replace(/^\.skydemon-connect \{[^}]*\}/, ""),
-    /font-size: \d+px/,
+    /font-size: (?!46px|22px)\d+px/,
   );
   has(".sdc-buttons { display: flex; flex-wrap: wrap; margin-right: -12px; }");
   // Outlined, but the one the page needs.
@@ -1111,8 +1114,9 @@ test("routeHtml: every row has a cell for each column, every value its place", (
       c.map((v) => (v.startsWith("<td") ? v : "<td>" + v + "</td>")).join("") +
       "</tr>";
     const point = (v) => '<td class="sdc-to">' + v + "</td>";
-    const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
-    const plan = live ? word("plan") : "";
+    // As planned in grey, among the estimates.
+    const planned = (text) =>
+      live ? '<span class="sdc-dim">' + text + "</span>" : text;
     const want = [
       // The departure: ATD, the fuel planned.
       cells(
@@ -1121,7 +1125,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "",
         "",
         live ? "00:30Z" + sub("ATD") : "",
-        "40.0" + plan,
+        planned("40.0"),
       ),
       // Passed in flight: ATA.
       cells(
@@ -1135,7 +1139,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "090",
         "60",
         live ? "00:50Z" : "+30 min",
-        "25.0" + plan,
+        planned("25.0"),
       ),
       // Ahead in flight: to go, ETA, fuel left.
       cells(
@@ -1144,7 +1148,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
         "090",
         "60",
         live ? "01:00Z" + sub("10:00 min") : "+1:00 h",
-        live ? "27.2" + word("est") + sub("10.0" + word("plan")) : "10.0",
+        live ? "27.2" + sub(planned("10.0")) : "10.0",
       ),
     ];
     for (const [n, row] of want.entries()) {
@@ -1153,7 +1157,7 @@ test("routeHtml: every row has a cell for each column, every value its place", (
       assert.ok(got.endsWith(row), n + ": " + row + " in " + got);
     }
     // Credited in the hints' smaller size.
-    assert.ok(html.includes('<div class="sdc-hint">Names: &copy; openAIP'));
+    assert.ok(/<div class="sdc-hint">.*>Names: &copy; openAIP/.test(html));
   }
 });
 
@@ -1291,7 +1295,8 @@ test("metarHtml: the nearest METAR's line, its station by its airport's name, ho
       .replace("</div><div>", ": ")
       .replace(/<[^>]*>/g, "")
       .replace(/\u00a0/g, " ");
-  const report = "151150Z 04003KT 9999 FEW040 05/M01 Q1028";
+  // When it was made last.
+  const report = "04003KT 9999 FEW040 05/M01 Q1028 151150Z";
   assert.equal(text({}), "METAR Memmingen Allgaeu (EDJA), 14 NM: " + report);
   // No line ends within a group.
   assert.match(
@@ -1651,7 +1656,7 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
       .replace(/\|+/g, "|");
   assert.equal(
     text(live),
-    "|Next| |VRP&lt;1&gt;|9.9| NM|7:00| min to go|093°M| HDG|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left |(plan 30.0)|",
+    "|Next| |VRP&lt;1&gt;|9.9| NM|7:00| min to go|093°M| HDG|AD02| 70 NM|37 min · 01:20Z|26.5 L left |−3.5|",
   );
   // Below 30 kt: how far alone, as the times and the heading come then.
   const slow = Object.assign({}, live, {
@@ -1660,13 +1665,13 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
   });
   assert.equal(
     text(slow),
-    "|Next| |VRP&lt;1&gt;|9.9| NM|090°T| TRK|AD02 · 70 NM|",
+    "|Next| |VRP&lt;1&gt;|9.9| NM|090°T| TRK|AD02| 70 NM|",
   );
   // On the last leg the destination is the next point: once.
   const last = Object.assign({}, live, { legIndex: 2 });
   assert.equal(
     text(last),
-    "|Next| |AD02|70| NM|37:00| min to go|093°M| HDG|01:20Z · 26.5 L left |(plan 30.0)|",
+    "|Next| |AD02|70| NM|37:00| min to go|093°M| HDG|AD02|01:20Z|26.5 L left |−3.5|",
   );
   // The alternate below the destination, 60 NM on, until the landing: how
   // far, and the fuel left there as estimated now.
@@ -1701,12 +1706,12 @@ test("nextHtml: the next point, how far, how long and the heading, and the desti
     );
   assert.equal(
     diverted(),
-    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|00:50Z · 11.4 L left|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left|",
+    "|Next| |AD03|12| NM|7:00| min to go|007°M| HDG|AD03|00:50Z|11.4 L left|AD02 · 70 NM · 37 min · 01:20Z · 26.5 L left|",
   );
   // Rolling out there.
   assert.match(
     diverted({ nm: 0.1, ete: null, eta: null, heading: null }),
-    /^\|Next\| \|AD03\|0\.1\| NM\|090°T\| TRK\|11\.4 L left\|AD02 .* left\|$/,
+    /^\|Next\| \|AD03\|0\.1\| NM\|090°T\| TRK\|AD03\|11\.4 L left\|AD02 .* left\|$/,
   );
   // At the altitude planned there, else the route's.
   route.alternate.levelFt = 4500;
@@ -1803,7 +1808,7 @@ test("routeHtml: on a diversion the alternate's row is the one flown to, with it
   assert.match(flown[n - 1][1], /AD02/);
   assert.deepEqual(flown[n].slice(0, 2), [
     "sdc-leg sdc-active",
-    "AD03 Alternate|4,500|009|22|00:50Z 7:00 min|11.4 est||",
+    "AD03 Alternate|4,500|009|22|00:50Z 7:00 min|11.4||",
   ]);
   // Neither how long nor the fuel known.
   assert.equal(
@@ -1855,7 +1860,8 @@ test("view: the METAR is with its field's runway while that shows, else in its o
     note: "",
     sums: { why: "", ends: [], assumed: [], by: "", reason: "None" },
   };
-  const own = '<div class="sdc-label">METAR EDFE</div><div>Q1016</div>';
+  const own =
+    '<div class="sdc-label">METAR EDFE</div><div><span class="sdc-name">Q1016</span></div>';
   sender.live.set(live(1));
   assert.deepEqual(card(), [own, false]);
   const shown = { route: "r", rows: [null, field, null], now: [1] };
@@ -1919,16 +1925,16 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   // cruise held longest.
   assert.deepEqual(text(t, { name: "AD02", full: "ad02" }, flown), [
     "Landed at AD02 5 of 5 stars \u00b7 01:41Z",
-    "Soft \u00b7 163 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "Soft \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "163 ft/min",
     "| Flown | Planned | Difference",
     "Flight time | 0:41 | 0:35 | +6 min",
     "headwind +5 min \u00b7 climb +1 min",
     "Fuel used L | 24.2 | 23.6 | +0.6",
-    "6.4 gal, planned 6.2",
     "Distance NM | 73 | 70 | +3",
     "Cruise kt TAS | 117 | 110 | +7",
     "Fuel burn L/h | 30.3 | 30.0 | +0.3",
-    "at 6,500 ft, over 25 min \u00b7 8.0 gal/h, planned 7.9",
+    "at 6,500 ft, over 25 min",
     "To plan with it, type 117 kt TAS and 30.3 L/h at 6,500 ft into SkyDemon's cruise profile &lt;b&gt;",
   ]);
   // Without the plan's times, fuel or cruise: a dash, no difference.
@@ -1945,11 +1951,10 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
     [
       "Flight time | 0:41 | \u2013 |",
       "Fuel used L | 24.2 | \u2013 |",
-      "6.4 gal",
       "Distance NM | 73 | 70 | +3",
       "Cruise kt TAS | 117 | \u2013 |",
       "Fuel burn L/h | 30.3 | \u2013 |",
-      "at 6,500 ft, over 25 min \u00b7 8.0 gal/h",
+      "at 6,500 ft, over 25 min",
     ],
   );
   // What isn't known has no row.
@@ -1972,12 +1977,13 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   // SkyDemon.
   const alone = Object.assign({}, flown, { planned: null, route: null });
   assert.deepEqual(text(t, null, alone).slice(1), [
-    "Soft \u00b7 163 ft/min \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "Soft \u00b7 58 KIAS \u00b7 6 kt crosswind \u00b7 11 kt tailwind",
+    "163 ft/min",
     "Flight time 0:41",
-    "Fuel used 24.2 L \u00b7 6.4 gal",
+    "Fuel used 24.2 L",
     "Distance 73 NM",
-    "At 4,500 ft, over 13 min 115 kt TAS, 31.8 L/h \u00b7 8.4 gal/h",
-    "At 6,500 ft, over 25 min 117 kt TAS, 30.3 L/h \u00b7 8.0 gal/h",
+    "At 4,500 ft, over 13 min 115 kt TAS, 31.8 L/h",
+    "At 6,500 ft, over 25 min 117 kt TAS, 30.3 L/h",
   ]);
 
   // From the blocks to the blocks, once on them again.
@@ -2000,7 +2006,7 @@ test("landedHtml: where and when the aircraft landed, and the flight summed up o
   t.offBlocks = t.onBlocks = t.takeoff = null;
   assert.deepEqual(text(t, null, Object.assign({}, FLOWN, { fuelGal: 6.4 })), [
     "Landed \u00b7 01:41Z",
-    "Fuel used 24.2 L \u00b7 6.4 gal",
+    "Fuel used 24.2 L",
   ]);
 });
 
@@ -2133,11 +2139,11 @@ test("routeHtml: short legs, the fuel planned to be left, ATD, fuel below 0", ()
     // 0.3 NM to a tenth.
     "<td>1,000</td><td>090</td><td>0.3</td>",
     // 18 L, less 2 L to taxi, less the legs'.
-    '<td>00:50Z<div class="sdc-pos">ATD</div></td><td>16.0 <span class="sdc-tag">plan</span></td>',
-    '<td>00:51Z</td><td>15.9 <span class="sdc-tag">plan</span></td>',
-    '<span class="sdc-low">-1.7 <span class="sdc-tag">plan</span></span>',
+    '<td>00:50Z<div class="sdc-pos">ATD</div></td><td><span class="sdc-dim">16.0</span></td>',
+    '<td>00:51Z</td><td><span class="sdc-dim">15.9</span></td>',
+    '<span class="sdc-low">-1.7</span>',
     '<tr class="sdc-leg sdc-passed" data-point="0"><td class="sdc-to">N0000.0 E00000.0</td>',
-    '<span class="sdc-low">-3.8 <span class="sdc-tag">est</span></span>',
+    '<span class="sdc-low">-3.8</span>',
   ]) {
     assert.ok(html.includes(text), text + " in " + html);
   }
@@ -2727,20 +2733,18 @@ test("view: File on VATSIM and Plan in SimBrief in one row of the route's card, 
   const [file] = withText(tree, "File on VATSIM");
   const [plan] = withText(tree, "Plan in SimBrief");
   assert.ok(file && plan);
-  // Below the routes of a file of several and Use this route, with a line
-  // below them.
+  // In a card of their own, what one of them said below them; the routes of a
+  // file of several and Use this route in the route's.
   const buttons = r.buttons.instance;
   const line = r.fileLine.instance;
   const routes = r.fileRoutes.instance;
   const use = r.useButtons.instance;
-  assert.deepEqual(r.planCard.instance.children.slice(-6), [
-    routes,
-    r.sendRow.instance,
-    use,
-    buttons,
-    line,
-    r.planCredits.instance,
-  ]);
+  const has = (card, ...parts) =>
+    parts.every(
+      (el, i) => r[card].instance.children.slice(-parts.length)[i] === el,
+    );
+  assert.ok(has("planCard", routes, r.sendRow.instance, use));
+  assert.ok(has("importCard", buttons, line, r.importPart.instance));
   assert.deepEqual(buttons.children, [file, plan]);
   assert.equal(buttons.props.class, "sdc-buttons");
   assert.equal(plan.props.class, "sdc-button");
@@ -3177,11 +3181,17 @@ test("view: what the aircraft weighs now below what loading said, in red above i
   sender.mass.set({ kg: 1121, maxKg: 1200 });
   assert.equal(
     mass.innerHTML,
-    "The aircraft now weighs 1,121 of 1,200\u00a0kg",
+    "The aircraft now weighs 1,121\u00a0kg, 79\u00a0kg below maximum",
   );
   assert.equal(mass.style.display, "");
   sender.mass.set({ kg: 1210, maxKg: 1200 });
-  assert.match(mass.innerHTML, /^<span class="sdc-low">/);
+  assert.equal(
+    mass.innerHTML,
+    sdcAlert(
+      "The aircraft now weighs 1,210\u00a0kg, 10\u00a0kg above maximum",
+      true,
+    ),
+  );
   sender.mass.set(null);
   assert.equal(mass.style.display, "none");
 });
@@ -3612,7 +3622,7 @@ test("view: the status line, amber where something is wrong, a triangle where th
   sender.sent.set(true);
   sender.setupStatus.set("Cockpit set 01:00Z: ALT 4500");
   assert.equal(text(), "|Route loaded, cockpit set 01:00Z|");
-  assert.ok(!more() && !bar.classes.has("sdc-bad"));
+  assert.ok(!more() && !bar.classes.has("sdc-warn"));
   // On every page the same.
   for (const page of ["plan", "cockpit", "flight", "plan"]) {
     r[page + "Tab"].instance.listeners.click();
@@ -3624,34 +3634,34 @@ test("view: the status line, amber where something is wrong, a triangle where th
   sender.page.set(pageState({ told: true }));
   const not = "|This aircraft didn't take all of the cockpit set-up|";
   assert.equal(text().replace("&#39;", "'"), not);
-  assert.ok(more() && bar.classes.has("sdc-bad"));
+  assert.ok(more() && bar.classes.has("sdc-warn"));
   sender.page.set(pageState({ told: true, flown: true }));
   assert.equal(text().replace("&#39;", "'"), not);
-  assert.ok(more() && !bar.classes.has("sdc-bad"));
+  assert.ok(more() && !bar.classes.has("sdc-warn"));
   assert.match(bar.innerHTML, /sdc-mark warn/);
   // Nor does it hide what else goes wrong in the air.
   sender.failing = "x";
   sender.status.set("SkyDemonConnect isn't answering");
-  assert.ok(bar.classes.has("sdc-bad"));
+  assert.ok(bar.classes.has("sdc-warn"));
   sender.failing = null;
   sender.status.set("Handed to the avionics at 01:00Z");
   sender.setupWarn = false;
   sender.page.set(pageState({}));
   sender.taxiStatus.set("Fuel <x>");
   assert.equal(text(), "|Fuel &lt;x&gt;|");
-  assert.ok(more() && bar.classes.has("sdc-bad"));
+  assert.ok(more() && bar.classes.has("sdc-warn"));
   // Nothing to do on the Cockpit page where SkyDemon isn't connected.
   sender.taxiStatus.set("");
   sender.skyDemonStatus.set("SkyDemon isn't connected: <x>");
   assert.match(text(), /^\|SkyDemon isn.*t connected: &lt;x&gt;\|$/);
-  assert.ok(!more() && bar.classes.has("sdc-bad"));
+  assert.ok(!more() && bar.classes.has("sdc-warn"));
   sender.skyDemonStatus.set("");
   sender.taxiStatus.set("Fuel <x>");
   // On the page it opens, no triangle.
   bar.listeners.click();
-  assert.ok(!more() && bar.classes.has("sdc-bad"));
+  assert.ok(!more() && bar.classes.has("sdc-warn"));
   sender.taxiStatus.set("");
-  assert.ok(!bar.classes.has("sdc-bad"));
+  assert.ok(!bar.classes.has("sdc-warn"));
   // The route has a card of its own while a set-up has no lines to put it
   // below, and only for more than this line says.
   const shown = (name) => r[name].instance.style.display !== "none";
@@ -3681,7 +3691,7 @@ test("view: the status line, amber where something is wrong, a triangle where th
   // A route loaded only in part, amber: with its button, not said twice.
   sender.status.set("The G1000: EDAA-EDBB loaded without 2 points");
   assert.equal(text(), "|The G1000: EDAA-EDBB loaded without 2 points|");
-  assert.ok(bar.classes.has("sdc-bad"));
+  assert.ok(bar.classes.has("sdc-warn"));
   assert.ok(shown("routeCard") && shown("sendButtons"));
   assert.ok(!shown("routeLine") && !shown("sentPart"));
   sender.canSend.set(false);
@@ -3740,9 +3750,9 @@ test("view: that the aircraft didn't take all goes from the status line five min
   view.onOpen();
   assert.equal(text(), NOT);
   assert.equal(pass(5 * min - 1), NOT);
-  assert.ok(bar.classes.has("sdc-bad"));
+  assert.ok(bar.classes.has("sdc-warn"));
   assert.equal(pass(1000), SET);
-  assert.ok(!bar.classes.has("sdc-bad"));
+  assert.ok(!bar.classes.has("sdc-warn"));
   assert.match(bar.innerHTML, /sdc-mark ok/);
   // The Cockpit page names it still, in amber.
   r.cockpitTab.instance.listeners.click();
@@ -3750,7 +3760,9 @@ test("view: that the aircraft didn't take all goes from the status line five min
     r.setupBad.instance.innerHTML,
     /Set by hand, .*sdc-hand.*>ADF standby<.*>340</,
   );
-  assert.match(r.setupHead.instance.innerHTML, /sdc-mark warn/);
+  // Marked there, once.
+  assert.match(r.setupBad.instance.innerHTML, /sdc-mark warn/);
+  assert.match(r.setupHead.instance.innerHTML, /sdc-mark"/);
   // Not again for the same, also set again, nor for the route saved again
   // in flight; for a new line it is.
   assert.equal(say([ADF], "a"), SET);
@@ -3760,7 +3772,7 @@ test("view: that the aircraft didn't take all goes from the status line five min
   sender.refreshPage();
   assert.equal(say([ADF], "b"), SET);
   assert.equal(say([ADF, COM], "b", [], "ADF, COM1"), NOT);
-  assert.ok(!bar.classes.has("sdc-bad"));
+  assert.ok(!bar.classes.has("sdc-warn"));
   assert.equal(pass(5 * min - 1), NOT);
   assert.equal(pass(1000), SET);
   // A new line of the same summary, e.g. the arrival presets'.
@@ -3837,11 +3849,11 @@ test("view: the Route card names the route of the flight, only the newest; the l
   const brake = "Fuel and payload not loaded: the parking brake is off";
   const bar = r.statusBar.instance;
   sender.page.set(pageState({ load: brake, missed: true }));
-  assert.ok(bar.innerHTML.includes(brake) && bar.classes.has("sdc-bad"));
+  assert.ok(bar.innerHTML.includes(brake) && bar.classes.has("sdc-alert"));
   // Not once the aircraft has flown, see Sender.loadsMissed.
   sender.page.set(pageState({ load: brake }));
   sender.status.set("Handed to the avionics at 01:00Z");
-  assert.ok(!bar.innerHTML.includes(brake) && !bar.classes.has("sdc-bad"));
+  assert.ok(!bar.innerHTML.includes(brake) && !bar.classes.has("sdc-alert"));
 });
 
 test("statusOf: the most urgent of what the app has to say, else what happened to the route and the cockpit", () => {
@@ -4147,7 +4159,7 @@ test("stepsHtml: a ring for each step, ticked where done, what to do, and the av
   assert.equal(bar.split('class="sdc-second"').length - 1, 2);
   assert.match(
     stepsHtml(steps(2, { stuck: true })),
-    /<div class="sdc-warn">On already\? Then this aircraft doesn&#39;t tell the app that it has power, so the app can&#39;t set the cockpit: set it by hand</,
+    /<div class="sdc-item sdc-alert sdc-warn"><span class="sdc-mark warn"><\/span>On already\? Then this aircraft doesn&#39;t tell the app that it has power, so the app can&#39;t set the cockpit: set it by hand</,
   );
 });
 
@@ -4291,7 +4303,7 @@ test("view: the steps on the Cockpit page while the set-up waits, with what it w
   assert.ok(!shown("stepsCard"));
   assert.equal(
     r.setupHead.instance.innerHTML,
-    '<div class="sdc-item"><span class="sdc-mark warn"></span>Cockpit set 01:00Z</div>',
+    sdcItem("", "Cockpit set 01:00Z"),
   );
   assert.equal(text("setupValues"), "|Heading|090°|");
   assert.equal(
@@ -4539,7 +4551,7 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   // Above the others, amber, as what is wrong, not as what the pilot has
   // left to himself.
   const amber = () => [
-    /"sdc-warn"/.test(r.needLine.instance.innerHTML),
+    /sdc-mark warn/.test(r.needLine.instance.innerHTML),
     /sdc-mark warn/.test(r.loadedLine.instance.innerHTML),
   ];
   sender.page.set(
@@ -4697,7 +4709,7 @@ test("view: the fuel and payload on the Plan page, with Load where it can, fille
   sender.details.set(d);
   assert.equal(
     r.fuelLine.instance.innerHTML,
-    '<span class="sdc-warn">The aircraft differs from SkyDemon\'s</span>',
+    sdcAlert("The aircraft differs from SkyDemon's"),
   );
 });
 
@@ -4752,11 +4764,11 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   assert.deepEqual(toggled, ["setup", "loads", "next", "bug", "refuel"]);
   // Below a tap, but which are off is seen without it.
   assert.equal(r.toolsMore.instance.style.display, "none");
-  const LINE = "|Set-up switches, create aircraft|";
+  const LINE = "Set-up switches, create aircraft";
   assert.equal(
     text("toolsLine"),
     LINE +
-      "Off: cockpit set-up, fuel and payload, next frequency on standby, heading bug and course|",
+      "|Off: cockpit set-up, fuel and payload, next frequency on standby, heading bug and course|",
   );
   r.toolsFold.instance.listeners.click();
   assert.equal(r.toolsMore.instance.style.display, "");
@@ -4765,11 +4777,11 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   sender.setupSwitch.on.set(true);
   sender.nextSwitch.on.set(true);
   sender.bugSwitch.on.set(true);
-  assert.equal(text("toolsLine"), LINE + "Off: fuel and payload|");
+  assert.equal(text("toolsLine"), LINE + "|Off: fuel and payload|");
   sender.refuelSwitch.on.set(false);
   assert.equal(
     text("toolsLine"),
-    LINE + "Off: fuel and payload, refuel at stops|",
+    LINE + "|Off: fuel and payload, refuel at stops|",
   );
   sender.refuelSwitch.on.set(true);
   // Closed with the flight, too.
@@ -4777,7 +4789,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   assert.equal(text("toolsLine"), LINE);
   sender.page.set(pageState({ flight: 1 }));
   assert.equal(r.toolsMore.instance.style.display, "none");
-  assert.equal(text("toolsLine"), LINE + "Off: fuel and payload|");
+  assert.equal(text("toolsLine"), LINE + "|Off: fuel and payload|");
   sender.loadsSwitch.on.set(true);
   assert.equal(text("toolsLine"), LINE);
   // What failed, only then, and without the tap.
@@ -4785,7 +4797,7 @@ test("view: the cockpit set-up's switches, each with what it does and whether it
   sender.setupSwitch.status.set("Not changed (<no answer>)");
   assert.equal(
     r.switchLine.instance.innerHTML,
-    "Not changed (&lt;no answer&gt;)",
+    sdcAlert("Not changed (&lt;no answer&gt;)"),
   );
   assert.equal(r.switchLine.instance.style.display, "");
   assert.ok(!r.toolsMore.instance.children.includes(r.switchLine.instance));
@@ -5100,7 +5112,11 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   };
   // Its values as text, each with its name and note.
   const line = (r) =>
-    fuelHeadHtml({ route: r, plan: safeLoadPlan(r) })
+    fuelHeadHtml({
+      route: r,
+      plan: safeLoadPlan(r),
+      legs: { from: "AD01", legs: [] },
+    })
       .replace(/<div class="sdc-figure">/g, "; ")
       .replace(/<\/div><div class="sdc-(value|label)">/g, " ")
       .replace(/<\/?div[^>]*>/g, "")
@@ -5111,7 +5127,7 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   const seats = "Payload 200 kg 2 stations";
   assert.equal(
     line(route),
-    fuel + "; " + seats + "; Takeoff weight 1,172 kg of 1,200 kg",
+    fuel + "; " + seats + "; Takeoff weight 1,172 kg 28 kg below maximum",
   );
   // Above the maximum, in red; without one, the mass alone.
   const heavy = Object.assign({}, route, {
@@ -5119,7 +5135,8 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   });
   assert.ok(
     line(heavy).endsWith(
-      '; Takeoff weight <span class="sdc-low">1,172 kg</span> of 1,100 kg',
+      '; Takeoff weight <span class="sdc-low">1,172 kg</span>' +
+        ' <span class="sdc-low sdc-name">72 kg above maximum</span>',
     ),
     line(heavy),
   );
@@ -5147,7 +5164,10 @@ test("fuelHeadHtml and takeoffMass: the fuel, payload and takeoff mass", () => {
   // No tanks, e.g. a glider: the payload's mass; no more taxi fuel than fuel.
   const payload = Object.assign({}, route, { loads: route.loads.slice(1) });
   assert.equal(takeoffMass(payload).kg, 1100.4);
-  assert.equal(line(payload), seats + "; Takeoff weight 1,100 kg of 1,200 kg");
+  assert.equal(
+    line(payload),
+    seats + "; Takeoff weight 1,100 kg 100 kg below maximum",
+  );
   const little = Object.assign({}, route, {
     loads: [{ name: "Fuel", fuel: true, amount: 2 }, route.loads[1]],
   });
@@ -5339,7 +5359,7 @@ test("Sender: the page as a route at its start is sent and set up by itself, or 
     pageState({
       send: true,
       flight: 1,
-      later: "Will be loaded at the route's start (60 NM away)",
+      later: "Loads at EDAA \u00b7 60 NM away",
     }),
   );
   // Not once a route plugin loads the routes, with that answer.
@@ -5462,13 +5482,13 @@ test("view: from WIDE_PX on, the pages Plan and Flight in two columns", () => {
   assert.equal(view.areaWidth(), 0);
   assert.ok(!wide());
   // Narrow, and the tablet's in portrait: one.
-  for (const px of [530, 640, 940]) {
+  for (const px of [530, 800, 940]) {
     root.clientWidth = px;
     view.onOpen();
     assert.ok(!wide(), String(px));
     // Its next point's figures smaller below NARROW_PX.
     const narrow = r.main.instance.classes.has("sdc-narrow");
-    assert.equal(narrow, px < 640, String(px));
+    assert.equal(narrow, px < 800, String(px));
   }
   // As wide as a window on the PC, opened or resumed: two.
   root.clientWidth = 1280;
@@ -5580,12 +5600,12 @@ const cardsOf = (r, page) => {
 
 const [PLAN_LEFT, PLAN_RIGHT] = [
   ["planCard", "fuelCard"],
-  ["balanceCard", "fieldsCard", "importCard"],
+  ["balanceCard", "fieldsCard", "importCard", "planCredits"],
 ];
 const [FLIGHT_LEFT, FLIGHT_RIGHT] = [
   [
-    "landedCard",
     "nextRouteCard",
+    "landedCard",
     "nextCard",
     "live",
     "calls",
@@ -5611,7 +5631,7 @@ test("view: in one column each page's cards are in one order, in two where what 
   // METAR and the block times are on the left.
   const bare = () => {
     assert.deepEqual(cardsOf(r, "plan"), [
-      ["planCard"],
+      ["planCard", "planCredits"],
       ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
@@ -5629,7 +5649,7 @@ test("view: in one column each page's cards are in one order, in two where what 
   };
   const two = () => {
     assert.deepEqual(cardsOf(r, "plan"), [
-      ["planCard", "fuelCard", "importCard"],
+      ["planCard", "fuelCard", "importCard", "planCredits"],
       ["balanceCard", "fieldsCard"],
     ]);
     assert.deepEqual(cardsOf(r, "flight"), [
@@ -5676,7 +5696,7 @@ test("view: the frequencies while taxiing in stand above all, as buttons with wh
   assert.doesNotMatch(row.innerHTML, /384/);
   const text = "COM1 standby 121.755";
   sender.tuned.set({ of: "com 121.755", text, warn: false });
-  assert.match(row.innerHTML, /COM1 standby 121\.755/);
+  assert.match(row.innerHTML, />GND\s121\.755<span class="sdc-radio">STBY\s1</);
   // The turnaround, as the pilot taps.
   const root = r.root.instance;
   root.listeners.mousedown();

@@ -1424,29 +1424,49 @@
     );
   }
 
+  /** How much is left of the runway end, in words, as its verdict is. */
+  function leftWords(/** @type {DistancesEndSums} */ end) {
+    const left = metresText(end.leftM) + " left";
+    return (
+      {
+        none: "No figure",
+        short: metresText(-end.leftM) + " too short",
+        tight: "Tight, " + left,
+      }[end.verdict] || left
+    );
+  }
+
   /**
-   * How much is left of the runway end, as HTML, in the colour of its verdict.
+   * How much is left of the runway end, as HTML, after the mark of its
+   * verdict, and in its colour where it is short or tight.
    * @param {DistancesEndSums} end
    */
   function leftHtml(end) {
-    const left = metresText(end.leftM) + " left";
-    const [cls, text] = {
-      none: [" sdc-warn", "No figure"],
-      short: [" sdc-low", metresText(-end.leftM) + " too short"],
-      tight: [" sdc-warn", "Tight, " + left],
-    }[end.verdict] || ["", left];
-    return '<div class="sdc-rest' + cls + '">' + text + "</div>";
+    const [cls, mark] = {
+      none: [" sdc-dim", ""],
+      short: [" sdc-alert sdc-low", "bad"],
+      tight: [" sdc-alert sdc-warn", "warn"],
+    }[end.verdict] || ["", "ok"];
+    return (
+      '<div class="sdc-item sdc-rest' +
+      cls +
+      '">' +
+      markHtml(mark) +
+      leftWords(end) +
+      "</div>"
+    );
   }
 
   /**
    * The line below the runway end, as HTML: what is needed of what is
-   * there, less lessM, and how much is left, in the colour of its verdict,
-   * or why there is no figure for it: for the aircraft at all, the card
-   * says once, see fieldsHtml.
+   * there, less lessM, and the wind along it, or why there is no figure for
+   * it: for the aircraft at all, the card says once, see fieldsHtml. room is
+   * null where the engine draws nothing.
    * @param {DistancesEndSums} end
    * @param {number} lessM
+   * @param {Room | null} room
    */
-  function needsHtml(end, lessM) {
+  function needsHtml(end, lessM, room) {
     const there =
       metresText(end.availableM) +
       (lessM > 0
@@ -1465,14 +1485,14 @@
           there
         : there + " there") +
       "</div>" +
-      leftHtml(end) +
+      windOnHtml(end, room) +
       "</div>" +
       (figure ? "" : hintHtml(sumsHtml(end.reason)))
     );
   }
 
   /** html as a hint, "" for none. */
-  function hintHtml(html) {
+  function hintHtml(/** @type {string} */ html) {
     return html && '<div class="sdc-hint">' + html + "</div>";
   }
 
@@ -1533,11 +1553,76 @@
     }
   }
 
-  /** The wind along end, see windNote: "" where it isn't known. */
-  function endWind(end) {
-    return end.headKt === null || end.crossKt === null
-      ? ""
-      : windNote({ head: end.headKt, cross: end.crossKt });
+  // The arrow of the wind on a runway, in the EFB's px.
+  const BLOWS_PX = 30;
+
+  /**
+   * The wind along end in words, "" where it isn't known, without what is
+   * 0 kt: e.g. "7 kt head · 10 left", the first with its unit.
+   * @param {DistancesEndSums} end
+   */
+  function windWords({ headKt, crossKt }) {
+    if (headKt === null || crossKt === null) {
+      return "";
+    }
+    const [head, cross] = [headKt, crossKt].map(Math.round);
+    const said = [
+      { kt: head, more: "head", less: "tail" },
+      { kt: cross, more: "right", less: "left" },
+    ]
+      .filter((p) => p.kt !== 0)
+      .map(
+        (p, i) =>
+          Math.abs(p.kt) +
+          (i === 0 ? " kt " : " ") +
+          (p.kt > 0 ? p.more : p.less),
+      );
+    return said.length > 0 ? said.join(" · ") : "no wind";
+  }
+
+  /**
+   * The wind on end, as HTML, "" where it isn't known: an arrow the way it
+   * blows over the runway as that is drawn, from the left, unless room is
+   * null, as the engine draws none, and windWords.
+   * @param {DistancesEndSums} end
+   * @param {Room | null} room
+   */
+  function windOnHtml(end, room) {
+    const words = windWords(end);
+    if (!words) {
+      return "";
+    }
+    const [head, cross] = [Number(end.headKt), Number(end.crossKt)];
+    const kt = Math.sqrt(head * head + cross * cross);
+    let arrow = "";
+    if (room && kt >= 0.5) {
+      // From the left of the drawing the aircraft goes to its right, so that
+      // what comes from its left comes from above.
+      const [dx, dy] = [-head / kt, -cross / kt];
+      const mid = BLOWS_PX / 2;
+      const at = (/** @type {number} */ on, /** @type {number} */ off) => [
+        mid + on * dx - off * dy,
+        mid + on * dy + off * dx,
+      ];
+      const ends = { "stroke-linecap": "round" };
+      arrow =
+        '<svg class="sdc-blows" viewBox="0 0 ' +
+        BLOWS_PX +
+        " " +
+        BLOWS_PX +
+        '">' +
+        marksHtml([
+          lineMark([at(-12, 0), at(12, 0)], DRAW.white, 3, ends),
+          lineMark([at(4, -7), at(12, 0), at(4, 7)], DRAW.white, 3, ends),
+        ]) +
+        "</svg>";
+    }
+    return (
+      '<div class="sdc-blow">' +
+      arrow +
+      keepTogether(escapeHtml(words)) +
+      "</div>"
+    );
   }
 
   /**
@@ -1568,7 +1653,7 @@
               '<span class="sdc-name">' +
                 escapeHtml(e.name) +
                 "</span> " +
-                endWind(e).replace("&nbsp;", "") +
+                keepTogether(escapeHtml(windWords(e))) +
                 hintHtml(
                   metresText(
                     e.lengthM - (row.op === "takeoff" ? 0 : e.thresholdM),
@@ -1608,6 +1693,7 @@
             : "",
           row.note,
           sums.source,
+          sums.by,
         ]
           .filter(Boolean)
           .map((text) => sumsHtml(sentence(text)))
@@ -1617,20 +1703,22 @@
   }
 
   /**
-   * A field, row, at its place at, as HTML: a line, with the runway's slope
-   * where it is known and there is room, see STYLE, the runway drawn, and what
-   * is needed of it, all of it to tap for fieldMoreHtml, open whether that
-   * shows; brief, a line of what is left alone, until opened. room is that of
-   * the drawing, null where the engine draws none, and metar what is below the
-   * line, as HTML, "" for nothing.
+   * A field, row, at its place at, as HTML: a line with what is left, with the
+   * runway's slope where it is known and there is room, see STYLE, the runway
+   * drawn, and what is needed of it, all of it to tap for fieldMoreHtml, open
+   * whether that shows; brief, that line alone, until opened, and inFlight,
+   * below the drawing the wind alone until then. room is that of the drawing,
+   * null where the engine draws none, and metar what is below the line, as
+   * HTML, "" for nothing.
    * @param {FieldRow} row
    * @param {number} at
    * @param {boolean} open
    * @param {Room | null} room
    * @param {boolean} brief
+   * @param {boolean} inFlight
    * @param {string} metar
    */
-  function fieldHtml(row, at, open, room, brief, metar) {
+  function fieldHtml(row, at, open, room, brief, inFlight, metar) {
     const { sums } = row;
     const end = sums.ends[0];
     const lands = row.op !== "takeoff";
@@ -1656,6 +1744,7 @@
       );
     }
     const assumed = (sums.assumed || []).join("; ");
+    const wind = windOnHtml(end, room);
     return (
       '<div class="sdc-field"><div ' +
       FIELD_ROW_ATTR +
@@ -1665,20 +1754,20 @@
       (open ? " open" : short ? " sdc-brief" : "") +
       '">' +
       line +
-      (short ? leftHtml(end) : endWind(end)) +
+      leftHtml(end) +
       '<div class="sdc-chevron"></div></div>' +
       (short
         ? ""
         : (room
             ? drawingHtml(runwayOf(end, lands, room))
             : runwayHtml(end, lands)) +
-          needsHtml(end, row.lessM) +
-          (row.against
-            ? '<div class="sdc-against sdc-warn">' +
-              markedHtml("warn", row.against) +
-              "</div>"
-            : "") +
-          hintHtml(assumed && sumsHtml(sentence(assumed)))) +
+          (inFlight && !open && end.verdict !== "none"
+            ? wind && '<div class="sdc-sum">' + wind + "</div>"
+            : needsHtml(end, row.lessM, room)) +
+          (row.against ? alertHtml("sdc-warn", escapeHtml(row.against)) : "") +
+          (inFlight && !open
+            ? ""
+            : hintHtml(assumed && sumsHtml(sentence(assumed))))) +
       "</div>" +
       metar +
       (open ? (room ? runwayKeyHtml(end) : "") + fieldMoreHtml(row, at) : "") +
@@ -1688,15 +1777,18 @@
 
   /**
    * metar, see FieldLooks.metar, below what is needed at its field, as HTML,
-   * which has its name: of its own station without that, and without the
+   * which has its name: of its own station without that, of another by its
+   * code and how far it is alone, so that it fits a line, and without the
    * runway its wind favours, as the one drawn is.
    * @param {NearestMETAR} metar
    */
   function fieldMetarHtml(metar) {
-    const { kind, station } = metarHead(metar);
+    const { kind } = metarHead(metar);
+    const nm = aheadText(metar.m / METERS_PER_NM);
+    const of = metar.of ? " " + metar.ident + ", " + nm + " NM" : "";
     return (
       '<div class="sdc-metar"><span class="sdc-label">' +
-      keepTogether(escapeHtml(metar.of ? kind + " " + station : kind)) +
+      keepTogether(escapeHtml(kind + of)) +
       "</span> " +
       metarTextHtml(metar) +
       "</div>"
@@ -1705,24 +1797,26 @@
 
   /**
    * The fields of f at places, as HTML, the one of open opened, null for
-   * none, then whose figures they are, or why there are none for the
-   * aircraft. room is that of the drawings, see fieldHtml; brief, each but the
-   * first in a line, e.g. the alternate on the way to the destination; metar,
-   * the METAR of one of them, see fieldMetarHtml, null for none.
+   * none, then why there are no figures for the aircraft, and that they are a
+   * guide: whose they are an opened one says, see fieldMoreHtml. room is that
+   * of the drawings, see fieldHtml; inFlight, for the page Flight: each but the
+   * first in a line, e.g. the alternate on the way to the destination, and no
+   * more than the pilot needs there; metar, the METAR of one of them, see
+   * fieldMetarHtml, null for none.
    * @param {FieldsShown} f
    * @param {number[]} places
    * @param {number | null} open
    * @param {Room | null} room
-   * @param {boolean} [brief]
+   * @param {boolean} [inFlight]
    * @param {NearestMETAR | null} [metar]
    */
-  function fieldsHtml(f, places, open, room, brief = false, metar = null) {
+  function fieldsHtml(f, places, open, room, inFlight = false, metar = null) {
     const rows = places.filter((at) => f.rows[at]);
     const of = rows.map((at) => /** @type {FieldRow} */ (f.rows[at]));
-    const by = of.map((row) => row.sums.by);
+    const figures = of.some((row) => row.sums.by);
     // Of a field without a runway, its row says so.
     const why = of.map((row) => (row.sums.ends[0] ? row.sums.reason : ""));
-    const said = Array.from(new Set(by.concat(why))).filter(Boolean);
+    const said = Array.from(new Set(why)).filter(Boolean);
     return of.length === 0
       ? ""
       : of
@@ -1732,7 +1826,8 @@
               rows[i],
               rows[i] === open,
               room,
-              brief && i > 0,
+              inFlight && i > 0,
+              inFlight,
               metar && metar.at === rows[i] ? fieldMetarHtml(metar) : "",
             ),
           )
@@ -1740,7 +1835,7 @@
           hintHtml(
             said
               .map((text) => sumsHtml(sentence(text)))
-              .concat(by.some(Boolean) ? [FIELDS_GUIDE] : [])
+              .concat(figures && !inFlight ? [FIELDS_GUIDE] : [])
               .join(" "),
           );
   }
@@ -1790,8 +1885,6 @@
           ) +
           "</div>"
         : "") +
-      (f.said
-        ? '<div class="sdc-warn">' + escapeHtml(sentence(f.said)) + "</div>"
-        : "")
+      (f.said ? alertHtml("sdc-warn", escapeHtml(sentence(f.said))) : "")
     );
   }

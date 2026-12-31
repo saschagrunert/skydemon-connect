@@ -15,11 +15,12 @@
   const FINAL_RIGHT = "#46607a";
 
   /**
-   * The approach flown to end as a drawing in room, from the left: from the side
-   * the way down, on what counts as right, a dot either way of its path, which
-   * ends where that aims, and, of one with a course, the way from above alike.
-   * Where it was farther off it is amber. The runway is the bar at the end,
-   * where the aircraft touched down touchedM past the threshold the dot.
+   * The approach flown to end as a drawing in room, from the left: from the
+   * side the way down, on what counts as right, a dot either way of its path,
+   * which ends where that aims, and, of one with a course, the way from above
+   * alike, which says so. Where it was farther off it is amber. The runway is
+   * the bar at the end, where the aircraft touched down touchedM past the
+   * threshold the dot.
    * @param {Approached} flown
    * @param {RunwayDrawn} end
    * @param {number} touchedM
@@ -77,6 +78,11 @@
         ...wayMarks(way, 2, course, SIDE_TO_M, x, across),
       );
       h += ABOVE_PX;
+      const words = [["from above", DRAW.dim]];
+      marks.push(
+        textMark(0, h + size, /** @type {Words[]} */ (words), "start", size),
+      );
+      h += size + 8;
     }
     const nm = (from / METERS_PER_NM).toFixed(1);
     return {

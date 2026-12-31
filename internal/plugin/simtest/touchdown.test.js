@@ -45,7 +45,7 @@ for (const avionics of ["G1000", null]) {
         await pilot.taxi(40);
         // 0.1 NM short of the airport's position, the runway's middle.
         const said =
-          /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : By eye, a bit low at first \| .* \| Landing \| 5 of 5 stars \| : Soft, in the touchdown zone \| 162 ft\/min \| \u00b7 \| RWY 09, 2\d0 m past the threshold \| \u00b7 \| on the centre line \| \u00b7 \| 0 kt crosswind/;
+          /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : By eye, a bit low at first \| .* \| Landing \| 5 of 5 stars \| : Soft, in the touchdown zone \| RWY 09, 2\d0 m past the threshold \| \u00b7 \| on the centre line \| \u00b7 \| 0 kt crosswind .* \| 162 \| ft\/min/;
         assert.match(page.said("landed"), said);
         efb.log.told(
           /^touchdown: the sim notes 162 ft\/min at 50\.0\d+ 7\.34\d+, .* on track 90: RWY 09 of EDBB, 2\d\d m past /,
@@ -79,7 +79,7 @@ test("a bounce costs the landing a star, not the aircraft settling on its wheels
     pilot.touchDown();
     await pilot.taxi(60);
     const said =
-      /^Landed at EDBB \| 3 and a half of 5 stars \| .* \| Landing \| 3 of 5 stars \| : Firm, bounced once \| 240 ft\/min \| \u00b7 \| RWY 09, 2\d0 m past/;
+      /^Landed at EDBB \| 3 and a half of 5 stars \| .* \| Landing \| 3 of 5 stars \| : Firm, bounced once \| RWY 09, 2\d0 m past .* \| 240 \| ft\/min/;
     assert.match(page.said("landed"), said);
     assert.match(efb.open().said("landed"), said);
   }));
@@ -146,7 +146,7 @@ test("an ILS flown to the runway: the approach's stars beside the landing's, and
       (d) => 58 * Math.exp(-Math.pow((d - 7400) / 900, 2)),
     );
     const said =
-      /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : ILS 09, a bit high at first \| localizer within \u00bd dot \| \u00b7 \| glideslope up to 1\.\d dots high \| Landing \| 5 of 5 stars \| : Very soft, in the touchdown zone \| 90 ft\/min/;
+      /^Landed at EDBB \| 4 and a half of 5 stars \| .* \| Approach \| 4 of 5 stars \| : ILS 09, a bit high at first \| localizer within \u00bd dot \| \u00b7 \| glideslope up to 1\.\d dots high \| Landing \| 5 of 5 stars \| : Very soft, in the touchdown zone \| .* \| 90 \| ft\/min/;
     assert.match(page.said("landed"), said);
     assert.match(efb.open().said("landed"), said);
     efb.log.told(

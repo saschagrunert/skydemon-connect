@@ -18,7 +18,7 @@ const performance = {
 // The alternate, by its position, as the simulation has no names of it, as the
 // next point, with its figures, and below them the destination's.
 const DIVERTED =
-  /^Next \S+ \S+ plan 3,000 ft (\S+) NM .* to go .* HDG \d\d:\d\dZ · (\S+) L left (.* )?EDBB · .* L left/;
+  /^Next \S+ \S+ plan 3,000 ft (\S+) NM .* to go .* HDG \S+ \S+ \d\d:\d\dZ (\S+) L left (.* )?EDBB · .* L left/;
 
 for (const [avionics, changes] of [
   ["G1000", true],

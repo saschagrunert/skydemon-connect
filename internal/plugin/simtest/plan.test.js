@@ -127,7 +127,10 @@ for (const avionics of AVIONICS) {
         ]);
         unit.passes("EDBB");
         await world.run(HEARD_S);
-        assert.match(page.said("nextCard"), /^Next \| TAGIL \| \d/);
+        assert.match(
+          page.said("nextCard"),
+          /^Next \| TAGIL \| min \| 3,000 \| ft \| \d/,
+        );
         assert.deepEqual(points(page).slice(-3), ["TAGIL", "OSPAK", "EDBB"]);
         await pilot.flyTo(TAGIL);
         unit.passes("TAGIL");
@@ -209,9 +212,10 @@ for (const avionics of AVIONICS) {
         const { pilot, skyDemon, avionics: unit } = world;
         const page = await departed(world, 2);
         const fuel = (name) =>
-          new RegExp("\\| " + name + " \\|.*?([\\d.]+) \\| plan").exec(
-            page.said("log"),
-          )[1];
+          new RegExp(
+            // The one planned comes last, also behind one estimated.
+            "\\| " + name + " \\|[^A-Y]*?(\\d+\\.\\d)(?= \\| [A-Z])",
+          ).exec(page.said("log"))[1];
         const before = ["VRP01", "VRP03", "EDBB"].map(fuel);
         unit.remove("VRP02");
         await world.run(HEARD_S);

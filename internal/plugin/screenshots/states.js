@@ -997,6 +997,28 @@
     sender.refreshPage();
   }
 
+  /**
+   * After a flight to EDFE, with a route from there next: one that began in
+   * the air unless setUp, so that no cockpit was set up yet.
+   */
+  async function landedAtStop(app, setUp = true) {
+    const { sender } = app;
+    if (setUp) {
+      await sentAtStart(app);
+    } else {
+      withRoute(app, ROUTE);
+    }
+    landed(app, toEDFE(116, 8), {
+      route: BACK,
+      facs: [FACILITIES[4], FACILITIES[2], FACILITIES[0]],
+    });
+    sender.lastId = BACK.id;
+    sender.sentId = BACK.id;
+    sender.say("Handed to the avionics at 15:34Z");
+    sender.showCanLoad();
+    sender.refreshPage();
+  }
+
   /** The flight in the air along legs, see wholeFlightSteps, of route. */
   async function flyingAlong(app, legs, route = ROUTE) {
     const { sender, get, values } = app;
@@ -1510,6 +1532,24 @@
         });
       },
     },
+    // The same with no usable fuel left at the destination, which the status
+    // line says, as on every page.
+    "low-fuel": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
+      async setup(app) {
+        await flying(app);
+        const at = app.values["E:ZULU TIME"];
+        track(
+          app,
+          Array.from({ length: 70 }, (_, i) => ({
+            "E:ZULU TIME": at + i,
+            "FUEL TOTAL QUANTITY": 13 / LITRES_PER_GALLON,
+          })),
+        );
+        app.sender.refreshPage();
+      },
+    },
     // The same with a METAR of the destination's own.
     arriving: {
       widths: TABLET,
@@ -1698,18 +1738,16 @@
     landed: {
       widths: [936, 1280],
       simVars: AIRCRAFT,
+      setup: (app) => landedAtStop(app),
+    },
+    // The same after a flight that began in the air, the engine still running:
+    // the cockpit isn't set, which a tap does.
+    "landed-cockpit": {
+      widths: TABLET,
+      simVars: AIRCRAFT,
       async setup(app) {
-        const { sender } = app;
-        await sentAtStart(app);
-        landed(app, toEDFE(116, 8), {
-          route: BACK,
-          facs: [FACILITIES[4], FACILITIES[2], FACILITIES[0]],
-        });
-        sender.lastId = BACK.id;
-        sender.sentId = BACK.id;
-        sender.say("Handed to the avionics at 15:34Z");
-        sender.showCanLoad();
-        sender.refreshPage();
+        await landedAtStop(app, false);
+        app.view.pick("cockpit");
       },
     },
     // The same down an ILS, firmly landed after a bounce: what each costs.
@@ -1936,6 +1974,7 @@
               "SimBrief's plan EDKB-EDFE is already imported as SimBrief.flightplan," +
               " and you changed it in SkyDemon since (e.g. fuel or payload)." +
               " Replace it with SimBrief's plan?",
+            brief: "You changed the imported plan in SkyDemon. Replace it?",
             ask: "q",
           });
         await sender.importSimBrief();
@@ -1957,9 +1996,9 @@
               " get.\n\nSID TESTA1N via TESTU to TESTA (runway 29)," +
               " STAR TESTO2B via TESTO to TESTE.\nNo aircraft of its" +
               " registration in SkyDemon: pick the aircraft in SkyDemon.",
-            procedures:
-              "SID TESTA1N via TESTU to TESTA (runway 29)," +
-              " STAR TESTO2B via TESTO to TESTE.",
+            brief:
+              "SimBrief EDKB-EDFE imported, made 5 minutes ago.\nNo aircraft" +
+              " of its registration in SkyDemon: pick the aircraft in SkyDemon.",
             opens: true,
           },
           {

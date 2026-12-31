@@ -248,10 +248,10 @@
   }
 
   /**
-   * What the page says of the step label, see StepsShown, of w, see
-   * StepsOf: away, lasted, runs and loads as SetupSteps.look has them. The
-   * avionics may come before the engine start, e.g. for the clearance of an
-   * IFR flight, or after it.
+   * What the page says of the step label, see StepsShown, of w, see StepsOf,
+   * text "" where the steps drawn show what comes of it: away, lasted, runs and
+   * loads as SetupSteps.look has them. The avionics may come before the engine
+   * start, e.g. for the clearance of an IFR flight, or after it.
    * @param {string} label
    * @param {Pick<StepsOf, "from" | "free">} w
    * @param {boolean} away
@@ -281,21 +281,21 @@
         title: "Turn on the battery",
         text: loads
           ? "The fuel and payload are loaded by themselves once the avionics have power"
-          : "The cockpit is set by itself once the avionics have power, before or after the engine start",
+          : "",
       };
     }
     if (free) {
       return {
         short: "Turn on the avionics or start the engine",
         title: "Turn on the avionics or start the engine",
-        text: "The cockpit is set by itself once the avionics have power",
+        text: "",
       };
     }
     if (label === "Avionics") {
       return {
         short: "Turn on the avionics",
         title: "Now turn on the avionics",
-        text: "The battery is on, but the avionics have no power yet",
+        text: "",
       };
     }
     const left = Math.ceil((SETUP_POWER_MS - Number(lasted)) / 1000);

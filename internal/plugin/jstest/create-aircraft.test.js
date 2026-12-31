@@ -9,6 +9,7 @@ const {
   load,
   simVar,
   plain,
+  sdcAlert,
   sdcItem,
   quietConsole,
   TOKEN,
@@ -354,7 +355,9 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
     '<div class="sdc-dim">From SimBrief: PBN B2C2D2O2S1.</div>',
     '<div class="sdc-dim">Cruise measured in your flights: 5,500 ft: 118 kt true, 31.0 L/h (8.2 gal/h), over 12 min.</div>',
     '<div class="sdc-dim">Defaults: taxi fuel 2 gal, landing fuel 1 gal.</div>',
-    '<div class="sdc-warn">Fill in from the handbook before you plan with it: every lever arm.</div>',
+    sdcAlert(
+      "Fill in from the handbook before you plan with it: every lever arm.",
+    ),
   ]) {
     assert.ok(html.includes(want), want + " in " + html);
   }
@@ -362,7 +365,7 @@ test("createdHtml: where the file is, how it gets into SkyDemon, and what came f
   // it, is dimmed.
   assert.match(
     html,
-    /^<div>Saved as [^<]*<\/div><div>To use it, [^<]*<\/div><div class="sdc-warn">Fill in [^<]*<\/div>(<div class="sdc-dim">[^<]*<\/div>){4}$/,
+    /^<div>Saved as [^<]*<\/div><div>To use it, [^<]*<\/div><div class="sdc-item sdc-alert sdc-warn"><span class="sdc-mark warn"><\/span>Fill in [^<]*<\/div>(<div class="sdc-dim">[^<]*<\/div>){4}$/,
   );
 
   // It reads every key SkyDemonConnect sends, and SimBrief's why where
@@ -430,7 +433,7 @@ test("view: Create SkyDemon aircraft on the Cockpit page, after a hint, showing 
   const more = view.refs.toolsMore.instance;
   assert.equal(
     view.refs.toolsLine.instance.innerHTML,
-    '<span class="sdc-dim">Set-up switches, create aircraft</span>',
+    "Set-up switches, create aircraft",
   );
   assert.equal(more.style.display, "none");
   fold.listeners.click();

@@ -77,17 +77,17 @@ func (s *Import) keepOrAsk(
 	}
 
 	holds := "it, changed since it was written, e.g. saved in SkyDemon"
-	text := fmt.Sprintf(askText, plan.Name(), simbrief.FileName)
+	text, brief := fmt.Sprintf(askText, plan.Name(), simbrief.FileName), askBriefText
 
 	if older {
 		holds = "an older route, saved over it in SkyDemon"
-		text = fmt.Sprintf(askOlderText, simbrief.FileName, plan.Name())
+		text, brief = fmt.Sprintf(askOlderText, simbrief.FileName, plan.Name()), askOlderBriefText
 	}
 
 	s.log.Printf("simbrief: plan %s %s not saved again yet: %s holds %s; the pilot is asked "+
 		"whether to replace it", cmp.Or(plan.ID, "-"), plan.Name(), simbrief.FileName, holds)
 
-	return outcome{text: text, isErr: false, ask: asked.id}
+	return outcome{text: text, brief: brief, isErr: false, ask: asked.id}
 }
 
 // expire forgets asked, the EFB app's question not answered within
@@ -177,7 +177,7 @@ func (s *Import) answer(ctx context.Context, id string, replace bool) (outcome, 
 
 		return outcome{
 			text: fmt.Sprintf(text, simbrief.FileName, asked.plan.Name()),
-			box:  "", warns: false, isErr: false, ask: "",
+			box:  "", brief: keptBriefText, warns: false, isErr: false, ask: "",
 		}, nil
 	}
 

@@ -2028,10 +2028,7 @@ test("Sender: after the set-up without a route, a route saved during the flight 
   await poll(t.s);
   await poll(t.s);
   assert.equal(t.s.counts(t.s.route), true);
-  assert.match(
-    t.s.page.get().later,
-    /^Will be loaded at the route's start \(60 NM away\)$/,
-  );
+  assert.match(t.s.page.get().later, /^Loads at AD01 \u00b7 60 NM away$/);
 });
 
 test("Sender: the route flown, kept shown after a turnaround, goes as another route comes; a move of 6 NM from the stand is decided anew", async () => {

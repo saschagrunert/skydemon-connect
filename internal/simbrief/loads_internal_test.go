@@ -976,3 +976,50 @@ func TestFlightPlanLoads(t *testing.T) {
 		t.Errorf("alike: %q", note)
 	}
 }
+
+// Of the loads the pilot is told only what to check: nothing where all went in
+// as SimBrief planned it, what is SkyDemon's own, and what had no room.
+func TestLoadsToCheck(t *testing.T) {
+	t.Parallel()
+
+	fuel := testFuel(72)
+
+	for _, tc := range []struct {
+		name string
+		plan Plan
+		text string
+	}{
+		{"all taken", Plan{Fuel: fuel, Payload: testPayload(2, 80, 30)}, ""},
+		{
+			"no payload",
+			Plan{Fuel: fuel},
+			" Payload: SkyDemon's defaults, as SimBrief's plan gives no payload.",
+		},
+		{
+			"no fuel",
+			Plan{Payload: testPayload(2, 80, 0)},
+			" Fuel: SkyDemon's default, as SimBrief's plan gives no block fuel.",
+		},
+		{
+			"seats overflowing",
+			Plan{Fuel: fuel, Payload: testPayload(5, 80, 0)},
+			" 2 passengers of SimBrief's have no seat in SkyDemon's aircraft: their " +
+				"weight is on Row 1 Right.",
+		},
+	} {
+		a := testLoadsAircraft("L", false, 0.72, testFourSeats()...)
+		if got := LoadsToCheck(&tc.plan, a); got != tc.text {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.text)
+		}
+	}
+
+	// Neither: as Loads tells it.
+	a := testLoadsAircraft("L", false, 0.72, testFourSeats()...)
+	if _, text := Loads(&Plan{}, a); text == "" || LoadsToCheck(&Plan{}, a) != text {
+		t.Errorf("none given: %q, want %q", LoadsToCheck(&Plan{}, a), text)
+	}
+
+	if got := LoadsToCheck(&Plan{Fuel: fuel}, &flightplan.Aircraft{}); got != "" {
+		t.Errorf("without loads: %q", got)
+	}
+}

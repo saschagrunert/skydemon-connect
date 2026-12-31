@@ -70,6 +70,12 @@ function app(values, globals, token) {
       "tenthText",
       "shownUnit",
       "lowFuel",
+      "fuelAlert",
+      "plannedAlert",
+      "FuelAlerts",
+      "radiosNow",
+      "radioWith",
+      "radioTuned",
       "legsOf",
       "wayOn",
       "slopesOf",
@@ -97,6 +103,8 @@ function app(values, globals, token) {
       "fallenOf",
       "runwayHtml",
       "fieldsHtml",
+      "windOnHtml",
+      "rateHtml",
       "metarHead",
       "TankWatch",
       "fisHtml",
@@ -797,11 +805,16 @@ function routeDetails(scope, route) {
 /**
  * What html, of the card of a flight summed up or what unfolds in it, says,
  * without the block times: a line for its title, each head, figure, hint
- * and row of a table, the row's cells with " | " between.
+ * and row of a table, the row's cells with " | " between, and for the scale
+ * of the touchdown's rate, with its figure alone, without its bars.
  */
 function landedLines(html) {
   return html
     .split('<div class="sdc-rule">')[0]
+    .replace(
+      /<div class="sdc-rate"><div class="sdc-value">(.*?)<\/div>.*?<\/div><\/div><\/div>/g,
+      "\n$1\n",
+    )
     .replace(/<div class="sdc-(judged|stage)"><div>/g, "\n")
     .replace(
       /(?<!div>)<div class="sdc-label"><div class="sdc-dots">/g,
@@ -821,9 +834,13 @@ function landedLines(html) {
     .filter((line) => line !== "");
 }
 
+// The line of landedLines that is the touchdown's rate.
+const RATE = /^[\d,.]+ ft\/min$/;
+
 /**
  * How the one landing of a flight was, of landedLines: its stars with its words,
- * e.g. "5 of 5 stars: Soft", and what else is said of it, "" where nothing is.
+ * e.g. "5 of 5 stars: Soft", and what else is said of it, its rate first, ""
+ * where nothing is.
  */
 function landingSaid(lines) {
   const said = lines.find((l) =>
@@ -834,7 +851,8 @@ function landingSaid(lines) {
   }
   const [how, ...more] = said.split(" \u00b7 ");
   const [stars] = /\d of 5 stars/.exec(lines[0]) || ["no stars"];
-  return [stars + ": " + how, more.join(" \u00b7 ")];
+  const rate = lines.filter((l) => RATE.test(l));
+  return [stars + ": " + how, rate.concat(more).join(" \u00b7 ")];
 }
 
 // A flight summed up, by no route, of which nothing else is known.
@@ -880,6 +898,7 @@ function pageState(changes) {
       flight: 0,
       swapped: null,
       off: false,
+      airborne: false,
     },
     changes,
   );
@@ -891,6 +910,7 @@ module.exports = {
   checkDrawing,
   landedLines,
   landingSaid,
+  RATE,
   nextHtml,
   pageState,
   Subject,

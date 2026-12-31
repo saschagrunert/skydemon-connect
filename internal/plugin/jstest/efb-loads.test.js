@@ -6,7 +6,14 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { simVar, plain, recorded, quietConsole, settle } = require("./load.js");
+const {
+  simVar,
+  plain,
+  recorded,
+  quietConsole,
+  sdcAlert,
+  settle,
+} = require("./load.js");
 const {
   app,
   beforeTakeoff,
@@ -1275,8 +1282,8 @@ function fuelNow(figures) {
     .join(" · ");
 }
 
-// A word after a fuel amount of the pilot log, small.
-const word = (w) => ' <span class="sdc-tag">' + w + "</span>";
+// A planned fuel of the pilot log, beside one that is flown.
+const dim = (v) => '<span class="sdc-dim">' + v + "</span>";
 
 test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
   const IG = 4.54609;
@@ -1318,9 +1325,9 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     // fuel left in flight, the total.
     log: [
       "Fuel (L)",
-      "115.5" + word("plan"),
-      "100.5" + word("plan"),
-      "37.9" + word("est"),
+      dim("115.5"),
+      dim("100.5"),
+      "37.9",
       "15.0 L</span></div></div></td></tr></table>",
     ],
     live: "fuel 75.7 L (20.0 gal) · 30.3 L/h (8.0 gal/h)",
@@ -1334,9 +1341,9 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
     climb: "Climb 700 fpm, 25.0 kg/h",
     log: [
       "Fuel (kg)",
-      "82.0" + word("plan"),
-      "69.5" + word("plan"),
-      "27.2" + word("est"),
+      dim("82.0"),
+      dim("69.5"),
+      "27.2",
       "12.5 kg</span></div></div></td></tr></table>",
     ],
     live: "fuel 54.4 kg (20.0 gal) · 21.8 kg/h (8.0 gal/h)",
@@ -1358,9 +1365,9 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         climb: "Climb 700 fpm, 8.0 gal/h",
         log: [
           "Fuel (gal)",
-          "29.0" + word("plan"),
-          "25.0" + word("plan"),
-          "10.0" + word("est"),
+          dim("29.0"),
+          dim("25.0"),
+          "10.0",
           "4.0 gal</span></div></div></td></tr></table>",
         ],
         live: "fuel 20.0 gal · 8.0 gal/h",
@@ -1380,9 +1387,9 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         climb: "Climb 700 fpm, 6.0 imp gal/h (7.2 US gal/h)",
         log: [
           "Fuel (IG)",
-          "24.0" + word("plan"),
-          "21.0" + word("plan"),
-          "8.3" + word("est"),
+          dim("24.0"),
+          dim("21.0"),
+          "8.3",
           "3.0 imp gal</span></div></div></td></tr></table>",
         ],
         live: "fuel 16.7 imp gal (20.0 US gal) · 6.7 imp gal/h (8.0 US gal/h)",
@@ -1416,9 +1423,9 @@ test("fuel shown in the unit SkyDemon shows the aircraft's in", () => {
         climb: "Climb 700 fpm, 50.0 lb/h",
         log: [
           "Fuel (lb)",
-          "186.0" + word("plan"),
-          "161.0" + word("plan"),
-          "60.0" + word("est"),
+          dim("186.0"),
+          dim("161.0"),
+          "60.0",
           "25.0 lb</span></div></div></td></tr></table>",
         ],
         live: "fuel 120.0 lb (20.0 gal) · 48.0 lb/h (8.0 gal/h)",
@@ -1584,8 +1591,8 @@ test("fuel and payload of 1,000 or more shown with the thousands apart, as each 
     passed: [null, null],
   });
   for (const text of [
-    "12,300.0" + word("plan"),
-    "2,721.6" + word("est") + sub("11,099.2" + word("plan")),
+    dim("12,300.0"),
+    "2,721.6" + sub(dim("11,099.2")),
     "1,200.8 kg</span></div></div></td></tr></table>",
   ]) {
     assert.ok(log.includes(text), text + " in " + log);
@@ -2037,10 +2044,11 @@ test("loadsHtml: the differences below, escaped, also without loads", () => {
       "</table>" +
         '<div class="sdc-check"><div class="sdc-dim">' +
         "SkyDemon's aircraft and the sim's differ:</div>" +
-        '<div class="sdc-warn">SkyDemon&#39;s empty weight 900 kg,' +
-        " the sim&#39;s 795 kg</div>" +
-        '<div class="sdc-warn">SkyDemon&#39;s fuel capacity 300.0 L,' +
-        " the sim&#39;s 151.4 L (40.0 gal)</div></div>",
+        sdcAlert("SkyDemon&#39;s empty weight 900 kg, the sim&#39;s 795 kg") +
+        sdcAlert(
+          "SkyDemon&#39;s fuel capacity 300.0 L, the sim&#39;s 151.4 L (40.0 gal)",
+        ) +
+        "</div>",
     ),
     html,
   );
@@ -2053,8 +2061,8 @@ test("loadsHtml: the differences below, escaped, also without loads", () => {
     loadsHtml({ route, plan: safeLoadPlan(route) }),
     '<div class="sdc-check"><div class="sdc-dim">' +
       "SkyDemon's aircraft and the sim's differ:</div>" +
-      '<div class="sdc-warn">SkyDemon&#39;s empty weight 900 kg,' +
-      " the sim&#39;s 795 kg</div></div>",
+      sdcAlert("SkyDemon&#39;s empty weight 900 kg, the sim&#39;s 795 kg") +
+      "</div>",
   );
 
   // Where they agree, nothing.
@@ -2469,19 +2477,19 @@ test("totalMass: the aircraft's mass of now and its maximum, in whole kg", () =>
   assert.deepEqual(plain(totalMass()), { kg: 1121, maxKg: 1200 });
   assert.equal(
     massHtml(totalMass()),
-    "The aircraft now weighs 1,121 of 1,200 kg",
+    "The aircraft now weighs 1,121 kg, 79 kg below maximum",
   );
 
   // Above the maximum in red; at it, as shown, not.
   values["TOTAL WEIGHT"] = 1200.4 * LBS;
   assert.equal(
     massHtml(totalMass()),
-    "The aircraft now weighs 1,200 of 1,200 kg",
+    "The aircraft now weighs 1,200 kg, at maximum",
   );
   values["TOTAL WEIGHT"] = 1250 * LBS;
   assert.equal(
     massHtml(totalMass()),
-    '<span class="sdc-low">The aircraft now weighs 1,250 of 1,200 kg</span>',
+    sdcAlert("The aircraft now weighs 1,250 kg, 50 kg above maximum", true),
   );
 
   // No maximum: the mass alone, never red.
@@ -3143,16 +3151,16 @@ test("Sender: Load fuel and payload where the cockpit set-up is off, didn't load
   assert.equal(why(), NOT, "no position");
   values["PLANE LATITUDE"] = 50;
   values["PLANE LONGITUDE"] = 7.5;
-  assert.equal(later(), "Will be loaded at the route's start (19 NM away)");
+  assert.equal(later(), "Loads at the route's start \u00b7 19 NM away");
   // Also of one that waits for nothing: it sets up anew after the move
   // there. Near its start, only what waits for it.
   s.waiting = null;
   assert.equal(why(), NOT, "not decided on in this flight yet");
   s.decidedFor = "r";
-  assert.equal(later(), "Will be loaded at the route's start (19 NM away)");
+  assert.equal(later(), "Loads at the route's start \u00b7 19 NM away");
   s.waiting = { start: true };
   values["PLANE LONGITUDE"] = 7.05;
-  assert.equal(later(), "Will be loaded at the route's start (1.9 NM away)");
+  assert.equal(later(), "Loads at the route's start \u00b7 1.9 NM away");
   s.lastId = "older";
   assert.equal(why(), NOT, "another route's wait");
   s.lastId = "r";
@@ -3690,5 +3698,5 @@ test("Sender: a route plugin's set-up that loaded its route's fuel doesn't hide 
   await poll(s);
   assert.match(s.setupStatus.get(), /^The G3000: Cockpit set /);
   assert.equal(s.canLoad.get(), true);
-  assert.match(s.page.get().later, /^Will be loaded at the route's start /);
+  assert.match(s.page.get().later, /^Loads at AD01 /);
 });

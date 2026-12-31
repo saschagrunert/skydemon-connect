@@ -74,19 +74,18 @@
   }
 
   /**
-   * A line of a page after its dot, as HTML, escaped: mark "ok", green,
-   * "warn", amber, "busy", blue, or "", grey.
+   * A line of a page after its mark, see markHtml, as HTML, escaped: "ok", a
+   * green tick, "busy", a blue ring, of a step to do or what goes on, or "",
+   * a grey ring, of what is neither; and "warn", an amber triangle, and
+   * "bad", a red disc, which alertHtml has.
    * @param {string} mark
    * @param {string} text
    */
   function markedHtml(mark, text) {
-    return (
-      '<div class="sdc-item"><span class="sdc-mark' +
-      (mark ? " " + mark : "") +
-      '"></span>' +
-      escapeHtml(text) +
-      "</div>"
-    );
+    const html = escapeHtml(text);
+    return mark === "warn" || mark === "bad"
+      ? alertHtml(mark === "bad" ? "sdc-low" : "sdc-warn", html)
+      : '<div class="sdc-item">' + markHtml(mark) + html + "</div>";
   }
 
   /** What html says as the main thing of a card, in the size of a title. */
@@ -137,6 +136,55 @@
     );
   }
 
+  // What a load says of fuel the aircraft didn't take as planned, see
+  // loadedParts: what it holds and what was to go in, and what of it stays to
+  // say beside a bar of the two.
+  /** @type {[RegExp, string][]} */
+  const PARTLY_FUEL = [
+    [
+      /the aircraft holds ([\d.,]+)( \S+)(?: \([^)]*\))? of fuel, not the ([\d.,]+) \S+(?: \([^)]*\))? set: it/i,
+      "only part of the fuel, the aircraft",
+    ],
+    [
+      /fuel ([\d.,]+)( \S+)(?: \([^)]*\))?, all its tanks hold, not the ([\d.,]+) \S+(?: \([^)]*\))? planned/i,
+      "only part of the fuel, its tanks are full",
+    ],
+  ];
+
+  /**
+   * What a load said, text after its mark, as HTML, with a bar of the fuel
+   * aboard of that planned in place of the words where it took only a part of
+   * it, see PARTLY_FUEL.
+   * @param {string} mark
+   * @param {string} text
+   */
+  function loadSaidHtml(mark, text) {
+    for (const [pattern, says] of PARTLY_FUEL) {
+      const m = pattern.exec(text);
+      if (m) {
+        const [held, planned] = [m[1], m[3]].map((v) =>
+          Number(v.replace(/,/g, "")),
+        );
+        const share = Math.min(1, planned > 0 ? held / planned : 1);
+        return (
+          markedHtml(mark, sentence(text.replace(m[0], says))) +
+          '<div class="sdc-aboard"><div>Aboard <span class="sdc-name">' +
+          m[1] +
+          m[2] +
+          "</span> of " +
+          m[3] +
+          m[2] +
+          ' planned</div><div class="sdc-bars"><div class="sdc-plan"><div ' +
+          WIDTH_ATTR +
+          '="' +
+          (100 * share).toFixed(2) +
+          '"></div></div></div></div>'
+        );
+      }
+    }
+    return markedHtml(mark, text);
+  }
+
   /**
    * Whether line, of a cockpit set-up, tells that the route planned no
    * fuel, or no payload, see loadsPlan, which loads has by now.
@@ -163,7 +211,7 @@
     /^SkyDemonConnect: (?:SkyDemon's Routes folder |the route saved last can't be read|no Documents folder)/;
 
   /**
-   * The dot of status, what happened to the newest route, see markedHtml:
+   * The mark of status, what happened to the newest route, see markedHtml:
    * amber where it was loaded only in part, or sent before and now not,
    * else green where it was sent or loaded for this flight, as sent says;
    * amber too where the routes can't be read.
@@ -179,7 +227,7 @@
 
   /**
    * What the page says of a route to send or load, or that the avionics ask
-   * about, see PageState, and its dot's mark: that it ends here, see
+   * about, see PageState, and its mark: that it ends here, see
    * Sender.swapped, amber where it warns, else status, blue.
    * @param {PageState} page
    * @param {string} status
@@ -193,31 +241,36 @@
   }
 
   /**
-   * What the status line says on every page: the most urgent of what the
-   * app has to say, else what happened to the route and the cockpit:
-   * mark, its dot's, see markedHtml, and text; step, that it is the step to
-   * do now; quiet, that its amber dot is enough, without the
-   * line in amber: what the aircraft didn't take, from the takeoff on,
-   * when the pilot has set it by hand; undefined of all else, see
-   * SkyDemonConnectView.warnsUntil. next, whether the page says what to
-   * do for the next route, see nextRouteHtml. status, page, steps and taxi
-   * are the Sender's, sent, whether the avionics have the newest route, for
-   * this flight, counts, whether that is one for it, see Sender.counts,
-   * skyDemon, that SkyDemon isn't connected, "" for nothing,
-   * failing, whether SkyDemonConnect doesn't answer, setup what
-   * the set-up did or does, see SkyDemonConnectView.setupShown, and of what
-   * it is, see Sender.setupOf.
-   * @param {{ status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
-   * @returns {{ mark: string, text: string, step?: boolean, quiet?: boolean }}
+   * What the status line says on every page: the most urgent of what the app
+   * has to say, else what happened to the route and the cockpit: mark, see
+   * markHtml, and text; step, that it is the step to do now;
+   * quiet, that its amber mark is enough, without the line in amber: what the
+   * aircraft didn't take, from the takeoff on, when the pilot has set it by
+   * hand; undefined of all else, see SkyDemonConnectView.warnsUntil; alert,
+   * what it warns of, see Alert, the one given. next, whether the page says
+   * what to do for the next route, see nextRouteHtml. status, page, steps and
+   * taxi are the Sender's, sent, whether the avionics have the newest route,
+   * for this flight, counts, whether that is one for it, see Sender.counts,
+   * skyDemon, that SkyDemon isn't connected, "" for nothing, failing, whether
+   * SkyDemonConnect doesn't answer, setup what the set-up did or does, see
+   * SkyDemonConnectView.setupShown, and of what it is, see Sender.setupOf.
+   * @param {{ alert: Alert | null, status: string, sent: boolean, counts: boolean, failing: boolean, taxi: string, skyDemon: string, page: PageState, steps: StepsShown | null, setup: SetupShown, of: string, next: boolean }} s
+   * @returns {{ mark: string, text: string, step?: boolean, quiet?: boolean, alert?: Alert }}
    */
   function statusOf(s) {
-    const { status, setup, steps } = s;
+    const { alert, status, setup, steps } = s;
+    if (alert && alert.flies) {
+      return { mark: alert.mark, text: alert.text, alert };
+    }
     if (s.failing) {
       return { mark: "warn", text: status };
     }
     // Before takeoff the fuel and payload that differ.
     if (s.taxi) {
       return { mark: "warn", text: s.taxi };
+    }
+    if (alert) {
+      return { mark: alert.mark, text: alert.text, alert };
     }
     // A tap on Set up the cockpit now, handed to the route plugin.
     if (s.page.asks) {
@@ -299,27 +352,27 @@
   }
 
   /**
-   * The status line, as HTML, of what statusOf says, with a triangle at
-   * its end where more, that a tap opens more of it.
+   * The status line, as HTML, of what statusOf says, with an angle at its end
+   * where more, that a tap opens more of it.
    * @param {ReturnType<typeof statusOf>} s
    * @param {boolean} more
    */
   function statusLineHtml(s, more) {
     return (
-      '<div class="sdc-grow">' +
-      markedHtml(s.mark, s.text) +
+      '<div class="sdc-grow sdc-item">' +
+      markHtml(s.mark) +
+      escapeHtml(s.text) +
       "</div>" +
       (more ? '<div class="sdc-chevron"></div>' : "")
     );
   }
 
   /**
-   * The steps to a set cockpit, as HTML, see StepsShown: a row of rings,
-   * ticked where done, then, unless the status line above says it, as told
-   * tells, what to do now, what comes of it, and, once the
-   * avionics have power, how long it lasted, of the seconds it has to, as
-   * a bar; where nothing tells of the power for long, that this aircraft
-   * may not.
+   * The steps to a set cockpit, as HTML, see StepsShown: a row of rings, ticked
+   * where done, then, unless the status line above says it, as told tells, what
+   * to do now, what comes of it, unless that is drawn, and, once the avionics
+   * have power, how long it lasted, of the seconds it has to, as a bar; where
+   * nothing tells of the power for long, that this aircraft may not.
    * @param {StepsShown} s
    * @param {boolean} [told]
    */
@@ -364,13 +417,9 @@
       row +
       "</div>" +
       (told ? "" : titleHtml(escapeHtml(s.title))) +
-      "<div>" +
-      escapeHtml(s.text) +
-      "</div>" +
+      (s.text ? "<div>" + escapeHtml(s.text) + "</div>" : "") +
       (bar ? '<div class="sdc-seconds">' + bar + "</div>" : "") +
-      (s.stuck
-        ? '<div class="sdc-warn">' + escapeHtml(STUCK_TEXT) + "</div>"
-        : "")
+      (s.stuck ? alertHtml("sdc-warn", escapeHtml(STUCK_TEXT)) : "")
     );
   }
 
@@ -561,17 +610,15 @@
       (places.length > 0
         ? '<div class="sdc-label">' + listHtml(places) + "</div>"
         : "") +
-      (r.savedOver
-        ? '<div class="sdc-warn">' + escapeHtml(r.savedOver) + "</div>"
-        : "") +
+      (r.savedOver ? alertHtml("sdc-warn", escapeHtml(r.savedOver)) : "") +
       (trip
         ? '<div class="sdc-side">' + drawingHtml(trip) + "</div>"
         : figuresHtml(figures)) +
       proceduresHtml(r, had) +
-      (to ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low, r) : "") +
-      (r.noAirfield
-        ? '<div class="sdc-warn">' + escapeHtml(r.noAirfield) + "</div>"
-        : "")
+      (to
+        ? alternateHtml(to, to.fuel, r, low) + lowFuelHtml(low, r, to.name)
+        : "") +
+      (r.noAirfield ? alertHtml("sdc-warn", escapeHtml(r.noAirfield)) : "")
     );
   }
 
@@ -584,8 +631,10 @@
   }
 
   /**
-   * The route's fuel, payload and takeoff weight, see takeoffMass, as HTML,
-   * the weight in red above its maximum, those it has: "" without any.
+   * The route's fuel, payload and takeoff weight, see takeoffMass, with how
+   * far that is from its maximum, and the fuel left at landing, with how long
+   * it lasts at the cruise burn, as HTML, those it has, and what is too much or
+   * too little of them: "" without any.
    * @param {RouteDetails | null} d
    */
   function fuelHeadHtml(d) {
@@ -596,6 +645,7 @@
     }
     /** @type {Figure[]} */
     const figures = [];
+    let alert = "";
     const fuel = plannedFuel(r);
     if (fuel !== null) {
       figures.push({
@@ -618,16 +668,36 @@
     }
     const mass = takeoffMass(r);
     if (mass) {
-      const over =
-        mass.maxKg > 0 && Math.round(mass.kg) > Math.round(mass.maxKg);
+      const over = mass.maxKg > 0 ? overKg(mass) : 0;
       const text = thousands(mass.kg) + " kg";
       figures.push({
         label: "Takeoff weight",
-        value: over ? '<span class="sdc-low">' + text + "</span>" : text,
-        note: mass.maxKg > 0 ? "of " + thousands(mass.maxKg) + " kg" : "",
+        value: over > 0 ? '<span class="sdc-low">' + text + "</span>" : text,
+        note:
+          over > 0
+            ? '<span class="sdc-low sdc-name">' + marginText(over) + "</span>"
+            : mass.maxKg > 0
+              ? marginText(over)
+              : "",
       });
     }
-    return figuresHtml(figures);
+    const legs = d.legs.legs;
+    const left = legs.length > 0 ? plannedLeft(d)[legs.length] : null;
+    if (left !== null) {
+      const low = lowFuel(left, r, 0, true);
+      const lasts = lastsFor(left, r);
+      figures.push({
+        label: "Left at landing",
+        value: fuelHtml(
+          tenthText(left) + " " + fuelUnitText(shownUnit(r)),
+          left,
+          low,
+        ),
+        note: lasts !== null ? timeText(lasts) + " in cruise" : "",
+      });
+      alert = lowFuelHtml(low, r, legs[legs.length - 1].to);
+    }
+    return figuresHtml(figures) + alert;
   }
 
   // The lines of a cockpit set-up that tell a value it set, see
@@ -984,22 +1054,14 @@
   }
 
   /**
-   * What the page says of too little fuel at the destination of route or its
-   * alternate, low, see Live.low, as HTML, "" for none.
+   * What the page says of too little fuel at the airport name of route, its
+   * destination or its alternate, low, see Live.low, as HTML, "" for none.
    * @param {LowFuel} low
    * @param {ServerRoute} route
+   * @param {string} name
    */
-  function lowFuelHtml(low, route) {
-    if (!low) {
-      return "";
-    }
-    const text =
-      low === "sdc-low"
-        ? "No usable fuel left there"
-        : "Less than " +
-          reserveMinutes(route) +
-          " min of usable fuel left there";
-    return '<div class="' + low + '">' + text + "</div>";
+  function lowFuelHtml(low, route, name) {
+    return low && alertHtml(low, escapeHtml(lowFuelText(low, route, name)));
   }
 
   /** A distance ahead, in whole NM, below 10 to a tenth. */
@@ -1022,16 +1084,16 @@
 
   /**
    * The next point of the route d flown, on a diversion its alternate, see
-   * Tracker.diverts, and the destination, each as HTML, by live, the live
-   * log: head, the next one's name and the leg's altitude, as planned, row, how
-   * far it is, how long to it, and the heading to steer, without one, as before
-   * the takeoff, the leg's track, and end, the destination, how far, how long,
-   * when, and the fuel left there, with SkyDemon's plan, as the next point
-   * without its name, distance and time again, and in words where that is too
-   * little, see Live.low; below it the alternate, see alternateHtml, until the
-   * landing. On a diversion end is the alternate first, and the destination,
-   * without its plan, the small line below it.
-   * Null while live follows no leg of d's.
+   * Tracker.diverts, and the destination, each as HTML, by live, the live log:
+   * head, the next one's name and the leg's altitude, see crossingHtml, row,
+   * how far it is, how long to it, and the heading to steer, without one, as
+   * before the takeoff, the leg's track, and end, the destination in the same
+   * columns: how far, how long, when, and the fuel left there, with how much
+   * more or less that is than SkyDemon planned, as the next point without its
+   * distance and time again; below it the alternate, see alternateHtml, until
+   * the landing. The status line says where that is too little, see fuelAlert. On
+   * a diversion end is the alternate first, and the destination, without its
+   * plan, the small line below it. Null while live follows no leg of d's.
    * @param {RouteDetails | null} d
    * @param {Live | null} live
    */
@@ -1081,50 +1143,63 @@
       gallons !== null
         ? fuelIn(gallons, shownUnit(d.route), live.lbsPerGallon)
         : null;
-    /** @type {string[]} */
-    const last = [];
-    /** @type {LowFuel} */
-    let low = "";
-    if (end && (i < legs.length || diverted)) {
-      last.push(
-        '<span class="sdc-name">' + nameHtml(to.to) + "</span>",
-        aheadText(end.nm) + " NM",
-      );
-      if (end.ete !== null) {
-        last.push(timeText(end.ete));
-      }
-    }
-    if (end && end.eta !== null) {
-      last.push(zuluText(end.eta));
-    }
+    /** @type {(name: string, nm: string, times: string[], fuel: string) => string} */
+    const lastRow = (name, nm, times, fuel) =>
+      times.length > 0 || fuel || nm
+        ? '<div class="sdc-row sdc-there">' +
+          [
+            '<span class="sdc-name">' + nameHtml(name) + "</span>" + nm,
+            listHtml(times),
+            fuel,
+          ]
+            .map((html) => "<div>" + html + "</div>")
+            .join("") +
+          "</div>"
+        : "";
+    const goesOn = !!end && (i < legs.length || !!diverted);
+    const nm = end && goesOn ? aheadText(end.nm) + " NM" : "";
+    const times = end
+      ? (goesOn && end.ete !== null ? [timeText(end.ete)] : []).concat(
+          end.eta !== null ? zuluText(end.eta) : [],
+        )
+      : [];
     const fuel = end && amount(end.fuel);
-    if (fuel !== null) {
-      const plan = diverted ? null : plannedLeft(d)[legs.length];
-      low = live.low;
-      last.push(
-        leftText(fuel, d.route, low) +
-          (plan !== null
-            ? ' <span class="sdc-dim">(plan ' + tenthText(plan) + ")</span>"
-            : ""),
-      );
-    }
-    let below = listHtml(last) + lowFuelHtml(low, d.route);
-    if (alternate && live.alternate) {
-      const there = amount(live.alternate.fuel);
-      // On a last leg below 30 kt, the alternate alone.
-      below = !diverted
-        ? below + alternateHtml(alternate, there, d.route, live.alternate.low)
-        : listHtml(
-            (diverted.eta !== null ? [zuluText(diverted.eta)] : []).concat(
-              there !== null
-                ? leftText(there, d.route, live.alternate.low)
-                : [],
-            ),
-          ) +
-          lowFuelHtml(live.alternate.low, d.route) +
-          '<div class="sdc-alternate">' +
-          below +
-          "</div>";
+    const there = live.alternate ? amount(live.alternate.fuel) : null;
+    let below;
+    if (diverted && live.alternate) {
+      const { low } = live.alternate;
+      const small = [
+        '<span class="sdc-name">' + nameHtml(to.to) + "</span>",
+        nm,
+      ]
+        .concat(times, fuel !== null ? leftText(fuel, d.route, live.low) : [])
+        .filter(Boolean);
+      below =
+        lastRow(
+          diverted.to,
+          "",
+          diverted.eta !== null ? [zuluText(diverted.eta)] : [],
+          there !== null ? leftText(there, d.route, low) : "",
+        ) +
+        '<div class="sdc-alternate">' +
+        listHtml(small) +
+        "</div>";
+    } else {
+      const plan = plannedLeft(d)[legs.length];
+      below =
+        lastRow(
+          to.to,
+          nm && " " + nm,
+          times,
+          fuel !== null
+            ? leftText(fuel, d.route, live.low) +
+                (plan !== null ? moreHtml(fuel, plan, live.low) : "")
+            : "",
+        ) +
+        // On a last leg below 30 kt, the alternate alone.
+        (alternate && live.alternate
+          ? alternateHtml(alternate, there, d.route, live.alternate.low)
+          : "");
     }
     const head =
       '<div class="sdc-grow">' +
@@ -1136,12 +1211,114 @@
         : "") +
       "</div>" +
       (next.levelFt > 0
-        ? '<div class="sdc-huge"><span>plan </span>' +
+        ? offHtml(live) +
+          '<div class="sdc-huge sdc-planned"><span>plan </span>' +
           altText(next.levelFt, next.flightLevel) +
           (next.flightLevel ? "" : "<span> ft</span>") +
           "</div>"
-        : "");
+        : diverted
+          ? ""
+          : crossingHtml(d, i));
     return { head, row: figures.join(""), end: below };
+  }
+
+  /**
+   * By how much fuel is more or less than plan, as HTML, in the colour of low,
+   * both as shown, so that they add up.
+   * @param {number} fuel
+   * @param {number} plan
+   * @param {LowFuel} low
+   */
+  function moreHtml(fuel, plan, low) {
+    const by = Number(tenthText(fuel - plan).replace(/,/g, ""));
+    const shown = Number(fuel.toFixed(1)) - Number(plan.toFixed(1));
+    const more = Math.abs(by - shown) < 0.01 ? by : shown;
+    return (
+      ' <span class="sdc-more-than ' +
+      (low || "sdc-dim") +
+      '">' +
+      signedText(Math.round(more * 10), tenthText(Math.abs(more))) +
+      "</span>"
+    );
+  }
+
+  /**
+   * How far the aircraft is off the altitude planned, to 100 ft, by live, as
+   * HTML, after an arrow up above it and down below it: from OFF_PLAN_FT on,
+   * but not below it while it climbs, or goes down, on its way there; "" else.
+   */
+  function offHtml(/** @type {Live} */ live) {
+    const { trip } = live;
+    const off = trip && trip.legFt > 0 ? trip.altFt - trip.legFt : NaN;
+    const flies = trip && trip.does !== "starts" && trip.does !== "landed";
+    const below = off < 0;
+    return !trip ||
+      !flies ||
+      !(Math.abs(off) > OFF_PLAN_FT) ||
+      (below && trip.does !== "level")
+      ? ""
+      : '<div class="sdc-off" title="' +
+          (below ? "Below" : "Above") +
+          ' it"><span class="sdc-arrow sdc-' +
+          (below ? "down" : "up") +
+          '"></span>' +
+          thousands(Math.round(Math.abs(off) / 100) * 100) +
+          "</div>";
+  }
+
+  // From this far off the altitude planned the page says so: the G1000 warns
+  // from 200 ft on.
+  const OFF_PLAN_FT = 250;
+
+  /**
+   * What the chart limits the aircraft to at point i of d, on its way there,
+   * as HTML, in the colour of the part it is of, in place of an altitude
+   * planned, which such a point has none of: as limitCell has it, a line below
+   * an altitude not to be below and one above one not to be above, and its
+   * speed alone without any. "" without a limit.
+   * @param {RouteDetails} d
+   * @param {number} i
+   */
+  function crossingHtml(d, i) {
+    const limit = (d.limits || [])[i];
+    if (!limit) {
+      return "";
+    }
+    const { over, under, speed } = limit;
+    const level = (/** @type {LimitLevel} */ { ft, flightLevel }, cls) =>
+      '<div class="sdc-bound ' +
+      cls +
+      '">' +
+      altText(ft, flightLevel) +
+      "</div>";
+    const unit = (/** @type {LimitLevel} */ { flightLevel }) =>
+      flightLevel ? "" : "<span> ft</span>";
+    let html = "";
+    if (over && under) {
+      html = isAt(limit)
+        ? "<span>at </span>" + level(over, "sdc-ceiling sdc-floor") + unit(over)
+        : level(over, "sdc-floor") +
+          "<span> to </span>" +
+          level(under, "sdc-ceiling") +
+          unit(under);
+    } else if (over) {
+      html = "<span>min </span>" + level(over, "sdc-floor") + unit(over);
+    } else if (under) {
+      html = "<span>max </span>" + level(under, "sdc-ceiling") + unit(under);
+    } else if (speed) {
+      const word = { u: "max", o: "min" }[speed.kind] || "at";
+      html = "<span>" + word + " </span>" + speed.kt + "<span> kt</span>";
+    }
+    return (
+      html &&
+      '<div class="sdc-huge ' +
+        PART_CLASSES[partsOf(d)[i]] +
+        '" aria-label="' +
+        limitWords(limit).join(", ") +
+        '">' +
+        html +
+        "</div>"
+    );
   }
 
   /**
@@ -1194,12 +1371,13 @@
    * wind, the fuel on board and its flow, in unit, the one the route
    * shows fuel in, see shownUnit, with the gallons, see gallonsNote, and
    * that MSFS's unlimited fuel is on, see Tracker.unlimited: none before
-   * its engines run.
+   * its engines run. low colours the fuel, as it is too little where it goes.
    * @param {Live | null} live
    * @param {string} unit
+   * @param {LowFuel} [low]
    * @returns {Figure[]}
    */
-  function liveFigures(live, unit) {
+  function liveFigures(live, unit, low = "") {
     if (!live) {
       return [];
     }
@@ -1225,6 +1403,7 @@
       });
     }
     const fob = fuel(live.fob, "");
+    fob.value = fuelHtml(fob.value, live.fob, low);
     if (live.unlimited) {
       fob.note = listHtml((fob.note ? [fob.note] : []).concat(UNLIMITED_TEXT));
     }
@@ -1241,7 +1420,7 @@
    */
   function tanksHtml(live) {
     return live && live.tanks
-      ? '<div class="sdc-warn">' + escapeHtml(live.tanks) + "</div>"
+      ? alertHtml("sdc-warn", escapeHtml(live.tanks))
       : "";
   }
 
@@ -1252,16 +1431,16 @@
    */
 
   /**
-   * Where and when the aircraft landed, at, null where no airport is near,
-   * and the flight summed up, see Measured, as the HTML of the page
-   * Flight's first card: of a route flown from its start to its
-   * destination beside what that planned, see comparedHtml, else each
-   * value alone; above it how the last landing and its approach went, see
-   * ratingOf, of several landings each, see landingsHtml, below it the approach
-   * and the runway drawn, and the block times t, for the logbook; "" until it
-   * is summed up, flown null, so that the page stays as it is at a touch and
-   * go. room is that of the drawings, see starsHtml and touchedHtml, null where
-   * the engine draws none.
+   * Where and when the aircraft landed, at, null where no airport is near, and
+   * the flight summed up, see Measured, as the HTML of the page Flight's first
+   * card: of a route flown from its start to its destination beside what that
+   * planned, see comparedHtml, else each value alone; above it how the last
+   * landing and its approach went, see ratingOf, of several landings each, see
+   * landingsHtml, then how hard the one was, see rateHtml, the approach and the
+   * runway drawn, below them the figures, and the block times t, for the
+   * logbook; "" until it is summed up, flown null, so that the page stays as it
+   * is at a touch and go. room is that of the drawings, see starsHtml and
+   * touchedHtml, null where the engine draws none.
    * @param {BlockTimes} t
    * @param {LandedAt | null} at
    * @param {Flown | null} flown
@@ -1300,11 +1479,7 @@
       figure(
         "Fuel used",
         fuelText(flown.fuelGal, unit, flown.lbsPerGallon, false),
-        listHtml(
-          gallonsNote(flown.fuelGal, unit, "").concat(
-            off ? '<span class="sdc-warn">' + off + "</span>" : [],
-          ),
-        ),
+        off && '<span class="sdc-warn">' + off + "</span>",
       );
     }
     if (alone && flown.nm !== null) {
@@ -1318,12 +1493,13 @@
       '<div class="sdc-label">' +
       listHtml(said) +
       "</div>" +
-      (landings.length === 1 ? partsHtml(landings[0], room, !drawn) : "") +
+      (landings.length === 1
+        ? partsHtml(landings[0], room, !drawn) + rateHtml(landings[0])
+        : landingsHtml(t.landing, landings, room)) +
+      drawn +
       (alone
         ? figuresHtml(figures) + cruiseHtml(flown)
         : comparedHtml(t, flown)) +
-      (landings.length > 1 ? landingsHtml(t.landing, landings, room) : "") +
-      drawn +
       '<div class="sdc-rule"></div>' +
       timesHtml(t, true)
     );
@@ -1379,6 +1555,47 @@
       "</div>"
     );
   }
+
+  /**
+   * The rate of the touchdown l, as HTML, its figure beside a scale from soft
+   * to too hard, see judged, with a needle there: "" without a rate.
+   * @param {Landing} l
+   */
+  function rateHtml(l) {
+    if (l.fpm === null) {
+      return "";
+    }
+    const fpm = Math.round(l.fpm);
+    const share = (/** @type {number} */ v) =>
+      " " + WIDTH_ATTR + '="' + ((100 * v) / RATE_FPM).toFixed(2) + '"';
+    /** @type {[string, number][]} */
+    const zones = [
+      ["soft", FIRM_FPM],
+      ["firm", HARD_FPM],
+      ["hard", TOO_HARD_FPM],
+      ["", RATE_FPM],
+    ];
+    let from = 0;
+    const bar = zones.map(([name, to], i) => {
+      const width = share(to - from);
+      from = to;
+      return (
+        '<div class="sdc-zone' + (i + 1) + '"' + width + ">" + name + "</div>"
+      );
+    });
+    return (
+      '<div class="sdc-rate"><div class="sdc-value">' +
+      touchdownText(l.fpm) +
+      ' <span class="sdc-label">ft/min</span></div><div class="sdc-scale">' +
+      bar.join("") +
+      '<div class="sdc-needle"' +
+      share(Math.min(fpm, RATE_FPM)) +
+      "></div></div></div>"
+    );
+  }
+
+  // Where the scale of the touchdown's rate ends, in ft/min.
+  const RATE_FPM = 600;
 
   // The units fuel is shown in without a route.
   const NO_ROUTE = /** @type {ServerRoute} */ ({ fuelUnit: "L" });
@@ -1441,10 +1658,11 @@
   }
 
   /**
-   * How the one landing l of a flight and its approach went, as HTML: a line for
-   * each, its stars, what it was, and small what tells that, the approach's
-   * misses and the touchdown's figures, with its place where told. Without an
-   * approach judged its stars are those beside the title alone. "" for neither.
+   * How the one landing l of a flight and its approach went, as HTML: a line
+   * for each, its stars, what it was, and small what tells that, the approach's
+   * misses and the touchdown's figures but its rate, see rateHtml, with its
+   * place where told. Without an approach judged its stars are those beside the
+   * title alone. "" for neither.
    * @param {Landing} l
    * @param {Room | null} room
    * @param {boolean} told
@@ -1471,10 +1689,10 @@
     const figures =
       l.fpm === null
         ? []
-        : [touchdownText(l.fpm) + " ft/min"].concat(
-            spot && told ? [spotHtml(spot)].concat(besideText(spot) || []) : [],
-            touchdownNotes(l),
-          );
+        : (spot && told
+            ? [spotHtml(spot)].concat(besideText(spot) || [])
+            : []
+          ).concat(touchdownNotes(l));
     return (
       (flown ? part("Approach", flown, flown.more.map(escapeHtml)) : "") +
       (how ? part("Landing", how, figures) : "")
@@ -1538,9 +1756,10 @@
 
   /**
    * The flight f by a route, flown beside planned, as HTML, a row for each
-   * value known: their difference is that of the two as shown, so that each
-   * row adds up. t are its block times. Below, what the cruise measured is to
-   * SkyDemon's cruise profile, see profileHint.
+   * value known: their difference is that of the two as shown, so that each row
+   * adds up, and below the time and the fuel a bar each, see barsHtml. t are
+   * its block times. Below, what the cruise measured is to SkyDemon's cruise
+   * profile, see profileHint.
    * @param {BlockTimes} t
    * @param {Flown} f
    */
@@ -1583,17 +1802,13 @@
       const n = round(flown) - round(plan);
       return [text(flown), text(plan), signedText(n, text(Math.abs(n)))];
     };
-    // US gallons too, of the values flown and planned, in unit, as the
-    // sim's instruments have them.
-    /** @type {(gallons: number, plan: number | null, per: string) => string[]} */
-    const gallons = (used, plan, per) =>
-      gallonsNote(used, unit, per).map(
-        (text) =>
-          text +
-          (plan === null
-            ? ""
-            : ", planned " + tenthText(plan / fuelIn(1, unit, f.lbsPerGallon))),
-      );
+    /** @type {(flown: number, plan: number | null) => void} */
+    const bars = (is, plan) => {
+      if (plan !== null && plan > 0) {
+        const cells = '<tr class="sdc-label"><td colspan="4">';
+        html += cells + barsHtml(is, plan) + "</td></tr>";
+      }
+    };
 
     if (t.takeoff !== null && t.landing !== null) {
       const sec = secondsBetween(t.takeoff, t.landing);
@@ -1611,6 +1826,7 @@
         ],
         splitHtml(f.parts, by),
       );
+      bars(sec, plan);
     }
     if (t.offBlocks !== null && t.onBlocks !== null) {
       const span = spanText(t.offBlocks, t.onBlocks);
@@ -1620,13 +1836,9 @@
       const plan =
         planned.fuel === null ? null : shownAmount(planned.fuel, route);
       const off = flowText(f);
-      row(
-        "Fuel used",
-        shown,
-        values(fuelIn(f.fuelGal, unit, f.lbsPerGallon), plan, true),
-        off || gallons(f.fuelGal, plan, "").join(""),
-        off !== "",
-      );
+      const used = fuelIn(f.fuelGal, unit, f.lbsPerGallon);
+      row("Fuel used", shown, values(used, plan, true), off, off !== "");
+      bars(used, plan);
     }
     if (f.nm !== null) {
       row("Distance", "NM", values(f.nm, planned.nm, false), "");
@@ -1655,16 +1867,34 @@
         off
           ? "By the tanks: the fuel flow says " +
               flowSays(f, level.flowGph, "/h")
-          : listHtml(
-              ["at " + alt + ", over " + level.minutes + " min"].concat(
-                gallons(level.gph, planBurn, "/h"),
-              ),
-            ),
+          : "at " + alt + ", over " + level.minutes + " min",
         off,
       );
       hint = off || flowText(f) ? "" : profileHint(level, f);
     }
     return html + "</table>" + hint;
+  }
+
+  /**
+   * A bar as long as is, what was flown, below one as long as plan, as HTML.
+   * @param {number} is
+   * @param {number} plan
+   */
+  function barsHtml(is, plan) {
+    const bar = (/** @type {number} */ v, /** @type {string} */ cls) =>
+      '<div class="' +
+      cls +
+      '" ' +
+      WIDTH_ATTR +
+      '="' +
+      ((100 * v) / Math.max(is, plan)).toFixed(2) +
+      '"></div>';
+    return (
+      '<div class="sdc-bars">' +
+      bar(plan, "sdc-plan") +
+      bar(is, "sdc-flown") +
+      "</div>"
+    );
   }
 
   /**
@@ -1958,9 +2188,8 @@
 
   /**
    * The cruise measured in the flight f, one by no route from start to
-   * destination, a value for each altitude, below it US gallons and
-   * SkyDemon's own figures there, in the units its cruise profile has, as
-   * HTML: "" without any.
+   * destination, a value for each altitude, below it SkyDemon's own figures
+   * there, in the units its cruise profile has, as HTML: "" without any.
    * @param {Flown} f
    */
   function cruiseHtml(f) {
@@ -1980,7 +2209,8 @@
         if (cruise && cruise.burn > 0) {
           said.push(burnText(cruise.burn, route));
         }
-        const notes = gallonsNote(l.gph, unit, "/h");
+        /** @type {string[]} */
+        const notes = [];
         if (perf && said.length > 0) {
           notes.push(
             "SkyDemon's " +
@@ -2021,8 +2251,9 @@
 
   /**
    * The next route, d's, once the aircraft landed at its start, as HTML, a
-   * card below the flight summed up: where it goes, unless its name says
-   * no less, how long it is, and what to do for it. "" for none, next null.
+   * strip above the flight summed up: where it goes, unless its name says
+   * no less, how long it is, what fuel it plans, and what to do for it. "" for
+   * none, next null.
    * @param {RouteDetails | null} d
    * @param {NextRoute | null} next
    */
@@ -2035,27 +2266,21 @@
     const of = routeOfText(r);
     const name = (/** @type {string} */ full, /** @type {string} */ ident) =>
       nameHtml(full || ident);
-    /** @type {Figure[]} */
-    const figures = [
-      { label: "Distance", value: Math.round(d.legs.nm) + " NM" },
-    ];
+    const figures = [Math.round(d.legs.nm) + " NM"];
     if (d.legs.sec !== null) {
-      figures.push({
-        label: "Time",
-        value: timeText(d.legs.sec),
-        note: "in still air",
-      });
+      figures.push(timeText(d.legs.sec));
     }
     const fuel = plannedFuel(r);
     if (fuel !== null) {
-      figures.push({
-        label: "Fuel planned",
-        value: plannedText(fuel, r),
-        note: Number.isFinite(next.gal)
-          ? fuelText(next.gal, shownUnit(r), next.lbsPerGallon, false) +
-            " on board"
-          : "",
-      });
+      figures.push(
+        plannedText(fuel, r) +
+          " planned" +
+          (Number.isFinite(next.gal)
+            ? ", " +
+              fuelText(next.gal, shownUnit(r), next.lbsPerGallon, false) +
+              " on board"
+            : ""),
+      );
     }
     const last = legs[legs.length - 1];
     const { from, fromName } = d.legs;
@@ -2068,7 +2293,9 @@
       (about.length > 0
         ? '<div class="sdc-label">' + listHtml(about) + "</div>"
         : "") +
-      figuresHtml(figures) +
+      "<div>" +
+      listHtml(figures) +
+      "</div>" +
       (next.text ? markedHtml("busy", next.text) : "")
     );
   }

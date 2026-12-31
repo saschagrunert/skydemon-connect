@@ -81,8 +81,9 @@ body {
 
 /* The status line and, beside it, the pin that keeps this window on top:
    outside the line's box, which is amber at times and has a click of its own,
-   as high as one line of it and with its margins. It is there in a window
-   without tabs alone, see showAlone in page.js. */
+   in its middle, as high as two lines of text, and at the end of the row also
+   without the status line, as in the air. It is there in a window without
+   tabs alone, see showAlone in page.js. */
 #page #line {
   display: flex;
   align-items: center;
@@ -92,6 +93,7 @@ body {
 #page .sdc-status {
   flex: 1;
   min-width: 0;
+  margin-right: 0.6em;
 }
 
 #pin {
@@ -101,7 +103,7 @@ body {
   justify-content: center;
   width: 2.3em;
   height: 2.1em;
-  margin: 5px 0 7px 0.6em;
+  margin: -2px 0 7px auto;
   padding: 0;
   border: 0;
   border-radius: 10px;

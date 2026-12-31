@@ -77,7 +77,7 @@ for (const unlimited of [false, true]) {
         );
         assert.equal(page.said("live").includes(NOTE), unlimited);
         assert.match(page.said("nextCard"), /\d L left/);
-        assert.match(page.said("log"), /\d \| est/);
+        assert.match(page.said("log"), /Est\/plan .* \d+\.\d \| AD01/);
         await pilot.arrive(EDFF);
         await pilot.shutDown();
         // What the tanks lost, which is nothing with unlimited fuel.
@@ -112,6 +112,9 @@ for (const unlimited of [false, true]) {
       session({}, async ({ pilot, skyDemon, efb, sim }) => {
         const v = sim.vars;
         const page = efb.open();
+        if (!unlimited) {
+          efb.log.expectError(/usable fuel left at AD01$/);
+        }
         skyDemon.save(FAR, { ago: 3600 });
         await pilot.prepare();
         v["UNLIMITED FUEL"] = unlimited ? 1 : 0;
@@ -122,7 +125,8 @@ for (const unlimited of [false, true]) {
         for (const nm of [15, 30, 45]) {
           await pilot.flyTo(along(EDAA, 90, nm));
           const next = page.said("nextCard");
-          assert.equal(/usable fuel left there/.test(next), !unlimited, next);
+          const line = page.said("statusBar");
+          assert.equal(/usable fuel left at AD01/.test(line), !unlimited, line);
           assert.equal(next.includes("15.1 L left"), unlimited, next);
         }
       }),

@@ -46,6 +46,33 @@
   }
 
   /**
+   * A line of the page, HTML, that something is wrong, after its mark: level
+   * "sdc-low", in a red band, where there isn't enough of something, else
+   * "sdc-warn", amber, where it is worth a look, see STYLE.
+   * @param {Exclude<LowFuel, "">} level
+   * @param {string} html
+   */
+  function alertHtml(level, html) {
+    return (
+      '<div class="sdc-item sdc-alert ' +
+      level +
+      '">' +
+      markHtml(level === "sdc-low" ? "bad" : "warn") +
+      html +
+      "</div>"
+    );
+  }
+
+  /**
+   * The mark of how something is, as HTML, see markedHtml, drawn by STYLE, each
+   * of a shape of its own, as a colour alone is hard to tell at a distance.
+   * @param {string} mark
+   */
+  function markHtml(mark) {
+    return '<span class="sdc-mark' + (mark ? " " + mark : "") + '"></span>';
+  }
+
+  /**
    * parts, each HTML, as a list on the page, with " · " between them
    * where they share a line: each part goes to the next line whole,
    * unless wider than a line, and the dot before a line's first part is
@@ -265,16 +292,17 @@
   }
 
   /**
-   * What a route is besides its points, in one line, as HTML: which route
-   * of its file it is, the aircraft and the rules. What it is planned
-   * with is below that line, see profileHtml.
+   * What a route is besides its points, in one line, as HTML: which route of
+   * its file it is, but where the page has them to pick, picks, the aircraft
+   * and the rules. What it is planned with is below that line, see profileHtml.
    * @param {RouteDetails} d
+   * @param {boolean} [picks]
    */
-  function aboutHtml(d) {
+  function aboutHtml(d, picks = false) {
     const r = d.route;
     const a = r.aircraft || {};
     const about = [
-      routeOfText(r),
+      picks ? "" : routeOfText(r),
       [a.name, a.registration].filter(Boolean).join(" "),
       r.vfr ? "VFR" : "IFR",
     ].filter(Boolean);
@@ -315,6 +343,21 @@
     }
     const max = Number(p.maxKg);
     return { kg, maxKg: max > 0 ? max : 0 };
+  }
+
+  /** By how many kg a mass, see takeoffMass, is over its maximum, whole. */
+  function overKg(/** @type {{ kg: number, maxKg: number }} */ mass) {
+    return Math.round(mass.kg) - Math.round(mass.maxKg);
+  }
+
+  /** How far a mass is from its maximum, over kg over it, below 0 below. */
+  function marginText(/** @type {number} */ over) {
+    return over === 0
+      ? "at maximum"
+      : thousands(Math.abs(over)) +
+          " kg " +
+          (over > 0 ? "above" : "below") +
+          " maximum";
   }
 
   /**
@@ -395,21 +438,20 @@
   }
 
   /**
-   * The aircraft's mass of now, see totalMass, as HTML, in red above its
-   * maximum: "" without.
+   * The aircraft's mass of now, see totalMass, as HTML, with how far from its
+   * maximum, an alert above that: "" without.
    */
   function massHtml(mass) {
     if (!mass) {
       return "";
     }
+    const over = mass.maxKg > 0 ? overKg(mass) : 0;
     const text =
       "The aircraft now weighs " +
       thousands(mass.kg) +
-      (mass.maxKg > 0 ? " of " + thousands(mass.maxKg) : "") +
-      " kg";
-    return mass.maxKg > 0 && mass.kg > mass.maxKg
-      ? '<span class="sdc-low">' + text + "</span>"
-      : text;
+      " kg" +
+      (mass.maxKg > 0 ? ", " + marginText(over) : "");
+    return over > 0 ? alertHtml("sdc-low", text) : text;
   }
 
   /**
@@ -616,7 +658,12 @@
    * altitudes, dim, as it is none to fly at; "" where it isn't known.
    */
   function fieldText(/** @type {number} */ ft, /** @type {boolean} */ known) {
-    return known ? '<span class="sdc-dim">' + thousands(ft) + "</span>" : "";
+    return known ? dimHtml(thousands(ft)) : "";
+  }
+
+  /** html, grey: what matters less than the text around it. */
+  function dimHtml(/** @type {string} */ html) {
+    return '<span class="sdc-dim">' + html + "</span>";
   }
 
   /** What limit says in words, its altitude and its speed, those it has. */
@@ -683,14 +730,6 @@
         : "") +
       "</td>"
     );
-  }
-
-  /**
-   * A word after a fuel amount of the log, e.g. est, small: with a wide
-   * one, e.g. 1,234.5, both fit the column.
-   */
-  function fuelWord(word) {
-    return ' <span class="sdc-tag">' + word + "</span>";
   }
 
   /**
@@ -886,20 +925,14 @@
     const estimated = flying && live.at.some((a) => a && a.fuel !== null);
     const fuelCell = (i, est) => {
       const plan = left[i];
-      const planned =
-        plan !== null
-          ? fuelHtml(
-              tenthText(plan) + (estimated ? fuelWord("plan") : ""),
-              plan,
-            )
-          : "";
+      const planned = plan !== null ? fuelHtml(tenthText(plan), plan) : "";
       if (est === null || !live) {
-        return cell(planned, "");
+        // Grey as planned, also where it stands alone among estimates.
+        return cell(estimated && planned ? dimHtml(planned) : planned, "");
       }
-      const text = tenthText(est) + fuelWord("est");
       return cell(
-        fuelHtml(text, est, i === legs.length ? live.low : ""),
-        planned,
+        fuelHtml(tenthText(est), est, i === legs.length ? live.low : ""),
+        planned && dimHtml(planned),
       );
     };
     const passedAt = (i) => {
@@ -1046,7 +1079,6 @@
       '<tr class="sdc-total"><td colspan="6">' +
       totalHtml(d) +
       "</td></tr></table>" +
-      '<div class="sdc-hint">Tap a point for its details, a frequency to tune it</div>' +
       creditsHtml(r.points, live && live.fis)
     );
   }
@@ -1125,12 +1157,7 @@
         at !== null ? zuluText(at) : "",
         ata === null && ete !== null ? toGoText(ete) : "",
       ) +
-      cell(
-        fuel !== null
-          ? fuelHtml(tenthText(est) + fuelWord("est"), est, low)
-          : "",
-        "",
-      )
+      cell(fuel !== null ? fuelHtml(tenthText(est), est, low) : "", "")
     );
   }
 
@@ -1438,41 +1465,63 @@
     }
     return (
       '<div class="sdc-buttons sdc-freqs">' +
-      parts.map(freqButton).join("") +
+      parts.map((p) => freqButton(p, tuned)).join("") +
       "</div>" +
       tunedHtml(parts, tuned)
     );
   }
 
-  /** The button of a frequency to tap, as HTML. */
-  function freqButton(/** @type {Freq} */ p) {
+  /**
+   * The button of a frequency to tap, as HTML, with the radio that has it, by
+   * on of tuned, see radioWith: on its edge, so that it moves nothing.
+   * @param {Freq} p
+   * @param {Tuned | null} [tuned]
+   */
+  function freqButton(p, tuned) {
+    const at = radioWith(p.of, tuned && tuned.on) || radioTuned(p.of, tuned);
     return (
-      '<div class="sdc-button" ' +
+      '<div class="sdc-button' +
+      (at ? (at.active ? " sdc-active-on" : " sdc-standby-on") : "") +
+      '" ' +
       TUNE_ATTR +
       '="' +
       p.of +
       (p.name ? '" title="' + p.name : "") +
       '">' +
       p.text +
+      (at
+        ? '<span class="sdc-radio">' +
+          (at.active ? "ACT " : "STBY ") +
+          at.radio +
+          "</span>"
+        : "") +
       "</div>"
     );
   }
 
+  // What the button of a frequency tapped tells by itself, see freqButton.
+  const TUNED_PLAIN = /^(?:COM|NAV)\d standby [\d.]+\u2026?$/;
+
   /**
-   * What the last tap did, tuned, as HTML, "" if on none of parts.
+   * What the aircraft didn't take of the last tap, tuned, or took otherwise,
+   * as HTML, else whom to call there, where that is known: that it took it its
+   * button tells. "" if on none of parts.
    * @param {Freq[]} parts
    * @param {Tuned | null} [tuned]
    */
   function tunedHtml(parts, tuned) {
     const tapped = tuned && parts.find((p) => p.of === tuned.of);
-    return tuned && tapped
-      ? "<div" +
-          (tuned.warn ? ' class="sdc-warn"' : "") +
-          ">" +
-          escapeHtml(tuned.text) +
-          (tapped.name && !tuned.warn ? " · " + tapped.name : "") +
-          "</div>"
-      : "";
+    if (!tuned || !tapped) {
+      return "";
+    }
+    if (tuned.warn) {
+      return alertHtml("sdc-warn", escapeHtml(tuned.text));
+    }
+    const said = [
+      TUNED_PLAIN.test(tuned.text) ? "" : escapeHtml(tuned.text),
+      tapped.name || "",
+    ].filter(Boolean);
+    return said.length > 0 ? "<div>" + said.join(" \u00b7 ") + "</div>" : "";
   }
 
   /**
@@ -1658,7 +1707,7 @@
    * it, none for a user waypoint's from SkyDemon nor the sim's fix's,
    * openAIP's for any other name; and openAIP's of the FIS shown, fis, null
    * for none, with its name, which its button has no room for; "" without
-   * any.
+   * any. In one line, as nobody reads it twice.
    * @param {any[]} points
    * @param {AreaFis | null} [fis]
    */
@@ -1666,22 +1715,21 @@
     const named = points.filter((p) => p.name);
     const geoNames = named.some((p) => p.nameFrom === "geonames");
     const openAIP = named.some((p) => !UNCREDITED.has(p.nameFrom));
-    return (
-      (openAIP
-        ? '<div class="sdc-hint">Names: &copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>'
-        : "") +
-      (geoNames
-        ? '<div class="sdc-hint">Town names: &copy; GeoNames (geonames.org), CC BY 4.0</div>'
-        : "") +
-      (fis
-        ? '<div class="sdc-hint">FIS: ' +
-          fisParts(fis)
-            .filter((p) => p.name)
-            .map((p) => p.name + " · ")
-            .join("") +
-          "&copy; openAIP (www.openaip.net), CC BY-NC 4.0</div>"
-        : "")
+    const of = (openAIP ? ["Names"] : []).concat(
+      fisParts(fis).map((p) => ("FIS " + (p.name || "")).trim()),
     );
+    const said = [];
+    if (of.length > 0) {
+      said.push(
+        of.join(", ") + ": &copy; openAIP (www.openaip.net), CC BY-NC 4.0",
+      );
+    }
+    if (geoNames) {
+      said.push("Town names: &copy; GeoNames (geonames.org), CC BY 4.0");
+    }
+    return said.length > 0
+      ? '<div class="sdc-hint">' + listHtml(said) + "</div>"
+      : "";
   }
 
   /**
@@ -1766,17 +1814,32 @@
   }
 
   /**
-   * metar's text, see metarBody, as HTML: as the sim gives it, not kept
-   * together, see keepTogether: it wraps where a line ends, but not within a
-   * group, e.g. behind the minus of "-SHRA", which would read as more rain.
+   * metar's text, see metarBody, as HTML: as the sim gives it, but its time
+   * last, and its wind and its QNH bold, not kept together, see keepTogether:
+   * it wraps where a line ends, but not within a group, e.g. behind the minus
+   * of "-SHRA", which would read as more rain.
    * @param {NearestMETAR} metar
    */
   function metarTextHtml({ text, ident }) {
-    return escapeHtml(metarBody(text, ident)).replace(
-      /\S*[-/]\S*/g,
-      '<span class="sdc-whole">$&</span>',
-    );
+    const groups = metarBody(text, ident).split(" ");
+    // When it was made comes last: it matters least.
+    const made = /^\d{6}Z$/.test(groups[0]) ? groups.splice(0, 1) : [];
+    return groups
+      .map((group) => {
+        const html = escapeHtml(group);
+        return METAR_BOLD.test(group)
+          ? '<span class="sdc-name">' + html + "</span>"
+          : /[-/]/.test(group)
+            ? '<span class="sdc-whole">' + html + "</span>"
+            : html;
+      })
+      .concat(made.map(dimHtml))
+      .join(" ");
   }
+
+  // The groups of a METAR a pilot looks for first: its wind and its QNH.
+  const METAR_BOLD =
+    /^(?:(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)|[QA]\d{4})$/;
 
   /**
    * text, a METAR of the sim's, as the page shows it, see
@@ -2090,9 +2153,7 @@
     return (
       '<div class="sdc-check"><div class="sdc-dim">' +
       "SkyDemon's aircraft and the sim's differ:</div>" +
-      differences
-        .map((t) => '<div class="sdc-warn">' + escapeHtml(t) + "</div>")
-        .join("") +
+      differences.map((t) => alertHtml("sdc-warn", escapeHtml(t))).join("") +
       "</div>"
     );
   }
@@ -2101,12 +2162,12 @@
   const ROUTE_ATTR = "data-route";
 
   /**
-   * The row of the routes of a file of several VATSIM's form and
-   * SimBrief's page can be filled in with, routes, as HTML: a button for
-   * each, e.g. "1 EDMK-EDNV", or "Route 2" without a name, its number in
-   * ROUTE_ATTR, the one picked, of that number, marked, and below it
-   * whether it is the one SkyDemonConnect hands out, used, and that the
-   * avionics have it, sent; "" for none.
+   * The row of the routes of a file of several VATSIM's form and SimBrief's
+   * page can be filled in with, routes, as HTML: a button for each, e.g. "1
+   * EDMK-EDNV", or "Route 2" without a name, its number in ROUTE_ATTR, the one
+   * picked, of that number, marked, and below it whether it is the one
+   * SkyDemonConnect hands out, used, which a bar at its edge says too, and that
+   * the avionics have it, sent; "" for none.
    * @param {ServerFormRoute[]} routes
    * @param {number} picked
    * @param {number} used
@@ -2118,6 +2179,7 @@
         (r) =>
           '<div class="sdc-button sdc-route' +
           (r.number === picked ? " sdc-picked" : "") +
+          (r.number === used ? " sdc-used" : "") +
           '" ' +
           ROUTE_ATTR +
           '="' +
@@ -2200,11 +2262,13 @@
           " before you plan with it.",
       ) +
       (Array.isArray(r.handbook) && r.handbook.length > 0
-        ? line(
-            "Fill in from the handbook before you plan with it: " +
-              r.handbook.join("; ") +
-              ".",
+        ? alertHtml(
             "sdc-warn",
+            escapeHtml(
+              "Fill in from the handbook before you plan with it: " +
+                r.handbook.join("; ") +
+                ".",
+            ),
           )
         : "") +
       list("From the sim", r.fromSim) +
@@ -2218,20 +2282,17 @@
 
   /**
    * What an import of a SimBrief plan did, text, as HTML, see
-   * SimBriefImporter: its first line after its dot, mark, and each other
-   * dimmed. A plan that may not be the one wanted, warns, says so first,
-   * then, as that is saved all the same, what was saved, after a green
-   * dot. "" for no text.
+   * SimBriefImporter: its first line after its mark, and each other, what
+   * is left to do or to look at, after that of it. A plan that may not be
+   * the one wanted, warns, says so first, then, as that is saved all the
+   * same, what was saved, after a green tick. "" for no text.
    * @param {string} mark
    * @param {string} text
    */
   function importedHtml(mark, text) {
     const lines = text.split(/\n+/).filter(Boolean);
     const marks = mark === "warn" ? [mark, "ok"] : [mark];
-    return (
-      lines
-        .slice(0, marks.length)
-        .map((l, i) => markedHtml(marks[i], l))
-        .join("") + setupHtml(lines.slice(marks.length))
-    );
+    return lines
+      .map((l, i) => markedHtml(i < marks.length ? marks[i] : "busy", l))
+      .join("");
   }

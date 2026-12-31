@@ -912,7 +912,7 @@ test("fields: whose runway it is, and in amber a tailwind of 5 kt or more on one
     const html = t.scope.fieldsHtml(t.looks.shown.get(), [1], 1, null);
     const [, label] = /"sdc-label">(Runway[^<]*)</.exec(html);
     const [, amber] =
-      /sdc-warn"><div class="sdc-item"><span class="sdc-mark warn"><\/span>([^<]*)</.exec(
+      /sdc-alert sdc-warn"><span class="sdc-mark warn"><\/span>([^<]*)</.exec(
         html,
       ) || [];
     return [label, amber || ""];
@@ -1124,7 +1124,7 @@ test("fields: the METAR stands below its field, by the station only where that i
   const other = { ident: "EDDF", name: "FRANKFURT/MAIN", of: "EDFZ" };
   assert.deepEqual(says({ ...other, m: 17 * 1852, text: "EDDF 25011KT" }, 2), [
     "",
-    "METAR Frankfurt/Main (EDDF), 17 NM from it 25011KT",
+    "METAR EDDF, 17 NM 25011KT",
   ]);
   assert.deepEqual(says({}, 0), ["", ""]);
 });
@@ -1429,49 +1429,73 @@ test("fields: what the page says of each verdict, and of an aircraft without fig
       .replace(/ +/g, " ")
       .trim();
   };
-  const tail = " By a handbook. A guide: your handbook and the AIP decide.";
+  const tail = " A guide: your handbook and the AIP decide.";
   assert.equal(
     says(sums(end("29"))),
-    "&lt;EDKB takeoff, asphalt, 0.3 % down 7 10 kt 29" +
-      " Needs 480 of 800 m 320 m left" +
+    "&lt;EDKB takeoff, asphalt, 0.3 % down 320 m left 29" +
+      " Needs 480 of 800 m 7 kt head \u00b7 10 left" +
       tail,
   );
   assert.match(
     says(sums(end("29", { verdict: "tight", availableM: 550, leftM: 70 })), {
       lessM: 250,
     }),
-    /Needs 480 of 550 m, 250 m left out Tight, 70 m left By/,
+    /Tight, 70 m left 29 Needs 480 of 550 m, 250 m left out 7 kt/,
   );
   assert.match(
     says(sums(end("29", { verdict: "short", needM: 810, leftM: -10 }))),
-    /Needs 810 of 800 m 10 m too short By/,
+    /down 10 m too short 29 Needs 810 of 800 m 7 kt/,
   );
   // The temperature not known; an older SkyDemonConnect doesn't tell coolM.
   const hot = { verdict: "short", needM: 1650, leftM: -850 };
   assert.match(
     says(sums(end("29", Object.assign({ coolM: 1550 }, hot)))),
-    /Needs 1,550\u20131,650 of 800 m 850 m too short By/,
+    /850 m too short 29 Needs 1,550\u20131,650 of 800 m 7 kt/,
   );
   assert.match(
     says(sums(end("29", Object.assign({ coolM: undefined }, hot)))),
-    /Needs 1,650 of 800 m 850 m too short By/,
+    /850 m too short 29 Needs 1,650 of 800 m 7 kt/,
   );
   const none = { verdict: "none", needM: 0 };
   assert.match(
     says(sums(end("29", Object.assign({ reason: "Too hot" }, none)))),
-    /800 m there No figure Too hot By/,
+    /down No figure 29 800 m there 7 kt head \u00b7 10 left Too hot A/,
   );
   // Once for all fields, not for each.
   const reason = "No distances known for a <b>: enter your own";
   const unknown = Object.assign(sums(end("29", none)), { by: "", reason });
   assert.match(
     says(unknown),
-    /800 m there No figure No distances known for a &lt;b&gt;: enter your own\.$/,
+    /No figure 29 800 m there .* left No distances known for a &lt;b&gt;: enter your own\.$/,
   );
   assert.equal(
     says(Object.assign(sums(), { reason: "No runway known" })),
     "&lt;EDKB takeoff No runway known" + tail,
   );
+});
+
+test("fields: the wind on a runway is drawn as an arrow the way it blows over it, in words, and nowhere where it isn't known", () => {
+  const { windOnHtml } = looking().scope;
+  const ROOM = { w: 840, font: 28, scale: 0.5 };
+  // Where the arrow's point is of its middle, 1 as far as it reaches.
+  const blows = (headKt, crossKt, room = ROOM) => {
+    const html = windOnHtml(end("29", { headKt, crossKt }), room);
+    const words = html.replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");
+    const mid = Number(/viewBox="0 0 (\d+) /.exec(html)?.[1]) / 2;
+    const to = /d="M[\d.]+ [\d.]+L([\d.]+) ([\d.]+)"/.exec(html);
+    const at = to && to.slice(1).map((v) => Math.round((v - mid) / 1.2) / 10);
+    return at ? [words, ...at.map((v) => v + 0)] : [words];
+  };
+  // The aircraft goes to the right in the drawing: a headwind blows left, one
+  // from the left down.
+  assert.deepEqual(blows(10, 0), ["10 kt head", -1, 0]);
+  assert.deepEqual(blows(-4, 0), ["4 kt tail", 1, 0]);
+  assert.deepEqual(blows(0, -6), ["6 kt left", 0, 1]);
+  assert.deepEqual(blows(0, 6), ["6 kt right", 0, -1]);
+  assert.deepEqual(blows(8, -6), ["8 kt head · 6 left", -0.8, 0.6]);
+  assert.deepEqual(blows(0.2, 0.1), ["no wind"]);
+  assert.deepEqual(blows(8, -6, null), ["8 kt head · 6 left"]);
+  assert.deepEqual(blows(null, null), [""]);
 });
 
 test("fields: opened, the runways stand in the order of their numbers, with their whole length", () => {
@@ -1561,31 +1585,39 @@ test("fields: on the way in only the field to land at is drawn, the other a line
   const f = {
     rows: [null, row("EDFE", "landing"), row("EDFZ", "alternate")],
   };
-  const shown = (places, open, brief) =>
-    fieldsHtml(f, places, open, null, brief)
+  const shown = (places, open, inFlight) =>
+    fieldsHtml(f, places, open, null, inFlight)
       .split('<div class="sdc-field">')
       .slice(1)
       .map((html) => [
         />(\w+)<\/span> <span/.exec(html)[1],
         html.includes("sdc-rwy"),
         html.includes("Needs"),
-        (html.match(/class="sdc-rest/g) || []).length,
+        html.includes("kt head"),
       ]);
-  const drawn = (name) => [name, true, true, 1];
-  const line = (name) => [name, false, false, 1];
+  // In flight what is needed is below a tap, the wind isn't.
+  const drawn = (name, open = false) => [name, true, open, true];
+  const line = (name) => [name, false, false, false];
   assert.deepEqual(shown([1, 2], null, true), [drawn("EDFE"), line("EDFZ")]);
   // Diverted there, the destination.
   assert.deepEqual(shown([2, 1], null, true), [drawn("EDFZ"), line("EDFE")]);
-  assert.deepEqual(shown([1, 2], 2, true), [drawn("EDFE"), drawn("EDFZ")]);
-  // All of them on the page Plan.
-  assert.deepEqual(shown([1, 2], null), [drawn("EDFE"), drawn("EDFZ")]);
-  // In the colour of its verdict.
-  for (const [verdict, leftM, said] of [
-    ["ok", 440, 'sdc-rest">440 m left<'],
-    ["tight", 40, 'sdc-rest sdc-warn">Tight, 40 m left<'],
-    ["short", -90, 'sdc-rest sdc-low">90 m too short<'],
-    ["none", 0, 'sdc-rest sdc-warn">No figure<'],
+  assert.deepEqual(shown([1, 2], 2, true), [
+    drawn("EDFE"),
+    drawn("EDFZ", true),
+  ]);
+  // All of them, with what is needed, on the page Plan.
+  assert.deepEqual(shown([1, 2], null), [
+    drawn("EDFE", true),
+    drawn("EDFZ", true),
+  ]);
+  // In the colour of its verdict, with its mark.
+  for (const [verdict, leftM, cls, mark, text] of [
+    ["ok", 440, "", " ok", "440 m left"],
+    ["tight", 40, " sdc-alert sdc-warn", " warn", "Tight, 40 m left"],
+    ["short", -90, " sdc-alert sdc-low", " bad", "90 m too short"],
+    ["none", 0, " sdc-dim", "", "No figure"],
   ]) {
+    const said = `sdc-rest${cls}"><span class="sdc-mark${mark}"></span>${text}<`;
     f.rows[2] = row("EDFZ", "alternate", { verdict, leftM });
     const html = fieldsHtml(f, [1, 2], null, null, true);
     assert.ok(html.replace(/\u00a0/g, " ").includes(said), verdict);
@@ -1622,11 +1654,11 @@ test("fields: the page Plan shows all of the route shown, Flight those that coun
   sender.fields.set(f);
   assert.deepEqual(names(fieldRows), ["EDAA", "EDBB"]);
   assert.ok(!hidden(fieldsCard) && hidden(fieldNow) && !opened());
-  const needs = () =>
-    (fieldNow.instance.innerHTML.match(/Needs/g) || []).length;
+  const winds = () =>
+    (fieldNow.instance.innerHTML.match(/kt.head/g) || []).length;
   sender.fields.set(Object.assign({}, f, { now: [1, 0] }));
   assert.deepEqual(names(fieldNow), ["EDBB", "EDAA"]);
-  assert.equal(needs(), 1);
+  assert.equal(winds(), 1);
   sender.fields.set(Object.assign({}, f, { now: [1] }));
   assert.deepEqual(names(fieldNow), ["EDBB"]);
   assert.ok(!hidden(fieldNow));

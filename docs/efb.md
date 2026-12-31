@@ -50,28 +50,28 @@ Cockpit and Flight; the status line New route: not in the avionics yet; the
 route EDKB-EDFE with its distance, time and altitudes; the trip from the
 side, Top of climb 6 min, 4,500 ft, 3,500 ft, Descend at 37 min, 7.8 NM
 before, with its points below it; its alternate, EDFZ, 19 NM on, with 109.0
-L left there, the two routes of a round trip to pick, 1 EDKB-EDFE and 2
-EDFE-EDKB, below them Send to avionics in blue, File on VATSIM and Plan in
-SimBrief; the fuel, payload and takeoff weight, which will be loaded at
-the route's start; the takeoff at EDKB, the landing at EDFE and at
-the alternate, each with its runway drawn to scale, the climb or descent
-over 50 ft above it, what is needed of it and what is left; and Import
-latest SimBrief plan">
+L left there, the two routes of a round trip to pick, 1 EDKB-EDFE, for this
+flight, and 2 EDFE-EDKB, not in use, below them Send to avionics in blue; the
+fuel, the payload, the takeoff weight, 73 kg below maximum, and what is left at
+landing, 3:22 h in cruise, which load at EDKB, 5.6 NM away; the takeoff at
+EDKB, the landing at EDFE and at the alternate, each with what is left after a
+green tick, its runway drawn to scale, the climb or descent over 50 ft above
+it, what is needed of it and the wind along it; and File on VATSIM, Plan in
+SimBrief and Import latest SimBrief plan">
 <img src="images/efb/flight-936.png" width="420"
-alt="The EFB app's page Flight on the tablet, 936 px wide: the status
-line with a green dot, Route loaded, cockpit set 14:32Z; the next point,
-the altitude planned, how far and how long it is and the heading to
-steer, the last 30 NM of the trip from the side with the aircraft on them,
-Descend in 11 NM, 5:50 min, and the destination, how far and how long it is,
-its time and the fuel left there, below it the alternate, alike; the ground
+alt="The EFB app's page Flight on the tablet, 936 px wide: the tabs, with
+a green tick on Cockpit, as all is well; the next point, the altitude planned,
+how far and how long it is and the heading to steer, the last 30 NM of the trip
+from the side with the aircraft on them, Descend in 11 NM, 5:50 min, and the
+destination, how far and how long it is, its time and the fuel left there,
+116.4 L, 1.5 more than planned, below it the alternate, small; the ground
 speed, the wind, below it an arrow up with 7 and one to the left with 12 kt,
-fuel and flow; the landing at the destination, its runway drawn to scale,
-the descent from 50 ft above it, what is needed of it and what is left, the
-METAR nearest it, and below it in one line what is left at the alternate; the pilot log with the 3
-points passed in one row, the last at 15:01Z, and the ETAs and fuel left
-ahead, and below the destination its ATIS, tower and ground and the FIS
-there, 123.525, as buttons and COM2 standby 126.105; and the block
-times">
+fuel and flow; the destination's ATIS, marked STBY 2, its tower and ground and
+the FIS there, 123.525, as buttons; the landing at the destination, its runway
+drawn to scale, the descent from 50 ft above it, the wind along it, what is
+left and the METAR nearest it, and below it in one line what is left at the
+alternate; the pilot log with the 3 points passed in one row, the last at
+15:01Z, and the ETAs and fuel left ahead; and the block times">
 </p>
 
 The page Plan with a route saved during the flight, 5.6 NM from its
@@ -80,7 +80,7 @@ start, and the page Flight after the cockpit set-up, on the tablet,
 
 On the tablet a page has one column, its text as large as the EFB's own;
 in a window at least 1140 px wide and wider than high it has two. A line
-with a triangle at its end shows more below it when tapped.
+with an angle at its end shows more below it when tapped.
 
 <p>
 <img src="images/efb/flight-1280.png" width="480"
@@ -104,24 +104,51 @@ over the whole width.
 ### The status line
 
 The line below the tabs, on every page, says the most urgent thing in a
-few words: what to do, after a blue or an amber dot, e.g. the next step to a
-set cockpit, on blue, `Turn on the battery`, or to answer the question on
-the MFD; else what the app did, e.g. `Route loaded, cockpit set 14:32Z`
-with a green one, only for a route of this flight, once the cockpit was
-set for it. With the avionics off again before the flight, it says so
-after a grey one until they are on: what was set stays, and nothing is set
-twice. While the page **Cockpit** shows the steps, it says which is
+few words, after a mark:
+
+| Mark                    | What it tells                             |
+| ----------------------- | ----------------------------------------- |
+| a green tick            | all is well                               |
+| a blue ring with a dot  | something to do, or something goes on     |
+| a grey ring             | neither, e.g. the avionics are off        |
+| an amber triangle       | look at it                                |
+| a red disc with a cross | there isn't enough: fuel, runway, balance |
+
+The same mark is on the tab of the page that has more of it, and the cards
+have the same marks. A tap on the line opens that page: an angle at its end
+says that there is something to do there.
+
+What to do is e.g. the next step to a set cockpit, on blue,
+`Turn on the battery`, or to answer the question on the MFD; else the line
+says what the app did, e.g. `Route loaded, cockpit set 14:32Z`, with the
+tick only for a route of this flight, once the cockpit was set for it. In
+the air it goes while all is well. With the avionics off again before the
+flight, it says so until they are on: what was set stays, and nothing is
+set twice. While the page **Cockpit** shows the steps, it says which is
 next, but on the way to the route's start what became of the route. With
 the steps for the airport, as the route starts elsewhere, what became of
 the route, also the question on the MFD, is on that page alone. A route
-loaded without all its points or altitudes has an amber dot, and the line
+loaded without all its points or altitudes has the triangle, and the line
 says what is missing. Where something is wrong the whole line is amber;
 for what the aircraft didn't take only until the takeoff, then just its
-dot, and after five minutes it no longer says so. Tap the line for the
-page **Cockpit**, which has the rest, and the button for it. Once an
+mark, and after five minutes it no longer says so. Once an
 engine runs and the cockpit is set, until the takeoff, it also says when
 the SkyDemon running on this PC isn't connected, if you flew with it here
 the last time.
+
+Before the engine start it says what is worst in the plan, on every page:
+no usable fuel left at the destination, too heavy, a runway too short or a
+[balance](#the-balance-as-planned) outside, in red; what is only tight in
+amber, on the page **Plan** alone. In flight too little fuel comes before
+all else, on every page, and once as a notification:
+
+<img src="images/efb/low-fuel-936.png" width="420"
+alt="The page Flight short of fuel: a red disc with a cross on its tab, the
+status line on a red band, No usable fuel left at EDFE; below the trip from the
+side the destination with 8.2 L left in red, 106.7 less than planned, and the
+alternate with 1.5 L left there; the fuel on board, 13.0 L, in red">
+
+Less fuel than the flight needs.
 
 ### Plan
 
@@ -133,28 +160,32 @@ the last time.
   one there; its alternate, how far that is from the
   destination and the fuel planned to be left there if you climb again
   and fly on to it, in amber and red as on the page [Flight](#flight).
-  The line below them says which route of its file it is, the aircraft
-  and the rules; tapped, also the cruise, climb and descent planned
-  with. In amber where MSFS has no airfield at its start, destination or
-  alternate, and the nearest one, or where SkyDemon
-  [saved an old route over a SimBrief plan](simbrief.md#importing-from-simbrief);
-  a notification tells you each once, also before you start MSFS.
-- **File on VATSIM** and **Plan in SimBrief** open their form in the PC's
-  browser. Of a plan with
-  [several landings](routes.md#routes-with-several-landings), tap one of
-  its routes above them, e.g. **2 EDNV-EDMK**, for them to open with it;
-  each says whether it is the one in use. It stays picked, also after a
+  The line below them says the aircraft and the rules; tapped, also the
+  cruise, climb and descent planned with. In amber where MSFS has no airfield
+  at its start, destination or alternate, and the nearest one, or where
+  SkyDemon [saved an old route over a SimBrief
+  plan](simbrief.md#importing-from-simbrief); a notification tells you each
+  once, also before you start MSFS.
+- **Several routes:** of a plan with
+  [several landings](routes.md#routes-with-several-landings), tap one, e.g.
+  **2 EDNV-EDMK**, to pick it. The one in use has a green bar at its left
+  and says so, the one picked is blue. It stays picked, also after a
   landing, until the file is saved anew or another is the newest; tap the
   one in use to follow it again. The blue button below them is what you
-  need now: **Use this route** hands the one picked to the avionics,
+  need now: **Use route 2** hands the one picked to the avionics,
   **Send to avionics** the one in use, where it wasn't sent.
-- **Fuel and payload:** what SkyDemon plans, with the takeoff weight, see
+- **Fuel and payload:** what SkyDemon plans, with the takeoff weight, how
+  far that is from the maximum, and the fuel left at landing, with how long
+  it lasts in cruise without the unusable fuel, see
   [Fuel and payload](#fuel-and-payload).
 - **Balance** as planned, with an envelope in your SkyDemon aircraft, see
   [The balance as planned](#the-balance-as-planned).
 - **Takeoff and landing:** how much of each runway you need, see
   [Takeoff and landing](#takeoff-and-landing).
-- [Import latest SimBrief plan](#import-latest-simbrief-plan).
+- **File on VATSIM** and **Plan in SimBrief** open their form in the PC's
+  browser, for the route picked above, which they name where it isn't the
+  one in use, e.g. **File route 2 on VATSIM**. Below them is
+  [Import latest SimBrief plan](#import-latest-simbrief-plan).
 
 <img src="images/efb/plan-expanded-936.png" width="420"
 alt="The page Plan with four lines tapped: below the route's line the
@@ -162,10 +193,10 @@ cruise, climb and descent planned with; below the fuel and payload each
 load with the station it goes onto, and the endurance; below the takeoff
 what the colours of its drawing are, the runways to pick, the slope, what lies
 on them, from dry to snow, less of it, and how the 620 m needed come about; and
-your own distances with their buttons">
+your own figures with their buttons">
 
 The route's line, **Tanks and seats**, the takeoff and **Your own
-distances** tapped.
+figures** tapped.
 
 ### Cockpit
 
@@ -212,9 +243,9 @@ come; Cockpit set in 2 seconds, with a bar of five parts, three of them
 filled; and Cockpit for EDKB-EDFE with the values that will be set">
 <img src="images/efb/cockpit-936.png" width="420"
 alt="The page Cockpit once it is set: the status line Route loaded, cockpit
-set 14:32Z; Cockpit for EDKB-EDFE, with Set up the cockpit now, the
-altitude, heading, QNH, radios, transponder, fuel and payload, and All it
-set, and why to tap; and the line Set-up switches, create aircraft to tap">
+set 14:32Z; Cockpit for EDKB-EDFE, with the altitude, heading, QNH, radios,
+transponder, fuel and payload, All it set, and why to tap, and below it Set up
+the cockpit now; and the line Set-up switches, create aircraft to tap">
 </p>
 
 The page Cockpit as the avionics start, and once the cockpit is set.
@@ -226,21 +257,27 @@ up the cockpit for it anew where it can. Where the G1000, the G3000 or the
 G3X Touch loads the routes, the button loads the route there instead, e.g.
 **Load in the G1000**, then **Load again in the G1000**. **Set up the
 cockpit now** sets up the cockpit anew, see [Anew with a
-tap](cockpit-setup.md#anew-with-a-tap). It isn't there while the first
+tap](cockpit-setup.md#anew-with-a-tap); once all is set it is the last of
+its card. It isn't there while the first
 set-up at the route's start waits, e.g. for the avionics' power.
 
 ### Flight
 
 - **Next:** the next point, the altitude planned to it, how far and how
   long it is and the heading to steer (**HDG**), with MSFS's wind, before
-  the takeoff the track (**TRK**); below it
+  the takeoff the track (**TRK**). A point of a SID, a STAR or an approach
+  has the limit of its chart in the altitude's place, e.g. **min 5,000 ft**,
+  in the colour of its part. Off the altitude planned by more than 250 ft, a
+  figure before it says by how much, with an arrow up above it, or down
+  where you are level below it. Below them are
   [the trip from the side](#the-trip-from-the-side), then the destination,
-  how far and how long it is, its ETA and the fuel left there, in amber with
-  `Less than 45 min of usable fuel left there`, by the burn SkyDemon
-  plans and the holding time and final reserve your aircraft has there, at
-  least 30 minutes, in red with `No usable fuel left there`; and below
-  that the route's alternate, how far on it is from there and the fuel
-  left if you climb again and fly on to it, in amber and red alike. Divert
+  how far and how long it is, its ETA and the fuel left there, with how much
+  more or less that is than planned: in amber below what
+  [the status line](#the-status-line) says, by the burn SkyDemon plans and
+  the holding time and final reserve your aircraft has there, at least 30
+  minutes, in red without usable fuel; and below that the route's
+  alternate, small, how far on it is from there and the fuel left if you
+  climb again and fly on to it, in amber and red alike. Divert
   to it on the last leg, and a few miles on it is the next point, straight
   from where you are, with its ETA and the fuel left there, until you turn
   back to the destination or to a point of its approach; the destination
@@ -248,7 +285,7 @@ set-up at the route's start waits, e.g. for the avionics' power.
   landing, [the flight summed up](#the-flight-summed-up) instead and the
   next route.
 - **What the aircraft does now:** the ground speed, MSFS's wind at the
-  aircraft, the fuel on board and its flow, once an engine runs, and
+  aircraft, true, the fuel on board and its flow, once an engine runs, and
   whether MSFS's unlimited fuel is on. The arrows below the wind show how
   much of it blows on you from ahead (↓), from behind (↑), from the right
   (←) or from the left (→), by your track, below 20 kt by your heading; the
@@ -277,25 +314,25 @@ its last 30 NM, which end at EDFZ, with Descend now; below it 15:37Z and 110.6 L
 and small the destination EDFE, 14 NM and 7 min back, 108.9 L left; the landing
 on runway 25R of EDFZ, 440 m left, with the METAR nearest it, and in one line
 EDFE, 820 m left; in the pilot log EDFE dimmed, and below it EDFZ marked as the
-point flown to, with its ETA, its fuel, and its ATIS and tower and the FIS there
-as buttons">
+point flown to, with its ETA and its fuel; above the runways the ATIS and tower
+of EDFZ and the FIS there as buttons">
 
 On the way to the alternate.
 
 <img src="images/efb/landed-936.png" width="420"
-alt="The page Flight after the landing: the ATIS, tower and ground of EDFE
-as buttons; Landed at EDFE with five stars, 15:34Z; the approach, five stars, by
-eye, steady 3.4 degrees to the threshold; the landing, five stars, soft, in the
-touchdown zone, 160 ft/min; a table of the flight and block time, fuel used,
-distance, cruise and fuel burn, flown, planned and their difference, 8
-minutes more for the headwind and a longer way; the approach from the side, on
-its path all the way down; runway 26 to scale, the aircraft
-where it touched down, 280 m past the threshold and 2 m left of centre, that
-also as a dot on a small runway ahead, and
-what the landing was calculated to need, 580 of 1,400 m; the block times;
-Next: EDFE-EDKB,
-route 2 of 2, with its distance, time and fuel, and to set the parking
-brake and stop the engine; its pilot log">
+alt="The page Flight after the landing: the ground, ATIS and tower of EDFE
+as buttons; Next: EDFE-EDKB, route 2 of 2, with its distance, time and fuel,
+and to set the parking brake and stop the engine; Landed at EDFE with five
+stars, 15:34Z; the approach, five stars, by eye, steady 3.4 degrees to the
+threshold; the landing, five stars, soft, in the touchdown zone; 160 ft/min on a
+scale from soft over firm to hard; the approach from the side, on its path all
+the way down; runway 26 to scale, the aircraft where it touched down, 280 m past
+the threshold and 2 m left of centre, that also as a dot on a small runway
+ahead, and what the landing was calculated to need, 580 of 1,400 m; a table of
+the flight and block time, fuel used, distance, cruise and fuel burn, flown,
+planned and their difference, with bars of the time and the fuel, 8 minutes more
+for the headwind and a longer way; the block times; and the next route's pilot
+log">
 
 After the landing at a stop.
 
@@ -349,7 +386,8 @@ that of standard pressure; the descent is by the altimeter.
 <img src="images/efb/above-936.png" width="420"
 alt="The page Flight above the altitude planned: the aircraft and the blue
 line ahead of it above the thin grey line of the plan, with 3,500 ft below
-it, Descend in 17 NM, 9:44 min; 30 NM at the left, NOVEM next, and EDFE at the
+it, and in the card's corner an arrow up and 1,000 before it; Descend in 17
+NM, 9:44 min; 30 NM at the left, NOVEM next, and EDFE at the
 right">
 
 Higher than planned: the descent begins before the plan's.
@@ -358,14 +396,14 @@ Higher than planned: the descent begins before the plan's.
 
 The pilot log has each point and the altitude, track and distance of the
 leg to it, how long after the takeoff you are there in still air, and the
-fuel planned to remain. **ft** is the leg's altitude, not the one the
-G1000 crosses the point at, see [Altitudes](rules.md#altitudes). In grey
-there are the elevations MSFS has of the departure and the destination. Tap
-a point for the leg's true airspeed, time and fuel, and the point's
-position, or an airport's elevation, where its row hasn't got it, and its
-[frequencies to tune](#tap-a-frequency). Times planned and to go are in
-minutes, from an hour on as `1:05 h`, times flown as in a logbook,
-`0:42`.
+fuel planned to remain: in grey, once there is an estimate above it. **ft** is
+the leg's altitude, not the one the G1000 crosses the point at, see
+[Altitudes](rules.md#altitudes). In grey there are the elevations MSFS has of
+the departure and the destination. Tap a point for the leg's true airspeed,
+time and fuel, and the point's position, or an airport's elevation, where its
+row hasn't got it, and its [frequencies to tune](#tap-a-frequency). Times
+planned and to go are in minutes, from an hour on as `1:05 h`, times flown as
+in a logbook, `0:42`.
 
 The time and the fuel planned are of the climb from the departure's
 elevation, the cruise, and the descent to 1,000 ft above the destination,
@@ -552,7 +590,7 @@ e.g. a turn at a distance, and a minimum is only as good as you set it.
 
 An ILS, a localizer or a VOR approach ends on the NAV radio, an RNAV one on
 GPS. While the CDI is on the other, or no NAV radio is on the frequency,
-the card says so quietly, e.g. **CDI on GPS now, LOC1 for final** or
+the card says so in grey, e.g. **CDI on GPS now, LOC1 for final** or
 **NAV1 not on 110.30 yet**. From 2 NM before the final approach fix on it
 turns amber, until it is right:
 
@@ -600,10 +638,9 @@ alternate's do. Tap any point of the pilot log to see its own, and again to
 close them.
 
 While you taxi in, those of the airport you landed at stand at the top of
-the page, above [the flight summed up](#the-flight-summed-up), until you stop
-the engines on blocks: also where you landed elsewhere than planned, or
-without a route, and once the pilot log below is the next route's. Where there
-is a tower, **APP** isn't among them.
+the page, **GND** first, until you stop the engines on blocks: also where you
+landed elsewhere than planned, or without a route, and once the pilot log
+below is the next route's. Where there is a tower, **APP** isn't among them.
 
 A field without a tower has its own station, as **AFIS** or **RADIO** where
 MSFS's data names it so, else e.g. as **CTAF**. A frequency of two shows once,
@@ -611,12 +648,14 @@ by the first you call.
 
 Tap a frequency, e.g. **TWR 118.755**, to put it on COM1's standby, an
 ATIS, AWOS or ASOS on COM2's, or on COM1's in an aircraft without a COM2,
-and a VOR's or [the approach's](#the-approach) on NAV1's. Two seconds later
-the line below says e.g. `COM1 standby 118.755`, or `not taken`: then tune
-it yourself. A tap never changes the active frequency: flip-flop when it is
-time. What you tapped stays, as one you tune by hand, also as you change the
-route, until the [arrival presets](cockpit-setup.md#arrival-presets) 30 NM
-out, a turnaround's set-up or
+and a VOR's or [the approach's](#the-approach) on NAV1's. The
+button then says so on its edge, `STBY 1` for COM1 or NAV1 and `STBY 2` for
+COM2, in blue, and once you flip-flopped `ACT 1` in green, as does each other
+frequency your radios have. Where the radio didn't take it, a line below says
+`not taken` two seconds later: then tune it yourself. A tap never changes the
+active frequency: flip-flop when it is time. What you tapped stays, as one you
+tune by hand, also as you change the route, until the [arrival
+presets](cockpit-setup.md#arrival-presets) 30 NM out, a turnaround's set-up or
 [one anew with a tap](cockpit-setup.md#anew-with-a-tap).
 
 ### The METAR
@@ -627,7 +666,9 @@ stands below that airfield's runway while the page shows it, else by itself.
 Where the airfield has none, it is the nearest station's within 30 NM of it,
 which is named, e.g. **METAR for EDMK: Memmingen (EDJA), 14 NM from it**, and
 where there is none either, the one nearest to you, with how far its station
-is. Its wind is the station's, as an ATIS tells it; the page's **Wind** is
+is, below a runway in short, e.g. **METAR EDDF, 5.2 NM**. Its wind and its QNH
+are bold, the time it was made last. Its wind is the station's, as an ATIS
+tells it; the page's **Wind** is
 MSFS's at the aircraft, which can differ.
 
 Within 30 NM of the destination, of an aircraft whose distances aren't known,
@@ -642,11 +683,11 @@ With an [openAIP key](names.md#names-from-openaip), the page shows in flight
 whom to call for flight information, of openAIP's sectors, e.g. **FIS
 126.950**: below the pilot log's last point, or behind the destination's or
 the alternate's frequencies while they show. Tap it to put it on COM1's
-standby; the line below says its name too, e.g. `COM1 standby 126.950 ·
-Muenchen Information`, as does the last line of the log, and the PC's browser
-with the mouse on the button. It changes as you fly into another sector, up to
-2 minutes later; where there is none, nothing shows. It stays while
-SkyDemonConnect starts again, up to 20 NM on.
+standby; the line below then says its name, e.g. `Muenchen Information`, as do
+the last line of the log, and the PC's browser with the mouse on the button.
+It changes as you fly into another sector, up to 2 minutes later; where there
+is none, nothing shows. It stays while SkyDemonConnect starts again, up to 20
+NM on.
 
 ### The block times
 
@@ -693,8 +734,11 @@ Landed at EDFE  ★★★½☆
 Approach  ★★★★☆  ILS 26, a bit high at first
                  localizer within 1 dot · glideslope up to 1.3 dots high
 Landing   ★★★☆☆  Firm, bounced once
-                 270 ft/min · 62 KIAS · 2 kt crosswind · 14 kt headwind
+                 62 KIAS · 2 kt crosswind · 14 kt headwind
 ```
+
+Below them is how fast you touched down, e.g. **270 ft/min**, on a scale from
+soft over firm to hard, whose steps are [the stars'](rules.md#the-stars).
 
 The stars at the top are the mean of both, in half stars, but one star more
 than the worse of them at most. Your time, fuel and distance don't count, as
@@ -723,7 +767,8 @@ ground, is as calculated too: how far you rolled isn't measured. Below its far
 end, where there is room, is the runway ahead as you see it, with a dot as far
 beside its centre line as you touched down, to scale: amber where that takes a
 star. Your landings there before, e.g. of a circuit, have paler ones. The runway is
-left out where MSFS has none there. Last are the block times.
+left out where MSFS has none there. Last are the figures compared, with a bar
+each of the time and the fuel, and the block times.
 
 **Point by point** unfolds when you passed each point of the route, how
 far that was off the plan and why, and the fuel left there. A point you
@@ -756,7 +801,7 @@ approach and the runway of the last, where a dot marks each one
 before on it. The stars beside the title are the last one's.
 With MSFS's unlimited fuel there is neither fuel used nor a cruise.
 
-**Next** is a card below, once you landed where the next route starts, at
+**Next** is a card above this one, once you landed where the next route starts, at
 the destination or the alternate, and the page has it: of a file of
 [several routes](routes.md#routes-with-several-landings) 20 seconds after
 the landing, else once you saved it. It says how far and long the route
@@ -779,10 +824,12 @@ alt="The EFB app's page Flight in a window of the browser, 640 px wide:
 the page as on the tablet, but half as large, in two columns, with the next
 point NOVEM, what the aircraft does now, the landing at EDFE with its runway,
 and the pilot log, the frequencies of EDFE and the FIS as buttons; a pin at
-the right end of the status line">
+the right end below the tabs">
 
 - It is half as large as on the tablet, in two columns from 570 px of
-  width on if it is wider than high, else in one. The browser's zoom,
+  width on if it is wider than high, else in one. Below 400 px its figures
+  are a little smaller, so that a small window over the sim, e.g. 400 x 800,
+  shows more. The browser's zoom,
   **Ctrl** and **+**, makes it larger, and the browser remembers that.
 - Its tabs, the pilot log's points and what else unfolds are its own: the
   tablet may show another page meanwhile, and one closed there stays open
@@ -810,11 +857,12 @@ the right end of the status line">
   for the gear or the flaps, and MSFS may pause its frame generation, so
   that it looks less smooth. That pause is up to MSFS and your graphics
   card.
-- Without tabs, it has a pin at the right end of the status line, or beside
-  what it says while there is no page yet: that keeps the window on top of
-  the others, until you click it again. The next window opens as you left
-  the pin. Better keep it so on another monitor than MSFS's: over MSFS, it
-  can turn off the frame generation for as long as it is there.
+- Without tabs, it has a pin at the right end of the status line, there also
+  while that is hidden, or beside what it says while there is no page yet:
+  that keeps the window on top of the others, until you click it again. The
+  next window opens as you left the pin. Better keep it so on another monitor
+  than MSFS's: over MSFS, it can turn off the frame generation for as long as
+  it is there.
 
 [The exact rules](rules.md#the-efb-apps-page)
 
@@ -852,10 +900,12 @@ it didn't show by the time MSFS closes, the tray tells then; see
 **Import latest SimBrief plan**, on the page **Plan**, imports your latest
 SimBrief plan as the tray menu's item does, see
 [Importing from SimBrief](simbrief.md#importing-from-simbrief), and
-shows the route saved right away. It says what the tray would: which
-plan it was and how old, and first a warning where it may not be the
-plan you want, see
+shows the route saved right away. It says in short that it is imported and
+how old the plan is, and what to check in SkyDemon, e.g. an aircraft to pick;
+first a warning where it may not be the plan you want, see
 [Checking it is the right plan](simbrief.md#checking-it-is-the-right-plan).
+The tray's text has more, e.g. what fuel and payload it took: the page shows
+these.
 
 Where you changed that plan in SkyDemon since, or SkyDemon saved an older
 route over it, the card asks whether to replace it, unless a copy of that
@@ -917,8 +967,10 @@ The button is blue on the pages **Plan** and **Cockpit**, with why, where
 the set-up or a tap on it didn't load them, and where they differ
 [before takeoff](#before-takeoff); else it is on **Plan** below **Tanks and
 seats**, tapped. Until the set-up loads them, the card says `Will be loaded
-with the cockpit set-up`, or why it won't, e.g. as the engines run, then
-`Loaded with the cockpit set-up`, until the takeoff. At a stop with
+with the cockpit set-up`, away from the start e.g. `Loads at EDKB · 5.6 NM
+away`, or why it won't, e.g. as the engines run, then
+`Loaded with the cockpit set-up`, until the takeoff. Where the aircraft took
+only a part of the fuel, a bar shows how much of it. At a stop with
 [**Refuel at stops**](cockpit-setup.md#the-switch) off it loads the payload
 alone, and the card says that the fuel aboard stays. Changed in SkyDemon
 since, and not loaded again, the card says so and the button is on both
@@ -1001,10 +1053,10 @@ status line in amber, Fuel 80.0 L, planned 140.0 L; the next point; the
 ground speed of 8 kt, the wind, below it an arrow down with 11 and one to
 the right with 8 kt, and fuel; the takeoff on the wet runway 29 of 800 m
 from an intersection, 250 m left out and dark in the drawing, tight, 70 m
-left, what is advised reaching past the runway's end in amber, wet not
-counted, and the METAR nearest it, of Koln/Bonn (EDDK); the pilot log, below
-the start its AFIS as a button; and the block times with the engine start and
-off blocks">
+left, what is advised reaching past the runway's end in amber, 7 kt from ahead
+and 10 from the left, and the METAR nearest it, of Koln/Bonn (EDDK); the pilot
+log, below the start its AFIS as a button; and the block times with the engine
+start and off blocks">
 
 Taxiing out with 80 L of the 140 L planned, the parking brake having
 been off at the start.
@@ -1025,14 +1077,18 @@ Each runway is drawn to scale as you take it, from the left, with your climb
 to 50 ft, or your descent from there, above it: the bright part is on the
 ground, the darker one in the air, the hatched one what is advised beyond
 that. What is past the runway's end, its white bar, is coloured, amber for
-what is advised only (`Tight`), red for what you need. A part darker than the
-runway isn't counted: before a displaced threshold, with arrows, before your
-intersection, or what you left out for a landing. Green is grass or another
-surface that isn't paved, a dashed outline one MSFS doesn't say. Snow and ice,
-also where rain freezes, are grey, without the bars that a paved runway has at
-its threshold. A runway far longer than you need is cut short by a gap. Where
-nobody knows how much of the distance is on the ground, it is one dark part
-below a straight line; the runway stands alone where there is no figure.
+what is advised only (`Tight`), red for what you need. What is left has the
+marks of [the status line](#the-status-line). The arrow below it is the wind
+as it blows over the runway drawn, with its parts along and across it, e.g.
+`7 kt head · 10 left`: 7 kt from ahead, 10 kt from the left. A part darker
+than the runway isn't counted: before a displaced threshold, with arrows,
+before your intersection, or what you left out for a landing. Green is grass
+or another surface that isn't paved, a dashed outline one MSFS doesn't say.
+Snow and ice, also where rain freezes, are grey, without the bars that a paved
+runway has at its threshold. A runway far longer than you need is cut short by
+a gap. Where nobody knows how much of the distance is on the ground, it is one
+dark part below a straight line; the runway stands alone where there is no
+figure.
 
 <img src="images/efb/runways-936.png" width="420"
 alt="The page Plan with three runways drawn: the takeoff at EDKB on wet grass,
@@ -1061,7 +1117,7 @@ what lies on it, 50 m less at a time, e.g. from an intersection, and how the
 figure comes about. Tap a pick again to drop it; the next route or flight, also
 of the same route, drops them all.
 
-**Your own distances**, tapped, take the place of the handbook's, for the
+**Your own figures**, tapped, take the place of the handbook's, for the
 aircraft of this name in SkyDemon. They are kept on this PC. **Use the
 handbook** takes them back.
 
