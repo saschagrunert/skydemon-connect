@@ -33,7 +33,7 @@ export function shownOf(app) {
  */
 export function leave(app, name) {
   app.draw();
-  const found = document.querySelector(`.runways [data-do="${name}"]`);
+  const found = document.querySelector(`main [data-do="${name}"]`);
   if (found instanceof HTMLElement) {
     found.focus({ preventScroll: true });
   }

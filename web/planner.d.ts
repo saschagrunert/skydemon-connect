@@ -2689,6 +2689,10 @@ export interface AircraftPage {
   tanks: AircraftTanks | null;
   weights: AircraftWeights | null;
   rate: Rate | null;
+  /** As Plan.known, null without SkyDemon's aircraft. */
+  known: Known | null;
+  /** As Plan.crossLimitKt. */
+  crossLimitKt: number;
   /** The two aircraft of SkyDemon's, null unless beside is one. */
   pair: AircraftPair | null;
 }

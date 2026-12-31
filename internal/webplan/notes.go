@@ -97,20 +97,22 @@ type adder func(code NoteCode, check bool, format string, args ...any)
 func runwayNote(fields []PlanField, limitKt int, add adder) {
 	short, lacks := fieldsWith(fields, distances.Short)
 	tight, _ := fieldsWith(fields, distances.Tight)
-	tight = slices.DeleteFunc(tight, func(name string) bool { return slices.Contains(short, name) })
+	tight = slices.DeleteFunc(tight, func(name string) bool {
+		return slices.Contains(short, strings.TrimPrefix(name, alternatePrefix))
+	})
 
 	var sentences []string
 	for _, name := range short {
 		sentences = append(sentences,
-			fmt.Sprintf("%s is %s m too short.", name, prose.Thousands(lacks[name])))
+			fmt.Sprintf("%s is %s m too short.", begun(name), prose.Thousands(lacks[name])))
 	}
 
 	switch len(tight) {
 	case 0:
 	case 1:
-		sentences = append(sentences, tight[0]+" is tight.")
+		sentences = append(sentences, begun(tight[0])+" is tight.")
 	default:
-		sentences = append(sentences, prose.Listed(tight)+" are tight.")
+		sentences = append(sentences, begun(prose.Listed(tight))+" are tight.")
 	}
 
 	if over := crossed(fields); len(over) > 0 {
@@ -123,8 +125,12 @@ func runwayNote(fields []PlanField, limitKt int, add adder) {
 	}
 }
 
-// fieldsWith are the fields whose runway taken has a verdict, by what a
-// sentence calls them, each once, and the most each lacks.
+// alternatePrefix is what an alternate that has a name is called with: it may be
+// where the flight starts, too, with a runway that is long enough to do so.
+const alternatePrefix = "alternate "
+
+// fieldsWith are the fields whose runway taken has a verdict, as within a
+// sentence, each once, and the most each lacks.
 func fieldsWith(fields []PlanField, verdict distances.Verdict) ([]string, map[string]int) {
 	var names []string
 
@@ -136,7 +142,12 @@ func fieldsWith(fields []PlanField, verdict distances.Verdict) ([]string, map[st
 			continue
 		}
 
-		name := fields[i].called()
+		name := called(fields[i].Role, &fields[i].Airfield)
+		if fields[i].Role == RoleAlternate && name != called(RoleAlternate, &Airfield{}) &&
+			!slices.Contains(names, name) {
+			name = alternatePrefix + name
+		}
+
 		if _, ok := lacks[name]; !ok {
 			names = append(names, name)
 		}
@@ -166,14 +177,16 @@ func crossed(fields []PlanField) []string {
 	return names
 }
 
-// called is what a sentence calls f as it begins.
-func (f *PlanField) called() string {
-	name := called(f.Role, &f.Airfield)
-	if f.Airfield.Coded || f.Airfield.Name != "" {
-		return name
+// begun is what a sentence begins with, of what called and fieldsWith give: a
+// code or a name stays as it is.
+func begun(name string) string {
+	for _, word := range []string{"the ", alternatePrefix} {
+		if strings.HasPrefix(name, word) {
+			return strings.ToUpper(name[:1]) + name[1:]
+		}
 	}
 
-	return strings.ToUpper(name[:1]) + name[1:]
+	return name
 }
 
 // called is what a sentence calls an airfield of a flight: a position is none

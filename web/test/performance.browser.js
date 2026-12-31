@@ -26,6 +26,7 @@ import {
   open,
   settled,
   tap,
+  forgetAll,
 } from "./pilot.js";
 
 /** The name of each power, with its figures. */
@@ -100,7 +101,7 @@ browserTest(
     );
 
     // Of the example's flight it is the planned altitude and power.
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, "EDKB-EDFE.flightplan");
     await page.locator(".plan .facts").waitFor();
     await goTo(page, "aircraft");
@@ -261,7 +262,7 @@ browserTest(
     await open(page, await changed("EDKB-EDFE.flightplan", heavier));
     await page.locator(".told").getByText("is the new one now").waitFor();
     await goTo(page, "aircraft");
-    assert.equal(await page.locator(".chip").count(), 2);
+    assert.equal(await page.locator(".chip:not(.add)").count(), 2);
     await page.locator(".chip").getByText("D-EXXX").click();
     await altitude(page).locator("output").getByText("7,500 ft").waitFor();
     const beside = act(page, "beside").locator("option:checked");
@@ -374,7 +375,7 @@ browserTest(
     await page.setViewportSize({ width: 1024, height: 900 });
     await settled(page);
     const [list, ...chips] = await page
-      .locator(".pick, .chip")
+      .locator(".pick, .chip:not(.add)")
       .evaluateAll((all) =>
         all
           .map((one) => one.getBoundingClientRect())
@@ -517,7 +518,7 @@ browserTest(
           of,
         );
       }
-      await tap(page, "forget-all");
+      await forgetAll(page);
       await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
     }
   },
@@ -636,7 +637,7 @@ browserTest(
       await settled(page);
     };
     const forget = async () => {
-      await tap(page, "forget-all");
+      await forgetAll(page);
       await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
     };
     await show("nine powers, with long names");
@@ -691,7 +692,7 @@ browserTest(
       .getByText("75 % isn't here: it has no burn at 8,000 ft in SkyDemon.")
       .waitFor();
     await cell(page, "Fastest").getByText("75 % at 16,000 ft").waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, CESSNA);
     await page.locator(".chip").getByText("D-EYYY").click();
     await compareWith(page, "D-EXXX");
@@ -740,7 +741,7 @@ browserTest(
     await page
       .getByText("The flight's 17,500 ft is above its ceiling.")
       .waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, CESSNA);
     await page.locator(".chip").getByText("D-EXXX").click();
     await compareWith(page, "D-EYYY");
@@ -754,7 +755,7 @@ browserTest(
     // Said where the figure is that nobody can fly.
     const heavy = "full tanks are 9 kg too heavy, even with nobody aboard.";
     await page.locator(".perf").getByText(heavy).waitFor();
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, CESSNA);
     await page.locator(".chip").getByText("D-EXXX").click();
     await compareWith(page, "D-EYYY");

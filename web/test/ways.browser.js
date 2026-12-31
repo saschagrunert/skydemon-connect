@@ -168,7 +168,7 @@ browserTest(
     await tap(page, "import");
     await importAs(page, "pilot");
     // What is missing is said once, where the way on is.
-    const need = /^SimBrief planned it for DEXXX/;
+    const need = /^DEXXX.* isn't here: its file brings/;
     await page.locator(".need").getByText(need).waitFor();
     assert.equal(await page.getByText(need).count(), 1);
 
@@ -216,7 +216,7 @@ const STAGES = {
     await page.waitForTimeout(550);
   },
   "SimBrief's plan": async (page) => {
-    await tap(page, "another");
+    await tap(page, "flights");
     await tap(page, "import");
     await importAs(page, "pilot");
     await page.locator(".only").waitFor();

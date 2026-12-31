@@ -40,7 +40,10 @@ const facts = (page) => textOf(page.locator(".facts"));
 const notes = (page) => textOf(page.locator(".notes"));
 /** The flights there are to go to. */
 const flights = async (page) =>
-  Promise.all((await page.locator(".leg").all()).map(textOf));
+  (await Promise.all((await page.locator(".leg").all()).map(textOf))).map(
+    // What its mark says aloud is of the flight's state.
+    (words) => words.replace(/ , to check$/, ""),
+  );
 const show = (page, title) =>
   page.locator(".leg").filter({ hasText: title }).click();
 
@@ -75,7 +78,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
         await facts(page),
         /^Takeoff 20 Jun, 15:15Z ?, landing 15:56Z 74 NM, VFR/,
       );
-      assert.match(await answers(page), /^Time 41 min as planned/);
+      assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
       assert.match(
         await notes(page),
         /Added at the altitudes of the way there: check that they suit this direction\./,
@@ -94,7 +97,7 @@ for (const [device, options] of Object.entries({ PC, phone: PHONE })) {
       await says(page, "EDKB-EDFE");
       assert.equal(await answers(page), there);
       await add(page);
-      assert.match(await answers(page), /^Time 41 min as planned/);
+      assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
       assert.equal(
         await page.evaluate(() => document.activeElement.textContent),
         "EDFE-EDKB",

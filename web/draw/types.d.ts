@@ -72,6 +72,8 @@ export interface Drawing {
   probe(nm: number | null): void;
   /** How high it is, in px. */
   readonly height: number;
+  /** How to read its figures, where it has no room to say so, else "". */
+  readonly unsaid: string;
   /** Takes it out of the page. */
   destroy(): void;
 }
@@ -104,11 +106,12 @@ export type Words = string | Span[];
 export interface Span {
   text: string;
   /**
-   * "warning" is the amber dot before what is wrong, "open" the ring before
-   * what is only to know, "clear" the words of either, in the text's own
-   * colour, "" as the words around.
+   * "warning" is the amber triangle before what to look at, "bad" the red
+   * cross before what isn't enough, "open" the ring before what is only to
+   * know, "clear" the words of each, in the text's own colour, "" as the
+   * words around.
    */
-  as: "" | "bold" | "warning" | "open" | "clear";
+  as: "" | "bold" | "warning" | "bad" | "open" | "clear";
 }
 
 export type Phase = "climb" | "cruise" | "descent";

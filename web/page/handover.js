@@ -148,13 +148,9 @@ function toSimBrief(app, flight, plan, missing) {
   const quiet = isCounted(plan) && isNewFile(flight, plan);
   const more = quiet ? newFile(app, flight, plan) : null;
   const { simbrief } = app.flightState(flight.id);
-  // A big screen says it below the buttons. What was done last leads on.
-  const saved = !big && quiet ? savedAs(app, flight, plan) : null;
-  const file = saved && saved.at > (simbrief?.at ?? 0) && fileSaid(app, saved);
   const to = simbriefLink(app, flight, plan);
   if (to === null) {
     return [
-      file,
       h(
         "div",
         { class: "done" },
@@ -166,15 +162,26 @@ function toSimBrief(app, flight, plan, missing) {
   }
 
   if (simbrief && isDone(app, flight, plan)) {
+    // A bar has room for two: once more only once there is nothing to save.
+    const isSaved = !more || savedAs(app, flight, plan) !== null;
     return [
-      file,
-      said(
-        "Opened in SimBrief",
-        simbrief.at,
-        !file && whatNext(app, flight, plan, to),
-        again(app, flight, plan, to),
-      ),
-      missing,
+      big
+        ? said(
+            "Opened in SimBrief",
+            simbrief.at,
+            whatNext(app, flight, plan, to),
+            again(app, flight, plan, to),
+          )
+        : isSaved &&
+          // The bar stays as high as it is: it opens SimBrief once more.
+          button("to-simbrief", "SimBrief", opens(app, flight, plan), {
+            href: to.url,
+            class: "opened",
+            small: [tick(), h("b", null, zulu(simbrief.at))],
+            label: `Opened in SimBrief ${zulu(simbrief.at)}. Again`,
+          }),
+      // It has no room for three, and the page asks for the aircraft, too.
+      big && missing,
       button(
         "import",
         forms(
@@ -192,14 +199,13 @@ function toSimBrief(app, flight, plan, missing) {
             ),
         },
       ),
-      more,
+      (big || !isSaved) && more,
     ];
   }
   const about = isCounted(plan)
     ? aboutFlight(app, flight, plan, to)
     : { small: big && "the route and its altitude" };
   return [
-    file,
     missing,
     button(
       "to-simbrief",
@@ -256,8 +262,19 @@ const opens = (app, flight, plan) => (/** @type {Event} */ event) => {
     whole: true,
     departure: departureOf(app, flight, plan),
   };
+  const next = !app.room.big && to && whatNext(app, flight, plan, to);
   // After the browser followed the link, which this takes away.
-  setTimeout(() => showDone(app, "import"));
+  setTimeout(() => {
+    if (next) {
+      // It stays: it is to be done in SimBrief.
+      app.state.notice = {
+        lines: [["In SimBrief:", next]],
+        more: "",
+        ways: [],
+      };
+    }
+    showDone(app, "import");
+  });
 };
 
 /**
@@ -337,8 +354,8 @@ const LEFT = /** @type {Record<SimBriefLink["left"][number], string>} */ ({
 });
 
 /**
- * What to do in SimBrief. A small screen says only what SimBrief wasn't told:
- * its bar has the page's room, and stays.
+ * What to do in SimBrief. A small screen says only what SimBrief wasn't told,
+ * as a notice, see opens.
  *
  * @param {App} app
  * @param {Flight} flight
@@ -352,7 +369,7 @@ function whatNext(app, flight, plan, to) {
     ...to.left.map((what) => LEFT[what]),
   ].filter(Boolean);
   if (!app.room.big) {
-    return left.length > 0 && left;
+    return left.length > 0 ? left : null;
   }
   const craft = craftName(app, flight, plan);
   const past = notSent(to, departureOf(app, flight, plan));
@@ -379,10 +396,24 @@ function toSkyDemon(app, flight, plan, missing) {
   const save = () => saveFile(app, flight, plan);
   const { skydemon } = app.flightState(flight.id);
   if (skydemon && isDone(app, flight, plan)) {
+    const how = skydemon.shared ? "Shared" : "Saved";
     return [
-      fileSaid(app, skydemon),
+      big && fileSaid(app, skydemon),
       missing,
-      button("save-file", "Save again", save),
+      button(
+        "save-file",
+        ["Save", h("span", { class: "once-more" }, " again")],
+        save,
+        {
+          label: big ? "" : `${how} ${zulu(skydemon.at)}. Save again`,
+          small: !big && [
+            tick(),
+            // Which the narrowest have no room for.
+            h("span", { class: "once-more" }, how, " "),
+            h("b", null, zulu(skydemon.at)),
+          ],
+        },
+      ),
     ];
   }
   const options = {
@@ -515,9 +546,37 @@ function saveFile(app, flight, plan) {
       shared: how === "shared",
     };
     savedPower(app, flight.id);
+    if (!app.room.big) {
+      // Once, and not in the bar, which stays as high as it is.
+      app.state.notice = howToOpen(app, app.flightState(flight.id).skydemon);
+    }
     showDone(app, "save-file");
   });
 }
+
+/**
+ * How a file that was just saved gets into SkyDemon, on a small screen.
+ *
+ * @param {App} app
+ * @param {Done | null} done
+ * @returns {import("./types.d.ts").Notice | null}
+ */
+const howToOpen = (app, done) =>
+  done && {
+    isFine: true,
+    stays: true,
+    lines: [
+      openSaved(
+        app,
+        h("span", { class: "called" }, bare(done.name)),
+        done.shared,
+      ),
+    ],
+    more: done.whole
+      ? ""
+      : "It is without aircraft, fuel and people: set them in SkyDemon.",
+    ways: [],
+  };
 
 /**
  * Why there is no file.
@@ -640,7 +699,7 @@ function aboutFlight(app, flight, plan, to = null) {
   const parts = [via, level, craft].filter(Boolean);
   const title = isShort(flight.title) && !via ? flight.title : "";
   const full = [
-    title && h("span", { class: "who" }, nb(title), ", "),
+    title && h("span", { class: "of-route" }, nb(title), ", "),
     parts.map((part, i) => h("span", null, i > 0 && ", ", nb(part))),
   ];
 

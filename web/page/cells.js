@@ -4,11 +4,14 @@
  */
 
 /** @import { AircraftBalance, AircraftPage, AircraftTanks, AircraftWeights, Value } from "../planner.d.ts" */
+/** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 
 import { limitsPart } from "./balance.js";
+import { openOwnOf } from "./distancesheet.js";
 import { h } from "./dom.js";
-import { classes, dot, nb } from "./parts.js";
+import { classes, dot, link, nb } from "./parts.js";
+import { m } from "./runwaywords.js";
 import { listed, number, tenth, valueText, weight } from "./text.js";
 
 /** What stands for what SkyDemon has a place for, but nothing in it. */
@@ -136,7 +139,7 @@ export function weightsPart(weights, balance, picture) {
 const payloadCell = (kg) =>
   kg < 0
     ? cell("Payload", "none", [
-        dot(),
+        dot("red"),
         `full tanks are ${weight(-kg)} too heavy`,
       ])
     : cell("Payload", weight(kg), "with full tanks, pilot included");
@@ -146,6 +149,43 @@ const payloadCell = (kg) =>
  * @returns {[string, string]}
  */
 const arms = (all) => [listed(all.map(number)), "mm"];
+
+/**
+ * What it needs of a runway, and the most crosswind the pilot wants with it.
+ *
+ * @param {App} app
+ * @param {AircraftPage} page
+ */
+export function fieldsPart(app, { skydemon, known, crossLimitKt }) {
+  if (!skydemon || !known) {
+    return null;
+  }
+  const { own, book } = known;
+  const need = (
+    /** @type {string} */ name,
+    /** @type {"takeoffM" | "landingM"} */ of,
+  ) =>
+    cell(
+      name,
+      own[of] || book[of] ? m(own[of] || book[of]) : null,
+      own[of] > 0 ? "yours" : book[of] > 0 && "over 50\u00a0ft",
+    );
+  const hasAny = own.takeoffM + own.landingM + crossLimitKt > 0 || known.by;
+  return section(
+    "Takeoff and landing",
+    cells([
+      need("Takeoff", "takeoffM"),
+      need("Landing", "landingM"),
+      cell(
+        "Most crosswind",
+        crossLimitKt > 0 ? `${crossLimitKt}\u00a0kt` : null,
+      ),
+    ]),
+    link("own", hasAny ? "Change" : "Enter them", () =>
+      openOwnOf(app, skydemon.id),
+    ),
+  );
+}
 
 /**
  * What a flight plan says of it.

@@ -12,9 +12,11 @@ import {
   PHONE,
   answered,
   changed,
+  limitsOf,
   open,
   settled,
   showReports,
+  sourcesOf,
   tap,
   tappable,
   textOf,
@@ -65,7 +67,9 @@ const lane = (page, i) => page.locator(".lane").nth(i);
 const reports = (page, i) => lane(page, i).locator(".reports");
 const summary = (page, i) => reports(page, i).locator("summary");
 const line = (page) => page.locator(".reporting");
-const says = (page, i) => textOf(lane(page, i));
+const says = async (page, i) =>
+  // Its facts are chips, with a comma between them for a screen reader.
+  (await textOf(lane(page, i))).replace(/ (?=[,.])/g, "");
 
 /** Counts the forecast, and has what comes with it shown. */
 async function addAll(page, texts, sky) {
@@ -100,7 +104,7 @@ windTest(
     // its METAR alone.
     assert.deepEqual([...sky.reports].sort(), ASKED);
     assert.match(
-      await textOf(page.locator(".runways > .fine").last()),
+      await sourcesOf(page),
       / METAR and TAF of NOAA, by metars\.eu, clouds above ground\. A guide: /,
     );
 
@@ -217,10 +221,7 @@ windTest(
       await textOf(page.locator(".facts")),
       `${facts}, rain at EDFE`,
     );
-    assert.match(
-      await textOf(page.locator(".limits")),
-      /ICON-D2 at the airfields\./,
-    );
+    assert.match(await limitsOf(page), /ICON-D2 at the airfields\./);
 
     // The sheet has the same, and names the wind of a runway that has another.
     await tap(page, "runway-to");

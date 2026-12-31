@@ -11,7 +11,7 @@
 import { symbolParts } from "../draw/sky.js";
 import { windText } from "../draw/words.js";
 import { h, s } from "./dom.js";
-import { classes } from "./parts.js";
+import { classes, dot } from "./parts.js";
 import {
   altitudeText,
   fuelUnit,
@@ -281,7 +281,7 @@ const inFeet = (ft, levels) => [
 ];
 
 /**
- * What is left over a point, in amber where there is nothing any more, and
+ * What is left over a point, marked where there is nothing any more, and
  * without its tenths where there is no room for them, see style.css.
  *
  * @param {number} left
@@ -289,7 +289,7 @@ const inFeet = (ft, levels) => [
  */
 const fuelLeft = (left) =>
   left < 0
-    ? [h("i", { class: "dot amber" }), "0"]
+    ? [dot("red"), "0"]
     : [
         h("b", { class: "tenths" }, tenth(left)),
         h("b", { class: "whole" }, number(Math.round(left))),
@@ -386,8 +386,11 @@ function pointAt(app, table, { flown }, probe) {
   table.addEventListener("click", (event) => {
     const row = rowOf(event);
     if (row) {
-      const isOn = row.classList.contains("on");
-      show(isOn && app.room.touch ? -1 : Number(row.dataset.leg));
+      const isOn = row.classList.contains("on") && app.room.touch;
+      show(isOn ? -1 : Number(row.dataset.leg));
+      if (!isOn) {
+        showReading(row);
+      }
     }
   });
   table.addEventListener("pointerover", (event) => {
@@ -401,6 +404,28 @@ function pointAt(app, table, { flown }, probe) {
       show(-1);
     }
   });
+}
+
+/**
+ * Has what the drawing reads out be seen, where that is a little above the
+ * screen: not where the line tapped would leave it below for that.
+ *
+ * @param {HTMLElement} row
+ */
+function showReading(row) {
+  const reading = document.querySelector(".hero .fd-readout");
+  const bar = document.querySelector(".bar");
+  if (!reading) {
+    return;
+  }
+  const above = 8 - reading.getBoundingClientRect().top;
+  const below =
+    window.innerHeight -
+    (bar?.clientHeight ?? 0) -
+    row.getBoundingClientRect().bottom;
+  if (above > 0 && above <= below) {
+    window.scrollBy({ top: -above });
+  }
 }
 
 /**

@@ -170,7 +170,8 @@ export function headElements(frame) {
 
 /**
  * How to read the figures, at the foot, and on a PC the fuel of each phase
- * where a block is too small for its own.
+ * where a block is too small for its own. Below keys, where there is the least
+ * room, the page says it in its own words, see Drawing.unsaid.
  *
  * @param {Frame} frame
  * @param {Scene} scene
@@ -179,6 +180,10 @@ export function headElements(frame) {
 export function footElements(frame, { pick, others, windOf }, unit) {
   const isBlown = [pick, ...others].every(({ path }) => path.length === 0);
   const { small, width, lines } = frame;
+  const forms = isBlown ? [`Wind for ${windOf}.`] : footForms(pick, windOf);
+  if (frame.keys) {
+    return { note: plain(forms[0]), elements: [] };
+  }
   /** @type {string} */
   let sums = "";
   if (frame.rows && blockWords(frame, pick, unit).includes(null)) {
@@ -190,12 +195,7 @@ export function footElements(frame, { pick, others, windOf }, unit) {
       .join(", ");
   }
   const room = width - (sums ? widthOf(sums, small) + 24 : 0);
-  const notes = fittingLines(
-    isBlown ? [`Wind for ${windOf}.`] : footForms(pick, windOf),
-    room,
-    small,
-    lines,
-  );
+  const notes = fittingLines(forms, room, small, lines);
   // As large as the page's words, which go on below it, where it fits.
   const isLarge = !frame.rows && widthOf(notes[0], frame.size) <= room;
   const elements = notes.map((line, i) =>

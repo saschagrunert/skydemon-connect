@@ -26,6 +26,7 @@ import {
   settled,
   tap,
   textOf,
+  forgetAll,
 } from "./pilot.js";
 import {
   BACK,
@@ -170,7 +171,7 @@ windTest(
     };
     const before = await places();
     assert.equal(await line(page), "Getting it Still air until it is here");
-    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
     // Paler as long as they are for the moment, but to be read.
     assert.equal(await page.locator(".nums.waits").count(), 1);
     assert.deepEqual(await faults(page, { touch: true }), []);
@@ -227,7 +228,7 @@ windTest(
   async ({ page, sky }) => {
     await until(page, "failed");
     assert.equal(await line(page), "No forecast can't be reached Try again");
-    assert.match(await answers(page), /^Time 41 min as planned/);
+    assert.match(await answers(page), /^Time 41 min (as planned|cost 164)/);
     assert.equal(await page.locator(".nums.waits").count(), 0);
     assert.equal(await sheet(page).count(), 0);
     assert.equal(await page.locator(".told").count(), 0);
@@ -497,7 +498,7 @@ windTest(
         return slow;
       };
     });
-    await act(page, "forget-all").click();
+    await forgetAll(page);
     await act(page, "forget-yes").click();
     await next();
     await page.waitForTimeout(PASSED);
@@ -783,7 +784,7 @@ windTest(
     await words.waitFor();
     assert.equal(await always(page), true);
 
-    await act(page, "forget-all").click();
+    await forgetAll(page);
     await sheet(page).getByText("the switch of the forecast").waitFor();
     await tap(page, "forget-yes");
     await awake(page);

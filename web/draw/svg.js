@@ -100,13 +100,20 @@ export const text = (x, y, words, attributes = {}) =>
   );
 
 /**
- * The dot of a warning, or its ring, is as large as the page's, and in the middle of the
- * figures behind it: raised, and they are set down again.
+ * The mark of a warning, or a ring, is as large as the page's, and in the
+ * middle of the figures behind it: raised, and they are set down again.
  *
  * @type {Partial<Record<string, string>>}
  */
-const RAISED = { warning: "-0.09em", open: "-0.09em", clear: "0.068em" };
-const DOT_SIZE = 0.76;
+const RAISED = {
+  warning: "-0.09em",
+  bad: "-0.09em",
+  open: "-0.09em",
+  clear: "0.068em",
+};
+/** The spans that are such marks. */
+const MARKS = new Set(["warning", "bad", "open"]);
+const MARK_SIZE = 0.76;
 
 /**
  * The path through places, each x and y, "" for none.
@@ -127,7 +134,7 @@ export const sharp = (x) => Math.round(x - 0.5) + 0.5;
 
 // The words are measured before they are set, by the same font. Bold ones
 // among others have a wider space, so that a figure stands close to its
-// unit, and a warning's dot is smaller: see .fd-bold and .fd-warning in
+// unit, and a mark is smaller: see .fd-bold and .fd-warning in
 // draw.css.
 const FAMILY = "Inter, system-ui, sans-serif";
 const BOLD_SPACE = 0.06;
@@ -150,9 +157,9 @@ export const forgetWidths = () => measured.clear();
 export function widthOf(words, size, allBold = false) {
   let width = 0;
   for (const span of spans(words)) {
-    const isDot = span.as === "warning" || span.as === "open";
-    const weight = allBold || span.as === "bold" ? 700 : 400;
-    const px = isDot ? size * DOT_SIZE : size;
+    const weight =
+      allBold || span.as === "bold" || span.as === "bad" ? 700 : 400;
+    const px = MARKS.has(span.as) ? size * MARK_SIZE : size;
     const font = `${weight} ${px}px ${FAMILY}`;
     const spaces = span.as === "bold" ? span.text.split(" ").length - 1 : 0;
     width += spanWidth(span.text, font) + spaces * size * BOLD_SPACE;
@@ -211,15 +218,16 @@ export function cut(text, most, size, allBold = false) {
  * @param {T[]} forms
  * @param {number} most px
  * @param {number} size
+ * @param {boolean} [allBold]
  * @returns {T}
  */
-export const firstFitting = (forms, most, size) =>
-  forms.find((words) => widthOf(words, size) <= most) ??
+export const firstFitting = (forms, most, size, allBold = false) =>
+  forms.find((words) => widthOf(words, size, allBold) <= most) ??
   forms[forms.length - 1];
 
 /** What stays with the word before it, and what with the one behind it. */
 const UNIT = /^(L|imp|gal|kg|lb|NM|mm|min|ft|h|%)(?![a-z])/;
-const HEAD = /(^|\s)([●○]|\d+ h)$/;
+const HEAD = /(^|\s)([▲⊗○]|\d+ h)$/;
 
 /**
  * Words in as many lines as they need, broken at a space, but not between

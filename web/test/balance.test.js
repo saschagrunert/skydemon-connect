@@ -77,12 +77,12 @@ test("a flight that would be outside later is told with how much is left", () =>
 test("a flight outside is told by how much, of what and since when", () => {
   const outside = (...all) => said(balanceOf("outside", { outside: all }));
   assert.deepEqual(outside(breach("aft", 6)), [
-    "amber",
+    "red",
     "Outside, 6 mm too far aft",
     "Past the limit from the start.",
   ]);
   assert.deepEqual(outside(breach("forward", 1204, { min: 12, left: 50 })), [
-    "amber",
+    "red",
     "Outside, 1,204 mm too far forward",
     "Past the limit after 12 min.",
   ]);
@@ -98,14 +98,14 @@ test("a flight outside is told by how much, of what and since when", () => {
     "Past the limit at landing.",
   );
   assert.deepEqual(outside(breach("aft", 11), breach("heavy", 28)), [
-    "amber",
+    "red",
     "Outside, 11 mm too far aft",
     "From the start. Also 28 kg too heavy.",
   ]);
   assert.deepEqual(
     outside(breach("heavy", 28), breach("aft", 2, { min: 12, left: 50 })),
     [
-      "amber",
+      "red",
       "Outside, 28 kg too heavy",
       "From the start. Also 2 mm too far aft.",
     ],
@@ -121,7 +121,7 @@ test("what is over the maximum weight is not told once more", () => {
     said(balanceOf("outside", { outside: all }), "L", over);
   assert.equal(outside(28, breach("heavy", 28)), null);
   assert.deepEqual(outside(28, breach("aft", 11), breach("heavy", 28)), [
-    "amber",
+    "red",
     "Outside, 11 mm too far aft",
     "Past the limit from the start.",
   ]);

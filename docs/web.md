@@ -76,10 +76,10 @@ envelope, each with its weight">
   generated last, by your username or pilot ID. If that fails, the page
   has a link to the plan, to save it and open it as a file.
 
-Your last five flights then stay on the start page, also after you closed
-the tab: one tap opens one as you left it, with the aircraft and all else
-you picked. What was open together, a trip or several routes to compare,
-is one of them. The day is that of the file, when SkyDemon saved it or
+Your last five flights then stay on the start page, **Flights** on a tablet
+or phone, also after you closed the tab: one tap opens one as you left it,
+with the aircraft and all else you picked. What was open together, a trip or
+several routes to compare, is one of them. The day is that of the file, when SkyDemon saved it or
 SimBrief made the plan, and stands above the route, too, unless it is
 today: what you changed in SkyDemon since isn't in it, so open the file
 again. Then it takes the place of the one before here, too.
@@ -205,10 +205,15 @@ how much that is. A power the route names and its aircraft doesn't have is
 taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
-Below the flight's line stand the hills on its way, amber where they are less
-than 1,000 ft below it, see [the highest ground](#the-highest-ground). Behind it
+Below the flight's line stand the hills on its way, and a choice that is low
+above them has a mark, see [the highest ground](#the-highest-ground). Behind it
 the sky is blue at [night](#night), and with a forecast has its
 [clouds](#clouds-and-0-c).
+
+Where there is no room for rows, as on a phone, each choice is a key. Beside
+the plan's own time and fuel the others have only how much more or less they
+take, green where that is less. **least fuel** and **quickest** mark the best
+of them, where nothing is wrong with it.
 
 Below the route's name stand the takeoff and the landing in UTC, e.g.
 `Takeoff 14:00Z, landing 14:36Z`: the landing is later by the time shown, so
@@ -233,10 +238,24 @@ you take back doesn't count unless you saved it for SkyDemon. SkyDemon's
 routes keep their power, and so does an open SimBrief plan until the page is
 loaded again.
 
-Amber marks what to check first: fuel that doesn't last, that is
-[below the minimum](#fuel-and-reserves), or that lasts less than 30
-minutes after the landing, a weight over the maximum, and a balance
-outside of its limits, or one that depends on the tanks.
+Four marks say how it is, by their shape as well as by their colour:
+
+- **A tick** is on what is within its limits, as far as the page knows it.
+- **A red cross in a ring** is on what is wrong: fuel that doesn't last or is
+  [below the minimum](#fuel-and-reserves), a weight over the maximum, a
+  balance outside of its limits, a runway that is too short, and an altitude
+  no higher than the ground near the way.
+- **An amber triangle** is on what to look at: fuel for less than 30 minutes
+  after the landing, a balance that depends on the tanks, a runway that is
+  tight, too much crosswind, and an altitude less than 1,000 ft above the
+  ground near the way.
+- **A ring** is on what the page doesn't know, or has taken for granted.
+
+On a tablet or phone four tiles below the three numbers have these marks for
+the **Fuel**, the **Balance** and the **Runways**, each with what is to spare,
+and the **Weather** at the airfields. A tap on one opens its card or its part
+further down, which has the rest. The cards are short there: a tap on a
+card's name opens it, and one on **Not checked** what the figures leave out.
 
 ### Forecast
 
@@ -350,10 +369,11 @@ The drawing has the ground as hills below the flight's line: at each place of
 the way the highest within 5 NM of it, and `▲ 2,900 ft` at the highest of
 all. Nearer to the two airfields it is only what is nearer to you than they are.
 
-What of it is less than 1,000 ft below the altitude of the leg is amber. Only
-then the page also says how low you are, e.g.
-`400 ft below the highest ground within 5 NM.`, for a route of several
-altitudes with the leg where that is the least.
+What of it is less than 1,000 ft below the altitude of the leg is amber, and
+red where it is as high as that or higher. Only then the page also says how low
+you are, e.g. `400 ft below the highest ground within 5 NM.`, for a route of
+several altitudes with the leg where that is the least. The altitudes to pick
+from have a triangle or a cross in a ring for the same.
 
 **It is a hint, not a check**: that nothing is marked doesn't make an altitude
 safe, and terrain stays among what is `Not checked`. Look at the chart.
@@ -364,9 +384,9 @@ safe, and terrain stays among what is `Not checked`. Look at the chart.
 - **In the climb and the descent** the flight's own line is amber where it is
   less than 1,000 ft above the hills, and red where it is below them. Near the
   airfields you are always low: that begins 1,000 ft above them, and amber is only
-  for what is higher than half of your height above the airfield. The words, and the
-  amber of the hills, go by the altitudes of the legs alone, or by how high the
-  flight gets where that is lower.
+  for what is higher than half of your height above the airfield. The words, the
+  colours of the hills and the marks of the altitudes go by the altitudes of the
+  legs alone, or by how high the flight gets where that is lower.
 - **The hills are what is beside you, too**, not only what you fly over: one
   drawn above the line may be 5 NM to the side.
 - **Flight levels** are taken as altitudes. With a QNH below 1013 you
@@ -427,10 +447,11 @@ SkyDemon's.
 
 ## Fuel and reserves
 
-Below what is left at the landing stands how far that is above or below
-the minimum: the fuel the flight needs with its reserves. The card
-**Fuel** says what it covers, and has the lines of SkyDemon's "Minimum
-Fuel", from the taxi fuel to the final reserve, but none that is 0.
+Below what is left at the landing, or on the tile **Fuel**, stands how far
+that is above or below the minimum: the fuel the flight needs with its
+reserves. The card **Fuel** says what it covers, and has the lines of
+SkyDemon's "Minimum Fuel", from the taxi fuel to the final reserve, but none
+that is 0.
 
 - Fuel that doesn't last to the destination is **short** first, with how
   far it gets. What the reserves lack stands below that.
@@ -464,19 +485,19 @@ Fuel", from the taxi fuel to the final reserve, but none that is 0.
   and says so: **with usual fuel**, **with full tanks**.
 - Where the wind is too strong to reach the alternate, nothing is said of
   the reserves either.
-- In **Compare** an amber dot marks a choice below the minimum. A ring
+- In **Compare** a red mark is on a choice below the minimum. A ring
   marks one the page knows less of than of the others, so that it isn't
   taken for the better one, e.g. a route **without alternate**. Where there
   is no room for that, it is **unclear**.
 
 ## Weight and balance
 
-Below the takeoff weight stands whether the flight is within the balance
-limits of the aircraft. The card **Weight and balance** has what the weight
-is made of, up to the maximum, and the envelope of the limits: in it are the
-takeoff, the landing and the aircraft without fuel, each with its weight, and
-how far it is to the nearer limit, or how far beyond it. What is over a limit
-stands first on the card, with an amber dot.
+Below the takeoff weight, or on the tile **Balance**, stands whether the
+flight is within the balance limits of the aircraft. The card **Weight and
+balance** has what the weight is made of, up to the maximum, and the envelope
+of the limits: in it are the takeoff, the landing and the aircraft without
+fuel, each with its weight, and how far it is to the nearer limit, or how far
+beyond it. What is over a limit stands first on the card, with a red mark.
 
 - To check the arms against SkyDemon's, tap the envelope, point at it with
   the mouse or go to it with the Tab key: the three then show their arms
@@ -511,7 +532,8 @@ Below the legs stands, for the takeoff, the landing and the alternate, how
 much runway the flight needs to or from 50 ft, and how much is **left** or
 **too short**. A line above the drawing has what is left at each, e.g.
 `290 m left at EDKB, 520 m at EDFE`, or which one is too short or tight, and
-leads there. A ring before it marks what isn't sure, as long as the wind or
+leads there; on a tablet or phone the tile **Runways** has the least of them. A
+ring before it marks what isn't sure, as long as the wind or
 the temperature isn't known, rain is forecast but the figures are for a dry
 runway, or an airfield isn't checked. All runways are drawn to one scale, as
 you fly them, from the left to the right. One of more than 2,000 m that is
@@ -522,13 +544,13 @@ there.
 <p>
 <img src="images/web/runways-1440.png" width="720"
 alt="Runway 29 of EDKB, 800 m long, with what the takeoff needs of it on the
-ground and in the air, 130 m left and an amber dot; below it the landing on
+ground and in the air, 130 m left and an amber triangle; below it the landing on
 runway 26 of EDFE, from its displaced threshold on, with more than 500 m left;
 under each a compass with the runway, the aircraft and the wind, its words,
 and the METAR and the TAF of the airport beside the airfield">
 </p>
 
-- **Tight**, with an amber dot, is a runway that is long enough, but has
+- **Tight**, with an amber triangle, is a runway that is long enough, but has
   less left than is **advised**: a third more for a takeoff, 43 % more for a
   landing. The hatching ends where that does.
 - With a forecast a small compass, north up, has the runway as it lies, the
@@ -552,7 +574,8 @@ and the METAR and the TAF of the airport beside the airfield">
 - A flight later in a trip may weigh more **without refuelling** than in its
   own file: then that counts, and the page says so.
 - **Your own figures** takes the distances of your aircraft's handbook, for
-  aircraft the page has none of, and in place of one it has.
+  aircraft the page has none of, and in place of one it has. The page
+  **Aircraft** has them, too, under **Takeoff and landing**.
 - The runways are OurAirports', which lacks some values: a displaced
   threshold it lacks counts as none, see
   [what isn't counted](distances.md#what-isnt-counted), and a direction it
@@ -600,8 +623,9 @@ and the AIP decide.
 ### Weather minima
 
 Where the ceiling or the visibility at an airfield is below your minima, an
-amber dot says so there, e.g. `ceiling 900 ft, below your 1,500 ft`, and a line
-above the drawing names the airfield. Type them in under **Your own figures**
+amber triangle says so there, e.g. `ceiling 900 ft, below your 1,500 ft`, and a
+line above the drawing names the airfield; on a tablet or phone the tile
+**Weather** has the triangle, too. Type them in under **Your own figures**
 of a runway, as **Lowest ceiling** and **Least visibility**: they are for all
 your aircraft. Without your own, a VFR flight has 1,500 ft and 5 km, what a
 control zone takes, and one by IFR has none. A thunderstorm is always marked,
@@ -619,8 +643,8 @@ also one at a station that isn't counted.
 
 **Most crosswind**, under **Your own figures** of a runway, is your own limit,
 or the one demonstrated in the handbook: where the crosswind or its gusts are
-over it, an amber dot and e.g. `over your 15 kt` say so, and in the runways to
-pick from each of those has the dot. Each of the forecast, the TAF and the
+over it, an amber triangle and e.g. `over your 15 kt` say so, and in the
+runways to pick from each of those has it. Each of the forecast, the TAF and the
 METAR that counts is compared, not only the wind of the figures, e.g. `METAR
 EDDK: 14 kt from the right, 21 in gusts, over your 12 kt`. Of a wind that
 varies, e.g. `250V330`, it is the most across between the two. What is only
@@ -650,7 +674,8 @@ a limit nothing is marked.
   or a quick flight, until you save it and open it there.
 
 Where a phone has both ways side by side, they are called **To SimBrief**
-and **Save file**.
+and **Save file**. Once you used one, its button has a tick and the time: a tap
+does it again.
 
 **Send or file**, on a PC below these, on a tablet or phone at the foot of the
 page, has the other ways:

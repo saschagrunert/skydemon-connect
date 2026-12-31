@@ -9,6 +9,7 @@ import places from "../../cmd/web/jstest/places.js";
 import { browserTest } from "./browsers.js";
 import { faults } from "./measures.js";
 import {
+  allOf,
   CESSNA,
   DA40,
   PC,
@@ -25,6 +26,7 @@ import {
   settled,
   tap,
   textOf,
+  forgetAll,
 } from "./pilot.js";
 
 const ROUTE = "Plauen - Zwickau.flightplan";
@@ -156,7 +158,7 @@ browserTest(
     }
 
     await goTo(other, "aircraft");
-    await tap(other, "forget-all");
+    await forgetAll(other);
     await other.locator(".pane").getByText("names of waypoints").waitFor();
     await Promise.all([other.waitForEvent("load"), tap(other, "forget-yes")]);
     await headline(other).getByText("Plan and compare").waitFor();
@@ -221,7 +223,7 @@ browserTest(
       .waitFor();
     await goTo(page, "aircraft");
     assert.match(
-      await textOf(page.locator(".stored")),
+      await allOf(page.locator(".stored")),
       /but your distances, minima, runways, rates and powers and the names of waypoints only until you close or reload this page\./,
     );
   },
@@ -262,7 +264,7 @@ browserTest(
     assert.deepEqual(await points(page), ["1", "2", "3"]);
 
     // From the start page, too.
-    await tap(page, "another");
+    await tap(page, "flights");
     await headline(page).getByText("Your flights").waitFor();
     await open(page, gpx(BONN, RHINE, BEACON, FOREST, EGELSBACH));
     await headline(page).getByText("EDKB").waitFor();
@@ -271,7 +273,7 @@ browserTest(
     assert.equal(await told(page).count(), 0);
 
     // Another route's file, from the same airfield: the wrong one.
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, gpx(BONN, [51, 7, "Elsewhere", ""]));
     await page
       .locator(".told")
@@ -429,7 +431,7 @@ browserTest(
       );
     await page.goto(url);
     await open(page, await route(DIRECT));
-    await tap(page, "another");
+    await tap(page, "flights");
     // Another route's from the same airfield.
     await open(page, gpx(PADOVA, [45, 12, "Elsewhere", ""]));
     const none = "None is a waypoint of a route open here.";
@@ -439,7 +441,7 @@ browserTest(
     assert.equal(await told(page).count(), 0);
     assert.deepEqual(await over(), ["probe eins", "probe zwei"]);
 
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, await route(FIELDS), gpx(...OVER_FIELDS));
     await headline(page).getByText("EDDP").waitFor();
     assert.equal(await told(page).count(), 0);
@@ -555,7 +557,7 @@ browserTest(
     assert.deepEqual(await names(page), [MILL[2], "Neuau", "ECHOX"]);
 
     await goTo(other, "aircraft");
-    await tap(other, "forget-all");
+    await forgetAll(other);
     await Promise.all([other.waitForEvent("load"), tap(other, "forget-yes")]);
     assert.deepEqual(await names(page), []);
     await open(page, gpx([10, 10, "Elsewhere", ""]));
@@ -595,6 +597,7 @@ browserTest(
   PC,
   async ({ page, url }) => {
     await page.goto(url);
+    await page.getByText("Which files").click();
     const about = page
       .locator(".fine-print p")
       .getByText(".gpx of the same route");

@@ -532,6 +532,15 @@ const blocksOf = (powers) => [
 ];
 
 /**
+ * A thin line below a figure, as long as its share of the most there is: a
+ * phone has no room for the blocks. The figure says the same.
+ *
+ * @param {number} of
+ */
+const share = (of) =>
+  h("i", { class: "share", style: { width: `${Math.round(80 * of)}%` } });
+
+/**
  * A block for the time and the burn, of the longest and the highest there
  * is. The figures beside it say the same.
  *
@@ -562,11 +571,17 @@ function figures({ unit, powers }, power, hasFull, longest, highest) {
   const { kt, burn, perUnit, hundred, full } = power;
   // There is nothing a single block could be longer than.
   const alone = powers.length === 1;
+  const quickest = Math.max(...powers.map((one) => one.kt));
   const td = (/** @type {string} */ name, /** @type {Child[]} */ ...content) =>
     h("td", { role: "cell", class: name }, content);
   return [
-    td("s", large(kt, "kt")),
-    td("b", large(burn, `${unit}/h`), small(perUnit, `NM/${unit}`)),
+    td("s", large(kt, "kt"), !alone && share(kt / quickest)),
+    td(
+      "b",
+      large(burn, `${unit}/h`),
+      small(perUnit, `NM/${unit}`),
+      !alone && share(burn / highest),
+    ),
     // Told by the figures beside it: no column of the table for a screen
     // reader, which would find its head and each of its cells empty.
     h(

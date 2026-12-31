@@ -35,9 +35,15 @@
   margin-top: 6px;
 }
 
-/* Nothing to pick: quiet, it is only why. */
-.air-head .craft .alone {
-  color: var(--dim);
+/* One more, at the end of them. */
+.chip.add {
+  --edge: 1px;
+  position: relative;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-style: dashed;
+  color: var(--pale);
   font-size: var(--t5);
 }
 
@@ -80,6 +86,8 @@
   background: none;
   color: var(--ink);
   font: inherit;
+  /* Below 16 px Safari on an iPhone draws the page near as it is tapped. */
+  font-size: 1rem;
   font-weight: 700;
   text-overflow: ellipsis;
 }
@@ -501,6 +509,23 @@
   color: var(--dim);
   font-size: var(--t6);
   font-weight: 400;
+}
+
+.pw td:has(.share) {
+  position: relative;
+}
+
+.pw .share {
+  position: absolute;
+  right: 0;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--idle);
+}
+
+.pw .on .share {
+  background: var(--sky);
 }
 
 .pw .on > * {

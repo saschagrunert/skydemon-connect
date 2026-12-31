@@ -86,7 +86,7 @@ browserTest(
     await settled(page);
     assert.match(
       await textOf(page.locator(".told")),
-      /^The files in this link can't be read \(194 characters: no zip\)\. Save them/,
+      /^The files in this link can't be read\. It was cut short or changed on its way \(194 characters\)\. Save them/,
     );
     assert.equal(await hash(page), "");
 

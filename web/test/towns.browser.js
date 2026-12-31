@@ -16,6 +16,7 @@ import {
   open,
   settled,
   textOf,
+  unfold,
 } from "./pilot.js";
 
 /** A route over two towns, one over a third, and one without any. */
@@ -162,8 +163,9 @@ browserTest(
     await fact.getByText("near Neuau an der Probe").waitFor();
     await settled(page);
     assert.equal((await page.locator(".draw").boundingBox()).y, y);
+    await unfold(page, "fuel");
     assert.match(
-      await textOf(page.locator(".how")),
+      await textOf(page.locator(".rows .how")),
       /^Near Neuau an der Probe, 27 NM at /,
     );
     for (const width of [195, 288, 320, 390, 744, 1024, 1440]) {

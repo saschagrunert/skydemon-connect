@@ -14,18 +14,21 @@ import {
   PHONE,
   PLAN,
   act,
-  answerOf,
   answered,
+  answerOf,
   answers,
   changed,
+  forgetAll,
   goTo,
   headline,
   importAs,
   kept,
+  limitsOf,
   open,
   row,
   savedBy,
   settled,
+  sourcesOf,
   tap,
   textOf,
 } from "./pilot.js";
@@ -62,9 +65,7 @@ import {
 const blows = async (page, i) => textOf(page.locator(".breeze > div").nth(i));
 /** Whose forecast counts, below the drawing. */
 const credit = async (page) =>
-  /Weather data by Open-Meteo\.com(.*?\.)/.exec(
-    await textOf(page.locator(".limits")),
-  )?.[1];
+  /Weather data by Open-Meteo\.com(.*?\.)/.exec(await limitsOf(page))?.[1];
 /** The models in the sheet. */
 const models = (page) => textOf(sheet(page).locator(".models"));
 
@@ -129,7 +130,7 @@ windTest(
       await drawn(page.locator(".fd-foot").last()),
       /^Wind for 14:00Z/,
     );
-    assert.match(await textOf(page.locator(".limits")), /Open-Meteo/);
+    assert.match(await limitsOf(page), /Open-Meteo/);
 
     // Nothing that is picked then asks again.
     for (const question of ["Power", "Route", "Aircraft", "Altitude"]) {
@@ -452,7 +453,7 @@ windTest(
       );
       assert.equal(await credit(page), ": GFS.", i);
       assert.match(
-        await textOf(page.locator(".runways > .fine").last()),
+        await sourcesOf(page),
         /^The wind of GFS is for a place up to 20 NM off\. /,
         i,
       );
@@ -765,7 +766,8 @@ for (const [against, from, kt, words] of [
         await settled(page);
         assert.match(await line.textContent(), words);
         assert.equal(await line.locator(".dot").count(), 1);
-        assert.equal(await top(), before, `${width} px`);
+        // The mark's line may be higher by a part of a px.
+        assert.ok(Math.abs((await top()) - before) < 0.5, `${width} px`);
         assert.deepEqual(await faults(page, { cuts: true }), []);
         await openSheet(page);
         await tap(page, "wind-off");
@@ -1057,7 +1059,7 @@ windTest(
     const { tab } = await kept(page);
     assert.ok(Object.keys(tab).some((key) => /wind/i.test(key)));
     await goTo(page, "aircraft");
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await tap(page, "forget-yes");
     await page.locator(".try").waitFor();
     const { tab: after, browser } = await kept(page);

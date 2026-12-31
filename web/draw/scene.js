@@ -3,6 +3,7 @@
 
 /** @import { Choice, FuelUnit, PartialPicks, Question } from "../planner.d.ts" */
 /** @import { DrawnFlight, Money, Scene, Words } from "./types.d.ts" */
+/** @import { Marked } from "./words.js" */
 
 import { tenth } from "./geometry.js";
 import { balanceWords } from "./limits.js";
@@ -11,6 +12,7 @@ import {
   HOUR,
   MINUS,
   aboutFeet,
+  bad,
   bold,
   clock,
   fuelText,
@@ -22,6 +24,7 @@ import {
   plain,
   rich,
   shiftWords,
+  shortClock,
   warning,
 } from "./words.js";
 
@@ -252,8 +255,72 @@ export function differenceText(scene, choice, unit) {
     return "";
   }
   const more = moreFuel(scene, choice);
-  const sign = more < 0 ? MINUS : more > 0 ? "+" : "±";
-  return sign + fuelText(Math.abs(more), unit);
+  return signOf(more) + fuelText(Math.abs(more), unit);
+}
+
+/** @param {number} more */
+const signOf = (more) => (more < 0 ? MINUS : more > 0 ? "+" : "±");
+
+/**
+ * The time and the fuel of a choice as a narrow key has them: how they differ
+ * from the plan's, and whether each is less, or, of the plan itself and where
+ * nothing is known of that, the figures themselves.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ */
+export function besidePlanned(scene, choice, unit) {
+  const { plan, inHours } = scene;
+  const { minutes, trip } = choice;
+  if (choice.plan || plan.minutes === null || minutes === null) {
+    return {
+      time: { words: shortClock(minutes ?? 0, inHours), isLess: false },
+      fuel: { words: fuelText(trip ?? 0, unit), isLess: false },
+    };
+  }
+  const later = minutes - plan.minutes;
+  const more = moreFuel(scene, choice);
+  return {
+    time: {
+      words: `${signOf(later)}${Math.abs(later)} min`,
+      isLess: later < 0,
+    },
+    fuel: {
+      words: signOf(more) + fuelText(Math.abs(more), unit),
+      isLess: more < 0,
+    },
+  };
+}
+
+/**
+ * What a choice is the best of a list at, "" for none: only where it saves
+ * something of the plan, gets where it is to, and nothing is wrong with it.
+ *
+ * @param {Scene} scene
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @returns {"fuel" | "time" | ""}
+ */
+export function bestAt(scene, choice, unit) {
+  const { plan, list } = scene;
+  const right = list.filter(
+    (one) =>
+      one.reached &&
+      !isBlown(one) &&
+      one.minutes !== null &&
+      warningsOf(one, unit, list, true).length === 0,
+  );
+  if (!right.includes(choice) || plan.minutes === null) {
+    return "";
+  }
+  const least = Math.min(...right.map((one) => moreFuel(scene, one)));
+  if (least < 0 && moreFuel(scene, choice) === least) {
+    return "fuel";
+  }
+  const soonest = Math.min(...right.map((one) => one.minutes ?? Infinity));
+  const isFirst = right.find((one) => one.minutes === soonest) === choice;
+  return soonest < plan.minutes && isFirst ? "time" : "";
 }
 
 /**
@@ -294,6 +361,23 @@ function imbalance(choice) {
  */
 export const isAlikeInBalance = (choice, list) =>
   list.every((other) => imbalance(other)[0] === imbalance(choice)[0]);
+
+/**
+ * Whether the fuel of all of a list doesn't last, or lasts for all, but is
+ * below the minimum.
+ *
+ * @param {Choice} choice
+ * @param {FuelUnit} unit
+ * @param {Choice[]} list
+ */
+function isAlikeInFuel(choice, unit, list) {
+  const { fuel, reserve } = faultsOf(choice, unit);
+  const what = fuel.length > 0 ? "fuel" : "reserve";
+  return (
+    fuel.length + reserve.length > 0 &&
+    list.every((other) => faultsOf(other, unit)[what].length > 0)
+  );
+}
 
 /** Below so many minutes in the tanks at the landing is little. */
 const LITTLE_LEFT = 30;
@@ -395,6 +479,15 @@ export function faultsOf(choice, unit) {
 }
 
 /**
+ * The mark of a flight that is outside of its balance limits, or may be: that
+ * is only to look at.
+ *
+ * @param {Pick<Choice, "balance">} choice
+ */
+export const balanceMark = ({ balance }) =>
+  balance === "tanks" ? warning : bad;
+
+/**
  * Several warnings in a line.
  *
  * @param {Words[]} words
@@ -412,41 +505,55 @@ const inOneLine = (words) => words.reduce((line, one) => rich`${line}, ${one}`);
  * @param {Choice} choice
  * @param {FuelUnit} unit
  * @param {Choice[]} list
+ * @param {boolean} [isBrief] whether not to say either that the fuel doesn't
+ *   last, or that it is below the minimum, where that is so for all: each has
+ *   by how much, which only the sentence has then
  * @returns {Words[]}
  */
-export function warningsOf(choice, unit, list) {
+export function warningsOf(choice, unit, list, isBrief = false) {
   const { fuel, reserve, little, weight, balance } = faultsOf(choice, unit);
   const isAlike = list.every(
     (other) => overweight(other) === overweight(choice),
   );
   const all = [
-    [...fuel, ...reserve, ...little],
-    isAlike ? [] : weight,
-    isAlikeInBalance(choice, list) ? [] : balance,
-  ].filter((forms) => forms.length > 0);
+    {
+      mark: little.length > 0 ? warning : bad,
+      forms:
+        isBrief && isAlikeInFuel(choice, unit, list)
+          ? []
+          : [...fuel, ...reserve, ...little],
+    },
+    { mark: bad, forms: isAlike ? [] : weight },
+    {
+      mark: balanceMark(choice),
+      forms: isAlikeInBalance(choice, list) ? [] : balance,
+    },
+  ];
+  /** @type {{ mark: Marked, forms: string[] }[]} */
+  const wrong = all.filter(({ forms }) => forms.length > 0);
   const doubts = doubtsBeside(choice, unit, list);
-  if (all.length === 0) {
+  if (wrong.length === 0) {
     return doubts.map(known);
   }
+  // One mark for all of them is that of the worst.
+  const worst = wrong.some(({ mark }) => mark === bad) ? bad : warning;
   if (doubts.length > 0) {
-    all.push(doubts);
+    wrong.push({ mark: known, forms: doubts });
   }
-  if (all.length < 2) {
-    return all.flat().map(warning);
+  const [first, ...others] = wrong;
+  if (others.length === 0) {
+    return first.forms.map(first.mark);
   }
-  const [first, ...others] = all;
-  const shortest = all.map((forms) => formAt(forms, Infinity));
-  /** @type {(forms: string[]) => (text: string) => Words} */
-  const markOf = (forms) => (forms === doubts ? known : warning);
+  const shortest = wrong.map(({ forms }) => formAt(forms, Infinity));
   return [
-    inOneLine(all.map((forms) => markOf(forms)(forms[0]))),
+    inOneLine(wrong.map(({ mark, forms }) => mark(forms[0]))),
     inOneLine([
-      warning(first[0]),
-      ...others.map((forms) => markOf(forms)(forms[1])),
+      first.mark(first.forms[0]),
+      ...others.map(({ mark, forms }) => mark(forms[1])),
     ]),
-    warning([first[0], ...shortest.slice(1)].join(", ")),
-    warning(shortest.join(", ")),
-    warning(`${shortest[0]}, ${others.length} more`),
+    worst([first.forms[0], ...shortest.slice(1)].join(", ")),
+    worst(shortest.join(", ")),
+    worst(`${shortest[0]}, ${others.length} more`),
   ];
 }
 
@@ -467,21 +574,23 @@ export function factsOf(choice, unit, list) {
   const { fuel, reserve, little, weight, balance } = faultsOf(choice, unit);
   const [left = [], mass = []] = choice.note;
   // Each of them has three forms.
-  const loaded = [weight, balance].filter((forms) => forms.length > 0);
+  const loaded = [
+    weight.map(bad),
+    balance.map((words) => balanceMark(choice)(words)),
+  ].filter((forms) => forms.length > 0);
   const wrong = little.length > 0 ? left : [...fuel, ...reserve];
+  const mark = little.length > 0 ? warning : bad;
   const doubts = doubtsBeside(choice, unit, list);
   return {
     left:
       wrong.length > 0
-        ? wrong.map(warning)
+        ? wrong.map((words) => mark(words))
         : doubts.length > 0
           ? doubts.map(known)
           : left,
     mass:
       loaded.length > 0
-        ? loaded[0].map((_, i) =>
-            inOneLine(loaded.map((forms) => warning(forms[i]))),
-          )
+        ? loaded[0].map((_, i) => inOneLine(loaded.map((forms) => forms[i])))
         : mass,
   };
 }

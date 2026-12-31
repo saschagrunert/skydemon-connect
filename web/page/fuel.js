@@ -18,10 +18,12 @@
 /** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
 /** @import { Uncounted } from "./alternate.js" */
+/** @import { Mark } from "./parts.js" */
 /** @import { GoingOn } from "./trip.js" */
 
 import { altitudeText, aboutFeet, pointText } from "../draw/words.js";
 import { h } from "./dom.js";
+import { fold } from "./fold.js";
 import { gauge, key, mark, percent, row } from "./gauge.js";
 import {
   alternateWords,
@@ -29,7 +31,7 @@ import {
   uncounted,
   uncountedWords,
 } from "./alternate.js";
-import { dot, heard, withoutRefuelling } from "./parts.js";
+import { classes, dot, heard, withoutRefuelling } from "./parts.js";
 import {
   clock,
   distance,
@@ -59,17 +61,18 @@ import {
 /**
  * The card, null where nothing is known.
  *
+ * @param {App} app
  * @param {Plan} plan
  * @param {About} about
  * @returns {Child}
  */
-export function fuelCard(plan, about) {
+export function fuelCard(app, plan, about) {
   const { fuel, flown } = plan;
   const { needed } = flown;
   if (needed) {
-    return neededCard(plan, needed, about);
+    return neededCard(app, plan, needed, about);
   }
-  return fuel && usedCard(plan, fuel, about);
+  return fuel && usedCard(app, plan, fuel, about);
 }
 
 // ---- With the reserves
@@ -144,11 +147,12 @@ export function linesOf(needed, minutes, alternate, inHours) {
 }
 
 /**
+ * @param {App} app
  * @param {Plan} plan
  * @param {Needed} needed
  * @param {About} about
  */
-function neededCard(plan, needed, about) {
+function neededCard(app, plan, needed, about) {
   const { flown, fuel } = plan;
   const { unit, route, change, craft, inHours, goingOn } = about;
   const { alternate } = route;
@@ -168,31 +172,35 @@ function neededCard(plan, needed, about) {
   });
   const other = (/** @type {number} */ value) =>
     fuel ? fuelText(value * fuel.otherPerUnit, fuel.other) : "";
-  return h(
-    "section",
-    { class: "card oil" },
-    h("h2", null, "Fuel"),
-    h(
-      "p",
-      { class: "verdict" },
-      h("b", null, sign && dot(sign), unbroken(first)),
-      h("span", null, unbroken(second)),
-      goingOn &&
-        goingOn.spare !== null &&
-        h("span", null, goingOnWords(goingOn, goingOn.spare)),
-    ),
-    usable !== null && neededBar(lines, total, usable),
-    h(
-      "ul",
-      { class: "rows parts" },
-      partRows(plan, needed, lines, about),
-      row("Minimum", [other(total), fuelText(total, unit)], "sum"),
-      usable !== null &&
-        row("Usable", [other(usable), fuelText(usable, unit)], "soft"),
-    ),
-    (spare ?? 0) < 0 && change && h("p", { class: "fine" }, change),
-    fuel && h("p", { class: "fine" }, tanksWords(fuel, craft)),
-  );
+  return fold(app, "fuel", {
+    tag: "section",
+    of: "card oil",
+    head: (open) => [
+      h("h2", null, open("Fuel")),
+      h(
+        "p",
+        { class: classes("verdict", sign) },
+        h("b", null, sign && dot(sign), unbroken(first)),
+        h("span", null, unbroken(second)),
+        goingOn &&
+          goingOn.spare !== null &&
+          h("span", null, goingOnWords(goingOn, goingOn.spare)),
+      ),
+      usable !== null && neededBar(lines, total, usable),
+      (spare ?? 0) < 0 && change && h("p", { class: "fine" }, change),
+    ],
+    more: [
+      h(
+        "ul",
+        { class: "rows parts" },
+        partRows(plan, needed, lines, about),
+        row("Minimum", [other(total), fuelText(total, unit)], "sum"),
+        usable !== null &&
+          row("Usable", [other(usable), fuelText(usable, unit)], "soft"),
+      ),
+      fuel && h("p", { class: "fine" }, tanksWords(fuel, craft)),
+    ],
+  });
 }
 
 /** What is in the tanks where the route doesn't say it: see Fuel.from. */
@@ -272,7 +280,7 @@ const wayWords = (alternate) =>
   alternate && `the way to ${alternate.coded ? alternate.id : "the alternate"}`;
 
 /**
- * Whether the fuel is enough, and for what: the dot before it, the verdict,
+ * Whether the fuel is enough, and for what: the mark before it, the verdict,
  * and what it covers. It is never just enough where something is known to be
  * missing: a reserve, or a part that isn't counted, nor where nobody has said
  * what is in the tanks.
@@ -284,7 +292,7 @@ const wayWords = (alternate) =>
  * @param {string} about.empty where the tanks are, "" where they last
  * @param {string} about.filling see FILLINGS
  * @param {Uncounted[]} about.without
- * @returns {{ mark: "amber" | "open" | null, first: string, second: string }}
+ * @returns {{ mark: Mark | null, first: string, second: string }}
  */
 export function enoughOf(needed, { unit, way, empty, filling, without }) {
   const { total, spare, short, reserve, diversion, holding, final } = needed;
@@ -307,7 +315,7 @@ export function enoughOf(needed, { unit, way, empty, filling, without }) {
     // That it doesn't get there comes before what is left out of the reserves.
     const lack = needed.taxi + needed.trip - total - spare;
     return {
-      mark: "amber",
+      mark: "red",
       first: `${fuelText(lack, unit)} short for the trip`,
       second: all(
         empty || (short === "taxi" ? "Not enough to taxi." : ""),
@@ -317,7 +325,7 @@ export function enoughOf(needed, { unit, way, empty, filling, without }) {
   }
   if (short) {
     return {
-      mark: "amber",
+      mark: "red",
       first: `${fuelText(-spare, unit)} below the minimum`,
       second: all(
         {
@@ -376,7 +384,7 @@ function goingOnWords({ after, short, left, unit }, spare) {
   return withoutRefuelling(
     after,
     spare === 0 ? "at the minimum." : words,
-    spare < 0 ? "amber" : null,
+    spare < 0 ? "red" : null,
   );
 }
 
@@ -435,17 +443,39 @@ function neededBar(lines, total, usable) {
           },
         }),
       mark(at, whole, at < whole / 2 ? "max early" : "max", name, tenth(at)),
+      !isShort &&
+        usable > total &&
+        h(
+          "i",
+          {
+            class: "spare",
+            style: {
+              left: percent(total, whole),
+              width: percent(usable - total, whole),
+            },
+          },
+          // Where it has room beside the minimum's, see fitParts.
+          h("em", null, `${tenth(usable - total)} to spare`),
+        ),
     ],
   });
 }
 
 /**
  * Has how long a part takes stand below its name where a line has no room for
- * both and the fuel.
+ * both and the fuel, and its bar without the words that would touch others.
  *
  * @param {HTMLElement} side what the card is in
  */
 export function fitParts(side) {
+  const words = side.querySelector(".gauge .spare em");
+  const gauge = words?.closest(".gauge");
+  gauge?.classList.remove("crowded");
+  const least = gauge?.querySelector(".max em")?.getBoundingClientRect();
+  if (words && least) {
+    const isClose = words.getBoundingClientRect().left < least.right + 12;
+    gauge?.classList.toggle("crowded", isClose);
+  }
   const list = side.querySelector(".rows.parts");
   list?.classList.remove("long");
   list?.classList.toggle("long", list.scrollWidth > list.clientWidth);
@@ -500,7 +530,7 @@ export function minimumLine({ room }, { flown, fuel, changed }, unit) {
     "span",
     { class: "s", "aria-live": spare < 0 ? null : "off" },
     // Below fuel that doesn't last, which has it, it says no more than how much.
-    spare < 0 && (left ?? 0) >= 0 && dot(),
+    spare < 0 && (left ?? 0) >= 0 && dot("red"),
     shown === said ? said : heard(shown, said),
   );
 }
@@ -508,30 +538,35 @@ export function minimumLine({ room }, { flown, fuel, changed }, unit) {
 // ---- What is used and left alone
 
 /**
+ * @param {App} app
  * @param {Plan} plan
  * @param {Fuel} fuel
  * @param {About} about
  */
-function usedCard(plan, fuel, { craft, change, route, inHours }) {
+function usedCard(app, plan, fuel, { craft, change, route, inHours }) {
   const missing = capital(uncountedWords(uncounted(plan.flown)));
-  return h(
-    "section",
-    { class: "card oil" },
-    h("h2", null, "Fuel"),
-    bar(fuel),
-    h("ul", { class: "rows three" }, rows(fuel)),
-    missing && h("p", { class: "fine look" }, dot("open"), missing),
-    alternateWords(plan, route, fuel.unit),
-    fuel.empty &&
-      h(
-        "p",
-        { class: "fine look" },
-        dot(),
-        emptyWords(plan, fuel, fuel.empty, inHours),
-      ),
-    fuel.left < 0 && change && h("p", { class: "fine" }, change),
-    h("p", { class: "fine" }, tanksWords(fuel, craft)),
-  );
+  return fold(app, "fuel", {
+    tag: "section",
+    of: "card oil",
+    head: (open) => [
+      h("h2", null, open("Fuel")),
+      bar(fuel),
+      fuel.empty &&
+        h(
+          "p",
+          { class: "fine look" },
+          dot("red"),
+          emptyWords(plan, fuel, fuel.empty, inHours),
+        ),
+      fuel.left < 0 && change && h("p", { class: "fine" }, change),
+      missing && h("p", { class: "fine look" }, dot("open"), missing),
+      alternateWords(plan, route, fuel.unit),
+    ],
+    more: [
+      h("ul", { class: "rows three" }, rows(fuel)),
+      h("p", { class: "fine" }, tanksWords(fuel, craft)),
+    ],
+  });
 }
 
 /** @param {Fuel} fuel */

@@ -13,7 +13,11 @@ import (
 
 const opaque = 255
 
-// icons are the page's, by their names, each a PNG of the app's own icon:
+// blue is the page's own, see --blue in web/style.css: the app's icon is green.
+const blue icon.RGB = 0x0078C0
+
+// icons are the page's, by their names, each a PNG of the app's own icon,
+// but in blue:
 // icon-*, the disc alone, for tabs and where a system draws icons as they
 // are; touch-*, for the home screens of iPhones (180) and iPads (167 and
 // 152), and maskable-*, for Android's, on the disc's colour up to the
@@ -36,7 +40,7 @@ func icons() files {
 	} {
 		for _, size := range kind.sizes {
 			if drawn[size] == nil {
-				drawn[size] = icon.Render(size, icon.Green, icon.Arrow)
+				drawn[size] = icon.Render(size, blue, icon.Arrow)
 			}
 
 			made[fmt.Sprintf("icons/%s-%d.png", kind.name, size)] = iconPNG(drawn[size], kind.whole)
@@ -49,7 +53,7 @@ func icons() files {
 // iconPNG is the icon img, whole for one without transparent corners.
 func iconPNG(img *image.NRGBA, whole bool) []byte {
 	if whole {
-		c := color.NRGBA{R: icon.Green.R(), G: icon.Green.G(), B: icon.Green.B(), A: opaque}
+		c := color.NRGBA{R: blue.R(), G: blue.G(), B: blue.B(), A: opaque}
 		filled := image.NewNRGBA(img.Bounds())
 		draw.Draw(filled, filled.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
 		draw.Draw(filled, filled.Bounds(), img, image.Point{}, draw.Over)

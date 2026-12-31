@@ -70,13 +70,15 @@ export class Places {
    *
    * @param {Box} box
    * @param {number} [px]
+   * @param {boolean} [mayCross] whether it may touch a line
    */
-  isFree(box, px = 3) {
+  isFree(box, px = 3, mayCross = false) {
     return (
       box.left >= 0 &&
       box.right <= this.frame.width &&
       !this.taken.some((other) => meets(grown(box, px), other)) &&
-      !this.lines.some((line) => crosses(line, grown(box, px - 0.5)))
+      (mayCross ||
+        !this.lines.some((line) => crosses(line, grown(box, px - 0.5))))
     );
   }
 
@@ -247,12 +249,16 @@ export class Places {
    * Sets a word at the best of its places, or nowhere where none is free.
    *
    * @param {Candidate[]} candidates
-   * @param {{ size: number, bold?: boolean, own?: Choice | null, names?: boolean }} word
+   * @param {{ size: number, bold?: boolean, own?: Choice | null, names?: boolean, of?: string, crosses?: boolean }} word
    *   own is the choice whose line the word names, null for a word of the
-   *   pick's; names is whether it names a line at all
+   *   pick's; names is whether it names a line at all; of is its class, else
+   *   by how bold it is; crosses is whether it may stand across a line
    * @returns {boolean} whether there was a place
    */
-  place(candidates, { size, bold = false, own = null, names = false }) {
+  place(
+    candidates,
+    { size, bold = false, own = null, names = false, of, crosses: mayCross },
+  ) {
     const { frame } = this;
     /** @type {{ candidate: Candidate, box: WordBox, cost: number } | null} */
     let best = null;
@@ -266,7 +272,7 @@ export class Places {
       if (
         box.top <= frame.sky ||
         box.bottom >= frame.axis - 4 ||
-        !this.isFree(box) ||
+        !this.isFree(box, 3, mayCross) ||
         (leader && this.said.some((other) => crosses(leader, other))) ||
         // Closer to the next word the two would read as one.
         this.said.some((other) => meets(widened(box, 14, 0), other))
@@ -282,7 +288,7 @@ export class Places {
     if (!best || (own && best.cost >= TOO_MUCH)) {
       return false;
     }
-    this.set(best.candidate, best.box, size, bold, names);
+    this.set(best.candidate, best.box, size, bold, names, of);
     this.spent += best.cost;
     return true;
   }
@@ -324,15 +330,23 @@ export class Places {
    * @param {number} size
    * @param {boolean} bold
    * @param {boolean} names
+   * @param {string} [of] its class
    */
-  set({ x, y, words, anchor, leader }, box, size, bold, names) {
+  set(
+    { x, y, words, anchor, leader },
+    box,
+    size,
+    bold,
+    names,
+    of = bold ? "fd-bold" : "fd-d",
+  ) {
     if (leader) {
       this.late.push(leaderElement(leader));
       this.lines.push(leader);
     }
     this.late.push(
       text(x, y, words, {
-        class: bold ? "fd-bold" : "fd-d",
+        class: of,
         "text-anchor": anchor === "start" ? null : anchor,
         "font-size": size === this.frame.size ? null : size,
       }),

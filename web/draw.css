@@ -28,13 +28,15 @@
   /* The control, and the question asked. */
   --fd-questions: rgb(255 255 255 / 8%);
   --fd-asked: rgb(255 255 255 / 17%);
-  /* What is wrong: fuel that doesn't last, too much weight. */
+  /* What to look at, and what isn't enough: fuel that doesn't last, too much
+     weight, the ground above the flight. */
   --fd-warning: #ffc040;
   --fd-bad: #ff6470;
   /* The wind with the flight, and against it: the arrows' way says it, too. */
   --fd-tailwind: #30c060;
   --fd-headwind: #e58fa6;
-  /* The ground, and what of it is less than 1,000 ft below the flight. */
+  /* The ground, what of it is less than 1,000 ft below the flight, and what
+     is as high as that, or higher. */
   --fd-hills: rgb(196 164 124 / 24%);
   --fd-steep: rgb(255 192 64 / 30%);
   /* The sky from sunset on, and once the civil twilight is over, too. */
@@ -43,6 +45,7 @@
   /* The clouds, and those of a METAR or a TAF at an airfield. */
   --fd-cloud: rgb(200 210 226 / 17%);
   --fd-ceiling: #c3c9d4;
+  --fd-under: rgb(255 100 112 / 42%);
 
   position: relative;
   color: var(--fd-text);
@@ -82,6 +85,7 @@
     --fd-night: rgb(44 62 160 / 15%);
     --fd-cloud: rgb(84 98 122 / 17%);
     --fd-ceiling: #586171;
+    --fd-under: rgb(196 32 58 / 40%);
   }
 }
 
@@ -126,17 +130,50 @@
   fill: var(--fd-dim);
   font-weight: 400;
 }
-/* Its dot alone is amber, as on the page: the words are to be read. A ring
-   only tells. */
+/* Its mark alone is amber, or red, as on the page: the words are to be read.
+   A ring only tells. */
 .fd .fd-warning,
+.fd .fd-bad,
 .fd .fd-open {
   font-size: 0.76em;
 }
 .fd .fd-warning {
   fill: var(--fd-warning);
 }
+.fd .fd-bad {
+  fill: var(--fd-bad);
+  font-weight: 700;
+}
 .fd .fd-gap {
   fill: var(--fd-page);
+}
+
+/* A choice that is low above the ground has a triangle at its edge, one that
+   is no higher than it a cross, each with a rim of the page's colour. */
+.fd-low-mark,
+.fd-under-mark {
+  display: none;
+  stroke: var(--fd-page);
+  stroke-width: 1.5;
+}
+.fd-is-low .fd-low-mark,
+.fd-is-under .fd-under-mark {
+  display: inline;
+}
+/* Nothing low is offered as the better one. */
+.fd-is-low .fd-best,
+.fd-is-under .fd-best {
+  display: none;
+}
+.fd-low-mark {
+  fill: var(--fd-warning);
+  stroke-linejoin: round;
+}
+.fd-under-mark {
+  fill: var(--fd-bad);
+}
+.fd-under-mark path {
+  stroke-linecap: round;
 }
 
 /* The sky. */
@@ -178,6 +215,31 @@
   fill: none;
   stroke: var(--fd-warning);
   stroke-width: 1.5;
+}
+.fd-hills .fd-under {
+  fill: var(--fd-under);
+}
+.fd-hills .fd-ridge.fd-over {
+  stroke: var(--fd-bad);
+}
+/* The torn edge of what is higher than the sky. */
+.fd-hills .fd-torn {
+  fill: var(--fd-page);
+}
+/* The height of the highest hill, readable on any of it, and across a line. */
+.fd .fd-peak {
+  fill: var(--fd-pale);
+  stroke: var(--fd-page);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.fd .fd-peak.fd-near {
+  fill: var(--fd-warning);
+}
+.fd .fd-peak.fd-over {
+  fill: var(--fd-bad);
+  font-weight: 700;
 }
 
 .fd-axis,
@@ -482,6 +544,11 @@ path.fd-was {
   fill: var(--fd-text);
 }
 .fd .fd-option[aria-checked="true"] .fd-main {
+  font-weight: 700;
+}
+/* What a choice needs less than the plan, but for one that is low. */
+.fd .fd-option:not(.fd-is-low, .fd-is-under) .fd-less {
+  fill: var(--fd-tailwind);
   font-weight: 700;
 }
 .fd-option .fd-in {
@@ -844,11 +911,15 @@ path.fd-was {
   stroke-linecap: butt;
 }
 .wb .wb-ruler.wb-bad {
-  stroke: var(--amber);
+  stroke: var(--red);
   stroke-width: 2.5;
 }
 .wb .wb-look {
-  fill: var(--amber);
+  fill: var(--red);
+}
+.wb .wb-cross {
+  stroke: var(--wb-in);
+  stroke-width: 1.6;
 }
 .wb .wb-way {
   stroke: var(--sky);
@@ -897,11 +968,11 @@ path.fd-was {
   stroke-width: 10;
 }
 .wb .wb-dot.wb-bad {
-  fill: var(--amber);
+  fill: var(--red);
 }
 .wb .wb-ring.wb-bad,
 .wb .wb-pill.wb-bad {
-  stroke: var(--amber);
+  stroke: var(--red);
 }
 /* An aircraft's alone: calmer, with the figures of its corners. */
 .wb .wb-fill {

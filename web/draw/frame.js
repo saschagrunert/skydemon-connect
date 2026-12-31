@@ -6,9 +6,9 @@
 
 import { lasts } from "./flight.js";
 import { clamp } from "./geometry.js";
-import { KEY_LINE, keyForm, keyLines } from "./keys.js";
+import { KEY_LINE, hasCostLine, keyForm, keyLines } from "./keys.js";
 import { rowColumns } from "./rows.js";
-import { everyList, hasCosts, pickOf } from "./scene.js";
+import { everyList, pickOf } from "./scene.js";
 import { widthOf } from "./svg.js";
 
 /** The size of a finger's target, px, and so the height of the control. */
@@ -116,7 +116,7 @@ export function frameOf(flight, scene, picks, { px, touch, adds }) {
         asked.question !== "altitude" ||
         scene.question !== "altitude",
     );
-    placeKeys(frame, flight, scene, picks, all, adds);
+    placeKeys(frame, flight, scene, picks, all, lists, adds);
   } else {
     placeBlank(frame, flight, scene);
   }
@@ -220,10 +220,11 @@ function placeRows(frame, flight, scene, lists, touch) {
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @param {PartialPicks} picks
- * @param {Lists} lists
+ * @param {Lists} lists those that count for how high the keys are
+ * @param {Lists} every also the altitudes of the other routes
  * @param {boolean} adds
  */
-function placeKeys(frame, flight, scene, picks, lists, adds) {
+function placeKeys(frame, flight, scene, picks, lists, every, adds) {
   frame.flag = 12;
   frame.sky = 16;
   // The sky gives the winds their line, see placeRows.
@@ -274,7 +275,11 @@ function placeKeys(frame, flight, scene, picks, lists, adds) {
     const isAsked = (asked) => asked.question === question;
     const all = lists.filter(isAsked).map((asked) => formOf(asked).height);
     const bare = Math.max(...all);
-    const costs = priced.filter(isAsked).some(({ list }) => hasCosts(list));
+    const costs = [...priced, ...lists]
+      .filter(isAsked)
+      .some((asked) =>
+        hasCostLine({ ...scene, ...asked }, formOf(asked).stacked),
+      );
     return { bare, height: bare + KEY_LINE * Number(costs) };
   };
   const alike = [...new Set(lists.map(({ question }) => question))]
@@ -283,16 +288,20 @@ function placeKeys(frame, flight, scene, picks, lists, adds) {
   const highest = Math.max(...alike.map(({ height }) => height));
   const lowest = Math.min(...alike.map(({ height }) => height));
   // Nor do keys without costs get an empty line because another question's
-  // have them.
+  // have them, unless the altitudes of another route need as much: the page
+  // would move from one question to the other.
   const isShort =
     alike.some(({ bare, height }) => bare === height) &&
-    alike.every(({ bare }) => bare < highest);
+    alike.every(({ bare }) => bare < highest) &&
+    every.every(
+      (asked) =>
+        asked.question !== "altitude" || formOf(asked).height < highest,
+    );
   const isSame = lines === 1 && highest - lowest <= KEY_LINE && !isShort;
   const height = isSame ? highest : heightsOf(scene.question).height;
   const form = formOf(scene);
   frame.keys = { form, height, lines };
-  frame.foot = frame.options + lines * (height + form.gap) - form.gap + 18;
-  frame.height = frame.foot + further + 5;
+  frame.height = frame.options + lines * (height + form.gap) - form.gap + 1;
 }
 
 /**

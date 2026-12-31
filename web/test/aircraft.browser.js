@@ -32,6 +32,7 @@ import {
   settled,
   tap,
   textOf,
+  forgetAll,
 } from "./pilot.js";
 
 browserTest(
@@ -47,7 +48,8 @@ browserTest(
     await other.goto(url + "#aircraft");
     await says(other, "Diamond DA40D");
     await other.locator(".facts").getByText("D-EXXX").waitFor();
-    await other.getByText("No SimBrief plan to compare with").waitFor();
+    // With nothing to compare it with, there is only the way to one more.
+    await other.getByText("+ Aircraft").waitFor();
     await tap(other, "forget");
     await tap(other, "forget-no");
     await tap(other, "forget");
@@ -63,6 +65,14 @@ browserTest(
     await tap(other, "forget-yes");
     await says(other, "No aircraft yet");
     assert.match(await other.evaluate(() => globalThis.said), /DA40D/);
+    // It can be had back at once, and then is as it was.
+    await other.locator(".told").getByText("Undo").click();
+    await says(other, "Diamond DA40D");
+    await aircraftStored(other);
+    assert.equal(await other.locator(".told").count(), 0);
+    await tap(other, "forget");
+    await tap(other, "forget-yes");
+    await says(other, "No aircraft yet");
     await other.reload();
     await says(other, "No aircraft yet");
   },
@@ -149,7 +159,7 @@ browserTest(
     await withDA40(page, url);
     // No new page comes: this one stays, as it does for Firefox's Back.
     await page.route(url, (route) => route.fulfill({ status: 204 }));
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await act(page, "forget-yes").waitFor();
     await Promise.all([
       page.waitForResponse(url),
@@ -351,10 +361,10 @@ browserTest(
   async ({ page, url }) => {
     await withDA40(page, url);
     await withPlan(page);
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await tap(page, "forget-no");
     await says(page, "5 values differ");
-    await tap(page, "forget-all");
+    await forgetAll(page);
     await Promise.all([page.waitForEvent("load"), tap(page, "forget-yes")]);
     await says(page, "Plan and compare");
     const { browser } = await kept(page);

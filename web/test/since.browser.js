@@ -22,6 +22,7 @@ import {
   changed,
   flightsKept,
   lastFlights,
+  goTo,
   load,
   open,
   row,
@@ -45,13 +46,15 @@ browserTest(
     await facts(page).waitFor();
     assert.equal(await since(page).count(), 0);
 
-    await tap(page, "another");
+    await goTo(page, "");
     await open(page, await fuller());
     await since(page).waitFor();
     assert.match(
       await textOf(since(page)),
       /^Since \d\d:\d\dZ \+60 kg load OK$/,
     );
+    // What confirms that lies over the page, until it leaves.
+    await tap(page, "close-notice");
     await settled(page);
     assert.deepEqual(await faults(page), []);
 
@@ -71,7 +74,7 @@ browserTest(
     assert.equal(await since(page).count(), 0);
 
     // The same once more: nothing is different.
-    await tap(page, "another");
+    await goTo(page, "");
     await open(page, await fuller());
     await facts(page).waitFor();
     assert.equal(await since(page).count(), 0);

@@ -19,8 +19,10 @@ import {
   open,
   row,
   settled,
-  textOf,
+  limitsOf,
   startAnew,
+  textOf,
+  unfold,
 } from "./pilot.js";
 
 const THERE = "EDKB-EDFE.flightplan";
@@ -57,17 +59,20 @@ const HELP =
 
 /**
  * A flight of each state: what the pilot saved, what is said below the
- * takeoff weight, on a phone in fewer words, and on the card, first what is
- * over a limit, and last what there is to know. Then where the drawing has
- * the takeoff, the landing and no fuel, by their arms and masses, how many of
- * its marks are amber, its one number, what it says of the flight to who
- * doesn't see it, and which parts of the flight's way it dots, being beyond a
- * limit.
+ * takeoff weight, on a phone in one line, and what its tile has there, and on
+ * the card, first how it is, or what is over a limit, and last what there is
+ * to know. Then where the drawing has the takeoff, the landing and no fuel, by
+ * their arms and masses, how many of its marks are red, its one number, what
+ * it says of the flight to who doesn't see it, and which parts of the flight's
+ * way it dots, being beyond a limit.
  */
 const STATES = {
   inside: {
     changes: [],
     line: "balance inside",
+    short: "100 kg below maximum",
+    tile: "ok 20 mm",
+    said: "100 kg below the maximum Balance inside, 20 mm from the forward limit.",
     number: "20 mm",
     places: [
       [2445, 1050],
@@ -79,7 +84,9 @@ const STATES = {
   later: {
     changes: [...crew(75, 0, 80, 80, 0), tanks(2300, 2300)],
     line: "balance inside to landing",
-    short: "inside to landing",
+    short: "35 kg below maximum",
+    tile: "open 5 mm",
+    said: "35 kg below the maximum Balance inside, 5 mm from the aft limit.",
     number: "5 mm",
     fine: ["Too far aft once less than 18.3 L are left."],
     places: [
@@ -94,6 +101,7 @@ const STATES = {
     changes: crew(78, 0, 75, 75, 0),
     line: "balance 2 mm too far aft",
     short: "too far aft",
+    tile: "red +2 mm",
     number: "2 mm",
     said: "Outside, 2 mm too far aft Past the limit from the start.",
     places: [
@@ -110,6 +118,7 @@ const STATES = {
     changes: [...crew(75, 0, 80, 91, 0), tanks(2300, 2300)],
     line: "balance 2 mm too far aft",
     short: "too far aft",
+    tile: "red +2 mm",
     number: "2 mm",
     said: "Outside, 2 mm too far aft Past the limit after 12 min.",
     places: [
@@ -125,6 +134,8 @@ const STATES = {
   "too heavy": {
     changes: crew(90, 85, 60, 40, 12),
     line: "balance outside",
+    short: "17 kg over maximum",
+    tile: "red +17 kg",
     number: "17 kg",
     said: "17 kg over the maximum",
     fine: [HELP],
@@ -143,6 +154,7 @@ const STATES = {
     changes: [...crew(90, 85, 60, 40, 12), maximum(1200)],
     line: "17 kg over the balance limits",
     short: "balance outside",
+    tile: "red +17 kg",
     number: "17 kg",
     said: "Outside, 17 kg too heavy Past the limit from the start. The balance limits end at 1,150 kg.",
     places: [
@@ -158,7 +170,8 @@ const STATES = {
   both: {
     changes: crew(80, 0, 95, 90, 10),
     line: "balance 32 mm too far aft",
-    short: "too far aft",
+    short: "5 kg over maximum",
+    tile: "red +32 mm",
     number: "32 mm",
     said: "5 kg over the maximum Outside, 32 mm too far aft Past the limit from the start.",
     fine: [HELP],
@@ -180,6 +193,7 @@ const STATES = {
     ],
     line: "balance depends on the tanks",
     short: "balance unsure",
+    tile: "amber unsure",
     said: "Depends on which tank is used first At worst 5 mm too far aft.",
     places: [
       [2549, 1100],
@@ -192,6 +206,9 @@ const STATES = {
   unknown: {
     changes: [envelope("")],
     line: "balance not checked",
+    short: "100 kg below maximum",
+    tile: "open –",
+    said: "100 kg below the maximum",
     fine: [
       "Balance not checked. The aircraft has no balance limits in SkyDemon.",
     ],
@@ -200,6 +217,9 @@ const STATES = {
   "a maximum below their upper corners": {
     changes: [maximum(1100)],
     line: "balance inside",
+    short: "50 kg below maximum",
+    tile: "ok 20 mm",
+    said: "50 kg below the maximum Balance inside, 20 mm from the forward limit.",
     number: "20 mm",
     places: [
       [2445, 1050],
@@ -212,6 +232,8 @@ const STATES = {
   "a maximum below the limits": {
     changes: [maximum(750)],
     line: "balance not checked",
+    short: "300 kg over maximum",
+    tile: "red +300 kg",
     said: "300 kg over the maximum",
     fine: [
       HELP,
@@ -223,6 +245,9 @@ const STATES = {
       (text) => text.replace(/LeverArmLat="[^"]*"/, 'LeverArmLat="-200.00"'),
     ],
     line: "balance inside",
+    short: "100 kg below maximum",
+    tile: "ok 20 mm",
+    said: "100 kg below the maximum Balance inside, 20 mm from the forward limit.",
     number: "20 mm",
     places: [
       [2445, 1050],
@@ -414,7 +439,7 @@ browserTest(
         fine,
         name,
       );
-      // An amber dot for each limit it is over, an open one to know of it.
+      // A red mark for each limit it is over, an open one to know of it.
       const dots = (where) =>
         card(page)
           .locator(`${where} .dot`)
@@ -422,7 +447,7 @@ browserTest(
       const over = said.match(/over the maximum|Outside|Depends/g) ?? [];
       assert.deepEqual(
         await dots(".verdict"),
-        over.map(() => "dot amber"),
+        over.map((one) => (one === "Depends" ? "dot amber" : "dot red")),
         name,
       );
       const known = fine.filter((one) => /not checked|once/.test(one));
@@ -442,7 +467,7 @@ browserTest(
       }
       // Only what isn't checked is said to be so.
       assert.match(
-        await textOf(page.locator(".limits")),
+        await limitsOf(page),
         !places
           ? /Not checked: balance, (runways, )?terrain, airspace\./
           : /Not checked: (runways, )?terrain, airspace\./,
@@ -453,33 +478,39 @@ browserTest(
 );
 
 browserTest(
-  "on a phone it is told in few words without a scroll, aloud in full",
+  "on a phone a line and a tile tell it without a scroll, aloud in full",
   PHONE,
   async ({ page, url }) => {
     for (const [name, state] of Object.entries(STATES)) {
       await fly(page, url, state.changes);
-      const line = page.locator(".nums .num:last-child .s").last();
-      const { short = state.line } = state;
-      const [shown] = await line
+      // One line: a weight over the maximum goes before the balance.
+      const lines = page.locator(".nums .num:last-child .s");
+      assert.equal(await lines.count(), 1, name);
+      const [shown] = await lines
         .locator(":scope > [aria-hidden]")
         .allInnerTexts();
-      assert.equal(shown ?? (await textOf(line)), short, name);
-      assert.ok((await textOf(line)).endsWith(state.line), name);
-      const isFine = /inside|not checked/.test(state.line);
-      assert.equal(await line.getAttribute("aria-live"), isFine ? "off" : null);
-      // Amber to look at it, open to know of it.
-      const dots = await line
+      assert.equal(shown ?? (await textOf(lines)), state.short, name);
+      const isWrong = !/below/.test(state.short);
+      if (isWrong && !/maximum/.test(state.short)) {
+        assert.ok((await textOf(lines)).endsWith(state.line), name);
+      }
+      const dots = await lines
         .locator(".dot")
         .evaluateAll((all) => all.map((dot) => dot.className));
-      const own = name === "later" ? ["dot open"] : [];
-      assert.deepEqual(dots, isFine ? own : ["dot amber"], name);
+      const own = name === "tanks" ? "dot amber" : "dot red";
+      assert.deepEqual(dots, isWrong ? [own] : [], name);
+      // How it is as a whole has a mark on the tile, and its figure.
+      const tile = page.locator('[data-do="tile-balance"]');
+      const [look, ...figure] = state.tile.split(" ");
+      assert.ok(await tile.evaluate((one, is) => one.matches(is), `.${look}`));
+      assert.equal(await textOf(tile), `Balance ${figure.join(" ")}`, name);
       // Under a note, e.g. of a runway that is tight for so much.
       const [noted = 0] = await page
         .locator(".notes")
         .evaluateAll((all) => all.map((one) => one.offsetHeight));
-      const { y, height } = await line.boundingBox();
-      assert.ok(y + height - noted < 300, `${name}: ${y} px down`);
-      assert.ok(y + height < 400, `${name}: ${y} px down, under a note`);
+      const { y, height } = await tile.boundingBox();
+      assert.ok(y + height - noted < 350, `${name}: ${y} px down`);
+      assert.ok(y + height < 420, `${name}: ${y} px down, under a note`);
     }
   },
 );
@@ -517,6 +548,8 @@ browserTest(
       await fly(page, url, changes);
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        await unfold(page, "weight");
         // The drawing follows its width with the next frame.
         await settled(page);
         const outside = await card(page).evaluate((element) => {
@@ -611,6 +644,7 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await fly(page, url, []);
+    await unfold(page, "weight");
     const said = async () => (await namesIn(page)).map(([name]) => name);
     const picture = card(page).locator(".wb");
     await picture.tap();
@@ -619,7 +653,7 @@ browserTest(
     assert.deepEqual(await said(), MASSES);
     await picture.tap();
     // Whatever else is tapped.
-    await card(page).locator("h2").tap();
+    await card(page).locator(".rows").first().tap();
     assert.deepEqual(await said(), MASSES);
   },
 );
@@ -794,7 +828,7 @@ browserTest(
   async ({ page, url }) => {
     const ask = () =>
       page.locator('.fd-ask [data-question="aircraft"]').click();
-    const limits = () => textOf(page.locator(".limits"));
+    const limits = () => limitsOf(page);
     await fly(page, url, STATES.outside.changes, CESSNA);
     await ask();
     const said = async (name) =>
@@ -840,13 +874,13 @@ browserTest(
       all.map((one) => one.getAttribute("aria-label")),
     );
     assert.match(own, /, 17 kg over maximum$/);
-    assert.match(other, /, \d+ mm too far aft$/);
+    assert.match(other, /, \d+ mm too far aft, as low as the highest/i);
     // Seen as well as heard.
     const seen = await options.evaluateAll((all) =>
       all.map((one) => one.textContent),
     );
-    assert.match(seen[0], /●\s*17\s*kg over/);
-    assert.match(seen[1], /●.*too far aft/);
+    assert.match(seen[0], /⊗\s*17\s*kg over/);
+    assert.match(seen[1], /⊗.*too far aft/);
   },
 );
 
@@ -888,7 +922,7 @@ browserTest(
   "beside other routes the one whose balance isn't known is told",
   PC,
   async ({ page, url }) => {
-    const limits = () => textOf(page.locator(".limits"));
+    const limits = () => limitsOf(page);
     // Nobody aboard, and nobody usually is.
     const unusual = (text) =>
       text.replace(/ DefaultValue="[^"]*"/g, ' DefaultValue="0.00"');

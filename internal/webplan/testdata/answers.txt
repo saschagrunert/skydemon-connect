@@ -1185,6 +1185,11 @@ aircraft.copy[3] {"text":"2535","unit":"lb","what":"maximum-weight"}
 aircraft.copy[4] {"text":"274","unit":"lb","what":"maximum-fuel"}
 aircraft.copy[5] {"text":"SDGY/S","unit":"","what":"equipment"}
 aircraft.copy[6] {"text":"DA40D","unit":"","what":"name"}
+aircraft.crossLimitKt 0
+aircraft.known.book {"landingM":750,"takeoffM":650}
+aircraft.known.by "By the DA40 D's handbook, revision 5"
+aircraft.known.maxKg 1150
+aircraft.known.own {"landingM":0,"takeoffM":0}
 aircraft.pair null
 aircraft.performance.ceilingFt 16400
 aircraft.performance.climb {"burnCeiling":29.1,"burnSeaLevel":29.1,"fuel":4.4,"indicatedKt":73,"min":9,"nm":12,"rateCeiling":109,"rateSeaLevel":560}
@@ -1565,6 +1570,8 @@ starter.error {"code":"no-fuel-flow","detail":"no burn or no airspeed in cruise"
 aircraft.balance null
 aircraft.beside "simbrief"
 aircraft.copy []
+aircraft.crossLimitKt 0
+aircraft.known null
 aircraft.pair null
 aircraft.performance null
 aircraft.rate null
@@ -1637,6 +1644,11 @@ aircraft.copy[3] {"text":"2535","unit":"lb","what":"maximum-weight"}
 aircraft.copy[4] {"text":"274","unit":"lb","what":"maximum-fuel"}
 aircraft.copy[5] {"text":"SDGY/S","unit":"","what":"equipment"}
 aircraft.copy[6] {"text":"DA40D","unit":"","what":"name"}
+aircraft.crossLimitKt 0
+aircraft.known.book {"landingM":750,"takeoffM":650}
+aircraft.known.by "By the DA40 D's handbook, revision 5"
+aircraft.known.maxKg 1150
+aircraft.known.own {"landingM":0,"takeoffM":0}
 aircraft.pair.above []
 aircraft.pair.higherPower "75 %"
 aircraft.pair.lowerPower "55 %"

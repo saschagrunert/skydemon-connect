@@ -25,7 +25,8 @@ import { find, h, s } from "./dom.js";
 import { closedWith, closeFlight } from "./files.js";
 import { daysOf } from "./lastwords.js";
 import { dot, link, nb } from "./parts.js";
-import { flightOf, laterIn, markOf, tripOf } from "./picks.js";
+import { flightOf, laterIn, markOf, planOf, tripOf } from "./picks.js";
+import { worstOf } from "./state.js";
 import { age, clock, counted, fuel, listed, unbroken, weight } from "./text.js";
 import { overOf } from "./weight.js";
 
@@ -110,26 +111,25 @@ export function flightsPart(app, flight, totals) {
       "aria-label": "Open flights",
       onscroll: () => markEnds(chips),
     },
-    inOrder(app).map((each) => chip(app, flight, trip, each)),
+    inOrder(app).map((each) => chip(app, flight, trip, totals, each)),
   );
   return h(
     "div",
     { class: "trip" },
     h("div", { class: "flights" }, chips, onward(chips, -1), onward(chips, 1)),
-    app.room.tablet && bothPart(app, flight, totals),
+    bothPart(app, flight, totals),
     flightClose(app, flight, "shut", flight.title + markOf(flight)),
   );
 }
 
 /**
- * The line of a flight's trip as a whole, null for a flight alone. A phone
- * has it below the drawing, which is then seen with what to compare.
+ * The line of a flight's trip as a whole, null for a flight alone.
  *
  * @param {App} app
  * @param {Flight} flight
  * @param {TripTotals | null} totals its trip's
  */
-export function bothPart(app, flight, totals) {
+function bothPart(app, flight, totals) {
   const trip = tripOf(app.state.list, flight.id);
   return trip && h("p", { class: "both" }, tripWords(app, trip, totals));
 }
@@ -262,19 +262,29 @@ function markEnds(chips) {
   );
 }
 
+/** @typedef {{ words: string, mark: "red" | "amber" }} Wrong */
+
+/** What the marks of the flights say aloud. */
+const WORST = { red: ", with a problem", amber: ", to check" };
+
 /**
  * A flight to go to, with its number in the trip, or its numbers, e.g.
- * "1, 3": a file may go there, back, and there again.
+ * "1, 3": a file may go there, back, and there again. Its mark is that of the
+ * worst there is to say of it: a pilot sees it without going there.
  *
  * @param {App} app
  * @param {Flight} shown
  * @param {Trip | null} trip that of shown
+ * @param {TripTotals | null} totals of that
  * @param {Flight} flight
  */
-function chip(app, shown, trip, flight) {
+function chip(app, shown, trip, totals, flight) {
   const numbers = (trip?.flights ?? []).flatMap((id, i) =>
     id === flight.id ? i + 1 : [],
   );
+  const worst =
+    app.planner &&
+    worstOf(planOf(app, flight, numbers.length > 0 ? totals : null));
   return h(
     "label",
     { class: "leg" },
@@ -293,6 +303,7 @@ function chip(app, shown, trip, flight) {
       h("b", null, flight.title),
       flight.simulatorOnly && h("span", { class: "sim" }, markOf(flight)),
     ),
+    worst && [dot(worst), h("span", { class: "sr" }, WORST[worst])],
   );
 }
 
@@ -393,6 +404,7 @@ function tooEarly(app, totals) {
  */
 function tripWords(app, trip, totals) {
   const uncounted = totals?.minutes === null && uncountedFlights(totals);
+  const mark = totals?.flights.some(({ blown }) => blown) ? "red" : "amber";
   // Then the line has the room it has without the wind.
   const counted = uncounted ? totalsOf(app, trip, true) : totals;
   if (
@@ -401,15 +413,18 @@ function tripWords(app, trip, totals) {
     counted.minutes === null ||
     counted.burned === null
   ) {
-    return uncounted ? [dot(), uncounted] : null;
+    return uncounted ? [dot(mark), uncounted] : null;
   }
   const { minutes, burned, left, unit } = counted;
-  const taxi = counted.taxi ?? 0;
   const cost = tripCost(counted.cost, app.currency);
   const count = trip.flights.length;
-  // One without a wind has all of them counted without.
-  const isStill =
-    !totals.wind && trip.flights.some((id) => app.flightState(id).air);
+  if (!app.room.tablet) {
+    /** @type {Wrong | null} */
+    const why = uncounted ? { words: uncounted, mark } : null;
+    return inOneLine(app, totals, counted, why);
+  }
+  const isStill = isInStillAir(app, totals);
+  const taxi = counted.taxi ?? 0;
   const taken = () => [
     count === 2 ? "Both" : `All ${count}`,
     isStill ? ", in still air: " : ": ",
@@ -418,8 +433,7 @@ function tripWords(app, trip, totals) {
     cost && [cost, ", "],
     fuel(burned + taxi, unit),
     " used",
-    // A phone has room for either this or the cost.
-    taxi > 0 && h("span", { class: cost ? "or-cost" : null }, " with taxi"),
+    taxi > 0 && " with taxi",
   ];
   const early = tooEarly(app, totals).map((words) => [". ", dot(), nb(words)]);
   /** @type {(isMarked: boolean, by: number, isShort: boolean) => Child[]} */
@@ -427,7 +441,7 @@ function tripWords(app, trip, totals) {
     taken(),
     left !== null && [
       ", ",
-      isMarked && dot(),
+      isMarked && dot(isShort ? "red" : "amber"),
       fuel(by, unit),
       isShort ? " short" : " left",
       " without refuelling",
@@ -435,7 +449,7 @@ function tripWords(app, trip, totals) {
   ];
   const isShort = (left ?? 0) < 0;
   const said = uncounted
-    ? [dot(), uncounted]
+    ? [dot(mark), uncounted]
     : all(isShort || isLittle(counted), Math.abs(left ?? 0), isShort);
   const wrong = wrongFlights(totals);
   // A SimBrief plan may have a weight and its maximum alone.
@@ -447,7 +461,13 @@ function tripWords(app, trip, totals) {
   );
   return isChecked || uncounted
     ? [
-        h("span", null, said, wrong && [", ", dot(), unbroken(wrong)], early),
+        h(
+          "span",
+          null,
+          said,
+          wrong && [", ", dot(wrong.mark), unbroken(wrong.words)],
+          early,
+        ),
         // Its room, so that no pick that has it come or go moves the page.
         [
           shortOf(count, 100, unit),
@@ -462,6 +482,62 @@ function tripWords(app, trip, totals) {
         ),
       ]
     : [said, early];
+}
+
+/**
+ * Whether a trip is counted without the wind some of its flights have, as one
+ * has none.
+ *
+ * @param {App} app
+ * @param {TripTotals} totals
+ */
+const isInStillAir = (app, { wind, flights }) =>
+  !wind && flights.some(({ flight }) => app.flightState(flight).air);
+
+/**
+ * The same for a phone, in one line whatever is picked: what is wrong stands
+ * in the place of what is used and left.
+ *
+ * @param {App} app
+ * @param {TripTotals} totals
+ * @param {TripTotals} counted the same, or what they are without the wind
+ *   where that is too strong
+ * @param {Wrong | null} uncounted why it has no total
+ * @returns {Child}
+ */
+function inOneLine(app, totals, counted, uncounted) {
+  const { flights, minutes, burned, taxi, left, unit } = counted;
+  const count = flights.length;
+  const [early] = tooEarly(app, totals);
+  const wrong =
+    uncounted ||
+    wrongFlights(totals) ||
+    (early ? { words: early, mark: /** @type {const} */ ("amber") } : null);
+  const cost = tripCost(counted.cost, app.currency);
+  const isStill = isInStillAir(app, totals);
+  const both = [
+    count === 2 ? "Both: " : `All ${count}: `,
+    isStill && !wrong && "still air, ",
+    clock(minutes ?? 0, true),
+    ", ",
+  ];
+  return h("span", { class: "in-one" }, [
+    // Of what can't be added up there is no time either, and beside what is
+    // wrong only where there is room.
+    !uncounted && (wrong ? h("span", { class: "time" }, both) : both),
+    wrong
+      ? [dot(wrong.mark), unbroken(wrong.words)]
+      : [
+          cost && h("span", { class: "cost" }, cost, ", "),
+          `${fuel((burned ?? 0) + (taxi ?? 0), unit)} used`,
+          left !== null && [
+            ", ",
+            left < 0 ? dot("red") : isLittle(counted) && dot(),
+            `${fuel(Math.abs(left), unit)} ${left < 0 ? "short" : "left"}`,
+            h("span", { class: "sr" }, " without refuelling"),
+          ],
+        ],
+  ]);
 }
 
 /**
@@ -496,22 +572,28 @@ const numbered = (numbers) =>
 /**
  * Which flights of a trip lack fuel for their reserves without refuelling, or
  * are too heavy or out of balance then, or may be, one with by how much, more
- * than two by how many they are, "" for none. It is short, as it keeps its
+ * than two by how many they are, null for none. It is short, as it keeps its
  * room on the page also where there is nothing: the cards say the rest.
  *
  * @param {TripTotals} totals
+ * @returns {Wrong | null}
  */
 function wrongFlights({ flights, unit }) {
   const wrong = flights.flatMap((one, i) => {
     const [by, over] = [-(one.spare ?? 0), overOf(one)];
     const balance = outsideWords(one);
     return by > 0 || over > 0 || balance
-      ? { number: i + 1, by, over, balance }
+      ? { number: i + 1, by, over, balance, isUnsure: one.balance === "tanks" }
       : [];
   });
   if (wrong.length === 0) {
-    return "";
+    return null;
   }
+  const mark = wrong.every(
+    ({ by, over, isUnsure }) => by <= 0 && over <= 0 && isUnsure,
+  )
+    ? "amber"
+    : "red";
   const which =
     wrong.length > 2
       ? `${wrong.length} flights`
@@ -521,16 +603,17 @@ function wrongFlights({ flights, unit }) {
   const isHeavy = wrong.some((one) => one.over > 0);
   const isOut = wrong.some((one) => one.balance);
   if (!isHeavy && !isOut) {
-    return wrong.length > 1
-      ? `${which} below minimum`
-      : shortOf(number, by, unit);
+    const words =
+      wrong.length > 1 ? `${which} below minimum` : shortOf(number, by, unit);
+    return { words, mark };
   }
   if (wrong.length === 1 && !isShort) {
-    return `${which}: ${over > 0 ? `${weight(over)} over maximum` : balance}`;
+    const words = `${which}: ${over > 0 ? `${weight(over)} over maximum` : balance}`;
+    return { words, mark };
   }
   // The card to look at, or both of them in a word.
   const what = isHeavy && isOut ? "loading" : isHeavy ? "weight" : "balance";
-  return `${which}: ${isShort ? "fuel and" : "check"} ${what}`;
+  return { words: `${which}: ${isShort ? "fuel and" : "check"} ${what}`, mark };
 }
 
 /** @type {(number: number, by: number, unit: FuelUnit) => string} */

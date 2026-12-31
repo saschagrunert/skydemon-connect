@@ -148,10 +148,10 @@ browserTest(
     await drop(page, THERE, CESSNA);
     await page.locator(".nums").getByText("1,050").waitFor();
     await tap(page, "undo");
-    assert.match(await answers(page), /as planned .* 1,050 kg/);
+    assert.match(await answers(page), /^Time 41 min as planned .* 1,050 kg/);
     await pick(page, "5,500 ft");
     const picked = await answers(page);
-    assert.doesNotMatch(picked, /as planned/);
+    assert.match(picked, /^Time 42 min \+1 min/);
     await goOn(page);
     await notice(page)
       .getByText(THERE + " is the new one now.")
@@ -202,7 +202,7 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await fly(page, url, THERE);
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, await fuller());
     await tap(page, "Keep both");
     // They are compared, and the new one stays the plan.
@@ -211,7 +211,7 @@ browserTest(
     const older = row(page, "older");
     await older.waitFor();
     assert.equal(await notice(page).count(), 0);
-    assert.match(await answers(page), /as planned .* 1,110 kg/);
+    assert.match(await answers(page), /^Time 41 min cost .* 1,110 kg/);
     await older.click();
     assert.match(await answers(page), /1,050 kg/);
     assert.deepEqual(await files(page), [THERE, "EDKB-EDFE older.flightplan"]);
@@ -678,7 +678,7 @@ browserTest(
     ).boundingBox();
     const at = [x + width / 2, y + height - 4];
     await page.touchscreen.tap(...at);
-    await page.locator(".bar .done").waitFor();
+    await page.locator(".bar .opened").waitFor();
     await page.touchscreen.tap(...at);
     await page.waitForTimeout(200);
     assert.equal(await page.locator("dialog[open]").count(), 0);

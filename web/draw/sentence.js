@@ -6,8 +6,10 @@
 
 import { tenth } from "./geometry.js";
 import { atMinute, emptyAt } from "./flight.js";
+import { groundMark } from "./hills.js";
 import { balanceWords } from "./limits.js";
 import {
+  balanceMark,
   faultsOf,
   isAlikeInBalance,
   isBlown,
@@ -18,16 +20,17 @@ import {
 } from "./scene.js";
 import {
   aboutFeet,
+  bad,
   bold,
   capital,
   clock,
   fuelTail,
   fuelText,
   levelText,
+  number,
   pointText,
   rich,
   shiftWords,
-  warning,
 } from "./words.js";
 
 /**
@@ -37,9 +40,11 @@ import {
  * @param {DrawnFlight} flight
  * @param {Scene} scene
  * @param {import("../planner.d.ts").PartialPicks} picks
+ * @param {number | null} [above] how far the pick is above the ground, see
+ *   aboveGround
  * @returns {Words[]}
  */
-export function sentenceOf(flight, scene, picks) {
+export function sentenceOf(flight, scene, picks, above = null) {
   if (!flight.known) {
     return [
       "Without its aircraft: no climb, times or fuel",
@@ -48,6 +53,7 @@ export function sentenceOf(flight, scene, picks) {
   }
   return (
     whatIsWrong(flight, scene) ??
+    nearGround(above) ??
     tooHigh(scene) ??
     besidePlan(flight, scene, picks) ??
     bestInWind(flight, scene) ??
@@ -116,38 +122,42 @@ function whatIsWrong(flight, { pick, list, inHours }) {
     pick.balance === "outside" || isAlikeInBalance(pick, list)
       ? balanceWords(pick)
       : null;
+  const outside = balanceMark(pick);
   // Of both the shorter forms, too, before one of them would go: the rows
   // leave out what the sentence says.
   const loaded =
     weight.length > 0 && balance
       ? [
-          rich`${warning(weight[0])}, ${warning(balance.beside)}`,
-          rich`${warning(weight[1])}, ${warning(balance.beside)}`,
-          rich`${warning(weight[1])}, ${warning(balance.short)}`,
+          rich`${bad(weight[0])}, ${outside(balance.beside)}`,
+          rich`${bad(weight[1])}, ${outside(balance.beside)}`,
+          rich`${bad(weight[1])}, ${outside(balance.short)}`,
         ]
-      : [weight[0], balance?.beside].flatMap((one) =>
-          one ? [warning(one)] : [],
-        );
+      : [
+          ...weight.slice(0, 1).map(bad),
+          balance && outside(balance.beside),
+        ].filter((words) => words !== null);
   if (reserve.length > 0) {
-    const [below, less] = reserve.map(warning);
+    const [below, less] = reserve.map(bad);
     const isFor = NOT_FOR[pick.needed?.short ?? "trip"];
-    const least = weight[1] ?? balance?.short;
+    const least = weight[1]
+      ? bad(weight[1])
+      : balance && outside(balance.short);
     return [
       ...loaded.map((words) => rich`${below}, ${words}`),
-      ...(least ? [rich`${less}, ${warning(least)}`] : []),
+      ...(least ? [rich`${less}, ${least}`] : []),
       rich`${below}: not enough ${isFor}`,
       below,
     ];
   }
   if (fuel.length === 0) {
     if (weight.length > 0 && !balance) {
-      return [rich`${warning(weight[0])} weight`, ...loaded];
+      return [rich`${bad(weight[0])} weight`, ...loaded];
     }
     return weight.length > 0
       ? loaded
-      : balance && [warning(balance.alone), ...loaded];
+      : balance && [outside(balance.alone), ...loaded];
   }
-  const short = warning(fuel[0]);
+  const short = bad(fuel[0]);
   const all = loaded.map((words) => rich`${short}, ${words}`);
   if ((pick.usable ?? 0) <= 0) {
     return [...all, rich`${short}: empty at the takeoff`, short];
@@ -165,6 +175,26 @@ function whatIsWrong(flight, { pick, list, inHours }) {
     rich`${short}: empty after ${after}`,
     short,
   ];
+}
+
+/**
+ * That the pick is lower than the ground, or hardly higher: before what its
+ * altitude saves.
+ *
+ * @param {number | null} above
+ * @returns {Words[] | null}
+ */
+export function nearGround(above) {
+  const mark = groundMark(above);
+  if (above === null || !mark) {
+    return null;
+  }
+  const by = `${number(Math.abs(above))} ft`;
+  const how =
+    above > 0 ? `Only ${by} above` : above < 0 ? `${by} below` : "As low as";
+  return ["the highest ground within 5 NM", "the highest ground", "ground"].map(
+    (what) => mark(`${how} ${what}`),
+  );
 }
 
 /**

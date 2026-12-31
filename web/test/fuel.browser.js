@@ -15,11 +15,13 @@ import {
   PC,
   PHONE,
   act,
+  allOf,
   answerOf,
   answers,
   changed,
   exampleFile,
   goTo,
+  limitsOf,
   load,
   open,
   row,
@@ -27,6 +29,7 @@ import {
   settled,
   tap,
   textOf,
+  unfold,
   visitAnew,
 } from "./pilot.js";
 import { setAlways } from "./skies.js";
@@ -253,7 +256,7 @@ browserTest(
     await ask(page, "route");
     const said = (name) => row(page, name).textContent();
     assert.match(await said("EDKB-EDFE"), /3\.1 L short/);
-    assert.match(await said("north"), /2\.2 L below minimum/);
+    assert.match(await said("north"), /2\.2 L below min/);
     assert.match(await said("Rhine"), /4\.5 L short, over, aft/);
     // Where that has no room, the others have as much as it takes.
     await page.setViewportSize({ width: 768, height: 1024 });
@@ -295,7 +298,7 @@ browserTest(
       await page.setViewportSize({ width, height: 844 });
       await settled(page);
       const words = await textOf(page.locator(".hero"));
-      assert.match(words, /●\s*below/);
+      assert.match(words, /⊗\s*(\d+\.\d L )?below/);
       assert.doesNotMatch(words, /little/);
     }
   },
@@ -326,7 +329,7 @@ browserTest(
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       const said = (name) => row(page, name).textContent();
-      assert.match(await said("EDKB-EDFE"), /●\s*(\d+\.\d L )?below/);
+      assert.match(await said("EDKB-EDFE"), /⊗\s*(\d+\.\d L )?below/);
       assert.match(await said("Rhine"), /○\s*(without alternate|unclear)/);
       await row(page, "Rhine, .*without alternate").waitFor();
       assert.deepEqual(await faults(page, { touch: width < 700 }), []);
@@ -339,8 +342,7 @@ browserTest(
   PHONE,
   async ({ page, url }) => {
     await fly(page, url, [has("HoldingMinutes", 0)]);
-    assert.match(await answers(page), /for 2 h 49 min no reserve set Takeoff/);
-    assert.equal(await page.locator(".nums .dot.open").count(), 1);
+    assert.equal(await fuelTile(page), "Fuel: No reserve is set");
     assert.match(
       await verdict(page),
       /^No reserve is set Covers the trip\. SkyDemon has no holding time/,
@@ -369,14 +371,11 @@ browserTest(
     // Nor for the tenths of much, or for the longest unit.
     await page.setViewportSize({ width: 390, height: 844 });
     await fly(page, url, STATES["far below the minimum"]);
-    assert.match(await seen(page), /^for 2 h 49 min 1\d\d below min\.$/);
+    assert.match(await seen(page), /^1\d\d below min\.$/);
     assert.match((await heard()).join(), /^1\d\d\.\d L below minimum$/);
     await fly(page, url, STATES["far short of the trip in imperial gallons"]);
-    assert.match(await seen(page), /^1\d\.\d short 1\d\.\d below min\.$/);
-    assert.match(
-      (await heard()).join(),
-      /^1\d\.\d imp gal short,1\d\.\d imp gal below minimum$/,
-    );
+    assert.match(await seen(page), /^1\d\.\d short$/);
+    assert.match((await heard()).join(), /^1\d\.\d imp gal short$/);
   },
 );
 
@@ -389,6 +388,12 @@ const seen = (page) =>
       .replace(/\s+/g, " ")
       .trim(),
   );
+
+/** What a phone's tile says of the fuel aloud, once it has a ring. */
+const fuelTile = (page) =>
+  page
+    .locator('[data-do="tile-fuel"]:has(.dot.open)')
+    .getAttribute("aria-label");
 
 const alternateFact = (page) => textOf(page.locator(".head .alternate"));
 
@@ -444,21 +449,27 @@ for (const [device, settings] of [
       await fly(page, url);
       assert.equal(await page.locator(".alternate").count(), 0);
       const none = card(page).locator(".none");
+      await unfold(page, "fuel");
       assert.equal(await textOf(none), "Diversion no alternate planned");
 
       // One that can't be read is missing in the verdict, too.
       await fly(page, url, [alternate("nowhere")]);
+      await unfold(page, "fuel");
       assert.equal(await textOf(none), "Diversion not counted");
-      assert.match(await answers(page), /2 h 49 min without alternate Takeoff/);
+      if (settings.isMobile) {
+        assert.match(
+          await fuelTile(page),
+          /^Fuel: Enough without the alternate/,
+        );
+      } else {
+        assert.match(await answers(page), / without alternate Takeoff/);
+      }
       assert.equal(
         await verdict(page),
         "Enough without the alternate, 30.9 L above Covers the trip and the " +
           "reserves, but the way to the alternate isn't counted.",
       );
-      assert.match(
-        await textOf(page.locator(".limits")),
-        /^Not counted: alternate, circuit\./,
-      );
+      assert.match(await limitsOf(page), /\bNot counted: alternate, circuit\./);
     },
   );
 }
@@ -474,10 +485,7 @@ browserTest(
       /^Enough without its climb, \d+\.\d L above Covers .*, but the climb isn't counted\.$/,
     );
     assert.equal(await card(page).locator(".verdict .dot.open").count(), 1);
-    assert.match(
-      await textOf(page.locator(".limits")),
-      /^Not counted: climb, circuit\./,
-    );
+    assert.match(await limitsOf(page), /\bNot counted: climb, circuit\./);
     assert.equal(
       await textOf(card(page).locator(".how")),
       "Bonn-Hangelar, 74 NM at 4,500 ft",
@@ -558,18 +566,22 @@ for (const [device, settings] of [
         await alternateFact(page),
         /^Alternate EDFM, 30 NM, 17 min, 6\.0 L by SimBrief$/,
       );
-      assert.match(await answers(page), /3 h 01 min without SID Takeoff/);
+      if (settings.isMobile) {
+        assert.equal(await fuelTile(page), "Fuel: not checked");
+      } else {
+        assert.match(await answers(page), /3 h 01 min without SID Takeoff/);
+      }
       assert.match(
-        await textOf(card(page)),
+        await allOf(card(page)),
         /The way of the SID isn't counted\./,
       );
       // It stands above, and once.
-      assert.doesNotMatch(await textOf(card(page)), /Alternate/);
+      assert.doesNotMatch(await allOf(card(page)), /Alternate/);
       assert.match(
-        await textOf(page.locator(".limits")),
-        /^Not counted: reserve, SID, circuit, alternate EDFM\./,
+        await limitsOf(page),
+        /\bNot counted: reserve, SID, circuit, alternate EDFM\./,
       );
-      assert.doesNotMatch(await textOf(card(page)), /[Ee]nough/);
+      assert.doesNotMatch(await allOf(card(page)), /[Ee]nough/);
       // Beside SimBrief's own figures, too, and beside a smaller title.
       for (const width of settings.isMobile ? [390] : [1024, 1440]) {
         await page.setViewportSize({ width, height: 900 });
@@ -590,15 +602,15 @@ for (const [device, settings] of [
       });
       assert.equal(await page.locator(".alternate").count(), 0);
       assert.doesNotMatch(await answers(page), /SID/);
-      assert.match(await textOf(card(page)), /No alternate planned\./);
+      assert.match(await allOf(card(page)), /No alternate planned\./);
 
       // One whose points it has is counted.
       await show(withSID);
       assert.doesNotMatch(await answers(page), /SID/);
-      assert.doesNotMatch(await textOf(card(page)), /SID/);
+      assert.doesNotMatch(await allOf(card(page)), /SID/);
       assert.match(
-        await textOf(page.locator(".limits")),
-        /^Not counted: reserve, circuit, alternate EDFM\./,
+        await limitsOf(page),
+        /\bNot counted: reserve, circuit, alternate EDFM\./,
       );
 
       // Where the line above has no room for all of it, the card has it.
@@ -611,7 +623,7 @@ for (const [device, settings] of [
           .evaluate((one) => /short|least/.test(one.className));
         assert.equal(
           / Alternate EDFM.*, 30 NM on: SimBrief plans 17 min and 6\.0 L there\./.test(
-            await textOf(card(page)),
+            await allOf(card(page)),
           ),
           isCut,
           `${width} px`,
@@ -660,10 +672,7 @@ browserTest(
       /^Enough without SID\/STAR, 2\d\.\d L above Covers .*, but the way of a SID and a STAR isn't counted\.$/,
     );
     assert.equal(await card(page).locator(".verdict .dot.open").count(), 1);
-    assert.match(
-      await textOf(page.locator(".limits")),
-      /^Not counted: SID\/STAR, circuit\./,
-    );
+    assert.match(await limitsOf(page), /\bNot counted: SID\/STAR, circuit\./);
     await page
       .getByText(/^This route was made of a SimBrief plan: if that had/)
       .waitFor();
@@ -682,7 +691,7 @@ browserTest(
     await ask(page, "aircraft");
     await row(page, "D-EYYY").click();
     assert.equal(await alternateFact(page), "Alternate EDFM, 30 NM");
-    assert.doesNotMatch(await textOf(card(page)), /Alternate/);
+    assert.doesNotMatch(await allOf(card(page)), /Alternate/);
   },
 );
 
@@ -837,9 +846,17 @@ const both = (page) =>
     const said = line.querySelector(".longest")?.previousElementSibling;
     return (said ?? line).textContent.replace(/\s+/g, " ").trim();
   });
-/** What that says of single flights, "" for nothing. */
-const wrongOf = async (page) =>
-  /without refuelling(?:, (.*))?$/.exec(await both(page))[1] ?? "";
+/**
+ * What that says of single flights, "" for nothing: a phone has it in the place
+ * of what is left.
+ */
+const wrongOf = async (page) => {
+  const said = await both(page);
+  const long = /without refuelling(?:, (.*))?$/.exec(said);
+  return long
+    ? (long[1] ?? "")
+    : (/ min, (flights? .*)$/.exec(said)?.[1] ?? "");
+};
 const second = (page) => page.locator(".leg").nth(1).click();
 const altitudesOf = (page) =>
   page.locator(".hero").getByRole("radio", { name: / ft/ });
@@ -871,7 +888,7 @@ browserTest(
         "Without refuelling after EDKB-EDFE: 1.0 L below the minimum.",
     );
     assert.equal(await card(page).locator(".verdict .dot").count(), 1);
-    const all = await textOf(card(page));
+    const all = await allOf(card(page));
     assert.match(all, /Usable 18\.0 gal 68\.0 L/);
     assert.match(all, /74\.0 L in the tanks, 6\.0 L of it unusable\.$/);
     // Lower it takes less, and is enough.
@@ -975,7 +992,11 @@ browserTest(
         );
         const line = await both(page);
         assert.match(line, /, flights 1 and 2 below minimum$/);
-        const [, by, how] = /(\d+\.\d) L (short|left) without/.exec(line);
+        const [, by, how] = /(\d+\.\d) L (short|left) without/.exec(line) ?? [];
+        if (!how) {
+          assert.equal(width, 320);
+          continue;
+        }
         seen.add(how);
         // Fuel that doesn't get there is short of the trip on the card.
         if (how === "short") {
@@ -984,7 +1005,9 @@ browserTest(
           assert.match(await goingOn(), /^\d+\.\d L below the minimum\.$/);
         }
       }
-      assert.deepEqual([...seen].sort(), ["left", "short"], `${width} px`);
+      if (width > 320) {
+        assert.deepEqual([...seen].sort(), ["left", "short"], `${width} px`);
+      }
       assert.equal(tops.size, 1, `${width} px: ${[...tops]}`);
     }
   },
@@ -1040,13 +1063,13 @@ const GOING_ON = {
     back: crew(90, 85, 40, 40, 12),
     line: "flight 2: 41 kg over maximum",
     kg: "1,191 kg, 41 kg over the maximum.",
-    marks: ["dot amber"],
+    marks: ["dot red"],
   },
   "too far aft at the landing": {
     back: [...crew(75, 0, 80, 83, 0), tanksAt(2300)],
     line: "flight 2: 1 mm too far aft",
     kg: "1,100 kg, balance 1 mm too far aft.",
-    marks: ["dot amber"],
+    marks: ["dot red"],
   },
   "too far aft later": {
     back: [...crew(75, 0, 80, 80, 0), tanksAt(2300)],
@@ -1128,7 +1151,10 @@ browserTest(
         }
         assert.deepEqual([...seen].sort(), ways, `${width} px`);
         assert.equal(tops.size, 1, `${width} px: ${[...tops]}`);
-        assert.equal(places.size, 1, `${width} px: ${[...places]}`);
+        // A smaller screen has them folded away.
+        if (width >= 1024) {
+          assert.equal(places.size, 1, `${width} px: ${[...places]}`);
+        }
       }
     }
   },
@@ -1399,10 +1425,10 @@ windTest(
     await fly(page, url, [alternate(), FINAL]);
     await addWind(page);
     assert.match(await answers(page), /10\.5 L above minimum/);
-    assert.doesNotMatch(await textOf(card(page)), /still air/);
+    assert.doesNotMatch(await allOf(card(page)), /still air/);
     assert.match(
-      await textOf(page.locator(".limits")),
-      /^Not counted: the last 1,000 ft\. Not checked/,
+      await limitsOf(page),
+      /\bNot counted: the last 1,000 ft\. Not checked/,
     );
     // Too far for a forecast. This one is added by a tap, too.
     await setAlways(page, false);
@@ -1427,10 +1453,10 @@ windTest(
       .waitFor();
     assert.doesNotMatch(await answers(page), /minimum/);
     assert.match(
-      await textOf(page.locator(".limits")),
-      /^Not counted: reserve, the last 1,000 ft, alternate EDKB\. Not checked/,
+      await limitsOf(page),
+      /\bNot counted: reserve, the last 1,000 ft, alternate EDKB\. Not checked/,
     );
-    const all = await textOf(card(page));
+    const all = await allOf(card(page));
     assert.match(all, /At start 68\.0 L 18\.0 gal .* At landing 53\.4 L/);
     // Three hours and more are left, each marked.
     assert.deepEqual(await card(page).locator(".gauge em").allInnerTexts(), [

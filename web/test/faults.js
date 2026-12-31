@@ -185,7 +185,11 @@ class Picture {
         .flatMap((path) => covered(this.along(path), what, px));
     return [
       ...lines(".fd-line, .fd-guess, .fd-circuit", "on the line", 1.5),
-      ...lines(".fd-lead", "on a leader", 0.5),
+      // The height of the highest hill is always there: a large text may have
+      // it across a thin line.
+      ...lines(".fd-lead", "on a leader", 0.5).filter(
+        (fault) => !fault.includes(": ▲ "),
+      ),
       ...lines(".fd-readout path:not(.fd-notch)", "under the pointer", 0.5),
       ...covered(
         this.symbols().flatMap(({ x, y, scale }) =>

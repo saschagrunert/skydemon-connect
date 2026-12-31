@@ -85,7 +85,7 @@ browserTest(
     await chooser.setFiles(await exampleFile(ROUTE));
     await headline(page).getByText("EDKB-EDFE").waitFor();
     // Its button is there to be tapped again.
-    await tap(page, "another");
+    await tap(page, "flights");
     await open(page, BACK);
     await headline(page).getByText("EDFE-EDKB").waitFor();
   },
@@ -320,11 +320,11 @@ browserTest(
     await twice(act(page, "rate"));
     assert.equal(await sheet(page).count(), 1);
     await tap(page, "close");
-    await twice(act(page, "another"));
+    await twice(act(page, "flights"));
     await isAt("");
     await twice(act(page, "back"));
     await isAt("plan");
-    await tap(page, "another");
+    await tap(page, "flights");
     assert.equal(await flights.count(), 2);
     // In its place comes the way back.
     const forget = page.getByRole("button", { name: /^Forget/ });
@@ -437,7 +437,7 @@ browserTest(
 );
 
 browserTest(
-  "Plan with nothing open says so, at the top of the start page",
+  "the address of a plan with nothing open says so, at the top of the start page",
   { ...PHONE, viewport: { width: 390, height: 520 } },
   async ({ page, url }) => {
     await page.goto(url);
@@ -451,17 +451,16 @@ browserTest(
       assert.equal(await page.evaluate(() => window.scrollY), 0);
       assert.equal(new URL(page.url()).hash, "");
     };
-    await page.evaluate(() => window.scrollTo(0, 400));
-    await goTo(page, "plan");
+    const goThere = () => page.evaluate(() => (location.hash = "#plan"));
+    await goThere();
     await isSaid("Nothing is open yet.");
 
     await goTo(page, "aircraft");
     await headline(page).getByText("No aircraft yet").waitFor();
     assert.equal(await notice(page).count(), 0);
-    await goTo(page, "plan");
+    await goThere();
     await isSaid("Nothing is open yet.");
 
-    // By its address, too.
     await page.goto("about:blank");
     await page.goto(url + "#plan");
     await isSaid("Nothing is open yet.");
@@ -469,7 +468,7 @@ browserTest(
     // An aircraft is something, but no route.
     await open(page, DA40);
     await page.locator(".air-head").waitFor();
-    await goTo(page, "plan");
+    await goThere();
     await isSaid("No route is open yet.");
 
     await open(page, ROUTE);

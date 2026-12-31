@@ -55,6 +55,8 @@ const now = h(
   h("h1", null, "Your flights"),
   flights,
 );
+/** Whether it is that of a pilot who was here before. */
+let wasAgain = false;
 const AGAIN = [places.heard, now, ...first.all.slice(1)];
 
 /**
@@ -120,6 +122,11 @@ export function startView(app) {
 function showLast(rows, quick) {
   const isAgain = rows.length > 0;
   const { classList } = document.documentElement;
+  if (isAgain && !wasAgain) {
+    // Who was here before has read it.
+    find(".who-sees", section).removeAttribute("open");
+  }
+  wasAgain = isAgain;
   classList.toggle("again", isAgain);
   // As first.js had it until here.
   classList.remove("soon");

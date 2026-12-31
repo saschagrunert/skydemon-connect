@@ -8,7 +8,7 @@
 /** @import { Notice, Source } from "./types.d.ts" */
 
 import { toBase64 } from "./store.js";
-import { inBrackets, number } from "./text.js";
+import { number } from "./text.js";
 
 const OPEN = "#open=";
 
@@ -189,14 +189,13 @@ async function inflated(bytes, size) {
  */
 export function notWhole(hash, error) {
   const letters = hash.length - OPEN.length;
-  const why = error instanceof Error ? error.message : "";
   return {
     lines: [
       letters === 0 || !error
         ? "No files came with this link."
-        : `The files in this link can't be read${inBrackets(`${number(letters)} characters: ${why}`)}.`,
+        : "The files in this link can't be read.",
     ],
-    more: "Save them from SkyDemon's Share, and open them here.",
+    more: `${letters === 0 || !error ? "" : `It was cut short or changed on its way (${number(letters)} characters). `}Save them from SkyDemon's Share, and open them here.`,
     ways: [],
   };
 }

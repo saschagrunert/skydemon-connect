@@ -5,13 +5,17 @@
  */
 
 /** @import { FuelUnit, Plan, Weight } from "../planner.d.ts" */
+/** @import { App } from "./types.d.ts" */
 /** @import { Child } from "./dom.js" */
+/** @import { Mark } from "./parts.js" */
 /** @import { GoingOn } from "./trip.js" */
 
 import { goingOnWords, reason, verdictOf } from "./balance.js";
+import { nearest } from "../draw/limits.js";
 import { h } from "./dom.js";
+import { fold } from "./fold.js";
 import { gauge, key, mark, percent, row } from "./gauge.js";
-import { dot, withoutRefuelling } from "./parts.js";
+import { classes, dot, withoutRefuelling } from "./parts.js";
 import {
   fuel,
   number,
@@ -52,15 +56,20 @@ export const overOf = (weight) =>
  */
 
 /**
- * The card: first what is over a limit, then what makes the weight, and the
- * envelope, where that is known, with the weight at the takeoff and at the
+ * The card: first whether it is over a limit, then what makes the weight, and
+ * the envelope, where that is known, with the weight at the takeoff and at the
  * landing.
  *
+ * @param {App} app
  * @param {Plan} plan
  * @param {About} about
  * @returns {Child}
  */
-export function weightCard(plan, { unit, picture, change, inHours, goingOn }) {
+export function weightCard(
+  app,
+  plan,
+  { unit, picture, change, inHours, goingOn },
+) {
   const { weight, balance, flown } = plan;
   if (!weight) {
     return h(
@@ -78,27 +87,68 @@ export function weightCard(plan, { unit, picture, change, inHours, goingOn }) {
   const over = overOf(weight);
   const verdict =
     balance && verdictOf(balance, flown.minutes ?? 0, unit, inHours, over);
-  const isOut = verdict?.mark === "amber";
+  const isOut = verdict !== null && verdict.mark !== "open";
+  const later = goingOn && goingOnPart(goingOn, unit);
+  return fold(app, "weight", {
+    tag: "section",
+    of: "card kg",
+    head: (open) => [
+      h("h2", null, open("Weight and balance")),
+      over > 0 && warningPart("red", `${weightText(over)} over the maximum`),
+      isOut && warningPart(verdict.mark, verdict.first, verdict.second),
+      (over > 0 || isOut) && h("p", { class: "fine" }, change),
+      over === 0 && !isOut && insidePart(weight, balance),
+      verdict?.mark === "open" &&
+        h(
+          "p",
+          { class: "fine look" },
+          dot("open"),
+          unbroken([verdict.first, verdict.second].filter(Boolean).join(" ")),
+        ),
+      !app.room.big && later,
+      bar(weight),
+    ],
+    more: [
+      loadsPart(plan, weight),
+      balance?.envelope && picture,
+      // Last, where it moves nothing as it takes a line more.
+      app.room.big && later,
+      balance?.envelope?.lateral &&
+        h("p", { class: "fine" }, "Arms across the aircraft aren't checked."),
+    ],
+  });
+}
+
+/**
+ * That it is within the limits, by how much, as far as they are known.
+ *
+ * @param {Weight} weight
+ * @param {Plan["balance"]} balance
+ */
+function insidePart({ takeoffKg, maxKg }, balance) {
+  const near = balance && nearest(balance);
+  if (maxKg === null) {
+    return null;
+  }
+  const spare = maxKg - takeoffKg;
   return h(
-    "section",
-    { class: "card kg" },
-    h("h2", null, "Weight and balance"),
-    over > 0 && warningPart(`${weightText(over)} over the maximum`),
-    isOut && warningPart(verdict.first, verdict.second),
-    (over > 0 || isOut) && h("p", { class: "fine" }, change),
-    bar(weight),
-    loadsPart(plan, weight),
-    balance?.envelope && picture,
-    verdict?.mark === "open" &&
+    "p",
+    { class: "verdict" },
+    h(
+      "b",
+      null,
+      spare > 0
+        ? `${weightText(spare)} below the maximum`
+        : "Just at the maximum",
+    ),
+    near &&
       h(
-        "p",
-        { class: "fine look" },
-        dot("open"),
-        unbroken([verdict.first, verdict.second].filter(Boolean).join(" ")),
+        "span",
+        null,
+        near.by === 0
+          ? `Balance on the ${near.limit} limit.`
+          : `Balance inside, ${number(near.by)}\u00a0mm from the ${near.limit} limit.`,
       ),
-    goingOn && goingOnPart(goingOn, unit),
-    balance?.envelope?.lateral &&
-      h("p", { class: "fine" }, "Arms across the aircraft aren't checked."),
   );
 }
 
@@ -117,16 +167,17 @@ const lacksWords = (balance) =>
     .join(" ") || "SkyDemon doesn't say what the aircraft or its fuel weighs.";
 
 /**
- * What is over a limit.
+ * What is over a limit, or may be.
  *
+ * @param {Mark} mark
  * @param {string} first
  * @param {string} [second]
  */
-const warningPart = (first, second) =>
+const warningPart = (mark, first, second) =>
   h(
     "p",
-    { class: "verdict" },
-    h("b", null, dot(), unbroken(first)),
+    { class: classes("verdict", mark) },
+    h("b", null, dot(mark), unbroken(first)),
     second && h("span", null, unbroken(second)),
   );
 
@@ -182,12 +233,12 @@ function goingOnPart(goingOn, unit) {
     over > 0 && `${weightText(over)} over the maximum`,
     balance.words,
   ].filter(Boolean);
-  const mark = over > 0 ? "amber" : balance.mark;
+  const mark = over > 0 ? "red" : balance.mark;
   return (
     words.length > 0 &&
     h(
       "p",
-      { class: mark === "amber" ? "fine look" : "fine" },
+      { class: mark && mark !== "open" ? "fine look" : "fine" },
       withoutRefuelling(after, `${words.join(", ")}.`, mark),
     )
   );

@@ -183,6 +183,8 @@ async function sweep([{ width, text }, every, reads]) {
       const some = all.filter(
         (one, i) => every || one.planned || i === 0 || i === all.length - 1,
       );
+      // It is laid out as it is asked, before one is picked.
+      view.update({ question: asked, picks: flight.planned });
       for (const choice of some) {
         const picks = { ...flight.planned, [asked]: choice.id };
         const shown = { flight, question: asked, picks };
@@ -753,7 +755,7 @@ browserTest("the sky says what a flight does", PC, async ({ page, url }) => {
   // What is too heavy whichever is picked, the sentence alone says.
   const heavy = await words("loaded");
   assert.deepEqual(like(heavy.all, /over/).map(spaced), [
-    "● 12 kg over maximum weight",
+    "⊗ 12 kg over maximum weight",
   ]);
   assert.deepEqual(like(heavy.choices, /over/), []);
 });

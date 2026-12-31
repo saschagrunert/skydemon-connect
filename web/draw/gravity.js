@@ -664,7 +664,7 @@ class Picture {
     const [besideX, besideY] = this.#besideRuler();
     const [numberX, numberY] = this.#numberSpot();
     return {
-      hasLook: !!this.breach && !this.#isBesideAmber([numberX, numberY]),
+      hasLook: !!this.breach && !this.#isBesideMark([numberX, numberY]),
       number: [numberX - besideX, numberY - besideY],
       names: names.map(({ spot, ...own }, i) => ({
         ...own,
@@ -675,12 +675,12 @@ class Picture {
   }
 
   /**
-   * Whether a number at the right has the takeoff's amber dot right before
+   * Whether a number at the right has the takeoff's red mark right before
    * it, which then is its own.
    *
    * @param {Spot} number
    */
-  #isBesideAmber([x, y]) {
+  #isBesideMark([x, y]) {
     const [dotX, dotY] = this.#flightAt(this.takeoff);
     return (
       this.isRight &&
@@ -955,7 +955,13 @@ class Picture {
     this.#take(x, y - LARGE * 0.8, x + long, y + 3);
     return [
       ...(hasLook
-        ? [svg("circle", { class: "wb-look", cx: x + 4, cy: y - 7.2, r: 4 })]
+        ? [
+            svg("circle", { class: "wb-look", cx: x + 4, cy: y - 7.2, r: 5 }),
+            svg("path", {
+              class: "wb-cross",
+              d: `M${x + 2.2} ${y - 9}l3.6 3.6m0-3.6l-3.6 3.6`,
+            }),
+          ]
         : []),
       svg(
         "text",

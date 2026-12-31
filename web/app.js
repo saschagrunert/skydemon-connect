@@ -47,7 +47,7 @@ import { titleOf } from "./page/lastwords.js";
 import { hasFiles } from "./page/link.js";
 import { LoadError, notLoaded } from "./page/load.js";
 import { drawn } from "./page/pace.js";
-import { nb, noticeBox } from "./page/parts.js";
+import { isBrief, nb, noticeBox } from "./page/parts.js";
 import { flightOf, pickFor } from "./page/picks.js";
 import { planView } from "./page/plan.js";
 import { pickPower } from "./page/powers.js";
@@ -215,7 +215,9 @@ const app = {
     showNotice();
   },
 
-  go(page, change = {}) {
+  go(page, change = {}, isTab = false) {
+    left.set(state.page, { of: subject(), at: window.scrollY });
+    const isOther = page !== state.page;
     went++;
     state.notice = null;
     Object.assign(state, change, { page });
@@ -224,7 +226,9 @@ const app = {
     remember(true);
     show();
     focusTitle();
-    window.scrollTo(0, 0);
+    const was = left.get(page);
+    const isBack = isTab && isOther && page !== "start";
+    window.scrollTo(0, isBack && was?.of === subject() ? was.at : 0);
   },
 
   drawLate: () => unpressed(app.draw),
@@ -403,6 +407,9 @@ const nothingOpen = (hasFile) => ({
 const subject = () =>
   state.page === "plan" ? "plan " + state.flight : state.page;
 
+/** Where each page was left, of what it showed, for the way back by a tab. */
+const left = /** @type {Map<string, { of: string, at: number }>} */ (new Map());
+
 /** Makes the page anew. */
 function show() {
   soon?.();
@@ -494,6 +501,7 @@ function showNotice() {
         state.notice = null;
         app.draw();
       });
+    leaveSoon(notice);
   }
   const busy = waitsFor();
   refill(
@@ -523,6 +531,55 @@ function showNotice() {
   if (coming) {
     hold(coming, [line]);
   }
+}
+
+/** How long a notice stays that only confirms, ms, as long as it is seen. */
+const SEEN = 8000;
+
+/** What ends the wait for the notice that leaves by itself. */
+let leaving = new AbortController();
+
+/**
+ * Has a notice that only confirms leave after a while, or at the next tap
+ * beside it: that of a pilot who went to SimBrief meanwhile is still there.
+ *
+ * @param {Notice | null} notice
+ */
+function leaveSoon(notice) {
+  leaving.abort();
+  if (!notice || !isBrief(notice)) {
+    return;
+  }
+  leaving = new AbortController();
+  const { signal } = leaving;
+  let timer = 0;
+  const leave = () => {
+    leaving.abort();
+    if (state.notice === notice) {
+      state.notice = null;
+      showNotice();
+    }
+  };
+  const wait = () => {
+    clearTimeout(timer);
+    timer = document.hidden ? 0 : setTimeout(leave, SEEN);
+  };
+  signal.addEventListener("abort", () => clearTimeout(timer));
+  document.addEventListener("visibilitychange", wait, { signal });
+  // Of a press that begins now, not of the one that brought it.
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) => {
+      if (!(target instanceof Element && said.box?.contains(target))) {
+        document.addEventListener("click", () => setTimeout(leave), {
+          signal,
+          once: true,
+        });
+      }
+    },
+    { signal },
+  );
+  wait();
 }
 
 /** Says how much of the Go part came, wherever the page waits for that. */

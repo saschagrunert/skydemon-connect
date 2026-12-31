@@ -39,7 +39,7 @@ export const wayBack = (app, flight, plan) =>
  * @param {Plan} plan
  */
 async function addWayBack(app, flight, plan) {
-  settleTaps();
+  settleTaps(true);
   const file = app.contentOf(routeOf(flight, plan).file);
   let source;
   try {

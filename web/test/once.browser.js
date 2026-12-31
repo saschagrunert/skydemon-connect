@@ -24,11 +24,14 @@ import {
   tap,
   textOf,
   visitAnew,
+  runwaysSaid,
 } from "./pilot.js";
 import { always, windOf } from "./weather.js";
 
 const THERE = "EDKB-EDFE.flightplan";
 const WIDTHS = [320, 390, 820, 1024, 1440];
+/** From here on the page is in two columns, and has a line for the runways. */
+const BIG = 1024;
 
 /** An alternate where the airfields' list has Mannheim, or none at all. */
 const alternate = (at) => (text) =>
@@ -89,9 +92,12 @@ browserTest(
     assert.equal(await count(page, "1,050 kg"), 2);
     assert.equal(await count(page, "1,039 kg"), 1);
     assert.equal(await count(page, "995 kg"), 1);
+    // How well it is inside, on the card alone.
     assert.equal(await count(page, "balance inside"), 1);
-    assert.equal(await card.locator(".verdict").count(), 0);
-    assert.doesNotMatch(await textOf(card), /[Ii]nside|mm from/);
+    assert.equal(
+      await textOf(card.locator(".verdict")),
+      "100 kg below the maximum Balance inside, 20 mm from the forward limit.",
+    );
 
     // One without limits to draw has them as lines.
     await fly(page, url, (text) =>
@@ -115,7 +121,7 @@ browserTest(
 );
 
 browserTest(
-  "too much weight and a balance outside are first on the card, in amber",
+  "too much weight and a balance outside are first on the card, in red",
   PHONE,
   async ({ page, url }) => {
     const seats = ["Pilot", "Front Passenger", "Row 1 Left", "Row 1 Right"];
@@ -127,7 +133,7 @@ browserTest(
       const said = page.locator(".card.kg .verdict");
       assert.deepEqual(
         await said.evaluateAll((all) =>
-          all.map((one) => one.querySelectorAll(".dot.amber").length),
+          all.map((one) => one.querySelectorAll(".dot.red").length),
         ),
         [1, 1],
       );
@@ -146,14 +152,15 @@ browserTest(
   { ...PC, answer: windOf(always(290, 10)) },
   async ({ page, url }) => {
     await withMannheim(page);
-    const ring = line(page).locator(".dot.open");
+    const markOf = async () => (await runwaysSaid(page)).mark;
     await fly(page, url, alternate(MANNHEIM));
     // The wind and the temperature are taken for granted.
-    assert.equal(await ring.count(), 1);
+    assert.equal(await markOf(), "open");
     await tap(page, "wind");
     await page.locator('[data-wind="counted"]').waitFor();
     await settled(page);
-    assert.equal(await line(page).locator(".dot").count(), 0);
+    assert.equal(await markOf(), "");
+    const tile = page.locator('[data-do="tile-runways"]');
     const lanes = page.locator(".lane");
     const [from, to, on] = await Promise.all(
       [0, 1, 2].map(
@@ -166,15 +173,20 @@ browserTest(
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      const said = (await textOf(line(page))).replace(/ Runways$/, "");
+      const { words: said } = await runwaysSaid(page);
       assert.ok(
         [full, less, `At least ${least} m left`].includes(said),
         `${width} px: ${said}`,
       );
-      // The narrowest has two lines free for it, and so all of the words.
-      assert.ok(width !== 320 || said === full, said);
-      const { height } = await line(page).boundingBox();
-      assert.ok(height < 50, `${width} px: ${height} px high`);
+      if (width < BIG) {
+        // The tile has the least of them, and a tick as all are long enough.
+        assert.equal(said, full);
+        assert.equal(await textOf(tile), `Runways +${least} m`);
+        assert.equal(await tile.locator(".ok").count(), 1);
+      } else {
+        const { height } = await line(page).boundingBox();
+        assert.ok(height < 50, `${width} px: ${height} px high`);
+      }
       assert.deepEqual(await faults(page, { cuts: true }), [], `${width} px`);
     }
 
@@ -186,11 +198,11 @@ browserTest(
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       assert.match(
-        await textOf(line(page)),
-        /^([\d,]+ m left at EDKB, [\d,]+ m at EDFE, the alternate not checked|EDKB [\d,]+, EDFE [\d,]+ m left, ALTN \?|At least [\d,]+ m left, ALTN \?) Runways$/,
+        (await runwaysSaid(page)).words,
+        /^([\d,]+ m left at EDKB, [\d,]+ m at EDFE, the alternate not checked|EDKB [\d,]+, EDFE [\d,]+ m left, ALTN \?|At least [\d,]+ m left, ALTN \?)$/,
         `${width} px`,
       );
-      assert.equal(await ring.count(), 1);
+      assert.equal(await markOf(), "open");
       assert.deepEqual(await faults(page, { cuts: true }), [], `${width} px`);
     }
 
@@ -202,8 +214,8 @@ browserTest(
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       assert.match(
-        await textOf(line(page)),
-        /^([\d,]+ m left at EDFE, the departure and the alternate not checked|EDFE [\d,]+ m left, takeoff \?, ALTN \?|At least [\d,]+ m left, takeoff \?, ALTN \?) Runways$/,
+        (await runwaysSaid(page)).words,
+        /^([\d,]+ m left at EDFE, the departure and the alternate not checked|EDFE [\d,]+ m left, takeoff \?, ALTN \?|At least [\d,]+ m left, takeoff \?, ALTN \?)$/,
         `${width} px`,
       );
       assert.deepEqual(await faults(page, { cuts: true }), [], `${width} px`);
