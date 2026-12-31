@@ -979,6 +979,51 @@ browserTest(
   },
 );
 
+browserTest(
+  "a ceiling that comes leaves what is read out",
+  PC,
+  async ({ page, url }) => {
+    await draw(page, url, "vfr", { width: WIDE });
+    await page.evaluate(() => {
+      const { el, flights, mount } = window;
+      window.view.destroy();
+      window.ceilings = [null, null];
+      const flight = { ...flights.vfr, ceilings: () => window.ceilings };
+      window.view = mount(el, flight, { still: true });
+    });
+    // Once it has heard of its width.
+    await page.waitForTimeout(100);
+    await page.evaluate(() => window.view.probe(40));
+    const readout = page.locator(".fd-readout");
+    const before = await readout.innerHTML();
+    assert.match(before, /<path/);
+    assert.equal(await page.locator(".fd-ceiling").count(), 0);
+    await page.evaluate(() => {
+      window.ceilings = [null, 1500];
+      window.view.updateGround();
+    });
+    assert.equal(await page.locator(".fd-ceiling").count(), 1);
+    assert.equal(await readout.innerHTML(), before);
+  },
+);
+
+browserTest(
+  "a climb by the hills is amber, and red below them",
+  { ...PC, colorScheme: "dark" },
+  async ({ page, url }) => {
+    await draw(page, url, "morning", { width: WIDE });
+    const [clear, near, under] = await page.evaluate(() =>
+      ["fd-line", "fd-near", "fd-under"].map(
+        (name) =>
+          getComputedStyle(document.querySelector(`.fd-line.${name}`)).stroke,
+      ),
+    );
+    assert.equal(near, "rgb(255, 192, 64)");
+    assert.equal(under, "rgb(255, 100, 112)");
+    assert.notEqual(clear, near);
+  },
+);
+
 for (const colorScheme of ["dark", "light"]) {
   browserTest(
     `what is written stands out, ${colorScheme}`,
@@ -1011,6 +1056,16 @@ for (const colorScheme of ["dark", "light"]) {
         ["tailwind", "picked", 3],
         ["headwind", "picked", 3],
         ["axis", "page", 3],
+        ["ceiling", "page", 3],
+        ["pale", "night", 4.5],
+        ["dim", "night", 4.5],
+        ["sky", "night", 3],
+        ["bad", "page", 3],
+        ["bad", "night", 3],
+        ["warning", "night", 3],
+        ["pale", "cloud", 4.5],
+        ["dim", "cloud", 4.5],
+        ["sky", "cloud", 3],
       ]);
       assert.deepEqual(faint, []);
     },

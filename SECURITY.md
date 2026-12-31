@@ -681,7 +681,8 @@ ask it for anything.
   but not who is aboard. Neither is told the page's address. As you tap
   **Add forecast**, **Get this forecast**, **Get the newest** or **Try
   again**, the page asks Open-Meteo (`api.open-meteo.com`) for the wind,
-  and for the air and the rain at the ground: at places on a grid of
+  the clouds and the height of 0 °C, and for the air and the rain at the
+  ground: at places on a grid of
   half a degree near your routes, their airfields and alternates, for
   the altitudes and the hours of the flights. Then it asks for the air at
   those airfields and alternates themselves, to a tenth of a degree, for

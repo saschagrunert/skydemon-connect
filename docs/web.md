@@ -206,7 +206,9 @@ taken as the one of the same percentage, else as the aircraft's usual one,
 and then the page says so.
 
 Below the flight's line stand the hills on its way, amber where they are less
-than 1,000 ft below it, see [the highest ground](#the-highest-ground).
+than 1,000 ft below it, see [the highest ground](#the-highest-ground). Behind it
+the sky is blue at [night](#night), and with a forecast has its
+[clouds](#clouds-and-0-c).
 
 Below the route's name stand the takeoff and the landing in UTC, e.g.
 `Takeoff 14:00Z, landing 14:36Z`: the landing is later by the time shown, so
@@ -271,8 +273,9 @@ old the last one is, with **Try again**: the page doesn't go on asking.
 <p>
 <img src="images/web/wind-1440.png" width="720"
 alt="The planner with the forecast: arrows beside the flight's line show
-the tailwind at each altitude, more of it higher up, and each row says how
-many knots it is, with its time and fuel">
+the tailwind at each altitude, more of it higher up, grey bands the clouds and a
+dotted line where it is 0 °C, and each row says how many knots the wind is, with
+its time and fuel">
 </p>
 
 ### Night
@@ -284,6 +287,27 @@ night, it adds that this needs a flight plan in Europe. By the rules it does
 if you leave the vicinity of the airfield, and night is from the end of the
 evening's civil twilight, in Germany 30 to 60 minutes after sunset, to the
 beginning of the morning's.
+
+In the drawing of any flight with a time the sky is blue from sunset to
+sunrise, darker at night, with a line at each of the two, e.g.
+`Sunset 19:43Z`: where you are by then, not at an airfield.
+
+### Clouds and 0 °C
+
+With a forecast the drawing has, on the way as you get there:
+
+- **Grey bands** where more than about half of the sky has clouds.
+- **A dotted line** at `0 °C`: above it clouds and rain can put ice on the
+  aircraft.
+- **A small cloud** at each airfield whose METAR or TAF that
+  [counts](#metar-and-taf) has a ceiling, its base at the lowest of them.
+  One higher than the drawing isn't shown.
+
+**It is a hint, not a check.** The bands are those of one model, GFS, by its
+humidity every 700 ft low down and in larger steps higher up, and for places half
+a degree apart: a low ceiling, or a shower, may well be missing. A sky without
+any isn't one without clouds, and for a trip over too many such places the page
+doesn't ask for them.
 
 ### What changed
 
@@ -337,8 +361,12 @@ safe, and terrain stays among what is `Not checked`. Look at the chart.
 - **Masts, wind turbines and cables** mostly aren't in the data. It has the
   ground with its woods and larger buildings, as it was measured from 2010
   to 2015.
-- **The climb and the descent aren't looked at**: amber goes by the altitudes of
-  the legs alone, or by how high the flight gets where that is lower.
+- **In the climb and the descent** the flight's own line is amber where it is
+  less than 1,000 ft above the hills, and red where it is below them. Near the
+  airfields you are always low: that begins 1,000 ft above them, and amber is only
+  for what is higher than half of your height above the airfield. The words, and the
+  amber of the hills, go by the altitudes of the legs alone, or by how high the
+  flight gets where that is lower.
 - **The hills are what is beside you, too**, not only what you fly over: one
   drawn above the line may be 5 NM to the side.
 - **Flight levels** are taken as altitudes. With a QNH below 1013 you
@@ -567,7 +595,7 @@ and the AIP decide.
     `For a time it may need 740 m, by the TAF`. A wind from any side counts as
     none.
   - The time, the fuel, the altitudes and the drawing go by the forecast
-    alone.
+    alone, but for the small [clouds](#clouds-and-0-c) at the airfields.
 
 ### Weather minima
 
@@ -743,8 +771,9 @@ and metars.eu first as you tap, then by itself, too:
 - **Send as a link** and **Copy the link** send nothing themselves: the
   [link](#send-it-as-a-link) goes where you send it, with who is aboard.
 - **Add forecast**, **Get this forecast**, **Get the newest** and **Try
-  again** ask [Open-Meteo](https://open-meteo.com) for the wind, and for the
-  air at the ground for the takeoff and the landing. It gets your airfields
+  again** ask [Open-Meteo](https://open-meteo.com) for the wind, the clouds and
+  the height of 0 °C, and for the air at the ground for the takeoff and the
+  landing. It gets your airfields
   and alternates, to a tenth of a degree (up to 4 NM off), so **it can tell
   which airfields they are**, and places near your routes, to half a degree
   (up to 20 NM off), the altitudes and the hours. Not your file, your other
@@ -816,7 +845,8 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   a level horizon, good to a minute or two. The takeoff is that shown, and
   the landing is so long after it as the time shown. A SimBrief plan has the
   time off blocks, so it lands `at least` so long after sunset, and up to
-  half an hour of taxiing counts for whether some of it is at night.
+  half an hour of taxiing counts for whether some of it is at night. The
+  drawing has them for each minute, where the flight is by then.
 - **The performance on Aircraft** is counted as a flight is. Full tanks
   start at sea level with all that is usable less the taxi fuel, climb,
   cruise until the rest is what the descent takes, and descend to sea level.
@@ -835,8 +865,8 @@ They are for comparing, not for flying: SkyDemon's own figures decide.
   [what it doesn't tell](#the-highest-ground). No altitude is left out by it.
 - Airspace isn't looked at, nor other weather than the wind,
   and for the takeoff and the landing the temperature, the pressure and the
-  rain: visibility, clouds and thunderstorms the METAR and the TAF tell, but
-  nothing is counted by them. That an altitude is in the list doesn't say it
+  rain: visibility, clouds and thunderstorms the METAR and the TAF tell, and
+  clouds the drawing shows, but nothing is counted by them. That an altitude is in the list doesn't say it
   is allowed or safe, nor that steps made for an airspace or a mountain
   still fit it once they are moved.
 

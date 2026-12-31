@@ -43,7 +43,7 @@ func groundOf(tb testing.TB, minute int, change func([]map[string]any) any) *air
 	places := placesIn(r, fresh)
 	change(places)
 
-	read := &winds{Asked: r, Corners: map[corner][]profile{}, Ground: map[corner]*ground{}}
+	read := emptyWinds(r)
 
 	err = read.read(answerJSONOf(tb, places))
 	if err != nil {

@@ -25,6 +25,11 @@ const (
 	// mostWindCorners and mostHours are the most asked for at once.
 	mostWindCorners = 60
 	mostHours       = 96
+	// mostWithClouds is the most values a request has with the clouds, of all
+	// places together: a tenth of it is as how many requests it counts, which
+	// is what page/budget.js asks for in a minute. They are never worth being
+	// refused the wind.
+	mostWithClouds = 3000
 	// aheadOf is how long before the first departure the hours start, and
 	// behind how long after the last one they go on, for another departure
 	// without another request.
@@ -85,8 +90,13 @@ func (r *request) url() string {
 
 	// Before the levels, as requestOf reads the highest of these behind all.
 	values := groundValues()
+	ofLevels := []string{windSpeed, windDirection, levelHeight}
 
-	for _, value := range []string{windSpeed, windDirection, levelHeight} {
+	if r.hasClouds() {
+		values, ofLevels = append(values, groundZero), append(ofLevels, levelCover)
+	}
+
+	for _, value := range ofLevels {
 		for _, hPa := range r.Levels {
 			values = append(values, value+pressureName(hPa))
 		}
@@ -103,6 +113,19 @@ func (r *request) url() string {
 		"start_hour=" + r.First.Format(hourLayout),
 		"end_hour=" + r.Last.Format(hourLayout),
 	}, "&")
+}
+
+// hasClouds reports whether r asks for the clouds and for 0 °C, too: not for so
+// many places that it would count for too much.
+func (r *request) hasClouds() bool {
+	const (
+		one    = 1 // The height of 0 °C.
+		aLevel = 4 // The wind's two, the height and the clouds.
+	)
+
+	values := len(groundValues()) + one + aLevel*len(r.Levels)
+
+	return len(r.Corners)*values <= mostWithClouds
 }
 
 func degreesText(deg float64) string { return strconv.FormatFloat(deg, 'f', -1, 64) }

@@ -15,6 +15,7 @@
  *   RouteMap,
  *   Question,
  *   Choice,
+ *   DrawnAir,
  * } from "../planner.d.ts"
  */
 /** @import { DrawnFlight } from "../draw/types.d.ts" */
@@ -119,8 +120,8 @@ export class CallError extends Error {
 }
 
 /**
- * Go's calls with their JSON read and written, and the choices, the ground
- * and the map of each flight remembered.
+ * Go's calls with their JSON read and written, and the choices, the ground, the
+ * air and the map of each flight remembered.
  */
 export class Planner {
   /** The choices by flight, question and the other picks, see choices. */
@@ -129,6 +130,8 @@ export class Planner {
   #ground = /** @type {Map<string, Ground>} */ (new Map());
   /** The map by flight and shape, see map. */
   #maps = /** @type {Map<string, RouteMap>} */ (new Map());
+  /** The night and the clouds by flight and picks, see air. */
+  #airs = /** @type {Map<string, DrawnAir>} */ (new Map());
   /** The pilot's own as Go has them, but for the powers, as JSON. */
   #mine = "";
 
@@ -170,6 +173,7 @@ export class Planner {
       this.#choices.clear();
       this.#ground.clear();
       this.#maps.clear();
+      this.#airs.clear();
     } else if (name === "terrain") {
       this.#ground.clear();
       this.#maps.clear();
@@ -258,7 +262,33 @@ export class Planner {
   }
 
   /**
-   * A flight as the drawing takes it: with its choices and its ground.
+   * The night and the clouds on the way picked, kept as the choices are.
+   *
+   * @param {Flight} flight
+   * @param {PartialPicks} picks
+   * @param {number} minutes
+   * @param {Air | null} air
+   */
+  air(flight, picks, minutes, air) {
+    const all = QUESTIONS.map((one) => picks[one] ?? flight.planned[one]);
+    const key = JSON.stringify([
+      flight.id,
+      minutes,
+      ...all,
+      air?.winds,
+      air?.departure,
+    ]);
+    let drawn = this.#airs.get(key);
+    if (!drawn) {
+      drawn = this.ask("drawnAir", { flight: flight.id, picks, air, minutes });
+      this.#airs.set(key, drawn);
+    }
+    return drawn;
+  }
+
+  /**
+   * A flight as the drawing takes it: with its choices, its ground and its air,
+   * but for the ceilings, which the page knows.
    *
    * @param {Flight} flight
    * @param {Air | null} air
@@ -272,6 +302,8 @@ export class Planner {
       currency,
       choices: (question, picks) => this.choices(flight, question, picks, air),
       ground: (picks) => this.ground(flight, picks),
+      air: (picks, minutes) => this.air(flight, picks, minutes, air),
+      ceilings: () => [null, null],
     };
   }
 }

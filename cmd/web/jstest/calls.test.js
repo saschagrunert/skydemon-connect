@@ -1091,8 +1091,15 @@ function forecastFor(address, from, kt) {
     temperature_2m: "°C",
     pressure_msl: "hPa",
     precipitation: "mm",
+    cloud_cover: "%",
   };
-  const ground = { temperature_2m: 15, pressure_msl: 1018, precipitation: 0 };
+  const ground = {
+    temperature_2m: 15,
+    pressure_msl: 1018,
+    precipitation: 0,
+    freezing_level_height: 3500,
+    cloud_cover: 0,
+  };
   const hourly = { time };
   const hourly_units = { time: "unixtime" };
   // With several models each value has its model's name behind its own.
@@ -1439,6 +1446,7 @@ test("every call says what is wrong with it", () => {
     ["choices", { ...flight, question: "power" }, undefined, "gone"],
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
     ["map", { flight: "t1", aspect: 2 }, undefined, "gone"],
+    ["drawnAir", { ...flight, minutes: 60 }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],
     ["flightPlan", { ...flight, now }, undefined, "gone"],

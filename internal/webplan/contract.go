@@ -135,6 +135,51 @@ type MapGround struct {
 	Ft     []int `json:"ft"`
 }
 
+// DrawnAirArg names a flight as picked, and how many minutes its drawing has.
+type DrawnAirArg struct {
+	Flight  string `json:"flight"`
+	Picks   Picks  `json:"picks"`
+	Air     *Air   `json:"air"`
+	Minutes int    `json:"minutes"`
+}
+
+// DrawnAir is what the drawing of a flight has behind its line.
+type DrawnAir struct {
+	Dark   []Dark      `json:"dark"`
+	Turns  []SunTurn   `json:"turns"`
+	Clouds []CloudBand `json:"clouds"`
+	Zero   ZeroLine    `json:"zero"`
+}
+
+// Dark are minutes of a flight between sunset and sunrise, Deep those beyond the
+// civil twilight.
+type Dark struct {
+	From int  `json:"from"`
+	To   int  `json:"to"`
+	Deep bool `json:"deep"`
+}
+
+// SunTurn is a sunset, or a sunrise.
+type SunTurn struct {
+	Min   int   `json:"min"`
+	At    int64 `json:"at"`
+	Rises bool  `json:"rises"`
+}
+
+// CloudBand are clouds on a part of a way, from one altitude to another.
+type CloudBand struct {
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+	Base int     `json:"base"`
+	Top  int     `json:"top"`
+}
+
+// ZeroLine is where it is 0 °C, each of Ft at one of NM.
+type ZeroLine struct {
+	NM []float64 `json:"nm"`
+	Ft []*int    `json:"ft"`
+}
+
 // TripArg names a trip, with the picks and the air of its flights by their
 // IDs.
 type TripArg struct {

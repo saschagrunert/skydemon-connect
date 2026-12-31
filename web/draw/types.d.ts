@@ -1,7 +1,14 @@
 // What the parts of the drawing hand each other, see ../draw.js. What it
 // draws, a flight and its choices, is of ../planner.d.ts.
 
-import type { Choice, Flight, PartialPicks, Question } from "../planner.d.ts";
+import type {
+  Choice,
+  DrawnAir,
+  Flight,
+  Ground,
+  PartialPicks,
+  Question,
+} from "../planner.d.ts";
 
 /** A flight with its choices: the page adds the call, see Flight. */
 export interface DrawnFlight extends Flight {
@@ -16,6 +23,13 @@ export interface DrawnFlight extends Flight {
   choices(question: Question, picks: PartialPicks): Choice[];
   /** The ground along the route picked, empty as long as nobody knows it. */
   ground(picks: PartialPicks): Ground;
+  /** The night and the clouds behind so many minutes of the flight picked. */
+  air(picks: PartialPicks, minutes: number): DrawnAir;
+  /**
+   * The ceilings reported at the start and the end, ft above each, null for
+   * none, or for one nobody knows.
+   */
+  ceilings(): [number | null, number | null];
 }
 
 /** What the page may want of the drawing, see mount. */
@@ -49,7 +63,10 @@ export interface Drawing {
     question?: Question;
     picks?: PartialPicks;
   }): void;
-  /** Asks for the flight's ground again, once more of it is known. */
+  /**
+   * Asks for the flight's ground and its ceilings again, once more of them is
+   * known.
+   */
   updateGround(): void;
   /** Reads out the place so many NM after the start, null for none. */
   probe(nm: number | null): void;

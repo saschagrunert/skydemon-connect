@@ -11,7 +11,7 @@ import { svg, through } from "./svg.js";
 import { number } from "./words.js";
 
 /** The least above the ground that isn't low, as terrain.js has it, ft. */
-const CLEAR = 1000;
+export const CLEAR = 1000;
 
 /** A mountain before the height of the highest hill. */
 const PEAK = "▲ ";

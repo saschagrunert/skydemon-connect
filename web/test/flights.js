@@ -365,6 +365,10 @@ const clock = (minutes) =>
  *   currency  as of DrawnFlight
  *   hills     the ground along any of its routes, none for one nobody knows:
  *             after how much of the way it is how high, ft
+ *   air       the night, the clouds and 0 °C on any of its routes, as webplan
+ *             has them, but by how much of the way instead of NM, null for
+ *             none
+ *   ceilings  what is DrawnFlight.ceilings
  *   lent      true where the aircraft is another than the route's own, so
  *             that none is the planned one, and nothing is as planned
  */
@@ -386,6 +390,8 @@ export function flightOf({
   currency = "",
   lent = false,
   hills = [],
+  air = null,
+  ceilings = [null, null],
 }) {
   const all = { ...AIRCRAFT, ...hangar };
   const planned = {
@@ -702,9 +708,27 @@ export function flightOf({
       nm: hills.map(([share]) => share * last(points[route]).nm),
       ft: hills.map(([, ft]) => ft),
     }),
+    air: ({ route = planned.route }) =>
+      airOn(last(points[route] ?? points[planned.route]).nm, air),
+    ceilings: () => ceilings,
     routes: Object.keys(routes).map(() => ({ simbrief: null })),
   };
 }
+
+/** An air by shares of the way on one so long. */
+const airOn = (dist, air) => ({
+  dark: air?.dark ?? [],
+  turns: air?.turns ?? [],
+  clouds: (air?.clouds ?? []).map(({ from, to, ...band }) => ({
+    ...band,
+    from: from * dist,
+    to: to * dist,
+  })),
+  zero: {
+    nm: (air?.zero ?? []).map(([share]) => share * dist),
+    ft: (air?.zero ?? []).map(([, ft]) => ft),
+  },
+});
 
 /** What isn't known without the aircraft. */
 const UNKNOWN = {
@@ -755,6 +779,55 @@ const HILLS = [
   [1, 384],
 ];
 
+/** A time on the day of the flights. */
+const at = (hour, minute) => Date.UTC(2026, 5, 20, hour, minute);
+
+/** An evening with clouds in two layers, one of them for a part of the way. */
+const EVENING = {
+  dark: [
+    { from: 12, to: 34, deep: false },
+    { from: 34, to: 500, deep: true },
+  ],
+  turns: [{ min: 12, at: at(19, 43), rises: false }],
+  clouds: [
+    { from: 0, to: 0.3, base: 4400, top: 5300 },
+    { from: 0.3, to: 0.6, base: 3700, top: 5300 },
+    { from: 0.6, to: 1, base: 7600, top: 9900 },
+  ],
+  zero: [
+    [0.15, 6900],
+    [0.45, 6600],
+    [0.8, 6300],
+  ],
+};
+
+/** A night with the morning after, where it gets below 0 °C at the ground. */
+const MORNING = {
+  dark: [
+    { from: 0, to: 14, deep: true },
+    { from: 14, to: 30, deep: false },
+  ],
+  turns: [{ min: 30, at: at(3, 17), rises: true }],
+  clouds: [{ from: 0, to: 1, base: 384, top: 1500 }],
+  zero: [
+    [0.2, 1200],
+    [0.5, null],
+    [0.8, 900],
+  ],
+};
+
+/** Hills on the way up and on the way down. */
+const STEEP = [
+  [0, 197],
+  [0.04, 1900],
+  [0.08, 2300],
+  [0.2, 1200],
+  [0.8, 1100],
+  [0.93, 2600],
+  [0.97, 2300],
+  [1, 384],
+];
+
 /** Flights of every kind the drawing was designed for. */
 export const FLIGHTS = {
   vfr: flightOf({
@@ -765,6 +838,19 @@ export const FLIGHTS = {
       "via KOBLN": VIA_KOBLN,
       "via GIESN": VIA_GIESN,
     },
+  }),
+  // Among clouds, into the night, and out of it between hills.
+  evening: flightOf({
+    hills: HILLS,
+    air: EVENING,
+    ceilings: [3000, 1500],
+    routes: { "via SGB": VIA_SGB, "via KOBLN": VIA_KOBLN },
+  }),
+  morning: flightOf({
+    hills: STEEP,
+    air: MORNING,
+    ceilings: [null, 500],
+    routes: { "via SGB": VIA_SGB },
   }),
   ifr: flightOf({
     title: "EDDK-EDFM",
