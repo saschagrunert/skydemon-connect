@@ -5217,6 +5217,62 @@ noscript p {
   }
 }
 
+/* ---- To send a flight, or file it: a button at the foot of the page, and its
+   sheet, see page/send.js */
+.sends:empty {
+  display: none;
+}
+
+.sends .btn {
+  width: 100%;
+}
+
+.plan > .sends {
+  margin-top: 24px;
+}
+
+.sending h2 + section > .btn:first-child {
+  margin-top: 14px;
+}
+
+.sending .btn + .btn {
+  margin-top: 8px;
+}
+
+/* Who and what whoever has the link sees. */
+.seen {
+  margin: 10px 0 12px;
+  padding: 10px 14px 12px;
+  border-radius: 10px;
+  background: var(--need);
+  font-size: var(--t5);
+  line-height: 1.36;
+}
+
+.seen p {
+  display: flex;
+  gap: 2px;
+}
+
+.seen .dot {
+  flex: none;
+  margin-top: 0.42em;
+}
+
+.seen ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.seen li {
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--seg);
+  overflow-wrap: anywhere;
+}
+
 /* ---- On paper: the figures without what is only there to press */
 @media print {
   html {
@@ -5233,6 +5289,7 @@ noscript p {
   .need .or,
   .go,
   .slot,
+  .sends,
   .aside,
   .onward,
   .log .fine,

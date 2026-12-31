@@ -157,7 +157,9 @@ class Desk {
     }
     assert.deepEqual(contract.wrongIn(name, answer), [], said);
     assert.deepEqual(tooFine(answer, name), [], said);
-    const makes = ["keep", "skydemon", "starter", "wayBack"].includes(name);
+    const makes = ["keep", "send", "skydemon", "starter", "wayBack"].includes(
+      name,
+    );
     assert.equal(raw.bytes instanceof Uint8Array, makes, said);
     return { answer, bytes: raw.bytes };
   }
@@ -568,6 +570,71 @@ function checkLink(desk, flight, picks) {
   assert.equal(left.includes("power"), isKnown(flight, picks), said);
 }
 
+/**
+ * The flight plan has the time the page shows and the callsign, and VATSIM's
+ * form the same message: only an aircraft without a registration has none.
+ */
+function checkFiled(desk, flight, { picks, flown }) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, filed`;
+  const arg = { flight: flight.id, picks, air: null, now: NOW };
+  const { answer, problem } = desk.call("flightPlan", arg);
+  if (!answer) {
+    assert.equal(problem.code, "no-callsign", said);
+    return;
+  }
+  const { message, vatsim, missing } = answer;
+  const lines = message.split("\n");
+  assert.match(message, /^\(FPL-[A-Z\d]{1,7}-[VIYZ]G\n[^]*\)$/, said);
+  assert.equal(lines.length, 6, said);
+  if (flown.minutes) {
+    const [, hours, minutes] = lines[4].match(/^-[A-Z\d]{4}(\d\d)(\d\d)/);
+    assert.equal(Number(hours) * 60 + Number(minutes), flown.minutes, said);
+    assert.ok(!missing.some((what) => what.startsWith("flight time")), said);
+  }
+  assert.ok(answer.departure >= NOW, said);
+  if (vatsim !== null) {
+    const { origin, searchParams } = new URL(vatsim);
+    assert.equal(origin, "https://my.vatsim.net", said);
+    const raw = searchParams.get("raw").split("\n");
+    assert.deepEqual(raw.slice(0, 3), lines.slice(0, 3), said);
+  }
+}
+
+/**
+ * The files a flight is sent as open elsewhere as this flight, alone, with the
+ * names its points have here.
+ */
+async function checkSent(desk, flight, { picks, flown }) {
+  const said = `${flight.title} ${JSON.stringify(picks)}, sent`;
+  const arg = { flight: flight.id, picks, air: null, now: NOW };
+  const { answer, bytes } = desk.call("send", arg);
+  assert.ok(answer, said);
+  const { filesOf } = await import("../../../web/page/link.js");
+  const link = `#open=${Buffer.from(bytes).toString("base64url")}`;
+  const other = Desk.start();
+  other.airports();
+  other.towns();
+  for (const { name, read } of filesOf(link)) {
+    other.open(name, await read());
+  }
+  const { files, flights } = other.ask("list");
+  assert.deepEqual([files.length, flights.length], [1, 1], said);
+  const there = planOf(other, flights[0], {}).flown;
+  // What SimBrief calls by its position alone has a number there.
+  const ids = ({ points }) =>
+    points
+      .filter(({ extra }) => !extra)
+      .map(({ id }, i) => (/^\d+[NS]\d+[EW]$/.test(id) ? String(i) : id));
+  assert.deepEqual(ids(there), ids(flown), said);
+  if (answer.wholeAircraft && ids(flown).length === flown.points.length) {
+    assert.deepEqual(
+      [there.minutes, there.levels, there.takeoffKg],
+      [flown.minutes, flown.levels, flown.takeoffKg],
+      said,
+    );
+  }
+}
+
 /** Asks and makes all there is of the flights of the files. */
 async function flyAll(t, names, contentOf = read) {
   const [desk, other] = [Desk.start(), Desk.start()];
@@ -583,7 +650,7 @@ async function flyAll(t, names, contentOf = read) {
     originals.set(desk.open(name, bytes).file.id, bytes);
   }
   for (const flight of desk.ask("list").flights) {
-    await t.test(`${flight.title}, ${flight.routes[0].source}`, () => {
+    await t.test(`${flight.title}, ${flight.routes[0].source}`, async () => {
       // One other aircraft is a choice where its own isn't here.
       const own = flight.known ? 1 : 0;
       const several = QUESTIONS.filter(
@@ -606,7 +673,9 @@ async function flyAll(t, names, contentOf = read) {
           checkBack(desk, flight, plan, dist);
         }
         checkLink(desk, flight, picks);
+        checkFiled(desk, flight, plan);
       }
+      await checkSent(desk, flight, planOf(desk, flight, {}));
     });
   }
 }
@@ -1318,6 +1387,7 @@ test("every call says what is wrong with it", () => {
     ["keep", { aircraft: "a1" }, undefined, "gone"],
     ["forget", { aircraft: "a1" }, undefined, "gone"],
     ["skydemon", { ...flight, now }, undefined, "gone"],
+    ["send", { ...flight, now }, undefined, "gone"],
     [
       "wayBack",
       { flight: "t1", picks: {}, departure: null },
@@ -1329,6 +1399,7 @@ test("every call says what is wrong with it", () => {
     ["ground", { flight: "t1", picks: {} }, undefined, "gone"],
     ["trip", { trip: "j1", picks: {}, air: {} }, undefined, "gone"],
     ["simbriefLink", { ...flight, now }, undefined, "gone"],
+    ["flightPlan", { ...flight, now }, undefined, "gone"],
     [
       "plan",
       { flight: known, picks: {}, air: gone, now },

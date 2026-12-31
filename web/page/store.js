@@ -701,11 +701,11 @@ async function quietly(act, otherwise, then) {
 const CHUNK = 0x8000;
 
 /**
- * Bytes as text, for a storage that takes only that.
+ * Bytes as text, for a storage that takes only that, or an address.
  *
  * @param {Uint8Array} bytes
  */
-function toBase64(bytes) {
+export function toBase64(bytes) {
   let text = "";
   for (let i = 0; i < bytes.length; i += CHUNK) {
     text += String.fromCharCode(...bytes.subarray(i, i + CHUNK));

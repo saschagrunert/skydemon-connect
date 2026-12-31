@@ -577,6 +577,8 @@ browserTest(
   async ({ page, url }) => {
     await fly(page, url, []);
     const said = async () => (await namesIn(page)).map(([name]) => name);
+    // Else the mouse has the page scroll to it.
+    await card(page).locator(".wb").scrollIntoViewIfNeeded();
     const before = await namesIn(page);
     assert.deepEqual(await said(), MASSES);
     await card(page).locator(".wb").hover();

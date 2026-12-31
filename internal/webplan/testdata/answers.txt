@@ -831,6 +831,14 @@ simbriefLink.planned true
 simbriefLink.steps false
 simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=EDFE&type=C172&reg=D-EYYY&callsign=DEYYY&pax=2&units=LBS&minfob=0.174&minfob_units=wgt&cargo=0.026&fl=6500&flightrules=v&date=20JUN26&deph=14&depm=00&route=504149N0071833E+DCT+SGB+DCT+500317N0083236E"
 
+flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":217,"message":"(FPL-DEYYY-VG\n-C172/L-SDGLOVY/S\n-EDKB1400\n-N0112VFR DCT 5042N00719E DCT SGB DCT 5003N00833E\n-EDFE0042\n-DOF/260620 REG/DEYYY)","missing":[],"vatsim":"https://my.vatsim.net/pilots/flightplan?aircraft=C172&wake_category=L&equipment=SDGLOVY&transponder=S&altitude=6500&speed=112&enroute_time=0042&fuel_time=0337&alternate=&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-DEYYY-VG%0A-C172%2FL-SDGLOVY%2FS%0A-EDKB1400%0A-N0112VFR+DCT%0A-EDFE0042%0A-DOF%2F260620+REG%2FDEYYY%29&route=DCT+5042N00719E+DCT+SGB+DCT+5003N00833E","withoutAlternate":false}
+
+send.aboard[0] {"kg":80,"name":"Pilot"}
+send.aboard[1] {"kg":78,"name":"Front Passenger"}
+send.aboard[2] {"kg":12,"name":"Baggage"}
+send.registration "D-EYYY"
+send.wholeAircraft true
+
 trip.burned 26.6
 trip.cost 332
 trip.flights[0].after null
@@ -1116,6 +1124,14 @@ simbriefLink.level "4,500 ft"
 simbriefLink.planned true
 simbriefLink.steps false
 simbriefLink.url "https://dispatch.simbrief.com/options/custom?orig=EDKB&dest=EDFE&altn=EDFM&type=123456_1582090020&callsign=DEXXX&pax=1&units=LBS&minfob=0.132&minfob_units=wgt&cargo=0.022&fl=4500&flightrules=v&date=20JUN26&deph=14&depm=00&route=SGB"
+
+flightPlan {"aboard":2,"departure":1781964000000,"enduranceMin":228,"message":"(FPL-DEXXX-VG\n-DA40/L-SDGLOVY/S\n-EDKB1400\n-N0115VFR DCT SGB\n-EDFE0041 EDFM\n-DOF/260620 REG/DEXXX)","missing":[],"vatsim":"https://my.vatsim.net/pilots/flightplan?aircraft=DA40&wake_category=L&equipment=SDGLOVY&transponder=S&altitude=4500&speed=115&enroute_time=0041&fuel_time=0348&alternate=EDFM&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-DEXXX-VG%0A-DA40%2FL-SDGLOVY%2FS%0A-EDKB1400%0A-N0115VFR+DCT%0A-EDFE0041+EDFM%0A-DOF%2F260620+REG%2FDEXXX%29&route=DCT+SGB","withoutAlternate":false}
+
+send.aboard[0] {"kg":80,"name":"Pilot"}
+send.aboard[1] {"kg":80,"name":"Front Passenger"}
+send.aboard[2] {"kg":10,"name":"Baggage"}
+send.registration "D-EXXX"
+send.wholeAircraft true
 
 starter.empty ["climb","descent","seat-arms","tank-arms","limits","ceiling","fuel-type"]
 starter.filled[0].value {"number":null,"text":"DA40","unit":""}
@@ -1513,6 +1529,16 @@ plan.terrain.tightest null
 plan.weight null
 
 simbriefLink {"departure":1781961300000,"left":[],"level":"FL330","planned":false,"steps":false,"url":"https://dispatch.simbrief.com/options/custom?orig=KAAA&dest=KBBB&altn=KCCC&type=BE36&reg=N123AB&callsign=N123AB&pax=3&units=LBS&minfob=0.500&minfob_units=wgt&cargo=0.060&fl=33000&flightrules=i&date=20JUN26&deph=13&depm=15&route=BRAVO+DCT+CHRLY+DCT+DELTA"}
+
+flightPlan.aboard null
+flightPlan.departure 1781961300000
+flightPlan.enduranceMin null
+flightPlan.message "(FPL-N123AB-IG\n-BE36/L-N/N\n-KAAA1315\n-N0000F330 DCT BRAVO DCT CHRLY DCT DELTA\n-KBBB0200 KCCC\n-DOF/260620 REG/N123AB)"
+flightPlan.missing ["wake category (L)","equipment (N)","speed (N0000)"]
+flightPlan.vatsim "https://my.vatsim.net/pilots/flightplan?aircraft=BE36&wake_category=&equipment=&transponder=&altitude=33000&speed=&enroute_time=0200&fuel_time=&alternate=KCCC&rmk=&pbn=&nav=&com=&code=&raw=%28FPL-N123AB-IG%0A-BE36%2FL-N%2FN%0A-KAAA1315%0A-N0000F330+DCT%0A-KBBB0200+KCCC%0A-DOF%2F260620+REG%2FN123AB%29&route=DCT+BRAVO+DCT+CHRLY+DCT+DELTA"
+flightPlan.withoutAlternate false
+
+send {"aboard":[],"registration":"","wholeAircraft":false}
 
 starter.error {"code":"no-fuel-flow","detail":"no burn or no airspeed in cruise","file":"","max":null}
 

@@ -207,7 +207,7 @@ const copier = (app, value) => async () => {
  *
  * @param {string} text
  */
-async function toClipboard(text) {
+export async function toClipboard(text) {
   try {
     await navigator.clipboard.writeText(text);
     return true;

@@ -60,6 +60,8 @@ const (
 	maxLevel      = 999
 	latDegWidth   = 2
 	lonDegWidth   = 3
+	// dateOfFlight is item 18's indicator of the day off blocks.
+	dateOfFlight = "DOF/"
 	// zzzz is an aerodrome or a type without an ICAO code.
 	zzzz = "ZZZZ"
 	// minPoints: a departure and a destination.
@@ -240,6 +242,17 @@ func Draft(r *flightplan.Route, airports []position.Airport, codes []string,
 	return p, nil
 }
 
+// LeaveAt has p go off blocks at off, UTC, to the minute, also in item 18.
+func (p *Plan) LeaveAt(off time.Time) {
+	p.OffBlock = off.UTC().Truncate(time.Minute)
+
+	for i, one := range p.Other {
+		if strings.HasPrefix(one, dateOfFlight) {
+			p.Other[i] = p.dof()
+		}
+	}
+}
+
 // remarks are DEP/, DEST/, ALTN/ and TYP/ for the form's remarks, which
 // has no fields for them, e.g. "DEP 5052N00709E".
 func remarks(dep, dest, alternate, typ string) string {
@@ -349,6 +362,9 @@ func (p *Plan) Missing() []string {
 	return out
 }
 
+// dof is item 18's date of the flight.
+func (p *Plan) dof() string { return dateOfFlight + p.OffBlock.Format("060102") }
+
 // message is the plan as an ICAO flight plan message, an item a line,
 // with route as item 15's route, and placeholders where the plan doesn't
 // know.
@@ -400,7 +416,7 @@ func (p *Plan) name(r *flightplan.Route, airports []position.Airport, codes []st
 
 	p.Other = item18(
 		"PBN/"+word(e.PBN), "NAV/"+text(e.NAV), "COM/"+text(e.COM),
-		"DEP/"+depPos, "DEST/"+destPos, "DOF/"+p.OffBlock.Format("060102"),
+		"DEP/"+depPos, "DEST/"+destPos, p.dof(),
 		"REG/"+p.Callsign, "TYP/"+typText, "CODE/"+ident.HexCode(e.HexCode),
 		"ALTN/"+altPos,
 	)

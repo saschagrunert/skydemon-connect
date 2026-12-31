@@ -85,6 +85,7 @@ import { CallError, QUESTIONS } from "./planner.js";
 import { unpickPower } from "./powers.js";
 import { fitRunways, runwaysLine, runwaysPart } from "./runways.js";
 import { pickedAt } from "./runwaysheet.js";
+import { sendButton } from "./send.js";
 import {
   clock,
   cut,
@@ -178,6 +179,7 @@ class PlanPage {
     this.legs = h("section", { class: "log" });
     this.side = h("aside", { class: "side" });
     this.runways = h("section", { class: "runways" });
+    this.sends = h("section", { class: "sends" }, !this.big && sendButton(app));
     // Kept, so that a pick moves the flight in it.
     this.envelope = h("div");
     this.element = h(
@@ -198,6 +200,7 @@ class PlanPage {
       this.legs,
       this.side,
       this.runways,
+      this.sends,
     );
     this.#write();
   }
@@ -593,6 +596,7 @@ class PlanPage {
             .filter(Boolean)
             .join(" "),
         ),
+      big && h("div", { class: "sends" }, sendButton(app)),
       (plan.fuel || plan.weight || plan.flown.needed) &&
         h(
           "div",

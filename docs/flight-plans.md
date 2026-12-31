@@ -7,6 +7,9 @@ same plan opens [SimBrief's dispatch page](simbrief.md#planning-in-simbrief);
 which names its points go by is in
 [Which name goes where](names.md#which-name-goes-where).
 
+[The planner in the browser](web.md#file-it) fills in VATSIM's form and copies
+an ICAO flight plan, too, without the app.
+
 - [Filing on VATSIM](#filing-on-vatsim)
 - [Filing on IVAO and other networks](#filing-on-ivao-and-other-networks)
 - [Flight plans for MSFS](#flight-plans-for-msfs)
