@@ -441,10 +441,19 @@ interface DistancesKnown {
   own: DistancesOwn;
 }
 
+// distances.Rotate: the airspeeds indicated a handbook rotates at.
+interface DistancesRotate {
+  flaps: boolean;
+  fromKt: number;
+  toKt: number;
+}
+
 // routeserver.DistancesAnswer: /distances' answer.
 interface DistancesAnswer {
   known: DistancesKnown;
   from: DistancesSums | null;
   to: DistancesSums | null;
   alternate: DistancesSums | null;
+  /** Without them by an older SkyDemonConnect, as []. */
+  rotates: DistancesRotate[];
 }

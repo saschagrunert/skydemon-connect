@@ -408,11 +408,18 @@
     looks.start(sender.route.id, sender.flight);
     looks.d = sender.details.get();
     looks.live = sender.live.get();
+    looks.place(0, FACILITIES[0], "EDKB");
     looks.place(1, FACILITIES[4], "EDFE");
     looks.place(2, EDFZ, "EDFZ");
     looks.told = {
       answer: Object.assign(
-        { known: KNOWN, from: TAKEOFF, to: LANDING, alternate: ALTERNATE },
+        {
+          known: KNOWN,
+          from: TAKEOFF,
+          to: LANDING,
+          alternate: ALTERNATE,
+          rotates: [{ flaps: false, fromKt: 50, toKt: 58 }],
+        },
         answer,
       ),
       rows: [
@@ -673,8 +680,9 @@
 
   /**
    * The whole flight's ticks, each a second after the other, from the taxi
-   * out, see TAXI_OUT, and the takeoff at 14:45Z on along legs, each { to, altFt, kt,
-   * head, gph, gps }: to where, at which altitude, how fast through the air
+   * out, see TAXI_OUT, and the takeoff at 14:45Z, see rollSteps, on along legs,
+   * each { to, altFt, kt, head, gph, gps }: to where, at which altitude, how
+   * fast through the air
    * and how much slower over the ground, 116 kt and 0 unless given, what it
    * burns, 8 gal/h, and the GPS's waypoints, [previous, next]. It climbs at 84 kt and 650 ft/min. A leg { fpm, kias,
    * past, right, bounced } is a landing, with its rate of descent and speed,
@@ -725,7 +733,18 @@
         },
         more,
       );
-    seconds(420, 2.5, {});
+    const last = legs[legs.length - 1];
+    // Only the flight's summary tells of it.
+    const roll = last.air ? [] : rollSteps();
+    seconds(420 - roll.length, 2.5, {});
+    for (const values of roll) {
+      second(11.6, down(values["GROUND VELOCITY"], values));
+      at = { lat: values["PLANE LATITUDE"], lon: values["PLANE LONGITUDE"] };
+    }
+    if (roll.length > 0) {
+      // Straight on to 500 ft.
+      legs = [{ to: onward(at, 290, 2000), altFt: GROUND_FT + 510 }, ...legs];
+    }
     for (const leg of legs.filter((l) => !l.off && !l.air)) {
       if (leg.fpm) {
         const kias = { "AIRSPEED INDICATED": leg.kias };
@@ -807,7 +826,6 @@
         });
       }
     }
-    const last = legs[legs.length - 1];
     if (last.air) {
       return steps;
     }
@@ -821,6 +839,28 @@
 
   // How high the ground is everywhere, in feet.
   const GROUND_FT = 200;
+
+  /**
+   * The aircraft's roll along runway 29 of START, see LANDED_ON, each second,
+   * 2.6 kt faster: a bit left of its centre line, the nose up from 55 kt on.
+   */
+  const rollSteps = () => {
+    const steps = [];
+    let m = 0;
+    for (let kt = 0; kt < 61; kt += 2.6) {
+      m += (kt * 1852) / 3600;
+      const p = onward(onward(START, 290, m), 200, swell(1.6, 150, 70)(m));
+      steps.push({
+        "PLANE LATITUDE": p.lat,
+        "PLANE LONGITUDE": p.lon,
+        "GPS GROUND TRUE TRACK": 290,
+        "GROUND VELOCITY": kt,
+        "AIRSPEED INDICATED": kt + 3,
+        "PLANE PITCH DEGREES": kt < 52 ? -1 : 51 - kt,
+      });
+    }
+    return steps;
+  };
 
   /** m metres from p along the true course. */
   const onward = (p, course, m) => {

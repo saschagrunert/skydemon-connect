@@ -829,6 +829,24 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   e.g. the needles of an ILS.
   [How it is told](rules.md#the-stars)
 
+- No `Takeoff` and its stars above the approach's
+
+  It couldn't be told: from no runway MSFS knows, in a helicopter or a glider,
+  or with a slew. The log's `takeoff: …` says what was seen of it.
+  [What costs a star](rules.md#the-stars)
+
+- `Straight` for the takeoff, without `on speed` and `handbook …`
+
+  SkyDemonConnect has no speed to rotate at from your aircraft's handbook, or
+  none with the flaps as you had them or above its last weight: yours are shown,
+  but cost no star. [Which it has](distances.md#the-handbooks)
+
+- `Rotated 12 kt early`, though you rotated on speed
+
+  It is told by the nose coming up by 2°, as MSFS doesn't say it. The log's
+  `takeoff: …` has the nose and the airspeed of the last seconds before the
+  lift-off. [What costs a star](rules.md#the-stars)
+
 - `By eye, …` or `GPS approach 26, …`, though you flew an ILS
 
   No NAV radio of the sim's had both needles on the way in, e.g. as add-on
@@ -856,9 +874,10 @@ out are headings, values and hints that need nothing done, e.g. `Landed at EDFE`
   [Why](rules.md#the-flight-summed-up)
 
 - `Firm, bounced once`, `Hard, past the touchdown zone`,
-  `ILS 26, a bit low at the end`, `By eye, flat at 2.1°`, beside the stars
+  `ILS 26, a bit low at the end`, `By eye, flat at 2.1°`,
+  `Settled back once`, `14° left of the runway's track`, beside the stars
 
-  Why your landing or approach has fewer than five.
+  Why your landing, approach or takeoff has fewer than five.
   [What costs a star](rules.md#the-stars)
 
 - `Needs 150 ft/min to 1,400 ft at EDFE`, on the final approach

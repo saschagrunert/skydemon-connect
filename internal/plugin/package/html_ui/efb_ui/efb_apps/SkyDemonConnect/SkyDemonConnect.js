@@ -22978,16 +22978,15 @@
   }
 
   /**
-   * The stars of an approach and its landing together: their mean, to a half,
-   * but one more than the worse of them at most, so that it stays seen. Those of
-   * the landing alone where no approach was judged, approach null.
-   * @param {number | null} approach
-   * @param {number} landing
+   * The stars of a landing, its approach and the takeoff together: their mean,
+   * to a half, but one more than the worst of them at most, so that it stays
+   * seen. What wasn't judged is null, and left out.
+   * @param {(number | null)[]} parts
    */
-  function overall(approach, landing) {
-    return approach === null
-      ? landing
-      : Math.min((approach + landing) / 2, Math.min(approach, landing) + 1);
+  function overall(...parts) {
+    const all = parts.filter((n) => n !== null);
+    const mean = all.reduce((sum, n) => sum + n, 0) / all.length;
+    return Math.min(Math.round(2 * mean) / 2, Math.min(...all) + 1);
   }
 
   /** v to 10, as the page shows a place. */
@@ -24166,6 +24165,476 @@
     return flown;
   }
 
+  // ---- The takeoff in stars ----------------------------------------------
+
+  // What is kept of a takeoff, see TakeoffWatch: ROLL_LOOKS looks of its roll
+  // at most, from the last one at ROLL_KT or less on, and those in the air up
+  // to TRACK_FT above the ground, for TRACK_S at most. The centre line counts
+  // from CENTRE_KT on, once lined up. The nose is up from NOSE_DEG on above
+  // where it was at the lowest in the roll.
+  const ROLL_KT = 10;
+  const ROLL_LOOKS = 300;
+  const TRACK_FT = 500;
+  const TRACK_S = 180;
+  const CENTRE_KT = 30;
+  const NOSE_DEG = 2;
+  // What costs a star: to rotate or lift off by more than EARLY_KT slower than
+  // the handbook's slowest, two by more than VERY_EARLY_KT; to rotate by more
+  // than LATE_KT faster than its fastest, or lift off by LATE_OFF_KT, as the
+  // aircraft gains speed between the two; to sink by SANK_FT before it is
+  // SANK_BELOW_FT up; and a track off the runway's by more than ASIDE_DEG for
+  // three looks, about what 14 kt of crosswind do to one at 80 kt that isn't
+  // held against it, two by more than AWAY_DEG.
+  const EARLY_KT = 5;
+  const VERY_EARLY_KT = 10;
+  const LATE_KT = 10;
+  const LATE_OFF_KT = 15;
+  const SANK_FT = 10;
+  const SANK_BELOW_FT = 100;
+  const ASIDE_DEG = 10;
+  const AWAY_DEG = 20;
+  const ASIDE_LOOKS = 3;
+
+  /**
+   * The aircraft at its takeoff: sec when, see Look, where, ft its altitude,
+   * true, agl its height above the ground, kt and track over the ground, kias
+   * its airspeed indicated, nose how far up its nose points, in degrees, and
+   * down whether it is on the ground.
+   * @typedef {{ sec: number, lat: number, lon: number, ft: number, agl: number, kt: number, track: number, kias: number, nose: number, down: boolean }} TakeoffLook
+   */
+
+  /**
+   * What the aircraft needs for the takeoff, as told last, see
+   * FieldLooks.leaving: the handbook's speeds to rotate at, and what it needs
+   * on the runways of the start.
+   * @typedef {{ rotates: DistancesRotate[], ends: Pick<Spot, "airport" | "end">[] }} Leaving
+   */
+
+  /**
+   * A takeoff as it is flown: its looks, from the roll on, done once all are
+   * there, whether the flaps were set as it lifted off, the wind then, see
+   * Landing, and what it needed.
+   * @typedef {{ looks: TakeoffLook[], done: boolean, flaps: boolean, cross: number | null, head: number | null, needs: Leaving }} TakeoffRun
+   */
+
+  /**
+   * How a takeoff went, for the page: 1 to 5 stars, what it was, e.g. "Settled
+   * back once", more of it, a part each, and spot its runway, whose m is how far
+   * the aircraft rolled and right how far beside the centre line it was at
+   * most, its end what there was from where it began to.
+   * @typedef {Judged & { more: string[], spot: Spot }} TakenOff
+   */
+
+  /**
+   * Watches the aircraft for its takeoffs, a look each second: run is the one
+   * under way, or the last one, null for none. By slew, or as it stops again
+   * before it was TAKEOFF_AGL_FT up, there was none. leaves is asked for the
+   * wind and what the aircraft needs, as it lifts off.
+   */
+  class TakeoffWatch {
+    /**
+     * @param {(name: string, unit: string) => any} read
+     * @param {() => Pick<TakeoffRun, "cross" | "head" | "needs">} leaves
+     */
+    constructor(read, leaves) {
+      this.read = read;
+      this.leaves = leaves;
+      /** @type {TakeoffLook[]} */
+      this.roll = [];
+      /** @type {TakeoffRun | null} */
+      this.run = null;
+      // How long the aircraft stood still in the air, see WayIn.
+      this.stood = 0;
+    }
+
+    /**
+     * Looks at the aircraft, sec since the app began to look.
+     * @param {number} sec
+     * @param {boolean} onGround
+     */
+    look(sec, onGround) {
+      const { read } = this;
+      const run = this.run && !this.run.done ? this.run : null;
+      if (slewing(read)) {
+        this.roll = [];
+        this.run = run ? null : this.run;
+        return;
+      }
+      const now = this.now(sec - this.stood, onGround);
+      const { looks } = run || { looks: this.roll };
+      const last = looks[looks.length - 1];
+      // An active pause isn't counted.
+      if (last && !onGround && last.lat === now.lat && last.lon === now.lon) {
+        this.stood += now.sec - last.sec;
+        return;
+      }
+      if (last && now.sec === last.sec) {
+        return;
+      }
+      if (run && !onGround) {
+        this.up(run, now);
+      } else if (run && !run.looks.some((l) => l.agl >= TAKEOFF_AGL_FT)) {
+        run.looks.push(now);
+        if (now.kt <= CENTRE_KT) {
+          this.run = null;
+          this.roll = [now];
+        }
+      } else if (onGround) {
+        if (run) {
+          run.done = true;
+        }
+        this.roll = now.kt <= ROLL_KT ? [now] : this.roll.concat(now);
+        this.roll = this.roll.slice(-ROLL_LOOKS);
+      } else if (this.roll.length > 0) {
+        const flaps = read("FLAPS HANDLE INDEX", "number") > 0;
+        this.run = Object.assign(
+          { looks: this.roll, done: false, flaps },
+          this.leaves(),
+        );
+        this.roll = [];
+        this.up(this.run, now);
+      }
+    }
+
+    /** Adds now, a look in the air, to run. */
+    up(/** @type {TakeoffRun} */ run, /** @type {TakeoffLook} */ now) {
+      run.looks.push(now);
+      const off = run.looks.find((l) => !l.down) || now;
+      run.done = now.agl >= TRACK_FT || now.sec - off.sec >= TRACK_S;
+    }
+
+    /**
+     * The aircraft as it is. UNCONFIRMED in the sim: that its pitch is below 0
+     * with the nose up.
+     * @param {number} sec
+     * @param {boolean} down
+     * @returns {TakeoffLook}
+     */
+    now(sec, down) {
+      const num = (/** @type {string} */ name, /** @type {string} */ unit) =>
+        Number(this.read(name, unit));
+      return {
+        sec,
+        lat: num("PLANE LATITUDE", "degrees"),
+        lon: num("PLANE LONGITUDE", "degrees"),
+        ft: num("PLANE ALTITUDE", "feet"),
+        agl: down ? 0 : num("PLANE ALT ABOVE GROUND", "feet"),
+        kt: num("GROUND VELOCITY", "knots"),
+        track: num("GPS GROUND TRUE TRACK", "degrees"),
+        kias: num("AIRSPEED INDICATED", "knots"),
+        nose: 0 - num("PLANE PITCH DEGREES", "degrees"),
+        down,
+      };
+    }
+  }
+
+  /**
+   * How the takeoff run went, by the runways of the airport there, which
+   * airport looks up: null where it isn't told, from no runway known, or of a
+   * helicopter or a glider, which is towed. Logs what was found. Never fails.
+   * @param {(name: string, unit: string) => any} read
+   * @param {(at: { lat: number, lon: number }) => Promise<any>} airport
+   * @param {TakeoffRun} run
+   * @returns {Promise<TakenOff | null>}
+   */
+  async function takeoffOf(read, airport, run) {
+    if (
+      helicopter(read) ||
+      !(Number(read("NUMBER OF ENGINES", "number")) > 0)
+    ) {
+      return null;
+    }
+    /** @type {TakenOff | null} */
+    let taken = null;
+    let found = "from no runway known";
+    try {
+      const at = run.looks[offIndex(run.looks) - 1];
+      const fac = at && (await airport(at));
+      const runways = (fac && fac.runways) || [];
+      const spot = at ? runwayAt(runways, at, at.track) : null;
+      // Of twins by a name the one it is on, see approachTo.
+      const [side] = runwaySides(runways, at)
+        .filter((s) => !!spot && s.name === spot.end.name)
+        .sort((a, b) => a.off - b.off);
+      if (spot && side) {
+        spot.airport = ident(fac);
+        taken = judgedTakeoff(run, spot, side);
+        found =
+          taken.stars +
+          " stars: " +
+          [taken.text].concat(taken.more).join(", ") +
+          "; " +
+          Math.round(spot.m) +
+          " m rolled, up to " +
+          Math.abs(spot.right).toFixed(1) +
+          " m " +
+          (spot.right < 0 ? "left" : "right") +
+          " of the centre line; flaps " +
+          (run.flaps ? "set" : "up") +
+          ", nose " +
+          noseText(run.looks);
+      }
+    } catch (e) {
+      found = "its airport not found: " + errorText(e);
+    }
+    const from = taken
+      ? "RWY " + taken.spot.end.name + " of " + taken.spot.airport + ": "
+      : "";
+    const text = "takeoff: " + from + found;
+    console.log("[SkyDemonConnect] " + text);
+    keepNotes([text], false);
+    return taken;
+  }
+
+  /** The nose and the airspeed of the looks around the lift-off, for the log. */
+  function noseText(/** @type {TakeoffLook[]} */ looks) {
+    const off = offIndex(looks);
+    return looks
+      .slice(Math.max(0, off - 5), off + 1)
+      .map((l) => l.nose.toFixed(1) + "\u00b0 at " + Math.round(l.kias))
+      .join(", ");
+  }
+
+  /**
+   * Which of looks is the first in the air for two of them, so not as the sim's
+   * ground flag drops for a moment, see BOUNCE_S: the first in the air at all
+   * where none is, their number for none.
+   * @param {TakeoffLook[]} looks
+   */
+  function offIndex(looks) {
+    const isUp = (/** @type {number} */ i) => !!looks[i] && !looks[i].down;
+    const lasting = looks.findIndex((_, i) => isUp(i) && isUp(i + 1));
+    const first = lasting < 0 ? looks.findIndex((l) => !l.down) : lasting;
+    return first < 0 ? looks.length : first;
+  }
+
+  /**
+   * The takeoff run from the runway of side, judged, by its figures as the page
+   * shows them: spot is where it lifted off there, and becomes TakenOff's.
+   * @param {TakeoffRun} run
+   * @param {Spot} spot
+   * @param {ReturnType<typeof runwaySides>[0]} side
+   * @returns {TakenOff}
+   */
+  function judgedTakeoff(run, spot, { r, course }) {
+    const { looks, needs } = run;
+    const centre = { lat: r.latitude, lon: r.longitude };
+    const along = (/** @type {TakeoffLook} */ l) =>
+      besideLine(centre, course, l).ahead + r.length / 2;
+    const aside = (/** @type {TakeoffLook} */ l) =>
+      besideLine(centre, course + 90, l).ahead;
+    const off = offIndex(looks);
+    // The last lift-off, after it settled back.
+    const last = looks.reduce((at, l, i) => (l.down ? i + 1 : at), off);
+
+    // From where it was lined up: standing it has no track.
+    let from = off - 1;
+    while (
+      from > 0 &&
+      Math.abs(aside(looks[from - 1])) <= RUNWAY_OFF_M &&
+      (looks[from - 1].kt <= ROLL_KT ||
+        degreesApart(looks[from - 1].track, course) <= RUNWAY_TRACK_DEG)
+    ) {
+      from--;
+    }
+    const began = Math.max(0, along(looks[from]));
+    const mid = (/** @type {(l: TakeoffLook) => number} */ of) =>
+      looks[last] ? (of(looks[last - 1]) + of(looks[last])) / 2 : NaN;
+    spot.m = Math.max(0, mid(along) - began);
+    const rolled = looks
+      .slice(from, last)
+      .filter((l) => l.down && l.kt >= CENTRE_KT);
+    spot.right = rolled.reduce((most, l) => {
+      const right = aside(l);
+      return Math.abs(right) > Math.abs(most) ? right : most;
+    }, 0);
+    const same = needs.ends.find(
+      (n) => n.airport === spot.airport && n.end.name === spot.end.name,
+    );
+    const { lengthM } = spot.end;
+    const availableM = Math.floor((lengthM - began) / 10) * 10;
+    spot.end = Object.assign({}, spot.end, same && same.end, {
+      lengthM,
+      availableM: began < TOLD_M ? lengthM : availableM,
+    });
+
+    let stars = 5;
+    /** @type {string[]} */
+    const text = [];
+    const costs = (/** @type {number} */ less, /** @type {string} */ why) => {
+      stars -= less;
+      text.push(why);
+    };
+    if (offCentre(spot)) {
+      costs(1, "well " + (spot.right < 0 ? "left" : "right") + " of centre");
+    }
+    const speeds = speedsOf(looks, from, off);
+    const book = needs.rotates.find((b) => b.flaps === run.flaps) || null;
+    const wrong = book && offSpeed(speeds, book, softGround(spot.end.surface));
+    if (wrong) {
+      costs(wrong.less, wrong.how);
+    }
+    const settled = settledTimes(looks.slice(off));
+    if (settled > 0) {
+      const times = ["once", "twice"][settled - 1] || settled + " times";
+      costs(1, "settled back " + times);
+    }
+    if (hasSunk(looks.slice(last))) {
+      costs(1, "sank after the lift-off");
+    }
+    const turned = Math.round(
+      asideMost(
+        looks
+          .slice(last)
+          .filter((l) => l.agl < TRACK_FT)
+          .map((l) => heading360(l.track - course + 180) - 180),
+      ),
+    );
+    if (Math.abs(turned) > ASIDE_DEG) {
+      costs(
+        Math.abs(turned) > AWAY_DEG ? 2 : 1,
+        Math.abs(turned) +
+          "\u00b0 " +
+          (turned < 0 ? "left" : "right") +
+          " of the runway's track",
+      );
+    }
+    if (text.length === 0) {
+      text.push(book ? "Straight, on speed" : "Straight");
+    }
+    text[0] = text[0][0].toUpperCase() + text[0].slice(1);
+    return {
+      stars: Math.max(1, stars),
+      text: text.join(", "),
+      more: speedNotes(speeds, book).concat(windNotes(run)),
+      spot,
+    };
+  }
+
+  /**
+   * The airspeeds indicated of a takeoff, whole: as the nose came up, null where
+   * that isn't seen, and at the lift-off, null where the sim has none.
+   * @typedef {{ rotated: number | null, off: number | null }} TakeoffSpeeds
+   */
+
+  /**
+   * Those of looks, whose roll is from from to off, the first in the air: the
+   * nose came up where it last passed NOSE_DEG above its lowest in the roll,
+   * between two looks in proportion, as a second makes some 3 kt.
+   * @param {TakeoffLook[]} looks
+   * @param {number} from
+   * @param {number} off
+   * @returns {TakeoffSpeeds}
+   */
+  function speedsOf(looks, from, off) {
+    const [before, after] = [looks[off - 1], looks[off]];
+    const kias = after ? (before.kias + after.kias) / 2 : NaN;
+    if (!(kias > 0)) {
+      return { rotated: null, off: null };
+    }
+    const fast = looks.slice(from, off).filter((l) => l.kt >= CENTRE_KT);
+    const up = Math.min(...fast.map((l) => l.nose)) + NOSE_DEG;
+    let i = off;
+    while (i > from && looks[i - 1].nose >= up) {
+      i--;
+    }
+    if (i === from || !(looks[i].nose >= up)) {
+      return { rotated: null, off: Math.round(kias) };
+    }
+    const [a, b] = [looks[i - 1], looks[i]];
+    const share = (up - a.nose) / (b.nose - a.nose);
+    const rotated = Math.min(kias, a.kias + share * (b.kias - a.kias));
+    return { rotated: Math.round(rotated), off: Math.round(kias) };
+  }
+
+  /**
+   * How speeds are off book's, and how many stars that costs, null for none:
+   * too slow first, as that is the worse. On soft ground the nose comes up early
+   * as it should, so only the lift-off counts there.
+   * @param {TakeoffSpeeds} speeds
+   * @param {DistancesRotate} book
+   * @param {boolean} soft
+   */
+  function offSpeed({ rotated, off }, book, soft) {
+    if (off === null) {
+      return null;
+    }
+    const nose = soft || rotated === null ? off : rotated;
+    const what = nose === off ? "lifted off " : "rotated ";
+    const early = book.fromKt - nose;
+    if (early > EARLY_KT) {
+      const less = early > VERY_EARLY_KT ? 2 : 1;
+      return { less, how: what + early + " kt early" };
+    }
+    if (rotated !== null && !soft && rotated - book.toKt > LATE_KT) {
+      return { less: 1, how: "rotated " + (rotated - book.toKt) + " kt late" };
+    }
+    return off - book.toKt > LATE_OFF_KT
+      ? { less: 1, how: "lifted off " + (off - book.toKt) + " kt late" }
+      : null;
+  }
+
+  /** How often the aircraft came down again in looks, after two in the air. */
+  function settledTimes(/** @type {TakeoffLook[]} */ looks) {
+    return looks.filter(
+      (l, i) => i > 1 && l.down && !looks[i - 1].down && !looks[i - 2].down,
+    ).length;
+  }
+
+  /** Whether the aircraft sank in looks, in the air, see SANK_FT. */
+  function hasSunk(/** @type {TakeoffLook[]} */ looks) {
+    let top = -Infinity;
+    for (const { ft } of looks) {
+      top = Math.max(top, ft);
+      if (top - ft >= SANK_FT) {
+        return true;
+      }
+      if (ft - looks[0].ft >= SANK_BELOW_FT) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The most of degs, off a track, below 0 left of it, that ASIDE_LOOKS in a row
+   * were on one side: 0 for none.
+   * @param {number[]} degs
+   */
+  function asideMost(degs) {
+    let most = 0;
+    for (const sign of [1, -1]) {
+      for (let i = 0; i + ASIDE_LOOKS <= degs.length; i++) {
+        const some = degs.slice(i, i + ASIDE_LOOKS).map((deg) => sign * deg);
+        const least = Math.min(...some);
+        if (least > Math.abs(most)) {
+          most = sign * least;
+        }
+      }
+    }
+    return most;
+  }
+
+  /**
+   * speeds as the page has them, and the handbook's, book, null for none.
+   * @param {TakeoffSpeeds} speeds
+   * @param {DistancesRotate | null} book
+   */
+  function speedNotes({ rotated, off }, book) {
+    if (off === null) {
+      return [];
+    }
+    const notes =
+      rotated === null
+        ? ["off at " + off + " KIAS"]
+        : ["rotated at " + rotated + " KIAS", "off at " + off];
+    if (book) {
+      const to = book.toKt > book.fromKt ? "\u2013" + book.toKt : "";
+      notes.push("handbook " + book.fromKt + to);
+    }
+    return notes;
+  }
+
   // ---- Measured in flight ------------------------------------------------
 
   /**
@@ -24231,12 +24700,13 @@
    * Measured.arrived; fuelGal the fuel used so far, until the engines stop,
    * null where it isn't known, and flowGal what the engines' fuel flow
    * makes of it, 0 without; nm how far it flew, null where not known;
+   * takeoff how its takeoff went, null where that isn't told, see takeoffOf;
    * landings its landings, in order; levels the cruise measured; parts why
    * it took longer than planned, and points the route's points, each null
    * where not known; route the one planned is of, else the route followed
    * last, null without one, for its units and its cruise profile;
    * lbsPerGallon the fuel's weight.
-   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, flowGal: number, nm: number | null, landings: Landing[], levels: CruiseLevel[], parts: TimeParts | null, points: PointFlown[] | null, route: ServerRoute | null, lbsPerGallon: number }} Flown
+   * @typedef {{ planned: FlightPlanned | null, fuelGal: number | null, flowGal: number, nm: number | null, takeoff: TakenOff | null, landings: Landing[], levels: CruiseLevel[], parts: TimeParts | null, points: PointFlown[] | null, route: ServerRoute | null, lbsPerGallon: number }} Flown
    */
 
   /**
@@ -24319,19 +24789,21 @@
    * the weight, the power, the speed flown and the air's own rise and
    * fall, none of which a flight holds for long. The levels measured go to
    * SkyDemonConnect once landed, see LevelKeeper. airport looks up the
-   * sim's airport at a touchdown, and needed says what the landing there
-   * needed, see findSpot.
+   * sim's airport at a touchdown and a takeoff, needed says what the landing
+   * there needed, see findSpot, and leaving what the takeoff did.
    */
   class Measured {
     /**
      * @param {(name: string, unit: string) => any} read
      * @param {(at: { lat: number, lon: number }) => Promise<any>} [airport]
      * @param {() => Pick<Spot, "airport" | "end">[]} [needed]
+     * @param {() => Leaving} [leaving]
      */
     constructor(
       read,
       airport = () => Promise.resolve(null),
       needed = () => [],
+      leaving = () => ({ rotates: [], ends: [] }),
     ) {
       this.read = read;
       this.airport = airport;
@@ -24353,6 +24825,10 @@
       this.note = touchdownNote(() => NaN);
       // wayIn keeps the way in, for how the approach went, see approachTo.
       this.wayIn = new WayIn(read);
+      // takeoffs watches for the takeoffs, of which run is the flight's.
+      this.takeoffs = new TakeoffWatch(read, () =>
+        Object.assign({ needs: leaving() }, this.runwayWind()),
+      );
       // looks are the last looks at the way flown, see lookAt, and place
       // where the aircraft was at the last; kias the airspeed indicated as
       // of the last look in the air, null before one, and touchdowns how
@@ -24416,6 +24892,14 @@
       this.on = null;
       /** @type {(Look | null)[] | null} */
       this.at = [];
+      // run is its takeoff, the first after which it climbed, climbed whether
+      // it did, and takeoff how it went, null until that is known, see
+      // lookAtTakeoff.
+      /** @type {TakeoffRun | null} */
+      this.run = null;
+      this.climbed = false;
+      /** @type {TakenOff | null} */
+      this.takeoff = null;
       /** @type {number[] | null} */
       this.places = null;
       /** @type {string | null | undefined} */
@@ -24492,6 +24976,7 @@
       }
       this.notePoints(tracker);
       this.wayIn.look(now.sec, onGround, tracker.gps.next);
+      this.lookAtTakeoff(t, now.sec, onGround);
       this.touchDown(blocks, now, onGround);
       if (!flying || !running || !before || sec > CRUISE_GAP_S) {
         this.endStretch();
@@ -24643,6 +25128,43 @@
     }
 
     /**
+     * Notes the takeoff of the flight of block times t: not one that began in
+     * the air, nor a touch and go's. Judges it once it is over, for the summary
+     * too where that is shown already.
+     * @param {BlockTimes} t
+     * @param {number} sec
+     * @param {boolean} onGround
+     */
+    lookAtTakeoff(t, sec, onGround) {
+      const { takeoffs } = this;
+      takeoffs.look(sec, onGround);
+      const { run } = takeoffs;
+      if (t.takeoff !== null && !this.climbed) {
+        this.run = run;
+        this.climbed =
+          !onGround &&
+          this.read("PLANE ALT ABOVE GROUND", "feet") >= TAKEOFF_AGL_FT;
+      }
+      const own = this.run;
+      if (!own || !own.done) {
+        return;
+      }
+      this.run = null;
+      this.climbed = true;
+      takeoffOf(this.read, this.airport, own).then((takeoff) => {
+        // Not another flight's since.
+        if (this.times !== t) {
+          return;
+        }
+        this.takeoff = takeoff;
+        const flown = this.flown.get();
+        if (flown && takeoff) {
+          this.flown.set(Object.assign({}, flown, { takeoff }));
+        }
+      });
+    }
+
+    /**
      * Notes the landings: each touchdown after the aircraft climbed to
      * TAKEOFF_AGL_FT is one, and the next ones, of a bounce, are the same
      * one's; those between a stand and the next climb are of the takeoff
@@ -24773,6 +25295,7 @@
         Object.assign(this.fuelUsed(t), {
           planned: d && plannedFor(d, t),
           nm: known ? on.nm - off.nm : null,
+          takeoff: this.takeoff,
           landings: this.landings.map((l) => ({
             ago: on ? on.sec - l.sec : 0,
             fpm: l.notes.length > 0 ? Math.max(...l.notes.map(fpmOf)) : null,
@@ -29130,9 +29653,30 @@
      * @returns {Pick<Spot, "airport" | "end">[]}
      */
     landings() {
+      return this.needs([1, 2]);
+    }
+
+    /**
+     * What the takeoff needs on each runway of the start, and the handbook's
+     * speeds to rotate at, for the flight's summary: see Leaving.
+     * @returns {Leaving}
+     */
+    leaving() {
+      const told = this.lost < FIELDS_LOST ? this.told : null;
+      return {
+        rotates: (told && told.answer.rotates) || [],
+        ends: this.needs([0]),
+      };
+    }
+
+    /**
+     * What is needed on each runway of the fields at places, as told last.
+     * @param {number[]} places
+     */
+    needs(places) {
       /** @type {Pick<Spot, "airport" | "end">[]} */
       const out = [];
-      for (const i of this.lost < FIELDS_LOST ? [1, 2] : []) {
+      for (const i of this.lost < FIELDS_LOST ? places : []) {
         const p = this.places[i];
         const sums = this.told && this.told.answer[FIELD_PLACES[i]];
         if (p && sums) {
@@ -31029,7 +31573,8 @@
       /** @param {{ lat: number, lon: number }} at */
       const here = (at) => this.airportAt(at);
       const needed = () => this.fieldLooks.landings();
-      this.measured = new Measured(this.tracker.read, here, needed);
+      const leaving = () => this.fieldLooks.leaving();
+      this.measured = new Measured(this.tracker.read, here, needed, leaving);
       this.flown = this.measured.flown;
       this.tracking = false;
       this.timesShown = "";
@@ -41310,7 +41855,7 @@
    * the runway, with beside, how far beside its centre line, see besideText,
    * those before are dots alone. Where there is room a small one, ahead of the
    * aircraft, has them as far left and right as across, of the same landings,
-   * says.
+   * says. Of a takeoff, touched is how far the aircraft rolled, once.
    * @param {RunwayDrawn} end
    * @param {boolean} lands
    * @param {Room} room
@@ -41417,8 +41962,12 @@
         : "";
       const touched =
         this.touched.length > 0
-          ? ", touched down " +
-            [pastThreshold(this.touchedM).join(" ")]
+          ? (this.lands ? ", touched down " : ", rolled ") +
+            [
+              this.lands
+                ? pastThreshold(this.touchedM).join(" ")
+                : thousands(toTen(this.touchedM)) + " m",
+            ]
               .concat(this.beside || [])
               .join(", ")
           : "";
@@ -41706,7 +42255,9 @@
       this.marks.push(...planeMarks(this.planeX, LOW_PX));
       const wideOf = (/** @type {Words[]} */ of) =>
         of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
-      const all = touchedWords(touchedM, beside);
+      const all = this.lands
+        ? touchedWords(touchedM, beside)
+        : rolledWords(touchedM, beside);
       const spare = room.w - AHEAD_PX * this.aheadScale() - AHEAD_APART_PX;
       // Beside the runway ahead all is told but how far beside in short.
       const near =
@@ -41858,15 +42409,40 @@
     const [far, from] = pastThreshold(metres);
     const at = far === "at";
     const short = at ? from : from.split(" ")[0];
+    return shorterWords(at ? "At" : far, from, short, at ? short : "", beside);
+  }
+
+  /**
+   * How far the aircraft rolled at its takeoff, metres, and beside, how far
+   * beside the centre line it was at most, as touchedWords has them.
+   * @param {number} metres
+   * @param {string} beside
+   */
+  function rolledWords(metres, beside) {
+    const far = thousands(toTen(metres)) + " m";
+    return shorterWords(far, "on the ground", "rolled", "", beside);
+  }
+
+  /**
+   * far, bold, and what it is, whole, short and least of all, with beside, see
+   * touchedWords.
+   * @param {string} far
+   * @param {string} whole
+   * @param {string} short
+   * @param {string} least
+   * @param {string} beside
+   * @returns {Words[][]}
+   */
+  function shorterWords(far, whole, short, least, beside) {
     const brief = beside.replace(/ of centre| the| line/g, "");
     return [
-      [from, beside],
+      [whole, beside],
       [short, beside],
       [short, brief],
-      [at ? short : "", brief],
+      [least, brief],
       [short, ""],
     ].map(([past, by]) => [
-      [at ? "At" : far, DRAW.white, true],
+      [far, DRAW.white, true],
       [(past && " " + past) + (by && " · " + by), DRAW.pale],
     ]);
   }
@@ -44701,10 +45277,10 @@
    * Where and when the aircraft landed, at, null where no airport is near, and
    * the flight summed up, see Measured, as the HTML of the page Flight's first
    * card: of a route flown from its start to its destination beside what that
-   * planned, see comparedHtml, else each value alone; above it how the last
-   * landing and its approach went, see ratingOf, of several landings each, see
-   * landingsHtml, then how hard the one was, see rateHtml, the approach and the
-   * runway drawn, below them the figures, and the block times t, for the
+   * planned, see comparedHtml, else each value alone; above it how the takeoff,
+   * the approach and the landing went, see ratingOf, of several landings each,
+   * see landingsHtml, then how hard the one was, see rateHtml, the approach and
+   * the runways drawn, below them the figures, and the block times t, for the
    * logbook; "" until it is summed up, flown null, so that the page stays as it
    * is at a touch and go. room is that of the drawings, see starsHtml and
    * touchedHtml, null where the engine draws none.
@@ -44722,7 +45298,12 @@
       said.push(nameHtml(at.full));
     }
     const landings = flown.landings;
-    const rating = ratingOf(landings[landings.length - 1]);
+    const takeoff = flown.takeoff || null;
+    // Of several landings the last one's, as the takeoff was another circuit's.
+    const rating = ratingOf(
+      landings[landings.length - 1],
+      landings.length > 1 ? null : takeoff,
+    );
     if (landings.length > 1) {
       said.push(
         landings.length + " landings" + (rating ? ", stars for the last" : ""),
@@ -44733,6 +45314,8 @@
     const figure = (label, value, note = "") =>
       figures.push({ label, value, note });
     const drawn = touchedHtml(landings, room);
+    const lands = spotOf(landings[landings.length - 1].notes);
+    const keyed = !!drawn && !!lands && lands.end.verdict !== "none";
     const alone = !flown.planned;
     if (alone && t.takeoff !== null) {
       figure("Flight time", spanText(t.takeoff, t.landing));
@@ -44760,10 +45343,13 @@
       '<div class="sdc-label">' +
       listHtml(said) +
       "</div>" +
+      (takeoff ? partHtml("Takeoff", takeoff, takeoff.more, room) : "") +
       (landings.length === 1
-        ? partsHtml(landings[0], room, !drawn) + rateHtml(landings[0])
+        ? partsHtml(landings[0], room, !drawn, !!takeoff) +
+          rateHtml(landings[0])
         : landingsHtml(t.landing, landings, room)) +
       drawn +
+      (takeoff ? rolledHtml(takeoff.spot, room, !keyed) : "") +
       (alone
         ? figuresHtml(figures) + cruiseHtml(flown)
         : comparedHtml(t, flown)) +
@@ -44819,6 +45405,39 @@
           metresText(availableM) +
           "</div>") +
       runwayKeyHtml(last.end) +
+      "</div>"
+    );
+  }
+
+  /**
+   * The runway of the takeoff at spot, see TakenOff, as HTML, drawn from where
+   * the aircraft began to roll, with where it left the ground and how far beside
+   * the centre line it was at most, on what that was calculated to need; keyed
+   * whether what its parts are is told below, as a landing's drawing has it
+   * already. "" without room, as the engine draws none.
+   * @param {Spot} spot
+   * @param {Room | null} room
+   * @param {boolean} keyed
+   */
+  function rolledHtml(spot, room, keyed) {
+    if (!room) {
+      return "";
+    }
+    const { end, m } = spot;
+    const beside = besideText(spot).replace(/^(?=\d)/, "up to ");
+    const need = neededText(end) + NBSP + "m to" + NBSP + "50" + NBSP + "ft";
+    return (
+      '<div class="sdc-touched"><div class="sdc-label">Takeoff' +
+      (spot.airport ? " at " + escapeHtml(spot.airport) : "") +
+      "</div>" +
+      drawingHtml(runwayOf(end, false, room, [m], beside, [acrossOf(spot)])) +
+      (end.verdict === "none"
+        ? ""
+        : '<div class="sdc-hint">Calculated: ' +
+          (end.rollM > 0 ? metresText(end.rollM) + " on the ground, " : "") +
+          need +
+          "</div>") +
+      (keyed ? runwayKeyHtml(end) : "") +
       "</div>"
     );
   }
@@ -44914,45 +45533,58 @@
   }
 
   /**
-   * The stars of the landing l and its approach together, see overall, null
-   * where the landing has none.
+   * The stars of the landing l, its approach and the takeoff, null for none,
+   * together, see overall, null where the landing has none.
    * @param {Landing} l
+   * @param {TakenOff | null} takeoff
    */
-  function ratingOf(l) {
+  function ratingOf(l, takeoff) {
     const how = judged(l);
     const flown = approachOfLanding(l);
-    return how && overall(flown && flown.stars, how.stars);
+    return (
+      how && overall(takeoff && takeoff.stars, flown && flown.stars, how.stars)
+    );
+  }
+
+  /**
+   * How a part of the flight went, as HTML, a line: its name, its stars, what
+   * it was, and small more, HTML, what tells that. "" for a name leaves out the
+   * stars too.
+   * @param {string} name
+   * @param {Judged} how
+   * @param {string[]} more
+   * @param {Room | null} room
+   */
+  function partHtml(name, { stars, text }, more, room) {
+    return (
+      '<div class="sdc-judged">' +
+      (name
+        ? '<div class="sdc-label">' + name + "</div>" + starsHtml(stars, room)
+        : "") +
+      "<div>" +
+      (name && !room ? ": " : "") +
+      escapeHtml(text) +
+      '<div class="sdc-label">' +
+      listHtml(more) +
+      "</div></div></div>"
+    );
   }
 
   /**
    * How the one landing l of a flight and its approach went, as HTML: a line
    * for each, its stars, what it was, and small what tells that, the approach's
    * misses and the touchdown's figures but its rate, see rateHtml, with its
-   * place where told. Without an approach judged its stars are those beside the
-   * title alone. "" for neither.
+   * place where told. Without an approach judged, or another part, more, its
+   * stars are those beside the title alone. "" for neither.
    * @param {Landing} l
    * @param {Room | null} room
    * @param {boolean} told
+   * @param {boolean} more
    */
-  function partsHtml(l, room, told) {
+  function partsHtml(l, room, told, more) {
     const flown = approachOfLanding(l);
     const how = judged(l);
     const spot = spotOf(l.notes);
-    const part = (
-      /** @type {string} */ name,
-      /** @type {Judged} */ { stars, text },
-      /** @type {string[]} */ more,
-    ) =>
-      '<div class="sdc-judged">' +
-      (flown
-        ? '<div class="sdc-label">' + name + "</div>" + starsHtml(stars, room)
-        : "") +
-      "<div>" +
-      (flown && !room ? ": " : "") +
-      escapeHtml(text) +
-      '<div class="sdc-label">' +
-      listHtml(more) +
-      "</div></div></div>";
     const figures =
       l.fpm === null
         ? []
@@ -44961,8 +45593,10 @@
             : []
           ).concat(touchdownNotes(l));
     return (
-      (flown ? part("Approach", flown, flown.more.map(escapeHtml)) : "") +
-      (how ? part("Landing", how, figures) : "")
+      (flown
+        ? partHtml("Approach", flown, flown.more.map(escapeHtml), room)
+        : "") +
+      (how ? partHtml(flown || more ? "Landing" : "", how, figures, room) : "")
     );
   }
 
@@ -45009,14 +45643,21 @@
     if (l.kias !== null) {
       notes.push(Math.round(l.kias) + " KIAS");
     }
-    if (l.cross !== null) {
-      notes.push(Math.round(l.cross) + " kt crosswind");
+    return notes.concat(windNotes(l));
+  }
+
+  /**
+   * The wind across the way of the aircraft and along it.
+   * @param {Pick<Landing, "cross" | "head">} wind
+   */
+  function windNotes({ cross, head }) {
+    const notes = [];
+    if (cross !== null) {
+      notes.push(Math.round(cross) + " kt crosswind");
     }
-    if (l.head !== null) {
-      const head = Math.round(l.head);
-      notes.push(
-        Math.abs(head) + " kt " + (head < 0 ? "tailwind" : "headwind"),
-      );
+    if (head !== null) {
+      const kt = Math.round(head);
+      notes.push(Math.abs(kt) + " kt " + (kt < 0 ? "tailwind" : "headwind"));
     }
     return notes;
   }

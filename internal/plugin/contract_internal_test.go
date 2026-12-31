@@ -957,6 +957,7 @@ func TestServerTypes(t *testing.T) {
 		"DistancesEndSums":    reflect.TypeFor[distances.EndSums](),
 		"DistancesSums":       reflect.TypeFor[distances.Sums](),
 		"DistancesKnown":      reflect.TypeFor[distances.Known](),
+		"DistancesRotate":     reflect.TypeFor[distances.Rotate](),
 		"DistancesAnswer":     reflect.TypeFor[routeserver.DistancesAnswer](),
 	}
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -104,6 +105,17 @@ func TestDistances(t *testing.T) {
 		got.To != nil || got.Alternate == nil ||
 		!strings.Contains(got.Known.By, "DA40 D") || got.Known.Book.TakeoffM < 300 {
 		t.Fatalf("%+v", got)
+	}
+
+	// Its speeds to rotate at come with the takeoff, for its weight.
+	if want := []distances.Rotate{{Flaps: true, FromKt: 58, ToKt: 58}}; !slices.Equal(
+		got.Rotates, want) {
+		t.Errorf("rotates %+v, not %+v", got.Rotates, want)
+	}
+
+	rec := postDistances(t, s, askJSON(id, `"alternate":`+fieldJSON("landing", 900)))
+	if !strings.Contains(rec.Body.String(), `"rotates":[]`) {
+		t.Errorf("without a takeoff: %s", rec.Body)
 	}
 
 	line := fmt.Sprintf(

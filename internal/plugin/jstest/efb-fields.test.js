@@ -622,6 +622,30 @@ test("fields: what the landings need, by the airport and the runway end, for the
   assert.deepEqual(plain(t.looks.landings()), []);
 });
 
+test("fields: what the takeoff needs and the speeds to rotate at, for the flight's summary", async () => {
+  const t = looking();
+  const none = { rotates: [], ends: [] };
+  assert.deepEqual(plain(t.looks.leaving()), none);
+  const rotates = [{ flaps: true, fromKt: 55, toKt: 59 }];
+  t.box.answer = Object.assign({}, ANSWER, { rotates });
+  await t.look();
+  const { ends, ...more } = plain(t.looks.leaving());
+  assert.deepEqual(more, { rotates });
+  assert.deepEqual(
+    ends.map((l) => [l.airport, l.end.name, l.end.needM]),
+    [
+      ["EDKB", "29", 480],
+      ["EDKB", "11", 480],
+    ],
+  );
+  t.box.answer = Promise.reject(new Error("gone"));
+  t.box.answer.catch(() => {});
+  t.values["AMBIENT TEMPERATURE"] = 20;
+  await t.at(10000);
+  await t.at(60000);
+  assert.deepEqual(plain(t.looks.leaving()), none);
+});
+
 test("fields: an answer for the route before comes too late", async () => {
   const t = looking();
   let answer;

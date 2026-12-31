@@ -42,6 +42,9 @@ type DistancesAnswer struct {
 	From      *distances.Sums `json:"from"`
 	To        *distances.Sums `json:"to"`
 	Alternate *distances.Sums `json:"alternate"`
+	// Rotates are the handbook's speeds to rotate at with From's mass, none
+	// without From.
+	Rotates []distances.Rotate `json:"rotates"`
 }
 
 // OwnDistances keeps the pilot's own figures by aircraft, as SkyDemon names
@@ -165,7 +168,11 @@ func (s *Server) answerDistances(served *loaded, ask *DistancesAsk) *DistancesAn
 	}
 
 	figures := distances.For(counted, s.cfg.Distances.Of(plane.Name, plane.Registration))
-	answer := &DistancesAnswer{Known: figures.Known()}
+	answer := &DistancesAnswer{Known: figures.Known(), Rotates: []distances.Rotate{}}
+
+	if ask.From != nil {
+		answer.Rotates = figures.Rotates(ask.From.Kg)
+	}
 
 	for _, place := range []struct {
 		field *distances.Field

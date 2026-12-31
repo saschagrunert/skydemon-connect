@@ -610,7 +610,7 @@ Guide: [The block times](efb.md#the-block-times).
 ## The flight summed up
 
 <!-- efb/measured.js, taxi-in.js, touchdown.js, final.js, final-drawing.js,
-pages.js;
+takeoff.js, pages.js;
 aircraft/measured.go -->
 
 Guide: [The flight summed up](efb.md#the-flight-summed-up).
@@ -655,8 +655,21 @@ Guide: [The flight summed up](efb.md#the-flight-summed-up).
     eye ½° or 15 ft, and a quarter of the localizer. An ILS's path up to 200
     ft over the threshold widens the usual. The final begins after 5 s unseen
     or a turn of 45°; by eye 20°, above 500 ft, or 200 ft after a turn.
+13. The takeoff is the first since the block times began that got 50 ft up. Its
+    roll begins at the last 10 kt or less, or where it turned onto the runway;
+    the centre line counts from 30 kt. It rotates where the nose is 2° above its
+    lowest in the roll, flaps set or up as it lifts off.
 
 ### The stars
+
+| Takeoff                                                        | Stars it costs  |
+| -------------------------------------------------------------- | --------------- |
+| `well left of centre`, `well right of centre`                  | 1               |
+| `rotated … early`, or `lifted off`, over 5 kt                  | 1, over 10 kt 2 |
+| `rotated … late`, over 10 kt, or `lifted off`, over 15 kt      | 1               |
+| `settled back once`, or more often                             | 1               |
+| `sank after the lift-off`, by 10 ft, before 100 ft             | 1               |
+| `… left of the runway's track`, below 500 ft, over 10° for 3 s | 1, over 20° 2   |
 
 | Landing                                             | Stars it costs |
 | --------------------------------------------------- | -------------- |
@@ -703,6 +716,16 @@ a go-around nothing. A moment's wobble costs none. There are no stars for an
 approach where it can't be told: straight for less than the last 200 ft, in a
 helicopter or a glider, or where the page didn't see it whole, e.g. after a
 slew. The landing's stars then stand alone.
+
+The takeoff's speeds are measured against the range of the
+[handbook's](distances.md#the-handbooks), for your weight and with the flaps up
+or set, and only one of them costs: too early first. Too early on a hard runway
+is by the nose, on grass and other soft ground by the lift-off, as you hold the
+nose up there. Without the handbook's speeds none costs. Off the centre line is
+the farthest in the roll, by the landing's limits below. The track is over the
+ground: 10° is about the drift of 14 kt of crosswind at 80 kt with the nose
+straight on. There are no stars for a takeoff in a helicopter or a glider, from
+no runway MSFS knows, or with a slew. The others then stand without it.
 
 The touchdown zone is the first third of the runway past its threshold, and at
 most 900 m of it. On a short runway it is 300 m, but no more than half of it,

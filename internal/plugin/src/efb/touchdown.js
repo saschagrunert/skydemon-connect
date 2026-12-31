@@ -365,16 +365,15 @@
   }
 
   /**
-   * The stars of an approach and its landing together: their mean, to a half,
-   * but one more than the worse of them at most, so that it stays seen. Those of
-   * the landing alone where no approach was judged, approach null.
-   * @param {number | null} approach
-   * @param {number} landing
+   * The stars of a landing, its approach and the takeoff together: their mean,
+   * to a half, but one more than the worst of them at most, so that it stays
+   * seen. What wasn't judged is null, and left out.
+   * @param {(number | null)[]} parts
    */
-  function overall(approach, landing) {
-    return approach === null
-      ? landing
-      : Math.min((approach + landing) / 2, Math.min(approach, landing) + 1);
+  function overall(...parts) {
+    const all = parts.filter((n) => n !== null);
+    const mean = all.reduce((sum, n) => sum + n, 0) / all.length;
+    return Math.min(Math.round(2 * mean) / 2, Math.min(...all) + 1);
   }
 
   /** v to 10, as the page shows a place. */

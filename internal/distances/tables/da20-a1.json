@@ -22,6 +22,11 @@
       {"mass": 730, "ft": 8000, "roll": [731, 839, 975, null, null], "over": [null, null, null, null, null]}
     ]
   },
+  "rotates": [
+    {"flaps": true, "rows": [
+      {"mass": 730, "kt": [51, 57]}
+    ]}
+  ],
   "landing": {
     "setting": "flaps LDG",
     "grass": 25,

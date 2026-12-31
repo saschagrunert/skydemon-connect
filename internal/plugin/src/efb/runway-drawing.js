@@ -80,7 +80,7 @@
    * the runway, with beside, how far beside its centre line, see besideText,
    * those before are dots alone. Where there is room a small one, ahead of the
    * aircraft, has them as far left and right as across, of the same landings,
-   * says.
+   * says. Of a takeoff, touched is how far the aircraft rolled, once.
    * @param {RunwayDrawn} end
    * @param {boolean} lands
    * @param {Room} room
@@ -187,8 +187,12 @@
         : "";
       const touched =
         this.touched.length > 0
-          ? ", touched down " +
-            [pastThreshold(this.touchedM).join(" ")]
+          ? (this.lands ? ", touched down " : ", rolled ") +
+            [
+              this.lands
+                ? pastThreshold(this.touchedM).join(" ")
+                : thousands(toTen(this.touchedM)) + " m",
+            ]
               .concat(this.beside || [])
               .join(", ")
           : "";
@@ -476,7 +480,9 @@
       this.marks.push(...planeMarks(this.planeX, LOW_PX));
       const wideOf = (/** @type {Words[]} */ of) =>
         of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
-      const all = touchedWords(touchedM, beside);
+      const all = this.lands
+        ? touchedWords(touchedM, beside)
+        : rolledWords(touchedM, beside);
       const spare = room.w - AHEAD_PX * this.aheadScale() - AHEAD_APART_PX;
       // Beside the runway ahead all is told but how far beside in short.
       const near =
@@ -628,15 +634,40 @@
     const [far, from] = pastThreshold(metres);
     const at = far === "at";
     const short = at ? from : from.split(" ")[0];
+    return shorterWords(at ? "At" : far, from, short, at ? short : "", beside);
+  }
+
+  /**
+   * How far the aircraft rolled at its takeoff, metres, and beside, how far
+   * beside the centre line it was at most, as touchedWords has them.
+   * @param {number} metres
+   * @param {string} beside
+   */
+  function rolledWords(metres, beside) {
+    const far = thousands(toTen(metres)) + " m";
+    return shorterWords(far, "on the ground", "rolled", "", beside);
+  }
+
+  /**
+   * far, bold, and what it is, whole, short and least of all, with beside, see
+   * touchedWords.
+   * @param {string} far
+   * @param {string} whole
+   * @param {string} short
+   * @param {string} least
+   * @param {string} beside
+   * @returns {Words[][]}
+   */
+  function shorterWords(far, whole, short, least, beside) {
     const brief = beside.replace(/ of centre| the| line/g, "");
     return [
-      [from, beside],
+      [whole, beside],
       [short, beside],
       [short, brief],
-      [at ? short : "", brief],
+      [least, brief],
       [short, ""],
     ].map(([past, by]) => [
-      [at ? "At" : far, DRAW.white, true],
+      [far, DRAW.white, true],
       [(past && " " + past) + (by && " · " + by), DRAW.pale],
     ]);
   }

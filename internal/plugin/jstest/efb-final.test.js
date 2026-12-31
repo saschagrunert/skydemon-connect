@@ -741,6 +741,12 @@ test("both together have their mean, at most a star more than the worse", () => 
       assert.equal(overall(landing, approach), want);
     }
   }
+  // With the takeoff's before them.
+  assert.equal(overall(4, 4, 3), 3.5);
+  assert.equal(overall(5, 5, 4), 4.5);
+  assert.equal(overall(1, 5, 5), 2);
+  assert.equal(overall(null, null, 4), 4);
+  assert.equal(overall(3, null, 4), 3.5);
 });
 
 test("half a star is half filled, and told in words", () => {
