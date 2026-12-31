@@ -121,8 +121,9 @@ export interface Calls {
   /**
    * The flight as picked to send as a link, bytes out: a zip of what skydemon
    * makes, but of one route alone and with its aircraft where that is known,
-   * and of a .gpx with the names of its points that no other device knows. The
-   * air makes no difference to it. Problems: gone, changed.
+   * without its checklists, which open puts back where the aircraft is, and of
+   * a .gpx with the names of its points that no other device knows. The air
+   * makes no difference to it. Problems: gone, changed.
    */
   send: { arg: FlightArg; answer: SentFlight };
   /**

@@ -19,7 +19,7 @@ func (p *Planner) open(arg OpenArg, data []byte) (Opened, error) {
 // openData opens the content data of a file of the name, "" for one that
 // has none: for open and simbriefAnswer.
 func (p *Planner) openData(name string, data []byte) (Opened, error) {
-	f, err := readFile(name, data)
+	f, err := readFile(name, p.withChecklists(name, data))
 	if err != nil {
 		return Opened{}, about(name, err)
 	}

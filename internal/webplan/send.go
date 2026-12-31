@@ -12,11 +12,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/saschagrunert/skydemon-connect/internal/charset"
 	"github.com/saschagrunert/skydemon-connect/internal/flightplan"
 )
 
 // namesExt is the ending of the file that names a route's points.
 const namesExt = ".gpx"
+
+// checklistsMark is what a flight sent has in the place of its aircraft's
+// checklists. Opened, a file has it no more, see withChecklists.
+const checklistsMark = "<!-- SkyDemonConnect: checklists -->"
 
 // send answers send: a zip of the route as picked, whole and alone, so that it
 // opens where neither its aircraft nor its file's other routes are, and of a
@@ -52,6 +57,11 @@ func (p *Planner) send(arg FlightArg) (SentFlight, []byte, error) {
 		WholeAircraft: file.WholeAircraft,
 	}
 
+	data, err = withoutChecklists(data)
+	if err != nil {
+		return SentFlight{}, nil, err
+	}
+
 	files := []zipped{{Name: file.Name, Data: data}}
 	if names := p.namesToSend(r); len(names) > 0 {
 		files = append(files, zipped{
@@ -62,6 +72,111 @@ func (p *Planner) send(arg FlightArg) (SentFlight, []byte, error) {
 	data, err = zipOf(files)
 
 	return out, data, err
+}
+
+// withoutChecklists is data, a .flightplan, with checklistsMark in the place of
+// its aircraft's checklists. The page has no use for them, but they can be most
+// of the file, and Safari on an iPhone cuts an address pasted into it after
+// 8,192 characters.
+func withoutChecklists(data []byte) ([]byte, error) {
+	doc, err := readDocument(data)
+	if err != nil {
+		return nil, err
+	}
+
+	held := doc.held()
+	if held == nil {
+		return data, nil
+	}
+
+	var edits []edit
+	for _, e := range held.all(checklistsElement) {
+		edits = append(edits, edit{From: e.From, To: e.To, Text: checklistsMark})
+	}
+
+	return doc.with(edits)
+}
+
+// withChecklists is data, a file of the name, as it was before
+// withoutChecklists where its aircraft's checklists are here, of the file as
+// open before or of any other version of it, else without the mark.
+func (p *Planner) withChecklists(name string, data []byte) []byte {
+	if !strings.Contains(charset.DecodeText(data), checklistsMark) {
+		return data
+	}
+
+	doc, err := readDocument(data)
+	if err != nil || doc.held() == nil {
+		// What is wrong with it is told as it is read.
+		return data
+	}
+
+	held := doc.held()
+
+	sent, err := doc.craft(held)
+	if err != nil {
+		return data
+	}
+
+	lists := p.checklistsOf(name, sent)
+
+	var edits []edit
+
+	for from := held.Open; ; {
+		n := bytes.Index(doc.text[from:max(from, held.Close)], []byte(checklistsMark))
+		if n < 0 {
+			break
+		}
+
+		one := edit{From: from + n, To: from + n + len(checklistsMark), Text: ""}
+		if len(edits) < len(lists) {
+			one.Text = lists[len(edits)]
+		}
+
+		edits = append(edits, one)
+		from = one.To
+	}
+
+	out, err := doc.with(edits)
+	if err != nil {
+		return data
+	}
+
+	return out
+}
+
+// checklistsOf are the checklists' elements of the aircraft c in a version of
+// it that is here and has any: first that of an open file of the name.
+func (p *Planner) checklistsOf(name string, c *craft) []string {
+	var crafts []*craft
+
+	for _, f := range p.files {
+		if f.Head.Name == name {
+			crafts = append(crafts, f.Craft)
+		}
+	}
+
+	for _, known := range slices.Concat(crafts, p.crafts()) {
+		if !same(known, c) {
+			continue
+		}
+
+		doc, err := readDocument(known.XML)
+		if err != nil {
+			continue
+		}
+
+		var out []string
+		for _, e := range doc.root.all(checklistsElement) {
+			out = append(out, string(doc.text[e.From:e.To]))
+		}
+
+		if len(out) > 0 {
+			return out
+		}
+	}
+
+	return nil
 }
 
 // aboard are the people and the baggage of k, as its file has them.

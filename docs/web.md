@@ -707,14 +707,16 @@ From then on: **Save file** here, then your shortcut.
 as you picked it: open it on your PC, or give it to another pilot. It opens
 in the planner of whoever has it, with the names of the waypoints and with the
 aircraft, where you have that open or kept. The forecast isn't in it: that is
-got anew there.
+got anew there. Nor are the aircraft's checklists, which can be most of a file:
+who has the aircraft open or kept has them again.
 
 **Whoever has the link sees who is aboard:** the names and the weights in the
 route, and the aircraft's registration. The page lists them above the button.
 To send a flight without them, change them in SkyDemon first. Nothing is
 uploaded, so a link can't be taken back either. It is long, some 2,000
 characters for the example: an app that cuts it breaks it, and the page
-then says so.
+then says so. Safari on an iPhone cuts a link pasted as an address after 8,192
+characters, which takes a very long route.
 
 ### File it
 
