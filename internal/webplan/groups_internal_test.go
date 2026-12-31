@@ -105,6 +105,7 @@ func TestGroups(t *testing.T) {
 
 		"WS020/24045KT": "wind shear", "WS": "“WS”", "//": "weather not known",
 		"RERA": "recently rain", "RETSRA": "recently thunderstorm with rain",
+		"REVA": "recently volcanic ash", "REVCSH": "“REVCSH”",
 		"RE-RA": "“RE-RA”", "RE": "“RE”", "NSW": "weather ends",
 
 		"RA": "rain", "-RA": "light rain", "+SHSN": "heavy snow showers", "RASN": "rain and snow",

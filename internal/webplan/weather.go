@@ -122,6 +122,10 @@ func kindsOf(word string) []string {
 	return out
 }
 
+// neverRecentRE is the start of a weather that isn't told of as a recent one:
+// how strong it is, that it isn't known, or that it is nearby.
+var neverRecentRE = regexp.MustCompile(`^(?:[+/-]|VC)`)
+
 func (r *reading) takeWeather(words []string) int {
 	word := words[0]
 
@@ -137,7 +141,7 @@ func (r *reading) takeWeather(words []string) int {
 
 	if recent, ok := strings.CutPrefix(word, "RE"); ok {
 		one, ok := weatherOf(recent)
-		if !ok || strings.ContainsAny(recent[:1], "+-/V") {
+		if !ok || neverRecentRE.MatchString(recent) {
 			return 0
 		}
 

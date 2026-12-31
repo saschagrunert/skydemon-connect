@@ -56,7 +56,7 @@ release, so please check with the latest one.
   has and what they and the baggage weigh, in
   `%LOCALAPPDATA%\SkyDemonConnect\simbrief-written.json`. Where the plan
   replaced another route, also one of your own, that file holds the
-  positions of up to 30 of the plan's points too, and the names of the
+  positions of up to 100 of the plan's points too, and the names of the
   last four routes before it, with as many positions of each. It also
   notes the plan's airframe, its registration, Internal ID, types and
   empty weight, and whether it is in pounds or kg, with a hash of your
@@ -403,12 +403,12 @@ headers the plugins read and its body. See
 - **A web page** in a browser can't read the route, open the forms,
   import a plan or open it, hand over METARs, have openAIP asked, pick a
   route, have the avionics load the route or set up the cockpit, or turn
-  the cockpit set-up, or the fuel and payload in it, on or off: a page can
-  make the browser ask for the route, but the browser keeps the answer
-  from it, and a page's request to do any of the others is refused. Only
-  requests as the sim's pages send them get a proof: not one without
-  their origin, nor one SkyDemonConnect refuses, e.g. a web page's or
-  one to another host name.
+  the cockpit set-up or any of its switches on or off: a page can make
+  the browser ask for the route, but the browser keeps the answer from it,
+  and a page's request to do any of the others is refused. Only requests
+  as the sim's pages send them get a proof: not one without their origin,
+  nor one SkyDemonConnect refuses, e.g. a web page's or one to another
+  host name.
 - **Another program on this PC**, and any MSFS package, can read the
   route and ask SkyDemonConnect to open VATSIM's form or SimBrief's
   dispatch page, to make an aircraft in `SkyDemonConnect\Aircraft`, to
@@ -417,16 +417,15 @@ headers the plugins read and its body. See
   openAIP asked with your key for the FIS at a position, though the
   answer never holds the key, to import your latest SimBrief plan into
   SkyDemon's Routes folder and open it in SkyDemon, to turn the cockpit
-  set-up, or the fuel and payload in it, on or off, to hand out another
-  route of the newest file,
-  or to have the route plugin load the newest route, over any flight plan
-  but another tool's without asking, or set up the cockpit anew; right
-  after SkyDemonConnect starts, before a flight runs, in flight, or on
-  the ground at that route's start or end, it can also pick, by the
-  route's ID, which route of a file of several is handed out, as the
-  route plugin does after a restart; it can ask for an import and answer
-  its question, so that SimBrief's plan replaces your changed route,
-  which is kept as a copy first, see
+  set-up or any of its switches on or off, to hand out another route of
+  the newest file, or to have the route plugin load the newest route,
+  over any flight plan but another tool's without asking, or set up the
+  cockpit anew; right after SkyDemonConnect starts, before a flight runs,
+  in flight, or on the ground at that route's start or end, it can also
+  pick, by the route's ID, which route of a file of several is handed
+  out, as the route plugin does after a restart; it can ask for an import
+  and answer its question, so that SimBrief's plan replaces your changed
+  route, which is kept as a copy first, see
   [Importing from SimBrief](docs/simbrief.md#importing-from-simbrief).
   It can also read SkyDemonConnect's notices for the EFB app, whose
   texts name no folder of yours by a full path, and tell it that the EFB

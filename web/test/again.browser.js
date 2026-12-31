@@ -19,6 +19,7 @@ import {
   goOn,
   goTo,
   headline,
+  hold,
   load,
   open,
   row,
@@ -520,6 +521,124 @@ browserTest(
     await page.goBack();
     await facts(page).waitFor();
     assert.deepEqual(await files(page), [NORTH]);
+  },
+);
+
+browserTest(
+  "Back and Forward count while a reload opens the files again",
+  PC,
+  async ({ page, url }) => {
+    const says = (flight) => headline(page).getByText(flight).waitFor();
+    const reload = async (go) => {
+      await settled(page);
+      const release = await hold(page, "planner.wasm");
+      await page.reload();
+      await go();
+      release();
+      await facts(page).waitFor();
+      await settled(page);
+      await page.unroute("**/planner.wasm");
+    };
+    await fly(page, url, THERE, BACK);
+    await page.locator(".leg").nth(1).click();
+    await says("EDFE-EDKB");
+    await reload(() => page.goBack());
+    await says("EDKB-EDFE");
+    await reload(() => page.goForward());
+    await says("EDFE-EDKB");
+    await page.goBack();
+    await says("EDKB-EDFE");
+    await page.goForward();
+    await says("EDFE-EDKB");
+    // Also two in a row, to the same flight again: none between is closed.
+    await page.locator(".leg").nth(0).click();
+    await says("EDKB-EDFE");
+    await reload(async () => {
+      await page.goBack();
+      await page.goBack();
+    });
+    await says("EDKB-EDFE");
+    assert.equal(await page.evaluate(() => history.state.step), 1);
+    await page.goForward();
+    await says("EDFE-EDKB");
+    // Also past one that is closed.
+    await tap(page, "close-flight");
+    await says("EDKB-EDFE");
+    await settled(page);
+    const release = await hold(page, "planner.wasm");
+    await page.reload();
+    await page.goBack();
+    release();
+    await says("Your flights");
+  },
+);
+
+browserTest(
+  "two steps back at once from another site lead to that step's flight",
+  PC,
+  async ({ page, url }) => {
+    await fly(page, url, THERE, BACK);
+    await page.locator(".leg").nth(1).click();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await settled(page);
+    await page.goto(new URL("icons/icon-192.png", url).href);
+    await page.evaluate(() => {
+      globalThis.setTimeout(() => globalThis.history.go(-2));
+    });
+    await facts(page).waitFor();
+    await headline(page).getByText("EDKB-EDFE").waitFor();
+    await page.goForward();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+  },
+);
+
+browserTest(
+  "a page tapped while Back opens a flight again stays, one step on",
+  PC,
+  async ({ page, url }) => {
+    const says = (text) => headline(page).getByText(text).waitFor();
+    await fly(page, url, THERE, BACK);
+    await page.locator(".leg").nth(1).click();
+    await says("EDFE-EDKB");
+    await settled(page);
+    const release = await hold(page, "planner.wasm");
+    await page.reload();
+    await page.goBack();
+    await goTo(page, "aircraft");
+    release();
+    await page.locator(".air-head").waitFor();
+    await settled(page);
+    assert.match(page.url(), /#aircraft$/);
+    await page.goBack();
+    await says("EDKB-EDFE");
+  },
+);
+
+browserTest(
+  "Back while the planner can't be loaded keeps what the page says of it",
+  { ...PC, wrong: /planner\.wasm|ERR_FAILED|Blocked by/ },
+  async ({ page, url }) => {
+    await fly(page, url, THERE, BACK);
+    await page.locator(".leg").nth(1).click();
+    await headline(page).getByText("EDFE-EDKB").waitFor();
+    await settled(page);
+    let fail = () => {};
+    const failed = new Promise((resolve) => {
+      fail = resolve;
+    });
+    await page.route("**/planner.wasm", async (route) => {
+      await failed;
+      await route.abort();
+    });
+    await page.reload();
+    await page.goBack();
+    fail();
+    await page.getByText("The planner couldn't be loaded.").waitFor();
+    await settled(page);
+    assert.equal(
+      await page.getByText("The planner couldn't be loaded.").count(),
+      1,
+    );
   },
 );
 

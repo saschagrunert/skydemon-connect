@@ -347,6 +347,71 @@ browserTest(
 );
 
 browserTest(
+  "one is opened again by a step to it from another site, or in a hurry",
+  PC,
+  async ({ page, url }) => {
+    const says = (title) => headline(page).getByText(title).waitFor();
+    const go = (steps) =>
+      page.evaluate((steps) => {
+        globalThis.setTimeout(() => globalThis.history.go(steps));
+      }, steps);
+    await fly(page, url, THERE);
+    await keeps(page, 1);
+    await comeBack(page, url);
+    await open(page, await elsewhere(5));
+    await facts(page).waitFor();
+    const title = await headline(page).textContent();
+    await keeps(page, 2);
+    await page.locator(".brand").click();
+    await flight(page, "EDKB-EDFE").click();
+    await says("EDKB-EDFE");
+    await settled(page);
+
+    await page.goto(new URL("icons/icon-192.png", url).href);
+    await go(-3);
+    await says(title);
+    await go(2);
+    await says("EDKB-EDFE");
+    await settled(page);
+
+    // There and back before it is open: the one it closes is opened again.
+    // Without the airfields' names opening takes a moment longer.
+    const nameless = await hold(page, "airports.txt");
+    const release = await hold(page, "planner.wasm");
+    await page.reload();
+    await go(-2);
+    await page.waitForFunction(() => history.state.step === 1);
+    release();
+    await page.getByText(`Opening ${title}`).waitFor();
+    await go(2);
+    await page.waitForFunction(() => history.state.step === 3);
+    await settled(page);
+    await says("EDKB-EDFE");
+    nameless();
+    await settled(page);
+    await page.getByText("Opening").waitFor({ state: "detached" });
+    await says("EDKB-EDFE");
+    await page.goBack();
+    await says("Your flights");
+    await page.unroute("**/planner.wasm");
+
+    // One tapped while a step back opens the other, which closes it.
+    const again = await hold(page, "planner.wasm");
+    await page.reload();
+    await go(-1);
+    await page.waitForFunction(() => history.state.step === 1);
+    await flight(page, "EDKB-EDFE").click();
+    again();
+    await facts(page).waitFor();
+    await page.getByText("Opening").waitFor({ state: "detached" });
+    await settled(page);
+    assert.equal(await headline(page).textContent(), "EDKB-EDFE");
+    await page.goBack();
+    await says(title);
+  },
+);
+
+browserTest(
   "one is forgotten alone, and is back by a tap as long as the page is there",
   PHONE,
   async ({ page, url }) => {
