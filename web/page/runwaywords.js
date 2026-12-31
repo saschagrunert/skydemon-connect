@@ -206,11 +206,24 @@ export const overWords = ({ crossLimitKt }) => [
 export const anySide = ({ kt }) => nb(`${number(kt)}\u00a0kt from any side`);
 
 /**
- * What a tailwind has before its words, as it takes more runway.
+ * From how many knots on a tailwind is one to look at, as FAVOURS_KT of the
+ * EFB app's runway.js: what is needed counts less of it, too.
+ */
+const TAIL_KT = 5;
+
+/**
+ * Whether a runway has such a tailwind.
  *
  * @param {Pick<EndSums, "headKt">} end
  */
-export const tailDot = ({ headKt }) => (headKt ?? 0) < 0 && dot("amber");
+export const isTail = ({ headKt }) => (headKt ?? 0) <= -TAIL_KT;
+
+/**
+ * What it has before its words.
+ *
+ * @param {Pick<EndSums, "headKt">} end
+ */
+export const tailDot = (end) => isTail(end) && dot("amber");
 
 /**
  * The gusts behind a wind, where they are told, or not known.

@@ -325,6 +325,30 @@ windTest(
 );
 
 windTest(
+  "a wind almost straight across warns on no runway, whoever has it from behind",
+  PC,
+  async ({ page, sky }) => {
+    // About ten degrees to either side of straight across.
+    sky.answer = windOf(always(30, 8));
+    await addAll(
+      page,
+      { "metar EDDK": "EDDK 201320Z 01008KT CAVOK 15/08 Q1018" },
+      sky,
+    );
+    assert.doesNotMatch(await says(page, 0), /Opposite/);
+    assert.equal(await lane(page, 0).locator(".breeze .amber").count(), 0);
+    assert.equal(await lane(page, 0).locator(".gust.behind").count(), 0);
+    await tap(page, "runway-from");
+    const rows = sheet(page).locator(".strip-of");
+    for (const row of await rows.all()) {
+      assert.match(await textOf(row), / 1 kt tailwind, 8 from the /);
+    }
+    assert.equal(await rows.count(), 2);
+    assert.equal(await rows.locator(".made .dot").count(), 0);
+  },
+);
+
+windTest(
   "gusts from any side over the pilot's limit are told beside its dot",
   PC,
   async ({ page, sky }) => {

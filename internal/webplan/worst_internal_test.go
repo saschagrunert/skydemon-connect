@@ -154,6 +154,22 @@ func TestWorst(t *testing.T) {
 			"29 TAF EDXA -6/0 700 100||! Opposite to ICON-D2's 290° 5 kt",
 		},
 		{
+			"against each other, but straight across", RoleFrom, "", isa(30, 8), "21008KT", "",
+			"11 METAR EDXA -1/8 570 230||Opposite to ICON-D2's 030° 8 kt",
+		},
+		{
+			"almost straight across, by both", RoleFrom, "", isa(30, 8), "01008KT", "",
+			"11 METAR EDXA -1/-8 570 230||Worse than ICON-D2's 030° 8 kt",
+		},
+		{
+			"almost straight across, the other end", RoleFrom, "29", isa(30, 8), "01008KT", "",
+			"29 ICON-D2 -1/8 570 230|",
+		},
+		{
+			"far from the same, but not against each other", RoleFrom, "", isa(50, 10), "35010KT", "",
+			"11 METAR EDXA -5/-9 670 130||! Headwind in ICON-D2's 050° 10 kt",
+		},
+		{
 			"becoming worse", RoleFrom, "", isa(290, 10), "", "29010KT BECMG 2013/2015 29002KT",
 			"29 TAF EDXA 2/0 520 280||! Worse than ICON-D2's 290° 10 kt",
 		},

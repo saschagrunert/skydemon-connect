@@ -2,6 +2,7 @@ package webplan
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -413,7 +414,8 @@ func (w *worst) otherAcross(end *distances.EndSums, limitKt int) *string {
 
 // opposite is what is said where the runway taken has the wind from behind and
 // none has it from ahead, as those of two sources are against each other: nil
-// for another one.
+// for another one, or where both are almost straight across, which only a few
+// degrees turn from ahead to behind.
 func (w *worst) opposite(ends []distances.EndSums, ask *distances.Field) *WorseWind {
 	behind := func(e distances.EndSums) bool { return e.HeadKt != nil && *e.HeadKt <= 0 }
 	if !behind(ends[0]) || *ends[0].HeadKt == 0 || slices.ContainsFunc(ends,
@@ -446,7 +448,30 @@ func (w *worst) opposite(ends []distances.EndSums, ask *distances.Field) *WorseW
 		return nil
 	}
 
-	return &WorseWind{Words: "Opposite to " + other.of(), Clear: true}
+	return w.on(ends[0].Course).against(other, int(math.Round(most))-*ends[0].HeadKt)
+}
+
+// against is what is said where the runway taken has b from behind and other
+// from ahead, by so many knots in all, nil for nothing.
+func (b *blows) against(other *blows, byKt int) *WorseWind {
+	// As in worseThan.
+	isFar := byKt >= clearlyKt
+
+	switch {
+	case b.isOpposite(other):
+		return &WorseWind{Words: "Opposite to " + other.of(), Clear: isFar}
+	case isFar:
+		return &WorseWind{Words: "Headwind in " + other.of(), Clear: true}
+	}
+
+	return nil
+}
+
+// isOpposite reports whether b blows against other, more than across it.
+func (b *blows) isOpposite(other *blows) bool {
+	apart := math.Remainder(float64(b.Wind.Deg-other.Wind.Deg), position.FullCircle)
+
+	return math.Abs(apart) > position.FullCircle/4
 }
 
 // of is b in a sentence, e.g. "ICON-D2's 270° 12 kt".
@@ -478,8 +503,7 @@ func worseThan(now, before *distances.EndSums, model *blows) *WorseWind {
 
 	return &WorseWind{
 		Words: "Worse than " + model.of(),
-		Clear: worse || far(now.HeadKt, before.HeadKt) || far(now.CrossKt, before.CrossKt) ||
-			now.HeadKt != nil && *now.HeadKt < 0 && *before.HeadKt > 0,
+		Clear: worse || far(now.HeadKt, before.HeadKt) || far(now.CrossKt, before.CrossKt),
 	}
 }
 

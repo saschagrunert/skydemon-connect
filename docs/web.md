@@ -250,8 +250,8 @@ Four marks say how it is, by their shape as well as by their colour:
   no higher than the ground near the way.
 - **An amber triangle** is on what to look at: fuel for less than 30 minutes
   after the landing, a balance that depends on the tanks, a runway that is
-  tight, too much crosswind, and an altitude less than 1,000 ft above the
-  ground near the way.
+  tight, a tailwind of 5 kt or more there, too much crosswind, and an altitude
+  less than 1,000 ft above the ground near the way.
 - **A ring** is on what the page doesn't know, or has taken for granted.
 
 On a tablet or phone four tiles below the three numbers have these marks for
@@ -561,7 +561,8 @@ and the METAR and the TAF of the airport beside the airfield">
   20, 12 kt headwind, 2 from the left, 3 in gusts, and by which weather model
   that is, e.g. ICON-D2. Directions are true, as in a METAR: a runway's
   number and what a tower says are magnetic. Gusts are told from 5 kt above
-  the wind on. The figures count the wind, not the gusts.
+  the wind on. The figures count the wind, not the gusts. A tailwind
+  has an amber triangle from 5 kt on; the figures count less of it, too.
 - **Runway 29** opens the runways of the airfield, each with its headwind and
   its crosswind, and the **best** in this wind marked, to take another one, to
   set its condition, from dry to snow, and to see line by line how its
@@ -613,7 +614,9 @@ and the AIP decide.
   of the METAR also a higher temperature or a lower pressure. So no figure is
   better than by the forecast alone. Beside the compass stands whose wind it
   is, e.g. `TAF EDDF`, and below it
-  `Worse than ICON-D2's 270° 12 kt` where it needs more.
+  `Worse than ICON-D2's 270° 12 kt` where it needs more. With a tailwind on
+  every runway, as two of them are against each other, stands there e.g.
+  `Opposite to the METAR's 110° 12 kt`.
   - A METAR counts within 90 minutes of the takeoff or landing. One of
     another airport, and its TAF, count where that is within 15 NM and 500 ft
     of the airfield's elevation; else they are shown, `not counted`.
