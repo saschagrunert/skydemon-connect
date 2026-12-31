@@ -652,6 +652,8 @@ In MSFS, with any aircraft:
 
 - The page of the EFB draws SVG, dashes the bar beside planned legs, and shows
   a button pressed as you tap it (`efb/draw.js`, `efb/style.css`).
+- Every aircraft tells what its COM and NAV radios have, and on which side,
+  which the marks on the frequencies' buttons go by (`efb/tuning.js`).
 - With slew, what the ground speed and the height read (`shared/helpers.js`);
   in an active pause, that the speeds stay as they were (`efb/measured.js`).
 - Setting the time of day moves the UTC alone; a pause and the sim's rate

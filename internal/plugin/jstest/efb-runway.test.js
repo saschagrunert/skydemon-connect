@@ -260,7 +260,7 @@ test("favouredRunway: the runway with the most wind from ahead, its parts, lengt
 test("metarHtml: which runway the wind favours below the METAR's text, with the wind's parts as arrows", () => {
   const says = (favours) =>
     metarHtml({ ident: "EDXX", name: "", text: "EDXX 24009KT", m: 0, favours })
-      .split("<div>24009KT</div>")[1]
+      .split('<div><span class="sdc-name">24009KT</span></div>')[1]
       .replace(/\u00a0/g, " ");
   const part = (title, to, kt) =>
     `<span title="${title} ${kt} kt">` +

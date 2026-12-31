@@ -35,8 +35,8 @@ func TestImportGolden(t *testing.T) {
 					"avionics and the EFB app get.\n\nSID LAVAA5 via AAAAA to BBBBB (runway 10R), " +
 					"STAR HELNS5 via SEA to CCCCC.\n" +
 					"SimBrief's alternate EDDL is set as the route's alternate.",
-				Procedures: "SID LAVAA5 via AAAAA to BBBBB (runway 10R), " +
-					"STAR HELNS5 via SEA to CCCCC.",
+				Brief: "Check it is the plan you want: it is more than 12 hours old.\n" +
+					"SimBrief EDDK-EDLN imported, made 3 days ago.",
 				Warns: true, Opens: true,
 			}, nil
 		},

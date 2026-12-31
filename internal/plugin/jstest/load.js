@@ -402,10 +402,26 @@ function sdcList(...parts) {
 }
 
 /** The frequency of, e.g. "com 118.755", to tap, as text: see freqsHtml. */
-function sdcFreq(of, text, name = "") {
+function sdcFreq(of, text, name = "", standby = 0) {
   const title = name && '" title="' + name;
   return (
-    '<div class="sdc-button" data-tune="' + of + title + '">' + text + "</div>"
+    '<div class="sdc-button' +
+    (standby ? " sdc-standby-on" : "") +
+    '" data-tune="' +
+    of +
+    title +
+    '">' +
+    text +
+    (standby ? '<span class="sdc-radio">STBY ' + standby + "</span>" : "") +
+    "</div>"
+  );
+}
+
+/** What is wrong, text, as HTML, see alertHtml: in red where bad. */
+function sdcAlert(text, bad = false) {
+  return (
+    `<div class="sdc-item sdc-alert ${bad ? "sdc-low" : "sdc-warn"}">` +
+    `<span class="sdc-mark ${bad ? "bad" : "warn"}"></span>${text}</div>`
   );
 }
 
@@ -425,8 +441,11 @@ function sdcFlat(html) {
     .join(" · ");
 }
 
-/** A line after its dot, as the app's markedHtml, of html. */
+/** A line after its mark, as the app's markedHtml, of html. */
 function sdcItem(mark, html) {
+  if (mark === "warn" || mark === "bad") {
+    return sdcAlert(html, mark === "bad");
+  }
   return (
     '<div class="sdc-item"><span class="sdc-mark' +
     (mark ? " " + mark : "") +
@@ -478,6 +497,7 @@ module.exports = {
   simVar,
   plain,
   sdcList,
+  sdcAlert,
   sdcFreq,
   sdcFlat,
   sdcItem,

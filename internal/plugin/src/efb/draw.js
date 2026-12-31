@@ -21,8 +21,8 @@
     amber: "#ffc040", // something is wrong
     red: "#ff6060", // and dangerous
   };
-  // The smallest text: 10 px in the browser's window.
-  const DRAW_TEXT_PX = 20;
+  // The smallest text: 11 px in the browser's window.
+  const DRAW_TEXT_PX = 22;
 
   /**
    * A part of a text, one after the other: its words, its colour and whether

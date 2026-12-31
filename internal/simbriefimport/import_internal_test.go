@@ -545,7 +545,9 @@ func TestSimBriefImportOverweight(t *testing.T) {
 
 	done, err := s.ForEFB(t.Context())
 	if err != nil || done.Warns ||
-		!strings.HasSuffix(done.Text, load+"\n"+strings.TrimSpace(overweightText)) {
+		!strings.HasSuffix(done.Text, load+"\n"+strings.TrimSpace(overweightText)) ||
+		strings.Contains(done.Brief, load) ||
+		!strings.HasSuffix(done.Brief, "\n"+strings.TrimSpace(overweightText)) {
 		t.Errorf("EFB app: %+v, %v", done, err)
 	}
 
@@ -1800,7 +1802,9 @@ func TestSimBriefImportForEFB(t *testing.T) {
 	done, err = s.ForEFB(t.Context())
 	if err != nil || done.Ask != "" || done.Text != fmt.Sprintf(savedText, "EDDK-EDLN",
 		"SimBrief.flightplan")+servedText+testNoAircraftLines ||
-		done.Procedures != testProceduresLine || done.Warns {
+		done.Brief != "SimBrief EDDK-EDLN imported.\n"+strings.TrimSpace(
+			noAircraftText,
+		) || done.Warns {
 		t.Errorf("saved: %+v, %v", done, err)
 	}
 
@@ -1880,7 +1884,8 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		t.Helper()
 
 		done, err := s.ForEFB(t.Context())
-		if err != nil || done.Text != question || len(done.Ask) < 20 {
+		if err != nil || done.Text != question ||
+			done.Brief != askBriefText || len(done.Ask) < 20 {
 			t.Fatalf("asked: %+v, %v", done, err)
 		}
 
@@ -1896,7 +1901,7 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		"imported again, only a new one you generate there."
 
 	done, err := s.AnswerEFB(t.Context(), id, false)
-	if err != nil || done.Warns || done.Text != keptText || done.Procedures != "" {
+	if err != nil || done.Warns || done.Text != keptText || done.Brief != keptBriefText {
 		t.Errorf("keep: %+v, %v", done, err)
 	}
 
@@ -1937,7 +1942,8 @@ func TestSimBriefImportKeepsEdited(t *testing.T) {
 		"EDDK-EDLN, made 1 hour ago,", "SimBrief.flightplan")+servedText+
 		testNoAircraftLines+
 		"\nYour changed route is kept as SimBrief (your changes).flightplan." ||
-		done.Procedures != testProceduresLine ||
+		done.Brief != "SimBrief EDDK-EDLN imported, made 1 hour ago. Your changed route is kept "+
+			"as SimBrief (your changes).flightplan.\n"+strings.TrimSpace(noAircraftText) ||
 		testutil.ReadFile(t, routes, simbrief.KeptName) != string(edited) ||
 		!strings.Contains(out.String(), "simbrief: plan 196259292 EDDK-EDLN replaced "+
 			"SimBrief.flightplan, as the pilot answered") {
@@ -2124,7 +2130,8 @@ func TestSimBriefImportAsksOfOldRoute(t *testing.T) {
 	}
 
 	asked, err := s.ForEFB(t.Context())
-	if err != nil || asked.Text != question || asked.Ask == "" {
+	if err != nil || asked.Text != question ||
+		asked.Brief != askOlderBriefText || asked.Ask == "" {
 		t.Fatalf("asked %+v, %v", asked, err)
 	}
 

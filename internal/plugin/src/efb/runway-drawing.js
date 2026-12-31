@@ -11,7 +11,7 @@
   const HIGH_PX = 7;
   const LOW_PX = AIR_PX - 5;
   // Its smaller text, of the page's.
-  const FEET_TEXT = 0.7143;
+  const FEET_TEXT = 0.7857;
   const FEET = "50 ft";
   // Its own colours, beside DRAW's: sky is on the ground.
   const RUNWAY_AIR = "#3b75a1"; // needed, in the air
@@ -35,12 +35,14 @@
   // at its foot and at its top, how high, how far below the runway and beside
   // the words, how much higher it makes the drawing, and how far down it, of
   // its height, the aircraft touched down.
-  const AHEAD_PX = 128;
-  const AHEAD_TOP_PX = 40;
-  const AHEAD_HIGH_PX = 40;
+  const AHEAD_PX = 176;
+  const AHEAD_LEAST_PX = 128;
+  const AHEAD_SHARE = 0.22;
+  const AHEAD_TOP_PX = 52;
+  const AHEAD_HIGH_PX = 56;
   const AHEAD_BELOW_PX = 10;
   const AHEAD_APART_PX = 20;
-  const AHEAD_MORE_PX = 18;
+  const AHEAD_MORE_PX = 34;
   const AHEAD_TOUCHED = 0.7;
   // The way through the air is drawn in this many straight parts, so that it
   // can be cut where the runway ends.
@@ -190,7 +192,8 @@
               .concat(this.beside || [])
               .join(", ")
           : "";
-      const told = TOLD_PX + (this.hasAhead ? AHEAD_MORE_PX : 0);
+      const more = AHEAD_MORE_PX - AHEAD_HIGH_PX * (1 - this.aheadScale());
+      const told = TOLD_PX + (this.hasAhead ? Math.round(more) : 0);
       return {
         w: room.w,
         h: AIR_PX + STRIP_PX + END_PX + (touched ? told : 0),
@@ -474,14 +477,14 @@
       const wideOf = (/** @type {Words[]} */ of) =>
         of.reduce((sum, [text, , bold]) => sum + wideAs(text, size, bold), 0);
       const all = touchedWords(touchedM, beside);
-      const spare = room.w - AHEAD_PX - AHEAD_APART_PX;
+      const spare = room.w - AHEAD_PX * this.aheadScale() - AHEAD_APART_PX;
       // Beside the runway ahead all is told but how far beside in short.
       const near =
         beside && this.across[touched.length - 1]
-          ? all.slice(0, 3).find((of) => wideOf(of) <= spare)
+          ? all.slice(0, 4).find((of) => wideOf(of) <= spare)
           : undefined;
       this.hasAhead = near !== undefined;
-      const words = near || all.find((of) => wideOf(of) <= room.w) || all[3];
+      const words = near || all.find((of) => wideOf(of) <= room.w) || all[4];
       const wide = wideOf(words);
       // The first of them, how far it is, below the line.
       const half = wideAs(words[0][0], size, true) / 2;
@@ -501,6 +504,12 @@
       this.marks.push({ tag: "circle", at });
     }
 
+    /** How large the runway ahead is, of AHEAD_PX: smaller in a narrow room. */
+    aheadScale() {
+      const wide = Math.max(AHEAD_LEAST_PX, this.room.w * AHEAD_SHARE);
+      return Math.min(1, wide / AHEAD_PX);
+    }
+
     /**
      * The runway ahead, as the pilot sees it, with how far left or right of its
      * centre line the aircraft touched down, to the scale of its width: amber
@@ -509,11 +518,12 @@
     drawAhead() {
       const { across, room } = this;
       const { white, pale, amber } = DRAW;
-      const mid = room.w - AHEAD_PX / 2;
+      const scale = this.aheadScale();
+      const mid = room.w - (AHEAD_PX * scale) / 2;
       const top = AIR_PX + STRIP_PX + AHEAD_BELOW_PX;
       const wideAt = (share) =>
-        AHEAD_TOP_PX + (AHEAD_PX - AHEAD_TOP_PX) * share;
-      const y = (share) => top + AHEAD_HIGH_PX * share;
+        (AHEAD_TOP_PX + (AHEAD_PX - AHEAD_TOP_PX) * share) * scale;
+      const y = (share) => top + AHEAD_HIGH_PX * scale * share;
       const edges = [-1, 1].map((side) =>
         [0, 1].map((share) => [mid + (side * wideAt(share)) / 2, y(share)]),
       );
@@ -585,7 +595,7 @@
       const over = inside >= 0 && inside <= room.w ? yAt(way, inside) : LOW_PX;
       if (outside >= 0 && outside <= room.w) {
         this.feet(post + away * 12, HIGH_PX + high - 3, away, size);
-      } else if (over < LOW_PX - 5 - high) {
+      } else if (over < LOW_PX - 3 - high) {
         this.feet(post - away * 9, LOW_PX - 4, -away, size);
       }
     }
@@ -623,10 +633,11 @@
       [from, beside],
       [short, beside],
       [short, brief],
+      [at ? short : "", brief],
       [short, ""],
     ].map(([past, by]) => [
       [at ? "At" : far, DRAW.white, true],
-      [" " + past + (by && " · " + by), DRAW.pale],
+      [(past && " " + past) + (by && " · " + by), DRAW.pale],
     ]);
   }
 

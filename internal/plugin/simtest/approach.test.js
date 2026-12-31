@@ -33,7 +33,7 @@ const FIGURES =
   " | Climb to | 2,000 ft | · | FRANK | · | hold at | OTTER | 4,000 ft" +
   " | inbound 079°M | · | left turns, 1 min";
 
-const QUIET = "ILS 36 | EDBB | 110.30 IBBB | " + FIGURES;
+const QUIET = "ILS 36 | EDBB | 110.30 IBBB | ACT 1 | " + FIGURES;
 
 /**
  * A flight to 1 NM short of the final approach fix, its CDI on GPS, which the
@@ -59,12 +59,13 @@ async function toFinal(world, checked) {
   assert.equal(said(), "");
   await pilot.depart(EDBB);
   await pilot.flyTo(along(EDAA, 90, 3));
-  assert.equal(said(), card("NAV1 not on 110.30 yet"));
+  const untuned = card("NAV1 not on 110.30 yet").replace("ACT 1 | ", "");
+  assert.equal(said(), untuned);
   page.tapIn("approachCard", "data-tune", "nav 110.30");
   await world.run(5);
   const { vars } = world.sim;
   assert.equal(vars["NAV STANDBY FREQUENCY:1"], 110.3);
-  assert.match(said(), /NAV1 standby 110\.30/);
+  assert.match(said(), /110\.30 IBBB \| STBY 1/);
   await world.run(60);
   pilot.set({
     "NAV ACTIVE FREQUENCY:1": 110.3,
@@ -80,7 +81,7 @@ async function toFinal(world, checked) {
   avionics.passes("TAGIL");
   await pilot.flyTo(POINTS[1]);
   assert.equal(said(), card("CDI still on GPS: switch to LOC1"));
-  assert.equal(/sdc-cdi sdc-warn/.test(page.html("approachCard")), checked);
+  assert.equal(/sdc-mark warn/.test(page.html("approachCard")), checked);
   // The plugin and the app switch nothing.
   assert.equal(vars["GPS DRIVES NAV1"], 1);
   assert.equal(vars["NAV ACTIVE FREQUENCY:1"], 110.3);
@@ -144,9 +145,11 @@ for (const [avionics, checked] of [
 // What the page says of the CDI, "!" before it in amber, "" for nothing.
 const cdiOn = (page) => {
   const [, kind = "", said = ""] =
-    /sdc-cdi (sdc-\w+)">(.*?)<\/div>/.exec(page.html("approachCard")) || [];
+    /sdc-mark( warn)?"><\/span>((?:CDI|NAV\d\s(?:not|isn))\b.*?)<\/div>/.exec(
+      page.html("approachCard"),
+    ) || [];
   return (
-    (kind === "sdc-warn" ? "!" : "") +
+    (kind ? "!" : "") +
     said
       .replace(/<[^>]*>/g, "")
       .replace(/&#39;/g, "'")

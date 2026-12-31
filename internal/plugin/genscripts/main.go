@@ -144,6 +144,7 @@ func efbParts() []string {
 		"efb/fis.js",
 		"efb/taxi-in.js",
 		"efb/tanks.js",
+		"efb/alert.js",
 		"efb/weather.js",
 		"efb/runway.js",
 		"efb/fields.js",

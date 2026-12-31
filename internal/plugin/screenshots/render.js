@@ -56,10 +56,12 @@ const SIZES = [
   { width: 1280, height: 800 },
 ];
 // The sizes the Flight page's values are measured at, see checkValues: a
-// narrow window, the tablet's, the narrowest with two columns, see WIDE_PX
-// in the app, a wide one, and one as wide that is higher, so has one column.
+// narrow window, one as tall but wider, with large values already, the
+// tablet's, the narrowest with two columns, see WIDE_PX in the app, a wide
+// one, and one as wide that is higher, so has one column.
 const VALUE_SIZES = [
   { width: 530, height: 1370 },
+  { width: 800, height: 1600 },
   { width: 936, height: 1370 },
   { width: 1140, height: 800 },
   { width: 1280, height: 800 },
@@ -584,11 +586,10 @@ async function openWindow(
 /**
  * What is wrong with the pin of a window without tabs, in the window itself:
  * it is at the end of the row of the status line, clear of that one's box,
- * which has a colour and a click of its own, as high as one line of it, and
- * nothing around the two is elsewhere for it, but where a longer text now
- * takes a line more. A long word there, e.g. a route's name by its file,
- * leaves it in its place. Its background, its turn and its head tell on from
- * off.
+ * which has a colour and a click of its own, in its middle and no higher, and
+ * nothing around the two is elsewhere for it. A long word there, e.g. a
+ * route's name by its file, leaves it in its place, as does no line there,
+ * as in the air. Its background, its turn and its head tell on from off.
  */
 function pinProblems() {
   const pin = document.getElementById("pin");
@@ -601,18 +602,21 @@ function pinProblems() {
   const tabs = () => box(document.querySelector(".sdc-nav"));
   const near = (a, b) => Math.abs(a - b) < 0.1;
   const middle = (el) => box(el).top + box(el).height / 2;
-  const high = parseFloat(window.getComputedStyle(line).minHeight);
   const around = () => [
     box(line).left - tabs().left,
     box(line).top - tabs().bottom,
     box(next).top - box(line).bottom,
   ];
+  const shown = line.checkVisibility();
   const elsewhere = () =>
-    box(pin).left < box(line).right + 4 ||
     !near(box(pin).right, tabs().right) ||
-    !near(box(pin).height, high) ||
-    !near(middle(pin), middle(line)) ||
-    box(pin).width < 24;
+    box(pin).top < tabs().bottom ||
+    box(pin).bottom > box(next).top ||
+    Math.min(box(pin).width, box(pin).height) < 24 ||
+    (shown &&
+      (box(pin).left < box(line).right + 4 ||
+        box(pin).height > box(line).height ||
+        !near(middle(pin), middle(line))));
   const wrong = [];
   const looks = {};
   for (const on of ["true", "false"]) {
@@ -637,7 +641,7 @@ function pinProblems() {
   }
   const beside = around();
   pin.style.display = "none";
-  if (!around().every((px, i) => near(px, beside[i]))) {
+  if (shown && !around().every((px, i) => near(px, beside[i]))) {
     wrong.push("the pin moves what is around it");
   }
   pin.style.display = "";

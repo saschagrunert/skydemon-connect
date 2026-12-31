@@ -61,9 +61,8 @@ for (const [aircraft, avionics] of AIRCRAFT) {
           assert.match(
             page.said("nextRouteCard"),
             new RegExp(
-              "^Next: EDBB-EDCC \\| Distance \\| 18 NM" +
-                " \\| Time \\| 10 min \\| in still air \\| Fuel planned" +
-                " \\| 100\\.0 L \\| [\\d.]+ L on board" +
+              "^Next: EDBB-EDCC \\| 18 NM \\| · \\| 10 min" +
+                " \\| · \\| 100\\.0 L planned, [\\d.]+ L on board" +
                 (text ? " \\| " + text : "") +
                 "$",
             ),
@@ -116,7 +115,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.arrive(EDCC);
         assert.match(
           page.said("landed"),
-          /^Landed at EDCC \| \d\d:\d\dZ \| · \| Cc airfield \| Flight time \| 0:09 \| Block time \| 0:11 \| Fuel used \| [\d.]+ L \| [\d.]+ gal \| Distance \| 18 NM \| Engine start /,
+          /^Landed at EDCC \| \d\d:\d\dZ \| · \| Cc airfield \| Flight time \| 0:09 \| Block time \| 0:11 \| Fuel used \| [\d.]+ L \| Distance \| 18 NM \| Engine start /,
         );
         assert.ok(!page.shown("pointsFold"));
         // Nor as the next one, from where it was to end, is saved there.
@@ -348,7 +347,7 @@ test("four circuits, of a round trip: a row for each landing, the plan left out"
     const said = page.said("landed");
     assert.match(
       said,
-      /^Landed at EDAA \| 4 of 5 stars \| \d\d:\d\dZ .*4 landings, stars for the last \| Flight/,
+      /^Landed at EDAA \| 4 of 5 stars \| \d\d:\d\dZ .*4 landings, stars for the last \| Landings \| .* \| Flight time/,
     );
     const row = ([fpm, how]) =>
       `\\d\\d:\\d\\dZ \\| ${fpm} \\| 58 \\| 5 \\| 9 \\| ${how}`;
@@ -441,7 +440,7 @@ test("a flight begun in the air: the touchdown and the airport, neither time, wa
       const said = page.said("landed");
       assert.match(
         said,
-        /^Landed at EDBB \| 5 of 5 stars \| \d\d:\d\dZ .*\| 180 ft\/min /,
+        /^Landed at EDBB \| 5 of 5 stars \| \d\d:\d\dZ .*\| 180 \| ft\/min /,
       );
       assert.doesNotMatch(said, /Flight time|Distance|Planned/);
     },

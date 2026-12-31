@@ -565,10 +565,9 @@ test("view: the next route's card says what to do and what happens then, and the
   assert.ok(shown("nextRouteCard") && shown("landedCard"));
   const lines = () => landedLines(r.nextRouteCard.instance.innerHTML);
   assert.deepEqual(lines(), [
-    "Next: EDBB-&lt;EDCC&gt; \u00b7 Route 2 of 3 \u00b7 Bravo &lt;b&gt; to AD02",
-    "Distance 39\u00a0NM",
-    "Time 21\u00a0min \u00b7 in still air",
-    "Fuel planned 60.0\u00a0L \u00b7 113.6\u00a0L on board" + ALL_SET,
+    "Next: EDBB-&lt;EDCC&gt; \u00b7 Route 2 of 3 \u00b7 Bravo &lt;b&gt; to AD02" +
+      " / 39\u00a0NM \u00b7 21\u00a0min \u00b7 60.0\u00a0L planned, 113.6\u00a0L on board" +
+      ALL_SET,
   ]);
   assert.match(r.nextRouteCard.instance.innerHTML, /sdc-mark busy/);
   assert.match(status(), /^Handed to the avionics/);
@@ -589,8 +588,7 @@ test("view: the next route's card says what to do and what happens then, and the
   // A route without a cruise profile and loads: neither time nor fuel.
   sender.details.set(details(Object.assign({}, NEXT, { loads: [] })));
   assert.deepEqual(lines(), [
-    "Next: EDBB-&lt;EDCC&gt; \u00b7 Bravo &lt;b&gt; to AD02",
-    "Distance 39\u00a0NM",
+    "Next: EDBB-&lt;EDCC&gt; \u00b7 Bravo &lt;b&gt; to AD02 / 39\u00a0NM",
   ]);
   // Gone with the flight summed up.
   sender.flown.set(null);

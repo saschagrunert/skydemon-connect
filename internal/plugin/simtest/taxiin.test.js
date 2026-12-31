@@ -21,9 +21,12 @@ const performance = {
   entries: [{ levelFt: 0, kt: 110, burn: 26 }],
 };
 const STBY = "COM STANDBY FREQUENCY:1";
-const AT_EDAA = "ATIS 123.130 | TWR 118.300 | GND 121.900";
+const AT_EDAA = "GND 121.900 | ATIS 123.130 | TWR 118.300";
 const AT_EDBB = "RADIO 122.500";
 const AT_EDCC = "RADIO 123.650";
+/** The frequencies while taxiing in, without which radio has them. */
+const taxiIn = (page) =>
+  page.said("taxiIn").replace(/ \| (?:STBY|ACT) \d/g, "");
 
 /** Flies from EDAA towards EDBB, more of the route's, to 6 NM out. */
 async function onTheWay({ pilot, skyDemon, efb }, more) {
@@ -48,11 +51,11 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await pilot.approach();
       await world.run(2);
       // Rolling out nothing moves.
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       assert.ok(page.said("calls").includes(AT_EDBB));
       await pilot.taxi(20);
       assert.equal(page.said("calls"), "");
-      assert.equal(page.said("taxiIn"), AT_EDBB);
+      assert.equal(taxiIn(page), AT_EDBB);
       assert.match(page.said("landed"), /^Landed at EDBB/);
       assert.ok(page.shown("pointsFold"));
       assert.equal(page.said("logBox"), "");
@@ -60,23 +63,23 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       page.tapIn("taxiIn", "data-tune", "com 122.500");
       await pilot.taxi(2);
       assert.equal(cockpit.read(STBY), 122.5);
-      assert.equal(page.said("taxiIn"), AT_EDBB + " | COM1 standby 122.500");
+      assert.equal(page.said("taxiIn"), AT_EDBB + " | STBY 1");
       // It stops short of the stand, and starts again: the summary goes, the
       // log is back.
       pilot.stopEngine();
       await pilot.stand(3);
-      assert.ok(page.said("taxiIn").startsWith(AT_EDBB));
+      assert.ok(taxiIn(page).startsWith(AT_EDBB));
       pilot.startEngine();
       await pilot.taxi(10);
-      assert.ok(page.said("taxiIn").startsWith(AT_EDBB));
+      assert.ok(taxiIn(page).startsWith(AT_EDBB));
       assert.ok(!page.shown("landedCard"));
       assert.match(page.said("log"), /^Aa - Bb /);
       assert.ok(!page.said("log").includes(AT_EDBB));
       await pilot.park();
       await pilot.stand(30);
-      assert.ok(page.said("taxiIn").startsWith(AT_EDBB));
+      assert.ok(taxiIn(page).startsWith(AT_EDBB));
       await pilot.shutDown(8);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
     },
   );
 
@@ -105,21 +108,21 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         }
         for (let i = 0; i < 6; i++) {
           await pilot.taxi(5);
-          assert.equal(page.said("taxiIn"), AT_EDBB);
+          assert.equal(taxiIn(page), AT_EDBB);
         }
         assert.match(page.said("landed"), /^Landed at EDBB/);
         assert.match(page.said("nextRouteCard"), /^Next: EDBB-EDCC/);
         assert.match(page.said("log"), /^Bb - Cc /);
         assert.ok(!page.said("log").includes(AT_EDBB));
         await pilot.park();
-        assert.equal(page.said("taxiIn"), AT_EDBB);
+        assert.equal(taxiIn(page), AT_EDBB);
         await pilot.shutDown(8);
-        assert.equal(page.said("taxiIn"), "");
+        assert.equal(taxiIn(page), "");
         // The next flight begins: the start's, in its log.
         await pilot.stand(30);
         pilot.startEngine();
         await pilot.stand(3);
-        assert.equal(page.said("taxiIn"), "");
+        assert.equal(taxiIn(page), "");
         assert.ok(page.said("log").includes(AT_EDBB));
       },
     );
@@ -138,17 +141,17 @@ for (const [aircraft, avionics] of AIRCRAFT) {
         await pilot.land();
         await pilot.taxi(40);
         assert.match(page.said("landed"), /^Landed at EDCC/);
-        assert.equal(page.said("taxiIn"), AT_EDCC);
+        assert.equal(taxiIn(page), AT_EDCC);
         // Nothing else has the points.
         assert.ok(!page.shown("pointsFold"));
         assert.match(page.said("log"), /^Aa - Bb /);
         assert.ok(!page.said("log").includes("RADIO"));
         skyDemon.save(route(EDCC, EDAA));
         await pilot.taxi(30);
-        assert.equal(page.said("taxiIn"), AT_EDCC);
+        assert.equal(taxiIn(page), AT_EDCC);
         await pilot.park();
         await pilot.shutDown(8);
-        assert.equal(page.said("taxiIn"), "");
+        assert.equal(taxiIn(page), "");
       },
     );
   }
@@ -162,7 +165,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await pilot.land();
       await pilot.taxi(40);
       assert.match(page.said("landed"), /^Landed \|/);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       assert.ok(!page.said("log").includes("RADIO"));
     },
   );
@@ -199,11 +202,11 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await pilot.land();
       await pilot.taxi(10);
       assert.match(page.said("landed"), /^Landed at EDXX \|.*RWY 13, /);
-      assert.equal(page.said("taxiIn"), "TWR 119.900");
+      assert.equal(taxiIn(page), "TWR 119.900");
       await pilot.park();
-      assert.equal(page.said("taxiIn"), "TWR 119.900");
+      assert.equal(taxiIn(page), "TWR 119.900");
       await pilot.shutDown(8);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
     },
   );
 
@@ -217,12 +220,12 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await pilot.land();
       await pilot.taxi(20);
       assert.match(page.said("landed"), /^Landed at EDBB/);
-      assert.equal(page.said("taxiIn"), AT_EDBB);
+      assert.equal(taxiIn(page), AT_EDBB);
       pilot.stopEngine();
       await pilot.stand(2);
       pilot.startEngine();
       await pilot.taxi(30);
-      assert.equal(page.said("taxiIn"), AT_EDBB);
+      assert.equal(taxiIn(page), AT_EDBB);
     },
   );
 
@@ -234,18 +237,18 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await pilot.flyTo(EDBB);
       await pilot.land();
       await pilot.taxi(10);
-      assert.equal(page.said("taxiIn"), AT_EDBB);
+      assert.equal(taxiIn(page), AT_EDBB);
       msfs.move(EDCC);
       await pilot.stand(5);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       await pilot.taxi(20);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       // The next landing's.
       await pilot.takeOff(180);
       await pilot.flyTo(EDAA);
       await pilot.land();
       await pilot.taxi(10);
-      assert.equal(page.said("taxiIn"), AT_EDAA);
+      assert.equal(taxiIn(page), AT_EDAA);
       // On again at its start, an engine running, as a flight ready to go.
       msfs.restartFlight();
       pilot.powerOn();
@@ -254,7 +257,7 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       await pilot.stand(15);
       for (let i = 0; i < 20; i++) {
         await pilot.stand(1);
-        assert.equal(page.said("taxiIn"), "");
+        assert.equal(taxiIn(page), "");
       }
       assert.match(page.said("log"), /GND 121\.900/);
     },
@@ -267,20 +270,20 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       const page = await onTheWay(world);
       await pilot.flyTo(EDBB);
       await pilot.touchAndGo();
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       await pilot.flyTo(along(EDBB, 90, 2));
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       await pilot.flyTo(EDBB);
       await pilot.land();
       await pilot.taxi(20);
-      assert.equal(page.said("taxiIn"), AT_EDBB);
+      assert.equal(taxiIn(page), AT_EDBB);
       // Off again without a stop.
       await pilot.takeOff(270);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       await pilot.flyTo(EDAA);
       await pilot.land();
       await pilot.taxi(20);
-      assert.equal(page.said("taxiIn"), AT_EDAA);
+      assert.equal(taxiIn(page), AT_EDAA);
     },
   );
 
@@ -298,9 +301,9 @@ for (const [aircraft, avionics] of AIRCRAFT) {
     await pilot.prepare();
     await pilot.depart(EDCC);
     await pilot.arrive(EDCC);
-    assert.equal(page.said("taxiIn"), "APP 120.300 | " + AT_EDCC);
+    assert.equal(taxiIn(page), "APP 120.300 | " + AT_EDCC);
     await pilot.shutDown(8);
-    assert.equal(page.said("taxiIn"), "");
+    assert.equal(taxiIn(page), "");
   });
 
   flies(
@@ -320,14 +323,14 @@ for (const [aircraft, avionics] of AIRCRAFT) {
       world.reloadEfb();
       const page = world.efb.open();
       await pilot.taxi(20);
-      assert.equal(page.said("taxiIn"), AT_EDCC);
+      assert.equal(taxiIn(page), AT_EDCC);
       assert.ok(!page.shown("landedCard"));
       assert.ok(!page.said("log").includes(AT_EDCC));
       await pilot.park();
       await pilot.stand(20);
-      assert.equal(page.said("taxiIn"), AT_EDCC);
+      assert.equal(taxiIn(page), AT_EDCC);
       await pilot.shutDown(8);
-      assert.equal(page.said("taxiIn"), "");
+      assert.equal(taxiIn(page), "");
       await pilot.stand(30);
       world.reloadEfb();
       const again = world.efb.open();

@@ -110,8 +110,7 @@ or away from the start, so not for a route saved in flight elsewhere.
 alt="The EFB app's page Cockpit, cold and dark at the route's start: the
 status line Turn on the battery, on blue; the steps Route, At its
 start and Fuel, payload ticked, Battery marked, Avionics and Cockpit set to
-come; the cockpit is set by itself once the avionics have power, before or
-after the engine start; and the values that will be set">
+come; and the values that will be set">
 <img src="images/efb/avionics-936.png" width="420"
 alt="The same with the battery on: the status line Turn on the avionics or
 start the engine; Battery ticked too, Avionics marked">

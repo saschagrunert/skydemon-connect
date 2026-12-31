@@ -80,6 +80,21 @@
   }
 
   /**
+   * How long left, fuel planned in the unit route shows it in, lasts at the
+   * cruise burn of the planned level, but for the unusable fuel, in seconds:
+   * null without a burn, or where it is no more than that.
+   * @param {number} left
+   * @param {ServerRoute} route
+   */
+  function lastsFor(left, route) {
+    const cruise = cruiseAt(route.performance, plannedLevel(route).feet);
+    const usable = left - shownAmount(unusableFuel(route), route);
+    return cruise && cruise.burn > 0 && usable > 0
+      ? (usable / shownAmount(cruise.burn, route)) * 3600
+      : null;
+  }
+
+  /**
    * Whether SkyDemon's mass or fuel capacity a and the sim's b differ by
    * more than CHECK_TOLERANCE.
    */

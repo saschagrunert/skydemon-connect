@@ -5,7 +5,14 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { plain, sdcFreq, settle, TOKEN } = require("./load.js");
+const {
+  plain,
+  sdcAlert,
+  sdcFreq,
+  sdcList,
+  settle,
+  TOKEN,
+} = require("./load.js");
 const {
   app,
   response,
@@ -187,30 +194,37 @@ test("without an answer of SkyDemonConnect's, the FIS found stays up to 20 NM on
 const FIS = "FIS 126.950";
 const NAME = "Muenchen Information";
 const HERE = { fis: SHOWN };
-const TUNED = { of: "com 126.950", text: "COM1", warn: false };
-const DID = "<div>COM1 · Muenchen Information</div>";
+const TUNED = {
+  of: "com 126.950",
+  text: "COM1 standby 126.950",
+  warn: false,
+};
+const REFUSED = { ...TUNED, text: "COM1 stays on 118.000", warn: true };
+// The FIS to tap, and once a tap tuned it.
+const BY_FIS = sdcFreq("com 126.950", FIS, NAME);
+const WHY = sdcAlert(REFUSED.text);
+const DID = sdcFreq("com 126.950", FIS, NAME, 1);
+const CALLED = `<div>${NAME}</div>`;
 
 test("fisHtml: the FIS to tap without a pilot log, with what the tap did and its credit; nothing without one", () => {
   const { fisHtml } = app();
   assert.equal(fisHtml(null), "");
   assert.equal(fisHtml(undefined), "");
-  const html = (name, did = "") =>
+  const html = (name, by = sdcFreq("com 126.950", FIS, name), did = "") =>
     '<div class="sdc-plain sdc-fis"><div class="sdc-buttons sdc-freqs">' +
-    sdcFreq("com 126.950", FIS, name) +
+    by +
     "</div>" +
     did +
-    '<div class="sdc-hint">FIS: ' +
-    (name && name + " · ") +
-    "&copy; openAIP (www.openaip.net), CC BY-NC 4.0</div></div>";
+    '<div class="sdc-hint">' +
+    sdcList(
+      `${("FIS " + name).trim()}: &copy; openAIP (www.openaip.net), CC BY-NC 4.0`,
+    ) +
+    "</div></div>";
   assert.equal(fisHtml(SHOWN), html(NAME));
   assert.equal(fisHtml({ mhz: 126.95, name: "" }), html(""));
   assert.equal(fisHtml({ mhz: 126.95, name: 'A"<b' }), html("A&quot;&lt;b"));
-  assert.equal(fisHtml(SHOWN, TUNED), html(NAME, DID));
-  // Not behind what went wrong, which may name another frequency.
-  assert.equal(
-    fisHtml(SHOWN, Object.assign({}, TUNED, { warn: true })),
-    html(NAME, '<div class="sdc-warn">COM1</div>'),
-  );
+  assert.equal(fisHtml(SHOWN, TUNED), html(NAME, DID, CALLED));
+  assert.equal(fisHtml(SHOWN, REFUSED), html(NAME, BY_FIS, WHY));
 });
 
 test("routeHtml: the FIS in one group with the frequencies open at the pilot log's last point, above it as the aircraft arrives, else below that, with what the tap did once", () => {
@@ -225,7 +239,6 @@ test("routeHtml: the FIS in one group with the frequencies open at the pilot log
     sdcFreq("atis 126.105", "ATIS 126.105"),
     sdcFreq("com 118.755", "TWR 118.755"),
   ];
-  const BY_FIS = sdcFreq("com 126.950", FIS, NAME);
   const called = (more) =>
     Object.assign(
       {
@@ -262,14 +275,14 @@ test("routeHtml: the FIS in one group with the frequencies open at the pilot log
   assert.deepEqual(group(HERE, null, null), ["2", BY_FIS, ""]);
   assert.deepEqual(group(HERE, 1, null), ["2", BY_FIS, ""]);
   const start = called({ of: "start", info: "TWR 119.005", at: 0 });
-  assert.deepEqual(group(HERE, null, start, TUNED), ["2", BY_FIS, DID]);
+  assert.deepEqual(group(HERE, null, start, TUNED), ["2", DID, CALLED]);
   // Behind the destination's opened by a tap, with what the tap on any of
   // them did below all.
-  const ATIS = { of: "atis 126.105", text: "COM2", warn: false };
+  const ATIS = { of: "atis 126.105", text: "COM2 stays", warn: true };
   const all = END.concat(BY_FIS).join("");
   assert.deepEqual(group(HERE, 2, null), ["2", all, ""]);
-  assert.deepEqual(group(HERE, 2, null, TUNED)[2], DID);
-  assert.deepEqual(group(HERE, 2, null, ATIS)[2], "<div>COM2</div>");
+  assert.deepEqual(group(HERE, 2, null, REFUSED)[2], WHY);
+  assert.deepEqual(group(HERE, 2, null, ATIS)[2], sdcAlert("COM2 stays"));
   // Behind those of where the aircraft arrives above the log, and not in it.
   const TWR = sdcFreq("com 119.355", "TWR 119.355");
   assert.equal(group(HERE, null, called()), null);
@@ -280,19 +293,19 @@ test("routeHtml: the FIS in one group with the frequencies open at the pilot log
     `<div class="sdc-label">${name}</div>` +
     `<div class="sdc-buttons sdc-freqs">${freqs}</div>${did}`;
   assert.equal(above(called()), box(d.legs.legs[1].to, all));
-  assert.equal(above(there, TUNED), box("AD03", TWR + BY_FIS, DID));
+  assert.equal(above(there, REFUSED), box("AD03", TWR + BY_FIS, WHY));
   assert.equal(above(start), "");
   assert.equal(above(null), "");
   // Once, on every way, and its credit below the log.
   for (const open of [null, 0, 1, 2]) {
     for (const by of [null, called(), there]) {
-      const log = routeHtml(d, HERE, open, TUNED, null, by);
-      const html = above(by, TUNED) + log;
+      const log = routeHtml(d, HERE, open, REFUSED, null, by);
+      const html = above(by, REFUSED) + log;
       assert.equal(html.split(BY_FIS).length, 2);
-      assert.equal(html.split("COM1").length, 2);
+      assert.equal(html.split(WHY).length, 2);
       assert.match(
         html,
-        /<\/table>.*<div class="sdc-hint">FIS: Muenchen Information · &copy; openAIP/,
+        /<\/table>.*<div class="sdc-hint">.*FIS Muenchen Information: &copy; openAIP/,
       );
     }
   }
@@ -356,7 +369,7 @@ test("Sender and view: the FIS in the pilot log, asked for in flight, with what 
       assert.equal(log.innerHTML, shown);
       timers.at(-1)[0]();
       assert.equal(has(), 1);
-      assert.equal(log.innerHTML.split(DID).length, 2);
+      assert.equal(log.innerHTML.replace(/\s/g, " ").split(DID).length, 2);
     }
     // Landed.
     set(null);

@@ -8,7 +8,7 @@
   const ENVELOPE_ENDS_PX = 30;
   const ENVELOPE_BESIDE = 0.03;
   // Its text, of the page's: what the limits are, and the flight's places.
-  const ENVELOPE_TEXT = 0.7143;
+  const ENVELOPE_TEXT = 0.7857;
   const PLACE_TEXT = 0.7857;
   // How far a place's name is from its middle, two names from each other, and
   // a name from the limits above and below it and from the drawing's top.
@@ -183,20 +183,26 @@
     return warn ? warn[0].toUpperCase() + warn.slice(1) : "";
   }
 
-  // How the words of a balance look, by its tone.
-  const BALANCE_TONES = { ok: "", warn: "sdc-warn", bad: "sdc-low" };
+  // How the words of a balance look, by its tone, and the mark before them.
+  const BALANCE_TONES = {
+    ok: ["", "ok"],
+    warn: [" sdc-alert sdc-warn", "warn"],
+    bad: [" sdc-alert sdc-low", "bad"],
+  };
 
   /**
    * The balance in words, as HTML: when or where, and what is so there.
    * @param {BalancePicture} b
    */
   function balanceSaid(b) {
+    const [cls, mark] = BALANCE_TONES[b.tone];
     return (
       '<div class="sdc-grow sdc-dim">' +
       escapeHtml(b.where) +
-      '</div><div class="sdc-rest ' +
-      BALANCE_TONES[b.tone] +
+      '</div><div class="sdc-item sdc-rest' +
+      cls +
       '">' +
+      markHtml(mark) +
       escapeHtml(b.says) +
       "</div>"
     );

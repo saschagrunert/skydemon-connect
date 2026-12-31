@@ -26,27 +26,28 @@
       by: ["balanceCard", "fieldsCard"],
       one: [
         ["planCard", "fuelCard"],
-        ["balanceCard", "fieldsCard", "importCard"],
+        ["balanceCard", "fieldsCard", "importCard", "planCredits"],
       ],
       two: [
-        ["planCard", "fuelCard", "importCard"],
+        ["planCard", "fuelCard", "importCard", "planCredits"],
         ["balanceCard", "fieldsCard"],
       ],
       bare: [
-        ["planCard"],
+        ["planCard", "planCredits"],
         ["fuelCard", "importCard", "balanceCard", "fieldsCard"],
       ],
     },
     // The runways about to be used are high: what is looked at less then goes
     // below the pilot log, else beside it, as that may be long. The approach
     // comes before them, and above the log, as both may be out of sight, and
-    // so do the frequencies to call as the aircraft arrives.
+    // so do the frequencies to call as the aircraft arrives. The next route
+    // comes before the flight summed up, which is long.
     flight: {
       by: ["fieldNow"],
       one: [
         [
-          "landedCard",
           "nextRouteCard",
+          "landedCard",
           "nextCard",
           "live",
           "calls",
@@ -267,6 +268,16 @@
       this.opened = false;
       this.warned = { flight: 0, route: "", lines: new Map() };
       this.lineUntil = Infinity;
+      // alert is what the status line warns of, see Alert, null for none, of
+      // what was wrong as it was shown, alertSeen, unless that is less urgent;
+      // statusHeld: the line would come or go, which waits for a tap's end.
+      /** @type {Alert | null} */
+      this.alert = null;
+      this.alertSeen = "";
+      this.statusHeld = false;
+      // tunedShown is what tunedNow made last, of the two it is made of.
+      /** @type {{ tuned: Tuned | null, on: Radios | null, both: Tuned | null }} */
+      this.tunedShown = { tuned: null, on: null, both: null };
     }
 
     /**
@@ -298,7 +309,14 @@
           div(
             "",
             "sdc-nav",
-            ...PAGES.map(([name, text]) => div(name + "Tab", "sdc-tab", text)),
+            ...PAGES.map(([name, text]) =>
+              div(
+                name + "Tab",
+                "sdc-tab",
+                text,
+                div(name + "Mark", "sdc-tab-mark"),
+              ),
+            ),
           ),
           div("statusBar", "sdc-status"),
           this.planPage(),
@@ -394,20 +412,12 @@
                 "sdc-buttons",
                 div("use", "sdc-button sdc-needed", "Use this route"),
               ),
-              div(
-                "buttons",
-                "sdc-buttons",
-                div("file", "sdc-button", "File on VATSIM"),
-                div("plan", "sdc-button", "Plan in SimBrief"),
-              ),
-              div("fileLine", ""),
-              div("planCredits", "sdc-credits"),
             ),
             div(
               "fuelCard",
               "sdc-card",
               div("", "sdc-head", "Fuel and payload"),
-              div("taxiLine", "sdc-warn"),
+              div("taxiLine", ""),
               div("fuelHead", ""),
               ...this.folded(
                 "fuel",
@@ -437,32 +447,46 @@
               div("fieldRows", ""),
               ...this.folded("own"),
             ),
+            // What a route is handed to and comes from: last, as whether it
+            // works out matters more.
             div(
               "importCard",
               "sdc-card",
               div(
-                "",
+                "buttons",
                 "sdc-buttons",
-                div("import", "sdc-button", "Import latest SimBrief plan"),
+                div("file", "sdc-button", "File on VATSIM"),
+                div("plan", "sdc-button", "Plan in SimBrief"),
               ),
-              div("importLine", "sdc-list"),
+              div("fileLine", ""),
               div(
-                "askButtons",
-                "sdc-buttons",
-                div("replace", "sdc-button", "Replace with SimBrief's plan"),
-                div("keep", "sdc-button", "Keep mine"),
-              ),
-              div(
-                "openPart",
-                "",
+                "importPart",
+                "sdc-blocks",
                 div(
                   "",
                   "sdc-buttons",
-                  div("open", "sdc-button", "Open in SkyDemon"),
+                  div("import", "sdc-button", "Import latest SimBrief plan"),
                 ),
-                div("openLine", "sdc-list"),
+                div("importLine", "sdc-list"),
+                div(
+                  "askButtons",
+                  "sdc-buttons",
+                  div("keep", "sdc-button sdc-needed", "Keep mine"),
+                  div("replace", "sdc-button", "Replace with SimBrief's plan"),
+                ),
+                div(
+                  "openPart",
+                  "",
+                  div(
+                    "",
+                    "sdc-buttons",
+                    div("open", "sdc-button", "Open in SkyDemon"),
+                  ),
+                  div("openLine", "sdc-list"),
+                ),
               ),
             ),
+            div("planCredits", "sdc-plain sdc-credits"),
           ],
         ),
       );
@@ -572,13 +596,19 @@
               ),
               div("setupLines", "sdc-list"),
             ),
+            // Once all is set, as a tap by mistake would set it again.
+            div(
+              "againButtons",
+              "sdc-buttons",
+              div("setUpAgain", "sdc-button", SET_UP_NOW),
+            ),
           ),
           div(
             "toolsCard",
             "sdc-card",
             toolsFold,
             // What a switch said is seen without a tap.
-            div("switchLine", "sdc-warn"),
+            div("switchLine", ""),
             toolsMore,
           ),
         ),
@@ -600,6 +630,7 @@
         this.columns(
           "flight",
           [
+            div("nextRouteCard", "sdc-card"),
             div(
               "landedCard",
               "sdc-card",
@@ -607,7 +638,6 @@
               ...this.folded("points"),
               div("landedCredits", "sdc-credits"),
             ),
-            div("nextRouteCard", "sdc-card"),
             div(
               "nextCard",
               "sdc-card",
@@ -647,6 +677,7 @@
       tap("sendHere", () => sender.sendNewest());
       tap("sendAgain", () => sender.sendNewest());
       tap("setUp", () => sender.setUpNow());
+      tap("setUpAgain", () => sender.setUpNow());
       tap("load", () => sender.loadNewest());
       tap("reload", () => sender.loadNewest());
       tap("loadHere", () => sender.loadNewest());
@@ -728,6 +759,7 @@
           sender.setupLines,
           sender.setupState,
           sender.steps,
+          sender.balance,
         ],
         status,
       );
@@ -765,6 +797,7 @@
           sender.live,
           sender.log,
           sender.tuned,
+          sender.radios,
           sender.called,
           sender.approach,
           sender.taxiIn,
@@ -852,12 +885,21 @@
 
     /**
      * Sets the HTML of the part of ref name to html, its text kept
-     * together, see keepTogether, where it changed.
+     * together, see keepTogether, where it changed, and in it the widths it
+     * tells, see WIDTH_ATTR.
      */
     html(name, html) {
-      if (this.written[name] !== html) {
-        this.written[name] = html;
-        this.refs[name].instance.innerHTML = keepTogether(html);
+      if (this.written[name] === html) {
+        return;
+      }
+      this.written[name] = html;
+      const { instance } = this.refs[name];
+      instance.innerHTML = keepTogether(html);
+      const all = html.includes(WIDTH_ATTR)
+        ? instance.querySelectorAll("[" + WIDTH_ATTR + "]")
+        : [];
+      for (const el of /** @type {any} */ (Array.from(all))) {
+        el.style.width = el.getAttribute(WIDTH_ATTR) + "%";
       }
     }
 
@@ -1031,11 +1073,12 @@
       this.arrange();
       this.showPart();
       // The log and the fields after the tap's click, which comes next and
-      // is of a row as it is.
-      if (this.logHeld || this.fieldsHeld) {
-        const { logHeld, fieldsHeld } = this;
+      // is of a row as it is, and so the status line, which moves all.
+      if (this.logHeld || this.fieldsHeld || this.statusHeld) {
+        const { logHeld, fieldsHeld, statusHeld } = this;
         this.logHeld = false;
         this.fieldsHeld = false;
+        this.statusHeld = false;
         this.arrangeTimer = setTimeout(() => {
           this.arrangeTimer = null;
           if (logHeld) {
@@ -1043,6 +1086,9 @@
           }
           if (fieldsHeld) {
             this.showFields();
+          }
+          if (statusHeld) {
+            this.showStatus();
           }
         }, 0);
       }
@@ -1225,23 +1271,20 @@
       }
       const plan = f && d && f.route === d.route.id ? f : null;
       this.shown("fieldsCard", !!plan);
-      this.fieldsIn(
+      this.html(
         "fieldRows",
         plan ? fieldsHtml(plan, [0, 1, 2], this.openField, this.room) : "",
       );
       const own = plan ? ownHtml(plan) : "";
-      this.fold(
-        "own",
-        own && '<span class="sdc-dim">Your own distances</span>',
-        own,
-      );
+      this.fold("own", own && "Your own figures", own);
       const now = f
         ? fieldsHtml(f, f.now, this.openField, this.room, true, this.metar())
         : "";
-      this.fieldsIn("fieldNow", now && "<div>" + now + "</div>");
+      this.html("fieldNow", now && "<div>" + now + "</div>");
       this.shown("fieldNow", now !== "");
       this.showMetar();
       this.place();
+      this.showAlert();
     }
 
     /** The METAR of the page Flight, see FieldLooks.metar, null for none. */
@@ -1265,23 +1308,6 @@
         this.refs.metarCard.instance.innerHTML = html;
       }
       this.shown("metarCard", html !== "");
-    }
-
-    /**
-     * Puts html, of the route's fields, into the part of ref name, with the
-     * widths of its runways where the engine draws none, see WIDTH_ATTR.
-     */
-    fieldsIn(name, html) {
-      if (this.written[name] === html) {
-        return;
-      }
-      this.html(name, html);
-      const all = html
-        ? this.refs[name].instance.querySelectorAll("[" + WIDTH_ATTR + "]")
-        : [];
-      for (const el of /** @type {any} */ (Array.from(all))) {
-        el.style.width = el.getAttribute(WIDTH_ATTR) + "%";
-      }
     }
 
     /** Fills the button of ref name where the page needs it, see STYLE. */
@@ -1372,8 +1398,43 @@
     }
 
     /**
-     * The status line, see statusOf, on every page, the steps to a set
-     * cockpit, see stepsHtml, while the set-up waits for them, and what the
+     * What is wrong, for the status line, see Alert: with the fuel in flight,
+     * until the landing is summed up, and before the engines run with the plan
+     * of the route shown: what is bad on every page, if that route counts for
+     * the flight, the rest on the page Plan alone. null for nothing.
+     * @returns {Alert | null}
+     */
+    alertNow() {
+      const s = this.sender;
+      const live = s.live.get();
+      const page = s.page.get();
+      if (live || page.flown) {
+        return this.landedShown() ? null : fuelAlert(this.logShown(), live);
+      }
+      const d = this.routeShown();
+      if (!d || !d.legs || d.legs.legs.length === 0) {
+        return null;
+      }
+      const alert = plannedAlert(d, s.fields.get(), this.balanceShown());
+      return alert &&
+        (this.shownPage === "plan" ||
+          (alert.mark === "bad" && s.counts(d.route)))
+        ? alert
+        : null;
+    }
+
+    /** Shows the status line anew where what is wrong changed: see alertNow. */
+    showAlert() {
+      const alert = this.alertNow();
+      if ((alert ? alert.text : "") !== this.alertSeen) {
+        this.showStatus();
+      }
+    }
+
+    /**
+     * The status line, see statusOf, on every page, but in the air while all is
+     * well: its mark is on the tab of the page it leads to, too; the steps to a
+     * set cockpit, see stepsHtml, while the set-up waits for them, and what the
      * cards say beside that line: see showSetup, showSent, showSend and
      * showFuel.
      */
@@ -1384,7 +1445,10 @@
       const next = this.nextRoute();
       const skyDemon = s.skyDemonStatus.get();
       const setup = this.setupShown();
+      const alert = this.alertNow();
+      this.alertSeen = alert ? alert.text : "";
       const says = {
+        alert,
         status,
         sent: this.sent(),
         counts: s.counts(s.route),
@@ -1409,17 +1473,36 @@
           }),
         );
       }
-      // A triangle where the pilot has something to do on the page a tap
+      this.alert = line.alert || null;
+      // An angle where the pilot has something to do on the page a tap
       // opens, not in SkyDemon.
+      const leads = this.statusPage();
       const more =
-        this.shownPage !== this.statusPage() &&
+        this.shownPage !== leads &&
         line.text !== skyDemon &&
-        (line.mark === "warn" || line.mark === "busy");
+        ["warn", "bad", "busy"].includes(line.mark);
       this.html("statusBar", statusLineHtml(line, more));
       const { classList } = this.refs.statusBar.instance;
-      classList.toggle("sdc-bad", line.mark === "warn" && !line.quiet);
+      classList.toggle(
+        "sdc-alert",
+        line.mark === "bad" || line.mark === "warn",
+      );
+      classList.toggle("sdc-warn", line.mark === "warn" && !line.quiet);
+      classList.toggle("sdc-low", line.mark === "bad");
       classList.toggle("sdc-todo", !!line.step);
-      this.shown("statusBar", line.text !== "");
+      for (const [name] of PAGES) {
+        this.part(
+          name + "Mark",
+          name === leads && line.text !== "" ? markHtml(line.mark) : "",
+        );
+      }
+      const shows = line.text !== "" && !(page.airborne && line.mark === "ok");
+      const { style } = this.refs.statusBar.instance;
+      if ((style.display === "none") === shows && this.pressing()) {
+        this.statusHeld = true;
+      } else {
+        this.shown("statusBar", shows);
+      }
       const send = s.sendText();
       for (const name of ["send", "sendHere", "sendAgain"]) {
         this.refs[name].instance.textContent = send;
@@ -1509,24 +1592,28 @@
      * SkyDemonConnect doesn't answer it says that instead, see statusOf.
      */
     statusPage() {
-      return this.sender.failing === null && this.taxiOfBalance()
-        ? "plan"
-        : "cockpit";
+      return this.alert
+        ? this.alert.page
+        : this.sender.failing === null && this.taxiOfBalance()
+          ? "plan"
+          : "cockpit";
     }
 
     /**
-     * A tap on the status line: opens its page, and there, for the balance,
-     * its card, unfolded, as that says what to do.
+     * A tap on the status line: opens its page, and there the card of what it
+     * warns of, that of the balance unfolded, as that says what to do.
      */
     openStatus() {
-      if (this.statusPage() === "cockpit") {
-        this.pick("cockpit");
-        return;
-      }
-      if (!this.open.balance) {
+      const page = this.statusPage();
+      const part = this.alert
+        ? this.alert.part
+        : page === "plan"
+          ? "balanceCard"
+          : "";
+      if (part === "balanceCard" && !this.open.balance) {
         this.toggle("balance");
       }
-      this.pick("plan", "balanceCard");
+      this.pick(page, part);
     }
 
     /**
@@ -1621,7 +1708,14 @@
           !told && !setup.warn && this.told.endsWith(head.replace(/^C/, "c"))
             ? ""
             : markedHtml(
-                setup.warn ? "warn" : nothing ? "" : "ok",
+                // What is wrong is told below, where that is known.
+                setup.warn
+                  ? hand.length + bad.length > 0
+                    ? ""
+                    : "warn"
+                  : nothing
+                    ? ""
+                    : "ok",
                 told ? setup.summary : head,
               );
       } else {
@@ -1659,12 +1753,9 @@
       this.part(
         "setupBad",
         (hand.length > 0
-          ? '<div class="sdc-warn">Set by hand, not taken by this aircraft:</div>' +
+          ? alertHtml("sdc-warn", "Set by hand, not taken by this aircraft:") +
             figuresHtml(escapedFigures(hand), "sdc-three sdc-hand")
-          : "") +
-          bad
-            .map((l) => '<div class="sdc-warn">' + escapeHtml(l) + "</div>")
-            .join(""),
+          : "") + bad.map((l) => alertHtml("sdc-warn", escapeHtml(l))).join(""),
       );
       this.part(
         "setupValues",
@@ -1686,16 +1777,19 @@
       this.fold(
         "setup",
         all.length > 0
-          ? '<span class="sdc-dim">' +
-              (done ? "All it set, and why" : "What it waits for") +
-              "</span>"
+          ? done
+            ? "All it set, and why"
+            : "What it waits for"
           : "",
         all.length > 0,
       );
       const canSetUp = s.canSetUp.get();
       const needs = !!s.page.get().setUp;
       const coming = !!next && !next.away && !next.again;
-      this.shown("setUpButtons", needs || (canSetUp && !coming));
+      // Once all is set, it is the last of the card.
+      const again = canSetUp && !needs && done && !next;
+      this.shown("setUpButtons", needs || (canSetUp && !coming && !again));
+      this.shown("againButtons", again);
       this.needed("setUp", needs);
     }
 
@@ -1719,10 +1813,17 @@
             ? '<div class="sdc-title">' + escapeHtml(name) + "</div>"
             : "No route yet",
       );
+      const profile = d ? profileHtml(d.route, !!trip) : "";
+      const about = d
+        ? aboutHtml(
+            d,
+            sender.canFile.get() && sender.fileRoutes.get().length > 0,
+          )
+        : "";
       this.fold(
         "about",
-        d ? '<div class="sdc-dim">' + aboutHtml(d) + "</div>" : "",
-        d ? profileHtml(d.route, !!trip) : "",
+        profile || !about ? about : '<div class="sdc-dim">' + about + "</div>",
+        profile,
       );
       // Of the names of its ends' places, see planHtml.
       const points = d ? d.route.points : [];
@@ -1761,15 +1862,20 @@
       const differs = !!d && (d.plan.differences || []).length > 0;
       // That of the balance has its card.
       const differ = this.taxiOfBalance() ? "" : taxi;
-      this.part("taxiLine", differ === this.told ? "" : escapeHtml(differ));
+      this.part(
+        "taxiLine",
+        differ === "" || differ === this.told
+          ? ""
+          : alertHtml("sdc-warn", escapeHtml(differ)),
+      );
       this.part("fuelHead", d ? fuelHeadHtml(d) : own);
       this.html("fuelLoads", more);
       this.fold(
         "fuel",
         more
           ? differs
-            ? '<span class="sdc-warn">The aircraft differs from SkyDemon\'s</span>'
-            : '<span class="sdc-dim">Tanks and seats</span>'
+            ? alertHtml("sdc-warn", "The aircraft differs from SkyDemon's")
+            : "Tanks and seats"
           : "",
         more !== "",
       );
@@ -1809,7 +1915,7 @@
       this.shown("loadButtons", asks);
       this.needed("load", need !== null || failed);
       this.shown("reloadButtons", can && !asks);
-      const told = said ? markedHtml(s.loadMark.get(), said) : "";
+      const told = said ? loadSaidHtml(s.loadMark.get(), said) : "";
       this.part("loadStatus", told);
       const mass = massHtml(s.mass.get());
       this.part("mass", mass);
@@ -1825,9 +1931,7 @@
         "needLine",
         line === "" || line === this.told
           ? ""
-          : differ || missed
-            ? '<div class="sdc-warn">' + escapeHtml(line) + "</div>"
-            : markedHtml("", line),
+          : markedHtml(differ || missed ? "warn" : "", line),
       );
       const button = need !== null || failed;
       this.shown("needButtons", button);
@@ -1857,22 +1961,24 @@
       this.part("balanceDrawn", drawing ? drawingHtml(drawing) : "");
       this.html("balanceSaid", balance ? balanceSaid(balance) : "");
       this.place();
+      this.showAlert();
     }
 
     /**
-     * The Plan page's buttons: File on VATSIM and Plan in SimBrief only
-     * when a route can open them, of a file of several with a row of its
-     * routes above, to pick the one they open with, and Use this route
-     * once that isn't the one handed out, to have it be, with what they
-     * said, also once the route went; Import latest SimBrief plan with what it
-     * said, and the buttons that answer its question while it asks
-     * one, or Open in SkyDemon where offered, with what it said. Not that
-     * while SkyDemon routes are off, as SkyDemonConnect refuses it then: the
-     * status line says what to do, and changes with the reason.
+     * The Plan page's buttons: File on VATSIM and Plan in SimBrief only when a
+     * route can open them, of a file of several with a row of its routes, to
+     * pick the one they open with, and Use this route once that isn't the one
+     * handed out, to have it be, each naming it then, with what they said, also
+     * once the route went; Import latest SimBrief plan with what it said, and
+     * the buttons that answer its question while it asks one, or Open in
+     * SkyDemon where offered, with what it said. Not that while SkyDemon routes
+     * are off, as SkyDemonConnect refuses it then: the status line says what to
+     * do, and changes with the reason.
      */
     showPlan() {
       const s = this.sender;
-      this.shown("importCard", noneKind(s.reason) !== "off");
+      const imports = noneKind(s.reason) !== "off";
+      this.shown("importPart", imports);
       this.part(
         "importLine",
         importedHtml(s.importMark.get(), s.importStatus.get()),
@@ -1890,15 +1996,20 @@
       // Not of the route flown, still shown after a turnaround.
       const d = s.details.get();
       const counts = !!d && s.counts(d.route);
+      const used = counts ? s.files.served : 0;
+      const picked = s.filePicked.get();
+      // Which one they are of, while that isn't the one the page shows.
+      const of = routes.length > 0 && picked !== used ? "route " + picked : "";
+      this.refs.file.instance.textContent =
+        "File " + (of && of + " ") + "on VATSIM";
+      this.refs.plan.instance.textContent =
+        "Plan " + (of && of + " ") + "in SimBrief";
+      this.refs.use.instance.textContent = "Use " + (of || "this route");
+      this.shown("importCard", imports || can || filed !== "");
       this.part("fileLine", filed && markedHtml(s.fileMark.get(), filed));
       this.html(
         "fileRoutes",
-        fileRoutesHtml(
-          routes,
-          s.filePicked.get(),
-          counts ? s.files.served : 0,
-          s.sent.get(),
-        ),
+        fileRoutesHtml(routes, picked, used, s.sent.get()),
       );
       this.shown("buttons", can);
       this.shown("fileRoutes", can && routes.length > 0);
@@ -1928,24 +2039,20 @@
       this.shown("createPart", can);
       this.fold(
         "tools",
-        '<span class="sdc-dim">Set-up switches' +
+        "Set-up switches" +
           (can ? ", create aircraft" : "") +
-          "</span>" +
           (off.length > 0 && !this.open.tools
-            ? "<div>Off: " + off.join(", ") + "</div>"
+            ? '<div class="sdc-dim">Off: ' + off.join(", ") + "</div>"
             : ""),
         true,
       );
-      this.part(
-        "switchLine",
-        escapeHtml(
-          s.setupSwitch.status.get() ||
-            s.loadsSwitch.status.get() ||
-            s.refuelSwitch.status.get() ||
-            s.nextSwitch.status.get() ||
-            s.bugSwitch.status.get(),
-        ),
-      );
+      const said =
+        s.setupSwitch.status.get() ||
+        s.loadsSwitch.status.get() ||
+        s.refuelSwitch.status.get() ||
+        s.nextSwitch.status.get() ||
+        s.bugSwitch.status.get();
+      this.part("switchLine", said && markedHtml("warn", said));
       const created = s.createStatus.get();
       this.part(
         "createLine",
@@ -2011,7 +2118,7 @@
       // A flight without a route has its name alone, see
       // FlightAirports.flightName.
       const name = this.sender.noRoute.get();
-      const tuned = this.sender.tuned.get();
+      const tuned = this.tunedNow();
       // Over, the flight is looked at whole.
       const unfolded = this.landedShown() ? null : this.unfolded;
       // One left open two points behind is closed, so that it folds with
@@ -2113,6 +2220,24 @@
     }
 
     /**
+     * What the last tap on a frequency did, with what the radios have now, for
+     * the frequencies' buttons: the same as long as neither changes, see
+     * showDetails. null without either.
+     * @returns {Tuned | null}
+     */
+    tunedNow() {
+      const tuned = this.sender.tuned.get();
+      const on = this.sender.radios.get();
+      const was = this.tunedShown;
+      if (was.tuned !== tuned || was.on !== on) {
+        const none = { of: "", text: "", warn: false };
+        const both = on ? Object.assign(none, tuned, { on }) : tuned;
+        this.tunedShown = { tuned, on, both };
+      }
+      return this.tunedShown.both;
+    }
+
+    /**
      * Shows the live log, in the pilot log, see showDetails, the next
      * point until the landing, see nextParts, what the aircraft does now,
      * the approach and the METAR, see showMetar, unless hidden:
@@ -2128,13 +2253,16 @@
       this.showTaxiIn();
       this.showDetails(live);
       this.showTimes();
+      const alert = this.landedShown() ? null : fuelAlert(d, live);
+      const low = !alert ? "" : alert.mark === "bad" ? "sdc-low" : "sdc-warn";
       this.part(
         "live",
-        pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L")) +
+        pairsHtml(liveFigures(live, d ? shownUnit(d.route) : "L", low)) +
           tanksHtml(live),
       );
       this.showApproach();
       this.showFields();
+      this.showAlert();
     }
 
     /**
@@ -2143,7 +2271,7 @@
      */
     showApproach() {
       const s = this.sender;
-      const html = approachHtml(s.approach.get(), s.tuned.get(), this.room);
+      const html = approachHtml(s.approach.get(), this.tunedNow(), this.room);
       if (this.written.approachCard === html) {
         return;
       }
@@ -2159,8 +2287,8 @@
      * the last tap on one did: not during a tap, which may be of one.
      */
     showTaxiIn() {
-      const { taxiIn, tuned } = this.sender;
-      const html = freqsHtml(freqsOf(taxiIn.get()), tuned.get());
+      const { taxiIn } = this.sender;
+      const html = freqsHtml(freqsOf(taxiIn.get()), this.tunedNow());
       if (this.written.taxiIn !== html && this.pressing()) {
         this.logHeld = true;
         return;

@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { plain, settle } = require("./load.js");
-const { app, landedLines, landingSaid } = require("./efb-helpers.js");
+const { app, landedLines, landingSaid, RATE } = require("./efb-helpers.js");
 
 const PARKED = {
   "SIM ON GROUND": 1,
@@ -108,7 +108,8 @@ function pilot(route, globals) {
     lines().filter(
       (line) =>
         !/^(Landed|\| Flown|Block time)/.test(line) &&
-        !(landing()[1] && line.endsWith(landing()[1])),
+        !RATE.test(line) &&
+        !/^(Very soft|Soft|Firm|Hard|Too hard)\b/.test(line),
     );
   const points = () =>
     landedLines(scope.pointsHtml(tracker.times.takeoff, flown()).more).slice(1);
@@ -178,19 +179,18 @@ test("a flight is summed up after its landing, beside the route's plan", () => {
   // 2 gal/h, 1160 s at 8.2, 35 s at 2; planned 9.1 L of the leg and 4 L to
   // taxi. The cruise measured beside SkyDemon's own. 180 ft/min of 3 ft/s,
   // whatever its sign.
-  const summed = (gal) => [
+  const summed = () => [
     "Flight time | 0:19 | 0:21 | \u22122 min",
     "faster \u22122 min",
     "Fuel used L | 10.5 | 13.1 | \u22122.6",
-    gal + " gal, planned 3.5",
     "Distance NM | 38 | 39 | \u22121",
     "Cruise kt TAS | 118 | 110 | +8",
     "Fuel burn L/h | 31.0 | 26.0 | +5.0",
-    "at 5,500 ft, over 19 min \u00b7 8.2 gal/h, planned 6.9",
+    "at 5,500 ft, over 19 min",
     "To plan with it, type 118 kt TAS and 31.0 L/h at 5,500 ft into" +
       " SkyDemon's cruise profile Normal",
   ];
-  assert.deepEqual(p.text(), summed("2.8"));
+  assert.deepEqual(p.text(), summed());
   assert.deepEqual(p.landing(), [SOFT, TOUCHDOWN]);
   const planned = plain(p.flown().planned);
   assert.ok(Math.abs(planned.sec - 1263) < 5, planned.sec);
@@ -198,12 +198,12 @@ test("a flight is summed up after its landing, beside the route's plan", () => {
   const before = p.values["FUEL TOTAL QUANTITY"];
   p.fly(5, STOP);
   assert.equal(p.values["FUEL TOTAL QUANTITY"], before);
-  assert.deepEqual(p.text(), summed("2.8"));
+  assert.deepEqual(p.text(), summed());
 
   // Refuelled at the stand, it stays; the next engine start begins anew.
   p.values["FUEL TOTAL QUANTITY"] = 40;
   p.fly(60, {});
-  assert.deepEqual(p.text(), summed("2.8"));
+  assert.deepEqual(p.text(), summed());
   p.fly(1, START);
   assert.equal(p.flown(), null);
   assert.deepEqual(p.text(), []);
@@ -256,15 +256,15 @@ test("no engine seen: the time beside the plan's, and no fuel used", () => {
   assert.equal(p.flown().fuelGal, null);
 });
 
-test("without the route flown, the flight alone, in litres and gallons", () => {
+test("without the route flown, the flight alone", () => {
   const p = pilot(null);
   flight(p);
   p.fly(5, STOP);
   assert.deepEqual(p.text(), [
     "Flight time 0:19",
-    "Fuel used 10.5 L \u00b7 2.8 gal",
+    "Fuel used 10.5 L",
     "Distance 38 NM",
-    "At 5,500 ft, over 19 min 118 kt TAS, 31.0 L/h \u00b7 8.2 gal/h",
+    "At 5,500 ft, over 19 min 118 kt TAS, 31.0 L/h",
   ]);
 
   // Landed elsewhere, the route planned another flight.
@@ -276,9 +276,9 @@ test("without the route flown, the flight alone, in litres and gallons", () => {
   q.fly(30, TAXI);
   assert.deepEqual(q.text(), [
     "Flight time 0:10",
-    "Fuel used 5.6 L \u00b7 1.5 gal",
+    "Fuel used 5.6 L",
     "Distance 20 NM",
-    "At 5,500 ft, over 10 min 118 kt TAS, 31.0 L/h \u00b7 8.2 gal/h" +
+    "At 5,500 ft, over 10 min 118 kt TAS, 31.0 L/h" +
       " \u00b7 SkyDemon's Normal: 110 kt TAS, 26.0 L/h (6.9 gal/h)",
   ]);
   assert.equal(q.points().length, 0);
@@ -362,7 +362,7 @@ test("the next route's plan isn't shown beside the time of both flights", () => 
   });
   for (const [stand, first] of [
     // Too short for block times of its own: from the first takeoff on.
-    [30, ["Flight time 0:31", "Fuel used 15.8 L \u00b7 4.2 gal"]],
+    [30, ["Flight time 0:31", "Fuel used 15.8 L"]],
     // A turnaround, the engines running.
     [
       600,
@@ -382,7 +382,9 @@ test("the next route's plan isn't shown beside the time of both flights", () => 
     p.fly(30, Object.assign({ "PLANE TOUCHDOWN NORMAL VELOCITY": 4 }, TAXI));
     p.fly(5, STOP);
     assert.equal(p.flown().route.id, "next");
-    assert.deepEqual(p.text().slice(0, 2), first, stand + " s");
+    // Below the table of the landings, where there is one.
+    const at = p.text().findIndex((line) => /^Flight time/.test(line));
+    assert.deepEqual(p.text().slice(at, at + 2), first, stand + " s");
   }
 });
 
@@ -415,19 +417,18 @@ test("in the units the route shows fuel in", () => {
         " SkyDemon's cruise profile Normal",
     ],
   );
-  // Imperial ones, with US gallons as the sim has them.
   const ig = pilot(Object.assign({}, ROUTE, { fuelShown: "IG" }));
   flight(ig);
   assert.match(
     ig.text().join("\n"),
-    /Fuel used IG \| 2\.3 \| 2\.9 \| \u22120\.6\n2\.8 US gal, planned 3\.5\n/,
+    /Fuel used IG \| 2\.3 \| 2\.9 \| \u22120\.6\nDistance/,
   );
   // kg, of 6 lb a gallon.
   const kg = pilot(Object.assign({}, ROUTE, { fuelUnit: "kg" }));
   flight(kg);
   assert.match(
     kg.text().join("\n"),
-    /Fuel burn kg\/h \| 22\.3 \| 26\.0 \| \u22123\.7\nat 5,500 ft, over 19 min \u00b7 8\.2 gal\/h, planned 9\.6\n/,
+    /Fuel burn kg\/h \| 22\.3 \| 26\.0 \| \u22123\.7\nat 5,500 ft, over 19 min\n/,
   );
 });
 
@@ -450,7 +451,7 @@ test("a touch and go sums nothing up, and the hardest touchdown of a bounce coun
   p.fly(10, { "PLANE TOUCHDOWN NORMAL VELOCITY": 4.5 });
   // From the takeoff to the last landing, as the block times: more than
   // the route planned.
-  assert.equal(p.text()[0], "Flight time 0:19");
+  assert.ok(p.text().includes("Flight time 0:19"));
   assert.deepEqual(
     plain(p.flown().landings).map((l) => [l.ago, l.fpm]),
     [
@@ -576,7 +577,7 @@ test("no touchdown without the sim's figure, no flight time without a takeoff", 
   p.fly(10, TAXI);
   assert.deepEqual(p.text(), [
     "Flight time 0:03",
-    "Fuel used 1.7 L \u00b7 0.5 gal",
+    "Fuel used 1.7 L",
     "Distance 6 NM",
   ]);
 
@@ -636,7 +637,7 @@ test("the cruise is compared in the airspeed SkyDemon's profile has, of the alti
   assert.equal(p.flown().levels.length, 2);
   const said = p.text().join("\n");
   assert.match(said, /\nCruise KIAS \| 108 \| 110 \| \u22122\n/);
-  assert.match(said, /\nat 5,500 ft, over 12 min \u00b7 /);
+  assert.match(said, /\nat 5,500 ft, over 12 min\n/);
   assert.match(said, /type 108 KIAS and 31\.0 L\/h at 5,500 ft into/);
   assert.doesNotMatch(said, /3,500 ft/);
 });
@@ -1361,7 +1362,11 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
   const p = circuits(4);
   const lines = p.text();
   const from = lines.indexOf("Landings");
-  assert.deepEqual(lines.slice(from + 1), [
+  const table = lines.slice(
+    from + 1,
+    lines.findIndex((line) => /^Flight time/.test(line)),
+  );
+  assert.deepEqual(table, [
     "| Touchdown / ft/min | Speed / KIAS | Crosswind / kt | Headwind / kt",
     "10:05Z | 60 | 50 | 6 | \u221210",
     "5 of 5 stars: Very soft",
@@ -1372,7 +1377,8 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
     "10:20Z | 240 | 53 | 6 | 10",
     "4 of 5 stars: Firm",
   ]);
-  assert.doesNotMatch(lines.slice(0, from).join("\n"), /Touchdown|planned/);
+  assert.equal(from, 0);
+  assert.doesNotMatch(lines.join("\n"), /planned/);
   assert.equal(p.flown().planned, null);
   const html = p.scope.landedHtml(p.tracker.times, null, p.flown());
   assert.match(html, /4 landings/);
@@ -1417,7 +1423,7 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
     ],
   );
 
-  assert.deepEqual(b.text().slice(-1), ["3 of 5 stars: Firm, bounced once"]);
+  assert.ok(b.text().includes("3 of 5 stars: Firm, bounced once"));
 
   const ten = circuits(10);
   assert.equal(ten.flown().landings.length, 10);
@@ -1431,7 +1437,8 @@ test("several landings, each with its touchdown, the latest eight, a bounce bein
     q.fly(5, { "AIRSPEED INDICATED": NaN, "PLANE ALT ABOVE GROUND": 8 });
     touch(q, [300, NaN]);
   });
-  assert.match(none.text().at(-2), /Z \| 180 \| \u2013 \| \u2013 \| \u2013$/);
+  const landed = none.text().filter((line) => /^\d\d:\d\dZ/.test(line));
+  assert.match(landed.at(-1), /Z \| 180 \| \u2013 \| \u2013 \| \u2013$/);
 });
 
 test("MSFS's unlimited fuel leaves the time, the way and the touchdown in the table", () => {

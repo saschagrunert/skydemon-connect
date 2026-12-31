@@ -171,8 +171,9 @@ with that line.
 
 Of a file of [several routes](routes.md#routes-with-several-landings),
 pick one: in the tray menu **Plan in SimBrief** is then a submenu, in
-the EFB app a row above its buttons. The avionics keep the route handed
-out until you [pick that](routes.md#routes-with-several-landings) too.
+the EFB app's page **Plan** in the row below the route. The avionics keep the
+route handed out until you [pick that](routes.md#routes-with-several-landings)
+too.
 
 The plan generated stays in SimBrief, e.g. for BeyondATC or Navigraph
 Charts (Flights → Import from SimBrief): your SkyDemon route stays the

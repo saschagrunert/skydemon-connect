@@ -41,9 +41,74 @@
   /**
    * What the last tap on a frequency did: of, the frequency, as freqsHtml
    * names it, e.g. "com 118.755"; text, what to say of it; warn, whether
-   * the aircraft didn't take it.
-   * @typedef {{ of: string, text: string, warn: boolean }} Tuned
+   * the aircraft didn't take it; and, for the page, on, what the radios have,
+   * see SkyDemonConnectView.tunedNow, of "" without a tap.
+   * @typedef {{ of: string, text: string, warn: boolean, on?: Radios | null }} Tuned
    */
+
+  /**
+   * What the radios have, com and nav, by their numbers from 1 on: each one's
+   * active frequency and that on standby, as the page shows them, "" for
+   * none.
+   * @typedef {{ com: [active: string, standby: string][], nav: [active: string, standby: string][] }} Radios
+   */
+
+  /**
+   * What the aircraft's radios have now, see Radios. UNCONFIRMED in the sim:
+   * that every aircraft keeps them; the page then marks no button, as before
+   * a tap.
+   * @returns {Radios}
+   */
+  function radiosNow() {
+    /** @type {(kind: string, text: (mhz: number) => string) => [string, string][]} */
+    const read = (kind, text) =>
+      [1, 2].map((n) => {
+        const has = SimVar.GetSimVarValue(
+          kind.toUpperCase() + " AVAILABLE:" + n,
+          "bool",
+        );
+        const shown = (/** @type {string} */ key) => {
+          const mhz = has ? Number(setupVar(key)) : 0;
+          return mhz > 0 ? text(mhz) : "";
+        };
+        return [shown(kind + n), shown(kind + n + "s")];
+      });
+    return { com: read("com", comText), nav: read("nav", navText) };
+  }
+
+  /**
+   * The radio of on that has the frequency of, as Tuner.tune takes it: its
+   * number, and whether it is active there or on standby; one where it is
+   * active first. null for none.
+   * @param {string} of
+   * @param {Radios | null | undefined} on
+   */
+  function radioWith(of, on) {
+    const [kind, value] = of.split(" ");
+    const radios = on ? (kind === "nav" ? on.nav : on.com) : [];
+    for (const side of [0, 1]) {
+      const i = radios.findIndex((r) => r[side] === value);
+      if (i >= 0) {
+        return { radio: i + 1, active: side === 0 };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The radio that tuned, the last tap, put of on standby, as radioWith tells
+   * it: at once, and in an aircraft that doesn't tell its frequencies. null
+   * for none.
+   * @param {string} of
+   * @param {Tuned | null | undefined} tuned
+   */
+  function radioTuned(of, tuned) {
+    const m =
+      tuned && tuned.of === of && !tuned.warn
+        ? /^(?:COM|NAV)(\d) /.exec(tuned.text)
+        : null;
+    return m && { radio: Number(m[1]), active: false };
+  }
 
   /**
    * Tunes a frequency tapped on the page, see freqsHtml, into the standby

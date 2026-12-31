@@ -416,12 +416,12 @@ test("approachHtml: its name, its button, its figures and its missed approach, o
     { cdi: "CDI still on GPS: switch to LOC1", warn: true },
     { of: "nav 110.30", text: "NAV1 standby 110.30", warn: false },
   );
-  assert.match(said, /sdc-cdi sdc-warn/);
+  assert.match(said, /sdc-alert sdc-warn/);
   assert.match(
     textOf(said),
-    /IFSW\|CDI still on GPS: switch to LOC1\|NAV1 standby 110\.30\|Course/,
+    /IFSW\|STBY 1\|CDI still on GPS: switch to LOC1\|Course/,
   );
-  assert.match(html(ILS, { cdi: "early" }), /sdc-cdi sdc-dim/);
+  assert.match(html(ILS, { cdi: "early" }), /sdc-dim"><div class="sdc-item">/);
   // No station: no button, course nor glidepath.
   assert.equal(
     textOf(html(RNAV("ga").replace(HOLD, "_FRANK_TAGIL.360.R.40n."))),
@@ -529,7 +529,7 @@ test("view: the approach's card, its button, and nothing made anew under the fin
     text: "NAV1 standby 110.30",
     warn: false,
   });
-  assert.match(html(), /NAV1 standby 110\.30/);
+  assert.match(html(), />STBY\s1</);
   // While the finger is down, it stays.
   const was = html();
   r.root.instance.listeners.mousedown();

@@ -213,21 +213,47 @@ func Loads(p *Plan, a *flightplan.Aircraft) ([]route.Load, string) {
 	out := slices.Clone(a.Defaults)
 	fuel, payload := fillTanks(p, a, out), placePayload(p, a, out)
 
+	return out, tookText(&fuel, &payload) + notesText(fuel.notes, payload.notes)
+}
+
+// LoadsToCheck is what Loads tells but for what was taken as SimBrief
+// planned it, "" for nothing: what the pilot has to look at.
+func LoadsToCheck(p *Plan, a *flightplan.Aircraft) string {
+	if len(a.Defaults) == 0 {
+		return ""
+	}
+
+	out := slices.Clone(a.Defaults)
+	fuel, payload := fillTanks(p, a, out), placePayload(p, a, out)
+
 	var text string
 
 	switch {
-	case fuel.took != "" && payload.took != "":
-		text = " Fuel and payload from SimBrief: " + fuel.took + ", " + payload.took + "."
-	case fuel.why == unitsText && payload.why == unitsText:
-		text = " Fuel and payload: SkyDemon's defaults, as SimBrief's plan gives them in " +
-			"units that can't be read."
-	case fuel.why == noFuelText && payload.why == noPayloadText:
-		text = " Fuel and payload: SkyDemon's defaults, as SimBrief's plan gives neither."
-	default:
-		text = fuel.sentence("Fuel", "default") + payload.sentence("Payload", "defaults")
+	case fuel.took == "" && payload.took == "":
+		text = tookText(&fuel, &payload)
+	case fuel.took == "":
+		text = fuel.sentence("Fuel", "default")
+	case payload.took == "":
+		text = payload.sentence("Payload", "defaults")
 	}
 
-	return out, text + notesText(fuel.notes, payload.notes)
+	return text + notesText(fuel.notes, payload.notes)
+}
+
+// tookText is what Loads tells of what fuel and payload took of SimBrief's
+// plan, or why not.
+func tookText(fuel, payload *loaded) string {
+	switch {
+	case fuel.took != "" && payload.took != "":
+		return " Fuel and payload from SimBrief: " + fuel.took + ", " + payload.took + "."
+	case fuel.why == unitsText && payload.why == unitsText:
+		return " Fuel and payload: SkyDemon's defaults, as SimBrief's plan gives them in " +
+			"units that can't be read."
+	case fuel.why == noFuelText && payload.why == noPayloadText:
+		return " Fuel and payload: SkyDemon's defaults, as SimBrief's plan gives neither."
+	}
+
+	return fuel.sentence("Fuel", "default") + payload.sentence("Payload", "defaults")
 }
 
 // Placed reports whether SkyDemon's aircraft a has a seat for each of p's

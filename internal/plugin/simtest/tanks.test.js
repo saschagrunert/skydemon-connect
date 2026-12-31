@@ -68,7 +68,7 @@ for (const from of ["LEFT", "BOTH"]) {
         await pilot.flyTo(along(EDAA, 90, 40));
         assert.equal(CHANGE.test(page.said("live")), from === "LEFT");
         assert.equal(
-          page.html("live").includes('<div class="sdc-warn">Change'),
+          /sdc-mark warn"><\/span>Change/.test(page.html("live")),
           from === "LEFT",
         );
         efb.log.told(
